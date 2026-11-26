@@ -181,7 +181,6 @@ fn main() {
     print(*s.top(), "\n");
     let items = s.into_items();
     print(items.len, "\n");
-    free(items);
 }
 ```
 ```text output
@@ -210,7 +209,6 @@ fn main() {
     print(*t, "\n");
     let xs = s.into_items();
     s.push(3);
-    free(xs);
 }
 ```
 ```text error
@@ -495,8 +493,8 @@ method of a trait is found last (see above).
 ## Exercises
 
 1. Give the expression tree of chapter 7 a method `eval(self) -> i64`,
-   and a `free_all(self: Self)` that frees its boxes. Run with
-   `--leak-check`.
+   and a `size(self) -> i64` that counts its nodes. Run with `--leak-check`
+   and check that dropping the tree gives everything back.
 2. Write a `Ring` of 8 `i64`s (a fixed array, a start and a count) with
    `push(var self, v)`, `pop(var self) -> i64` and `len(self) -> i64`.
    What does the compiler say if `len` is declared `var self` and called

@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::borrow::{path_text, path_ty, Cfg, Ev, Path, Place, Proj, Root, Var, WriteKind};
+use crate::borrow::{path_text, path_ty, Cfg, DropAt, Ev, Path, Place, Proj, Root, Var, WriteKind};
 use crate::diag::{Diag, Span};
 use crate::hir::{Func, Program};
 use crate::types::owns;
@@ -101,6 +101,8 @@ enum Doing {
     Rebind,
     GuardEnd,
     Remake,
+    /// An automatic drop (milestone A, plan §27.5): a deep write.
+    Drop(DropAt),
 }
 
 pub struct Loans<'a> {
@@ -116,6 +118,9 @@ pub struct Loans<'a> {
     anc_cache: std::cell::RefCell<HashMap<LoanId, std::rc::Rc<BTreeSet<LoanId>>>>,
     /// For each variable, the views made from it (`Cfg::bases` reversed).
     made_from: HashMap<Var, Vec<Var>>,
+    /// The automatic drops that drop something (milestone A): their user
+    /// `Drop`s are calls.
+    live_drops: BTreeSet<u32>,
 }
 
 impl<'a> Loans<'a> {
@@ -127,7 +132,13 @@ impl<'a> Loans<'a> {
                 made_from.entry(*b).or_default().push(v);
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from, live_drops: BTreeSet::new() }
+    }
+
+    /// The automatic drops that drop something (milestone A).
+    pub fn with_drops(mut self, live: BTreeSet<u32>) -> Self {
+        self.live_drops = live;
+        self
     }
 
     pub fn run(&mut self, out: &mut Vec<Diag>) {
@@ -155,7 +166,10 @@ impl<'a> Loans<'a> {
                     let here = dj.span == dk.span && (pj > pk || (pj == pk && j < k));
                     // A view across several calls: the first.
                     let calls = *pj == 6 && *pk == 6 && lj == lk && j < k;
-                    same || mutual || here || calls
+                    // A drop's conflict with a loan already reported
+                    // (milestone A, AD15), or reported at another drop.
+                    let dropped = *pk == 0 && lj == lk && (*pj != 0 || j < k);
+                    same || mutual || here || calls || dropped
                 })
             })
             .collect();
@@ -203,6 +217,7 @@ impl<'a> Loans<'a> {
     /// drop warning's `drop(x);` may go as far as the loans go. A mark in
     /// code no way reaches allows nothing; a mark made more than once (in
     /// a deferred statement) only if every copy does.
+    #[allow(dead_code)] // (milestone A5's escape fixes use it)
     pub fn allowed_moves(&mut self, locals: &[usize]) -> BTreeSet<(u32, u32, usize)> {
         let states = self.fixpoint();
         let mut ok: BTreeSet<(u32, u32, usize)> = BTreeSet::new();
@@ -348,6 +363,7 @@ impl<'a> Loans<'a> {
                     WriteKind::Rebind => Doing::Rebind,
                     WriteKind::GuardEnd => Doing::GuardEnd,
                     WriteKind::Remake => Doing::Remake,
+                    WriteKind::Drop(at) => Doing::Drop(*at),
                 };
                 self.conflicts(st, b, i, place, Acc::Write(d), *span, None, &mut errs);
             }
@@ -356,6 +372,8 @@ impl<'a> Loans<'a> {
                 self.conflicts(st, b, i, place, Acc::Write(d), *span, None, &mut errs);
             }
             Ev::Call(span, name) if check => self.across_call(st, b, i, *span, name, &mut errs),
+            // An automatic drop that runs a user `Drop` (milestone A, B1).
+            Ev::Drop { id, span, call: Some(name), .. } if check && self.live_drops.contains(id) => self.across_call(st, b, i, *span, name, &mut errs),
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
             _ => {}
@@ -468,6 +486,9 @@ impl<'a> Loans<'a> {
                 continue;
             }
             let prio = match acc {
+                // A drop's conflict is told only when the loan has no other
+                // error (milestone A, AD15: D4's or GuardEnd's).
+                Acc::Write(Doing::Drop(_)) => 0,
                 Acc::Write(Doing::BorrowWrite | Doing::Lend) => 2,
                 Acc::Write(_) => 3,
                 Acc::Read | Acc::Shallow => 1,
@@ -488,8 +509,12 @@ impl<'a> Loans<'a> {
             let Root::Global(g) = ln.path.root else { continue };
             let gname = &self.prog.globals[g].name;
             let callee = if name.starts_with("the ") { name.to_string() } else { format!("`{name}`") };
-            let mut d = Diag::error(span, format!("a view of `{gname}`, a top-level variable that owns memory, is in use across this call to {callee}"))
-                .note(Some(self.site_span(l)), "the view is taken here");
+            // An automatic drop running a user `Drop` (milestone A, B1).
+            let head = match name.strip_prefix(crate::borrow::DROP_CALL) {
+                Some(rest) => format!("a view of `{gname}`, a top-level variable that owns memory, is in use across {rest}"),
+                None => format!("a view of `{gname}`, a top-level variable that owns memory, is in use across this call to {callee}"),
+            };
+            let mut d = Diag::error(span, head).note(Some(self.site_span(l)), "the view is taken here");
             if let Some(u) = self.next_use(st, b, i, l) {
                 d = d.note(Some(u), "and used here, after the call");
             }
@@ -580,6 +605,60 @@ impl<'a> Loans<'a> {
         }
     }
 
+    /// A view in use across an automatic drop of what it views (milestone
+    /// A, plan §27.5).
+    #[allow(clippy::too_many_arguments)]
+    fn drop_report(&self, st: &State, b: usize, i: usize, path: &Path, at: DropAt, span: Span, l: LoanId) -> Diag {
+        let when = match at {
+            DropAt::Block => "at the end of its block",
+            DropAt::Return => "at the `return`",
+            DropAt::Break => "at the `break`",
+            DropAt::Continue => "at the `continue`",
+            DropAt::Arm | DropAt::ArmBody => "at the end of its `match` arm",
+            DropAt::Stmt => "at the end of the statement",
+            DropAt::Tail => "at the end of the block",
+            DropAt::Cond => "after the condition",
+            DropAt::Guard => "after the guard",
+        };
+        let (msg, help) = match path.root {
+            Root::Local(id) if self.f.locals[id].name == "lent$" => {
+                let ty = crate::types::TypeDisplay { ty: &self.f.locals[id].ty, defs: self.prog.defs() }.to_string();
+                (
+                    format!("this temporary ({}) is dropped {when} while a view of it is in use", crate::names::a_code(&ty)),
+                    "keep it in a variable (`let s = ...;`) and use a view of that".to_string(),
+                )
+            }
+            Root::Temp(t) => {
+                let ty = self.cfg.temps.get(&t).map(|(_, ty, _)| crate::types::TypeDisplay { ty, defs: self.prog.defs() }.to_string()).unwrap_or_default();
+                (
+                    format!("this temporary ({}) is dropped {when} while a view of it is in use", crate::names::a_code(&ty)),
+                    "keep it in a variable (`let s = ...;`) and use a view of that".to_string(),
+                )
+            }
+            // A method's temporary receiver (`self$T.f$`, plan §27.3.5).
+            Root::Local(id) if self.f.locals[id].name.starts_with("self$") => {
+                let name = path_text(self.prog, self.f, path);
+                (format!("`{name}` is dropped here, {when}, while a view of it is in use"), "keep the value in a variable (`let v = ...;`) and call the method on that".to_string())
+            }
+            _ => {
+                let name = path_text(self.prog, self.f, path);
+                (
+                    format!("`{name}` is dropped here, {when}, while a view of it is in use"),
+                    format!("a view can't outlive what it views: declare `{name}` in the block where the view is used, or copy out what you need"),
+                )
+            }
+        };
+        let site = self.site_span(l);
+        let mut d = Diag::error(span, msg).note(Some(site), "the view is taken here");
+        if let Some(u) = self.next_use(st, b, i, l)
+            && u != span
+            && u != site
+        {
+            d = d.note(Some(u), "and used here, later");
+        }
+        d.help(help)
+    }
+
     fn site_span(&self, l: LoanId) -> Span {
         let ln = &self.loans[l as usize];
         match ln.param {
@@ -648,8 +727,12 @@ impl<'a> Loans<'a> {
                     Doing::Rebind => "bind",
                     Doing::GuardEnd => "end",
                     Doing::Remake => "make again",
+                    Doing::Drop(_) => "drop",
                 };
                 let which = if ln.write { "a view" } else { "a read-only view" };
+                if let Doing::Drop(at) = d {
+                    return self.drop_report(st, b, i, path, at, span, l);
+                }
                 if d == Doing::Remake {
                     "this value is made again here (on another pass through the loop) while a view of the one made last time is in use".to_string()
                 } else if d == Doing::GuardEnd {

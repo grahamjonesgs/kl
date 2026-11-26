@@ -1,0 +1,40 @@
+// Milestone A (plan §27.3.7, AD16): an automatic drop that frees memory
+// in a handler, or in a function it calls, is heap use, refused as `drop`
+// and `free` are; so is the heap use of a `Drop` that an automatic drop
+// runs there (the review's m1).
+
+shared var ticks: u32 = 0;
+var LOG: [dyn]i64 = [];
+
+struct Tok {
+    id: i64,
+}
+
+impl Drop for Tok {
+    fn drop(var self) {
+        append(&LOG, self.id);
+    }
+}
+
+var SAVED: String = [];
+
+fn helper() {
+    let s = take(&SAVED);
+}
+
+every 1 ms {
+    helper();
+    ticks += 1;
+}
+
+every 2 ms {
+    let t = Tok { id: 1 };
+}
+
+fn main() {}
+
+// error: autodrop_handlers.kl:22:9: error: the `every 1 ms` handler drops `s` at the end of its block (a `String`), and that frees memory
+// error: note: `helper` is called from the `every 1 ms` handler
+// error: = help: give the value up with `forget(...)`, or keep it out of the handler (a `shared` variable the main program empties)
+// error: autodrop_handlers.kl:15:9: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+// error: note: `Tok.drop` runs here, dropping `t` at the end of its block, in the `every 2 ms` handler

@@ -101,7 +101,7 @@ impl FnChecker<'_> {
         // range; the bounds run in order up to it.
         if a.ty == Type::Never || b.ty == Type::Never {
             let stmts = vec![hir::Stmt::Expr(a), hir::Stmt::Expr(b)];
-            return ex(H::Block(hir::Block { stmts, tail: None, ty: Type::Never }), Type::Never, span);
+            return ex(H::Block(hir::Block { stmts, tail: None, ty: Type::Never, end: Default::default(), drops: Vec::new() }), Type::Never, span);
         }
         if !ty.is_int() || !a.ty.is_int() || !b.ty.is_int() || a.ty != b.ty {
             return err_expr(span);
@@ -227,7 +227,7 @@ impl FnChecker<'_> {
         // `r.end() = 5`, `r.start() += 1` and `&r.end()` are a call's
         // result, as in Rust (the review of Q2, M1): only these methods
         // read a `RangeInclusive`'s ends.
-        let value = |x: hir::Expr| ex(H::Block(hir::Block { stmts: Vec::new(), tail: Some(Box::new(x)), ty: t.clone() }), t.clone(), span);
+        let value = |x: hir::Expr| ex(H::Block(hir::Block { stmts: Vec::new(), tail: Some(Box::new(x)), ty: t.clone(), end: Default::default(), drops: Vec::new() }), t.clone(), span);
         match m {
             "start" => return value(field(recv, 0)),
             "end" => return value(field(recv, 1)),
@@ -272,22 +272,22 @@ impl FnChecker<'_> {
                         let parts = vec![msg("the length of "), start(), msg("..="), end(), msg(" doesn't fit in a u64 (`len()`)")];
                         let panic = ex(H::Print(parts, hir::PrintTo::Panic(0)), Type::Never, name.span);
                         let all = bin(BinOp::Eq, local(wid, &U64), ex(H::Int(u64::MAX), U64, span), &Type::Bool);
-                        let then = hir::Block { stmts: vec![hir::Stmt::Expr(panic)], tail: None, ty: Type::Never };
+                        let then = hir::Block { stmts: vec![hir::Stmt::Expr(panic)], tail: None, ty: Type::Never, end: Default::default(), drops: Vec::new() };
                         inner.push(hir::Stmt::Expr(ex(H::If(Box::new(all), then, None), Type::Unit, span)));
                     }
                     let one = bin(BinOp::Add, local(wid, &U64), ex(H::Int(1), U64, span), &U64);
-                    ex(H::Block(hir::Block { stmts: inner, tail: Some(Box::new(one)), ty: U64 }), U64, span)
+                    ex(H::Block(hir::Block { stmts: inner, tail: Some(Box::new(one)), ty: U64, end: Default::default(), drops: Vec::new() }), U64, span)
                 } else {
                     width
                 };
                 let some = bin(below, start(), end(), &Type::Bool);
-                let then = hir::Block { stmts: Vec::new(), tail: Some(Box::new(full)), ty: U64 };
+                let then = hir::Block { stmts: Vec::new(), tail: Some(Box::new(full)), ty: U64, end: Default::default(), drops: Vec::new() };
                 let zero = ex(H::Int(0), U64, span);
                 ex(H::If(Box::new(some), then, Some(Box::new(zero))), U64, span)
             }
         };
         let ty = value.ty.clone();
-        ex(H::Block(hir::Block { stmts, tail: Some(Box::new(value)), ty: ty.clone() }), ty, span)
+        ex(H::Block(hir::Block { stmts, tail: Some(Box::new(value)), ty: ty.clone(), end: Default::default(), drops: Vec::new() }), ty, span)
     }
 
     /// `for PATTERN in r` with the adapters `ops` (innermost first; see
@@ -316,6 +316,6 @@ impl FnChecker<'_> {
             _ => self.stepped_range(label, pat, lo, hi, k.inclusive(), &ops, ty, body, span),
         };
         let stmts = vec![hir::Stmt::Let(rid, r), hir::Stmt::Expr(inner)];
-        ex(H::Block(hir::Block { stmts, tail: None, ty: Type::Unit }), Type::Unit, span)
+        ex(H::Block(hir::Block { stmts, tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() }), Type::Unit, span)
     }
 }

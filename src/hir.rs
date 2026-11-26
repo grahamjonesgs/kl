@@ -294,6 +294,10 @@ pub struct Func {
     /// implements (its declaration), whose signature gives its calls' view
     /// sources (plan §25.10, invariant 4).
     pub trait_decl: Option<FuncId>,
+    /// The owning parameters' automatic drops (milestone A, plan §27.8),
+    /// in order: dropped at the function's exits after the body's locals,
+    /// the last first.
+    pub param_drops: Vec<ScopeDrop>,
 }
 
 impl Func {
@@ -330,13 +334,94 @@ pub struct Block {
     pub stmts: Vec<Stmt>,
     pub tail: Option<Box<Expr>>,
     pub ty: Type,
+    /// The closing brace (milestone A: where the block's drops are, for
+    /// debug information); empty for a block klc made.
+    pub end: Span,
+    /// The automatic drops of the block's locals (milestone A, plan §27.8):
+    /// each after the statement at its index (a `let`), on the block's
+    /// list of what runs at its exits, interleaved with its `defer`s.
+    pub drops: Vec<(usize, ScopeDrop)>,
+}
+
+impl Block {
+    /// A block klc makes (a desugaring): no closing brace, no drops yet.
+    pub fn new(stmts: Vec<Stmt>, tail: Option<Box<Expr>>, ty: Type) -> Block {
+        Block { stmts, tail, ty, end: Span::default(), drops: Vec::new() }
+    }
+}
+
+/// Which `return`, `break` or `continue` an exit is (milestone A): numbered
+/// per function by drops.rs, so that a drop's plan can differ from exit to
+/// exit. 0 is none (not numbered yet).
+pub type ExitId = u32;
+
+/// How an automatic drop drops a value at one point (milestone A, plan
+/// §27.4): what is still held there.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum Plan {
+    /// Nothing: moved on every path, or empty.
+    #[default]
+    None,
+    /// All of it: W's drop helper (a zero value drops to nothing).
+    Whole,
+    /// A struct's or tuple's fields (by index), each by its plan.
+    Parts(Vec<(u32, Plan)>),
+    /// A box: its target by the plan, then its block freed (nothing when
+    /// it is null).
+    Box(Box<Plan>),
+    /// An enum: for each variant (by index) whose payloads are held, each
+    /// payload (by index) by its plan, after a test of the tag.
+    Variants(Vec<(u32, Vec<(u32, Plan)>)>),
+}
+
+impl Plan {
+    pub fn is_none(&self) -> bool {
+        *self == Plan::None
+    }
+}
+
+/// The plans of one value at each point where it may be dropped
+/// (milestone A): its scope's own end, and each exit leaving the scope
+/// early (a missing exit drops nothing).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DropPlans {
+    pub end: Plan,
+    pub exits: Vec<(ExitId, Plan)>,
+}
+
+impl DropPlans {
+    /// The plan at the scope's end (`None`) or at exit `x`.
+    pub fn at(&self, x: Option<ExitId>) -> &Plan {
+        static NONE: Plan = Plan::None;
+        match x {
+            None => &self.end,
+            Some(x) => self.exits.iter().find(|(e, _)| *e == x).map_or(&NONE, |(_, p)| p),
+        }
+    }
+
+    /// Nothing is dropped anywhere.
+    pub fn is_none(&self) -> bool {
+        self.end.is_none() && self.exits.iter().all(|(_, p)| p.is_none())
+    }
+}
+
+/// A local's automatic drop (milestone A): a `let`'s, a parameter's, a
+/// `match` binding's. `temp`: a method's temporary receiver (`self$T.f$`),
+/// which lives as a temporary of the enclosing statement (plan §27.3.5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopeDrop {
+    pub local: LocalId,
+    pub plans: DropPlans,
+    pub temp: bool,
 }
 
 #[derive(Clone)]
 pub enum Stmt {
     Let(LocalId, Expr),
     /// `place = value`. The place is a Local, Field or Index expression.
-    Assign(Expr, Expr),
+    /// The plan drops the place's old value after the new one is stored
+    /// (milestone A, plan §27.3.4).
+    Assign(Expr, Expr, Plan),
     /// `place op= value`: the place is evaluated once.
     CompoundAssign(BinOp, Expr, Expr),
     /// `defer stmt`: lowered at every exit from the enclosing block.
@@ -697,6 +782,17 @@ pub enum ExprKind {
     /// `drop(x)` (milestone W, plan §25.6): `x` moved, its `Drop`s run and
     /// everything it owns freed, deep.
     Drop(Box<Expr>),
+    /// `forget(x)` (milestone A, plan §27.6): `x` moved, and nothing done
+    /// with it (it is never dropped).
+    Forget(Box<Expr>),
+    /// A temporary that owns something (milestone A, plan §27.3.5): the
+    /// value, dropped by the plans at the end of its temporary scope (or at
+    /// an exit leaving it early).
+    Temp(Box<Expr>, Box<DropPlans>),
+    /// A move out of a place (milestone A, plan §27.4): the value, then the
+    /// type's zero value written back into the place, which a later
+    /// automatic drop then finds empty.
+    MoveOut(Box<Expr>),
     /// `a.partial_cmp(&b)` (false: an `Option<cmp.Ordering>`) or
     /// `a.cmp(&b)` (true: a `cmp.Ordering`) of a built-in or derived
     /// order (milestone W): the type's comparison function.
@@ -792,12 +888,13 @@ pub enum ExprKind {
     /// exhaustive match over an enum panics if the tag is no variant's
     /// (possible only in zeroed memory).
     Match(Box<Expr>, Vec<Arm>),
-    Return(Option<Box<Expr>>),
+    /// (Each exit with its `ExitId`, milestone A.)
+    Return(Option<Box<Expr>>, ExitId),
     /// `break`, leaving the loop `depth` loops out (0: the innermost), with
     /// a value for a `loop` whose type isn't ().
-    Break(usize, Option<Box<Expr>>),
+    Break(usize, Option<Box<Expr>>, ExitId),
     /// `continue` with the loop `depth` loops out.
-    Continue(usize),
+    Continue(usize, ExitId),
     /// `a == b` or `a != b` (the flag) on values that aren't scalars:
     /// strings, arrays, slices, `[dyn]`, structs and tagged unions, by
     /// content. The operands' types are the same, or both sequences of
@@ -840,6 +937,12 @@ pub struct Arm {
     pub pats: Vec<Pat>,
     pub guard: Option<Expr>,
     pub body: Expr,
+    /// The automatic drops of the arm's owning bindings by value (milestone
+    /// A), in order, from the start of its body.
+    pub drops: Vec<ScopeDrop>,
+    /// What the arm drops of a temporary it matched (milestone A, plan
+    /// §27.3.5): the parts no binding took, at the arm's end.
+    pub rest: Plan,
 }
 
 #[derive(Clone, Debug)]
@@ -886,6 +989,10 @@ pub enum BindMode {
     /// a String, a slice of a `[dyn]T` or `box []T`, the pointer a
     /// `box T` holds (an owner matched through a view, lent).
     View,
+    /// `Value`, and then the type's zero value written back into the part
+    /// (milestone A, plan §27.4): a later automatic drop of the matched
+    /// place finds it empty.
+    Take,
 }
 
 impl Pat {

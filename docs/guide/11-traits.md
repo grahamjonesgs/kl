@@ -45,8 +45,6 @@ fn main() {
     let d = sq.describe();
     let e = r.describe();
     print(d, " / ", e, "\n");
-    free(d);
-    free(e);
 }
 ```
 ```text output
@@ -129,9 +127,7 @@ fn total<T: Shape>(xs: []const T) -> i64 {
 
 fn unit_area<T: Shape>() -> i64 {
     let u = T.unit();
-    let a = u.area();
-    drop(u);
-    a
+    u.area()
 }
 
 fn main() {
@@ -251,9 +247,7 @@ impl Grow for Square {
 
 fn grown_area<T: Grow>(x: T) -> i64 {
     let big = x.doubled();
-    let a = big.area();
-    drop(big);
-    a
+    big.area()
 }
 
 fn main() {
@@ -342,8 +336,6 @@ fn main() {
     append(&xs, 1, 2, 3);
     let o: Option<i64> = Some(9);
     print(xs.size(), " ", o.size(), "\n");
-    free(text);
-    free(xs);
 }
 ```
 ```text output
@@ -435,7 +427,6 @@ fn main() {
     print(r, "\n");
     let s = format("it is ", t, " now");
     print(s, "\n");
-    free(s);
 }
 ```
 ```text output
@@ -509,10 +500,6 @@ fn main() {
     let p = Purse { owner: "ann", cash: Money { cents: 5, note: format("x") } };
     let q = Purse { owner: "ann", cash: Money { cents: 5, note: format("y") } };
     print(p == q, "\n");
-    free(a.note);
-    free(b.note);
-    free(p.cash.note);
-    free(q.cash.note);
 }
 ```
 ```text output
@@ -619,49 +606,30 @@ nothing for integers. (A program that has its own file `cmp.kl` gets that file f
 `use cmp;`, with no ambiguity: klc's library gives way, and `a.cmp(&b)`
 still works.)
 
-## `drop` and `Drop`: freeing what a value owns
+## `Drop`: cleanup of your own
 
-`free` is shallow: it frees one owner and nothing it points to
-(chapter 6). `drop(x)` is deep. It takes any value by move and frees
-everything the value owns, depth first, in declaration order: a struct's
-fields, a tuple's elements, an array's elements, the live variant of an
-enum, each `String` and `[dyn]` array and the target of each `box`.
+An owner is dropped where its scope ends (chapter 6): its memory is given
+back, with everything it owns, depth first, in declaration order (a
+struct's fields, a tuple's or an array's elements, the live variant of an
+enum, each `String` and `[dyn]` array and the target of each `box`).
 Nothing is followed through a view or a raw pointer, which own nothing.
+`drop(x)` does the same drop earlier, by hand: it takes any value by move.
+`free` is shallow, and stays so (chapter 6).
 
-```kl flags="--leak-check"
-struct Slot { name: String, data: box []u8, tags: [dyn]String }
-
-fn main() {
-    var s = Slot { name: format("first"), data: alloc([]u8, 4), tags: [] };
-    append(&s.tags, format("a"), format("b"));
-    print(s.name, " ", s.tags.len, "\n");
-    drop(s);
-}
-```
-```text output
-first 2
-```
-```text stderr
-leak check: 0 allocations outstanding (5 allocated, 5 freed)
-```
-
-`--leak-check` (chapter 6) confirms that the name, the buffer, each tag and
-the tag array were all freed. `drop(x)` is sound for every type,
-and a generic body may call it on a `T`: the helper that frees a `T` is
-made for each instance, and for an instance that owns nothing (an `i64`)
-there is nothing to free. That is the fix for chapter 10's warning that a
-generic body leaks the `T` it drops unmoved: `drop(x)` it, and the warning's
-help line says so. Dropping a value that owns nothing in code that knows its
+`drop(x)` is sound for every type, and a generic body may call it on a
+`T` (the helper that drops a `T` is made for each instance, and for an
+instance that owns nothing, an `i64`, there is nothing to do). A generic
+body needn't, since a `T` it hasn't moved is dropped at its scope's end
+(chapter 10). Dropping a value that owns nothing in code that knows its
 type is a warning ("does nothing"); dropping a view or a raw pointer is
-an error. Nothing is dropped unless you call `drop`: there is no drop at
-the end of a scope, and `free` stays shallow, so a program written without
-`drop` is unchanged. `defer drop(x);` works as `defer free(x);` does.
+an error. `defer drop(x);` works as `defer free(x);` does.
 
-Why call a function that does what `free` does for a plain `String`? For a
-type that holds what the language can't see: a handle, a count, memory
-behind a raw pointer, C's memory. `impl Drop for T`, with `fn drop(var
-self)`, is that type's cleanup, and `drop(x)` runs it before freeing the
-parts:
+What a drop does beyond freeing is up to the type. For one that holds what
+the language can't see, a handle, a count, memory behind a raw pointer,
+C's memory, `impl Drop for T`, with `fn drop(var self)`, is that type's
+cleanup. It runs first, whenever a value of `T` is dropped: at the end of
+its scope, on every way out of it, where it is assigned over, or by
+`drop(x)`; then the parts are freed:
 
 ```kl
 /// A handle that closes itself. `fd` 0 is a live handle, so `open` says so.
@@ -677,29 +645,39 @@ fn main() {
     var conns: [dyn]Conn = [];
     append(&conns, Conn { fd: 0, open: true }, Conn { fd: 7, open: true });
     let first = take(&conns[0]);
-    drop(first);
-    drop(conns);
+    print("first taken\n");
 }
 ```
 ```text output
+first taken
 closing 0
 closing 7
 ```
+
+At the end of `main`, `first` is dropped, then `conns`, whose first
+element `take` emptied (nothing runs for it) and whose second is `7`. The
+order is that of chapter 6: locals in reverse order of declaration, and the
+fields of a struct in declaration order, each after the outer type's own
+`drop`.
 
 Four rules to know:
 
 - **A `Drop` never runs on the zero value** (a value whose bytes are all
   zero). `take` leaves one, `alloc` gives one and `[]` and `null` are zero,
   so a container emptied with `take` and then dropped doesn't run the
-  cleanup on what is already given up. A type whose live values can be all
-  zero gives itself a field that is true while it is live, so that a live
-  value is never all zero: `Conn`'s `open`, as `os.File` has. (The failure
-  this allows is a leak, which `--leak-check` reports, never a cleanup run
-  twice.)
+  cleanup on what is already given up. The price is a value that is *live*
+  and all zero: its cleanup is skipped, a lock not released, a counter not
+  restored. A type whose live values can be all zero gives itself a field
+  that is true while it is live, so that a live value is never all zero:
+  `Conn`'s `open`, as `os.File` has. klc warns at a literal that can make
+  one, and says how to fix it (below). It doesn't warn at `alloc(T)`, whose
+  value is all zero until a field is given one: set the field that marks
+  it live before the box can be dropped.
 - **A type with a `Drop` is move-only**, as a type that owns memory is:
   `let b = a;` moves, and using `a` is an error. A struct holding one by
   value is move-only too. It isn't `Clone` unless you implement it (above).
-  So a handle can't be copied and dropped twice.
+  So a handle can't be copied and dropped twice. A part can't be moved out
+  of it either (chapter 6): use `take` or `swap`.
 - **You can't call `drop` as a method**: `x.drop()` and `Drop.drop(&x)`
   are errors that say to write `drop(x)`, since the cleanup without the
   freeing would leave `x` usable, and the next `drop` would run it twice.
@@ -712,12 +690,62 @@ Four rules to know:
   an `impl` with the bound, called before `drop`. A field's `Drop` runs
   after the outer type's `drop`, when both have one.
 
+### The all-zero warning
+
+The first rule is what a program must be careful of. This `Indent` saves the
+depth it found and puts it back when it is dropped; at depth 0 its `prev`
+is 0, so the value is all zero while live, and its `drop` doesn't run:
+
+```kl flags="--leak-check"
+var DEPTH: i64 = 0;
+
+struct Indent { prev: i64 }
+
+impl Drop for Indent {
+    fn drop(var self) {
+        DEPTH = self.prev;
+        print("back to ", DEPTH, "\n");
+    }
+}
+
+fn nest() {
+    let a = Indent { prev: DEPTH };
+    DEPTH += 2;
+    print("inside ", DEPTH, "\n");
+}
+
+fn main() {
+    nest();
+    nest();
+}
+```
+```text output
+inside 2
+inside 4
+back to 2
+```
+```text warning
+warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+note: `Indent` has a `Drop`, which then wouldn't run
+help: give `Indent` a field that is non-zero in every value you make
+```
+
+The first `nest` leaves `DEPTH` at 2, which is not restored. klc warns at the
+literal. The fixes are a field that is non-zero in every value you make
+(`live: bool`, `true` in each literal; for an enum, a first variant that is
+never live), or, if an all-zero value *is* meant as "not live", `#[allow(all_zero_drop)]`
+on the struct or enum, which silences the warning for the type. A checked
+build (chapter 6) also reports the skipped drop when it happens: ``klc
+checked: a live `Indent` is all zero (dropping `a`) at f.kl:16:1, so its
+`drop` doesn't run``. Neither looks at a value `alloc` made (above).
+
 `drop` is an ordinary name that a program may define itself (`pub fn
 drop(c: box Cell)`): a local, a parameter, the file's own items and
 `use m.{drop}` come first, and the prelude's `drop` only when none is
-found. A deep chain of boxes is dropped recursively, one frame for each, so a
-list too long for the stack overflows it: take such a list apart yourself,
-in a loop that `take`s each `next` before dropping the node.
+found. A list (a type with one `box` of its own type) is dropped in a loop,
+however long. A tree is dropped by recursion, one frame for each level, so a
+very deep one (an unbalanced tree, nearly a chain) can overflow a small
+stack (chapter 17).
 
 ## No trait objects
 
@@ -815,8 +843,8 @@ where the heap is used, at the `format` or `free` inside the `impl`, with
 a note at the handler that reaches it (chapter 18); a generic `drop` is
 the exception, reported at the handler, with a note at the `drop`. `drop`
 counts as heap use only when the type owns memory: a type with only a
-`Drop` may be dropped in a handler, by hand or in generic code, and its
-`drop` body is checked as code the handler calls.
+`Drop` may be dropped in a handler, automatically, by hand or in generic code,
+and its `drop` body is checked as code the handler calls.
 
 ## Not there
 
@@ -824,8 +852,8 @@ counts as heap use only when the type owns memory: a type with only a
   From<T>`), **associated types or constants**, `where`, `unsafe trait`,
   `?Sized`, or blanket `impl`s. Each has an error that says what to write
   instead.
-- **No drop at the end of a scope**: `drop` is called, as `free` is.
-  `--leak-check` finds what wasn't.
+- **No unwinding**: a panic exits without dropping what is alive, so no
+  `drop` runs then (nor at `os.exit`). `--leak-check` reports it.
 - A trait method can't be `extern` or `export` (chapter 15); an `impl` for
   a view, `()` or a function type isn't allowed.
 - An `impl` of a prelude trait for a built-in type isn't yours to write:

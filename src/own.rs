@@ -96,7 +96,7 @@ impl<'a> StaticStrs<'a> {
                 if let Stmt::Let(id, x) = s {
                     sets.push((*id, x));
                 }
-                if let Stmt::Assign(p, x) = s
+                if let Stmt::Assign(p, x, _) = s
                     && let H::Local(id) = p.kind
                 {
                     sets.push((id, x));
@@ -124,7 +124,7 @@ impl<'a> StaticStrs<'a> {
         walk_block(&self.f.body, &mut |_| {}, &mut |s| {
             // (A tuple's element isn't storage, milestone Q: the tuple is a
             // local value, and the str it holds is never static.)
-            if let Stmt::Assign(p, x) = s
+            if let Stmt::Assign(p, x, _) = s
                 && !matches!(p.kind, H::Local(_))
                 && p.ty == Type::Str
                 && !matches!(&p.kind, H::Field(b, _) if crate::types::is_tuple(&b.ty, &self.prog.defs()))
@@ -341,7 +341,7 @@ pub fn walk_stmt<'a>(s: &'a Stmt, fe: &mut dyn FnMut(&'a hir::Expr), fs: &mut dy
     fs(s);
     match s {
         Stmt::Let(_, x) | Stmt::Expr(x) => walk_expr(x, fe, fs),
-        Stmt::Assign(p, x) | Stmt::CompoundAssign(_, p, x) => {
+        Stmt::Assign(p, x, _) | Stmt::CompoundAssign(_, p, x) => {
             walk_expr(x, fe, fs);
             walk_expr(p, fe, fs);
         }
@@ -381,7 +381,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         | H::EmptyGrowable
         | H::FuncRef(..)
         | H::RegRead(_)
-        | H::Continue(_) => vec![],
+        | H::Continue(..) => vec![],
         H::IrqRestore(x)
         | H::WaitShared(x)
         | H::WaitPoll(x)
@@ -389,6 +389,9 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         | H::Deref(x)
         | H::Free(x)
         | H::Drop(x)
+        | H::Forget(x)
+        | H::Temp(x, _)
+        | H::MoveOut(x)
         | H::Retype(x)
         | H::Take(x)
         | H::Clone(x)
@@ -438,6 +441,6 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
             }
             v
         }
-        H::Return(x) | H::Break(_, x) => x.iter().map(|x| E(x)).collect(),
+        H::Return(x, _) | H::Break(_, x, _) => x.iter().map(|x| E(x)).collect(),
     }
 }

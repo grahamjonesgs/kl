@@ -374,6 +374,12 @@ impl Module<'_> {
         if user.is_none() && crate::types::has_drop(t, &d) {
             unreachable!("klc bug: no `drop` recorded for {}, which has a `Drop`", crate::types::type_name(t, d, crate::types::Form::Shown));
         }
+        // A list (milestone A, AD37): one part that is a box of the type
+        // itself, dropped in a loop rather than by recursion, so a long
+        // list needs no deeper stack than one node.
+        if let Some(sp) = self.self_part(t) {
+            return self.list_drop_helper(t, name, sp, user);
+        }
         if let Some(f) = user {
             // All zero, its values' bytes (padding aside, which `take`
             // and a struct literal needn't write): no `Drop`.
@@ -476,7 +482,402 @@ impl Module<'_> {
     }
 }
 
+/// One step on the way from a list's node to the box of the next node
+/// (milestone A, AD37): a struct's field, or an enum's variant's value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Step {
+    Field(usize),
+    Payload(usize, usize),
+}
+
+impl Module<'_> {
+    /// The way from a value of type `t` to its one box of a `t` (milestone
+    /// A, AD37, the core review's M2 and the tools review's MINOR 8): a
+    /// field (`next: box Node`), an enum's value (`Cons(i64, box List)`),
+    /// or through fields and values of other structs and enums
+    /// (`next: Option<box Node>`, `link: Link` holding the box). Only when
+    /// dropping in a loop gives the recursion's order: at every step the
+    /// part taken is the last of its struct or variant that owns anything,
+    /// so all the rest of each node is dropped before the next node. None
+    /// for a tree (another way to a `t`) or when the order would change.
+    pub(super) fn self_part(&self, t: &Type) -> Option<Vec<Step>> {
+        let d = self.prog.defs();
+        if !matches!(t, Type::Tagged(_)) && !matches!(t, Type::Struct(id) if !self.prog.structs[*id].union) {
+            return None;
+        }
+        let mut found: Vec<Vec<Step>> = Vec::new();
+        let mut at = Vec::new();
+        if !self.list_ways(t, t, &d, &mut at, &mut found) {
+            return None;
+        }
+        match &found[..] {
+            [one] => Some(one.clone()),
+            _ => None,
+        }
+    }
+
+    /// The ways from a value of type `x` to a box of a `t` through struct
+    /// fields and enum values (each a list of steps from `t`, `at` the way
+    /// to `x`), into `found`; false when a value of `x` reaches a `t` some
+    /// other way (through an array, a `[dyn]`, another box), or a way
+    /// isn't through the last owning part.
+    fn list_ways(&self, x: &Type, t: &Type, d: &crate::types::Defs, at: &mut Vec<Step>, found: &mut Vec<Vec<Step>>) -> bool {
+        if at.len() > 8 {
+            return false;
+        }
+        let parts: Vec<Vec<(Step, Type)>> = match x {
+            Type::Struct(id) if !self.prog.structs[*id].union => vec![self.prog.structs[*id].fields.iter().enumerate().map(|(i, (_, ft))| (Step::Field(i), ft.clone())).collect()],
+            Type::Tagged(id) => self.prog.enums[*id].variants.iter().enumerate().map(|(v, vd)| vd.fields.iter().enumerate().map(|(k, ft)| (Step::Payload(v, k), ft.clone())).collect()).collect(),
+            _ => return true,
+        };
+        for group in parts {
+            // The last part of the struct (or variant) that owns.
+            let last = group.iter().rposition(|(_, ft)| crate::types::owns(ft, d));
+            for (j, (step, ft)) in group.iter().enumerate() {
+                if !crate::types::owns(ft, d) || !type_reaches(ft, t, d, &mut Vec::new()) {
+                    continue;
+                }
+                if Some(j) != last {
+                    return false; // another part comes after the way on
+                }
+                at.push(*step);
+                let ok = match ft {
+                    Type::Ptr(e, crate::types::View::Own) if **e == *t => {
+                        found.push(at.clone());
+                        true
+                    }
+                    Type::Struct(_) | Type::Tagged(_) => self.list_ways(ft, t, d, at, found),
+                    _ => false,
+                };
+                at.pop();
+                if !ok {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// `drop_helper` for a list (`self_part`): the value's `Drop` and
+    /// other parts, then each next node's, freeing each node after, in a
+    /// loop (a cursor in a slot; mem2reg makes it a phi).
+    fn list_drop_helper(&mut self, t: &Type, name: &str, sp: Vec<Step>, user: Option<String>) {
+        let mut g = Gen { body: String::new(), tmp: 0 };
+        g.emit("%cur = alloca ptr");
+        g.emit("%nx = alloca ptr");
+        self.list_node(&mut g, t, &sp, user.as_deref(), "%p");
+        g.emit("br label %list");
+        g.start("list");
+        g.emit("%q = load ptr, ptr %cur");
+        g.emit("%isnull = icmp eq ptr %q, null");
+        g.emit("br i1 %isnull, label %done, label %node");
+        g.start("node");
+        self.list_node(&mut g, t, &sp, user.as_deref(), "%q");
+        self.gen_free(&mut g, "%q");
+        g.emit("br label %list");
+        g.start("done");
+        g.emit("ret void");
+        let (dsp, body) = self.helper_dbg("drop", t, g.body);
+        let _ = write!(self.helpers, "define internal void {name}(ptr %p, ptr %loc) #0{dsp} {{\nentry:\n{body}}}\n\n");
+    }
+
+    /// A value's `Drop` at `p` unless it is all zero (as `drop_helper`).
+    fn user_drop_at(&mut self, g: &mut Gen, t: &Type, f: &str, p: &str) {
+        let z = self.gen_zero(g, t, p, false);
+        let (u, parts) = (g.label("user"), g.label("parts"));
+        g.emit(format!("br i1 {z}, label %{parts}, label %{u}"));
+        g.start(&u);
+        g.emit(format!("call void {f}(ptr {p})"));
+        g.emit(format!("br label %{parts}"));
+        g.start(&parts);
+    }
+
+    /// One node of a list at `p`: its `Drop` (unless all zero), its other
+    /// parts; the next node's address (null at the end) stored in `%cur`.
+    fn list_node(&mut self, g: &mut Gen, t: &Type, sp: &[Step], user: Option<&str>, p: &str) {
+        if let Some(f) = user {
+            self.user_drop_at(g, t, f, p);
+        }
+        g.emit("store ptr null, ptr %nx");
+        self.list_step(g, t, sp, p, true);
+        let n = g.val("load ptr, ptr %nx");
+        g.emit(format!("store ptr {n}, ptr %cur"));
+    }
+
+    /// The part of the value of type `t` at `p` that the steps `sp` go
+    /// through: the parts before it dropped (the way on is the last that
+    /// owns), then the next node's address stored in `%nx` (or, through a
+    /// struct or enum on the way, its `Drop` and its parts, the same way).
+    /// `top`: `t` is the node's own type.
+    fn list_step(&mut self, g: &mut Gen, t: &Type, sp: &[Step], p: &str, top: bool) {
+        let d = self.prog.defs();
+        let ell = self.llty(t);
+        // The value at `fp` (of type `ft`) on the way: the next box, or a
+        // struct or enum to go through.
+        let on = |me: &mut Self, g: &mut Gen, ft: &Type, fp: &str| {
+            if sp.len() == 1 {
+                let q = g.val(format!("load ptr, ptr {fp}"));
+                g.emit(format!("store ptr {q}, ptr %nx"));
+                return;
+            }
+            if let Some(f) = me.user_fn(crate::types::TraitId::Drop, "drop", ft) {
+                me.user_drop_at(g, ft, &f, fp);
+            }
+            me.list_step(g, ft, &sp[1..], fp, false);
+        };
+        match (t, sp[0]) {
+            (Type::Struct(id), Step::Field(i)) => {
+                let fields: Vec<Type> = self.prog.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect();
+                for (j, ft) in fields.iter().enumerate().filter(|(j, ft)| *j != i && crate::types::owns(ft, &d)) {
+                    let fi = self.field_idx_of(t, j);
+                    let fp = g.val(format!("getelementptr inbounds {ell}, ptr {p}, i32 0, i32 {fi}"));
+                    let f = self.drop_fn(ft);
+                    g.emit(format!("call void {f}(ptr {fp}, ptr %loc)"));
+                }
+                let fi = self.field_idx_of(t, i);
+                let fp = g.val(format!("getelementptr inbounds {ell}, ptr {p}, i32 0, i32 {fi}"));
+                on(self, g, &fields[i], &fp);
+            }
+            (Type::Tagged(id), Step::Payload(v, k)) => {
+                let id = *id;
+                let bits = self.prog.enums[id].tag.bits();
+                let variants: Vec<(u64, Vec<Type>)> = self.prog.enums[id].variants.iter().map(|x| (x.value as i64 as u64, x.fields.clone())).collect();
+                let tp = g.val(format!("getelementptr inbounds {ell}, ptr {p}, i32 0, i32 0"));
+                let tag = g.val(format!("load i{bits}, ptr {tp}"));
+                let pi = self.payload_idx(id);
+                // An `Option` (a generic enum with one variant holding
+                // one value) on the way: a test of its tag.
+                let with: Vec<usize> = (0..variants.len()).filter(|&x| !variants[x].1.is_empty()).collect();
+                if !top && self.prog.enums[id].generic.is_some() && with == [v] && variants[v].1.len() == 1 {
+                    let c = const_int(bits, variants[v].0);
+                    let (some, done) = (g.label("some"), g.label("next"));
+                    let is = g.val(format!("icmp eq i{bits} {tag}, {c}"));
+                    g.emit(format!("br i1 {is}, label %{some}, label %{done}"));
+                    g.start(&some);
+                    let fields = variants[v].1.clone();
+                    let pp = g.val(format!("getelementptr inbounds {ell}, ptr {p}, i32 0, i32 {pi}"));
+                    let vty = self.payload_ty_of(&fields);
+                    let fq = self.payload_field_idx(&fields, k);
+                    let bp = g.val(format!("getelementptr inbounds {vty}, ptr {pp}, i32 0, i32 {fq}"));
+                    on(self, g, &fields[k], &bp);
+                    g.emit(format!("br label %{done}"));
+                    g.start(&done);
+                    return;
+                }
+                let pp = g.val(format!("getelementptr inbounds {ell}, ptr {p}, i32 0, i32 {pi}"));
+                let done = g.label("vdone");
+                let labels: Vec<String> = variants.iter().map(|_| g.label("variant")).collect();
+                let cases: Vec<String> = variants.iter().zip(&labels).map(|((val, _), l)| format!("i{bits} {}, label %{l}", const_int(bits, *val))).collect();
+                g.emit(format!("switch i{bits} {tag}, label %{done} [ {} ]", cases.join(" ")));
+                for (i, ((_, fields), l)) in variants.iter().zip(&labels).enumerate() {
+                    g.start(l);
+                    let vty = self.payload_ty_of(fields);
+                    for (j, ft) in fields.iter().enumerate() {
+                        let fi = self.payload_field_idx(fields, j);
+                        if i == v && j == k {
+                            let fp = g.val(format!("getelementptr inbounds {vty}, ptr {pp}, i32 0, i32 {fi}"));
+                            on(self, g, ft, &fp);
+                        } else if crate::types::owns(ft, &d) {
+                            let fp = g.val(format!("getelementptr inbounds {vty}, ptr {pp}, i32 0, i32 {fi}"));
+                            let f = self.drop_fn(ft);
+                            g.emit(format!("call void {f}(ptr {fp}, ptr %loc)"));
+                        }
+                    }
+                    g.emit(format!("br label %{done}"));
+                }
+                g.start(&done);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Does a value of type `x` own (through boxes, fields, payloads) a value
+/// of type `t`?
+fn type_reaches(x: &Type, t: &Type, d: &crate::types::Defs, seen: &mut Vec<Type>) -> bool {
+    if x == t {
+        return true;
+    }
+    if seen.contains(x) {
+        return false;
+    }
+    seen.push(x.clone());
+    match x {
+        Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| type_reaches(f, t, d, seen)),
+        Type::Tagged(id) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| type_reaches(f, t, d, seen))),
+        Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, crate::types::View::Own) | Type::Ptr(e, crate::types::View::Own) => type_reaches(e, t, d, seen),
+        _ => false,
+    }
+}
+
 impl<'a> FnLower<'a, '_> {
+    /// An automatic drop (milestone A, plan §27.8) of the value of type `t`
+    /// at `addr` by `plan`, at `span`: W's drop helper for what is wholly
+    /// held, a struct's held fields, a box's target and then its block, an
+    /// enum's held payloads after a test of its tag. Only what the type (an
+    /// instance's) owns emits code.
+    pub(super) fn drop_plan(&mut self, plan: &hir::Plan, t: &Type, addr: &str, span: Span) {
+        // (Through `dropping` in a checked build, which names it.)
+        if self.terminated || plan.is_none() || !crate::types::owns(t, &self.m.prog.defs()) {
+            return;
+        }
+        let saved = self.dbg.clone();
+        self.set_loc(span);
+        match plan {
+            hir::Plan::None => {}
+            hir::Plan::Whole => {
+                let f = self.m.drop_fn(t);
+                let loc = self.m.loc(span);
+                self.emit(format!("call void {f}(ptr {addr}, ptr {loc})"));
+            }
+            hir::Plan::Parts(ps) => {
+                for (k, p) in ps {
+                    let ft = match t {
+                        Type::Struct(id) => self.m.prog.structs[*id].fields[*k as usize].1.clone(),
+                        _ => continue,
+                    };
+                    let fp = self.field_ptr(t, addr, *k as usize);
+                    self.drop_plan(p, &ft, &fp, span);
+                }
+            }
+            hir::Plan::Box(p) => {
+                let Type::Ptr(target, _) = t else { return };
+                let q = self.val(format!("load ptr, ptr {addr}"));
+                let null = self.val(format!("icmp eq ptr {q}, null"));
+                let (some, done) = (self.new_label("drop.box"), self.new_label("drop.boxed"));
+                self.cond_br(&null, &done, &some);
+                self.start(&some);
+                let target = (**target).clone();
+                self.drop_plan(p, &target, &q, span);
+                if self.m.checked {
+                    let loc = self.m.loc(span);
+                    self.emit(format!("call void @kl_free_at(ptr {q}, ptr {loc})"));
+                } else {
+                    self.emit(format!("call void @kl_free(ptr {q})"));
+                }
+                self.br(&done);
+                self.start(&done);
+            }
+            hir::Plan::Variants(vs) => {
+                let Type::Tagged(id) = t else { return };
+                let id = *id;
+                let ell = self.llty(t);
+                let bits = self.m.prog.enums[id].tag.bits();
+                let tp = self.val(format!("getelementptr inbounds {ell}, ptr {addr}, i32 0, i32 0"));
+                let tag = self.val(format!("load i{bits}, ptr {tp}"));
+                let pi = self.m.payload_idx(id);
+                let pp = self.val(format!("getelementptr inbounds {ell}, ptr {addr}, i32 0, i32 {pi}"));
+                let done = self.new_label("drop.vdone");
+                let labels: Vec<String> = vs.iter().map(|_| self.new_label("drop.variant")).collect();
+                let cases: Vec<String> = vs.iter().zip(&labels).map(|((vi, _), l)| format!("i{bits} {}, label %{l}", self.tag_const(id, *vi as usize))).collect();
+                self.terminate(format!("switch i{bits} {tag}, label %{done} [ {} ]", cases.join(" ")));
+                for ((vi, ps), l) in vs.iter().zip(&labels) {
+                    self.start(l);
+                    let fields = self.m.prog.enums[id].variants[*vi as usize].fields.clone();
+                    let vty = self.m.payload_ty_of(&fields);
+                    for (k, p) in ps {
+                        let fi = self.m.payload_field_idx(&fields, *k as usize);
+                        let fp = self.val(format!("getelementptr inbounds {vty}, ptr {pp}, i32 0, i32 {fi}"));
+                        let ft = fields[*k as usize].clone();
+                        self.drop_plan(p, &ft, &fp, span);
+                    }
+                    self.br(&done);
+                }
+                self.start(&done);
+            }
+        }
+        self.dbg = saved;
+    }
+
+    /// A temporary that owns (milestone A, `H::Temp`): its value, kept in
+    /// memory and put on the innermost temporary scope's list.
+    pub(super) fn temp_value(&mut self, x: &'a hir::Expr, plans: &'a hir::DropPlans, span: Span) -> Val {
+        let v = self.expr(x);
+        if self.terminated || !crate::types::owns(&x.ty, &self.m.prog.defs()) {
+            return v;
+        }
+        let addr = match &v {
+            // A local's value in flight (milestone A, AD34): a copy, since
+            // the local may get a new value before the exit.
+            Val::M(a) if super::is_place(x) => {
+                let tmp = self.alloca(&x.ty, "moved");
+                self.copy(&x.ty, &tmp, &a.clone());
+                tmp
+            }
+            Val::M(a) => a.clone(),
+            Val::S(s) => {
+                let tmp = self.alloca(&x.ty, "temp");
+                let ll = self.llty(&x.ty);
+                self.emit(format!("store {ll} {s}, ptr {tmp}"));
+                tmp
+            }
+            Val::None => return v,
+        };
+        let k = self.frames.iter().rposition(|f| f.temp).unwrap_or(self.frames.len() - 1);
+        // A temporary is live where it is dropped (AD31).
+        let live = (self.m.checked && crate::types::has_drop(&x.ty, &self.m.prog.defs())).then(|| "true".to_string());
+        self.frames[k].items.push(super::LItem::Drop { plans, ty: x.ty.clone(), addr, span, what: "a temporary".to_string(), live });
+        v
+    }
+
+    /// In a checked build, an automatic drop's code runs with the runtime's
+    /// `kl_dropping` naming what it drops, for its panics (milestone A,
+    /// AD38): "double free (dropping `b`)".
+    pub(super) fn dropping(&mut self, what: &str, f: impl FnOnce(&mut Self)) {
+        if !self.m.checked {
+            return f(self);
+        }
+        let start = self.body.len();
+        f(self);
+        if self.body.len() == start {
+            return; // nothing dropped
+        }
+        let name = self.m.bytes(format!("dropping {what}\0").as_bytes());
+        self.body.insert_str(start, &format!("  store ptr {name}, ptr @kl_dropping\n"));
+        if !self.terminated {
+            self.emit("store ptr null, ptr @kl_dropping");
+        }
+        self.need_decl("@kl_dropping = external global ptr");
+    }
+
+    /// A move out of a place whose later drop is dynamic (milestone A,
+    /// `H::MoveOut`): its value (a copy), then the type's zero value
+    /// written into the place.
+    pub(super) fn move_out(&mut self, x: &'a hir::Expr) -> Val {
+        if !crate::types::owns(&x.ty, &self.m.prog.defs()) {
+            return self.expr(x);
+        }
+        let addr = self.place(x);
+        if self.terminated {
+            return Val::None;
+        }
+        self.clear_live(x);
+        let v = match self.load(&x.ty, addr.clone()) {
+            Val::M(src) => {
+                let tmp = self.alloca(&x.ty, "moved");
+                self.copy(&x.ty, &tmp, &src);
+                Val::M(tmp)
+            }
+            v => v,
+        };
+        self.store_zero(&x.ty, &addr);
+        v
+    }
+
+    /// Store the zero value of type `t` at `addr` (the empty value).
+    pub(super) fn store_zero(&mut self, t: &Type, addr: &str) {
+        let ll = self.llty(t);
+        let al = self.align_of_addr(addr);
+        let z = match t {
+            Type::Ptr(..) | Type::Fn(..) => "null",
+            Type::Int(_) | Type::Enum(_) => "0",
+            Type::Bool => "false",
+            Type::F64 => "0.0",
+            _ => "zeroinitializer",
+        };
+        self.emit(format!("store {ll} {z}, ptr {addr}{al}"));
+    }
+
     /// `drop(x)` of a value that owns memory or has a `Drop` (milestone W):
     /// the value in memory, given to its type's drop function.
     pub(super) fn drop_value(&mut self, x: &'a hir::Expr, span: Span) -> Val {
@@ -500,6 +901,11 @@ impl<'a> FnLower<'a, '_> {
 }
 
 impl Module<'_> {
+    /// `gen_zero` for the lowering of a function (milestone A, AD31).
+    pub(super) fn gen_zero_pub(&mut self, g: &mut Gen, t: &Type, p: &str) -> String {
+        self.gen_zero(g, t, p, false)
+    }
+
     /// An i1: are the values of type `t` at `p` all zero bytes, padding
     /// aside (milestone W's zero test before a `Drop`)? A struct field by
     /// field (a packed one's fields as they may lie, misaligned: `under`;

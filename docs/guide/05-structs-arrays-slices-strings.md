@@ -314,7 +314,6 @@ fn main() {
     var thawed = frozen;             // and frozen into thawed
     thawed[0] = 10;
     print(frozen[0], "\n");          // frozen has nothing left
-    free(thawed);
 }
 ```
 ```text error
@@ -323,10 +322,10 @@ error: `frozen[..]` is used here, but `frozen` was moved
 
 Through a `*const` pointer it can't be moved at all: `var w = *p;` with
 `p: *const String` is an error (`clone(*p)` copies it). A `[dyn]` array or
-String held in a `let` may still be freed, or moved out of a `let` struct
-(`free(s.xs)`): that is a move, not a write. A pointer or slice is
-different: what counts is its own type, so a `*T` or `[]T` in a `let`
-still writes.
+String held in a `let` may still be dropped at its scope's end, freed, or
+moved out of a `let` struct (`free(s.xs)`): that is a move, not a write. A
+pointer or slice is different: what counts is its own type, so a `*T` or
+`[]T` in a `let` still writes.
 
 Chapter 6 has the pointer form, `*const T`, and what `let` means for a
 `[dyn]` array.
@@ -439,8 +438,8 @@ Values inside values follow the same rules, to any depth; a list of boxes
 handler may print any value (chapter 18).
 
 `format(...)` takes what `print` takes and gives a new String of it (an
-owner, chapter 6, that you free); `append` to a String takes any value
-too:
+owner, chapter 6, dropped at the end of its scope); `append` to a String
+takes any value too:
 
 ```kl
 struct P { x: i32 }
@@ -448,7 +447,6 @@ struct P { x: i32 }
 fn main() {
     let s = format("p=", P { x: 1 }, ", list=", [1, 2]);
     print(s, " (", s.len, " bytes)\n");
-    free(s);
 }
 ```
 ```text output
@@ -482,7 +480,6 @@ fn main() {
     print(Some(p), "\n");
     let s = format("at ", p);
     print(s, "\n");
-    free(s);
 }
 ```
 ```text output

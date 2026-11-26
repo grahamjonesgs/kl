@@ -1,0 +1,199 @@
+// Milestone A (plan §27.5): an automatic drop is a deep write, so no view
+// of what it drops may be in use after it (Rust's E0597, E0716); and one
+// that runs a user `Drop` is a call, so no view of a top-level variable's
+// heap memory may be in use across it (the design review's B1).
+
+struct Rec {
+    name: String,
+    n: i64,
+}
+
+impl Rec {
+    fn label(self) -> str {
+        self.name[..]
+    }
+
+    fn count(self) -> i64 {
+        self.n
+    }
+}
+
+fn make(s: str) -> Rec {
+    Rec { name: format(s), n: 3 }
+}
+
+fn first_word(s: str) -> str {
+    s
+}
+
+fn show(a: str, b: i64) {
+    print(a, " ", b, "\n");
+}
+
+// An inner block's owner viewed after the block.
+fn inner_block() {
+    var w: str = "";
+    {
+        let s = format("hello");
+        w = s[..];
+    }
+    print(w, "\n");
+}
+
+// A temporary viewed after its statement, through a call (not extended).
+fn through_call() {
+    let w = first_word(format("x"));
+    print(w, "\n");
+}
+
+// A binding's view kept after its arm.
+fn after_arm(o: Option<String>) {
+    var w: str = "";
+    match o {
+        Some(s) => w = s[..],
+        None => {}
+    }
+    print(w, "\n");
+}
+
+// A method's temporary receiver lives to the end of its statement: viewed
+// there it is fine (the review's M2), kept past it it is not.
+fn receivers() {
+    print(make("one").label(), "\n");
+    show(make("two").label(), make("x").count());
+    let w = make("three").label();
+    print(w, "\n");
+}
+
+// Lifetime extension (AD6): a view `let` of a temporary lent directly.
+fn extended() {
+    let w: str = format("kept");
+    let k: []const u8 = format("bytes")[1..];
+    print(w, k.len, "\n");
+}
+
+var LOG: [dyn]i64 = [];
+
+struct Guard {
+    id: i64,
+}
+
+impl Drop for Guard {
+    fn drop(var self) {
+        append(&LOG, self.id, self.id, self.id, self.id, self.id);
+    }
+}
+
+// A `Drop` run at a block's end grows LOG under the view (B1).
+fn across_block() {
+    append(&LOG, 1);
+    let first = &LOG[0];
+    {
+        let g = Guard { id: 7 };
+    }
+    print(*first, "\n");
+}
+
+// The same, by a temporary at its statement's end.
+fn across_temp() {
+    append(&LOG, 1);
+    let first = &LOG[0];
+    Guard { id: 8 };
+    print(*first, "\n");
+}
+
+// A `defer` written before `let s` runs after `s` is dropped, at the
+// body's end (the core review's B1: the graph ran every deferred
+// statement before any drop).
+fn defer_body_end() {
+    var v: str = "init";
+    defer print("deferred sees ", v, "\n");
+    let s = format("abcdefgh");
+    v = s;
+    print("set\n");
+}
+
+// The same at a `return`.
+fn defer_return(c: bool) -> i64 {
+    var v: str = "init";
+    defer print("ret deferred sees ", v, "\n");
+    let s = format("abcdefgh");
+    v = s;
+    if c {
+        return 1;
+    }
+    2
+}
+
+// A `return` from an inner block: each frame's items in order.
+fn defer_return_inner(c: bool) {
+    {
+        var v: str = "init";
+        defer print("deferred sees ", v, "\n");
+        let s = format("abcdefgh");
+        v = s;
+        if c {
+            return;
+        }
+        v = "static";
+    }
+    print("after block\n");
+}
+
+// A view of LOG's heap read by a `defer` after a `Drop` that grows LOG.
+fn defer_across_drop() {
+    append(&LOG, 42);
+    let first = &LOG[0];
+    defer print("first is ", *first, "\n");
+    let g = Guard { id: 7 };
+}
+
+// An owner an `if` lends lives to the end of its statement (the core
+// review's M3), not to the variable's next use.
+fn branch_assigned(c: bool) {
+    var out: str = "";
+    out = if c { format("x") } else { "y" };
+    print(out, "\n");
+}
+
+fn main() {
+    inner_block();
+    through_call();
+    after_arm(None);
+    receivers();
+    extended();
+    across_block();
+    across_temp();
+    defer_body_end();
+    print(defer_return(true), "\n");
+    defer_return_inner(true);
+    defer_across_drop();
+    branch_assigned(true);
+}
+
+// error: autodrop_views.kl:39:5: error: `s` is dropped here, at the end of its block, while a view of it is in use
+// error: autodrop_views.kl:38:13: note: the view is taken here
+// error: autodrop_views.kl:40:11: note: and used here, later
+// error: = help: a view can't outlive what it views: declare `s` in the block where the view is used, or copy out what you need
+// error: autodrop_views.kl:45:24: error: this temporary (a `String`) is dropped at the end of the statement while a view of it is in use
+// error: = help: keep it in a variable (`let s = ...;`) and use a view of that
+// error: autodrop_views.kl:53:28: error: `s` is dropped here, at the end of its `match` arm, while a view of it is in use
+// error: autodrop_views.kl:64:13: error: the temporary receiver of `Rec.label` is dropped here, at the end of the statement, while a view of it is in use
+// error: = help: keep the value in a variable (`let v = ...;`) and call the method on that
+// error: autodrop_views.kl:93:5: error: a view of `LOG`, a top-level variable that owns memory, is in use across the `impl Drop for Guard` that dropping `g` runs here, at the end of its block
+// error: autodrop_views.kl:101:5: error: a view of `LOG`, a top-level variable that owns memory, is in use across the `impl Drop for Guard` that dropping this temporary runs here, at the end of the statement
+// no-error: :62:
+// no-error: :63:
+// no-error: :70:
+// no-error: :71:
+// error: autodrop_views.kl:114:1: error: `s` is dropped here, at the end of its block, while a view of it is in use
+// error: autodrop_views.kl:110:35: note: and used here, later
+// error: autodrop_views.kl:123:9: error: `s` is dropped here, at the `return`, while a view of it is in use
+// error: autodrop_views.kl:119:39: note: and used here, later
+// error: autodrop_views.kl:136:13: error: `s` is dropped here, at the `return`, while a view of it is in use
+// error: autodrop_views.kl:132:39: note: and used here, later
+// error: autodrop_views.kl:149:1: error: a view of `LOG`, a top-level variable that owns memory, is in use across the `impl Drop for Guard` that dropping `g` runs here, at the end of its block
+// error: autodrop_views.kl:147:30: note: and used here, after the call
+// error: autodrop_views.kl:155:5: error: this temporary (a `String`) is dropped at the end of the statement while a view of it is in use
+// error: autodrop_views.kl:155:18: note: the view is taken here
+// error: autodrop_views.kl:156:11: note: and used here, later

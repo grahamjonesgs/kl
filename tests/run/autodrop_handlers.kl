@@ -1,0 +1,44 @@
+// Milestone A (plan §27.3.7, AD16): an automatic drop in a handler is
+// fine when it frees nothing: an `Option<String>` known empty drops
+// nothing, a type whose `Drop` only counts (no heap) runs it; the main
+// program drops what owns memory as usual.
+
+shared var ticks: u32 = 0;
+shared var drops: u32 = 0;
+
+struct Tok {
+    id: i64,
+}
+
+impl Drop for Tok {
+    fn drop(var self) {
+        drops += 1;
+    }
+}
+
+fn spare() -> Option<String> {
+    None
+}
+
+every 1 ms {
+    let o: Option<String> = None;
+    match o {
+        Some(s) => print(s),
+        None => {}
+    }
+    let t = Tok { id: 1 };
+    ticks += 1;
+}
+
+fn main() {
+    while ticks < 5 {
+        let s = format("main ", ticks);
+    }
+    let same = critical { drops == ticks };
+    print("handler ran: ", ticks >= 5, ", its Toks dropped: ", same, "\n");
+    let t = Tok { id: 2 };
+}
+
+// out: handler ran: true, its Toks dropped: true
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

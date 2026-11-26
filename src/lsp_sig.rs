@@ -57,6 +57,7 @@ fn builtin_sigs(name: &str) -> Vec<SigInfo> {
         "assert_ne" => vec![one("assert_ne(", &["left: T", "right: T"], ")", None)],
         "alloc" => vec![one("alloc(", &["T"], ") -> box T", None), one("alloc(", &["[]T", "n: i64"], ") -> box []T", None)],
         "free" => vec![one("free(", &["x: box T | box []T | [dyn]T | String"], ")", None)],
+        "forget" => vec![one("forget(", &["x: T"], ")", None)],
         "append" => vec![one("append(", &["xs: *[dyn]T | *String", "values..."], ")", Some(1))],
         "panic" => vec![one("panic(", &["message: str"], ") -> !", None)],
         "take" => vec![one("take(", &["p: *T"], ") -> T", None)],

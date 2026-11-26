@@ -11,6 +11,8 @@ fn main() {
     free(p);
     let again = unsafe { keep as box Point };
     print(again, "\n");
+    // (An alias of freed memory: given up, not dropped, milestone A.)
+    forget(again);
 }
 
 // flags: --checked

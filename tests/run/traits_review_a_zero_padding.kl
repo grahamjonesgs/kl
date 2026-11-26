@@ -83,3 +83,4 @@ fn main() {
 // out: run 6
 // out: drop 0
 // out: -896
+// warning: traits_review_a_zero_padding.kl:41:5: warning: this `T` can be all zero while it is live, and a `drop` never runs on an all-zero value

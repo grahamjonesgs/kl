@@ -3,6 +3,8 @@
 // review's m1: `let old = take(&p.a); p.a = v; old`, the idiom chapter 6
 // recommends, warned). The place must be emptied on every path to the
 // assignment, with no write through a view and no call in between.
+// Milestone A drops the values D23 warned of (AD19): only U's warning for
+// `free` of a box of a `T` is left.
 struct Pair<A, B> {
     a: A,
     b: B,
@@ -131,27 +133,19 @@ fn elem0<T>(xs: *[dyn]T, v: T) -> T {
     old
 }
 
-// no-error: generics_drop_take.kl:13
-// no-error: generics_drop_take.kl:19
-// no-error: generics_drop_take.kl:44
-// no-error: generics_drop_take.kl:57
-// no-error: generics_drop_take.kl:62
-// no-error: generics_drop_take.kl:69
-// no-error: generics_drop_take.kl:83:1
-// no-error: generics_drop_take.kl:90:1
-// no-error: generics_drop_take.kl:124
-// no-error: generics_drop_take.kl:130
+// no-error: generics_drop_take.kl:15
+// no-error: generics_drop_take.kl:21
+// no-error: generics_drop_take.kl:46
+// no-error: generics_drop_take.kl:59
+// no-error: generics_drop_take.kl:64
+// no-error: generics_drop_take.kl:71
+// no-error: generics_drop_take.kl:85:1
+// no-error: generics_drop_take.kl:92:1
+// no-error: generics_drop_take.kl:126
+// no-error: generics_drop_take.kl:132
 // no-error: (with `U: Clone`)
-// error: generics_drop_take.kl:25:5: warning: the `A` here is overwritten without being moved
-// error: generics_drop_take.kl:23:16: note: `A` isn't `Copy`, so for an `A` that owns memory (a String, a `[dyn]` array) this leaks
-// error: generics_drop_take.kl:31:5: warning: the `A` here is overwritten without being moved
-// error: generics_drop_take.kl:38:5: warning: the `A` here is overwritten without being moved
-// error: generics_drop_take.kl:53:5: warning: `free` frees the box, not the `T` in it
-// error: generics_drop_take.kl:78:1: warning: `e` (an `E`) is dropped here without being moved
-// error: generics_drop_take.kl:81:13: warning: `e2` (an `E`) is dropped here without being moved
-// error: generics_drop_take.kl:88:9: warning: `b` (an `Option<T>`) is dropped here without being moved
-// error: generics_drop_take.kl:93:10: note: `U` isn't `Copy`, so a `U` may own memory (a String, a `[dyn]` array), and using it moves it
+// error: generics_drop_take.kl:55:5: warning: `free` frees the box, not the `T` in it
+// error: generics_drop_take.kl:95:10: note: `U` isn't `Copy`, so a `U` may own memory (a String, a `[dyn]` array), and using it moves it
 // error: help: require `U: Copy`, or copy it with `clone(x)`
-// error: generics_drop_take.kl:101:5: error: cannot append to `xs` while a view of `xs[..]` is in use
-// error: generics_drop_take.kl:112:5: warning: the `T` here is overwritten without being moved
-// error: generics_drop_take.kl:118:5: warning: the `T` here is overwritten without being moved
+// error: generics_drop_take.kl:103:5: error: cannot append to `xs` while a view of `xs[..]` is in use
+// no-error: without being moved

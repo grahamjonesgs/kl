@@ -1,0 +1,202 @@
+// Milestone A (plan §27.3.2, §27.12): owners are dropped where their
+// scope ends, on every way out of it, in reverse order of declaration,
+// interleaved with the `defer`s; parameters after the body's locals, the
+// last first. A `Drop` that prints shows the order (the same as Rust's:
+// the twin, autodrop_basic.rs in the plan's scratch, prints the same).
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn d(id: i64) -> D {
+    D { id: id }
+}
+
+fn block_end() {
+    print("block_end\n");
+    let a = d(1);
+    {
+        let b = d(2);
+        let c = d(3);
+        print("inner end\n");
+    }
+    let e = d(4);
+    print("outer end\n");
+}
+
+fn nested_return(early: bool) -> i64 {
+    print("nested_return ", early, "\n");
+    let a = d(10);
+    {
+        let b = d(11);
+        if early {
+            let c = d(12);
+            return 1;
+        }
+    }
+    let e = d(13);
+    2
+}
+
+fn loops() {
+    print("loops\n");
+    for i in 0..4 {
+        let x = d(20 + i);
+        if i == 1 {
+            continue;
+        }
+        if i == 3 {
+            break;
+        }
+        print("pass ", i, "\n");
+    }
+    'outer: for i in 0..2 {
+        let o = d(30 + i);
+        for j in 0..2 {
+            let inner = d(40 + j);
+            if j == 1 {
+                continue 'outer;
+            }
+        }
+    }
+    let v = 'blk: {
+        let l = d(50);
+        if true {
+            break 'blk 7;
+        }
+        8
+    };
+    print("labelled ", v, "\n");
+}
+
+fn shadow() {
+    print("shadow\n");
+    let s = d(60);
+    let s = d(61);
+    print("shadowed ", s.id, "\n");
+}
+
+fn params(a: D, b: D) {
+    print("params\n");
+    let local = d(72);
+}
+
+fn defers() {
+    print("defers\n");
+    let a = d(80);
+    defer print("defer 1\n");
+    let b = d(81);
+    defer print("defer 2\n");
+}
+
+fn half(n: i64) -> Option<i64> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn tries(n: i64) -> Option<i64> {
+    let g = d(90);
+    let h = half(n)?;
+    let k = d(91);
+    Some(h)
+}
+
+fn let_else(o: Option<i64>) -> i64 {
+    let g = d(100);
+    let Some(v) = o else {
+        return 0;
+    };
+    v
+}
+
+fn while_let() {
+    print("while_let\n");
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2);
+    var i = 0;
+    while let Some(x) = if i < xs.len { Some(xs[i]) } else { None } {
+        let w = d(110 + x);
+        i += 1;
+    }
+}
+
+fn main() {
+    block_end();
+    print(nested_return(true), "\n");
+    print(nested_return(false), "\n");
+    loops();
+    shadow();
+    params(d(70), d(71));
+    defers();
+    print(tries(3), "\n");
+    print(tries(4), "\n");
+    print(let_else(None), "\n");
+    print(let_else(Some(5)), "\n");
+    while_let();
+}
+
+// out: block_end
+// out: inner end
+// out: drop 3
+// out: drop 2
+// out: outer end
+// out: drop 4
+// out: drop 1
+// out: nested_return true
+// out: drop 12
+// out: drop 11
+// out: drop 10
+// out: 1
+// out: nested_return false
+// out: drop 11
+// out: drop 13
+// out: drop 10
+// out: 2
+// out: loops
+// out: pass 0
+// out: drop 20
+// out: drop 21
+// out: pass 2
+// out: drop 22
+// out: drop 23
+// out: drop 40
+// out: drop 41
+// out: drop 30
+// out: drop 40
+// out: drop 41
+// out: drop 31
+// out: drop 50
+// out: labelled 7
+// out: shadow
+// out: shadowed 61
+// out: drop 61
+// out: drop 60
+// out: params
+// out: drop 72
+// out: drop 71
+// out: drop 70
+// out: defers
+// out: defer 2
+// out: drop 81
+// out: defer 1
+// out: drop 80
+// out: drop 90
+// out: None
+// out: drop 91
+// out: drop 90
+// out: Some(2)
+// out: drop 100
+// out: 0
+// out: drop 100
+// out: 5
+// out: while_let
+// out: drop 111
+// out: drop 112
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

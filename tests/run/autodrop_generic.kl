@@ -1,0 +1,91 @@
+// Milestone A (plan §27.3.8): generic code drops what each instance's
+// type needs: a `Stack<String>` without a `free`, `pick<String>` drops
+// the String it doesn't return, `pick<i64>` has no code for it. U's D23
+// programs (a value dropped unmoved, discarded, overwritten) are
+// leak-free now (AD19).
+
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T> Stack<T> {
+    fn new() -> Stack<T> {
+        Stack { items: [] }
+    }
+
+    fn push(var self, x: T) {
+        append(&self.items, x);
+    }
+
+    fn pop(var self) -> Option<T> {
+        if self.items.len == 0 {
+            return None;
+        }
+        let x = take(&self.items[self.items.len - 1]);
+        var rest: [dyn]T = [];
+        for i in 0..self.items.len - 1 {
+            append(&rest, take(&self.items[i]));
+        }
+        self.items = rest;
+        Some(x)
+    }
+}
+
+fn pick<T>(a: T, b: T, first: bool) -> T {
+    if first { a } else { b }
+}
+
+fn wrap<T>(x: T) -> Option<T> {
+    Some(x)
+}
+
+fn discard<T>(x: T) {
+    wrap(x);
+}
+
+fn over<T>(xs: *[dyn]T, x: T) {
+    xs[0] = x;
+}
+
+#[allow(all_zero_drop)]
+struct Keep<T> {
+    v: T,
+}
+
+impl<T> Drop for Keep<T> {
+    fn drop(var self) {
+        print("Keep dropped\n");
+    }
+}
+
+fn keep<T>(x: T) -> Keep<T> {
+    Keep { v: x }
+}
+
+fn main() {
+    var s: Stack<String> = Stack.new();
+    s.push(format("a"));
+    s.push(format("b"));
+    s.push(format("c"));
+    print(s.pop(), " ", s.items.len, "\n");
+    print(pick(format("x"), format("y"), false), " ", pick(1, 2, true), "\n");
+    discard(format("gone"));
+    var xs: [dyn]String = [];
+    append(&xs, format("old"));
+    over(&xs, format("new"));
+    print(xs, "\n");
+    {
+        let k = keep(format("held"));
+        let n = keep(5);
+    }
+    print("end\n");
+}
+
+// out: Some("c") 2
+// out: y 1
+// out: ["new"]
+// out: Keep dropped
+// out: Keep dropped
+// out: end
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

@@ -55,7 +55,6 @@ fn main() {
         }
     }
     print("verbose: ", verbose, ", files: ", files.len, ", the first: ", files[0], "\n");
-    free(files);
     print("mode: ", os.getenv("KL_GUIDE_MODE").unwrap_or("normal"), "\n");
     print("colour: ", os.getenv("KL_GUIDE_COLOUR").unwrap_or("none"), "\n");
 }
@@ -116,9 +115,9 @@ usage:
 
 `os.exit` writes out what `print` holds back first (and `--leak-check`
 still reports), but deferred statements don't run, neither in the
-function that calls it nor in its callers: as C's `exit`, it ends the
-process where it is. Leave through `return` (or main's result) when a
-`defer` must run.
+function that calls it nor in its callers, and nothing is dropped: as C's
+`exit`, it ends the process where it is. Leave through `return` (or main's
+result) when a `defer` or a drop must run.
 
 Your own functions can be `-> !` too. Their body must never finish: it
 ends in a call of another such function, a `panic`, or a `loop` without
@@ -149,7 +148,6 @@ use text;
 
 fn main() {
     var line: String = [];
-    defer free(line);
     var lines = 0;
     var words = 0;
     var bytes = 0;
@@ -174,8 +172,8 @@ jumps over
 ```
 
 (It counts one byte per line's end, as if each ended in "\n".)
-`os.read_all()` returns all the input that is left as a String (yours to
-`free`), for a program that wants it whole. Both write out what `print`
+`os.read_all()` returns all the input that is left as a String (an owner,
+dropped like any), for a program that wants it whole. Both write out what `print`
 holds back before they wait, so a prompt shows up first:
 
 ```kl fragment
@@ -207,7 +205,6 @@ fn main() {
     match os.read_file("/no/such/settings.conf") {
         Ok(text) => {
             print(text.len, " bytes\n");
-            free(text);
         }
         Err(e) => match e.kind() {
             os.ErrorKind.NotFound => print("no settings, using the defaults\n"),
@@ -234,7 +231,6 @@ use os;
 fn main() -> Result<(), os.Error> {
     print("loading\n");
     let text = os.read_file("/no/such/settings.conf")?;
-    defer free(text);
     print(text.len, " bytes\n");
     Ok(())
 }
@@ -248,7 +244,7 @@ error: No such file or directory
 
 The error printed is an `os.Error`'s message, and any other error as
 `print` prints it: a C-like enum's variant name (as `text.ParseError`'s
-`Bad`), a str or String as it is (an owner such as a String is freed
+`Bad`), a str or String as it is (an owner such as a String is dropped
 after), a struct with its fields:
 
 ```kl exit=1
@@ -331,7 +327,8 @@ fn main() -> Result<(), os.Error> {
 ```
 
 `clone` of a File is refused too: the copy would close the same file
-again. Close every File you open; `defer f.close();` right after the open
+again. Close every File you open: an `os.File` has no `Drop` yet, so
+dropping one doesn't close it. `defer f.close();` right after the open
 does it on every way out (a `defer` ignores the result). `--leak-check`
 reports files left open at exit.
 
@@ -365,7 +362,6 @@ fn main() -> Result<(), os.Error> {
     var f = os.open(args[2])?;
     defer f.close();
     var line: String = [];
-    defer free(line);
     var n = 0;
     while f.read_line(&line)? {
         n += 1;
@@ -394,7 +390,6 @@ use os;
 
 fn main() -> Result<(), os.Error> {
     var path: String = [];
-    defer free(path);
     append(&path, os.args()[1], "/log.txt");
     os.write_file(path, "started\n")?;
     let log = os.append_to(path)?;
@@ -402,12 +397,10 @@ fn main() -> Result<(), os.Error> {
         var entry: String = [];
         append(&entry, "step ", i, "\n");
         log.write(entry)?;
-        free(entry);
     }
     log.close()?;
     let all = os.read_file(path)?;
     print(all);
-    free(all);
     os.remove(path)?;
     print("still there: ", os.exists(path), "\n");
     Ok(())
@@ -479,7 +472,6 @@ fn load(path: str) -> Result<Settings, Problem> {
             _ => return Err(Problem.Unreadable),
         },
     };
-    defer free(all);
     var s = Settings { name: [], speed: 10, level: 1 };
     var lines = text.Split.new('\n');
     while let Some(raw) = lines.next(all) {
@@ -488,7 +480,6 @@ fn load(path: str) -> Result<Settings, Problem> {
             continue;
         }
         let Some(eq) = text.find_char(line, '=') else {
-            free(s.name);
             return Err(Problem.BadLine);
         };
         let key = text.trim(line[..eq]);
@@ -498,14 +489,10 @@ fn load(path: str) -> Result<Settings, Problem> {
         } else if key == "speed" || key == "level" {
             let n = match number(value) {
                 Ok(n) => n,
-                Err(p) => {
-                    free(s.name);
-                    return Err(p);
-                }
+                Err(p) => return Err(p),
             };
             if key == "speed" { s.speed = n; } else { s.level = n; }
         } else {
-            free(s.name);
             return Err(Problem.UnknownKey);
         }
     }
@@ -520,7 +507,6 @@ fn main() -> Result<(), Problem> {
     }
     let s = load(args[1])?;
     print(s.name, ": speed ", s.speed, ", level ", s.level, "\n");
-    free(s.name);
     Ok(())
 }
 ```

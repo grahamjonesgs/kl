@@ -1266,7 +1266,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 let id = g.enums.len();
                 let params = declare_params(&mut g, &e.generics, ParamOf::Enum(id), Some("an enum's"), diags);
                 g.enum_ids.insert(n.clone(), id);
-                g.enums.push(EnumDef { name: n.clone(), tag: IntTy::I64, variants: Vec::new(), tagged, generic: None, params, inst: None });
+                g.enums.push(EnumDef { name: n.clone(), tag: IntTy::I64, variants: Vec::new(), tagged, generic: None, params, inst: None, allow_zero: false });
                 g.enum_spans.push(e.name.span);
                 enum_decls.push(e);
             }
@@ -1413,6 +1413,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         g.structs[id].pads = pads;
         g.structs[id].fields = fields;
         let repr = crate::attrs::struct_repr(&s.attrs, diags);
+        g.structs[id].allow_zero = crate::attrs::allow_zero(&s.attrs, diags);
         // A generic struct's layout depends on its arguments (milestone
         // U, D14): no `#[repr]`, no bitfields, no generic union.
         if !ps.is_empty() {
@@ -2179,7 +2180,7 @@ fn enum_def(g: &Globals, e: &ast::EnumDecl, diags: &mut Diags) -> EnumDef {
         variants.push(VariantDef { name: v.name.name.clone(), value, fields: Vec::new() });
         spans.push(v.name.span);
     }
-    EnumDef { name: e.name.name.clone(), tag, variants, tagged, generic: None, params: Vec::new(), inst: None }
+    EnumDef { name: e.name.name.clone(), tag, variants, tagged, generic: None, params: Vec::new(), inst: None, allow_zero: crate::attrs::allow_zero(&e.attrs, diags) }
 }
 
 /// A struct or an enum, for the containment check.

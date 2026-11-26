@@ -124,6 +124,9 @@ pub struct Index {
     /// for each value: the `impl` (index into `traits.impls`) and its
     /// written function, None for a derive.
     pub ops: Vec<(Span, OpAnswers)>,
+    /// Where each local that owns is dropped (milestone A), by its
+    /// declaration: the hover's line.
+    pub drops: Vec<(Span, String)>,
 }
 
 /// What answers an operation for each of its values (`Index::ops`): the
@@ -190,6 +193,11 @@ pub fn inst(span: Span, gens: &[usize], targs: &[Type]) {
 /// The expression at `span` has type `ty`.
 pub fn expr(span: Span, ty: &Type) {
     with(|ix| ix.exprs.push((span, ty.clone())));
+}
+
+/// Where the local declared at `decl` is dropped (milestone A).
+pub fn dropped(decl: Span, text: String) {
+    with(|ix| ix.drops.push((decl, text)));
 }
 
 /// A local is declared; visible in `scope`.

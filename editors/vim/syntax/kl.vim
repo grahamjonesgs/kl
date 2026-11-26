@@ -44,7 +44,7 @@ syn keyword klStorageMod  const box
 " `raw` is a word only after `*` or `[]` in a type
 syn match   klStorageMod  "\(\*\|\[\s*\]\)\s*\zsraw\>"
 syn keyword klStatement   unsafe
-syn keyword klBuiltin     print eprint alloc free append panic take swap clone format assert assert_eq assert_ne
+syn keyword klBuiltin     print eprint alloc free drop forget append panic take swap clone format assert assert_eq assert_ne
 " Milestone H: layout queries, atomic operations, and attributes `#[...]`
 syn keyword klBuiltin     size_of align_of offset_of
 syn match   klBuiltin     "\.\s*\zs\(load\|store\|swap\|compare_exchange\|fetch_\(add\|sub\|and\|or\|xor\|max\|min\)\)\ze\s*("

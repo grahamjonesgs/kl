@@ -1,0 +1,64 @@
+// Milestone A, the core verification's M1-b (decided by Claude, for
+// Graham to review): a writable view made from a raw pointer (`r as *T`,
+// `&*r`, `&(*r).f`, `r as []T`, a `var self` method's receiver) of a `T`
+// that owns something gets a warning: an assignment through the view drops the old value (Rust's
+// rule), so the memory must already hold a valid `T`. C's or recycled
+// memory is written through the raw pointer first, which drops nothing
+// (AD51); a read-only view, `take(&*r)`, `swap` and a view cast straight
+// back to a raw pointer get no warning.
+
+use c;
+
+struct Node {
+    v: i64,
+    name: String,
+}
+
+fn fill(p: *Node, s: String) {
+    p.name = s;
+}
+
+impl Node {
+    fn rename(var self, s: String) {
+        self.name = s;
+    }
+}
+
+fn junk(r: *raw Node) {
+    unsafe {
+        let bytes = (r as *raw u8)[..size_of(Node)];
+        for i in 0..bytes.len {
+            bytes[i] = 0xAB;
+        }
+    }
+}
+
+fn main() {
+    unsafe {
+        let r = c.malloc(size_of(Node)) as *raw Node;
+        junk(r);
+        // Written through the raw pointer: nothing dropped.
+        *r = Node { v: 1, name: format("first") };
+        // Now the memory holds a valid Node: a view may replace parts.
+        let v = r as *Node;
+        fill(v, format("second"));
+        let n = &(*r).name;
+        *n = format("third");
+        (*r).rename(format("fourth"));
+        // A view made only to be cast back to a raw pointer: no warning
+        // (the verification's NN1).
+        let rr = &(*r).name as *raw String;
+        print((*rr).len, " ");
+        let ro = r as *const Node;
+        print(ro.v, " ", ro.name, "\n");
+        take(&*r);
+        c.free(r as *raw u8);
+    }
+}
+
+// out: 6 1 fourth
+// warning: autodrop_raw_view.kl:43:17: warning: a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `Node`
+// warning: autodrop_raw_view.kl:45:17: warning: a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `String`
+// warning: autodrop_raw_view.kl:47:9: warning: a writable view made from a raw pointer
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

@@ -4,6 +4,7 @@ fn main() {
     let xs = alloc([]i64, 8);
     let tail = xs[2..] as []raw i64;
     unsafe { free(tail); }
+    forget(xs);
 }
 
 // flags: --checked

@@ -1151,6 +1151,13 @@ fn checked_paths(opt: &str, bare: bool) -> Result<(), String> {
         return Err(format!("build failed:\n{}", show(&b.stderr)));
     }
     let mut problems = Vec::new();
+    // Its `// warning:` lines: substrings of klc's warnings.
+    let warnings = show(&b.stderr);
+    for w in src.lines().filter_map(|l| l.strip_prefix("// warning: ")) {
+        if !warnings.contains(w) {
+            problems.push(format!("the warnings lack {w:?}; they were:\n{warnings}"));
+        }
+    }
     let cases: Vec<(String, String)> = src
         .lines()
         .filter_map(|l| l.strip_prefix("// case "))
@@ -2096,6 +2103,8 @@ fn main() {
         jobs.push(("debug: lldb on trait code (tests/debug/traits)".into(), Box::new(move || debug::lldb_traits(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb through klc's drop and comparison functions (tests/debug/traits_review_d)".into(), Box::new(move || debug::lldb_traits_review_d(&d2))));
+        let d2 = d.clone();
+        jobs.push(("debug: lldb at a closing brace that drops (tests/debug/autodrop)".into(), Box::new(move || debug::lldb_autodrop(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb on tuples (tests/debug/tuple)".into(), Box::new(move || debug::lldb_tuple(&d2))));
         let d2 = d.clone();

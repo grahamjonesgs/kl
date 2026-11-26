@@ -275,7 +275,7 @@ impl FnChecker<'_> {
         let call = hir::Expr { kind: H::Call(fid, targs, vals), ty: ret.clone(), span };
         match temp {
             Some((id, init)) => {
-                let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, init)], tail: Some(Box::new(call)), ty: ret.clone() };
+                let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, init)], tail: Some(Box::new(call)), ty: ret.clone(), end: Default::default(), drops: Vec::new() };
                 hir::Expr { kind: H::Block(blk), ty: ret, span }
             }
             None => call,
@@ -1033,6 +1033,49 @@ impl FnChecker<'_> {
             _ => {}
         }
         hir::Expr { kind: H::Drop(Box::new(x)), ty: Type::Unit, span }
+    }
+
+    /// `forget(x)` (milestone A, plan §27.6): Rust's `mem::forget`, the
+    /// prelude's where no name of the file's hides it. `x` moves, and
+    /// nothing is done with it: it is never dropped.
+    pub(super) fn forget_call(&mut self, args: &[ast::Expr], name_span: Span, span: Span) -> hir::Expr {
+        crate::ide::use_(name_span, crate::ide::Def::Builtin("forget"));
+        if args.len() != 1 {
+            self.diags.push(Diag::error(span, format!("`forget` takes one argument, the value to forget, but {} {} given", args.len(), if args.len() == 1 { "was" } else { "were" })));
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
+        let x = self.expr(&args[0], None);
+        let d = self.g.defs();
+        match &x.ty {
+            t if t.is_flexible() => {}
+            Type::Ptr(_, View::Mut | View::Const) | Type::Slice(_, View::Mut | View::Const) | Type::Str => {
+                self.diags.push(
+                    Diag::error(args[0].span, format!("`forget` gives up an owner without dropping it, and {} is a view, which owns nothing", crate::names::a_code(&self.show(&x.ty).to_string())))
+                        .note(None, "forget the owner the view views, where it is owned"),
+                );
+                return err_expr(span);
+            }
+            Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw) => {
+                self.diags.push(
+                    Diag::error(args[0].span, "a raw pointer is never dropped: there is nothing to forget")
+                        .note(None, "Kl doesn't know what a raw pointer points to, and never frees it by itself"),
+                );
+                return err_expr(span);
+            }
+            t if !crate::types::has_param(t, &d) && !crate::types::owns(t, &d) && !self.in_internal() => {
+                let shown = self.show(t).to_string();
+                self.diags.push(
+                    Diag::warning(span, format!("`forget` of {} does nothing: it owns no memory and has no `Drop`", crate::names::a_code(&shown)))
+                        .note(None, "a value that owns nothing is copied, and nothing drops it")
+                        .help("remove the call"),
+                );
+            }
+            _ => {}
+        }
+        hir::Expr { kind: H::Forget(Box::new(x)), ty: Type::Unit, span }
     }
 
     /// Is the code being checked the prelude's (milestone W)?

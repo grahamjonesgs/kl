@@ -10444,3 +10444,2257 @@ fixed in X20; **R2 open**: klc doc's "Automatic" list is still wrong for a
 type that holds a type klc refuses at its declaration (`struct A { e:
 Ex<i64> }`, `Ex` growing without end), only in programs `klc build`
 refuses. Merged 47933bd (2026-11-25).
+
+## 27. Milestone A: automatic drop
+
+The brief (OPEN_ITEMS.md §1e, Graham 2026-11-25; ~/.cache/kl-brief-a-design.md):
+owners are dropped automatically at the end of their scope, as in Rust
+(RAII), reversing milestone D's "no automatic free" and W's "never
+automatic" (§25.18 WD7). Graham's decisions, fixed:
+
+- **Always on**, for every program; no attribute to opt in.
+- **`free` stays shallow**; `drop(x)` stays the deep early release.
+- **Temporaries are dropped at the end of their statement** (Rust's rule).
+- **`unsafe` code or C keeping a raw pointer into a local owner past its
+  scope**: a **warning** where a drop follows such an escape, with a
+  `forget(x)` quick fix; every program of the repository checked and
+  fixed.
+- **The governing rule**: every program whose owners are all moved
+  (freed, dropped, returned, stored) on every path keeps its IR hash
+  (tests/ir.sums); any other IR change must be an inserted drop fixing a
+  leak, listed per program. The output and exit status of every program
+  whose leak check is clean today stay the same. (Reworded after the core verification, decided by Claude, for Graham to
+  review: the output and exit status stay the same for every program
+  whose leak check is clean today *and* whose values with a user `Drop`
+  are all moved or dropped explicitly. A `Drop` value never dropped on
+  main now runs its `drop`, which is RAII's point; such a program's leak
+  check can be clean, since the value may own no memory. None in the
+  repository.)
+- **The guide teaches RAII**: chapter 6 presents automatic drop first,
+  with `free`/`drop`/`defer` as early release; other examples lose
+  needless `free`s where that is clearer; the test programs keep theirs.
+- Open choices are decided by Claude (the safest option, Rust's where it
+  has one), marked "decided by Claude, for Graham to review" (§27.16).
+
+This section is the design, written before the build (A0) for an
+independent review. It answers the brief's nine questions, marked
+**Q1**–**Q9** where they are answered, checks the supervisor's sketch
+against the code (§27.2), and rests its numbers on a scan of every
+program of the repository made for it (§27.7): a throwaway instrumented
+klc (not committed; ~/.cache/kl-autodrop-tmp/scan, ~300 lines added to
+borrow.rs and loans.rs of a copy of main) that put this design's drop
+points into the borrow graph, ran the loan analysis with them and printed
+the move state at each, and a checked run of every program of main's
+suite recording its leak report. Nothing here is built yet.
+
+**Revised after the independent design review** (A0b; ~/.cache/kl-autodrop-review/design-review.md:
+2 BLOCKER, 2 MAJOR, 8 MINOR, 6 NIT). §27.17 lists each finding, its
+answer and where the design changed, with the supervisor's rulings; the
+scan was rerun with the review's rules modelled (§27.7). **One decision
+departs from the letter of Graham's fixed list** and is marked for his
+review rather than settled: AD3, the governing rule's second half read as
+"inserted drops only" (about 48 leak-free programs change IR by drops
+that fix nothing at run time, each listed, none changing behaviour).
+
+### 27.1 What A adds, in one program
+
+```kl
+struct Entry { key: String, tags: [dyn]String }
+
+fn entry(k: str) -> Entry {
+    var e = Entry { key: format(k), tags: [] };
+    append(&e.tags, format(k, "!"));
+    e                                      // moved out: not dropped
+}
+
+fn longest(es: []const Entry) -> i64 {
+    var best = 0;
+    for i in 0..es.len {
+        let t = format(es[i].key, "/", es[i].tags.len);  // a String
+        if t.len > best { best = t.len; }
+    }                                      // t dropped here, each pass
+    best
+}
+
+fn main() {
+    var es: [dyn]Entry = [];
+    append(&es, entry("a"), entry("bb"));
+    print(longest(es), "\n");              // 4
+    print(format("n=", es.len), "\n");     // the String is dropped after the `;`
+    var s = format("x");
+    s = format("y");                       // the old "x" is dropped
+    let k = take(&es[0].key);              // es[0].key is empty now
+    print(k, " ", s, "\n");                // a y
+}                                          // k, s, es dropped (reverse order),
+                                           // es deep: each Entry, its key, tags
+```
+
+Run with `--leak-check`: `0 allocations outstanding`, with no `free` in
+the program. `e` in `entry` is moved out on its only path, so nothing is
+dropped there; `t` is dropped at the end of each pass of the loop; the
+temporary `format(...)` lent to `print` is dropped at the end of its
+statement; the assignment `s = ...` drops the old value; at the end of
+`main` the three owners are dropped in reverse order of declaration, `es`
+deeply (W's `drop`: each `Entry`, then its `key` and its `tags`, then the
+array). Everything W's `drop(x)` does, a scope's end now does by itself:
+`free`, `drop` and `defer` become ways to release *earlier*.
+
+And for every program written before A whose owners are all moved on
+every path (freed, dropped, returned, stored): the same program, the same
+IR bytes; the scan finds 487 of the 558 programs of the repository that
+compile are such programs (§27.7).
+
+### 27.2 The sketch, checked against the code
+
+The supervisor's sketch is right in its frame (drop at every exit,
+reverse order, interleaved with `defer`s; a move cancels the drop; a move
+on some paths only writes the empty value back and the exit's drop skips
+an all-zero value; assignment drops the old value; temporaries at the
+statement's end; partial moves drop the rest; views can't outlive the
+drop; generic code per instance; D23's warning and X's fix obsolete).
+What the code and the scan correct or add:
+
+1. **"A move on every path emits nothing" is not enough for the
+   governing rule.** With only that, 94 of the 558 programs would change
+   IR, 70 of them leak-free at run time. Most of the rest are kept by
+   three refinements whose only job is to see that a value is *empty*
+   where the program never moved it (§27.4): what a `match` arm knows of
+   the variant (a local matched, then left in another variant), values
+   known empty (`[]`, `null`, `alloc`'s zeroed target, a place `take`
+   emptied), and null tests (`while p != null` leaves `p` null). An
+   error in them costs a leak, never a double free. Even so about 48
+   leak-free programs change IR (drops on error paths their tests don't
+   take, and drops of values that are empty at run time in ways no
+   analysis sees): the governing rule's second half needs a category for
+   them, each listed (§27.7, AD3).
+2. **Assignment** drops the old value unless the place is moved *or known
+   empty*: `n.next = head` right after `var n = alloc(Node)` is the
+   corpus's commonest assignment of an owner, and drops nothing.
+3. **A raw pointer made from an owner temporary** (`alloc(u8) as *raw u8`,
+   tests/run/traits_drop.kl) must take the temporary's ownership (Rust's
+   `Box::into_raw`): dropping the temporary at the statement's end would
+   break a W test with a double free (§27.6, AD9).
+4. **Partial moves out of a value whose type has a `Drop`** are accepted
+   today (`let s = g.name;` with `impl Drop for G`); the `Drop` can't run
+   on what is left, so A refuses them, Rust's E0509 (§27.3.9, AD8). The
+   scan finds no program doing it.
+5. **W's all-zero rule** holds for every owner type, so the empty value
+   is a sound drop flag (§27.4); its one weak point, a live value whose
+   bytes are all zero, is W's rule skipping that value's cleanup (not just
+   a leak, as A0 said: the review's M1), which A warns about and checked
+   builds report (§27.4.1).
+6. **The drop as a use** refuses no program that compiles today (the
+   scan: 0 of 558), and adds an error to 8 tests/fail programs; 6 of them
+   duplicate an existing error (D4's for a returned view of a local,
+   GuardEnd's for a guard's binding), which A doesn't repeat (§27.5).
+7. **Top-level variables** aren't dropped, but assigning one drops the
+   old value (§27.3.7).
+8. **A program that makes an owner alias in `unsafe` code** gets a double
+   free from A: tests/run/methods_receiver_forms.kl moves `b.items` out
+   through a raw pointer (`r.into_items()`), then `b` is dropped at the
+   end of `main`. The escape warning finds it; the fix is `forget(b)`
+   (§27.6).
+9. **The debug build's instance recheck** (§23.4) must leave drop plans
+   out of its comparison: they are decided on the template, and an
+   instance whose type owns nothing emits none (§27.8).
+
+### 27.3 What is dropped, and when (Q1)
+
+#### 27.3.1 What is dropped
+
+An **owner** is what chapter 6 says: `box T`, `box []T`, `[dyn]T`,
+`String`, a type with a user `Drop` (W), and any struct, tuple, enum or
+array holding one (types.rs `owns`); in generic code a type parameter
+without `Copy`, decided per instance (§27.8). Dropping one is W's deep
+drop (§25.6): its `Drop` first unless its bytes are all zero, then its
+parts in declaration order, each `String`, `[dyn]` and `box` freed,
+nothing followed through a view or a raw pointer.
+
+**Not dropped**: views (`*T`, `*const T`, `[]T`, `[]const T`, `str`),
+raw pointers (`*raw T`, `[]raw T`), values of types that own nothing,
+top-level variables (`let`, `var`, `shared`: Rust's statics), a value
+given to `forget`, and anything alive when the program ends by a panic
+(exit 101: Kl doesn't unwind), `os.exit` (Rust's `process::exit`) or a
+`-> !` call that never returns. The leak checker still reports those.
+
+#### 27.3.2 Drop points: scopes and every exit
+
+Every local that holds an owner (`let`, `var`, a parameter, a `match`
+or `if let`/`while let` binding by value, a hidden local of a
+desugaring) is dropped where its scope ends, **on every way out of it**,
+except the hidden locals that only give a temporary an address (the
+receiver `self$T.f$` of a method called on a temporary, check.rs
+`receiver_place`): those are temporaries (§27.3.5):
+
+| Exit | What is dropped there |
+|---|---|
+| a block's end (falling through) | the block's locals |
+| `return e`, the body's value | after `e` is evaluated (and moved out, if it is a local): every scope's locals, innermost first, then the parameters |
+| `break` (with or without a value, labelled or not) | the scopes between it and the loop or labelled block it leaves |
+| `continue` | the scopes between it and its loop (the body's locals: each pass) |
+| `?` | as the `return` it is (check/option.rs desugars it to a `match` whose `None`/`Err` arm returns) |
+| `let PAT = e else { ... }` | the `else` block must diverge: as its `return`/`break`/`continue`/panic |
+| a `match` arm's end | the arm's by-value bindings (then a matched temporary's remainder, §27.3.5) |
+| any of these from inside a statement | also the statement's temporaries made so far (§27.3.5) |
+| a loop body's end | its locals, every pass |
+| panic, `os.exit`, a `-> !` call | nothing |
+
+Each `let` of an owner acts as if it were followed by `defer drop(x);`,
+except that the drop is skipped where `x` was moved and a move of `x`
+after it is allowed. So **the order** at an exit is the reverse of the
+order of declaration, **interleaved with the block's `defer`s** by
+position: a `defer` written after `let x` runs before `x` is dropped,
+one written before it runs after. **Parameters** are dropped after the
+body's locals, the last parameter first (Rust's order: they are in an
+outer scope). `defer free(x)` stays exactly what it was: it frees `x`
+when the block ends, and the automatic drop then finds `x` moved.
+
+- **Shadowing** (`let s = ...; let s = ...;`): two locals; both are
+  dropped at the end of the scope, the second first (Rust), not when the
+  second is declared.
+- **Loops**: a body's locals are dropped at the end of each pass, on
+  `continue` and on `break`. A `let` run again in a loop therefore never
+  overwrites a value that wasn't dropped or moved.
+- **Labelled blocks** (`'a: { ... break 'a v; ... }`): `break 'a` leaves
+  the scopes inside `'a`, dropping their locals.
+- **Early `return` in nested blocks**: every enclosing scope's locals
+  (each with its `defer`s), innermost first, then the parameters.
+- **Returning an owner** moves it: `return s`, the body's value `s`, a
+  field `return p.name` (a partial move: the rest of `p` is dropped).
+- **`if let`, `while let`, `let ... else`, `?`** are `match`es (their
+  desugarings in check.rs): their bindings are the arm's (dropped at its
+  end, each pass for `while let`), and a matched local's or temporary's
+  remainder follows §27.3.5.
+- **A `let` with a pattern** (`let (a, b) = pair;`, `let Entry { key, ..
+  } = e;`): its bindings are locals of the block, dropped at its end; `_`
+  and `..` move nothing, so what they cover stays in the place (dropped
+  with it) or, from a temporary, is dropped at the end of the `let`.
+
+#### 27.3.3 Moves cancel the drop; partial moves drop the rest
+
+What a scope's end drops is what is still there: a local moved on every
+path to an exit is not dropped there, at no cost; one moved on some
+paths only is dropped through the empty value (§27.4). After a **partial
+move** the rest is dropped, part by part, as in Rust:
+
+- a struct or tuple (`let k = e.key;`): each field that is still held, in
+  declaration order;
+- a box (`let next = p.next;`): the box's target's held fields, then the
+  box's block (shallow, as `free(p)`); a null box is nothing;
+- an enum: the live variant's held payload, after a test of the tag;
+- `[N]T`, `[dyn]T`, `box []T`, `String`, a type parameter, a type with a
+  `Drop`: never partly moved (Kl moves nothing out of an element, and
+  E0509 below), so dropped whole or not at all.
+
+`free(p)` of a partly moved `p` means what it meant: the one block `p`
+owns is freed and `p` is moved; what `p`'s target still holds is *not*
+dropped (`free` stays shallow, Graham), so it leaks, as today. `drop(p)`
+of a partly moved `p` stays an error (W); letting `p` go out of scope
+drops the rest.
+
+#### 27.3.4 Assignment drops the old value
+
+`place = v` evaluates `v`, works out the place, **stores `v` and then
+drops the old value** (taken out first into a temporary), for every
+place form: a local `x = v`, a field `s.f = v`, an element `xs[i] = v`,
+through a pointer `*p = v`, `p.f = v` (a `*T` or a box), a top-level
+variable `G = v`. Rust drops the old value in place and then writes;
+writing first means the place never holds a dropped value while a
+`Drop` runs (AD4). The old value isn't dropped when the place is:
+
+- moved on every path (`x = v` after `free(x)`): nothing;
+- moved on some paths: dropped through the empty value (§27.4);
+- known empty (§27.4): `take`n since, an `alloc`'s zeroed target never
+  written (`n.next = head` after `var n = alloc(Node)`), or given an empty
+  value (`[]`, `null`, a variant or struct literal whose owners are
+  empty) and not written since.
+
+A place reached through a view, an element or a top-level variable can't
+be moved out of (milestone D: `take`, `swap`), so its old value is
+dropped unless known empty. `swap(&a, &b)` exchanges two values and
+drops nothing; `take(&p)` leaves the empty value (nothing to drop) and
+its result is an ordinary value (a temporary, or moved into a `let`).
+`append(&xs, v)` moves `v` in. Compound assignment (`+=`) is for
+numbers. A union's fields own nothing.
+
+#### 27.3.5 Temporaries
+
+A **temporary** is the value of an expression that isn't a place (a
+call's result, a literal, `format(...)`, `take(...)`, `clone(...)`,
+`alloc(...)`, a block, `if` or `match` giving a value). One that owns
+something and isn't moved into a place (a `let`, an assignment, an
+argument by value, `return`, a literal's field, `append`, `free`, `drop`,
+`forget`) is dropped at the end of its **temporary scope**, in the
+reverse order of creation, Rust 2024's scopes (AD5):
+
+- the enclosing **statement** (an expression statement, a `let`, an
+  assignment, a deferred statement when it runs);
+- an **`if` or `while` condition**, and the right operand of `&&`/`||`:
+  dropped right after it is evaluated (each pass for `while`);
+- a **block's tail expression**: after the block's value is taken,
+  before the block's locals (Rust 2024);
+- a **`match` arm's body**;
+- a **`match` guard**: dropped right after the guard, whether it passed
+  or not (the review's B2: Rust's rule; the guard runs only when its arm
+  is tried, so its temporaries can't be the statement's).
+
+**Every temporary's creation dominates every drop point of its scope**
+(each scope is evaluated straight through, apart from exits out of it):
+the only conditionally evaluated sub-expressions are `if`/`else`
+branches (blocks), arm bodies, guards, the right operands of `&&`/`||`,
+`while` conditions (each pass) and `wait ... else` blocks, and each is a
+scope of its own; an `assert`'s message is built only on its failing
+path, which panics. drops.rs asserts it ("klc bug: a temporary dropped
+where it may not have been made"), so no plan ever drops a slot that
+holds no value or last pass's.
+
+**A method's temporary receiver** (`make().label()`, `format(x).len()`):
+check.rs gives it a hidden local (`{ let self$Rec.label$ = make();
+Rec.label(&self$Rec.label$) }`) so that the method gets an address; that
+local is a temporary of the enclosing temporary scope, not of the hidden
+block (the review's M2): `print(make("one").label(), "\n")` is accepted,
+its String dropped at the `;`, and in `show(make("two").label(),
+make("x").count())` the two are dropped at the `;` in reverse order, as
+in Rust; `let w = make("three").label();` followed by a use of `w` is the
+E0716 error (not extended: a call).
+
+**Owners in flight** (the review's m2): a value evaluated as a by-value
+operand (a call's argument, a literal's field, `append`'s values, an
+assignment's value, a `return` or `break` value) is a temporary of its
+statement from its evaluation until the operation consumes it. The
+consumption moves it (plan: nothing on the normal path); an exit taken in
+between (`make_entry(format(a), read_tags(b)?)`, `Entry { key: format(a),
+tags: read_tags(b)? }`) drops it (`Whole`, no write-back).
+
+Temporary scopes are on the same stack as blocks: a `return`, `?`,
+`break` or `continue` from the middle of a statement (`let n =
+f(format(x))?;`) drops the statement's temporaries made so far, innermost
+scope first; one not made yet on that path isn't held, so it isn't
+dropped (the analysis of §27.4 follows temporaries as it follows
+locals).
+
+Which expressions make one, concretely: a call's ignored result
+(`make();`, the idiom `take(&slot);` for "empty this slot"), an owner
+lent where a view is expected (`print(format(...))`, `shout(format(x))`,
+`s == format(...)`, `format(...).len`, `make().len()`), a field or
+element read from one (`make().count`, `make()[0]`; a field *moved* out,
+`let n = make().name`, is a partial move: the rest is dropped), a slice
+of one, `for x in make_list()` (the loop is the statement), a struct,
+tuple, array or variant literal lent or unused (`show(&Pair { a:
+format(x), n: 1 })` is refused as `&` of a temporary, but `print(Pair {
+a: format(x), n: 1 })` lends one), and a `match` on one (below). `[]`, `null` and other empty values own nothing:
+no drop, no code.
+
+A **matched temporary** (`match make() { ... }`, `if let Some(x) = f()`,
+`f()?`): each arm moves the parts its pattern binds by value; the
+**remainder** (the live variant's owning parts no binding took) is
+dropped at the end of the arm, after the arm's bindings. Which variant is
+live is known from the arm's pattern, or for `_` from the earlier arms
+without a guard (after `Some(x) =>`, a `_` arm has a `None`, which owns
+nothing). So `match f() { Ok(v) => ..., Err(e) => ... }` and `f()?` drop
+nothing, and `if let Some(x) = f() { ... } else { ... }` drops nothing in
+the `else` either.
+
+**Lifetime extension** (Rust's, narrow, AD6): when a `let` with a view
+type is initialized by lending a temporary that owns something (the
+implicit borrow `let w: str = format(...)`, `&`, a slice, a field or an
+element of one, directly, inside a tuple literal or as a block's tail),
+the temporary lives to the end of the `let`'s block, as a hidden local
+declared just before it (check.rs makes it, so the rest of klc sees an
+ordinary local). Through a call it isn't extended (`let w =
+first_word(format(...))`: the String is dropped at the `;`, and using `w`
+later is an error, Rust's E0716, with the help "keep it in a variable").
+No program of the repository needs either (the scan: no conflict).
+
+**`let _ = e`** binds nothing, as in Rust (AD7): `e` is evaluated as
+before (`let _ = Timer.count;` still reads the register); a place of an
+owning type isn't moved (today `let _ = x` moves `x` into a hidden local;
+no program of the repository writes that); any other value is a
+temporary, dropped at the end of the statement. **A value that owns
+nothing keeps today's lowering** (the store into the hidden `_` slot), so
+run/print_os_error.kl (`let _ = f.close();`, a `Result<(), os.Error>`,
+which owns nothing), hw/mock_uart_timing.kl and hw/mock_devices.kl
+(register reads) keep their IR.
+
+**A raw pointer made from an owner temporary** (`alloc(u8) as *raw u8`)
+takes its ownership: the temporary isn't dropped (Rust's
+`Box::into_raw`); see §27.6.
+
+#### 27.3.6 `match` bindings by value
+
+`match` on a place the function owns moves the owners its patterns bind
+by value into the arm's bindings (milestone D): a partial move of the
+place on that arm. The bindings are the arm's locals, dropped at its end
+unless moved. What the place still holds is dropped with it at its own
+scope's end, and the arm tells which variant is live: in an arm whose
+pattern is a variant (or whose earlier unguarded arms cover the others),
+the other variants' payloads aren't there, so nothing of theirs is
+dropped. `match opt { Some(s) => free(s), None => {} }` leaves `opt`
+with nothing to drop on either path: no code. Through a view (`match
+*e`), bindings are views: nothing moves and nothing is dropped.
+
+A `match` with a guard binds owners on loan to the guard (milestone D):
+a guard that fails drops nothing (the value is still the place's, and
+the next arm binds it again); the bindings move when the arm is taken,
+and are dropped at its end.
+
+#### 27.3.7 Globals, handlers, C, boxes, arrays
+
+- **Top-level variables** are never dropped (Rust's statics); `--leak-check`
+  reports what they hold at exit, as today. Assigning one drops the old
+  value (§27.3.4: `next = alloc(Point)` in run/globals.kl frees the
+  previous point).
+- **`every` and interrupt handlers** can't use the heap (chapter 18). An
+  automatic drop that may free memory (a type that owns heap memory, as
+  for `drop`, §25.11) in a handler or a function it reaches is refused
+  like a `drop` there ("`every` handler drops `s` (a String) here, at the
+  end of its block, and that frees memory", noting the drop's place and
+  helping with `forget` or moving it out). Drops the analysis removed
+  (moved or known empty) don't count, so a handler matching an empty
+  `Option<String>` is fine. Checked after the drops are worked out,
+  beside `handler_drops` (check.rs), per instance. An automatic drop of a
+  type with a user `Drop` (W's `Tok`, which frees nothing) is a call of
+  that `impl`'s `drop` for the handler rules, as `drop(x)` is: the
+  reachability walk of §25.11 gets an edge to it from every plan that may
+  reach the type (the review's m1).
+- **C** (`extern fn`, `export fn`): no owner crosses (milestone F's table:
+  owners can't be a C function's parameter or result), so ownership at
+  the boundary doesn't change. A raw pointer made from a Kl owner and
+  given to C is the escape of §27.6. Memory C allocated must never become
+  a Kl owner (`c.malloc(n) as box T` in `unsafe`): its automatic drop
+  would give it to Kl's `free` (a checked build panics, "free of memory
+  that was not allocated"); keep it raw and give it back with `c.free`
+  (chapter 15 says so).
+- **A box of a value with a `Drop`**: the target's `Drop` (unless zero),
+  its parts, then the block (W's helper, unchanged).
+- **Arrays `[N]T` of owners**: element 0 first (W's helper); never partly
+  moved (elements move only by `take`/`swap`, which leave values).
+
+#### 27.3.8 Generic code
+
+A local, parameter or binding whose type holds a type parameter `T`
+without `Copy` is an owner in the checks (as today, §23.4) and gets drop
+points like any owner. Each instance then drops what its type needs:
+`pick<String>` drops the String it doesn't return; `pick<i64>` has no
+code at all (§27.8). U's D23 warning ("`a` (a `T`) is dropped here
+without being moved", "this value ... is discarded", "... is overwritten
+without being moved") and X's `drop(x);` quick fix are gone: the value
+is dropped (§27.9).
+
+#### 27.3.9 Types with a `Drop`: no moving out (E0509)
+
+Moving a part out of a value whose type has a user `Drop` (a field, a
+payload, by a `let`, a `match` binding by value, an argument) is refused,
+as in Rust, because the `Drop` runs on the whole value when it is
+dropped and can't run on what is left:
+
+```text error
+error: cannot move `g.name` out of `g`: `G` has a `Drop`, which runs on the whole `G` when `g` is dropped
+= help: take it out with `take(&g.name)`, which leaves the empty value for the `Drop` to see, or `swap` it
+```
+
+`take` and `swap` of its fields stay fine (a `var`), as does binding
+views (`match *(&g)`). Kl accepts such moves today (checked with a small
+program, and the review's p/e1.kl); the rerun scan models the rule (a
+move of a field whose base has a `Drop`, a by-value binding below a
+`Drop` type, from a place or a temporary) and finds no program of the
+repository doing it; the build confirms it (a new error on an accepted
+program would break the governing rule's "same behaviour").
+
+### 27.4 How a move cancels a drop: elaboration, and the empty value as the flag (Q2)
+
+**The analysis.** A forward dataflow over borrow.rs's control flow graph
+(the one `Moves` uses), with the drop points of §27.3 added as events
+(§27.5), tracks for each path (a local or a temporary, its fields, a
+box's target, a variant's payload, as `Moves` does) two flags: **held**
+(on some path to here it holds a value that may own memory) and
+**moved** (on some path to here it was moved out). `Moves` stays as it is,
+so no error of today's changes; this is a second analysis beside it
+(drops.rs, §27.8).
+
+| Event | Effect |
+|---|---|
+| `let`, assignment, binding, parameter (`Init`) | held, not moved; an **empty value** (`[]`, `null`, a variant, struct, tuple or array literal whose owning parts are empty, `[null; n]`) is neither |
+| a move (`let y = x`, an argument, `free`, `drop`, `forget`, a binding by value, `return`) | moved, not held (the path and its parts) |
+| `take(&p)` (`Ev::Emptied`) | neither: the place holds the empty value |
+| `alloc(T)` into `x` | `x` held, `*x`'s parts neither (zeroed memory) |
+| a write that may fill a place (`append`, `swap`, a writable view of it given to a call, an atomic) | held |
+| a drop event (§27.5), once its plan has run | neither (dropped): a `let` in a loop starts each pass from here, so a `continue` before it drops nothing of the last pass |
+| a `match` arm on a local, for each variant the arm rules out | that variant's payloads: neither |
+| the true edge of `p == null` (false edge of `p != null`), as an `if` or `while` condition, `p` a box | `p`: neither |
+| a join | each flag is the union |
+
+At a drop point, the **plan** for a path `p` of type `T`:
+
+- not held on any path: **nothing** (moved on every path, or empty);
+- held and never moved, its parts alike: **whole** (W's helper: `drop`);
+- held on some paths and moved on others, with its parts alike: **whole,
+  dynamic**: every move of `p` (or of a path containing it) that can reach
+  this drop with `p` still moved writes the empty value back into `p`;
+- parts in different states: **parts**, recursively: a struct's or
+  tuple's fields; a box's target's parts and then the block (after a
+  null test); an enum's variants (a switch on the tag, each live
+  variant's payloads); unsplittable types (above) are whole or nothing.
+  The recursion applies the same three cases at each part, so a part held
+  on some paths and moved on others is **whole, dynamic** at that part,
+  with the write-back into that part (the review's n4).
+- a temporary not made on every path to its drop point can't happen
+  (§27.3.5's dominance); drops.rs asserts it rather than giving such a
+  path a plan (the review's B2).
+
+Each drop point gets its own plans (Rust's drop elaboration): a
+parameter freed on one path and returned early on another is dropped
+only at that `return`, with no write-back anywhere.
+
+**The empty value as the drop flag.** Rust keeps a hidden boolean per
+maybe-moved path, set at initialization, cleared at a move, tested at the
+drop. Kl doesn't need one: every type has a zero value, the zero value of
+every owner drops to nothing (a null box, a `[]` or empty String whose
+data pointer is null: `kl_free(null)` does nothing), and W's rule skips a
+`Drop` on a value whose bytes are all zero. So a move whose path is
+dropped dynamically writes the empty value back, as `take` does, and the
+drop needs no test of its own: W's helper already makes the zero value a
+no-op. Why it is sound:
+
+1. **Nothing safe sees the empty value.** A moved path can't be read
+   (`Moves`), and a move conflicts with any live view of the place
+   (loans.rs), so no view of it is in use when it is overwritten; a
+   deferred statement can't use a moved value (existing error). Only a
+   raw pointer in `unsafe` code can look, and it then sees the empty value
+   instead of a stale copy of an owner it no longer owns, which is
+   strictly safer.
+2. **Every place moved out of is writable memory the function owns**: a
+   local's or a temporary's slot (also a `let`'s: the compiler writes it),
+   or a box's target reached from one. Kl moves nothing out of a view, an
+   element or a global (milestone D), so a write-back never goes through
+   a view.
+3. **A new value is written over it** by the next `let` or assignment, so
+   the empty value never meets a live value.
+4. **A user `Drop` is never run twice**: the moved-out place is all zero,
+   which W's helper skips. The one way a `Drop` is skipped wrongly is
+   W's: a *live* value whose bytes are all zero (`Fd { fd: 0 }` without a
+   liveness field, an enum's payload-free first variant `Lock.Held`, a
+   guard that saved a 0). That is **a skipped cleanup** (a lock not
+   released, a counter not restored, an interrupt mask not put back, a
+   descriptor not closed), not merely a leak, as the first version of
+   this section said (the review's M1, n6); write-backs add no new case
+   (a moved-out place is never live). Under automatic drop such values
+   are dropped at every `}`, so A adds a compile-time warning and a
+   checked-build report for them (§27.4.1); W's rule itself stays
+   (WD7, approved by Graham), and Rust's semantics (a live flag per
+   value) is left for a later milestone (§27.15).
+
+Cost: one store of the type's zero value at each such move (8 to 24
+bytes for the usual owners; for a large type, such as a `[64]String`, a
+`memset` of its whole size, where Rust's flag is one byte); no extra
+slot, and no test at the drop beyond what W's helper already does (its
+null tests, and for a type with a `Drop` a comparison of the whole value
+with zero), where Rust's flags cost a slot, a store at each
+initialization and each move, and a branch at the drop. It works for
+parts as well as for whole locals (Rust needs a flag per path). For the
+usual owners it is cheaper than a flag; for large ones dearer (the
+review's n1).
+
+**IR consequence.** The write-backs are emitted only at moves that reach
+a dynamic drop; a program whose owners are all moved on every path has no
+dynamic drop, so no write-back, no drop, and its IR is unchanged. A
+program with a dynamic drop leaked on some path before (or holds an
+empty value there at run time), so its IR changes anyway, listed.
+
+**The refinements are only for IR.** The empty-value, variant and
+null-test rows make the analysis see that a value needs no drop where the
+program already released it by hand. They decide only whether a drop is
+*left out*; a wrong answer leaves out a drop of a value that wasn't
+empty, which is a leak (what Kl had before A), never a double free or a
+use after free. So they can be as simple as the corpus needs, and the
+build measures what each one keeps unchanged (§27.7).
+
+What the analysis can't see is reported, not guessed: `x.len == 0` is
+*not* treated as empty (a `[dyn]` with no elements may have capacity, and
+`alloc([]T, 0)` allocates a block), and an `unsafe` write through a raw
+pointer is not followed (a leak at worst).
+
+#### 27.4.1 Live values that are all zero (the review's M1)
+
+W's rule (a `Drop` never runs on an all-zero value) stays, so A makes
+the skipped cleanup visible where the compiler can see it:
+
+**A warning at each literal that can make a live all-zero value of a
+type with a user `Drop`.** The test, precise: a literal (a struct or
+tuple-struct literal `T { ... }`, a variant `E.V` or `E.V(...)`) of a
+type `T` whose `impl Drop` exists, in each instance the program makes,
+warns unless one of its fields (payload values) is **non-zero while
+live**:
+
+- a constant that isn't zero (`true`, a non-zero integer or `f64`
+  literal, a variant of a C-like enum whose discriminant isn't 0, a
+  non-empty string literal in a `str` field);
+- or a value of a type that is never all zero while live: a C-like enum
+  without a variant of discriminant 0; a struct, tuple or array holding
+  such a field; a type with a user `Drop` none of whose literals in the
+  program warn (so `Outer { t: Tok { id: 1 }, ... }` is fine because
+  every `Tok` literal sets `id` to a non-zero constant), the test applied
+  recursively (a cycle counts as "may be zero").
+
+A variant of an enum whose tag isn't 0 is never all zero (its tag), so
+for enums only the variant whose tag is 0 can warn (`Lock.Held` when
+`Held` is first). Values made by `alloc`, `take`, a write-back or `[]`
+are the empty value, not live, and aren't literals: no warning.
+
+```text warning
+warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+note: `Indent` has a `Drop` (here), which then wouldn't run (when `DEPTH` is 0)
+= help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+```
+
+It is given after monomorphization (per instance: `Guard<Tok>` is fine
+when `Tok`'s literals are; `Guard<i64> { v: n }` warns), once per
+literal. `#[allow(all_zero_drop)]` on the struct or enum (Rust's spelling
+of lint control; attrs.rs's first `allow`) silences it for the type.
+
+**What it fires on in the repository** (a script over every `impl Drop`
+and its literals, ~/.cache/kl-autodrop-tmp/zero2.py; the build lists them
+exactly): tests/run/traits_drop.kl (`Token { id: n }` in `token`),
+traits_review_a_clone_drop.kl (`Token { n: ... }`),
+traits_review_a_nested_drop.kl (`Slot.Empty`, the test of exactly this
+rule), traits_review_a_zero_padding.kl (`T { ... }`, the padding test),
+traits_tour.kl (`Named { name: ..., tags: [] }`),
+tests/debug/traits_review_d (`Holder`) and tests/lsp/traits_review_c
+(`Holder`): 7 programs, which gain the warning in their expectations
+(`// warning:` lines; the lsp and debug sessions ignore warnings), or
+`#[allow(all_zero_drop)]` where the zero value is meant not to be live
+(`Token`, `Slot`). The guide's `Conn` examples (chapters 6 and 11) don't
+warn (`id: 1`, `open: true`). Programs with errors stop before
+monomorphization, so no tests/fail output changes.
+
+**A checked-build report at the drop.** In a `--checked` build, each
+automatically dropped local, parameter, binding or temporary whose own
+type has a user `Drop` gets a hidden live flag (an `i1` slot): set at
+every initialization (a `let`, an assignment, a binding, a parameter's
+entry), cleared at a move (with or without a write-back), a
+`take(&x)` of it and `forget(x)`. At its automatic drop, if the flag is
+set and the value is all zero (W's `gen_zero` test), the runtime reports,
+once per site, on standard error and goes on:
+
+```text stderr
+klc checked: a live `Lock` is all zero at prog.kl:12:1 (dropping `l` at the end of its block), so its `drop` doesn't run
+```
+
+(klrt.c `kl_zero_drop(loc, name)`, checked builds only, so no IR that
+tests/ir.sums records changes; the run tests' checked runs allow it only
+where a `// stderr:` line expects it). Parts of a larger value (a
+`Drop` field of a struct) aren't flagged: the flag follows what the
+program names. This catches the run-time cases the warning can't see
+(`Indent { prev: DEPTH }` when `DEPTH` is 0).
+
+### 27.5 Views and drops: the loan analysis (Q3)
+
+A drop is an access: it frees what the place owns. borrow.rs's graph gets
+a **drop event** at each drop point of §27.3 (a local's scope end on each
+exit, a parameter at the function's exits, a binding at its arm's end, a
+temporary at its scope's end, the old value at an assignment), emitted
+for every owner local whatever its move state, and loans.rs treats it as
+a **deep write** of the place: a conflict with every live loan of the
+place, a prefix or an extension of it (§9.4's rules, as a `free`'s).
+Moves don't care (a drop event is no use of a moved path), and a drop of
+a moved place conflicts with nothing because no view of a moved place can
+be live.
+
+**A drop that may run a user `Drop` is also a call** (the review's B1).
+A `Drop` is arbitrary code: it can grow or free what a top-level variable
+owns. So, right after the deep write, a drop event whose type may run a
+user `Drop` (types.rs `runs_user(&[Drop], t)`: the type or a part has
+one; a type parameter whenever the program has an `impl Drop`, as for
+`drop(x)`, borrow.rs `H::Drop`) is followed by an `Ev::Call` naming it,
+so §9.4's rule "a view of a top-level variable's heap memory can't be in
+use across a call" applies at block ends, exits, assignments, a
+temporary's `;` and an arm's end exactly as at `drop(x)`:
+
+```text error
+error: a view of `LOG`, a top-level variable that owns memory, is in use across the `impl Drop for Guard` that dropping `g` runs here, at the end of its block
+note: the view is taken here
+note: and used here, after the call
+```
+
+(The review's p/g2.kl: `let first = &LOG[0]; { let g = Guard { id: 7
+}; } ... print(*first)`, with a `Drop` that appends to `LOG`.) The same
+call is what the handler rules see (§27.3.7).
+
+```text error
+error: `s` is dropped here, at the end of its block, while a view of it is in use
+note: the view is taken here
+note: and used here, later
+= help: a view can't outlive what it views: declare `s` in the block where the view is used, or copy out what you need
+```
+
+For a temporary: "this temporary (a `String`) is dropped at the end of
+the statement while a view of it is in use", help "keep it in a variable
+(`let s = ...;`) and use a view of that" (Rust's E0716). For a binding:
+"... at the end of its `match` arm". At a `return` or the body's value, a
+conflict between a local's drop and the returned view is left to D4's
+error ("returns a view of `s`, a local variable"), which already refuses
+it, and one with a guard's binding to GuardEnd's: one error, not two.
+
+**What it refuses that is accepted today.** §9.8's known limitation "a
+view of a block's local may be used after the block (memory-safe: the
+slot lives until the function returns)" ends for owners: the slot still
+lives, but what it owned is freed at the block's end. The cases: a view
+of an inner block's owner used after the block; a view of a temporary
+used after its statement (not extended); a view of an arm's binding used
+after the arm (`let w: str = match o { Some(s) => s, None => "" }`). A
+view of an owned parameter can't be returned (D4 refuses it already), and
+no struct can keep a view (§9.2). A view of a non-owner local after its
+block stays a known limitation (nothing is freed).
+
+**The scan** (rerun for A0b with the review's rules: the drop as a deep
+write and, for a type that may run a user `Drop`, a call; temporary
+scopes for conditions, lazy operands, guards and arm bodies; receivers
+as temporaries; discarded and read-only owner temporaries as drops;
+lifetime extension not modelled, so the count is an upper bound; E0509;
+the handler rule): **no program of the repository that compiles today is
+refused** (0 of 558: tests/run, tests/hw, tests/debug, tests/checked,
+examples, the guide's programs), no program moves out of a `Drop` type,
+and no function a handler reaches drops a heap owner it may hold. Its
+klc refuses the review's p/g2.kl (B1) and the third line of p/h1.kl
+(M2), and accepts p/h1.kl's first two. The fail tests: 8 of the 283 tests/fail
+programs gain an error. 4 are D4's duplicates above (bytes_str_loans,
+main_result_view, tuple_ownership, traits_review_b_names_views: a
+function returning a view of its own String), 2 duplicate the guard's
+existing error (review2_gd1, review2_gd2: a view of a guard's binding
+kept past the guard, which GuardEnd reports), and A reports neither
+again (a loan already reported by D4 or GuardEnd isn't reported at a
+drop); 1 is a temporary viewed by a `var` that lifetime extension makes
+valid (methods_hidden_names: `var keep: *const i64 = &Bag.mk(0).items[0];`,
+its expected errors unchanged then); and 1 is a new error on a program
+refused for something else already (review2_dr3: a box of an inner block
+viewed after the block): its expected output gains it. The guide's `kl
+fail` examples: no change.
+
+### 27.6 Raw pointers, C and `forget` (Q4)
+
+**`forget(x)`** (Rust's `std::mem::forget`): a built-in function that
+takes any value by move and does nothing with it, so it is never dropped:
+
+```kl fragment
+fn forget<T>(x: T)
+```
+
+- `x` moves as any argument by value (a moved or partly moved `x` can't
+  be given); `defer forget(x)` works as `defer drop(x)` does.
+- Of a view: an error, "`forget` gives up an owner without dropping it,
+  and a view owns nothing"; of a raw pointer: an error, "a raw pointer is
+  never dropped: there is nothing to forget" (W's rules for `drop`). Of a
+  type that owns nothing and has no `Drop`, outside generic code: W's
+  warning, "`forget` of an `i64` does nothing"; in generic code, nothing
+  for such an instance.
+- It resolves like `drop` (§25.6): a local, parameter, item, import,
+  device or module named `forget` hides it (no program of the repository
+  has one). `forget` as a value is an error, as `drop` as a value is.
+- No heap use: fine in handlers. No code: the move alone (and a
+  write-back if a drop of the place is dynamic).
+
+**What an escape is.** A raw pointer made from a local owner `x` (a
+`let`, `var` or parameter that owns), from a part of it, from what it
+owns, or from a view of any of these: `x as *raw T`, `x as []raw T`,
+`&x.f as *raw T`, `x[a..b] as []raw T`, `&x[i] as *raw T`, `s[..] as
+[]raw u8`, and `v as *raw T` where the view `v` borrows `x` (the loans
+say which locals a view's loans are rooted at, at that point). Views
+given to C don't count: a C function may keep a view only during the call
+(chapter 15's contract). **The warning** is given at each automatic drop
+of `x` (a scope's end, a `return`, `break` or `continue` leaving it, an
+assignment dropping its old value) that has a plan (not moved, not known
+empty) and that an escape of `x` may reach (a dataflow beside the drops',
+reset by a new value of `x`):
+
+```text warning
+warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+note: the raw pointer is made here
+= help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+```
+
+Quick fixes: "insert `forget(buf);`" and "insert `drop(buf);`", before
+the closing brace, the `return`/`break`/`continue`, or the assignment,
+only where it compiles as written (X's rules for the `drop(x);` fix,
+§26.1, reused: `buf` surely holds a value on every way there, no
+`defer` reads it, the name is the local's, a body without a value, and
+loans.rs `allowed_moves` agrees). An explicit `drop`, `free` or `forget`
+moves `buf`, so the warning is gone. The warning follows the local the
+pointer was made from, not where its value moves afterwards (a lint:
+`unsafe` code is still the programmer's to get right, and a checked
+build catches the use after free at run time).
+
+**Through a function** (the review's m4): a function that returns a raw
+pointer (or a value holding one) made from a view parameter (`fn
+ptr_of(b: []const u8) -> *raw u8 { &b[0] as *raw u8 }`, C wrappers) has
+a summary beside `sources_of`, `raw_sources_of(func)`: the view
+parameters its raw result may be derived from, worked out from its body
+(a raw value made from a view whose loans are rooted at that parameter,
+or returned by such a call, transitively; for an `extern fn`, every view
+parameter). A call of it is an escape of what those arguments view, in
+the caller. A copy of an owner read through a raw pointer
+(`unsafe { *r }` or `(*r).f` of an owning type, Rust's `ptr::read`) is
+an alias the warning can't follow when `r` didn't come from a local the
+function owns; the guide names it beside `as box T` (below).
+
+**A raw pointer made from an owner temporary** takes its ownership: the
+temporary isn't dropped (`Box::into_raw`), and `unsafe { free(raw) }` or a
+`Drop` of a holder frees it, as tests/run/traits_drop.kl does
+(`alloc(u8) as *raw u8` into a `CBuf` whose `Drop` frees it). A raw
+pointer made from a *view* of a temporary (`format(x)[..] as []raw u8`)
+is fine within the statement (given to a C call there); kept beyond it
+(a `let`, an assignment, a field), it is a warning: "this temporary is
+dropped at the end of the statement, and the raw pointer made from it
+would point at freed memory", help "keep the value in a variable".
+
+**Owners made from raw pointers** (`r as box T`, `unsafe { *r }` or
+`(*r).f` of an owning type) are owners like any other and are dropped at their scope's
+end: the conversion means "this now owns the memory". No warning (it is
+the purpose of the conversion, e.g. taking a node back from a list of
+raw pointers); the guide says that a value made so that doesn't own its
+memory must be `forget`ed, and that C's memory never becomes a Kl owner.
+
+**The repository's programs it fires on** (the scan, which saw the
+direct forms; the build lists the rest): tests/run/methods_receiver_forms.kl
+(`b` after `r.into_items()` moved `b.items` out through a raw pointer: a
+double free under A without `forget(b)`), tests/checked/paths.kl (three
+`box Holder`s turned raw, in cases 24-26), run/checked_free_middle.kl,
+checked_each_shrink.kl and checked_print_top_string.kl (each panics in
+its checked build before the drop). And the programs that make an owner alias in `unsafe` code
+(`keep as box T` after `free`, to test a checked build): checked_print_freed,
+checked_print_seq, checked_print_top_string, traits_review_b_checked_panic,
+traits_review_b_checked_unwrap, ffi_checked_free_c. Each gets `forget`
+where its alias (or the original) would otherwise be dropped, so it means
+the same in a normal build as in the checked build it is written for;
+those that panic first keep their output either way.
+
+### 27.7 Compatibility: which programs change (Q5)
+
+**The method** (the scan for this design; the build repeats it exactly).
+Every program of the repository: tests/run (files and directories),
+tests/hw, tests/debug, tests/checked, examples, the guide's programs
+(tests/guide extracts them), and lib/ as the programs use it.
+
+1. *Today's leaks*: each program run as main's checked build at -O0 on
+   x86 (what `cargo test` runs), its leak report recorded
+   (~/.cache/kl-autodrop-tmp/leaks-main.txt): of 543 runs, 507 report 0
+   outstanding (65 of them end in a deliberate panic); 17 leak because
+   they panic (no unwinding: their values are never dropped, before A or
+   after); 7 report nothing (a program ending in C's `exit`, and lines
+   lost to the parallel runs); 12 leak without panicking
+   (block_value_ap1, fb2, fb3, fb4, extern_never,
+   fixes_review_formatter_pass, leak_report, os_exit, ranges_step,
+   range_values, traits_prelude, and the guide's leak-checker example).
+2. *Drop points*: for each function, the move state at each drop point
+   (§27.3) from the instrumented klc; a program "gets drops" if any drop
+   point, write-back or temporary drop has a plan.
+3. *The build's check* (step A8): main's klc and A's on every program and
+   target, as X did: IR without `-g` identical, or different and listed
+   with the drops `KLC_DUMP_DROPS=1` prints (§27.8); every program's
+   output and exit status identical where its leak report was 0 on main;
+   leak reports never higher anywhere; tests/fail outputs as §27.5 and
+   §27.9 list.
+
+**What the counts include** (the review's m5): the rerun scan for A0b
+models the drop points of §27.3 (scope ends on every exit, parameters,
+arm bindings, temporaries of every temporary scope including guards,
+receivers as temporaries, read-only and discarded owner temporaries,
+assignments' old values), the drop as a deep write and as a call, E0509
+and the handler rule; not lifetime extension (it can only accept more)
+and not owners in flight at an early exit (m2: they add drops, never
+refusals; a few programs may move from "identical" to "gets drops", the
+build counts them). The classification below uses the refinements of
+§27.4 as heuristics over the scan's output; the numbers didn't change
+from A0's scan.
+
+**The estimate.** 634 programs; 76 don't compile by design (72 guide
+`kl fail` examples, 4 C libraries built with `--lib`). Of the 558 that
+do:
+
+| Kind | Programs | IR |
+|---|---|---|
+| every owner moved on every path, no candidate drop at all | 464 | identical |
+| the refinements of §27.4 find each candidate empty or dead (a `match` arm's variant 9, `alloc`'s zeroed target 5, a `match` temporary's remainder 8, an empty initializer 2, a null test 2; some programs need two) | 23 | identical |
+| gets drops | 71 | changes, listed |
+
+The 71 (heuristic grouping; the build lists each drop):
+
+- **19 leak today** (10 without panicking, 9 that panic later): their
+  drops fix leaks, and their leak reports go down. Two have the report in
+  their expectations: tests/run/leak_report.kl (2 outstanding) and the
+  guide's leak-checker example; both are rewritten to leak through
+  `forget` (they test the report, which needs a leak; AD28).
+- **About 12 drop on paths their tests don't take**: an `os.File`, a
+  String or a box held at a `?` or an early `return` (os_files with 38
+  such drop points, os_file_empty, os_leak_file, os_permission, os_pipe,
+  option_owners, the guide's chapter 13 log example, command_dispatch,
+  let_patterns, print_values, tree, unwrap_through_view): real leaks on
+  the error paths, fixed.
+- **About 4 drop temporaries** the run never fills (`f().is_none()` on a
+  `None`, `os.create(name).is_err()` on an `Err`, a `let ... else`
+  remainder): leaks on other inputs, fixed.
+- **About 25 drop values that are empty at run time** in ways the
+  analysis doesn't see: a write through a view or an element into a place
+  the program emptied elsewhere (`*e = Expr.Num(n)`, `self.items = rest`
+  after the method took them, `l.tail.next = n` through a raw pointer),
+  a top-level variable assigned (`next = alloc(Point)`, whose old value is
+  null), a box walked to null in a way other than `while p != null`, an
+  array whose elements were all `take`n, a generic template whose
+  instances may all be scalars (those then stay identical: the scan saw
+  templates). Each such drop is a call that does nothing at run time.
+- **6 drop values only after a panic** that always comes first
+  (alloc_len_panic, oom_panic, generics_option, and the checked programs
+  with an owner alias: checked_print_freed, checked_print_seq,
+  traits_review_b_checked_unwrap): the call is never reached.
+- **1 has a real double free under A**, which the escape warning reports
+  and `forget` fixes: methods_receiver_forms (§27.6).
+- 4 aren't run by the suite (tests/checked/paths.kl, two tests/debug
+  programs, generics_modules): the same kinds.
+
+The governing rule's second half ("any other IR change must be an
+inserted drop fixing a leak") holds for the first three kinds and the
+`forget` fixes; the fourth and fifth kinds are inserted drops that fix
+nothing *at run time* (the value is empty there, or the point is never
+reached), which no static analysis can tell from a leak without running
+the program. They are listed per program with their reason, and the
+behaviour (output, exit status) is unchanged for all of them (AD3, for
+Graham to review). Library code: os.File's `read_line` and `read_rest`
+assign `self.ahead = alloc(...)` when the buffer has no length, which is
+null there at run time but not provably (`.len == 0` isn't emptiness), so
+the programs that read a File by lines (os_files, os_file_empty, the
+guide's chapter 13 example, all already in the list) change through them;
+`os.read_line` (standard input) doesn't.
+
+**`--leak-check` and the checked build's report afterwards**: the same
+counts, of what is still leaked: values given to `forget`, `free` of
+something whose target still owns, what top-level variables hold at
+exit, values alive at a panic or `os.exit`, cycles through raw pointers,
+memory behind raw pointers never freed, and open files (`os.File` isn't
+closed by its drop in A: AD13). It remains the tool for those; the guide's
+"What is left to run time" says so.
+
+**What changes in each kind**: identical programs, nothing (IR, output,
+diagnostics, `-g` IR). Programs with drops: IR (listed), leak reports
+(lower or the same), `-g` line tables (a stop at a closing brace with a
+drop, §27.8), and nothing else; tests/fail outputs only as listed in
+§27.5 and §27.9. Expected outputs that change: leak_report.kl's and the
+guide's leak demonstration (rewritten), and the drop-warning tests
+(§27.9).
+
+### 27.8 Code generation (Q6)
+
+**Where.** The decision is made once, on the typed tree, before
+monomorphization; the lowering only follows it, per instance type:
+
+1. **borrow.rs** builds the graph with the drop events (§27.5) and the
+   escape events, as today per function (templates included), and runs
+   `Moves`, the loans and the new drop analysis.
+2. **src/drops.rs** (new): the analysis of §27.4 over the graph, the
+   plans per drop point, the write-back sites, the escape warning. Each
+   decision is recorded against the address of its typed-tree node (the
+   tree isn't changed between the check and step 3, so addresses are
+   stable; its `Vec`s are not touched), then `drops::apply(&mut prog)`
+   writes them into the tree **before mono.rs clones it** for instances,
+   in one traversal that looks each node up *before* changing it or its
+   parent (wrapping a node in `H::Temp` or `H::MoveOut` moves it, so no
+   lookup follows a wrap; the review's n5). The scope drops go in **side
+   fields, not statements** (the review's m3: an arm's body is an `Expr`,
+   and code matches exact statement shapes, borrow.rs's arm of one
+   `Stmt::Assign`, check.rs's `critical`):
+   - `hir::Block::drops: Vec<(usize, ScopeDrop)>`: for the `let` at that
+     statement index; `hir::Arm::drops` for its by-value owner bindings
+     and `hir::Arm::exit` for its fallthrough; `hir::Func::param_drops`
+     for owning parameters. A `ScopeDrop { local, plans: Vec<(ExitId,
+     Plan)> }` holds the plan for each exit that leaves its scope (an
+     exit without an entry drops nothing); statement lists are untouched;
+   - an `ExitId` on each `H::Return`, `H::Break`, `H::Continue`, each
+     `hir::Block` (its fallthrough) and each `hir::Arm`, numbered by
+     check.rs;
+   - `Stmt::Assign` gets the plan for the old value (`Plan::None` by
+     default);
+   - a temporary that needs a drop is wrapped, `H::Temp(Box<Expr>, Plan)`,
+     and dropped at its temporary scope's end; a matched temporary's
+     remainder is `hir::Arm::rest: Plan`;
+   - a move with a write-back: `H::MoveOut(place)` (the value, then the
+     zero value stored into the place), the operand of `free`/`drop`/
+     `forget` wrapped the same way, and a binding `BindMode::Take` (bind by
+     value, then zero the part).
+   - `hir::Block` gains `end: Span` (its closing brace), for the drops'
+     locations.
+   A `Plan` is `None | Whole | Parts(Vec<(Proj, Plan)>) | Box(Box<Plan>)
+   | Variants(Vec<(usize, Vec<(usize, Plan)>)>)`, paths as borrow.rs's
+   `Proj`s (field and variant indexes, the same in every instance).
+3. **lower.rs** pushes each `ScopeDrop` on the current scope's list of
+   deferred statements when it reaches its statement index (the
+   parameters' first, an arm's after its bindings), where it interleaves
+   with the `defer`s by position; at each exit, `run_defers` (and a block's end) looks up the
+   entry's plan for that exit's id. A plan is lowered **only if the
+   instance's type needs it** (types.rs `owns`, on the concrete type: an
+   instance at `i64` emits nothing, write-backs included), which keeps
+   lower.rs's rule of deciding on one type at a time (§23.4).
+
+**mono.rs** (the review's m1): `Mono::helper_impls`/`need` record the
+`impl Drop` functions (and make the instances of a generic `impl<T>
+Drop`) that the drop helpers call, today only from `H::Drop` nodes
+(mono_traits.rs); with A they also take every type a function's plans,
+assignment plans, `H::Temp`s and `Arm::rest`s may drop, per instance,
+with their parts, so lower/traits.rs `drop_helper` never meets a `Drop`
+type nobody recorded (its `unreachable!`). `recheck_drops` walks the same
+list; the handlers' reachability walk gets the same edges (§27.3.7).
+
+**Reusing W.** `Whole` is a call of W's drop function for the type,
+`kl.drop.N(ptr place, ptr loc)` (lower/traits.rs `drop_fn`), generated
+once per type as for `drop(x)`; the helper's zero test before a `Drop`,
+its null tests and `kl_free(null)` make the empty value a no-op. `Parts`
+and `Variants` are inline code calling `drop_fn` for each part's type
+(`Variants` a `switch` on the tag); `Box` is a null test, the target's
+parts, then `kl_free` of the block (lower/traits.rs `gen_free`; checked:
+`kl_free_at` with the drop's location). The write-back stores
+`zeroinitializer` of the type (as `take` does).
+
+**What the lowering keeps identical.** A function with no plan emits the
+same IR as before A, byte for byte. Three places to watch: a block's
+value is copied into a temporary before its deferred statements run only
+when the exit has code (a `defer` or an emitted drop), never for a
+`ScopeDrop` with no plan at that exit; side fields and exit ids emit
+nothing by themselves; `H::Temp` with `Plan::None` is never
+made. The lifetime extension's hidden local (§27.3.5) exists only for a
+temporary that needs a drop, and such a program leaked before.
+
+**A list drops in a loop** (the review's m6). W's helper recurses one
+frame per box; before A that ran only on an explicit `drop`, after A at
+every `}` of a program that used to leak a long list, which on bare
+metal's small stack is a crash where there was a leak. So the helper of
+a type with **exactly one** self-referential owning part (a field `next:
+box Node` or `Option<box Node>`, a payload `Cons(i64, box List)`) drops
+that part in a loop instead of by recursion: its `Drop` (if any), the
+other parts, the saved `next`, the block freed, then on with `next`. A
+type with two or more (a tree) keeps the recursion (its depth is the
+tree's height). No program of the repository drops a type with one
+self-referential part today (the seven whose IR has a drop helper:
+traits_drop's `Tree` has two), so no recorded IR changes; a 100,000-node
+list is in autodrop_cost on every target.
+
+**Assignment.** `place = v`: `v` evaluated (copied first unless the place
+is a local, as today); the place worked out; with a plan, the old value
+copied into a temporary; the new value stored; the old one dropped.
+
+**The cost.** A call per drop point that has a plan, at each exit
+(`return`s each drop what is live there): the same as the `free` calls a
+program writes by hand today, plus a helper per type (shared with
+`drop`). At -O2 LLVM inlines the small helpers. Programs whose owners are
+all moved pay nothing. Measured in A8: tests/run/autodrop_cost.kl (30
+functions, each with String, `[dyn]` and box locals and early returns)
+against the same program freeing by hand: IR size, `.text` on x86-64 and
+klausscpu-linux, and its run on klausscc at -O2 (instructions executed,
+from klausscc's count), recorded in the status. **Compile time**: the
+drop analysis is one more dataflow of the size of `Moves` (the scan's
+klc, with the drop events and a move-state report at each, built every
+program of the repository in 8.7 s of wall time, main's in 8.5 s);
+measured on the PC on the largest program and read off board-native's
+run.
+
+**Debug information.** A drop's call carries the location of its exit:
+the block's closing brace (`hir::Block::end`), the `return`, `break`,
+`continue` or `?`, the assignment's place, the statement of a temporary,
+the arm's end. lldb's `next` therefore stops on a closing brace that
+drops something (as in Rust), and `step` there enters W's helper, as
+`step` into `drop(x)` does (tests/debug/traits_review_d). Write-backs
+carry the move's location. Programs without drops: the same `-g` IR.
+
+**Stepping** (the review's n3): `step` at a dropping `}` would enter
+`kl.drop.N`; klc's lldb script (editors/vscode/lldb/kl_lldb.py, which
+the guide's lldb setup loads) adds `^drop<` to
+`target.process.thread.step-avoid-regexp`, so `step` steps over the
+helpers; a user `Drop` is reached with a breakpoint on it (`b
+Drop<Lock>.drop`), as chapter 21 shows. The helpers keep their names and
+frames (W's tests/debug/traits_review_d backtraces through them), so no
+`-g` IR changes for it.
+
+**Bare metal**: the same code (kl_free is in the bare-metal runtime;
+`drop` already runs there). **Checked builds**: a double free or use
+after free that A's drop finds in `unsafe` code is reported at the drop's
+location, and names what was being dropped (the review's m7): before
+each automatic drop a checked build stores a pointer to a constant
+string ("dropping `b` at the end of its block") in the runtime's
+`kl_dropping` and clears it after; klrt.c's checked panics append it
+("double free (dropping `b` at the end of its block, prog.kl:31:1)").
+Only checked IR changes (tests/ir.sums records none). **`KLC_DUMP_DROPS=1`** prints each
+emitted drop and write-back (function, line, kind, the local or
+temporary, its plan) on stderr: what A8's list per program is made from.
+
+**The instance recheck** (§23.4, a debug klc): the concrete tree's own
+plans are not compared with the substituted template's (a choice only a
+generic body makes, added to its list). The argument that the template's
+plans are right for every instance: substituting a type for `T` can only
+make a type copy where the template moved it (`owns` true to false); an
+instance whose type owns makes exactly the template's moves, so the
+template's plans are its plans; one whose type owns nothing emits no
+drop or write-back for it.
+
+### 27.9 What goes and what changes (Q7)
+
+- **U's D23 warnings go**, all three ("dropped here without being moved",
+  "discarded without being moved", "overwritten without being moved"),
+  with their quick fixes (X's `drop(x);`, "wrap it in `drop(...)`"; the
+  "add the bound `T: Copy`" fix stays on the use-after-move error), and
+  borrow.rs's `drops` analysis and `Ev::Consumed` with them (`DropSites`,
+  `drop_at`, `drop_at_end`, `Ev::Mark` and loans.rs `allowed_moves` stay,
+  for the escape warning's fixes; `overwrites` and `Ev::Overwrite` stay
+  for the `free` warning below). Expected outputs that change:
+  tests/run/generics_drop.kl (its six `// warning:` lines),
+  tests/fail/generics_drop_take.kl and traits_review_b_own_drop.kl
+  (warnings only), src/lsp_tests.rs's drop-warning fix tests (replaced by
+  the escape warning's), tests/lsp/drop_fixes and fixes_x where they use
+  it, and the guide's chapters 6 and 10.
+- **U's warning for `free` of a `box T` in generic code stays** ("`free`
+  frees the box, not the `T` in it": still a leak, since `free` is
+  shallow), with its help naming `drop`.
+- **W's "does nothing" warning** for `drop` of a value that owns nothing
+  stays, and covers `forget`.
+- **`defer free(x)` and `defer drop(x)`** are still fine: they release at
+  the block's end, and the automatic drop then finds `x` moved.
+- **`free` of a partly moved value**: unchanged (§27.3.3).
+- **`drop(x)`** is the early, deep release it was; nothing to change.
+- **New errors**: the drop as a use, and as a call across which a view
+  of a global's heap memory is in use (§27.5), E0509 (§27.3.9),
+  `forget`'s (§27.6), a handler's freeing drop (§27.3.7). **New
+  warnings**: the escape (§27.6), a raw pointer kept from a temporary, a
+  literal that can make a live all-zero `Drop` value (§27.4.1). **New in
+  checked builds**: the live all-zero report and the name of what a drop
+  was dropping (§27.4.1, §27.8).
+
+### 27.10 Tooling (Q8)
+
+- **Language server**: hover on a local adds one line when it owns: where
+  it is dropped ("dropped at the end of its block (line 14) and at the
+  `return` on line 9") or "moved on every path: never dropped
+  automatically", from the plans (the language server runs the same
+  front end); `forget` gets hover, signature help and completion as
+  `drop` has (src/doc_builtins.rs); the escape warning's two quick fixes
+  (src/lsp_fix.rs). No inlay hints (AD17: they would be a new provider in
+  the extension, for little).
+- **klc doc**: the built-ins page gains `forget` and the new text of
+  `drop` and `free` (doc_builtins.rs). Nothing else: no new item kind.
+- **klc fmt**: nothing (no new syntax; `forget(x)` is a call).
+- **DWARF and lldb**: the drops' locations (§27.8); kl_lldb.py's
+  step-avoid setting for the drop helpers (§27.8).
+- **`#[allow(all_zero_drop)]`** (§27.4.1): attrs.rs knows it on structs
+  and enums; `klc fmt` formats it as any attribute; the language server's
+  completion after `#[` offers it; the grammars need nothing (attributes
+  are highlighted as a whole).
+- **Grammars**: `forget` highlighted where `drop` is (editors/vim,
+  editors/vscode/syntaxes, src/markdown.rs, tools/build-guide-html.py);
+  the extension's version 0.7.0 → 0.8.0 with a changelog line
+  (package.json, editors/vscode/README.md).
+
+### 27.11 What changes, file by file
+
+| File | Change |
+|---|---|
+| src/borrow.rs | drop events at every drop point (scope ends per exit, parameters, arm bindings, temporaries at their scope's end including guards and receivers, owners in flight at an exit, assignment's old value), each followed by an `Ev::Call` when the type may run a user `Drop`; escape events at raw-pointer casts and at calls with a `raw_sources_of`; `Cfg` exposes them; the D23 analysis removed; tables at the top updated (evaluation order: the drop after the value and the `defer`s) |
+| src/loans.rs | the drop event a deep write (`Doing::Drop`) and its messages; the D4 deduplication at a `return`; an escape's roots (the locals a view's loans are rooted at) |
+| src/drops.rs (new) | the analysis of §27.4 (held/moved with the three refinements), plans per drop point, write-back sites, the dominance assertion, the escape warning and its fixes, `raw_sources_of`, the handler check's list, the all-zero warning (§27.4.1, after mono), `apply`, `KLC_DUMP_DROPS` |
+| src/hir.rs | `ScopeDrop`, `Plan`, `Block::drops`, `Arm::drops`, `Arm::exit`, `Func::param_drops`, `ExitId` on `Return`/`Break`/`Continue`/`Block`/`Arm`, `Block::end`, `Stmt::Assign`'s plan, `H::Temp`, `H::MoveOut`, `Arm::rest`, `BindMode::Take`, `H::Forget` |
+| src/check.rs, src/check/option.rs | exit ids; `Block::end`; `forget` (`H::Forget`, its errors and warning, its resolution as a name); E0509; lifetime extension (the hidden local); `let _ = e`; receivers' hidden locals marked as temporaries; the handler rule for automatic drops (beside `handler_drops`, with the `impl Drop` edges) |
+| src/attrs.rs | `#[allow(all_zero_drop)]` on structs and enums |
+| src/names.rs | `forget` a prelude-priority built-in as `drop` |
+| src/mono.rs, src/mono_traits.rs | `helper_impls`/`need` and `recheck_drops` take every type the plans may drop (§27.8); the recheck's list of choices only a generic body makes gains the plans |
+| runtime/klrt.c | checked builds: `kl_dropping` named in checked panics, `kl_zero_drop` (§27.4.1) |
+| editors/vscode/lldb/kl_lldb.py | step-avoid for `drop<...>` helpers |
+| src/lower.rs, src/lower/traits.rs | the scope lists with drop entries, plans per exit, `H::Temp`, the assignment's drop, `H::MoveOut`, `BindMode::Take`, `Arm::rest`, `Parts`/`Box`/`Variants` inline, the raw pointer from an owner temporary (no drop), the block value's copy only with code; the list-shaped drop helper's loop; checked builds' live flags and `kl_dropping` |
+| src/own.rs | `H::Forget` a move |
+| src/debuginfo.rs | the drops' locations |
+| src/ide.rs, src/lsp.rs, src/lsp_fix.rs, src/lsp_sig.rs, src/doc_builtins.rs | §27.10 |
+| editors/vim, editors/vscode (syntaxes, package.json 0.8.0, README), src/markdown.rs, tools/build-guide-html.py | `forget` |
+| lib/*.kl | nothing (the libraries keep their `free`s; their IR changes only where §27.7 says) |
+| tests (programs) | the `forget` fixes of §27.6; leak_report.kl rewritten; generics_drop.kl's warnings; new tests (§27.12) |
+| docs | chapter 6 rewritten around RAII (automatic drop first; `free`/`drop`/`defer` as early release; views and scopes; `forget` and raw pointers; the leak checker's new list; generic code without D23); chapters 5, 7, 9, 10, 11, 13, 15, 18, 19 (examples lose needless `free`s where clearer; drop order with `Drop`; chapter 11's "Four rules" corrected: an all-zero live value's `drop` is skipped, a missed cleanup, with the warning and `#[allow(all_zero_drop)]`; a list dropped in a loop, a tree by recursion (17, bare metal); `os.File` still `close`d; C memory never an owner; handlers), 20 (the reference: drop points and order, temporaries, `forget`, the errors and warning, Known limitations), 21 (stepping onto a closing brace); README; this section's status; OPEN_ITEMS |
+
+### 27.12 Tests
+
+Each run test on x86-64 (-O0, -O2, `-g`, checked), built for
+klausscpu-linux (normal and checked) and run on bare metal on klausscc
+where its targets allow, **every one with `--leak-check` expecting 0
+outstanding**; each fail test with its full messages.
+
+- tests/run: autodrop_basic (§27.1's program; every exit form of
+  §27.3.2 with a `Drop` that prints, so the order shows: block end,
+  `return` from nested blocks, `break` and `continue` (labelled too), a
+  labelled block, `?`, `let ... else`, a `while let`; shadowing;
+  parameters last, last first; `defer`s interleaved), autodrop_moves
+  (moved on all paths, on some (a printing `Drop` runs exactly once),
+  partial moves out of structs, boxes, enums and tuples, `free` of a
+  partly moved box, a `match` leaving the variant known), autodrop_assign
+  (every place form of §27.3.4, the store-then-drop order seen from a
+  `Drop` reading a global, known-empty places), autodrop_temps (each
+  temporary scope of §27.3.5, a matched temporary's remainder, lifetime
+  extension, `let _ =`, `alloc(u8) as *raw u8`), autodrop_generic (a
+  `Stack<String>` without hand-written `free`s, `pick<String>` and
+  `pick<i64>`, the old D23 programs now leak-free), autodrop_forget
+  (`forget`, the raw-pointer list with `forget`, a `Drop` not run),
+  autodrop_handlers (an `every` handler with an empty `Option<String>`),
+  autodrop_cost (§27.8, with a 100,000-node list dropped in a loop on
+  every target), autodrop_review (the review's probes that must run:
+  p/gd.kl's guard temporary, made on some passes only (zero, other, two,
+  other, 0 outstanding), p/h1.kl's first two lines (one, two 3; the
+  receivers dropped at the `;` in reverse order, seen through a printing
+  `Drop`), m2's owners in flight dropped at a `?`, a generic `impl<T>
+  Drop` instance dropped only automatically (m1), an `impl Drop`'s
+  function reached from a handler only through an automatic drop),
+  autodrop_zero (the all-zero warning's cases, `#[allow(all_zero_drop)]`,
+  and in its checked run the `kl_zero_drop` report for `Indent { prev:
+  DEPTH }` at 0). tests/hw/autodrop_irq (bare metal, handlers).
+- tests/fail: autodrop_views (an inner block's owner viewed after it, a
+  temporary viewed after its statement, a binding's view after its arm,
+  through a call (not extended), p/h1.kl's third line, each with its
+  message and help; p/g2.kl, a global's view across a `Drop` run by a
+  block's end and by a temporary's `;`),
+  autodrop_drop_type (E0509 by `let`, by `match`, by argument; `take` and
+  view bindings fine), autodrop_forget (of a view, of a raw pointer, as
+  a value; the warning on an `i64`), autodrop_handlers (a freeing drop in
+  a handler, directly and through a function), autodrop_escape (the
+  warning at a scope's end, a `return`, an assignment; through a function
+  returning a raw pointer made from its view parameter; a raw pointer kept
+  from a temporary; none after `drop`/`forget`/a move; each `// no-error`
+  twin).
+- tests/lsp/autodrop: hover on locals (dropped where, never dropped), the
+  escape warning's two fixes applied (and none where they wouldn't
+  compile), `forget`'s hover, signature help and completion.
+- tests/debug/autodrop (lldb): `next` stops on a dropping closing brace;
+  `step` there enters the helper; a write-back's line.
+- Unit tests (drops.rs): the plans of small graphs (every row of §27.4's
+  table, joins, loops, the refinements, a box partly moved and freed on
+  another path, a part dynamic inside a static whole), the write-back
+  sites, the dominance assertion on a guard's temporary, the extension's
+  hidden local, `raw_sources_of`, the all-zero test's cases.
+- `klc fmt` round trips: nothing new but `forget` calls in the new tests.
+- tests/ir.sums: every hash recorded before A unchanged, except the
+  programs of §27.7's list (each named in this section's status, with its
+  drops); the new programs added.
+- **The governing-rule check** (A8), as X's: main's klc and A's built
+  every program of main (tests/run, hw, examples, debug, checked, the
+  guide's) on the three targets, IR without and with `-g` compared, every
+  program run (x86, checked) with its leak report compared, and main's
+  tests/fail outputs compared; each difference in §27.7's or §27.9's
+  lists, or a bug.
+- tests/board-native.sh: autodrop_basic and autodrop_temps in the board's
+  kit (counts derived).
+
+### 27.13 The steps, and the cost on the board (Q9)
+
+Each step builds and passes `cargo test` (debug and release) and
+editors/vscode-test, with tests/ir.sums unchanged except as listed.
+
+- **A1, `forget` and the refusals**: `forget` (names, check, own, lower:
+  the move), its errors and warning; E0509; `let _ = e`; `hir::Block::end`
+  and exit ids; `#[allow(all_zero_drop)]` (no IR change). Tests: autodrop_forget, autodrop_drop_type
+  (fail).
+- **A2, drop events and the loans**: borrow.rs's drop events (with the
+  guard and receiver scopes and owners in flight), each a deep write and,
+  for a `Drop`, a call; loans.rs's drop access and messages (the D4 and
+  GuardEnd deduplication), lifetime extension in check.rs, the handler
+  rule's list. The scan's refusal count rerun on the real implementation. No code yet: programs compile as
+  before. Tests: autodrop_views; the 8 tests/fail outputs of §27.5.
+- **A3, the analysis**: drops.rs (states, refinements, plans, write-back
+  sites, the dominance assertion), `apply` into side fields,
+  `KLC_DUMP_DROPS`; the D23 warnings removed (their
+  tests updated). Unit tests. Still no code: `apply` writes plans the
+  lowering ignores.
+- **A4, the code**: lower.rs's scope lists, plans per exit, temporaries,
+  assignment, write-backs, `BindMode::Take`, the remainder, the owner
+  temporary made raw; the list-shaped helper's loop; mono's helper types;
+  the recheck's list; the handler check; checked builds' `kl_dropping`,
+  live flags and `kl_zero_drop`; the all-zero warning. Tests:
+  every run test of §27.12 on the three targets, with leak checks;
+  tests/ir.sums: the changed programs listed.
+- **A5, the escape warning**: the escape events, `raw_sources_of`, the
+  dataflow, the warning and its fixes; the repository's programs fixed with `forget`
+  (§27.6). Tests: autodrop_escape, the LSP fixes.
+- **A6, tools**: hover, klc doc, the grammars, kl_lldb.py's step-avoid,
+  VS Code 0.8.0.
+- **A7, docs**: the guide (chapter 6 first), README, this section's
+  status, OPEN_ITEMS (A's row, §2's list).
+- **A8, the check and the kits**: the governing-rule comparison of
+  §27.12 (the list per program in the status), the cost measurement, the
+  counts, the five board kits from a clean tree.
+
+Then the two independent reviews of the build and their fixes (A9 on),
+the verification, the board, the merge.
+
+**The cost on the board**: the run kits grow by the new run tests (about
+ten, each a few hundred instructions to a few thousand); the board's klc
+pays the drop analysis per function, about what `Moves` costs, small
+beside LLVM (klc's `hello` on the board takes about 13 s, mostly LLVM),
+read off board-native's run. Programs with drops run a call per drop
+point, as the `free` they replace did.
+
+### 27.14 Invariants for a reviewer to attack
+
+1. **Exactly once.** On every path, each owner value is released at
+   most once: by an explicit move (`free`, `drop`, `forget`, a move into
+   another owner, `return`) or by exactly one automatic drop; never after
+   a move on every path (static), never twice through a write-back place
+   (dynamic: the place is all zero, which W's helper skips). **At least
+   once** holds for every live value whose bytes aren't all zero; a live
+   all-zero value of a `Drop` type has its cleanup skipped (W's rule,
+   kept), which §27.4.1 warns about and a checked build reports.
+2. **Write-backs are invisible.** Every write-back is to a place the
+   function owns, moved out of, with no live view of it (a move conflicts
+   with live loans) and no later safe read of it before a new value; W's
+   helper treats the zero value as nothing for every owner type.
+3. **No view outlives a drop, and no view of a global's heap memory
+   crosses a `Drop`.** Every drop point is a deep write in the loan
+   analysis, and a call when its type may run a user `Drop`; a view of a
+   dropped owner (a block's local, a temporary, a binding, the old value
+   of an assignment) in use after it is an error, and so is a view of a
+   top-level owner's memory in use across a drop that runs a `Drop`.
+3a. **A temporary is made wherever it is dropped.** Every temporary's
+   creation dominates every drop point of its temporary scope (guards,
+   conditions, lazy operands and arm bodies are scopes of their own);
+   drops.rs asserts it.
+4. **Programs whose owners are all moved keep their IR.** For such a
+   program every plan is `None`, no write-back is marked, no temporary is
+   wrapped, and the lowering of the tree with empty plans is byte-identical
+   to before A (the three watch points of §27.8).
+5. **The refinements only remove drops of empty values.** Variant
+   knowledge, known-empty values and null tests remove a drop only where
+   the value owns nothing at run time; an error in them is a leak, never
+   a double free or a use after free.
+6. **Order.** Reverse declaration order, interleaved with `defer`s by
+   position; parameters after the body's locals, last first;
+   temporaries at their scope's end in reverse creation; a struct's
+   parts in declaration order (W); a matched temporary's remainder after
+   the arm's bindings; an assignment's old value after the new one is
+   stored.
+7. **Not dropped**: globals (assignment drops the old value), views, raw
+   pointers, `forget`ed values, after a panic or `os.exit`; handlers never
+   free (refused).
+8. **Lowering decides on one type.** Whether a plan or a write-back emits
+   code depends only on the instance's type at that path; the plans
+   themselves are the template's, valid for every instance (§27.8).
+9. **Raw pointers**: one made from an owner temporary owns it (no drop);
+   one made from a local owner or a view of it makes every later automatic
+   drop of that local a warning until it gets a new value.
+10. **No accepted program is refused**, and tests/fail outputs change
+    only as §27.5 and §27.9 list (the rerun scan's numbers, with the
+    review's rules, rechecked in A2 and A8).
+12. **Every `Drop` an automatic drop may run is instantiated and
+    reached**: mono's helper types and the handlers' walk include every
+    type a plan may drop.
+11. **E0509**: no part of a value whose type has a `Drop` is ever moved
+    out, so a `Drop` always sees its whole value.
+
+### 27.15 What the design leaves for later
+
+- `os.File` closing itself in a `Drop` (AD13): every program using
+  `os` would change IR through the library; a milestone of its own with
+  its own list.
+- A warning for `free` of a value whose target still owns something
+  (AD12): `free` is shallow by Graham's decision, so such a `free` leaks;
+  a lint would help, but changes the diagnostics of existing programs.
+- A tree's drop recurses, one frame per level of its height (a list's
+  is a loop, §27.8): a very deep, unbalanced tree can still exhaust a
+  small stack; the guide's bare-metal chapter says so.
+- **Rust's semantics for live all-zero values**: a hidden live flag in
+  each value of a type with a `Drop`, set at construction and cleared by
+  `take`, the write-back and `alloc`, so that "all zero" and "not live"
+  are the same; it changes the layout of `Drop` types, `take` and empty
+  container slots, and W's programs' IR: a milestone of its own, for
+  Graham to choose (§27.4.1 is A's interim).
+- Inlay hints for drop points (AD17).
+
+### 27.16 Decisions (decided by Claude, for Graham to review)
+
+Revised after the design review (§27.17): AD1, AD3, AD5, AD7 and AD21
+changed; AD30–AD39 are new.
+
+- **AD1. The empty value is the drop flag**, written back only at moves
+  that reach a dynamic drop, instead of Rust's hidden boolean per path.
+  Every Kl type has a zero value that drops to nothing (W's rule), so the
+  value can carry the flag: no slot, no test, parts as well as wholes,
+  and no write-back at all in programs whose owners are always moved
+  (the governing rule). Its soundness argument is §27.4. What it inherits
+  from W's rule is a *skipped cleanup* (not a leak) for a live value whose
+  bytes are all zero; A keeps W's rule (WD7, approved by Graham) and adds
+  AD30/AD31 rather than Rust's live flags (§27.15).
+- **AD2. Elaboration per drop point** (Rust's): each exit has its own
+  plan, so a value moved on one path and returned on another is dropped
+  only where it is still held, statically, with no write-back.
+- **AD3. The governing rule's second half, read as "inserted drops
+  only"** (a departure from the letter of Graham's fixed list, flagged at
+  the top of §27; kept, as the supervisor ruled, since Graham asked for
+  decisions overnight to be made and marked): about 48 leak-free programs
+  change IR by drops that fix leaks on paths their tests don't take, by
+  drops of values empty at run time, or by drops after a panic; all are
+  listed per program with their reason, none changes output or exit
+  status. The rule can't hold literally without running the programs (no
+  analysis tells "empty here at run time" from a leak), and making every
+  drop provable would refuse correct code.
+- **AD4. Assignment stores the new value, then drops the old one** (Rust
+  drops first, in place): the place never holds a dropped value while a
+  `Drop` runs (a `Drop` that reads a global holding the place sees the
+  new value), at the cost of a copy of the old value.
+- **AD5. Temporary scopes are Rust 2024's**: the statement, an `if` or
+  `while` condition, a lazy operator's right operand, a block's tail
+  (before its locals), an arm's body, a `match` guard (added after the
+  review's B2). A matched temporary's remainder is
+  dropped at the end of the arm taken, after its bindings (for a `match`
+  statement Rust's order; an `if let`'s `else` drops its remainder after
+  the `else` body rather than before it, as Rust 2024 does: observable
+  only through a `Drop`'s order, and nothing is left there for `Option`
+  and `Result`).
+- **AD6. Lifetime extension, Rust's, narrow**: a `let` of a view type
+  initialized by lending a temporary (directly, by `&`, a slice, a field
+  or element of it, inside a tuple literal, or as a block's tail) keeps
+  it to the end of the block as a hidden local; not through calls or
+  variant constructors. Without it `let w: str = format(x);` would be an
+  error people write naturally; no program of the repository needs it.
+- **AD7. `let _ = e` binds nothing** (Rust's): `e` is evaluated as
+  before; a place of an owning type isn't moved (today it is moved into a
+  hidden local; no program writes that); any other value is a temporary,
+  dropped at the end of the statement; a value that owns nothing keeps
+  today's lowering (the `_` slot), so no IR changes for it (the review's
+  n2).
+- **AD8. E0509: no moving out of a value whose type has a `Drop`**
+  (Rust's). Kl accepts it today; with automatic drop the `Drop` would
+  run on a value missing a part. No program of the repository does it
+  (the build confirms).
+- **AD9. A raw pointer made from an owner temporary takes its
+  ownership** (Rust's `Box::into_raw`): the temporary isn't dropped. A
+  temporary can't be named, so there is nothing else it could mean, and
+  tests/run/traits_drop.kl (W) relies on it; from a place, the place keeps
+  ownership (the escape warning covers it).
+- **AD10. The escape warning**: raw pointers made from a local owner, a
+  part, what it owns or a view of it; at every automatic drop the escape
+  may reach; fixes `forget(x);` and `drop(x);`. Views given to C don't
+  count (chapter 15's contract: valid only during the call). Owners made
+  *from* raw pointers (`as box`) aren't warned about: owning is what the
+  conversion means; the guide says to `forget` an alias and never to make
+  C's memory a Kl owner.
+- **AD11. `forget(x)`** is Rust's `mem::forget`: any value by move, no
+  code; `drop`'s errors for views and raw pointers, its "does nothing"
+  warning, its name resolution (a program's own `forget` hides it).
+- **AD12. No warning for `free` of a value that still owns parts**:
+  `free` stays shallow (Graham), and a new warning would change the
+  diagnostics of existing programs; left for later (§27.15).
+- **AD13. `os.File` gets no `Drop` in A**: closing on drop is the RAII
+  one would want, but lib/os.kl's `close` and every program using `os`
+  would change IR through the library; files still need `close`, and the
+  leak checker still reports open files. Later (§27.15).
+- **AD14. Top-level variables are never dropped** (Rust's statics), and
+  assigning one drops the old value.
+- **AD15. One error for one mistake**: a returned view of a local is
+  D4's error, a guard's binding viewed past the guard GuardEnd's; the
+  drop's conflict with the same loan isn't reported again.
+- **AD16. Handlers**: an automatic drop that may free memory is heap use,
+  refused in handlers as `drop` and `free` are, checked after the drops
+  are worked out (only drops that are emitted count).
+- **AD17. The language server shows drop points in a local's hover only**
+  (no inlay hints, no hover on `}`): small, and no new provider in the
+  extension.
+- **AD18. A drop's location is its exit's** (the closing brace, the
+  `return`/`break`/`continue`/`?`, the assignment, the statement, the
+  arm's end), so lldb stops on a closing brace that drops (Rust's
+  behaviour); write-backs carry the move's location.
+- **AD19. D23's three warnings and their fixes go**; U's warning on
+  `free` of a `box T` in generic code stays (still a leak).
+- **AD20. A partly moved box** drops its target's remaining parts, then
+  frees its block (Rust's `Box`); a partly moved struct drops its held
+  fields; an enum its live variant's held payloads.
+- **AD21. The decision is made in borrow.rs/drops.rs on the typed tree
+  and written into it before monomorphization**; the lowering follows the
+  plans and decides only, per instance type, whether one emits code
+  (U's rule that lowering branches on one type). Decisions are keyed by
+  node address between the check and `apply` (the tree isn't changed
+  between them; `apply` is one traversal that looks a node up before it
+  wraps it), rather than numbering every move site in check.rs. Scope
+  drops live in side fields (`Block::drops`, `Arm::drops`, `Arm::exit`,
+  `Func::param_drops`), not in statements, so no statement list changes
+  shape (the review's m3, n5).
+- **AD22. `KLC_DUMP_DROPS=1`** lists the emitted drops, for the
+  governing-rule list and for debugging; not a documented option.
+- **AD23. Parameters are dropped after the body's locals, the last
+  first**, as in Rust.
+- **AD24. Temporaries are dropped in the reverse order of their
+  creation**, as in Rust.
+- **AD25. No drops after a panic, `os.exit` or a `-> !` call**: Kl
+  doesn't unwind (panics exit with 101), as Rust's `process::exit`.
+- **AD26. The extension becomes 0.8.0** for the `forget` highlighting
+  (grammars, the guide's highlighter).
+- **AD27. The repository's programs that make an owner alias in `unsafe`
+  code, or let an owner a raw pointer was made from be dropped, get
+  `forget`** (§27.6): the change that keeps them meaning what they meant
+  in normal builds; those that panic before the drop keep their output
+  either way.
+- **AD28. tests/run/leak_report.kl and the guide's leak-checker example
+  leak through `forget`**: they show the leak report, which needs a leak,
+  and the automatic drop would remove theirs.
+- **AD29. Matching a local refines its state per arm** (the variants an
+  arm rules out hold nothing), and a matched temporary's remainder is
+  worked out from the arms' patterns: without it, `match opt { Some(s) =>
+  free(s), None => {} }`, the commonest way of giving up an `Option`'s
+  owner, would drop `opt` again (a no-op) and change the IR of 9 more
+  leak-free programs.
+- **AD30. A warning at a literal that can make a live all-zero value of a
+  `Drop` type** (§27.4.1), with `#[allow(all_zero_drop)]` on the type to
+  silence it (Rust's lint-control spelling). The test is per literal and
+  per instance: a field that is a non-zero constant, or of a type never
+  all zero while live, keeps it quiet. It fires on 7 programs of the
+  repository (all tests of `Drop` and zero values), which gain the
+  expectation or the attribute. Alternatives: a warning on every `impl
+  Drop` whose type merely *can* be zero (would fire on almost every
+  `Drop` type, since an `i64` can be 0), or nothing (the review's M1:
+  guard types failing silently under RAII).
+- **AD31. A checked build reports a live all-zero value at its automatic
+  drop** (§27.4.1): a hidden live flag per automatically dropped local,
+  parameter, binding or temporary whose own type has a `Drop`, set at
+  initialization and cleared at moves, `take` and `forget`; a report on
+  standard error, once per site, and the run goes on (it isn't a memory
+  error, so it doesn't panic). Checked builds only. The alternative for a
+  later milestone is Rust's semantics, a live flag in every value
+  (§27.15).
+- **AD32. A drop that may run a user `Drop` is a call** for the loan
+  analysis and the handler rules (the review's B1), as `drop(x)` is.
+- **AD33. A method's temporary receiver is a temporary** of the
+  enclosing temporary scope, not a local of check.rs's hidden block (the
+  review's M2), so the receiver lives to the `;` as in Rust.
+- **AD34. Owners in flight are temporaries** of their statement until
+  consumed, dropped if an exit comes first (the review's m2), as in
+  Rust.
+- **AD35. Temporaries are made wherever they are dropped**, by the
+  scopes of AD5, asserted in drops.rs, instead of a "never made" state
+  with write-backs at a scope's start (the review's B2 offered both: the
+  assertion keeps the plan table simple and costs nothing at run time).
+- **AD36. `raw_sources_of`**: a function's raw result derived from a view
+  parameter makes a call an escape of the argument (the review's m4); a
+  copy read through a raw pointer is named in the guide, not followed.
+- **AD37. A list-shaped type drops in a loop** (exactly one
+  self-referential owning part; the review's m6); trees keep W's
+  recursion, so no recorded IR changes. **Revised** (§27.19, M2, AD52):
+  only when the loop keeps the recursion's order.
+- **AD38. Checked builds name what an automatic drop was dropping** in
+  their panics (`kl_dropping`, the review's m7); checked IR only.
+- **AD39. lldb steps over the drop helpers** (kl_lldb.py's
+  step-avoid-regexp, the review's n3) rather than marking them artificial,
+  which would change the `-g` IR of W's programs and the backtraces W's
+  debug test expects. Built: `step` at a dropping `}` goes over klc's
+  `drop<T>` helper into the program's `Drop` when the type has one (its
+  code has lines, as a call's callee), and to the next line otherwise.
+
+Decided while building (A1–A8), by Claude, for Graham to review (each
+where the design was incomplete or the build showed a better choice):
+
+- **AD40. A `let` pattern with several names** keeps the value in the
+  hidden local check.rs already made (`let$`), so the parts its `_` and
+  `..` leave are dropped at the end of the block, not of the `let` (Rust
+  drops them at the `let`'s end): the desugaring matches the place once
+  per name, and moving the remainder's drop would change it; observable
+  only through a `Drop`'s order.
+- **AD41. One error per loan** (AD15, broadened): a drop's conflict is
+  told only when its loan has no other error (D4's, GuardEnd's, a
+  `free`'s, another drop's). So none of the eight tests/fail programs of
+  §27.5 changes: six are D4's or GuardEnd's duplicates, methods_hidden_names
+  is valid by lifetime extension, and review2_dr3's loan is already
+  reported by its `free`.
+- **AD42. Drops at a `return` come after the returned view's use** in
+  borrow.rs's graph (the deferred statements before it, as the code
+  runs): a returned view of a local or temporary is D4's error alone.
+  Only the order of the graph's events, not of the code, which runs each
+  scope's deferred statements and drops interleaved. **Revised** after
+  the core review (§27.19, B1): that order let a `defer` read a dropped
+  local; the graph now runs them interleaved, as the code does, and then
+  the returned view's use, whose duplicate is AD41's.
+- **AD43. The escape warning follows views by their form**: a raw pointer
+  made from a place rooted at a local (through `&`, fields, elements,
+  boxes, slices), from a view local whose `let` borrowed one so, or from
+  an argument of a function in `raw_sources_of`; not through the loans
+  (a view passed around in other ways isn't followed). Its fixes are
+  offered at a block's end (when the block gives no value) and before a
+  `return`, `break` or `continue`, where the local surely holds its value,
+  its name is the function's only local of that name (none named `drop`
+  or `forget`) and no `defer` reads it; not before an assignment.
+- **AD44. The all-zero warning (AD30) takes `alloc(...)`** (and a raw
+  pointer cast from it) as non-zero: `alloc` never gives null.
+- **AD45. The checked report (AD31)** respects `#[allow(all_zero_drop)]`
+  (an all-zero value is then meant not live) and is told once per place
+  and value; a type whose zero test needs a loop (an array of structs)
+  isn't tested. Live flags are set at a `let`, a parameter's entry, a
+  binding, an assignment of the whole local; cleared at a write-back
+  move, `take(&x)` and `forget(x)`.
+- **AD46. A list's loop (AD37) also takes `Option<box T>`** (the
+  `Option`'s `Some` holding the next node) and an enum's payload
+  (`Cons(i64, box List)`).
+- **AD47. `drop` and `forget` are highlighted as built-ins** (the
+  grammars, the guide's highlighter): `drop` wasn't before; both are the
+  prelude's (a program's own hides them, which the grammars can't see).
+- **AD48. `#[allow(all_zero_drop)]` on an enum**: the parser took only
+  `#[derive(...)]` on enums; it takes `#[allow(...)]` too.
+- **AD49. A binding by value of a part that holds nothing** (a `match` on
+  a place known empty, `None` assigned) holds nothing (drops.rs's
+  `Ev::Bound`): a handler matching an empty `Option<String>` drops
+  nothing (§27.3.7's example), as the design wanted.
+- **AD50. A literal of a type with a `Drop` is never an empty value**
+  (`Slot.Full(1)` of a `Drop` enum whose payload owns nothing): its
+  `Drop` must run.
+
+### 27.17 The design review
+
+An independent adversarial review of A0 (58939f1), 2026-11-26:
+~/.cache/kl-autodrop-review/design-review.md, its probes in
+~/.cache/kl-autodrop-review/design/p/. 2 BLOCKER, 2 MAJOR, 8 MINOR, 6 NIT.
+The supervisor's rulings: B1, B2, M2, m1–m4, m6, m7 and the NITs fixed
+as the review suggests (or better, with the reason); M1 answered by
+keeping W's rule with a warning and a checked-build report; m8 kept as
+AD3, marked for Graham; m5 the scan rerun now. Each finding, its answer,
+and where the design changed:
+
+- **B1** (an automatic drop running a user `Drop` wasn't a call, so a
+  view of a global's heap memory could survive a `Drop` that grows it):
+  **fixed**. Every drop event whose type may run a user `Drop` is
+  followed by an `Ev::Call` (§27.5, AD32), for the global-owner rule and
+  the handler rules; p/g2.kl in autodrop_views; the rerun scan (with the
+  call) refuses p/g2.kl and still no program of the repository.
+- **B2** (a guard's temporaries are made on some paths only, and a
+  `Whole` plan would free an unwritten or stale slot): **fixed**. A
+  `match` guard is a temporary scope (§27.3.5, AD5); every temporary's
+  creation dominates its scope's drop points, the conditionally evaluated
+  sub-expressions being scopes of their own (audited: branches, arm
+  bodies, guards, lazy operands, `while` conditions, `wait ... else`,
+  `assert`'s message, which panics), asserted in drops.rs (§27.4,
+  invariant 3a, AD35); p/gd.kl in autodrop_review and the unit tests.
+- **M1** (the all-zero rule skips a live `Drop`: a skipped cleanup, not a
+  leak): **claim corrected** in §27.4 point 4, AD1 and invariant 1, and
+  the guide's "Four rules" (chapter 11) is corrected in A7. **W's rule
+  kept** (WD7, approved by Graham; Rust's live flags would rework `take`
+  and empty container slots, too big for A, and are left for a later
+  milestone, §27.15). **Added**: a warning at each literal that can make
+  a live all-zero value of a `Drop` type, with its precise test and
+  `#[allow(all_zero_drop)]`, firing on 7 programs of the repository
+  (§27.4.1, AD30); and a checked-build report at the automatic drop of a
+  live all-zero value (§27.4.1, AD31). Both decided by Claude, for Graham
+  to review.
+- **M2** (a method's temporary receiver is a hidden *block* local, so
+  natural code was refused and the order wasn't Rust's): **fixed**. Such
+  hidden locals are temporaries of the enclosing temporary scope
+  (§27.3.2, §27.3.5, AD33); the rerun scan accepts p/h1.kl's first two
+  lines and refuses the third, as Rust does; all three in the tests.
+- **m1** (mono and the handler walk find `Drop` impls only from
+  `H::Drop`): **fixed**. `helper_impls`/`need`/`recheck_drops` take every
+  type a plan may drop, and the handler walk gets the edges (§27.3.7,
+  §27.8, invariant 12); a generic `impl<T> Drop` dropped only
+  automatically is tested.
+- **m2** (owners in flight at an early exit leak): **fixed**. They are
+  temporaries of their statement until consumed (§27.3.5, AD34).
+- **m3** (an arm's body is an `Expr`; placeholder statements break
+  shape-matching code): **fixed**. Side fields instead of statements
+  (§27.8, AD21).
+- **m4** (escapes through helper functions and raw reads): **fixed** as
+  far as the compiler can see. `raw_sources_of` makes a call returning a
+  raw pointer from a view parameter an escape of its argument;
+  `unsafe { *r }` copies are named in the guide (§27.6, AD36).
+- **m5** (the numbers came from a scan without several rules): **rerun
+  now**, with the drop as a call, guard scopes, receivers as temporaries,
+  read-only and discarded temporaries, E0509 and the handler rule
+  modelled (§27.5, §27.7): 0 of 558 programs refused, none moving out of
+  a `Drop` type, none dropping a heap owner in handler code; the
+  classification unchanged (487 identical, 71 with drops); tests/fail as
+  before (the same 8 programs). Rechecked on the real implementation in
+  A2 and A8.
+- **m6** (deep drops of long lists now run by themselves and can
+  overflow a small stack): **fixed** for lists. A type with exactly one
+  self-referential owning part drops it in a loop; trees keep the
+  recursion (§27.8, AD37); a 100,000-node list in autodrop_cost.
+- **m7** (checked reports at a `}` don't say which owner): **fixed**.
+  `kl_dropping` names it (§27.8, AD38).
+- **m8** (AD3 changes a fixed decision): **kept** as AD3 per the
+  supervisor's ruling, now flagged at the top of §27 as a departure for
+  Graham to review.
+- **n1** (the cost against Rust's flags was overstated): **reworded**
+  (§27.4 "Cost").
+- **n2** (`let _ = e` of a non-owning value must keep today's lowering):
+  **stated** (§27.3.5, AD7).
+- **n3** (`step` at a dropping `}` enters the helper): **fixed** with
+  kl_lldb.py's step-avoid (§27.8, AD39).
+- **n4** (the dynamic plan's "`p` itself, not a part" contradicted
+  "parts too"): **reworded** (§27.4).
+- **n5** (keys by address while `apply` wraps nodes): **stated** (one
+  traversal, lookup before wrap; §27.8, AD21).
+- **n6** (the guide's "a leak" wording): with M1, in §27.4 and in A7's
+  guide changes.
+
+### 27.18 Status
+
+Design written (A0, 58939f1) and revised after its review (A0b, e237454).
+**Built** on branch `autodrop`, in the design's steps:
+
+- **A1** d178414: `forget`, E0509, `let _ = e` (AD7), exit ids,
+  `#[allow(all_zero_drop)]`; tests/fail/autodrop_drop_type.kl,
+  autodrop_forget.kl.
+- **A2** c9eb874: the drop events, the frames of what runs at each exit,
+  owning temporaries and their consumption, the refinements' events, the
+  analysis (drops.rs, run before the loans so that only a drop that drops
+  something is a call), the loans' drop access and messages, lifetime
+  extension (AD6); tests/fail/autodrop_views.kl.
+- **A3** 281421f: `apply` into the tree, `KLC_DUMP_DROPS`, D23's warnings
+  and fixes gone (their tests updated, tests/lsp/drop_fixes removed), the
+  plans' unit tests (src/drops_tests.rs).
+- **A4–A6** 3f01a61: the lowering (scope lists, plans per exit, temporaries,
+  write-backs, the assignment's old value, an arm's remainder, the list
+  loop, checked builds' `kl_dropping` and live flags), mono's `Drop`s for
+  the plans, the handler rule, the all-zero warning, the escape warning and
+  its fixes, the repository's programs fixed with `forget`, the tools
+  (hover, `forget` in the language server and klc doc, the grammars,
+  extension 0.8.0, kl_lldb.py), the tests of §27.12.
+- **A7**: the guide (chapter 6 rewritten around RAII), README, this
+  section, OPEN_ITEMS. **A8**: the check below, the kits.
+
+What the build showed that the design didn't say is in §27.16 (AD40–AD50,
+for Graham to review) and below.
+
+**Tests.** `cargo test` 5841/5841 and 129 unit tests, debug and release (A4);
+editors/vscode-test 53/53. New: tests/run/autodrop_basic (every exit form;
+its output is rustc's for the Rust twin of the program, compared when
+written), autodrop_moves (likewise rustc's), autodrop_assign,
+autodrop_temps, autodrop_generic, autodrop_forget, autodrop_review (the
+review's probes: gd, h1's first two lines, m2, m1), autodrop_handlers,
+autodrop_cost (100,000-node lists of three shapes dropped in a loop on
+every target), autodrop_zero (AD30, AD31), tests/hw/autodrop_irq,
+tests/fail/autodrop_{drop_type,forget,views,escape,handlers},
+tests/debug/autodrop, the language server's escape-fix and hover tests.
+Every run test on x86 (-O0, -O2, `-g`, checked), klausscpu-linux (built,
+normal and checked) and bare metal on klausscc, with `--leak-check` and 0
+outstanding.
+
+**tests/fail outputs.** None of the eight programs §27.5 listed changes
+(AD41: six duplicates of D4's or GuardEnd's error, methods_hidden_names
+valid by lifetime extension, review2_dr3's loan already reported by its
+`free`). Changed deliberately: D23's warnings gone from
+generics_drop_take.kl and traits_review_b_own_drop.kl (their expectations
+now say `no-error: without being moved`), layout_errors.kl's list of a
+struct's attributes gains `#[allow(all_zero_drop)]` (a substring test),
+and traits_handler_drop.kl gains a second error, "the `every` handler drops
+the old value here, which this assignment replaces (a `String`)" at `A =
+s;` (still refused; added by the tools review, MINOR 5).
+
+**The governing-rule check** (A8; main's klc, e237454's source, against
+A's, every program of main: tests/run, tests/hw, examples, tests/debug,
+tests/checked and the guide's 264 programs, 654 in all, each built for
+its first target with `--emit-ll`; the tools review reran it on all three
+targets and in checked builds, 3,270 builds, with the same result but for
+unsafe_list, and its counts are these, corrected by MINOR 5): 565
+identical IR and diagnostics (490 that build, 71 that both refuse, the
+guide's `fail` examples among them, and 4 of the 5 `--lib` programs); 0
+refused by A only (of the repository's programs: a program of a user's
+may be, chapter 6's "Programs from before automatic drop"); 7 with new
+warnings only (D23's gone from generics_drop and the guide's chapter 10
+example; the all-zero warning on traits_review_a_clone_drop,
+traits_review_a_nested_drop, traits_review_a_zero_padding, traits_tour,
+tests/debug/traits_review_d: with traits_drop's, which comes with IR
+changes, below, six of the seven §27.4.1 predicted, tests/lsp/traits_review_c
+got the attribute instead); and 82 whose IR changes, each by inserted
+drops (`KLC_DUMP_DROPS=1`): the 74 listed below (unsafe_list among them)
+and main's versions of the 8 programs A gives `forget` (leak_report,
+methods_receiver_forms, checked_free_middle, checked_print_freed,
+checked_print_seq, checked_print_top_string,
+traits_review_b_checked_panic, tests/checked/paths: drops and escape
+warnings under A, as §27.6 said). (A's own versions of those 8, and 8 new
+tests, are 16 programs main can't build: not among main's 654.)
+
+- *Through the library only* (26 programs): os.File's `read_line` and
+  `read_rest` drop the old value of `self.ahead` when they `alloc` the
+  buffer (null there at run time; §27.7 said only the programs reading
+  files by lines, but every program whose build reaches either function
+  includes them): c_library, every_fast_tick, extern_never_returns,
+  main_result_errno, os_args, os_eprint, os_exit, os_exit_range,
+  os_prompt, os_stdin, os_stdin_big, os_stdin_empty, os_stdin_end,
+  os_time, print_eprint, print_os_error, ten of the guide's chapter 13
+  programs; and the programs below that use `os` change through it too.
+- *Leaks fixed* (the program's own owners never freed): block_value_ap1,
+  block_value_fb2, fb3, fb4 (these with a write-back: a block's value
+  moved on some passes), fixes_review_formatter_pass, ranges_step,
+  range_values, traits_prelude (11 drops), generics_bounds, dyn_sort,
+  dyn_align8, at_patterns, at_guard_views, nested_owners, option_review,
+  tagged_unions, traits_basic, assert_fail_msg (a value alive at a panic
+  in a checked run), panic_builtin, checked_print_nested_str, format_early_return
+  (a matched temporary's remainder), os_path_nul (four remainders),
+  tests/debug/generics, generics_modules, the guide's chapter 6 (L869,
+  L957), 7 (L340: AD7's `let _`), 10 (L306) and 13 (L392) examples.
+- *On error paths the tests don't take* (each `return`/`?` exit drops what
+  it leaves): os_files (8 locals over 32 exits), os_file_empty,
+  os_leak_file, os_permission, os_pipe, option_owners.
+- *Empty at run time* (a place emptied where the analysis doesn't see, or
+  a top-level variable's first value): the assignments in generics_enums
+  (`Tree.insert`), generics_owners and methods_owners (`Stack.pop`, a field
+  set after its items were taken through `self`), methods_owners
+  (`Node.push`), linked_list (`remove_odd`, through a raw pointer),
+  let_patterns, globals (`next = alloc(Point)`: null the first time),
+  traits_drop (`Stack.clear`: `self.items = shrink(take(&self.items))`),
+  unsafe_list (`push_back`'s `l.head = n`: null at run time; on every
+  target; missing from A8's list, added by the tools review's MINOR 5; A
+  dropped at `l.tail.next = n` too, a store through a raw pointer, which
+  drops nothing since §27.19's M1, AD51).
+- *Only after a panic that comes first*: alloc_len_panic, oom_panic,
+  null_deref_panic, dyn_index_panic, review5_nested_null.
+
+**Behaviour** (A8; each tests/run and examples program for x86 that needs
+no input, built `--leak-check` by both and run): 272 same output and exit
+status; 10 with a lower leak report; none higher; the 5 that differ are
+checked-only programs (checked_print_freed, checked_print_seq,
+checked_stale_slice, checked_stale_str, checked_use_after_free) whose non-checked
+builds read freed memory, by design, in both. The checked runs, bare metal
+and the board's builds are the suite's (all pass). This holds for the
+sources as A changed them: main's own tests/run/methods_receiver_forms.kl
+(leak-free on main) aborts under A with "free(): double free detected"
+(x86 -O2; checked: "double free (dropping `b`)"), the case §27.6 names,
+which A's version fixes with `forget(b)` and which the escape warning
+flags (the tools review's MINOR 5).
+
+**The cost** (A8; autodrop_cost.kl against the same program freeing by
+hand, ~/.cache/kl-autodrop-tmp/twins/cost_by_hand.kl): IR 5509 lines
+against 5743 (-O2); `.text` 56306 bytes against 56386 on x86-64 and 74156
+against 74316 on klausscpu-linux; 16,704,122 instructions against
+16,905,739 on klausscc (bare metal, -O2: the list's drop loop is
+shorter than the hand-written `take`/`free` loop). Compile time: 400
+programs' front ends and lowering in 2.51 s against main's 2.41 s.
+
+**Not done, or done differently**: the escape warning follows views by
+their form, not the loans (AD43); its fixes aren't offered before an
+assignment; the checked report doesn't test a type whose zero test needs
+a loop (AD45); a `let` pattern of several names drops its `_` parts at
+the block's end (AD40). Every other item of §27.12 is built.
+
+### 27.19 The review's fixes: core
+
+Two independent reviews of A as built (10edfa8), 2026-11-26: the core
+review (soundness and code generation,
+~/.cache/kl-autodrop-review/built/core.md, repros in .../core/repro/: 1
+BLOCKER, 4 MAJOR, 1 MINOR, 1 NIT) and the tools review (tooling and
+docs, .../tools.md). This part is the core review's fixes, with the
+tools review's D2 and MINOR 8 (code in the core's area); the tools
+review's other findings are fixed separately (their part follows). Each
+fix has regression tests: the review's repros, with the output of a
+Rust twin compiled by rustc (edition 2024) where Rust applies; the twins
+are in ~/.cache/kl-autodrop-tmp/fix/ (*.rs).
+
+- **B1 (BLOCKER), a `defer` reading a dropped local**: at a `return` (so
+  at `?`) and the body's end, borrow.rs ran every frame's deferred
+  statements, then the returned view's use, then every drop (AD42), while
+  the code interleaves them by position: `defer print(v); let s =
+  format(..); v = s;` was accepted and read freed memory; a view of a
+  global's heap could live across a user `Drop` the same way. **Fixed**
+  (A8): every exit runs the frames in code order (`Phase` is gone), and
+  the returned view's use comes after them all; its duplicate of D4's
+  error is dropped by AD41's rule (one error per loan), so no tests/fail
+  output changed. The review's four repros are in
+  tests/fail/autodrop_views.kl.
+- **M1 (MAJOR), `*r = v` dropping garbage**: an assignment through a raw
+  pointer dropped the old value (`Plan::Whole` for a place the analysis
+  doesn't follow), freeing garbage when the memory came from `c.malloc`
+  or was recycled; main's leak-clean programs aborted. **Fixed** (A9,
+  AD51): a store through a raw pointer (`*r = v`, `(*r).f = v`, `(*r)[i]
+  = v`, `xs[i] = v` of a `[]raw T`: every `Place::Untracked`) drops
+  nothing, as Rust's `ptr::write`. Through a view (`*p = v`, `p: *T`) the
+  old value is still dropped. The old value is dropped by hand with
+  `take(&*r);` (chapters 6, 15, 20). tests/run/autodrop_raw_store.kl.
+- **M2 (MAJOR), the list loop's order**, and the tools review's **MINOR
+  8**, a list whose box is in a field struct recursing: **fixed** (A10,
+  AD52). The loop is used only when every step from the node to its box
+  takes the last part of its struct (or variant) that owns anything, so
+  that the loop's order is the recursion's (Rust's, and main's
+  `drop(x)`); otherwise W's recursion. The way may go through fields and
+  values of other structs and enums (`link: Link` holding the box, an
+  `Option<box T>` in a field struct, an enum's value holding a struct),
+  whose `Drop`s run on the way, before their parts, as in the
+  recursion. The shapes A looped emit the same code (no recorded IR
+  changes). tests/run/autodrop_list_order.kl (each shape's order, as
+  rustc's twin prints it, every target), autodrop_list_long.kl (three
+  1,000,000-node lists through field structs, x86: A's klc overflowed
+  the stack).
+- **M3 (MAJOR), owners lent out of a branch refused**: **fixed** (A14,
+  AD53). A pass before the borrow checker (src/hoist.rs) finds each `if`,
+  `match` or block whose value lends an owner made on the way to it
+  (through block tails, `if` branches and `match` arms, at any depth) and
+  keeps the owner in a hidden local made empty before the construct:
+  `{ let lent$ = []; if c { lent$ = format(a); lent$[..] } else { "-" } }`.
+  The local is a temporary of the enclosing temporary scope (as a
+  method's receiver, `self$`); for a `let`'s value it is the block's
+  (`let$tmp`), so AD6's lifetime extension reaches through branches as
+  Rust 2024's does. A local the branch declares and lends as its value
+  (`{ let s = ...; s }`, an arm's binding) is moved into the hidden local,
+  as Rust's block moves it out. A function's returned value is left
+  alone (D4's error). This answers the tools review's D7 too (the
+  extension now reaches the branches the docs implied).
+  tests/run/autodrop_lent_branches.kl (rustc's output for its twin, every
+  target), and a statement's lent value kept past it in
+  tests/fail/autodrop_views.kl.
+- **M4 (MAJOR), a local in flight leaking**: `f(x, g()?)`, `P { a: x, b:
+  g()? }` leaked `x` (borrow.rs's `consume` ignored places). **Fixed**
+  (A11, AD54): a local's value moved as an operand is a temporary of the
+  statement from its move until what it is given to consumes it, so an
+  exit a later operand takes drops it, as in Rust. The lowering copies
+  the moved value into a slot of its own (the local may get a new value
+  before the exit); a value written back is in flight as well
+  (`H::Temp(H::MoveOut(x))`). Only programs with such an exit change.
+  tests/run/autodrop_in_flight.kl (every operand form and exit kind,
+  partial moves, a local renewed before the exit, a write-back; rustc's
+  output for its twin).
+- **N1 (MINOR), spurious live-zero reports**: **fixed** (A12, AD56). A
+  `match` binding taking the whole matched local by value clears its live
+  flag; `swap` exchanges two locals' flags, and clears a local's swapped
+  with another place (it may now hold an empty value).
+  tests/run/autodrop_live_flags.kl compares the merged output of checked
+  builds. (Kept when T1's rescope was reverted.)
+- **T1 (NIT), the `if let` scrutinee's temporaries**: **declined**
+  (AD55, decided by Claude, for Graham to review; the supervisor's ruling
+  under the governing rule). Rust 2024 drops them before the `else` block,
+  and at the end of the then block; that refuses programs main accepts (a
+  then value viewing one: `print(if let Some(w) = first(format(..)) { w }
+  else { "" })`). Kl keeps the statement's end (Rust 2021's order), as A
+  did. A12 built the rescope; it is reverted on the merge (A16).
+  tests/run/autodrop_iflet.kl: the review's program and that `print`,
+  with the statement-end order.
+- **Tools D2, an owner temporary cast to a raw slice dropped**:
+  **fixed** (A13, AD57): `format(..) as []raw u8`, `mk() as []raw T` of
+  a `[dyn]` take the temporary, as `alloc(T) as *raw T` does (AD9).
+  tests/run/autodrop_raw_temp.kl (every owner kind, kept in a local and a
+  global, given back as an owner again).
+
+**Decided by Claude, for Graham to review:**
+
+- **AD51. A store through a raw pointer drops no old value** (Rust's
+  `*r = v` drops; its `ptr::write` doesn't): Kl's unsafe idiom writes into
+  C's or recycled memory, which holds no value, and main's leak-clean
+  programs must keep working; Kl has no `ptr::write` to offer instead.
+  `take(&*r);` drops an old value by hand.
+- **AD52. The list loop only where it keeps the order** (the last owning
+  part at every step), through structs, enums and `Option`s on the way;
+  recursion otherwise, so a long list whose box isn't last still recurses
+  (a limit in chapters 6 and 20). The alternative, a loop that reverses
+  the links to drop the later parts on the way back, keeps the order with
+  no stack but costs a second pass; left for later.
+- **AD53. Owners lent out of a branch live as the construct's value**, by
+  a rewrite into hidden locals rather than by coercing the construct's
+  value outside it: lending into the branches is what makes `if c { s }
+  else { t }` borrow the locals in place (main's meaning), and a branch
+  giving a view (`"lit"`) can't be coerced from outside. The hidden
+  local's empty value makes the drop a no-op on the paths that don't fill
+  it.
+- **AD54. A local's value in flight is a temporary** (AD34 for places),
+  copied into a slot of its own where an exit may drop it; `x;` as a
+  statement now drops `x` there, as Rust does.
+- **AD55. T1 declined: an `if let`'s scrutinee's temporaries live to the
+  end of its statement** (Rust 2021's order; Rust 2024 drops them before
+  the `else`, which refuses programs main accepts). A known limitation
+  (chapter 20); observable only through a `Drop`'s order, and through
+  what a then value may view.
+- **AD56. `swap` exchanges the live flags** of two locals and clears a
+  local's swapped with any other place (it may hold an empty value; the
+  report is only given when sure).
+- **AD57. A raw slice made from an owner temporary takes it**, as a raw
+  pointer does (AD9), for every owner.
+
+**IR.** tests/ir.sums: unsafe_list (three targets) changed in A9: its
+`unsafe { l.tail.next = n; }` no longer drops the old value (M1); every
+other recorded program's IR is unchanged; new entries for the new tests.
+
+**The comparison** (the tools review's 3,270 builds: every program of
+main, 654, with each file's flags, for x86_64-linux, klausscpu-linux and
+klausscpu-none, and checked for x86 and bare metal; main's klc, A's at
+10edfa8 and this one; ~/.cache/kl-autodrop-tmp/cmp/), rerun on the merged
+head (A17, with the tools review's fixes and T1 declined): **none
+refused**; the 530 builds main refuses are refused with main's message.
+IR: 2,399 builds have main's, 331 A's (the drops §27.18 lists), and 10
+neither: tests/run/unsafe_list and the guide's chapter 6 L869 (five
+builds each), whose raw store no longer drops (M1), and whose other
+drops are A's. Diagnostics: A's in every build; main's except 55
+builds of 11 programs with A's warnings (§27.18): the all-zero warning
+(traits_drop, traits_review_a_clone_drop, _nested_drop, _zero_padding,
+traits_tour, tests/debug/traits_review_d), D23's warning gone
+(generics_drop, the guide's chapter 10 L355), and the escape warning on
+main's versions of checked_free_middle, methods_receiver_forms and
+tests/checked/paths. (Before
+the merge, with T1's rescope, the guide's chapter 7 L340 differed from
+A's by the location of one drop; it is A's again.)
+
+**Tests.** `cargo test` 6012/6012 and 131 unit tests, debug and release
+(A17, merged); editors/vscode-test 62 + 13 + 53;
+the new run tests run on x86 (-O0, -O2, `-g`, checked), klausscpu-linux
+(built) and bare metal on klausscc (autodrop_list_long on x86 only).
+**The verification's findings** (2026-11-26, at 8d9ce5c:
+~/.cache/kl-autodrop-review/built/core-verify.md, repros in
+core-verify/repro2/, and tools-verify.md). B1, M1, M2, M4 and N1 fixed,
+M3 partly, T1 declined as recorded; new: one blocker, one major, two
+minor; tools: one minor, one nit, MINOR 5's leftovers. Fixed in A18:
+
+- **NB1 (BLOCKER), a block's local read after its drop**: the value of a
+  block, `if` or `match` that is a local declared on the way (`print({
+  let a = format("aaaa"); a })`), or a part of one or of a temporary, was
+  read in place (`print`, `format`, `os.eprint`, `==`, `!=`, `<`,
+  `clone`, a program's `Display`/`PartialEq`, `append` to a String: the
+  operands borrow.rs evaluates as reads, `aliases`) after the block had
+  dropped it: garbage, `"aaaa" == "bbbb"` true, a checked panic. hoist.rs
+  now also rewrites a construct read in place whose values are not all
+  made fresh: each value that isn't an outer place's is moved into a
+  hidden local (`lent$`, a temporary of the enclosing statement), so the
+  construct's value is read from it, as Rust's block moves the local out
+  and the statement drops it. Audited consumers: every operand borrow.rs
+  reads in place (the list above, a fixed array a `for` copies); every
+  other consumer (an argument by value or by view, a literal's field,
+  `let`, an assignment, `return`, `break`, `match` and `if let`, `.len`,
+  an index, a by-view or by-value receiver, `drop`, `forget`, `free`, a
+  raw cast) takes the value (moved, or lent and hoisted by M3), as the
+  probe shows. tests/run/autodrop_block_values.kl (every consumer, main's
+  output, 0 outstanding, every target), autodrop_block_values_os.kl
+  (`os.eprint`, x86 and linux).
+- **M3-r (MAJOR), a field of an owner temporary in a branch refused**:
+  `show(if c { mkw(1).s } else { "lit" })`, `{ mkw(2).s }`, `let v: str =
+  if c { mkw(3).s } else { "lit" }` compiled on main. hoist.rs now takes a
+  value under fields, elements and boxes of a temporary too. It moves the
+  value itself out when it can (fields and boxes of types without a
+  `Drop`: Rust's order, the rest of the temporary dropped where it was);
+  else, and for a `let`'s temporary (Rust's extension keeps the whole
+  temporary), the temporary itself. tests/run/autodrop_lent_branches.kl
+  gains the cases (rustc's output for its twin).
+- **NM1 (MINOR), a leak in `print(if c { mk().f } else { format(..) })`**:
+  the branch made fresh was never dropped when another branch's value is
+  read in place; NB1's rewrite keeps it in a hidden local too.
+- **M1-b (MINOR), a store through a view made from a raw pointer drops
+  garbage**: Rust's rule kept (a store through a view drops the old
+  value), with a warning where a writable view of a type that owns is made
+  from a raw pointer: `r as *T`, `r as []T`, `&*r`, `&(*r).f`, an element
+  of a `[]raw T`, a `var self` method called on `*r`; not for `take(&*r)`,
+  `swap` or a read-only view (AD58). It fires in the repository on
+  tests/run/autodrop_raw_store.kl (`let p: *Node = &*r;` over a valid
+  `Node`, recorded) and tests/checked/paths.kl's case 12 (`append(&r.items,
+  1)` over freed memory, the case's point, recorded), and on nothing else
+  (tests, examples, the guide's programs). A store through a raw pointer
+  at any depth (`(*r).b.name = v`, through a box the memory holds) stays
+  `ptr::write` (AD51): the old value leaks unless taken out first,
+  documented. tests/run/autodrop_raw_view.kl (the forms, their warnings).
+  Chapters 6, 15, 20.
+- **Tools N1**: tests/checked/paths.kl's two escape warnings recorded in
+  its `// warning:` lines (the suite's checked_paths now checks such
+  lines) and in §27.20's list.
+- **Tools N2**: the escape warning's "dropped here" is at the exit again
+  (the brace, the `return`, ...), with "after this deferred statement,
+  which runs first" as a note: running a deferred statement no longer
+  moves the span of the drops after it (`Ev::Drop`'s `after`).
+  tests/run/autodrop_escape_defer.kl.
+- **Tools MINOR 5's leftovers**: OPEN_ITEMS' A row takes §27.18's counts
+  and its qualified behaviour claim (main's methods_receiver_forms);
+  §27.18's unsafe_list line says only `l.head = n` drops now (AD51).
+- **The governing rule's wording** (AD59): the output and exit status stay
+  the same for programs whose leak check is clean on main *and* whose
+  values with a user `Drop` are all moved or dropped explicitly: a `Drop`
+  value never dropped on main now runs its `drop` (the verification's
+  note: `a;` of a heapless `Drop` value prints its drop, and so does every
+  automatic drop of one since 10edfa8), which is RAII's point; none in the
+  repository. Stated in §27's goals and OPEN_ITEMS.
+- **Notes, not changed**: AD52's recursing list shape still overflows on a
+  1,000,000-node list (documented); main leaked that list.
+
+The 3,270-build comparison rerun at A18: none refused; IR as at A17
+(changed from A's only in unsafe_list and the guide's chapter 6 L869, M1:
+NB1's, M3-r's and NM1's rewrite changes no program of main); diagnostics
+A's everywhere but main's tests/checked/paths.kl (five builds), which
+gains M1-b's warning at its case 12. Tests at A19: `cargo test`
+6053/6053 and 131 unit tests, debug and release; editors/vscode-test 62
++ 13 + 53.
+
+**The second verification** (13a4254, core-verify2.md, repros in
+core-verify2/repro3/): NB1, M3-r and NM1 fixed, M1-b as designed; two new
+findings, fixed in A21:
+
+- **NG1 (MAJOR), invalid IR at a scalar instance**: NB1's hidden local in
+  generic code (`print({ let a = x; a })`, `{ let u = a; u } == { let v =
+  b; v }` with `x, a, b: T`) was given `H::Null`, which an instance at
+  `i64`, `bool`, `f64` or a C-like enum lowered to `store i64 null`:
+  clang refused the program, which main builds. The lowering now gives
+  `H::Null` of such a type its zero (main's programs have `null` only of
+  pointers: their IR is unchanged). Audited: the other empty values A
+  writes are per instance already (a write-back's `store_zero` by the
+  instance's type, `take`'s zero bytes; live flags are i1).
+  tests/run/autodrop_generic_block_values.kl: every kind of instance
+  (scalars, a struct, a tagged enum, a tuple, an array, an `Option`, a
+  box, a String), main's output, 0 outstanding, every target.
+- **NN1 (NIT)**: `&(*r).name as *raw String` makes a view only to cast
+  it back to a raw pointer; AD58's warning no longer fires there
+  (tests/run/autodrop_raw_view.kl).
+
+The comparison rerun at A21: the same as at A18 in every one of the
+3,270 builds (none refused; IR changed from A's only in unsafe_list and
+the guide's chapter 6 L869, M1; main's tests/checked/paths.kl gains
+AD58's warning). Tests at A21: `cargo test` 6064/6064 and 131 unit
+tests, debug and release; editors/vscode-test 62 + 13 + 53.
+
+**The third verification** (de9bb7c, core-verify3.md): NG1 and NN1
+fixed; generic read-in-place and write-backs checked at every kind of
+instance; one new finding, fixed in A23:
+
+- **N3 (MINOR), a false checked report**: hoist.rs's hidden temporaries
+  were live from their `let` (of the empty value) in checked builds, so a
+  branch not taken left one all zero and live, and AD31 reported "a live
+  `P` is all zero (dropping a method's temporary receiver)" at the
+  statement's end. A `let` of the empty value (`null`, `[]`) now leaves
+  the live flag clear; the assignment that fills it sets it, as any
+  assignment of a whole local does. The report names it "a temporary".
+  Checked builds only (no recorded IR changes).
+  tests/run/autodrop_hoist_live.kl checks the merged output (no report)
+  on every target; 13a4254's klc gave three false reports there. An
+  all-zero value a branch does give is still reported.
+
+Tests at A23: `cargo test` 6075/6075 and 131 unit tests, debug and
+release.
+
+**Decided by Claude, for Graham to review:**
+
+- **AD58. A warning at a writable view of owning memory made from a raw
+  pointer** (Rust's rule for the view's stores kept): the alternatives
+  were dropping nothing through such views too (a view that sometimes
+  doesn't drop is a hole Rust doesn't have) or saying nothing (main's
+  programs initialising C memory through a `var self` method then abort
+  with no hint).
+- **AD59. The governing rule's behaviour half** covers programs whose
+  `Drop` values are all moved or dropped explicitly on main.
+- NB1's and M3-r's rewrite moves a value out of what holds it when Rust
+  would (the rest dropped where it was), and keeps the whole holder when a
+  `Drop` or an element is in the way (E0509 would refuse the move, and the
+  program compiled on main).
+
+### 27.20 The review's fixes: tools and docs
+
+The review of A as built (2026-11-26, ~/.cache/kl-autodrop-review/built/:
+tools.md, its probes under tools/) has a tools-and-docs part (tag
+`tools`: 3 MAJOR, 12 MINOR, 4 NIT). Its D2 and MINOR 8 are the core
+fixes' (branch `autodrop`); the rest are fixed on branch `autodrop-tools`
+(At1, At2), each with tests. No program's IR changes (tests/ir.sums as
+it was; the escape warning and the docs only).
+
+- **D1** (MAJOR; `d as []raw T` of a local `[dyn]T` or String gave no
+  escape warning, and the program read freed memory): the cast is lowered
+  as a `Slice` of the owner (check.rs), not a `Retype`, and borrow.rs's
+  `Slice` branch didn't call `escape_of`. It does now, for a place;
+  tests/fail/autodrop_escape.kl has the review's `[dyn]i64` and String.
+  (The same cast of an owning temporary is D2.)
+- **MINOR 1** (the escape fixes broke programs): `escape_warnings` offers
+  them at a block's end only when the block gives no value (its typed
+  tail is absent, or `()` and a braced `if`/`match`), and at a
+  `return`/`break`/`continue` only when it is a statement (after `;`, `{`
+  or `}`) whose value reads neither the local nor any view (a view may be
+  of the local; conservative). lsp_tests.rs `quick_fix_escape_applied`
+  applies every fix offered in tests/lsp/escape_fixes.kl (the review's
+  `return buf.len;`, `if`/`match` tails, an arm's `return`, `break` with
+  a value, a view in the value; 12 fixes offered, none where they would
+  break the program) and tests/fail/autodrop_escape.kl (26), and checks
+  each leaves one warning fewer and no new diagnostic.
+- **MINOR 2** (the escape warning's false positive and negatives):
+  - A view local's owners (`view_roots`) are updated at an assignment:
+    replaced when the assignment is at the depth of blocks of its `let`
+    (it happens on every path from there), added to when it is in a block
+    within (on some paths: both may be viewed). *Decided by Claude, for
+    Graham to review*: a flow-insensitive approximation, as AD43's "by
+    their form" is; the loans would be exact.
+  - `roots_of` (borrow.rs) follows, beside the forms it had, a view local's
+    owners, a block's, `if`'s or `match`'s value, and a call returning a
+    view (its `sources_of` arguments; a function value's, every view
+    argument). `raw_sources_of` uses it in the callee too (a view local
+    made from a parameter, `let v = b[1..]; &v[0] as *raw u8`) and is
+    transitive: a call in the body of a function whose own summary takes
+    an argument rooted at a parameter (`ptr_of2(b) { ptr_of(b) }`), to a
+    fixed point by recursion (a recursive cycle adds nothing more). A call
+    of a function value returning a raw pointer is an escape of every view
+    argument, as a C function's is (AD36).
+  - *Decided by Claude, for Graham to review*: what a C function or a
+    function value is given counts by its form only, not through a call
+    that returned the view: `strdup(c.ptr(name))` (chapter 15's example)
+    copies, and following `c.ptr` made it a false positive (the full suite
+    found it). AD36's "every view parameter" of a C function is a guess;
+    keeping it to the forms it had keeps the guess where it was.
+  - What it fires on in the repository, besides the programs §27.18 lists
+    (added after the tools verification's N1): tests/checked/paths.kl,
+    A's version, gets two warnings at `main`'s end ("`d` is dropped here,
+    ..." and the same for `st`): `moved_slice(&d)` and `moved_str(&st)`
+    return a raw slice made from their view parameter, which the summary
+    now sees, so each call is an escape. The pointers are dead long before
+    the drop (they are used only inside their cases), which the warning
+    can't see (it follows the form, not what flows); `forget` would only
+    leak them. Recorded as the program's `// warning:` lines (checked by
+    the suite's checked_paths since A18).
+  - The review's NIT within it: a local whose type owns no memory, only a
+    `Drop`, is told "`t` is dropped here, running its `Drop`, and a raw
+    pointer was made from it", with a help to match.
+  - What remains (chapter 20's Known limitations): a view stored (in a
+    struct, a global, an `Option`) and read back, a raw pointer copied, an
+    owner made from one; a view reassigned in a loop after the raw pointer
+    is made (program order); and a function's summary is by form, not by
+    what flows to its result (any raw pointer its body makes from a view
+    parameter counts).
+- **MINOR 3** (hover said "moved on every path" for names a `let` pattern
+  or a `let ... else` binds): such a name is two locals with one span, the
+  pattern's (moved into the other) and the program's; drops.rs
+  `hover_texts` now gives each span the text of whichever of them is
+  dropped. `if let` and `while let` bindings say "at the end of its `if
+  let` block" / "`while let` body" (the review's NIT). lsp_tests.rs
+  `hover_drops_and_forget` covers `let (a, _)`, `let (b, c)`, `let Some(t)
+  = ... else`, `let P { a: pa, b: pb }`, a use, `if let`, `while let`.
+- **MINOR 4, D3, D5–D9** (stale docs): src/doc_builtins.rs (the memory
+  group, `format`, `append`, `alloc`, String, `[dyn]T`, box, the traits
+  group, `Drop`: it runs at every drop, never at `free` or `forget`);
+  lib/os.kl (`read_all`, `read_file`, `os.exit`: owners aren't dropped)
+  and lib/c.kl (`c.string`, the module example), each comment rewritten
+  on its own lines so no line moves (debug information and panic
+  locations, hence the IR, unchanged); the guide's chapter 6 (`free(b)` of
+  a box, lifetime extension), 10 (assignment drops the old value; don't
+  `free` a `[dyn]T` in generic code), 11 (`alloc` and the all-zero rule),
+  15 (the two casts), 18 (a `None` the compiler can see), 20 (D3's
+  sentence, generics, lifetime extension, the temporary message's
+  variants, the escape warning's variant, the at-a-glance example without
+  `defer free`), 21. D7: lifetime extension is described as the core fix
+  builds it, through the tails of blocks, `if` branches and `match` arms,
+  as Rust 2024 (1.79) does; the guide shows no tested example of the
+  branch form, which this branch alone doesn't compile.
+- **MINOR 5** (§27.18's lists and counts): unsafe_list and
+  traits_handler_drop are added; the counts are corrected (from the
+  review's all-target data: 565 + 7 + 82 = 654); the behaviour claim says
+  it holds for A's sources, not main's methods_receiver_forms.
+  OPEN_ITEMS §1e's "outputs and exit statuses unchanged" wants the same
+  qualifier: left to the supervisor (OPEN_ITEMS is the core branch's).
+- **MINOR 6** (no list of what A refuses): the guide's chapter 6 has
+  "Programs from before automatic drop" (chapter 20's Drops points to it,
+  README's A section names them): a view outliving its block or arm, a
+  view of a temporary kept past its statement (through a call, assigned
+  to a `var`, of a method's temporary receiver), E0509, a view of a
+  top-level owner across a drop that runs a `Drop`, a handler's drop that
+  frees memory; and two changes without an error (a raw pointer to an
+  owner then dropped: the escape warning; a second owner made through a
+  raw pointer: a double free). Each with its fix, checked against main's
+  klc (edd4826, which accepts each) and this one. Lending an
+  `if`/`match`/block value, accepted again by the core fix (M3), isn't
+  listed. *Decided by Claude, for Graham to review*: these refusals are
+  what RAII's soundness needs; Rust refuses each.
+- **MINOR 7** (lldb `step` at a dropping brace): documented, the same in
+  chapter 21, README and kl_lldb.py's comment: `step` stops in the `Drop`
+  of a local whose own type has one; a `Drop` run for a part (a field, a
+  payload, an element, a box's value) may be stepped over, differently on
+  the PC and bare metal; a breakpoint on `Drop<T>.drop` always stops.
+  *Decided by Claude, for Graham to review*: not changed in the code. The
+  helpers' debug information (no step-avoid, `artificial`, line 0) is IR
+  of every `-g` build, which this branch was not to change, and lldb's
+  stepping through line-0 code is its own heuristic, no surer.
+- **MINOR 9** (`#[allow(` completion claimed, not built): built,
+  lsp_traits.rs: `allow(all_zero_drop)` after `#[`, `all_zero_drop` in
+  `#[allow(` (none once written); lsp_tests.rs
+  `completion_allow_all_zero_drop`; chapter 21.
+- **NIT 10** (`alloc(T)` of a `Drop` type is all zero, silently):
+  documented (`alloc`'s built-in text, chapters 6, 11, 20's Known
+  limitations, README). *Decided by Claude, for Graham to review*: no
+  warning, since `alloc` then a field's value is the ordinary way to fill
+  a box, and a warning at each `alloc` of such a type would fire on most
+  of them; Rust has no zeroed `Box::new`.
+- **NIT 11**: the `unused mut` in drops.rs is gone (and one the fixes had
+  added in borrow.rs).
+
+**Status.** At1 c994d53 (the code and its tests), At2 (the docs, this
+section). `cargo test` 5918/5918 and 131 unit tests (129 before: `quick_fix_escape_applied`, `completion_allow_all_zero_drop`), debug and release. editors/vscode-test 62 + 13 + 53
+passed. No IR hash changed. The board kits were not built (the
+supervisor's, after the merge).

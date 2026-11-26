@@ -211,8 +211,6 @@ fn main() {
     var w: Stack<u8> = Stack.new();
     w.push(1);
     print(s.len(), " ", s.largest(), " ", s, " ", w, "\n");
-    free(s.items);
-    free(w.items);
 }
 ```
 ```text output
@@ -251,13 +249,6 @@ fn size<T>(t: *const Tree<T>) -> i64 {
 fn main() {
     var t: Tree<i64> = Tree.Node(alloc(Tree<i64>), 7, alloc(Tree<i64>));
     print(size(&t), " ", t, "\n");
-    match take(&t) {
-        Tree.Node(l, _, r) => {
-            free(l);
-            free(r);
-        }
-        Tree.Leaf => {}
-    }
 }
 ```
 ```text output
@@ -298,10 +289,11 @@ value moves it, a moved `T` can't be used again, and it can't be moved
 out of an element or a view (`take(&xs[i])`, `swap` and views are the
 ways, as for a String). A body knows nothing else of a `T`: no fields, no
 methods, no `match` on it, no `as`, no `free` (`free` is shallow, and a
-`T` may own nothing; the code that knows the type frees what it owns).
+`T` may own nothing; a `T` is dropped instead, as below).
 
 So a generic container of owners moves them in and out, and the caller,
-who knows the type, frees them:
+who knows the type, gets them back; the ones left in the container are
+dropped with it:
 
 ```kl flags="--leak-check"
 struct Stack<T> {
@@ -324,8 +316,7 @@ impl<T> Stack<T> {
         for i in 0..n - 1 {
             append(&rest, take(&self.items[i]));
         }
-        free(take(&self.items));
-        self.items = rest;
+        self.items = rest;            // the old array holds only empty values
         Some(top)
     }
 }
@@ -336,9 +327,7 @@ fn main() {
     s.push(format("two"));
     while let Some(w) = s.pop() {
         print(w, "\n");
-        free(w);
     }
-    free(s.items);
 }
 ```
 ```text output
@@ -349,8 +338,10 @@ one
 leak check: 0 allocations outstanding
 ```
 
-A generic body that drops a `T` it hasn't moved would leak it for an
-owner, and it can't `free` it; klc warns:
+A generic body drops a `T` it hasn't moved where its scope ends, as any
+owner is dropped (chapter 6): each instance drops what its type needs, so
+`pick<String>` drops the String it doesn't return, and `pick<i64>` has
+no code for it at all:
 
 ```kl
 fn pick<T>(a: T, b: T, first: bool) -> T {
@@ -359,28 +350,22 @@ fn pick<T>(a: T, b: T, first: bool) -> T {
 
 fn main() {
     print(pick(1, 2, true), "\n");
+    print(pick(format("a"), format("b"), false), "\n");
 }
 ```
 ```text output
 1
-```
-```text warning
-`b` (a `T`) is dropped here without being moved
-`T` isn't `Copy`, so for a `T` that owns memory (a String, a `[dyn]` array) this leaks
-`drop(x)` frees a value and everything it owns
+b
 ```
 
-Give it back to the caller instead, `drop` it (the warning's help line:
-`drop(x)` frees a value and everything it owns, chapter 6; it is given
-only where `drop` is the prelude's, not in a module with its own), or require
-`T: Copy` (the warning's quick fixes add it, or `drop(b);` there). `take` leaves the empty value, so
-`let old = take(&p.a); p.a = v;` replaces a value without a warning, for an element too, at a constant
-index or at a local index not written in between
-(`let old = take(&xs[i]); xs[i] = v;`). A
-`free` of a `box T` warns too, unless its value was moved out or taken
-first: `free` is shallow, so it frees the box, not the `T` in it. (An
-array of `T`s isn't warned of: empty it with `take`, element by element,
-as `pop` above does, and give the elements back.)
+Assigning to a place drops its old value, in generic code as anywhere:
+`p.a = v;` (or `xs[i] = v;`) drops the `T` it replaces; `let old =
+take(&p.a); p.a = v;` keeps it in `old` instead. A `free` of a `box T`
+warns, unless its value was moved out or taken first: `free` is shallow,
+so it frees the box, not the `T` in it (`drop` frees both). A `free` of a
+`[dyn]T` isn't warned of, and frees the array without its elements (a
+leak for an instance whose `T` owns memory): don't `free` one, let it be
+dropped, or `drop(xs)`.
 
 ## Option, Result, and the size of a `T`
 

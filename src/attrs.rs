@@ -148,13 +148,14 @@ pub fn struct_repr(attrs: &[Attr], diags: &mut Diags) -> Repr {
     let mut packed_at: Option<Span> = None;
     let mut align_at: Option<Span> = None;
     for a in attrs {
-        // `#[derive(...)]` (milestone W): `derives`.
-        if a.name.name == "derive" {
+        // `#[derive(...)]` (milestone W): `derives`; `#[allow(...)]`
+        // (milestone A): `allow_zero`.
+        if a.name.name == "derive" || a.name.name == "allow" {
             continue;
         }
         not_unsafe(a, diags);
         if a.name.name != "repr" {
-            unknown(a, "a struct", &["#[repr(C)]", "#[repr(packed)]", "#[repr(align(N))]"], diags);
+            unknown(a, "a struct", &["#[repr(C)]", "#[repr(packed)]", "#[repr(align(N))]", "#[allow(all_zero_drop)]"], diags);
             continue;
         }
         if let Some(prev) = seen_repr {
@@ -376,9 +377,9 @@ pub fn derives(attrs: &[Attr], on: &str, diags: &mut Diags) -> Vec<crate::ast::I
     let mut out: Vec<crate::ast::Ident> = Vec::new();
     for a in attrs {
         if a.name.name != "derive" {
-            if on == "an enum" {
+            if on == "an enum" && a.name.name != "allow" {
                 not_unsafe(a, diags);
-                unknown(a, on, &["#[derive(...)]"], diags);
+                unknown(a, on, &["#[derive(...)]", "#[allow(all_zero_drop)]"], diags);
             }
             continue;
         }
@@ -404,4 +405,34 @@ pub fn derives(attrs: &[Attr], on: &str, diags: &mut Diags) -> Vec<crate::ast::I
         }
     }
     out
+}
+
+/// `#[allow(all_zero_drop)]` on a struct or an enum (milestone A, plan
+/// §27.4.1, Rust's spelling of lint control): an all-zero value of the
+/// type is meant to be "not live", so the warning at a literal that can
+/// make one is silenced. The only lint klc knows.
+pub fn allow_zero(attrs: &[Attr], diags: &mut Diags) -> bool {
+    let mut on = false;
+    for a in attrs.iter().filter(|a| a.name.name == "allow") {
+        not_unsafe(a, diags);
+        let Some(args) = &a.args else {
+            diags.push(Diag::error(a.span, "`#[allow]` needs the lint to allow: `#[allow(all_zero_drop)]`"));
+            continue;
+        };
+        if a.value.is_some() {
+            diags.error(a.span, "`#[allow(...)]` takes no `=`");
+        }
+        for arg in args {
+            match arg {
+                AttrArg::Word(w) if w.name == "all_zero_drop" => on = true,
+                AttrArg::Word(w) => diags.push(
+                    Diag::error(w.span, format!("unknown lint `{}`", w.name))
+                        .note(None, "klc has one lint to allow: `all_zero_drop` (an all-zero value of a type with a `Drop` is meant to be \"not live\")")
+                        .did_you_mean(&w.name, w.span, ["all_zero_drop"].into_iter()),
+                ),
+                AttrArg::Int(_, sp) | AttrArg::Call(_, _, sp) => diags.push(Diag::error(*sp, "`#[allow(...)]` takes the name of a lint: `#[allow(all_zero_drop)]`")),
+            }
+        }
+    }
+    on
 }

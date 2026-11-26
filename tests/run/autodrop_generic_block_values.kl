@@ -1,0 +1,68 @@
+// Milestone A, the core verification's NG1: NB1's hidden local in
+// generic code (a block's local read in place, `print({ let a = x; a })`,
+// `{ let u = a; u } == { let v = b; v }`) takes each instance's own empty
+// value: a scalar's zero, an aggregate's zero bytes, a pointer's null.
+// Every instance: scalars (i64, bool, f64, a C-like enum), a struct, a
+// tagged enum, a tuple, an array, an Option, a box, a String.
+
+#[derive(PartialEq)]
+enum Color {
+    Red,
+    Green,
+}
+
+#[derive(PartialEq)]
+struct Pt {
+    x: i64,
+    y: i64,
+}
+
+#[derive(PartialEq)]
+enum Shape {
+    Dot,
+    Line(i64),
+}
+
+fn show<T: Display>(x: T, c: bool, y: T) {
+    print("[", { let a = x; a }, "] ");
+    print("[", if c { let b = y; b } else { { let k = y; k } }, "]\n");
+}
+
+fn same<T: PartialEq>(a: T, b: T) -> bool {
+    let r = { let u = a; u } == { let v = b; v };
+    r
+}
+
+fn main() {
+    show(7, true, 8);
+    show(true, false, false);
+    show(1.5, true, 2.5);
+    show(Color.Red, true, Color.Green);
+    show(Pt { x: 1, y: 2 }, true, Pt { x: 3, y: 4 });
+    show(Shape.Line(5), false, Shape.Dot);
+    show((1, format("t")), true, (2, format("u")));
+    show([1, 2], true, [3, 4]);
+    show(Some(format("o")), true, None);
+    show(alloc(i64), true, alloc(i64));
+    show(format("s"), true, format("t"));
+    print(same(1, 1), " ", same(true, false), " ", same(2.5, 2.5), " ", same(Color.Red, Color.Green), "\n");
+    print(same(Pt { x: 1, y: 2 }, Pt { x: 1, y: 2 }), " ", same(Shape.Line(1), Shape.Dot), " ", same((1, 2), (1, 2)), "\n");
+    print(same([1, 2], [1, 3]), " ", same(Some(format("a")), Some(format("a"))), " ", same(format("a"), format("b")), "\n");
+}
+
+// out: [7] [8]
+// out: [true] [false]
+// out: [1.5] [2.5]
+// out: [Red] [Green]
+// out: [Pt { x: 1, y: 2 }] [Pt { x: 3, y: 4 }]
+// out: [Shape.Line(5)] [Shape.Dot]
+// out: [(1, "t")] [(2, "u")]
+// out: [[1, 2]] [[3, 4]]
+// out: [Some("o")] [None]
+// out: [0] [0]
+// out: [s] [t]
+// out: true false true false
+// out: true false true
+// out: false true false
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

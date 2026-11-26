@@ -1,0 +1,484 @@
+// Milestone A (plan §27.8): the cost of automatic drop. Thirty functions,
+// each with a String, a `[dyn]` array and a box and an early return, and
+// a 100,000-node list dropped in a loop (AD37), on every target, leak-free.
+// (cost_by_hand, the same program freeing by hand, is A8's measurement.)
+
+fn f1(n: i64) -> i64 {
+    let s = format("f1:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 1);
+    var b = alloc(i64);
+    *b = n * 1;
+    if n % 3 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f2(n: i64) -> i64 {
+    let s = format("f2:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 2);
+    var b = alloc(i64);
+    *b = n * 2;
+    if n % 4 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f3(n: i64) -> i64 {
+    let s = format("f3:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 3);
+    var b = alloc(i64);
+    *b = n * 3;
+    if n % 5 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f4(n: i64) -> i64 {
+    let s = format("f4:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 4);
+    var b = alloc(i64);
+    *b = n * 4;
+    if n % 6 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f5(n: i64) -> i64 {
+    let s = format("f5:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 5);
+    var b = alloc(i64);
+    *b = n * 5;
+    if n % 7 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f6(n: i64) -> i64 {
+    let s = format("f6:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 6);
+    var b = alloc(i64);
+    *b = n * 6;
+    if n % 8 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f7(n: i64) -> i64 {
+    let s = format("f7:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 7);
+    var b = alloc(i64);
+    *b = n * 7;
+    if n % 2 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f8(n: i64) -> i64 {
+    let s = format("f8:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 8);
+    var b = alloc(i64);
+    *b = n * 8;
+    if n % 3 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f9(n: i64) -> i64 {
+    let s = format("f9:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 9);
+    var b = alloc(i64);
+    *b = n * 9;
+    if n % 4 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f10(n: i64) -> i64 {
+    let s = format("f10:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 10);
+    var b = alloc(i64);
+    *b = n * 10;
+    if n % 5 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f11(n: i64) -> i64 {
+    let s = format("f11:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 11);
+    var b = alloc(i64);
+    *b = n * 11;
+    if n % 6 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f12(n: i64) -> i64 {
+    let s = format("f12:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 12);
+    var b = alloc(i64);
+    *b = n * 12;
+    if n % 7 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f13(n: i64) -> i64 {
+    let s = format("f13:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 13);
+    var b = alloc(i64);
+    *b = n * 13;
+    if n % 8 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f14(n: i64) -> i64 {
+    let s = format("f14:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 14);
+    var b = alloc(i64);
+    *b = n * 14;
+    if n % 2 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f15(n: i64) -> i64 {
+    let s = format("f15:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 15);
+    var b = alloc(i64);
+    *b = n * 15;
+    if n % 3 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f16(n: i64) -> i64 {
+    let s = format("f16:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 16);
+    var b = alloc(i64);
+    *b = n * 16;
+    if n % 4 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f17(n: i64) -> i64 {
+    let s = format("f17:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 17);
+    var b = alloc(i64);
+    *b = n * 17;
+    if n % 5 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f18(n: i64) -> i64 {
+    let s = format("f18:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 18);
+    var b = alloc(i64);
+    *b = n * 18;
+    if n % 6 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f19(n: i64) -> i64 {
+    let s = format("f19:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 19);
+    var b = alloc(i64);
+    *b = n * 19;
+    if n % 7 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f20(n: i64) -> i64 {
+    let s = format("f20:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 20);
+    var b = alloc(i64);
+    *b = n * 20;
+    if n % 8 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f21(n: i64) -> i64 {
+    let s = format("f21:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 21);
+    var b = alloc(i64);
+    *b = n * 21;
+    if n % 2 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f22(n: i64) -> i64 {
+    let s = format("f22:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 22);
+    var b = alloc(i64);
+    *b = n * 22;
+    if n % 3 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f23(n: i64) -> i64 {
+    let s = format("f23:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 23);
+    var b = alloc(i64);
+    *b = n * 23;
+    if n % 4 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f24(n: i64) -> i64 {
+    let s = format("f24:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 24);
+    var b = alloc(i64);
+    *b = n * 24;
+    if n % 5 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f25(n: i64) -> i64 {
+    let s = format("f25:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 25);
+    var b = alloc(i64);
+    *b = n * 25;
+    if n % 6 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f26(n: i64) -> i64 {
+    let s = format("f26:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 26);
+    var b = alloc(i64);
+    *b = n * 26;
+    if n % 7 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f27(n: i64) -> i64 {
+    let s = format("f27:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 27);
+    var b = alloc(i64);
+    *b = n * 27;
+    if n % 8 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f28(n: i64) -> i64 {
+    let s = format("f28:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 28);
+    var b = alloc(i64);
+    *b = n * 28;
+    if n % 2 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f29(n: i64) -> i64 {
+    let s = format("f29:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 29);
+    var b = alloc(i64);
+    *b = n * 29;
+    if n % 3 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+fn f30(n: i64) -> i64 {
+    let s = format("f30:", n);
+    var xs: [dyn]i64 = [];
+    append(&xs, n, 30);
+    var b = alloc(i64);
+    *b = n * 30;
+    if n % 4 == 0 {
+        let r = s.len + xs[1] + *b;
+        return r;
+    }
+    let r = s.len + xs.len + *b;
+    r
+}
+
+struct Node {
+    v: i64,
+    next: box Node,
+}
+
+fn list(n: i64) -> box Node {
+    var head: box Node = null;
+    for i in 0..n {
+        var x = alloc(Node);
+        x.v = i;
+        x.next = head;
+        head = x;
+    }
+    head
+}
+
+fn main() {
+    var sum = 0;
+    for i in 0..10 {
+        sum += f1(i);
+        sum += f2(i);
+        sum += f3(i);
+        sum += f4(i);
+        sum += f5(i);
+        sum += f6(i);
+        sum += f7(i);
+        sum += f8(i);
+        sum += f9(i);
+        sum += f10(i);
+        sum += f11(i);
+        sum += f12(i);
+        sum += f13(i);
+        sum += f14(i);
+        sum += f15(i);
+        sum += f16(i);
+        sum += f17(i);
+        sum += f18(i);
+        sum += f19(i);
+        sum += f20(i);
+        sum += f21(i);
+        sum += f22(i);
+        sum += f23(i);
+        sum += f24(i);
+        sum += f25(i);
+        sum += f26(i);
+        sum += f27(i);
+        sum += f28(i);
+        sum += f29(i);
+        sum += f30(i);
+    }
+    print(sum, "\n");
+    let l = list(100000);
+    print(l.v, "\n");
+}
+
+// out: 24131
+// out: 99999
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

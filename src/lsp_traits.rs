@@ -361,6 +361,19 @@ pub(super) fn enclosing_trait(text: &str, at: usize) -> Option<&str> {
 pub(super) fn trait_name_completion(a: &Analysis, uri: &str, toks: &[Token], start: usize, target: Target) -> Option<Vec<Json>> {
     let line_start = a.text()[..start].rfind('\n').map_or(0, |i| i + 1);
     let line = &a.text()[line_start..start];
+    // `#[` and `#[allow(` (milestone A, plan §27.10; the tools review's
+    // MINOR 9): `allow(all_zero_drop)`, the attribute a struct or enum
+    // whose `Drop` may see an all-zero value takes.
+    let doc = "`#[allow(all_zero_drop)]` on a struct or enum with a `Drop`: no warning for a value of it that may be all zero, whose `Drop` would never run (plan §27.4.1).";
+    if line.trim_end().ends_with("#[") {
+        return Some(vec![item("allow(all_zero_drop)", kind::CI_KEYWORD, "attribute".into(), doc)]);
+    }
+    if let Some(i) = line.rfind("#[allow(")
+        && !line[i..].contains(')')
+    {
+        let written: Vec<&str> = line[i + 8..].split(',').map(str::trim).collect();
+        return Some(if written.contains(&"all_zero_drop") { Vec::new() } else { vec![item("all_zero_drop", kind::CI_KEYWORD, "lint".into(), doc)] });
+    }
     // `#[derive(A, ` : the derivable traits not hidden.
     if let Some(i) = line.rfind("#[derive(")
         && !line[i..].contains(')')

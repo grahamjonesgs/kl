@@ -16,7 +16,7 @@ pub(super) fn declaration(g: &Globals, id: usize, diags: &mut Diags, opts: Check
     let ty = sig.ty.clone().unwrap_or(Type::Error);
     let mut c = FnChecker::new(g, diags, Type::Unit, opts);
     let ty = if !ty.contains_error() && !c.check_size(&ty, sig.span) { Type::Error } else { ty };
-    let init = hir::Expr { kind: H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit }), ty: Type::Unit, span: sig.span };
+    let init = hir::Expr { kind: H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() }), ty: Type::Unit, span: sig.span };
     hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: false, init, span: sig.span, section: None, align: None, extern_: true }
 }
 

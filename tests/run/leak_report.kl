@@ -1,4 +1,6 @@
-// The leak checker reports what a program forgot to free.
+// The leak checker reports what a program forgot to free. (Since
+// milestone A owners are dropped where their scope ends: `free` is
+// shallow, and `forget` gives a value up without dropping it, AD28.)
 struct Node { v: i64, next: box Node }
 
 fn main() {
@@ -6,7 +8,8 @@ fn main() {
     a.next = alloc(Node);
     var xs: [dyn]i64 = [];
     append(&xs, 1);
-    free(a);            // a.next and xs leak
+    free(a);            // shallow: a.next leaks
+    forget(xs);         // given up: xs leaks
     print("done\n");
 }
 

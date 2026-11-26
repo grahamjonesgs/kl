@@ -1,0 +1,198 @@
+// Milestone A (plan §27.3.3, §27.4): a move cancels the drop: moved on
+// every path, nothing is dropped; on some paths, the value is dropped
+// through the empty value written back where it moved (a printing `Drop`
+// runs exactly once); after a partial move the rest is dropped, part by
+// part (a struct's fields, a box's target and then its block, an enum's
+// live variant, a tuple's elements); `free` of a partly moved box frees
+// only its block; a `match` leaves the variant known.
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn d(id: i64) -> D {
+    D { id: id }
+}
+
+fn take_d(x: D) {
+    print("took ", x.id, "\n");
+}
+
+struct Pair {
+    a: D,
+    b: D,
+}
+
+struct Node {
+    tag: D,
+    name: String,
+}
+
+enum Shape {
+    Dot(D),
+    Line(D, D),
+    Empty,
+}
+
+fn all_paths(c: bool) {
+    print("all_paths\n");
+    let x = d(1);
+    if c {
+        take_d(x);
+    } else {
+        take_d(x);
+    }
+    print("end\n");
+}
+
+fn some_paths(c: bool) {
+    print("some_paths ", c, "\n");
+    let x = d(2);
+    if c {
+        take_d(x);
+    }
+    print("end\n");
+}
+
+fn in_loop(n: i64) {
+    print("in_loop\n");
+    var x = d(3);
+    for i in 0..n {
+        if i == 1 {
+            take_d(x);
+            x = d(30 + i);
+        }
+    }
+    print("end\n");
+}
+
+fn partial_struct() {
+    print("partial_struct\n");
+    let p = Pair { a: d(4), b: d(5) };
+    let a = p.a;
+    print("moved a\n");
+}
+
+fn partial_box() {
+    print("partial_box\n");
+    var n = alloc(Node);
+    n.tag = d(6);
+    n.name = format("six");
+    let name = n.name;
+    print(name, "\n");
+}
+
+fn free_partly(c: bool) {
+    print("free_partly\n");
+    var n = alloc(Node);
+    n.tag = d(7);
+    n.name = format("seven");
+    let t = n.tag;
+    take_d(t);
+    // `free` is shallow: the box's block; its `name` is dropped by hand.
+    let s = take(&n.name);
+    free(n);
+    print(s, "\n");
+}
+
+fn partial_enum(s: Shape) {
+    print("partial_enum\n");
+    match s {
+        Shape.Line(a, b) => {
+            take_d(a);
+            print("kept b\n");
+        }
+        _ => print("other\n"),
+    }
+}
+
+fn partial_tuple() {
+    print("partial_tuple\n");
+    let t = (d(10), d(11), d(12));
+    let m = t.1;
+    print("moved ", m.id, "\n");
+}
+
+fn known_variant(o: Option<D>) {
+    print("known_variant\n");
+    match o {
+        Some(x) => take_d(x),
+        None => print("none\n"),
+    }
+    print("end\n");
+}
+
+fn main() {
+    all_paths(true);
+    some_paths(true);
+    some_paths(false);
+    in_loop(3);
+    partial_struct();
+    partial_box();
+    free_partly(true);
+    partial_enum(Shape.Line(d(8), d(9)));
+    partial_enum(Shape.Dot(d(13)));
+    partial_enum(Shape.Empty);
+    partial_tuple();
+    known_variant(Some(d(14)));
+    known_variant(None);
+}
+
+// out: all_paths
+// out: took 1
+// out: drop 1
+// out: end
+// out: some_paths true
+// out: took 2
+// out: drop 2
+// out: end
+// out: some_paths false
+// out: end
+// out: drop 2
+// out: in_loop
+// out: took 3
+// out: drop 3
+// out: end
+// out: drop 31
+// out: partial_struct
+// out: moved a
+// out: drop 4
+// out: drop 5
+// out: partial_box
+// out: six
+// out: drop 6
+// out: free_partly
+// out: took 7
+// out: drop 7
+// out: seven
+// out: partial_enum
+// out: took 8
+// out: drop 8
+// out: kept b
+// out: drop 9
+// out: partial_enum
+// out: other
+// out: drop 13
+// out: partial_enum
+// out: other
+// out: partial_tuple
+// out: moved 11
+// out: drop 11
+// out: drop 10
+// out: drop 12
+// out: known_variant
+// out: took 14
+// out: drop 14
+// out: end
+// out: known_variant
+// out: none
+// out: end
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

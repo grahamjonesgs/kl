@@ -486,7 +486,7 @@ pub fn doc_tests(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "a failing example's warning", &text(&o.stderr), "m.kl:15: the fence ```norun isn't Kl, so it isn't tested");
     // A time limit and a leak (with --leak-check) are failures, as in
     // `klc test`.
-    std::fs::write(dir.join("t.kl"), "/// Never ends:\n///\n/// ```kl\n/// loop {}\n/// ```\n///\n/// Leaks:\n///\n/// ```kl\n/// let b = alloc(i64);\n/// print(*b);\n/// ```\npub fn t() {}\n").unwrap();
+    std::fs::write(dir.join("t.kl"), "/// Never ends:\n///\n/// ```kl\n/// loop {}\n/// ```\n///\n/// Leaks:\n///\n/// ```kl\n/// let b = alloc(i64);\n/// print(*b);\n/// forget(b);\n/// ```\npub fn t() {}\n").unwrap();
     let o = klc(&["test", "--doc", dir.join("t.kl").to_str().unwrap(), "--timeout", "1", "--leak-check"]);
     let out = text(&o.stdout);
     for l in ["FAIL  t.t (", "t.kl:3) (timed out after 1 s)", "t.kl:9) (leak check: ", "0 passed, 2 failed"] {

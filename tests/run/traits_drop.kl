@@ -136,3 +136,4 @@ fn main() {
 // out: c
 // out: [1, 2, 3, 4]
 // stderr: leak check: 0 allocations outstanding
+// warning: traits_drop.kl:45:5: warning: this `Token` can be all zero while it is live, and a `drop` never runs on an all-zero value

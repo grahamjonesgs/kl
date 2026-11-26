@@ -76,3 +76,4 @@ fn main() {
 // out: 1.10.0 Less
 // out: Some(Version { major: 1, minor: 2, patch: 3 })
 // out: dropping n
+// warning: traits_tour.kl:68:13: warning: this `Named` can be all zero while it is live, and a `drop` never runs on an all-zero value

@@ -1,0 +1,69 @@
+// Milestone A (plan §27.6, AD11): `forget(x)` gives an owner up without
+// dropping it (Rust's `mem::forget`): its `Drop` doesn't run, and what it
+// owns is not freed by Kl. A structure of raw pointers keeps its nodes
+// alive with it, and gives them back through `as box` (each then an owner
+// again, dropped as usual).
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+struct Node {
+    v: i64,
+    name: String,
+}
+
+// A list of nodes kept by raw pointers: Kl doesn't follow them.
+struct RawList {
+    nodes: [dyn]*raw Node,
+}
+
+fn push(l: *RawList, v: i64) {
+    var n = alloc(Node);
+    n.v = v;
+    n.name = format("n", v);
+    let r = n as *raw Node;
+    append(&l.nodes, r);
+    // The list keeps the node: not dropped here.
+    forget(n);
+}
+
+fn give_back(l: *RawList) -> i64 {
+    var sum = 0;
+    for i in 0..l.nodes.len {
+        // Each node an owner again: dropped at the end of the pass.
+        let n = unsafe { l.nodes[i] as box Node };
+        sum += n.v;
+        print(n.name, " ");
+    }
+    print("\n");
+    sum
+}
+
+fn main() {
+    let a = D { id: 1 };
+    forget(a);
+    print("a forgotten\n");
+    let b = D { id: 2 };
+    defer forget(b);
+    var l = RawList { nodes: [] };
+    for v in 1..4 {
+        push(&l, v);
+    }
+    print(give_back(&l), "\n");
+    print("end\n");
+}
+
+// out: a forgotten
+// out: n1 n2 n3 
+// out: 6
+// out: end
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

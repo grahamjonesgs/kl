@@ -1,0 +1,83 @@
+// Milestone A (plan §27.3.9, Rust's E0509): no part of a value whose type
+// has a `Drop` moves out, by a `let`, an argument, `free`, a `match`
+// binding by value, from a place, a box or a temporary; `take` and `swap`
+// of its fields, and bindings through a view, are fine.
+
+struct G {
+    name: String,
+    id: i64,
+}
+
+impl Drop for G {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+enum E {
+    A(String),
+    B,
+}
+
+impl Drop for E {
+    fn drop(var self) {
+        print("drop E\n");
+    }
+}
+
+struct Outer {
+    g: G,
+    n: i64,
+}
+
+fn make() -> G {
+    G { name: format("t"), id: 2 }
+}
+
+fn eat(s: String) {
+    print(s, "\n");
+}
+
+fn main() {
+    var g = G { name: format("x"), id: 1 };
+    let s = g.name;
+    eat(g.name);
+    free(g.name);
+    let n = make().name;
+    let e = E.A(format("y"));
+    match e {
+        E.A(t) => print(t, "\n"),
+        E.B => {}
+    }
+    match make() {
+        G { name, id } => print(name, id, "\n"),
+    }
+    let b = alloc(G);
+    let m = b.name;
+    var o = Outer { g: make(), n: 1 };
+    let k = o.g.name;
+    // Fine: the whole moves, a field is taken or swapped, a view binds.
+    let whole = o.g;
+    let t = take(&g.name);
+    var other = format("z");
+    swap(&g.name, &other);
+    match *(&g) {
+        G { name, id } => print(name, id, "\n"),
+    }
+    print(s, n, m, k, t, whole.id, "\n");
+}
+
+// error: autodrop_drop_type.kl:43:13: error: cannot move `g.name` out of `g`: `G` has a `Drop`, which runs on the whole `G` when `g` is dropped
+// error: = help: take it out with `take(&g.name)`, which leaves the empty value for the `Drop` to see, or `swap` it
+// error: autodrop_drop_type.kl:44:9: error: cannot move `g.name` out of `g`
+// error: autodrop_drop_type.kl:45:10: error: cannot free `g.name`, a part of `g`: `G` has a `Drop`
+// error: autodrop_drop_type.kl:46:13: error: cannot move the field `name` out of this temporary `G`: `G` has a `Drop`, which runs on the whole `G` when it is dropped
+// error: autodrop_drop_type.kl:49:13: error: cannot move `t` out of `e`: `E` has a `Drop`, which runs on the whole `E` when it is dropped
+// error: = help: match through a view (`match *(&x)`) to bind a view of it, or take it out with `take`, which leaves the empty value for the `Drop` to see
+// error: autodrop_drop_type.kl:53:13: error: cannot move `name` out of the value matched: `G` has a `Drop`
+// error: autodrop_drop_type.kl:56:13: error: cannot move `b.name` out of `*b`: `G` has a `Drop`, which runs on the whole `G` when `*b` is dropped
+// error: autodrop_drop_type.kl:58:13: error: cannot move `o.g.name` out of `o.g`: `G` has a `Drop`
+// no-error: :60:
+// no-error: :61:
+// no-error: :63:
+// no-error: :64:

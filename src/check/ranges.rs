@@ -75,7 +75,7 @@ impl FnChecker<'_> {
         let int = |v: u64, t: &Type| ex(H::Int(v), t.clone(), span);
         let bin = |op: BinOp, x: hir::Expr, y: hir::Expr, t: &Type| ex(H::Binary(op, Box::new(x), Box::new(y)), t.clone(), span);
         let cast = |x: hir::Expr, t: &Type| if x.ty == *t { x } else { ex(H::Cast(Box::new(x)), t.clone(), span) };
-        let blk = |stmts: Vec<hir::Stmt>, tail: Option<hir::Expr>, ty: Type| hir::Block { stmts, tail: tail.map(Box::new), ty };
+        let blk = |stmts: Vec<hir::Stmt>, tail: Option<hir::Expr>, ty: Type| hir::Block { stmts, tail: tail.map(Box::new), ty, end: Default::default(), drops: Vec::new() };
         let lo = hidden(self, "lo$", &ty);
         let hi = hidden(self, "hi$", &ty);
         stmts.push(hir::Stmt::Let(lo, a));
@@ -119,7 +119,7 @@ impl FnChecker<'_> {
         let width = if inclusive { width } else { bin(BinOp::Sub, width, int(1, &U64), &U64) };
         stmts.push(hir::Stmt::Let(m, width));
         stmts.push(hir::Stmt::Let(s, int(1, &U64)));
-        let assign = |id: LocalId, v: hir::Expr| hir::Stmt::Assign(local(id, &U64), v);
+        let assign = |id: LocalId, v: hir::Expr| hir::Stmt::Assign(local(id, &U64), v, hir::Plan::None);
         let mut up = true;
         for st in &steps {
             match st {
@@ -157,7 +157,7 @@ impl FnChecker<'_> {
         self.loops.pop();
         self.scopes.pop();
         let step = if up { BinOp::Add } else { BinOp::Sub };
-        let brk = blk(vec![hir::Stmt::Expr(ex(H::Break(0, None), Type::Never, span))], None, Type::Never);
+        let brk = blk(vec![hir::Stmt::Expr(ex(H::Break(0, None, 0), Type::Never, span))], None, Type::Never);
         let done = bin(BinOp::Eq, local(m, &U64), int(0, &U64), &Type::Bool);
         let later = blk(
             vec![
@@ -168,7 +168,7 @@ impl FnChecker<'_> {
             None,
             unit.clone(),
         );
-        let now = blk(vec![hir::Stmt::Assign(local(first, &Type::Bool), ex(H::Bool(false), Type::Bool, span))], None, unit.clone());
+        let now = blk(vec![hir::Stmt::Assign(local(first, &Type::Bool), ex(H::Bool(false), Type::Bool, span), hir::Plan::None)], None, unit.clone());
         let latch = ex(H::If(Box::new(local(first, &Type::Bool)), now, Some(Box::new(ex(H::Block(later), unit.clone(), span)))), unit.clone(), span);
         let mut loop_stmts = vec![hir::Stmt::Expr(latch), hir::Stmt::Let(vid, cast(local(cur, &U64), &ty))];
         loop_stmts.append(&mut body_blk.stmts);

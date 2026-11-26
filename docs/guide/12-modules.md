@@ -257,7 +257,6 @@ use fmt;
 
 fn main() {
     var s: String = [];
-    defer free(s);
     fmt.hex(&s, 0xBEEF, 8);              // 0000beef
     append(&s, " ");
     fmt.dec(&s, -42, 6);                 //    -42
@@ -297,7 +296,6 @@ fn main() {
     print(s, "\n");
     fmt.print_fixed(2.0 / 3.0, 4, 0);
     print("\n");
-    free(s);
 }
 ```
 ```text output
@@ -451,7 +449,6 @@ fn main() {
     print(p.area(), " ", n.area(), " ", shapes.twice(&p), " ", Shape.area(&p), "\n");
     let d = p.describe();
     print(d, "\n");
-    free(d);
 }
 ```
 ```text output

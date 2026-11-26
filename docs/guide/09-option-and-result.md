@@ -121,9 +121,9 @@ called `unwrap` on `None`
 
 **Unlike Rust, `unwrap_or`'s default is evaluated only when it is
 needed**, on `None` (or an `Err`): `o.unwrap_or(f())` doesn't call `f`
-when `o` is `Some`. Kl has no destructors, so a default String made and
-then dropped would leak. It works as Rust's `unwrap_or_else` does, without
-the closure.
+when `o` is `Some`. A default String would otherwise be made and dropped
+for nothing. It works as Rust's `unwrap_or_else` does, without the
+closure.
 
 ## `if let`, `while let` and `let ... else`
 
@@ -376,13 +376,11 @@ fn main() {
         *p = 0;                         // writes through the view
     }
     print(xs[1], "\n");
-    free(xs);
 
     var o = label(3);
     if let Some(s) = take(&o) {         // `o` is `None` now
         print(s, " ", o.is_none(), "\n");
-        free(s);
-    }
+    }                                   // s is dropped here
 }
 ```
 ```text output
@@ -405,17 +403,16 @@ fn main() {
     let f = first(xs[..]);
     append(&xs, 2);
     print(*f.unwrap(), "\n");
-    free(xs);
 }
 ```
 ```text error
 error: cannot append to `xs` while a read-only view of `xs[..]` is in use
 ```
 
-Kl frees nothing by itself, and `?` is a `return`: an owner a function holds
-in a local when `?` returns early must be freed on that path too. A `defer
-free(x)` does it when `x` isn't returned; when it is, `match` the failing
-call and free before returning, as in tests/run/result.kl's `joined`.
+`?` is a `return`, so it drops what the function holds in locals at that
+point, like any early return (chapter 6): an owner is given back on the
+failing path without a line to write for it, and one already moved isn't
+dropped.
 
 ## Waiting with a timeout
 

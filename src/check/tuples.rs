@@ -30,7 +30,7 @@ impl FnChecker<'_> {
         // tuple; the elements run in order up to it.
         if vals.iter().any(|v| v.ty == Type::Never) {
             let stmts = vals.into_iter().map(hir::Stmt::Expr).collect();
-            return hir::Expr { kind: H::Block(hir::Block { stmts, tail: None, ty: Type::Never }), ty: Type::Never, span };
+            return hir::Expr { kind: H::Block(hir::Block { stmts, tail: None, ty: Type::Never, end: Default::default(), drops: Vec::new() }), ty: Type::Never, span };
         }
         if vals.iter().any(|v| v.ty.contains_error()) {
             return err_expr(span);
@@ -104,7 +104,7 @@ impl FnChecker<'_> {
             Some(v) if matches!(ty, Type::Unit) || v.ty == Type::Unit => {
                 let vspan = v.span;
                 blk.stmts.push(hir::Stmt::Expr(*v));
-                blk.stmts.push(hir::Stmt::Expr(hir::Expr { kind: H::Break(0, None), ty: Type::Never, span: vspan }));
+                blk.stmts.push(hir::Stmt::Expr(hir::Expr { kind: H::Break(0, None, 0), ty: Type::Never, span: vspan }));
             }
             Some(v) => {
                 let vspan = v.span;
@@ -112,10 +112,10 @@ impl FnChecker<'_> {
                 if lendable(&v.ty, &ty) {
                     v = self.lend(v, &ty, &Dest::Other);
                 }
-                blk.stmts.push(hir::Stmt::Expr(hir::Expr { kind: H::Break(0, Some(Box::new(v))), ty: Type::Never, span: vspan }));
+                blk.stmts.push(hir::Stmt::Expr(hir::Expr { kind: H::Break(0, Some(Box::new(v)), 0), ty: Type::Never, span: vspan }));
             }
             None if own == Type::Never => {}
-            None => blk.stmts.push(hir::Stmt::Expr(hir::Expr { kind: H::Break(0, None), ty: Type::Never, span })),
+            None => blk.stmts.push(hir::Stmt::Expr(hir::Expr { kind: H::Break(0, None, 0), ty: Type::Never, span })),
         }
         blk.ty = Type::Unit;
         hir::Expr { kind: H::Loop(blk), ty, span }

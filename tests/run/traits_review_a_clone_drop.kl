@@ -57,3 +57,5 @@ fn main() {
 // out: drop token 101
 // out: drop token 201
 // out: live 0
+// warning: traits_review_a_clone_drop.kl:20:9: warning: this `Token` can be all zero while it is live, and a `drop` never runs on an all-zero value
+// warning: traits_review_a_clone_drop.kl:26:5: warning: this `Token` can be all zero while it is live, and a `drop` never runs on an all-zero value

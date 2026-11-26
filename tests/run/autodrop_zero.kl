@@ -1,0 +1,87 @@
+// Milestone A (plan §27.4.1, AD30, AD31): W's rule skips the `Drop` of an
+// all-zero value, so a literal that can make a live all-zero value of a
+// type with a `Drop` warns (per instance), unless a field is non-zero
+// while live or the type says `#[allow(all_zero_drop)]`; a checked build
+// reports a live all-zero value at its automatic drop, once per place.
+
+var DEPTH: i64 = 0;
+
+struct Indent {
+    prev: i64,
+}
+
+fn enter() -> Indent {
+    let g = Indent { prev: DEPTH };
+    DEPTH += 1;
+    g
+}
+
+impl Drop for Indent {
+    fn drop(var self) {
+        DEPTH = self.prev;
+    }
+}
+
+// Never all zero while live: `live` is `true` in each literal.
+struct Guard {
+    live: bool,
+    v: i64,
+}
+
+impl Drop for Guard {
+    fn drop(var self) {
+        print("guard ", self.v, "\n");
+    }
+}
+
+// An all-zero `Slot` is meant to be empty.
+#[allow(all_zero_drop)]
+enum Slot {
+    Empty,
+    Full(i64),
+}
+
+impl Drop for Slot {
+    fn drop(var self) {
+        print("slot\n");
+    }
+}
+
+struct Wrap<T> {
+    v: T,
+}
+
+impl<T> Drop for Wrap<T> {
+    fn drop(var self) {
+        print("wrap\n");
+    }
+}
+
+fn main() {
+    // (Dropped last: their reports come after the output.)
+    let n = Wrap { v: 0 };
+    let a = enter();
+    let b = enter();
+    print("depth ", DEPTH, "\n");
+    drop(b);
+    print("after b: ", DEPTH, "\n");
+    let g = Guard { live: true, v: 0 };
+    let s = Slot.Empty;
+    let t = Slot.Full(1);
+    let w = Wrap { v: Guard { live: true, v: 1 } };
+}
+
+// out: depth 2
+// out: after b: 1
+// out: wrap
+// out: guard 1
+// out: slot
+// out: guard 0
+// flags: --checked --leak-check
+// warning: autodrop_zero.kl:14:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+// warning: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
+// warning: autodrop_zero.kl:62:13: warning: this `Wrap<i64>` can be all zero while it is live
+// stderr: klc checked: a live `Indent` is all zero (dropping `a`) at
+// stderr: autodrop_zero.kl:72:1, so its `drop` doesn't run
+// stderr: klc checked: a live `Wrap<i64>` is all zero (dropping `n`) at
+// stderr: leak check: 0 allocations outstanding

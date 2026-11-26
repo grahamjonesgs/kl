@@ -1,0 +1,186 @@
+// Milestone A (AD34), the core review's M4: a local's value moved as an
+// operand (an argument, a field of a literal, an element, a value
+// appended, a method's receiver) is in flight until what it is given to
+// takes it: an exit taken by a later operand (`?`, `return`, `break`,
+// `continue`) drops it, as a temporary of the statement, as in Rust.
+// The output is rustc's for the Rust twin of this program.
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn d(id: i64) -> D {
+    D { id: id }
+}
+
+fn opt(n: i64) -> Option<D> {
+    if n > 0 { Some(D { id: n }) } else { None }
+}
+
+fn two(x: D, y: D) -> i64 {
+    x.id + y.id
+}
+
+struct P {
+    a: D,
+    b: D,
+}
+
+enum E {
+    Two(D, D),
+}
+
+impl D {
+    fn with(self, o: D) -> i64 {
+        self.id * 100 + o.id
+    }
+}
+
+fn call(n: i64) -> Option<i64> {
+    let x = d(1);
+    let s = two(x, opt(n)?);
+    Some(s)
+}
+
+fn lit(n: i64) -> Option<i64> {
+    let x = d(2);
+    let p = P { a: x, b: opt(n)? };
+    Some(p.a.id)
+}
+
+fn variant(n: i64) -> Option<i64> {
+    let x = d(3);
+    let e = E.Two(x, opt(n)?);
+    match e {
+        E.Two(a, _) => Some(a.id),
+    }
+}
+
+fn array(n: i64) -> Option<i64> {
+    let x = d(4);
+    let a = [x, opt(n)?];
+    Some(a[1].id)
+}
+
+fn appended(n: i64) -> Option<i64> {
+    var v: [dyn]D = [];
+    let x = d(5);
+    append(&v, x, opt(n)?);
+    Some(v.len as i64)
+}
+
+fn receiver(n: i64) -> Option<i64> {
+    let x = d(6);
+    Some(x.with(opt(n)?))
+}
+
+// A part moved: the rest is the local's to drop, after the part.
+fn part(n: i64) -> Option<i64> {
+    let p = P { a: d(7), b: d(8) };
+    let s = two(p.a, opt(n)?);
+    Some(s)
+}
+
+// The local gets a new value before the exit: both are dropped.
+fn renewed(n: i64) -> Option<i64> {
+    var x = d(9);
+    let s = two(x, {
+        x = d(10);
+        opt(n)?
+    });
+    Some(s + x.id)
+}
+
+// Moved on one path only: written back, and dropped at the exit.
+fn some_paths(n: i64, c: bool) -> Option<i64> {
+    let x = d(11);
+    if c {
+        return Some(two(x, opt(n)?));
+    }
+    Some(0)
+}
+
+fn returned(c: bool) -> i64 {
+    let x = d(12);
+    two(x, if c { return -1; } else { d(13) })
+}
+
+fn looped() -> i64 {
+    var sum = 0;
+    for i in 0..3 {
+        let x = d(20 + i);
+        if i == 2 {
+            sum += two(x, if i == 2 { break; } else { d(0) });
+            continue;
+        }
+        sum += two(x, if i == 0 { continue; } else { d(30 + i) });
+    }
+    sum
+}
+
+fn strings(n: i64) -> Option<i64> {
+    let s = format("abc");
+    let t = format("def");
+    let v = [s, t, format("g", opt(n)?.id)];
+    Some(v[0].len as i64)
+}
+
+fn main() {
+    print(call(0), "\n");
+    print(lit(0), "\n");
+    print(variant(0), "\n");
+    print(array(0), "\n");
+    print(appended(0), "\n");
+    print(receiver(0), "\n");
+    print(part(0), "\n");
+    print(renewed(0), "\n");
+    print(some_paths(0, true), "\n");
+    print(some_paths(0, false), "\n");
+    print(returned(true), "\n");
+    print(looped(), "\n");
+    print(strings(0), "\n");
+    print(call(5), "\n");
+}
+
+// out: drop 1
+// out: None
+// out: drop 2
+// out: None
+// out: drop 3
+// out: None
+// out: drop 4
+// out: None
+// out: drop 5
+// out: None
+// out: drop 6
+// out: None
+// out: drop 7
+// out: drop 8
+// out: None
+// out: drop 9
+// out: drop 10
+// out: None
+// out: drop 11
+// out: None
+// out: drop 11
+// out: Some(0)
+// out: drop 12
+// out: -1
+// out: drop 20
+// out: drop 31
+// out: drop 21
+// out: drop 22
+// out: 52
+// out: None
+// out: drop 5
+// out: drop 1
+// out: Some(6)
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

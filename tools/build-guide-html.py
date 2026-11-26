@@ -246,7 +246,7 @@ KEYWORDS = {
     "type": ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "dyn",
              "Option", "Result", "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug",
              "Display", "Drop", "Formatter"],
-    "builtin": ["print", "eprint", "alloc", "free", "append", "panic", "take", "swap", "clone",
+    "builtin": ["print", "eprint", "alloc", "free", "drop", "forget", "append", "panic", "take", "swap", "clone",
                 "format", "assert", "assert_eq", "assert_ne"],
     "attr": ["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit",
              "bits", "ms", "s"],

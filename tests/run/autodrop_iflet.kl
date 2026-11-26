@@ -1,0 +1,132 @@
+// Milestone A (AD5): an `if let`'s scrutinee's temporaries live to the
+// end of its statement, as a `match`'s do (Rust 2021's order). Rust 2024
+// drops them before the `else` block and at the end of the then block,
+// which refuses programs main accepts (a then value viewing one): the
+// core review's T1, declined (decided by Claude, for Graham to review).
+// A `while let` drops them at the end of each pass; a block's last
+// expression drops its own before the block's locals (Rust 2024's).
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn d(id: i64) -> D {
+    D { id: id }
+}
+
+fn take_d(x: D) {
+    print("took ", x.id, "\n");
+}
+
+impl D {
+    fn get(self) -> i64 {
+        self.id
+    }
+}
+impl D {
+    fn find(self) -> Option<i64> {
+        if self.id > 0 { Some(self.id) } else { None }
+    }
+
+    fn pk(self, c: bool) -> i64 {
+        if c { self.id } else { 0 }
+    }
+}
+
+fn tail_match(k: i64) -> i64 {
+    let l = d(100);
+    match d(k).find() {
+        Some(n) => {
+            let inner = d(101);
+            n
+        }
+        None => 0,
+    }
+}
+
+fn first(s: str) -> Option<str> {
+    var n = 0;
+    while n < s.len && s[n] != ' ' {
+        n += 1;
+    }
+    Some(s[..n])
+}
+
+fn main() {
+    // The then value views the scrutinee's temporary: it lives to the
+    // statement's end.
+    print(if let Some(w) = first(format("a b")) { w } else { "" }, "\n");
+    print("iflet\n");
+    if let Some(n) = d(1).find() {
+        let a = d(2);
+        print("then ", n, "\n");
+    } else {
+        print("else\n");
+    }
+    if let Some(n) = d(-3).find() {
+        print("then ", n, "\n");
+    } else {
+        let b = d(4);
+        print("else\n");
+    }
+    print("match stmt\n");
+    match d(5).find() {
+        Some(n) => {
+            let c = d(6);
+            print("arm ", n, "\n");
+        }
+        None => {}
+    }
+    print("tail_match\n");
+    print(tail_match(7), "\n");
+    print("let\n");
+    let v = d(8).pk(true) + d(9).pk(false);
+    print("v ", v, "\n");
+    print("while let\n");
+    var i = 10;
+    while let Some(n) = d(i).find() {
+        print("w ", n, "\n");
+        if i == 11 {
+            break;
+        }
+        i += 1;
+    }
+    print("end\n");
+}
+
+// out: a
+// out: iflet
+// out: then 1
+// out: drop 2
+// out: drop 1
+// out: else
+// out: drop 4
+// out: drop -3
+// out: match stmt
+// out: arm 5
+// out: drop 6
+// out: drop 5
+// out: tail_match
+// out: drop 101
+// out: drop 7
+// out: drop 100
+// out: 7
+// out: let
+// out: drop 9
+// out: drop 8
+// out: v 8
+// out: while let
+// out: w 10
+// out: drop 10
+// out: w 11
+// out: drop 11
+// out: end
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding
