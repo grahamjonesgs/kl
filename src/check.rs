@@ -80,6 +80,7 @@ impl<'a> FnChecker<'a> {
             critical: 0,
             in_global: false,
             unsafe_depth: 0,
+            no_raw_view_warning: false,
             unsafe_used: 0,
             in_extern: false,
             bind_view: None,
@@ -906,6 +907,9 @@ struct FnChecker<'a> {
     in_global: bool,
     /// How many `unsafe` blocks enclose the code being checked.
     unsafe_depth: usize,
+    /// Checking `take`'s or `swap`'s operands: a writable view of raw
+    /// memory there gets no M1-b warning (they drop nothing).
+    no_raw_view_warning: bool,
     /// How many uses of raw pointers needed `unsafe` so far.
     unsafe_used: usize,
     /// The field access about to be checked is the place `u.f = v` writes
@@ -1140,6 +1144,17 @@ fn lendable(found: &Type, want: &Type) -> bool {
         (Type::String, Type::Str) => true,
         // A String lends its bytes too (milestone S).
         (Type::String, Type::Slice(b, View::Const)) => **b == Type::Int(IntTy::U8),
+        _ => false,
+    }
+}
+
+/// Is the place `p` reached through a raw pointer (`*r`, `(*r).f`, an
+/// element of a `[]raw T`)?
+fn through_raw(p: &hir::Expr) -> bool {
+    match &p.kind {
+        H::Deref(x) => matches!(x.ty, Type::Ptr(_, View::Raw)),
+        H::Field(b, _) => through_raw(b),
+        H::Index(b, _) => matches!(b.ty, Type::Slice(_, View::Raw) | Type::Ptr(_, View::Raw)) || through_raw(b),
         _ => false,
     }
 }
@@ -2971,7 +2986,11 @@ impl FnChecker<'_> {
                 mk(H::Free(Box::new(x)), Type::Unit)
             }
             "take" | "swap" => {
+                // (`take(&*r)` and `swap` move values without dropping any:
+                // no warning for a view of raw memory there, M1-b.)
+                let saved = std::mem::replace(&mut self.no_raw_view_warning, true);
                 let ps: Vec<hir::Expr> = args.iter().map(|a| self.expr(a, None)).collect();
+                self.no_raw_view_warning = saved;
                 let mut target: Option<Type> = None;
                 for (p, a) in ps.iter().zip(args) {
                     match &p.ty {
@@ -3427,6 +3446,23 @@ impl FnChecker<'_> {
 
     /// Using a raw pointer (`what`: "dereference a raw pointer") needs an
     /// `unsafe` block; reports it outside one. True inside one.
+    /// A view made from a raw pointer (`r as *T`, `&*r`, `&(*r).f`) of a
+    /// `T` that owns something (milestone A, the core verification's M1-b,
+    /// decided by Claude): an assignment through the view drops the old
+    /// value, so the memory must already hold a valid `T`, which C's or
+    /// recycled memory doesn't.
+    fn raw_view_warning(&mut self, span: Span, t: &Type) {
+        if !crate::types::owns(t, &self.g.defs()) || crate::types::view_like(t, &self.g.defs()) {
+            return;
+        }
+        let shown = self.show(t);
+        self.diags.push(
+            Diag::warning(span, format!("a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `{shown}`"))
+                .note(None, format!("`{shown}` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes"))
+                .help("write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that"),
+        );
+    }
+
     fn raw_needs_unsafe(&mut self, span: Span, what: &str) -> bool {
         if self.unsafe_depth > 0 {
             self.unsafe_used += 1;
@@ -4252,6 +4288,9 @@ impl FnChecker<'_> {
                                 return err_expr(span);
                             }
                         };
+                        if view == View::Mut && through_raw(&p) && !self.no_raw_view_warning {
+                            self.raw_view_warning(span, &p.ty);
+                        }
                         let ty = Type::Ptr(Box::new(p.ty.clone()), view);
                         mk(H::AddrOf(Box::new(p)), ty)
                     }
@@ -4905,6 +4944,10 @@ impl FnChecker<'_> {
         if v.ty.is_raw() && raw_from(&target).as_ref() == Some(&v.ty) && !target.is_growable() {
             if !self.raw_needs_unsafe(span, &format!("convert a raw pointer to a {}", self.show(&target))) {
                 return err_expr(span);
+            }
+            if let Type::Ptr(t, View::Mut) | Type::Slice(t, View::Mut) = &target {
+                let t = (**t).clone();
+                self.raw_view_warning(span, &t);
             }
             return hir::Expr { kind: H::Retype(Box::new(v)), ty: target, span };
         }
@@ -5763,7 +5806,14 @@ impl FnChecker<'_> {
                 let place = matches!(r.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_));
                 let access = if place { self.place_access(&r) } else { Access::Temp };
                 match access {
-                    Access::Write => (None, hir::Expr { kind: H::AddrOf(Box::new(r)), ty: want.clone(), span: rspan }),
+                    Access::Write => {
+                        // A `var self` method on raw memory (M1-b).
+                        if kind == Recv::Mut && through_raw(&r) {
+                            let t = r.ty.clone();
+                            self.raw_view_warning(rspan, &t);
+                        }
+                        (None, hir::Expr { kind: H::AddrOf(Box::new(r)), ty: want.clone(), span: rspan })
+                    }
                     Access::Read(_) => {
                         let p = hir::Expr { kind: H::AddrOf(Box::new(r)), ty: const_view(want), span: rspan };
                         if kind == Recv::Mut {

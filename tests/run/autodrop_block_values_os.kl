@@ -1,0 +1,17 @@
+// Milestone A, the core verification's NB1: `os.eprint` of a block's
+// local reads it before it is dropped (autodrop_block_values has the
+// other consumers).
+
+use os;
+
+fn main() {
+    os.eprint({ let a = format("dddd"); a }, "\n");
+    let c = true;
+    os.eprint(if c { let b = format("eeee"); b } else { format("x") }, "\n");
+}
+
+// targets: x86 linux
+// flags: --leak-check
+// stderr: dddd
+// stderr: eeee
+// stderr: leak check: 0 allocations outstanding

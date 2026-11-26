@@ -130,6 +130,16 @@ fn main() {
     print("no panic\n");
 }
 
+// klc's warnings: the cases make raw pointers from `d` and `st` through
+// functions returning one of their view argument (`moved_slice`,
+// `moved_str`), which the escape warning follows by form (it can't see
+// that the pointers are dead long before the drop: `forget` would only
+// leak them); and <12> makes a writable view of `Holder.items` through a
+// raw pointer (here, to memory already freed: the point of the case).
+// warning: paths.kl:131:1: warning: `d` is dropped here, freeing the memory a raw pointer was made from
+// warning: paths.kl:131:1: warning: `st` is dropped here, freeing the memory a raw pointer was made from
+// warning: paths.kl:92:25: warning: a writable view made from a raw pointer
+
 // The panic each case gives, on the line marked <N>:
 // case 0: use after free
 // case 1: use after free

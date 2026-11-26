@@ -36,11 +36,15 @@ pub fn hoist_lends(prog: &mut Program) {
 }
 
 fn hoist_func(body: &mut Block, locals: &mut Vec<Local>, d: &Defs) {
-    // The constructs on another's way to its value (handled with it), and
-    // the values a function gives back (a view of what the function makes
-    // is D4's error whatever is done here).
+    // The constructs on another's way to its value (handled with it), the
+    // values a function gives back (a view of what the function makes is
+    // D4's error whatever is done here), and the constructs whose value is
+    // read in place (`print`, `==`, `clone`, ...: the core verification's
+    // NB1).
     let mut inner: BTreeSet<usize> = BTreeSet::new();
     let mut skip: BTreeSet<usize> = BTreeSet::new();
+    let mut reads: BTreeSet<usize> = BTreeSet::new();
+    let mut let_values: BTreeSet<usize> = BTreeSet::new();
     if let Some(t) = &body.tail {
         skip.insert(&**t as *const Expr as usize);
     }
@@ -48,24 +52,59 @@ fn hoist_func(body: &mut Block, locals: &mut Vec<Local>, d: &Defs) {
         if is_construct(e) {
             tail_constructs(e, &mut inner);
         }
-        if let H::Return(Some(x), _) = &e.kind {
-            skip.insert(&**x as *const Expr as usize);
+        let key = |x: &Expr| x as *const Expr as usize;
+        match &e.kind {
+            H::Return(Some(x), _) => {
+                skip.insert(key(x));
+            }
+            H::Print(xs, _) => reads.extend(xs.iter().map(key)),
+            H::Equal(_, a, b) | H::Order(_, a, b) | H::Cmp(_, a, b) => {
+                reads.insert(key(a));
+                reads.insert(key(b));
+            }
+            H::Panic(x) | H::Clone(x) => {
+                reads.insert(key(x));
+            }
+            H::Append(p, xs) if matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String) => reads.extend(xs.iter().map(key)),
+            H::ForEach(_, seq, _) if matches!(seq.ty, Type::Array(..)) => {
+                reads.insert(key(seq));
+            }
+            _ => {}
         }
-    }, &mut |_| {});
+    }, &mut |s| {
+        if let Stmt::Let(_, x) = s {
+            let_values.insert(x as *const Expr as usize);
+        }
+    });
     crate::mono::walk_block_mut(body, &mut |e| {
         let key = e as *const Expr as usize;
         if !is_construct(e) || inner.contains(&key) || skip.contains(&key) {
             return;
         }
         let mut found: Vec<&mut Expr> = Vec::new();
-        leaves(e, &mut Vec::new(), d, &mut found);
+        if e_ty_view(&e.ty, d) {
+            leaves(e, &mut Vec::new(), d, &mut found);
+        } else if reads.contains(&key) && crate::types::owns(&e.ty, d) {
+            let mut vals: Vec<(&mut Expr, Root)> = Vec::new();
+            values(e, &mut Vec::new(), d, &mut vals);
+            // Read in place when any value is a place's (`aliases` in
+            // borrow.rs): then every value that isn't an outer place's is
+            // kept in a hidden local, so that all live to the statement's
+            // end (else a value made fresh would leak, the verification's
+            // NM1, and one of a local or temporary dropped on the way would
+            // be read after its drop, NB1).
+            if vals.iter().any(|(_, r)| *r != Root::Fresh) {
+                found = vals.into_iter().filter(|(_, r)| *r != Root::Outer).map(|(x, _)| x).collect();
+            }
+        }
         if found.is_empty() {
             return;
         }
         let mut lets = Vec::new();
         for leaf in found {
-            let (id, ty) = rewrite(leaf, locals);
-            lets.push(Stmt::Let(id, empty(&ty, leaf_span(leaf))));
+            let span = leaf.span;
+            let (id, ty) = rewrite(leaf, locals, d, let_values.contains(&key));
+            lets.push(Stmt::Let(id, empty(&ty, span)));
         }
         let ty = e.ty.clone();
         let span = e.span;
@@ -84,6 +123,107 @@ fn hoist_func(body: &mut Block, locals: &mut Vec<Local>, d: &Defs) {
         }
         _ => {}
     });
+}
+
+/// Where the value of a construct's branch comes from, by its root (the
+/// value under its fields, elements and boxes).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Root {
+    /// A place that outlives the construct: read in place.
+    Outer,
+    /// A local the construct declares (or a part of one), or a part of a
+    /// temporary: dropped before the value is used.
+    Dropped,
+    /// A value made there, whole (a call's result, a literal).
+    Fresh,
+    /// A value that owns nothing, or never comes (`return`).
+    Nothing,
+}
+
+/// The values on the way to the value of `e` (through block tails, `if`
+/// branches and `match` arms), each with where it comes from.
+fn values<'e>(e: &'e mut Expr, inner: &mut Vec<LocalId>, d: &Defs, out: &mut Vec<(&'e mut Expr, Root)>) {
+    let n = inner.len();
+    if !is_construct(e) {
+        let r = root_kind(e, inner, d);
+        if r != Root::Nothing {
+            out.push((e, r));
+        }
+        return;
+    }
+    match &mut e.kind {
+        H::Block(b) => {
+            let Block { stmts, tail, .. } = b;
+            inner.extend(stmts.iter().filter_map(|s| if let Stmt::Let(id, _) = s { Some(*id) } else { None }));
+            if let Some(t) = tail {
+                values(t, inner, d, out);
+            }
+        }
+        H::If(_, then, els) => {
+            let Block { stmts, tail, .. } = then;
+            inner.extend(stmts.iter().filter_map(|s| if let Stmt::Let(id, _) = s { Some(*id) } else { None }));
+            if let Some(t) = tail {
+                values(t, inner, d, out);
+            }
+            inner.truncate(n);
+            if let Some(x) = els {
+                values(x, inner, d, out);
+            }
+        }
+        H::Match(_, arms) => {
+            for a in arms.iter_mut() {
+                inner.extend(a.pats.iter().flat_map(|p| p.binds()));
+                values(&mut a.body, inner, d, out);
+                inner.truncate(n);
+            }
+        }
+        _ => {}
+    }
+    inner.truncate(n);
+}
+
+/// The value under `x`'s fields, elements and boxes.
+fn root(x: &Expr) -> &Expr {
+    match &x.kind {
+        H::Field(b, _) | H::Index(b, _) => root(b),
+        H::Deref(b) if matches!(b.ty, Type::Ptr(_, crate::types::View::Own)) => root(b),
+        _ => x,
+    }
+}
+
+fn root_mut(x: &mut Expr) -> &mut Expr {
+    let deeper = match &x.kind {
+        H::Field(..) | H::Index(..) => true,
+        H::Deref(b) => matches!(b.ty, Type::Ptr(_, crate::types::View::Own)),
+        _ => false,
+    };
+    if !deeper {
+        return x;
+    }
+    match &mut x.kind {
+        H::Field(b, _) | H::Index(b, _) | H::Deref(b) => root_mut(b),
+        _ => unreachable!(),
+    }
+}
+
+/// Where the value `x` comes from (`Root`), on a way that declares the
+/// locals `inner`.
+fn root_kind(x: &Expr, inner: &[LocalId], d: &Defs) -> Root {
+    if !crate::types::owns(&x.ty, d) || matches!(x.ty, Type::Never) {
+        return Root::Nothing;
+    }
+    let r = root(x);
+    if !crate::types::owns(&r.ty, d) || crate::types::view_like(&r.ty, d) {
+        // Under a view or a raw pointer: what it points to outlives this.
+        return if std::ptr::eq(r, x) { Root::Nothing } else { Root::Outer };
+    }
+    match &r.kind {
+        H::Local(id) if inner.contains(id) => Root::Dropped,
+        H::Local(_) | H::Global(_) | H::Index(..) | H::Deref(_) | H::Field(..) => Root::Outer,
+        H::Null | H::EmptyGrowable => Root::Nothing,
+        _ if std::ptr::eq(r, x) => Root::Fresh,
+        _ => Root::Dropped,
+    }
 }
 
 fn is_construct(e: &Expr) -> bool {
@@ -171,43 +311,66 @@ fn e_ty_view(t: &Type, d: &Defs) -> bool {
 }
 
 /// Is `x` (lent as a view when `view`) an owner that the way to the value
-/// would drop: made there, or a local declared on the way (or a field of
-/// one)?
+/// would drop: made there, a local declared on the way, or a part of
+/// either (the verification's M3-r: `mkw(1).s`)?
 fn lent(view: bool, x: &Expr, inner: &[LocalId], d: &Defs) -> bool {
-    if !view || !x.ty.is_owner() || !crate::types::owns(&x.ty, d) {
-        return false;
-    }
-    let mut r = x;
-    while let H::Field(b, _) = &r.kind {
-        r = b;
-    }
-    match &r.kind {
-        H::Local(id) => inner.contains(id),
-        H::Null | H::EmptyGrowable => false,
-        _ => !matches!(x.kind, H::Global(_) | H::Index(..) | H::Deref(_) | H::Field(..)),
-    }
+    view && x.ty.is_owner() && matches!(root_kind(x, inner, d), Root::Dropped | Root::Fresh)
 }
 
-fn leaf_span(e: &Expr) -> crate::diag::Span {
-    e.span
-}
-
-/// The lend `leaf` (`Retype(x)` or `Slice(x)`) becomes `{ lent$ = x;
-/// Retype(lent$) }`, with a new hidden local: its id and type.
-fn rewrite(leaf: &mut Expr, locals: &mut Vec<Local>) -> (LocalId, Type) {
-    let (H::Retype(x) | H::Slice(x, ..)) = &mut leaf.kind else { unreachable!("a leaf is a lend") };
-    let ty = x.ty.clone();
-    let span = x.span;
+/// The value `leaf` (a lend, `Retype(x)` or `Slice(x)`, or a value read
+/// in place) is kept in a new hidden local: the root of its value (under
+/// its fields, elements and boxes) is moved there first, `{ lent$ = r;
+/// leaf }` with `r` replaced by `lent$` (and so is every use of `r` in
+/// it, when `r` is a local). The local's id and type.
+fn rewrite(leaf: &mut Expr, locals: &mut Vec<Local>, d: &Defs, extended: bool) -> (LocalId, Type) {
+    let lspan = leaf.span;
+    let lty = leaf.ty.clone();
+    let x: &mut Expr = match &mut leaf.kind {
+        H::Retype(x) | H::Slice(x, ..) if !matches!(lty, Type::Never) && leaf_is_lend(&lty, x) => x,
+        _ => leaf,
+    };
+    // The value itself when it can move out of what holds it (Rust's
+    // order: the rest of a temporary or local is dropped where it was);
+    // else its root (through an element, or out of a type with a `Drop`,
+    // it can't move: E0509). A `let`'s keeps a temporary root, as Rust's
+    // extension keeps the whole temporary.
+    let temp_root = !matches!(root(x).kind, H::Local(_));
+    let r = if movable(x, d) && !(extended && temp_root) { x } else { root_mut(x) };
+    let ty = r.ty.clone();
+    let span = r.span;
     let id = locals.len();
     locals.push(Local { name: "lent$".to_string(), ty: ty.clone(), span, param: false });
     let local = Expr { kind: H::Local(id), ty: ty.clone(), span };
-    let value = std::mem::replace(&mut **x, local.clone());
-    let lty = leaf.ty.clone();
-    let lspan = leaf.span;
+    let value = std::mem::replace(r, local.clone());
+    if let H::Local(old) = value.kind {
+        crate::mono::walk_expr_mut(leaf, &mut |e| {
+            if let H::Local(l) = &mut e.kind
+                && *l == old
+            {
+                *l = id;
+            }
+        });
+    }
     let lend = std::mem::replace(leaf, Expr { kind: H::Null, ty: lty.clone(), span: lspan });
     let b = Block::new(vec![Stmt::Assign(local, value, Plan::None)], Some(Box::new(lend)), lty.clone());
     *leaf = Expr { kind: H::Block(b), ty: lty, span: lspan };
     (id, ty)
+}
+
+/// Can the value `x` move out of what holds it: through fields (and
+/// boxes) of values without a `Drop`, not through an element?
+fn movable(x: &Expr, d: &Defs) -> bool {
+    match &x.kind {
+        H::Field(b, _) => !crate::types::has_drop(&b.ty, d) && movable(b, d),
+        H::Deref(b) if matches!(b.ty, Type::Ptr(_, crate::types::View::Own)) => movable(b, d),
+        H::Index(..) => false,
+        _ => true,
+    }
+}
+
+/// Is a `Retype`/`Slice` of `x`, of type `t`, a lend (a view of an owner)?
+fn leaf_is_lend(t: &Type, x: &Expr) -> bool {
+    !t.is_raw() && x.ty.is_owner() && t.is_view()
 }
 
 /// The empty value of the owner type `t`: `[]` or `null`.

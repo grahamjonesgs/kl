@@ -288,7 +288,9 @@ pub enum Ev {
     /// `id` numbers the drop points; `call`: the user `Drop` it may run
     /// (a call for the loans and the handler rules, where it drops
     /// anything: drops.rs says).
-    Drop { id: u32, owner: Owner, path: Option<Path>, exit: Option<hir::ExitId>, span: Span, call: Option<String> },
+    /// `after`: a deferred statement of the same exit that runs before
+    /// it (the escape warning's note; the drop is still at the exit).
+    Drop { id: u32, owner: Owner, path: Option<Path>, exit: Option<hir::ExitId>, span: Span, call: Option<String>, after: Option<Span> },
     /// A temporary consumed by what it is given to (milestone A): a move,
     /// for drops.rs only.
     Consume { path: Path, id: u32 },
@@ -405,6 +407,8 @@ struct Builder<'a> {
     temp_locals: BTreeSet<LocalId>,
     /// Emitting a deferred statement: where it is.
     in_defer: Option<Span>,
+    /// Running an exit's items: the last deferred statement run so far.
+    after_defer: Option<Span>,
     /// The owner bindings of a `match` arm whose guard is being built:
     /// they can't move there.
     guard_locals: Vec<LocalId>,
@@ -743,6 +747,7 @@ impl<'a> Builder<'a> {
             rests: Vec::new(),
             temp_locals: BTreeSet::new(),
             in_defer: None,
+            after_defer: None,
             guard_locals: Vec::new(),
             reserve_next: false,
             read_next: false,
@@ -996,9 +1001,11 @@ impl<'a> Builder<'a> {
     /// messages), or a frame's own end (`exit` None). The frames stay (code
     /// after the jump in the same scope is built as well).
     fn run_frames(&mut self, depth: usize, exit: Option<hir::ExitId>, at: Option<DropAt>) {
+        self.after_defer = None;
         for k in (depth..self.frames.len()).rev() {
             self.run_frame(k, exit, at);
         }
+        self.after_defer = None;
     }
 
     /// The items of frame `k` alone, its last first (`run_frames`).
@@ -1011,7 +1018,14 @@ impl<'a> Builder<'a> {
         });
         for it in items.iter().rev() {
             match it {
-                Item::Defer(s) => self.deferred(s),
+                // (The drops after it are still at the exit: the tools
+                // verification's N2.)
+                Item::Defer(s) => {
+                    let span = self.cur_span;
+                    self.deferred(s);
+                    self.cur_span = span;
+                    self.after_defer = Some(stmt_span(s));
+                }
                 Item::Local(id) => {
                     let p = Path { root: Root::Local(*id), proj: Vec::new() };
                     let ty = self.f.locals[*id].ty.clone();
@@ -1043,7 +1057,8 @@ impl<'a> Builder<'a> {
         let call = self.drop_call_name(ty, what, at);
         let id = self.drop_ids;
         self.drop_ids += 1;
-        self.emit(Ev::Drop { id, owner, path, exit, span, call });
+        let after = self.after_defer;
+        self.emit(Ev::Drop { id, owner, path, exit, span, call, after });
     }
 
     /// A drop of a value of type `ty` that may run a user `Drop` is a call
@@ -1349,7 +1364,7 @@ impl<'a> Builder<'a> {
                     let call = self.drop_call_name(&p.ty, "the old value", DropAt::Stmt);
                     let id = self.drop_ids;
                     self.drop_ids += 1;
-                    self.emit(Ev::Drop { id, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call });
+                    self.emit(Ev::Drop { id, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None });
                 }
                 self.emit(Ev::Init(pl.clone()));
                 if let Place::Path(q) = &pl {
@@ -3404,7 +3419,7 @@ fn escape_warnings(prog: &Program, f: &Func, fd: &crate::drops::FnDrops, out: &m
         }, &mut |_| {});
         found
     };
-    for &(l, at, made, sure) in &fd.escapes {
+    for &(l, at, made, sure, after) in &fd.escapes {
         if done.contains(&(l, at.lo)) {
             continue;
         }
@@ -3421,6 +3436,9 @@ fn escape_warnings(prog: &Program, f: &Func, fd: &crate::drops::FnDrops, out: &m
                 .note(Some(made), "the raw pointer is made here")
                 .help(format!("if anything still uses that pointer after this and needs `{name}` not dropped, keep its `Drop` from running with `forget({name})`; if nothing does, say so with `drop({name})` before this point"))
         };
+        if let Some(a) = after {
+            d = d.note(Some(a), "after this deferred statement, which runs first");
+        }
         let unique = f.locals.iter().filter(|x| x.name == *name).count() == 1 && !f.locals.iter().any(|x| x.name == "drop" || x.name == "forget");
         if sure && unique && !deferred.contains(&l) && !name.contains('$') {
             let (before, after) = prog.text_around(at.lo);

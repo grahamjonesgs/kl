@@ -7,6 +7,7 @@
 // out as Rust's block moves it. The output is rustc's for the Rust twin
 // of this program.
 
+#[allow(all_zero_drop)]
 struct N {
     id: i64,
 }
@@ -88,11 +89,33 @@ fn moved_out(o: Option<String>) {
     print("q ", q.id, "\n");
 }
 
+// A field of an owner temporary made in a branch (the core
+// verification's M3-r): the temporary lives as the construct's value, so
+// its other parts are dropped with it.
+struct W {
+    s: String,
+    t: N,
+}
+
+fn mkw(n: i64) -> W {
+    W { s: format("ws", n), t: N { id: 10 + n } }
+}
+
+fn fields(c: bool) {
+    show(if c { mkw(1).s } else { "lit" });
+    show({ mkw(2).s });
+    let v: str = if c { mkw(3).s } else { "lit" };
+    print(v, "\n");
+    print(if !c { format("x") } else { mkw(4).s }, "\n");
+    print("end of fields\n");
+}
+
 fn main() {
     args(true);
     boxes(true);
     extended(true);
     moved_out(Some(format("binding")));
+    fields(true);
     print("done\n");
 }
 
@@ -117,6 +140,15 @@ fn main() {
 // out: show binding
 // out: q 7
 // out: drop 7
+// out: drop 11
+// out: show ws1
+// out: drop 12
+// out: show ws2
+// out: ws3
+// out: drop 14
+// out: ws4
+// out: end of fields
+// out: drop 13
 // out: done
 // flags: --leak-check
 // stderr: leak check: 0 allocations outstanding

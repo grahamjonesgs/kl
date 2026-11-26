@@ -43,7 +43,7 @@ pub struct FnDrops {
     /// The automatic drops of a local a raw pointer was made from
     /// (milestone A, plan §27.6): the local, the drop's span, the raw
     /// pointer's, and whether the local surely holds its value there.
-    pub escapes: Vec<(usize, crate::diag::Span, crate::diag::Span, bool)>,
+    pub escapes: Vec<(usize, crate::diag::Span, crate::diag::Span, bool, Option<crate::diag::Span>)>,
 }
 
 impl FnDrops {
@@ -228,8 +228,8 @@ impl An<'_> {
                         && let Some(es) = st.esc.get(l)
                     {
                         let sure = plan == Plan::Whole && wb.is_empty() && overlap.is_empty();
-                        if let Ev::Drop { span, .. } = ev {
-                            out.escapes.push((*l, *span, *es, sure));
+                        if let Ev::Drop { span, after, .. } = ev {
+                            out.escapes.push((*l, *span, *es, sure, *after));
                         }
                     }
                     out.writebacks.extend(wb);

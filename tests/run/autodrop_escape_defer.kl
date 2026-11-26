@@ -1,0 +1,20 @@
+// Milestone A, the tools verification's N2: the escape warning is told at
+// the drop's exit (the closing brace here), with the deferred statement
+// that runs before the drop as a note.
+
+fn keep_ptr(p: *raw u8) -> u8 {
+    unsafe { *p }
+}
+
+fn main() {
+    let buf = format("q6");
+    defer print(buf.len, "\n");
+    print(keep_ptr(&buf[0] as *raw u8), "\n");
+}
+
+// out: 113
+// out: 2
+// warning: autodrop_escape_defer.kl:13:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+// warning: autodrop_escape_defer.kl:11:11: note: after this deferred statement, which runs first
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

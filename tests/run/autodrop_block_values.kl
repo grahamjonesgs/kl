@@ -1,0 +1,127 @@
+// Milestone A, the core verification's NB1 and NM1: the value of a block,
+// `if` or `match` that is a local declared on the way (`{ let a =
+// format(..); a }`), or a part of one or of a temporary (`mk(..).s`), and
+// that is read in place (`print`, `format`, `==`, `!=`, `<`, `clone`, a
+// `Display`/`PartialEq` of the program's, `append`ed to a String) lives to
+// the end of the statement: it is moved into a hidden local there, as
+// Rust's block moves it out (it was read after its drop). A value made
+// fresh in another branch is kept there too, not leaked. Every other
+// consumer (an argument, a literal, `let`, `return`, `match`, `.len`, an
+// index, `for`, `drop`) takes the value as before. The output is main's
+// (which leaked), with nothing outstanding.
+
+struct P {
+    s: String,
+    n: i64,
+}
+
+#[derive(PartialEq, Debug)]
+struct Q {
+    s: String,
+}
+
+impl Display for P {
+    fn fmt(self, f: *Formatter) {
+        f.write("P(", self.s, ")");
+    }
+}
+
+impl P {
+    fn show(self) -> i64 {
+        print("show ", self.s, "\n");
+        self.n
+    }
+
+    fn eat(self) -> i64 {
+        self.n
+    }
+}
+
+fn mk(s: str) -> P {
+    P { s: format(s), n: 7 }
+}
+
+fn by_value(s: String) -> i64 {
+    s.len as i64
+}
+
+fn by_view(s: str) -> i64 {
+    s.len as i64
+}
+
+fn ret(c: bool) -> String {
+    if c {
+        let a = format("ret");
+        return { let b = format("rb"); b };
+    }
+    { let a = format("rt"); a }
+}
+
+fn main() {
+    let c = true;
+    print({ let a = format("p1"); a }, "\n");
+    print(if c { let a = format("p2"); a } else { format("x") }, "\n");
+    print(if !c { format("x") } else { mk("p3").s }, "\n");
+    let f = format({ let a = format("f1"); a }, "|", match c { true => { let a = format("f2"); a }, false => format("x") });
+    print(f, "\n");
+    print({ let a = format("x"); a } == { let b = format("x"); b }, " ");
+    print({ let a = format("a"); a } != format("b"), " ");
+    print({ let a = format("a"); a } < { let b = format("b"); b }, "\n");
+    let k = clone({ let a = format("cl"); a });
+    print(k, "\n");
+    var s: String = [];
+    append(&s, { let a = format("ap"); a }, if c { mk("ap2").s } else { format("x") });
+    print(s, "\n");
+    var v: [dyn]String = [];
+    append(&v, { let a = format("dv"); a });
+    print(v[0], " ", v.len, "\n");
+    print({ let a = format("len"); a }.len, " ", { let a = format("ix"); a }[0], "\n");
+    match { let a = Some(format("m")); a } {
+        Some(x) => print(x, "\n"),
+        None => {}
+    }
+    if let Some(x) = { let a = Some(format("il")); a } {
+        print(x, "\n");
+    }
+    print({ let p = mk("pd"); p }, "\n");
+    print({ let q = Q { s: format("q") }; q } == Q { s: format("q") }, "\n");
+    print({ let q = Q { s: format("q2") }; q }, "\n");
+    let lit = P { s: { let a = format("lit"); a }, n: 1 };
+    print(lit.s, "\n");
+    let arr = [{ let a = format("arr"); a }, format("b")];
+    print(arr[0], "\n");
+    print(by_value({ let a = format("bv"); a }), " ", by_view({ let a = format("bw"); a }), "\n");
+    print(ret(true), ret(false), "\n");
+    assert_eq({ let a = format("ae"); a }, format("ae"));
+    for x in { var a: [dyn]i64 = []; append(&a, 5, 6); a } {
+        print(x, " ");
+    }
+    print("\n");
+    drop({ let a = format("dr"); a });
+    print({ let w = mk("deep"); w }.s, "\n");
+    print("end\n");
+}
+
+// out: p1
+// out: p2
+// out: p3
+// out: f1|f2
+// out: true true true
+// out: cl
+// out: apap2
+// out: dv 1
+// out: 3 105
+// out: m
+// out: il
+// out: P(pd)
+// out: true
+// out: Q { s: "q2" }
+// out: lit
+// out: arr
+// out: 2 2
+// out: rbrt
+// out: 5 6 
+// out: deep
+// out: end
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

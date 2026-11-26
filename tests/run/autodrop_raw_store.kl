@@ -55,7 +55,8 @@ fn main() {
         *r = Node { v: 3, name: format("z"), d: D { id: 3 } };
         print((*r).v, " ", (*r).name, "\n");
         // Through a view made from the raw pointer, the old value is
-        // dropped by the assignment, as through any `*T`.
+        // dropped by the assignment, as through any `*T` (klc warns that
+        // the memory must hold a valid `Node` then: here it does).
         let p: *Node = &*r;
         *p = Node { v: 4, name: format("w"), d: D { id: 4 } };
         print((*r).v, " ", (*r).name, "\n");
@@ -85,5 +86,6 @@ fn main() {
 // out: drop 4
 // out: s0s1s2
 // out: done
+// warning: autodrop_raw_store.kl:60:24: warning: a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `Node`
 // flags: --leak-check
 // stderr: leak check: 0 allocations outstanding

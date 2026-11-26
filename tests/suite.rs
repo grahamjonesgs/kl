@@ -1151,6 +1151,13 @@ fn checked_paths(opt: &str, bare: bool) -> Result<(), String> {
         return Err(format!("build failed:\n{}", show(&b.stderr)));
     }
     let mut problems = Vec::new();
+    // Its `// warning:` lines: substrings of klc's warnings.
+    let warnings = show(&b.stderr);
+    for w in src.lines().filter_map(|l| l.strip_prefix("// warning: ")) {
+        if !warnings.contains(w) {
+            problems.push(format!("the warnings lack {w:?}; they were:\n{warnings}"));
+        }
+    }
     let cases: Vec<(String, String)> = src
         .lines()
         .filter_map(|l| l.strip_prefix("// case "))
