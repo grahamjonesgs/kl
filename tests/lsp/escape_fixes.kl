@@ -1,0 +1,115 @@
+// Milestone A's escape warning and its two fixes (plan §27.6; the tools
+// review's MINOR 1): lsp_tests.rs `quick_fix_escape_applied` applies each
+// fix offered here and checks the program still compiles, one warning
+// fewer. The comments say where a fix is offered.
+extern fn keep_ptr(p: *raw u8);
+
+struct Tok { id: i64 }
+
+impl Drop for Tok {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+// Offered: a block's end without a value.
+fn at_end() {
+    let buf = format("end");
+    unsafe { keep_ptr(&buf[0] as *raw u8); }
+}
+
+// Offered: a block whose last expression is an `if` of type ().
+fn at_end_unit_if(c: bool) {
+    let buf = format("unit");
+    unsafe { keep_ptr(&buf[0] as *raw u8); }
+    if c {
+        print("c\n");
+    }
+}
+
+// None: the body's value is an `if` or a `match` expression.
+fn tail_if(c: bool) -> i64 {
+    let buf = format("q");
+    unsafe { keep_ptr(&buf[0] as *raw u8); }
+    if c { 1 } else { 2 }
+}
+
+fn tail_match(c: i64) -> i64 {
+    let buf = format("r");
+    unsafe { keep_ptr(&buf[0] as *raw u8); }
+    match c {
+        0 => 5,
+        _ => 6,
+    }
+}
+
+// Offered at the `return 1;`; none at `return buf.len;`, whose value
+// reads `buf`, nor at `return v.len;`, which reads a view of it.
+fn at_return(c: i64) -> i64 {
+    let buf = format("ret");
+    unsafe { keep_ptr(&buf[0] as *raw u8); }
+    let v = buf[1..];
+    if c == 0 {
+        return 1;
+    }
+    if c == 1 {
+        return buf.len;
+    }
+    if c == 2 {
+        return v.len;
+    }
+    forget(buf);
+    0
+}
+
+// None: a `return` that is a `match` arm's value, not a statement.
+fn arm_return(c: i64) -> i64 {
+    let buf = format("arm");
+    unsafe { keep_ptr(&buf[0] as *raw u8); }
+    let n = match c {
+        0 => return 1,
+        _ => 2,
+    };
+    forget(buf);
+    n
+}
+
+// Offered at the `break;` and the `continue;`; none at `break lb.len;`.
+fn in_loops(n: i64) -> i64 {
+    var i = 0;
+    while i < n {
+        i += 1;
+        let buf = format("w");
+        unsafe { keep_ptr(&buf[0] as *raw u8); }
+        if i == 2 {
+            continue;
+        }
+        if i == 3 {
+            break;
+        }
+        forget(buf);
+    }
+    loop {
+        let lb = format("l");
+        unsafe { keep_ptr(&lb[0] as *raw u8); }
+        if i > 0 {
+            break lb.len;
+        }
+        forget(lb);
+    }
+}
+
+// Offered: a value that owns no memory, only a `Drop` (the warning says
+// its `Drop` runs).
+fn drop_type() {
+    let t = Tok { id: 1 };
+    let p = &t as *raw Tok;
+    unsafe { print((*p).id, "\n"); }
+}
+
+fn main() {
+    at_end();
+    at_end_unit_if(true);
+    print(tail_if(true), tail_match(0), at_return(0), arm_return(1), in_loops(5), "\n");
+    drop_type();
+}

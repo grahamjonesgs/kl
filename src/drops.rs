@@ -592,7 +592,7 @@ fn hover_texts(prog: &Program, fid: usize) {
         _ => {}
     }, &mut |_| {});
     let mut found: Vec<(usize, String)> = Vec::new();
-    let mut add = |sd: &ScopeDrop, end: &str, at: u32, found: &mut Vec<(usize, String)>| {
+    let add = |sd: &ScopeDrop, end: &str, at: u32, found: &mut Vec<(usize, String)>| {
         let mut parts = Vec::new();
         if !sd.plans.end.is_none() {
             parts.push(format!("{end} (line {})", line_of(prog, at)));
@@ -610,10 +610,22 @@ fn hover_texts(prog: &Program, fid: usize) {
         add(sd, "when the function returns", f.end.lo, &mut found);
     }
     let mut blocks: Vec<&Block> = vec![&f.body];
-    let mut arms: Vec<&Arm> = Vec::new();
+    // Each arm with what the program wrote: a `match`, or an `if let` or
+    // `while let` (made into one).
+    let mut arms: Vec<(&Arm, &'static str)> = Vec::new();
     crate::own::walk_block(&f.body, &mut |e| match &e.kind {
         H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::If(_, b, _) => blocks.push(b),
-        H::Match(_, a) => arms.extend(a.iter()),
+        H::Match(_, a) => {
+            let text = prog.text_around(e.span.lo).1;
+            let end = if text.starts_with("if") {
+                "at the end of its `if let` block"
+            } else if text.starts_with("while") {
+                "at the end of its `while let` body"
+            } else {
+                "at the end of its `match` arm"
+            };
+            arms.extend(a.iter().map(|a| (a, end)));
+        }
         _ => {}
     }, &mut |_| {});
     for b in blocks {
@@ -621,18 +633,33 @@ fn hover_texts(prog: &Program, fid: usize) {
             add(sd, "at the end of its block", b.end.lo, &mut found);
         }
     }
-    for a in arms {
+    for (a, end) in arms {
         for sd in &a.drops {
-            add(sd, "at the end of its `match` arm", a.body.span.hi.saturating_sub(1), &mut found);
+            add(sd, end, a.body.span.hi.saturating_sub(1), &mut found);
         }
     }
     let d = prog.defs();
+    // A name a `let` pattern or a `let ... else` binds is two locals at the
+    // same place, the pattern's (moved into the other) and the one the
+    // program uses (the tools review's MINOR 3): what is dropped of any of
+    // them is said.
+    let mut texts: Vec<(crate::diag::Span, Option<String>)> = Vec::new();
     for (id, l) in f.locals.iter().enumerate() {
         if l.name.contains('$') || !owns(&l.ty, &d) || crate::types::view_like(&l.ty, &d) {
             continue;
         }
-        let text = found.iter().find(|(x, _)| *x == id).map_or_else(|| "moved on every path: never dropped automatically".to_string(), |(_, t)| t.clone());
-        crate::ide::dropped(l.span, text);
+        let text = found.iter().find(|(x, _)| *x == id).map(|(_, t)| t.clone());
+        match texts.iter_mut().find(|(sp, _)| *sp == l.span) {
+            Some((_, t)) => {
+                if t.is_none() {
+                    *t = text;
+                }
+            }
+            None => texts.push((l.span, text)),
+        }
+    }
+    for (span, text) in texts {
+        crate::ide::dropped(span, text.unwrap_or_else(|| "moved on every path: never dropped automatically".to_string()));
     }
 }
 

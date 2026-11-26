@@ -402,9 +402,11 @@ struct Builder<'a> {
     cur_span: Span,
     /// The drop points so far (milestone A).
     drop_ids: u32,
-    /// The owner a view local was made from, when its `let` borrowed one
-    /// directly (milestone A, for the escape warning).
-    view_roots: HashMap<LocalId, LocalId>,
+    /// The owners a view local may view, by the form of the values it was
+    /// given (milestone A, for the escape warning), and the depth of the
+    /// blocks at its `let`: an assignment there replaces them, one in a
+    /// block within (on some paths only) adds to them.
+    view_roots: HashMap<LocalId, (Vec<LocalId>, Vec<LocalId>, usize)>,
     /// Each expression's temporary root number, by address.
     temp_ids: HashMap<usize, u32>,
     temps: HashMap<u32, (usize, Type, Span)>,
@@ -539,38 +541,146 @@ fn holds_raw(t: &Type, prog: &Program) -> bool {
     }
 }
 
+/// The locals the place or view `x` is made from, by its form (milestone
+/// A, for the escape warning): through `&`, fields, elements, boxes,
+/// slices and retypes, a block's, `if`'s or `match`'s value, and, with
+/// `calls`, a call that returns a view of its arguments (those of
+/// `sources_of`; through a function value, every view argument). `base`
+/// gives a local's own (with `calls` as given): an owner's itself, a view
+/// local's what it was made from.
+///
+/// Without `calls` for what a C function or a function value is given:
+/// that the raw pointer it returns is made from its view arguments is a
+/// guess (AD36), kept to the forms it had (`strdup(c.ptr(name))` isn't an
+/// escape of `name`).
+fn roots_of(prog: &Program, x: &hir::Expr, calls: bool, base: &dyn Fn(LocalId, bool) -> Vec<LocalId>, out: &mut Vec<LocalId>) {
+    let d = prog.defs();
+    let go = |x: &hir::Expr, out: &mut Vec<LocalId>| roots_of(prog, x, calls, base, out);
+    match &strip(x).kind {
+        H::Local(id) => {
+            for l in base(*id, calls) {
+                if !out.contains(&l) {
+                    out.push(l);
+                }
+            }
+        }
+        H::AddrOf(b) | H::Field(b, _) | H::Index(b, _) | H::Deref(b) | H::Slice(b, ..) | H::Retype(b) => go(b, out),
+        H::Block(b) => {
+            if let Some(t) = &b.tail {
+                go(t, out);
+            }
+        }
+        H::If(_, t, els) => {
+            if let Some(t) = &t.tail {
+                go(t, out);
+            }
+            if let Some(e) = els {
+                go(e, out);
+            }
+        }
+        H::Match(_, arms) => {
+            for a in arms {
+                go(&a.body, out);
+            }
+        }
+        H::Call(g, _, args) if calls && view_like(&x.ty, &d) => {
+            for k in prog.sources_of(&prog.funcs[*g]) {
+                if let Some(a) = args.get(k) {
+                    go(a, out);
+                }
+            }
+        }
+        H::CallIndirect(_, args) if calls && view_like(&x.ty, &d) => {
+            for a in args.iter().filter(|a| view_like(&a.ty, &d)) {
+                go(a, out);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The view parameters (by index) the raw pointer function `f` returns
 /// may be made from (milestone A, AD36, the review's m4): for a C
 /// function, each; for Kl's, those a raw pointer of its body is made from
-/// (by their form: `&b[0] as *raw u8`).
+/// (by their form: `&b[0] as *raw u8`, also through a view local made
+/// from one, `let v = b[1..]; &v[0] as *raw u8`, or a view a call
+/// returned), or that it gives a function returning one, transitively
+/// (`ptr_of(b)` of such a function; a C function or a function value
+/// returning a raw pointer counts each view argument, by its form).
 pub fn raw_sources_of(prog: &Program, f: usize) -> Vec<usize> {
+    raw_sources_in(prog, f, &mut Vec::new())
+}
+
+/// `raw_sources_of`, with the functions being worked out (a recursive
+/// call among them adds nothing more).
+fn raw_sources_in(prog: &Program, f: usize, visiting: &mut Vec<usize>) -> Vec<usize> {
     let fd = &prog.funcs[f];
-    if !holds_raw(&fd.ret, prog) {
+    if !holds_raw(&fd.ret, prog) || visiting.contains(&f) {
         return Vec::new();
     }
     let views: Vec<usize> = (0..fd.params.len()).filter(|&k| fd.locals[fd.params[k]].ty.is_view()).collect();
     if fd.is_extern() {
         return views;
     }
-    fn root(e: &hir::Expr) -> Option<LocalId> {
-        match &strip(e).kind {
-            H::Local(id) => Some(*id),
-            H::AddrOf(b) | H::Field(b, _) | H::Index(b, _) | H::Deref(b) | H::Slice(b, ..) | H::Retype(b) => root(b),
-            _ => None,
+    visiting.push(f);
+    let d = prog.defs();
+    // The view locals, each with the view parameters it may view (by
+    // form; and through calls too), in the order their values are given.
+    let mut lets: Vec<(LocalId, &hir::Expr)> = Vec::new();
+    crate::own::walk_block(&fd.body, &mut |_| {}, &mut |s| match s {
+        Stmt::Let(id, x) if view_like(&fd.locals[*id].ty, &d) => lets.push((*id, x)),
+        Stmt::Assign(p, x, _) if matches!(p.kind, H::Local(id) if view_like(&fd.locals[id].ty, &d)) => {
+            if let H::Local(id) = p.kind {
+                lets.push((id, x));
+            }
+        }
+        _ => {}
+    });
+    let param_of = |l: LocalId| views.iter().any(|&k| fd.params[k] == l);
+    let mut local_roots: HashMap<(LocalId, bool), Vec<LocalId>> = HashMap::new();
+    for (id, x) in lets {
+        for calls in [false, true] {
+            let mut r = Vec::new();
+            roots_of(prog, x, calls, &|l, c| if param_of(l) { vec![l] } else { local_roots.get(&(l, c)).cloned().unwrap_or_default() }, &mut r);
+            let e = local_roots.entry((id, calls)).or_default();
+            for l in r {
+                if !e.contains(&l) {
+                    e.push(l);
+                }
+            }
         }
     }
-    let mut out = Vec::new();
+    let base = |l: LocalId, c: bool| if param_of(l) { vec![l] } else { local_roots.get(&(l, c)).cloned().unwrap_or_default() };
+    let mut roots: Vec<LocalId> = Vec::new();
+    let mut made: Vec<&hir::Expr> = Vec::new();
     crate::own::walk_block(&fd.body, &mut |e| {
-        if let H::Retype(x) | H::Cast(x) = &e.kind
-            && matches!(e.ty, Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw))
-            && let Some(l) = root(x)
-            && let Some(k) = views.iter().copied().find(|&k| fd.params[k] == l)
-            && !out.contains(&k)
-        {
-            out.push(k);
+        let raw = matches!(e.ty, Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw));
+        match &e.kind {
+            H::Retype(x) | H::Cast(x) | H::Slice(x, ..) if raw => made.push(x),
+            H::Call(..) | H::CallIndirect(..) if holds_raw(&e.ty, prog) => made.push(e),
+            _ => {}
         }
     }, &mut |_| {});
-    out
+    for x in made {
+        match &x.kind {
+            H::Call(g, _, args) => {
+                let calls = !prog.funcs[*g].is_extern();
+                for k in raw_sources_in(prog, *g, visiting) {
+                    if let Some(a) = args.get(k) {
+                        roots_of(prog, a, calls, &base, &mut roots);
+                    }
+                }
+            }
+            H::CallIndirect(_, args) => {
+                for a in args.iter().filter(|a| view_like(&a.ty, &d)) {
+                    roots_of(prog, a, false, &base, &mut roots);
+                }
+            }
+            _ => roots_of(prog, x, true, &base, &mut roots),
+        }
+    }
+    visiting.pop();
+    views.into_iter().filter(|&k| roots.contains(&fd.params[k])).collect()
 }
 
 /// A test of a box for null (`p == null`, `p != null`, milestone A): its
@@ -974,16 +1084,26 @@ impl<'a> Builder<'a> {
         None
     }
 
-    /// The local owner the place or view `x` is made from, by its form:
-    /// through `&`, fields, elements, boxes, slices, and a view local made
-    /// from one (milestone A, for the escape warning).
-    fn owner_root(&self, x: &hir::Expr) -> Option<LocalId> {
-        match &strip(x).kind {
-            H::Local(id) if self.owner_local(*id) => Some(*id),
-            H::Local(id) => self.view_roots.get(id).copied(),
-            H::AddrOf(b) | H::Field(b, _) | H::Index(b, _) | H::Deref(b) | H::Slice(b, ..) | H::Retype(b) => self.owner_root(b),
-            _ => None,
-        }
+    /// The local owners the place or view `x` is made from, by its form
+    /// (`roots_of`), through the view locals made from them (milestone A,
+    /// for the escape warning).
+    fn owner_roots(&self, x: &hir::Expr, calls: bool) -> Vec<LocalId> {
+        let base = |id: LocalId, c: bool| {
+            if self.owner_local(id) {
+                vec![id]
+            } else {
+                self.view_roots.get(&id).map_or(Vec::new(), |(form, all, _)| if c { all.clone() } else { form.clone() })
+            }
+        };
+        let mut out = Vec::new();
+        roots_of(self.prog, x, calls, &base, &mut out);
+        out
+    }
+
+    /// How many blocks are open (milestone A: a view local's value given
+    /// at the depth of its `let` replaces what it viewed).
+    fn block_depth(&self) -> usize {
+        self.frames.iter().filter(|f| f.kind == FrameKind::Block).count()
     }
 
     /// A raw pointer kept (in a `let`, an assignment) that was made from a
@@ -1011,7 +1131,15 @@ impl<'a> Builder<'a> {
 
     /// A raw pointer is made from `x` (milestone A, plan §27.6).
     fn escape_of(&mut self, x: &hir::Expr, span: Span) {
-        if let Some(local) = self.owner_root(x) {
+        for local in self.owner_roots(x, true) {
+            self.emit(Ev::Escape { local, span });
+        }
+    }
+
+    /// `x` given to a C function or a function value that returns a raw
+    /// pointer: an escape of what it views by its form (`roots_of`).
+    fn escape_by_form(&mut self, x: &hir::Expr, span: Span) {
+        for local in self.owner_roots(x, false) {
             self.emit(Ev::Escape { local, span });
         }
     }
@@ -1135,10 +1263,9 @@ impl<'a> Builder<'a> {
                     Some(lv) => {
                         let srcs = v.into_iter().collect();
                         self.emit(Ev::Copy { dst: lv, srcs });
-                        match self.owner_root(x) {
-                            Some(r) => self.view_roots.insert(*id, r),
-                            None => self.view_roots.remove(id),
-                        };
+                        let (form, all) = (self.owner_roots(x, false), self.owner_roots(x, true));
+                        let depth = self.block_depth();
+                        self.view_roots.insert(*id, (form, all, depth));
                     }
                     None => {
                         self.bind_local(*id);
@@ -1157,6 +1284,22 @@ impl<'a> Builder<'a> {
                 {
                     let srcs = v.into_iter().collect();
                     self.emit(Ev::Copy { dst: lv, srcs });
+                    // What the view local views now (the review's MINOR 2:
+                    // not what its `let` gave it).
+                    let (form, all) = (self.owner_roots(x, false), self.owner_roots(x, true));
+                    let depth = self.block_depth();
+                    let e = self.view_roots.entry(id).or_insert((Vec::new(), Vec::new(), usize::MAX));
+                    if e.2 == depth {
+                        (e.0, e.1) = (form, all);
+                    } else {
+                        for (old, new) in [(&mut e.0, form), (&mut e.1, all)] {
+                            for l in new {
+                                if !old.contains(&l) {
+                                    old.push(l);
+                                }
+                            }
+                        }
+                    }
                     return;
                 }
                 // An element of a tuple holding views (milestone Q): the
@@ -1445,6 +1588,11 @@ impl<'a> Builder<'a> {
                     self.expr(x, Mode::Value);
                 }
                 self.release(g, b.span);
+                // A raw slice of a `[dyn]` array or String place (`d as
+                // []raw T`): an escape of it (the review's D1).
+                if p.is_some() && b.ty.is_owner() && is_place(b) && matches!(e.ty, Type::Slice(_, View::Raw)) {
+                    self.escape_of(b, e.span);
+                }
                 match p {
                     Some(p) if is_view => {
                         let ty = if read_only { Type::Str } else { e.ty.clone() };
@@ -1701,7 +1849,7 @@ impl<'a> Builder<'a> {
                 // escape of what that views (milestone A, the review's m4).
                 for k in raw_sources_of(self.prog, *f) {
                     if let Some(a) = args.get(k) {
-                        self.escape_of(a, e.span);
+                        if fd.is_extern() { self.escape_by_form(a, e.span) } else { self.escape_of(a, e.span) }
                     }
                 }
                 if fd.ret == Type::Never {
@@ -1717,6 +1865,16 @@ impl<'a> Builder<'a> {
                 };
                 let sources: Vec<usize> = (0..params.len()).filter(|&i| self.view_like(&params[i])).collect();
                 let r = self.call(&params, &e.ty, args, "the function value", e.span, &sources);
+                // A raw pointer a function value returns may be made from
+                // any view argument (as a C function's, AD36): an escape
+                // of what each views.
+                if holds_raw(&e.ty, self.prog) {
+                    for a in args {
+                        if self.view_like(&a.ty) {
+                            self.escape_by_form(a, e.span);
+                        }
+                    }
+                }
                 if matches!(&fv.ty, Type::Fn(_, r) if **r == Type::Never) {
                     self.cur = None;
                 }
@@ -3169,11 +3327,33 @@ fn taken_key(p: &hir::Expr) -> Option<String> {
 /// and `drop(x);` before the drop where they compile as written: the
 /// local surely holds its value there, its name is the local's (no other
 /// local of the function has it, nor is named `drop` or `forget`), no
-/// `defer` reads it, and at a block's end the block gives no value.
+/// `defer` reads it; at a block's end the block gives no value; at a
+/// `return`, `break` or `continue`, it is a statement of its own and its
+/// value reads neither the local nor a view (the review's MINOR 1).
 fn escape_warnings(prog: &Program, f: &Func, fd: &crate::drops::FnDrops, out: &mut Vec<Diag>) {
     let mut done: Vec<(usize, u32)> = Vec::new();
     let mut deferred: BTreeSet<LocalId> = BTreeSet::new();
-    crate::own::walk_block(&f.body, &mut |_| {}, &mut |s| {
+    // The blocks by their closing brace, and the exits' values by where
+    // they start.
+    let mut blocks: HashMap<u32, &hir::Block> = HashMap::new();
+    let mut exits: HashMap<u32, Option<&hir::Expr>> = HashMap::new();
+    blocks.insert(f.body.end.lo, &f.body);
+    crate::own::walk_block(&f.body, &mut |e| {
+        for k in crate::own::children(e) {
+            if let crate::own::Child::B(b) = k {
+                blocks.insert(b.end.lo, b);
+            }
+        }
+        match &e.kind {
+            H::Return(v, _) | H::Break(_, v, _) => {
+                exits.insert(e.span.lo, v.as_deref());
+            }
+            H::Continue(..) => {
+                exits.insert(e.span.lo, None);
+            }
+            _ => {}
+        }
+    }, &mut |s| {
         if let Stmt::Defer(inner) = s {
             crate::own::walk_stmt(inner, &mut |e| {
                 if let H::Local(id) = e.kind {
@@ -3182,23 +3362,50 @@ fn escape_warnings(prog: &Program, f: &Func, fd: &crate::drops::FnDrops, out: &m
             }, &mut |_| {});
         }
     });
+    let d = prog.defs();
+    // Does `e` read local `l`, or any view (which may be of `l`)?
+    let reads = |e: &hir::Expr, l: LocalId| {
+        let mut found = false;
+        crate::own::walk_expr(e, &mut |x| {
+            if let H::Local(id) = x.kind
+                && (id == l || view_like(&f.locals[id].ty, &d))
+            {
+                found = true;
+            }
+        }, &mut |_| {});
+        found
+    };
     for &(l, at, made, sure) in &fd.escapes {
         if done.contains(&(l, at.lo)) {
             continue;
         }
         done.push((l, at.lo));
         let name = &f.locals[l].name;
-        let mut d = Diag::warning(at, format!("`{name}` is dropped here, freeing the memory a raw pointer was made from"))
-            .note(Some(made), "the raw pointer is made here")
-            .help(format!("if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget({name})`; if nothing does, say so with `drop({name})` before this point"));
+        // A value that owns no memory, only a `Drop` (the review's NIT in
+        // MINOR 2): nothing is freed, its `Drop` runs.
+        let mut d = if crate::types::owns_heap(&f.locals[l].ty, &d) {
+            Diag::warning(at, format!("`{name}` is dropped here, freeing the memory a raw pointer was made from"))
+                .note(Some(made), "the raw pointer is made here")
+                .help(format!("if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget({name})`; if nothing does, say so with `drop({name})` before this point"))
+        } else {
+            Diag::warning(at, format!("`{name}` is dropped here, running its `Drop`, and a raw pointer was made from it"))
+                .note(Some(made), "the raw pointer is made here")
+                .help(format!("if anything still uses that pointer after this and needs `{name}` not dropped, keep its `Drop` from running with `forget({name})`; if nothing does, say so with `drop({name})` before this point"))
+        };
         let unique = f.locals.iter().filter(|x| x.name == *name).count() == 1 && !f.locals.iter().any(|x| x.name == "drop" || x.name == "forget");
         if sure && unique && !deferred.contains(&l) && !name.contains('$') {
             let (before, after) = prog.text_around(at.lo);
+            let prev = before.trim_end();
             let fixes: Vec<DropFix> = if after.starts_with('}') {
-                // A block's end: only where the block gives no value.
-                let prev = before.trim_end();
-                if prev.ends_with(';') || prev.ends_with('{') || prev.ends_with('}') { ["forget", "drop"].iter().map(|v| call_at_end(prog, v, name, at.lo)).collect() } else { Vec::new() }
-            } else if after.starts_with("return") || after.starts_with("break") || after.starts_with("continue") {
+                // A block's end: only where the block gives no value (its
+                // tail, if any, is of type `()` and ends with a brace: an
+                // `if` or a `match` that is a statement).
+                let no_value = blocks.get(&at.lo).is_some_and(|b| b.tail.as_ref().is_none_or(|t| t.ty == Type::Unit && prev.ends_with('}')));
+                if no_value && (prev.ends_with(';') || prev.ends_with('{') || prev.ends_with('}')) { ["forget", "drop"].iter().map(|v| call_at_end(prog, v, name, at.lo)).collect() } else { Vec::new() }
+            } else if (after.starts_with("return") || after.starts_with("break") || after.starts_with("continue"))
+                && (prev.ends_with(';') || prev.ends_with('{') || prev.ends_with('}'))
+                && exits.get(&at.lo).is_some_and(|v| v.is_none_or(|v| !reads(v, l)))
+            {
                 ["forget", "drop"].iter().map(|v| call_before(prog, v, name, at.lo)).collect()
             } else {
                 Vec::new()

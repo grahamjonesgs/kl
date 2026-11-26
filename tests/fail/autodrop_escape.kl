@@ -66,6 +66,109 @@ fn main() {
     print(s);
 }
 
+// The tools review's D1: a `[dyn]` array or String made a raw slice
+// directly (`d as []raw T`).
+var KEEP: []raw i64 = null;
+
+fn dyn_as_raw() {
+    var d: [dyn]i64 = [];
+    append(&d, 42);
+    KEEP = d as []raw i64;
+}
+
+fn string_as_raw() {
+    let st = format("str");
+    let r = st as []raw u8;
+}
+
+// The review's MINOR 2: a view local given another owner's view blames
+// that owner, not the first (`vs` gets nothing); one given it in a block
+// within may view either.
+fn view_rebound() {
+    let vs = format("s");
+    let vt = format("t");
+    var v = vs[..];
+    v = vt[..];
+    unsafe { keep_ptr(&v[0] as *raw u8); }
+}
+
+fn view_maybe_rebound(c: bool) {
+    let ms = format("s2");
+    let mt = format("t2");
+    var v = ms[..];
+    if c {
+        v = mt[..];
+    }
+    unsafe { keep_ptr(&v[0] as *raw u8); }
+}
+
+// Through functions, transitively: a call of a function returning a raw
+// pointer made from its view parameter, one made from a view local of
+// it, a view a call returned, a function value.
+fn ptr_of2(b: []const u8) -> *raw u8 {
+    ptr_of(b)
+}
+
+fn ptr_of3(b: []const u8) -> *raw u8 {
+    let v = b[1..];
+    &v[0] as *raw u8
+}
+
+fn first(b: []const u8) -> []const u8 {
+    b[0..1]
+}
+
+fn transitive() {
+    let s1 = format("transitive");
+    unsafe { keep_ptr(ptr_of2(s1)); }
+}
+
+fn view_local_in_callee() {
+    let s2 = format("callee");
+    unsafe { keep_ptr(ptr_of3(s2)); }
+}
+
+fn view_from_call() {
+    let s3 = format("call");
+    let v = first(s3);
+    unsafe { keep_ptr(&v[0] as *raw u8); }
+}
+
+fn through_fn_value() {
+    let s4 = format("value");
+    let f = ptr_of;
+    unsafe { keep_ptr(f(s4)); }
+}
+
+// A value that owns no memory, only a `Drop`: the warning says its `Drop`
+// runs.
+struct Tok { id: i64 }
+
+impl Drop for Tok {
+    fn drop(var self) {}
+}
+
+fn drop_type() {
+    let tok = Tok { id: 1 };
+    let p = &tok as *raw Tok;
+}
+
+// What a C function (or a function value) returns is guessed to be made
+// from its view arguments by their form only: not through a call that
+// returned the view (`strdup(c.ptr(name))` copies; chapter 15).
+extern fn dup(p: *const u8) -> *raw u8;
+
+fn first_byte(s: []const u8) -> *const u8 {
+    &s[0]
+}
+
+fn c_copy() {
+    let cname = format("n");
+    let copy = unsafe { dup(first_byte(cname)) };
+    let p = first_byte(cname);
+    let copy2 = unsafe { dup(p) };
+}
+
 // error: autodrop_escape.kl:18:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
 // error: autodrop_escape.kl:17:23: note: the raw pointer is made here
 // error: = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
@@ -79,3 +182,18 @@ fn main() {
 // no-error: `a` is dropped
 // no-error: `b` is dropped
 // no-error: `s` is dropped
+// error: autodrop_escape.kl:77:1: warning: `d` is dropped here, freeing the memory a raw pointer was made from
+// error: autodrop_escape.kl:76:12: note: the raw pointer is made here
+// error: autodrop_escape.kl:82:1: warning: `st` is dropped here, freeing the memory a raw pointer was made from
+// error: autodrop_escape.kl:93:1: warning: `vt` is dropped here, freeing the memory a raw pointer was made from
+// no-error: `vs` is dropped
+// error: autodrop_escape.kl:103:1: warning: `mt` is dropped here, freeing the memory a raw pointer was made from
+// error: autodrop_escape.kl:103:1: warning: `ms` is dropped here, freeing the memory a raw pointer was made from
+// error: autodrop_escape.kl:124:1: warning: `s1` is dropped here, freeing the memory a raw pointer was made from
+// error: autodrop_escape.kl:129:1: warning: `s2` is dropped here, freeing the memory a raw pointer was made from
+// error: autodrop_escape.kl:135:1: warning: `s3` is dropped here, freeing the memory a raw pointer was made from
+// error: autodrop_escape.kl:141:1: warning: `s4` is dropped here, freeing the memory a raw pointer was made from
+// error: autodrop_escape.kl:140:23: note: the raw pointer is made here
+// error: autodrop_escape.kl:154:1: warning: `tok` is dropped here, running its `Drop`, and a raw pointer was made from it
+// error: = help: if anything still uses that pointer after this and needs `tok` not dropped, keep its `Drop` from running with `forget(tok)`; if nothing does, say so with `drop(tok)` before this point
+// no-error: `cname` is dropped
