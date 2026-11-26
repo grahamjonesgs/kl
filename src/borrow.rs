@@ -363,16 +363,6 @@ struct Frame<'a> {
     kind: FrameKind,
 }
 
-/// Which items of a frame run (milestone A): at a `return`, its deferred
-/// statements first, then (after the returned view's use) its drops, so
-/// that a returned view of a local is D4's error only.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Phase {
-    All,
-    Defers,
-    Drops,
-}
-
 /// One enclosing loop.
 struct LoopCtx {
     head: BlockId,
@@ -679,13 +669,14 @@ impl<'a> Builder<'a> {
             }
         }
         let v = b.block_of(&f.body, Mode::Value, true);
+        // The returned view is used after every deferred statement and
+        // drop has run (the caller has it): a returned view of a local is
+        // D4's error, the drop's conflict with the same loan isn't told
+        // again (loans.rs, AD41).
         if let (Some(v), true) = (v, view_like(&f.ret, &prog.defs())) {
             let span = f.body.tail.as_ref().map_or(Span::default(), |t| t.span);
             b.emit(Ev::Ret(v, span));
         }
-        // The body's drops come after its value is used (the returned
-        // view: D4's error, not a drop's).
-        b.run_frames(0, None, None, Phase::Drops);
         b.frames.clear();
         let exit = b.exit;
         b.goto(exit);
@@ -840,9 +831,10 @@ impl<'a> Builder<'a> {
         self.block_of(b, mode, false)
     }
 
-    /// A block; the function's body (`body`) keeps its frames (its
-    /// tail's temporaries, its locals) for `build` to drop after the
-    /// returned view's use, and runs only its deferred statements here.
+    /// A block; the function's body (`body`) runs every frame's items
+    /// (its tail's temporaries, its deferred statements and locals, the
+    /// parameters) where it ends, in the order the code runs them (the
+    /// review's B1: interleaved, as at a `return`).
     fn block_of(&mut self, b: &'a hir::Block, mode: Mode, body: bool) -> Option<Var> {
         self.push_frame(FrameKind::Block);
         for s in &b.stmts {
@@ -858,9 +850,8 @@ impl<'a> Builder<'a> {
         let end = if b.end == Span::default() { b.tail.as_ref().map_or(self.cur_span, |t| t.span) } else { b.end };
         if body {
             self.mark(body_end(self.f));
-            let depth = self.frames.len() - 2;
             self.cur_span = end;
-            self.run_frames(depth, None, None, Phase::Defers);
+            self.run_frames(0, None, None);
             self.cur_span = end;
             return v;
         }
@@ -886,7 +877,7 @@ impl<'a> Builder<'a> {
     /// The innermost frame ends where it is: its items run, last first.
     fn pop_frame(&mut self) {
         let k = self.frames.len() - 1;
-        self.run_frames(k, None, None, Phase::All);
+        self.run_frames(k, None, None);
         self.frames.pop();
     }
 
@@ -894,7 +885,7 @@ impl<'a> Builder<'a> {
     /// frame's last first: for a jump out of them (`exit`, with `at` for
     /// messages), or a frame's own end (`exit` None). The frames stay (code
     /// after the jump in the same scope is built as well).
-    fn run_frames(&mut self, depth: usize, exit: Option<hir::ExitId>, at: Option<DropAt>, phase: Phase) {
+    fn run_frames(&mut self, depth: usize, exit: Option<hir::ExitId>, at: Option<DropAt>) {
         for k in (depth..self.frames.len()).rev() {
             let items = self.frames[k].items.clone();
             let at = at.unwrap_or(match self.frames[k].kind {
@@ -904,21 +895,20 @@ impl<'a> Builder<'a> {
             });
             for it in items.iter().rev() {
                 match it {
-                    Item::Defer(s) if phase != Phase::Drops => self.deferred(s),
-                    Item::Local(id) if phase != Phase::Defers => {
+                    Item::Defer(s) => self.deferred(s),
+                    Item::Local(id) => {
                         let p = Path { root: Root::Local(*id), proj: Vec::new() };
                         let ty = self.f.locals[*id].ty.clone();
                         let span = self.cur_span;
                         let what = format!("`{}`", self.f.locals[*id].name);
                         self.drop_point(Owner::Local(*id), Some(p), exit, span, at, &ty, &what);
                     }
-                    Item::Temp(t) if phase != Phase::Defers => {
+                    Item::Temp(t) => {
                         let p = Path { root: Root::Temp(*t), proj: Vec::new() };
                         let (ty, tspan) = self.temps.get(t).map(|(_, ty, s)| (ty.clone(), *s)).unwrap_or((Type::Error, Span::default()));
                         self.drop_point(Owner::Temp(*t), Some(p), exit, tspan, at, &ty, "this temporary");
                     }
-                    Item::Rest(ty, span) if phase != Phase::Defers => self.drop_call(ty, *span, "what the arm leaves of the value it matched", at),
-                    _ => {}
+                    Item::Rest(ty, span) => self.drop_call(ty, *span, "what the arm leaves of the value it matched", at),
                 }
             }
         }
@@ -1889,16 +1879,15 @@ impl<'a> Builder<'a> {
                 if let Some(x) = x {
                     self.consume(x);
                 }
-                // The deferred statements, the returned view's use, then the
-                // drops (milestone A: a returned view of a local is D4's
-                // error, not also a drop's).
+                // The deferred statements and the drops, interleaved as the
+                // code runs them (the review's B1), then the returned
+                // view's use (the caller's: a returned view of a local is
+                // D4's error, the drop's conflict isn't told again, AD41).
                 self.cur_span = e.span;
-                self.run_frames(0, Some(*xid), Some(DropAt::Return), Phase::Defers);
+                self.run_frames(0, Some(*xid), Some(DropAt::Return));
                 if let (Some(v), true) = (v, self.view_like(&self.f.ret)) {
                     self.emit(Ev::Ret(v, x.as_ref().unwrap().span));
                 }
-                self.cur_span = e.span;
-                self.run_frames(0, Some(*xid), Some(DropAt::Return), Phase::Drops);
                 let exit = self.exit;
                 self.goto(exit);
                 None
@@ -1914,7 +1903,7 @@ impl<'a> Builder<'a> {
                 }
                 let (depth, exit) = (self.loops[k].defers, self.loops[k].exit);
                 self.cur_span = e.span;
-                self.run_frames(depth, Some(*xid), Some(DropAt::Break), Phase::All);
+                self.run_frames(depth, Some(*xid), Some(DropAt::Break));
                 self.goto(exit);
                 None
             }
@@ -1922,7 +1911,7 @@ impl<'a> Builder<'a> {
                 let k = self.loops.len() - 1 - depth;
                 let (depth, head) = (self.loops[k].defers, self.loops[k].head);
                 self.cur_span = e.span;
-                self.run_frames(depth, Some(*xid), Some(DropAt::Continue), Phase::All);
+                self.run_frames(depth, Some(*xid), Some(DropAt::Continue));
                 self.goto(head);
                 None
             }

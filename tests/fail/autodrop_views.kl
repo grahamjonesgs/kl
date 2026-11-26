@@ -102,6 +102,52 @@ fn across_temp() {
     print(*first, "\n");
 }
 
+// A `defer` written before `let s` runs after `s` is dropped, at the
+// body's end (the core review's B1: the graph ran every deferred
+// statement before any drop).
+fn defer_body_end() {
+    var v: str = "init";
+    defer print("deferred sees ", v, "\n");
+    let s = format("abcdefgh");
+    v = s;
+    print("set\n");
+}
+
+// The same at a `return`.
+fn defer_return(c: bool) -> i64 {
+    var v: str = "init";
+    defer print("ret deferred sees ", v, "\n");
+    let s = format("abcdefgh");
+    v = s;
+    if c {
+        return 1;
+    }
+    2
+}
+
+// A `return` from an inner block: each frame's items in order.
+fn defer_return_inner(c: bool) {
+    {
+        var v: str = "init";
+        defer print("deferred sees ", v, "\n");
+        let s = format("abcdefgh");
+        v = s;
+        if c {
+            return;
+        }
+        v = "static";
+    }
+    print("after block\n");
+}
+
+// A view of LOG's heap read by a `defer` after a `Drop` that grows LOG.
+fn defer_across_drop() {
+    append(&LOG, 42);
+    let first = &LOG[0];
+    defer print("first is ", *first, "\n");
+    let g = Guard { id: 7 };
+}
+
 fn main() {
     inner_block();
     through_call();
@@ -110,6 +156,10 @@ fn main() {
     extended();
     across_block();
     across_temp();
+    defer_body_end();
+    print(defer_return(true), "\n");
+    defer_return_inner(true);
+    defer_across_drop();
 }
 
 // error: autodrop_views.kl:39:5: error: `s` is dropped here, at the end of its block, while a view of it is in use
@@ -127,3 +177,11 @@ fn main() {
 // no-error: :63:
 // no-error: :70:
 // no-error: :71:
+// error: autodrop_views.kl:114:1: error: `s` is dropped here, at the end of its block, while a view of it is in use
+// error: autodrop_views.kl:110:35: note: and used here, later
+// error: autodrop_views.kl:123:9: error: `s` is dropped here, at the `return`, while a view of it is in use
+// error: autodrop_views.kl:119:39: note: and used here, later
+// error: autodrop_views.kl:136:13: error: `s` is dropped here, at the `return`, while a view of it is in use
+// error: autodrop_views.kl:132:39: note: and used here, later
+// error: autodrop_views.kl:149:1: error: a view of `LOG`, a top-level variable that owns memory, is in use across the `impl Drop for Guard` that dropping `g` runs here, at the end of its block
+// error: autodrop_views.kl:147:30: note: and used here, after the call
