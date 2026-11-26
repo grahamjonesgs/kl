@@ -224,7 +224,7 @@ impl FnChecker<'_> {
             let ty = t.ty.clone();
             hir::Expr { kind: H::Block(t), ty, span: then.span }
         };
-        let arms = |t: hir::Expr, e: hir::Expr| vec![hir::Arm { pats: vec![p.clone()], guard: None, body: t, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false }, hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: e, drops: Vec::new(), rest: hir::Plan::None, iflet_else: true }];
+        let arms = |t: hir::Expr, e: hir::Expr| vec![hir::Arm { pats: vec![p.clone()], guard: None, body: t, drops: Vec::new(), rest: hir::Plan::None }, hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: e, drops: Vec::new(), rest: hir::Plan::None }];
         let Some(els) = els else {
             if !matches!(t.ty, Type::Unit | Type::Never | Type::Error) {
                 let at = then.tail.as_ref().map_or(then.span, |t| t.span);
@@ -281,8 +281,8 @@ impl FnChecker<'_> {
         self.loops.pop();
         let bty = b.ty.clone();
         let arms = vec![
-            hir::Arm { pats: vec![p], guard: None, body: hir::Expr { kind: H::Block(b), ty: bty, span: body.span }, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false },
-            hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: hir::Expr { kind: H::Break(0, None, 0), ty: Type::Never, span }, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false },
+            hir::Arm { pats: vec![p], guard: None, body: hir::Expr { kind: H::Block(b), ty: bty, span: body.span }, drops: Vec::new(), rest: hir::Plan::None },
+            hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: hir::Expr { kind: H::Break(0, None, 0), ty: Type::Never, span }, drops: Vec::new(), rest: hir::Plan::None },
         ];
         let m = hir::Expr { kind: H::Match(Box::new(s), arms), ty: Type::Unit, span };
         let blk = hir::Block { stmts: Vec::new(), tail: Some(Box::new(m)), ty: Type::Unit, end: Default::default(), drops: Vec::new() };
@@ -340,14 +340,14 @@ impl FnChecker<'_> {
             }
         }
         // The `_` arm: the `else` block (a let without one has none).
-        let other_arm = |e: Option<hir::Expr>| e.map(|e| hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: e, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false });
+        let other_arm = |e: Option<hir::Expr>| e.map(|e| hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: e, drops: Vec::new(), rest: hir::Plan::None });
         // No names: `match init { PATTERN => {}, _ => els }`.
         if names.is_empty() {
             self.scopes.push(HashMap::new());
             let p = self.let_pattern(pat, &s.ty, matchable, bind_view, what);
             self.scopes.pop();
             let unit = hir::Expr { kind: H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() }), ty: Type::Unit, span };
-            let mut arms = vec![hir::Arm { pats: vec![p], guard: None, body: unit, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false }];
+            let mut arms = vec![hir::Arm { pats: vec![p], guard: None, body: unit, drops: Vec::new(), rest: hir::Plan::None }];
             arms.extend(other_arm(els_x));
             return (hir::Stmt::Expr(hir::Expr { kind: H::Match(Box::new(s), arms), ty: Type::Unit, span }), diverges);
         }
@@ -399,7 +399,7 @@ impl FnChecker<'_> {
                 }
                 None => None,
             };
-            let mut arms = vec![hir::Arm { pats: vec![p], guard: None, body: value, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false }];
+            let mut arms = vec![hir::Arm { pats: vec![p], guard: None, body: value, drops: Vec::new(), rest: hir::Plan::None }];
             arms.extend(other_arm(other));
             let m = hir::Expr { kind: H::Match(Box::new(scrut.clone()), arms), ty: ty.clone(), span };
             let outer_mark = crate::ide::mark();
@@ -528,7 +528,7 @@ impl FnChecker<'_> {
         };
         let back = hir::Expr { kind: H::Variant(rid, bad, back), ty: ret, span };
         let early = hir::Expr { kind: H::Return(Some(Box::new(back)), 0), ty: Type::Never, span };
-        let arms = vec![hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v, hir::BindMode::Value)])], guard: None, body: value, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false }, hir::Arm { pats: vec![bad_pat], guard: None, body: early, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false }];
+        let arms = vec![hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v, hir::BindMode::Value)])], guard: None, body: value, drops: Vec::new(), rest: hir::Plan::None }, hir::Arm { pats: vec![bad_pat], guard: None, body: early, drops: Vec::new(), rest: hir::Plan::None }];
         hir::Expr { kind: H::Match(Box::new(s), arms), ty: t, span }
     }
 
@@ -594,8 +594,8 @@ impl FnChecker<'_> {
         };
         if let Some(vi) = tested {
             let arms = vec![
-                hir::Arm { pats: vec![pat(vi, nfields(self, vi))], guard: None, body: mk_bool(true), drops: Vec::new(), rest: hir::Plan::None, iflet_else: false },
-                hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: mk_bool(false), drops: Vec::new(), rest: hir::Plan::None, iflet_else: false },
+                hir::Arm { pats: vec![pat(vi, nfields(self, vi))], guard: None, body: mk_bool(true), drops: Vec::new(), rest: hir::Plan::None },
+                hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: mk_bool(false), drops: Vec::new(), rest: hir::Plan::None },
             ];
             return hir::Expr { kind: H::Match(Box::new(recv), arms), ty: Type::Bool, span };
         }
@@ -668,8 +668,8 @@ impl FnChecker<'_> {
         let v = self.declare_hidden("value$", t.clone(), false, span);
         let value = hir::Expr { kind: H::Local(v), ty: t.clone(), span };
         let arms = vec![
-            hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v, hir::BindMode::Value)])], guard: None, body: value, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false },
-            hir::Arm { pats: vec![other_pat], guard: None, body: otherwise, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false },
+            hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v, hir::BindMode::Value)])], guard: None, body: value, drops: Vec::new(), rest: hir::Plan::None },
+            hir::Arm { pats: vec![other_pat], guard: None, body: otherwise, drops: Vec::new(), rest: hir::Plan::None },
         ];
         hir::Expr { kind: H::Match(Box::new(recv), arms), ty: t, span }
     }

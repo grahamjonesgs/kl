@@ -1612,8 +1612,8 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
     let i32t = Type::Int(IntTy::I32);
     let err_body = ex(H::Block(hir::Block { stmts, tail: Some(Box::new(ex(H::Int(1), i32t.clone()))), ty: i32t.clone(), end: Default::default(), drops: Vec::new() }), i32t.clone());
     let arms = vec![
-        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Int(0), i32t.clone()), drops: Vec::new(), rest: hir::Plan::None, iflet_else: false },
-        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: err_body, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false },
+        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Int(0), i32t.clone()), drops: Vec::new(), rest: hir::Plan::None },
+        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: err_body, drops: Vec::new(), rest: hir::Plan::None },
     ];
     let m = ex(H::Match(Box::new(ex(H::Call(main_id, Vec::new(), Vec::new()), rty)), arms), i32t.clone());
     hir::Func {
@@ -1659,8 +1659,8 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
     let values = vec![text("the test returned Err("), ex(H::Local(e), ety.clone()), text(")")];
     let fail = ex(H::Print(values, hir::PrintTo::Panic(0b010)), Type::Never);
     let arms = vec![
-        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() }), Type::Unit), drops: Vec::new(), rest: hir::Plan::None, iflet_else: false },
-        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: fail, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false },
+        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() }), Type::Unit), drops: Vec::new(), rest: hir::Plan::None },
+        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: fail, drops: Vec::new(), rest: hir::Plan::None },
     ];
     let m = ex(H::Match(Box::new(ex(H::Call(id, Vec::new(), Vec::new()), rty)), arms), Type::Unit);
     hir::Func {
@@ -6350,7 +6350,7 @@ impl FnChecker<'_> {
                     want = Some(body.ty.clone());
                 }
             }
-            out[k] = Some(hir::Arm { pats, guard, body, drops: Vec::new(), rest: hir::Plan::None, iflet_else: false });
+            out[k] = Some(hir::Arm { pats, guard, body, drops: Vec::new(), rest: hir::Plan::None });
         }
         let mut out: Vec<hir::Arm> = out.into_iter().map(Option::unwrap).collect();
         if let Some(t) = ty.clone().filter(Type::is_view) {

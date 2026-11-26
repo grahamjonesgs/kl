@@ -209,10 +209,6 @@ pub enum DropAt {
     Cond,
     Guard,
     ArmBody,
-    /// The end of an `if let`'s block, and before its `else` (the
-    /// scrutinee's temporaries, Rust 2024's rescope).
-    IfLet,
-    Else,
 }
 
 /// Whose value an automatic drop drops (milestone A).
@@ -1077,8 +1073,6 @@ impl<'a> Builder<'a> {
                 DropAt::Tail => "at the end of the block",
                 DropAt::Cond => "after the condition",
                 DropAt::Guard => "after the guard",
-                DropAt::IfLet => "at the end of the `if let`",
-                DropAt::Else => "before the `else`",
             };
             return Some(format!("{DROP_CALL}{i} that dropping {what} runs here, {when}"));
         }
@@ -2406,14 +2400,6 @@ impl<'a> Builder<'a> {
     }
 
     fn match_expr(&mut self, e: &'a hir::Expr, s: &'a hir::Expr, arms: &'a [hir::Arm], mode: Mode) -> Option<Var> {
-        // An `if let` is a temporary scope of its own (milestone A, Rust
-        // 2024's rescope, the core review's T1): the scrutinee's
-        // temporaries are dropped at the end of its block, or before its
-        // `else`.
-        let iflet = arms.iter().any(|a| a.iflet_else).then(|| {
-            self.push_frame(FrameKind::Temp(DropAt::IfLet));
-            self.frames.len() - 1
-        });
         // An `Option` or `Result` holding a view (milestone O): its views
         // are bound with its loans. It lives only in a local (or is a
         // temporary): views can't be stored anywhere else, or pointed to.
@@ -2512,19 +2498,9 @@ impl<'a> Builder<'a> {
                 let rest = if arm.pats.len() == 1 { self.rest_of(&arm.pats[0], &s.ty, &covered, nvariants) } else { self.rest_of(&Pat::Wild, &s.ty, &covered, nvariants) };
                 if !rest.is_none() {
                     self.rests.push((arm as *const hir::Arm as usize, rest));
-                    if arm.iflet_else {
-                        // Before the `else` (Rust 2024).
-                        self.cur_span = arm.body.span;
-                        self.drop_call(&s.ty, arm.body.span, "what the arm leaves of the value it matched", DropAt::Else);
-                    } else {
-                        let k = self.frames.len() - 1;
-                        self.frames[k].items.push(Item::Rest(s.ty.clone(), arm.body.span));
-                    }
+                    let k = self.frames.len() - 1;
+                    self.frames[k].items.push(Item::Rest(s.ty.clone(), arm.body.span));
                 }
-            }
-            if let (Some(kf), true) = (iflet, arm.iflet_else) {
-                self.cur_span = arm.body.span;
-                self.run_frame(kf, None, Some(DropAt::Else));
             }
             // A local matched in place: the variants this arm rules out
             // hold nothing here (plan §27.4).
@@ -2563,10 +2539,6 @@ impl<'a> Builder<'a> {
             self.pop_frame();
             self.cur_span = end;
             self.pop_frame();
-            if let (Some(kf), false) = (iflet, arm.iflet_else) {
-                self.cur_span = end;
-                self.run_frame(kf, None, None);
-            }
             self.collect(r, v);
             self.goto(join);
             self.cur = Some(next);
@@ -2577,11 +2549,6 @@ impl<'a> Builder<'a> {
         // No arm matched: only a zeroed enum, which panics.
         self.cur = None;
         self.cur = Some(join);
-        // (Each arm ran the `if let`'s frame.)
-        if let Some(kf) = iflet {
-            debug_assert_eq!(kf, self.frames.len() - 1);
-            self.frames.truncate(kf);
-        }
         r
     }
 

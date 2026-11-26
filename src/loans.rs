@@ -619,8 +619,6 @@ impl<'a> Loans<'a> {
             DropAt::Tail => "at the end of the block",
             DropAt::Cond => "after the condition",
             DropAt::Guard => "after the guard",
-            DropAt::IfLet => "at the end of the `if let`",
-            DropAt::Else => "before the `else`",
         };
         let (msg, help) = match path.root {
             Root::Local(id) if self.f.locals[id].name == "lent$" => {

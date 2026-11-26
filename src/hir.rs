@@ -943,12 +943,6 @@ pub struct Arm {
     /// What the arm drops of a temporary it matched (milestone A, plan
     /// §27.3.5): the parts no binding took, at the arm's end.
     pub rest: Plan,
-    /// The `else` arm of an `if let` (milestone A, Rust 2024's rescope,
-    /// the core review's T1): the scrutinee's temporaries, and what the
-    /// arm leaves of a matched temporary, are dropped before its body.
-    /// The `match` is then a temporary scope of its own, which the other
-    /// arm ends at its end.
-    pub iflet_else: bool,
 }
 
 #[derive(Clone, Debug)]

@@ -12393,18 +12393,24 @@ other recorded program's IR is unchanged; new entries for the new tests.
 **The comparison** (the tools review's 3,270 builds: every program of
 main, 654, with each file's flags, for x86_64-linux, klausscpu-linux and
 klausscpu-none, and checked for x86 and bare metal; main's klc, A's at
-10edfa8 and this one; ~/.cache/kl-autodrop-tmp/cmp/): **none refused**;
-the 530 builds main refuses (hardware programs for x86, the `--lib`
-ones, fail examples) are refused with main's message; 2,364 have main's
-IR and diagnostics, 361 A's (the drops A8 listed); IR changed from A's in
-15 builds of three programs only: tests/run/unsafe_list and the guide's
-chapter 6 L869 (five builds each: the raw store's drop gone, M1), and the
-guide's chapter 7 L340 (five builds: T1 moves the location of the
-`if let`'s no-`else` drop of a matched temporary's remainder to the `if
-let`, a `.loc` constant; the code is the same).
+10edfa8 and this one; ~/.cache/kl-autodrop-tmp/cmp/), rerun on the merged
+head (A17, with the tools review's fixes and T1 declined): **none
+refused**; the 530 builds main refuses are refused with main's message.
+IR: 2,399 builds have main's, 331 A's (the drops §27.18 lists), and 10
+neither: tests/run/unsafe_list and the guide's chapter 6 L869 (five
+builds each), whose raw store no longer drops (M1), and whose other
+drops are A's. Diagnostics: A's in every build; main's except 55
+builds of 11 programs with A's warnings (§27.18): the all-zero warning
+(traits_drop, traits_review_a_clone_drop, _nested_drop, _zero_padding,
+traits_tour, tests/debug/traits_review_d), D23's warning gone
+(generics_drop, the guide's chapter 10 L355), and the escape warning on
+main's versions of checked_free_middle, methods_receiver_forms and
+tests/checked/paths. (Before
+the merge, with T1's rescope, the guide's chapter 7 L340 differed from
+A's by the location of one drop; it is A's again.)
 
-**Tests.** `cargo test` 6012/6012 and 129 unit tests, debug and release
-(A15); editors/vscode-test 62 + 13 + 53, as before;
+**Tests.** `cargo test` 6012/6012 and 131 unit tests, debug and release
+(A17, merged); editors/vscode-test 62 + 13 + 53;
 the new run tests run on x86 (-O0, -O2, `-g`, checked), klausscpu-linux
 (built) and bare metal on klausscc (autodrop_list_long on x86 only).
 ### 27.20 The review's fixes: tools and docs

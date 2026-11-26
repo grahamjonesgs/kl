@@ -1964,10 +1964,6 @@ struct FnLower<'a, 'm> {
     scrut_local: Option<usize>,
     /// An arm's binding takes the whole matched value (`taken`).
     taken_whole: bool,
-    /// The frame of the `if let` being lowered (milestone A, Rust 2024's
-    /// rescope, the core review's T1): its scrutinee's temporaries, run at
-    /// the end of its block and before its `else`.
-    iflet_frame: Option<usize>,
     /// In a checked build, each automatically dropped local of a type with
     /// a `Drop`: its live flag's slot (AD31).
     live: std::collections::HashMap<usize, String>,
@@ -2009,7 +2005,6 @@ impl<'a, 'm> FnLower<'a, 'm> {
             scrut_addr: None,
             scrut_local: None,
             taken_whole: false,
-            iflet_frame: None,
             live: std::collections::HashMap::new(),
             handler: None,
             scopes: Vec::new(),
@@ -4864,25 +4859,6 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// `match`: the arms are tested in order, each a chain of compares
     /// (LLVM turns it into a switch).
     fn match_expr(&mut self, scrut: &'a hir::Expr, arms: &'a [hir::Arm], ty: &Type, span: Span) -> Val {
-        // An `if let` is a temporary scope of its own (milestone A, the
-        // core review's T1): each arm runs it, the frame then goes.
-        if arms.iter().any(|a| a.iflet_else) {
-            self.frames.push(LFrame { items: Vec::new(), temp: true });
-            let kf = self.frames.len() - 1;
-            let saved = self.iflet_frame.replace(kf);
-            let v = self.match_scrut(scrut, arms, ty, span);
-            self.iflet_frame = saved;
-            self.frames.truncate(kf);
-            return v;
-        }
-        let saved = self.iflet_frame.take();
-        let v = self.match_scrut(scrut, arms, ty, span);
-        self.iflet_frame = saved;
-        v
-    }
-
-    /// `match_expr`, for any `match`.
-    fn match_scrut(&mut self, scrut: &'a hir::Expr, arms: &'a [hir::Arm], ty: &Type, span: Span) -> Val {
         let has_value = !matches!(ty, Type::Unit | Type::Never);
         let slot = if has_value { Some(self.alloca(ty, "matchv")) } else { None };
         // An arm that takes the whole value from a place, written back
@@ -5052,7 +5028,6 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.set_live(id, false);
             }
         }
-        let iflet = self.iflet_frame;
         self.frames.push(LFrame { items: Vec::new(), temp: false });
         if !arm.rest.is_none() && crate::types::owns(sty, &self.m.prog.defs()) {
             let addr = match v {
@@ -5066,18 +5041,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::None => None,
             };
             if let Some(addr) = addr {
-                if arm.iflet_else {
-                    // Before the `else` (Rust 2024).
-                    let at = arm.body.span;
-                    self.dropping("what a `match` arm leaves of a temporary", |me| me.drop_plan(&arm.rest, sty, &addr, at));
-                } else {
-                    let k = self.frames.len() - 1;
-                    self.frames[k].items.push(LItem::Rest { plan: &arm.rest, ty: sty.clone(), addr, span: end });
-                }
+                let k = self.frames.len() - 1;
+                self.frames[k].items.push(LItem::Rest { plan: &arm.rest, ty: sty.clone(), addr, span: end });
             }
-        }
-        if let (Some(kf), true) = (iflet, arm.iflet_else) {
-            self.run_frame_at(kf, Some(arm.body.span));
         }
         for sd in &arm.drops {
             self.set_live(sd.local, true);
@@ -5091,24 +5057,6 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
         self.pop_frame(Some(end));
         self.pop_frame(Some(end));
-        if let (Some(kf), false) = (iflet, arm.iflet_else) {
-            self.run_frame_at(kf, Some(end));
-        }
-    }
-
-    /// The items of frame `k` alone, at its own end (an `if let`'s, T1),
-    /// at `span` for the debugger.
-    fn run_frame_at(&mut self, k: usize, span: Option<Span>) {
-        if self.terminated || !self.has_code(k, None) {
-            return;
-        }
-        let saved = self.dbg.clone();
-        if let Some(span) = span {
-            self.set_loc(span);
-        }
-        let list: Vec<LItem<'a>> = self.frames[k].items.iter().rev().cloned().collect();
-        self.run_items(list, None);
-        self.dbg = saved;
     }
 
     /// An i1 that is true when the (refutable) pattern matches `tag`, the

@@ -1,9 +1,10 @@
-// Milestone A (AD5), the core review's T1: an `if let` is a temporary
-// scope of its own, as in Rust 2024: its scrutinee's temporaries are
-// dropped at the end of its block, or before its `else` block. A `match`
-// keeps its scrutinee's to the end of the statement; a `while let` drops
-// them at the end of each pass. The output is rustc's for the Rust twin
-// of this program (edition 2024).
+// Milestone A (AD5): an `if let`'s scrutinee's temporaries live to the
+// end of its statement, as a `match`'s do (Rust 2021's order). Rust 2024
+// drops them before the `else` block and at the end of the then block,
+// which refuses programs main accepts (a then value viewing one): the
+// core review's T1, declined (decided by Claude, for Graham to review).
+// A `while let` drops them at the end of each pass; a block's last
+// expression drops its own before the block's locals (Rust 2024's).
 
 #[allow(all_zero_drop)]
 struct D {
@@ -50,7 +51,18 @@ fn tail_match(k: i64) -> i64 {
     }
 }
 
+fn first(s: str) -> Option<str> {
+    var n = 0;
+    while n < s.len && s[n] != ' ' {
+        n += 1;
+    }
+    Some(s[..n])
+}
+
 fn main() {
+    // The then value views the scrutinee's temporary: it lives to the
+    // statement's end.
+    print(if let Some(w) = first(format("a b")) { w } else { "" }, "\n");
     print("iflet\n");
     if let Some(n) = d(1).find() {
         let a = d(2);
@@ -89,13 +101,14 @@ fn main() {
     print("end\n");
 }
 
+// out: a
 // out: iflet
 // out: then 1
 // out: drop 2
 // out: drop 1
-// out: drop -3
 // out: else
 // out: drop 4
+// out: drop -3
 // out: match stmt
 // out: arm 5
 // out: drop 6
