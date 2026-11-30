@@ -126,7 +126,8 @@ fn instance_order_and_symbols() {
     let text = "fn id<T>(x: T) -> T { x }\nstruct P<T> { v: T }\nimpl<T> P<T> { fn get<U: Copy>(self, u: U) -> U { u } }\nfn main() { let a = id(1); let b = id(true); let c = id(2); let p = P { v: 1 }; print(a, b, c, p.get(1.5), \"\\n\"); }\n";
     let f = compile(text);
     let prog = f.prog.as_ref().unwrap_or_else(|| panic!("{}", f.diags.render_all(&f.src)));
-    let syms: Vec<&str> = prog.funcs.iter().filter_map(|g| g.sym.as_ref().map(|s| s.0.as_str())).collect();
+    // (Not klc's libraries' `impl`s: milestone I's num.TryFromIntError.)
+    let syms: Vec<&str> = prog.funcs.iter().filter_map(|g| g.sym.as_ref().map(|s| s.0.as_str())).filter(|s| !s.contains("num.")).collect();
     assert_eq!(syms, ["\"kl::id<i64>\"", "\"kl::id<bool>\"", "\"kl::P<i64>.get<f64>\""]);
     let none = |_: &std::path::Path| None;
     let files = Files { library: &crate::driver::library, read: &none, context: &[] };

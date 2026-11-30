@@ -34,6 +34,11 @@ impl FnChecker<'_> {
                 if t.prelude() {
                     return !self.g.mods.hides_prelude(m, t.name());
                 }
+                // The prelude's conversions (milestone I), unless a name of
+                // the module's hides them.
+                if self.g.traits.lang.is_conversion(*t) {
+                    return !self.g.mods.hides_prelude(m, crate::modules::shown_key(&d.name).as_ref());
+                }
                 d.module == m || (d.public && uses.contains(&d.module))
             })
             .collect()
@@ -46,20 +51,113 @@ impl FnChecker<'_> {
         ops::satisfies(t, tr, &self.g.defs(), self.g.os_module().is_some())
     }
 
-    /// The methods named `m` of the traits `traits` that type `st` has.
+    /// The methods named `m` of the traits `traits` that type `st` has:
+    /// first through the program's implementations and bounds; only when
+    /// none has it, through klc's built-in implementations of I's traits
+    /// (milestone I, plan §28.3.9, ID13: a program's own trait keeps its
+    /// calls).
     fn candidates(&self, st: &Type, m: &str, traits: &[TraitId]) -> Vec<(TraitId, usize)> {
-        let mut out = Vec::new();
-        for &t in traits {
-            let Some(mi) = self.g.traits.defs[t.0].methods.iter().position(|x| x.name == m) else { continue };
-            let has = match st {
+        for builtin in [false, true] {
+            let mut out = Vec::new();
+            for &t in traits {
+                let Some(mi) = self.g.traits.defs[t.0].methods.iter().position(|x| x.name == m) else { continue };
+                if builtin && !self.g.traits.lang.is_lang(t) {
+                    continue;
+                }
+                if self.has_trait(st, t, builtin) {
+                    out.push((t, mi));
+                }
+            }
+            if !out.is_empty() {
+                return out;
+            }
+        }
+        Vec::new()
+    }
+
+    /// Does type `st` have trait `t` for some arguments (milestone I): a
+    /// trait without parameters as W decides (not one of I's built-in
+    /// implementations); a generic one (or one of I's) by a bound, a
+    /// `where` assumption or a written `impl`, and with `builtin` by klc's
+    /// built-in implementations and rules too.
+    pub(super) fn has_trait(&self, st: &Type, t: TraitId, builtin: bool) -> bool {
+        let d = self.g.defs();
+        let l = &self.g.traits.lang;
+        let lang = l.is_lang(t);
+        if !self.g.traits.defs[t.0].generic() && !lang {
+            return match st {
                 Type::Param(p) => self.g.params[*p].bounds.has(t),
                 _ => self.trait_why(st, t).is_ok(),
             };
-            if has {
-                out.push((t, mi));
+        }
+        if let Type::Param(p) = st
+            && self.g.params[*p].insts.iter().any(|i| i.trait_ == t)
+        {
+            return true;
+        }
+        if self.g.traits.assumptions.iter().any(|(ty, i)| ty == st && i.trait_ == t) {
+            return true;
+        }
+        if !matches!(st, Type::Param(_))
+            && let Some(h) = crate::types::head_of(st, &d)
+            && !crate::gtraits::impls_of(t, h, &d).is_empty()
+        {
+            return true;
+        }
+        if !builtin {
+            return false;
+        }
+        // The rules (plan §28.4): every type converts from and into.
+        if l.into == Some(t) || l.try_into == Some(t) || l.from == Some(t) {
+            return true;
+        }
+        if matches!(st, Type::Param(_)) {
+            return false;
+        }
+        if self.g.traits.defs[t.0].generic() {
+            !crate::gtraits::builtin_candidates(st, t, &d).is_empty()
+        } else {
+            crate::gtraits::builtin_holds(st, &crate::types::TraitInst::bare(t), &d)
+        }
+    }
+
+    /// What a call of generic trait `t`'s function on `Self` = `st` knows
+    /// of the trait's arguments (milestone I, plan §28.3.4): the
+    /// arguments of `st`'s bounds, assumptions, `impl`s and built-in
+    /// implementations of `t`.
+    pub(super) fn trait_hint_for(&self, t: TraitId, st: &Type) -> Option<generic::TraitHint> {
+        let td = &self.g.traits.defs[t.0];
+        if !td.generic() || st.is_flexible() {
+            return None;
+        }
+        let d = self.g.defs();
+        let mut cands: Vec<Vec<Type>> = Vec::new();
+        let mut add = |c: Vec<Type>| {
+            if !cands.contains(&c) {
+                cands.push(c);
+            }
+        };
+        match st {
+            Type::Param(p) => self.g.params[*p].insts.iter().filter(|i| i.trait_ == t).for_each(|i| add(i.args.clone())),
+            _ => {
+                if let Some(h) = crate::types::head_of(st, &d) {
+                    for i in crate::gtraits::impls_of(t, h, &d) {
+                        let map = crate::gtraits::impl_map(i, st, &d);
+                        add(self.g.traits.impls[i].trait_args.iter().map(|a| crate::types::subst(a, &map, d)).collect());
+                    }
+                }
+                for c in crate::gtraits::builtin_candidates(st, t, &d) {
+                    add(vec![c]);
+                }
             }
         }
-        out
+        self.g.traits.assumptions.iter().filter(|(ty, i)| ty == st && i.trait_ == t).for_each(|(_, i)| add(i.args.clone()));
+        if cands.is_empty() {
+            return None;
+        }
+        let shown = self.show(st).to_string();
+        let blanks = vec!["_"; td.params.len()].join(", ");
+        Some(generic::TraitHint { params: td.params.clone(), cands, what: format!("`impl {}<{blanks}> for {shown}`", self.g.trait_name(t)), self_shown: shown })
     }
 
     /// The traits a type parameter's bounds bring (with their supertraits).
@@ -249,26 +347,43 @@ impl FnChecker<'_> {
         };
         let (params, ret, names) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone());
         let gens = sig.generics.clone();
+        // (After `Self`, a generic trait's parameters: milestone I.)
+        let k = sig.impl_generics;
         let mut known: Vec<Option<Type>> = vec![None; gens.len()];
         known[0] = Some(st.clone());
         if let Some(ts) = own {
-            if ts.len() != gens.len() - 1 {
-                self.diags.push(Diag::error(span, format!("`{shown}` takes {} type argument{} of its own, but {} {} given", gens.len() - 1, if gens.len() == 2 { "" } else { "s" }, ts.len(), if ts.len() == 1 { "was" } else { "were" })));
+            if ts.len() != gens.len() - k {
+                let n = gens.len() - k;
+                self.diags.push(Diag::error(span, format!("`{shown}` takes {n} type argument{} of its own, but {} {} given", if n == 1 { "" } else { "s" }, ts.len(), if ts.len() == 1 { "was" } else { "were" })));
                 return check_rest(self);
             }
             for (i, x) in ts.into_iter().enumerate() {
-                known[1 + i] = Some(x);
+                known[k + i] = Some(x);
             }
+        }
+        // `x.into()` with nothing to say what it converts to (plan §28.3.4).
+        let l = self.g.traits.lang.clone();
+        if (l.into == Some(t) || l.try_into == Some(t)) && known[1].is_none() && expected.is_none_or(|e| e.is_flexible()) {
+            let (m, x) = if l.into == Some(t) { ("into", "from") } else { ("try_into", "try_from") };
+            let recv = self.g.text_of(bspan).unwrap_or_else(|| "x".into());
+            self.diags.push(
+                Diag::error(span, format!("can't infer what `{recv}.{m}()` converts to: nothing here says which type"))
+                    .help(format!("give it a type (`let y: T = {recv}.{m}();`) or call `T.{x}({recv})`")),
+            );
+            return check_rest(self);
         }
         let want = self.subst_known(&params[0], &gens, &known);
         let (temp, recv) = self.trait_receiver(b, bspan, kind, &want, level, &shown);
         let what = format!("the method `{shown}`");
-        let Some((targs, rest)) = self.generic_args(fid, &params[1..], &ret, args, known, expected, &what, Some((&shown, &names[1..])), span) else {
+        self.trait_hint = self.trait_hint_for(t, &st);
+        let r = self.generic_args(fid, &params[1..], &ret, args, known, expected, &what, Some((&shown, &names[1..])), span);
+        self.trait_hint = None;
+        let Some((targs, rest)) = r else {
             return err_expr(span);
         };
         let ret = self.subst_all(&ret, &gens, &targs);
         self.call_edges(fid, &targs, span);
-        self.trait_edges(t, &targs[0], span);
+        self.trait_edges(t, Some(mi), &targs[0], span);
         crate::ide::inst(name.span, &gens, &targs);
         let mut vals = vec![recv];
         vals.extend(rest);
@@ -372,6 +487,12 @@ impl FnChecker<'_> {
     /// `Trait.m(args)` (plan §25.2): the trait's method or associated
     /// function, `Self` inferred from the arguments or the type expected.
     pub(super) fn trait_path_call(&mut self, t: TraitId, name: &ast::Ident, args: &[ast::Expr], expected: Option<&Type>, span: Span) -> hir::Expr {
+        self.trait_path_call_with(t, None, name, args, expected, span)
+    }
+
+    /// `Trait.m(args)`, or with the trait's arguments written,
+    /// `From.<u16>.from(x)` (milestone I, ID35: all of them).
+    pub(super) fn trait_path_call_with(&mut self, t: TraitId, targs_written: Option<Vec<Type>>, name: &ast::Ident, args: &[ast::Expr], expected: Option<&Type>, span: Span) -> hir::Expr {
         let tname = self.g.trait_name(t);
         let Some(mi) = self.trait_method_named(t, name, span) else {
             for a in args {
@@ -390,6 +511,25 @@ impl FnChecker<'_> {
         let sig = &self.g.funcs[fid];
         let (params, ret, names, n) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len());
         let shown = format!("{tname}.{}", name.name);
+        let mut known: Vec<Option<Type>> = vec![None; n];
+        if let Some(ts) = targs_written {
+            let np = self.g.traits.defs[t.0].params.len();
+            if ts.len() != np {
+                let d = if np == 0 {
+                    Diag::error(span, format!("`{tname}` takes no type arguments")).help(format!("write `{tname}.{}(...)`", name.name))
+                } else {
+                    Diag::error(span, format!("`{tname}` takes {np} type argument{}, but {} {} given", if np == 1 { "" } else { "s" }, ts.len(), if ts.len() == 1 { "was" } else { "were" })).note(None, "all of them are given, or none (then they are inferred)")
+                };
+                self.diags.push(d);
+                for a in args {
+                    self.expr(a, None);
+                }
+                return err_expr(span);
+            }
+            for (i, x) in ts.into_iter().enumerate() {
+                known[1 + i] = Some(x);
+            }
+        }
         // `Self` from nothing (plan §25.2): the result's type must say it.
         let sp = self.g.traits.defs[t.0].self_param;
         let d = self.g.defs();
@@ -408,7 +548,10 @@ impl FnChecker<'_> {
             }
             return err_expr(span);
         }
-        let Some((targs, vals)) = self.generic_args(fid, &params, &ret, args, vec![None; n], expected, &format!("`{shown}`"), Some((&shown, &names)), span) else {
+        self.lazy_hint = Some(t);
+        let r = self.generic_args(fid, &params, &ret, args, known, expected, &format!("`{shown}`"), Some((&shown, &names)), span);
+        self.lazy_hint = None;
+        let Some((targs, vals)) = r else {
             crate::ide::use_(name.span, crate::ide::Def::Func(fid));
             return err_expr(span);
         };
@@ -418,7 +561,7 @@ impl FnChecker<'_> {
         let gens = self.g.funcs[fid].generics.clone();
         let ret = self.subst_all(&ret, &gens, &targs);
         self.call_edges(fid, &targs, span);
-        self.trait_edges(t, &targs[0], span);
+        self.trait_edges(t, Some(mi), &targs[0], span);
         crate::ide::inst(name.span, &gens, &targs);
         hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span }
     }
@@ -473,13 +616,16 @@ impl FnChecker<'_> {
         let shown = format!("{}.{}", self.show(st), name.name);
         let mut known = vec![None; n];
         known[0] = Some(st.clone());
-        let Some((targs, vals)) = self.generic_args(fid, &params, &ret, args, known, expected, &format!("`{shown}`"), Some((&shown, &names)), span) else {
+        self.trait_hint = self.trait_hint_for(t, st);
+        let r = self.generic_args(fid, &params, &ret, args, known, expected, &format!("`{shown}`"), Some((&shown, &names)), span);
+        self.trait_hint = None;
+        let Some((targs, vals)) = r else {
             return Some(err_expr(span));
         };
         let gens = self.g.funcs[fid].generics.clone();
         let ret = self.subst_all(&ret, &gens, &targs);
         self.call_edges(fid, &targs, span);
-        self.trait_edges(t, &targs[0], span);
+        self.trait_edges(t, Some(mi), &targs[0], span);
         crate::ide::inst(name.span, &gens, &targs);
         Some(hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span })
     }
@@ -741,7 +887,7 @@ impl FnChecker<'_> {
         let gens = self.g.funcs[fid].generics.clone();
         let ret = self.subst_all(&ret, &gens, &targs);
         self.call_edges(fid, &targs, span);
-        self.trait_edges(t, &targs[0], span);
+        self.trait_edges(t, Some(mi), &targs[0], span);
         crate::ide::inst(name.span, &gens, &targs);
         Some(hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span })
     }
@@ -766,7 +912,7 @@ impl FnChecker<'_> {
             && let Some(s) = ts.first()
         {
             let s = s.clone();
-            self.trait_edges(t, &s, span);
+            self.trait_edges(t, Some(mi), &s, span);
         }
         v
     }
@@ -800,44 +946,62 @@ impl FnChecker<'_> {
     /// arguments (growing where an argument isn't a bare parameter); on a
     /// bare parameter `U`, non-growing edges from `U` to the provided
     /// bodies' `Self` and to every `impl`'s parameters.
-    pub(super) fn trait_edges(&mut self, t: TraitId, st: &Type, span: Span) {
-        let edges = trait_edges_of(self.g, t, st, span, self.g.trait_name(t));
+    pub(super) fn trait_edges(&mut self, t: TraitId, mi: Option<usize>, st: &Type, span: Span) {
+        let edges = trait_edges_of(self.g, t, mi, st, span, self.g.trait_name(t));
         self.g.expansion_edges.borrow_mut().extend(edges);
     }
 }
 
-/// `FnChecker::trait_edges`'s edges for a call of trait `t`'s method on
-/// `Self` = `st` at `span` (said as `what`).
-fn trait_edges_of(g: &Globals, t: TraitId, st: &Type, span: Span, what: String) -> Vec<crate::names::Edge> {
+/// `FnChecker::trait_edges`'s edges for a call of trait `t`'s method `mi`
+/// on `Self` = `st` at `span` (said as `what`). Milestone I (plan
+/// §28.3.8, the review's B1): a call of a known method gets the edge to
+/// the provided bodies' `Self` only when that method has a provided body
+/// the call may reach (on a bare parameter, or a head whose `impl`
+/// doesn't write it); the edges from a bare parameter to every `impl`'s
+/// parameters are undecided, and no refused cycle needs them. (An
+/// operation, `mi` None, keeps W's edges.)
+fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: Span, what: String) -> Vec<crate::names::Edge> {
     let d = g.defs();
     let mut edges = Vec::new();
+    let provided = mi.is_none_or(|m| g.traits.defs[t.0].methods.get(m).is_some_and(|x| x.provided));
     match st {
         Type::Param(u) => {
             let sp = g.traits.defs[t.0].self_param;
-            edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone() });
+            if provided {
+                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone(), undecided: false });
+            }
             for im in g.traits.impls.iter().filter(|im| im.trait_ == t) {
                 for &q in &im.params {
-                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone() });
+                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some() });
                 }
             }
         }
         _ => {
-            if let Some(im) = g.traits.impl_for(t, st, &d) {
+            let h = crate::types::head_of(st, &d);
+            let impls: Vec<usize> = h.map(|h| crate::gtraits::impls_of(t, h, &d)).unwrap_or_default();
+            let mut writes = false;
+            for i in impls {
+                let im = &g.traits.impls[i];
+                if mi.is_some_and(|m| im.methods.get(m).copied().flatten().is_some()) {
+                    writes = true;
+                }
                 let args = crate::names::head_args(st, &d);
                 for (q, a) in im.params.iter().zip(&args) {
                     let mut ps = Vec::new();
                     super::generic::params_of(a, &d, &mut ps);
                     for p in ps {
-                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone() });
+                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false });
                     }
                 }
             }
             // A provided body's `Self`, from the parameters `st` holds.
-            let sp = g.traits.defs[t.0].self_param;
-            let mut ps = Vec::new();
-            super::generic::params_of(st, &d, &mut ps);
-            for p in ps {
-                edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone() });
+            if provided && !writes {
+                let sp = g.traits.defs[t.0].self_param;
+                let mut ps = Vec::new();
+                super::generic::params_of(st, &d, &mut ps);
+                for p in ps {
+                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone(), undecided: false });
+                }
             }
         }
     }
@@ -855,7 +1019,7 @@ fn trait_edges_of(g: &Globals, t: TraitId, st: &Type, span: Span, what: String) 
 pub(super) fn operation_edges(g: &Globals, funcs: &[(usize, hir::Func)]) {
     use crate::ast::BinOp;
     let d = g.defs();
-    let written = |t: TraitId| g.traits.impls.iter().any(|im| im.trait_ == t && !im.derived);
+    let written = |t: TraitId| g.traits.impls.iter().any(|im| im.trait_ == t && !im.derived && !im.library);
     let mut edges = Vec::new();
     for (_, f) in funcs {
         crate::own::walk_block(&f.body, &mut |e| {
@@ -915,11 +1079,11 @@ pub(super) fn operation_edges(g: &Globals, funcs: &[(usize, hir::Func)]) {
                     let user = crate::types::user_impl_of(&x, t, &d).filter(|&i| !g.traits.impls[i].derived);
                     match &x {
                         Type::Param(_) => {
-                            edges.extend(trait_edges_of(g, t, &x, e.span, w.to_string()));
+                            edges.extend(trait_edges_of(g, t, None, &x, e.span, w.to_string()));
                             continue;
                         }
                         Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if user.is_some() => {
-                            edges.extend(trait_edges_of(g, t, &x, e.span, w.to_string()));
+                            edges.extend(trait_edges_of(g, t, None, &x, e.span, w.to_string()));
                             if t != TraitId::Drop {
                                 continue;
                             }
@@ -1275,5 +1439,374 @@ impl FnChecker<'_> {
         let td = &self.g.traits.defs[t.0];
         let f = prefer.iter().find_map(|m| im.methods.get(td.methods.iter().position(|x| x.name == *m)?).copied().flatten());
         Some((i, f))
+    }
+}
+
+impl FnChecker<'_> {
+    /// The struct or enum `base` names as the `Self` of a constant (not a
+    /// generic one named bare).
+    pub(super) fn const_owner_type(&mut self, base: &ast::Expr) -> Option<Type> {
+        let (is_enum, id) = self.lookup_type_name(base)?;
+        let o = if is_enum { Owner::Enum(id) } else { Owner::Struct(id) };
+        match self.assoc_self(o, base) {
+            Assoc::Type(t) => Some(t),
+            _ => None,
+        }
+    }
+
+    /// The type an expression names through associated types (milestone
+    /// I): `T`, `Self`, `Fixed`, `I.Item`, `I.Item.Output`. None when it
+    /// doesn't name one (quietly).
+    pub(super) fn type_path_expr(&mut self, e: &ast::Expr) -> Option<Type> {
+        match &e.kind {
+            A::Name(_) => {
+                if let Some(t) = self.self_type_expr(e) {
+                    return Some(t);
+                }
+                self.const_owner_type(e)
+            }
+            A::Field(b, n) => {
+                let t = self.type_path_expr(b)?;
+                let mut quiet = Diags::default();
+                let r = self.g.project_named(&t, &n.name, n.span, &mut quiet);
+                if quiet.has_errors() || r.contains_error() {
+                    return None;
+                }
+                crate::ide::use_(n.span, crate::ide::Def::Builtin("associated type"));
+                Some(r)
+            }
+            _ => None,
+        }
+    }
+
+    /// The traits giving `st` an associated constant `name` (milestone
+    /// I): a type parameter's bounds; another type's `impl`s of the
+    /// traits the file sees. Each with its instance and the constant's
+    /// index.
+    fn const_cands(&self, st: &Type, name: &str, at: Span) -> Vec<(crate::types::TraitInst, usize)> {
+        let d = self.g.defs();
+        let mut out: Vec<(crate::types::TraitInst, usize)> = Vec::new();
+        let add = |i: crate::types::TraitInst, k: usize, out: &mut Vec<(crate::types::TraitInst, usize)>| {
+            let bare = crate::types::TraitInst { bindings: Vec::new(), ..i };
+            if !out.iter().any(|(x, _)| *x == bare) {
+                out.push((bare, k));
+            }
+        };
+        match st {
+            Type::Param(p) => {
+                for i in &self.g.params[*p].insts {
+                    if let Some(k) = self.g.traits.defs[i.trait_.0].consts.iter().position(|c| c.name == name) {
+                        add(i.clone(), k, &mut out);
+                    }
+                }
+            }
+            _ => {
+                let visible = self.traits_visible(at);
+                let Some(h) = crate::types::head_of(st, &d) else { return out };
+                for t in visible {
+                    let Some(k) = self.g.traits.defs[t.0].consts.iter().position(|c| c.name == name) else { continue };
+                    for i in crate::gtraits::impls_of(t, h, &d) {
+                        let map = crate::gtraits::impl_map(i, st, &d);
+                        let inst = crate::types::TraitInst { trait_: t, args: self.g.traits.impls[i].trait_args.iter().map(|a| crate::types::subst(a, &map, d)).collect(), bindings: Vec::new() };
+                        add(inst, k, &mut out);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// `T.NAME` where `T`'s bounds (or `impl`s) give it the constant
+    /// `NAME` (milestone I, plan §28.2): `H::AssocConst`, worked out per
+    /// instance. None if none gives it one.
+    pub(super) fn assoc_const(&mut self, st: &Type, field: &ast::Ident, span: Span) -> Option<hir::Expr> {
+        let cands = self.const_cands(st, &field.name, field.span);
+        match cands.len() {
+            0 => None,
+            1 => {
+                let (inst, k) = cands.into_iter().next().unwrap();
+                Some(self.assoc_const_of(st, &inst, k, field.span, span))
+            }
+            _ => {
+                let shown = self.show(st).to_string();
+                let names: Vec<String> = cands.iter().map(|(i, _)| self.g.inst_text(i, st)).collect();
+                let forms: Vec<String> = names.iter().map(|n| format!("`<{shown} as {n}>.{}`", field.name)).collect();
+                let mut d = Diag::error(field.span, format!("`{shown}.{}` could be {}: say which", field.name, names.iter().map(|n| format!("`{n}`'s")).collect::<Vec<_>>().join(" or "))).help(format!("write {}", forms.join(" or ")));
+                for n in &names {
+                    d = d.fix(format!("write `<{shown} as {n}>.{}`", field.name), vec![(span, format!("<{shown} as {n}>.{}", field.name))]);
+                }
+                self.diags.push(d);
+                Some(err_expr(span))
+            }
+        }
+    }
+
+    /// The constant `k` of trait instance `inst` for `Self` = `st`.
+    fn assoc_const_of(&mut self, st: &Type, inst: &crate::types::TraitInst, k: usize, name_span: Span, span: Span) -> hir::Expr {
+        let td = &self.g.traits.defs[inst.trait_.0];
+        let c = &td.consts[k];
+        let map = crate::gtraits::trait_map(inst, st, &self.g.defs());
+        let ty = crate::types::subst(&c.ty, &map, self.g.defs());
+        // For the editor: the `impl`'s constant where the type is known,
+        // else the trait's.
+        let _ = name_span;
+        let mut targs = vec![st.clone()];
+        targs.extend(inst.args.iter().cloned());
+        hir::Expr { kind: H::AssocConst(inst.trait_, targs, k), ty, span }
+    }
+
+    /// `<T as Trait<A>>` and its names (milestone I): the type, the trait
+    /// instance (checked: `T` has it), and the type the names before the
+    /// last reach through associated types (with the instance the last
+    /// one is looked up in: the trait's own when there is one name).
+    fn qualified_parts(&mut self, t: &ast::TypeExpr, b: &ast::BoundRef, names: &[ast::Ident], span: Span) -> Option<(Type, crate::types::TraitInst, Type)> {
+        let ty = self.resolve_type(t);
+        if ty.contains_error() {
+            return None;
+        }
+        let sc = crate::names::Scope { params: &self.tparams.clone(), self_ty: self.self_ty.as_ref(), behind_ptr: false };
+        let (inst, _) = self.g.resolve_bound(b, &ty, sc, self.diags)?;
+        crate::ide::use_(b.name.span, crate::ide::Def::Trait(inst.trait_));
+        let os = self.g.os_module().is_some();
+        if let Err(w) = crate::gtraits::satisfies_inst(&ty, &inst, &self.g.defs(), os) {
+            let shown = self.show(&ty).to_string();
+            let it = self.g.inst_text(&inst, &ty);
+            let mut d = Diag::error(span, format!("`{shown}` isn't `{it}`"));
+            let text = self.why_text(&w, &ty, inst.trait_);
+            if !text.is_empty() {
+                d = d.note(None, text);
+            }
+            self.diags.push(d);
+            return None;
+        }
+        if names.len() == 1 {
+            return Some((ty.clone(), inst, ty));
+        }
+        // The associated types before the last name.
+        let first = &names[0];
+        let Some((decl, a)) = crate::gtraits::assoc_named(&inst, &first.name, &ty, &self.g.defs()) else {
+            self.diags.push(Diag::error(first.span, format!("trait `{}` has no associated type `{}`", self.g.trait_name(inst.trait_), first.name)));
+            return None;
+        };
+        let mut cur = crate::gtraits::project(&ty, &decl, a, self.g.defs()).unwrap_or(Type::Error);
+        for n in &names[1..names.len() - 1] {
+            if cur.contains_error() {
+                return None;
+            }
+            cur = self.g.project_named(&cur, &n.name, n.span, self.diags);
+        }
+        if cur.contains_error() {
+            return None;
+        }
+        Some((ty, inst, cur))
+    }
+
+    /// `<T as Trait>.A.C.f.g` where the names after the associated types
+    /// and the constant `C` are fields (or a method): the expression with
+    /// them as field accesses of `<T as Trait>.A.C`. None when every name
+    /// is an associated type but the last.
+    fn qualified_split(&mut self, t: &ast::TypeExpr, b: &ast::BoundRef, names: &[ast::Ident]) -> Option<ast::Expr> {
+        if names.len() < 2 {
+            return None;
+        }
+        // How many names are associated types, quietly.
+        let ty = {
+            let mut quiet = Diags::default();
+            let sc = crate::names::Scope { params: &self.tparams.clone(), self_ty: self.self_ty.as_ref(), behind_ptr: false };
+            self.g.resolve_in(t, sc, &mut quiet)
+        };
+        if ty.contains_error() {
+            return None;
+        }
+        let mut quiet = Diags::default();
+        let sc = crate::names::Scope { params: &self.tparams.clone(), self_ty: self.self_ty.as_ref(), behind_ptr: false };
+        let (inst, _) = self.g.resolve_bound(b, &ty, sc, &mut quiet)?;
+        let mut k = 0;
+        let mut cur = ty.clone();
+        if let Some((decl, a)) = crate::gtraits::assoc_named(&inst, &names[0].name, &ty, &self.g.defs()) {
+            cur = crate::gtraits::project(&ty, &decl, a, self.g.defs()).unwrap_or(Type::Error);
+            k = 1;
+            while k < names.len() - 1 {
+                let mut q = Diags::default();
+                let next = self.g.project_named(&cur, &names[k].name, names[k].span, &mut q);
+                if q.has_errors() {
+                    break;
+                }
+                cur = next;
+                k += 1;
+            }
+        }
+        let _ = cur;
+        // names[k] is the constant (or function); the rest are fields.
+        if k + 1 >= names.len() {
+            return None;
+        }
+        let head_span = Span { lo: names[0].span.lo, hi: names[k].span.hi };
+        let mut e = ast::Expr { kind: A::Qualified(Box::new(t.clone()), Box::new(b.clone()), names[..=k].to_vec()), span: head_span };
+        for n in &names[k + 1..] {
+            let span = e.span.to(n.span);
+            e = ast::Expr { kind: A::Field(Box::new(e), n.clone()), span };
+        }
+        Some(e)
+    }
+
+    /// `<T as Trait>.NAME` as a value (milestone I): an associated constant
+    /// or function of the trait for `T`; with more names, a constant of the
+    /// type they reach (`<I as Iterator>.Item.ZERO`).
+    pub(super) fn qualified_value(&mut self, t: &ast::TypeExpr, b: &ast::BoundRef, names: &[ast::Ident], expected: Option<&Type>, span: Span) -> hir::Expr {
+        // `<P as Bounded>.MIN.x`: after the constant, fields.
+        if let Some(e) = self.qualified_split(t, b, names) {
+            return self.expr(&e, expected);
+        }
+        let Some((ty, inst, cur)) = self.qualified_parts(t, b, names, span) else { return err_expr(span) };
+        let last = names.last().unwrap();
+        if names.len() > 1 {
+            return match self.assoc_const(&cur, last, span) {
+                Some(x) => x,
+                None => {
+                    self.diags.push(Diag::error(last.span, format!("`{}` has no associated constant `{}` here", self.show(&cur), last.name)));
+                    err_expr(span)
+                }
+            };
+        }
+        let td = &self.g.traits.defs[inst.trait_.0];
+        if let Some(k) = td.consts.iter().position(|c| c.name == last.name) {
+            return self.assoc_const_of(&ty, &inst, k, last.span, span);
+        }
+        let Some(mi) = td.methods.iter().position(|m| m.name == last.name) else {
+            let tn = self.g.trait_name(inst.trait_);
+            self.diags.push(Diag::error(last.span, format!("trait `{tn}` has no constant or function `{}`", last.name)));
+            return err_expr(span);
+        };
+        let fid = td.methods[mi].func;
+        let n = self.g.funcs[fid].generics.len();
+        let mut known: Vec<Option<Type>> = vec![None; n];
+        known[0] = Some(ty.clone());
+        for (i, a) in inst.args.iter().enumerate() {
+            known[1 + i] = Some(a.clone());
+        }
+        crate::ide::use_(last.span, crate::ide::Def::Func(fid));
+        let v = self.generic_fn_value_known(fid, known, expected, span);
+        if let H::FuncRef(_, ts) = &v.kind
+            && let Some(s) = ts.first()
+        {
+            let s = s.clone();
+            self.trait_edges(inst.trait_, Some(mi), &s, span);
+        }
+        v
+    }
+
+    /// `<T as Trait<A>>.f(args)` (milestone I): the trait's function for
+    /// `T`, its arguments known.
+    pub(super) fn qualified_call(&mut self, t: &ast::TypeExpr, b: &ast::BoundRef, names: &[ast::Ident], args: &[ast::Expr], expected: Option<&Type>, span: Span) -> hir::Expr {
+        // `<P as Bounded>.MIN.f(...)`: a method of the constant.
+        if let Some(callee) = self.qualified_split(t, b, names) {
+            let call = ast::Expr { kind: A::Call(Box::new(callee), args.to_vec()), span };
+            return self.expr(&call, expected);
+        }
+        let check_rest = |c: &mut Self| {
+            for a in args {
+                c.expr(a, None);
+            }
+            err_expr(span)
+        };
+        let Some((ty, inst, cur)) = self.qualified_parts(t, b, names, span) else { return check_rest(self) };
+        let last = names.last().unwrap();
+        if names.len() > 1 {
+            return match self.type_trait_call(&cur, last, args, expected, span) {
+                Some(x) => x,
+                None => {
+                    self.diags.push(Diag::error(last.span, format!("`{}` has no function `{}` here", self.show(&cur), last.name)));
+                    check_rest(self)
+                }
+            };
+        }
+        let td = &self.g.traits.defs[inst.trait_.0];
+        let Some(mi) = td.methods.iter().position(|m| m.name == last.name) else {
+            let tn = self.g.trait_name(inst.trait_);
+            self.diags.push(Diag::error(last.span, format!("trait `{tn}` has no function `{}`", last.name)));
+            return check_rest(self);
+        };
+        let fid = td.methods[mi].func;
+        let sig = &self.g.funcs[fid];
+        let (params, ret, pnames, n) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len());
+        let mut known: Vec<Option<Type>> = vec![None; n];
+        known[0] = Some(ty.clone());
+        for (i, a) in inst.args.iter().enumerate() {
+            known[1 + i] = Some(a.clone());
+        }
+        let shown = format!("<{} as {}>.{}", self.show(&ty), self.g.inst_text(&inst, &ty), last.name);
+        crate::ide::use_(last.span, crate::ide::Def::Func(self.resolved_fn(inst.trait_, mi, &ty)));
+        let Some((targs, vals)) = self.generic_args(fid, &params, &ret, args, known, expected, &format!("`{shown}`"), Some((&shown, &pnames)), span) else {
+            return err_expr(span);
+        };
+        let gens = self.g.funcs[fid].generics.clone();
+        let ret = self.subst_all(&ret, &gens, &targs);
+        self.call_edges(fid, &targs, span);
+        self.trait_edges(inst.trait_, Some(mi), &targs[0], span);
+        crate::ide::inst(last.span, &gens, &targs);
+        hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span }
+    }
+}
+
+impl FnChecker<'_> {
+    /// `Type.NAME` naming an inherent constant of the struct or enum
+    /// `Type` (milestone I, plan §28.2, ID3): the constant, as its key
+    /// (`Type::NAME`) names it; None when it isn't one.
+    pub(super) fn inherent_const(&mut self, base: &ast::Expr, field: &ast::Ident, expected: Option<&Type>, span: Span) -> Option<hir::Expr> {
+        let tkey = match self.lookup_type_name(base)? {
+            (true, id) => self.g.enums[id].name.clone(),
+            (false, id) => self.g.structs[id].name.clone(),
+        };
+        let key = format!("{tkey}::{}", field.name);
+        let &k = self.g.global_ids.get(&key)?;
+        let sig = &self.g.globals[k];
+        // Another module's private constant.
+        if !sig.decl.public && self.g.mods.at(sig.span.lo) != self.g.mods.at(span.lo) {
+            let (tn, at) = (crate::modules::shown_key(&tkey).into_owned(), sig.span);
+            self.diags.push(Diag::error(field.span, format!("the constant `{tn}.{}` is private to its module", field.name)).note(Some(at), "it is declared here, without `pub`"));
+            return Some(err_expr(span));
+        }
+        crate::ide::use_(field.span, crate::ide::Def::Global(k));
+        let e = ast::Expr { kind: A::Name(key), span };
+        Some(self.expr(&e, expected))
+    }
+}
+
+impl FnChecker<'_> {
+    /// Is `x`, an associated constant's value (named `name`), a constant
+    /// expression (milestone I, plan §28.2, ID44): literals, `let`
+    /// constants, other associated constants, arithmetic and casts of
+    /// klc's numbers, and struct, tuple, array and variant literals of
+    /// them; no call (a user operator is one). Reported if not.
+    pub(super) fn const_value_ok(&mut self, x: &hir::Expr, name: &str) -> bool {
+        let mut bad: Option<(Span, String)> = None;
+        crate::own::walk_expr(x, &mut |e| {
+            if bad.is_some() {
+                return;
+            }
+            let why = match &e.kind {
+                H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::AssocConst(..) | H::LayoutOf(..) => None,
+                H::Unary(..) | H::Binary(..) | H::Cast(_) | H::StructLit(_) | H::ArrayLit(_) | H::ArrayRepeat(..) | H::Variant(..) | H::Field(..) => None,
+                H::Global(k) if !self.g.globals[*k].mutable => None,
+                H::Global(k) => Some(format!("`{}` is a `var`", self.g.globals[*k].name)),
+                H::Call(f, ts, _) => Some(match crate::types::trait_method_of(*f, &self.g.defs()) {
+                    Some((t, _)) => format!("a constant can't call {}'s `{}`: write its value", ts.first().map_or("a type".to_string(), |s| format!("`{}`", self.show(s))), self.g.trait_name(t)),
+                    None => format!("a constant can't call `{}`: write its value", crate::names::shown(&self.g.funcs.get(*f).map_or(String::new(), |s| s.key.clone()))),
+                }),
+                H::FuncRef(..) => None,
+                _ => Some("this isn't a constant expression".to_string()),
+            };
+            if let Some(w) = why {
+                bad = Some((e.span, w));
+            }
+        }, &mut |_| {});
+        match bad {
+            Some((span, why)) => {
+                self.diags.push(Diag::error(span, format!("`{name}` must be a constant: {why}")).note(None, "an associated constant's value is a constant expression, as a top-level `let`'s: literals, constants, arithmetic on klc's numbers, and struct, tuple and array literals of them"));
+                false
+            }
+            None => true,
+        }
     }
 }

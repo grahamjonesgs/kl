@@ -43,6 +43,12 @@ pub enum Why {
     /// A type with its own `PartialEq` but no `impl Eq` (milestone W): its
     /// `Eq` is its promise.
     UserEq,
+    /// A binding unmet (milestone I, plan §28.3.1): the associated type's
+    /// name, what the type gives, what was wanted.
+    Binding(String, Type, Type),
+    /// A type parameter without a bound with arguments (milestone I): the
+    /// parameter and the instance it lacks.
+    BoundInst(ParamId, crate::types::TraitInst),
 }
 
 /// Do the type `t`'s arguments meet the bounds of the `impl` `idx` of its
@@ -66,11 +72,21 @@ pub fn impl_holds(idx: usize, t: &Type, d: &Defs, os: bool) -> Result<(), Why> {
         return Ok(());
     }
     let args = crate::names::head_args(t, d);
+    let map: Vec<(ParamId, Type)> = im.params.iter().copied().zip(args.iter().cloned()).collect();
     for (q, a) in im.params.iter().zip(&args) {
-        for b in d.params[*q].written.iter().copied() {
-            if satisfies(a, b, d, os).is_err() {
-                return Err(Why::ImplBound(idx, *q, b));
+        for b in &d.params[*q].written_insts {
+            // (A bound with arguments, milestone I: they may name the
+            // `impl`'s parameters.)
+            let r = if b.args.is_empty() && b.bindings.is_empty() { satisfies(a, b.trait_, d, os) } else { crate::gtraits::satisfies_inst(a, &b.subst(&map, *d), d, os) };
+            if r.is_err() {
+                return Err(Why::ImplBound(idx, *q, b.trait_));
             }
+        }
+    }
+    // Its `where` assumptions on other types (milestone I).
+    for (ty, inst) in &im.wheres {
+        if crate::gtraits::satisfies_inst(&crate::types::subst(ty, &map, *d), &inst.subst(&map, *d), d, os).is_err() {
+            return Err(Why::NoImpl);
         }
     }
     Ok(())
@@ -488,6 +504,10 @@ pub fn satisfies(t: &Type, b: Bound, d: &Defs, os: bool) -> Result<(), Why> {
 /// (milestone W): an `impl` for its head (whose bounds its arguments must
 /// meet).
 pub fn implements(t: &Type, b: Bound, d: &Defs) -> Result<(), Why> {
+    // A generic trait or one of I's (milestone I): through its instances.
+    if d.traits.defs.get(b.0).is_some_and(|td| td.generic()) || d.traits.lang.is_lang(b) {
+        return Err(Why::NoImpl);
+    }
     let idx = crate::types::head_of(t, d).and_then(|h| d.traits.table.get(&(b, h)).copied());
     match idx {
         Some(i) => impl_holds(i, t, d, false),

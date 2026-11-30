@@ -773,6 +773,10 @@ fn main() {
     Builtin { group: "bounds", id: "bound.Ord", names: &["Ord"], sig: "T: Ord", doc: "`PartialOrd`, and the order is total: no f64 (NaN isn't ordered against anything). Adds no operation; sorting asks for it. Implies `Eq` and `PartialOrd`.\n\nExamples: `i64`, `u8`, `bool`, `String`, `[4]u8` have it; `f64`, `[2]f64` don't." },
     Builtin { group: "bounds", id: "bound.Debug", names: &["Debug"], sig: "T: Debug", doc: "A `T` printed inside another value: `print(Some(x))`, a struct holding a `T`, `assert_eq`'s values, the `Err(e)` that `unwrap` prints. Every type has it (Kl prints any value).\n\nExamples: `i64`, `String`, `Option<String>`, `[dyn]i64` have it." },
     Builtin { group: "bounds", id: "bound.Display", names: &["Display"], sig: "T: Display", doc: "A `T` printed at the top: `print(x)`, `os.eprint(x)`, `format(x)`, `append(&s, x)` to a String. Every type has it (Kl prints any value; Rust's `Option` and structs have no `Display`).\n\nExamples: `i64`, `String`, `Option<i64>` have it." },
+    Builtin { group: "bounds", id: "bound.From", names: &["From"], sig: "impl From<S> for T { fn from(value: S) -> T { ... } }", doc: "A conversion that can't fail (milestone I): `T.from(x)`, and `x.into()` where a `T` is expected. Every type converts from itself; klc's number types convert from the narrower ones, Rust's lossless list: `u8` to `u16`, `u32`, `u64`, `i16`, `i32`, `i64`, `f64`; `u16` to `u32`, `u64`, `i32`, `i64`, `f64`; `u32` to `u64`, `i64`, `f64`; `i8` to `i16`, `i32`, `i64`, `f64`; `i16` to `i32`, `i64`, `f64`; `i32` to `i64`, `f64`; `bool` to every integer type and `f64`. A program's type gives itself conversions with `impl From<S> for T`, and `?` converts an error with it.\n\nExamples: `i64.from(b)` for a `u8` `b`; `let x: f64 = n.into();` for an `i32` `n`." },
+    Builtin { group: "bounds", id: "bound.Into", names: &["Into"], sig: "S: Into<T>", doc: "`x.into()`: `T.from(x)`, the target from the type expected. klc gives every type `Into<T>` exactly when `T: From` of it, so a program implements `From`, never `Into` (an `impl Into` is refused, with the fix that turns it round). A bound `S: Into<i64>` accepts every type `i64` converts from." },
+    Builtin { group: "bounds", id: "bound.TryFrom", names: &["TryFrom"], sig: "impl TryFrom<S> for T { type Error = E; fn try_from(value: S) -> Result<T, E> { ... } }", doc: "A conversion that may fail (milestone I): `T.try_from(x)` is `Ok` when `x` fits, an `Err` when it doesn't. klc implements it between every two integer types (the same type included), with `num.TryFromIntError` as the error: `u8.try_from(300)` is an `Err`, `u8.try_from(200)` is `Ok(200)`." },
+    Builtin { group: "bounds", id: "bound.TryInto", names: &["TryInto"], sig: "S: TryInto<T>", doc: "`x.try_into()`: `T.try_from(x)`, as `Into` is `From`'s; its `Error` is `T`'s. `let b: u8 = n.try_into()?;` converts and returns the error." },
     Builtin { group: "bounds", id: "bound.Drop", names: &["Drop"], sig: "impl Drop for T { fn drop(var self) { ... } }", doc: "Cleanup that runs when a value is dropped, before what it owns is freed: for what Kl's ownership doesn't see (memory behind a raw pointer, C's memory, a count kept elsewhere). It runs at every drop: at the end of the value's scope (or a `return`, `break` or `continue` leaving it), when an assignment replaces the value, and at `drop(x)`. Never on a value whose bytes are all zero (what `take` and `alloc` leave), never at `free` (shallow) or `forget`. A type with a `Drop` is move-only (never `Copy`). Not a bound: every type can be given to `drop`." },
     Builtin { group: "bounds", id: "fn.drop", names: &["drop"], sig: "drop(x: T)", doc: "Moves `x` in and frees everything it owns, deep, now rather than where its scope ends (where an owner is dropped by itself): each part's `Drop` first (unless its bytes are all zero), then its fields, elements and payloads in order, a String's, `[dyn]` array's or box's memory freed; nothing through a view or a raw pointer. For every type; of one that owns nothing and has no `Drop`, a warning (it does nothing). A program's own `drop` (a function, an import, a local) hides it." },
     Builtin { group: "bounds", id: "fn.forget", names: &["forget"], sig: "forget(x: T)", doc: "Moves `x` in and does nothing with it (Rust's `mem::forget`): it is never dropped, so its `Drop` doesn't run and what it owns isn't freed. For memory something else still uses (a raw pointer kept by C or by a structure of raw pointers). Of a view or a raw pointer, an error; of a type that owns nothing and has no `Drop`, a warning (it does nothing). A program's own `forget` hides it." },
@@ -822,7 +826,7 @@ pub struct PreludeMethod {
 pub fn prelude_trait(name: &str) -> Option<(String, Vec<PreludeMethod>)> {
     let lines: Vec<&str> = crate::driver::PRELUDE_KL.lines().collect();
     let start = lines.iter().position(|l| {
-        l.strip_prefix("pub trait ").and_then(|r| r.strip_prefix(name)).is_some_and(|r| r.starts_with([' ', ':', '{']))
+        l.strip_prefix("pub trait ").and_then(|r| r.strip_prefix(name)).is_some_and(|r| r.starts_with([' ', ':', '{', '<']))
     })?;
     let head = lines[start].trim_end();
     if head.ends_with("{}") {
@@ -836,6 +840,10 @@ pub fn prelude_trait(name: &str) -> Option<(String, Vec<PreludeMethod>)> {
         let l = lines[k];
         if let Some(d) = l.trim_start().strip_prefix("///") {
             doc.push(d.strip_prefix(' ').unwrap_or(d));
+        } else if l.starts_with("    type ") || l.starts_with("    let ") {
+            // An associated type or constant (milestone I).
+            decl.push_str(&format!("{}\n", l.trim_end()));
+            doc.clear();
         } else if let Some(sig) = l.strip_prefix("    fn ") {
             let sig = format!("fn {sig}");
             let provided = sig.trim_end().ends_with('{');

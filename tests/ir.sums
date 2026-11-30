@@ -454,6 +454,9 @@ d703466291318330 x86_64-linux tests/run/globals.kl
 b4ce9860c617c9d0 x86_64-linux tests/run/growth.kl
 4cb1e70d495487da klausscpu-linux tests/run/growth.kl
 d67958e9df71fa82 klausscpu-none tests/run/growth.kl
+499ca78ea51fe86f x86_64-linux tests/run/gtraits_shadow/main.kl
+719e7a1fca2dec1d klausscpu-linux tests/run/gtraits_shadow/main.kl
+84253696b7ee35ff klausscpu-none tests/run/gtraits_shadow/main.kl
 913ab0eeb62caffc x86_64-linux tests/run/handler_struct.kl
 f81dc5cd180d175a klausscpu-linux tests/run/handler_struct.kl
 a8303d90986280be klausscpu-none tests/run/handler_struct.kl

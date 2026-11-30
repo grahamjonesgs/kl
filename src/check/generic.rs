@@ -12,6 +12,28 @@ use crate::types::{Bound, ParamId, ParamOf};
 /// Type arguments being found: one per parameter of the callee.
 pub(super) type TArgs = Vec<Option<Type>>;
 
+/// What a call of a generic trait's function knows of the trait's
+/// arguments before its own arguments are checked (milestone I, plan
+/// §28.3.4): the `impl`s (or bounds) `Self` has, by their arguments, so
+/// that an integer literal takes Rust's choice among their types, and the
+/// one candidate fitting what is known fills the rest.
+#[derive(Clone)]
+pub(super) struct TraitHint {
+    /// The trait's parameters (in the callee's generics).
+    pub params: Vec<ParamId>,
+    /// Each candidate's arguments, for those parameters.
+    pub cands: Vec<Vec<Type>>,
+    /// "`impl From<_> for Fixed`", for the error when they can't be told
+    /// apart.
+    pub what: String,
+    /// `Self`, as shown.
+    pub self_shown: String,
+}
+
+/// A trait hint to be made once `Self` (the callee's first parameter) is
+/// known from the expected type (`let c: Fx = Conv.conv(5)`): the trait.
+pub(super) type LazyHint = crate::types::TraitId;
+
 impl FnChecker<'_> {
     /// `t` with the parameters of `gens` whose type is known substituted.
     pub(super) fn subst_known(&self, t: &Type, gens: &[ParamId], map: &TArgs) -> Type {
@@ -263,6 +285,9 @@ impl FnChecker<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn infer(&mut self, gens: &[ParamId], params: &[Type], ret: &Type, args: &[ast::Expr], known: TArgs, expected: Option<&Type>, what: &str, span: Span) -> Option<(Vec<Type>, Vec<hir::Expr>)> {
         let mut map = known;
+        // A generic trait's candidates (milestone I): this call's only.
+        let mut hint = self.trait_hint.take();
+        let lazy = self.lazy_hint.take();
         // Each argument's rank (plan §23.2): 0, it has a type of its own;
         // 1, a literal's, unless its context says otherwise; 2, none
         // (`None`, `Stack.new()`, a bare generic function). The arguments
@@ -284,7 +309,40 @@ impl FnChecker<'_> {
             {
                 self.unify(ret, e, gens, &mut map);
             }
+            // `Self` known from the expected type: the trait's candidates.
+            if pass == 1
+                && hint.is_none()
+                && let (Some(t), Some(Some(st))) = (lazy, map.first())
+            {
+                hint = self.trait_hint_for(t, st);
+            }
             for (i, a) in args.iter().enumerate().filter(|(i, _)| rank[*i] == pass) {
+                // An integer literal for a trait's parameter still open
+                // (plan §28.3.4, the review's m2): the one integer type
+                // among the candidates', else `i32` if one is, as Rust.
+                if let (Some(h), Type::Param(p)) = (&hint, &params[i])
+                    && let Some(j) = h.params.iter().position(|q| q == p)
+                    && let Some(gi) = gens.iter().position(|g| g == p)
+                    && map[gi].is_none()
+                    && literal_value(a).is_some()
+                {
+                    let mut ints: Vec<Type> = Vec::new();
+                    for c in &h.cands {
+                        if let Some(t) = c.get(j).filter(|t| t.is_int())
+                            && !ints.contains(t)
+                        {
+                            ints.push(t.clone());
+                        }
+                    }
+                    let pick = match ints.len() {
+                        1 => Some(ints[0].clone()),
+                        _ if ints.contains(&Type::Int(IntTy::I32)) => Some(Type::Int(IntTy::I32)),
+                        _ => None,
+                    };
+                    if let Some(t) = pick {
+                        map[gi] = Some(t);
+                    }
+                }
                 let x = if self.unknown_in(&params[i], gens, &map) {
                     self.expr(a, None)
                 } else {
@@ -312,6 +370,38 @@ impl FnChecker<'_> {
                 {
                     let msg = format!("mismatched types: expected {}, found {}", self.show(&params[i]), self.show(&x.ty));
                     self.diags.push(Diag::error(args[i].span, msg));
+                    return None;
+                }
+            }
+        }
+        // The trait's arguments still open (plan §28.3.4 rule 2): the one
+        // candidate that fits what is known fills them; several, or none,
+        // can't be told apart (rule 3).
+        if let Some(h) = &hint {
+            let open: Vec<usize> = h.params.iter().filter_map(|p| gens.iter().position(|g| g == p)).filter(|&gi| map[gi].is_none()).collect();
+            if !open.is_empty() {
+                let fits: Vec<&Vec<Type>> = h
+                    .cands
+                    .iter()
+                    .filter(|c| h.params.iter().enumerate().all(|(j, p)| gens.iter().position(|g| g == p).is_none_or(|gi| map[gi].as_ref().is_none_or(|k| c.get(j) == Some(k)))))
+                    .collect();
+                if fits.len() == 1 {
+                    let c = fits[0].clone();
+                    for (j, p) in h.params.iter().enumerate() {
+                        if let Some(gi) = gens.iter().position(|g| g == p)
+                            && map[gi].is_none()
+                        {
+                            map[gi] = c.get(j).cloned();
+                        }
+                    }
+                } else if fits.len() > 1 {
+                    let list: Vec<String> = fits.iter().map(|c| format!("`{}`", c.iter().map(|t| self.show(t).to_string()).collect::<Vec<_>>().join(", "))).collect();
+                    let open_args: Vec<String> = args.iter().filter(|a| context_rank(a) == 0).filter_map(|a| self.g.text_of(a.span)).map(|t| format!("`{t}`")).collect();
+                    let doesnt = if open_args.is_empty() { "nothing here decides".to_string() } else { format!("{}'s type doesn't decide", open_args.join(" and ")) };
+                    self.diags.push(
+                        Diag::error(span, format!("can't tell which {} this is: `{}` has it for {}, and {doesnt}", h.what, h.self_shown, list.join(" and ")))
+                            .help("give the argument a type, or write the trait's arguments: `Trait.<A>.f(x)`"),
+                    );
                     return None;
                 }
             }
@@ -379,10 +469,85 @@ impl FnChecker<'_> {
         let gens = self.g.funcs[fid].generics.clone();
         let name = crate::names::shown(&self.g.funcs[fid].key);
         let mut ok = true;
+        // (Bounds with arguments may name the other parameters: milestone I.)
+        let map: Vec<(ParamId, Type)> = gens.iter().copied().zip(targs.iter().cloned()).collect();
         for (p, t) in gens.iter().zip(targs) {
-            ok &= self.arg_bounds(*p, t, &name, span);
+            ok &= self.arg_bounds_in(*p, t, &name, &map, span);
+        }
+        // Its `where` assumptions on other types (milestone I, plan §28.2).
+        if ok {
+            let os = self.g.os_module().is_some();
+            for (ty, inst) in self.g.funcs[fid].wheres.clone() {
+                let ty = crate::types::subst(&ty, &map, self.g.defs());
+                let inst = inst.subst(&map, self.g.defs());
+                if let Err(w) = crate::gtraits::satisfies_inst(&ty, &inst, &self.g.defs(), os) {
+                    let shown = self.show(&ty).to_string();
+                    let it = self.g.inst_text(&inst, &ty);
+                    let mut d = Diag::error(span, format!("`{shown}` isn't `{it}`, which `{name}` needs (its `where`)"));
+                    let text = self.why_text(&w, &ty, inst.trait_);
+                    if !text.is_empty() {
+                        d = d.note(None, text);
+                    }
+                    self.diags.push(d);
+                    return false;
+                }
+            }
         }
         ok
+    }
+
+    /// `arg_bounds` with the call's substitution `map` for the bounds'
+    /// arguments (milestone I).
+    pub(super) fn arg_bounds_in(&mut self, p: ParamId, t: &Type, who: &str, map: &[(ParamId, Type)], span: Span) -> bool {
+        let insts = self.g.params[p].written_insts.clone();
+        if insts.iter().all(|i| i.args.is_empty() && i.bindings.is_empty() && !self.g.traits.defs.get(i.trait_.0).is_some_and(|td| td.generic())) {
+            return self.arg_bounds(p, t, who, span);
+        }
+        let os = self.g.os_module().is_some();
+        let pn = self.g.params[p].name.clone();
+        for i in insts {
+            let inst = i.subst(map, self.g.defs());
+            let Err(w) = crate::gtraits::satisfies_inst(t, &inst, &self.g.defs(), os) else { continue };
+            let shown = self.show(t).to_string();
+            let it = self.g.inst_text(&inst, t);
+            let mut d = match &w {
+                Why::Binding(n, got, want) => Diag::error(span, format!("`{shown}.{n}` is `{}`, but `{who}` needs `{n} = {}`", self.show(got), self.show(want))),
+                _ => Diag::error(span, format!("`{shown}` isn't `{it}`, which `{who}` needs of `{pn}`")),
+            };
+            d = d.note(Some(self.g.params[p].decl), "the bound is here");
+            d = match &w {
+                Why::Bound(q, qb) => {
+                    let (help, fix) = self.bound_fix(*q, *qb);
+                    d.help(help.clone()).fix(help, fix)
+                }
+                Why::BoundInst(q, bi) => {
+                    let (help, fix) = self.bound_fix_inst(*q, bi);
+                    d.help(help.clone()).fix(help, fix)
+                }
+                Why::Binding(..) => d,
+                w => {
+                    let text = self.why_text(w, t, inst.trait_);
+                    if text.is_empty() { d } else { d.note(None, text) }
+                }
+            };
+            self.diags.push(d);
+            return false;
+        }
+        true
+    }
+
+    /// The quick fix adding the bound instance `bi` to parameter `p`
+    /// (milestone I): where it is declared, or a `where` predicate for a
+    /// projection parameter.
+    pub(super) fn bound_fix_inst(&self, p: ParamId, bi: &crate::types::TraitInst) -> (String, Vec<(Span, String)>) {
+        let pd = &self.g.params[p];
+        let text = self.g.inst_text(bi, &Type::Param(p));
+        if matches!(pd.of, ParamOf::Projection(_)) {
+            return (format!("add `where {}: {text}`", pd.name), Vec::new());
+        }
+        let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
+        let edit = if pd.written.is_empty() { format!(": {text}") } else { format!(" + {text}") };
+        (format!("add the bound: `{}: {text}`", pd.name), vec![(at, edit)])
     }
 
     /// Does the type argument `t` of parameter `p` have `p`'s bounds (`who`
@@ -448,6 +613,9 @@ impl FnChecker<'_> {
             Why::NoImpl => format!("{} has no `impl {}`", crate::names::a_code(&shown), self.g.trait_name(b)),
             Why::UserEq => format!("{shown} has its own `PartialEq`, so it is `Eq` only by `impl Eq for {shown} {{}}`, the program's promise"),
             Why::ImplBound(i, q, qb) => self.impl_bound_text(*i, *q, *qb, t),
+            // Milestone I.
+            Why::Binding(n, got, want) => format!("its `{n}` is `{}`, not `{}`", self.show(got), self.show(want)),
+            Why::BoundInst(..) => String::new(),
         }
     }
 
@@ -490,6 +658,10 @@ impl FnChecker<'_> {
                 let _ = names;
                 format!("impl<{}> {} for {}", list.join(", "), self.g.trait_name(im.trait_), self.show(&im.ty))
             }
+            // Milestone I: a trait's parameter takes no bound; a projection's
+            // is a `where` predicate (`where_fix`).
+            ParamOf::TraitParam(t) => format!("trait {}", self.g.trait_name(t)),
+            ParamOf::Projection(_) => format!("where {}: {bn}", pd.name),
         };
         (format!("add the bound: `{head}`"), vec![(at, edit)])
     }
@@ -569,7 +741,7 @@ impl FnChecker<'_> {
             let mut ps = Vec::new();
             params_of(a, &d, &mut ps);
             for p in ps {
-                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone() });
+                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false });
             }
         }
     }
@@ -744,7 +916,8 @@ pub(super) fn expansion(g: &Globals, diags: &mut Diags) {
             if x == to {
                 return true;
             }
-            for e in edges.iter().filter(|e| e.from == x) {
+            // (Undecided edges, milestone I: never part of a refused cycle.)
+            for e in edges.iter().filter(|e| e.from == x && !e.undecided) {
                 if !seen.contains(&e.to) {
                     seen.push(e.to);
                     stack.push(e.to);
@@ -755,7 +928,7 @@ pub(super) fn expansion(g: &Globals, diags: &mut Diags) {
     };
     let mut reported: Vec<Span> = Vec::new();
     for e in edges.iter() {
-        if !e.growing || reported.contains(&e.span) || !reaches(e.to, e.from) {
+        if !e.growing || e.undecided || reported.contains(&e.span) || !reaches(e.to, e.from) {
             continue;
         }
         reported.push(e.span);

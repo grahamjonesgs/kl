@@ -1,0 +1,58 @@
+// Milestone I: the forms of generic traits Kl refuses, each with what to
+// write (plan §28.2).
+
+trait Bounded<T: Copy> {
+    fn get(self) -> T;
+}
+
+trait Defaulted {
+    type Item = u8;
+}
+
+trait Generic {
+    type Item<T>;
+}
+
+trait Konst {
+    const N: i64;
+}
+
+trait Ordered where Self: Copy {
+    fn f(self);
+}
+
+struct Pair<T> where T: Copy {
+    a: T,
+}
+
+trait It {
+    type Item;
+    fn next(var self) -> Option<Self.Item>;
+}
+
+fn bounded<I: It<Item: Ord>>(it: I) {}
+
+struct Fib { a: u64 }
+
+impl It<Item = u64> for Fib {
+    fn next(var self) -> Option<u64> {
+        None
+    }
+}
+
+fn defaults<T = i64>(x: T) {}
+
+fn main() {
+    if true { } < 3;
+}
+
+// error: gtraits_syntax.kl:4:16: error: a trait's type parameter takes no bounds: the function or `impl` that needs `T` bounded says so
+// error: gtraits_syntax.kl:9:15: error: an associated type has no default: every `impl` gives `Item` its value
+// error: gtraits_syntax.kl:13:14: error: an associated type takes no parameters
+// error: gtraits_syntax.kl:17:5: error: an associated constant is written `let NAME: T`, Kl's constant, not `const`
+// error: gtraits_syntax.kl:20:15: error: a trait has no `where` clause
+// error: gtraits_syntax.kl:24:16: error: a struct has no `where` clause
+// error: gtraits_syntax.kl:33:18: error: a bound can't bound an associated type inside its arguments (`Item: ...`)
+// error: gtraits_syntax.kl:37:9: error: an `impl` gives an associated type its value inside its braces, not in its header
+// error: gtraits_syntax.kl:43:15: error: Kl has no default type arguments: `T` is given at each use, or inferred
+// error: gtraits_syntax.kl:46:17: error: expected an expression, found `<`

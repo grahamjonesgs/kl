@@ -32,6 +32,10 @@ pub struct Edge {
     pub span: Span,
     pub what: String,
     pub arg: Type,
+    /// From a call on a bare type parameter to an `impl`'s parameter
+    /// (milestone I, plan §28.3.8): a cycle needing it isn't refused (U's
+    /// backstop at monomorphization stops one that is infinite).
+    pub undecided: bool,
 }
 
 /// The type parameters a type is resolved with (milestone U): those of
@@ -77,6 +81,10 @@ pub struct FnSig {
     /// A trait's method or a function of a trait's `impl` (milestone W;
     /// `method` is None for them).
     pub trait_fn: Option<TraitFn>,
+    /// Its `where` assumptions on types that aren't its parameters
+    /// (milestone I, `where i32: ops.Mul<T>`), and its `impl`'s: checked
+    /// at each call.
+    pub wheres: Vec<(Type, crate::types::TraitInst)>,
     /// A trait function's receiver (milestone W).
     pub recv: Option<ast::Recv>,
 }
@@ -238,6 +246,12 @@ pub struct Globals {
     /// The `impl`s missing required methods (reported by check.rs, which
     /// has the source text for the fix): the `impl`, the methods' indexes.
     pub missing: Vec<(usize, Vec<usize>)>,
+    /// The bounds with arguments or bindings, or of generic traits, of each
+    /// type parameter (milestone I): resolved in `traits::bound_instances`.
+    pub bound_refs: HashMap<ParamId, Vec<(crate::types::TraitId, ast::BoundRef)>>,
+    /// The associated constants' values as written (milestone I), by their
+    /// index in `Traits::values`: checked by check.rs.
+    pub const_exprs: Vec<ast::Expr>,
 }
 
 /// A list of names, shared (Globals::item_names).
@@ -398,6 +412,24 @@ impl Globals {
     pub fn resolve_in(&self, te: &TypeExpr, sc: Scope, diags: &mut Diags) -> Type {
         let sci = Scope { behind_ptr: false, ..sc };
         match &te.kind {
+            // `T.Item`, `Self.Item`, `Fib.Item`, `m.Type.Item` (milestone I,
+            // plan §28.2): a projection.
+            TypeExprKind::Name(n) if n.contains('.') && self.projection_base(n, te.span, sc).is_some() => {
+                let (base, rest) = self.projection_base(n, te.span, sc).unwrap();
+                let base_te = TypeExpr { kind: TypeExprKind::Name(base.clone()), span: Span { lo: te.span.lo, hi: te.span.lo + base.len() as u32 } };
+                let mut t = self.resolve_in(&base_te, sc, diags);
+                let mut at = base_te.span.hi;
+                for name in rest.split('.') {
+                    let span = Span { lo: at + 1, hi: at + 1 + name.len() as u32 };
+                    at = span.hi;
+                    if t.contains_error() {
+                        return Type::Error;
+                    }
+                    t = self.project_named(&t, name, span, diags);
+                }
+                t
+            }
+            TypeExprKind::Qualified(x, b, names) => self.resolve_qualified(x, b, names, te.span, sc, diags),
             TypeExprKind::Name(n) => {
                 if let Some(t) = IntTy::from_name(n) {
                     return Type::Int(t);
@@ -738,7 +770,7 @@ impl Globals {
                 let mut ps = Vec::new();
                 collect_params(a, &d, &mut ps);
                 for p in ps {
-                    self.expansion_edges.borrow_mut().push(Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: n.clone(), arg: a.clone() });
+                    self.expansion_edges.borrow_mut().push(Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: n.clone(), arg: a.clone(), undecided: false });
                 }
             }
         }
@@ -1208,6 +1240,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         impl_ids: HashMap::new(),
         asserted: Vec::new(),
         missing: Vec::new(),
+        bound_refs: HashMap::new(),
+        const_exprs: Vec::new(),
     };
     // Instances of generic types made before the templates' fields are
     // known get theirs after step 2b (milestone U).
@@ -1343,6 +1377,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 impl_generics: 0,
                 trait_fn: None,
                 recv: None,
+                wheres: Vec::new(),
             });
         }
     }
@@ -1602,6 +1637,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // 4t. The trait `impl`s' types (milestone W), which their functions'
     //     `Self` is.
     traits::impl_heads(&mut g, module, diags);
+    // 4t'. Milestone I: klc's traits by identity; the traits' parameters,
+    //      supertraits and associated items, the bounds with arguments,
+    //      `where`, the `impl`s' arguments and associated values.
+    g.traits.lang = traits::lang_traits(&g);
+    traits::bound_instances(&mut g, module, diags);
 
     // 4. Function signatures (of the functions step 1b registered).
     let mut later_one_input: Vec<(usize, Span, Vec<String>)> = Vec::new();
@@ -2082,6 +2122,49 @@ fn globals_names(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
     for item in &module.items {
         let Item::Global(v) = item else { continue };
         let n = &v.name.name;
+        // An inherent constant (milestone I, plan §28.2, ID3): of a struct
+        // or enum that isn't generic; not named like its functions or, on
+        // an enum, its variants.
+        if let (Some(owner), Some((okey, cname))) = (&v.owner, n.split_once("::")) {
+            let o = match (g.struct_ids.get(okey), g.enum_ids.get(okey)) {
+                (Some(&s), _) => Some(Owner::Struct(s)),
+                (_, Some(&e)) => Some(Owner::Enum(e)),
+                _ => None,
+            };
+            let Some(o) = o else {
+                // (The `impl`'s own error reports an unknown type.)
+                g.broken.push(n.clone());
+                continue;
+            };
+            let generic = match o {
+                Owner::Struct(s) => !g.structs[s].params.is_empty(),
+                Owner::Enum(e) => !g.enums[e].params.is_empty(),
+            };
+            let tn = g.owner_name(o).to_string();
+            let why = if generic {
+                Some(format!("`{tn}` is generic, and an inherent constant is one value for every instance: Kl has none for a generic type yet"))
+            } else if let Some(&f) = g.methods.get(&(o, cname.to_string())) {
+                let _ = f;
+                Some(format!("`{tn}` has a function `{cname}`: `{tn}.{cname}` must mean one thing"))
+            } else if let Owner::Enum(e) = o
+                && g.enums[e].variants.iter().any(|x| x.name == cname)
+            {
+                Some(format!("`{tn}.{cname}` is a variant of `{tn}`"))
+            } else if g.global_ids.contains_key(n) {
+                Some(format!("`{tn}` has a constant `{cname}` already"))
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                diags.push(Diag::error(v.name.span, format!("`{cname}` can't be a constant of `{tn}`: {why}")).note(Some(owner.span), "in this `impl`"));
+                g.broken.push(n.clone());
+                continue;
+            }
+            g.global_ids.insert(n.clone(), g.globals.len());
+            g.globals.push(GlobalSig { name: n.clone(), ty: None, mutable: false, shared: false, span: v.name.span, decl: v.clone(), attrs: crate::attrs::GlobalAttrs::default(), extern_: false });
+            g.consts.borrow_mut().push(ConstState::Todo);
+            continue;
+        }
         let clash = if BUILTIN_FUNCS.contains(&bare(n)) {
             Some(format!("`{}` is a built-in function", bare(n)))
         } else if is_builtin_type(bare(n)) {
@@ -2330,6 +2413,7 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         impl_generics,
         trait_fn: None,
         recv: md.recv.map(|(r, _)| r),
+        wheres: Vec::new(),
     });
 }
 
@@ -2401,23 +2485,32 @@ fn declare_params(g: &mut Globals, list: &[ast::GenericParam], of: ParamOf, no_b
                     .fix("remove the bounds", vec![(at, String::new())]),
             );
         } else {
+            let mut refs = Vec::new();
             for b in &gp.bounds {
                 // A bound is a trait the file sees (milestone W).
-                let Some(x) = g.trait_ref(b, "bound", diags) else { continue };
+                let Some(x) = g.trait_ref(&b.name, "bound", diags) else { continue };
                 if x == crate::types::TraitId::Drop {
                     diags.push(traits::drop_bound(b.span, "a bound"));
                     continue;
+                }
+                // (With arguments or bindings, milestone I: resolved once
+                // the types are known, `traits::bound_instances`.)
+                if !b.args.is_empty() || !b.bindings.is_empty() || g.traits.defs[x.0].generic() {
+                    refs.push((x, b.clone()));
                 }
                 if !written.contains(&x) {
                     written.push(x);
                 }
                 bounds = bounds.with_supers(x, &g.traits);
             }
+            if !refs.is_empty() {
+                g.bound_refs.insert(g.params.len(), refs);
+            }
         }
         out.push(g.params.len());
         // (A struct's bounds are refused, and removed by the fix.)
         let decl = if no_bounds.is_some() { gp.name.span } else { gp.span };
-        g.params.push(ParamDef { name: gp.name.name.clone(), written, bounds, span: gp.name.span, decl, of });
+        g.params.push(ParamDef::new(gp.name.name.clone(), written, bounds, gp.name.span, decl, of));
     }
     out
 }
@@ -2738,6 +2831,31 @@ pub fn length_names_param(at: Span) -> Diag {
         .help("use a `[dyn]T` (`alloc([]u8, size_of(T))` makes a `box []u8` of that length)")
 }
 
+/// Does the written type `t` hold a projection (milestone I)?
+pub fn expr_has_projection(t: &TypeExpr) -> bool {
+    match &t.kind {
+        TypeExprKind::Name(x) => x.contains('.'),
+        TypeExprKind::Qualified(..) => true,
+        TypeExprKind::Array(_, e) | TypeExprKind::Slice(e, _) | TypeExprKind::Ptr(e, _) | TypeExprKind::Box(e) | TypeExprKind::Dyn(e) => expr_has_projection(e),
+        TypeExprKind::Fn(ps, r) => ps.iter().any(expr_has_projection) || r.as_deref().is_some_and(expr_has_projection),
+        TypeExprKind::Generic(_, args) | TypeExprKind::Tuple(args) => args.iter().any(expr_has_projection),
+        TypeExprKind::Unit | TypeExprKind::Never => false,
+    }
+}
+
+/// Does the type `t` name `n` (a type parameter's name) anywhere (milestone
+/// I: a trait parameter's default naming a later one)?
+pub fn expr_type_names(t: &TypeExpr, n: &str) -> bool {
+    match &t.kind {
+        TypeExprKind::Name(x) => x == n || x.split('.').next() == Some(n),
+        TypeExprKind::Array(_, e) | TypeExprKind::Slice(e, _) | TypeExprKind::Ptr(e, _) | TypeExprKind::Box(e) | TypeExprKind::Dyn(e) => expr_type_names(e, n),
+        TypeExprKind::Fn(ps, r) => ps.iter().any(|p| expr_type_names(p, n)) || r.as_ref().is_some_and(|r| expr_type_names(r, n)),
+        TypeExprKind::Generic(_, args) | TypeExprKind::Tuple(args) => args.iter().any(|a| expr_type_names(a, n)),
+        TypeExprKind::Qualified(t, b, _) => expr_type_names(t, n) || b.args.iter().any(|a| expr_type_names(a, n)),
+        TypeExprKind::Unit | TypeExprKind::Never => false,
+    }
+}
+
 /// Does the expression `e` (an array's length) write one of the type
 /// names `names` (in `size_of(T)`, `align_of(T)`, `offset_of(T, f)`)?
 pub fn expr_names_type(e: &ast::Expr, names: &[&str]) -> bool {
@@ -2749,6 +2867,7 @@ pub fn expr_names_type(e: &ast::Expr, names: &[&str]) -> bool {
             TypeExprKind::Fn(ps, r) => ps.iter().any(|p| ty(p, names)) || r.as_ref().is_some_and(|r| ty(r, names)),
             TypeExprKind::Generic(_, args) | TypeExprKind::Tuple(args) => args.iter().any(|a| ty(a, names)),
             TypeExprKind::Unit | TypeExprKind::Never => false,
+            TypeExprKind::Qualified(t, b, _) => ty(t, names) || b.args.iter().any(|a| ty(a, names)),
         }
     }
     use ast::ExprKind as E;

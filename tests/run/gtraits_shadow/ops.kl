@@ -1,0 +1,4 @@
+// The program's own `ops`: `use ops;` names it, not klc's library.
+pub fn twice(x: i64) -> i64 {
+    x * 2
+}

@@ -1344,6 +1344,9 @@ fn param_owner(a: &Analysis, pd: &crate::types::ParamDef) -> String {
         // Milestone W.
         ParamOf::Trait(t) => format!("trait `{}`", ix.traits.name(t)),
         ParamOf::TraitImpl(i) => ix.traits.impls.get(i).map_or("an `impl`".into(), |im| format!("`impl {} for {}`", ix.traits.name(im.trait_), crate::types::type_name(&im.ty, ix.defs(), crate::types::Form::Shown))),
+        // Milestone I.
+        ParamOf::TraitParam(t) => format!("trait `{}`", ix.traits.name(t)),
+        ParamOf::Projection(p) => ix.params.get(p).map_or("an item".into(), |q| param_owner(a, q)),
     }
 }
 
@@ -1606,7 +1609,7 @@ fn written_generics(gs: &[ast::GenericParam]) -> String {
     if gs.is_empty() {
         return String::new();
     }
-    let each: Vec<String> = gs.iter().map(|g| if g.bounds.is_empty() { g.name.name.clone() } else { format!("{}: {}", g.name.name, g.bounds.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(" + ")) }).collect();
+    let each: Vec<String> = gs.iter().map(|g| if g.bounds.is_empty() { g.name.name.clone() } else { format!("{}: {}", g.name.name, g.bounds.iter().map(crate::parser::bound_text).collect::<Vec<_>>().join(" + ")) }).collect();
     format!("<{}>", each.join(", "))
 }
 
@@ -1676,13 +1679,13 @@ fn symbols(a: &Analysis) -> Json {
             // Milestone W: a trait with its methods; an `impl` with its.
             Item::Trait(t) if a.in_main(t.name.span.lo) => {
                 let ch: Vec<Json> = t.methods.iter().map(|m| method_symbol(a, m)).collect();
-                let supers: Vec<&str> = t.supers.iter().map(|x| x.name.as_str()).collect();
+                let supers: Vec<String> = t.supers.iter().map(crate::parser::bound_text).collect();
                 let detail = if supers.is_empty() { "trait".to_string() } else { format!("trait: {}", supers.join(" + ")) };
                 out.push(symbol(a, &t.name.name, detail, kind::SYM_INTERFACE, t.span, t.name.span, ch));
             }
             Item::Impl(i) if a.in_main(i.span.lo) => {
                 let ch: Vec<Json> = i.methods.iter().map(|m| method_symbol(a, m)).collect();
-                let name = format!("impl {} for {}", i.trait_.name, type_text(a, &i.head));
+                let name = format!("impl {} for {}", crate::parser::bound_text(&i.trait_), type_text(a, &i.head));
                 out.push(symbol(a, &name, written_generics(&i.generics), kind::SYM_CLASS, i.span, i.trait_.span, ch));
             }
             _ => {}

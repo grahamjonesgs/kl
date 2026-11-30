@@ -1,5 +1,5 @@
 // Milestone W: the forms of traits Kl doesn't have, each refused with a
-// note saying so (plan §25.2).
+// note saying so (plan §25.2; from milestone I on, §28.2).
 
 trait From<T> {
     fn from(x: T) -> Self;
@@ -41,15 +41,15 @@ fn lifetime<T: 'static>(x: T) {}
 
 fn main() {}
 
-// error: traits_syntax.kl:4:7: error: Kl's traits aren't generic: a trait has no type parameters of its own
-// error: traits_syntax.kl:9:5: error: Kl's traits have no associated types (`type Item;`)
-// error: traits_syntax.kl:10:5: error: Kl's traits have no associated constants (`const N: i64;`)
+// no-error: traits_syntax.kl:4:7: error
+// no-error: traits_syntax.kl:9:5: error
+// error: traits_syntax.kl:10:5: error: an associated constant is written `let NAME: T`, Kl's constant, not `const`
 // error: traits_syntax.kl:15:5: error: a trait's method can't be `unsafe` (Kl has no `unsafe fn` in traits)
 // error: traits_syntax.kl:18:1: error: Kl has no `unsafe trait`
 // error: traits_syntax.kl:20:14: error: Kl has no `?Sized` or lifetime bounds: a bound is a trait
 // error: traits_syntax.kl:29:5: error: a function of a trait's `impl` takes no `pub`: it is as visible as its trait
-// error: traits_syntax.kl:32:6: error: Kl's traits aren't generic: a trait has no type parameters of its own
+// error: traits_syntax.kl:32:6: error: `impl From` is missing the method `from`
 // error: traits_syntax.kl:34:16: error: Kl has no trait objects (`dyn Trait`): a function is compiled per type
 // error: traits_syntax.kl:36:16: error: Kl has no `impl Trait` types
-// error: traits_syntax.kl:38:24: error: Kl has no `where` clauses: it writes bounds in the parameter list, `fn f<T: Ord>`
+// no-error: traits_syntax.kl:38:24: error
 // error: traits_syntax.kl:40:16: error: Kl has no `?Sized` or lifetime bounds: a bound is a trait

@@ -1,0 +1,461 @@
+//! Operators on the program's types (milestone I, plan §28.5): `a + b`,
+//! `-a`, `a += b` and `a[i]` where an operand is a struct, enum or type
+//! parameter call the `ops` trait's method, `H::Call(ops.Add.add, [L, R],
+//! [a, b])`. klc's own operands keep check.rs's code, first and unchanged
+//! (invariant 2): the trait path starts only where that code would report
+//! an error.
+
+use super::*;
+use crate::ast::BinOp;
+use crate::types::{TraitId, TraitInst};
+
+/// The `ops` trait's index of a binary operator (`LangTraits::binary`).
+pub(super) fn op_index(op: BinOp) -> Option<usize> {
+    Some(match op {
+        BinOp::Add => 0,
+        BinOp::Sub => 1,
+        BinOp::Mul => 2,
+        BinOp::Div => 3,
+        BinOp::Rem => 4,
+        BinOp::And => 5,
+        BinOp::Or => 6,
+        BinOp::Xor => 7,
+        BinOp::Shl => 8,
+        BinOp::Shr => 9,
+        _ => return None,
+    })
+}
+
+/// How `p op= v` is checked (`FnChecker::trait_compound`).
+pub(super) enum Compound {
+    /// Main's code, the value not checked yet.
+    Main(hir::Expr),
+    /// Main's code, the value checked as main's `compound_operand` checks
+    /// it.
+    MainChecked(hir::Expr, hir::Expr),
+    /// The trait's method's call (or an error, reported).
+    Trait(hir::Expr),
+}
+
+/// The trait's name as the messages and fixes write it.
+const OP_NAMES: [&str; 10] = ["Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr"];
+
+/// Can a value of type `t` be a trait operand (plan §28.5.2): a struct,
+/// enum or union of the program's, or a type parameter? (klc's own types
+/// keep main's operators.)
+pub(super) fn trait_operand(t: &Type) -> bool {
+    matches!(t, Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) | Type::Param(_))
+}
+
+impl FnChecker<'_> {
+    /// The `ops` trait of binary operator `op` (or its `...Assign`), when
+    /// klc's library is loaded.
+    pub(super) fn op_trait(&self, op: BinOp, assign: bool) -> Option<TraitId> {
+        let k = op_index(op)?;
+        let l = &self.g.traits.lang;
+        if assign { l.assign[k] } else { l.binary[k] }
+    }
+
+    /// The `Rhs` hint for the second operand of trait `t` on a first of
+    /// type `a` (plan §28.5.2 step 1): the one candidate's `Rhs`; for an
+    /// integer literal, Rust's choice among the candidates' integer types.
+    fn rhs_hint(&self, t: TraitId, a: &Type, r: &ast::Expr) -> Option<Type> {
+        let h = self.trait_hint_for(t, a)?;
+        let rhs: Vec<Type> = h.cands.iter().filter_map(|c| c.first().cloned()).collect();
+        if rhs.len() == 1 {
+            return Some(rhs[0].clone());
+        }
+        if super::literal_value(r).is_some() {
+            let ints: Vec<&Type> = rhs.iter().filter(|t| t.is_int()).collect();
+            return match ints.len() {
+                1 => Some(ints[0].clone()),
+                _ if ints.contains(&&Type::Int(IntTy::I32)) => Some(Type::Int(IntTy::I32)),
+                _ => None,
+            };
+        }
+        None
+    }
+
+    /// The type an integer literal first operand takes before a trait
+    /// operand second (`2 * f`, plan §28.5.2 step 1): Rust's choice among
+    /// the integer heads with an `impl` of trait `t` whose `Rhs` is `b`.
+    fn literal_lhs(&self, t: TraitId, b: &Type) -> Option<Type> {
+        let d = self.g.defs();
+        let mut ints: Vec<Type> = Vec::new();
+        for it in IntTy::ALL {
+            let h = crate::types::Head::Int(it);
+            for i in crate::gtraits::impls_of(t, h, &d) {
+                if self.g.traits.impls[i].trait_args.first() == Some(b) {
+                    ints.push(Type::Int(it));
+                }
+            }
+        }
+        match ints.len() {
+            0 => None,
+            1 => Some(ints[0].clone()),
+            _ if ints.contains(&Type::Int(IntTy::I32)) => Some(Type::Int(IntTy::I32)),
+            _ => None,
+        }
+    }
+
+    /// The call of trait `t`'s method `mi` (an operator's) with `Self` =
+    /// `a.ty` and its arguments `targs` after `Self`, the values `vals`:
+    /// its bounds checked (`Self` has the instance), its type the
+    /// `Output` normalized. None after an error (reported).
+    pub(super) fn op_call(&mut self, t: TraitId, mi: usize, self_ty: Type, targs: Vec<Type>, vals: Vec<hir::Expr>, op_span: Span, span: Span) -> Option<hir::Expr> {
+        let fid = self.g.traits.defs[t.0].methods[mi].func;
+        let mut all = vec![self_ty.clone()];
+        all.extend(targs);
+        let os = self.g.os_module().is_some();
+        let inst = TraitInst { trait_: t, args: all[1..1 + self.g.traits.defs[t.0].params.len()].to_vec(), bindings: Vec::new() };
+        if crate::gtraits::satisfies_inst(&self_ty, &inst, &self.g.defs(), os).is_err() {
+            return None;
+        }
+        let gens = self.g.funcs[fid].generics.clone();
+        let ret = self.g.funcs[fid].ret.clone();
+        let params = self.g.funcs[fid].params.clone();
+        let ty = self.subst_all(&ret, &gens, &all);
+        // Each value fitted to its parameter's type.
+        let mut out = Vec::new();
+        for (i, x) in vals.into_iter().enumerate() {
+            let want = self.subst_all(&params[i], &gens, &all);
+            let sp = x.span;
+            out.push(self.fit(x, &want, sp, &Dest::Other));
+        }
+        self.call_edges(fid, &all, span);
+        self.trait_edges(t, Some(mi), &self_ty, span);
+        crate::ide::use_(op_span, crate::ide::Def::Func(self.resolved_fn(t, mi, &self_ty)));
+        Some(hir::Expr { kind: H::Call(fid, all, out), ty, span })
+    }
+
+    /// `a op b` through the `ops` traits (plan §28.5.2), where `a` is
+    /// checked and is a trait operand with some implementation of the
+    /// operator's trait: the second operand checked with the candidates'
+    /// `Rhs` as its hint, then the call; or the error (main's text with
+    /// the help naming the trait). None when `a`'s type has no
+    /// implementation at all (main's path, then, checks `r`).
+    pub(super) fn trait_binary_first(&mut self, op: BinOp, a: hir::Expr, r: &ast::Expr, op_span: Span, span: Span) -> Result<hir::Expr, hir::Expr> {
+        let Some(t) = self.op_trait(op, false) else { return Err(a) };
+        if !trait_operand(&a.ty) || !self.has_trait(&a.ty, t, false) {
+            return Err(a);
+        }
+        let hint = self.rhs_hint(t, &a.ty, r);
+        let b = self.expr(r, hint.as_ref());
+        if a.ty.contains_error() || b.ty.contains_error() {
+            return Ok(err_expr(span));
+        }
+        let (at, bt) = (a.ty.clone(), b.ty.clone());
+        match self.op_call(t, 0, at.clone(), vec![bt.clone()], vec![a, b], op_span, span) {
+            Some(x) => Ok(x),
+            None => {
+                self.op_error(op, &at, Some(&bt), span);
+                Ok(err_expr(span))
+            }
+        }
+    }
+
+    /// `a op b` where `a` (checked) is one of klc's types and `b` (checked
+    /// with main's hint) a trait operand (rule (c)'s `impl ops.Mul<Fixed>
+    /// for i32`): the call if `a`'s type has the operator for `b`'s.
+    pub(super) fn trait_binary_second(&mut self, op: BinOp, a: hir::Expr, b: hir::Expr, op_span: Span, span: Span) -> Result<hir::Expr, (hir::Expr, hir::Expr)> {
+        let Some(t) = self.op_trait(op, false) else { return Err((a, b)) };
+        if !trait_operand(&b.ty) || trait_operand(&a.ty) || a.ty.contains_error() {
+            return Err((a, b));
+        }
+        let os = self.g.os_module().is_some();
+        let inst = TraitInst { trait_: t, args: vec![b.ty.clone()], bindings: Vec::new() };
+        if crate::gtraits::satisfies_inst(&a.ty, &inst, &self.g.defs(), os).is_err() {
+            return Err((a, b));
+        }
+        let (at, bt) = (a.ty.clone(), b.ty.clone());
+        match self.op_call(t, 0, at, vec![bt], vec![a, b], op_span, span) {
+            Some(x) => Ok(x),
+            None => Ok(err_expr(span)),
+        }
+    }
+
+    /// `lit op b` with an integer literal first and a trait operand second
+    /// (`2 * f`, plan §28.5.2 step 1): the literal's type from the integer
+    /// heads with an `impl` for `b`'s type. None when there are none (main's
+    /// path).
+    pub(super) fn trait_binary_literal_first(&mut self, op: BinOp, l: &ast::Expr, b: &hir::Expr) -> Option<Type> {
+        let t = self.op_trait(op, false)?;
+        if !trait_operand(&b.ty) {
+            return None;
+        }
+        let _ = l;
+        self.literal_lhs(t, &b.ty)
+    }
+
+    /// The error for an operator its operands' types don't have (plan
+    /// §28.5.2 step 4): main's text, with the help naming the trait; for a
+    /// type parameter, U's missing-bound error with its fix.
+    pub(super) fn op_error(&mut self, op: BinOp, a: &Type, b: Option<&Type>, span: Span) {
+        let k = op_index(op).unwrap_or(0);
+        let tn = OP_NAMES[k];
+        let shown = self.show(a).to_string();
+        let msg = match b {
+            Some(b) if b != a => format!("mismatched types for `{}`: {} and {}", op.symbol(), shown, self.show(b)),
+            _ => format!("operator `{}` can't be applied to {shown}", op.symbol()),
+        };
+        let mut d = Diag::error(span, msg);
+        match a {
+            Type::Param(p) => {
+                let rhs = b.filter(|b| *b != a).map_or(String::new(), |b| format!("{}, ", self.show(b)));
+                let bound = format!("ops.{tn}<{rhs}Output = {shown}>");
+                let pd = &self.g.params[*p];
+                if !matches!(pd.of, crate::types::ParamOf::Projection(_)) {
+                    let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
+                    let edit = if pd.written.is_empty() { format!(": {bound}") } else { format!(" + {bound}") };
+                    d = d.help(format!("add the bound: `{}: {bound}` (with `use ops;`)", pd.name)).fix(format!("add the bound `{bound}`"), vec![(at, edit)]);
+                } else {
+                    d = d.help(format!("add `where {}: {bound}` (with `use ops;`)", pd.name));
+                }
+            }
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) => {
+                let base = shown.split('<').next().unwrap_or(&shown).to_string();
+                let rhs = match b {
+                    Some(b) if b != a => format!(" for a {} on the right (`ops.{tn}<{}>`)", self.show(b), self.show(b)),
+                    _ => String::new(),
+                };
+                d = d.help(format!("to apply `{}` to {}, implement `ops.{tn}` for `{base}`{rhs}", op.symbol(), crate::names::a_code(&shown)));
+            }
+            _ => {}
+        }
+        self.diags.push(d);
+    }
+
+    /// `-a` or `!a` on a trait operand (plan §28.5.6): `Neg.neg(a)`,
+    /// `Not.not(a)`; None when `a`'s type has no implementation (main's
+    /// error, then).
+    pub(super) fn trait_unary(&mut self, op: UnOp, v: hir::Expr, op_span: Span, span: Span) -> Result<hir::Expr, hir::Expr> {
+        let l = &self.g.traits.lang;
+        let Some(t) = (if op == UnOp::Neg { l.neg } else { l.not }) else { return Err(v) };
+        if !trait_operand(&v.ty) || !self.has_trait(&v.ty, t, false) {
+            return Err(v);
+        }
+        let vt = v.ty.clone();
+        match self.op_call(t, 0, vt.clone(), Vec::new(), vec![v], op_span, span) {
+            Some(x) => Ok(x),
+            None => {
+                let what = if op == UnOp::Neg { "negate" } else { "apply `!` to" };
+                self.diags.push(Diag::error(span, format!("cannot {what} a value of type {}", self.show(&vt))));
+                Ok(err_expr(span))
+            }
+        }
+    }
+
+    /// `p op= v` through the `...Assign` traits (plan §28.5.4): when the
+    /// place's type is a trait operand with some implementation (`v`
+    /// checked with the candidates' `Rhs`), or one of klc's number types
+    /// whose `...Assign` takes `v`'s trait operand type (rule (c), `v`
+    /// checked with main's hint): `AddAssign.add_assign(&p, v)`, the place
+    /// first. Otherwise main's code (with `v`, if checked here, given back
+    /// as main's `compound_operand` makes it).
+    pub(super) fn trait_compound(&mut self, op: BinOp, p: hir::Expr, pspan: Span, value: &ast::Expr, span: Span) -> Compound {
+        let Some(t) = self.op_trait(op, true) else { return Compound::Main(p) };
+        let pt = p.ty.clone();
+        if pt.is_flexible() || pt.contains_error() {
+            return Compound::Main(p);
+        }
+        let v = if trait_operand(&pt) {
+            if !self.has_trait(&pt, t, false) {
+                // A type with `ops.Add` but no `ops.AddAssign`: no fallback
+                // to `p = p + v` (Rust's rule, plan §28.5.4, ID17).
+                if self.op_trait(op, false).is_some_and(|a| self.has_trait(&pt, a, false)) {
+                    self.expr(value, None);
+                    self.compound_without_assign(op, &pt, span);
+                    return Compound::Trait(err_expr(span));
+                }
+                return Compound::Main(p);
+            }
+            let hint = self.rhs_hint(t, &pt, value);
+            self.expr(value, hint.as_ref())
+        } else {
+            // A number or bool place of the kind main's `op=` takes: `v`
+            // with main's hint; the trait path only for a trait operand.
+            let main_ok = match op {
+                BinOp::Shl | BinOp::Shr => pt.is_int(),
+                BinOp::And | BinOp::Or | BinOp::Xor => pt.is_int() || pt == Type::Bool,
+                _ => pt.is_int() || pt == Type::F64,
+            };
+            if !main_ok {
+                return Compound::Main(p);
+            }
+            let shift = matches!(op, BinOp::Shl | BinOp::Shr);
+            let v = if shift { self.expr(value, None) } else { self.expr(value, Some(&pt)) };
+            let os = self.g.os_module().is_some();
+            if !trait_operand(&v.ty) || crate::gtraits::satisfies_inst(&pt, &TraitInst { trait_: t, args: vec![v.ty.clone()], bindings: Vec::new() }, &self.g.defs(), os).is_err() {
+                // Main's checks of the value, as `compound_operand` does.
+                let v = if shift {
+                    self.require_int(&v, value.span, "shift amount");
+                    v
+                } else {
+                    self.fit(v, &pt, value.span, &Dest::Other)
+                };
+                return Compound::MainChecked(p, v);
+            }
+            v
+        };
+        if v.ty.contains_error() {
+            return Compound::Trait(err_expr(span));
+        }
+        let os = self.g.os_module().is_some();
+        if crate::gtraits::satisfies_inst(&pt, &TraitInst { trait_: t, args: vec![v.ty.clone()], bindings: Vec::new() }, &self.g.defs(), os).is_err() {
+            let k = op_index(op).unwrap_or(0);
+            self.diags.push(
+                Diag::error(span, format!("`{}=` needs `{}: ops.{}Assign<{}>`", op.symbol(), self.show(&pt), OP_NAMES[k], self.show(&v.ty)))
+                    .help(format!("implement `ops.{}Assign<{}>` for `{}`", OP_NAMES[k], self.show(&v.ty), self.show(&pt))),
+            );
+            return Compound::Trait(err_expr(span));
+        }
+        // The receiver: a writable view of the place (`var self`).
+        let place = self.writable_place(p);
+        let fid = self.g.traits.defs[t.0].methods[0].func;
+        let want = self.subst_all(&self.g.funcs[fid].params[0].clone(), &self.g.funcs[fid].generics.clone(), &[pt.clone(), v.ty.clone()]);
+        let shown = format!("ops.{}Assign.{}", OP_NAMES[op_index(op).unwrap_or(0)], self.g.traits.defs[t.0].methods[0].name);
+        let (temp, recv) = self.receiver(place, pspan, ast::Recv::Mut, &want, &shown);
+        let vt = v.ty.clone();
+        let Some(call) = self.op_call(t, 0, pt, vec![vt], vec![recv, v], pspan, span) else { return Compound::Trait(err_expr(span)) };
+        Compound::Trait(match temp {
+            Some((id, init)) => {
+                let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, init)], tail: Some(Box::new(call)), ty: Type::Unit, end: Default::default(), drops: Vec::new() };
+                hir::Expr { kind: H::Block(blk), ty: Type::Unit, span }
+            }
+            None => call,
+        })
+    }
+
+    /// `+=` on a type with `ops.Add` but no `ops.AddAssign` (plan §28.5.4):
+    /// the error, with the `impl` written for a `Copy` type whose `Add`
+    /// gives `Self`.
+    fn compound_without_assign(&mut self, op: BinOp, pt: &Type, span: Span) {
+        let k = op_index(op).unwrap_or(0);
+        let shown = self.show(pt).to_string();
+        let (tn, m) = (OP_NAMES[k], ["add", "sub", "mul", "div", "rem", "bitand", "bitor", "bitxor", "shl", "shr"][k]);
+        let mut d = Diag::error(span, format!("`{}=` needs `{shown}: ops.{tn}Assign`", op.symbol())).note(None, format!("`{shown}` has `ops.{tn}`, but `a {}= b` is `ops.{tn}Assign`'s method, never `a = a {} b` (Rust's rule)", op.symbol(), op.symbol()));
+        let copy = crate::check::ops::copies(pt, &self.g.defs()).is_ok();
+        let out_self = self.op_trait(op, false).and_then(|t| crate::gtraits::project(pt, &TraitInst { trait_: t, args: vec![pt.clone()], bindings: Vec::new() }, 0, self.g.defs())).is_some_and(|o| o == *pt);
+        if copy && out_self {
+            let text = format!("impl ops.{tn}Assign for {shown} {{\n    fn {m}_assign(var self, rhs: {shown}) {{\n        *self = *self {} rhs;\n    }}\n}}\n", op.symbol());
+            // After the type's `impl ops.Add`.
+            let at = self.g.traits.impls.iter().find(|im| Some(im.trait_) == self.op_trait(op, false) && im.ty == *pt).map(|im| Span { lo: im.span.hi, hi: im.span.hi });
+            d = d.help(format!("implement it: `impl ops.{tn}Assign for {shown}`"));
+            if let Some(at) = at {
+                d = d.fix(format!("implement `ops.{tn}Assign` for `{shown}`"), vec![(at, format!("\n\n{}", text.trim_end()))]);
+            }
+        } else {
+            d = d.help(format!("implement `ops.{tn}Assign` for `{shown}`, or write `p = p {} v`", op.symbol()));
+        }
+        self.diags.push(d);
+    }
+
+    /// `a[i]` where `a` (checked, auto-dereferenced) is a trait operand
+    /// with an `ops.Index` (plan §28.5.5): `*Index.index(&a, i)`, a place
+    /// read through the view the call returns. None: main's error.
+    pub(super) fn trait_index(&mut self, b: hir::Expr, bspan: Span, idx: &ast::Expr, span: Span) -> Result<hir::Expr, hir::Expr> {
+        let Some(t) = self.g.traits.lang.index else { return Err(b) };
+        if !trait_operand(&b.ty) || !self.has_trait(&b.ty, t, false) {
+            return Err(b);
+        }
+        let hint = self.rhs_hint(t, &b.ty, idx);
+        let i = self.expr(idx, hint.as_ref());
+        if i.ty.contains_error() || b.ty.contains_error() {
+            return Ok(err_expr(span));
+        }
+        let bt = b.ty.clone();
+        let it = i.ty.clone();
+        let os = self.g.os_module().is_some();
+        if crate::gtraits::satisfies_inst(&bt, &TraitInst { trait_: t, args: vec![it.clone()], bindings: Vec::new() }, &self.g.defs(), os).is_err() {
+            self.diags.push(
+                Diag::error(span, format!("{} can't be indexed by {}", crate::names::a_code(&self.show(&bt).to_string()), crate::names::a_code(&self.show(&it).to_string())))
+                    .help(format!("implement `ops.Index<{}>` for it", self.show(&it))),
+            );
+            return Ok(err_expr(span));
+        }
+        let fid = self.g.traits.defs[t.0].methods[0].func;
+        let want = self.subst_all(&self.g.funcs[fid].params[0].clone(), &self.g.funcs[fid].generics.clone(), &[bt.clone(), it.clone()]);
+        let (temp, recv) = self.receiver(b, bspan, ast::Recv::Ref, &want, "ops.Index.index");
+        let Some(call) = self.op_call(t, 0, bt, vec![it], vec![recv, i], span, span) else { return Ok(err_expr(span)) };
+        let call = match temp {
+            Some((id, init)) => {
+                let ty = call.ty.clone();
+                let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, init)], tail: Some(Box::new(call)), ty: ty.clone(), end: Default::default(), drops: Vec::new() };
+                hir::Expr { kind: H::Block(blk), ty, span }
+            }
+            None => call,
+        };
+        let Type::Ptr(out, _) = &call.ty else { return Ok(err_expr(span)) };
+        let out = (**out).clone();
+        Ok(hir::Expr { kind: H::Deref(Box::new(call)), ty: out, span })
+    }
+
+    /// A place about to be written (plan §28.5.5, ID49): an `ops.Index`
+    /// call it is rooted at, through fields, elements and further indexes,
+    /// becomes `ops.IndexMut`'s `index_mut` of a writable view of its base
+    /// (rustc's mutable place context). Reported when the type has no
+    /// `IndexMut` or the base can't be written.
+    pub(super) fn writable_place(&mut self, mut p: hir::Expr) -> hir::Expr {
+        let (Some(ix), Some(ixm)) = (self.g.traits.lang.index, self.g.traits.lang.index_mut) else { return p };
+        let ix_fn = self.g.traits.defs[ix.0].methods[0].func;
+        let ixm_fn = self.g.traits.defs[ixm.0].methods[0].func;
+        fn is_ix(x: &hir::Expr, ix_fn: usize) -> u8 {
+            match &x.kind {
+                H::Call(f, _, _) if *f == ix_fn => 1,
+                H::Block(b) if b.tail.as_ref().is_some_and(|t| matches!(&t.kind, H::Call(f, _, _) if *f == ix_fn)) => 2,
+                _ => 0,
+            }
+        }
+        fn find(e: &mut hir::Expr, ix_fn: usize) -> Option<&mut hir::Expr> {
+            let k = match &e.kind {
+                H::Deref(x) => is_ix(x, ix_fn),
+                _ => 0,
+            };
+            match (&mut e.kind, k) {
+                (H::Deref(x), 1) => Some(&mut **x),
+                (H::Deref(x), 2) => match &mut x.kind {
+                    H::Block(b) => b.tail.as_deref_mut(),
+                    _ => None,
+                },
+                (H::Field(x, _) | H::Index(x, _), _) => find(x, ix_fn),
+                _ => None,
+            }
+        }
+        let os = self.g.os_module().is_some();
+        let Some(call) = find(&mut p, ix_fn) else { return p };
+        let H::Call(f, targs, args) = &mut call.kind else { return p };
+        let (st, it) = (targs[0].clone(), targs[1].clone());
+        let span = call.span;
+        if crate::gtraits::satisfies_inst(&st, &TraitInst { trait_: ixm, args: vec![it.clone()], bindings: Vec::new() }, &self.g.defs(), os).is_err() {
+            let shown = self.show(&st).to_string();
+            self.diags.push(Diag::error(span, format!("{} can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut`", crate::names::a_code(&shown))).help(format!("implement `ops.IndexMut<{}>` for it", self.show(&it))));
+            return p;
+        }
+        // The receiver: `&base`, writable.
+        let recv = args[0].clone();
+        let new_recv = match &recv.kind {
+            H::AddrOf(base) => match self.place_access(base) {
+                Access::Write => Some(hir::Expr { ty: Type::Ptr(Box::new(st.clone()), View::Mut), ..recv.clone() }),
+                Access::Read(ro) => {
+                    let base = (**base).clone();
+                    self.report_read_only(&ro, &base, span, "write through `[]` into");
+                    None
+                }
+                Access::Temp => Some(hir::Expr { ty: Type::Ptr(Box::new(st.clone()), View::Mut), ..recv.clone() }),
+            },
+            _ if matches!(recv.ty, Type::Ptr(_, View::Mut)) => Some(recv.clone()),
+            _ => {
+                self.diags.push(Diag::error(span, "this can't be written through `[]`: what it indexes is read-only here"));
+                None
+            }
+        };
+        let Some(new_recv) = new_recv else { return p };
+        *f = ixm_fn;
+        args[0] = new_recv;
+        if let Type::Ptr(_, v) = &mut call.ty {
+            *v = View::Mut;
+        }
+        let _ = (st, it);
+        p
+    }
+}

@@ -154,7 +154,12 @@ impl Piece {
     /// The `<` of a generic parameter or argument list (M1: indented like
     /// a bracket, though it isn't one for `mate`).
     fn opens_angle(&self) -> bool {
-        self.tok == Some(Tok::Lt) && self.role == Role::AngleOpen
+        self.tok == Some(Tok::Lt) && matches!(self.role, Role::AngleOpen | Role::QualOpen)
+    }
+
+    /// The word `where` of a `where` clause (milestone I).
+    fn is_where(&self) -> bool {
+        self.role == Role::Where
     }
 
     /// How many lists the token closes: a `>` (or `>=`) one, a `>>` (or
@@ -430,8 +435,22 @@ impl Layout {
     /// token that can't end a statement or an element.
     fn join_braces(&mut self) {
         let lines = std::mem::take(&mut self.lines);
+        // In a `where` clause written on lines of its own (milestone I,
+        // rustfmt's layout): the body's `{` stays on a line of its own.
+        let mut in_where = false;
         for l in lines {
             let first = &self.pieces[l.items[0]];
+            if first.is_where() {
+                in_where = true;
+            }
+            if first.is(&Tok::LBrace) && std::mem::take(&mut in_where) {
+                self.lines.push(l);
+                continue;
+            }
+            // (A clause whose line holds the body's `{` has ended.)
+            if in_where && (l.items.iter().any(|&k| self.pieces[k].is(&Tok::LBrace)) || l.items.iter().any(|&k| self.pieces[k].is(&Tok::Semi))) {
+                in_where = false;
+            }
             if first.is(&Tok::LBrace)
                 && let Some(prev) = self.lines.last_mut()
             {
@@ -464,15 +483,61 @@ impl Layout {
         let mut open: Vec<(usize, usize, Kind)> = Vec::new();
         let mut last_tok: Option<Tok> = None;
         self.indent = vec![0; self.lines.len()];
+        // In a `where` clause's predicates (milestone I): one level in.
+        let mut in_where = false;
         for li in 0..self.lines.len() {
+            let first = &self.pieces[self.lines[li].items[0]];
+            let has_brace = self.lines[li].items.iter().any(|&k| self.pieces[k].is(&Tok::LBrace) || self.pieces[k].is(&Tok::Semi));
+            if first.is_where() {
+                in_where = !has_brace;
+            } else if in_where && (first.is(&Tok::LBrace) || first.is(&Tok::Semi)) {
+                in_where = false;
+            } else if in_where && open.last().is_none_or(|o| o.2 == Kind::Brace) {
+                self.indent[li] = open.last().map_or(0, |o| o.1 + 1) + 1;
+                for idx in 0..self.lines[li].items.len() {
+                    let k = self.lines[li].items[idx];
+                    let Some(t) = self.pieces[k].tok.clone() else { continue };
+                    let level = self.indent[li];
+                    match t {
+                        Tok::LParen | Tok::LBracket => open.push((k, level, Kind::Paren)),
+                        Tok::RParen | Tok::RBracket => {
+                            open.pop();
+                        }
+                        Tok::Lt if self.pieces[k].opens_angle() => open.push((k, level, Kind::Angle)),
+                        _ => {
+                            let mut n = self.pieces[k].angles_closed();
+                            while n > 0 && open.last().is_some_and(|o| o.2 == Kind::Angle) {
+                                open.pop();
+                                n -= 1;
+                            }
+                        }
+                    }
+                    last_tok = Some(t);
+                }
+                // (A `;` ends a body-less method's clause.)
+                if self.lines[li].items.iter().any(|&k| self.pieces[k].is(&Tok::Semi)) {
+                    in_where = false;
+                }
+                // (A `{` ending the last predicate's line opens the body.)
+                if self.lines[li].items.iter().rev().find_map(|&k| self.pieces[k].tok.clone()) == Some(Tok::LBrace) {
+                    in_where = false;
+                    let k = *self.lines[li].items.iter().rev().find(|&&k| self.pieces[k].tok.is_some()).unwrap();
+                    let l = self.brace_level(k);
+                    open.push((k, l, Kind::Brace));
+                }
+                continue;
+            }
             let first = &self.pieces[self.lines[li].items[0]];
             let level = if first.is_close() || first.angles_closed() > 0 {
                 open.last().map_or(0, |o| o.1)
             } else {
                 let base = open.last().map_or(0, |o| o.1 + 1);
                 let in_braces = open.last().is_none_or(|o| o.2 == Kind::Brace);
+                // (A `where` starting a line is at its item's level, its
+                // predicates one in: milestone I.)
                 let cont = in_braces
                     && !first.is(&Tok::LBrace)
+                    && !first.is_where()
                     && last_tok.as_ref().is_some_and(|t| !matches!(t, Tok::Semi | Tok::Comma | Tok::LBrace | Tok::RBrace));
                 base + cont as usize
             };
@@ -701,7 +766,7 @@ fn tok_space(a: &Tok, ra: Role, tight_a: bool, b: &Tok, rb: Role, tight_b: bool)
     if matches!(a, DotDot | DotDotEq) || matches!(b, DotDot | DotDotEq) {
         return 0;
     }
-    if matches!(ra, Role::Unary | Role::TypeStar | Role::TypeClose | Role::AngleOpen) || matches!(rb, Role::AngleOpen | Role::AngleClose) {
+    if matches!(ra, Role::Unary | Role::TypeStar | Role::TypeClose | Role::AngleOpen | Role::QualOpen) || matches!(rb, Role::AngleOpen | Role::AngleClose) {
         return 0;
     }
     let word = ra == Role::Word;

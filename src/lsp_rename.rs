@@ -256,7 +256,7 @@ fn label_expr(e: &ast::Expr, stack: &mut Vec<usize>, out: &mut Vec<LabelInfo>) {
     use ast::ExprKind as E;
     let sub = |x: &ast::Expr, stack: &mut Vec<usize>, out: &mut Vec<LabelInfo>| label_expr(x, stack, out);
     match &e.kind {
-        E::Int(_) | E::Float(_) | E::Char(_) | E::Bool(_) | E::Str(_) | E::Name(_) | E::Null | E::Unit | E::Layout(..) => {}
+        E::Int(_) | E::Float(_) | E::Char(_) | E::Bool(_) | E::Str(_) | E::Name(_) | E::Null | E::Unit | E::Layout(..) | E::Qualified(..) => {}
         E::AddrOf(x) | E::Deref(x) | E::Unary(_, x) | E::Try(x) | E::Cast(x, _) => sub(x, stack, out),
         E::Field(x, _) | E::TypeArgs(x, _) => sub(x, stack, out),
         E::Alloc(_, n) => {
@@ -830,7 +830,7 @@ fn parts(e: &ast::Expr) -> (Vec<&ast::Expr>, Vec<&ast::Block>) {
     let mut xs: Vec<&ast::Expr> = Vec::new();
     let mut bs: Vec<&ast::Block> = Vec::new();
     match &e.kind {
-        E::Int(_) | E::Float(_) | E::Char(_) | E::Bool(_) | E::Str(_) | E::Name(_) | E::Null | E::Unit | E::Continue(_) | E::Layout(..) => {}
+        E::Int(_) | E::Float(_) | E::Char(_) | E::Bool(_) | E::Str(_) | E::Name(_) | E::Null | E::Unit | E::Continue(_) | E::Layout(..) | E::Qualified(..) => {}
         E::AddrOf(x) | E::Deref(x) | E::Unary(_, x) | E::Try(x) | E::Cast(x, _) | E::Field(x, _) | E::TypeArgs(x, _) => xs.push(x),
         E::Alloc(_, n) => xs.extend(n.as_deref()),
         E::StructLit { fields, .. } => xs.extend(fields.iter().map(|(_, v)| v)),

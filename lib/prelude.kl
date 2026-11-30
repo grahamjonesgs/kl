@@ -125,3 +125,32 @@ pub trait Display {
 pub trait Drop {
     fn drop(var self);
 }
+
+/// A conversion that can't fail (milestone I): `T.from(x)`. klc gives every
+/// type `From<T> for T` (the value itself) and Rust's lossless conversions
+/// between its number types (`i64.from(b)` for a `u8` `b`).
+pub trait From<T> {
+    fn from(value: T) -> Self;
+}
+
+/// The other way round: `x.into()` is `T.from(x)`. klc gives every type
+/// `Into<T>` exactly when `T: From` of it, so a type implements `From`,
+/// never `Into`.
+pub trait Into<T> {
+    fn into(self: Self) -> T;
+}
+
+/// A conversion that may fail: `T.try_from(x)`, an `Err` when `x` doesn't
+/// fit. klc implements it between every two integer types, with
+/// `num.TryFromIntError`.
+pub trait TryFrom<T> {
+    type Error;
+    fn try_from(value: T) -> Result<Self, Self.Error>;
+}
+
+/// The other way round: `x.try_into()` is `T.try_from(x)`, as `Into` is
+/// `From`'s.
+pub trait TryInto<T> {
+    type Error;
+    fn try_into(self: Self) -> Result<T, Self.Error>;
+}

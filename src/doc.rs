@@ -482,7 +482,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let mut sig = kw_pieces(t.public, &["trait"]);
                 sig.push(piece(&name, "dev", None));
                 if !t.supers.is_empty() {
-                    let ss: Vec<String> = t.supers.iter().map(|x| crate::modules::shown_key(&x.name).into_owned()).collect();
+                    let ss: Vec<String> = t.supers.iter().map(|x| crate::modules::shown_key(&crate::parser::bound_text(x)).into_owned()).collect();
                     sig.push(piece(&format!(": {}", ss.join(" + ")), "", None));
                 }
                 let mut members = Vec::new();
@@ -774,11 +774,11 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
             AstItem::Impl(i) => {
                 let Some(at) = set.pages.iter().position(|pg| pg.m == set.mods.at(i.span.lo)) else { continue };
                 let line = line_of(src, i.span);
-                let tl = set.trait_link(&i.trait_.name, i.trait_.span.lo);
+                let tl = set.trait_link(&i.trait_.name.name, i.trait_.span.lo);
                 let mut sig = vec![piece("impl", "kw", None)];
                 sig.extend(set.generics_pieces(&i.generics));
                 sig.push(piece(" ", "", None));
-                sig.push(piece(&crate::modules::shown_key(&i.trait_.name), "type", tl.clone()));
+                sig.push(piece(&crate::modules::shown_key(&crate::parser::bound_text(&i.trait_)), "type", tl.clone()));
                 sig.push(piece(" ", "", None));
                 sig.push(piece("for", "kw", None));
                 sig.push(piece(" ", "", None));
@@ -791,7 +791,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     tr.members.push(Member { name: text.clone(), id, sig: sig.clone(), doc: Doc::default(), line, at: Some(at) });
                 }
                 // On the type's entry, if the trait is documented.
-                if set.trait_link(&i.trait_.name, i.trait_.span.lo).is_some()
+                if set.trait_link(&i.trait_.name.name, i.trait_.span.lo).is_some()
                     && let Some(ty) = set.type_entry(&i.head)
                     && let Some(e) = set.entry_mut(&ty)
                 {
@@ -1140,8 +1140,8 @@ impl Set {
             out.push(piece(&gp.name.name, "type", None));
             for (j, b) in gp.bounds.iter().enumerate() {
                 out.push(piece(if j == 0 { ": " } else { " + " }, "", None));
-                let link = self.program_trait(&b.name, b.span.lo).or_else(|| builtin_link(&b.name));
-                out.push(piece(&crate::modules::shown_key(&b.name), "type", link));
+                let link = self.program_trait(&b.name.name, b.span.lo).or_else(|| builtin_link(&b.name.name));
+                out.push(piece(&crate::modules::shown_key(&crate::parser::bound_text(b)), "type", link));
             }
         }
         out.push(piece(">", "", None));
@@ -1221,6 +1221,11 @@ impl Set {
                 out.push(piece("dyn", "type", builtin_link("dyn")));
                 out.push(piece("]", "", None));
                 self.ty_pieces(src, el, self_ty, out);
+            }
+            // `<T as Trait>.Name` (milestone I): as written.
+            TypeExprKind::Qualified(..) => {
+                let written = span_text(src, t.span);
+                out.push(piece(if written.is_empty() { "_" } else { written }, "type", None));
             }
             TypeExprKind::Fn(ps, r) => {
                 out.push(piece("fn", "kw", builtin_link("fn(A) -> R")));

@@ -1,0 +1,141 @@
+//! Operators as traits (Rust's `std::ops`): `a + b` on a type of yours calls
+//! its `ops.Add`'s `add`; on klc's number types it is klc's own `+`.
+//!
+//! Every file's operators reach these traits, with or without `use ops;`;
+//! naming them (`impl ops.Add for V2`, a bound `T: ops.Add<Output = T>`) or
+//! calling their methods by name (`a.add(b)`) needs `use ops;`.
+
+/// `a + b`: addition. klc implements it for its number types.
+pub trait Add<Rhs = Self> {
+    type Output;
+    fn add(self: Self, rhs: Rhs) -> Self.Output;
+}
+
+/// `a - b`: subtraction. klc implements it for its number types.
+pub trait Sub<Rhs = Self> {
+    type Output;
+    fn sub(self: Self, rhs: Rhs) -> Self.Output;
+}
+
+/// `a * b`: multiplication. klc implements it for its number types.
+pub trait Mul<Rhs = Self> {
+    type Output;
+    fn mul(self: Self, rhs: Rhs) -> Self.Output;
+}
+
+/// `a / b`: division. klc implements it for its number types.
+pub trait Div<Rhs = Self> {
+    type Output;
+    fn div(self: Self, rhs: Rhs) -> Self.Output;
+}
+
+/// `a % b`: the remainder. klc implements it for its number types.
+pub trait Rem<Rhs = Self> {
+    type Output;
+    fn rem(self: Self, rhs: Rhs) -> Self.Output;
+}
+
+/// `a & b`: bitwise and. klc implements it for its number types.
+pub trait BitAnd<Rhs = Self> {
+    type Output;
+    fn bitand(self: Self, rhs: Rhs) -> Self.Output;
+}
+
+/// `a | b`: bitwise or. klc implements it for its number types.
+pub trait BitOr<Rhs = Self> {
+    type Output;
+    fn bitor(self: Self, rhs: Rhs) -> Self.Output;
+}
+
+/// `a ^ b`: bitwise exclusive or. klc implements it for its number types.
+pub trait BitXor<Rhs = Self> {
+    type Output;
+    fn bitxor(self: Self, rhs: Rhs) -> Self.Output;
+}
+
+/// `a << b`: shift left. klc implements it for its number types.
+pub trait Shl<Rhs = Self> {
+    type Output;
+    fn shl(self: Self, rhs: Rhs) -> Self.Output;
+}
+
+/// `a >> b`: shift right. klc implements it for its number types.
+pub trait Shr<Rhs = Self> {
+    type Output;
+    fn shr(self: Self, rhs: Rhs) -> Self.Output;
+}
+
+/// `-a`: negation. klc implements it for the signed integer types and
+/// f64.
+pub trait Neg {
+    type Output;
+    fn neg(self: Self) -> Self.Output;
+}
+
+/// `!a`: logical or bitwise not. klc implements it for the integer types
+/// and bool.
+pub trait Not {
+    type Output;
+    fn not(self: Self) -> Self.Output;
+}
+
+/// `a += b`: addition in place.
+pub trait AddAssign<Rhs = Self> {
+    fn add_assign(var self, rhs: Rhs);
+}
+
+/// `a -= b`: subtraction in place.
+pub trait SubAssign<Rhs = Self> {
+    fn sub_assign(var self, rhs: Rhs);
+}
+
+/// `a *= b`: multiplication in place.
+pub trait MulAssign<Rhs = Self> {
+    fn mul_assign(var self, rhs: Rhs);
+}
+
+/// `a /= b`: division in place.
+pub trait DivAssign<Rhs = Self> {
+    fn div_assign(var self, rhs: Rhs);
+}
+
+/// `a %= b`: the remainder in place.
+pub trait RemAssign<Rhs = Self> {
+    fn rem_assign(var self, rhs: Rhs);
+}
+
+/// `a &= b`: bitwise and in place.
+pub trait BitAndAssign<Rhs = Self> {
+    fn bitand_assign(var self, rhs: Rhs);
+}
+
+/// `a |= b`: bitwise or in place.
+pub trait BitOrAssign<Rhs = Self> {
+    fn bitor_assign(var self, rhs: Rhs);
+}
+
+/// `a ^= b`: bitwise exclusive or in place.
+pub trait BitXorAssign<Rhs = Self> {
+    fn bitxor_assign(var self, rhs: Rhs);
+}
+
+/// `a <<= b`: shift left in place.
+pub trait ShlAssign<Rhs = Self> {
+    fn shl_assign(var self, rhs: Rhs);
+}
+
+/// `a >>= b`: shift right in place.
+pub trait ShrAssign<Rhs = Self> {
+    fn shr_assign(var self, rhs: Rhs);
+}
+
+/// `a[i]` read: a read-only view of the element `i` names.
+pub trait Index<Idx> {
+    type Output;
+    fn index(self, i: Idx) -> *const Self.Output;
+}
+
+/// `a[i]` written: a writable view of the element `i` names.
+pub trait IndexMut<Idx>: Index<Idx> {
+    fn index_mut(var self, i: Idx) -> *Self.Output;
+}

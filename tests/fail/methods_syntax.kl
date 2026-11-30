@@ -22,7 +22,7 @@ fn main() {
 }
 
 // error: methods_syntax.kl:4:1: error: `pub` isn't allowed here
-// error: methods_syntax.kl:9:5: error: expected `fn` (an `impl` block holds functions) or `}`, found `let`
+// error: methods_syntax.kl:9:11: error: an associated constant's type is written: `let y: T = ...;`
 // error: methods_syntax.kl:10:18: error: `self` can only be a method's first parameter
 // error: methods_syntax.kl:11:16: error: a receiver is `self`, `var self` or `self: Self`
 // error: methods_syntax.kl:12:10: error: a parameter can't be `var`, so neither can `self: Self`

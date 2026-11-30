@@ -49,8 +49,72 @@ pub struct ImplHeader {
 #[derive(Clone, Debug)]
 pub struct GenericParam {
     pub name: Ident,
-    pub bounds: Vec<Ident>,
+    pub bounds: Vec<BoundRef>,
     /// From the name to the last bound.
+    pub span: Span,
+}
+
+/// A trait named with its arguments (milestone I, plan §28.2): a bound
+/// (`Ord`, `m.Shape`, `ops.Add<i64>`, `Iterator<Item = u8>`), a
+/// supertrait, an `impl`'s trait, the trait of a qualified form.
+#[derive(Clone, Debug)]
+pub struct BoundRef {
+    /// The trait's name (`m.Shape` qualified) and its span.
+    pub name: Ident,
+    /// Its type arguments, in order (`Add<i64>`).
+    pub args: Vec<TypeExpr>,
+    /// Its bindings, after the arguments (`Item = u8`).
+    pub bindings: Vec<(Ident, TypeExpr)>,
+    /// From the name to the closing `>`.
+    pub span: Span,
+}
+
+impl BoundRef {
+    /// A trait named without arguments.
+    pub fn plain(name: Ident) -> BoundRef {
+        let span = name.span;
+        BoundRef { name, args: Vec::new(), bindings: Vec::new(), span }
+    }
+}
+
+/// A predicate of a `where` clause (milestone I): `T: Ord`, `I.Item:
+/// Display`, `i32: ops.Mul<T>`.
+#[derive(Clone, Debug)]
+pub struct WherePred {
+    pub ty: TypeExpr,
+    pub bounds: Vec<BoundRef>,
+    /// From the type to the last bound.
+    pub span: Span,
+}
+
+/// A trait's type parameter (milestone I): `T` or `Rhs = Self`.
+#[derive(Clone, Debug)]
+pub struct TraitParam {
+    pub name: Ident,
+    pub default: Option<TypeExpr>,
+}
+
+/// An associated type of a trait (milestone I): `type Item;` or `type
+/// Unit: Copy + Display;`.
+#[derive(Clone, Debug)]
+pub struct AssocTypeDecl {
+    pub name: Ident,
+    pub bounds: Vec<BoundRef>,
+    /// From `type` to the `;`.
+    pub span: Span,
+}
+
+/// An associated constant (milestone I): `let MIN: Self;` or `let BITS:
+/// u32 = 32;` in a trait, `let MIN: Fixed = ...;` in an `impl`.
+#[derive(Clone, Debug)]
+pub struct ConstDecl {
+    pub name: Ident,
+    pub ty: TypeExpr,
+    /// None in a trait for a required one.
+    pub value: Option<Expr>,
+    /// `pub` (an inherent constant's).
+    pub public: bool,
+    /// From `let` to the `;`.
     pub span: Span,
 }
 
@@ -94,10 +158,15 @@ pub enum Item {
 pub struct TraitDecl {
     pub name: Ident,
     pub public: bool,
+    /// Its type parameters, `trait From<T>`, `Add<Rhs = Self>` (milestone I).
+    pub params: Vec<TraitParam>,
     /// The supertraits after `:`, as written (`m.Shape` qualified).
-    pub supers: Vec<Ident>,
+    pub supers: Vec<BoundRef>,
     /// Its methods' names, in order (the functions are items of their own).
     pub methods: Vec<Ident>,
+    /// Its associated types and constants (milestone I), in order.
+    pub assoc: Vec<AssocTypeDecl>,
+    pub consts: Vec<ConstDecl>,
     /// From `trait` to the closing `}`.
     pub span: Span,
 }
@@ -110,12 +179,17 @@ pub struct ImplDecl {
     /// position space).
     pub id: u32,
     pub generics: Vec<GenericParam>,
-    /// The trait, as written (`Shape`, `m.Shape`).
-    pub trait_: Ident,
+    /// The trait, as written (`Shape`, `m.Shape`, `From<i16>`).
+    pub trait_: BoundRef,
     /// The type it is for, as written.
     pub head: TypeExpr,
     /// The functions it writes, in order (items of their own).
     pub methods: Vec<Ident>,
+    /// Its associated types' values and constants (milestone I).
+    pub assoc: Vec<(Ident, TypeExpr)>,
+    pub consts: Vec<ConstDecl>,
+    /// Its `where` clause (milestone I).
+    pub wheres: Vec<WherePred>,
     /// `pub` written before a method (refused): where.
     pub span: Span,
 }
@@ -151,6 +225,9 @@ pub struct GlobalDecl {
     /// global variable C defines, under the C symbol NAME; the span is the
     /// word `extern`.
     pub extern_: Option<Span>,
+    /// An inherent constant, `impl Fixed { pub let ONE: Fixed = ...; }`
+    /// (milestone I): the type the `impl` names. Keyed `Type::NAME`.
+    pub owner: Option<Ident>,
 }
 
 /// An attribute before an item, `#[name]`, `#[name(args)]` or `#[name =
@@ -278,6 +355,9 @@ pub struct FnDecl {
     /// variadic function, such as `printf`; the span is the `...`.
     pub variadic: Option<Span>,
     pub ret: Option<TypeExpr>,
+    /// Its `where` clause (milestone I); a trait's `impl`'s functions have
+    /// their `impl`'s too (in `method`).
+    pub wheres: Vec<WherePred>,
     /// An `extern fn`'s is empty (at its `;`).
     pub body: Block,
     /// A function of an `impl` block (milestone R): a method or an
@@ -308,6 +388,9 @@ pub struct MethodDecl {
     pub args: Vec<Ident>,
     /// A function of a `trait` or of a trait's `impl` (milestone W).
     pub trait_: Option<TraitPart>,
+    /// The `impl` block's `where` clause (milestone I), shared by every
+    /// function of the block as its parameters are.
+    pub wheres: Vec<WherePred>,
 }
 
 /// How a method takes the value it is called on (milestone R).
@@ -414,7 +497,8 @@ pub struct TypeExpr {
 #[derive(Clone, Debug)]
 pub enum TypeExprKind {
     /// A named type: a built-in such as `i32` or `str`, a struct or an
-    /// enum; `module.Name` for another module's.
+    /// enum; `module.Name` for another module's. With more dots, a
+    /// projection (milestone I): `T.Item`, `Self.Item`, `m.Type.Item`.
     Name(String),
     /// `[N]T`. The length is a constant expression (an integer literal,
     /// `let` constants and arithmetic on them), evaluated by names.rs.
@@ -430,6 +514,9 @@ pub enum TypeExprKind {
     Dyn(Box<TypeExpr>),
     /// `fn(A, B) -> R`; no result type for `fn(A)`.
     Fn(Vec<TypeExpr>, Option<Box<TypeExpr>>),
+    /// `<T as Trait<A>>.Name.Name2` (milestone I): a projection named with
+    /// its trait (the qualified form), then any more associated types.
+    Qualified(Box<TypeExpr>, Box<BoundRef>, Vec<Ident>),
     /// `Name<A, B>`: a built-in generic type, `Option<T>` or `Result<T, E>`
     /// (milestone O), or an instance of a generic struct or enum,
     /// `Stack<i64>`, `m.Pair<A, B>` (milestone U). The name and its span,
@@ -664,6 +751,9 @@ pub enum ExprKind {
     WhileLet(Option<Ident>, Box<Pattern>, Box<Expr>, Block),
     /// `()`, the unit value (milestone S).
     Unit,
+    /// `<T as Trait<A>>.name...` (milestone I): an associated function,
+    /// constant or (before them) types of `T` through the trait named.
+    Qualified(Box<TypeExpr>, Box<BoundRef>, Vec<Ident>),
 }
 
 #[derive(Clone, Debug)]

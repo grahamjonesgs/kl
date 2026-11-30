@@ -1574,7 +1574,7 @@ impl<'a> Builder<'a> {
         // evaluate the parts, and a view-typed result of theirs (a str
         // literal, null) views nothing: static.
         let _done: Option<()> = match &e.kind {
-            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::IrqDisable | H::RegRead(_) | H::LayoutOf(..) => None,
+            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::IrqDisable | H::RegRead(_) | H::LayoutOf(..) | H::AssocConst(..) => None,
             H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_) => unreachable!("places are handled above"),
             H::AddrOf(x) => {
                 let p = self.place(x);

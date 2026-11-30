@@ -278,8 +278,10 @@ impl Mono {
     fn calls_in(&mut self, prog: &mut Program, walk: &mut dyn FnMut(&mut dyn FnMut(&mut Expr)), at: By, diags: &mut Diags) {
         let mut f = |e: &mut Expr, prog: &mut Program, diags: &mut Diags| {
             let span = e.span;
+            // An associated constant (milestone I): its value.
+            traits::resolve_assoc_const(prog, e, diags);
             // A trait's method (milestone W): resolved for its `Self`.
-            self.resolve_trait_call(prog, e, diags);
+            self.resolve_trait_call(prog, e, at, diags);
             match &mut e.kind {
                 H::Call(g, targs, _) | H::FuncRef(g, targs) if !targs.is_empty() => {
                     let ts = std::mem::take(targs);
@@ -449,7 +451,7 @@ fn instance_symbol(key: &str, k: usize, targs: &[Type], d: &Defs) -> String {
 /// are walked by the caller), and choose again the nodes a generic body
 /// left to the instance (`normalize`, plan §23.6): `==` and `<` of
 /// scalars, `size_of(T)` and its kin.
-fn subst_expr(e: &mut Expr, map: &[(ParamId, Type)], d: &Defs, errors: &mut Vec<Diag>) {
+pub(super) fn subst_expr(e: &mut Expr, map: &[(ParamId, Type)], d: &Defs, errors: &mut Vec<Diag>) {
     let generic = crate::types::has_param(&e.ty, d);
     e.ty = crate::types::subst(&e.ty, map, *d);
     // A value too large for any (1 TiB, D25), wherever one is made: a
@@ -488,6 +490,11 @@ fn subst_expr(e: &mut Expr, map: &[(ParamId, Type)], d: &Defs, errors: &mut Vec<
             }
         }
         H::LayoutOf(_, t, _) => *t = crate::types::subst(t, map, *d),
+        H::AssocConst(_, ts, _) => {
+            for t in ts.iter_mut() {
+                *t = crate::types::subst(t, map, *d);
+            }
+        }
         _ => {}
     }
     normalize(e, d, errors);
@@ -571,7 +578,7 @@ fn walk_stmt_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut Expr)) {
 /// Visit an expression's children, then the expression (mutably).
 pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
     match &mut e.kind {
-        H::Int(_) | H::Float(_) | H::LayoutOf(..) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::IrqDisable | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::RegRead(_) | H::Continue(..) => {}
+        H::Int(_) | H::Float(_) | H::LayoutOf(..) | H::AssocConst(..) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::IrqDisable | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::RegRead(_) | H::Continue(..) => {}
         H::IrqRestore(x)
         | H::WaitShared(x)
         | H::WaitPoll(x)

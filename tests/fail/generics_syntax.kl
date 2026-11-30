@@ -34,13 +34,13 @@ fn main() {
     let n = 300 as i8 < 0;
 }
 
-// error: generics_syntax.kl:3:35: error: Kl has no `where` clauses: it writes bounds in the parameter list, `fn f<T: Ord>`
+// no-error: generics_syntax.kl:3:35: error
 // error: generics_syntax.kl:7:13: error: expected `>` or `,` after the type parameters, found `(`
 // error: generics_syntax.kl:9:11: error: `<>` declares no type parameters
 // error: generics_syntax.kl:11:11: error: Kl has no default type arguments: `T` is given at each use, or inferred
 // error: generics_syntax.kl:13:10: error: Kl has no const generics: a type parameter stands for a type, not a value
 // error: generics_syntax.kl:15:9: error: a top-level variable can't be generic: `ZERO` has one type
-// error: generics_syntax.kl:17:16: error: Kl has no `where` clauses
+// error: generics_syntax.kl:17:16: error: a struct has no `where` clause
 // error: generics_syntax.kl:21:14: error: an `impl` of a generic type names it with its own parameters: `impl<T> Stack<T>`
 // error: generics_syntax.kl:24:15: error: Kl writes explicit type arguments after a `.`: `f.<T>(...)`, not `f::<T>(...)`
 // error: generics_syntax.kl:25:17: error: expected a type (`f.<i64>(...)` gives `f` its type arguments), found `>`

@@ -372,6 +372,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         H::Int(_)
         | H::Float(_)
         | H::LayoutOf(..)
+        | H::AssocConst(..)
         | H::Bool(_)
         | H::Str(_)
         | H::Local(_)
