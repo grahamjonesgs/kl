@@ -169,6 +169,27 @@ delete process.env.KL_INSTALL_JSON; process.env.PATH = '/fake/bin:/usr/bin';
   check('pub trait: pub is a modifier (review T22)', rules.some((r) => r.name === 'storage.modifier.kl' && new RegExp(r.match).test('pub trait Shape {')), true);
   check('derive is an attribute name', rules.some((r) => r.name === 'entity.name.function.attribute.kl' && /derive/.test(r.match)), true);
   check('impl Shape for i64: impl, name', (() => { const m = new RegExp(rules.find((r) => r.captures && r.captures['1'] && r.captures['1'].name === 'storage.type.impl.kl').match).exec('impl Shape for i64 {'); return m && m[2]; })(), 'Shape');
+  // where (milestone I; the tools review's T19): before a predicate or at a
+  // line's end, not a variable's
+  const whereRule = new RegExp(rules.find((r) => r.captures && r.captures['1'] && r.captures['1'].name === 'keyword.other.where.kl').match);
+  const isWhere = (text) => { const m = whereRule.exec(text); return !!(m && m[1] === 'where'); };
+  check('where after a signature', isWhere('fn f<T>(x: T) -> T where T: Copy {'), true);
+  check('where after an impl header', isWhere('impl Tr for V where T: Copy {'), true);
+  check('where on a line of its own', isWhere('where'), true);
+  check('where before a predicate on its line', isWhere('    where T: ops.Add<Output = T>,'), true);
+  check('where before a projection', isWhere('where Self.Item: Ord'), true);
+  check('where at the end of a header', isWhere('fn e<T>(x: T) -> T where'), true);
+  check('no where: where += 1', isWhere('where += 1;'), false);
+  check('no where: where[0] = 2', isWhere('where[0] = 2;'), false);
+  check('no where: let where = 1', isWhere('let where = 1;'), false);
+  check('no where: for where in xs', isWhere('for where in xs {'), false);
+  check('no where: where as u8', isWhere('let b = where as u8 < 50;'), false);
+  check('no where: s.where', isWhere('let a = s.where;'), false);
+  check('where before a qualified type', isWhere('fn f<T>(x: T) -> i64 where <T as Tr>.Item: Copy {'), true);
+  check('where before an array type', isWhere('fn h<T>(x: T) -> i64 where [4]T: Copy {'), true);
+  check('where before a pointer type', isWhere('fn k<T>(x: T) -> i64 where *const T: Copy {'), true);
+  check('no where: where < x', isWhere('let b = where < x;'), false);
+  check('no where: where * y', isWhere('let b = where * y;'), false);
   check('Drop and Formatter are types', rules.some((r) => r.name === 'support.type.kl' && new RegExp(r.match).test('Formatter') && new RegExp(r.match).test('Drop')), true);
 }
 

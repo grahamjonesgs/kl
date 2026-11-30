@@ -1,0 +1,33 @@
+// Milestone I (plan §28.19; the fifth verification of the core fixes,
+// MAJOR 1; main's syntax): a provided body drops a bigger `W`, and `W`'s
+// `Drop` calls the method on a `B<T>`, whose `impl` overrides it: the
+// provided body never runs. Automatic drops refuse nothing statically
+// (they only mark the cycles the recursion budget counts), so this runs
+// with main's output and IR, as rustc runs it.
+
+trait Tr {
+    fn m(self: Self) -> i64 {
+        let a: W<W<Self>> = W { x: [], live: false };
+        0
+    }
+}
+struct W<T> { x: [dyn]T, live: bool }
+struct B<X> { v: [dyn]X }
+impl<X> Tr for B<X> {
+    fn m(self: Self) -> i64 { 7 }
+}
+impl<T> Drop for W<T> {
+    fn drop(var self) {
+        if self.live {
+            let b: B<T> = B { v: [] };
+            print(b.m(), "\n");
+        }
+    }
+}
+fn main() {
+    let w: W<i64> = W { x: [], live: true };
+    print(1, "\n");
+}
+
+// out: 1
+// out: 7

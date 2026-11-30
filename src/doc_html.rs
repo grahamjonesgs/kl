@@ -187,7 +187,9 @@ impl R<'_> {
             let _ = write!(out, "<p class=\"members-head\">Automatic</p>\n<p class=\"automatic\"><code>{}</code></p>\n", self.sig(here, &it.auto));
         }
         if !it.methods.is_empty() {
-            let _ = write!(out, "<p class=\"members-head\">Methods and associated functions</p>\n<div class=\"methods\">\n");
+            // (Inherent constants first, milestone I.)
+            let what = if it.methods.iter().any(|m| m.kind == Kind::Const) { "Constants, methods and associated functions" } else { "Methods and associated functions" };
+            let _ = write!(out, "<p class=\"members-head\">{what}</p>\n<div class=\"methods\">\n");
             for mt in &it.methods {
                 out.push_str(&self.item(p, mt, (h + 1).min(6)));
             }
@@ -381,7 +383,7 @@ impl R<'_> {
         let mut out = String::new();
         out.push_str("<p class=\"eyebrow\">built into the language · no <code>use</code> needed</p>\n");
         let _ = write!(out, "<h{h} class=\"title\">Built-ins</h{h}>\n");
-        out.push_str("<div class=\"doc intro\"><p>The functions, methods, operations and types every Kl program has: printing and assertions, memory, <code>Option</code> and <code>Result</code>, strings and arrays. The guide's reference chapter (20) summarises them too.</p></div>\n");
+        out.push_str("<div class=\"doc intro\"><p>The functions, methods, operations and types every Kl program has: printing and assertions, memory, <code>Option</code> and <code>Result</code>, strings and arrays. The guide's reference chapter (21) summarises them too.</p></div>\n");
         for (gid, title, intro) in GROUPS {
             let _ = write!(out, "<h{} class=\"group\" id=\"{}\">{}</h{}>\n", h + 1, escape(&self.id(None, &format!("section.{gid}"))), escape(title), h + 1);
             let _ = write!(out, "<div class=\"doc\">{}</div>\n", self.md(here, None, intro, h + 2));

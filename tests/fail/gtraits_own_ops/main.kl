@@ -1,0 +1,34 @@
+// Milestone I (plan §28.3.9; the tools review's T13): with its own
+// `ops.kl`, a program names its own module's items as `ops.X`; naming klc's
+// `ops.Sub` is an error that says why, and the operator's help doesn't
+// suggest a trait the program can't name.
+use ops;
+
+struct V { x: i64 }
+
+impl ops.Add for V {
+    fn add(self: Self, o: Self) -> Self {
+        V { x: self.x + o.x }
+    }
+}
+
+impl ops.Sub for V {
+    fn sub(self: Self, o: Self) -> Self {
+        V { x: self.x - o.x }
+    }
+}
+
+fn main() {
+    let a = V { x: 1 };
+    let b = V { x: 2 };
+    let c = a + b;
+    let d = -a;
+    print(c.x, d.x, "\n");
+}
+
+// error: main.kl:15:6: error: module `ops` has no item `Sub`
+// error: note: `Sub` is an item of klc's library `ops`, but this program's own module `ops` hides that library, so klc's `ops.Sub` can't be named here
+// error: main.kl:24:13: error: operator `+` can't be applied to V
+// error: help: the operator needs klc's `ops.Add`, which this program's own module `ops` hides (`ops.Add` names the program's): rename the program's `ops.kl` to implement klc's
+// error: help: the operator needs klc's `ops.Neg`
+// no-error: implement `ops.Add` for `V`

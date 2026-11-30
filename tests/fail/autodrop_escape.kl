@@ -155,7 +155,7 @@ fn drop_type() {
 
 // What a C function (or a function value) returns is guessed to be made
 // from its view arguments by their form only: not through a call that
-// returned the view (`strdup(c.ptr(name))` copies; chapter 15).
+// returned the view (`strdup(c.ptr(name))` copies; chapter 16).
 extern fn dup(p: *const u8) -> *raw u8;
 
 fn first_byte(s: []const u8) -> *const u8 {

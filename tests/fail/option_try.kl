@@ -58,11 +58,12 @@ fn main() {}
 // error: option_try.kl:12:5: error: `?` returns early from `in_int`, which doesn't return an `Option` or a `Result` (it returns i64)
 // error: option_try.kl:16:13: error: `?` on Option<i64> needs a function returning an `Option`, but `kinds` returns Result<i64, u8>
 // error: option_try.kl:21:13: error: `?` on Result<i64, u8> needs a function returning a `Result`, but `kinds2` returns Option<i64>
-// error: option_try.kl:26:13: error: `?` can't return this error: it is u8, but `other_error` returns Result<i64, i64>, whose error is i64
+// (From milestone I on, `?` converts other_error's `u8` error into an
+// `i64` with `From`, plan §28.6: accepted.)
+// no-error: option_try.kl:26:13: error
 // error: option_try.kl:32:13: error: `?` takes an `Option` or a `Result`, not i64
 // error: option_try.kl:37:11: error: `?` can't be used in a deferred statement: it may return from the function
 // error: option_try.kl:43:14: error: `?` can't leave a `match` guard
 // error: option_try.kl:51:13: error: `?` takes the value out of Option<String>, which owns memory and is reached through a view, an index or a global
-// error: note: `?` returns the error as it is: Kl doesn't convert one error type to another
 // error: help: turn the `None` into an error: `let Some(v) = x else { return Err(...); };`
 // error: help: take it out first: `take(&...)?` moves it out

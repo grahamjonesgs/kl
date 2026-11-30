@@ -1,0 +1,148 @@
+// Milestone I: calls of generic traits klc refuses (plan §28.3.4,
+// §28.3.5, §28.3.10), each saying what to write.
+use ops;
+
+trait Conv<T> {
+    fn conv(x: T) -> Self;
+}
+
+struct Fx { bits: i32 }
+
+impl Conv<i16> for Fx {
+    fn conv(x: i16) -> Fx {
+        Fx { bits: x as i32 }
+    }
+}
+
+impl Conv<u8> for Fx {
+    fn conv(x: u8) -> Fx {
+        Fx { bits: x as i32 }
+    }
+}
+
+trait It {
+    type Item;
+    fn next(var self) -> Option<Self.Item>;
+}
+
+struct Count { n: u64 }
+
+impl It for Count {
+    type Item = u64;
+    fn next(var self) -> Option<u64> {
+        None
+    }
+}
+
+fn bytes<I: It<Item = u8>>(it: I) {}
+
+fn shown<I>(it: I)
+where
+    I: It,
+    I.Item: Named,
+{
+}
+
+struct Plain { x: i64 }
+
+impl It for Plain {
+    type Item = Plain;
+    fn next(var self) -> Option<Plain> {
+        None
+    }
+}
+
+trait Named {
+    fn name(self) -> i64;
+}
+
+trait Titled {
+    fn name(self) -> i64;
+}
+
+impl Named for Fx {
+    fn name(self) -> i64 {
+        1
+    }
+}
+
+impl Titled for Fx {
+    fn name(self) -> i64 {
+        2
+    }
+}
+
+fn pass_on<I: It>(i: I) {
+    bytes(i);
+}
+
+fn wrong_name<I: It>(i: I) -> I.Itme {
+    panic("no")
+}
+
+fn main() {
+    let x: i64 = 3;
+    let a: Fx = Conv.conv(x);
+    let b: i64 = 5;
+    print(b.into(), "\n");
+    bytes(Count { n: 1 });
+    shown(Plain { x: 1 });
+    let f = Fx { bits: 1 };
+    print(f.name(), "\n");
+    let c = Fx.conv(300);
+    let d = Fx.from(300);
+}
+
+// The identity `From<Fx> for Fx` takes no literal: not a candidate named
+// (the tools review's T17).
+impl From<i16> for Fx {
+    fn from(x: i16) -> Fx {
+        Fx { bits: x as i32 }
+    }
+}
+
+impl From<u8> for Fx {
+    fn from(x: u8) -> Fx {
+        Fx { bits: x as i32 }
+    }
+}
+
+// Two traits' associated functions of one name: the qualified form for each
+// (the tools review's T11).
+trait Zero {
+    fn zero() -> Self;
+}
+
+trait Empty {
+    fn zero() -> Self;
+}
+
+struct Sq { n: i64 }
+
+impl Zero for Sq {
+    fn zero() -> Sq {
+        Sq { n: 0 }
+    }
+}
+
+impl Empty for Sq {
+    fn zero() -> Sq {
+        Sq { n: 1 }
+    }
+}
+
+fn pick() {
+    let a = Sq.zero();
+}
+
+// error: gtraits_calls.kl:76:5: error: `I.Item` isn't known to be `u8`, which `bytes` needs (`Item = u8`)
+// error: gtraits_calls.kl:79:33: error: `I` has no associated type `Itme`
+// error: gtraits_calls.kl:85:17: error: `Fx` isn't `Conv<i64>`, which `Conv.conv` needs of `Self`
+// error: gtraits_calls.kl:87:11: error: can't infer what `b.into()` converts to: nothing here says which type
+// error: gtraits_calls.kl:88:5: error: `<Count as It>.Item` is `u64`, but `bytes` needs `Item = u8`
+// error: gtraits_calls.kl:89:5: error: `I.Item` is `Plain` here, which isn't `Named`, which `shown` needs (its `where`)
+// error: gtraits_calls.kl:91:13: error: `name` is a method of both `Named` and `Titled` for a `Fx`: say which
+// error: gtraits_calls.kl:92:13: error: can't tell which `impl Conv<_> for Fx` this is: `Fx` has it for `i16` and `u8`, and the literal `300` could be either
+// error: gtraits_calls.kl:93:13: error: can't tell which `impl From<_> for Fx` this is: `Fx` has it for `i16` and `u8`, and the literal `300` could be either
+// error: gtraits_calls.kl:135:16: error: `zero` is a method of both `Zero` and `Empty` for a `Sq`: say which
+// error: help: write `<Sq as Zero>.zero()` or `<Sq as Empty>.zero()`

@@ -1,0 +1,71 @@
+// Milestone I (plan §28.4, §28.6): conversions klc refuses: `?` with no
+// `From` for the error, an integer literal's `into()` (an `i64`, Rust
+// infers another), a narrowing `From`, `x.into()` with nothing to say
+// what it converts to.
+
+struct Fx { bits: i32 }
+
+impl From<i16> for Fx {
+    fn from(x: i16) -> Fx {
+        Fx { bits: x as i32 }
+    }
+}
+
+enum E1 { A }
+enum E2 { B }
+
+fn first() -> Result<i64, E1> {
+    Ok(1)
+}
+
+fn second() -> Result<i64, E2> {
+    let v = first()?;
+    Ok(v)
+}
+
+fn main() {
+    let f: Fx = 3.into();
+    let n: i64 = 300;
+    let b = u8.from(n);
+    print(n.into(), "\n");
+}
+
+// Neither error type is the program's: no `impl` it could write is
+// suggested (the core review's NIT 2).
+fn ints() -> Result<i64, i64> {
+    Err(1)
+}
+
+fn third() -> Result<i64, u8> {
+    let v = ints()?;
+    Ok(v)
+}
+
+// The error a type parameter: no `impl` can be written, the bound can (the
+// verification's MINOR 2); nor for one instance of a generic type.
+fn fourth<T>() -> Result<i64, T> {
+    let v = first()?;
+    Ok(v)
+}
+
+struct Wrap<T> { v: T }
+
+fn fifth() -> Result<i64, Wrap<i64>> {
+    let v = first()?;
+    Ok(v)
+}
+
+// error: gtraits_convert_fail.kl:22:13: error: `?` can't return this error: it is E1, but `second` returns Result<i64, E2>, whose error is E2
+// error: note: `?` converts an error only with `From`, and there is no `From<E1> for E2`
+// error: Err(e) => return Err(...) };`, or implement `From<E1> for E2`
+// error: gtraits_convert_fail.kl:40:13: error: `?` can't return this error: it is i64, but `third` returns Result<i64, u8>, whose error is u8
+// error: note: `?` converts an error only with `From`, and there is no `From<i64> for u8`
+// no-error: implement `From<i64> for u8`
+// error: gtraits_convert_fail.kl:27:17: error: `Fx` doesn't convert from an `i64`: `into()` is `Fx.from(x)`
+// error: gtraits_convert_fail.kl:29:13: error: `u8` isn't `From<i64>`, which `From.from` needs of `Self`
+// error: gtraits_convert_fail.kl:30:11: error: can't infer what `n.into()` converts to: nothing here says which type
+// error: gtraits_convert_fail.kl:47:13: error: `?` can't return this error: it is E1, but `fourth` returns Result<i64, T>, whose error is T
+// error: or require it: `where T: From<E1>`
+// no-error: implement `From<E1> for T`
+// error: gtraits_convert_fail.kl:54:13: error: `?` can't return this error: it is E1, but `fifth` returns Result<i64, Wrap<i64>>, whose error is Wrap<i64>
+// no-error: implement `From<E1> for Wrap<i64>`

@@ -553,7 +553,7 @@ fn traits_review_d_prelude_traits() {
         }
     }
     let methods = prelude.lines().filter(|l| l.starts_with("    fn ")).count();
-    let shown: usize = ["Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop"].iter().map(|t| crate::doc_builtins::prelude_trait(t).unwrap().1.len()).sum();
+    let shown: usize = ["Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "From", "Into", "TryFrom", "TryInto"].iter().map(|t| crate::doc_builtins::prelude_trait(t).unwrap().1.len()).sum();
     assert_eq!(methods, shown);
     // The search finds a method.
     let idx = &site.iter().find(|(n, _)| n == "builtins.html").unwrap().1;
@@ -561,9 +561,9 @@ fn traits_review_d_prelude_traits() {
     // The chapters (T13, D3).
     let prelude_intro = crate::doc_builtins::GROUPS.iter().find(|g| g.0 == "bounds").unwrap().2;
     assert!(prelude_intro.ends_with("The guide's chapters 10 and 11."), "{prelude_intro}");
-    assert!(b.contains("The guide's reference chapter (20)"));
+    assert!(b.contains("The guide's reference chapter (21)"));
     let guide = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guide");
-    for f in ["10-generics.md", "11-traits.md", "20-reference.md"] {
+    for f in ["10-generics.md", "11-traits.md", "21-reference.md"] {
         assert!(guide.join(f).exists(), "{f}");
     }
 }
@@ -599,6 +599,66 @@ fn traits_review_d_trait_word() {
     assert_eq!(kw("let trait = 5;"), 0);
     // A name that merely starts like `in`: still a trait.
     assert_eq!(kw("trait Index {}"), 1);
+}
+
+/// klc doc's colouring of milestone I's words (the tools review's T19):
+/// `where` before a predicate or at a line's end, `type` before an
+/// associated type's name; not a variable's.
+#[test]
+fn gtraits_where_and_type_words() {
+    let kw = |src: &str, word: &str| crate::markdown::tokens(src).iter().filter(|(c, w)| *c == "kw" && *w == word).count();
+    assert_eq!(kw("fn f<T>(x: T) -> T where T: Copy {", "where"), 1);
+    assert_eq!(kw("impl Tr for V where T: Copy {", "where"), 1);
+    assert_eq!(kw("fn e<T>(x: T) -> T\nwhere\n    T: Copy,\n{", "where"), 1);
+    assert_eq!(kw("where Self.Item: Ord", "where"), 1);
+    assert_eq!(kw("where += 1;", "where"), 0);
+    assert_eq!(kw("where[0] = 2;", "where"), 0);
+    assert_eq!(kw("let where = 1;", "where"), 0);
+    assert_eq!(kw("for where in xs {}", "where"), 0);
+    assert_eq!(kw("let b = where as u8 < 50;", "where"), 0);
+    // A predicate on a type that doesn't start with a name (the
+    // verification's NIT 17); not a comparison or a product.
+    assert_eq!(kw("fn f<T>(x: T) -> i64 where <T as Tr>.Item: Copy {", "where"), 1);
+    assert_eq!(kw("fn h<T>(x: T) -> i64 where [4]T: Copy {", "where"), 1);
+    assert_eq!(kw("fn k<T>(x: T) -> i64 where *const T: Copy {", "where"), 1);
+    assert_eq!(kw("let b = where < x;", "where"), 0);
+    assert_eq!(kw("let b = where * y;", "where"), 0);
+    assert_eq!(kw("    type Item;", "type"), 1);
+    assert_eq!(kw("    type Output = V;", "type"), 1);
+    assert_eq!(kw("let type = 1;", "type"), 0);
+    assert_eq!(kw("let x = type + 1;", "type"), 0);
+}
+
+/// The built-ins page's table of the built-in conversions (milestone I,
+/// plan §28.10; the tools review's T1) is the checker's rule
+/// (`gtraits::lossless`), as W's `bound_docs_examples` checks the bounds:
+/// a pair listed converts, every other pair of number types and `bool`
+/// doesn't.
+#[test]
+fn gtraits_conversions_table() {
+    use crate::types::{IntTy, Type};
+    let entry = crate::doc_builtins::BUILTINS.iter().find(|b| b.id == "bound.From").expect("From's entry");
+    let ty = |n: &str| match n {
+        "f64" => Type::F64,
+        "bool" => Type::Bool,
+        _ => Type::Int(IntTy::from_name(n).unwrap_or_else(|| panic!("{n}"))),
+    };
+    let names = ["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f64", "bool"];
+    let mut rows = 0;
+    let mut bad = Vec::new();
+    for line in entry.doc.lines().filter(|l| l.starts_with("| `")) {
+        let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+        let from = cells[0].trim_matches('`');
+        let into: Vec<&str> = cells[1].split(',').map(|x| x.trim().trim_matches('`')).filter(|x| !x.is_empty()).collect();
+        rows += 1;
+        for to in names.iter().filter(|t| **t != from) {
+            if crate::gtraits::lossless(&ty(from), &ty(to)) != into.contains(to) {
+                bad.push(format!("{from} into {to}: the table says {}", into.contains(to)));
+            }
+        }
+    }
+    assert_eq!(rows, names.len(), "a row for each number type and bool");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// Each struct's and enum's "Automatic": the prelude's traits it has
@@ -649,4 +709,60 @@ fn automatic_traits_refused_type() {
     assert!(!plain(section(main, "enum.Ex")).contains("Automatic"), "{}", plain(section(main, "enum.Ex")));
     assert!(!plain(section(main, "struct.W")).contains("Automatic"), "{}", plain(section(main, "struct.W")));
     assert!(plain(section(main, "struct.P")).contains("Automatic"));
+}
+
+/// A generic trait's page (milestone I, plan §28.10): its parameters with
+/// their defaults, its associated types and constants, its `impl`s with
+/// their arguments; klc's `fixed` library has a page.
+#[test]
+fn gtraits_pages() {
+    let src = "/// Combining.\npub trait Combine<Rhs = Self> {\n    /// The result.\n    type Output;\n    /// How many.\n    let N: i64 = 2;\n    fn combine(self: Self, r: Rhs) -> Self.Output;\n}\n\n/// A value.\npub struct Fx { bits: i32 }\n\nimpl Combine<i32> for Fx {\n    type Output = Fx;\n    fn combine(self: Self, r: i32) -> Fx {\n        Fx { bits: self.bits * r }\n    }\n}\n\nfn main() {}\n";
+    let site = site_of(&[("main.kl", src)], false);
+    let main = page(&site, "main.html");
+    let t = plain(section(main, "trait.Combine"));
+    assert!(t.contains("pub trait Combine<Rhs = Self>"), "{t}");
+    assert!(t.contains("type Output;") && t.contains("let N: i64 = 2;") && t.contains("The result."), "{t}");
+    assert!(t.contains("impl Combine<i32> for Fx"), "{t}");
+    let site = site_of(&[("main.kl", "use fixed;\nfn main() {\n    print(fixed.Fixed.ONE);\n}\n")], false);
+    assert!(site.iter().any(|(n, _)| n == "fixed.html"), "no page for `fixed`");
+    // The tools review's T1 and T8: `Fixed`'s page lists every `impl` (the
+    // `ops` ones, the prelude's conversions with their associated values,
+    // rule (c)'s `impl ops.Mul<Fixed> for i32`), its inherent constants
+    // with its functions (not top-level `Fixed::ONE`); `ops` and `num`
+    // have pages, `ops.Add`'s listing `Fixed`'s `impl`.
+    let fixed = page(&site, "fixed.html");
+    let f = plain(section(fixed, "struct.Fixed"));
+    for want in ["impl ops.Add for Fixed", "type Output = Fixed;", "impl ops.Mul<i32> for Fixed", "impl ops.Mul<Fixed> for i32", "impl ops.AddAssign for Fixed", "impl ops.Neg for Fixed", "impl From<i16> for Fixed", "impl TryFrom<i32> for Fixed", "type Error = num.TryFromIntError;", "impl From<Fixed> for f64", "Constants, methods and associated functions"] {
+        assert!(f.contains(want), "{want}: {f}");
+    }
+    assert!(plain(section(fixed, "const.Fixed.ONE")).contains("pub let ONE: Fixed = Fixed { bits: 65536 };"));
+    assert!(!plain(fixed).contains("Fixed::"), "an internal key: {}", plain(fixed));
+    assert!(fixed.contains("id=\"const.Fixed.ONE\""));
+    assert!(site.iter().any(|(n, _)| n == "ops.html") && site.iter().any(|(n, _)| n == "num.html"), "no page for `ops` or `num`");
+    assert!(plain(section(page(&site, "ops.html"), "trait.Add")).contains("impl ops.Add for Fixed"));
+    // A program's `impl`s of `ops` traits on its type, and a `where`
+    // clause in a signature.
+    let prog = "use ops;\n/// A pair.\npub struct V { x: i64 }\nimpl ops.Add for V {\n    type Output = V;\n    fn add(self: Self, o: V) -> V { V { x: self.x + o.x } }\n}\nimpl ops.AddAssign for V {\n    fn add_assign(var self, o: V) { self.x = self.x + o.x; }\n}\nimpl V {\n    /// Nothing.\n    pub let ZERO: V = V { x: 0 };\n}\n/// Adds.\npub fn dot<T>(a: T, b: T) -> T\nwhere\n    T: ops.Add<Output = T> + Copy,\n{\n    a + b\n}\nfn main() {}\n";
+    let site = site_of(&[("main.kl", prog)], false);
+    let main = page(&site, "main.html");
+    let v = plain(section(main, "struct.V"));
+    for want in ["impl ops.Add for V", "type Output = V;", "impl ops.AddAssign for V"] {
+        assert!(v.contains(want), "{want}: {v}");
+    }
+    let z = plain(section(main, "const.V.ZERO"));
+    assert!(z.contains("pub let ZERO: V = V { x: 0 };") && z.contains("Nothing."), "{z}");
+    let d = plain(section(main, "fn.dot"));
+    assert!(d.contains("pub fn dot<T>(a: T, b: T) -> T\nwhere\n    T: ops.Add<Output = T> + Copy,"), "{d}");
+    assert!(site.iter().any(|(n, _)| n == "ops.html"), "`use ops;` gives `ops` a page");
+    let site = site_of(&[("main.kl", "fn main() {}\n")], false);
+    assert!(!site.iter().any(|(n, _)| n == "ops.html" || n == "num.html"), "a page for an unused library");
+    // An inherent `impl`'s `where` above its method, a trait method's
+    // `where` laid out (the verification's MINOR 3, NIT 16).
+    let prog = "/// Tr.\npub trait Tr<T> {\n    /// m\n    fn m<U>(self, u: U) -> T where U: Copy + Display;\n}\n/// S.\npub struct S<T> { v: T }\nimpl<T> S<T> where T: Copy {\n    /// get\n    pub fn get(self) -> T { self.v }\n}\nfn main() {}\n";
+    let site = site_of(&[("main.kl", prog)], false);
+    let main = page(&site, "main.html");
+    let g = plain(section(main, "method.S.get"));
+    assert!(g.contains("impl<T> S<T>\nwhere\n    T: Copy,\npub fn get(self) -> T"), "{g}");
+    let t = plain(section(main, "trait.Tr"));
+    assert!(t.contains("fn m<U>(self, u: U) -> T\nwhere\n    U: Copy + Display;"), "{t}");
 }

@@ -1,0 +1,404 @@
+// Milestone I (plan §28.6): every built-in conversion at its edges: `TryFrom`
+// between every two integer types (the same type included, the review's m1)
+// at the source's MIN, MAX, 0 and -1, every lossless `From` at MIN and MAX,
+// and `From<bool>`. The expected output is Rust's for the same program
+// (its twin, checked once with rustc).
+use num;
+
+fn show_try<T: Display>(r: Result<T, num.TryFromIntError>) {
+    match r {
+        Ok(v) => print("ok ", v, ","),
+        Err(e) => print("err,"),
+    }
+}
+
+fn main() {
+    show_try(i8.try_from((-128 as i8)));
+    show_try(i8.try_from((127 as i8)));
+    show_try(i8.try_from((0 as i8)));
+    show_try(i8.try_from((-1 as i8)));
+    print("\n");
+    show_try(i16.try_from((-128 as i8)));
+    show_try(i16.try_from((127 as i8)));
+    show_try(i16.try_from((0 as i8)));
+    show_try(i16.try_from((-1 as i8)));
+    print("\n");
+    show_try(i32.try_from((-128 as i8)));
+    show_try(i32.try_from((127 as i8)));
+    show_try(i32.try_from((0 as i8)));
+    show_try(i32.try_from((-1 as i8)));
+    print("\n");
+    show_try(i64.try_from((-128 as i8)));
+    show_try(i64.try_from((127 as i8)));
+    show_try(i64.try_from((0 as i8)));
+    show_try(i64.try_from((-1 as i8)));
+    print("\n");
+    show_try(u8.try_from((-128 as i8)));
+    show_try(u8.try_from((127 as i8)));
+    show_try(u8.try_from((0 as i8)));
+    show_try(u8.try_from((-1 as i8)));
+    print("\n");
+    show_try(u16.try_from((-128 as i8)));
+    show_try(u16.try_from((127 as i8)));
+    show_try(u16.try_from((0 as i8)));
+    show_try(u16.try_from((-1 as i8)));
+    print("\n");
+    show_try(u32.try_from((-128 as i8)));
+    show_try(u32.try_from((127 as i8)));
+    show_try(u32.try_from((0 as i8)));
+    show_try(u32.try_from((-1 as i8)));
+    print("\n");
+    show_try(u64.try_from((-128 as i8)));
+    show_try(u64.try_from((127 as i8)));
+    show_try(u64.try_from((0 as i8)));
+    show_try(u64.try_from((-1 as i8)));
+    print("\n");
+    show_try(i8.try_from((-32768 as i16)));
+    show_try(i8.try_from((32767 as i16)));
+    show_try(i8.try_from((0 as i16)));
+    show_try(i8.try_from((-1 as i16)));
+    print("\n");
+    show_try(i16.try_from((-32768 as i16)));
+    show_try(i16.try_from((32767 as i16)));
+    show_try(i16.try_from((0 as i16)));
+    show_try(i16.try_from((-1 as i16)));
+    print("\n");
+    show_try(i32.try_from((-32768 as i16)));
+    show_try(i32.try_from((32767 as i16)));
+    show_try(i32.try_from((0 as i16)));
+    show_try(i32.try_from((-1 as i16)));
+    print("\n");
+    show_try(i64.try_from((-32768 as i16)));
+    show_try(i64.try_from((32767 as i16)));
+    show_try(i64.try_from((0 as i16)));
+    show_try(i64.try_from((-1 as i16)));
+    print("\n");
+    show_try(u8.try_from((-32768 as i16)));
+    show_try(u8.try_from((32767 as i16)));
+    show_try(u8.try_from((0 as i16)));
+    show_try(u8.try_from((-1 as i16)));
+    print("\n");
+    show_try(u16.try_from((-32768 as i16)));
+    show_try(u16.try_from((32767 as i16)));
+    show_try(u16.try_from((0 as i16)));
+    show_try(u16.try_from((-1 as i16)));
+    print("\n");
+    show_try(u32.try_from((-32768 as i16)));
+    show_try(u32.try_from((32767 as i16)));
+    show_try(u32.try_from((0 as i16)));
+    show_try(u32.try_from((-1 as i16)));
+    print("\n");
+    show_try(u64.try_from((-32768 as i16)));
+    show_try(u64.try_from((32767 as i16)));
+    show_try(u64.try_from((0 as i16)));
+    show_try(u64.try_from((-1 as i16)));
+    print("\n");
+    show_try(i8.try_from((-2147483648 as i32)));
+    show_try(i8.try_from((2147483647 as i32)));
+    show_try(i8.try_from((0 as i32)));
+    show_try(i8.try_from((-1 as i32)));
+    print("\n");
+    show_try(i16.try_from((-2147483648 as i32)));
+    show_try(i16.try_from((2147483647 as i32)));
+    show_try(i16.try_from((0 as i32)));
+    show_try(i16.try_from((-1 as i32)));
+    print("\n");
+    show_try(i32.try_from((-2147483648 as i32)));
+    show_try(i32.try_from((2147483647 as i32)));
+    show_try(i32.try_from((0 as i32)));
+    show_try(i32.try_from((-1 as i32)));
+    print("\n");
+    show_try(i64.try_from((-2147483648 as i32)));
+    show_try(i64.try_from((2147483647 as i32)));
+    show_try(i64.try_from((0 as i32)));
+    show_try(i64.try_from((-1 as i32)));
+    print("\n");
+    show_try(u8.try_from((-2147483648 as i32)));
+    show_try(u8.try_from((2147483647 as i32)));
+    show_try(u8.try_from((0 as i32)));
+    show_try(u8.try_from((-1 as i32)));
+    print("\n");
+    show_try(u16.try_from((-2147483648 as i32)));
+    show_try(u16.try_from((2147483647 as i32)));
+    show_try(u16.try_from((0 as i32)));
+    show_try(u16.try_from((-1 as i32)));
+    print("\n");
+    show_try(u32.try_from((-2147483648 as i32)));
+    show_try(u32.try_from((2147483647 as i32)));
+    show_try(u32.try_from((0 as i32)));
+    show_try(u32.try_from((-1 as i32)));
+    print("\n");
+    show_try(u64.try_from((-2147483648 as i32)));
+    show_try(u64.try_from((2147483647 as i32)));
+    show_try(u64.try_from((0 as i32)));
+    show_try(u64.try_from((-1 as i32)));
+    print("\n");
+    show_try(i8.try_from(i64.MIN));
+    show_try(i8.try_from(i64.MAX));
+    show_try(i8.try_from((0 as i64)));
+    show_try(i8.try_from((-1 as i64)));
+    print("\n");
+    show_try(i16.try_from(i64.MIN));
+    show_try(i16.try_from(i64.MAX));
+    show_try(i16.try_from((0 as i64)));
+    show_try(i16.try_from((-1 as i64)));
+    print("\n");
+    show_try(i32.try_from(i64.MIN));
+    show_try(i32.try_from(i64.MAX));
+    show_try(i32.try_from((0 as i64)));
+    show_try(i32.try_from((-1 as i64)));
+    print("\n");
+    show_try(i64.try_from(i64.MIN));
+    show_try(i64.try_from(i64.MAX));
+    show_try(i64.try_from((0 as i64)));
+    show_try(i64.try_from((-1 as i64)));
+    print("\n");
+    show_try(u8.try_from(i64.MIN));
+    show_try(u8.try_from(i64.MAX));
+    show_try(u8.try_from((0 as i64)));
+    show_try(u8.try_from((-1 as i64)));
+    print("\n");
+    show_try(u16.try_from(i64.MIN));
+    show_try(u16.try_from(i64.MAX));
+    show_try(u16.try_from((0 as i64)));
+    show_try(u16.try_from((-1 as i64)));
+    print("\n");
+    show_try(u32.try_from(i64.MIN));
+    show_try(u32.try_from(i64.MAX));
+    show_try(u32.try_from((0 as i64)));
+    show_try(u32.try_from((-1 as i64)));
+    print("\n");
+    show_try(u64.try_from(i64.MIN));
+    show_try(u64.try_from(i64.MAX));
+    show_try(u64.try_from((0 as i64)));
+    show_try(u64.try_from((-1 as i64)));
+    print("\n");
+    show_try(i8.try_from((0 as u8)));
+    show_try(i8.try_from((255 as u8)));
+    show_try(i8.try_from((0 as u8)));
+    print("\n");
+    show_try(i16.try_from((0 as u8)));
+    show_try(i16.try_from((255 as u8)));
+    show_try(i16.try_from((0 as u8)));
+    print("\n");
+    show_try(i32.try_from((0 as u8)));
+    show_try(i32.try_from((255 as u8)));
+    show_try(i32.try_from((0 as u8)));
+    print("\n");
+    show_try(i64.try_from((0 as u8)));
+    show_try(i64.try_from((255 as u8)));
+    show_try(i64.try_from((0 as u8)));
+    print("\n");
+    show_try(u8.try_from((0 as u8)));
+    show_try(u8.try_from((255 as u8)));
+    show_try(u8.try_from((0 as u8)));
+    print("\n");
+    show_try(u16.try_from((0 as u8)));
+    show_try(u16.try_from((255 as u8)));
+    show_try(u16.try_from((0 as u8)));
+    print("\n");
+    show_try(u32.try_from((0 as u8)));
+    show_try(u32.try_from((255 as u8)));
+    show_try(u32.try_from((0 as u8)));
+    print("\n");
+    show_try(u64.try_from((0 as u8)));
+    show_try(u64.try_from((255 as u8)));
+    show_try(u64.try_from((0 as u8)));
+    print("\n");
+    show_try(i8.try_from((0 as u16)));
+    show_try(i8.try_from((65535 as u16)));
+    show_try(i8.try_from((0 as u16)));
+    print("\n");
+    show_try(i16.try_from((0 as u16)));
+    show_try(i16.try_from((65535 as u16)));
+    show_try(i16.try_from((0 as u16)));
+    print("\n");
+    show_try(i32.try_from((0 as u16)));
+    show_try(i32.try_from((65535 as u16)));
+    show_try(i32.try_from((0 as u16)));
+    print("\n");
+    show_try(i64.try_from((0 as u16)));
+    show_try(i64.try_from((65535 as u16)));
+    show_try(i64.try_from((0 as u16)));
+    print("\n");
+    show_try(u8.try_from((0 as u16)));
+    show_try(u8.try_from((65535 as u16)));
+    show_try(u8.try_from((0 as u16)));
+    print("\n");
+    show_try(u16.try_from((0 as u16)));
+    show_try(u16.try_from((65535 as u16)));
+    show_try(u16.try_from((0 as u16)));
+    print("\n");
+    show_try(u32.try_from((0 as u16)));
+    show_try(u32.try_from((65535 as u16)));
+    show_try(u32.try_from((0 as u16)));
+    print("\n");
+    show_try(u64.try_from((0 as u16)));
+    show_try(u64.try_from((65535 as u16)));
+    show_try(u64.try_from((0 as u16)));
+    print("\n");
+    show_try(i8.try_from((0 as u32)));
+    show_try(i8.try_from((4294967295 as u32)));
+    show_try(i8.try_from((0 as u32)));
+    print("\n");
+    show_try(i16.try_from((0 as u32)));
+    show_try(i16.try_from((4294967295 as u32)));
+    show_try(i16.try_from((0 as u32)));
+    print("\n");
+    show_try(i32.try_from((0 as u32)));
+    show_try(i32.try_from((4294967295 as u32)));
+    show_try(i32.try_from((0 as u32)));
+    print("\n");
+    show_try(i64.try_from((0 as u32)));
+    show_try(i64.try_from((4294967295 as u32)));
+    show_try(i64.try_from((0 as u32)));
+    print("\n");
+    show_try(u8.try_from((0 as u32)));
+    show_try(u8.try_from((4294967295 as u32)));
+    show_try(u8.try_from((0 as u32)));
+    print("\n");
+    show_try(u16.try_from((0 as u32)));
+    show_try(u16.try_from((4294967295 as u32)));
+    show_try(u16.try_from((0 as u32)));
+    print("\n");
+    show_try(u32.try_from((0 as u32)));
+    show_try(u32.try_from((4294967295 as u32)));
+    show_try(u32.try_from((0 as u32)));
+    print("\n");
+    show_try(u64.try_from((0 as u32)));
+    show_try(u64.try_from((4294967295 as u32)));
+    show_try(u64.try_from((0 as u32)));
+    print("\n");
+    show_try(i8.try_from((0 as u64)));
+    show_try(i8.try_from(u64.MAX));
+    show_try(i8.try_from((0 as u64)));
+    print("\n");
+    show_try(i16.try_from((0 as u64)));
+    show_try(i16.try_from(u64.MAX));
+    show_try(i16.try_from((0 as u64)));
+    print("\n");
+    show_try(i32.try_from((0 as u64)));
+    show_try(i32.try_from(u64.MAX));
+    show_try(i32.try_from((0 as u64)));
+    print("\n");
+    show_try(i64.try_from((0 as u64)));
+    show_try(i64.try_from(u64.MAX));
+    show_try(i64.try_from((0 as u64)));
+    print("\n");
+    show_try(u8.try_from((0 as u64)));
+    show_try(u8.try_from(u64.MAX));
+    show_try(u8.try_from((0 as u64)));
+    print("\n");
+    show_try(u16.try_from((0 as u64)));
+    show_try(u16.try_from(u64.MAX));
+    show_try(u16.try_from((0 as u64)));
+    print("\n");
+    show_try(u32.try_from((0 as u64)));
+    show_try(u32.try_from(u64.MAX));
+    show_try(u32.try_from((0 as u64)));
+    print("\n");
+    show_try(u64.try_from((0 as u64)));
+    show_try(u64.try_from(u64.MAX));
+    show_try(u64.try_from((0 as u64)));
+    print("\n");
+    print(i16.from(i8.MIN), ",", i16.from(i8.MAX), ",");
+    print(i32.from(i8.MIN), ",", i32.from(i8.MAX), ",");
+    print(i64.from(i8.MIN), ",", i64.from(i8.MAX), ",");
+    print(f64.from(i8.MIN), ",", f64.from(i8.MAX), ",");
+    print(i32.from(i16.MIN), ",", i32.from(i16.MAX), ",");
+    print(i64.from(i16.MIN), ",", i64.from(i16.MAX), ",");
+    print(f64.from(i16.MIN), ",", f64.from(i16.MAX), ",");
+    print(i64.from(i32.MIN), ",", i64.from(i32.MAX), ",");
+    print(f64.from(i32.MIN), ",", f64.from(i32.MAX), ",");
+    print(i16.from(u8.MIN), ",", i16.from(u8.MAX), ",");
+    print(i32.from(u8.MIN), ",", i32.from(u8.MAX), ",");
+    print(i64.from(u8.MIN), ",", i64.from(u8.MAX), ",");
+    print(u16.from(u8.MIN), ",", u16.from(u8.MAX), ",");
+    print(u32.from(u8.MIN), ",", u32.from(u8.MAX), ",");
+    print(u64.from(u8.MIN), ",", u64.from(u8.MAX), ",");
+    print(f64.from(u8.MIN), ",", f64.from(u8.MAX), ",");
+    print(i32.from(u16.MIN), ",", i32.from(u16.MAX), ",");
+    print(i64.from(u16.MIN), ",", i64.from(u16.MAX), ",");
+    print(u32.from(u16.MIN), ",", u32.from(u16.MAX), ",");
+    print(u64.from(u16.MIN), ",", u64.from(u16.MAX), ",");
+    print(f64.from(u16.MIN), ",", f64.from(u16.MAX), ",");
+    print(i64.from(u32.MIN), ",", i64.from(u32.MAX), ",");
+    print(u64.from(u32.MIN), ",", u64.from(u32.MAX), ",");
+    print(f64.from(u32.MIN), ",", f64.from(u32.MAX), ",");
+    print(i8.from(true), ",", i8.from(false), ",");
+    print(i16.from(true), ",", i16.from(false), ",");
+    print(i32.from(true), ",", i32.from(false), ",");
+    print(i64.from(true), ",", i64.from(false), ",");
+    print(u8.from(true), ",", u8.from(false), ",");
+    print(u16.from(true), ",", u16.from(false), ",");
+    print(u32.from(true), ",", u32.from(false), ",");
+    print(u64.from(true), ",", u64.from(false), ",");
+    print(f64.from(true), ",", f64.from(false), ",");
+    print("\n");
+}
+
+// out: ok -128,ok 127,ok 0,ok -1,
+// out: ok -128,ok 127,ok 0,ok -1,
+// out: ok -128,ok 127,ok 0,ok -1,
+// out: ok -128,ok 127,ok 0,ok -1,
+// out: err,ok 127,ok 0,err,
+// out: err,ok 127,ok 0,err,
+// out: err,ok 127,ok 0,err,
+// out: err,ok 127,ok 0,err,
+// out: err,err,ok 0,ok -1,
+// out: ok -32768,ok 32767,ok 0,ok -1,
+// out: ok -32768,ok 32767,ok 0,ok -1,
+// out: ok -32768,ok 32767,ok 0,ok -1,
+// out: err,err,ok 0,err,
+// out: err,ok 32767,ok 0,err,
+// out: err,ok 32767,ok 0,err,
+// out: err,ok 32767,ok 0,err,
+// out: err,err,ok 0,ok -1,
+// out: err,err,ok 0,ok -1,
+// out: ok -2147483648,ok 2147483647,ok 0,ok -1,
+// out: ok -2147483648,ok 2147483647,ok 0,ok -1,
+// out: err,err,ok 0,err,
+// out: err,err,ok 0,err,
+// out: err,ok 2147483647,ok 0,err,
+// out: err,ok 2147483647,ok 0,err,
+// out: err,err,ok 0,ok -1,
+// out: err,err,ok 0,ok -1,
+// out: err,err,ok 0,ok -1,
+// out: ok -9223372036854775808,ok 9223372036854775807,ok 0,ok -1,
+// out: err,err,ok 0,err,
+// out: err,err,ok 0,err,
+// out: err,err,ok 0,err,
+// out: err,ok 9223372036854775807,ok 0,err,
+// out: ok 0,err,ok 0,
+// out: ok 0,ok 255,ok 0,
+// out: ok 0,ok 255,ok 0,
+// out: ok 0,ok 255,ok 0,
+// out: ok 0,ok 255,ok 0,
+// out: ok 0,ok 255,ok 0,
+// out: ok 0,ok 255,ok 0,
+// out: ok 0,ok 255,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,ok 65535,ok 0,
+// out: ok 0,ok 65535,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,ok 65535,ok 0,
+// out: ok 0,ok 65535,ok 0,
+// out: ok 0,ok 65535,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,ok 4294967295,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,ok 4294967295,ok 0,
+// out: ok 0,ok 4294967295,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,err,ok 0,
+// out: ok 0,ok 18446744073709551615,ok 0,
+// out: -128,127,-128,127,-128,127,-128,127,-32768,32767,-32768,32767,-32768,32767,-2147483648,2147483647,-2147483648,2147483647,0,255,0,255,0,255,0,255,0,255,0,255,0,255,0,65535,0,65535,0,65535,0,65535,0,65535,0,4294967295,0,4294967295,0,4294967295,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,

@@ -1,0 +1,39 @@
+// Milestone I (plan §28.3.8, the core review's BLOCKER 1): generic `impl`s
+// composed so that an adapter calls a provided method on the adapter it
+// holds (`self.inner.twice()` on a `Wrap<I>` or a `Wrap<Wrap<I>>`) are
+// finite: the provided body's `next` on `Self` reaches `Wrap`'s `impl`,
+// never `Outer`'s, and one level smaller. The expansive-cycle test weighs
+// those edges and accepts them (main refused the first: "`Next.twice`
+// gives `Self` the type `Wrap<I>` on a path that comes back to it"). The
+// outputs are Rust's for the same program.
+
+trait Next {
+    fn next(var self) -> i64;
+    fn twice(var self) -> i64 { let a = self.next(); a + self.next() }
+}
+struct Count { n: i64 }
+impl Next for Count {
+    fn next(var self) -> i64 { self.n += 1; self.n }
+}
+struct Wrap<I> { inner: I }
+impl<I: Next> Next for Wrap<I> {
+    fn next(var self) -> i64 { self.inner.next() * 10 }
+}
+struct Outer<I> { inner: Wrap<I> }
+impl<I: Next> Next for Outer<I> {
+    fn next(var self) -> i64 { self.inner.twice() + 1 }
+}
+struct Outer2<I> { inner: Wrap<Wrap<I>> }
+impl<I: Next> Next for Outer2<I> {
+    fn next(var self) -> i64 { self.inner.twice() + 2 }
+}
+fn main() {
+    var o = Outer { inner: Wrap { inner: Count { n: 0 } } };
+    var p = Outer2 { inner: Wrap { inner: Wrap { inner: Count { n: 0 } } } };
+    print(o.next(), " ", o.twice(), " ", p.next(), " ", p.twice(), "\n");
+    var q = Outer { inner: Wrap { inner: Outer2 { inner: Wrap { inner: Wrap { inner: Count { n: 0 } } } } } };
+    print(q.twice(), "\n");
+}
+
+// out: 31 182 302 1804
+// out: 36082

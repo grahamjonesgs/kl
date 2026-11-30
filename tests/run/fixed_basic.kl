@@ -1,0 +1,41 @@
+// Milestone I (plan §28.8): lib/fixed.kl through a program: `Fixed`'s
+// constants, operators (with `i32` on either side), conversions, order,
+// printing and generic code over it.
+use fixed;
+use ops;
+
+fn lerp<T>(a: T, b: T, t: T) -> T
+where
+    T: ops.Add<Output = T> + ops.Sub<Output = T> + ops.Mul<Output = T> + Copy,
+{
+    a + (b - a) * t
+}
+
+fn main() {
+    let one = fixed.Fixed.ONE;
+    let half = one / 2;
+    let x = fixed.Fixed.from(3) * half + one;
+    print(x, " ", x.to_bits(), " ", -x, " ", x.abs(), " ", (-x).floor(), " ", x.to_i32(), "\n");
+    print(fixed.Fixed.MIN, " ", fixed.Fixed.MAX, " ", fixed.Fixed.DELTA, " ", fixed.Fixed.ZERO, "\n");
+    print(2 * x, " ", x * 2, " ", x / 5, " ", x % one, "\n");
+    var y = x;
+    y += one;
+    y *= fixed.Fixed.from(2);
+    y -= half;
+    y /= 3;
+    print(y, " ", y > x, " ", y == x, " ", Some(x), "\n");
+    let f: f64 = x.into();
+    print(f, " ", f64.from(half), " ", fixed.Fixed.from_f64(0.1), " ", fixed.Fixed.from_f64(-1.75), "\n");
+    print(fixed.Fixed.try_from(40000).is_err(), " ", fixed.Fixed.try_from(-5), "\n");
+    print(lerp(fixed.Fixed.ZERO, fixed.Fixed.from(10), fixed.Fixed.from_f64(0.25)), " ", lerp(0.0, 10.0, 0.25), "\n");
+    print(fixed.Fixed.MAX + fixed.Fixed.DELTA == fixed.Fixed.MIN, "\n");
+}
+
+// out: 2.5 163840 -2.5 2.5 -3 2
+// out: -32768 32767.99998 0.00002 0
+// out: 5 5 0.5 0.5
+// out: 2.16666 false false Some(2.5)
+// out: 2.5 0.5 0.1 -1.75
+// out: true Ok(-5)
+// out: 2.5 2.5
+// out: true

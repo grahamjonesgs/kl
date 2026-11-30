@@ -1,0 +1,13 @@
+// An argument's module (rule (c)): `Scale<Unit> for geo.Pt`, the trait and
+// the type both of other modules.
+use conv;
+use geo;
+
+pub struct Unit { n: i64 }
+
+impl conv.Scale<Unit> for geo.Pt {
+    type Out = i64;
+    fn scale(self, u: Unit) -> i64 {
+        (self.x + self.y) * u.n
+    }
+}

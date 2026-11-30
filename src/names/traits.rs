@@ -146,26 +146,74 @@ pub(super) fn collect_traits(g: &mut Globals, module: &ast::Module, diags: &mut 
         }
         let tid = TraitId(g.traits.defs.len());
         let self_param = g.params.len();
-        g.params.push(ParamDef { name: "Self".into(), written: vec![tid], bounds: Bounds::default(), span: t.name.span, decl: t.name.span, of: ParamOf::Trait(tid) });
+        g.params.push(ParamDef::new("Self".into(), vec![tid], Bounds::default(), t.name.span, t.name.span, ParamOf::Trait(tid)));
         g.trait_ids.insert(n.clone(), tid);
         let module_id = g.mods.at(t.name.span.lo);
-        g.traits.defs.push(TraitDef { name: n.clone(), public: t.public, span: t.name.span, module: module_id, supers: Vec::new(), methods: Vec::new(), self_param, view_targets: Vec::new() });
+        // Its type parameters (milestone I): U's rules for their names, and
+        // none an associated type's.
+        let mut params = Vec::new();
+        for tp in &t.params {
+            let pn = &tp.name.name;
+            let bad = if pn == "Self" || pn == "self" {
+                Some("it names the type implementing the trait".to_string())
+            } else if is_builtin_type(pn) || crate::types::BuiltinStruct::from_name(pn).is_some() {
+                Some("it is a built-in type".to_string())
+            } else if t.params.iter().take_while(|x| !std::ptr::eq(*x, tp)).any(|x| x.name.name == *pn) {
+                Some("the trait has a parameter of that name already".to_string())
+            } else if t.assoc.iter().any(|a| a.name.name == *pn) {
+                Some("the trait has an associated type of that name".to_string())
+            } else {
+                None
+            };
+            if let Some(why) = bad {
+                diags.push(Diag::error(tp.name.span, format!("`{pn}` can't name a trait's type parameter: {why}")).help("pick another name"));
+            }
+            params.push(g.params.len());
+            g.params.push(ParamDef::new(pn.clone(), Vec::new(), Bounds::default(), tp.name.span, tp.name.span, ParamOf::TraitParam(tid)));
+        }
+        let assoc = t.assoc.iter().map(|a| crate::types::AssocType { name: a.name.name.clone(), span: a.name.span, bounds: Vec::new() }).collect();
+        let consts = t.consts.iter().map(|c| crate::types::AssocConst { name: c.name.name.clone(), span: c.name.span, ty: Type::Error, default: None }).collect();
+        g.traits.defs.push(TraitDef {
+            name: n.clone(),
+            public: t.public,
+            span: t.name.span,
+            module: module_id,
+            supers: Vec::new(),
+            methods: Vec::new(),
+            self_param,
+            view_targets: Vec::new(),
+            defaults: vec![None; params.len()],
+            params,
+            super_insts: Vec::new(),
+            assoc,
+            consts,
+        });
+        // For the editor (milestone I): the declarations of its associated
+        // items.
+        for (k, a) in t.assoc.iter().enumerate() {
+            crate::ide::use_(a.name.span, crate::ide::Def::AssocType(tid, k));
+        }
+        for (k, c) in t.consts.iter().enumerate() {
+            crate::ide::use_(c.name.span, crate::ide::Def::AssocConst(tid, k));
+        }
         registered.push((tid, t));
     }
     // Supertraits.
     for (tid, t) in &registered {
         let mut supers = Vec::new();
         for s in &t.supers {
-            let Some(st) = g.trait_ref(s, "supertrait", diags) else { continue };
+            let Some(st) = g.trait_ref(&s.name, "supertrait", diags) else { continue };
             if st == TraitId::Drop {
                 diags.push(drop_bound(s.span, "a supertrait"));
                 continue;
             }
-            if supers.contains(&st) {
-                diags.push(Diag::error(s.span, format!("`{}` is a supertrait twice", s.name)));
+            if supers.contains(&st) && s.args.is_empty() {
+                diags.push(Diag::error(s.span, format!("`{}` is a supertrait twice", s.name.name)));
                 continue;
             }
-            supers.push(st);
+            if !supers.contains(&st) {
+                supers.push(st);
+            }
         }
         g.traits.defs[tid.0].supers = supers;
     }
@@ -212,7 +260,7 @@ pub(super) fn collect_impls(g: &mut Globals, module: &ast::Module, diags: &mut D
         let Item::Impl(i) = item else { continue };
         let idx = g.traits.impls.len();
         let params = declare_params(g, &i.generics, ParamOf::TraitImpl(idx), None, diags);
-        let trait_ = g.trait_ref(&i.trait_, "trait", diags);
+        let trait_ = g.trait_ref(&i.trait_.name, "trait", diags);
         let methods = Vec::new();
         g.impl_ids.insert(i.id, idx);
         g.traits.impls.push(ImplDef {
@@ -223,9 +271,14 @@ pub(super) fn collect_impls(g: &mut Globals, module: &ast::Module, diags: &mut D
             methods,
             module: g.mods.at(i.span.lo),
             span: i.span,
-            trait_span: i.trait_.span,
+            trait_span: i.trait_.name.span,
             derived: false,
             key: i.id,
+            trait_args: Vec::new(),
+            assoc: Vec::new(),
+            consts: Vec::new(),
+            wheres: Vec::new(),
+            library: g.mods.list[g.mods.at(i.span.lo)].builtin,
         });
     }
 }
@@ -248,8 +301,14 @@ pub(super) fn trait_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDec
     }
     let id = g.funcs.len();
     let self_param = g.traits.defs[tid.0].self_param;
+    // `Self`, the trait's parameters (milestone I), then its own.
     let mut generics = vec![self_param];
+    generics.extend(g.traits.defs[tid.0].params.iter().copied());
+    let k = generics.len();
     generics.extend(declare_params(g, &f.generics, ParamOf::Func(id), None, diags));
+    if let Some(c) = g.traits.defs[tid.0].consts.iter().find(|c| c.name == name) {
+        diags.push(Diag::error(f.name.span, format!("trait `{}` has a constant and a function named `{name}`", crate::modules::shown_key(&tkey))).note(Some(c.span), "the constant is here"));
+    }
     let idx = g.traits.defs[tid.0].methods.len();
     g.traits.defs[tid.0].methods.push(TraitMethod { name: name.clone(), func: id, provided, recv: md.recv.is_some() });
     g.func_ids.insert(key.clone(), id);
@@ -265,9 +324,10 @@ pub(super) fn trait_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDec
         method: None,
         test: false,
         generics,
-        impl_generics: 1,
+        impl_generics: k,
         trait_fn: Some(TraitFn::Decl(tid, idx)),
         recv: md.recv.map(|(r, _)| r),
+        wheres: Vec::new(),
     });
 }
 
@@ -312,6 +372,7 @@ pub(super) fn impl_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDecl
         impl_generics: k,
         trait_fn: Some(TraitFn::Impl(idx, usize::MAX)),
         recv: md.recv.map(|(r, _)| r),
+        wheres: Vec::new(),
     });
 }
 
@@ -381,7 +442,10 @@ pub fn missing_methods(g: &Globals, diags: &mut Diags) {
             .iter()
             .map(|&mi| {
                 let f = &g.funcs[g.traits.defs[tid.0].methods[mi].func];
-                let (decl, more) = method_decl_in(&g.defs(), &g.mods, &MethodParts::of(f, &g.traits.defs[tid.0].methods[mi].name), m);
+                // (The trait's arguments substituted: T6.)
+                let (params, ret) = impl_method_types(&g.defs(), *idx, &f.params, &f.ret);
+                let parts = MethodParts { params: &params, ret: &ret, ..MethodParts::of(f, &g.traits.defs[tid.0].methods[mi].name) };
+                let (decl, more) = method_decl_in(&g.defs(), &g.mods, &parts, m);
                 needs.extend(more);
                 format!("    {decl} {{\n        panic(\"not implemented\");\n    }}\n")
             })
@@ -404,6 +468,63 @@ pub fn missing_methods(g: &Globals, diags: &mut Diags) {
     }
 }
 
+/// The fix of `impl Into<W> for S` (and `TryInto`), added to the error
+/// `impl_rules` reported once the source texts are known (milestone I,
+/// plan §28.4; the verification's MINOR 6): `impl From<S> for W`, its
+/// `into` written as `fn from(value: S)`, `self` in the body `value` and
+/// `Self` (which meant `S`) `S` (rust-analyzer's `convert_into_to_from`).
+pub fn into_fixes(g: &Globals, module: &ast::Module, diags: &mut Diags) {
+    let l = &g.traits.lang;
+    for item in &module.items {
+        let ast::Item::Impl(i) = item else { continue };
+        let Some(tid) = g.trait_named(&i.trait_.name.name, i.trait_.name.span) else { continue };
+        let (from, m_old, m_new) = if l.into == Some(tid) {
+            ("From", "into", "from")
+        } else if l.try_into == Some(tid) {
+            ("TryFrom", "try_into", "try_from")
+        } else {
+            continue;
+        };
+        let word = impl_word(i.span);
+        let Some(k) = diags.list.iter().position(|d| d.span == word && d.msg.contains("isn't implemented: implement")) else { continue };
+        let (Some(tt), Some(ht)) = (i.trait_.args.first().and_then(|a| g.text_of(a.span)), g.text_of(i.head.span)) else { continue };
+        let mut edits = vec![(Span { lo: i.trait_.span.lo, hi: i.head.span.hi }, format!("{from}<{ht}> for {tt}"))];
+        let mut whole = true;
+        for it in &module.items {
+            let ast::Item::Fn(f) = it else { continue };
+            let Some(md) = &f.method else { continue };
+            if !matches!(md.trait_, Some(ast::TraitPart::Impl { id }) if id == i.id) {
+                continue;
+            }
+            let short = f.name.name.rsplit("::").next().unwrap_or(&f.name.name);
+            let Some((_, rspan)) = md.recv.filter(|(r, _)| *r == ast::Recv::Value).filter(|_| short == m_old) else {
+                whole = false;
+                continue;
+            };
+            let name_span = Span { lo: f.name.span.hi - m_old.len() as u32, hi: f.name.span.hi };
+            edits.push((name_span, m_new.to_string()));
+            edits.push((rspan, format!("value: {ht}")));
+            // The body's `self` and `Self`, by its tokens.
+            let Some(body) = g.text_of(f.body.span) else {
+                whole = false;
+                continue;
+            };
+            let mut quiet = Diags::default();
+            for t in crate::lexer::lex(&body, f.body.span.lo as usize, &mut quiet) {
+                match &t.tok {
+                    crate::lexer::Tok::Ident(w) if w == "self" => edits.push((t.span, "value".into())),
+                    crate::lexer::Tok::Ident(w) if w == "Self" => edits.push((t.span, ht.clone())),
+                    _ => {}
+                }
+            }
+        }
+        if whole {
+            let d = diags.list[k].clone();
+            diags.list[k] = d.fix(format!("write `impl {from}<{ht}> for {tt}`"), edits);
+        }
+    }
+}
+
 /// The parts of a trait method's declaration (`method_decl_in`).
 pub struct MethodParts<'a> {
     pub name: &'a str,
@@ -418,8 +539,34 @@ pub struct MethodParts<'a> {
 impl<'a> MethodParts<'a> {
     /// A trait method's function's parts; `name` its own name.
     pub fn of(f: &'a FnSig, name: &'a str) -> MethodParts<'a> {
-        MethodParts { name, recv: f.recv, param_names: &f.param_names, params: &f.params, ret: &f.ret, own: f.generics.get(1..).unwrap_or_default() }
+        MethodParts { name, recv: f.recv, param_names: &f.param_names, params: &f.params, ret: &f.ret, own: f.generics.get(f.impl_generics..).unwrap_or_default() }
     }
+}
+
+/// A trait method's parameter and result types as `impl` `i` must write
+/// them (milestone I; the tools review's T6): the trait's arguments (its
+/// defaults filled in) for its parameters, `Self` the `impl`'s type and
+/// projections normalized where the `impl` gives them (`Self.Output` is
+/// `V`), left as `Self.Output` where it doesn't yet.
+pub fn impl_method_types(d: &Defs, i: usize, params: &[Type], ret: &Type) -> (Vec<Type>, Type) {
+    let im = &d.traits.impls[i];
+    let Some(td) = d.traits.defs.get(im.trait_.0) else { return (params.to_vec(), ret.clone()) };
+    let map = crate::gtraits::trait_map(&im.inst(), &im.ty, d);
+    let args_only: Vec<(crate::types::ParamId, Type)> = map.iter().filter(|(p, _)| *p != td.self_param).cloned().collect();
+    // `Self` stays `Self` (W's fix writes `other: *const Self`), but a
+    // projection of it is written as the `impl` gives it.
+    let one = |t: &Type| {
+        let y = crate::types::subst(t, &args_only, *d);
+        let y = if y.contains_error() { t.clone() } else { y };
+        if crate::types::type_name(&y, *d, crate::types::Form::Shown).contains("Self.") {
+            let x = crate::types::subst(t, &map, *d);
+            if !x.contains_error() {
+                return x;
+            }
+        }
+        y
+    };
+    (params.iter().map(one).collect(), one(ret))
 }
 
 /// A trait method's declaration as code in module `m` writes it (milestone
@@ -577,6 +724,13 @@ pub(super) fn impl_heads(g: &mut Globals, module: &ast::Module, diags: &mut Diag
             continue;
         }
         g.traits.impls[idx].head = head;
+        // A generic trait's `impl` (milestone I): its orphan rule, table and
+        // overlap once its arguments are known (`impl_args`).
+        if g.traits.defs[tid.0].generic() {
+            continue;
+        }
+        // `impl Into`/`impl TryInto` (plan §28.4): the rules give them.
+        // (Not generic only when the prelude's are hidden: never.)
         // The orphan rule (plan §25.7): in the trait's module or the head's.
         let here = g.mods.at(i.span.lo);
         let trait_mod = (!tid.prelude()).then(|| g.traits.defs[tid.0].module);
@@ -789,7 +943,7 @@ pub(super) fn collect_derives(g: &mut Globals, module: &ast::Module, diags: &mut
                     t => crate::types::generic_parts(t, &g.defs()).map(|(_, _, a)| a.iter().filter_map(|x| if let Type::Param(p) = x { Some(*p) } else { None }).collect()).unwrap_or_default(),
                 };
                 let n = g.traits.defs[t.0].methods.len();
-                g.traits.impls.push(ImplDef { trait_: t, head, ty: ty.clone(), params, methods: vec![None; n], module: g.mods.at(name.span.lo), span: d.span, trait_span: d.span, derived: true, key: 0 });
+                g.traits.impls.push(ImplDef { trait_: t, head, ty: ty.clone(), params, methods: vec![None; n], module: g.mods.at(name.span.lo), span: d.span, trait_span: d.span, derived: true, key: 0, trait_args: Vec::new(), assoc: Vec::new(), consts: Vec::new(), wheres: Vec::new(), library: false });
                 g.traits.table.insert((t, head), idx);
                 continue;
             }
@@ -815,8 +969,9 @@ pub(super) fn impl_signatures(g: &Globals, diags: &mut Diags) {
             let f = &g.funcs[fid];
             let decl = &g.funcs[td.methods[mi].func];
             let mname = &td.methods[mi].name;
-            // The trait's own parameters (after `Self`), positionally.
-            let theirs = &decl.generics[1..];
+            // The trait method's own parameters (after `Self` and the
+            // trait's), positionally.
+            let theirs = &decl.generics[decl.impl_generics..];
             let mine = &f.generics[f.impl_generics..];
             let mut problem: Option<String> = None;
             if decl.recv != f.recv {
@@ -830,6 +985,8 @@ pub(super) fn impl_signatures(g: &Globals, diags: &mut Diags) {
                 problem = Some(format!("the trait's takes {} argument{}, this one {}", decl.params.len(), if decl.params.len() == 1 { "" } else { "s" }, f.params.len()));
             } else {
                 let mut map: Vec<(ParamId, Type)> = vec![(td.self_param, im.ty.clone())];
+                // The trait's parameters: the `impl`'s arguments (milestone I).
+                map.extend(td.params.iter().copied().zip(im.trait_args.iter().cloned()));
                 map.extend(theirs.iter().zip(mine).map(|(a, b)| (*a, Type::Param(*b))));
                 let d = g.defs();
                 let want_params: Vec<Type> = decl.params.iter().map(|t| crate::types::subst(t, &map, d)).collect();
@@ -919,7 +1076,10 @@ pub(super) fn view_targets(g: &mut Globals, module: &ast::Module, diags: &mut Di
             for target in crate::types::view_targets(&f.ret, &d) {
                 let mut ps = Vec::new();
                 collect_params(&target, &d, &mut ps);
-                let entry = if ps.iter().any(|&p| p != sp) { None } else { Some(target) };
+                // (A projection of `Self`, `Self.Output`, is determined by
+                // `Self`: not another type parameter, milestone I §28.9.)
+                let own = |p: ParamId| p == sp || matches!(&g.params[p].proj, Some((Type::Param(o), _, _)) if *o == sp);
+                let entry = if ps.iter().any(|&p| !own(p)) { None } else { Some(target) };
                 if !out.contains(&entry) {
                     out.push(entry);
                 }
@@ -1032,10 +1192,20 @@ pub fn impl_rules(g: &Globals, diags: &mut Diags) {
             _ => {}
         }
         // The supertraits.
-        let supers: Vec<TraitId> = if tid.prelude() { tid.implies().to_vec() } else { g.traits.defs[tid.0].supers.clone() };
-        let missing: Vec<TraitId> = supers.into_iter().filter(|s| ops::satisfies(&im.ty, *s, &d, os).is_err()).collect();
+        // (With their arguments and bindings, milestone I.)
+        let supers: Vec<TraitInst> = if tid.prelude() {
+            tid.implies().iter().map(|&t| TraitInst::bare(t)).collect()
+        } else {
+            let td = &g.traits.defs[tid.0];
+            let map = crate::gtraits::trait_map(&im.inst(), &im.ty, &d);
+            let mut v: Vec<TraitInst> = td.super_insts.iter().map(|x| x.subst(&map, d)).collect();
+            v.extend(td.supers.iter().filter(|s| !td.super_insts.iter().any(|x| x.trait_ == **s)).map(|&t| TraitInst::bare(t)));
+            v
+        };
+        let missing: Vec<TraitInst> = supers.into_iter().filter(|s| crate::gtraits::satisfies_inst(&im.ty, s, &d, os).is_err()).collect();
         if !missing.is_empty() {
-            let names: Vec<String> = missing.iter().map(|s| g.trait_name(*s)).collect();
+            let names: Vec<String> = missing.iter().map(|s| g.inst_text(s, &im.ty)).collect();
+            let missing: Vec<TraitId> = missing.iter().map(|s| s.trait_).collect();
             let mut e = Diag::error(word, format!("`impl {tname} for {shown}` needs {shown} to be {}", names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(" and ")))
                 .note(None, format!("{} {} supertrait{} of `{tname}`", names.join(" and "), if names.len() == 1 { "is a" } else { "are" }, if names.len() == 1 { "" } else { "s" }));
             if missing.iter().all(|s| matches!(*s, TraitId::PartialOrd)) {
@@ -1106,4 +1276,1027 @@ fn line_start(g: &Globals, pos: u32) -> u32 {
     let before = g.text_before(pos);
     let n = before.rfind('\n').map_or(0, |i| before.len() - i - 1);
     pos - n as u32
+}
+
+// ---- generic traits (milestone I, plan §28.2, §28.3) ---------------------
+
+use crate::types::{AssocType, TraitInst};
+
+impl Globals {
+    /// The dotted type `n` (written at `at`) as a projection's start and the
+    /// associated types' names after it (milestone I): `T.Item` is (`T`,
+    /// `Item`), `geo.Path.Item` is (`geo.Path`, `Item`), `Self.A.B` is
+    /// (`Self`, `A.B`). None when `n` is `m.Type` or names no projection.
+    pub fn projection_base(&self, n: &str, at: Span, sc: Scope) -> Option<(String, String)> {
+        let (head, rest) = n.split_once('.')?;
+        let param = sc.params.iter().any(|&p| self.params[p].name == head);
+        let is_type = |k: &str| self.struct_ids.contains_key(k) || self.enum_ids.contains_key(k);
+        if param || head == "Self" || (is_type(self.key(head, at).as_ref()) && self.mods.used(self.mods.at(at.lo), head).is_none()) {
+            return Some((head.to_string(), rest.to_string()));
+        }
+        // `m.Type.Item`: a module's type (its key) and the rest.
+        let (x, more) = rest.split_once('.')?;
+        let key = format!("{head}.{x}");
+        if is_type(&key) {
+            return Some((key, more.to_string()));
+        }
+        None
+    }
+
+    /// The instances of `t`'s bounds (or `impl`s) whose trait declares an
+    /// associated type named `name` (milestone I).
+    fn assoc_cands(&self, t: &Type, name: &str) -> Vec<(TraitInst, usize)> {
+        let d = self.defs();
+        let mut out: Vec<(TraitInst, usize)> = Vec::new();
+        match t {
+            Type::Param(p) => {
+                for bi in &self.params[*p].insts {
+                    if let Some(a) = self.traits.defs.get(bi.trait_.0).and_then(|td| td.assoc.iter().position(|x| x.name == name)) {
+                        let bare = TraitInst { bindings: Vec::new(), ..bi.clone() };
+                        if !out.iter().any(|(i, _)| *i == bare) {
+                            out.push((bare, a));
+                        }
+                    }
+                }
+            }
+            _ => {
+                let Some(h) = crate::types::head_of(t, &d) else { return out };
+                let mut idxs: Vec<usize> = self.traits.table.iter().filter(|((_, hh), _)| *hh == h).map(|(_, &i)| i).collect();
+                idxs.extend(self.traits.multi.iter().filter(|((_, hh), _)| *hh == h).flat_map(|(_, v)| v.iter().copied()));
+                idxs.sort();
+                for i in idxs {
+                    let im = &self.traits.impls[i];
+                    if im.trait_.0 == usize::MAX || im.derived {
+                        continue;
+                    }
+                    let Some(a) = self.traits.defs[im.trait_.0].assoc.iter().position(|x| x.name == name) else { continue };
+                    let map = crate::gtraits::impl_map(i, t, &d);
+                    let inst = TraitInst { trait_: im.trait_, args: im.trait_args.iter().map(|x| crate::types::subst(x, &map, d)).collect(), bindings: Vec::new() };
+                    out.push((inst, a));
+                }
+            }
+        }
+        out
+    }
+
+    /// `t.name` in a type (milestone I, plan §28.2): the associated type
+    /// `name` of the one bound (or `impl`) of `t` that has one; reported
+    /// when none has, or several have.
+    pub fn project_named(&self, t: &Type, name: &str, span: Span, diags: &mut Diags) -> Type {
+        let cands = self.assoc_cands(t, name);
+        let shown = self.show(t).to_string();
+        match cands.len() {
+            1 => {
+                let (inst, a) = &cands[0];
+                match crate::gtraits::project(t, inst, *a, self.defs()) {
+                    Some(x) => {
+                        self.record_projection(t, inst, *a, span, &x);
+                        x
+                    }
+                    None => {
+                        diags.push(Diag::error(span, format!("`{shown}.{name}` can't be worked out here")).note(None, "its bound's associated type isn't known in this item"));
+                        Type::Error
+                    }
+                }
+            }
+            0 => {
+                let mut have: Vec<String> = Vec::new();
+                match t {
+                    Type::Param(p) => {
+                        for bi in &self.params[*p].insts {
+                            for x in &self.traits.defs[bi.trait_.0].assoc {
+                                if !have.contains(&x.name) {
+                                    have.push(x.name.clone());
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                        for (i, _) in self.all_assoc_of(t) {
+                            have.push(i);
+                        }
+                    }
+                }
+                let mut d = Diag::error(span, format!("`{shown}` has no associated type `{name}`"));
+                d = if have.is_empty() {
+                    match t {
+                        Type::Param(_) => d.note(None, format!("its bounds give it none: an associated type comes from a bound's trait (`{shown}: Iterator` gives `{shown}.Item`)")),
+                        _ => d.note(None, format!("no trait `{shown}` implements gives it one")),
+                    }
+                } else {
+                    let list = have.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ");
+                    let whose = if matches!(t, Type::Param(_)) { "its bounds give it" } else { "its `impl`s give it" };
+                    d.note(None, format!("{whose} {list}"))
+                };
+                diags.push(d.did_you_mean(name, span, have.iter().map(String::as_str)));
+                Type::Error
+            }
+            _ => {
+                let names: Vec<String> = cands.iter().map(|(i, _)| self.inst_text(i, t)).collect();
+                let forms: Vec<String> = names.iter().map(|n| format!("`<{shown} as {n}>.{name}`")).collect();
+                let mut d = Diag::error(span, format!("`{shown}.{name}` could be {}: say which", names.iter().map(|n| format!("`{n}`'s")).collect::<Vec<_>>().join(" or ")))
+                    .help(format!("write {}", forms.join(" or ")));
+                // The fixes: the qualified form for each (the whole path).
+                if let Some(text) = self.text_of(Span { lo: span.lo.saturating_sub(shown.len() as u32 + 1), hi: span.hi })
+                    && text.starts_with(&shown)
+                {
+                    let whole = Span { lo: span.lo - shown.len() as u32 - 1, hi: span.hi };
+                    for n in &names {
+                        d = d.fix(format!("write `<{shown} as {n}>.{name}`"), vec![(whole, format!("<{shown} as {n}>.{name}"))]);
+                    }
+                }
+                diags.push(d);
+                Type::Error
+            }
+        }
+    }
+
+    /// For the editor (milestone I): the projection of `t`'s associated
+    /// type `a` of `inst` at `span` is `x`, given by the `impl` of `t`'s
+    /// head where it is known.
+    fn record_projection(&self, t: &Type, inst: &TraitInst, a: usize, span: Span, x: &Type) {
+        if !crate::ide::on() {
+            return;
+        }
+        let imp = if matches!(t, Type::Param(_)) { None } else { crate::gtraits::impl_for_inst(t, inst, &self.defs()).map(|(i, _)| i) };
+        crate::ide::assoc(span, crate::ide::Def::AssocType(inst.trait_, a), imp, x);
+    }
+
+    /// The associated types the `impl`s of `t`'s head give it: (name, the
+    /// trait).
+    fn all_assoc_of(&self, t: &Type) -> Vec<(String, TraitId)> {
+        let d = self.defs();
+        let Some(h) = crate::types::head_of(t, &d) else { return Vec::new() };
+        let mut out = Vec::new();
+        for im in &self.traits.impls {
+            if im.head == h && im.trait_.0 != usize::MAX && !im.derived {
+                for x in &self.traits.defs[im.trait_.0].assoc {
+                    out.push((x.name.clone(), im.trait_));
+                }
+            }
+        }
+        out
+    }
+
+    /// A trait instance as written in a message: `ops.Add<i64>`,
+    /// `Iterator<Item = u8>`, the defaults left out where they are `Self`
+    /// = `self_ty` (`ops.Add`).
+    pub fn inst_text(&self, i: &TraitInst, self_ty: &Type) -> String {
+        let td = &self.traits.defs[i.trait_.0];
+        let mut parts: Vec<String> = Vec::new();
+        // Trailing arguments equal to their defaults are left out.
+        let mut keep = i.args.len();
+        while keep > 0 {
+            let k = keep - 1;
+            let Some(Some(def)) = td.defaults.get(k) else { break };
+            let mut map = vec![(td.self_param, self_ty.clone())];
+            map.extend(td.params.iter().copied().zip(i.args.iter().cloned()));
+            if crate::types::subst(def, &map, self.defs()) != i.args[k] {
+                break;
+            }
+            keep -= 1;
+        }
+        parts.extend(i.args[..keep].iter().map(|a| self.show(a).to_string()));
+        parts.extend(i.bindings.iter().map(|(a, t)| format!("{} = {}", td.assoc.get(*a).map_or("?", |x| x.name.as_str()), self.show(t))));
+        let n = self.trait_name(i.trait_);
+        if parts.is_empty() { n } else { format!("{n}<{}>", parts.join(", ")) }
+    }
+
+    /// `<X as Trait<A>>.Name.More` in a type (milestone I).
+    pub fn resolve_qualified(&self, x: &TypeExpr, b: &ast::BoundRef, names: &[ast::Ident], span: Span, sc: Scope, diags: &mut Diags) -> Type {
+        let t = self.resolve_in(x, Scope { behind_ptr: false, ..sc }, diags);
+        if t.contains_error() {
+            return Type::Error;
+        }
+        let Some((inst, extra)) = self.resolve_bound(b, &t, sc, diags) else { return Type::Error };
+        let _ = extra;
+        let first = &names[0];
+        let Some((decl, a)) = crate::gtraits::assoc_named(&inst, &first.name, &t, &self.defs()) else {
+            let td = &self.traits.defs[inst.trait_.0];
+            let have: Vec<&str> = td.assoc.iter().map(|x| x.name.as_str()).collect();
+            let mut d = Diag::error(first.span, format!("trait `{}` has no associated type `{}`", self.trait_name(inst.trait_), first.name));
+            if !have.is_empty() {
+                d = d.note(None, format!("its associated types are: {}", have.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ")));
+            }
+            diags.push(d.did_you_mean(&first.name, first.span, have.iter().copied()));
+            return Type::Error;
+        };
+        let os = self.os_module().is_some();
+        if let Err(w) = crate::gtraits::satisfies_inst(&t, &inst, &self.defs(), os) {
+            let shown = self.show(&t).to_string();
+            let mut d = Diag::error(span, format!("`{shown}` isn't `{}`", self.inst_text(&inst, &t)));
+            if let crate::check::ops::Why::BoundInst(p, _) | crate::check::ops::Why::Bound(p, _) = w {
+                d = d.note(Some(self.params[p].span), format!("`{}` is declared here, without that bound", self.params[p].name));
+            }
+            diags.push(d);
+            return Type::Error;
+        }
+        let mut ty = crate::gtraits::project(&t, &decl, a, self.defs()).unwrap_or(Type::Error);
+        self.record_projection(&t, &decl, a, first.span, &ty);
+        for n in &names[1..] {
+            if ty.contains_error() {
+                return Type::Error;
+            }
+            ty = self.project_named(&ty, &n.name, n.span, diags);
+        }
+        ty
+    }
+
+    /// A bound (or supertrait, `impl` trait, qualified form's trait) as a
+    /// trait instance for `Self` = `self_ty` (milestone I): its arguments
+    /// resolved in scope `sc`, the defaults filled in, its bindings by
+    /// associated type; and the instances of supertraits whose associated
+    /// types its bindings name (`T: Num<Output = T>`, `Output` being
+    /// `ops.Add`'s). None after an error (reported).
+    pub fn resolve_bound(&self, b: &ast::BoundRef, self_ty: &Type, sc: Scope, diags: &mut Diags) -> Option<(TraitInst, Vec<TraitInst>)> {
+        let tid = self.trait_named(&b.name.name, b.name.span)?;
+        // For the editor (the tools review's T10: a `where` predicate's and
+        // a qualified type's trait are uses of it).
+        crate::ide::use_(b.name.span, if tid.prelude() { crate::ide::Def::Builtin(tid.name()) } else { crate::ide::Def::Trait(tid) });
+        let td = &self.traits.defs[tid.0];
+        let tname = self.trait_name(tid);
+        let sci = Scope { behind_ptr: false, ..sc };
+        let mut args: Vec<Type> = Vec::new();
+        for a in &b.args {
+            let t = self.resolve_in(a, sci, diags);
+            if t.contains_error() {
+                return None;
+            }
+            if !self.type_arg_ok(&t, a.span, diags) {
+                return None;
+            }
+            args.push(t);
+        }
+        let n = td.params.len();
+        if args.len() > n {
+            let d = if n == 0 {
+                Diag::error(b.span, format!("`{tname}` takes no type arguments")).help(format!("write `{tname}`"))
+            } else {
+                Diag::error(b.span, format!("`{tname}` takes {n} type argument{}, but {} {} given", if n == 1 { "" } else { "s" }, args.len(), if args.len() == 1 { "was" } else { "were" }))
+            };
+            diags.push(d);
+            return None;
+        }
+        // The defaults, with `Self` and the arguments before them.
+        while args.len() < n {
+            let k = args.len();
+            let Some(Some(def)) = td.defaults.get(k) else {
+                let names: Vec<&str> = td.params.iter().map(|&p| self.params[p].name.as_str()).collect();
+                diags.push(
+                    Diag::error(b.span, format!("`{tname}` takes {n} type argument{} (`{}`), but {} {} given", if n == 1 { "" } else { "s" }, names.join(", "), args.len(), if args.len() == 1 { "was" } else { "were" }))
+                        .help(format!("write `{tname}<{}>`", vec!["TYPE"; n].join(", "))),
+                );
+                return None;
+            };
+            let mut map = vec![(td.self_param, self_ty.clone())];
+            map.extend(td.params.iter().copied().zip(args.iter().cloned()));
+            args.push(crate::types::subst(def, &map, self.defs()));
+        }
+        let mut inst = TraitInst { trait_: tid, args, bindings: Vec::new() };
+        let mut extra: Vec<TraitInst> = Vec::new();
+        for (name, te) in &b.bindings {
+            let t = self.resolve_in(te, sci, diags);
+            if t.contains_error() {
+                return None;
+            }
+            if !self.type_arg_ok(&t, te.span, diags) {
+                return None;
+            }
+            let Some((decl, a)) = crate::gtraits::assoc_named(&inst, &name.name, self_ty, &self.defs()) else {
+                let have: Vec<&str> = td.assoc.iter().map(|x| x.name.as_str()).collect();
+                let mut d = Diag::error(name.span, format!("`{tname}` has no associated type `{}`", name.name));
+                d = if have.is_empty() { d.note(None, format!("`{tname}` has no associated types")) } else { d.note(None, format!("its associated types are: {}", have.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", "))) };
+                diags.push(d.did_you_mean(&name.name, name.span, have.iter().copied()));
+                return None;
+            };
+            let target = if decl.same_trait(&inst) { &mut inst } else {
+                if !extra.iter().any(|x| x.same_trait(&decl)) {
+                    extra.push(decl.clone());
+                }
+                extra.iter_mut().find(|x| x.same_trait(&decl)).unwrap()
+            };
+            if target.bindings.iter().any(|(x, _)| *x == a) {
+                diags.push(Diag::error(name.span, format!("`{}` is bound twice", name.name)));
+                return None;
+            }
+            crate::ide::assoc(name.span, crate::ide::Def::AssocType(decl.trait_, a), None, &t);
+            target.bindings.push((a, t));
+            target.bindings.sort_by_key(|x| x.0);
+        }
+        Some((inst, extra))
+    }
+
+    /// The instances `written` (for `Self` = `self_ty`) closed under their
+    /// traits' supertraits, merged per (trait, arguments) with their
+    /// bindings joined (plan §28.3.1, the review's m8); the conflicting
+    /// bindings: (trait, associated type, one, the other).
+    pub fn close_insts(&self, written: &[TraitInst], self_ty: &Type) -> (Vec<TraitInst>, Vec<(TraitId, usize, Type, Type)>) {
+        let d = self.defs();
+        let mut out: Vec<TraitInst> = Vec::new();
+        let mut conflicts = Vec::new();
+        let mut todo: Vec<TraitInst> = written.to_vec();
+        todo.reverse();
+        let mut guard = 0;
+        while let Some(i) = todo.pop() {
+            guard += 1;
+            if guard > 512 {
+                break;
+            }
+            let Some(td) = self.traits.defs.get(i.trait_.0) else { continue };
+            // (A generic trait named before its arguments were resolved:
+            // a placeholder, `bound_instances` gives the instance.)
+            if i.args.len() != td.params.len() {
+                continue;
+            }
+            match out.iter_mut().find(|x| x.same_trait(&i)) {
+                Some(x) => {
+                    for (a, t) in &i.bindings {
+                        match x.bindings.iter().find(|(b, _)| b == a) {
+                            Some((_, u)) if u != t => conflicts.push((i.trait_, *a, u.clone(), t.clone())),
+                            Some(_) => {}
+                            None => {
+                                x.bindings.push((*a, t.clone()));
+                                x.bindings.sort_by_key(|y| y.0);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                None => out.push(i.clone()),
+            }
+            if i.trait_.prelude() {
+                for &s in i.trait_.implies() {
+                    todo.push(TraitInst::bare(s));
+                }
+                continue;
+            }
+            let map = crate::gtraits::trait_map(&i, self_ty, &d);
+            for s in &td.super_insts {
+                todo.push(s.subst(&map, d));
+            }
+            // (Supertraits named without arguments, before their instances
+            // are known: W's ids.)
+            for &s in &td.supers {
+                if !td.super_insts.iter().any(|x| x.trait_ == s) {
+                    todo.push(TraitInst::bare(s));
+                }
+            }
+        }
+        (out, conflicts)
+    }
+
+    /// Give type parameter `p` the bound instances `insts` (milestone I):
+    /// its `insts` closed, `bounds` their traits, and its projection
+    /// parameters made (plan §28.3.2). Conflicting bindings are reported
+    /// at `span`.
+    pub(in crate::names) fn bound_param(&mut self, p: ParamId, insts: Vec<TraitInst>, span: Span, depth: usize, diags: &mut Diags) {
+        let me = Type::Param(p);
+        let mut all = self.params[p].insts.clone();
+        all.extend(insts);
+        let (closed, conflicts) = self.close_insts(&all, &me);
+        for (t, a, x, y) in conflicts {
+            let an = self.traits.defs[t.0].assoc.get(a).map_or("?".to_string(), |z| z.name.clone());
+            diags.push(Diag::error(span, format!("`{}.{an}` is bound to two types: `{}` and `{}`", self.params[p].name, self.show(&x), self.show(&y))).note(None, "an associated type has one value per type"));
+        }
+        let mut bounds = self.params[p].bounds.clone();
+        for i in &closed {
+            bounds = bounds.with_supers(i.trait_, &self.traits);
+        }
+        self.params[p].bounds = bounds;
+        self.params[p].insts = closed.clone();
+        self.make_projs(p, depth);
+    }
+
+    /// The projection parameters of `p` (milestone I): one per (bound
+    /// instance, associated type) without a binding, bounded by the
+    /// associated type's declared bounds; their own, `depth` levels deep.
+    fn make_projs(&mut self, p: ParamId, depth: usize) {
+        if depth > 3 {
+            return;
+        }
+        let me = Type::Param(p);
+        let root = match self.params[p].of {
+            ParamOf::Projection(r) => r,
+            _ => p,
+        };
+        let insts = self.params[p].insts.clone();
+        for inst in &insts {
+            let Some(td) = self.traits.defs.get(inst.trait_.0) else { continue };
+            let assoc: Vec<AssocType> = td.assoc.clone();
+            for (a, at) in assoc.iter().enumerate() {
+                if crate::gtraits::binding(inst, a).is_some() {
+                    continue;
+                }
+                let bare = TraitInst { bindings: Vec::new(), ..inst.clone() };
+                if crate::gtraits::proj_param(&me, &bare, a, &self.defs()).is_some() {
+                    continue;
+                }
+                // `T.Item`, or `<T as ops.Add>.Output` when another bound
+                // of `T` has an `Output` too.
+                let clash = insts.iter().filter(|x| !x.same_trait(inst)).any(|x| self.traits.defs[x.trait_.0].assoc.iter().any(|y| y.name == at.name));
+                let pname = self.params[p].name.clone();
+                let name = if clash { format!("<{pname} as {}>.{}", self.inst_text(&bare, &me), at.name) } else { format!("{pname}.{}", at.name) };
+                let q = self.params.len();
+                let (span, decl) = (self.params[p].span, self.params[p].decl);
+                let mut pd = crate::types::ParamDef::new(name, Vec::new(), Bounds::default(), span, decl, ParamOf::Projection(root));
+                pd.proj = Some((me.clone(), bare.clone(), a));
+                self.params.push(pd);
+                // Its declared bounds, `Self` the owner.
+                let map = crate::gtraits::trait_map(&bare, &me, &self.defs());
+                let qt = Type::Param(q);
+                let bs: Vec<TraitInst> = at.bounds.iter().map(|b| b.subst(&map, self.defs())).map(|b| {
+                    // (`Self` in the bound's own arguments stands for the
+                    // projection: `type Unit: Mul<Output = Self>` hardly
+                    // occurs; left as the owner.)
+                    b
+                }).collect();
+                let _ = qt;
+                let written: Vec<TraitId> = bs.iter().map(|b| b.trait_).collect();
+                self.params[q].written = written;
+                self.params[q].written_insts = bs.clone();
+                self.bound_param(q, bs, span, depth + 1, &mut Diags::default());
+            }
+        }
+    }
+}
+
+/// The bounds with arguments, the traits' parameters' defaults,
+/// supertraits and associated items, the `where` clauses and the `impl`s'
+/// trait arguments and associated values (milestone I; step 4t', after the
+/// `impl` heads, before the signatures).
+pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
+    // 1. The traits: defaults, supertraits' instances, associated types'
+    //    bounds and constants' types, over `Self` and the parameters.
+    for item in &module.items {
+        let Item::Trait(t) = item else { continue };
+        let Some(&tid) = g.trait_ids.get(&t.name.name) else { continue };
+        if g.traits.defs[tid.0].span != t.name.span {
+            continue;
+        }
+        let td = g.traits.defs[tid.0].clone();
+        let mut scope = vec![td.self_param];
+        scope.extend(td.params.iter().copied());
+        for (k, tp) in t.params.iter().enumerate() {
+            let Some(de) = &tp.default else { continue };
+            // A default names `Self` and the parameters before it.
+            let sc = Scope { params: &scope[..1 + k], self_ty: None, behind_ptr: false };
+            if let Some(later) = t.params[k..].iter().find(|x| crate::names::expr_type_names(de, &x.name.name)) {
+                diags.push(Diag::error(de.span, format!("the default of `{}` names `{}`, a parameter after it", tp.name.name, later.name.name)).note(None, "a default may name `Self` and the parameters before it"));
+                continue;
+            }
+            let ty = g.resolve_in(de, sc, diags);
+            if !ty.contains_error() && g.type_arg_ok(&ty, de.span, diags) {
+                g.traits.defs[tid.0].defaults[k] = Some(ty);
+            }
+        }
+    }
+    // (Every trait's defaults first: a supertrait may be another module's
+    // trait named without its defaulted arguments.)
+    for item in &module.items {
+        let Item::Trait(t) = item else { continue };
+        let Some(&tid) = g.trait_ids.get(&t.name.name) else { continue };
+        if g.traits.defs[tid.0].span != t.name.span {
+            continue;
+        }
+        let td = g.traits.defs[tid.0].clone();
+        let mut scope = vec![td.self_param];
+        scope.extend(td.params.iter().copied());
+        let me = Type::Param(td.self_param);
+        let sc = Scope { params: &scope, self_ty: None, behind_ptr: false };
+        let mut supers = Vec::new();
+        for s in &t.supers {
+            if let Some((i, extra)) = g.resolve_bound(s, &me, sc, diags) {
+                if i.trait_ == TraitId::Drop {
+                    continue;
+                }
+                supers.push(i);
+                supers.extend(extra);
+            }
+        }
+        g.traits.defs[tid.0].super_insts = supers;
+        for (a, at) in t.assoc.iter().enumerate() {
+            let mut bs = Vec::new();
+            for b in &at.bounds {
+                if let Some((i, extra)) = g.resolve_bound(b, &me, sc, diags) {
+                    bs.push(i);
+                    bs.extend(extra);
+                }
+            }
+            g.traits.defs[tid.0].assoc[a].bounds = bs;
+        }
+    }
+    // Each trait's `Self`: its own instance, closed.
+    for t in 0..g.traits.defs.len() {
+        let tid = TraitId(t);
+        let sp = g.traits.defs[t].self_param;
+        let own = g.traits.defs[t].own_inst(tid);
+        let (closed, _) = g.close_insts(std::slice::from_ref(&own), &Type::Param(sp));
+        g.params[sp].insts = closed;
+        // (A call of its method needs `Self: Trait<args>`: check_bounds.)
+        g.params[sp].written_insts = vec![own];
+    }
+    // Then its projection parameters, and its constants' types (which may
+    // name them).
+    for t in 0..g.traits.defs.len() {
+        let sp = g.traits.defs[t].self_param;
+        g.make_projs(sp, 0);
+    }
+    for item in &module.items {
+        let Item::Trait(t) = item else { continue };
+        let Some(&tid) = g.trait_ids.get(&t.name.name) else { continue };
+        if g.traits.defs[tid.0].span != t.name.span {
+            continue;
+        }
+        let mut scope = vec![g.traits.defs[tid.0].self_param];
+        scope.extend(g.traits.defs[tid.0].params.iter().copied());
+        for (c, cd) in t.consts.iter().enumerate() {
+            let sc = Scope { params: &scope, self_ty: None, behind_ptr: false };
+            let ty = g.resolve_in(&cd.ty, sc, diags);
+            g.traits.defs[tid.0].consts[c].ty = ty.clone();
+            if let Some(v) = &cd.value {
+                let k = g.traits.values.len();
+                g.traits.values.push(crate::types::ConstValue { name: cd.name.name.clone(), ty, params: scope.clone(), self_ty: None, span: cd.name.span });
+                g.const_exprs.push(v.clone());
+                g.traits.defs[tid.0].consts[c].default = Some(k);
+            }
+        }
+    }
+    // 2. The `impl`s' trait arguments (their parameters' bounds may name
+    //    them only after: `impl<T: Add> Tr<T> for S<T>` needs none).
+    impl_args(g, module, diags);
+    // 3. Each type parameter's bounds with arguments, in order, so that a
+    //    later bound may name an earlier parameter's projection.
+    let mut todo: Vec<(ParamId, Vec<ParamId>, Option<Type>)> = Vec::new();
+    for (i, im) in g.traits.impls.iter().enumerate() {
+        let _ = i;
+        for &p in &im.params {
+            todo.push((p, im.params.clone(), Some(im.ty.clone())));
+        }
+    }
+    for f in 0..g.funcs.len() {
+        let self_ty = g.impl_self(f);
+        for &p in &g.funcs[f].generics {
+            todo.push((p, g.funcs[f].generics.clone(), self_ty.clone()));
+        }
+    }
+    let mut done: Vec<ParamId> = Vec::new();
+    for (p, scope, self_ty) in todo {
+        if done.contains(&p) {
+            continue;
+        }
+        done.push(p);
+        let Some(refs) = g.bound_refs.get(&p).cloned() else {
+            // (Its bounds' supertraits with arguments: `T: Real` with `trait
+            // Real: From<i16>`.)
+            if g.params[p].insts.iter().any(|i| !i.trait_.prelude()) {
+                let span = g.params[p].decl;
+                g.bound_param(p, Vec::new(), span, 0, diags);
+            }
+            continue;
+        };
+        let sc = Scope { params: &scope, self_ty: self_ty.as_ref(), behind_ptr: false };
+        let me = Type::Param(p);
+        let mut insts: Vec<TraitInst> = Vec::new();
+        let mut written_insts = g.params[p].written_insts.clone();
+        for (tid, b) in refs {
+            let Some((i, extra)) = g.resolve_bound(&b, &me, sc, diags) else { continue };
+            if let Some(w) = written_insts.iter_mut().find(|w| w.trait_ == tid && w.args.is_empty() && w.bindings.is_empty()) {
+                *w = i.clone();
+            } else {
+                written_insts.push(i.clone());
+            }
+            insts.push(i);
+            insts.extend(extra);
+        }
+        g.params[p].written_insts = written_insts;
+        let span = g.params[p].decl;
+        g.bound_param(p, insts, span, 0, diags);
+    }
+    // Every other parameter's projections (bounds without arguments of
+    // traits with associated types: `T: Shape`).
+    for p in 0..g.params.len() {
+        if !matches!(g.params[p].of, ParamOf::Projection(_)) && g.params[p].proj.is_none() {
+            let me = Type::Param(p);
+            if g.params[p].insts.iter().any(|i| !g.traits.defs.get(i.trait_.0).is_some_and(|td| td.assoc.is_empty())) {
+                let _ = me;
+                g.make_projs(p, 0);
+            }
+        }
+    }
+    // 4. `where` clauses.
+    for item in &module.items {
+        match item {
+            Item::Fn(f) => {
+                let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
+                if g.funcs[id].span != f.name.span {
+                    continue;
+                }
+                let scope = g.funcs[id].generics.clone();
+                let self_ty = g.impl_self(id);
+                let mut preds: Vec<&ast::WherePred> = f.wheres.iter().collect();
+                if let Some(md) = &f.method
+                    && md.trait_.is_none()
+                {
+                    preds.extend(md.wheres.iter());
+                }
+                let mut assumed = Vec::new();
+                for w in preds {
+                    where_pred(g, w, &scope, self_ty.as_ref(), &mut assumed, diags);
+                }
+                g.funcs[id].wheres = assumed;
+            }
+            Item::Impl(i) => {
+                let Some(&idx) = g.impl_ids.get(&i.id) else { continue };
+                let scope = g.traits.impls[idx].params.clone();
+                let self_ty = g.traits.impls[idx].ty.clone();
+                let mut assumed = Vec::new();
+                for w in &i.wheres {
+                    where_pred(g, w, &scope, Some(&self_ty), &mut assumed, diags);
+                }
+                g.traits.impls[idx].wheres = assumed;
+            }
+            _ => {}
+        }
+    }
+    // The `impl`s' functions have their `impl`'s assumptions too.
+    for f in 0..g.funcs.len() {
+        if let Some(TraitFn::Impl(i, _)) = g.funcs[f].trait_fn {
+            let mut w = g.traits.impls[i].wheres.clone();
+            w.extend(g.funcs[f].wheres.clone());
+            g.funcs[f].wheres = w;
+        }
+    }
+    // 5. The `impl`s' associated types and constants.
+    impl_assoc(g, module, diags);
+}
+
+/// A `where` predicate (milestone I, plan §28.2): on a type parameter (or
+/// a projection), its bounds; on another type holding a parameter of the
+/// item, an assumption (`assumed`); on a type holding none, an error.
+fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: Option<&Type>, assumed: &mut Vec<(Type, TraitInst)>, diags: &mut Diags) {
+    let sc = Scope { params: scope, self_ty, behind_ptr: false };
+    let ty = g.resolve_in(&w.ty, sc, diags);
+    if ty.contains_error() {
+        return;
+    }
+    let mut insts = Vec::new();
+    for b in &w.bounds {
+        if g.trait_named(&b.name.name, b.name.span).is_none() {
+            g.trait_ref(&b.name, "bound", diags);
+            continue;
+        }
+        if let Some((i, extra)) = g.resolve_bound(b, &ty, sc, diags) {
+            if i.trait_ == TraitId::Drop {
+                diags.push(drop_bound(b.span, "a bound"));
+                continue;
+            }
+            insts.push(i);
+            insts.extend(extra);
+        }
+    }
+    let d = g.defs();
+    match &ty {
+        Type::Param(p) => {
+            let p = *p;
+            for i in &insts {
+                if !g.params[p].written.contains(&i.trait_) {
+                    g.params[p].written.push(i.trait_);
+                }
+                g.params[p].written_insts.push(i.clone());
+            }
+            g.bound_param(p, insts, w.span, 0, diags);
+        }
+        _ if !crate::types::has_param(&ty, &d) && !insts.iter().any(|i| i.args.iter().chain(i.bindings.iter().map(|(_, t)| t)).any(|a| crate::types::has_param(a, &d))) => {
+            diags.push(
+                Diag::error(w.span, "a `where` bound must mention the item's type parameters")
+                    .note(None, format!("`{}` holds none, so the bound would be true or false for every use", g.show(&ty))),
+            );
+        }
+        _ => {
+            for i in insts {
+                let bare = TraitInst { bindings: Vec::new(), ..i.clone() };
+                g.traits.assumptions.push((ty.clone(), bare.clone()));
+                assumed.push((ty.clone(), i.clone()));
+                // Its projections (`<i32 as ops.Mul<T>>.Output`).
+                let Some(td) = g.traits.defs.get(i.trait_.0) else { continue };
+                for (a, at) in td.assoc.clone().iter().enumerate() {
+                    if crate::gtraits::binding(&i, a).is_some() || crate::gtraits::proj_param(&ty, &bare, a, &g.defs()).is_some() {
+                        continue;
+                    }
+                    let root = scope.first().copied().unwrap_or(0);
+                    let name = format!("<{} as {}>.{}", g.show(&ty), g.inst_text(&bare, &ty), at.name);
+                    let mut pd = crate::types::ParamDef::new(name, Vec::new(), Bounds::default(), w.span, w.span, ParamOf::Projection(root));
+                    pd.proj = Some((ty.clone(), bare.clone(), a));
+                    g.params.push(pd);
+                }
+            }
+        }
+    }
+}
+
+/// The `impl`s' trait arguments (milestone I): resolved with the defaults
+/// (`Self` the `impl`'s type), then the generic traits' table with its
+/// overlap check (by unification, plan §28.3.6), the orphan rule's case
+/// (c) (§28.3.7), and the rules' refusals (§28.4).
+fn impl_args(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
+    for item in &module.items {
+        let Item::Impl(i) = item else { continue };
+        let Some(&idx) = g.impl_ids.get(&i.id) else { continue };
+        let tid = g.traits.impls[idx].trait_;
+        if tid.0 == usize::MAX {
+            continue;
+        }
+        // (A trait without parameters: W's table has it already.)
+        if !g.traits.defs[tid.0].generic() {
+            if !i.trait_.args.is_empty() {
+                diags.push(Diag::error(i.trait_.span, format!("`{}` takes no type arguments", g.trait_name(tid))).help(format!("write `{}`", g.trait_name(tid))));
+            }
+            continue;
+        }
+        let params = g.traits.impls[idx].params.clone();
+        let ty = g.traits.impls[idx].ty.clone();
+        let sc = Scope { params: &params, self_ty: Some(&ty), behind_ptr: false };
+        let bare = ast::BoundRef { bindings: Vec::new(), ..i.trait_.clone() };
+        let Some((inst, _)) = g.resolve_bound(&bare, &ty, sc, diags) else {
+            g.traits.impls[idx].trait_ = TraitId(usize::MAX);
+            continue;
+        };
+        g.traits.impls[idx].trait_args = inst.args.clone();
+        let head = g.traits.impls[idx].head;
+        let tname = g.trait_name(tid);
+        let shown = g.show(&ty).to_string();
+        let header = format!("impl {} for {shown}", g.inst_text(&inst, &ty));
+        let word = impl_word(i.span);
+        let l = g.traits.lang.clone();
+        // `impl Into`/`impl TryInto` (plan §28.4): the rules give them.
+        if l.into == Some(tid) || l.try_into == Some(tid) {
+            let (from, what) = if l.into == Some(tid) { ("From", "Into") } else { ("TryFrom", "TryInto") };
+            let target = inst.args.first().map_or("T".to_string(), |a| g.show(a).to_string());
+            let d = Diag::error(word, format!("`{what}` isn't implemented: implement `{from}<{shown}> for {target}`, and `{shown}: {what}<{target}>` follows from it"))
+                .note(None, format!("klc gives every type `{what}<T>` exactly when `T: {from}` of it (Rust's blanket `impl`, as a rule)"));
+            // The fix (the whole `impl` turned round, its method too) is
+            // added by `into_fixes`, once klc has the source texts.
+            diags.push(d);
+            g.traits.impls[idx].trait_ = TraitId(usize::MAX);
+            continue;
+        }
+        // `impl From<X> for X` (plan §28.4): the reflexive rule's.
+        if l.from == Some(tid)
+            && let Some(a) = inst.args.first()
+            && crate::gtraits::unify(&ty, a, &params, &mut Vec::new(), &g.defs())
+        {
+            diags.push(
+                Diag::error(word, format!("`{header}` conflicts with klc's `impl<T> From<T> for T`"))
+                    .note(None, "every type converts from itself already: `From.from(x)` with `x` of the type is `x`"),
+            );
+            g.traits.impls[idx].trait_ = TraitId(usize::MAX);
+            continue;
+        }
+        // The orphan rule (plan §25.7, §28.3.7): the trait's module, the
+        // head's, or (c) a struct or enum argument's, with no bare type
+        // parameter before it.
+        let here = g.mods.at(i.span.lo);
+        let module_of = |g: &Globals, h: Head| match h {
+            Head::Struct(s) if s < g.struct_spans.len() => Some(g.mods.at(g.struct_spans[s].lo)),
+            Head::Enum(e) if e < g.enum_spans.len() => Some(g.mods.at(g.enum_spans[e].lo)),
+            _ => None,
+        };
+        let trait_mod = (!tid.prelude() && !g.mods.list[g.traits.defs[tid.0].module].builtin).then(|| g.traits.defs[tid.0].module);
+        let head_mod = module_of(g, head);
+        let mut arg_mod = None;
+        for a in &inst.args {
+            if let Type::Param(_) = a {
+                break;
+            }
+            if let Some(m) = crate::types::head_of(a, &g.defs()).and_then(|h| module_of(g, h))
+                && m == here
+            {
+                arg_mod = Some(m);
+                break;
+            }
+        }
+        if trait_mod != Some(here) && head_mod != Some(here) && arg_mod.is_none() {
+            let mname = |m: usize| if m == 0 { "the program's file".to_string() } else { format!("module `{}`", g.mods.list[m].name) };
+            let mut d = Diag::error(word, format!("`{header}` must be in the module of the trait, of the type, or of a type among the trait's arguments"));
+            d = match (trait_mod, head_mod) {
+                (None, None) => d.note(None, format!("`{tname}` is klc's and {shown} is built in")),
+                (Some(tm), None) => d.note(None, format!("`{tname}` is declared in {}, and {shown} is built in", mname(tm))),
+                (None, Some(hm)) => d.note(None, format!("`{tname}` is klc's, and {shown} is declared in {}", mname(hm))),
+                (Some(tm), Some(hm)) => d.note(None, format!("`{tname}` is declared in {}, and {shown} in {}", mname(tm), mname(hm))),
+            };
+            diags.push(d.note(None, "so no two modules can give a type the same implementation (Rust's orphan rule, with modules for crates)"));
+            g.traits.impls[idx].trait_ = TraitId(usize::MAX);
+            continue;
+        }
+        // Overlap with the `impl`s of the trait for the head so far.
+        let prev: Vec<usize> = g.traits.multi.get(&(tid, head)).cloned().unwrap_or_default();
+        let mut clash = None;
+        for &j in &prev {
+            if let Some(at) = crate::gtraits::overlap(idx, j, &g.defs()) {
+                clash = Some((j, at));
+                break;
+            }
+        }
+        if let Some((j, at)) = clash {
+            let other = &g.traits.impls[j];
+            let oh = format!("impl {} for {}", g.inst_text(&other.inst(), &other.ty), g.show(&other.ty));
+            diags.push(
+                Diag::error(word, format!("`{header}` conflicts with `{oh}` for {}", crate::names::a_code(&g.show(&at).to_string())))
+                    .note(Some(other.span), "the other `impl` is here")
+                    .note(None, "a type has at most one implementation of a trait instance; two `impl`s overlap when some type would match both (their bounds aren't consulted)"),
+            );
+            g.traits.impls[idx].trait_ = TraitId(usize::MAX);
+            continue;
+        }
+        // A built-in implementation by rule counts as an `impl` (the
+        // operators' and conversions' are on built-in heads with built-in
+        // arguments, which no `impl` can be: §28.3.7).
+        g.traits.multi.entry((tid, head)).or_default().push(idx);
+    }
+}
+
+/// The `impl`s' associated types' values and constants (milestone I): each
+/// of the trait's, once; resolved in the `impl`'s scope.
+fn impl_assoc(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
+    // Two passes, so that a value may name another `impl`'s, written
+    // later; what is left an error names itself (a cycle).
+    for pass in 0..2 {
+        for item in &module.items {
+            let Item::Impl(i) = item else { continue };
+            let Some(&idx) = g.impl_ids.get(&i.id) else { continue };
+            let tid = g.traits.impls[idx].trait_;
+            if tid.0 == usize::MAX {
+                continue;
+            }
+            let td = g.traits.defs[tid.0].clone();
+            let params = g.traits.impls[idx].params.clone();
+            let ty = g.traits.impls[idx].ty.clone();
+            let sc = Scope { params: &params, self_ty: Some(&ty), behind_ptr: false };
+            if pass == 0 {
+                g.traits.impls[idx].assoc = vec![Type::Error; td.assoc.len()];
+            }
+            let mut quiet = Diags::default();
+            for (n, te) in &i.assoc {
+                let Some(a) = td.assoc.iter().position(|x| x.name == n.name) else {
+                    if pass == 0 {
+                        let tname = g.trait_name(tid);
+                        let have: Vec<&str> = td.assoc.iter().map(|x| x.name.as_str()).collect();
+                        let mut d = Diag::error(n.span, format!("`{}` isn't an associated type of trait `{tname}`", n.name));
+                        d = if have.is_empty() { d.note(None, format!("`{tname}` has no associated types")) } else { d.note(None, format!("its associated types are: {}", have.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", "))) };
+                        diags.push(d.did_you_mean(&n.name, n.span, have.iter().copied()));
+                    }
+                    continue;
+                };
+                let d = if pass == 1 { &mut *diags } else { &mut quiet };
+                let before = d.list.len();
+                let t = g.resolve_in(te, sc, d);
+                // A value naming itself through other `impl`s' (plan §28.3.3):
+                // its projections give nothing, and nothing was reported.
+                if pass == 1 && t.contains_error() && diags.list.len() == before && crate::names::expr_has_projection(te) {
+                    let shown = g.show(&ty).to_string();
+                    diags.push(
+                        Diag::error(te.span, format!("`{shown}.{}` is defined through itself", n.name))
+                            .note(None, "an associated type's value can't depend on itself, through other `impl`s or a growing type (Rust's \"overflow evaluating\")"),
+                    );
+                }
+                if pass == 1 && !t.contains_error() && g.valueless(&t, te.span, &format!("`{}`", n.name), diags) {
+                    if crate::check::ops::storable_arg(&t, &g.defs()).is_err() {
+                        diags.push(Diag::error(te.span, format!("`{}` can't be {}: an associated type's value is stored, as a type argument is", n.name, crate::names::a_type(&format!("`{}`", g.show(&t))))).note(None, "it may not be a view (or hold one), `()` or `!`"));
+                        continue;
+                    }
+                }
+                if pass == 1 {
+                    crate::ide::assoc(n.span, crate::ide::Def::AssocType(tid, a), Some(idx), &t);
+                }
+                g.traits.impls[idx].assoc[a] = t;
+            }
+            if pass == 1 {
+                // Each value has its associated type's bounds.
+                let os = g.os_module().is_some();
+                let map = crate::gtraits::trait_map(&g.traits.impls[idx].inst(), &ty, &g.defs());
+                for (a, at) in td.assoc.iter().enumerate() {
+                    let v = g.traits.impls[idx].assoc[a].clone();
+                    if v.contains_error() {
+                        continue;
+                    }
+                    for b in &at.bounds {
+                        let b = b.subst(&map, g.defs());
+                        if crate::gtraits::satisfies_inst(&v, &b, &g.defs(), os).is_err() {
+                            let at_te = i.assoc.iter().find(|(n, _)| n.name == at.name).map_or(i.trait_.name.span, |(_, t)| t.span);
+                            let tname = g.trait_name(tid);
+                            diags.push(
+                                Diag::error(at_te, format!("`{}` can't be `{}`: it isn't `{}`", g.show(&v), at.name, g.inst_text(&b, &v)))
+                                    .note(Some(at.span), format!("trait `{tname}` needs `{}: {}`", at.name, g.inst_text(&b, &v))),
+                            );
+                        }
+                    }
+                }
+                // The trait's types this `impl` doesn't give.
+                let missing: Vec<&str> = td.assoc.iter().filter(|x| !i.assoc.iter().any(|(n, _)| n.name == x.name)).map(|x| x.name.as_str()).collect();
+                if !missing.is_empty() {
+                    let tname = g.trait_name(tid);
+                    let s = if missing.len() == 1 { "" } else { "s" };
+                    let text: String = missing.iter().map(|m| format!("    type {m} = TYPE;
+")).collect();
+                    let close = Span { lo: i.span.hi - 1, hi: i.span.hi - 1 };
+                    diags.push(
+                        Diag::error(i.trait_.name.span, format!("`impl {tname}` is missing the associated type{s} {}", missing.iter().map(|m| format!("`{m}`")).collect::<Vec<_>>().join(", ")))
+                            .note(Some(td.span), format!("trait `{tname}` is declared here"))
+                            .help(format!("give it its value: `type {} = ...;`", missing[0]))
+                            .fix(format!("add the missing type{s}"), vec![(close, text)]),
+                    );
+                }
+            }
+        }
+    }
+    // The constants.
+    for item in &module.items {
+        let Item::Impl(i) = item else { continue };
+        let Some(&idx) = g.impl_ids.get(&i.id) else { continue };
+        let tid = g.traits.impls[idx].trait_;
+        if tid.0 == usize::MAX {
+            continue;
+        }
+        let td = g.traits.defs[tid.0].clone();
+        let params = g.traits.impls[idx].params.clone();
+        let ty = g.traits.impls[idx].ty.clone();
+        let mut map = vec![(td.self_param, ty.clone())];
+        map.extend(td.params.iter().copied().zip(g.traits.impls[idx].trait_args.iter().cloned()));
+        g.traits.impls[idx].consts = vec![None; td.consts.len()];
+        let tname = g.trait_name(tid);
+        for c in &i.consts {
+            let Some(k) = td.consts.iter().position(|x| x.name == c.name.name) else {
+                let have: Vec<&str> = td.consts.iter().map(|x| x.name.as_str()).collect();
+                let mut d = Diag::error(c.name.span, format!("`{}` isn't an associated constant of trait `{tname}`", c.name.name));
+                d = if have.is_empty() { d.note(None, format!("`{tname}` has no associated constants")) } else { d.note(None, format!("its constants are: {}", have.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", "))) };
+                diags.push(d.did_you_mean(&c.name.name, c.name.span, have.iter().copied()));
+                continue;
+            };
+            // A variant's name (the review's m6, WD11's rule).
+            if let Head::Enum(e) = g.traits.impls[idx].head
+                && g.enums[e].variants.iter().any(|v| v.name == c.name.name)
+            {
+                let en = g.enums[e].name.clone();
+                diags.push(Diag::error(c.name.span, format!("`{}` is a variant of `{en}`: `{en}.{}` would mean the variant", c.name.name, c.name.name)).help("the trait's constant is reached as `<E as Trait>.NAME`; rename the variant to give it here"));
+                continue;
+            }
+            let sc = Scope { params: &params, self_ty: Some(&ty), behind_ptr: false };
+            let written = g.resolve_in(&c.ty, sc, diags);
+            let want = crate::types::subst(&td.consts[k].ty, &map, g.defs());
+            if !written.contains_error() && !want.contains_error() && written != want {
+                diags.push(Diag::error(c.ty.span, format!("`{}` is {} in trait `{tname}`, so here too", c.name.name, crate::names::a_code(&g.show(&want).to_string()))).note(Some(td.consts[k].span), "the trait's constant is declared here"));
+                continue;
+            }
+            crate::ide::assoc(c.name.span, crate::ide::Def::AssocConst(tid, k), Some(idx), &want);
+            let Some(v) = &c.value else { continue };
+            let vi = g.traits.values.len();
+            g.traits.values.push(crate::types::ConstValue { name: c.name.name.clone(), ty: want, params: params.clone(), self_ty: Some(ty.clone()), span: c.name.span });
+            g.const_exprs.push(v.clone());
+            g.traits.impls[idx].consts[k] = Some(vi);
+        }
+        let missing: Vec<&str> = td.consts.iter().enumerate().filter(|(k, x)| x.default.is_none() && g.traits.impls[idx].consts[*k].is_none() && !i.consts.iter().any(|c| c.name.name == x.name)).map(|(_, x)| x.name.as_str()).collect();
+        if !missing.is_empty() {
+            let s = if missing.len() == 1 { "" } else { "s" };
+            // The fix (plan §28.10, ID33): each as a line without its value,
+            // its type substituted, which klc then asks the value of.
+            let text: String = td
+                .consts
+                .iter()
+                .filter(|x| missing.contains(&x.name.as_str()))
+                .map(|x| format!("    let {}: {};\n", x.name, g.show(&crate::types::subst(&x.ty, &map, g.defs()))))
+                .collect();
+            let close = Span { lo: i.span.hi - 1, hi: i.span.hi - 1 };
+            diags.push(
+                Diag::error(i.trait_.name.span, format!("`impl {tname}` is missing the constant{s} {}", missing.iter().map(|m| format!("`{m}`")).collect::<Vec<_>>().join(", ")))
+                    .note(Some(td.span), format!("trait `{tname}` is declared here"))
+                    .help(format!("give it its value: `let {}: ... = ...;`", missing[0]))
+                    .fix(format!("add the missing constant{s}"), vec![(close, text)]),
+            );
+        }
+    }
+}
+
+/// klc's traits the operations reach by identity (milestone I, plan
+/// §28.3.9): `$ops`'s and the prelude's conversions, found by their keys,
+/// never by the names a file sees.
+pub fn lang_traits(g: &Globals) -> crate::types::LangTraits {
+    let t = |k: &str| g.trait_ids.get(k).copied();
+    let ops = |n: &str| t(&format!("$ops.{n}"));
+    let names = ["Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr"];
+    let mut l = crate::types::LangTraits::default();
+    for (k, n) in names.iter().enumerate() {
+        l.binary[k] = ops(n);
+        l.assign[k] = ops(&format!("{n}Assign"));
+    }
+    l.neg = ops("Neg");
+    l.not = ops("Not");
+    l.index = ops("Index");
+    l.index_mut = ops("IndexMut");
+    let p = crate::modules::PRELUDE;
+    l.from = t(&format!("{p}.From"));
+    l.into = t(&format!("{p}.Into"));
+    l.try_from = t(&format!("{p}.TryFrom"));
+    l.try_into = t(&format!("{p}.TryInto"));
+    l.try_from_int_error = g.struct_ids.get("$num.TryFromIntError").copied();
+    l
 }

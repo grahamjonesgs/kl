@@ -1,0 +1,102 @@
+// Milestone I (plan §28.4, §28.6): user conversions (`From`, `TryFrom`,
+// rule (c)'s `From<Mine> for f64`), `Into`/`TryInto` by the rules, `?`
+// converting an error with `From` (a user `impl` and a built-in widening),
+// `TryFrom<T> for T`, and the literal rule (`f64.from(3)` takes `i32`).
+use num;
+
+struct Fx { bits: i32 }
+
+impl From<i16> for Fx {
+    fn from(x: i16) -> Fx {
+        Fx { bits: x as i32 * 100 }
+    }
+}
+
+impl TryFrom<i64> for Fx {
+    type Error = num.TryFromIntError;
+    fn try_from(x: i64) -> Result<Fx, num.TryFromIntError> {
+        let s: i16 = i16.try_from(x)?;
+        Ok(Fx.from(s))
+    }
+}
+
+impl From<Fx> for f64 {
+    fn from(f: Fx) -> f64 {
+        f.bits as f64 / 100.0
+    }
+}
+
+enum Bad { Range(num.TryFromIntError), Neg(i64) }
+
+impl From<num.TryFromIntError> for Bad {
+    fn from(e: num.TryFromIntError) -> Bad {
+        Bad.Range(e)
+    }
+}
+
+fn byte(n: i64) -> Result<u8, Bad> {
+    if n < -1000 {
+        return Err(Bad.Neg(n));
+    }
+    let b: u8 = n.try_into()?;
+    Ok(b)
+}
+
+fn widen(x: Result<i64, u8>) -> Result<i64, i64> {
+    let v = x?;
+    Ok(v * 2)
+}
+
+fn total<T: Into<i64> + Copy>(xs: []const T) -> i64 {
+    var s: i64 = 0;
+    for x in xs {
+        s += x.into();
+    }
+    s
+}
+
+fn checked<T: TryFrom<i64>>(n: i64) -> bool {
+    T.try_from(n).is_ok()
+}
+
+fn make<T: From<i16> + From<i32>>() -> T {
+    T.from(3)
+}
+
+fn main() {
+    let a = Fx.from(3);
+    let s7: i16 = 7;
+    let b: Fx = s7.into();
+    let f: f64 = a.into();
+    print(a.bits, " ", b.bits, " ", f, " ", f64.from(b), "\n");
+    print(Fx.try_from(5).is_ok(), " ", Fx.try_from(70000).is_err(), "\n");
+    match byte(200) {
+        Ok(v) => print("ok ", v, "\n"),
+        Err(_) => print("err\n"),
+    }
+    match byte(300) {
+        Ok(_) => print("ok\n"),
+        Err(Bad.Range(e)) => print("range: ", e, "\n"),
+        Err(Bad.Neg(n)) => print("neg ", n, "\n"),
+    }
+    print(widen(Ok(4)), " ", widen(Err(9)), "\n");
+    let bytes: [3]u8 = [1, 2, 250];
+    let shorts: [2]i16 = [-5, 7];
+    print(total(bytes[..]), " ", total(shorts[..]), "\n");
+    print(checked.<u8>(300), " ", checked.<i64>(300), " ", i64.try_from(5).is_ok(), "\n");
+    print(f64.from(3), " ", make.<i64>(), " ", i64.from(true), "\n");
+    let x: i16 = 12;
+    let y: i64 = x.into();
+    let z: Result<u8, num.TryFromIntError> = y.try_into();
+    print(y, " ", z.is_ok(), " ", i64.from(x), "\n");
+}
+
+// out: 300 700 3 7
+// out: true true
+// out: ok 200
+// out: range: out of range integral type conversion attempted
+// out: Ok(8) Err(9)
+// out: 253 2
+// out: false true true
+// out: 3 3 1
+// out: 12 true 12

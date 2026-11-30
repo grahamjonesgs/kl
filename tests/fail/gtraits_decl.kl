@@ -1,0 +1,173 @@
+// Milestone I: the declarations of generic traits and their `impl`s that
+// klc refuses (plan §28.2, §28.3), each with what to write.
+use ops;
+
+trait Shape {
+    type Unit: Copy;
+    let SIDES: i64;
+    fn area(self) -> Self.Unit;
+}
+
+struct Sq { s: i64 }
+
+// Missing an associated type and a constant.
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s
+    }
+}
+
+struct Tri { s: i64 }
+
+// One not in the trait; a value without its bounds; a constant of the
+// wrong type.
+impl Shape for Tri {
+    type Unit = String;
+    type Colour = u8;
+    let SIDES: u8 = 3;
+    let EDGES: i64 = 3;
+    fn area(self) -> String {
+        ""
+    }
+}
+
+struct Pent { s: i64 }
+
+// A value that isn't storable.
+impl Shape for Pent {
+    type Unit = *const i64;
+    let SIDES: i64 = 5;
+    fn area(self) -> *const i64 {
+        &self.s
+    }
+}
+
+trait Conv<T> {
+    fn conv(x: T) -> Self;
+}
+
+struct W<T> { x: T }
+
+// Overlap: `Conv<T>` and `Conv<i64>` meet at `W<i64>`.
+impl<T> Conv<T> for W<T> {
+    fn conv(x: T) -> W<T> {
+        W { x: x }
+    }
+}
+
+impl<T> Conv<i64> for W<T> {
+    fn conv(x: i64) -> W<T> {
+        panic("no")
+    }
+}
+
+// `From<T> for W<T>` doesn't overlap the reflexive rule (occurs check);
+// `From<Sq> for Sq` does.
+impl<T> From<T> for W<T> {
+    fn from(x: T) -> W<T> {
+        W { x: x }
+    }
+}
+
+impl From<Sq> for Sq {
+    fn from(x: Sq) -> Sq {
+        x
+    }
+}
+
+// `Into` is a rule.
+impl Into<i64> for Tri {
+    fn into(self: Self) -> i64 {
+        self.s
+    }
+}
+
+// Orphan rule: klc's trait for a built-in type, with built-in arguments.
+impl ops.Add<u8> for i64 {
+    type Output = i64;
+    fn add(self: Self, rhs: u8) -> i64 {
+        self
+    }
+}
+
+// (c): a local argument makes it allowed.
+impl ops.Add<Sq> for i64 {
+    type Output = i64;
+    fn add(self: Self, rhs: Sq) -> i64 {
+        self + rhs.s
+    }
+}
+
+// A projection naming no associated type, with "did you mean".
+fn units<S: Shape>(s: S) -> S.Unti {
+    s.area()
+}
+
+// Two bindings of one associated type.
+fn twice<S: Shape<Unit = i64> + Shape<Unit = u8>>(s: S) {}
+
+// An ambiguous projection.
+fn both<T: ops.Add + ops.Mul>(x: T) -> T.Output {
+    panic("no")
+}
+
+// A projection cycle.
+trait Loop {
+    type Out;
+}
+
+struct A {}
+
+impl Loop for A {
+    type Out = A.Out;
+}
+
+// A signature that differs after normalization.
+struct Circ { r: i64 }
+
+impl Shape for Circ {
+    type Unit = i64;
+    let SIDES: i64 = 0;
+    fn area(self) -> u8 {
+        0
+    }
+}
+
+// A default naming a later parameter; a binding naming no associated type.
+trait Pairish<X = Y, Y = i64> {}
+
+fn bad_binding<S: Shape<Colour = u8>>(s: S) {}
+
+// A constant named like a variant.
+enum E { MAX, MIN }
+
+trait Bounded {
+    let MAX: Self;
+}
+
+impl Bounded for E {
+    let MAX: E = E.MIN;
+}
+
+fn main() {}
+
+// error: gtraits_decl.kl:14:6: error: `impl Shape` is missing the associated type `Unit`
+// error: gtraits_decl.kl:14:6: error: `impl Shape` is missing the constant `SIDES`
+// error: gtraits_decl.kl:25:17: error: `String` can't be `Unit`: it isn't `Copy`
+// error: gtraits_decl.kl:26:10: error: `Colour` isn't an associated type of trait `Shape`
+// error: gtraits_decl.kl:27:16: error: `SIDES` is an `i64` in trait `Shape`, so here too
+// error: gtraits_decl.kl:28:9: error: `EDGES` isn't an associated constant of trait `Shape`
+// error: gtraits_decl.kl:30:9: error: mismatched types: expected String, found str
+// error: gtraits_decl.kl:38:17: error: `Unit` can't be a `*const i64`: an associated type's value is stored, as a type argument is
+// error: gtraits_decl.kl:58:1: error: `impl Conv<i64> for W<T>` conflicts with `impl Conv<T> for W<T>` for a `W<i64>`
+// error: gtraits_decl.kl:72:1: error: `impl From<Sq> for Sq` conflicts with klc's `impl<T> From<T> for T`
+// error: gtraits_decl.kl:79:1: error: `Into` isn't implemented: implement `From<Tri> for i64`, and `Tri: Into<i64>` follows from it
+// error: gtraits_decl.kl:86:1: error: `impl ops.Add<u8> for i64` must be in the module of the trait, of the type, or of a type among the trait's arguments
+// error: gtraits_decl.kl:102:31: error: `S` has no associated type `Unti`
+// error: gtraits_decl.kl:107:10: error: `S.Unit` is bound to two types: `i64` and `u8`
+// error: gtraits_decl.kl:110:42: error: `T.Output` could be `ops.Add`'s or `ops.Mul`'s: say which
+// error: gtraits_decl.kl:122:16: error: `A.Out` is defined through itself
+// error: gtraits_decl.kl:131:8: error: `area` doesn't have the signature of `Shape.area`: it returns u8 here, but i64 in the trait
+// error: gtraits_decl.kl:137:19: error: the default of `X` names `Y`, a parameter after it
+// error: gtraits_decl.kl:139:25: error: `Shape` has no associated type `Colour`
+// error: gtraits_decl.kl:149:9: error: `MAX` is a variant of `E`: `E.MAX` would mean the variant

@@ -690,3 +690,26 @@ fn traits_review_d_derive_line() {
     kept("#[derive(Ord)] // the order of its fields\nstruct V { a: i64 }\n");
     kept("#[repr(C)] struct S { x: i64 }\n");
 }
+
+/// Milestone I's forms (plan §28.2): generic traits and their defaults,
+/// associated types and constants, bindings, projections, the qualified
+/// form (`<<` split), `where` in rustfmt's layout.
+#[test]
+fn generic_traits() {
+    kept("pub trait Add<Rhs = Self> {\n    type Output;\n    fn add(self: Self, rhs: Rhs) -> Self.Output;\n}\ntrait Bounded {\n    let MIN: Self;\n    let BITS: u32 = 32;\n}\n");
+    kept("impl From<i16> for Fixed {\n    fn from(x: i16) -> Fixed { Fixed { bits: x as i32 << 16 } }\n}\nimpl Iterator for Fib {\n    type Item = u64;\n    fn next(var self) -> Option<u64> { None }\n}\nimpl Fixed {\n    pub let ONE: Fixed = Fixed { bits: 65536 };\n}\n");
+    kept("fn total<I: Iterator<Item = u64>>(it: I) -> u64 { 0 }\nfn sum2<T: ops.Add<T, Output = T> + Copy>(a: T, b: T) -> T { a + b }\nfn f<T: Tr>(x: T) -> Option<<T as Tr>.Item> { None }\nfn g<T: X>() { let y = f.<<T as X>.Y>(); let z = <T as From<u16>>.from(3); }\n");
+    kept("fn largest<I>(it: I) -> Option<I.Item>\nwhere\n    I: Iterator,\n    I.Item: Ord,\n{\n    None\n}\nimpl<I> Iterator for Take<I>\nwhere\n    I: Iterator\n{\n    type Item = I.Item;\n}\ntrait X {\n    fn m<T>(self) -> T\n    where\n        T: Copy;\n}\n");
+    is("trait Tr<A,B=A>:Copy+ops.Add<Output=Self>{\ntype Item:Copy;\nlet C:i64=3;\n}\nfn g<T:Tr<i64,Item=u8>>(x:T)->T.Item where T:Copy{\nlet y=<T as Tr<i64>>.C;\n}\n", "trait Tr<A, B = A>: Copy + ops.Add<Output = Self> {\n    type Item: Copy;\n    let C: i64 = 3;\n}\nfn g<T: Tr<i64, Item = u8>>(x: T) -> T.Item where T: Copy {\n    let y = <T as Tr<i64>>.C;\n}\n");
+    is("fn h<T>(x: T) -> T\n    where\n        T: Copy,\n        {\n    x\n}\n", "fn h<T>(x: T) -> T\nwhere\n    T: Copy,\n{\n    x\n}\n");
+    // A clause broken anywhere takes the whole layout (the tools review's
+    // T20); one on one line stays.
+    is("fn e<T>(x: T) -> T where\n    T: Copy {\n    x\n}\n", "fn e<T>(x: T) -> T\nwhere\n    T: Copy\n{\n    x\n}\n");
+    is("impl<T> P<T>\nwhere T: Copy\n{\n    fn get(self) -> T where T: PartialOrd { self.a }\n}\n", "impl<T> P<T>\nwhere\n    T: Copy\n{\n    fn get(self) -> T where T: PartialOrd { self.a }\n}\n");
+    is("fn d<T, U>(a: T) -> T\nwhere T: ops.Add<U, Output = T> + Copy, U: Copy {\n    a\n}\n", "fn d<T, U>(a: T) -> T\nwhere\n    T: ops.Add<U, Output = T> + Copy,\n    U: Copy\n{\n    a\n}\n");
+    is("trait X {\n    fn m<T>(self) -> T where\n        T: Copy, T: Clone;\n}\n", "trait X {\n    fn m<T>(self) -> T\n    where\n        T: Copy,\n        T: Clone;\n}\n");
+    is("fn c<T>(a: T) -> T where // why\n    T: Copy {\n    a\n}\n", "fn c<T>(a: T) -> T\nwhere // why\n    T: Copy\n{\n    a\n}\n");
+    kept("fn one<T>(a: T) -> T where T: Copy, T: Clone { a }\n");
+    // A comment before a type list's `>` has no space after it.
+    is("trait Conv<T, U = Self /* default */ > {}\n", "trait Conv<T, U = Self /* default */> {}\n");
+}

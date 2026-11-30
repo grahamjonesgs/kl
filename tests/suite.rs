@@ -369,6 +369,9 @@ fn stem(p: &Path) -> String {
 /// interrupts left off, would otherwise hang the suite).
 const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// How long klc may take to refuse a tests/fail program.
+const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Run a command to completion, as `Command::output`, but kill it after
 /// `limit`. Standard input is empty.
 fn output_within(cmd: &mut Command, limit: std::time::Duration) -> Result<Output, String> {
@@ -618,7 +621,10 @@ fn fail_test(path: &Path, out_dir: &Path) -> Result<(), String> {
         args.extend(["--target", "x86_64-linux"]);
     }
     args.extend(exp.flags.iter().map(String::as_str));
-    let b = klc(&args);
+    // Within a time limit: a refusal is quick, and a klc that doesn't end
+    // (the core review of I-a's BLOCKER 1, fail/gtraits_budget) mustn't
+    // hang the suite.
+    let b = output_within(Command::new(KLC).args(&args), FAIL_TIMEOUT)?;
     if b.status.code() != Some(1) {
         return Err(format!("expected a compile error (status 1), got {:?}", b.status.code()));
     }
@@ -1922,6 +1928,32 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
 }
 
+/// Milestone I (plan §28.19, the fifth verification's MINOR 3): checking
+/// 8000 generic functions bounded by a trait with an associated type is
+/// linear (projection parameters are looked up by a map, and a call's
+/// bounds check visits only its own): it was quadratic (2.9 s in release
+/// at 8000; a cycle of 16000 took 28 s). Built within 30 s, in a debug
+/// build too.
+fn many_projections(out_dir: &Path) -> Result<(), String> {
+    let mut src = String::from("trait G: Copy { type Up: G; fn up(self: Self) -> Self.Up; }\n#[derive(Copy)]\nstruct E {}\nimpl G for E { type Up = E; fn up(self: Self) -> E { self } }\n");
+    for i in 0..8000 {
+        src.push_str(&format!("fn f{i}<C: G>(c: C) -> i64 {{ f{}(c.up()) }}\n", (i + 1) % 8000));
+    }
+    src.push_str("fn main() {}\n");
+    let f = out_dir.join("many_projections.kl");
+    std::fs::write(&f, src).map_err(|e| e.to_string())?;
+    let start = std::time::Instant::now();
+    let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "x86_64-linux", "--emit-ll", "-o", "/dev/null"]), FAIL_TIMEOUT)?;
+    if !o.status.success() {
+        return Err(format!("klc refused it:\n{}", show(&o.stderr)));
+    }
+    let t = start.elapsed();
+    if t > std::time::Duration::from_secs(20) {
+        return Err(format!("it took {t:?}"));
+    }
+    Ok(())
+}
+
 /// Every .kl file in the repository and every Kl fence of the guide (not a
 /// `fragment`) is formatted (`klc fmt --check`); only files and fences that
 /// must fail to compile may have syntax errors, which klc fmt leaves alone.
@@ -2102,6 +2134,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on trait code (tests/debug/traits)".into(), Box::new(move || debug::lldb_traits(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb on generic traits' code (tests/debug/gtraits)".into(), Box::new(move || debug::lldb_gtraits(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb through klc's drop and comparison functions (tests/debug/traits_review_d)".into(), Box::new(move || debug::lldb_traits_review_d(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb at a closing brace that drops (tests/debug/autodrop)".into(), Box::new(move || debug::lldb_autodrop(&d2))));
@@ -2139,6 +2173,10 @@ fn main() {
         jobs.push(("klc test: the libraries' own tests (lib/*.kl)".into(), Box::new(move || library_tests(&d))));
         let d = out_dir.clone();
         jobs.push(("klc test: test fns aren't lowered in a normal build".into(), Box::new(move || tests_not_lowered(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "gtraits: many generic functions bounded by an associated type".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("gtraits: many generic functions bounded by an associated type".into(), Box::new(move || many_projections(&d))));
     }
     if filter.as_ref().is_none_or(|f| "klc fmt".contains(f.as_str())) {
         let d = out_dir.clone();

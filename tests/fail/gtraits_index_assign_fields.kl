@@ -1,0 +1,64 @@
+// Milestone I (plan §28.19; the verification of the core fixes, MINOR 1):
+// a place rooted at what `index_mut` returns, through a field
+// (`vn[0].f += v`, `vn[0].f.bump(v)`), keeps `index_mut`'s writable view in
+// use from its call, so `v` may not read `vn`: refused as rustc refuses
+// them (E0502); also through a box in the element (`vn[0].bx.bump(v)`,
+// the second verification's MINOR 3). A built-in `op=` (the value first,
+// `vn[0].g += ...`) and plain assignments are accepted, as in Rust.
+use ops;
+
+#[derive(Copy)]
+struct N { v: i64 }
+
+impl ops.AddAssign for N {
+    fn add_assign(var self, o: N) {
+        self.v += o.v;
+    }
+}
+
+impl N {
+    fn bump(var self, o: N) {
+        self.v += o.v;
+    }
+}
+
+struct P { f: N, g: i64, bx: box N }
+
+struct VN { a: [dyn]P }
+
+impl ops.Index<i64> for VN {
+    type Output = P;
+    fn index(self, i: i64) -> *const P {
+        &self.a[i]
+    }
+}
+
+impl ops.IndexMut<i64> for VN {
+    fn index_mut(var self, i: i64) -> *P {
+        &self.a[i]
+    }
+}
+
+fn peek(v: *const VN) -> N {
+    N { v: v.a[0].f.v }
+}
+
+fn main() {
+    var arr: [dyn]P = [];
+    var b = alloc(N);
+    b.v = 5;
+    append(&arr, P { f: N { v: 1 }, g: 0, bx: b });
+    var vn = VN { a: arr };
+    vn[0].f += peek(&vn);
+    vn[0].f.bump(peek(&vn));
+    vn[0].bx.bump(peek(&vn));
+    vn[0].g += peek(&vn).v;
+    vn[0].f.v += peek(&vn).v;
+    vn[0].f = peek(&vn);
+    print(vn.a[0].f.v, "\n");
+}
+
+// error: gtraits_index_assign_fields.kl:52:21: error: cannot use `vn` while a writable view of
+// error: gtraits_index_assign_fields.kl:53:23: error: cannot use `vn` while a writable view of
+// error: gtraits_index_assign_fields.kl:54:24: error: cannot use `vn` while a writable view of
+// error: 3 errors found

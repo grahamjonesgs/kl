@@ -1,0 +1,53 @@
+// Milestone I (plan §28.19; the second verification of the core fixes,
+// MINOR 1): unrelated code (an unused acyclic fan-out 11 levels deep of
+// three wrappers, a type written 15 deep) doesn't change whether an
+// adapter chain is accepted. Rust's output.
+
+#[derive(Copy)]
+struct W<X> { x: X }
+#[derive(Copy)]
+struct V<X> { x: X }
+#[derive(Copy)]
+struct U<X> { x: X }
+fn g0<T: Copy>(t: T) -> i64 { g1(W { x: t }) + g1(V { x: t }) + g1(U { x: t }) }
+fn g1<T: Copy>(t: T) -> i64 { g2(W { x: t }) + g2(V { x: t }) + g2(U { x: t }) }
+fn g2<T: Copy>(t: T) -> i64 { g3(W { x: t }) + g3(V { x: t }) + g3(U { x: t }) }
+fn g3<T: Copy>(t: T) -> i64 { g4(W { x: t }) + g4(V { x: t }) + g4(U { x: t }) }
+fn g4<T: Copy>(t: T) -> i64 { g5(W { x: t }) + g5(V { x: t }) + g5(U { x: t }) }
+fn g5<T: Copy>(t: T) -> i64 { g6(W { x: t }) + g6(V { x: t }) + g6(U { x: t }) }
+fn g6<T: Copy>(t: T) -> i64 { g7(W { x: t }) + g7(V { x: t }) + g7(U { x: t }) }
+fn g7<T: Copy>(t: T) -> i64 { g8(W { x: t }) + g8(V { x: t }) + g8(U { x: t }) }
+fn g8<T: Copy>(t: T) -> i64 { g9(W { x: t }) + g9(V { x: t }) + g9(U { x: t }) }
+fn g9<T: Copy>(t: T) -> i64 { g10(W { x: t }) + g10(V { x: t }) + g10(U { x: t }) }
+fn g10<T: Copy>(t: T) -> i64 { g11(W { x: t }) + g11(V { x: t }) + g11(U { x: t }) }
+fn g11<T: Copy>(t: T) -> i64 { 1 }
+// An iterator-like trait (I-b's shape) whose adapters forward the provided
+// `count` to their inner iterator, as Rust's adapters forward fold/count/nth.
+trait Iter {
+    fn next(var self) -> Option<i64>;
+    fn count(var self) -> i64 { var c = 0; while self.next().is_some() { c += 1; } c }
+    fn sum(var self) -> i64 { var s = 0; while true { match self.next() { Some(v) => { s += v; } None => { return s; } } } s }
+}
+struct Range { lo: i64, hi: i64 }
+impl Iter for Range {
+    fn next(var self) -> Option<i64> { if self.lo < self.hi { self.lo += 1; Some(self.lo - 1) } else { None } }
+}
+struct Add1<I> { inner: I }
+impl<I: Iter> Iter for Add1<I> {
+    fn next(var self) -> Option<i64> { match self.inner.next() { Some(v) => Some(v + 1), None => None } }
+    fn count(var self) -> i64 { self.inner.count() }
+}
+struct Pipe<I> { it: Add1<Add1<Add1<I>>> }
+impl<I: Iter> Iter for Pipe<I> {
+    fn next(var self) -> Option<i64> { self.it.next() }
+    fn count(var self) -> i64 { self.it.count() }
+}
+fn main() {
+    var p = Pipe { it: Add1 { inner: Add1 { inner: Add1 { inner: Range { lo: 0, hi: 4 } } } } };
+    var q = Pipe { it: Add1 { inner: Add1 { inner: Add1 { inner: Range { lo: 0, hi: 4 } } } } };
+    print(p.sum(), " ", q.count(), "\n");
+}
+fn id<Y>(y: Y) -> Y { y }
+fn deep<X: Copy>(x: X) -> i64 { let z = id(W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: x } } } } } } } } } } } } } } }); 1 }
+
+// out: 18 4

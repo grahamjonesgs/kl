@@ -107,4 +107,4 @@ top of `tests/guide/mod.rs`.
 ## The chapters
 
 The guide is in [README.md](README.md). If you are in a hurry to blink LEDs,
-read chapters 1, 2 and 16, then come back for the rest.
+read chapters 1, 2 and 17, then come back for the rest.

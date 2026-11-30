@@ -126,7 +126,8 @@ fn instance_order_and_symbols() {
     let text = "fn id<T>(x: T) -> T { x }\nstruct P<T> { v: T }\nimpl<T> P<T> { fn get<U: Copy>(self, u: U) -> U { u } }\nfn main() { let a = id(1); let b = id(true); let c = id(2); let p = P { v: 1 }; print(a, b, c, p.get(1.5), \"\\n\"); }\n";
     let f = compile(text);
     let prog = f.prog.as_ref().unwrap_or_else(|| panic!("{}", f.diags.render_all(&f.src)));
-    let syms: Vec<&str> = prog.funcs.iter().filter_map(|g| g.sym.as_ref().map(|s| s.0.as_str())).collect();
+    // (Not klc's libraries' `impl`s: milestone I's num.TryFromIntError.)
+    let syms: Vec<&str> = prog.funcs.iter().filter_map(|g| g.sym.as_ref().map(|s| s.0.as_str())).filter(|s| !s.contains("num.")).collect();
     assert_eq!(syms, ["\"kl::id<i64>\"", "\"kl::id<bool>\"", "\"kl::P<i64>.get<f64>\""]);
     let none = |_: &std::path::Path| None;
     let files = Files { library: &crate::driver::library, read: &none, context: &[] };
@@ -197,4 +198,25 @@ fn root_atomic_ordering() {
     let Err(e) = crate::driver::compile_text("prog/atomic.kl".into(), text.into(), Target::X86_64Linux, Mmio::Mock, false, None, false, &files) else { panic!("atomic.kl compiled") };
     assert!(e.contains("the ordering is an `atomic.Ordering`, not Ordering"), "{e}");
     assert!(!e.contains("hides") && !e.contains("rename"), "{e}");
+}
+
+/// Milestone I (plan §28.8, ID25): a generic trait's `impl` methods and
+/// provided bodies are named with `Self` and the trait's arguments, each
+/// instance once (tests/run/gtraits_modules).
+#[test]
+fn gtraits_names_symbols() {
+    let main = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/run/gtraits_modules/main.kl");
+    let c = crate::driver::compile_to_ll(&main, None, Target::X86_64Linux, Mmio::Mock, false, false, false, false).unwrap_or_else(|e| panic!("{e}"));
+    let defined: Vec<&str> = c.ll.lines().filter_map(|l| l.strip_prefix("define ")).filter_map(|l| l.split('"').nth(1)).collect();
+    for want in [
+        "kl.conv::Scale<i64,i64>.scale",
+        "kl.conv::Scale<geo.Pt,i64>.scale",
+        "kl.conv::Scale<geo.Pt,unit.Unit>.scale",
+        "kl.conv::Scale<geo.Pt,i64>.tag",
+        "kl.conv::Scale<geo.Pt,unit.Unit>.tag",
+        "kl::twice<geo.Pt>",
+        "kl::twice<i64>",
+    ] {
+        assert_eq!(defined.iter().filter(|d| **d == want).count(), 1, "{want} in {defined:?}");
+    }
 }

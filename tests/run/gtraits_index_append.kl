@@ -1,0 +1,23 @@
+// Milestone I (plan §28.5.5, §28.19; the third verification of the core
+// fixes, MINOR 3): `append(&vn[0].d, x)` writes through `index_mut`, as
+// `take`, `swap` and assignments do. The output is Rust's for the same
+// program (`vn[0].d.push(5)`, `vn[0].s.push_str(...)`).
+use ops;
+struct P { x: i64, d: [dyn]i64, s: String }
+struct VN { a: [dyn]P }
+impl ops.Index<i64> for VN { type Output = P; fn index(self, i: i64) -> *const P { &self.a[i] } }
+impl ops.IndexMut<i64> for VN { fn index_mut(var self, i: i64) -> *P { &self.a[i] } }
+fn main() {
+    var vn = VN { a: [] };
+    append(&vn.a, P { x: 1, d: [], s: format("") });
+    append(&vn[0].d, 5);
+    append(&vn[0].s, "hi", 3);
+    let t = take(&vn[0].d);
+    vn[0].d = t;
+    vn[0].d[0] = 6;
+    var loc: [dyn]i64 = [];
+    swap(&vn[0].d, &loc);
+    print(vn.a[0].d.len, " ", loc[0], " ", vn.a[0].s, "\n");
+}
+
+// out: 0 6 hi3

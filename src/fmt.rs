@@ -7,7 +7,7 @@
 //! errors and to say what a few tokens are (parser::Role: a prefix `-`, the
 //! `<` of type arguments, ...), which spelling alone can't.
 //!
-//! What it changes (KL_LANGUAGE_PLAN.md §17, the guide's chapter 21):
+//! What it changes (KL_LANGUAGE_PLAN.md §17, the guide's chapter 22):
 //! - indentation: 4 spaces per level (`Layout::indents`): a line inside an
 //!   open bracket is one level in from the bracket's line, and a
 //!   statement's continuation lines one more;
@@ -154,7 +154,12 @@ impl Piece {
     /// The `<` of a generic parameter or argument list (M1: indented like
     /// a bracket, though it isn't one for `mate`).
     fn opens_angle(&self) -> bool {
-        self.tok == Some(Tok::Lt) && self.role == Role::AngleOpen
+        self.tok == Some(Tok::Lt) && matches!(self.role, Role::AngleOpen | Role::QualOpen)
+    }
+
+    /// The word `where` of a `where` clause (milestone I).
+    fn is_where(&self) -> bool {
+        self.role == Role::Where
     }
 
     /// How many lists the token closes: a `>` (or `>=`) one, a `>>` (or
@@ -393,6 +398,64 @@ impl Layout {
                 }
             }
         }
+        // A `where` clause broken anywhere (milestone I, IB3; the tools
+        // review's T20) takes rustfmt's whole layout: `where` on a line of
+        // its own, each predicate on one, the body's `{` on one. (Its last
+        // predicate gets no comma: the tokens are kept.) One written on one
+        // line stays so.
+        for k in 0..pieces.len() {
+            if !pieces[k].is_where() {
+                continue;
+            }
+            // The clause: to the body's `{` or the `;` at its depth; the
+            // commas between predicates (not in `<...>` or brackets).
+            let (mut depth, mut angles) = (0usize, 0usize);
+            let mut commas = Vec::new();
+            let mut end = None;
+            for (j, p) in pieces.iter().enumerate().skip(k + 1) {
+                if p.tok.is_none() {
+                    continue;
+                }
+                if p.opens_angle() {
+                    angles += 1;
+                } else if p.angles_closed() > 0 {
+                    angles = angles.saturating_sub(p.angles_closed());
+                } else if depth == 0 && angles == 0 && (p.is(&Tok::LBrace) || p.is(&Tok::Semi)) {
+                    end = Some(j);
+                    break;
+                } else if p.is_open() {
+                    depth += 1;
+                } else if p.is_close() {
+                    let Some(d) = depth.checked_sub(1) else { break };
+                    depth = d;
+                } else if depth == 0 && angles == 0 && p.is(&Tok::Comma) {
+                    commas.push(j);
+                }
+            }
+            let Some(end) = end else { continue };
+            if !pieces[k..=end].iter().any(|p| p.breaks > 0) {
+                continue;
+            }
+            // The first piece after `at` that starts a line: past a
+            // comment that ends `at`'s line.
+            let starts = |pieces: &[Piece], at: usize| {
+                let mut j = at + 1;
+                while j < end && pieces[j].tok.is_none() && pieces[j].breaks == 0 {
+                    j += 1;
+                }
+                j
+            };
+            let mut breaks_at = vec![k, starts(&pieces, k)];
+            breaks_at.extend(commas.iter().map(|&c| starts(&pieces, c)).filter(|&j| j < end));
+            if pieces[end].is(&Tok::LBrace) {
+                breaks_at.push(end);
+            }
+            for j in breaks_at {
+                if j <= end && pieces[j].breaks == 0 {
+                    pieces[j].breaks = 1;
+                }
+            }
+        }
         let mut tight = vec![false; pieces.len()];
         let mut prev_tok: Option<usize> = None;
         for k in 0..pieces.len() {
@@ -430,8 +493,22 @@ impl Layout {
     /// token that can't end a statement or an element.
     fn join_braces(&mut self) {
         let lines = std::mem::take(&mut self.lines);
+        // In a `where` clause written on lines of its own (milestone I,
+        // rustfmt's layout): the body's `{` stays on a line of its own.
+        let mut in_where = false;
         for l in lines {
             let first = &self.pieces[l.items[0]];
+            if first.is_where() {
+                in_where = true;
+            }
+            if first.is(&Tok::LBrace) && std::mem::take(&mut in_where) {
+                self.lines.push(l);
+                continue;
+            }
+            // (A clause whose line holds the body's `{` has ended.)
+            if in_where && (l.items.iter().any(|&k| self.pieces[k].is(&Tok::LBrace)) || l.items.iter().any(|&k| self.pieces[k].is(&Tok::Semi))) {
+                in_where = false;
+            }
             if first.is(&Tok::LBrace)
                 && let Some(prev) = self.lines.last_mut()
             {
@@ -464,15 +541,61 @@ impl Layout {
         let mut open: Vec<(usize, usize, Kind)> = Vec::new();
         let mut last_tok: Option<Tok> = None;
         self.indent = vec![0; self.lines.len()];
+        // In a `where` clause's predicates (milestone I): one level in.
+        let mut in_where = false;
         for li in 0..self.lines.len() {
+            let first = &self.pieces[self.lines[li].items[0]];
+            let has_brace = self.lines[li].items.iter().any(|&k| self.pieces[k].is(&Tok::LBrace) || self.pieces[k].is(&Tok::Semi));
+            if first.is_where() {
+                in_where = !has_brace;
+            } else if in_where && (first.is(&Tok::LBrace) || first.is(&Tok::Semi)) {
+                in_where = false;
+            } else if in_where && open.last().is_none_or(|o| o.2 == Kind::Brace) {
+                self.indent[li] = open.last().map_or(0, |o| o.1 + 1) + 1;
+                for idx in 0..self.lines[li].items.len() {
+                    let k = self.lines[li].items[idx];
+                    let Some(t) = self.pieces[k].tok.clone() else { continue };
+                    let level = self.indent[li];
+                    match t {
+                        Tok::LParen | Tok::LBracket => open.push((k, level, Kind::Paren)),
+                        Tok::RParen | Tok::RBracket => {
+                            open.pop();
+                        }
+                        Tok::Lt if self.pieces[k].opens_angle() => open.push((k, level, Kind::Angle)),
+                        _ => {
+                            let mut n = self.pieces[k].angles_closed();
+                            while n > 0 && open.last().is_some_and(|o| o.2 == Kind::Angle) {
+                                open.pop();
+                                n -= 1;
+                            }
+                        }
+                    }
+                    last_tok = Some(t);
+                }
+                // (A `;` ends a body-less method's clause.)
+                if self.lines[li].items.iter().any(|&k| self.pieces[k].is(&Tok::Semi)) {
+                    in_where = false;
+                }
+                // (A `{` ending the last predicate's line opens the body.)
+                if self.lines[li].items.iter().rev().find_map(|&k| self.pieces[k].tok.clone()) == Some(Tok::LBrace) {
+                    in_where = false;
+                    let k = *self.lines[li].items.iter().rev().find(|&&k| self.pieces[k].tok.is_some()).unwrap();
+                    let l = self.brace_level(k);
+                    open.push((k, l, Kind::Brace));
+                }
+                continue;
+            }
             let first = &self.pieces[self.lines[li].items[0]];
             let level = if first.is_close() || first.angles_closed() > 0 {
                 open.last().map_or(0, |o| o.1)
             } else {
                 let base = open.last().map_or(0, |o| o.1 + 1);
                 let in_braces = open.last().is_none_or(|o| o.2 == Kind::Brace);
+                // (A `where` starting a line is at its item's level, its
+                // predicates one in: milestone I.)
                 let cont = in_braces
                     && !first.is(&Tok::LBrace)
+                    && !first.is_where()
                     && last_tok.as_ref().is_some_and(|t| !matches!(t, Tok::Semi | Tok::Comma | Tok::LBrace | Tok::RBrace));
                 base + cont as usize
             };
@@ -544,7 +667,9 @@ impl Layout {
                 usize::from(!(tight_open && !pb.line_comment))
             }
             (None, Some(tb)) => {
-                let closes = matches!(tb, Tok::RParen | Tok::RBracket | Tok::Comma | Tok::Semi | Tok::Dot | Tok::Question) || (*tb == Tok::RBrace && self.tight[b]);
+                // (A block comment before a type list's `>`, as before a
+                // `)`: milestone I, the tools review's T20.)
+                let closes = matches!(tb, Tok::RParen | Tok::RBracket | Tok::Comma | Tok::Semi | Tok::Dot | Tok::Question) || (*tb == Tok::RBrace && self.tight[b]) || pb.angles_closed() > 0;
                 usize::from(!closes)
             }
             (None, None) => 1,
@@ -701,7 +826,7 @@ fn tok_space(a: &Tok, ra: Role, tight_a: bool, b: &Tok, rb: Role, tight_b: bool)
     if matches!(a, DotDot | DotDotEq) || matches!(b, DotDot | DotDotEq) {
         return 0;
     }
-    if matches!(ra, Role::Unary | Role::TypeStar | Role::TypeClose | Role::AngleOpen) || matches!(rb, Role::AngleOpen | Role::AngleClose) {
+    if matches!(ra, Role::Unary | Role::TypeStar | Role::TypeClose | Role::AngleOpen | Role::QualOpen) || matches!(rb, Role::AngleOpen | Role::AngleClose) {
         return 0;
     }
     let word = ra == Role::Word;

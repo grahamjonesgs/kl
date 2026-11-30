@@ -155,6 +155,34 @@ impl FnChecker<'_> {
     /// What a `match`-like form needs of the value it matches (`s`): how
     /// owner values are bound (None: they move out; else as views of this
     /// kind), and whether it can be matched at all (reported if not).
+    /// Is `t` (its head) a struct or enum declared in one of the
+    /// program's modules, not klc's (the orphan rule's types an `impl` of
+    /// klc's trait may be written for or with, milestone I)?
+    fn programs_type(&self, t: &Type) -> bool {
+        let g = &self.g;
+        let m = match crate::types::head_of(t, &g.defs()) {
+            Some(crate::types::Head::Struct(s)) => g.struct_spans.get(s).map(|sp| g.mods.at(sp.lo)),
+            Some(crate::types::Head::Enum(e)) => g.enum_spans.get(e).map(|sp| g.mods.at(sp.lo)),
+            _ => None,
+        };
+        m.is_some_and(|m| g.mods.list.get(m).is_some_and(|md| !md.builtin))
+    }
+
+    /// Could the program write `impl From<se> for re` (milestone I, the
+    /// orphan rule; the verification's MINOR 2)? `re` a struct or enum of
+    /// the program's that isn't generic, or `se` one (an instance too) and
+    /// `re` a number type, `bool` or String: never an instance of a
+    /// generic type (`Option<P>`, `W<i64>`) as `Self`.
+    fn from_writable(&self, se: &Type, re: &Type) -> bool {
+        let d = self.g.defs();
+        let plain = |t: &Type| match t {
+            Type::Struct(id) => d.structs.get(*id).is_some_and(|s| s.params.is_empty() && s.inst.is_none() && s.generic.is_none() && !s.tuple),
+            Type::Enum(id) | Type::Tagged(id) => d.enums.get(*id).is_some_and(|e| e.params.is_empty() && e.inst.is_none() && e.generic.is_none()),
+            _ => false,
+        };
+        (self.programs_type(re) && plain(re)) || (self.programs_type(se) && (re.is_int() || matches!(re, Type::Bool | Type::F64 | Type::String)))
+    }
+
     fn scrutinee(&mut self, s: &hir::Expr, span: Span) -> (Option<View>, bool) {
         let bind_view = if self.movable(s) { None } else { Some(if matches!(self.place_access(s), Access::Write) { View::Mut } else { View::Const }) };
         let sty = &s.ty;
@@ -489,18 +517,52 @@ impl FnChecker<'_> {
             self.diags.push(Diag::error(span, msg).note(None, "Kl doesn't convert between `Option` and `Result`").help(help));
             return err_expr(span);
         }
-        // A `Result`'s error goes back unchanged: the same type.
+        // A `Result`'s error goes back unchanged when it is the same type;
+        // else (milestone I, plan §28.6, ID20) converted with `From`.
+        let mut convert: Option<usize> = None;
         if sb == Builtin::Result {
             let se = self.g.enums[sid].variants[1].fields[0].clone();
             let re = self.g.enums[rid].variants[1].fields[0].clone();
-            if se != re {
-                let msg = format!("`?` can't return this error: it is {}, but {what} returns {}, whose error is {}", self.show(&se), self.show(&ret), self.show(&re));
-                self.diags.push(
-                    Diag::error(span, msg)
-                        .note(None, "`?` returns the error as it is: Kl doesn't convert one error type to another")
-                        .help(format!("match the error and return an `Err` of {}: `let v = match x {{ Ok(v) => v, Err(e) => return Err(...) }};`", self.show(&re))),
-                );
-                return err_expr(span);
+            if se != re && !se.contains_error() && !re.contains_error() {
+                let os = self.g.os_module().is_some();
+                let from = self.g.traits.lang.from.filter(|&f| crate::gtraits::satisfies_inst(&re, &crate::types::TraitInst { trait_: f, args: vec![se.clone()], bindings: Vec::new() }, &self.g.defs(), os).is_ok());
+                match from {
+                    Some(f) => {
+                        convert = Some(self.g.traits.defs[f.0].methods[0].func);
+                        // The editor's `?` names the `from` it calls (the
+                        // tools review's T5).
+                        let q = Span { lo: span.hi.saturating_sub(1), hi: span.hi };
+                        crate::ide::use_(q, crate::ide::Def::Func(self.resolved_fn_args(f, 0, &re, std::slice::from_ref(&se))));
+                    }
+                    None => {
+                        let msg = format!("`?` can't return this error: it is {}, but {what} returns {}, whose error is {}", self.show(&se), self.show(&ret), self.show(&re));
+                        // The `From` help only where the program could
+                        // write that `impl` (the orphan rule: one of the
+                        // two is a struct or enum of the program's), and
+                        // not into a view (IB11).
+                        let header = format!("From<{}> for {}", self.show(&se), self.show(&re));
+                        // (The verification's MINOR 2: only an `impl` Kl
+                        // accepts; with a type parameter, the bound.)
+                        let d = self.g.defs();
+                        let generic = crate::types::has_param(&se, &d) || crate::types::has_param(&re, &d);
+                        let conv = if self.g.traits.lang.from.is_none() || crate::types::view_like(&re, &d) {
+                            String::new()
+                        } else if generic {
+                            format!(", or require it: `where {}: From<{}>`", self.show(&re), self.show(&se))
+                        } else if self.from_writable(&se, &re) {
+                            format!(", or implement `{header}`")
+                        } else {
+                            String::new()
+                        };
+                        let note = if self.g.traits.lang.from.is_none() {
+                            "`?` returns the error as it is: Kl doesn't convert one error type to another".to_string()
+                        } else {
+                            format!("`?` converts an error only with `From`, and there is no `{header}`")
+                        };
+                        self.diags.push(Diag::error(span, msg).note(None, note).help(format!("match the error and return an `Err` of {}: `let v = match x {{ Ok(v) => v, Err(e) => return Err(...) }};`{conv}", self.show(&re))));
+                        return err_expr(span);
+                    }
+                }
             }
         }
         let (bind_view, _) = self.scrutinee(&s, x.span);
@@ -523,7 +585,21 @@ impl FnChecker<'_> {
             Builtin::Result => {
                 let et = self.g.enums[sid].variants[1].fields[0].clone();
                 let e = self.declare_hidden("error$", et.clone(), false, span);
-                (hir::Pat::Variant(bad, vec![hir::Pat::Bind(e, hir::BindMode::Value)]), vec![hir::Expr { kind: H::Local(e), ty: et, span }])
+                let ev = hir::Expr { kind: H::Local(e), ty: et.clone(), span };
+                // `F.from(e)` (milestone I).
+                let back = match convert {
+                    Some(fid) => {
+                        let re = self.g.enums[rid].variants[1].fields[0].clone();
+                        let targs = vec![re.clone(), et];
+                        self.call_edges(fid, &targs, span);
+                        if let Some(f) = self.g.traits.lang.from {
+                            self.trait_edges(f, Some(0), &re, span);
+                        }
+                        hir::Expr { kind: H::Call(fid, targs, vec![ev]), ty: re, span }
+                    }
+                    None => ev,
+                };
+                (hir::Pat::Variant(bad, vec![hir::Pat::Bind(e, hir::BindMode::Value)]), vec![back])
             }
         };
         let back = hir::Expr { kind: H::Variant(rid, bad, back), ty: ret, span };

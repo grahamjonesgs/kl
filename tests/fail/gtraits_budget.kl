@@ -1,0 +1,42 @@
+// Milestone I (the core review's BLOCKER 1): growth through associated
+// types, which the expansive-cycle test can't see, in which each instance
+// makes two bigger ones, is stopped by monomorphization's budget of
+// recursion (400,000 cost units of instances made through cycles that
+// may grow; plan §28.19), at once, rather than after about 2^32 instances
+// by the depth backstop.
+
+trait Grow: Copy {
+    type A: Grow + Copy;
+    type B: Grow + Copy;
+    fn a(self: Self) -> Self.A;
+    fn b(self: Self) -> Self.B;
+}
+#[derive(Copy)]
+struct W<T> { x: T }
+#[derive(Copy)]
+struct V<T> { x: T }
+impl<T: Copy> Grow for W<T> {
+    type A = W<W<T>>;
+    type B = V<W<T>>;
+    fn a(self: Self) -> W<W<T>> { W { x: self } }
+    fn b(self: Self) -> V<W<T>> { V { x: self } }
+}
+impl<T: Copy> Grow for V<T> {
+    type A = W<V<T>>;
+    type B = V<V<T>>;
+    fn a(self: Self) -> W<V<T>> { W { x: self } }
+    fn b(self: Self) -> V<V<T>> { V { x: self } }
+}
+fn deep<G: Grow>(g: G, n: i64) -> i64 {
+    if n == 0 {
+        return 0;
+    }
+    deep(g.a(), n - 1) + deep(g.b(), n - 1) + 1
+}
+fn main() {
+    print(deep(W { x: 1 }, 3), "\n");
+}
+
+// error: gtraits_budget.kl:34:5: error: this call would make too many instances of recursion whose types change: more than 400000 cost units (here of `deep`)
+// error: note: klc makes at most 400000 cost units (expressions, plus 8 per instance) of instances that recursion makes
+// error: 1 error found

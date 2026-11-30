@@ -57,6 +57,14 @@ pub struct Program {
     /// `Globals::texts`): the drop warning's `drop(x);` fix looks at the
     /// lines it edits (milestone X).
     pub texts: Vec<(usize, String)>,
+    /// The associated constants' values, checked (milestone I), by their
+    /// index in `Traits::values`.
+    pub assoc_values: Vec<Option<Expr>>,
+    /// Per type parameter (milestone I, plan §28.19): the cycle of the
+    /// expansive-cycle test's graph it is in, if that may grow (a growing
+    /// or a projection edge in it); mono.rs's budget counts the instances
+    /// recursion through such a cycle makes.
+    pub may_grow: Vec<Option<usize>>,
 }
 
 /// A `test fn` (milestone P).
@@ -837,6 +845,11 @@ pub enum ExprKind {
     /// index) of a type holding a type parameter (milestone U): a constant
     /// only an instance knows (monomorphization makes it an `Int`).
     LayoutOf(crate::ast::LayoutOp, Type, Option<usize>),
+    /// An associated constant (milestone I, plan §28.8): the trait, its
+    /// `Self` and arguments, the constant's index. Monomorphization makes it
+    /// the value its `impl` (or the trait's default) gives, substituted;
+    /// none reaches lowering.
+    AssocConst(crate::types::TraitId, Vec<Type>, usize),
     /// A direct call of a top-level function, with its type arguments
     /// (milestone U; empty for a non-generic function).
     Call(FuncId, Vec<Type>, Vec<Expr>),

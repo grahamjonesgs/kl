@@ -230,7 +230,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
             let want = a.max(gl.align.unwrap_or(1));
             if want > m.ll.align(&gl.ty, &d) || gl.align.is_some() { format!(", align {want}") } else { String::new() }
         };
-        let _ = writeln!(m.globals, "@kl.g.{} = internal {kind} {ll} {v}{section}{al}{dbg}", gl.name);
+        let _ = writeln!(m.globals, "{} = internal {kind} {ll} {v}{section}{al}{dbg}", global_sym(&gl.name));
     }
     let baremetal = target == Target::KlausscpuNone;
     // What the build reaches (mono.rs, milestone U).
@@ -496,10 +496,16 @@ entry:
 
 ";
 
+/// A top-level variable's symbol, `@kl.g.NAME`; quoted for an inherent
+/// constant's key, `@"kl.g.Fixed::ONE"` (milestone I).
+fn global_sym(name: &str) -> String {
+    if name.contains("::") { format!("@\"kl.g.{name}\"") } else { format!("@kl.g.{name}") }
+}
+
 /// The address of a top-level variable: `@kl.g.NAME`, or a C global's
 /// symbol `@NAME` (milestone Q2).
 fn global_addr(gl: &hir::Global) -> String {
-    if gl.extern_ { format!("@{}", c_symbol(&gl.name)) } else { format!("@kl.g.{}", gl.name) }
+    if gl.extern_ { format!("@{}", c_symbol(&gl.name)) } else { global_sym(&gl.name) }
 }
 
 /// The checked build's runtime (runtime/klrt.c, KL_CHECKED).
@@ -3226,6 +3232,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         match &e.kind {
             H::Int(v) => Val::S(const_int(e.ty.int().map_or(64, IntTy::bits), *v)),
             H::LayoutOf(op, t, k) => unreachable!("monomorphization makes `{}` of {t:?} ({k:?}) a constant", op.name()),
+            H::AssocConst(t, ts, k) => unreachable!("monomorphization makes the constant {k} of {t:?} for {ts:?} its value"),
             H::Float(b) => Val::S(const_f64(*b)),
             H::Bool(b) => Val::S(b.to_string()),
             H::Str(bytes) => Val::M(self.m.str_value(bytes)),

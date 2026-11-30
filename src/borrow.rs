@@ -246,7 +246,7 @@ pub enum Ev {
     Write { place: Place, span: Span, what: WriteKind, defer: Option<Span> },
     /// `dst` = a new view of `place`. A `reserved` loan (a call's argument)
     /// acts as a read until the call (`Activate`).
-    Borrow { dst: Var, site: u32, place: Place, write: bool, span: Span, reserved: bool, defer: Option<Span> },
+    Borrow { dst: Var, site: u32, place: Place, write: bool, span: Span, reserved: bool, defer: Option<Span>, opaque: bool },
     /// `dst` = a view with the loans of all of `srcs`.
     Copy { dst: Var, srcs: Vec<Var> },
     /// `dst` = a view with no loans (a static str, a raw pointer made safe).
@@ -266,6 +266,12 @@ pub enum Ev {
     /// writable: two that view the same place, one of them writably, are
     /// an error (the callee takes its view parameters to be apart).
     Args(Vec<(Var, bool)>, Span),
+    /// `swap`'s two places (milestone I, the second verification's
+    /// BLOCKER 1): refused if they overlap and one is a view a call made
+    /// (`index_mut`'s, a method's): two writable views of one owner, as
+    /// Rust's E0499. (Two places of a variable written directly keep
+    /// main's rules.)
+    Apart(Var, Var, Span),
     /// The view in `Var` is returned.
     Ret(Var, Span),
     /// `take` left the zero value, which owns nothing, at the place this
@@ -936,7 +942,7 @@ impl<'a> Builder<'a> {
         if let Place::View(v, _) = place {
             self.set_base(dst, v);
         }
-        self.emit(Ev::Borrow { dst, site, place, write, span, reserved, defer });
+        self.emit(Ev::Borrow { dst, site, place, write, span, reserved, defer, opaque: false });
         dst
     }
 
@@ -1452,6 +1458,28 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Whether the place `x` is rooted at `*c.index_mut(i)` (milestone I:
+    /// a place written through a user index, through fields and built-in
+    /// elements of it; the verification's MINOR 1), in a template or an
+    /// instance.
+    fn index_mut_result(&self, x: &hir::Expr) -> bool {
+        let Some(t) = self.prog.traits.lang.index_mut else { return false };
+        let decl = self.prog.traits.defs[t.0].methods[0].func;
+        let mut x = strip(x);
+        loop {
+            match &x.kind {
+                H::Field(b, _) | H::Index(b, _) => x = strip(b),
+                // Through an owner in the element (`vn[0].bx.f`: the
+                // second verification's MINOR 3).
+                H::Deref(b) if matches!(b.ty, Type::Ptr(_, View::Own)) => x = strip(b),
+                _ => break,
+            }
+        }
+        let H::Deref(c) = &x.kind else { return false };
+        let H::Call(f, ..) = &strip(c).kind else { return false };
+        *f == decl || self.prog.funcs[*f].trait_decl == Some(decl) || self.prog.funcs[*f].inst.as_ref().is_some_and(|(g, _)| *g == decl || self.prog.funcs[*g].trait_decl == Some(decl))
+    }
+
     /// A call's argument of a view type: a borrow made in it is reserved
     /// until the call.
     fn arg_view(&mut self, e: &'a hir::Expr) -> Var {
@@ -1474,7 +1502,7 @@ impl<'a> Builder<'a> {
         let bad = match &p {
             Place::Path(path) => match path.root {
                 Root::Global(g) => Some((
-                    format!("cannot move this {what} out of the top-level variable `{}`", self.prog.globals[g].name),
+                    format!("cannot move this {what} out of the top-level variable `{}`", crate::names::shown(&self.prog.globals[g].name)),
                     "moves of a top-level variable can't be followed from function to function: `take(&x)` moves the value out and leaves the empty value (null, `[]`) behind, and `clone(x)` copies it".to_string(),
                 )),
                 _ if path.proj.contains(&Proj::Index) || through_index(e) => Some((
@@ -1574,11 +1602,16 @@ impl<'a> Builder<'a> {
         // evaluate the parts, and a view-typed result of theirs (a str
         // literal, null) views nothing: static.
         let _done: Option<()> = match &e.kind {
-            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::IrqDisable | H::RegRead(_) | H::LayoutOf(..) => None,
+            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::IrqDisable | H::RegRead(_) | H::LayoutOf(..) | H::AssocConst(..) => None,
             H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_) => unreachable!("places are handled above"),
             H::AddrOf(x) => {
                 let p = self.place(x);
                 let ty = if read_only { Type::Str } else { e.ty.clone() };
+                // What `index_mut` returns (milestone I, `c[i] op= v`'s
+                // receiver) is in use from the call: not reserved, so the
+                // value may not read `c` (Rust's two-phase borrows don't
+                // cover `IndexMut` either; the core review's MINOR 2).
+                let reserved = reserved && !self.index_mut_result(x);
                 return Some(self.borrow(p, &ty, e.span, reserved));
             }
             H::Slice(b, lo, hi, _) => {
@@ -1639,7 +1672,10 @@ impl<'a> Builder<'a> {
             }
             H::Retype(x) => {
                 if x.ty.is_owner() && is_view {
-                    // An implicit borrow of what the owner holds.
+                    // An implicit borrow of what the owner holds (not
+                    // reserved when the owner is reached through
+                    // `index_mut`: the second verification's MINOR 3).
+                    let reserved = reserved && !self.index_mut_result(x);
                     let p = self.place_or_temp(x).with(Proj::Deref);
                     let ty = if read_only { Type::Str } else { e.ty.clone() };
                     return Some(self.borrow(p, &ty, e.span, reserved));
@@ -2164,6 +2200,7 @@ impl<'a> Builder<'a> {
                 let vb = self.arg_view(b);
                 self.emit(Ev::Activate(va, e.span, false));
                 self.emit(Ev::Activate(vb, e.span, false));
+                self.emit(Ev::Apart(va, vb, e.span));
                 self.write(Place::View(va, Vec::new()), a.span, WriteKind::Swap);
                 self.write(Place::View(vb, Vec::new()), b.span, WriteKind::Swap);
                 self.emit(Ev::Use(va, e.span));
@@ -2399,18 +2436,30 @@ impl<'a> Builder<'a> {
             return None;
         }
         // The result is a view made through the view argument: a view of
-        // its own, so a write through the argument conflicts with it.
+        // its own, so a write through the argument conflicts with it. It
+        // points somewhere inside what the argument views, not at it, so
+        // its loan is opaque there: what is projected from its target
+        // isn't a part of the argument's path (milestone I, the second
+        // verification's BLOCKER 2; main took `vn.at(0).d` for `vn.b`).
+        let write = view_writes(ret, &self.prog.defs());
         if let [v] = from[..] {
             let site = self.site(span, 3);
             let defer = self.defer();
             let d = self.temp();
             self.set_base(d, v);
-            let write = view_writes(ret, &self.prog.defs());
-            self.emit(Ev::Borrow { dst: d, site, place: Place::View(v, Vec::new()), write, span, reserved: false, defer });
+            self.emit(Ev::Borrow { dst: d, site, place: Place::View(v, Vec::new()), write, span, reserved: false, defer, opaque: true });
             return Some(d);
         }
+        let mut each = Vec::new();
+        for v in from {
+            let site = self.site(span, 3);
+            let defer = self.defer();
+            let t = self.temp();
+            self.emit(Ev::Borrow { dst: t, site, place: Place::View(v, Vec::new()), write, span, reserved: false, defer, opaque: true });
+            each.push(t);
+        }
         let d = self.temp();
-        self.emit(Ev::Copy { dst: d, srcs: from });
+        self.emit(Ev::Copy { dst: d, srcs: each });
         Some(d)
     }
 
@@ -2741,7 +2790,7 @@ impl<'a> Builder<'a> {
                     if let Place::Untracked = place {
                         self.emit(Ev::Clear(lv));
                     } else {
-                        self.emit(Ev::Borrow { dst: lv, site, place, write, span, reserved: false, defer });
+                        self.emit(Ev::Borrow { dst: lv, site, place, write, span, reserved: false, defer, opaque: false });
                     }
                 }
                 // A str value: static.
@@ -3176,10 +3225,10 @@ fn in_one_loop(b: &hir::Block, x: Span, y: Span) -> bool {
 /// The type of a part of a value of type `t`.
 pub fn step_ty(t: &Type, p: Proj, prog: &Program) -> Type {
     match (t, p) {
-        (Type::Struct(id), Proj::Field(k)) => prog.structs[*id].fields[k as usize].1.clone(),
+        (Type::Struct(id), Proj::Field(k)) => prog.structs[*id].fields.get(k as usize).map_or(Type::Error, |f| f.1.clone()),
         (Type::Ptr(e, _), Proj::Deref) => (**e).clone(),
         (t, Proj::Deref | Proj::Index) => t.elem().unwrap_or(Type::Error),
-        (Type::Tagged(id), Proj::Payload(vi, k)) => prog.enums[*id].variants[vi as usize].fields[k as usize].clone(),
+        (Type::Tagged(id), Proj::Payload(vi, k)) => prog.enums[*id].variants.get(vi as usize).and_then(|v| v.fields.get(k as usize)).cloned().unwrap_or(Type::Error),
         (t, Proj::Union) => t.clone(),
         _ => Type::Error,
     }
@@ -3204,8 +3253,10 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
     while i < p.proj.len() {
         match p.proj[i] {
             Proj::Field(k) => {
-                if let Type::Struct(id) = ty {
-                    s = format!("{s}.{}", prog.structs[id].fields[k as usize].0);
+                if let Type::Struct(id) = ty
+                    && let Some(fd) = prog.structs[id].fields.get(k as usize)
+                {
+                    s = format!("{s}.{}", fd.0);
                 }
             }
             Proj::Deref => {
@@ -3218,8 +3269,10 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
             Proj::Index => s = format!("{s}[..]"),
             Proj::Union => {}
             Proj::Payload(vi, k) => {
-                if let Type::Tagged(eid) = ty {
-                    s = format!("{s}.{}.{k}", prog.enums[eid].variants[vi as usize].name);
+                if let Type::Tagged(eid) = ty
+                    && let Some(v) = prog.enums[eid].variants.get(vi as usize)
+                {
+                    s = format!("{s}.{}.{k}", v.name);
                 }
             }
         }

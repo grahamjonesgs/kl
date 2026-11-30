@@ -209,11 +209,11 @@ or `Err(Fault.Low)` is an error; bind the value and `match` it inside.
 `Result<T, E>` is for an operation that either gives a `T` or fails with an
 `E`. The error type is anything: a C-like enum (which `print` shows by
 name), a tagged union with details, a str, a String. `text.parse_int`
-(chapter 12) returns a `Result<i64, text.ParseError>`.
+(chapter 13) returns a `Result<i64, text.ParseError>`.
 
 `e?` takes the value out of an `Ok`, or returns the `Err` from the function
-at once. It needs a function returning a `Result` with the same error type
-(Kl converts no error into another), and on an `Option`, a function
+at once. It needs a function returning a `Result` with the same error type,
+or one that converts from it with `From` (chapter 12), and on an `Option`, a function
 returning an `Option` (`None` returns `None`). The function's deferred
 statements run on the way out, as for any `return`:
 
@@ -253,8 +253,10 @@ true 0 true
 `Result`'s methods are `is_ok`, `is_err`, `unwrap` (panics on an `Err`,
 saying so and printing the error: `called \`unwrap\` on an \`Err\` value:
 High`), `unwrap_err` (the error; panics on an `Ok`, printing its value),
-`expect` (its message, then `: ` and the error) and `unwrap_or`. When the error types differ, `?` is an error that says so;
-`match` the error and return one of the function's type:
+`expect` (its message, then `: ` and the error) and `unwrap_or`. When the error types differ and
+nothing converts one into the other, `?` is an error that says so; `match`
+the error and return one of the function's type (or, where one of the two
+types is yours, write the `From` that converts it, chapter 12):
 
 ```kl fail
 use text;
@@ -268,7 +270,7 @@ fn main() {}
 ```
 ```text error
 error: `?` can't return this error: it is text.ParseError, but `read` returns Result<i64, str>, whose error is str
-note: `?` returns the error as it is: Kl doesn't convert one error type to another
+note: `?` converts an error only with `From`, and there is no `From<text.ParseError> for str`
 ```
 
 ```kl
@@ -331,7 +333,7 @@ true 80
 ```
 
 `main` itself may return `Result<(), E>`: an `Err` is printed and the
-program exits with status 1 (chapter 13).
+program exits with status 1 (chapter 14).
 
 ## What they own, and what they view
 
@@ -418,7 +420,7 @@ dropped.
 
 `wait change REG within T ms` without an `else` block gives an `Option`:
 `Some(new value)`, or `None` when the time passes without a change
-(chapter 18). In a let-else, put the wait in parentheses, since an `else`
+(chapter 19). In a let-else, put the wait in parentheses, since an `else`
 right after it is the wait's own:
 
 ```kl fragment
@@ -434,8 +436,7 @@ let Some(v) = (wait change Board.switches within 500 ms) else {
   (chapter 10), but its variants are written with its name.
 - No `map`, `and_then` or `ok_or`: they take functions, which need closures.
   `match` and `if let` do it.
-- `?` converts no error type into another.
-- They can't cross to C (chapter 15): pass a value and a flag, or an error
+- They can't cross to C (chapter 16): pass a value and a flag, or an error
   code.
 - A top-level variable may start as `None` (or another variant without a
   value), not as `Some(x)`; it may not hold an `Option` of a view.

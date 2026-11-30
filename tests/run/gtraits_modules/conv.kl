@@ -1,0 +1,15 @@
+// A generic trait, and an `impl` in its own module (rule (a)).
+pub trait Scale<K> {
+    type Out;
+    fn scale(self, k: K) -> Self.Out;
+    fn tag(self) -> i64 {
+        7
+    }
+}
+
+impl Scale<i64> for i64 {
+    type Out = i64;
+    fn scale(self, k: i64) -> i64 {
+        *self * k
+    }
+}

@@ -355,8 +355,12 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
     let mut used_files: Vec<String> = vec!["index".into(), "builtins".into()];
     for (m, info) in mods.list.iter().enumerate().skip(first) {
         // The prelude (milestone W) has no page of its own (the built-ins
-        // page shows it); lib/cmp.kl has one when the program uses it.
-        if crate::modules::internal(&info.name) && !(info.name == crate::modules::CMP && mods.list.iter().any(|x| x.uses.iter().any(|(_, d, _)| *d == Some(m)) && !crate::modules::internal(&x.name))) {
+        // page shows it); lib/cmp.kl has one when the program uses it, and
+        // so (milestone I; the tools review's T1) have lib/ops.kl and
+        // lib/num.kl (`use ops;` in the program or one of its modules,
+        // klc's `fixed` among them; `--lib`'s program uses every library).
+        let paged = [crate::modules::CMP, "$ops", "$num"].contains(&info.name.as_str());
+        if crate::modules::internal(&info.name) && !(paged && mods.list.iter().any(|x| x.uses.iter().any(|(_, d, _)| *d == Some(m)) && !crate::modules::internal(&x.name))) {
             continue;
         }
         let info = &crate::modules::ModInfo { name: crate::modules::shown_key(&format!("{}.", info.name)).trim_end_matches('.').to_string(), ..info.clone() };
@@ -416,6 +420,9 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
             AstItem::Trait(t) if shown(t.public) => {
                 targets.insert(t.name.name.clone(), link(format!("trait.{}", bare(&t.name.name))).unwrap());
             }
+            // An inherent constant (milestone I, IB2: keyed `Type::NAME`):
+            // under its type, with its functions (the tools review's T8).
+            AstItem::Global(g) if shown(g.public) && g.owner.is_some() => {}
             AstItem::Global(g) if shown(g.public) => {
                 let k = if g.mutable || g.extern_.is_some() { "var" } else { "const" };
                 targets.insert(g.name.name.clone(), link(format!("{k}.{}", bare(&g.name.name))).unwrap());
@@ -429,7 +436,18 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
             _ => {}
         }
     }
-    // Methods, under their types (only those of documented types).
+    // Methods and inherent constants, under their types (only those of
+    // documented types).
+    for it in &module.items {
+        if let AstItem::Global(g) = it
+            && g.owner.is_some()
+            && shown(g.public)
+            && let Some((ty, name)) = g.name.name.rsplit_once("::")
+            && let Some(tl) = targets.get(ty).cloned()
+        {
+            targets.insert(g.name.name.clone(), Link { page: tl.page, anchor: format!("const.{}.{name}", bare(ty)) });
+        }
+    }
     for it in &module.items {
         if let AstItem::Fn(f) = it
             && let Some(md) = &f.method
@@ -481,14 +499,37 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let line = line_of(src, t.name.span);
                 let mut sig = kw_pieces(t.public, &["trait"]);
                 sig.push(piece(&name, "dev", None));
+                // Its parameters with their defaults (milestone I).
+                if !t.params.is_empty() {
+                    let ps: Vec<String> = t.params.iter().map(|tp| match &tp.default {
+                        Some(d) => format!("{} = {}", tp.name.name, crate::modules::shown_key(&crate::parser::type_text(d))),
+                        None => tp.name.name.clone(),
+                    }).collect();
+                    sig.push(piece(&format!("<{}>", ps.join(", ")), "", None));
+                }
                 if !t.supers.is_empty() {
-                    let ss: Vec<String> = t.supers.iter().map(|x| crate::modules::shown_key(&x.name).into_owned()).collect();
+                    let ss: Vec<String> = t.supers.iter().map(|x| crate::modules::shown_key(&crate::parser::bound_text(x)).into_owned()).collect();
                     sig.push(piece(&format!(": {}", ss.join(" + ")), "", None));
                 }
                 let mut members = Vec::new();
+                // Its associated types and constants first (milestone I).
+                // (Each as written, from `type` or `let` to its `;`.)
+                for a in &t.assoc {
+                    let ml = line_of(src, a.name.span);
+                    let text = crate::modules::shown_key(span_text(src, a.span)).into_owned();
+                    members.push(Member { name: a.name.name.clone(), id: format!("type.{name}.{}", a.name.name), sig: init_pieces(&text), doc: doc_above(&lines, ml), line: ml, at: None });
+                }
+                for c in &t.consts {
+                    let ml = line_of(src, c.name.span);
+                    let text = crate::modules::shown_key(span_text(src, c.span)).into_owned();
+                    members.push(Member { name: c.name.name.clone(), id: format!("const.{name}.{}", c.name.name), sig: init_pieces(&text), doc: doc_above(&lines, ml), line: ml, at: None });
+                }
                 for m in &t.methods {
                     let ml = line_of(src, m.span);
-                    let text = lines.get(ml.saturating_sub(1)).map(|l| l.trim().trim_end_matches('{').trim().to_string()).unwrap_or_default();
+                    // The declaration from its line to its body or `;` (it
+                    // may go on over lines), its `where` laid out as
+                    // rustfmt does (the verification's NIT 16).
+                    let text = decl_text(&lines, ml);
                     members.push(Member { name: m.name.clone(), id: format!("method.{name}.{}", m.name), sig: vec![piece(&text, "", None)], doc: doc_above(&lines, ml), line: ml, at: None });
                 }
                 // (Its implementations, in every module, come below.)
@@ -532,10 +573,14 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 // the block's header above its signature.
                 let md = f.method.as_ref().unwrap();
                 let mut sig = Vec::new();
-                if md.generics.iter().any(|g| !g.bounds.is_empty()) {
+                // (Milestone I: or a `where` clause, the verification's
+                // MINOR 3.)
+                if md.generics.iter().any(|g| !g.bounds.is_empty()) || !md.wheres.is_empty() {
                     sig.push(piece("impl", "kw", None));
                     sig.extend(set.generics_pieces(&md.generics));
-                    sig.push(piece(&format!(" {}<{}>\n", tyname, md.args.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")), "", None));
+                    sig.push(piece(&format!(" {}<{}>", tyname, md.args.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")), "", None));
+                    sig.extend(set.where_pieces(src, &md.wheres));
+                    sig.push(piece("\n", "", None));
                 }
                 sig.extend(set.fn_sig(src, f, name, Some(ty)));
                 let item = Item {
@@ -711,6 +756,44 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 };
                 set.pages[p].items.push(item);
             }
+            // An inherent constant (milestone I): with its type's
+            // functions, `pub let ONE: Fixed = ...;`.
+            AstItem::Global(g) if g.owner.is_some() => {
+                if !set.targets.contains_key(&g.name.name) {
+                    if !g.public {
+                        set.pages[p].hidden += 1;
+                    }
+                    continue;
+                }
+                let (ty, name) = g.name.name.rsplit_once("::").unwrap();
+                let tyname = bare(ty).to_string();
+                let line = line_of(src, g.name.span);
+                let mut sig = kw_pieces(g.public, &["let"]);
+                sig.push(piece(name, "", None));
+                if let Some(t) = &g.ty {
+                    sig.push(piece(": ", "", None));
+                    set.ty_pieces(src, t, Some(ty), &mut sig);
+                }
+                sig.push(piece(" = ", "", None));
+                sig.extend(init_pieces(span_text(src, g.init.span)));
+                sig.push(piece(";", "", None));
+                let item = Item {
+                    kind: Kind::Const,
+                    name: name.to_string(),
+                    full: full(&format!("{tyname}.{name}")),
+                    id: format!("const.{tyname}.{name}"),
+                    sig,
+                    doc: doc_above(&lines, line),
+                    line,
+                    public: g.public,
+                    members: Vec::new(),
+                    methods: Vec::new(),
+                    badges: vec!["inherent constant"],
+                    impls: Vec::new(),
+                    auto: Vec::new(),
+                };
+                methods.push((ty.to_string(), item));
+            }
             AstItem::Global(g) => {
                 if !shown(g.public) {
                     set.pages[p].hidden += 1;
@@ -773,30 +856,60 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
         match it {
             AstItem::Impl(i) => {
                 let Some(at) = set.pages.iter().position(|pg| pg.m == set.mods.at(i.span.lo)) else { continue };
+                let at = Some(at);
                 let line = line_of(src, i.span);
-                let tl = set.trait_link(&i.trait_.name, i.trait_.span.lo);
+                let tl = set.trait_link(&i.trait_.name.name, i.trait_.span.lo);
                 let mut sig = vec![piece("impl", "kw", None)];
                 sig.extend(set.generics_pieces(&i.generics));
                 sig.push(piece(" ", "", None));
-                sig.push(piece(&crate::modules::shown_key(&i.trait_.name), "type", tl.clone()));
+                set.bound_pieces(src, &i.trait_, &mut sig);
                 sig.push(piece(" ", "", None));
                 sig.push(piece("for", "kw", None));
                 sig.push(piece(" ", "", None));
                 set.ty_pieces(src, &i.head, None, &mut sig);
                 let text: String = sig.iter().map(|x| x.text.as_str()).collect();
+                sig.extend(set.where_pieces(src, &i.wheres));
+                // Its associated values (milestone I): `type Output = V;`,
+                // `let MIN: u8 = 0;`.
+                if !i.assoc.is_empty() || !i.consts.is_empty() {
+                    sig.push(piece(if i.wheres.is_empty() { " {\n" } else { "\n{\n" }, "", None));
+                    for (n, t) in &i.assoc {
+                        sig.push(piece("    ", "", None));
+                        sig.push(piece("type", "kw", None));
+                        sig.push(piece(&format!(" {} = ", n.name), "", None));
+                        set.ty_pieces(src, t, None, &mut sig);
+                        sig.push(piece(";\n", "", None));
+                    }
+                    for c in &i.consts {
+                        sig.push(piece("    ", "", None));
+                        sig.extend(init_pieces(span_text(src, c.span)));
+                        sig.push(piece("\n", "", None));
+                    }
+                    sig.push(piece("}", "", None));
+                }
                 if let Some(tl) = tl.filter(|l| l.page.is_some())
                     && let Some(tr) = set.entry_mut(&tl)
                 {
                     let id = format!("impl.{}.{}", tr.name, i.id);
-                    tr.members.push(Member { name: text.clone(), id, sig: sig.clone(), doc: Doc::default(), line, at: Some(at) });
+                    tr.members.push(Member { name: text.clone(), id, sig: sig.clone(), doc: Doc::default(), line, at });
                 }
-                // On the type's entry, if the trait is documented.
-                if set.trait_link(&i.trait_.name, i.trait_.span.lo).is_some()
-                    && let Some(ty) = set.type_entry(&i.head)
-                    && let Some(e) = set.entry_mut(&ty)
-                {
-                    let id = format!("trait-impl.{}.{}", e.name, i.id);
-                    e.impls.push(Member { name: text, id, sig, doc: Doc::default(), line, at: Some(at) });
+                // On the type's entry, whatever the trait (milestone I: an
+                // `ops` trait's too), and (the orphan rule's case (c)) on
+                // the entry of each documented type among the trait's
+                // arguments: `impl ops.Mul<Fixed> for i32` under `Fixed`.
+                let mut entries: Vec<Link> = set.type_entry(&i.head).into_iter().collect();
+                for a in &i.trait_.args {
+                    if let Some(l) = set.type_entry(a)
+                        && !entries.contains(&l)
+                    {
+                        entries.push(l);
+                    }
+                }
+                for ty in entries {
+                    if let Some(e) = set.entry_mut(&ty) {
+                        let id = format!("trait-impl.{}.{}", e.name, i.id);
+                        e.impls.push(Member { name: text.clone(), id, sig: sig.clone(), doc: Doc::default(), line, at });
+                    }
                 }
             }
             AstItem::Struct(_) | AstItem::Enum(_) => {
@@ -865,7 +978,81 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
             t.methods.push(item);
         }
     }
+    // A type's inherent constants before its functions (milestone I).
+    for page in &mut set.pages {
+        for it in &mut page.items {
+            it.methods.sort_by_key(|m| m.kind != Kind::Const);
+        }
+    }
     set
+}
+
+/// A trait method's declaration as written from line `ml` (1-based) to its
+/// body's `{` or its `;` (kept), white space collapsed, and a `where`
+/// clause laid out as rustfmt does: `where` on a line of its own, a
+/// predicate to a line.
+fn decl_text(lines: &[&str], ml: usize) -> String {
+    let mut text = String::new();
+    'outer: for l in lines.iter().skip(ml.saturating_sub(1)) {
+        let l = l.split("//").next().unwrap_or("");
+        for c in l.chars() {
+            match c {
+                '{' => break 'outer,
+                ';' => {
+                    text.push(';');
+                    break 'outer;
+                }
+                _ => text.push(c),
+            }
+        }
+        text.push(' ');
+    }
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    // ` where ` outside brackets.
+    let mut depth = 0i32;
+    let b = text.as_bytes();
+    let mut at = None;
+    for (i, &c) in b.iter().enumerate() {
+        match c {
+            b'<' | b'(' | b'[' => depth += 1,
+            b'>' if i > 0 && b[i - 1] == b'-' => {}
+            b'>' | b')' | b']' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 && text[i..].starts_with(" where ") {
+            at = Some(i);
+            break;
+        }
+    }
+    let Some(i) = at else { return text };
+    let (head, rest) = (&text[..i], &text[i + 7..]);
+    let (preds, semi) = match rest.strip_suffix(';') {
+        Some(r) => (r, ";"),
+        None => (rest, ""),
+    };
+    let mut parts: Vec<String> = Vec::new();
+    let (mut cur, mut d) = (String::new(), 0i32);
+    let mut prev = ' ';
+    for c in preds.chars() {
+        match c {
+            '<' | '(' | '[' => d += 1,
+            '>' if prev != '-' => d -= 1,
+            ')' | ']' => d -= 1,
+            ',' if d == 0 => {
+                parts.push(std::mem::take(&mut cur).trim().to_string());
+                prev = c;
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(c);
+        prev = c;
+    }
+    if !cur.trim().is_empty() {
+        parts.push(cur.trim().to_string());
+    }
+    let body: Vec<String> = parts.iter().map(|p| format!("    {p}")).collect();
+    format!("{head}\nwhere\n{}{semi}", body.join(",\n"))
 }
 
 /// The prelude's traits the struct or enum `key` has without an `impl` or
@@ -1140,8 +1327,8 @@ impl Set {
             out.push(piece(&gp.name.name, "type", None));
             for (j, b) in gp.bounds.iter().enumerate() {
                 out.push(piece(if j == 0 { ": " } else { " + " }, "", None));
-                let link = self.program_trait(&b.name, b.span.lo).or_else(|| builtin_link(&b.name));
-                out.push(piece(&crate::modules::shown_key(&b.name), "type", link));
+                let link = self.program_trait(&b.name.name, b.span.lo).or_else(|| builtin_link(&b.name.name));
+                out.push(piece(&crate::modules::shown_key(&crate::parser::bound_text(b)), "type", link));
             }
         }
         out.push(piece(">", "", None));
@@ -1221,6 +1408,11 @@ impl Set {
                 out.push(piece("dyn", "type", builtin_link("dyn")));
                 out.push(piece("]", "", None));
                 self.ty_pieces(src, el, self_ty, out);
+            }
+            // `<T as Trait>.Name` (milestone I): as written.
+            TypeExprKind::Qualified(..) => {
+                let written = span_text(src, t.span);
+                out.push(piece(if written.is_empty() { "_" } else { written }, "type", None));
             }
             TypeExprKind::Fn(ps, r) => {
                 out.push(piece("fn", "kw", builtin_link("fn(A) -> R")));
@@ -1340,6 +1532,57 @@ impl Set {
             out.push(piece(")", "", None));
         }
         out.extend(ret);
+        out.extend(self.where_pieces(src, &f.wheres));
+        out
+    }
+
+    /// A bound as pieces: the trait's name linked to its entry (the
+    /// program's or a library's page, or the built-ins page), then its
+    /// arguments and bindings, their types linked (milestone I).
+    fn bound_pieces(&self, src: &Source, b: &ast::BoundRef, out: &mut Vec<Piece>) {
+        let link = self.trait_link(&b.name.name, b.name.span.lo).or_else(|| builtin_link(&b.name.name));
+        out.push(piece(&crate::modules::shown_key(&b.name.name), "type", link));
+        if b.args.is_empty() && b.bindings.is_empty() {
+            return;
+        }
+        out.push(piece("<", "", None));
+        let mut first = true;
+        for a in &b.args {
+            if !std::mem::take(&mut first) {
+                out.push(piece(", ", "", None));
+            }
+            self.ty_pieces(src, a, None, out);
+        }
+        for (n, t) in &b.bindings {
+            if !std::mem::take(&mut first) {
+                out.push(piece(", ", "", None));
+            }
+            out.push(piece(&format!("{} = ", n.name), "", None));
+            self.ty_pieces(src, t, None, out);
+        }
+        out.push(piece(">", "", None));
+    }
+
+    /// A `where` clause (milestone I) as rustfmt lays it out: `where` on a
+    /// line of its own, a predicate to a line; nothing for none.
+    fn where_pieces(&self, src: &Source, wheres: &[ast::WherePred]) -> Vec<Piece> {
+        if wheres.is_empty() {
+            return Vec::new();
+        }
+        let mut out = vec![piece("\n", "", None), piece("where", "kw", None), piece("\n", "", None)];
+        for w in wheres {
+            out.push(piece("    ", "", None));
+            self.ty_pieces(src, &w.ty, None, &mut out);
+            for (j, b) in w.bounds.iter().enumerate() {
+                out.push(piece(if j == 0 { ": " } else { " + " }, "", None));
+                self.bound_pieces(src, b, &mut out);
+            }
+            out.push(piece(",\n", "", None));
+        }
+        // (No line break after the last.)
+        if let Some(last) = out.last_mut() {
+            last.text = ",".into();
+        }
         out
     }
 }

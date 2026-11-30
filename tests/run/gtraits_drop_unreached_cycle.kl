@@ -1,0 +1,24 @@
+// Milestone I (plan §28.19; the fifth verification of the core fixes,
+// MAJOR 2; main's syntax, from its generated corpus): `V<T>`'s `Drop`
+// drops a `V<W<T>>` (a real growing cycle), but only a `W<i64>` is ever
+// dropped, and `W`'s `Drop` drops no `V`: no instance of the cycle is
+// made, so this compiles with main's output and IR.
+
+#[allow(all_zero_drop)]
+struct W<T> { x: [dyn]T, live: bool }
+#[allow(all_zero_drop)]
+struct V<T> { x: [dyn]T, live: bool }
+struct P<A, B> { a: A, b: B, n: i64 }
+enum E<T> { Nothing, Some(T) }
+fn mk<U>() -> W<U> { W { x: [], live: false } }
+fn mk2<U>() -> U { mkk.<U>() }
+fn mkk<U>() -> U { mkk.<U>() }
+fn keep<U>(u: U) { forget(u); }
+fn mv<U>(u: U) { keep(u); }
+fn grab<U>(u: U) -> bool { forget(u); true }
+fn help<U>(k: i64) -> i64 { var n = 0; if k == 0 { return 0; } print(""); keep.<W<U>>(W { x: [], live: false }); n }
+impl<T> Drop for W<T> { fn drop(var self) { var n = 0; if self.live { n = n + help.<T>(0); let oa1: V<V<T>> = V { x: [], live: false }; let o1: Option<V<V<T>>> = Some(oa1); match o1 { Some(w) => forget(w), None => {} } let a2: W<T> = W { x: [], live: false }; mv.<W<T>>(a2); } n = n + 0; } }
+impl<T> Drop for V<T> { fn drop(var self) { var n = 0; if self.live { let pa0: V<W<T>> = V { x: [], live: false }; let p0: P<V<W<T>>, T> = P { a: pa0, b: mk2.<T>(), n: 1 }; forget(p0.b); mk.<T>(); let z2 = mk.<T>().live; } n = n + 0; } }
+fn main() { let m0: W<i64> = W { x: [], live: true }; print(1, "\n"); }
+
+// out: 1

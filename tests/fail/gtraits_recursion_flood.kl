@@ -1,0 +1,83 @@
+// Milestone I (plan §28.19; the third verification of the core fixes,
+// NIT 1): inside counted recursion, U's type-size backstop (32 levels,
+// 1024 characters) is fatal as the budget is: one error, and klc stops
+// (four branches of three-parameter wrappers gave 1024 errors, 2 MB).
+
+trait Grow: Copy {
+    type A: Grow + Copy;
+    type B: Grow + Copy;
+    type C: Grow + Copy;
+    type E: Grow + Copy;
+    fn a(self: Self) -> Self.A;
+    fn b(self: Self) -> Self.B;
+    fn c(self: Self) -> Self.C;
+    fn e(self: Self) -> Self.E;
+}
+#[derive(Copy)]
+struct E {}
+#[derive(Copy)]
+struct W<P, Q, R> { x: P, y: Q, z: R }
+#[derive(Copy)]
+struct V<P, Q, R> { x: P, y: Q, z: R }
+#[derive(Copy)]
+struct X<P, Q, R> { x: P, y: Q, z: R }
+#[derive(Copy)]
+struct Y<P, Q, R> { x: P, y: Q, z: R }
+impl Grow for E {
+    type A = W<E, E, E>;
+    type B = V<E, E, E>;
+    type C = X<E, E, E>;
+    type E = Y<E, E, E>;
+    fn a(self: Self) -> W<E, E, E> { W { x: self, y: self, z: self } }
+    fn b(self: Self) -> V<E, E, E> { V { x: self, y: self, z: self } }
+    fn c(self: Self) -> X<E, E, E> { X { x: self, y: self, z: self } }
+    fn e(self: Self) -> Y<E, E, E> { Y { x: self, y: self, z: self } }
+}
+impl<P: Grow, Q: Grow, R: Grow> Grow for W<P, Q, R> {
+    type A = W<W<P, Q, R>, W<P, Q, R>, W<P, Q, R>>;
+    type B = V<W<P, Q, R>, W<P, Q, R>, W<P, Q, R>>;
+    type C = X<W<P, Q, R>, W<P, Q, R>, W<P, Q, R>>;
+    type E = Y<W<P, Q, R>, W<P, Q, R>, W<P, Q, R>>;
+    fn a(self: Self) -> W<W<P, Q, R>, W<P, Q, R>, W<P, Q, R>> { W { x: self, y: self, z: self } }
+    fn b(self: Self) -> V<W<P, Q, R>, W<P, Q, R>, W<P, Q, R>> { V { x: self, y: self, z: self } }
+    fn c(self: Self) -> X<W<P, Q, R>, W<P, Q, R>, W<P, Q, R>> { X { x: self, y: self, z: self } }
+    fn e(self: Self) -> Y<W<P, Q, R>, W<P, Q, R>, W<P, Q, R>> { Y { x: self, y: self, z: self } }
+}
+impl<P: Grow, Q: Grow, R: Grow> Grow for V<P, Q, R> {
+    type A = W<V<P, Q, R>, V<P, Q, R>, V<P, Q, R>>;
+    type B = V<V<P, Q, R>, V<P, Q, R>, V<P, Q, R>>;
+    type C = X<V<P, Q, R>, V<P, Q, R>, V<P, Q, R>>;
+    type E = Y<V<P, Q, R>, V<P, Q, R>, V<P, Q, R>>;
+    fn a(self: Self) -> W<V<P, Q, R>, V<P, Q, R>, V<P, Q, R>> { W { x: self, y: self, z: self } }
+    fn b(self: Self) -> V<V<P, Q, R>, V<P, Q, R>, V<P, Q, R>> { V { x: self, y: self, z: self } }
+    fn c(self: Self) -> X<V<P, Q, R>, V<P, Q, R>, V<P, Q, R>> { X { x: self, y: self, z: self } }
+    fn e(self: Self) -> Y<V<P, Q, R>, V<P, Q, R>, V<P, Q, R>> { Y { x: self, y: self, z: self } }
+}
+impl<P: Grow, Q: Grow, R: Grow> Grow for X<P, Q, R> {
+    type A = W<X<P, Q, R>, X<P, Q, R>, X<P, Q, R>>;
+    type B = V<X<P, Q, R>, X<P, Q, R>, X<P, Q, R>>;
+    type C = X<X<P, Q, R>, X<P, Q, R>, X<P, Q, R>>;
+    type E = Y<X<P, Q, R>, X<P, Q, R>, X<P, Q, R>>;
+    fn a(self: Self) -> W<X<P, Q, R>, X<P, Q, R>, X<P, Q, R>> { W { x: self, y: self, z: self } }
+    fn b(self: Self) -> V<X<P, Q, R>, X<P, Q, R>, X<P, Q, R>> { V { x: self, y: self, z: self } }
+    fn c(self: Self) -> X<X<P, Q, R>, X<P, Q, R>, X<P, Q, R>> { X { x: self, y: self, z: self } }
+    fn e(self: Self) -> Y<X<P, Q, R>, X<P, Q, R>, X<P, Q, R>> { Y { x: self, y: self, z: self } }
+}
+impl<P: Grow, Q: Grow, R: Grow> Grow for Y<P, Q, R> {
+    type A = W<Y<P, Q, R>, Y<P, Q, R>, Y<P, Q, R>>;
+    type B = V<Y<P, Q, R>, Y<P, Q, R>, Y<P, Q, R>>;
+    type C = X<Y<P, Q, R>, Y<P, Q, R>, Y<P, Q, R>>;
+    type E = Y<Y<P, Q, R>, Y<P, Q, R>, Y<P, Q, R>>;
+    fn a(self: Self) -> W<Y<P, Q, R>, Y<P, Q, R>, Y<P, Q, R>> { W { x: self, y: self, z: self } }
+    fn b(self: Self) -> V<Y<P, Q, R>, Y<P, Q, R>, Y<P, Q, R>> { V { x: self, y: self, z: self } }
+    fn c(self: Self) -> X<Y<P, Q, R>, Y<P, Q, R>, Y<P, Q, R>> { X { x: self, y: self, z: self } }
+    fn e(self: Self) -> Y<Y<P, Q, R>, Y<P, Q, R>, Y<P, Q, R>> { Y { x: self, y: self, z: self } }
+}
+fn deep<G: Grow>(g: G, n: i64) -> i64 {
+    if n == 0 { return 0; }
+    deep(g.a(), n - 1) + deep(g.b(), n - 1) + deep(g.c(), n - 1) + deep(g.e(), n - 1)
+}
+fn main() { print(deep(E {}, 3), "\n"); }
+
+// error: with a type argument nested too deeply
+// error: 1 error found

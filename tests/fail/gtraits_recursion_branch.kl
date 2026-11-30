@@ -1,0 +1,39 @@
+// Milestone I (plan §28.3.8, §28.19): polymorphic recursion through a call
+// on a bare type parameter (`x.go(n)` reaching `W`'s and `V`'s `impl`s),
+// each instance making two bigger ones. The expansive-cycle test leaves
+// out the "every `impl`" edges (they over-approximate), so it is stopped
+// at monomorphization by the recursion budget, at once and with the
+// chain (main refuses it with D11's error through those edges: invariant
+// 1's listed kind). The depth backstop alone would stop it only after
+// about 2^32 instances.
+
+trait T: Copy {
+    fn go(self, n: i64) -> i64;
+}
+
+impl T for i64 {
+    fn go(self, n: i64) -> i64 { n }
+}
+
+#[derive(Copy)]
+struct W<X> { x: X }
+
+#[derive(Copy)]
+struct V<X> { x: X }
+
+fn f<X: T>(x: X, n: i64) -> i64 { x.go(n) }
+
+impl<X: T> T for W<X> {
+    fn go(self, n: i64) -> i64 { if n > 0 { f(W { x: *self }, n - 1) + f(V { x: *self }, n - 1) } else { 0 } }
+}
+
+impl<X: T> T for V<X> {
+    fn go(self, n: i64) -> i64 { if n > 0 { f(W { x: *self }, n - 1) + f(V { x: *self }, n - 1) } else { 0 } }
+}
+
+fn main() {
+    print(W { x: 1 }.go(3), "\n");
+}
+
+// error: gtraits_recursion_branch.kl:31:72: error: this call would make too many instances of recursion whose types change: more than 400000 cost units
+// error: 1 error found

@@ -4,7 +4,9 @@ A *trait* names what a type can do: a list of methods. `impl Shape for
 Square` says that a `Square` can, and a generic function with the bound
 `T: Shape` (chapter 10) can then call those methods on any `T` it is given.
 This is Rust's model, with Rust's names; the differences (no trait objects,
-no generic traits) are listed at the end.
+no blanket `impl`s) are listed at the end. Traits with parameters, associated
+types and constants, and `where` have sections of their own below, and
+chapter 12 builds the operators and conversions on them.
 
 The bounds of chapter 10, `Copy`, `PartialEq`, `Ord`, `Display` and the
 rest, were traits all along: they are the *prelude's* traits, which every
@@ -208,8 +210,8 @@ lack is reported as that bound's error, at the call: `` `i64` isn't
 `Shape`, which `Stack<i64>.nm` needs of `T` ``, not "has no method".
 
 Bounds join with `+` (`T: Shape + Display`). A bound on `Drop` is refused
-(every type can be given to `drop`, below), and there is no `where`: bounds
-go in the angle brackets, as in chapter 10.
+(every type can be given to `drop`, below). Bounds go in the angle brackets
+or in a `where` clause (chapter 10, and below).
 
 ### Supertraits
 
@@ -270,7 +272,7 @@ if there is none, on what a view or box of it points to:
 2. a field of a function type, called;
 3. a method of a trait the type implements, among the traits **the file
    sees**: the prelude's, those declared in the file, and those of the
-   modules it uses (`use shapes;`, chapter 12).
+   modules it uses (`use shapes;`, chapter 13).
 
 So a trait never changes what an existing call means: your own methods and
 fields come first. A trait's method written in an `impl` can't share a name
@@ -289,7 +291,9 @@ takes the box's trait method first. Write `Shape.area(&b)` for the box's.
 A trait can be implemented for an integer, a `String`, a `[dyn]T`, an
 `Option<T>`, a tuple, a `box` and the other built-in types, in the module
 that declares the trait (so a program can give its own traits to them, and
-no module can take `i64`'s `Display` away from another). A built-in type's
+no module can take `i64`'s `Display` away from another), or, for a generic
+trait, in the module of a type of yours among the trait's arguments
+(below). A built-in type's
 `self` is a `*const` view of it, so a method of `i64` reads `*self`:
 
 ```kl
@@ -365,6 +369,315 @@ for box T`; `impl Shape for box Node` is one instance of `box _`, which the
 rule above refuses. For `b: box Node`, `b.area()` calls the box's `impl`
 when there is one, and `(*b).area()` the node's. A view of a box (`p: *box
 Node`) calls the box's `impl` too.
+
+## Generic traits
+
+A trait takes type parameters after its name, as a struct does, and a type
+may implement it several times, once for each argument. The `impl`s are
+told apart by what they are asked for: the argument's type, the expected
+type or a bound.
+
+```kl
+trait Conv<T> {
+    fn conv(x: T) -> Self;
+}
+
+struct Fx { bits: i32 }
+
+impl Conv<i16> for Fx {
+    fn conv(x: i16) -> Fx {
+        Fx { bits: x as i32 * 10 }
+    }
+}
+
+impl Conv<bool> for Fx {
+    fn conv(x: bool) -> Fx {
+        Fx { bits: if x { 1 } else { 0 } }
+    }
+}
+
+/// A parameter with a default: `Combine` alone is `Combine<Self>`.
+trait Combine<Rhs = Self> {
+    fn combine(self: Self, r: Rhs) -> i32;
+}
+
+impl Combine for Fx {
+    fn combine(self: Self, r: Fx) -> i32 {
+        self.bits + r.bits
+    }
+}
+
+impl Combine<i32> for Fx {
+    fn combine(self: Self, r: i32) -> i32 {
+        self.bits * r
+    }
+}
+
+fn make<T, U: Conv<T>>(x: T) -> U {
+    U.conv(x)
+}
+
+fn main() {
+    let a = Fx.conv(3);
+    let b = Fx.conv(true);
+    let c: Fx = Conv.conv(5);
+    let d: Fx = Conv.<i16>.conv(7);
+    let e = <Fx as Conv<i16>>.conv(9);
+    let f: Fx = make.<i16, Fx>(4);
+    print(a.bits, " ", b.bits, " ", c.bits, " ", d.bits, " ", e.bits, " ", f.bits, "\n");
+    print(a.combine(b), " ", Fx { bits: 2 }.combine(21), "\n");
+}
+```
+```text output
+30 1 50 70 90 40
+31 42
+```
+
+- A trait's parameters take no bounds (`trait Foo<T: Copy>` is an error: the
+  function or `impl` that needs `T: Copy` says so, as for a struct), and a
+  default may name `Self` and the parameters before it. Defaults are on traits
+  only; a struct's `<T = i64>` stays an error.
+- `Conv.conv(5)` names the trait and lets the expected type give `Self` and
+  the argument `T`; `Conv.<i16>.conv(7)` writes the trait's arguments (all of
+  them); `<Fx as Conv<i16>>.conv(9)` is the *qualified form*, naming the
+  type and the trait: Rust's `<Fx as Conv<i16>>::conv`.
+- Two `impl`s that could both apply to one type are refused where the
+  second is written (`impl Conv<i64> for W<T>` and `impl Conv<T> for W<T>`
+  overlap at `W<i64>`).
+- No blanket `impl`s: `impl<T: A> B for T` is an error (it would apply to
+  types the module has never heard of). `Into` and `TryInto` are klc's rules
+  from `From` and `TryFrom` (chapter 12) and can't be written.
+
+## Associated types
+
+A trait may declare a type that each `impl` fills in, `type Name;`, with
+bounds of its own if the `impl`'s value must meet them. Other types name it
+as a *projection*: `Self.Unit` in the trait or its `impl`, `S.Unit` of a
+type parameter `S: Shape`, `Sq.Unit` of a concrete type through its `impl`
+(Rust's `<Sq as Shape>::Unit`). A bound may fix it, `S: Shape<Unit =
+i64>`.
+
+```kl
+use ops;
+
+trait Shape {
+    type Unit: Copy;
+    fn area(self) -> Self.Unit;
+}
+
+struct Sq { s: i64 }
+
+impl Shape for Sq {
+    type Unit = i64;
+    fn area(self) -> Self.Unit {
+        self.s * self.s
+    }
+}
+
+struct Tri { b: f64, h: f64 }
+
+impl Shape for Tri {
+    type Unit = f64;
+    fn area(self) -> f64 {
+        self.b * self.h / 2.0
+    }
+}
+
+fn area_of<S: Shape>(s: S) -> S.Unit {
+    s.area()
+}
+
+fn int_area<S: Shape<Unit = i64>>(s: S) -> i64 {
+    s.area() + 1
+}
+
+fn square_plus<T: ops.Add + ops.Mul<Output = T> + Copy>(x: T) -> <T as ops.Add>.Output {
+    x * x + x
+}
+
+fn main() {
+    print(area_of(Sq { s: 3 }), " ", area_of(Tri { b: 3.0, h: 4.0 }), " ", int_area(Sq { s: 2 }), "\n");
+    print(square_plus(3), " ", square_plus(1.5), "\n");
+}
+```
+```text output
+9 6 5
+12 3.75
+```
+
+- A projection is written `X.Name`, and a chain through each type's own
+  bounds works: `I.Item.Output` is the `Output` of what `I`'s `Item` is. The
+  qualified form `<T as ops.Add>.Output` is for when two bounds of `T` have
+  an `Output`, and klc asks you to say which ("`T.Output` could be `ops.Add`'s
+  or `ops.Mul`'s: say which"). After `as`, a name followed by `<` takes type
+  arguments, so write `(x as T.Item) < y`.
+- Every `impl` gives every associated type its value, inside its braces
+  (`type Unit = i64;`; in the header, `impl Shape<Unit = i64> for Sq`, is an
+  error). A trait gives no default (`type Item = u8;` in a trait is an
+  error), takes no parameters (no generic associated types), and the value
+  is a type that can be stored: no view, no `()`.
+- A projection may be written in a signature, a body, an `impl` or a `where`,
+  not in a struct's or enum's field (write the type there).
+
+## Associated constants
+
+A trait may declare a constant, in Kl's spelling of a constant, `let`
+(`const` is an error that says so). An `impl` gives its value, or the
+trait's default stands:
+
+```kl
+trait Bounded {
+    let MIN: Self;
+    let MAX: Self;
+    let BITS: u32 = 32;
+}
+
+impl Bounded for i64 {
+    let MIN: i64 = i64.MIN;
+    let MAX: i64 = i64.MAX;
+    let BITS: u32 = 64;
+}
+
+struct Level { n: i64 }
+
+impl Bounded for Level {
+    let MIN: Level = Level { n: 0 };
+    let MAX: Level = Level { n: Self.MIN.n + 9 };
+}
+
+impl Level {
+    pub let TOP: i64 = 9;
+}
+
+fn biggest<T: Bounded>() -> T {
+    T.MAX
+}
+
+fn bits<T: Bounded>() -> u32 {
+    T.BITS
+}
+
+fn main() {
+    print(biggest.<i64>(), " ", bits.<i64>(), " ", bits.<Level>(), " ", biggest.<Level>().n, "\n");
+    print(<Level as Bounded>.MIN.n, " ", Level.MAX.n, " ", Level.TOP, " ", <i64 as Bounded>.BITS, "\n");
+}
+```
+```text output
+9223372036854775807 64 32 9
+0 9 9 64
+```
+
+A constant is used as `T.MAX` on a type parameter, `Level.MAX` on a type
+(a constant of two traits is `<Level as Bounded>.MAX`), and on a built-in
+type's name the built-in items come first (`i64.MAX` is the number, whatever
+`Bounded` says: `<i64 as Bounded>.MAX` is the trait's). The value is a
+constant expression, as a top-level `let`'s: literals, other constants and
+arithmetic on numbers, but no call, so `let TWO: Fixed = Fixed.ONE +
+Fixed.ONE;` is refused (write its value). It is worked out when the
+program is compiled, so one that divides by zero is an error, at the
+`impl` or, when the value depends on the type (`10 / Self.N`), where it is
+used for a type that makes it divide by zero. A constant is never an array
+length (`[T.N]u8`): Kl has no const generics. Nor is a trait's constant
+at a type of yours (`<Level as Bounded>.BITS`) an array length or a
+top-level variable's value, as Rust's may be; an inherent constant
+(`Level.TOP`) is.
+
+An `impl Type { pub let NAME: T = ...; }` gives the type an *inherent*
+constant (as `Level.TOP`), which may not share a name with one of the type's
+functions or an enum's variants, and isn't allowed in a generic `impl`
+(`impl<T> Stack<T> { let N: ... }`).
+
+## `where`
+
+`where` follows a signature or an `impl`'s header, in Rust's layout, and
+can say what the angle brackets can't: a bound on a projection, or on a
+type that only holds a parameter.
+
+```kl
+use ops;
+
+trait Zero {
+    let ZERO: Self;
+}
+
+impl Zero for u64 {
+    let ZERO: u64 = 0;
+}
+
+trait Count {
+    type Item;
+    fn next(var self) -> Option<Self.Item>;
+}
+
+struct Down { n: u64 }
+
+impl Count for Down {
+    type Item = u64;
+    fn next(var self) -> Option<u64> {
+        if self.n == 0 {
+            return None;
+        }
+        self.n -= 1;
+        Some(self.n)
+    }
+}
+
+fn sum_all<I>(it: I) -> I.Item
+where
+    I: Count,
+    I.Item: Zero + ops.Add<Output = I.Item> + Copy,
+{
+    var i = it;
+    var s = I.Item.ZERO;
+    while let Some(x) = i.next() {
+        s = s + x;
+    }
+    s
+}
+
+struct W { v: i32 }
+
+impl ops.Mul<W> for i32 {
+    type Output = i32;
+    fn mul(self: Self, w: W) -> i32 {
+        self * w.v
+    }
+}
+
+fn twice_by<T>(k: i32, x: T) -> <i32 as ops.Mul<T>>.Output
+where
+    i32: ops.Mul<T>,
+{
+    k * x
+}
+
+fn main() {
+    print(sum_all(Down { n: 5 }), " ", twice_by(3, W { v: 7 }), "\n");
+}
+```
+```text output
+10 21
+```
+
+A predicate that mentions none of the item's parameters (`where i32: Copy`)
+is an error: it would be true or false for every use. There is no `where`
+on a trait or a struct (a trait's requirements are its supertraits and its
+associated types' bounds), and an `impl`'s method carries its trait's
+`where` exactly. Supertraits may take arguments and bindings (`trait Num:
+Copy + ops.Add<Output = Self>`).
+
+## Where an `impl` of a generic trait can be
+
+The orphan rule of the section below is extended to the trait's arguments:
+an `impl` may also be in the module of a local struct or enum that is one of
+the trait's *arguments*. So `impl ops.Mul<Money> for i64` is allowed in the
+module that declares `Money` (the trait is `ops`'s, the `Self` a built-in
+type), and `impl ops.Add<u8> for i64` is refused anywhere: no module of
+yours owns any part of it ("`impl ops.Add<u8> for i64` must be in the module
+of the trait, of the type, or of a type among the trait's arguments").
+Overlap is decided by unifying the `impl` headers, so two `impl`s that
+could apply to one type are an error where the later is written, and
+`impl From<Sq> for Sq` conflicts with klc's `impl<T> From<T> for T`.
 
 ## The prelude's traits
 
@@ -443,7 +756,7 @@ it is 21 C now
   (Rust's `self.inner.fmt(f)` is ambiguous here, since every type is both
   `Debug` and `Display`.)
 - `fmt` returns nothing: printing can't fail. There are no widths or
-  flags; `fmt.hex` and the like (chapter 12) give a String to write.
+  flags; `fmt.hex` and the like (chapter 13) give a String to write.
 - A `Formatter` is not a value. It can't be made, stored, compared or
   printed, only used behind the `*Formatter` that `fmt` is given: with
   `f.write` and `f.write_debug`, in a local copy of the view (`let g =
@@ -745,7 +1058,7 @@ drop(c: box Cell)`): a local, a parameter, the file's own items and
 found. A list (a type with one `box` of its own type) is dropped in a loop,
 however long. A tree is dropped by recursion, one frame for each level, so a
 very deep one (an unbalanced tree, nearly a chain) can overflow a small
-stack (chapter 17).
+stack (chapter 18).
 
 ## No trait objects
 
@@ -821,9 +1134,10 @@ Kl has no trait objects (`dyn Trait`): a function is compiled per type
 **Modules.** An `impl Trait for Type` must be in the module that declares
 the trait or the one that declares the type (a built-in type has no
 module, so for it, the trait's). Modules written apart can then be
-combined without two of them giving one type one trait. A trait's methods
+combined without two of them giving one type one trait. For a generic trait, a local struct or
+enum among its arguments counts too (above). A trait's methods
 are found only in files that see the trait: the file's own, and those of
-the modules it `use`s. Chapter 12 shows it.
+the modules it `use`s. Chapter 13 shows it.
 
 **Global owners.** An `impl` is code that may run wherever the program
 prints, compares or clones a value of its type: `print(p)` runs `p`'s
@@ -833,14 +1147,14 @@ no view of such a variable may be in use across it. The rule applies to
 the types that have a user `impl`; the same code on a type without one is
 accepted.
 
-**Handlers.** A handler can't use the heap (chapter 18), and that follows
+**Handlers.** A handler can't use the heap (chapter 19), and that follows
 the code a call may run: `print` of a type whose `Display` allocates is
 refused in an `every` handler, as is a trait method called through a
 `T: Shape` when the program has an `impl Shape` that frees, and `drop` of
 a `T` when the instance owns memory. An `impl` elsewhere in the program
 can thus make code that was fine before stop compiling. The error is
 where the heap is used, at the `format` or `free` inside the `impl`, with
-a note at the handler that reaches it (chapter 18); a generic `drop` is
+a note at the handler that reaches it (chapter 19); a generic `drop` is
 the exception, reported at the handler, with a note at the `drop`. `drop`
 counts as heap use only when the type owns memory: a type with only a
 `Drop` may be dropped in a handler, automatically, by hand or in generic code,
@@ -848,22 +1162,24 @@ and its `drop` body is checked as code the handler calls.
 
 ## Not there
 
-- **No `dyn Trait`, `impl Trait` in a type, generic traits** (`trait
-  From<T>`), **associated types or constants**, `where`, `unsafe trait`,
-  `?Sized`, or blanket `impl`s. Each has an error that says what to write
-  instead.
+- **No `dyn Trait`, `impl Trait` in a type, `unsafe trait`, `?Sized`, or
+  blanket `impl`s.** Each has an error that says what to write instead.
+  Also not there: associated types with defaults or parameters, and
+  bounds on a trait's parameters; an associated constant used as an array
+  length; inherent constants in a generic `impl`; `where` on a trait or
+  struct.
 - **No unwinding**: a panic exits without dropping what is alive, so no
   `drop` runs then (nor at `os.exit`). `--leak-check` reports it.
-- A trait method can't be `extern` or `export` (chapter 15); an `impl` for
+- A trait method can't be `extern` or `export` (chapter 16); an `impl` for
   a view, `()` or a function type isn't allowed.
 - An `impl` of a prelude trait for a built-in type isn't yours to write:
   the built-in ones are klc's. `impl Display for i64` is an error.
-- No `<T as Trait>::f`: when two traits give one type an associated
-  function of one name, `T.f()` is ambiguous; klc says so and suggests
-  naming the trait, `Trait.f()`, where the expected type says which `Self`
-  is meant (`let x: Square = Zero.zero();`).
+- When two traits give one type an associated function of one name,
+  `T.f()` is ambiguous; klc says so and suggests the qualified form,
+  `<T as Trait>.f()`, or `Trait.f()` where the expected type says which
+  `Self` is meant (`let x: Square = Zero.zero();`).
 
-The reference (chapter 20) has the grammar. `klc doc` has a section for
+The reference (chapter 21) has the grammar. `klc doc` has a section for
 each trait in your program, listing the `impl`s of every module, and
 the entry of each struct, union and enum lists its trait implementations
 (its derives and `impl`s, from any module) and, under "Automatic", the

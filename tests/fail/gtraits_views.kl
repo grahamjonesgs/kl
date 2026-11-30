@@ -1,0 +1,44 @@
+// Milestone I (plan §28.9): the one-input rule with projections and
+// `ops.Index`: a view of a projection has its own sources, and an index's
+// result is a loan of its base alone.
+use ops;
+
+trait It {
+    type Item;
+    fn next(var self) -> Option<Self.Item>;
+}
+
+// One source: `k` (a parameter's own projection isn't reached through
+// `it`, whose bounds return no view).
+fn keep<I: It>(it: *const I, k: *const I.Item) -> *const I.Item {
+    k
+}
+
+// Two views of `I.Item`: which one is returned isn't known.
+fn either<I: It>(a: *const I.Item, b: *const I.Item) -> *const I.Item {
+    a
+}
+
+// `T: ops.Index` reaches `T.Output`: two sources.
+fn pick<T: ops.Index<i64>>(t: *const T, u: *const T) -> *const T.Output {
+    t.index(0)
+}
+
+struct Grid { cells: [4]u8 }
+
+impl ops.Index<i64> for Grid {
+    type Output = u8;
+    fn index(self, i: i64) -> *const u8 {
+        &self.cells[i]
+    }
+}
+
+fn main() {
+    var g = Grid { cells: [1, 2, 3, 4] };
+    let p = &g[1];
+    g.cells[0] = 9;
+    print(*p, "\n");
+}
+
+// error: gtraits_views.kl:18:57: error: `either` returns a view (*const I.Item), but has 2 view parameters it could view (`a`, `b`): callers couldn't tell which one the result views
+// error: gtraits_views.kl:23:57: error: `pick` returns a view (*const T.Output), but has 2 view parameters it could view (`t`, `u`): callers couldn't tell which one the result views

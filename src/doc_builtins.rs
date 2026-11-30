@@ -2,7 +2,7 @@
 //! built-ins page, what a doc comment's code span (`print`,
 //! `Option.unwrap`) links to, and what the language server shows on hover,
 //! in completion and in signature help (`lsp`). The descriptions follow the guide's
-//! reference chapter (docs/guide/20-reference.md); each is Markdown, and
+//! reference chapter (docs/guide/21-reference.md); each is Markdown, and
 //! its ```kl blocks are doc tests (`klc test --doc --lib`).
 
 /// One built-in: a function, a method of `Option` or `Result`, an
@@ -36,19 +36,19 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "layout",
         "Memory layout",
-        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 16.",
+        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 17.",
     ),
     (
         "atomics",
         "Atomic operations",
-        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 18.",
+        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 19.",
     ),
     (
         "option",
         "Option",
         "`Option<T>` is a value that may be absent: `Some(x)` or `None`. The variants are written bare, and the type comes from where they are used. An `Option` of an owner is an owner, one of a view a view. The guide's chapter 9.",
     ),
-    ("result", "Result", "`Result<T, E>` is a value or an error: `Ok(x)` or `Err(e)`. `?` returns an error to the caller unchanged (no conversion). The guide's chapter 9."),
+    ("result", "Result", "`Result<T, E>` is a value or an error: `Ok(x)` or `Err(e)`. `?` returns an error to the caller: as it is when the function's error type is the same, else converted with `From` (`impl From<E1> for E2`; the guide's chapter 12). The guide's chapter 9."),
     (
         "strings",
         "Strings, slices and growable arrays",
@@ -675,7 +675,7 @@ fn main() {
         id: "type.raw",
         names: &["*raw T", "[]raw T", "raw"],
         sig: "*raw T   []raw T",
-        doc: "A raw pointer or slice: not tracked by the ownership checks, may be stored anywhere, followed only in `unsafe` code. For C's memory (the guide's chapter 15).",
+        doc: "A raw pointer or slice: not tracked by the ownership checks, may be stored anywhere, followed only in `unsafe` code. For C's memory (the guide's chapter 16).",
     },
     Builtin { group: "types", id: "type.fn", names: &["fn(A) -> R"], sig: "fn(A, B) -> R", doc: "A function value: a function's name, or `T.method`; may be `null`." },
     Builtin {
@@ -773,6 +773,10 @@ fn main() {
     Builtin { group: "bounds", id: "bound.Ord", names: &["Ord"], sig: "T: Ord", doc: "`PartialOrd`, and the order is total: no f64 (NaN isn't ordered against anything). Adds no operation; sorting asks for it. Implies `Eq` and `PartialOrd`.\n\nExamples: `i64`, `u8`, `bool`, `String`, `[4]u8` have it; `f64`, `[2]f64` don't." },
     Builtin { group: "bounds", id: "bound.Debug", names: &["Debug"], sig: "T: Debug", doc: "A `T` printed inside another value: `print(Some(x))`, a struct holding a `T`, `assert_eq`'s values, the `Err(e)` that `unwrap` prints. Every type has it (Kl prints any value).\n\nExamples: `i64`, `String`, `Option<String>`, `[dyn]i64` have it." },
     Builtin { group: "bounds", id: "bound.Display", names: &["Display"], sig: "T: Display", doc: "A `T` printed at the top: `print(x)`, `os.eprint(x)`, `format(x)`, `append(&s, x)` to a String. Every type has it (Kl prints any value; Rust's `Option` and structs have no `Display`).\n\nExamples: `i64`, `String`, `Option<i64>` have it." },
+    Builtin { group: "bounds", id: "bound.From", names: &["From"], sig: "impl From<S> for T { fn from(value: S) -> T { ... } }", doc: "A conversion that can't fail (milestone I): `T.from(x)`, and `x.into()` where a `T` is expected. Every type converts from itself; klc's number types convert from the narrower ones, Rust's lossless list (each is `x as T`):\n\n| From | Into (`T.from(x)`, `x.into()`) |\n|---|---|\n| `u8` | `u16`, `u32`, `u64`, `i16`, `i32`, `i64`, `f64` |\n| `u16` | `u32`, `u64`, `i32`, `i64`, `f64` |\n| `u32` | `u64`, `i64`, `f64` |\n| `u64` | |\n| `i8` | `i16`, `i32`, `i64`, `f64` |\n| `i16` | `i32`, `i64`, `f64` |\n| `i32` | `i64`, `f64` |\n| `i64` | |\n| `f64` | |\n| `bool` | `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`, `f64` |\n\n`TryFrom` is there between every two integer types. A program's type gives itself conversions with `impl From<S> for T`, and `?` converts an error with it.\n\nExamples: `i64.from(b)` for a `u8` `b`; `let x: f64 = n.into();` for an `i32` `n`." },
+    Builtin { group: "bounds", id: "bound.Into", names: &["Into"], sig: "S: Into<T>", doc: "`x.into()`: `T.from(x)`, the target from the type expected. klc gives every type `Into<T>` exactly when `T: From` of it, so a program implements `From`, never `Into` (an `impl Into` is refused, with the fix that turns it round). A bound `S: Into<i64>` accepts every type `i64` converts from." },
+    Builtin { group: "bounds", id: "bound.TryFrom", names: &["TryFrom"], sig: "impl TryFrom<S> for T { type Error = E; fn try_from(value: S) -> Result<T, E> { ... } }", doc: "A conversion that may fail (milestone I): `T.try_from(x)` is `Ok` when `x` fits, an `Err` when it doesn't. klc implements it between every two integer types (the same type included), with `num.TryFromIntError` as the error: `u8.try_from(300)` is an `Err`, `u8.try_from(200)` is `Ok(200)`." },
+    Builtin { group: "bounds", id: "bound.TryInto", names: &["TryInto"], sig: "S: TryInto<T>", doc: "`x.try_into()`: `T.try_from(x)`, as `Into` is `From`'s; its `Error` is `T`'s. `let b: u8 = n.try_into()?;` converts and returns the error." },
     Builtin { group: "bounds", id: "bound.Drop", names: &["Drop"], sig: "impl Drop for T { fn drop(var self) { ... } }", doc: "Cleanup that runs when a value is dropped, before what it owns is freed: for what Kl's ownership doesn't see (memory behind a raw pointer, C's memory, a count kept elsewhere). It runs at every drop: at the end of the value's scope (or a `return`, `break` or `continue` leaving it), when an assignment replaces the value, and at `drop(x)`. Never on a value whose bytes are all zero (what `take` and `alloc` leave), never at `free` (shallow) or `forget`. A type with a `Drop` is move-only (never `Copy`). Not a bound: every type can be given to `drop`." },
     Builtin { group: "bounds", id: "fn.drop", names: &["drop"], sig: "drop(x: T)", doc: "Moves `x` in and frees everything it owns, deep, now rather than where its scope ends (where an owner is dropped by itself): each part's `Drop` first (unless its bytes are all zero), then its fields, elements and payloads in order, a String's, `[dyn]` array's or box's memory freed; nothing through a view or a raw pointer. For every type; of one that owns nothing and has no `Drop`, a warning (it does nothing). A program's own `drop` (a function, an import, a local) hides it." },
     Builtin { group: "bounds", id: "fn.forget", names: &["forget"], sig: "forget(x: T)", doc: "Moves `x` in and does nothing with it (Rust's `mem::forget`): it is never dropped, so its `Drop` doesn't run and what it owns isn't freed. For memory something else still uses (a raw pointer kept by C or by a structure of raw pointers). Of a view or a raw pointer, an error; of a type that owns nothing and has no `Drop`, a warning (it does nothing). A program's own `forget` hides it." },
@@ -822,7 +826,7 @@ pub struct PreludeMethod {
 pub fn prelude_trait(name: &str) -> Option<(String, Vec<PreludeMethod>)> {
     let lines: Vec<&str> = crate::driver::PRELUDE_KL.lines().collect();
     let start = lines.iter().position(|l| {
-        l.strip_prefix("pub trait ").and_then(|r| r.strip_prefix(name)).is_some_and(|r| r.starts_with([' ', ':', '{']))
+        l.strip_prefix("pub trait ").and_then(|r| r.strip_prefix(name)).is_some_and(|r| r.starts_with([' ', ':', '{', '<']))
     })?;
     let head = lines[start].trim_end();
     if head.ends_with("{}") {
@@ -836,6 +840,10 @@ pub fn prelude_trait(name: &str) -> Option<(String, Vec<PreludeMethod>)> {
         let l = lines[k];
         if let Some(d) = l.trim_start().strip_prefix("///") {
             doc.push(d.strip_prefix(' ').unwrap_or(d));
+        } else if l.starts_with("    type ") || l.starts_with("    let ") {
+            // An associated type or constant (milestone I).
+            decl.push_str(&format!("{}\n", l.trim_end()));
+            doc.clear();
         } else if let Some(sig) = l.strip_prefix("    fn ") {
             let sig = format!("fn {sig}");
             let provided = sig.trim_end().ends_with('{');

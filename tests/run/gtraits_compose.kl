@@ -1,0 +1,57 @@
+// Milestone I (plan §28.3.8, the design review's B1): generic `impl`s of a
+// user trait with a provided body, composed (`Outer<I>` over `Wrap<I>`),
+// are finite and accepted; main's expansive-cycle test refused the review's
+// p6b.kl. The outputs are Rust's for the same program.
+
+trait Next {
+    fn next(var self) -> i64;
+    fn twice(self: Self) -> i64 {
+        var s = self;
+        let a = s.next();
+        a + s.next()
+    }
+    fn unused(self: Self) -> i64 {
+        var s = self;
+        let a = s.next();
+        a + s.next()
+    }
+}
+
+struct Count { n: i64 }
+
+impl Next for Count {
+    fn next(var self) -> i64 {
+        self.n += 1;
+        self.n
+    }
+}
+
+struct Wrap<I> { inner: I }
+
+impl<I: Next> Next for Wrap<I> {
+    fn next(var self) -> i64 {
+        self.inner.next() * 10
+    }
+}
+
+struct Outer<I> { inner: Wrap<I> }
+
+impl<I: Next> Next for Outer<I> {
+    fn next(var self) -> i64 {
+        self.inner.next() + 1
+    }
+}
+
+fn run<N: Next>(n: N) -> i64 {
+    var m = n;
+    m.next() + m.twice()
+}
+
+fn main() {
+    var o = Outer { inner: Wrap { inner: Count { n: 0 } } };
+    print(o.next(), " ", o.twice(), "\n");
+    print(run(Wrap { inner: Count { n: 5 } }), " ", run(Outer { inner: Wrap { inner: Outer { inner: Wrap { inner: Count { n: 0 } } } } }), "\n");
+}
+
+// out: 11 52
+// out: 210 633

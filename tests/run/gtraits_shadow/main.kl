@@ -1,0 +1,90 @@
+// Milestone I: programs written before I keep their meaning (plan
+// §28.3.9, invariants 10 and 15): a program's own `ops.kl` and `num.kl`
+// are the modules `use` names; items named `From`, `Iterator`, `Into` and
+// `Sum` are the program's; a program's trait with `next`, `count`, `sum`,
+// `take` on a range and `into`, `from`, `try_into` on `u8` is still the one
+// called (the design review's p1.kl and p7.kl).
+use num;
+use ops;
+
+struct Iterator { pos: i64 }
+enum From { A, B }
+
+trait Into {
+    fn go(self) -> i64;
+}
+
+impl Into for Iterator {
+    fn go(self) -> i64 {
+        self.pos
+    }
+}
+
+struct Sum { total: i64 }
+
+trait Step {
+    fn next(var self) -> i64;
+    fn count(self) -> i64;
+    fn sum(self) -> i64;
+    fn take(self: Self, n: i64) -> i64;
+}
+
+impl<T> Step for Range<T> {
+    fn next(var self) -> i64 {
+        42
+    }
+    fn count(self) -> i64 {
+        43
+    }
+    fn sum(self) -> i64 {
+        44
+    }
+    fn take(self: Self, n: i64) -> i64 {
+        n
+    }
+}
+
+trait Conv {
+    fn into(self: Self) -> i64;
+    fn from(x: i64) -> Self;
+    fn try_into(self: Self) -> i64;
+}
+
+impl Conv for u8 {
+    fn into(self: Self) -> i64 {
+        self as i64 * 100
+    }
+    fn from(x: i64) -> u8 {
+        x as u8
+    }
+    fn try_into(self: Self) -> i64 {
+        5
+    }
+}
+
+fn main() {
+    let it = Iterator { pos: 3 };
+    let s = Sum { total: 9 };
+    print(it.go(), " ", From.B == From.B, " ", s.total, "\n");
+    print(ops.twice(21), " ", num.half(9), "\n");
+    var r = 0..3;
+    print(r.next(), " ", r.count(), " ", r.sum(), " ", r.take(9), "\n");
+    let b: u8 = 7;
+    print(b.into(), " ", u8.from(300), " ", b.try_into(), "\n");
+    let x: i64 = Conv.into(b);
+    print(x, "\n");
+    for i in r.step_by(2) {
+        print(i);
+    }
+    print("\n");
+    let k: i32 = 5;
+    print(k * 2 + 1, " ", -k, " ", k << 2, "\n");
+}
+
+// out: 3 true 9
+// out: 42 4
+// out: 42 43 44 9
+// out: 700 44 5
+// out: 700
+// out: 02
+// out: 11 -5 20

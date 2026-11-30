@@ -19,6 +19,7 @@ mod doc_html;
 mod driver;
 mod drops;
 mod fmt;
+mod gtraits;
 mod gen_board;
 mod hir;
 mod hoist;

@@ -1,0 +1,126 @@
+// Milestone I (plan §28.19; the second verification of the core fixes,
+// BLOCKER 2; decided by Claude, for Graham to review: refused although
+// main accepts its form): a view a call returns (`index`/`index_mut`'s,
+// or a method's, `vn.at(0)`) points somewhere inside what the call was
+// given, so a field of it is a loan of all of `vn`, not of `vn` plus the
+// field's index (`vn.b`, a different field): growing `vn.a` while the
+// view is held is refused (it moved the elements, a use after free), and
+// naming such a path no longer crashes klc. Rust refuses all of these
+// (E0499, E0502).
+use ops;
+
+#[derive(Copy)]
+struct M { v: i64 }
+
+impl ops.AddAssign for M {
+    fn add_assign(var self, o: M) {
+        self.v += o.v;
+    }
+}
+
+impl M {
+    fn bump(var self, o: M) {
+        self.v += o.v;
+    }
+}
+
+struct N { v: i64, d: [dyn]i64, arr: [2]M, row: Row }
+
+struct Row { a: [dyn]M }
+
+impl ops.Index<i64> for Row {
+    type Output = M;
+    fn index(self, i: i64) -> *const M {
+        &self.a[i]
+    }
+}
+
+impl ops.IndexMut<i64> for Row {
+    fn index_mut(var self, i: i64) -> *M {
+        &self.a[i]
+    }
+}
+
+struct VN { a: [dyn]N, b: i64 }
+
+impl ops.Index<i64> for VN {
+    type Output = N;
+    fn index(self, i: i64) -> *const N {
+        &self.a[i]
+    }
+}
+
+impl ops.IndexMut<i64> for VN {
+    fn index_mut(var self, i: i64) -> *N {
+        &self.a[i]
+    }
+}
+
+impl VN {
+    fn at(var self, i: i64) -> *N {
+        &self.a[i]
+    }
+}
+
+fn peek(v: *const VN) -> M {
+    M { v: v.b }
+}
+
+fn mk() -> VN {
+    var vn = VN { a: [], b: 1 };
+    append(&vn.a, N { v: 1, d: [], arr: [M { v: 1 }, M { v: 2 }], row: Row { a: [] } });
+    append(&vn.a[0].row.a, M { v: 3 });
+    append(&vn.a[0].row.a, M { v: 4 });
+    vn
+}
+
+fn written() {
+    var vn = mk();
+    let p: *[dyn]i64 = &vn[0].d;
+    append(&vn.a, N { v: 2, d: [], arr: [M { v: 1 }, M { v: 2 }], row: Row { a: [] } });
+    append(p, 7);
+}
+
+fn read() {
+    var vn = mk();
+    let p = &vn[0].d;
+    append(&vn.a, N { v: 2, d: [], arr: [M { v: 1 }, M { v: 2 }], row: Row { a: [] } });
+    print(p.len, "\n");
+}
+
+fn method() {
+    var vn = mk();
+    let p: *[dyn]i64 = &vn.at(0).d;
+    append(&vn.a, N { v: 2, d: [], arr: [M { v: 1 }, M { v: 2 }], row: Row { a: [] } });
+    append(p, 7);
+}
+
+fn swapped() {
+    var vn = mk();
+    swap(&vn.at(0).d, &vn.at(0).d);
+}
+
+fn nested() {
+    var vn = mk();
+    vn[0].row[1] += peek(&vn);
+    vn[0].arr[1] += peek(&vn);
+    vn[0].row[1].bump(peek(&vn));
+}
+
+fn main() {
+    written();
+    read();
+    method();
+    swapped();
+    nested();
+}
+
+// error: gtraits_view_of_call.kl:80:5: error: cannot append to `vn.a` while a view of `vn` is in use
+// error: gtraits_view_of_call.kl:87:5: error: cannot append to `vn.a` while a read-only view of `vn` is in use
+// error: gtraits_view_of_call.kl:94:5: error: cannot append to `vn.a` while a view of `vn` is in use
+// error: gtraits_view_of_call.kl:100:5: error: `swap` gets two writable views of `vn`
+// error: gtraits_view_of_call.kl:105:26: error: cannot use `vn` while a writable view of `vn` is in use
+// error: gtraits_view_of_call.kl:106:26: error: cannot use `vn` while a writable view of `vn` is in use
+// error: gtraits_view_of_call.kl:107:28: error: cannot use `vn` while a writable view of `vn` is in use
+// error: 8 errors found
+// no-error: panicked

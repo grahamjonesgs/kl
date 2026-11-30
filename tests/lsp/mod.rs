@@ -337,6 +337,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     generics_review(s)?;
     traits(s)?;
     traits_review_c::traits_review_c(s)?;
+    gtraits(s)?;
     fixes_x(s)?;
     generics_instance(s)?;
 
@@ -1671,5 +1672,31 @@ fn quick_fixes(s: &mut Session) -> Result<(), String> {
     let (ml, _) = pos(&shapes, "fn mul", 0, 0);
     has("`pub` in a module that isn't open", &a.to_string(), &[r#""title":"make `mul` `pub`""#, &suri, r#""newText":"pub ""#, &range(ml, 0, ml, 0)])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&muri)));
+    Ok(())
+}
+
+/// Generic traits (milestone I, plan §28.10, tests/lsp/gtraits): hover on
+/// an operator of a program's type names the `impl`'s method, and go to
+/// definition reaches it; a call of a generic trait's function goes to the
+/// `impl` of its arguments; the outline names an `impl` with its
+/// arguments.
+fn gtraits(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/gtraits");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a generic-trait program", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(1600, "textDocument/hover", &at(&uri, pos(&text, "a + a", 0, 2)))?;
+    has("hover on a user operator", &h, &["add"])?;
+    let def = s.request(1601, "textDocument/definition", &at(&uri, pos(&text, "a + a", 0, 2)))?;
+    let (al, ac) = pos(&text, "fn add(self: Self", 0, 3);
+    has("definition of a user operator: the impl's method", &def, &[&format!(r#""start":{{"line":{al},"character":{ac}}}"#)])?;
+    let def = s.request(1602, "textDocument/definition", &at(&uri, pos(&text, "V.conv(true)", 0, 3)))?;
+    let (bl, bc) = pos(&text, "fn conv(x: bool)", 0, 3);
+    has("definition of a generic trait's call: the impl of its arguments", &def, &[&format!(r#""start":{{"line":{bl},"character":{bc}}}"#)])?;
+    let o = s.request(1603, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)))?;
+    has("the outline of generic traits", &o, &[r#""name":"Conv""#, r#""name":"impl Conv<i16> for V""#, r#""name":"impl ops.Add for V""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

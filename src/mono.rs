@@ -67,6 +67,40 @@ use crate::types::{Defs, Form, ParamId, Type};
 const MAX_DEPTH: usize = 32;
 const MAX_NAME: usize = 1024;
 
+/// The budget of recursion (milestone I, plan §28.19; the core review's
+/// BLOCKER 1 and its verifications): a backstop for chains of calls in
+/// which each instance makes bigger ones, which the expansive-cycle test
+/// doesn't judge (through a call on a bare parameter, an associated
+/// type). It counts only what recursion that may grow makes: an instance
+/// of a function with a parameter in a cycle of the test's graph with a
+/// growing or a projection edge (`Program::may_grow`), made by an instance
+/// of a function in the same cycle. A chain of instances may hold
+/// `MAX_RECURSION_DEPTH` instances of one function since it entered such a
+/// cycle (Rust's recursion limit, which counts per function). The cost of
+/// an instance that repeats a function of its chain there (and of what
+/// such instances make) is counted in cost units, its expressions plus
+/// `INSTANCE_COST`: all together may be `MAX_RECURSIVE_COST` (a size
+/// limit). One pass round a cycle is free, so a cycle of K functions each
+/// making two instances of the next costs up to 2^K uncounted instances
+/// before a function repeats (what its finite cut-off would cost; the
+/// fifth verification's MINOR 1, recorded). The first
+/// time either is passed, or a type argument passes `MAX_DEPTH` or
+/// `MAX_NAME` in counted recursion, monomorphization stops.
+///
+/// A program main accepts has such a cycle only where an automatic drop
+/// closes one (plan §28.19: its other edges are a subset of main's, which
+/// has no projections, and main's test accepted them); it is then counted
+/// only where a chain repeats a function round that cycle with other type
+/// arguments, and meets these limits only past 128 such instances of one
+/// function on a chain or 400,000 cost units: not provably never, so the
+/// plan says so.
+const MAX_RECURSION_DEPTH: usize = 128;
+const MAX_RECURSIVE_COST: usize = 400_000;
+/// What an instance costs the budget besides its expressions (cost
+/// units: 8 keeps the fifth verification's c7_120, a finite cycle of 120
+/// functions rustc compiles, and bounds a cycle of tiny functions).
+const INSTANCE_COST: usize = 8;
+
 /// Make the instances of the generic functions the program reaches from
 /// its roots (its tests too, so that every consumer of `check` gets the
 /// same diagnostics), each `(function, type arguments)` once, in the order
@@ -86,7 +120,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     let first = prog.funcs.len();
-    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new() };
+    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), rec: HashMap::new(), dense: HashMap::new(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false };
     // The top-level variables' values first (a function's name is a
     // constant, `let F: fn(i64, i64) -> i64 = max;`): their instances are
     // made by the variable (the review's M1).
@@ -96,6 +130,10 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         prog.globals[g].init = init;
     }
     while let Some(id) = m.todo.pop_front() {
+        // The recursion budget was passed: reported, nothing more is made.
+        if m.stopped {
+            break;
+        }
         let mut body = std::mem::replace(&mut prog.funcs[id].body, Block::new(Vec::new(), None, Type::Unit));
         m.calls_in(prog, &mut |f| walk_block_mut(&mut body, f), By::Func(id), diags);
         prog.funcs[id].body = body;
@@ -262,6 +300,20 @@ struct Mono {
     /// The functions made for built-in implementations used as values
     /// (milestone W): `PartialEq<i64>.eq`.
     builtins: HashMap<(FuncId, Vec<Type>), FuncId>,
+    /// The recursion budget: each counted instance's steps through a cycle
+    /// that may grow, the instances made under counted ones, the
+    /// expressions in all of them, each template's size, and whether the
+    /// budget was passed (monomorphization then stops).
+    /// Per instance in recursion that may grow: how many instances of each
+    /// function its chain holds since it entered the recursion (a
+    /// persistent map, shared with its parent's: O(1) per instance, the
+    /// fourth verification's MAJOR 2), the functions numbered densely.
+    rec: HashMap<FuncId, PMap>,
+    dense: HashMap<FuncId, u32>,
+    under: std::collections::HashSet<FuncId>,
+    cost: usize,
+    sizes: HashMap<FuncId, usize>,
+    stopped: bool,
 }
 
 /// What made an instance: a function's body or a top-level variable's
@@ -278,8 +330,10 @@ impl Mono {
     fn calls_in(&mut self, prog: &mut Program, walk: &mut dyn FnMut(&mut dyn FnMut(&mut Expr)), at: By, diags: &mut Diags) {
         let mut f = |e: &mut Expr, prog: &mut Program, diags: &mut Diags| {
             let span = e.span;
+            // An associated constant (milestone I): its value.
+            traits::resolve_assoc_const(prog, e, diags);
             // A trait's method (milestone W): resolved for its `Self`.
-            self.resolve_trait_call(prog, e, diags);
+            self.resolve_trait_call(prog, e, at, diags);
             match &mut e.kind {
                 H::Call(g, targs, _) | H::FuncRef(g, targs) if !targs.is_empty() => {
                     let ts = std::mem::take(targs);
@@ -302,14 +356,61 @@ impl Mono {
             return Some(id);
         }
         let d = Defs { structs: &prog.structs, enums: &prog.enums, params: &prog.params, traits: &prog.traits };
+        // The recursion budget: counted only in recursion that may grow.
+        if self.stopped {
+            return None;
+        }
+        let parent = match at {
+            By::Func(f) => Some(f),
+            By::Global(_) => None,
+        };
+        let cycles = |f: FuncId| -> Vec<usize> { prog.funcs[f].tparams.iter().filter_map(|p| prog.may_grow.get(*p).copied().flatten()).collect() };
+        let mine = cycles(g);
+        let through = !mine.is_empty() && parent.and_then(|f| prog.funcs[f].inst.as_ref().map(|(t, _)| *t)).is_some_and(|t| cycles(t).iter().any(|c| mine.contains(c)));
+        // How many instances of `g` the chain already holds in this
+        // recursion: Rust's recursion limit counts per function (the
+        // third verification's MINOR 1).
+        let next = self.dense.len() as u32;
+        let key = *self.dense.entry(g).or_insert(next) & 0xffff;
+        let base = if through { parent.and_then(|f| self.rec.get(&f)).cloned().unwrap_or_default() } else { PMap::default() };
+        let rec_depth = base.get(key);
+        // What the budget counts: an instance that repeats a function of
+        // its chain in such recursion, and what such instances make (the
+        // fourth verification's MINOR 1: one pass round a cycle, such as a
+        // generic `Drop` handing `self` to code that drops a value of its
+        // parameter, is not counted).
+        let under = (through && rec_depth >= 1) || parent.is_some_and(|f| self.under.contains(&f));
         for t in &targs {
             let name = crate::types::type_name(t, d, Form::Shown);
             if depth(t, &d) > MAX_DEPTH || name.len() > MAX_NAME {
                 let shown = if name.len() > 80 { format!("{}...", &name[..80]) } else { name };
                 diags.push(self.chain_from(prog, at, Diag::error(span, format!("this call would make an instance of `{}` with a type argument nested too deeply (`{shown}`)", prog.msg_name(g)))
                     .note(None, format!("type arguments may nest {MAX_DEPTH} levels deep and be {MAX_NAME} characters long: a chain of generic calls that makes each type bigger never ends"))));
+                // In counted recursion it is fatal, as the budget is (the
+                // third verification's NIT 1): reported once.
+                if under || through {
+                    self.stopped = true;
+                }
                 return None;
             }
+        }
+        if under {
+            // An instance's cost: its expressions, and a fixed part for
+            // what every instance holds (its signature, locals, symbol).
+            let size = *self.sizes.entry(g).or_insert_with(|| expr_count(&prog.funcs[g].body)) + INSTANCE_COST;
+            if rec_depth > MAX_RECURSION_DEPTH || self.cost + size > MAX_RECURSIVE_COST {
+                self.stopped = true;
+                let d = if rec_depth > MAX_RECURSION_DEPTH {
+                    Diag::error(span, format!("this call would make an instance of `{}` {MAX_RECURSION_DEPTH} calls of it deep in a recursion whose types change", prog.msg_name(g)))
+                        .note(None, format!("a function may be instantiated {MAX_RECURSION_DEPTH} calls of itself deep in recursion whose type arguments change (Rust's recursion limit): past that the recursion is taken to be endless, and klc stops"))
+                } else {
+                    Diag::error(span, format!("this call would make too many instances of recursion whose types change: more than {MAX_RECURSIVE_COST} cost units (here of `{}`)", prog.msg_name(g)))
+                        .note(None, format!("klc makes at most {MAX_RECURSIVE_COST} cost units (expressions, plus {INSTANCE_COST} per instance) of instances that recursion makes when its type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, an associated type, or an automatic drop); this size limit bounds its time and memory, and klc stops here"))
+                };
+                diags.push(self.chain_from(prog, at, d));
+                return None;
+            }
+            self.cost += size;
         }
         let mut f = prog.funcs[g].clone();
         let map: Vec<(ParamId, Type)> = f.tparams.iter().copied().zip(targs.iter().cloned()).collect();
@@ -344,6 +445,12 @@ impl Mono {
         prog.funcs.push(f);
         self.insts.insert((g, targs), id);
         self.made_by.insert(id, (at, span));
+        if !mine.is_empty() {
+            self.rec.insert(id, base.insert(key, rec_depth + 1));
+        }
+        if under {
+            self.under.insert(id);
+        }
         self.todo.push_back(id);
         for e in errors {
             let e = e.note(None, format!("in the instance `{shown}`"));
@@ -394,6 +501,13 @@ impl Mono {
             By::Global(_) => d,
         }
     }
+}
+
+/// The number of expressions in a body (the recursion budget's cost).
+fn expr_count(b: &Block) -> usize {
+    let mut n = 0;
+    crate::own::walk_block(b, &mut |_| n += 1, &mut |_| {});
+    n
 }
 
 /// How deeply type `t` nests.
@@ -449,7 +563,7 @@ fn instance_symbol(key: &str, k: usize, targs: &[Type], d: &Defs) -> String {
 /// are walked by the caller), and choose again the nodes a generic body
 /// left to the instance (`normalize`, plan §23.6): `==` and `<` of
 /// scalars, `size_of(T)` and its kin.
-fn subst_expr(e: &mut Expr, map: &[(ParamId, Type)], d: &Defs, errors: &mut Vec<Diag>) {
+pub(super) fn subst_expr(e: &mut Expr, map: &[(ParamId, Type)], d: &Defs, errors: &mut Vec<Diag>) {
     let generic = crate::types::has_param(&e.ty, d);
     e.ty = crate::types::subst(&e.ty, map, *d);
     // A value too large for any (1 TiB, D25), wherever one is made: a
@@ -488,6 +602,11 @@ fn subst_expr(e: &mut Expr, map: &[(ParamId, Type)], d: &Defs, errors: &mut Vec<
             }
         }
         H::LayoutOf(_, t, _) => *t = crate::types::subst(t, map, *d),
+        H::AssocConst(_, ts, _) => {
+            for t in ts.iter_mut() {
+                *t = crate::types::subst(t, map, *d);
+            }
+        }
         _ => {}
     }
     normalize(e, d, errors);
@@ -571,7 +690,7 @@ fn walk_stmt_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut Expr)) {
 /// Visit an expression's children, then the expression (mutably).
 pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
     match &mut e.kind {
-        H::Int(_) | H::Float(_) | H::LayoutOf(..) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::IrqDisable | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::RegRead(_) | H::Continue(..) => {}
+        H::Int(_) | H::Float(_) | H::LayoutOf(..) | H::AssocConst(..) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::IrqDisable | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::RegRead(_) | H::Continue(..) => {}
         H::IrqRestore(x)
         | H::WaitShared(x)
         | H::WaitPoll(x)
@@ -680,3 +799,46 @@ mod traits;
 #[cfg(test)]
 #[path = "generics_tests.rs"]
 mod tests;
+
+/// A persistent map from a small key (below 2^16; a larger one shares a
+/// slot with another, which only counts more) to a count: a 16-way
+/// trie, copied along one path on insert, so a child's map shares its
+/// parent's (the recursion budget's per-function counts, O(1) per
+/// instance).
+#[derive(Clone, Default)]
+struct PMap(Option<std::rc::Rc<PNode>>);
+
+#[derive(Clone, Default)]
+struct PNode {
+    kids: [Option<std::rc::Rc<PNode>>; 16],
+    val: usize,
+}
+
+impl PMap {
+    const LEVELS: u32 = 4;
+
+    fn get(&self, key: u32) -> usize {
+        let mut n = self.0.as_deref();
+        for l in (0..Self::LEVELS).rev() {
+            match n {
+                Some(x) => n = x.kids[((key >> (4 * l)) & 15) as usize].as_deref(),
+                None => return 0,
+            }
+        }
+        n.map_or(0, |x| x.val)
+    }
+
+    fn insert(&self, key: u32, val: usize) -> PMap {
+        fn go(n: Option<&PNode>, key: u32, level: u32, val: usize) -> std::rc::Rc<PNode> {
+            let mut node = n.cloned().unwrap_or_default();
+            if level == 0 {
+                node.val = val;
+            } else {
+                let k = ((key >> (4 * (level - 1))) & 15) as usize;
+                node.kids[k] = Some(go(node.kids[k].as_deref(), key, level - 1, val));
+            }
+            std::rc::Rc::new(node)
+        }
+        PMap(Some(go(self.0.as_deref(), key, Self::LEVELS, val)))
+    }
+}

@@ -1,0 +1,66 @@
+// Milestone I (plan §28.5.4, §28.5.5; the core review's MINOR 2): in
+// `c[i] op= v` with a user `...Assign`, `index_mut`'s writable view of `c`
+// is in use from its call, so `v` may not read `c`: refused as the same
+// calls written by hand are (`add_to(get_mut(&c, 0), peek(&c))`), and as
+// Rust refuses `v[0] += v[1]` on a `Vec` of a type with `AddAssign`. A
+// built-in array's element (`na[0] += na[1]`) and a plain place
+// (`n += n`) keep the two-phase reservation: accepted below.
+use ops;
+
+#[derive(Copy)]
+struct N { v: i64 }
+
+impl ops.AddAssign for N {
+    fn add_assign(var self, o: N) {
+        self.v += o.v;
+    }
+}
+
+struct VN { a: [dyn]N }
+
+impl ops.Index<i64> for VN {
+    type Output = N;
+    fn index(self, i: i64) -> *const N {
+        &self.a[i]
+    }
+}
+
+impl ops.IndexMut<i64> for VN {
+    fn index_mut(var self, i: i64) -> *N {
+        &self.a[i]
+    }
+}
+
+fn peek(v: *const VN) -> N {
+    N { v: v.a[0].v }
+}
+
+fn get_mut(v: *VN, i: i64) -> *N {
+    &v.a[i]
+}
+
+fn add_to(p: *N, o: N) {
+    p.v += o.v;
+}
+
+fn main() {
+    var arr: [dyn]N = [];
+    append(&arr, N { v: 1 });
+    append(&arr, N { v: 2 });
+    var vn = VN { a: arr };
+    vn[0] += peek(&vn);
+    vn[0] += vn[1];
+    add_to(get_mut(&vn, 0), peek(&vn));
+    var na: [dyn]N = [];
+    append(&na, N { v: 1 });
+    append(&na, N { v: 2 });
+    na[0] += na[1];
+    var n = N { v: 1 };
+    n += n;
+    print(vn.a[0].v, na[0].v, n.v, "\n");
+}
+
+// error: gtraits_index_assign_loans.kl:51:19: error: cannot use `vn` while a writable view of `vn` is in use
+// error: gtraits_index_assign_loans.kl:52:14: error: cannot use `vn` while a writable view of `vn` is in use
+// error: gtraits_index_assign_loans.kl:53:34: error: cannot use `vn` while a writable view of `vn` is in use
+// error: 3 errors found

@@ -1,0 +1,10 @@
+//! Numbers' library items (Rust's `std::num`).
+
+/// The error of a checked integer conversion (`u8.try_from(300)`).
+pub struct TryFromIntError {}
+
+impl Display for TryFromIntError {
+    fn fmt(self, f: *Formatter) {
+        f.write("out of range integral type conversion attempted");
+    }
+}

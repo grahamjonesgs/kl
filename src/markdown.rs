@@ -773,7 +773,8 @@ const KW: &[&str] = &[
 const CONSTS: &[&str] = &["true", "false", "null", "Some", "None", "Ok", "Err"];
 const TYPES: &[&str] = &[
     "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "dyn", "Option", "Result", // the bounds (milestone U)
-    "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "Formatter",
+    "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "Formatter", // milestone I
+    "From", "Into", "TryFrom", "TryInto",
 ];
 const BUILTINS: &[&str] = &["print", "eprint", "alloc", "free", "drop", "forget", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne"];
 const ATTRS: &[&str] = &["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit", "bits", "ms", "s"];
@@ -869,6 +870,39 @@ pub fn tokens(src: &str) -> Vec<(&'static str, &str)> {
                     src[i..].starts_with(|c: char| c.is_ascii_whitespace()) && next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && name != "in" && name != "as"
                 }
                 "derive" => before.trim_end().ends_with("#["),
+                // Milestone I (build-guide-html.py's rules): `where`
+                // before a predicate or at a line's end, `type` before an
+                // associated type's name.
+                "where" => {
+                    let rest = &src[i..];
+                    let line_end = rest.trim_start_matches([' ', '\t']);
+                    let next = rest.trim_start();
+                    let name: String = next.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                    let after = next[name.len()..].trim_start();
+                    // (Or a predicate on a type starting `<T as`, `[4]`,
+                    // `*const`: the verification's NIT 17.)
+                    let spaced = rest.starts_with(|c: char| c.is_ascii_whitespace());
+                    let qualified = next.strip_prefix('<').is_some_and(|q| {
+                        let q = q.trim_start();
+                        q.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && q.split('>').next().is_some_and(|inner| inner.contains(" as "))
+                    });
+                    let array = next.strip_prefix('[').is_some_and(|q| q.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(']'));
+                    // (`*T` is written without a space: `where * y` is a
+                    // product.)
+                    let pointer = next.strip_prefix('*').is_some_and(|q| {
+                        let q = q.strip_prefix("const ").or_else(|| q.strip_prefix("raw ")).map_or(q, str::trim_start);
+                        q.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                    });
+                    line_end.is_empty()
+                        || line_end.starts_with('\n')
+                        || (spaced && next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && name != "as" && name != "in" && after.starts_with([':', '<', '.']))
+                        || (spaced && (qualified || array || pointer))
+                }
+                "type" => {
+                    let next = src[i..].trim_start();
+                    let name: String = next.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                    src[i..].starts_with(|c: char| c.is_ascii_whitespace()) && next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && next[name.len()..].trim_start().starts_with([':', ';', '='])
+                }
                 _ => KW.contains(&w),
             };
             class = if word_kw {

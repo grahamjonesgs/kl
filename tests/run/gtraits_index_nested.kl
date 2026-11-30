@@ -1,0 +1,102 @@
+// Milestone I (plan §28.5.5, ID49; the core review's MINOR 1): a place
+// written through nested user indexes (`g[i][j] = v`, `+=`, `&g[i][j]`,
+// three deep, and a built-in index or field between them) calls
+// `index_mut` at every level, as Rust does in a mutable place context;
+// a read calls `index`. The output is Rust's for the same program.
+
+use ops;
+
+struct Row { a: [3]i64 }
+
+impl ops.Index<i64> for Row {
+    type Output = i64;
+    fn index(self, i: i64) -> *const i64 {
+        print("[Row.index(", i, ")]");
+        &self.a[i]
+    }
+}
+
+impl ops.IndexMut<i64> for Row {
+    fn index_mut(var self, i: i64) -> *i64 {
+        print("[Row.index_mut(", i, ")]");
+        &self.a[i]
+    }
+}
+
+struct Grid { r: [3]Row }
+
+impl ops.Index<i64> for Grid {
+    type Output = Row;
+    fn index(self, i: i64) -> *const Row {
+        print("[Grid.index(", i, ")]");
+        &self.r[i]
+    }
+}
+
+impl ops.IndexMut<i64> for Grid {
+    fn index_mut(var self, i: i64) -> *Row {
+        print("[Grid.index_mut(", i, ")]");
+        &self.r[i]
+    }
+}
+
+struct Cube { g: [2]Grid }
+
+impl ops.Index<i64> for Cube {
+    type Output = Grid;
+    fn index(self, i: i64) -> *const Grid {
+        print("[Cube.index(", i, ")]");
+        &self.g[i]
+    }
+}
+
+impl ops.IndexMut<i64> for Cube {
+    fn index_mut(var self, i: i64) -> *Grid {
+        print("[Cube.index_mut(", i, ")]");
+        &self.g[i]
+    }
+}
+
+fn bump(p: *i64) {
+    *p += 100;
+}
+
+fn set(g: *Grid, i: i64, j: i64, v: i64) {
+    g[i][j] = v;
+}
+
+fn main() {
+    var g = Grid { r: [Row { a: [0, 0, 0] }; 3] };
+    g[1][2] = 5;
+    print("\n");
+    g[2][0] += 7;
+    print("\n");
+    bump(&g[0][1]);
+    print("\n");
+    g[1].a[0] = 3;
+    print("\n");
+    set(&g, 2, 2, 9);
+    print("\n");
+    let (a, b, c0, d, e) = (g[1][2], g[2][0], g[0][1], g[1][0], g[2][2]);
+    print(" ", a, " ", b, " ", c0, " ", d, " ", e, "\n");
+    var c = Cube { g: [Grid { r: [Row { a: [0, 0, 0] }; 3] }; 2] };
+    c[1][2][0] = 42;
+    print("\n");
+    c[1][2][0] *= 2;
+    print("\n");
+    c[0].r[1][1] = 8;
+    print("\n");
+    let (x, y) = (c[1][2][0], c[0][1][1]);
+    print(" ", x, " ", y, "\n");
+}
+
+// out: [Grid.index_mut(1)][Row.index_mut(2)]
+// out: [Grid.index_mut(2)][Row.index_mut(0)]
+// out: [Grid.index_mut(0)][Row.index_mut(1)]
+// out: [Grid.index_mut(1)]
+// out: [Grid.index_mut(2)][Row.index_mut(2)]
+// out: [Grid.index(1)][Row.index(2)][Grid.index(2)][Row.index(0)][Grid.index(0)][Row.index(1)][Grid.index(1)][Row.index(0)][Grid.index(2)][Row.index(2)] 5 7 100 3 9
+// out: [Cube.index_mut(1)][Grid.index_mut(2)][Row.index_mut(0)]
+// out: [Cube.index_mut(1)][Grid.index_mut(2)][Row.index_mut(0)]
+// out: [Cube.index_mut(0)][Row.index_mut(1)]
+// out: [Cube.index(1)][Grid.index(2)][Row.index(0)][Cube.index(0)][Grid.index(1)][Row.index(1)] 84 8

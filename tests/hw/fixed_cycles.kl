@@ -1,0 +1,67 @@
+// Milestone I (plan §28.8, ID30): `Fixed` against klc's software `f64` on
+// bare metal: examples/fixed_vs_f64.kl's renderer, timed for each type with
+// `cpu.cycle()`. The output is booleans only, so it is fixed; the counts
+// themselves are in plan §28.18 (from a copy that prints them).
+use cpu;
+use fixed;
+use ops;
+
+/// A number type the renderer computes with.
+trait Real: Copy + PartialOrd + ops.Add<Output = Self> + ops.Sub<Output = Self> + ops.Mul<Output = Self> + ops.Div<Output = Self> + From<i16> {}
+
+impl Real for f64 {}
+
+impl Real for fixed.Fixed {}
+
+/// How many steps `z = z * z + c` takes to leave the circle of radius 2
+/// (at most `limit`).
+fn steps<T: Real>(cr: T, ci: T, limit: i64) -> i64 {
+    let four = T.from(4);
+    var zr = T.from(0);
+    var zi = T.from(0);
+    var n = 0;
+    while n < limit {
+        let rr = zr * zr;
+        let ii = zi * zi;
+        if four < rr + ii {
+            return n;
+        }
+        zi = T.from(2) * zr * zi + ci;
+        zr = rr - ii + cr;
+        n += 1;
+    }
+    limit
+}
+
+/// The picture, `w` by `h` cells over -2..1 by -1..1, a row a line.
+fn render<T: Real>(w: i16, h: i16) -> String {
+    var out = format("");
+    let shades = " .:-=+*#%@";
+    for y in 0..h {
+        for x in 0..w {
+            let cr = T.from(x) * T.from(3) / T.from(w) - T.from(2);
+            let ci = T.from(y) * T.from(2) / T.from(h) - T.from(1);
+            let n = steps(cr, ci, 30);
+            let k = if n >= 30 { 9 } else { n % 9 };
+            append(&out, shades[k..k + 1]);
+        }
+        append(&out, "\n");
+    }
+    out
+}
+
+fn main() {
+    let t0 = cpu.cycle();
+    let a = render.<f64>(48, 16);
+    let t1 = cpu.cycle();
+    let b = render.<fixed.Fixed>(48, 16);
+    let t2 = cpu.cycle();
+    let float_cycles = t1 - t0;
+    let fixed_cycles = t2 - t1;
+    print("same size: ", a.len == b.len, "\n");
+    print("Fixed is faster than f64: ", fixed_cycles < float_cycles, "\n");
+}
+
+// targets: baremetal
+// out: same size: true
+// out: Fixed is faster than f64: true

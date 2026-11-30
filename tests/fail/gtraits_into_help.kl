@@ -1,0 +1,25 @@
+// Milestone I (the core review's MINOR 3): a missing conversion bound is
+// shown with its arguments, `T: Into<U>` from the type wanted, so that the
+// help compiles (it said `T: Into` and dropped `U: From`'s `<T>`), and
+// another parameter's generic bound with its arguments; the help for a
+// conversion with no target names the bound's type, else `TYPE`.
+
+fn k<T, U>(x: T) -> U { x.into() }
+fn k2<T: Copy, U: Clone>(x: T) -> U where U: From<i64> { x.into() }
+fn k3<T, U>(x: T) -> U where U: From<T> { let y = x.into(); y }
+fn m<T, U: From<T>>(x: T, y: T) -> bool { x == y }
+fn lit() { let y = 5.into(); }
+fn main() {}
+
+// error: gtraits_into_help.kl:7:27: error: the method `into` needs `T: Into<U>`
+// error: help: add the bound: `T: Into<U>`
+// error: gtraits_into_help.kl:8:60: error: the method `into` needs `T: Into<U>`
+// error: `T` is declared here, with the bounds `Copy`
+// error: gtraits_into_help.kl:9:51: error: can't infer what `x.into()` converts to
+// error: help: give it a type (`let y: U = x.into();`) or call `U.from(x)`
+// error: gtraits_into_help.kl:10:43: error: `==` on two values of type `T` needs `T: PartialEq`
+// error: help: add the bound: `fn m<T: PartialEq, U: From<T>>`
+// error: gtraits_into_help.kl:11:20: error: can't infer what `5.into()` converts to
+// error: help: give it a type (`let y: TYPE = 5.into();`) or call `TYPE.from(5)`
+// error: 5 errors found
+// no-error: `T: Into`

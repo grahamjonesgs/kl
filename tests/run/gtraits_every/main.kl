@@ -1,0 +1,31 @@
+// Milestone I (plan §28.9, the review's M2): calls of I's traits in a
+// handler are decided per instance: `sum3` at `i64` in an `every` is
+// accepted although another module's `impl ops.Add` allocates.
+use big;
+use ops;
+
+shared var total: i64 = 0;
+
+fn sum3<T: ops.Add<Output = T> + Copy>(a: T, b: T, c: T) -> T {
+    a + b + c
+}
+
+struct P { x: i64 }
+
+impl ops.Add for P {
+    type Output = P;
+    fn add(self: Self, o: P) -> P {
+        P { x: self.x + o.x }
+    }
+}
+
+every 10 ms {
+    total = sum3(total, 1, 2) + sum3(P { x: 1 }, P { x: 2 }, P { x: 3 }).x;
+}
+
+fn main() {
+    wait until total > 20;
+    print(total > 20, "\n");
+}
+
+// out: true

@@ -177,6 +177,22 @@
           }
         },
         {
+          "comment": "where before a predicate (`where T: Copy`, after a signature or an impl header, or on a line of its own) or at a line's end (milestone I): a word only there, not a variable's `where += 1`, `where[0]`, `where.x`, `for where in`",
+          "match": "(?<![.\\w])(where)\\b(?=\\s*$|\\s+(?!(?:as|in)\\b)[A-Za-z_]\\w*\\s*[:<.]|\\s+<\\s*[A-Za-z_][^>]*\\sas\\s|\\s+\\[\\d*\\]|\\s+\\*(?:(?:const|raw)\\s+)?[A-Za-z_])",
+          "captures": {
+            "1": { "name": "keyword.other.where.kl" }
+          }
+        },
+        {
+          "comment": "type Item; and type Item = u64; in a trait or an impl (milestone I): type is a word only at the start of an item, before a name and `;`, `:` or `=`; let there is a keyword already",
+          "match": "^\\s*(?:(pub)\\s+)?(type)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*[:;=])",
+          "captures": {
+            "1": { "name": "storage.modifier.kl" },
+            "2": { "name": "storage.type.associated.kl" },
+            "3": { "name": "entity.name.type.kl" }
+          }
+        },
+        {
           "comment": "self, a method's receiver, and Self, the type of its impl block",
           "name": "variable.language.self.kl",
           "match": "\\bself\\b"
@@ -347,6 +363,11 @@
           "comment": "the bounds of type parameters (milestone U), as types",
           "name": "support.type.kl",
           "match": "\\b(?:Copy|Clone|PartialEq|Eq|PartialOrd|Ord|Debug|Display|Drop|Formatter)\\b"
+        },
+        {
+          "comment": "the conversion traits of the prelude (milestone I), as types",
+          "name": "support.type.kl",
+          "match": "\\b(?:From|Into|TryFrom|TryInto)\\b"
         }
       ]
     },

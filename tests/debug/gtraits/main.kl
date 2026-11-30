@@ -1,0 +1,41 @@
+// Milestone I (plan §28.10): lldb on generic traits' code: a user
+// operator by its name, `ops.Add<V2<i64>,V2<i64>>.add`, a breakpoint in a
+// generic trait's provided body hit by two instances, and a `Fixed`
+// shown with its decimal value.
+use fixed;
+use ops;
+
+struct V2<T> { x: T, y: T }
+
+impl<T: ops.Add<Output = T>> ops.Add for V2<T> {
+    type Output = V2<T>;
+    fn add(self: Self, o: V2<T>) -> V2<T> {
+        V2 { x: self.x + o.x, y: self.y + o.y }
+    }
+}
+
+trait Scale<K> {
+    fn scale(self, k: K) -> i64;
+    fn tag(self) -> i64 {
+        7 // provided body
+    }
+}
+
+impl Scale<i64> for i64 {
+    fn scale(self, k: i64) -> i64 {
+        *self * k
+    }
+}
+
+impl Scale<bool> for i64 {
+    fn scale(self, k: bool) -> i64 {
+        if k { *self } else { 0 }
+    }
+}
+
+fn main() {
+    let v = V2 { x: 1, y: 2 } + V2 { x: 10, y: 20 };
+    let f = fixed.Fixed.from(3) / 2;
+    let n: i64 = 4;
+    print(v.x, " ", f, " ", Scale.<i64>.tag(&n), " ", Scale.<bool>.tag(&n), "\n"); // stop
+}

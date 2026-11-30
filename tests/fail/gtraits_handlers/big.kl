@@ -1,0 +1,13 @@
+use ops;
+
+pub struct Big { digits: [dyn]u8 }
+
+impl ops.Add for Big {
+    type Output = Big;
+    fn add(self: Self, o: Big) -> Big {
+        var d = self.digits;
+        append(&d, o.digits.len as u8);
+        free(o.digits);
+        Big { digits: d }
+    }
+}

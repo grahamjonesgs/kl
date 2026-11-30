@@ -1,0 +1,35 @@
+// Milestone I (plan §28.10): the language server on generic traits.
+use ops;
+
+/// A conversion of mine.
+trait Conv<T> {
+    fn conv(x: T) -> Self;
+}
+
+struct V { x: i64 }
+
+impl ops.Add for V {
+    type Output = V;
+    fn add(self: Self, o: V) -> V {
+        V { x: self.x + o.x }
+    }
+}
+
+impl Conv<i16> for V {
+    fn conv(x: i16) -> V {
+        V { x: x as i64 }
+    }
+}
+
+impl Conv<bool> for V {
+    fn conv(x: bool) -> V {
+        V { x: 1 }
+    }
+}
+
+fn main() {
+    let a = V { x: 1 };
+    let b = a + a;
+    let c = V.conv(true);
+    print(b.x, c.x, "\n");
+}

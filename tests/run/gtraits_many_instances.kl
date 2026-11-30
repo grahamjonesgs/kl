@@ -1,0 +1,68 @@
+// Milestone I (plan §28.19; the verification of the core fixes, MAJOR 2):
+// monomorphization's budget never refuses a program main accepts. Here
+// 1024 instances of `g10` (acyclic fan-out) and 2048 of `h` (each
+// recursing with its type arguments swapped, a cycle that can't grow),
+// which main compiles, compile to main's IR; no budget counts them.
+
+#[derive(Copy)]
+struct W<X> { x: X }
+
+#[derive(Copy)]
+struct V<X> { x: X }
+
+fn g0<T: Copy>(t: T) -> i64 {
+    g1(W { x: t }) + g1(V { x: t })
+}
+
+fn g1<T: Copy>(t: T) -> i64 {
+    g2(W { x: t }) + g2(V { x: t })
+}
+
+fn g2<T: Copy>(t: T) -> i64 {
+    g3(W { x: t }) + g3(V { x: t })
+}
+
+fn g3<T: Copy>(t: T) -> i64 {
+    g4(W { x: t }) + g4(V { x: t })
+}
+
+fn g4<T: Copy>(t: T) -> i64 {
+    g5(W { x: t }) + g5(V { x: t })
+}
+
+fn g5<T: Copy>(t: T) -> i64 {
+    g6(W { x: t }) + g6(V { x: t })
+}
+
+fn g6<T: Copy>(t: T) -> i64 {
+    g7(W { x: t }) + g7(V { x: t })
+}
+
+fn g7<T: Copy>(t: T) -> i64 {
+    g8(W { x: t }) + g8(V { x: t })
+}
+
+fn g8<T: Copy>(t: T) -> i64 {
+    g9(W { x: t }) + g9(V { x: t })
+}
+
+fn g9<T: Copy>(t: T) -> i64 {
+    g10(W { x: t }) + g10(V { x: t })
+}
+
+fn g10<T: Copy>(t: T) -> i64 {
+    h(t, 0, 1)
+}
+
+fn h<A: Copy, B: Copy>(a: A, b: B, n: i64) -> i64 {
+    if n == 0 {
+        return 1;
+    }
+    h(b, a, n - 1)
+}
+
+fn main() {
+    print(g0(1), "\n");
+}
+
+// out: 1024

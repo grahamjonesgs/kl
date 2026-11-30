@@ -17,7 +17,7 @@ no npm, no build step.
   `cargo build` is noticed too (the output channel says which was chosen).
 - **Formatting** (0.4.0): Format Document, Format Selection and
   `editor.formatOnSave` run `klc fmt` through the language server (Kl's
-  one layout: the guide's chapter 21). A file with syntax errors isn't
+  one layout: the guide's chapter 22). A file with syntax errors isn't
   formatted; edits computed for an older version of the file are dropped.
 - **Rename, signature help and quick fixes** (0.5.0): F2 renames what the
   name refers to in every file of the program (files not open included);
@@ -26,7 +26,7 @@ no npm, no build step.
   changes was edited while klc worked. Signature help appears on `(` and `,`. The light bulb
   (Ctrl+.) offers the checker's mechanical fixes: `unsafe { }` around a
   call, `let` to `var`, a misspelled name, `use m;`, `pub` in a module, and
-  more (the guide's chapter 21).
+  more (the guide's chapter 22).
 - **f64** (0.5.4): `f64` and float literals (`1.5`, `2.5e-3`) are
   highlighted; completion after `x.` on an f64 lists its methods, after
   `f64.` its constants; the debugger shows an f64 as Kl prints it inside a
@@ -72,12 +72,26 @@ no npm, no build step.
   methods after `x.`, `Shape.` and `T.`, traits after `impl ` and in
   `#[derive(`, and an `impl`'s missing methods, renames a trait's method
   in the trait, every `impl` and every call, and lists traits and
-  `impl`s in the outline (the guide's chapter 21).
+  `impl`s in the outline (the guide's chapter 22).
 - **Automatic drop** (0.8.0): `drop` and `forget` are highlighted as
   built-ins. The language server's hover on a local that owns says where
   it is dropped (at the end of its block, at a `return`, ...) or that it
   is moved on every path; the escape warning (a raw pointer made from a
   local that is then dropped) offers `forget(x);` and `drop(x);`.
+- **Generic traits** (0.9.0): milestone I's forms are highlighted: `where`
+  after a signature or an `impl` header, `type Item;` and `type Item = u64;`
+  in a trait or an `impl` (`let` there is a keyword already), the prelude's
+  conversion traits `From`, `Into`, `TryFrom` and `TryInto` as types, and the
+  `as` of a qualified form `<T as ops.Add>.Output`. The language server
+  and `klc fmt` know generic traits, associated types and constants,
+  operators on your own types and conversions (the guide's chapters 11
+  and 12).
+- **Generic traits, the review's fixes** (0.9.1): `where` is highlighted
+  wherever it starts a predicate (`-> T where T: Copy {`, `impl Tr for V
+  where T: Copy`) or ends a line, and no longer in a variable's `where +=
+  1;`. The language server's hovers, completion, rename, signature help,
+  outline and quick fixes cover milestone I's forms (the guide's chapter
+  22).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

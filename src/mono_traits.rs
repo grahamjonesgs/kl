@@ -24,6 +24,27 @@ pub fn resolve_method(prog: &Program, t: TraitId, mi: usize, targs: &[Type]) -> 
     let d = prog.defs();
     let st = &targs[0];
     let decl = prog.traits.defs[t.0].methods[mi].func;
+    // A generic trait (milestone I, plan §28.8): the `impl` whose trait
+    // arguments are the call's, or klc's built-in implementation.
+    let np = prog.traits.defs[t.0].params.len();
+    if np > 0 || prog.traits.lang.is_lang(t) {
+        let inst = crate::types::TraitInst { trait_: t, args: targs[1..1 + np].to_vec(), bindings: Vec::new() };
+        let own = &targs[1 + np..];
+        if let Some((i, _)) = crate::gtraits::impl_for_inst(st, &inst, &d) {
+            let im = &prog.traits.impls[i];
+            if let Some(f) = im.methods.get(mi).copied().flatten() {
+                let mut args = crate::names::head_args(st, &d);
+                args.truncate(im.params.len());
+                args.extend(own.iter().cloned());
+                return Resolved::Func(f, args);
+            }
+            return Resolved::Func(decl, targs.to_vec());
+        }
+        if prog.traits.defs[t.0].methods[mi].provided {
+            return Resolved::Func(decl, targs.to_vec());
+        }
+        return Resolved::Builtin;
+    }
     let own = &targs[1..];
     // `Clone.clone` of a `Copy` instance is a copy, never the `impl`, as
     // `clone(x)` is (plan §25.19's m11; milestone W's review, core m-3):
@@ -113,7 +134,7 @@ impl Mono {
     /// arguments, made an instance by the caller), or the built-in
     /// operation in its place (plan §25.11). No `Self` holds a parameter
     /// here: templates are never walked, only their instances.
-    pub(super) fn resolve_trait_call(&mut self, prog: &mut Program, e: &mut Expr, diags: &mut Diags) {
+    pub(super) fn resolve_trait_call(&mut self, prog: &mut Program, e: &mut Expr, at: By, diags: &mut Diags) {
         let (g, targs) = match &e.kind {
             H::Call(g, targs, _) | H::FuncRef(g, targs) if !targs.is_empty() => (*g, targs.clone()),
             _ => return,
@@ -121,6 +142,20 @@ impl Mono {
         let Some((t, mi)) = crate::types::trait_method_of(g, &prog.defs()) else { return };
         if crate::types::has_param(&targs[0], &prog.defs()) {
             return;
+        }
+        // The rules (milestone I, plan §28.4): `x.into()` is `T.from(x)`,
+        // `x.try_into()` is `T.try_from(x)`; resolved as those.
+        let l = prog.traits.lang.clone();
+        if (l.into == Some(t) || l.try_into == Some(t)) && targs.len() >= 2 {
+            let target = if l.into == Some(t) { l.from } else { l.try_from };
+            if let Some(tf) = target {
+                let f = prog.traits.defs[tf.0].methods[0].func;
+                if let H::Call(g2, ts, _) | H::FuncRef(g2, ts) = &mut e.kind {
+                    *g2 = f;
+                    *ts = vec![targs[1].clone(), targs[0].clone()];
+                }
+                return self.resolve_trait_call(prog, e, at, diags);
+            }
         }
         // Never an instance of an `impl` whose bounds `Self`'s arguments
         // don't meet (the review's B-1): the checker refused the call.
@@ -151,6 +186,14 @@ impl Mono {
             Resolved::Builtin => {
                 let name = prog.traits.defs[t.0].methods[mi].name.clone();
                 match std::mem::replace(&mut e.kind, H::Bool(false)) {
+                    // One of I's traits (milestone I): klc's operation.
+                    H::Call(_, _, args) if prog.traits.lang.is_lang(t) => {
+                        let locals = match at {
+                            By::Func(f) => Some(f),
+                            By::Global(_) => None,
+                        };
+                        *e = lang_op(prog, t, &targs, args, e.ty.clone(), e.span, locals);
+                    }
                     H::Call(_, _, args) => *e = builtin_op(prog, t, &name, &targs[0], args, e.ty.clone(), e.span),
                     H::FuncRef(..) => {
                         let f = self.builtin_fn(prog, g, t, &name, targs.clone());
@@ -209,17 +252,19 @@ impl Mono {
 pub fn trait_fn_names(prog: &Program, g: FuncId, targs: &[Type]) -> Option<(String, String)> {
     let d = prog.defs();
     let f = &prog.funcs[g];
-    let (t, mi, st, own) = match f.trait_decl {
+    let (t, mi, st, own, targs_of_trait) = match f.trait_decl {
         Some(decl) => {
             let (t, mi) = crate::types::trait_method_of(decl, &d)?;
             let im = prog.traits.impls.iter().find(|im| im.methods.get(mi).copied().flatten() == Some(g))?;
             let map: Vec<(crate::types::ParamId, Type)> = im.params.iter().copied().zip(targs.iter().cloned()).collect();
             let st = crate::types::subst(&im.ty, &map, d);
-            (t, mi, st, targs.get(im.params.len()..).unwrap_or(&[]).to_vec())
+            let ta: Vec<Type> = im.trait_args.iter().map(|a| crate::types::subst(a, &map, d)).collect();
+            (t, mi, st, targs.get(im.params.len()..).unwrap_or(&[]).to_vec(), ta)
         }
         None => {
             let (t, mi) = crate::types::trait_method_of(g, &d)?;
-            (t, mi, targs.first()?.clone(), targs[1..].to_vec())
+            let np = prog.traits.defs[t.0].params.len();
+            (t, mi, targs.first()?.clone(), targs.get(1 + np..).unwrap_or(&[]).to_vec(), targs.get(1..1 + np).unwrap_or(&[]).to_vec())
         }
     };
     let key = &prog.traits.defs[t.0].name;
@@ -229,7 +274,13 @@ pub fn trait_fn_names(prog: &Program, g: FuncId, targs: &[Type]) -> Option<(Stri
         None => (None, key.as_str()),
     };
     let m = &prog.traits.defs[t.0].methods[mi].name;
-    let ty = crate::types::type_name(&st, d, Form::Symbol);
+    // A generic trait's (milestone I, ID25): `Self` then its arguments,
+    // `From<fixed.Fixed,i16>.from`.
+    let mut ty = crate::types::type_name(&st, d, Form::Symbol);
+    for a in &targs_of_trait {
+        ty.push(',');
+        ty.push_str(&crate::types::type_name(a, d, Form::Symbol));
+    }
     let own = if own.is_empty() { String::new() } else { format!("<{}>", own.iter().map(|x| crate::types::type_name(x, d, Form::Symbol)).collect::<Vec<_>>().join(",")) };
     let shown = format!("{}<{ty}>.{m}{own}", crate::modules::shown_key(key));
     let sym = match module {
@@ -391,4 +442,243 @@ pub(super) fn recheck_drops(prog: &Program, diags: &mut Diags) {
             }
         }
     }
+}
+
+/// An associated constant in a body being made concrete (milestone I,
+/// plan §28.8): the value its `impl` gives (or its trait's default), its
+/// types substituted, the constants it names worked out the same way, at
+/// most `gtraits::MAX_DEPTH` deep (a constant defined through itself).
+pub(super) fn resolve_assoc_const(prog: &Program, e: &mut Expr, diags: &mut Diags) {
+    let H::AssocConst(t, targs, k) = &e.kind else { return };
+    if targs.iter().any(|x| crate::types::has_param(x, &prog.defs())) {
+        return;
+    }
+    let (t, targs, k) = (*t, targs.clone(), *k);
+    let mut chain = Vec::new();
+    match assoc_value(prog, t, &targs, k, e.span, 0, &mut chain) {
+        Ok(v) => *e = v,
+        Err(d) => {
+            diags.push(d);
+            e.kind = H::Int(0);
+        }
+    }
+}
+
+fn assoc_value(prog: &Program, t: TraitId, targs: &[Type], k: usize, span: Span, depth: usize, chain: &mut Vec<String>) -> Result<Expr, Diag> {
+    let d = prog.defs();
+    let td = &prog.traits.defs[t.0];
+    let st = &targs[0];
+    let inst = crate::types::TraitInst { trait_: t, args: targs[1..].to_vec(), bindings: Vec::new() };
+    let cname = td.consts[k].name.clone();
+    chain.push(format!("`{}.{cname}`", crate::types::type_name(st, d, Form::Shown)));
+    if depth > crate::gtraits::MAX_DEPTH {
+        // The chain up to its first repeat (the core review's NIT 3).
+        let first_repeat = (1..chain.len()).find(|&i| chain[..i].contains(&chain[i])).map_or(chain.len(), |i| i + 1);
+        if first_repeat == 2 {
+            // Its own value names it (the verifications' NIT 1 and NIT 2):
+            // "`P.A + 1` uses `P.A`".
+            let found = crate::gtraits::impl_for_inst(st, &inst, &d).and_then(|(i, _)| prog.traits.impls[i].consts.get(k).copied().flatten()).or(td.consts[k].default);
+            let text = found.and_then(|vi| prog.assoc_values.get(vi).cloned().flatten()).and_then(|v| text_of(prog, v.span));
+            let d = Diag::error(span, format!("the constant {} is defined through itself", chain[0]));
+            return Err(match text {
+                Some(t) => d.note(None, format!("`{t}` uses {}", chain[0])),
+                None => d,
+            });
+        }
+        return Err(Diag::error(span, format!("the constant {} is defined through itself", chain[0])).note(None, format!("worked out through {}", chain[..first_repeat].join(", "))));
+    }
+    let found = crate::gtraits::impl_for_inst(st, &inst, &d).and_then(|(i, map)| prog.traits.impls[i].consts.get(k).copied().flatten().map(|v| (v, map)));
+    let (vi, map) = match found {
+        Some(x) => x,
+        None => match td.consts[k].default {
+            Some(v) => (v, crate::gtraits::trait_map(&inst, st, &d)),
+            None => return Err(Diag::error(span, format!("klc bug: no value for the constant `{}.{cname}`", crate::types::type_name(st, d, Form::Shown)))),
+        },
+    };
+    let Some(Some(v)) = prog.assoc_values.get(vi) else {
+        return Err(Diag::error(span, format!("the constant `{cname}` has no value (an error above)")));
+    };
+    let mut v = v.clone();
+    let mut errors = Vec::new();
+    super::walk_expr_mut(&mut v, &mut |x| super::subst_expr(x, &map, &d, &mut errors));
+    if let Some(e) = errors.into_iter().next() {
+        return Err(e);
+    }
+    // The constants it names, in turn; and (for the messages) each
+    // where it is named, with its name.
+    let mut err = None;
+    let mut named: Vec<(Span, String, Expr)> = Vec::new();
+    super::walk_expr_mut(&mut v, &mut |x| {
+        if err.is_some() {
+            return;
+        }
+        if let H::AssocConst(t2, ts2, k2) = &x.kind {
+            let (t2, ts2, k2) = (*t2, ts2.clone(), *k2);
+            let name = format!("`{}.{}`", crate::types::type_name(&ts2[0], d, Form::Shown), prog.traits.defs[t2.0].consts[k2].name);
+            match assoc_value(prog, t2, &ts2, k2, span, depth + 1, chain) {
+                Ok(y) => {
+                    named.push((x.span, name, y.clone()));
+                    *x = y;
+                }
+                Err(dg) => err = Some(dg),
+            }
+        }
+    });
+    if let Some(dg) = err {
+        return Err(dg);
+    }
+    // Worked out for this type (the core review's MINOR 4): one that would
+    // panic is refused, as at its declaration (check.rs). The value with
+    // the constants it names in their places, for the message.
+    if crate::check::const_panic(&v, prog).is_some() {
+        let mut shown = prog.assoc_values[vi].clone().unwrap_or_else(|| v.clone());
+        let mut errs = Vec::new();
+        super::walk_expr_mut(&mut shown, &mut |x| super::subst_expr(x, &map, &d, &mut errs));
+        super::walk_expr_mut(&mut shown, &mut |x| {
+            if let H::AssocConst(..) = x.kind
+                && let Some((_, _, y)) = named.iter().find(|(sp, _, _)| *sp == x.span)
+            {
+                let at = x.span;
+                *x = Expr { span: at, ..y.clone() };
+            }
+        });
+        let (at, why, divisor) = crate::check::const_panic(&shown, prog).unwrap_or((span, String::new(), None));
+        let ty = crate::types::type_name(st, d, Form::Shown);
+        let what = why.trim().trim_start_matches('(').trim_end_matches(')').trim_start_matches("it ").to_string();
+        let mut dg = Diag::error(span, format!("the constant {} {what}", chain[0]));
+        dg = match divisor.and_then(|sp| named.iter().find(|(s, _, _)| *s == sp).map(|(s, n, _)| (*s, n.clone()))) {
+            Some((sp, n)) => dg.note(Some(sp), format!("for `{ty}`, this is {n}, which is 0")),
+            None => dg.note(Some(at), format!("its value for `{ty}`")),
+        };
+        if chain.len() > 1 {
+            dg = dg.note(None, format!("worked out through {}", chain.join(", ")));
+        }
+        return Err(dg);
+    }
+    // (The chain is the path to an error: this one is done.)
+    chain.pop();
+    v.span = span;
+    Ok(v)
+}
+
+/// klc's operation for a call of one of I's traits on klc's types
+/// (milestone I, plan §28.5.2, §28.6): the operator itself (`H::Binary`,
+/// `H::Unary`, a compound assignment), a conversion's cast, a checked
+/// conversion's range test; lowered as the same code written for the
+/// type would be (invariant 7). `func`: the function whose body holds the
+/// call (for hidden locals).
+pub fn lang_op(prog: &mut Program, t: TraitId, targs: &[Type], mut args: Vec<Expr>, ty: Type, span: Span, func: Option<FuncId>) -> Expr {
+    use crate::ast::{BinOp, UnOp};
+    const OPS: [BinOp; 10] = [BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div, BinOp::Rem, BinOp::And, BinOp::Or, BinOp::Xor, BinOp::Shl, BinOp::Shr];
+    let l = prog.traits.lang.clone();
+    let ex = |kind, ty| Expr { kind, ty, span };
+    let st = targs[0].clone();
+    if let Some(k) = l.binary.iter().position(|x| *x == Some(t)) {
+        let b = args.pop().unwrap();
+        let a = args.pop().unwrap();
+        return ex(H::Binary(OPS[k], Box::new(a), Box::new(b)), st);
+    }
+    if let Some(k) = l.assign.iter().position(|x| *x == Some(t)) {
+        // `{ let a$ = &p; let v$ = v; *a$ op= v$; }`: the place's address
+        // first, then the value (the template's order, plan §28.5.2).
+        let v = args.pop().unwrap();
+        let recv = args.pop().unwrap();
+        let simple = |x: &Expr| matches!(&x.kind, H::Local(_) | H::Int(_) | H::Float(_) | H::Bool(_)) || matches!(&x.kind, H::AddrOf(p) if matches!(&p.kind, H::Local(_)));
+        if simple(&recv) && simple(&v) || func.is_none() {
+            let place = ex(H::Deref(Box::new(recv)), st.clone());
+            let stmt = crate::hir::Stmt::CompoundAssign(OPS[k], place, v);
+            return ex(H::Block(Block::new(vec![stmt], None, Type::Unit)), Type::Unit);
+        }
+        let f = func.unwrap();
+        let local = |name: &str, ty: Type, prog: &mut Program| {
+            let id = prog.funcs[f].locals.len();
+            prog.funcs[f].locals.push(crate::hir::Local { name: name.into(), ty, span, param: false });
+            id
+        };
+        let a = local("op.place", recv.ty.clone(), prog);
+        let b = local("op.value", v.ty.clone(), prog);
+        let (rt, vt) = (recv.ty.clone(), v.ty.clone());
+        let place = ex(H::Deref(Box::new(ex(H::Local(a), rt))), st.clone());
+        let stmts = vec![crate::hir::Stmt::Let(a, recv), crate::hir::Stmt::Let(b, v), crate::hir::Stmt::CompoundAssign(OPS[k], place, ex(H::Local(b), vt))];
+        return ex(H::Block(Block::new(stmts, None, Type::Unit)), Type::Unit);
+    }
+    if l.neg == Some(t) || l.not == Some(t) {
+        let a = args.pop().unwrap();
+        return ex(H::Unary(if l.neg == Some(t) { UnOp::Neg } else { UnOp::Not }, Box::new(a)), st);
+    }
+    if l.from == Some(t) {
+        // `T.from(x)`: `x` itself for the same type, else `x as T`.
+        let x = args.pop().unwrap();
+        if x.ty == st {
+            return x;
+        }
+        // (`bool` to `f64` through `u8`: `as` takes no `bool` to `f64`.)
+        if x.ty == Type::Bool && st == Type::F64 {
+            let b = ex(H::Cast(Box::new(x)), Type::Int(crate::types::IntTy::U8));
+            return ex(H::Cast(Box::new(b)), st);
+        }
+        return ex(H::Cast(Box::new(x)), st);
+    }
+    if l.try_from == Some(t) {
+        let x = args.pop().unwrap();
+        return try_from_int(prog, x, &st, ty, span, func);
+    }
+    unreachable!("no built-in implementation of {t:?} for {targs:?}")
+}
+
+/// `T.try_from(x)` between integer types (plan §28.6): `Ok(x as T)` when
+/// `x` is in `T`'s range, else `Err(num.TryFromIntError {})`; always `Ok`
+/// where every value fits.
+fn try_from_int(prog: &mut Program, x: Expr, target: &Type, ty: Type, span: Span, func: Option<FuncId>) -> Expr {
+    use crate::ast::BinOp;
+    let ex = |kind, ty| Expr { kind, ty, span };
+    let (Some(s), Some(tt)) = (x.ty.int(), target.int()) else { unreachable!("try_from of {:?}", x.ty) };
+    let Type::Tagged(rid) = ty else { unreachable!("try_from's result: {ty:?}") };
+    let vi = |n: &str| prog.enums[rid].variants.iter().position(|v| v.name == n).unwrap_or(0);
+    let (ok_i, err_i) = (vi("Ok"), vi("Err"));
+    let err_ty = prog.enums[rid].variants[err_i].fields[0].clone();
+    let (slo, shi) = s.range();
+    let (tlo, thi) = tt.range();
+    let cast = |v: Expr| if s == tt { v } else { Expr { kind: H::Cast(Box::new(v)), ty: target.clone(), span } };
+    let ok = |v: Expr| ex(H::Variant(rid, ok_i, vec![cast(v)]), ty.clone());
+    if tlo <= slo && shi <= thi {
+        return ok(x);
+    }
+    // The value once, in a local unless it is one.
+    let (stmts, v) = match (&x.kind, func) {
+        (H::Local(_), _) | (_, None) => (Vec::new(), x),
+        (_, Some(f)) => {
+            let id = prog.funcs[f].locals.len();
+            prog.funcs[f].locals.push(crate::hir::Local { name: "try_from.value".into(), ty: x.ty.clone(), span, param: false });
+            let xt = x.ty.clone();
+            (vec![crate::hir::Stmt::Let(id, x)], Expr { kind: H::Local(id), ty: xt, span })
+        }
+    };
+    // (An integer's pattern is canonical for its type: a signed one
+    // sign-extended to 64 bits.)
+    let konst = |n: i128| Expr { kind: H::Int(if s.signed() { n as i64 as u64 } else { n as u64 }), ty: Type::Int(s), span };
+    let mut conds: Vec<Expr> = Vec::new();
+    if tlo > slo {
+        conds.push(ex(H::Binary(BinOp::Ge, Box::new(v.clone()), Box::new(konst(tlo))), Type::Bool));
+    }
+    if thi < shi {
+        conds.push(ex(H::Binary(BinOp::Le, Box::new(v.clone()), Box::new(konst(thi))), Type::Bool));
+    }
+    let cond = conds.into_iter().reduce(|a, b| ex(H::Binary(BinOp::LogAnd, Box::new(a), Box::new(b)), Type::Bool)).unwrap();
+    let err = ex(H::Variant(rid, err_i, vec![ex(H::StructLit(Vec::new()), err_ty)]), ty.clone());
+    let then = Block::new(Vec::new(), Some(Box::new(ok(v))), ty.clone());
+    let els = ex(H::Block(Block::new(Vec::new(), Some(Box::new(err)), ty.clone())), ty.clone());
+    let iff = ex(H::If(Box::new(cond), then, Some(Box::new(els))), ty.clone());
+    if stmts.is_empty() {
+        iff
+    } else {
+        ex(H::Block(Block::new(stmts, Some(Box::new(iff)), ty.clone())), ty)
+    }
+}
+
+/// The source text of `span` (for messages), if klc has it.
+fn text_of(prog: &Program, span: Span) -> Option<String> {
+    let (lo, hi) = (span.lo as usize, span.hi as usize);
+    let (base, text) = prog.texts.iter().rev().find(|(b, _)| *b <= lo)?;
+    text.get(lo - base..hi.checked_sub(*base)?).map(str::to_string)
 }

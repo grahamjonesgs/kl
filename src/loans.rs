@@ -308,7 +308,7 @@ impl<'a> Loans<'a> {
         let check = out.is_some();
         let mut errs: Vec<Found> = Vec::new();
         match ev {
-            Ev::Borrow { dst, site, place, write, span, reserved, .. } => {
+            Ev::Borrow { dst, site, place, write, span, reserved, opaque, .. } => {
                 if check {
                     let acc = if *write && !*reserved { Acc::Write(Doing::BorrowWrite) } else { Acc::Read };
                     self.conflicts(st, b, i, place, acc, *span, Some(*dst), &mut errs);
@@ -316,7 +316,7 @@ impl<'a> Loans<'a> {
                 let mut new = BTreeSet::new();
                 for (path, approx, via) in self.resolve(st, place) {
                     let parents: BTreeSet<LoanId> = via.into_iter().collect();
-                    new.insert(self.loan(*site, path, approx, *write, &parents, None));
+                    new.insert(self.loan(*site, path, approx || *opaque, *write, &parents, None));
                 }
                 if *reserved {
                     st.reserved.extend(new.iter().copied());
@@ -376,6 +376,7 @@ impl<'a> Loans<'a> {
             Ev::Drop { id, span, call: Some(name), .. } if check && self.live_drops.contains(id) => self.across_call(st, b, i, *span, name, &mut errs),
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
+            Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
             _ => {}
         }
         if let Some(out) = out {
@@ -507,7 +508,7 @@ impl<'a> Loans<'a> {
                 continue;
             }
             let Root::Global(g) = ln.path.root else { continue };
-            let gname = &self.prog.globals[g].name;
+            let gname = &crate::names::shown(&self.prog.globals[g].name);
             let callee = if name.starts_with("the ") { name.to_string() } else { format!("`{name}`") };
             // An automatic drop running a user `Drop` (milestone A, B1).
             let head = match name.strip_prefix(crate::borrow::DROP_CALL) {
@@ -554,7 +555,7 @@ impl<'a> Loans<'a> {
                 Root::Local(id) if self.f.locals[id].param => (format!("`{}`, a parameter passed by value (the function's own copy)", self.f.locals[id].name), true),
                 Root::Local(id) => (format!("`{}`, a local variable", self.f.locals[id].name), true),
                 Root::Temp(_) => ("a temporary value".to_string(), true),
-                Root::Global(g) => (format!("the top-level variable `{}`", self.prog.globals[g].name), false),
+                Root::Global(g) => (format!("the top-level variable `{}`", crate::names::shown(&self.prog.globals[g].name)), false),
                 Root::Param(id) => (format!("what `{}` views", self.f.locals[id].name), false),
             };
             let msg = if gone {
@@ -601,6 +602,28 @@ impl<'a> Loans<'a> {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// `swap`'s two places (milestone I, the second verification's BLOCKER
+    /// 1): two views of one owner, one of them made by a call (an opaque
+    /// loan: it points somewhere inside what it was made from), are
+    /// refused, as Rust refuses two `&mut` of one value (E0499).
+    fn apart_swap(&self, st: &State, a: Var, b: Var, span: Span, errs: &mut Vec<Found>) {
+        for &li in st.get(a) {
+            for &lj in st.get(b) {
+                let (x, y) = (&self.loans[li as usize], &self.loans[lj as usize]);
+                if !(x.approx || y.approx) || !(x.path.prefix_of(&y.path) || y.path.prefix_of(&x.path)) {
+                    continue;
+                }
+                let name = path_text(self.prog, self.f, if x.path.proj.len() <= y.path.proj.len() { &x.path } else { &y.path });
+                let d = Diag::error(span, format!("`swap` gets two writable views of `{name}`"))
+                    .note(Some(self.site_span(li)), "one is taken here")
+                    .note(Some(self.site_span(lj)), "and the other here")
+                    .note(None, "at least one was made by a call (`index_mut`, a method returning a view), which may have moved what the other views; swap through one view, or with `take` and a local");
+                errs.push((d, li, 4));
+                return;
             }
         }
     }

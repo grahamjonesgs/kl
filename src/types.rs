@@ -17,6 +17,9 @@ pub enum IntTy {
 }
 
 impl IntTy {
+    /// Every integer type (milestone I: the built-in conversions).
+    pub const ALL: [IntTy; 8] = [IntTy::I8, IntTy::I16, IntTy::I32, IntTy::I64, IntTy::U8, IntTy::U16, IntTy::U32, IntTy::U64];
+
     pub fn bits(self) -> u32 {
         match self {
             IntTy::I8 | IntTy::U8 => 8,
@@ -289,7 +292,7 @@ pub fn user_impl_of(t: &Type, tr: TraitId, d: &Defs) -> Option<usize> {
 /// program's (generic code is compiled whole). Said as "`impl Display for
 /// Point`". (A derive runs klc's code, only its fields' implementations.)
 pub fn runs_user(trs: &[TraitId], t: &Type, d: &Defs) -> Option<String> {
-    if !d.traits.impls.iter().any(|i| !i.derived && trs.contains(&i.trait_)) {
+    if !d.traits.impls.iter().any(|i| !i.derived && !i.library && trs.contains(&i.trait_)) {
         return None;
     }
     fn go(trs: &[TraitId], t: &Type, d: &Defs, seen: &mut Vec<Type>) -> Option<String> {
@@ -298,7 +301,7 @@ pub fn runs_user(trs: &[TraitId], t: &Type, d: &Defs) -> Option<String> {
         }
         match t {
             Type::Param(_) => {
-                let i = d.traits.impls.iter().find(|i| !i.derived && trs.contains(&i.trait_))?;
+                let i = d.traits.impls.iter().find(|i| !i.derived && !i.library && trs.contains(&i.trait_))?;
                 Some(format!("the program's `impl {}`s", d.traits.name(i.trait_)))
             }
             Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) => {
@@ -331,7 +334,7 @@ pub fn runs_user(trs: &[TraitId], t: &Type, d: &Defs) -> Option<String> {
 /// `impl` of the traits (the worst case, WD16).
 pub fn user_fns(trs: &[TraitId], t: &Type, d: &Defs) -> Vec<usize> {
     let mut out = Vec::new();
-    if !d.traits.impls.iter().any(|i| !i.derived && trs.contains(&i.trait_)) {
+    if !d.traits.impls.iter().any(|i| !i.derived && !i.library && trs.contains(&i.trait_)) {
         return out;
     }
     let add = |i: usize, out: &mut Vec<usize>| {
@@ -349,7 +352,7 @@ pub fn user_fns(trs: &[TraitId], t: &Type, d: &Defs) -> Vec<usize> {
         match t {
             Type::Param(_) => {
                 for (i, im) in d.traits.impls.iter().enumerate() {
-                    if !im.derived && trs.contains(&im.trait_) {
+                    if !im.derived && !im.library && trs.contains(&im.trait_) {
                         add(i, out);
                     }
                 }
@@ -1140,6 +1143,76 @@ impl Bounds {
     }
 }
 
+/// A trait with its type arguments and bindings (milestone I, plan
+/// §28.3.1): what a bound, a supertrait or an `impl`'s header names.
+/// `T: Iterator<Item = u64>` is `(Iterator, [], [(Item, u64)])`; a trait
+/// without parameters named bare (every bound before I) has none.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TraitInst {
+    pub trait_: TraitId,
+    /// Its type arguments, the defaults filled in, in the trait's order.
+    pub args: Vec<Type>,
+    /// (index of the trait's associated type, its type), sorted.
+    pub bindings: Vec<(usize, Type)>,
+}
+
+impl TraitInst {
+    /// A trait named bare.
+    pub fn bare(t: TraitId) -> TraitInst {
+        TraitInst { trait_: t, args: Vec::new(), bindings: Vec::new() }
+    }
+
+    /// The instance with its types substituted (`subst`).
+    pub fn subst(&self, map: &[(ParamId, Type)], d: Defs) -> TraitInst {
+        if map.is_empty() {
+            return self.clone();
+        }
+        TraitInst { trait_: self.trait_, args: self.args.iter().map(|a| subst(a, map, d)).collect(), bindings: self.bindings.iter().map(|(i, t)| (*i, subst(t, map, d))).collect() }
+    }
+
+    /// The same trait and arguments (bindings aside).
+    pub fn same_trait(&self, o: &TraitInst) -> bool {
+        self.trait_ == o.trait_ && self.args == o.args
+    }
+}
+
+/// An associated type of a trait (milestone I): `type Item;`.
+#[derive(Clone, Debug)]
+pub struct AssocType {
+    pub name: String,
+    pub span: crate::diag::Span,
+    /// Its bounds, over the trait's `Self` and parameters.
+    pub bounds: Vec<TraitInst>,
+}
+
+/// An associated constant of a trait (milestone I): `let MIN: Self;`.
+#[derive(Clone, Debug)]
+pub struct AssocConst {
+    pub name: String,
+    pub span: crate::diag::Span,
+    /// Its type, over the trait's `Self` and parameters.
+    pub ty: Type,
+    /// Its default value's index in `Traits::values`.
+    pub default: Option<usize>,
+}
+
+/// An associated constant's value, written in a trait (a default) or an
+/// `impl` (milestone I): checked once, in its item's scope, and worked out
+/// per instance (plan §28.8).
+#[derive(Clone, Debug)]
+pub struct ConstValue {
+    /// The constant's name and type, as written there.
+    pub name: String,
+    pub ty: Type,
+    /// The type parameters its value may name: the trait's `Self` and
+    /// parameters, or the `impl`'s.
+    pub params: Vec<ParamId>,
+    /// `Self` where it is written: an `impl`'s type (None in a trait,
+    /// whose `Self` is a parameter).
+    pub self_ty: Option<Type>,
+    pub span: crate::diag::Span,
+}
+
 /// A method of a trait (milestone W): its function (the declaration,
 /// keyed `Trait::m`: a template over `Self`, with the provided body if it
 /// has one).
@@ -1171,6 +1244,28 @@ pub struct TraitDef {
     /// §25.10): `u8` for a `str`, ...; `None` in the list stands for
     /// "every type" (a method's own parameter as the target).
     pub view_targets: Vec<Option<Type>>,
+    /// Its type parameters (milestone I), `trait From<T>`, and their
+    /// defaults (over `Self` and the parameters before them).
+    pub params: Vec<ParamId>,
+    pub defaults: Vec<Option<Type>>,
+    /// Its supertraits with their arguments and bindings (milestone I),
+    /// over `Self` and its parameters; `supers` are their traits.
+    pub super_insts: Vec<TraitInst>,
+    /// Its associated types and constants (milestone I).
+    pub assoc: Vec<AssocType>,
+    pub consts: Vec<AssocConst>,
+}
+
+impl TraitDef {
+    /// Its own instance inside itself: `Self: Trait<P...>` (milestone I).
+    pub fn own_inst(&self, id: TraitId) -> TraitInst {
+        TraitInst { trait_: id, args: self.params.iter().map(|&p| Type::Param(p)).collect(), bindings: Vec::new() }
+    }
+
+    /// Is it generic (milestone I)?
+    pub fn generic(&self) -> bool {
+        !self.params.is_empty()
+    }
 }
 
 /// What an `impl` is for (milestone W, plan §25.7): a struct or enum
@@ -1221,15 +1316,102 @@ pub struct ImplDef {
     /// `impl#N`.
     #[allow(dead_code)] // for the tools
     pub key: u32,
+    /// The trait's arguments (milestone I), over the `impl`'s parameters,
+    /// the defaults filled in: `impl From<i16> for Fixed` has `[i16]`.
+    pub trait_args: Vec<Type>,
+    /// The value of each of the trait's associated types (Error where the
+    /// `impl` gives none: reported), over the `impl`'s parameters.
+    pub assoc: Vec<Type>,
+    /// Each of the trait's associated constants' value (an index in
+    /// `Traits::values`), None for the trait's default.
+    pub consts: Vec<Option<usize>>,
+    /// Its `where` assumptions on types that aren't its parameters
+    /// (milestone I): checked where it is used.
+    pub wheres: Vec<(Type, TraitInst)>,
+    /// Written in one of klc's libraries (milestone I: `num`'s `impl
+    /// Display for TryFromIntError`), which use no program's global: not
+    /// "the program's `impl`s" a generic operation may run (W's WD15).
+    pub library: bool,
+}
+
+impl ImplDef {
+    /// The trait instance it implements (milestone I).
+    pub fn inst(&self) -> TraitInst {
+        TraitInst { trait_: self.trait_, args: self.trait_args.clone(), bindings: Vec::new() }
+    }
 }
 
 /// The traits and their implementations (milestone W).
+/// `Traits::proj_index`: a cache (a clone starts empty).
+#[derive(Debug, Default)]
+pub struct ProjIndex(pub std::sync::Mutex<(usize, std::collections::HashMap<(Type, TraitInst, usize), ParamId>)>);
+
+impl Clone for ProjIndex {
+    fn clone(&self) -> Self {
+        ProjIndex::default()
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Traits {
     pub defs: Vec<TraitDef>,
     pub impls: Vec<ImplDef>,
-    /// (trait, head) -> index into `impls`.
+    /// (trait, head) -> index into `impls`, for a trait without
+    /// parameters (W's table).
     pub table: std::collections::HashMap<(TraitId, Head), usize>,
+    /// (trait, head) -> indexes into `impls`, for a generic trait
+    /// (milestone I, plan §28.3.6): several per head, told apart by the
+    /// trait's arguments.
+    pub multi: std::collections::HashMap<(TraitId, Head), Vec<usize>>,
+    /// The `where` assumptions on types that aren't parameters (milestone
+    /// I, plan §28.2: `where i32: ops.Mul<T>`): each holds a parameter of
+    /// the one item that makes it, so a global list can't leak.
+    pub assumptions: Vec<(Type, TraitInst)>,
+    /// The associated constants' values (milestone I).
+    pub values: Vec<ConstValue>,
+    /// klc's traits the operations reach by identity (milestone I).
+    /// The projection parameters by (owner, trait instance, associated
+    /// type), indexed as `params` grows (append-only): `gtraits::proj_param`
+    /// in O(1) (the fifth verification's MINOR 3).
+    pub proj_index: ProjIndex,
+    pub lang: LangTraits,
+}
+
+/// The traits of klc's libraries that operators, conversions and `?`
+/// reach by identity, never by name (milestone I, plan §28.3.9): None in
+/// a build without them.
+#[derive(Clone, Debug, Default)]
+pub struct LangTraits {
+    /// `ops.Add` ... `ops.Shr`, in `BinOp` order: Add, Sub, Mul, Div,
+    /// Rem, BitAnd, BitOr, BitXor, Shl, Shr.
+    pub binary: [Option<TraitId>; 10],
+    /// The `...Assign` traits, in the same order.
+    pub assign: [Option<TraitId>; 10],
+    pub neg: Option<TraitId>,
+    pub not: Option<TraitId>,
+    pub index: Option<TraitId>,
+    pub index_mut: Option<TraitId>,
+    pub from: Option<TraitId>,
+    pub into: Option<TraitId>,
+    pub try_from: Option<TraitId>,
+    pub try_into: Option<TraitId>,
+    /// `num.TryFromIntError`.
+    pub try_from_int_error: Option<StructId>,
+}
+
+impl LangTraits {
+    /// Is `t` one of I's traits (the `ops` traits and the conversions:
+    /// those whose built-in implementations rank last in method lookup and
+    /// whose calls handlers follow per instance)?
+    pub fn is_lang(&self, t: TraitId) -> bool {
+        let one = |x: &Option<TraitId>| *x == Some(t);
+        self.binary.iter().any(one) || self.assign.iter().any(one) || [&self.neg, &self.not, &self.index, &self.index_mut, &self.from, &self.into, &self.try_from, &self.try_into].into_iter().any(one)
+    }
+
+    /// Is `t` one of the conversion traits?
+    pub fn is_conversion(&self, t: TraitId) -> bool {
+        [self.from, self.into, self.try_from, self.try_into].contains(&Some(t))
+    }
 }
 
 impl Traits {
@@ -1298,6 +1480,12 @@ pub enum ParamOf {
     /// A trait `impl`'s, `impl<T> Shape for Stack<T>` (milestone W): its
     /// index in `Traits::impls`.
     TraitImpl(usize),
+    /// A trait's own type parameter, `T` of `trait From<T>` (milestone I).
+    TraitParam(TraitId),
+    /// A projection parameter (milestone I, plan §28.3.2): `T.Item` in an
+    /// item with `T: Iterator`; the parameter of the item it belongs to
+    /// (its owner's root), and `ParamDef::proj` says what it projects.
+    Projection(ParamId),
 }
 
 /// A type parameter (milestone U).
@@ -1315,6 +1503,24 @@ pub struct ParamDef {
     /// a bound at its end).
     pub decl: crate::diag::Span,
     pub of: ParamOf,
+    /// Its bounds as trait instances (milestone I), with their arguments
+    /// and bindings, closed under supertraits and merged per (trait,
+    /// arguments); `bounds` holds their traits.
+    pub insts: Vec<TraitInst>,
+    /// The written bounds' instances, as `written` (same length).
+    pub written_insts: Vec<TraitInst>,
+    /// A projection parameter's (milestone I): its owner type, the trait
+    /// instance and the associated type's index.
+    pub proj: Option<(Type, TraitInst, usize)>,
+}
+
+impl ParamDef {
+    /// A parameter with the bounds `written` (traits without arguments).
+    pub fn new(name: String, written: Vec<Bound>, bounds: Bounds, span: crate::diag::Span, decl: crate::diag::Span, of: ParamOf) -> ParamDef {
+        let written_insts = written.iter().map(|&t| TraitInst::bare(t)).collect();
+        let insts = bounds.iter().map(TraitInst::bare).collect();
+        ParamDef { name, written, bounds, span, decl, of, insts, written_insts, proj: None }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -2015,7 +2221,7 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
                 let ps: Vec<Type> = s.params.iter().map(|&p| Type::Param(p)).collect();
                 write_inst(out, &s.name, &ps, d, form);
             }
-            Some(s) if !sym => out.push_str(&s.name),
+            Some(s) if !sym => out.push_str(lib_name(&s.name)),
             Some(s) if s.tuple => {
                 out.push('(');
                 for (i, (_, f)) in s.fields.iter().enumerate() {
@@ -2028,7 +2234,7 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
             }
             Some(s) => match &s.inst {
                 Some((tm, args)) => write_inst(out, &d.structs[*tm].name, args, d, form),
-                None => out.push_str(&s.name),
+                None => out.push_str(lib_name(&s.name)),
             },
             None => match d.structs.reserved.borrow().get(id) {
                 Some((tm, args)) => write_inst(out, &d.structs[*tm].name, args, d, form),
@@ -2052,6 +2258,13 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
             },
         },
     }
+}
+
+/// A struct's name as shown: milestone I's libraries' (`$num.X`) as their
+/// modules are written (`num.X`). (W's `$cmp` keeps its spelling: the
+/// symbols of programs before I don't change.)
+fn lib_name(n: &str) -> &str {
+    n.strip_prefix('$').filter(|r| r.starts_with("num.") || r.starts_with("ops.")).unwrap_or(n)
 }
 
 /// `Name<A, B>` (`Name<A,B>` in a symbol).
@@ -2092,6 +2305,29 @@ pub fn has_param(t: &Type, d: &Defs) -> bool {
     }
 }
 
+/// The type parameters occurring in `t` (at any depth), in order.
+pub fn params_in(t: &Type, d: &Defs, out: &mut Vec<ParamId>) {
+    match t {
+        Type::Param(p) => {
+            if !out.contains(p) {
+                out.push(*p);
+            }
+        }
+        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => params_in(e, d, out),
+        Type::Fn(ps, r) => {
+            ps.iter().for_each(|x| params_in(x, d, out));
+            params_in(r, d, out);
+        }
+        Type::Struct(id) if d.structs[*id].tuple || d.structs[*id].generic.is_some() => d.structs[*id].fields.iter().for_each(|(_, f)| params_in(f, d, out)),
+        Type::Tagged(id) if d.enums[*id].generic.is_some() => d.enums[*id].generic.as_ref().unwrap().1.iter().for_each(|a| params_in(a, d, out)),
+        _ => {
+            if let Some((_, _, args)) = generic_parts(t, d) {
+                args.iter().for_each(|a| params_in(a, d, out));
+            }
+        }
+    }
+}
+
 /// The template and type arguments of a struct or enum type (milestone
 /// U): an instance's, or a template's own parameters for the template;
 /// None for any other type.
@@ -2126,7 +2362,22 @@ pub fn subst(t: &Type, map: &[(ParamId, Type)], d: Defs) -> Type {
     }
     let s = |x: &Type| subst(x, map, d);
     match t {
-        Type::Param(p) => map.iter().find(|(q, _)| q == p).map_or_else(|| t.clone(), |(_, x)| x.clone()),
+        Type::Param(p) => match map.iter().find(|(q, _)| q == p) {
+            Some((_, x)) => x.clone(),
+            // A projection parameter (milestone I, plan §28.3.2): the
+            // projection of its owner, substituted, normalized again.
+            None => match d.params.get(*p).and_then(|pd| pd.proj.as_ref()) {
+                Some((owner, inst, a)) => {
+                    let o2 = s(owner);
+                    let i2 = inst.subst(map, d);
+                    if o2 == *owner && i2 == *inst {
+                        return t.clone();
+                    }
+                    crate::gtraits::project(&o2, &i2, *a, d).unwrap_or(Type::Error)
+                }
+                None => t.clone(),
+            },
+        },
         Type::Array(e, n) => Type::Array(Box::new(s(e)), *n),
         Type::Slice(e, v) => Type::Slice(Box::new(s(e)), *v),
         Type::Ptr(e, v) => Type::Ptr(Box::new(s(e)), *v),
