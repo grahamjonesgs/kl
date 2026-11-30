@@ -866,7 +866,7 @@ impl FnChecker<'_> {
             let mut ps = Vec::new();
             params_of(a, &d, &mut ps);
             for p in ps {
-                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false });
+                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, part: None });
             }
         }
     }
@@ -1032,28 +1032,114 @@ pub(super) fn params_of(t: &Type, d: &crate::types::Defs, out: &mut Vec<ParamId>
 /// a cycle of the graph of type parameters with a growing edge (an
 /// argument bigger than the parameter in it, `[1]T` for `T`) would need
 /// ever bigger instances. Reported at the growing edge's place.
+///
+/// Milestone I (plan §28.3.8, the core review's BLOCKER 1): an edge from
+/// a call on a bare parameter `U` to an `impl`'s parameter (undecided)
+/// is taken only when `U` is that `impl`'s type, and the parameter is
+/// then a part of `U`, one level smaller. So the test weighs the edges
+/// by depth (a growing edge by how deep its parameter sits in the
+/// argument, an undecided one -1), follows the head a parameter is known
+/// to have (an undecided edge into another head's `impl` isn't taken),
+/// and refuses a cycle only if it grows in all (positive weight). The
+/// false cycle of composed `impl`s (the design review's p6b.kl) goes in
+/// through a growing edge and back out through as many undecided ones,
+/// or through another head's `impl`: it is accepted; one that grows
+/// (each instance making a bigger one, as the review's rec7.kl) is
+/// refused as main refuses it. Without undecided edges this is main's
+/// test: a cycle with a growing edge has a positive weight.
 pub(super) fn expansion(g: &Globals, diags: &mut Diags) {
+    use std::collections::HashMap;
     let edges = g.expansion_edges.borrow();
-    let reaches = |from: ParamId, to: ParamId| {
-        let mut stack = vec![from];
-        let mut seen = vec![from];
-        while let Some(x) = stack.pop() {
-            if x == to {
-                return true;
-            }
-            // (Undecided edges, milestone I: never part of a refused cycle.)
-            for e in edges.iter().filter(|e| e.from == x && !e.undecided) {
-                if !seen.contains(&e.to) {
-                    seen.push(e.to);
-                    stack.push(e.to);
+    let d = g.defs();
+    let weight: Vec<i64> = edges
+        .iter()
+        .map(|e| match () {
+            _ if e.undecided => -1,
+            _ if e.growing => occ_depth(&e.arg, e.from, &d).map_or(1, |k| k.max(1) as i64),
+            _ => 0,
+        })
+        .collect();
+    let mut from: HashMap<ParamId, Vec<usize>> = HashMap::new();
+    for (i, e) in edges.iter().enumerate() {
+        from.entry(e.from).or_default().push(i);
+    }
+    // The graph of (parameter, its head when known) states, from every
+    // parameter with its head unknown.
+    type St = (ParamId, Option<crate::types::Head>);
+    let mut ids: HashMap<St, usize> = HashMap::new();
+    let mut states: Vec<St> = Vec::new();
+    let mut out: Vec<Vec<(usize, usize)>> = Vec::new();
+    let mut todo: Vec<usize> = Vec::new();
+    let mut state = |s: St, ids: &mut HashMap<St, usize>, states: &mut Vec<St>, out: &mut Vec<Vec<(usize, usize)>>, todo: &mut Vec<usize>| -> usize {
+        *ids.entry(s).or_insert_with(|| {
+            states.push(s);
+            out.push(Vec::new());
+            todo.push(states.len() - 1);
+            states.len() - 1
+        })
+    };
+    for e in edges.iter() {
+        state((e.from, None), &mut ids, &mut states, &mut out, &mut todo);
+    }
+    while let Some(x) = todo.pop() {
+        let (p, h) = states[x];
+        for &i in from.get(&p).map_or(&[][..], Vec::as_slice) {
+            let e = &edges[i];
+            let to_h = match e.part {
+                Some(ih) if e.undecided && h.is_some_and(|h| h != ih) => continue,
+                Some(_) => None,
+                None if e.arg == Type::Param(p) => h,
+                None => crate::types::head_of(&e.arg, &d),
+            };
+            let y = state((e.to, to_h), &mut ids, &mut states, &mut out, &mut todo);
+            out[x].push((i, y));
+        }
+    }
+    // Its strongly connected components, and those holding a cycle of
+    // positive weight.
+    let comp = components(&out);
+    let n_comp = comp.iter().copied().max().map_or(0, |m| m + 1);
+    let mut members: Vec<Vec<usize>> = vec![Vec::new(); n_comp];
+    for (x, &c) in comp.iter().enumerate() {
+        members[c].push(x);
+    }
+    let mut positive = vec![false; n_comp];
+    for (c, xs) in members.iter().enumerate() {
+        let inner: Vec<(usize, usize, i64)> = xs.iter().flat_map(|&x| out[x].iter().filter(|&&(_, y)| comp[y] == c).map(move |&(i, y)| (x, y, i))).map(|(x, y, i)| (x, y, weight[i])).collect();
+        if !inner.iter().any(|&(_, _, w)| w > 0) {
+            continue;
+        }
+        // Bellman-Ford for the longest paths: still improving after as
+        // many rounds as states means a positive cycle.
+        let mut dist: HashMap<usize, i64> = xs.iter().map(|&x| (x, 0)).collect();
+        for round in 0..=xs.len() {
+            let mut changed = false;
+            for &(x, y, w) in &inner {
+                let nd = dist[&x] + w;
+                if nd > dist[&y] {
+                    dist.insert(y, nd);
+                    changed = true;
                 }
             }
+            if !changed {
+                break;
+            }
+            if round == xs.len() {
+                positive[c] = true;
+            }
         }
-        false
-    };
+    }
+    let mut refused = vec![false; edges.len()];
+    for (x, es) in out.iter().enumerate() {
+        for &(i, y) in es {
+            if comp[x] == comp[y] && positive[comp[x]] {
+                refused[i] = true;
+            }
+        }
+    }
     let mut reported: Vec<Span> = Vec::new();
-    for e in edges.iter() {
-        if !e.growing || e.undecided || reported.contains(&e.span) || !reaches(e.to, e.from) {
+    for (i, e) in edges.iter().enumerate() {
+        if !e.growing || !refused[i] || reported.contains(&e.span) {
             continue;
         }
         reported.push(e.span);
@@ -1065,6 +1151,74 @@ pub(super) fn expansion(g: &Globals, diags: &mut Diags) {
                 .help("keep the type arguments the same around the cycle, or make the part that changes a value"),
         );
     }
+}
+
+/// How deep parameter `p` sits in `t` at most, counting a level per type
+/// made of others (an instance's arguments, an array's element, a view's
+/// target, a function type's parameters and result): the measure the
+/// expansive-cycle test weighs its edges by, the one an `impl`'s
+/// parameter is a level below its type in (`crate::names::head_args`).
+fn occ_depth(t: &Type, p: ParamId, d: &crate::types::Defs) -> Option<usize> {
+    let parts = match t {
+        Type::Param(q) => return (*q == p).then_some(0),
+        Type::Fn(ps, r) => ps.iter().chain(std::iter::once(&**r)).cloned().collect(),
+        _ => crate::names::head_args(t, d),
+    };
+    parts.iter().filter_map(|x| occ_depth(x, p, d)).max().map(|k| k + 1)
+}
+
+/// The strongly connected components of a graph given by its out-edges
+/// (`(label, target)`), as a component number per node (Tarjan's
+/// algorithm, without recursion).
+fn components(out: &[Vec<(usize, usize)>]) -> Vec<usize> {
+    let n = out.len();
+    let (mut index, mut low, mut comp) = (vec![usize::MAX; n], vec![0; n], vec![usize::MAX; n]);
+    let (mut on_stack, mut stack) = (vec![false; n], Vec::new());
+    let (mut next, mut n_comp) = (0, 0);
+    for root in 0..n {
+        if index[root] != usize::MAX {
+            continue;
+        }
+        // (node, next out-edge to look at)
+        let mut call: Vec<(usize, usize)> = vec![(root, 0)];
+        index[root] = next;
+        low[root] = next;
+        next += 1;
+        stack.push(root);
+        on_stack[root] = true;
+        while let Some(&mut (x, ref mut k)) = call.last_mut() {
+            if *k < out[x].len() {
+                let y = out[x][*k].1;
+                *k += 1;
+                if index[y] == usize::MAX {
+                    index[y] = next;
+                    low[y] = next;
+                    next += 1;
+                    stack.push(y);
+                    on_stack[y] = true;
+                    call.push((y, 0));
+                } else if on_stack[y] {
+                    low[x] = low[x].min(index[y]);
+                }
+                continue;
+            }
+            call.pop();
+            if let Some(&(parent, _)) = call.last() {
+                low[parent] = low[parent].min(low[x]);
+            }
+            if low[x] == index[x] {
+                while let Some(y) = stack.pop() {
+                    on_stack[y] = false;
+                    comp[y] = n_comp;
+                    if y == x {
+                        break;
+                    }
+                }
+                n_comp += 1;
+            }
+        }
+    }
+    comp
 }
 
 impl FnChecker<'_> {

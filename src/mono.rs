@@ -67,6 +67,15 @@ use crate::types::{Defs, Form, ParamId, Type};
 const MAX_DEPTH: usize = 32;
 const MAX_NAME: usize = 1024;
 
+/// The most instances one generic function may have, and a program in
+/// all (milestone I, the core review's BLOCKER 1): a backstop for chains
+/// of calls in which each instance makes several bigger ones, which
+/// `MAX_DEPTH` alone would stop only after about 2^32 instances. The
+/// largest real programs (tests/run/generics_many.kl, gtraits_many.kl,
+/// the guide's) make at most 30 instances of one function and 60 in all.
+const MAX_INSTANCES_EACH: usize = 1000;
+const MAX_INSTANCES: usize = 20_000;
+
 /// Make the instances of the generic functions the program reaches from
 /// its roots (its tests too, so that every consumer of `check` gets the
 /// same diagnostics), each `(function, type arguments)` once, in the order
@@ -86,7 +95,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     let first = prog.funcs.len();
-    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new() };
+    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), count: HashMap::new(), over: false };
     // The top-level variables' values first (a function's name is a
     // constant, `let F: fn(i64, i64) -> i64 = max;`): their instances are
     // made by the variable (the review's M1).
@@ -262,6 +271,10 @@ struct Mono {
     /// The functions made for built-in implementations used as values
     /// (milestone W): `PartialEq<i64>.eq`.
     builtins: HashMap<(FuncId, Vec<Type>), FuncId>,
+    /// The instances made of each generic function (`MAX_INSTANCES_EACH`),
+    /// and whether the budget's error has been reported.
+    count: HashMap<FuncId, usize>,
+    over: bool,
 }
 
 /// What made an instance: a function's body or a top-level variable's
@@ -313,6 +326,18 @@ impl Mono {
                 return None;
             }
         }
+        let n = self.count.entry(g).or_default();
+        if *n >= MAX_INSTANCES_EACH || self.insts.len() >= MAX_INSTANCES {
+            // Reported once: what follows would only repeat it.
+            if !self.over {
+                self.over = true;
+                let what = if *n >= MAX_INSTANCES_EACH { format!("more than {MAX_INSTANCES_EACH} instances of `{}`", prog.msg_name(g)) } else { format!("more than {MAX_INSTANCES} instances in all") };
+                diags.push(self.chain_from(prog, at, Diag::error(span, format!("this call would make {what}"))
+                    .note(None, format!("a generic function may have {MAX_INSTANCES_EACH} instances, and a program {MAX_INSTANCES} in all: a chain of generic calls in which each instance makes others of bigger types never ends"))));
+            }
+            return None;
+        }
+        *n += 1;
         let mut f = prog.funcs[g].clone();
         let map: Vec<(ParamId, Type)> = f.tparams.iter().copied().zip(targs.iter().cloned()).collect();
         f.ret = crate::types::subst(&f.ret, &map, d);

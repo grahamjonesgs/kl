@@ -995,8 +995,9 @@ impl FnChecker<'_> {
 /// the provided bodies' `Self` only when that method has a provided body
 /// the call may reach (on a bare parameter, or a head whose `impl`
 /// doesn't write it); the edges from a bare parameter to every `impl`'s
-/// parameters are undecided, and no refused cycle needs them. (An
-/// operation, `mi` None, keeps W's edges.)
+/// parameters are undecided: taken only into the `impl` of the head the
+/// parameter has, and weighed as the step down to a part they are
+/// (`generic::expansion`). (An operation, `mi` None, keeps W's edges.)
 fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: Span, what: String) -> Vec<crate::names::Edge> {
     let d = g.defs();
     let mut edges = Vec::new();
@@ -1005,11 +1006,11 @@ fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: S
         Type::Param(u) => {
             let sp = g.traits.defs[t.0].self_param;
             if provided {
-                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone(), undecided: false });
+                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone(), undecided: false, part: None });
             }
             for im in g.traits.impls.iter().filter(|im| im.trait_ == t) {
                 for &q in &im.params {
-                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some() });
+                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some(), part: Some(im.head) });
                 }
             }
         }
@@ -1027,7 +1028,7 @@ fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: S
                     let mut ps = Vec::new();
                     super::generic::params_of(a, &d, &mut ps);
                     for p in ps {
-                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false });
+                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, part: None });
                     }
                 }
             }
@@ -1037,7 +1038,7 @@ fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: S
                 let mut ps = Vec::new();
                 super::generic::params_of(st, &d, &mut ps);
                 for p in ps {
-                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone(), undecided: false });
+                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone(), undecided: false, part: None });
                 }
             }
         }
