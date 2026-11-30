@@ -1,0 +1,69 @@
+// Milestone I-b (the second verification's MAJOR 3 and 4): a recursive
+// associated type (`type N: Nest`) followed ten levels deep from a type
+// parameter, a trait's associated type declared `type A: Nest`, and a
+// method's own `where Self.A: Nest`. I-a stopped at four levels and klc
+// panicked in lowering past them; the output is Rust's for the same
+// program.
+
+trait Nest {
+    type N: Nest;
+    fn down(self: Self) -> Self.N;
+    fn v(self: Self) -> i64;
+}
+
+struct Z { k: i64 }
+
+impl Nest for Z {
+    type N = Z;
+    fn down(self: Self) -> Z {
+        Z { k: self.k + 1 }
+    }
+    fn v(self: Self) -> i64 {
+        self.k
+    }
+}
+
+fn deep<T: Nest>(t: T) -> i64 {
+    t.down().down().down().down().down().down().down().down().down().down().v()
+}
+
+trait Tr {
+    type A;
+    fn get(self: Self) -> Self.A;
+    fn own(self: Self) -> i64
+    where
+        Self.A: Nest,
+    {
+        self.get().down().down().down().down().down().down().down().down().down().down().v()
+    }
+}
+
+trait Tr2 {
+    type A: Nest;
+    fn get(self: Self) -> Self.A;
+    fn declared(self: Self) -> i64 {
+        self.get().down().down().down().down().down().v()
+    }
+}
+
+struct S {}
+
+impl Tr for S {
+    type A = Z;
+    fn get(self: Self) -> Z {
+        Z { k: 0 }
+    }
+}
+
+impl Tr2 for S {
+    type A = Z;
+    fn get(self: Self) -> Z {
+        Z { k: 100 }
+    }
+}
+
+fn main() {
+    print(deep(Z { k: 0 }), " ", Tr.own(S {}), " ", Tr2.declared(S {}), "\n");
+}
+
+// out: 10 10 105

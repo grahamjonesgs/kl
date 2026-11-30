@@ -68,7 +68,7 @@ pub struct Program {
     /// The methods' own `where` bounds on shared projections (milestone
     /// I-b): (parameter, "`Tr.twice`'s `where Self.A: Copy`"), for the
     /// messages (`types::own_where_note`).
-    pub own_wheres: Vec<(crate::types::ParamId, String)>,
+    pub own_wheres: Vec<(Type, String)>,
 }
 
 /// A `test fn` (milestone P).
@@ -1106,4 +1106,17 @@ pub fn error_types(f: &Func) -> usize {
     let mut n = f.locals.iter().filter(|l| l.ty.contains_error()).count();
     crate::own::walk_block(&f.body, &mut |e| n += usize::from(e.ty.contains_error()), &mut |_| {});
     n
+}
+
+/// The first expression of function `f` whose type holds `Type::Error`
+/// (its span), if any: with no error reported, a type klc couldn't work
+/// out (the second verification's MAJOR 3 and 4).
+pub fn first_error_type(f: &Func) -> Option<Span> {
+    let mut at = None;
+    crate::own::walk_block(&f.body, &mut |e| {
+        if at.is_none() && e.ty.contains_error() {
+            at = Some(e.span);
+        }
+    }, &mut |_| {});
+    at.or_else(|| f.locals.iter().find(|l| l.ty.contains_error()).map(|l| l.span))
 }

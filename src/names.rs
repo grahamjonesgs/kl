@@ -17,7 +17,7 @@ use crate::hir::FuncId;
 use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, ParamDef, ParamId, ParamOf, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
 
 mod traits;
-pub use traits::{head_args, impl_method_wheres, impl_rules, impl_method_types, inst_decl_in, into_fixes, method_decl_in, missing_methods, MethodParts, TraitFn};
+pub use traits::{head_args, impl_method_wheres, MAX_PROJ_DEPTH, impl_rules, impl_method_types, inst_decl_in, into_fixes, method_decl_in, missing_methods, MethodParts, TraitFn};
 #[cfg(test)]
 pub use traits::builtin_methods;
 
@@ -250,6 +250,9 @@ pub struct Globals {
     /// Each function's `where` predicates: which of its `wheres` each
     /// wrote, and its span (milestone I-b, for `impl_method_wheres`).
     pub where_spans: Vec<(usize, std::ops::Range<usize>, Span)>,
+    /// Every method's own `where` bounds, for the messages (`own_wheres`,
+    /// made once before the bodies are checked).
+    pub own_list: Vec<(Type, String)>,
     /// The names each module's code sees, by kind, for "did you mean"
     /// (`item_names`): made once per module, not per unknown name.
     pub names_cache: RefCell<HashMap<(usize, &'static str), NameList>>,
@@ -1278,6 +1281,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         pending_mixed: RefCell::new(Vec::new()),
         texts: Vec::new(),
         where_spans: Vec::new(),
+        own_list: Vec::new(),
         names_cache: RefCell::new(HashMap::new()),
         params: Vec::new(),
         impl_params: HashMap::new(),

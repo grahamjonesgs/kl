@@ -16980,6 +16980,93 @@ gtraits_iter_symbols_own) and this part's two (gtraits_where_assoc,
 gtraits_where_implied) added; no recorded hash changed. `cargo test`
 release 6776 passed, 0 failed, and 153 unit tests, debug the same.
 
+### The second verification's findings
+
+The second verification of the core fixes (Ib-f6..Ib-f8;
+~/.cache/kl-iter-review/core-verify2.md, at 53eec40: 0 BLOCKER, 4 MAJOR, 1
+MINOR, 1 NIT), fixed in Ib-f9 and Ib-f10 on `iter`, following the
+supervisor's rulings.
+
+- **MAJOR 1** (IB43): a method's own `where` (and an inherent `impl`'s,
+  which every method takes as its own) couldn't name a projection an
+  earlier predicate of it gives (`where I.A: It, I.A.Item: Copy`): the
+  shared arm put the bound on `I.A` only while its projections were made.
+  Now, while a function's `where` is resolved, its own bounds so far stay
+  on their parameters and its own assumptions in the list (taken out by
+  position after each predicate, the global ones it adds kept), so the
+  next predicate resolves through them; closed under supertraits as the
+  body's are. The review's five shapes give I-a's and rustc's output
+  (run/gtraits_where_chain, with an inherent `impl`'s `where`, the
+  flatten form `where I.Item: Iterator, I.Item.Item: Copy`, and MAJOR 2's
+  program), and the compound form (`where Bx<I.A>: It, <Bx<I.A> as
+  It>.Item: Weigh`, refused by I-a for another reason) rustc's
+  (run/gtraits_where_chain_assume). The "no associated type" note names
+  the associated type asked for, not `Iterator`'s `Item`, and says a
+  method's own bound holds only in it.
+- **MAJOR 2** (IB44): the E0276 test is decided by Kl's own rule: while an
+  `impl`'s method is checked, the trait method's predicates, substituted,
+  are put in force (as bounds of the projection parameters, as
+  assumptions for other types) and each of the `impl`'s predicates is
+  asked of `satisfies_inst`; so what they imply through supertraits,
+  bindings and `impl`s counts (`Self.A: Weigh` gives `Bx<A>: Weigh` by
+  `impl<Q: Weigh> Weigh for Bx<Q>`, as rustc). The reviewer's probes keep
+  their answers (a fixed supertrait argument and a binding the trait
+  doesn't give refused; the rest accepted).
+- **MAJOR 3** (IB45): a method's own bound made its projections one level
+  shallower than a bound elsewhere (`make_projs(p, 1)`): depth 0 now.
+- **MAJOR 4** (IB46, older than I-b): projections were made 4 levels deep,
+  and a use one deeper became `Type::Error` and a lowering panic. A chain
+  that doesn't branch (one associated type left to follow, `type N:
+  Nest`) is now followed 16 levels deep; one that branches stays at I-a's
+  4 (its projections multiply each level: making the same 16 there took
+  tests/fail/gtraits_recursion_flood from 0.04 s to past 5 minutes).
+  Projections aren't made on demand: the checker's tables are read-only
+  while bodies are checked. Deeper than that, the use is an error ("klc
+  can't work out a type here ... follows a type parameter's associated
+  types 16 levels deep"), from a check over every function's tree before
+  the later passes (IB47): any `Type::Error` left with no error reported
+  is reported there, so lowering never meets one. run/gtraits_where_deep
+  (10 levels from a type parameter, a method's own `where`, a declared
+  `type A: Nest`; rustc's output); fail/gtraits_where_deep_fail (20
+  levels).
+- **MINOR 1** (IB48): the refusals of a sibling relying on another
+  method's own assumption (`where Bx<I.A>: Weigh`) get the note naming
+  whose `where` it is ("has no method", "isn't `Weigh`, which `need`
+  needs"). fail/gtraits_where_own_assume.
+- **NIT 1**: the note says "rely on it" for one `where`, "them" for
+  several; the list of methods' own `where`s is made once per program
+  (`Globals::own_list`), not per message.
+
+**Decided by Claude, for Graham to review:**
+
+- **IB43. A function's own bounds so far are in force while the rest of
+  its `where` is resolved**, as Rust resolves a `where` as a whole.
+- **IB44. The E0276 test asks Kl's own rule with the trait method's
+  predicates assumed**, not a match against them.
+- **IB45. A method's own bound makes projections as deep as any bound.**
+- **IB46. Non-branching associated-type chains are followed 16 levels,
+  branching ones 4 (I-a's)**; projections on demand would need the
+  checker to add parameters while it checks bodies (its tables are
+  shared read-only), left for later. Deeper: an error at the use.
+- **IB47. Before the later passes, any type klc couldn't work out with no
+  error reported is an error**, never a panic in lowering.
+- **IB48. A method's own assumptions get the same note as its own
+  bounds** in a sibling's refusal.
+
+**Checks.** Against main before I (0060a90): 949 programs, 5763 builds, 0
+refused, 0 IR differences; diagnostics differ for the same 24 refused
+programs as after the first verification. Against f976f5d: 1032 programs,
+6249 builds, 0 refused, IR differing only in the 39 lib/fixed.kl builds by
+IB24's line; diagnostics differ for the same 18 refused programs. The
+generated corpus (399 programs, 3591 builds) and the first verifier's 98
+`where` programs (882 builds): as before (0 refused, 0 IR differences; the
+98 identical); the second verifier's 73 probes against f976f5d (657 builds):
+I-a accepts 288, I-b those and 135 more, 0 IR differences. The unit tests'
+`fuzz_every_position` took 576 s in the release run (about 400 s before;
+the machine was also running other work). tests/ir.sums: gtraits_where_chain,
+gtraits_where_chain_assume and gtraits_where_deep added; no recorded hash
+changed. `cargo test` release 6811 passed, 0 failed, and 153 unit tests, debug the same.
+
 ### 28.22 I-b: the tools review's fixes
 
 **Built** (steps Ibt1–Ibt6, 2026-11-30, branch `iter-tools` from `iter` at
