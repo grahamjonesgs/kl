@@ -488,6 +488,9 @@ impl FnChecker<'_> {
                     _ => None,
                 },
                 (H::Field(x, _) | H::Index(x, _), _) => find(x, ix_fn),
+                // Through an owner in the element (`vn[0].bx.v = 3`: the
+                // second verification's MINOR 3): as writable as it.
+                (H::Deref(x), 0) if matches!(x.ty, Type::Ptr(_, View::Own)) => find(x, ix_fn),
                 _ => None,
             }
         }

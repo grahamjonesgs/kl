@@ -33,14 +33,10 @@ pub struct Edge {
     pub what: String,
     pub arg: Type,
     /// From a call of a trait's method on a bare type parameter to an
-    /// `impl`'s parameter (milestone I, plan §28.3.8): taken only where
-    /// the parameter is that `impl`'s type, and then one level smaller
-    /// (the expansive-cycle test weighs it -1).
+    /// `impl`'s parameter (milestone I, plan §28.3.8, §28.19): left out
+    /// of the expansive-cycle test (it over-approximates); a cycle through
+    /// it is recursion that may grow, counted at monomorphization.
     pub undecided: bool,
-    /// From a bare type parameter to a parameter of the `impl` for this
-    /// head (W's "every `impl`" edges): the parameter is the head's
-    /// argument at this index, a part of the type, not the type.
-    pub part: Option<(crate::types::Head, usize)>,
 }
 
 /// The type parameters a type is resolved with (milestone U): those of
@@ -786,7 +782,7 @@ impl Globals {
                 let mut ps = Vec::new();
                 collect_params(a, &d, &mut ps);
                 for p in ps {
-                    self.expansion_edges.borrow_mut().push(Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: n.clone(), arg: a.clone(), undecided: false, part: None });
+                    self.expansion_edges.borrow_mut().push(Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: n.clone(), arg: a.clone(), undecided: false });
                 }
             }
         }

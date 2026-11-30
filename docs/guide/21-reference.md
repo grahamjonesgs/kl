@@ -1290,7 +1290,8 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `clone` can't copy a `CBuf`: it has a `Drop`, and a copy of its bytes would run its `drop` twice `` | `impl Clone for CBuf`, or lend the value |
 | `` `D` can't be `Clone`: it has a `Drop` `` (`#[derive(Clone)]`) | remove the derive and write `impl Clone for D` |
 | `` `==` gives `T` the type `Wrap<T>` on a path that comes back to it `` | keep the type arguments the same around the cycle (also `<`, `clone`, `drop`, printing) |
-| `` this call would make more than 256 instances in the recursion that `deep` begins `` | each instance makes bigger ones (often through an associated type): keep the types the same |
+| `` this call would make an instance of `deep` 128 calls deep in a recursion whose types change `` / `` ... instances of recursion whose types change holding more than 400000 expressions `` | each instance makes other, bigger ones (through a call on a type parameter, or an associated type): keep the types the same |
+| `` `swap` gets two writable views of `vn` `` | one of them was made by a call (`vn[i]` through `index_mut`), which may move what the other views: swap through one view, or with `take` and a local |
 | `` `Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns `` | write `drop(x)` |
 | `` `drop` frees what an owner holds, and a `str` is a view, which owns nothing `` | drop an owner; `free` a raw pointer in `unsafe` |
 | `` the `every` handler drops a `String` here, through generic code, and that frees memory `` | no `drop` of a type that owns memory in a handler |

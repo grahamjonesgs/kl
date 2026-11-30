@@ -1,0 +1,57 @@
+// Milestone I (plan §28.19; the second verification of the core fixes,
+// MINOR 2): finite recursion through associated types that Rust compiles
+// is compiled: 10 undecided bits as a type, each call deciding the first
+// one both ways, 2047 instances of `f`, no chain more than 10 deep. The
+// recursion budget limits a chain's depth (128) and the instances' size,
+// not their number. Rust's output.
+
+trait Bits: Copy {
+    type A: Bits;
+    type B: Bits;
+    fn a(self: Self) -> Self.A;
+    fn b(self: Self) -> Self.B;
+    fn v(self: Self) -> i64;
+}
+#[derive(Copy)]
+struct E {}
+#[derive(Copy)]
+struct U<R> { r: R }
+#[derive(Copy)]
+struct D0<R> { r: R }
+#[derive(Copy)]
+struct D1<R> { r: R }
+impl Bits for E {
+    type A = E;
+    type B = E;
+    fn a(self: Self) -> E { E {} }
+    fn b(self: Self) -> E { E {} }
+    fn v(self: Self) -> i64 { 0 }
+}
+impl<R: Bits> Bits for U<R> {
+    type A = D1<R>;
+    type B = D0<R>;
+    fn a(self: Self) -> D1<R> { D1 { r: self.r } }
+    fn b(self: Self) -> D0<R> { D0 { r: self.r } }
+    fn v(self: Self) -> i64 { self.r.v() * 2 }
+}
+impl<R: Bits> Bits for D0<R> {
+    type A = D0<R.A>;
+    type B = D0<R.B>;
+    fn a(self: Self) -> D0<R.A> { D0 { r: self.r.a() } }
+    fn b(self: Self) -> D0<R.B> { D0 { r: self.r.b() } }
+    fn v(self: Self) -> i64 { self.r.v() * 2 }
+}
+impl<R: Bits> Bits for D1<R> {
+    type A = D1<R.A>;
+    type B = D1<R.B>;
+    fn a(self: Self) -> D1<R.A> { D1 { r: self.r.a() } }
+    fn b(self: Self) -> D1<R.B> { D1 { r: self.r.b() } }
+    fn v(self: Self) -> i64 { self.r.v() * 2 + 1 }
+}
+fn f<X: Bits>(x: X, n: i64) -> i64 {
+    if n == 0 { return x.v(); }
+    f(x.a(), n - 1) + f(x.b(), n - 1)
+}
+fn main() { print(f(U { r: U { r: U { r: U { r: U { r: U { r: U { r: U { r: U { r: U { r: E {} } } } } } } } } } }, 10), "\n"); }
+
+// out: 523776

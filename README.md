@@ -2899,11 +2899,11 @@ fn main() {
 - **`Fixed`** (lib/fixed.kl): a Q16.16 number with integer instructions
   only, printed as the shortest decimal that reads back (a tie to even);
   examples/fixed_vs_f64.kl renders one Mandelbrot picture with both.
-- **Monomorphization ends**: polymorphic recursion through trait calls is
-  refused as before, and a chain the check can't see (through associated
-  types) stops at 32 levels of nesting or 256 instances made through the
-  recursion (200,000 expressions); programs without such recursion are
-  never limited.
+- **Monomorphization ends**: polymorphic recursion the check sees is
+  refused as before, and growth it doesn't (through a call on a type
+  parameter, or associated types) stops at 32 levels of nesting, 128 calls
+  deep, or 400,000 expressions; programs without such recursion are never
+  limited.
 - **Tools**: the language server, `klc doc`, `klc fmt` and the debugger
   (`b ops.Add<V2<i64>,V2<i64>>.add`) know the new forms; Vim and VS Code 0.9.0.
   The review's fixes (plan §28.20, VS Code 0.9.1): hover, go to

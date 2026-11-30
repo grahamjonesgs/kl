@@ -1,0 +1,46 @@
+// Milestone I (plan §28.19; the second verification of the core fixes,
+// BLOCKER 1): `swap` of two places reached through `index_mut` gets two
+// writable views of one owner, and an `index_mut` that grows the
+// container would move what the first views (a double free): refused, as
+// Rust refuses it (E0499). Two variables written directly keep main's
+// rules (the last `swap` is accepted).
+use ops;
+
+struct N { d: [dyn]i64, v: i64 }
+
+struct VN { a: [dyn]N }
+
+impl ops.Index<i64> for VN {
+    type Output = N;
+    fn index(self, i: i64) -> *const N {
+        &self.a[i]
+    }
+}
+
+impl ops.IndexMut<i64> for VN {
+    fn index_mut(var self, i: i64) -> *N {
+        while self.a.len <= i {
+            append(&self.a, N { d: [], v: self.a.len });
+        }
+        &self.a[i]
+    }
+}
+
+fn main() {
+    var vn = VN { a: [] };
+    var d0: [dyn]i64 = [];
+    append(&d0, 42);
+    append(&vn.a, N { d: d0, v: 100 });
+    swap(&vn[0].d, &vn[5000].d);
+    swap(&vn[0], &vn[5000]);
+    swap(&vn[0].v, &vn[1].v);
+    var x = 1;
+    var y = 2;
+    swap(&x, &y);
+    print(vn.a[0].d.len, " ", x, "\n");
+}
+
+// error: gtraits_swap_index.kl:34:5: error: `swap` gets two writable views of `vn`
+// error: gtraits_swap_index.kl:35:5: error: `swap` gets two writable views of `vn`
+// error: gtraits_swap_index.kl:36:5: error: `swap` gets two writable views of `vn`
+// error: 3 errors found

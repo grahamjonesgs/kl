@@ -1,0 +1,27 @@
+// Milestone I (plan §28.3.8): polymorphic recursion through a provided
+// body (`p` calls `self.a(n)`, and `U`'s `a` calls `p` on a `U<Self>`) is
+// refused by the expansive-cycle test with main's error: the provided
+// body's edge is decided.
+
+trait P: Copy {
+    fn a(self, n: i64) -> i64;
+    fn p(self, n: i64) -> i64 { self.a(n) }
+}
+
+impl P for i64 {
+    fn a(self, n: i64) -> i64 { n }
+}
+
+#[derive(Copy)]
+struct U<X> { x: X }
+
+impl<X: P> P for U<X> {
+    fn a(self, n: i64) -> i64 { if n > 0 { U { x: *self }.p(n - 1) } else { 0 } }
+}
+
+fn main() {
+    print(U { x: 1 }.a(3), "\n");
+}
+
+// error: gtraits_recursion_provided.kl:19:44: error: `P` gives `X` the type `U<X>` on a path that comes back to it
+// error: 1 error found

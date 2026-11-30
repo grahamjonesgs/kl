@@ -68,6 +68,7 @@ fn main() {
 // error: note: worked out through `U<U<i64>>.N`, `U<i64>.N`
 // error: gtraits_const_panic_inst.kl:61:35: error: the constant `A1.V` is defined through itself
 // error: note: worked out through `A1.V`, `A2.V`, `A1.V`
-// error: gtraits_const_panic_inst.kl:61:41: error: the constant `R.X` is defined as itself
+// error: gtraits_const_panic_inst.kl:61:41: error: the constant `R.X` is defined through itself
+// error: note: `Self.X + 1` uses `R.X`
 // error: 4 errors found
 // no-error: `A1.V`, `A2.V`, `A1.V`, `A2.V`
