@@ -15519,6 +15519,32 @@ Decided by Claude, for Graham to review: IF1–IF8 (§28.19).
   run/fail tests (gtraits_decl's overlap cases, gtraits_convert_pairs'
   every pair against Rust) rather than written as unit tests.
 
+**I-a, the end** (the supervisor, 2026-11-30). The reviews and their
+fixes, in order: the core review (§28.19, Ia-f1–Ia-f8) and the tools review
+(§28.20, It1–It4) on two branches, merged; the tools verification (It5);
+five verifications of the core fixes (§28.19's parts, Ia-f9–Ia-f35). The
+fifth verification's fixes (Ia-f30–Ia-f35) were not verified again
+independently: they only take refusals away (automatic drops refuse
+nothing statically) and make checks faster, and the comparisons were rerun
+(cmp.py: 949 programs, 0 refused that main accepts, 0 IR differences; the
+generated corpora of 2,108, 600 and 300 programs: every program main
+accepts accepted with main's IR). The final tree is `gtraits-tools`
+f976f5d: `cargo test` 6564/6564 and 145 unit tests, debug and release;
+editors/vscode-test 79 + 13 + 53 (extension 0.9.1). **The board** (kits
+from f976f5d): Linux 754/754 normal and checked; the board's klc 95/95;
+bare metal 11/12 normal and checked (reaction needs a person at the
+switches, as always); board-check --boot afterwards 19 PASS. **The
+libraries' cost on the board** (ID48; check.sh's own timing is skipped on
+the board, whose busybox `date` has no nanoseconds, so measured by hand
+with /proc/uptime, best of 3): `klc build hello.kl --emit-ll` 0.38 s with
+I's libraries, 0.27 s without (`KLC_NO_I_LIBS=1`); a whole hello build
+46.8 s with, 46.7 s without: +0.1 s, 0.3%, under ID48's 2%.
+Decisions for Graham to review: ID1–ID49, IB1–IB12, IF1–IF26, IT1–IT18;
+the two departures from the governing rule in invariant 1 (IF14/IF15:
+views returned by calls and `swap` borrow like Rust, refusing some programs
+main accepted, sound ones too; programs main refuses only through W's
+over-wide edges get the budget's message).
+
 ### 28.19 The review's fixes: core
 
 The core review of I-a as built (soundness, checker, codegen;
