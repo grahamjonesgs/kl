@@ -14781,13 +14781,23 @@ board the hello build is ~13 s, mostly LLVM).
    the second verification's NIT 1); and (§28.19, the core review's NIT
    1) the help for a method two traits give writing a `self: Self`
    method's receiver by value, as it compiles (main's wrote `&a`). One
-   deliberate exception, a soundness fix (§28.19, IF14, decided by
-   Claude, for Graham to review): a view a call returns is an opaque loan
-   of what the call was given, so a program main accepts that holds a
-   field of such a view across a write to the container (main took
-   `&vn.at(0).d` for a loan of `vn.b`, a use after free) is refused; none
-   in the repository is. Each tests/fail difference is listed by program
-   in the status.
+   deliberate departure from this invariant, beyond unsound programs
+   (§28.19, IF14 and IF15, decided by Claude, for Graham to review): a
+   view a call returns borrows all of what the call was given, and `swap`
+   with a view a call made borrows the whole owner, as in Rust. So main
+   programs that use such a view, or a part of it, while anything else
+   reads, writes or moves another part of the same value, or that `swap`
+   it with another part, are refused. Main accepted them only when the
+   field index after the call happened to name a disjoint field of the
+   source (`&vn.at(0).x` was taken for `vn.a`). A few are use after free;
+   most are sound (the third verification: of 274 generated main
+   programs main accepts, I refuses 205, 184 of them sound; of 226 `swap`
+   programs, 106, 92 swapping disjoint places; rustc refuses every one).
+   The fix is a separate call or a local (guide ch. 6, "Programs from
+   before generic traits"). Their diagnostics name the whole value ("a
+   view of `vn`" for main's "of `vn.b`"). No program in the repository
+   changes. Each tests/fail difference is listed by program in the
+   status.
 2. **Built-in operands never reach a trait.** An operator, `as`, `?` with
    one error type, and `for` over a built-in sequence or range form take
    main's code, first and unchanged; the trait paths start only where main
@@ -15821,17 +15831,30 @@ supervisor's rulings replaced the skeleton test.
   price is that growth through a call on a bare parameter gets the
   budget's message instead of D11's (invariant 1's listed kind). I found
   no reason it is worse than the skeleton test.
-- **IF14. A view a call returns is an opaque loan of its source**
-  (BLOCKER 2), although that refuses programs main accepts: they are
-  unsound (a use after free main compiles), and Rust refuses them. No
-  program of the repository's corpus is newly refused (cmp.py: 0 of
-  949), nor of the verification's 2108 generated main-syntax programs.
-- **IF15. `swap` refuses two overlapping views only when a call made one
-  of them**, so main's `swap` of places written directly is unchanged
-  (main already refuses `swap(&a[0], &a[1])` on an array).
+- **IF14. A view a call returns borrows all of what the call was given**
+  (BLOCKER 2; reworded after the third verification): it is an opaque
+  loan of its source, as in Rust. This is a departure from the governing
+  rule beyond unsound programs: main programs that use such a view (or a
+  part of it) while anything else reads, writes or moves another part of
+  the same value are refused, and most of them are sound (184 of the 205
+  such generated programs main accepts; the rest are use after free or
+  aliasing); main accepted them only by a field-index accident. rustc
+  refuses every one. The fix is a separate call, or a local (guide ch. 6,
+  "Programs from before generic traits"; tests/fail/
+  gtraits_view_of_call_main). No program in the repository is refused
+  (cmp.py: 0 of 949).
+- **IF15. `swap` of a place and a view a call made borrows the whole
+  owner**: two overlapping views of which a call made one are refused, as
+  Rust's E0499. This too refuses sound main programs (of 226 generated
+  `swap` programs main accepts, 106, 92 of them swapping disjoint places:
+  `swap(&vn.a[0].x, vn.cm())`); rustc refuses every one. A `swap` of
+  places written directly is unchanged (main already refuses
+  `swap(&a[0], &a[1])` on an array). The fix: swap through a local.
 - **IF16. The budget's limits**: 128 steps (Rust's recursion limit) and
   400,000 expressions (measured: under 200 MB and 0.65 s on every
-  reproducer).
+  reproducer). *(As revised after the third verification: 128 instances
+  of one function on a chain, as rustc counts, IF17; the expressions are
+  a size limit, IF18.)*
 
 **Tests.** New: run/gtraits_adapter_chain20, gtraits_adapter_far,
 gtraits_recursion_finite, gtraits_index_box (Rust's output);
@@ -15847,6 +15870,78 @@ main accepts, 0 IR differences, diagnostics differing for the same 15
 programs main refuses (69 builds); the verification's 2108 generated
 programs: main accepts 217, I all of them with main's IR. `cargo test`
 release 6467 passed, 0 failed, and 134 unit tests; debug the same; editors/vscode-test 62 + 13 + 53.
+
+**The third verification's findings** (2026-11-30, ~/.cache/kl-gtraits-
+review/built/core-verify3.md, at f3a3be8: 0 BLOCKER, 1 MAJOR, 3 MINOR, 1
+NIT; all fixed in Ia-f21 to Ia-f25). The verification found IF14 and IF15
+sound, refusing exactly what rustc refuses on 1,362 generated programs.
+
+- **MAJOR 1** (Ia-f24, the test; Ia-f25, the text): IF14's and
+  invariant 1's wording described the exception as refusing only unsound
+  programs. Reworded (invariant 1, IF14, IF15; the guide's ch. 6
+  "Programs from before generic traits" and ch. 21): a view a call
+  returns borrows all of what the call was given, and `swap` with a view
+  a call made borrows the whole owner, as in Rust; this refuses main
+  programs that main accepted only by a field-index accident, most of
+  them sound. It is a departure from the governing rule beyond unsound
+  programs, decided by Claude, for Graham to review. The code is
+  unchanged. tests/fail/gtraits_view_of_call_main has the representative
+  sound shapes (another field written, read, given to the same call, and
+  `swap` with a call's view), each refused by rustc (E0503, E0502,
+  E0499, E0499 in a Rust twin), and their fixes, accepted.
+- **MINOR 1** (Ia-f21 a5ab444): the depth counted every step through a
+  cycle; rustc's recursion limit counts the instances of one function on
+  the chain, so mutual recursion rustc compiles was refused (mut_131,
+  mut8). The depth of an instance is now the number of instances of its
+  function on the chain since it entered recursion that may grow; past
+  128 it is refused (one function: 129 accepted, 130 refused, as rustc).
+  It stays sound: an infinite chain repeats some function without bound.
+  The expression cap is now worded as the size limit it is ("too many
+  instances of recursion whose types change: more than 400000
+  expressions"); it bounds the hang cases (every bf, bud, multi, nest2,
+  flood, wide reproducer under 0.6 s and 270 MB), and no longer calls
+  finite recursion "endless".
+- **MINOR 2** (Ia-f22 73e23ab; on main too): an automatic drop made
+  `Drop` instances without an edge, so a `Drop` whose body makes two
+  values of bigger types hung klc (7 GB in 20 s), a hole in IF13's
+  argument. Every owning local and value of a type holding a parameter
+  now gets the edges `drop(x)` gets (views drop nothing; a declaration
+  without a body runs none); from a bare parameter they are undecided
+  (left to the budget: as decided edges they falsely refused main's
+  autodrop_generic, traits_drop and others, through a trait declaration's
+  `self`), and an automatic drop's error isn't reported where an explicit
+  operation's identical edge was. drop1.kl gets D11 at once. Checked: no
+  IR changes, no program main accepts refused (cmp.py 0, the 2108
+  generated programs 0), the same diagnostics for main's tests/fail.
+  IF13's argument now holds for automatic drops too.
+- **MINOR 3** (Ia-f23 d6f0631): `append(&c[i].f, x)` writes through
+  `index_mut`, as `take` and `swap` do.
+- **NIT 1** (Ia-f21): U's 32-level / 1024-character backstop is fatal in
+  counted recursion (one error, then klc stops: flood4c gave 1024).
+
+**Decided by Claude, for Graham to review:**
+
+- **IF17. The recursion depth is counted per function**, as rustc's
+  recursion limit is: 128 instances of one function on a chain.
+- **IF18. The 400,000-expression cap is a size limit**, said as one;
+  raising it would let the hang cases grow (it bounds them at about
+  270 MB).
+- **IF19. Automatic drops get `drop(x)`'s edges**, those from a bare
+  parameter undecided, and their errors only where an explicit edge's
+  weren't (main's messages unchanged).
+
+**Tests.** New: run/gtraits_recursion_mutual, gtraits_index_append
+(Rust's output); fail/gtraits_recursion_flood, gtraits_drop_recursion,
+gtraits_view_of_call_main; the budget tests' messages updated.
+tests/ir.sums: every recorded hash unchanged; the new run programs added.
+tests/fail against main: the same 7 programs differ. The governing-rule
+check: 949 programs, 5,763 builds, 5,694 identical, 0 refused by I that
+main accepts, 0 IR differences, the same 15 programs' diagnostics; the
+2108 generated programs: main accepts 217, I all with main's IR; the
+third verification's 504 + 405 IF14/IF15 programs unchanged (205 and 106
+refused that main accepts, as rustc). `cargo test` release 6492 passed, 0
+failed, and 134 unit tests; debug the same; editors/vscode-test 62 + 13
++ 53.
 
 ### 28.20 The review's fixes: tools and docs
 

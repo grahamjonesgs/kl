@@ -335,6 +335,6 @@ fn d0<G: Grow>(g: G, n: i64) -> i64 {
 }
 fn main() { print(d0(W { x: 1 }, 3), "\n"); }
 
-// error: gtraits_budget_cost.kl:334:5: error: this call would make instances of recursion whose types change holding more than 400000 expressions (here of `d0`)
+// error: gtraits_budget_cost.kl:334:5: error: this call would make too many instances of recursion whose types change: more than 400000 expressions (here of `d0`)
 // error: is made here, in `main`
 // error: 1 error found

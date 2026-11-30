@@ -1,0 +1,24 @@
+// Milestone I (plan §28.19; the third verification of the core fixes,
+// MINOR 1): the recursion budget counts depth per function, as rustc's
+// recursion limit does: an 8-bit counter held as a type, stepped by two
+// functions in turn (256 instances, 128 of each), compiles, as rustc
+// compiles it. The output is Rust's.
+
+trait Counter: Copy { type Inc: Counter; fn inc(self: Self) -> Self.Inc; }
+#[derive(Copy)]
+struct E {}
+#[derive(Copy)]
+struct T {}
+#[derive(Copy)]
+struct D0<R> { r: R }
+#[derive(Copy)]
+struct D1<R> { r: R }
+impl Counter for E { type Inc = E; fn inc(self: Self) -> E { E {} } }
+impl Counter for T { type Inc = T; fn inc(self: Self) -> T { T {} } }
+impl<R: Counter> Counter for D0<R> { type Inc = D1<R>; fn inc(self: Self) -> D1<R> { D1 { r: self.r } } }
+impl<R: Counter> Counter for D1<R> { type Inc = D0<R.Inc>; fn inc(self: Self) -> D0<R.Inc> { D0 { r: self.r.inc() } } }
+fn count<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 0; } other(c.inc(), n - 1) + 1 }
+fn other<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 0; } count(c.inc(), n - 1) + 1 }
+fn main() { print(count(D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: E {} } } } } } } } }, 5), "\n"); }
+
+// out: 5

@@ -1,0 +1,15 @@
+// Milestone I (plan §28.19; the third verification of the core fixes,
+// MINOR 2; main's syntax, which main never finishes): a `Drop` whose body
+// makes values of bigger types, dropped automatically, gets the edges an
+// explicit `drop(x)` gets, so the expansive-cycle test refuses it at once
+// (each drop made two bigger ones, about 2^32 instances before U's
+// backstop).
+
+struct W<T> { x: [dyn]T }
+struct V<T> { x: [dyn]T }
+impl<T> Drop for W<T> { fn drop(var self) { let a: W<W<T>> = W { x: [] }; let b: V<W<T>> = V { x: [] }; } }
+impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+fn main() { let w: W<i64> = W { x: [] }; print(1, "\n"); }
+
+// error: gtraits_drop_recursion.kl:10:49: error: `drop` gives `T` the type `W<T>` on a path that comes back to it
+// error: 4 errors found
