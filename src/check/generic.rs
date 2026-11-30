@@ -921,7 +921,7 @@ impl FnChecker<'_> {
             let mut ps = Vec::new();
             params_of(a, &d, &mut ps);
             for p in ps {
-                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, part: None });
+                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false });
             }
         }
     }
@@ -1088,108 +1088,50 @@ pub(super) fn params_of(t: &Type, d: &crate::types::Defs, out: &mut Vec<ParamId>
 /// argument bigger than the parameter in it, `[1]T` for `T`) would need
 /// ever bigger instances. Reported at the growing edge's place.
 ///
-/// Milestone I (plan §28.3.8, §28.19: the core review's BLOCKER 1 and its
-/// verification's MAJOR 1): an edge from a call on a bare parameter `U` to
-/// an `impl`'s parameter (undecided) is taken only when `U` is that
-/// `impl`'s type, and the parameter is then an argument of `U`'s head, one
-/// level smaller. So the test runs on states (parameter, skeleton): the
-/// part of the parameter's type known from the edges that led there, its
-/// heads down to a depth (`Skel`, cut at the deepest type the edges
-/// write, plus one). A growing edge gives its target the argument with
-/// the source's skeleton in it; a pass-through keeps it; an "every
-/// `impl`" edge gives the `impl`'s parameter its part of the skeleton,
-/// and an undecided one isn't taken into another head's `impl`. Edges
-/// are weighed by depth (a growing edge by how deep its parameter sits in
-/// the argument, an undecided one -1, the rest 0), and a strongly
-/// connected component of states holding a cycle of positive weight
-/// (Bellman-Ford) has its growing edges reported. An adapter over a
-/// composition of adapters (`Pipe<I>` holding `Add1<Add1<Add1<I>>>` and
-/// calling a provided method on it) goes in through a growing edge and
-/// must go down through every known level before it can reach its own
-/// `impl` again: accepted at any depth the program writes; real growth
-/// (the review's rec7.kl) is refused as main refuses it. Without undecided
-/// edges a cycle with a growing edge has a positive weight: main's test.
+/// Milestone I (plan §28.3.8, §28.19, the second verification's ruling):
+/// main's algorithm over the *decided* edges only. The undecided ones
+/// (from a method call on a bare parameter to every `impl`'s parameters)
+/// are left out: they over-approximate (the design review's p6b.kl, every
+/// adapter over a composition of adapters), and growth through them, as
+/// through associated types, is caught at monomorphization by the
+/// recursion budget (mono.rs). The edge set is a subset of main's, so a
+/// program main accepts is accepted.
 ///
-/// Gives, per parameter, the cycle of the plain graph of parameters
-/// (every edge, and an edge from a projection's owner to the projection
-/// parameter) it is in, if that holds a growing or a projection edge
-/// (its strongly connected component's number): the recursion whose
-/// instances mono.rs's budget counts. No program main
-/// accepts has one (its edges are a subset of main's, which has no
-/// projections, and main's test accepted them).
+/// Gives, per parameter, the cycle of the graph of *all* edges (and an
+/// edge from a projection's owner to the projection parameter) it is in,
+/// if that cycle holds a growing or a projection edge (its strongly
+/// connected component's number): the recursion that may grow, whose
+/// instances mono.rs's budget counts. No program main accepts has one
+/// (its edges are a subset of main's, which has no projections, and
+/// main's test accepted them).
 pub(super) fn expansion(g: &Globals, diags: &mut Diags) -> Vec<Option<usize>> {
     use std::collections::HashMap;
     let edges = g.expansion_edges.borrow();
     let d = g.defs();
-    let weight: Vec<i64> = edges
-        .iter()
-        .map(|e| match () {
-            _ if e.undecided => -1,
-            _ if e.growing => occ_depth(&e.arg, e.from, &d).map_or(1, |k| k.max(1) as i64),
-            _ => 0,
-        })
-        .collect();
     let mut from: HashMap<ParamId, Vec<usize>> = HashMap::new();
     for (i, e) in edges.iter().enumerate() {
-        from.entry(e.from).or_default().push(i);
-    }
-    // The skeletons' depth: the deepest argument written, plus one; at
-    // most 1 (the head alone) if the states would be too many.
-    let deepest = edges.iter().map(|e| type_depth(&e.arg, &d)).max().unwrap_or(0);
-    let mut cut = (deepest + 1).min(16);
-    let out = loop {
-        // (With the head alone the states are at most the parameters
-        // times the heads: no bound.)
-        match skeleton_graph(&edges, &from, &d, cut) {
-            Some((_, out)) => break out,
-            None => cut = 1,
+        if !e.undecided {
+            from.entry(e.from).or_default().push(i);
         }
-    };
-    // Its strongly connected components, and those holding a cycle of
-    // positive weight.
-    let comp = components(&out);
-    let n_comp = comp.iter().copied().max().map_or(0, |m| m + 1);
-    let mut members: Vec<Vec<usize>> = vec![Vec::new(); n_comp];
-    for (x, &c) in comp.iter().enumerate() {
-        members[c].push(x);
     }
-    let mut positive = vec![false; n_comp];
-    for (c, xs) in members.iter().enumerate() {
-        let inner: Vec<(usize, usize, i64)> = xs.iter().flat_map(|&x| out[x].iter().filter(|&&(_, y)| comp[y] == c).map(move |&(i, y)| (x, y, i))).map(|(x, y, i)| (x, y, weight[i])).collect();
-        if !inner.iter().any(|&(_, _, w)| w > 0) {
-            continue;
-        }
-        // Bellman-Ford for the longest paths: still improving after as
-        // many rounds as states means a positive cycle.
-        let mut dist: HashMap<usize, i64> = xs.iter().map(|&x| (x, 0)).collect();
-        for round in 0..=xs.len() {
-            let mut changed = false;
-            for &(x, y, w) in &inner {
-                let nd = dist[&x] + w;
-                if nd > dist[&y] {
-                    dist.insert(y, nd);
-                    changed = true;
+    let reaches = |a: ParamId, b: ParamId| {
+        let mut stack = vec![a];
+        let mut seen = std::collections::HashSet::from([a]);
+        while let Some(x) = stack.pop() {
+            if x == b {
+                return true;
+            }
+            for &i in from.get(&x).map_or(&[][..], Vec::as_slice) {
+                if seen.insert(edges[i].to) {
+                    stack.push(edges[i].to);
                 }
             }
-            if !changed {
-                break;
-            }
-            if round == xs.len() {
-                positive[c] = true;
-            }
         }
-    }
-    let mut refused = vec![false; edges.len()];
-    for (x, es) in out.iter().enumerate() {
-        for &(i, y) in es {
-            if comp[x] == comp[y] && positive[comp[x]] {
-                refused[i] = true;
-            }
-        }
-    }
+        false
+    };
     let mut reported: Vec<Span> = Vec::new();
-    for (i, e) in edges.iter().enumerate() {
-        if !e.growing || !refused[i] || reported.contains(&e.span) {
+    for e in edges.iter() {
+        if !e.growing || e.undecided || reported.contains(&e.span) || !reaches(e.to, e.from) {
             continue;
         }
         reported.push(e.span);
@@ -1231,108 +1173,6 @@ pub(super) fn expansion(g: &Globals, diags: &mut Diags) -> Vec<Option<usize>> {
         }
     }
     (0..n).map(|p| grows_c[pc[p]].then_some(pc[p])).collect()
-}
-
-/// What is known of a parameter's type in the expansive-cycle test: its
-/// heads down to a depth, `Any` below (or where unknown).
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
-enum Skel {
-    Any,
-    Node(crate::types::Head, Vec<Skel>),
-}
-
-/// The graph of (parameter, skeleton) states reachable from every
-/// parameter with nothing known, skeletons cut at depth `cut`: the states
-/// and each one's out-edges (edge index, target). None when it would pass
-/// a bound on its size (the caller then tries the head alone).
-#[allow(clippy::type_complexity)]
-fn skeleton_graph(edges: &[crate::names::Edge], from: &std::collections::HashMap<ParamId, Vec<usize>>, d: &crate::types::Defs, cut: usize) -> Option<(Vec<(ParamId, Skel)>, Vec<Vec<(usize, usize)>>)> {
-    use std::collections::HashMap;
-    const MAX_STATES: usize = 200_000;
-    let mut ids: HashMap<(ParamId, Skel), usize> = HashMap::new();
-    let mut states: Vec<(ParamId, Skel)> = Vec::new();
-    let mut out: Vec<Vec<(usize, usize)>> = Vec::new();
-    let mut todo: Vec<usize> = Vec::new();
-    let state = |s: (ParamId, Skel), ids: &mut HashMap<(ParamId, Skel), usize>, states: &mut Vec<(ParamId, Skel)>, out: &mut Vec<Vec<(usize, usize)>>, todo: &mut Vec<usize>| -> usize {
-        if let Some(&x) = ids.get(&s) {
-            return x;
-        }
-        states.push(s.clone());
-        out.push(Vec::new());
-        todo.push(states.len() - 1);
-        ids.insert(s, states.len() - 1);
-        states.len() - 1
-    };
-    for e in edges {
-        state((e.from, Skel::Any), &mut ids, &mut states, &mut out, &mut todo);
-    }
-    while let Some(x) = todo.pop() {
-        if states.len() > MAX_STATES && cut > 1 {
-            return None;
-        }
-        let (p, sk) = states[x].clone();
-        for &i in from.get(&p).map_or(&[][..], Vec::as_slice) {
-            let e = &edges[i];
-            let to_sk = match (e.part, &sk) {
-                // An "every `impl`" edge: the `impl`'s parameter is the
-                // skeleton's argument when its head is the `impl`'s; an
-                // undecided one isn't taken into another head's `impl`.
-                (Some((ih, k)), Skel::Node(h, args)) if *h == ih => args.get(k).cloned().unwrap_or(Skel::Any),
-                (Some(_), Skel::Node(..)) if e.undecided => continue,
-                (Some(_), _) => Skel::Any,
-                (None, _) if e.arg == Type::Param(p) => sk.clone(),
-                (None, _) => skel_of(&e.arg, p, &sk, d, cut),
-            };
-            let y = state((e.to, to_sk), &mut ids, &mut states, &mut out, &mut todo);
-            out[x].push((i, y));
-        }
-    }
-    Some((states, out))
-}
-
-/// The skeleton of `t`, parameter `p` being `s` and any other unknown, cut
-/// at depth `cut`.
-fn skel_of(t: &Type, p: ParamId, s: &Skel, d: &crate::types::Defs, cut: usize) -> Skel {
-    match t {
-        Type::Param(q) if *q == p => cut_skel(s, cut),
-        _ if cut == 0 => Skel::Any,
-        _ => match crate::types::head_of(t, d) {
-            Some(h) if !matches!(t, Type::Param(_)) => Skel::Node(h, crate::names::head_args(t, d).iter().map(|a| skel_of(a, p, s, d, cut - 1)).collect()),
-            _ => Skel::Any,
-        },
-    }
-}
-
-fn cut_skel(s: &Skel, cut: usize) -> Skel {
-    match s {
-        _ if cut == 0 => Skel::Any,
-        Skel::Any => Skel::Any,
-        Skel::Node(h, xs) => Skel::Node(*h, xs.iter().map(|x| cut_skel(x, cut - 1)).collect()),
-    }
-}
-
-/// How deep a type nests, in `occ_depth`'s measure.
-fn type_depth(t: &Type, d: &crate::types::Defs) -> usize {
-    let parts = match t {
-        Type::Param(_) => return 0,
-        Type::Fn(ps, r) => ps.iter().chain(std::iter::once(&**r)).cloned().collect(),
-        _ => crate::names::head_args(t, d),
-    };
-    parts.iter().map(|x| type_depth(x, d) + 1).max().unwrap_or(0)
-}
-
-/// How deep parameter `p` sits in `t` at most, counting a level per type
-/// made of others (an instance's arguments, an array's element, a view's
-/// target, a function type's parameters and result): the measure the
-/// expansive-cycle test weighs its edges by, the one an `impl`'s
-/// parameter is a level below its type in (`crate::names::head_args`).
-fn occ_depth(t: &Type, p: ParamId, d: &crate::types::Defs) -> Option<usize> {
-    let parts = match t {
-        Type::Param(q) => return (*q == p).then_some(0),
-        Type::Fn(ps, r) => ps.iter().chain(std::iter::once(&**r)).cloned().collect(),
-        _ => crate::names::head_args(t, d),
-    };
-    parts.iter().filter_map(|x| occ_depth(x, p, d)).max().map(|k| k + 1)
 }
 
 /// The strongly connected components of a graph given by its out-edges

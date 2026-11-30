@@ -1,9 +1,9 @@
 // Milestone I (the core review's BLOCKER 1): growth through associated
 // types, which the expansive-cycle test can't see, in which each instance
 // makes two bigger ones, is stopped by monomorphization's budget of
-// recursion (256 instances made through the cycle; plan §28.19), at once
-// and with the chain, rather than after about 2^32 instances by the depth
-// backstop.
+// recursion (400,000 expressions in instances made through cycles that
+// may grow; plan §28.19), at once, rather than after about 2^32 instances
+// by the depth backstop.
 
 trait Grow: Copy {
     type A: Grow + Copy;
@@ -37,7 +37,6 @@ fn main() {
     print(deep(W { x: 1 }, 3), "\n");
 }
 
-// error: gtraits_budget.kl:34:5: error: this call would make more than 256 instances in the recursion that `deep` begins
-// error: note: recursion whose types may change in a way the expansive-cycle test can't judge (through an associated type) may make 256 instances and 200000 expressions
-// error: is made here, in `main`
+// error: gtraits_budget.kl:34:26: error: this call would make instances of recursion whose types change holding more than 400000 expressions (here of `deep`)
+// error: note: recursion whose type arguments change in a way the expansive-cycle test doesn't judge
 // error: 1 error found

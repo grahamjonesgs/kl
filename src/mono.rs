@@ -68,22 +68,22 @@ const MAX_DEPTH: usize = 32;
 const MAX_NAME: usize = 1024;
 
 /// The budget of recursion (milestone I, plan §28.19; the core review's
-/// BLOCKER 1, its verification's MAJOR 2 and MINOR 2): a backstop for
-/// chains of calls in which each instance makes several bigger ones,
-/// which `MAX_DEPTH` alone would stop only after about 2^32 instances.
-/// It counts only what recursion that may grow makes: a cycle of the
-/// expansive-cycle test's graph with a growing or a projection edge in it
-/// (`Program::may_grow`). An instance of a function with a parameter in
-/// such a cycle, made by another (an instance of a function in the same
-/// cycle), belongs to the recursion its first one entered; so do the
-/// instances those make in turn. One recursion may make
-/// `MAX_RECURSIVE_EACH` instances through its cycle and hold
-/// `MAX_RECURSIVE_COST` expressions. A program main accepts has no such
-/// cycle (its edges are a subset of main's, which has no projections, and
-/// main's test accepted them), so none of its instances is counted,
-/// however many it has.
-const MAX_RECURSIVE_EACH: usize = 256;
-const MAX_RECURSIVE_COST: usize = 200_000;
+/// BLOCKER 1 and its verifications): a backstop for chains of calls in
+/// which each instance makes bigger ones, which the expansive-cycle test
+/// doesn't judge (through a call on a bare parameter, an associated
+/// type). It counts only what recursion that may grow makes: an instance
+/// of a function with a parameter in a cycle of the test's graph with a
+/// growing or a projection edge (`Program::may_grow`), made by an instance
+/// of a function in the same cycle; and what such instances make in turn
+/// (for the cost). A chain of instances may go `MAX_RECURSION_DEPTH`
+/// steps through such a cycle (Rust's recursion limit is 128), and all
+/// counted instances together may hold `MAX_RECURSIVE_COST` expressions.
+/// The first time either is passed, monomorphization stops. A program main
+/// accepts has no such cycle (its edges are a subset of main's, which has
+/// no projections, and main's test accepted them), so none of its
+/// instances is counted, however many it has.
+const MAX_RECURSION_DEPTH: usize = 128;
+const MAX_RECURSIVE_COST: usize = 400_000;
 
 /// Make the instances of the generic functions the program reaches from
 /// its roots (its tests too, so that every consumer of `check` gets the
@@ -104,7 +104,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     let first = prog.funcs.len();
-    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), entry: HashMap::new(), count: HashMap::new(), sizes: HashMap::new(), over: false };
+    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), depth: HashMap::new(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false };
     // The top-level variables' values first (a function's name is a
     // constant, `let F: fn(i64, i64) -> i64 = max;`): their instances are
     // made by the variable (the review's M1).
@@ -114,6 +114,10 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         prog.globals[g].init = init;
     }
     while let Some(id) = m.todo.pop_front() {
+        // The recursion budget was passed: reported, nothing more is made.
+        if m.stopped {
+            break;
+        }
         let mut body = std::mem::replace(&mut prog.funcs[id].body, Block::new(Vec::new(), None, Type::Unit));
         m.calls_in(prog, &mut |f| walk_block_mut(&mut body, f), By::Func(id), diags);
         prog.funcs[id].body = body;
@@ -280,14 +284,15 @@ struct Mono {
     /// The functions made for built-in implementations used as values
     /// (milestone W): `PartialEq<i64>.eq`.
     builtins: HashMap<(FuncId, Vec<Type>), FuncId>,
-    /// The recursion budget: the recursion each instance belongs to (its
-    /// first instance), each recursion's instances made through its cycle
-    /// and expressions, each template's size, and whether the error has
-    /// been reported.
-    entry: HashMap<FuncId, FuncId>,
-    count: HashMap<FuncId, (usize, usize)>,
+    /// The recursion budget: each counted instance's steps through a cycle
+    /// that may grow, the instances made under counted ones, the
+    /// expressions in all of them, each template's size, and whether the
+    /// budget was passed (monomorphization then stops).
+    depth: HashMap<FuncId, usize>,
+    under: std::collections::HashSet<FuncId>,
+    cost: usize,
     sizes: HashMap<FuncId, usize>,
-    over: bool,
+    stopped: bool,
 }
 
 /// What made an instance: a function's body or a top-level variable's
@@ -340,33 +345,32 @@ impl Mono {
             }
         }
         // The recursion budget: counted only in recursion that may grow.
+        if self.stopped {
+            return None;
+        }
         let parent = match at {
             By::Func(f) => Some(f),
             By::Global(_) => None,
         };
         let cycles = |f: FuncId| -> Vec<usize> { prog.funcs[f].tparams.iter().filter_map(|p| prog.may_grow.get(*p).copied().flatten()).collect() };
         let mine = cycles(g);
-        let parent_entry = parent.and_then(|f| self.entry.get(&f).copied());
         let through = !mine.is_empty() && parent.and_then(|f| prog.funcs[f].inst.as_ref().map(|(t, _)| *t)).is_some_and(|t| cycles(t).iter().any(|c| mine.contains(c)));
-        // Its recursion: the parent's, through the cycle or under it; a new
-        // one where it enters a cycle.
-        let entry = parent_entry.filter(|_| through || mine.is_empty()).map(|e| (e, through));
-        let starts = entry.is_none() && !mine.is_empty();
-        if let Some((e, through)) = entry {
+        let rec_depth = if through { parent.and_then(|f| self.depth.get(&f).copied()).unwrap_or(0) + 1 } else { 0 };
+        let under = through || parent.is_some_and(|f| self.under.contains(&f));
+        if under {
             let size = *self.sizes.entry(g).or_insert_with(|| expr_count(&prog.funcs[g].body));
-            let (n, cost) = self.count.get(&e).copied().unwrap_or((0, 0));
-            let n = n + through as usize;
-            if n > MAX_RECURSIVE_EACH || cost + size > MAX_RECURSIVE_COST {
-                // Reported once: what follows would only repeat it.
-                if !self.over {
-                    self.over = true;
-                    let what = if n > MAX_RECURSIVE_EACH { format!("more than {MAX_RECURSIVE_EACH} instances in the recursion that `{}` begins", prog.msg_name(prog.funcs[e].inst.as_ref().map_or(g, |x| x.0))) } else { format!("more than {MAX_RECURSIVE_COST} expressions in instances of one recursion (here of `{}`)", prog.msg_name(g)) };
-                    diags.push(self.chain_from(prog, at, Diag::error(span, format!("this call would make {what}"))
-                        .note(None, format!("recursion whose types may change in a way the expansive-cycle test can't judge (through an associated type) may make {MAX_RECURSIVE_EACH} instances and {MAX_RECURSIVE_COST} expressions: this one is taken to be endless"))));
-                }
+            if rec_depth > MAX_RECURSION_DEPTH || self.cost + size > MAX_RECURSIVE_COST {
+                self.stopped = true;
+                let what = if rec_depth > MAX_RECURSION_DEPTH {
+                    format!("this call would make an instance of `{}` {MAX_RECURSION_DEPTH} calls deep in a recursion whose types change", prog.msg_name(g))
+                } else {
+                    format!("this call would make instances of recursion whose types change holding more than {MAX_RECURSIVE_COST} expressions (here of `{}`)", prog.msg_name(g))
+                };
+                diags.push(self.chain_from(prog, at, Diag::error(span, what)
+                    .note(None, format!("recursion whose type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, or an associated type) may go {MAX_RECURSION_DEPTH} calls deep (Rust's limit is 128) and make {MAX_RECURSIVE_COST} expressions in all: past that it is taken to be endless, and klc stops"))));
                 return None;
             }
-            self.count.insert(e, (n, cost + size));
+            self.cost += size;
         }
         let mut f = prog.funcs[g].clone();
         let map: Vec<(ParamId, Type)> = f.tparams.iter().copied().zip(targs.iter().cloned()).collect();
@@ -401,12 +405,11 @@ impl Mono {
         prog.funcs.push(f);
         self.insts.insert((g, targs), id);
         self.made_by.insert(id, (at, span));
-        if let Some((e, _)) = entry {
-            self.entry.insert(id, e);
-        } else if starts {
-            let size = *self.sizes.entry(g).or_insert_with(|| expr_count(&prog.funcs[g].body));
-            self.entry.insert(id, id);
-            self.count.insert(id, (0, size));
+        if through {
+            self.depth.insert(id, rec_depth);
+        }
+        if under {
+            self.under.insert(id);
         }
         self.todo.push_back(id);
         for e in errors {

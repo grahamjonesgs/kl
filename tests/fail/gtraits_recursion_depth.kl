@@ -1,0 +1,50 @@
+// Milestone I (plan §28.19; the second verification of the core fixes,
+// ruling 3): a recursion through an associated type that the
+// expansive-cycle test can't judge may go 128 calls deep, as Rust's
+// recursion limit allows. Here `count` steps an 8-bit counter held as a
+// type, 256 distinct instances in one chain, none nested more than 9
+// deep: klc stops at the 129th call, as rustc does ("reached the
+// recursion limit while instantiating").
+
+trait Counter: Copy {
+    type Inc: Counter;
+    fn inc(self: Self) -> Self.Inc;
+}
+
+#[derive(Copy)]
+struct E {}
+
+#[derive(Copy)]
+struct D0<R> { r: R }
+
+#[derive(Copy)]
+struct D1<R> { r: R }
+
+impl Counter for E {
+    type Inc = E;
+    fn inc(self: Self) -> E { E {} }
+}
+
+impl<R: Counter> Counter for D0<R> {
+    type Inc = D1<R>;
+    fn inc(self: Self) -> D1<R> { D1 { r: self.r } }
+}
+
+impl<R: Counter> Counter for D1<R> {
+    type Inc = D0<R.Inc>;
+    fn inc(self: Self) -> D0<R.Inc> { D0 { r: self.r.inc() } }
+}
+
+fn count<C: Counter>(c: C, n: i64) -> i64 {
+    if n == 0 {
+        return 0;
+    }
+    count(c.inc(), n - 1) + 1
+}
+
+fn main() {
+    print(count(D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: E {} } } } } } } } }, 300), "\n");
+}
+
+// error: gtraits_recursion_depth.kl:42:5: error: this call would make an instance of `count` 128 calls deep in a recursion whose types change
+// error: 1 error found

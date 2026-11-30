@@ -1,9 +1,9 @@
-// Milestone I (plan §28.19; the verification of the core fixes, MINOR 2):
-// monomorphization's recursion budget measures cost as well as count: a
-// recursion through associated types (which the expansive-cycle test
-// can't see) in a function of 300 statements, each instance making two
-// bigger ones, stops at 200,000 expressions, in a few hundredths of a
-// second (it took 0.9 GB with a budget of 1000 instances).
+// Milestone I (plan §28.19; the verifications of the core fixes):
+// monomorphization's recursion budget measures cost: a recursion through
+// associated types (which the expansive-cycle test can't see) in a
+// function of 300 statements, each instance making two bigger ones,
+// stops at 400,000 expressions in a few hundredths of a second (it took
+// 0.9 GB with a budget of 1000 instances).
 
 trait Grow: Copy {
     type A: Grow + Copy;
@@ -335,5 +335,6 @@ fn d0<G: Grow>(g: G, n: i64) -> i64 {
 }
 fn main() { print(d0(W { x: 1 }, 3), "\n"); }
 
-// error: gtraits_budget_cost.kl:334:5: error: this call would make more than 200000 expressions in instances of one recursion (here of `d0`)
+// error: gtraits_budget_cost.kl:334:5: error: this call would make instances of recursion whose types change holding more than 400000 expressions (here of `d0`)
+// error: is made here, in `main`
 // error: 1 error found
