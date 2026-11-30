@@ -654,6 +654,10 @@ change it before the build starts):
 - **Decisions while building**: decided by Claude (the safest option,
   Rust's where it has one), marked "decided by Claude, for Graham to
   review", and continue.
+- **Merge and push** after the reviews and the board tests, without
+  waiting for Graham (Graham, 2026-11-30: "go ahead and merge without me
+  after the board tests"); update /usr/bin/klc, the guide page and the
+  extension.
 
 | # | Milestone | Status |
 |---|---|---|
