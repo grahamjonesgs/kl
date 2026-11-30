@@ -1844,6 +1844,10 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
             let d = crate::types::BuiltinStruct::doc_name(m);
             out.push(item(m, kind::CI_METHOD, crate::doc_builtins::lsp(d).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(d)));
         }
+        // A range of integers is an `Iterator` (milestone I-b; the tools
+        // review's MINOR 2): its methods, and any trait's of the program.
+        let own: Vec<String> = out.iter().filter_map(|j| j.get("label").str().map(str::to_string)).collect();
+        out.extend(trait_members(a, inner).into_iter().filter(|j| j.get("label").str().is_none_or(|l| !own.iter().any(|o| o == l))));
         return out;
     }
     // A `Formatter`'s (milestone W): what `fmt` writes with.
@@ -1888,6 +1892,9 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
             j
         }));
     }
+    // `into_iter()` takes the owner itself (milestone I-b, IB23; the tools
+    // review's MINOR 2), not through a view.
+    let owner = matches!(t, Type::Dyn(_) | Type::Slice(_, View::Own));
     let t = match t {
         Type::Ptr(inner, v) if *v != View::Raw => inner,
         t => t,
@@ -1909,6 +1916,10 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
         _ => {}
     }
     out.extend(trait_members(a, t));
+    // Found after every trait's method (a program's own `into_iter` first).
+    if owner && !out.iter().any(|j| j.get("label").str() == Some("into_iter")) {
+        out.push(item("into_iter", kind::CI_METHOD, crate::doc_builtins::lsp("into_iter").map_or("v.into_iter()".into(), |(sig, _)| sig.to_string()), &builtin_doc("into_iter")));
+    }
     out
 }
 
@@ -1971,12 +1982,12 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
     }
     // Inside `Trait<` (a bound, an `impl`'s header: milestone I-b, plan
     // §28.10): its associated types' bindings first, `Item = `.
-    if let Some(tname) = open_trait_args(&text[..start])
+    if let Some((tname, written)) = open_trait_args(&text[..start])
         && let Some((_, t)) = traits::traits_seen(a, start as u32, true).into_iter().find(|(n, _)| *n == tname)
         && let Some(td) = a.index.traits.defs.get(t.0)
         && !td.assoc.is_empty()
     {
-        let mut out: Vec<Json> = td.assoc.iter().map(|at| {
+        let mut out: Vec<Json> = td.assoc.iter().filter(|at| !written.contains(&at.name)).map(|at| {
             let mut it = item(&format!("{} = ", at.name), kind::CI_PROPERTY, format!("associated type of trait `{tname}`"), "");
             if let Json::Obj(o) = &mut it {
                 o.push(("insertText".into(), Json::Str(format!("{} = ", at.name))));
@@ -2624,7 +2635,12 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
     let mut probe = text.to_string();
     if off == dot + 1 {
         let rest = &text[off..text[off..].find('\n').map_or(text.len(), |i| off + i)];
-        let dummy = if rest.trim().is_empty() { "kl__complete;" } else { "kl__complete" };
+        // (In a `for`'s header, a body: the tools review of I-b, MINOR 2.)
+        let dummy = match (rest.trim().is_empty(), sig::in_header(&text[..dot])) {
+            (true, true) => "kl__complete {}",
+            (true, false) => "kl__complete;",
+            (false, _) => "kl__complete",
+        };
         probe.insert_str(off, dummy);
     }
     let p = analyze(uri, &probe, target, &a.open, &probe_context(a), a.program.clone());
@@ -2663,24 +2679,56 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
 
 /// The trait whose argument list `before` (the text up to the cursor)
 /// is inside, as written (`Iterator`, `ops.Add`): the name before the last
-/// `<` not closed, on the same line (milestone I-b).
-fn open_trait_args(before: &str) -> Option<String> {
+/// `<` not closed, on the same line (milestone I-b), and the names of the
+/// bindings already written in the list (`Item` of `Item = u64, `). None
+/// where the cursor is after the `=` of a binding (the tools review's
+/// MINOR 1): a type is written there.
+fn open_trait_args(before: &str) -> Option<(String, Vec<String>)> {
     let line = &before[before.rfind('\n').map_or(0, |i| i + 1)..];
     let b = line.as_bytes();
     let mut depth = 0i32;
     let mut i = b.len();
+    // Where the argument the cursor is in starts (after the last `,` of
+    // the list's own level).
+    let mut arg_start: Option<usize> = None;
     while i > 0 {
         i -= 1;
         match b[i] {
             b'>' if i > 0 && b[i - 1] == b'-' => {}
             b'>' => depth += 1,
+            b',' if depth == 0 && arg_start.is_none() => arg_start = Some(i + 1),
             b'<' if depth == 0 => {
                 let mut j = i;
                 while j > 0 && (is_ident(b[j - 1]) || b[j - 1] == b'.') {
                     j -= 1;
                 }
                 let name = &line[j..i];
-                return (!name.is_empty() && name.as_bytes()[0].is_ascii_uppercase() || name.contains('.')).then(|| name.to_string());
+                if name.is_empty() || !(name.as_bytes()[0].is_ascii_uppercase() || name.contains('.')) {
+                    return None;
+                }
+                let list = &line[i + 1..];
+                if line[arg_start.unwrap_or(i + 1)..].contains('=') {
+                    return None;
+                }
+                // The bindings written: `NAME =` at the list's own level.
+                let mut written = Vec::new();
+                let mut d = 0i32;
+                let mut from = 0;
+                for (k, c) in list.char_indices().chain(std::iter::once((list.len(), ','))) {
+                    match c {
+                        '<' => d += 1,
+                        '>' if k > 0 && list.as_bytes()[k - 1] == b'-' => {}
+                        '>' => d -= 1,
+                        ',' if d == 0 => {
+                            if let Some((n, _)) = list[from..k].split_once('=') {
+                                written.push(n.trim().to_string());
+                            }
+                            from = k + 1;
+                        }
+                        _ => {}
+                    }
+                }
+                return Some((name.to_string(), written));
             }
             b'<' => depth -= 1,
             b'(' | b')' | b'{' | b'}' | b';' => return None,

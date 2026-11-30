@@ -247,7 +247,10 @@ fn callee_open(toks: &[Token], i: usize) -> usize {
 /// parses: the rest of the line left out, or the rest of the item.
 fn probes(text: &str, toks: &[Token], open: usize, off: usize, closers: &[&str]) -> Vec<String> {
     let at = toks[open].span.hi as usize;
-    let close = format!("){};", closers.concat());
+    // In a `for`'s (or `if`'s, `while`'s, `match`'s) header the probe gives
+    // it a body (the tools review of I-b, MINOR 2: `for x in it.take(`).
+    let end = if in_header(&text[..at]) { " {}" } else { ";" };
+    let close = format!("){}{end}", closers.concat());
     let eol = text[off..].find('\n').map_or(text.len(), |i| off + i);
     let mut out = vec![format!("{}{close}{}", &text[..at], &text[eol..])];
     // The braces open at the cursor, closed; then the next item.
@@ -273,6 +276,16 @@ fn probes(text: &str, toks: &[Token], open: usize, off: usize, closers: &[&str])
     }
     out.push(format!("{}{close}{}\n{}", &text[..at], "}".repeat(braces), &text[next.min(text.len())..]));
     out
+}
+
+/// Is the end of `before` in the header of a `for`, `while`, `if` or
+/// `match` begun on its line (`for x in it.take(3).`): a probe completing
+/// it there must give it a body, not end a statement.
+pub(super) fn in_header(before: &str) -> bool {
+    let line = before[before.rfind('\n').map_or(0, |i| i + 1)..].trim_start();
+    let line = line.strip_prefix('}').map_or(line, str::trim_start);
+    let line = line.strip_prefix("else ").unwrap_or(line);
+    ["for ", "while ", "if ", "match "].iter().any(|k| line.starts_with(k)) && line.matches('{').count() == line.matches('}').count()
 }
 
 /// What the callee ending at `end` is, in analysis `a`: a definition

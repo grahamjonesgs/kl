@@ -1827,6 +1827,60 @@ fn gtraits_verify_hover_and_completion() {
     assert!(!e.contains("::"), "{e}");
 }
 
+/// The tools review of I-b: completion after `Item = ` inside `Trait<`
+/// is a type's (MINOR 1, as I-a's), a binding written isn't offered again;
+/// a range completes `Iterator`'s methods, a `[dyn]T` or `box []T` its
+/// `into_iter`, and a `for`'s header completes and helps with a call's
+/// signature (MINOR 2).
+#[test]
+fn iter_review_tools_completion() {
+    let labels = |h: &mut Harness, text: &str, needle: &str, delta: usize| -> Vec<String> {
+        h.change(FIX_MAIN, text);
+        h.request("textDocument/completion", at(FIX_MAIN, pos_of(text, needle, 0, delta))).unwrap().arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect()
+    };
+    let mut h = Harness::new(Target::X86_64Linux);
+    let base = "struct Money { c: i64 }\ntrait Container {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nHERE\nfn main() {}\n";
+    h.open(FIX_MAIN, base);
+    let text = base.replace("HERE", "fn a<C: Container<Item = Mo>>(c: C) {}");
+    let l = labels(&mut h, &text, "Item = Mo", 9);
+    assert!(l.contains(&"Money".to_string()) && !l.iter().any(|x| x.starts_with("Item")), "after `Item = Mo`: {l:?}");
+    let text = base.replace("HERE", "fn a<C: Container<Item = >>(c: C) {}");
+    let l = labels(&mut h, &text, "Item = >", 7);
+    assert!(l.contains(&"Money".to_string()) && !l.iter().any(|x| x.starts_with("Item")), "after `Item = `: {l:?}");
+    let text = base.replace("HERE", "fn a<I: Iterator<Item = Option<u64>, >>(i: I) {}");
+    let l = labels(&mut h, &text, "u64>, >", 6);
+    assert!(!l.iter().any(|x| x.starts_with("Item")), "`Item` is bound already: {l:?}");
+    let text = base.replace("HERE", "fn a<I: Iterator<>>(i: I) {}");
+    let l = labels(&mut h, &text, "Iterator<>", 9);
+    assert!(l.iter().any(|x| x.starts_with("Item")), "inside `Iterator<`: {l:?}");
+    // A range's `Iterator` methods, after its own; `into_iter` on owners.
+    let base = "struct Fib { a: u64, b: u64 }\nimpl Iterator for Fib {\n    type Item = u64;\n    fn next(var self) -> Option<u64> {\n        let v = self.a;\n        self.a = self.b;\n        self.b += v;\n        Some(v)\n    }\n}\nfn f<I: Iterator<Item = u64>>(it: I, v: [dyn]u64, b: box []u64, p: *const [dyn]u64) -> i64 {\n    let r = 0..3;\n    HERE\n    0\n}\nfn main() {}\n";
+    for (here, needle, delta, want, not) in [
+        ("let y = r.", "r.", 2, &["start", "contains", "len", "next", "sum", "zip", "take", "count"][..], &[][..]),
+        ("for x in r.", "r.", 2, &["len", "next", "enumerate"], &[]),
+        ("let i = v.into_", "v.into_", 7, &["into_iter", "len"], &[]),
+        ("let i = b.into_", "b.into_", 7, &["into_iter"], &[]),
+        ("let i = p.into_", "p.into_", 7, &["len"], &["into_iter"]),
+        ("for x in it.take(3).", "take(3).", 8, &["next", "skip"], &[]),
+        ("for x in (Fib { a: 0, b: 1 }).", "}).", 3, &["next", "peekable"], &[]),
+    ] {
+        let text = base.replace("HERE", here);
+        let l = labels(&mut h, &text, needle, delta);
+        for w in want {
+            assert!(l.contains(&w.to_string()), "`{here}`: no {w} in {l:?}");
+        }
+        for w in not {
+            assert!(!l.contains(&w.to_string()), "`{here}`: {w} in {l:?}");
+        }
+        assert!(l.iter().filter(|x| *x == "len").count() <= 1, "`{here}`: `len` twice in {l:?}");
+    }
+    // Signature help in a `for`'s header.
+    let text = base.replace("HERE", "for x in it.take(");
+    h.change(FIX_MAIN, &text);
+    let s = h.request("textDocument/signatureHelp", at(FIX_MAIN, pos_of(&text, "take(", 0, 5))).unwrap().get("signatures").arr()[0].get("label").str().unwrap_or("").to_string();
+    assert!(s.contains("fn Iterator.take(self: Self, n: i64)"), "{s}");
+}
+
 const IT_PROG: &str = "/// The Fibonacci numbers below a limit.
 struct Fib { a: u64, b: u64, limit: u64 }
 
