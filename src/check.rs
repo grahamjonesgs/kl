@@ -3287,6 +3287,10 @@ impl FnChecker<'_> {
             }
             _ => {
                 let p = self.expr(&args[0], None);
+                // (`append(&c[i].d, x)`: written through `index_mut`, as
+                // `take` and `swap` are: milestone I, the third
+                // verification's MINOR 3.)
+                let p = self.writable_addr(p);
                 let mut read_only = false;
                 let target = match &p.ty {
                     Type::Ptr(t, view) if t.is_growable() => {
