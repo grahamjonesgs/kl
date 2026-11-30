@@ -1,0 +1,42 @@
+// Milestone I (plan §28.19, invariant 1's listed kind; the second
+// verification's NIT 1): a program main refuses with D11's errors both
+// for a real cycle (through an `impl`'s parameter) and for one only W's
+// over-wide "every `impl`" edges make (`x.go(n)` reaching `B`'s `impl`)
+// gets the real one alone: the expansive-cycle test leaves those edges
+// out.
+
+trait Grow {
+    fn grow(self: Self) -> i64;
+}
+
+struct G<T> { x: T }
+
+impl<T: Grow> Grow for G<T> {
+    fn grow(self: Self) -> i64 {
+        let w = G { x: self };
+        w.grow()
+    }
+}
+
+trait T: Copy {
+    fn go(self, n: i64) -> i64;
+}
+
+impl T for i64 {
+    fn go(self, n: i64) -> i64 { n }
+}
+
+#[derive(Copy)]
+struct B<X> { x: X }
+
+fn f<X: T>(x: X, n: i64) -> i64 { x.go(n) }
+
+impl<X: T> T for B<X> {
+    fn go(self, n: i64) -> i64 { if n > 0 { f(B { x: *self }, n - 1) } else { 0 } }
+}
+
+fn main() {}
+
+// error: gtraits_recursion_fewer.kl:17:9: error: `Grow` gives `T` the type `G<T>` on a path that comes back to it
+// error: 1 error found
+// no-error: `f` gives `X`
