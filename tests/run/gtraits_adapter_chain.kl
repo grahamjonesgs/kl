@@ -1,0 +1,88 @@
+// Milestone I (plan §28.19, the verification's MAJOR 1): an adapter
+// holding a composition of 10 adapters, each forwarding the provided
+// `count` to the one it holds, is finite and accepted (I-b's shape). The
+// output is Rust's for the same program.
+
+trait Iter {
+    fn next(var self) -> Option<i64>;
+    fn count(var self) -> i64 {
+        var c = 0;
+        while self.next().is_some() {
+            c += 1;
+        }
+        c
+    }
+    fn sum(var self) -> i64 {
+        var s = 0;
+        loop {
+            match self.next() {
+                Some(v) => {
+                    s += v;
+                }
+                None => {
+                    return s;
+                }
+            }
+        }
+    }
+}
+
+struct Range { lo: i64, hi: i64 }
+
+impl Iter for Range {
+    fn next(var self) -> Option<i64> {
+        if self.lo < self.hi {
+            self.lo += 1;
+            Some(self.lo - 1)
+        } else {
+            None
+        }
+    }
+}
+
+struct Add1<I> { inner: I }
+
+impl<I: Iter> Iter for Add1<I> {
+    fn next(var self) -> Option<i64> {
+        match self.inner.next() {
+            Some(v) => Some(v + 1),
+            None => None,
+        }
+    }
+    fn count(var self) -> i64 {
+        self.inner.count()
+    }
+}
+
+struct Dbl<I> { inner: I }
+
+impl<I: Iter> Iter for Dbl<I> {
+    fn next(var self) -> Option<i64> {
+        match self.inner.next() {
+            Some(v) => Some(v * 2),
+            None => None,
+        }
+    }
+    fn count(var self) -> i64 {
+        self.inner.count()
+    }
+}
+
+struct Pipe<I> { it: Dbl<Add1<Dbl<Add1<Dbl<Add1<Dbl<Add1<Dbl<Add1<I>>>>>>>>>> }
+
+impl<I: Iter> Iter for Pipe<I> {
+    fn next(var self) -> Option<i64> {
+        self.it.next()
+    }
+    fn count(var self) -> i64 {
+        self.it.count()
+    }
+}
+
+fn main() {
+    var p = Pipe { it: Dbl { inner: Add1 { inner: Dbl { inner: Add1 { inner: Dbl { inner: Add1 { inner: Dbl { inner: Add1 { inner: Dbl { inner: Add1 { inner: Range { lo: 0, hi: 4 } } } } } } } } } } } };
+    var q = Pipe { it: Dbl { inner: Add1 { inner: Dbl { inner: Add1 { inner: Dbl { inner: Add1 { inner: Dbl { inner: Add1 { inner: Dbl { inner: Add1 { inner: Range { lo: 0, hi: 4 } } } } } } } } } } } };
+    print(p.sum(), " ", q.count(), "\n");
+}
+
+// out: 440 4

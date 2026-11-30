@@ -15559,7 +15559,7 @@ a constant" error says a trait's associated constant isn't one there.
 **Decided by Claude, for Graham to review:**
 
 - **IF1. The expansive-cycle test weighs edges by depth and follows known
-  heads** (above), rather than the review's alternatives (keeping W's
+  heads** (above; as revised, skeletons rather than heads, IF9), rather than the review's alternatives (keeping W's
   edges for a method every `impl` writes, or refusing a cycle with a
   growing edge reachable from a concrete `impl`): it is sound, it is
   main's test where there are no undecided edges, and it accepts the
@@ -15567,6 +15567,7 @@ a constant" error says a trait's associated constant isn't one there.
 - **IF2. The budget: 1000 instances per generic function, 20,000 in all**,
   33 and 333 times the largest real programs; reported once (later calls
   just stop). The depth backstop (32 levels, 1024 characters) stays.
+  *(Replaced by IF10: it refused acyclic programs main compiles.)*
 - **IF3. MINOR 2 refused, as Rust does**, rather than evaluating the value
   before `index_mut` (that would change §28.5.2's order, the place first,
   which Rust has for an overloaded `op=`). Main's hand-written hole is
@@ -15613,6 +15614,120 @@ each of invariant 1's kinds (generics_syntax, hw_syntax_errors,
 methods_syntax, modules_unknown, option_try,
 traits_review_d_missing_module, traits_syntax); traits_recursion is
 identical to main; against I-a as reviewed, only the new tests differ.
+
+**The verification's findings** (2026-11-30, ~/.cache/kl-gtraits-review/
+built/core-verify.md, at 8d7c58e: 0 BLOCKER, 2 MAJOR, 4 MINOR, 2 NIT; all
+fixed in Ia-f9 to Ia-f14). This part supersedes what the parts above, and
+§28.3.8's note, invariants 12 and 19 and the guide said of the budget's
+numbers and of heads: where they differ, this is as built.
+
+- **MAJOR 1** (Ia-f9 c48cf07): IF1 kept only a parameter's head, and lost
+  it after the first "every `impl`" step; an adapter holding a
+  composition three or more deep and forwarding a provided method
+  (`Pipe<I>` with `Add1<Add1<Add1<I>>>`, I-b's shape) looked like it grew
+  and was refused. The states are now (parameter, *skeleton*): the heads
+  known of the parameter's type, as a tree cut at depth D (the deepest
+  argument the edges write, plus one), `Any` below and where unknown. A
+  growing edge gives its target the argument's skeleton with the source's
+  in the source parameter's places (other parameters `Any`), cut at D; a
+  pass-through keeps the skeleton; an "every `impl`" edge from `U` with
+  skeleton `H<S1..Sn>` gives the `impl` of `H` its i-th parameter `Si`
+  and isn't taken (if undecided) into another head's `impl`; from `Any`
+  it goes anywhere, with `Any`. Weights and the rule (a strongly connected
+  component of states with a positive cycle has its growing edges
+  reported) are IF1's. If the states would pass 200,000, the test runs
+  with D = 1 (the head alone): coarser, still sound.
+  *Soundness.* Invariant: a state (p, S) is reached only where p's type in
+  some instance matches S (S's nodes are its heads; `Any` matches
+  anything). Each kind of edge keeps it: a growing edge's target is the
+  argument with p's type in it; an "every `impl`" edge is a real step only
+  when `U`'s type is the `impl`'s, `H<q1..qn>` (D13), so q_i's type is its
+  i-th argument; cutting replaces nodes by `Any`. So every real chain of
+  instances is a walk in the state graph, and each step changes the
+  depth of the parameter's type by at most the edge's weight (a growing
+  edge by at most its parameter's depth in the argument, an undecided one
+  by exactly -1, since `q_i` is an argument of `U`'s head). With no
+  positive cycle the longest path in the finite graph is bounded, so are
+  the depths, so there are finitely many instances. Growth that no edge
+  shows (an associated type fed back into a call) is the budget's.
+  *Main.* Without undecided edges a skeleton never prunes an edge and
+  every cycle with a growing edge weighs more than 0: main's test on a
+  subset of main's edges, so no program main accepts is refused.
+  rec7 and the other true recursions (rec1–rec8, the verification's mt1,
+  mt3, from_g2) keep main's errors at once; adapters 3, 4, 6 and 10 deep
+  (iter3, adapt3, adapt4 and generated chains alternating two adapters)
+  give Rust's output; 800 adapter `impl`s take 0.25 s.
+- **MAJOR 2** (Ia-f9): IF2's budget refused acyc10.kl (1024 instances of
+  `g10` from acyclic fan-out), which main compiles: the governing rule was
+  broken. The test now also returns, per parameter, the cycle of the plain
+  parameter graph it is in (every edge, plus an edge from each
+  projection parameter's owner's parameters to it) if that cycle holds a
+  growing or a projection edge: recursion that *may grow*. The budget
+  counts only instances made through such a cycle: an instance of a
+  function with a parameter in it, made by an instance of a function in
+  the same cycle, belongs to the recursion its first instance entered;
+  what those make belongs to it too. A program main accepts has no such
+  cycle (its edges are a subset of main's, main's test found no cycle
+  with a growing edge, and main has no projections), so none of its
+  instances is ever counted, however many it has. Checked against main:
+  acyc10, acyc11 (2048) and a three-way fan-out eight deep (6561
+  instances) compile to main's IR; run/gtraits_many_instances (1024
+  instances of one function and 2048 of another, recursing with its type
+  arguments swapped) too.
+- **MINOR 2** (Ia-f9): the budget measures cost as well as count: per
+  recursion, 256 instances through its cycle and 200,000 expressions (the
+  templates' sizes) in all it makes. The verification's bud_25_300 stops
+  in 0.15 s and 124 MB (was 26 s, 14.5 GB), bud_20_20 in 0.04 s,
+  bud_1_300 in 0.04 s and 48 MB.
+- **MINOR 3** (Ia-f10 2038514): `x.into()` by the rule is `U.from(x)`, but
+  the test saw only a call into `Into`'s `impl`s (none). `call_edges` of
+  `Into.into` (`TryInto.try_into`) now adds those of `From.from`
+  (`TryFrom.try_from`) with `Self` the target, and its trait edges:
+  into_g2/into_g3 get `U.from(x)`'s errors at once (were 7 GB).
+- **MINOR 1** (Ia-f11 b96dcc0): a place *rooted* at `index_mut`'s result,
+  through fields and built-in elements (`vn[0].f += peek(&vn)`,
+  `vn[0].f.bump(peek(&vn))`), isn't reserved either, as rustc refuses
+  both; a built-in `op=` (value first) and assignments stay accepted.
+  Only `ops.IndexMut` places are affected.
+- **MINOR 4** (Ia-f12 b5b0ebe): `where W<X>: T` for a trait without
+  parameters was accepted and never used. `ops::satisfies` consults the
+  item's assumptions first (the trait, or one with it as a supertrait),
+  as for a generic trait and as Rust does; method lookup follows.
+- **NIT 1** (Ia-f13 3febd5b): "the constant `W<P>.A` divides by zero",
+  with "for `W<P>`, this is `W<P>.D`, which is 0" at the divisor; a
+  constant defined through only itself "is defined as itself".
+- **NIT 2** (Ia-f13): the help for `x.into()` with no target names the
+  type a bound `U: From<T>` gives (`let y: U = x.into();`), else `TYPE`.
+
+**Decided by Claude, for Graham to review:**
+
+- **IF9. Skeletons cut at the deepest written type plus one**, falling
+  back to heads alone past 200,000 states: precise for every composition
+  the program writes, sound always (argued above).
+- **IF10. The budget counts only recursion through a cycle that may grow
+  (a growing or a projection edge), per recursion: 256 instances through
+  the cycle, 200,000 expressions in all.** "Recursion" is the cycle of
+  templates, not a repeat in one chain of instances: a cycle through 20
+  functions branching at each made a million instances before any chain
+  repeated a function. Main's programs are never counted (above);
+  invariant 1 needs no exception.
+- **IF11. `into` by rule is modelled as the `From` call it is** (MINOR 3),
+  for the test only; nothing else changes.
+- **IF12. `where` assumptions hold for every trait** (MINOR 4).
+
+**Tests.** New: run/gtraits_adapter_chain (10 adapters, Rust's output),
+gtraits_compose_deep (3 and 4 levels, Rust's output),
+gtraits_many_instances (main's IR), gtraits_where_assume (Rust's output);
+fail/gtraits_budget_cost, gtraits_into_recursion,
+gtraits_index_assign_fields; fail/gtraits_budget,
+gtraits_const_panic_inst and gtraits_into_help updated. tests/ir.sums:
+every recorded hash unchanged; the new run programs added. tests/fail
+against main: the same 7 programs of main's differ, invariant 1's kinds.
+The governing-rule check rerun: 949 programs, 5,763 builds, 5,694
+identical, 0 refused by I that main accepts, 0 IR differences,
+diagnostics differing for the same 15 programs main refuses (69 builds).
+`cargo test` release 6418 passed, 0 failed, and 134 unit tests; debug the same; editors/vscode-test
+62 + 13 + 53.
 
 ### 28.20 The review's fixes: tools and docs
 

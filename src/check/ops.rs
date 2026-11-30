@@ -485,6 +485,12 @@ pub fn storable_arg(t: &Type, d: &Defs) -> Result<(), Why> {
 /// File isn't `Clone`). Check/generic.rs asks it of each type argument.
 #[allow(dead_code)] // the checker asks it from U3 on
 pub fn satisfies(t: &Type, b: Bound, d: &Defs, os: bool) -> Result<(), Why> {
+    // A `where` assumption on a type holding a parameter (milestone I,
+    // plan §28.3.1 rule 1: first; the verification's MINOR 4), of the
+    // trait or one it has as a supertrait. (Main's programs have none.)
+    if !matches!(t, Type::Param(_)) && d.traits.assumptions.iter().any(|(ty, i)| ty == t && i.args.is_empty() && trait_implies(i.trait_, b, d)) {
+        return Ok(());
+    }
     match (t, b) {
         (Type::Param(p), b) => bound(*p, b, d),
         (_, Bound::Copy) => copies(t, d),
@@ -498,6 +504,26 @@ pub fn satisfies(t: &Type, b: Bound, d: &Defs, os: bool) -> Result<(), Why> {
         // A program's trait (milestone W): its `impl`s only.
         (_, b) => implements(t, b, d),
     }
+}
+
+/// Whether having trait `t` means having `b`: `b` is `t` or one of its
+/// supertraits, at any depth.
+pub fn trait_implies(t: TraitId, b: Bound, d: &Defs) -> bool {
+    let mut todo = vec![t];
+    let mut seen: Vec<TraitId> = Vec::new();
+    while let Some(x) = todo.pop() {
+        if x == b {
+            return true;
+        }
+        if seen.contains(&x) {
+            continue;
+        }
+        seen.push(x);
+        if let Some(td) = d.traits.defs.get(x.0) {
+            todo.extend(td.supers.iter().copied());
+        }
+    }
+    false
 }
 
 /// Does type `t` have an implementation of the program's trait `b`

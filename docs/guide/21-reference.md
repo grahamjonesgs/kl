@@ -1269,7 +1269,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `impl ops.Add<u8> for i64` must be in the module of the trait, of the type, or of a type among the trait's arguments `` | no module owns it: give the trait a type of your own as an argument |
 | `` can't tell which `impl Conv<_> for Fx` this is: `Fx` has it for `i16` and `u8`, and the literal `300` could be either `` | give the argument a type: `let n: i16 = 300;` |
 | `` `Fx` isn't `Conv<i64>`, which `Conv.conv` needs of `Self` `` | write the `impl`, or pass what the `impl` takes |
-| `` can't infer what `x.into()` converts to ``, `` `u8` isn't `From<i64>`, which `From.from` needs of `Self` `` | give the result a type (`let y: T = x.into();`) or write `T.from(x)`; a literal receiver is an `i64` |
+| `` can't infer what `x.into()` converts to ``, `` `u8` isn't `From<i64>`, which `From.from` needs of `Self` `` | give the result a type (`let y: TYPE = x.into();`) or write `TYPE.from(x)`; a literal receiver is an `i64` |
 | `` `i32` doesn't convert from an `i64`: `into()` is `i32.from(x)` `` | write `i32.from(...)`, whose literal takes the type `i32` converts from; or `try_from`, or `as` |
 | `` operator `+` can't be applied to P ``, `` cannot negate a value of type P `` | `impl ops.Add for P` (`ops.Neg`); in generic code the bound `T: ops.Add<Output = T>` |
 | `` `+=` needs `M: ops.AddAssign` `` | `impl ops.AddAssign for M`: `+=` never falls back to `a = a + b` |
@@ -1290,7 +1290,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `clone` can't copy a `CBuf`: it has a `Drop`, and a copy of its bytes would run its `drop` twice `` | `impl Clone for CBuf`, or lend the value |
 | `` `D` can't be `Clone`: it has a `Drop` `` (`#[derive(Clone)]`) | remove the derive and write `impl Clone for D` |
 | `` `==` gives `T` the type `Wrap<T>` on a path that comes back to it `` | keep the type arguments the same around the cycle (also `<`, `clone`, `drop`, printing) |
-| `` this call would make more than 1000 instances of `deep` `` | each instance makes bigger ones (often through an associated type): keep the types the same |
+| `` this call would make more than 256 instances in the recursion that `deep` begins `` | each instance makes bigger ones (often through an associated type): keep the types the same |
 | `` `Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns `` | write `drop(x)` |
 | `` `drop` frees what an owner holds, and a `str` is a view, which owns nothing `` | drop an owner; `free` a raw pointer in `unsafe` |
 | `` the `every` handler drops a `String` here, through generic code, and that frees memory `` | no `drop` of a type that owns memory in a handler |

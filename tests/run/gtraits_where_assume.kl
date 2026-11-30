@@ -1,0 +1,43 @@
+// Milestone I (plan §28.3.1 rule 1; the verification of the core fixes,
+// MINOR 4): a `where` assumption on a type holding a parameter is used for
+// a trait without parameters too, as for a generic one (and as Rust does):
+// `W<X>: T` lets `g` pass a `W<X>` where `T` is needed and call its
+// methods, although `W`'s `impl` needs `X: T`, which `g` doesn't say; a
+// supertrait follows from it. The output is Rust's for the same program.
+
+trait T: Copy {
+    fn go(self, n: i64) -> i64;
+}
+
+trait S: T {
+    fn twice(self, n: i64) -> i64 {
+        self.go(n) * 2
+    }
+}
+
+impl T for i64 {
+    fn go(self, n: i64) -> i64 { n }
+}
+
+impl S for i64 {}
+
+#[derive(Copy)]
+struct W<X> { x: X }
+
+impl<X: T> T for W<X> {
+    fn go(self, n: i64) -> i64 { self.x.go(n) + 1 }
+}
+
+impl<X: S> S for W<X> {}
+
+fn f<X: T>(x: X, n: i64) -> i64 { x.go(n) }
+
+fn g<X: Copy>(x: X, n: i64) -> i64 where W<X>: T { f(W { x: x }, n) + W { x: x }.go(n) }
+
+fn h<X: Copy>(x: X, n: i64) -> i64 where W<X>: S { f(W { x: x }, n) + W { x: x }.twice(n) }
+
+fn main() {
+    print(g(1, 3), " ", h(1, 3), "\n");
+}
+
+// out: 8 12

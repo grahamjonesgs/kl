@@ -1,8 +1,8 @@
 // Milestone I (the core review's MINOR 4, NIT 3): an associated constant
 // whose value depends on the type is worked out for each type it is used
 // at: one that would divide by zero there is refused at the use, with the
-// value's place and the constants it went through. A cycle of constants
-// is shown up to its first repeat.
+// constant that gives the divisor 0 and the constants it went through. A
+// cycle of constants is shown up to its first repeat.
 
 trait K {
     let A: i64;
@@ -51,16 +51,23 @@ impl C for A2 {
     let V: i64 = A1.V + 1;
 }
 
-fn main() {
-    print(Q.D, R.D, U.<U<i64>>.N, A1.V, "\n");
+trait Me {
+    let X: i64 = Self.X + 1;
 }
 
-// error: gtraits_const_panic_inst.kl:55:11: error: the constant `Q.D` must be a constant (it divides by zero)
-// error: gtraits_const_panic_inst.kl:9:18: note: its value for `Q` is worked out here
-// error: gtraits_const_panic_inst.kl:55:21: error: the constant `U<U<i64>>.N` must be a constant (it divides by zero)
-// error: gtraits_const_panic_inst.kl:35:18: note: its value for `U<i64>` is worked out here
+impl Me for R {}
+
+fn main() {
+    print(Q.D, R.D, U.<U<i64>>.N, A1.V, R.X, "\n");
+}
+
+// error: gtraits_const_panic_inst.kl:61:11: error: the constant `Q.D` divides by zero
+// error: gtraits_const_panic_inst.kl:9:23: note: for `Q`, this is `Q.A`, which is 0
+// error: gtraits_const_panic_inst.kl:61:21: error: the constant `U<U<i64>>.N` divides by zero
+// error: gtraits_const_panic_inst.kl:35:24: note: for `U<i64>`, this is `i64.N`, which is 0
 // error: note: worked out through `U<U<i64>>.N`, `U<i64>.N`
-// error: gtraits_const_panic_inst.kl:55:35: error: the constant `A1.V` is defined through itself
+// error: gtraits_const_panic_inst.kl:61:35: error: the constant `A1.V` is defined through itself
 // error: note: worked out through `A1.V`, `A2.V`, `A1.V`
-// error: 3 errors found
+// error: gtraits_const_panic_inst.kl:61:41: error: the constant `R.X` is defined as itself
+// error: 4 errors found
 // no-error: `A1.V`, `A2.V`, `A1.V`, `A2.V`

@@ -475,9 +475,11 @@ back to it ``. A method call on a value of a parameter's type may reach any
 inside it a part of that type: a cycle through such calls is refused only
 where the types grow around it. What the check can't see, a type that
 grows through an associated type (chapter 12), is stopped as klc makes the
-instances: an error when a type argument nests 32 deep or a generic
-function would get more than 1000 instances (a program 20,000), with the
-chain of calls that made them.
+instances: an error when a type argument nests 32 deep, or when one such
+recursion would make more than 256 instances through its cycle or 200,000
+expressions in all, with the chain of calls that made them. (Recursion
+that can't grow, and any number of instances made without recursion, are
+never counted.)
 
 ## Not yet
 

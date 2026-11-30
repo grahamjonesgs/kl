@@ -38,9 +38,9 @@ pub struct Edge {
     /// (the expansive-cycle test weighs it -1).
     pub undecided: bool,
     /// From a bare type parameter to a parameter of the `impl` for this
-    /// head (W's "every `impl`" edges): the parameter is a part of the
-    /// type, not the type.
-    pub part: Option<crate::types::Head>,
+    /// head (W's "every `impl`" edges): the parameter is the head's
+    /// argument at this index, a part of the type, not the type.
+    pub part: Option<(crate::types::Head, usize)>,
 }
 
 /// The type parameters a type is resolved with (milestone U): those of

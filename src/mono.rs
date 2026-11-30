@@ -67,14 +67,23 @@ use crate::types::{Defs, Form, ParamId, Type};
 const MAX_DEPTH: usize = 32;
 const MAX_NAME: usize = 1024;
 
-/// The most instances one generic function may have, and a program in
-/// all (milestone I, the core review's BLOCKER 1): a backstop for chains
-/// of calls in which each instance makes several bigger ones, which
-/// `MAX_DEPTH` alone would stop only after about 2^32 instances. The
-/// largest real programs (tests/run/generics_many.kl, gtraits_many.kl,
-/// the guide's) make at most 30 instances of one function and 60 in all.
-const MAX_INSTANCES_EACH: usize = 1000;
-const MAX_INSTANCES: usize = 20_000;
+/// The budget of recursion (milestone I, plan §28.19; the core review's
+/// BLOCKER 1, its verification's MAJOR 2 and MINOR 2): a backstop for
+/// chains of calls in which each instance makes several bigger ones,
+/// which `MAX_DEPTH` alone would stop only after about 2^32 instances.
+/// It counts only what recursion that may grow makes: a cycle of the
+/// expansive-cycle test's graph with a growing or a projection edge in it
+/// (`Program::may_grow`). An instance of a function with a parameter in
+/// such a cycle, made by another (an instance of a function in the same
+/// cycle), belongs to the recursion its first one entered; so do the
+/// instances those make in turn. One recursion may make
+/// `MAX_RECURSIVE_EACH` instances through its cycle and hold
+/// `MAX_RECURSIVE_COST` expressions. A program main accepts has no such
+/// cycle (its edges are a subset of main's, which has no projections, and
+/// main's test accepted them), so none of its instances is counted,
+/// however many it has.
+const MAX_RECURSIVE_EACH: usize = 256;
+const MAX_RECURSIVE_COST: usize = 200_000;
 
 /// Make the instances of the generic functions the program reaches from
 /// its roots (its tests too, so that every consumer of `check` gets the
@@ -95,7 +104,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     let first = prog.funcs.len();
-    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), count: HashMap::new(), over: false };
+    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), entry: HashMap::new(), count: HashMap::new(), sizes: HashMap::new(), over: false };
     // The top-level variables' values first (a function's name is a
     // constant, `let F: fn(i64, i64) -> i64 = max;`): their instances are
     // made by the variable (the review's M1).
@@ -271,9 +280,13 @@ struct Mono {
     /// The functions made for built-in implementations used as values
     /// (milestone W): `PartialEq<i64>.eq`.
     builtins: HashMap<(FuncId, Vec<Type>), FuncId>,
-    /// The instances made of each generic function (`MAX_INSTANCES_EACH`),
-    /// and whether the budget's error has been reported.
-    count: HashMap<FuncId, usize>,
+    /// The recursion budget: the recursion each instance belongs to (its
+    /// first instance), each recursion's instances made through its cycle
+    /// and expressions, each template's size, and whether the error has
+    /// been reported.
+    entry: HashMap<FuncId, FuncId>,
+    count: HashMap<FuncId, (usize, usize)>,
+    sizes: HashMap<FuncId, usize>,
     over: bool,
 }
 
@@ -326,18 +339,35 @@ impl Mono {
                 return None;
             }
         }
-        let n = self.count.entry(g).or_default();
-        if *n >= MAX_INSTANCES_EACH || self.insts.len() >= MAX_INSTANCES {
-            // Reported once: what follows would only repeat it.
-            if !self.over {
-                self.over = true;
-                let what = if *n >= MAX_INSTANCES_EACH { format!("more than {MAX_INSTANCES_EACH} instances of `{}`", prog.msg_name(g)) } else { format!("more than {MAX_INSTANCES} instances in all") };
-                diags.push(self.chain_from(prog, at, Diag::error(span, format!("this call would make {what}"))
-                    .note(None, format!("a generic function may have {MAX_INSTANCES_EACH} instances, and a program {MAX_INSTANCES} in all: a chain of generic calls in which each instance makes others of bigger types never ends"))));
+        // The recursion budget: counted only in recursion that may grow.
+        let parent = match at {
+            By::Func(f) => Some(f),
+            By::Global(_) => None,
+        };
+        let cycles = |f: FuncId| -> Vec<usize> { prog.funcs[f].tparams.iter().filter_map(|p| prog.may_grow.get(*p).copied().flatten()).collect() };
+        let mine = cycles(g);
+        let parent_entry = parent.and_then(|f| self.entry.get(&f).copied());
+        let through = !mine.is_empty() && parent.and_then(|f| prog.funcs[f].inst.as_ref().map(|(t, _)| *t)).is_some_and(|t| cycles(t).iter().any(|c| mine.contains(c)));
+        // Its recursion: the parent's, through the cycle or under it; a new
+        // one where it enters a cycle.
+        let entry = parent_entry.filter(|_| through || mine.is_empty()).map(|e| (e, through));
+        let starts = entry.is_none() && !mine.is_empty();
+        if let Some((e, through)) = entry {
+            let size = *self.sizes.entry(g).or_insert_with(|| expr_count(&prog.funcs[g].body));
+            let (n, cost) = self.count.get(&e).copied().unwrap_or((0, 0));
+            let n = n + through as usize;
+            if n > MAX_RECURSIVE_EACH || cost + size > MAX_RECURSIVE_COST {
+                // Reported once: what follows would only repeat it.
+                if !self.over {
+                    self.over = true;
+                    let what = if n > MAX_RECURSIVE_EACH { format!("more than {MAX_RECURSIVE_EACH} instances in the recursion that `{}` begins", prog.msg_name(prog.funcs[e].inst.as_ref().map_or(g, |x| x.0))) } else { format!("more than {MAX_RECURSIVE_COST} expressions in instances of one recursion (here of `{}`)", prog.msg_name(g)) };
+                    diags.push(self.chain_from(prog, at, Diag::error(span, format!("this call would make {what}"))
+                        .note(None, format!("recursion whose types may change in a way the expansive-cycle test can't judge (through an associated type) may make {MAX_RECURSIVE_EACH} instances and {MAX_RECURSIVE_COST} expressions: this one is taken to be endless"))));
+                }
+                return None;
             }
-            return None;
+            self.count.insert(e, (n, cost + size));
         }
-        *n += 1;
         let mut f = prog.funcs[g].clone();
         let map: Vec<(ParamId, Type)> = f.tparams.iter().copied().zip(targs.iter().cloned()).collect();
         f.ret = crate::types::subst(&f.ret, &map, d);
@@ -371,6 +401,13 @@ impl Mono {
         prog.funcs.push(f);
         self.insts.insert((g, targs), id);
         self.made_by.insert(id, (at, span));
+        if let Some((e, _)) = entry {
+            self.entry.insert(id, e);
+        } else if starts {
+            let size = *self.sizes.entry(g).or_insert_with(|| expr_count(&prog.funcs[g].body));
+            self.entry.insert(id, id);
+            self.count.insert(id, (0, size));
+        }
         self.todo.push_back(id);
         for e in errors {
             let e = e.note(None, format!("in the instance `{shown}`"));
@@ -421,6 +458,13 @@ impl Mono {
             By::Global(_) => d,
         }
     }
+}
+
+/// The number of expressions in a body (the recursion budget's cost).
+fn expr_count(b: &Block) -> usize {
+    let mut n = 0;
+    crate::own::walk_block(b, &mut |_| n += 1, &mut |_| {});
+    n
 }
 
 /// How deeply type `t` nests.
