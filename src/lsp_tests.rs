@@ -1881,6 +1881,32 @@ fn iter_review_tools_completion() {
     assert!(s.contains("fn Iterator.take(self: Self, n: i64)"), "{s}");
 }
 
+/// The tools review of I-b, NIT 3: a bound's arguments and a method's
+/// `where` in the trait's hover and in completion.
+#[test]
+fn iter_review_tools_bounds_shown() {
+    let text = "trait Conv {\n    fn conv<T: From<u8>>(self) -> T;\n}\nstruct P { x: u8 }\nimpl Conv for P {\n    fn conv<T: From<u8>>(self) -> T {\n        T.from(self.x)\n    }\n}\nfn h<I: Iterator<Item = i64>>(it: I) -> u64 {\n    0\n}\nfn main() {\n    let p = P { x: 3 };\n    let q: u64 = p.conv();\n    print(q, h(0..3));\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    let d = h.diagnostics(FIX_MAIN);
+    assert!(d.is_empty(), "{d:?}");
+    let t = h.request("textDocument/hover", at(FIX_MAIN, pos_of(text, "Iterator<", 0, 2))).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
+    for w in ["fn sum<S: iter.Sum<Self.Item>>(self: Self) -> S", "fn product<P: iter.Product<Self.Item>>", "fn max(self: Self) -> Option<Self.Item> where Self.Item: Ord", "fn chain<U: Iterator<Item = Self.Item>>"] {
+        assert!(t.contains(w), "no `{w}` in {t}");
+    }
+    let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(text, "p.conv()", 0, 2))).unwrap();
+    let conv = r.arr().iter().find(|x| x.get("label").str() == Some("conv")).map(|x| x.get("detail").str().unwrap_or("").to_string());
+    assert_eq!(conv.as_deref(), Some("fn conv<T: From<u8>>(self) -> T (trait Conv)"));
+}
+
+/// The tools review of I-b, NIT 6: a `for` over an owning `[dyn]T` by
+/// value is fixed by consuming it, `.into_iter()`, and then compiles.
+#[test]
+fn quick_fix_for_into_iter() {
+    let t = fix1("fn main() {\n    var words: [dyn]String = [];\n    append(&words, format(\"one\"));\n    for w in words {\n        print(w, \"\\n\");\n    }\n}\n", "the elements by value", "add `.into_iter()`");
+    assert!(t.contains("for w in words.into_iter() {"), "{t}");
+}
+
 const IT_PROG: &str = "/// The Fibonacci numbers below a limit.
 struct Fib { a: u64, b: u64, limit: u64 }
 

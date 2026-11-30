@@ -302,7 +302,7 @@ pub fn local_shadow(mods: &Modules, m: usize, name: &str) -> bool {
         || mods.list.get(m).and_then(|x| x.disk.as_ref()).and_then(|d| d.parent()).is_some_and(|dir| dir.join(format!("{name}.kl")).is_file())
 }
 
-/// Is `name` one of milestone I's libraries (`ops`, `num`, `fixed`) in a
+/// Is `name` one of milestone I's libraries (`ops`, `num`, `fixed`, `iter`) in a
 /// `KLC_NO_I_LIBS=1` build, which leaves them out (the board's measure of
 /// their cost: main's front end)?
 fn i_lib_off(name: &str) -> bool {

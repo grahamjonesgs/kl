@@ -17,7 +17,7 @@ use crate::hir::FuncId;
 use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, ParamDef, ParamId, ParamOf, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
 
 mod traits;
-pub use traits::{head_args, impl_method_wheres, impl_rules, impl_method_types, into_fixes, method_decl_in, missing_methods, MethodParts, TraitFn};
+pub use traits::{head_args, impl_method_wheres, impl_rules, impl_method_types, inst_decl_in, into_fixes, method_decl_in, missing_methods, MethodParts, TraitFn};
 #[cfg(test)]
 pub use traits::builtin_methods;
 

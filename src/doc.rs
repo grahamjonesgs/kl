@@ -267,6 +267,14 @@ fn doc_above(lines: &[&str], line: usize) -> Doc {
     d
 }
 
+/// A member's (a field's, a variant's, a trait's item's) doc comment, on
+/// line `ml` of the item on line `item`: none on the item's own line
+/// (`pub struct Enumerate<I> { iter: I, n: i64 }`), whose comment is the
+/// item's (the tools review of I-b, NIT 2).
+fn member_doc(lines: &[&str], ml: usize, item: usize) -> Doc {
+    if ml <= item { Doc::default() } else { doc_above(lines, ml) }
+}
+
 /// A module's introduction: the `//!` lines of the comments at its top.
 fn intro_of(lines: &[&str]) -> Doc {
     let mut d = Doc::default();
@@ -517,12 +525,12 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 for a in &t.assoc {
                     let ml = line_of(src, a.name.span);
                     let text = crate::modules::shown_key(span_text(src, a.span)).into_owned();
-                    members.push(Member { name: a.name.name.clone(), id: format!("type.{name}.{}", a.name.name), sig: init_pieces(&text), doc: doc_above(&lines, ml), line: ml, at: None });
+                    members.push(Member { name: a.name.name.clone(), id: format!("type.{name}.{}", a.name.name), sig: init_pieces(&text), doc: member_doc(&lines, ml, line), line: ml, at: None });
                 }
                 for c in &t.consts {
                     let ml = line_of(src, c.name.span);
                     let text = crate::modules::shown_key(span_text(src, c.span)).into_owned();
-                    members.push(Member { name: c.name.name.clone(), id: format!("const.{name}.{}", c.name.name), sig: init_pieces(&text), doc: doc_above(&lines, ml), line: ml, at: None });
+                    members.push(Member { name: c.name.name.clone(), id: format!("const.{name}.{}", c.name.name), sig: init_pieces(&text), doc: member_doc(&lines, ml, line), line: ml, at: None });
                 }
                 for m in &t.methods {
                     let ml = line_of(src, m.span);
@@ -530,7 +538,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     // may go on over lines), its `where` laid out as
                     // rustfmt does (the verification's NIT 16).
                     let text = decl_text(&lines, ml);
-                    members.push(Member { name: m.name.clone(), id: format!("method.{name}.{}", m.name), sig: vec![piece(&text, "", None)], doc: doc_above(&lines, ml), line: ml, at: None });
+                    members.push(Member { name: m.name.clone(), id: format!("method.{name}.{}", m.name), sig: vec![piece(&text, "", None)], doc: member_doc(&lines, ml, line), line: ml, at: None });
                 }
                 // (Its implementations, in every module, come below.)
                 set.pages[p].items.push(Item {
@@ -669,7 +677,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                         continue;
                     }
                     let fl = line_of(src, f.name.span);
-                    members.push(Member { name: f.name.name.clone(), id: format!("field.{name}.{}", f.name.name), sig: ms, doc: doc_above(&lines, fl), line: fl, at: None });
+                    members.push(Member { name: f.name.name.clone(), id: format!("field.{name}.{}", f.name.name), sig: ms, doc: member_doc(&lines, fl, line), line: fl, at: None });
                 }
                 if !s.fields.is_empty() {
                     sig.push(piece("}", "", None));
@@ -732,7 +740,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     sig.extend(ms.iter().cloned());
                     sig.push(piece(",\n", "", None));
                     let vl = line_of(src, v.name.span);
-                    members.push(Member { name: v.name.name.clone(), id: format!("variant.{name}.{}", v.name.name), sig: ms, doc: doc_above(&lines, vl), line: vl, at: None });
+                    members.push(Member { name: v.name.name.clone(), id: format!("variant.{name}.{}", v.name.name), sig: ms, doc: member_doc(&lines, vl, line), line: vl, at: None });
                 }
                 if !e.variants.is_empty() {
                     sig.push(piece("}", "", None));

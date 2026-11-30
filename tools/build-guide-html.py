@@ -245,7 +245,7 @@ KEYWORDS = {
     "const": ["true", "false", "null", "Some", "None", "Ok", "Err"],
     "type": ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "dyn",
              "Option", "Result", "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug",
-             "Display", "Drop", "Formatter", "From", "Into", "TryFrom", "TryInto"],
+             "Display", "Drop", "Formatter", "From", "Into", "TryFrom", "TryInto", "Iterator"],
     "builtin": ["print", "eprint", "alloc", "free", "drop", "forget", "append", "panic", "take", "swap", "clone",
                 "format", "assert", "assert_eq", "assert_ne"],
     "attr": ["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit",

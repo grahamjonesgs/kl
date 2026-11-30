@@ -591,10 +591,16 @@ pub fn method_decl_in(d: &Defs, mods: &crate::modules::Modules, f: &MethodParts,
     let gens: Vec<String> = f
         .own
         .iter()
-        .filter_map(|&p| d.params.get(p))
-        .map(|pd| {
+        .filter_map(|&p| d.params.get(p).map(|pd| (p, pd)))
+        .map(|(p, pd)| {
             if pd.written.is_empty() {
                 pd.name.clone()
+            } else if pd.written_insts.len() == pd.written.len() {
+                // With their arguments and bindings (the tools review of
+                // I-b, NIT 3): `S: iter.Sum<Self.Item>`.
+                let me = Type::Param(p);
+                let bs: Vec<String> = pd.written_insts.iter().map(|i| inst_decl_in(d, mods, m, i, &me, &mut needs)).collect();
+                format!("{}: {}", pd.name, bs.join(" + "))
             } else {
                 let bs: Vec<String> = pd.written.iter().map(|b| d.traits.defs.get(b.0).map_or_else(|| b.name().to_string(), |td| respell(&td.name, mods, m, &mut needs))).collect();
                 format!("{}: {}", pd.name, bs.join(" + "))
@@ -604,6 +610,29 @@ pub fn method_decl_in(d: &Defs, mods: &crate::modules::Modules, f: &MethodParts,
     let gens = if gens.is_empty() { String::new() } else { format!("<{}>", gens.join(", ")) };
     let ret = if matches!(f.ret, Type::Unit) { String::new() } else { format!(" -> {}", ty(f.ret, &mut needs)) };
     (format!("fn {}{gens}({}){ret}", f.name, ps.join(", ")), needs)
+}
+
+/// A bound on `self_ty` as module `m` writes it: the trait, its
+/// arguments (those equal to their defaults at the end left out, as
+/// written) and its bindings, `ops.Add<Output = T>`, `iter.Sum<Self.Item>`.
+pub fn inst_decl_in(d: &Defs, mods: &crate::modules::Modules, m: usize, inst: &crate::types::TraitInst, self_ty: &Type, needs: &mut Vec<String>) -> String {
+    let Some(td) = d.traits.defs.get(inst.trait_.0) else { return inst.trait_.name().to_string() };
+    let name = respell(&td.name, mods, m, needs);
+    let ty = |t: &Type, needs: &mut Vec<String>| respell(&crate::types::type_name(t, *d, crate::types::Form::Shown), mods, m, needs);
+    let mut keep = inst.args.len();
+    while keep > 0 {
+        let k = keep - 1;
+        let Some(Some(def)) = td.defaults.get(k) else { break };
+        let mut map = vec![(td.self_param, self_ty.clone())];
+        map.extend(td.params.iter().copied().zip(inst.args.iter().cloned()));
+        if crate::types::subst(def, &map, *d) != inst.args[k] {
+            break;
+        }
+        keep -= 1;
+    }
+    let mut parts: Vec<String> = inst.args[..keep].iter().map(|t| ty(t, needs)).collect();
+    parts.extend(inst.bindings.iter().map(|(k, t)| format!("{} = {}", td.assoc.get(*k).map_or("?", |x| x.name.as_str()), ty(t, needs))));
+    if parts.is_empty() { name } else { format!("{name}<{}>", parts.join(", ")) }
 }
 
 /// A type's or trait's name as shown (its items by their keys: `geo.Point`,

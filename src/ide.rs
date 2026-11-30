@@ -87,6 +87,11 @@ pub struct Sig {
     /// and its receiver (`method` is None for them).
     pub trait_fn: Option<crate::names::TraitFn>,
     pub recv: Option<crate::ast::Recv>,
+    /// Its `where` (milestone I; for the hovers since the tools review of
+    /// I-b, NIT 3): assumptions on other types, and its own bounds on a
+    /// shared projection (`where Self.Item: Ord`).
+    pub wheres: Vec<(Type, crate::types::TraitInst)>,
+    pub local_bounds: Vec<(crate::types::ParamId, crate::types::TraitInst)>,
 }
 
 /// A top-level variable, for hovers.
@@ -331,6 +336,8 @@ pub fn top_level(g: &Globals) {
                 impl_generics: f.impl_generics,
                 trait_fn: f.trait_fn,
                 recv: f.recv,
+                wheres: f.wheres.clone(),
+                local_bounds: f.local_bounds.clone(),
             })
             .collect();
         ix.globals = g.globals.iter().map(|x| GlobalInfo {
