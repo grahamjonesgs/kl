@@ -2901,8 +2901,8 @@ fn main() {
 - **Monomorphization ends**: polymorphic recursion the check sees is
   refused as before, and growth it doesn't (through a call on a type
   parameter, or associated types) stops at 32 levels of nesting, 128
-  instances of one function deep, or 400,000 expressions; programs without
-  such recursion are never limited.
+  instances of one function deep, or 400,000 cost units (expressions, plus
+  8 per instance); programs without such recursion are never limited.
 - **Tools**: the language server, `klc doc`, `klc fmt` and the debugger
   (`b Add<V2<i64>,V2<i64>>.add`) know the new forms; Vim and VS Code 0.9.0.
 - **Tests**: tests/run/gtraits_*.kl, fixed_basic.kl; tests/fail/gtraits_*;
