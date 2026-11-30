@@ -12706,3 +12706,1990 @@ it was; the escape warning and the docs only).
 section). `cargo test` 5918/5918 and 131 unit tests (129 before: `quick_fix_escape_applied`, `completion_allow_all_zero_drop`), debug and release. editors/vscode-test 62 + 13 + 53
 passed. No IR hash changed. The board kits were not built (the
 supervisor's, after the merge).
+
+## 28. Milestone I: generic traits
+
+The brief (OPEN_ITEMS.md §1f, Graham 2026-11-30; ~/.cache/kl-brief-i-design.md):
+generic traits (`trait From<T>`, several `impl`s of one generic trait for one
+type), default type parameters (`Add<Rhs = Self>`), associated types (`type
+Item;`, projections on `Self` and on a bounded `T`, equality bounds
+`Iterator<Item = u8>`), associated constants, `where` clauses and a qualified
+form for ambiguity; and the library they make possible: the operator traits,
+so that `+`, `-x`, `+=` and `[]` work on user types; `From`/`Into` and
+`TryFrom`/`TryInto`; `Iterator`, with `for` over a user type and adapters and
+consumers that need no closures; `lib/fixed.kl`, a Q16.16 `Fixed`, with an
+example measured against `f64` on the emulator. Not in I: `dyn Trait`,
+closures (and the adapters needing them), a growable `Vec`, `sort`, `Default`,
+`Hash`.
+
+**The governing rule** (Graham's, as for W and A): no program that compiles on
+main today is refused, changes behaviour or changes diagnostics, and every
+tests/ir.sums hash stays: operators, conversions, `as`, `?` and `for` on
+built-in types lower exactly as now. Invariant 1 (§28.14) lists every
+observable difference the design leaves (all in tool output and in the
+diagnostics of programs main refuses); there is no exception for a program
+main accepts.
+
+This section is the design, written before the build (I0) for an independent
+review; nothing here is built. It builds on W (§25), whose reservations it
+fills: §25.2's refusals of generic traits, associated types and constants and
+`where`; §25.7's coherence, extended to trait arguments; §25.12's "left for
+later" (iteration, operators, conversions). It keeps W's structure: traits are
+Kl source in klc's libraries, built-in implementations are klc's existing
+operations, and every trait call is resolved by monomorphization (U's §23.6,
+W's B2). The brief's ten questions are marked **Q1**–**Q10** where they are
+answered; every open choice is in "Decisions" (§28.16) as "decided by Claude,
+for Graham to review", with its reason.
+
+### 28.1 What I adds, in one program
+
+```kl
+use num;
+use ops;
+
+/// A 2-D vector of any number type.
+struct V2<T> { x: T, y: T }
+
+impl<T: ops.Add<Output = T>> ops.Add for V2<T> {
+    type Output = V2<T>;
+    fn add(self: Self, o: V2<T>) -> V2<T> {
+        V2 { x: self.x + o.x, y: self.y + o.y }
+    }
+}
+
+impl<T: ops.Mul<Output = T> + Copy> ops.Mul<T> for V2<T> {
+    type Output = V2<T>;
+    fn mul(self: Self, k: T) -> V2<T> {
+        V2 { x: self.x * k, y: self.y * k }
+    }
+}
+
+impl<T: ops.Add<Output = T> + Copy> ops.AddAssign for V2<T> {
+    fn add_assign(var self, o: V2<T>) {
+        *self = *self + o;
+    }
+}
+
+impl<T> From<(T, T)> for V2<T> {
+    fn from(p: (T, T)) -> V2<T> {
+        V2 { x: p.0, y: p.1 }
+    }
+}
+
+/// A type with a zero.
+trait Zero {
+    let ZERO: Self;
+}
+
+impl Zero for i64 { let ZERO: i64 = 0; }
+impl Zero for f64 { let ZERO: f64 = 0.0; }
+
+/// The dot product of two slices of one length.
+fn dot<T>(a: []const T, b: []const T) -> T
+where
+    T: Zero + ops.Add<Output = T> + ops.Mul<Output = T> + Copy,
+{
+    var s = T.ZERO;
+    for i in 0..a.len {
+        s = s + a[i] * b[i];
+    }
+    s
+}
+
+/// Cells, indexed by (column, row).
+struct Grid { w: i64, cells: box []u8 }
+
+impl ops.Index<(i64, i64)> for Grid {
+    type Output = u8;
+    fn index(self, at: (i64, i64)) -> *const u8 {
+        &self.cells[at.1 * self.w + at.0]
+    }
+}
+
+impl ops.IndexMut<(i64, i64)> for Grid {
+    fn index_mut(var self, at: (i64, i64)) -> *u8 {
+        &self.cells[at.1 * self.w + at.0]
+    }
+}
+
+/// The Fibonacci numbers below `limit`.
+struct Fib { a: u64, b: u64, limit: u64 }
+
+impl Iterator for Fib {
+    type Item = u64;
+    fn next(var self) -> Option<u64> {
+        if self.a >= self.limit {
+            return None;
+        }
+        let v = self.a;
+        self.a = self.b;
+        self.b += v;
+        Some(v)
+    }
+}
+
+fn fib(limit: u64) -> Fib {
+    Fib { a: 0, b: 1, limit: limit }
+}
+
+enum Bad { Range(num.TryFromIntError) }
+
+impl From<num.TryFromIntError> for Bad {
+    fn from(e: num.TryFromIntError) -> Bad { Bad.Range(e) }
+}
+
+fn byte(n: i64) -> Result<u8, Bad> {
+    let b: u8 = n.try_into()?;           // the TryFromIntError becomes a Bad, by `From`
+    Ok(b)
+}
+
+fn main() {
+    var v = V2.from((1, 2));             // V2<i64>, by `From<(T, T)>`
+    v += V2 { x: 10, y: 20 } * 3;        // `Mul<T>`, then `AddAssign`
+    print(v, "\n");                      // V2 { x: 31, y: 62 }
+    let xs = [1, 2, 3];
+    let ys = [4, 5, 6];
+    let fs = [0.5, 1.5];
+    let gs = [3.0, 2.0];
+    print(dot(xs[..], ys[..]), " ", dot(fs[..], gs[..]), "\n");   // 32 4.5
+    var g = Grid { w: 4, cells: alloc([]u8, 12) };
+    g[(1, 2)] = 7;                       // `index_mut`
+    g[(1, 2)] += 1;                      // `index_mut`, then u8's own `+=`
+    print(g[(1, 2)], "\n");              // 8, through `index`
+    let total: u64 = fib(100).sum();
+    print(fib(100).count(), " ", total, " ", fib(100).last(), "\n");   // 12 232 Some(89)
+    for (i, f) in fib(100).enumerate().skip(9) {
+        print(i, ":", f, " ");           // 9:34 10:55 11:89
+    }
+    print("\n", byte(200), " ", byte(300).is_err(), "\n");       // Ok(200) true
+}
+```
+
+`v + w` on a `V2<i64>` is a call of `ops.Add`'s `add` for `V2<i64>`, resolved
+when the instance is made, as W resolves `x.area()`; `s + a[i] * b[i]` in
+`dot<i64>` is the same `H::Binary` a hand-written `i64` body has, because
+`i64`'s `Add` is klc's built-in implementation, the operation itself. `T.ZERO`
+is the constant of `T`'s `impl Zero`. `g[(1, 2)] = 7` calls `index_mut` and
+writes through the view it returns. `for (i, f) in ...` calls `next` on an
+`iter.Skip<iter.Enumerate<Fib>>`, lib/iter.kl's adapter structs, made by
+`enumerate()` and then `skip(9)`. `?` in `byte` converts the error with
+`From`, as Rust's does.
+
+And for every program written before I: the same program. `a + b` on two
+`i64`s is still checked by check.rs's `binary` before any trait is looked at,
+`for x in xs` over an array still takes its own loop, `?` with one error type
+still builds the same `match`, and the new library traits change no call an
+existing program makes (§28.3.9).
+
+### 28.2 Syntax (Q1)
+
+Kl's spelling of Rust's, with `.` for `::` (chapter 11's table), wherever
+Rust has one; every form below is a syntax error on main today (checked
+with main's klc: `trait From<T>`, a bound `Iterator<Item = u8>`, `where`,
+`type`/`let` in a trait or `impl` body, and `<` at the start of a type or an
+expression each give an error), so no program that parses changes meaning.
+
+**Generic traits and their defaults.**
+
+```kl
+pub trait From<T> {
+    fn from(value: T) -> Self;
+}
+
+pub trait Add<Rhs = Self> {          // in lib/ops.kl: `ops.Add`
+    type Output;
+    fn add(self: Self, rhs: Rhs) -> Self.Output;
+}
+
+trait Convert<A, B = A>: Copy {      // several parameters; supertraits as in W
+    fn conv(self, a: A) -> B;
+}
+```
+
+- A trait takes type parameters after its name, as a struct does. A
+  parameter may have a **default** (`Rhs = Self`), which may name `Self` and
+  the parameters before it; defaulted parameters come last. Defaults are on
+  traits only: a struct's, enum's or function's `<T = i64>` stays U's error
+  (§23.7).
+- A trait's parameters take **no bounds** (`trait Foo<T: Copy>` is an error
+  with a fix removing the bound): as a struct's (U's D4), the bound goes on
+  the function or `impl` that needs it (§28.16 ID7).
+- A trait's own parameter names follow U's rules (no built-in type's name,
+  not `Self`, unique), and can't be the name of one of its associated types.
+
+**Associated types.**
+
+```kl
+pub trait Iterator {
+    type Item;                                  // required in every `impl`
+    fn next(var self) -> Option<Self.Item>;
+}
+
+trait Shape {
+    type Unit: Copy + Display;                  // bounds every `impl`'s value must meet
+    fn area(self) -> Self.Unit;
+}
+
+impl Iterator for Fib {
+    type Item = u64;                            // its value for `Fib`
+    fn next(var self) -> Option<u64> { ... }    // or `Option<Self.Item>`: the same type
+}
+```
+
+- `type NAME;` or `type NAME: BOUND + ...;` in a trait; `type NAME = TYPE;` in
+  an `impl`, once for each of the trait's associated types, before or after
+  its functions. A trait gives no default (`type Item = u8;` in a trait is
+  an error: Rust's defaults are unstable), so every `impl` names every
+  associated type (§28.16 ID4).
+- The value must be a type that can be stored, as a type argument must be
+  (U's `storable_arg`, §23.4): no views, no `()`, no `!`. So an iterator
+  yields values, never views (§28.7), and `Output = ()` is refused.
+- `type` is a contextual word: a keyword only at the start of an item inside
+  a trait's or an `impl`'s braces (where main accepts only `fn`); a local or
+  field may still be called `type`.
+
+**Projections: `X.Name` in a type.**
+
+| Written | Means | Rust |
+|---|---|---|
+| `Self.Item` | the associated type of `Self` (in a trait, a provided body, an `impl`) | `Self::Item` |
+| `T.Item`, `I.Item.Output` | of a type parameter, through its bounds; a chain through a projection's own bounds | `T::Item`, `<I::Item as ...>::Output` |
+| `Fib.Item`, `geo.Path.Item` | of a concrete type, through its `impl` (in a module: three names) | `<Fib as Iterator>::Item` |
+| `<T as ops.Add<i64>>.Output` | the qualified form: names the trait (and its arguments) | the same, `::` for `.` |
+
+- In a type, a dotted path's first name is a module the file uses (as on
+  main: `m.Type`), else a type parameter, `Self` or a type (a module and a
+  type can't share a name, milestone M); every later name is an associated
+  type. Main's parser takes two names; I takes any number. An unknown name
+  keeps main's message where main gave one ("unknown type `T.Item`: this
+  file doesn't use a module `T`") unless `T` is a type parameter or a type,
+  when the message names its bounds or `impl`s.
+- `Self.Item` in an `impl` of a non-generic struct or enum: R's token
+  substitution turns it into `Fib.Item` (it replaces `Self` not after a dot),
+  which resolves through the `impl` being declared; in a generic `impl` and
+  for built-in heads `Self` is resolved, as in W.
+- `Stack<T>.Item` is not a form: after a type with arguments, `.` ends the
+  type; the qualified form names such a projection
+  (`<Stack<T> as Iterator>.Item`). Main never parses a type followed by `.`.
+- After `as`, U's rule stands: a name followed by `<` takes type arguments,
+  so `x as T.Item < y` must be written `(x as T.Item) < y` (U's precedent
+  for `x as E < y`).
+- Where a projection may be written: a function's or method's signature,
+  body and `where`; an `impl`'s associated values, bounds and `where`; a
+  trait's method signatures and associated items. Not in a struct's or
+  enum's fields or a top-level variable's type (write the type itself):
+  those are resolved before any `impl` is known, and a struct's parameters
+  take no bounds a projection could go through (§28.16 ID9).
+
+**Equality bounds** (bindings), after the positional arguments, Rust's form:
+
+```kl
+fn total<I: Iterator<Item = u64>>(it: I) -> u64 { ... }
+fn sum2<T: ops.Add<T, Output = T> + Copy>(a: T, b: T) -> T { a + b }
+trait Num: Copy + ops.Add<Output = Self> + ops.Mul<Output = Self> {}
+```
+
+A binding names an associated type of the trait or of one of its supertraits,
+once. In an `impl` header a binding is an error ("an `impl` gives `Item` its
+value inside its braces: `type Item = u8;`", with the fix moving it).
+
+**Associated constants**, in Kl's spelling of a constant (a top-level `let`,
+chapter 2), not Rust's `const` (§28.16 ID2):
+
+```kl
+trait Bounded {
+    let MIN: Self;                    // required
+    let MAX: Self;
+    let BITS: u32 = 32;               // a default an `impl` may replace
+}
+
+impl Bounded for Fixed {
+    let MIN: Fixed = Fixed { bits: -2147483648 };
+    let MAX: Fixed = Fixed { bits: 2147483647 };
+}
+
+impl Fixed {
+    pub let ONE: Fixed = Fixed { bits: 65536 };   // an inherent one (§28.16 ID3)
+}
+```
+
+- The value is a constant expression, as a top-level `let` takes (literals,
+  `let` constants, arithmetic, struct, tuple and array literals of them),
+  and may name the type's other associated constants (`Self.MIN`,
+  `T.ZERO` inside a generic `impl`); it is checked once, in its trait or
+  `impl`, and worked out per instance (§28.8).
+- Used as `T.ZERO`, `Self.MAX`, `Fixed.ONE`, `fixed.Fixed.ONE`,
+  `<T as Bounded>.MAX`: in an expression, `x.y` with `x` a type parameter
+  (W's rule 4 of "What `x.y` means") or a type gains constants beside
+  functions. A trait can't give a constant and a function one name; an
+  inherent constant can't share a name with the type's functions (R's rule).
+  On a built-in type's name, the built-in items come first, as for W's
+  associated functions (`i64.MAX` is the built-in one), and an `impl` of a
+  trait whose constant has a built-in item's name for that head is refused
+  at the `impl`, as W refuses a method with a built-in method's name
+  (§25.7).
+- Never an array length or other compile-time constant (`[T.N]u8`,
+  `[Fixed.N]u8`): Kl has no const generics, and the `impl` that gives the
+  value is chosen after names.rs has worked out the lengths. The error says
+  so.
+- `const NAME: T` (Rust's spelling) in a trait or `impl` is an error with the
+  fix "write `let NAME: T`".
+
+**`where`**, on a function (a trait's methods included) and on an `impl`,
+rustfmt's layout:
+
+```kl
+fn largest<I>(it: I) -> Option<I.Item>
+where
+    I: Iterator,
+    I.Item: Ord,
+{
+    ...
+}
+
+impl<I> Iterator for Take<I>
+where
+    I: Iterator,
+{
+    ...
+}
+```
+
+- Each predicate is `TYPE: BOUND + ...`, `TYPE` a type parameter of the item
+  (`T: Ord` means `<T: Ord>`) or a projection (`I.Item: Ord`, which only
+  `where` can say). A predicate on any other type is an error ("a `where`
+  bound is on a type parameter or an associated type").
+- Not on a trait or a struct: a trait's requirements are its supertraits
+  and its associated types' bounds, a struct's parameters take no bounds
+  (U's D4).
+- An `impl`'s method has its trait's `where`, exactly, as it has its
+  trait's signature (W's WD13), compared after normalization (§28.3).
+- `where` was a contextual word on main already (U's error for it after a
+  signature); it stays contextual.
+
+**Generic trait `impl`s.**
+
+```kl
+impl From<i16> for Fixed { ... }            // several impls of one trait for one type,
+impl From<u8> for Fixed { ... }             //   told apart by the trait's arguments
+impl<T> From<(T, T)> for V2<T> { ... }
+impl ops.Mul<Fixed> for i32 { ... }          // a built-in Self: allowed beside `Fixed` (§28.3.7)
+impl ops.Add for Fixed { ... }               // `Add<Fixed>`: the default `Rhs = Self`
+```
+
+The `impl`'s parameters keep W's rule (U's D13): `Self` is a head applied to
+the `impl`'s parameters, each once, in order; the trait's arguments are types
+over those parameters (no `impl` parameter appears only in the trait's
+arguments, §28.16 ID8).
+
+**Calls.**
+
+| Written | Means | Rust |
+|---|---|---|
+| `Fixed.from(x)`, `V2.from(p)` | the type's function, the `impl` chosen by `x`'s type | `Fixed::from(x)` |
+| `x.into()` | `Into`'s method, its argument from the expected type | the same |
+| `T.from(x)`, `T.ZERO` | a bound's function or constant on a type parameter | `T::from(x)`, `T::ZERO` |
+| `From.from(x)` | the trait's function, `Self` from the expected type, `T` from `x` | `From::from(x)` |
+| `From.<u16>.from(x)` | the trait's arguments written (all of them) | `From::<u16>::from(x)` |
+| `<T as From<u16>>.from(x)`, `<Fixed as Bounded>.MAX` | the qualified form: `Self` and the trait (with its arguments) | `<T as From<u16>>::from(x)` |
+
+W's `Trait.f(&x)` stays, and is enough where a receiver or the expected
+type gives `Self`. The qualified form is for what it can't say: an
+associated function or constant of a `Self` with no receiver and no
+expected type (`<Fixed as Bounded>.MAX` when two traits give `Fixed` a
+`MAX`), and a projection through one of two bounds with the name
+(`<T as ops.Mul>.Output` when `T` has `Add` and `Mul`). An expression
+starting with `<` is an error on main ("expected an expression, found
+`<`"), and a statement can't continue across a block-like statement into
+it (main's parser ends the statement there), so `if c { } <T as X>.f();` is
+two statements, as in Rust.
+
+**Refused, with errors that say what to write:** default type arguments
+on structs, enums and functions (U's); bounds on a trait's parameters;
+associated-type defaults; generic associated types (`type Item<T>;`, "an
+associated type takes no parameters"); bindings in an `impl` header; `where`
+on traits and structs; `const` for an associated constant; Rust's associated
+type bounds in a bound (`Iterator<Item: Ord>`, "write `where I.Item: Ord`");
+blanket `impl`s (`impl<T: A> B for T`, W's error, now naming `Into`'s rule,
+§28.4); an `impl` of `Into` or `TryInto` ("implement `From<Fixed> for i64`;
+`Into` follows from it"); `dyn` and `impl Trait` as in W.
+
+**Grammar**, added to the reference's (chapter 20):
+
+```
+trait      = [ "pub" ] "trait" NAME [ tparams ] [ ":" BOUND { "+" BOUND } ] "{" { titem } "}"
+tparams    = "<" tparam { "," tparam } [ "," ] ">"
+tparam     = NAME [ "=" TYPE ]                                 (defaulted ones last)
+titem      = tmethod
+           | "type" NAME [ ":" BOUND { "+" BOUND } ] ";"
+           | "let" NAME ":" TYPE [ "=" EXPR ] ";"
+tmethod    = "fn" NAME [ generics ] "(" ... ")" [ "->" TYPE ] [ where ] ( ";" | block )
+impl_trait = "impl" [ generics ] TRAIT "for" TYPE [ where ] "{" { iitem } "}"
+iitem      = fn_decl | "type" NAME "=" TYPE ";" | "let" NAME ":" TYPE "=" EXPR ";"
+impl       = "impl" [ generics ] NAME [ "<" NAME { "," NAME } ">" ] [ where ]
+             "{" { fn_decl | [ "pub" ] "let" NAME ":" TYPE "=" EXPR ";" } "}"
+fn_decl    = ... [ "->" TYPE ] [ where ] block
+where      = "where" PRED { "," PRED } [ "," ]
+PRED       = TYPE ":" BOUND { "+" BOUND }                     (a type parameter or a projection)
+BOUND      = TRAIT [ "<" BARG { "," BARG } [ "," ] ">" ]      (gparam's bounds too)
+BARG       = TYPE | NAME "=" TYPE                              (bindings after the positional ones)
+TRAIT      = NAME | NAME "." NAME
+TYPE      += NAME { "." NAME }                                 (m.Type, T.Item, Self.Item, m.Type.Item)
+           | "<" TYPE "as" BOUND ">" "." NAME { "." NAME }
+primary   += "<" TYPE "as" BOUND ">" "." NAME                  (then calls as any path)
+```
+
+**`klc fmt`** (rustfmt's choices; never changing tokens, U's N8): `trait
+Add<Rhs = Self> {`, `Iterator<Item = u8>` and `T: Add<Output = T>` with
+spaces around a binding's `=`; `type Item = u64;` and `let ZERO: i64 = 0;`
+on their own lines, in the order written; a `where` clause always on its
+own lines, `where` at the item's indentation, one predicate per line
+indented once, the body's `{` on a line of its own (a trailing comma kept
+or left out as written); `<T as ops.Add>.Output` without inner spaces but
+the `as`.
+
+### 28.3 Generic traits, associated items and bounds in the checker (Q2)
+
+#### 28.3.1 What a bound is now
+
+W's bound is a `TraitId`, and `Bounds` a set of them closed under
+supertraits. I's is a **trait instance**: a `TraitId`, its arguments (types,
+defaults filled in, with `Self` the bounded type) and its bindings
+(associated type index, type): `T: Iterator<Item = u64>` is `(Iterator, [],
+[(Item, u64)])`, `T: ops.Add` is `(Add, [T], [])`. `Bounds` becomes a set of
+trait instances, closed under supertraits with their arguments substituted
+(`T: Num` with `trait Num: ops.Add<Output = Self>` gives `T` the instance
+`(Add, [T], [(Output, T)])`). The prelude's nine have no parameters, so
+every bound of every program before I is an instance with no arguments and
+no bindings, and every question `bounds.has(TraitId::Ord)` asks keeps its
+answer (an `Ord` instance is the trait alone).
+
+`satisfies(type, instance)`, U's and W's one function:
+
+1. a type parameter (or a projection parameter, below): its bounds contain
+   the instance, or one whose arguments and bindings normalize to it;
+2. a type with a head: the `impl`s of the trait for that head (§28.3.6),
+   the one whose trait arguments match the instance's (after substituting
+   the type's arguments for the `impl`'s parameters), then its bounds and
+   `where`, then each binding against the `impl`'s associated value; or a
+   built-in implementation (W's predicates, and I's: §28.5, §28.6, §28.7),
+   which answers by rule;
+3. a binding unmet is its own reason (`Why::Binding`): "`Fib.Item` is
+   `u64`, but `total` needs `Item = u8`".
+
+#### 28.3.2 Projections are parameters: what a generic body knows of `T.Item`
+
+Inside a generic item, `T.Item` with `T: Iterator` and no binding stands for
+"whatever type `T`'s `impl` gives", which the body can't know. I represents
+it as a **projection parameter**: a type parameter of the same item, made by
+names.rs for each (parameter, trait instance, associated type) the item's
+bounds reach, named `T.Item` in messages, bounded by the associated type's
+declared bounds (`type Unit: Copy + Display`) and by every `where`
+predicate on it (`I.Item: Ord`), and never written as a type argument.
+Everything U and W built for parameters then applies as written: `owns`
+(a `T.Item` without `Copy` moves, and A drops it per instance), `copies`,
+the predicates (`print` of an `I.Item` needs `Display`, with U's fix, here
+adding `where I.Item: Display`), `reaches` (a leaf, §28.9), storability
+(an associated type's value is storable, so a projection is). A binding
+replaces the parameter: with `I: Iterator<Item = u64>`, `I.Item` is `u64`
+in the body and no projection parameter is made.
+
+- One per (parameter, trait instance, name): `I.Item` written twice, or
+  reached through a supertrait (`I: DoubleIt` with `trait DoubleIt:
+  Iterator`), is one parameter.
+- A chain: `I.Item.Output` is the projection parameter of `I.Item`'s bound
+  `ops.Add` (from a `where`), made the same way.
+- In a trait, `Self.Item` is the projection parameter of the trait's `Self`
+  (W's `self_param`), which every provided body has.
+- At a call, a callee's projection parameters are never inference variables
+  (§28.3.4): once the callee's parameters are known, each of its projections
+  is worked out from them (`project`, below), in the caller's terms: a
+  generic `f<J: Iterator>` called with `J := I` from a body where `I:
+  Iterator` gets `J.Item := I.Item`, the caller's projection parameter.
+- Monomorphization substitutes them the same way: an instance's type
+  arguments are its written parameters' only (its key and symbol are U's,
+  `sum<Fib>`), and each projection parameter maps to the projection of its
+  substituted owner, normalized (§28.8).
+
+#### 28.3.3 Normalization
+
+`project(type, instance, name)`, one function in check/generic.rs shared by
+the checker and mono.rs:
+
+- a type parameter or projection parameter: its bound matching the
+  instance (W's supertrait closure, arguments substituted), then that
+  bound's binding for `name` if it has one, else its projection parameter;
+- a type with a head: the matching `impl` (§28.3.6), its associated value
+  with the type's arguments for the `impl`'s parameters, normalized again;
+  or the built-in implementation's value by rule (`i64`'s `Add.Output` is
+  `i64`, `Range<u8>`'s `Iterator.Item` is `u8`, `u8`'s `TryFrom<i64>.Error`
+  is `num.TryFromIntError`).
+
+A projection written on a concrete type (`Fib.Item`) or on a type whose head
+is known (`Self.Item` in `impl<T> Iterator for Stack<T>`) is normalized where
+it is resolved; one on a parameter stays its projection parameter. Two types
+are equal when their normal forms are (projection parameters by identity).
+An `impl`'s method signature is compared with its trait's after
+normalization, so `-> Option<Self.Item>` and `-> Option<u64>` are both right
+in `impl Iterator for Fib`.
+
+**Termination.** An `impl`'s associated values are normalized when the `impl`
+is checked, with a stack of the (head, trait, name) being normalized: a
+repeat is an error at the `impl`, "`A.Out` is defined through itself: `A.Out
+= B.Out = A.Out`" (Rust's "overflow evaluating"). A generic `impl` whose value
+grows its own type (`impl<T: Tr> Tr for W<T> { type Out = W<W<T>>.Out; }`)
+is stopped by a normalization depth of 32, U's backstop's number, with the
+same kind of error at the `impl`.
+
+#### 28.3.4 Selecting an `impl`, and what inference can decide
+
+A call of a generic trait's function treats the trait's arguments as U treats
+a generic function's type parameters (U's `infer`, §23.2): unknowns filled
+from the arguments, then from the expected type, then the deferred
+(literal) arguments. Then the `impl` is chosen among those of `Self`'s head:
+
+1. the trait's arguments are all known: the one `impl` they match (coherence
+   makes it at most one, §28.3.6), or the built-in rule;
+2. some are still unknown and exactly one `impl` (or, on a type parameter,
+   one bound) of the trait fits what is known: it is chosen, and its
+   arguments fill the unknowns (Rust's behaviour, which also means that
+   adding a second `impl` can make such a call ambiguous, as in Rust);
+3. otherwise an error, at the call: "can't tell which `impl From<_> for
+   Fixed` this is: `Fixed` has `From<i16>` and `From<u8>`, and `x`'s type
+   doesn't decide" with the help "give `x` a type, or write
+   `From.<i16>.from(x)`".
+
+Kl's inference stays local to a call (U), with no integer inference
+variables, so an integer literal is decided where it is checked: as an
+argument or operand whose parameter type is still open, it takes the one
+integer type among the candidates' types for it (`Fixed.from(3)` with only
+`From<i16>`: an `i16`; `f * 2` with `Mul<Fixed>` and `Mul<i32>`: an `i32`),
+else `i64` when that is one of them, else rule 3. So:
+
+- `let f: Fixed = x.into();`, `let b: u8 = n.try_into()?;`: `Into`'s `T` from
+  the expected type (for `?`, from the `Ok` side of the hint `try_expr`
+  already makes; the `Err` side is a projection and isn't unified, §28.6);
+- `x.into()` with no expected type (an operand, `print(x.into())`): "can't
+  infer what `x.into()` converts to: give it a type (`let y: T =
+  x.into();`) or call `T.from(x)`";
+- `let s = it.sum();`: "can't infer `S` for `sum`: write `let s: u64 =
+  it.sum();` or `it.sum.<u64>()`" (Rust's "type annotations needed");
+- a receiver literal is an `i64` (W's rule), so `3.into()` converts an
+  `i64`: `let f: Fixed = 3.into();` is refused with "`Fixed` doesn't
+  convert from `i64`" and the help "`Fixed.from(3)`", where the literal is
+  an argument and so takes `i16`.
+
+#### 28.3.5 Equality bounds and supertraits with arguments
+
+A binding is checked wherever its bound is: at a call (`total(fib(9))`
+normalizes `Fib.Item` and compares it with `u64`), at an `impl` whose
+trait has a supertrait with a binding (`impl Num for Fixed` needs `Fixed:
+ops.Add<Output = Fixed>`), at a bound passed on (`J := I` with `J:
+Iterator<Item = u8>` needs `I`'s bound to say `Item = u8`; a projection
+parameter `I.Item` isn't known to be `u8`: "`I.Item` isn't known to be
+`u8`: add `Iterator<Item = u8>` to `I`'s bound", with the fix).
+
+Supertraits may carry arguments and bindings (`trait Num: Copy +
+ops.Add<Output = Self> + ops.Mul<Output = Self> {}`), naming `Self` and the
+trait's parameters; W's supertrait-cycle check runs on the trait ids. The
+prelude's `Ord: Eq + PartialOrd` is unchanged: `PartialEq` and `PartialOrd`
+stay without parameters (§28.5.6).
+
+#### 28.3.6 Coherence: overlap with trait arguments
+
+W allowed one `impl` per (trait, head). For a trait without parameters that
+stays. For a generic trait, a head may have several, and two `impl`s
+**overlap** when some instance of the head would match both: both write
+`Self` as the head applied to its parameters in order (D13), so their
+parameters can be identified position by position, and they overlap exactly
+when their trait arguments **unify** (with an occurs check) over those
+parameters. `impl<T> ops.Mul<T> for V2<T>` and `impl<T> ops.Mul<i64> for
+V2<T>` overlap at `V2<i64>` and the second is refused ("conflicts with
+`impl<T> ops.Mul<T> for V2<T>` (at line 12) for `V2<i64>`"); `impl<T>
+From<T> for Wrap<T>` doesn't overlap the built-in `From<Wrap<T>> for
+Wrap<T>` (that needs `T = Wrap<T>`, which the occurs check refuses), as Rust
+accepts it. Bounds are not consulted (Rust's rule: no negative reasoning), so
+`impl<T: Copy> X<T> for S<T>` and `impl<T: Drop> X<T> for S<T>` still
+overlap.
+
+The table becomes `(TraitId, Head) -> Vec<ImplId>` (one element for every
+trait without parameters, so W's lookups are unchanged), checked pairwise per
+key. A built-in implementation by rule counts as an `impl` for overlap: the
+reflexive `From<T> for T` refuses a user `impl From<Fixed> for Fixed`; I's
+built-in conversions and operators are all on built-in heads with built-in
+arguments, which a user `impl` can't write (§28.3.7), so they never meet a
+user's.
+
+#### 28.3.7 Where an `impl` may be: W's orphan rule, with trait arguments
+
+An `impl Tr<A1, ..., An> for S` may be in module `M` when:
+
+- (a) `M` declares `Tr`; or
+- (b) `M` declares `S`'s head (a struct or enum); or
+- (c) **new**: `S`'s head is not declared in `M` (a built-in type, or
+  another module's struct or enum), the first of `A1 ... An` whose head is
+  a struct or enum has its head declared in `M`, and no argument before it
+  holds a type parameter.
+
+(c) is Rust's rule for `impl ForeignTrait<Local> for ForeignType`
+(RFC 2451), cut down to what Kl needs (§28.16 ID31): `impl ops.Mul<Fixed>
+for i32` (so `2 * f` works) and `impl From<Fixed> for f64` (so `let x: f64 =
+f.into()` works) in lib/fixed.kl, and `impl From<Mine> for other.Theirs`
+wherever Rust users would write `impl Into<other.Theirs> for Mine` (§28.4).
+Taking the *first* struct-or-enum argument, not any, means that (c) never
+allows one `impl` in two modules: only the module of `S`'s head (by (b)),
+the trait's (by (a)) and the first argument's (by (c)) can write it, and
+any two of these can both write it only when each names the other's items,
+as W's (a) and (b) already allow; Rust needs only "some local argument"
+because its crates can't use each other in a cycle, and Kl's modules can.
+Overlap is checked over the whole program (§28.3.6), so such a pair is an
+error at the second `impl`, never a silent choice, and a module added that
+uses neither can't cause one. A klc library's traits (the prelude's, `ops`',
+`iter`'s) belong to no module of the program, so for them (a) never applies,
+and an `impl` of one for a built-in head needs (c): `impl ops.Add for
+String` is refused as W refuses `impl Display for i64`.
+
+The heads are W's (§25.7) unchanged, and so are its other rules (a user trait
+for a built-in head can't have a built-in method's name, now also a built-in
+constant's).
+
+#### 28.3.8 Recursion
+
+U's expansive-cycle test (§23.6) gains the trait arguments: a trait call
+gives the trait's parameters (in its provided body and in each `impl`) edges
+from the arguments' parameters, growing where an argument isn't a bare
+parameter, as a generic call's do. A projection parameter is a node with a
+non-growing edge from its owner. Growth through a projection (an `impl` whose
+`type Out = W<Self>` fed back into the same call) isn't visible to the test,
+which reasons about written types; it is caught by U's backstop at
+monomorphization (a type argument nested more than 32 deep or shown in more
+than 1024 bytes), with its error at the call and the chain of instances, as
+Rust's recursion limit. Monomorphization ends: instances are memoized by
+(function, type arguments), and the backstop bounds their size.
+
+#### 28.3.9 Method resolution: no existing call changes
+
+W's order stands: inherent methods (built-in ones included), then fields of
+function type, then methods of the traits the file sees. Two refinements, so
+that the new library traits can't change an existing program:
+
+- **A built-in implementation of one of I's traits comes last** (§28.16
+  ID13). A program on main may implement its own trait for a built-in head
+  with a method named `next`, `into`, `from`, `count`, `sum`, ... and call it
+  (`r.next()` on a `Range<i64>`, `x.into()` on a `u8`); I gives those heads
+  built-in implementations of `Iterator`, `Into`, `From` with those names.
+  Rust would report the call ambiguous (E0034); Kl, under the governing rule,
+  takes the program's trait, and looks at a method or associated function
+  of I's traits through a built-in implementation only when no other trait
+  of the type gives the name. W's prelude traits keep W's rule (an
+  ambiguity is an error), so no message W gives changes.
+- **Prelude and library methods stay out of "has no method" messages** for
+  types without a user implementation (W's WD25), now also for I's traits:
+  `r.cont()` on a range keeps main's message and its list of the range's
+  methods.
+
+Operators, conversions, `?` and `for` reach the traits by identity (as `==`
+reaches `PartialEq`), never by name, so a program's own item called `From`,
+`Iterator` or `ops` changes nothing (§28.13's shadowing tests).
+
+#### 28.3.10 The errors that are new
+
+At declarations: a missing associated type or constant in an `impl` (with
+the "implement missing items" fix, §28.10), one not in the trait, a binding
+naming no associated type, a default that names a later parameter, a
+projection that names no associated type of the bounds ("`T` has no
+associated type `Itme`: its bounds give it `Item`", with "did you mean"),
+an ambiguous projection ("`T.Output` could be `ops.Add`'s or `ops.Mul`'s:
+write `<T as ops.Add>.Output`", with both fixes), a value that isn't
+storable, a value not meeting the associated type's bounds, overlap,
+the orphan rule's three cases, cycles. At uses: an unmet binding, an unmet
+`where`, an `impl` that can't be told apart (§28.3.4), and the operator,
+conversion and iteration errors of §28.5–§28.7. Each says what to write, with
+a fix where it is mechanical; U's and W's errors keep their texts.
+
+### 28.4 Blanket `impl`s: none; `Into` and `TryInto` by rule (Q3)
+
+Rust gets `Into` from `impl<T, U: From<T>> Into<U> for T`, `From<T> for T`
+from `impl<T> From<T> for T`, and `TryFrom` for every `From` from a third
+blanket. I adds **no blanket `impl`s** (W's WD8 stands): Kl's coherence stays a
+table lookup per head with argument unification, and no `impl` anywhere can
+change what another type implements. Instead three of the prelude's
+implementations are **built-in rules**:
+
+| Rule | Means | Lowered as |
+|---|---|---|
+| `From<T> for T` | every type converts from itself | the value itself |
+| `S: Into<T>` exactly when `T: From<S>` | `x.into()` is `T.from(x)` | the `From` (the user's function, or the built-in conversion) |
+| `S: TryInto<T>` exactly when `T: TryFrom<S>`; its `Error` is `T`'s `TryFrom<S>.Error` | `x.try_into()` is `T.try_from(x)` | the `TryFrom` |
+
+So `fn total<T: Into<i64>>(xs: []const T)` accepts every type that `i64`
+converts from, user types with an `impl From<T> for i64` (rule (c)) among
+them. Consequences:
+
+- An `impl Into<...>` or `impl TryInto<...>` is refused, with the fix
+  rewriting it as the `From`/`TryFrom` it means (Rust's advice; with rule
+  (c) the `From` can always be written where the `Into` could).
+- `impl From<X> for X` is refused (it overlaps the rule).
+- Unlike Rust, a `From` gives no `TryFrom`: a type may have both `From<i16>`
+  and `TryFrom<i16>` (Rust refuses the second as overlapping its blanket).
+  Nothing is lost (`try_from` of a lossless conversion is never needed), and
+  it keeps the table free of blankets.
+- Rust's `TryFrom` for lossless integer pairs has `Error = Infallible`; Kl's
+  built-in integer `TryFrom` uses `num.TryFromIntError` for every pair
+  (§28.6, ID21).
+
+These rules are cases in `satisfies`, `project` and `resolve_method`, beside
+W's predicates, and they are why the user can't write blanket `impl`s and
+klc can: each is closed (it says what it implements in terms of other
+implementations, not of arbitrary bounds), so overlap with it is decidable
+(only `From<X> for X` and `impl Into`/`impl TryInto` can meet it).
+
+### 28.5 Operators (Q4)
+
+#### 28.5.1 The traits: lib/ops.kl
+
+A new klc library, loaded with every program under the internal identity
+`$ops` (W's `$cmp` mechanism, §25.3), named `ops` in a file after `use ops;`
+(Rust's `std::ops`), yielding to a program's own `ops.kl` (WD24). It holds
+traits only:
+
+```kl
+//! Operators as traits (Rust's `std::ops`): `a + b` on a type of yours calls
+//! its `ops.Add`'s `add`; on klc's number types it is klc's own `+`.
+pub trait Add<Rhs = Self> {
+    type Output;
+    fn add(self: Self, rhs: Rhs) -> Self.Output;
+}
+// Sub (sub), Mul (mul), Div (div), Rem (rem): the same shape.
+// BitAnd (bitand), BitOr (bitor), BitXor (bitxor): the same shape.
+// Shl (shl), Shr (shr): the same shape.
+
+pub trait Neg {
+    type Output;
+    fn neg(self: Self) -> Self.Output;
+}
+// Not (not): the same shape.
+
+pub trait AddAssign<Rhs = Self> {
+    fn add_assign(var self, rhs: Rhs);
+}
+// SubAssign ... ShrAssign: one per binary operator, the same shape.
+
+pub trait Index<Idx> {
+    type Output;
+    fn index(self, i: Idx) -> *const Self.Output;
+}
+
+pub trait IndexMut<Idx>: Index<Idx> {
+    fn index_mut(var self, i: Idx) -> *Self.Output;
+}
+```
+
+Rust's `self` by value is Kl's `self: Self`; Rust's `&self`/`&mut self` are
+`self`/`var self`; Rust's `&Self::Output` is a view, `*const Self.Output`.
+Operators work in every file without `use ops;` (as in Rust); naming a
+trait (`impl ops.Add for V2`, a bound `T: ops.Add`) and calling its methods
+by name (`a.add(b)`, W's WD12) need it.
+
+#### 28.5.2 How `a + b` finds `Add`, and why built-in operands can't
+
+check.rs's `binary`, `unary` and `compound_operand` keep their code for
+operands of klc's types, unchanged and first. The trait path is taken only
+where main reports an error today:
+
+1. **Operands checked as on main**, with one change in the hint the second
+   operand gets, and only when the first operand's type has some
+   implementation of the operator's trait (a user `impl`, or a bound of a
+   parameter): the second's expected type then comes from the candidates'
+   `Rhs` (§28.3.4: one candidate, its `Rhs`; an integer literal, the one
+   integer `Rhs`) instead of from the first operand's type, which is what
+   main does and keeps doing for every other type. A literal first operand
+   and a second whose type has such implementations on integer heads (`2 *
+   f`, rule (c)'s `impl ops.Mul<Fixed> for i32`) look the other way: one
+   integer head gives the literal its type, else `i64`.
+2. **Both operands of number or `bool` types** (or erroneous, as main
+   treats them): main's path, byte for byte, including every error text.
+   Built-in operator implementations exist only for what main's path
+   accepts, so the trait path can't take anything main accepts.
+3. **Otherwise, if `satisfies(L, Op<R>)`**: the expression is the call of
+   the trait's method, `H::Call(ops.Add.add, [L, R], [a, b])` (W's B2: a
+   call of the trait's declaration, `Self` first, the trait's arguments
+   next), of type `Op<R>`'s `Output` normalized.
+4. **Otherwise**: main's path and its error text ("operator `+` can't be
+   applied to `V2<i64>`", "mismatched types for `+`: ..."), with, for a
+   struct or enum of the program, a help naming the trait ("to add two
+   `V2<i64>`s, implement `ops.Add` for `V2`"); for a type parameter, U's
+   missing-bound error with its fix (`T: ops.Add<Output = T>`).
+
+Comparison operators are not part of this (§28.5.6); `&&`, `||` neither.
+
+**The built-in implementations** (check/ops.rs predicates, shared with
+`binary` so they can't drift: one answer per (type, trait, arguments), W's
+invariant 2; a unit test checks each predicate against `binary`'s
+acceptance for every built-in type):
+
+| Trait | Built in for `Self` | `Rhs` | `Output` |
+|---|---|---|---|
+| `Add`, `Sub`, `Mul`, `Div`, `Rem` | every integer type, `f64` | `Self` | `Self` |
+| `BitAnd`, `BitOr`, `BitXor` | every integer type, `bool` | `Self` | `Self` |
+| `Shl`, `Shr` | every integer type | every integer type (main's shifts take any) | `Self` |
+| `Neg` | the signed integer types, `f64` | | `Self` |
+| `Not` | every integer type, `bool` | | `Self` |
+| each `...Assign` | as its operator | as its operator | |
+| `Index`, `IndexMut` | none (§28.5.5) | | |
+
+No `Add` for `String` or anything else main's `+` refuses (and a user can
+add one only with a type of its own as `Rhs`, rule (c), §28.3.7). In an
+instance, a call of one of these on a built-in `Self` is replaced by the
+operation (mono_traits.rs `builtin_op`, W's): `Add.add(a, b)` by
+`H::Binary(Add, a, b)`, `Neg.neg(a)` by `H::Unary(Neg, a)`, so `dot<i64>`
+lowers as the same body written for `i64` would, which the debug build's
+instance recheck (U's D19) verifies node by node. One exception keeps the
+template's evaluation order: `AddAssign.add_assign(&p, v)` (an `op=` on a
+type parameter) becomes `{ let a$ = &p; let v$ = v; *a$ += v$; }`, the
+place's address first and then the value, as the method call the template
+was checked as (Rust's order too: a generic `+=` is a call at every
+instance), where main's hand-written `p += v` evaluates `v` first. The
+recheck lists it, with §28.7.5's loop, as a choice only a generic body
+makes.
+
+#### 28.5.3 `Output`, mixed operands, chains
+
+The result type is the `impl`'s `Output` (any storable type: `Mul<i32> for
+Fixed` gives `Fixed`, a user's `Sub for Instant` may give a `Duration`).
+`a + b + c` is `(a + b) + c`, each step choosing its own `impl` from the
+types it sees. Mixed operands need their own `impl`s, as in Rust: `Fixed *
+i32` is `impl ops.Mul<i32> for Fixed`, `i32 * Fixed` is `impl ops.Mul<Fixed>
+for i32` (rule (c)). Shifts by any integer type are built in; a user type's
+are whatever it implements.
+
+#### 28.5.4 `+=` and the other assignments
+
+`p += v` on a place of klc's types is main's code. On a trait operand it is
+`AddAssign.add_assign(&p, v)`: the place must be writable (W's `var self`
+receiver rules, with their messages), and the order is a method call's, the
+place first and then `v` (Rust's order for overloaded compound assignment;
+main's built-in `+=` evaluates `v` first and keeps doing so). There is **no
+fallback** to `p = p + v` (Rust's rule, §28.16 ID17): a type with `Add` and
+without `AddAssign` gets "`+=` needs `Fixed: ops.AddAssign`" with, when the
+type is `Copy` and its `Add` has `Output = Self`, a fix inserting
+
+```kl
+impl ops.AddAssign for Fixed {
+    fn add_assign(var self, rhs: Fixed) {
+        *self = *self + rhs;
+    }
+}
+```
+
+after its `impl ops.Add` (and, without those, the help "or write `p = p +
+v`"). A place of a built-in type reached through a user index (`g[i] += 1`
+with `Output = u8`) is main's `+=` on the place `*index_mut(&g, i)`.
+
+#### 28.5.5 `Index` and `IndexMut`: views, the one-input rule, drops, places
+
+`a[i]` where `a`'s type (or what a view or box of it points to, R's receiver
+table) is a struct, enum or type parameter, and main's indexing doesn't
+apply, is `*Index.index(&a, i)`: a call returning a `*const Output`, then a
+`H::Deref`. That is a place, so everything §9 says about a view applies as
+written:
+
+- **Reading** `g[i]` copies the `Output` (it must be `Copy`; moving an owner
+  out is main's "can't move out of ... reached through a view", with the
+  help `take(&g[i])`, which needs `IndexMut`).
+- **Writing** uses `IndexMut`, chosen where the program writes through the
+  place (rustc's "mutable place context"): the target of `=` and of an
+  `op=`, a `var self` receiver (`g[i].scale(2)`), `take`, `swap`, `append`'s
+  target, and `&g[i]` where a `*T` is expected. The checker builds the
+  `index` call first and upgrades it to `index_mut` in those contexts (as
+  rustc does); without an `IndexMut`: "`Grid` can't be written through
+  `[]`: it implements `ops.Index`, not `ops.IndexMut`". A bare `let p =
+  &g[i];` is a `*const` view (where `&xs[i]` of a `var` array is a `*T`):
+  the writable loan would conflict with every other use of `g` while `p`
+  lives, so I asks for it only where written (§28.16 ID19).
+- **Loans.** The view `index` returns is a loan of `a` only: the trait's
+  signature has one view input (`self`; `Idx` is a type parameter, so not a
+  view), and W's rule takes a trait method's sources from its declaration.
+  `g[i] = g[j]` works (main's order: the value first, then the place, so the
+  read of `g` has ended when `index_mut` lends it), and `g[i] += g[j]` on a
+  trait operand doesn't (the place first), as in Rust.
+- **Drops.** Assigning through the view drops the old `Output` (A's rule for
+  `*p = v`); the view itself drops nothing; a temporary base (`make()[i]`)
+  is A's hidden local, dropped at its statement's end.
+- **The index type** is a storable type (U's rule for type arguments), so
+  `Index<str>` (a map keyed by a view) is refused with U's message, and a
+  key is passed by value (`Index<String>` moves its key). User slicing
+  (`a[x..y]` on a user type) is not in I (Rust's `SliceIndex`): it would
+  return a view of a slice, which an `Output` can't be.
+- **No built-in `Index` implementations**: generic code over Kl's sequences
+  already takes a slice, `[]const T`, which isn't a type argument anyway
+  (§28.16 ID16).
+
+#### 28.5.6 `==`, `<` and the unary operators
+
+`==`, `!=`, `<`, `<=`, `>`, `>=` stay W's `PartialEq`/`PartialOrd`, which
+stay without parameters: a user type compares with its own type (`f ==
+Fixed.from(3)`), never with another (`f == 3`). Rust's `PartialEq<Rhs =
+Self>` would let a type have several equalities, which W's one answer per
+(type, trait) and its lowering helpers (deciding on one type, invariant 8)
+don't allow; adding the parameter later with its default breaks no program
+(§28.16 ID15).
+
+`-x` and `!x` follow §28.5.2: main's `unary` for klc's types (main refuses
+`-` on unsigned, which stays refused, with main's text), `Neg`/`Not` for a
+trait operand.
+
+### 28.6 Conversions (Q5)
+
+**The traits**, in the prelude (Rust's prelude has them):
+
+```kl
+pub trait From<T> {
+    fn from(value: T) -> Self;
+}
+
+pub trait Into<T> {
+    fn into(self: Self) -> T;
+}
+
+pub trait TryFrom<T> {
+    type Error;
+    fn try_from(value: T) -> Result<Self, Self.Error>;
+}
+
+pub trait TryInto<T> {
+    type Error;
+    fn try_into(self: Self) -> Result<T, Self.Error>;
+}
+```
+
+`as` stays exactly as it is (wrapping, truncating, Kl's checked enum
+conversions): the traits are a second, lossless-or-checked way, used where
+generic code needs one (`T: From<i16>`) and where a type's author defines its
+conversions.
+
+**Built-in implementations** (besides §28.4's rules), Rust's lossless list:
+
+| `From<S> for T` | Lowered as |
+|---|---|
+| `u8` → `u16`, `u32`, `u64`, `i16`, `i32`, `i64`; `u16` → `u32`, `u64`, `i32`, `i64`; `u32` → `u64`, `i64` | `x as T` (zero extension) |
+| `i8` → `i16`, `i32`, `i64`; `i16` → `i32`, `i64`; `i32` → `i64` | `x as T` (sign extension) |
+| `i8`, `u8`, `i16`, `u16`, `i32`, `u32` → `f64` | `x as f64` (exact) |
+| `bool` → every integer type, `f64` | `x as T` (0 or 1) |
+
+`TryFrom<S> for T` for every two distinct integer types, with `type Error =
+num.TryFromIntError`: `Ok(x as T)` when `x` is in `T`'s range, else
+`Err(num.TryFromIntError {})`, generated as HIR by `builtin_op` (one or two
+comparisons, then the cast); for a pair where every value fits it is always
+`Ok` (Rust's `Infallible` isn't in I, §28.16 ID21). No `TryFrom<f64>` for
+integers (Rust has none either). lib/num.kl (Rust's `std::num`), loaded with
+every program as `$num`, named `num` after `use num;`:
+
+```kl
+//! Numbers' library items (Rust's `std::num`).
+
+/// The error of a checked integer conversion (`u8.try_from(300)`).
+pub struct TryFromIntError {}
+
+impl Display for TryFromIntError {
+    fn fmt(self, f: *Formatter) {
+        f.write("out of range integral type conversion attempted");
+    }
+}
+```
+
+(its `Debug` is the automatic `TryFromIntError {}`). A program that never
+uses it has none of it in its IR: the struct is a lazy type (W's mechanism
+for `Option<cmp.Ordering>`, §25.3), and the `impl`'s method is lowered only
+when reached.
+
+**`?` converts the error with `From`** (Rust's `?`): in a function returning
+`Result<_, F>`, `x?` on a `Result<_, E>`:
+
+- with `E` and `F` the same type: main's `match`, unchanged (no call is
+  inserted, so every program that compiles on main keeps its IR);
+- with `F: From<E>` (a user `impl`, the built-in widening, e.g. a `u8` error
+  into an `i64`): the early return is `return Err(F.from(e))`, the call
+  resolved as any `From`;
+- otherwise main's error, its help gaining "or implement `From<E> for F`".
+
+On main the second case is an error ("`?` returns the error as it is: Kl
+doesn't convert one error type to another"), so only refused programs
+change. `?` on an `Option` converts nothing (Rust's).
+
+**User conversions** follow §28.3: `impl From<i16> for Fixed`, then
+`Fixed.from(n)`, `let f: Fixed = n.into()`, `T.from(n)` with `T:
+From<i16>`, `i16: Into<Fixed>` by the rule. `impl From<Fixed> for f64`
+(rule (c)) gives `let x: f64 = f.into()` and `f64.from(f)`.
+
+### 28.7 Iteration (Q6)
+
+#### 28.7.1 `Iterator`
+
+In the prelude (Rust's prelude has it):
+
+```kl
+/// A source of values, one at a time: `next` gives `Some` until it gives
+/// `None`. `for x in it` calls it.
+pub trait Iterator {
+    type Item;
+    fn next(var self) -> Option<Self.Item>;
+
+    // Consumers: take the iterator, run it.
+    fn count(self: Self) -> i64 { ... }
+    fn last(self: Self) -> Option<Self.Item> { ... }
+    fn nth(var self, n: i64) -> Option<Self.Item> { ... }
+    fn sum<S: iter.Sum<Self.Item>>(self: Self) -> S { S.sum(self) }
+    fn product<P: iter.Product<Self.Item>>(self: Self) -> P { P.product(self) }
+    fn max(self: Self) -> Option<Self.Item> where Self.Item: Ord { ... }
+    fn min(self: Self) -> Option<Self.Item> where Self.Item: Ord { ... }
+
+    // Adapters: take the iterator, give a new one (lib/iter.kl's structs).
+    fn enumerate(self: Self) -> iter.Enumerate<Self> { ... }
+    fn zip<U: Iterator>(self: Self, other: U) -> iter.Zip<Self, U> { ... }
+    fn chain<U: Iterator<Item = Self.Item>>(self: Self, other: U) -> iter.Chain<Self, U> { ... }
+    fn take(self: Self, n: i64) -> iter.Take<Self> { ... }
+    fn skip(self: Self, n: i64) -> iter.Skip<Self> { ... }
+    fn step_by(self: Self, step: i64) -> iter.StepBy<Self> { ... }
+}
+```
+
+Rust's meanings, Kl's types: counts and indexes are `i64` (Kl's index type,
+where Rust has `usize`); `take(n)`/`skip(n)` with `n <= 0` take or skip
+nothing, `nth(n)` with `n < 0` is `None`, `step_by(k)` with `k <= 0` panics
+(Rust's `step_by(0)` panics); `max` gives the last of equal maxima and `min`
+the first (Rust's, through `Ord.max`/`Ord.min`, which drop the other value);
+`zip` ends with the shorter; `chain` runs the first to its end, then the
+second. A run test checks each against the same program in Rust (§28.12).
+
+These are the closure-free ones of Rust's list. Not in I: `map`, `filter`,
+`fold`, `any`, `all`, `find`, `position`, ... (closures; main's message for
+them stays, range_values.rs `CLOSURE_METHODS`); `rev` (needs
+`DoubleEndedIterator`, §28.7.4); `peekable` (its struct holds an
+`Option<I.Item>`, a projection in a struct's field, §28.2); `collect` (needs
+`FromIterator` and a collection type); `cycle`, `fuse`, `by_ref`
+(`for x in &it` covers the last, §28.7.2).
+
+lib/iter.kl (Rust's `std::iter`), loaded with every program as `$iter`
+(the prelude's `Iterator` names its structs), named `iter` after `use
+iter;`:
+
+```kl
+pub struct Enumerate<I> { iter: I, count: i64 }
+
+impl<I: Iterator> Iterator for Enumerate<I> {
+    type Item = (i64, I.Item);
+    fn next(var self) -> Option<(i64, I.Item)> {
+        let x = self.iter.next()?;
+        let i = self.count;
+        self.count += 1;
+        Some((i, x))
+    }
+}
+
+// Zip<A, B> { a: A, b: B }: Item = (A.Item, B.Item).
+// Chain<A, B> { a: A, b: B, first: bool }: Item = A.Item (B: Iterator<Item = A.Item>).
+// Take<I> { iter: I, n: i64 }, Skip<I> { iter: I, n: i64 },
+// StepBy<I> { iter: I, step: i64, first: bool } (the first item, then every step-th).
+
+/// Adding up an iterator's items: `it.sum()` calls it.
+pub trait Sum<A = Self> {
+    fn sum<I: Iterator<Item = A>>(it: I) -> Self;
+}
+
+/// Multiplying them: `it.product()`.
+pub trait Product<A = Self> {
+    fn product<I: Iterator<Item = A>>(it: I) -> Self;
+}
+
+impl Sum for i64 {
+    fn sum<I: Iterator<Item = i64>>(it: I) -> i64 {
+        var s: i64 = 0;
+        for x in it {
+            s += x;
+        }
+        s
+    }
+}
+// ... Sum and Product for each integer type and f64 (wrapping, as Kl's `+`).
+```
+
+Rust's `Sum`/`Product` traits, so that a user type adds itself up with an
+`impl iter.Sum for Fixed`. The adapter structs' parameters have no bounds
+(U's D4); only their `impl`s do. Nothing of lib/iter.kl is lowered unless
+used: the structs are templates, the `Sum` impls' functions generic.
+
+#### 28.7.2 `for x in it`
+
+`for PAT in EXPR` keeps every form main has, tried first and unchanged:
+`lo..hi` (with `.rev()`/`.step_by(k)`), a range value (with the adapters
+main takes at the top of the loop, range_values.rs `adapter_calls`), and an
+array, slice, `[dyn]`, `box []`, String or str. Where main reports "cannot
+iterate over X", I tries, in order:
+
+1. `EXPR`'s type implements `Iterator` (a user `impl`, an adapter, a
+   bounded type parameter; a range value never gets here, main's loop
+   takes it first): the loop is
+
+   ```text
+   {
+       var it$ = EXPR;                      // moved in (copied when Copy)
+       'label: loop {
+           match Iterator.next(&it$) {
+               Some(PAT) => BODY,
+               None => break 'label,
+           }
+       }
+   }                                        // it$ dropped here, on every exit
+   ```
+
+   built in HIR from main's nodes (a block, a hidden local, `loop`, `match`,
+   a trait call), so own.rs, borrow.rs, loans.rs, drops.rs and lower.rs see
+   nothing new. `break` and `continue` (and their labels) mean what they
+   mean in any `for`; `continue` calls `next` again.
+2. `EXPR` is a writable view of such a type (`for x in &it`, a `*Fib`
+   parameter): the same loop on the view (`next(it$)` with `it$` the view),
+   so the iterator is advanced in place and usable after the loop (after a
+   `break`, the rest is still there): Kl's `by_ref`. A read-only view
+   (`&it` of a `let`) is an error naming why (the receiver's message).
+3. otherwise main's message, with a note for a struct or enum of the
+   program: "implement `Iterator` for `Bag` to loop over it".
+
+**Ownership.** The iterator is moved into the loop (Rust's `for` consumes
+it): a `let it = fib(9); for x in it {}` can't use `it` after the loop (U's
+move error), unless its type is `Copy` (ranges are). Items are moved out of
+`next` into the pattern: unlike `for` over an array, which can't bind
+owning elements (chapter 20's limitation), `for s in words` over an
+iterator of Strings binds each String, owned by the body; A drops it at the
+end of each pass unless the body moves it, and on `break`, `return` and
+`?` out of the body. The iterator, a local of the loop's block, is dropped
+once at the block's end on every exit (A's elaboration), with whatever it
+still owns (an adapter holding a consuming iterator over Strings frees the
+ones not yet yielded). A panic drops nothing (A's rule).
+
+**Patterns**: any irrefutable one, as main's `for` takes (`for (i, x) in
+it.enumerate()`), checked by main's `for_pattern_body` rules.
+
+#### 28.7.3 Views and items: why an iterator yields values
+
+An associated type's value is storable (§28.2), so `Item` can't be a view: an
+iterator over a slice yielding `*const T`, Rust's `slice::Iter<'a, T>`, would
+be a struct holding a view of the slice, and Kl's views are second-class
+(§9.2): no struct holds one (a `str` field only when static). Allowing it
+needs either lifetimes, which Kl chose not to have, or "view structs"
+(second-class structs, as tuples holding views already are), a change to D's
+rules of its own. So in I:
+
+- an iterator owns what it yields from (a consuming iterator over a user
+  collection, moving items out) or computes it (a counter, `Fib`, a range,
+  an index sequence);
+- built-in sequences are not iterators, and have no `.iter()`: `for x in
+  xs` over them stays main's loop (by value, `Copy` elements), and generic
+  code over them takes a slice, `[]const T`, indexed;
+- a user collection is looped over by index (`for i in 0..c.len()`), or
+  consumed by an iterator it gives (`for x in stack.drain()`, an inherent
+  method returning a user iterator struct that owns the stack).
+
+This is §28.15's first item, with what it would take.
+
+#### 28.7.4 The built-in implementations: ranges, and not sequences
+
+`Range<T>` and `RangeInclusive<T>` (Q2's, `T` an integer type) implement
+`Iterator<Item = T>` by built-in rule, so `fn total<I: Iterator<Item =
+i64>>(it: I)` takes `0..10`, and `(0..10).zip(fib(100))` works. Their `next`
+is generated HIR (`builtin_op`): `if r.start < r.end { let v = r.start;
+r.start += 1; Some(v) } else { None }`; for a `RangeInclusive`, after
+yielding `end` it leaves the range as `1..=0` (empty for every integer type,
+and representable in every one, `MAX` ends included), since its layout
+(main's, Q2: two fields) has no "exhausted" flag and changing the layout
+would change every program using one. Rust's documentation leaves `start()`
+and `end()` unspecified after exhaustion, which this meets.
+
+- Ranges are `Copy`, so a range given to an iterator function is copied;
+  `var r = 0..3; r.next(); for i in r {}` loops over 1 and 2 (main's loop
+  over the value's current ends).
+- **Main's adapters stay where they are**: `.rev()` and `.step_by(k)` at the
+  top of a `for`'s sequence are still main's loop adapters on a range
+  (no IR change, `adapter_calls` unchanged). Elsewhere, where main says
+  "`.step_by(k)` makes no value", a range's `step_by` falls through to
+  `Iterator`'s (an `iter.StepBy<Range<i64>>`), and `rev()` keeps main's
+  error (no `DoubleEndedIterator` in I, §28.16 ID24). Ranges' other
+  methods (`contains`, `is_empty`, `len`, `start`, `end`) are main's
+  built-in ones, before any trait's (W's order); `len()` stays `u64`.
+  range_values.rs's `ITERATOR_METHODS` message stays for the names I
+  doesn't add (`peekable`, `collect`, `iter`, ...), and W's unit test of
+  built-in method names against prelude methods gains `step_by` on ranges as
+  its one listed exception.
+- `Range<T>` with a parameter `T` isn't an iterator (no integer bound: U's
+  D10 message, "a type parameter can't promise an integer type").
+- Arrays, slices, `[dyn]`, `box []`, String and str implement no iterator
+  trait (§28.7.3), and there is no `IntoIterator` in I: `for` over a value
+  takes an iterator itself (Rust's `IntoIterator` would let `for x in coll`
+  take a collection through `into_iter`; with only consuming iterators
+  possible, an inherent `drain()` written by the collection's author says
+  the same, and adding `IntoIterator` later, with `Iterator`s implementing
+  it by rule, breaks no program; §28.16 ID23).
+
+#### 28.7.5 Generic code over iterators
+
+```kl
+fn largest<I>(it: I) -> Option<I.Item>
+where
+    I: Iterator,
+    I.Item: Ord,
+{
+    it.max()
+}
+
+fn total<I: Iterator<Item = u64>>(it: I) -> u64 {
+    var s: u64 = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+```
+
+`largest(fib(100))` and `largest(0..10)` are instances `largest<Fib>` and
+`largest<Range<i64>>`; in the second, `next` is the range's generated HIR.
+In such an instance `for x in it` over the range is the desugared loop of
+§28.7.2 (calls of `next`, inlined at `-O2`), not main's range loop: the
+recheck of U's D19 lists this as a choice only a generic body makes, the
+behaviour being the same.
+
+### 28.8 Code generation, `lib/fixed.kl` and its measurement (Q7)
+
+**Monomorphization per (trait, arguments, `Self`).** Every trait call is, in
+the typed tree, a call of the trait's declaration with `Self` and then the
+trait's arguments as its first type arguments (W's B2), followed by the
+method's own; mono_traits.rs `resolve_method` gains the arguments: it finds
+the `impl` of `Self`'s head whose trait arguments match (or the built-in rule,
+§28.4, or the built-in operation, §28.5–§28.7) and gives the `impl`'s
+function with its type arguments, the provided body's instance, or the
+operation. U's worklist makes instances as before; an instance's projection
+parameters are substituted with their normalized projections (§28.3.2) and
+its associated constants with their values: `H::AssocConst(trait, type
+arguments, index)` becomes the value's expression, substituted, as U's
+`H::LayoutOf` becomes an integer (§23.6), with U's per-instance range check
+of an integer constant (D25). No trait call, projection parameter or
+`AssocConst` reaches lower.rs (the debug build's recheck asserts it, W's
+check extended).
+
+**Names.** W's `Trait<Type>.m` stays for a trait without parameters, so no
+symbol of a W program changes. A generic trait's `impl` method or provided
+body instance is named with `Self` first and the trait's arguments after it,
+all of them (defaults written out): `From<fixed.Fixed,i16>.from`,
+`Add<V2<i64>,V2<i64>>.add`, `Iterator<iter.Take<Fib>>.next` (`Iterator` has
+no parameters: W's form). The symbol form is U's (`Form::Symbol`: no spaces,
+`,` between arguments), quoted, with the trait's module in front (W's B3; a
+klc library's as W names `$cmp`'s); unique because there is one `impl` per
+(trait, `Self`, arguments), and a trait shares its name space with types, so
+the name is never a struct instance's. Messages and hover show Rust's form:
+"`Fixed.from` (of `impl From<i16> for Fixed`)". DWARF function names are the
+same strings (lldb takes `b From<fixed.Fixed,i16>.from`, as U showed it takes
+`<` and `,`); projections never appear in a name, since instances have none.
+
+**Code size and cost.** As U's and W's: each instance is one function, a
+trait call a direct call, a built-in operator in an instance the operation
+itself. At `-O0` a user operator is a call (an `add` on a one-field struct
+passes it in a register), an iterator adapter a call per `next` per layer; at
+`-O2` LLVM inlines them, so `Fixed`'s `+` is an `add` and an adapter chain a
+plain loop. Nothing is paid by a program that doesn't use I: no new runtime
+function, no tables; the new libraries are traits, templates and methods
+lowered only when reached. klc pays to parse and check lib/ops.kl,
+lib/iter.kl and lib/num.kl (about 350 lines with the `Sum`/`Product`
+`impl`s) on every build, measured as W measured its prelude (a hello's `klc
+build --emit-ll`, best of 20, before and after I1; on the board, from
+board-native's run). Measured in I's tools step as U5 and W4 did:
+tests/run/gtraits_many.kl (30 types each with `ops.Add`, `ops.Mul`, a `From`
+and an iterator, a generic function over them at each) against the same
+written by hand: IR size, `klc build` time and peak memory at `-O0` and
+`-O2`, `.text` on x86-64 and klausscpu-linux; recorded in the status.
+
+**lib/fixed.kl** (a library, loaded only by `use fixed;`, yielding to a
+program's own `fixed.kl`, WD24): `Fixed`, a signed Q16.16 number (Rust's
+`fixed` crate's `I16F16`): 16 integer bits, 16 fractional, range −32768 to
+32767.99998, step 1/65536.
+
+```kl
+//! Fixed-point numbers: `Fixed`, a signed Q16.16 ...
+
+#[derive(PartialOrd, Ord)]
+pub struct Fixed { bits: i32 }
+
+impl Fixed {
+    pub let ZERO: Fixed = Fixed { bits: 0 };
+    pub let ONE: Fixed = Fixed { bits: 65536 };
+    pub let MIN: Fixed = Fixed { bits: -2147483648 };
+    pub let MAX: Fixed = Fixed { bits: 2147483647 };
+    pub let DELTA: Fixed = Fixed { bits: 1 };         // the smallest step
+    pub fn from_bits(b: i32) -> Fixed { ... }
+    pub fn to_bits(self) -> i32 { ... }
+    pub fn from_f64(x: f64) -> Fixed { ... }          // nearest; panics on NaN or out of range
+    pub fn to_f64(self) -> f64 { ... }                // exact
+    pub fn abs(self) -> Fixed { ... }
+    pub fn floor(self) -> Fixed { ... }
+    pub fn to_i32(self) -> i32 { ... }                // the floor, as an integer
+}
+```
+
+- Operators: `ops.Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg` with a `Fixed`,
+  `Mul<i32>` and `Div<i32>`, `impl ops.Mul<Fixed> for i32`, and every
+  `...Assign` of these. Wrapping on overflow, as Kl's integers (chapter 2);
+  `*` is a 64-bit product shifted right by 16 (rounding toward minus
+  infinity, an arithmetic shift), `/` the dividend shifted left by 16 and
+  divided (rounding toward zero, as Kl's integer division; by zero it
+  panics as an integer division does).
+- Conversions: `From<i16>` (exact; `i8` and `u8` go through `as i16`, so
+  an integer literal argument has one candidate type, §28.3.4),
+  `TryFrom<i32>` and `TryFrom<i64>` (`num.TryFromIntError` outside the
+  range), `impl From<Fixed> for f64` (exact; rule (c)).
+- Order: derived (the bits' order is the numbers'); equality automatic.
+- `Display` and `Debug`: the shortest decimal that reads back as the same
+  value (at most five fractional digits), as the `fixed` crate prints: `1.5`,
+  `0.1` (for the nearest Q16.16 to 0.1), `-32768`.
+- From I-b: `iter.Sum` and `iter.Product` for `Fixed`.
+- Its tests: `test fn`s in the file (`klc test lib/fixed.kl`: edge values,
+  wrapping, rounding, printing every power of two and random values against
+  `to_f64`), doc examples (`klc test --doc`), and tests/run/fixed_basic.
+
+**The example and its measurement.** examples/fixed_vs_f64.kl (every
+target): one generic Mandelbrot renderer, `fn render<T: Real>(...) ->
+String`, over a trait the example declares,
+
+```kl
+trait Real: Copy + PartialOrd + ops.Add<Output = Self> + ops.Sub<Output = Self>
+    + ops.Mul<Output = Self> + ops.Div<Output = Self> + From<i16> {}
+
+impl Real for f64 {}
+impl Real for Fixed {}
+```
+
+prints the 48×16 picture for `f64` and for `Fixed`, and the number of cells
+where they differ (0 expected at that size; the run test fixes the output).
+tests/hw/fixed_cycles.kl (bare metal, as examples/atomic_ticks.kl measures
+with `cpu.cycle()`) renders both, times each with `cpu.cycle()` and prints
+booleans only ("Fixed is faster than f64: true"), so its output is fixed; the
+counts themselves (cycles per picture for each type, at `-O0` and `-O2`,
+on klausscc, and on the board through the bare-metal kit) are taken in the
+build with a copy of the program that prints them, and recorded in the
+status beside `.text` of `render<f64>` and `render<fixed.Fixed>`. What the
+measurement is expected to show: KlaussCPU has 64-bit registers and MUL/DIV
+(CPU_ARCHITECTURE.md), and its `f64` is compiler-rt's software arithmetic
+(milestone N), so `Fixed`'s `*` (a sign extension, a MUL, a shift) should
+beat `f64`'s (a call of `__muldf3`) by a wide factor; the status records the
+factor, whatever it is.
+
+### 28.9 Interactions (Q8)
+
+- **A's automatic drop.** An operator's operands are arguments by value
+  (`self: Self`, `rhs: Rhs`): `a + b` on an owning type moves both into
+  `add`, which drops what it doesn't return (A, inside the `impl`); a chain
+  `a + b + c` moves the first result into the second call, so nothing is
+  dropped between; a result not stored (`print(a + b)`) is a temporary,
+  dropped at the statement's end. `String + str` isn't Kl (no built-in
+  `Add` for `String`, none allowed for a user, §28.5.2). Through an index,
+  assignment drops the old value (§28.5.5). `?`'s conversion moves `e` into
+  `from`. A `for` over an iterator drops the iterator once and each item
+  unless moved (§28.7.2). The drop plans are the template's, emitted per
+  instance where the type owns (A's §27.8): a projection parameter without
+  `Copy` is an owner in the plan, nothing at an instance where it is `i64`.
+  E0509 (no move out of a `Drop` type's part) is unaffected: the adapters
+  have no `Drop`.
+- **D's borrows.** User operators and index calls are ordinary `H::Call`s:
+  own.rs, borrow.rs and loans.rs see them as such (no new node). View
+  sources come from the trait's declaration (W's §25.10): `index`'s result
+  is a loan of the base only. A parameter reaches the view targets of its
+  bounds' view-returning methods (W's rule); `Index.index` returns a
+  `*const Self.Output`, so a `T: ops.Index<K>` reaches `T.Output` (its own
+  projection parameter) and what it holds. A projection of the parameter
+  itself doesn't count as "another type parameter", which in W makes a
+  parameter reach every type: it is determined by the parameter, as a
+  type the parameter holds would be. A projection parameter is otherwise a
+  leaf, as U's parameters are (D18): `fn f<I: Iterator>(it: *const I, k:
+  *const I.Item) -> *const I.Item` has one source, `k`.
+- **Operations that run user code** (W's WD15). A user operator, conversion,
+  index or `next` is a call in the typed tree, so §9.4's global-owner rule
+  applies to it as to any call; W's list of operations that *may* run user
+  code (`==`, `print`, `clone`, ...) is unchanged. In generic code a trait
+  call on a parameter is a call in the template; an instance at a built-in
+  type replaces it with the operation, which needs less (the generic check
+  was the stricter, U's argument).
+- **Handlers** (`every`, `interrupt`; W's WD16). A trait call is followed to
+  its `impl` where `Self` is known; on a parameter it counts as calling
+  every implementation of the trait in the program (the user's and klc's
+  libraries'; none of the latter allocates). `Fixed` and the adapters use
+  no heap, so they work in handlers (tests/hw/gtraits_irq).
+- **Checked builds.** Nothing new is checked at run time: `TryFrom`'s range
+  test is ordinary code, `Fixed` wraps as Kl's integers, an index call's
+  view is a view like any. Every run test also runs checked (the suite's
+  rule).
+- **`--leak-check`.** Nothing new: iterators and their items are owners A
+  drops; gtraits_iter runs clean under it with owning items, `break` and
+  `return` out of loops.
+- **Bare metal.** Everything in I is target-independent (no runtime, no
+  OS): each run test runs on the three targets, lib/fixed.kl included.
+- **C interop.** `export fn` stays non-generic (U); a projection in an
+  `export fn`'s or `extern fn`'s signature is normalized where written (so
+  `<Fixed as ops.Add>.Output` is `Fixed`, which C sees as its struct), and
+  one on a parameter can't occur (no parameters there). Trait methods never
+  cross to C (W). A `#[repr(C)]` struct may implement operators.
+- **Debugging.** No new layouts: kl_lldb.py needs nothing, but gains a
+  summary for `fixed.Fixed` (its decimal value beside the bits, `1.5 (bits
+  98304)`), as it has for Kl's strings.
+
+### 28.10 Tooling (Q9)
+
+**The language server** (src/lsp*.rs, src/ide.rs), extending W's:
+
+- **Hover**: on an operator of a trait operand (`+`, `-x`, `+=`, `[]`), the
+  method it calls, "`V2.add` (of `impl<T: ops.Add<Output = T>> ops.Add for
+  V2<T>`)", and for a built-in one nothing new (main's hover); on a `for`'s
+  `in` over an iterator, the `next` it calls; on a projection (`T.Item`,
+  `Self.Item`), its normal form where known ("`Fib.Item` = `u64`") and its
+  trait otherwise; on `?` converting, the `from` it calls; on `x.into()`,
+  the `From` it is; on an associated type or constant, its declaration and
+  doc comment; on a trait's parameter, its default.
+- **Go to definition**: from an operator, a `for`'s `in`, a converting `?`,
+  `into()`, to the `impl`'s method (or the trait's declaration for a
+  parameter); from a projection or `T.ZERO` to the `impl`'s `type`/`let`
+  where the type is known, else to the trait's; from a binding (`Item =`) to
+  the associated type. Go to implementation (W's) lists every `impl` of a
+  generic trait, each with its arguments.
+- **References and rename**: an associated type or constant across its
+  trait, every `impl`'s item, every projection, binding and `T.NAME`; refused
+  when the new name clashes in the trait or an `impl`, or is a library
+  trait's (W's rule for the prelude's methods). A trait's parameter renames
+  within the trait.
+- **Completion**: after `T.` and `Self.` in a type, the associated types of
+  the bounds; in an expression, their constants beside W's functions; after
+  `Fixed.`, inherent constants; inside `Iterator<` in a bound, `Item = `;
+  after `<T as `, the traits `T`'s bounds have (or the file sees); after
+  `where`, the item's parameters; inside an `impl` of a trait, the missing
+  items (W's methods, and `type`/`let` lines); `ops`, `iter`, `num` after
+  `use `, and `fixed`.
+- **Signature help** on a generic trait's method shows the signature with
+  `Self` and the trait's arguments substituted where known (`fn
+  add(self: V2<i64>, rhs: V2<i64>) -> V2<i64>`).
+- **Quick fixes** (from the checker's `Diag::fix`): implement missing items
+  (W's, with associated types and constants: below); add a bound on a
+  projection as a `where` predicate (creating the clause if there is none);
+  the qualified form for an ambiguous projection or function (one fix per
+  trait); the `AddAssign` `impl` from `Add` (§28.5.4); `const` to `let`;
+  a binding moved out of an `impl` header into its body; `impl Into` to
+  `impl From` (§28.4); `use ops;` where an operator trait is named unseen
+  (W's unseen-trait fix).
+  The missing-items fix writes a method as W does (`panic("not
+  implemented")` body) and an associated type or constant without a value
+  (`type Item;`, `let ZERO: Fixed;`), which klc then reports as "give
+  `Item` its type": the reminder rust-analyzer gives (§28.16 ID33).
+- **Document symbols** list associated types and constants under their
+  trait and `impl`; an `impl` of a generic trait is named with its arguments
+  (`impl From<i16> for Fixed`).
+
+**`klc doc`**: a trait's page shows its parameters with defaults, its
+associated types (with bounds) and constants (with defaults) before its
+methods, and "Implementations" with each `impl`'s arguments; a type's "Trait
+implementations" lists each `impl` (`ops.Add<i32>`, `ops.Mul<Fixed>` of
+`i32` under `Fixed`'s page too, rule (c)'s `impl`s being about it), with its
+associated values; signatures show `where` clauses; inherent constants are
+listed with the type's functions. The built-ins page's "The prelude" gains
+`From`, `Into`, `TryFrom`, `TryInto` (with the built-in conversions as a
+table, from the same rules `satisfies` uses, checked by a unit test as W's
+`bound_docs_examples`) and `Iterator` (ranges built in); libraries `ops`,
+`iter`, `num`, `fixed` get pages when the program uses them (W's rule).
+Never an instance (U's D28).
+
+**`klc fmt`**: §28.2's layouts; fmt_tests.rs round-trips each form, and the
+suite's check that every .kl file and guide fence is formatted covers the new
+libraries.
+
+**DWARF and lldb**: §28.8's names; tests/debug/gtraits: `b
+Add<V2<i64>,V2<i64>>.add`, `b Iterator<Fib>.next`, a breakpoint in a
+provided body (`Iterator.count`) hit by two instances, `bt` through an
+operator call and through a `for` over an iterator, `frame variable` of a
+`Fixed` (the summary) and of an `iter.Enumerate<Fib>`.
+
+**Editors**: Vim and VS Code colour `where` (after a signature or `impl`
+header), `type` and `let` inside trait and `impl` bodies, the new prelude
+traits (`From`, `Into`, `TryFrom`, `TryInto`, `Iterator`) as types, and
+`as` inside `<...>` (already a keyword); the guide's and klc doc's
+highlighters likewise. The extension goes to 0.9.0, its README's changelog
+saying what I brings.
+
+### 28.11 What changes, file by file
+
+| File | Change |
+|---|---|
+| lib/prelude.kl | `From`, `Into`, `TryFrom`, `TryInto`; `Iterator` (I-b) |
+| lib/ops.kl, lib/num.kl, lib/iter.kl (new; iter in I-b), lib/fixed.kl (new) | §28.5, §28.6, §28.7, §28.8; driver.rs's library table (`ops`, `iter`, `num` loaded with every program under `$ops`, `$iter`, `$num`; `fixed` on `use`) |
+| src/ast.rs | `TraitDecl::params` (with defaults), associated types and constants; `ImplDecl`'s trait arguments, associated values and inherent constants; `GenericParam`'s bounds with arguments and bindings (`BoundRef`); `where` on `FnDecl` and `ImplDecl`; `TypeExprKind::Path` (dotted, any length) and `Qualified`; `ExprKind::Qualified` |
+| src/lexer.rs | nothing (`as`, `<`, `=` exist; `type`, `where` stay identifiers) |
+| src/parser.rs | §28.2: generic trait declarations (W's `<` refusal goes), bindings in bounds, `type`/`let` items, `where` (U's refusal goes), projections and the qualified form in types and expressions; the refusals with their notes |
+| src/fmt.rs, src/fmt_tests.rs | the forms of §28.2, `where` layout; round trips |
+| src/modules.rs | the three libraries' internal identities and yielding (W's mechanism); the walker rewriting qualified names in bounds' arguments, bindings, projections, `where` and qualified forms |
+| src/types.rs | `TraitInst` (trait, arguments, bindings); `Bounds` over trait instances; `TraitDef` params, defaults, associated types (bounds), constants; `ImplDef` trait arguments, associated values and constants; the impl table to `Vec`; projection parameters in `ParamDef` (`ParamOf::Projection`); `type_name` of generic trait instances' functions; `has_param` seeing projection parameters |
+| src/names.rs, src/names/traits.rs | declarations: trait parameters and defaults, associated items, `impl` headers with arguments, projections resolved (concrete ones normalized, parameters' made), `where` folded into bounds, overlap by unification, the orphan rule's (c), the rules' refusals (`Into`, `From<X> for X`), cycle and depth checks, signatures compared after normalization, inherent constants, the built-in-name rule for constants |
+| src/check.rs | `binary`/`unary`/`compound_operand`/indexing: the trait path after main's (§28.5.2), IndexMut contexts; `for_loop`'s iterator cases (§28.7.2); `x.y` with constants; the qualified form; method lookup's last place for I's built-in implementations (§28.3.9) |
+| src/check/generic.rs | `satisfies` over trait instances, `project`, impl selection and inference over trait arguments (§28.3.4), bindings checked, expansion edges of trait arguments |
+| src/check/ops.rs | the operator and conversion predicates (built-in implementations), shared with `binary`; `Why::Binding` |
+| src/check/traits.rs | trait calls with trait arguments, `Trait.<A>.f`, the qualified call, associated constants, the ambiguity and "can't tell which `impl`" errors with their fixes |
+| src/check/option.rs | `?` with `From` (§28.6) |
+| src/check/range_values.rs | `step_by` outside a `for` falling through to `Iterator`; `ITERATOR_METHODS` trimmed to what I lacks |
+| src/check/convert.rs | nothing (`as` unchanged) |
+| src/hir.rs | `H::AssocConst`; `Program::traits` with instances; `sources_of` for projections (§28.9) |
+| src/own.rs, src/borrow.rs, src/loans.rs, src/drops.rs | nothing new by design (everything is `H::Call`, `H::Deref`, blocks and `match`); the evaluation-order table's new rows (user operators, index calls, `+=` on a trait operand, the `for` desugaring) |
+| src/mono.rs, src/mono_traits.rs | `resolve_method` with trait arguments and rules; projection parameters and `AssocConst` substituted; `builtin_op` for operators, conversions, ranges' `next`; the recheck's new allowed divergence (§28.7.5) and assertions |
+| src/lower.rs, src/lower/print.rs | nothing new (lazy types for the libraries' concrete types: W's mechanism, extended) |
+| src/debuginfo.rs | the names of §28.8 |
+| src/cabi.rs | projections normalized in C signatures |
+| src/ide.rs, src/lsp*.rs | §28.10 |
+| src/doc.rs, src/doc_html.rs, src/doc_builtins.rs | §28.10 |
+| src/markdown.rs, tools/build-guide-html.py | highlighting |
+| editors/vim, editors/vscode (0.9.0), editors/vscode/lldb/kl_lldb.py | §28.10 |
+| docs | the guide: chapter 10 (`where`), 11 (generic traits, associated types and constants, the qualified form, the orphan rule's (c), "Not there" shortened), a new chapter 12 "Operators, conversions and iterators" (later chapters renumbered 13–22 in the last docs commit, as W did; §28.16 ID28), 6 (drops of iterators and items), 16/18 (Fixed in handlers), 20 (grammar, errors, Known limitations), 21 (lldb's names, the Fixed summary); README "Generic traits (I)"; this section's status; OPEN_ITEMS |
+
+### 28.12 Tests
+
+Each run test on x86-64 (-O0, -O2, `-g`, checked), built for
+klausscpu-linux (normal and checked), and on bare metal on klausscc, as the
+suite does; each fail test with its full messages; new programs' IR hashes
+added to tests/ir.sums.
+
+- **tests/run**: gtraits_basic (§28.1's program; generic traits with several
+  `impl`s chosen by argument, by expected type and by the only candidate;
+  defaults; `Trait.<A>.f` and the qualified forms; associated types
+  through `Self`, parameters, chains and supertraits; bindings; associated
+  constants in traits, defaults, inherent ones, in generic code;
+  `where` on functions, methods and `impl`s; supertraits with arguments),
+  gtraits_ops (every operator on user types, each `...Assign`, mixed
+  operands both ways, `Neg`/`Not`, shifts by several types, `Index`/
+  `IndexMut` in each writing context, a generic numeric function at `i64`,
+  `f64`, `u8` and a user type, `Output` of another type, an owning operand
+  type moved and dropped, checked under `--leak-check`), gtraits_convert
+  (every built-in `From` and `TryFrom` pair at its edges (`MIN`, `MAX`, 0,
+  −1), `Into`/`TryInto` through the rules, user `From`/`TryFrom` with rule
+  (c), `?` converting with a user `From` and with a built-in widening),
+  gtraits_iter (I-b: user iterators, every adapter and consumer, ranges as
+  iterators including a `u8` range `0..=255` and `i8.MIN..=i8.MAX`, `for x in &it`
+  then the rest, owning items with `break`, `return` and `?` out of the
+  body under `--leak-check`, items with a `Drop` and its order, generic code
+  over iterators), gtraits_modules/ (a generic trait in one module, `impl`s
+  in the trait's, the type's and an argument's module (c), used from a
+  third), gtraits_shadow/ (main's programs keep their meaning: a program's
+  own `ops.kl`, `iter.kl`, `num.kl`, `fixed.kl`; items named `From`,
+  `Iterator`, `Sum`; a user trait with `next` on `Range<i64>` and with
+  `into`/`from` on `u8`, each still called, §28.3.9), gtraits_names
+  (symbols and printed names across modules), gtraits_every (handlers using
+  `Fixed` and iterators), gtraits_many (the cost), fixed_basic (lib/fixed.kl
+  through a program), and the run tests' twins: gtraits_iter's and
+  gtraits_convert's expected output checked once against the same programs
+  in Rust (rustc on the PC; the twins kept in ~/.cache/kl-gtraits-tmp, as
+  Q2's float tests were checked).
+- **tests/hw**: gtraits_irq (bare metal: `Fixed` arithmetic and an iterator
+  in an interrupt handler), fixed_cycles (§28.8).
+- **examples**: fixed_vs_f64 (§28.8).
+- **tests/fail**: gtraits_syntax (every refusal of §28.2 with its note and
+  fix), gtraits_decl (missing and extra associated items, bindings in an
+  `impl` header, a default naming a later parameter, bounds on a trait's
+  parameter, an unstorable associated value, a value missing its bounds,
+  overlap including the unification cases, each case of the orphan rule,
+  `impl Into`, `impl From<X> for X`, a projection cycle and the depth
+  limit, an associated constant as an array length, a constant named like
+  a built-in item, signatures differing after normalization),
+  gtraits_calls (can't tell which `impl`, can't infer `into`/`sum`, an
+  ambiguous projection and function with the qualified fixes, an unmet
+  binding, an unmet `where` with the fix, a projection naming no associated
+  type with "did you mean"), gtraits_ops (each operator on a type without
+  the trait: main's text plus the help; a parameter's missing bound with
+  its fix; `+=` without `AddAssign` with the generated `impl`; a write
+  through an `Index`-only type; moving out of `g[i]`; `Index<str>`;
+  slicing a user type), gtraits_convert (`?` with no `From`, `3.into()`),
+  gtraits_iter (a read-only view in `for`, a view `Item`, `Range<T>`,
+  `rev()` outside `for`, a closure adapter's message unchanged),
+  gtraits_views (the one-input rule with `Index` and projections, the
+  `k`-only source of §28.9), gtraits_handlers (an allocating `impl` of a
+  trait called on a parameter in a handler), gtraits_recursion (growth
+  through a projection stopped by the backstop, with the chain).
+- **tests/lsp/gtraits**: §28.10's hover, definition, implementation,
+  references, rename and its refusals, completion, signature help, quick
+  fixes (each applied and the result checked), document symbols.
+- **tests/debug/gtraits**: §28.10.
+- **klc doc** (tests/doc): a generic trait's page with parameters,
+  defaults, associated items and `impl`s with arguments; a type's "Trait
+  implementations" with rule (c)'s; the prelude's conversions table;
+  `ops`/`iter`/`num`/`fixed` pages; `klc test lib/fixed.kl` and `klc test
+  --doc lib/fixed.kl`.
+- **src/fmt_tests.rs**: every form of §28.2.
+- **Unit tests**: the unifier and overlap (including the occurs check); the
+  orphan rule's table; each operator and conversion predicate against
+  `binary`/`unary`/`as` for every built-in type pair (the predicate says yes
+  exactly where main's code accepts); `project` on parameters, chains,
+  supertraits, concrete and generic heads; the built-in method-name test
+  with its one exception (`step_by` on ranges); `type_name` of generic
+  trait instances in both forms; the new libraries check with no
+  diagnostic, and a program using none of them has IR equal to the IR built
+  without loading them.
+
+### 28.13 The steps, the governing-rule check, the board, and the split (Q10)
+
+**The split** (recommended, §28.16 ID32): **I-a**, the language, operators,
+conversions and `Fixed` (I1–I6), then **I-b**, iteration (I7–I8), each built,
+reviewed, verified, run on the board and merged on its own, on one design
+(this section). Why: I is larger than W (a type-level feature, projections,
+running through the checker and monomorphization, plus three libraries and
+`for`); iteration needs I-a's associated types but nothing in I-a needs
+iteration; their governing-rule surfaces are separate (I-a: operators, `?`,
+method lookup on built-in heads; I-b: `for`, ranges' methods), so each
+review can attack one; and a problem in iteration's design (§28.7.3's
+limits are the likeliest to be questioned) then doesn't hold up operators.
+If Graham prefers one build, the steps are the same, in one branch.
+
+Each step builds and passes `cargo test` (debug and release, with the debug
+recheck) and editors/vscode-test, checks tests/ir.sums unchanged for every
+recorded program, and diffs every tests/fail output against main's (only
+invariant 1's kinds may differ).
+
+- **I1, declarations**: ast, parser, fmt (every form of §28.2 and its
+  refusals); types.rs (trait instances, `Bounds`, `TraitDef`/`ImplDef`
+  extended, projection parameters); names.rs (trait parameters and
+  defaults, associated items, `impl` headers, overlap by unification, the
+  orphan rule's (c), cycles); modules.rs and driver.rs (lib/ops.kl and
+  lib/num.kl loaded, traits only so far; the prelude's conversion traits).
+  Uses in bodies refused with "checked from I2 on". Tests: gtraits_syntax,
+  gtraits_decl, gtraits_shadow (it must pass here), fmt. The IR check with
+  the libraries loaded.
+- **I2, checking and monomorphization**: `satisfies` over instances,
+  `project`, impl selection and inference, bindings, `where`, associated
+  constants (trait and inherent), the qualified form, `Trait.<A>.f`, trait
+  calls with arguments; `resolve_method` with arguments, projection
+  parameters and `AssocConst` in instances, names and symbols, DWARF, the
+  recheck; method lookup's last place for I's built-in implementations.
+  Tests: gtraits_basic, gtraits_calls, gtraits_views, gtraits_recursion,
+  gtraits_modules, gtraits_names; tests/debug/gtraits (its I-a part).
+- **I3, operators**: lib/ops.kl's traits used, the built-in predicates
+  shared with `binary`, the trait path in `binary`/`unary`/compound/index,
+  IndexMut contexts, `builtin_op` for operators, the messages. Tests:
+  gtraits_ops (run and fail), gtraits_handlers, gtraits_irq.
+- **I4, conversions**: the prelude's conversion traits, the rules of §28.4,
+  the built-in `From`/`TryFrom`, lib/num.kl, `?` with `From`. Tests:
+  gtraits_convert (run, fail, twins).
+- **I5, `Fixed`**: lib/fixed.kl, its tests, examples/fixed_vs_f64.kl,
+  tests/hw/fixed_cycles.kl, the measurement; gtraits_many and the cost.
+- **I6, tools and docs of I-a**: the language server, klc doc, kl_lldb.py,
+  Vim/VS Code (0.9.0), the guide (chapters 10, 11, the new chapter 12's
+  operators and conversions, 20, 21), README, this section's status,
+  OPEN_ITEMS; tests/lsp/gtraits, the doc tests; board-native.sh; the five
+  board kits from a clean tree.
+- **I7, iteration** (I-b): the prelude's `Iterator`, lib/iter.kl (adapters,
+  `Sum`, `Product`, their `impl`s, `Fixed`'s), ranges' built-in `next`, the
+  `for` cases, `step_by`'s fall-through. Tests: gtraits_iter (run, fail,
+  twins), the lsp and debug parts for iteration.
+- **I8, tools, docs and kits of I-b**: chapter 12's iteration part, chapter
+  6, 20, README, the status, OPEN_ITEMS, the kits.
+
+Then, for each part, the independent reviews of the build, their fixes,
+the verification, the board, the merge (Graham, 2026-11-30: merge after the
+board tests without waiting for him).
+
+**The governing-rule check** (as A's, §27.18): main's klc and I's (at
+I6 and again at I8) over every program of the repository: tests/run,
+tests/hw, examples, tests/fail, tests/debug, tests/klctest, the guide's
+extracted programs, each on the targets its `// targets:` line names
+(x86_64-linux, klausscpu-linux, klausscpu-none), at -O0 without and with
+`-g`, and `--checked`: the IR byte for byte, the diagnostics (stderr) text
+for text, and for every program that runs, its output and exit status.
+Expected: 0 IR differences with and without `-g`, 0 output differences, and
+diagnostics differing only for programs main refuses, in invariant 1's
+kinds, each listed by program in the status. Any other difference stops the
+build and is reported.
+
+**The board** (the supervisor's): tests/board.sh (Linux, normal and
+checked), tests/board-baremetal.sh (normal and checked), board-native.sh
+with the new run tests (gtraits_basic, gtraits_ops, gtraits_iter,
+fixed_basic; counts derived, never hard-coded), built from a clean tree. The
+cost: the new programs add to the kits' run time about what W's traits_*
+added; klc on the board parses ~350 more lines of library per build, a
+fixed cost measured in I5 (W's prelude added 3 ms to a PC build; on the
+board the hello build is ~13 s, mostly LLVM).
+
+### 28.14 Invariants for a reviewer to attack
+
+1. **Main unchanged.** A program that compiles on main is accepted by I with
+   the same behaviour, byte-identical IR (with and without `-g`;
+   tests/ir.sums) and the same errors and warnings. The observable
+   differences, each chosen, are only: (a) tool output (klc doc's prelude
+   page and library list, completion offering the new names and
+   libraries, hover on the new names, the "klc's built-in libraries are:"
+   note listing `ops`, `iter`, `num`, `fixed`); (b) for programs main
+   refuses: programs now accepted (generic traits, operators on user types,
+   `?` converting, `for` over iterators, `step_by` on a range outside a
+   `for`, `where`), errors whose text changes where main's said a feature
+   "isn't in Kl" (the refusals of generic traits, associated items and
+   `where` go), help lines added to main's operator and `for` errors for the
+   program's own types, U's missing-bound error replacing "can't be
+   applied" for an operator on a type parameter, "did you mean" lists that
+   may name the new prelude traits or libraries, and the unknown-type
+   message for `T.Item` with a type parameter `T`. Each tests/fail
+   difference is listed by program in the status.
+2. **Built-in operands never reach a trait.** An operator, `as`, `?` with
+   one error type, and `for` over a built-in sequence or range form take
+   main's code, first and unchanged; the trait paths start only where main
+   reports an error.
+3. **One answer per (type, trait, arguments).** A built-in implementation
+   holds exactly where the operation it stands for is accepted (the
+   predicates are shared with `binary`, `unary` and `as`); a user one by the
+   impl table; there is no second table.
+4. **Coherence.** At most one implementation (written, built-in or by rule)
+   applies to each (trait, type, arguments); overlap is decided by
+   unification with an occurs check over the whole program; every written
+   `impl` is in a module rule (a), (b) or (c) allows, and two modules are
+   both allowed one `impl` only when each names the other's items (W's
+   case for (a) and (b)), never through a module that uses neither.
+5. **Projections.** At a concrete type every projection normalizes to one
+   type, by one function (`project`) in the checker and in mono.rs; in a
+   generic body a projection of a parameter is one projection parameter
+   per (parameter, trait instance, name), replaced by a binding where there
+   is one; normalization ends or is an error at the declaration.
+6. **Resolved before lowering.** No trait call, projection parameter or
+   associated constant reaches lower.rs; each trait call of an instance
+   resolves to exactly one function or operation.
+7. **Built-in implementations lower as written by hand.** An instance's
+   operator, conversion or range `next` at a built-in type is the node
+   main makes for the same code written for that type (the recheck
+   compares them), except the two listed divergences, each keeping the
+   template's meaning: an `op=` on a type parameter evaluates its place
+   first (§28.5.2), and a `for` over a parameter that is a range at the
+   instance calls `next` (§28.7.5).
+8. **Views.** Every trait call's view sources are its declaration's (W);
+   `index`'s result is a loan of the base alone; `index_mut` is called
+   exactly where the place is written, and no write goes through an
+   `index` result; a parameter reaches its own projections only through
+   its bounds' view-returning methods.
+9. **Iteration.** In `for x in it`, the iterator is in one hidden local,
+   dropped once on every exit; each item is moved out of `next` once and
+   dropped or moved once; a range yields as main's `for` over it does,
+   `MAX` ends included, and after its last item stays empty.
+10. **Calls keep their meaning.** No call a main program makes resolves
+    differently or becomes ambiguous: inherent methods and fields first,
+    the program's traits before a built-in implementation of I's traits,
+    and the new names (traits, libraries) hidden by a program's own.
+11. **`?`**: unchanged where the error types are equal; one `From` call
+    otherwise.
+12. **Monomorphization ends** for every program the expansive-cycle test
+    accepts, through instance memoization and U's backstop.
+13. **Names.** Generic trait instances' symbols and debug names are unique,
+    made from fields; W's names are unchanged.
+14. **Templates only** in the language server and klc doc.
+15. **The libraries can't clash**: `$ops`, `$iter`, `$num` are reached by
+    identity; a program's own module, item, local or device of those names
+    is its own.
+
+### 28.15 What the design leaves for later
+
+- **Iterators over borrowed data** (`xs.iter()` yielding views, an iterator
+  over a user collection by view): needs structs that hold views, either
+  lifetimes or second-class "view structs" (as tuples holding views are
+  today), a change to milestone D's rules; then `IntoIterator` for views of
+  collections.
+- `IntoIterator` (with `Iterator`s implementing it by rule), `FromIterator`
+  and `collect` (with a growable `Vec`), `DoubleEndedIterator` and `rev()`
+  as an adapter, `Peekable` (a projection in a struct's field, which needs
+  bounds on struct parameters), `ExactSizeIterator`.
+- Closures, and with them `map`, `filter`, `fold` (Graham's §2 decision: no
+  captures).
+- `PartialEq<Rhs>`/`PartialOrd<Rhs>` with a default (mixed comparisons).
+- User slicing through `Index` (`SliceIndex`), `Index` with view keys.
+- `Infallible` for lossless `TryFrom`s; `From<str> for String` (a view as a
+  type argument).
+- User blanket `impl`s, specialization, negative reasoning.
+- Associated type defaults, generic associated types, associated type
+  bounds in bounds (`Iterator<Item: Ord>`), `where` on traits and structs,
+  bounds on struct parameters (U's D4).
+- `dyn Trait` (W's §25.9), `Default`, `Hash`, `sort`.
+- lib/fixed.kl's other formats (Q8.8, Q32.32), saturating and checked
+  arithmetic, parsing a `Fixed` from text.
+
+### 28.16 Decisions (decided by Claude, for Graham to review)
+
+- **ID1. Rust's spelling, with Kl's `.` for `::`**: `trait From<T>`, `impl
+  From<i16> for Fixed`, `Add<Rhs = Self>`, `Iterator<Item = u8>`, `Self.Item`,
+  `T.Item`, `<T as Trait>.Item` and `<T as Trait>.f(...)`, `From.<u16>.from(x)`.
+  The brief's rule. The qualified form is Rust's because W's `Trait.f(&x)`
+  can't name `Self` without a receiver or an expected type, nor a
+  projection through one of two bounds; an expression or type starting
+  with `<` is a syntax error on main, so it takes nothing from any program.
+- **ID2. Associated constants are written `let NAME: T [= v];`**, Kl's
+  constant (a top-level `let`), not Rust's `const`, which gets a fix. The
+  brief: Kl's conventions win where they already differ from Rust; in Kl
+  `const` only qualifies views (`*const T`).
+- **ID3. Inherent associated constants too** (`impl Fixed { pub let ONE:
+  Fixed = ...; }`, used as `Fixed.ONE`). Not asked for, but the lookup is
+  the trait constants' own, Kl's built-in types already have them
+  (`i32.MAX`, `f64.PI`), and lib/fixed.kl reads as the `fixed` crate does
+  (`I16F16::ONE`). Without them `Fixed`'s constants would be module
+  constants (`fixed.ONE`), unlike the built-in numbers'.
+- **ID4. Associated types: no defaults, no parameters (GATs); bounds
+  allowed; values storable.** Rust's stable rules (defaults are unstable);
+  storable because an associated type is used as a type argument is
+  (`Option<Self.Item>`), and U's reasons for type arguments (§23.4) apply.
+- **ID5. A projection on a parameter is a projection parameter**, a type
+  parameter of the item, one per (parameter, trait instance, name),
+  substituted at monomorphization. Every rule U and W wrote for
+  parameters (ownership, predicates, `reaches`, drops, the recheck) then
+  covers projections without a second set of rules; the alternative, a
+  `Type::Projection` node normalized lazily everywhere, would have to be
+  taught to each of those places.
+- **ID6. `where` on functions (trait methods included) and `impl`s, on type
+  parameters and projections only; an `impl` method's `where` is its
+  trait's.** Projections need it (`I.Item: Ord` can't be written in `<...>`);
+  traits and structs don't (supertraits, associated type bounds, U's D4);
+  W's exact-signature rule (WD13) extended, relaxable later.
+- **ID7. A trait's type parameters take no bounds**, as a struct's (U's
+  D4): the bound goes where it is used. Rust allows them; implied bounds
+  would have to be checked at every naming of the trait, and none of I's
+  library traits needs one.
+- **ID8. An `impl`'s parameters are still exactly `Self`'s (U's D13)**: no
+  parameter appearing only in the trait's arguments (`impl<T, U> From<U>
+  for W<T>` is refused). It keeps overlap a unification over one set of
+  variables and every `impl` reachable from its head; nothing in I's
+  libraries needs more.
+- **ID9. No projection in a struct's or enum's fields or a top-level
+  variable's type.** Those are resolved before any `impl` exists (names.rs
+  orders declarations so), and struct parameters have no bounds to project
+  through. The only cost in I is `Peekable` (§28.15).
+- **ID10. Overlap by unification (with an occurs check), bounds ignored**:
+  Rust's rule without negative reasoning, whole-program as W's table is.
+- **ID11. Selecting an `impl`: by the arguments, then the expected type,
+  then the one candidate that fits (Rust's); an integer literal takes the
+  one integer candidate type, else `i64`; otherwise an error with the
+  qualified fixes.** Rust's behaviour, including that a second `impl` can
+  make a call that relied on the only candidate ambiguous; Kl has no
+  integer inference variables, so the literal rule is decided where the
+  literal is checked.
+- **ID12. No user blanket `impl`s; `Into`, `TryInto` and `From<T> for T`
+  are built-in rules; `impl Into`/`impl TryInto` and `impl From<X> for X`
+  refused.** Blankets would need overlap with negative reasoning or
+  specialization (W's WD8); the three rules are closed, so their overlap is
+  decidable, and with the orphan rule's (c) a `From` can always be written
+  where Rust users write an `Into`.
+- **ID13. A built-in implementation of one of I's traits is found last in
+  method lookup**, after every other trait giving the name. Under the
+  governing rule a program's own trait with `next`, `into`, `from`, `sum`,
+  ... on a built-in head must keep its call; Rust would report ambiguity.
+  W's traits keep W's ambiguity error, so no W message changes.
+- **ID14. Where the traits live**: `From`, `Into`, `TryFrom`, `TryInto`,
+  `Iterator` in the prelude (Rust's prelude has them); the operators in
+  `ops`, `Sum`/`Product` and the adapters in `iter`, `TryFromIntError` in
+  `num` (Rust's `std::ops`, `std::iter`, `std::num`); all three libraries
+  loaded with every program under internal identities (they must be, for
+  `+` and `for` to find their traits without a `use`), yielding to a
+  program's own module of the name (WD24); `fixed` loaded only on `use`.
+  None of them is lowered unless used.
+- **ID15. `PartialEq` and `PartialOrd` stay without parameters.** W's
+  predicates and lowering helpers answer per (type, trait) and decide on
+  one type (W's invariants 2 and 8); `PartialEq<Rhs = Self>` can be added
+  later without breaking a program.
+- **ID16. Built-in operator implementations are exactly what main's
+  operators accept, as shared predicates; no built-in `Index`, no `Add`
+  for `String`.** The governing rule (nothing main accepts may move to the
+  trait path) and W's D20 (built-in implementations are the operations).
+  Generic code over sequences takes slices, which can't be type arguments,
+  so a built-in `Index` would serve nothing.
+- **ID17. `+=` needs `AddAssign`; no fallback to `a = a + b`** (Rust's
+  rule), with a fix generating the `impl` for a `Copy` type. A fallback
+  would make `+=` on a non-`Copy` type move and replace the value silently,
+  and Rust programmers expect the error.
+- **ID18. User operators evaluate as method calls**: left operand (or the
+  place) first. Rust's order for overloaded operators; main's built-in
+  `+=` keeps evaluating its value first.
+- **ID19. `IndexMut` only where the place is written; `let p = &g[i]` is a
+  `*const` view.** rustc's mutable-place rule; asking for a writable loan
+  at every `&g[i]` of a `var` would make two views of one grid conflict.
+  It differs from `&xs[i]` of a `var` array, which is a `*T`; the guide
+  says so.
+- **ID20. `?` converts the error with `From` where the types differ**
+  (Rust's), and builds main's `match` unchanged where they are the same.
+  Only programs main refuses change.
+- **ID21. Built-in `From`: Rust's lossless list, lowered as `as`;
+  `TryFrom` between every two integer types with `num.TryFromIntError`,
+  lossless pairs included.** Rust's list; Rust's `Infallible` for the
+  lossless pairs would need an empty enum type and a blanket; a
+  conversion that never fails with a real error type serves generic code
+  (`T: TryFrom<u8>`) the same.
+- **ID22. `Iterator`'s closure-free adapters (`enumerate`, `zip`, `chain`,
+  `take`, `skip`, `step_by`) and consumers (`count`, `last`, `nth`, `sum`,
+  `product`, `max`, `min`), with Rust's `Sum`/`Product` traits; counts and
+  indexes `i64`; negative counts take or skip nothing, `step_by(k <= 0)`
+  panics.** What can be written without closures or view structs; `i64`
+  is Kl's index type; Rust's `usize` can't be negative, so Kl picks the
+  answer that needs no check (`take(-1)` is empty).
+- **ID23. `for` over any `Iterator` (moved in, as Rust's) and over a
+  writable view of one (advanced in place); no `IntoIterator`; built-in
+  sequences aren't iterators.** `IntoIterator` would serve collections by
+  view, which I can't have (§28.7.3); for consuming ones an inherent
+  method says the same; it can be added later without breaking programs.
+  The view form is Kl's `by_ref`, which Rust spells `for x in &mut it`.
+- **ID24. Ranges are built-in iterators; main's `for` adapters stay;
+  `step_by` outside a `for`'s top is `Iterator`'s, `rev()` stays a
+  `for`-only adapter; an exhausted `RangeInclusive` is `1..=0`.** Rust's
+  ranges are iterators; `DoubleEndedIterator` would be a further trait
+  for one method; the `1..=0` state keeps main's two-field layout (and so
+  every range program's IR), within Rust's documented "unspecified after
+  exhaustion".
+- **ID25. Symbols: `Trait<Self,Arg...>.m` for generic traits; W's
+  `Trait<Self>.m` unchanged.** `Self` first is the typed tree's order (W's
+  B2) and W's form extended, so W programs' symbols don't change; messages
+  use Rust's `impl Trait<Arg> for Self`.
+- **ID26. Associated constants are worked out per instance and inlined; never
+  an array length.** As `size_of(T)` (U's `H::LayoutOf`); a constant's
+  `impl` is chosen after array lengths are computed, and Kl has no const
+  generics.
+- **ID27. Projection cycles and runaway normalization are errors at the
+  declaration (a repeat; a depth of 32); growth through projections across
+  calls is left to U's backstop.** Rust's approach (its recursion limit);
+  the expansive-cycle test reasons about written types and can't see an
+  `impl`'s value.
+- **ID28. The guide gets a chapter 12, "Operators, conversions and
+  iterators"**, the later chapters renumbered 13–22 in the last docs
+  commit, as W did (WD21): chapter 11 is already long, and these are what a
+  user reaches for, not trait machinery.
+- **ID29. `Fixed` is Q16.16 in an `i32`, wrapping like Kl's integers, `*`
+  rounding toward minus infinity and `/` toward zero, printed as the
+  shortest decimal that reads back; `From<i16>` only (plus `TryFrom<i32>`,
+  `TryFrom<i64>`, `From<Fixed> for f64`).** The `fixed` crate's `I16F16`
+  and its printing; wrapping because Kl's integers wrap (chapter 2); the
+  cheapest roundings on KlaussCPU (a shift, a division); one `From` so
+  that `Fixed.from(3)` has one candidate for its literal.
+- **ID30. The measurement prints only booleans in the committed test**
+  (tests/hw/fixed_cycles.kl, as atomic_ticks does); the counts go in the
+  status from a printing copy. A test's output must be fixed, and counts
+  vary with the optimizer and the emulator.
+- **ID31. The orphan rule's (c): a `Self` whose head isn't the module's,
+  with the first struct-or-enum trait argument the module's own.** Needed
+  for `i32 * Fixed` and `From<Fixed> for f64`, and so that a `From` can be
+  written wherever Rust users write an `Into` (ID12); "first", not "any",
+  so that no module but the three concerned (the trait's, `Self`'s, the
+  first argument's) can ever write the `impl` (Kl's modules can use each
+  other, unlike Rust's crates).
+- **ID32. Build I in two parts, I-a (language, operators, conversions,
+  `Fixed`) and I-b (iteration)**, each reviewed, run on the board and
+  merged on its own (§28.13).
+- **ID33. The missing-items quick fix writes associated types and
+  constants without a value**, which klc then reports: no value would be
+  right for every trait (a placeholder type could compile and be wrong).
+- **ID34. Supertraits may carry arguments and bindings** (`trait Num:
+  ops.Add<Output = Self>`): what generic numeric code needs (the example's
+  `Real`), and Rust's.
+- **ID35. A trait's defaults apply where the trait is named as a bound, in
+  an `impl` header or in a qualified form; in a call (`Add.add(a, b)`) its
+  arguments are inferred, and `Trait.<A, B>.f` writes all of them** (U's
+  all-or-none for `.<...>`). Rust's behaviour.
+- **ID36. Operators need no `use ops;`; naming the traits and calling
+  their methods by name do** (Rust's, and W's WD12 for methods).
+
+### 28.17 Status
+
+Designed (I0), on branch `gtraits` (from main 222e2db); nothing built. To be
+attacked by an independent design review, then built in the steps of
+§28.13.
