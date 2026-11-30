@@ -13451,15 +13451,17 @@ bodies call `next` on `Self`. So:
   are kept for the messages but marked *undecided*: a cycle is refused only
   if it is a cycle without them. One that needs an undecided edge is left
   to U's backstop at monomorphization (with its error and chain), as ID27
-  already leaves growth through projections. *(As built, after the core
-  review's BLOCKER 1, §28.19: undecided edges are no longer ignored but
-  weighed. Such an edge is taken only where `U` is that `impl`'s type,
-  and the `impl`'s parameter is then a part of `U`, a level smaller: the
-  test weighs it -1 and a growing edge by its depth, follows the head a
-  parameter is known to have, and refuses a cycle of positive weight. The
-  false cycles above weigh 0 or less, or need another head's `impl`; real
-  polymorphic recursion through a call on a bare parameter is refused as
-  main refuses it.)*
+  already leaves growth through projections. *(As built, after the second
+  verification of the core fixes, §28.19: the test is main's algorithm
+  over the decided edges only; the undecided edges are left out of it.
+  Growth through them, as through associated types, is caught at
+  monomorphization by the recursion budget: instances made through a
+  cycle of the graph of all edges that holds a growing or a projection
+  edge are counted, a chain may go 128 steps through such cycles and all
+  of them may hold 400,000 expressions, and passing either stops klc with
+  the chain. Real polymorphic recursion through a call on a bare
+  parameter (the core review's rec7.kl) gets the budget's error, not
+  D11's.)*
 
 W's own refused cases keep their errors: tests/fail/traits_recursion's
 cycles go through an `impl`'s parameter (`Grow`) and through a provided
@@ -14772,11 +14774,20 @@ board the hello build is ~13 s, mostly LLVM).
    message for `T.Item` with a type parameter `T`; and programs main
    refuses only through W's over-wide trait edges in the expansive-cycle
    test (the review's p6b.kl, §28.3.8), now accepted, or, if one is
-   infinite after all, stopped by U's backstop with its message instead of
-   D11's; and (§28.19, the core review's NIT 1) the help for a method two
-   traits give writing a `self: Self` method's receiver by value, as it
-   compiles (main's wrote `&a`). Each tests/fail difference is listed by
-   program in the status.
+   infinite after all, stopped at monomorphization by U's backstop or the
+   recursion budget (§28.19) with its message instead of D11's, and
+   programs main refuses with D11's errors both for real cycles and for
+   cycles only those edges make, reporting the real ones alone (§28.19,
+   the second verification's NIT 1); and (§28.19, the core review's NIT
+   1) the help for a method two traits give writing a `self: Self`
+   method's receiver by value, as it compiles (main's wrote `&a`). One
+   deliberate exception, a soundness fix (§28.19, IF14, decided by
+   Claude, for Graham to review): a view a call returns is an opaque loan
+   of what the call was given, so a program main accepts that holds a
+   field of such a view across a write to the container (main took
+   `&vn.at(0).d` for a loan of `vn.b`, a use after free) is refused; none
+   in the repository is. Each tests/fail difference is listed by program
+   in the status.
 2. **Built-in operands never reach a trait.** An operator, `as`, `?` with
    one error type, and `for` over a built-in sequence or range form take
    main's code, first and unchanged; the trait paths start only where main
@@ -14821,8 +14832,11 @@ board the hello build is ~13 s, mostly LLVM).
 11. **`?`**: unchanged where the error types are equal; one `From` call
     otherwise.
 12. **Monomorphization ends** for every program the expansive-cycle test
-    accepts, through instance memoization, U's backstop and (§28.19) a
-    budget of instances: 1000 per generic function, 20,000 in all.
+    accepts, through instance memoization, U's backstop and (§28.19) the
+    recursion budget: a chain of instances may go 128 steps through
+    cycles that may grow, and all instances made through them may hold
+    400,000 expressions; the first time either is passed klc stops. A
+    program main accepts has no such cycle and is never counted.
 13. **Names.** Generic trait instances' symbols and debug names are unique,
     made from fields; W's names are unchanged.
 14. **Templates only** in the language server and klc doc.
@@ -14839,13 +14853,11 @@ board the hello build is ~13 s, mostly LLVM).
     uses the heap or waits; W's and the program's traits keep WD16.
 18. **Iterators move** (§28.17 M3): no type with an `impl Iterator` is
     `Copy`; ranges are, and keep main's loop.
-19. **The expansive-cycle test refuses only cycles that grow** (§28.17
-    B1, as built §28.19): a provided body's `Self` gets an edge only from
-    calls of its own method that may reach it; an "every `impl`" edge is
-    taken only into the `impl` of the head its parameter is known to have
-    and weighs -1, a growing edge its depth, and a cycle is refused when
-    its weight is positive. Without "every `impl`" edges this is main's
-    test.
+19. **The expansive-cycle test is main's over the decided edges**
+    (§28.17 B1, as built §28.19): a provided body's `Self` gets an edge
+    only from calls of its own method that may reach it, and the "every
+    `impl`" edges are left out (the recursion budget catches growth
+    through them). The edge set is a subset of main's.
 
 ### 28.15 What the design leaves for later
 
@@ -15728,3 +15740,110 @@ identical, 0 refused by I that main accepts, 0 IR differences,
 diagnostics differing for the same 15 programs main refuses (69 builds).
 `cargo test` release 6418 passed, 0 failed, and 134 unit tests; debug the same; editors/vscode-test
 62 + 13 + 53.
+
+**The second verification's findings** (2026-11-30, ~/.cache/kl-gtraits-
+review/built/core-verify2.md, at 943567d: 2 BLOCKER, 3 MAJOR, 3 MINOR, 2
+NIT; all fixed in Ia-f15 to Ia-f20). This part supersedes the parts above
+where they differ (IF1, IF9, IF10 and the numbers of the budget), and the
+supervisor's rulings replaced the skeleton test.
+
+- **MAJOR 1, MAJOR 2, MINOR 1, MINOR 2, MAJOR 3** (Ia-f15 15b8d43): the
+  skeleton states with Bellman-Ford took 29–53 s on recursions main
+  refuses at once and 41 s and 2.7 GB on a program main compiles in
+  0.02 s; the cut at 16 levels and the global fallback to heads refused
+  valid adapters (chain_18–20, fbd_11); the per-recursion budget
+  multiplied with entries (9.5 GB) and refused dec_8, which Rust
+  compiles. Now:
+  - the expansive-cycle test is main's algorithm (a search from each
+    growing edge back to its source) over the decided edges only; the
+    undecided "every `impl`" edges are left out. The edge set is a subset
+    of main's, so main's programs are judged as main judges them;
+    adapter compositions of any depth are accepted;
+  - the test still gives, per parameter, the cycle of the graph of all
+    edges (with an edge from a projection's owner to the projection
+    parameter) it is in, if that cycle holds a growing or a projection
+    edge: recursion that *may grow*;
+  - the recursion budget counts instances made through such a cycle (an
+    instance of a function with a parameter in it, made by an instance of
+    a function in the same cycle) and, for the cost, what they make,
+    globally: a chain may go 128 steps through such cycles (Rust's
+    recursion limit), and all counted instances may hold 400,000
+    expressions. The first time either is passed klc reports it once,
+    with the chain, and stops monomorphizing.
+  *Soundness.* Any infinite set of instances needs a chain of instances
+  whose types grow without bound; each step of it follows an edge of the
+  graph of all edges (or an associated type, which the owner-to-projection
+  edges represent), so it goes round a cycle of that graph that holds a
+  growing or a projection edge infinitely often, and each round is a
+  counted step: the depth limit stops it. The cost limit bounds the work
+  and memory of branching recursion. *Main.* A program main accepts has
+  no such cycle (its edges are a subset of main's, main's test found no
+  cycle with a growing edge in them, and main has no associated types),
+  so nothing of it is counted and the static test is main's: it is
+  compiled as main compiles it, however many instances it makes.
+  *Measured* (release, x86_64): bud_*, multi_0–10, nest2, nest2_heavy,
+  heavy_*, bf_4–14, bf3_6–11, rec1–rec8, mt1, mt2, from_g2, into_g1–4 all
+  under 0.65 s and 200 MB (most under 0.1 s); st_* as main (0.00–0.02 s);
+  dec_6, dec_8 and dec_10 (2047 instances) give Rust's output; iter3,
+  adapt3/4, chain_3–20, fbd_10–12, ad1, ad2 give Rust's output; an 8-bit
+  counter held as a type (256 instances in one chain) is refused at 128
+  calls deep, as rustc refuses it.
+- **BLOCKER 2** (Ia-f16 4f2fb6a; on main too): a view a call returns was
+  given its source's loan path, and fields taken of it were appended to
+  that path (`&vn.at(0).d`, field 1 of `N`, became a loan of `vn.b`, field
+  1 of `VN`): growing `vn.a` looked disjoint, a use after free, and naming
+  such a path crashed klc. A call result's loan is now opaque (it lies
+  somewhere inside its source, nothing is appended), and `path_text` and
+  `step_ty` are total. The crash is gone in every form (ice_main, v3,
+  v3b, v3c, uaf).
+- **BLOCKER 1** (Ia-f16): `swap(&vn[0].d, &vn[5000].d)` took two writable
+  views of `vn` through `index_mut` (a regression of Ia-f3/Ia-f11's
+  unreserved receivers) and a growing `index_mut` made it a double free.
+  `swap` now refuses two overlapping views of which one a call made (an
+  opaque loan), as Rust's E0499; two places of variables written directly
+  keep main's rules. `take` and the atomic operations take one place, so
+  `swap` is the only built-in this applies to.
+- **MINOR 3** (Ia-f17 2bac977): through a box in a user-indexed element,
+  both ways as Rust: `vn[0].bx.bump(peek(&vn))` refused (E0502), and
+  `vn[0].bx.v = 3`, `+= 1`, `*vn[0].bx += ...` written through
+  `index_mut` and accepted.
+- **NIT 2** (Ia-f18 e847c43): "the constant `P.A` is defined through
+  itself", with "`P.A + 1` uses `P.A`".
+- **NIT 1** (Ia-f19 e395319): invariant 1 lists the kind (fewer D11
+  errors where some came from W's over-wide edges), with a test.
+
+**Decided by Claude, for Graham to review:**
+
+- **IF13. The supervisor's simplification, kept**: main's test on decided
+  edges and a global budget (128 steps through cycles that may grow,
+  400,000 expressions, fatal). It is sound (above), costs main's time on
+  main's programs, and accepts every finite adapter composition; the
+  price is that growth through a call on a bare parameter gets the
+  budget's message instead of D11's (invariant 1's listed kind). I found
+  no reason it is worse than the skeleton test.
+- **IF14. A view a call returns is an opaque loan of its source**
+  (BLOCKER 2), although that refuses programs main accepts: they are
+  unsound (a use after free main compiles), and Rust refuses them. No
+  program of the repository's corpus is newly refused (cmp.py: 0 of
+  949), nor of the verification's 2108 generated main-syntax programs.
+- **IF15. `swap` refuses two overlapping views only when a call made one
+  of them**, so main's `swap` of places written directly is unchanged
+  (main already refuses `swap(&a[0], &a[1])` on an array).
+- **IF16. The budget's limits**: 128 steps (Rust's recursion limit) and
+  400,000 expressions (measured: under 200 MB and 0.65 s on every
+  reproducer).
+
+**Tests.** New: run/gtraits_adapter_chain20, gtraits_adapter_far,
+gtraits_recursion_finite, gtraits_index_box (Rust's output);
+fail/gtraits_recursion_depth, gtraits_recursion_provided,
+gtraits_recursion_fewer, gtraits_swap_index, gtraits_view_of_call;
+updated: fail/gtraits_recursion_branch, gtraits_budget,
+gtraits_budget_cost, gtraits_into_recursion,
+gtraits_index_assign_fields, gtraits_const_panic_inst. tests/ir.sums:
+every recorded hash unchanged; the new run programs added. tests/fail
+against main: the same 7 programs of main's differ. The governing-rule
+check: 949 programs, 5,763 builds, 5,694 identical, 0 refused by I that
+main accepts, 0 IR differences, diagnostics differing for the same 15
+programs main refuses (69 builds); the verification's 2108 generated
+programs: main accepts 217, I all of them with main's IR. `cargo test`
+release 6467 passed, 0 failed, and 134 unit tests; debug the same; editors/vscode-test 62 + 13 + 53.

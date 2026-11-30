@@ -471,15 +471,15 @@ printing) on a type holding a parameter, when that `impl` calls back with
 a bigger type (an `eq` that compares a `Wrap<Wrap<T>>`). The error is at
 the operation: `` `==` gives `T` the type `Wrap<T>` on a path that comes
 back to it ``. A method call on a value of a parameter's type may reach any
-`impl` of the trait, but only the one for the type the value has, and
-inside it a part of that type: a cycle through such calls is refused only
-where the types grow around it. What the check can't see, a type that
-grows through an associated type (chapter 12), is stopped as klc makes the
-instances: an error when a type argument nests 32 deep, or when one such
-recursion would make more than 256 instances through its cycle or 200,000
-expressions in all, with the chain of calls that made them. (Recursion
-that can't grow, and any number of instances made without recursion, are
-never counted.)
+`impl` of the trait, so the check doesn't follow it (an adapter holding
+other adapters would look endless). What the check doesn't see, growth
+through such a call or through an associated type (chapter 12), is stopped
+as klc makes the instances: an error when a type argument nests 32 deep,
+when a chain of calls goes 128 deep through recursion whose types change
+(Rust's recursion limit), or when such recursion would make more than
+400,000 expressions, with the chain of calls; klc then stops. (Recursion
+whose types can't change, and any number of instances made without
+recursion, are never counted.)
 
 ## Not yet
 

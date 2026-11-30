@@ -463,6 +463,12 @@ d67958e9df71fa82 klausscpu-none tests/run/growth.kl
 44c26176e34d8e00 x86_64-linux tests/run/gtraits_adapter_chain.kl
 319bc5f5c84bb682 klausscpu-linux tests/run/gtraits_adapter_chain.kl
 99ad2ebfd50cc2a2 klausscpu-none tests/run/gtraits_adapter_chain.kl
+8fbd7597167dbf65 x86_64-linux tests/run/gtraits_adapter_chain20.kl
+7d94a0bf9550c1fb klausscpu-linux tests/run/gtraits_adapter_chain20.kl
+cf1450819d8bff91 klausscpu-none tests/run/gtraits_adapter_chain20.kl
+334fac7a42a20961 x86_64-linux tests/run/gtraits_adapter_far.kl
+7d79e834fab3726f klausscpu-linux tests/run/gtraits_adapter_far.kl
+e750c2d699a8a325 klausscpu-none tests/run/gtraits_adapter_far.kl
 08d54b4676fa6bb6 x86_64-linux tests/run/gtraits_basic.kl
 6a6adedd3905ab58 klausscpu-linux tests/run/gtraits_basic.kl
 fcca35df28e3f16c klausscpu-none tests/run/gtraits_basic.kl
@@ -484,6 +490,9 @@ bd5a72ac9f7c2ac9 klausscpu-none tests/run/gtraits_convert_pairs.kl
 e091c1ba3082308f x86_64-linux tests/run/gtraits_every/main.kl
 d921b285804a6fd9 klausscpu-linux tests/run/gtraits_every/main.kl
 ce1fc33e3251b9c0 klausscpu-none tests/run/gtraits_every/main.kl
+8884db3464d8d65c x86_64-linux tests/run/gtraits_index_box.kl
+e8eb6eac45e7c126 klausscpu-linux tests/run/gtraits_index_box.kl
+724af90341b7dbc6 klausscpu-none tests/run/gtraits_index_box.kl
 92e356e96f144265 x86_64-linux tests/run/gtraits_index_nested.kl
 055b6d7741aed2bb klausscpu-linux tests/run/gtraits_index_nested.kl
 16fe87c7167e4c91 klausscpu-none tests/run/gtraits_index_nested.kl
@@ -502,6 +511,9 @@ e1eb63f656af590b klausscpu-none tests/run/gtraits_modules/main.kl
 329297349eaab85a x86_64-linux tests/run/gtraits_ops.kl
 6df0d35d92b382dc klausscpu-linux tests/run/gtraits_ops.kl
 62d1639e2dd044e8 klausscpu-none tests/run/gtraits_ops.kl
+7fdad9d3fcdb28cc x86_64-linux tests/run/gtraits_recursion_finite.kl
+aa03b96845316dd6 klausscpu-linux tests/run/gtraits_recursion_finite.kl
+3f305cee7a2ffa66 klausscpu-none tests/run/gtraits_recursion_finite.kl
 499ca78ea51fe86f x86_64-linux tests/run/gtraits_shadow/main.kl
 719e7a1fca2dec1d klausscpu-linux tests/run/gtraits_shadow/main.kl
 84253696b7ee35ff klausscpu-none tests/run/gtraits_shadow/main.kl
