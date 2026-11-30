@@ -1,0 +1,31 @@
+// Milestone I (plan §28.19; the fifth verification of the core fixes,
+// MAJOR 2; main's syntax): a generic `Drop` that drops a bigger value it
+// makes, whose type is never dropped (`W`: only forgotten) or never used
+// (`V`), makes no instance, so it costs nothing, as on main and in rustc:
+// this compiles with main's output and IR.
+
+struct W<T> { x: [dyn]T, live: bool }
+
+impl<T> Drop for W<T> {
+    fn drop(var self) {
+        let a: W<W<T>> = W { x: [], live: false };
+        print("drop\n");
+    }
+}
+
+struct V<T> { x: [dyn]T, live: bool }
+
+impl<T> Drop for V<T> {
+    fn drop(var self) {
+        let a: V<V<T>> = V { x: [], live: false };
+        print("drop\n");
+    }
+}
+
+fn main() {
+    let w: W<i64> = W { x: [], live: true };
+    forget(w);
+    print(1, "\n");
+}
+
+// out: 1

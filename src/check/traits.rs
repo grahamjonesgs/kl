@@ -1057,11 +1057,11 @@ fn trait_edges_of(d: &crate::types::Defs, t: TraitId, mi: Option<usize>, st: &Ty
         Type::Param(u) => {
             let sp = g.traits.defs[t.0].self_param;
             if provided {
-                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone(), undecided: false, auto: false, wide: false });
+                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone(), undecided: false, auto: false });
             }
             for im in g.traits.impls.iter().filter(|im| im.trait_ == t) {
                 for &q in &im.params {
-                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some(), auto: false, wide: false });
+                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some(), auto: false });
                 }
             }
         }
@@ -1079,7 +1079,7 @@ fn trait_edges_of(d: &crate::types::Defs, t: TraitId, mi: Option<usize>, st: &Ty
                     let mut ps = Vec::new();
                     super::generic::params_of(a, &d, &mut ps);
                     for p in ps {
-                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, auto: false, wide: false });
+                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, auto: false });
                     }
                 }
             }
@@ -1089,7 +1089,7 @@ fn trait_edges_of(d: &crate::types::Defs, t: TraitId, mi: Option<usize>, st: &Ty
                 let mut ps = Vec::new();
                 super::generic::params_of(st, &d, &mut ps);
                 for p in ps {
-                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone(), undecided: false, auto: false, wide: false });
+                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone(), undecided: false, auto: false });
                 }
             }
         }
@@ -1166,8 +1166,8 @@ pub(super) fn operation_edges(g: &Globals, funcs: &[(usize, hir::Func)]) {
 /// The edges of operation `t` (said `w`) on a value of type `ty`, at the
 /// parts the operation's helper visits (mono_traits.rs `need`): a part
 /// with the program's `impl` (a `Drop`'s parts too), and a part that is a
-/// bare parameter (every `impl` of the trait: W's over-wide edges, marked
-/// `wide`; an automatic drop's, `auto`, undecided too).
+/// bare parameter (every `impl` of the trait: W's over-wide edges; for an
+/// automatic drop's, `auto`, undecided).
 fn parts_edges(d: &crate::types::Defs, t: TraitId, w: &str, ty: &Type, span: Span, auto: bool, edges: &mut Vec<crate::names::Edge>) {
     let d = *d;
     if !crate::types::has_param(ty, &d) {
@@ -1184,7 +1184,7 @@ fn parts_edges(d: &crate::types::Defs, t: TraitId, w: &str, ty: &Type, span: Spa
         let at = edges.len();
         match &x {
             Type::Param(_) => {
-                edges.extend(trait_edges_of(&d, t, None, &x, span, w.to_string()).into_iter().map(|e| crate::names::Edge { undecided: auto, wide: true, ..e }));
+                edges.extend(trait_edges_of(&d, t, None, &x, span, w.to_string()).into_iter().map(|e| crate::names::Edge { undecided: auto, ..e }));
                 for e in &mut edges[at..] {
                     e.auto = auto;
                 }
