@@ -1,0 +1,79 @@
+// Milestone I (the core review's NITs 1, 3 and 5): messages. The
+// ambiguity's help writes a `self: Self` method's receiver by value; a
+// generic trait's missing `impl` is named with its arguments; an
+// associated type that differs is shown qualified; an inherent constant
+// is `D.B`, not its key; a refused `impl ops.IndexMut` isn't reported
+// again at a write; a trait's associated constant isn't a constant for a
+// top-level variable or an array length (Rust allows a concrete type's).
+use ops;
+
+#[derive(Copy)]
+struct S { v: i64 }
+
+trait MyAdd {
+    fn add(self: Self, o: Self) -> Self;
+}
+
+impl MyAdd for S {
+    fn add(self: Self, o: S) -> S { S { v: 1000 } }
+}
+
+impl ops.Add for S {
+    type Output = S;
+    fn add(self: Self, o: S) -> S { S { v: self.v + o.v } }
+}
+
+fn f<T>(k: i32, x: T) -> <i32 as ops.Mul<T>>.Output where i32: ops.Mul<T> { k * x }
+
+struct W {}
+
+struct V { v: i64 }
+
+impl ops.Add for V {
+    type Output = i64;
+    fn add(self: Self, o: V) -> i64 { self.v + o.v }
+}
+
+fn g<T: ops.Add<Output = T>>(a: T, b: T) -> T { a + b }
+
+struct M { v: [4]i64 }
+
+impl ops.Index<u8> for M {
+    type Output = i64;
+    fn index(self, i: u8) -> *const i64 { &self.v[i as i64] }
+}
+
+impl ops.IndexMut<i64> for M {
+    fn index_mut(var self, i: i64) -> *i64 { &self.v[i] }
+}
+
+trait K {
+    let A: i64;
+}
+
+impl K for W {
+    let A: i64 = 3;
+}
+
+let G: i64 = W.A * 2;
+
+fn main() {
+    let a = S { v: 1 };
+    print(a.add(S { v: 2 }).v, "\n");
+    print(f(3, W {}), "\n");
+    let x = g(V { v: 1 }, V { v: 2 });
+    var m = M { v: [1, 2, 3, 4] };
+    m[1] = 5;
+    let arr: [W.A]i64 = [1, 2, 3];
+}
+
+// error: gtraits_nits.kl:46:1: error: `impl ops.IndexMut for M` needs M to be `ops.Index<i64>`
+// error: gtraits_nits.kl:58:14: error: a top-level variable's initial value must be a constant (a trait's associated constant isn't one here; an inherent constant, `impl P { let A: i64 = 3; }`, is)
+// error: gtraits_nits.kl:62:13: error: `add` is a method of both `MyAdd` and `ops.Add` for an `S`: say which
+// error: help: write `MyAdd.add(a, S { v: 2 })` or `ops.Add.add(a, S { v: 2 })`
+// error: gtraits_nits.kl:63:11: error: `i32` isn't `ops.Mul<W>`, which `f` needs (its `where`)
+// error: note: an `i32` has no `ops.Mul<W>`
+// error: gtraits_nits.kl:64:13: error: `<V as ops.Add>.Output` is `i64`, but `g` needs `Output = V`
+// error: gtraits_nits.kl:67:15: error: an array length must be a constant (a trait's associated constant isn't one here
+// error: 6 errors found
+// no-error: can't be written through

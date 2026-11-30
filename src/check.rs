@@ -1673,6 +1673,9 @@ pub(crate) fn fold_const<G: ConstEnv + ?Sized>(e: hir::Expr, g: &G) -> Result<hi
         }
         // A `let` constant (evaluated when it was named).
         H::Global(k) => g.constant(k, span),
+        // Milestone I (the core review's NIT 5): not worked out before the
+        // `impl`s' values are checked; Rust allows a concrete type's.
+        H::AssocConst(..) => Err((span, " (a trait's associated constant isn't one here; an inherent constant, `impl P { let A: i64 = 3; }`, is)".into())),
         H::Len(x) => {
             let n = match &x.ty {
                 Type::Array(_, n) => Some(*n),
@@ -2093,7 +2096,7 @@ impl Globals {
                 let first = (0..cycle.len()).min_by_key(|&i| cycle[i]).unwrap_or(0);
                 cycle.rotate_left(first);
                 let k = cycle.first().copied().unwrap_or(k);
-                let names: Vec<String> = cycle.iter().chain([&k]).map(|&x| format!("`{}`", self.globals[x].name)).collect();
+                let names: Vec<String> = cycle.iter().chain([&k]).map(|&x| format!("`{}`", crate::names::shown(&self.globals[x].name))).collect();
                 let chain = if names.len() == 2 {
                     format!("{} uses itself", names[0])
                 } else {
@@ -2104,7 +2107,7 @@ impl Globals {
                     c
                 };
                 diags.push(
-                    Diag::error(self.globals[k].span, format!("the constant `{}` depends on itself: {chain}", self.globals[k].name))
+                    Diag::error(self.globals[k].span, format!("the constant `{}` depends on itself: {chain}", crate::names::shown(&self.globals[k].name)))
                         .note(None, "a constant's value can't depend on itself, directly or through other constants"),
                 );
                 return None;
@@ -3515,7 +3518,7 @@ impl FnChecker<'_> {
     fn holder(&self, e: &hir::Expr) -> Option<(String, Option<Span>)> {
         match &e.kind {
             H::Local(id) => Some((self.locals[*id].name.clone(), Some(self.local_info[*id].span))),
-            H::Global(id) => Some((self.g.globals[*id].name.clone(), Some(self.g.globals[*id].span))),
+            H::Global(id) => Some((crate::names::shown(&self.g.globals[*id].name), Some(self.g.globals[*id].span))),
             H::Field(b, i) => match &b.ty {
                 Type::Struct(sid) => {
                     let def = &self.g.structs[*sid];

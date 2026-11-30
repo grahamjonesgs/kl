@@ -331,8 +331,13 @@ impl FnChecker<'_> {
             (Some(r), Some(a)) if a.starts_with('(') && a.ends_with(')') => {
                 let inner = a[1..a.len() - 1].trim();
                 let mut forms = Vec::new();
-                for n in &names {
-                    let text = if inner.is_empty() { format!("{n}.{}(&{r})", name.name) } else { format!("{n}.{}(&{r}, {inner})", name.name) };
+                for (n, (t, mi)) in names.iter().zip(cands) {
+                    // A `self: Self` method takes the value, not a view of
+                    // it (the core review's NIT 1).
+                    let f = self.g.traits.defs[t.0].methods[*mi].func;
+                    let by_value = self.g.funcs[f].params.first().is_some_and(|p| *p == Type::Param(self.g.traits.defs[t.0].self_param));
+                    let r = if by_value { r.clone() } else { format!("&{r}") };
+                    let text = if inner.is_empty() { format!("{n}.{}({r})", name.name) } else { format!("{n}.{}({r}, {inner})", name.name) };
                     forms.push(format!("`{text}`"));
                     d = d.fix(format!("write `{text}`"), vec![(Span { lo: recv.unwrap().lo, hi: span.hi }, text)]);
                 }

@@ -1484,7 +1484,7 @@ impl<'a> Builder<'a> {
         let bad = match &p {
             Place::Path(path) => match path.root {
                 Root::Global(g) => Some((
-                    format!("cannot move this {what} out of the top-level variable `{}`", self.prog.globals[g].name),
+                    format!("cannot move this {what} out of the top-level variable `{}`", crate::names::shown(&self.prog.globals[g].name)),
                     "moves of a top-level variable can't be followed from function to function: `take(&x)` moves the value out and leaves the empty value (null, `[]`) behind, and `clone(x)` copies it".to_string(),
                 )),
                 _ if path.proj.contains(&Proj::Index) || through_index(e) => Some((

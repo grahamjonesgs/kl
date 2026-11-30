@@ -507,7 +507,7 @@ impl<'a> Loans<'a> {
                 continue;
             }
             let Root::Global(g) = ln.path.root else { continue };
-            let gname = &self.prog.globals[g].name;
+            let gname = &crate::names::shown(&self.prog.globals[g].name);
             let callee = if name.starts_with("the ") { name.to_string() } else { format!("`{name}`") };
             // An automatic drop running a user `Drop` (milestone A, B1).
             let head = match name.strip_prefix(crate::borrow::DROP_CALL) {
@@ -554,7 +554,7 @@ impl<'a> Loans<'a> {
                 Root::Local(id) if self.f.locals[id].param => (format!("`{}`, a parameter passed by value (the function's own copy)", self.f.locals[id].name), true),
                 Root::Local(id) => (format!("`{}`, a local variable", self.f.locals[id].name), true),
                 Root::Temp(_) => ("a temporary value".to_string(), true),
-                Root::Global(g) => (format!("the top-level variable `{}`", self.prog.globals[g].name), false),
+                Root::Global(g) => (format!("the top-level variable `{}`", crate::names::shown(&self.prog.globals[g].name)), false),
                 Root::Param(id) => (format!("what `{}` views", self.f.locals[id].name), false),
             };
             let msg = if gone {

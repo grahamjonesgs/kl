@@ -200,7 +200,7 @@ impl<'a> StaticStrs<'a> {
                 _ => "this field".into(),
             },
             H::Index(..) => "an element".into(),
-            H::Global(g) => format!("the top-level variable `{}`", self.prog.globals[*g].name),
+            H::Global(g) => format!("the top-level variable `{}`", crate::names::shown(&self.prog.globals[*g].name)),
             _ => "what the pointer points to".into(),
         }
     }

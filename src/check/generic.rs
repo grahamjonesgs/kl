@@ -542,7 +542,7 @@ impl FnChecker<'_> {
                         let it = self.g.inst_text(&inst, &qt);
                         let qn = self.g.params[q].name.clone();
                         let mut d = Diag::error(span, format!("`{qn}` is `{shown}` here, which isn't `{it}`, which `{name}` needs (its `where`)"));
-                        let text = self.why_text(&w, &qt, inst.trait_);
+                        let text = self.why_inst_text(&w, &qt, &inst);
                         if !text.is_empty() {
                             d = d.note(None, text);
                         }
@@ -562,7 +562,7 @@ impl FnChecker<'_> {
                     let shown = self.show(&ty).to_string();
                     let it = self.g.inst_text(&inst, &ty);
                     let mut d = Diag::error(span, format!("`{shown}` isn't `{it}`, which `{name}` needs (its `where`)"));
-                    let text = self.why_text(&w, &ty, inst.trait_);
+                    let text = self.why_inst_text(&w, &ty, &inst);
                     if !text.is_empty() {
                         d = d.note(None, text);
                     }
@@ -609,7 +609,12 @@ impl FnChecker<'_> {
                     self.diags.push(d.note(Some(self.g.params[p].decl), "the bound is here"));
                     return false;
                 }
-                Why::Binding(n, got, want) => Diag::error(span, format!("`{shown}.{n}` is `{}`, but `{who}` needs `{n} = {}`", self.show(got), self.show(want))),
+                // Qualified, as a type may have several `Output`s (the
+                // core review's NIT 3).
+                Why::Binding(n, got, want) => {
+                    let bare = self.g.inst_text(&crate::types::TraitInst { bindings: Vec::new(), ..inst.clone() }, t);
+                    Diag::error(span, format!("`<{shown} as {bare}>.{n}` is `{}`, but `{who}` needs `{n} = {}`", self.show(got), self.show(want)))
+                }
                 _ => Diag::error(span, format!("`{shown}` isn't `{it}`, which `{who}` needs of `{pn}`")),
             };
             // `x.into()` to a type that doesn't convert from `x`'s (plan
@@ -651,7 +656,7 @@ impl FnChecker<'_> {
                 }
                 Why::Binding(..) => d,
                 w => {
-                    let text = self.why_text(w, t, inst.trait_);
+                    let text = self.why_inst_text(w, t, &inst);
                     if text.is_empty() { d } else { d.note(None, text) }
                 }
             };
@@ -706,6 +711,16 @@ impl FnChecker<'_> {
             return false;
         }
         true
+    }
+
+    /// `why_text` for a trait instance: a generic trait's (or one of I's)
+    /// missing `impl` named with its arguments ("an `i32` has no
+    /// `ops.Mul<W>`": it may have others, the core review's NIT 3).
+    pub(super) fn why_inst_text(&self, w: &Why, t: &Type, inst: &crate::types::TraitInst) -> String {
+        if matches!(w, Why::NoImpl) && (self.g.traits.defs[inst.trait_.0].generic() || self.g.traits.lang.is_lang(inst.trait_)) {
+            return format!("{} has no `{}`", crate::names::a_code(&self.show(t).to_string()), self.g.inst_text(inst, t));
+        }
+        self.why_text(w, t, inst.trait_)
     }
 
     /// Why type `t` lacks bound `b`, in words (plan §23.8).

@@ -428,6 +428,12 @@ impl FnChecker<'_> {
         let (st, it) = (targs[0].clone(), targs[1].clone());
         let span = call.span;
         if crate::gtraits::satisfies_inst(&st, &TraitInst { trait_: ixm, args: vec![it.clone()], bindings: Vec::new() }, &self.g.defs(), os).is_err() {
+            // An `impl ops.IndexMut` for the type that was refused (its
+            // `Index` missing): reported there (the core review's NIT 3).
+            let d = self.g.defs();
+            if self.diags.has_errors() && crate::types::head_of(&st, &d).is_some_and(|h| !crate::gtraits::impls_of(ixm, h, &d).is_empty()) {
+                return err_expr(p.span);
+            }
             let shown = self.show(&st).to_string();
             self.diags.push(Diag::error(span, format!("{} can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut`", crate::names::a_code(&shown))).help(format!("implement `ops.IndexMut<{}>` for it", self.show(&it))));
             // (Not reported again as a read-only place.)
