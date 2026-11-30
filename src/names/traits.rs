@@ -329,6 +329,7 @@ pub(super) fn trait_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDec
         recv: md.recv.map(|(r, _)| r),
         wheres: Vec::new(),
         local_bounds: Vec::new(),
+        local_assumptions: Vec::new(),
     });
 }
 
@@ -375,6 +376,7 @@ pub(super) fn impl_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDecl
         recv: md.recv.map(|(r, _)| r),
         wheres: Vec::new(),
         local_bounds: Vec::new(),
+        local_assumptions: Vec::new(),
     });
 }
 
@@ -1717,7 +1719,7 @@ impl Globals {
     /// The projection parameters of `p` (milestone I): one per (bound
     /// instance, associated type) without a binding, bounded by the
     /// associated type's declared bounds; their own, `depth` levels deep.
-    fn make_projs(&mut self, p: ParamId, depth: usize) {
+    pub(in crate::names) fn make_projs(&mut self, p: ParamId, depth: usize) {
         if depth > 3 {
             return;
         }
@@ -1942,7 +1944,7 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
             let self_ty = g.traits.impls[idx].ty.clone();
             let mut assumed = Vec::new();
             for w in &i.wheres {
-                where_pred(g, w, &scope, Some(&self_ty), &mut assumed, None, false, diags);
+                where_pred(g, w, &scope, Some(&self_ty), &mut assumed, None, false, None, diags);
             }
             g.traits.impls[idx].wheres = assumed;
         }
@@ -1972,13 +1974,15 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
             let shared = scope[..g.funcs[id].impl_generics].to_vec();
             let impl_method = matches!(g.funcs[id].trait_fn, Some(TraitFn::Impl(..)));
             let mut local = Vec::new();
+            let mut local_assume = Vec::new();
             for w in preds {
                 let k = assumed.len();
-                where_pred(g, w, &scope, self_ty.as_ref(), &mut assumed, Some((&shared, &mut local)), impl_method, diags);
+                where_pred(g, w, &scope, self_ty.as_ref(), &mut assumed, Some((&shared, &mut local)), impl_method, Some(&mut local_assume), diags);
                 spans.push((id, k..assumed.len(), w.span));
             }
             g.funcs[id].wheres = assumed;
             g.funcs[id].local_bounds = local;
+            g.funcs[id].local_assumptions = local_assume;
         }
     }
     // The `impl`s' functions have their `impl`'s assumptions too.
@@ -2018,12 +2022,23 @@ pub fn impl_method_wheres(g: &Globals, diags: &mut Diags) {
         let mut map: Vec<(ParamId, Type)> = vec![(td.self_param, im.ty.clone())];
         map.extend(td.params.iter().copied().zip(im.trait_args.iter().cloned()));
         map.extend(theirs.iter().zip(mine).map(|(a, b)| (*a, Type::Param(*b))));
-        let wanted: Vec<(Type, TraitInst)> = decl.wheres.iter().map(|(t, inst)| (crate::types::subst(t, &map, d), inst.subst(&map, d))).collect();
+        // The trait method's predicates with what they imply, through
+        // supertraits (`Ord` gives `PartialOrd` and `Eq`, `Copy` gives
+        // `Clone`: the verification's MAJOR 4).
+        let mut wanted: Vec<(Type, TraitInst)> = Vec::new();
+        for (t, inst) in &decl.wheres {
+            let (t, inst) = (crate::types::subst(t, &map, d), inst.subst(&map, d));
+            for x in g.close_insts(std::slice::from_ref(&inst), &t).0 {
+                wanted.push((t.clone(), x));
+            }
+            wanted.push((t, inst));
+        }
+        let implied = |t: &Type, x: &TraitInst| wanted.iter().any(|(wt, wi)| wt == t && (wi == x || (wi.same_trait(x) && x.bindings.iter().all(|b| wi.bindings.contains(b)))));
         // (The `impl`'s own `where` comes first in the method's.)
         let own = im.wheres.len();
         for k in range.clone() {
             let Some((ty, inst)) = f.wheres.get(own + k) else { continue };
-            if ty.contains_error() || wanted.iter().any(|(t, x)| t == ty && x == inst) || crate::gtraits::satisfies_inst(ty, inst, &d, false).is_ok() {
+            if ty.contains_error() || implied(ty, inst) || crate::gtraits::satisfies_inst(ty, inst, &d, false).is_ok() {
                 continue;
             }
             let tname = g.trait_name(im.trait_);
@@ -2033,7 +2048,7 @@ pub fn impl_method_wheres(g: &Globals, diags: &mut Diags) {
             let mut dg = Diag::error(*span, format!("`{mname}` requires `{shown}: {it}`, which `{tname}.{mname}` doesn't"))
                 .note(Some(decl.span), "the trait's method is declared here")
                 .note(None, "a call is checked against the trait's method, so an `impl`'s method can't require more of its types than that (Rust's E0276)")
-                .help(format!("remove it from the `where`, or put `{shown}: {it}` on the `impl` (`impl<...> {tname} for ... where {shown}: {it}`), which then is for the types that have it"));
+                .help(format!("remove it from the `where`, put it on the trait's method (`{tname}.{mname}`'s `where`, for every `impl`), or put `{shown}: {it}` on the `impl` (`impl<...> {tname} for ... where {shown}: {it}`), which then is for the types that have it"));
             // The fix: the whole `where` when this is its one predicate,
             // else the predicate and its comma.
             let before = g.text_before(span.lo);
@@ -2068,7 +2083,10 @@ pub fn impl_method_wheres(g: &Globals, diags: &mut Diags) {
 /// its body alone (milestone I-b: `where Self.Item: Ord` on `max` doesn't
 /// make `next` need `Ord`).
 #[allow(clippy::type_complexity)]
-fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: Option<&Type>, assumed: &mut Vec<(Type, TraitInst)>, shared: Option<(&[ParamId], &mut Vec<(ParamId, TraitInst)>)>, impl_method: bool, diags: &mut Diags) {
+fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: Option<&Type>, assumed: &mut Vec<(Type, TraitInst)>, shared: Option<(&[ParamId], &mut Vec<(ParamId, TraitInst)>)>, impl_method: bool, local_assume: Option<&mut Vec<(Type, TraitInst)>>, diags: &mut Diags) {
+    // (The parameters shared with the trait or `impl`, for an assumption
+    // that must stay the method's: the verification's MAJOR 5.)
+    let shared_ps: Vec<ParamId> = shared.as_ref().map(|(sh, _)| sh.to_vec()).unwrap_or_default();
     let sc = Scope { params: scope, self_ty, behind_ptr: false };
     let ty = g.resolve_in(&w.ty, sc, diags);
     if ty.contains_error() {
@@ -2096,9 +2114,23 @@ fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: O
                 && let ParamOf::Projection(root) = g.params[*p].of
                 && sh.contains(&root) =>
         {
+            let p = *p;
             for i in insts {
                 assumed.push((ty.clone(), i.clone()));
-                local.push((*p, i));
+                local.push((p, i.clone()));
+                // The projections it gives (`Self.A.Item` of `where Self.A:
+                // It`), made now as `bound_param` makes a bound's; reached
+                // only where the bound is in force (the verification's
+                // MAJOR 2).
+                let saved = g.params[p].clone();
+                let mut all = g.params[p].insts.clone();
+                all.push(i);
+                let (closed, _) = g.close_insts(&all, &Type::Param(p));
+                g.params[p].insts = closed;
+                g.make_projs(p, 1);
+                let made = g.params.len();
+                g.params[p] = saved;
+                let _ = made;
             }
         }
         Type::Param(p) => {
@@ -2130,9 +2162,26 @@ fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: O
             );
         }
         _ => {
+            // On a type holding a parameter the method shares with its trait
+            // or `impl` (`where Bx<I.Item>: Weigh`), the assumption is the
+            // method's own, in force only while it is checked (the
+            // verification's MAJOR 5: it held in every sibling, and the
+            // E0276 test proved an override's from it); else every use of
+            // the item's own parameters may see it.
+            let d0 = g.defs();
+            let holds_shared = |t: &Type| {
+                let mut ps = Vec::new();
+                crate::types::params_in(t, &d0, &mut ps);
+                ps.iter().any(|p| shared_ps.contains(p) || matches!(d0.params[*p].of, ParamOf::Projection(r) if shared_ps.contains(&r)))
+            };
+            let own = !shared_ps.is_empty() && (holds_shared(&ty) || insts.iter().any(|i| i.args.iter().any(&holds_shared)));
+            let mut local_assume = local_assume;
             for i in insts {
                 let bare = TraitInst { bindings: Vec::new(), ..i.clone() };
-                g.traits.assumptions.push((ty.clone(), bare.clone()));
+                match (&mut local_assume, own) {
+                    (Some(la), true) => la.push((ty.clone(), bare.clone())),
+                    _ => g.traits.assumptions.push((ty.clone(), bare.clone())),
+                }
                 assumed.push((ty.clone(), i.clone()));
                 // Its projections (`<i32 as ops.Mul<T>>.Output`).
                 let Some(td) = g.traits.defs.get(i.trait_.0) else { continue };
@@ -2506,21 +2555,40 @@ impl Globals {
         out
     }
 
+    /// Every method's own `where` bounds on shared projections, for the
+    /// messages (`types::own_where_note`).
+    pub fn own_wheres(&self) -> Vec<(ParamId, String)> {
+        let mut out = Vec::new();
+        for f in &self.funcs {
+            for (p, i) in &f.local_bounds {
+                let text = format!("`{}`'s `where {}: {}`", crate::names::shown_msg(&f.key), self.params[*p].name, self.inst_text(i, &Type::Param(*p)));
+                out.push((*p, text));
+            }
+        }
+        out
+    }
+
     /// Put function `id`'s local bounds on their parameters for its
     /// body's check; the parameters as they were, for `pop_local_bounds`.
-    pub fn push_local_bounds(&mut self, id: usize) -> Vec<(ParamId, crate::types::ParamDef)> {
+    pub fn push_local_bounds(&mut self, id: usize) -> (Vec<(ParamId, crate::types::ParamDef)>, usize) {
         let mut saved = Vec::new();
         for (p, pd) in self.local_param_defs(id) {
             saved.push((p, std::mem::replace(&mut self.params[p], pd)));
         }
-        saved
+        // Its own assumptions on types holding a shared parameter (the
+        // verification's MAJOR 5), after the global ones.
+        let n = self.traits.assumptions.len();
+        self.traits.assumptions.extend(self.funcs[id].local_assumptions.clone());
+        (saved, n)
     }
 
-    /// The parameters as `push_local_bounds` found them.
-    pub fn pop_local_bounds(&mut self, saved: Vec<(ParamId, crate::types::ParamDef)>) {
+    /// The parameters and assumptions as `push_local_bounds` found them.
+    pub fn pop_local_bounds(&mut self, saved: (Vec<(ParamId, crate::types::ParamDef)>, usize)) {
+        let (saved, n) = saved;
         for (p, d) in saved.into_iter().rev() {
             self.params[p] = d;
         }
+        self.traits.assumptions.truncate(n);
     }
 
     /// After function `id`'s body is checked: a parameter of its own for
@@ -2530,11 +2598,31 @@ impl Globals {
     /// that ownership, moves, drops and loans see the bounds as the check
     /// did (the core review's MAJOR 1).
     pub fn local_param_copies(&mut self, id: usize) -> Vec<(ParamId, Type)> {
-        let mut map = Vec::new();
+        let mut map: Vec<(ParamId, Type)> = Vec::new();
         for (p, pd) in self.local_param_defs(id) {
             let q = self.params.len();
             self.params.push(pd);
             map.push((p, Type::Param(q)));
+        }
+        // And the projections of those (`Self.A.Item` of `where Self.A:
+        // It`), owned by the copies, to any depth (the verification's
+        // MAJOR 2): an instance resolves them through the copy.
+        let mut k = 0;
+        while k < map.len() {
+            let (p, copy) = map[k].clone();
+            let n = self.params.len();
+            for r in 0..n {
+                let Some((owner, inst, a)) = self.params[r].proj.clone() else { continue };
+                if owner != Type::Param(p) || map.iter().any(|(x, _)| *x == r) {
+                    continue;
+                }
+                let mut pd = self.params[r].clone();
+                pd.proj = Some((copy.clone(), inst, a));
+                let q = self.params.len();
+                self.params.push(pd);
+                map.push((r, Type::Param(q)));
+            }
+            k += 1;
         }
         map
     }

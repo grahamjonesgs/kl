@@ -65,6 +65,10 @@ pub struct Program {
     /// or a projection edge in it); mono.rs's budget counts the instances
     /// recursion through such a cycle makes.
     pub may_grow: Vec<Option<usize>>,
+    /// The methods' own `where` bounds on shared projections (milestone
+    /// I-b): (parameter, "`Tr.twice`'s `where Self.A: Copy`"), for the
+    /// messages (`types::own_where_note`).
+    pub own_wheres: Vec<(crate::types::ParamId, String)>,
 }
 
 /// A `test fn` (milestone P).
@@ -1093,4 +1097,13 @@ pub fn retype(f: &mut Func, map: &[(crate::types::ParamId, Type)], d: &Defs) {
             _ => {}
         }
     });
+}
+
+/// How many of function `f`'s locals and expressions have a type holding
+/// `Type::Error` (milestone I-b: `retype` must make none, the
+/// verification's MAJOR 2).
+pub fn error_types(f: &Func) -> usize {
+    let mut n = f.locals.iter().filter(|l| l.ty.contains_error()).count();
+    crate::own::walk_block(&f.body, &mut |e| n += usize::from(e.ty.contains_error()), &mut |_| {});
+    n
 }

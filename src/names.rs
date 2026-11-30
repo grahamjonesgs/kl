@@ -98,6 +98,10 @@ pub struct FnSig {
     /// or `impl` share that parameter, so the bound holds in its body only
     /// (check.rs adds it there) and is checked at its calls (`wheres`).
     pub local_bounds: Vec<(ParamId, crate::types::TraitInst)>,
+    /// Its own `where` assumptions on types holding such a shared
+    /// parameter (`where Bx<I.Item>: Weigh`, the verification's MAJOR 5):
+    /// in force only while it is resolved and checked.
+    pub local_assumptions: Vec<(Type, crate::types::TraitInst)>,
     /// A trait function's receiver (milestone W).
     pub recv: Option<ast::Recv>,
 }
@@ -1424,6 +1428,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 recv: None,
                 wheres: Vec::new(),
                 local_bounds: Vec::new(),
+                local_assumptions: Vec::new(),
             });
         }
     }
@@ -1714,12 +1719,17 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             if !f.generics.is_empty() {
                 generic_fn_refusals(f, diags);
             }
+            // (Its own `where` on a shared projection in force: the
+            // signature may name what it gives, `Option<Self.A.Item>`, the
+            // verification's MAJOR 2.)
+            let saved = g.push_local_bounds(id);
             let params: Vec<Type> = f.params.iter().map(|p| g.resolve_in(&p.ty, sc, diags)).collect();
             let params: Vec<Type> = f.params.iter().zip(params).map(|(p, t)| if g.valueless(&t, p.ty.span, &format!("the parameter `{}`", p.name.name), diags) { t } else { Type::Error }).collect();
             let ret = match &f.ret {
                 Some(t) => g.resolve_in(t, sc, diags),
                 None => Type::Unit,
             };
+            g.pop_local_bounds(saved);
             // klc's libraries may return a read-only view of memory that
             // lives as long as the program, made in `unsafe` code, from a
             // function with no view parameter (milestone S: `os.args()`).
@@ -2461,6 +2471,7 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         recv: md.recv.map(|(r, _)| r),
         wheres: Vec::new(),
         local_bounds: Vec::new(),
+        local_assumptions: Vec::new(),
     });
 }
 

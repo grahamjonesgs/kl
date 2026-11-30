@@ -1053,7 +1053,11 @@ impl FnChecker<'_> {
         let n = self.g.funcs[fid].generics.len();
         let mut known = vec![None; n];
         known[0] = st;
+        // (No `.<...>` can be written on a trait's method taken as a value:
+        // the help says what can, the verification's NIT 1.)
+        self.trait_fn_as_value = true;
         let v = self.generic_fn_value_known(fid, known, expected, span);
+        self.trait_fn_as_value = false;
         if let H::FuncRef(_, ts) = &v.kind
             && let Some(s) = ts.first()
         {

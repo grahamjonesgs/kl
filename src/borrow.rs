@@ -3140,15 +3140,19 @@ impl<'a> Moves<'a> {
             let n = &pd.name;
             let edit = if pd.written.is_empty() { format!(": {}", b.name()) } else { format!(" + {}", b.name()) };
             let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
-            out.push(
-                d.note(Some(pd.span), format!("`{n}` isn't `Copy`, so {} may own memory (a String, a `[dyn]` array), and using it moves it", crate::names::a_code(n)))
-                    .help(if pd.bounds.has(crate::types::Bound::Clone) {
-                        format!("require `{n}: Copy`, or copy it with `clone({qn})`")
-                    } else {
-                        format!("require `{n}: Copy`, or copy it with `clone({qn})` (with `{n}: Clone`)")
-                    })
-                    .fix(format!("add the bound `{n}: Copy`"), vec![(at, edit)]),
-            );
+            let mut d = d.note(Some(pd.span), format!("`{n}` isn't `Copy`, so {} may own memory (a String, a `[dyn]` array), and using it moves it", crate::names::a_code(n)));
+            // (Another method's own `where` on it: milestone I-b, the
+            // verification's MAJOR 1.)
+            if let Some(note) = crate::types::own_where_note(p, &self.prog.defs(), &self.prog.own_wheres) {
+                d = d.note(None, note);
+            }
+            let d = d.help(if pd.bounds.has(crate::types::Bound::Clone) {
+                format!("require `{n}: Copy`, or copy it with `clone({qn})`")
+            } else {
+                format!("require `{n}: Copy`, or copy it with `clone({qn})` (with `{n}: Clone`)")
+            });
+            // (A projection's bound goes in a `where`, not at its owner.)
+            out.push(if pd.proj.is_some() { d } else { d.fix(format!("add the bound `{n}: Copy`"), vec![(at, edit)]) });
             return;
         }
         let help = if freed {

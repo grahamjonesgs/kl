@@ -58,4 +58,4 @@ fn main() {}
 // error: a call is checked against the trait's method, so an `impl`'s method can't require more of its types than that (Rust's E0276)
 // error: `last` requires `I.Item: Ord`, which `Iterator.last` doesn't
 // error: `go` requires `I.A: Weigh`, which `Tr.go` doesn't
-// error: remove it from the `where`, or put `I.A: Weigh` on the `impl`
+// error: remove it from the `where`, put it on the trait's method (`Tr.go`'s `where`, for every `impl`), or put `I.A: Weigh` on the `impl`

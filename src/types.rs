@@ -2545,3 +2545,29 @@ pub fn enum_inst_fields(tmpl: EnumId, args: &[Type], d: Defs) -> Vec<Vec<Type>> 
     let map: Vec<(ParamId, Type)> = d.enums[tmpl].params.iter().copied().zip(args.iter().cloned()).collect();
     d.enums[tmpl].variants.iter().map(|v| v.fields.iter().map(|f| subst(f, &map, d)).collect()).collect()
 }
+
+/// The note for a projection `p` that another method's own `where` bounds
+/// (milestone I-b, IB13 and the verification's MAJOR 1): `wheres` are the
+/// methods' own bounds, each (parameter, "`Tr.twice`'s `where Self.A:
+/// Copy`"). Such a `where` binds only its method, as in Rust; I-a let every
+/// method of the trait or `impl` rely on it.
+pub fn own_where_note(p: ParamId, d: &Defs, wheres: &[(ParamId, String)]) -> Option<String> {
+    let pd = d.params.get(p)?;
+    pd.proj.as_ref()?;
+    let mut found: Vec<&str> = wheres.iter().filter(|(q, _)| *q == p).map(|(_, s)| s.as_str()).collect();
+    found.dedup();
+    let first = match found.len() {
+        0 => return None,
+        1 => format!("{} is that method's own", found[0]),
+        n => format!("{} and {} are those methods' own", found[..n - 1].join(", "), found[n - 1]),
+    };
+    let root = match pd.of {
+        ParamOf::Projection(r) => r,
+        _ => p,
+    };
+    let whole = match d.params.get(root).map(|r| &r.of) {
+        Some(ParamOf::Trait(_)) => format!("for every method of the trait, bound the associated type where the trait declares it (`type {}: ...;`)", pd.name.rsplit('.').next().unwrap_or("A")),
+        _ => format!("for every method of the `impl`, put it on the `impl` (`impl<...> ... where {}: ...`)", pd.name),
+    };
+    Some(format!("{first}, as in Rust (Kl before I-b let every method rely on them): write the `where` on this method too, or, {whole}"))
+}

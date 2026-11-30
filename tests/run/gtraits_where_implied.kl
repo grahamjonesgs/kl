@@ -1,0 +1,139 @@
+// Milestone I-b (the verification's MAJOR 4 and MAJOR 3): an `impl`'s
+// method may ask what its trait method's `where` implies through
+// supertraits (`Ord` gives `PartialOrd` and `Eq`, `Copy` gives `Clone`, a
+// program's `Der: Base` gives `Base`); and the I-a programs IB31 refuses,
+// written as Rust wants them, with the bound on the trait's method or on
+// the `impl`, print what I-a printed. The output is Rust's for the same
+// program.
+
+trait Base {
+    fn b(self: Self) -> i64;
+}
+
+trait Der: Base {
+    fn d(self: Self) -> i64;
+}
+
+impl Base for i64 {
+    fn b(self: Self) -> i64 {
+        self + 1
+    }
+}
+
+impl Der for i64 {
+    fn d(self: Self) -> i64 {
+        self + 2
+    }
+}
+
+trait Src {
+    type A;
+    fn get(self: Self) -> Self.A;
+}
+
+struct T {}
+
+impl Src for T {
+    type A = i64;
+    fn get(self: Self) -> i64 {
+        21
+    }
+}
+
+trait Tr {
+    type A;
+    fn big(self: Self, o: Self.A) -> bool
+    where
+        Self.A: Ord;
+    fn same(self: Self, o: Self.A) -> bool
+    where
+        Self.A: Ord;
+    fn dup(self: Self) -> Self.A
+    where
+        Self.A: Copy;
+    fn up(self: Self) -> i64
+    where
+        Self.A: Der;
+}
+
+struct W<I> { i: I }
+
+impl<I: Src> Tr for W<I> {
+    type A = I.A;
+    fn big(self: Self, o: I.A) -> bool
+    where
+        I.A: PartialOrd,
+    {
+        self.i.get() > o
+    }
+    fn same(self: Self, o: I.A) -> bool
+    where
+        I.A: Eq,
+    {
+        self.i.get() == o
+    }
+    fn dup(self: Self) -> I.A
+    where
+        I.A: Clone,
+    {
+        let a = self.i.get();
+        a.clone()
+    }
+    fn up(self: Self) -> i64
+    where
+        I.A: Base,
+    {
+        self.i.get().b()
+    }
+}
+
+// I-a's M3 programs as Rust has them: the bound on the trait's method, or
+// on the `impl`.
+trait Go {
+    fn go(self: Self) -> i64;
+}
+
+trait GoCopy {
+    type A;
+    fn go(self: Self) -> i64
+    where
+        Self.A: Copy;
+}
+
+struct V<I> { i: I }
+
+impl<I: Src> GoCopy for V<I> {
+    type A = I.A;
+    fn go(self: Self) -> i64
+    where
+        I.A: Copy,
+    {
+        let a = self.i.get();
+        let b = a;
+        2
+    }
+}
+
+struct U<I> { i: I }
+
+impl<I> Go for U<I>
+where
+    I: Src,
+    I.A: Base,
+{
+    fn go(self: Self) -> i64 {
+        self.i.get().b() * 2
+    }
+}
+
+fn twice<X: Go>(x: X) -> i64 {
+    x.go()
+}
+
+fn main() {
+    print(W { i: T {} }.big(3), W { i: T {} }.same(21), " ", W { i: T {} }.dup(), " ", W { i: T {} }.up(), "\n");
+    print(V { i: T {} }.go(), " ", twice(U { i: T {} }), "\n");
+}
+
+// out: truetrue 21 22
+// out: 2 44

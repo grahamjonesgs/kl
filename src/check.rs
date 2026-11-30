@@ -102,6 +102,7 @@ impl<'a> FnChecker<'a> {
             tparams: Vec::new(),
             trait_hint: None,
             method_own: None,
+            trait_fn_as_value: false,
             lazy_hint: None,
             self_ty: None,
         }
@@ -177,8 +178,15 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             // (And for every later pass: the body's own copies of those
             // parameters, the core review's MAJOR 1.)
             if !g.funcs[id].local_bounds.is_empty() {
+                let before = hir::error_types(&hf);
                 let map = g.local_param_copies(id);
                 hir::retype(&mut hf, &map, &g.defs());
+                // (A type the copies can't give is klc's error, reported
+                // rather than left for lowering: the verification's MAJOR
+                // 2.)
+                if hir::error_types(&hf) > before {
+                    diags.push(Diag::error(f.name.span, format!("klc bug: a type in `{}` can't be worked out with its own `where`", crate::names::shown_msg(&g.funcs[id].key))));
+                }
             }
             hf.tparams = g.funcs[id].generics.clone();
             hf.impl_tparams = g.funcs[id].impl_generics;
@@ -352,7 +360,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         })
         .collect();
     let drop_hidden: Vec<(u32, bool)> = (0..g.mods.list.len()).map(|m| (g.mods.list[m].base, g.mods.hides_prelude(m, "drop"))).collect();
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow };
+    let own_wheres = g.own_wheres();
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres };
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
@@ -1088,6 +1097,9 @@ struct FnChecker<'a> {
     /// parameters its receiver gives (`Self`, the trait's), so that the
     /// help for `.<...>` names only its own (milestone I-b).
     method_own: Option<usize>,
+    /// While a trait's method taken as a value is inferred (no `.<...>`
+    /// can be written there: the verification's NIT 1).
+    trait_fn_as_value: bool,
     /// `trait_hint`'s trait when `Self` isn't known yet (`Trait.f(x)`).
     lazy_hint: Option<generic::LazyHint>,
     self_ty: Option<Type>,
