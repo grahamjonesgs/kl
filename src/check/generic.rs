@@ -536,10 +536,19 @@ impl FnChecker<'_> {
         // Ord`), on what they are at this call.
         if ok {
             let os = self.g.os_module().is_some();
-            for q in 0..self.g.params.len() {
+            let qs: Vec<ParamId> = {
+                let mut ix = self.g.proj_roots.borrow_mut();
+                for q in ix.0..self.g.params.len() {
+                    if let ParamOf::Projection(root) = self.g.params[q].of {
+                        ix.1.entry(root).or_default().push(q);
+                    }
+                }
+                ix.0 = self.g.params.len();
+                gens.iter().flat_map(|r| ix.1.get(r).cloned().unwrap_or_default()).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+            };
+            for q in qs {
                 let pd = &self.g.params[q];
-                let ParamOf::Projection(root) = pd.of else { continue };
-                if !gens.contains(&root) || pd.written_insts.is_empty() {
+                if pd.written_insts.is_empty() {
                     continue;
                 }
                 let qt = crate::types::subst(&Type::Param(q), &map, self.g.defs());
@@ -932,7 +941,7 @@ impl FnChecker<'_> {
             let mut ps = Vec::new();
             params_of(a, &d, &mut ps);
             for p in ps {
-                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, auto: false, wide: false });
+                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, auto: false });
             }
         }
     }
@@ -1196,50 +1205,15 @@ fn may_grow_of<'e>(params: &[crate::types::ParamDef], d: &crate::types::Defs, ed
     (0..n).map(|p| grows_c[pc[p]].then_some(pc[p])).collect()
 }
 
-/// The expansive-cycle test's second part (milestone I, the fourth
-/// verification's MAJOR 1), after the drop plans: the automatic drops'
-/// edges (`traits::auto_drop_edges`, what each body really drops). A
-/// growing one from a type with a head (a `Drop` making a bigger value it
-/// drops) is reported as main's test reports a cycle, following the
-/// decided edges but W's over-wide ones, and not where an explicit
-/// operation's identical edge is. Gives `may_grow` again, with them.
-pub(crate) fn expansion_auto(prog: &hir::Program, edges: &[crate::names::Edge], auto: &[crate::names::Edge], diags: &mut Diags) -> Vec<Option<usize>> {
-    use std::collections::HashMap;
+/// The automatic drops' part in the expansive-cycle test (milestone I,
+/// the fourth and fifth verifications), after the drop plans: their edges
+/// (`traits::auto_drop_edges`, what each body really drops) refuse
+/// nothing; they take part only in `may_grow`, the cycles whose instances
+/// the recursion budget counts. A growing `Drop` that is reached is then
+/// stopped by the budget (main hangs on it); one never reached costs
+/// nothing, as on main. (An explicit `drop(x)` keeps main's D11.)
+pub(crate) fn expansion_auto(prog: &hir::Program, edges: &[crate::names::Edge], auto: &[crate::names::Edge]) -> Vec<Option<usize>> {
     let d = prog.defs();
-    let mut from: HashMap<ParamId, Vec<&crate::names::Edge>> = HashMap::new();
-    for e in edges.iter().chain(auto).filter(|e| !e.undecided && !e.wide) {
-        from.entry(e.from).or_default().push(e);
-    }
-    let reaches = |a: ParamId, b: ParamId| {
-        let mut stack = vec![a];
-        let mut seen = std::collections::HashSet::from([a]);
-        while let Some(x) = stack.pop() {
-            if x == b {
-                return true;
-            }
-            for e in from.get(&x).map_or(&[][..], Vec::as_slice) {
-                if seen.insert(e.to) {
-                    stack.push(e.to);
-                }
-            }
-        }
-        false
-    };
-    let mut reported: Vec<(ParamId, ParamId, &Type)> = Vec::new();
-    for e in auto {
-        if !e.growing || e.undecided || reported.contains(&(e.from, e.to, &e.arg)) || edges.iter().any(|x| x.from == e.from && x.to == e.to && x.arg == e.arg) || !reaches(e.to, e.from) {
-            continue;
-        }
-        reported.push((e.from, e.to, &e.arg));
-        let q = &prog.params[e.to].name;
-        let arg = crate::types::type_name(&e.arg, d, crate::types::Form::Shown);
-        diags.push(
-            Diag::error(e.span, format!("`{}` gives `{q}` the type `{arg}` on a path that comes back to it: each instance would need a bigger one, without end", e.what))
-                .note(None, "generic code is compiled once per list of type arguments (monomorphization), so the type arguments around a cycle of calls must stay the same")
-                .note(None, "this value is dropped automatically, which runs its `Drop` as `drop(x)` would")
-                .help("keep the type arguments the same around the cycle, or make the part that changes a value"),
-        );
-    }
     may_grow_of(&prog.params, &d, edges.iter().chain(auto))
 }
 

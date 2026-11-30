@@ -90,7 +90,19 @@ pub fn binding(inst: &TraitInst, a: usize) -> Option<&Type> {
 /// The projection parameter for (`owner`, `inst`, `a`), if one was made.
 pub fn proj_param(owner: &Type, inst: &TraitInst, a: usize, d: &Defs) -> Option<ParamId> {
     let bare = TraitInst { bindings: Vec::new(), ..inst.clone() };
-    d.params.iter().position(|p| matches!(&p.proj, Some((o, i, x)) if o == owner && *i == bare && *x == a))
+    let mut ix = d.traits.proj_index.0.lock().unwrap_or_else(|e| e.into_inner());
+    // The parameters made since it was last looked at (they are only
+    // appended; the first made for a key wins, as a scan would find it).
+    if ix.0 > d.params.len() {
+        *ix = Default::default();
+    }
+    for p in ix.0..d.params.len() {
+        if let Some((o, i, x)) = &d.params[p].proj {
+            ix.1.entry((o.clone(), i.clone(), *x)).or_insert(p);
+        }
+    }
+    ix.0 = d.params.len();
+    ix.1.get(&(owner.clone(), bare, a)).copied()
 }
 
 /// `project(type, instance, name)` (plan §28.3.3): the associated type `a`

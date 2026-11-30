@@ -477,12 +477,14 @@ through such a call or through an associated type (chapter 12), is stopped
 as klc makes the instances: an error when a type argument nests 32 deep,
 when a chain of calls holds 128 instances of one function in recursion
 whose types change (Rust's recursion limit, which counts per function as
-well), or when such recursion would make more than 400,000 expressions (a
-size limit on what klc compiles), with the chain of calls; klc then stops.
-(Any number of instances made without recursion is never counted, nor is
-one pass round a cycle; only a chain that comes back to a function with
-other type arguments is.) An automatic drop counts as the `drop` it runs,
-where the value is really dropped (not moved or forgotten).
+well), or when such recursion would cost more than 400,000 cost units (its
+expressions, plus 8 per instance: a size limit on what klc compiles), with
+the chain of calls; klc then stops. (Any number of instances made without
+recursion is never counted, nor is one pass round a cycle, however wide;
+only a chain that comes back to a function with other type arguments is.)
+An automatic drop is not checked here: a `Drop` that drops ever bigger
+values is stopped by these limits if it is ever run (an explicit `drop(x)`
+is checked as an operation is), and one never run costs nothing.
 
 ## Not yet
 

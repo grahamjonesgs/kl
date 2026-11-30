@@ -41,10 +41,6 @@ pub struct Edge {
     /// verifications): reported only where no explicit operation's edge
     /// with the same parameters and argument was (main's messages stay).
     pub auto: bool,
-    /// One of W's "every `impl`" edges of an operation on a bare
-    /// parameter (an over-approximation): not followed when an automatic
-    /// drop's edge is judged.
-    pub wide: bool,
 }
 
 /// The type parameters a type is resolved with (milestone U): those of
@@ -243,6 +239,14 @@ pub struct Globals {
     /// The type arguments generic code gives (calls, and types written in
     /// signatures and bodies), for the expansive-cycle test (check.rs).
     pub expansion_edges: RefCell<Vec<Edge>>,
+    /// The projection parameters of each root parameter (milestone I: a
+    /// call's bounds check visits only its own, the fifth verification's
+    /// MINOR 3), indexed as `params` grows.
+    pub proj_roots: RefCell<(usize, HashMap<ParamId, Vec<ParamId>>)>,
+    /// The (trait, first argument) pairs of every parameter's bounds and
+    /// every `where` assumption, indexed as they grow: `x.into()` by rule
+    /// looks up `From<T>` bounds in O(1) (milestone I).
+    pub bound_args: RefCell<(usize, usize, std::collections::HashSet<(crate::types::TraitId, Type)>)>,
     /// The traits and their implementations (milestone W), and the traits
     /// by key.
     pub traits: crate::types::Traits,
@@ -790,7 +794,7 @@ impl Globals {
                 let mut ps = Vec::new();
                 collect_params(a, &d, &mut ps);
                 for p in ps {
-                    self.expansion_edges.borrow_mut().push(Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: n.clone(), arg: a.clone(), undecided: false, auto: false, wide: false });
+                    self.expansion_edges.borrow_mut().push(Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: n.clone(), arg: a.clone(), undecided: false, auto: false });
                 }
             }
         }
@@ -1255,6 +1259,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         params: Vec::new(),
         impl_params: HashMap::new(),
         expansion_edges: RefCell::new(Vec::new()),
+        proj_roots: RefCell::new((0, HashMap::new())),
+        bound_args: RefCell::new((0, 0, std::collections::HashSet::new())),
         traits: crate::types::Traits::default(),
         trait_ids: HashMap::new(),
         impl_ids: HashMap::new(),

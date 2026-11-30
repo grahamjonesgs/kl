@@ -1342,6 +1342,16 @@ impl ImplDef {
 }
 
 /// The traits and their implementations (milestone W).
+/// `Traits::proj_index`: a cache (a clone starts empty).
+#[derive(Debug, Default)]
+pub struct ProjIndex(pub std::sync::Mutex<(usize, std::collections::HashMap<(Type, TraitInst, usize), ParamId>)>);
+
+impl Clone for ProjIndex {
+    fn clone(&self) -> Self {
+        ProjIndex::default()
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Traits {
     pub defs: Vec<TraitDef>,
@@ -1360,6 +1370,10 @@ pub struct Traits {
     /// The associated constants' values (milestone I).
     pub values: Vec<ConstValue>,
     /// klc's traits the operations reach by identity (milestone I).
+    /// The projection parameters by (owner, trait instance, associated
+    /// type), indexed as `params` grows (append-only): `gtraits::proj_param`
+    /// in O(1) (the fifth verification's MINOR 3).
+    pub proj_index: ProjIndex,
     pub lang: LangTraits,
 }
 

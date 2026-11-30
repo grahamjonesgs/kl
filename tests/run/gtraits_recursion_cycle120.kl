@@ -1,0 +1,139 @@
+// Milestone I (plan §28.19; the fifth verification of the core fixes,
+// MINOR 2): a finite cycle of 120 generic functions stepping a 7-bit
+// counter held as a type (each function gets 128 instances, Rust's limit;
+// 15,360 in all) compiles, as rustc compiles it: the budget's cost units
+// are expressions plus 8 per instance (16 refused it). Rust's output.
+
+trait Counter: Copy { type Inc: Counter; fn inc(self: Self) -> Self.Inc; }
+#[derive(Copy)]
+struct E {}
+#[derive(Copy)]
+struct D0<R> { r: R }
+#[derive(Copy)]
+struct D1<R> { r: R }
+impl Counter for E { type Inc = E; fn inc(self: Self) -> E { E {} } }
+impl<R: Counter> Counter for D0<R> { type Inc = D1<R>; fn inc(self: Self) -> D1<R> { D1 { r: self.r } } }
+impl<R: Counter> Counter for D1<R> { type Inc = D0<R.Inc>; fn inc(self: Self) -> D0<R.Inc> { D0 { r: self.r.inc() } } }
+fn f0<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f1(c.inc(), n - 1) }
+fn f1<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f2(c, n - 1) }
+fn f2<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f3(c, n - 1) }
+fn f3<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f4(c, n - 1) }
+fn f4<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f5(c, n - 1) }
+fn f5<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f6(c, n - 1) }
+fn f6<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f7(c, n - 1) }
+fn f7<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f8(c, n - 1) }
+fn f8<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f9(c, n - 1) }
+fn f9<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f10(c, n - 1) }
+fn f10<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f11(c, n - 1) }
+fn f11<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f12(c, n - 1) }
+fn f12<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f13(c, n - 1) }
+fn f13<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f14(c, n - 1) }
+fn f14<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f15(c, n - 1) }
+fn f15<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f16(c, n - 1) }
+fn f16<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f17(c, n - 1) }
+fn f17<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f18(c, n - 1) }
+fn f18<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f19(c, n - 1) }
+fn f19<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f20(c, n - 1) }
+fn f20<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f21(c, n - 1) }
+fn f21<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f22(c, n - 1) }
+fn f22<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f23(c, n - 1) }
+fn f23<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f24(c, n - 1) }
+fn f24<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f25(c, n - 1) }
+fn f25<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f26(c, n - 1) }
+fn f26<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f27(c, n - 1) }
+fn f27<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f28(c, n - 1) }
+fn f28<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f29(c, n - 1) }
+fn f29<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f30(c, n - 1) }
+fn f30<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f31(c, n - 1) }
+fn f31<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f32(c, n - 1) }
+fn f32<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f33(c, n - 1) }
+fn f33<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f34(c, n - 1) }
+fn f34<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f35(c, n - 1) }
+fn f35<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f36(c, n - 1) }
+fn f36<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f37(c, n - 1) }
+fn f37<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f38(c, n - 1) }
+fn f38<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f39(c, n - 1) }
+fn f39<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f40(c, n - 1) }
+fn f40<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f41(c, n - 1) }
+fn f41<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f42(c, n - 1) }
+fn f42<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f43(c, n - 1) }
+fn f43<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f44(c, n - 1) }
+fn f44<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f45(c, n - 1) }
+fn f45<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f46(c, n - 1) }
+fn f46<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f47(c, n - 1) }
+fn f47<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f48(c, n - 1) }
+fn f48<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f49(c, n - 1) }
+fn f49<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f50(c, n - 1) }
+fn f50<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f51(c, n - 1) }
+fn f51<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f52(c, n - 1) }
+fn f52<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f53(c, n - 1) }
+fn f53<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f54(c, n - 1) }
+fn f54<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f55(c, n - 1) }
+fn f55<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f56(c, n - 1) }
+fn f56<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f57(c, n - 1) }
+fn f57<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f58(c, n - 1) }
+fn f58<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f59(c, n - 1) }
+fn f59<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f60(c, n - 1) }
+fn f60<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f61(c, n - 1) }
+fn f61<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f62(c, n - 1) }
+fn f62<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f63(c, n - 1) }
+fn f63<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f64(c, n - 1) }
+fn f64<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f65(c, n - 1) }
+fn f65<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f66(c, n - 1) }
+fn f66<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f67(c, n - 1) }
+fn f67<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f68(c, n - 1) }
+fn f68<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f69(c, n - 1) }
+fn f69<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f70(c, n - 1) }
+fn f70<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f71(c, n - 1) }
+fn f71<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f72(c, n - 1) }
+fn f72<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f73(c, n - 1) }
+fn f73<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f74(c, n - 1) }
+fn f74<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f75(c, n - 1) }
+fn f75<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f76(c, n - 1) }
+fn f76<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f77(c, n - 1) }
+fn f77<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f78(c, n - 1) }
+fn f78<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f79(c, n - 1) }
+fn f79<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f80(c, n - 1) }
+fn f80<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f81(c, n - 1) }
+fn f81<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f82(c, n - 1) }
+fn f82<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f83(c, n - 1) }
+fn f83<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f84(c, n - 1) }
+fn f84<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f85(c, n - 1) }
+fn f85<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f86(c, n - 1) }
+fn f86<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f87(c, n - 1) }
+fn f87<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f88(c, n - 1) }
+fn f88<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f89(c, n - 1) }
+fn f89<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f90(c, n - 1) }
+fn f90<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f91(c, n - 1) }
+fn f91<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f92(c, n - 1) }
+fn f92<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f93(c, n - 1) }
+fn f93<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f94(c, n - 1) }
+fn f94<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f95(c, n - 1) }
+fn f95<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f96(c, n - 1) }
+fn f96<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f97(c, n - 1) }
+fn f97<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f98(c, n - 1) }
+fn f98<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f99(c, n - 1) }
+fn f99<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f100(c, n - 1) }
+fn f100<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f101(c, n - 1) }
+fn f101<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f102(c, n - 1) }
+fn f102<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f103(c, n - 1) }
+fn f103<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f104(c, n - 1) }
+fn f104<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f105(c, n - 1) }
+fn f105<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f106(c, n - 1) }
+fn f106<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f107(c, n - 1) }
+fn f107<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f108(c, n - 1) }
+fn f108<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f109(c, n - 1) }
+fn f109<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f110(c, n - 1) }
+fn f110<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f111(c, n - 1) }
+fn f111<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f112(c, n - 1) }
+fn f112<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f113(c, n - 1) }
+fn f113<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f114(c, n - 1) }
+fn f114<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f115(c, n - 1) }
+fn f115<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f116(c, n - 1) }
+fn f116<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f117(c, n - 1) }
+fn f117<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f118(c, n - 1) }
+fn f118<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f119(c, n - 1) }
+fn f119<C: Counter>(c: C, n: i64) -> i64 { if n == 0 { return 5; } f0(c, n - 1) }
+fn main() { print(f0(D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: E {} } } } } } } }, 3), "\n"); }
+
+// out: 5

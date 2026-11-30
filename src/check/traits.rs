@@ -167,10 +167,26 @@ impl FnChecker<'_> {
     fn into_by_rule(&self, st: &Type) -> Vec<TraitId> {
         let l = &self.g.traits.lang;
         let mut out = Vec::new();
+        // (Indexed as the parameters and assumptions grow: a scan per call
+        // was quadratic in the number of generic functions.)
+        let mut ix = self.g.bound_args.borrow_mut();
+        for q in ix.0..self.g.params.len() {
+            for i in &self.g.params[q].insts {
+                if let Some(a) = i.args.first() {
+                    ix.2.insert((i.trait_, a.clone()));
+                }
+            }
+        }
+        for (_, i) in &self.g.traits.assumptions[ix.1.min(self.g.traits.assumptions.len())..] {
+            if let Some(a) = i.args.first() {
+                ix.2.insert((i.trait_, a.clone()));
+            }
+        }
+        ix.0 = self.g.params.len();
+        ix.1 = self.g.traits.assumptions.len();
         for (from, into) in [(l.from, l.into), (l.try_from, l.try_into)] {
             let (Some(from), Some(into)) = (from, into) else { continue };
-            let is = |i: &crate::types::TraitInst| i.trait_ == from && i.args.first() == Some(st);
-            if self.g.params.iter().any(|q| q.insts.iter().any(is)) || self.g.traits.assumptions.iter().any(|(_, i)| is(i)) {
+            if ix.2.contains(&(from, st.clone())) {
                 out.push(into);
             }
         }
@@ -1077,11 +1093,11 @@ fn trait_edges_of(d: &crate::types::Defs, t: TraitId, mi: Option<usize>, st: &Ty
         Type::Param(u) => {
             let sp = g.traits.defs[t.0].self_param;
             if provided {
-                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone(), undecided: false, auto: false, wide: false });
+                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone(), undecided: false, auto: false });
             }
             for im in g.traits.impls.iter().filter(|im| im.trait_ == t) {
                 for &q in &im.params {
-                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some(), auto: false, wide: false });
+                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some(), auto: false });
                 }
             }
         }
@@ -1099,7 +1115,7 @@ fn trait_edges_of(d: &crate::types::Defs, t: TraitId, mi: Option<usize>, st: &Ty
                     let mut ps = Vec::new();
                     super::generic::params_of(a, &d, &mut ps);
                     for p in ps {
-                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, auto: false, wide: false });
+                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, auto: false });
                     }
                 }
             }
@@ -1109,7 +1125,7 @@ fn trait_edges_of(d: &crate::types::Defs, t: TraitId, mi: Option<usize>, st: &Ty
                 let mut ps = Vec::new();
                 super::generic::params_of(st, &d, &mut ps);
                 for p in ps {
-                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone(), undecided: false, auto: false, wide: false });
+                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone(), undecided: false, auto: false });
                 }
             }
         }
@@ -1186,8 +1202,8 @@ pub(super) fn operation_edges(g: &Globals, funcs: &[(usize, hir::Func)]) {
 /// The edges of operation `t` (said `w`) on a value of type `ty`, at the
 /// parts the operation's helper visits (mono_traits.rs `need`): a part
 /// with the program's `impl` (a `Drop`'s parts too), and a part that is a
-/// bare parameter (every `impl` of the trait: W's over-wide edges, marked
-/// `wide`; an automatic drop's, `auto`, undecided too).
+/// bare parameter (every `impl` of the trait: W's over-wide edges; for an
+/// automatic drop's, `auto`, undecided).
 fn parts_edges(d: &crate::types::Defs, t: TraitId, w: &str, ty: &Type, span: Span, auto: bool, edges: &mut Vec<crate::names::Edge>) {
     let d = *d;
     if !crate::types::has_param(ty, &d) {
@@ -1204,7 +1220,7 @@ fn parts_edges(d: &crate::types::Defs, t: TraitId, w: &str, ty: &Type, span: Spa
         let at = edges.len();
         match &x {
             Type::Param(_) => {
-                edges.extend(trait_edges_of(&d, t, None, &x, span, w.to_string()).into_iter().map(|e| crate::names::Edge { undecided: auto, wide: true, ..e }));
+                edges.extend(trait_edges_of(&d, t, None, &x, span, w.to_string()).into_iter().map(|e| crate::names::Edge { undecided: auto, ..e }));
                 for e in &mut edges[at..] {
                     e.auto = auto;
                 }

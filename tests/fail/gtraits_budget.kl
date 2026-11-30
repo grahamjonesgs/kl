@@ -1,7 +1,7 @@
 // Milestone I (the core review's BLOCKER 1): growth through associated
 // types, which the expansive-cycle test can't see, in which each instance
 // makes two bigger ones, is stopped by monomorphization's budget of
-// recursion (400,000 expressions in instances made through cycles that
+// recursion (400,000 cost units of instances made through cycles that
 // may grow; plan §28.19), at once, rather than after about 2^32 instances
 // by the depth backstop.
 
@@ -37,6 +37,6 @@ fn main() {
     print(deep(W { x: 1 }, 3), "\n");
 }
 
-// error: gtraits_budget.kl:34:26: error: this call would make too many instances of recursion whose types change: more than 400000 expressions (here of `deep`)
-// error: note: klc makes at most 400000 expressions of instances through recursion whose type arguments change
+// error: gtraits_budget.kl:34:5: error: this call would make too many instances of recursion whose types change: more than 400000 cost units (here of `deep`)
+// error: note: klc makes at most 400000 cost units (expressions, plus 8 per instance) of instances that recursion makes
 // error: 1 error found

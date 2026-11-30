@@ -78,22 +78,28 @@ const MAX_NAME: usize = 1024;
 /// `MAX_RECURSION_DEPTH` instances of one function since it entered such a
 /// cycle (Rust's recursion limit, which counts per function). The cost of
 /// an instance that repeats a function of its chain there (and of what
-/// such instances make) is counted, its expressions and `INSTANCE_COST`:
-/// all together may be `MAX_RECURSIVE_COST` (a size limit). The first
+/// such instances make) is counted in cost units, its expressions plus
+/// `INSTANCE_COST`: all together may be `MAX_RECURSIVE_COST` (a size
+/// limit). One pass round a cycle is free, so a cycle of K functions each
+/// making two instances of the next costs up to 2^K uncounted instances
+/// before a function repeats (what its finite cut-off would cost; the
+/// fifth verification's MINOR 1, recorded). The first
 /// time either is passed, or a type argument passes `MAX_DEPTH` or
 /// `MAX_NAME` in counted recursion, monomorphization stops.
 ///
-/// A program main accepts has such a cycle only where an automatic drop of
-/// a parameter's value closes one (plan §28.19, IF19/IF21: its other edges
-/// are a subset of main's, which has no projections, and main's test
-/// accepted them); it is then counted only where a chain repeats a
-/// function round that cycle with other type arguments, and meets these
-/// limits only past 128 such instances of one function on a chain or
-/// 400,000 of cost: not provably never, so the plan says so.
+/// A program main accepts has such a cycle only where an automatic drop
+/// closes one (plan §28.19: its other edges are a subset of main's, which
+/// has no projections, and main's test accepted them); it is then counted
+/// only where a chain repeats a function round that cycle with other type
+/// arguments, and meets these limits only past 128 such instances of one
+/// function on a chain or 400,000 cost units: not provably never, so the
+/// plan says so.
 const MAX_RECURSION_DEPTH: usize = 128;
 const MAX_RECURSIVE_COST: usize = 400_000;
-/// What an instance costs the budget besides its expressions.
-const INSTANCE_COST: usize = 16;
+/// What an instance costs the budget besides its expressions (cost
+/// units: 8 keeps the fifth verification's c7_120, a finite cycle of 120
+/// functions rustc compiles, and bounds a cycle of tiny functions).
+const INSTANCE_COST: usize = 8;
 
 /// Make the instances of the generic functions the program reaches from
 /// its roots (its tests too, so that every consumer of `check` gets the
@@ -398,8 +404,8 @@ impl Mono {
                     Diag::error(span, format!("this call would make an instance of `{}` {MAX_RECURSION_DEPTH} calls of it deep in a recursion whose types change", prog.msg_name(g)))
                         .note(None, format!("a function may be instantiated {MAX_RECURSION_DEPTH} calls of itself deep in recursion whose type arguments change (Rust's recursion limit): past that the recursion is taken to be endless, and klc stops"))
                 } else {
-                    Diag::error(span, format!("this call would make too many instances of recursion whose types change: more than {MAX_RECURSIVE_COST} expressions (here of `{}`)", prog.msg_name(g)))
-                        .note(None, format!("klc makes at most {MAX_RECURSIVE_COST} expressions of instances through recursion whose type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, or an associated type); this limit bounds its time and memory, and klc stops here"))
+                    Diag::error(span, format!("this call would make too many instances of recursion whose types change: more than {MAX_RECURSIVE_COST} cost units (here of `{}`)", prog.msg_name(g)))
+                        .note(None, format!("klc makes at most {MAX_RECURSIVE_COST} cost units (expressions, plus {INSTANCE_COST} per instance) of instances that recursion makes when its type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, an associated type, or an automatic drop); this size limit bounds its time and memory, and klc stops here"))
                 };
                 diags.push(self.chain_from(prog, at, d));
                 return None;

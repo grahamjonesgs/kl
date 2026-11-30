@@ -14802,8 +14802,16 @@ board the hello build is ~13 s, mostly LLVM).
    code that drops a value of its parameter) is counted by the recursion
    budget where a chain repeats a function round it with other type
    arguments, and would be refused past 128 such instances of one function
-   on a chain or 400,000 of cost; none is known (the corpus, 2108 + 600
-   generated programs). Each tests/fail difference is listed by program
+   on a chain or 400,000 cost units; none is known (the corpus, 2108 + 600
+   + 300 generated programs). Automatic drops refuse nothing statically
+   (§28.19, the fifth verification's findings): a main program whose
+   reached `Drop` drops ever bigger values (on which main hangs) gets the
+   recursion budget's error, and one whose growing `Drop` is never
+   reached compiles as on main; an explicit `drop(x)` keeps main's D11. A
+   further kind of diagnostics change: for a program main refuses with
+   U's depth backstop in several places, I may report the first alone,
+   the backstop being fatal in recursion that may grow (the fifth
+   verification's NIT 1). Each tests/fail difference is listed by program
    in the status.
 2. **Built-in operands never reach a trait.** An operator, `as`, `?` with
    one error type, and `for` over a built-in sequence or range form take
@@ -14850,13 +14858,17 @@ board the hello build is ~13 s, mostly LLVM).
     otherwise.
 12. **Monomorphization ends** for every program the expansive-cycle test
     accepts, through instance memoization, U's backstop and (§28.19) the
-    recursion budget: a chain of instances may go 128 steps through
-    cycles that may grow, and all instances made through them may hold
-    400,000 expressions; the first time either is passed klc stops. A
-    program main accepts has such a cycle only where an automatic drop of
-    a parameter's value closes one, and is then counted only where a
-    chain repeats a function round it with other type arguments (§28.19,
-    the fourth verification's findings: weakened from "never counted").
+    recursion budget: a chain may hold 128 instances of one function in
+    cycles that may grow (Rust's recursion limit), and the instances that
+    repeat a function of their chain there, with what they make, may cost
+    400,000 cost units (expressions, plus 8 per instance); the first time
+    either is passed klc stops. One pass round a cycle is not counted, so
+    a cycle of K functions each making two instances of the next makes up
+    to 2^K instances first (what its finite cut-off costs). A program main
+    accepts has such a cycle only where an automatic drop closes one, and
+    is then counted only where a chain repeats a function round it with
+    other type arguments (§28.19, the fourth and fifth verifications'
+    findings: weakened from "never counted").
 13. **Names.** Generic trait instances' symbols and debug names are unique,
     made from fields; W's names are unchanged.
 14. **Templates only** in the language server and klc doc.
@@ -15938,7 +15950,8 @@ sound, refusing exactly what rustc refuses on 1,362 generated programs.
   270 MB).
 - **IF19. Automatic drops get `drop(x)`'s edges**, those from a bare
   parameter undecided, and their errors only where an explicit edge's
-  weren't (main's messages unchanged).
+  weren't (main's messages unchanged). *(Replaced: IF20, then IF23: they
+  refuse nothing statically.)*
 
 **Tests.** New: run/gtraits_recursion_mutual, gtraits_index_append
 (Rust's output); fail/gtraits_recursion_flood, gtraits_drop_recursion,
@@ -16016,13 +16029,15 @@ local" and the budget's "no main program is counted".
 
 - **IF20. The automatic drops' edges come from the drop plans**, judged
   after them, following only edges monomorphization follows (W's
-  over-wide ones left out).
+  over-wide ones left out). *(As revised by the fifth verification's
+  findings, IF23: they are no longer judged at all; they only mark the
+  cycles that may grow.)*
 - **IF21. The budget counts cost only for repeats** (an instance that
   repeats a function of its chain, and what it makes), and the claim
   about main's programs is weakened as above.
 - **IF22. An instance costs 16 besides its expressions**: the cap's unit
   stays an expression, and a cycle of tiny functions is bounded in time
-  (16 keeps dec_10 compiling; 32 refused it).
+  (16 keeps dec_10 compiling; 32 refused it). *(Revised: 8, IF25.)*
 
 **Tests.** New: run/gtraits_drop_moved (main's output and IR),
 gtraits_drop_cycle_main (main's output); fail/gtraits_recursion_long (the
@@ -16032,6 +16047,83 @@ same 7 programs differ. The governing-rule check: 949 programs, 5,763
 builds, 5,694 identical, 0 refused by I that main accepts, 0 IR
 differences, the same 15 programs' diagnostics; the third verification's
 IF14/IF15 programs unchanged (205 and 106). `cargo test` release 6516 passed, 0 failed, and 134 unit tests; debug the same; editors/vscode-test 62 + 13 + 53.
+
+**The fifth verification's findings** (2026-11-30, ~/.cache/kl-gtraits-
+review/built/core-verify5.md, at 9ab79a8: 0 BLOCKER, 2 MAJOR, 3 MINOR, 1
+NIT; all fixed or recorded in Ia-f30 to Ia-f35).
+
+- **MAJOR 1 and MAJOR 2** (Ia-f30 ca024c0): IF20's static D11 for
+  automatic drops refused main programs: through a provided body's `Self`
+  edge whose body the `impl` overrides (gap1, which main runs; the gap
+  the plan named), and wherever the growing `Drop` is never reached (u1,
+  u3, g16; 19 of the 204 programs main accepts in the verification's
+  generated corpus). As the supervisor ruled, automatic drops now refuse
+  nothing statically: their edges (from the drop plans) only take part in
+  `may_grow`, the cycles whose instances the recursion budget counts. A
+  growing `Drop` that is reached is stopped by the budget at
+  monomorphization (main hangs on it, so never accepted it); one never
+  reached costs nothing, as on main. An explicit `drop(x)` keeps main's
+  D11, as main refuses that form. gap1, u1, u3, g16 and all 19 compile
+  with main's output and IR; drop1 is stopped in 0.25 s, dflood3 in
+  0.15 s; w2/w3/w6/w7 meet U's depth backstop at once, as on main.
+  Rerun: the verification's 300-program corpus (main accepts 204, I all
+  204 with main's IR, with and without `-g`; main hangs on 16, I refuses
+  them, the slowest in 0.26 s) and my 600-program one (main accepts 369,
+  I all 369 with main's IR).
+- **MINOR 1** (recorded, not changed): one pass round a cycle stays
+  uncounted (IF21), so a cycle of K functions each making two instances
+  of the next makes up to 2^K instances before a function repeats:
+  fan_16_1 (endless) is refused in 1.7 s and 700 MB, what its finite
+  cut-off fan_16_0 costs to compile. Counting the first pass, even under
+  a larger cap, would count main programs such as c2 (one pass through
+  110 types, 1000 statements each) and break the claims about them; so it
+  stays, and invariant 12, mono.rs's comment and guide ch. 10 say so.
+- **MINOR 2** (Ia-f31 138671e): the cost unit is named everywhere: "cost
+  units (expressions, plus 8 per instance)", limit 400,000 (the message
+  and its note, mono.rs, invariant 12, guide ch. 10 and ch. 21). 8 per
+  instance, not 16: c7_120 (a finite cycle of 120 functions, 15,360
+  instances; rustc compiles it) compiles in 0.19 s, and a cycle of tiny
+  functions stays bounded (long2_1000 refused in 0.20 s, long2_8000 in
+  0.40 s); every bud, bf, multi, nest2, flood, wide and drop case under
+  0.45 s and 200 MB.
+- **MINOR 3** (Ia-f32 2f4817a): projection parameters are looked up in a
+  map (`Traits::proj_index`), and a call's bounds check visits only its
+  own (`Globals::proj_roots`): indep_8000 0.11 s (was 2.9 s),
+  long_16000_0 0.66 s (was 28 s), long_16000_1 0.72 s. The suite's new
+  timing test (8000 such functions calling a method on their parameter,
+  built within 30 s in a debug build too) found one more quadratic scan,
+  `x.into()`'s search for `From<T>` bounds (Ia-f4), now indexed too
+  (Ia-f34 23bd83c, `Globals::bound_args`): 0.21 s release, 0.88 s debug (from
+  3.9 s and 14 s).
+- **NIT 1** (recorded): U's depth backstop stays fatal in recursion that
+  may grow, so a program main refuses in several such places may get one
+  error where main gave several; invariant 1 lists the kind.
+
+**Decided by Claude, for Graham to review:**
+
+- **IF23. Automatic drops refuse nothing statically** (the supervisor's
+  ruling): they only mark the cycles the budget counts; a reached
+  growing `Drop` gets the budget's error, not D11's.
+- **IF24. The first pass round a cycle stays uncounted** (MINOR 1): its
+  2^K cost is that of the finite program it cuts off, and counting it
+  would count main programs.
+- **IF25. An instance costs 8 cost units besides its expressions.**
+- **IF26. The depth backstop's fatality kept**, its fewer errors listed
+  in invariant 1.
+
+**Tests.** New: run/gtraits_drop_gap, gtraits_drop_unreached,
+gtraits_drop_unreached_cycle (main's output and IR),
+gtraits_recursion_cycle120 (Rust's output); fail/gtraits_drop_explicit
+(main's D11); the suite's "many generic functions bounded by an
+associated type" (timing); fail/gtraits_drop_recursion now the budget's
+error, and the budget tests' messages. tests/ir.sums: every recorded
+hash unchanged; the new run programs added. tests/fail against main: the
+same 7 programs differ. The governing-rule check: 949 programs, 5,763
+builds, 5,694 identical, 0 refused by I that main accepts, 0 IR
+differences, the same 15 programs' diagnostics; the 2108 generated
+programs: main accepts 217, I all with main's IR; the IF14/IF15 programs
+unchanged (205 and 106). `cargo test` release 6562 passed, 0 failed, and 134 unit tests; debug the same;
+editors/vscode-test 62 + 13 + 53.
 
 ### 28.20 The review's fixes: tools and docs
 

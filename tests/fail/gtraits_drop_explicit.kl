@@ -1,0 +1,16 @@
+// Milestone I (plan §28.19; the fifth verification of the core fixes):
+// an explicit `drop(x)` of a bigger value in a generic `Drop` keeps main's
+// expansive-cycle error, even where the `Drop` is never run, as main
+// refuses it (automatic drops refuse nothing statically).
+
+struct W<T> { x: [dyn]T, live: bool }
+impl<T> Drop for W<T> {
+    fn drop(var self) {
+        let a: W<W<T>> = W { x: [], live: false };
+        drop(a);
+    }
+}
+fn main() { print(1, "\n"); }
+
+// error: gtraits_drop_explicit.kl:10:9: error: `drop` gives `T` the type `W<T>` on a path that comes back to it
+// error: 1 error found
