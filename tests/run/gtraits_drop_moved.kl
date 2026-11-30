@@ -1,0 +1,40 @@
+// Milestone I (plan §28.19; the fourth verification of the core fixes,
+// MAJOR 1; main's syntax): a `Drop` that makes a value of a bigger type
+// and forgets it, or moves it into a function that forgets it, never
+// drops it, so no `Drop` of the bigger type is needed: the automatic
+// drops' edges come from what the body really drops (its drop plan), and
+// this compiles with main's output and IR, as rustc compiles it.
+
+struct W<T> { x: [dyn]T, live: bool }
+
+impl<T> Drop for W<T> {
+    fn drop(var self) {
+        let a: W<W<T>> = W { x: [], live: true };
+        forget(a);
+        print("drop W\n");
+    }
+}
+
+struct X<T> { x: [dyn]T, live: bool }
+
+fn keep<U>(u: U) {
+    forget(u);
+}
+
+impl<T> Drop for X<T> {
+    fn drop(var self) {
+        let a: X<X<T>> = X { x: [], live: true };
+        keep(a);
+        print("drop X\n");
+    }
+}
+
+fn main() {
+    let w: W<i64> = W { x: [], live: true };
+    let x: X<i64> = X { x: [], live: true };
+    print(1, "\n");
+}
+
+// out: 1
+// out: drop X
+// out: drop W

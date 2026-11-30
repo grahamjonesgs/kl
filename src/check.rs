@@ -279,6 +279,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // the review's m-5).
     traits::operation_edges(&g, &funcs);
     let may_grow = generic::expansion(&g, diags);
+    let static_edges = g.expansion_edges.borrow().clone();
     if diags.has_errors() {
         return None;
     }
@@ -351,6 +352,15 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // copy it.
     let mut prog = prog;
     crate::drops::apply(&mut prog, drop_plans);
+    // The automatic drops' edges, from what each body drops (milestone I,
+    // the fourth verification's MAJOR 1).
+    let auto = traits::auto_drop_edges(&prog);
+    if !auto.is_empty() {
+        prog.may_grow = generic::expansion_auto(&prog, &static_edges, &auto, diags);
+        if diags.has_errors() {
+            return None;
+        }
+    }
     // The instances of generic code (milestone U, mono.rs).
     crate::mono::instantiate(&mut prog, diags);
     if diags.has_errors() {
@@ -3301,7 +3311,9 @@ impl FnChecker<'_> {
                         }
                         Some((**t).clone())
                     }
-                    t if t.is_flexible() => None,
+                    // (`*{error}`: reported, by `writable_addr` say; the
+                    // fourth verification's NIT 1.)
+                    t if t.is_flexible() || t.contains_error() => None,
                     t => {
                         let msg = format!(
                             "the first argument of `append` must point to a [dyn] array or String (`&a`), not {}",

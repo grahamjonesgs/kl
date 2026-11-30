@@ -932,7 +932,7 @@ impl FnChecker<'_> {
             let mut ps = Vec::new();
             params_of(a, &d, &mut ps);
             for p in ps {
-                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, auto: false });
+                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, auto: false, wide: false });
             }
         }
     }
@@ -1112,9 +1112,10 @@ pub(super) fn params_of(t: &Type, d: &crate::types::Defs, out: &mut Vec<ParamId>
 /// edge from a projection's owner to the projection parameter) it is in,
 /// if that cycle holds a growing or a projection edge (its strongly
 /// connected component's number): the recursion that may grow, whose
-/// instances mono.rs's budget counts. No program main accepts has one
-/// (its edges are a subset of main's, which has no projections, and
-/// main's test accepted them).
+/// instances mono.rs's budget counts. (Before the automatic drops' edges
+/// are added, `expansion_auto`, no program main accepts has one: its
+/// edges are a subset of main's, which has no projections, and main's test
+/// accepted them.)
 pub(super) fn expansion(g: &Globals, diags: &mut Diags) -> Vec<Option<usize>> {
     use std::collections::HashMap;
     let edges = g.expansion_edges.borrow();
@@ -1157,10 +1158,17 @@ pub(super) fn expansion(g: &Globals, diags: &mut Diags) -> Vec<Option<usize>> {
         );
     }
     // The parameters in a cycle that may grow (mono.rs's budget).
-    let n = g.params.len();
+    may_grow_of(&g.params, &d, edges.iter())
+}
+
+/// Per parameter, the cycle of the graph of `edges` (and an edge from a
+/// projection's owner to the projection parameter) it is in, if that
+/// cycle holds a growing or a projection edge.
+fn may_grow_of<'e>(params: &[crate::types::ParamDef], d: &crate::types::Defs, edges: impl Iterator<Item = &'e crate::names::Edge>) -> Vec<Option<usize>> {
+    let n = params.len();
     let mut plain: Vec<Vec<(usize, usize)>> = vec![Vec::new(); n];
     let mut flagged: Vec<(usize, usize)> = Vec::new();
-    for e in edges.iter() {
+    for e in edges {
         if e.from < n && e.to < n {
             plain[e.from].push((0, e.to));
             if e.growing {
@@ -1168,10 +1176,10 @@ pub(super) fn expansion(g: &Globals, diags: &mut Diags) -> Vec<Option<usize>> {
             }
         }
     }
-    for (r, pd) in g.params.iter().enumerate() {
+    for (r, pd) in params.iter().enumerate() {
         if let Some((owner, _, _)) = &pd.proj {
             let mut ps = Vec::new();
-            params_of(owner, &d, &mut ps);
+            params_of(owner, d, &mut ps);
             for p in ps.into_iter().filter(|&p| p < n) {
                 plain[p].push((0, r));
                 flagged.push((p, r));
@@ -1186,6 +1194,53 @@ pub(super) fn expansion(g: &Globals, diags: &mut Diags) -> Vec<Option<usize>> {
         }
     }
     (0..n).map(|p| grows_c[pc[p]].then_some(pc[p])).collect()
+}
+
+/// The expansive-cycle test's second part (milestone I, the fourth
+/// verification's MAJOR 1), after the drop plans: the automatic drops'
+/// edges (`traits::auto_drop_edges`, what each body really drops). A
+/// growing one from a type with a head (a `Drop` making a bigger value it
+/// drops) is reported as main's test reports a cycle, following the
+/// decided edges but W's over-wide ones, and not where an explicit
+/// operation's identical edge is. Gives `may_grow` again, with them.
+pub(crate) fn expansion_auto(prog: &hir::Program, edges: &[crate::names::Edge], auto: &[crate::names::Edge], diags: &mut Diags) -> Vec<Option<usize>> {
+    use std::collections::HashMap;
+    let d = prog.defs();
+    let mut from: HashMap<ParamId, Vec<&crate::names::Edge>> = HashMap::new();
+    for e in edges.iter().chain(auto).filter(|e| !e.undecided && !e.wide) {
+        from.entry(e.from).or_default().push(e);
+    }
+    let reaches = |a: ParamId, b: ParamId| {
+        let mut stack = vec![a];
+        let mut seen = std::collections::HashSet::from([a]);
+        while let Some(x) = stack.pop() {
+            if x == b {
+                return true;
+            }
+            for e in from.get(&x).map_or(&[][..], Vec::as_slice) {
+                if seen.insert(e.to) {
+                    stack.push(e.to);
+                }
+            }
+        }
+        false
+    };
+    let mut reported: Vec<(ParamId, ParamId, &Type)> = Vec::new();
+    for e in auto {
+        if !e.growing || e.undecided || reported.contains(&(e.from, e.to, &e.arg)) || edges.iter().any(|x| x.from == e.from && x.to == e.to && x.arg == e.arg) || !reaches(e.to, e.from) {
+            continue;
+        }
+        reported.push((e.from, e.to, &e.arg));
+        let q = &prog.params[e.to].name;
+        let arg = crate::types::type_name(&e.arg, d, crate::types::Form::Shown);
+        diags.push(
+            Diag::error(e.span, format!("`{}` gives `{q}` the type `{arg}` on a path that comes back to it: each instance would need a bigger one, without end", e.what))
+                .note(None, "generic code is compiled once per list of type arguments (monomorphization), so the type arguments around a cycle of calls must stay the same")
+                .note(None, "this value is dropped automatically, which runs its `Drop` as `drop(x)` would")
+                .help("keep the type arguments the same around the cycle, or make the part that changes a value"),
+        );
+    }
+    may_grow_of(&prog.params, &d, edges.iter().chain(auto))
 }
 
 /// The strongly connected components of a graph given by its out-edges
