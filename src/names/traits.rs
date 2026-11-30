@@ -1888,43 +1888,20 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
             todo.push((p, g.funcs[f].generics.clone(), self_ty.clone()));
         }
     }
+    // (An `impl`'s method's own parameters after the `impl`s' associated
+    // types, below: their bounds may name `Self.Out`, which only the
+    // `impl`'s value gives, as a `where` may: the verification of I-b's
+    // tools fixes, MINOR 1, Rust's rule.)
+    let own_of_impl_method = |p: ParamId| {
+        (0..g.funcs.len()).any(|f| matches!(g.funcs[f].trait_fn, Some(TraitFn::Impl(..))) && g.funcs[f].generics[g.funcs[f].impl_generics.min(g.funcs[f].generics.len())..].contains(&p))
+    };
+    let (later, todo): (Vec<_>, Vec<_>) = todo.into_iter().partition(|(p, _, _)| own_of_impl_method(*p));
     let mut done: Vec<ParamId> = Vec::new();
-    for (p, scope, self_ty) in todo {
-        if done.contains(&p) {
-            continue;
-        }
-        done.push(p);
-        let Some(refs) = g.bound_refs.get(&p).cloned() else {
-            // (Its bounds' supertraits with arguments: `T: Real` with `trait
-            // Real: From<i16>`.)
-            if g.params[p].insts.iter().any(|i| !i.trait_.prelude()) {
-                let span = g.params[p].decl;
-                g.bound_param(p, Vec::new(), span, 0, diags);
-            }
-            continue;
-        };
-        let sc = Scope { params: &scope, self_ty: self_ty.as_ref(), behind_ptr: false };
-        let me = Type::Param(p);
-        let mut insts: Vec<TraitInst> = Vec::new();
-        let mut written_insts = g.params[p].written_insts.clone();
-        for (tid, b) in refs {
-            let Some((i, extra)) = g.resolve_bound(&b, &me, sc, diags) else { continue };
-            if let Some(w) = written_insts.iter_mut().find(|w| w.trait_ == tid && w.args.is_empty() && w.bindings.is_empty()) {
-                *w = i.clone();
-            } else {
-                written_insts.push(i.clone());
-            }
-            insts.push(i);
-            insts.extend(extra);
-        }
-        g.params[p].written_insts = written_insts;
-        let span = g.params[p].decl;
-        g.bound_param(p, insts, span, 0, diags);
-    }
+    param_bounds(g, todo, &mut done, diags);
     // Every other parameter's projections (bounds without arguments of
     // traits with associated types: `T: Shape`).
     for p in 0..g.params.len() {
-        if !matches!(g.params[p].of, ParamOf::Projection(_)) && g.params[p].proj.is_none() {
+        if !matches!(g.params[p].of, ParamOf::Projection(_)) && g.params[p].proj.is_none() && !later.iter().any(|(q, _, _)| *q == p) {
             let me = Type::Param(p);
             if g.params[p].insts.iter().any(|i| !g.traits.defs.get(i.trait_.0).is_some_and(|td| td.assoc.is_empty())) {
                 let _ = me;
@@ -1951,6 +1928,14 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
     }
     // 5. The `impl`s' associated types and constants.
     impl_assoc(g, module, diags);
+    // Then the `impl`s' methods' own parameters' bounds (above), and their
+    // projections.
+    param_bounds(g, later, &mut done, diags);
+    for p in 0..g.params.len() {
+        if !matches!(g.params[p].of, ParamOf::Projection(_)) && g.params[p].proj.is_none() && g.params[p].insts.iter().any(|i| !g.traits.defs.get(i.trait_.0).is_some_and(|td| td.assoc.is_empty())) {
+            g.make_projs(p, 0);
+        }
+    }
     // (Each function's predicates' spans: which of its `wheres` each
     // wrote.)
     let mut spans: Vec<(usize, std::ops::Range<usize>, Span)> = Vec::new();
@@ -1997,6 +1982,44 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
     // E0276; the core review's MAJOR 2): checked with the source texts
     // known, for the fix (check.rs, `impl_method_wheres`).
     g.where_spans = spans;
+}
+
+/// Each type parameter's bounds with arguments (`bound_instances`' step
+/// 3), for the parameters of `todo` (with their scope and `Self`) not in
+/// `done`.
+fn param_bounds(g: &mut Globals, todo: Vec<(ParamId, Vec<ParamId>, Option<Type>)>, done: &mut Vec<ParamId>, diags: &mut Diags) {
+    for (p, scope, self_ty) in todo {
+        if done.contains(&p) {
+            continue;
+        }
+        done.push(p);
+        let Some(refs) = g.bound_refs.get(&p).cloned() else {
+            // (Its bounds' supertraits with arguments: `T: Real` with `trait
+            // Real: From<i16>`.)
+            if g.params[p].insts.iter().any(|i| !i.trait_.prelude()) {
+                let span = g.params[p].decl;
+                g.bound_param(p, Vec::new(), span, 0, diags);
+            }
+            continue;
+        };
+        let sc = Scope { params: &scope, self_ty: self_ty.as_ref(), behind_ptr: false };
+        let me = Type::Param(p);
+        let mut insts: Vec<TraitInst> = Vec::new();
+        let mut written_insts = g.params[p].written_insts.clone();
+        for (tid, b) in refs {
+            let Some((i, extra)) = g.resolve_bound(&b, &me, sc, diags) else { continue };
+            if let Some(w) = written_insts.iter_mut().find(|w| w.trait_ == tid && w.args.is_empty() && w.bindings.is_empty()) {
+                *w = i.clone();
+            } else {
+                written_insts.push(i.clone());
+            }
+            insts.push(i);
+            insts.extend(extra);
+        }
+        g.params[p].written_insts = written_insts;
+        let span = g.params[p].decl;
+        g.bound_param(p, insts, span, 0, diags);
+    }
 }
 
 /// An `impl`'s method whose `where` asks more than its trait's method's

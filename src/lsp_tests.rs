@@ -1899,6 +1899,28 @@ fn iter_review_tools_bounds_shown() {
     assert_eq!(conv.as_deref(), Some("fn conv<T: From<u8>>(self) -> T (trait Conv)"));
 }
 
+/// The verification of I-b's tools fixes, MINOR 1: the missing-methods fix
+/// writes a bound naming `Self.Out` (from the trait's header or its
+/// `where`), which the checker accepts in an `impl`'s method (its bounds
+/// are worked out after the `impl`'s associated types): the fixed program
+/// checks and builds.
+#[test]
+fn quick_fix_missing_method_projection_bound() {
+    let build = |text: &str| {
+        let none = |_: &std::path::Path| None;
+        let files = crate::modules::Files { library: &crate::driver::library, read: &none, context: &[] };
+        crate::driver::compile_text("t.kl".into(), text.into(), Target::X86_64Linux, crate::target::Mmio::Mock, false, None, false, &files).map(|_| ())
+    };
+    let src = "trait Src {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nstruct S { v: i64 }\nimpl Src for S {\n    type Item = i64;\n    fn get(self) -> i64 { self.v }\n}\ntrait Conv {\n    type Out;\n    fn pick<U: Src<Item = Self.Out>>(self, u: U) -> Self.Out;\n}\nstruct P { x: u8 }\nimpl Conv for P {\n    type Out = i64;\n}\nfn main() {\n    let p = P { x: 3 };\n    print(p.pick(S { v: 5 }), \"\\n\");\n}\n";
+    let t = fix1(src, "missing the method `pick`", "implement the missing method");
+    assert!(t.contains("fn pick<U: Src<Item = Self.Out>>(self, u: U) -> i64 {"), "{t}");
+    build(&t).unwrap();
+    let src = "trait Conv {\n    type Out;\n    fn conv<T: From<u8>>(self) -> T;\n    fn pick<U>(self, u: U) -> U where U: Iterator<Item = Self.Out>;\n    fn big(self) -> i64 where Self.Out: Ord;\n}\nstruct P { x: u8 }\nimpl Conv for P {\n    type Out = u64;\n}\nfn main() {\n    let p = P { x: 3 };\n    let q: u64 = p.conv();\n    print(q, \"\\n\");\n}\n";
+    let t = fix1(src, "missing the methods", "implement the missing methods");
+    assert!(t.contains("fn pick<U: Iterator<Item = Self.Out>>(self, u: U) -> U {") && t.contains("fn conv<T: From<u8>>(self) -> T {"), "{t}");
+    build(&t).unwrap();
+}
+
 /// The tools review of I-b, NIT 6: a `for` over an owning `[dyn]T` by
 /// value is fixed by consuming it, `.into_iter()`, and then compiles.
 #[test]

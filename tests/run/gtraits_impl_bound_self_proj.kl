@@ -1,0 +1,43 @@
+// The verification of I-b's tools fixes, MINOR 1: an `impl`'s method may
+// name `Self.Out` (the `impl`'s associated type) in its own type
+// parameter's bound, as in a `where` (Rust's rule): its bounds are worked
+// out after the `impl`'s associated types.
+trait Src {
+    type Item;
+    fn get(self) -> Self.Item;
+}
+
+struct S { v: i64 }
+
+impl Src for S {
+    type Item = i64;
+    fn get(self) -> i64 {
+        self.v
+    }
+}
+
+trait Conv {
+    type Out;
+    fn pick<U: Src<Item = Self.Out>>(self, u: U) -> Self.Out;
+    fn first<I: Iterator<Item = Self.Out>>(self, it: I) -> Option<Self.Out>;
+}
+
+struct P { x: u8 }
+
+impl Conv for P {
+    type Out = i64;
+    fn pick<U: Src<Item = Self.Out>>(self, u: U) -> i64 {
+        u.get() + self.x as i64
+    }
+    fn first<I: Iterator<Item = Self.Out>>(self, it: I) -> Option<i64> {
+        var it = it;
+        it.next()
+    }
+}
+
+fn main() {
+    let p = P { x: 3 };
+    print(p.pick(S { v: 5 }), " ", p.first(4..9), "\n");
+}
+
+// out: 8 Some(4)
