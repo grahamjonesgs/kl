@@ -14814,14 +14814,27 @@ board the hello build is ~13 s, mostly LLVM).
    further kind of diagnostics change: for a program main refuses with
    U's depth backstop in several places, I may report the first alone,
    the backstop being fatal in recursion that may grow (the fifth
-   verification's NIT 1). And one deliberate refusal (§28.21, the I-b core
-   review's MAJOR 2, IB31, decided by Claude, for Graham to review): an
-   `impl`'s method whose `where` requires more than its trait's method's
-   (Rust's E0276) is refused, also for a program's own trait, where I-a
-   accepted it and then panicked in lowering or ordered values that have
-   no order (a call is checked against the trait's method, and the
-   `impl`'s was chosen for any type). Each tests/fail difference is listed
-   by program in the status.
+   verification's NIT 1). The baseline is main before milestone I
+   (0060a90; I-a and I-b are one milestone): no program in its syntax
+   changes, and none in the repository. Programs in I-a's syntax (`where`,
+   generic traits, associated items) change in I-b in these kinds, each
+   decided by Claude, for Graham to review, with Rust's behaviour as the
+   reason (§28.21, "The verification's findings"): (i) a method's `where`
+   on a projection of its trait's `Self` or its `impl`'s parameter binds
+   that method alone (IB13), so a sibling method relying on it is refused,
+   with a note saying to write the `where` on that method too or to bound
+   the associated type in the trait (or put it on the `impl`) (IB38);
+   (ii) an `impl`'s method whose `where` requires more than its trait's
+   method's (Rust's E0276) is refused (IB31): this covers programs I-a
+   mishandled (a lowering panic, values of no order compared, a String
+   copied and leaked, a call reaching an `impl` missing at the instance)
+   and also programs I-a ran correctly because every instance met the
+   bound; the fix is to put the bound on the trait's method or on the
+   `impl` (IB40); (iii) a method's `where` on a type holding such a
+   parameter (`where Bx<I.Item>: Weigh`) is that method's alone too, so a
+   sibling relying on it is refused, where I-a let it compile and then
+   panicked (IB41). Each tests/fail difference is listed by program in the
+   status.
 2. **Built-in operands never reach a trait.** An operator, `as`, `?` with
    one error type, and `for` over a built-in sequence or range form take
    main's code, first and unchanged; the trait paths start only where main
@@ -16831,8 +16844,9 @@ arguments, not from an expected type): an error that says so, not fixed.
   parameters as before, and an instance can't tell the copy from the
   shared projection.
 - **IB31. An `impl`'s method may not require more than its trait's
-  method** (E0276), for I's traits and a program's own: an exception to the
-  governing rule for programs I-a accepts and mishandles (invariant 1).
+  method** (E0276), for I's traits and a program's own: a change for I-a
+  programs, those I-a mishandled and those it ran correctly alike
+  (invariant 1 (ii), reworded after the verification, IB40).
 - **IB32. In an `impl`'s method a `where` predicate without parameters
   (the trait's `where Self.Item: Ord` at a concrete `Self`) is checked and,
   true, asks nothing**; elsewhere I-a's error stands.
@@ -16864,6 +16878,107 @@ which I-a can't compile). tests/ir.sums: the I-b programs gtraits_iter
 and gtraits_compose_iter change on three targets (a range's `skip` now
 calls the built-in `nth`); every program recorded before I-b unchanged;
 the new programs added. `cargo test` release 6728 passed, 0 failed, and 150 unit tests, debug the same.
+
+### The verification's findings
+
+The verification of the core fixes (Ib-f1..Ib-f5;
+~/.cache/kl-iter-review/core-verify.md, at bf1c719: 0 BLOCKER, 5 MAJOR, 0
+MINOR, 1 NIT), fixed in Ib-f6 to Ib-f8 on `iter` (fast-forwarded to
+iter-tools 15e29b8: the tools fixes, §28.22, and main with I-a), following
+the supervisor's rulings. The governing rule's baseline is main before
+milestone I (0060a90): programs in its syntax must not change; I-a-syntax
+programs may, each kind listed in invariant 1 with Rust's behaviour as the
+reason.
+
+- **MAJOR 1** (kept, IB13; IB38): a method's `where` on a projection binds
+  that method alone, as in Rust; I-a let every method of the trait or
+  `impl` rely on it, so I-a programs whose sibling methods did are refused.
+  Listed in invariant 1 (i). The refusals (a call of the method from a
+  sibling, a missing-bound error, a value used twice) now carry a note
+  naming whose `where` it is and saying to write it on this method too, or
+  for every method in the trait (`type A: Copy;`) or on the `impl`
+  (`types::own_where_note`; `Program::own_wheres`); the move error's fix
+  that put `: Copy` at the projection's owner is no longer offered (it
+  wrote it after `Self`). fail/gtraits_where_own, gtraits_where_own_moves.
+- **MAJOR 2** (Ib-f7, IB39): a method's own `where` with a trait that has
+  associated types (`where Self.A: It`, `where I.Item: Iterator`) made no
+  projections, so a signature naming `Self.A.Item` was refused and a body
+  using one reached lowering with `Type::Error` (a panic). `where_pred`'s
+  shared arm now makes them (as `bound_param` does, the bound in force
+  only while they are made), the signature is resolved with the method's
+  own bounds in force, and `local_param_copies` copies those projections
+  for the body too, owned by the copies, to any depth. A type that still
+  can't be worked out after the copy is reported as klc's bug at the
+  method, never left for lowering. run/gtraits_where_assoc (the review's
+  repros: I-a's output for the three I-a ran; Rust's output for all,
+  `where I.Item: Iterator` over an iterator of ranges included).
+- **MAJOR 3** (kept, IB31; IB40): the refusal of a stricter `where` also
+  refuses I-a programs that ran correctly because every instance met it;
+  invariant 1 (ii) now says so. The help says to put the bound on the
+  trait's method or on the `impl`; run/gtraits_where_implied writes the
+  review's programs so and prints I-a's output.
+- **MAJOR 4** (Ib-f7, IB42): the E0276 test closes the trait method's
+  predicates under supertraits (`Ord` gives `PartialOrd`, `Eq`,
+  `PartialEq`; `Copy` gives `Clone`; a program's `Der: Base` gives
+  `Base`), and accepts a binding the trait's predicate has. The review's
+  three programs compile with I-a's (and Rust's) output
+  (run/gtraits_where_implied).
+- **MAJOR 5** (Ib-f7, IB41): a method's `where` on a type holding a
+  parameter it shares with its trait or `impl` (`where Bx<I.Item>:
+  Weigh`) was a global assumption: the E0276 test proved an override's
+  predicate from it, so klc panicked, and every sibling saw it (I-a's
+  leak: a sibling called `weight` on `Bx<A>`, which no instance has, and
+  lowering met an unresolved trait call, "aggregate used as a scalar").
+  Such an assumption is now the method's own (`FuncSig::
+  local_assumptions`), in force while its signature is resolved and its
+  body checked; one on the function's own parameters stays global (only
+  it can name them). An override with one is refused as E0276, a sibling
+  relying on one gets "has no method `weight`". No program of the
+  repository or the corpora depended on the leak. fail/
+  gtraits_where_stricter_more.
+- **NIT 1** (Ib-f7): a trait's method taken as a value that can't infer
+  its type arguments gets a help that can be followed (give the value a
+  function type, or wrap the call in a function), and `.<...>` written
+  on one says a trait's method as a value takes none.
+
+**Decided by Claude, for Graham to review:**
+
+- **IB38. IB13 kept: a method's `where` binds that method alone, as in
+  Rust**, and I-a programs relying on it in sibling methods are refused
+  with a note saying where to write the bound (invariant 1 (i)).
+- **IB39. A method's own bounds give their projections**, made with the
+  bound and copied with the method's parameters.
+- **IB40. IB31 kept for I-a programs that ran correctly too**: a call is
+  checked against the trait's method, so the `impl`'s stricter bound can't
+  be relied on for every type; Rust refuses them all (invariant 1 (ii)).
+- **IB41. A method's `where` on a type holding a shared parameter is its
+  own** (an assumption in force only in it), as Rust's; I-a's leak, which
+  compiled siblings that then panicked, is gone (invariant 1 (iii)).
+- **IB42. The E0276 test's implication follows supertraits and
+  bindings**, as rustc's.
+
+**Checks.** Against main before I (0060a90; tests, examples, fail,
+debug, klctest and its guide's 237 programs, three targets, plain, `-g`
+and `--checked`): 949 programs, 5763 builds, 0 refused by I that main
+accepts, 0 IR differences; diagnostics differ for 24 programs main
+refuses: I-a's 15 (§28.18, §28.19), range_value_errors (IB22), the
+library list's `iter` in 08-methods 142, and from the tools fixes (§28.22)
+the reworded notes in methods_calls, methods_reserved, traits_messages,
+traits_review_b_no_method (a built-in type's methods), quick_errors
+(`rev()`), owner_rules (the `into_iter` help) and 09-option-and-result 152
+(`?`'s note). Against f976f5d (I-a): 1032 programs, 6249 builds, 0
+refused, IR differing in the same 39 lib/fixed.kl builds by IB24's line;
+diagnostics differ for 18 refused programs, the 12 listed before and the
+tools' notes in the six above. No I-a-syntax program of the repository
+changes. The generated corpus: 399 programs, 3591 builds, 0 refused, 0 IR
+differences; diagnostics differ for the 11 programs listed before (with
+the core review's iteration repro) and 3 more, by the tools' `rev()`
+note. The verifier's
+98 `where` programs: 882 builds, all identical (IR and diagnostics).
+tests/ir.sums: the tools' two new run tests (gtraits_iter_symbols,
+gtraits_iter_symbols_own) and this part's two (gtraits_where_assoc,
+gtraits_where_implied) added; no recorded hash changed. `cargo test`
+release 6776 passed, 0 failed, and 153 unit tests, debug the same.
 
 ### 28.22 I-b: the tools review's fixes
 
