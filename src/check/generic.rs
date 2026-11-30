@@ -528,7 +528,7 @@ impl FnChecker<'_> {
     /// parameters (its `impl`'s too) declare? Reported at `span` if not.
     pub(super) fn check_bounds(&mut self, fid: usize, targs: &[Type], span: Span) -> bool {
         let gens = self.g.funcs[fid].generics.clone();
-        let name = crate::names::shown(&self.g.funcs[fid].key);
+        let name = crate::names::shown_msg(&self.g.funcs[fid].key);
         let mut ok = true;
         // (Bounds with arguments may name the other parameters: milestone I.)
         let map: Vec<(ParamId, Type)> = gens.iter().copied().zip(targs.iter().cloned()).collect();
@@ -827,7 +827,7 @@ impl FnChecker<'_> {
             })
             .collect();
         let head = match pd.of {
-            ParamOf::Func(f) => format!("fn {}<{}>", crate::names::shown(&self.g.funcs[f].key).rsplit('.').next().unwrap_or(""), list.join(", ")),
+            ParamOf::Func(f) => format!("fn {}<{}>", crate::names::shown_msg(&self.g.funcs[f].key).rsplit('.').next().unwrap_or(""), list.join(", ")),
             ParamOf::Impl(sp) => {
                 let ty = self.g.text_of(sp).unwrap_or_default();
                 let names: Vec<&str> = self.g.params.iter().filter(|q| q.of == pd.of).map(|q| q.name.as_str()).collect();
@@ -889,7 +889,7 @@ impl FnChecker<'_> {
     pub(super) fn generic_fn_call(&mut self, id: usize, explicit: Option<Vec<Type>>, args: &[ast::Expr], expected: Option<&Type>, name_span: Span, span: Span) -> hir::Expr {
         let sig = &self.g.funcs[id];
         let (params, ret, names, n, decl, unsafe_) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len(), sig.span, sig.unsafe_);
-        let shown = crate::names::shown(&sig.key);
+        let shown = crate::names::shown_msg(&sig.key);
         if unsafe_ {
             self.extern_needs_unsafe(&shown, name_span, decl, false, span);
         }
@@ -912,7 +912,7 @@ impl FnChecker<'_> {
         let sig = &self.g.funcs[id];
         let gens = sig.generics.clone();
         let fty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
-        let what = format!("`{}`", crate::names::shown(&sig.key));
+        let what = format!("`{}`", crate::names::shown_msg(&sig.key));
         let mut map: TArgs = explicit.map_or_else(|| vec![None; gens.len()], |ts| ts.into_iter().map(Some).collect());
         if let Some(e) = expected {
             self.unify(&fty, e, &gens, &mut map);
@@ -945,7 +945,7 @@ impl FnChecker<'_> {
             }
         }
         let gens = self.g.funcs[id].generics.clone();
-        let what = crate::names::shown(&self.g.funcs[id].key);
+        let what = crate::names::shown_msg(&self.g.funcs[id].key);
         let d = self.g.defs();
         for (q, a) in gens.iter().zip(targs) {
             let mut ps = Vec::new();
@@ -985,7 +985,7 @@ impl FnChecker<'_> {
         let sig = &self.g.funcs[id];
         let gens = sig.generics.clone();
         let fty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
-        let what = format!("`{}`", crate::names::shown(&sig.key));
+        let what = format!("`{}`", crate::names::shown_msg(&sig.key));
         let mut map = known;
         if let Some(e) = expected {
             self.unify(&fty, e, &gens, &mut map);
@@ -1018,7 +1018,7 @@ impl FnChecker<'_> {
                 };
                 crate::ide::use_(inner.span, crate::ide::Def::Func(id));
                 let gens = self.g.funcs[id].generics.clone();
-                let what = format!("`{}`", crate::names::shown(&self.g.funcs[id].key));
+                let what = format!("`{}`", crate::names::shown_msg(&self.g.funcs[id].key));
                 let Some(ts) = self.type_args(tys, &gens, &what, cspan) else { return check_rest(self) };
                 self.generic_fn_call(id, Some(ts), args, expected, inner.span, span)
             }
@@ -1030,7 +1030,7 @@ impl FnChecker<'_> {
                 {
                     let sig = &self.g.funcs[fid];
                     let own = sig.generics[sig.impl_generics..].to_vec();
-                    let what = format!("`{}`", crate::names::shown(&sig.key));
+                    let what = format!("`{}`", crate::names::shown_msg(&sig.key));
                     let Some(ts) = self.type_args(tys, &own, &what, cspan) else { return check_rest(self) };
                     return self.method_call(b, base.span, fid, name, args, Some(ts), expected, span);
                 }
@@ -1064,7 +1064,7 @@ impl FnChecker<'_> {
         {
             crate::ide::use_(inner.span, crate::ide::Def::Func(id));
             let gens = self.g.funcs[id].generics.clone();
-            let what = format!("`{}`", crate::names::shown(&self.g.funcs[id].key));
+            let what = format!("`{}`", crate::names::shown_msg(&self.g.funcs[id].key));
             let Some(ts) = self.type_args(tys, &gens, &what, span) else { return err_expr(span) };
             if self.g.funcs[id].is_extern() || self.g.funcs[id].unsafe_ {
                 // As a non-generic one: called, not a value (reported there).

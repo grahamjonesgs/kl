@@ -211,6 +211,7 @@ impl Mono {
         if let Some(&f) = self.builtins.get(&(decl, targs.clone())) {
             return f;
         }
+        let lang = prog.traits.lang.is_lang(t);
         let d = prog.defs();
         let tmpl = &prog.funcs[decl];
         let map: Vec<(crate::types::ParamId, Type)> = tmpl.tparams.iter().copied().zip(targs.iter().cloned()).collect();
@@ -218,14 +219,19 @@ impl Mono {
         let ret = crate::types::subst(&tmpl.ret, &map, d);
         let span = tmpl.span;
         let args: Vec<Expr> = locals.iter().enumerate().map(|(i, l)| Expr { kind: H::Local(i), ty: l.ty.clone(), span }).collect();
-        let body = builtin_op(prog, t, name, &targs[0], args, ret.clone(), span);
+        // One of I's traits (milestone I-b, the core review's MAJOR 3: a
+        // range's `next`, `ops.Add.add`, a conversion as a value): the body
+        // is `lang_op` on the parameters, made once the function exists
+        // (it may add locals), and walked for its calls (`sum` calls an
+        // instance of lib/iter.kl's loop).
+        let body = if lang { Expr { kind: H::Bool(false), ty: Type::Bool, span } } else { builtin_op(prog, t, name, &targs[0], args.clone(), ret.clone(), span) };
         let sym = trait_fn_names(prog, decl, &targs);
         let f = crate::hir::Func {
             name: tmpl.name.clone(),
             params: (0..locals.len()).collect(),
             ret: ret.clone(),
             locals,
-            body: Block::new(Vec::new(), Some(Box::new(body)), ret),
+            body: Block::new(Vec::new(), Some(Box::new(body)), ret.clone()),
             span,
             end: tmpl.end,
             abi: crate::ast::FnAbi::Kl,
@@ -239,6 +245,11 @@ impl Mono {
         };
         let id = prog.funcs.len();
         prog.funcs.push(f);
+        if lang {
+            let body = lang_op(prog, t, &targs, args, ret.clone(), span, Some(id));
+            prog.funcs[id].body = Block::new(Vec::new(), Some(Box::new(body)), ret);
+            self.todo.push_back(id);
+        }
         self.builtins.insert((decl, targs), id);
         id
     }

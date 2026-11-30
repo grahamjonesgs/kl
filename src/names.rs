@@ -127,6 +127,13 @@ pub fn shown(key: &str) -> String {
     key.replacen("::", ".", 1)
 }
 
+/// `shown` for a message: milestone I's libraries as they are written,
+/// `iter.Peekable.peek` for `$iter.Peekable::peek` (the core review's NIT
+/// 3). (Not for symbols and debug names, which keep `shown`'s.)
+pub fn shown_msg(key: &str) -> String {
+    shown(key).replace("$iter.", "iter.").replace("$ops.", "ops.").replace("$num.", "num.")
+}
+
 impl FnSig {
     /// An `extern fn`: a C function.
     pub fn is_extern(&self) -> bool {
