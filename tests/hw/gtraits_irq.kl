@@ -1,0 +1,33 @@
+// Milestone I (plan §28.9), bare metal: `Fixed` arithmetic and generic
+// numeric code over the `ops` traits in an interrupt handler (no heap:
+// accepted, decided per instance), against a timer interrupt.
+use board;
+use fixed;
+use ops;
+
+shared var ticks: u32 = 0;
+shared var total: i32 = 0;
+
+fn mix<T: ops.Add<Output = T> + ops.Mul<Output = T> + Copy>(a: T, b: T) -> T {
+    a * b + a
+}
+
+interrupt Timer.tick {
+    let x = fixed.Fixed.from(3) / 2;
+    let y = mix(x, fixed.Fixed.ONE * 2);
+    total += y.to_i32() + mix(1, 2);
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 3_000;
+    Timer.mask.timer = 1;
+    while ticks < 10 {
+        Board.leds = ticks as u16;
+    }
+    Timer.mask.timer = 0;
+    print("ticks: ", ticks >= 10, " each adds 7: ", total == ticks as i32 * 7, "\n");
+}
+
+// targets: baremetal
+// out: ticks: true each adds 7: true

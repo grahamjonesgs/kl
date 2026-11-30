@@ -1,0 +1,333 @@
+//! Fixed-point numbers: `Fixed`, a signed Q16.16 number (Rust's `fixed`
+//! crate's `I16F16`): 16 integer bits and 16 fractional ones, from -32768 to
+//! 32767.99998 in steps of 1/65536 (`Fixed.DELTA`).
+//!
+//! Its arithmetic is the integers' (KlaussCPU has no floating-point unit:
+//! klc's `f64` is software): `+` and `-` are an `i32`'s, `*` a 64-bit
+//! product shifted right by 16 (rounding toward minus infinity), `/` the
+//! dividend shifted left by 16 and divided (rounding toward zero; by zero it
+//! panics, as an integer division does). Every operation wraps on overflow,
+//! as Kl's integers do.
+//!
+//! ```kl
+//! use fixed;
+//!
+//! fn main() {
+//!     let half = fixed.Fixed.ONE / 2;
+//!     let x = fixed.Fixed.from(3) * half + fixed.Fixed.ONE;
+//!     print(x, " ", x.to_bits(), "\n");
+//! }
+//! ```
+use ops;
+use num;
+
+/// A signed Q16.16 fixed-point number: `bits / 65536`.
+#[derive(PartialOrd, Ord)]
+pub struct Fixed { bits: i32 }
+
+impl Fixed {
+    /// 0.
+    pub let ZERO: Fixed = Fixed { bits: 0 };
+    /// 1.
+    pub let ONE: Fixed = Fixed { bits: 65536 };
+    /// The smallest, -32768.
+    pub let MIN: Fixed = Fixed { bits: -2147483648 };
+    /// The largest, 32767.99998 (`32768 - DELTA`).
+    pub let MAX: Fixed = Fixed { bits: 2147483647 };
+    /// The smallest step, 1/65536.
+    pub let DELTA: Fixed = Fixed { bits: 1 };
+
+    /// The number whose bits are `b` (`b / 65536`).
+    pub fn from_bits(b: i32) -> Fixed {
+        Fixed { bits: b }
+    }
+
+    /// Its bits: the number times 65536.
+    pub fn to_bits(self) -> i32 {
+        self.bits
+    }
+
+    /// The nearest number to `x`; panics if `x` is NaN or out of range.
+    pub fn from_f64(x: f64) -> Fixed {
+        let v = (x * 65536.0).round();
+        if v.is_nan() || v < -2147483648.0 || v > 2147483647.0 {
+            panic("Fixed.from_f64: the value is NaN or out of range");
+        }
+        Fixed { bits: v as i32 }
+    }
+
+    /// The number as an f64 (exactly).
+    pub fn to_f64(self) -> f64 {
+        self.bits as f64 / 65536.0
+    }
+
+    /// Its absolute value (wrapping: the absolute value of `MIN` is `MIN`).
+    pub fn abs(self) -> Fixed {
+        if self.bits < 0 { Fixed { bits: 0 - self.bits } } else { *self }
+    }
+
+    /// The largest whole number not above it.
+    pub fn floor(self) -> Fixed {
+        Fixed { bits: self.bits & -65536 }
+    }
+
+    /// The floor, as an integer.
+    pub fn to_i32(self) -> i32 {
+        self.bits >> 16
+    }
+}
+
+impl ops.Add for Fixed {
+    type Output = Fixed;
+    fn add(self: Self, o: Fixed) -> Fixed {
+        Fixed { bits: self.bits + o.bits }
+    }
+}
+
+impl ops.Sub for Fixed {
+    type Output = Fixed;
+    fn sub(self: Self, o: Fixed) -> Fixed {
+        Fixed { bits: self.bits - o.bits }
+    }
+}
+
+impl ops.Mul for Fixed {
+    type Output = Fixed;
+    fn mul(self: Self, o: Fixed) -> Fixed {
+        Fixed { bits: (self.bits as i64 * o.bits as i64 >> 16) as i32 }
+    }
+}
+
+impl ops.Div for Fixed {
+    type Output = Fixed;
+    fn div(self: Self, o: Fixed) -> Fixed {
+        Fixed { bits: ((self.bits as i64 << 16) / o.bits as i64) as i32 }
+    }
+}
+
+impl ops.Rem for Fixed {
+    type Output = Fixed;
+    fn rem(self: Self, o: Fixed) -> Fixed {
+        Fixed { bits: self.bits % o.bits }
+    }
+}
+
+impl ops.Neg for Fixed {
+    type Output = Fixed;
+    fn neg(self: Self) -> Fixed {
+        Fixed { bits: 0 - self.bits }
+    }
+}
+
+impl ops.Mul<i32> for Fixed {
+    type Output = Fixed;
+    fn mul(self: Self, k: i32) -> Fixed {
+        Fixed { bits: self.bits * k }
+    }
+}
+
+impl ops.Div<i32> for Fixed {
+    type Output = Fixed;
+    fn div(self: Self, k: i32) -> Fixed {
+        Fixed { bits: self.bits / k }
+    }
+}
+
+impl ops.Mul<Fixed> for i32 {
+    type Output = Fixed;
+    fn mul(self: Self, f: Fixed) -> Fixed {
+        Fixed { bits: self * f.bits }
+    }
+}
+
+impl ops.AddAssign for Fixed {
+    fn add_assign(var self, o: Fixed) {
+        self.bits += o.bits;
+    }
+}
+
+impl ops.SubAssign for Fixed {
+    fn sub_assign(var self, o: Fixed) {
+        self.bits -= o.bits;
+    }
+}
+
+impl ops.MulAssign for Fixed {
+    fn mul_assign(var self, o: Fixed) {
+        *self = *self * o;
+    }
+}
+
+impl ops.DivAssign for Fixed {
+    fn div_assign(var self, o: Fixed) {
+        *self = *self / o;
+    }
+}
+
+impl ops.RemAssign for Fixed {
+    fn rem_assign(var self, o: Fixed) {
+        self.bits %= o.bits;
+    }
+}
+
+impl ops.MulAssign<i32> for Fixed {
+    fn mul_assign(var self, k: i32) {
+        self.bits *= k;
+    }
+}
+
+impl ops.DivAssign<i32> for Fixed {
+    fn div_assign(var self, k: i32) {
+        self.bits /= k;
+    }
+}
+
+/// An `i16` is exactly a `Fixed` (an `i8` or `u8` goes through `as i16`, so
+/// that an integer literal has one type to take: `Fixed.from(3)`).
+impl From<i16> for Fixed {
+    fn from(x: i16) -> Fixed {
+        Fixed { bits: x as i32 << 16 }
+    }
+}
+
+/// An `i32` in -32768..=32767; else `num.TryFromIntError`.
+impl TryFrom<i32> for Fixed {
+    type Error = num.TryFromIntError;
+    fn try_from(x: i32) -> Result<Fixed, num.TryFromIntError> {
+        let s: i16 = i16.try_from(x)?;
+        Ok(Fixed.from(s))
+    }
+}
+
+/// An `i64` in -32768..=32767; else `num.TryFromIntError`.
+impl TryFrom<i64> for Fixed {
+    type Error = num.TryFromIntError;
+    fn try_from(x: i64) -> Result<Fixed, num.TryFromIntError> {
+        let s: i16 = i16.try_from(x)?;
+        Ok(Fixed.from(s))
+    }
+}
+
+/// Every `Fixed` is exactly an f64.
+impl From<Fixed> for f64 {
+    fn from(f: Fixed) -> f64 {
+        f.to_f64()
+    }
+}
+
+/// The shortest decimal that reads back as the same number (at most five
+/// fractional digits), as the `fixed` crate prints: `1.5`, `0.1` (for the
+/// nearest number to 0.1), `-32768`.
+impl Display for Fixed {
+    fn fmt(self, f: *Formatter) {
+        var v = self.bits as i64;
+        if v < 0 {
+            f.write("-");
+            v = 0 - v;
+        }
+        let whole = v >> 16;
+        let frac = v & 65535;
+        f.write(whole);
+        if frac == 0 {
+            return;
+        }
+        // The fewest digits `d` whose nearest reading is `frac` again.
+        var scale: i64 = 10;
+        var digits = 1;
+        while digits < 5 {
+            let d = (frac * scale * 2 + 65536) / (65536 * 2);
+            if d < scale && (d * 65536 * 2 + scale) / (scale * 2) == frac {
+                break;
+            }
+            scale *= 10;
+            digits += 1;
+        }
+        var d = (frac * scale * 2 + 65536) / (65536 * 2);
+        f.write(".");
+        // Its digits, leading zeros included, trailing ones left out.
+        var lead = scale / 10;
+        while d > 0 {
+            f.write(d / lead);
+            d = d % lead;
+            lead /= 10;
+        }
+    }
+}
+
+/// As `Display`.
+impl Debug for Fixed {
+    fn fmt(self, f: *Formatter) {
+        f.write(*self);
+    }
+}
+
+test fn edges() {
+    assert_eq(Fixed.MIN.to_bits(), -2147483648);
+    assert_eq(Fixed.MAX.to_bits(), 2147483647);
+    assert_eq(format(Fixed.MIN), "-32768");
+    assert_eq(format(Fixed.MAX), "32767.99998");
+    assert_eq(format(Fixed.DELTA), "0.00002");
+    assert_eq(format(Fixed.ZERO), "0");
+    assert_eq(format(-Fixed.ONE), "-1");
+    assert(Fixed.MIN < Fixed.ZERO && Fixed.ZERO < Fixed.MAX);
+}
+
+test fn wrapping() {
+    assert(Fixed.MAX + Fixed.DELTA == Fixed.MIN);
+    assert(Fixed.MIN - Fixed.DELTA == Fixed.MAX);
+    assert(-Fixed.MIN == Fixed.MIN);
+    assert(Fixed.MIN.abs() == Fixed.MIN);
+}
+
+test fn arithmetic() {
+    let a = Fixed.from(3);
+    let half = Fixed.ONE / 2;
+    assert_eq(format(a * half), "1.5");
+    assert_eq(format(a / Fixed.from(2)), "1.5");
+    assert_eq(format(a % Fixed.from(2)), "1");
+    assert_eq(format(2 * a), "6");
+    assert_eq(format(a * 2), "6");
+    assert_eq(format(a / 2), "1.5");
+    var x = a;
+    x += half;
+    x -= Fixed.ONE;
+    x *= Fixed.from(4);
+    x /= 5;
+    assert_eq(format(x), "2");
+}
+
+test fn rounding() {
+    // `*` rounds toward minus infinity, `/` toward zero.
+    let third = Fixed.ONE / Fixed.from(3);
+    assert_eq(third.to_bits(), 21845);
+    assert_eq((-Fixed.ONE / Fixed.from(3)).to_bits(), -21845);
+    assert_eq((Fixed.DELTA * Fixed.from_bits(32768)).to_bits(), 0);
+    assert_eq((-Fixed.DELTA * Fixed.from_bits(32768)).to_bits(), -1);
+    assert_eq(Fixed.from_f64(-2.5).floor().to_i32(), -3);
+    assert_eq(Fixed.from_f64(2.75).floor().to_i32(), 2);
+}
+
+test fn printing() {
+    assert_eq(format(Fixed.from_f64(0.1)), "0.1");
+    assert_eq(format(Fixed.from_f64(-0.1)), "-0.1");
+    assert_eq(format(Fixed.from_f64(1.25)), "1.25");
+    assert_eq(format(Fixed.from_f64(3.14159)), "3.14159");
+    // Every power of two reads back from what it prints.
+    var b: i32 = 1;
+    while b > 0 {
+        let x = Fixed.from_bits(b);
+        let back = Fixed.from_f64(x.to_f64());
+        assert(back == x);
+        b = b << 1;
+    }
+}
+
+test fn conversions() {
+    assert(Fixed.try_from(32767).is_ok());
+    assert(Fixed.try_from(32768).is_err());
+    let i: i64 = -32768;
+    assert(Fixed.try_from(i).is_ok());
+    let f: f64 = Fixed.from(7).into();
+    assert_eq(f, 7.0);
+    assert_eq(f64.from(Fixed.ONE / 4), 0.25);
+}

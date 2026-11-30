@@ -26,6 +26,7 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("os", include_str!("../lib/os.kl")),
     ("cpu", include_str!("../lib/cpu.kl")),
     ("atomic", include_str!("../lib/atomic.kl")),
+    ("fixed", include_str!("../lib/fixed.kl")),
     ("ops", include_str!("../lib/ops.kl")),
     ("num", include_str!("../lib/num.kl")),
     ("cmp", include_str!("../lib/cmp.kl")),

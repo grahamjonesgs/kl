@@ -1,0 +1,705 @@
+// Milestone I: the cost of generic traits (plan §28.8, measured in the
+// status): 30 types, each with `ops.Add`, `ops.Mul` and a `From<i16>`, and a
+// generic function over them at each.
+use ops;
+
+struct S0 { v: i64 }
+
+impl ops.Add for S0 {
+    type Output = S0;
+    fn add(self: Self, o: S0) -> S0 {
+        S0 { v: self.v + o.v + 0 }
+    }
+}
+
+impl ops.Mul for S0 {
+    type Output = S0;
+    fn mul(self: Self, o: S0) -> S0 {
+        S0 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S0 {
+    fn from(x: i16) -> S0 {
+        S0 { v: x as i64 }
+    }
+}
+
+struct S1 { v: i64 }
+
+impl ops.Add for S1 {
+    type Output = S1;
+    fn add(self: Self, o: S1) -> S1 {
+        S1 { v: self.v + o.v + 1 }
+    }
+}
+
+impl ops.Mul for S1 {
+    type Output = S1;
+    fn mul(self: Self, o: S1) -> S1 {
+        S1 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S1 {
+    fn from(x: i16) -> S1 {
+        S1 { v: x as i64 }
+    }
+}
+
+struct S2 { v: i64 }
+
+impl ops.Add for S2 {
+    type Output = S2;
+    fn add(self: Self, o: S2) -> S2 {
+        S2 { v: self.v + o.v + 2 }
+    }
+}
+
+impl ops.Mul for S2 {
+    type Output = S2;
+    fn mul(self: Self, o: S2) -> S2 {
+        S2 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S2 {
+    fn from(x: i16) -> S2 {
+        S2 { v: x as i64 }
+    }
+}
+
+struct S3 { v: i64 }
+
+impl ops.Add for S3 {
+    type Output = S3;
+    fn add(self: Self, o: S3) -> S3 {
+        S3 { v: self.v + o.v + 3 }
+    }
+}
+
+impl ops.Mul for S3 {
+    type Output = S3;
+    fn mul(self: Self, o: S3) -> S3 {
+        S3 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S3 {
+    fn from(x: i16) -> S3 {
+        S3 { v: x as i64 }
+    }
+}
+
+struct S4 { v: i64 }
+
+impl ops.Add for S4 {
+    type Output = S4;
+    fn add(self: Self, o: S4) -> S4 {
+        S4 { v: self.v + o.v + 4 }
+    }
+}
+
+impl ops.Mul for S4 {
+    type Output = S4;
+    fn mul(self: Self, o: S4) -> S4 {
+        S4 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S4 {
+    fn from(x: i16) -> S4 {
+        S4 { v: x as i64 }
+    }
+}
+
+struct S5 { v: i64 }
+
+impl ops.Add for S5 {
+    type Output = S5;
+    fn add(self: Self, o: S5) -> S5 {
+        S5 { v: self.v + o.v + 5 }
+    }
+}
+
+impl ops.Mul for S5 {
+    type Output = S5;
+    fn mul(self: Self, o: S5) -> S5 {
+        S5 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S5 {
+    fn from(x: i16) -> S5 {
+        S5 { v: x as i64 }
+    }
+}
+
+struct S6 { v: i64 }
+
+impl ops.Add for S6 {
+    type Output = S6;
+    fn add(self: Self, o: S6) -> S6 {
+        S6 { v: self.v + o.v + 6 }
+    }
+}
+
+impl ops.Mul for S6 {
+    type Output = S6;
+    fn mul(self: Self, o: S6) -> S6 {
+        S6 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S6 {
+    fn from(x: i16) -> S6 {
+        S6 { v: x as i64 }
+    }
+}
+
+struct S7 { v: i64 }
+
+impl ops.Add for S7 {
+    type Output = S7;
+    fn add(self: Self, o: S7) -> S7 {
+        S7 { v: self.v + o.v + 7 }
+    }
+}
+
+impl ops.Mul for S7 {
+    type Output = S7;
+    fn mul(self: Self, o: S7) -> S7 {
+        S7 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S7 {
+    fn from(x: i16) -> S7 {
+        S7 { v: x as i64 }
+    }
+}
+
+struct S8 { v: i64 }
+
+impl ops.Add for S8 {
+    type Output = S8;
+    fn add(self: Self, o: S8) -> S8 {
+        S8 { v: self.v + o.v + 8 }
+    }
+}
+
+impl ops.Mul for S8 {
+    type Output = S8;
+    fn mul(self: Self, o: S8) -> S8 {
+        S8 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S8 {
+    fn from(x: i16) -> S8 {
+        S8 { v: x as i64 }
+    }
+}
+
+struct S9 { v: i64 }
+
+impl ops.Add for S9 {
+    type Output = S9;
+    fn add(self: Self, o: S9) -> S9 {
+        S9 { v: self.v + o.v + 9 }
+    }
+}
+
+impl ops.Mul for S9 {
+    type Output = S9;
+    fn mul(self: Self, o: S9) -> S9 {
+        S9 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S9 {
+    fn from(x: i16) -> S9 {
+        S9 { v: x as i64 }
+    }
+}
+
+struct S10 { v: i64 }
+
+impl ops.Add for S10 {
+    type Output = S10;
+    fn add(self: Self, o: S10) -> S10 {
+        S10 { v: self.v + o.v + 10 }
+    }
+}
+
+impl ops.Mul for S10 {
+    type Output = S10;
+    fn mul(self: Self, o: S10) -> S10 {
+        S10 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S10 {
+    fn from(x: i16) -> S10 {
+        S10 { v: x as i64 }
+    }
+}
+
+struct S11 { v: i64 }
+
+impl ops.Add for S11 {
+    type Output = S11;
+    fn add(self: Self, o: S11) -> S11 {
+        S11 { v: self.v + o.v + 11 }
+    }
+}
+
+impl ops.Mul for S11 {
+    type Output = S11;
+    fn mul(self: Self, o: S11) -> S11 {
+        S11 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S11 {
+    fn from(x: i16) -> S11 {
+        S11 { v: x as i64 }
+    }
+}
+
+struct S12 { v: i64 }
+
+impl ops.Add for S12 {
+    type Output = S12;
+    fn add(self: Self, o: S12) -> S12 {
+        S12 { v: self.v + o.v + 12 }
+    }
+}
+
+impl ops.Mul for S12 {
+    type Output = S12;
+    fn mul(self: Self, o: S12) -> S12 {
+        S12 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S12 {
+    fn from(x: i16) -> S12 {
+        S12 { v: x as i64 }
+    }
+}
+
+struct S13 { v: i64 }
+
+impl ops.Add for S13 {
+    type Output = S13;
+    fn add(self: Self, o: S13) -> S13 {
+        S13 { v: self.v + o.v + 13 }
+    }
+}
+
+impl ops.Mul for S13 {
+    type Output = S13;
+    fn mul(self: Self, o: S13) -> S13 {
+        S13 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S13 {
+    fn from(x: i16) -> S13 {
+        S13 { v: x as i64 }
+    }
+}
+
+struct S14 { v: i64 }
+
+impl ops.Add for S14 {
+    type Output = S14;
+    fn add(self: Self, o: S14) -> S14 {
+        S14 { v: self.v + o.v + 14 }
+    }
+}
+
+impl ops.Mul for S14 {
+    type Output = S14;
+    fn mul(self: Self, o: S14) -> S14 {
+        S14 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S14 {
+    fn from(x: i16) -> S14 {
+        S14 { v: x as i64 }
+    }
+}
+
+struct S15 { v: i64 }
+
+impl ops.Add for S15 {
+    type Output = S15;
+    fn add(self: Self, o: S15) -> S15 {
+        S15 { v: self.v + o.v + 15 }
+    }
+}
+
+impl ops.Mul for S15 {
+    type Output = S15;
+    fn mul(self: Self, o: S15) -> S15 {
+        S15 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S15 {
+    fn from(x: i16) -> S15 {
+        S15 { v: x as i64 }
+    }
+}
+
+struct S16 { v: i64 }
+
+impl ops.Add for S16 {
+    type Output = S16;
+    fn add(self: Self, o: S16) -> S16 {
+        S16 { v: self.v + o.v + 16 }
+    }
+}
+
+impl ops.Mul for S16 {
+    type Output = S16;
+    fn mul(self: Self, o: S16) -> S16 {
+        S16 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S16 {
+    fn from(x: i16) -> S16 {
+        S16 { v: x as i64 }
+    }
+}
+
+struct S17 { v: i64 }
+
+impl ops.Add for S17 {
+    type Output = S17;
+    fn add(self: Self, o: S17) -> S17 {
+        S17 { v: self.v + o.v + 17 }
+    }
+}
+
+impl ops.Mul for S17 {
+    type Output = S17;
+    fn mul(self: Self, o: S17) -> S17 {
+        S17 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S17 {
+    fn from(x: i16) -> S17 {
+        S17 { v: x as i64 }
+    }
+}
+
+struct S18 { v: i64 }
+
+impl ops.Add for S18 {
+    type Output = S18;
+    fn add(self: Self, o: S18) -> S18 {
+        S18 { v: self.v + o.v + 18 }
+    }
+}
+
+impl ops.Mul for S18 {
+    type Output = S18;
+    fn mul(self: Self, o: S18) -> S18 {
+        S18 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S18 {
+    fn from(x: i16) -> S18 {
+        S18 { v: x as i64 }
+    }
+}
+
+struct S19 { v: i64 }
+
+impl ops.Add for S19 {
+    type Output = S19;
+    fn add(self: Self, o: S19) -> S19 {
+        S19 { v: self.v + o.v + 19 }
+    }
+}
+
+impl ops.Mul for S19 {
+    type Output = S19;
+    fn mul(self: Self, o: S19) -> S19 {
+        S19 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S19 {
+    fn from(x: i16) -> S19 {
+        S19 { v: x as i64 }
+    }
+}
+
+struct S20 { v: i64 }
+
+impl ops.Add for S20 {
+    type Output = S20;
+    fn add(self: Self, o: S20) -> S20 {
+        S20 { v: self.v + o.v + 20 }
+    }
+}
+
+impl ops.Mul for S20 {
+    type Output = S20;
+    fn mul(self: Self, o: S20) -> S20 {
+        S20 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S20 {
+    fn from(x: i16) -> S20 {
+        S20 { v: x as i64 }
+    }
+}
+
+struct S21 { v: i64 }
+
+impl ops.Add for S21 {
+    type Output = S21;
+    fn add(self: Self, o: S21) -> S21 {
+        S21 { v: self.v + o.v + 21 }
+    }
+}
+
+impl ops.Mul for S21 {
+    type Output = S21;
+    fn mul(self: Self, o: S21) -> S21 {
+        S21 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S21 {
+    fn from(x: i16) -> S21 {
+        S21 { v: x as i64 }
+    }
+}
+
+struct S22 { v: i64 }
+
+impl ops.Add for S22 {
+    type Output = S22;
+    fn add(self: Self, o: S22) -> S22 {
+        S22 { v: self.v + o.v + 22 }
+    }
+}
+
+impl ops.Mul for S22 {
+    type Output = S22;
+    fn mul(self: Self, o: S22) -> S22 {
+        S22 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S22 {
+    fn from(x: i16) -> S22 {
+        S22 { v: x as i64 }
+    }
+}
+
+struct S23 { v: i64 }
+
+impl ops.Add for S23 {
+    type Output = S23;
+    fn add(self: Self, o: S23) -> S23 {
+        S23 { v: self.v + o.v + 23 }
+    }
+}
+
+impl ops.Mul for S23 {
+    type Output = S23;
+    fn mul(self: Self, o: S23) -> S23 {
+        S23 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S23 {
+    fn from(x: i16) -> S23 {
+        S23 { v: x as i64 }
+    }
+}
+
+struct S24 { v: i64 }
+
+impl ops.Add for S24 {
+    type Output = S24;
+    fn add(self: Self, o: S24) -> S24 {
+        S24 { v: self.v + o.v + 24 }
+    }
+}
+
+impl ops.Mul for S24 {
+    type Output = S24;
+    fn mul(self: Self, o: S24) -> S24 {
+        S24 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S24 {
+    fn from(x: i16) -> S24 {
+        S24 { v: x as i64 }
+    }
+}
+
+struct S25 { v: i64 }
+
+impl ops.Add for S25 {
+    type Output = S25;
+    fn add(self: Self, o: S25) -> S25 {
+        S25 { v: self.v + o.v + 25 }
+    }
+}
+
+impl ops.Mul for S25 {
+    type Output = S25;
+    fn mul(self: Self, o: S25) -> S25 {
+        S25 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S25 {
+    fn from(x: i16) -> S25 {
+        S25 { v: x as i64 }
+    }
+}
+
+struct S26 { v: i64 }
+
+impl ops.Add for S26 {
+    type Output = S26;
+    fn add(self: Self, o: S26) -> S26 {
+        S26 { v: self.v + o.v + 26 }
+    }
+}
+
+impl ops.Mul for S26 {
+    type Output = S26;
+    fn mul(self: Self, o: S26) -> S26 {
+        S26 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S26 {
+    fn from(x: i16) -> S26 {
+        S26 { v: x as i64 }
+    }
+}
+
+struct S27 { v: i64 }
+
+impl ops.Add for S27 {
+    type Output = S27;
+    fn add(self: Self, o: S27) -> S27 {
+        S27 { v: self.v + o.v + 27 }
+    }
+}
+
+impl ops.Mul for S27 {
+    type Output = S27;
+    fn mul(self: Self, o: S27) -> S27 {
+        S27 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S27 {
+    fn from(x: i16) -> S27 {
+        S27 { v: x as i64 }
+    }
+}
+
+struct S28 { v: i64 }
+
+impl ops.Add for S28 {
+    type Output = S28;
+    fn add(self: Self, o: S28) -> S28 {
+        S28 { v: self.v + o.v + 28 }
+    }
+}
+
+impl ops.Mul for S28 {
+    type Output = S28;
+    fn mul(self: Self, o: S28) -> S28 {
+        S28 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S28 {
+    fn from(x: i16) -> S28 {
+        S28 { v: x as i64 }
+    }
+}
+
+struct S29 { v: i64 }
+
+impl ops.Add for S29 {
+    type Output = S29;
+    fn add(self: Self, o: S29) -> S29 {
+        S29 { v: self.v + o.v + 29 }
+    }
+}
+
+impl ops.Mul for S29 {
+    type Output = S29;
+    fn mul(self: Self, o: S29) -> S29 {
+        S29 { v: self.v * o.v }
+    }
+}
+
+impl From<i16> for S29 {
+    fn from(x: i16) -> S29 {
+        S29 { v: x as i64 }
+    }
+}
+
+fn poly<T: ops.Add<Output = T> + ops.Mul<Output = T> + From<i16> + Copy>(x: T) -> T {
+    x * x + T.from(3) * x + T.from(1)
+}
+
+fn main() {
+    var s: i64 = 0;
+    s += poly(S0 { v: 0 }).v;
+    s += poly(S1 { v: 1 }).v;
+    s += poly(S2 { v: 2 }).v;
+    s += poly(S3 { v: 3 }).v;
+    s += poly(S4 { v: 4 }).v;
+    s += poly(S5 { v: 5 }).v;
+    s += poly(S6 { v: 6 }).v;
+    s += poly(S7 { v: 7 }).v;
+    s += poly(S8 { v: 8 }).v;
+    s += poly(S9 { v: 9 }).v;
+    s += poly(S10 { v: 10 }).v;
+    s += poly(S11 { v: 11 }).v;
+    s += poly(S12 { v: 12 }).v;
+    s += poly(S13 { v: 13 }).v;
+    s += poly(S14 { v: 14 }).v;
+    s += poly(S15 { v: 15 }).v;
+    s += poly(S16 { v: 16 }).v;
+    s += poly(S17 { v: 17 }).v;
+    s += poly(S18 { v: 18 }).v;
+    s += poly(S19 { v: 19 }).v;
+    s += poly(S20 { v: 20 }).v;
+    s += poly(S21 { v: 21 }).v;
+    s += poly(S22 { v: 22 }).v;
+    s += poly(S23 { v: 23 }).v;
+    s += poly(S24 { v: 24 }).v;
+    s += poly(S25 { v: 25 }).v;
+    s += poly(S26 { v: 26 }).v;
+    s += poly(S27 { v: 27 }).v;
+    s += poly(S28 { v: 28 }).v;
+    s += poly(S29 { v: 29 }).v;
+    print(s, "\n");
+}
+
+// out: 10760

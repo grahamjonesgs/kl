@@ -1732,7 +1732,15 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
             continue;
         }
         done.push(p);
-        let Some(refs) = g.bound_refs.get(&p).cloned() else { continue };
+        let Some(refs) = g.bound_refs.get(&p).cloned() else {
+            // (Its bounds' supertraits with arguments: `T: Real` with `trait
+            // Real: From<i16>`.)
+            if g.params[p].insts.iter().any(|i| !i.trait_.prelude()) {
+                let span = g.params[p].decl;
+                g.bound_param(p, Vec::new(), span, 0, diags);
+            }
+            continue;
+        };
         let sc = Scope { params: &scope, self_ty: self_ty.as_ref(), behind_ptr: false };
         let me = Type::Param(p);
         let mut insts: Vec<TraitInst> = Vec::new();
