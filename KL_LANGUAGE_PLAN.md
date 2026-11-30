@@ -13451,7 +13451,15 @@ bodies call `next` on `Self`. So:
   are kept for the messages but marked *undecided*: a cycle is refused only
   if it is a cycle without them. One that needs an undecided edge is left
   to U's backstop at monomorphization (with its error and chain), as ID27
-  already leaves growth through projections.
+  already leaves growth through projections. *(As built, after the core
+  review's BLOCKER 1, §28.19: undecided edges are no longer ignored but
+  weighed. Such an edge is taken only where `U` is that `impl`'s type,
+  and the `impl`'s parameter is then a part of `U`, a level smaller: the
+  test weighs it -1 and a growing edge by its depth, follows the head a
+  parameter is known to have, and refuses a cycle of positive weight. The
+  false cycles above weigh 0 or less, or need another head's `impl`; real
+  polymorphic recursion through a call on a bare parameter is refused as
+  main refuses it.)*
 
 W's own refused cases keep their errors: tests/fail/traits_recursion's
 cycles go through an `impl`'s parameter (`Grow`) and through a provided
@@ -14765,7 +14773,10 @@ board the hello build is ~13 s, mostly LLVM).
    refuses only through W's over-wide trait edges in the expansive-cycle
    test (the review's p6b.kl, §28.3.8), now accepted, or, if one is
    infinite after all, stopped by U's backstop with its message instead of
-   D11's. Each tests/fail difference is listed by program in the status.
+   D11's; and (§28.19, the core review's NIT 1) the help for a method two
+   traits give writing a `self: Self` method's receiver by value, as it
+   compiles (main's wrote `&a`). Each tests/fail difference is listed by
+   program in the status.
 2. **Built-in operands never reach a trait.** An operator, `as`, `?` with
    one error type, and `for` over a built-in sequence or range form take
    main's code, first and unchanged; the trait paths start only where main
@@ -14810,7 +14821,8 @@ board the hello build is ~13 s, mostly LLVM).
 11. **`?`**: unchanged where the error types are equal; one `From` call
     otherwise.
 12. **Monomorphization ends** for every program the expansive-cycle test
-    accepts, through instance memoization and U's backstop.
+    accepts, through instance memoization, U's backstop and (§28.19) a
+    budget of instances: 1000 per generic function, 20,000 in all.
 13. **Names.** Generic trait instances' symbols and debug names are unique,
     made from fields; W's names are unchanged.
 14. **Templates only** in the language server and klc doc.
@@ -14827,10 +14839,13 @@ board the hello build is ~13 s, mostly LLVM).
     uses the heap or waits; W's and the program's traits keep WD16.
 18. **Iterators move** (§28.17 M3): no type with an `impl Iterator` is
     `Copy`; ranges are, and keep main's loop.
-19. **The expansive-cycle test refuses only cycles of decided edges**
-    (§28.17 B1): a provided body's `Self` gets an edge only from calls of
-    its own method that may reach it, and a cycle that needs an "every
-    `impl`" edge is left to U's backstop.
+19. **The expansive-cycle test refuses only cycles that grow** (§28.17
+    B1, as built §28.19): a provided body's `Self` gets an edge only from
+    calls of its own method that may reach it; an "every `impl`" edge is
+    taken only into the `impl` of the head its parameter is known to have
+    and weighs -1, a growing edge its depth, and a cycle is refused when
+    its weight is positive. Without "every `impl`" edges this is main's
+    test.
 
 ### 28.15 What the design leaves for later
 
@@ -14862,6 +14877,10 @@ board the hello build is ~13 s, mostly LLVM).
   bounds in bounds (`Iterator<Item: Ord>`), `where` on traits and structs,
   bounds on struct parameters (U's D4).
 - `dyn Trait` (W's §25.9), `Default`, `Hash`, `sort`.
+- A trait's associated constant at a concrete type as a constant: an array
+  length, a top-level variable's value (Rust allows `[T; <P as K>::A]`);
+  the error says so and points to an inherent constant (§28.19, the core
+  review's NIT 5).
 - lib/fixed.kl's other formats (Q8.8, Q32.32), saturating and checked
   arithmetic, parsing a `Fixed` from text.
 
@@ -15353,12 +15372,33 @@ and 513,918 at -O2 (19×); `.text` at -O0 of `render<f64>` 852 bytes and
 in 2 of 768 cells (the design expected 0; the example's output records
 2).
 
+**The core review's fixes** (2026-11-30, §28.19; Ia-f1 a9845b0 to Ia-f8):
+the core review of I-a as built (1 BLOCKER, 0 MAJOR, 4 MINOR, 5 NIT) is
+fixed, all but NIT 2 (the tools review's agent's): the expansive-cycle test
+weighs B1's undecided edges and an instance budget backs it (BLOCKER 1),
+nested user indexes are written through `index_mut` (MINOR 1), `index_mut`'s
+view is in use from its call in `c[i] op= v` (MINOR 2), `x.into()` under
+`where U: From<T>` (MINOR 3), associated constants that would divide by
+zero are refused at compile time (MINOR 4), and the NITs' messages and
+`Fixed`'s tie rule. `cargo test` release 6371 passed, 0 failed, and 134
+unit tests; debug 6371 and 134 likewise; editors/vscode-test 62 + 13 + 53. The
+governing-rule check rerun (the same 949 programs, 5,763 builds, at -O0
+without and with `-g` and `--checked`): 5,694 identical; 0 refused by I
+that main accepts; 0 IR differences; diagnostics differ for 15 programs
+main refuses (69 builds), the list above but for the guide's
+09-option-and-result program 152, which now matches main (IB11's help
+isn't given for a `str` error). tests/ir.sums: 10 hashes of the programs
+using lib/fixed.kl change (NIT 4, listed in §28.19), the rest unchanged.
+Decided by Claude, for Graham to review: IF1–IF8 (§28.19).
+
 **Decided in the build** (decided by Claude, for Graham to review):
 
 - **IB1.** An associated constant's value is checked once (a constant
   expression: no call, so no user operator) and inlined per instance as
   its substituted expression, not folded by klc (LLVM folds it); its type
-  may not own memory (it is copied wherever used).
+  may not own memory (it is copied wherever used). (§28.19, MINOR 4: a
+  division by zero or an index out of bounds in it is refused at the
+  declaration, or for each type it is used at.)
 - **IB2.** An inherent constant is a top-level constant keyed `Type::NAME`
   (lowered as `@"kl.g.Type::NAME"`), reached as `Type.NAME`; refused on a
   generic type ("one value for every instance").
@@ -15387,7 +15427,8 @@ in 2 of 768 cells (the design expected 0; the example's output records
   what it finds comes through I's trait calls on parameters.
 - **IB9.** `Fixed.abs(MIN)` wraps to MIN; `from_f64` rounds half away from
   zero (f64's `round`); the decimal is the shortest that reads back, at
-  most 5 digits.
+  most 5 digits (a tie of two five-digit decimals to the even digit, as
+  Rust rounds: §28.19, NIT 4).
 - **IB10.** Two bounds with associated types of one name (`T: ops.Add +
   ops.Mul`) give the projection parameters their qualified names
   (`<T as ops.Mul>.Output`); `T.Output` is then an error with both fixes.
@@ -15424,3 +15465,151 @@ in 2 of 768 cells (the design expected 0; the example's output records
   predicates against `binary` for every built-in pair are covered by the
   run/fail tests (gtraits_decl's overlap cases, gtraits_convert_pairs'
   every pair against Rust) rather than written as unit tests.
+
+### 28.19 The review's fixes: core
+
+The core review of I-a as built (soundness, checker, codegen;
+~/.cache/kl-gtraits-review/built/core.md, at c744878: 1 BLOCKER, 0 MAJOR,
+4 MINOR, 5 NIT), fixed in Ia-f1 to Ia-f8 on branch `gtraits`. NIT 2 (`?`'s
+messages, check/option.rs) is the tools review's agent's, on
+`gtraits-tools`. Each finding has a regression test made from its
+reproducer.
+
+**BLOCKER 1** (Ia-f1 a9845b0): the review's rec7.kl, polymorphic recursion
+through a call on a bare type parameter (`f<X: T>` calls `x.go(n)`, and
+`W`'s and `V`'s `go` call `f` with `W<Self>` and `V<Self>`), went past the
+expansive-cycle test, which ignored B1's undecided edges, to U's depth
+backstop, which would stop it only after about 2^32 instances: klc grew to
+25 GB. Main refuses it at once. Two fixes:
+
+- *The test weighs undecided edges instead of ignoring them.* An edge from
+  a call on `U` to an `impl`'s parameter `q` is taken only when `U` is
+  that `impl`'s type, and then `q` is an argument of `U`'s head (D13: an
+  `impl`'s parameters are its type's arguments, in order), one level
+  smaller. So the test runs on (parameter, head it is known to have)
+  states: a growing edge gives its target the argument's head, a
+  pass-through edge keeps it, an "every `impl`" edge forgets it; an
+  undecided edge is taken only into the `impl` of the known head (or any
+  when unknown). Edges are weighed by depth (a level per type made of
+  others: an instance's arguments, an array's element, a view's target, a
+  function type's parts): a growing edge by how deep its parameter sits in
+  the argument, an undecided one -1, the rest 0. A strongly connected
+  component holding a cycle of positive weight (Bellman-Ford) has every
+  growing edge in it reported, with main's error. This is sound: with no
+  positive cycle every parameter's depth is bounded, so there are finitely
+  many instances (growth through associated types aside, which the
+  backstop catches). Without undecided edges a cycle with a growing edge
+  has a positive weight, so main's programs get main's test; an "every
+  `impl`" edge from an operation (`==`, `clone`, ...) keeps W's weight 0.
+  rec7 gets main's four errors at once; the design review's p6b.kl stays
+  accepted, and so do adapters that call a provided method on the adapter
+  they hold, one and two levels deep (`self.inner.twice()` on a `Wrap<I>`
+  or a `Wrap<Wrap<I>>`: the false cycle goes in with weight +1 or +2 and
+  out through as many undecided edges, or needs `Outer`'s `impl` for a
+  `Wrap`), which main refused.
+- *A budget of instances* (mono.rs): 1000 instances of one generic
+  function and 20,000 in all, reported once, at the call, with the chain,
+  for growth the test can't see (an associated type fed back into a call,
+  as gtraits_recursion; branching, gtraits_budget stops in 0.09 s). The
+  largest real programs make 30 instances of one function and 60 in all
+  (generics_many, traits_many, gtraits_many, the guide's programs).
+- tests/suite.rs runs each tests/fail program within 30 s.
+
+**MINOR 1** (Ia-f2 5d093ab): `g[i][j] = v` turned only the outer `Index`
+call into `index_mut`. `writable_place` now makes a receiver that is itself
+reached through a user index writable first, recursively (rustc's mutable
+place context), and a refusal there isn't reported a second time. The
+read-only message reads "cannot write through `[]` into what `p`, a
+read-only pointer (*const Grid), points to".
+
+**MINOR 2** (Ia-f3 82b315b): in `vn[0] += peek(&vn)` the receiver
+`&*vn.index_mut(0)` was a two-phase (reserved) argument, and the reservation
+covered the loan `index_mut` returned. A borrow of what an `index_mut` call
+returns is no longer reserved, so the value can't read `vn` (Rust refuses
+`v[0] += v[1]` on a `Vec` of a type with `AddAssign`); a plain place and a
+built-in element keep the reservation. *Found while fixing it:* main itself
+accepts `add_to(&*get_mut(&vn, 0), peek(&vn))`, a reserved reborrow of a
+call's writable result (the same hole, written by hand); left as it is, as
+invariant 1 requires (§2 of OPEN_ITEMS, for Graham).
+
+**MINOR 3** (Ia-f4 ae54596): a type parameter's method candidates gain
+`Into` (`TryInto`) where some type has the bound `From<T>` (`TryFrom<T>`),
+after its own bounds' traits, so `x.into()` works under `where U:
+From<T>`; `<T as TryInto<U>>.Error` of a parameter projects by the rule to
+`U`'s `TryFrom<T>.Error`. A missing conversion bound is reported as `T:
+Into<U>` (the type wanted), and the missing-bound help and "declared here,
+with the bounds" show generic bounds with their arguments (`U: From<T>`).
+
+**MINOR 4** (Ia-f5 1028062): `fold_const` works over a `ConstEnv` (the
+checker's globals or mono's program), and `const_panic` finds a division by
+zero or an index out of bounds with constant operands. An associated
+constant's value is checked at its declaration and, when it depends on the
+type, for each type it is used at (the error at the use, with the value's
+place and the constants it went through). The value is still inlined
+unfolded (IB1): the IR doesn't change. With it, NIT 3's constant cycle:
+the chain stops at its first repeat.
+
+**NITs** (Ia-f6 169e237, Ia-f7 7e8a985): NIT 1, the ambiguity's help writes
+a `self: Self` method's receiver by value; NIT 3, "an `i32` has no
+`ops.Mul<W>`", "`<S as ops.Add>.Output` is `i64`", an inherent constant
+shown as `D.B`, no second error at a write after a refused `impl
+ops.IndexMut`; NIT 4, `Fixed`'s tie to the even digit; NIT 5, the "must be
+a constant" error says a trait's associated constant isn't one there.
+
+**Decided by Claude, for Graham to review:**
+
+- **IF1. The expansive-cycle test weighs edges by depth and follows known
+  heads** (above), rather than the review's alternatives (keeping W's
+  edges for a method every `impl` writes, or refusing a cycle with a
+  growing edge reachable from a concrete `impl`): it is sound, it is
+  main's test where there are no undecided edges, and it accepts the
+  adapter cycles B1 was for.
+- **IF2. The budget: 1000 instances per generic function, 20,000 in all**,
+  33 and 333 times the largest real programs; reported once (later calls
+  just stop). The depth backstop (32 levels, 1024 characters) stays.
+- **IF3. MINOR 2 refused, as Rust does**, rather than evaluating the value
+  before `index_mut` (that would change §28.5.2's order, the place first,
+  which Rust has for an overloaded `op=`). Main's hand-written hole is
+  left (invariant 1).
+- **IF4. `Into` by rule for a bare parameter only where a `From<T>` bound
+  exists** (Rust finds `into` on every type through its blanket `impl`):
+  an unbounded parameter's `x.into()` keeps U's missing-bound error, now
+  `T: Into<U>`.
+- **IF5. A constant that would panic is refused at compile time, not
+  folded**: IB1's inlining stays, so no IR changes; the check runs where the
+  value can be worked out (the declaration, else each type it is used at).
+- **IF6. `Fixed` prints a tie to the even digit**, as Rust rounds a tie
+  (`format!("{:.5}", 0.015625)` is `0.01562`; `fmt.fixed` already does);
+  the `fixed` crate couldn't be checked offline. All 131,072 values from 0
+  to 1 and -3 to -4 print as the first of Rust's `{:.1}`..`{:.5}` of the
+  exact value that reads back.
+- **IF7. A trait's associated constant isn't a constant for an array
+  length or a top-level variable's value, even at a concrete type**
+  (documented, §28.15 and the guide, not built): lengths are worked out as
+  types are resolved, before the `impl`s' values are checked. The error
+  says so and points to an inherent constant.
+- **IF8. NIT 1's corrected help is a new kind in invariant 1's list** (a
+  main program with two traits giving one `self: Self` method gets the
+  help that compiles); no tests/fail program of main's has one.
+
+**Tests.** New: fail/gtraits_recursion_branch, gtraits_budget,
+gtraits_index_nested, gtraits_index_assign_loans, gtraits_into_help,
+gtraits_const_panic, gtraits_const_panic_inst, gtraits_nits,
+gtraits_inherent_const_move; run/gtraits_compose_provided,
+gtraits_index_nested, gtraits_into_rule, fixed_print_ties (each with its
+Rust twin's output). fail/gtraits_calls' expected binding message
+changed (NIT 3).
+
+**tests/ir.sums:** every hash recorded before unchanged but the programs
+using lib/fixed.kl (Ia-f7, NIT 4: Display's code, and elsewhere only the
+numbering of constants): fixed_basic, hw/fixed_cycles and
+examples/fixed_vs_f64 on all three targets, hw/gtraits_irq on bare metal
+(10 hashes). `render`'s code in fixed_cycles is the same, so §28.18's cycle
+counts stand. The new run programs are added.
+
+**tests/fail against main** (main 3441d65's klc against this branch's,
+every tests/fail program): the same 7 of main's programs differ as before,
+each of invariant 1's kinds (generics_syntax, hw_syntax_errors,
+methods_syntax, modules_unknown, option_try,
+traits_review_d_missing_module, traits_syntax); traits_recursion is
+identical to main; against I-a as reviewed, only the new tests differ.

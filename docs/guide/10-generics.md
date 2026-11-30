@@ -470,7 +470,14 @@ its method, or an operation that runs it (`==`, `<`, `clone`, `drop`,
 printing) on a type holding a parameter, when that `impl` calls back with
 a bigger type (an `eq` that compares a `Wrap<Wrap<T>>`). The error is at
 the operation: `` `==` gives `T` the type `Wrap<T>` on a path that comes
-back to it ``.
+back to it ``. A method call on a value of a parameter's type may reach any
+`impl` of the trait, but only the one for the type the value has, and
+inside it a part of that type: a cycle through such calls is refused only
+where the types grow around it. What the check can't see, a type that
+grows through an associated type (chapter 12), is stopped as klc makes the
+instances: an error when a type argument nests 32 deep or a generic
+function would get more than 1000 instances (a program 20,000), with the
+chain of calls that made them.
 
 ## Not yet
 

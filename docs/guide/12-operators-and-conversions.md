@@ -301,6 +301,11 @@ level (as Rust does), so each type on the way needs `IndexMut`. The key is a
 type that can be stored, so no `str` (a map keyed by `String`, taking it by
 value, is fine). Slicing, `g[a..b]` on your type, isn't there.
 
+In `g[i] += v` with your own `IndexMut` and an element type with
+`AddAssign`, `v` may not read `g`: the writable view `index_mut` gives is in
+use from its call, as Rust refuses `v[0] += v[1]` on a `Vec` of such a type.
+Read it first (`let x = g[j]; g[i] += x;`).
+
 A bare `let p = &g[i];` is a read-only view, as it is with `Index` alone,
 and keeps `g` from being written while `p` is alive (chapter 6's rule for any
 view). Writable views are asked for where they are written: `&g[i]` where a
@@ -319,7 +324,9 @@ trait TryInto<T> { type Error; fn try_into(self: Self) -> Result<T, Self.Error>;
 
 You write `From` and `TryFrom`; `Into` and `TryInto` follow by a rule of klc's
 (`x.into()` is `T.from(x)`, whatever `T` the context asks for), so writing
-`impl Into` is an error that says which `From` to write instead. klc gives
+`impl Into` is an error that says which `From` to write instead. The rule
+holds for type parameters too: under `where U: From<T>`, `x.into()` on a
+`T` gives a `U`, as `U.from(x)` does (and `TryFrom` gives `try_into`). klc gives
 every type `From<T> for T` (writing it is an error), and Rust's lossless
 conversions between its number types (`i64.from(b)` for a `u8`; `f64.from(x)`
 for an integer of up to 32 bits; `i64.from(true)`). `TryFrom` is built in between
@@ -473,7 +480,10 @@ inherent constant, `impl Fixed { pub let ONE: Fixed = ...; }`), the
 operators (`Fixed` with `Fixed`, and `Fixed` with an `i32` on either side
 for `*`, and on the right for `/`), `From<i16>`, `TryFrom<i32>` and
 `TryFrom<i64>`, `From<Fixed> for f64`, `from_f64`, `abs`, `floor`, `to_i32`
-and `to_bits`. Multiplication keeps a 64-bit product and shifts it down 16
+and `to_bits`. It prints as the shortest decimal (at most five fractional
+digits) that reads back as the same number, `0.1` for the nearest `Fixed` to
+0.1, a tie between two five-digit decimals going to the even digit as Rust
+rounds one. Multiplication keeps a 64-bit product and shifts it down 16
 bits (rounding toward minus infinity), division is the dividend shifted up and
 divided (and a zero divisor panics, as for an integer), and every operation
 wraps on overflow as Kl's integers do. `examples/fixed_vs_f64.kl` renders the
