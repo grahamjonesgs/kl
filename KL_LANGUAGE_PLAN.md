@@ -16480,7 +16480,7 @@ designs it, and what I-a's tools left for I-b (§28.20's "not done").
   conversions are, its built-in implementations ranked last in method
   lookup, its calls followed per instance in handlers (M2's walk, by
   `is_lang`, nothing new).
-- **lib/iter.kl** (207 lines with doc comments), loaded with every program
+- **lib/iter.kl** (209 lines with doc comments), loaded with every program
   as `$iter` (the prelude's `use iter;`), yielding to a program's own
   `iter.kl` (`YIELDING`, `local_shadow`, the XD6 message): `Enumerate`,
   `Zip`, `Chain`, `Take`, `Skip`, `StepBy`, `Peekable<I, T>` with `peek`,
@@ -16657,10 +16657,14 @@ machine 2.10 ms with, 1.66 ms without. So I-b adds about 2.3 ms on the PC
 (I-a's part was 0.44 ms; debug klc 13.2 ms against 5.6 ms): the prelude's
 14 provided bodies and lib/iter.kl's templates are checked, and their
 drops and borrows worked out, for every program. On the board I-a measured
-+0.11 s for its part, 0.3% of the 47 s hello build; in proportion, I-b's
-part is about +0.5 s, about 1.3% with I-a's, under ID48's 2%, so lib/iter.kl
-stays loaded with every program (no token scan). board-native.sh's `note`
-line measures it natively, for the supervisor's run. The language server
++0.11 s for its part, 0.3% of the 47 s hello build; in proportion (corrected
+by the tools review, MINOR 5, §28.22), I-b's part is 2.3 ms × (0.11 s /
+0.44 ms) ≈ 0.58 s, with I-a's about +0.7 s, about 1.5% of the hello
+build: under ID48's 2%, but by less than first written, and estimated, not
+measured. lib/iter.kl stays loaded with every program (no token scan) on
+the condition that the board's number confirms it: board-native.sh's
+`note` line measures it natively for the supervisor's run (with
+/proc/uptime where busybox's `date` has no nanoseconds, since §28.22). The language server
 pays the same per analysis: lsp_tests' `fuzz_every_position` (every
 position of every tests/run program) takes about 400 s in a release test
 run against I-a's 340 s (both under load).
@@ -16704,3 +16708,175 @@ new programs added.
   help naming both forms, not fixes per trait.
 - `x.max()` / `x.min()` of `Iterator` need `Self.Item: Ord`: an iterator of
   `f64` has no `max` (Rust's has none either; `fold` would need closures).
+
+### 28.22 I-b: the tools review's fixes
+
+**Built** (steps Ibt1–Ibt6, 2026-11-30, branch `iter-tools` from `iter` at
+383311f): the fixes of the tools review of I-b (~/.cache/kl-iter-review/
+tools.md: 0 BLOCKER, 1 MAJOR, 5 MINOR, 6 NIT), each with tests, Rust's
+behaviour where it has one. The core review's fixes are on `iter`
+(Ib-f1...), merged with these by the supervisor.
+
+**What was fixed.**
+
+- **MAJOR 1, two functions with one symbol** (Ibt1). A trait method's
+  symbol writes its trait and types as users see them (`$prelude.` and
+  `$iter.` left out, a main module's own trait without a module), so the
+  prelude's `Iterator` and a main module's older trait of that name both
+  implemented for `counter.Counter`, or lib/iter.kl's `$iter.Enumerate` and
+  a program's own iter.kl's `Enumerate` (and any generic function made at
+  both, `show<iter.Take<Range<i64>>>`), gave clang two definitions of one
+  symbol. mono.rs `unique_symbols`, after `reached`: a symbol only two
+  reached functions share changes, each of those whose `Form::Linkage`
+  symbol (types.rs: `Form::Symbol` with klc's internal modules kept,
+  `"kl.$prelude::Iterator<counter.Counter>.next"`, `kl::show<$iter.Take<
+  Range<i64>>>`) differs from it taking that one, so the program's own
+  function keeps the plain name; a backstop numbers anything still shared
+  (`#2`). The older class (I-a's p/clash4, a main module's own `From`
+  beside lib/fixed.kl's) is fixed with it. tests/run/gtraits_iter_symbols/
+  (the reviewer's clash and the generic function at both `Take`s) and
+  gtraits_iter_symbols_own/ (clash5, clash2 and clash4 in one program) run
+  on the three targets.
+- **MINOR 1, completion after `Item = `** (Ibt2): `open_trait_args` finds
+  the argument the cursor is in; after its `=` it gives way to I-a's
+  completion (the types and everything else visible), and a binding
+  already written in the list isn't offered again.
+- **MINOR 2, ranges and owners** (Ibt2): a range completes `Iterator`'s
+  methods (and any trait's of the program) after its own; a `[dyn]T` or
+  `box []T` completes `into_iter` after every trait's method, not through
+  a view (the checker refuses it there). A probe in a `for`, `if`,
+  `while` or `match` header gives the statement a body (`sig::in_header`),
+  so `for x in it.take(3).` completes and `for x in it.take(` gets
+  signature help.
+- **MINOR 3, "Kl has no iterator values"** (Ibt3): doc_builtins.rs's
+  "Ranges" intro says ranges are iterators too; `step_by`'s doc says it is
+  the range loop's adapter at a `for`'s top and `Iterator.step_by`
+  elsewhere; `.rev()`'s doc and error give the reason, "Kl's iterators
+  only go forwards (there is no `DoubleEndedIterator`)" (chapter 12's);
+  `.step_by(k)`'s error, reached only where the prelude's `Iterator` is
+  hidden, says "no iterator values here"; the generic "has no method" note
+  no longer says built-in types have no methods, and `into_iter` on a
+  String or an array names what has it; README's Q2 bullet says "until
+  I-b".
+- **MINOR 4, the guide's library lists** (Ibt5): chapter 13's table has
+  `iter`, and its "hides" list and chapter 21's lists name `iter` (with
+  what a program's own iter.kl leaves working); the guide's README
+  entries for chapters 6 and 13.
+- **MINOR 5, the board's measurement** (Ibt5): board-native.sh's check.sh
+  times with date's nanoseconds where it has them, else with
+  /proc/uptime's centiseconds (busybox's `date` has no `%N`, so the script
+  printed "skip" on the board): the front end (`--emit-ll`) best of 12
+  with and without (`KLC_NO_I_LIBS=1`) and the whole build once, about a
+  minute, and prints the difference as a percentage of the whole build.
+  §28.21's estimate is corrected with the review's arithmetic (2.3 ms ×
+  0.11 s / 0.44 ms ≈ 0.58 s, with I-a's ≈ 0.7 s, ≈ 1.5% of 47 s), and
+  loading lib/iter.kl with every program is conditional on the board's
+  number.
+- **NIT 1** (Ibt4): tools/build-guide-html.py colours `Iterator`.
+- **NIT 2** (Ibt4): klc doc gives a member (a field, a variant, a trait's
+  item) on its item's own line no doc comment: the comment above is the
+  item's (lib/iter.kl's one-line adapters showed theirs three times).
+- **NIT 3** (Ibt4): the trait hover and member completion write a bound
+  with its arguments and bindings (`S: iter.Sum<Self.Item>`, `U:
+  Iterator<Item = Self.Item>`, `T: From<u8>`), names.rs `inst_decl_in`,
+  shared with the missing-methods fix, which now writes them too; the
+  trait hover adds a method's `where` (`fn max(self: Self) ->
+  Option<Self.Item> where Self.Item: Ord`; ide::Sig keeps `wheres` and
+  `local_bounds`).
+- **NIT 4** (Ibt3): calling a field named like one of `Iterator`'s methods
+  on an iterator (`t.count()`, IB17's trap) adds the note that the field
+  comes first and the help `Iterator.count(x)`.
+- **NIT 5** (Ibt4, Ibt5): modules.rs's comment names `iter`; §28.21 says
+  209 lines; the guide's and README's `(1..=10).sum()` fragments carry
+  their type (`let t: i64 = (1..=10).sum();`).
+- **NIT 6** (Ibt3): `for s in words` over a `[dyn]String` (or a `box []T`,
+  the owner itself) adds the help to consume it, with the fix `.into_iter()`
+  (lsp_tests `quick_fix_for_into_iter`).
+
+**Decided in the fixes** (decided by Claude, for Graham to review):
+
+- **IB-T1. A symbol changes only where two reached functions would
+  share it, and the klc library's side takes the qualified spelling**
+  (`$prelude`, `$iter` kept): every program that builds today keeps its
+  IR byte for byte, and a program's own function keeps the name it would
+  have alone. Qualifying every symbol always (Rust mangles every name with
+  its crate) would change the IR of every program with an `impl Iterator`
+  or an adapter; qualifying the main module's trait (`kl.main::`) would
+  rename the program's side, which is what a reader of the IR or a
+  backtrace looks for.
+- **IB-T2. After `NAME = ` inside `Trait<`, completion is I-a's** (every
+  name the file sees, the types among them), not a list of types only:
+  the same as a type's position elsewhere.
+- **IB-T3. A range's completion lists `Iterator`'s methods after its own
+  (`len` once), and `into_iter` only on the owner itself**, as the
+  checker allows it.
+- **IB-T4. The `.rev()` error's reason is the missing `DoubleEndedIterator`**,
+  and `.step_by(k)`'s (only where `Iterator` is hidden) keeps "no iterator
+  values here"; the generic "has no method" note on a built-in type says a
+  built-in type has only the few methods Kl gives it, and `into_iter` gets
+  its own note. These change the diagnostics of refused programs only
+  (tests/fail/quick_errors, range_value_errors, gtraits_iter_fail and
+  traits_review_b_no_method, whose expectations changed; methods_calls,
+  methods_reserved, traits_messages and the guide's 13-modules 204, whose
+  expectations don't name the note).
+- **IB-T5. The count-field trap's help is `Iterator.count(x)`** (the
+  trait's function called by name, which compiles), or renaming the field.
+- **IB-T6. `for s in words`'s fix is `.into_iter()` after the sequence**
+  for an owning `[dyn]T` or `box []T`, not for a view (which `into_iter`
+  refuses).
+- **IB-T7. A bound's arguments are written in the missing-methods fix
+  too** (the shared formatter): `fn conv<T: From<u8>>(self) -> T`, which
+  is what the `impl` must write (I-a's fix wrote `T: From`).
+- **IB-T8. klc doc leaves out a member's comment when the member is on its
+  item's line**, instead of rewriting lib/iter.kl's structs one field per
+  line: every program's one-line structs and enums get the same.
+- **IB-T9. The board measurement times the front end best of 12 with and
+  without, and the whole build once** (I-a's script built the whole
+  program best of 2 with and without, four builds of about 47 s each):
+  about a minute; the 2% is computed against the measured whole build.
+
+**The governing rule.** With the tools review's runner
+(~/.cache/kl-iter-review/tools/scripts/runall.py and an.py: each
+program's targets, -O0 plain, `-g` and `--checked`), I-b as reviewed
+(e77b6b8's klc) against this branch's: over I-a's programs (tests/run,
+tests/hw, examples, tests/fail, tests/debug, tests/klctest,
+tests/checked, tests/lsp, tests/doc and the guide's 252 extracted
+programs: 6384 builds), the review's generated corpus (795 programs, 7155
+builds) and I-b's (~/.cache/kl-iter-tmp/corpus, 399 programs, 3591
+builds): 0 IR differences in any build both accept, 0 builds refused that
+e77b6b8 accepts. Accepted newly: only the three `m1_local_copy_where_*`
+programs of the core fixes (Ib-f1, on this branch's base). Diagnostics
+differ only for refused programs, in the kinds IB-T4 lists: the `.rev()`
+reason (quick_errors, range_value_errors and 7 corpus programs), the
+built-in type's "has no method" note (methods_calls, methods_reserved,
+traits_messages, traits_review_b_no_method, the guide's 13-modules 204),
+and owner_rules' added `.into_iter()` help. The programs that failed in
+clang (the review's p/clash, clash2, clash4, clash5 and a generic function
+at both `Take`s) build and run; tests/ir.sums is unchanged (its new
+programs, gtraits_iter_symbols/ and gtraits_iter_symbols_own/, aren't in
+it: "missing" is only noted, and the supervisor can record them with
+`KL_BLESS_IR=1` after the merge).
+
+**Status.** Ibt1 56db8ea (MAJOR 1), Ibt2 e6f0898 (MINOR 1, 2), Ibt3
+a794759 (MINOR 3, NIT 4, 6), Ibt4 93eba7d (NIT 1, 2, 3, 5), Ibt5 6e48192
+(MINOR 4, 5, NIT 5), Ibt6 (this section, §28.21's corrections). `cargo
+test` release and debug: 152 unit tests and the suite's 6728 passed, 0
+failed; editors/vscode-test 79 + 13 + 53 (the extension's files didn't
+change: still 0.10.0). New: run/gtraits_iter_symbols/,
+gtraits_iter_symbols_own/; fail/gtraits_iter_review_tools; lsp_tests
+`iter_review_tools_completion`, `iter_review_tools_bounds_shown`,
+`quick_fix_for_into_iter`; tests/doc's library pages check iter.html.
+tests/ir.sums: unchanged (no hash changes; the two new programs not
+recorded, above). OPEN_ITEMS §1f is the supervisor's to update.
+
+**Not done, or doubtful.**
+
+- The board's figure itself: board-native.sh now takes it, the
+  supervisor's run reports it (not run here: no board).
+- A struct instance's DWARF name is still the shown one, so a program's
+  own `iter.Take<..>` and lib/iter.kl's have one name in lldb (their
+  layouts and LLVM types are distinct; only the linkage names needed to
+  differ).
+- Completion after `Item = ` lists everything the file sees, as I-a's
+  did, not only types; a library struct's private fields still complete
+  on its instances (`iter :: I` on an `iter.Take<..>`), as before I-b.
