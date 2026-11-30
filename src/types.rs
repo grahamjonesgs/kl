@@ -2194,6 +2194,12 @@ pub enum Form {
     /// stays one-to-one), `, ` as `,`, ` -> ` as `->`: `Pair<i64,str>`,
     /// `*const:i64`, `fn(i64)->i64`.
     Symbol,
+    /// `Symbol` with klc's internal libraries' types as they are keyed
+    /// (`$iter.Take<Range<i64>>`, not `iter.Take<..>`): one-to-one where
+    /// `Symbol` isn't (a program's own `iter.kl` beside lib/iter.kl, the
+    /// tools review's MAJOR 1), for a symbol that would otherwise collide
+    /// (mono.rs `unique_symbols`).
+    Linkage,
 }
 
 /// A type's name, in either form: the one function every name of an
@@ -2207,7 +2213,7 @@ pub fn type_name(t: &Type, d: Defs, form: Form) -> String {
 
 fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
     use std::fmt::Write;
-    let sym = form == Form::Symbol;
+    let sym = form != Form::Shown;
     // A word before a type: `const `, or `const:` in a symbol.
     let word = |w: &str| if sym { format!("{w}:") } else { format!("{w} ") };
     match t {
@@ -2287,8 +2293,8 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
                 out.push_str(if s.fields.len() == 1 { ",)" } else { ")" });
             }
             Some(s) => match &s.inst {
-                Some((tm, args)) => write_inst(out, lib_name(&d.structs[*tm].name), args, d, form),
-                None => out.push_str(lib_name(&s.name)),
+                Some((tm, args)) => write_inst(out, sym_name(&d.structs[*tm].name, form), args, d, form),
+                None => out.push_str(sym_name(&s.name, form)),
             },
             None => match d.structs.reserved.borrow().get(id) {
                 Some((tm, args)) => write_inst(out, &d.structs[*tm].name, args, d, form),
@@ -2321,13 +2327,18 @@ fn lib_name(n: &str) -> &str {
     n.strip_prefix('$').filter(|r| r.starts_with("num.") || r.starts_with("ops.") || r.starts_with("iter.")).unwrap_or(n)
 }
 
+/// A struct's name in a symbol: `lib_name`'s, or its key in `Linkage`.
+fn sym_name(n: &str, form: Form) -> &str {
+    if form == Form::Linkage { n } else { lib_name(n) }
+}
+
 /// `Name<A, B>` (`Name<A,B>` in a symbol).
 fn write_inst(out: &mut String, name: &str, args: &[Type], d: Defs, form: Form) {
     out.push_str(name);
     out.push('<');
     for (i, a) in args.iter().enumerate() {
         if i > 0 {
-            out.push_str(if form == Form::Symbol { "," } else { ", " });
+            out.push_str(if form != Form::Shown { "," } else { ", " });
         }
         write_type(out, a, d, form);
     }

@@ -250,6 +250,14 @@ impl Mono {
 /// module in front: one implementation per (trait, type) makes it
 /// unique), and its debug name, `Shape<Square>.area`.
 pub fn trait_fn_names(prog: &Program, g: FuncId, targs: &[Type]) -> Option<(String, String)> {
+    trait_fn_names_in(prog, g, targs, Form::Symbol)
+}
+
+/// `trait_fn_names` with the types written in `form`: in `Form::Linkage`
+/// the symbol keeps klc's internal modules (`"kl.$prelude::Iterator<..>"`,
+/// `$iter.Take<..>`), for one that would collide (mono.rs
+/// `unique_symbols`).
+pub fn trait_fn_names_in(prog: &Program, g: FuncId, targs: &[Type], form: Form) -> Option<(String, String)> {
     let d = prog.defs();
     let f = &prog.funcs[g];
     let (t, mi, st, own, targs_of_trait) = match f.trait_decl {
@@ -269,19 +277,19 @@ pub fn trait_fn_names(prog: &Program, g: FuncId, targs: &[Type]) -> Option<(Stri
     };
     let key = &prog.traits.defs[t.0].name;
     let (module, local) = match key.split_once('.') {
-        Some((m, n)) if !crate::modules::internal(m) => (Some(m), n),
+        Some((m, n)) if !crate::modules::internal(m) || form == Form::Linkage => (Some(m), n),
         Some((_, n)) => (None, n),
         None => (None, key.as_str()),
     };
     let m = &prog.traits.defs[t.0].methods[mi].name;
     // A generic trait's (milestone I, ID25): `Self` then its arguments,
     // `From<fixed.Fixed,i16>.from`.
-    let mut ty = crate::types::type_name(&st, d, Form::Symbol);
+    let mut ty = crate::types::type_name(&st, d, form);
     for a in &targs_of_trait {
         ty.push(',');
-        ty.push_str(&crate::types::type_name(a, d, Form::Symbol));
+        ty.push_str(&crate::types::type_name(a, d, form));
     }
-    let own = if own.is_empty() { String::new() } else { format!("<{}>", own.iter().map(|x| crate::types::type_name(x, d, Form::Symbol)).collect::<Vec<_>>().join(",")) };
+    let own = if own.is_empty() { String::new() } else { format!("<{}>", own.iter().map(|x| crate::types::type_name(x, d, form)).collect::<Vec<_>>().join(",")) };
     let shown = format!("{}<{ty}>.{m}{own}", crate::modules::shown_key(key));
     let sym = match module {
         Some(md) => format!("\"kl.{md}::{local}<{ty}>.{m}{own}\""),

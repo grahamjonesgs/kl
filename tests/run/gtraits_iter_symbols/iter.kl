@@ -1,0 +1,24 @@
+// The program's own `iter`, with structs named as lib/iter.kl's: an
+// `Enumerate` numbering from 100 (the prelude's `Iterator`) and a `Take`
+// that is only data.
+pub struct Enumerate<I> { iter: I, n: i64 }
+
+impl<I: Iterator> Iterator for Enumerate<I> {
+    type Item = (i64, I.Item);
+    fn next(var self) -> Option<(i64, I.Item)> {
+        let x = self.iter.next()?;
+        let i = self.n;
+        self.n += 1;
+        Some((i, x))
+    }
+}
+
+pub fn numbered<I: Iterator>(it: I) -> Enumerate<I> {
+    Enumerate { iter: it, n: 100 }
+}
+
+pub struct Take<I> { it: I, n: i64 }
+
+pub fn first<I>(it: I, n: i64) -> Take<I> {
+    Take { it: it, n: n }
+}

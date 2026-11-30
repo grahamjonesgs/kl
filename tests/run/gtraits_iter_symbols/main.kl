@@ -1,0 +1,36 @@
+// Milestone I-b's tools review, MAJOR 1: the instances of a program's own
+// `iter.kl` and of lib/iter.kl get symbols of their own, though both are
+// written `iter.X` (`Iterator<iter.Enumerate<Range<i64>>>.next`,
+// `show<iter.Take<Range<i64>>>`): klc made one symbol of each pair, and
+// clang refused the second definition.
+use iter;
+
+fn show<T: Debug + Display>(x: T) -> i64 {
+    print(x, "\n");
+    1
+}
+
+fn main() {
+    for (i, x) in iter.numbered(0..3) {
+        print(i, ":", x, ";");
+    }
+    print("\n");
+    for (i, x) in (0..3).enumerate() {
+        print(i, ":", x, ";");
+    }
+    print("\n");
+    let a = iter.numbered(5..7);
+    let b = (5..7).enumerate();
+    print(a, " ", b, "\n");
+    print(a.count(), " ", b.count(), "\n");
+    let t = show(iter.first(0..3, 7)) + show((0..3).take(2));
+    print(t, "\n");
+}
+
+// out: 100:0;101:1;102:2;
+// out: 0:0;1:1;2:2;
+// out: Enumerate { iter: 5..7, n: 100 } Enumerate { iter: 5..7, n: 0 }
+// out: 2 2
+// out: Take { it: 0..3, n: 7 }
+// out: Take { iter: 0..3, n: 2 }
+// out: 2

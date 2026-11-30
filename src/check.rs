@@ -391,6 +391,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     }
     // What the build reaches, which lower.rs lowers (milestone U).
     prog.reached = crate::mono::reached(&prog, opts.test);
+    // Its symbols unique (milestone I-b's tools review, MAJOR 1).
+    crate::mono::unique_symbols(&mut prog);
     // Literals that can make a live all-zero value of a type with a
     // `Drop` (milestone A, AD30), per instance.
     crate::drops::all_zero_warnings(&prog, diags);
