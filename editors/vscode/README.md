@@ -86,6 +86,12 @@ no npm, no build step.
   and `klc fmt` know generic traits, associated types and constants,
   operators on your own types and conversions (the guide's chapters 11
   and 12).
+- **Generic traits, the review's fixes** (0.9.1): `where` is highlighted
+  wherever it starts a predicate (`-> T where T: Copy {`, `impl Tr for V
+  where T: Copy`) or ends a line, and no longer in a variable's `where +=
+  1;`. The language server's hovers, completion, rename, signature help,
+  outline and quick fixes cover milestone I's forms (the guide's chapter
+  22).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

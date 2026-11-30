@@ -479,7 +479,9 @@ back to it ``.
   bounds' names stay the prelude's: no type or trait of yours may be called
   `Copy` or `Ord` ("is the name of a bound").
 - Default type arguments (on a trait they are there, chapter 11), const
-  generics (`[N]T` with a parameter `N`), `where` on a struct or enum.
+  generics (`[N]T` with a parameter `N`), generic constants (a top-level
+  `let` with type parameters; a trait's associated constant is the way,
+  chapter 11), `where` on a struct or enum.
 - `extern fn` and `export fn` can't be generic (C knows nothing of type
   parameters; export a wrapper for each type), nor `main` or a `test fn`.
 - A `str` type argument (a table of string literals): planned.

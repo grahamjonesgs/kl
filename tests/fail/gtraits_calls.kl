@@ -90,6 +90,21 @@ fn main() {
     let f = Fx { bits: 1 };
     print(f.name(), "\n");
     let c = Fx.conv(300);
+    let d = Fx.from(300);
+}
+
+// The identity `From<Fx> for Fx` takes no literal: not a candidate named
+// (the tools review's T17).
+impl From<i16> for Fx {
+    fn from(x: i16) -> Fx {
+        Fx { bits: x as i32 }
+    }
+}
+
+impl From<u8> for Fx {
+    fn from(x: u8) -> Fx {
+        Fx { bits: x as i32 }
+    }
 }
 
 // error: gtraits_calls.kl:76:5: error: `I.Item` isn't known to be `u8`, which `bytes` needs (`Item = u8`)
@@ -100,3 +115,4 @@ fn main() {
 // error: gtraits_calls.kl:89:5: error: `I.Item` is `Plain` here, which isn't `Named`, which `shown` needs (its `where`)
 // error: gtraits_calls.kl:91:13: error: `name` is a method of both `Named` and `Titled` for a `Fx`: say which
 // error: gtraits_calls.kl:92:13: error: can't tell which `impl Conv<_> for Fx` this is: `Fx` has it for `i16` and `u8`, and the literal `300` could be either
+// error: gtraits_calls.kl:93:13: error: can't tell which `impl From<_> for Fx` this is: `Fx` has it for `i16` and `u8`, and the literal `300` could be either

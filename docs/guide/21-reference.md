@@ -366,7 +366,7 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
 - No generic `extern fn`, `export fn`, `main`, `test fn`, union, bitfield
   struct or `#[repr]` struct, and no instance (`Wrap<i64>`) across C (it
   has no C name); no default type arguments (traits have them), const
-  generics, or `where` on a struct or enum; no `for` over a `Range<T>` of a type
+  generics, generic constants, or `where` on a struct or enum; no `for` over a `Range<T>` of a type
   parameter. A call cycle that gives a type parameter ever bigger types
   (`f<T>` calling `f<[1]T>`) is refused, also when it runs through an
   `impl` of yours that `==`, `<`, `clone`, `drop` or printing calls.
@@ -568,7 +568,9 @@ e?                                     the value; returns None, or Err(e) unchan
   value: " and the error), `expect` with its message (and, for an `Err`,
   ": " and the error), at the call.
 - `?` needs a function returning an `Option` (for an `Option`) or a
-  `Result` with the same error type (for a `Result`): no conversion.
+  `Result` (for a `Result`) whose error type is the operand's, or converts
+  from it with `From` (`impl From<E1> for E2`, chapter 12): the error is
+  then `E2.from(e)`.
 - Each instantiation is its own type; `==` compares them when their values
   compare. `print` shows them as written (`Some(3)`, `Err(Bad)`). They
   can't cross to C, and a top-level variable may start as `None` but not
@@ -598,7 +600,10 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
   item's, a device's, or come from two modules. No `use NAME.*`.
 - The built-in libraries: `board`, `display`, `cpu` (chapter 17), `uart`
   (chapter 18), `fmt`, `text` and `random` (chapter 13), `os` (chapter 14,
-  Linux only), `c` (chapter 16), `atomic` (chapter 19), `cmp` (chapter 11).
+  Linux only), `c` (chapter 16), `atomic` (chapter 19), `cmp` (chapter 11),
+  `ops`, `num` and `fixed` (chapter 12). A program's own `cmp.kl`,
+  `atomic.kl`, `ops.kl`, `num.kl` or `fixed.kl` hides klc's library of
+  that name (chapter 13).
   A trait is `NAME.Trait` from another module; its `impl`s are in its module
   or its type's.
 
@@ -1317,8 +1322,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
   private fields.
 - **Generics and traits** (chapters 10, 11 and 12): no default type
-  arguments on structs, enums or functions, const generics or `str` type
-  arguments; a generic body can't `free` a `T` (it can `drop` one); klc's
+  arguments on structs, enums or functions, const generics, generic
+  constants or `str` type arguments; a generic body can't `free` a `T` (it can `drop` one); klc's
   libraries have little generic code. **No `dyn Trait`**: dispatch is
   static, an enum stands in for values of several types. **No blanket
   `impl`s** (`impl<T: A> B for T`; `Into` and `TryInto` are klc's rules
@@ -1379,8 +1384,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   `max`, `min` and `clamp` (`lib/prelude.kl`) compare with `<`, where
   Rust's use `cmp`: they differ only when a type's own `PartialOrd` and
   `Ord` disagree.
-- **`Option` and `Result`** (chapter 9): `?` converts no error type into
-  another; they can't cross to C; a global may start as
+- **`Option` and `Result`** (chapter 9): `?` converts an error only with
+  `From`; they can't cross to C; a global may start as
   `None`, not `Some(x)`; an `Option` of a view can't be stored (it is a
   view); `unwrap_or` evaluates its default only when needed; a str taken out
   of an `Option<str>` counts as not static, even when it is.

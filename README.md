@@ -1773,7 +1773,8 @@ fn main() {
   are variables), with `match`'s patterns (`Some(x)`, `Err(e)`,
   `Shape.Rect(w, h)`, ...); patterns don't nest.
 - **`e?`**: the value in `Some`/`Ok`; on `None` the function returns `None`,
-  on `Err(e)` it returns `Err(e)` (the same error type: no conversion). Its
+  on `Err(e)` it returns `Err(e)` (the same error type; since milestone I a
+  differing one is converted with `From`, `Err(E2.from(e))`). Its
   deferred statements run. Only in a function returning an `Option` (for an
   `Option`) or a `Result` (for a `Result`); not in a `defer` or a guard.
 - **Methods**: `is_some`, `is_none`, `is_ok`, `is_err` (`self`); `unwrap`,
@@ -2897,7 +2898,7 @@ fn main() {
 - **`Fixed`** (lib/fixed.kl): a Q16.16 number with integer instructions
   only; examples/fixed_vs_f64.kl renders one Mandelbrot picture with both.
 - **Tools**: the language server, `klc doc`, `klc fmt` and the debugger
-  (`b Add<V2<i64>,V2<i64>>.add`) know the new forms; Vim and VS Code 0.9.0.
+  (`b ops.Add<V2<i64>,V2<i64>>.add`) know the new forms; Vim and VS Code 0.9.0.
 - **Tests**: tests/run/gtraits_*.kl, fixed_basic.kl; tests/fail/gtraits_*;
   the guide's chapters 10 to 12.
 

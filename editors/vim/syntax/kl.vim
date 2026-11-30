@@ -111,8 +111,10 @@ syn match klTypeDecl "\<trait\>\s\+\zs\(\(in\|as\)\>\)\@!\h\w*"
 " on a line of its own), `type Item;` and `type Item = u64;` inside a trait or
 " an `impl` (a contextual word, only at the start of an item before a name and
 " `;`, `:` or `=`); `let` there is already a keyword.
-syn match klContext "^\s*\zswhere\>\(\s*[=(,.;:]\)\@!"
-syn match klContext "[)>]\s*\zswhere\>\ze\s\+\h"
+" `where` is the word before a predicate (`where T: Copy`, `-> T where T:
+" Copy {`, `impl Tr for V where T: Copy`, `where Self.Item: Ord`) or at a
+" line's end; not a variable's `where += 1`, `where[0]`, `for where in`.
+syn match klContext "\<where\ze\s\+\(\(as\|in\)\>\)\@!\h\w*\s*[:<.]"
 syn match klContext "\<where\ze\s*$"
 syn match klContext "^\s*\(pub\s\+\)\=\zstype\ze\s\+\h\w*\s*[:;=]"
 syn match klTypeDecl "\(^\s*\(pub\s\+\)\=type\s\+\)\@<=\h\w*"

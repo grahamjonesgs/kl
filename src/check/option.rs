@@ -155,6 +155,19 @@ impl FnChecker<'_> {
     /// What a `match`-like form needs of the value it matches (`s`): how
     /// owner values are bound (None: they move out; else as views of this
     /// kind), and whether it can be matched at all (reported if not).
+    /// Is `t` (its head) a struct or enum declared in one of the
+    /// program's modules, not klc's (the orphan rule's types an `impl` of
+    /// klc's trait may be written for or with, milestone I)?
+    fn programs_type(&self, t: &Type) -> bool {
+        let g = &self.g;
+        let m = match crate::types::head_of(t, &g.defs()) {
+            Some(crate::types::Head::Struct(s)) => g.struct_spans.get(s).map(|sp| g.mods.at(sp.lo)),
+            Some(crate::types::Head::Enum(e)) => g.enum_spans.get(e).map(|sp| g.mods.at(sp.lo)),
+            _ => None,
+        };
+        m.is_some_and(|m| g.mods.list.get(m).is_some_and(|md| !md.builtin))
+    }
+
     fn scrutinee(&mut self, s: &hir::Expr, span: Span) -> (Option<View>, bool) {
         let bind_view = if self.movable(s) { None } else { Some(if matches!(self.place_access(s), Access::Write) { View::Mut } else { View::Const }) };
         let sty = &s.ty;
@@ -502,12 +515,19 @@ impl FnChecker<'_> {
                     Some(f) => convert = Some(self.g.traits.defs[f.0].methods[0].func),
                     None => {
                         let msg = format!("`?` can't return this error: it is {}, but {what} returns {}, whose error is {}", self.show(&se), self.show(&ret), self.show(&re));
-                        let conv = if self.g.traits.lang.from.is_some() && !crate::types::view_like(&re, &self.g.defs()) { format!(", or implement `From<{}> for {}`", self.show(&se), self.show(&re)) } else { String::new() };
-                        self.diags.push(
-                            Diag::error(span, msg)
-                                .note(None, "`?` returns the error as it is: Kl doesn't convert one error type to another")
-                                .help(format!("match the error and return an `Err` of {}: `let v = match x {{ Ok(v) => v, Err(e) => return Err(...) }};`{conv}", self.show(&re))),
-                        );
+                        // The `From` help only where the program could
+                        // write that `impl` (the orphan rule: one of the
+                        // two is a struct or enum of the program's), and
+                        // not into a view (IB11).
+                        let header = format!("From<{}> for {}", self.show(&se), self.show(&re));
+                        let writable = self.g.traits.lang.from.is_some() && !crate::types::view_like(&re, &self.g.defs()) && (self.programs_type(&se) || self.programs_type(&re));
+                        let conv = if writable { format!(", or implement `{header}`") } else { String::new() };
+                        let note = if self.g.traits.lang.from.is_none() {
+                            "`?` returns the error as it is: Kl doesn't convert one error type to another".to_string()
+                        } else {
+                            format!("`?` converts an error only with `From`, and there is no `{header}`")
+                        };
+                        self.diags.push(Diag::error(span, msg).note(None, note).help(format!("match the error and return an `Err` of {}: `let v = match x {{ Ok(v) => v, Err(e) => return Err(...) }};`{conv}", self.show(&re))));
                         return err_expr(span);
                     }
                 }

@@ -380,7 +380,7 @@ blockquote { margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--acc
         // trait is a word only before a name, derive only in `#[`
         if (t === "trait") kind = /^\s+[A-Za-z_]/.test(src.slice(re.lastIndex)) ? "kw" : "";
         // milestone I: where after a signature, type at the start of an associated type
-        else if (t === "where") kind = /^\s*(\n|[A-Za-z_])/.test(src.slice(re.lastIndex)) && !/^\s*[=(,.;:]/.test(src.slice(re.lastIndex)) ? "kw" : "";
+        else if (t === "where") kind = /^[ \t]*(\n|$)|^\s+(?!(as|in)\b)[A-Za-z_]\w*\s*[:<.]/.test(src.slice(re.lastIndex)) ? "kw" : "";
         else if (t === "type") kind = /^\s+[A-Za-z_]\w*\s*[:;=]/.test(src.slice(re.lastIndex)) ? "kw" : "";
         else if (t === "derive") kind = /#\[\s*$/.test(src.slice(Math.max(0, m.index - 4), m.index)) ? "kw" : "";
         if (kind === "kw") cls = "kw"; else if (kind === "type" || /^[ui]\d+$/.test(t)) cls = "type";

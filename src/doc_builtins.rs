@@ -48,7 +48,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
         "Option",
         "`Option<T>` is a value that may be absent: `Some(x)` or `None`. The variants are written bare, and the type comes from where they are used. An `Option` of an owner is an owner, one of a view a view. The guide's chapter 9.",
     ),
-    ("result", "Result", "`Result<T, E>` is a value or an error: `Ok(x)` or `Err(e)`. `?` returns an error to the caller unchanged (no conversion). The guide's chapter 9."),
+    ("result", "Result", "`Result<T, E>` is a value or an error: `Ok(x)` or `Err(e)`. `?` returns an error to the caller: as it is when the function's error type is the same, else converted with `From` (`impl From<E1> for E2`; the guide's chapter 12). The guide's chapter 9."),
     (
         "strings",
         "Strings, slices and growable arrays",

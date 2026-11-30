@@ -416,10 +416,18 @@ impl FnChecker<'_> {
         // candidate that fits what is known fills them; several, or none,
         // can't be told apart (rule 3).
         if let (Some(h), Some(at)) = (&hint, lit_ambiguous) {
-            let list: Vec<String> = h.cands.iter().map(|c| format!("`{}`", c.iter().map(|t| self.show(t).to_string()).collect::<Vec<_>>().join(", "))).collect();
+            // Only the candidates a literal could be (a number type: not
+            // the identity `From<Fx> for Fx`, the tools review's T17).
+            let numeric = |c: &&Vec<Type>| c.iter().all(|t| t.is_int() || *t == Type::F64);
+            let mut cands: Vec<&Vec<Type>> = h.cands.iter().filter(numeric).collect();
+            if cands.len() < 2 {
+                cands = h.cands.iter().collect();
+            }
+            let list: Vec<String> = cands.iter().map(|c| format!("`{}`", c.iter().map(|t| self.show(t).to_string()).collect::<Vec<_>>().join(", "))).collect();
             let lit = self.g.text_of(at).unwrap_or_default();
+            let which = if list.len() == 2 { "either" } else { "any of them" };
             self.diags.push(
-                Diag::error(span, format!("can't tell which {} this is: `{}` has it for {}, and the literal `{lit}` could be either", h.what, h.self_shown, list.join(" and ")))
+                Diag::error(span, format!("can't tell which {} this is: `{}` has it for {}, and the literal `{lit}` could be {which}", h.what, h.self_shown, list.join(" and ")))
                     .help("give the value a type (`let x: i16 = ...;`), or write the trait's arguments: `Trait.<A>.f(x)`"),
             );
             return None;

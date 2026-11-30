@@ -601,6 +601,27 @@ fn traits_review_d_trait_word() {
     assert_eq!(kw("trait Index {}"), 1);
 }
 
+/// klc doc's colouring of milestone I's words (the tools review's T19):
+/// `where` before a predicate or at a line's end, `type` before an
+/// associated type's name; not a variable's.
+#[test]
+fn gtraits_where_and_type_words() {
+    let kw = |src: &str, word: &str| crate::markdown::tokens(src).iter().filter(|(c, w)| *c == "kw" && *w == word).count();
+    assert_eq!(kw("fn f<T>(x: T) -> T where T: Copy {", "where"), 1);
+    assert_eq!(kw("impl Tr for V where T: Copy {", "where"), 1);
+    assert_eq!(kw("fn e<T>(x: T) -> T\nwhere\n    T: Copy,\n{", "where"), 1);
+    assert_eq!(kw("where Self.Item: Ord", "where"), 1);
+    assert_eq!(kw("where += 1;", "where"), 0);
+    assert_eq!(kw("where[0] = 2;", "where"), 0);
+    assert_eq!(kw("let where = 1;", "where"), 0);
+    assert_eq!(kw("for where in xs {}", "where"), 0);
+    assert_eq!(kw("let b = where as u8 < 50;", "where"), 0);
+    assert_eq!(kw("    type Item;", "type"), 1);
+    assert_eq!(kw("    type Output = V;", "type"), 1);
+    assert_eq!(kw("let type = 1;", "type"), 0);
+    assert_eq!(kw("let x = type + 1;", "type"), 0);
+}
+
 /// Each struct's and enum's "Automatic": the prelude's traits it has
 /// without an `impl` or a derive, as the checker's `satisfies` says
 /// (milestone X; plan §25.13): `Copy` only where structural, no `Clone`

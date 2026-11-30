@@ -14493,7 +14493,7 @@ suite's check that every .kl file and guide fence is formatted covers the new
 libraries.
 
 **DWARF and lldb**: §28.8's names; tests/debug/gtraits: `b
-Add<V2<i64>,V2<i64>>.add`, `b Iterator<Fib>.next`, a breakpoint in a
+ops.Add<V2<i64>,V2<i64>>.add` (IB6: a library trait's module in front), `b Iterator<Fib>.next`, a breakpoint in a
 provided body (`Iterator.count`) hit by two instances, `bt` through an
 operator call and through a `for` over an iterator, `frame variable` of a
 `Fixed` (the summary) and of an `iter.Enumerate<Fib>`.

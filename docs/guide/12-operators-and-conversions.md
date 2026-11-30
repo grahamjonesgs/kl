@@ -1,4 +1,4 @@
-# 12. Operators, conversions and iterators
+# 12. Operators and conversions
 
 Chapter 11's traits had no parameters. Generic traits do, and klc's own
 libraries use them for what Rust's `std::ops` and `From` do: `a + b`, `-a`,

@@ -9,7 +9,7 @@
 //! (invariants 3 and 5).
 
 use crate::check::ops::{self, Why};
-use crate::types::{head_of, has_param, subst, Defs, Head, IntTy, ParamId, TraitId, TraitInst, Type, View};
+use crate::types::{head_of, has_param, subst, Defs, Head, IntTy, ParamId, TraitId, TraitInst, Type};
 
 /// How deep normalization may go (U's backstop's number, plan §28.3.3).
 pub const MAX_DEPTH: usize = 32;
@@ -236,12 +236,6 @@ fn rule_into(s: &Type, t: &Type, from: Option<TraitId>, d: &Defs, os: bool) -> b
     satisfies_inst(t, &TraitInst { trait_: from, args: vec![s.clone()], bindings: Vec::new() }, d, os).is_ok()
 }
 
-/// Is `t` one of klc's number types or `bool` (the operands main's
-/// operators take: plan §28.5.2)?
-pub fn number_or_bool(t: &Type) -> bool {
-    t.is_int() || matches!(t, Type::F64 | Type::Bool)
-}
-
 /// Is a built-in implementation of `inst` there for `ty` (plan §28.5's and
 /// §28.6's tables, by rule): the operators exactly where main's operators
 /// accept their operands (invariant 3), the lossless `From`s, `TryFrom`
@@ -433,9 +427,4 @@ pub fn overlap(i: usize, j: usize, d: &Defs) -> Option<Type> {
         }
     }
     Some(resolve(&a.ty, &map, d))
-}
-
-/// Is `View` a view kind (for the storable rule's messages)?
-pub fn is_view_kind(v: View) -> bool {
-    matches!(v, View::Mut | View::Const)
 }

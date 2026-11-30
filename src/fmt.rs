@@ -7,7 +7,7 @@
 //! errors and to say what a few tokens are (parser::Role: a prefix `-`, the
 //! `<` of type arguments, ...), which spelling alone can't.
 //!
-//! What it changes (KL_LANGUAGE_PLAN.md §17, the guide's chapter 21):
+//! What it changes (KL_LANGUAGE_PLAN.md §17, the guide's chapter 22):
 //! - indentation: 4 spaces per level (`Layout::indents`): a line inside an
 //!   open bracket is one level in from the bracket's line, and a
 //!   statement's continuation lines one more;
@@ -398,6 +398,64 @@ impl Layout {
                 }
             }
         }
+        // A `where` clause broken anywhere (milestone I, IB3; the tools
+        // review's T20) takes rustfmt's whole layout: `where` on a line of
+        // its own, each predicate on one, the body's `{` on one. (Its last
+        // predicate gets no comma: the tokens are kept.) One written on one
+        // line stays so.
+        for k in 0..pieces.len() {
+            if !pieces[k].is_where() {
+                continue;
+            }
+            // The clause: to the body's `{` or the `;` at its depth; the
+            // commas between predicates (not in `<...>` or brackets).
+            let (mut depth, mut angles) = (0usize, 0usize);
+            let mut commas = Vec::new();
+            let mut end = None;
+            for (j, p) in pieces.iter().enumerate().skip(k + 1) {
+                if p.tok.is_none() {
+                    continue;
+                }
+                if p.opens_angle() {
+                    angles += 1;
+                } else if p.angles_closed() > 0 {
+                    angles = angles.saturating_sub(p.angles_closed());
+                } else if depth == 0 && angles == 0 && (p.is(&Tok::LBrace) || p.is(&Tok::Semi)) {
+                    end = Some(j);
+                    break;
+                } else if p.is_open() {
+                    depth += 1;
+                } else if p.is_close() {
+                    let Some(d) = depth.checked_sub(1) else { break };
+                    depth = d;
+                } else if depth == 0 && angles == 0 && p.is(&Tok::Comma) {
+                    commas.push(j);
+                }
+            }
+            let Some(end) = end else { continue };
+            if !pieces[k..=end].iter().any(|p| p.breaks > 0) {
+                continue;
+            }
+            // The first piece after `at` that starts a line: past a
+            // comment that ends `at`'s line.
+            let starts = |pieces: &[Piece], at: usize| {
+                let mut j = at + 1;
+                while j < end && pieces[j].tok.is_none() && pieces[j].breaks == 0 {
+                    j += 1;
+                }
+                j
+            };
+            let mut breaks_at = vec![k, starts(&pieces, k)];
+            breaks_at.extend(commas.iter().map(|&c| starts(&pieces, c)).filter(|&j| j < end));
+            if pieces[end].is(&Tok::LBrace) {
+                breaks_at.push(end);
+            }
+            for j in breaks_at {
+                if j <= end && pieces[j].breaks == 0 {
+                    pieces[j].breaks = 1;
+                }
+            }
+        }
         let mut tight = vec![false; pieces.len()];
         let mut prev_tok: Option<usize> = None;
         for k in 0..pieces.len() {
@@ -609,7 +667,9 @@ impl Layout {
                 usize::from(!(tight_open && !pb.line_comment))
             }
             (None, Some(tb)) => {
-                let closes = matches!(tb, Tok::RParen | Tok::RBracket | Tok::Comma | Tok::Semi | Tok::Dot | Tok::Question) || (*tb == Tok::RBrace && self.tight[b]);
+                // (A block comment before a type list's `>`, as before a
+                // `)`: milestone I, the tools review's T20.)
+                let closes = matches!(tb, Tok::RParen | Tok::RBracket | Tok::Comma | Tok::Semi | Tok::Dot | Tok::Question) || (*tb == Tok::RBrace && self.tight[b]) || pb.angles_closed() > 0;
                 usize::from(!closes)
             }
             (None, None) => 1,

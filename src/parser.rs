@@ -1184,7 +1184,7 @@ impl Parser<'_> {
                 match self.const_decl(public, true) {
                     Ok(c) => {
                         let init = c.value.unwrap_or(Expr { kind: ExprKind::Unit, span: c.span });
-                        items.push(Item::Global(GlobalDecl { name: c.name, public, mutable: false, shared: None, ty: Some(c.ty), init, attrs: Vec::new(), extern_: None, owner: Some(ty.clone()) }));
+                        items.push(Item::Global(GlobalDecl { name: c.name, public: c.public, mutable: false, shared: None, ty: Some(c.ty), init, attrs: Vec::new(), extern_: None, owner: Some(ty.clone()) }));
                     }
                     Err(()) => self.sync_method(),
                 }

@@ -30,7 +30,23 @@ fn main() {
     print(n.into(), "\n");
 }
 
+// Neither error type is the program's: no `impl` it could write is
+// suggested (the core review's NIT 2).
+fn ints() -> Result<i64, i64> {
+    Err(1)
+}
+
+fn third() -> Result<i64, u8> {
+    let v = ints()?;
+    Ok(v)
+}
+
 // error: gtraits_convert_fail.kl:22:13: error: `?` can't return this error: it is E1, but `second` returns Result<i64, E2>, whose error is E2
+// error: note: `?` converts an error only with `From`, and there is no `From<E1> for E2`
+// error: Err(e) => return Err(...) };`, or implement `From<E1> for E2`
+// error: gtraits_convert_fail.kl:40:13: error: `?` can't return this error: it is i64, but `third` returns Result<i64, u8>, whose error is u8
+// error: note: `?` converts an error only with `From`, and there is no `From<i64> for u8`
+// no-error: implement `From<i64> for u8`
 // error: gtraits_convert_fail.kl:27:17: error: `Fx` doesn't convert from an `i64`: `into()` is `Fx.from(x)`
 // error: gtraits_convert_fail.kl:29:13: error: `u8` isn't `From<i64>`, which `From.from` needs of `Self`
 // error: gtraits_convert_fail.kl:30:11: error: can't infer what `n.into()` converts to: nothing here says which type

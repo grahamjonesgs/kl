@@ -534,12 +534,16 @@ variable` in a `fmt` shows `self` and the values as elsewhere; a
 `Formatter` has nothing to show.
 
 A generic trait's method is named with the trait's arguments after the
-type, `Trait<Self,Args>.method`, written with no spaces: `b
-Add<V2<i64>,V2<i64>>.add` stops in the `add` of `impl ops.Add for V2<i64>`
+type, `Trait<Self,Args>.method`, written with no spaces, and with the
+trait's module in front when the trait is a library's (`ops.`): `b
+ops.Add<V2<i64>,V2<i64>>.add` stops in the `add` of `impl ops.Add for V2<i64>`
 (an operator `v + w` calls it, and appears in a backtrace under that name),
 `b Scale<geo.Pt,i64>.scale` in the `impl Scale<i64> for geo.Pt`, and `b
-From<fixed.Fixed,i16>.from` in `fixed.Fixed.from(3)`. A defaulted argument is written
-out (`Add<fixed.Fixed,fixed.Fixed>.add`), and each `impl` of one trait for one type
+From<fixed.Fixed,i16>.from` in `fixed.Fixed.from(3)` (a trait of the
+program's main file, or of the prelude like `From`, has no module in
+front; one of the program's module `geo` would be `geo.Scale<...>`). A
+defaulted argument is written out (`ops.Add<fixed.Fixed,fixed.Fixed>.add`),
+and each `impl` of one trait for one type
 has its own symbol, so `Scale<geo.Pt,i64>.scale` and
 `Scale<geo.Pt,unit.Unit>.scale` don't clash. Operations klc makes itself, an
 `i64`'s `+` or a built-in conversion, are instructions in the caller and
