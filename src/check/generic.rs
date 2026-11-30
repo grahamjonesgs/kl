@@ -612,6 +612,23 @@ impl FnChecker<'_> {
                 Why::Binding(n, got, want) => Diag::error(span, format!("`{shown}.{n}` is `{}`, but `{who}` needs `{n} = {}`", self.show(got), self.show(want))),
                 _ => Diag::error(span, format!("`{shown}` isn't `{it}`, which `{who}` needs of `{pn}`")),
             };
+            // `x.into()` to a type that doesn't convert from `x`'s (plan
+            // §28.3.4): said as the conversion.
+            let l = &self.g.traits.lang;
+            if (l.into == Some(inst.trait_) || l.try_into == Some(inst.trait_))
+                && let Some(target) = inst.args.first()
+            {
+                let tt = self.show(target).to_string();
+                let (m, f) = if l.into == Some(inst.trait_) { ("into", "from") } else { ("try_into", "try_from") };
+                let mut d = Diag::error(span, format!("`{tt}` doesn't convert from {}: `{m}()` is `{tt}.{f}(x)`", crate::names::a_code(&shown)));
+                if super::literal_value_span(self, span) {
+                    d = d.help(format!("an integer literal before `.{m}()` is an `i64`: write `{tt}.{f}(...)`, where the literal takes the type `{tt}` converts from"));
+                } else {
+                    d = d.help(format!("implement `From<{shown}> for {tt}`, or convert to a type `{tt}` converts from first"));
+                }
+                self.diags.push(d);
+                return false;
+            }
             // A generic trait the type has for other arguments: which.
             if let Why::NoImpl = &w
                 && self.g.traits.defs[inst.trait_.0].generic()

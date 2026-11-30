@@ -563,6 +563,11 @@ pub fn lang_op(prog: &mut Program, t: TraitId, targs: &[Type], mut args: Vec<Exp
         if x.ty == st {
             return x;
         }
+        // (`bool` to `f64` through `u8`: `as` takes no `bool` to `f64`.)
+        if x.ty == Type::Bool && st == Type::F64 {
+            let b = ex(H::Cast(Box::new(x)), Type::Int(crate::types::IntTy::U8));
+            return ex(H::Cast(Box::new(b)), st);
+        }
         return ex(H::Cast(Box::new(x)), st);
     }
     if l.try_from == Some(t) {

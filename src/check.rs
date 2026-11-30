@@ -1377,6 +1377,12 @@ pub fn seq_elem(a: &Type, b: &Type) -> Option<Type> {
     }
 }
 
+/// Does the call at `span` start with an integer literal receiver
+/// (`3.into()`, milestone I)?
+fn literal_value_span(c: &FnChecker, span: Span) -> bool {
+    c.g.text_of(span).is_some_and(|t| t.trim_start().starts_with(|ch: char| ch.is_ascii_digit()))
+}
+
 /// The value of an integer literal, or of `-literal`.
 fn literal_value(e: &ast::Expr) -> Option<i128> {
     match &e.kind {

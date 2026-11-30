@@ -489,18 +489,28 @@ impl FnChecker<'_> {
             self.diags.push(Diag::error(span, msg).note(None, "Kl doesn't convert between `Option` and `Result`").help(help));
             return err_expr(span);
         }
-        // A `Result`'s error goes back unchanged: the same type.
+        // A `Result`'s error goes back unchanged when it is the same type;
+        // else (milestone I, plan §28.6, ID20) converted with `From`.
+        let mut convert: Option<usize> = None;
         if sb == Builtin::Result {
             let se = self.g.enums[sid].variants[1].fields[0].clone();
             let re = self.g.enums[rid].variants[1].fields[0].clone();
-            if se != re {
-                let msg = format!("`?` can't return this error: it is {}, but {what} returns {}, whose error is {}", self.show(&se), self.show(&ret), self.show(&re));
-                self.diags.push(
-                    Diag::error(span, msg)
-                        .note(None, "`?` returns the error as it is: Kl doesn't convert one error type to another")
-                        .help(format!("match the error and return an `Err` of {}: `let v = match x {{ Ok(v) => v, Err(e) => return Err(...) }};`", self.show(&re))),
-                );
-                return err_expr(span);
+            if se != re && !se.contains_error() && !re.contains_error() {
+                let os = self.g.os_module().is_some();
+                let from = self.g.traits.lang.from.filter(|&f| crate::gtraits::satisfies_inst(&re, &crate::types::TraitInst { trait_: f, args: vec![se.clone()], bindings: Vec::new() }, &self.g.defs(), os).is_ok());
+                match from {
+                    Some(f) => convert = Some(self.g.traits.defs[f.0].methods[0].func),
+                    None => {
+                        let msg = format!("`?` can't return this error: it is {}, but {what} returns {}, whose error is {}", self.show(&se), self.show(&ret), self.show(&re));
+                        let conv = if self.g.traits.lang.from.is_some() { format!(", or implement `From<{}> for {}`", self.show(&se), self.show(&re)) } else { String::new() };
+                        self.diags.push(
+                            Diag::error(span, msg)
+                                .note(None, "`?` returns the error as it is: Kl doesn't convert one error type to another")
+                                .help(format!("match the error and return an `Err` of {}: `let v = match x {{ Ok(v) => v, Err(e) => return Err(...) }};`{conv}", self.show(&re))),
+                        );
+                        return err_expr(span);
+                    }
+                }
             }
         }
         let (bind_view, _) = self.scrutinee(&s, x.span);
@@ -523,7 +533,21 @@ impl FnChecker<'_> {
             Builtin::Result => {
                 let et = self.g.enums[sid].variants[1].fields[0].clone();
                 let e = self.declare_hidden("error$", et.clone(), false, span);
-                (hir::Pat::Variant(bad, vec![hir::Pat::Bind(e, hir::BindMode::Value)]), vec![hir::Expr { kind: H::Local(e), ty: et, span }])
+                let ev = hir::Expr { kind: H::Local(e), ty: et.clone(), span };
+                // `F.from(e)` (milestone I).
+                let back = match convert {
+                    Some(fid) => {
+                        let re = self.g.enums[rid].variants[1].fields[0].clone();
+                        let targs = vec![re.clone(), et];
+                        self.call_edges(fid, &targs, span);
+                        if let Some(f) = self.g.traits.lang.from {
+                            self.trait_edges(f, Some(0), &re, span);
+                        }
+                        hir::Expr { kind: H::Call(fid, targs, vec![ev]), ty: re, span }
+                    }
+                    None => ev,
+                };
+                (hir::Pat::Variant(bad, vec![hir::Pat::Bind(e, hir::BindMode::Value)]), vec![back])
             }
         };
         let back = hir::Expr { kind: H::Variant(rid, bad, back), ty: ret, span };

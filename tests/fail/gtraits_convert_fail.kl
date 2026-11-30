@@ -1,0 +1,36 @@
+// Milestone I (plan §28.4, §28.6): conversions klc refuses: `?` with no
+// `From` for the error, an integer literal's `into()` (an `i64`, Rust
+// infers another), a narrowing `From`, `x.into()` with nothing to say
+// what it converts to.
+
+struct Fx { bits: i32 }
+
+impl From<i16> for Fx {
+    fn from(x: i16) -> Fx {
+        Fx { bits: x as i32 }
+    }
+}
+
+enum E1 { A }
+enum E2 { B }
+
+fn first() -> Result<i64, E1> {
+    Ok(1)
+}
+
+fn second() -> Result<i64, E2> {
+    let v = first()?;
+    Ok(v)
+}
+
+fn main() {
+    let f: Fx = 3.into();
+    let n: i64 = 300;
+    let b = u8.from(n);
+    print(n.into(), "\n");
+}
+
+// error: gtraits_convert_fail.kl:22:13: error: `?` can't return this error: it is E1, but `second` returns Result<i64, E2>, whose error is E2
+// error: gtraits_convert_fail.kl:27:17: error: `Fx` doesn't convert from an `i64`: `into()` is `Fx.from(x)`
+// error: gtraits_convert_fail.kl:29:13: error: `u8` isn't `From<i64>`, which `From.from` needs of `Self`
+// error: gtraits_convert_fail.kl:30:11: error: can't infer what `n.into()` converts to: nothing here says which type
