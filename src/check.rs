@@ -256,7 +256,14 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         c.in_global = true;
         c.scopes.push(HashMap::new());
         let x = c.expr_into(e, &cv.ty, &Dest::Var(cv.name.clone()));
-        let ok = c.const_value_ok(&x, &cv.name);
+        let mut ok = c.const_value_ok(&x, &cv.name);
+        // Worked out now where it can be: one that would panic is refused,
+        // as a top-level `let`'s is (the core review's MINOR 4); one that
+        // depends on the instance, when the instance is made (mono.rs).
+        if ok && let Some((span, why)) = const_panic(&x, &g) {
+            diags.push(Diag::error(span, format!("`{}` must be a constant{why}", cv.name)).note(None, "an associated constant's value is worked out when the program is compiled, as a top-level `let`'s is"));
+            ok = false;
+        }
         if crate::types::owns(&cv.ty, &g.defs()) && !cv.ty.contains_error() {
             diags.push(Diag::error(cv.span, format!("the constant `{}` would own memory: {}", cv.name, crate::names::a_type(&g.show(&cv.ty).to_string()))).note(None, "a constant is copied wherever it is used, so it holds plain data"));
         }
@@ -1497,7 +1504,65 @@ fn const_is_zero(e: &hir::Expr, g: &Globals) -> bool {
     }
 }
 
-fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
+/// What `fold_const` needs of the program: the enums' tag values, and the
+/// folded value of a top-level `let` constant (the checker's `Globals`;
+/// milestone I: mono.rs's `Program`, for an associated constant's value
+/// at an instance).
+pub(crate) trait ConstEnv {
+    fn variant_value(&self, id: usize, vi: usize) -> i64;
+    /// Err: not a constant, with the reason ("" or " (...)").
+    fn constant(&self, k: usize, span: Span) -> Result<hir::Expr, (Span, String)>;
+}
+
+impl ConstEnv for Globals {
+    fn variant_value(&self, id: usize, vi: usize) -> i64 {
+        self.enums[id].variants[vi].value as i64
+    }
+
+    fn constant(&self, k: usize, span: Span) -> Result<hir::Expr, (Span, String)> {
+        match &*self.consts.borrow() {
+            v if !self.globals[k].mutable => match &v[k] {
+                crate::names::ConstState::Done(gl) if const_ok(gl) => Ok(hir::Expr { span, ..gl.init.clone() }),
+                _ => Err((span, String::new())),
+            },
+            _ => Err((span, " (it can't refer to another variable)".into())),
+        }
+    }
+}
+
+impl ConstEnv for hir::Program {
+    fn variant_value(&self, id: usize, vi: usize) -> i64 {
+        self.enums[id].variants[vi].value as i64
+    }
+
+    fn constant(&self, k: usize, span: Span) -> Result<hir::Expr, (Span, String)> {
+        match self.globals.get(k) {
+            Some(gl) if !gl.mutable && !gl.extern_ && const_ok(gl) => Ok(hir::Expr { span, ..gl.init.clone() }),
+            Some(gl) if gl.mutable => Err((span, " (it can't refer to another variable)".into())),
+            _ => Err((span, String::new())),
+        }
+    }
+}
+
+/// The first part of a constant's value that would panic when worked out
+/// (milestone I, the core review's MINOR 4: an associated constant is
+/// inlined, not folded): a division by zero or an index out of bounds
+/// whose operands are constants, with `fold_const`'s reason.
+pub(crate) fn const_panic<G: ConstEnv + ?Sized>(x: &hir::Expr, g: &G) -> Option<(Span, String)> {
+    let mut found = None;
+    crate::own::walk_expr(x, &mut |e| {
+        if found.is_none()
+            && matches!(e.kind, H::Binary(BinOp::Div | BinOp::Rem, ..) | H::Index(..))
+            && let Err((span, why)) = fold_const(e.clone(), g)
+            && (why.contains("divides by zero") || why.contains("index out of bounds"))
+        {
+            found = Some((span, why));
+        }
+    }, &mut |_| {});
+    found
+}
+
+pub(crate) fn fold_const<G: ConstEnv + ?Sized>(e: hir::Expr, g: &G) -> Result<hir::Expr, (Span, String)> {
     let span = e.span;
     let ty = e.ty.clone();
     let mk = |kind| Ok(hir::Expr { kind, ty: ty.clone(), span });
@@ -1539,7 +1604,7 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
             let v = match &x.kind {
                 H::Int(v) => *v,
                 H::Bool(b) => *b as u64,
-                H::Variant(id, vi, _) => g.enums[*id].variants[*vi].value as i64 as u64,
+                H::Variant(id, vi, _) => g.variant_value(*id, *vi) as u64,
                 _ => return Err((span, String::new())),
             };
             match ty {
@@ -1607,13 +1672,7 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
             mk(H::Int(norm(v, t)))
         }
         // A `let` constant (evaluated when it was named).
-        H::Global(k) => match &*g.consts.borrow() {
-            v if !g.globals[k].mutable => match &v[k] {
-                crate::names::ConstState::Done(gl) if const_ok(gl) => Ok(hir::Expr { span, ..gl.init.clone() }),
-                _ => Err((span, String::new())),
-            },
-            _ => Err((span, " (it can't refer to another variable)".into())),
-        },
+        H::Global(k) => g.constant(k, span),
         H::Len(x) => {
             let n = match &x.ty {
                 Type::Array(_, n) => Some(*n),

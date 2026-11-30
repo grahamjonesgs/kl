@@ -1,0 +1,38 @@
+// Milestone I (plan §28.2, IB1; the core review's MINOR 4): an associated
+// constant's value is worked out when the program is compiled, as a
+// top-level `let`'s is: one that divides by zero is refused at its
+// declaration (in an `impl` or a trait's default), not left to panic
+// where it is used. `f64` division by zero is IEEE's, no error.
+
+trait K {
+    let A: i64;
+    let B: u8 = 7 % 0;
+}
+
+struct P {}
+
+impl K for P {
+    let A: i64 = 1 / 0;
+}
+
+struct F {}
+
+impl K for F {
+    let A: i64 = 1;
+    let B: u8 = 2;
+}
+
+trait G {
+    let X: f64 = 1.0 / 0.0;
+}
+
+impl G for F {}
+
+fn main() {
+    print(P.A, F.B, F.X, "\n");
+}
+
+// error: gtraits_const_panic.kl:9:17: error: `B` must be a constant (it divides by zero)
+// error: gtraits_const_panic.kl:15:18: error: `A` must be a constant (it divides by zero)
+// error: note: an associated constant's value is worked out when the program is compiled, as a top-level `let`'s is
+// error: 2 errors found
