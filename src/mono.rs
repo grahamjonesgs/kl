@@ -86,6 +86,8 @@ const MAX_NAME: usize = 1024;
 /// instances is counted, however many it has.
 const MAX_RECURSION_DEPTH: usize = 128;
 const MAX_RECURSIVE_COST: usize = 400_000;
+/// What an instance costs the budget besides its expressions.
+const INSTANCE_COST: usize = 16;
 
 /// Make the instances of the generic functions the program reaches from
 /// its roots (its tests too, so that every consumer of `check` gets the
@@ -106,7 +108,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     let first = prog.funcs.len();
-    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), in_rec: Default::default(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false };
+    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), rec: HashMap::new(), dense: HashMap::new(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false };
     // The top-level variables' values first (a function's name is a
     // constant, `let F: fn(i64, i64) -> i64 = max;`): their instances are
     // made by the variable (the review's M1).
@@ -290,7 +292,12 @@ struct Mono {
     /// that may grow, the instances made under counted ones, the
     /// expressions in all of them, each template's size, and whether the
     /// budget was passed (monomorphization then stops).
-    in_rec: std::collections::HashSet<FuncId>,
+    /// Per instance in recursion that may grow: how many instances of each
+    /// function its chain holds since it entered the recursion (a
+    /// persistent map, shared with its parent's: O(1) per instance, the
+    /// fourth verification's MAJOR 2), the functions numbered densely.
+    rec: HashMap<FuncId, PMap>,
+    dense: HashMap<FuncId, u32>,
     under: std::collections::HashSet<FuncId>,
     cost: usize,
     sizes: HashMap<FuncId, usize>,
@@ -348,7 +355,19 @@ impl Mono {
         let cycles = |f: FuncId| -> Vec<usize> { prog.funcs[f].tparams.iter().filter_map(|p| prog.may_grow.get(*p).copied().flatten()).collect() };
         let mine = cycles(g);
         let through = !mine.is_empty() && parent.and_then(|f| prog.funcs[f].inst.as_ref().map(|(t, _)| *t)).is_some_and(|t| cycles(t).iter().any(|c| mine.contains(c)));
-        let under = through || parent.is_some_and(|f| self.under.contains(&f));
+        // How many instances of `g` the chain already holds in this
+        // recursion: Rust's recursion limit counts per function (the
+        // third verification's MINOR 1).
+        let next = self.dense.len() as u32;
+        let key = *self.dense.entry(g).or_insert(next) & 0xffff;
+        let base = if through { parent.and_then(|f| self.rec.get(&f)).cloned().unwrap_or_default() } else { PMap::default() };
+        let rec_depth = base.get(key);
+        // What the budget counts: an instance that repeats a function of
+        // its chain in such recursion, and what such instances make (the
+        // fourth verification's MINOR 1: one pass round a cycle, such as a
+        // generic `Drop` handing `self` to code that drops a value of its
+        // parameter, is not counted).
+        let under = (through && rec_depth >= 1) || parent.is_some_and(|f| self.under.contains(&f));
         for t in &targs {
             let name = crate::types::type_name(t, d, Form::Shown);
             if depth(t, &d) > MAX_DEPTH || name.len() > MAX_NAME {
@@ -357,18 +376,16 @@ impl Mono {
                     .note(None, format!("type arguments may nest {MAX_DEPTH} levels deep and be {MAX_NAME} characters long: a chain of generic calls that makes each type bigger never ends"))));
                 // In counted recursion it is fatal, as the budget is (the
                 // third verification's NIT 1): reported once.
-                if under {
+                if under || through {
                     self.stopped = true;
                 }
                 return None;
             }
         }
-        // How many instances of `g` the chain already holds in this
-        // recursion: Rust's recursion limit counts per function (the
-        // third verification's MINOR 1).
-        let rec_depth = if through { self.same_in_chain(prog, parent, g) } else { 0 };
         if under {
-            let size = *self.sizes.entry(g).or_insert_with(|| expr_count(&prog.funcs[g].body));
+            // An instance's cost: its expressions, and a fixed part for
+            // what every instance holds (its signature, locals, symbol).
+            let size = *self.sizes.entry(g).or_insert_with(|| expr_count(&prog.funcs[g].body)) + INSTANCE_COST;
             if rec_depth > MAX_RECURSION_DEPTH || self.cost + size > MAX_RECURSIVE_COST {
                 self.stopped = true;
                 let d = if rec_depth > MAX_RECURSION_DEPTH {
@@ -417,7 +434,7 @@ impl Mono {
         self.insts.insert((g, targs), id);
         self.made_by.insert(id, (at, span));
         if !mine.is_empty() {
-            self.in_rec.insert(id);
+            self.rec.insert(id, base.insert(key, rec_depth + 1));
         }
         if under {
             self.under.insert(id);
@@ -428,22 +445,6 @@ impl Mono {
             diags.push(self.chain(prog, id, e));
         }
         Some(id)
-    }
-
-    /// The instances of template `g` on the chain that made `from` (and
-    /// `from` itself), back to where it entered recursion that may grow.
-    fn same_in_chain(&self, prog: &Program, mut from: Option<FuncId>, g: FuncId) -> usize {
-        let mut n = 0;
-        while let Some(f) = from.filter(|f| self.in_rec.contains(f)) {
-            if prog.funcs[f].inst.as_ref().is_some_and(|(t, _)| *t == g) {
-                n += 1;
-            }
-            from = match self.made_by.get(&f) {
-                Some((By::Func(p), _)) => Some(*p),
-                _ => None,
-            };
-        }
-        n
     }
 
     /// Notes on `d` naming the chain of calls that made instance `id`
@@ -786,3 +787,46 @@ mod traits;
 #[cfg(test)]
 #[path = "generics_tests.rs"]
 mod tests;
+
+/// A persistent map from a small key (below 2^16; a larger one shares a
+/// slot with another, which only counts more) to a count: a 16-way
+/// trie, copied along one path on insert, so a child's map shares its
+/// parent's (the recursion budget's per-function counts, O(1) per
+/// instance).
+#[derive(Clone, Default)]
+struct PMap(Option<std::rc::Rc<PNode>>);
+
+#[derive(Clone, Default)]
+struct PNode {
+    kids: [Option<std::rc::Rc<PNode>>; 16],
+    val: usize,
+}
+
+impl PMap {
+    const LEVELS: u32 = 4;
+
+    fn get(&self, key: u32) -> usize {
+        let mut n = self.0.as_deref();
+        for l in (0..Self::LEVELS).rev() {
+            match n {
+                Some(x) => n = x.kids[((key >> (4 * l)) & 15) as usize].as_deref(),
+                None => return 0,
+            }
+        }
+        n.map_or(0, |x| x.val)
+    }
+
+    fn insert(&self, key: u32, val: usize) -> PMap {
+        fn go(n: Option<&PNode>, key: u32, level: u32, val: usize) -> std::rc::Rc<PNode> {
+            let mut node = n.cloned().unwrap_or_default();
+            if level == 0 {
+                node.val = val;
+            } else {
+                let k = ((key >> (4 * (level - 1))) & 15) as usize;
+                node.kids[k] = Some(go(node.kids[k].as_deref(), key, level - 1, val));
+            }
+            std::rc::Rc::new(node)
+        }
+        PMap(Some(go(self.0.as_deref(), key, Self::LEVELS, val)))
+    }
+}

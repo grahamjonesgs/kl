@@ -1,0 +1,237 @@
+// Milestone I (plan §28.19; the fourth verification of the core fixes,
+// MINOR 1; main's syntax, which main compiles): `W<T>`'s `Drop` calls a
+// generic `f` with `W<T>`, and `f` drops a `[dyn]U` automatically: a
+// cycle through an automatic drop of a parameter's value, but one pass
+// round it (types that never change) is not counted by the recursion
+// budget, so 110 element types and a 1000-statement `f` compile, with
+// main's output.
+
+struct W<T> { v: T, live: bool }
+var s_total: i64 = 0;
+struct A0 { x: i64 }
+struct A1 { x: i64 }
+struct A2 { x: i64 }
+struct A3 { x: i64 }
+struct A4 { x: i64 }
+struct A5 { x: i64 }
+struct A6 { x: i64 }
+struct A7 { x: i64 }
+struct A8 { x: i64 }
+struct A9 { x: i64 }
+struct A10 { x: i64 }
+struct A11 { x: i64 }
+struct A12 { x: i64 }
+struct A13 { x: i64 }
+struct A14 { x: i64 }
+struct A15 { x: i64 }
+struct A16 { x: i64 }
+struct A17 { x: i64 }
+struct A18 { x: i64 }
+struct A19 { x: i64 }
+struct A20 { x: i64 }
+struct A21 { x: i64 }
+struct A22 { x: i64 }
+struct A23 { x: i64 }
+struct A24 { x: i64 }
+struct A25 { x: i64 }
+struct A26 { x: i64 }
+struct A27 { x: i64 }
+struct A28 { x: i64 }
+struct A29 { x: i64 }
+struct A30 { x: i64 }
+struct A31 { x: i64 }
+struct A32 { x: i64 }
+struct A33 { x: i64 }
+struct A34 { x: i64 }
+struct A35 { x: i64 }
+struct A36 { x: i64 }
+struct A37 { x: i64 }
+struct A38 { x: i64 }
+struct A39 { x: i64 }
+struct A40 { x: i64 }
+struct A41 { x: i64 }
+struct A42 { x: i64 }
+struct A43 { x: i64 }
+struct A44 { x: i64 }
+struct A45 { x: i64 }
+struct A46 { x: i64 }
+struct A47 { x: i64 }
+struct A48 { x: i64 }
+struct A49 { x: i64 }
+struct A50 { x: i64 }
+struct A51 { x: i64 }
+struct A52 { x: i64 }
+struct A53 { x: i64 }
+struct A54 { x: i64 }
+struct A55 { x: i64 }
+struct A56 { x: i64 }
+struct A57 { x: i64 }
+struct A58 { x: i64 }
+struct A59 { x: i64 }
+struct A60 { x: i64 }
+struct A61 { x: i64 }
+struct A62 { x: i64 }
+struct A63 { x: i64 }
+struct A64 { x: i64 }
+struct A65 { x: i64 }
+struct A66 { x: i64 }
+struct A67 { x: i64 }
+struct A68 { x: i64 }
+struct A69 { x: i64 }
+struct A70 { x: i64 }
+struct A71 { x: i64 }
+struct A72 { x: i64 }
+struct A73 { x: i64 }
+struct A74 { x: i64 }
+struct A75 { x: i64 }
+struct A76 { x: i64 }
+struct A77 { x: i64 }
+struct A78 { x: i64 }
+struct A79 { x: i64 }
+struct A80 { x: i64 }
+struct A81 { x: i64 }
+struct A82 { x: i64 }
+struct A83 { x: i64 }
+struct A84 { x: i64 }
+struct A85 { x: i64 }
+struct A86 { x: i64 }
+struct A87 { x: i64 }
+struct A88 { x: i64 }
+struct A89 { x: i64 }
+struct A90 { x: i64 }
+struct A91 { x: i64 }
+struct A92 { x: i64 }
+struct A93 { x: i64 }
+struct A94 { x: i64 }
+struct A95 { x: i64 }
+struct A96 { x: i64 }
+struct A97 { x: i64 }
+struct A98 { x: i64 }
+struct A99 { x: i64 }
+struct A100 { x: i64 }
+struct A101 { x: i64 }
+struct A102 { x: i64 }
+struct A103 { x: i64 }
+struct A104 { x: i64 }
+struct A105 { x: i64 }
+struct A106 { x: i64 }
+struct A107 { x: i64 }
+struct A108 { x: i64 }
+struct A109 { x: i64 }
+fn f<U>(p: *U) -> i64 { let a: [dyn]U = []; var s = 0; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s = s + 1; s }
+impl<T> Drop for W<T> { fn drop(var self) { s_total = s_total + f(self); } }
+fn main() {
+    { let w0 = W { v: A0 { x: 0 }, live: true }; }
+    { let w1 = W { v: A1 { x: 1 }, live: true }; }
+    { let w2 = W { v: A2 { x: 2 }, live: true }; }
+    { let w3 = W { v: A3 { x: 3 }, live: true }; }
+    { let w4 = W { v: A4 { x: 4 }, live: true }; }
+    { let w5 = W { v: A5 { x: 5 }, live: true }; }
+    { let w6 = W { v: A6 { x: 6 }, live: true }; }
+    { let w7 = W { v: A7 { x: 7 }, live: true }; }
+    { let w8 = W { v: A8 { x: 8 }, live: true }; }
+    { let w9 = W { v: A9 { x: 9 }, live: true }; }
+    { let w10 = W { v: A10 { x: 10 }, live: true }; }
+    { let w11 = W { v: A11 { x: 11 }, live: true }; }
+    { let w12 = W { v: A12 { x: 12 }, live: true }; }
+    { let w13 = W { v: A13 { x: 13 }, live: true }; }
+    { let w14 = W { v: A14 { x: 14 }, live: true }; }
+    { let w15 = W { v: A15 { x: 15 }, live: true }; }
+    { let w16 = W { v: A16 { x: 16 }, live: true }; }
+    { let w17 = W { v: A17 { x: 17 }, live: true }; }
+    { let w18 = W { v: A18 { x: 18 }, live: true }; }
+    { let w19 = W { v: A19 { x: 19 }, live: true }; }
+    { let w20 = W { v: A20 { x: 20 }, live: true }; }
+    { let w21 = W { v: A21 { x: 21 }, live: true }; }
+    { let w22 = W { v: A22 { x: 22 }, live: true }; }
+    { let w23 = W { v: A23 { x: 23 }, live: true }; }
+    { let w24 = W { v: A24 { x: 24 }, live: true }; }
+    { let w25 = W { v: A25 { x: 25 }, live: true }; }
+    { let w26 = W { v: A26 { x: 26 }, live: true }; }
+    { let w27 = W { v: A27 { x: 27 }, live: true }; }
+    { let w28 = W { v: A28 { x: 28 }, live: true }; }
+    { let w29 = W { v: A29 { x: 29 }, live: true }; }
+    { let w30 = W { v: A30 { x: 30 }, live: true }; }
+    { let w31 = W { v: A31 { x: 31 }, live: true }; }
+    { let w32 = W { v: A32 { x: 32 }, live: true }; }
+    { let w33 = W { v: A33 { x: 33 }, live: true }; }
+    { let w34 = W { v: A34 { x: 34 }, live: true }; }
+    { let w35 = W { v: A35 { x: 35 }, live: true }; }
+    { let w36 = W { v: A36 { x: 36 }, live: true }; }
+    { let w37 = W { v: A37 { x: 37 }, live: true }; }
+    { let w38 = W { v: A38 { x: 38 }, live: true }; }
+    { let w39 = W { v: A39 { x: 39 }, live: true }; }
+    { let w40 = W { v: A40 { x: 40 }, live: true }; }
+    { let w41 = W { v: A41 { x: 41 }, live: true }; }
+    { let w42 = W { v: A42 { x: 42 }, live: true }; }
+    { let w43 = W { v: A43 { x: 43 }, live: true }; }
+    { let w44 = W { v: A44 { x: 44 }, live: true }; }
+    { let w45 = W { v: A45 { x: 45 }, live: true }; }
+    { let w46 = W { v: A46 { x: 46 }, live: true }; }
+    { let w47 = W { v: A47 { x: 47 }, live: true }; }
+    { let w48 = W { v: A48 { x: 48 }, live: true }; }
+    { let w49 = W { v: A49 { x: 49 }, live: true }; }
+    { let w50 = W { v: A50 { x: 50 }, live: true }; }
+    { let w51 = W { v: A51 { x: 51 }, live: true }; }
+    { let w52 = W { v: A52 { x: 52 }, live: true }; }
+    { let w53 = W { v: A53 { x: 53 }, live: true }; }
+    { let w54 = W { v: A54 { x: 54 }, live: true }; }
+    { let w55 = W { v: A55 { x: 55 }, live: true }; }
+    { let w56 = W { v: A56 { x: 56 }, live: true }; }
+    { let w57 = W { v: A57 { x: 57 }, live: true }; }
+    { let w58 = W { v: A58 { x: 58 }, live: true }; }
+    { let w59 = W { v: A59 { x: 59 }, live: true }; }
+    { let w60 = W { v: A60 { x: 60 }, live: true }; }
+    { let w61 = W { v: A61 { x: 61 }, live: true }; }
+    { let w62 = W { v: A62 { x: 62 }, live: true }; }
+    { let w63 = W { v: A63 { x: 63 }, live: true }; }
+    { let w64 = W { v: A64 { x: 64 }, live: true }; }
+    { let w65 = W { v: A65 { x: 65 }, live: true }; }
+    { let w66 = W { v: A66 { x: 66 }, live: true }; }
+    { let w67 = W { v: A67 { x: 67 }, live: true }; }
+    { let w68 = W { v: A68 { x: 68 }, live: true }; }
+    { let w69 = W { v: A69 { x: 69 }, live: true }; }
+    { let w70 = W { v: A70 { x: 70 }, live: true }; }
+    { let w71 = W { v: A71 { x: 71 }, live: true }; }
+    { let w72 = W { v: A72 { x: 72 }, live: true }; }
+    { let w73 = W { v: A73 { x: 73 }, live: true }; }
+    { let w74 = W { v: A74 { x: 74 }, live: true }; }
+    { let w75 = W { v: A75 { x: 75 }, live: true }; }
+    { let w76 = W { v: A76 { x: 76 }, live: true }; }
+    { let w77 = W { v: A77 { x: 77 }, live: true }; }
+    { let w78 = W { v: A78 { x: 78 }, live: true }; }
+    { let w79 = W { v: A79 { x: 79 }, live: true }; }
+    { let w80 = W { v: A80 { x: 80 }, live: true }; }
+    { let w81 = W { v: A81 { x: 81 }, live: true }; }
+    { let w82 = W { v: A82 { x: 82 }, live: true }; }
+    { let w83 = W { v: A83 { x: 83 }, live: true }; }
+    { let w84 = W { v: A84 { x: 84 }, live: true }; }
+    { let w85 = W { v: A85 { x: 85 }, live: true }; }
+    { let w86 = W { v: A86 { x: 86 }, live: true }; }
+    { let w87 = W { v: A87 { x: 87 }, live: true }; }
+    { let w88 = W { v: A88 { x: 88 }, live: true }; }
+    { let w89 = W { v: A89 { x: 89 }, live: true }; }
+    { let w90 = W { v: A90 { x: 90 }, live: true }; }
+    { let w91 = W { v: A91 { x: 91 }, live: true }; }
+    { let w92 = W { v: A92 { x: 92 }, live: true }; }
+    { let w93 = W { v: A93 { x: 93 }, live: true }; }
+    { let w94 = W { v: A94 { x: 94 }, live: true }; }
+    { let w95 = W { v: A95 { x: 95 }, live: true }; }
+    { let w96 = W { v: A96 { x: 96 }, live: true }; }
+    { let w97 = W { v: A97 { x: 97 }, live: true }; }
+    { let w98 = W { v: A98 { x: 98 }, live: true }; }
+    { let w99 = W { v: A99 { x: 99 }, live: true }; }
+    { let w100 = W { v: A100 { x: 100 }, live: true }; }
+    { let w101 = W { v: A101 { x: 101 }, live: true }; }
+    { let w102 = W { v: A102 { x: 102 }, live: true }; }
+    { let w103 = W { v: A103 { x: 103 }, live: true }; }
+    { let w104 = W { v: A104 { x: 104 }, live: true }; }
+    { let w105 = W { v: A105 { x: 105 }, live: true }; }
+    { let w106 = W { v: A106 { x: 106 }, live: true }; }
+    { let w107 = W { v: A107 { x: 107 }, live: true }; }
+    { let w108 = W { v: A108 { x: 108 }, live: true }; }
+    { let w109 = W { v: A109 { x: 109 }, live: true }; }
+    print(s_total, "\n");
+}
+
+// out: 110000
