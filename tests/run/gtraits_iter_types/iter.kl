@@ -1,0 +1,17 @@
+// The program's own `iter`, with an `Enumerate` of another layout than
+// lib/iter.kl's, numbering from 100 (the prelude's `Iterator`).
+pub struct Enumerate<I> { a: i64, b: i64, c: i64, it: I, n: i64 }
+
+impl<I: Iterator> Iterator for Enumerate<I> {
+    type Item = (i64, I.Item);
+    fn next(var self) -> Option<(i64, I.Item)> {
+        let x = self.it.next()?;
+        let i = self.n;
+        self.n += 1;
+        Some((i, x))
+    }
+}
+
+pub fn mk<I>(it: I) -> Enumerate<I> {
+    Enumerate { a: 7, b: 8, c: 9, it: it, n: 100 }
+}

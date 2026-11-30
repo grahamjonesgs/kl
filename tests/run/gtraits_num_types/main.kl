@@ -1,0 +1,21 @@
+// The verification of I-b's tools fixes, MAJOR 1 (I-a's case): a
+// program's own `num.kl` with a `TryFromIntError` beside `i8.try_from`,
+// whose error is klc's `num.TryFromIntError`: the two
+// `Result<i8, num.TryFromIntError>` get LLVM names of their own (klc gave
+// them one, and clang refused the second definition).
+use num;
+
+fn main() {
+    let a = num.check(300);
+    let b = i8.try_from(300);
+    print(a.is_err(), " ", b.is_err(), "\n");
+    match a {
+        Err(e) => print(e.code, " ", e.extra, "\n"),
+        Ok(v) => print(v, "\n"),
+    }
+    print(i8.try_from(5), " ", num.check(6), "\n");
+}
+
+// out: true true
+// out: 300 1
+// out: Ok(5) Ok(6)

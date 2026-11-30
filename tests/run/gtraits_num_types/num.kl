@@ -1,0 +1,6 @@
+// The program's own `num`, with a `TryFromIntError` of its own layout.
+pub struct TryFromIntError { code: i64, extra: i64 }
+
+pub fn check(x: i64) -> Result<i8, TryFromIntError> {
+    if x > 127 { Err(TryFromIntError { code: x, extra: 1 }) } else { Ok(x as i8) }
+}

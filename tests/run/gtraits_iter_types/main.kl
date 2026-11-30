@@ -1,0 +1,39 @@
+// The verification of I-b's tools fixes, MAJOR 1: types made of a
+// program's own `iter.kl` type and of lib/iter.kl's of the same name get
+// LLVM names of their own (`$iter.Take<iter.Enumerate<Range<i64>>>` and
+// `$iter.Take<$iter.Enumerate<..>>`, an `Option`, a struct of the
+// program's, a tuple): klc gave each pair one name, and clang refused the
+// second definition.
+use iter;
+
+struct W<T> { x: T }
+
+fn wrap<T>(x: T) -> Option<T> {
+    Some(x)
+}
+
+fn main() {
+    var t = 0;
+    for (i, x) in iter.mk(0..3).take(2) {
+        t += i + x;
+    }
+    for (i, x) in (0..3).enumerate().take(2) {
+        t += i + x;
+    }
+    print(t, "\n");
+    let a = wrap(iter.mk(0..3));
+    let b = wrap((0..3).enumerate());
+    print(a, "\n", b, "\n");
+    let c = W { x: iter.mk(0..3) };
+    let d = W { x: (0..3).enumerate() };
+    print(c.x.n, " ", d.x.count(), "\n");
+    let e = (iter.mk(0..3), 1);
+    let f = ((0..3).enumerate(), 2);
+    print(e.0.n + e.1, " ", f.0.count() + f.1, "\n");
+}
+
+// out: 204
+// out: Some(Enumerate { a: 7, b: 8, c: 9, it: 0..3, n: 100 })
+// out: Some(Enumerate { iter: 0..3, n: 0 })
+// out: 100 3
+// out: 101 5
