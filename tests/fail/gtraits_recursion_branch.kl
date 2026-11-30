@@ -35,5 +35,5 @@ fn main() {
     print(W { x: 1 }.go(3), "\n");
 }
 
-// error: gtraits_recursion_branch.kl:24:35: error: this call would make instances of recursion whose types change holding more than 400000 expressions
+// error: gtraits_recursion_branch.kl:24:35: error: this call would make too many instances of recursion whose types change: more than 400000 expressions
 // error: 1 error found

@@ -46,5 +46,5 @@ fn main() {
     print(count(D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: D0 { r: E {} } } } } } } } }, 300), "\n");
 }
 
-// error: gtraits_recursion_depth.kl:42:5: error: this call would make an instance of `count` 128 calls deep in a recursion whose types change
+// error: gtraits_recursion_depth.kl:42:5: error: this call would make an instance of `count` 128 calls of it deep in a recursion whose types change
 // error: 1 error found

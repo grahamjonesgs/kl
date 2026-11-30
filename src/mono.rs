@@ -75,10 +75,12 @@ const MAX_NAME: usize = 1024;
 /// of a function with a parameter in a cycle of the test's graph with a
 /// growing or a projection edge (`Program::may_grow`), made by an instance
 /// of a function in the same cycle; and what such instances make in turn
-/// (for the cost). A chain of instances may go `MAX_RECURSION_DEPTH`
-/// steps through such a cycle (Rust's recursion limit is 128), and all
-/// counted instances together may hold `MAX_RECURSIVE_COST` expressions.
-/// The first time either is passed, monomorphization stops. A program main
+/// (for the cost). A chain of instances may hold `MAX_RECURSION_DEPTH`
+/// instances of one function since it entered such a cycle (Rust's
+/// recursion limit, which counts per function), and all counted instances
+/// together may hold `MAX_RECURSIVE_COST` expressions (a size limit). The
+/// first time either is passed, or a type argument passes `MAX_DEPTH` or
+/// `MAX_NAME` in counted recursion, monomorphization stops. A program main
 /// accepts has no such cycle (its edges are a subset of main's, which has
 /// no projections, and main's test accepted them), so none of its
 /// instances is counted, however many it has.
@@ -104,7 +106,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     let first = prog.funcs.len();
-    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), depth: HashMap::new(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false };
+    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), in_rec: Default::default(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false };
     // The top-level variables' values first (a function's name is a
     // constant, `let F: fn(i64, i64) -> i64 = max;`): their instances are
     // made by the variable (the review's M1).
@@ -288,7 +290,7 @@ struct Mono {
     /// that may grow, the instances made under counted ones, the
     /// expressions in all of them, each template's size, and whether the
     /// budget was passed (monomorphization then stops).
-    depth: HashMap<FuncId, usize>,
+    in_rec: std::collections::HashSet<FuncId>,
     under: std::collections::HashSet<FuncId>,
     cost: usize,
     sizes: HashMap<FuncId, usize>,
@@ -335,15 +337,6 @@ impl Mono {
             return Some(id);
         }
         let d = Defs { structs: &prog.structs, enums: &prog.enums, params: &prog.params, traits: &prog.traits };
-        for t in &targs {
-            let name = crate::types::type_name(t, d, Form::Shown);
-            if depth(t, &d) > MAX_DEPTH || name.len() > MAX_NAME {
-                let shown = if name.len() > 80 { format!("{}...", &name[..80]) } else { name };
-                diags.push(self.chain_from(prog, at, Diag::error(span, format!("this call would make an instance of `{}` with a type argument nested too deeply (`{shown}`)", prog.msg_name(g)))
-                    .note(None, format!("type arguments may nest {MAX_DEPTH} levels deep and be {MAX_NAME} characters long: a chain of generic calls that makes each type bigger never ends"))));
-                return None;
-            }
-        }
         // The recursion budget: counted only in recursion that may grow.
         if self.stopped {
             return None;
@@ -355,19 +348,37 @@ impl Mono {
         let cycles = |f: FuncId| -> Vec<usize> { prog.funcs[f].tparams.iter().filter_map(|p| prog.may_grow.get(*p).copied().flatten()).collect() };
         let mine = cycles(g);
         let through = !mine.is_empty() && parent.and_then(|f| prog.funcs[f].inst.as_ref().map(|(t, _)| *t)).is_some_and(|t| cycles(t).iter().any(|c| mine.contains(c)));
-        let rec_depth = if through { parent.and_then(|f| self.depth.get(&f).copied()).unwrap_or(0) + 1 } else { 0 };
         let under = through || parent.is_some_and(|f| self.under.contains(&f));
+        for t in &targs {
+            let name = crate::types::type_name(t, d, Form::Shown);
+            if depth(t, &d) > MAX_DEPTH || name.len() > MAX_NAME {
+                let shown = if name.len() > 80 { format!("{}...", &name[..80]) } else { name };
+                diags.push(self.chain_from(prog, at, Diag::error(span, format!("this call would make an instance of `{}` with a type argument nested too deeply (`{shown}`)", prog.msg_name(g)))
+                    .note(None, format!("type arguments may nest {MAX_DEPTH} levels deep and be {MAX_NAME} characters long: a chain of generic calls that makes each type bigger never ends"))));
+                // In counted recursion it is fatal, as the budget is (the
+                // third verification's NIT 1): reported once.
+                if under {
+                    self.stopped = true;
+                }
+                return None;
+            }
+        }
+        // How many instances of `g` the chain already holds in this
+        // recursion: Rust's recursion limit counts per function (the
+        // third verification's MINOR 1).
+        let rec_depth = if through { self.same_in_chain(prog, parent, g) } else { 0 };
         if under {
             let size = *self.sizes.entry(g).or_insert_with(|| expr_count(&prog.funcs[g].body));
             if rec_depth > MAX_RECURSION_DEPTH || self.cost + size > MAX_RECURSIVE_COST {
                 self.stopped = true;
-                let what = if rec_depth > MAX_RECURSION_DEPTH {
-                    format!("this call would make an instance of `{}` {MAX_RECURSION_DEPTH} calls deep in a recursion whose types change", prog.msg_name(g))
+                let d = if rec_depth > MAX_RECURSION_DEPTH {
+                    Diag::error(span, format!("this call would make an instance of `{}` {MAX_RECURSION_DEPTH} calls of it deep in a recursion whose types change", prog.msg_name(g)))
+                        .note(None, format!("a function may be instantiated {MAX_RECURSION_DEPTH} calls of itself deep in recursion whose type arguments change (Rust's recursion limit): past that the recursion is taken to be endless, and klc stops"))
                 } else {
-                    format!("this call would make instances of recursion whose types change holding more than {MAX_RECURSIVE_COST} expressions (here of `{}`)", prog.msg_name(g))
+                    Diag::error(span, format!("this call would make too many instances of recursion whose types change: more than {MAX_RECURSIVE_COST} expressions (here of `{}`)", prog.msg_name(g)))
+                        .note(None, format!("klc makes at most {MAX_RECURSIVE_COST} expressions of instances through recursion whose type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, or an associated type); this limit bounds its time and memory, and klc stops here"))
                 };
-                diags.push(self.chain_from(prog, at, Diag::error(span, what)
-                    .note(None, format!("recursion whose type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, or an associated type) may go {MAX_RECURSION_DEPTH} calls deep (Rust's limit is 128) and make {MAX_RECURSIVE_COST} expressions in all: past that it is taken to be endless, and klc stops"))));
+                diags.push(self.chain_from(prog, at, d));
                 return None;
             }
             self.cost += size;
@@ -405,8 +416,8 @@ impl Mono {
         prog.funcs.push(f);
         self.insts.insert((g, targs), id);
         self.made_by.insert(id, (at, span));
-        if through {
-            self.depth.insert(id, rec_depth);
+        if !mine.is_empty() {
+            self.in_rec.insert(id);
         }
         if under {
             self.under.insert(id);
@@ -417,6 +428,22 @@ impl Mono {
             diags.push(self.chain(prog, id, e));
         }
         Some(id)
+    }
+
+    /// The instances of template `g` on the chain that made `from` (and
+    /// `from` itself), back to where it entered recursion that may grow.
+    fn same_in_chain(&self, prog: &Program, mut from: Option<FuncId>, g: FuncId) -> usize {
+        let mut n = 0;
+        while let Some(f) = from.filter(|f| self.in_rec.contains(f)) {
+            if prog.funcs[f].inst.as_ref().is_some_and(|(t, _)| *t == g) {
+                n += 1;
+            }
+            from = match self.made_by.get(&f) {
+                Some((By::Func(p), _)) => Some(*p),
+                _ => None,
+            };
+        }
+        n
     }
 
     /// Notes on `d` naming the chain of calls that made instance `id`
