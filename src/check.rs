@@ -3310,7 +3310,9 @@ impl FnChecker<'_> {
                         }
                         Some((**t).clone())
                     }
-                    t if t.is_flexible() => None,
+                    // (`*{error}`: reported, by `writable_addr` say; the
+                    // fourth verification's NIT 1.)
+                    t if t.is_flexible() || t.contains_error() => None,
                     t => {
                         let msg = format!(
                             "the first argument of `append` must point to a [dyn] array or String (`&a`), not {}",

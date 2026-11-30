@@ -1,0 +1,25 @@
+// Milestone I (plan §28.19; the fourth verification of the core fixes,
+// NIT 1): `append` through a user index that can't be written gives one
+// error, as `take` and `swap` do (not a cascade about `*{error}` first).
+
+use ops;
+struct P { x: i64, d: [dyn]i64 }
+struct RO { a: [dyn]P }
+impl ops.Index<i64> for RO { type Output = P; fn index(self, i: i64) -> *const P { &self.a[i] } }
+struct VN { a: [dyn]P }
+impl ops.Index<i64> for VN { type Output = P; fn index(self, i: i64) -> *const P { &self.a[i] } }
+impl ops.IndexMut<i64> for VN { fn index_mut(var self, i: i64) -> *P { &self.a[i] } }
+fn ro(v: *const VN) { append(&v[0].d, 1); }
+fn gen<C: ops.IndexMut<i64, Output = P>>(c: *C) { append(&c[0].d, 4); }
+fn genro<C: ops.Index<i64, Output = P>>(c: *C) { append(&c[0].d, 4); }
+fn main() {
+    var r = RO { a: [] };
+    append(&r.a, P { x: 1, d: [] });
+    append(&r[0].d, 5);
+}
+
+// error: gtraits_append_read_only.kl:12:31: error: cannot write through `[]` into what `v`, a read-only pointer (*const VN), points to
+// error: gtraits_append_read_only.kl:14:58: error: a `C` can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut`
+// error: gtraits_append_read_only.kl:18:13: error: a `RO` can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut`
+// error: 3 errors found
+// no-error: must point to
