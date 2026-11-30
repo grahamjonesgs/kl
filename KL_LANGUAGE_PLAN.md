@@ -14796,8 +14796,15 @@ board the hello build is ~13 s, mostly LLVM).
    The fix is a separate call or a local (guide ch. 6, "Programs from
    before generic traits"). Their diagnostics name the whole value ("a
    view of `vn`" for main's "of `vn.b`"). No program in the repository
-   changes. Each tests/fail difference is listed by program in the
-   status.
+   changes. And one weakened guarantee (§28.19, the fourth verification's
+   findings, IF21): a main program in which an automatic drop of a
+   parameter's value closes a cycle (a generic `Drop` handing `self` to
+   code that drops a value of its parameter) is counted by the recursion
+   budget where a chain repeats a function round it with other type
+   arguments, and would be refused past 128 such instances of one function
+   on a chain or 400,000 of cost; none is known (the corpus, 2108 + 600
+   generated programs). Each tests/fail difference is listed by program
+   in the status.
 2. **Built-in operands never reach a trait.** An operator, `as`, `?` with
    one error type, and `for` over a built-in sequence or range form take
    main's code, first and unchanged; the trait paths start only where main
@@ -14846,7 +14853,10 @@ board the hello build is ~13 s, mostly LLVM).
     recursion budget: a chain of instances may go 128 steps through
     cycles that may grow, and all instances made through them may hold
     400,000 expressions; the first time either is passed klc stops. A
-    program main accepts has no such cycle and is never counted.
+    program main accepts has such a cycle only where an automatic drop of
+    a parameter's value closes one, and is then counted only where a
+    chain repeats a function round it with other type arguments (§28.19,
+    the fourth verification's findings: weakened from "never counted").
 13. **Names.** Generic trait instances' symbols and debug names are unique,
     made from fields; W's names are unchanged.
 14. **Templates only** in the language server and klc doc.
@@ -15942,3 +15952,83 @@ third verification's 504 + 405 IF14/IF15 programs unchanged (205 and 106
 refused that main accepts, as rustc). `cargo test` release 6492 passed, 0
 failed, and 134 unit tests; debug the same; editors/vscode-test 62 + 13
 + 53.
+
+**The fourth verification's findings** (2026-11-30, ~/.cache/kl-gtraits-
+review/built/core-verify4.md, at 698d524: 0 BLOCKER, 2 MAJOR, 1 MINOR, 1
+NIT; all fixed in Ia-f26 to Ia-f29). This part supersedes IF19's "every
+local" and the budget's "no main program is counted".
+
+- **MAJOR 1** (Ia-f27 febef89): IF19 gave `drop(x)`'s edges to every local
+  and value of a type holding a parameter, so a `Drop` that makes a bigger
+  value and forgets it, or moves it into a function that does (fg1, mv1:
+  main and rustc compile them), got D11. The automatic drops' edges now
+  come from what each generic body really drops, after the drop plans
+  are applied (`drops::dropped_types`, after moves and `forget`:
+  `traits::auto_drop_edges`), judged in a second pass
+  (`generic::expansion_auto`). A growing edge from a type with a head (a
+  `Drop` dropping a bigger value it made) is refused where it closes a
+  cycle through decided edges other than W's over-wide "every `impl`" ones
+  (`Edge::wide`), and isn't reported where an explicit operation's
+  identical edge is; from a bare parameter the edge is undecided (the
+  budget's). fg1, mv1, box1, c1, c2, c3 and opt1 compile with main's IR
+  (with and without `-g`); drop0 and drop1 keep D11 at once; dflood3 is
+  stopped by the budget at once.
+  *What is claimed (argued and checked, not proven):* such an edge stands
+  for a drop monomorphization makes at every instance of its function,
+  and the edges it is followed with are call edges, an `impl`'s own
+  parameters and provided bodies' `Self`, so a cycle it closes is
+  endless, and main never finishes such a program (it hangs). The one
+  gap: a bare parameter's pass-through edge into a trait's provided
+  bodies' `Self` stands for a provided body the instance's `impl` may
+  override. Checked: cmp.py (0 refused that main accepts, 0 IR
+  differences), the 2108 generated programs (main accepts 217, I all with
+  main's IR), and a new generated corpus of 600 programs with generic
+  `Drop`s, moves, `forget`, `take`, `Option`s and helpers that drop or
+  forget (~/.cache/kl-gtraits-tmp/dgen; main accepts 369, I all 369 with
+  main's IR, with and without `-g`).
+- **MINOR 1** (Ia-f26 d2bccb0): IF19's undecided edges put main programs
+  into counted recursion (c2.kl: 110 types and a 1000-statement `f`, which
+  main compiles, met the size limit). The budget now counts the cost of an
+  instance only where it repeats a function of its chain in such
+  recursion (and what such instances make): one pass round a cycle is
+  free. c2 compiles with main's output. *Weakened claim:* a main program
+  is counted only where an automatic drop of a parameter's value closes a
+  cycle and a chain repeats a function round it with other type
+  arguments; it would be refused only past 128 such instances of one
+  function on a chain or 400,000 of cost. I can't prove a finite main
+  program never gets there, so invariant 1, invariant 12, mono.rs's
+  comment and the guide (ch. 10) now say this instead of "never
+  counted".
+- **MAJOR 2** (Ia-f26): IF17's per-function count walked the whole chain
+  for each new instance (294 s for a cycle of 1000 one-line functions).
+  Each instance in such recursion now keeps its chain's counts in a
+  persistent map (a 16-way trie over densely numbered functions, sharing
+  its parent's: O(1) per instance), and an instance costs the budget a
+  fixed 16 besides its expressions, so a long cycle of tiny functions
+  meets the size limit: long2_1000 (1011 lines) is refused in 0.18 s and
+  65 MB (f3a3be8: 0.09 s), long2_400 in 0.07 s; dec_10 still compiles.
+  tests/fail/gtraits_recursion_long is the timing test (the suite's 30 s
+  limit).
+- **NIT 1** (Ia-f28 c0b3c39): `append` through a read-only user index
+  gives one error, as `take` and `swap` do.
+
+**Decided by Claude, for Graham to review:**
+
+- **IF20. The automatic drops' edges come from the drop plans**, judged
+  after them, following only edges monomorphization follows (W's
+  over-wide ones left out).
+- **IF21. The budget counts cost only for repeats** (an instance that
+  repeats a function of its chain, and what it makes), and the claim
+  about main's programs is weakened as above.
+- **IF22. An instance costs 16 besides its expressions**: the cap's unit
+  stays an expression, and a cycle of tiny functions is bounded in time
+  (16 keeps dec_10 compiling; 32 refused it).
+
+**Tests.** New: run/gtraits_drop_moved (main's output and IR),
+gtraits_drop_cycle_main (main's output); fail/gtraits_recursion_long (the
+timing test), gtraits_append_read_only. tests/ir.sums: every recorded
+hash unchanged; the new run programs added. tests/fail against main: the
+same 7 programs differ. The governing-rule check: 949 programs, 5,763
+builds, 5,694 identical, 0 refused by I that main accepts, 0 IR
+differences, the same 15 programs' diagnostics; the third verification's
+IF14/IF15 programs unchanged (205 and 106). `cargo test` release 6516 passed, 0 failed, and 134 unit tests; debug the same; editors/vscode-test 62 + 13 + 53.

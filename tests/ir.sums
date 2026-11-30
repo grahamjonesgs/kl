@@ -487,6 +487,12 @@ d5c3b6347c1a9cd9 klausscpu-none tests/run/gtraits_convert.kl
 6ad6d4870978f73d x86_64-linux tests/run/gtraits_convert_pairs.kl
 780ed67f939e5eab klausscpu-linux tests/run/gtraits_convert_pairs.kl
 bd5a72ac9f7c2ac9 klausscpu-none tests/run/gtraits_convert_pairs.kl
+0739536d4490da12 x86_64-linux tests/run/gtraits_drop_cycle_main.kl
+48fe102a4b957058 klausscpu-linux tests/run/gtraits_drop_cycle_main.kl
+c9ff6ee940cb1790 klausscpu-none tests/run/gtraits_drop_cycle_main.kl
+e7e9fda9d621f638 x86_64-linux tests/run/gtraits_drop_moved.kl
+4b7f0ab5298ce0a2 klausscpu-linux tests/run/gtraits_drop_moved.kl
+db1b0d5b58db5832 klausscpu-none tests/run/gtraits_drop_moved.kl
 e091c1ba3082308f x86_64-linux tests/run/gtraits_every/main.kl
 d921b285804a6fd9 klausscpu-linux tests/run/gtraits_every/main.kl
 ce1fc33e3251b9c0 klausscpu-none tests/run/gtraits_every/main.kl

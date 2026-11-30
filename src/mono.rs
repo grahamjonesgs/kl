@@ -74,16 +74,22 @@ const MAX_NAME: usize = 1024;
 /// type). It counts only what recursion that may grow makes: an instance
 /// of a function with a parameter in a cycle of the test's graph with a
 /// growing or a projection edge (`Program::may_grow`), made by an instance
-/// of a function in the same cycle; and what such instances make in turn
-/// (for the cost). A chain of instances may hold `MAX_RECURSION_DEPTH`
-/// instances of one function since it entered such a cycle (Rust's
-/// recursion limit, which counts per function), and all counted instances
-/// together may hold `MAX_RECURSIVE_COST` expressions (a size limit). The
-/// first time either is passed, or a type argument passes `MAX_DEPTH` or
-/// `MAX_NAME` in counted recursion, monomorphization stops. A program main
-/// accepts has no such cycle (its edges are a subset of main's, which has
-/// no projections, and main's test accepted them), so none of its
-/// instances is counted, however many it has.
+/// of a function in the same cycle. A chain of instances may hold
+/// `MAX_RECURSION_DEPTH` instances of one function since it entered such a
+/// cycle (Rust's recursion limit, which counts per function). The cost of
+/// an instance that repeats a function of its chain there (and of what
+/// such instances make) is counted, its expressions and `INSTANCE_COST`:
+/// all together may be `MAX_RECURSIVE_COST` (a size limit). The first
+/// time either is passed, or a type argument passes `MAX_DEPTH` or
+/// `MAX_NAME` in counted recursion, monomorphization stops.
+///
+/// A program main accepts has such a cycle only where an automatic drop of
+/// a parameter's value closes one (plan §28.19, IF19/IF21: its other edges
+/// are a subset of main's, which has no projections, and main's test
+/// accepted them); it is then counted only where a chain repeats a
+/// function round that cycle with other type arguments, and meets these
+/// limits only past 128 such instances of one function on a chain or
+/// 400,000 of cost: not provably never, so the plan says so.
 const MAX_RECURSION_DEPTH: usize = 128;
 const MAX_RECURSIVE_COST: usize = 400_000;
 /// What an instance costs the budget besides its expressions.

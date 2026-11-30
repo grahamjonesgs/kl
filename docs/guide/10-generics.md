@@ -479,9 +479,10 @@ when a chain of calls holds 128 instances of one function in recursion
 whose types change (Rust's recursion limit, which counts per function as
 well), or when such recursion would make more than 400,000 expressions (a
 size limit on what klc compiles), with the chain of calls; klc then stops.
-(Recursion whose types can't change, and any number of instances made
-without recursion, are never counted.) An automatic drop counts as the
-`drop` it runs.
+(Any number of instances made without recursion is never counted, nor is
+one pass round a cycle; only a chain that comes back to a function with
+other type arguments is.) An automatic drop counts as the `drop` it runs,
+where the value is really dropped (not moved or forgotten).
 
 ## Not yet
 

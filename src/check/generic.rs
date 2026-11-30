@@ -1101,9 +1101,10 @@ pub(super) fn params_of(t: &Type, d: &crate::types::Defs, out: &mut Vec<ParamId>
 /// edge from a projection's owner to the projection parameter) it is in,
 /// if that cycle holds a growing or a projection edge (its strongly
 /// connected component's number): the recursion that may grow, whose
-/// instances mono.rs's budget counts. No program main accepts has one
-/// (its edges are a subset of main's, which has no projections, and
-/// main's test accepted them).
+/// instances mono.rs's budget counts. (Before the automatic drops' edges
+/// are added, `expansion_auto`, no program main accepts has one: its
+/// edges are a subset of main's, which has no projections, and main's test
+/// accepted them.)
 pub(super) fn expansion(g: &Globals, diags: &mut Diags) -> Vec<Option<usize>> {
     use std::collections::HashMap;
     let edges = g.expansion_edges.borrow();
