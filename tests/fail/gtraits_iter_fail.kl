@@ -86,7 +86,7 @@ fn main() {
 // error: `for` over `&it`, a read-only view of a `Fib`
 // error: declare `it` with `var`, or loop over `it` itself, which moves it into the loop
 // error: `for` over a `Range<T>` needs its ends to be of an integer type
-// error: `.rev()` makes no value: Kl has no iterator values, so a range takes it only as a `for` loop's sequence
+// error: `.rev()` makes no value: Kl's iterators only go forwards (there is no `DoubleEndedIterator`), so a range takes it only as a `for` loop's sequence
 // error: methods that take a function need closures, which Kl doesn't have
 // error: cannot iterate over Bag (use an array, slice, str or a range `a..b`)
 // error: implement `Iterator` for `Bag` to loop over it: `impl Iterator for Bag { type Item = ...; fn next(var self) -> Option<Self.Item> { ... } }`

@@ -19,4 +19,4 @@ fn main() {
 // error: traits_review_b_no_method.kl:13:33: error: type bool has no method `size`
 // error: = note: `size` is a method of the trait `Size`, which a `bool` doesn't implement
 // error: traits_review_b_no_method.kl:13:43: error: type bool has no method `nothing`
-// error: = note: methods are only on structs and enums (declared in `impl Type { ... }`); built-in types have none
+// error: = note: methods are declared on structs and enums (in `impl Type { ... }`) and by traits; a built-in type has only the few Kl gives it (the guide's chapter 21)

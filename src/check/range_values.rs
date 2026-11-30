@@ -20,7 +20,8 @@
 //!   calls at its top (`adapter_calls`) that turn out to be on a range are
 //!   noted as its adapters (`range_adapters`) and give the range itself;
 //!   on anything else they are its own methods (a struct's `rev`).
-//!   Anywhere else they make no value: Kl has no iterator values.
+//!   Anywhere else `.rev()` makes no value (Kl's iterators only go
+//!   forwards), and `.step_by(k)` is `Iterator`'s (milestone I-b).
 
 use super::*;
 use crate::ast::RangeOp;
@@ -172,7 +173,11 @@ impl FnChecker<'_> {
                 Diag::error(span, format!("`{m}` takes {}, but {} {} given", if want == 0 { "no arguments" } else { "one argument, the step" }, args.len(), if args.len() == 1 { "was" } else { "were" }))
             } else {
                 let call = if m == "rev" { "rev()" } else { "step_by(k)" };
-                Diag::error(name.span, format!("`.{call}` makes no value: Kl has no iterator values, so a range takes it only as a `for` loop's sequence"))
+                // (`.rev()`: there is no `DoubleEndedIterator`, the tools
+                // review of I-b, MINOR 3. `.step_by(k)` comes here only where
+                // the prelude's `Iterator` is hidden.)
+                let why = if m == "rev" { "Kl's iterators only go forwards (there is no `DoubleEndedIterator`)" } else { "Kl has no iterator values here" };
+                Diag::error(name.span, format!("`.{call}` makes no value: {why}, so a range takes it only as a `for` loop's sequence"))
                     .help(format!("loop over it where it is made: `for i in r.{call} {{ ... }}`"))
             };
             self.diags.push(d);

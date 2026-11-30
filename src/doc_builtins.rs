@@ -62,7 +62,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "loops",
         "Ranges",
-        "A range of integers, `lo..hi` (to before `hi`) or `lo..=hi` (to `hi` itself), is a value of type `Range<T>` or `RangeInclusive<T>` (T the ends' integer type), plain data copied as an integer is. A `for` loop runs over one, also with the adapters `.rev()` and `.step_by(k)` in any order and number; the adapters make no value of their own (Kl has no iterator values). Printed as Rust's `Debug` does, `0..10`. The guide's chapter 3.",
+        "A range of integers, `lo..hi` (to before `hi`) or `lo..=hi` (to `hi` itself), is a value of type `Range<T>` or `RangeInclusive<T>` (T the ends' integer type), plain data copied as an integer is. A `for` loop runs over one, also with the loop's own adapters `.rev()` and `.step_by(k)` at its top, in any order and number. A range of integers is also an iterator (milestone I, the guide's chapter 12): `Iterator`'s methods work on it anywhere (`r.next()`, `r.zip(..)`, `let t: i64 = (1..=10).sum();`). Printed as Rust's `Debug` does, `0..10`. The guide's chapter 3.",
     ),
     ("types", "Types", "Kl's built-in types. The guide's chapter 2 and the reference chapter's table."),
     (
@@ -412,7 +412,7 @@ assert_eq(s[1..=2], \"el\");
         id: "method.range.rev",
         names: &["rev", "range.rev"],
         sig: "for i in (lo..hi).rev() { ... }\nfor i in r.rev() { ... }",
-        doc: "The range the other way round: from its last value down to its first. `(0..5).rev()` gives 4, 3, 2, 1, 0. Only as a `for` loop's sequence, on a range in parentheses or a range value (`r.rev()`): it makes no value of its own.
+        doc: "The range the other way round: from its last value down to its first. `(0..5).rev()` gives 4, 3, 2, 1, 0. Only as a `for` loop's sequence, on a range in parentheses or a range value (`r.rev()`): it makes no value of its own, as Kl's iterators only go forwards (there is no `DoubleEndedIterator`).
 
 ```kl
 var sum = 0;
@@ -427,7 +427,7 @@ assert_eq(sum, 4321);
         id: "method.range.step_by",
         names: &["step_by", "range.step_by"],
         sig: "for i in (lo..hi).step_by(k) { ... }\nfor i in r.step_by(k) { ... }",
-        doc: "Every k-th value of the range, starting with its first: `(0..10).step_by(3)` gives 0, 3, 6, 9. A step of 0 (or below) panics. The values never pass the range's end, even near an integer type's limits: `(250..=255).step_by(2)` on a u8 gives 250, 252, 254. After `.rev()` it steps down from the last value. Only as a `for` loop's sequence, as `.rev()`.
+        doc: "Every k-th value of the range, starting with its first: `(0..10).step_by(3)` gives 0, 3, 6, 9. A step of 0 (or below) panics. The values never pass the range's end, even near an integer type's limits: `(250..=255).step_by(2)` on a u8 gives 250, 252, 254. After `.rev()` it steps down from the last value. At a `for` loop's top it is the range loop's own adapter (this one); anywhere else it is `Iterator.step_by`, which makes an `iter.StepBy` (`let z = (0..10).step_by(3);`).
 
 ```kl
 var n = 0;

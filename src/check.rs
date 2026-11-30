@@ -5654,6 +5654,17 @@ impl FnChecker<'_> {
                 {
                     d = d.note(None, format!("`.{}` is a built-in field, written without `()`", n.name));
                 }
+                // A field named like one of `Iterator`'s methods on an
+                // iterator (IB17's trap; the tools review of I-b, NIT 4).
+                if let A::Field(_, n) = &callee.kind
+                    && let H::Field(base, _) = &f.kind
+                    && let Some(it) = self.g.traits.lang.iterator
+                    && self.g.traits.defs[it.0].methods.iter().any(|m| m.name == n.name)
+                    && crate::types::is_iterator(&base.ty, &self.g.defs())
+                {
+                    let ty = self.show(&base.ty).to_string();
+                    d = d.note(None, format!("`{}` is a field of `{ty}`, which comes before `Iterator.{}`: a struct's field is found before a trait's method", n.name, n.name)).help(format!("call the method as `Iterator.{}(x)`, or rename the field", n.name));
+                }
                 self.diags.push(d);
                 for a in args {
                     self.expr(a, None);
@@ -5795,7 +5806,11 @@ impl FnChecker<'_> {
                 let note = match tr {
                     Some(_) if matches!(t, Type::Str | Type::Slice(..)) => format!("a trait's method can't be called on {}, a view: its `self` would be a view of a view", crate::names::a_code(&self.show(t).to_string())),
                     Some(tr) => format!("`{}` is a method of the trait `{}`, which {} doesn't implement", field.name, self.g.trait_name(tr), crate::names::a_code(&self.show(t).to_string())),
-                    None => "methods are only on structs and enums (declared in `impl Type { ... }`); built-in types have none".to_string(),
+                    // (Not "built-in types have none": ranges, `[dyn]T` and
+                    // `box []T` have some since I-b, the tools review's
+                    // MINOR 3.)
+                    None if field.name == "into_iter" => format!("`into_iter()` is a `[dyn]T`'s or a `box []T`'s (it moves the elements out); {} has none: loop over it with `for`", crate::names::a_code(&self.show(t).to_string())),
+                    None => "methods are declared on structs and enums (in `impl Type { ... }`) and by traits; a built-in type has only the few Kl gives it (the guide's chapter 21)".to_string(),
                 };
                 self.diags.push(Diag::error(field.span, msg).note(None, note));
                 err_expr(span)
@@ -7482,6 +7497,12 @@ impl FnChecker<'_> {
                         _ => format!("{owns} memory"),
                     };
                     let mut d = Diag::error(pat.span, format!("`for` can't give {what} the elements by value: each is {each}, which {why}")).note(None, how);
+                    // An owner itself can be consumed (milestone I-b's
+                    // `into_iter`; the tools review's NIT 6).
+                    if matches!(&s.ty, Type::Dyn(_) | Type::Slice(_, crate::types::View::Own)) && self.g.traits.lang.iterator.is_some() {
+                        let help = "or consume the array, which gives the elements by value: `.into_iter()`";
+                        d = d.help(help).fix("add `.into_iter()`", vec![(Span { lo: seq.span.hi, hi: seq.span.hi }, ".into_iter()".into())]);
+                    }
                     if let Err(ops::Why::Bound(p, b)) = bound {
                         let (help, fix) = self.bound_fix(p, b);
                         d = d.note(None, format!("`{}` isn't `Copy`, so it may own memory", self.g.params[p].name)).help(help.clone()).fix(help, fix);
