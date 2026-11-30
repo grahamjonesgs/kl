@@ -167,10 +167,26 @@ impl FnChecker<'_> {
     fn into_by_rule(&self, st: &Type) -> Vec<TraitId> {
         let l = &self.g.traits.lang;
         let mut out = Vec::new();
+        // (Indexed as the parameters and assumptions grow: a scan per call
+        // was quadratic in the number of generic functions.)
+        let mut ix = self.g.bound_args.borrow_mut();
+        for q in ix.0..self.g.params.len() {
+            for i in &self.g.params[q].insts {
+                if let Some(a) = i.args.first() {
+                    ix.2.insert((i.trait_, a.clone()));
+                }
+            }
+        }
+        for (_, i) in &self.g.traits.assumptions[ix.1.min(self.g.traits.assumptions.len())..] {
+            if let Some(a) = i.args.first() {
+                ix.2.insert((i.trait_, a.clone()));
+            }
+        }
+        ix.0 = self.g.params.len();
+        ix.1 = self.g.traits.assumptions.len();
         for (from, into) in [(l.from, l.into), (l.try_from, l.try_into)] {
             let (Some(from), Some(into)) = (from, into) else { continue };
-            let is = |i: &crate::types::TraitInst| i.trait_ == from && i.args.first() == Some(st);
-            if self.g.params.iter().any(|q| q.insts.iter().any(is)) || self.g.traits.assumptions.iter().any(|(_, i)| is(i)) {
+            if ix.2.contains(&(from, st.clone())) {
                 out.push(into);
             }
         }

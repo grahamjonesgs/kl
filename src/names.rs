@@ -243,6 +243,10 @@ pub struct Globals {
     /// call's bounds check visits only its own, the fifth verification's
     /// MINOR 3), indexed as `params` grows.
     pub proj_roots: RefCell<(usize, HashMap<ParamId, Vec<ParamId>>)>,
+    /// The (trait, first argument) pairs of every parameter's bounds and
+    /// every `where` assumption, indexed as they grow: `x.into()` by rule
+    /// looks up `From<T>` bounds in O(1) (milestone I).
+    pub bound_args: RefCell<(usize, usize, std::collections::HashSet<(crate::types::TraitId, Type)>)>,
     /// The traits and their implementations (milestone W), and the traits
     /// by key.
     pub traits: crate::types::Traits,
@@ -1245,6 +1249,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         impl_params: HashMap::new(),
         expansion_edges: RefCell::new(Vec::new()),
         proj_roots: RefCell::new((0, HashMap::new())),
+        bound_args: RefCell::new((0, 0, std::collections::HashSet::new())),
         traits: crate::types::Traits::default(),
         trait_ids: HashMap::new(),
         impl_ids: HashMap::new(),
