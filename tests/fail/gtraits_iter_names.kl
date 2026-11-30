@@ -14,6 +14,6 @@ fn main() {
 
 // error: the method `iter.Peekable.peek` takes `var self`
 // error: type String has no method `into_iter`
-// error: `into_iter()` is a `[dyn]T`'s and a `box []T`'s (it takes the array and gives its elements); a `String` has none: loop over its bytes, `for b in s`
-// error: a `[]const i64` has none: loop over it, `for x in xs`
+// error: `into_iter()` is a `[dyn]T`'s or a `box []T`'s (it moves the elements out); a `String` has none: loop over it with `for`
+// error: a `[]const i64` has none: loop over it with `for`
 // no-error: $iter
