@@ -490,6 +490,9 @@ bd5a72ac9f7c2ac9 klausscpu-none tests/run/gtraits_convert_pairs.kl
 e091c1ba3082308f x86_64-linux tests/run/gtraits_every/main.kl
 d921b285804a6fd9 klausscpu-linux tests/run/gtraits_every/main.kl
 ce1fc33e3251b9c0 klausscpu-none tests/run/gtraits_every/main.kl
+c937baa644e27144 x86_64-linux tests/run/gtraits_index_append.kl
+b4921ae95fcea386 klausscpu-linux tests/run/gtraits_index_append.kl
+64d756120e71c296 klausscpu-none tests/run/gtraits_index_append.kl
 8884db3464d8d65c x86_64-linux tests/run/gtraits_index_box.kl
 e8eb6eac45e7c126 klausscpu-linux tests/run/gtraits_index_box.kl
 724af90341b7dbc6 klausscpu-none tests/run/gtraits_index_box.kl
@@ -514,6 +517,9 @@ e1eb63f656af590b klausscpu-none tests/run/gtraits_modules/main.kl
 7fdad9d3fcdb28cc x86_64-linux tests/run/gtraits_recursion_finite.kl
 aa03b96845316dd6 klausscpu-linux tests/run/gtraits_recursion_finite.kl
 3f305cee7a2ffa66 klausscpu-none tests/run/gtraits_recursion_finite.kl
+0d75d5b60ca4621b x86_64-linux tests/run/gtraits_recursion_mutual.kl
+4222de2b2a7a6ae1 klausscpu-linux tests/run/gtraits_recursion_mutual.kl
+31cf27a38fa2a6bb klausscpu-none tests/run/gtraits_recursion_mutual.kl
 499ca78ea51fe86f x86_64-linux tests/run/gtraits_shadow/main.kl
 719e7a1fca2dec1d klausscpu-linux tests/run/gtraits_shadow/main.kl
 84253696b7ee35ff klausscpu-none tests/run/gtraits_shadow/main.kl

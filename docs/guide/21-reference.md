@@ -677,6 +677,13 @@ outlives what it views, a part moved out of a type with a `Drop`, a
 handler's drop that frees memory, ...): chapter 6's "Programs from before
 automatic drop" lists them, each with its fix.
 
+**Programs from before generic traits.** A view a call returns borrows all
+of what the call was given, and `swap` with such a view borrows the whole
+owner, as in Rust; programs that touched another field of the value while
+it was in use (accepted before by a field-index accident, most of them
+harmless) are refused: chapter 6's "Programs from before generic traits"
+lists them, each with its fix.
+
 **Errors.**
 
 | Message | What to do |
@@ -1285,7 +1292,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `clone` can't copy a `CBuf`: it has a `Drop`, and a copy of its bytes would run its `drop` twice `` | `impl Clone for CBuf`, or lend the value |
 | `` `D` can't be `Clone`: it has a `Drop` `` (`#[derive(Clone)]`) | remove the derive and write `impl Clone for D` |
 | `` `==` gives `T` the type `Wrap<T>` on a path that comes back to it `` | keep the type arguments the same around the cycle (also `<`, `clone`, `drop`, printing) |
-| `` this call would make an instance of `deep` 128 calls deep in a recursion whose types change `` / `` ... instances of recursion whose types change holding more than 400000 expressions `` | each instance makes other, bigger ones (through a call on a type parameter, or an associated type): keep the types the same |
+| `` this call would make an instance of `deep` 128 calls of it deep in a recursion whose types change `` / `` ... too many instances of recursion whose types change: more than 400000 expressions `` | each instance makes other, bigger ones (through a call on a type parameter, or an associated type): keep the types the same |
 | `` `swap` gets two writable views of `vn` `` | one of them was made by a call (`vn[i]` through `index_mut`), which may move what the other views: swap through one view, or with `take` and a local |
 | `` `Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns `` | write `drop(x)` |
 | `` `drop` frees what an owner holds, and a `str` is a view, which owns nothing `` | drop an owner; `free` a raw pointer in `unsafe` |

@@ -1625,6 +1625,37 @@ Four more change without an error:
   its scope's end (or at once, for a statement `x;`), which is what
   automatic drop is for: a program whose `Drop` prints shows it.
 
+## Programs from before generic traits
+
+A view a function returns views something inside what its view parameter
+views, and klc can't tell which part. So the view a call returns borrows
+*all* of what the call was given, as in Rust: while it is in use, nothing
+else may write, move or (if the view is writable) read any part of that
+value. And `swap` of a place and a view a call made borrows the whole owner
+too. Before generic traits, klc took a field after the call (`&v.at(0).x`)
+for the same field of the argument (`v.a`, the first field of `v`), so it
+accepted some programs that touched another field while the view was in
+use. A few of those were wrong (growing `v.a` while the view was held made
+it point at freed memory); most were harmless, and accepted only because
+the field happened to be another one. All of them are refused now, as Rust
+refuses them. Each with the change to make:
+
+- **Another field written or read while the view is in use**: `let p =
+  &v.at(0).x; v.c += 1; *p = *p + 1;`. Error: "cannot assign to `v.c`
+  while a view of `v` is in use" (or "cannot use `v.c` while a writable
+  view of `v` is in use"). Do the other access first, then make the view
+  (`v.c += 1; let p = &v.at(0).x;`), or make the view again after it.
+- **A call given the view and another part**: `both(&v.at(0).x, &v.c)`.
+  Error: "this call gets two views of `v`, and may write through one of
+  them". Copy the other part into a local first (`var c = v.c;
+  both(&v.at(0).x, &c); v.c = c;`).
+- **`swap` with a view a call made**: `swap(&v.a[0].x, v.cm())`. Error:
+  "`swap` gets two writable views of `v`". Swap through a local: `var t =
+  v.a[0].x; swap(&t, v.cm()); v.a[0].x = t;`.
+
+Messages about such views name the whole value (`v`) where they named a
+field before.
+
 ## The rules in brief
 
 For code without `unsafe`, the compiler guarantees:

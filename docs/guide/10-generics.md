@@ -475,11 +475,13 @@ back to it ``. A method call on a value of a parameter's type may reach any
 other adapters would look endless). What the check doesn't see, growth
 through such a call or through an associated type (chapter 12), is stopped
 as klc makes the instances: an error when a type argument nests 32 deep,
-when a chain of calls goes 128 deep through recursion whose types change
-(Rust's recursion limit), or when such recursion would make more than
-400,000 expressions, with the chain of calls; klc then stops. (Recursion
-whose types can't change, and any number of instances made without
-recursion, are never counted.)
+when a chain of calls holds 128 instances of one function in recursion
+whose types change (Rust's recursion limit, which counts per function as
+well), or when such recursion would make more than 400,000 expressions (a
+size limit on what klc compiles), with the chain of calls; klc then stops.
+(Recursion whose types can't change, and any number of instances made
+without recursion, are never counted.) An automatic drop counts as the
+`drop` it runs.
 
 ## Not yet
 
