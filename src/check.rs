@@ -340,7 +340,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             funcs.len() - 1
         };
         let library = g.mods.list[g.mods.at(g.funcs[t].span.lo)].builtin;
-        tests.push(hir::Test { func: t, run, name: crate::names::shown(&g.funcs[t].key), span: g.funcs[t].span, library });
+        tests.push(hir::Test { func: t, run, name: crate::names::shown_msg(&g.funcs[t].key), span: g.funcs[t].span, library });
     }
     let lazy = (0..funcs.len())
         .map(|id| {
@@ -766,7 +766,7 @@ fn private_in_public(g: &Globals, diags: &mut Diags) {
             for &b in &g.params[p].written {
                 if !b.prelude() && !g.traits.defs[b.0].public {
                     diags.push(
-                        Diag::error(g.params[p].decl, format!("`{}` is a `pub` function, but its bound `{}` is a private trait", crate::names::shown(&f.key), g.trait_name(b)))
+                        Diag::error(g.params[p].decl, format!("`{}` is a `pub` function, but its bound `{}` is a private trait", crate::names::shown_msg(&f.key), g.trait_name(b)))
                             .note(Some(g.traits.defs[b.0].span), "the trait is declared here, without `pub`")
                             .help("make the trait `pub`, or the function private"),
                     );
@@ -797,7 +797,7 @@ fn private_in_public(g: &Globals, diags: &mut Diags) {
         let tkey = g.owner_name(m.owner);
         if m.public && mods.items.get(tkey).is_some_and(|t| t.public && t.module != 0) {
             let kind = if m.recv.is_some() { "method" } else { "function" };
-            items.push((f.key.clone(), crate::modules::ItemMeta { module: mods.at(f.span.lo), name: crate::names::shown(&f.key), public: true, span: f.span, kind }));
+            items.push((f.key.clone(), crate::modules::ItemMeta { module: mods.at(f.span.lo), name: crate::names::shown_msg(&f.key), public: true, span: f.span, kind }));
         }
     }
     items.sort_by_key(|(_, it)| it.span.lo);
@@ -2129,7 +2129,7 @@ impl Globals {
                 let first = (0..cycle.len()).min_by_key(|&i| cycle[i]).unwrap_or(0);
                 cycle.rotate_left(first);
                 let k = cycle.first().copied().unwrap_or(k);
-                let names: Vec<String> = cycle.iter().chain([&k]).map(|&x| format!("`{}`", crate::names::shown(&self.globals[x].name))).collect();
+                let names: Vec<String> = cycle.iter().chain([&k]).map(|&x| format!("`{}`", crate::names::shown_msg(&self.globals[x].name))).collect();
                 let chain = if names.len() == 2 {
                     format!("{} uses itself", names[0])
                 } else {
@@ -2140,7 +2140,7 @@ impl Globals {
                     c
                 };
                 diags.push(
-                    Diag::error(self.globals[k].span, format!("the constant `{}` depends on itself: {chain}", crate::names::shown(&self.globals[k].name)))
+                    Diag::error(self.globals[k].span, format!("the constant `{}` depends on itself: {chain}", crate::names::shown_msg(&self.globals[k].name)))
                         .note(None, "a constant's value can't depend on itself, directly or through other constants"),
                 );
                 return None;
@@ -2412,7 +2412,7 @@ impl FnChecker<'_> {
             let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() };
             return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi, variadic: f.variadic.is_some(), tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new() };
         }
-        self.fn_name = Some(crate::names::shown(&f.name.name));
+        self.fn_name = Some(crate::names::shown_msg(&f.name.name));
         self.recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
         self.func_id = Some(id);
         // An `unsafe fn`'s body is `unsafe` code (no warning if it does
@@ -2427,7 +2427,7 @@ impl FnChecker<'_> {
             if !matches!(body.ty, Type::Never | Type::Error) {
                 let end = Span { lo: f.body.span.hi - 1, hi: f.body.span.hi };
                 self.diags.push(
-                    Diag::error(end, format!("function `{}` is declared `-> !`, but its body can reach its end", crate::names::shown(&f.name.name)))
+                    Diag::error(end, format!("function `{}` is declared `-> !`, but its body can reach its end", crate::names::shown_msg(&f.name.name)))
                         .note(Some(f.name.span), "the function is declared here")
                         .note(None, "a `-> !` function never returns: its body must end in a call of another `-> !` function (`os.exit`), a `panic`, or a `loop` without `break`"),
                 );
@@ -2446,7 +2446,7 @@ impl FnChecker<'_> {
                 (None, _) if body.ty == Type::Unit => {
                     let end = Span { lo: f.body.span.hi - 1, hi: f.body.span.hi };
                     self.diags.push(
-                        Diag::error(end, format!("function `{}` must return {}, but its body can end without a value", crate::names::shown(&f.name.name), self.show(&ret)))
+                        Diag::error(end, format!("function `{}` must return {}, but its body can end without a value", crate::names::shown_msg(&f.name.name), self.show(&ret)))
                             .note(Some(f.name.span), "the function is declared here"),
                     );
                 }
@@ -3557,7 +3557,7 @@ impl FnChecker<'_> {
     fn holder(&self, e: &hir::Expr) -> Option<(String, Option<Span>)> {
         match &e.kind {
             H::Local(id) => Some((self.locals[*id].name.clone(), Some(self.local_info[*id].span))),
-            H::Global(id) => Some((crate::names::shown(&self.g.globals[*id].name), Some(self.g.globals[*id].span))),
+            H::Global(id) => Some((crate::names::shown_msg(&self.g.globals[*id].name), Some(self.g.globals[*id].span))),
             H::Field(b, i) => match &b.ty {
                 Type::Struct(sid) => {
                     let def = &self.g.structs[*sid];
@@ -3964,7 +3964,8 @@ impl FnChecker<'_> {
                         let before_dot = after.starts_with('.') && !after.starts_with("..");
                         let (local, items) = self.value_names(span, before_dot);
                         let cands = local.iter().chain(items.iter()).map(String::as_str);
-                        self.diags.push(Diag::error(span, format!("unknown name `{n}`")).did_you_mean(n, span, cands));
+                        let shown = crate::names::shown_msg(n);
+                        self.diags.push(Diag::error(span, format!("unknown name `{shown}`")).did_you_mean(n, span, cands));
                     }
                     err_expr(span)
                 }
@@ -5954,7 +5955,7 @@ impl FnChecker<'_> {
         }
         let sig = &self.g.funcs[fid];
         if sig.unsafe_ {
-            let n = crate::names::shown(&sig.key);
+            let n = crate::names::shown_msg(&sig.key);
             self.diags.push(
                 Diag::error(span, format!("`{n}` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value"))
                     .note(Some(sig.span), "it is declared here")
@@ -6033,7 +6034,7 @@ impl FnChecker<'_> {
         }
         let sig = &self.g.funcs[fid];
         let (params, ret, decl, names) = (sig.params.clone(), sig.ret.clone(), sig.span, sig.param_names.clone());
-        let shown = crate::names::shown(&sig.key);
+        let shown = crate::names::shown_msg(&sig.key);
         if sig.unsafe_ {
             self.extern_needs_unsafe(&shown, name.span, decl, false, span);
         }
@@ -6083,7 +6084,7 @@ impl FnChecker<'_> {
         let sig = &self.g.funcs[fid];
         let m = sig.method.clone().unwrap();
         let (params, ret, decl, names) = (sig.params.clone(), sig.ret.clone(), sig.span, sig.param_names.clone());
-        let shown = crate::names::shown(&sig.key);
+        let shown = crate::names::shown_msg(&sig.key);
         let unsafe_ = sig.unsafe_;
         if !self.method_visible(fid, name.span) {
             for a in args {
@@ -7979,7 +7980,7 @@ impl FnChecker<'_> {
     fn intrinsic_ok(&mut self, id: usize, vals: &[hir::Expr], name_span: Span, span: Span) -> bool {
         let key = self.g.funcs[id].key.clone();
         let name = key.rsplit('.').next().unwrap_or(&key).to_string();
-        let shown = crate::names::shown(&key);
+        let shown = crate::names::shown_msg(&key);
         // lib/atomic.kl's fences (milestone Q2): the ordering a constant,
         // not `Relaxed` (Rust: "there is no such thing as a relaxed
         // fence"); fine on every target.

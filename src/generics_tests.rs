@@ -277,3 +277,19 @@ fn unused_libraries_lower_nothing() {
         assert!(!ll.contains(w), "`{w}` in the IR of a program that uses none of it");
     }
 }
+
+/// A chain of adapters too deep to instantiate is reported once, not at
+/// every further call of the chain (the core review's NIT 2).
+#[test]
+fn too_deep_chain_reported_once() {
+    // (On klc's own stack, as the compiler runs: a debug build's frames
+    // are big.)
+    std::thread::Builder::new().stack_size(crate::STACK).spawn(too_deep_chain_on_klc_stack).unwrap().join().unwrap();
+}
+
+fn too_deep_chain_on_klc_stack() {
+    let chain = ".skip(0)".repeat(40);
+    let f = compile(&format!("fn main() {{\n    let n = (0..9){chain}.count();\n    let m = (0..9){chain}.count();\n}}\n"));
+    let n = f.diags.list.iter().filter(|d| d.msg.contains("nested too deeply")).count();
+    assert_eq!(n, 2, "{}", f.diags.render_all(&f.src));
+}

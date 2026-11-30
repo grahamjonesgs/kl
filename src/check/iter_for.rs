@@ -28,6 +28,12 @@ impl FnChecker<'_> {
     pub(super) fn iterates(&self, t: &Type) -> bool {
         let Some(it) = self.g.traits.lang.iterator else { return false };
         let inner = match t {
+            // (A view of a box of one too, `for x in &b`: the core
+            // review's NIT 1.)
+            Type::Ptr(inner, View::Mut | View::Const) if matches!(**inner, Type::Ptr(_, View::Own)) => match &**inner {
+                Type::Ptr(x, _) => x,
+                _ => unreachable!(),
+            },
             Type::Ptr(inner, View::Mut | View::Const | View::Own) => inner,
             Type::Ptr(..) => return false,
             t => t,
@@ -45,12 +51,16 @@ impl FnChecker<'_> {
         let it = self.g.traits.lang.iterator.expect("an iterator");
         let mi = self.g.traits.defs[it.0].methods.iter().position(|m| m.name == "next").expect("`next`");
         let (level, st) = match &s.ty {
+            Type::Ptr(inner, View::Mut | View::Const) if matches!(**inner, Type::Ptr(_, View::Own)) => match &**inner {
+                Type::Ptr(x, _) => (2, (**x).clone()),
+                _ => unreachable!(),
+            },
             Type::Ptr(inner, _) => (1, (**inner).clone()),
             t => (0, t.clone()),
         };
         // A read-only view: `next` advances the iterator in place.
-        if let Type::Ptr(inner, View::Const) = &s.ty {
-            let shown = self.show(inner).to_string();
+        if let Type::Ptr(_, View::Const) = &s.ty {
+            let shown = self.show(&st).to_string();
             let what = self.g.text_of(sspan).unwrap_or_else(|| "it".into());
             let mut d = Diag::error(sspan, format!("`for` over `{what}`, a read-only view of {}: `next` advances the iterator, which needs a writable view", crate::names::a_code(&shown)));
             d = match &s.kind {

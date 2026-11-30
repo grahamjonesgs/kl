@@ -41,6 +41,11 @@ pub fn resolve_method(prog: &Program, t: TraitId, mi: usize, targs: &[Type]) -> 
             return Resolved::Func(decl, targs.to_vec());
         }
         if prog.traits.defs[t.0].methods[mi].provided {
+            // A range's `nth` is klc's, O(1) as Rust's (`skip` calls it:
+            // the core review's NIT 4).
+            if prog.traits.lang.iterator == Some(t) && prog.traits.defs[t.0].methods[mi].name == "nth" && crate::types::range_of(st, &d).is_some() {
+                return Resolved::Builtin;
+            }
             return Resolved::Func(decl, targs.to_vec());
         }
         return Resolved::Builtin;
@@ -211,6 +216,7 @@ impl Mono {
         if let Some(&f) = self.builtins.get(&(decl, targs.clone())) {
             return f;
         }
+        let lang = prog.traits.lang.is_lang(t);
         let d = prog.defs();
         let tmpl = &prog.funcs[decl];
         let map: Vec<(crate::types::ParamId, Type)> = tmpl.tparams.iter().copied().zip(targs.iter().cloned()).collect();
@@ -218,14 +224,19 @@ impl Mono {
         let ret = crate::types::subst(&tmpl.ret, &map, d);
         let span = tmpl.span;
         let args: Vec<Expr> = locals.iter().enumerate().map(|(i, l)| Expr { kind: H::Local(i), ty: l.ty.clone(), span }).collect();
-        let body = builtin_op(prog, t, name, &targs[0], args, ret.clone(), span);
+        // One of I's traits (milestone I-b, the core review's MAJOR 3: a
+        // range's `next`, `ops.Add.add`, a conversion as a value): the body
+        // is `lang_op` on the parameters, made once the function exists
+        // (it may add locals), and walked for its calls (`sum` calls an
+        // instance of lib/iter.kl's loop).
+        let body = if lang { Expr { kind: H::Bool(false), ty: Type::Bool, span } } else { builtin_op(prog, t, name, &targs[0], args.clone(), ret.clone(), span) };
         let sym = trait_fn_names(prog, decl, &targs);
         let f = crate::hir::Func {
             name: tmpl.name.clone(),
             params: (0..locals.len()).collect(),
             ret: ret.clone(),
             locals,
-            body: Block::new(Vec::new(), Some(Box::new(body)), ret),
+            body: Block::new(Vec::new(), Some(Box::new(body)), ret.clone()),
             span,
             end: tmpl.end,
             abi: crate::ast::FnAbi::Kl,
@@ -239,6 +250,11 @@ impl Mono {
         };
         let id = prog.funcs.len();
         prog.funcs.push(f);
+        if lang {
+            let body = lang_op(prog, t, &targs, args, ret.clone(), span, Some(id));
+            prog.funcs[id].body = Block::new(Vec::new(), Some(Box::new(body)), ret);
+            self.todo.push_back(id);
+        }
         self.builtins.insert((decl, targs), id);
         id
     }
@@ -635,6 +651,11 @@ pub fn lang_op(prog: &mut Program, t: TraitId, targs: &[Type], mut args: Vec<Exp
     // and `product`, lib/iter.kl's loop from 0 or 1 (`targs`: `Self`, the
     // items' type, the iterator's).
     if l.iterator == Some(t) {
+        if args.len() == 2 {
+            let n = args.pop().unwrap();
+            let r = args.pop().unwrap();
+            return range_nth(prog, r, n, &st, ty, span, func);
+        }
         let r = args.pop().unwrap();
         return range_next(prog, r, &st, ty, span, func);
     }
@@ -709,6 +730,72 @@ fn range_next(prog: &mut Program, r: Expr, st: &Type, ty: Type, span: Span, func
     let cond = bin(if k.inclusive() { BinOp::Le } else { BinOp::Lt }, field(0), field(1), Type::Bool);
     let iff = ex(H::If(Box::new(cond), then, Some(Box::new(none))), ty.clone());
     if stmts.is_empty() { iff } else { block(stmts, Some(iff), ty) }
+}
+
+/// A range's `nth(n)` (the core review's NIT 4: O(1), as Rust's), `r`
+/// the `*Range<T>` receiver: `None` if `n < 0`; else, with `w` the width
+/// `end - start` in u64 (two's complement), value `start + n` if `n < w`
+/// (`<=` for `..=`), the range then starting after it (`1..=0` after an
+/// inclusive range's end), else `None` and the range left empty (`start =
+/// end`, or `1..=0`).
+#[allow(clippy::too_many_arguments)]
+fn range_nth(prog: &mut Program, r: Expr, n: Expr, st: &Type, ty: Type, span: Span, func: Option<FuncId>) -> Expr {
+    use crate::ast::BinOp;
+    use crate::hir::{Plan, Stmt};
+    const U64: Type = Type::Int(crate::types::IntTy::U64);
+    let ex = |kind, ty| Expr { kind, ty, span };
+    let (k, it) = crate::types::range_of(st, &prog.defs()).expect("a range");
+    let t = Type::Int(it);
+    let Type::Tagged(rid) = ty else { unreachable!("a range's nth gives {ty:?}") };
+    let vi = |name: &str| prog.enums[rid].variants.iter().position(|v| v.name == name).unwrap_or(0);
+    let (some_i, none_i) = (vi("Some"), vi("None"));
+    let Some(f) = func else { unreachable!("a range's nth outside a function") };
+    let mut local = |name: &str, lt: Type| {
+        let id = prog.funcs[f].locals.len();
+        prog.funcs[f].locals.push(crate::hir::Local { name: name.into(), ty: lt, span, param: false });
+        id
+    };
+    let nt = n.ty.clone();
+    let (rl, nl, wl, vl) = (local("range.nth", r.ty.clone()), local("range.n", nt.clone()), local("range.width", U64), local("range.value", t.clone()));
+    let rt = r.ty.clone();
+    let stmts = vec![Stmt::Let(rl, r), Stmt::Let(nl, n)];
+    let rv = || ex(H::Local(rl), rt.clone());
+    let field = |i: usize| ex(H::Field(Box::new(ex(H::Deref(Box::new(rv())), st.clone())), i), t.clone());
+    let bin = |op, a: Expr, b: Expr, ty: Type| ex(H::Binary(op, Box::new(a), Box::new(b)), ty);
+    let cast = |x: Expr, to: &Type| ex(H::Cast(Box::new(x)), to.clone());
+    let assign = |p: Expr, v: Expr| Stmt::Assign(p, v, Plan::None);
+    let int = |v: u64, t: &Type| ex(H::Int(v), t.clone());
+    let blk = |stmts: Vec<Stmt>, tail: Option<Expr>, ty: &Type| Block::new(stmts, tail.map(Box::new), ty.clone());
+    let none = || ex(H::Variant(rid, none_i, Vec::new()), ty.clone());
+    let n = || ex(H::Local(nl), nt.clone());
+    // Left empty: `start = end`, or `1..=0`.
+    let emptied = |inclusive: bool| if inclusive { vec![assign(field(0), int(1, &t)), assign(field(1), int(0, &t))] } else { vec![assign(field(0), field(1))] };
+    let inclusive = k.inclusive();
+    // The value, and the range after it.
+    let v = || ex(H::Local(vl), t.clone());
+    let mut hit = vec![Stmt::Let(vl, cast(bin(BinOp::Add, cast(field(0), &U64), cast(n(), &U64), U64), &t))];
+    let step = assign(field(0), bin(BinOp::Add, v(), int(1, &t), t.clone()));
+    if inclusive {
+        let last = bin(BinOp::Eq, v(), field(1), Type::Bool);
+        let done = blk(emptied(true), None, &Type::Unit);
+        let more = ex(H::Block(blk(vec![step], None, &Type::Unit)), Type::Unit);
+        hit.push(Stmt::Expr(ex(H::If(Box::new(last), done, Some(Box::new(more))), Type::Unit)));
+    } else {
+        hit.push(step);
+    }
+    let some = ex(H::Variant(rid, some_i, vec![v()]), ty.clone());
+    let within = bin(if inclusive { BinOp::Le } else { BinOp::Lt }, cast(n(), &U64), ex(H::Local(wl), U64), Type::Bool);
+    let miss = ex(H::Block(blk(emptied(inclusive), Some(none()), &ty)), ty.clone());
+    let pick = ex(H::If(Box::new(within), blk(hit, Some(some), &ty), Some(Box::new(miss))), ty.clone());
+    let width = bin(BinOp::Sub, cast(field(1), &U64), cast(field(0), &U64), U64);
+    let nonempty = bin(if inclusive { BinOp::Le } else { BinOp::Lt }, field(0), field(1), Type::Bool);
+    // (An empty `Range` is left as `end..end`, as Rust's `nth` leaves it;
+    // an empty `RangeInclusive` as it is, as `next` does.)
+    let empty = if inclusive { Vec::new() } else { emptied(false) };
+    let inner = ex(H::If(Box::new(nonempty), blk(vec![Stmt::Let(wl, width)], Some(pick), &ty), Some(Box::new(ex(H::Block(blk(empty, Some(none()), &ty)), ty.clone())))), ty.clone());
+    let negative = bin(BinOp::Lt, n(), int(0, &nt), Type::Bool);
+    let all = ex(H::If(Box::new(negative), blk(Vec::new(), Some(none()), &ty), Some(Box::new(inner))), ty.clone());
+    ex(H::Block(blk(stmts, Some(all), &ty)), ty)
 }
 
 /// `T.try_from(x)` between integer types (plan §28.6): `Ok(x as T)` when

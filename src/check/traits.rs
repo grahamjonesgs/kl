@@ -1989,7 +1989,7 @@ impl FnChecker<'_> {
                 H::Global(k) => Some(format!("`{}` is a `var`", self.g.globals[*k].name)),
                 H::Call(f, ts, _) => Some(match crate::types::trait_method_of(*f, &self.g.defs()) {
                     Some((t, _)) => format!("a constant can't call {}'s `{}`: write its value", ts.first().map_or("a type".to_string(), |s| format!("`{}`", self.show(s))), self.g.trait_name(t)),
-                    None => format!("a constant can't call `{}`: write its value", crate::names::shown(&self.g.funcs.get(*f).map_or(String::new(), |s| s.key.clone()))),
+                    None => format!("a constant can't call `{}`: write its value", crate::names::shown_msg(&self.g.funcs.get(*f).map_or(String::new(), |s| s.key.clone()))),
                 }),
                 H::FuncRef(..) => None,
                 _ => Some("this isn't a constant expression".to_string()),

@@ -120,7 +120,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     let first = prog.funcs.len();
-    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), rec: HashMap::new(), dense: HashMap::new(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false };
+    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), rec: HashMap::new(), dense: HashMap::new(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false, too_deep: Default::default() };
     // The top-level variables' values first (a function's name is a
     // constant, `let F: fn(i64, i64) -> i64 = max;`): their instances are
     // made by the variable (the review's M1).
@@ -314,6 +314,9 @@ struct Mono {
     cost: usize,
     sizes: HashMap<FuncId, usize>,
     stopped: bool,
+    /// Where a type argument nested too deeply was reported (a chain's
+    /// start), once each.
+    too_deep: std::collections::HashSet<u32>,
 }
 
 /// What made an instance: a function's body or a top-level variable's
@@ -384,6 +387,12 @@ impl Mono {
             let name = crate::types::type_name(t, d, Form::Shown);
             if depth(t, &d) > MAX_DEPTH || name.len() > MAX_NAME {
                 let shown = if name.len() > 80 { format!("{}...", &name[..80]) } else { name };
+                // (Once per chain of calls: `.skip(0)` written 200 times
+                // starts each call where the chain does, the core review's
+                // NIT 2.)
+                if !self.too_deep.insert(span.lo) {
+                    return None;
+                }
                 diags.push(self.chain_from(prog, at, Diag::error(span, format!("this call would make an instance of `{}` with a type argument nested too deeply (`{shown}`)", prog.msg_name(g)))
                     .note(None, format!("type arguments may nest {MAX_DEPTH} levels deep and be {MAX_NAME} characters long: a chain of generic calls that makes each type bigger never ends"))));
                 // In counted recursion it is fatal, as the budget is (the

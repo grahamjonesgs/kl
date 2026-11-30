@@ -454,8 +454,13 @@ an associated type.)
 - **`where`** on a function, a method or an `impl`, never a trait or a
   struct; each predicate is `TYPE: BOUNDS` with the type a parameter, a
   projection (`I.Item: Ord`) or another type holding a parameter (`i32:
-  ops.Mul<T>`); one without a parameter is an error. An `impl`'s method has
-  its trait's `where`.
+  ops.Mul<T>`); one without a parameter is an error (but in an `impl`'s
+  method, where one that holds asks nothing: `where Self.Item: Ord` at a
+  concrete `Self`). An `impl`'s method requires no more than its trait's
+  method (Rust's E0276). A method's `where` on an associated type of its
+  trait's `Self` or its `impl`'s parameters is its own; on such a
+  parameter itself (`where T: Ord`, `where Self: Ord`) it is the whole
+  trait's or `impl`'s.
 - **Operators**: `a + b` and the rest call `ops`'s traits (lib/ops.kl: `Add
   Sub Mul Div Rem BitAnd BitOr BitXor Shl Shr`, `Neg`, `Not`, an `...Assign`
   of each, `Index`, `IndexMut`) where an operand is of a type of yours, and

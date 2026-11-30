@@ -14814,8 +14814,14 @@ board the hello build is ~13 s, mostly LLVM).
    further kind of diagnostics change: for a program main refuses with
    U's depth backstop in several places, I may report the first alone,
    the backstop being fatal in recursion that may grow (the fifth
-   verification's NIT 1). Each tests/fail difference is listed by program
-   in the status.
+   verification's NIT 1). And one deliberate refusal (§28.21, the I-b core
+   review's MAJOR 2, IB31, decided by Claude, for Graham to review): an
+   `impl`'s method whose `where` requires more than its trait's method's
+   (Rust's E0276) is refused, also for a program's own trait, where I-a
+   accepted it and then panicked in lowering or ordered values that have
+   no order (a call is checked against the trait's method, and the
+   `impl`'s was chosen for any type). Each tests/fail difference is listed
+   by program in the status.
 2. **Built-in operands never reach a trait.** An operator, `as`, `?` with
    one error type, and `for` over a built-in sequence or range form take
    main's code, first and unchanged; the trait paths start only where main
@@ -16537,10 +16543,12 @@ designs it, and what I-a's tools left for I-b (§28.20's "not done").
 **Decided in the build** (decided by Claude, for Graham to review):
 
 - **IB13. A trait method's `where` on a projection of the trait's `Self`
-  (or an `impl` method's on its `impl`'s parameters) is the method's own**
-  (`FuncSig::local_bounds`): in force in its body only (check.rs puts it on
-  the shared projection parameter while the body is checked), and checked
-  at its calls (with the function's `wheres`). The design is incomplete
+  (or an `impl` method's on a projection of its `impl`'s parameters) is the
+  method's own** (`FuncSig::local_bounds`): in force in its body only, for
+  every pass (as fixed by IB30), and checked at its calls (with the
+  function's `wheres`); an `impl` method's may not go beyond its trait
+  method's (IB31). A `where` on such a parameter itself (`where T: Ord`,
+  `where Self: Ord`) stays the whole trait's or `impl`'s, as in I-a (IB33). The design is incomplete
   here: `Self.Item` is one projection parameter for the whole trait, so
   I-a's handling made `max`'s `where Self.Item: Ord` a bound of every
   method's `Self.Item`, and `next` of a `Fib` then needed `u64: Ord` (any
@@ -16708,6 +16716,128 @@ new programs added.
   help naming both forms, not fixes per trait.
 - `x.max()` / `x.min()` of `Iterator` need `Self.Item: Ord`: an iterator of
   `f64` has no `max` (Rust's has none either; `fold` would need closures).
+
+### The core review's fixes
+
+The core review of I-b as built (soundness, checker, code generation;
+~/.cache/kl-iter-review/core.md, at e77b6b8: 0 BLOCKER, 3 MAJOR, 2 MINOR,
+4 NIT), fixed in Ib-f1 to Ib-f5 on branch `iter`, following the
+supervisor's rulings. Each finding has a regression test made from its
+reproducers, against Rust's output where it runs.
+
+- **MAJOR 1** (Ib-f1 ac683bc): IB13's method-only bounds were on the
+  shared projection parameter only while FnChecker checked the body; the
+  moves pass then saw `Self.A` without `Copy` and refused a body that used
+  a value twice, a program I-a accepts (the governing rule broken). Now one
+  place, `Globals::local_param_defs`, computes the bounded parameters:
+  check.rs installs them while the body is checked, and afterwards the
+  body gets its own copies of those projection parameters, with the bounds
+  (`local_param_copies`, `hir::retype` over its locals, result, every
+  expression's and block's type, calls' type arguments and variants'
+  enums). Every later pass (moves, ownership, drops, loans, the handlers'
+  contexts) reads them as ordinary parameters; an instance resolves a copy
+  as the shared projection (it is the same projection of the same owner).
+  run/gtraits_where_local: the review's three repros, with I-a's output for
+  the two it accepts and Rust's for all three.
+- **MAJOR 2** (Ib-f2 383311f): an `impl`'s method with a `where` beyond its
+  trait method's was checked in its body but never at calls (a call is
+  checked against the trait's method), so klc panicked in lowering or
+  compared unordered values. Refused now, as rustc's E0276
+  (`impl_method_wheres`, run where the source texts are known): "`count`
+  requires `I.Item: Weigh`, which `Iterator.count` doesn't", with a fix
+  that removes the `where` (or the predicate and its comma); a predicate
+  is allowed when the trait's method has it, with `Self` the `impl`'s type
+  and the trait's arguments the `impl`'s, or when the `impl`'s bounds
+  imply it. For a program's own trait too: an exception to the governing
+  rule, listed in invariant 1 (I-a's klc accepts such a program and
+  panics or miscompiles it). fail/gtraits_iter_stricter; lsp
+  `iter_review_stricter_where_fix` applies both fixes and builds the
+  result.
+- **MAJOR 3** (Ib-f3 1062587): a method of one of I's traits as a function
+  value at a type klc implements it for (a range's `next`, `ops.Add.add`,
+  `ops.Neg.neg`, a conversion) went to W's `builtin_op` and panicked.
+  `builtin_fn` now gives such a function a body made by `lang_op` on its
+  parameters (after the function exists, for its hidden locals) and
+  queues it for monomorphization. No recorded IR changes (only programs
+  that panicked reach it). run/gtraits_builtin_fn_values (`I.next` in
+  generic code at a range, `Iterator.next`, `ops.Add.add`, `ops.Neg.neg`,
+  `ops.Mul.mul` passed to a function, `ops.AddAssign.add_assign`,
+  `i64.from`, `u8.try_from`; Rust's output).
+- **MINOR 1** (Ib-f5): recorded rather than extended (IB33): a `where` on a
+  trait's `Self` or an `impl`'s own parameter binds the whole trait or
+  `impl`, as in I-a (sound; Rust's is the method's alone). IB13's text and
+  the guide (chapters 10 and 21) now say so, with the way round: such
+  methods in an `impl` of their own, `impl<T: Ord> W<T> { ... }`.
+- **MINOR 2** (Ib-f2): `where Self.Item: Ord` in an `impl`'s method, as
+  the trait writes it, failed ("`Wr<I>.Item` can't be worked out here"):
+  the functions' `where` clauses were resolved before the `impl`s'
+  associated values. Now the `impl`s' `where` and associated values come
+  first. At a concrete `Self` (`impl Iterator for Ps`) such a predicate
+  has no parameter: in an `impl`'s method one that holds asks nothing
+  (Rust's trivial bounds) and one that doesn't is an error, where I-a's
+  rule refuses a parameterless predicate everywhere else (IB32).
+  run/gtraits_iter_override (Rust's output).
+- **NIT 1** (Ib-f4 0499642): `for x in &b` over a view of a box of an
+  iterator advances what the box holds. **NIT 2**: a type argument nested
+  too deeply is reported once per chain of calls (the chain's start), not
+  at each of its 168 further calls (unit test
+  `too_deep_chain_reported_once`). **NIT 3**: messages name
+  `iter.Peekable.peek` (`names::shown_msg`, for `$iter`, `$ops` and `$num`
+  only: `$cmp`'s and the prelude's names are main's), and a String's or a
+  slice's missing `into_iter` says which types have one (fail/
+  gtraits_iter_names). **NIT 4**: a range's `nth` is klc's (`range_nth`,
+  O(1) as Rust's), so `skip` is too (`(0..=u32.MAX).skip(4294967290)` is
+  immediate, was 2 s); past the end a `Range` is left `end..end` (Rust's;
+  an empty or reversed one too), a `RangeInclusive` `1..=0`.
+  run/gtraits_range_nth (every distance, several types to their ends,
+  `for x in &b`; Rust's output).
+
+**Found while fixing:** `iter.Sum.sum` (or `i64.sum`) as a function value
+can't infer the items' type from the expected function type (it is in
+`I`'s binding, `Iterator<Item = A>`, which inference follows from
+arguments, not from an expected type): an error that says so, not fixed.
+
+**Decided by Claude, for Graham to review:**
+
+- **IB30. A method's own `where` bounds reach every pass through its own
+  copies of the bounded projection parameters**, made once its body is
+  checked, rather than an overlay each pass would consult: the passes read
+  parameters as before, and an instance can't tell the copy from the
+  shared projection.
+- **IB31. An `impl`'s method may not require more than its trait's
+  method** (E0276), for I's traits and a program's own: an exception to the
+  governing rule for programs I-a accepts and mishandles (invariant 1).
+- **IB32. In an `impl`'s method a `where` predicate without parameters
+  (the trait's `where Self.Item: Ord` at a concrete `Self`) is checked and,
+  true, asks nothing**; elsewhere I-a's error stands.
+- **IB33. A `where` on a trait's `Self` or an `impl`'s own parameter binds
+  the whole trait or `impl`** (MINOR 1, recorded): making it the method's
+  own would need a parameter that instances map like the one it copies
+  (they map parameters by id), a change to substitution itself; the
+  workaround, a second `impl` block, is one line.
+- **IB34. klc's implementations of I's traits as values are functions
+  klc makes**, as W's built-in implementations are.
+- **IB35. A range's `nth` is built in** (and so `skip`'s first step):
+  O(1), with Rust's state afterwards for a `Range`, IB24's `1..=0` for a
+  `RangeInclusive`.
+- **IB36. A too-deep type argument is reported once per chain start.**
+- **IB37. Messages show `iter.`/`ops.`/`num.` for klc's libraries'
+  internal names**; `$cmp` and the prelude keep main's (their debug names
+  come from the same function, and main's messages must not change).
+
+**Checks.** The governing-rule comparison against f976f5d (I-a), rerun:
+1032 programs, 6249 builds, 6150 identical; 0 refused by I-b that I-a
+accepts; IR differs in the same 39 builds (programs using lib/fixed.kl, by
+IB24's one line, checked again line by line); diagnostics differ for the
+same 12 refused programs. The generated corpus with the review's three
+MAJOR 1 repros added: 399 programs, 3591 builds; I-a accepts 2889 builds,
+I-b those and 63 more; 0 refused by I-b that I-a accepts (the review's two
+I-a programs now compile again, with I-a's IR); 0 IR differences;
+diagnostics differ for the same 10 refused programs (and the third repro,
+which I-a can't compile). tests/ir.sums: the I-b programs gtraits_iter
+and gtraits_compose_iter change on three targets (a range's `skip` now
+calls the built-in `nth`); every program recorded before I-b unchanged;
+the new programs added. `cargo test` release 6728 passed, 0 failed, and 150 unit tests, debug the same.
 
 ### 28.22 I-b: the tools review's fixes
 
