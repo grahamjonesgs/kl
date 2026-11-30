@@ -658,6 +658,9 @@ change it before the build starts):
   waiting for Graham (Graham, 2026-11-30: "go ahead and merge without me
   after the board tests"); update /usr/bin/klc, the guide page and the
   extension.
+- **I-b straight after I-a merges** (Graham, 2026-11-30: "do I-b straight
+  after I-a merges, you will be unattended for a while"): the same route,
+  merged after its board tests.
 
 | # | Milestone | Status |
 |---|---|---|
