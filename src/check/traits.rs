@@ -1052,8 +1052,8 @@ fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: S
                 edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone(), undecided: false, part: None });
             }
             for im in g.traits.impls.iter().filter(|im| im.trait_ == t) {
-                for &q in &im.params {
-                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some(), part: Some(im.head) });
+                for (k, &q) in im.params.iter().enumerate() {
+                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some(), part: Some((im.head, k)) });
                 }
             }
         }

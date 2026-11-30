@@ -60,6 +60,11 @@ pub struct Program {
     /// The associated constants' values, checked (milestone I), by their
     /// index in `Traits::values`.
     pub assoc_values: Vec<Option<Expr>>,
+    /// Per type parameter (milestone I, plan §28.19): the cycle of the
+    /// expansive-cycle test's graph it is in, if that may grow (a growing
+    /// or a projection edge in it); mono.rs's budget counts the instances
+    /// recursion through such a cycle makes.
+    pub may_grow: Vec<Option<usize>>,
 }
 
 /// A `test fn` (milestone P).

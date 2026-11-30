@@ -1,0 +1,59 @@
+// Milestone I (plan §28.19, the verification's MAJOR 1): adapters calling
+// a provided method on a composition three and four levels deep (and one
+// over the other) are finite and accepted: the expansive-cycle test
+// follows the skeleton of what each adapter holds down every level. The
+// output is Rust's for the same program.
+
+trait Next {
+    fn next(var self) -> i64;
+    fn twice(var self) -> i64 {
+        let a = self.next();
+        a + self.next()
+    }
+}
+
+struct Count { n: i64 }
+
+impl Next for Count {
+    fn next(var self) -> i64 {
+        self.n += 1;
+        self.n
+    }
+}
+
+struct Wrap<I> { inner: I }
+
+impl<I: Next> Next for Wrap<I> {
+    fn next(var self) -> i64 {
+        self.inner.next() * 10
+    }
+}
+
+struct Outer3<I> { inner: Wrap<Wrap<Wrap<I>>> }
+
+impl<I: Next> Next for Outer3<I> {
+    fn next(var self) -> i64 {
+        self.inner.twice() + 1
+    }
+}
+
+struct Outer4<I> { inner: Wrap<Wrap<Wrap<Wrap<I>>>> }
+
+impl<I: Next> Next for Outer4<I> {
+    fn next(var self) -> i64 {
+        self.inner.twice() + 1
+    }
+}
+
+fn main() {
+    var o = Outer3 { inner: Wrap { inner: Wrap { inner: Wrap { inner: Count { n: 0 } } } } };
+    let a = o.next();
+    let b = o.twice();
+    var p = Outer4 { inner: Wrap { inner: Wrap { inner: Wrap { inner: Wrap { inner: Count { n: 0 } } } } } };
+    let c = p.next();
+    let d = p.twice();
+    var q = Outer4 { inner: Wrap { inner: Wrap { inner: Wrap { inner: Wrap { inner: Outer3 { inner: Wrap { inner: Wrap { inner: Wrap { inner: Count { n: 0 } } } } } } } } } };
+    print(a, " ", b, " ", c, " ", d, " ", q.twice(), "\n");
+}
+
+// out: 3001 18002 30001 180002 360040002
