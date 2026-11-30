@@ -187,7 +187,9 @@ impl R<'_> {
             let _ = write!(out, "<p class=\"members-head\">Automatic</p>\n<p class=\"automatic\"><code>{}</code></p>\n", self.sig(here, &it.auto));
         }
         if !it.methods.is_empty() {
-            let _ = write!(out, "<p class=\"members-head\">Methods and associated functions</p>\n<div class=\"methods\">\n");
+            // (Inherent constants first, milestone I.)
+            let what = if it.methods.iter().any(|m| m.kind == Kind::Const) { "Constants, methods and associated functions" } else { "Methods and associated functions" };
+            let _ = write!(out, "<p class=\"members-head\">{what}</p>\n<div class=\"methods\">\n");
             for mt in &it.methods {
                 out.push_str(&self.item(p, mt, (h + 1).min(6)));
             }

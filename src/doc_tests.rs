@@ -622,6 +622,38 @@ fn gtraits_where_and_type_words() {
     assert_eq!(kw("let x = type + 1;", "type"), 0);
 }
 
+/// The built-ins page's table of the built-in conversions (milestone I,
+/// plan §28.10; the tools review's T1) is the checker's rule
+/// (`gtraits::lossless`), as W's `bound_docs_examples` checks the bounds:
+/// a pair listed converts, every other pair of number types and `bool`
+/// doesn't.
+#[test]
+fn gtraits_conversions_table() {
+    use crate::types::{IntTy, Type};
+    let entry = crate::doc_builtins::BUILTINS.iter().find(|b| b.id == "bound.From").expect("From's entry");
+    let ty = |n: &str| match n {
+        "f64" => Type::F64,
+        "bool" => Type::Bool,
+        _ => Type::Int(IntTy::from_name(n).unwrap_or_else(|| panic!("{n}"))),
+    };
+    let names = ["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f64", "bool"];
+    let mut rows = 0;
+    let mut bad = Vec::new();
+    for line in entry.doc.lines().filter(|l| l.starts_with("| `")) {
+        let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+        let from = cells[0].trim_matches('`');
+        let into: Vec<&str> = cells[1].split(',').map(|x| x.trim().trim_matches('`')).filter(|x| !x.is_empty()).collect();
+        rows += 1;
+        for to in names.iter().filter(|t| **t != from) {
+            if crate::gtraits::lossless(&ty(from), &ty(to)) != into.contains(to) {
+                bad.push(format!("{from} into {to}: the table says {}", into.contains(to)));
+            }
+        }
+    }
+    assert_eq!(rows, names.len(), "a row for each number type and bool");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// Each struct's and enum's "Automatic": the prelude's traits it has
 /// without an `impl` or a derive, as the checker's `satisfies` says
 /// (milestone X; plan §25.13): `Copy` only where structural, no `Clone`
@@ -686,4 +718,35 @@ fn gtraits_pages() {
     assert!(t.contains("impl Combine<i32> for Fx"), "{t}");
     let site = site_of(&[("main.kl", "use fixed;\nfn main() {\n    print(fixed.Fixed.ONE);\n}\n")], false);
     assert!(site.iter().any(|(n, _)| n == "fixed.html"), "no page for `fixed`");
+    // The tools review's T1 and T8: `Fixed`'s page lists every `impl` (the
+    // `ops` ones, the prelude's conversions with their associated values,
+    // rule (c)'s `impl ops.Mul<Fixed> for i32`), its inherent constants
+    // with its functions (not top-level `Fixed::ONE`); `ops` and `num`
+    // have pages, `ops.Add`'s listing `Fixed`'s `impl`.
+    let fixed = page(&site, "fixed.html");
+    let f = plain(section(fixed, "struct.Fixed"));
+    for want in ["impl ops.Add for Fixed", "type Output = Fixed;", "impl ops.Mul<i32> for Fixed", "impl ops.Mul<Fixed> for i32", "impl ops.AddAssign for Fixed", "impl ops.Neg for Fixed", "impl From<i16> for Fixed", "impl TryFrom<i32> for Fixed", "type Error = num.TryFromIntError;", "impl From<Fixed> for f64", "Constants, methods and associated functions"] {
+        assert!(f.contains(want), "{want}: {f}");
+    }
+    assert!(plain(section(fixed, "const.Fixed.ONE")).contains("pub let ONE: Fixed = Fixed { bits: 65536 };"));
+    assert!(!plain(fixed).contains("Fixed::"), "an internal key: {}", plain(fixed));
+    assert!(fixed.contains("id=\"const.Fixed.ONE\""));
+    assert!(site.iter().any(|(n, _)| n == "ops.html") && site.iter().any(|(n, _)| n == "num.html"), "no page for `ops` or `num`");
+    assert!(plain(section(page(&site, "ops.html"), "trait.Add")).contains("impl ops.Add for Fixed"));
+    // A program's `impl`s of `ops` traits on its type, and a `where`
+    // clause in a signature.
+    let prog = "use ops;\n/// A pair.\npub struct V { x: i64 }\nimpl ops.Add for V {\n    type Output = V;\n    fn add(self: Self, o: V) -> V { V { x: self.x + o.x } }\n}\nimpl ops.AddAssign for V {\n    fn add_assign(var self, o: V) { self.x = self.x + o.x; }\n}\nimpl V {\n    /// Nothing.\n    pub let ZERO: V = V { x: 0 };\n}\n/// Adds.\npub fn dot<T>(a: T, b: T) -> T\nwhere\n    T: ops.Add<Output = T> + Copy,\n{\n    a + b\n}\nfn main() {}\n";
+    let site = site_of(&[("main.kl", prog)], false);
+    let main = page(&site, "main.html");
+    let v = plain(section(main, "struct.V"));
+    for want in ["impl ops.Add for V", "type Output = V;", "impl ops.AddAssign for V"] {
+        assert!(v.contains(want), "{want}: {v}");
+    }
+    let z = plain(section(main, "const.V.ZERO"));
+    assert!(z.contains("pub let ZERO: V = V { x: 0 };") && z.contains("Nothing."), "{z}");
+    let d = plain(section(main, "fn.dot"));
+    assert!(d.contains("pub fn dot<T>(a: T, b: T) -> T\nwhere\n    T: ops.Add<Output = T> + Copy,"), "{d}");
+    assert!(site.iter().any(|(n, _)| n == "ops.html"), "`use ops;` gives `ops` a page");
+    let site = site_of(&[("main.kl", "fn main() {}\n")], false);
+    assert!(!site.iter().any(|(n, _)| n == "ops.html" || n == "num.html"), "a page for an unused library");
 }
