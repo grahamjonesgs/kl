@@ -1,0 +1,89 @@
+// Milestone I (plan §28.19, IF14 and IF15; the third verification of the
+// core fixes, MAJOR 1; decided by Claude, for Graham to review: a
+// departure from the governing rule beyond unsound programs). Programs in
+// main's syntax that main accepted and I refuses, each sound: a view a
+// call returns borrows all of what the call was given, and `swap` with a
+// view a call made borrows the whole owner, as in Rust (each is refused by
+// rustc: E0503, E0502, E0499). Main accepted them only because the field
+// index after the call happened to name a field of the source disjoint
+// from the other access (`&vn.at(0).x` was taken for `vn.a`). The fix in
+// each case is a separate call, or a local: read `vn.c` first, or take the
+// view again after the access.
+
+struct In { x: i64, y: i64 }
+
+struct VN { a: [dyn]In, b: In, c: i64 }
+
+impl VN {
+    fn at(var self, i: i64) -> *In {
+        &self.a[i]
+    }
+    fn cm(var self) -> *i64 {
+        &self.c
+    }
+}
+
+fn both(a: *i64, b: *i64) {
+    *a = *a + *b;
+    *b = 0;
+}
+
+fn mk() -> VN {
+    var vn = VN { a: [], b: In { x: 10, y: 11 }, c: 3 };
+    append(&vn.a, In { x: 1, y: 2 });
+    vn
+}
+
+// A write to another field while the view is held.
+fn write_other() {
+    var vn = mk();
+    let p = &vn.at(0).x;
+    vn.c += 1;
+    *p = *p + 1;
+}
+
+// A read of another field while a writable view is held.
+fn read_other() {
+    var vn = mk();
+    let p = &vn.at(0).x;
+    print(vn.c, "\n");
+    *p = 1;
+}
+
+// A call given the view and another field.
+fn call_both() {
+    var vn = mk();
+    both(&vn.at(0).x, &vn.c);
+}
+
+// `swap` of a place and a view a call made (IF15).
+fn swap_call() {
+    var vn = mk();
+    swap(&vn.a[0].x, vn.cm());
+}
+
+// The fixes: a separate call, or a local.
+fn fixed() {
+    var vn = mk();
+    vn.c += 1;
+    let p = &vn.at(0).x;
+    *p = *p + 1;
+    var t = vn.c;
+    both(&vn.at(0).x, &t);
+    swap(&t, vn.cm());
+    print(vn.a[0].x, " ", vn.c, "\n");
+}
+
+fn main() {
+    write_other();
+    read_other();
+    call_both();
+    swap_call();
+    fixed();
+}
+
+// error: gtraits_view_of_call_main.kl:41:5: error:
+// error: gtraits_view_of_call_main.kl:49:11: error:
+// error: gtraits_view_of_call_main.kl:56:5: error: this call gets two views of `vn`
+// error: gtraits_view_of_call_main.kl:62:5: error: `swap` gets two writable views of `vn`
+// error: 4 errors found
