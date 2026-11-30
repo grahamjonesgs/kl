@@ -37,10 +37,14 @@ pub struct Edge {
     /// of the expansive-cycle test (it over-approximates); a cycle through
     /// it is recursion that may grow, counted at monomorphization.
     pub undecided: bool,
-    /// From an automatic drop (milestone I, the third verification's
-    /// MINOR 2): reported only where no explicit operation's edge with the
-    /// same parameters and argument was (main's messages stay).
+    /// From an automatic drop (milestone I, the third and fourth
+    /// verifications): reported only where no explicit operation's edge
+    /// with the same parameters and argument was (main's messages stay).
     pub auto: bool,
+    /// One of W's "every `impl`" edges of an operation on a bare
+    /// parameter (an over-approximation): not followed when an automatic
+    /// drop's edge is judged.
+    pub wide: bool,
 }
 
 /// The type parameters a type is resolved with (milestone U): those of
@@ -775,7 +779,7 @@ impl Globals {
                 let mut ps = Vec::new();
                 collect_params(a, &d, &mut ps);
                 for p in ps {
-                    self.expansion_edges.borrow_mut().push(Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: n.clone(), arg: a.clone(), undecided: false, auto: false });
+                    self.expansion_edges.borrow_mut().push(Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: n.clone(), arg: a.clone(), undecided: false, auto: false, wide: false });
                 }
             }
         }

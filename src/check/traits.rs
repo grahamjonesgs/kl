@@ -1033,7 +1033,7 @@ impl FnChecker<'_> {
     /// bare parameter `U`, non-growing edges from `U` to the provided
     /// bodies' `Self` and to every `impl`'s parameters.
     pub(super) fn trait_edges(&mut self, t: TraitId, mi: Option<usize>, st: &Type, span: Span) {
-        let edges = trait_edges_of(self.g, t, mi, st, span, self.g.trait_name(t));
+        let edges = trait_edges_of(&self.g.defs(), t, mi, st, span, self.g.trait_name(t));
         self.g.expansion_edges.borrow_mut().extend(edges);
     }
 }
@@ -1048,19 +1048,20 @@ impl FnChecker<'_> {
 /// cycle through them is recursion that may grow, which monomorphization's
 /// budget counts (`generic::expansion`). (An operation, `mi` None, keeps
 /// W's edges.)
-fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: Span, what: String) -> Vec<crate::names::Edge> {
-    let d = g.defs();
+fn trait_edges_of(d: &crate::types::Defs, t: TraitId, mi: Option<usize>, st: &Type, span: Span, what: String) -> Vec<crate::names::Edge> {
+    let d = *d;
+    let g = d;
     let mut edges = Vec::new();
     let provided = mi.is_none_or(|m| g.traits.defs[t.0].methods.get(m).is_some_and(|x| x.provided));
     match st {
         Type::Param(u) => {
             let sp = g.traits.defs[t.0].self_param;
             if provided {
-                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone(), undecided: false, auto: false });
+                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone(), undecided: false, auto: false, wide: false });
             }
             for im in g.traits.impls.iter().filter(|im| im.trait_ == t) {
                 for &q in &im.params {
-                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some(), auto: false });
+                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some(), auto: false, wide: false });
                 }
             }
         }
@@ -1078,7 +1079,7 @@ fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: S
                     let mut ps = Vec::new();
                     super::generic::params_of(a, &d, &mut ps);
                     for p in ps {
-                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, auto: false });
+                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, auto: false, wide: false });
                     }
                 }
             }
@@ -1088,7 +1089,7 @@ fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: S
                 let mut ps = Vec::new();
                 super::generic::params_of(st, &d, &mut ps);
                 for p in ps {
-                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone(), undecided: false, auto: false });
+                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone(), undecided: false, auto: false, wide: false });
                 }
             }
         }
@@ -1109,43 +1110,6 @@ pub(super) fn operation_edges(g: &Globals, funcs: &[(usize, hir::Func)]) {
     let d = g.defs();
     let written = |t: TraitId| g.traits.impls.iter().any(|im| im.trait_ == t && !im.derived && !im.library);
     let mut edges = Vec::new();
-    // The parts the operation's helper visits.
-    // (`auto`: an automatic drop's, whose edges from a bare parameter are
-    // undecided: W's "every `impl`" over-approximation, left to the
-    // recursion budget.)
-    let parts_edges = |t: TraitId, w: &str, ty: &Type, span: Span, auto: bool, edges: &mut Vec<crate::names::Edge>| {
-        if !written(t) || !crate::types::has_param(ty, &d) {
-            return;
-        }
-        let mut todo = vec![ty.clone()];
-        let mut seen: Vec<Type> = Vec::new();
-        while let Some(x) = todo.pop() {
-            if seen.contains(&x) || !crate::types::has_param(&x, &d) {
-                continue;
-            }
-            seen.push(x.clone());
-            let user = crate::types::user_impl_of(&x, t, &d).filter(|&i| !g.traits.impls[i].derived);
-            match &x {
-                Type::Param(_) => {
-                    edges.extend(trait_edges_of(g, t, None, &x, span, w.to_string()).into_iter().map(|e| crate::names::Edge { undecided: auto, auto, ..e }));
-                    continue;
-                }
-                Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if user.is_some() => {
-                    edges.extend(trait_edges_of(g, t, None, &x, span, w.to_string()));
-                    if t != TraitId::Drop {
-                        continue;
-                    }
-                }
-                _ => {}
-            }
-            match &x {
-                Type::Struct(id) => todo.extend(d.structs[*id].fields.iter().map(|(_, f)| f.clone())),
-                Type::Tagged(id) => todo.extend(d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned())),
-                Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, _) | Type::Ptr(e, _) => todo.push((**e).clone()),
-                _ => {}
-            }
-        }
-    };
     for (_, f) in funcs {
         crate::own::walk_block(&f.body, &mut |e| {
             let mut ops: Vec<(TraitId, &str, &Type)> = Vec::new();
@@ -1190,37 +1154,83 @@ pub(super) fn operation_edges(g: &Globals, funcs: &[(usize, hir::Func)]) {
                 _ => {}
             }
             for (t, w, ty) in ops {
-                parts_edges(t, w, ty, e.span, false, &mut edges);
+                if written(t) {
+                    parts_edges(&d, t, w, ty, e.span, false, &mut edges);
+                }
             }
         }, &mut |_| {});
-        // The automatic drops (milestone A): every local and value of a
-        // type holding a parameter may be dropped, running the `Drop`s
-        // `drop(x)` would (the third verification's MINOR 2: an automatic
-        // drop made instances without an edge). Each type once.
-        // (Views drop nothing; a declaration without a body runs none.)
-        if f.bodiless() {
+    }
+    g.expansion_edges.borrow_mut().extend(edges);
+}
+
+/// The edges of operation `t` (said `w`) on a value of type `ty`, at the
+/// parts the operation's helper visits (mono_traits.rs `need`): a part
+/// with the program's `impl` (a `Drop`'s parts too), and a part that is a
+/// bare parameter (every `impl` of the trait: W's over-wide edges, marked
+/// `wide`; an automatic drop's, `auto`, undecided too).
+fn parts_edges(d: &crate::types::Defs, t: TraitId, w: &str, ty: &Type, span: Span, auto: bool, edges: &mut Vec<crate::names::Edge>) {
+    let d = *d;
+    if !crate::types::has_param(ty, &d) {
+        return;
+    }
+    let mut todo = vec![ty.clone()];
+    let mut seen: Vec<Type> = Vec::new();
+    while let Some(x) = todo.pop() {
+        if seen.contains(&x) || !crate::types::has_param(&x, &d) {
             continue;
         }
-        let mut tys: Vec<(Type, Span)> = Vec::new();
-        let mut add = |t: &Type, span: Span, tys: &mut Vec<(Type, Span)>| {
-            let view = matches!(t, Type::Ptr(_, v) | Type::Slice(_, v) if *v != View::Own) || matches!(t, Type::Str);
-            if !view && crate::types::has_param(t, &d) && !tys.iter().any(|(x, _)| x == t) {
-                tys.push((t.clone(), span));
+        seen.push(x.clone());
+        let user = crate::types::user_impl_of(&x, t, &d).filter(|&i| !d.traits.impls[i].derived);
+        let at = edges.len();
+        match &x {
+            Type::Param(_) => {
+                edges.extend(trait_edges_of(&d, t, None, &x, span, w.to_string()).into_iter().map(|e| crate::names::Edge { undecided: auto, wide: true, ..e }));
+                for e in &mut edges[at..] {
+                    e.auto = auto;
+                }
+                continue;
             }
-        };
-        for l in &f.locals {
-            add(&l.ty, l.span, &mut tys);
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if user.is_some() => {
+                edges.extend(trait_edges_of(&d, t, None, &x, span, w.to_string()));
+                for e in &mut edges[at..] {
+                    e.auto = auto;
+                }
+                if t != TraitId::Drop {
+                    continue;
+                }
+            }
+            _ => {}
         }
-        crate::own::walk_block(&f.body, &mut |e| add(&e.ty, e.span, &mut tys), &mut |_| {});
-        for (t, span) in &tys {
-            let from = edges.len();
-            parts_edges(TraitId::Drop, "drop", t, *span, true, &mut edges);
-            for e in &mut edges[from..] {
-                e.auto = true;
+        match &x {
+            Type::Struct(id) => todo.extend(d.structs[*id].fields.iter().map(|(_, f)| f.clone())),
+            Type::Tagged(id) => todo.extend(d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned())),
+            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, _) | Type::Ptr(e, _) => todo.push((**e).clone()),
+            _ => {}
+        }
+    }
+}
+
+/// The expansive-cycle test's edges of the automatic drops (milestone A;
+/// the third and fourth verifications' MINOR 2 and MAJOR 1): what each
+/// generic function's drop plan drops (`drops::dropped_types`, after
+/// moves and `forget`), the `Drop`s it runs as `drop(x)` would. A program
+/// without its own `Drop` gets none.
+pub(crate) fn auto_drop_edges(prog: &hir::Program) -> Vec<crate::names::Edge> {
+    let d = prog.defs();
+    if !prog.traits.impls.iter().any(|im| im.trait_ == TraitId::Drop && !im.derived && !im.library) {
+        return Vec::new();
+    }
+    let mut edges = Vec::new();
+    for f in prog.funcs.iter().filter(|f| !f.tparams.is_empty() && !f.bodiless()) {
+        let mut tys: Vec<Type> = Vec::new();
+        for (t, span) in crate::drops::dropped_types(f) {
+            if !tys.contains(&t) && crate::types::has_param(&t, &d) {
+                tys.push(t.clone());
+                parts_edges(&d, TraitId::Drop, "drop", &t, span, true, &mut edges);
             }
         }
     }
-    g.expansion_edges.borrow_mut().extend(edges);
+    edges
 }
 
 impl FnChecker<'_> {
