@@ -2900,7 +2900,9 @@ fn main() {
   examples/fixed_vs_f64.kl renders one Mandelbrot picture with both.
 - **Monomorphization ends**: polymorphic recursion through trait calls is
   refused as before, and a chain the check can't see (through associated
-  types) stops at 32 levels of nesting or 1000 instances of one function.
+  types) stops at 32 levels of nesting or 256 instances made through the
+  recursion (200,000 expressions); programs without such recursion are
+  never limited.
 - **Tools**: the language server, `klc doc`, `klc fmt` and the debugger
   (`b Add<V2<i64>,V2<i64>>.add`) know the new forms; Vim and VS Code 0.9.0.
 - **Tests**: tests/run/gtraits_*.kl, fixed_basic.kl; tests/fail/gtraits_*;
