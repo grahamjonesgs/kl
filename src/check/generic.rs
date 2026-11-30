@@ -525,10 +525,19 @@ impl FnChecker<'_> {
         // Ord`), on what they are at this call.
         if ok {
             let os = self.g.os_module().is_some();
-            for q in 0..self.g.params.len() {
+            let qs: Vec<ParamId> = {
+                let mut ix = self.g.proj_roots.borrow_mut();
+                for q in ix.0..self.g.params.len() {
+                    if let ParamOf::Projection(root) = self.g.params[q].of {
+                        ix.1.entry(root).or_default().push(q);
+                    }
+                }
+                ix.0 = self.g.params.len();
+                gens.iter().flat_map(|r| ix.1.get(r).cloned().unwrap_or_default()).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+            };
+            for q in qs {
                 let pd = &self.g.params[q];
-                let ParamOf::Projection(root) = pd.of else { continue };
-                if !gens.contains(&root) || pd.written_insts.is_empty() {
+                if pd.written_insts.is_empty() {
                     continue;
                 }
                 let qt = crate::types::subst(&Type::Param(q), &map, self.g.defs());

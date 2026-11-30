@@ -239,6 +239,10 @@ pub struct Globals {
     /// The type arguments generic code gives (calls, and types written in
     /// signatures and bodies), for the expansive-cycle test (check.rs).
     pub expansion_edges: RefCell<Vec<Edge>>,
+    /// The projection parameters of each root parameter (milestone I: a
+    /// call's bounds check visits only its own, the fifth verification's
+    /// MINOR 3), indexed as `params` grows.
+    pub proj_roots: RefCell<(usize, HashMap<ParamId, Vec<ParamId>>)>,
     /// The traits and their implementations (milestone W), and the traits
     /// by key.
     pub traits: crate::types::Traits,
@@ -1240,6 +1244,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         params: Vec::new(),
         impl_params: HashMap::new(),
         expansion_edges: RefCell::new(Vec::new()),
+        proj_roots: RefCell::new((0, HashMap::new())),
         traits: crate::types::Traits::default(),
         trait_ids: HashMap::new(),
         impl_ids: HashMap::new(),
