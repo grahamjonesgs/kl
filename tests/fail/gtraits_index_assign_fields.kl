@@ -2,8 +2,9 @@
 // a place rooted at what `index_mut` returns, through a field
 // (`vn[0].f += v`, `vn[0].f.bump(v)`), keeps `index_mut`'s writable view in
 // use from its call, so `v` may not read `vn`: refused as rustc refuses
-// them (E0502). A built-in `op=` (the value first, `vn[0].g += ...`) and
-// plain assignments are accepted, as in Rust.
+// them (E0502); also through a box in the element (`vn[0].bx.bump(v)`,
+// the second verification's MINOR 3). A built-in `op=` (the value first,
+// `vn[0].g += ...`) and plain assignments are accepted, as in Rust.
 use ops;
 
 #[derive(Copy)]
@@ -21,7 +22,7 @@ impl N {
     }
 }
 
-struct P { f: N, g: i64 }
+struct P { f: N, g: i64, bx: box N }
 
 struct VN { a: [dyn]P }
 
@@ -44,16 +45,20 @@ fn peek(v: *const VN) -> N {
 
 fn main() {
     var arr: [dyn]P = [];
-    append(&arr, P { f: N { v: 1 }, g: 0 });
+    var b = alloc(N);
+    b.v = 5;
+    append(&arr, P { f: N { v: 1 }, g: 0, bx: b });
     var vn = VN { a: arr };
     vn[0].f += peek(&vn);
     vn[0].f.bump(peek(&vn));
+    vn[0].bx.bump(peek(&vn));
     vn[0].g += peek(&vn).v;
     vn[0].f.v += peek(&vn).v;
     vn[0].f = peek(&vn);
     print(vn.a[0].f.v, "\n");
 }
 
-// error: gtraits_index_assign_fields.kl:49:21: error: cannot use `vn` while a writable view of
-// error: gtraits_index_assign_fields.kl:50:23: error: cannot use `vn` while a writable view of
-// error: 2 errors found
+// error: gtraits_index_assign_fields.kl:52:21: error: cannot use `vn` while a writable view of
+// error: gtraits_index_assign_fields.kl:53:23: error: cannot use `vn` while a writable view of
+// error: gtraits_index_assign_fields.kl:54:24: error: cannot use `vn` while a writable view of
+// error: 3 errors found

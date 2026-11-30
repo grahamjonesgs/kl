@@ -1466,8 +1466,14 @@ impl<'a> Builder<'a> {
         let Some(t) = self.prog.traits.lang.index_mut else { return false };
         let decl = self.prog.traits.defs[t.0].methods[0].func;
         let mut x = strip(x);
-        while let H::Field(b, _) | H::Index(b, _) = &x.kind {
-            x = strip(b);
+        loop {
+            match &x.kind {
+                H::Field(b, _) | H::Index(b, _) => x = strip(b),
+                // Through an owner in the element (`vn[0].bx.f`: the
+                // second verification's MINOR 3).
+                H::Deref(b) if matches!(b.ty, Type::Ptr(_, View::Own)) => x = strip(b),
+                _ => break,
+            }
         }
         let H::Deref(c) = &x.kind else { return false };
         let H::Call(f, ..) = &strip(c).kind else { return false };
@@ -1666,7 +1672,10 @@ impl<'a> Builder<'a> {
             }
             H::Retype(x) => {
                 if x.ty.is_owner() && is_view {
-                    // An implicit borrow of what the owner holds.
+                    // An implicit borrow of what the owner holds (not
+                    // reserved when the owner is reached through
+                    // `index_mut`: the second verification's MINOR 3).
+                    let reserved = reserved && !self.index_mut_result(x);
                     let p = self.place_or_temp(x).with(Proj::Deref);
                     let ty = if read_only { Type::Str } else { e.ty.clone() };
                     return Some(self.borrow(p, &ty, e.span, reserved));
