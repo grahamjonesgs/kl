@@ -661,6 +661,8 @@ change it before the build starts):
 - **I-b straight after I-a merges** (Graham, 2026-11-30: "do I-b straight
   after I-a merges, you will be unattended for a while"): the same route,
   merged after its board tests.
+- **Unattended** (Graham, 2026-11-30): flashing the FPGA and pushing to
+  any of the repositories on this machine, if needed, without asking.
 
 | # | Milestone | Status |
 |---|---|---|
