@@ -2362,23 +2362,39 @@ pub fn lang_traits(g: &Globals) -> crate::types::LangTraits {
 
 impl Globals {
     /// Function `id`'s bounds on shared projections (`local_bounds`,
-    /// milestone I-b), put on their parameters for its body's check; the
-    /// parameters as they were, for `pop_local_bounds`.
-    pub fn push_local_bounds(&mut self, id: usize) -> Vec<(ParamId, crate::types::ParamDef)> {
-        let mut saved: Vec<(ParamId, crate::types::ParamDef)> = Vec::new();
+    /// milestone I-b): each parameter they bound, as it is with them (the
+    /// one place they are put on a parameter: `push_local_bounds` while the
+    /// body is checked, `local_param_copies` for every later pass).
+    fn local_param_defs(&self, id: usize) -> Vec<(ParamId, crate::types::ParamDef)> {
+        let mut out: Vec<(ParamId, crate::types::ParamDef)> = Vec::new();
         for (p, i) in self.funcs[id].local_bounds.clone() {
-            if !saved.iter().any(|(q, _)| *q == p) {
-                saved.push((p, self.params[p].clone()));
-            }
-            let mut all = self.params[p].insts.clone();
+            let k = match out.iter().position(|(q, _)| *q == p) {
+                Some(k) => k,
+                None => {
+                    out.push((p, self.params[p].clone()));
+                    out.len() - 1
+                }
+            };
+            let pd = &mut out[k].1;
+            let mut all = pd.insts.clone();
             all.push(i);
             let (closed, _) = self.close_insts(&all, &Type::Param(p));
-            let mut bounds = self.params[p].bounds.clone();
+            let mut bounds = pd.bounds.clone();
             for x in &closed {
                 bounds = bounds.with_supers(x.trait_, &self.traits);
             }
-            self.params[p].bounds = bounds;
-            self.params[p].insts = closed;
+            pd.bounds = bounds;
+            pd.insts = closed;
+        }
+        out
+    }
+
+    /// Put function `id`'s local bounds on their parameters for its
+    /// body's check; the parameters as they were, for `pop_local_bounds`.
+    pub fn push_local_bounds(&mut self, id: usize) -> Vec<(ParamId, crate::types::ParamDef)> {
+        let mut saved = Vec::new();
+        for (p, pd) in self.local_param_defs(id) {
+            saved.push((p, std::mem::replace(&mut self.params[p], pd)));
         }
         saved
     }
@@ -2388,5 +2404,21 @@ impl Globals {
         for (p, d) in saved.into_iter().rev() {
             self.params[p] = d;
         }
+    }
+
+    /// After function `id`'s body is checked: a parameter of its own for
+    /// each shared projection its `where` bounds, with those bounds (the
+    /// same projection: an instance resolves it as the shared one), and
+    /// the substitution that puts them in its body (`hir::retype`), so
+    /// that ownership, moves, drops and loans see the bounds as the check
+    /// did (the core review's MAJOR 1).
+    pub fn local_param_copies(&mut self, id: usize) -> Vec<(ParamId, Type)> {
+        let mut map = Vec::new();
+        for (p, pd) in self.local_param_defs(id) {
+            let q = self.params.len();
+            self.params.push(pd);
+            map.push((p, Type::Param(q)));
+        }
+        map
     }
 }

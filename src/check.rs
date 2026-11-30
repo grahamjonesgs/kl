@@ -173,6 +173,12 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             let mut hf = c.func(f, id);
             drop(c);
             g.pop_local_bounds(saved);
+            // (And for every later pass: the body's own copies of those
+            // parameters, the core review's MAJOR 1.)
+            if !g.funcs[id].local_bounds.is_empty() {
+                let map = g.local_param_copies(id);
+                hir::retype(&mut hf, &map, &g.defs());
+            }
             hf.tparams = g.funcs[id].generics.clone();
             hf.impl_tparams = g.funcs[id].impl_generics;
             // A trait `impl`'s method: the trait's, for its view sources.

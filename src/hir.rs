@@ -1054,3 +1054,43 @@ impl Pat {
 pub fn gcd(a: u64, b: u64) -> u64 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
+
+/// Substitute the type parameters `map` (parameters for parameters) in
+/// every type of function `f`: its locals, its result, each expression's
+/// and block's type, calls' type arguments, variants' enums (milestone
+/// I-b: a method's own copies of the projections its `where` bounds,
+/// names.rs `local_param_copies`).
+pub fn retype(f: &mut Func, map: &[(crate::types::ParamId, Type)], d: &Defs) {
+    use crate::types::subst;
+    if map.is_empty() {
+        return;
+    }
+    for l in &mut f.locals {
+        l.ty = subst(&l.ty, map, *d);
+    }
+    f.ret = subst(&f.ret, map, *d);
+    f.body.ty = subst(&f.body.ty, map, *d);
+    crate::mono::walk_block_mut(&mut f.body, &mut |e| {
+        e.ty = subst(&e.ty, map, *d);
+        match &mut e.kind {
+            ExprKind::If(_, b, _) | ExprKind::While(_, b) | ExprKind::Loop(b) | ExprKind::Block(b) | ExprKind::ForRange(_, _, _, _, b) | ExprKind::ForEach(_, _, b) => b.ty = subst(&b.ty, map, *d),
+            ExprKind::Call(_, ts, _) | ExprKind::FuncRef(_, ts) | ExprKind::AssocConst(_, ts, _) => {
+                for t in ts.iter_mut() {
+                    *t = subst(t, map, *d);
+                }
+            }
+            ExprKind::LayoutOf(_, t, _) => *t = subst(t, map, *d),
+            ExprKind::Variant(eid, _, _) => {
+                if let Some(id) = subst(&d.enums[*eid].ty(*eid), map, *d).enum_id() {
+                    *eid = id;
+                }
+            }
+            ExprKind::RegWait(w) => {
+                if let Some((_, _, b)) = &mut w.within {
+                    b.ty = subst(&b.ty, map, *d);
+                }
+            }
+            _ => {}
+        }
+    });
+}
