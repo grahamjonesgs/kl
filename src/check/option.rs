@@ -512,7 +512,13 @@ impl FnChecker<'_> {
                 let os = self.g.os_module().is_some();
                 let from = self.g.traits.lang.from.filter(|&f| crate::gtraits::satisfies_inst(&re, &crate::types::TraitInst { trait_: f, args: vec![se.clone()], bindings: Vec::new() }, &self.g.defs(), os).is_ok());
                 match from {
-                    Some(f) => convert = Some(self.g.traits.defs[f.0].methods[0].func),
+                    Some(f) => {
+                        convert = Some(self.g.traits.defs[f.0].methods[0].func);
+                        // The editor's `?` names the `from` it calls (the
+                        // tools review's T5).
+                        let q = Span { lo: span.hi.saturating_sub(1), hi: span.hi };
+                        crate::ide::use_(q, crate::ide::Def::Func(self.resolved_fn_args(f, 0, &re, std::slice::from_ref(&se))));
+                    }
                     None => {
                         let msg = format!("`?` can't return this error: it is {}, but {what} returns {}, whose error is {}", self.show(&se), self.show(&ret), self.show(&re));
                         // The `From` help only where the program could

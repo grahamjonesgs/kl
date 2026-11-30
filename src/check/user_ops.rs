@@ -200,6 +200,15 @@ impl FnChecker<'_> {
             _ => format!("operator `{}` can't be applied to {shown}", op.symbol()),
         };
         let mut d = Diag::error(span, msg);
+        // The program's own `ops.kl` hides klc's `ops` (milestone I, plan
+        // §28.3.9; the tools review's T13): no trait it can't name.
+        if self.ops_hidden() {
+            if matches!(a, Type::Param(_) | Type::Struct(_) | Type::Enum(_) | Type::Tagged(_)) {
+                d = d.help(self.ops_hidden_help(tn));
+            }
+            self.diags.push(d);
+            return;
+        }
         match a {
             Type::Param(p) => {
                 let rhs = b.filter(|b| *b != a).map_or(String::new(), |b| format!("{}, ", self.show(b)));
@@ -224,6 +233,18 @@ impl FnChecker<'_> {
             _ => {}
         }
         self.diags.push(d);
+    }
+
+    /// Does a module of the program's own named `ops` hide klc's library
+    /// `ops` (milestone I, plan §28.3.9, XD6's way)?
+    pub(super) fn ops_hidden(&self) -> bool {
+        self.g.mods.list.iter().skip(1).any(|m| m.name == "ops" && !m.builtin)
+    }
+
+    /// The operator error's help where klc's `ops` is hidden (the tools
+    /// review's T13): its trait can't be named in this program.
+    fn ops_hidden_help(&self, tn: &str) -> String {
+        format!("the operator needs klc's `ops.{tn}`, which this program's own module `ops` hides (`ops.{tn}` names the program's): rename the program's `ops.kl` to implement klc's")
     }
 
     /// `-a` or `!a` on a trait operand (plan §28.5.6): `Neg.neg(a)`,
@@ -317,7 +338,13 @@ impl FnChecker<'_> {
         let shown = format!("ops.{}Assign.{}", OP_NAMES[op_index(op).unwrap_or(0)], self.g.traits.defs[t.0].methods[0].name);
         let (temp, recv) = self.receiver(place, pspan, ast::Recv::Mut, &want, &shown);
         let vt = v.ty.clone();
-        let Some(call) = self.op_call(t, 0, pt, vec![vt], vec![recv, v], pspan, span) else { return Compound::Trait(err_expr(span)) };
+        // The operator's span (`+=`), for the editor (the tools review's T5).
+        let sym = format!("{}=", op.symbol());
+        let op_span = match self.g.text_of(Span { lo: pspan.hi, hi: value.span.lo }).and_then(|gap| gap.find(&sym)) {
+            Some(i) => Span { lo: pspan.hi + i as u32, hi: pspan.hi + (i + sym.len()) as u32 },
+            None => Span { lo: pspan.hi, hi: value.span.lo },
+        };
+        let Some(call) = self.op_call(t, 0, pt, vec![vt], vec![recv, v], op_span, span) else { return Compound::Trait(err_expr(span)) };
         Compound::Trait(match temp {
             Some((id, init)) => {
                 let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, init)], tail: Some(Box::new(call)), ty: Type::Unit, end: Default::default(), drops: Vec::new() };
@@ -452,6 +479,8 @@ impl FnChecker<'_> {
             }
         };
         let Some(new_recv) = new_recv else { return p };
+        // The editor's `g[i]` names `index_mut` now (the tools review's T4).
+        crate::ide::reuse(span, crate::ide::Def::Func(self.resolved_fn_args(ixm, 0, &st, std::slice::from_ref(&it))));
         *f = ixm_fn;
         args[0] = new_recv;
         if let Type::Ptr(_, v) = &mut call.ty {
@@ -491,6 +520,12 @@ impl FnChecker<'_> {
             return d;
         }
         let shown = self.show(t).to_string();
+        if self.ops_hidden() {
+            return match t {
+                Type::Param(_) | Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) => d.help(self.ops_hidden_help(trait_name)),
+                _ => d,
+            };
+        }
         match t {
             Type::Param(p) if !matches!(self.g.params[*p].of, crate::types::ParamOf::Projection(_)) => {
                 let pd = &self.g.params[*p];

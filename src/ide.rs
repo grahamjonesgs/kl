@@ -37,6 +37,15 @@ pub enum Def {
     Param(usize),
     /// A trait (milestone W).
     Trait(crate::types::TraitId),
+    /// An associated type of a trait (milestone I): the trait and the
+    /// type's index in `TraitDef::assoc`; at the trait's `type Item;`, an
+    /// `impl`'s `type Item = ...;`, a projection (`T.Item`, `<T as
+    /// Tr>.Item`) and a binding (`Item = u8`).
+    AssocType(crate::types::TraitId, usize),
+    /// An associated constant of a trait (milestone I), by its index in
+    /// `TraitDef::consts`: at the trait's `let MIN: Self;`, an `impl`'s
+    /// `let MIN: u8 = 0;` and a use (`T.MIN`, `<u8 as Tr>.MIN`).
+    AssocConst(crate::types::TraitId, usize),
 }
 
 /// A local variable as declared.
@@ -127,6 +136,30 @@ pub struct Index {
     /// Where each local that owns is dropped (milestone A), by its
     /// declaration: the hover's line.
     pub drops: Vec<(Span, String)>,
+    /// At each use of an associated type or constant (milestone I): the
+    /// `impl` that gives it there, where the type is known (an index into
+    /// `traits.impls`), and what it is there (a projection's type, a
+    /// constant's type).
+    pub assoc: Vec<(Span, Option<usize>, Type)>,
+}
+
+/// An associated item's use at `span` (milestone I): its definition, the
+/// `impl` giving it there (if known) and its type there.
+pub fn assoc(span: Span, def: Def, imp: Option<usize>, ty: &Type) {
+    with(|ix| {
+        ix.uses.push((span, def));
+        ix.assoc.push((span, imp, ty.clone()));
+    });
+}
+
+/// The name (or operation) at `span` refers to `def` after all: the last
+/// use recorded there changes (milestone I: `g[i] = v` calls `index_mut`,
+/// not the `index` first recorded).
+pub fn reuse(span: Span, def: Def) {
+    with(|ix| match ix.uses.iter_mut().rev().find(|(sp, _)| *sp == span) {
+        Some(u) => u.1 = def,
+        None => ix.uses.push((span, def)),
+    });
 }
 
 /// What answers an operation for each of its values (`Index::ops`): the

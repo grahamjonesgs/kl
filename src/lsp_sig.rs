@@ -95,7 +95,13 @@ fn builtin_sigs(name: &str) -> Vec<SigInfo> {
 
 /// A function's signature; `on_value`: called as `x.f(...)`, so its
 /// receiver isn't a parameter.
-fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool) -> SigInfo {
+///
+/// `map`: types to substitute for its type parameters (milestone I: a
+/// generic trait's method with `Self` and the trait's arguments known,
+/// `fn add(self: V2<i64>, rhs: V2<i64>) -> V2<i64>`).
+fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool, map: &[(usize, Type)]) -> SigInfo {
+    let d = a.index.defs();
+    let sub = |t: &Type| if map.is_empty() { t.clone() } else { crate::types::subst(t, map, d) };
     // A method's receiver (milestone R; a trait's, W).
     let recv = f.method.as_ref().and_then(|m| m.recv).or(f.recv);
     let abi = match f.abi {
@@ -107,7 +113,7 @@ fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool) -> SigInfo {
     // Its own type parameters and bounds (milestone U).
     let gens = generics_text(a, &f.generics[f.impl_generics.min(f.generics.len())..]);
     let mut head = format!("{uns}{abi}fn {}{gens}(", f.name);
-    let mut params: Vec<String> = f.params.iter().map(|(n, t)| format!("{n}: {}", show(a, t))).collect();
+    let mut params: Vec<String> = f.params.iter().map(|(n, t)| format!("{n}: {}", show(a, &sub(t)))).collect();
     if let Some(r) = recv
         && on_value
         && !params.is_empty()
@@ -124,7 +130,7 @@ fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool) -> SigInfo {
     if f.variadic {
         params.push("...".into());
     }
-    let tail = if matches!(f.ret, Type::Unit) { ")".to_string() } else { format!(") -> {}", show(a, &f.ret)) };
+    let tail = if matches!(f.ret, Type::Unit) { ")".to_string() } else { format!(") -> {}", show(a, &sub(&f.ret))) };
     let mut doc = doc_comment(a, f.span);
     if let ast::FnAbi::Extern(_) = f.abi {
         let note = format!("C function `{}`: calls need `unsafe`", crate::names::c_symbol(&f.name));
@@ -296,7 +302,38 @@ fn sigs_in(a: &Analysis, toks: &[Token], open: usize, end: usize) -> Option<Vec<
                         || a.index.uses.iter().any(|(s, d)| s.hi as usize == base_end && matches!(d, Def::Struct(_) | Def::Enum(_)));
                     !is_type
                 };
-                vec![func_sig(a, f, on_value && (f.method.as_ref().is_some_and(|m| m.recv.is_some()) || f.recv.is_some()))]
+                // A trait's declaration (milestone I, plan §28.10): `Self`
+                // and the trait's arguments the checker knows here.
+                // (A generic `impl`'s method: the `impl`'s parameters.)
+                let known = match f.trait_fn {
+                    Some(crate::names::TraitFn::Decl(t, _)) => a.index.traits.defs.get(t.0).map_or(0, |td| 1 + td.params.len()),
+                    Some(crate::names::TraitFn::Impl(..)) => f.impl_generics,
+                    None => 0,
+                };
+                let mut map: Vec<(usize, Type)> = Vec::new();
+                if known > 0
+                    && let Some((_, targs)) = a.index.insts.iter().find(|(s, _)| *s == sp)
+                {
+                    map = targs.iter().filter(|(p, ty)| f.generics[..known.min(f.generics.len())].contains(p) && !ty.contains_error() && *ty != Type::Param(*p)).cloned().collect();
+                }
+                // A generic `impl`'s method called on a value: its
+                // parameters from the value's type.
+                if map.is_empty()
+                    && let Some(crate::names::TraitFn::Impl(i, _)) = f.trait_fn
+                    && open >= 3
+                    && matches!(toks[open - 2].tok, Tok::Dot)
+                    && let Some(i) = Some(i).filter(|&i| a.index.traits.impls.get(i).is_some_and(|im| !im.params.is_empty()))
+                {
+                    let base_end = toks[open - 3].span.hi;
+                    if let Some((_, t)) = a.index.exprs.iter().filter(|(s, _)| s.hi == base_end).max_by_key(|(s, _)| s.hi - s.lo) {
+                        let t = match t {
+                            Type::Ptr(x, _) => (**x).clone(),
+                            t => t.clone(),
+                        };
+                        map = crate::gtraits::impl_map(i, &t, &a.index.defs());
+                    }
+                }
+                vec![func_sig(a, f, on_value && (f.method.as_ref().is_some_and(|m| m.recv.is_some()) || f.recv.is_some()), &map)]
             }
             Def::Builtin(b) => builtin_sigs(b),
             Def::Variant(eid, i) => {

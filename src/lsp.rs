@@ -392,6 +392,7 @@ mod kind {
     pub const SYM_ENUM_MEMBER: f64 = 22.0;
     pub const SYM_STRUCT: f64 = 23.0;
     pub const SYM_EVENT: f64 = 24.0;
+    pub const SYM_TYPE_PARAMETER: f64 = 26.0;
     pub const CI_METHOD: f64 = 2.0;
     pub const CI_FUNCTION: f64 = 3.0;
     pub const CI_FIELD: f64 = 5.0;
@@ -861,6 +862,15 @@ impl Server {
             {
                 t = format!("{t}\n\n{role}");
             }
+            // `x.into()` (milestone I): the `From` it is.
+            if let Some((g, i)) = traits::conversion_at(a, span, &def) {
+                let short = a.index.funcs.get(g).map_or(String::new(), |s| s.name.rsplit('.').next().unwrap_or(&s.name).to_string());
+                t = format!("{t}\n\nconverts with `{short}` of {}", traits::impl_words(a, i));
+            }
+            // An associated item (milestone I): what it is here.
+            if let Some(here) = traits::assoc_here(a, span, &def) {
+                t = format!("{t}\n\n{here}");
+            }
             // A use of a generic item: the type arguments it gives
             // (milestone U), `T = i64`.
             // (Not on `Self`, nor a parameter given itself: `T = T`.)
@@ -899,6 +909,17 @@ impl Server {
             && let Some(td) = a.index.traits.defs.get(t.0)
         {
             return location(a, td.span);
+        }
+        // Milestone I: `x.into()` goes to the `From`'s `from`; an
+        // associated item's use to the `impl` that gives it there.
+        let (span, _) = def_at(a, off).unwrap();
+        if let Some((g, _)) = traits::conversion_at(a, span, &def)
+            && let Some(sig) = a.index.funcs.get(g)
+        {
+            return location(a, sig.span);
+        }
+        if let Some(sp) = traits::assoc_target(a, span, &def) {
+            return location(a, sp);
         }
         match def_span(a, &def) {
             Some(sp) => location(a, sp),
@@ -1112,6 +1133,14 @@ fn field_bits(f: &crate::device::FieldDef) -> String {
 fn describe(a: &Analysis, def: &Def) -> String {
     let ix = &a.index;
     match def {
+        // Milestone I: an associated type or constant, as its trait
+        // declares it, with its doc comment.
+        Def::AssocType(t, k) | Def::AssocConst(t, k) => {
+            let Some((decl, span)) = traits::assoc_decl(a, def) else { return String::new() };
+            let what = if matches!(def, Def::AssocType(..)) { "associated type" } else { "associated constant" };
+            let _ = k;
+            with_doc(format!("{}\n\n{what} of trait `{}`", md_code(&decl), ix.traits.name(*t)), &doc_comment(a, span))
+        }
         // Milestone W: the trait's declaration and doc comment.
         Def::Trait(t) => {
             let Some(td) = ix.traits.defs.get(t.0) else { return String::new() };
@@ -1147,6 +1176,12 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 (false, true, false) => "var",
                 (false, false, false) => "let",
             };
+            // An inherent constant (milestone I, IB2: keyed `Type::NAME`;
+            // the tools review's T8): as its `impl` writes it, of its type.
+            if let Some((owner, name)) = g.name.split_once("::") {
+                let owner = crate::modules::shown_key(owner);
+                return with_doc(format!("{}\n\ninherent constant of `{owner}`", md_code(&format!("let {name}: {ty}"))), &doc_comment(a, g.span));
+            }
             // Milestone H (review): its attributes, as written.
             let attrs: String = g.attrs.iter().map(|x| format!("{x}\n")).collect();
             // A C global (milestone Q2): its C name, and `unsafe`.
@@ -1314,8 +1349,17 @@ fn describe(a: &Analysis, def: &Def) -> String {
         // A type parameter (milestone U): its bounds and its item.
         Def::Param(p) => {
             let Some(pd) = ix.params.get(*p) else { return String::new() };
-            let bounds = pd.written.iter().map(|b| ix.traits.name(*b)).collect::<Vec<_>>().join(" + ");
-            let code = if bounds.is_empty() { pd.name.clone() } else { format!("{}: {bounds}", pd.name) };
+            let bounds = traits::bounds_text(a, *p);
+            let mut code = if bounds.is_empty() { pd.name.clone() } else { format!("{}: {bounds}", pd.name) };
+            // A trait's parameter (milestone I; the tools review's T21): its
+            // default.
+            if let crate::types::ParamOf::TraitParam(t) = pd.of
+                && let Some(td) = ix.traits.defs.get(t.0)
+                && let Some(k) = td.params.iter().position(|q| q == p)
+                && let Some(Some(d)) = td.defaults.get(k)
+            {
+                code = format!("{code} = {}", show(a, d));
+            }
             // A trait's `Self` (milestone W): the type implementing it.
             if let crate::types::ParamOf::Trait(t) = pd.of {
                 return format!("{}\n\nthe type implementing trait `{}` (in an `impl`, the type it is for)", md_code(&format!("Self: {}", ix.traits.name(t))), ix.traits.name(t));
@@ -1366,8 +1410,8 @@ fn generics_text(a: &Analysis, ps: &[usize]) -> String {
     let ix = &a.index;
     let each: Vec<String> = ps
         .iter()
-        .filter_map(|&p| ix.params.get(p))
-        .map(|pd| if pd.written.is_empty() { pd.name.clone() } else { format!("{}: {}", pd.name, pd.written.iter().map(|b| ix.traits.name(*b)).collect::<Vec<_>>().join(" + ")) })
+        .filter_map(|&p| ix.params.get(p).map(|pd| (p, pd)))
+        .map(|(p, pd)| if pd.written.is_empty() { pd.name.clone() } else { format!("{}: {}", pd.name, traits::bounds_text(a, p)) })
         .collect();
     format!("<{}>", each.join(", "))
 }
@@ -1472,6 +1516,8 @@ fn def_span(a: &Analysis, def: &Def) -> Option<Span> {
         Def::Builtin(_) => None,
         Def::Param(p) => ix.params.get(*p).map(|x| x.span),
         Def::Trait(t) => ix.traits.defs.get(t.0).map(|x| x.span),
+        Def::AssocType(t, k) => ix.traits.defs.get(t.0)?.assoc.get(*k).map(|x| x.span),
+        Def::AssocConst(t, k) => ix.traits.defs.get(t.0)?.consts.get(*k).map(|x| x.span),
     }
 }
 
@@ -1579,7 +1625,8 @@ fn workspace_items(a: &Analysis, query: &str) -> Vec<(String, Json)> {
         }
     }
     for g in &ix.globals {
-        add(&g.name, if g.mutable { kind::SYM_VARIABLE } else { kind::SYM_CONSTANT }, g.span);
+        // (An inherent constant, keyed `Type::NAME`, as `Type.NAME`.)
+        add(&crate::names::shown(&g.name), if g.mutable { kind::SYM_VARIABLE } else { kind::SYM_CONSTANT }, g.span);
     }
     // The program's traits (milestone W's review; the prelude's are klc's).
     for td in ix.traits.defs.iter().skip(crate::types::TraitId::PRELUDE.len()) {
@@ -1609,7 +1656,9 @@ fn written_generics(gs: &[ast::GenericParam]) -> String {
     if gs.is_empty() {
         return String::new();
     }
-    let each: Vec<String> = gs.iter().map(|g| if g.bounds.is_empty() { g.name.name.clone() } else { format!("{}: {}", g.name.name, g.bounds.iter().map(crate::parser::bound_text).collect::<Vec<_>>().join(" + ")) }).collect();
+    // (A library trait as written, `ops.Add`, not its key `$ops.Add`: the
+    // tools review's T7.)
+    let each: Vec<String> = gs.iter().map(|g| if g.bounds.is_empty() { g.name.name.clone() } else { format!("{}: {}", g.name.name, g.bounds.iter().map(|b| crate::modules::shown_key(&crate::parser::bound_text(b)).into_owned()).collect::<Vec<_>>().join(" + ")) }).collect();
     format!("<{}>", each.join(", "))
 }
 
@@ -1668,7 +1717,9 @@ fn symbols(a: &Analysis) -> Json {
             Item::Global(g) if a.in_main(g.name.span.lo) => {
                 let k = if g.mutable { kind::SYM_VARIABLE } else { kind::SYM_CONSTANT };
                 let detail = g.ty.as_ref().map_or(String::new(), |t| type_text(a, t));
-                out.push(symbol(a, &g.name.name, detail, k, g.init.span, g.name.span, Vec::new()));
+                // An inherent constant (milestone I): `V.ZERO`, as a method
+                // is `V.mk`.
+                out.push(symbol(a, &crate::names::shown(&g.name.name), detail, k, g.init.span, g.name.span, Vec::new()));
             }
             Item::Interrupt(d) if a.in_main(d.span.lo) => {
                 out.push(symbol(a, &format!("interrupt {}.{}", d.device.name, d.source.name), String::new(), kind::SYM_EVENT, d.body.span, d.span, Vec::new()));
@@ -1678,13 +1729,19 @@ fn symbols(a: &Analysis) -> Json {
             }
             // Milestone W: a trait with its methods; an `impl` with its.
             Item::Trait(t) if a.in_main(t.name.span.lo) => {
-                let ch: Vec<Json> = t.methods.iter().map(|m| method_symbol(a, m)).collect();
+                // Its associated types and constants first (milestone I,
+                // plan §28.10).
+                let mut ch: Vec<Json> = t.assoc.iter().map(|x| symbol(a, &x.name.name, format!("type{}", if x.bounds.is_empty() { String::new() } else { format!(": {}", x.bounds.iter().map(|b| crate::modules::shown_key(&crate::parser::bound_text(b)).into_owned()).collect::<Vec<_>>().join(" + ")) }), kind::SYM_TYPE_PARAMETER, x.span, x.name.span, Vec::new())).collect();
+                ch.extend(t.consts.iter().map(|c| symbol(a, &c.name.name, type_text(a, &c.ty), kind::SYM_CONSTANT, c.span, c.name.span, Vec::new())));
+                ch.extend(t.methods.iter().map(|m| method_symbol(a, m)));
                 let supers: Vec<String> = t.supers.iter().map(crate::parser::bound_text).collect();
                 let detail = if supers.is_empty() { "trait".to_string() } else { format!("trait: {}", supers.join(" + ")) };
                 out.push(symbol(a, &t.name.name, detail, kind::SYM_INTERFACE, t.span, t.name.span, ch));
             }
             Item::Impl(i) if a.in_main(i.span.lo) => {
-                let ch: Vec<Json> = i.methods.iter().map(|m| method_symbol(a, m)).collect();
+                let mut ch: Vec<Json> = i.assoc.iter().map(|(n, t)| symbol(a, &n.name, format!("type = {}", type_text(a, t)), kind::SYM_TYPE_PARAMETER, n.span.to(t.span), n.span, Vec::new())).collect();
+                ch.extend(i.consts.iter().map(|c| symbol(a, &c.name.name, type_text(a, &c.ty), kind::SYM_CONSTANT, c.span, c.name.span, Vec::new())));
+                ch.extend(i.methods.iter().map(|m| method_symbol(a, m)));
                 let name = format!("impl {} for {}", crate::modules::shown_key(&crate::parser::bound_text(&i.trait_)), type_text(a, &i.head));
                 out.push(symbol(a, &name, written_generics(&i.generics), kind::SYM_CLASS, i.span, i.trait_.span, ch));
             }
@@ -1902,15 +1959,25 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
     // After `T:` or `+` in a declaration's type parameters (milestone U):
     // the bounds.
     let toks = sig::tokens(&text[..start]);
-    if in_bounds(&toks) {
-        // U's eight, then the program's traits (milestone W).
+    // Milestone I: after `<T as `, the traits (plan §28.10).
+    let qualified_as = {
+        let t = line.trim_end();
+        t.ends_with(" as") && t.rfind('<').is_some_and(|i| !t[i..].contains('>') || t[i..].matches('<').count() > t[i..].matches('>').count())
+    };
+    if in_bounds(&toks) || qualified_as {
+        // U's eight, then the traits the file sees (milestone W; I: the
+        // prelude's conversions, `ops.Add` with `use ops;`).
         let mut out: Vec<Json> = crate::types::Bound::ALL.iter().map(|bd| item(bd.name(), kind::CI_INTERFACE, "bound".into(), &builtin_doc(bd.name()))).collect();
-        for td in a.index.traits.defs.iter().skip(crate::types::TraitId::PRELUDE.len()) {
-            if !crate::modules::internal(td.name.split('.').next().unwrap_or("")) {
-                out.push(item(&crate::modules::shown_key(&td.name), kind::CI_INTERFACE, "trait".into(), ""));
+        for (n, t) in traits::traits_seen(a, start as u32, true) {
+            if !t.prelude() {
+                out.push(item(&n, kind::CI_INTERFACE, "trait".into(), &a.index.traits.defs.get(t.0).map_or(String::new(), |td| doc_comment(a, td.span))));
             }
         }
         return out;
+    }
+    // After `where` (milestone I, plan §28.10): the item's type parameters.
+    if words.last() == Some(&"where") {
+        return params_in_scope(&toks).into_iter().map(|n| item(&n, kind::CI_TYPE_PARAMETER, "type parameter".into(), "")).collect();
     }
     // Milestone W's review: a trait's name after `impl `, in `#[derive(`
     // and after `trait NAME:`; an `impl`'s missing methods inside it.
@@ -1943,7 +2010,9 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
         }
         imports?.iter().find(|(_, (k, _))| k == key).map(|(n, _)| n.clone())
     };
-    for g in &ix.globals {
+    // (Not an inherent constant, keyed `Type::NAME`: it comes after
+    // `Type.`, milestone I.)
+    for g in ix.globals.iter().filter(|g| !g.name.contains("::")) {
         let Some(l) = label(&g.name) else { continue };
         let k = if g.mutable { kind::CI_VARIABLE } else { kind::CI_CONSTANT };
         out.push(item(&l, k, g.ty.as_ref().map_or(String::new(), |t| show(a, t)), &doc_comment(a, g.span)));
@@ -2257,16 +2326,44 @@ fn enclosing_impl(text: &str, at: usize) -> Option<&str> {
 
 /// After `Square.` (milestone W's review): the functions of the program's
 /// traits the type implements (`Square.area(&s)`, `Square.zero()`).
-fn type_trait_items(a: &Analysis, t: &Type) -> Vec<Json> {
+/// Does a type go where `before` ends (milestone I: `T.` there is a
+/// projection, `T.Item`)? After `->`, a `:` (not a struct literal's
+/// field, roughly: not after `{` or `,` on its line), `<`, `as`, or a
+/// type's `*`, `[]`, `box`.
+fn in_type_position(before: &str) -> bool {
+    let b = before.trim_end();
+    if b.ends_with("->") || b.ends_with('<') || b.ends_with("[]") || b.ends_with(" as") || b.ends_with(" box") || b.ends_with("*const") || b.ends_with('*') && !b.ends_with("**") {
+        return true;
+    }
+    if let Some(rest) = b.strip_suffix(':') {
+        if rest.ends_with(':') {
+            return false;
+        }
+        // `let x: T.`, `fn f(a: T.`: a name before the colon, and before
+        // it `let`, `var`, `(` or `,` in a parameter list.
+        let line = rest.rsplit('\n').next().unwrap_or(rest).trim_end();
+        let name_start = line.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        let before_name = name_start.trim_end();
+        return before_name.ends_with("let") || before_name.ends_with("var") || before_name.ends_with('(') || (before_name.ends_with(',') && line.contains("fn ")) || before_name.ends_with("type");
+    }
+    false
+}
+
+fn type_trait_items(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
     let ix = &a.index;
     let d = ix.defs();
     let mut out: Vec<Json> = Vec::new();
-    for (k, _) in ix.traits.defs.iter().enumerate().skip(crate::types::TraitId::PRELUDE.len()) {
-        let tr = crate::types::TraitId(k);
-        if ix.traits.impl_for(tr, t, &d).is_none() {
+    // Its inherent constants (milestone I; the tools review's T9).
+    out.extend(traits::inherent_consts(a, t));
+    // The traits the file sees (milestone I: generic ones, `From`, and
+    // with `use ops;` the operators') with an `impl` for its head: their
+    // functions and constants.
+    let Some(h) = crate::types::head_of(t, &d) else { return out };
+    for (_, tr) in traits::traits_seen(a, pos, true) {
+        if tr.prelude() || crate::gtraits::impls_of(tr, h, &d).is_empty() {
             continue;
         }
-        for j in traits::trait_items(a, tr) {
+        for j in traits::trait_items(a, tr).into_iter().chain(traits::assoc_items(a, tr, false)) {
             if !out.iter().any(|o| o.get("label") == j.get("label")) {
                 out.push(j);
             }
@@ -2315,12 +2412,20 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
         chain[0] = t;
     }
     // `Self.` in a trait's declaration (milestone W): the trait's functions.
+    // (Milestone I: in a type, `Self.Item`, its associated types; in an
+    // expression its constants too.)
+    let type_pos = in_type_position(&text[..cstart]);
     if chain == ["Self"]
         && impl_ty.is_none()
         && let Some(tn) = traits::enclosing_trait(text, dot)
         && let Some((_, t)) = traits::traits_seen(a, dot as u32, false).into_iter().find(|(n, _)| n == tn)
     {
-        return traits::trait_items(a, t);
+        if type_pos {
+            return traits::assoc_items(a, t, true);
+        }
+        let mut out = traits::trait_items(a, t);
+        out.extend(traits::assoc_items(a, t, false));
+        return out;
     }
     let ix = &a.index;
     let local_named = |n: &str| visible_locals(a, dot).iter().any(|l| l.name == n);
@@ -2347,7 +2452,7 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
             && let Some(id) = ix.structs.iter().position(|st| st.name == key)
         {
             let mut out = type_functions(a, crate::names::Owner::Struct(id), false, dot as u32);
-            out.extend(type_trait_items(a, &Type::Struct(id)));
+            out.extend(type_trait_items(a, &Type::Struct(id), dot as u32));
             return out;
         }
         // `module.Trait.` (milestone W): its functions.
@@ -2397,7 +2502,17 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
             {
                 let mut out: Vec<Json> = Vec::new();
                 for t in bs {
-                    for j in traits::trait_items(a, t) {
+                    // Milestone I: in a type, the bounds' associated types
+                    // (`T.Item`); in an expression, their constants beside
+                    // the functions (`T.ZERO`).
+                    let items = if type_pos {
+                        traits::assoc_items(a, t, true)
+                    } else {
+                        let mut v = traits::trait_items(a, t);
+                        v.extend(traits::assoc_items(a, t, false));
+                        v
+                    };
+                    for j in items {
                         if !out.iter().any(|o| o.get("label") == j.get("label")) {
                             out.push(j);
                         }
@@ -2419,14 +2534,14 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
             if !ix.enums[id].tagged {
                 out.push(item("from_int", kind::CI_FUNCTION, format!("fn from_int(n) -> Option<{}>", ix.enums[id].name), &builtin_doc("from_int")));
             }
-            out.extend(type_trait_items(a, &ix.enums[id].ty(id)));
+            out.extend(type_trait_items(a, &ix.enums[id].ty(id), dot as u32));
             return out;
         }
         if chain.len() == 1
             && let Some(id) = ix.structs.iter().position(|st| st.name == key)
         {
             let mut out = type_functions(a, crate::names::Owner::Struct(id), false, dot as u32);
-            out.extend(type_trait_items(a, &Type::Struct(id)));
+            out.extend(type_trait_items(a, &Type::Struct(id), dot as u32));
             return out;
         }
     }

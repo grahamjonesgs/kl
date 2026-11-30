@@ -122,6 +122,8 @@ pub(super) fn def_name(a: &Analysis, def: &Def) -> Option<String> {
         Def::Builtin(b) => b.to_string(),
         Def::Param(p) => ix.params.get(*p)?.name.clone(),
         Def::Trait(t) => last_segment(&ix.traits.name(*t)).to_string(),
+        Def::AssocType(t, k) => ix.traits.defs.get(t.0)?.assoc.get(*k)?.name.clone(),
+        Def::AssocConst(t, k) => ix.traits.defs.get(t.0)?.consts.get(*k)?.name.clone(),
     })
 }
 
@@ -169,6 +171,8 @@ fn words(a: &Analysis, def: &Def) -> String {
         Def::Builtin(b) => format!("the built-in `{b}`"),
         Def::Param(_) => format!("the type parameter `{name}`{at}"),
         Def::Trait(t) => format!("the trait `{}`{at}", ix.traits.name(*t)),
+        Def::AssocType(t, _) => format!("the associated type `{name}` of trait `{}`{at}", ix.traits.name(*t)),
+        Def::AssocConst(t, _) => format!("the associated constant `{name}` of trait `{}`{at}", ix.traits.name(*t)),
     }
 }
 
@@ -680,6 +684,46 @@ fn clash(a: &Analysis, def: &Def, old: &str, new: &str, occ: &[Span]) -> Result<
             }
             if let Some(it) = item_seen(decl.lo) {
                 return Err(format!("{pre}: `{new}` already names {it}, which a local variable of that name would hide"));
+            }
+        }
+        // An associated type or constant (milestone I, plan §28.10): no
+        // other associated item, parameter or method of its trait so
+        // named; no constant clashing in an implementing type's names (its
+        // inherent constants, functions, variants: `T.NAME` must mean one
+        // thing).
+        Def::AssocType(t, k) | Def::AssocConst(t, k) => {
+            let td = &ix.traits.defs[t.0];
+            let tname = ix.traits.name(*t);
+            let is_type = matches!(def, Def::AssocType(..));
+            let other_type = td.assoc.iter().enumerate().any(|(j, x)| x.name == new && !(is_type && j == *k));
+            let other_const = td.consts.iter().enumerate().any(|(j, x)| x.name == new && !(!is_type && j == *k));
+            if other_type || other_const {
+                return Err(format!("{pre}: trait `{tname}` already has an associated {} `{new}`", if other_type { "type" } else { "constant" }));
+            }
+            if td.params.iter().any(|&p| ix.params.get(p).is_some_and(|x| x.name == new)) {
+                return Err(format!("{pre}: trait `{tname}` has a type parameter `{new}`"));
+            }
+            if td.methods.iter().any(|m| m.name == new) {
+                return Err(format!("{pre}: trait `{tname}` has a method `{new}`"));
+            }
+            if !is_type {
+                for im in ix.traits.impls.iter().filter(|im| im.trait_ == *t) {
+                    let owner = match crate::types::head_of(&im.ty, &ix.defs()) {
+                        Some(crate::types::Head::Struct(sid)) => Some(ix.structs[sid].name.clone()),
+                        Some(crate::types::Head::Enum(eid)) => {
+                            if ix.enums[eid].variants.iter().any(|v| v.name == new) {
+                                return Err(format!("{pre}: `{}` has a variant `{new}`", show(a, &im.ty)));
+                            }
+                            Some(ix.enums[eid].name.clone())
+                        }
+                        _ => None,
+                    };
+                    if let Some(o) = owner
+                        && ix.globals.iter().any(|g| g.name == format!("{o}::{new}"))
+                    {
+                        return Err(format!("{pre}: `{}` has an inherent constant `{new}`", show(a, &im.ty)));
+                    }
+                }
             }
         }
         // A trait's method (milestone W's review): no other method of the

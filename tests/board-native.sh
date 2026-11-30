@@ -346,16 +346,22 @@ if [ "$all" -eq 0 ]; then
 	[ $st = 0 ] && echo "$out" | grep -qxF "$(cat libtest/doc.expected)" && ok "klc test --doc text.kl (its examples)" ||
 		{ bad "klc test --doc text.kl" "status $st"; echo "$out" | sed 's/^/  /'; }
 	# Milestone I's libraries' cost (plan §28.8, ID48): `klc build
-	# --emit-ll hello.kl`, ten times each, with lib/ops.kl and lib/num.kl
-	# and without them (KLC_NO_I_LIBS=1, hidden); reported, not checked.
+	# hello.kl` whole (front end, clang and the link: ID48's 2% is of
+	# that) and its front end alone (`--emit-ll`), best of $N each, with
+	# lib/ops.kl, lib/num.kl and the prelude's conversions and without
+	# them (KLC_NO_I_LIBS=1, hidden: main's front end); reported, not
+	# checked.
+	N=10
 	best() {
 		b=""
-		for i in 1 2 3 4 5 6 7 8 9 10; do
+		i=0
+		while [ $i -lt $N ]; do
 			s=$(date +%s%N)
 			"$@" > /dev/null 2>&1
 			e=$(date +%s%N)
 			t=$(( (e - s) / 1000000 ))
 			[ -z "$b" ] || [ "$t" -lt "$b" ] && b=$t
+			i=$((i + 1))
 		done
 		echo "$b"
 	}
@@ -364,7 +370,9 @@ if [ "$all" -eq 0 ]; then
 	*)
 		with=$(best "$KLC" build hello.kl --emit-ll -o "$T/h.ll")
 		without=$(export KLC_NO_I_LIBS=1; best "$KLC" build hello.kl --emit-ll -o "$T/h.ll")
-		echo "note  milestone I's libraries: hello --emit-ll best of 10: ${with} ms with, ${without} ms without (KLC_NO_I_LIBS=1)"
+		whole_with=$(best "$KLC" build hello.kl -o "$T/h")
+		whole_without=$(export KLC_NO_I_LIBS=1; best "$KLC" build hello.kl -o "$T/h")
+		echo "note  milestone I's libraries: hello best of $N: klc build ${whole_with} ms with, ${whole_without} ms without; --emit-ll ${with} ms with, ${without} ms without (KLC_NO_I_LIBS=1)"
 		;;
 	esac
 	# The IR, without clang.

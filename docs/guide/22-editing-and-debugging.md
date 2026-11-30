@@ -131,6 +131,36 @@ one target and wrong for another.
   their signatures and doc comments (`shapes.`), even while the line
   doesn't parse yet. After `use ` it offers the modules there are: the
   `.kl` files next to yours and klc's libraries.
+- **Generic traits** (chapters 11 and 12; extension 0.9.1): hover on an
+  operator of a type of yours (`a + b`, `-a`, `b += c`, `g[i]`, and
+  `g[i] = v`, which calls `index_mut`), on a `?` that converts the error
+  and on `x.into()` names the function that runs (`V.add`, `F.from` of
+  `impl From<E> for F`, the `from` of `impl From<i16> for V`), and go to
+  definition opens it. On an associated type or constant (in its trait, an
+  `impl`, a projection `T.Item`, a binding `Output = T`, `<u8 as
+  Bounded>.MIN`, `T.MIN`) hover shows its declaration and doc comment, what
+  it is there (`MIN: u8`) and the `impl` that gives it, and go to
+  definition opens that `impl`'s `type`/`let` line (the trait's
+  declaration where the type isn't known); rename and find references
+  cover the trait's item, every `impl`'s and every use. Hover on an
+  inherent constant (`Fixed.ONE`) says whose it is, on a trait's
+  parameter shows its default (`Rhs = Self`), and bounds show their
+  arguments and bindings (`T: ops.Add<Output = T>`). Completion after
+  `Fixed.` offers its inherent constants, its traits' functions and
+  constants (`from`, and with `use ops;` the operators' methods); after
+  `T.` its bounds' associated types in a type and their constants and
+  functions in an expression; after `<T as ` and in bounds the traits the
+  file sees; after `where` the item's type parameters; inside an `impl` of
+  a trait the missing `type` and `let` lines and methods, the trait's
+  arguments written in (`fn mul(self: Self, rhs: i64) -> V`). Signature
+  help on a trait's method fills in what it knows (`fn V2<T>.add(self:
+  Self, o: V2<i64>) -> V2<i64>`). The outline lists a trait's and an
+  `impl`'s associated types and constants, an inherent constant as
+  `V.ZERO`, and an `impl` with its trait's arguments (`impl Conv<i16> for
+  V`). Quick fixes write a missing method, type or constant, turn an
+  `impl Into<W> for i16` into `impl From<i16> for W`, write `impl
+  ops.AddAssign` from a `Copy` type's `ops.Add`, and give each trait's
+  qualified form for an ambiguous call (`<Sq as Zero>.zero()`).
 - **Modules**: the server reads a module from its open editor if it has one
   (unsaved changes included), else from the disk. A problem in a module
   shows in the module's editor when it is open, else on the `use` line that

@@ -351,7 +351,16 @@ impl Loader<'_> {
         // no ambiguity (libraries added from W on yield to a program's own
         // module, plan §25.3).
         let internal = if name == PRELUDE {
-            Some((PRELUDE.to_string(), crate::driver::PRELUDE_KL.to_string()))
+            // (`KLC_NO_I_LIBS=1`: without milestone I's conversion traits
+            // too, the prelude's last items, so that "without" is main's
+            // front end: the tools review's T15.)
+            let mut text = crate::driver::PRELUDE_KL;
+            if std::env::var_os("KLC_NO_I_LIBS").is_some()
+                && let Some(i) = text.find("/// A conversion that can't fail (milestone I)")
+            {
+                text = &text[..i];
+            }
+            Some((PRELUDE.to_string(), text.to_string()))
         } else if let Some(n) = name.strip_prefix('$').filter(|n| internal_lib(n).is_some()) {
             // Loaded with every program (milestone I's `$ops`, `$num`).
             let (n, text) = internal_lib(n).unwrap();
@@ -737,6 +746,21 @@ fn check_ref(mods: &Modules, dep: usize, mname: &str, x: &str, span: Span, broke
         None if mods.keys.contains(&key) => true,
         None => {
             let mut d = Diag::error(span, format!("module `{mname}` has no item `{x}`"));
+            // The program's own module hiding klc's library of its name
+            // (milestone I, plan §28.3.9, XD6's way; the tools review's
+            // T13): `ops.Sub` meant klc's.
+            let hidden = (!mods.list[dep].builtin)
+                .then(|| internal_lib(&mods.list[dep].name))
+                .flatten()
+                .is_some_and(|(_, text)| ["trait", "struct", "enum", "fn"].iter().any(|k| text.contains(&format!("pub {k} {x}"))));
+            if hidden {
+                d = d
+                    .note(None, format!("`{x}` is an item of klc's library `{mname}`, but this program's own module `{mname}` hides that library, so klc's `{mname}.{x}` can't be named here"))
+                    .help(format!("rename the program's `{mname}.kl` (and its `use {mname};`) to name klc's `{mname}.{x}`"));
+                diags.push(d);
+                broken.push(key);
+                return false;
+            }
             if mods.devices.contains(x) {
                 d = d.note(None, format!("`{x}` is a device, and devices are visible in every module: write `{x}`, not `{mname}.{x}`"));
             } else {

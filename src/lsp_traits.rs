@@ -29,7 +29,134 @@ pub(super) fn impl_words(a: &Analysis, i: usize) -> String {
     let ix = &a.index;
     let Some(im) = ix.traits.impls.get(i) else { return "an `impl`".into() };
     let ty = show(a, &im.ty);
-    if im.derived { format!("`#[derive({})]` on `{ty}`", ix.traits.name(im.trait_)) } else { format!("`impl {} for {ty}`", ix.traits.name(im.trait_)) }
+    if im.derived { format!("`#[derive({})]` on `{ty}`", ix.traits.name(im.trait_)) } else { format!("`impl {} for {ty}`", impl_trait_text(a, i)) }
+}
+
+/// The trait an `impl` implements, with its arguments (milestone I; the
+/// tools review's T21): `From<i16>`, `ops.Mul<i32>`; the trailing ones equal
+/// to their defaults left out (`ops.Add`, not `ops.Add<V>`).
+pub(super) fn impl_trait_text(a: &Analysis, i: usize) -> String {
+    let ix = &a.index;
+    let Some(im) = ix.traits.impls.get(i) else { return String::new() };
+    inst_text(a, &im.inst(), &im.ty)
+}
+
+/// A trait instance as written (milestone I; the tools review's T7):
+/// `ops.Add<Output = T>`, `Conv<i16>`; trailing arguments equal to their
+/// defaults (for `Self` = `self_ty`) left out, the bindings after.
+pub(super) fn inst_text(a: &Analysis, inst: &crate::types::TraitInst, self_ty: &Type) -> String {
+    let ix = &a.index;
+    let name = ix.traits.name(inst.trait_);
+    let Some(td) = ix.traits.defs.get(inst.trait_.0) else { return name };
+    let d = ix.defs();
+    let mut keep = inst.args.len();
+    while keep > 0 {
+        let k = keep - 1;
+        let Some(Some(def)) = td.defaults.get(k) else { break };
+        let mut map = vec![(td.self_param, self_ty.clone())];
+        map.extend(td.params.iter().copied().zip(inst.args.iter().cloned()));
+        if crate::types::subst(def, &map, d) != inst.args[k] {
+            break;
+        }
+        keep -= 1;
+    }
+    let mut parts: Vec<String> = inst.args[..keep].iter().map(|t| show(a, t)).collect();
+    parts.extend(inst.bindings.iter().map(|(k, t)| format!("{} = {}", td.assoc.get(*k).map_or("?", |x| x.name.as_str()), show(a, t))));
+    if parts.is_empty() { name } else { format!("{name}<{}>", parts.join(", ")) }
+}
+
+/// A type parameter's written bounds (milestone I: with their arguments
+/// and bindings), `ops.Add<Output = T> + Copy`.
+pub(super) fn bounds_text(a: &Analysis, p: usize) -> String {
+    let ix = &a.index;
+    let Some(pd) = ix.params.get(p) else { return String::new() };
+    if pd.written_insts.len() == pd.written.len() {
+        pd.written_insts.iter().map(|i| inst_text(a, i, &Type::Param(p))).collect::<Vec<_>>().join(" + ")
+    } else {
+        pd.written.iter().map(|b| ix.traits.name(*b)).collect::<Vec<_>>().join(" + ")
+    }
+}
+
+/// `x.into()` or `x.try_into()` at `span` (milestone I, plan §28.4): the
+/// `from` (`try_from`) of the program's `impl From<S> for T` it runs, and
+/// that `impl`; None for a built-in conversion or anything else.
+pub(super) fn conversion_at(a: &Analysis, span: Span, def: &Def) -> Option<(usize, usize)> {
+    let ix = &a.index;
+    let Def::Func(f) = def else { return None };
+    let (t, _, None) = trait_fn(a, *f)? else { return None };
+    let l = &ix.traits.lang;
+    let target = if l.into == Some(t) { l.from? } else if l.try_into == Some(t) { l.try_from? } else { return None };
+    let td = ix.traits.defs.get(t.0)?;
+    let (_, targs) = ix.insts.iter().find(|(s, _)| *s == span)?;
+    let get = |p: usize| targs.iter().find(|(q, _)| *q == p).map(|(_, ty)| ty.clone());
+    let (s, to) = (get(td.self_param)?, get(*td.params.first()?)?);
+    let inst = crate::types::TraitInst { trait_: target, args: vec![s.clone()], bindings: Vec::new() };
+    let (i, _) = crate::gtraits::impl_for_inst(&to, &inst, &ix.defs())?;
+    Some((ix.traits.impls.get(i)?.methods.first().copied().flatten()?, i))
+}
+
+/// An associated type's or constant's declaration as its trait writes it
+/// (milestone I): `type Item: Copy;`, `let MIN: Self;`, from its source
+/// (the `type`/`let` before the name to the `;` after it); and its name's
+/// span (for its doc comment).
+pub(super) fn assoc_decl(a: &Analysis, def: &Def) -> Option<(String, Span)> {
+    let ix = &a.index;
+    let span = match def {
+        Def::AssocType(t, k) => ix.traits.defs.get(t.0)?.assoc.get(*k)?.span,
+        Def::AssocConst(t, k) => ix.traits.defs.get(t.0)?.consts.get(*k)?.span,
+        _ => return None,
+    };
+    let f = a.src.file(span.lo);
+    let rel = (span.lo as usize).checked_sub(f.base)?;
+    let text = &f.text;
+    let line_start = text[..rel].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[rel..].find(';').map_or(text.len(), |i| rel + i + 1);
+    let decl: String = text[line_start..end].split_whitespace().collect::<Vec<_>>().join(" ");
+    Some((crate::modules::shown_key(&decl).into_owned(), span))
+}
+
+/// What an associated item's use at `span` is there (milestone I): its
+/// type (a projection's normal form, `T.Item` = `u64`) and the `impl` that
+/// gives it, in words for the hover; None where nothing was recorded.
+pub(super) fn assoc_here(a: &Analysis, span: Span, def: &Def) -> Option<String> {
+    let ix = &a.index;
+    let (_, imp, ty) = ix.assoc.iter().rev().find(|(sp, _, _)| *sp == span)?;
+    let name = super::rename::def_name(a, def)?;
+    let at_impl = imp.is_some_and(|i| ix.traits.impls.get(i).is_some_and(|im| im.span.lo <= span.lo && span.hi <= im.span.hi));
+    let mut out = Vec::new();
+    match def {
+        Def::AssocType(..) if !ty.contains_error() && !at_impl => {
+            // A projection parameter (`T.Item` in generic code) is its own
+            // name: nothing more to say.
+            let shown = show(a, ty);
+            if shown != name && !shown.ends_with(&format!(".{name}")) {
+                out.push(md_code(&format!("{name} = {shown}")));
+            }
+        }
+        Def::AssocConst(..) if !ty.contains_error() && !at_impl => out.push(md_code(&format!("{name}: {}", show(a, ty)))),
+        _ => {}
+    }
+    match imp {
+        Some(i) if at_impl => out.push(format!("given in {}", impl_words(a, *i))),
+        Some(i) => out.push(format!("given here by {}", impl_words(a, *i))),
+        None => {}
+    }
+    (!out.is_empty()).then(|| out.join("\n\n"))
+}
+
+/// Where an associated item's use at `span` is given (milestone I): the
+/// `impl`'s `type Item = ...;` or `let MIN: ... = ...;` where the `impl`
+/// is known and writes it, else None (the trait's declaration).
+pub(super) fn assoc_target(a: &Analysis, span: Span, def: &Def) -> Option<Span> {
+    let ix = &a.index;
+    let (_, imp, _) = ix.assoc.iter().rev().find(|(sp, _, _)| *sp == span)?;
+    let im = ix.traits.impls.get((*imp)?)?;
+    // The `impl`'s own item: a use of the same definition inside it,
+    // recorded with that `impl`.
+    ix.assoc
+        .iter()
+        .find(|(sp, i, _)| *i == *imp && im.span.lo <= sp.lo && sp.hi <= im.span.hi && ix.uses.iter().any(|(u, d)| u == sp && d == def))
+        .map(|(sp, _, _)| *sp)
 }
 
 /// The type a use at `span` gives the trait `t`'s `Self` (from the type
@@ -96,7 +223,8 @@ pub(super) fn trait_decl(a: &Analysis, t: TraitId) -> Option<String> {
 fn decl_in(a: &Analysis, f: &crate::ide::Sig, name: &str, m: usize, d: &crate::types::Defs) -> (String, Vec<String>) {
     let names: Vec<String> = f.params.iter().map(|(n, _)| n.clone()).collect();
     let tys: Vec<Type> = f.params.iter().map(|(_, t)| t.clone()).collect();
-    let own = f.generics.get(1..).unwrap_or_default();
+    // (Its own: after `Self` and, milestone I, the trait's parameters.)
+    let own = f.generics.get(f.impl_generics.max(1)..).unwrap_or_default();
     let parts = crate::names::MethodParts { name, recv: f.recv, param_names: &names, params: &tys, ret: &f.ret, own };
     let (text, needs) = crate::names::method_decl_in(d, &a.module.mods, &parts, m);
     (crate::modules::shown_key(&text).into_owned(), needs)
@@ -240,7 +368,24 @@ pub(super) fn traits_seen(a: &Analysis, pos: u32, qualified: bool) -> Vec<(Strin
             }
             continue;
         }
-        if crate::modules::internal(td.name.split('.').next().unwrap_or("")) {
+        // Milestone I: the prelude's new traits (`From`, ...) as W's, unless
+        // hidden; a library's (`$ops`) as `ops.Add` where the module uses
+        // it (and klc's library is what `ops` names there).
+        let (lib, bare) = td.name.split_once('.').unwrap_or(("", &td.name));
+        if lib == crate::modules::PRELUDE {
+            if !mods.hides_prelude(m, bare) {
+                out.push((bare.to_string(), t));
+            }
+            continue;
+        }
+        if crate::modules::internal(lib) {
+            let tm = mods.at(td.span.lo);
+            if qualified
+                && let Some(md) = mods.list.get(m)
+                && let Some((u, _, _)) = md.uses.iter().find(|(_, id, _)| *id == Some(tm))
+            {
+                out.push((format!("{u}.{bare}"), t));
+            }
             continue;
         }
         let tm = mods.at(td.span.lo);
@@ -532,7 +677,6 @@ pub(super) fn missing_methods(a: &Analysis, uri: &str, start: usize, off: usize,
     let at = ls as u32;
     let ix = &p.index;
     let (i, im) = ix.traits.impls.iter().enumerate().find(|(_, im)| !im.derived && p.in_main(im.span.lo) && im.span.lo < at && at < im.span.hi)?;
-    let _ = i;
     let td = ix.traits.defs.get(im.trait_.0)?;
     // Directly in the `impl`'s braces, not in a method's body.
     let inner = &probe[im.span.lo as usize..ls];
@@ -552,7 +696,11 @@ pub(super) fn missing_methods(a: &Analysis, uri: &str, start: usize, off: usize,
             continue;
         }
         let Some(f) = ix.funcs.get(x.func) else { continue };
-        let (decl, _) = decl_in(&p, f, &x.name, m, &d);
+        // The trait's arguments substituted (milestone I; the tools
+        // review's T6): `rhs: V`, not the trait's `rhs: Rhs`.
+        let (params, ret) = crate::names::impl_method_types(&d, i, &f.params.iter().map(|(_, t)| t.clone()).collect::<Vec<_>>(), &f.ret);
+        let f = crate::ide::Sig { params: f.params.iter().map(|(n, _)| n.clone()).zip(params).collect(), ret, ..f.clone() };
+        let (decl, _) = decl_in(&p, &f, &x.name, m, &d);
         let body = format!("{decl} {{\n    panic(\"not implemented\");\n}}");
         let insert = if before == "fn" { body.strip_prefix("fn ").unwrap_or(&body).to_string() } else { body };
         let what = if x.provided { "provided: write it to replace the trait's" } else { "required" };
@@ -564,5 +712,82 @@ pub(super) fn missing_methods(a: &Analysis, uri: &str, start: usize, off: usize,
         }
         out.push(j);
     }
+    // Its associated types and constants it doesn't give (milestone I,
+    // plan §28.10): `type Output = ` and `let MIN: u8 = `, the value for the
+    // author to write (`before` an empty line only: neither starts with
+    // `fn`).
+    if before.is_empty() {
+        let decl = p.module.items.iter().find_map(|it| match it {
+            ast::Item::Impl(x) if x.span == im.span => Some(x),
+            _ => None,
+        });
+        let types: Vec<&str> = decl.map(|x| x.assoc.iter().map(|(n, _)| n.name.as_str()).collect()).unwrap_or_default();
+        let consts: Vec<&str> = decl.map(|x| x.consts.iter().map(|c| c.name.name.as_str()).collect()).unwrap_or_default();
+        let map = crate::gtraits::trait_map(&im.inst(), &im.ty, &d);
+        for (k, x) in td.assoc.iter().enumerate() {
+            if types.contains(&x.name.as_str()) {
+                continue;
+            }
+            let mut j = item(&x.name, kind::CI_TYPE_PARAMETER, format!("type {} (trait {})", x.name, ix.traits.name(im.trait_)), "required: its value");
+            if let Json::Obj(fs) = &mut j {
+                fs.push(("insertText".into(), s(format!("type {} = ", x.name))));
+                fs.push(("sortText".into(), s(format!("/{k:03}"))));
+            }
+            out.push(j);
+        }
+        for (k, c) in td.consts.iter().enumerate() {
+            if consts.contains(&c.name.as_str()) {
+                continue;
+            }
+            let ty = show(&p, &crate::types::subst(&c.ty, &map, d));
+            let what = if c.default.is_some() { "provided: write it to replace the trait's default" } else { "required: its value" };
+            let mut j = item(&c.name, kind::CI_CONSTANT, format!("let {}: {ty} (trait {})", c.name, ix.traits.name(im.trait_)), what);
+            if let Json::Obj(fs) = &mut j {
+                fs.push(("insertText".into(), s(format!("let {}: {ty} = ", c.name))));
+                fs.push(("sortText".into(), s(format!("/{}{k:03}", u8::from(c.default.is_some())))));
+            }
+            out.push(j);
+        }
+    }
     Some(out)
+}
+
+/// The inherent constants of `t`'s struct or enum (milestone I, IB2: the
+/// top-level constants keyed `Type::NAME`) as completion items after
+/// `Type.` (the tools review's T9).
+pub(super) fn inherent_consts(a: &Analysis, t: &Type) -> Vec<Json> {
+    let ix = &a.index;
+    let key = match crate::types::head_of(t, &ix.defs()) {
+        Some(crate::types::Head::Struct(s)) => ix.structs.get(s).map(|x| x.name.clone()),
+        Some(crate::types::Head::Enum(e)) => ix.enums.get(e).map(|x| x.name.clone()),
+        _ => None,
+    };
+    let Some(key) = key else { return Vec::new() };
+    let prefix = format!("{key}::");
+    ix.globals
+        .iter()
+        .filter_map(|g| {
+            let name = g.name.strip_prefix(&prefix)?;
+            let ty = g.ty.as_ref().map_or("?".to_string(), |t| show(a, t));
+            Some(item(name, kind::CI_CONSTANT, format!("let {name}: {ty} (inherent constant)"), &doc_comment(a, g.span)))
+        })
+        .collect()
+}
+
+/// A trait's associated types (`types`) or constants as completion items
+/// (milestone I, plan §28.10): after `T.` in a type, its bounds' types; in
+/// an expression, their constants beside the functions.
+pub(super) fn assoc_items(a: &Analysis, t: TraitId, types: bool) -> Vec<Json> {
+    let ix = &a.index;
+    let Some(td) = ix.traits.defs.get(t.0) else { return Vec::new() };
+    let tn = ix.traits.name(t);
+    let n = if types { td.assoc.len() } else { td.consts.len() };
+    (0..n)
+        .filter_map(|k| {
+            let def = if types { Def::AssocType(t, k) } else { Def::AssocConst(t, k) };
+            let (decl, span) = assoc_decl(a, &def)?;
+            let name = super::rename::def_name(a, &def)?;
+            Some(item(&name, if types { kind::CI_TYPE_PARAMETER } else { kind::CI_CONSTANT }, format!("{decl} (trait {tn})"), &doc_comment(a, span)))
+        })
+        .collect()
 }

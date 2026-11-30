@@ -188,6 +188,14 @@ pub(super) fn collect_traits(g: &mut Globals, module: &ast::Module, diags: &mut 
             assoc,
             consts,
         });
+        // For the editor (milestone I): the declarations of its associated
+        // items.
+        for (k, a) in t.assoc.iter().enumerate() {
+            crate::ide::use_(a.name.span, crate::ide::Def::AssocType(tid, k));
+        }
+        for (k, c) in t.consts.iter().enumerate() {
+            crate::ide::use_(c.name.span, crate::ide::Def::AssocConst(tid, k));
+        }
         registered.push((tid, t));
     }
     // Supertraits.
@@ -434,7 +442,10 @@ pub fn missing_methods(g: &Globals, diags: &mut Diags) {
             .iter()
             .map(|&mi| {
                 let f = &g.funcs[g.traits.defs[tid.0].methods[mi].func];
-                let (decl, more) = method_decl_in(&g.defs(), &g.mods, &MethodParts::of(f, &g.traits.defs[tid.0].methods[mi].name), m);
+                // (The trait's arguments substituted: T6.)
+                let (params, ret) = impl_method_types(&g.defs(), *idx, &f.params, &f.ret);
+                let parts = MethodParts { params: &params, ret: &ret, ..MethodParts::of(f, &g.traits.defs[tid.0].methods[mi].name) };
+                let (decl, more) = method_decl_in(&g.defs(), &g.mods, &parts, m);
                 needs.extend(more);
                 format!("    {decl} {{\n        panic(\"not implemented\");\n    }}\n")
             })
@@ -473,6 +484,32 @@ impl<'a> MethodParts<'a> {
     pub fn of(f: &'a FnSig, name: &'a str) -> MethodParts<'a> {
         MethodParts { name, recv: f.recv, param_names: &f.param_names, params: &f.params, ret: &f.ret, own: f.generics.get(f.impl_generics..).unwrap_or_default() }
     }
+}
+
+/// A trait method's parameter and result types as `impl` `i` must write
+/// them (milestone I; the tools review's T6): the trait's arguments (its
+/// defaults filled in) for its parameters, `Self` the `impl`'s type and
+/// projections normalized where the `impl` gives them (`Self.Output` is
+/// `V`), left as `Self.Output` where it doesn't yet.
+pub fn impl_method_types(d: &Defs, i: usize, params: &[Type], ret: &Type) -> (Vec<Type>, Type) {
+    let im = &d.traits.impls[i];
+    let Some(td) = d.traits.defs.get(im.trait_.0) else { return (params.to_vec(), ret.clone()) };
+    let map = crate::gtraits::trait_map(&im.inst(), &im.ty, d);
+    let args_only: Vec<(crate::types::ParamId, Type)> = map.iter().filter(|(p, _)| *p != td.self_param).cloned().collect();
+    // `Self` stays `Self` (W's fix writes `other: *const Self`), but a
+    // projection of it is written as the `impl` gives it.
+    let one = |t: &Type| {
+        let y = crate::types::subst(t, &args_only, *d);
+        let y = if y.contains_error() { t.clone() } else { y };
+        if crate::types::type_name(&y, *d, crate::types::Form::Shown).contains("Self.") {
+            let x = crate::types::subst(t, &map, *d);
+            if !x.contains_error() {
+                return x;
+            }
+        }
+        y
+    };
+    (params.iter().map(one).collect(), one(ret))
 }
 
 /// A trait method's declaration as code in module `m` writes it (milestone
@@ -1255,7 +1292,10 @@ impl Globals {
             1 => {
                 let (inst, a) = &cands[0];
                 match crate::gtraits::project(t, inst, *a, self.defs()) {
-                    Some(x) => x,
+                    Some(x) => {
+                        self.record_projection(t, inst, *a, span, &x);
+                        x
+                    }
                     None => {
                         diags.push(Diag::error(span, format!("`{shown}.{name}` can't be worked out here")).note(None, "its bound's associated type isn't known in this item"));
                         Type::Error
@@ -1312,6 +1352,17 @@ impl Globals {
                 Type::Error
             }
         }
+    }
+
+    /// For the editor (milestone I): the projection of `t`'s associated
+    /// type `a` of `inst` at `span` is `x`, given by the `impl` of `t`'s
+    /// head where it is known.
+    fn record_projection(&self, t: &Type, inst: &TraitInst, a: usize, span: Span, x: &Type) {
+        if !crate::ide::on() {
+            return;
+        }
+        let imp = if matches!(t, Type::Param(_)) { None } else { crate::gtraits::impl_for_inst(t, inst, &self.defs()).map(|(i, _)| i) };
+        crate::ide::assoc(span, crate::ide::Def::AssocType(inst.trait_, a), imp, x);
     }
 
     /// The associated types the `impl`s of `t`'s head give it: (name, the
@@ -1384,6 +1435,7 @@ impl Globals {
             return Type::Error;
         }
         let mut ty = crate::gtraits::project(&t, &decl, a, self.defs()).unwrap_or(Type::Error);
+        self.record_projection(&t, &decl, a, first.span, &ty);
         for n in &names[1..] {
             if ty.contains_error() {
                 return Type::Error;
@@ -1401,6 +1453,9 @@ impl Globals {
     /// `ops.Add`'s). None after an error (reported).
     pub fn resolve_bound(&self, b: &ast::BoundRef, self_ty: &Type, sc: Scope, diags: &mut Diags) -> Option<(TraitInst, Vec<TraitInst>)> {
         let tid = self.trait_named(&b.name.name, b.name.span)?;
+        // For the editor (the tools review's T10: a `where` predicate's and
+        // a qualified type's trait are uses of it).
+        crate::ide::use_(b.name.span, if tid.prelude() { crate::ide::Def::Builtin(tid.name()) } else { crate::ide::Def::Trait(tid) });
         let td = &self.traits.defs[tid.0];
         let tname = self.trait_name(tid);
         let sci = Scope { behind_ptr: false, ..sc };
@@ -1467,6 +1522,7 @@ impl Globals {
                 diags.push(Diag::error(name.span, format!("`{}` is bound twice", name.name)));
                 return None;
             }
+            crate::ide::assoc(name.span, crate::ide::Def::AssocType(decl.trait_, a), None, &t);
             target.bindings.push((a, t));
             target.bindings.sort_by_key(|x| x.0);
         }
@@ -1923,7 +1979,11 @@ fn impl_args(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
                 .note(None, format!("klc gives every type `{what}<T>` exactly when `T: {from}` of it (Rust's blanket `impl`, as a rule)"));
             // The fix: the header turned round (the body's method and its
             // types stay for the author to turn too).
-            if let (Some(tt), Some(ht)) = (i.trait_.args.first().and_then(|a| g.text_of(a.span)), g.text_of(i.head.span)) {
+            // (The types as written where the texts are known, else as
+            // shown: the declarations are resolved before klc has the
+            // texts, the tools review's T11.)
+            let written = |sp: Span, t: Option<&Type>| g.text_of(sp).or_else(|| t.map(|t| g.show(t).to_string()));
+            if let (Some(tt), Some(ht)) = (i.trait_.args.first().and_then(|a| written(a.span, inst.args.first())), written(i.head.span, Some(&ty))) {
                 let tr = if l.into == Some(tid) { "From" } else { "TryFrom" };
                 let lo = i.trait_.span.lo;
                 d = d.fix(format!("write `impl {tr}<{ht}> for {tt}`"), vec![(Span { lo, hi: i.head.span.hi }, format!("{tr}<{ht}> for {tt}"))]);
@@ -2057,6 +2117,9 @@ fn impl_assoc(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
                         continue;
                     }
                 }
+                if pass == 1 {
+                    crate::ide::assoc(n.span, crate::ide::Def::AssocType(tid, a), Some(idx), &t);
+                }
                 g.traits.impls[idx].assoc[a] = t;
             }
             if pass == 1 {
@@ -2136,6 +2199,7 @@ fn impl_assoc(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
                 diags.push(Diag::error(c.ty.span, format!("`{}` is {} in trait `{tname}`, so here too", c.name.name, crate::names::a_code(&g.show(&want).to_string()))).note(Some(td.consts[k].span), "the trait's constant is declared here"));
                 continue;
             }
+            crate::ide::assoc(c.name.span, crate::ide::Def::AssocConst(tid, k), Some(idx), &want);
             let Some(v) = &c.value else { continue };
             let vi = g.traits.values.len();
             g.traits.values.push(crate::types::ConstValue { name: c.name.name.clone(), ty: want, params: params.clone(), self_ty: Some(ty.clone()), span: c.name.span });
@@ -2145,10 +2209,20 @@ fn impl_assoc(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
         let missing: Vec<&str> = td.consts.iter().enumerate().filter(|(k, x)| x.default.is_none() && g.traits.impls[idx].consts[*k].is_none() && !i.consts.iter().any(|c| c.name.name == x.name)).map(|(_, x)| x.name.as_str()).collect();
         if !missing.is_empty() {
             let s = if missing.len() == 1 { "" } else { "s" };
+            // The fix (plan §28.10, ID33): each as a line without its value,
+            // its type substituted, which klc then asks the value of.
+            let text: String = td
+                .consts
+                .iter()
+                .filter(|x| missing.contains(&x.name.as_str()))
+                .map(|x| format!("    let {}: {};\n", x.name, g.show(&crate::types::subst(&x.ty, &map, g.defs()))))
+                .collect();
+            let close = Span { lo: i.span.hi - 1, hi: i.span.hi - 1 };
             diags.push(
                 Diag::error(i.trait_.name.span, format!("`impl {tname}` is missing the constant{s} {}", missing.iter().map(|m| format!("`{m}`")).collect::<Vec<_>>().join(", ")))
                     .note(Some(td.span), format!("trait `{tname}` is declared here"))
-                    .help(format!("give it its value: `let {}: ... = ...;`", missing[0])),
+                    .help(format!("give it its value: `let {}: ... = ...;`", missing[0]))
+                    .fix(format!("add the missing constant{s}"), vec![(close, text)]),
             );
         }
     }

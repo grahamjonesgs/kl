@@ -1420,3 +1420,327 @@ fn declarations_are_unique() {
             .unwrap();
     }
 }
+
+// ---- milestone I: the tools review's fixes (T4–T11, T21; plan §28.10) ----
+
+/// The text of `text` at `needle` (its `nth` occurrence) plus `delta`, as a
+/// position.
+fn pos_of(text: &str, needle: &str, nth: usize, delta: usize) -> (usize, usize) {
+    let mut from = 0;
+    let mut at = 0;
+    for _ in 0..=nth {
+        at = from + text[from..].find(needle).unwrap_or_else(|| panic!("no {needle}"));
+        from = at + 1;
+    }
+    lc(text, at + delta)
+}
+
+const GT_PROG: &str = "use ops;
+use fixed;
+
+/// My bounded trait.
+trait Bounded {
+    /// The least.
+    let MIN: Self;
+    /// An item type.
+    type Item;
+    fn get(self) -> Self.Item;
+}
+
+impl Bounded for u8 {
+    let MIN: u8 = 0;
+    type Item = i64;
+    fn get(self) -> i64 { *self as i64 }
+}
+
+struct V { x: i64 }
+
+impl V {
+    /// Nothing.
+    pub let ZERO: V = V { x: 0 };
+}
+
+impl ops.Add for V {
+    type Output = V;
+    fn add(self: Self, o: V) -> V { V { x: self.x + o.x } }
+}
+
+impl ops.AddAssign for V {
+    fn add_assign(var self, o: V) { self.x = self.x + o.x; }
+}
+
+impl From<i16> for V {
+    fn from(x: i16) -> V { V { x: x as i64 } }
+}
+
+struct Grid { cells: [4]i64 }
+
+impl ops.Index<i64> for Grid {
+    type Output = i64;
+    fn index(self, i: i64) -> *const i64 { &self.cells[i] }
+}
+
+impl ops.IndexMut<i64> for Grid {
+    fn index_mut(var self, i: i64) -> *i64 { &self.cells[i] }
+}
+
+trait Combine<Rhs = Self> {
+    fn combine(self: Self, r: Rhs) -> i64;
+}
+
+enum E { A }
+enum F { B(E) }
+impl From<E> for F {
+    fn from(e: E) -> F { F.B(e) }
+}
+fn fe() -> Result<i64, E> { Err(E.A) }
+fn ff() -> Result<i64, F> {
+    let v = fe()?;
+    Ok(v)
+}
+
+fn sum<T: ops.Add<Output = T>>(a: T, b: T) -> T { a + b }
+fn first<T: Bounded>(x: T) -> T.Item { x.get() }
+fn least<T>(x: T) -> T where T: Bounded { T.MIN }
+
+fn main() {
+    let a = V { x: 1 };
+    var b = a + a;
+    b += V { x: 2 };
+    let k: i16 = 3;
+    let d: V = k.into();
+    let m = <u8 as Bounded>.MIN;
+    let z: u8 = 5;
+    var g = Grid { cells: [1, 2, 3, 4] };
+    g[1] = 7;
+    let r = g[2];
+    let f = fixed.Fixed.ONE + fixed.Fixed.ONE;
+    print(b.x, d.x, m, first(z), sum(1, 2), f, r, V.ZERO.x, least(z), \"\\n\");
+    let _ = ff();
+}
+";
+
+fn gt_harness() -> Harness {
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, GT_PROG);
+    let d = h.diagnostics(FIX_MAIN);
+    assert!(d.is_empty(), "{d:?}");
+    h
+}
+
+fn gt_hover(h: &mut Harness, needle: &str, nth: usize, delta: usize) -> String {
+    h.request("textDocument/hover", at(FIX_MAIN, pos_of(GT_PROG, needle, nth, delta))).unwrap().get("contents").get("value").str().unwrap_or("").to_string()
+}
+
+fn gt_definition(h: &mut Harness, needle: &str, nth: usize, delta: usize) -> (usize, usize) {
+    let r = h.request("textDocument/definition", at(FIX_MAIN, pos_of(GT_PROG, needle, nth, delta))).unwrap();
+    let r = if let Json::Arr(v) = &r { v[0].clone() } else { r };
+    let st = r.get("range").get("start");
+    (st.get("line").num().unwrap() as usize, st.get("character").num().unwrap() as usize)
+}
+
+/// Hover and go to definition on milestone I's forms (the tools review's
+/// T4, T5, T7, T8, T21; plan §28.10): `+=`, a written index (`index_mut`),
+/// a converting `?`, `x.into()`, projections, associated types and
+/// constants (their declarations, what they are here, the `impl` giving
+/// them), an inherent constant, bounds with their arguments and bindings, a
+/// trait's parameter's default, `impl` words with the trait's arguments.
+#[test]
+fn gtraits_review_hover_and_definition() {
+    let mut h = gt_harness();
+    let cases: &[(&str, usize, usize, &[&str])] = &[
+        ("b += ", 0, 2, &["fn V.add_assign(var self, o: V)", "method of trait `ops.AddAssign`"]),
+        ("g[1] = 7", 0, 3, &["fn Grid.index_mut(var self, i: i64) -> *i64", "`impl ops.IndexMut<i64> for Grid`"]),
+        ("g[2];", 0, 3, &["fn Grid.index(self, i: i64) -> *const i64"]),
+        ("fe()?", 0, 4, &["fn F.from(e: E) -> F", "`impl From<E> for F`"]),
+        ("k.into()", 0, 3, &["fn Into.into", "converts with `from` of `impl From<i16> for V`"]),
+        ("Bounded>.MIN", 0, 10, &["let MIN: Self;", "associated constant of trait `Bounded`", "The least.", "MIN: u8", "given here by `impl Bounded for u8`"]),
+        ("T.Item {", 0, 3, &["type Item;", "associated type of trait `Bounded`", "An item type."]),
+        ("type Item = i64", 0, 6, &["given in `impl Bounded for u8`"]),
+        ("T.MIN }", 0, 3, &["let MIN: Self;"]),
+        ("Output = T>>", 0, 2, &["type Output;", "associated type of trait `ops.Add`", "Output = T"]),
+        ("Fixed.ONE +", 0, 7, &["let ONE: fixed.Fixed", "inherent constant of `fixed.Fixed`"]),
+        ("V.ZERO.x", 0, 3, &["let ZERO: V", "inherent constant of `V`", "Nothing."]),
+        ("sum(1, 2)", 0, 1, &["fn sum<T: ops.Add<Output = T>>(a: T, b: T) -> T"]),
+        ("Rhs = Self", 0, 1, &["Rhs = Self", "a type parameter of trait `Combine`"]),
+    ];
+    for (needle, nth, delta, wants) in cases {
+        let t = gt_hover(&mut h, needle, *nth, *delta);
+        for w in *wants {
+            assert!(t.contains(w), "hover at `{needle}`: no `{w}` in {t}");
+        }
+    }
+    assert!(!gt_hover(&mut h, "Fixed.ONE +", 0, 7).contains("::"), "an internal key");
+    // Go to definition: what runs, or the `impl`'s item.
+    let def = |h: &mut Harness, n: &str, d: usize| gt_definition(h, n, 0, d);
+    assert_eq!(def(&mut h, "b += ", 2), pos_of(GT_PROG, "add_assign(var", 0, 0));
+    assert_eq!(def(&mut h, "g[1] = 7", 3), pos_of(GT_PROG, "index_mut(var", 0, 0));
+    assert_eq!(def(&mut h, "fe()?", 4), pos_of(GT_PROG, "from(e: E)", 0, 0));
+    assert_eq!(def(&mut h, "k.into()", 3), pos_of(GT_PROG, "from(x: i16)", 0, 0));
+    assert_eq!(def(&mut h, "Bounded>.MIN", 10), pos_of(GT_PROG, "MIN: u8", 0, 0));
+    assert_eq!(def(&mut h, "T.Item {", 3), pos_of(GT_PROG, "Item;", 0, 0));
+}
+
+/// Completion of milestone I's items (the tools review's T9; plan
+/// §28.10): inherent constants and associated constants after `Type.`, a
+/// generic trait's functions (`from`), the operators' only with `use ops;`;
+/// associated types after `T.` in a type, constants beside functions in an
+/// expression; an `impl`'s missing items with the trait's arguments
+/// substituted (T6).
+#[test]
+fn gtraits_review_completion() {
+    let mut h = gt_harness();
+    let labels = |h: &mut Harness, text: &str, needle: &str, delta: usize| -> Vec<String> {
+        let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(text, needle, 0, delta))).unwrap();
+        r.arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect()
+    };
+    let l = labels(&mut h, GT_PROG, "V.ZERO.x", 2);
+    for w in ["ZERO", "from", "add"] {
+        assert!(l.contains(&w.to_string()), "after `V.`: no {w} in {l:?}");
+    }
+    let l = labels(&mut h, GT_PROG, "fixed.Fixed.ONE +", 12);
+    for w in ["ZERO", "ONE", "MIN", "MAX", "DELTA", "from_bits", "from", "try_from", "add", "neg"] {
+        assert!(l.contains(&w.to_string()), "after `fixed.Fixed.`: no {w} in {l:?}");
+    }
+    let l = labels(&mut h, GT_PROG, "T.Item {", 2);
+    assert_eq!(l, vec!["Item".to_string()], "in a type, `T.`'s associated types");
+    let l = labels(&mut h, GT_PROG, "T.MIN }", 2);
+    assert!(l.contains(&"MIN".to_string()) && l.contains(&"get".to_string()) && !l.contains(&"Item".to_string()), "{l:?}");
+    // After `<T as ` and `where`: the traits, the item's parameters.
+    let text = GT_PROG.replace("fn least<T>(x: T) -> T where T: Bounded { T.MIN }", "fn least<T>(x: T) -> <T as  where ");
+    let mut h4 = Harness::new(Target::X86_64Linux);
+    h4.open(FIX_MAIN, &text);
+    let l = labels(&mut h4, &text, "<T as  where", 6);
+    for w in ["Bounded", "From", "ops.Add", "Combine"] {
+        assert!(l.contains(&w.to_string()), "after `<T as `: no {w} in {l:?}");
+    }
+    let l = labels(&mut h4, &text, "where ", 6);
+    assert_eq!(l, vec!["T".to_string()], "after `where`");
+    // Without `use ops;`: no operator methods after `Type.`.
+    let text = GT_PROG.replace("use ops;\n", "").replace("impl ops.", "impl Xops.").replace("T: ops.Add", "T: Copy");
+    let mut h2 = Harness::new(Target::X86_64Linux);
+    h2.open(FIX_MAIN, &text);
+    let l = labels(&mut h2, &text, "fixed.Fixed.ONE +", 12);
+    assert!(l.contains(&"from".to_string()) && !l.contains(&"add".to_string()), "{l:?}");
+    // An `impl`'s missing items.
+    let text = GT_PROG.replace("impl ops.AddAssign for V {\n    fn add_assign(var self, o: V) { self.x = self.x + o.x; }\n}", "impl ops.Mul<i64> for V {\n    \n}\n\nimpl Bounded for V {\n    \n}");
+    let mut h3 = Harness::new(Target::X86_64Linux);
+    h3.open(FIX_MAIN, &text);
+    let items = |h: &mut Harness, needle: &str| -> Vec<(String, String)> {
+        let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(&text, needle, 0, needle.len() - 1))).unwrap();
+        r.arr().iter().map(|x| (x.get("label").str().unwrap_or("").to_string(), x.get("insertText").str().unwrap_or("").to_string())).collect()
+    };
+    let m = items(&mut h3, "impl ops.Mul<i64> for V {\n    \n");
+    assert!(m.iter().any(|(l, t)| l == "mul" && t.starts_with("fn mul(self: Self, rhs: i64) -> Self.Output {")), "{m:?}");
+    assert!(m.iter().any(|(l, t)| l == "Output" && t == "type Output = "), "{m:?}");
+    let b = items(&mut h3, "impl Bounded for V {\n    \n");
+    assert!(b.iter().any(|(l, t)| l == "MIN" && t == "let MIN: V = "), "{b:?}");
+    assert!(b.iter().any(|(l, t)| l == "Item" && t == "type Item = "), "{b:?}");
+    assert!(b.iter().any(|(l, t)| l == "get" && t.starts_with("fn get(self) -> Self.Item")), "{b:?}");
+}
+
+/// Rename and references around milestone I's forms (the tools review's
+/// T10; plan §28.10): a struct used through an inherent constant, a trait
+/// named in a qualified type and a `where` predicate, an associated type
+/// and constant across the trait, its `impl`s, projections, bindings and
+/// uses; refused for a library trait's and on a clash.
+#[test]
+fn gtraits_review_rename() {
+    let mut h = gt_harness();
+    let rename = |h: &mut Harness, needle: &str, delta: usize, new: &str| -> Result<Vec<String>, String> {
+        let r = h.request("textDocument/rename", rename_params(FIX_MAIN, pos_of(GT_PROG, needle, 0, delta), new))?;
+        let mut texts = HashMap::new();
+        texts.insert(PathBuf::from("/kl-fix/main.kl"), GT_PROG.to_string());
+        let Json::Obj(changes) = r.get("changes") else { panic!("{r}") };
+        Ok(changes.iter().flat_map(|(_, l)| l.arr().iter().map(|e| e.get("newText").str().unwrap_or("").to_string()).collect::<Vec<_>>()).collect())
+    };
+    // `V` in `V.ZERO` is a use of `V`.
+    let n = rename(&mut h, "struct V", 7, "W").unwrap().len();
+    let v_uses = GT_PROG.matches("V {").count() + GT_PROG.matches("V.").count();
+    assert!(n >= v_uses, "{n} edits");
+    // `Bounded` in `<u8 as Bounded>` and `where T: Bounded`.
+    let edits = rename(&mut h, "trait Bounded", 7, "Lim").unwrap();
+    assert_eq!(edits.len(), GT_PROG.matches("Bounded").count(), "{edits:?}");
+    // An associated type: the trait's, the `impl`'s, every projection.
+    let edits = rename(&mut h, "type Item;", 6, "Elem").unwrap();
+    assert_eq!(edits.len(), GT_PROG.matches("Item").count(), "{edits:?}");
+    let edits = rename(&mut h, "let MIN: Self", 5, "LOW").unwrap();
+    assert_eq!(edits.len(), GT_PROG.matches("MIN").count(), "{edits:?}");
+    // Refused: a clash in the trait, a library trait's.
+    let e = rename(&mut h, "type Item;", 6, "MIN").unwrap_err();
+    assert!(e.contains("already has an associated constant `MIN`"), "{e}");
+    let e = rename(&mut h, "type Item;", 6, "get").unwrap_err();
+    assert!(e.contains("has a method `get`"), "{e}");
+    let e = rename(&mut h, "Output = T>>", 2, "Out").unwrap_err();
+    assert!(e.contains("klc's library"), "{e}");
+    // References of the associated constant: the declaration, the `impl`'s
+    // and the uses.
+    let r = h.request("textDocument/references", {
+        let mut j = at(FIX_MAIN, pos_of(GT_PROG, "let MIN: Self", 0, 5));
+        if let Json::Obj(v) = &mut j {
+            v.push(("context".into(), obj(vec![("includeDeclaration", Json::Bool(true))])));
+        }
+        j
+    }).unwrap();
+    assert_eq!(r.arr().len(), GT_PROG.matches("MIN").count(), "{r}");
+}
+
+/// Signature help with `Self` and the trait's arguments substituted (plan
+/// §28.10), and bounds with their bindings (T7).
+#[test]
+fn gtraits_review_signature_help() {
+    let text = "use ops;\nstruct V2<T> { x: T, y: T }\nimpl<T: ops.Add<Output = T>> ops.Add for V2<T> {\n    type Output = V2<T>;\n    fn add(self: Self, o: V2<T>) -> V2<T> { V2 { x: self.x + o.x, y: self.y + o.y } }\n}\ntrait Conv<T> { fn conv(x: T) -> Self; }\nstruct W { n: i64 }\nimpl Conv<bool> for W { fn conv(x: bool) -> W { W { n: 1 } } }\nfn dot<T: ops.Add<Output = T> + Copy>(a: T, b: T) -> T { a + b }\nfn main() {\n    let a = V2 { x: 1, y: 2 };\n    let b = a.add(V2 { x: 3, y: 4 });\n    let c: W = Conv.conv(true);\n    print(b.x, c.n, dot(1, 2), \"\\n\");\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    assert!(h.diagnostics(FIX_MAIN).is_empty());
+    let sig = |h: &mut Harness, needle: &str, delta: usize| h.request("textDocument/signatureHelp", at(FIX_MAIN, pos_of(text, needle, 0, delta))).unwrap().get("signatures").arr()[0].get("label").str().unwrap_or("").to_string();
+    assert_eq!(sig(&mut h, "a.add(V2", 6), "fn V2<T>.add(self: Self, o: V2<i64>) -> V2<i64>");
+    assert_eq!(sig(&mut h, "Conv.conv(true", 10), "fn W.conv(x: bool) -> W");
+    assert_eq!(sig(&mut h, "dot(1, 2)", 4), "fn dot<T: ops.Add<Output = T> + Copy>(a: T, b: T) -> T");
+}
+
+/// The outline (T7; plan §28.10): bounds as written (`ops.Add`, not its
+/// key), a trait's and an `impl`'s associated types and constants under it,
+/// an inherent constant as `V.ZERO`.
+#[test]
+fn gtraits_review_outline() {
+    let mut h = gt_harness();
+    let o = h.request("textDocument/documentSymbol", obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))]))])).unwrap().to_string();
+    for w in [r#""detail":"fn<T: ops.Add<Output = T>>(a: T, b: T) -> T""#, r#""name":"Item","kind":26"#, r#""detail":"type""#, r#""detail":"Self""#, r#""detail":"type = i64""#, r#""name":"V.ZERO""#, r#""name":"impl ops.Index<i64> for Grid""#] {
+        assert!(o.contains(w), "no {w} in {o}");
+    }
+    assert!(!o.contains('$'), "{o}");
+}
+
+/// The quick fixes of milestone I (the tools review's T6, T11; plan
+/// §28.10), applied: the missing method with the trait's arguments
+/// substituted, a missing constant, `AddAssign` from `Add`, the qualified
+/// form of an ambiguous associated function; `impl Into` turned round.
+#[test]
+fn gtraits_review_quick_fixes() {
+    let t = fix1("use ops;\nstruct V { x: i64 }\nimpl ops.Mul<i64> for V {\n    type Output = V;\n}\nfn main() {}\n", "missing the method `mul`", "implement the missing method");
+    assert!(t.contains("fn mul(self: Self, rhs: i64) -> V {"), "{t}");
+    let t = fix1("trait Tr<A> {\n    fn go(self: Self, a: A) -> i64;\n}\nstruct V { x: i64 }\nimpl Tr<bool> for V {\n}\nfn main() {}\n", "missing the method `go`", "implement the missing method");
+    assert!(t.contains("fn go(self: Self, a: bool) -> i64 {"), "{t}");
+    let t = fix1("use ops;\nstruct V { x: i64 }\nimpl ops.Add for V {\n    type Output = V;\n    fn add(self: Self, o: V) -> V { V { x: self.x + o.x } }\n}\nfn main() {\n    var m = V { x: 1 };\n    m += V { x: 2 };\n    print(m.x);\n}\n", "needs `V: ops.AddAssign`", "implement `ops.AddAssign` for `V`");
+    assert!(t.contains("impl ops.AddAssign for V {"), "{t}");
+    let t = fix1("trait Zero {\n    fn zero() -> Self;\n}\ntrait Empty {\n    fn zero() -> Self;\n}\nstruct Sq { n: i64 }\nimpl Zero for Sq {\n    fn zero() -> Sq { Sq { n: 0 } }\n}\nimpl Empty for Sq {\n    fn zero() -> Sq { Sq { n: 1 } }\n}\nfn main() {\n    let a = Sq.zero();\n    print(a.n);\n}\n", "is a method of both", "write `<Sq as Empty>.zero()`");
+    assert!(t.contains("let a = <Sq as Empty>.zero();"), "{t}");
+    // The missing constant's fix leaves it without its value (ID33): klc
+    // then asks for it.
+    let mut h = Harness::new(Target::X86_64Linux);
+    let text = "trait B {\n    let MIN: Self;\n}\nimpl B for u8 {\n}\nfn main() {}\n";
+    h.open(FIX_MAIN, text);
+    let d = h.diagnostics(FIX_MAIN).into_iter().find(|d| d.get("message").str().is_some_and(|m| m.contains("missing the constant"))).unwrap();
+    let params = obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()]))]))]);
+    let a = h.request("textDocument/codeAction", params).unwrap().to_string();
+    assert!(a.contains(r#""newText":"    let MIN: u8;\n""#), "{a}");
+    // `impl Into` turned round (the body's method stays for the author).
+    let text = "struct W { x: i64 }\nimpl Into<W> for i16 {\n    fn into(self: Self) -> W { W { x: self as i64 } }\n}\nfn main() {}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    let d = h.diagnostics(FIX_MAIN).into_iter().find(|d| d.get("message").str().is_some_and(|m| m.contains("`Into` isn't implemented"))).unwrap();
+    let params = obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()]))]))]);
+    let a = h.request("textDocument/codeAction", params).unwrap().to_string();
+    assert!(a.contains(r#""title":"write `impl From<i16> for W`""#) && a.contains(r#""newText":"From<i16> for W""#), "{a}");
+}

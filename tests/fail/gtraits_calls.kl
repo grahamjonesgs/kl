@@ -107,6 +107,34 @@ impl From<u8> for Fx {
     }
 }
 
+// Two traits' associated functions of one name: the qualified form for each
+// (the tools review's T11).
+trait Zero {
+    fn zero() -> Self;
+}
+
+trait Empty {
+    fn zero() -> Self;
+}
+
+struct Sq { n: i64 }
+
+impl Zero for Sq {
+    fn zero() -> Sq {
+        Sq { n: 0 }
+    }
+}
+
+impl Empty for Sq {
+    fn zero() -> Sq {
+        Sq { n: 1 }
+    }
+}
+
+fn pick() {
+    let a = Sq.zero();
+}
+
 // error: gtraits_calls.kl:76:5: error: `I.Item` isn't known to be `u8`, which `bytes` needs (`Item = u8`)
 // error: gtraits_calls.kl:79:33: error: `I` has no associated type `Itme`
 // error: gtraits_calls.kl:85:17: error: `Fx` isn't `Conv<i64>`, which `Conv.conv` needs of `Self`
@@ -116,3 +144,5 @@ impl From<u8> for Fx {
 // error: gtraits_calls.kl:91:13: error: `name` is a method of both `Named` and `Titled` for a `Fx`: say which
 // error: gtraits_calls.kl:92:13: error: can't tell which `impl Conv<_> for Fx` this is: `Fx` has it for `i16` and `u8`, and the literal `300` could be either
 // error: gtraits_calls.kl:93:13: error: can't tell which `impl From<_> for Fx` this is: `Fx` has it for `i16` and `u8`, and the literal `300` could be either
+// error: gtraits_calls.kl:135:16: error: `zero` is a method of both `Zero` and `Empty` for a `Sq`: say which
+// error: help: write `<Sq as Zero>.zero()` or `<Sq as Empty>.zero()`

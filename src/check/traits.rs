@@ -259,8 +259,14 @@ impl FnChecker<'_> {
                     let shown = self.show(&st).to_string();
                     let mut d = Diag::error(name.span, format!("{} has no method `{}` here", crate::names::a_code(&shown), name.name));
                     let here = self.g.mods.at(name.span.lo);
-                    if td.public && td.module != 0 && td.module != here {
-                        let mname = self.g.mods.list[td.module].name.clone();
+                    // (A library loaded under its internal identity, `$ops`,
+                    // is `use ops;`, milestone I: unless the program's own
+                    // module `ops` hides it, plan §28.3.9.)
+                    let mname = self.g.mods.list[td.module].name.trim_start_matches('$').to_string();
+                    let hidden = self.g.mods.list[td.module].name.starts_with('$') && self.g.mods.list.iter().skip(1).any(|m| m.name == mname && !m.builtin);
+                    if hidden {
+                        d = d.note(None, format!("the trait `{tname}` has it, but this program's own module `{mname}` hides klc's library `{mname}`, so the trait can't be named here"));
+                    } else if td.public && td.module != 0 && td.module != here {
                         let at = Span { lo: self.g.mods.list[here].base, hi: self.g.mods.list[here].base };
                         d = d
                             .note(None, format!("the trait `{tname}` has it, and a trait's methods are found only where the trait is seen"))
@@ -297,6 +303,20 @@ impl FnChecker<'_> {
                     let text = if inner.is_empty() { format!("{n}.{}(&{r})", name.name) } else { format!("{n}.{}(&{r}, {inner})", name.name) };
                     forms.push(format!("`{text}`"));
                     d = d.fix(format!("write `{text}`"), vec![(Span { lo: recv.unwrap().lo, hi: span.hi }, text)]);
+                }
+                d = d.help(format!("write {}", forms.join(" or ")));
+            }
+            // `Sq.zero()`, `T.zero()` (an associated function, called or
+            // not): the qualified form `<Sq as Zero>.zero()` (milestone I;
+            // the tools review's T11), one fix per trait.
+            (None, Some(a)) if a.is_empty() || (a.starts_with('(') && a.ends_with(')')) => {
+                let ty_span = Span { lo: span.lo, hi: name.span.lo.saturating_sub(1) };
+                let ty_text = self.g.text_of(ty_span).filter(|t| !t.is_empty() && !t.contains(['(', '{', ';'])).unwrap_or_else(|| shown.clone());
+                let mut forms = Vec::new();
+                for n in &names {
+                    let text = format!("<{ty_text} as {n}>.{}{a}", name.name);
+                    forms.push(format!("`{text}`"));
+                    d = d.fix(format!("write `{text}`"), vec![(span, text)]);
                 }
                 d = d.help(format!("write {}", forms.join(" or ")));
             }
@@ -1509,7 +1529,7 @@ impl FnChecker<'_> {
                 if quiet.has_errors() || r.contains_error() {
                     return None;
                 }
-                crate::ide::use_(n.span, crate::ide::Def::Builtin("associated type"));
+                // (`project_named` told the editor.)
                 Some(r)
             }
             _ => None,
@@ -1586,7 +1606,10 @@ impl FnChecker<'_> {
         let ty = crate::types::subst(&c.ty, &map, self.g.defs());
         // For the editor: the `impl`'s constant where the type is known,
         // else the trait's.
-        let _ = name_span;
+        if crate::ide::on() {
+            let imp = if matches!(st, Type::Param(_)) { None } else { crate::gtraits::impl_for_inst(st, inst, &self.g.defs()).map(|(i, _)| i) };
+            crate::ide::assoc(name_span, crate::ide::Def::AssocConst(inst.trait_, k), imp, &ty);
+        }
         let mut targs = vec![st.clone()];
         targs.extend(inst.args.iter().cloned());
         hir::Expr { kind: H::AssocConst(inst.trait_, targs, k), ty, span }
@@ -1791,12 +1814,13 @@ impl FnChecker<'_> {
     /// `Type` (milestone I, plan §28.2, ID3): the constant, as its key
     /// (`Type::NAME`) names it; None when it isn't one.
     pub(super) fn inherent_const(&mut self, base: &ast::Expr, field: &ast::Ident, expected: Option<&Type>, span: Span) -> Option<hir::Expr> {
-        let tkey = match self.lookup_type_name(base)? {
-            (true, id) => self.g.enums[id].name.clone(),
-            (false, id) => self.g.structs[id].name.clone(),
-        };
+        let (is_enum, tid) = self.lookup_type_name(base)?;
+        let tkey = if is_enum { self.g.enums[tid].name.clone() } else { self.g.structs[tid].name.clone() };
         let key = format!("{tkey}::{}", field.name);
         let &k = self.g.global_ids.get(&key)?;
+        // The type's name is a use of it (the tools review's T10: renaming
+        // the type renames `V` in `V.ZERO`).
+        crate::ide::use_(base.span, if is_enum { crate::ide::Def::Enum(tid) } else { crate::ide::Def::Struct(tid) });
         let sig = &self.g.globals[k];
         // Another module's private constant.
         if !sig.decl.public && self.g.mods.at(sig.span.lo) != self.g.mods.at(span.lo) {

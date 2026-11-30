@@ -1,0 +1,6 @@
+//! The program's own `ops`, which hides klc's library `ops` (milestone I,
+//! plan §28.3.9).
+
+pub trait Add {
+    fn add(self: Self, o: Self) -> Self;
+}

@@ -106,6 +106,9 @@ fn offers(a: &Analysis, d: &crate::diag::Diag) -> Vec<Offer> {
         && a.module.mods.used(k, &m).is_none()
         && !names_something(a, k, &m)
         && module_exists(dir_of(k).as_deref(), &m)
+        // Milestone I (plan §28.3.9): `use ops;` only where it reaches klc's
+        // library, not the program's own `ops.kl` hiding it.
+        && !(matches!(m.as_str(), "ops" | "num") && dir_of(k).is_some_and(|d| d.join(format!("{m}.kl")).is_file()))
         && let Some(ins) = use_insertion(a, k, &m)
     {
         out.push(Offer { title: format!("add `use {m};`"), edits: vec![ins] });
