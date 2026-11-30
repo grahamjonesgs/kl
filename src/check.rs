@@ -5794,6 +5794,13 @@ impl FnChecker<'_> {
                 let note = match tr {
                     Some(_) if matches!(t, Type::Str | Type::Slice(..)) => format!("a trait's method can't be called on {}, a view: its `self` would be a view of a view", crate::names::a_code(&self.show(t).to_string())),
                     Some(tr) => format!("`{}` is a method of the trait `{}`, which {} doesn't implement", field.name, self.g.trait_name(tr), crate::names::a_code(&self.show(t).to_string())),
+                    // (`into_iter` is `[dyn]T`'s and `box []T`'s since
+                    // milestone I-b: the core review's NIT 3.)
+                    None if field.name == "into_iter" => format!(
+                        "`into_iter()` is a `[dyn]T`'s and a `box []T`'s (it takes the array and gives its elements); {} has none{}",
+                        crate::names::a_code(&self.show(t).to_string()),
+                        if matches!(t, Type::String | Type::Str) { ": loop over its bytes, `for b in s`" } else { ": loop over it, `for x in xs`" }
+                    ),
                     None => "methods are only on structs and enums (declared in `impl Type { ... }`); built-in types have none".to_string(),
                 };
                 self.diags.push(Diag::error(field.span, msg).note(None, note));
