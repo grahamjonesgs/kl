@@ -16050,7 +16050,7 @@ IF14/IF15 programs unchanged (205 and 106). `cargo test` release 6516 passed, 0 
 
 **The fifth verification's findings** (2026-11-30, ~/.cache/kl-gtraits-
 review/built/core-verify5.md, at 9ab79a8: 0 BLOCKER, 2 MAJOR, 3 MINOR, 1
-NIT; all fixed or recorded in Ia-f30 to Ia-f33).
+NIT; all fixed or recorded in Ia-f30 to Ia-f35).
 
 - **MAJOR 1 and MAJOR 2** (Ia-f30 ca024c0): IF20's static D11 for
   automatic drops refused main programs: through a provided body's `Self`
@@ -16089,8 +16089,12 @@ NIT; all fixed or recorded in Ia-f30 to Ia-f33).
 - **MINOR 3** (Ia-f32 2f4817a): projection parameters are looked up in a
   map (`Traits::proj_index`), and a call's bounds check visits only its
   own (`Globals::proj_roots`): indep_8000 0.11 s (was 2.9 s),
-  long_16000_0 0.66 s (was 28 s), long_16000_1 0.72 s. The suite builds
-  8000 such functions within 30 s (debug too).
+  long_16000_0 0.66 s (was 28 s), long_16000_1 0.72 s. The suite's new
+  timing test (8000 such functions calling a method on their parameter,
+  built within 30 s in a debug build too) found one more quadratic scan,
+  `x.into()`'s search for `From<T>` bounds (Ia-f4), now indexed too
+  (Ia-f34 23bd83c, `Globals::bound_args`): 0.21 s release, 0.88 s debug (from
+  3.9 s and 14 s).
 - **NIT 1** (recorded): U's depth backstop stays fatal in recursion that
   may grow, so a program main refuses in several such places may get one
   error where main gave several; invariant 1 lists the kind.
@@ -16118,5 +16122,5 @@ same 7 programs differ. The governing-rule check: 949 programs, 5,763
 builds, 5,694 identical, 0 refused by I that main accepts, 0 IR
 differences, the same 15 programs' diagnostics; the 2108 generated
 programs: main accepts 217, I all with main's IR; the IF14/IF15 programs
-unchanged (205 and 106). `cargo test` release RELCOUNT, debug DBGCOUNT;
+unchanged (205 and 106). `cargo test` release 6562 passed, 0 failed, and 134 unit tests; debug the same;
 editors/vscode-test 62 + 13 + 53.
