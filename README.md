@@ -2899,6 +2899,16 @@ fn main() {
   only; examples/fixed_vs_f64.kl renders one Mandelbrot picture with both.
 - **Tools**: the language server, `klc doc`, `klc fmt` and the debugger
   (`b ops.Add<V2<i64>,V2<i64>>.add`) know the new forms; Vim and VS Code 0.9.0.
+  The review's fixes (plan §28.19, VS Code 0.9.1): hover, go to
+  definition, references and rename of associated types and constants;
+  hover and definition of what an operator, `+=`, `g[i] = v`, a converting
+  `?` and `x.into()` run; completion of inherent and associated constants,
+  projections' types, `<T as ` and `where`; signature help with the
+  trait's arguments; the missing-items, `impl Into`, `AddAssign` and
+  qualified-form fixes; `klc doc`'s `ops` and `num` pages, every `impl` on
+  a type's page with its associated values, inherent constants with their
+  type and the built-in conversions' table; a program's own `ops.kl` named
+  in the errors that need klc's.
 - **Tests**: tests/run/gtraits_*.kl, fixed_basic.kl; tests/fail/gtraits_*;
   the guide's chapters 10 to 12.
 

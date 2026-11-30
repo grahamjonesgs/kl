@@ -15424,3 +15424,249 @@ in 2 of 768 cells (the design expected 0; the example's output records
   predicates against `binary` for every built-in pair are covered by the
   run/fail tests (gtraits_decl's overlap cases, gtraits_convert_pairs'
   every pair against Rust) rather than written as unit tests.
+
+### 28.19 The review's fixes: tools and docs
+
+The tools-and-docs review of I-a as built (~/.cache/kl-gtraits-review/built/tools.md:
+0 BLOCKER, 1 MAJOR, 12 MINOR, 9 NIT; its repros under
+~/.cache/kl-gtraits-review/built/tools/progs/) and the core review's NIT 2
+(`?`'s messages, given to this branch), fixed on branch `gtraits-tools`
+(from `gtraits` at c744878; steps It1–It4) while the core findings were
+fixed on `gtraits`. No program's IR changes: tests/ir.sums is untouched and
+its check passes; every change is to the tools, the docs, or a diagnostic of
+a program klc refuses (invariant 1 (b)).
+
+**What was fixed.**
+
+- **T1 (MAJOR), T8: `klc doc`.** lib/ops.kl and lib/num.kl (`$ops`, `$num`)
+  get pages by W's rule for `$cmp`: when a module of the program (or one of
+  klc's, `fixed`) writes `use ops;`; `klc doc --lib` writes all 14. A
+  type's "Trait implementations" lists every `impl` for it, whatever its
+  trait (the `ops` traits, the prelude's conversions), linked to the
+  trait's page where there is one, and each `impl` of the orphan rule's case
+  (c) also under each documented type among the trait's arguments (`impl
+  ops.Mul<Fixed> for i32` under `Fixed`, `impl From<E> for F` under `E`);
+  an `impl`'s associated values follow its header (`impl TryFrom<i32> for
+  Fixed { type Error = num.TryFromIntError; }`), and its `where` clause.
+  A trait's page lists the `impl`s of every module. Inherent constants
+  (IB2's `Type::NAME`) are listed with their type's functions, first, under
+  "Constants, methods and associated functions" (`pub let ONE: Fixed =
+  Fixed { bits: 65536 };`, anchor `const.Fixed.ONE`), never as top-level
+  constants. Signatures show their `where` clause as rustfmt lays it out.
+  The built-ins page's `From` gains the table of the built-in conversions
+  (from, into), checked against the checker's rule (`gtraits::lossless`) by
+  the unit test `gtraits_conversions_table`, W's `bound_docs_examples`'s
+  way. Tests: doc `gtraits_pages` (extended).
+- **T2 and the core review's NIT 2: `?` with `From`.** check/option.rs:
+  the note is "`?` converts an error only with `From`, and there is no
+  `From<E> for F`" (main's note stays only in a `KLC_NO_I_LIBS=1` build,
+  which has no `From`), and the help adds "or implement `From<E> for F`"
+  only where the program could write that `impl`: `E` or `F` a struct or
+  enum of one of its modules (the orphan rule), `F` no view (IB11). Guide
+  chapter 9 (the text, the `text error` block, "Not yet"), chapter 21 (the
+  `Option`/`Result` rules and Known limitations), README's `e?` and the
+  built-ins page's `Result` say `?` converts with `From`. Tests:
+  fail/gtraits_convert_fail (the note, the help, and none for `i64` into
+  `u8`).
+- **T3**: the lldb names of a library trait's methods have the module in
+  front (`b ops.Add<V2<i64>,V2<i64>>.add`; a program's own module's trait
+  `geo.Scale<geo.Pt,i64>.scale`, checked; the main file's and the
+  prelude's bare): guide chapter 22, README, §28.10.
+- **T4, T5: hover and definition on the calls an operation makes.**
+  `g[i] = v` records `index_mut` where the checker upgrades the place
+  (`ide::reuse` replaces the `index` recorded first); `b += c` records
+  `add_assign` on the `+=` (it was on the place); a converting `?` records
+  the `from` it calls on the `?`; `x.into()` keeps `Into.into`'s hover and
+  adds "converts with `from` of `impl From<i16> for V`", and go to
+  definition opens that `from` (lsp_traits.rs `conversion_at`, from the
+  recorded type arguments: no checker change).
+- **Associated items in the language server** (§28.10, §28.18's "not
+  done"): `ide::Def::AssocType` and `Def::AssocConst`, recorded at the
+  trait's `type`/`let`, an `impl`'s, every projection (`T.Item`,
+  `Self.Item`, `<T as Tr>.Item`, `Fib.Item`), every binding (`Output = T`)
+  and every use of a constant (`T.MIN`, `<u8 as Bounded>.MIN`), each with
+  the `impl` that gives it there and its type there (`Index::assoc`).
+  Hover shows the trait's declaration, its doc comment, what it is there
+  (`MIN: u8`, `Output = T`) and the `impl` giving it; go to definition
+  opens the `impl`'s line where the type is known, else the trait's;
+  references and rename cover all of them.
+- **T6**: the "implement the missing method" fix (names/traits.rs) and the
+  `impl`'s missing-items completion write the method with the trait's
+  arguments, the defaults filled in, for its parameters and `Self.Output`
+  normalized where the `impl` gives it (`fn mul(self: Self, rhs: i64) ->
+  V`), left `Self.Output` where it doesn't yet (`names::impl_method_types`).
+  The completion also offers the missing `type Output = ` and `let MIN: u8
+  = ` lines; a missing constant's error gains the fix `let MIN: u8;`.
+  (decl_in also stopped writing a generic trait's parameters as the
+  method's own: `fn mul<Rhs>(...)`.)
+- **T7, T21**: hover, signature help and the outline print bounds with their
+  arguments and bindings (`fn dot<T: ops.Add<Output = T> + ops.Mul<Output =
+  T> + Copy>`, `fn mk<U: Conv<i16>>`), the outline as written (`ops.Add`,
+  not `$ops.Add`), with a trait's and an `impl`'s associated types and
+  constants as children; hover on a trait's parameter shows its default
+  (`Rhs = Self`); "answered here by `impl From<i16> for V`" and the other
+  `impl` words give the trait's arguments (defaults left out).
+- **T8 (hover), T9**: hover on `Fixed.ONE` says "inherent constant of
+  `fixed.Fixed`" with `let ONE: fixed.Fixed`; the outline and workspace
+  symbols name it `V.ZERO`; completion after `Type.` offers its inherent
+  constants and the functions and constants of every trait the file can
+  name that the type implements (`from`, `try_from`; the operators' methods
+  with `use ops;`), and no longer lists `V::ZERO` among the names in scope.
+- **T10**: `V` in `V.ZERO` is a use of `V` (rename of a type with inherent
+  constants works); a trait named in a bound resolved through
+  `resolve_bound` (a `where` predicate, a qualified type `<T as Bounded>`)
+  is recorded as a use of it.
+- **T11**: the fixes §28.18 listed and the review found missing: `impl
+  Into<W> for i16` → `impl From<i16> for W` (the fix was built but never
+  offered: the declarations are resolved before klc has the source texts,
+  so it now falls back to the types as shown); `ops.AddAssign` from `ops.Add`
+  (built, now tested); the qualified form for an ambiguous associated
+  function, one fix per trait (`Sq.zero()` → `<Sq as Zero>.zero()`, guide
+  chapter 11's promise). Tests: fail/gtraits_calls, lsp_tests
+  `gtraits_review_quick_fixes`.
+- **T12**: guide chapter 13's table and hiding rule, chapter 21's list and
+  the guide README name `ops`, `num` and `fixed`.
+- **T13, and §28.3.9's error** (XD6's way): with a program's own `ops.kl`
+  (or `num.kl`), naming an item klc's library has and the program's module
+  doesn't (`impl ops.Sub for V`) keeps main's "module `ops` has no item
+  `Sub`" with a note that the program's own module hides klc's library and
+  a help to rename it; the operator errors' help says the trait it would
+  need is hidden instead of suggesting to implement it; the "add `use
+  ops;`" fix isn't offered where a local `ops.kl` would take it; the
+  unseen-trait note names `use ops;`, never `use $ops;`. Test:
+  fail/gtraits_own_ops.
+- **T15**: `KLC_NO_I_LIBS=1` also leaves the prelude's four conversion traits
+  out (cut at their first doc line; lib/prelude.kl unchanged), so "without"
+  is main's front end, and `u8.try_from(300)` is an ordinary error, no ICE.
+  tests/board-native.sh's note times a whole `klc build hello.kl` and its
+  `--emit-ll`, with and without, best of `N` (10).
+- **T16**: chapter 12 is "Operators and conversions" (and so in the guide's
+  README); chapter 10's "Not yet" and chapter 21's Generics and Known
+  limitations name generic constants again.
+- **T17**: the ambiguous-literal error names only the candidates a literal
+  can be (number types: not the identity `From<Fx> for Fx`), "either" of
+  two, "any of them" of more.
+- **T18**: fmt.rs (chapter 22), fail/autodrop_escape.kl (chapter 16).
+- **T19**: `where` is coloured (Vim, VS Code, klc doc's markdown.rs, the
+  guide's build-guide-html.py) before a predicate (`where T:`, `where
+  Self.Item:`, `where V<T>:`) or at a line's end, after anything; never
+  before `as`/`in` or an operator (`where += 1`, `where[0]`); `type` in klc
+  doc's colouring as in the guide's. Tests: test-pure.js, doc_tests
+  `gtraits_where_and_type_words`. Extension 0.9.1.
+- **T20**: a `where` clause broken anywhere takes rustfmt's whole layout
+  (`where` alone, a predicate to a line, the `{` alone); one written on one
+  line stays (IB3); a block comment before a type list's `>` has no space
+  after it. fmt_tests `generic_traits`.
+- **T22**: the dead code is gone (`number_or_bool`, `is_view_kind`); the
+  parser reads `ConstDecl::public`, klc doc `AssocTypeDecl::span`: no
+  warnings in debug or release builds.
+- **Signature help** (§28.10) substitutes `Self` and the trait's arguments
+  the checker recorded at the call, and a generic `impl`'s parameters from
+  the receiver's type (`fn V2<T>.add(self: Self, o: V2<i64>) -> V2<i64>`).
+- **Completion** (§28.10): after `T.` in a type, the bounds' associated
+  types; in an expression, their constants beside the functions; `Self.`
+  in a trait likewise; after `<T as ` and in bounds, the traits the file
+  sees (the prelude's conversions, `ops.Add` with `use ops;`); after
+  `where`, the item's type parameters.
+
+**T14, the governing rule's figures.** §28.18's figures (949 programs, the
+guide's "237 extracted programs", 16 programs with changed diagnostics)
+aren't reproducible: the review's run of the same check (main's klc
+against I-a's over main's tests/run, tests/hw, examples, tests/fail,
+tests/debug, tests/klctest, tests/checked and the guide as the suite
+extracts it, 279 programs; each program's `// targets:`; -O0 with none,
+`-g`, `--checked`, `-g --checked`) gave 992 programs, 10,376 builds, 0 IR
+differences, 0 newly refused or accepted, diagnostics differing for 7
+programs (84 builds), all of invariant 1's kinds; at -O2 (none, `-g`) 5,188
+builds, 0 IR differences. Those are the figures to keep. This branch's
+changes add diagnostics' notes, helps and fixes for refused programs only
+(fail/option_try's kind: `?` into a differing error) and change no IR.
+
+**The libraries' cost (T15), here.** On the PC (24 cores, shared with other
+builds while measured, so noisy), release klc, `hello.kl`: `--emit-ll` best
+of 60 9.07 ms with and 7.29 ms without (`KLC_NO_I_LIBS=1`, now main's front
+end); a whole `klc build` best of 20, 600 ms with and 641 ms without (the
+difference is noise: the front end's ~2 ms is under 0.5% of the build).
+The review's quieter numbers (1.4–1.8 ms main, 2.1–2.2 ms I) put the
+libraries' cost at about 0.5 ms, some 0.15% of a ~320 ms build. The board's
+figures are the supervisor's (board-native.sh's `note`).
+
+**Decided here** (decided by Claude, for Graham to review):
+
+- **IT1.** `?`'s `From` help only where the program can write the `impl`:
+  `E` or `F` a struct or enum of one of the program's modules (the orphan
+  rule's local types), never for two built-in or library types; the note
+  says `?` converts only with `From` (a `KLC_NO_I_LIBS=1` build keeps
+  main's).
+- **IT2.** klc doc gives `ops` and `num` pages by W's `cmp` rule (a module
+  that writes `use ops;`, klc's `fixed` included), not to every program
+  (whose operators reach them without a `use`); a type's page lists every
+  `impl` for it and each rule-(c) `impl` naming it among the trait's
+  arguments, its associated values in braces after the header (rustdoc's
+  way); inherent constants first among the type's functions.
+- **IT3.** The conversions' table is part of `From`'s built-ins entry,
+  checked by a unit test against `gtraits::lossless`.
+- **IT4.** `?`, `+=` and a written index record the function they call as
+  a use of it (so a user `from`'s or `add_assign`'s references include
+  them, as W's operations do); `x.into()` stays `Into.into` in the hover,
+  with the `From` it runs named, and go to definition opens that `from`.
+- **IT5.** Renaming an associated item is refused for a library trait's
+  (W's rule), on a clash with another associated item, parameter or
+  method of its trait, and for a constant where an implementing type has
+  a variant or inherent constant of the new name (`T.NAME` must mean one
+  thing).
+- **IT6.** Completion after `Type.` offers what compiles there: the
+  functions and constants of the traits the file can name (`from` always,
+  `add` with `use ops;`), as `neg` already was with `use ops;` (T9's
+  question).
+- **IT7.** The missing-items fixes: methods with the trait's arguments
+  substituted, `Self.Output` normalized where the `impl` gives it; a
+  missing constant as `let MIN: u8;` (ID33: klc then asks its value); the
+  missing type's fix keeps I's `type Output = TYPE;`.
+- **IT8.** The qualified-form fix for an ambiguous associated function
+  writes the type as written (`<Sq as Zero>.zero()`), for a method on a
+  value W's `Zero.zero(&x)` stays.
+- **IT9.** §28.3.9's error is the module's "has no item" error with a note
+  and help (XD6's way), given when klc's library of that name has the item;
+  where the program's own `ops.Add` exists it is the program's trait (no
+  error), and the operator's help says klc's is hidden.
+- **IT10.** `KLC_NO_I_LIBS=1` cuts the prelude's conversion traits out by
+  their first doc line rather than splitting lib/prelude.kl (whose text, and
+  so `-g` line numbers, stay the same).
+- **IT11.** fmt's `where` layout: broken anywhere → the whole rustfmt
+  layout, but no trailing comma added (the formatter never adds a token:
+  its safety net compares tokens).
+- **IT12.** `where`'s colour: before `NAME` followed by `:`, `<` or `.` (a
+  predicate), or at a line's end; one rule for Vim, VS Code, klc doc and
+  the guide.
+
+**Not done, or done in part.**
+
+- I-b's parts of §28.10: hover on a `for`'s `in`, `Item = ` completion in
+  `Iterator<`.
+- The quick fixes adding a projection's bound as a `where` predicate and
+  moving a binding out of an `impl` header, and messages saying "the
+  prelude's `Iterator`" in a module whose item hides it: not built.
+- The fixes for an ambiguous projection (`<T as ops.Add>.Output`) are
+  attached only where the source text is known when the declaration is
+  resolved (a body's types; not a signature's), as T11's `impl Into` fix
+  was: not changed.
+- The outline's detail of a function shows its written generics, not its
+  `where` clause.
+- `klc fmt` keeps `let z: Option<u8>=None;` as `Option<u8>= None` (main
+  too: `>=` is one token, and the formatter never splits a token).
+- Signature help names a generic `impl`'s method `V2<T>.add` (its types
+  substituted, its name as declared).
+
+**Status.** It1 4481253 (T2 + core NIT 2, T3, T12, T16–T20, T22), It2
+34f2b3d (T1, T8's klc doc part), It3 04eb04c (the language server: T4–T11,
+T21, §28.10's hover, definition, completion, rename, signature help and
+fixes; T13; T15; the guide's chapter 22), It4 (this section, README).
+Tests: `cargo test` 6319 passed, 0 failed, and 142 unit tests (release and
+debug); editors/vscode-test 74 + 13 + 53. New: fail/gtraits_own_ops; in
+fail/gtraits_convert_fail, gtraits_calls, cases; lsp_tests
+`gtraits_review_hover_and_definition`, `_completion`, `_rename`,
+`_signature_help`, `_outline`, `_quick_fixes`; doc_tests
+`gtraits_conversions_table`, `gtraits_where_and_type_words`,
+`gtraits_pages` extended; fmt_tests `generic_traits` extended;
+test-pure.js's `where` cases. tests/ir.sums unchanged.
