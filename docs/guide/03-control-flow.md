@@ -398,9 +398,10 @@ true false true
 - A range is plain data, copied as an integer is: `for i in r` leaves `r`
   as it was. (A Rust range is an iterator that the loop uses up; a Kl range
   is an iterator too, chapter 12, but the loop runs over a copy of it.)
-- `.rev()` makes no value: `let s = r.rev();` is an error, and the loop is
-  written where the range is used, `for i in r.rev()`. Elsewhere a range
-  has `Iterator`'s methods (chapter 12): `(1..=10).sum()`, `r.zip(...)`,
+- `.rev()` makes no value: `let s = r.rev();` is an error (Kl's iterators
+  only go forwards), and the loop is written where the range is used, `for
+  i in r.rev()`. Elsewhere a range has `Iterator`'s methods (chapter 12):
+  `let t: i64 = (1..=10).sum();`, `r.zip(...)`,
   `(0..100).step_by(7).take(3)`. Adapters that take a function (`map`,
   `filter`, `fold`) need closures, which Kl doesn't have: a loop does their
   work.

@@ -619,9 +619,9 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 - The built-in libraries: `board`, `display`, `cpu` (chapter 17), `uart`
   (chapter 18), `fmt`, `text` and `random` (chapter 13), `os` (chapter 14,
   Linux only), `c` (chapter 16), `atomic` (chapter 19), `cmp` (chapter 11),
-  `ops`, `num` and `fixed` (chapter 12). A program's own `cmp.kl`,
-  `atomic.kl`, `ops.kl`, `num.kl` or `fixed.kl` hides klc's library of
-  that name (chapter 13).
+  `ops`, `num`, `fixed` and `iter` (chapter 12). A program's own `cmp.kl`,
+  `atomic.kl`, `ops.kl`, `num.kl`, `fixed.kl` or `iter.kl` hides klc's
+  library of that name (chapter 13).
   A trait is `NAME.Trait` from another module; its `impl`s are in its module
   or its type's.
 
@@ -1378,7 +1378,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   view); an iterator gives values, `into_iter()` consumes a `[dyn]T` or
   `box []T`; an iterator is never `Copy`; a field named like one of
   `Iterator`'s methods (`count`) hides the method on that type (fields of a
-  struct come first, chapter 11). **No closures**: functions are plain values with
+  struct come first, chapter 11; the error says so: call
+  `Iterator.count(x)`). **No closures**: functions are plain values with
   no captured state, so `Option` and `Result` have no `map` or `and_then`.
 - **Drops** (chapters 6 and 11): `free` is shallow; a `Drop` is skipped on
   an all-zero value (Rust runs it: a live value that is all zero has its

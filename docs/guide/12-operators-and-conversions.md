@@ -567,8 +567,8 @@ The adapters are lib/iter.kl's structs (`iter.Enumerate<Fib>`,
 returns one; their `next` calls the one inside, and at `-O2` a chain of them
 compiles to a plain loop.
 
-**Ranges are iterators too**, with the same methods: `(1..=10).sum()`,
-`(0..5).zip(fib(100))`. A `for` over a range, `rev()` and `step_by(k)` at
+**Ranges are iterators too**, with the same methods: `let t: i64 =
+(1..=10).sum();`, `(0..5).zip(fib(100))`. A `for` over a range, `rev()` and `step_by(k)` at
 its top are still chapter 3's loop. A range stays plain data (copied, as an
 integer is), so a range given to `zip` is a copy and the variable keeps its
 value; `var r = 0..10; r.next();` advances `r` itself.

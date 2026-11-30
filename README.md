@@ -2267,11 +2267,12 @@ fn main() {
   `contains(x)`, `is_empty()`, `len()` (a u64 for every T; 2^64 values
   panic). `for` over a range value, with `.rev()` and `.step_by(k)` chains,
   is the loop over the same literal range (check/range_values.rs).
-- **No iterator values**: `.rev()` and `.step_by(k)` stay `for`'s (`let s
-  = r.rev();` is an error naming the form that works), and no other
-  adapters (closures or iterator values; `sum`, `count`, `min`, `max`,
-  `nth` left out: each is `len()`, an end, or a loop). No `a..`, `..b` or
-  `..` values. Not across C.
+- **No iterator values** (until I-b, which made ranges iterators:
+  `Iterator`'s methods work on them, milestone I below): `.rev()` and
+  `.step_by(k)` stay `for`'s (`let s = r.rev();` is an error naming the
+  form that works), and no other adapters (closures or iterator values;
+  `sum`, `count`, `min`, `max`, `nth` left out: each is `len()`, an end,
+  or a loop). No `a..`, `..b` or `..` values. Not across C.
 - Programs without range values keep their IR. Tests: tests/run/
   range_values, range_len_panic; tests/fail/range_value_errors,
   range_value_syntax, range_value_open, range_value_chain,
@@ -2908,7 +2909,7 @@ fn main() {
   `product`, `max`, `min` and the adapters `enumerate`, `zip`, `chain`,
   `take`, `skip`, `step_by`, `peekable` (none that take a function: no
   closures); `iter.Sum`/`iter.Product`, klc's for every number type and
-  lib/fixed.kl's for `Fixed`; ranges are iterators (`(1..=10).sum()`), and
+  lib/fixed.kl's for `Fixed`; ranges are iterators (`let t: i64 = (1..=10).sum();`), and
   `into_iter()` consumes a `[dyn]T` or `box []T`. An iterator is never
   `Copy`. Handlers check iterator calls per instance.
 - **Monomorphization ends**: polymorphic recursion the check sees is

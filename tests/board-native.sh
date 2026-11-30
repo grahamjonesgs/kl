@@ -346,38 +346,54 @@ if [ "$all" -eq 0 ]; then
 	st=$?
 	[ $st = 0 ] && echo "$out" | grep -qxF "$(cat libtest/doc.expected)" && ok "klc test --doc text.kl (its examples)" ||
 		{ bad "klc test --doc text.kl" "status $st"; echo "$out" | sed 's/^/  /'; }
-	# Milestone I's libraries' cost (plan §28.8, ID48): `klc build
-	# hello.kl` whole (front end, clang and the link: ID48's 2% is of
-	# that), best of 2, and its front end alone (`--emit-ll`), best of
-	# 5, with lib/ops.kl, lib/num.kl, lib/iter.kl (I-b) and the prelude's
+	# Milestone I's libraries' cost (plan §28.8, ID48; §28.22): the front
+	# end alone (`klc build hello.kl --emit-ll`), best of 12, with
+	# lib/ops.kl, lib/num.kl, lib/iter.kl (I-b) and the prelude's
 	# conversions and `Iterator`, and without them (KLC_NO_I_LIBS=1,
-	# hidden: main's front end for a
-	# program that doesn't use them); about a minute on the board.
-	# Reported, not checked; a failing build is reported as such, not
-	# timed.
+	# hidden: main's front end for a program that doesn't use them); and
+	# the whole build once (front end, clang and the link: ID48's 2% is of
+	# that); about a minute on the board. The clock is date's nanoseconds
+	# where it has them, else /proc/uptime's centiseconds (busybox's date
+	# has no %N; the I-a figure was taken so by hand). Reported, not
+	# checked; a failing build is reported as such, not timed.
+	case $(date +%N) in
+	*[!0-9]* | "") clock=uptime ;;
+	*) clock=date ;;
+	esac
+	now_ms() {
+		if [ "$clock" = date ]; then
+			echo $(($(date +%s%N) / 1000000))
+		else
+			read -r up _ < /proc/uptime
+			# (`12.07`: the centiseconds' leading zero isn't octal's.)
+			echo $((${up%.*} * 1000 + (1${up#*.} - 100) * 10))
+		fi
+	}
 	best() {
 		n=$1
 		shift
 		b=""
 		i=0
 		while [ $i -lt "$n" ]; do
-			s=$(date +%s%N)
+			s=$(now_ms)
 			"$@" > /dev/null 2>&1 || { echo "failed"; return; }
-			e=$(date +%s%N)
-			t=$(( (e - s) / 1000000 ))
+			e=$(now_ms)
+			t=$((e - s))
 			[ -z "$b" ] || [ "$t" -lt "$b" ] && b=$t
 			i=$((i + 1))
 		done
-		echo "$b ms"
+		echo "$b"
 	}
-	case $(date +%N) in
-	*[!0-9]* | "") echo "skip  milestone I's libraries' cost (no nanoseconds from date)" ;;
+	with=$(best 12 "$KLC" build hello.kl --emit-ll -o "$T/h.ll")
+	without=$(export KLC_NO_I_LIBS=1; best 12 "$KLC" build hello.kl --emit-ll -o "$T/h.ll")
+	whole=$(best 1 "$KLC" build hello.kl -o "$T/h")
+	case "$with $without $whole" in
+	*failed*) echo "note  milestone I's libraries: hello: a build failed (--emit-ll ${with} with, ${without} without; klc build ${whole})" ;;
 	*)
-		with=$(best 5 "$KLC" build hello.kl --emit-ll -o "$T/h.ll")
-		without=$(export KLC_NO_I_LIBS=1; best 5 "$KLC" build hello.kl --emit-ll -o "$T/h.ll")
-		whole_with=$(best 2 "$KLC" build hello.kl -o "$T/h")
-		whole_without=$(export KLC_NO_I_LIBS=1; best 2 "$KLC" build hello.kl -o "$T/h")
-		echo "note  milestone I's libraries: hello: klc build best of 2 ${whole_with} with, ${whole_without} without; --emit-ll best of 5 ${with} with, ${without} without (KLC_NO_I_LIBS=1)"
+		pm=$(((with - without) * 1000 / (whole > 0 ? whole : 1)))
+		sign=+
+		[ "$pm" -lt 0 ] && { sign=-; pm=$((-pm)); }
+		echo "note  milestone I's libraries: hello --emit-ll best of 12: ${with} ms with, ${without} ms without (KLC_NO_I_LIBS=1): $((with - without)) ms, ${sign}$((pm / 10)).$((pm % 10))% of the whole klc build (${whole} ms; clock: ${clock})"
 		;;
 	esac
 	# The IR, without clang.
