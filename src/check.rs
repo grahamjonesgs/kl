@@ -151,6 +151,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     private_in_public(&g, diags);
     crate::names::missing_methods(&g, diags);
     crate::names::into_fixes(&g, module, diags);
+    crate::names::impl_method_wheres(&g, diags);
     crate::names::impl_rules(&g, diags);
     let mut funcs = Vec::new();
     for item in &module.items {

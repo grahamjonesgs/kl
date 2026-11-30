@@ -1,0 +1,58 @@
+// Milestone I-b (the core review's MINOR 2): an `impl` overriding one of
+// `Iterator`'s provided methods with the trait's own `where`, written as
+// the trait writes it (`where Self.Item: Ord`) or through the `impl`'s
+// parameter (`where I.Item: Ord`), and with a `where` its bounds imply.
+// The output is Rust's for the same program.
+
+struct Loud<I> { i: I }
+
+impl<I: Iterator> Iterator for Loud<I> {
+    type Item = I.Item;
+    fn next(var self) -> Option<I.Item> {
+        self.i.next()
+    }
+    fn max(self: Self) -> Option<I.Item>
+    where
+        Self.Item: Ord,
+    {
+        print("max: ");
+        self.i.max()
+    }
+    fn min(self: Self) -> Option<I.Item>
+    where
+        I.Item: Ord,
+    {
+        print("min: ");
+        self.i.min()
+    }
+}
+
+struct Ps { n: i64 }
+
+impl Iterator for Ps {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.n >= 3 {
+            return None;
+        }
+        self.n += 1;
+        Some(self.n * 10)
+    }
+    fn max(self: Self) -> Option<i64>
+    where
+        Self.Item: Ord,
+    {
+        print("Ps max: ");
+        Some(99)
+    }
+}
+
+fn main() {
+    print(Loud { i: 0..4 }.max(), "\n");
+    print(Loud { i: 3..9 }.min(), "\n");
+    print(Ps { n: 0 }.max(), " ", Ps { n: 0 }.min(), "\n");
+}
+
+// out: max: Some(3)
+// out: min: Some(3)
+// out: Ps max: Some(99) Some(10)

@@ -1901,44 +1901,55 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
             }
         }
     }
-    // 4. `where` clauses.
+    // 4. `where` clauses: the `impl`s' first, then (5) the `impl`s'
+    //    associated types and constants, then the functions', so that a
+    //    method's `where` can name a projection of `Self` through its
+    //    `impl`'s value (`where Self.Item: Ord`, milestone I-b: the core
+    //    review's MINOR 2).
     for item in &module.items {
-        match item {
-            Item::Fn(f) => {
-                let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
-                if g.funcs[id].span != f.name.span {
-                    continue;
-                }
-                let scope = g.funcs[id].generics.clone();
-                let self_ty = g.impl_self(id);
-                let mut preds: Vec<&ast::WherePred> = f.wheres.iter().collect();
-                if let Some(md) = &f.method
-                    && md.trait_.is_none()
-                {
-                    preds.extend(md.wheres.iter());
-                }
-                let mut assumed = Vec::new();
-                // (The parameters it shares with its trait or `impl`: a
-                // bound on their projections is its own, milestone I-b.)
-                let shared = scope[..g.funcs[id].impl_generics].to_vec();
-                let mut local = Vec::new();
-                for w in preds {
-                    where_pred(g, w, &scope, self_ty.as_ref(), &mut assumed, Some((&shared, &mut local)), diags);
-                }
-                g.funcs[id].wheres = assumed;
-                g.funcs[id].local_bounds = local;
+        if let Item::Impl(i) = item {
+            let Some(&idx) = g.impl_ids.get(&i.id) else { continue };
+            let scope = g.traits.impls[idx].params.clone();
+            let self_ty = g.traits.impls[idx].ty.clone();
+            let mut assumed = Vec::new();
+            for w in &i.wheres {
+                where_pred(g, w, &scope, Some(&self_ty), &mut assumed, None, false, diags);
             }
-            Item::Impl(i) => {
-                let Some(&idx) = g.impl_ids.get(&i.id) else { continue };
-                let scope = g.traits.impls[idx].params.clone();
-                let self_ty = g.traits.impls[idx].ty.clone();
-                let mut assumed = Vec::new();
-                for w in &i.wheres {
-                    where_pred(g, w, &scope, Some(&self_ty), &mut assumed, None, diags);
-                }
-                g.traits.impls[idx].wheres = assumed;
+            g.traits.impls[idx].wheres = assumed;
+        }
+    }
+    // 5. The `impl`s' associated types and constants.
+    impl_assoc(g, module, diags);
+    // (Each function's predicates' spans: which of its `wheres` each
+    // wrote.)
+    let mut spans: Vec<(usize, std::ops::Range<usize>, Span)> = Vec::new();
+    for item in &module.items {
+        if let Item::Fn(f) = item {
+            let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
+            if g.funcs[id].span != f.name.span {
+                continue;
             }
-            _ => {}
+            let scope = g.funcs[id].generics.clone();
+            let self_ty = g.impl_self(id);
+            let mut preds: Vec<&ast::WherePred> = f.wheres.iter().collect();
+            if let Some(md) = &f.method
+                && md.trait_.is_none()
+            {
+                preds.extend(md.wheres.iter());
+            }
+            let mut assumed = Vec::new();
+            // (The parameters it shares with its trait or `impl`: a
+            // bound on their projections is its own, milestone I-b.)
+            let shared = scope[..g.funcs[id].impl_generics].to_vec();
+            let impl_method = matches!(g.funcs[id].trait_fn, Some(TraitFn::Impl(..)));
+            let mut local = Vec::new();
+            for w in preds {
+                let k = assumed.len();
+                where_pred(g, w, &scope, self_ty.as_ref(), &mut assumed, Some((&shared, &mut local)), impl_method, diags);
+                spans.push((id, k..assumed.len(), w.span));
+            }
+            g.funcs[id].wheres = assumed;
+            g.funcs[id].local_bounds = local;
         }
     }
     // The `impl`s' functions have their `impl`'s assumptions too.
@@ -1949,8 +1960,73 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
             g.funcs[f].wheres = w;
         }
     }
-    // 5. The `impl`s' associated types and constants.
-    impl_assoc(g, module, diags);
+    // An `impl`'s method may not require more than its trait's (Rust's
+    // E0276; the core review's MAJOR 2): checked with the source texts
+    // known, for the fix (check.rs, `impl_method_wheres`).
+    g.where_spans = spans;
+}
+
+/// An `impl`'s method whose `where` asks more than its trait's method's
+/// (Rust's E0276): refused, since a call is checked against the trait's
+/// method and would reach this one for types that don't meet it (the core
+/// review's MAJOR 2; klc panicked or ordered unordered values). A
+/// predicate is allowed when the trait's method has it (with `Self` the
+/// `impl`'s type) or when it holds already by the `impl`'s bounds.
+pub fn impl_method_wheres(g: &Globals, diags: &mut Diags) {
+    let d = g.defs();
+    for (fid, range, span) in &g.where_spans {
+        let Some(TraitFn::Impl(i, mi)) = g.funcs[*fid].trait_fn else { continue };
+        let im = &g.traits.impls[i];
+        if im.trait_.0 == usize::MAX || mi == usize::MAX || im.derived {
+            continue;
+        }
+        let td = &g.traits.defs[im.trait_.0];
+        let Some(tm) = td.methods.get(mi) else { continue };
+        let decl = &g.funcs[tm.func];
+        let f = &g.funcs[*fid];
+        let theirs = &decl.generics[decl.impl_generics.min(decl.generics.len())..];
+        let mine = &f.generics[f.impl_generics.min(f.generics.len())..];
+        let mut map: Vec<(ParamId, Type)> = vec![(td.self_param, im.ty.clone())];
+        map.extend(td.params.iter().copied().zip(im.trait_args.iter().cloned()));
+        map.extend(theirs.iter().zip(mine).map(|(a, b)| (*a, Type::Param(*b))));
+        let wanted: Vec<(Type, TraitInst)> = decl.wheres.iter().map(|(t, inst)| (crate::types::subst(t, &map, d), inst.subst(&map, d))).collect();
+        // (The `impl`'s own `where` comes first in the method's.)
+        let own = im.wheres.len();
+        for k in range.clone() {
+            let Some((ty, inst)) = f.wheres.get(own + k) else { continue };
+            if ty.contains_error() || wanted.iter().any(|(t, x)| t == ty && x == inst) || crate::gtraits::satisfies_inst(ty, inst, &d, false).is_ok() {
+                continue;
+            }
+            let tname = g.trait_name(im.trait_);
+            let mname = &tm.name;
+            let shown = g.show(ty).to_string();
+            let it = g.inst_text(inst, ty);
+            let mut dg = Diag::error(*span, format!("`{mname}` requires `{shown}: {it}`, which `{tname}.{mname}` doesn't"))
+                .note(Some(decl.span), "the trait's method is declared here")
+                .note(None, "a call is checked against the trait's method, so an `impl`'s method can't require more of its types than that (Rust's E0276)")
+                .help(format!("remove it from the `where`, or put `{shown}: {it}` on the `impl` (`impl<...> {tname} for ... where {shown}: {it}`), which then is for the types that have it"));
+            // The fix: the whole `where` when this is its one predicate,
+            // else the predicate and its comma.
+            let before = g.text_before(span.lo);
+            let after = g.text_of(Span { lo: span.hi, hi: span.hi + 64 }).or_else(|| g.text_of(Span { lo: span.hi, hi: span.hi + 1 })).unwrap_or_default();
+            let trimmed = before.trim_end();
+            let rest = after.trim_start();
+            let comma = rest.starts_with(',');
+            let after_comma = if comma { rest[1..].trim_start() } else { rest };
+            if let Some(w) = trimmed.strip_suffix("where").filter(|w| !w.ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+                && (after_comma.starts_with('{') || after_comma.starts_with(';'))
+            {
+                let lo = w.trim_end().len() as u32 + (span.lo - before.len() as u32);
+                let hi = span.hi + (after.len() - after_comma.len()) as u32;
+                let tail = if after_comma.starts_with('{') { " " } else { "" };
+                dg = dg.fix("remove the `where`", vec![(Span { lo, hi }, tail.to_string())]);
+            } else if comma {
+                let hi = span.hi + (after.len() - after_comma.len()) as u32;
+                dg = dg.fix("remove the predicate", vec![(Span { lo: span.lo, hi }, String::new())]);
+            }
+            diags.push(dg);
+        }
+    }
 }
 
 /// A `where` predicate (milestone I, plan §28.2): on a type parameter (or
@@ -1963,7 +2039,7 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
 /// its body alone (milestone I-b: `where Self.Item: Ord` on `max` doesn't
 /// make `next` need `Ord`).
 #[allow(clippy::type_complexity)]
-fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: Option<&Type>, assumed: &mut Vec<(Type, TraitInst)>, shared: Option<(&[ParamId], &mut Vec<(ParamId, TraitInst)>)>, diags: &mut Diags) {
+fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: Option<&Type>, assumed: &mut Vec<(Type, TraitInst)>, shared: Option<(&[ParamId], &mut Vec<(ParamId, TraitInst)>)>, impl_method: bool, diags: &mut Diags) {
     let sc = Scope { params: scope, self_ty, behind_ptr: false };
     let ty = g.resolve_in(&w.ty, sc, diags);
     if ty.contains_error() {
@@ -2007,6 +2083,18 @@ fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: O
             g.bound_param(p, insts, w.span, 0, diags);
         }
         _ if !crate::types::has_param(&ty, &d) && !insts.iter().any(|i| i.args.iter().chain(i.bindings.iter().map(|(_, t)| t)).any(|a| crate::types::has_param(a, &d))) => {
+            // In an `impl`'s method, the trait method's `where` written as
+            // the trait writes it (`where Self.Item: Ord` at a concrete
+            // `Self`): true, it asks nothing; false, an error (milestone
+            // I-b, the core review's MINOR 2; Rust's trivial bounds).
+            if impl_method {
+                for i in &insts {
+                    if crate::gtraits::satisfies_inst(&ty, i, &d, false).is_err() {
+                        diags.push(Diag::error(w.span, format!("`{}` isn't `{}`, which this `where` requires", g.show(&ty), g.inst_text(i, &ty))).note(None, "a bound on a type without parameters is true or false for every use: here it is false"));
+                    }
+                }
+                return;
+            }
             diags.push(
                 Diag::error(w.span, "a `where` bound must mention the item's type parameters")
                     .note(None, format!("`{}` holds none, so the bound would be true or false for every use", g.show(&ty))),

@@ -1904,3 +1904,20 @@ fn iter_hover_definition_completion() {
     let labels: Vec<String> = r.arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect();
     assert!(labels.iter().any(|l| l.starts_with("Item")), "inside `Iterator<`: {labels:?}");
 }
+
+/// An `impl`'s method requiring more than its trait's (the core review's
+/// MAJOR 2, Rust's E0276): the fix removes the `where`, or the predicate
+/// and its comma, and the program then compiles.
+#[test]
+fn iter_review_stricter_where_fix() {
+    let base = "trait Weigh { fn weight(self) -> i64; }\nstruct Wr<I> { i: I }\nimpl<I: Iterator> Iterator for Wr<I> {\n    type Item = I.Item;\n    fn next(var self) -> Option<I.Item> { self.i.next() }\n    fn count(self: Self) -> i64 WHERE {\n        var it = self.i;\n        var n = 0;\n        while let Some(x) = it.next() { n += 1; }\n        n\n    }\n}\nfn main() { print(Wr { i: 0..3 }.count(), \"\\n\"); }\n";
+    let t = fix1(&base.replace("WHERE", "where I.Item: Weigh"), "requires `I.Item: Weigh`", "remove the `where`");
+    assert!(t.contains("fn count(self: Self) -> i64 {\n"), "{t}");
+    let t = fix1(&base.replace("WHERE", "where I.Item: Weigh, I: Iterator"), "requires `I.Item: Weigh`", "remove the predicate");
+    assert!(t.contains("-> i64 where I: Iterator {"), "{t}");
+    for t in [fix1(&base.replace("WHERE", "where I.Item: Weigh"), "requires `I.Item: Weigh`", "remove the `where`")] {
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(FIX_MAIN, &t);
+        assert!(h.diagnostics(FIX_MAIN).is_empty(), "{t}");
+    }
+}
