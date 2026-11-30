@@ -168,9 +168,15 @@ one target and wrong for another.
   Option<u64>`, the trait's for a type parameter; over a range or an array
   `in` is the loop's own), and go to definition opens it. Inside
   `Iterator<` in a bound completion offers `Item = `, and inside any
-  trait's `<` the bindings of its associated types. Hover on `sum`,
+  trait's `<` the bindings of its associated types not written yet (after
+  `Item = `, the types and every other name). Hover on `sum`,
   `enumerate`, ... shows `Iterator`'s method, and on `into_iter()` what it
-  makes.
+  makes. A range completes `Iterator`'s methods after its own, and a
+  `[dyn]T` or `box []T` that `into_iter()` can take (not through a view or
+  as an element) completes `into_iter`. In a `for` header,
+  `for x in it.take(3).` completes and `it.take(` gets signature help. A
+  `for` over an owned array by value (`for s in words` with Strings) has
+  the quick fix `.into_iter()`.
 - **Modules**: the server reads a module from its open editor if it has one
   (unsaved changes included), else from the disk. A problem in a module
   shows in the module's editor when it is open, else on the `use` line that
@@ -530,7 +536,14 @@ program, so there is nothing to stop in. One clash of names is possible:
 the program's `Counter.bump` (a method) and a function `bump` of a module
 named `Counter` (used by another module) are both `Counter.bump` to the
 debugger; their symbols differ, so the program is right, but a breakpoint
-by that name stops in both. Rename one, or break by file and line.
+by that name stops in both. Rename one, or break by file and line. The
+same holds for a program's own trait named like the prelude's
+(`Iterator`) implemented for the same type as the prelude's in another
+module: both functions are `Iterator<counter.Counter>.next` to the
+debugger, so `b Iterator<counter.Counter>.next` stops in both. And for a
+program's own `iter.kl` beside klc's library of that name: its types and
+lib/iter.kl's are both shown as `iter.Enumerate<...>` and so on. (Their
+symbols and LLVM types are kept apart, so the program is right.)
 
 An instance of generic code is named with its type arguments, without
 spaces: `max<i64>`, `Stack<i64>.push`, `coll.Stack<geo.Point>.push` in a

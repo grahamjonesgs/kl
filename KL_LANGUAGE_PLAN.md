@@ -17123,10 +17123,10 @@ built-in type's "has no method" note (methods_calls, methods_reserved,
 traits_messages, traits_review_b_no_method, the guide's 13-modules 204),
 and owner_rules' added `.into_iter()` help. The programs that failed in
 clang (the review's p/clash, clash2, clash4, clash5 and a generic function
-at both `Take`s) build and run; tests/ir.sums is unchanged (its new
-programs, gtraits_iter_symbols/ and gtraits_iter_symbols_own/, aren't in
-it: "missing" is only noted, and the supervisor can record them with
-`KL_BLESS_IR=1` after the merge).
+at both `Take`s) build and run; tests/ir.sums: no recorded hash changes.
+Its new programs, gtraits_iter_symbols/ and gtraits_iter_symbols_own/,
+weren't recorded on this branch; they were recorded after the merge into
+`iter` (§28.21's last part, Ib-f8).
 
 **Status.** Ibt1 56db8ea (MAJOR 1), Ibt2 e6f0898 (MINOR 1, 2), Ibt3
 a794759 (MINOR 3, NIT 4, 6), Ibt4 93eba7d (NIT 1, 2, 3, 5), Ibt5 6e48192
@@ -17137,17 +17137,17 @@ change: still 0.10.0). New: run/gtraits_iter_symbols/,
 gtraits_iter_symbols_own/; fail/gtraits_iter_review_tools; lsp_tests
 `iter_review_tools_completion`, `iter_review_tools_bounds_shown`,
 `quick_fix_for_into_iter`; tests/doc's library pages check iter.html.
-tests/ir.sums: unchanged (no hash changes; the two new programs not
-recorded, above). OPEN_ITEMS §1f is the supervisor's to update.
+tests/ir.sums: no hash changes (the two new programs recorded after the
+merge, above). OPEN_ITEMS §1f is the supervisor's to update.
 
 **Not done, or doubtful.**
 
 - The board's figure itself: board-native.sh now takes it, the
   supervisor's run reports it (not run here: no board).
 - A struct instance's DWARF name is still the shown one, so a program's
-  own `iter.Take<..>` and lib/iter.kl's have one name in lldb (their
-  layouts and LLVM types are distinct; only the linkage names needed to
-  differ).
+  own `iter.Take<..>` and lib/iter.kl's have one name in lldb. (Their LLVM
+  types were not distinct either when the type was an argument of
+  another: the verification's MAJOR 1, fixed by Ibt7 below.)
 - Completion after `Item = ` lists everything the file sees, as I-a's
   did, not only types; a library struct's private fields still complete
   on its instances (`iter :: I` on an `iter.Take<..>`), as before I-b.
