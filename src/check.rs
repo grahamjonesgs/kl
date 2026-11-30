@@ -151,8 +151,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     crate::ide::top_level(&g);
     private_in_public(&g, diags);
     crate::names::missing_methods(&g, diags);
+    g.own_list = g.own_wheres();
     crate::names::into_fixes(&g, module, diags);
-    crate::names::impl_method_wheres(&g, diags);
+    crate::names::impl_method_wheres(&mut g, diags);
     crate::names::impl_rules(&g, diags);
     let mut funcs = Vec::new();
     for item in &module.items {
@@ -360,9 +361,22 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         })
         .collect();
     let drop_hidden: Vec<(u32, bool)> = (0..g.mods.list.len()).map(|m| (g.mods.list[m].base, g.mods.hides_prelude(m, "drop"))).collect();
-    let own_wheres = g.own_wheres();
+    let own_wheres = std::mem::take(&mut g.own_list);
     let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres };
     // Each exit numbered (milestone A), for the drops' plans.
+    // A type klc couldn't work out, with no error reported (an associated
+    // type nested deeper than klc follows them): an error here, never a
+    // panic in lowering (the second verification's MAJOR 3 and 4).
+    for f in &prog.funcs {
+        if let Some(at) = hir::first_error_type(f) {
+            diags.push(
+                Diag::error(at, format!("klc can't work out a type here, in `{}`", crate::names::shown_msg(&f.name)))
+                    .note(None, format!("klc follows a type parameter's associated types {} levels deep (`T.N.N...`), and this may be deeper; if it isn't, it is klc's bug", crate::names::MAX_PROJ_DEPTH + 1))
+                    .help("name the type a level up with a binding (`T: Nest<N = Z>`) or a type parameter of its own, so that fewer levels are followed"),
+            );
+            return None;
+        }
+    }
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
     crate::own::check(&prog, diags);
@@ -5778,6 +5792,11 @@ impl FnChecker<'_> {
                         let cands: Vec<&str> = if call { seen.iter().map(String::as_str).collect() } else { names.clone() };
                         let mut d = Diag::error(field.span, msg).note(None, note);
                         if call && let Some(n) = self.iterator_method_note(&b.ty, &field.name, field.span) {
+                            d = d.note(None, n);
+                        }
+                        // (Another method's own `where` on this type: the
+                        // second verification's MINOR 1.)
+                        if call && let Some(n) = self.own_where_note_ty(&b.ty) {
                             d = d.note(None, n);
                         }
                         self.diags.push(d.did_you_mean(&field.name, field.span, cands));

@@ -687,6 +687,9 @@ impl FnChecker<'_> {
             if let Some(n) = self.hidden_prelude_note(inst.trait_, span) {
                 d = d.note(None, n);
             }
+            if let Some(n) = self.own_where_note_ty(t) {
+                d = d.note(None, n);
+            }
             d = match &w {
                 Why::Bound(q, qb) => {
                     let (help, fix) = self.bound_fix(*q, *qb);
@@ -741,6 +744,9 @@ impl FnChecker<'_> {
             };
             d = d.note(Some(self.g.params[p].decl), "the bound is here");
             if let Some(n) = self.hidden_prelude_note(b, span) {
+                d = d.note(None, n);
+            }
+            if let Some(n) = self.own_where_note_ty(t) {
                 d = d.note(None, n);
             }
             d = match &w {
@@ -1341,6 +1347,12 @@ impl FnChecker<'_> {
     /// `types::own_where_note` for projection `p` (the verification's
     /// MAJOR 1).
     pub(super) fn own_where_note(&self, p: ParamId) -> Option<String> {
-        crate::types::own_where_note(p, &self.g.defs(), &self.g.own_wheres())
+        self.own_where_note_ty(&Type::Param(p))
+    }
+
+    /// The same for any type (`Bx<I.A>`: the second verification's MINOR
+    /// 1), from the list check.rs made once (NIT 1).
+    pub(super) fn own_where_note_ty(&self, t: &Type) -> Option<String> {
+        crate::types::own_where_note(t, &self.g.defs(), &self.g.own_list)
     }
 }

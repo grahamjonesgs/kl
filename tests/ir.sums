@@ -577,6 +577,15 @@ ca85b6e6b1fb704f x86_64-linux tests/run/gtraits_where_assoc.kl
 08dba5476cd085e6 x86_64-linux tests/run/gtraits_where_assume.kl
 282b7cec96d1e270 klausscpu-linux tests/run/gtraits_where_assume.kl
 be4f12d5bba019fc klausscpu-none tests/run/gtraits_where_assume.kl
+067a99089bb6619d x86_64-linux tests/run/gtraits_where_chain.kl
+03fd43df08462c43 klausscpu-linux tests/run/gtraits_where_chain.kl
+906ea48766ab9f19 klausscpu-none tests/run/gtraits_where_chain.kl
+fd623eb04e0b5303 x86_64-linux tests/run/gtraits_where_chain_assume.kl
+73e108b1ee1f6fd9 klausscpu-linux tests/run/gtraits_where_chain_assume.kl
+449d1a70dfc19ceb klausscpu-none tests/run/gtraits_where_chain_assume.kl
+cdcdd066cdede281 x86_64-linux tests/run/gtraits_where_deep.kl
+c1ffce33367469a3 klausscpu-linux tests/run/gtraits_where_deep.kl
+55a69674a29933a5 klausscpu-none tests/run/gtraits_where_deep.kl
 2b3c3bf1b0a73935 x86_64-linux tests/run/gtraits_where_implied.kl
 24882c14bc37653f klausscpu-linux tests/run/gtraits_where_implied.kl
 c7f999aa43569c71 klausscpu-none tests/run/gtraits_where_implied.kl

@@ -1,0 +1,19 @@
+// Milestone I-b (the second verification's MAJOR 4): associated types
+// nested deeper than klc follows them from a type parameter (16 levels)
+// are an error at the use, never a panic in lowering.
+
+trait Nest {
+    type N: Nest;
+    fn down(self: Self) -> Self.N;
+    fn v(self: Self) -> i64;
+}
+
+fn deep<T: Nest>(t: T) -> i64 {
+    t.down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().v()
+}
+
+fn main() {}
+
+// error: klc can't work out a type here, in `deep`
+// error: klc follows a type parameter's associated types 16 levels deep
+// error: name the type a level up with a binding (`T: Nest<N = Z>`)

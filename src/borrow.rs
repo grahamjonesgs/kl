@@ -3143,7 +3143,7 @@ impl<'a> Moves<'a> {
             let mut d = d.note(Some(pd.span), format!("`{n}` isn't `Copy`, so {} may own memory (a String, a `[dyn]` array), and using it moves it", crate::names::a_code(n)));
             // (Another method's own `where` on it: milestone I-b, the
             // verification's MAJOR 1.)
-            if let Some(note) = crate::types::own_where_note(p, &self.prog.defs(), &self.prog.own_wheres) {
+            if let Some(note) = crate::types::own_where_note(&Type::Param(p), &self.prog.defs(), &self.prog.own_wheres) {
                 d = d.note(None, note);
             }
             let d = d.help(if pd.bounds.has(crate::types::Bound::Clone) {

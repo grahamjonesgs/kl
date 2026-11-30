@@ -1,0 +1,42 @@
+// Milestone I-b (IB41, the second verification's MINOR 1): a sibling
+// relying on another method's own `where` on a type holding the `impl`'s
+// parameter (`where Bx<I.A>: Weigh`) is refused with a note naming whose
+// `where` it is (I-a let it compile, then panicked).
+
+trait Weigh {
+    fn weight(self: Self) -> i64;
+}
+
+struct Bx<Q> { x: Q }
+
+fn need<X: Weigh>(x: X) -> i64 {
+    x.weight()
+}
+
+trait Src {
+    type A;
+    fn get(self: Self) -> Self.A;
+}
+
+struct W<I> { i: I }
+
+impl<I: Src> W<I> {
+    fn go(self: Self) -> i64
+    where
+        Bx<I.A>: Weigh,
+    {
+        Bx { x: self.i.get() }.weight()
+    }
+    fn sib(self: Self) -> i64 {
+        Bx { x: self.i.get() }.weight()
+    }
+    fn sib2(self: Self) -> i64 {
+        need(Bx { x: self.i.get() })
+    }
+}
+
+fn main() {}
+
+// error: struct `Bx<I.A>` has no method `weight`
+// error: `W.go`'s `where Bx<I.A>: Weigh` is that method's own, as in Rust (Kl before I-b let every method rely on it): write the `where` on this method too, or, for every method, put it on the `impl` (`impl<...> ... where Bx<I.A>: ...`)
+// error: `Bx<I.A>` isn't `Weigh`, which `need` needs of `X`
