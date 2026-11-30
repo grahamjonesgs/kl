@@ -921,7 +921,7 @@ impl FnChecker<'_> {
             let mut ps = Vec::new();
             params_of(a, &d, &mut ps);
             for p in ps {
-                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false });
+                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, auto: false });
             }
         }
     }
@@ -1130,11 +1130,13 @@ pub(super) fn expansion(g: &Globals, diags: &mut Diags) -> Vec<Option<usize>> {
         false
     };
     let mut reported: Vec<Span> = Vec::new();
+    let mut seen: Vec<(ParamId, ParamId, &Type)> = Vec::new();
     for e in edges.iter() {
-        if !e.growing || e.undecided || reported.contains(&e.span) || !reaches(e.to, e.from) {
+        if !e.growing || e.undecided || reported.contains(&e.span) || (e.auto && seen.contains(&(e.from, e.to, &e.arg))) || !reaches(e.to, e.from) {
             continue;
         }
         reported.push(e.span);
+        seen.push((e.from, e.to, &e.arg));
         let q = &g.params[e.to].name;
         let arg = g.show(&e.arg);
         diags.push(
