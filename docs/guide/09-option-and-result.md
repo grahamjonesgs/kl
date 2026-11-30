@@ -209,7 +209,7 @@ or `Err(Fault.Low)` is an error; bind the value and `match` it inside.
 `Result<T, E>` is for an operation that either gives a `T` or fails with an
 `E`. The error type is anything: a C-like enum (which `print` shows by
 name), a tagged union with details, a str, a String. `text.parse_int`
-(chapter 12) returns a `Result<i64, text.ParseError>`.
+(chapter 13) returns a `Result<i64, text.ParseError>`.
 
 `e?` takes the value out of an `Ok`, or returns the `Err` from the function
 at once. It needs a function returning a `Result` with the same error type
@@ -331,7 +331,7 @@ true 80
 ```
 
 `main` itself may return `Result<(), E>`: an `Err` is printed and the
-program exits with status 1 (chapter 13).
+program exits with status 1 (chapter 14).
 
 ## What they own, and what they view
 
@@ -418,7 +418,7 @@ dropped.
 
 `wait change REG within T ms` without an `else` block gives an `Option`:
 `Some(new value)`, or `None` when the time passes without a change
-(chapter 18). In a let-else, put the wait in parentheses, since an `else`
+(chapter 19). In a let-else, put the wait in parentheses, since an `else`
 right after it is the wait's own:
 
 ```kl fragment
@@ -435,7 +435,7 @@ let Some(v) = (wait change Board.switches within 500 ms) else {
 - No `map`, `and_then` or `ok_or`: they take functions, which need closures.
   `match` and `if let` do it.
 - `?` converts no error type into another.
-- They can't cross to C (chapter 15): pass a value and a flag, or an error
+- They can't cross to C (chapter 16): pass a value and a flag, or an error
   code.
 - A top-level variable may start as `None` (or another variant without a
   value), not as `Some(x)`; it may not hold an `Option` of a view.

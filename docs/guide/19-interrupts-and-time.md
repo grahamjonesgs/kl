@@ -1,4 +1,4 @@
-# 18. Interrupts and time
+# 19. Interrupts and time
 
 Many hardware programs have two threads of control: the main program, and
 something that happens on its own, such as a timer tick. Kl has a few tools
@@ -224,6 +224,10 @@ errors, so you find out early:
   may not allocate or free). A generic `drop` of a `T` counts only for
   instances that own memory (`cmp.max` of two integers is fine in a
   handler, of two Strings it isn't).
+  An operator or conversion of klc's own traits (chapter 12) is checked for
+  the instance the handler uses: `a + b` on two `Fixed`s is fine in an
+  `every`, though another `impl ops.Add` of the program allocates, and one
+  that does is refused where the handler reaches it.
 - **No automatic drop that frees memory**: an owner is dropped where its
   scope ends (chapter 6), and that is `drop(x)` too, so a handler, or a
   function it calls, can't end a scope holding a value that owns heap
@@ -481,7 +485,7 @@ is an exception that cancels the reservation; step over the call instead.
 
 ## wait until on shared variables sleeps
 
-In chapter 16, `wait until` polled a register. When the condition reads only
+In chapter 17, `wait until` polled a register. When the condition reads only
 `shared` variables and locals (no registers, calls or pointers), only a
 handler can make it true, so the wait doesn't poll. It tests the condition with
 interrupts off. If it is false it sleeps until an interrupt is pending (the CPU's

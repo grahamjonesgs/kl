@@ -1,4 +1,4 @@
-# 14. Testing your code
+# 15. Testing your code
 
 Kl has three things for checking that code does what you meant:
 
@@ -327,7 +327,7 @@ there and run its klc.
 "Kl: Run tests" runs `klc test` on the active file, in the terminal panel,
 and each failing test goes to the Problems view at the panic's line (or
 the test's). A **Run test** link above each `test fn` runs that test
-alone. Chapter 21 has the details.
+alone. Chapter 22 has the details.
 
 ## What tests don't do (yet)
 

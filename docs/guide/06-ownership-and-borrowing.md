@@ -572,7 +572,7 @@ as its value (`{ let s = ...; s }`) is moved out, to live as long.
   `(*r).f = v`, `xs[i] = v` of a `[]raw T`) doesn't drop what was there,
   as Rust's `ptr::write`: the memory may be C's, recycled or not yet
   written, and hold no value at all. To drop an old value, take it out
-  first: `take(&*r);` drops it at the `;` (chapter 15); otherwise it
+  first: `take(&*r);` drops it at the `;` (chapter 16); otherwise it
   leaks, at any depth (`(*r).b.name = v`, through a box the memory holds,
   too). Through a view (`*p = v` with `p: *T`) the old value is dropped, as
   for any place, also for a view made from a raw pointer (`r as *T`, `&*r`,
@@ -583,7 +583,7 @@ as its value (`{ let s = ...; s }`) is moved out, to live as long.
   values.
 - **Anything alive when the program ends by a panic or `os.exit`**: Kl
   doesn't unwind, so nothing runs at a panic.
-- **An `os.File`**: it has no `Drop` yet, so `close` it (chapter 13).
+- **An `os.File`**: it has no `Drop` yet, so `close` it (chapter 14).
 
 ### Lists and trees
 
@@ -598,7 +598,7 @@ list goes before the node's `name`. So is a tree, with more than one box.
 Recursion makes one call for each level, so its depth is the tree's height
 (or such a list's length). That is a long chain only for a very unbalanced
 tree or a long list of that shape, but on bare metal, whose stack is small
-(chapter 17), it is worth knowing.
+(chapter 18), it is worth knowing.
 
 ## take, swap and clone
 
@@ -704,7 +704,7 @@ warning that it does nothing.
 **`defer stmt;`** runs `stmt` when the enclosing block is left, last
 deferred first. That includes `return`, `break` and `continue`. It is for
 what no drop does for you: printing, restoring a register, closing an
-`os.File` (chapter 13), and `defer free(x);` or `defer drop(x);` is fine
+`os.File` (chapter 14), and `defer free(x);` or `defer drop(x);` is fine
 too:
 
 ```kl
@@ -1247,7 +1247,7 @@ fn main() {
 ```
 
 An `unsafe` block that needs none of this gets a warning. Calling C is
-`unsafe` too, and raw pointers are how Kl holds memory C owns (chapter 15).
+`unsafe` too, and raw pointers are how Kl holds memory C owns (chapter 16).
 
 ### Raw pointers and `forget`
 
@@ -1308,7 +1308,7 @@ leak check: 0 allocations outstanding (1 allocated, 1 freed)
 ```
 
 The warning has two quick fixes in the editor ("insert `forget(buf);`" and
-"insert `drop(buf);`", chapter 21). It follows a raw pointer by how it is
+"insert `drop(buf);`", chapter 22). It follows a raw pointer by how it is
 made: from the owner, a view of it, a view variable given one (or a view a
 function returned of it), or a function that returns a raw pointer made so
 from its argument. A pointer passed around some other way (stored and read
@@ -1326,7 +1326,7 @@ copy of an owner read through a raw pointer, which doesn't own its memory,
 must be given to `forget`. And **memory C allocated must never become a Kl
 owner**: dropping it would give it to Kl's `free`, which doesn't know it (a
 checked build panics, "free of memory that was not allocated"). Keep it raw
-and give it back with `c.free` (chapter 15).
+and give it back with `c.free` (chapter 16).
 
 ### `unsafe fn`
 
@@ -1365,7 +1365,7 @@ error: calling the unsafe fn `peek` needs an `unsafe` block
 ```
 
 `pub unsafe fn` works in a module like any `pub fn`. Library `c`'s
-`c.str` is one (chapter 15).
+`c.str` is one (chapter 16).
 ## What is left to run time
 
 The compiler doesn't check that memory goes back to the heap: it makes it
@@ -1387,7 +1387,7 @@ everything it owns reports nothing outstanding. What it still finds:
 - whatever is alive when the program ends with a panic or `os.exit`;
 - memory behind raw pointers, and owners that point at each other (a cycle
   through boxes: nothing can drop it first);
-- files that were opened and not `close`d (chapter 13).
+- files that were opened and not `close`d (chapter 14).
 
 ```kl flags="--leak-check"
 struct Entry { key: String, tags: [dyn]String }
@@ -1603,7 +1603,7 @@ make:
   at the end of its block"). Move the value somewhere that lives on
   (`swap(&A, &B);` in place of `B = take(&A);` frees nothing: it leaves
   `B`'s old value in `A`, for code outside the handler to drop), `forget`
-  it, or do the work outside the handler (chapter 18).
+  it, or do the work outside the handler (chapter 19).
 
 Four more change without an error:
 
@@ -1643,7 +1643,7 @@ Left to run time: leaks of what was forgotten or can't be dropped
 (`--checked`, which catches its use after free, double free, stale views and
 dead frames, except a pointer into a returned frame once a later call's frame
 has covered that memory again). Interrupt handlers can't use the heap at
-all, for a reason chapter 18 explains, and a drop that frees memory is
+all, for a reason chapter 19 explains, and a drop that frees memory is
 refused there too.
 
 ## Exercises

@@ -502,7 +502,7 @@ impl FnChecker<'_> {
                     Some(f) => convert = Some(self.g.traits.defs[f.0].methods[0].func),
                     None => {
                         let msg = format!("`?` can't return this error: it is {}, but {what} returns {}, whose error is {}", self.show(&se), self.show(&ret), self.show(&re));
-                        let conv = if self.g.traits.lang.from.is_some() { format!(", or implement `From<{}> for {}`", self.show(&se), self.show(&re)) } else { String::new() };
+                        let conv = if self.g.traits.lang.from.is_some() && !crate::types::view_like(&re, &self.g.defs()) { format!(", or implement `From<{}> for {}`", self.show(&se), self.show(&re)) } else { String::new() };
                         self.diags.push(
                             Diag::error(span, msg)
                                 .note(None, "`?` returns the error as it is: Kl doesn't convert one error type to another")

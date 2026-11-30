@@ -75,7 +75,8 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	run/ffi_varargs/main.kl \
 	run/generics_basic.kl run/generics_structs.kl run/generics_many.kl \
 	run/traits_basic.kl run/traits_derive.kl run/traits_many.kl \
-	run/autodrop_basic.kl run/autodrop_temps.kl; do
+	run/autodrop_basic.kl run/autodrop_temps.kl \
+	run/gtraits_basic.kl run/gtraits_ops.kl run/gtraits_convert.kl run/fixed_basic.kl; do
 	case $src in
 	hw/*) name=hw-$(basename "$src" .kl) ;;
 	*/main.kl) name=$(basename "$(dirname "$src")") ;;
@@ -344,6 +345,28 @@ if [ "$all" -eq 0 ]; then
 	st=$?
 	[ $st = 0 ] && echo "$out" | grep -qxF "$(cat libtest/doc.expected)" && ok "klc test --doc text.kl (its examples)" ||
 		{ bad "klc test --doc text.kl" "status $st"; echo "$out" | sed 's/^/  /'; }
+	# Milestone I's libraries' cost (plan §28.8, ID48): `klc build
+	# --emit-ll hello.kl`, ten times each, with lib/ops.kl and lib/num.kl
+	# and without them (KLC_NO_I_LIBS=1, hidden); reported, not checked.
+	best() {
+		b=""
+		for i in 1 2 3 4 5 6 7 8 9 10; do
+			s=$(date +%s%N)
+			"$@" > /dev/null 2>&1
+			e=$(date +%s%N)
+			t=$(( (e - s) / 1000000 ))
+			[ -z "$b" ] || [ "$t" -lt "$b" ] && b=$t
+		done
+		echo "$b"
+	}
+	case $(date +%N) in
+	*[!0-9]* | "") echo "skip  milestone I's libraries' cost (no nanoseconds from date)" ;;
+	*)
+		with=$(best "$KLC" build hello.kl --emit-ll -o "$T/h.ll")
+		without=$(export KLC_NO_I_LIBS=1; best "$KLC" build hello.kl --emit-ll -o "$T/h.ll")
+		echo "note  milestone I's libraries: hello --emit-ll best of 10: ${with} ms with, ${without} ms without (KLC_NO_I_LIBS=1)"
+		;;
+	esac
 	# The IR, without clang.
 	"$KLC" build hello.kl --emit-ll -o - 2>&1 | grep -q 'target triple = "klausscpu-unknown-linux-musl"' &&
 		ok "klc --emit-ll" || bad "klc --emit-ll" "no klausscpu triple in the IR"

@@ -1,4 +1,4 @@
-# 13. Programs on Linux: arguments, files and exit status
+# 14. Programs on Linux: arguments, files and exit status
 
 Under Linux (x86_64 on the PC, and the board's Linux) a program lives in
 an operating system: it has a command line, an environment, standard
@@ -27,10 +27,10 @@ Ada Grace`. After `klc build`, run it as any program: `./hello Ada
 Grace`.
 
 The examples in this chapter use [chapter 9](09-option-and-result.md)'s
-`Result` and `?` and [chapter 12](12-modules.md)'s modules. `os` is for
+`Result` and `?` and [chapter 13](13-modules.md)'s modules. `os` is for
 the Linux targets only: on bare metal there is no operating system, and
 `use os;` is an error that says so (the UART, `use uart;`, is the
-bare-metal way in and out; chapter 17).
+bare-metal way in and out; chapter 18).
 
 ## Arguments and the environment
 
@@ -519,7 +519,7 @@ demo: speed 40, level 3
 `os.now_ms()` reads a clock in milliseconds that only goes forward (the
 difference of two readings is the time between them), and
 `os.sleep_ms(ms)` waits. Under Linux they don't need the board's timer
-(chapter 18), and they work the same on the PC:
+(chapter 19), and they work the same on the PC:
 
 ```kl
 use os;
@@ -549,5 +549,5 @@ interrupts it.
 - An `os.Error` is only the errno: to say which file failed, say it
   yourself.
 - Under the `os` functions is the C library, through `extern fn`
-  (chapter 15): what `os` lacks, a program can declare and call itself,
+  (chapter 16): what `os` lacks, a program can declare and call itself,
   in `unsafe`.

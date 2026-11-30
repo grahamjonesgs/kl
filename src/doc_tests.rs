@@ -561,9 +561,9 @@ fn traits_review_d_prelude_traits() {
     // The chapters (T13, D3).
     let prelude_intro = crate::doc_builtins::GROUPS.iter().find(|g| g.0 == "bounds").unwrap().2;
     assert!(prelude_intro.ends_with("The guide's chapters 10 and 11."), "{prelude_intro}");
-    assert!(b.contains("The guide's reference chapter (20)"));
+    assert!(b.contains("The guide's reference chapter (21)"));
     let guide = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guide");
-    for f in ["10-generics.md", "11-traits.md", "20-reference.md"] {
+    for f in ["10-generics.md", "11-traits.md", "21-reference.md"] {
         assert!(guide.join(f).exists(), "{f}");
     }
 }
@@ -649,4 +649,20 @@ fn automatic_traits_refused_type() {
     assert!(!plain(section(main, "enum.Ex")).contains("Automatic"), "{}", plain(section(main, "enum.Ex")));
     assert!(!plain(section(main, "struct.W")).contains("Automatic"), "{}", plain(section(main, "struct.W")));
     assert!(plain(section(main, "struct.P")).contains("Automatic"));
+}
+
+/// A generic trait's page (milestone I, plan §28.10): its parameters with
+/// their defaults, its associated types and constants, its `impl`s with
+/// their arguments; klc's `fixed` library has a page.
+#[test]
+fn gtraits_pages() {
+    let src = "/// Combining.\npub trait Combine<Rhs = Self> {\n    /// The result.\n    type Output;\n    /// How many.\n    let N: i64 = 2;\n    fn combine(self: Self, r: Rhs) -> Self.Output;\n}\n\n/// A value.\npub struct Fx { bits: i32 }\n\nimpl Combine<i32> for Fx {\n    type Output = Fx;\n    fn combine(self: Self, r: i32) -> Fx {\n        Fx { bits: self.bits * r }\n    }\n}\n\nfn main() {}\n";
+    let site = site_of(&[("main.kl", src)], false);
+    let main = page(&site, "main.html");
+    let t = plain(section(main, "trait.Combine"));
+    assert!(t.contains("pub trait Combine<Rhs = Self>"), "{t}");
+    assert!(t.contains("type Output;") && t.contains("let N: i64 = 2;") && t.contains("The result."), "{t}");
+    assert!(t.contains("impl Combine<i32> for Fx"), "{t}");
+    let site = site_of(&[("main.kl", "use fixed;\nfn main() {\n    print(fixed.Fixed.ONE);\n}\n")], false);
+    assert!(site.iter().any(|(n, _)| n == "fixed.html"), "no page for `fixed`");
 }

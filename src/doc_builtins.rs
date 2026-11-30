@@ -2,7 +2,7 @@
 //! built-ins page, what a doc comment's code span (`print`,
 //! `Option.unwrap`) links to, and what the language server shows on hover,
 //! in completion and in signature help (`lsp`). The descriptions follow the guide's
-//! reference chapter (docs/guide/20-reference.md); each is Markdown, and
+//! reference chapter (docs/guide/21-reference.md); each is Markdown, and
 //! its ```kl blocks are doc tests (`klc test --doc --lib`).
 
 /// One built-in: a function, a method of `Option` or `Result`, an
@@ -36,12 +36,12 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "layout",
         "Memory layout",
-        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 16.",
+        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 17.",
     ),
     (
         "atomics",
         "Atomic operations",
-        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 18.",
+        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 19.",
     ),
     (
         "option",
@@ -675,7 +675,7 @@ fn main() {
         id: "type.raw",
         names: &["*raw T", "[]raw T", "raw"],
         sig: "*raw T   []raw T",
-        doc: "A raw pointer or slice: not tracked by the ownership checks, may be stored anywhere, followed only in `unsafe` code. For C's memory (the guide's chapter 15).",
+        doc: "A raw pointer or slice: not tracked by the ownership checks, may be stored anywhere, followed only in `unsafe` code. For C's memory (the guide's chapter 16).",
     },
     Builtin { group: "types", id: "type.fn", names: &["fn(A) -> R"], sig: "fn(A, B) -> R", doc: "A function value: a function's name, or `T.method`; may be `null`." },
     Builtin {

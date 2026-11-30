@@ -1,4 +1,4 @@
-# 21. Editing, building and debugging in VS Code
+# 22. Editing, building and debugging in VS Code
 
 The `editors/vscode` extension makes VS Code a Kl IDE: errors as you type,
 hovers that show types and registers, go to definition, completion, an
@@ -46,7 +46,7 @@ search "kl"):
 | `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's (the newer of its `target/release/klc` and `target/debug/klc`) |
 | `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt (either build, with the default `kl.klcPath`) |
 | `kl.target` | `x86_64-linux` | the target for checking, building, running and debugging |
-| `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 15) |
+| `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 16) |
 | `kl.runArgs` | `[]` | the program's arguments |
 | `kl.board.host` | `root@192.168.68.59` | the board's ssh destination |
 | `kl.board.sshKey` | `~/.ssh/klausscpu_board_ed25519` | its key (ssh runs in batch mode: no password prompts) |
@@ -96,7 +96,7 @@ one target and wrong for another.
 - **Go to definition** (F12) and **find references** (Shift+F12) work for
   functions, methods (from a call `p.len()` or `Point.new(...)`), structs
   and fields, enums and variants, locals, constants,
-  devices, registers and register fields. A module's items (chapter 12) open
+  devices, registers and register fields. A module's items (chapter 13) open
   in the module's file, and the registers of `use board;` in a read-only
   copy of klc's built-in `lib/board.kl`.
 - **Go to implementation** (Ctrl+F12, chapter 11): on a trait (its
@@ -388,7 +388,7 @@ the build land in the Problems view with a link to the line.
 | Kl: Run tests | `klc test` | `klc test --target klausscpu-none` (on the emulator) | `klc test` on the PC (the board's klc runs them there) |
 
 A run's terminal is the program's: `kl.runArgs` are its arguments, and
-what you type there is its standard input (`os.read_line`, chapter 13),
+what you type there is its standard input (`os.read_line`, chapter 14),
 on the board too (`ssh -t` gives it a terminal); the terminal takes the
 focus when the run starts. The programs go to `.kl-build/<target>/` next
 to the source (add `.kl-build/` to your `.gitignore`). The same tasks can go in `tasks.json`
@@ -396,7 +396,7 @@ with `"type": "kl"`; editors/vscode/README.md shows how.
 
 ### Tests
 
-"Kl: Run tests" runs the active file's tests (chapter 14) with `klc test`.
+"Kl: Run tests" runs the active file's tests (chapter 15) with `klc test`.
 Each failing test's line, `FAIL  NAME (FILE:LINE:COL: message)`, also goes
 to the Problems view, at the panic's line (an `assert_eq`, an `unwrap`) or,
 when nothing panicked, at the test. Above each `test fn` a **Run test**
@@ -532,6 +532,18 @@ there shows it called from the helpers at the brace. A block that drops nothing 
 names as for generics apply (no spaces, `Pair<i64,bool>`), and `frame
 variable` in a `fmt` shows `self` and the values as elsewhere; a
 `Formatter` has nothing to show.
+
+A generic trait's method is named with the trait's arguments after the
+type, `Trait<Self,Args>.method`, written with no spaces: `b
+Add<V2<i64>,V2<i64>>.add` stops in the `add` of `impl ops.Add for V2<i64>`
+(an operator `v + w` calls it, and appears in a backtrace under that name),
+`b Scale<geo.Pt,i64>.scale` in the `impl Scale<i64> for geo.Pt`, and `b
+From<fixed.Fixed,i16>.from` in `fixed.Fixed.from(3)`. A defaulted argument is written
+out (`Add<fixed.Fixed,fixed.Fixed>.add`), and each `impl` of one trait for one type
+has its own symbol, so `Scale<geo.Pt,i64>.scale` and
+`Scale<geo.Pt,unit.Unit>.scale` don't clash. Operations klc makes itself, an
+`i64`'s `+` or a built-in conversion, are instructions in the caller and
+have no function to stop in.
 
 Kl's `main` is the debug information's `main`; the C `main` that calls it
 (klc's start-up) is there too, marked artificial, so a breakpoint on the

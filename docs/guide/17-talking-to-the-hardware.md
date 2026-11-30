@@ -1,4 +1,4 @@
-# 16. Talking to the hardware
+# 17. Talking to the hardware
 
 The board's devices are memory-mapped: a device is a block of 64-bit
 registers at fixed addresses, and reading or writing an address reads or
@@ -109,7 +109,7 @@ e   c
 
 `use display;` brings in the display module (lib/display.kl, one of klc's
 built-in libraries), which computes those patterns. Its items are written
-`display.name` (chapter 12 is about modules). They are pure arithmetic, so
+`display.name` (chapter 13 is about modules). They are pure arithmetic, so
 they work on every target, with or without `use board;`:
 
 ```kl
@@ -276,7 +276,7 @@ device NAME at BASE {
 | `trigger` | any write acts and the value doesn't matter: write it with `.trigger()` |
 | `shadowed` | the compiler keeps a copy of the last value written (starting at 0), so a field write needn't read the register. It is for write-only registers |
 | `linux` | the board's Linux driver allows it (next section) |
-| `waitable` | the driver can wait for it to change in the kernel (chapter 18) |
+| `waitable` | the driver can wait for it to change in the kernel (chapter 19) |
 
 ## What the compiler checks
 
@@ -399,7 +399,7 @@ fn main() {
 done
 ```
 
-This is polling, so it uses the CPU. Chapter 18 has `wait change`, which asks
+This is polling, so it uses the CPU. Chapter 19 has `wait change`, which asks
 the kernel to sleep until a register changes.
 
 ## How accesses run
@@ -490,7 +490,7 @@ typed byte comes after 2000 cycles of mock time where klausscc counts 2000
 instructions, and `ICACHE_INFO` and `L2_INFO` are the current board's
 (klausscc's are an older bitstream's).
 
-`wait change` (chapter 18) samples the register as the driver does.
+`wait change` (chapter 19) samples the register as the driver does.
 
 ## Memory layout
 
@@ -523,7 +523,7 @@ fn main() {
 128 16 6
 ```
 
-A struct has C's layout (chapter 15): each field at the next offset its
+A struct has C's layout (chapter 16): each field at the next offset its
 type's alignment allows, the struct's size a multiple of its largest
 alignment. An `f64` is 8 bytes, 8-aligned, as C's `double` (a packed
 struct may hold one at any offset). (A struct's own field types can't use `size_of`: layouts are worked

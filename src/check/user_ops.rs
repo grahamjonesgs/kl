@@ -124,7 +124,8 @@ impl FnChecker<'_> {
         }
         self.call_edges(fid, &all, span);
         self.trait_edges(t, Some(mi), &self_ty, span);
-        crate::ide::use_(op_span, crate::ide::Def::Func(self.resolved_fn(t, mi, &self_ty)));
+        let np = self.g.traits.defs[t.0].params.len();
+        crate::ide::use_(op_span, crate::ide::Def::Func(self.resolved_fn_args(t, mi, &self_ty, &all[1..1 + np])));
         Some(hir::Expr { kind: H::Call(fid, all, out), ty, span })
     }
 

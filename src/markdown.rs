@@ -773,7 +773,8 @@ const KW: &[&str] = &[
 const CONSTS: &[&str] = &["true", "false", "null", "Some", "None", "Ok", "Err"];
 const TYPES: &[&str] = &[
     "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "dyn", "Option", "Result", // the bounds (milestone U)
-    "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "Formatter",
+    "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "Formatter", // milestone I
+    "From", "Into", "TryFrom", "TryInto",
 ];
 const BUILTINS: &[&str] = &["print", "eprint", "alloc", "free", "drop", "forget", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne"];
 const ATTRS: &[&str] = &["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit", "bits", "ms", "s"];

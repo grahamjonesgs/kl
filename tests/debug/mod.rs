@@ -1053,3 +1053,51 @@ pub fn lldb_traits_review_d(out_dir: &Path) -> Result<(), String> {
     let out = lldb(&script, out_dir, "traits_review_d")?;
     in_order(&out, &expect)
 }
+
+/// lldb on generic traits' code (milestone I, plan §28.10;
+/// tests/debug/gtraits): a user operator by its name
+/// (`ops.Add<V2<i64>,V2<i64>>.add`, `Self` and the trait's arguments), `bt`
+/// through it, a provided body of a generic trait hit by two instances
+/// (`Scale<i64,i64>.tag`, `Scale<i64,bool>.tag`), and kl_lldb.py's
+/// `fixed.Fixed` summary.
+pub fn lldb_gtraits(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/gtraits");
+    let exe = out_dir.join("gtraits.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        "b ops.Add<V2<i64>,V2<i64>>.add".into(),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "provided body")),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "bt".into(),
+        "continue".into(),
+        "frame variable f v".into(),
+        "continue".into(),
+        "continue".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "Breakpoint 1: where = gtraits.lldb-pc`ops.Add<V2<i64>,V2<i64>>.add",
+        "Breakpoint 2: 2 locations.",
+        "stop reason = breakpoint 1.1",
+        "`ops.Add<V2<i64>,V2<i64>>.add(self=(x = 1, y = 2), o=(x = 10, y = 20))",
+        "`kl.main at main.kl:",
+        "stop reason = breakpoint 3.1",
+        "(fixed.Fixed) f = 1.5 (bits 98304)",
+        "(V2<i64>) v = (x = 11, y = 22)",
+        "`Scale<i64,i64>.tag(",
+        "`Scale<i64,bool>.tag(",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "gtraits")?;
+    in_order(&out, &expect)
+}

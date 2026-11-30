@@ -233,6 +233,38 @@ class TaggedSynth:
         return self.fields.GetChildAtIndex(i) if self.fields else None
 
 
+def fixed_text(bits):
+    """A `fixed.Fixed` (milestone I) as lib/fixed.kl's `Display` writes it:
+    the shortest decimal that reads back as the same number."""
+    v = bits
+    out = ""
+    if v < 0:
+        out = "-"
+        v = -v
+    whole, frac = v >> 16, v & 0xFFFF
+    out += str(whole)
+    if frac == 0:
+        return out
+    scale, digits = 10, 1
+    while digits < 5:
+        d = (frac * scale * 2 + 65536) // (65536 * 2)
+        if d < scale and (d * 65536 * 2 + scale) // (scale * 2) == frac:
+            break
+        scale *= 10
+        digits += 1
+    d = (frac * scale * 2 + 65536) // (65536 * 2)
+    return out + "." + str(d).rjust(digits, "0").rstrip("0")
+
+
+def fixed_summary(valobj, internal_dict, options=None):
+    """`fixed.Fixed`: its decimal value beside its bits, `1.5 (bits 98304)`."""
+    b = valobj.GetChildMemberWithName("bits")
+    if not b.IsValid():
+        return None
+    bits = b.GetValueAsSigned()
+    return "%s (bits %d)" % (fixed_text(bits), bits)
+
+
 def __lldb_init_module(debugger, internal_dict):
     m = __name__
     cmds = [
@@ -246,6 +278,7 @@ def __lldb_init_module(debugger, internal_dict):
         'type summary add -e -w %s -F %s.tuple_summary -x "^\\(.+\\)$"' % (CATEGORY, m),
         'type summary add -e -w %s -F %s.range_summary -x "^Range(Inclusive)?<[iu](8|16|32|64)>$"' % (CATEGORY, m),
         "type summary add -v -w %s -F %s.f64_summary f64" % (CATEGORY, m),
+        "type summary add -e -w %s -F %s.fixed_summary fixed.Fixed" % (CATEGORY, m),
         "type format add -p -r -w %s -f decimal i8" % CATEGORY,
         "type format add -p -r -w %s -f unsigned u8" % CATEGORY,
         "type category enable %s" % CATEGORY,
@@ -253,7 +286,7 @@ def __lldb_init_module(debugger, internal_dict):
         # stop in klc's drop helpers (`drop<T>`, no source line): it stops in
         # the `Drop` of a local whose own type has one, but may step over
         # one run for a part (a field, an element); a breakpoint on it
-        # (`b Drop<Lock>.drop`) always stops (guide chapter 21).
+        # (`b Drop<Lock>.drop`) always stops (guide chapter 22).
         'settings set target.process.thread.step-avoid-regexp "^(std::|drop<)"',
     ]
     for c in cmds:

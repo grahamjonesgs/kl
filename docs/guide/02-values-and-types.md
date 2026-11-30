@@ -427,7 +427,7 @@ fn main() {
   too, and moves; one holding a view (a `str`, a `*T`) is a view, which lives
   only in locals, parameters and temporaries. Chapter 6 says what that
   means; one tuple can't hold both.
-- Tuples can't cross to C (chapter 15): declare a struct instead.
+- Tuples can't cross to C (chapter 16): declare a struct instead.
 
 ## Top-level let and var
 
@@ -457,7 +457,7 @@ fn main() {
 
 A global `let` can't be changed or have its address taken. A local variable
 of the same name hides a global. When a handler and the main program share a
-global, it must be `shared` (chapter 18).
+global, it must be `shared` (chapter 19).
 
 ### Constants built from constants
 

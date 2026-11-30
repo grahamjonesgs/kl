@@ -200,7 +200,7 @@ def library_reference(letter):
     note = (f'<p class="appendix-note">Appendix {letter}: written by <code>klc doc --lib</code> from the '
             'doc comments of klc\'s libraries (<code>lib/*.kl</code>) and its table of built-ins; '
             'their examples are run by <code>klc test --doc --lib</code>. <code>klc doc</code> '
-            'writes the same as pages with a search box (chapter 12).</p>')
+            'writes the same as pages with a search box (chapter 13).</p>')
     return (f'<section class="chapter" id="x{letter}" aria-label="Library reference">'
             f'<h1>Library reference</h1>{note}{frag}</section>')
 
@@ -241,11 +241,11 @@ KEYWORDS = {
            "return", "struct", "enum", "match", "defer", "as", "const", "use", "device", "reg", "at",
            "interrupt", "shared", "critical", "every", "wait", "until", "change", "from",
            "within", "ack", "box", "unsafe", "raw", "pub", "extern", "export", "impl", "self",
-           "Self", "test"],
+           "Self", "test", "where", "type"],
     "const": ["true", "false", "null", "Some", "None", "Ok", "Err"],
     "type": ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "dyn",
              "Option", "Result", "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug",
-             "Display", "Drop", "Formatter"],
+             "Display", "Drop", "Formatter", "From", "Into", "TryFrom", "TryInto"],
     "builtin": ["print", "eprint", "alloc", "free", "drop", "forget", "append", "panic", "take", "swap", "clone",
                 "format", "assert", "assert_eq", "assert_ne"],
     "attr": ["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit",
@@ -379,6 +379,9 @@ blockquote { margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--acc
         var kind = sets[t];
         // trait is a word only before a name, derive only in `#[`
         if (t === "trait") kind = /^\s+[A-Za-z_]/.test(src.slice(re.lastIndex)) ? "kw" : "";
+        // milestone I: where after a signature, type at the start of an associated type
+        else if (t === "where") kind = /^\s*(\n|[A-Za-z_])/.test(src.slice(re.lastIndex)) && !/^\s*[=(,.;:]/.test(src.slice(re.lastIndex)) ? "kw" : "";
+        else if (t === "type") kind = /^\s+[A-Za-z_]\w*\s*[:;=]/.test(src.slice(re.lastIndex)) ? "kw" : "";
         else if (t === "derive") kind = /#\[\s*$/.test(src.slice(Math.max(0, m.index - 4), m.index)) ? "kw" : "";
         if (kind === "kw") cls = "kw"; else if (kind === "type" || /^[ui]\d+$/.test(t)) cls = "type";
         else if (kind === "const") cls = "const"; else if (kind === "builtin") cls = "fn";

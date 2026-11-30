@@ -57,6 +57,8 @@ syn region  klAttribute   start="#\[" end="\]" contains=klString,klNumber,klAttr
 syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|f64\|bool\|str\|String\|Option\|Result\|Range\|RangeInclusive\)\>"
 " The bounds of type parameters (milestone U), coloured as types.
 syn match   klType        "\<\(Copy\|Clone\|PartialEq\|Eq\|PartialOrd\|Ord\|Debug\|Display\|Drop\|Formatter\)\>"
+" Milestone I: the conversion traits of the prelude
+syn match   klType        "\<\(From\|Into\|TryFrom\|TryInto\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
 
 " Declarations
@@ -105,6 +107,15 @@ syn match klTypeDecl "\(\<impl\s*<[^>]*>\s*\)\@<=\h\w*"
 " (Not a variable's `for trait in xs`, `trait as u8`.)
 syn match klContext "\<trait\ze\s\+\(\(in\|as\)\>\)\@!\h"
 syn match klTypeDecl "\<trait\>\s\+\zs\(\(in\|as\)\>\)\@!\h\w*"
+" Milestone I: `where` after a signature or an `impl` header (rustfmt puts it
+" on a line of its own), `type Item;` and `type Item = u64;` inside a trait or
+" an `impl` (a contextual word, only at the start of an item before a name and
+" `;`, `:` or `=`); `let` there is already a keyword.
+syn match klContext "^\s*\zswhere\>\(\s*[=(,.;:]\)\@!"
+syn match klContext "[)>]\s*\zswhere\>\ze\s\+\h"
+syn match klContext "\<where\ze\s*$"
+syn match klContext "^\s*\(pub\s\+\)\=\zstype\ze\s\+\h\w*\s*[:;=]"
+syn match klTypeDecl "\(^\s*\(pub\s\+\)\=type\s\+\)\@<=\h\w*"
 syn keyword klSelf self
 " extern fn (a C function), export fn (C calls it); test fn (`klc test`);
 " extern let and extern var (a C global)

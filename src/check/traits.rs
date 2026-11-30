@@ -335,7 +335,9 @@ impl FnChecker<'_> {
         }
         let fid = tm.func;
         let resolved = self.resolved_fn(t, mi, &st);
-        crate::ide::use_(name.span, crate::ide::Def::Func(resolved));
+        if self.g.traits.defs[t.0].params.is_empty() {
+            crate::ide::use_(name.span, crate::ide::Def::Func(resolved));
+        }
         let sig = &self.g.funcs[fid];
         let Some(kind) = sig.recv else {
             self.diags.push(
@@ -385,6 +387,11 @@ impl FnChecker<'_> {
         self.call_edges(fid, &targs, span);
         self.trait_edges(t, Some(mi), &targs[0], span);
         crate::ide::inst(name.span, &gens, &targs);
+        // (The editor: the `impl` of the arguments found, milestone I.)
+        let np = self.g.traits.defs[t.0].params.len();
+        if np > 0 {
+            crate::ide::use_(name.span, crate::ide::Def::Func(self.resolved_fn_args(t, mi, &targs[0], &targs[1..1 + np])));
+        }
         let mut vals = vec![recv];
         vals.extend(rest);
         let call = hir::Expr { kind: H::Call(fid, targs, vals), ty: ret.clone(), span };
@@ -436,8 +443,31 @@ impl FnChecker<'_> {
     /// reaches, for the editor (go to definition): the `impl`'s method, or
     /// the trait's.
     pub(super) fn resolved_fn(&self, t: TraitId, mi: usize, st: &Type) -> usize {
+        self.resolved_fn_args(t, mi, st, &[])
+    }
+
+    /// `resolved_fn` for a generic trait's instance (milestone I): the
+    /// `impl` of those arguments (or the one `impl` of the head, when
+    /// they aren't known).
+    pub(super) fn resolved_fn_args(&self, t: TraitId, mi: usize, st: &Type, args: &[Type]) -> usize {
         let decl = self.g.traits.defs[t.0].methods[mi].func;
-        match self.g.traits.impl_for(t, st, &self.g.defs()) {
+        let d = self.g.defs();
+        let np = self.g.traits.defs[t.0].params.len();
+        if np > 0 || self.g.traits.lang.is_lang(t) {
+            let inst = crate::types::TraitInst { trait_: t, args: args.to_vec(), bindings: Vec::new() };
+            if args.len() == np
+                && let Some((i, _)) = crate::gtraits::impl_for_inst(st, &inst, &d)
+            {
+                return self.g.traits.impls[i].methods.get(mi).copied().flatten().unwrap_or(decl);
+            }
+            if let Some(h) = crate::types::head_of(st, &d)
+                && let [i] = crate::gtraits::impls_of(t, h, &d)[..]
+            {
+                return self.g.traits.impls[i].methods.get(mi).copied().flatten().unwrap_or(decl);
+            }
+            return decl;
+        }
+        match self.g.traits.impl_for(t, st, &d) {
             Some(im) => im.methods.get(mi).copied().flatten().unwrap_or(decl),
             None => decl,
         }
@@ -610,7 +640,10 @@ impl FnChecker<'_> {
             return Some(err_expr(span));
         }
         let fid = self.g.traits.defs[t.0].methods[mi].func;
-        crate::ide::use_(name.span, crate::ide::Def::Func(self.resolved_fn(t, mi, st)));
+        // (A generic trait's: once its arguments are known, below.)
+        if self.g.traits.defs[t.0].params.is_empty() {
+            crate::ide::use_(name.span, crate::ide::Def::Func(self.resolved_fn(t, mi, st)));
+        }
         let sig = &self.g.funcs[fid];
         let (params, ret, names, n) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len());
         let shown = format!("{}.{}", self.show(st), name.name);
@@ -627,6 +660,10 @@ impl FnChecker<'_> {
         self.call_edges(fid, &targs, span);
         self.trait_edges(t, Some(mi), &targs[0], span);
         crate::ide::inst(name.span, &gens, &targs);
+        let np = self.g.traits.defs[t.0].params.len();
+        if np > 0 {
+            crate::ide::use_(name.span, crate::ide::Def::Func(self.resolved_fn_args(t, mi, &targs[0], &targs[1..1 + np])));
+        }
         Some(hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span })
     }
 

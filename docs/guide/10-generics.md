@@ -167,6 +167,67 @@ any pointer (Rust's `Box` compares contents); and `Copy` is structural: a
 type copies when it owns no memory and has no `Drop` (chapter 11), with
 nothing to declare.
 
+### `where` clauses
+
+Bounds may also follow the signature, in Rust's layout: `where`, then each
+bound on its own line, then the body's `{` on a line of its own. It means
+what the same bounds in the angle brackets mean, and reads better when
+there are several:
+
+```kl
+fn largest<T>(xs: []const T) -> T
+where
+    T: PartialOrd + Copy,
+{
+    var best = xs[0];
+    for i in 1..xs.len {
+        if xs[i] > best {
+            best = xs[i];
+        }
+    }
+    best
+}
+
+struct Pair<T> { a: T, b: T }
+
+impl<T> Pair<T>
+where
+    T: PartialOrd + Copy,
+{
+    fn bigger(self) -> T {
+        if self.a > self.b { self.a } else { self.b }
+    }
+}
+
+fn main() {
+    print(largest([3, 9, 4][..]), " ", Pair { a: 2.5, b: 1.5 }.bigger(), "\n");
+}
+```
+```text output
+9 2.5
+```
+
+A `where` goes on a function, a method or an `impl`, and each bound is
+`TYPE: BOUNDS` with the type either a parameter or another type that holds
+one (`where i32: ops.Mul<T>`, chapter 12); chapter 11 adds the bounds on an
+associated type of a parameter (`where I.Item: Ord`). There is none on a
+struct or an enum: their parameters take no bounds, the function or `impl`
+that needs one says so.
+
+```kl fail
+struct Pair<T>
+where
+    T: Copy,
+{
+    a: T,
+}
+
+fn main() {}
+```
+```text error
+a struct has no `where` clause
+```
+
 ## Generic structs and their methods
 
 ```kl
@@ -386,7 +447,7 @@ generic function no one calls costs nothing. The instances' names show
 their arguments: `max<i64>`, `Stack<i64>.push`, `coll.Stack<geo.Point>`,
 in messages and in the debugger (`b max<i64>` sets a breakpoint there; a
 breakpoint on a line of a generic body stops in every instance that has
-code on that line, chapter 21).
+code on that line, chapter 22).
 
 A function that calls itself with ever bigger type arguments would need
 infinitely many instances, and is refused where it is written:
@@ -413,11 +474,12 @@ back to it ``.
 
 ## Not yet
 
-- Traits of your own and bounds naming them are chapter 11's. The eight
+- Traits of your own and bounds naming them are chapter 11's (generic
+  traits, chapter 12's operators and conversions too). The eight
   bounds' names stay the prelude's: no type or trait of yours may be called
   `Copy` or `Ord` ("is the name of a bound").
-- `where` clauses, default type arguments, const generics (`[N]T` with a
-  parameter `N`), generic constants.
+- Default type arguments (on a trait they are there, chapter 11), const
+  generics (`[N]T` with a parameter `N`), `where` on a struct or enum.
 - `extern fn` and `export fn` can't be generic (C knows nothing of type
   parameters; export a wrapper for each type), nor `main` or a `test fn`.
 - A `str` type argument (a table of string literals): planned.

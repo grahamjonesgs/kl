@@ -1,4 +1,4 @@
-# 20. Reference
+# 21. Reference
 
 A compact summary. The chapters have the explanations.
 
@@ -21,7 +21,7 @@ trait Twice { fn twice(self) -> i32; }       // a trait (chapter 11)
 impl Twice for Point {                       // its implementation for a type
     fn twice(self) -> i32 { 2 * self.sum() }
 }
-#[repr(C, packed)]                           // an attribute (chapter 16)
+#[repr(C, packed)]                           // an attribute (chapter 17)
 struct Wire { tag: u8, len: u32 }            // a packed struct: 5 bytes
 enum Dir { North, East }                     // a C-like enum
 enum Shape { Circle(i64), Empty }            // a tagged union
@@ -30,7 +30,7 @@ let LIMIT: u8 = 200;                         // a global constant
 let SIZE = LIMIT as i64 / 50;                // a constant from a constant: 4
 var calls = 0;                               // a global variable
 shared var ticks: u32 = 0;                   // shared with a handler
-device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 16)
+device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 17)
     reg ctl : RW u8 @ 0x00 linux { on: bit 0 }
 }
 
@@ -46,7 +46,7 @@ fn area(s: Shape) -> i64 {                   // a function
 
 fn apply(f: fn(i64) -> i64, v: i64) -> i64 { f(v) }   // a function value
 fn twice(x: i64) -> i64 { x * 2 }
-extern fn labs(x: i64) -> i64;               // a C function (chapter 15)
+extern fn labs(x: i64) -> i64;               // a C function (chapter 16)
 export fn kl_half(x: i64) -> i64 { x / 2 }   // C can call it by name
 
 fn main() {
@@ -81,7 +81,7 @@ fn main() {
     var q = Point.new(3, 4);                 // an associated function
     q.shift(1);                              // a method: Point.shift(&q, 1)
     print(q.sum(), " ", Point.new(1, 1).sum(), " ", q.twice(), "\n");
-    let before = ticks.fetch_add(1);         // an atomic add (chapter 18)
+    let before = ticks.fetch_add(1);         // an atomic add (chapter 19)
     print(size_of(Wire), " ", ticks.load() > before, "\n");   // a layout query
 }
 ```
@@ -98,7 +98,7 @@ n=2 3 0 0 true 200
 
 - **Comments**: `// ...`, `/* ... */` (nests); `/// ...` documents the item
   below it and `//! ...` at a file's top its module (Markdown; `klc doc`,
-  chapter 12), and to the compiler they are ordinary comments.
+  chapter 13), and to the compiler they are ordinary comments.
 - **Names**: letters, digits and `_`, not starting with a digit.
 - **Integer literals**: `42`, `1_000`, `0xFF`, `0b1010`, `0o17`. Type from context
   (an integer type: never `f64`), else `i64`.
@@ -150,14 +150,14 @@ n=2 3 0 0 true 200
 | `*const T` | read-only pointer; a `*T` converts to it |
 | `box T` | the owner of a `T` on the heap (`alloc(T)`); `null`; moves |
 | `box []T` | the owner of a slice on the heap (`alloc([]T, n)`); moves |
-| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 15) |
+| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 16) |
 | `fn(A, B) -> R` | function value; `null` allowed |
 | `Option<T>` | `Some(x)` or `None` (chapter 9); an owner if T is one, a view if T is one |
 | `Result<T, E>` | `Ok(x)` or `Err(e)`; an owner if T or E is one, a view if T or E is one (not both) |
 | `(A, B)`, `(A,)` | a tuple: `(1, "a")`, its elements `t.0`, `t.1`; an owner if it holds one, a view if it holds one (not both); not across C (chapter 2) |
 | `Range<T>`, `RangeInclusive<T>` | a range of integers (T an integer type): `a..b`, `a..=b`; plain data, copied; a `Range`'s fields `start` and `end`, a `RangeInclusive`'s methods `start()` and `end()`; printed `0..10`; not across C (chapter 3) |
 | `struct`, `enum` | your own; enums are C-like or tagged unions |
-| `union` | a C union, `union U { a: i32, f: f64 }`: every field at offset 0, plain data; a literal names one field, reading one is `unsafe`, writing one isn't; no `==`; printed `U { .. }` (chapter 15) |
+| `union` | a C union, `union U { a: i32, f: f64 }`: every field at offset 0, plain data; a literal names one field, reading one is `unsafe`, writing one isn't; no `==`; printed `U { .. }` (chapter 16) |
 | `()` | the unit type, of a function without `-> R`; its one value is `()`. A result, a local's type, or in `Option`/`Result` (`Result<(), E>`, `Ok(())`); never a field, element, pointer target, parameter or global (chapter 4) |
 | `!` | only as a function's result: the function never returns (`-> !`, `os.exit`); a call of one fits any type |
 | `uN` (registers only) | an N-bit register or field value |
@@ -208,6 +208,11 @@ From the tightest to the loosest. Binary operators associate to the left.
 | `&&` | short circuit |
 | `\|\|` | short circuit |
 | `..` `..=` | a range value, `a..b` (`Range<T>`) or `a..=b` (`RangeInclusive<T>`), both ends needed; not chainable (chapter 3) |
+
+On klc's number types the operators are the machine's; on a type of yours
+`+ - * / % & | ^ << >>`, unary `-` and `!`, the assignments and `a[i]` call
+the traits of `ops` (chapter 12), and a `Fixed` (`use fixed;`) is a Q16.16
+number built on them. `==` and the orderings never take them.
 
 Assignment is a statement: `=` and `+= -= *= /= %= &= |= ^= <<= >>=`. The right
 side is evaluated first. Postfix: `.field`, `.0` (a tuple's element), `[i]`, `[a..b]`, `[a..=b]`,
@@ -265,14 +270,14 @@ shared var NAME: T = const;               use NAME;   use NAME.{a, b};
 pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
 extern fn name(a: T, ...) [-> R];         export fn name(a: T, ...) [-> R] { }   (C interop; also pub)
 extern let|var NAME: T;                   (a C global: every use is `unsafe`; also pub)
-union Name { f: T, ... }                  (a C union: chapter 15; `union` is a word only before a name; also pub)
-struct Name { f: T bits N, _: T bits N }  (C bitfields in a struct or union: chapter 15)
+union Name { f: T, ... }                  (a C union: chapter 16; `union` is a word only before a name; also pub)
+struct Name { f: T bits N, _: T bits N }  (C bitfields in a struct or union: chapter 16)
 unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its body is `unsafe`; also pub)
 impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
 fn name<T: B + B, U>(...) { }             struct Name<T, U> { }   enum Name<T>[: int] { }   (generics: below)
 impl<T: B, U> Name<T, U> { ... }          (an `impl` of a generic type, for all of it)
 trait Name [: B + B] { fn ...; fn ... { } }   impl Trait for Type { fn ... }   #[derive(PartialOrd, Ord)]   (traits: below)
-test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 14)
+test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 15)
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
 interrupt Dev.source { }   (bare metal)   every N ms|s { }   (any number; due at once: declaration order)
 ```
@@ -334,7 +339,7 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
 
 - A generic body is checked once, against its type parameters' bounds;
   each list of type arguments the program uses compiles an instance (the
-  body with the types filled in). A bound is a trait: the prelude's
+  body with the types filled in). A bound is a trait (with arguments and bindings if it has them, chapter 11): the prelude's
   `Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`,
   `Display` (their operations and which types have each are in chapter 10
   and on `klc doc`'s built-ins page), or any trait the file sees, a
@@ -360,8 +365,8 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
   make its methods exist only for the arguments that have them.
 - No generic `extern fn`, `export fn`, `main`, `test fn`, union, bitfield
   struct or `#[repr]` struct, and no instance (`Wrap<i64>`) across C (it
-  has no C name); no `where`, default type arguments, const
-  generics or generic constants; no `for` over a `Range<T>` of a type
+  has no C name); no default type arguments (traits have them), const
+  generics, or `where` on a struct or enum; no `for` over a `Range<T>` of a type
   parameter. A call cycle that gives a type parameter ever bigger types
   (`f<T>` calling `f<[1]T>`) is refused, also when it runs through an
   `impl` of yours that `==`, `<`, `clone`, `drop` or printing calls.
@@ -373,13 +378,34 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
 Chapter 11.
 
 ```text
-trait      = [ "pub" ] "trait" NAME [ ":" TRAITREF { "+" TRAITREF } ] "{" { tmethod } "}"
-tmethod    = "fn" NAME [ generics ] "(" [ receiver [ "," params ] | params ] ")" [ "->" TYPE ] ( ";" | block )
-impl_trait = "impl" [ generics ] TRAITREF "for" TYPE "{" { fn_decl } "}"
-TRAITREF   = NAME | NAME "." NAME
-gparam     = NAME [ ":" TRAITREF { "+" TRAITREF } ]
+trait      = [ "pub" ] "trait" NAME [ tparams ] [ ":" BOUND { "+" BOUND } ] "{" { titem } "}"
+tparams    = "<" tparam { "," tparam } [ "," ] ">"
+tparam     = NAME [ "=" TYPE ]                                 (defaulted ones last)
+titem      = tmethod
+           | "type" NAME [ ":" BOUND { "+" BOUND } ] ";"
+           | "let" NAME ":" TYPE [ "=" EXPR ] ";"
+tmethod    = "fn" NAME [ generics ] "(" ... ")" [ "->" TYPE ] [ where ] ( ";" | block )
+impl_trait = "impl" [ generics ] TRAIT "for" TYPE [ where ] "{" { iitem } "}"
+iitem      = fn_decl | "type" NAME "=" TYPE ";" | "let" NAME ":" TYPE "=" EXPR ";"
+impl       = "impl" [ generics ] NAME [ "<" NAME { "," NAME } ">" ] [ where ]
+             "{" { fn_decl | [ "pub" ] "let" NAME ":" TYPE "=" EXPR ";" } "}"
+fn_decl    = ... [ "->" TYPE ] [ where ] block
+where      = "where" PRED { "," PRED } [ "," ]
+PRED       = TYPE ":" BOUND { "+" BOUND }                     (a type holding a parameter of the item)
+BOUND      = TRAIT [ "<" BARG { "," BARG } [ "," ] ">" ]      (gparam's bounds too)
+BARG       = TYPE | NAME "=" TYPE                              (bindings after the positional ones)
+TRAIT      = NAME | NAME "." NAME
+TYPE      += NAME { "." NAME }                                 (m.Type, T.Item, Self.Item, m.Type.Item)
+           | "<" TYPE "as" BOUND ">" "." NAME { "." NAME }
+primary   += "<" TYPE "as" BOUND ">" "." NAME { "." NAME }     (then calls as any path)
 attr      += "#[" "derive" "(" NAME { "," NAME } [ "," ] ")" "]"        (on a struct or an enum)
 ```
+
+(A `<` where a type or a type-argument list expects one may be half of a
+`<<` token. `type` and `where` are contextual words, keywords only where
+the grammar has them. In a type, the first name of a dotted path is a module
+the file uses, else a type parameter, `Self` or a type; every later name is
+an associated type.)
 
 - A trait lists required methods (`;` for a body) and provided ones (a
   body, which an `impl` may replace), and associated functions (no
@@ -393,11 +419,55 @@ attr      += "#[" "derive" "(" NAME { "," NAME } [ "," ] ")" "]"        (on a st
   `impl<T> Shape for [dyn]T`, `impl<T: Shape> Shape for box T`). Not a
   view (`*T`, `[]T`, `str`), `()`, a function type, a type parameter (a
   blanket `impl`) or one instance (`Stack<i64>`). One `impl` of a trait
-  for a type; a method can't be named like a built-in method of the type
-  (`max` of an f64, `load` of an integer).
+  for a type (a generic trait: one for each list of arguments; two that
+  could apply to one type are an error, found by unifying the headers);
+  a method can't be named like a built-in method of the type (`max` of an
+  f64, `load` of an integer). A blanket `impl` (`impl<T: A> B for T`) is
+  refused.
 - **Where**: an `impl` is in the module that declares the trait or the
-  module that declares the type (a built-in type: the trait's). The
-  prelude's traits are implemented for built-in types by klc only.
+  module that declares the type (a built-in type: the trait's), or, for a
+  generic trait, the module of a struct or enum among the trait's arguments
+  (the orphan rule's case (c): `impl ops.Mul<Money> for i64` beside
+  `Money`). The prelude's traits are implemented for built-in types by klc
+  only.
+- **Generic traits**: `trait From<T>`, parameters without bounds, defaults
+  (`Rhs = Self`) on traits only, after the others. An `impl Conv<i16> for
+  Fx` and an `impl Conv<bool> for Fx` coexist. The calls: `Fx.conv(x)` (the
+  `impl` chosen by the argument), `Conv.conv(x)` (`Self` from the expected
+  type), `Conv.<i16>.conv(x)` (all the trait's arguments), `T.conv(x)` on a
+  bounded parameter, and the qualified form `<Fx as Conv<i16>>.conv(x)`.
+  An integer literal argument takes the one integer candidate's type, else
+  `i32` if that is a candidate, else the call is ambiguous.
+- **Associated items**: `type Item;` (bounds allowed, no default, no
+  parameters, a value that can be stored) in the trait and `type Item = T;`
+  in each `impl`; `let NAME: T [= value];` in the trait and `let NAME: T =
+  value;` in an `impl` (`const` is an error), and `pub let NAME: T = value;`
+  in a non-generic inherent `impl`. Projections: `Self.Item`, `T.Item`,
+  `I.Item.Output`, `Fib.Item`, `<T as Trait<A>>.Item`; constants `T.NAME`,
+  `Self.NAME`, `Type.NAME`, `<T as Trait>.NAME`, `I.Item.NAME`. A constant
+  is a constant expression: no calls, never an array length; on a built-in
+  type's name the built-in items come first (`i64.MAX`).
+- **Bounds with bindings**: `I: Iterator<Item = u8>`, `T: ops.Add<Output =
+  T>`, positional arguments first; a binding in an `impl`'s header is an
+  error. Supertraits may have arguments and bindings.
+- **`where`** on a function, a method or an `impl`, never a trait or a
+  struct; each predicate is `TYPE: BOUNDS` with the type a parameter, a
+  projection (`I.Item: Ord`) or another type holding a parameter (`i32:
+  ops.Mul<T>`); one without a parameter is an error. An `impl`'s method has
+  its trait's `where`.
+- **Operators**: `a + b` and the rest call `ops`'s traits (lib/ops.kl: `Add
+  Sub Mul Div Rem BitAnd BitOr BitXor Shl Shr`, `Neg`, `Not`, an `...Assign`
+  of each, `Index`, `IndexMut`) where an operand is of a type of yours, and
+  are klc's operations on klc's own types; operands are consumed; `a[i]`
+  uses `index_mut` where the place is written; `+=` needs `AddAssign`
+  (never `a = a + b`); `==` and `<` stay `PartialEq`/`PartialOrd`, without
+  an `Rhs`.
+- **Conversions**: `From`, `Into`, `TryFrom`, `TryInto` (the prelude).
+  `x.into()` is `T.from(x)`, from the expected type; `Into` and
+  `TryInto` can't be implemented; klc has `From<T> for T`, Rust's lossless
+  number conversions and `bool` to numbers, and `TryFrom` between all
+  integer types (`num.TryFromIntError`). `?` converts a differing error
+  with `From`. A literal receiver (`3.into()`) is an `i64`.
 - **Calls**: `x.m()` (the type's own methods, then a function-typed field,
   then the methods of the traits the file sees; two traits with `m`: write
   `A.m(&x)`), `Trait.m(&x)`, `Trait.f()` (`Self` from the expected type),
@@ -422,7 +492,9 @@ attr      += "#[" "derive" "(" NAME { "," NAME } [ "," ] ")" "]"        (on a st
 - **The prelude** (always in scope, `lib/prelude.kl`): `Clone` (`clone`),
   `Copy`, `PartialEq` (`eq`, `ne`), `Eq`, `PartialOrd` (`partial_cmp`,
   `lt`, `le`, `gt`, `ge`), `Ord` (`cmp`, `max`, `min`, `clamp`), `Debug`
-  and `Display` (`fmt(self, f: *Formatter)`), `Drop` (`drop(var self)`).
+  and `Display` (`fmt(self, f: *Formatter)`), `Drop` (`drop(var self)`),
+  and the conversions `From` (`from`), `Into` (`into`), `TryFrom`
+  (`try_from`, `type Error`) and `TryInto` (`try_into`).
   The built-in types have the ones that suit them, as chapter 10's table
   says; `Copy` is structural and can't be implemented. A file's own item
   of the same name (`Drop`, `Formatter`, `drop`, `cmp`) hides the
@@ -475,9 +547,8 @@ attr      += "#[" "derive" "(" NAME { "," NAME } [ "," ] ")" "]"        (on a st
   `Greater`: `reverse`, `then`, `is_eq`, `is_ne`, `is_lt`, `is_gt`,
   `is_le`, `is_ge`), `cmp.max(a, b)`, `cmp.min(a, b)` for an `Ord` type,
   which drop the one not returned.
-- Not there: generic traits (`trait From<T>`), associated types and
-  constants, `dyn Trait`, `impl Trait` in a type, `where`, `unsafe trait`,
-  `?Sized`, blanket and per-instance `impl`s, `<T as Trait>::f`.
+- Not there: `dyn Trait`, `impl Trait` in a type, `unsafe trait`,
+  `?Sized`, blanket and per-instance `impl`s (and see Known limitations).
 
 ## Option and Result
 
@@ -506,7 +577,7 @@ e?                                     the value; returns None, or Err(e) unchan
 ## Modules
 
 One file is one module, named after the file; the program's file is the
-root. Chapter 12.
+root. Chapter 13.
 
 ```text
 use NAME;            NAME.kl next to this file, else klc's library lib/NAME.kl (both: an error, but a `cmp.kl` or `atomic.kl` wins)
@@ -525,9 +596,9 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 - A module's name can't be a local's, a function's, a global's, a type's or
   a device's that the file sees; a name brought in can't be the file's own
   item's, a device's, or come from two modules. No `use NAME.*`.
-- The built-in libraries: `board`, `display`, `cpu` (chapter 16), `uart`
-  (chapter 17), `fmt`, `text` and `random` (chapter 12), `os` (chapter 13,
-  Linux only), `c` (chapter 15), `atomic` (chapter 18), `cmp` (chapter 11).
+- The built-in libraries: `board`, `display`, `cpu` (chapter 17), `uart`
+  (chapter 18), `fmt`, `text` and `random` (chapter 13), `os` (chapter 14,
+  Linux only), `c` (chapter 16), `atomic` (chapter 19), `cmp` (chapter 11).
   A trait is `NAME.Trait` from another module; its `impl`s are in its module
   or its type's.
 
@@ -654,13 +725,13 @@ free (dropping `b`)`).
 | `(a..b).rev()`, `(a..b).step_by(k)`, `r.rev()` | in a `for` loop only (they make no value): the range backwards, or every k-th value (k above 0, else a panic); they chain |
 | `r.contains(x)`, `r.is_empty()`, `r.len()` | of a range value: is x in it, has it no values, how many it has (a `u64`; a `RangeInclusive` of all 2^64 values of a 64-bit type panics); `r.start()`, `r.end()` of a `RangeInclusive` (a `Range`'s are fields) |
 | `Dev.reg.trigger()` | writes a trigger register |
-| `size_of(T)`, `align_of(T)`, `offset_of(T, field)` | T's size, alignment, or a field's offset, in bytes: compile-time integers that take the context's integer type (chapter 16) |
-| `x.load()`, `x.store(v)`, `x.swap(v)`, `x.compare_exchange(c, n)`, `x.fetch_add(v)` (`_sub`, `_and`, `_or`, `_xor`, `_max`, `_min`, `_nand`) | atomic operations on a `shared` integer or bool (a bool: no arithmetic) or through a pointer to one; `compare_exchange` gives `Ok(old)` or `Err(actual)`; sequentially consistent, or with an `atomic.Ordering` last (`x.load(Ordering.Acquire)`, `x.compare_exchange(c, n, success, failure)`) (chapter 18) |
+| `size_of(T)`, `align_of(T)`, `offset_of(T, field)` | T's size, alignment, or a field's offset, in bytes: compile-time integers that take the context's integer type (chapter 17) |
+| `x.load()`, `x.store(v)`, `x.swap(v)`, `x.compare_exchange(c, n)`, `x.fetch_add(v)` (`_sub`, `_and`, `_or`, `_xor`, `_max`, `_min`, `_nand`) | atomic operations on a `shared` integer or bool (a bool: no arithmetic) or through a pointer to one; `compare_exchange` gives `Ok(old)` or `Err(actual)`; sequentially consistent, or with an `atomic.Ordering` last (`x.load(Ordering.Acquire)`, `x.compare_exchange(c, n, success, failure)`) (chapter 19) |
 | `x.sqrt()`, `x.sin()`, ... `f64.from_bits(b)` | f64's methods, Rust's: `abs sqrt floor ceil round trunc fract min max clamp powi powf exp ln log10 log2 sin cos tan asin acos atan atan2 hypot signum copysign to_degrees to_radians is_nan is_finite is_infinite is_sign_negative is_sign_positive to_bits` (chapter 2) |
 
 ## C interop
 
-Chapter 15.
+Chapter 16.
 
 ```text
 extern fn name(a: T, ...) [-> R];      a C function: called as `name` with C's calling convention; calls need `unsafe`
@@ -758,7 +829,7 @@ klc build --lib lib.kl [a.c ...]       a static library for a C program: liblib.
 
 ## Attributes and layout
 
-Chapter 16.
+Chapter 17.
 
 ```text
 #[repr(C)]                     on a struct: C's layout (every struct has it already)
@@ -776,7 +847,7 @@ p as u64                       a pointer's address (a view or raw pointer)
 a as *raw T                    a raw pointer from a u64 address
 ```
 
-- `#[repr(...)]` goes on a union too (chapter 15); `offset_of` of a union's
+- `#[repr(...)]` goes on a union too (chapter 16); `offset_of` of a union's
   field is 0, of a bitfield an error.
 - A packed struct holds plain data (integers, bools, C-like enums, raw
   pointers, function values, arrays and structs of those), nothing
@@ -791,7 +862,7 @@ a as *raw T                    a raw pointer from a u64 address
 
 ## The `cpu` library
 
-Chapter 16; `use cpu;` (lib/cpu.kl). Intrinsics: klc emits the instruction.
+Chapter 17; `use cpu;` (lib/cpu.kl). Intrinsics: klc emits the instruction.
 
 | Function | Bare metal | Linux (user mode) | `unsafe` |
 |---|---|---|---|
@@ -812,7 +883,7 @@ its TLB has 32 entries; `syscall` does `read`, `write`, `getpid` and
 
 ## The `atomic` library
 
-Chapter 18; `use atomic;` or `use atomic.{Ordering};` (lib/atomic.kl), on
+Chapter 19; `use atomic;` or `use atomic.{Ordering};` (lib/atomic.kl), on
 every target.
 
 ```text
@@ -834,7 +905,7 @@ wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ..
 
 Register modes `R W RW`; attributes `consuming trigger shadowed linux waitable`;
 fields `name: bit N` or `name: bits HI..LO [as Enum]`. The board's devices are
-`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 16
+`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 17
 and `lib/board.kl`.
 
 ## klc
@@ -844,35 +915,35 @@ klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target T] [--mmio linux|m
 klc run   FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked] [-- ARGS...]
 klc test  FILE.kl [FILE.c...] [-l NAME...] [--target T] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked]
           [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
-klc fmt   [--check | --diff] PATH...          (format in place; chapter 21)
+klc fmt   [--check | --diff] PATH...          (format in place; chapter 22)
 klc fmt   --stdin                              (standard input to standard output)
-klc doc   FILE.kl [-o DIR] [--private]         (reference pages from doc comments; chapter 12)
+klc doc   FILE.kl [-o DIR] [--private]         (reference pages from doc comments; chapter 13)
 klc doc   --lib [-o DIR] [--private]           (klc's libraries and the built-ins)
 klc test  --doc (FILE.kl | --lib) [--filter TEXT [--exact]] [--timeout SECONDS] [--leak-check] [--checked]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
-klc lsp                                        (a language server on stdin/stdout; chapter 21)
+klc lsp                                        (a language server on stdin/stdout; chapter 22)
 ```
 
 | Option | |
 |---|---|
-| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 15) |
+| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 16) |
 | `-l NAME`, `-lNAME` | link the library NAME (on bare metal, picolibc's) |
 | `-o OUT` | the output (default: the input without `.kl`, or `.ll` with `--emit-ll`; `-` writes IR to stdout) |
 | `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
 | `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux`). Not for bare metal |
 | `--emit-ll` | write LLVM IR instead of an executable (C files and `-l` aren't used) |
-| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 21) |
+| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 22) |
 | `-O0`..`-O3` | clang's level (default `-O2`, or `-O0` with `-g`) |
 | `--leak-check` | count heap blocks and report what is left at exit, and the `os.File`s still open |
 | `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
-| `--lib` | `klc build` only: a static library for a C program (`libFILE.a`, with the C header `FILE.h` of its `export fn`s beside it) from a file without `fn main`; x86_64-linux and klausscpu-linux (chapter 15) |
+| `--lib` | `klc build` only: a static library for a C program (`libFILE.a`, with the C header `FILE.h` of its `export fn`s beside it) from a file without `fn main`; x86_64-linux and klausscpu-linux (chapter 16) |
 
 `klc run` builds for the machine klc runs on (x86_64 on the PC, the board's
 Linux on the board) into a private temporary directory, runs the program
 with the arguments after `--` (and klc's standard input), and exits with
 its status. It takes no `-o`, `--target` or `--emit-ll`.
 
-`klc test` (chapter 14) builds the `test fn`s of FILE.kl and the modules it
+`klc test` (chapter 15) builds the `test fn`s of FILE.kl and the modules it
 uses (not those of klc's libraries) into a test program, and runs each in
 a process of its own (`--target klausscpu-none`: a klausscc emulator run of
 its own), for this machine or bare metal only. It prints `ok    NAME` or
@@ -886,7 +957,7 @@ TEXT (`--exact`: is TEXT), `--timeout` sets each test's limit in seconds
 (default 10), and the arguments after `--` are each test's. FILE.kl needs
 no `main`; one it has isn't run.
 
-`klc fmt` (chapter 21) formats Kl files in Kl's one layout: 4-space
+`klc fmt` (chapter 22) formats Kl files in Kl's one layout: 4-space
 indentation, canonical spaces, at most one blank line in a row, a `{` on
 the line of what it opens; it keeps the line breaks, the comments and the
 text of strings. Each PATH is a file (any name), or a directory: its `.kl`
@@ -917,7 +988,7 @@ condition as written).
 | `--diff` | show what would change as a unified diff; exit status 1 if anything would |
 | `--stdin` | read standard input, write the formatted text to standard output (nothing on an error) |
 
-`klc doc` (chapter 12) writes HTML reference pages from doc comments into
+`klc doc` (chapter 13) writes HTML reference pages from doc comments into
 DIR (default `kldoc`): `index.html`, a page per module (FILE.kl's, the
 modules it uses and klc's libraries it uses), `builtins.html` and a page of
 each module's source. It documents `pub` items (all with `--private`, never
@@ -987,7 +1058,7 @@ A panic prints `panic at FILE:LINE:COL: MESSAGE` on stderr (on the UART bare
 metal) and exits with status 101 (bare metal: halts with 101 in `r12`). A
 program that returns from `main` exits with `main`'s `i32`, or 0; a `main`
 returning `Result<(), E>` prints `error: ` and the error on stderr for an
-`Err` and exits with 1 (chapter 13); `os.exit(code)` exits with `code` (0
+`Err` and exits with 1 (chapter 14); `os.exit(code)` exits with `code` (0
 to 255; another panics). A call of an `extern fn ... -> !` that returns
 all the same stops the program (a trap: SIGILL on x86_64).
 
@@ -1152,7 +1223,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | ``can't tell which `Option` type `None` is here`` | give the variable a type (`let x: Option<i64> = None;`), or use it where the type is known |
 | ``mismatched types: expected T, found `None`, a variant of `Option` `` | `None` (or `Ok`, `Err`) where an `Option` (or `Result`) isn't expected |
 | `` `?` returns early from `f`, which doesn't return an `Option` or a `Result` `` | handle it here (`match`, `if let`, let-else), or make `f` return one |
-| ``` `?` can't return this error: it is E1, but `f` returns Result<T, E2> ``` | no conversion: `match` the error and return an `Err` of `f`'s type |
+| ``` `?` can't return this error: it is E1, but `f` returns Result<T, E2> ``` | `?` converts with `From`: `impl From<E1> for E2`, or `match` the error and return an `Err` of `f`'s type |
 | `` `?` takes the value out of T, which owns memory and is reached through a view `` | `take(&...)?`, or `match` it to look at the value |
 | `the `else` block of a let-else must not finish` | end it with `return`, `break`, `continue` or `panic(...)` |
 | `this pattern matches every value, so `if let` has nothing to test` | use `let`, or a variant's pattern |
@@ -1175,7 +1246,30 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `impl shapes.Shape for geo.Point` must be in the module of the trait or of the type `` | move the `impl` to `shapes` or to `geo` (the orphan rule) |
 | `` `impl Shape for box Node` is for one instance of a generic type `` | `impl<T: Shape> Shape for box T`: an `impl` is for all of a type |
 | `` `Bounded` can't be implemented for a `*const Square`: it is a view `` | implement it for the type the view points to, or for `String` |
-| `` Kl's traits aren't generic ``, `` ... have no associated types ``, `` Kl has no trait objects (`dyn Trait`) ``, `` Kl has no `where` clauses `` | not in Kl: bounds in the angle brackets, an enum for several types |
+| `` Kl has no trait objects (`dyn Trait`) ``, `` a trait has no `where` clause ``, `` a struct has no `where` clause `` | not in Kl: an enum for several types; a trait's requirements are its supertraits and associated types' bounds, a struct's parameters take no bounds |
+| `` a trait's type parameter takes no bounds ``, `` an associated type has no default ``, `` an associated type takes no parameters `` | the bound goes on the function or `impl` that needs it; every `impl` gives the type; no generic associated types |
+| `` an associated constant is written `let NAME: T`, Kl's constant, not `const` `` | write `let` |
+| `` an `impl` gives an associated type its value inside its braces, not in its header `` | `type Item = u8;` in the braces |
+| `` a bound can't bound an associated type inside its arguments (`Item: ...`) `` | write `where I.Item: Ord` |
+| `` Kl has no default type arguments `` | on a struct, enum or function: give `T` at each use (traits have them) |
+| `` `impl Shape` is missing the associated type `Unit` `` / `` ... the constant `SIDES` `` | an `impl` gives every associated type and every constant without a default |
+| `` `S` has no associated type `Unti` ``, `` `Colour` isn't an associated type of trait `Shape` `` | the name the bounds or the trait declare |
+| `` `T.Output` could be `ops.Add`'s or `ops.Mul`'s: say which `` | the qualified form `<T as ops.Add>.Output` |
+| `` `I.Item` isn't known to be `u8`, which `bytes` needs (`Item = u8`) `` | bound it: `I: Iterator<Item = u8>` |
+| `` `S.Unit` is bound to two types: `i64` and `u8` `` / `` `A.Out` is defined through itself `` | one value for a binding; no cycle of associated types |
+| `` `MAX` is a variant of `E`: `E.MAX` would mean the variant `` | rename the trait's constant, or reach it as `<E as Bounded>.MAX` |
+| `` `impl Conv<i64> for W<T>` conflicts with `impl Conv<T> for W<T>` for a `W<i64>` `` | two `impl`s of one trait that could apply to one type: narrow one |
+| `` `impl From<Sq> for Sq` conflicts with klc's `impl<T> From<T> for T` `` | every type converts from itself already: remove it |
+| `` `Into` isn't implemented: implement `From<Tri> for i64`, and `Tri: Into<i64>` follows from it `` | write the `From` (the target's, in the module of the type or the target) |
+| `` `impl ops.Add<u8> for i64` must be in the module of the trait, of the type, or of a type among the trait's arguments `` | no module owns it: give the trait a type of your own as an argument |
+| `` can't tell which `impl Conv<_> for Fx` this is: `Fx` has it for `i16` and `u8`, and the literal `300` could be either `` | give the argument a type: `let n: i16 = 300;` |
+| `` `Fx` isn't `Conv<i64>`, which `Conv.conv` needs of `Self` `` | write the `impl`, or pass what the `impl` takes |
+| `` can't infer what `x.into()` converts to ``, `` `u8` isn't `From<i64>`, which `From.from` needs of `Self` `` | give the result a type (`let y: T = x.into();`) or write `T.from(x)`; a literal receiver is an `i64` |
+| `` `i32` doesn't convert from an `i64`: `into()` is `i32.from(x)` `` | write `i32.from(...)`, whose literal takes the type `i32` converts from; or `try_from`, or `as` |
+| `` operator `+` can't be applied to P ``, `` cannot negate a value of type P `` | `impl ops.Add for P` (`ops.Neg`); in generic code the bound `T: ops.Add<Output = T>` |
+| `` `+=` needs `M: ops.AddAssign` `` | `impl ops.AddAssign for M`: `+=` never falls back to `a = a + b` |
+| `` a `Ro` can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut` `` | implement `ops.IndexMut` too |
+| `` a constant can't call `Fixed`'s `ops.Add`: write its value `` | an associated constant is a constant expression: no operators of yours, no calls |
 | `` `Ord` needs `PartialOrd`: write `#[derive(PartialOrd, Ord)]` `` | derive both, or implement `PartialOrd` |
 | `` `Version` can't derive `PartialOrd`: its field `tag` is a `Tag`, which isn't `PartialOrd` `` | derive it on `Tag` too, or implement the order by hand |
 | `` `Real` can't derive `Ord`: its field `r` is an `f64`, which isn't `Ord` `` | derive `PartialOrd` only |
@@ -1222,18 +1316,26 @@ error: mismatched types: expected [3]i64, found [2]i64
   time); a module's files sit next to each other (no directories of
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
   private fields.
-- **Generics and traits** (chapters 10 and 11): no `where`, default type
-  arguments, const generics, generic constants or `str` type arguments; a
-  generic body can't `free` a `T` (it can `drop` one); klc's libraries
-  have little generic code. **No `dyn Trait`**: dispatch is static, an
-  enum stands in for values of several types. **No generic traits**
-  (`trait From<T>`), associated types or constants, blanket `impl`s
-  (`impl<T: A> B for T`) or `impl`s for one instance (`Stack<i64>`), no
+- **Generics and traits** (chapters 10, 11 and 12): no default type
+  arguments on structs, enums or functions, const generics or `str` type
+  arguments; a generic body can't `free` a `T` (it can `drop` one); klc's
+  libraries have little generic code. **No `dyn Trait`**: dispatch is
+  static, an enum stands in for values of several types. **No blanket
+  `impl`s** (`impl<T: A> B for T`; `Into` and `TryInto` are klc's rules
+  from `From` and `TryFrom`), or `impl`s for one instance (`Stack<i64>`), no
   `impl` for a view (`str`, `*T`, `[]T`: so no trait method on a `str`;
   use a String) and none of a prelude trait for a built-in type. No
-  `<T as Trait>::f`, no `unsafe trait`, no `impl Trait` in a type. **No
-  closures**: functions are plain values with no captured state, so
-  `Option` and `Result` have no `map` or `and_then`.
+  generic associated types, defaults for associated types, or bounds in
+  an associated type's position (`Iterator<Item: Ord>`); associated
+  constants are never array lengths (no const generics) and an inherent
+  constant isn't allowed in a generic `impl`; `where` is not on traits or
+  structs; no `unsafe trait`, no `impl Trait` in a type. Operators:
+  `PartialEq` and `PartialOrd` have no `Rhs` (a type compares only with
+  itself); no operators on views (`&a + &b`); user slicing through
+  `Index` (`g[a..b]`) isn't there; `3.into()` is an `i64`. **Iteration**
+  (`Iterator`, `for` over a type of yours, adapters) is the next milestone
+  (I-b) and isn't built. **No closures**: functions are plain values with
+  no captured state, so `Option` and `Result` have no `map` or `and_then`.
 - **Drops** (chapters 6 and 11): `free` is shallow; a `Drop` is skipped on
   an all-zero value (Rust runs it: a live value that is all zero has its
   cleanup skipped, which klc warns of at the literal that can make one;
@@ -1296,10 +1398,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   byte, with no locale or Unicode collation.
 - **Nesting**: more than 512 levels of nested expressions, blocks, types,
   prefix operators or `else if`s is an error ("nested too deeply").
-- **`klc fmt`** (chapter 21) keeps your line breaks: it doesn't wrap long
+- **`klc fmt`** (chapter 22) keeps your line breaks: it doesn't wrap long
   lines or join short ones, and it doesn't reindent the later lines of a
   multi-line comment. It doesn't format a file with syntax errors.
-- **Tests** (chapter 14): no set-up or tear-down, no tests that must panic,
+- **Tests** (chapter 15): no set-up or tear-down, no tests that must panic,
   none in parallel; a module's tests run only when a program uses it; `klc
   test` runs tests on this machine and the emulator, not from the PC on
   the board's Linux.
@@ -1345,18 +1447,18 @@ error: mismatched types: expected [3]i64, found [2]i64
   a returned frame whose memory a later call's frame has taken over.
 - **Interrupt handlers** exist only on bare metal. Under Linux, only
   `every` (any number, woken by a one-shot timer for the next one due:
-  chapter 18). On bare metal several `every` share the timer at the gcd of
+  chapter 19). On bare metal several `every` share the timer at the gcd of
   their periods, ticking even when none is due; a run missed by more than
   a period is lost, not made up, on every target.
 - **The Linux register whitelist** is the kernel driver's; `wait change` there
   works only for `waitable` registers (the switches).
-- **The mock is a model of the devices programs wait on** (chapter 16):
+- **The mock is a model of the devices programs wait on** (chapter 17):
   the timer, the UART and the cache controller, with 100 cycles of mock
   time an access; it runs no interrupt handlers, types a byte every 2000
   cycles where klausscc counts instructions, and keeps a register
   `KL_MMIO_MOCK` names plain.
 - **Bare metal on the board** replaces Linux until the next boot.
-- **`os`** (chapter 13) is for Linux only: no directories, file
+- **`os`** (chapter 14) is for Linux only: no directories, file
   information, seeking, read-and-write files, processes or sockets; no
   File for standard output; an `os.Error` is the errno alone.
 - **`()`** is never stored or passed: no field, element, pointer target,

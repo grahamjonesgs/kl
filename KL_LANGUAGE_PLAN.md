@@ -15295,6 +15295,132 @@ change; its note on view targets is now in §28.9.
 ### 28.18 Status
 
 Designed (I0, a916f0b), reviewed (1 BLOCKER, 3 MAJOR, 14 MINOR, 6 NIT) and
-revised (I0b, this version; §28.17), on branch `gtraits` (from main
-222e2db); nothing built. To be built in the steps of §28.13, as two parts,
-I-a and I-b.
+revised (I0b; §28.17), on branch `gtraits` (from main 222e2db). **I-a
+built** (steps I1–I6, 2026-11-30): I1 be1b3e5 (declarations, syntax, fmt,
+lib/ops.kl, lib/num.kl, the prelude's conversions), I2+I3 7bab7e8
+(checking, monomorphization, the expansive-cycle fix B1, operators, the
+handlers' per-instance walk M2), I4 c775e4c (conversions, `?` with
+`From`), I5 7170ab4 (lib/fixed.kl, examples/fixed_vs_f64.kl, the
+measurement), I6 (the tools and docs below). I-b (iteration, I7–I8) is
+not built: `Iterator` isn't in the prelude, and lib/iter.kl doesn't exist.
+
+**Tests.** `cargo test` (release) 6318 passed, 0 failed, and 134 unit
+tests; editors/vscode-test 62 + 13 + 53 (extension 0.9.0). New: run/
+gtraits_basic, gtraits_compose, gtraits_modules, gtraits_ops,
+gtraits_every, gtraits_convert, gtraits_convert_pairs (its Rust twin's
+output), gtraits_shadow, gtraits_many, fixed_basic; hw/fixed_cycles,
+gtraits_irq; examples/fixed_vs_f64; fail/gtraits_syntax, gtraits_decl,
+gtraits_calls, gtraits_views, gtraits_recursion, gtraits_ops_fail,
+gtraits_ops_loans, gtraits_handlers, gtraits_convert_fail; lsp gtraits;
+debug gtraits; doc gtraits_pages; fmt generic_traits; generics_tests
+gtraits_names_symbols (the design's run test gtraits_names, as a unit
+test of the symbols). tests/ir.sums: every hash recorded before I
+unchanged, the new programs added.
+
+**The governing-rule check** (main 0060a90's klc against I-a's, over
+main's programs: tests/run, tests/hw, examples, tests/fail, tests/debug,
+tests/klctest and the guide's 237 extracted programs, on each program's
+targets, at -O0 without and with `-g` and `--checked`): 949 programs,
+5,763 builds, 5,688 identical; 0 refused by I that main accepts; 0 IR
+differences (with and without `-g`); diagnostics differ for 16 programs
+main refuses (75 builds), each of invariant 1's kinds:
+fail/generics_syntax (`where` on a function accepted; on a struct, "a
+struct has no `where` clause"), fail/traits_syntax (generic traits,
+`type Item;` and `where` accepted; `const` gets the `let` fix; `impl From`
+missing `from`), fail/methods_syntax (`let` in an inherent `impl`: an
+inherent constant's syntax), fail/option_try (`?` from a `u8` error into
+an `i64` one accepted), fail/hw_syntax_errors, fail/modules_unknown,
+fail/traits_review_d_missing_module and 8 of the guide's chapter-12
+programs (the library list gains `fixed`, `ops`, `num`), and the guide's
+09-option-and-result program 152 (`?`'s help gains "or implement
+`From<E> for F`"). Main's p6b.kl (refused there by the expansive-cycle
+test) is accepted (ID37). The outputs: the IR being the same, so are they.
+
+**Measurements** (the PC). The libraries' parse cost (I1, W's method,
+`klc build hello.kl --emit-ll`, best of 20): debug klc 9.82 ms with
+lib/ops.kl and lib/num.kl (151 lines) against 8.63 ms without
+(`KLC_NO_I_LIBS=1`), release 6.06 against 5.43 ms. The board's native
+measure is in board-native.sh's check.sh (a `note` line), for the
+supervisor to run. gtraits_many (30 types with `ops.Add`, `ops.Mul`, a
+`From<i16>`, a generic function at each) against the same by hand: IR
+144,651 against 140,105 bytes; `.text` the same at -O0 and -O2 on x86-64
+(44,242 / 45,586) and klausscpu-linux (79,132 / 64,412); `klc build`
+0.09 s / 0.49 s and 95 / 103 MB both. `Fixed` against `f64` (klausscc,
+tests/hw/fixed_cycles.kl's printing copy): the 48×16 picture takes
+10,586,380 cycles in f64 and 5,175,142 in Fixed at -O0 (2.0×), 9,751,356
+and 513,918 at -O2 (19×); `.text` at -O0 of `render<f64>` 852 bytes and
+`render<fixed.Fixed>` 1,092 (both inlined at -O2). The two pictures differ
+in 2 of 768 cells (the design expected 0; the example's output records
+2).
+
+**Decided in the build** (decided by Claude, for Graham to review):
+
+- **IB1.** An associated constant's value is checked once (a constant
+  expression: no call, so no user operator) and inlined per instance as
+  its substituted expression, not folded by klc (LLVM folds it); its type
+  may not own memory (it is copied wherever used).
+- **IB2.** An inherent constant is a top-level constant keyed `Type::NAME`
+  (lowered as `@"kl.g.Type::NAME"`), reached as `Type.NAME`; refused on a
+  generic type ("one value for every instance").
+- **IB3.** `klc fmt` keeps the author's line breaks (gofmt's rule): it lays
+  a `where` clause written on lines of its own out as rustfmt does (`where`
+  at the item's level, predicates one in, the body's `{` on its own line)
+  but doesn't break a one-line `where` (§28.2 says "always on its own
+  lines").
+- **IB4.** An operator on a type parameter without the bound keeps main's
+  text ("operator `+` can't be applied to T") with a help and fix adding
+  `ops.Add<Output = T>`, rather than U's missing-bound text; on a program's
+  struct or enum main's text gains "implement `ops.Add` for `P`".
+- **IB5.** klc's libraries' `impl`s (num's `impl Display for
+  TryFromIntError`) aren't "the program's `impl`s" for W's WD15 rule and
+  edges: otherwise every program would have an `impl Display`, and
+  traits_wd15 (a main program) would be refused.
+- **IB6.** Debug names show the trait's module: `ops.Add<V2<i64>,V2<i64>>.add`
+  (symbol `"kl::Add<V2<i64>,V2<i64>>.add"`); `b` takes the debug name.
+- **IB7.** B1 is built with W's one `Self` node per trait: a call adds the
+  edge to it only when the method has a provided body the call may reach;
+  the edges from a bare parameter to every `impl`'s parameters are
+  undecided (§28.3.8). traits_recursion keeps both errors, p6b.kl passes.
+- **IB8.** The handlers' walk (M2) runs after monomorphization over the
+  functions a handler reaches and reports heap use (but `drop`, W's
+  `handler_drops`) or a wait; `contexts` passed everything else first, so
+  what it finds comes through I's trait calls on parameters.
+- **IB9.** `Fixed.abs(MIN)` wraps to MIN; `from_f64` rounds half away from
+  zero (f64's `round`); the decimal is the shortest that reads back, at
+  most 5 digits.
+- **IB10.** Two bounds with associated types of one name (`T: ops.Add +
+  ops.Mul`) give the projection parameters their qualified names
+  (`<T as ops.Mul>.Output`); `T.Output` is then an error with both fixes.
+- **IB11.** `?`'s added help names `From<E> for F` only where `F` isn't a
+  view.
+- **IB12.** In `op=` at a built-in type in an instance, the place's address
+  and the value go into hidden locals only when either may have effects;
+  else the compound assignment is written directly (same behaviour).
+
+**Not done, or done in part** (for the review):
+
+- The language server: hover and go to definition on user operators and
+  on calls of generic traits' functions (the `impl` of the arguments), and
+  the outline's `impl Conv<i16> for V`, are built and tested; hover on
+  projections and associated items, completion of associated types and
+  constants, rename of associated items, signature help with the trait's
+  arguments substituted, and §28.10's new quick fixes (missing associated
+  items in the "implement missing items" fix, a projection's bound as a
+  `where` predicate, `impl Into` to `impl From` (an edit is offered),
+  `const` to `let` (offered)) are not.
+- klc doc shows a trait's parameters with defaults and its associated
+  types and constants (tested); the prelude's conversions table on the
+  built-ins page is prose, and a type's "Trait implementations" don't yet
+  list rule (c)'s `impl`s written for other types (`i32 * Fixed` under
+  `Fixed`).
+- §28.3.9's error for naming klc's `ops` traits in a program with its own
+  ops.kl (XD6's pattern) isn't built: there `ops.Add` names the program's
+  module's item (an unknown one is reported as such); operators still work
+  by identity (gtraits_shadow).
+- The literal rule applies to calls of a generic trait's functions and to
+  operands, not through a generic function's bounds (`make.<i16, Fx>(4)`
+  needs its arguments: `make(4)` takes `i64`).
+- The unit tests §28.12 lists for the unifier/overlap and for the operator
+  predicates against `binary` for every built-in pair are covered by the
+  run/fail tests (gtraits_decl's overlap cases, gtraits_convert_pairs'
+  every pair against Rust) rather than written as unit tests.

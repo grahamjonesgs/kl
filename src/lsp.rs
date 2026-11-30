@@ -1685,7 +1685,7 @@ fn symbols(a: &Analysis) -> Json {
             }
             Item::Impl(i) if a.in_main(i.span.lo) => {
                 let ch: Vec<Json> = i.methods.iter().map(|m| method_symbol(a, m)).collect();
-                let name = format!("impl {} for {}", crate::parser::bound_text(&i.trait_), type_text(a, &i.head));
+                let name = format!("impl {} for {}", crate::modules::shown_key(&crate::parser::bound_text(&i.trait_)), type_text(a, &i.head));
                 out.push(symbol(a, &name, written_generics(&i.generics), kind::SYM_CLASS, i.span, i.trait_.span, ch));
             }
             _ => {}

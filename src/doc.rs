@@ -481,11 +481,30 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let line = line_of(src, t.name.span);
                 let mut sig = kw_pieces(t.public, &["trait"]);
                 sig.push(piece(&name, "dev", None));
+                // Its parameters with their defaults (milestone I).
+                if !t.params.is_empty() {
+                    let ps: Vec<String> = t.params.iter().map(|tp| match &tp.default {
+                        Some(d) => format!("{} = {}", tp.name.name, crate::modules::shown_key(&crate::parser::type_text(d))),
+                        None => tp.name.name.clone(),
+                    }).collect();
+                    sig.push(piece(&format!("<{}>", ps.join(", ")), "", None));
+                }
                 if !t.supers.is_empty() {
                     let ss: Vec<String> = t.supers.iter().map(|x| crate::modules::shown_key(&crate::parser::bound_text(x)).into_owned()).collect();
                     sig.push(piece(&format!(": {}", ss.join(" + ")), "", None));
                 }
                 let mut members = Vec::new();
+                // Its associated types and constants first (milestone I).
+                for a in &t.assoc {
+                    let ml = line_of(src, a.name.span);
+                    let text = lines.get(ml.saturating_sub(1)).map(|l| l.trim().to_string()).unwrap_or_default();
+                    members.push(Member { name: a.name.name.clone(), id: format!("type.{name}.{}", a.name.name), sig: vec![piece(&text, "", None)], doc: doc_above(&lines, ml), line: ml, at: None });
+                }
+                for c in &t.consts {
+                    let ml = line_of(src, c.name.span);
+                    let text = lines.get(ml.saturating_sub(1)).map(|l| l.trim().to_string()).unwrap_or_default();
+                    members.push(Member { name: c.name.name.clone(), id: format!("const.{name}.{}", c.name.name), sig: vec![piece(&text, "", None)], doc: doc_above(&lines, ml), line: ml, at: None });
+                }
                 for m in &t.methods {
                     let ml = line_of(src, m.span);
                     let text = lines.get(ml.saturating_sub(1)).map(|l| l.trim().trim_end_matches('{').trim().to_string()).unwrap_or_default();

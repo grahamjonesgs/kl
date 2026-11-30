@@ -1,4 +1,4 @@
-# 12. Modules and libraries
+# 13. Modules and libraries
 
 A program can be split into files. Each file is a **module**, named after
 the file: `shapes.kl` is module `shapes`. The program's own file (the one
@@ -227,20 +227,20 @@ klc's libraries:
 
 | Library | What it has | |
 |---|---|---|
-| `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 16 |
-| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`, `display.float(x, places)`; `display.bcd(n)` for the hex registers | chapter 16 |
-| `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 17 |
+| `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 17 |
+| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`, `display.float(x, places)`; `display.bcd(n)` for the hex registers | chapter 17 |
+| `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 18 |
 | `fmt` | numbers padded to a width: hex, binary, decimal; an f64 to N places (`fmt.fixed`) or in scientific notation (`fmt.sci`) | below |
 | `text` | str helpers: `text.parse_int`, `text.parse_float`, `trim`, `starts_with`, `find`, splitting | below |
 | `random` | a seeded generator (`random.seed`, `next`, `below`, `range`) and the board's TRNG (`random.hardware`, bare metal) | below |
-| `os` | a Linux program's surroundings: `os.args()`, `os.getenv`, `os.exit`, `os.read_line`, `os.eprint`, files (`os.open`, `os.File`), `os.read_file`, time (Linux only) | chapter 13 |
-| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 15 |
-| `cpu` | KlaussCPU's own instructions as intrinsics: system registers, the cycle counter, the caches, the TLB, `cpu.syscall` | chapter 16 |
-| `atomic` | the orderings of atomic operations (`Ordering.Acquire`, ...), `atomic.fence` | chapter 18 |
+| `os` | a Linux program's surroundings: `os.args()`, `os.getenv`, `os.exit`, `os.read_line`, `os.eprint`, files (`os.open`, `os.File`), `os.read_file`, time (Linux only) | chapter 14 |
+| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 16 |
+| `cpu` | KlaussCPU's own instructions as intrinsics: system registers, the cycle counter, the caches, the TLB, `cpu.syscall` | chapter 17 |
+| `atomic` | the orderings of atomic operations (`Ordering.Acquire`, ...), `atomic.fence` | chapter 19 |
 | `cmp` | `cmp.Ordering` (what `a.cmp(&b)` gives) and `cmp.max`, `cmp.min` of any `Ord` type | chapter 11 |
 
 `text`, `fmt`, `random` and `display` end with tests of their own (`test
-fn`, chapter 14): a program's `klc test` doesn't run them, and `klc test
+fn`, chapter 15): a program's `klc test` doesn't run them, and `klc test
 lib/text.kl` in klc's checkout does.
 
 ### `fmt`: numbers padded to a width
@@ -389,7 +389,7 @@ either is an error, while the generator works everywhere. On a CPU
 without a TRNG (CPU_FEATURES bit 20; klausscc's emulator has none),
 `hardware` panics.
 
-`klc lsp` (chapter 21) completes a module's items after `shapes.` with their
+`klc lsp` (chapter 22) completes a module's items after `shapes.` with their
 signatures and doc comments, and module names after `use `; go to
 definition opens the module's file.
 
@@ -399,7 +399,9 @@ A trait is an item like any other: `pub trait Shape` in module `shapes`
 is `shapes.Shape` elsewhere, or `Shape` after `use shapes.{Shape};`. An
 `impl Trait for Type` must be written in the module that declares the
 trait or the module that declares the type (for a built-in type, which has
-no module, the trait's): the *orphan rule*. Two modules written apart can
+no module, the trait's): the *orphan rule*. For a generic trait it has a
+third case: the module of a struct or enum among the trait's arguments
+(`impl ops.Mul<Money> for i64` beside `Money`, chapter 12). Two modules written apart can
 then never give one type the same trait, so combining them can't make a
 conflict, and the `impl` is always beside the trait or the type. And a
 trait's methods are found only where the trait is seen: in the file that
@@ -498,7 +500,7 @@ module with `pub fn drop(c: box Cell)` keeps calling its own.
 
 The program's own items keep their names. A module's are its name, a dot
 and the item's name: an error message says `shapes.Rect`, a panic in a
-module gives the module's file and line, and a debugger (chapter 21) shows a
+module gives the module's file and line, and a debugger (chapter 22) shows a
 module's function as `shapes.area` in a backtrace and its types as
 `shapes.Rect`, and a method as `shapes.Rect.area`. Two modules can each
 have an `area`, and so can the program.
@@ -609,7 +611,7 @@ The words can also be written rustdoc's way: ```` ```no_run ````,
 ```` ```kl,no_run ````. `klc test --doc` warns about a fence it won't test
 that looks meant as Kl (```` ```norun ````, ```` ```kl norun ````).
 
-`klc test FILE.kl` runs the `test fn`s only (chapter 14); `--doc` is a
+`klc test FILE.kl` runs the `test fn`s only (chapter 15); `--doc` is a
 separate run because every example is a program of its own, built with
 clang, which takes a while on the board. `klc test --doc` prints `ok` or
 `FAIL` per example, named after the item and the fence's line, and a
@@ -617,4 +619,4 @@ summary; `--filter` and `--timeout` work as for `klc test`, and `klc test
 --doc --lib` runs the examples of klc's libraries.
 
 `klc lsp` shows the same doc comments when you hover over an item, and in
-completion (chapter 21).
+completion (chapter 22).

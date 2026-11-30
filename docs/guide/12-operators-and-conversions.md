@@ -1,0 +1,513 @@
+# 12. Operators, conversions and iterators
+
+Chapter 11's traits had no parameters. Generic traits do, and klc's own
+libraries use them for what Rust's `std::ops` and `From` do: `a + b`, `-a`,
+`a += b` and `a[i]` on types of yours, and conversions between types.
+This chapter is those, and `Fixed`, a fixed-point number built from them.
+(Iteration, `for` over a type of yours, comes with a later milestone, at
+the end of this chapter.)
+
+An operator on klc's own types is what it always was: `a + b` on two
+`i64`s is the machine's addition, however generic code reaches it. The
+traits are consulted only where the operands are of a type of yours.
+
+## Operators on your own types
+
+`use ops;` names the operator traits (Rust's `std::ops`): `Add`, `Sub`,
+`Mul`, `Div`, `Rem`, `BitAnd`, `BitOr`, `BitXor`, `Shl` and `Shr` for `a + b`
+and its kin, `Neg` and `Not` for `-a` and `!a`, an `...Assign` for each of
+the ten (`AddAssign` is `a += b`), and `Index` and `IndexMut` for `a[i]`.
+The operators work without `use ops;`; the `use` is for writing the
+trait's name (`impl ops.Add for V2`, a bound `T: ops.Add`) or calling its
+method by name (`a.add(b)`).
+
+An `impl` has the trait's arguments after its name, and an associated
+type, `Output`, the type of the result:
+
+```kl
+use ops;
+
+#[derive(Debug)]
+struct V2<T> { x: T, y: T }
+
+impl<T: ops.Add<Output = T>> ops.Add for V2<T> {
+    type Output = V2<T>;
+    fn add(self: Self, o: V2<T>) -> V2<T> {
+        V2 { x: self.x + o.x, y: self.y + o.y }
+    }
+}
+
+impl<T: ops.Mul<Output = T> + Copy> ops.Mul<T> for V2<T> {
+    type Output = V2<T>;
+    fn mul(self: Self, k: T) -> V2<T> {
+        V2 { x: self.x * k, y: self.y * k }
+    }
+}
+
+impl<T: ops.Neg<Output = T>> ops.Neg for V2<T> {
+    type Output = V2<T>;
+    fn neg(self: Self) -> V2<T> {
+        V2 { x: -self.x, y: -self.y }
+    }
+}
+
+impl<T: ops.Add<Output = T> + Copy> ops.AddAssign for V2<T> {
+    fn add_assign(var self, o: V2<T>) {
+        self.x = self.x + o.x;
+        self.y = self.y + o.y;
+    }
+}
+
+fn main() {
+    var v = V2 { x: 1, y: 2 } + V2 { x: 10, y: 20 };
+    v += V2 { x: 100, y: 100 } * 2;
+    print(v, " ", -v, "\n");
+    let f = V2 { x: 0.5, y: 1.5 } * 2.0;
+    print(f, "\n");
+}
+```
+```text output
+V2 { x: 211, y: 222 } V2 { x: -211, y: -222 }
+V2 { x: 1.0, y: 3.0 }
+```
+
+`ops.Add` is `Add<Rhs = Self>`: with no argument the right operand has the
+type of the left, so `impl ops.Add for V2<T>` is `Add<V2<T>>`, and `impl
+ops.Mul<T> for V2<T>` is a second `impl` of another trait instance for the
+same type, told apart by its argument. `v * 2` is the one with `Rhs = i64`;
+the literal `2` takes the type that `Rhs` gives it. One type can have as many
+`impl`s of an operator as it has right operands, and `a + b + c` is `(a + b)
++ c`, each step choosing its own.
+
+The receiver of `add` is `self: Self`, Rust's `self` by value: an operator
+takes its operands, as `a + b` consumes `a` and `b` (below). The assignment
+operators take a `var self`, `a += b` being `a.add_assign(b)`. The traits
+are these (every `Rhs` defaults to `Self`):
+
+| Operator | Trait, method | Built in for |
+|---|---|---|
+| `+ - * / %` | `Add`, `Sub`, `Mul`, `Div`, `Rem` (`add`, `sub`, ...) | the integer types and `f64` |
+| `& \| ^` | `BitAnd`, `BitOr`, `BitXor` | the integer types and `bool` |
+| `<< >>` | `Shl`, `Shr` (the right operand any integer type) | the integer types |
+| `-a` | `Neg` (`neg`) | the signed integer types and `f64` |
+| `!a` | `Not` (`not`) | the integer types and `bool` |
+| `+= -= *= /= %=`, `&= \|= ^= <<= >>=` | `AddAssign` ... `ShrAssign` (`add_assign`, ...), no `Output` | as the operator |
+| `a[i]` | `Index<Idx>`, `IndexMut<Idx>` (`index`, `index_mut`) | nothing |
+
+"Built in" means klc's own operation: a bound `T: ops.Add<Output = T>` is
+met by `i64` and `f64`, and `a + b` in a generic function at those types
+is the same instruction as in hand-written code. `==` and `<` are not in
+the table: they stay `PartialEq` and `PartialOrd` (chapter 11), which
+compare a type only with itself.
+
+### The other operand's type, and the left one
+
+A type of yours may be the *right* operand of a built-in type's operator,
+when the `impl` is in the module of that type (chapter 13's rule, which
+for a generic trait also admits the module of a type among the trait's
+arguments): `3 * m` for an `i64` and a `Money` is an `impl ops.Mul<Money>
+for i64`. The result needn't be the operand's type: `Output` is whatever
+the `impl` says.
+
+```kl
+use ops;
+
+struct Money { cents: i64 }
+
+impl ops.Mul<Money> for i64 {
+    type Output = Money;
+    fn mul(self: Self, m: Money) -> Money {
+        Money { cents: self * m.cents }
+    }
+}
+
+impl ops.Sub for Money {
+    type Output = i64;
+    fn sub(self: Self, o: Money) -> i64 {
+        self.cents - o.cents
+    }
+}
+
+fn main() {
+    let a = 3 * Money { cents: 250 };
+    print(a.cents, " ", a - Money { cents: 50 }, "\n");
+}
+```
+```text output
+750 700
+```
+
+Number expressions are typed as they always were: if the left operand is a
+number, the right one is checked first as a number of that type, so `k * 2`
+for an `i32` named `k` is an `i32` product whatever `impl`s exist.
+
+### Operators consume their operands
+
+In Rust, `a + b` on two `String`s moves both. Kl's operators do the same for
+a type that owns memory: `add` receives `a` and `b` by value, and after `a +
+b` neither is usable (chapter 6). An operator never takes a view: Kl has no
+`impl Add<&V2> for &V2`. To keep an operand, `clone` it, and that costs what a
+`clone` costs:
+
+```kl
+use ops;
+
+struct Text { s: String }
+
+impl ops.Add for Text {
+    type Output = Text;
+    fn add(self: Self, o: Text) -> Text {
+        var s = self.s;
+        append(&s, o.s);
+        Text { s: s }
+    }
+}
+
+impl Clone for Text {
+    fn clone(self) -> Text {
+        Text { s: clone(self.s) }
+    }
+}
+
+fn main() {
+    let x = Text { s: format("ab") };
+    let y = Text { s: format("cd") };
+    let z = clone(x) + clone(y);
+    print(z.s, " ", x.s, "+", y.s, "\n");
+}
+```
+```text output
+abcd ab+cd
+```
+
+For a `Copy` type, which is every type of plain numbers, there is nothing to
+write. For a big owning type the answer is a method taking views
+(`a.concat(b)`), not an operator.
+
+### `+=` is its own trait
+
+Rust's rule, and not C++'s: `a += b` calls `AddAssign`, and a type with `Add`
+and without `AddAssign` has no `+=`. klc doesn't rewrite it as `a = a + b`
+(that would need `a` to be consumed and written back, which not every type
+can do):
+
+```kl fail
+use ops;
+
+struct M { v: i64 }
+
+impl ops.Add for M {
+    type Output = M;
+    fn add(self: Self, o: M) -> M {
+        M { v: self.v + o.v }
+    }
+}
+
+fn main() {
+    var m = M { v: 1 };
+    m += M { v: 2 };
+}
+```
+```text error
+`+=` needs `M: ops.AddAssign`
+implement it: `impl ops.AddAssign for M`
+```
+
+For a `Copy` type with `Output = Self`, write `*self = *self + rhs;` in
+`add_assign`. A `+=` on a number that is in a user type (`g[i] += 1`, where
+the grid's `Output` is a `u8`) is the number's own `+=`.
+
+## Generic code over operators
+
+A bound with a binding, `ops.Add<Output = T>`, says the sum is a `T` again, and
+generic code can then add. `where` (chapter 10) keeps a long list of bounds
+readable:
+
+```kl
+use ops;
+
+fn dot<T>(a: []const T, b: []const T, zero: T) -> T
+where
+    T: ops.Add<Output = T> + ops.Mul<Output = T> + Copy,
+{
+    var s = zero;
+    for i in 0..a.len {
+        s = s + a[i] * b[i];
+    }
+    s
+}
+
+fn main() {
+    let xs = [1, 2, 3];
+    let ys = [4, 5, 6];
+    let fs = [0.5, 1.5];
+    let gs = [3.0, 2.0];
+    print(dot(xs[..], ys[..], 0), " ", dot(fs[..], gs[..], 0.0), "\n");
+}
+```
+```text output
+32 4.5
+```
+
+The same `dot` serves a `V2`, a `Fixed` (below) or any type with those
+traits; `dot<i64>` is the code a hand-written `i64` version would be.
+
+## Indexing
+
+`a[i]` on a type of yours is `Index`'s `index`, which returns a read-only
+view of the element (`*const Output`); where the program writes through the
+place, `a[i] = v`, `a[i].x += 1`, `a[i].bump()` with a `var self` method,
+or `&a[i]` where a `*T` is wanted, klc uses `IndexMut`'s `index_mut`, which
+returns a writable one:
+
+```kl
+use ops;
+
+struct Cell { x: i64, y: i64 }
+
+struct Grid { w: i64, cells: [6]Cell }
+
+impl ops.Index<(i64, i64)> for Grid {
+    type Output = Cell;
+    fn index(self, at: (i64, i64)) -> *const Cell {
+        &self.cells[at.1 * self.w + at.0]
+    }
+}
+
+impl ops.IndexMut<(i64, i64)> for Grid {
+    fn index_mut(var self, at: (i64, i64)) -> *Cell {
+        &self.cells[at.1 * self.w + at.0]
+    }
+}
+
+fn main() {
+    var g = Grid { w: 3, cells: [Cell { x: 0, y: 0 }; 6] };
+    g[(1, 1)] = Cell { x: 1, y: 2 };
+    g[(1, 1)].y += 10;
+    let c = g[(1, 1)];
+    print(c.x, " ", c.y, " ", g[(2, 0)].x, "\n");
+}
+```
+```text output
+1 12 0
+```
+
+Reading copies the element (it must be `Copy`: an owner is moved out with
+`take(&g[i])`, which writes, so needs `IndexMut`). A type with `Index`
+and no `IndexMut` can't be written through `[]` ("a `Grid` can't be written
+through `[]`: it implements `ops.Index`, not `ops.IndexMut`"). The key is a
+type that can be stored, so no `str` (a map keyed by `String`, taking it by
+value, is fine). Slicing, `g[a..b]` on your type, isn't there.
+
+A bare `let p = &g[i];` is a read-only view, as it is with `Index` alone,
+and keeps `g` from being written while `p` is alive (chapter 6's rule for any
+view). Writable views are asked for where they are written: `&g[i]` where a
+`*Cell` is expected.
+
+## Conversions: `From`, `Into`, `TryFrom`, `TryInto`
+
+The prelude has four traits, Rust's names and meanings:
+
+```kl fragment
+trait From<T> { fn from(value: T) -> Self; }
+trait Into<T> { fn into(self: Self) -> T; }
+trait TryFrom<T> { type Error; fn try_from(value: T) -> Result<Self, Self.Error>; }
+trait TryInto<T> { type Error; fn try_into(self: Self) -> Result<T, Self.Error>; }
+```
+
+You write `From` and `TryFrom`; `Into` and `TryInto` follow by a rule of klc's
+(`x.into()` is `T.from(x)`, whatever `T` the context asks for), so writing
+`impl Into` is an error that says which `From` to write instead. klc gives
+every type `From<T> for T` (writing it is an error), and Rust's lossless
+conversions between its number types (`i64.from(b)` for a `u8`; `f64.from(x)`
+for an integer of up to 32 bits; `i64.from(true)`). `TryFrom` is built in between
+every two integer types, with `num.TryFromIntError` (lib/num.kl) as its
+error. Anything else is an `impl` of yours, in the module of the target type
+or the source, as chapter 11's rule says:
+
+```kl
+use num;
+
+struct Celsius { deg: i64 }
+
+impl From<i64> for Celsius {
+    fn from(d: i64) -> Celsius {
+        Celsius { deg: d }
+    }
+}
+
+impl From<Celsius> for f64 {
+    fn from(c: Celsius) -> f64 {
+        c.deg as f64
+    }
+}
+
+enum Bad { Range(num.TryFromIntError), Negative(i64) }
+
+impl From<num.TryFromIntError> for Bad {
+    fn from(e: num.TryFromIntError) -> Bad {
+        Bad.Range(e)
+    }
+}
+
+fn byte(n: i64) -> Result<u8, Bad> {
+    if n < 0 {
+        return Err(Bad.Negative(n));
+    }
+    let b: u8 = n.try_into()?;
+    Ok(b)
+}
+
+fn main() {
+    let c = Celsius.from(21);
+    let d: Celsius = 30.into();
+    let f: f64 = c.into();
+    let small: u8 = 200;
+    print(f, " ", f64.from(d), " ", i64.from(small), "\n");
+    print(byte(200), " ", byte(300).is_err(), " ", u8.try_from(7), "\n");
+    match byte(300) {
+        Err(Bad.Range(e)) => print(e, "\n"),
+        _ => {}
+    }
+}
+```
+```text output
+21 30 200
+Ok(200) true Ok(7)
+out of range integral type conversion attempted
+```
+
+`?` (chapter 9) uses `From` too: where the function's error type differs
+from the operand's, the error is converted with `From<E1> for E2`, as in
+Rust; `byte` above turns the `TryFromIntError` into a `Bad`. With the same
+error type `?` is what it was.
+
+Which `impl` a call means follows from the argument. `Celsius.from(21)` has
+one candidate, and a literal takes the type that candidate asks for. Where
+several integer types are candidates a literal is an `i32` if that is one of
+them (`f64.from(3)`), and otherwise the call is ambiguous, with an error
+asking for a typed literal (`Fx.from(300)` where `Fx` converts from an `i16`
+and from a `u8`).
+
+In a generic function, a bound `T: From<i16>` means `T.from(x)` with an
+`i16` `x`. Several bounds of one trait with different arguments are fine
+(`T: From<i16> + From<i32>`), and `T.from(3)` then picks by the literal's type.
+
+### The qualified form
+
+When a name would be ambiguous, write the trait: `Trait.<A>.f(x)` gives the
+trait's arguments, and `<T as Trait<A>>.name` names the trait and the
+type in a type or an expression:
+
+```kl
+use ops;
+
+trait Bounded {
+    let MIN: Self;
+    let MAX: Self;
+}
+
+impl Bounded for u8 {
+    let MIN: u8 = 0;
+    let MAX: u8 = 255;
+}
+
+fn widen<T: From<u16>>(x: u16) -> T {
+    <T as From<u16>>.from(x)
+}
+
+fn sum_type<T: ops.Add>(a: T, b: T) -> <T as ops.Add>.Output {
+    a + b
+}
+
+fn main() {
+    let w: u64 = widen(7);
+    print(w, " ", sum_type(2, 3), " ", <u8 as Bounded>.MAX, "\n");
+}
+```
+```text output
+7 5 255
+```
+
+Chapter 11 has the rest of the syntax.
+
+## `Fixed`
+
+KlaussCPU has no floating-point unit; `f64` is software. `lib/fixed.kl`'s
+`Fixed` is a Q16.16 number, 16 integer and 16 fractional bits in an `i32`,
+which uses only integer instructions, and its operators come from the traits
+above:
+
+```kl
+use fixed;
+use ops;
+
+fn lerp<T>(a: T, b: T, t: T) -> T
+where
+    T: ops.Add<Output = T> + ops.Sub<Output = T> + ops.Mul<Output = T> + Copy,
+{
+    a + (b - a) * t
+}
+
+fn main() {
+    let one = fixed.Fixed.ONE;
+    let x = fixed.Fixed.from(3) * one / 2;
+    print(x, " ", x.to_bits(), " ", -x, " ", x.floor(), "\n");
+    print(2 * x, " ", x * 2, " ", x > one, "\n");
+    let quarter = fixed.Fixed.from_f64(0.25);
+    print(lerp(fixed.Fixed.ZERO, fixed.Fixed.from(10), quarter), " ", lerp(0.0, 10.0, 0.25), "\n");
+    print(fixed.Fixed.try_from(40000).is_err(), " ", fixed.Fixed.MAX + fixed.Fixed.DELTA == fixed.Fixed.MIN, "\n");
+}
+```
+```text output
+1.5 98304 -1.5 1
+3 3 true
+2.5 2.5
+true true
+```
+
+`Fixed` has the constants `ZERO`, `ONE`, `MIN`, `MAX` and `DELTA` (an
+inherent constant, `impl Fixed { pub let ONE: Fixed = ...; }`), the
+operators (`Fixed` with `Fixed`, and `Fixed` with an `i32` on either side
+for `*`, and on the right for `/`), `From<i16>`, `TryFrom<i32>` and
+`TryFrom<i64>`, `From<Fixed> for f64`, `from_f64`, `abs`, `floor`, `to_i32`
+and `to_bits`. Multiplication keeps a 64-bit product and shifts it down 16
+bits (rounding toward minus infinity), division is the dividend shifted up and
+divided (and a zero divisor panics, as for an integer), and every operation
+wraps on overflow as Kl's integers do. `examples/fixed_vs_f64.kl` renders the
+same Mandelbrot picture through one generic function with `f64` and with
+`Fixed`.
+
+## Where Kl differs from Rust
+
+- **`3.into()`** is a conversion of an `i64`: an integer literal as the
+  receiver has no other type to take, so `let n: i32 = 3.into();` is an
+  error ("an integer literal before `.into()` is an `i64`: write
+  `i32.from(...)`"), where Rust's `3.into()` is inferred from the target.
+  Write `Fixed.from(3)`, whose argument takes the type its candidate
+  `impl`s ask for. `x.into()` with no type to go to (`let y = x.into();`)
+  is an error.
+- **Operators consume their operands**, for a type that owns memory,
+  with no `&a + &b`. `clone(a) + clone(b)` is how to keep them, and it has
+  a `clone`'s cost.
+- **`==` and `<`** take no right-hand type: `PartialEq` and `PartialOrd` have
+  no `Rhs` (so a `Fixed` compares with a `Fixed`, `f == Fixed.from(3)`, never
+  with `3`).
+- **No `+=` from `+`**: each assignment operator is its own trait.
+- **No blanket `impl`s of yours**: `impl<T: A> B for T` is refused (with, for
+  `Into` and `TryInto`, the rule that makes them from `From` and
+  `TryFrom`; there is nothing else Kl does for them). Write the `impl`s.
+- **Method order**: a program's own method of a trait on a built-in type
+  wins over a method klc has built in (a user `into` on a `u8` is called, not
+  the conversion's); after the type's own methods, the rules of chapter 11.
+- **Handlers**: an operator or conversion of klc's traits is checked at each
+  instance: an `every` handler adding `Fixed`s is fine though some other
+  `impl ops.Add` of the program allocates.
+
+## Iterators: not yet
+
+Rust's `Iterator`, `for x in it` over a type of yours and the adapters
+(`map`, `enumerate`, ...) belong to the next milestone, I-b, and aren't in
+klc yet. `for` ranges, arrays and slices work as chapter 3 describes. The
+associated types they need are there, so a trait of your own can say `type
+Item;`, as chapter 11 shows.
