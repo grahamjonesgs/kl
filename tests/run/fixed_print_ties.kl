@@ -1,0 +1,48 @@
+// lib/fixed.kl's printing (plan §28.8, IB9; the core review's NIT 4): the
+// shortest decimal of at most five fractional digits that reads back as
+// the same number; where two five-digit decimals are equally near (an odd
+// multiple of 1/64), the one with the even last digit, as Rust rounds a
+// tie (`format!("{:.5}", 0.015625)` is `0.01562`). The outputs are the
+// first of Rust's `{:.1}` ... `{:.5}` of the exact value that reads back,
+// the same for all 131,072 values checked (0 to 1, and -3 to -4).
+use fixed;
+
+fn show(b: i32) {
+    print(b, " ", fixed.Fixed.from_bits(b), "\n");
+}
+
+fn main() {
+    show(1024);
+    show(3072);
+    show(5120);
+    show(7168);
+    show(64512);
+    show(62464);
+    show(1023);
+    show(1025);
+    show(0 - 1024);
+    show(0 - 3072);
+    show(66560);
+    show(0 - 134144);
+    show(32768);
+    show(16384);
+    show(6554);
+    show(0 - 6554);
+}
+
+// out: 1024 0.01562
+// out: 3072 0.04688
+// out: 5120 0.07812
+// out: 7168 0.10938
+// out: 64512 0.98438
+// out: 62464 0.95312
+// out: 1023 0.01561
+// out: 1025 0.01564
+// out: -1024 -0.01562
+// out: -3072 -0.04688
+// out: 66560 1.01562
+// out: -134144 -2.04688
+// out: 32768 0.5
+// out: 16384 0.25
+// out: 6554 0.1
+// out: -6554 -0.1

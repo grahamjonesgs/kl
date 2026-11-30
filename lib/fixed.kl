@@ -216,8 +216,11 @@ impl From<Fixed> for f64 {
 }
 
 /// The shortest decimal that reads back as the same number (at most five
-/// fractional digits), as the `fixed` crate prints: `1.5`, `0.1` (for the
-/// nearest number to 0.1), `-32768`.
+/// fractional digits): `1.5`, `0.1` (for the nearest number to 0.1),
+/// `-32768`. Where two five-digit decimals are equally near (the 32
+/// fractions that are odd multiples of 1/64), the one with an even last
+/// digit, as Rust rounds a tie (`format!("{:.5}", 0.015625)` is
+/// `0.01562`).
 impl Display for Fixed {
     fn fmt(self, f: *Formatter) {
         var v = self.bits as i64;
@@ -242,7 +245,14 @@ impl Display for Fixed {
             scale *= 10;
             digits += 1;
         }
-        var d = (frac * scale * 2 + 65536) / (65536 * 2);
+        // To the nearest, a tie to the even digit (only five digits have
+        // ties that read back).
+        let exact = frac * scale;
+        var d = exact / 65536;
+        let rest = exact % 65536;
+        if rest > 32768 || (rest == 32768 && d % 2 == 1) {
+            d += 1;
+        }
         f.write(".");
         // Its digits, leading zeros included, trailing ones left out.
         var lead = scale / 10;
