@@ -2646,7 +2646,13 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
     let p = analyze(uri, &probe, target, &a.open, &probe_context(a), a.program.clone());
     let ty = p.index.exprs.iter().filter(|(sp, t)| sp.hi as usize == dot && !t.is_flexible()).max_by_key(|(sp, _)| sp.hi - sp.lo).map(|(_, t)| t.clone());
     if let Some(t) = ty {
-        return members(&p, &t, dot as u32);
+        let mut out = members(&p, &t, dot as u32);
+        // `into_iter` only on what it can take (the verification of I-b's
+        // tools fixes, MINOR 2).
+        if !receiver_movable(a, &chain, cstart, dot) {
+            out.retain(|j| !(j.get("label").str() == Some("into_iter") && j.get("detail").str().is_some_and(|d| d.starts_with("v.into_iter"))));
+        }
+        return out;
     }
     // A float literal (`2.0.`, milestone N's review): f64's methods, also
     // when an incomplete line before it keeps the probe from typing it.
@@ -2674,7 +2680,64 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
             }
         });
     }
-    ty.map_or_else(Vec::new, |t| members(a, &t, dot as u32))
+    let mut out = ty.map_or_else(Vec::new, |t| members(a, &t, dot as u32));
+    if !receiver_movable(a, &chain, cstart, dot) {
+        out.retain(|j| !(j.get("label").str() == Some("into_iter") && j.get("detail").str().is_some_and(|d| d.starts_with("v.into_iter"))));
+    }
+    out
+}
+
+/// Can a call on the receiver before `dot` (`chain`, its names from
+/// `cstart`, when it is a chain of names) move it (`into_iter`, the
+/// verification of I-b's tools fixes, MINOR 2): a local or a field of one
+/// not reached through a view, or a value made there (a call's); not an
+/// element (`v[0].`), `(*p).`, a top-level variable, or a field through a
+/// view (`h.words.` with `h: *const H`).
+fn receiver_movable(a: &Analysis, chain: &[&str], cstart: usize, dot: usize) -> bool {
+    let text = a.text();
+    let b = text.as_bytes();
+    if chain.iter().all(|c| c.is_empty()) || cstart == dot {
+        return match dot.checked_sub(1).map(|i| b[i]) {
+            Some(b']') => false,
+            Some(b')') => {
+                // `(*p).`: parentheses that aren't a call's, round a deref.
+                let mut depth = 0;
+                let mut open = None;
+                for i in (0..dot).rev() {
+                    match b[i] {
+                        b')' => depth += 1,
+                        b'(' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                open = Some(i);
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                !open.is_some_and(|o| text[o + 1..].trim_start().starts_with('*') && (o == 0 || !(is_ident(b[o - 1]) || b[o - 1] == b'>')))
+            }
+            _ => true,
+        };
+    }
+    if cstart > 0 && b[cstart - 1] == b'*' {
+        return false;
+    }
+    let ix = &a.index;
+    let mut ty = match visible_locals(a, dot).iter().find(|l| l.name == chain[0]) {
+        Some(l) => l.ty.clone(),
+        // A top-level variable, a module's item: not moved out.
+        None => return false,
+    };
+    for name in &chain[1..] {
+        let Type::Struct(id) = ty else { return false };
+        let Some((_, t)) = ix.structs.get(id).and_then(|st| st.fields.iter().find(|(n, _)| n == name)) else { return false };
+        ty = t.clone();
+    }
+    // (Every step a struct by value, so no view on the way; the receiver
+    // itself an owner, not a view of one.)
+    !matches!(ty, Type::Ptr(..))
 }
 
 /// The trait whose argument list `before` (the text up to the cursor)

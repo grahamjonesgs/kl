@@ -7512,9 +7512,19 @@ impl FnChecker<'_> {
                     let mut d = Diag::error(pat.span, format!("`for` can't give {what} the elements by value: each is {each}, which {why}")).note(None, how);
                     // An owner itself can be consumed (milestone I-b's
                     // `into_iter`; the tools review's NIT 6).
-                    if matches!(&s.ty, Type::Dyn(_) | Type::Slice(_, crate::types::View::Own)) && self.g.traits.lang.iterator.is_some() {
+                    // (Only where it can be moved: not through a view, `*p`
+                    // or an element, the verification's MINOR 2.)
+                    if matches!(&s.ty, Type::Dyn(_) | Type::Slice(_, crate::types::View::Own)) && self.g.traits.lang.iterator.is_some() && movable_owner(&s) {
                         let help = "or consume the array, which gives the elements by value: `.into_iter()`";
-                        d = d.help(help).fix("add `.into_iter()`", vec![(Span { lo: seq.span.hi, hi: seq.span.hi }, ".into_iter()".into())]);
+                        // (Parentheses around what a postfix call wouldn't
+                        // take whole: an `if`, a block.)
+                        let bare = matches!(seq.kind, A::Name(_) | A::Field(..) | A::Call(..) | A::TypeArgs(..));
+                        let edits = if bare {
+                            vec![(Span { lo: seq.span.hi, hi: seq.span.hi }, ".into_iter()".into())]
+                        } else {
+                            vec![(Span { lo: seq.span.lo, hi: seq.span.lo }, "(".into()), (Span { lo: seq.span.hi, hi: seq.span.hi }, ").into_iter()".into())]
+                        };
+                        d = d.help(help).fix("add `.into_iter()`", edits);
                     }
                     if let Err(ops::Why::Bound(p, b)) = bound {
                         let (help, fix) = self.bound_fix(p, b);
@@ -9034,5 +9044,19 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
                 diags.push(d);
             }
         }
+    }
+}
+
+/// Can `.into_iter()` take the owner `e` evaluates to (the verification
+/// of I-b's tools fixes, MINOR 2): a local, a field of one (not through a
+/// view), or a value made there (a call's, a block's); not a place reached
+/// through a view or `*p`, an element, or a top-level variable, which the
+/// move checker refuses.
+pub fn movable_owner(e: &hir::Expr) -> bool {
+    match &e.kind {
+        H::Local(_) => true,
+        H::Field(b, _) => !matches!(b.ty, Type::Ptr(..)) && movable_owner(b),
+        H::Deref(_) | H::Index(..) | H::Global(_) => false,
+        _ => true,
     }
 }

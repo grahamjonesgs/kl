@@ -1927,6 +1927,41 @@ fn quick_fix_missing_method_projection_bound() {
 fn quick_fix_for_into_iter() {
     let t = fix1("fn main() {\n    var words: [dyn]String = [];\n    append(&words, format(\"one\"));\n    for w in words {\n        print(w, \"\\n\");\n    }\n}\n", "the elements by value", "add `.into_iter()`");
     assert!(t.contains("for w in words.into_iter() {"), "{t}");
+    // The verification of I-b's tools fixes, MINOR 2: the owners it can take
+    // (a field of a local, a call, a `box []T`, in parentheses, an `if`),
+    // each fixed program checked and built; none through a view, `*p` or
+    // an element, where the fix wouldn't compile.
+    let base = "struct H { words: [dyn]String }\nfn mk() -> [dyn]String { var w: [dyn]String = []; append(&w, format(\"p\")); w }\nfn bx() -> box []String { var s = alloc([]String, 1); s[0] = format(\"r\"); s }\nfn f(hv: *const H, wv: *const [dyn]String) {\n    IN_F\n}\nfn main() {\n    var words: [dyn]String = [];\n    append(&words, format(\"a\"));\n    let h = H { words: mk() };\n    let b = bx();\n    var v: [dyn][dyn]String = [];\n    append(&v, mk());\n    f(&h, &words);\n    let p = &words;\n    IN_MAIN\n}\n";
+    let build = |text: &str| {
+        let none = |_: &std::path::Path| None;
+        let files = crate::modules::Files { library: &crate::driver::library, read: &none, context: &[] };
+        crate::driver::compile_text("t.kl".into(), text.into(), Target::X86_64Linux, crate::target::Mmio::Mock, false, None, false, &files).map(|_| ())
+    };
+    for (seq, fixed) in [("words", "words.into_iter()"), ("h.words", "h.words.into_iter()"), ("mk()", "mk().into_iter()"), ("b", "b.into_iter()"), ("bx()", "bx().into_iter()"), ("(words)", "(words).into_iter()"), ("if true { mk() } else { mk() }", "(if true { mk() } else { mk() }).into_iter()")] {
+        let text = base.replace("IN_F", "").replace("IN_MAIN", &format!("for s in {seq} {{ print(s, \"\\n\"); }}"));
+        let t = fix1(&text, "the elements by value", "add `.into_iter()`");
+        assert!(t.contains(&format!("for s in {fixed} {{")), "{seq}: {t}");
+        build(&t).unwrap_or_else(|e| panic!("{seq}: {e}\n{t}"));
+    }
+    for (here, there) in [("for s in hv.words { print(s, \"\\n\"); }", ""), ("for s in *wv { print(s, \"\\n\"); }", ""), ("", "for s in v[0] { print(s, \"\\n\"); }"), ("", "for s in *p { print(s, \"\\n\"); }")] {
+        let text = base.replace("IN_F", here).replace("IN_MAIN", there);
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(FIX_MAIN, &text);
+        let d = h.diagnostics(FIX_MAIN).into_iter().find(|d| d.get("message").str().is_some_and(|m| m.contains("the elements by value"))).unwrap_or_else(|| panic!("no diagnostic: {here}{there}"));
+        assert!(!d.get("message").str().unwrap_or("").contains("into_iter"), "{here}{there}: {d}");
+        let params = obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()])), ("only", Json::Arr(vec![s("quickfix")]))]))]);
+        let actions = h.request("textDocument/codeAction", params).unwrap();
+        assert!(!actions.arr().iter().any(|a| a.get("title").str().is_some_and(|t| t.contains("into_iter"))), "{here}{there}: {actions}");
+    }
+    // Completion offers `into_iter` only where it can take the owner.
+    let mut h = Harness::new(Target::X86_64Linux);
+    let text = base.replace("IN_F", "let a = hv.words.into_\n    let b = (*wv).into_\n    let c = mk().into_\n    let d = h2.words.into_\n    0").replace("fn f(hv: *const H, wv: *const [dyn]String) {", "fn f(hv: *const H, wv: *const [dyn]String, h2: H) -> i64 {").replace("IN_MAIN", "");
+    h.open(FIX_MAIN, &text);
+    for (needle, want) in [("hv.words.into_", false), ("(*wv).into_", false), ("mk().into_", true), ("h2.words.into_", true)] {
+        let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(&text, needle, 0, needle.len()))).unwrap();
+        let has = r.arr().iter().any(|x| x.get("label").str() == Some("into_iter"));
+        assert_eq!(has, want, "{needle}");
+    }
 }
 
 const IT_PROG: &str = "/// The Fibonacci numbers below a limit.

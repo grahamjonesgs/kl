@@ -1,0 +1,25 @@
+// The verification of I-b's tools fixes, MINOR 2: a `for` over a `[dyn]T`
+// by value that `into_iter()` couldn't take (through a view, `*p`, an
+// element) gets no `.into_iter()` help: the fixed program wouldn't
+// compile.
+struct H { words: [dyn]String }
+
+fn f(h: *const H, w: *const [dyn]String, v: [dyn][dyn]String) {
+    for s in h.words {
+        print(s, "\n");
+    }
+    for s in *w {
+        print(s, "\n");
+    }
+    for s in v[0] {
+        print(s, "\n");
+    }
+}
+
+fn main() {
+}
+
+// error: gtraits_iter_into_iter_views.kl:8:9: error: `for` can't give `s` the elements by value: each is a String, which owns memory
+// error: gtraits_iter_into_iter_views.kl:11:9: error: `for` can't give `s` the elements by value: each is a String, which owns memory
+// error: gtraits_iter_into_iter_views.kl:14:9: error: `for` can't give `s` the elements by value: each is a String, which owns memory
+// no-error: .into_iter()
