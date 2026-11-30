@@ -475,8 +475,15 @@ fn assoc_value(prog: &Program, t: TraitId, targs: &[Type], k: usize, span: Span,
         // The chain up to its first repeat (the core review's NIT 3).
         let first_repeat = (1..chain.len()).find(|&i| chain[..i].contains(&chain[i])).map_or(chain.len(), |i| i + 1);
         if first_repeat == 2 {
-            // (The verification's NIT 1.)
-            return Err(Diag::error(span, format!("the constant {} is defined as itself", chain[0])));
+            // Its own value names it (the verifications' NIT 1 and NIT 2):
+            // "`P.A + 1` uses `P.A`".
+            let found = crate::gtraits::impl_for_inst(st, &inst, &d).and_then(|(i, _)| prog.traits.impls[i].consts.get(k).copied().flatten()).or(td.consts[k].default);
+            let text = found.and_then(|vi| prog.assoc_values.get(vi).cloned().flatten()).and_then(|v| text_of(prog, v.span));
+            let d = Diag::error(span, format!("the constant {} is defined through itself", chain[0]));
+            return Err(match text {
+                Some(t) => d.note(None, format!("`{t}` uses {}", chain[0])),
+                None => d,
+            });
         }
         return Err(Diag::error(span, format!("the constant {} is defined through itself", chain[0])).note(None, format!("worked out through {}", chain[..first_repeat].join(", "))));
     }
@@ -667,4 +674,11 @@ fn try_from_int(prog: &mut Program, x: Expr, target: &Type, ty: Type, span: Span
     } else {
         ex(H::Block(Block::new(stmts, Some(Box::new(iff)), ty.clone())), ty)
     }
+}
+
+/// The source text of `span` (for messages), if klc has it.
+fn text_of(prog: &Program, span: Span) -> Option<String> {
+    let (lo, hi) = (span.lo as usize, span.hi as usize);
+    let (base, text) = prog.texts.iter().rev().find(|(b, _)| *b <= lo)?;
+    text.get(lo - base..hi.checked_sub(*base)?).map(str::to_string)
 }
