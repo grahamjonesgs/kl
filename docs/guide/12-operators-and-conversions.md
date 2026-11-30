@@ -295,7 +295,9 @@ fn main() {
 Reading copies the element (it must be `Copy`: an owner is moved out with
 `take(&g[i])`, which writes, so needs `IndexMut`). A type with `Index`
 and no `IndexMut` can't be written through `[]` ("a `Grid` can't be written
-through `[]`: it implements `ops.Index`, not `ops.IndexMut`"). The key is a
+through `[]`: it implements `ops.Index`, not `ops.IndexMut`"). Nested
+indexes are written the same way, `m[i][j] = v` calling `index_mut` at each
+level (as Rust does), so each type on the way needs `IndexMut`. The key is a
 type that can be stored, so no `str` (a map keyed by `String`, taking it by
 value, is fine). Slicing, `g[a..b]` on your type, isn't there.
 

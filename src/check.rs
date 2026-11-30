@@ -3530,7 +3530,10 @@ impl FnChecker<'_> {
                     H::Index(b, _) if matches!(b.ty, Type::Slice(..)) => "an element of ".to_string(),
                     _ => String::new(),
                 };
-                let msg = if target.is_empty() || kind == "pointer" {
+                let msg = if let Some(w) = what.strip_suffix(" into") {
+                    // (`write through `[]` into`, milestone I.)
+                    format!("cannot {w} into what {view}{} points to", if view.contains(", ") { "," } else { "" })
+                } else if target.is_empty() || kind == "pointer" {
                     format!("cannot {} through {view}", what.trim_end_matches(" to"))
                 } else {
                     format!("cannot {what} {target}{view}")
