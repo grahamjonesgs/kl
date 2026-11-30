@@ -14,5 +14,5 @@ impl<X: Copy> From<X> for W<X> { fn from(x: X) -> W<X> { let a: W<W<X>> = f(W { 
 impl<X: Copy> From<X> for V<X> { fn from(x: X) -> V<X> { let a: W<V<X>> = f(V { x: x, n: 0 }); let b: V<V<X>> = f(V { x: x, n: 0 }); V { x: x, n: a.n + b.n } } }
 fn main() { let w: W<i64> = f(1); print(w.n, "\n"); }
 
-// error: gtraits_into_recursion.kl:11:48: error: this call would make too many instances of recursion whose types change: more than 400000 expressions
+// error: gtraits_into_recursion.kl:11:48: error: this call would make too many instances of recursion whose types change: more than 400000 cost units
 // error: 1 error found
