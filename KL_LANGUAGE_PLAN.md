@@ -17151,3 +17151,99 @@ merge, above). OPEN_ITEMS §1f is the supervisor's to update.
 - Completion after `Item = ` lists everything the file sees, as I-a's
   did, not only types; a library struct's private fields still complete
   on its instances (`iter :: I` on an `iter.Take<..>`), as before I-b.
+
+**The verification's fixes** (steps Ibt7–Ibt11, 2026-12-01, on `iter-tools`
+fast-forwarded to `iter` at 53eec40, the merged I-b). The verification of
+Ibt1–Ibt6 (~/.cache/kl-iter-review/tools-verify.md: 0 BLOCKER, 1 MAJOR, 2
+MINOR, 2 NIT; repros in tools-verify/p/) and the supervisor's rulings:
+
+- **MAJOR 1, LLVM type names** (Ibt7 f608183). Ibt1 kept functions
+  apart but not types: a type's LLVM name is its instance name as users
+  see it (`Form::Shown`, `lib_name` stripping `$iter.`/`$num.`), so a
+  program's own iter.kl's `Enumerate` and lib/iter.kl's as arguments of
+  another type (`$iter.Take<iter.Enumerate<..>>` from `.take(2)` on
+  either, an `Option`, a struct of the program's, a tuple), or a
+  program's own num.kl's `TryFromIntError` beside `i8.try_from` (I-a's
+  case: `Result<i8, num.TryFromIntError>`), gave two types one name and
+  clang refused the second definition. lower.rs `type_names`, as IB-T1:
+  only a name two laid-out types share changes, each whose
+  `Form::Linkage` name keeps one of klc's internal modules taking it
+  (`%"struct.$iter.Take<$iter.Enumerate<Range<i64>>>"`), the program's
+  own keeping the plain one, a backstop numbering anything still shared
+  (`#2`, quoted). Tests: run/gtraits_iter_types/ (the verification's
+  nest1–4: 204 and the rest), run/gtraits_num_types/ (numclash).
+- **MINOR 1, the missing-methods fix's bound** (Ibt8 39a3bc4). IB-T7's
+  fix wrote `fn pick<U: Src<Item = Self.Out>>` in the `impl`, which the
+  checker refused ("`P.Out` can't be worked out here", I-a's refusal): an
+  `impl`'s method's own type parameters had their bounds worked out
+  (bound_instances' step 3) before the `impl`s' associated types (step
+  5), while a `where` came after. Now those parameters' bounds are worked
+  out after `impl_assoc` (`param_bounds`), so `Self.Out` in an `impl`'s
+  method's own bound is the `impl`'s value, as in a `where` and in Rust;
+  the fix's output compiles as written, for a header bound and for a
+  trait's `where` (which the fix writes as a header bound). Tests:
+  run/gtraits_impl_bound_self_proj, fail/gtraits_impl_bound_self_proj
+  (the bound in force at calls and in the body), lsp_tests
+  `quick_fix_missing_method_projection_bound` (both fixes applied,
+  checked and built).
+- **MINOR 2, `.into_iter()` where it compiles** (Ibt9 defbf6d). The help,
+  fix and completion went by type only. check.rs `movable_owner` (a
+  local, a field of one not through a view, a value made there: a call's,
+  a block's, an `if`'s) gates the help and fix, which puts an `if` or a
+  block in parentheses; lsp.rs `receiver_movable` gates the completion
+  (not `h.words.` with `h: *const H`, `(*w).`, `v[0].`, a top-level
+  variable). Tests: lsp_tests `quick_fix_for_into_iter` (the
+  verification's owners: a local, a field of a local, a call, a `box
+  []T` local and call, a parenthesized owner, an `if`, each applied,
+  checked and built; no help or fix through a view, `*p` or an element;
+  completion), fail/gtraits_iter_into_iter_views.
+- **NIT 1, NIT 2** (Ibt10 44b4f41): §28.22 says the two symbol tests were
+  recorded in tests/ir.sums after the merge; chapter 22 says a program's
+  own `Iterator` beside the prelude's (both
+  `Iterator<counter.Counter>.next` to the debugger) and a program's own
+  iter.kl (its types shown as lib/iter.kl's) share names in lldb, and
+  lists iteration's new completions, signature help and the quick fix.
+
+**Decided in these fixes** (decided by Claude, for Graham to review):
+
+- **IB-T10. Type names are made unique as functions are (IB-T1)**: only
+  where two laid-out types would share one, klc's library side taking its
+  `Form::Linkage` name (if every one has an internal module, all but the
+  first), in lower.rs at the end, so no type id, layout or DWARF name
+  changes and every program without such a pair keeps its IR.
+- **IB-T11. An `impl`'s method's own parameters' bounds are worked out
+  after the `impl`s' associated types**, so `Self.Out` there means the
+  `impl`'s value (Rust's rule; I-a refused it). Only those parameters
+  move; the other functions' and the `impl`s' keep their order, so no
+  other program's diagnostics or IR change. An inherent method's own
+  bound naming another `impl`'s associated type through `Self` is left as
+  before (not reported, not tried).
+- **IB-T12. `.into_iter()` (help, fix, completion) is offered only on what
+  the move checker lets it take**, decided syntactically: the HIR
+  sequence for the help (`movable_owner`), the written receiver for
+  completion (`receiver_movable`: an element, a parenthesized deref, a
+  top-level variable or a field chain reaching a view leave it out).
+  A sequence that isn't a name, field, call or type-argument call is put
+  in parentheses by the fix.
+
+**The governing rule.** 53eec40's klc against this branch's (Ibt9; Ibt10
+changes no code), with the verification's runner (each target × plain,
+`-g`, `--checked`): 53eec40's repository (821 programs, 5001 builds), the
+guide's 301 extracted programs (1869 builds), the I-b corpus (399
+programs, 3591 builds) and the tools review's (795 programs, 7155
+builds): every build identical, IR and diagnostics (0 refused, 0 newly
+accepted, 0 IR differences, 0 diagnostics differences). The repros
+nest1–4 and numclash build and run; n3/ia (a header bound naming
+`Self.Out` in an `impl`'s method) is accepted; qf_6, qf_7 and qf_view get
+no fix; v_lsp3 no completion.
+
+**Status.** Ibt7 f608183, Ibt8 39a3bc4, Ibt9 defbf6d, Ibt10 44b4f41,
+Ibt11 (this part). `cargo test` release and debug: 154 unit tests and
+the suite's 6811 passed, 0 failed; editors/vscode-test 79 + 13 + 53
+(the extension's files unchanged, 0.10.0). New: run/gtraits_iter_types/, gtraits_num_types/,
+gtraits_impl_bound_self_proj; fail/gtraits_impl_bound_self_proj,
+gtraits_iter_into_iter_views; lsp_tests
+`quick_fix_missing_method_projection_bound`, `quick_fix_for_into_iter`
+extended. tests/ir.sums: no recorded hash changed; the three new run
+programs are not recorded here (for the supervisor after the merge, as
+before).
