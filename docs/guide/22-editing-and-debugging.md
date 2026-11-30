@@ -163,6 +163,14 @@ one target and wrong for another.
   `ops.Add` of a `Copy` type that isn't generic, add a bound with its
   `use ops;`, and give each trait's
   qualified form for an ambiguous call (`<Sq as Zero>.zero()`).
+- **Iteration** (chapter 12; extension 0.10.0): hover on a `for`'s `in`
+  over an iterator shows the `next` it calls (`fn Fib.next(var self) ->
+  Option<u64>`, the trait's for a type parameter; over a range or an array
+  `in` is the loop's own), and go to definition opens it. Inside
+  `Iterator<` in a bound completion offers `Item = `, and inside any
+  trait's `<` the bindings of its associated types. Hover on `sum`,
+  `enumerate`, ... shows `Iterator`'s method, and on `into_iter()` what it
+  makes.
 - **Modules**: the server reads a module from its open editor if it has one
   (unsaved changes included), else from the disk. A problem in a module
   shows in the module's editor when it is open, else on the `use` line that
@@ -564,6 +572,15 @@ there shows it called from the helpers at the brace. A block that drops nothing 
 names as for generics apply (no spaces, `Pair<i64,bool>`), and `frame
 variable` in a `fmt` shows `self` and the values as elsewhere; a
 `Formatter` has nothing to show.
+
+An iterator's methods are named as any trait's: `step` on the line of a
+`for` over an iterator stops in the `next` it calls, `Iterator<Fib>.next`
+(`bt` shows the loop's function below it), and a provided method has an
+instance per iterator type, `Iterator<Fib>.count`, `Iterator<Range<i64>>.count`,
+`Iterator<iter.Enumerate<Fib>>.count`: `breakpoint set --func-regex
+"^Iterator<.*>\.count$"` stops in each. An adapter is a struct of
+lib/iter.kl's, shown with its fields (`(iter.Enumerate<Fib>) e = { iter =
+(a = 0, b = 1, limit = 9) n = 0 }`).
 
 A generic trait's method is named with the trait's arguments after the
 type, `Trait<Self,Args>.method`, written with no spaces, and with the

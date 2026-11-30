@@ -16648,3 +16648,59 @@ These are the kinds invariant 1 gains with I-b (for programs I-a refuses):
 a range's `Iterator` methods accepted or, for `sum`/`product` with nothing
 to type them, U's "can't infer"; a `step_by` call on a range that only the
 loop-adapter rule refused accepted.
+
+**Measurements** (the PC). The front end's cost (W's method, `klc build
+hello.kl --emit-ll`, best of 40): release 4.41 ms with milestone I's
+libraries against 1.70 ms without (`KLC_NO_I_LIBS=1`, which now also leaves
+out lib/iter.kl and the prelude's `Iterator`); I-a's klc on the same
+machine 2.10 ms with, 1.66 ms without. So I-b adds about 2.3 ms on the PC
+(I-a's part was 0.44 ms; debug klc 13.2 ms against 5.6 ms): the prelude's
+14 provided bodies and lib/iter.kl's templates are checked, and their
+drops and borrows worked out, for every program. On the board I-a measured
++0.11 s for its part, 0.3% of the 47 s hello build; in proportion, I-b's
+part is about +0.5 s, about 1.3% with I-a's, under ID48's 2%, so lib/iter.kl
+stays loaded with every program (no token scan). board-native.sh's `note`
+line measures it natively, for the supervisor's run. The language server
+pays the same per analysis: lsp_tests' `fuzz_every_position` (every
+position of every tests/run program) takes about 400 s in a release test
+run against I-a's 340 s (both under load).
+
+**Status.** I7 0ea6aaf (the language, the library, the tests), I8 (the
+guide's chapters 3, 6, 10, 12, 21 and 22, README, the extension 0.10.0,
+OPEN_ITEMS, this section, board-native.sh's run list). `cargo test`
+release 6682 passed, 0 failed, and 148 unit tests, debug the same; editors/vscode-test 79 + 13 + 53. New:
+run/gtraits_iter (with `--leak-check`), gtraits_iter_sum,
+gtraits_iter_copy, gtraits_compose_iter, gtraits_iter_shadow/ (each against
+its Rust twin, kept in ~/.cache/kl-iter-tmp/twins); fail/gtraits_iter_copy,
+gtraits_iter_fail, gtraits_iter_derive, gtraits_iter_orphan,
+gtraits_iter_handlers/, gtraits_iter_hidden/; debug/iter; lsp_tests
+`iter_hover_definition_completion`; generics_tests
+`builtin_method_names_against_the_prelude` (with its one exception,
+`step_by` on ranges) and `unused_libraries_lower_nothing`; lib/fixed.kl's
+`test fn sums`; extended: run/gtraits_every (an iterator in an `every`
+beside an allocating `impl Iterator`), hw/gtraits_irq (adapters in an
+interrupt handler; the timer's period 30,000 cycles, as -O0's handler grew
+past 3,000), fail/range_value_errors (expectations: IB22). tests/ir.sums:
+13 hashes change, all I-a's programs: fixed_print_ties, hw/fixed_cycles,
+examples/fixed_vs_f64 on three targets and hw/gtraits_irq on bare metal
+(IB24's line; gtraits_irq also its new code), and run/gtraits_every on three
+targets (its new code); every program of main's (before I) unchanged; the
+new programs added.
+
+**Not done, or doubtful** (for the review):
+
+- The front end's cost on the board is estimated, not measured (above).
+- An integer literal doesn't take its type from what `sum()` must give:
+  `let t: u8 = (1..=5).sum();` is a range of `i64`s and an error (Rust
+  infers `u8`); the guide says so. A temporary iterator can't take `var
+  self` (`(0..10).nth(3)`: "store it in a `var` first", Kl's rule for every
+  `var self` method).
+- In a module that hides the prelude's `Iterator`, its methods aren't
+  found at all, and there is no way to name the hidden trait (§28.15's
+  `use klc.ops;` question, for the prelude).
+- §28.10's quick fixes that I-a left (a projection's bound as a `where`,
+  a binding moved out of an `impl` header) are still not built; the
+  ambiguity of `x.max()` on a type both `Ord` and an iterator gets W's
+  help naming both forms, not fixes per trait.
+- `x.max()` / `x.min()` of `Iterator` need `Self.Item: Ord`: an iterator of
+  `f64` has no `max` (Rust's has none either; `fold` would need closures).

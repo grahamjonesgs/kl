@@ -76,7 +76,8 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	run/generics_basic.kl run/generics_structs.kl run/generics_many.kl \
 	run/traits_basic.kl run/traits_derive.kl run/traits_many.kl \
 	run/autodrop_basic.kl run/autodrop_temps.kl \
-	run/gtraits_basic.kl run/gtraits_ops.kl run/gtraits_convert.kl run/fixed_basic.kl; do
+	run/gtraits_basic.kl run/gtraits_ops.kl run/gtraits_convert.kl run/fixed_basic.kl \
+	run/gtraits_iter.kl run/gtraits_iter_sum.kl; do
 	case $src in
 	hw/*) name=hw-$(basename "$src" .kl) ;;
 	*/main.kl) name=$(basename "$(dirname "$src")") ;;
@@ -348,8 +349,9 @@ if [ "$all" -eq 0 ]; then
 	# Milestone I's libraries' cost (plan §28.8, ID48): `klc build
 	# hello.kl` whole (front end, clang and the link: ID48's 2% is of
 	# that), best of 2, and its front end alone (`--emit-ll`), best of
-	# 5, with lib/ops.kl, lib/num.kl and the prelude's conversions and
-	# without them (KLC_NO_I_LIBS=1, hidden: main's front end for a
+	# 5, with lib/ops.kl, lib/num.kl, lib/iter.kl (I-b) and the prelude's
+	# conversions and `Iterator`, and without them (KLC_NO_I_LIBS=1,
+	# hidden: main's front end for a
 	# program that doesn't use them); about a minute on the board.
 	# Reported, not checked; a failing build is reported as such, not
 	# timed.
