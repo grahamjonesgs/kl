@@ -900,6 +900,20 @@ impl FnChecker<'_> {
     /// Record, for the expansive-cycle test (D11), that a call at `span`
     /// gives the parameters of function `id` the types `targs`.
     pub(super) fn call_edges(&mut self, id: usize, targs: &[Type], span: Span) {
+        // `x.into()` is `U.from(x)` by rule (milestone I, plan §28.4):
+        // the edges of that call too (the verification's MINOR 3).
+        let l = &self.g.traits.lang;
+        for (into, from) in [(l.into, l.from), (l.try_into, l.try_from)] {
+            let (Some(into), Some(from)) = (into, from) else { continue };
+            if self.g.traits.defs[into.0].methods.first().map(|m| m.func) == Some(id)
+                && let (Some(st), Some(target)) = (targs.first(), targs.get(1))
+            {
+                let ffid = self.g.traits.defs[from.0].methods[0].func;
+                let (st, target) = (st.clone(), target.clone());
+                self.call_edges(ffid, &[target.clone(), st], span);
+                self.trait_edges(from, Some(0), &target, span);
+            }
+        }
         let gens = self.g.funcs[id].generics.clone();
         let what = crate::names::shown(&self.g.funcs[id].key);
         let d = self.g.defs();
