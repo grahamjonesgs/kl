@@ -744,6 +744,20 @@ impl FnChecker<'_> {
         }
     }
 
+    /// Parameter `q`'s written bounds as written, a generic trait's with
+    /// its arguments (milestone I: `From<T>`, the core review's MINOR 3).
+    pub(super) fn written_text(&self, q: ParamId) -> Vec<String> {
+        let pd = &self.g.params[q];
+        pd.written
+            .iter()
+            .enumerate()
+            .map(|(k, b)| match pd.written_insts.get(k) {
+                Some(i) if i.trait_ == *b && (!i.args.is_empty() || !i.bindings.is_empty()) => self.g.inst_text(i, &Type::Param(q)),
+                _ => self.g.trait_name(*b),
+            })
+            .collect()
+    }
+
     /// The quick fix adding bound `b` to parameter `p` where it is declared
     /// (plan §23.8): its help ("add the bound: `fn find<T: PartialEq>`")
     /// and edit.
@@ -760,7 +774,7 @@ impl FnChecker<'_> {
             .enumerate()
             .filter(|(_, q)| q.of == pd.of)
             .map(|(i, q)| {
-                let mut bs: Vec<String> = q.written.iter().map(|b| self.g.trait_name(*b)).collect();
+                let mut bs: Vec<String> = self.written_text(i);
                 if i == p {
                     bs.push(bn.clone());
                 }
@@ -796,13 +810,25 @@ impl FnChecker<'_> {
     /// with the quick fix that adds it. `what` says the operation: "`==` on
     /// two values of type `T`".
     pub(super) fn require(&mut self, w: &Why, what: &str, span: Span) {
-        let Why::Bound(p, b) = w else { return };
-        let pd = &self.g.params[*p];
+        let (p, needed, (help, fix)) = match w {
+            // A generic trait, its arguments unknown: shown as `_`, without
+            // an edit (milestone I).
+            Why::Bound(p, b) if self.g.traits.defs[b.0].generic() => {
+                let blanks = vec!["_"; self.g.traits.defs[b.0].params.len()].join(", ");
+                let needed = format!("{}<{blanks}>", self.g.trait_name(*b));
+                let help = format!("add the bound `{}: {needed}`, with its arguments", self.g.params[*p].name);
+                (*p, needed, (help, Vec::new()))
+            }
+            Why::Bound(p, b) => (*p, self.g.trait_name(*b), self.bound_fix(*p, *b)),
+            // A generic trait's bound, its arguments known (milestone I).
+            Why::BoundInst(p, i) => (*p, self.g.inst_text(i, &Type::Param(*p)), self.bound_fix_inst(*p, i)),
+            _ => return,
+        };
+        let pd = &self.g.params[p];
         let n = pd.name.clone();
-        let has = if pd.written.is_empty() { "with no bounds".to_string() } else { format!("with the bounds `{}`", pd.written.iter().map(|b| self.g.trait_name(*b)).collect::<Vec<_>>().join(" + ")) };
-        let (help, fix) = self.bound_fix(*p, *b);
+        let has = if pd.written.is_empty() { "with no bounds".to_string() } else { format!("with the bounds `{}`", self.written_text(p).join(" + ")) };
         self.diags.push(
-            Diag::error(span, format!("{what} needs `{n}: {}`", self.g.trait_name(*b)))
+            Diag::error(span, format!("{what} needs `{n}: {needed}`"))
                 .note(Some(pd.span), format!("`{n}` is declared here, {has}"))
                 .note(None, format!("a generic function may do with {} only what its bounds allow, so that every type its callers give works", crate::names::a_code(&n)))
                 .help(help.clone())

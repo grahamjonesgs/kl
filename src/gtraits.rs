@@ -115,7 +115,9 @@ fn project_depth(ty: &Type, inst: &TraitInst, a: usize, d: &Defs, depth: usize) 
                 return Some(b.clone());
             }
         }
-        return proj_param(ty, inst, a, d).map(Type::Param);
+        // `TryInto<U>`'s `Error` by rule, from `U: TryFrom<T>` (the core
+        // review's MINOR 3).
+        return proj_param(ty, inst, a, d).map(Type::Param).or_else(|| builtin_assoc(ty, inst, a, d));
     }
     if let Some((i, map)) = impl_for_inst(ty, inst, d) {
         let v = d.traits.impls[i].assoc.get(a)?.clone();
