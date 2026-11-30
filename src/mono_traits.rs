@@ -474,6 +474,10 @@ fn assoc_value(prog: &Program, t: TraitId, targs: &[Type], k: usize, span: Span,
     if depth > crate::gtraits::MAX_DEPTH {
         // The chain up to its first repeat (the core review's NIT 3).
         let first_repeat = (1..chain.len()).find(|&i| chain[..i].contains(&chain[i])).map_or(chain.len(), |i| i + 1);
+        if first_repeat == 2 {
+            // (The verification's NIT 1.)
+            return Err(Diag::error(span, format!("the constant {} is defined as itself", chain[0])));
+        }
         return Err(Diag::error(span, format!("the constant {} is defined through itself", chain[0])).note(None, format!("worked out through {}", chain[..first_repeat].join(", "))));
     }
     let found = crate::gtraits::impl_for_inst(st, &inst, &d).and_then(|(i, map)| prog.traits.impls[i].consts.get(k).copied().flatten().map(|v| (v, map)));
@@ -493,16 +497,22 @@ fn assoc_value(prog: &Program, t: TraitId, targs: &[Type], k: usize, span: Span,
     if let Some(e) = errors.into_iter().next() {
         return Err(e);
     }
-    // The constants it names, in turn.
+    // The constants it names, in turn; and (for the messages) each
+    // where it is named, with its name.
     let mut err = None;
+    let mut named: Vec<(Span, String, Expr)> = Vec::new();
     super::walk_expr_mut(&mut v, &mut |x| {
         if err.is_some() {
             return;
         }
         if let H::AssocConst(t2, ts2, k2) = &x.kind {
             let (t2, ts2, k2) = (*t2, ts2.clone(), *k2);
+            let name = format!("`{}.{}`", crate::types::type_name(&ts2[0], d, Form::Shown), prog.traits.defs[t2.0].consts[k2].name);
             match assoc_value(prog, t2, &ts2, k2, span, depth + 1, chain) {
-                Ok(y) => *x = y,
+                Ok(y) => {
+                    named.push((x.span, name, y.clone()));
+                    *x = y;
+                }
                 Err(dg) => err = Some(dg),
             }
         }
@@ -511,9 +521,28 @@ fn assoc_value(prog: &Program, t: TraitId, targs: &[Type], k: usize, span: Span,
         return Err(dg);
     }
     // Worked out for this type (the core review's MINOR 4): one that would
-    // panic is refused, as at its declaration (check.rs).
-    if let Some((at, why)) = crate::check::const_panic(&v, prog) {
-        let mut dg = Diag::error(span, format!("the constant {} must be a constant{why}", chain[0])).note(Some(at), format!("its value for `{}` is worked out here", crate::types::type_name(st, d, Form::Shown)));
+    // panic is refused, as at its declaration (check.rs). The value with
+    // the constants it names in their places, for the message.
+    if crate::check::const_panic(&v, prog).is_some() {
+        let mut shown = prog.assoc_values[vi].clone().unwrap_or_else(|| v.clone());
+        let mut errs = Vec::new();
+        super::walk_expr_mut(&mut shown, &mut |x| super::subst_expr(x, &map, &d, &mut errs));
+        super::walk_expr_mut(&mut shown, &mut |x| {
+            if let H::AssocConst(..) = x.kind
+                && let Some((_, _, y)) = named.iter().find(|(sp, _, _)| *sp == x.span)
+            {
+                let at = x.span;
+                *x = Expr { span: at, ..y.clone() };
+            }
+        });
+        let (at, why, divisor) = crate::check::const_panic(&shown, prog).unwrap_or((span, String::new(), None));
+        let ty = crate::types::type_name(st, d, Form::Shown);
+        let what = why.trim().trim_start_matches('(').trim_end_matches(')').trim_start_matches("it ").to_string();
+        let mut dg = Diag::error(span, format!("the constant {} {what}", chain[0]));
+        dg = match divisor.and_then(|sp| named.iter().find(|(s, _, _)| *s == sp).map(|(s, n, _)| (*s, n.clone()))) {
+            Some((sp, n)) => dg.note(Some(sp), format!("for `{ty}`, this is {n}, which is 0")),
+            None => dg.note(Some(at), format!("its value for `{ty}`")),
+        };
         if chain.len() > 1 {
             dg = dg.note(None, format!("worked out through {}", chain.join(", ")));
         }

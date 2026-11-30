@@ -260,7 +260,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         // Worked out now where it can be: one that would panic is refused,
         // as a top-level `let`'s is (the core review's MINOR 4); one that
         // depends on the instance, when the instance is made (mono.rs).
-        if ok && let Some((span, why)) = const_panic(&x, &g) {
+        if ok && let Some((span, why, _)) = const_panic(&x, &g) {
             diags.push(Diag::error(span, format!("`{}` must be a constant{why}", cv.name)).note(None, "an associated constant's value is worked out when the program is compiled, as a top-level `let`'s is"));
             ok = false;
         }
@@ -1548,7 +1548,8 @@ impl ConstEnv for hir::Program {
 /// (milestone I, the core review's MINOR 4: an associated constant is
 /// inlined, not folded): a division by zero or an index out of bounds
 /// whose operands are constants, with `fold_const`'s reason.
-pub(crate) fn const_panic<G: ConstEnv + ?Sized>(x: &hir::Expr, g: &G) -> Option<(Span, String)> {
+/// (With the divisor's place, for a division by zero.)
+pub(crate) fn const_panic<G: ConstEnv + ?Sized>(x: &hir::Expr, g: &G) -> Option<(Span, String, Option<Span>)> {
     let mut found = None;
     crate::own::walk_expr(x, &mut |e| {
         if found.is_none()
@@ -1556,7 +1557,11 @@ pub(crate) fn const_panic<G: ConstEnv + ?Sized>(x: &hir::Expr, g: &G) -> Option<
             && let Err((span, why)) = fold_const(e.clone(), g)
             && (why.contains("divides by zero") || why.contains("index out of bounds"))
         {
-            found = Some((span, why));
+            let divisor = match &e.kind {
+                H::Binary(_, _, r) if why.contains("divides by zero") => Some(r.span),
+                _ => None,
+            };
+            found = Some((span, why, divisor));
         }
     }, &mut |_| {});
     found

@@ -411,9 +411,15 @@ impl FnChecker<'_> {
         if (l.into == Some(t) || l.try_into == Some(t)) && known[1].is_none() && expected.is_none_or(|e| e.is_flexible()) {
             let (m, x) = if l.into == Some(t) { ("into", "from") } else { ("try_into", "try_from") };
             let recv = self.g.text_of(bspan).unwrap_or_else(|| "x".into());
+            // A placeholder that isn't one of the item's names, or the
+            // type a bound `U: From<T>` says it converts to (the
+            // verification's NIT 2).
+            let from = if l.into == Some(t) { l.from } else { l.try_from };
+            let target = matches!(st, Type::Param(_)).then(|| self.g.params.iter().find(|q| q.proj.is_none() && q.insts.iter().any(|i| Some(i.trait_) == from && i.args.first() == Some(&st))).map(|q| q.name.clone())).flatten();
+            let ty = target.unwrap_or_else(|| "TYPE".to_string());
             self.diags.push(
                 Diag::error(span, format!("can't infer what `{recv}.{m}()` converts to: nothing here says which type"))
-                    .help(format!("give it a type (`let y: T = {recv}.{m}();`) or call `T.{x}({recv})`")),
+                    .help(format!("give it a type (`let y: {ty} = {recv}.{m}();`) or call `{ty}.{x}({recv})`")),
             );
             return check_rest(self);
         }

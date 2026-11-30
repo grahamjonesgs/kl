@@ -1264,7 +1264,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `impl ops.Add<u8> for i64` must be in the module of the trait, of the type, or of a type among the trait's arguments `` | no module owns it: give the trait a type of your own as an argument |
 | `` can't tell which `impl Conv<_> for Fx` this is: `Fx` has it for `i16` and `u8`, and the literal `300` could be either `` | give the argument a type: `let n: i16 = 300;` |
 | `` `Fx` isn't `Conv<i64>`, which `Conv.conv` needs of `Self` `` | write the `impl`, or pass what the `impl` takes |
-| `` can't infer what `x.into()` converts to ``, `` `u8` isn't `From<i64>`, which `From.from` needs of `Self` `` | give the result a type (`let y: T = x.into();`) or write `T.from(x)`; a literal receiver is an `i64` |
+| `` can't infer what `x.into()` converts to ``, `` `u8` isn't `From<i64>`, which `From.from` needs of `Self` `` | give the result a type (`let y: TYPE = x.into();`) or write `TYPE.from(x)`; a literal receiver is an `i64` |
 | `` `i32` doesn't convert from an `i64`: `into()` is `i32.from(x)` `` | write `i32.from(...)`, whose literal takes the type `i32` converts from; or `try_from`, or `as` |
 | `` operator `+` can't be applied to P ``, `` cannot negate a value of type P `` | `impl ops.Add for P` (`ops.Neg`); in generic code the bound `T: ops.Add<Output = T>` |
 | `` `+=` needs `M: ops.AddAssign` `` | `impl ops.AddAssign for M`: `+=` never falls back to `a = a + b` |
