@@ -168,6 +168,21 @@ impl FnChecker<'_> {
         m.is_some_and(|m| g.mods.list.get(m).is_some_and(|md| !md.builtin))
     }
 
+    /// Could the program write `impl From<se> for re` (milestone I, the
+    /// orphan rule; the verification's MINOR 2)? `re` a struct or enum of
+    /// the program's that isn't generic, or `se` one (an instance too) and
+    /// `re` a number type, `bool` or String: never an instance of a
+    /// generic type (`Option<P>`, `W<i64>`) as `Self`.
+    fn from_writable(&self, se: &Type, re: &Type) -> bool {
+        let d = self.g.defs();
+        let plain = |t: &Type| match t {
+            Type::Struct(id) => d.structs.get(*id).is_some_and(|s| s.params.is_empty() && s.inst.is_none() && s.generic.is_none() && !s.tuple),
+            Type::Enum(id) | Type::Tagged(id) => d.enums.get(*id).is_some_and(|e| e.params.is_empty() && e.inst.is_none() && e.generic.is_none()),
+            _ => false,
+        };
+        (self.programs_type(re) && plain(re)) || (self.programs_type(se) && (re.is_int() || matches!(re, Type::Bool | Type::F64 | Type::String)))
+    }
+
     fn scrutinee(&mut self, s: &hir::Expr, span: Span) -> (Option<View>, bool) {
         let bind_view = if self.movable(s) { None } else { Some(if matches!(self.place_access(s), Access::Write) { View::Mut } else { View::Const }) };
         let sty = &s.ty;
@@ -526,8 +541,19 @@ impl FnChecker<'_> {
                         // two is a struct or enum of the program's), and
                         // not into a view (IB11).
                         let header = format!("From<{}> for {}", self.show(&se), self.show(&re));
-                        let writable = self.g.traits.lang.from.is_some() && !crate::types::view_like(&re, &self.g.defs()) && (self.programs_type(&se) || self.programs_type(&re));
-                        let conv = if writable { format!(", or implement `{header}`") } else { String::new() };
+                        // (The verification's MINOR 2: only an `impl` Kl
+                        // accepts; with a type parameter, the bound.)
+                        let d = self.g.defs();
+                        let generic = crate::types::has_param(&se, &d) || crate::types::has_param(&re, &d);
+                        let conv = if self.g.traits.lang.from.is_none() || crate::types::view_like(&re, &d) {
+                            String::new()
+                        } else if generic {
+                            format!(", or require it: `where {}: From<{}>`", self.show(&re), self.show(&se))
+                        } else if self.from_writable(&se, &re) {
+                            format!(", or implement `{header}`")
+                        } else {
+                            String::new()
+                        };
                         let note = if self.g.traits.lang.from.is_none() {
                             "`?` returns the error as it is: Kl doesn't convert one error type to another".to_string()
                         } else {

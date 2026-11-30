@@ -217,7 +217,7 @@ impl FnChecker<'_> {
                 if !matches!(pd.of, crate::types::ParamOf::Projection(_)) {
                     let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
                     let edit = if pd.written.is_empty() { format!(": {bound}") } else { format!(" + {bound}") };
-                    d = d.help(format!("add the bound: `{}: {bound}` (with `use ops;`)", pd.name)).fix(format!("add the bound `{bound}`"), vec![(at, edit)]);
+                    d = d.help(format!("add the bound: `{}: {bound}` (with `use ops;`)", pd.name)).fix(format!("add the bound `{bound}`"), self.with_use_ops(at, edit, span));
                 } else {
                     d = d.help(format!("add `where {}: {bound}` (with `use ops;`)", pd.name));
                 }
@@ -235,16 +235,32 @@ impl FnChecker<'_> {
         self.diags.push(d);
     }
 
+    /// The edit `(at, edit)`, and `use ops;` at the top of the file of `pos`
+    /// if it doesn't use `ops` (the bound's fix: the verification's NIT 18).
+    fn with_use_ops(&self, at: Span, edit: String, pos: Span) -> Vec<(Span, String)> {
+        let m = self.g.mods.at(pos.lo);
+        let mut out = Vec::new();
+        if self.g.mods.used(m, "ops").is_none() {
+            let base = self.g.mods.list[m].base;
+            out.push((Span { lo: base, hi: base }, "use ops;\n".to_string()));
+        }
+        out.push((at, edit));
+        out
+    }
+
     /// Does a module of the program's own named `ops` hide klc's library
     /// `ops` (milestone I, plan §28.3.9, XD6's way)?
     pub(super) fn ops_hidden(&self) -> bool {
-        self.g.mods.list.iter().skip(1).any(|m| m.name == "ops" && !m.builtin)
+        (0..self.g.mods.list.len()).any(|m| crate::modules::local_shadow(&self.g.mods, m, "ops"))
     }
 
     /// The operator error's help where klc's `ops` is hidden (the tools
     /// review's T13): its trait can't be named in this program.
     fn ops_hidden_help(&self, tn: &str) -> String {
-        format!("the operator needs klc's `ops.{tn}`, which this program's own module `ops` hides (`ops.{tn}` names the program's): rename the program's `ops.kl` to implement klc's")
+        // (Where the program's module has an item of the name, `ops.Add`
+        // names it: said; the verification's NIT 18.)
+        let own = if self.g.mods.items.contains_key(&format!("ops.{tn}")) { format!(" (`ops.{tn}` names the program's)") } else { String::new() };
+        format!("the operator needs klc's `ops.{tn}`, which this program's own module `ops` hides{own}: rename the program's `ops.kl` to implement klc's")
     }
 
     /// `-a` or `!a` on a trait operand (plan §28.5.6): `Neg.neg(a)`,
@@ -284,9 +300,12 @@ impl FnChecker<'_> {
             if !self.has_trait(&pt, t, false) {
                 // A type with `ops.Add` but no `ops.AddAssign`: no fallback
                 // to `p = p + v` (Rust's rule, plan §28.5.4, ID17).
-                if self.op_trait(op, false).is_some_and(|a| self.has_trait(&pt, a, false)) {
-                    self.expr(value, None);
-                    self.compound_without_assign(op, &pt, span);
+                if let Some(a) = self.op_trait(op, false).filter(|&a| self.has_trait(&pt, a, false)) {
+                    // (The value with `Add`'s candidates as its hint: the
+                    // `Rhs` the help names, the verification's MINOR 7.)
+                    let hint = self.rhs_hint(a, &pt, value);
+                    let v = self.expr(value, hint.as_ref());
+                    self.compound_without_assign(op, &pt, &v.ty, span);
                     return Compound::Trait(err_expr(span));
                 }
                 return Compound::Main(p);
@@ -357,23 +376,46 @@ impl FnChecker<'_> {
     /// `+=` on a type with `ops.Add` but no `ops.AddAssign` (plan §28.5.4):
     /// the error, with the `impl` written for a `Copy` type whose `Add`
     /// gives `Self`.
-    fn compound_without_assign(&mut self, op: BinOp, pt: &Type, span: Span) {
+    fn compound_without_assign(&mut self, op: BinOp, pt: &Type, rhs: &Type, span: Span) {
         let k = op_index(op).unwrap_or(0);
         let shown = self.show(pt).to_string();
         let (tn, m) = (OP_NAMES[k], ["add", "sub", "mul", "div", "rem", "bitand", "bitor", "bitxor", "shl", "shr"][k]);
-        let mut d = Diag::error(span, format!("`{}=` needs `{shown}: ops.{tn}Assign`", op.symbol())).note(None, format!("`{shown}` has `ops.{tn}`, but `a {}= b` is `ops.{tn}Assign`'s method, never `a = a {} b` (Rust's rule)", op.symbol(), op.symbol()));
+        // The trait with its `Rhs` where it isn't `Self` (`AddAssign<i64>`).
+        let rhs_shown = self.show(rhs).to_string();
+        let same = rhs == pt || rhs.contains_error();
+        let assign = if same { format!("ops.{tn}Assign") } else { format!("ops.{tn}Assign<{rhs_shown}>") };
+        let rhs_ty = if same { pt.clone() } else { rhs.clone() };
+        let mut d = Diag::error(span, format!("`{}=` needs `{shown}: {assign}`", op.symbol())).note(None, format!("`{shown}` has `ops.{tn}`, but `a {}= b` is `ops.{tn}Assign`'s method, never `a = a {} b` (Rust's rule)", op.symbol(), op.symbol()));
         let copy = crate::check::ops::copies(pt, &self.g.defs()).is_ok();
-        let out_self = self.op_trait(op, false).and_then(|t| crate::gtraits::project(pt, &TraitInst { trait_: t, args: vec![pt.clone()], bindings: Vec::new() }, 0, self.g.defs())).is_some_and(|o| o == *pt);
-        if copy && out_self {
-            let text = format!("impl ops.{tn}Assign for {shown} {{\n    fn {m}_assign(var self, rhs: {shown}) {{\n        *self = *self {} rhs;\n    }}\n}}\n", op.symbol());
-            // After the type's `impl ops.Add`.
-            let at = self.g.traits.impls.iter().find(|im| Some(im.trait_) == self.op_trait(op, false) && im.ty == *pt).map(|im| Span { lo: im.span.hi, hi: im.span.hi });
-            d = d.help(format!("implement it: `impl ops.{tn}Assign for {shown}`"));
+        let out_self = self.op_trait(op, false).and_then(|t| crate::gtraits::project(pt, &TraitInst { trait_: t, args: vec![rhs_ty.clone()], bindings: Vec::new() }, 0, self.g.defs())).is_some_and(|o| o == *pt);
+        // An instance of a generic type (`V2<i64>`): the `impl` is for the
+        // type's template, with the bounds its body needs; no fix writes it.
+        let d_ = self.g.defs();
+        let instance = match pt {
+            Type::Struct(id) => d_.structs.get(*id).is_some_and(|x| x.inst.is_some()),
+            Type::Enum(id) | Type::Tagged(id) => d_.enums.get(*id).is_some_and(|x| x.inst.is_some()),
+            _ => false,
+        };
+        if instance {
+            let base = shown.split('<').next().unwrap_or(&shown).to_string();
+            d = d.help(format!("implement `{assign}` for `{base}` (`impl<...> {assign} for {base}<...>`, for every instance, with the bounds its method needs), or write `p = p {} v`", op.symbol()));
+        } else if copy && out_self {
+            let generics = if same { String::new() } else { format!("<{rhs_shown}>") };
+            let text = format!("impl ops.{tn}Assign{generics} for {shown} {{\n    fn {m}_assign(var self, rhs: {}) {{\n        *self = *self {} rhs;\n    }}\n}}\n", if same { shown.clone() } else { rhs_shown.clone() }, op.symbol());
+            // After the type's `impl ops.Add` (of that `Rhs`).
+            let at = self
+                .g
+                .traits
+                .impls
+                .iter()
+                .find(|im| Some(im.trait_) == self.op_trait(op, false) && im.ty == *pt && im.trait_args.first().is_none_or(|a| *a == rhs_ty))
+                .map(|im| Span { lo: im.span.hi, hi: im.span.hi });
+            d = d.help(format!("implement it: `impl {assign} for {shown}`"));
             if let Some(at) = at {
-                d = d.fix(format!("implement `ops.{tn}Assign` for `{shown}`"), vec![(at, format!("\n\n{}", text.trim_end()))]);
+                d = d.fix(format!("implement `{assign}` for `{shown}`"), vec![(at, format!("\n\n{}", text.trim_end()))]);
             }
         } else {
-            d = d.help(format!("implement `ops.{tn}Assign` for `{shown}`, or write `p = p {} v`", op.symbol()));
+            d = d.help(format!("implement `{assign}` for `{shown}`, or write `p = p {} v`", op.symbol()));
         }
         self.diags.push(d);
     }
@@ -550,7 +592,7 @@ impl FnChecker<'_> {
                 let bound = if trait_name == "Not" || trait_name == "Neg" { format!("ops.{trait_name}<Output = {shown}>") } else { format!("ops.{trait_name}<Output = {shown}>") };
                 let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
                 let edit = if pd.written.is_empty() { format!(": {bound}") } else { format!(" + {bound}") };
-                d.help(format!("add the bound: `{}: {bound}` (with `use ops;`)", pd.name)).fix(format!("add the bound `{bound}`"), vec![(at, edit)])
+                d.help(format!("add the bound: `{}: {bound}` (with `use ops;`)", pd.name)).fix(format!("add the bound `{bound}`"), self.with_use_ops(at, edit, pd.decl))
             }
             Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if !crate::types::is_tuple(t, &self.g.defs()) && crate::types::range_of(t, &self.g.defs()).is_none() && self.builtin_receiver(t).is_none() => {
                 let base = shown.split('<').next().unwrap_or(&shown).to_string();

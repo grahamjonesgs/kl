@@ -116,6 +116,11 @@ syn match klTypeDecl "\<trait\>\s\+\zs\(\(in\|as\)\>\)\@!\h\w*"
 " line's end; not a variable's `where += 1`, `where[0]`, `for where in`.
 syn match klContext "\<where\ze\s\+\(\(as\|in\)\>\)\@!\h\w*\s*[:<.]"
 syn match klContext "\<where\ze\s*$"
+" ... or a predicate on a type that starts otherwise: `<T as Tr>.Item:`,
+" `[4]T:`, `*const T:`.
+syn match klContext "\<where\ze\s\+<\s*\h[^>]*\sas\s"
+syn match klContext "\<where\ze\s\+\[\d*\]"
+syn match klContext "\<where\ze\s\+\*\(\(const\|raw\)\s\+\)\=\h"
 syn match klContext "^\s*\(pub\s\+\)\=\zstype\ze\s\+\h\w*\s*[:;=]"
 syn match klTypeDecl "\(^\s*\(pub\s\+\)\=type\s\+\)\@<=\h\w*"
 syn keyword klSelf self

@@ -287,6 +287,25 @@ pub fn internal_lib(name: &str) -> Option<(&'static str, String)> {
     }
 }
 
+/// Does a module of the program's own named `name` (`ops`, `num`) hide
+/// klc's library of that name for module `m` (milestone I, plan §28.3.9):
+/// one loaded, or a file `name.kl` beside `m`'s that `use name;` would
+/// load?
+pub fn local_shadow(mods: &Modules, m: usize, name: &str) -> bool {
+    if !matches!(name, "ops" | "num") {
+        return false;
+    }
+    mods.list.iter().skip(1).any(|x| x.name == name && !x.builtin)
+        || mods.list.get(m).and_then(|x| x.disk.as_ref()).and_then(|d| d.parent()).is_some_and(|dir| dir.join(format!("{name}.kl")).is_file())
+}
+
+/// Is `name` one of milestone I's libraries (`ops`, `num`, `fixed`) in a
+/// `KLC_NO_I_LIBS=1` build, which leaves them out (the board's measure of
+/// their cost: main's front end)?
+fn i_lib_off(name: &str) -> bool {
+    matches!(name, "ops" | "num" | "fixed") && std::env::var_os("KLC_NO_I_LIBS").is_some()
+}
+
 /// Is module `name` one of the prelude's (milestone W)?
 pub fn internal(name: &str) -> bool {
     name.starts_with('$')
@@ -345,7 +364,9 @@ impl Loader<'_> {
     /// new; None if there is none (reported).
     fn find(&mut self, from: usize, u: &ast::Use) -> Option<usize> {
         let name = &u.name.name;
-        let lib = (self.files.library)(name);
+        // (`KLC_NO_I_LIBS=1`: milestone I's libraries aren't there, as on
+        // main: the verification's NIT 10.)
+        let lib = (self.files.library)(name).filter(|_| !i_lib_off(name));
         // The prelude (milestone W), and lib/cmp.kl, which it uses: by
         // their internal identities. A file's own `cmp.kl` comes first, with
         // no ambiguity (libraries added from W on yield to a program's own
@@ -365,7 +386,7 @@ impl Loader<'_> {
             // Loaded with every program (milestone I's `$ops`, `$num`).
             let (n, text) = internal_lib(n).unwrap();
             Some((format!("${n}"), text))
-        } else if let Some((n, text)) = internal_lib(name) {
+        } else if let Some((n, text)) = internal_lib(name).filter(|_| !i_lib_off(name)) {
             let dir = self.infos[from].disk.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default();
             let local = dir.join(format!("{n}.kl"));
             match (self.infos[from].builtin, (self.files.read)(&local)) {
@@ -443,7 +464,7 @@ impl Loader<'_> {
                 (None, None) => {
                     self.diags.push(
                         Diag::error(u.name.span, format!("no module `{name}`: there is no file `{}`, and klc has no built-in library `{name}`", local.display()))
-                            .note(None, format!("klc's built-in libraries are: {}", crate::driver::LIBRARY_NAMES.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "))),
+                            .note(None, format!("klc's built-in libraries are: {}", crate::driver::LIBRARY_NAMES.iter().filter(|n| !i_lib_off(n)).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "))),
                     );
                     return None;
                 }
@@ -953,6 +974,19 @@ impl Rewriter<'_> {
                 *name = key;
             }
             Some((None, _)) => self.broken.push(name.to_string()),
+            None if local_shadow(self.mods, self.m, m) => {
+                // `use ops;` would bring in the program's own `ops.kl`, not
+                // klc's library (milestone I, plan §28.3.9; the
+                // verification's MINOR 8).
+                if !self.broken.iter().any(|b| b == name) {
+                    self.diags.push(
+                        Diag::error(span, format!("unknown {what} `{name}`: this file doesn't use a module `{m}`"))
+                            .note(None, format!("this program's own `{m}.kl` would be the module `use {m};` brings in, and it hides klc's library `{m}`"))
+                            .help(format!("rename the program's `{m}.kl` to name klc's `{name}`")),
+                    );
+                    self.broken.push(name.to_string());
+                }
+            }
             None => {
                 if !self.broken.iter().any(|b| b == name) {
                     self.diags.push(

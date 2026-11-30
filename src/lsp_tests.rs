@@ -1744,3 +1744,85 @@ fn gtraits_review_quick_fixes() {
     let a = h.request("textDocument/codeAction", params).unwrap().to_string();
     assert!(a.contains(r#""title":"write `impl From<i16> for W`""#) && a.contains(r#""newText":"From<i16> for W""#), "{a}");
 }
+
+// ---- milestone I: the verification of the tools fixes (plan §28.20) ----
+
+/// `Self.Item` in a non-generic `impl` (whose `Self` the parser writes as
+/// the type's name): rename of the associated type and of the type, hover
+/// and references at the written spans (the verification's MAJOR 1).
+#[test]
+fn gtraits_verify_self_projection() {
+    let text = "trait Tr {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nstruct Circle { r: i64 }\nimpl Tr for Circle {\n    type Item = i64;\n    fn get(self) -> Self.Item { self.r }\n}\nfn main() {\n    let c = Circle { r: 3 };\n    print(c.get(), \"\\n\");\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    assert!(h.diagnostics(FIX_MAIN).is_empty());
+    let edits = |r: &Json| -> Vec<(usize, usize)> {
+        let Json::Obj(ch) = r.get("changes") else { panic!("{r}") };
+        ch.iter().flat_map(|(_, l)| l.arr().iter().map(|e| (e.get("range").get("start").get("line").num().unwrap() as usize, e.get("range").get("start").get("character").num().unwrap() as usize)).collect::<Vec<_>>()).collect()
+    };
+    let r = h.request("textDocument/rename", rename_params(FIX_MAIN, pos_of(text, "type Item;", 0, 6), "Elem")).unwrap();
+    let mut e = edits(&r);
+    e.sort();
+    assert_eq!(e, vec![(1, 9), (2, 25), (6, 9), (7, 25)], "{r}");
+    let r = h.request("textDocument/rename", rename_params(FIX_MAIN, pos_of(text, "struct Circle", 0, 7), "Round")).unwrap();
+    assert_eq!(edits(&r).len(), 3, "{r}");
+    let hv = h.request("textDocument/hover", at(FIX_MAIN, pos_of(text, "Item { self", 0, 1))).unwrap().to_string();
+    assert!(hv.contains("associated type of trait `Tr`"), "{hv}");
+}
+
+/// The verification's applied fixes (MINOR 6, 7, 8, NIT 18): each offered
+/// fix, applied, leaves a program klc accepts; none where none is right.
+#[test]
+fn gtraits_verify_fixes_compile() {
+    let t = fix1("struct W { x: i64 }\nimpl Into<W> for i16 {\n    fn into(self: Self) -> W { W { x: self as i64 } }\n}\nfn main() {\n    let k: i16 = 3;\n    let w: W = k.into();\n    print(w.x);\n}\n", "`Into` isn't implemented", "write `impl From<i16> for W`");
+    assert!(t.contains("impl From<i16> for W {\n    fn from(value: i16) -> W { W { x: value as i64 } }"), "{t}");
+    let t = fix1("struct W { x: i64 }\nimpl TryInto<W> for i16 {\n    type Error = i64;\n    fn try_into(self: Self) -> Result<W, i64> { Ok(W { x: self as i64 }) }\n}\nfn main() {}\n", "`TryInto` isn't implemented", "write `impl TryFrom<i16> for W`");
+    assert!(t.contains("fn try_from(value: i16) -> Result<W, i64>"), "{t}");
+    let t = fix1("struct W<T> { x: T }\nimpl<T> Into<W<T>> for Option<T> {\n    fn into(self: Self) -> W<T> { W { x: self.unwrap() } }\n}\nfn main() {}\n", "`Into` isn't implemented", "write `impl From<Option<T>> for W<T>`");
+    assert!(t.contains("impl<T> From<Option<T>> for W<T>"), "{t}");
+    let t = fix1("use ops;\nstruct V { x: i64 }\nimpl ops.Add<i64> for V {\n    type Output = V;\n    fn add(self: Self, o: i64) -> V { V { x: self.x + o } }\n}\nfn main() {\n    var m = V { x: 1 };\n    m += 5;\n    print(m.x);\n}\n", "needs `V: ops.AddAssign<i64>`", "implement `ops.AddAssign<i64>` for `V`");
+    assert!(t.contains("impl ops.AddAssign<i64> for V {\n    fn add_assign(var self, rhs: i64)"), "{t}");
+    let t = fix1("fn twice<T>(a: T, b: T) -> T { a + b }\nfn main() {\n    print(twice(1, 2));\n}\n", "can't be applied to T", "add the bound `ops.Add<Output = T>`");
+    assert!(t.starts_with("use ops;\n") && t.contains("fn twice<T: ops.Add<Output = T>>"), "{t}");
+    // A generic type's `+=` without `AddAssign`: no fix (a per-instance
+    // `impl` isn't Kl), a help naming the template.
+    let text = "use ops;\nstruct V2<T> { x: T }\nimpl<T> ops.Add for V2<T> where T: ops.Add<Output = T> + Copy {\n    type Output = V2<T>;\n    fn add(self: Self, o: V2<T>) -> V2<T> { V2 { x: self.x + o.x } }\n}\nfn main() {\n    var m = V2 { x: 1 };\n    m += V2 { x: 2 };\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    let d = h.diagnostics(FIX_MAIN).into_iter().find(|d| d.get("message").str().is_some_and(|m| m.contains("needs `V2<i64>: ops.AddAssign`"))).unwrap();
+    assert!(d.get("message").str().unwrap().contains("implement `ops.AddAssign` for `V2` (`impl<...> ops.AddAssign for V2<...>`"), "{d}");
+    let params = obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()]))]))]);
+    let a = h.request("textDocument/codeAction", params).unwrap();
+    assert!(a.arr().is_empty(), "{a}");
+}
+
+/// Hover and completion details (the verification's MINOR 4, 5, NIT 13,
+/// 14): an associated item's declaration from its own `type`/`let`, a
+/// generic trait's declaration with its parameters and associated items,
+/// completion after `u8.` and `<u8 as Bounded>.`, an inherent constant in a
+/// rename's refusal.
+#[test]
+fn gtraits_verify_hover_and_completion() {
+    let text = "trait Bounded { type Item; let MIN: Self; fn get(self) -> Self.Item; }\nimpl Bounded for u8 { type Item = i64; let MIN: u8 = 0; fn get(self) -> i64 { 1 } }\ntrait Conv<T, U = Self> {\n    fn conv(self: Self, t: T, u: U) -> T;\n}\nstruct P { x: i64 }\nimpl P {\n    pub let ORIGIN: P = P { x: 0 };\n}\nfn main() {\n    let a = u8.MAX;\n    let b = <u8 as Bounded>.MIN;\n    let o = P.ORIGIN;\n    print(a, b, o.x);\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    assert!(h.diagnostics(FIX_MAIN).is_empty());
+    let hover = |h: &mut Harness, n: &str, d: usize| h.request("textDocument/hover", at(FIX_MAIN, pos_of(text, n, 0, d))).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
+    let t = hover(&mut h, "let MIN: u8", 5);
+    assert!(t.starts_with("```kl\nlet MIN: Self;\n```"), "{t}");
+    let t = hover(&mut h, "trait Bounded", 7);
+    assert!(t.contains("trait Bounded {\n    type Item;\n    let MIN: Self;\n    fn get(self) -> Self.Item;\n}"), "{t}");
+    let t = hover(&mut h, "trait Conv", 7);
+    assert!(t.contains("trait Conv<T, U = Self> {"), "{t}");
+    let labels = |h: &mut Harness, n: &str, d: usize| -> Vec<String> {
+        h.request("textDocument/completion", at(FIX_MAIN, pos_of(text, n, 0, d))).unwrap().arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect()
+    };
+    let l = labels(&mut h, "u8.MAX", 3);
+    for w in ["MIN", "MAX", "from", "try_from", "get", "MIN"] {
+        assert!(l.contains(&w.to_string()), "after `u8.`: no {w} in {l:?}");
+    }
+    let l = labels(&mut h, "Bounded>.MIN", 9);
+    assert!(l.contains(&"MIN".to_string()) && l.contains(&"get".to_string()), "{l:?}");
+    let e = h.request("textDocument/rename", rename_params(FIX_MAIN, pos_of(text, "ORIGIN: P", 0, 1), "x")).map(|_| String::new()).unwrap_or_else(|e| e);
+    assert!(!e.contains("::"), "{e}");
+}

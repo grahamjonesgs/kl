@@ -17,7 +17,7 @@ use crate::hir::FuncId;
 use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, ParamDef, ParamId, ParamOf, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
 
 mod traits;
-pub use traits::{head_args, impl_rules, impl_method_types, method_decl_in, missing_methods, MethodParts, TraitFn};
+pub use traits::{head_args, impl_rules, impl_method_types, into_fixes, method_decl_in, missing_methods, MethodParts, TraitFn};
 
 
 /// An edge of the expansive-cycle test (milestone U, D11): the type
@@ -421,12 +421,23 @@ impl Globals {
             // plan §28.2): a projection.
             TypeExprKind::Name(n) if n.contains('.') && self.projection_base(n, te.span, sc).is_some() => {
                 let (base, rest) = self.projection_base(n, te.span, sc).unwrap();
-                let base_te = TypeExpr { kind: TypeExprKind::Name(base.clone()), span: Span { lo: te.span.lo, hi: te.span.lo + base.len() as u32 } };
+                // The names' spans from the end: the base may be written
+                // otherwise than it reads here (`Self` in a non-generic
+                // `impl` is the type's name, the parser's substitution; the
+                // verification's MAJOR 1).
+                let names: Vec<&str> = rest.split('.').collect();
+                let mut spans: Vec<Span> = Vec::new();
+                let mut hi = te.span.hi;
+                for name in names.iter().rev() {
+                    let lo = hi.saturating_sub(name.len() as u32).max(te.span.lo);
+                    spans.push(Span { lo, hi });
+                    hi = lo.saturating_sub(1).max(te.span.lo);
+                }
+                spans.reverse();
+                let base_hi = spans.first().map_or(te.span.hi, |s| s.lo.saturating_sub(1).max(te.span.lo));
+                let base_te = TypeExpr { kind: TypeExprKind::Name(base.clone()), span: Span { lo: te.span.lo, hi: base_hi } };
                 let mut t = self.resolve_in(&base_te, sc, diags);
-                let mut at = base_te.span.hi;
-                for name in rest.split('.') {
-                    let span = Span { lo: at + 1, hi: at + 1 + name.len() as u32 };
-                    at = span.hi;
+                for (name, span) in names.iter().zip(spans) {
                     if t.contains_error() {
                         return Type::Error;
                     }

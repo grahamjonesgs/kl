@@ -158,8 +158,10 @@ one target and wrong for another.
   `impl`'s associated types and constants, an inherent constant as
   `V.ZERO`, and an `impl` with its trait's arguments (`impl Conv<i16> for
   V`). Quick fixes write a missing method, type or constant, turn an
-  `impl Into<W> for i16` into `impl From<i16> for W`, write `impl
-  ops.AddAssign` from a `Copy` type's `ops.Add`, and give each trait's
+  `impl Into<W> for i16` into `impl From<i16> for W` (its `into` written
+  as `from`), write `impl ops.AddAssign` (`<i64>` for `m += 5`) from the
+  `ops.Add` of a `Copy` type that isn't generic, add a bound with its
+  `use ops;`, and give each trait's
   qualified form for an ambiguous call (`<Sq as Zero>.zero()`).
 - **Modules**: the server reads a module from its open editor if it has one
   (unsaved changes included), else from the disk. A problem in a module
@@ -566,8 +568,9 @@ variable` in a `fmt` shows `self` and the values as elsewhere; a
 A generic trait's method is named with the trait's arguments after the
 type, `Trait<Self,Args>.method`, written with no spaces, and with the
 trait's module in front when the trait is a library's (`ops.`): `b
-ops.Add<V2<i64>,V2<i64>>.add` stops in the `add` of `impl ops.Add for V2<i64>`
-(an operator `v + w` calls it, and appears in a backtrace under that name),
+ops.Add<V2<i64>,V2<i64>>.add` stops in the `add` of
+`impl<T: ops.Add<Output = T>> ops.Add for V2<T>` made for `V2<i64>` (an
+operator `v + w` calls it, and appears in a backtrace under that name),
 `b Scale<geo.Pt,i64>.scale` in the `impl Scale<i64> for geo.Pt`, and `b
 From<fixed.Fixed,i16>.from` in `fixed.Fixed.from(3)` (a trait of the
 program's main file, or of the prelude like `From`, has no module in

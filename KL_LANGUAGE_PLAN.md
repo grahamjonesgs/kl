@@ -14214,7 +14214,7 @@ check extended).
 symbol of a W program changes. A generic trait's `impl` method or provided
 body instance is named with `Self` first and the trait's arguments after it,
 all of them (defaults written out): `From<fixed.Fixed,i16>.from`,
-`Add<V2<i64>,V2<i64>>.add`, `Iterator<iter.Take<Fib>>.next` (`Iterator` has
+`ops.Add<V2<i64>,V2<i64>>.add` (IB6: a library trait's module in front), `Iterator<iter.Take<Fib>>.next` (`Iterator` has
 no parameters: W's form). The symbol form is U's (`Form::Symbol`: no spaces,
 `,` between arguments), quoted, with the trait's module in front (W's B3; a
 klc library's as W names `$cmp`'s); unique because there is one `impl` per
@@ -15859,3 +15859,91 @@ fail/gtraits_convert_fail, gtraits_calls, cases; lsp_tests
 `gtraits_conversions_table`, `gtraits_where_and_type_words`,
 `gtraits_pages` extended; fmt_tests `generic_traits` extended;
 test-pure.js's `where` cases. tests/ir.sums unchanged.
+
+**The verification's findings** (~/.cache/kl-gtraits-review/built/tools-verify.md,
+of It1–It4 as merged with the core's fixes at 6d939b8: 0 BLOCKER, 1 MAJOR,
+7 MINOR, 10 NIT), fixed in It5, the supervisor's rulings followed:
+
+- **MAJOR 1**: `Self.Item` in a non-generic `impl` (the parser writes `Self`
+  as the type's name there): names.rs's projection arm takes the names'
+  spans from the end of what is written, so `Item` is recorded at its own
+  span and the base at `Self`'s. Rename of the associated type and of the
+  type, hover and references work on `Self.Item` in such an `impl` (guide
+  chapter 11's `Self.Unit`, gtraits_basic's, the missing-method fix's
+  `Self.Output`). lsp_tests `gtraits_verify_self_projection`.
+- **MINOR 2**: `?`'s help names an `impl` only where Kl accepts it: `F` a
+  struct or enum of the program's that isn't generic, or `E` one of the
+  program's and `F` a number type, `bool` or String; never an instance of
+  a generic type as `Self`; with a type parameter in `E` or `F`, "or require
+  it: `where F: From<E>`" (which compiles). fail/gtraits_convert_fail.
+- **MINOR 3, NIT 16** (klc doc): a method of an inherent `impl` with a
+  `where` clause gets the block's header with the clause above its
+  signature; a trait's method's `where` is laid out as rustfmt does.
+- **MINOR 4**: an associated item's declaration text starts at its own
+  `type`/`let` (a trait written on one line).
+- **MINOR 5**: hover on a trait shows its parameters with their defaults,
+  its supertraits with their arguments, and its associated types and
+  constants before its methods.
+- **MINOR 6**: the `impl Into`/`impl TryInto` fix turns the whole `impl`
+  round: the header, `into` written `from(value: S)`, `self` in the body
+  `value`, `Self` (which meant `S`) `S`; built after the source texts are
+  known (`names::into_fixes`, called beside `missing_methods`), and offered
+  only when every function of the `impl` is the one it rewrites.
+- **MINOR 7**: `+=` without `AddAssign` names the trait with the operand's
+  type (`ops.AddAssign<i64>` for `m += 5`, the value checked with `Add`'s
+  candidates as its hint), and the fix writes that `impl`; for an instance
+  of a generic type (`V2<i64>`) the help names the template's `impl` and no
+  fix is offered (a per-instance `impl` isn't Kl, and the generic one needs
+  bounds the fix can't know).
+- **MINOR 8**: beside a program's own `ops.kl` (or `num.kl`), a file that
+  doesn't `use ops;` gets IT9's help too: `modules::local_shadow` sees the
+  file `use ops;` would load; "unknown trait `ops.Add`: this file doesn't
+  use a module `ops`" says that module hides klc's library and offers no
+  `use ops;`. fail/gtraits_own_ops_unused.
+- **NIT 9**: the core fix's unneeded `mut` (check/generic.rs): no warnings.
+- **NIT 10**: `KLC_NO_I_LIBS=1` also refuses `use ops;`, `use num;` and `use
+  fixed;` and leaves them out of the libraries' list: main's front end.
+- **NIT 11**: board-native.sh's timing: whole build best of 2, `--emit-ll`
+  best of 5 (about a minute on the board), a failing run reported as
+  "failed", not timed.
+- **NIT 12**: the ambiguous literal's candidates by the literal's kind
+  (integer types for an integer literal, `f64` for a float one).
+- **NIT 13**: completion after `u8.`, `i64.`, `f64.` offers `from` (and
+  `try_from` for an integer type) and the program's traits' functions for
+  it; after `<u8 as Bounded>.` the trait's functions and constants.
+- **NIT 14**: a rename's message calls an inherent constant "the inherent
+  constant `P.ORIGIN`"; references of one used as `Self.UNIT` no longer list
+  `Self` (the whole `Type.NAME`'s use is forgotten, `ide::unuse`).
+- **NIT 15**: tests/debug/gtraits's comment and §28.8 say
+  `ops.Add<V2<i64>,V2<i64>>.add`; guide chapter 22 names the generic
+  `impl` the breakpoint stops in.
+- **NIT 17**: `where` is coloured before a predicate on `<T as Tr>.Item`,
+  `[4]T` or `*const T` (not before `< x` or `* y`), in all four
+  highlighters; test-pure.js and doc_tests cases.
+- **NIT 18**: the hidden-`ops` help says "(`ops.Neg` names the program's)"
+  only where the program's module has that item; the bound's fix adds `use
+  ops;` in the same edit where the file lacks it; hover on `x.into()` in
+  generic code names klc's rule (`U: From<T>`) and shows a trait's
+  parameter that a shown type's name clashes with as `Into.T`.
+
+Every offered fix is applied and built in lsp_tests
+(`gtraits_verify_fixes_compile`, `gtraits_review_quick_fixes`). No IR
+changes: tests/ir.sums is as merged.
+
+Decided by Claude, for Graham to review:
+
+- **IT13.** `?`'s help for a type parameter is the `where` clause (`where T:
+  From<Mine>`, `where Mine: From<T>`), written as a `where` whether the
+  parameter is the function's or a projection.
+- **IT14.** The `impl Into` fix rewrites only an `impl` whose every function
+  is its `into` (`try_into`) taking `self: Self`; otherwise none is offered
+  (the help stays).
+- **IT15.** `+=` on an instance of a generic type gets a help naming the
+  template's `impl` and no fix.
+- **IT16.** A local `ops.kl`/`num.kl` beside a file hides klc's library for
+  that file's messages even before it is used (the file is what `use ops;`
+  would load).
+- **IT17.** `KLC_NO_I_LIBS=1` refuses `use ops;`/`num`/`fixed` as main
+  does, rather than loading them.
+- **IT18.** `where`'s colour before `*` needs the pointer written without a
+  space (`*const T`, `*T`): `where * y` is a product.

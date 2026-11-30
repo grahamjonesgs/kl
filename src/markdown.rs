@@ -879,9 +879,24 @@ pub fn tokens(src: &str) -> Vec<(&'static str, &str)> {
                     let next = rest.trim_start();
                     let name: String = next.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
                     let after = next[name.len()..].trim_start();
+                    // (Or a predicate on a type starting `<T as`, `[4]`,
+                    // `*const`: the verification's NIT 17.)
+                    let spaced = rest.starts_with(|c: char| c.is_ascii_whitespace());
+                    let qualified = next.strip_prefix('<').is_some_and(|q| {
+                        let q = q.trim_start();
+                        q.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && q.split('>').next().is_some_and(|inner| inner.contains(" as "))
+                    });
+                    let array = next.strip_prefix('[').is_some_and(|q| q.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(']'));
+                    // (`*T` is written without a space: `where * y` is a
+                    // product.)
+                    let pointer = next.strip_prefix('*').is_some_and(|q| {
+                        let q = q.strip_prefix("const ").or_else(|| q.strip_prefix("raw ")).map_or(q, str::trim_start);
+                        q.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                    });
                     line_end.is_empty()
                         || line_end.starts_with('\n')
-                        || (rest.starts_with(|c: char| c.is_ascii_whitespace()) && next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && name != "as" && name != "in" && after.starts_with([':', '<', '.']))
+                        || (spaced && next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && name != "as" && name != "in" && after.starts_with([':', '<', '.']))
+                        || (spaced && (qualified || array || pointer))
                 }
                 "type" => {
                     let next = src[i..].trim_start();

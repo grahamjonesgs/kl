@@ -876,7 +876,20 @@ impl Server {
             // (Not on `Self`, nor a parameter given itself: `T = T`.)
             let on_self = a.text().get(span.lo as usize..span.hi as usize) == Some("Self");
             if let Some((_, targs)) = a.index.insts.iter().find(|(sp, _)| *sp == span).filter(|_| !on_self) {
-                let each: Vec<String> = targs.iter().filter(|(p, ty)| *ty != Type::Param(*p)).map(|(p, ty)| format!("{} = {}", a.index.params.get(*p).map_or("?", |x| x.name.as_str()), show(a, ty))).collect();
+                // (A trait's parameter whose name a shown type has too, `T`
+                // of `Into<T>` beside a function's `T`, is `Into.T`: the
+                // verification's NIT 18.)
+                let shown: Vec<(usize, String, String)> = targs.iter().filter(|(p, ty)| *ty != Type::Param(*p)).map(|(p, ty)| (*p, a.index.params.get(*p).map_or("?".to_string(), |x| x.name.clone()), show(a, ty))).collect();
+                let each: Vec<String> = shown
+                    .iter()
+                    .map(|(p, n, ty)| {
+                        let clash = shown.iter().any(|(_, _, t2)| t2 == n);
+                        match a.index.params.get(*p).map(|x| x.of) {
+                            Some(crate::types::ParamOf::TraitParam(t)) if clash => format!("{}.{n} = {ty}", a.index.traits.name(t)),
+                            _ => format!("{n} = {ty}"),
+                        }
+                    })
+                    .collect();
                 if !each.is_empty() {
                     t = format!("{t}\n\n{}", md_code(&each.join(", ")));
                 }
@@ -2349,6 +2362,25 @@ fn in_type_position(before: &str) -> bool {
     false
 }
 
+/// After a number type's name (`u8.`, milestone I): the conversions'
+/// `from` (every type has `From<T> for T`) and, for an integer type,
+/// `try_from`; then what `type_trait_items` finds (the program's traits'
+/// `impl`s for it).
+fn number_trait_items(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
+    let l = &a.index.traits.lang;
+    let mut out: Vec<Json> = Vec::new();
+    let conv = [l.from, if t.is_int() { l.try_from } else { None }];
+    for tr in conv.into_iter().flatten() {
+        out.extend(traits::trait_items(a, tr));
+    }
+    for j in type_trait_items(a, t, pos) {
+        if !out.iter().any(|o| o.get("label") == j.get("label")) {
+            out.push(j);
+        }
+    }
+    out
+}
+
 fn type_trait_items(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
     let ix = &a.index;
     let d = ix.defs();
@@ -2397,6 +2429,22 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
                 b';' | b'{' | b'}' | b'(' | b')' | b'\n' => break,
                 _ => {}
             }
+        }
+    }
+    // `<u8 as Bounded>.` (milestone I; the verification's NIT 13): the
+    // trait's functions and constants.
+    if cend == dot
+        && dot > 0
+        && b[dot - 1] == b'>'
+        && let Some(open) = text[..dot].rfind('<')
+        && let Some((_, tr)) = text[open + 1..dot - 1].split_once(" as ")
+    {
+        let tr = tr.trim();
+        let tname = tr.split('<').next().unwrap_or(tr).trim();
+        if let Some((_, t)) = traits::traits_seen(a, dot as u32, true).into_iter().find(|(n, _)| n == tname) {
+            let mut out = traits::trait_items(a, t);
+            out.extend(traits::assoc_items(a, t, false));
+            return out;
         }
     }
     let mut cstart = cend;
@@ -2465,14 +2513,20 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
     if let Some(root) = chain.first().filter(|r| !r.is_empty() && !local_named(r)) {
         // `f64.` and `u8.` (milestone N): the associated items.
         if chain.len() == 1 && !ix.globals.iter().any(|g| g.name == *root) {
+            // (Milestone I, the verification's NIT 13: and the conversions'
+            // `from` and `try_from`, and the traits the file sees with an
+            // `impl` for the type.)
             if *root == "f64" {
                 let mut out: Vec<Json> = crate::check::F64_CONSTS.iter().map(|(d, _)| item(&d[4..], kind::CI_CONSTANT, "f64".into(), &builtin_doc(d))).collect();
                 out.extend(crate::check::F64_INT_CONSTS.iter().map(|(d, t, _)| item(&d[4..], kind::CI_CONSTANT, t.name().into(), &builtin_doc(d))));
                 out.push(item("from_bits", kind::CI_FUNCTION, "f64.from_bits(bits: u64) -> f64".into(), &builtin_doc("f64.from_bits")));
+                out.extend(number_trait_items(a, &Type::F64, dot as u32));
                 return out;
             }
-            if crate::types::IntTy::from_name(root).is_some() {
-                return ["MIN", "MAX"].iter().map(|n| item(n, kind::CI_CONSTANT, root.to_string(), &builtin_doc(&format!("int.{n}")))).collect();
+            if let Some(it) = crate::types::IntTy::from_name(root) {
+                let mut out: Vec<Json> = ["MIN", "MAX"].iter().map(|n| item(n, kind::CI_CONSTANT, root.to_string(), &builtin_doc(&format!("int.{n}")))).collect();
+                out.extend(number_trait_items(a, &Type::Int(it), dot as u32));
+                return out;
             }
         }
         if let Some(d) = ix.devices.iter().find(|d| d.name == *root) {

@@ -526,7 +526,10 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 }
                 for m in &t.methods {
                     let ml = line_of(src, m.span);
-                    let text = lines.get(ml.saturating_sub(1)).map(|l| l.trim().trim_end_matches('{').trim().to_string()).unwrap_or_default();
+                    // The declaration from its line to its body or `;` (it
+                    // may go on over lines), its `where` laid out as
+                    // rustfmt does (the verification's NIT 16).
+                    let text = decl_text(&lines, ml);
                     members.push(Member { name: m.name.clone(), id: format!("method.{name}.{}", m.name), sig: vec![piece(&text, "", None)], doc: doc_above(&lines, ml), line: ml, at: None });
                 }
                 // (Its implementations, in every module, come below.)
@@ -570,10 +573,14 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 // the block's header above its signature.
                 let md = f.method.as_ref().unwrap();
                 let mut sig = Vec::new();
-                if md.generics.iter().any(|g| !g.bounds.is_empty()) {
+                // (Milestone I: or a `where` clause, the verification's
+                // MINOR 3.)
+                if md.generics.iter().any(|g| !g.bounds.is_empty()) || !md.wheres.is_empty() {
                     sig.push(piece("impl", "kw", None));
                     sig.extend(set.generics_pieces(&md.generics));
-                    sig.push(piece(&format!(" {}<{}>\n", tyname, md.args.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")), "", None));
+                    sig.push(piece(&format!(" {}<{}>", tyname, md.args.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")), "", None));
+                    sig.extend(set.where_pieces(src, &md.wheres));
+                    sig.push(piece("\n", "", None));
                 }
                 sig.extend(set.fn_sig(src, f, name, Some(ty)));
                 let item = Item {
@@ -978,6 +985,74 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
         }
     }
     set
+}
+
+/// A trait method's declaration as written from line `ml` (1-based) to its
+/// body's `{` or its `;` (kept), white space collapsed, and a `where`
+/// clause laid out as rustfmt does: `where` on a line of its own, a
+/// predicate to a line.
+fn decl_text(lines: &[&str], ml: usize) -> String {
+    let mut text = String::new();
+    'outer: for l in lines.iter().skip(ml.saturating_sub(1)) {
+        let l = l.split("//").next().unwrap_or("");
+        for c in l.chars() {
+            match c {
+                '{' => break 'outer,
+                ';' => {
+                    text.push(';');
+                    break 'outer;
+                }
+                _ => text.push(c),
+            }
+        }
+        text.push(' ');
+    }
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    // ` where ` outside brackets.
+    let mut depth = 0i32;
+    let b = text.as_bytes();
+    let mut at = None;
+    for (i, &c) in b.iter().enumerate() {
+        match c {
+            b'<' | b'(' | b'[' => depth += 1,
+            b'>' if i > 0 && b[i - 1] == b'-' => {}
+            b'>' | b')' | b']' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 && text[i..].starts_with(" where ") {
+            at = Some(i);
+            break;
+        }
+    }
+    let Some(i) = at else { return text };
+    let (head, rest) = (&text[..i], &text[i + 7..]);
+    let (preds, semi) = match rest.strip_suffix(';') {
+        Some(r) => (r, ";"),
+        None => (rest, ""),
+    };
+    let mut parts: Vec<String> = Vec::new();
+    let (mut cur, mut d) = (String::new(), 0i32);
+    let mut prev = ' ';
+    for c in preds.chars() {
+        match c {
+            '<' | '(' | '[' => d += 1,
+            '>' if prev != '-' => d -= 1,
+            ')' | ']' => d -= 1,
+            ',' if d == 0 => {
+                parts.push(std::mem::take(&mut cur).trim().to_string());
+                prev = c;
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(c);
+        prev = c;
+    }
+    if !cur.trim().is_empty() {
+        parts.push(cur.trim().to_string());
+    }
+    let body: Vec<String> = parts.iter().map(|p| format!("    {p}")).collect();
+    format!("{head}\nwhere\n{}{semi}", body.join(",\n"))
 }
 
 /// The prelude's traits the struct or enum `key` has without an `impl` or

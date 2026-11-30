@@ -144,6 +144,10 @@ fn words(a: &Analysis, def: &Def) -> String {
             Some("for") => format!("the loop variable `{name}`{at}"),
             _ => format!("the local variable `{name}`{at}"),
         },
+        // (An inherent constant, keyed `Type::NAME`: milestone I.)
+        Def::Global(id) if ix.globals.get(*id).is_some_and(|g| g.name.contains("::")) => {
+            format!("the inherent constant `{}`{at}", crate::modules::shown_key(&crate::names::shown(&ix.globals[*id].name)))
+        }
         Def::Global(id) => {
             let shown = ix.globals.get(*id).map_or(name.clone(), |g| g.name.clone());
             format!("the top-level variable `{shown}`{at}")

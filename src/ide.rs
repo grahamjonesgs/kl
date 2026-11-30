@@ -152,6 +152,17 @@ pub fn assoc(span: Span, def: Def, imp: Option<usize>, ty: &Type) {
     });
 }
 
+/// Forget the use of `def` recorded at `span` (milestone I: `Type.NAME`
+/// checked as its key `Type::NAME` over the whole span, which isn't the
+/// name's).
+pub fn unuse(span: Span, def: &Def) {
+    with(|ix| {
+        if let Some(i) = ix.uses.iter().rposition(|(sp, d)| *sp == span && d == def) {
+            ix.uses.remove(i);
+        }
+    });
+}
+
 /// The name (or operation) at `span` refers to `def` after all: the last
 /// use recorded there changes (milestone I: `g[i] = v` calls `index_mut`,
 /// not the `index` first recorded).

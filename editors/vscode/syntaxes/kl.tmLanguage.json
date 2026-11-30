@@ -178,7 +178,7 @@
         },
         {
           "comment": "where before a predicate (`where T: Copy`, after a signature or an impl header, or on a line of its own) or at a line's end (milestone I): a word only there, not a variable's `where += 1`, `where[0]`, `where.x`, `for where in`",
-          "match": "(?<![.\\w])(where)\\b(?=\\s*$|\\s+(?!(?:as|in)\\b)[A-Za-z_]\\w*\\s*[:<.])",
+          "match": "(?<![.\\w])(where)\\b(?=\\s*$|\\s+(?!(?:as|in)\\b)[A-Za-z_]\\w*\\s*[:<.]|\\s+<\\s*[A-Za-z_][^>]*\\sas\\s|\\s+\\[\\d*\\]|\\s+\\*(?:(?:const|raw)\\s+)?[A-Za-z_])",
           "captures": {
             "1": { "name": "keyword.other.where.kl" }
           }

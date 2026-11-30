@@ -110,8 +110,12 @@ pub(super) fn assoc_decl(a: &Analysis, def: &Def) -> Option<(String, Span)> {
     let rel = (span.lo as usize).checked_sub(f.base)?;
     let text = &f.text;
     let line_start = text[..rel].rfind('\n').map_or(0, |i| i + 1);
+    // From its own `type`/`let` (a trait on one line has more before it:
+    // the verification's MINOR 4).
+    let kw = if matches!(def, Def::AssocType(..)) { "type" } else { "let" };
+    let start = text[line_start..rel].rfind(kw).map_or(line_start, |i| line_start + i);
     let end = text[rel..].find(';').map_or(text.len(), |i| rel + i + 1);
-    let decl: String = text[line_start..end].split_whitespace().collect::<Vec<_>>().join(" ");
+    let decl: String = text[start..end].split_whitespace().collect::<Vec<_>>().join(" ");
     Some((crate::modules::shown_key(&decl).into_owned(), span))
 }
 
@@ -183,6 +187,17 @@ pub(super) fn method_role(a: &Analysis, f: usize, span: Span) -> Option<String> 
     let kind = if td.methods.get(mi).is_some_and(|m| m.recv) { "method" } else { "associated function" };
     let Some(st) = self_at(a, span, t).filter(|_| !at_decl) else { return Some(format!("{what} {kind} of trait `{tname}`")) };
     let d = ix.defs();
+    // `x.into()` in generic code (milestone I; the verification's NIT 18):
+    // klc's rule, from the `From` bound.
+    let l = &ix.traits.lang;
+    if (l.into == Some(t) || l.try_into == Some(t))
+        && matches!(st, Type::Param(_))
+        && let Some(to) = td.params.first().and_then(|&p| a.index.insts.iter().find(|(s, _)| *s == span).and_then(|(_, ts)| ts.iter().find(|(q, _)| *q == p)).map(|(_, ty)| ty.clone()))
+    {
+        let (into, from) = if l.into == Some(t) { ("into", "From") } else { ("try_into", "TryFrom") };
+        let (s_, to_) = (show(a, &st), show(a, &to));
+        return Some(format!("{kind} of trait `{tname}`, klc's rule: `x.{into}()` is `{to_}.{}(x)`, which `{to_}: {from}<{s_}>` gives", into.replace("into", "from")));
+    }
     let answer = match &st {
         Type::Param(p) => format!("answered by the implementation of each type `{}` is made for", ix.params.get(*p).map_or("?", |x| x.name.as_str())),
         _ => match ix.traits.impl_for(t, &st, &d) {
@@ -201,14 +216,43 @@ pub(super) fn trait_decl(a: &Analysis, t: TraitId) -> Option<String> {
     let td = ix.traits.defs.get(t.0)?;
     let m = a.module.mods.at(td.span.lo);
     let d = ix.defs();
-    let supers: Vec<String> = td.supers.iter().map(|s| ix.traits.name(*s)).collect();
+    // Milestone I (the verification's MINOR 5): its parameters with their
+    // defaults, its supertraits with their arguments, its associated types
+    // and constants before its methods.
+    let me = Type::Param(td.self_param);
+    let supers: Vec<String> = if td.super_insts.len() == td.supers.len() && !td.super_insts.is_empty() {
+        td.super_insts.iter().map(|i| inst_text(a, i, &me)).collect()
+    } else {
+        td.supers.iter().map(|s| ix.traits.name(*s)).collect()
+    };
     let name = ix.traits.name(t);
     let name = name.rsplit('.').next().unwrap_or(&name);
+    let params: Vec<String> = td
+        .params
+        .iter()
+        .enumerate()
+        .map(|(k, &p)| {
+            let pn = ix.params.get(p).map_or("?".to_string(), |x| x.name.clone());
+            match td.defaults.get(k) {
+                Some(Some(dt)) => format!("{pn} = {}", show(a, dt)),
+                _ => pn,
+            }
+        })
+        .collect();
+    let name = if params.is_empty() { name.to_string() } else { format!("{name}<{}>", params.join(", ")) };
     let head = if supers.is_empty() { format!("trait {name}") } else { format!("trait {name}: {}", supers.join(" + ")) };
-    if td.methods.is_empty() {
+    let mut items: Vec<String> = Vec::new();
+    for k in 0..td.assoc.len() {
+        items.extend(assoc_decl(a, &Def::AssocType(t, k)).map(|(x, _)| x));
+    }
+    for k in 0..td.consts.len() {
+        items.extend(assoc_decl(a, &Def::AssocConst(t, k)).map(|(x, _)| x));
+    }
+    if td.methods.is_empty() && items.is_empty() {
         return Some(format!("{head} {{}}"));
     }
     let mut lines = vec![format!("{head} {{")];
+    lines.extend(items.into_iter().map(|x| format!("    {x}")));
     for m_ in &td.methods {
         let Some(f) = ix.funcs.get(m_.func) else { continue };
         let (decl, _) = decl_in(a, f, &m_.name, m, &d);

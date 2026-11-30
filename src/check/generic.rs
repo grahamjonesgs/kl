@@ -418,7 +418,10 @@ impl FnChecker<'_> {
         if let (Some(h), Some(at)) = (&hint, lit_ambiguous) {
             // Only the candidates a literal could be (a number type: not
             // the identity `From<Fx> for Fx`, the tools review's T17).
-            let numeric = |c: &&Vec<Type>| c.iter().all(|t| t.is_int() || *t == Type::F64);
+            // (By the literal's kind: an integer literal is never an `f64`,
+            // the verification's NIT 12.)
+            let float_lit = self.g.text_of(at).is_some_and(|t| !t.starts_with("0x") && t.contains(['.', 'e', 'E']));
+            let numeric = |c: &&Vec<Type>| c.iter().all(|t| if float_lit { *t == Type::F64 } else { t.is_int() });
             let mut cands: Vec<&Vec<Type>> = h.cands.iter().filter(numeric).collect();
             if cands.len() < 2 {
                 cands = h.cands.iter().collect();
@@ -1119,7 +1122,7 @@ pub(super) fn expansion(g: &Globals, diags: &mut Diags) {
     let mut states: Vec<St> = Vec::new();
     let mut out: Vec<Vec<(usize, usize)>> = Vec::new();
     let mut todo: Vec<usize> = Vec::new();
-    let mut state = |s: St, ids: &mut HashMap<St, usize>, states: &mut Vec<St>, out: &mut Vec<Vec<(usize, usize)>>, todo: &mut Vec<usize>| -> usize {
+    let state = |s: St, ids: &mut HashMap<St, usize>, states: &mut Vec<St>, out: &mut Vec<Vec<(usize, usize)>>, todo: &mut Vec<usize>| -> usize {
         *ids.entry(s).or_insert_with(|| {
             states.push(s);
             out.push(Vec::new());

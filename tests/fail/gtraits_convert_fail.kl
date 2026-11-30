@@ -41,6 +41,20 @@ fn third() -> Result<i64, u8> {
     Ok(v)
 }
 
+// The error a type parameter: no `impl` can be written, the bound can (the
+// verification's MINOR 2); nor for one instance of a generic type.
+fn fourth<T>() -> Result<i64, T> {
+    let v = first()?;
+    Ok(v)
+}
+
+struct Wrap<T> { v: T }
+
+fn fifth() -> Result<i64, Wrap<i64>> {
+    let v = first()?;
+    Ok(v)
+}
+
 // error: gtraits_convert_fail.kl:22:13: error: `?` can't return this error: it is E1, but `second` returns Result<i64, E2>, whose error is E2
 // error: note: `?` converts an error only with `From`, and there is no `From<E1> for E2`
 // error: Err(e) => return Err(...) };`, or implement `From<E1> for E2`
@@ -50,3 +64,8 @@ fn third() -> Result<i64, u8> {
 // error: gtraits_convert_fail.kl:27:17: error: `Fx` doesn't convert from an `i64`: `into()` is `Fx.from(x)`
 // error: gtraits_convert_fail.kl:29:13: error: `u8` isn't `From<i64>`, which `From.from` needs of `Self`
 // error: gtraits_convert_fail.kl:30:11: error: can't infer what `n.into()` converts to: nothing here says which type
+// error: gtraits_convert_fail.kl:47:13: error: `?` can't return this error: it is E1, but `fourth` returns Result<i64, T>, whose error is T
+// error: or require it: `where T: From<E1>`
+// no-error: implement `From<E1> for T`
+// error: gtraits_convert_fail.kl:54:13: error: `?` can't return this error: it is E1, but `fifth` returns Result<i64, Wrap<i64>>, whose error is Wrap<i64>
+// no-error: implement `From<E1> for Wrap<i64>`

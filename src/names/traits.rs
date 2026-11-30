@@ -468,6 +468,63 @@ pub fn missing_methods(g: &Globals, diags: &mut Diags) {
     }
 }
 
+/// The fix of `impl Into<W> for S` (and `TryInto`), added to the error
+/// `impl_rules` reported once the source texts are known (milestone I,
+/// plan §28.4; the verification's MINOR 6): `impl From<S> for W`, its
+/// `into` written as `fn from(value: S)`, `self` in the body `value` and
+/// `Self` (which meant `S`) `S` (rust-analyzer's `convert_into_to_from`).
+pub fn into_fixes(g: &Globals, module: &ast::Module, diags: &mut Diags) {
+    let l = &g.traits.lang;
+    for item in &module.items {
+        let ast::Item::Impl(i) = item else { continue };
+        let Some(tid) = g.trait_named(&i.trait_.name.name, i.trait_.name.span) else { continue };
+        let (from, m_old, m_new) = if l.into == Some(tid) {
+            ("From", "into", "from")
+        } else if l.try_into == Some(tid) {
+            ("TryFrom", "try_into", "try_from")
+        } else {
+            continue;
+        };
+        let word = impl_word(i.span);
+        let Some(k) = diags.list.iter().position(|d| d.span == word && d.msg.contains("isn't implemented: implement")) else { continue };
+        let (Some(tt), Some(ht)) = (i.trait_.args.first().and_then(|a| g.text_of(a.span)), g.text_of(i.head.span)) else { continue };
+        let mut edits = vec![(Span { lo: i.trait_.span.lo, hi: i.head.span.hi }, format!("{from}<{ht}> for {tt}"))];
+        let mut whole = true;
+        for it in &module.items {
+            let ast::Item::Fn(f) = it else { continue };
+            let Some(md) = &f.method else { continue };
+            if !matches!(md.trait_, Some(ast::TraitPart::Impl { id }) if id == i.id) {
+                continue;
+            }
+            let short = f.name.name.rsplit("::").next().unwrap_or(&f.name.name);
+            let Some((_, rspan)) = md.recv.filter(|(r, _)| *r == ast::Recv::Value).filter(|_| short == m_old) else {
+                whole = false;
+                continue;
+            };
+            let name_span = Span { lo: f.name.span.hi - m_old.len() as u32, hi: f.name.span.hi };
+            edits.push((name_span, m_new.to_string()));
+            edits.push((rspan, format!("value: {ht}")));
+            // The body's `self` and `Self`, by its tokens.
+            let Some(body) = g.text_of(f.body.span) else {
+                whole = false;
+                continue;
+            };
+            let mut quiet = Diags::default();
+            for t in crate::lexer::lex(&body, f.body.span.lo as usize, &mut quiet) {
+                match &t.tok {
+                    crate::lexer::Tok::Ident(w) if w == "self" => edits.push((t.span, "value".into())),
+                    crate::lexer::Tok::Ident(w) if w == "Self" => edits.push((t.span, ht.clone())),
+                    _ => {}
+                }
+            }
+        }
+        if whole {
+            let d = diags.list[k].clone();
+            diags.list[k] = d.fix(format!("write `impl {from}<{ht}> for {tt}`"), edits);
+        }
+    }
+}
+
 /// The parts of a trait method's declaration (`method_decl_in`).
 pub struct MethodParts<'a> {
     pub name: &'a str,
@@ -1975,19 +2032,10 @@ fn impl_args(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
         if l.into == Some(tid) || l.try_into == Some(tid) {
             let (from, what) = if l.into == Some(tid) { ("From", "Into") } else { ("TryFrom", "TryInto") };
             let target = inst.args.first().map_or("T".to_string(), |a| g.show(a).to_string());
-            let mut d = Diag::error(word, format!("`{what}` isn't implemented: implement `{from}<{shown}> for {target}`, and `{shown}: {what}<{target}>` follows from it"))
+            let d = Diag::error(word, format!("`{what}` isn't implemented: implement `{from}<{shown}> for {target}`, and `{shown}: {what}<{target}>` follows from it"))
                 .note(None, format!("klc gives every type `{what}<T>` exactly when `T: {from}` of it (Rust's blanket `impl`, as a rule)"));
-            // The fix: the header turned round (the body's method and its
-            // types stay for the author to turn too).
-            // (The types as written where the texts are known, else as
-            // shown: the declarations are resolved before klc has the
-            // texts, the tools review's T11.)
-            let written = |sp: Span, t: Option<&Type>| g.text_of(sp).or_else(|| t.map(|t| g.show(t).to_string()));
-            if let (Some(tt), Some(ht)) = (i.trait_.args.first().and_then(|a| written(a.span, inst.args.first())), written(i.head.span, Some(&ty))) {
-                let tr = if l.into == Some(tid) { "From" } else { "TryFrom" };
-                let lo = i.trait_.span.lo;
-                d = d.fix(format!("write `impl {tr}<{ht}> for {tt}`"), vec![(Span { lo, hi: i.head.span.hi }, format!("{tr}<{ht}> for {tt}"))]);
-            }
+            // The fix (the whole `impl` turned round, its method too) is
+            // added by `into_fixes`, once klc has the source texts.
             diags.push(d);
             g.traits.impls[idx].trait_ = TraitId(usize::MAX);
             continue;

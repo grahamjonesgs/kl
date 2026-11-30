@@ -1,5 +1,5 @@
 // Milestone I (plan §28.10): lldb on generic traits' code: a user
-// operator by its name, `Add<V2<i64>,V2<i64>>.add`, a breakpoint in a
+// operator by its name, `ops.Add<V2<i64>,V2<i64>>.add`, a breakpoint in a
 // generic trait's provided body hit by two instances, and a `Fixed`
 // shown with its decimal value.
 use fixed;

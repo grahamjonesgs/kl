@@ -616,6 +616,13 @@ fn gtraits_where_and_type_words() {
     assert_eq!(kw("let where = 1;", "where"), 0);
     assert_eq!(kw("for where in xs {}", "where"), 0);
     assert_eq!(kw("let b = where as u8 < 50;", "where"), 0);
+    // A predicate on a type that doesn't start with a name (the
+    // verification's NIT 17); not a comparison or a product.
+    assert_eq!(kw("fn f<T>(x: T) -> i64 where <T as Tr>.Item: Copy {", "where"), 1);
+    assert_eq!(kw("fn h<T>(x: T) -> i64 where [4]T: Copy {", "where"), 1);
+    assert_eq!(kw("fn k<T>(x: T) -> i64 where *const T: Copy {", "where"), 1);
+    assert_eq!(kw("let b = where < x;", "where"), 0);
+    assert_eq!(kw("let b = where * y;", "where"), 0);
     assert_eq!(kw("    type Item;", "type"), 1);
     assert_eq!(kw("    type Output = V;", "type"), 1);
     assert_eq!(kw("let type = 1;", "type"), 0);
@@ -749,4 +756,13 @@ fn gtraits_pages() {
     assert!(site.iter().any(|(n, _)| n == "ops.html"), "`use ops;` gives `ops` a page");
     let site = site_of(&[("main.kl", "fn main() {}\n")], false);
     assert!(!site.iter().any(|(n, _)| n == "ops.html" || n == "num.html"), "a page for an unused library");
+    // An inherent `impl`'s `where` above its method, a trait method's
+    // `where` laid out (the verification's MINOR 3, NIT 16).
+    let prog = "/// Tr.\npub trait Tr<T> {\n    /// m\n    fn m<U>(self, u: U) -> T where U: Copy + Display;\n}\n/// S.\npub struct S<T> { v: T }\nimpl<T> S<T> where T: Copy {\n    /// get\n    pub fn get(self) -> T { self.v }\n}\nfn main() {}\n";
+    let site = site_of(&[("main.kl", prog)], false);
+    let main = page(&site, "main.html");
+    let g = plain(section(main, "method.S.get"));
+    assert!(g.contains("impl<T> S<T>\nwhere\n    T: Copy,\npub fn get(self) -> T"), "{g}");
+    let t = plain(section(main, "trait.Tr"));
+    assert!(t.contains("fn m<U>(self, u: U) -> T\nwhere\n    U: Copy + Display;"), "{t}");
 }

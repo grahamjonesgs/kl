@@ -347,32 +347,35 @@ if [ "$all" -eq 0 ]; then
 		{ bad "klc test --doc text.kl" "status $st"; echo "$out" | sed 's/^/  /'; }
 	# Milestone I's libraries' cost (plan §28.8, ID48): `klc build
 	# hello.kl` whole (front end, clang and the link: ID48's 2% is of
-	# that) and its front end alone (`--emit-ll`), best of $N each, with
-	# lib/ops.kl, lib/num.kl and the prelude's conversions and without
-	# them (KLC_NO_I_LIBS=1, hidden: main's front end); reported, not
-	# checked.
-	N=10
+	# that), best of 2, and its front end alone (`--emit-ll`), best of
+	# 5, with lib/ops.kl, lib/num.kl and the prelude's conversions and
+	# without them (KLC_NO_I_LIBS=1, hidden: main's front end for a
+	# program that doesn't use them); about a minute on the board.
+	# Reported, not checked; a failing build is reported as such, not
+	# timed.
 	best() {
+		n=$1
+		shift
 		b=""
 		i=0
-		while [ $i -lt $N ]; do
+		while [ $i -lt "$n" ]; do
 			s=$(date +%s%N)
-			"$@" > /dev/null 2>&1
+			"$@" > /dev/null 2>&1 || { echo "failed"; return; }
 			e=$(date +%s%N)
 			t=$(( (e - s) / 1000000 ))
 			[ -z "$b" ] || [ "$t" -lt "$b" ] && b=$t
 			i=$((i + 1))
 		done
-		echo "$b"
+		echo "$b ms"
 	}
 	case $(date +%N) in
 	*[!0-9]* | "") echo "skip  milestone I's libraries' cost (no nanoseconds from date)" ;;
 	*)
-		with=$(best "$KLC" build hello.kl --emit-ll -o "$T/h.ll")
-		without=$(export KLC_NO_I_LIBS=1; best "$KLC" build hello.kl --emit-ll -o "$T/h.ll")
-		whole_with=$(best "$KLC" build hello.kl -o "$T/h")
-		whole_without=$(export KLC_NO_I_LIBS=1; best "$KLC" build hello.kl -o "$T/h")
-		echo "note  milestone I's libraries: hello best of $N: klc build ${whole_with} ms with, ${whole_without} ms without; --emit-ll ${with} ms with, ${without} ms without (KLC_NO_I_LIBS=1)"
+		with=$(best 5 "$KLC" build hello.kl --emit-ll -o "$T/h.ll")
+		without=$(export KLC_NO_I_LIBS=1; best 5 "$KLC" build hello.kl --emit-ll -o "$T/h.ll")
+		whole_with=$(best 2 "$KLC" build hello.kl -o "$T/h")
+		whole_without=$(export KLC_NO_I_LIBS=1; best 2 "$KLC" build hello.kl -o "$T/h")
+		echo "note  milestone I's libraries: hello: klc build best of 2 ${whole_with} with, ${whole_without} without; --emit-ll best of 5 ${with} with, ${without} without (KLC_NO_I_LIBS=1)"
 		;;
 	esac
 	# The IR, without clang.

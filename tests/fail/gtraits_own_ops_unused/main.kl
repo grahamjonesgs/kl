@@ -1,0 +1,28 @@
+// Milestone I (plan §28.3.9; the verification's MINOR 8): beside the
+// program's own `ops.kl`, a file that doesn't `use ops;` (yet) is told that
+// `use ops;` would bring in the program's module, which hides klc's: no
+// help or fix leads there.
+
+fn twice<T>(a: T, b: T) -> T {
+    a + b
+}
+
+struct V { x: i64 }
+
+impl ops.Add for V {
+    type Output = V;
+    fn add(self: Self, o: V) -> V {
+        o
+    }
+}
+
+fn main() {
+    print(twice(1, 2), "\n");
+}
+
+// error: main.kl:7:5: error: operator `+` can't be applied to T
+// error: help: the operator needs klc's `ops.Add`, which this program's own module `ops` hides
+// error: main.kl:12:6: error: unknown trait `ops.Add`: this file doesn't use a module `ops`
+// error: note: this program's own `ops.kl` would be the module `use ops;` brings in, and it hides klc's library `ops`
+// no-error: add the bound
+// no-error: to use module `ops`'s items, add `use ops;`

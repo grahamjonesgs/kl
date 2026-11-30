@@ -185,6 +185,11 @@ delete process.env.KL_INSTALL_JSON; process.env.PATH = '/fake/bin:/usr/bin';
   check('no where: for where in xs', isWhere('for where in xs {'), false);
   check('no where: where as u8', isWhere('let b = where as u8 < 50;'), false);
   check('no where: s.where', isWhere('let a = s.where;'), false);
+  check('where before a qualified type', isWhere('fn f<T>(x: T) -> i64 where <T as Tr>.Item: Copy {'), true);
+  check('where before an array type', isWhere('fn h<T>(x: T) -> i64 where [4]T: Copy {'), true);
+  check('where before a pointer type', isWhere('fn k<T>(x: T) -> i64 where *const T: Copy {'), true);
+  check('no where: where < x', isWhere('let b = where < x;'), false);
+  check('no where: where * y', isWhere('let b = where * y;'), false);
   check('Drop and Formatter are types', rules.some((r) => r.name === 'support.type.kl' && new RegExp(r.match).test('Formatter') && new RegExp(r.match).test('Drop')), true);
 }
 

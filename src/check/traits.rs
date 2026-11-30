@@ -1874,7 +1874,10 @@ impl FnChecker<'_> {
         }
         crate::ide::use_(field.span, crate::ide::Def::Global(k));
         let e = ast::Expr { kind: A::Name(key), span };
-        Some(self.expr(&e, expected))
+        let x = self.expr(&e, expected);
+        // (Its use is the name's, not the whole `Type.NAME`'s.)
+        crate::ide::unuse(span, &crate::ide::Def::Global(k));
+        Some(x)
     }
 }
 
