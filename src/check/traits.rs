@@ -160,6 +160,23 @@ impl FnChecker<'_> {
         Some(generic::TraitHint { params: td.params.clone(), cands, what: format!("`impl {}<{blanks}> for {shown}`", self.g.trait_name(t)), self_shown: shown })
     }
 
+    /// `Into` and `TryInto` for a type parameter `T` where some type has
+    /// the bound `From<T>` or `TryFrom<T>` (milestone I, plan §28.4's
+    /// rule): `x.into()` finds them as a bound's methods (the core
+    /// review's MINOR 3).
+    fn into_by_rule(&self, st: &Type) -> Vec<TraitId> {
+        let l = &self.g.traits.lang;
+        let mut out = Vec::new();
+        for (from, into) in [(l.from, l.into), (l.try_from, l.try_into)] {
+            let (Some(from), Some(into)) = (from, into) else { continue };
+            let is = |i: &crate::types::TraitInst| i.trait_ == from && i.args.first() == Some(st);
+            if self.g.params.iter().any(|q| q.insts.iter().any(is)) || self.g.traits.assumptions.iter().any(|(_, i)| is(i)) {
+                out.push(into);
+            }
+        }
+        out
+    }
+
     /// The traits a type parameter's bounds bring (with their supertraits).
     fn bound_traits(&self, p: ParamId) -> Vec<TraitId> {
         self.g.params[p].bounds.iter().collect()
@@ -194,7 +211,15 @@ impl FnChecker<'_> {
         let visible = self.traits_visible(name.span);
         for (level, st) in Self::receiver_levels(&b.ty) {
             let traits = match &st {
-                Type::Param(p) => self.bound_traits(*p),
+                Type::Param(p) => {
+                    let mut ts = self.bound_traits(*p);
+                    for t in self.into_by_rule(&st) {
+                        if !ts.contains(&t) {
+                            ts.push(t);
+                        }
+                    }
+                    ts
+                }
                 _ => visible.clone(),
             };
             let cands = self.candidates(&st, &name.name, &traits);
@@ -241,7 +266,20 @@ impl FnChecker<'_> {
             if let Type::Param(p) = st
                 && let Some(&t) = visible.iter().find(|t| self.g.traits.defs[t.0].methods.iter().any(|x| x.name == name.name) && **t != TraitId::Drop)
             {
-                self.require(&ops::Why::Bound(p, t), &format!("the method `{}`", name.name), name.span);
+                // A generic trait's bound with its arguments (milestone I:
+                // `T: Into<U>`, the type wanted, the core review's MINOR 3);
+                // unknown ones as `_` (`require`).
+                let l = &self.g.traits.lang;
+                let w = if !self.g.traits.defs[t.0].generic() {
+                    ops::Why::Bound(p, t)
+                } else {
+                    let conv = [l.into, l.try_into].contains(&Some(t));
+                    match expected {
+                        Some(e) if conv && !e.is_flexible() && !e.contains_error() => ops::Why::BoundInst(p, crate::types::TraitInst { trait_: t, args: vec![e.clone()], bindings: Vec::new() }),
+                        _ => ops::Why::Bound(p, t),
+                    }
+                };
+                self.require(&w, &format!("the method `{}`", name.name), name.span);
                 for a in args {
                     self.expr(a, None);
                 }
@@ -299,8 +337,13 @@ impl FnChecker<'_> {
             (Some(r), Some(a)) if a.starts_with('(') && a.ends_with(')') => {
                 let inner = a[1..a.len() - 1].trim();
                 let mut forms = Vec::new();
-                for n in &names {
-                    let text = if inner.is_empty() { format!("{n}.{}(&{r})", name.name) } else { format!("{n}.{}(&{r}, {inner})", name.name) };
+                for (n, (t, mi)) in names.iter().zip(cands) {
+                    // A `self: Self` method takes the value, not a view of
+                    // it (the core review's NIT 1).
+                    let f = self.g.traits.defs[t.0].methods[*mi].func;
+                    let by_value = self.g.funcs[f].params.first().is_some_and(|p| *p == Type::Param(self.g.traits.defs[t.0].self_param));
+                    let r = if by_value { r.clone() } else { format!("&{r}") };
+                    let text = if inner.is_empty() { format!("{n}.{}({r})", name.name) } else { format!("{n}.{}({r}, {inner})", name.name) };
                     forms.push(format!("`{text}`"));
                     d = d.fix(format!("write `{text}`"), vec![(Span { lo: recv.unwrap().lo, hi: span.hi }, text)]);
                 }
@@ -1015,8 +1058,9 @@ impl FnChecker<'_> {
 /// the provided bodies' `Self` only when that method has a provided body
 /// the call may reach (on a bare parameter, or a head whose `impl`
 /// doesn't write it); the edges from a bare parameter to every `impl`'s
-/// parameters are undecided, and no refused cycle needs them. (An
-/// operation, `mi` None, keeps W's edges.)
+/// parameters are undecided: taken only into the `impl` of the head the
+/// parameter has, and weighed as the step down to a part they are
+/// (`generic::expansion`). (An operation, `mi` None, keeps W's edges.)
 fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: Span, what: String) -> Vec<crate::names::Edge> {
     let d = g.defs();
     let mut edges = Vec::new();
@@ -1025,11 +1069,11 @@ fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: S
         Type::Param(u) => {
             let sp = g.traits.defs[t.0].self_param;
             if provided {
-                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone(), undecided: false });
+                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone(), undecided: false, part: None });
             }
             for im in g.traits.impls.iter().filter(|im| im.trait_ == t) {
                 for &q in &im.params {
-                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some() });
+                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone(), undecided: mi.is_some(), part: Some(im.head) });
                 }
             }
         }
@@ -1047,7 +1091,7 @@ fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: S
                     let mut ps = Vec::new();
                     super::generic::params_of(a, &d, &mut ps);
                     for p in ps {
-                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false });
+                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone(), undecided: false, part: None });
                     }
                 }
             }
@@ -1057,7 +1101,7 @@ fn trait_edges_of(g: &Globals, t: TraitId, mi: Option<usize>, st: &Type, span: S
                 let mut ps = Vec::new();
                 super::generic::params_of(st, &d, &mut ps);
                 for p in ps {
-                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone(), undecided: false });
+                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone(), undecided: false, part: None });
                 }
             }
         }

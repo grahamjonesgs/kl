@@ -256,7 +256,14 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         c.in_global = true;
         c.scopes.push(HashMap::new());
         let x = c.expr_into(e, &cv.ty, &Dest::Var(cv.name.clone()));
-        let ok = c.const_value_ok(&x, &cv.name);
+        let mut ok = c.const_value_ok(&x, &cv.name);
+        // Worked out now where it can be: one that would panic is refused,
+        // as a top-level `let`'s is (the core review's MINOR 4); one that
+        // depends on the instance, when the instance is made (mono.rs).
+        if ok && let Some((span, why)) = const_panic(&x, &g) {
+            diags.push(Diag::error(span, format!("`{}` must be a constant{why}", cv.name)).note(None, "an associated constant's value is worked out when the program is compiled, as a top-level `let`'s is"));
+            ok = false;
+        }
         if crate::types::owns(&cv.ty, &g.defs()) && !cv.ty.contains_error() {
             diags.push(Diag::error(cv.span, format!("the constant `{}` would own memory: {}", cv.name, crate::names::a_type(&g.show(&cv.ty).to_string()))).note(None, "a constant is copied wherever it is used, so it holds plain data"));
         }
@@ -1497,7 +1504,65 @@ fn const_is_zero(e: &hir::Expr, g: &Globals) -> bool {
     }
 }
 
-fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
+/// What `fold_const` needs of the program: the enums' tag values, and the
+/// folded value of a top-level `let` constant (the checker's `Globals`;
+/// milestone I: mono.rs's `Program`, for an associated constant's value
+/// at an instance).
+pub(crate) trait ConstEnv {
+    fn variant_value(&self, id: usize, vi: usize) -> i64;
+    /// Err: not a constant, with the reason ("" or " (...)").
+    fn constant(&self, k: usize, span: Span) -> Result<hir::Expr, (Span, String)>;
+}
+
+impl ConstEnv for Globals {
+    fn variant_value(&self, id: usize, vi: usize) -> i64 {
+        self.enums[id].variants[vi].value as i64
+    }
+
+    fn constant(&self, k: usize, span: Span) -> Result<hir::Expr, (Span, String)> {
+        match &*self.consts.borrow() {
+            v if !self.globals[k].mutable => match &v[k] {
+                crate::names::ConstState::Done(gl) if const_ok(gl) => Ok(hir::Expr { span, ..gl.init.clone() }),
+                _ => Err((span, String::new())),
+            },
+            _ => Err((span, " (it can't refer to another variable)".into())),
+        }
+    }
+}
+
+impl ConstEnv for hir::Program {
+    fn variant_value(&self, id: usize, vi: usize) -> i64 {
+        self.enums[id].variants[vi].value as i64
+    }
+
+    fn constant(&self, k: usize, span: Span) -> Result<hir::Expr, (Span, String)> {
+        match self.globals.get(k) {
+            Some(gl) if !gl.mutable && !gl.extern_ && const_ok(gl) => Ok(hir::Expr { span, ..gl.init.clone() }),
+            Some(gl) if gl.mutable => Err((span, " (it can't refer to another variable)".into())),
+            _ => Err((span, String::new())),
+        }
+    }
+}
+
+/// The first part of a constant's value that would panic when worked out
+/// (milestone I, the core review's MINOR 4: an associated constant is
+/// inlined, not folded): a division by zero or an index out of bounds
+/// whose operands are constants, with `fold_const`'s reason.
+pub(crate) fn const_panic<G: ConstEnv + ?Sized>(x: &hir::Expr, g: &G) -> Option<(Span, String)> {
+    let mut found = None;
+    crate::own::walk_expr(x, &mut |e| {
+        if found.is_none()
+            && matches!(e.kind, H::Binary(BinOp::Div | BinOp::Rem, ..) | H::Index(..))
+            && let Err((span, why)) = fold_const(e.clone(), g)
+            && (why.contains("divides by zero") || why.contains("index out of bounds"))
+        {
+            found = Some((span, why));
+        }
+    }, &mut |_| {});
+    found
+}
+
+pub(crate) fn fold_const<G: ConstEnv + ?Sized>(e: hir::Expr, g: &G) -> Result<hir::Expr, (Span, String)> {
     let span = e.span;
     let ty = e.ty.clone();
     let mk = |kind| Ok(hir::Expr { kind, ty: ty.clone(), span });
@@ -1539,7 +1604,7 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
             let v = match &x.kind {
                 H::Int(v) => *v,
                 H::Bool(b) => *b as u64,
-                H::Variant(id, vi, _) => g.enums[*id].variants[*vi].value as i64 as u64,
+                H::Variant(id, vi, _) => g.variant_value(*id, *vi) as u64,
                 _ => return Err((span, String::new())),
             };
             match ty {
@@ -1607,13 +1672,10 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
             mk(H::Int(norm(v, t)))
         }
         // A `let` constant (evaluated when it was named).
-        H::Global(k) => match &*g.consts.borrow() {
-            v if !g.globals[k].mutable => match &v[k] {
-                crate::names::ConstState::Done(gl) if const_ok(gl) => Ok(hir::Expr { span, ..gl.init.clone() }),
-                _ => Err((span, String::new())),
-            },
-            _ => Err((span, " (it can't refer to another variable)".into())),
-        },
+        H::Global(k) => g.constant(k, span),
+        // Milestone I (the core review's NIT 5): not worked out before the
+        // `impl`s' values are checked; Rust allows a concrete type's.
+        H::AssocConst(..) => Err((span, " (a trait's associated constant isn't one here; an inherent constant, `impl P { let A: i64 = 3; }`, is)".into())),
         H::Len(x) => {
             let n = match &x.ty {
                 Type::Array(_, n) => Some(*n),
@@ -2034,7 +2096,7 @@ impl Globals {
                 let first = (0..cycle.len()).min_by_key(|&i| cycle[i]).unwrap_or(0);
                 cycle.rotate_left(first);
                 let k = cycle.first().copied().unwrap_or(k);
-                let names: Vec<String> = cycle.iter().chain([&k]).map(|&x| format!("`{}`", self.globals[x].name)).collect();
+                let names: Vec<String> = cycle.iter().chain([&k]).map(|&x| format!("`{}`", crate::names::shown(&self.globals[x].name))).collect();
                 let chain = if names.len() == 2 {
                     format!("{} uses itself", names[0])
                 } else {
@@ -2045,7 +2107,7 @@ impl Globals {
                     c
                 };
                 diags.push(
-                    Diag::error(self.globals[k].span, format!("the constant `{}` depends on itself: {chain}", self.globals[k].name))
+                    Diag::error(self.globals[k].span, format!("the constant `{}` depends on itself: {chain}", crate::names::shown(&self.globals[k].name)))
                         .note(None, "a constant's value can't depend on itself, directly or through other constants"),
                 );
                 return None;
@@ -3456,7 +3518,7 @@ impl FnChecker<'_> {
     fn holder(&self, e: &hir::Expr) -> Option<(String, Option<Span>)> {
         match &e.kind {
             H::Local(id) => Some((self.locals[*id].name.clone(), Some(self.local_info[*id].span))),
-            H::Global(id) => Some((self.g.globals[*id].name.clone(), Some(self.g.globals[*id].span))),
+            H::Global(id) => Some((crate::names::shown(&self.g.globals[*id].name), Some(self.g.globals[*id].span))),
             H::Field(b, i) => match &b.ty {
                 Type::Struct(sid) => {
                     let def = &self.g.structs[*sid];
@@ -3530,7 +3592,10 @@ impl FnChecker<'_> {
                     H::Index(b, _) if matches!(b.ty, Type::Slice(..)) => "an element of ".to_string(),
                     _ => String::new(),
                 };
-                let msg = if target.is_empty() || kind == "pointer" {
+                let msg = if let Some(w) = what.strip_suffix(" into") {
+                    // (`write through `[]` into`, milestone I.)
+                    format!("cannot {w} into what {view}{} points to", if view.contains(", ") { "," } else { "" })
+                } else if target.is_empty() || kind == "pointer" {
                     format!("cannot {} through {view}", what.trim_end_matches(" to"))
                 } else {
                     format!("cannot {what} {target}{view}")

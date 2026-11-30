@@ -1,0 +1,66 @@
+// Milestone I (the core review's MINOR 4, NIT 3): an associated constant
+// whose value depends on the type is worked out for each type it is used
+// at: one that would divide by zero there is refused at the use, with the
+// value's place and the constants it went through. A cycle of constants
+// is shown up to its first repeat.
+
+trait K {
+    let A: i64;
+    let D: i64 = 10 / Self.A;
+}
+
+struct Q {}
+
+impl K for Q {
+    let A: i64 = 0;
+}
+
+struct R {}
+
+impl K for R {
+    let A: i64 = 5;
+}
+
+struct U<T> { x: T }
+
+trait M {
+    let N: i64;
+}
+
+impl M for i64 {
+    let N: i64 = 0;
+}
+
+impl<T: M> M for U<T> {
+    let N: i64 = 100 / T.N;
+}
+
+trait C {
+    let V: i64;
+}
+
+struct A1 {}
+
+struct A2 {}
+
+impl C for A1 {
+    let V: i64 = A2.V + 1;
+}
+
+impl C for A2 {
+    let V: i64 = A1.V + 1;
+}
+
+fn main() {
+    print(Q.D, R.D, U.<U<i64>>.N, A1.V, "\n");
+}
+
+// error: gtraits_const_panic_inst.kl:55:11: error: the constant `Q.D` must be a constant (it divides by zero)
+// error: gtraits_const_panic_inst.kl:9:18: note: its value for `Q` is worked out here
+// error: gtraits_const_panic_inst.kl:55:21: error: the constant `U<U<i64>>.N` must be a constant (it divides by zero)
+// error: gtraits_const_panic_inst.kl:35:18: note: its value for `U<i64>` is worked out here
+// error: note: worked out through `U<U<i64>>.N`, `U<i64>.N`
+// error: gtraits_const_panic_inst.kl:55:35: error: the constant `A1.V` is defined through itself
+// error: note: worked out through `A1.V`, `A2.V`, `A1.V`
+// error: 3 errors found
+// no-error: `A1.V`, `A2.V`, `A1.V`, `A2.V`

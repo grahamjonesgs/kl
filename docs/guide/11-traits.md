@@ -573,8 +573,14 @@ type's name the built-in items come first (`i64.MAX` is the number, whatever
 `Bounded` says: `<i64 as Bounded>.MAX` is the trait's). The value is a
 constant expression, as a top-level `let`'s: literals, other constants and
 arithmetic on numbers, but no call, so `let TWO: Fixed = Fixed.ONE +
-Fixed.ONE;` is refused (write its value). A constant is never an array
-length (`[T.N]u8`): Kl has no const generics.
+Fixed.ONE;` is refused (write its value). It is worked out when the
+program is compiled, so one that divides by zero is an error, at the
+`impl` or, when the value depends on the type (`10 / Self.N`), where it is
+used for a type that makes it divide by zero. A constant is never an array
+length (`[T.N]u8`): Kl has no const generics. Nor is a trait's constant
+at a type of yours (`<Level as Bounded>.BITS`) an array length or a
+top-level variable's value, as Rust's may be; an inherent constant
+(`Level.TOP`) is.
 
 An `impl Type { pub let NAME: T = ...; }` gives the type an *inherent*
 constant (as `Level.TOP`), which may not share a name with one of the type's

@@ -369,6 +369,9 @@ fn stem(p: &Path) -> String {
 /// interrupts left off, would otherwise hang the suite).
 const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// How long klc may take to refuse a tests/fail program.
+const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Run a command to completion, as `Command::output`, but kill it after
 /// `limit`. Standard input is empty.
 fn output_within(cmd: &mut Command, limit: std::time::Duration) -> Result<Output, String> {
@@ -618,7 +621,10 @@ fn fail_test(path: &Path, out_dir: &Path) -> Result<(), String> {
         args.extend(["--target", "x86_64-linux"]);
     }
     args.extend(exp.flags.iter().map(String::as_str));
-    let b = klc(&args);
+    // Within a time limit: a refusal is quick, and a klc that doesn't end
+    // (the core review of I-a's BLOCKER 1, fail/gtraits_budget) mustn't
+    // hang the suite.
+    let b = output_within(Command::new(KLC).args(&args), FAIL_TIMEOUT)?;
     if b.status.code() != Some(1) {
         return Err(format!("expected a compile error (status 1), got {:?}", b.status.code()));
     }

@@ -1,0 +1,73 @@
+// Milestone I (plan §28.5.5; the core review's MINOR 1): a write through
+// nested user indexes needs every level writable: each type's
+// `ops.IndexMut`, and a writable base. Each is reported once.
+
+use ops;
+
+struct Row { a: [3]i64 }
+
+impl ops.Index<i64> for Row {
+    type Output = i64;
+    fn index(self, i: i64) -> *const i64 { &self.a[i] }
+}
+
+impl ops.IndexMut<i64> for Row {
+    fn index_mut(var self, i: i64) -> *i64 { &self.a[i] }
+}
+
+struct Grid { r: [3]Row }
+
+impl ops.Index<i64> for Grid {
+    type Output = Row;
+    fn index(self, i: i64) -> *const Row { &self.r[i] }
+}
+
+impl ops.IndexMut<i64> for Grid {
+    fn index_mut(var self, i: i64) -> *Row { &self.r[i] }
+}
+
+struct Plain { a: [3]i64 }
+
+impl ops.Index<i64> for Plain {
+    type Output = i64;
+    fn index(self, i: i64) -> *const i64 { &self.a[i] }
+}
+
+struct Rows { r: [3]Plain }
+
+impl ops.Index<i64> for Rows {
+    type Output = Plain;
+    fn index(self, i: i64) -> *const Plain { &self.r[i] }
+}
+
+impl ops.IndexMut<i64> for Rows {
+    fn index_mut(var self, i: i64) -> *Plain { &self.r[i] }
+}
+
+struct Fixed { r: [3]Row }
+
+impl ops.Index<i64> for Fixed {
+    type Output = Row;
+    fn index(self, i: i64) -> *const Row { &self.r[i] }
+}
+
+fn through(g: *const Grid) {
+    g[1][2] = 5;
+}
+
+fn main() {
+    let g = Grid { r: [Row { a: [0, 0, 0] }; 3] };
+    g[1][2] = 5;
+    var rows = Rows { r: [Plain { a: [0, 0, 0] }; 3] };
+    rows[0][1] = 2;
+    var f = Fixed { r: [Row { a: [0, 0, 0] }; 3] };
+    f[0][1] += 2;
+}
+
+// error: gtraits_index_nested.kl:55:5: error: cannot write through `[]` into what `g`, a read-only pointer (*const Grid), points to
+// error: declare the parameter `g: *Grid`
+// error: gtraits_index_nested.kl:60:5: error: cannot write through `[]` into `g`, which is not declared with `var`
+// error: gtraits_index_nested.kl:62:5: error: a `Plain` can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut`
+// error: gtraits_index_nested.kl:64:5: error: a `Fixed` can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut`
+// error: 4 errors found
+// no-error: cannot assign

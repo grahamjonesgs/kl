@@ -1452,6 +1452,16 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Whether `x` is `*c.index_mut(i)` (milestone I: a place written
+    /// through a user index), in a template or an instance.
+    fn index_mut_result(&self, x: &hir::Expr) -> bool {
+        let Some(t) = self.prog.traits.lang.index_mut else { return false };
+        let decl = self.prog.traits.defs[t.0].methods[0].func;
+        let H::Deref(c) = &strip(x).kind else { return false };
+        let H::Call(f, ..) = &strip(c).kind else { return false };
+        *f == decl || self.prog.funcs[*f].trait_decl == Some(decl) || self.prog.funcs[*f].inst.as_ref().is_some_and(|(g, _)| *g == decl || self.prog.funcs[*g].trait_decl == Some(decl))
+    }
+
     /// A call's argument of a view type: a borrow made in it is reserved
     /// until the call.
     fn arg_view(&mut self, e: &'a hir::Expr) -> Var {
@@ -1474,7 +1484,7 @@ impl<'a> Builder<'a> {
         let bad = match &p {
             Place::Path(path) => match path.root {
                 Root::Global(g) => Some((
-                    format!("cannot move this {what} out of the top-level variable `{}`", self.prog.globals[g].name),
+                    format!("cannot move this {what} out of the top-level variable `{}`", crate::names::shown(&self.prog.globals[g].name)),
                     "moves of a top-level variable can't be followed from function to function: `take(&x)` moves the value out and leaves the empty value (null, `[]`) behind, and `clone(x)` copies it".to_string(),
                 )),
                 _ if path.proj.contains(&Proj::Index) || through_index(e) => Some((
@@ -1579,6 +1589,11 @@ impl<'a> Builder<'a> {
             H::AddrOf(x) => {
                 let p = self.place(x);
                 let ty = if read_only { Type::Str } else { e.ty.clone() };
+                // What `index_mut` returns (milestone I, `c[i] op= v`'s
+                // receiver) is in use from the call: not reserved, so the
+                // value may not read `c` (Rust's two-phase borrows don't
+                // cover `IndexMut` either; the core review's MINOR 2).
+                let reserved = reserved && !self.index_mut_result(x);
                 return Some(self.borrow(p, &ty, e.span, reserved));
             }
             H::Slice(b, lo, hi, _) => {

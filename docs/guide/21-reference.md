@@ -1246,7 +1246,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `area` doesn't have the signature of `Shape.area`: the trait's takes `self`, this one `var self` `` | the receiver, parameters and result must be the trait's, with `Self` replaced |
 | `` `Blob` isn't `Shape`, which `total` needs of `T` `` | write `impl Shape for Blob`, or call it with a type that has one |
 | `` the method `area` needs `T: Shape` `` | add the bound to the generic function, as the help says |
-| `` `go` is a method of both `Go` and `Run` for a `Square`: say which `` | `Go.go(&x)` or `Run.go(&x)` |
+| `` `go` is a method of both `Go` and `Run` for a `Square`: say which `` | `Go.go(&x)` or `Run.go(&x)` (`Go.go(x)` for a `self: Self` method) |
 | `` a `Blob` has no method `area` here `` (and the trait has it) | `use` the module that declares the trait |
 | `` `impl shapes.Shape for geo.Point` must be in the module of the trait or of the type `` | move the `impl` to `shapes` or to `geo` (the orphan rule) |
 | `` `impl Shape for box Node` is for one instance of a generic type `` | `impl<T: Shape> Shape for box T`: an `impl` is for all of a type |
@@ -1273,8 +1273,13 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `i32` doesn't convert from an `i64`: `into()` is `i32.from(x)` `` | write `i32.from(...)`, whose literal takes the type `i32` converts from; or `try_from`, or `as` |
 | `` operator `+` can't be applied to P ``, `` cannot negate a value of type P `` | `impl ops.Add for P` (`ops.Neg`); in generic code the bound `T: ops.Add<Output = T>` |
 | `` `+=` needs `M: ops.AddAssign` `` | `impl ops.AddAssign for M`: `+=` never falls back to `a = a + b` |
-| `` a `Ro` can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut` `` | implement `ops.IndexMut` too |
+| `` a `Ro` can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut` `` | implement `ops.IndexMut` too (for each type a nested `g[i][j] = v` goes through) |
+| `` cannot write through `[]` into `g`, which is not declared with `var` `` / `` ... into what `p`, a read-only pointer (*const Grid), points to `` | a `var`, or a writable `*Grid` |
+| `` cannot use `g` while a writable view of `g` is in use `` (at `g[i] += f(&g)`) | `index_mut`'s view is in use from its call: work the value out first |
 | `` a constant can't call `Fixed`'s `ops.Add`: write its value `` | an associated constant is a constant expression: no operators of yours, no calls |
+| `` `A` must be a constant (it divides by zero) `` / `` the constant `Q.D` must be a constant (it divides by zero) `` | an associated constant is worked out when the program is compiled (the second: for that type) |
+| `` an array length must be a constant (a trait's associated constant isn't one here ...) `` | use an inherent constant (`impl P { let A: i64 = 3; }`) or the value |
+| `` the method `into` needs `T: Into<U>` `` | add `where U: From<T>` (or the bound `T: Into<U>`) |
 | `` `Ord` needs `PartialOrd`: write `#[derive(PartialOrd, Ord)]` `` | derive both, or implement `PartialOrd` |
 | `` `Version` can't derive `PartialOrd`: its field `tag` is a `Tag`, which isn't `PartialOrd` `` | derive it on `Tag` too, or implement the order by hand |
 | `` `Real` can't derive `Ord`: its field `r` is an `f64`, which isn't `Ord` `` | derive `PartialOrd` only |
@@ -1285,6 +1290,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `clone` can't copy a `CBuf`: it has a `Drop`, and a copy of its bytes would run its `drop` twice `` | `impl Clone for CBuf`, or lend the value |
 | `` `D` can't be `Clone`: it has a `Drop` `` (`#[derive(Clone)]`) | remove the derive and write `impl Clone for D` |
 | `` `==` gives `T` the type `Wrap<T>` on a path that comes back to it `` | keep the type arguments the same around the cycle (also `<`, `clone`, `drop`, printing) |
+| `` this call would make more than 1000 instances of `deep` `` | each instance makes bigger ones (often through an associated type): keep the types the same |
 | `` `Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns `` | write `drop(x)` |
 | `` `drop` frees what an owner holds, and a `str` is a view, which owns nothing `` | drop an owner; `free` a raw pointer in `unsafe` |
 | `` the `every` handler drops a `String` here, through generic code, and that frees memory `` | no `drop` of a type that owns memory in a handler |
@@ -1332,7 +1338,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   use a String) and none of a prelude trait for a built-in type. No
   generic associated types, defaults for associated types, or bounds in
   an associated type's position (`Iterator<Item: Ord>`); associated
-  constants are never array lengths (no const generics) and an inherent
+  constants are never array lengths (no const generics), a trait's not
+  even at a concrete type (nor a top-level variable's value) and an inherent
   constant isn't allowed in a generic `impl`; `where` is not on traits or
   structs; no `unsafe trait`, no `impl Trait` in a type. Operators:
   `PartialEq` and `PartialOrd` have no `Rhs` (a type compares only with

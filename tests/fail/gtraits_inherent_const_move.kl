@@ -1,0 +1,25 @@
+// Milestone I (plan §28.2, IB2; the core review's NIT 3): an inherent
+// constant is named as written, `D.B`, in the errors about it (its key is
+// `D::B`).
+
+struct D { id: i64 }
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+impl D {
+    pub let B: D = D { id: 8 };
+}
+
+fn main() {
+    print(D.B.id, "\n");
+    let x = D.B;
+    print(x.id, "\n");
+}
+
+// error: gtraits_inherent_const_move.kl:19:13: error: cannot move this D out of the top-level variable `D.B`
+// error: 1 error found
+// no-error: D::B

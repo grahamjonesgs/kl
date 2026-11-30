@@ -139,7 +139,7 @@ fn pick() {
 // error: gtraits_calls.kl:79:33: error: `I` has no associated type `Itme`
 // error: gtraits_calls.kl:85:17: error: `Fx` isn't `Conv<i64>`, which `Conv.conv` needs of `Self`
 // error: gtraits_calls.kl:87:11: error: can't infer what `b.into()` converts to: nothing here says which type
-// error: gtraits_calls.kl:88:5: error: `Count.Item` is `u64`, but `bytes` needs `Item = u8`
+// error: gtraits_calls.kl:88:5: error: `<Count as It>.Item` is `u64`, but `bytes` needs `Item = u8`
 // error: gtraits_calls.kl:89:5: error: `I.Item` is `Plain` here, which isn't `Named`, which `shown` needs (its `where`)
 // error: gtraits_calls.kl:91:13: error: `name` is a method of both `Named` and `Titled` for a `Fx`: say which
 // error: gtraits_calls.kl:92:13: error: can't tell which `impl Conv<_> for Fx` this is: `Fx` has it for `i16` and `u8`, and the literal `300` could be either

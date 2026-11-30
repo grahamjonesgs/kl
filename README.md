@@ -2892,14 +2892,19 @@ fn main() {
   `...Assign` and `Index`/`IndexMut`; klc's own types keep their built-in
   operations; operands are consumed; `+=` needs `AddAssign`.
 - **Conversions**: `From`, `Into`, `TryFrom`, `TryInto` in the prelude
-  (`Into` and `TryInto` follow from the others), Rust's lossless number
+  (`Into` and `TryInto` follow from the others, also under `where U:
+  From<T>`), Rust's lossless number
   conversions, `TryFrom` between integer types (`num.TryFromIntError`),
   and `?` converting a differing error with `From`.
 - **`Fixed`** (lib/fixed.kl): a Q16.16 number with integer instructions
-  only; examples/fixed_vs_f64.kl renders one Mandelbrot picture with both.
+  only, printed as the shortest decimal that reads back (a tie to even);
+  examples/fixed_vs_f64.kl renders one Mandelbrot picture with both.
+- **Monomorphization ends**: polymorphic recursion through trait calls is
+  refused as before, and a chain the check can't see (through associated
+  types) stops at 32 levels of nesting or 1000 instances of one function.
 - **Tools**: the language server, `klc doc`, `klc fmt` and the debugger
   (`b ops.Add<V2<i64>,V2<i64>>.add`) know the new forms; Vim and VS Code 0.9.0.
-  The review's fixes (plan §28.19, VS Code 0.9.1): hover, go to
+  The review's fixes (plan §28.20, VS Code 0.9.1): hover, go to
   definition, references and rename of associated types and constants;
   hover and definition of what an operator, `+=`, `g[i] = v`, a converting
   `?` and `x.into()` run; completion of inherent and associated constants,

@@ -1,0 +1,47 @@
+// Milestone I (plan §28.4; the core review's MINOR 3): `T: Into<U>` holds
+// exactly when `U: From<T>`, so a bound `U: From<T>` (or `TryFrom<T>`)
+// lets `x.into()` (`x.try_into()`) be called on a `T`, as in Rust through
+// its blanket `impl`, in a function and in an `impl`'s method; `try_into`'s
+// error type is `U.Error`. The output is Rust's for the same program.
+
+use num;
+
+struct C { d: i64 }
+
+impl From<i64> for C {
+    fn from(x: i64) -> C { C { d: x } }
+}
+
+struct D { d: i64 }
+
+impl TryFrom<i64> for D {
+    type Error = num.TryFromIntError;
+    fn try_from(x: i64) -> Result<D, num.TryFromIntError> {
+        let r: Result<u8, num.TryFromIntError> = u8.try_from(x);
+        match r {
+            Ok(_) => Ok(D { d: x }),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+fn i<T, U>(x: T) -> U where U: From<T> { x.into() }
+
+fn ti<T, U>(x: T) -> Result<U, U.Error> where U: TryFrom<T> { x.try_into() }
+
+struct S<T> { x: T }
+
+impl<T: Copy> S<T> {
+    fn conv<U>(self) -> U where U: From<T> { self.x.into() }
+}
+
+fn main() {
+    let c: C = i(5);
+    let r: Result<D, num.TryFromIntError> = ti(-1);
+    let s: Result<D, num.TryFromIntError> = ti(4);
+    let d: C = S { x: 9 }.conv();
+    let e: i64 = S { x: 3 as u8 }.conv();
+    print(c.d, " ", r.is_err(), " ", s.unwrap().d, " ", d.d, " ", e, "\n");
+}
+
+// out: 5 true 4 9 3

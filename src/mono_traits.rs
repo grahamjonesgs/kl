@@ -472,7 +472,9 @@ fn assoc_value(prog: &Program, t: TraitId, targs: &[Type], k: usize, span: Span,
     let cname = td.consts[k].name.clone();
     chain.push(format!("`{}.{cname}`", crate::types::type_name(st, d, Form::Shown)));
     if depth > crate::gtraits::MAX_DEPTH {
-        return Err(Diag::error(span, format!("the constant {} is defined through itself", chain[0])).note(None, format!("worked out through {}", chain.iter().take(6).cloned().collect::<Vec<_>>().join(", "))));
+        // The chain up to its first repeat (the core review's NIT 3).
+        let first_repeat = (1..chain.len()).find(|&i| chain[..i].contains(&chain[i])).map_or(chain.len(), |i| i + 1);
+        return Err(Diag::error(span, format!("the constant {} is defined through itself", chain[0])).note(None, format!("worked out through {}", chain[..first_repeat].join(", "))));
     }
     let found = crate::gtraits::impl_for_inst(st, &inst, &d).and_then(|(i, map)| prog.traits.impls[i].consts.get(k).copied().flatten().map(|v| (v, map)));
     let (vi, map) = match found {
@@ -508,6 +510,17 @@ fn assoc_value(prog: &Program, t: TraitId, targs: &[Type], k: usize, span: Span,
     if let Some(dg) = err {
         return Err(dg);
     }
+    // Worked out for this type (the core review's MINOR 4): one that would
+    // panic is refused, as at its declaration (check.rs).
+    if let Some((at, why)) = crate::check::const_panic(&v, prog) {
+        let mut dg = Diag::error(span, format!("the constant {} must be a constant{why}", chain[0])).note(Some(at), format!("its value for `{}` is worked out here", crate::types::type_name(st, d, Form::Shown)));
+        if chain.len() > 1 {
+            dg = dg.note(None, format!("worked out through {}", chain.join(", ")));
+        }
+        return Err(dg);
+    }
+    // (The chain is the path to an error: this one is done.)
+    chain.pop();
     v.span = span;
     Ok(v)
 }

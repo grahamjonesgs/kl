@@ -455,6 +455,12 @@ impl FnChecker<'_> {
         let (st, it) = (targs[0].clone(), targs[1].clone());
         let span = call.span;
         if crate::gtraits::satisfies_inst(&st, &TraitInst { trait_: ixm, args: vec![it.clone()], bindings: Vec::new() }, &self.g.defs(), os).is_err() {
+            // An `impl ops.IndexMut` for the type that was refused (its
+            // `Index` missing): reported there (the core review's NIT 3).
+            let d = self.g.defs();
+            if self.diags.has_errors() && crate::types::head_of(&st, &d).is_some_and(|h| !crate::gtraits::impls_of(ixm, h, &d).is_empty()) {
+                return err_expr(p.span);
+            }
             let shown = self.show(&st).to_string();
             self.diags.push(Diag::error(span, format!("{} can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut`", crate::names::a_code(&shown))).help(format!("implement `ops.IndexMut<{}>` for it", self.show(&it))));
             // (Not reported again as a read-only place.)
@@ -463,22 +469,34 @@ impl FnChecker<'_> {
         // The receiver: `&base`, writable.
         let recv = args[0].clone();
         let new_recv = match &recv.kind {
-            H::AddrOf(base) => match self.place_access(base) {
-                Access::Write => Some(hir::Expr { ty: Type::Ptr(Box::new(st.clone()), View::Mut), ..recv.clone() }),
-                Access::Read(ro) => {
-                    let base = (**base).clone();
-                    self.report_read_only(&ro, &base, span, "write through `[]` into");
-                    None
+            H::AddrOf(base) => {
+                // A base itself reached through a user index (`g[i][j] =
+                // v`): written too, so `index_mut` there as well (rustc's
+                // mutable place context, the core review's MINOR 1).
+                let mut base = (**base).clone();
+                if find(&mut base, ix_fn).is_some() {
+                    base = self.writable_place(base);
+                    if base.ty.contains_error() {
+                        return err_expr(p.span);
+                    }
                 }
-                Access::Temp => Some(hir::Expr { ty: Type::Ptr(Box::new(st.clone()), View::Mut), ..recv.clone() }),
-            },
+                let writable = || hir::Expr { kind: H::AddrOf(Box::new(base.clone())), ty: Type::Ptr(Box::new(st.clone()), View::Mut), span: recv.span };
+                match self.place_access(&base) {
+                    Access::Write | Access::Temp => Some(writable()),
+                    Access::Read(ro) => {
+                        self.report_read_only(&ro, &base, span, "write through `[]` into");
+                        None
+                    }
+                }
+            }
             _ if matches!(recv.ty, Type::Ptr(_, View::Mut)) => Some(recv.clone()),
             _ => {
                 self.diags.push(Diag::error(span, "this can't be written through `[]`: what it indexes is read-only here"));
                 None
             }
         };
-        let Some(new_recv) = new_recv else { return p };
+        // (Reported: not again as a read-only place.)
+        let Some(new_recv) = new_recv else { return err_expr(p.span) };
         // The editor's `g[i]` names `index_mut` now (the tools review's T4).
         crate::ide::reuse(span, crate::ide::Def::Func(self.resolved_fn_args(ixm, 0, &st, std::slice::from_ref(&it))));
         *f = ixm_fn;

@@ -1,0 +1,56 @@
+// Milestone I (plan §28.3.8, the core review's BLOCKER 1): polymorphic
+// recursion through a call on a bare type parameter (`x.go(n)` reaching
+// `W`'s and `V`'s `impl`s) is refused by the expansive-cycle test with
+// main's errors, at once: each instance would make two bigger ones, and
+// monomorphization's depth backstop would stop it only after about 2^32
+// instances. Also through a provided body (`p` calling `self.a(n)`).
+
+trait T: Copy {
+    fn go(self, n: i64) -> i64;
+}
+
+impl T for i64 {
+    fn go(self, n: i64) -> i64 { n }
+}
+
+#[derive(Copy)]
+struct W<X> { x: X }
+
+#[derive(Copy)]
+struct V<X> { x: X }
+
+fn f<X: T>(x: X, n: i64) -> i64 { x.go(n) }
+
+impl<X: T> T for W<X> {
+    fn go(self, n: i64) -> i64 { if n > 0 { f(W { x: *self }, n - 1) + f(V { x: *self }, n - 1) } else { 0 } }
+}
+
+impl<X: T> T for V<X> {
+    fn go(self, n: i64) -> i64 { if n > 0 { f(W { x: *self }, n - 1) + f(V { x: *self }, n - 1) } else { 0 } }
+}
+
+trait P: Copy {
+    fn a(self, n: i64) -> i64;
+    fn p(self, n: i64) -> i64 { self.a(n) }
+}
+
+impl P for i64 {
+    fn a(self, n: i64) -> i64 { n }
+}
+
+#[derive(Copy)]
+struct U<X> { x: X }
+
+impl<X: P> P for U<X> {
+    fn a(self, n: i64) -> i64 { if n > 0 { U { x: *self }.p(n - 1) } else { 0 } }
+}
+
+fn main() {
+    print(W { x: 1 }.go(3), " ", U { x: 1 }.a(3), "\n");
+}
+
+// error: gtraits_recursion_branch.kl:25:45: error: `f` gives `X` the type `W<W<X>>` on a path that comes back to it
+// error: gtraits_recursion_branch.kl:25:72: error: `f` gives `X` the type `V<W<X>>` on a path that comes back to it
+// error: gtraits_recursion_branch.kl:29:45: error: `f` gives `X` the type `W<V<X>>` on a path that comes back to it
+// error: gtraits_recursion_branch.kl:29:72: error: `f` gives `X` the type `V<V<X>>` on a path that comes back to it
+// error: gtraits_recursion_branch.kl:45:44: error: `P.p` gives `Self` the type `U<U<X>>` on a path that comes back to it
