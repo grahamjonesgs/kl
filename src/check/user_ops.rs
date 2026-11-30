@@ -215,7 +215,7 @@ impl FnChecker<'_> {
             Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) => {
                 let base = shown.split('<').next().unwrap_or(&shown).to_string();
                 let rhs = match b {
-                    Some(b) if b != a => format!(" for a {} on the right (`ops.{tn}<{}>`)", self.show(b), self.show(b)),
+                    Some(b) if b != a => format!(" for {} on the right (`ops.{tn}<{}>`)", crate::names::a_code(&self.show(b).to_string()), self.show(b)),
                     _ => String::new(),
                 };
                 d = d.help(format!("to apply `{}` to {}, implement `ops.{tn}` for `{base}`{rhs}", op.symbol(), crate::names::a_code(&shown)));
@@ -429,7 +429,8 @@ impl FnChecker<'_> {
         if crate::gtraits::satisfies_inst(&st, &TraitInst { trait_: ixm, args: vec![it.clone()], bindings: Vec::new() }, &self.g.defs(), os).is_err() {
             let shown = self.show(&st).to_string();
             self.diags.push(Diag::error(span, format!("{} can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut`", crate::names::a_code(&shown))).help(format!("implement `ops.IndexMut<{}>` for it", self.show(&it))));
-            return p;
+            // (Not reported again as a read-only place.)
+            return err_expr(p.span);
         }
         // The receiver: `&base`, writable.
         let recv = args[0].clone();
@@ -457,5 +458,51 @@ impl FnChecker<'_> {
         }
         let _ = (st, it);
         p
+    }
+
+    /// `&place` where the place is reached through a user index: the
+    /// writable view, through `index_mut` (milestone I: `take(&g[i])`,
+    /// `swap(&g[i], &g[j])`). Anything else as it is.
+    pub(super) fn writable_addr(&mut self, p: hir::Expr) -> hir::Expr {
+        let H::AddrOf(x) = &p.kind else { return p };
+        let Some(ix) = self.g.traits.lang.index else { return p };
+        let ix_fn = self.g.traits.defs[ix.0].methods[0].func;
+        let mut via_index = false;
+        crate::own::walk_expr(x, &mut |e| {
+            if matches!(&e.kind, H::Call(f, _, _) if *f == ix_fn) {
+                via_index = true;
+            }
+        }, &mut |_| {});
+        if !via_index {
+            return p;
+        }
+        let H::AddrOf(x) = p.kind else { unreachable!() };
+        let x = self.writable_place(*x);
+        let t = x.ty.clone();
+        hir::Expr { kind: H::AddrOf(Box::new(x)), ty: Type::Ptr(Box::new(t), View::Mut), span: p.span }
+    }
+
+    /// The help naming the `ops` trait for an operator main's code refuses
+    /// on a struct, enum or type parameter of the program (milestone I,
+    /// plan §28.5.2 step 4), added to main's error `d`.
+    pub(super) fn op_help(&self, d: Diag, trait_name: &str, sym: &str, t: &Type) -> Diag {
+        if self.g.traits.lang.neg.is_none() {
+            return d;
+        }
+        let shown = self.show(t).to_string();
+        match t {
+            Type::Param(p) if !matches!(self.g.params[*p].of, crate::types::ParamOf::Projection(_)) => {
+                let pd = &self.g.params[*p];
+                let bound = if trait_name == "Not" || trait_name == "Neg" { format!("ops.{trait_name}<Output = {shown}>") } else { format!("ops.{trait_name}<Output = {shown}>") };
+                let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
+                let edit = if pd.written.is_empty() { format!(": {bound}") } else { format!(" + {bound}") };
+                d.help(format!("add the bound: `{}: {bound}` (with `use ops;`)", pd.name)).fix(format!("add the bound `{bound}`"), vec![(at, edit)])
+            }
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if !crate::types::is_tuple(t, &self.g.defs()) && crate::types::range_of(t, &self.g.defs()).is_none() && self.builtin_receiver(t).is_none() => {
+                let base = shown.split('<').next().unwrap_or(&shown).to_string();
+                d.help(format!("to apply `{sym}` to {}, implement `ops.{trait_name}` for `{base}`", crate::names::a_code(&shown)))
+            }
+            _ => d,
+        }
     }
 }

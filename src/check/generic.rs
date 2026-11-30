@@ -288,6 +288,7 @@ impl FnChecker<'_> {
         // A generic trait's candidates (milestone I): this call's only.
         let mut hint = self.trait_hint.take();
         let lazy = self.lazy_hint.take();
+        let mut lit_ambiguous: Option<Span> = None;
         // Each argument's rank (plan §23.2): 0, it has a type of its own;
         // 1, a literal's, unless its context says otherwise; 2, none
         // (`None`, `Stack.new()`, a bare generic function). The arguments
@@ -339,8 +340,11 @@ impl FnChecker<'_> {
                         _ if ints.contains(&Type::Int(IntTy::I32)) => Some(Type::Int(IntTy::I32)),
                         _ => None,
                     };
-                    if let Some(t) = pick {
-                        map[gi] = Some(t);
+                    match pick {
+                        Some(t) => map[gi] = Some(t),
+                        // Several integer candidates, none `i32` (rule 3).
+                        None if ints.len() > 1 => lit_ambiguous = Some(a.span),
+                        None => {}
                     }
                 }
                 let x = if self.unknown_in(&params[i], gens, &map) {
@@ -351,6 +355,40 @@ impl FnChecker<'_> {
                 };
                 self.unify(&params[i], &x.ty, gens, &mut map);
                 xs[i] = Some(x);
+            }
+        }
+        // The bindings of the callee's bounds whose owner is known give
+        // their parameters (milestone I, plan §28.3.4, the review's m9):
+        // `I: It<Item = T>` with `I = Count` gives `T = Count.Item`.
+        let mut changed = true;
+        let mut rounds = 0;
+        while changed && rounds < 8 && map.iter().any(Option::is_none) {
+            changed = false;
+            rounds += 1;
+            for (gi, &p) in gens.iter().enumerate() {
+                let Some(owner) = map[gi].clone() else { continue };
+                for inst in self.g.params[p].insts.clone() {
+                    if inst.bindings.is_empty() {
+                        continue;
+                    }
+                    let known: Vec<(ParamId, Type)> = gens.iter().zip(&map).filter_map(|(q, a)| a.clone().map(|a| (*q, a))).collect();
+                    let bare = crate::types::TraitInst { bindings: Vec::new(), ..inst.subst(&known, self.g.defs()) };
+                    if bare.args.iter().any(|a| self.unknown_in(a, gens, &map)) {
+                        continue;
+                    }
+                    for (a, pat) in &inst.bindings {
+                        if !self.unknown_in(pat, gens, &map) {
+                            continue;
+                        }
+                        if let Some(got) = crate::gtraits::project(&owner, &bare, *a, self.g.defs())
+                            && !got.contains_error()
+                        {
+                            let before = map.iter().filter(|x| x.is_some()).count();
+                            self.unify(pat, &got, gens, &mut map);
+                            changed |= map.iter().filter(|x| x.is_some()).count() > before;
+                        }
+                    }
+                }
             }
         }
         // An argument already reported (its type holds an error): the
@@ -377,6 +415,15 @@ impl FnChecker<'_> {
         // The trait's arguments still open (plan §28.3.4 rule 2): the one
         // candidate that fits what is known fills them; several, or none,
         // can't be told apart (rule 3).
+        if let (Some(h), Some(at)) = (&hint, lit_ambiguous) {
+            let list: Vec<String> = h.cands.iter().map(|c| format!("`{}`", c.iter().map(|t| self.show(t).to_string()).collect::<Vec<_>>().join(", "))).collect();
+            let lit = self.g.text_of(at).unwrap_or_default();
+            self.diags.push(
+                Diag::error(span, format!("can't tell which {} this is: `{}` has it for {}, and the literal `{lit}` could be either", h.what, h.self_shown, list.join(" and ")))
+                    .help("give the value a type (`let x: i16 = ...;`), or write the trait's arguments: `Trait.<A>.f(x)`"),
+            );
+            return None;
+        }
         if let Some(h) = &hint {
             let open: Vec<usize> = h.params.iter().filter_map(|p| gens.iter().position(|g| g == p)).filter(|&gi| map[gi].is_none()).collect();
             if !open.is_empty() {
@@ -474,6 +521,37 @@ impl FnChecker<'_> {
         for (p, t) in gens.iter().zip(targs) {
             ok &= self.arg_bounds_in(*p, t, &name, &map, span);
         }
+        // Its projection parameters' bounds (milestone I: `where I.Item:
+        // Ord`), on what they are at this call.
+        if ok {
+            let os = self.g.os_module().is_some();
+            for q in 0..self.g.params.len() {
+                let pd = &self.g.params[q];
+                let ParamOf::Projection(root) = pd.of else { continue };
+                if !gens.contains(&root) || pd.written_insts.is_empty() {
+                    continue;
+                }
+                let qt = crate::types::subst(&Type::Param(q), &map, self.g.defs());
+                if qt == Type::Param(q) || qt.contains_error() {
+                    continue;
+                }
+                for inst in pd.written_insts.clone() {
+                    let inst = inst.subst(&map, self.g.defs());
+                    if let Err(w) = crate::gtraits::satisfies_inst(&qt, &inst, &self.g.defs(), os) {
+                        let shown = self.show(&qt).to_string();
+                        let it = self.g.inst_text(&inst, &qt);
+                        let qn = self.g.params[q].name.clone();
+                        let mut d = Diag::error(span, format!("`{qn}` is `{shown}` here, which isn't `{it}`, which `{name}` needs (its `where`)"));
+                        let text = self.why_text(&w, &qt, inst.trait_);
+                        if !text.is_empty() {
+                            d = d.note(None, text);
+                        }
+                        self.diags.push(d);
+                        return false;
+                    }
+                }
+            }
+        }
         // Its `where` assumptions on other types (milestone I, plan §28.2).
         if ok {
             let os = self.g.os_module().is_some();
@@ -511,9 +589,39 @@ impl FnChecker<'_> {
             let shown = self.show(t).to_string();
             let it = self.g.inst_text(&inst, t);
             let mut d = match &w {
+                // A projection parameter isn't known to be the type (plan
+                // §28.3.5): the bound passed on needs the binding.
+                Why::Binding(n, Type::Param(q), want) if self.g.params[*q].proj.is_some() => {
+                    let qn = self.g.params[*q].name.clone();
+                    let mut d = Diag::error(span, format!("`{qn}` isn't known to be `{}`, which `{who}` needs (`{n} = {}`)", self.show(want), self.show(want)));
+                    if let Type::Param(owner) = t
+                        && !matches!(self.g.params[*owner].of, ParamOf::Projection(_))
+                    {
+                        let bi = crate::types::TraitInst { bindings: vec![], ..inst.clone() };
+                        let mut with = bi.clone();
+                        with.bindings = inst.bindings.clone();
+                        let text = self.g.inst_text(&with, t);
+                        let on = self.g.params[*owner].name.clone();
+                        let (help, fix) = self.bound_fix_inst(*owner, &with);
+                        let _ = bi;
+                        d = d.help(format!("add `{text}` to `{on}`'s bound")).fix(help, fix);
+                    }
+                    self.diags.push(d.note(Some(self.g.params[p].decl), "the bound is here"));
+                    return false;
+                }
                 Why::Binding(n, got, want) => Diag::error(span, format!("`{shown}.{n}` is `{}`, but `{who}` needs `{n} = {}`", self.show(got), self.show(want))),
                 _ => Diag::error(span, format!("`{shown}` isn't `{it}`, which `{who}` needs of `{pn}`")),
             };
+            // A generic trait the type has for other arguments: which.
+            if let Why::NoImpl = &w
+                && self.g.traits.defs[inst.trait_.0].generic()
+            {
+                let has: Vec<String> = self.trait_hint_for(inst.trait_, t).map(|h| h.cands.iter().map(|c| format!("`{}<{}>`", self.g.trait_name(inst.trait_), c.iter().map(|x| self.show(x).to_string()).collect::<Vec<_>>().join(", "))).collect()).unwrap_or_default();
+                if !has.is_empty() {
+                    self.diags.push(d.note(Some(self.g.params[p].decl), "the bound is here").note(None, format!("`{shown}` has {}", has.join(" and "))));
+                    return false;
+                }
+            }
             d = d.note(Some(self.g.params[p].decl), "the bound is here");
             d = match &w {
                 Why::Bound(q, qb) => {

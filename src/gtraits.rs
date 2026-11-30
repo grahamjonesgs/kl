@@ -115,9 +115,6 @@ fn project_depth(ty: &Type, inst: &TraitInst, a: usize, d: &Defs, depth: usize) 
                 return Some(b.clone());
             }
         }
-        if let Some(b) = binding(inst, a) {
-            return Some(b.clone());
-        }
         return proj_param(ty, inst, a, d).map(Type::Param);
     }
     if let Some((i, map)) = impl_for_inst(ty, inst, d) {

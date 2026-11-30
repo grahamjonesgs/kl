@@ -353,6 +353,10 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     handler_drops(&prog, &handler_info, diags);
     // Automatic drops there (milestone A, plan §27.3.7).
     handler_auto_drops(&prog, &handler_info, diags);
+    // Calls of I's traits there, per instance (milestone I, plan §28.9).
+    if !diags.has_errors() {
+        handler_lang_calls(&prog, &handler_info, diags);
+    }
     if diags.has_errors() {
         return None;
     }
@@ -395,6 +399,71 @@ fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags:
                     _ => {}
                 }
             }, &mut |_| {});
+        }
+    }
+}
+
+/// Calls of I's traits (the `ops` traits, the conversions) in code a
+/// handler runs (milestone I, plan §28.9, the review's M2, ID40):
+/// `contexts` skipped those on type parameters; here, after
+/// monomorphization, the functions the handler reaches (the same
+/// instances mono.rs made) are walked, and heap use (but `drop`, which
+/// `handler_drops` decides) or a wait in any of them is reported at the
+/// handler, with the chain of calls. (Everything else they reach was
+/// checked by `contexts` already, which passed.)
+fn handler_lang_calls(prog: &hir::Program, handlers: &[(usize, Span, String)], diags: &mut Diags) {
+    let init_refs: Vec<Vec<usize>> = prog
+        .globals
+        .iter()
+        .map(|gl| {
+            let mut v = Vec::new();
+            func_refs(&gl.init, &mut v);
+            v
+        })
+        .collect();
+    for (root, hspan, what) in handlers {
+        let mut from: Vec<Option<usize>> = vec![None; prog.funcs.len()];
+        let mut seen = vec![false; prog.funcs.len()];
+        let mut todo = std::collections::VecDeque::from([*root]);
+        seen[*root] = true;
+        while let Some(f) = todo.pop_front() {
+            let mut x = Facts {
+                calls: Vec::new(),
+                crit_calls: Vec::new(),
+                waits: Vec::new(),
+                mask_writes: Vec::new(),
+                crit: 0,
+                regs: &prog.regs,
+                heap: Vec::new(),
+                reads: Vec::new(),
+                writes: Vec::new(),
+                init_refs: &init_refs,
+                defs: prog.defs(),
+            };
+            x.block(&prog.funcs[f].body);
+            let bad = x.heap.iter().find(|(w, _)| *w != "`drop`").map(|(w, sp)| (format!("{w} (the heap)"), *sp)).or_else(|| x.waits.first().map(|sp| ("a wait".to_string(), *sp)));
+            if let Some((desc, sp)) = bad {
+                let mut dg = Diag::error(*hspan, format!("{what} reaches {desc} in `{}`, through a trait's operation", prog.fn_shown(f))).note(Some(sp), "it is here");
+                let mut k = f;
+                let mut n = 0;
+                while let Some(c) = from[k] {
+                    dg = dg.note(None, format!("`{}` is called from `{}`", prog.fn_shown(k), prog.fn_shown(c)));
+                    k = c;
+                    n += 1;
+                    if n > 8 {
+                        break;
+                    }
+                }
+                diags.push(dg.note(None, "the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc"));
+                break;
+            }
+            for c in x.calls {
+                if c < seen.len() && !seen[c] {
+                    seen[c] = true;
+                    from[c] = Some(f);
+                    todo.push_back(c);
+                }
+            }
         }
     }
 }
@@ -3046,6 +3115,8 @@ impl FnChecker<'_> {
                 // no warning for a view of raw memory there, M1-b.)
                 let saved = std::mem::replace(&mut self.no_raw_view_warning, true);
                 let ps: Vec<hir::Expr> = args.iter().map(|a| self.expr(a, None)).collect();
+                // (`take(&g[i])`: written through `index_mut`, milestone I.)
+                let ps: Vec<hir::Expr> = ps.into_iter().map(|p| self.writable_addr(p)).collect();
                 self.no_raw_view_warning = saved;
                 let mut target: Option<Type> = None;
                 for (p, a) in ps.iter().zip(args) {
@@ -4326,6 +4397,9 @@ impl FnChecker<'_> {
                     _ => None,
                 };
                 let p = self.expr(x, hint.as_ref());
+                // `&g[i].f` where a `*T` is expected: written through
+                // `index_mut` (milestone I, plan §28.5.5).
+                let p = if matches!(expected, Some(Type::Ptr(_, View::Mut))) { self.writable_place(p) } else { p };
                 match (&p.kind, &p.ty) {
                     (_, Type::Never) => p,
                     (_, Type::Error) => err_expr(span),
@@ -4773,7 +4847,9 @@ impl FnChecker<'_> {
             (op, t) => {
                 let what = if op == UnOp::Neg { "negate" } else { "apply `!` to" };
                 let msg = format!("cannot {what} a value of type {}", self.show(t));
-                self.error(span, msg);
+                // (Milestone I: the help naming `ops.Neg`/`ops.Not`.)
+                let d = self.op_help(Diag::error(span, msg), if op == UnOp::Neg { "Neg" } else { "Not" }, if op == UnOp::Neg { "-" } else { "!" }, t);
+                self.diags.push(d);
                 return err_expr(span);
             }
         }
@@ -4911,6 +4987,10 @@ impl FnChecker<'_> {
                 if !ok && !t.is_flexible() {
                     let msg = format!("operator `{}` can't be applied to {}", op.symbol(), self.show(&t));
                     let mut d = Diag::error(span, msg);
+                    // (Milestone I: the help naming the `ops` trait.)
+                    if !cmp && let Some(k) = user_ops::op_index(op) {
+                        d = self.op_help(d, ["Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr"][k], op.symbol(), &t);
+                    }
                     if let Err(ops::Why::ImplBound(i, q, b)) = ops::orderable(&t, &self.g.defs()) {
                         d = d.note(None, self.impl_bound_text(i, q, b, &t));
                     }
@@ -5945,6 +6025,9 @@ impl FnChecker<'_> {
     /// and its value come first.
     fn receiver(&mut self, r: hir::Expr, rspan: Span, kind: ast::Recv, want: &Type, shown: &str) -> (Option<(LocalId, hir::Expr)>, hir::Expr) {
         use ast::Recv;
+        // A `var self` receiver reached through a user index is written
+        // through `index_mut` (milestone I, plan §28.5.5).
+        let r = if kind == Recv::Mut { self.writable_place(r) } else { r };
         let with_ty = |x: hir::Expr, ty: &Type| hir::Expr { ty: ty.clone(), ..x };
         if r.ty.is_flexible() || want.contains_error() {
             return (None, r);
@@ -8361,8 +8444,20 @@ impl Facts<'_> {
         if t == crate::types::TraitId::Clone && !crate::types::has_param(st, &d) && !crate::types::owns(st, &d) {
             return;
         }
+        // A call of one of I's traits on a parameter (milestone I, plan
+        // §28.9, the review's M2): followed per instance after
+        // monomorphization (`handler_lang_calls`), not every `impl`.
+        if d.traits.lang.is_lang(t) && targs.iter().any(|x| crate::types::has_param(x, &d)) {
+            return;
+        }
+        let np = d.traits.defs[t.0].params.len();
         let fns: Vec<usize> = if crate::types::has_param(st, &d) {
             d.traits.impls.iter().filter(|im| im.trait_ == t).filter_map(|im| im.methods.get(mi).copied().flatten()).collect()
+        } else if np > 0 || d.traits.lang.is_lang(t) {
+            // A generic trait (milestone I): the `impl` of the call's
+            // arguments.
+            let inst = crate::types::TraitInst { trait_: t, args: targs.get(1..1 + np).map(<[Type]>::to_vec).unwrap_or_default(), bindings: Vec::new() };
+            crate::gtraits::impl_for_inst(st, &inst, &d).and_then(|(i, _)| d.traits.impls[i].methods.get(mi).copied().flatten()).into_iter().collect()
         } else {
             d.traits.impl_for(t, st, &d).and_then(|im| im.methods.get(mi).copied().flatten()).into_iter().collect()
         };

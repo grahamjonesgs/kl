@@ -1,0 +1,263 @@
+// Milestone I: generic traits (plan §28.1–§28.3): several `impl`s of one
+// generic trait for one type, chosen by argument, by the expected type and
+// by the only candidate; defaults; `Trait.<A>.f` and the qualified forms;
+// associated types through `Self`, parameters, chains and supertraits;
+// bindings; associated constants in traits, defaults, inherent ones, in
+// generic code; `where` on functions, methods and `impl`s; supertraits
+// with arguments; bounds merged; inference through a binding.
+use ops;
+
+trait Conv<T> {
+    fn conv(x: T) -> Self;
+}
+
+struct Fx { bits: i32 }
+
+impl Conv<i16> for Fx {
+    fn conv(x: i16) -> Fx {
+        Fx { bits: x as i32 * 10 }
+    }
+}
+
+impl Conv<bool> for Fx {
+    fn conv(x: bool) -> Fx {
+        Fx { bits: if x { 1 } else { 0 } }
+    }
+}
+
+impl Fx {
+    pub let ONE: Fx = Fx { bits: 65536 };
+}
+
+// A default parameter, `Self`.
+trait Combine<Rhs = Self> {
+    type Output;
+    fn combine(self: Self, r: Rhs) -> Self.Output;
+}
+
+impl Combine for Fx {
+    type Output = i32;
+    fn combine(self: Self, r: Fx) -> i32 {
+        self.bits + r.bits
+    }
+}
+
+impl Combine<i32> for Fx {
+    type Output = Fx;
+    fn combine(self: Self, r: i32) -> Fx {
+        Fx { bits: self.bits * r }
+    }
+}
+
+trait Shape {
+    type Unit: Copy;
+    let SIDES: i64;
+    let SCALE: i64 = 2;
+    fn area(self) -> Self.Unit;
+}
+
+struct Sq { s: i64 }
+
+impl Shape for Sq {
+    type Unit = i64;
+    let SIDES: i64 = 4;
+    fn area(self) -> Self.Unit {
+        self.s * self.s
+    }
+}
+
+struct Tri { b: f64, h: f64 }
+
+impl Shape for Tri {
+    type Unit = f64;
+    let SIDES: i64 = 3;
+    let SCALE: i64 = 7;
+    fn area(self) -> f64 {
+        self.b * self.h / 2.0
+    }
+}
+
+fn area_of<S: Shape>(s: S) -> S.Unit {
+    s.area()
+}
+
+fn sides<S: Shape>() -> i64 {
+    S.SIDES * 100 + S.SCALE
+}
+
+fn int_area<S: Shape<Unit = i64>>(s: S) -> i64 {
+    s.area() + 1
+}
+
+fn make<T, U: Conv<T>>(x: T) -> U {
+    U.conv(x)
+}
+
+// Associated constants, a built-in item's name among them.
+trait Bounded {
+    let MIN: Self;
+    let MAX: Self;
+    let BITS: u32 = 32;
+}
+
+impl Bounded for i64 {
+    let MIN: i64 = i64.MIN;
+    let MAX: i64 = i64.MAX;
+    let BITS: u32 = 64;
+}
+
+impl Bounded for Sq {
+    let MIN: Sq = Sq { s: -5 };
+    let MAX: Sq = Sq { s: Self.MIN.s + 10 };
+}
+
+fn biggest<T: Bounded>() -> T {
+    T.MAX
+}
+
+fn bits<T: Bounded>() -> u32 {
+    T.BITS
+}
+
+// An enum's variant beside a trait's constant of another name.
+enum Level { Low, High }
+
+impl Bounded for Level {
+    let MIN: Level = Level.Low;
+    let MAX: Level = Level.High;
+}
+
+// Associated types through a chain.
+trait It {
+    type Item;
+    fn next(var self) -> Option<Self.Item>;
+}
+
+struct Count { n: u64 }
+
+impl It for Count {
+    type Item = u64;
+    fn next(var self) -> Option<u64> {
+        if self.n == 0 {
+            return None;
+        }
+        self.n -= 1;
+        Some(self.n)
+    }
+}
+
+trait Zero {
+    let ZERO: Self;
+}
+
+impl Zero for u64 {
+    let ZERO: u64 = 0;
+}
+
+fn first<I: It>(it: I) -> Option<I.Item> {
+    var i = it;
+    i.next()
+}
+
+fn total<I: It<Item = u64>>(it: I) -> u64 {
+    var i = it;
+    var s: u64 = 0;
+    while let Some(x) = i.next() {
+        s += x;
+    }
+    s
+}
+
+// `where` on a projection; a constant through an associated type.
+fn sum_or_zero<I>(it: I) -> I.Item
+where
+    I: It,
+    I.Item: Zero + ops.Add<Output = I.Item> + Copy,
+{
+    var i = it;
+    var s = I.Item.ZERO;
+    while let Some(x) = i.next() {
+        s = s + x;
+    }
+    s
+}
+
+// Inference through a binding (the review's m9).
+fn sum_all<I: It<Item = T>, T: ops.Add<Output = T> + Zero + Copy>(it: I) -> T {
+    var i = it;
+    var s = T.ZERO;
+    while let Some(x) = i.next() {
+        s = s + x;
+    }
+    s
+}
+
+// A supertrait with a binding, and bounds merged (the review's m8).
+trait Num: Copy + ops.Add<Output = Self> + ops.Mul<Output = Self> {}
+
+impl Num for i64 {}
+
+impl Num for f64 {}
+
+fn square_plus<T: Num + ops.Add>(x: T) -> <T as ops.Add>.Output {
+    x * x + x
+}
+
+// `where` on a concrete type over a parameter (the review's m10).
+fn twice_by<T>(k: i32, x: T) -> <i32 as ops.Mul<T>>.Output
+where
+    i32: ops.Mul<T>,
+{
+    k * x
+}
+
+struct W { v: i32 }
+
+impl ops.Mul<W> for i32 {
+    type Output = i32;
+    fn mul(self: Self, w: W) -> i32 {
+        self * w.v
+    }
+}
+
+// `where` on an `impl`.
+struct Holder<T> { x: T }
+
+impl<T> Holder<T>
+where
+    T: Copy + ops.Add<Output = T>,
+{
+    fn doubled(self) -> T {
+        self.x + self.x
+    }
+}
+
+fn main() {
+    let a = Fx.conv(3);
+    let b = Fx.conv(true);
+    let c: Fx = Conv.conv(5);
+    let d: Fx = Conv.<i16>.conv(7);
+    let f = <Fx as Conv<i16>>.conv(9);
+    let g: Fx = make.<i16, Fx>(4);
+    print(a.bits, " ", b.bits, " ", c.bits, " ", d.bits, " ", f.bits, " ", g.bits, " ", Fx.ONE.bits, "\n");
+    print(a.combine(b), " ", Fx { bits: 2 }.combine(21).bits, "\n");
+    print(area_of(Sq { s: 3 }), " ", area_of(Tri { b: 3.0, h: 4.0 }), " ", int_area(Sq { s: 2 }), "\n");
+    print(sides.<Sq>(), " ", sides.<Tri>(), "\n");
+    print(biggest.<Sq>().s, " ", biggest.<i64>(), " ", bits.<i64>(), " ", bits.<Sq>(), "\n");
+    print(<Sq as Bounded>.MIN.s, " ", Sq.MAX.s, " ", i64.MAX, " ", <i64 as Bounded>.BITS, " ", Level.MAX, "\n");
+    print(first(Count { n: 3 }), " ", total(Count { n: 4 }), " ", sum_or_zero(Count { n: 5 }), " ", sum_all(Count { n: 6 }), "\n");
+    print(square_plus(3), " ", square_plus(1.5), "\n");
+    print(twice_by(3, W { v: 7 }), "\n");
+    print(Holder { x: 21 }.doubled(), "\n");
+}
+
+// out: 30 1 50 70 90 40 65536
+// out: 31 42
+// out: 9 6 5
+// out: 402 307
+// out: 5 9223372036854775807 64 32
+// out: -5 5 9223372036854775807 64 High
+// out: Some(2) 6 10 15
+// out: 12 3.75
+// out: 21
+// out: 42

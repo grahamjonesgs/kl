@@ -1,0 +1,20 @@
+// Milestone I (plan §28.3.7): a generic trait in one module, `impl`s in the
+// trait's, the type's and an argument's module, used from a third; each
+// instance its own symbol (src/generics_tests.rs `gtraits_names_symbols`).
+use conv;
+use geo;
+use unit;
+
+fn twice<T: conv.Scale<i64>>(t: T) -> T.Out {
+    t.scale(2)
+}
+
+fn main() {
+    let p = geo.Pt { x: 1, y: 2 };
+    let q = p.scale(3);
+    print(q.x, " ", q.y, " ", p.scale(unit.Unit { n: 10 }), " ", 7.scale(6), "\n");
+    print(twice(p).y, " ", twice(5), " ", conv.Scale.<i64>.tag(&p), " ", conv.Scale.<unit.Unit>.tag(&p), "\n");
+}
+
+// out: 3 6 30 42
+// out: 4 10 7 7

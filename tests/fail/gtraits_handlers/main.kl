@@ -1,0 +1,20 @@
+// Milestone I (plan §28.9, the review's M2): a handler reaching an
+// allocating `impl ops.Add` through generic code, at the type that has it,
+// is refused at the handler, with the chain of instances.
+use big;
+use ops;
+
+var A: big.Big = big.Big { digits: [] };
+var B: big.Big = big.Big { digits: [] };
+
+fn add2<T: ops.Add<Output = T>>(a: T, b: T) -> T {
+    a + b
+}
+
+every 10 ms {
+    forget(add2(take(&A), take(&B)));
+}
+
+fn main() {}
+
+// error: main.kl:14:1: error: the `every` handler reaches `append` (the heap) in `big.Big.add`, through a trait's operation

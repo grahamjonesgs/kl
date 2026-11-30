@@ -1,0 +1,30 @@
+// Milestone I (plan §28.3.8): growth through an associated type, which the
+// expansive-cycle test can't see (it reasons about written types), is
+// stopped by monomorphization's backstop, with the chain of instances.
+
+trait Grow {
+    type Next: Grow;
+    fn next(self: Self) -> Self.Next;
+}
+
+struct W<T> { x: T }
+
+impl<T> Grow for W<T> {
+    type Next = W<W<T>>;
+    fn next(self: Self) -> W<W<T>> {
+        W { x: self }
+    }
+}
+
+fn deep<G: Grow>(g: G, n: i64) -> i64 {
+    if n == 0 {
+        return 0;
+    }
+    deep(g.next(), n - 1) + 1
+}
+
+fn main() {
+    print(deep(W { x: 1 }, 3), "\n");
+}
+
+// error: gtraits_recursion.kl:23:5: error: this call would make an instance of `deep` with a type argument nested too deeply

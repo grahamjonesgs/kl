@@ -199,3 +199,24 @@ fn root_atomic_ordering() {
     assert!(e.contains("the ordering is an `atomic.Ordering`, not Ordering"), "{e}");
     assert!(!e.contains("hides") && !e.contains("rename"), "{e}");
 }
+
+/// Milestone I (plan §28.8, ID25): a generic trait's `impl` methods and
+/// provided bodies are named with `Self` and the trait's arguments, each
+/// instance once (tests/run/gtraits_modules).
+#[test]
+fn gtraits_names_symbols() {
+    let main = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/run/gtraits_modules/main.kl");
+    let c = crate::driver::compile_to_ll(&main, None, Target::X86_64Linux, Mmio::Mock, false, false, false, false).unwrap_or_else(|e| panic!("{e}"));
+    let defined: Vec<&str> = c.ll.lines().filter_map(|l| l.strip_prefix("define ")).filter_map(|l| l.split('"').nth(1)).collect();
+    for want in [
+        "kl.conv::Scale<i64,i64>.scale",
+        "kl.conv::Scale<geo.Pt,i64>.scale",
+        "kl.conv::Scale<geo.Pt,unit.Unit>.scale",
+        "kl.conv::Scale<geo.Pt,i64>.tag",
+        "kl.conv::Scale<geo.Pt,unit.Unit>.tag",
+        "kl::twice<geo.Pt>",
+        "kl::twice<i64>",
+    ] {
+        assert_eq!(defined.iter().filter(|d| **d == want).count(), 1, "{want} in {defined:?}");
+    }
+}

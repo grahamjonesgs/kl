@@ -1,0 +1,326 @@
+// flags: --leak-check
+// Milestone I (plan §28.5): operators on the program's types, through
+// lib/ops.kl's traits: every operator, each `...Assign`, mixed operands
+// both ways, `Neg` and `Not`, shifts, `Index`/`IndexMut` in each writing
+// context, generic numeric code at klc's types and a user type, an
+// `Output` of another type, an owning operand moved and dropped; and the
+// number expressions of the review's M1 typed as before.
+use ops;
+
+#[derive(PartialOrd, Ord)]
+struct M { v: i64 }
+
+impl ops.Add for M {
+    type Output = M;
+    fn add(self: Self, o: M) -> M {
+        M { v: self.v + o.v }
+    }
+}
+
+impl ops.Sub for M {
+    type Output = M;
+    fn sub(self: Self, o: M) -> M {
+        M { v: self.v - o.v }
+    }
+}
+
+impl ops.Mul for M {
+    type Output = M;
+    fn mul(self: Self, o: M) -> M {
+        M { v: self.v * o.v }
+    }
+}
+
+impl ops.Mul<i64> for M {
+    type Output = M;
+    fn mul(self: Self, k: i64) -> M {
+        M { v: self.v * k }
+    }
+}
+
+impl ops.Mul<M> for i64 {
+    type Output = M;
+    fn mul(self: Self, m: M) -> M {
+        M { v: self * m.v }
+    }
+}
+
+impl ops.Div for M {
+    type Output = M;
+    fn div(self: Self, o: M) -> M {
+        M { v: self.v / o.v }
+    }
+}
+
+impl ops.Rem for M {
+    type Output = M;
+    fn rem(self: Self, o: M) -> M {
+        M { v: self.v % o.v }
+    }
+}
+
+impl ops.BitAnd for M {
+    type Output = M;
+    fn bitand(self: Self, o: M) -> M {
+        M { v: self.v & o.v }
+    }
+}
+
+impl ops.BitOr for M {
+    type Output = M;
+    fn bitor(self: Self, o: M) -> M {
+        M { v: self.v | o.v }
+    }
+}
+
+impl ops.BitXor for M {
+    type Output = M;
+    fn bitxor(self: Self, o: M) -> M {
+        M { v: self.v ^ o.v }
+    }
+}
+
+impl ops.Shl<u8> for M {
+    type Output = M;
+    fn shl(self: Self, k: u8) -> M {
+        M { v: self.v << k }
+    }
+}
+
+impl ops.Shr<i32> for M {
+    type Output = M;
+    fn shr(self: Self, k: i32) -> M {
+        M { v: self.v >> k }
+    }
+}
+
+impl ops.Neg for M {
+    type Output = M;
+    fn neg(self: Self) -> M {
+        M { v: -self.v }
+    }
+}
+
+impl ops.Not for M {
+    type Output = bool;
+    fn not(self: Self) -> bool {
+        self.v == 0
+    }
+}
+
+impl ops.AddAssign for M {
+    fn add_assign(var self, o: M) {
+        self.v += o.v;
+    }
+}
+
+impl ops.SubAssign for M {
+    fn sub_assign(var self, o: M) {
+        self.v -= o.v;
+    }
+}
+
+impl ops.MulAssign<i64> for M {
+    fn mul_assign(var self, k: i64) {
+        self.v *= k;
+    }
+}
+
+impl ops.DivAssign for M {
+    fn div_assign(var self, o: M) {
+        self.v /= o.v;
+    }
+}
+
+impl ops.RemAssign for M {
+    fn rem_assign(var self, o: M) {
+        self.v %= o.v;
+    }
+}
+
+impl ops.BitAndAssign for M {
+    fn bitand_assign(var self, o: M) {
+        self.v &= o.v;
+    }
+}
+
+impl ops.BitOrAssign for M {
+    fn bitor_assign(var self, o: M) {
+        self.v |= o.v;
+    }
+}
+
+impl ops.BitXorAssign for M {
+    fn bitxor_assign(var self, o: M) {
+        self.v ^= o.v;
+    }
+}
+
+impl ops.ShlAssign<u8> for M {
+    fn shl_assign(var self, k: u8) {
+        self.v <<= k;
+    }
+}
+
+impl ops.ShrAssign<i32> for M {
+    fn shr_assign(var self, k: i32) {
+        self.v >>= k;
+    }
+}
+
+// A rule-(c) `AddAssign` on a built-in place (the review's m5).
+impl ops.AddAssign<M> for i64 {
+    fn add_assign(var self, m: M) {
+        *self += m.v;
+    }
+}
+
+// An `Output` of another type: an instant minus an instant.
+struct At { t: i64 }
+struct Span2 { d: i64 }
+
+impl ops.Sub for At {
+    type Output = Span2;
+    fn sub(self: Self, o: At) -> Span2 {
+        Span2 { d: self.t - o.t }
+    }
+}
+
+// An owning operand: moved into `add`, which drops what it doesn't return.
+struct Text { s: String }
+
+impl ops.Add for Text {
+    type Output = Text;
+    fn add(self: Self, o: Text) -> Text {
+        var s = self.s;
+        append(&s, o.s);
+        Text { s: s }
+    }
+}
+
+// Generic numeric code at klc's types and a user type.
+fn sum3<T: ops.Add<Output = T> + Copy>(a: T, b: T, c: T) -> T {
+    a + b + c
+}
+
+fn scaled<T>(x: T, k: T) -> T
+where
+    T: ops.Mul<Output = T> + ops.AddAssign + Copy,
+{
+    var y = x * k;
+    y += x;
+    y
+}
+
+// Indexing: a grid of cells, and rows of an array type.
+struct Cell { x: i64, y: i64 }
+
+struct Grid { w: i64, cells: [6]Cell, rows: [2][3]u8 }
+
+impl ops.Index<(i64, i64)> for Grid {
+    type Output = Cell;
+    fn index(self, at: (i64, i64)) -> *const Cell {
+        &self.cells[at.1 * self.w + at.0]
+    }
+}
+
+impl ops.IndexMut<(i64, i64)> for Grid {
+    fn index_mut(var self, at: (i64, i64)) -> *Cell {
+        &self.cells[at.1 * self.w + at.0]
+    }
+}
+
+impl ops.Index<i64> for Grid {
+    type Output = [3]u8;
+    fn index(self, r: i64) -> *const [3]u8 {
+        &self.rows[r]
+    }
+}
+
+impl ops.IndexMut<i64> for Grid {
+    fn index_mut(var self, r: i64) -> *[3]u8 {
+        &self.rows[r]
+    }
+}
+
+impl Cell {
+    fn bump(var self, k: i64) {
+        self.x += k;
+    }
+}
+
+fn set(p: *i64, v: i64) {
+    *p = v;
+}
+
+fn make() -> Grid {
+    Grid { w: 3, cells: [Cell { x: 0, y: 0 }; 6], rows: [[5, 6, 7], [8, 9, 10]] }
+}
+
+fn main() {
+    let a = M { v: 12 };
+    let b = M { v: 5 };
+    print((a + b).v, " ", (a - b).v, " ", (a * b).v, " ", (a / b).v, " ", (a % b).v, "\n");
+    print((a & b).v, " ", (a | b).v, " ", (a ^ b).v, " ", (a << 2).v, " ", (a >> 1).v, "\n");
+    print((-a).v, " ", !a, " ", !M { v: 0 }, " ", (a * 3).v, " ", (3 * a).v, " ", (2 * a * 2).v, "\n");
+    var m = M { v: 1 };
+    m += a;
+    m -= b;
+    m *= 4;
+    m /= M { v: 2 };
+    m %= M { v: 9 };
+    m |= M { v: 16 };
+    m &= M { v: 23 };
+    m ^= M { v: 1 };
+    m <<= 2;
+    m >>= 1;
+    print(m.v, "\n");
+    var k: i64 = 10;
+    k += a;
+    print(k, "\n");
+    let s = At { t: 9 } - At { t: 4 };
+    print(s.d, "\n");
+    let t = Text { s: format("ab") } + Text { s: format("cd") } + Text { s: format("e") };
+    print(t.s, "\n");
+    print(sum3(1, 2, 3), " ", sum3(0.5, 0.25, 0.125), " ", sum3(a, b, M { v: 1 }).v, "\n");
+    let u: u8 = 7;
+    print(sum3(u, u, u), " ", scaled(3, 4), " ", scaled(1.5, 2.0), "\n");
+    var g = make();
+    g[(1, 1)] = Cell { x: 1, y: 2 };
+    g[(1, 1)].x = 7;
+    g[(1, 1)].y += 10;
+    g[(2, 0)].bump(5);
+    g[1][2] = 42;
+    set(&g[(0, 1)].x, 99);
+    let c = g[(1, 1)];
+    print(c.x, " ", c.y, " ", g[(2, 0)].x, " ", g[1][2], " ", g[(0, 1)].x, "\n");
+    match g[(1, 1)] {
+        Cell { x, y } => print(x + y, "\n"),
+    }
+    let p = &make()[(1, 0)];
+    print(p.x, " ", make()[0][1], "\n");
+    // The review's M1: number operands typed as on main.
+    let kk: i32 = 5;
+    let cnd = true;
+    let e1 = kk * 2;
+    let e2 = 2 * kk;
+    let e3 = kk * if cnd { 2 } else { 3 };
+    let e4 = kk * match cnd { true => 1, false => 0 };
+    let e5 = kk * { 4 };
+    print(e1, " ", e2, " ", e3, " ", e4, " ", e5, "\n");
+}
+
+// out: 17 7 60 2 2
+// out: 4 13 9 48 6
+// out: -12 false true 36 36 48
+// out: 44
+// out: 22
+// out: 5
+// out: abcde
+// out: 6 0.875 18
+// out: 21 15 4.5
+// out: 7 12 5 42 99
+// out: 19
+// out: 0 6
+// out: 10 10 10 5 20
+// stderr: leak check: 0 allocations outstanding

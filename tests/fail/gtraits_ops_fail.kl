@@ -1,0 +1,64 @@
+// Milestone I (plan §28.5): operators klc refuses on the program's types,
+// with main's text and a help naming the trait; a type parameter's missing
+// bound with its fix; `+=` without `AddAssign`, with the `impl` it needs;
+// a write through an `Index`-only type; `Index` with a view key.
+use ops;
+
+struct P { x: i64 }
+
+struct Q { x: i64 }
+
+impl ops.Add for Q {
+    type Output = Q;
+    fn add(self: Self, o: Q) -> Q {
+        Q { x: self.x + o.x }
+    }
+}
+
+struct Ro { cells: [4]u8 }
+
+impl ops.Index<i64> for Ro {
+    type Output = u8;
+    fn index(self, i: i64) -> *const u8 {
+        &self.cells[i]
+    }
+}
+
+struct Keyed { n: i64 }
+
+impl ops.Index<str> for Keyed {
+    type Output = i64;
+    fn index(self, k: str) -> *const i64 {
+        &self.n
+    }
+}
+
+fn add_any<T>(a: T, b: T) -> T {
+    a + b
+}
+
+fn neg_any<T>(a: T) -> T {
+    -a
+}
+
+fn main() {
+    let p = P { x: 1 };
+    let q = p + p;
+    let r = -p;
+    var a = Q { x: 1 };
+    a += Q { x: 2 };
+    let b = a + 5;
+    var ro = Ro { cells: [1, 2, 3, 4] };
+    ro[1] = 9;
+    let s = ro[0..2];
+}
+
+// error: gtraits_ops_fail.kl:29:16: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: gtraits_ops_fail.kl:37:5: error: operator `+` can't be applied to T
+// error: gtraits_ops_fail.kl:41:5: error: cannot negate a value of type T
+// error: gtraits_ops_fail.kl:46:13: error: operator `+` can't be applied to P
+// error: gtraits_ops_fail.kl:47:13: error: cannot negate a value of type P
+// error: gtraits_ops_fail.kl:49:5: error: `+=` needs `Q: ops.AddAssign`
+// error: gtraits_ops_fail.kl:50:13: error: mismatched types for `+`: Q and i64
+// error: gtraits_ops_fail.kl:52:5: error: a `Ro` can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut`
+// error: gtraits_ops_fail.kl:53:13: error: cannot slice a value of type Ro

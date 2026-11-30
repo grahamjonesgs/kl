@@ -1,0 +1,11 @@
+// A type, with an `impl` of another module's trait (rule (b)).
+use conv;
+
+pub struct Pt { x: i64, y: i64 }
+
+impl conv.Scale<i64> for Pt {
+    type Out = Pt;
+    fn scale(self, k: i64) -> Pt {
+        Pt { x: self.x * k, y: self.y * k }
+    }
+}

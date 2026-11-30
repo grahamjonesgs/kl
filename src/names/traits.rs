@@ -982,7 +982,10 @@ pub(super) fn view_targets(g: &mut Globals, module: &ast::Module, diags: &mut Di
             for target in crate::types::view_targets(&f.ret, &d) {
                 let mut ps = Vec::new();
                 collect_params(&target, &d, &mut ps);
-                let entry = if ps.iter().any(|&p| p != sp) { None } else { Some(target) };
+                // (A projection of `Self`, `Self.Output`, is determined by
+                // `Self`: not another type parameter, milestone I §28.9.)
+                let own = |p: ParamId| p == sp || matches!(&g.params[p].proj, Some((Type::Param(o), _, _)) if *o == sp);
+                let entry = if ps.iter().any(|&p| !own(p)) { None } else { Some(target) };
                 if !out.contains(&entry) {
                     out.push(entry);
                 }
@@ -1620,7 +1623,6 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
         let td = g.traits.defs[tid.0].clone();
         let mut scope = vec![td.self_param];
         scope.extend(td.params.iter().copied());
-        let me = Type::Param(td.self_param);
         for (k, tp) in t.params.iter().enumerate() {
             let Some(de) = &tp.default else { continue };
             // A default names `Self` and the parameters before it.
@@ -1634,6 +1636,19 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
                 g.traits.defs[tid.0].defaults[k] = Some(ty);
             }
         }
+    }
+    // (Every trait's defaults first: a supertrait may be another module's
+    // trait named without its defaulted arguments.)
+    for item in &module.items {
+        let Item::Trait(t) = item else { continue };
+        let Some(&tid) = g.trait_ids.get(&t.name.name) else { continue };
+        if g.traits.defs[tid.0].span != t.name.span {
+            continue;
+        }
+        let td = g.traits.defs[tid.0].clone();
+        let mut scope = vec![td.self_param];
+        scope.extend(td.params.iter().copied());
+        let me = Type::Param(td.self_param);
         let sc = Scope { params: &scope, self_ty: None, behind_ptr: false };
         let mut supers = Vec::new();
         for s in &t.supers {

@@ -1,0 +1,40 @@
+// Milestone I (plan §28.5.5): an index's view is a loan of its base alone,
+// and moving an owner out of `g[i]` is moving out of a view.
+use ops;
+
+struct Grid { cells: [4]u8, names: [2]String }
+
+impl ops.Index<i64> for Grid {
+    type Output = u8;
+    fn index(self, i: i64) -> *const u8 {
+        &self.cells[i]
+    }
+}
+
+impl ops.IndexMut<i64> for Grid {
+    fn index_mut(var self, i: i64) -> *u8 {
+        &self.cells[i]
+    }
+}
+
+struct Names { names: [2]String }
+
+impl ops.Index<i64> for Names {
+    type Output = String;
+    fn index(self, i: i64) -> *const String {
+        &self.names[i]
+    }
+}
+
+fn main() {
+    var g = Grid { cells: [1, 2, 3, 4], names: [format("a"), format("b")] };
+    let p = &g[1];
+    g[0] = 9;
+    print(*p, "\n");
+    g[2] += g[3];
+    let n = Names { names: [format("a"), format("b")] };
+    let s = n[0];
+}
+
+// error: gtraits_ops_loans.kl:32:5: error: cannot assign to `g` while a read-only view of `g` is in use
+// error: gtraits_ops_loans.kl:36:13: error: cannot move this String out of this place: it is reached through a view
