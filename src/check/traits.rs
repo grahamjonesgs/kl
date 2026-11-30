@@ -36,12 +36,25 @@ impl FnChecker<'_> {
                 }
                 // The prelude's conversions (milestone I), unless a name of
                 // the module's hides them.
-                if self.g.traits.lang.is_conversion(*t) {
+                if self.g.traits.lang.is_conversion(*t) || self.g.traits.lang.iterator == Some(*t) {
                     return !self.g.mods.hides_prelude(m, crate::modules::shown_key(&d.name).as_ref());
                 }
                 d.module == m || (d.public && uses.contains(&d.module))
             })
             .collect()
+    }
+
+    /// Where code at `at` can't name the prelude's trait `t` (`Iterator`,
+    /// `From`, ...: its module has an item of that name, milestone I-b,
+    /// plan §28.3.9), a note saying that a message's `t` is the prelude's.
+    pub(super) fn hidden_prelude_note(&self, t: TraitId, at: Span) -> Option<String> {
+        let l = &self.g.traits.lang;
+        if !(l.is_conversion(t) || l.iterator == Some(t)) {
+            return None;
+        }
+        let name = crate::modules::shown_key(&self.g.traits.defs[t.0].name).into_owned();
+        let m = self.g.mods.at(at.lo);
+        self.g.mods.hides_prelude(m, &name).then(|| format!("`{name}` here is the prelude's: a name of this module's own hides it, so it can't be named in this module"))
     }
 
     /// Does type `t` have trait `tr`: a type parameter by its bounds,
@@ -307,6 +320,9 @@ impl FnChecker<'_> {
             let all: Vec<TraitId> = (0..self.g.traits.defs.len()).map(TraitId).filter(|t| !visible.contains(t)).collect();
             for (_, st) in Self::receiver_levels(&b.ty) {
                 let cands = self.candidates(&st, &name.name, &all);
+                // (A hidden prelude trait's built-in implementation, a
+                // range's `Iterator`, keeps main's message: milestone I-b.)
+                let cands: Vec<(TraitId, usize)> = cands.into_iter().filter(|(t, _)| !(self.g.traits.lang.is_lang(*t) && !self.has_trait(&st, *t, false))).collect();
                 if let Some(&(t, _)) = cands.first() {
                     let td = &self.g.traits.defs[t.0];
                     let tname = self.g.trait_name(t);
@@ -320,6 +336,12 @@ impl FnChecker<'_> {
                     let hidden = self.g.mods.list[td.module].name.starts_with('$') && self.g.mods.list.iter().skip(1).any(|m| m.name == mname && !m.builtin);
                     if hidden {
                         d = d.note(None, format!("the trait `{tname}` has it, but this program's own module `{mname}` hides klc's library `{mname}`, so the trait can't be named here"));
+                    } else if self.g.mods.list[td.module].name == crate::modules::PRELUDE {
+                        // A prelude trait a name of this module's hides
+                        // (milestone I-b, plan §28.3.9: `Iterator`, `From`).
+                        d = d
+                            .note(None, format!("the prelude's `{tname}` has it, but this module's own `{tname}` hides the prelude's here, so its methods aren't found"))
+                            .help(format!("rename this module's `{tname}`, or call `{}` from a module that doesn't hide it", name.name));
                     } else if td.public && td.module != 0 && td.module != here {
                         let at = Span { lo: self.g.mods.list[here].base, hi: self.g.mods.list[here].base };
                         d = d
@@ -391,7 +413,7 @@ impl FnChecker<'_> {
     /// reaches at `level`: 0 the value itself, 1 or more through views and
     /// boxes) is `st`, `Self`.
     #[allow(clippy::too_many_arguments)]
-    fn trait_call_on(&mut self, t: TraitId, mi: usize, st: Type, level: usize, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], own: Option<Vec<Type>>, expected: Option<&Type>, span: Span) -> hir::Expr {
+    pub(super) fn trait_call_on(&mut self, t: TraitId, mi: usize, st: Type, level: usize, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], own: Option<Vec<Type>>, expected: Option<&Type>, span: Span) -> hir::Expr {
         let tm = self.g.traits.defs[t.0].methods[mi].clone();
         let tname = self.g.trait_name(t);
         let shown = format!("{tname}.{}", tm.name);
@@ -463,7 +485,9 @@ impl FnChecker<'_> {
         let (temp, recv) = self.trait_receiver(b, bspan, kind, &want, level, &shown);
         let what = format!("the method `{shown}`");
         self.trait_hint = self.trait_hint_for(t, &st);
+        self.method_own = Some(k);
         let r = self.generic_args(fid, &params[1..], &ret, args, known, expected, &what, Some((&shown, &names[1..])), span);
+        self.method_own = None;
         self.trait_hint = None;
         let Some((targs, rest)) = r else {
             return err_expr(span);

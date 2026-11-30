@@ -341,3 +341,37 @@ test fn conversions() {
     assert_eq(f, 7.0);
     assert_eq(f64.from(Fixed.ONE / 4), 0.25);
 }
+
+use iter;
+
+/// Adding up an iterator's `Fixed`s (`let t: Fixed = it.sum();`), from 0,
+/// wrapping as `+` does.
+impl iter.Sum for Fixed {
+    fn sum<I: Iterator<Item = Fixed>>(it: I) -> Fixed {
+        var s = Fixed.ZERO;
+        for x in it {
+            s += x;
+        }
+        s
+    }
+}
+
+/// Multiplying an iterator's `Fixed`s, from 1.
+impl iter.Product for Fixed {
+    fn product<I: Iterator<Item = Fixed>>(it: I) -> Fixed {
+        var p = Fixed.ONE;
+        for x in it {
+            p *= x;
+        }
+        p
+    }
+}
+
+test fn sums() {
+    var v: [dyn]Fixed = [];
+    append(&v, Fixed.ONE / 2, Fixed.ONE / 4, Fixed.from(3));
+    let s: Fixed = clone(v).into_iter().sum();
+    assert_eq(format(s), "3.75");
+    let p: Fixed = v.into_iter().product();
+    assert_eq(format(p), "0.375");
+}

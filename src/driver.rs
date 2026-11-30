@@ -26,6 +26,7 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("os", include_str!("../lib/os.kl")),
     ("cpu", include_str!("../lib/cpu.kl")),
     ("atomic", include_str!("../lib/atomic.kl")),
+    ("iter", include_str!("../lib/iter.kl")),
     ("fixed", include_str!("../lib/fixed.kl")),
     ("ops", include_str!("../lib/ops.kl")),
     ("num", include_str!("../lib/num.kl")),
@@ -40,6 +41,8 @@ pub const CMP_KL: &str = LIBRARIES[LIBRARIES.len() - 1].1;
 /// lib/ops.kl and lib/num.kl (milestone I), loaded with every program.
 pub const OPS_KL: &str = LIBRARIES[LIBRARIES.len() - 3].1;
 pub const NUM_KL: &str = LIBRARIES[LIBRARIES.len() - 2].1;
+/// lib/iter.kl (milestone I-b), loaded with every program.
+pub const ITER_KL: &str = LIBRARIES[LIBRARIES.len() - 5].1;
 
 /// The built-in libraries' names.
 pub const LIBRARY_NAMES: [&str; LIBRARIES.len()] = {

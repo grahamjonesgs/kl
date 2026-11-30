@@ -18,6 +18,8 @@ use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, 
 
 mod traits;
 pub use traits::{head_args, impl_rules, impl_method_types, into_fixes, method_decl_in, missing_methods, MethodParts, TraitFn};
+#[cfg(test)]
+pub use traits::builtin_methods;
 
 
 /// An edge of the expansive-cycle test (milestone U, D11): the type
@@ -90,6 +92,12 @@ pub struct FnSig {
     /// (milestone I, `where i32: ops.Mul<T>`), and its `impl`'s: checked
     /// at each call.
     pub wheres: Vec<(Type, crate::types::TraitInst)>,
+    /// The bounds its own `where` puts on a projection of its trait's
+    /// `Self` or of its `impl`'s parameters (milestone I-b: `where
+    /// Self.Item: Ord` on `Iterator.max`): the other functions of the trait
+    /// or `impl` share that parameter, so the bound holds in its body only
+    /// (check.rs adds it there) and is checked at its calls (`wheres`).
+    pub local_bounds: Vec<(ParamId, crate::types::TraitInst)>,
     /// A trait function's receiver (milestone W).
     pub recv: Option<ast::Recv>,
 }
@@ -1404,6 +1412,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 trait_fn: None,
                 recv: None,
                 wheres: Vec::new(),
+                local_bounds: Vec::new(),
             });
         }
     }
@@ -2440,6 +2449,7 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         trait_fn: None,
         recv: md.recv.map(|(r, _)| r),
         wheres: Vec::new(),
+        local_bounds: Vec::new(),
     });
 }
 

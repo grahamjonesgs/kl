@@ -623,7 +623,84 @@ pub fn lang_op(prog: &mut Program, t: TraitId, targs: &[Type], mut args: Vec<Exp
         let x = args.pop().unwrap();
         return try_from_int(prog, x, &st, ty, span, func);
     }
+    // Milestone I-b (plan §28.7): a range's `next`; a number type's `sum`
+    // and `product`, lib/iter.kl's loop from 0 or 1 (`targs`: `Self`, the
+    // items' type, the iterator's).
+    if l.iterator == Some(t) {
+        let r = args.pop().unwrap();
+        return range_next(prog, r, &st, ty, span, func);
+    }
+    if l.sum == Some(t) || l.product == Some(t) {
+        let it = args.pop().unwrap();
+        let f = if l.sum == Some(t) { l.sum_of } else { l.product_of }.expect("lib/iter.kl's loops");
+        let unit = u64::from(l.product == Some(t));
+        // (An f64 sum starts from -0.0, as Rust's: the sum of nothing, or
+        // of -0.0s, is -0.0.)
+        let start = if st == Type::F64 { ex(H::Float(if unit == 1 { 1f64.to_bits() } else { (-0f64).to_bits() }), st.clone()) } else { ex(H::Int(unit), st.clone()) };
+        return ex(H::Call(f, vec![st.clone(), targs[2].clone()], vec![it, start]), st);
+    }
     unreachable!("no built-in implementation of {t:?} for {targs:?}")
+}
+
+/// A range's `next` (plan §28.7.4), `r` the `*Range<T>` receiver:
+/// `if r.start < r.end { let v = r.start; r.start = v + 1; Some(v) } else
+/// { None }`; a `RangeInclusive` (`<=`) left as `1..=0` after its end, as
+/// its two fields hold no "done".
+fn range_next(prog: &mut Program, r: Expr, st: &Type, ty: Type, span: Span, func: Option<FuncId>) -> Expr {
+    use crate::ast::BinOp;
+    use crate::hir::Stmt;
+    let ex = |kind, ty| Expr { kind, ty, span };
+    let (k, it) = crate::types::range_of(st, &prog.defs()).expect("a range");
+    let t = Type::Int(it);
+    let Type::Tagged(rid) = ty else { unreachable!("a range's next gives {ty:?}") };
+    let vi = |n: &str| prog.enums[rid].variants.iter().position(|v| v.name == n).unwrap_or(0);
+    let (some_i, none_i) = (vi("Some"), vi("None"));
+    let mut stmts = Vec::new();
+    let local = |name: &str, lt: Type, prog: &mut Program| {
+        let f = func.expect("a function");
+        let id = prog.funcs[f].locals.len();
+        prog.funcs[f].locals.push(crate::hir::Local { name: name.into(), ty: lt, span, param: false });
+        id
+    };
+    // The receiver once, in a local unless it is one (or `&` of one).
+    let simple = matches!(&r.kind, H::Local(_)) || matches!(&r.kind, H::AddrOf(p) if matches!(&p.kind, H::Local(_)));
+    let r = if simple || func.is_none() {
+        r
+    } else {
+        let rt = r.ty.clone();
+        let id = local("range.next", rt.clone(), prog);
+        stmts.push(Stmt::Let(id, r));
+        ex(H::Local(id), rt)
+    };
+    let field = |i: usize| ex(H::Field(Box::new(ex(H::Deref(Box::new(r.clone())), st.clone())), i), t.clone());
+    let int = |v: u64| ex(H::Int(v), t.clone());
+    let bin = |op, a: Expr, b: Expr, ty: Type| ex(H::Binary(op, Box::new(a), Box::new(b)), ty);
+    let block = |stmts: Vec<Stmt>, tail: Option<Expr>, ty: Type| ex(H::Block(Block::new(stmts, tail.map(Box::new), ty.clone())), ty);
+    let v = if func.is_some() { Some(local("range.value", t.clone(), prog)) } else { None };
+    let value = |v: Option<usize>| match v {
+        Some(id) => ex(H::Local(id), t.clone()),
+        None => field(0),
+    };
+    let mut then = Vec::new();
+    if let Some(id) = v {
+        then.push(Stmt::Let(id, field(0)));
+    }
+    let step = Stmt::Assign(field(0), bin(BinOp::Add, value(v), int(1), t.clone()), crate::hir::Plan::None);
+    if k.inclusive() {
+        let last = bin(BinOp::Eq, value(v), field(1), Type::Bool);
+        let done = vec![Stmt::Assign(field(0), int(1), crate::hir::Plan::None), Stmt::Assign(field(1), int(0), crate::hir::Plan::None)];
+        let done = Block::new(done, None, Type::Unit);
+        let more = block(vec![step], None, Type::Unit);
+        then.push(Stmt::Expr(ex(H::If(Box::new(last), done, Some(Box::new(more))), Type::Unit)));
+    } else {
+        then.push(step);
+    }
+    let some = ex(H::Variant(rid, some_i, vec![value(v)]), ty.clone());
+    let then = Block::new(then, Some(Box::new(some)), ty.clone());
+    let none = block(Vec::new(), Some(ex(H::Variant(rid, none_i, Vec::new()), ty.clone())), ty.clone());
+    let cond = bin(if k.inclusive() { BinOp::Le } else { BinOp::Lt }, field(0), field(1), Type::Bool);
+    let iff = ex(H::If(Box::new(cond), then, Some(Box::new(none))), ty.clone());
+    if stmts.is_empty() { iff } else { block(stmts, Some(iff), ty) }
 }
 
 /// `T.try_from(x)` between integer types (plan §28.6): `Ok(x as T)` when

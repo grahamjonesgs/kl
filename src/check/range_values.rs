@@ -29,7 +29,7 @@ use crate::types::{range_of, BuiltinStruct};
 const U64: Type = Type::Int(IntTy::U64);
 
 /// Methods that take a function: they need closures.
-const CLOSURE_METHODS: &[&str] = &[
+pub(super) const CLOSURE_METHODS: &[&str] = &[
     "map", "filter", "fold", "any", "all", "for_each", "find", "position", "filter_map", "flat_map", "take_while", "skip_while", "map_while", "inspect", "scan", "reduce",
     "partition", "max_by_key", "min_by_key", "max_by", "min_by", "try_fold", "find_map", "rposition",
 ];

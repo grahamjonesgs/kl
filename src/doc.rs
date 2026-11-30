@@ -359,7 +359,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
         // so (milestone I; the tools review's T1) have lib/ops.kl and
         // lib/num.kl (`use ops;` in the program or one of its modules,
         // klc's `fixed` among them; `--lib`'s program uses every library).
-        let paged = [crate::modules::CMP, "$ops", "$num"].contains(&info.name.as_str());
+        let paged = [crate::modules::CMP, "$ops", "$num", "$iter"].contains(&info.name.as_str());
         if crate::modules::internal(&info.name) && !(paged && mods.list.iter().any(|x| x.uses.iter().any(|(_, d, _)| *d == Some(m)) && !crate::modules::internal(&x.name))) {
             continue;
         }

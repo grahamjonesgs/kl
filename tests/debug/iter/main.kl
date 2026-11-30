@@ -1,0 +1,30 @@
+// Milestone I-b (plan §28.10): lldb on iteration: a `for` over an
+// iterator steps into the `next` it calls (`Iterator<Fib>.next`), `bt`
+// shows the loop's caller, a breakpoint in a provided body
+// (`Iterator.count`) is hit by two instances, and an adapter
+// (`iter.Enumerate<Fib>`) is shown with its fields.
+
+struct Fib { a: u64, b: u64, limit: u64 }
+
+impl Iterator for Fib {
+    type Item = u64;
+    fn next(var self) -> Option<u64> {
+        if self.a >= self.limit {
+            return None;
+        }
+        let v = self.a;
+        self.a = self.b;
+        self.b += v;
+        Some(v)
+    }
+}
+
+fn main() {
+    var s: u64 = 0;
+    for x in (Fib { a: 0, b: 1, limit: 3 }) { // the loop
+        s += x;
+    }
+    let e = (Fib { a: 0, b: 1, limit: 9 }).enumerate();
+    let n = (Fib { a: 0, b: 1, limit: 9 }).count() + (0..4).count();
+    print(s, " ", n, " ", e.count(), "\n"); // stop
+}

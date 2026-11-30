@@ -1,0 +1,103 @@
+// Milestone I-b (plan §28.7): iteration's errors. A read-only view in
+// `for`, a range of a type parameter, `rev()` outside a `for`, the
+// adapters that need closures (main's message), a struct without
+// `Iterator` (the help to implement it), `into_iter` through a view and
+// with arguments, `sum` with nothing to say its type, a `where` on
+// `Iterator.max` that the item doesn't meet, `map` and `collect` on an
+// iterator of the program's, `max` of a type both `Ord` and an iterator.
+
+struct Fib { a: u64, b: u64 }
+
+impl Iterator for Fib {
+    type Item = u64;
+    fn next(var self) -> Option<u64> {
+        let v = self.a;
+        self.a = self.b;
+        self.b += v;
+        Some(v)
+    }
+}
+
+struct Bag { n: i64 }
+
+#[derive(PartialOrd, Ord)]
+struct Both { n: i64 }
+
+impl Iterator for Both {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        None
+    }
+}
+
+struct Pt { x: f64 }
+
+struct Pts { n: i64 }
+
+impl Iterator for Pts {
+    type Item = Pt;
+    fn next(var self) -> Option<Pt> {
+        None
+    }
+}
+
+fn first(it: *const Fib) -> u64 {
+    var s: u64 = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+fn count_to<T>(r: Range<T>) -> i64 {
+    var n = 0;
+    for x in r {
+        n += 1;
+    }
+    n
+}
+
+fn main() {
+    let it = Fib { a: 0, b: 1 };
+    for x in &it {
+        break;
+    }
+    let r = (0..10).rev();
+    let m = (0..10).map(1);
+    let b = Bag { n: 3 };
+    for x in b {}
+    for x in &b {}
+    var v: [dyn]i64 = [];
+    let p = &v;
+    let i = p.into_iter();
+    let j = v.into_iter(3);
+    let s = (0..4).sum();
+    let big = (Pts { n: 0 }).max();
+    let f = Fib { a: 0, b: 1 };
+    let m2 = f.map(3);
+    let g = Fib { a: 0, b: 1 };
+    let c2 = g.collect();
+    let both = Both { n: 1 };
+    let m3 = both.max();
+}
+
+// error: `for` over `it`, a read-only view of a `Fib`: `next` advances the iterator, which needs a writable view
+// error: take a writable view (`*Fib`) where it comes from, or the iterator itself
+// error: `for` over `&it`, a read-only view of a `Fib`
+// error: declare `it` with `var`, or loop over `it` itself, which moves it into the loop
+// error: `for` over a `Range<T>` needs its ends to be of an integer type
+// error: `.rev()` makes no value: Kl has no iterator values, so a range takes it only as a `for` loop's sequence
+// error: methods that take a function need closures, which Kl doesn't have
+// error: cannot iterate over Bag (use an array, slice, str or a range `a..b`)
+// error: implement `Iterator` for `Bag` to loop over it: `impl Iterator for Bag { type Item = ...; fn next(var self) -> Option<Self.Item> { ... } }`
+// error: cannot iterate over *const Bag
+// error: `into_iter` takes a `[dyn]i64` itself, and this is a view of one
+// error: `into_iter` takes no arguments, but 1 was given
+// error: can't infer `S` for the method `Iterator.sum`
+// error: give them: `.<TYPE>` after the name (the method `Iterator.sum` takes `<S>`)
+// error: `Pt` isn't `Ord`, which `Iterator.max` needs (its `where`)
+// error: struct `Fib` has no method `map`
+// error: `map` takes a function, which needs a closure, and Kl has none: write a `for` loop over the iterator
+// error: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable
+// error: `max` is a method of both `Ord` and `Iterator` for a `Both`: say which
+// error: write `Ord.max(both)` or `Iterator.max(both)`

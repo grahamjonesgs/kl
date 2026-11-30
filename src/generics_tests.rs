@@ -220,3 +220,60 @@ fn gtraits_names_symbols() {
         assert_eq!(defined.iter().filter(|d| **d == want).count(), 1, "{want} in {defined:?}");
     }
 }
+
+/// Milestone I-b (plan §28.7.4, §28.12): a built-in type's own methods
+/// never share a name with a method of the prelude's traits it has, but
+/// for `step_by` on ranges, whose call at the top of a `for` is the
+/// loop's adapter and elsewhere `Iterator`'s (the one listed exception);
+/// so a call the program makes on main means what it meant.
+#[test]
+fn builtin_method_names_against_the_prelude() {
+    use crate::names::builtin_methods;
+    use crate::types::{BuiltinStruct, Head, IntTy};
+    let f = compile("fn main() {}\n");
+    let prog = f.prog.as_ref().unwrap();
+    let d = prog.defs();
+    let range = |k| Type::Struct(prog.structs.range(k, Type::Int(IntTy::I64)));
+    let heads = [
+        ("range", Head::Range(BuiltinStruct::Range), range(BuiltinStruct::Range)),
+        ("inclusive range", Head::Range(BuiltinStruct::RangeInclusive), range(BuiltinStruct::RangeInclusive)),
+        ("f64", Head::F64, Type::F64),
+        ("i64", Head::Int(IntTy::I64), Type::Int(IntTy::I64)),
+        ("bool", Head::Bool, Type::Bool),
+    ];
+    let it = prog.traits.lang.iterator.expect("the prelude's `Iterator`");
+    for (what, head, ty) in heads {
+        let own = builtin_methods(head, &ty, &d);
+        for (k, td) in prog.traits.defs.iter().enumerate() {
+            // The prelude's traits the type has (those without parameters:
+            // the conversions' methods are `from`, `into`, ...).
+            let t = crate::types::TraitId(k);
+            if !td.name.starts_with(crate::modules::PRELUDE) || td.generic() || crate::gtraits::satisfies_inst(&ty, &crate::types::TraitInst::bare(t), &d, false).is_err() {
+                continue;
+            }
+            for m in &td.methods {
+                let shared = own.contains(&m.name.as_str());
+                let exception = matches!(head, Head::Range(_)) && k == it.0 && m.name == "step_by";
+                assert!(!shared || exception, "{what}'s built-in `{}` is also `{}.{}`", m.name, td.name, m.name);
+                if exception {
+                    assert!(shared, "the exception holds");
+                }
+            }
+        }
+    }
+}
+
+/// Milestone I-b (plan §28.12): a program using none of the new libraries
+/// lowers nothing of them: their items are templates and traits, made
+/// only when reached (the IR of every recorded program is unchanged, the
+/// suite's tests/ir.sums).
+#[test]
+fn unused_libraries_lower_nothing() {
+    let text = "struct P { x: i64 }\nfn main() {\n    var s = 0;\n    for i in 0..4 {\n        s += i;\n    }\n    let xs = [1, 2];\n    for x in xs {\n        s += x;\n    }\n    print(P { x: s }, \"\\n\");\n}\n";
+    let none = |_: &std::path::Path| None;
+    let files = Files { library: &crate::driver::library, read: &none, context: &[] };
+    let ll = crate::driver::compile_text("t.kl".into(), text.into(), Target::X86_64Linux, Mmio::Mock, false, None, false, &files).map(|c| c.ll).unwrap();
+    for w in ["iter.", "Iterator", "Sum", "ops.", "From<"] {
+        assert!(!ll.contains(w), "`{w}` in the IR of a program that uses none of it");
+    }
+}

@@ -1826,3 +1826,81 @@ fn gtraits_verify_hover_and_completion() {
     let e = h.request("textDocument/rename", rename_params(FIX_MAIN, pos_of(text, "ORIGIN: P", 0, 1), "x")).map(|_| String::new()).unwrap_or_else(|e| e);
     assert!(!e.contains("::"), "{e}");
 }
+
+const IT_PROG: &str = "/// The Fibonacci numbers below a limit.
+struct Fib { a: u64, b: u64, limit: u64 }
+
+impl Iterator for Fib {
+    type Item = u64;
+    fn next(var self) -> Option<u64> {
+        if self.a >= self.limit {
+            return None;
+        }
+        let v = self.a;
+        self.a = self.b;
+        self.b += v;
+        Some(v)
+    }
+}
+
+fn total<I: Iterator<Item = u64>>(it: I) -> u64 {
+    var s: u64 = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+fn main() {
+    var s: u64 = 0;
+    for x in (Fib { a: 0, b: 1, limit: 50 }) {
+        s += x;
+    }
+    let t: u64 = (Fib { a: 0, b: 1, limit: 9 }).sum();
+    var v: [dyn]i64 = [];
+    append(&v, 1, 2);
+    for (i, y) in v.into_iter().enumerate() {
+        print(i, y);
+    }
+    for k in 0..3 {
+        print(k);
+    }
+    print(s, t, total(Fib { a: 0, b: 1, limit: 9 }));
+}
+";
+
+/// Milestone I-b (plan §28.10): hover and go to definition on a `for`'s
+/// `in` over an iterator (the `next` it calls: the `impl`'s, or the
+/// trait's for a type parameter; nothing new over a range), on `sum` and
+/// `into_iter()`; completion of `Item = ` inside `Iterator<`.
+#[test]
+fn iter_hover_definition_completion() {
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, IT_PROG);
+    let d = h.diagnostics(FIX_MAIN);
+    assert!(d.is_empty(), "{d:?}");
+    let hover = |h: &mut Harness, needle: &str, nth: usize, delta: usize| h.request("textDocument/hover", at(FIX_MAIN, pos_of(IT_PROG, needle, nth, delta))).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
+    let t = hover(&mut h, "in (Fib", 0, 0);
+    assert!(t.contains("fn Fib.next(var self) -> Option<u64>") && t.contains("`Iterator`"), "hover on `in`: {t}");
+    let t = hover(&mut h, "in it {", 0, 1);
+    assert!(t.contains("fn Iterator.next(var self) -> Option<Self.Item>"), "hover on a parameter's `in`: {t}");
+    let t = hover(&mut h, "in 0..3", 0, 0);
+    assert!(!t.contains("next"), "a range's `for` is main's loop: {t}");
+    let t = hover(&mut h, "sum();", 0, 1);
+    assert!(t.contains("fn Iterator.sum"), "hover on `sum`: {t}");
+    let t = hover(&mut h, "into_iter()", 0, 2);
+    assert!(t.contains("into_iter"), "hover on `into_iter`: {t}");
+    let def = |h: &mut Harness, needle: &str, delta: usize| {
+        let r = h.request("textDocument/definition", at(FIX_MAIN, pos_of(IT_PROG, needle, 0, delta))).unwrap();
+        let r = if let Json::Arr(v) = &r { v[0].clone() } else { r };
+        let st = r.get("range").get("start");
+        (st.get("line").num().unwrap() as usize, st.get("character").num().unwrap() as usize)
+    };
+    assert_eq!(def(&mut h, "in (Fib", 0), pos_of(IT_PROG, "next(var self)", 0, 0));
+    // `Item = ` inside `Iterator<` in a bound.
+    let text = IT_PROG.replace("fn total<I: Iterator<Item = u64>>", "fn total<I: Iterator<>>");
+    h.change(FIX_MAIN, &text);
+    let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(&text, "Iterator<>", 0, 9))).unwrap();
+    let labels: Vec<String> = r.arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect();
+    assert!(labels.iter().any(|l| l.starts_with("Item")), "inside `Iterator<`: {labels:?}");
+}

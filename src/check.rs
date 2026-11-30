@@ -23,6 +23,7 @@ mod convert;
 mod coverage;
 mod float;
 mod generic;
+mod iter_for;
 pub use float::{F64_CONSTS, F64_INT_CONSTS};
 pub mod ops;
 mod option;
@@ -100,6 +101,7 @@ impl<'a> FnChecker<'a> {
             union_store: false,
             tparams: Vec::new(),
             trait_hint: None,
+            method_own: None,
             lazy_hint: None,
             self_ty: None,
         }
@@ -164,8 +166,13 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
                 funcs.push((id, stub(&g, f, id)));
                 continue;
             }
+            // (Its `where` on its trait's `Self.Item`: in force here only,
+            // milestone I-b.)
+            let saved = g.push_local_bounds(id);
             let mut c = FnChecker::new(&g, &mut *diags, g.funcs[id].ret.clone(), opts);
             let mut hf = c.func(f, id);
+            drop(c);
+            g.pop_local_bounds(saved);
             hf.tparams = g.funcs[id].generics.clone();
             hf.impl_tparams = g.funcs[id].impl_generics;
             // A trait `impl`'s method: the trait's, for its view sources.
@@ -1068,6 +1075,10 @@ struct FnChecker<'a> {
     /// The next generic call's trait arguments' candidates (milestone I,
     /// plan §28.3.4): taken by `infer`, so nested calls don't see it.
     trait_hint: Option<generic::TraitHint>,
+    /// While a trait method's call is inferred: how many of its type
+    /// parameters its receiver gives (`Self`, the trait's), so that the
+    /// help for `.<...>` names only its own (milestone I-b).
+    method_own: Option<usize>,
     /// `trait_hint`'s trait when `Self` isn't known yet (`Trait.f(x)`).
     lazy_hint: Option<generic::LazyHint>,
     self_ty: Option<Type>,
@@ -5536,7 +5547,10 @@ impl FnChecker<'_> {
                     return Some(if ms.contains(&name.name.as_str()) { 1 } else { 0 });
                 }
                 if let Some((k, _)) = c.range_receiver(ty) {
-                    let own = k.methods().contains(&name.name.as_str()) || matches!(name.name.as_str(), "rev" | "step_by" | "start" | "end");
+                    // (`step_by` outside a `for`'s sequence is `Iterator`'s,
+                    // milestone I-b, plan §28.7.4; at its top the loop's.)
+                    let adapter = name.name == "step_by" && c.range_adapters.0.contains(&span);
+                    let own = k.methods().contains(&name.name.as_str()) || matches!(name.name.as_str(), "rev" | "start" | "end") || adapter;
                     return Some(if own { 2 } else { 0 });
                 }
                 if *ty == Type::F64 || matches!(ty, Type::Ptr(t, _) if **t == Type::F64) {
@@ -5579,6 +5593,12 @@ impl FnChecker<'_> {
                     Ok(x) => return x,
                     Err(b) => b,
                 }
+            };
+            // `v.into_iter()` on a `[dyn]T` or `box []T` (milestone I-b,
+            // plan §28.7.4, ID39): after every trait.
+            let b = match self.into_iter_call(b, base.span, name, args, span) {
+                Ok(x) => return x,
+                Err(b) => b,
             };
             let f = self.field_access(b, base.span, name, callee.span, true);
             crate::ide::expr(callee.span, &f.ty);
@@ -5723,7 +5743,11 @@ impl FnChecker<'_> {
                         };
                         let seen = self.visible_method_names(Owner::Struct(*id), true, field.span);
                         let cands: Vec<&str> = if call { seen.iter().map(String::as_str).collect() } else { names.clone() };
-                        self.diags.push(Diag::error(field.span, msg).note(None, note).did_you_mean(&field.name, field.span, cands));
+                        let mut d = Diag::error(field.span, msg).note(None, note);
+                        if call && let Some(n) = self.iterator_method_note(&b.ty, &field.name, field.span) {
+                            d = d.note(None, n);
+                        }
+                        self.diags.push(d.did_you_mean(&field.name, field.span, cands));
                         err_expr(span)
                     }
                 }
@@ -5735,6 +5759,9 @@ impl FnChecker<'_> {
                 let methods = self.method_names(Owner::Enum(id), true);
                 if !methods.is_empty() {
                     d = d.note(None, format!("its methods are: {}", methods.join(", ")));
+                }
+                if let Some(n) = self.iterator_method_note(&b.ty, &field.name, field.span) {
+                    d = d.note(None, n);
                 }
                 let seen = self.visible_method_names(Owner::Enum(id), true, field.span);
                 self.diags.push(d.did_you_mean(&field.name, field.span, seen.iter().map(String::as_str)));
@@ -7374,6 +7401,11 @@ impl FnChecker<'_> {
                 if s.ty.is_raw() {
                     self.raw_needs_unsafe(seq.span, "loop over a raw slice");
                 }
+                // An iterator, a view of one, a box of one (milestone I-b,
+                // plan §28.7.2): where main can't iterate.
+                if s.ty.elem().is_none() && self.iterates(&s.ty) {
+                    return self.iterator_loop(label, pat, s, seq.span, body, span);
+                }
                 let elem = match s.ty.elem() {
                     Some(t) => t,
                     None => {
@@ -7393,7 +7425,27 @@ impl FnChecker<'_> {
                                 "cannot iterate over {} (use an array, slice, str or a range `a..b`)",
                                 self.show(&s.ty)
                             );
-                            self.error(seq.span, msg);
+                            // A struct or enum of the program's (milestone
+                            // I-b, plan §28.7.2): it could be an iterator.
+                            let target = match &s.ty {
+                                Type::Ptr(t, _) => (**t).clone(),
+                                t => t.clone(),
+                            };
+                            let own = matches!(target, Type::Struct(_) | Type::Enum(_) | Type::Tagged(_))
+                                && crate::types::range_of(&target, &self.g.defs()).is_none()
+                                && !crate::types::is_tuple(&target, &self.g.defs())
+                                && matches!(crate::types::head_of(&target, &self.g.defs()), Some(crate::types::Head::Struct(_) | crate::types::Head::Enum(_)))
+                                && !matches!(&target, Type::Tagged(id) if self.g.enums[*id].generic.is_some());
+                            if own && let Some(it) = self.g.traits.lang.iterator {
+                                let shown = self.show(&target).to_string();
+                                let d = match self.hidden_prelude_note(it, seq.span) {
+                                    Some(note) => Diag::error(seq.span, msg).help(format!("implement the prelude's `Iterator` for `{shown}` to loop over it")).note(None, note),
+                                    None => Diag::error(seq.span, msg).help(format!("implement `Iterator` for `{shown}` to loop over it: `impl Iterator for {shown} {{ type Item = ...; fn next(var self) -> Option<Self.Item> {{ ... }} }}`")),
+                                };
+                                self.diags.push(d);
+                            } else {
+                                self.error(seq.span, msg);
+                            }
                         }
                         Type::Error
                     }

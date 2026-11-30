@@ -1,0 +1,30 @@
+// A module where `Iterator` is the prelude's (its adapters work without
+// naming them; the program's own `iter.kl` hides klc's `iter` by name).
+pub struct Count { n: i64 }
+
+impl Iterator for Count {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.n >= 3 {
+            return None;
+        }
+        self.n += 1;
+        Some(self.n)
+    }
+}
+
+pub fn count() -> Count {
+    Count { n: 0 }
+}
+
+pub fn pairs() -> i64 {
+    var s = 0;
+    for (i, x) in count().enumerate().skip(1) {
+        s += i * x;
+    }
+    s
+}
+
+pub fn total() -> i64 {
+    count().sum()
+}

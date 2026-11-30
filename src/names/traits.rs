@@ -328,6 +328,7 @@ pub(super) fn trait_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDec
         trait_fn: Some(TraitFn::Decl(tid, idx)),
         recv: md.recv.map(|(r, _)| r),
         wheres: Vec::new(),
+        local_bounds: Vec::new(),
     });
 }
 
@@ -373,6 +374,7 @@ pub(super) fn impl_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDecl
         trait_fn: Some(TraitFn::Impl(idx, usize::MAX)),
         recv: md.recv.map(|(r, _)| r),
         wheres: Vec::new(),
+        local_bounds: Vec::new(),
     });
 }
 
@@ -740,7 +742,19 @@ pub(super) fn impl_heads(g: &mut Globals, module: &ast::Module, diags: &mut Diag
             _ => None,
         };
         if trait_mod != Some(here) && head_mod != Some(here) {
-            let mname = |m: usize| if m == 0 { "the program's file".to_string() } else { format!("module `{}`", g.mods.list[m].name) };
+            // (klc's prelude and libraries by what they are, milestone I-b.)
+            let mname = |m: usize| {
+                let n = &g.mods.list[m].name;
+                if m == 0 {
+                    "the program's file".to_string()
+                } else if n == crate::modules::PRELUDE {
+                    "klc's prelude".to_string()
+                } else if crate::modules::internal(n) {
+                    format!("klc's library `{}`", &n[1..])
+                } else {
+                    format!("module `{n}`")
+                }
+            };
             let mut d = Diag::error(impl_word(i.span), format!("`impl {tname} for {shown}` must be in the module of the trait or of the type"));
             d = match (trait_mod, head_mod) {
                 (None, None) => d.note(None, format!("`{tname}` is the prelude's and {shown} is built in: only klc implements the prelude's traits for built-in types")),
@@ -1260,6 +1274,10 @@ pub fn impl_rules(g: &Globals, diags: &mut Diags) {
             let mut e = Diag::error(*span, format!("`{base}` can't be `{tname}`: {why}")).note(None, format!("`#[derive({tname})]` checks that the type is `{tname}` already: Kl's `{tname}` is automatic"));
             if let (ops::Why::Drop(_), None) = (&w, culprit) {
                 e = e.note(None, "but a type with a `Drop` is `Clone` only by an `impl Clone` of its own, which makes a copy its `drop` can clean up").help(format!("remove the derive and write `impl Clone for {base}`"));
+            }
+            // (Milestone I-b, ID38.)
+            if *tid == TraitId::Copy && crate::types::iterator_part(ty, &da).is_some() {
+                e = e.note(None, "an `Iterator` isn't `Copy`: a copy would run on its own, and the original would start again from where the copy was made").help("remove the derive; `clone(it)` copies one where that is what you want");
             }
             diags.push(e);
         }
@@ -1900,10 +1918,15 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
                     preds.extend(md.wheres.iter());
                 }
                 let mut assumed = Vec::new();
+                // (The parameters it shares with its trait or `impl`: a
+                // bound on their projections is its own, milestone I-b.)
+                let shared = scope[..g.funcs[id].impl_generics].to_vec();
+                let mut local = Vec::new();
                 for w in preds {
-                    where_pred(g, w, &scope, self_ty.as_ref(), &mut assumed, diags);
+                    where_pred(g, w, &scope, self_ty.as_ref(), &mut assumed, Some((&shared, &mut local)), diags);
                 }
                 g.funcs[id].wheres = assumed;
+                g.funcs[id].local_bounds = local;
             }
             Item::Impl(i) => {
                 let Some(&idx) = g.impl_ids.get(&i.id) else { continue };
@@ -1911,7 +1934,7 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
                 let self_ty = g.traits.impls[idx].ty.clone();
                 let mut assumed = Vec::new();
                 for w in &i.wheres {
-                    where_pred(g, w, &scope, Some(&self_ty), &mut assumed, diags);
+                    where_pred(g, w, &scope, Some(&self_ty), &mut assumed, None, diags);
                 }
                 g.traits.impls[idx].wheres = assumed;
             }
@@ -1933,7 +1956,14 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
 /// A `where` predicate (milestone I, plan §28.2): on a type parameter (or
 /// a projection), its bounds; on another type holding a parameter of the
 /// item, an assumption (`assumed`); on a type holding none, an error.
-fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: Option<&Type>, assumed: &mut Vec<(Type, TraitInst)>, diags: &mut Diags) {
+///
+/// `shared`: a function's parameters that its trait or `impl` shares with
+/// the other functions (`Self` of a trait's method, an `impl`'s), and the
+/// list of the bounds its `where` puts on their projections, which hold in
+/// its body alone (milestone I-b: `where Self.Item: Ord` on `max` doesn't
+/// make `next` need `Ord`).
+#[allow(clippy::type_complexity)]
+fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: Option<&Type>, assumed: &mut Vec<(Type, TraitInst)>, shared: Option<(&[ParamId], &mut Vec<(ParamId, TraitInst)>)>, diags: &mut Diags) {
     let sc = Scope { params: scope, self_ty, behind_ptr: false };
     let ty = g.resolve_in(&w.ty, sc, diags);
     if ty.contains_error() {
@@ -1956,6 +1986,16 @@ fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: O
     }
     let d = g.defs();
     match &ty {
+        Type::Param(p)
+            if let Some((sh, local)) = shared
+                && let ParamOf::Projection(root) = g.params[*p].of
+                && sh.contains(&root) =>
+        {
+            for i in insts {
+                assumed.push((ty.clone(), i.clone()));
+                local.push((*p, i));
+            }
+        }
         Type::Param(p) => {
             let p = *p;
             for i in &insts {
@@ -2076,7 +2116,19 @@ fn impl_args(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
             }
         }
         if trait_mod != Some(here) && head_mod != Some(here) && arg_mod.is_none() {
-            let mname = |m: usize| if m == 0 { "the program's file".to_string() } else { format!("module `{}`", g.mods.list[m].name) };
+            // (klc's prelude and libraries by what they are, milestone I-b.)
+            let mname = |m: usize| {
+                let n = &g.mods.list[m].name;
+                if m == 0 {
+                    "the program's file".to_string()
+                } else if n == crate::modules::PRELUDE {
+                    "klc's prelude".to_string()
+                } else if crate::modules::internal(n) {
+                    format!("klc's library `{}`", &n[1..])
+                } else {
+                    format!("module `{n}`")
+                }
+            };
             let mut d = Diag::error(word, format!("`{header}` must be in the module of the trait, of the type, or of a type among the trait's arguments"));
             d = match (trait_mod, head_mod) {
                 (None, None) => d.note(None, format!("`{tname}` is klc's and {shown} is built in")),
@@ -2298,5 +2350,43 @@ pub fn lang_traits(g: &Globals) -> crate::types::LangTraits {
     l.try_from = t(&format!("{p}.TryFrom"));
     l.try_into = t(&format!("{p}.TryInto"));
     l.try_from_int_error = g.struct_ids.get("$num.TryFromIntError").copied();
+    l.iterator = t(&format!("{p}.Iterator"));
+    l.sum = t("$iter.Sum");
+    l.product = t("$iter.Product");
+    l.sum_of = g.func_ids.get("$iter.sum_of").copied();
+    l.product_of = g.func_ids.get("$iter.product_of").copied();
+    l.into_iter = g.struct_ids.get("$iter.IntoIter").copied();
+    l.box_iter = g.struct_ids.get("$iter.BoxIter").copied();
     l
+}
+
+impl Globals {
+    /// Function `id`'s bounds on shared projections (`local_bounds`,
+    /// milestone I-b), put on their parameters for its body's check; the
+    /// parameters as they were, for `pop_local_bounds`.
+    pub fn push_local_bounds(&mut self, id: usize) -> Vec<(ParamId, crate::types::ParamDef)> {
+        let mut saved: Vec<(ParamId, crate::types::ParamDef)> = Vec::new();
+        for (p, i) in self.funcs[id].local_bounds.clone() {
+            if !saved.iter().any(|(q, _)| *q == p) {
+                saved.push((p, self.params[p].clone()));
+            }
+            let mut all = self.params[p].insts.clone();
+            all.push(i);
+            let (closed, _) = self.close_insts(&all, &Type::Param(p));
+            let mut bounds = self.params[p].bounds.clone();
+            for x in &closed {
+                bounds = bounds.with_supers(x.trait_, &self.traits);
+            }
+            self.params[p].bounds = bounds;
+            self.params[p].insts = closed;
+        }
+        saved
+    }
+
+    /// The parameters as `push_local_bounds` found them.
+    pub fn pop_local_bounds(&mut self, saved: Vec<(ParamId, crate::types::ParamDef)>) {
+        for (p, d) in saved.into_iter().rev() {
+            self.params[p] = d;
+        }
+    }
 }

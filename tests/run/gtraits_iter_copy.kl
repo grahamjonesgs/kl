@@ -1,0 +1,51 @@
+// Milestone I-b (plan §28.7.1, ID38): ranges stay `Copy` (a range used
+// twice, as on main); an iterator is copied only by `clone`, which runs on
+// its own; a writable view of one is looped over in place, and a range
+// through a view too. The output is Rust's for the same program.
+
+struct Count { n: i64 }
+
+impl Iterator for Count {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.n >= 5 {
+            return None;
+        }
+        self.n += 1;
+        Some(self.n)
+    }
+}
+
+fn main() {
+    let r = 0..3;
+    for i in r {
+        print(i);
+    }
+    for i in r {
+        print(i);
+    }
+    let s: i64 = r.sum();
+    print(" ", r, " ", s, "\n");
+    var c = Count { n: 0 };
+    var d = clone(c);
+    print(c.next(), c.next(), " ", d.next(), "\n");
+    for x in &c {
+        print(x);
+        if x == 3 {
+            break;
+        }
+    }
+    print(" ", c.next(), " ", d.count(), "\n");
+    var q = 0..10;
+    for x in &q {
+        if x == 4 {
+            break;
+        }
+    }
+    print(q, " ", q.next(), "\n");
+}
+
+// out: 012012 0..3 3
+// out: Some(1)Some(2) Some(1)
+// out: 3 Some(4) 4
+// out: 5..10 Some(5)

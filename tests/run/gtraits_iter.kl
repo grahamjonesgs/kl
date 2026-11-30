@@ -1,0 +1,286 @@
+// Milestone I-b (plan §28.7): iteration. User iterators, every adapter and
+// consumer, ranges as iterators (a `u8` range to 255, `i8.MIN..=i8.MAX`),
+// `for x in &it` and then the rest, a box of an iterator, owning items with
+// `break`, `return` and `?` out of the body (run with --leak-check), items
+// with a `Drop` and their order, generic code over iterators,
+// `into_iter()` on `[dyn]String` and `box []i64`, `peekable`. The output is
+// Rust's for the same program (its twin, checked with rustc).
+use num;
+
+/// The Fibonacci numbers below `limit`.
+struct Fib { a: u64, b: u64, limit: u64 }
+
+impl Iterator for Fib {
+    type Item = u64;
+    fn next(var self) -> Option<u64> {
+        if self.a >= self.limit {
+            return None;
+        }
+        let v = self.a;
+        self.a = self.b;
+        self.b += v;
+        Some(v)
+    }
+}
+
+fn fib(limit: u64) -> Fib {
+    Fib { a: 0, b: 1, limit: limit }
+}
+
+/// Words, made one by one (owning items).
+struct Words { n: i64, max: i64 }
+
+impl Iterator for Words {
+    type Item = String;
+    fn next(var self) -> Option<String> {
+        if self.n >= self.max {
+            return None;
+        }
+        self.n += 1;
+        Some(format("w", self.n))
+    }
+}
+
+fn words(max: i64) -> Words {
+    Words { n: 0, max: max }
+}
+
+/// An item with a `Drop`, which says when it runs.
+struct Loud { id: i64, live: bool }
+
+impl Drop for Loud {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+struct Louds { n: i64 }
+
+impl Iterator for Louds {
+    type Item = Loud;
+    fn next(var self) -> Option<Loud> {
+        if self.n >= 3 {
+            return None;
+        }
+        self.n += 1;
+        Some(Loud { id: self.n, live: true })
+    }
+}
+
+/// The largest item, generically.
+fn largest<I>(it: I) -> Option<I.Item>
+where
+    I: Iterator,
+    I.Item: Ord,
+{
+    it.max()
+}
+
+/// The sum of `u64`s, with a `for` over a generic iterator.
+fn total<I: Iterator<Item = u64>>(it: I) -> u64 {
+    var s: u64 = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+/// How many items, through a view: the iterator is advanced in place.
+fn drain_some(it: *Fib, n: i64) -> u64 {
+    var s: u64 = 0;
+    var k = 0;
+    for x in it {
+        s += x;
+        k += 1;
+        if k == n {
+            break;
+        }
+    }
+    s
+}
+
+/// The first word longer than `len`, returned from inside the loop.
+fn first_long(len: i64) -> Option<String> {
+    for w in words(20) {
+        if w.len > len {
+            return Some(w);
+        }
+    }
+    None
+}
+
+/// How many words there are before one whose length times 100 doesn't
+/// fit in a `u8` (`?` out of the loop's body).
+fn short_words(max: i64) -> Result<i64, num.TryFromIntError> {
+    var n = 0;
+    for w in words(max) {
+        let b = u8.try_from(w.len * 100)?;
+        n += b as i64 / 200;
+    }
+    Ok(n)
+}
+
+fn main() {
+    // A user iterator in `for`, and its consumers.
+    for f in fib(30) {
+        print(f, " ");
+    }
+    print("\n");
+    let t: u64 = fib(100).sum();
+    let p: u64 = fib(14).skip(1).product();
+    print(fib(100).count(), " ", t, " ", p, " ", fib(100).last(), " ", fib(0).last(), "\n");
+    var f = fib(100);
+    print(f.nth(3), " ", f.nth(0), " ", f.nth(-1), " ", f.nth(50), " ", f.next(), "\n");
+    print(fib(100).max(), " ", fib(100).min(), " ", largest(fib(9)), " ", largest(0..0), "\n");
+    print(total(fib(50)), " ", total(fib(50).take(3)), "\n");
+    // Adapters.
+    for (i, x) in fib(100).enumerate().skip(9) {
+        print(i, ":", x, " ");
+    }
+    print("\n");
+    for (a, b) in (0..4).zip(fib(100).skip(5)) {
+        print(a, "-", b, " ");
+    }
+    print("\n");
+    for x in fib(10).chain(fib(4)) {
+        print(x, " ");
+    }
+    print("\n");
+    for x in fib(1000).step_by(3) {
+        print(x, " ");
+    }
+    print("\n");
+    for x in fib(1000).take(0).chain(fib(1000).take(-2)).chain(fib(1000).skip(-1).take(2)) {
+        print(x, " ");
+    }
+    print("\n");
+    var pk = fib(100).skip(3).peekable();
+    print(pk.peek(), " ", pk.peek(), " ", pk.next(), " ", pk.next(), " ", pk.peek(), "\n");
+    var n = 0;
+    while let Some(x) = pk.next() {
+        n += 1;
+        if x > 40 {
+            break;
+        }
+    }
+    print(n, " ", pk.peek(), " ", pk.count(), "\n");
+    // Ranges as iterators.
+    let s: i64 = (1..=10).sum();
+    let q: i64 = (1..=10).product();
+    print(s, " ", q, " ", (0..10).max(), " ", (5..3).min(), " ", (0..10).count(), "\n");
+    print((0..=255).count(), "\n");
+    let lo: u8 = 0;
+    var all: i64 = 0;
+    for x in (lo..=255).step_by(1) {
+        let b: u8 = x;
+        all += b as i64;
+    }
+    var small: i64 = 0;
+    var k = 0;
+    for x in (i8.MIN..=i8.MAX).zip(0..1000) {
+        small += x.0 as i64;
+        k += 1;
+    }
+    print(all, " ", small, " ", k, "\n");
+    var r = 0..10;
+    print(r.next(), " ", r.nth(2), " ", r, "\n");
+    var ri = 3..=5;
+    print(ri.next(), ri.next(), ri.next(), ri.next(), " ", ri.is_empty(), "\n");
+    let hi: u8 = 254;
+    var top = hi..=255;
+    let lo2: u8 = 100;
+    let tops: u8 = (lo2..=101).sum();
+    print(top.next(), top.next(), top.next(), " ", tops, "\n");
+    // A view: the rest is still there after a `break`.
+    var g = fib(1000);
+    print(drain_some(&g, 5), " ", g.next(), "\n");
+    for x in &g {
+        if x > 100 {
+            break;
+        }
+    }
+    print(g.next(), "\n");
+    // A box of an iterator.
+    var b = alloc(Fib);
+    *b = fib(20);
+    for x in b {
+        print(x, " ");
+    }
+    print("\n");
+    // Owning items: each dropped at its pass's end, the rest with the
+    // iterator.
+    for w in words(5) {
+        if w == "w3" {
+            break;
+        }
+        print(w, " ");
+    }
+    print("\n", first_long(2), " ", short_words(9), " ", short_words(12).is_err(), "\n");
+    var joined = format("");
+    for (i, w) in words(4).enumerate() {
+        append(&joined, i, w);
+    }
+    print(joined, " ", words(7).last(), " ", words(3).count(), "\n");
+    // `Drop` items: each dropped after its pass; on a `break`, the one
+    // in hand, and the iterator holds none.
+    for x in (Louds { n: 0 }) {
+        print("got ", x.id, "\n");
+        if x.id == 2 {
+            break;
+        }
+    }
+    let c = Louds { n: 0 }.count();
+    print("count ", c, "\n");
+    // Consuming `[dyn]` arrays and boxes.
+    var v: [dyn]String = [];
+    append(&v, format("a"), format("bb"), format("ccc"), format("dddd"));
+    for (i, s) in v.into_iter().enumerate() {
+        if i == 2 {
+            break;
+        }
+        print(s, " ");
+    }
+    var nums: [dyn]i64 = [];
+    append(&nums, 4, 5, 6);
+    var bx = alloc([]i64, 4);
+    bx[0] = 7;
+    bx[3] = 9;
+    let both: i64 = nums.into_iter().chain(bx.into_iter()).sum();
+    print(both, "\n");
+}
+
+// flags: --leak-check
+// out: 0 1 1 2 3 5 8 13 21 
+// out: 12 232 3120 Some(89) None
+// out: Some(2) Some(3) None None None
+// out: Some(89) Some(0) Some(8) None
+// out: 88 2
+// out: 9:34 10:55 11:89 
+// out: 0-5 1-8 2-13 3-21 
+// out: 0 1 1 2 3 5 8 0 1 1 2 3 
+// out: 0 2 8 34 144 610 
+// out: 0 1 
+// out: Some(2) Some(2) Some(2) Some(3) Some(5)
+// out: 6 Some(89) 1
+// out: 55 3628800 Some(9) None 10
+// out: 256
+// out: 32640 -128 256
+// out: Some(0) Some(3) 4..10
+// out: Some(3)Some(4)Some(5)None true
+// out: Some(254)Some(255)None 201
+// out: 7 Some(5)
+// out: Some(233)
+// out: 0 1 1 2 3 5 8 13 
+// out: w1 w2 
+// out: Some("w10") Ok(9) true
+// out: 0w11w22w33w4 Some("w7") 3
+// out: got 1
+// out: drop 1
+// out: got 2
+// out: drop 2
+// out: drop 1
+// out: drop 2
+// out: drop 3
+// out: count 3
+// out: a bb 31
+// stderr: leak check: 0 allocations outstanding

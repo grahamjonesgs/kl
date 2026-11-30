@@ -1969,6 +1969,26 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
     if start > 0 && b[start - 1] == b'.' {
         return complete_member(a, uri, start - 1, off, target);
     }
+    // Inside `Trait<` (a bound, an `impl`'s header: milestone I-b, plan
+    // §28.10): its associated types' bindings first, `Item = `.
+    if let Some(tname) = open_trait_args(&text[..start])
+        && let Some((_, t)) = traits::traits_seen(a, start as u32, true).into_iter().find(|(n, _)| *n == tname)
+        && let Some(td) = a.index.traits.defs.get(t.0)
+        && !td.assoc.is_empty()
+    {
+        let mut out: Vec<Json> = td.assoc.iter().map(|at| {
+            let mut it = item(&format!("{} = ", at.name), kind::CI_PROPERTY, format!("associated type of trait `{tname}`"), "");
+            if let Json::Obj(o) = &mut it {
+                o.push(("insertText".into(), Json::Str(format!("{} = ", at.name))));
+            }
+            it
+        }).collect();
+        if td.params.is_empty() {
+            return out;
+        }
+        out.extend(complete_types(a, start));
+        return out;
+    }
     // After `T:` or `+` in a declaration's type parameters (milestone U):
     // the bounds.
     let toks = sig::tokens(&text[..start]);
@@ -2639,4 +2659,44 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
         });
     }
     ty.map_or_else(Vec::new, |t| members(a, &t, dot as u32))
+}
+
+/// The trait whose argument list `before` (the text up to the cursor)
+/// is inside, as written (`Iterator`, `ops.Add`): the name before the last
+/// `<` not closed, on the same line (milestone I-b).
+fn open_trait_args(before: &str) -> Option<String> {
+    let line = &before[before.rfind('\n').map_or(0, |i| i + 1)..];
+    let b = line.as_bytes();
+    let mut depth = 0i32;
+    let mut i = b.len();
+    while i > 0 {
+        i -= 1;
+        match b[i] {
+            b'>' if i > 0 && b[i - 1] == b'-' => {}
+            b'>' => depth += 1,
+            b'<' if depth == 0 => {
+                let mut j = i;
+                while j > 0 && (is_ident(b[j - 1]) || b[j - 1] == b'.') {
+                    j -= 1;
+                }
+                let name = &line[j..i];
+                return (!name.is_empty() && name.as_bytes()[0].is_ascii_uppercase() || name.contains('.')).then(|| name.to_string());
+            }
+            b'<' => depth -= 1,
+            b'(' | b')' | b'{' | b'}' | b';' => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The types completion offers where a type is written: klc's and the
+/// program's (a trait's positional arguments, milestone I-b).
+fn complete_types(a: &Analysis, start: usize) -> Vec<Json> {
+    let _ = start;
+    let mut out: Vec<Json> = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "Option", "Result"].iter().map(|n| item(n, kind::CI_STRUCT, "type".into(), "")).collect();
+    for st in a.index.structs.iter().filter(|st| !st.tuple && st.generic.is_none() && st.inst.is_none() && !st.name.contains('$')) {
+        out.push(item(&st.name, kind::CI_STRUCT, "struct".into(), ""));
+    }
+    out
 }

@@ -553,7 +553,7 @@ fn traits_review_d_prelude_traits() {
         }
     }
     let methods = prelude.lines().filter(|l| l.starts_with("    fn ")).count();
-    let shown: usize = ["Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "From", "Into", "TryFrom", "TryInto"].iter().map(|t| crate::doc_builtins::prelude_trait(t).unwrap().1.len()).sum();
+    let shown: usize = ["Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "From", "Into", "TryFrom", "TryInto", "Iterator"].iter().map(|t| crate::doc_builtins::prelude_trait(t).unwrap().1.len()).sum();
     assert_eq!(methods, shown);
     // The search finds a method.
     let idx = &site.iter().find(|(n, _)| n == "builtins.html").unwrap().1;

@@ -500,7 +500,10 @@ impl FnChecker<'_> {
     pub(super) fn settle(&mut self, gens: &[ParamId], map: TArgs, what: &str, span: Span) -> Option<Vec<Type>> {
         let missing: Vec<&str> = gens.iter().zip(&map).filter(|(_, a)| a.is_none()).map(|(p, _)| self.g.params[*p].name.as_str()).collect();
         if !missing.is_empty() {
-            let all: Vec<&str> = gens.iter().map(|p| self.g.params[*p].name.as_str()).collect();
+            // (A trait method's own parameters only: its receiver gives the
+            // others, milestone I-b.)
+            let own = self.method_own.unwrap_or(0).min(gens.len());
+            let all: Vec<&str> = gens[own..].iter().map(|p| self.g.params[*p].name.as_str()).collect();
             let ts = vec!["TYPE"; all.len()].join(", ");
             let list = missing.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
             self.diags.push(
@@ -665,6 +668,10 @@ impl FnChecker<'_> {
                 }
             }
             d = d.note(Some(self.g.params[p].decl), "the bound is here");
+            // (Where the prelude's `Iterator` is hidden, milestone I-b.)
+            if let Some(n) = self.hidden_prelude_note(inst.trait_, span) {
+                d = d.note(None, n);
+            }
             d = match &w {
                 Why::Bound(q, qb) => {
                     let (help, fix) = self.bound_fix(*q, *qb);
@@ -718,6 +725,9 @@ impl FnChecker<'_> {
                 _ => Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs of `{pn}`", self.g.trait_name(b))),
             };
             d = d.note(Some(self.g.params[p].decl), "the bound is here");
+            if let Some(n) = self.hidden_prelude_note(b, span) {
+                d = d.note(None, n);
+            }
             d = match &w {
                 Why::Bound(q, qb) => {
                     let (help, fix) = self.bound_fix(*q, *qb);
@@ -1024,6 +1034,16 @@ impl FnChecker<'_> {
                     let Some(ts) = self.type_args(tys, &own, &what, cspan) else { return check_rest(self) };
                     return self.method_call(b, base.span, fid, name, args, Some(ts), expected, span);
                 }
+                // A trait's method with parameters of its own (`it.sum.<u64>()`,
+                // milestone I-b).
+                let ts: Vec<Type> = tys.iter().map(|x| self.resolve_type(x)).collect();
+                if ts.iter().any(Type::contains_error) {
+                    return check_rest(self);
+                }
+                let b = match self.trait_method_call(b, base.span, name, args, Some(ts), expected, span) {
+                    Ok(x) => return x,
+                    Err(b) => b,
+                };
                 self.diags.push(Diag::error(cspan, format!("`{}` isn't a method of {}, so it takes no type arguments", name.name, self.show(&b.ty))));
                 check_rest(self)
             }

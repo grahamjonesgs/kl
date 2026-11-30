@@ -1,0 +1,15 @@
+// Milestone I-b (plan §28.7.4): the ranges' `Iterator` is klc's, built in;
+// a program can't give a range another (the orphan rule), and the message
+// names klc's prelude, not its internal module.
+impl<T> Iterator for Range<T> {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        None
+    }
+}
+
+fn main() {}
+
+// error: `impl Iterator for Range<T>` must be in the module of the trait or of the type
+// error: `Iterator` is declared in klc's prelude, and Range<T> is built in
+// no-error: $prelude

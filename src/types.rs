@@ -263,6 +263,9 @@ pub fn owns(t: &Type, d: &Defs) -> bool {
         // A type with a `Drop` (milestone W, plan §25.6) is move-only, as
         // Rust's: it is never `Copy`, so its `Drop` can't run twice.
         Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if has_drop(t, d) => true,
+        // So does an iterator (milestone I-b, plan §28.7.1, ID38): a copy
+        // would run on its own. (It owns no memory for it.)
+        Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if is_iterator(t, d) => true,
         // (Each struct and enum once, `memo_layout`: nested instances.)
         Type::Struct(id) => memo_layout(3, *id, || (d.structs[*id].fields.iter().any(|(_, f)| owns(f, d)) as u128, 0)).0 == 1,
         Type::Tagged(id) => memo_layout(4, *id, || (d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns(f, d))) as u128, 0)).0 == 1,
@@ -385,6 +388,42 @@ pub fn trait_method_of(f: usize, d: &Defs) -> Option<(TraitId, usize)> {
     d.traits.defs.iter().enumerate().find_map(|(t, td)| td.methods.iter().position(|m| m.func == f).map(|mi| (TraitId(t), mi)))
 }
 
+/// Does the struct or enum `t` have an `impl Iterator` (milestone I-b,
+/// ID38): a written one, or lib/iter.kl's for an adapter (for every
+/// argument: `iter.Take<I>` moves whatever `I` is)? Ranges don't: their
+/// `Iterator` is built in, and they stay `Copy`.
+pub fn is_iterator(t: &Type, d: &Defs) -> bool {
+    let Some(it) = d.traits.lang.iterator else { return false };
+    !d.traits.impls.is_empty() && matches!(t, Type::Struct(_) | Type::Enum(_) | Type::Tagged(_)) && head_of(t, d).is_some_and(|h| matches!(h, Head::Struct(_) | Head::Enum(_)) && (d.traits.table.contains_key(&(it, h)) || d.traits.multi.contains_key(&(it, h))))
+}
+
+/// The first part of a value of type `t` held by value (itself, a field,
+/// an array's element, a variant's value) that is an iterator (milestone
+/// I-b), for the messages.
+pub fn iterator_part(t: &Type, d: &Defs) -> Option<Type> {
+    if d.traits.lang.iterator.is_none() {
+        return None;
+    }
+    match t {
+        Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if is_iterator(t, d) => Some(t.clone()),
+        Type::Array(e, _) => iterator_part(e, d),
+        Type::Struct(id) => d.structs[*id].fields.iter().find_map(|(_, f)| iterator_part(f, d)),
+        Type::Tagged(id) => d.enums[*id].variants.iter().find_map(|v| v.fields.iter().find_map(|f| iterator_part(f, d))),
+        _ => None,
+    }
+}
+
+/// Why a value of type `t`, which moves only because it is or holds an
+/// iterator, can't be copied (milestone I-b): "is an `Iterator`" or "holds
+/// a `Fib`, which is an `Iterator`".
+pub fn moves_for_iterator(t: &Type, d: &Defs) -> Option<String> {
+    let p = iterator_part(t, d)?;
+    if p == *t {
+        return Some("is an `Iterator`".into());
+    }
+    Some(format!("holds {}, which is an `Iterator`", crate::names::a_code(&type_name(&p, *d, Form::Shown))))
+}
+
 /// Does the struct or enum `t` have a user `Drop` (milestone W)?
 pub fn has_drop(t: &Type, d: &Defs) -> bool {
     !d.traits.impls.is_empty() && d.traits.impl_for(TraitId::Drop, t, d).is_some()
@@ -429,7 +468,7 @@ pub fn moves_for_drop(t: &Type, d: &Defs) -> Option<String> {
     if owns_heap(t, d) {
         return None;
     }
-    let p = drop_part(t, d)?;
+    let Some(p) = drop_part(t, d) else { return moves_for_iterator(t, d) };
     if p == *t {
         return Some("has a `Drop`".into());
     }
@@ -1397,6 +1436,19 @@ pub struct LangTraits {
     pub try_into: Option<TraitId>,
     /// `num.TryFromIntError`.
     pub try_from_int_error: Option<StructId>,
+    /// The prelude's `Iterator`, lib/iter.kl's `Sum` and `Product`
+    /// (milestone I-b).
+    pub iterator: Option<TraitId>,
+    pub sum: Option<TraitId>,
+    pub product: Option<TraitId>,
+    /// lib/iter.kl's `sum_of` and `product_of`, the loops of the number
+    /// types' built-in `Sum` and `Product` (plan §28.7.1).
+    pub sum_of: Option<usize>,
+    pub product_of: Option<usize>,
+    /// lib/iter.kl's `IntoIter` and `BoxIter` (templates), which
+    /// `into_iter()` on a `[dyn]T` and a `box []T` makes (plan §28.7.4).
+    pub into_iter: Option<StructId>,
+    pub box_iter: Option<StructId>,
 }
 
 impl LangTraits {
@@ -1405,7 +1457,9 @@ impl LangTraits {
     /// whose calls handlers follow per instance)?
     pub fn is_lang(&self, t: TraitId) -> bool {
         let one = |x: &Option<TraitId>| *x == Some(t);
-        self.binary.iter().any(one) || self.assign.iter().any(one) || [&self.neg, &self.not, &self.index, &self.index_mut, &self.from, &self.into, &self.try_from, &self.try_into].into_iter().any(one)
+        self.binary.iter().any(one)
+            || self.assign.iter().any(one)
+            || [&self.neg, &self.not, &self.index, &self.index_mut, &self.from, &self.into, &self.try_from, &self.try_into, &self.iterator, &self.sum, &self.product].into_iter().any(one)
     }
 
     /// Is `t` one of the conversion traits?
@@ -2233,7 +2287,7 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
                 out.push_str(if s.fields.len() == 1 { ",)" } else { ")" });
             }
             Some(s) => match &s.inst {
-                Some((tm, args)) => write_inst(out, &d.structs[*tm].name, args, d, form),
+                Some((tm, args)) => write_inst(out, lib_name(&d.structs[*tm].name), args, d, form),
                 None => out.push_str(lib_name(&s.name)),
             },
             None => match d.structs.reserved.borrow().get(id) {
@@ -2264,7 +2318,7 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
 /// modules are written (`num.X`). (W's `$cmp` keeps its spelling: the
 /// symbols of programs before I don't change.)
 fn lib_name(n: &str) -> &str {
-    n.strip_prefix('$').filter(|r| r.starts_with("num.") || r.starts_with("ops.")).unwrap_or(n)
+    n.strip_prefix('$').filter(|r| r.starts_with("num.") || r.starts_with("ops.") || r.starts_with("iter.")).unwrap_or(n)
 }
 
 /// `Name<A, B>` (`Name<A,B>` in a symbol).
