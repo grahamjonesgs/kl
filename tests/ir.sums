@@ -511,6 +511,9 @@ c2d0bb9d6f7db9b0 klausscpu-linux tests/run/gtraits_drop_unreached_cycle.kl
 14778d701e5179cc x86_64-linux tests/run/gtraits_every/main.kl
 cb40c16647408c7e klausscpu-linux tests/run/gtraits_every/main.kl
 628f086f3b8d1473 klausscpu-none tests/run/gtraits_every/main.kl
+28c1fea3a64f511f x86_64-linux tests/run/gtraits_impl_bound_self_proj.kl
+f131113dafea4335 klausscpu-linux tests/run/gtraits_impl_bound_self_proj.kl
+2ce05216fc99e92f klausscpu-none tests/run/gtraits_impl_bound_self_proj.kl
 c937baa644e27144 x86_64-linux tests/run/gtraits_index_append.kl
 b4921ae95fcea386 klausscpu-linux tests/run/gtraits_index_append.kl
 64d756120e71c296 klausscpu-none tests/run/gtraits_index_append.kl
@@ -544,6 +547,9 @@ e0a5e54f3b038811 klausscpu-none tests/run/gtraits_iter_symbols/main.kl
 e2d287ede5a454ce x86_64-linux tests/run/gtraits_iter_symbols_own/main.kl
 95f1f54e60c60ff4 klausscpu-linux tests/run/gtraits_iter_symbols_own/main.kl
 c5226c25da4ae7f4 klausscpu-none tests/run/gtraits_iter_symbols_own/main.kl
+bbfde0ff3ff00494 x86_64-linux tests/run/gtraits_iter_types/main.kl
+6a50a831e055285e klausscpu-linux tests/run/gtraits_iter_types/main.kl
+a11bed8d68de48ee klausscpu-none tests/run/gtraits_iter_types/main.kl
 bf2c3845a9b2bd4e x86_64-linux tests/run/gtraits_many.kl
 0092473705998a44 klausscpu-linux tests/run/gtraits_many.kl
 7fa91745d831a37c klausscpu-none tests/run/gtraits_many.kl
@@ -553,6 +559,9 @@ b3472fa0d8b5231a klausscpu-linux tests/run/gtraits_many_instances.kl
 3a7768d5e03db16b x86_64-linux tests/run/gtraits_modules/main.kl
 ba173a5c251814f9 klausscpu-linux tests/run/gtraits_modules/main.kl
 e1eb63f656af590b klausscpu-none tests/run/gtraits_modules/main.kl
+cdb087899aeb8e2f x86_64-linux tests/run/gtraits_num_types/main.kl
+f782e3248e44750d klausscpu-linux tests/run/gtraits_num_types/main.kl
+05edcea28e510d8f klausscpu-none tests/run/gtraits_num_types/main.kl
 329297349eaab85a x86_64-linux tests/run/gtraits_ops.kl
 6df0d35d92b382dc klausscpu-linux tests/run/gtraits_ops.kl
 62d1639e2dd044e8 klausscpu-none tests/run/gtraits_ops.kl
