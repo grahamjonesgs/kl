@@ -1,0 +1,61 @@
+// Rule 2(d) (milestone J, plan §30.5.5, the core review's M3): a closure
+// holding a call-only `f` by move may be called, `Fn`, `FnMut` or `FnOnce`,
+// and the parameter stays call-only, so callers give view closures. The
+// Rust twins print the same.
+
+fn apply<F: Fn(i64) -> i64>(f: F) -> i64 {
+    let h = move |k: i64| f(k) + 1;
+    h(1)
+}
+fn applym<F: FnMut(i64)>(f: F) {
+    var f = f;
+    var h = move |k: i64| f(k);
+    h(1);
+}
+fn applyo<F: FnOnce(i64) -> i64>(f: F) -> i64 {
+    let h = move |k: i64| f(k) + 1;
+    h(1)
+}
+fn main() {
+    main2();
+    var n = 2;
+    print(apply(|x| x + n), "\n");
+    applym(|x| n += x);
+    print(applyo(|x| x + n), "\n");
+}
+
+fn each<F: FnMut(i64)>(n: i64, f: F) { var f = f; for i in 0..n { f(i); } }
+fn visit<F: FnMut(i64)>(depth: i64, f: *F) {
+    f(depth);
+    if depth > 0 { visit(depth - 1, f); }
+}
+fn walk<F: FnMut(i64)>(d: i64, f: F) {
+    var f = f;
+    visit(d, &f);
+    each(2, |i| f(i + 100));
+    let g = |k: i64| f(k + 1000);
+    each(2, g);
+    var h = move |k: i64| f(k + 10000);
+    h(1);
+}
+fn count_if<F: Fn(i64) -> bool>(n: i64, f: F) -> i64 {
+    var c = 0;
+    each(n, |i| if f(i) { c += 1; });
+    let pf = &f;
+    each(n, |i| if pf(i) { c += 1; });
+    c
+}
+fn main2() {
+    var seen: [dyn]i64 = [];
+    walk(3, |x| append(&seen, x));
+    print(seen, "\n");
+    let lim = 3;
+    var big = 2;
+    print(count_if(6, |i| i > lim && i > big), "\n");
+    big = 0;
+}
+
+// out: [3, 2, 1, 0, 100, 101, 1000, 1001, 10001]
+// out: 4
+// out: 4
+// out: 5

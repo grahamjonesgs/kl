@@ -123,6 +123,15 @@ impl Ctx<'_> {
         if *t == f || matches!(t, Type::Ptr(x, View::Mut | View::Const) if **x == f) {
             return M::Val;
         }
+        // A view of a closure holding `f` by value (rule 2(d): it is called,
+        // and an `Fn`/`FnMut` call takes `&h`; the core review's M3) is as
+        // `*F` is.
+        if let Type::Ptr(x, View::Mut | View::Const) = t
+            && self.closure_parts(x).is_some()
+            && self.class_f(x) == M::Val
+        {
+            return M::Val;
+        }
         if let Some((fields, ps, r)) = self.closure_parts(t) {
             if ps.iter().chain(std::iter::once(&r)).any(|x| self.mentions(x)) {
                 return M::Bad;

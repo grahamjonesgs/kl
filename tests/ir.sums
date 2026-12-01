@@ -207,6 +207,9 @@ fbb609de9110d829 x86_64-linux tests/run/closures_every.kl
 f8c034b9b5af01c3 x86_64-linux tests/run/closures_forward.kl
 c6fccab60e9397dd klausscpu-linux tests/run/closures_forward.kl
 4ec9970dad1f1553 klausscpu-none tests/run/closures_forward.kl
+d23bfbb5f6324f93 x86_64-linux tests/run/closures_forward_capture.kl
+316b2a8ebf3f7581 klausscpu-linux tests/run/closures_forward_capture.kl
+f094cc5415751e4b klausscpu-none tests/run/closures_forward_capture.kl
 f4201a24da183c96 x86_64-linux tests/run/closures_generic.kl
 422cbdba7bad573c klausscpu-linux tests/run/closures_generic.kl
 567a5c38af8f0294 klausscpu-none tests/run/closures_generic.kl
