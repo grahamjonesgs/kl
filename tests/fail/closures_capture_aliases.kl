@@ -1,0 +1,144 @@
+// Every aliasing form a view closure's captures can take (two copies of
+// one writable view; a slice made through it; a tuple holding it; a
+// copied closure holding it; a `str` of a String beside a view of the
+// String; `self` beside a copy of it; a nested closure), each against
+// each conflicting use in the body: refused where the closure is made,
+// as a call given the same two views is (milestone J, the second
+// verification's BLOCKER 1; rustc E0502, E0499, E0501, E0500).
+
+fn each0<F: FnMut()>(f: F) {
+    var f = f;
+    f();
+}
+
+fn grow(v: *[dyn]i64) {
+    append(v, 7);
+}
+
+fn copy_grow(p: *[dyn]i64) {
+    let r = p;
+    each0(|| { let e = &p[0]; append(r, 7); print(*e, "\n"); });
+}
+
+fn copy_replace(p: *[dyn]i64) {
+    let r = p;
+    each0(|| { let e = &p[0]; *r = []; print(*e, "\n"); });
+}
+
+fn copy_take(p: *[dyn]i64) {
+    let r = p;
+    each0(|| { let e = &p[0]; let old = take(r); free(old); print(*e, "\n"); });
+}
+
+fn copy_call(p: *[dyn]i64) {
+    let r = p;
+    each0(|| { let e = &p[0]; grow(r); print(*e, "\n"); });
+}
+
+fn slice_grow(p: *[dyn]i64) {
+    let s = p[..];
+    each0(|| { let e = &s[0]; append(p, 7); print(*e, "\n"); });
+}
+
+fn slice_replace(p: *[dyn]i64) {
+    let s = p[..];
+    each0(|| { let e = &s[0]; *p = []; print(*e, "\n"); });
+}
+
+fn slice_take(p: *[dyn]i64) {
+    let s = p[..];
+    each0(|| { let e = &s[0]; let old = take(p); free(old); print(*e, "\n"); });
+}
+
+fn slice_call(p: *[dyn]i64) {
+    let s = p[..];
+    each0(|| { let e = &s[0]; grow(p); print(*e, "\n"); });
+}
+
+fn tuple_grow(p: *[dyn]i64) {
+    let t = (p, 1);
+    each0(|| { let e = &p[0]; append(t.0, 7); print(*e, "\n"); });
+}
+
+fn tuple_replace(p: *[dyn]i64) {
+    let t = (p, 1);
+    each0(|| { let e = &p[0]; *t.0 = []; print(*e, "\n"); });
+}
+
+fn tuple_take(p: *[dyn]i64) {
+    let t = (p, 1);
+    each0(|| { let e = &p[0]; let old = take(t.0); free(old); print(*e, "\n"); });
+}
+
+fn tuple_call(p: *[dyn]i64) {
+    let t = (p, 1);
+    each0(|| { let e = &p[0]; grow(t.0); print(*e, "\n"); });
+}
+
+fn closure_grow(p: *[dyn]i64) {
+    let g = || p.len;
+    each0(|| { let e = &p[0]; append(p, 7); print(*e, g(), "\n"); });
+}
+
+fn closure_replace(p: *[dyn]i64) {
+    let g = || p.len;
+    each0(|| { let e = &p[0]; *p = []; print(*e, g(), "\n"); });
+}
+
+fn closure_take(p: *[dyn]i64) {
+    let g = || p.len;
+    each0(|| { let e = &p[0]; let old = take(p); free(old); print(*e, g(), "\n"); });
+}
+
+fn closure_call(p: *[dyn]i64) {
+    let g = || p.len;
+    each0(|| { let e = &p[0]; grow(p); print(*e, g(), "\n"); });
+}
+
+fn str_string(n: *String) {
+    let s: str = *n;
+    each0(|| { let t = s; *n = format("x"); print(t, "\n"); });
+}
+
+fn str_append(n: *String) {
+    let s: str = *n;
+    each0(|| { let t = s; append(n, "y"); print(t, "\n"); });
+}
+
+struct S {
+    items: [dyn]i64,
+}
+
+impl S {
+    fn me_copy(var self) {
+        let me = self;
+        each0(|| { let e = &self.items[0]; append(&me.items, 7); print(*e, "\n"); });
+    }
+}
+
+fn nested(p: *[dyn]i64) {
+    each0(|| { let r = p; each0(|| { let e = &p[0]; append(r, 7); print(*e, "\n"); }); });
+}
+
+fn main() {}
+// error: closures_capture_aliases.kl:20:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:25:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:30:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:35:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:40:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:45:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:50:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:55:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:60:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:65:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:70:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:75:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:80:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:85:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:90:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:95:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:100:11: error: this closure captures two views of `*n`, and may write through one of them
+// error: closures_capture_aliases.kl:105:11: error: this closure captures two views of `*n`, and may write through one of them
+// error: closures_capture_aliases.kl:115:15: error: this closure captures two views of `*self`, and may write through one of them
+// error: closures_capture_aliases.kl:120:33: error: this closure captures two views of `p`, and may write through one of them
+// error: = note: a closure's body takes what it captures to be apart

@@ -198,6 +198,9 @@ d657e3f957d0935c klausscpu-none tests/run/closures_body_views.kl
 cbfb4dfcf910d459 x86_64-linux tests/run/closures_capture.kl
 90402f87916f0583 klausscpu-linux tests/run/closures_capture.kl
 aaf0ed638e1f982d klausscpu-none tests/run/closures_capture.kl
+3d4dda8c5551fb03 x86_64-linux tests/run/closures_capture_apart.kl
+68c2ad4a1aaf0fb9 klausscpu-linux tests/run/closures_capture_apart.kl
+b53facbc781e0e93 klausscpu-none tests/run/closures_capture_apart.kl
 7c9e49e989a3dd87 x86_64-linux tests/run/closures_drop.kl
 7c2390129342b581 klausscpu-linux tests/run/closures_drop.kl
 05b3c463ba346947 klausscpu-none tests/run/closures_drop.kl

@@ -270,6 +270,10 @@ pub enum Ev {
     /// writable: two that view the same place, one of them writably, are
     /// an error (the callee takes its view parameters to be apart).
     Args(Vec<(Var, bool)>, Span),
+    /// A view closure's captures, each with whether it writes (milestone
+    /// J, the second verification's BLOCKER 1): checked as a call's
+    /// arguments are, since the closure's body takes them to be apart.
+    Captures(Vec<(Var, bool)>, Span),
     /// `swap`'s two places (milestone I, the second verification's
     /// BLOCKER 1): refused if they overlap and one is a view a call made
     /// (`index_mut`'s, a method's): two writable views of one owner, as
@@ -1823,6 +1827,29 @@ impl<'a> Builder<'a> {
             }
             // A tuple holding views (milestone Q) is a view with the loans
             // of the views it is made of, as an `Option` of one.
+            // A view closure (milestone J): its captures are apart in its
+            // body (each its own root, `Ev::ParamPart`), so two that view
+            // one place, one writably, are refused here, as two such
+            // arguments of a call are.
+            H::StructLit(fs) if is_view && crate::types::is_closure(&e.ty, &self.prog.defs()) => {
+                let d = self.prog.defs();
+                let mut caps: Vec<(Var, bool)> = Vec::new();
+                for (k, x) in fs {
+                    if let Some(v) = self.expr(x, Mode::Value) {
+                        let ft = match &e.ty {
+                            Type::Struct(id) => self.prog.structs[*id].fields.get(*k).map(|f| f.1.clone()).unwrap_or(Type::Error),
+                            _ => Type::Error,
+                        };
+                        caps.push((v, view_writes(&ft, &d)));
+                    }
+                }
+                if caps.len() > 1 {
+                    self.emit(Ev::Captures(caps.clone(), e.span));
+                }
+                let dst = self.temp();
+                self.emit(Ev::Copy { dst, srcs: caps.into_iter().map(|(v, _)| v).collect() });
+                return Some(dst);
+            }
             H::StructLit(fs) if is_view => {
                 let srcs: Vec<Var> = fs.iter().filter_map(|(_, x)| self.expr(x, Mode::Value)).collect();
                 let d = self.temp();

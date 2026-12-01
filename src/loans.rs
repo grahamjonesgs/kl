@@ -449,7 +449,8 @@ impl<'a> Loans<'a> {
             // An automatic drop that runs a user `Drop` (milestone A, B1).
             Ev::Drop { id, span, call: Some(name), .. } if check && self.live_drops.contains(id) => self.across_call(st, b, i, *span, name, &mut errs),
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
-            Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
+            Ev::Args(args, span) if check => self.apart(st, args, *span, false, &mut errs),
+            Ev::Captures(args, span) if check => self.apart(st, args, *span, true, &mut errs),
             Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
             _ => {}
         }
@@ -691,7 +692,7 @@ impl<'a> Loans<'a> {
 
     /// A call's view arguments must not view the same place when one of
     /// them may write it, even through copies of one view.
-    fn apart(&self, st: &State, args: &[(Var, bool)], span: Span, errs: &mut Vec<Found>) {
+    fn apart(&self, st: &State, args: &[(Var, bool)], span: Span, closure: bool, errs: &mut Vec<Found>) {
         for (i, &(vi, wi)) in args.iter().enumerate() {
             for &(vj, wj) in &args[i + 1..] {
                 if !wi && !wj {
@@ -702,13 +703,18 @@ impl<'a> Loans<'a> {
                         let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
                         if a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path) {
                             let name = path_text(self.prog, self.f, if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path });
-                            let d = Diag::error(span, format!("this call gets two views of `{name}`, and may write through one of them"));
+                            let what = if closure { "this closure captures" } else { "this call gets" };
+                            let d = Diag::error(span, format!("{what} two views of `{name}`, and may write through one of them"));
                             let d = if li == lj {
-                                d.note(Some(self.site_span(li)), "both are this view, passed twice")
+                                d.note(Some(self.site_span(li)), if closure { "both are this view, captured twice" } else { "both are this view, passed twice" })
                             } else {
                                 d.note(Some(self.site_span(li)), "one is taken here").note(Some(self.site_span(lj)), "and the other here")
                             };
-                            let d = d.note(None, "a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value");
+                            let d = if closure {
+                                d.note(None, "a closure's body takes what it captures to be apart, as a function takes its view parameters, so it may write through one while it reads through the other; capture one of them (use `p` itself, not a copy of it)")
+                            } else {
+                                d.note(None, "a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value")
+                            };
                             errs.push((d, li, 4));
                             return;
                         }

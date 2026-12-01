@@ -1,0 +1,185 @@
+// The second verification's repros a1-a15 (milestone J, BLOCKER 1), each
+// renamed into one file: every one refused (rustc's twins: a1 E0502, a8
+// E0501, a9 E0500; the others' twins E0502 or E0499).
+
+fn each0<F: FnMut()>(f: F) {
+    var f = f;
+    f();
+}
+
+// two copies of one writable view captured by one closure
+fn go_a1(p: *[dyn]i64) {
+    let r = p;
+    each0(|| { let e = &p[0]; append(r, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33); print(*e, "\n"); });
+}
+fn main_a1() {
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    go_a1(&v);
+    free(v);
+}
+
+// a copy of a writable view and a capture by view of the same var
+fn main_a2() {
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    let p = &v;
+    var c = || { let e = &p[0]; append(&v, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33); print(*e, "\n"); };
+    c();
+    free(v);
+}
+
+// read view captured (v read) and writable copy p of &v: write through p while view of v live
+fn main_a3() {
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    let p = &v;
+    var c = || { let e = &v[0]; append(p, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33); print(*e, "\n"); };
+    c();
+    free(v);
+}
+
+// a tuple holding a copied view, plus the view itself
+fn go_a4(p: *[dyn]i64) {
+    let t = (p, 1);
+    each0(|| { let e = &p[0]; append(t.0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33); print(*e, "\n"); });
+}
+fn main_a4() {
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    go_a4(&v);
+    free(v);
+}
+
+// struct field captures: s.a viewed and s written whole
+struct S5 { a: [dyn]i64, b: [dyn]i64 }
+fn main_a5() {
+    var s = S5 { a: [], b: [] };
+    append(&s.a, 42);
+    var c = || { let e = &s.a[0]; append(&s.b, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33); s.a = []; print(*e, "\n"); };
+    c();
+    free(s.a); free(s.b);
+}
+
+// two copies of one local writable view, captured by a closure in main
+fn main_a7() {
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    let p = &v;
+    let r = p;
+    var c = || { let e = &p[0]; append(r, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33); print(*e, "\n"); };
+    c();
+    free(v);
+}
+
+// a copied view closure g that grows *p, and p itself, both captured
+fn main_a8() {
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    let p = &v;
+    let g = || append(p, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33);
+    var c = || { let e = &p[0]; g(); print(*e, "\n"); };
+    c();
+    free(v);
+}
+
+// a str view and a writable view of its String, both copies, captured
+fn go_a9(n: *String) {
+    let s: str = *n;
+    each0(|| { let t = s; *n = format("replacement text that is long enough"); print(t, "\n"); });
+}
+fn main_a9() {
+    var name = format("original text, heap allocated, long");
+    go_a9(&name);
+    free(name);
+}
+
+// methods: self and a copy of self
+struct S10 { items: [dyn]i64 }
+impl S10 {
+    fn m(var self) {
+        let me = self;
+        each0(|| { let e = &self.items[0]; append(&me.items, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33); print(*e, "\n"); });
+    }
+}
+fn main_a10() {
+    var s = S10 { items: [] };
+    append(&s.items, 42);
+    s.m();
+    free(s.items);
+}
+
+// generic instance
+fn go_a11<T: Copy>(p: *[dyn]T, x: T) {
+    let r = p;
+    each0(|| { let e = &p[0]; for i in 0..40 { append(r, x); } let y = *e; print(r.len, "\n"); let _ = y; });
+}
+fn main_a11() {
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    go_a11(&v, 7);
+    free(v);
+}
+
+// free through one copy while a view through another is live
+fn go_a12(p: *[dyn]i64) {
+    let r = p;
+    each0(|| { let e = &p[0]; free(*r); *r = []; print(*e, "\n"); });
+}
+fn main_a12() {
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    go_a12(&v);
+    free(v);
+}
+
+// a view closure g reading v, copied into c beside a writable capture of v
+fn main_a13() {
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    let g = || v[0];
+    var c = || { append(&v, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33); print(g(), "\n"); };
+    c();
+    free(v);
+}
+
+// a slice made through p, and p, both captured
+fn go_a14(p: *[dyn]i64) {
+    let s = p[..];
+    each0(|| { let e = &s[0]; append(p, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33); print(*e, "\n"); });
+}
+fn main_a14() {
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    go_a14(&v);
+    free(v);
+}
+
+// nested: the inner closure captures two copies of the outer's one capture
+fn go_a15(p: *[dyn]i64) {
+    each0(|| { let r = p; each0(|| { let e = &p[0]; append(r, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33); print(*e, "\n"); }); });
+}
+fn main_a15() {
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    go_a15(&v);
+    free(v);
+}
+
+fn main() {}
+// error: closures_capture_repros.kl:13:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_repros.kl:27:13: error: this closure captures two views of `v`, and may write through one of them
+// error: closures_capture_repros.kl:37:13: error: this closure captures two views of `v`, and may write through one of them
+// error: closures_capture_repros.kl:37:27: error: cannot take a writable view of `v` while a view of `v` is in use
+// error: closures_capture_repros.kl:45:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_repros.kl:59:172: error: cannot assign to `s.a` while a view of `s.a[..]` is in use
+// error: closures_capture_repros.kl:70:13: error: this closure captures two views of `v`, and may write through one of them
+// error: closures_capture_repros.kl:81:13: error: this closure captures two views of `v`, and may write through one of them
+// error: closures_capture_repros.kl:89:11: error: this closure captures two views of `*n`, and may write through one of them
+// error: closures_capture_repros.kl:102:15: error: this closure captures two views of `*self`, and may write through one of them
+// error: closures_capture_repros.kl:115:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_repros.kl:127:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_repros.kl:141:13: error: this closure captures two views of `v`, and may write through one of them
+// error: closures_capture_repros.kl:141:26: error: cannot take a writable view of `v` while a read-only view of `v` is in use
+// error: closures_capture_repros.kl:149:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_repros.kl:160:33: error: this closure captures two views of `p`, and may write through one of them
