@@ -2194,6 +2194,56 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let saved = std::mem::take(&mut self.dbg);
         self.emit(rec);
         self.dbg = saved;
+        // A closure's body (milestone J, plan §30.7): each capture is a
+        // variable of the body too, found through the receiver (one more
+        // deref for a viewed one), so the debugger shows `n`, not `self.n`.
+        if arg == Some(1) && local.name == "self" && f.name.contains("{closure#") {
+            self.declare_captures(id, &slot, expr, scope, loc);
+        }
+    }
+
+    /// The captures of the closure whose body this is, as variables
+    /// located through its receiver `self` (local `id`, at `slot` with the
+    /// expression `expr`).
+    fn declare_captures(&mut self, id: usize, slot: &str, expr: &str, scope: usize, loc: usize) {
+        let (prog, src) = (self.m.prog, self.m.src);
+        let d = prog.defs();
+        let rt = &self.f.locals[id].ty;
+        let (ct, by_ptr) = match rt {
+            Type::Ptr(c, _) => ((**c).clone(), true),
+            t => (t.clone(), false),
+        };
+        let Type::Struct(sid) = ct else { return };
+        let Some((c, _)) = crate::types::closure_of(sid, &d) else { return };
+        let offs = crate::types::field_offsets(&prog.structs[sid], &d);
+        // The receiver's address: `expr`'s, then through the pointer.
+        let mut base: Vec<String> = expr.trim_start_matches("!DIExpression(").trim_end_matches(')').split(", ").filter(|x| !x.is_empty()).map(String::from).collect();
+        if by_ptr {
+            base.push("DW_OP_deref".into());
+        }
+        for (k, cap) in c.captures.iter().enumerate() {
+            let Some((_, ft)) = prog.structs[sid].fields.get(k) else { continue };
+            let (ty, view) = match cap.mode {
+                crate::types::CaptureMode::View(_) => match ft {
+                    Type::Ptr(t, _) => ((**t).clone(), true),
+                    t => (t.clone(), false),
+                },
+                _ => (ft.clone(), false),
+            };
+            let mut ops = base.clone();
+            if offs[k] > 0 {
+                ops.push(format!("DW_OP_plus_uconst, {}", offs[k]));
+            }
+            if view {
+                ops.push("DW_OP_deref".into());
+            }
+            let di = self.m.di.as_mut().unwrap();
+            let var = di.local_var(prog, src, scope, cap.decl.lo, &cap.name, &ty, None);
+            let rec = format!("#dbg_declare(ptr {slot}, !{var}, !DIExpression({}), !{loc})", ops.join(", "));
+            let saved = std::mem::take(&mut self.dbg);
+            self.emit(rec);
+            self.dbg = saved;
+        }
     }
 
     /// `%t = <instr>`; returns `%t`.

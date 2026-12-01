@@ -1154,3 +1154,56 @@ pub fn lldb_iter(out_dir: &Path) -> Result<(), String> {
     let out = lldb(&script, out_dir, "iter")?;
     in_order(&out, &expect)
 }
+
+/// Milestone J (plan §30.7): lldb on closures: `b main.{closure#0}` by the
+/// body's name, a closure given to a function that only calls it hit at
+/// each call, `bt` from the body into its caller, and `frame variable` in
+/// a body showing the captures by their names (a viewed `var` through its
+/// view, with the caller's writes) and the receiver's summary.
+pub fn lldb_closures(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/closures");
+    let exe = out_dir.join("closures.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        "breakpoint set -n \"main.{closure#0}\"".into(),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "in each")),
+        "run".into(),
+        "frame variable".into(),
+        "bt".into(),
+        "continue".into(),
+        "continue".into(),
+        "frame variable total i".into(),
+        "up".into(),
+        "continue".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "Breakpoint 1: where = ",
+        "`main.{closure#0} + ",
+        "stop reason = breakpoint 1.1",
+        "`main.{closure#0}(self={closure@main.kl:18:15} total=&0 limit=3, x=1) at main.kl:",
+        "(i64) x = 1",
+        "(i64) total = 0",
+        "(i64) limit = 3",
+        "`kl.main at main.kl:21:",
+        "stop reason = breakpoint 2.1",
+        "`main.{closure#1}(self={closure@main.kl:22:13} total=&4, i=0) at main.kl:23",
+        "`main.{closure#1}(self={closure@main.kl:22:13} total=&4, i=1)",
+        "(i64) total = 4",
+        "(i64) i = 1",
+        "`each<{closure@main.kl:22:13}>(n=3, f={closure@main.kl:22:13} total=&4) at main.kl:11",
+        "`main.{closure#1}(self={closure@main.kl:22:13} total=&5, i=2)",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "closures")?;
+    in_order(&out, &expect)
+}

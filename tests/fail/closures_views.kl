@@ -97,7 +97,7 @@ fn main() {
 // error: closures_views.kl:69:13: error: `keep` keeps its `F`, so the closure given for it can't hold a view
 // error: closures_views.kl:13:9: note: `keep` keeps it: the result `Holder<F>` holds `F`
 // error: closures_views.kl:68:26: note: the closure holds a read-only view of `n`: it reads `n`
-// error: = help: write `move` to copy `n` into the closure
+// error: = help: write `move` to copy (or move) `n` into the closure
 // error: = help: or copy it into a `let` first: `let n = n;`
 // error: closures_views.kl:70:13: error: `give_back` keeps its `F`
 // error: closures_views.kl:71:11: error: `boxed` keeps its `F`

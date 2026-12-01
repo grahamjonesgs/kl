@@ -20231,7 +20231,55 @@ The build of J-a, step by step (§30.12), on branch `closures`.
   `&mut` moves; Kl's is `Copy`, JD26, JD42, its copies sharing its loans,
   so the program prints what Rust's would with `&mut`). No other
   difference. Of the 152 storing and lazy-adapter programs, 66 are
-  refused for a view closure.
+  refused for a view closure. cargo test 7061 passed (release and debug),
+  editors/vscode-test 53 passed; at J2, 6977 (debug), 53.
+- **J4**: the tools and docs of J-a (§30.9). The language server: hover
+  on a closure's head or a local holding one (its type and kind, how it
+  captures each variable, whether it is a view closure), on a closure's
+  parameter, on an `Fn` bound (the prelude's trait), on a generic function
+  and its type parameters (call-only, kept with the reason, result-only);
+  `Fn` bounds shown in Rust's sugar everywhere (hover, signature help,
+  messages, klc doc); signature help inside a call of a closure; go to
+  definition from a closure local's use to the closure; references and
+  rename of captured variables (the first pass over a closure's body,
+  `closure_ret_probe`, records nothing, so nothing is counted twice); the
+  quick fixes `move` (only where no viewed `var` is written and no view
+  is copied, JD31), a `let` copy of the viewed `Copy` variables before the
+  statement, `var f = f;` before the statement calling an `FnMut`
+  parameter (with J2's `let` to `var`, `Fn<(i64,)>` to `Fn(i64)` and J1's
+  block). klc doc: the sugar, and a function's "Closure parameters" (each
+  call-only and result-only one; doc.rs checks the program for them only
+  when it has an `Fn` bound). DWARF: in a closure's body each capture is a
+  variable located through the receiver (`DW_OP_deref`, the field's
+  offset, one more deref for a viewed one); kl_lldb.py's summary
+  `{closure@main.kl:18:15} total=&0 limit=3`. Highlighting: `move` before
+  `|` (a contextual word) and `Fn`, `FnMut`, `FnOnce` as types in Vim, VS
+  Code, markdown.rs and build-guide-html.py; VS Code 0.11.0 (I-b took
+  0.10.0, which §30.9 named). The guide: chapter 7 "Closures" (syntax,
+  captures, `move`, the traits, `fn` coercion, view closures), 4, 6
+  ("Closures": loans, drops, view closures), 10 ("Functions that take
+  closures": call-only and result-only, the `*F` form), 11 (the traits),
+  21 (the grammar, the closure type, the errors, Known limitations), 22
+  (the server, lldb); chapters 3, 9 and 12 no longer say Kl has no
+  closures (their library methods are J-b's); README "Closures (J)".
+  Tests: tests/lsp/closures (each hover, signature help, completion,
+  definition, references, rename and quick fix, `move` not offered for a
+  closure writing a `var`), tests/debug/closures (`b main.{closure#0}`, a
+  breakpoint hit at each call, `bt`, the captures in `frame variable`),
+  doc_tests `closures_parameters_and_traits`.
+  **The governing-rule check at J4** (cmp.py, OLD main's klc c5f8039, NEW
+  J4's, over main's tree and the guide's extracted programs: each target
+  its `// targets:` names, plain, `-g` and `--checked`): 1078 programs,
+  6534 builds, all identical (IR byte for byte, diagnostics text for
+  text); 0 newly refused; 612 x86 programs run with both, their stdout,
+  exit status and stderr compared: 32 differ only in noise (a temporary
+  file's name in argv[0] or a linker message, the allocation counts of
+  two `every` programs' leak reports, which depend on timing), none in
+  output. cmp.py, extended for J, now keeps no IR in memory and runs the
+  programs under a memory limit with their output in files (the first two
+  runs were killed by the machine running out of memory). Every tests/fail
+  program of main gives main's diagnostics (340). The corpus at J4: as at
+  J3. cargo test 7103 passed (release and debug), editors/vscode-test 53.
 
 **Decisions made in the build** (decided by Claude, for Graham to review):
 
@@ -20286,4 +20334,15 @@ The build of J-a, step by step (§30.12), on branch `closures`.
   &n)`); and a view closure's struct literal isn't storage for own.rs's
   static-`str` rule, as a tuple's isn't. Main's programs have no view
   values for non-view parameters, so neither changes them.
+- **JD52. Go to definition from a use of a local holding a closure goes to
+  the closure expression** (§30.9 says so; rust-analyzer goes to the
+  `let`), and the `let` is one step further back; the receiver of a
+  closure's body isn't marked artificial in DWARF (§30.7 said it would
+  be): lldb shows it as `self` with the closure's summary, and the
+  captures are variables of their own beside it.
+- **JD53. klc doc lists a function's call-only and result-only
+  parameters as "Closure parameters"** (§30.9: "each call-only parameter
+  marked in the function's entry"), and checks the program for them only
+  when it has an `Fn` bound, so the pages of every program without one
+  are as before.
 

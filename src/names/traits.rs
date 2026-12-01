@@ -1628,6 +1628,7 @@ impl Globals {
             return None;
         }
         if fn_kind.is_some() && b.paren.is_some() {
+            crate::ide::use_(b.name.span, crate::ide::Def::Trait(tid));
             return self.resolve_fn_bound(tid, b, self_ty, sc, diags);
         }
         // For the editor (the tools review's T10: a `where` predicate's and

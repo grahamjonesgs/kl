@@ -141,6 +141,13 @@ fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool, map: &[(usize, Ty
 
 /// A value of function type `fn(A, B) -> R`, called by `name`.
 fn fn_type_sig(a: &Analysis, name: &str, t: &Type) -> Option<SigInfo> {
+    // A closure (milestone J, plan §30.9): its parameters, by its kind.
+    if let Some((k, ps, ret)) = crate::types::closure_sig(t, &a.index.defs()) {
+        let params: Vec<String> = ps.iter().map(|t| show(a, t)).collect();
+        let tail = if ret == Type::Unit { ")".to_string() } else { format!(") -> {}", show(a, &ret)) };
+        let head = if name.is_empty() { format!("{}(", k.name()) } else { format!("{name}: {}(", k.name()) };
+        return Some(build(&head, &params, &tail, String::new(), None));
+    }
     let Type::Fn(ps, ret) = t else { return None };
     let params: Vec<String> = ps.iter().map(|t| show(a, t)).collect();
     let tail = if matches!(**ret, Type::Unit) { ")".to_string() } else { format!(") -> {}", show(a, ret)) };

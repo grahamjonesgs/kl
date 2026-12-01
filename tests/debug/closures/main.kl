@@ -1,0 +1,26 @@
+// Milestone J (plan §30.7): lldb on closures: a breakpoint by a closure
+// body's name (`main.{closure#0}`), one in a closure given to a function
+// that only calls it, hit at each call, `bt` through the caller into the
+// closure, and `frame variable` in the body showing the captures by
+// their names (a viewed one through its view, written in the caller's
+// frame).
+
+fn each<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+fn main() {
+    let limit = 3;
+    var total = 0;
+    let add = |x: i64| {
+        total += x + limit; // in add
+    };
+    add(1);
+    each(3, |i| {
+        total += i; // in each
+    });
+    print(total, "\n"); // stop
+}

@@ -774,7 +774,8 @@ const CONSTS: &[&str] = &["true", "false", "null", "Some", "None", "Ok", "Err"];
 const TYPES: &[&str] = &[
     "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "dyn", "Option", "Result", // the bounds (milestone U)
     "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "Formatter", // milestone I
-    "From", "Into", "TryFrom", "TryInto", "Iterator",
+    "From", "Into", "TryFrom", "TryInto", "Iterator", // milestone J
+    "Fn", "FnMut", "FnOnce",
 ];
 const BUILTINS: &[&str] = &["print", "eprint", "alloc", "free", "drop", "forget", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne"];
 const ATTRS: &[&str] = &["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit", "bits", "ms", "s"];
@@ -898,6 +899,8 @@ pub fn tokens(src: &str) -> Vec<(&'static str, &str)> {
                         || (spaced && next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && name != "as" && name != "in" && after.starts_with([':', '<', '.']))
                         || (spaced && (qualified || array || pointer))
                 }
+                // Milestone J: `move` before a closure's `|`.
+                "move" => src[i..].trim_start().starts_with('|'),
                 "type" => {
                     let next = src[i..].trim_start();
                     let name: String = next.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();

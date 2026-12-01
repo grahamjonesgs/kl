@@ -59,6 +59,8 @@ syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\
 syn match   klType        "\<\(Copy\|Clone\|PartialEq\|Eq\|PartialOrd\|Ord\|Debug\|Display\|Drop\|Formatter\)\>"
 " Milestone I: the conversion traits and Iterator of the prelude
 syn match   klType        "\<\(From\|Into\|TryFrom\|TryInto\|Iterator\)\>"
+" Milestone J: the `Fn` traits of the prelude
+syn match   klType        "\<\(Fn\|FnMut\|FnOnce\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
 
 " Declarations
@@ -87,6 +89,8 @@ syn match klCall     "\.\s*\zs[a-z_]\w*\ze\s*\.\s*<[^()]*>\s*("
 
 " Contextual words (only highlighted where they are syntax)
 syn match klContext "\<shared\ze\s\+var\>"
+" Milestone J: `move` before a closure's `|` or `||` (not a variable `move`)
+syn match klContext "\<move\ze\s*|"
 syn match klContext "\<wait\ze\s\+until\>"
 syn match klContext "\<\(wait\s\+\)\@<=until\>"
 syn match klContext "\<every\ze\s\+[0-9]"

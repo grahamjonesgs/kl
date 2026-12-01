@@ -152,6 +152,7 @@ n=2 3 0 0 true 200
 | `box []T` | the owner of a slice on the heap (`alloc([]T, n)`); moves |
 | `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 16) |
 | `fn(A, B) -> R` | function value; `null` allowed |
+| a closure's | `{closure@main.kl:12:15}`: each closure expression has its own, never written; `Copy` when its captures are; never compared or printed; a view (a *view closure*) when it captures a view (chapter 7) |
 | `Option<T>` | `Some(x)` or `None` (chapter 9); an owner if T is one, a view if T is one |
 | `Result<T, E>` | `Ok(x)` or `Err(e)`; an owner if T or E is one, a view if T or E is one (not both) |
 | `(A, B)`, `(A,)` | a tuple: `(1, "a")`, its elements `t.0`, `t.1`; an owner if it holds one, a view if it holds one (not both); not across C (chapter 2) |
@@ -256,6 +257,22 @@ every depth, integers by their ranges (literals and ranges covering a
 type need no `_`; what is missing is shown as `6..=u8.MAX`), strings
 needing a catch-all (a match too complex to check, past a million steps,
 is an error). Ranges sharing an end (`0..=10`, `10..=20`) get a warning.
+
+**Closures** (chapter 7):
+
+```text
+primary  += [ "move" ] ( "|" [ cparam { "," cparam } [ "," ] ] "|" | "||" ) cbody
+cparam    = PATTERN [ ":" TYPE ]                      (a pattern matching every value)
+cbody     = EXPR | "->" TYPE BLOCK
+```
+
+A closure starts where an operand does (`a || b` is still `or`), but not
+right after `break` or `continue`: there `|` and `||` are operators, and a
+closure as `break`'s value is parenthesized, `break (|x| x)`. `move` is a
+word only before `|` or `||`, and not in a file where something else named
+`move` is a value. A closure's body takes everything to the next `,`,
+`)`, `]`, `}` or `;`; `return` and `?` in it leave the closure, and
+`break` and `continue` can't leave a loop outside it.
 
 `if`, `match`, blocks, `critical`, `unsafe` and `loop` (with `break VALUE`) are
 expressions. A block's value is its last expression without `;`. `'l` is a
@@ -394,6 +411,8 @@ fn_decl    = ... [ "->" TYPE ] [ where ] block
 where      = "where" PRED { "," PRED } [ "," ]
 PRED       = TYPE ":" BOUND { "+" BOUND }                     (a type holding a parameter of the item)
 BOUND      = TRAIT [ "<" BARG { "," BARG } [ "," ] ">" ]      (gparam's bounds too)
+           | FNTRAIT "(" [ TYPE { "," TYPE } [ "," ] ] ")" [ "->" TYPE ]
+FNTRAIT    = "Fn" | "FnMut" | "FnOnce"                        (the prelude's, chapter 7; only this form)
 BARG       = TYPE | NAME "=" TYPE                              (bindings after the positional ones)
 TRAIT      = NAME | NAME "." NAME
 TYPE      += NAME { "." NAME }                                 (m.Type, T.Item, Self.Item, m.Type.Item)
@@ -1262,7 +1281,17 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `?` takes the value out of T, which owns memory and is reached through a view `` | `take(&...)?`, or `match` it to look at the value |
 | `the `else` block of a let-else must not finish` | end it with `return`, `break`, `continue` or `panic(...)` |
 | `this pattern matches every value, so `if let` has nothing to test` | use `let`, or a variant's pattern |
-| `` `Option<i64>` has no method `map` `` | no closures, so no `map`: use `match` or `if let` |
+| `` `Option<i64>` has no method `map` `` | not in the library yet (milestone J-b): use `match` or `if let` |
+| `can't infer the type of `x`: write `\|x: i64\|`` | a closure's parameters come from an `Fn` bound or a `fn` type expected; write the type |
+| ``calling `f` changes it (it is `FnMut`), so it must be a `var` `` | `var f = f;` (a parameter), or declare it `var` |
+| ``... is `FnMut`, but `apply` needs `Fn(i64) -> i64` of `F` `` | the closure changes what it captures: give it to an `FnMut` parameter, or don't write in it |
+| ``this closure captures `k`, so it isn't a `fn(i64) -> i64` `` | pass `k` as a parameter, or take `F: Fn(i64) -> i64` |
+| ``mismatched types: expected {closure@...}, found {closure@...}`` | each closure has its own type: use a `fn` type when neither captures |
+| ``... keeps its `F`, so the closure given for it can't hold a view`` | `move` (or `let x = x;` first) so the closure copies what it reads; a closure that writes a `var` goes to a function that only calls it, or a loop |
+| ``this closure would hold a view of `n` and own `s` ...`` | `move`, or take what it needs from `s` first: a closure, like a tuple, holds views or owners, not both |
+| ``the closure would need a view of `cur`, which is itself a view`` | make it a `let`, or write `move` |
+| ``can't work out the closure's return type`` | write it: `\|x\| -> Option<i64> { ... }` |
+| ``cannot use `n` while a writable view of `n` is in use`` (a closure) | a closure that views `n` borrows it until its last call: call it first, or read `n` into a local first |
 | `the field `S.o` can't be an Option<*const T>: it holds a view` | an `Option` of a view is a view: store an index or an owner |
 | `a `Result` can't hold both an owner (...) and a view (...)` | make the error an owner too, or return an index |
 | `` `None` can't name a variable `` | `Some`, `None`, `Ok` and `Err` are the built-in variants: pick another name |
@@ -1376,16 +1405,25 @@ error: mismatched types: expected [3]i64, found [2]i64
   `PartialEq` and `PartialOrd` have no `Rhs` (a type compares only with
   itself); no operators on views (`&a + &b`); user slicing through
   `Index` (`g[a..b]`) isn't there; `3.into()` is an `i64`. **Iteration**
-  (chapter 12): no adapter that takes a function (`map`, `filter`, `fold`:
-  no closures), no `rev()` but at a range `for`'s top, no `collect`,
+  (chapter 12): no adapter that takes a function yet (`map`, `filter`,
+  `fold`: milestone J-b), no `rev()` but at a range `for`'s top, no `collect`,
   `cycle`, `fuse` or `by_ref` (`for x in &it`), no `IntoIterator`, and no
   iterator over borrowed elements (`xs.iter()`: a struct can't hold a
   view); an iterator gives values, `into_iter()` consumes a `[dyn]T` or
   `box []T`; an iterator is never `Copy`; a field named like one of
   `Iterator`'s methods (`count`) hides the method on that type (fields of a
   struct come first, chapter 11; the error says so: call
-  `Iterator.count(x)`). **No closures**: functions are plain values with
-  no captured state, so `Option` and `Result` have no `map` or `and_then`.
+  `Iterator.count(x)`). **Closures** (chapter 7, milestone J-a): the
+  library's methods that take them (`map`, `filter`, `fold`, `Option.map`,
+  sorting) aren't there yet (J-b); a closure's parameter types come from an
+  `Fn` bound or a `fn` type expected, not from a later use; a closure
+  holding a view (a view closure) is given only to functions that only call
+  it, never kept (until views in structs, V); a closure can't return a
+  view, hold both a view and an owner, or be returned from a function but
+  as a `fn` (no `impl Trait`); captures are whole variables (Rust 2018's),
+  and a `let` over 16 bytes is viewed, not copied; `move` closures can't be
+  written in a file that names a value `move`; `()` is a closure's result
+  through a result parameter only where an `Fn` bound's result names it.
 - **Drops** (chapters 6 and 11): `free` is shallow; a `Drop` is skipped on
   an all-zero value (Rust runs it: a live value that is all zero has its
   cleanup skipped, which klc warns of at the literal that can make one;
@@ -1458,8 +1496,8 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **Ranges** (chapter 3) are values and iterators (chapter 12: `zip`,
   `enumerate`, `sum`, `step_by(k)`, ...), but `.rev()` and its chains are a
   `for` loop's only (no `DoubleEndedIterator`: `let s = r.rev();` is an
-  error), and no adapter takes a function (`map`, `filter`, `fold`, `any`,
-  `all`: no closures). A range is plain data, copied where Rust's is used
+  error), and no adapter takes a function yet (`map`, `filter`, `fold`,
+  `any`, `all`: J-b). A range is plain data, copied where Rust's is used
   up. Ranges are of integers only, both ends written:
   no `a..`, `..b` or `..` values, no struct patterns of a range (`Range {
   start, end }`); a `RangeInclusive` of all 2^64 values has no `len()` (it

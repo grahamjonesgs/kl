@@ -97,6 +97,16 @@ no npm, no build step.
   over an iterator show the `next` it calls, `Item = ` is completed inside
   `Iterator<`, and `into_iter()` has a hover (the guide's chapters 12 and
   22).
+- **Closures** (0.11.0): `move` before a closure's `|` and the prelude's
+  `Fn`, `FnMut` and `FnOnce` are highlighted. The language server's hover
+  on a closure shows its type, its kind and how it captures each variable
+  (and whether it is a view closure), on a function whether it only calls
+  its closure parameters; signature help covers calls of closures, go to
+  definition from a closure local's use goes to the closure, rename and
+  references cover captured variables, and the quick fixes add `move` (only
+  where it changes no write), copy a variable into a `let`, or write `var f
+  = f;` (the guide's chapters 7 and 22). lldb shows a closure's captures by
+  name in its body (`kl_lldb.py`).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

@@ -49,6 +49,22 @@ pub(super) fn inst_text(a: &Analysis, inst: &crate::types::TraitInst, self_ty: &
     let name = ix.traits.name(inst.trait_);
     let Some(td) = ix.traits.defs.get(inst.trait_.0) else { return name };
     let d = ix.defs();
+    // The `Fn` traits as written (milestone J): `FnMut(i64) -> bool`, the
+    // result from the parameter's `FnOnce` binding.
+    let l = &ix.traits.lang;
+    if l.fn_kind(inst.trait_).is_some()
+        && let Some(ps) = inst.args.first().and_then(|x| crate::types::fn_args(x, &d))
+    {
+        let out = inst.bindings.iter().find(|(k, _)| *k == 0).map(|(_, t)| t.clone()).or_else(|| match self_ty {
+            Type::Param(p) => ix.params.get(*p).and_then(|pd| pd.insts.iter().find(|j| Some(j.trait_) == l.fn_once && j.args == inst.args).and_then(|j| j.bindings.iter().find(|(k, _)| *k == 0).map(|(_, t)| t.clone()))),
+            _ => None,
+        });
+        let ret = match out {
+            Some(Type::Unit) | None => String::new(),
+            Some(t) => format!(" -> {}", show(a, &t)),
+        };
+        return format!("{name}({}){ret}", ps.iter().map(|t| show(a, t)).collect::<Vec<_>>().join(", "));
+    }
     let mut keep = inst.args.len();
     while keep > 0 {
         let k = keep - 1;

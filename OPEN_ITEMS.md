@@ -721,7 +721,16 @@ Graham may reorder):
   trait methods, view closures callable without `var`; JD38–JD43. Both
   reviewers favour (b) after J-b, designed as V's first step with V's
   model sketched up front and view-holding fields read-only after
-  construction as a checked rule.
+  construction as a checked rule. **J-a built** (branch `closures`, plan
+  §30.17): J1 6d93f60 (the syntax), J2 ec23f86 (types and calls), J3
+  e6e017d (ownership: view closures, call-only and result-only
+  parameters), J4 (the tools and docs: hover, signature help, definition,
+  quick fixes, klc doc's closure parameters, DWARF captures and
+  kl_lldb.py, the grammars, VS Code 0.11.0, the guide's chapters 4, 6, 7,
+  10, 11, 21, 22, README). New decisions JD44–JD53, decided by Claude, for
+  Graham to review (plan §30.17). The corpus: 532 programs against rustc,
+  no output difference. Next: J-a's reviews, then J-b (J5–J7, the
+  library).
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.

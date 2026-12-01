@@ -547,8 +547,8 @@ fn main() {
 `for x in it` calls `next` until it gives `None`, with the value in `x` (or
 taken apart by a pattern, `for (i, f) in ...`). Everything else is the
 trait's provided methods, which `Fib` gets for writing `next` (Rust's, but
-for those that take a function: Kl has no closures, so no `map`, `filter`
-or `fold`; write the `for` loop):
+for those that take a function: `map`, `filter` and `fold` take closures
+(chapter 7) and aren't in the library yet; write the `for` loop):
 
 | Method | Gives |
 |---|---|
@@ -794,8 +794,9 @@ allocates.
 - **Handlers**: an operator or conversion of klc's traits is checked at each
   instance: an `every` handler adding `Fixed`s is fine though some other
   `impl ops.Add` of the program allocates.
-- **Iterators**: no adapter takes a function (no closures: no `map`,
-  `filter`, `fold`, `any`, `find`); no `rev()` but at the top of a `for` over
+- **Iterators**: no adapter takes a function yet (closures are in the
+  language, chapter 7, but not yet in the library: no `map`, `filter`,
+  `fold`, `any`, `find`); no `rev()` but at the top of a `for` over
   a range (no `DoubleEndedIterator`), no `collect`, `cycle`, `fuse`,
   `by_ref` (`for x in &it` is it) or `iter()` over borrowed elements; no
   `IntoIterator` (`for x in coll` takes an iterator, a range or a built-in

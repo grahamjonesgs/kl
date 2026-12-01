@@ -76,7 +76,7 @@ pub struct Program {
     pub lost_at: Vec<(Span, Span)>,
     /// Which functions' type parameters are call-only or result-only
     /// (milestone J, check/callonly.rs), for the tools.
-    #[allow(dead_code)] // the tools' (milestone J's step J4)
+    #[allow(dead_code)] // the unit tests' (check/closures_tests.rs)
     pub verdicts: crate::check::Verdicts,
 }
 

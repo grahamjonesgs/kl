@@ -3796,6 +3796,19 @@ pub fn type_text(t: &TypeExpr) -> String {
 
 /// A bound as Kl writes it (milestone I).
 pub fn bound_text(b: &BoundRef) -> String {
+    // Rust's sugar for the `Fn` traits (milestone J): `Fn(i64) -> bool`.
+    if b.paren.is_some() {
+        let ps = match b.args.first().map(|a| &a.kind) {
+            Some(TypeExprKind::Tuple(ts)) => ts.iter().map(type_text).collect::<Vec<_>>().join(", "),
+            Some(TypeExprKind::Unit) | None => String::new(),
+            Some(_) => b.args.iter().map(type_text).collect::<Vec<_>>().join(", "),
+        };
+        let ret = match b.bindings.first() {
+            Some((_, t)) if !matches!(t.kind, TypeExprKind::Unit) => format!(" -> {}", type_text(t)),
+            _ => String::new(),
+        };
+        return format!("{}({ps}){ret}", b.name.name);
+    }
     let mut parts: Vec<String> = b.args.iter().map(type_text).collect();
     parts.extend(b.bindings.iter().map(|(n, t)| format!("{} = {}", n.name, type_text(t))));
     if parts.is_empty() { b.name.name.clone() } else { format!("{}<{}>", b.name.name, parts.join(", ")) }

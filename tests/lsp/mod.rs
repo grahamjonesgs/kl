@@ -336,6 +336,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     generics(s)?;
     generics_review(s)?;
     traits(s)?;
+    closures(s)?;
     traits_review_c::traits_review_c(s)?;
     gtraits(s)?;
     fixes_x(s)?;
@@ -1699,4 +1700,80 @@ fn gtraits(s: &mut Session) -> Result<(), String> {
     has("the outline of generic traits", &o, &[r#""name":"Conv""#, r#""name":"impl Conv<i16> for V""#, r#""name":"impl ops.Add for V""#])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
+}
+
+/// Closures (milestone J, plan §30.9): hover on a closure (its type, kind
+/// and captures), on its parameter, on a local holding one, on an `Fn`
+/// bound and on a function's call-only parameter; signature help in a
+/// call of a closure; completion of the enclosing locals in a body; go to
+/// definition from a use of a closure local to the closure; references
+/// and rename of a captured variable; the quick fixes: `move` offered for
+/// a closure that only reads a `var` and not for one that writes it (JD31),
+/// `var f = f;` for a parameter called as `FnMut`, `Fn(i64)` for
+/// `Fn<(i64,)>`.
+fn closures(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/closures");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a closure program", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(5000, "textDocument/hover", &at(&uri, pos(&text, "|x: i64| total", 0, 0)))?;
+    has("hover on a closure", &h, &["{closure@main.kl:23:15}: FnMut(i64)", "captures `total` by a writable view, `limit` by copy", "a view closure"])?;
+    let h = s.request(5001, "textDocument/hover", &at(&uri, pos(&text, "|x: i64| total", 0, 1)))?;
+    has("hover on a closure's parameter", &h, &["x: i64", "parameter"])?;
+    let h = s.request(5002, "textDocument/hover", &at(&uri, pos(&text, "add(1)", 0, 1)))?;
+    has("hover on a closure local", &h, &["let add: {closure@main.kl:23:15}", "FnMut(i64)"])?;
+    let h = s.request(5003, "textDocument/hover", &at(&uri, pos(&text, "FnMut(i64)", 0, 1)))?;
+    has("hover on an `Fn` bound", &h, &["trait FnMut<Args>: FnOnce<Args>", "What can be called more than once"])?;
+    let h = s.request(5004, "textDocument/hover", &at(&uri, pos(&text, "fn each", 0, 4)))?;
+    has("hover on a function with a call-only parameter", &h, &["fn each<F: FnMut(i64)>(n: i64, f: F)", "`F` is only called: it may be a closure that holds views"])?;
+    let h = s.request(5005, "textDocument/hover", &at(&uri, pos(&text, "fn keep", 0, 4)))?;
+    has("hover on a function keeping its closure", &h, &["`F` is kept"])?;
+    let (cl, cc) = pos(&text, "add(1)", 0, 4);
+    let r = result(s.request(5006, "textDocument/signatureHelp", &format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{cl},"character":{cc}}}}}"#, q(&uri))))?;
+    has("signature help of a closure's call", &sig_label(&r), &["add: FnMut(i64) [i64]"])?;
+    let c = s.request(5007, "textDocument/completion", &at(&uri, pos(&text, "total += i", 0, 0)))?;
+    has("completion in a closure's body", &c, &[r#""label":"total""#, r#""label":"limit""#, r#""label":"i""#])?;
+    let d = s.request(5008, "textDocument/definition", &at(&uri, pos(&text, "add(1)", 0, 1)))?;
+    let (dl, dc) = pos(&text, "|x: i64| total", 0, 0);
+    has("definition of a closure local's use", &d, &[&format!(r#""start":{{"line":{dl},"character":{dc}}}"#)])?;
+    let r = s.request(5009, "textDocument/references", &format!(r#"{{"textDocument":{{"uri":{}}},"position":{},"context":{{"includeDeclaration":true}}}}"#, q(&uri), at_pos(&text, "var total", 0, 4)))?;
+    let n = r.matches(r#""uri""#).count();
+    if n != 4 {
+        return Err(format!("references of a captured variable: {n} locations, expected 4:\n{r}"));
+    }
+    let r = s.request(5010, "textDocument/rename", &format!(r#"{{"textDocument":{{"uri":{}}},"position":{},"newName":"sum"}}"#, q(&uri), at_pos(&text, "var total", 0, 4)))?;
+    let edits = r.matches(r#""newText":"sum""#).count();
+    if edits != 4 {
+        return Err(format!("rename of a captured variable: {edits} edits, expected 4:\n{r}"));
+    }
+    // The quick fixes.
+    let ca = |t: &str, pat: &str, k: usize| {
+        let (l, c) = pos(t, pat, 0, k);
+        format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":{l},"character":{c}}},"end":{{"line":{l},"character":{}}}}},"context":{{"diagnostics":[]}}}}"#, q(&uri), c + 1)
+    };
+    let reads = text.replace("let h = keep(move |x| x * limit);", "var big = 4;\n    let h = keep(|x| x * big);");
+    change(s, &uri, 2, &reads);
+    let a = result(s.request(5011, "textDocument/codeAction", &ca(&reads, "keep(|x| x * big)", 0)))?;
+    has("the fixes for a closure reading a `var`", &a.to_string(), &[r#""title":"write `move`""#, r#""newText":"move ""#, r#""newText":"let big = big;\n    ""#])?;
+    let writes = text.replace("let h = keep(move |x| x * limit);", "let h = keep(|x| { total += x; x });");
+    change(s, &uri, 3, &writes);
+    let a = result(s.request(5012, "textDocument/codeAction", &ca(&writes, "keep(|x| { total", 0)))?;
+    lacks("no `move` for a closure writing a `var`", &a.to_string(), &["write `move`"])?;
+    let param = text.replace("    var f = f;\n    for i in 0..n {", "    for i in 0..n {");
+    change(s, &uri, 4, &param);
+    let a = result(s.request(5013, "textDocument/codeAction", &ca(&param, "f(i);", 0)))?;
+    has("the fix for an `FnMut` parameter", &a.to_string(), &[r#""newText":"var f = f;\n        ""#])?;
+    let angle = text.replace("fn keep<F: Fn(i64) -> i64>", "fn keep<F: Fn<(i64,)>>");
+    change(s, &uri, 5, &angle);
+    let a = result(s.request(5014, "textDocument/codeAction", &ca(&angle, "Fn<(i64,)>", 0)))?;
+    has("the fix for `Fn<(i64,)>`", &a.to_string(), &[r#""newText":"Fn(i64)""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+fn at_pos(text: &str, pat: &str, nth: usize, delta: usize) -> String {
+    let (l, c) = pos(text, pat, nth, delta);
+    format!(r#"{{"line":{l},"character":{c}}}"#)
 }

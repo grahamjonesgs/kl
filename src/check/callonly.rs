@@ -51,6 +51,8 @@ pub(crate) struct Obligation {
     pub span: Span,
     /// `()` for a result parameter (else a view for an `Fn` one).
     pub unit: bool,
+    /// Where the statement with the call starts (a quick fix's `let`).
+    pub stmt_lo: Option<u32>,
 }
 
 /// How a type mentions the parameter being judged.
@@ -684,7 +686,7 @@ impl FnChecker<'_> {
         if !(view || unit && !fn_bound) {
             return false;
         }
-        self.g.obligations.borrow_mut().push(Obligation { func: f, param: p, arg: t.clone(), span, unit });
+        self.g.obligations.borrow_mut().push(Obligation { func: f, param: p, arg: t.clone(), span, unit, stmt_lo: self.stmt_los.last().copied().flatten() });
         true
     }
 }
@@ -732,14 +734,14 @@ pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, diags: &mut Diags) {
         if let Some((at, what)) = why {
             d = d.note(Some(at), format!("`{who}` keeps it: {what}"));
         }
-        d = closure_helps(g, &o.arg, d);
+        d = closure_helps(g, &o.arg, o.stmt_lo, d);
         diags.push(d);
     }
 }
 
 /// The helps for a view closure where a value closure is needed (plan
 /// §30.5.5, JD31: `move` only when it writes no `var` it views).
-pub(crate) fn closure_helps(g: &Globals, t: &Type, mut d: Diag) -> Diag {
+pub(crate) fn closure_helps(g: &Globals, t: &Type, stmt_lo: Option<u32>, mut d: Diag) -> Diag {
     let defs = g.defs();
     let t = match t {
         Type::Ptr(x, _) => (**x).clone(),
@@ -770,10 +772,27 @@ pub(crate) fn closure_helps(g: &Globals, t: &Type, mut d: Diag) -> Diag {
             .help("a function that only calls its closure may change what it views: `for_each`, `fold`, or a `for` loop")
             .note(None, "`move` would give the closure its own copy of what it changes, and the variable would stay as it is");
     } else if !views.is_empty() {
+        // `move` (with its fix) where it leaves no view: every view the
+        // closure holds is one of a variable (JD31: none written).
+        let view_copies = c.captures.iter().any(|x| x.mode == crate::types::CaptureMode::Copy && defs.structs[id].fields.iter().any(|(n, t)| *n == x.name && crate::types::view_like(t, &defs)));
         let names: Vec<String> = views.iter().map(|x| format!("`{}`", x.name)).collect();
-        d = d.help(format!("write `move` to copy {} into the closure", names.join(", ")));
-        if let Some(x) = views.first() {
-            d = d.help(format!("or copy it into a `let` first: `let {} = {};`", x.name, x.name));
+        if !c.move_ && !view_copies {
+            d = d.help(format!("write `move` to copy (or move) {} into the closure", names.join(", "))).fix("write `move`", vec![(Span { lo: c.span.lo, hi: c.span.lo }, "move ".into())]);
+        }
+        // A `let` copy of each viewed `Copy` variable, before the statement.
+        let copies: Vec<&str> = views
+            .iter()
+            .filter(|x| defs.structs[id].fields.iter().any(|(n, t)| *n == x.name && matches!(t, Type::Ptr(inner, _) if crate::check::ops::copies(inner, &defs).is_ok())))
+            .map(|x| x.name.as_str())
+            .collect();
+        if !copies.is_empty() {
+            let text: String = copies.iter().map(|n| format!("let {n} = {n};")).collect::<Vec<_>>().join(" ");
+            d = d.help(format!("or copy it into a `let` first: `{text}`"));
+            if let Some(lo) = stmt_lo
+                && let Some(ind) = g.line_indent_before(lo)
+            {
+                d = d.fix(format!("copy into a `let` first: `{text}`"), vec![(Span { lo, hi: lo }, format!("{text}\n{ind}"))]);
+            }
         }
     } else {
         d = d.help("pass what the closure needs as a parameter, or use a function that only calls its closure (`for_each`, `fold`) or a `for` loop");

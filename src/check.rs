@@ -317,6 +317,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let verdicts = callonly::analyse(&g, &funcs);
     callonly::impls_keep(&g, &verdicts, diags);
     callonly::check_obligations(&g, &verdicts, diags);
+    crate::ide::verdicts(&verdicts);
     // The instantiations the bodies made, for the language server.
     crate::ide::enums(&g);
     linux_library_uses(&g, diags);

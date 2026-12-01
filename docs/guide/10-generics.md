@@ -435,6 +435,64 @@ so it frees the box, not the `T` in it (`drop` frees both). A `free` of a
 leak for an instance whose `T` owns memory): don't `free` one, let it be
 dropped, or `drop(xs)`.
 
+## Functions that take closures
+
+A bound of the `Fn` family (chapter 7) says what a function may do with a
+closure, and gives the closure its parameter types:
+
+```kl
+/// Calls `f` with each index below `n`: it only calls it.
+fn each<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+/// `R` is only a result: it may be `()`.
+fn with_log<R, F: FnOnce() -> R>(what: str, f: F) -> R {
+    print("start ", what, "\n");
+    let r = f();
+    print("end ", what, "\n");
+    r
+}
+
+fn main() {
+    var total = 0;
+    each(4, |i| total += i);
+    with_log("sum", || print(total, "\n"));
+    let twice = with_log("twice", || total * 2);
+    print(twice, "\n");
+}
+```
+```text output
+start sum
+6
+end sum
+start twice
+end twice
+12
+```
+
+A `T` may be stored, so no view is a type argument. But `|i| total += i`
+holds a view of `total`, and `each` takes it: klc works out, for each
+`Fn`-bounded parameter, whether the function only calls it, binds it to
+locals, passes it on (by value, by `&f` to a `*G` parameter, or in a
+closure) to functions that do the same, or leaves it to be dropped. Such a
+parameter is *call-only*, and it may be given a view closure; one the
+function keeps (in a struct, a `[dyn]` array, `Some(f)`, its result, with
+`alloc(F)` or `size_of(F)`) may not, and the error names what keeps it.
+Likewise a result parameter (`R`) that the function only passes on as a
+result may be `()`, for a closure that returns nothing. Both are inferred,
+not written (as Rust's signatures say nothing of them); hover and `klc
+doc` show them. A trait's method decides for its `impl`s, which must keep
+its promise.
+
+A recursive function passes its closure on by view: take `f: *F` and pass
+`f` itself to each recursive call (`*F` has `FnMut` when `F` does), from a
+helper that takes `F` and calls it once with `&f`; passing `&f` of an `F`
+parameter to itself would make an ever bigger type.
+
 ## Option, Result, and the size of a `T`
 
 `Option<T>` and `Result<T, E>` work in generic code as anywhere: `?`, `if

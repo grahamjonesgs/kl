@@ -897,6 +897,8 @@ impl Server {
             (span, t)
         } else if let Some(x) = traits::self_hover(a, off) {
             x
+        } else if let Some((span, sid)) = closure_at(a, off) {
+            (span, closure_text(a, sid))
         } else if let Some((span, ty)) = smallest_expr(a, off) {
             (span, md_code(&show(a, &ty)))
         } else {
@@ -933,6 +935,17 @@ impl Server {
         }
         if let Some(sp) = traits::assoc_target(a, span, &def) {
             return location(a, sp);
+        }
+        // A use of a closure held in a local (milestone J, plan §30.9): the
+        // closure expression.
+        if let Def::Local(decl) = def
+            && span != decl
+            && let Some(l) = a.index.local(decl)
+            && let Type::Struct(id) = l.ty
+            && let Some(c) = a.index.structs.get(id).and_then(|st| st.closure.as_ref())
+            && a.in_main(c.span.lo)
+        {
+            return location(a, c.span);
         }
         match def_span(a, &def) {
             Some(sp) => location(a, sp),
@@ -1173,6 +1186,11 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 "var-else" => (format!("var {}: {ty}", l.name), "bound by `var ... else`"),
                 k => (format!("{k} {}: {ty}", l.name), "local variable"),
             };
+            // A closure (milestone J): what it is.
+            let what = match &l.ty {
+                Type::Struct(id) if ix.structs.get(*id).is_some_and(|st| st.closure.is_some()) => format!("{what}\n\n{}", closure_text(a, *id)),
+                _ => what.to_string(),
+            };
             // Where it is dropped (milestone A).
             match ix.drops.iter().find(|(d, _)| *d == l.decl) {
                 Some((_, t)) => format!("{}\n\n{what}\n\n{t}", md_code(&code)),
@@ -1224,6 +1242,8 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 }
                 _ => what,
             };
+            // What it does with its closures (milestone J, plan §30.9).
+            let what = what + &closure_params(a, *id, &f.generics);
             with_doc(md_code(&signature(a, f)) + &what, &doc_comment(a, f.span))
         }
         Def::Struct(id) => {
@@ -1377,9 +1397,69 @@ fn describe(a: &Analysis, def: &Def) -> String {
             if let crate::types::ParamOf::Trait(t) = pd.of {
                 return format!("{}\n\nthe type implementing trait `{}` (in an `impl`, the type it is for)", md_code(&format!("Self: {}", ix.traits.name(t))), ix.traits.name(t));
             }
-            format!("{}\n\na type parameter of {}", md_code(&code), param_owner(a, pd))
+            let role = match ix.verdicts.iter().find(|v| v.1 == *p) {
+                Some((_, _, true, None)) => "\n\nonly called: it may be a closure that holds views".to_string(),
+                Some((_, _, true, Some(w))) => format!("\n\nkept, not only called ({w}): a closure given for it can't hold views"),
+                Some((_, _, false, None)) => "\n\nonly passed on as a result: it may be `()`".to_string(),
+                _ => String::new(),
+            };
+            format!("{}\n\na type parameter of {}{role}", md_code(&code), param_owner(a, pd))
         }
     }
+}
+
+/// The closure whose head (`|x|`, `move ||`) is at `off` (milestone J).
+fn closure_at(a: &Analysis, off: usize) -> Option<(Span, usize)> {
+    a.index.structs.iter().enumerate().find_map(|(i, st)| st.closure.as_ref().filter(|c| a.in_main(c.span.lo) && contains(c.span, off)).map(|c| (c.span, i)))
+}
+
+/// A closure as hover shows it (plan §30.9): its type and kind, what it
+/// captures and how, and whether it is a view closure.
+fn closure_text(a: &Analysis, sid: usize) -> String {
+    use crate::types::CaptureMode;
+    let ix = &a.index;
+    let d = ix.defs();
+    let Some(c) = ix.structs.get(sid).and_then(|st| st.closure.as_ref()) else { return String::new() };
+    let t = Type::Struct(sid);
+    let ps: Vec<String> = c.params.iter().map(|p| show(a, p)).collect();
+    let ret = if c.ret == Type::Unit { String::new() } else { format!(" -> {}", show(a, &c.ret)) };
+    let mut out = md_code(&format!("{}: {}({}){ret}", c.shown, c.kind.name(), ps.join(", ")));
+    let caps: Vec<String> = c
+        .captures
+        .iter()
+        .map(|x| {
+            let how = match x.mode {
+                CaptureMode::Copy => "by copy",
+                CaptureMode::StaticStr => "by copy (a static `str`)",
+                CaptureMode::Move => "by move",
+                CaptureMode::View(View::Mut) => "by a writable view",
+                CaptureMode::View(_) => "by a read-only view",
+            };
+            format!("`{}` {how}", x.name)
+        })
+        .collect();
+    out.push_str(&if caps.is_empty() { "\n\ncaptures nothing: it is also a function value".to_string() } else { format!("\n\ncaptures {}", caps.join(", ")) });
+    if crate::types::view_like(&t, &d) {
+        out.push_str("\n\na view closure: it can be given only to a function that only calls it");
+    }
+    out
+}
+
+/// A function's closure parameters as the verdicts say (milestone J):
+/// "`f` is only called: it may be a closure that holds views".
+fn closure_params(a: &Analysis, f: usize, gens: &[usize]) -> String {
+    let ix = &a.index;
+    let mut out = String::new();
+    for (_, p, call, why) in ix.verdicts.iter().filter(|v| v.0 == f && gens.contains(&v.1)) {
+        let n = ix.params.get(*p).map_or("?", |x| x.name.as_str());
+        match (call, why) {
+            (true, None) => out.push_str(&format!("\n\n`{n}` is only called: it may be a closure that holds views")),
+            (true, Some(w)) => out.push_str(&format!("\n\n`{n}` is kept ({w}): a closure given for it can't hold views")),
+            (false, None) => out.push_str(&format!("\n\n`{n}` is only passed on as a result: it may be `()`")),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The `///` comment lines just above the item whose name is at `name`,

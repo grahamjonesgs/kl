@@ -1,0 +1,28 @@
+// Milestone J (plan §30.9): the language server on closures.
+
+/// Calls `f` with each index below `n`.
+fn each<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+struct Holder<F> {
+    f: F,
+}
+
+/// Keeps its closure.
+fn keep<F: Fn(i64) -> i64>(f: F) -> Holder<F> {
+    Holder { f: f }
+}
+
+fn main() {
+    var total = 0;
+    let limit = 3;
+    let add = |x: i64| total += x + limit;
+    add(1);
+    each(3, |i| total += i);
+    let h = keep(move |x| x * limit);
+    print(total, (h.f)(2), "\n");
+}

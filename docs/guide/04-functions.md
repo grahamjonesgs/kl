@@ -46,8 +46,10 @@ fn main() {
 - Items can come in any order: a function may call one declared later in the
   file, and functions may call each other.
 - Recursion works.
-- There are no nested functions, and so no closures. Context is passed
-  explicitly, as a parameter. Chapter 7 shows how to hand a function around.
+- There are no nested functions. A closure (chapter 7) is a function
+  written where it is used, which may use the variables around it; or
+  context is passed explicitly, as a parameter. Chapter 7 shows how to hand
+  a function around.
 - Arguments are evaluated left to right. All arguments are passed **by value**:
   a struct or an array is copied, and an *owner* (a `box`, a `[dyn]` array, a
   String, or a struct holding one) *moves* into the function, which then drops

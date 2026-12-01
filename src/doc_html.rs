@@ -161,6 +161,8 @@ impl R<'_> {
             let what = match it.kind {
                 Kind::Enum => "Variants",
                 Kind::Trait => "Methods and implementations",
+                // A function's closure parameters (milestone J).
+                Kind::Fn | Kind::Method => "Closure parameters",
                 _ => "Fields",
             };
             let _ = write!(out, "<p class=\"members-head\">{what}</p>\n<dl class=\"members\">\n");

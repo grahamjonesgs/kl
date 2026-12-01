@@ -681,7 +681,9 @@ could apply to one type are an error where the later is written, and
 
 ## The prelude's traits
 
-Nine traits are always in scope, defined in klc's `lib/prelude.kl` in
+Nine traits are always in scope (and the `Fn` traits of chapter 7, and
+milestone I's `From`, `Into`, `TryFrom`, `TryInto` and `Iterator`),
+defined in klc's `lib/prelude.kl` in
 Kl's own syntax. They are Rust's, with the methods Kl can say:
 
 | Trait | Methods | Which types have it |
@@ -695,6 +697,13 @@ Kl's own syntax. They are Rust's, with the methods Kl can say:
 | `Debug` | `fmt` | every type: how it prints inside another value |
 | `Display` | `fmt` | every type: how it prints at the top of `print` |
 | `Drop` | `drop` | none until you write one |
+
+`FnOnce`, `FnMut` and `Fn` (chapter 7) are what can be called: closures
+have them by what their bodies do, function values all three, and a view
+`*G` or `*const G` of a type that has `FnMut` or `Fn`. They are bounds
+only, written `F: FnMut(i64) -> bool` (the arguments in parentheses, the
+result after `->`); no `impl` of them can be written, and their methods
+`call`, `call_mut` and `call_once` aren't called by name: `f(x)` calls.
 
 A type has these automatically, as chapter 10's table says, and you may
 replace or add to them with an `impl`. A program written before traits

@@ -687,7 +687,8 @@ impl FnChecker<'_> {
         let start = self.locals.len();
         let key = "probe".to_string();
         self.closures.push(Frame { count: 0, key: key.clone(), body: usize::MAX, infer: Some(Partial::Unknown), outer: Vec::new() });
-        let (ids, pre, body, _) = self.closure_body_in(c, params, None, start);
+        // (Recorded for the language server only once: by the second pass.)
+        let (ids, pre, body, _) = crate::ide::unrecorded(|| self.closure_body_in(c, params, None, start));
         let frame = self.closures.pop().unwrap();
         let _ = (ids, pre);
         let mut p = frame.infer.unwrap_or(Partial::Unknown);
@@ -824,6 +825,7 @@ impl FnChecker<'_> {
         let saved_bind = self.bind_view.take();
         let saved_pending = std::mem::take(&mut self.pending_stmts);
         self.scopes.push(HashMap::new());
+        let mark = crate::ide::mark();
         let mut ids = Vec::new();
         let mut pre = Vec::new();
         for (i, (p, _)) in c.params.iter().enumerate() {
@@ -855,6 +857,8 @@ impl FnChecker<'_> {
                 }
             }
         }
+        // The parameters are seen in the body (the language server).
+        crate::ide::rescope(mark, c.body.span, "param");
         let body = match ret {
             Some(r) if *r != Type::Unit => {
                 let x = self.expr(&c.body, Some(r));
