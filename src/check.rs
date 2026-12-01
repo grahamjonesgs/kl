@@ -387,7 +387,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let drop_hidden: Vec<(u32, bool)> = (0..g.mods.list.len()).map(|m| (g.mods.list[m].base, g.mods.hides_prelude(m, "drop"))).collect();
     let own_wheres = std::mem::take(&mut g.own_list);
     let proj_stops = g.proj_stop_texts();
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, verdicts };
+    let index_calls = g.index_calls.take().into_iter().collect();
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, verdicts };
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);

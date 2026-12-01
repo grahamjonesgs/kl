@@ -998,6 +998,14 @@ The details:
   callee write: two arguments can't view the same place if one of them
   is writable, and a view made from a parameter can't be in use across a
   call that is given the parameter.
+- A view argument taken of a place (`&xs`, `&p.a`, `&xs[0]`, `xs[..]`,
+  a box lent) is only reserved until its call (*two-phase*): later
+  arguments may read the place, as in `append(&xs, xs.len)`. One made
+  through a view that is already there, a view a call returned
+  (`&*at(&v, 0)`, `&get(&v).field`) or a view in a variable (`&*r`,
+  `&r.field`), keeps what it views in use, writable, until the call
+  (through a call's view, that is all of what the call was given): a
+  later argument may read that only through the same view (below).
 - What `xs[i]`, `a == b` and a `match` work on is held while their other
   parts run: `xs[grow(&xs)]` and `xs == grow(&xs)` are errors, and a
   `match` with a guard holds what it matches until an arm is chosen, so
@@ -1010,6 +1018,33 @@ The details:
   payload's data, and later arms see it as it now is.
 - An index or a slice reads what it indexes first: `v[{ v = w; 0 }..]`
   slices the value `v` had before the bound ran.
+
+An argument made through a view variable, then, may be read alongside
+through that variable, not around it:
+
+```kl fail
+struct Counter { n: i64 }
+
+fn peek(c: *const Counter) -> i64 {
+    c.n
+}
+
+fn set(c: *Counter, v: i64) {
+    c.n = v;
+}
+
+fn main() {
+    var c = Counter { n: 1 };
+    let r = &c;
+    set(&*r, peek(&*r) + 1);              // read through r itself: fine
+    set(&*r, peek(&c) + 1);               // r's view of c is in use
+}
+```
+```text error
+error: cannot use `c` while a writable view of `c` is in use
+note: from this writable view, which is in use until the call
+help: work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local; or read the place through the same view the argument is made from
+```
 
 ### Views and drops
 
@@ -1098,6 +1133,34 @@ fn main() {
 ```text output
 9
 ```
+
+The argument is borrowed from the call on, also when the result goes
+straight into another call: a writable result is in use from its call, so a
+later argument of that other call can't read what it views, even though an
+argument's own view of a place waits for its call (two-phase, above):
+
+```kl fail
+fn at(xs: []i64, i: i64) -> *i64 {
+    &xs[i]
+}
+
+fn add(p: *i64, k: i64) {
+    *p += k;
+}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2);
+    add(&*at(xs[..], 0), xs[1]);
+}
+```
+```text error
+error: cannot use `xs[..]` while a writable view of `xs[..]` is in use
+note: from the view `at` returns, which is in use from its call
+help: work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local
+```
+
+Work the later argument out first: `let k = xs[1]; add(&*at(xs[..], 0), k);`.
 
 With two view parameters, the caller couldn't tell which argument the
 result views, so the compiler can't check the call:

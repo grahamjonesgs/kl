@@ -271,6 +271,23 @@ fn script(s: &mut Session) -> Result<(), String> {
     )?;
     has("its range", &d, &[r#""range":{"start":{"line":3,"character":11},"end":{"line":3,"character":14}}"#])?;
 
+    // The two-phase loan hole (plan §29): a reserved argument made
+    // through the view a call returns, read by a later argument.
+    let hole = "fn get(v: *[dyn]i64) -> *i64 {\n    &v[0]\n}\nfn add(p: *i64, o: i64) {\n    *p += o;\n}\nfn main() {\n    var xs: [dyn]i64 = [];\n    append(&xs, 1);\n    add(&*get(&xs), xs.len);\n}\n";
+    let huri = "file:///tmp/kl-lsp-test/loanhole.kl";
+    open(s, huri, hole);
+    let d = s.diagnostics(huri)?;
+    has(
+        "diagnostics of the two-phase loan hole",
+        &d,
+        &[
+            "cannot use `xs` while a writable view of `xs` is in use",
+            r#""range":{"start":{"line":9,"character":20}"#,
+            r#"{"location":{"uri":"file:///tmp/kl-lsp-test/loanhole.kl","range":{"start":{"line":9,"character":10},"end":{"line":9,"character":18}}},"message":"from the view `get` returns, which is in use from its call"}"#,
+            "\\n= help: work out the later argument first",
+        ],
+    )?;
+
     // The target: a register Linux doesn't allow.
     let hw = "use board;\nfn main() {\n    Uart.tx_data = 65;\n}\n";
     let huri = "file:///tmp/kl-lsp-test/uart.kl";

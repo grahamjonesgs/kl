@@ -78,6 +78,9 @@ pub struct Program {
     /// (milestone J, check/callonly.rs), for the tools.
     #[allow(dead_code)] // the unit tests' (check/closures_tests.rs)
     pub verdicts: crate::check::Verdicts,
+    /// The spans of the calls `c[i]` makes, which the program doesn't
+    /// write (the loans' messages, plan §29).
+    pub index_calls: std::collections::HashSet<(u32, u32)>,
 }
 
 /// A `test fn` (milestone P).

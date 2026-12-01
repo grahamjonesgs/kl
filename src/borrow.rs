@@ -328,6 +328,11 @@ pub struct Cfg {
     pub loop_sites: BTreeSet<u32>,
     /// The sites that are a `match`'s hold of what it matches.
     pub match_sites: BTreeSet<u32>,
+    /// The sites that are the view a call returns, with the callee's name
+    /// for messages (`get`, `VN.index_mut`, "the function value") and
+    /// whether the program doesn't write the call (`c[i]`'s `index`/
+    /// `index_mut`).
+    pub call_sites: HashMap<u32, (String, bool)>,
     /// For each temporary view variable made from another view (`&p.f`,
     /// `s[1..]`, a call's result): that view.
     pub bases: Vec<Option<Var>>,
@@ -426,6 +431,7 @@ struct Builder<'a> {
     site_spans: Vec<Span>,
     loop_sites: BTreeSet<u32>,
     match_sites: BTreeSet<u32>,
+    call_sites: HashMap<u32, (String, bool)>,
     bases: Vec<Option<Var>>,
     moves: u32,
     errors: Vec<Diag>,
@@ -761,6 +767,7 @@ impl<'a> Builder<'a> {
             site_spans: Vec::new(),
             loop_sites: BTreeSet::new(),
             match_sites: BTreeSet::new(),
+            call_sites: HashMap::new(),
             bases: Vec::new(),
             moves: 0,
             errors: Vec::new(),
@@ -809,6 +816,7 @@ impl<'a> Builder<'a> {
             sites: b.site_spans,
             loop_sites: b.loop_sites,
             match_sites: b.match_sites,
+            call_sites: b.call_sites,
             bases,
             temps: b.temps,
             move_sites: b.move_sites,
@@ -1458,28 +1466,6 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Whether the place `x` is rooted at `*c.index_mut(i)` (milestone I:
-    /// a place written through a user index, through fields and built-in
-    /// elements of it; the verification's MINOR 1), in a template or an
-    /// instance.
-    fn index_mut_result(&self, x: &hir::Expr) -> bool {
-        let Some(t) = self.prog.traits.lang.index_mut else { return false };
-        let decl = self.prog.traits.defs[t.0].methods[0].func;
-        let mut x = strip(x);
-        loop {
-            match &x.kind {
-                H::Field(b, _) | H::Index(b, _) => x = strip(b),
-                // Through an owner in the element (`vn[0].bx.f`: the
-                // second verification's MINOR 3).
-                H::Deref(b) if matches!(b.ty, Type::Ptr(_, View::Own)) => x = strip(b),
-                _ => break,
-            }
-        }
-        let H::Deref(c) = &x.kind else { return false };
-        let H::Call(f, ..) = &strip(c).kind else { return false };
-        *f == decl || self.prog.funcs[*f].trait_decl == Some(decl) || self.prog.funcs[*f].inst.as_ref().is_some_and(|(g, _)| *g == decl || self.prog.funcs[*g].trait_decl == Some(decl))
-    }
-
     /// A call's argument of a view type: a borrow made in it is reserved
     /// until the call.
     fn arg_view(&mut self, e: &'a hir::Expr) -> Var {
@@ -1612,11 +1598,6 @@ impl<'a> Builder<'a> {
             H::AddrOf(x) => {
                 let p = self.place(x);
                 let ty = if read_only { Type::Str } else { e.ty.clone() };
-                // What `index_mut` returns (milestone I, `c[i] op= v`'s
-                // receiver) is in use from the call: not reserved, so the
-                // value may not read `c` (Rust's two-phase borrows don't
-                // cover `IndexMut` either; the core review's MINOR 2).
-                let reserved = reserved && !self.index_mut_result(x);
                 return Some(self.borrow(p, &ty, e.span, reserved));
             }
             H::Slice(b, lo, hi, _) => {
@@ -1677,10 +1658,7 @@ impl<'a> Builder<'a> {
             }
             H::Retype(x) => {
                 if x.ty.is_owner() && is_view {
-                    // An implicit borrow of what the owner holds (not
-                    // reserved when the owner is reached through
-                    // `index_mut`: the second verification's MINOR 3).
-                    let reserved = reserved && !self.index_mut_result(x);
+                    // An implicit borrow of what the owner holds.
                     let p = self.place_or_temp(x).with(Proj::Deref);
                     let ty = if read_only { Type::Str } else { e.ty.clone() };
                     return Some(self.borrow(p, &ty, e.span, reserved));
@@ -2450,8 +2428,10 @@ impl<'a> Builder<'a> {
         // isn't a part of the argument's path (milestone I, the second
         // verification's BLOCKER 2; main took `vn.at(0).d` for `vn.b`).
         let write = view_writes(ret, &self.prog.defs());
+        let hidden = self.prog.index_calls.contains(&(span.lo, span.hi));
         if let [v] = from[..] {
             let site = self.site(span, 3);
+            self.call_sites.insert(site, (name.to_string(), hidden));
             let defer = self.defer();
             let d = self.temp();
             self.set_base(d, v);
@@ -2461,6 +2441,7 @@ impl<'a> Builder<'a> {
         let mut each = Vec::new();
         for v in from {
             let site = self.site(span, 3);
+            self.call_sites.insert(site, (name.to_string(), hidden));
             let defer = self.defer();
             let t = self.temp();
             self.emit(Ev::Borrow { dst: t, site, place: Place::View(v, Vec::new()), write, span, reserved: false, defer, opaque: true });

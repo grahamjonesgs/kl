@@ -447,6 +447,7 @@ impl FnChecker<'_> {
         let want = self.subst_all(&self.g.funcs[fid].params[0].clone(), &self.g.funcs[fid].generics.clone(), &[bt.clone(), it.clone()]);
         let (temp, recv) = self.receiver(b, bspan, ast::Recv::Ref, &want, "ops.Index.index");
         let Some(call) = self.op_call(t, 0, bt, vec![it], vec![recv, i], span, span) else { return Ok(err_expr(span)) };
+        self.g.index_calls.borrow_mut().push((span.lo, span.hi));
         let call = match temp {
             Some((id, init)) => {
                 let ty = call.ty.clone();

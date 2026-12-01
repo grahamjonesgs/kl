@@ -4,7 +4,11 @@
 // calls written by hand are (`add_to(get_mut(&c, 0), peek(&c))`), and as
 // Rust refuses `v[0] += v[1]` on a `Vec` of a type with `AddAssign`. A
 // built-in array's element (`na[0] += na[1]`) and a plain place
-// (`n += n`) keep the two-phase reservation: accepted below.
+// (`n += n`) keep the two-phase reservation: accepted below. Since the
+// loan hole's fix (plan §29, LH1) this is the general rule's case: a view
+// made through the view a call returns keeps that view in use, so the
+// hand-written reborrow `add_to(&*get_mut(&c, 0), peek(&c))` is refused
+// too (OPEN_ITEMS §2); `c[i] op= v` keeps its plain message.
 use ops;
 
 #[derive(Copy)]
@@ -51,6 +55,7 @@ fn main() {
     vn[0] += peek(&vn);
     vn[0] += vn[1];
     add_to(get_mut(&vn, 0), peek(&vn));
+    add_to(&*get_mut(&vn, 0), peek(&vn));
     var na: [dyn]N = [];
     append(&na, N { v: 1 });
     append(&na, N { v: 2 });
@@ -60,7 +65,9 @@ fn main() {
     print(vn.a[0].v, na[0].v, n.v, "\n");
 }
 
-// error: gtraits_index_assign_loans.kl:51:19: error: cannot use `vn` while a writable view of `vn` is in use
-// error: gtraits_index_assign_loans.kl:52:14: error: cannot use `vn` while a writable view of `vn` is in use
-// error: gtraits_index_assign_loans.kl:53:34: error: cannot use `vn` while a writable view of `vn` is in use
-// error: 3 errors found
+// error: gtraits_index_assign_loans.kl:55:19: error: cannot use `vn` while a writable view of `vn` is in use
+// error: gtraits_index_assign_loans.kl:56:14: error: cannot use `vn` while a writable view of `vn` is in use
+// error: gtraits_index_assign_loans.kl:57:34: error: cannot use `vn` while a writable view of `vn` is in use
+// error: gtraits_index_assign_loans.kl:58:36: error: cannot use `vn` while a writable view of `vn` is in use
+// error: note: from the view `get_mut` returns, which is in use from its call
+// error: 4 errors found
