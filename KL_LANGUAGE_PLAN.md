@@ -17755,3 +17755,7 @@ explicitly two-phase, or through a copy of it (`let r = a`, one value), or
 a field apart (LH2). The review's 131 probes (work/all,
 work/q/c, work/v) all give their expected verdicts (LH3's klc: 9 not,
 the `either_*` ones).
+
+**Status of LH5.** LH5 ed295e6. `cargo test` release and debug in full:
+155 unit tests and the suite's 6887 passed, 0 failed, each;
+editors/vscode-test 79 + 13 + 53. No recorded tests/ir.sums hash changed.
