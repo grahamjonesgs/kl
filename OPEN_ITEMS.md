@@ -675,7 +675,9 @@ change it before the build starts):
   verification loops stopped after I-a's fifth and I-b's third rounds.
   Recorded as later work, not started: closing main's two-phase loan hole
   (§2) as a small milestone of its own, before klc ever emits `noalias`
-  (**built** 2026-12-01 as LH, plan §29, branch `loanhole`);
+  (**done** 2026-12-01 as LH, plan §29; merged eb643e0. Board: Linux
+  798/798 normal and checked, the board's klc 97/97, bare metal 11/12,
+  board-check 19 PASS, /usr/bin/klc updated);
   loading lib/iter.kl only when a program iterates; a way to raise the
   budget's limits; borrowing iterators and `IntoIterator` (with views in
   structs), blanket `impl`s and `DoubleEndedIterator` (with `dyn Trait`
@@ -745,7 +747,8 @@ change it before the build starts):
   LH5 (plan §29 "The verification's findings": the same view decided by
   value, on every path). Against main: still 0 newly refused and 0 IR
   differences in the repository and the guide; 74 of 400 and 74 of 320
-  (cursor, with either-readers) generated programs newly refused.
+  (cursor, with either-readers) generated programs newly refused. **Merged**
+  eb643e0 (2026-12-01) after the board tests.
 - **A tuple of views counts as one view** (found by the loan hole's
   second verification, ~/.cache/kl-loanhole-review/verify2.md): `let t =
   (get_mut(a, 0), a); add_to(&*t.0, peek(t.1));` compiles, a writable
