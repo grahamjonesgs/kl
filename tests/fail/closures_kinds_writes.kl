@@ -1,6 +1,7 @@
 // A closure that writes through a captured view by giving it on (an
 // argument, `append`, `take`, `swap`) is `FnMut`, as a direct write
-// through it is (milestone J, invariant 6, the core review's M1; rustc
+// through it is (milestone J, invariant 6, the core review's M1 and the verification's
+// MINOR 1; rustc
 // E0596 for each, design: the twin `bump(p)` with `p: &mut i64`).
 
 fn apply<F: Fn()>(f: F) {
@@ -10,6 +11,35 @@ fn apply<F: Fn()>(f: F) {
 
 fn bump(p: *i64) {
     *p += 1;
+}
+
+fn consume(o: Option<*i64>) {
+    if let Some(p) = o {
+        *p += 1;
+    }
+}
+
+fn consume2(t: (*i64, i64)) {
+    *t.0 += t.1;
+}
+
+/// A writable view given on any other way (the verification's MINOR 1):
+/// to a function value, in an `Option` or tuple literal, or through a
+/// local copy (rustc E0596 for the `fn` value; it refuses the others too,
+/// as moving the `&mut`).
+fn flows(p: *i64) {
+    let g: fn(*i64) = bump;
+    apply(|| g(p));
+    apply(|| consume(Some(p)));
+    apply(|| consume2((p, 1)));
+    apply(|| {
+        let q = p;
+        bump(q);
+    });
+    apply(|| {
+        let r = p;
+        *r += 1;
+    });
 }
 
 fn go(p: *i64, q: *i64, v: *[dyn]i64, s: *String) {
@@ -28,10 +58,16 @@ fn main() {
     var v: [dyn]i64 = [];
     var s = format("x");
     go(&n, &m, &v, &s);
+    flows(&n);
 }
 
-// error: closures_kinds_writes.kl:16:5: error: `{closure@closures_kinds_writes.kl:16:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
-// error: closures_kinds_writes.kl:16:19: note: it is `FnMut` because it changes `p` here
-// error: closures_kinds_writes.kl:17:5: error: `{closure@closures_kinds_writes.kl:17:11}` is `FnMut`
-// error: closures_kinds_writes.kl:18:5: error: `{closure@closures_kinds_writes.kl:18:11}` is `FnMut`
-// error: closures_kinds_writes.kl:22:5: error: `{closure@closures_kinds_writes.kl:22:11}` is `FnMut`
+// error: closures_kinds_writes.kl:32:5: error: `{closure@closures_kinds_writes.kl:32:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:33:5: error: `{closure@closures_kinds_writes.kl:33:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:34:5: error: `{closure@closures_kinds_writes.kl:34:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:35:5: error: `{closure@closures_kinds_writes.kl:35:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:39:5: error: `{closure@closures_kinds_writes.kl:39:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:46:5: error: `{closure@closures_kinds_writes.kl:46:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:47:5: error: `{closure@closures_kinds_writes.kl:47:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:48:5: error: `{closure@closures_kinds_writes.kl:48:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:52:5: error: `{closure@closures_kinds_writes.kl:52:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:46:19: note: it is `FnMut` because it changes `p` here

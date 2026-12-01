@@ -139,6 +139,11 @@ impl Walk<'_> {
                 if *id < self.start {
                     let u = match ctx {
                         Ctx::Value if self.owns(&self.locals[*id].ty) => Use::Move,
+                        // A writable view taken as a value (copied into a
+                        // local or a literal, given to a function value):
+                        // what has it may write through it, so the closure
+                        // does (invariant 6, the verification's MINOR 1).
+                        Ctx::Value if crate::types::view_writes(&e.ty, self.d) => Use::WriteThrough,
                         Ctx::Value | Ctx::Read => Use::Read,
                         Ctx::Write => Use::Write,
                         Ctx::Through => Use::WriteThrough,

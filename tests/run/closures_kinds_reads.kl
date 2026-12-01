@@ -1,0 +1,56 @@
+// A closure that only reads through a captured writable view (giving it
+// as a read-only view, calling a `self` method) stays `Fn` (milestone J,
+// invariant 6; the verification's m1b, m1c).
+
+struct Counter {
+    n: i64,
+}
+
+impl Counter {
+    fn get(self) -> i64 {
+        self.n
+    }
+}
+
+fn apply<F: Fn() -> i64>(f: F) -> i64 {
+    f()
+}
+
+fn peek(p: *const i64) -> i64 {
+    *p
+}
+
+fn total(xs: []const i64) -> i64 {
+    var s = 0;
+    for x in xs {
+        s += x;
+    }
+    s
+}
+
+fn len_of(v: *const [dyn]i64) -> i64 {
+    v.len
+}
+
+fn go(p: *i64, xs: []i64, v: *[dyn]i64) -> i64 {
+    apply(|| peek(p)) + apply(|| total(xs)) + apply(|| len_of(v))
+}
+
+fn go2(c: *Counter, cs: []Counter) -> i64 {
+    apply(|| c.get()) + apply(|| cs[0].get())
+}
+
+fn main() {
+    var a = 5;
+    var arr = [1, 2, 3];
+    var v: [dyn]i64 = [];
+    append(&v, 1);
+    print(go(&a, arr[..], &v), "\n");
+    free(v);
+    var c = Counter { n: 4 };
+    var cs = [Counter { n: 1 }];
+    print(go2(&c, cs[..]), "\n");
+}
+
+// out: 12
+// out: 5
