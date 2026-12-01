@@ -697,7 +697,15 @@ Graham may reorder):
   what they unlock: `map`, `filter`, `fold`, `any`/`all`, `find`, ... on
   iterators, `Option`/`Result` combinators, `sort_by`. A (automatic drop)
   answered the old question of who frees a closure's environment (§2,
-  "Capturing closures").
+  "Capturing closures"). **J0** (branch `closures`): the design, plan §30,
+  for the independent design review; decisions JD1–JD24 decided by
+  Claude, for Graham to review: value closures and second-class view
+  closures (the brief's (b), on Kl's tuple-of-views rules), call-only
+  parameters inferred, the capture rule (copy a `Copy` `let`, view a
+  `var`), `move` contextual by a token scan, J's methods found last, J's
+  library loaded only when named, a split into J-a (the language) and
+  J-b (the library); `impl Trait` in return position recommended as a
+  short milestone after J (JD21).
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
