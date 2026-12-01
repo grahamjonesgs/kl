@@ -658,6 +658,12 @@ cff1abecb57a76f2 klausscpu-none tests/run/link_section.kl
 44464c1d00fd6d8f x86_64-linux tests/run/linked_list.kl
 4f4b39ba73cbf0cd klausscpu-linux tests/run/linked_list.kl
 d0544a4d7e860dff klausscpu-none tests/run/linked_list.kl
+518171b175d24934 x86_64-linux tests/run/loanhole_cursor_ok.kl
+f2f4d6071b49afc2 klausscpu-linux tests/run/loanhole_cursor_ok.kl
+f01f3429b9e7dbc6 klausscpu-none tests/run/loanhole_cursor_ok.kl
+edc02eff1bb6de6b x86_64-linux tests/run/loanhole_two_phase_ok.kl
+e54a1fa76deda249 klausscpu-linux tests/run/loanhole_two_phase_ok.kl
+2223ffc3c66877e3 klausscpu-none tests/run/loanhole_two_phase_ok.kl
 6f4914283236050d x86_64-linux tests/run/loop_value_types.kl
 732ce7a9984c1427 klausscpu-linux tests/run/loop_value_types.kl
 38fee5bf15579841 klausscpu-none tests/run/loop_value_types.kl
