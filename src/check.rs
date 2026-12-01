@@ -116,6 +116,8 @@ impl<'a> FnChecker<'a> {
             closure_base: String::new(),
             closure_hint: None,
             stmt_los: Vec::new(),
+            body_first: None,
+            fixed_params: Vec::new(),
         }
     }
 }
@@ -1173,6 +1175,10 @@ struct FnChecker<'a> {
     closure_hint: Option<closures::ClosureHint>,
     /// Where each statement being checked starts (innermost last).
     stmt_los: Vec<Option<u32>>,
+    /// The function's body (its `{`) and where its first statement starts.
+    body_first: Option<(u32, u32)>,
+    /// The parameters given the fix `var f = f;` already (once each).
+    fixed_params: Vec<Span>,
 }
 
 /// A diagnostic's notes, each maybe pointing somewhere.
@@ -2498,6 +2504,13 @@ impl FnChecker<'_> {
         self.recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
         self.func_id = Some(id);
         self.closure_base = f.name.name.clone();
+        // Where the body's first statement starts (milestone J: the fix
+        // `var f = f;` for a parameter called as `FnMut` goes there).
+        self.body_first = match (f.body.stmts.first(), &f.body.tail) {
+            (Some(st), _) => self.stmt_lo(st).map(|lo| (f.body.span.lo, lo)),
+            (None, Some(t)) => Some((f.body.span.lo, t.span.lo)),
+            _ => None,
+        };
         // An `unsafe fn`'s body is `unsafe` code (no warning if it does
         // nothing that needs it, as in Rust).
         if f.unsafe_.is_some() {
@@ -3030,15 +3043,20 @@ impl FnChecker<'_> {
     }
 
     /// Returns the statement and whether it never completes.
-    fn stmt(&mut self, s: &ast::Stmt) -> (hir::Stmt, bool) {
-        // Where it starts (milestone J: the fix `var f = f;` goes there).
-        let lo = match s {
+    /// Where statement `s` starts.
+    fn stmt_lo(&self, s: &ast::Stmt) -> Option<u32> {
+        match s {
             ast::Stmt::Let { name, mutable, .. } => self.word_before(name.span.lo, if *mutable { "var" } else { "let" }).map(|w| w.lo),
             ast::Stmt::Assign { place, .. } => Some(place.span.lo),
             ast::Stmt::Expr { expr, .. } => Some(expr.span.lo),
             ast::Stmt::LetElse { span, .. } => Some(span.lo),
             ast::Stmt::Defer(_) | ast::Stmt::WaitUntil(..) => None,
-        };
+        }
+    }
+
+    fn stmt(&mut self, s: &ast::Stmt) -> (hir::Stmt, bool) {
+        // Where it starts (milestone J: a quick fix's `let` goes there).
+        let lo = self.stmt_lo(s);
         self.stmt_los.push(lo);
         let (st, d) = self.stmt_inner(s);
         self.stmt_los.pop();

@@ -695,6 +695,7 @@ impl FnChecker<'_> {
     fn closure_ret_probe(&mut self, c: &ast::Closure, params: &[Type]) -> Result<Type, String> {
         let n_diags = self.diags.list.len();
         let n_structs = self.g.structs.len();
+        let n_obligations = self.g.obligations.borrow().len();
         let n_locals = self.locals.len();
         let n_bodies = self.g.closure_funcs.borrow().len();
         let counts = (self.closure_count, self.closures.last().map(|f| f.count));
@@ -728,6 +729,9 @@ impl FnChecker<'_> {
             self.diags.list.truncate(n_diags);
         }
         self.g.closure_dead.borrow_mut().extend(n_structs..self.g.structs.len());
+        // (And its calls' obligations: the second pass makes them again,
+        // with its closures; the core review's N2.)
+        self.g.obligations.borrow_mut().truncate(n_obligations);
         self.locals.truncate(n_locals);
         self.local_info.truncate(n_locals);
         self.g.closure_funcs.borrow_mut().truncate(n_bodies);
@@ -998,7 +1002,7 @@ impl FnChecker<'_> {
             let _ = owns;
             let write_at = mine.iter().find(|(_, u, _)| matches!(u, Use::Write | Use::WriteThrough)).map(|x| x.2);
             let move_at = mine.iter().find(|(_, u, _)| *u == Use::Move).map(|x| x.2);
-            caps.push((id, Capture { name, mode, decl, used, writes: writes || through, assigns: writes, moves, write_at, move_at }, field_ty));
+            caps.push((id, Capture { name, mode, decl, used, writes: writes || through, assigns: writes, of_var: is_var, moves, write_at, move_at }, field_ty));
         }
         if bad {
             return err_expr(span);
@@ -1382,9 +1386,15 @@ impl FnChecker<'_> {
                     }
                     RootKind::Param => {
                         let help = format!("a parameter can't change: write `var {name} = {name};` first, and call that");
-                        if let Some(Some(lo)) = self.stmt_los.last()
-                            && let Some(fix) = self.g.line_indent_before(*lo).map(|ind| (Span { lo: *lo, hi: *lo }, format!("var {name} = {name};\n{ind}")))
+                        // As the body's first statement (not in a loop, nor
+                        // between two calls; the tools review's MINOR 1),
+                        // once for all the calls; a function's parameter only.
+                        if let Some((open, lo)) = self.body_first
+                            && decl.lo < open
+                            && !self.fixed_params.contains(decl)
+                            && let Some(fix) = self.g.line_indent_before(lo).map(|ind| (Span { lo, hi: lo }, format!("var {name} = {name};\n{ind}")))
                         {
+                            self.fixed_params.push(*decl);
                             d = d.fix(format!("write `var {name} = {name};` first"), vec![fix]);
                         }
                         d = d.help(help);

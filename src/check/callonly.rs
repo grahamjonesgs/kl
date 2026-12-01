@@ -764,7 +764,7 @@ pub(crate) fn closure_helps(g: &Globals, t: &Type, stmt_lo: Option<u32>, mut d: 
         let note = match x.mode {
             crate::types::CaptureMode::View(View::Mut) => format!("the closure holds a writable view of `{}`: it changes `{}`", x.name, x.name),
             crate::types::CaptureMode::View(_) => format!("the closure holds a read-only view of `{}`: it reads `{}`", x.name, x.name),
-            crate::types::CaptureMode::Copy if !c.move_ || true => {
+            crate::types::CaptureMode::Copy => {
                 let ft = defs.structs[id].fields.iter().find(|(n, _)| *n == x.name).map(|(_, t)| t.clone());
                 if ft.is_some_and(|t| crate::types::view_like(&t, &defs)) {
                     format!("the closure holds a copy of `{}`, which is a view", x.name)
@@ -788,10 +788,12 @@ pub(crate) fn closure_helps(g: &Globals, t: &Type, stmt_lo: Option<u32>, mut d: 
         if !c.move_ && !view_copies {
             d = d.help(format!("write `move` to copy (or move) {} into the closure", names.join(", "))).fix("write `move`", vec![(Span { lo: c.span.lo, hi: c.span.lo }, "move ".into())]);
         }
-        // A `let` copy of each viewed `Copy` variable, before the statement.
+        // A `let` copy of each viewed `var` the closure would then copy (a
+        // `Copy` one of at most 16 bytes, the capture rule's: the tools
+        // review's MINOR 4), before the statement.
         let copies: Vec<&str> = views
             .iter()
-            .filter(|x| defs.structs[id].fields.iter().any(|(n, t)| *n == x.name && matches!(t, Type::Ptr(inner, _) if crate::check::ops::copies(inner, &defs).is_ok())))
+            .filter(|x| x.of_var && defs.structs[id].fields.iter().any(|(n, t)| *n == x.name && matches!(t, Type::Ptr(inner, _) if crate::check::ops::copies(inner, &defs).is_ok() && !crate::types::has_param(inner, &defs) && crate::types::size_align(inner, &defs).0 <= 16)))
             .map(|x| x.name.as_str())
             .collect();
         if !copies.is_empty() {

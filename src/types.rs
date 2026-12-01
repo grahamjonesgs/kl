@@ -1712,6 +1712,8 @@ pub struct Capture {
     pub writes: bool,
     /// The body writes the capture itself (not only through it).
     pub assigns: bool,
+    /// The variable is a `var`.
+    pub of_var: bool,
     pub moves: bool,
     /// Where it first does (for messages).
     pub write_at: Option<crate::diag::Span>,

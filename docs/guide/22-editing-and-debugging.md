@@ -188,8 +188,9 @@ one target and wrong for another.
   captured variable cover its uses in closure bodies. Quick fixes: `move`
   for a closure given to a function that keeps it and only reads the
   variables it views (never for one that writes one: `move` would make it
-  write its own copy), a `let` copy of what it reads (`let limit =
-  limit;`), `var f = f;` before calling an `FnMut` parameter, `Fn(i64)`
+  write its own copy), a `let` copy of a small `var` it reads (`let
+  limit = limit;`), `var f = f;` as the function body's first statement
+  for a parameter called as `FnMut` (once for all its calls), `Fn(i64)`
   for `Fn<(i64,)>`, and a block for `|x| -> i64 x`.
 - **Modules**: the server reads a module from its open editor if it has one
   (unsaved changes included), else from the disk. A problem in a module

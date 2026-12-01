@@ -1,0 +1,14 @@
+// Milestone J (the tools review's MINOR 3): a generic function's closure
+// has a DWARF type per instance (`{closure@main.kl:6:18}<i64>`, `<f64>`),
+// so lldb shows each instance's captures with its own layout.
+
+fn pick<T: Copy>(a: T, b: T, first: bool) -> T {
+    let choose = || if first { a } else { b };
+    choose()
+}
+
+fn main() {
+    let x = pick(10, 20, true);
+    let y = pick(1.5, 2.5, false);
+    print(x, " ", y, "\n");
+}

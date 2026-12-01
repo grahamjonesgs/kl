@@ -1207,3 +1207,40 @@ pub fn lldb_closures(out_dir: &Path) -> Result<(), String> {
     let out = lldb(&script, out_dir, "closures")?;
     in_order(&out, &expect)
 }
+
+/// Milestone J (the tools review's MINOR 3): a generic closure's instances
+/// are distinct DWARF types, so the second instance's captures show with
+/// its own layout after the first's were seen.
+pub fn lldb_closures_generic(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/closures_generic");
+    let exe = out_dir.join("closures_generic.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        "breakpoint set -n \"pick<i64>.{closure#0}\"".into(),
+        "breakpoint set -n \"pick<f64>.{closure#0}\"".into(),
+        "run".into(),
+        "frame variable a b".into(),
+        "continue".into(),
+        "frame variable a b".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "`pick<i64>.{closure#0}(self=*const {closure@main.kl:6:18}<i64> first=true a=10 b=20)",
+        "(i64) a = 10",
+        "(i64) b = 20",
+        "`pick<f64>.{closure#0}(self=*const {closure@main.kl:6:18}<f64> first=false a=1.5 b=2.5)",
+        "(f64) a = 1.5",
+        "(f64) b = 2.5",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "closures_generic")?;
+    in_order(&out, &expect)
+}

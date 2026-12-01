@@ -1781,7 +1781,23 @@ fn closures(s: &mut Session) -> Result<(), String> {
     let param = text.replace("    var f = f;\n    for i in 0..n {", "    for i in 0..n {");
     change(s, &uri, 4, &param);
     let a = result(s.request(5013, "textDocument/codeAction", &ca(&param, "f(i);", 0)))?;
-    has("the fix for an `FnMut` parameter", &a.to_string(), &[r#""newText":"var f = f;\n        ""#])?;
+    // As the body's first statement, not inside the loop (the tools
+    // review's MINOR 1): applied, the program compiles.
+    let (fl, fc) = pos(&param, "for i in 0..n {", 0, 0);
+    has("the fix for an `FnMut` parameter", &a.to_string(), &[r#""newText":"var f = f;\n    ""#, &format!(r#""range":{{"start":{{"line":{fl},"character":{fc}}}"#)])?;
+    let fixed = param.replace("    for i in 0..n {", "    var f = f;\n    for i in 0..n {");
+    change(s, &uri, 40, &fixed);
+    let d = s.latest_diagnostics(&uri)?;
+    has("the `var f = f;` fix applied", &d, &[r#""diagnostics":[]"#])?;
+    // Two calls: one fix, for both.
+    let two = text.replace("    var f = f;\n    for i in 0..n {\n        f(i);\n    }", "    f(0);\n    f(1);");
+    change(s, &uri, 41, &two);
+    let a1 = result(s.request(5015, "textDocument/codeAction", &ca(&two, "f(0);", 0)))?.to_string();
+    let a2 = result(s.request(5016, "textDocument/codeAction", &ca(&two, "f(1);", 0)))?.to_string();
+    let n = |a: &str| a.matches(r#""newText":"var f = f;"#).count();
+    if n(&a1) + n(&a2) != 1 {
+        return Err(format!("the `var f = f;` fix offered other than once for two calls:\n{a1}\n{a2}"));
+    }
     let angle = text.replace("fn keep<F: Fn(i64) -> i64>", "fn keep<F: Fn<(i64,)>>");
     change(s, &uri, 5, &angle);
     let a = result(s.request(5014, "textDocument/codeAction", &ca(&angle, "Fn<(i64,)>", 0)))?;

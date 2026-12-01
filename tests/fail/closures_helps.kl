@@ -1,0 +1,43 @@
+// The helps for a view closure given to a function that keeps it
+// (milestone J, plan §30.5.5): `let x = x;` only for a `var` the closure
+// would then copy (a `Copy` one of at most 16 bytes; the tools review's
+// MINOR 4: a `let` over 16 bytes is viewed again); in a closure whose
+// result is worked out from its body, the same notes and helps (the core
+// review's N2).
+
+struct Big {
+    a: i64,
+    b: i64,
+    c: i64,
+}
+
+fn keep<G: Fn() -> i64>(g: G) -> G {
+    g
+}
+
+fn parse(x: i64) -> Option<i64> {
+    Some(x)
+}
+
+fn main() {
+    let big = Big { a: 1, b: 2, c: 3 };
+    let h = keep(|| big.a + big.c);
+    var vbig = Big { a: 1, b: 2, c: 3 };
+    let v = keep(|| vbig.a);
+    var n = 3;
+    let c = |x: i64| {
+        let p = parse(x)?;
+        let k = keep(|| n);
+        Some(p + k())
+    };
+}
+
+// error: closures_helps.kl:24:13: error: `keep` keeps its `G`
+// error: = help: write `move` to copy (or move) `big` into the closure
+// error: closures_helps.kl:26:13: error: `keep` keeps its `G`
+// error: = help: write `move` to copy (or move) `vbig` into the closure
+// error: closures_helps.kl:30:17: error: `keep` keeps its `G`
+// error: closures_helps.kl:30:25: note: the closure holds a read-only view of `n`: it reads `n`
+// error: = help: or copy it into a `let` first: `let n = n;`
+// no-error: `let big = big;`
+// no-error: `let vbig = vbig;`
