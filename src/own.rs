@@ -229,6 +229,13 @@ impl<'a> StaticStrs<'a> {
             H::Block(b) => b.tail.as_ref().and_then(|t| self.why(t)),
             // A str a tuple holds (milestone Q): a local value, which may
             // hold any str.
+            // A str a closure copied (milestone J, the review's B2): a
+            // static one stays static; any other is a parameter's or a
+            // local's text, which may not live as long.
+            H::Field(b, i) if crate::types::is_closure(&b.ty, &self.prog.defs()) => match &b.ty {
+                Type::Struct(id) => crate::types::closure_of(*id, &self.prog.defs()).and_then(|(c, _)| c.captures.get(*i).filter(|x| x.mode != crate::types::CaptureMode::StaticStr).map(|x| Why { what: format!("`{}`, a str the closure copied", x.name), at: Some(x.decl) })),
+                _ => None,
+            },
             H::Field(b, _) if crate::types::is_tuple(&b.ty, &self.prog.defs()) => Some(Why { what: format!("the str {} holds", crate::names::a_type(&crate::types::TypeDisplay { ty: &b.ty, defs: self.prog.defs() }.to_string())), at: None }),
             H::If(_, t, els) => t.tail.as_ref().and_then(|x| self.why(x)).or_else(|| els.as_ref().and_then(|x| self.why(x))),
             H::Match(_, arms) => arms.iter().find_map(|a| self.why(&a.body)),

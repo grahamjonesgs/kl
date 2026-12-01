@@ -9123,6 +9123,8 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
     // key, `impl#N::area`: milestone W's review, core m-6); others as before.
     let fname = |f: usize| match g.funcs.get(f) {
         Some(sig) if sig.trait_fn.is_some() => crate::ide::fn_shown(g, sig),
+        // A closure's body (milestone J): the closure, as messages show it.
+        _ if funcs[f].name.contains("{closure#") => g.structs.iter().find_map(|s| s.closure.as_ref().filter(|c| c.body == f).map(|c| c.shown.clone())).unwrap_or_else(|| funcs[f].name.clone()),
         _ => funcs[f].name.clone(),
     };
     for fx in facts.iter_mut() {

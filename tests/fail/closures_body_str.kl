@@ -1,0 +1,50 @@
+// A `str` a closure copied (a parameter's text) isn't static in the
+// closure's body (milestone J, the core review's B2): it can't be stored
+// in a field, a global or a `[dyn]str`, as a tuple's can't (rustc:
+// "lifetime may not live long enough", "borrowed data escapes").
+
+struct Holder {
+    name: str,
+}
+
+var LAST: str = "";
+var NAMES: [dyn]str = [];
+
+fn each<F: FnMut()>(f: F) {
+    var f = f;
+    f();
+}
+
+fn into_var(s: str) -> Holder {
+    var out = Holder { name: "none" };
+    each(|| out = Holder { name: s });
+    out
+}
+
+fn returned(s: str) -> Holder {
+    let c = || Holder { name: s };
+    c()
+}
+
+fn remember(s: str) {
+    each(|| {
+        LAST = s;
+        append(&NAMES, s);
+    });
+}
+
+fn main() {
+    // A static `str` the closure copies stays static.
+    let lit = "static";
+    let k = || Holder { name: lit };
+    print(k().name, "\n");
+    let owned = format("dynamic");
+    print(into_var(owned).name, returned(owned).name, "\n");
+    remember(owned);
+}
+
+// error: closures_body_str.kl:20:34: error: can't store this str in the field `Holder.name`: it views `s`, a str the closure copied, which may not live as long
+// error: closures_body_str.kl:25:31: error: can't store this str in the field `Holder.name`: it views `s`, a str the closure copied
+// error: closures_body_str.kl:31:16: error: can't store this str in the top-level variable `LAST`: it views `s`, a str the closure copied
+// error: closures_body_str.kl:32:24: error: can't store this str in a [dyn]str array: it views `s`, a str the closure copied
+// no-error: closures_body_str.kl:39

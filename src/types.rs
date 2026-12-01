@@ -518,7 +518,7 @@ pub fn holds_formatter(t: &Type, d: &Defs) -> bool {
         Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => holds_formatter(e, d),
         Type::Struct(id) => {
             let s = &d.structs[*id];
-            (s.tuple && s.fields.iter().any(|(_, f)| holds_formatter(f, d))) || s.inst.as_ref().is_some_and(|(_, args)| args.iter().any(|a| holds_formatter(a, d)))
+            ((s.tuple || s.closure.is_some()) && s.fields.iter().any(|(_, f)| holds_formatter(f, d))) || s.inst.as_ref().is_some_and(|(_, args)| args.iter().any(|a| holds_formatter(a, d)))
         }
         Type::Tagged(id) | Type::Enum(id) => {
             let e = &d.enums[*id];

@@ -2840,7 +2840,9 @@ impl<'a> Builder<'a> {
 /// a value can be nowhere else).
 fn tuple_root<'e>(e: &'e hir::Expr, d: &crate::types::Defs) -> Option<&'e hir::Expr> {
     let H::Field(b, _) = &e.kind else { return None };
-    if !crate::types::is_tuple(&b.ty, d) {
+    // (A closure holding views, milestone J, is one too: its captures are
+    // its elements, the review's B1.)
+    if !crate::types::is_tuple(&b.ty, d) && !(crate::types::is_closure(&b.ty, d) && view_like(&b.ty, d)) {
         return None;
     }
     match tuple_root(b, d) {
@@ -2866,6 +2868,9 @@ fn place_text(e: &hir::Expr, f: &Func, prog: &Program) -> Option<String> {
     match &e.kind {
         H::Local(id) => Some(f.locals[*id].name.clone()),
         H::Global(g) => Some(prog.globals[*g].name.clone()),
+        // A closure's capture in its body (milestone J): its name.
+        H::Field(b, i) if closure_capture(b, *i, prog).is_some() => closure_capture(b, *i, prog),
+        H::Deref(x) if matches!(&x.kind, H::Field(b, i) if closure_capture(b, *i, prog).is_some()) => place_text(x, f, prog),
         H::Field(b, i) => {
             let base = match &b.kind {
                 // `p.f` through a pointer or box: the `*` is implicit.
@@ -2882,6 +2887,34 @@ fn place_text(e: &hir::Expr, f: &Func, prog: &Program) -> Option<String> {
         H::Deref(p) => Some(format!("*{}", place_text(p, f, prog)?)),
         _ => None,
     }
+}
+
+/// What a view closure's views point to, as source, when it holds one
+/// view: the `var` it views (`v`), or through the view it copied (`*p`,
+/// `xs[..]`); and that place's type.
+fn closure_param_text(prog: &Program, cid: usize) -> Option<(String, Type)> {
+    let d = prog.defs();
+    let (c, _) = crate::types::closure_of(cid, &d)?;
+    let views: Vec<(usize, &crate::types::Capture)> = c.captures.iter().enumerate().filter(|(k, _)| prog.structs[cid].fields.get(*k).is_some_and(|(_, t)| view_like(t, &d))).collect();
+    let [(k, cap)] = views[..] else { return None };
+    let ft = prog.structs[cid].fields[k].1.clone();
+    Some(match (&cap.mode, &ft) {
+        (crate::types::CaptureMode::View(_), Type::Ptr(t, _)) => (cap.name.clone(), (**t).clone()),
+        (_, Type::Ptr(t, _)) => (cap.name.clone(), (**t).clone()),
+        (_, t) => (format!("{}[..]", cap.name), t.elem().unwrap_or(Type::Error)),
+    })
+}
+
+/// The name of capture `i` of the closure `b` is (or points to), when `b`
+/// is a closure's receiver (milestone J).
+fn closure_capture(b: &hir::Expr, i: usize, prog: &Program) -> Option<String> {
+    let t = match &b.ty {
+        Type::Ptr(t, _) => (**t).clone(),
+        t => t.clone(),
+    };
+    let Type::Struct(id) = t else { return None };
+    let (c, _) = crate::types::closure_of(id, &prog.defs())?;
+    c.captures.get(i).map(|x| x.name.clone())
 }
 
 /// The value whose type has a `Drop` that moving the place `e` would take
@@ -3252,11 +3285,42 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
             // An `Option` or `Result` of views (milestone O): what its view
             // points to.
             t @ Type::Tagged(_) => (format!("*{}", f.locals[id].name), param_target(prog, t)),
+            // A view closure, the receiver of its own body (milestone J,
+            // the review's N1): what its one view views, by its name.
+            t @ Type::Struct(cid) if crate::types::closure_of(*cid, &prog.defs()).is_some() => closure_param_text(prog, *cid).unwrap_or_else(|| (format!("what `{}`'s views point to", f.locals[id].name), t.elem().unwrap_or(Type::Error))),
             t => (format!("{}[..]", f.locals[id].name), t.elem().unwrap_or(Type::Error)),
         },
         Root::Temp(_) => ("a temporary".to_string(), Type::Error),
     };
     let mut i = 0;
+    // A closure's capture, in its body (milestone J, the review's N1):
+    // the variable's name, as the source writes it.
+    if let Root::Local(id) | Root::Param(id) = p.root {
+        let d = prog.defs();
+        let cl = match &f.locals[id].ty {
+            Type::Ptr(t, _) => (**t).clone(),
+            t => t.clone(),
+        };
+        if let Type::Struct(cid) = cl
+            && let Some((c, _)) = crate::types::closure_of(cid, &d)
+        {
+            let j = usize::from(p.proj.first() == Some(&Proj::Deref));
+            if let Some(Proj::Field(k)) = p.proj.get(j)
+                && let Some(cap) = c.captures.get(*k as usize)
+            {
+                let ft = prog.structs[cid].fields.get(*k as usize).map_or(Type::Error, |x| x.1.clone());
+                s = cap.name.clone();
+                i = j + 1;
+                ty = ft;
+                if matches!(cap.mode, crate::types::CaptureMode::View(_)) {
+                    ty = step_ty(&ty, Proj::Deref, prog);
+                    if p.proj.get(i) == Some(&Proj::Deref) {
+                        i += 1;
+                    }
+                }
+            }
+        }
+    }
     while i < p.proj.len() {
         match p.proj[i] {
             Proj::Field(k) => {
