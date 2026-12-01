@@ -1791,6 +1791,22 @@ fn closures(s: &mut Session) -> Result<(), String> {
     change(s, &uri, 2, &reads);
     let a = result(s.request(5011, "textDocument/codeAction", &ca(&reads, "keep(|x| x * big)", 0)))?;
     has("the fixes for a closure reading a `var`", &a.to_string(), &[r#""title":"write `move`""#, r#""newText":"move ""#, r#""newText":"let big = big;\n    ""#])?;
+    // Applied, the `let` copy compiles; with the `var` written after the
+    // closure it isn't offered (the `let` would shadow it there: the
+    // verification's MINOR 2), and `move` is.
+    let copied = reads.replace("    let h = keep(|x| x * big);", "    let big = big;\n    let h = keep(|x| x * big);");
+    change(s, &uri, 50, &copied);
+    let d = s.latest_diagnostics(&uri)?;
+    has("the `let` copy applied", &d, &[r#""diagnostics":[]"#])?;
+    let later = reads.replace("    let h = keep(|x| x * big);", "    let h = keep(|x| x * big);\n    big += 1;");
+    change(s, &uri, 51, &later);
+    let a = result(s.request(5020, "textDocument/codeAction", &ca(&later, "keep(|x| x * big)", 0)))?;
+    has("`move` for a `var` written after the closure", &a.to_string(), &[r#""title":"write `move`""#])?;
+    lacks("no `let` copy for a `var` written after the closure", &a.to_string(), &["let big = big;"])?;
+    let moved = later.replace("keep(|x| x * big)", "keep(move |x| x * big)");
+    change(s, &uri, 52, &moved);
+    let d = s.latest_diagnostics(&uri)?;
+    has("the `move` fix applied", &d, &[r#""diagnostics":[]"#])?;
     let writes = text.replace("let h = keep(move |x| x * limit);", "let h = keep(|x| { total += x; x });");
     change(s, &uri, 3, &writes);
     let a = result(s.request(5012, "textDocument/codeAction", &ca(&writes, "keep(|x| { total", 0)))?;
@@ -1820,6 +1836,29 @@ fn closures(s: &mut Session) -> Result<(), String> {
     let a = result(s.request(5014, "textDocument/codeAction", &ca(&angle, "Fn<(i64,)>", 0)))?;
     has("the fix for `Fn<(i64,)>`", &a.to_string(), &[r#""newText":"Fn(i64)""#])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    // The `var f = f;` fix in a one-line body and before a `defer`, each
+    // parameter once; all of them applied, the program compiles.
+    let ftext = std::fs::read_to_string(dir.join("fixes.kl")).unwrap();
+    let furi = format!("file://{}", dir.join("fixes.kl").display());
+    open(s, &furi, &ftext);
+    let fca = |t: &str, pat: &str, k: usize| {
+        let (l, c) = pos(t, pat, 0, k);
+        format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":{l},"character":{c}}},"end":{{"line":{l},"character":{}}}}},"context":{{"diagnostics":[]}}}}"#, q(&furi), c + 1)
+    };
+    let a = result(s.request(5021, "textDocument/codeAction", &fca(&ftext, "{ f() }", 2)))?;
+    has("the `var f = f;` fix in a one-line body", &a.to_string(), &[r#""newText":"var f = f; ""#])?;
+    let a = result(s.request(5022, "textDocument/codeAction", &fca(&ftext, "defer f();", 6)))?;
+    has("the `var f = f;` fix before a `defer`", &a.to_string(), &[r#""newText":"var f = f;\n    ""#])?;
+    let all = ftext
+        .replace("{ f() }", "{ var f = f; f() }")
+        .replace("    for i in 0..n {", "    var f = f;\n    for i in 0..n {")
+        .replace("    each(3, |i| f(i));", "    var f = f;\n    each(3, |i| f(i));")
+        .replace("        f(self.n);", "        var f = f;\n        f(self.n);")
+        .replace("    defer f();", "    var f = f;\n    defer f();");
+    change(s, &furi, 2, &all);
+    let d = s.latest_diagnostics(&furi)?;
+    has("every `var f = f;` fix applied", &d, &[r#""diagnostics":[]"#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&furi)));
     Ok(())
 }
 

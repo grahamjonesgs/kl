@@ -1403,8 +1403,13 @@ impl FnChecker<'_> {
                         if let Some((open, lo)) = self.body_first
                             && decl.lo < open
                             && !self.fixed_params.contains(decl)
-                            && let Some(fix) = self.g.line_indent_before(lo).map(|ind| (Span { lo, hi: lo }, format!("var {name} = {name};\n{ind}")))
                         {
+                            // (On the `{`'s line, `fn f(..) { f() }`: in
+                            // that line, the verification's NIT 1.)
+                            let fix = match self.g.line_indent_before(lo) {
+                                Some(ind) => (Span { lo, hi: lo }, format!("var {name} = {name};\n{ind}")),
+                                None => (Span { lo, hi: lo }, format!("var {name} = {name}; ")),
+                            };
                             self.fixed_params.push(*decl);
                             d = d.fix(format!("write `var {name} = {name};` first"), vec![fix]);
                         }

@@ -320,7 +320,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // §30.5.9), and the calls that needed them.
     let verdicts = callonly::analyse(&g, &funcs);
     callonly::impls_keep(&g, &verdicts, diags);
-    callonly::check_obligations(&g, &verdicts, diags);
+    callonly::check_obligations(&g, &verdicts, &funcs, diags);
     crate::ide::verdicts(&verdicts);
     // The instantiations the bodies made, for the language server.
     crate::ide::enums(&g);
@@ -3057,7 +3057,10 @@ impl FnChecker<'_> {
             ast::Stmt::Assign { place, .. } => Some(place.span.lo),
             ast::Stmt::Expr { expr, .. } => Some(expr.span.lo),
             ast::Stmt::LetElse { span, .. } => Some(span.lo),
-            ast::Stmt::Defer(_) | ast::Stmt::WaitUntil(..) => None,
+            // (`defer` and `wait until`: their keywords, the verification's
+            // NIT 1.)
+            ast::Stmt::Defer(inner) => self.stmt_lo(inner).and_then(|lo| self.word_before(lo, "defer")).map(|w| w.lo),
+            ast::Stmt::WaitUntil(e, _) => self.word_before(e.span.lo, "until").and_then(|u| self.word_before(u.lo, "wait")).map(|w| w.lo),
         }
     }
 

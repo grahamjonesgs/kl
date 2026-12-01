@@ -30,6 +30,11 @@ fn main() {
         let k = keep(|| n);
         Some(p + k())
     };
+    // A `var` written after the closure: no `let` copy (it would shadow
+    // the `var` there; the verification's MINOR 2), only `move`.
+    var m = 5;
+    let h2 = keep(|| m + 1);
+    m += 1;
 }
 
 // error: closures_helps.kl:24:13: error: `keep` keeps its `G`
@@ -41,3 +46,6 @@ fn main() {
 // error: = help: or copy it into a `let` first: `let n = n;`
 // no-error: `let big = big;`
 // no-error: `let vbig = vbig;`
+// error: closures_helps.kl:36:14: error: `keep` keeps its `G`
+// error: = help: write `move` to copy (or move) `m` into the closure
+// no-error: `let m = m;`

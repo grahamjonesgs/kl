@@ -710,7 +710,7 @@ fn callable_view(t: &Type, d: &crate::types::Defs) -> bool {
 }
 
 /// The calls accepted pending the verdicts, checked (milestone J).
-pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, diags: &mut Diags) {
+pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, funcs: &[(usize, hir::Func)], diags: &mut Diags) {
     let obs = std::mem::take(&mut *g.obligations.borrow_mut());
     let mut seen: Vec<(Span, ParamId)> = Vec::new();
     for o in obs {
@@ -743,14 +743,55 @@ pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, diags: &mut Diags) {
         if let Some((at, what)) = why {
             d = d.note(Some(at), format!("`{who}` keeps it: {what}"));
         }
-        d = closure_helps(g, &o.arg, o.stmt_lo, d);
+        d = closure_helps(g, &o.arg, o.stmt_lo, &|decl: Span, after: u32| written_after(funcs, decl, after), d);
         diags.push(d);
     }
 }
 
+/// Is the local declared at `decl` written (assigned, or lent writably:
+/// `n += 1`, `&n`, `append(&n, ..)`) after position `after`, in the
+/// function that declares it?
+fn written_after(funcs: &[(usize, hir::Func)], decl: Span, after: u32) -> bool {
+    fn root(e: &hir::Expr) -> Option<LocalId> {
+        match &e.kind {
+            H::Local(id) => Some(*id),
+            H::Field(b, _) | H::Index(b, _) => root(b),
+            _ => None,
+        }
+    }
+    for (_, f) in funcs {
+        let Some(id) = f.locals.iter().position(|l| l.span == decl) else { continue };
+        let found = std::cell::Cell::new(false);
+        crate::own::walk_block(
+            &f.body,
+            &mut |e| {
+                if e.span.lo > after
+                    && let H::AddrOf(x) = &e.kind
+                    && matches!(e.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut))
+                    && root(x) == Some(id)
+                {
+                    found.set(true);
+                }
+            },
+            &mut |st| {
+                if let hir::Stmt::Assign(p, _, _) | hir::Stmt::CompoundAssign(_, p, _) = st
+                    && p.span.lo > after
+                    && root(p) == Some(id)
+                {
+                    found.set(true);
+                }
+            },
+        );
+        if found.get() {
+            return true;
+        }
+    }
+    false
+}
+
 /// The helps for a view closure where a value closure is needed (plan
 /// §30.5.5, JD31: `move` only when it writes no `var` it views).
-pub(crate) fn closure_helps(g: &Globals, t: &Type, stmt_lo: Option<u32>, mut d: Diag) -> Diag {
+pub(crate) fn closure_helps(g: &Globals, t: &Type, stmt_lo: Option<u32>, written: &dyn Fn(Span, u32) -> bool, mut d: Diag) -> Diag {
     let defs = g.defs();
     let t = match t {
         Type::Ptr(x, _) => (**x).clone(),
@@ -793,7 +834,9 @@ pub(crate) fn closure_helps(g: &Globals, t: &Type, stmt_lo: Option<u32>, mut d: 
         // review's MINOR 4), before the statement.
         let copies: Vec<&str> = views
             .iter()
-            .filter(|x| x.of_var && defs.structs[id].fields.iter().any(|(n, t)| *n == x.name && matches!(t, Type::Ptr(inner, _) if crate::check::ops::copies(inner, &defs).is_ok() && !crate::types::has_param(inner, &defs) && crate::types::size_align(inner, &defs).0 <= 16)))
+            // (Not when the `var` is written after the closure: the `let`
+            // would shadow it there, the verification's MINOR 2.)
+            .filter(|x| x.of_var && !written(x.decl, c.span.lo) && defs.structs[id].fields.iter().any(|(n, t)| *n == x.name && matches!(t, Type::Ptr(inner, _) if crate::check::ops::copies(inner, &defs).is_ok() && !crate::types::has_param(inner, &defs) && crate::types::size_align(inner, &defs).0 <= 16)))
             .map(|x| x.name.as_str())
             .collect();
         if !copies.is_empty() {
