@@ -279,3 +279,29 @@ pub trait Iterator {
         iter.Peekable { iter: self, peeked: None }
     }
 }
+
+/// What can be called once (milestone J): every closure and function
+/// value. `f(x)` calls it when `f` is a value of a type that has it; the
+/// argument types are written `FnOnce(A, B) -> R` (the parentheses are the
+/// only way to name them). A type of the program can't implement it.
+pub trait FnOnce<Args> {
+    /// What a call gives.
+    type Output;
+
+    /// The call (made by `f(...)`; it can't be called by its name).
+    fn call_once(self: Self, args: Args) -> Self.Output;
+}
+
+/// What can be called more than once, changing itself (milestone J): a
+/// closure that writes what it captures. Calling one needs a `var`.
+pub trait FnMut<Args>: FnOnce<Args> {
+    /// The call (made by `f(...)`; it can't be called by its name).
+    fn call_mut(var self, args: Args) -> Self.Output;
+}
+
+/// What can be called through a read-only view (milestone J): a closure
+/// that changes nothing it captures, and every function value.
+pub trait Fn<Args>: FnMut<Args> {
+    /// The call (made by `f(...)`; it can't be called by its name).
+    fn call(self, args: Args) -> Self.Output;
+}

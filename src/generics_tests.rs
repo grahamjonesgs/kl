@@ -321,3 +321,31 @@ fn own_where_chains_are_linear() {
         assert!(s < limit, "{what}: {s:.2} s");
     }
 }
+
+/// Milestone J (plan §30.7, invariant 9): a closure's body is named after
+/// its enclosing function (its instance's) or global, numbered within
+/// the function or closure directly around it (tests/run/closures_names).
+#[test]
+fn closures_names_symbols() {
+    let main = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/run/closures_names/main.kl");
+    let c = crate::driver::compile_to_ll(&main, None, Target::X86_64Linux, Mmio::Mock, false, false, false, false).unwrap_or_else(|e| panic!("{e}"));
+    let defined: Vec<&str> = c.ll.lines().filter_map(|l| l.strip_prefix("define ")).filter_map(|l| l.split('"').nth(1)).collect();
+    let closures: Vec<&str> = defined.iter().copied().filter(|d| d.contains("{closure#")).collect();
+    let want = [
+        "kl.TWICE.{closure#0}",
+        "kl.util.HALF.{closure#0}",
+        "kl::Fib.step.{closure#0}",
+        "kl.main.{closure#0}",
+        "kl.main.{closure#1}",
+        "kl.main.{closure#1}.{closure#0}",
+        "kl.main.{closure#1}.{closure#1}",
+        "kl.util::largest<i64>.{closure#0}",
+        "kl.util::largest<u8>.{closure#0}",
+        // Generic in nothing: one body for every instance.
+        "kl.util::largest<T>.{closure#1}",
+    ];
+    for w in want {
+        assert_eq!(closures.iter().filter(|d| **d == w).count(), 1, "{w} in {closures:?}");
+    }
+    assert_eq!(closures.len(), want.len(), "{closures:?}");
+}

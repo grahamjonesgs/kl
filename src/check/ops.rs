@@ -49,6 +49,33 @@ pub enum Why {
     /// A type parameter without a bound with arguments (milestone I): the
     /// parameter and the instance it lacks.
     BoundInst(ParamId, crate::types::TraitInst),
+    /// A closure (milestone J, plan §30.4.1): never compared, ordered or
+    /// printed. The closure's type.
+    Closure(Type),
+}
+
+/// The first closure a value of type `t` holds by value (milestone J):
+/// itself, a field's, an element's, a variant's value.
+pub fn holds_closure(t: &Type, d: &Defs) -> Option<Type> {
+    fn go(t: &Type, d: &Defs, seen: &mut Vec<Type>) -> Option<Type> {
+        if seen.contains(t) {
+            return None;
+        }
+        match t {
+            t if crate::types::is_closure(t, d) => Some(t.clone()),
+            Type::Struct(id) => {
+                seen.push(t.clone());
+                d.structs[*id].fields.iter().find_map(|(_, f)| go(f, d, seen))
+            }
+            Type::Tagged(id) => {
+                seen.push(t.clone());
+                d.enums[*id].variants.iter().find_map(|v| v.fields.iter().find_map(|f| go(f, d, seen)))
+            }
+            Type::Array(e, _) | Type::Slice(e, _) | Type::Dyn(e) | Type::Ptr(e, View::Own) => go(e, d, seen),
+            _ => None,
+        }
+    }
+    go(t, d, &mut Vec::new())
 }
 
 /// Do the type `t`'s arguments meet the bounds of the `impl` `idx` of its
@@ -308,6 +335,9 @@ pub fn comparable(t: &Type, d: &Defs) -> Result<(), Why> {
     if let Some(i) = user_impl_of(t, TraitId::PartialEq, d) {
         return impl_holds(i, t, d, false);
     }
+    if let Some(c) = holds_closure(t, d) {
+        return Err(Why::Closure(c));
+    }
     if let Some(u) = holds_union_eq(t, d) {
         return Err(Why::Union(u));
     }
@@ -321,6 +351,11 @@ pub fn comparable(t: &Type, d: &Defs) -> Result<(), Why> {
 /// not equal to itself); a type parameter needs `Eq`. A type with its own
 /// `PartialEq` is `Eq` only by its `impl Eq` (milestone W).
 pub fn comparable_total(t: &Type, d: &Defs) -> Result<(), Why> {
+    if user_impl_of(t, TraitId::PartialEq, d).is_none()
+        && let Some(c) = holds_closure(t, d)
+    {
+        return Err(Why::Closure(c));
+    }
     if user_impl_of(t, TraitId::PartialEq, d).is_some() {
         comparable(t, d)?;
         return match user_impl_of(t, TraitId::Eq, d) {
@@ -434,6 +469,11 @@ pub fn orderable_total(t: &Type, d: &Defs) -> Result<(), Why> {
 /// the top (or at the end of views and boxes) needs `Display`, one inside
 /// a value `Debug` (`printable_inside`).
 pub fn printable_top(t: &Type, d: &Defs) -> Result<(), Why> {
+    if user_impl_of(t, TraitId::Display, d).is_none()
+        && let Some(c) = holds_closure(t, d)
+    {
+        return Err(Why::Closure(c));
+    }
     match t {
         Type::Param(p) => bound(*p, Bound::Display, d),
         // Its own `Display` (milestone W).
@@ -448,6 +488,11 @@ pub fn printable_top(t: &Type, d: &Defs) -> Result<(), Why> {
 /// value; a type parameter needs `Debug`. Behind a raw pointer or in a
 /// function type nothing is printed.
 pub fn printable_inside(t: &Type, d: &Defs) -> Result<(), Why> {
+    if user_impl_of(t, TraitId::Debug, d).is_none()
+        && let Some(c) = holds_closure(t, d)
+    {
+        return Err(Why::Closure(c));
+    }
     fn go(t: &Type, d: &Defs, seen: &mut Vec<Type>) -> Result<(), Why> {
         if seen.contains(t) {
             return Ok(());

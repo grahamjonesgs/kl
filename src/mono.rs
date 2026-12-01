@@ -18,7 +18,8 @@ use crate::hir::{self, ExprKind as H, Program};
 pub fn reached(prog: &Program, test: bool) -> Vec<bool> {
     // (Never a template, nor an instance but where a call reaches it,
     // milestone U.)
-    let mut keep: Vec<bool> = prog.funcs.iter().enumerate().map(|(i, f)| !f.name.contains("::") && !prog.lazy.get(i).copied().unwrap_or(false) && f.tparams.is_empty() && f.inst.is_none()).collect();
+    // (A closure's body, milestone J, only where it is called or taken.)
+    let mut keep: Vec<bool> = prog.funcs.iter().enumerate().map(|(i, f)| !f.name.contains("::") && !f.name.contains("{closure#") && !prog.lazy.get(i).copied().unwrap_or(false) && f.tparams.is_empty() && f.inst.is_none()).collect();
     // The tests (milestone P) only in the test program (`klc test`).
     for t in &prog.tests {
         keep[t.func] = test && !t.library;
@@ -117,6 +118,13 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
     for id in 0..prog.funcs.len() {
         if prog.funcs[id].trait_decl.is_some() && prog.funcs[id].tparams.is_empty() && prog.funcs[id].sym.is_none() {
             prog.funcs[id].sym = traits::trait_fn_names(prog, id, &[]);
+        }
+    }
+    // The closures' bodies outside generic code (milestone J, plan §30.7):
+    // named after the function they are in, `"kl.main.{closure#0}"`.
+    for id in 0..prog.funcs.len() {
+        if prog.funcs[id].tparams.is_empty() && prog.funcs[id].sym.is_none() && prog.funcs[id].name.contains("{closure#") {
+            prog.funcs[id].sym = closure_names(prog, id, &[]);
         }
     }
     let first = prog.funcs.len();
@@ -442,7 +450,7 @@ impl Mono {
         let shown = inst_name(&f.name, f.impl_tparams, &targs, &d, Form::Shown);
         // A trait `impl`'s method or a provided body (milestone W):
         // `Trait<Type>.m`.
-        let sym = match traits::trait_fn_names(prog, g, &targs) {
+        let sym = match traits::trait_fn_names(prog, g, &targs).or_else(|| closure_names(prog, g, &targs)) {
             Some(s) => s,
             None => (instance_symbol(&f.name, f.impl_tparams, &targs, &d, Form::Symbol), inst_name(&f.name, f.impl_tparams, &targs, &d, Form::Symbol)),
         };
@@ -549,6 +557,41 @@ fn inst_name(key: &str, k: usize, targs: &[Type], d: &Defs, form: Form) -> Strin
         Some((ty, f)) => format!("{ty}{}.{f}{}", args(&targs[..k]), args(&targs[k..])),
         None => format!("{key}{}", args(targs)),
     }
+}
+
+/// The names of closure body `g` (milestone J, plan §30.7, invariant 9)
+/// for its type arguments `targs`: the enclosing function's (its
+/// instance's, with the closure's arguments for the parameters it uses
+/// and the others' names) followed by `.{closure#N}`: the symbol
+/// `"kl.main.{closure#0}"`, `"kl::largest<i64>.{closure#1}"`, and the
+/// debug name `main.{closure#0}`. None for any other function.
+pub fn closure_names(prog: &Program, g: FuncId, targs: &[Type]) -> Option<(String, String)> {
+    let d = prog.defs();
+    let (sid, c) = prog.structs.iter().enumerate().find_map(|(i, s)| s.closure.as_deref().filter(|c| c.body == g).map(|c| (i, c)))?;
+    let map: Vec<(ParamId, Type)> = prog.structs[sid].params.iter().copied().zip(targs.iter().cloned()).collect();
+    let n = c.key.rfind(".{closure#")?;
+    let suffix = &c.key[n..];
+    let unquote = |s: &str| s.trim_matches('"').to_string();
+    let (sym, shown) = match c.enc {
+        Some(e) => {
+            let ef = &prog.funcs[e];
+            let eargs: Vec<Type> = ef.tparams.iter().map(|p| map.iter().find(|(q, _)| q == p).map_or(Type::Param(*p), |(_, t)| t.clone())).collect();
+            if ef.name.contains("{closure#") {
+                let (s, n) = closure_names(prog, e, &eargs)?;
+                (unquote(&s), n)
+            } else if let Some((s, n)) = traits::trait_fn_names(prog, e, &eargs) {
+                (unquote(&s), n)
+            } else if eargs.is_empty() {
+                let s = ef.sym.as_ref().map_or_else(|| crate::lower::func_symbol(&ef.name), |(s, _)| s.clone());
+                (unquote(&s), crate::modules::shown_key(&crate::names::shown(&ef.name)).into_owned())
+            } else {
+                (unquote(&instance_symbol(&ef.name, ef.impl_tparams, &eargs, &d, Form::Symbol)), inst_name(&ef.name, ef.impl_tparams, &eargs, &d, Form::Symbol))
+            }
+        }
+        // In a handler or a top-level constant: its name.
+        None => (format!("kl.{}", &c.key[..n]), c.key[..n].to_string()),
+    };
+    Some((format!("\"{sym}{suffix}\""), format!("{shown}{suffix}")))
 }
 
 /// An instance's symbol (quoted; D16): `"kl::max<i64>"`,

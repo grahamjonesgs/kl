@@ -19,6 +19,7 @@ use crate::names::{Globals, Owner};
 use crate::types::{IntTy, Type, View, I64};
 
 mod assert;
+mod closures;
 mod convert;
 mod coverage;
 mod float;
@@ -106,6 +107,11 @@ impl<'a> FnChecker<'a> {
             lost_at: None,
             lazy_hint: None,
             self_ty: None,
+            closures: Vec::new(),
+            closure_count: 0,
+            closure_base: String::new(),
+            closure_hint: None,
+            stmt_los: Vec::new(),
         }
     }
 }
@@ -299,6 +305,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         let after = diags.list.iter().filter(|x| !x.warning).count();
         assoc_values.push((ok && after == before).then_some(x));
     }
+    // The closures' bodies (milestone J): after the handlers.
+    let closure_base = g.funcs.len() + handlers.len();
+    closures::renumber(&mut g, &mut funcs, &mut globals, &mut assoc_values, closure_base);
     // The instantiations the bodies made, for the language server.
     crate::ide::enums(&g);
     linux_library_uses(&g, diags);
@@ -1010,6 +1019,10 @@ struct LocalInfo {
     mutable: bool,
     span: Span,
     kind: LocalKind,
+    /// A `let` of a `str` given a static string (a literal, a constant, or
+    /// another such `let`): a closure copies it as a static string
+    /// (milestone J, plan §30.5.2). own.rs checks it again.
+    static_str: bool,
 }
 
 /// What declared a local (for messages).
@@ -1137,6 +1150,18 @@ struct FnChecker<'a> {
     /// `trait_hint`'s trait when `Self` isn't known yet (`Trait.f(x)`).
     lazy_hint: Option<generic::LazyHint>,
     self_ty: Option<Type>,
+    /// The closures whose bodies are being checked, innermost last
+    /// (milestone J).
+    closures: Vec<closures::Frame>,
+    /// The closures directly in the function so far (their numbers), and
+    /// the key their bodies are named after (`main`, `Stack::push`).
+    closure_count: usize,
+    closure_base: String,
+    /// What the next closure's context says of it (`infer`'s closure rank,
+    /// plan §30.4.5): taken by the closure.
+    closure_hint: Option<closures::ClosureHint>,
+    /// Where each statement being checked starts (innermost last).
+    stmt_los: Vec<Option<u32>>,
 }
 
 /// A diagnostic's notes, each maybe pointing somewhere.
@@ -2382,7 +2407,7 @@ impl FnChecker<'_> {
         }
         let id = self.locals.len();
         self.locals.push(hir::Local { name: name.to_string(), ty, span, param: false });
-        self.local_info.push(LocalInfo { mutable, span, kind: LocalKind::Let });
+        self.local_info.push(LocalInfo { mutable, span, kind: LocalKind::Let, static_str: false });
         self.scopes.last_mut().unwrap().insert(name.to_string(), id);
         if !name.contains('.') {
             let end = self.block_spans.last().map_or(span.hi, |b| b.hi);
@@ -2461,6 +2486,7 @@ impl FnChecker<'_> {
         self.fn_name = Some(crate::names::shown_msg(&f.name.name));
         self.recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
         self.func_id = Some(id);
+        self.closure_base = f.name.name.clone();
         // An `unsafe fn`'s body is `unsafe` code (no warning if it does
         // nothing that needs it, as in Rust).
         if f.unsafe_.is_some() {
@@ -2522,6 +2548,7 @@ impl FnChecker<'_> {
     /// A handler's body: a function without parameters returning nothing.
     fn handler_body(&mut self, body: &ast::Block, name: &str, span: Span) -> hir::Func {
         self.scopes.push(HashMap::new());
+        self.closure_base = name.to_string();
         let b = self.block(body, Some(&Type::Unit));
         if !matches!(b.ty, Type::Unit | Type::Never | Type::Error) {
             let at = body.tail.as_ref().map_or(body.span, |t| t.span);
@@ -2538,6 +2565,7 @@ impl FnChecker<'_> {
         let errors = |d: &Diags| d.list.iter().filter(|x| !x.warning).count();
         let before = errors(self.diags);
         self.scopes.push(HashMap::new());
+        self.closure_base = v.name.name.clone();
         let (init, ty) = match &written {
             Some(t) => {
                 let t = t.clone();
@@ -2707,7 +2735,24 @@ impl FnChecker<'_> {
         } else {
             d
         };
+        let d = self.two_closures(d, want, found);
         self.diags.push(d);
+    }
+
+    /// Two closures' types where one type is wanted (milestone J, plan
+    /// §30.4.1): the note that they differ, and the help when neither
+    /// captures anything.
+    pub(super) fn two_closures(&self, d: Diag, a: &Type, b: &Type) -> Diag {
+        let defs = self.g.defs();
+        let (Some((_, pa, ra)), Some((_, pb, rb))) = (crate::types::closure_sig(a, &defs), crate::types::closure_sig(b, &defs)) else { return d };
+        let d = d.note(None, "no two closures have the same type, even when they look alike: each closure expression has its own");
+        let empty = |t: &Type| matches!(t, Type::Struct(id) if self.g.structs[*id].fields.is_empty());
+        if pa == pb && ra == rb && empty(a) && empty(b) {
+            let f = Type::Fn(pa, Box::new(ra));
+            d.help(format!("give it {} type: neither captures anything", crate::names::a_code(&self.show(&f))))
+        } else {
+            d
+        }
     }
 
     /// Check `e` against a required type.
@@ -2975,7 +3020,17 @@ impl FnChecker<'_> {
 
     /// Returns the statement and whether it never completes.
     fn stmt(&mut self, s: &ast::Stmt) -> (hir::Stmt, bool) {
+        // Where it starts (milestone J: the fix `var f = f;` goes there).
+        let lo = match s {
+            ast::Stmt::Let { name, mutable, .. } => self.word_before(name.span.lo, if *mutable { "var" } else { "let" }).map(|w| w.lo),
+            ast::Stmt::Assign { place, .. } => Some(place.span.lo),
+            ast::Stmt::Expr { expr, .. } => Some(expr.span.lo),
+            ast::Stmt::LetElse { span, .. } => Some(span.lo),
+            ast::Stmt::Defer(_) | ast::Stmt::WaitUntil(..) => None,
+        };
+        self.stmt_los.push(lo);
         let (st, d) = self.stmt_inner(s);
+        self.stmt_los.pop();
         match &st {
             hir::Stmt::Let(_, x) | hir::Stmt::Expr(x) => self.warn_consuming(&[x]),
             hir::Stmt::Assign(p, v, _) | hir::Stmt::CompoundAssign(_, p, v) => self.warn_consuming(&[v, p]),
@@ -3028,7 +3083,9 @@ impl FnChecker<'_> {
                 if !d && crate::types::view_like(&ty, &defs) {
                     self.extend_temps(&mut value, &mut ext);
                 }
+                let static_str = !*mutable && ty == Type::Str && self.static_str_value(&value);
                 let id = self.declare(&name.name, ty, *mutable, name.span);
+                self.local_info[id].static_str = static_str;
                 if !ext.is_empty() {
                     let first = ext.remove(0);
                     ext.push(hir::Stmt::Let(id, value));
@@ -3150,6 +3207,13 @@ impl FnChecker<'_> {
             ast::Stmt::LetElse { pat, mutable, ty, init, els, span } => self.let_else(pat, *mutable, ty.as_ref(), init, els.as_ref(), *span),
             ast::Stmt::Expr { expr: e, semi } => {
                 let x = self.expr(e, None);
+                // A closure made and dropped (milestone J, plan §30.3:
+                // Rust's `unused_must_use` for closures).
+                if let A::Closure(c) = &e.kind
+                    && !x.ty.contains_error()
+                {
+                    self.diags.push(Diag::warning(c.head, "this closure is never called").note(None, "a closure runs only when it is called: `(|x| ...)(5)`, or give it to a function that calls it"));
+                }
                 if !semi && !matches!(x.ty, Type::Unit | Type::Never | Type::Error) {
                     let msg = format!(
                         "this has a value of type {} but isn't the block's last expression; add `;` to discard it",
@@ -3841,11 +3905,8 @@ impl FnChecker<'_> {
             A::TypeArgs(inner, tys) => self.type_args_value(inner, tys, expected, span),
             // `<T as Trait>.NAME` (milestone I): a constant or a function value.
             A::Qualified(t, b, names) => self.qualified_value(t, b, names, expected, span),
-            // A closure (milestone J): parsed from J1 on, checked from J2 on.
-            A::Closure(c) => {
-                self.error(c.head, "closures are parsed, but checked only from milestone J's step J2 on");
-                err_expr(span)
-            }
+            // A closure (milestone J, plan §30).
+            A::Closure(c) => self.closure(c, expected, span),
             // Where the type is unknown after an error, a literal adds no
             // second message (an i64 range error, say).
             A::Int(_) | A::Unary(UnOp::Neg, _) if literal_value(e).is_some() && expected == Some(&Type::Error) => err_expr(span),
@@ -4359,7 +4420,8 @@ impl FnChecker<'_> {
                     let ty = if x.ty == Type::Never { t.ty.clone() } else { x.ty.clone() };
                     if !self.compatible(&t.ty, &x.ty) {
                         let msg = format!("`if` and `else` have different types: {} and {}", self.show(&t.ty), self.show(&x.ty));
-                        self.error(else_span, msg);
+                        let d = self.two_closures(Diag::error(else_span, msg), &t.ty, &x.ty);
+                        self.diags.push(d);
                         return mk(H::If(Box::new(c), t, Some(Box::new(x))), Type::Error);
                     }
                     return mk(H::If(Box::new(c), t, Some(Box::new(x))), ty);
@@ -4406,7 +4468,8 @@ impl FnChecker<'_> {
                         self.show(&t.ty),
                         self.show(&x.ty)
                     );
-                    self.error(els.span, msg);
+                    let d = self.two_closures(Diag::error(els.span, msg), &t.ty, &x.ty);
+                    self.diags.push(d);
                     Type::Error
                 };
                 mk(H::If(Box::new(c), t, Some(Box::new(x))), ty)
@@ -4507,6 +4570,22 @@ impl FnChecker<'_> {
                     self.error(span, "`return` can't be used in a deferred statement");
                 }
                 self.no_jump_from_guard(None, "return", span);
+                // A closure whose result type is being worked out (milestone
+                // J, plan §30.4.5): what the value says.
+                if self.ret_infer().is_some() {
+                    let known = match self.ret_infer() {
+                        Some(closures::Partial::Full(t)) => Some(t.clone()),
+                        _ => None,
+                    };
+                    let x = match v {
+                        Some(v) => self.expr(v, known.as_ref()),
+                        None => mk(H::Block(hir::Block::new(Vec::new(), None, Type::Unit)), Type::Unit),
+                    };
+                    let mut p = std::mem::replace(self.ret_infer().unwrap(), closures::Partial::Unknown);
+                    self.combine(&mut p, &x.ty);
+                    *self.ret_infer().unwrap() = p;
+                    return mk(H::Return(Some(Box::new(x)), 0), Type::Never);
+                }
                 let ret = self.ret.clone();
                 if ret == Type::Never {
                     let name = self.fn_name.clone().unwrap_or_default();
@@ -4723,6 +4802,15 @@ impl FnChecker<'_> {
             // Without a label, the innermost loop: a labelled block
             // (milestone Q) is left only by name.
             let Some(k) = self.loops.iter().rposition(|c| c.kind != "block") else {
+                // A closure's body can't leave a loop outside it (milestone
+                // J, plan §30.5.8; Rust's E0267).
+                if self.closures.last().is_some_and(|f| !f.outer.is_empty()) {
+                    self.diags.push(
+                        Diag::error(span, format!("`{what}` inside a closure can't leave a loop outside it"))
+                            .note(None, "a closure's body is a function of its own: `return` leaves the closure"),
+                    );
+                    return None;
+                }
                 if self.in_defer {
                     self.error(span, format!("`{what}` can't leave a deferred statement"));
                 } else if let Some(b) = self.loops.last().and_then(|c| c.label.clone()) {
@@ -4749,6 +4837,13 @@ impl FnChecker<'_> {
         }
         if self.defer_labels.contains(&l.name) {
             self.error(l.span, format!("`{what} '{}` can't leave a deferred statement", l.name));
+            return None;
+        }
+        if self.closures.iter().any(|f| f.outer.iter().any(|x| x.as_deref() == Some(l.name.as_str()))) {
+            self.diags.push(
+                Diag::error(l.span, format!("`{what} '{}` inside a closure can't leave a loop outside it", l.name))
+                    .note(None, "the labels of the loops around a closure aren't visible in its body"),
+            );
             return None;
         }
         let labels: Vec<String> = self.loops.iter().filter_map(|c| c.label.as_ref().map(|n| format!("`'{n}`"))).collect();
@@ -5265,6 +5360,10 @@ impl FnChecker<'_> {
         if self.union_compare(&a.ty, op.symbol(), span) {
             return err_expr(span);
         }
+        if let Err(w @ ops::Why::Closure(_)) = ops::comparable(&a.ty, &self.g.defs()) {
+            self.missing_bound(&w, &format!("`{}`", op.symbol()), &a.ty, span);
+            return err_expr(span);
+        }
         // A type parameter compared needs `PartialEq` (milestone U).
         if let Err(w @ ops::Why::Bound(..)) = ops::comparable(&a.ty, &self.g.defs()) {
             self.missing_bound(&w, &format!("`{}`", op.symbol()), &a.ty, span);
@@ -5674,6 +5773,11 @@ impl FnChecker<'_> {
                 None => self.g.global_ids.get(self.g.key(name, callee.span).as_ref()).map(|&k| self.g.globals[k].ty.clone().unwrap_or(Type::Error)),
             };
             if let Some(ty) = var_ty {
+                // A closure or a value of an `Fn`-bounded type (milestone J).
+                if self.callable(&ty) {
+                    let f = self.expr(callee, None);
+                    return self.call_callable(f, callee.span, Some(name), args, span);
+                }
                 if !matches!(ty, Type::Fn(..)) && !ty.is_flexible() {
                     let msg = format!("`{name}` is a variable of type {}, not a function", self.show(&ty));
                     self.error(callee.span, msg);
@@ -5693,6 +5797,16 @@ impl FnChecker<'_> {
 
     /// A call of the function value `f` (written `callee`).
     fn call_value(&mut self, f: hir::Expr, callee: &ast::Expr, args: &[ast::Expr], span: Span) -> hir::Expr {
+        // A closure, a value of an `Fn`-bounded type, or a view of one
+        // (milestone J, plan §30.4.4): a field `s.f(x)` too (JD11).
+        if self.callable(&f.ty) {
+            let name = match &callee.kind {
+                A::Name(n) => Some(n.clone()),
+                A::Field(_, n) => Some(n.name.clone()),
+                _ => None,
+            };
+            return self.call_callable(f, callee.span, name.as_deref(), args, span);
+        }
         let (params, ret) = match &f.ty {
             Type::Fn(ps, r) => (ps.clone(), (**r).clone()),
             Type::Never | Type::Error => {
@@ -5788,6 +5902,21 @@ impl FnChecker<'_> {
             return err_expr(span);
         }
         match &b.ty {
+            // A closure (milestone J): its captures aren't fields, and it
+            // has no methods; it is called, `f(x)`.
+            Type::Struct(id) if crate::types::closure_of(*id, &self.g.defs()).is_some() => {
+                let shown = self.show(&b.ty).to_string();
+                if call && matches!(field.name.as_str(), "call" | "call_mut" | "call_once") {
+                    self.diags.push(
+                        Diag::error(field.span, format!("`{}` can't be called by its name: call the value, `f(x)`", field.name))
+                            .note(None, "closures and function values are called with parentheses; `f(x)` makes the `Fn` trait's call"),
+                    );
+                } else {
+                    let what = if call { "method" } else { "field" };
+                    self.diags.push(Diag::error(field.span, format!("{} has no {what} `{}`", crate::names::a_code(&shown), field.name)).note(None, "a closure's captures aren't fields, and a closure has no methods: it is called, `f(x)`"));
+                }
+                err_expr(span)
+            }
             Type::Struct(id) => {
                 let def = &self.g.structs[*id];
                 match def.fields.iter().position(|(n, _)| *n == field.name) {
@@ -6455,10 +6584,22 @@ impl FnChecker<'_> {
         }
     }
 
+    /// Is the `str` value `x` static: a literal, a constant, or a `let`
+    /// given one (milestone J: what a closure may copy as a static string,
+    /// plan §30.5.2)? own.rs checks the closure's fields again.
+    fn static_str_value(&self, x: &hir::Expr) -> bool {
+        match &x.kind {
+            H::Str(_) => true,
+            H::Global(g) => !self.g.globals[*g].mutable,
+            H::Local(id) => self.local_info.get(*id).is_some_and(|i| i.static_str),
+            _ => false,
+        }
+    }
+
     fn declare_hidden(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
         let id = self.locals.len();
         self.locals.push(hir::Local { name: name.to_string(), ty, span, param: false });
-        self.local_info.push(LocalInfo { mutable, span, kind: LocalKind::Let });
+        self.local_info.push(LocalInfo { mutable, span, kind: LocalKind::Let, static_str: false });
         id
     }
 
@@ -6891,7 +7032,8 @@ impl FnChecker<'_> {
                     Some(t) if lendable(t, &body.ty) => ty = Some(body.ty.clone()),
                     Some(t) if !self.compatible(&body.ty, t) && !self.compatible(t, &body.ty) => {
                         let msg = format!("match arms have different types: {} and {}", self.show(t), self.show(&body.ty));
-                        self.error(arm.body.span, msg);
+                        let d = self.two_closures(Diag::error(arm.body.span, msg), t, &body.ty);
+                        self.diags.push(d);
                         bad_types = true;
                     }
                     Some(t) if t.is_flexible() => ty = Some(body.ty.clone()),

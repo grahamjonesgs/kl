@@ -1,0 +1,50 @@
+// Calls of closures and of `Fn`-bounded values (milestone J, plan
+// §30.4.4): an `FnMut` called through a `let` and through a parameter
+// (with their fixes), an `FnMut` closure for an `Fn` bound (the note at
+// its write: rustc E0525), the traits' methods called by name, and an
+// `impl` of one of the traits.
+
+fn twice<F: FnMut()>(f: F) {
+    f();
+}
+
+fn by_ref<F: Fn(i64) -> i64>(f: F) -> i64 {
+    f(1)
+}
+
+fn named<F: Fn(i64) -> i64>(f: F) -> i64 {
+    f.call((1,))
+}
+
+struct S {}
+
+impl Fn<(i64,)> for S {
+    fn call(self, args: (i64,)) -> i64 {
+        0
+    }
+}
+
+fn main() {
+    var c = 0;
+    let tick = move || c += 1;
+    tick();
+    var n = 0;
+    print(by_ref(move |x| {
+        n += x;
+        n
+    }), "\n");
+    let k = |x: i64| x;
+    print(k.call((1,)), FnOnce.call_once(k, (1,)), k.x, "\n");
+}
+
+// error: closures_calls.kl:8:5: error: calling `f` changes it (it is `FnMut`), so it must be a `var`
+// error: = help: a parameter can't change: write `var f = f;` first, and call that
+// error: closures_calls.kl:16:7: error: `call` can't be called by its name: call the value, `f(x)`
+// error: closures_calls.kl:21:1: error: closures and function values implement `Fn`, `FnMut` and `FnOnce`; a type of yours can't implement `Fn`
+// error: closures_calls.kl:30:5: error: calling `tick` changes it (it is `FnMut`), so it must be a `var`
+// error: = help: declare it `var tick`
+// error: closures_calls.kl:32:11: error: `{closure@closures_calls.kl:32:18}` is `FnMut`, but `by_ref` needs `Fn(i64) -> i64` of `F`
+// error: closures_calls.kl:33:9: note: it is `FnMut` because it changes its own copy of `n` here
+// error: closures_calls.kl:37:13: error: `call` can't be called by its name
+// error: closures_calls.kl:37:32: error: `call_once` can't be called by its name
+// error: closures_calls.kl:37:54: error: a `{closure@closures_calls.kl:36:13}` has no field `x`

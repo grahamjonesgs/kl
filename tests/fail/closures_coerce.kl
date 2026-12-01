@@ -1,0 +1,33 @@
+// Closures and function types (milestone J, plan §30.4.1, §30.4.6): a
+// capturing closure where a `fn` is expected (rustc E0308), and two
+// closures where one type is needed: an array, `if`, `match`, an
+// assignment (each closure has its own type; rustc E0308).
+
+fn run(f: fn(i64) -> i64) -> i64 {
+    f(1)
+}
+
+fn main() {
+    let k = 3;
+    let h: fn(i64) -> i64 = |x| x + k;
+    print(run(|x| x * k), "\n");
+    let v = [|x: i64| x + 1, |x: i64| x * 2];
+    let w = if k > 1 { |x: i64| x } else { |x: i64| -x };
+    let m = match k {
+        1 => |x: i64| x,
+        _ => |x: i64| x + k,
+    };
+    var g = |x: i64| x;
+    g = |x: i64| x;
+}
+
+// error: closures_coerce.kl:12:29: error: this closure captures `k`, so it isn't a `fn(i64) -> i64`: a function value holds no state
+// error: closures_coerce.kl:12:37: note: it captures `k` here
+// error: = help: pass `k` as a parameter, or make the parameter generic: `F: Fn(i64) -> i64`
+// error: closures_coerce.kl:13:15: error: this closure captures `k`, so it isn't a `fn(i64) -> i64`
+// error: closures_coerce.kl:14:30: error: mismatched types: expected {closure@closures_coerce.kl:14:14}, found {closure@closures_coerce.kl:14:30}
+// error: = note: no two closures have the same type, even when they look alike: each closure expression has its own
+// error: = help: give it a `fn(i64) -> i64` type: neither captures anything
+// error: closures_coerce.kl:15:42: error: `if` and `else` have different types: {closure@closures_coerce.kl:15:24} and {closure@closures_coerce.kl:15:44}
+// error: closures_coerce.kl:18:14: error: match arms have different types: {closure@closures_coerce.kl:17:14} and {closure@closures_coerce.kl:18:14}
+// error: closures_coerce.kl:21:9: error: mismatched types: expected {closure@closures_coerce.kl:20:13}, found {closure@closures_coerce.kl:21:9}

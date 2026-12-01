@@ -1,0 +1,65 @@
+// A closure's types where nothing says them, or two things disagree
+// (milestone J, plan §30.4.5): no expected signature (rustc E0282 when
+// nothing later says it either), a parameter count unlike the bound's
+// (E0593), a parameter type unlike the bound's (E0631), a result type
+// nothing says completely, answers that disagree; and a bound written
+// with angle brackets (Rust's unstable form) or `Fn(..) -> !`.
+
+fn fold<B, F: FnMut(B, i64) -> B>(init: B, f: F) -> B {
+    var f = f;
+    f(init, 1)
+}
+
+fn apply<F: Fn(i64) -> i64>(f: F) -> i64 {
+    f(2)
+}
+
+fn angle<F: Fn<(i64,)>>(f: F) {}
+
+fn never<F: Fn() -> !>(f: F) {}
+
+fn parse(s: str) -> Option<i64> {
+    if s.len > 0 { Some(1) } else { None }
+}
+
+fn main() {
+    let u = |x| x;
+    print(fold(0, |acc| acc), "\n");
+    print(apply(|x: i32| 1), "\n");
+    let b = |x: i64| {
+        if x < 0 {
+            return Err(format("neg"));
+        }
+        Ok(x)
+    };
+    let c = |x: i64| {
+        if x < 0 {
+            return None;
+        }
+        Some(x)
+    };
+    let d = |s: str| {
+        let v = parse(s)?;
+        Ok(v)
+    };
+    let e = |x: i64| {
+        if x > 0 {
+            return 1;
+        }
+        "no"
+    };
+}
+
+// error: closures_infer.kl:17:13: error: `Fn`'s argument types are written in parentheses: `Fn(i64) -> i64`
+// error: = help: write `Fn(i64)`
+// error: closures_infer.kl:19:21: error: `Fn(...) -> !`: a closure's result can't be `!`
+// error: closures_infer.kl:26:14: error: can't infer the type of `x`: write `|x: i64|` (or its type)
+// error: closures_infer.kl:27:19: error: this closure takes 1 parameter, but `fold` gives its closure 2: `|x, y|`
+// error: closures_infer.kl:28:21: error: `|x: i32|` here, but `apply` gives an `i64`
+// error: = help: write `|x: i64|`, or leave the type out
+// error: closures_infer.kl:29:13: error: can't work out the closure's return type from its body
+// error: = help: write the closure's return type: `|x| -> T { ... }`
+// error: closures_infer.kl:35:13: error: can't work out the closure's return type from its body
+// error: closures_infer.kl:41:13: error: can't work out the closure's return type: one part of its body says an `Option` (a `?` on one), another `Ok`, a `Result`
+// error: closures_infer.kl:45:13: error: can't work out the closure's return type: one part of its body says an `i64`, another a `str`
+// no-error: can't tell which

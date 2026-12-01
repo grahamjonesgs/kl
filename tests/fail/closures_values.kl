@@ -1,0 +1,26 @@
+// What a closure is not (milestone J, plan §30.4.1): compared, printed,
+// read as a struct (its captures aren't fields), given a parameter of
+// type `()`, or returning a view (§30.4.7; rustc accepts the last with a
+// lifetime, which Kl's closures don't have until V).
+
+fn main() {
+    let k = 2;
+    let f = |x: i64| x + k;
+    print(f == f, "\n");
+    print(f, "\n");
+    print(f.k, "\n");
+    let o = Some(f);
+    print(o, "\n");
+    let u = |x: ()| 1;
+    let name = |s: str| s;
+    var t = format("abc");
+    let view = |i: i64| -> str { t };
+}
+
+// error: closures_values.kl:9:11: error: `==` on two values of type `{closure@closures_values.kl:8:13}`: a closure can't be compared
+// error: closures_values.kl:10:11: error: `print` of a `{closure@closures_values.kl:8:13}`: a closure can't be printed
+// error: closures_values.kl:11:13: error: a `{closure@closures_values.kl:8:13}` has no field `k`
+// error: closures_values.kl:13:11: error: `print` of a `Option<{closure@closures_values.kl:8:13}>`: a closure can't be printed
+// error: closures_values.kl:14:17: error: a closure's parameter can't be of type ()
+// error: closures_values.kl:15:25: error: a closure can't return a view in Kl yet (this one would return a `str`): return an index, a copy or an owned value
+// error: closures_values.kl:17:32: error: a closure can't return a view in Kl yet

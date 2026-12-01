@@ -82,7 +82,36 @@ impl FnChecker<'_> {
             }
             _ => {}
         }
-        let want = expected.and_then(|t| self.builtin_of(t)).filter(|(eb, _)| *eb == b).map(|(_, id)| id);
+        let mut want = expected.and_then(|t| self.builtin_of(t)).filter(|(eb, _)| *eb == b).map(|(_, id)| id);
+        // A closure whose result type is being worked out (milestone J,
+        // plan §30.4.5): what its `?`s and `return`s said so far fills
+        // the holes (`Ok(v * 2)` after a `?` on a `Result<_, E>`). (Only
+        // the first pass; the second checks against the type found.)
+        if want.is_none()
+            && expected.is_none()
+            && let Some(p) = self.ret_infer().cloned()
+        {
+            match p {
+                super::closures::Partial::Full(t) => want = self.builtin_of(&t).filter(|(eb, _)| *eb == b).map(|(_, id)| id),
+                super::closures::Partial::Result(e) if vname == "Ok" => {
+                    let x = self.expr(&args.unwrap()[0], None);
+                    if x.ty.is_flexible() {
+                        return if x.ty == Type::Never { x } else { err_expr(span) };
+                    }
+                    let t = self.g.generic(Builtin::Result, vec![x.ty.clone(), e], span, self.diags);
+                    let Type::Tagged(id) = t else { return err_expr(span) };
+                    return mk(H::Variant(id, 0, vec![x]), t);
+                }
+                // A `?` said the other one.
+                super::closures::Partial::Option | super::closures::Partial::Result(_) if (b == Builtin::Result) == matches!(p, super::closures::Partial::Option) => {
+                    let said = if b == Builtin::Result { "an `Option` (a `?` on one)" } else { "a `Result` (a `?` on one)" };
+                    *self.ret_infer().unwrap() = super::closures::Partial::Bad(said.into(), format!("`{n}`, {}", if b == Builtin::Result { "a `Result`" } else { "an `Option`" }));
+                    check_all(self);
+                    return err_expr(span);
+                }
+                _ => {}
+            }
+        }
         let Some(id) = want else {
             // `Some(x)` without a context: an Option of x's type.
             if vname == "Some" {
@@ -466,6 +495,23 @@ impl FnChecker<'_> {
     /// `x?`: the value in `Some` or `Ok`; on `None` or `Err(e)` the
     /// function returns it at once (its deferred statements run).
     pub(super) fn try_expr(&mut self, x: &ast::Expr, expected: Option<&Type>, span: Span) -> hir::Expr {
+        // A closure whose result type is being worked out (milestone J,
+        // plan §30.4.5): the operand says an `Option` or a `Result` with
+        // its error (`?` converts nothing then); the value is its payload.
+        if self.ret_infer().is_some() {
+            let s = self.expr(x, None);
+            let mut p = std::mem::replace(self.ret_infer().unwrap(), super::closures::Partial::Unknown);
+            self.combine_try(&mut p, &s.ty);
+            *self.ret_infer().unwrap() = p;
+            let t = match self.builtin_of(&s.ty) {
+                Some((_, sid)) => {
+                    let good = usize::from(self.builtin_of(&s.ty).unwrap().0 == Builtin::Option);
+                    self.g.enums[sid].variants[good].fields[0].clone()
+                }
+                None => Type::Error,
+            };
+            return hir::Expr { kind: H::Block(hir::Block::new(Vec::new(), None, Type::Unit)), ty: t, span };
+        }
         let ret = self.ret.clone();
         let fb = self.builtin_of(&ret);
         // The value's expected type, from the expression's.

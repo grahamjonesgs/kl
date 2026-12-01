@@ -103,7 +103,7 @@ fn struct_ty_name(s: &crate::types::StructDef) -> String {
 fn struct_ty_named(s: &crate::types::StructDef, name: &str) -> String {
     if s.tuple {
         format!("%\"tuple.{}\"", escape_name(name))
-    } else if s.generic.is_some() || s.inst.is_some() || name.contains('#') {
+    } else if s.generic.is_some() || s.inst.is_some() || name.contains('#') || name.contains('{') {
         // `Range<i64>` (milestone Q2), `Stack<i64>` (milestone U).
         format!("%\"struct.{}\"", escape_name(name))
     } else if s.union {
@@ -219,7 +219,7 @@ fn load_direct(g: &mut Gen, parts: &[(String, u64)], tmp: &str) -> String {
 /// users write it after the module: `"kl.m::Type.f"`, and `"kl::Type.f"`
 /// (an empty module) for the program's own, which can't be mistaken for
 /// klc's `kl.g.` and other prefixes either.
-fn func_symbol(name: &str) -> String {
+pub(crate) fn func_symbol(name: &str) -> String {
     if let Some((ty, f)) = name.split_once("::") {
         return match ty.split_once('.') {
             Some((m, t)) => format!("\"kl.{m}::{t}.{f}\""),
@@ -387,7 +387,8 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         }
         let name = m.struct_names[id].clone();
         // (A type of the prelude's, milestone W, only when used.)
-        let lazy = (s.tuple && crate::types::has_f64(&Type::Struct(id), &d)) || s.name.contains('$');
+        // (A closure's, milestone J, only when used.)
+        let lazy = (s.tuple && crate::types::has_f64(&Type::Struct(id), &d)) || s.name.contains('$') || s.name.starts_with("{closure");
         types.push((name.clone(), format!("{name} = type {}", m.struct_body(id)), lazy));
     }
     for (id, e) in prog.enums.iter().enumerate().filter(|(id, e)| e.tagged && !crate::types::has_param(&Type::Tagged(*id), &d)) {

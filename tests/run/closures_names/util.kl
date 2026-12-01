@@ -1,0 +1,17 @@
+// A module's closures (tests/run/closures_names).
+
+/// A top-level constant's closure: named after the global.
+pub let HALF: fn(i64) -> i64 = |x| x / 2;
+
+/// A closure generic in `T` (it compares two), and one in nothing.
+pub fn largest<T: Ord + Copy>(xs: []const T) -> T {
+    let better = |a: T, b: T| -> T { if a > b { a } else { b } };
+    let pos = |i: i64| i >= 0;
+    var m = xs[0];
+    for i in 1..xs.len {
+        if pos(i) {
+            m = better(m, xs[i]);
+        }
+    }
+    m
+}

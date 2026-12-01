@@ -1,0 +1,16 @@
+// A closure's type is a type made of its enclosing function's parameters
+// (milestone J, plan §30.8): a recursion that gives a closure of `T` back
+// as the next `T` grows without end (D11's expansive cycle; rustc stops at
+// its recursion limit, E0275).
+
+fn rec<T>(x: T, n: i64) {
+    if n > 0 {
+        rec(move || x, n - 1);
+    }
+}
+
+fn main() {
+    rec(1, 3);
+}
+
+// error: closures_recursion.kl:8:9: error: `rec` gives `T` the type `{closure@closures_recursion.kl:8:13}` on a path that comes back to it: each instance would need a bigger one, without end

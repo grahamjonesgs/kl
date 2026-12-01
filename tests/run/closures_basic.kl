@@ -1,0 +1,124 @@
+// Closures (milestone J, plan §30.1, §30.3): every syntax form, inference
+// from a bound, from a `fn` type and from written types, return types with
+// `return` and `?`. (The library's parts of §30.1 are J-b's.)
+
+/// Calls `f` with each index below `n`.
+fn each_index<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+fn apply<F: Fn(i64) -> i64>(f: F, v: i64) -> i64 {
+    f(v)
+}
+
+fn twice<F: FnMut()>(f: F) {
+    var f = f;
+    f();
+    f();
+}
+
+fn once<F: FnOnce() -> String>(f: F) -> String {
+    f()
+}
+
+fn parse(s: str) -> Option<i64> {
+    if s.len > 0 { Some(s.len) } else { None }
+}
+
+fn half(x: i64) -> Result<i64, String> {
+    if x % 2 == 0 { Ok(x / 2) } else { Err(format(x, " is odd")) }
+}
+
+fn main() {
+    // The forms.
+    let k = 10;
+    let inc = |x: i64| x + 1;
+    let mul = |x: i64, y: i64| x * y;
+    let typed = |x: i64, y: i64| -> i64 { x * y + k };
+    let hi = || print("hi\n");
+    let pair = |(i, x): (i64, i64)| i * x;
+    let zero = |_: i64| 0;
+    let moved = move |x: i64| x + k;
+    let trailing = |x: i64, y: i64,| x - y;
+    hi();
+    print(inc(1), " ", mul(3, 4), " ", typed(2, 3), " ", pair((5, 6)), " ", zero(9), " ", moved(1), " ", trailing(9, 2), "\n");
+
+    // From a bound, and the result from its binding.
+    print(apply(|x| x * 3, 4), " ", apply(inc, 7), "\n");
+    var total = 0;
+    each_index(4, move |i| print(i));
+    print("\n");
+    for i in 0..4 {
+        total += apply(|x| x + i, i);
+    }
+    print(total, "\n");
+
+    // `move`: its own copy.
+    var count = 0;
+    var tick = move || {
+        count += 1;
+        count
+    };
+    print(tick(), tick(), " ", count, "\n");
+    twice(move || count += 1);
+    print(count, "\n");
+    let s = format("owned");
+    print(once(move || s), "\n");
+
+    // From an expected `fn` type: capture-free closures are functions.
+    let ops: [2]fn(i64) -> i64 = [|x| x + 1, |x| x * 2];
+    print(ops[0](5), " ", ops[1](5), "\n");
+
+    // Return types from `return`, `?` and the tail.
+    let pos = |x: i64| -> Option<i64> {
+        if x > 0 {
+            return Some(x);
+        }
+        None
+    };
+    let doubled = |s: str| {
+        let v = parse(s)?;
+        Some(v * 2)
+    };
+    let quarter = |x: i64| {
+        let h = half(x)?;
+        Ok(half(h)?)
+    };
+    let early = |x: i64| {
+        if x > 100 {
+            return 100;
+        }
+        x
+    };
+    print(pos(3), " ", pos(-1), " ", doubled("abc"), " ", doubled(""), "\n");
+    print(quarter(8), " ", quarter(6), " ", early(7), " ", early(700), "\n");
+
+    // Closures returning closures, and nested captures.
+    let adder = |n: i64| move |x: i64| x + n;
+    let add3 = adder(3);
+    let outer = |x: i64| {
+        let inner = |y: i64| y + x + k;
+        inner(1) + inner(2)
+    };
+    print(add3(4), " ", outer(100), "\n");
+
+    // Made and never called: a warning (Rust's `unused_must_use`).
+    |x: i64| x + 1;
+}
+
+// out: hi
+// out: 2 12 16 30 0 11 7
+// out: 12 8
+// out: 0123
+// out: 12
+// out: 12 0
+// out: 0
+// out: owned
+// out: 6 10
+// out: Some(3) None Some(6) None
+// out: Ok(2) Err("3 is odd") 7 100
+// out: 7 223
+// warning: this closure is never called

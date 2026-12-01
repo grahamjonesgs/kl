@@ -423,6 +423,9 @@ impl FnChecker<'_> {
             }
             err_expr(span)
         };
+        if self.fn_trait_named(t, name) {
+            return check_rest(self);
+        }
         // `x.drop()` (Rust's E0040): the cleanup without the freeing.
         if t == TraitId::Drop {
             let fix_text = self.g.text_of(bspan).map(|x| format!("drop({x})"));
@@ -639,6 +642,12 @@ impl FnChecker<'_> {
             }
             return err_expr(span);
         };
+        if self.fn_trait_named(t, name) {
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
         if t == TraitId::Drop {
             self.diags.push(Diag::error(name.span, "`Drop.drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns").help("write `drop(x)`"));
             for a in args {
@@ -1041,6 +1050,9 @@ impl FnChecker<'_> {
     /// `Trait.m` or `Type.m` as a function value (plan §25.2): `Self` from
     /// `st` when known, else from the function type expected.
     pub(super) fn trait_fn_value(&mut self, t: TraitId, mi: usize, st: Option<Type>, name: &ast::Ident, expected: Option<&Type>, span: Span) -> hir::Expr {
+        if self.fn_trait_named(t, name) {
+            return err_expr(span);
+        }
         if t == TraitId::Drop {
             self.diags.push(Diag::error(span, "`drop` takes a value of any type: call it, `drop(x)`").note(None, "`Drop`'s `drop` isn't a function value"));
             return err_expr(span);
@@ -1918,6 +1930,9 @@ impl FnChecker<'_> {
                 }
             };
         }
+        if self.fn_trait_named(inst.trait_, last) {
+            return check_rest(self);
+        }
         let td = &self.g.traits.defs[inst.trait_.0];
         let Some(mi) = td.methods.iter().position(|m| m.name == last.name) else {
             let tn = self.g.trait_name(inst.trait_);
@@ -1943,6 +1958,21 @@ impl FnChecker<'_> {
         self.trait_edges(inst.trait_, Some(mi), &targs[0], span);
         crate::ide::inst(last.span, &gens, &targs);
         hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span }
+    }
+}
+
+impl FnChecker<'_> {
+    /// `call`, `call_mut` or `call_once` named (milestone J, plan §30.4.2):
+    /// refused, as Rust's are unstable; the value is called instead.
+    pub(super) fn fn_trait_named(&mut self, t: TraitId, name: &ast::Ident) -> bool {
+        if self.g.traits.lang.fn_kind(t).is_none() {
+            return false;
+        }
+        self.diags.push(
+            Diag::error(name.span, format!("`{}` can't be called by its name: call the value, `f(x)`", name.name))
+                .note(None, "closures and function values are called with parentheses; `f(x)` makes the `Fn` trait's call"),
+        );
+        true
     }
 }
 

@@ -148,6 +148,23 @@ impl Mono {
         if crate::types::has_param(&targs[0], &prog.defs()) {
             return;
         }
+        // A call of an `Fn` trait (milestone J, plan §30.4.4, §30.7): the
+        // closure's body, a function value's indirect call, or through a
+        // view; the arguments spread.
+        if let Some(k) = prog.traits.lang.fn_kind(t) {
+            let (ty, span) = (e.ty.clone(), e.span);
+            if let H::Call(_, _, args) = &mut e.kind {
+                let mut args = std::mem::take(args);
+                let tuple = args.pop().unwrap();
+                let recv = args.pop().unwrap();
+                let spread = match tuple.kind {
+                    H::StructLit(fs) => fs.into_iter().map(|(_, x)| x).collect(),
+                    _ => Vec::new(),
+                };
+                *e = self.fn_call(prog, k, &targs[0], recv, spread, ty, span, at, diags);
+            }
+            return;
+        }
         // The rules (milestone I, plan §28.4): `x.into()` is `T.from(x)`,
         // `x.try_into()` is `T.try_from(x)`; resolved as those.
         let l = prog.traits.lang.clone();
@@ -206,6 +223,109 @@ impl Mono {
                     }
                     _ => unreachable!(),
                 }
+            }
+        }
+    }
+
+    /// The call of `Self` = `st`'s `Fn` trait of kind `k` (its method's
+    /// receiver `recv`: `*const Self`, `*Self` or `Self`) with the
+    /// arguments `args` (milestone J): a closure's body with the receiver
+    /// its body takes (a view closure's copied, an `FnOnce` call of a
+    /// closure that takes a view of itself lent from a local and dropped
+    /// after), a function value's indirect call, or through a view `*G`
+    /// the view itself as `G`'s receiver (JD39).
+    #[allow(clippy::too_many_arguments)]
+    fn fn_call(&mut self, prog: &mut Program, k: crate::types::FnKind, st: &Type, recv: Expr, args: Vec<Expr>, ty: Type, span: Span, at: By, diags: &mut Diags) -> Expr {
+        use crate::types::{FnKind, View};
+        let ex = |kind, ty| Expr { kind, ty, span };
+        // The receiver's value (`Self`) from a `*Self` one.
+        let value_of = |r: Expr| -> Expr {
+            match r.kind {
+                H::AddrOf(x) => *x,
+                _ => {
+                    let t = match &r.ty {
+                        Type::Ptr(t, _) => (**t).clone(),
+                        t => t.clone(),
+                    };
+                    Expr { kind: H::Deref(Box::new(r)), ty: t, span }
+                }
+            }
+        };
+        let d = prog.defs();
+        if let Some((kind, _, _)) = crate::types::closure_sig(st, &d) {
+            let Type::Struct(sid) = st else { unreachable!() };
+            let (c, cargs) = crate::types::closure_of(*sid, &d).unwrap();
+            let (body, captures) = (c.body, !c.captures.is_empty());
+            let view = crate::types::view_like(st, &d);
+            let Some(inst) = (if cargs.is_empty() { Some(body) } else { self.instance(prog, body, cargs, at, span, diags) }) else { return ex(H::Bool(false), ty) };
+            if !captures {
+                // No receiver: a place needn't be evaluated; anything else
+                // runs first.
+                let call = ex(H::Call(inst, Vec::new(), args), ty.clone());
+                let pure = |x: &Expr| matches!(x.kind, H::Local(_) | H::Global(_)) || matches!(&x.kind, H::AddrOf(p) if matches!(p.kind, H::Local(_) | H::Global(_) | H::Field(..)));
+                if pure(&recv) {
+                    return call;
+                }
+                return ex(H::Block(Block::new(vec![crate::hir::Stmt::Expr(recv)], Some(Box::new(call)), ty.clone())), ty);
+            }
+            let want = if view {
+                None
+            } else {
+                match kind {
+                    FnKind::Fn => Some(View::Const),
+                    FnKind::Mut => Some(View::Mut),
+                    FnKind::Once => None,
+                }
+            };
+            let r = match (want, k) {
+                // By value: a view closure (copied from a view of it) or an
+                // `FnOnce` one.
+                (None, FnKind::Once) => recv,
+                (None, _) => value_of(recv),
+                (Some(v), FnKind::Fn | FnKind::Mut) => Expr { ty: Type::Ptr(Box::new(st.clone()), v), ..recv },
+                // `call_once` of a closure whose body takes a view of it:
+                // `{ let c = recv; let r = body(&c, args); drop(c); r }`.
+                (Some(v), FnKind::Once) => {
+                    let By::Func(f) = at else { unreachable!("an `Fn` call in a constant") };
+                    let local = |name: &str, t: Type, prog: &mut Program| {
+                        let id = prog.funcs[f].locals.len();
+                        prog.funcs[f].locals.push(crate::hir::Local { name: name.into(), ty: t, span, param: false });
+                        id
+                    };
+                    let cl = local("call.closure", st.clone(), prog);
+                    let res = local("call.result", ty.clone(), prog);
+                    let addr = ex(H::AddrOf(Box::new(ex(H::Local(cl), st.clone()))), Type::Ptr(Box::new(st.clone()), v));
+                    let mut all = vec![addr];
+                    all.extend(args);
+                    let call = ex(H::Call(inst, Vec::new(), all), ty.clone());
+                    let owns = crate::types::owns(st, &prog.defs());
+                    let mut stmts = vec![crate::hir::Stmt::Let(cl, recv), crate::hir::Stmt::Let(res, call)];
+                    if owns {
+                        stmts.push(crate::hir::Stmt::Expr(ex(H::Drop(Box::new(ex(H::Local(cl), st.clone()))), Type::Unit)));
+                    }
+                    return ex(H::Block(Block::new(stmts, Some(Box::new(ex(H::Local(res), ty.clone()))), ty.clone())), ty);
+                }
+            };
+            let mut all = vec![r];
+            all.extend(args);
+            return ex(H::Call(inst, Vec::new(), all), ty);
+        }
+        match st {
+            Type::Fn(..) => {
+                let f = if k == FnKind::Once { recv } else { value_of(recv) };
+                ex(H::CallIndirect(Box::new(f), args), ty)
+            }
+            // Through a view: the view is `G`'s receiver.
+            Type::Ptr(g, v) => {
+                let view = if k == FnKind::Once { recv } else { value_of(recv) };
+                let gk = if *v == View::Const { FnKind::Fn } else { FnKind::Mut };
+                let view = Expr { ty: Type::Ptr(g.clone(), if gk == FnKind::Fn { View::Const } else { View::Mut }), ..view };
+                let g = (**g).clone();
+                self.fn_call(prog, gk, &g, view, args, ty, span, at, diags)
+            }
+            _ => {
+                diags.push(Diag::error(span, format!("klc bug: a call of `{}` as a closure", crate::types::type_name(st, d, Form::Shown))));
+                ex(H::Bool(false), ty)
             }
         }
     }

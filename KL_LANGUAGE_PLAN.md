@@ -20145,3 +20145,63 @@ JD21's `impl Trait` milestone. J0c: the verification's answers (§30.16,
 "The verification's answers"), JD38–JD43 added; both reviewers favour
 (b) after J-b, designed as V's first step with V's model sketched up
 front and read-only view-holding fields as a checked rule.
+
+### 30.17 What was built (J-a)
+
+The build of J-a, step by step (§30.12), on branch `closures`.
+
+- **J1** (6d93f60): the syntax (§30.3): closures in `primary`, the `move`
+  scan, `break`/`continue` keeping main's parse, the `Fn(..) -> R` sugar
+  in bounds, `klc fmt`. The governing-rule check: 1082 programs, 6570
+  builds, identical.
+- **J2**: types and calls (§30.4, §30.5.1–§30.5.2, §30.5.8, §30.7). The
+  closure expression is checked inside its enclosing function
+  (check/closures.rs): its parameters from what is expected of it (an
+  `Fn` bound, as `infer`'s last rank, repeated until a pass types no
+  closure; an expected `fn` type; else written), its result written,
+  expected, or worked out by a first pass over the body when it has a
+  `return` or `?` (the pass's messages and locals thrown away; its `?`s
+  and `return`s say what they can, the tail fills the holes, `Ok(x)`
+  after a `?` on a `Result<_, E>` included); then the capture walk over
+  the typed body, the modes of §30.5.2 (the 16-byte rule, static `str`s,
+  `move`), the kind, the struct (`StructDef::closure`, generic in the
+  enclosing parameters its captures, signature and body mention), and the
+  body function (`<enclosing>.{closure#N}`), its captures rewritten to
+  the receiver's fields. The three traits are in the prelude, held by
+  rule (gtraits.rs `fn_holds`, `fn_output`); calls of closures, of `Fn`-
+  bounded values and of views of either (§30.4.4, JD39), fields holding
+  them (`s.f(x)`), the trait calls resolved per instance in
+  mono_traits.rs `fn_call` (the arguments spread); a capture-free closure
+  coerces to a `fn` type (its body is the value); `call`/`call_mut`/
+  `call_once` by name and `impl`s of the traits are refused; closures
+  are never compared or printed, and have no fields or methods.
+  Tests: run/closures_basic, closures_capture, closures_kinds,
+  closures_fn, closures_infer, closures_names (and the unit test
+  `closures_names_symbols`); fail/closures_calls, closures_calls_once,
+  closures_coerce, closures_values, closures_body, closures_infer,
+  closures_recursion. Each run test's output checked against its Rust twin
+  (~/.cache/kl-closures-tmp/twins). tests/ir.sums: only the new programs'
+  18 lines added. Every tests/fail program of main gives main's
+  diagnostics (340 programs).
+
+**Decisions made in the build** (decided by Claude, for Graham to review):
+
+- **JD44. A closure struct's LLVM and DWARF type name is the name messages
+  show, `{closure@main.kl:12:15}`** (an instance's with its arguments,
+  `{closure@util.kl:8:18}<i64>`), not its body's symbol as §30.7 said.
+  The body's instance name depends on the enclosing function's instance,
+  which isn't known where types are named (a closure's type holds only
+  the parameters it uses, JD38); the shown name is unique per closure
+  expression but for two files of one base name, which lower.rs's
+  existing backstop numbers, and it is what hover and messages say.
+- **JD45. A closure generic in none of its enclosing function's
+  parameters has one body, named after the template with the
+  parameters' names**: `kl.util::largest<T>.{closure#1}` beside
+  `kl.util::largest<i64>.{closure#0}` (JD38 makes it one function).
+- **JD46. A return type no answer gives completely is the error "can't
+  work out the closure's return type"** with the help to write it, and
+  the errors that only said a variant's type is unknown (`return
+  None;`) are folded into it; Rust infers `|x| { if x < 0 { return
+  None; } Some(x) }` through an inference variable Kl doesn't have (as
+  §30.4.5 says), and `Ok::<i64, String>(..)` is what rustc needs where
+  Kl's tail-filling gives `Result<i64, String>`.

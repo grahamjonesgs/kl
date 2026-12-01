@@ -1,0 +1,38 @@
+// Closures' names (milestone J, plan §30.7, invariant 9): each body is
+// `<enclosing>.{closure#N}`, numbered in source order within its directly
+// enclosing function or closure; a generic one per instance of the
+// parameters it uses; a top-level constant's after the global (with its
+// module). src/generics_tests.rs `closures_names_symbols` checks them.
+use util;
+
+let TWICE: fn(i64) -> i64 = |x| x * 2;
+
+struct Fib {
+    a: i64,
+}
+
+impl Fib {
+    fn step(var self) -> i64 {
+        let add = |d: i64| self.a += d;
+        add(1);
+        self.a
+    }
+}
+
+fn main() {
+    let k = 3;
+    let f = |x: i64| x + k;
+    let g = |x: i64| {
+        let inner = |y: i64| y * x;
+        let inner2 = |y: i64| y - x;
+        inner(2) + inner2(1)
+    };
+    var fib = Fib { a: 0 };
+    print(f(1), " ", g(5), " ", fib.step(), " ", TWICE(4), " ", util.HALF(9), "\n");
+    let xs = [4, 9, 2];
+    let us: [2]u8 = [7, 3];
+    print(util.largest(xs[..]), " ", util.largest(us[..]), "\n");
+}
+
+// out: 4 6 1 8 4
+// out: 9 7

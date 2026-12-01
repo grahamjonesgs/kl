@@ -1,0 +1,132 @@
+// What a closure captures and how (milestone J, plan §30.5.1–§30.5.3):
+// each row of §30.5.2's table, `move`, nested closures, `self`.
+
+struct Holder<F> {
+    f: F,
+}
+
+/// Keeps its closure (a field of a generic struct): only a value closure
+/// can be given to it.
+fn keep<F: Fn(i64) -> i64>(f: F) -> Holder<F> {
+    Holder { f: f }
+}
+
+struct Meter {
+    scale: i64,
+    total: i64,
+}
+
+impl Meter {
+    fn scaled(self, x: i64) -> i64 {
+        let f = |v: i64| v * self.scale;
+        f(x)
+    }
+
+    fn add_all(var self, n: i64) {
+        let f = |v: i64| self.total += v;
+        for i in 0..n {
+            f(i);
+        }
+    }
+}
+
+/// A parameter: copied.
+fn param_copy(k: i64) -> i64 {
+    let h = keep(|x| x + k);
+    (h.f)(2)
+}
+
+fn main() {
+    // A `let` of a small `Copy` type, a parameter and a binding: copied,
+    // so the closure is a value closure (`keep` stores it).
+    let k = 5;
+    let pair = (1, 2);
+    let h = keep(|x| x + k + pair.0 + pair.1);
+    print((h.f)(10), "\n");
+    if let Some(m) = Some(7) {
+        let g = keep(|x| x * m);
+        print((g.f)(3), "\n");
+    }
+    // A static `str` is copied as one.
+    let sep = ", ";
+    let joined = keep(|x| x + sep.len);
+    print((joined.f)(1), "\n");
+
+    // A larger `let` is viewed (read-only): fine to call here.
+    let table: [4]i64 = [10, 20, 30, 40];
+    let at = |i: i64| table[i];
+    print(at(2), "\n");
+
+    // An owner only read: viewed, still usable after.
+    var s = format("abc");
+    let len = || s.len;
+    print(len(), " ", s, "\n");
+
+    // A `var` read and written: viewed; the writes reach it.
+    var n = 0;
+    let add = |x: i64| n += x;
+    add(3);
+    add(4);
+    print(n, "\n");
+    var v: [dyn]i64 = [];
+    let push = |x: i64| append(&v, x, x * 10);
+    push(1);
+    push(2);
+    print(v, "\n");
+    var limit = 2;
+    limit += 1;
+    let over = |x: i64| x > limit;
+    print(over(2), over(4), "\n");
+
+    // An owner moved by the body: moved in; the closure is `FnOnce`.
+    let t = format("taken");
+    let take = || t;
+    print(take(), "\n");
+
+    // `move`: copies (`Copy` types, any size) and moves (owners).
+    var c = 1;
+    var bump = move || {
+        c += 10;
+        c
+    };
+    print(bump(), " ", bump(), " ", c, "\n");
+    let big: [4]i64 = [1, 2, 3, 4];
+    let sum = keep(move |i| big[i] + big[3]);
+    print((sum.f)(0), "\n");
+    let owned = format("moved");
+    let show = move || owned.len;
+    print(show(), "\n");
+
+    // Nested: the outer closure captures what the inner one needs.
+    var acc = 0;
+    let outer = |x: i64| {
+        let inner = |y: i64| acc += x * y;
+        inner(2);
+        inner(3);
+    };
+    outer(1);
+    outer(10);
+    print(acc, "\n");
+
+    // `self` in methods: a view, copied.
+    var m = Meter { scale: 3, total: 0 };
+    m.add_all(4);
+    print(m.scaled(5), " ", m.total, "\n");
+    print(param_copy(40), "\n");
+}
+
+// out: 18
+// out: 21
+// out: 3
+// out: 30
+// out: 3 abc
+// out: 7
+// out: [1, 10, 2, 20]
+// out: falsetrue
+// out: taken
+// out: 11 21 1
+// out: 5
+// out: 5
+// out: 55
+// out: 15 6
+// out: 42
