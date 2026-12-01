@@ -4,7 +4,10 @@
 // String; `self` beside a copy of it; a nested closure), each against
 // each conflicting use in the body: refused where the closure is made,
 // as a call given the same two views is (milestone J, the second
-// verification's BLOCKER 1; rustc E0502, E0499, E0501, E0500).
+// verification's BLOCKER 1). The Rust twins: copy E0502, slice E0500,
+// tuple E0502, copied closure E0500 and E0502, `str` E0500, `self` E0502,
+// nested E0502. Two copies of one writable view are refused even when the
+// body only reads (`reads_only`; the twin, E0502, refuses it too).
 
 fn each0<F: FnMut()>(f: F) {
     var f = f;
@@ -120,25 +123,32 @@ fn nested(p: *[dyn]i64) {
     each0(|| { let r = p; each0(|| { let e = &p[0]; append(r, 7); print(*e, "\n"); }); });
 }
 
+fn reads_only(p: *[dyn]i64) {
+    let r = p;
+    each0(|| print(p[0], " ", r.len, "\n"));
+}
+
 fn main() {}
-// error: closures_capture_aliases.kl:20:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:25:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:30:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:35:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:40:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:45:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:50:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:55:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:60:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:65:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:70:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:75:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:80:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:85:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:90:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:95:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_aliases.kl:100:11: error: this closure captures two views of `*n`, and may write through one of them
-// error: closures_capture_aliases.kl:105:11: error: this closure captures two views of `*n`, and may write through one of them
-// error: closures_capture_aliases.kl:115:15: error: this closure captures two views of `*self`, and may write through one of them
-// error: closures_capture_aliases.kl:120:33: error: this closure captures two views of `p`, and may write through one of them
+
+// error: closures_capture_aliases.kl:23:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:28:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:33:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:38:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:43:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:48:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:53:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:58:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:63:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:68:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:73:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:78:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:83:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:88:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:93:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:98:11: error: this closure captures two views of `*p`, and may write through one of them
+// error: closures_capture_aliases.kl:103:11: error: this closure captures two views of `*n`, and may write through one of them
+// error: closures_capture_aliases.kl:108:11: error: this closure captures two views of `*n`, and may write through one of them
+// error: closures_capture_aliases.kl:118:15: error: this closure captures two views of `*self`, and may write through one of them
+// error: closures_capture_aliases.kl:123:33: error: this closure captures two views of `p`, and may write through one of them
+// error: closures_capture_aliases.kl:128:11: error: this closure captures two views of `*p`, and may write through one of them
 // error: = note: a closure's body takes what it captures to be apart

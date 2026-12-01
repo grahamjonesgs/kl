@@ -1,6 +1,6 @@
 // A closure that only reads through a captured writable view (giving it
 // as a read-only view, calling a `self` method) stays `Fn` (milestone J,
-// invariant 6; the verification's m1b, m1c).
+// invariant 6; the verification's m1b, m1c, the second's k15, k5, k14).
 
 struct Counter {
     n: i64,
@@ -40,6 +40,21 @@ fn go2(c: *Counter, cs: []Counter) -> i64 {
     apply(|| c.get()) + apply(|| cs[0].get())
 }
 
+struct Cfg {
+    scale: i64,
+}
+
+fn twice<G: Fn() -> i64>(g: G) -> i64 {
+    g() + g()
+}
+
+/// A closure inside that only reads through a captured writable view
+/// leaves the outer one `Fn` (the second verification's MINOR 1: k15, k5,
+/// k14; Rust's twin prints the same).
+fn run(cfg: *Cfg) -> i64 {
+    apply(|| twice(|| cfg.scale * 3))
+}
+
 fn main() {
     var a = 5;
     var arr = [1, 2, 3];
@@ -50,7 +65,19 @@ fn main() {
     var c = Counter { n: 4 };
     var cs = [Counter { n: 1 }];
     print(go2(&c, cs[..]), "\n");
+    var x = 5;
+    print(apply(|| twice(|| x)), "\n");
+    var cfg = Cfg { scale: 2 };
+    print(run(&cfg), "\n");
+    let p = &x;
+    print(apply(|| {
+        let g = || *p + 1;
+        g()
+    }), " ", apply(|| twice(|| *p)), "\n");
 }
 
 // out: 12
 // out: 5
+// out: 10
+// out: 12
+// out: 6 10

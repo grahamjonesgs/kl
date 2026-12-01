@@ -19,6 +19,10 @@ fn parse(x: i64) -> Option<i64> {
     Some(x)
 }
 
+fn zero(s: []i64) {
+    s[0] = 0;
+}
+
 fn main() {
     let big = Big { a: 1, b: 2, c: 3 };
     let h = keep(|| big.a + big.c);
@@ -35,17 +39,25 @@ fn main() {
     var m = 5;
     let h2 = keep(|| m + 1);
     m += 1;
+    // Written after it through a writable slice (the second
+    // verification's NIT 1): only `move`.
+    var w = [1, 2];
+    let h3 = keep(|| w[0] + w[1]);
+    zero(w[..]);
 }
 
-// error: closures_helps.kl:24:13: error: `keep` keeps its `G`
+// error: closures_helps.kl:28:13: error: `keep` keeps its `G`
 // error: = help: write `move` to copy (or move) `big` into the closure
-// error: closures_helps.kl:26:13: error: `keep` keeps its `G`
+// error: closures_helps.kl:30:13: error: `keep` keeps its `G`
 // error: = help: write `move` to copy (or move) `vbig` into the closure
-// error: closures_helps.kl:30:17: error: `keep` keeps its `G`
-// error: closures_helps.kl:30:25: note: the closure holds a read-only view of `n`: it reads `n`
+// error: closures_helps.kl:34:17: error: `keep` keeps its `G`
+// error: closures_helps.kl:34:25: note: the closure holds a read-only view of `n`: it reads `n`
 // error: = help: or copy it into a `let` first: `let n = n;`
 // no-error: `let big = big;`
 // no-error: `let vbig = vbig;`
-// error: closures_helps.kl:36:14: error: `keep` keeps its `G`
+// error: closures_helps.kl:40:14: error: `keep` keeps its `G`
 // error: = help: write `move` to copy (or move) `m` into the closure
 // no-error: `let m = m;`
+// error: closures_helps.kl:45:14: error: `keep` keeps its `G`
+// error: = help: write `move` to copy (or move) `w` into the closure
+// no-error: `let w = w;`

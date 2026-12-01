@@ -765,8 +765,10 @@ fn written_after(funcs: &[(usize, hir::Func)], decl: Span, after: u32) -> bool {
         crate::own::walk_block(
             &f.body,
             &mut |e| {
+                // A writable `&` or a writable slice (`n[..]`, the second
+                // verification's NIT 1) of the `var`.
                 if e.span.lo > after
-                    && let H::AddrOf(x) = &e.kind
+                    && let H::AddrOf(x) | H::Slice(x, ..) = &e.kind
                     && matches!(e.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut))
                     && root(x) == Some(id)
                 {

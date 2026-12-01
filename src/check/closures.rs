@@ -155,6 +155,9 @@ impl Walk<'_> {
             Field(b, _) => {
                 let c = match ctx {
                     Ctx::Value if self.owns(&e.ty) => Ctx::Value,
+                    // A writable view taken out of a captured tuple (the
+                    // second verification's MINOR 2): a write through it.
+                    Ctx::Value if crate::types::view_writes(&e.ty, self.d) => Ctx::Through,
                     Ctx::Value => Ctx::Read,
                     c => c,
                 };
@@ -260,6 +263,20 @@ impl Walk<'_> {
                 self.expr(p, Self::given(p));
                 xs.iter().for_each(|x| self.expr(x, Ctx::Value));
             }
+            // A closure inside (milestone J): a writable view it captures is
+            // written through only if it writes (its kind); an `Fn` one only
+            // reads through it (the second verification's MINOR 1).
+            StructLit(fs) if crate::types::is_closure(&e.ty, self.d) => {
+                let kind = crate::types::closure_sig(&e.ty, self.d).map(|(k, _, _)| k);
+                for (_, x) in fs {
+                    let c = if crate::types::view_writes(&x.ty, self.d) {
+                        if kind == Some(FnKind::Fn) { Ctx::Read } else { Ctx::Through }
+                    } else {
+                        Ctx::Value
+                    };
+                    self.expr(x, c);
+                }
+            }
             StructLit(fs) => fs.iter().for_each(|(_, x)| self.expr(x, Ctx::Value)),
             // A view closure that writes through its views, called by copy
             // (plan §30.4.4): the call writes through the copy (the caller
@@ -337,6 +354,9 @@ impl Walk<'_> {
             let t = &self.locals[id].ty;
             match m {
                 BindMode::Value if self.owns(t) => *c = Ctx::Value,
+                // A writable view bound by value out of a captured value
+                // (`let (q, _) = t;`, a `match` arm): written through.
+                BindMode::Value if crate::types::view_writes(t, self.d) && *c != Ctx::Value => *c = Ctx::Through,
                 BindMode::Take => *c = Ctx::Value,
                 BindMode::Address | BindMode::View if matches!(t, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut)) && *c != Ctx::Value => *c = Ctx::Write,
                 _ => {}
