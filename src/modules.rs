@@ -594,6 +594,7 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
             out.broken.push(key);
         }
         out.impls.extend(pm.impls);
+        out.move_names.extend(pm.move_names);
         uses_of.push(pm.uses);
     }
     // `use m.{a, b}`, and module names that clash.
@@ -1115,6 +1116,20 @@ impl Rewriter<'_> {
             ExprKind::Qualified(x, b, _) => {
                 self.ty(x);
                 self.bound(b);
+            }
+            // A closure (milestone J): its parameters' patterns and types,
+            // its return type and its body.
+            ExprKind::Closure(c) => {
+                for (p, t) in &mut c.params {
+                    self.pat(p);
+                    if let Some(t) = t {
+                        self.ty(t);
+                    }
+                }
+                if let Some(t) = &mut c.ret {
+                    self.ty(t);
+                }
+                self.expr(&mut c.body);
             }
             ExprKind::AddrOf(x) | ExprKind::Deref(x) | ExprKind::Unary(_, x) => self.expr(x),
             ExprKind::Layout(_, t, _) => self.ty(t),

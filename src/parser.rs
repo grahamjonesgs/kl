@@ -64,6 +64,13 @@ pub enum Role {
     QualOpen,
     /// The word `where` starting a `where` clause (milestone I).
     Where,
+    /// The `|` opening a closure's parameters (milestone J): written
+    /// against the first parameter.
+    ClosureOpen,
+    /// The `|` closing a closure's parameters, or the `||` of a closure
+    /// without parameters (milestone J): written against the last
+    /// parameter.
+    ClosureClose,
 }
 
 /// The `impl` block a function is parsed in (milestone R): its type, and
@@ -132,9 +139,33 @@ pub const MAX_NESTING: u32 = 512;
 /// `parse`, and each token's role (fmt.rs).
 pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<Role>) {
     let roles = vec![Role::None; tokens.len()];
-    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, roles, intrinsic_next: false, depth: 0, too_deep: false, bound_subject: None };
-    let m = p.module();
+    let move_decl = move_scan(&tokens);
+    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, roles, intrinsic_next: false, depth: 0, too_deep: false, bound_subject: None, move_decl, move_names: Vec::new() };
+    let mut m = p.module();
+    m.move_names = std::mem::take(&mut p.move_names);
     (m, p.roles)
+}
+
+/// The `move` scan (milestone J, plan §30.3): `move` starts a closure only
+/// in a file whose every other identifier token `move` is followed by `|`
+/// or `||`, "other" leaving out a `move` after `.` (a field, method or
+/// variant), after `fn` (a declaration) and before `(` (a call or a
+/// declaration). None when the file's `move`s allow closures; else the
+/// first other `move` (one that may name a value: `let move`, a parameter,
+/// `use m.{move}`).
+pub fn move_scan(toks: &[Token]) -> Option<Span> {
+    for (i, t) in toks.iter().enumerate() {
+        if !matches!(&t.tok, Tok::Ident(n) if n == "move") {
+            continue;
+        }
+        let before = if i > 0 { Some(&toks[i - 1].tok) } else { None };
+        let after = toks.get(i + 1).map(|t| &t.tok);
+        if matches!(before, Some(Tok::Dot | Tok::Fn)) || matches!(after, Some(Tok::LParen | Tok::Pipe | Tok::OrOr)) {
+            continue;
+        }
+        return Some(t.span);
+    }
+    None
 }
 
 struct Parser<'a> {
@@ -162,6 +193,11 @@ struct Parser<'a> {
     /// The type parameter whose bounds are being parsed (milestone I: the
     /// associated type bound's help names it).
     bound_subject: Option<String>,
+    /// The file names a value `move` (`move_scan`), here: `move |` is then
+    /// main's parse, an operand and an operator (milestone J).
+    move_decl: Option<Span>,
+    /// `ast::Module::move_names`.
+    move_names: Vec<(Span, Span)>,
 }
 
 impl Parser<'_> {
@@ -504,7 +540,7 @@ impl Parser<'_> {
                 }
             }
         }
-        Module { items, uses, broken, mods: Default::default(), impls: std::mem::take(&mut self.impls) }
+        Module { items, uses, broken, mods: Default::default(), impls: std::mem::take(&mut self.impls), move_names: Vec::new() }
     }
 
     /// Attributes before an item (milestone H): `#[name]`, `#[name(args)]`,
@@ -1276,6 +1312,35 @@ impl Parser<'_> {
             id = Ident { name: format!("{}.{}", id.name, t.name), span: id.span.to(t.span) };
         }
         let mut b = BoundRef::plain(id);
+        // `Fn(A, B) -> R` (milestone J, plan §30.3): Rust's sugar, the
+        // trait's argument a tuple of the parameters' types and its
+        // `Output` bound to `R` (`()` without the arrow). Which traits take
+        // it is the resolver's to say.
+        if self.at(&Tok::LParen) {
+            let open = self.bump().span;
+            let mut tys = Vec::new();
+            while !self.at(&Tok::RParen) {
+                tys.push(self.type_expr()?);
+                if !self.eat(&Tok::Comma) {
+                    break;
+                }
+            }
+            let close = self.expect(&Tok::RParen, "`)` or `,`")?;
+            let args = if tys.is_empty() { TypeExpr { kind: TypeExprKind::Unit, span: open.to(close) } } else { TypeExpr { kind: TypeExprKind::Tuple(tys), span: open.to(close) } };
+            let out_name = Ident { name: "Output".into(), span: open.to(close) };
+            let (out, end) = if self.eat(&Tok::Arrow) {
+                let t = self.type_expr()?;
+                let end = t.span;
+                (t, end)
+            } else {
+                (TypeExpr { kind: TypeExprKind::Unit, span: close }, close)
+            };
+            b.args.push(args);
+            b.bindings.push((out_name, out));
+            b.paren = Some(open);
+            b.span = b.span.to(end);
+            return Ok(b);
+        }
         if !self.at_open_angle() {
             return Ok(b);
         }
@@ -2797,6 +2862,18 @@ impl Parser<'_> {
             let (ty, b, names, end) = self.qualified()?;
             return Ok(Expr { kind: ExprKind::Qualified(Box::new(ty), Box::new(b), names), span: span.to(end) });
         }
+        // A closure (milestone J, plan §30.3): `|`, `||`, or `move` before
+        // one of them where the file allows `move` closures.
+        if self.at_closure() {
+            return self.closure();
+        }
+        if let Some(decl) = self.move_decl
+            && matches!(self.peek(), Tok::Ident(n) if n == "move")
+            && matches!(self.peek_at(1), Tok::Pipe | Tok::OrOr)
+        {
+            let end = self.statement_end();
+            self.move_names.push((span.to(end), decl));
+        }
         let kind = match self.peek().clone() {
             Tok::Int(v) => {
                 self.bump();
@@ -2934,6 +3011,104 @@ impl Parser<'_> {
             }
         };
         Ok(Expr { kind, span: span.to(self.prev_span()) })
+    }
+
+    /// Does a closure start here (milestone J, plan §30.3): `|`, `||`, or
+    /// `move` before one of them in a file whose `move`s allow it?
+    fn at_closure(&self) -> bool {
+        match self.peek() {
+            Tok::Pipe | Tok::OrOr => true,
+            Tok::Ident(n) => n == "move" && self.move_decl.is_none() && matches!(self.peek_at(1), Tok::Pipe | Tok::OrOr),
+            _ => false,
+        }
+    }
+
+    /// The span of the last token of the statement starting here: up to a
+    /// `;` or `,` outside brackets, or before a closing bracket of an
+    /// enclosing one (for `ast::Module::move_names`).
+    fn statement_end(&self) -> Span {
+        let mut depth = 0i32;
+        let mut last = self.span();
+        for t in &self.toks[self.pos..] {
+            match t.tok {
+                Tok::LParen | Tok::LBracket | Tok::LBrace => depth += 1,
+                Tok::RParen | Tok::RBracket | Tok::RBrace if depth == 0 => break,
+                Tok::RParen | Tok::RBracket | Tok::RBrace => depth -= 1,
+                Tok::Semi | Tok::Comma if depth == 0 => break,
+                Tok::Eof => break,
+                _ => {}
+            }
+            last = t.span;
+        }
+        last
+    }
+
+    /// `[move] |params| body`, `[move] || body`, `|params| -> T { ... }`
+    /// (milestone J, plan §30.3). The body is any expression (an
+    /// assignment, `total += i`, taken as a block holding it, as a match
+    /// arm's), so a closure is the loosest of expressions; it keeps the
+    /// struct-literal restriction of an `if`'s or `while`'s head.
+    fn closure(&mut self) -> PResult<Expr> {
+        use crate::diag::Diag;
+        let start = self.span();
+        let move_ = if matches!(self.peek(), Tok::Ident(n) if n == "move") { Some(self.bump().span) } else { None };
+        let mut params = Vec::new();
+        let head_end = if self.at(&Tok::OrOr) {
+            self.mark(Role::ClosureClose);
+            self.bump().span
+        } else {
+            self.mark(Role::ClosureOpen);
+            self.bump();
+            loop {
+                if self.at(&Tok::Pipe) {
+                    break;
+                }
+                let p = self.nested(|p| p.pattern())?;
+                let t = if self.eat(&Tok::Colon) { Some(self.type_expr()?) } else { None };
+                params.push((p, t));
+                if !self.eat(&Tok::Comma) {
+                    break;
+                }
+            }
+            if !self.at(&Tok::Pipe) {
+                self.error_here(if params.is_empty() { "a closure's parameter, or `|`" } else { "`,` or `|` after the closure's parameter" });
+                return Err(());
+            }
+            self.mark(Role::ClosureClose);
+            self.bump().span
+        };
+        let head = start.to(head_end);
+        let ret = if self.eat(&Tok::Arrow) { Some(self.type_expr()?) } else { None };
+        let body = if let Some(rt) = &ret {
+            if !self.at(&Tok::LBrace) {
+                // `|x| -> i64 x + 1`: Rust's error too.
+                let at = self.span();
+                let e = self.nested(|p| p.expr())?;
+                let shown = type_text(rt);
+                self.diags.push(
+                    Diag::error(at.to(e.span), format!("a closure with a return type needs a block: `-> {shown} {{ ... }}`"))
+                        .fix("put the body in a block", vec![(Span { lo: e.span.lo, hi: e.span.lo }, "{ ".into()), (Span { lo: e.span.hi, hi: e.span.hi }, " }".into())]),
+                );
+                return Err(());
+            }
+            let b = self.block()?;
+            let span = b.span;
+            Expr { kind: ExprKind::Block(b), span }
+        } else {
+            let mut e = self.nested(|p| p.expr())?;
+            // `|i| total += i`: an assignment is a statement in Kl; as a
+            // closure's body it is taken as a block holding it.
+            if let Some(op) = assign_op(self.peek()) {
+                self.bump();
+                let value = self.nested(|p| p.expr())?;
+                let span = e.span.to(value.span);
+                let stmt = Stmt::Assign { op, place: e, value, span };
+                e = Expr { kind: ExprKind::Block(Block { stmts: vec![stmt], tail: None, span }), span };
+            }
+            e
+        };
+        let span = start.to(body.span);
+        Ok(Expr { kind: ExprKind::Closure(Box::new(crate::ast::Closure { move_, params, ret, body: Box::new(body), head })), span })
     }
 
     /// `wait change REG [from OLD] [within T ms|s else BLOCK]` (`wait` and
@@ -3687,4 +3862,103 @@ fn binop_of(t: &Tok) -> Option<(BinOp, u8)> {
         Tok::Percent => (BinOp::Rem, 9),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod closure_tests {
+    use super::*;
+
+    fn scan(src: &str) -> Option<String> {
+        let mut d = Diags::default();
+        let toks = crate::lexer::lex(src, 0, &mut d);
+        move_scan(&toks).map(|s| src[s.lo as usize..s.hi as usize].to_string() + &format!("@{}", s.lo))
+    }
+
+    /// The `move` scan (plan §30.3): every case of the proof.
+    #[test]
+    fn move_scan_cases() {
+        // Every `move` before `|` or `||`: closures allowed.
+        assert_eq!(scan("fn main() { let f = move |x| x; let g = move || 1; }"), None);
+        // Left out: after `.`, after `fn`, before `(`.
+        assert_eq!(scan("fn move(r: *R, dx: i64) {} fn main() { move(r, 1); r.move(2); E.move; let f = move |x| x; }"), None);
+        assert_eq!(scan("impl R { fn move(var self) {} }"), None);
+        // `m.move | x` (a module's value): after `.`, and never where an
+        // operand starts, so main's parse.
+        assert_eq!(scan("fn main() { print(m.move | x); }"), None);
+        // A value named `move`, in each form that declares or brings one.
+        for (src, at) in [
+            ("fn main() { let move = 3; }", 16),
+            ("fn main() { var move = 3; }", 16),
+            ("let move: i64 = 3;", 4),
+            ("fn f(move: i64) {}", 5),
+            ("fn main() { match x { Some(move) => {} } }", 27),
+            ("fn main() { let (move, y) = t; }", 17),
+            ("fn main() { let S { move } = s; }", 20),
+            ("fn main() { for move in 0..3 {} }", 16),
+            ("fn main() { match x { move @ 1 => {} } }", 22),
+            ("fn main() { match x { move => {} } }", 22),
+            ("use m.{move};", 7),
+            ("extern let move: i64;", 11),
+        ] {
+            assert_eq!(scan(src), Some(format!("move@{at}")), "{src}");
+        }
+    }
+
+    fn parses(src: &str) -> (Module, usize) {
+        let mut d = Diags::default();
+        let toks = crate::lexer::lex(src, 0, &mut d);
+        let m = parse(toks, &mut d);
+        (m, d.list.iter().filter(|x| !x.warning).count())
+    }
+
+    /// `break` and `continue` keep main's parse: `|` and `||` after them
+    /// are binary (plan §30.3, JD33); `return ||` returns a closure.
+    #[test]
+    fn break_continue_return() {
+        let body = |m: &Module| match &m.items[0] {
+            Item::Fn(f) => f.body.clone(),
+            _ => unreachable!(),
+        };
+        let (m, errs) = parses("fn f() { loop { break | 3; } }");
+        assert_eq!(errs, 0);
+        let b = body(&m);
+        let ExprKind::Loop(_, lb) = &b.tail.as_ref().map(|t| t.kind.clone()).unwrap_or_else(|| match &b.stmts[0] { Stmt::Expr { expr, .. } => expr.kind.clone(), _ => unreachable!() }) else { panic!() };
+        assert!(matches!(&lb.stmts[0], Stmt::Expr { expr: Expr { kind: ExprKind::Binary(BinOp::Or, l, _), .. }, .. } if matches!(l.kind, ExprKind::Break(None, None))));
+        let (_, errs) = parses("fn f() { loop { break 'a || true; } while true { continue || false; } }");
+        assert_eq!(errs, 0);
+        let (m, errs) = parses("fn f() { return || true; }");
+        assert_eq!(errs, 0);
+        let b = body(&m);
+        assert!(matches!(&b.stmts[0], Stmt::Expr { expr: Expr { kind: ExprKind::Return(Some(x)), .. }, .. } if matches!(x.kind, ExprKind::Closure(_))));
+        // `break (|x| x)`: a closure value, parenthesized.
+        let (_, errs) = parses("fn f() { loop { break (|x| x); } }");
+        assert_eq!(errs, 0);
+    }
+
+    /// The closure's body is the loosest expression; an assignment is a
+    /// block holding it; `a || |x| x` is a closure operand.
+    #[test]
+    fn closure_shapes() {
+        let (m, errs) = parses("fn f() { let g = |x| x + 1 == y; let h = |i| total += i; let k = a || |x| x; let n = move |(a, b), _: i64| -> i64 { a }; }");
+        assert_eq!(errs, 0);
+        let Item::Fn(f) = &m.items[0] else { panic!() };
+        let init = |i: usize| match &f.body.stmts[i] {
+            Stmt::Let { init, .. } => init.clone(),
+            _ => panic!(),
+        };
+        let ExprKind::Closure(c) = init(0).kind else { panic!() };
+        assert!(matches!(c.body.kind, ExprKind::Binary(BinOp::Eq, _, _)));
+        let ExprKind::Closure(c) = init(1).kind else { panic!() };
+        assert!(matches!(&c.body.kind, ExprKind::Block(b) if matches!(b.stmts[0], Stmt::Assign { .. })));
+        assert!(matches!(init(2).kind, ExprKind::Binary(BinOp::LogOr, _, r) if matches!(r.kind, ExprKind::Closure(_))));
+        let ExprKind::Closure(c) = init(3).kind else { panic!() };
+        assert!(c.move_.is_some() && c.params.len() == 2 && c.ret.is_some());
+        // `-> T` needs a block, with a fix.
+        let (_, errs) = parses("fn f() { let g = |x| -> i64 x + 1; }");
+        assert_eq!(errs, 1);
+        // `move |` in a file naming a value `move`: main's parse, recorded.
+        let (m, errs) = parses("fn f() { let move = 1; let x = 2; let y = move | x; }");
+        assert_eq!(errs, 0);
+        assert_eq!(m.move_names.len(), 1);
+    }
 }

@@ -799,6 +799,14 @@ fn tok_space(a: &Tok, ra: Role, tight_a: bool, b: &Tok, rb: Role, tight_b: bool)
     if matches!(b, Comma | Semi) || matches!(a, LParen | LBracket) || matches!(b, RParen | RBracket) {
         return 0;
     }
+    // A closure's bars (milestone J, plan §30.3): `|x, y|`, no space
+    // inside; `| |` (two tokens) stays two.
+    if ra == Role::ClosureOpen {
+        return usize::from(rb == Role::ClosureClose);
+    }
+    if rb == Role::ClosureClose && *b == Pipe {
+        return 0;
+    }
     if *b == RBrace {
         return usize::from(!(*a == LBrace || tight_b));
     }

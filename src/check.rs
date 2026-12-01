@@ -3841,6 +3841,11 @@ impl FnChecker<'_> {
             A::TypeArgs(inner, tys) => self.type_args_value(inner, tys, expected, span),
             // `<T as Trait>.NAME` (milestone I): a constant or a function value.
             A::Qualified(t, b, names) => self.qualified_value(t, b, names, expected, span),
+            // A closure (milestone J): parsed from J1 on, checked from J2 on.
+            A::Closure(c) => {
+                self.error(c.head, "closures are parsed, but checked only from milestone J's step J2 on");
+                err_expr(span)
+            }
             // Where the type is unknown after an error, a literal adds no
             // second message (an i64 range error, say).
             A::Int(_) | A::Unary(UnOp::Neg, _) if literal_value(e).is_some() && expected == Some(&Type::Error) => err_expr(span),

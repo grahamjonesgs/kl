@@ -1570,6 +1570,10 @@ impl Globals {
     /// types its bindings name (`T: Num<Output = T>`, `Output` being
     /// `ops.Add`'s). None after an error (reported).
     pub fn resolve_bound(&self, b: &ast::BoundRef, self_ty: &Type, sc: Scope, diags: &mut Diags) -> Option<(TraitInst, Vec<TraitInst>)> {
+        if let Some(open) = b.paren {
+            diags.push(Diag::error(b.name.span.to(open), "`Fn(...)` bounds are parsed, but checked only from milestone J's step J2 on"));
+            return None;
+        }
         let tid = self.trait_named(&b.name.name, b.name.span)?;
         // For the editor (the tools review's T10: a `where` predicate's and
         // a qualified type's trait are uses of it).

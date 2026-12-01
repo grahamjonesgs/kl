@@ -713,3 +713,19 @@ fn generic_traits() {
     // A comment before a type list's `>` has no space after it.
     is("trait Conv<T, U = Self /* default */ > {}\n", "trait Conv<T, U = Self /* default */> {}\n");
 }
+
+/// Milestone J's forms (plan §30.3): closures in rustfmt's layout (no
+/// space inside the bars, `, ` between parameters), `move`, a return
+/// type's block, `| |` kept as two tokens, the `Fn` sugar in bounds, a
+/// closure that is a call's last argument "overflowing".
+#[test]
+fn closures() {
+    kept("fn main() {\n    let f = |x: i64, y| x + 1;\n    let g = move || { count += 1; count };\n    let h = |(a, b), _| -> i64 { a + b };\n    let k = | | 3;\n    let m = || 3;\n    (0..3).for_each(|i| total += i);\n    let r = foo(|x| -x, &y);\n    break (|x| x);\n}\n");
+    kept("fn main() {\n    xs.into_iter().for_each(|x| {\n        total += x;\n        print(x, \"\\n\");\n    });\n}\n");
+    kept("fn apply<F: Fn(i64) -> i64>(f: F, v: i64) -> i64 { f(v) }\nfn twice<F: FnMut()>(f: F) { var f = f; f(); f(); }\nfn once<F: FnOnce() -> String + Copy>(f: F) -> String\nwhere\n    F: FnMut(*const i64, *const i64) -> cmp.Ordering,\n{\n    f()\n}\n");
+    is("fn apply<F:Fn( i64 , u8 )->i64>(f: F) {}\n", "fn apply<F: Fn(i64, u8) -> i64>(f: F) {}\n");
+    is("fn main() { let f = | x : i64 , y | x+1; let g = move||{ 1 }; let h = |( a, b ) , _ |->i64{ a }; }\n", "fn main() { let f = |x: i64, y| x + 1; let g = move || { 1 }; let h = |(a, b), _| -> i64 { a }; }\n");
+    is("fn main() { let f = |x|-x; let g = || -1; }\n", "fn main() { let f = |x| -x; let g = || -1; }\n");
+    // `move` as an ordinary name keeps its spacing: `move | x` is an `|`.
+    kept("fn main() {\n    let move = 3;\n    print(move | x, move || y);\n}\n");
+}

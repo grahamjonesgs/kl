@@ -29,6 +29,11 @@ pub struct Module {
     /// language server renames the type with them (milestone L), and a
     /// generic `impl`'s parameters (milestone U).
     pub impls: Vec<ImplHeader>,
+    /// Where a file that names a value `move` writes `move |` or `move ||`
+    /// where an operand starts (milestone J, plan §30.3): the statement's
+    /// tokens from `move` on, and the declaration that made `move` an
+    /// ordinary name there. The first error in such a span gets a note.
+    pub move_names: Vec<(Span, Span)>,
 }
 
 /// An `impl` block's header: `impl Name`, or `impl<T: Ord> Name<T>`
@@ -61,6 +66,10 @@ pub struct GenericParam {
 pub struct BoundRef {
     /// The trait's name (`m.Shape` qualified) and its span.
     pub name: Ident,
+    /// Written with Rust's parenthesized sugar (milestone J, plan §30.3):
+    /// `Fn(A, B) -> R` is `args` = `[(A, B)]` and `bindings` = `[Output =
+    /// R]` (`Output = ()` without the arrow); the span of the `(`.
+    pub paren: Option<Span>,
     /// Its type arguments, in order (`Add<i64>`).
     pub args: Vec<TypeExpr>,
     /// Its bindings, after the arguments (`Item = u8`).
@@ -73,7 +82,7 @@ impl BoundRef {
     /// A trait named without arguments.
     pub fn plain(name: Ident) -> BoundRef {
         let span = name.span;
-        BoundRef { name, args: Vec::new(), bindings: Vec::new(), span }
+        BoundRef { name, args: Vec::new(), bindings: Vec::new(), span, paren: None }
     }
 }
 
@@ -754,6 +763,27 @@ pub enum ExprKind {
     /// `<T as Trait<A>>.name...` (milestone I): an associated function,
     /// constant or (before them) types of `T` through the trait named.
     Qualified(Box<TypeExpr>, Box<BoundRef>, Vec<Ident>),
+    /// `|x, y| body`, `move |x| body`, `|x: i64| -> i64 { ... }` (milestone
+    /// J, plan §30.3): a closure.
+    Closure(Box<Closure>),
+}
+
+/// A closure expression (milestone J, plan §30.3).
+#[derive(Clone, Debug)]
+pub struct Closure {
+    /// The word `move`, if written.
+    pub move_: Option<Span>,
+    /// The parameters: an irrefutable pattern (a name, `_`, a tuple, ...)
+    /// and the type written after it, if any.
+    pub params: Vec<(Pattern, Option<TypeExpr>)>,
+    /// `-> T` (the body is then a block).
+    pub ret: Option<TypeExpr>,
+    /// The body: an expression, a block, or an assignment `total += i`
+    /// taken as a block holding it (as a match arm's).
+    pub body: Box<Expr>,
+    /// From `move` (or the first `|`) to the closing `|`: where messages
+    /// and the closure's name (`{closure@main.kl:3:9}`) point.
+    pub head: Span,
 }
 
 #[derive(Clone, Debug)]
