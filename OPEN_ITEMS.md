@@ -778,6 +778,14 @@ Graham may reorder):
 - Then the smaller items: `DoubleEndedIterator`, user blanket `impl`s, a
   growable `Vec` and `collect`, lazy loading of lib/iter.kl.
 
+**Graham's answers (2026-12-01, night, before an unattended run):**
+first a small milestone like LH closing the tuple-of-views use after free
+(§2, "A tuple of aliasing views": TH, branch `tuplehole`), then J-b;
+JD32: (b), adapter instances holding a view closure second-class, as its
+own milestone right after J-b and V's first step; JD44–JD58 accepted for
+now; after J-b and (b), keep going down this list (V, Y, the smaller
+items) by the same route, merging each after the board tests.
+
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
 (merging without Graham after the board tests, as in §1f).
