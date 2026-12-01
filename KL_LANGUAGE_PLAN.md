@@ -17462,3 +17462,27 @@ gtraits_iter_into_iter_views; lsp_tests
 extended. tests/ir.sums: no recorded hash changed; the three new run
 programs are not recorded here (for the supervisor after the merge, as
 before).
+
+**I-b, the end** (the supervisor, 2026-12-01). The reviews and their
+fixes, in order: the core review (§28.21 "The core review's fixes",
+Ib-f1–Ib-f5) and the tools review (§28.22, Ibt1–Ibt11) on two branches,
+merged; three verifications of the core fixes (Ib-f6–Ib-f12). The third
+verification's fixes (Ib-f11, Ib-f12) were not verified again
+independently: they only take refusals away (MINOR 1, NIT 2, MAJOR 2 and
+3) or make checks faster (MAJOR 1, with a timing test), except the
+refusal of a reached too-deep projection, listed as invariant 1 (iv); the
+comparisons were rerun (against main before I: 949 programs, 5763 builds,
+0 refused, 0 IR differences). The final tree is `iter` 1e6a45d: `cargo
+test` 6859/6859 and 155 unit tests, debug and release; editors/vscode-test
+79 + 13 + 53 (extension 0.10.0). **The board** (kits from 1e6a45d): Linux
+794/794 normal and checked; the board's klc 97/97; bare metal 11/12
+normal and checked (reaction needs a person at the switches, as always);
+board-check --boot afterwards 19 PASS. **The libraries' cost on the
+board** (ID48; board-native's own timing through /proc/uptime, best of
+12): `klc build hello.kl --emit-ll` 1.01 s with I's libraries (lib/ops,
+lib/iter, lib/num and the prelude's traits), 0.26 s without
+(`KLC_NO_I_LIBS=1`): +0.75 s, 1.4% of a 51.1 s whole hello build, under
+ID48's 2%. I-a's figure was +0.1 s: lib/iter.kl's adapters are most of
+the rest. Decisions for Graham to review: IB13–IB53 and IB-T1–IB-T12, and
+invariant 1's kinds (i)–(iv) for I-a-syntax programs, (iv) being klc's
+limit on associated-type depth, not Rust's rule.
