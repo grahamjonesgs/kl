@@ -263,6 +263,9 @@ pub fn owns(t: &Type, d: &Defs) -> bool {
         // A type with a `Drop` (milestone W, plan §25.6) is move-only, as
         // Rust's: it is never `Copy`, so its `Drop` can't run twice.
         Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if has_drop(t, d) => true,
+        // So does an iterator (milestone I-b, plan §28.7.1, ID38): a copy
+        // would run on its own. (It owns no memory for it.)
+        Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if is_iterator(t, d) => true,
         // (Each struct and enum once, `memo_layout`: nested instances.)
         Type::Struct(id) => memo_layout(3, *id, || (d.structs[*id].fields.iter().any(|(_, f)| owns(f, d)) as u128, 0)).0 == 1,
         Type::Tagged(id) => memo_layout(4, *id, || (d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns(f, d))) as u128, 0)).0 == 1,
@@ -385,6 +388,42 @@ pub fn trait_method_of(f: usize, d: &Defs) -> Option<(TraitId, usize)> {
     d.traits.defs.iter().enumerate().find_map(|(t, td)| td.methods.iter().position(|m| m.func == f).map(|mi| (TraitId(t), mi)))
 }
 
+/// Does the struct or enum `t` have an `impl Iterator` (milestone I-b,
+/// ID38): a written one, or lib/iter.kl's for an adapter (for every
+/// argument: `iter.Take<I>` moves whatever `I` is)? Ranges don't: their
+/// `Iterator` is built in, and they stay `Copy`.
+pub fn is_iterator(t: &Type, d: &Defs) -> bool {
+    let Some(it) = d.traits.lang.iterator else { return false };
+    !d.traits.impls.is_empty() && matches!(t, Type::Struct(_) | Type::Enum(_) | Type::Tagged(_)) && head_of(t, d).is_some_and(|h| matches!(h, Head::Struct(_) | Head::Enum(_)) && (d.traits.table.contains_key(&(it, h)) || d.traits.multi.contains_key(&(it, h))))
+}
+
+/// The first part of a value of type `t` held by value (itself, a field,
+/// an array's element, a variant's value) that is an iterator (milestone
+/// I-b), for the messages.
+pub fn iterator_part(t: &Type, d: &Defs) -> Option<Type> {
+    if d.traits.lang.iterator.is_none() {
+        return None;
+    }
+    match t {
+        Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if is_iterator(t, d) => Some(t.clone()),
+        Type::Array(e, _) => iterator_part(e, d),
+        Type::Struct(id) => d.structs[*id].fields.iter().find_map(|(_, f)| iterator_part(f, d)),
+        Type::Tagged(id) => d.enums[*id].variants.iter().find_map(|v| v.fields.iter().find_map(|f| iterator_part(f, d))),
+        _ => None,
+    }
+}
+
+/// Why a value of type `t`, which moves only because it is or holds an
+/// iterator, can't be copied (milestone I-b): "is an `Iterator`" or "holds
+/// a `Fib`, which is an `Iterator`".
+pub fn moves_for_iterator(t: &Type, d: &Defs) -> Option<String> {
+    let p = iterator_part(t, d)?;
+    if p == *t {
+        return Some("is an `Iterator`".into());
+    }
+    Some(format!("holds {}, which is an `Iterator`", crate::names::a_code(&type_name(&p, *d, Form::Shown))))
+}
+
 /// Does the struct or enum `t` have a user `Drop` (milestone W)?
 pub fn has_drop(t: &Type, d: &Defs) -> bool {
     !d.traits.impls.is_empty() && d.traits.impl_for(TraitId::Drop, t, d).is_some()
@@ -429,7 +468,7 @@ pub fn moves_for_drop(t: &Type, d: &Defs) -> Option<String> {
     if owns_heap(t, d) {
         return None;
     }
-    let p = drop_part(t, d)?;
+    let Some(p) = drop_part(t, d) else { return moves_for_iterator(t, d) };
     if p == *t {
         return Some("has a `Drop`".into());
     }
@@ -1397,6 +1436,19 @@ pub struct LangTraits {
     pub try_into: Option<TraitId>,
     /// `num.TryFromIntError`.
     pub try_from_int_error: Option<StructId>,
+    /// The prelude's `Iterator`, lib/iter.kl's `Sum` and `Product`
+    /// (milestone I-b).
+    pub iterator: Option<TraitId>,
+    pub sum: Option<TraitId>,
+    pub product: Option<TraitId>,
+    /// lib/iter.kl's `sum_of` and `product_of`, the loops of the number
+    /// types' built-in `Sum` and `Product` (plan §28.7.1).
+    pub sum_of: Option<usize>,
+    pub product_of: Option<usize>,
+    /// lib/iter.kl's `IntoIter` and `BoxIter` (templates), which
+    /// `into_iter()` on a `[dyn]T` and a `box []T` makes (plan §28.7.4).
+    pub into_iter: Option<StructId>,
+    pub box_iter: Option<StructId>,
 }
 
 impl LangTraits {
@@ -1405,7 +1457,9 @@ impl LangTraits {
     /// whose calls handlers follow per instance)?
     pub fn is_lang(&self, t: TraitId) -> bool {
         let one = |x: &Option<TraitId>| *x == Some(t);
-        self.binary.iter().any(one) || self.assign.iter().any(one) || [&self.neg, &self.not, &self.index, &self.index_mut, &self.from, &self.into, &self.try_from, &self.try_into].into_iter().any(one)
+        self.binary.iter().any(one)
+            || self.assign.iter().any(one)
+            || [&self.neg, &self.not, &self.index, &self.index_mut, &self.from, &self.into, &self.try_from, &self.try_into, &self.iterator, &self.sum, &self.product].into_iter().any(one)
     }
 
     /// Is `t` one of the conversion traits?
@@ -1512,6 +1566,9 @@ pub struct ParamDef {
     /// A projection parameter's (milestone I): its owner type, the trait
     /// instance and the associated type's index.
     pub proj: Option<(Type, TraitInst, usize)>,
+    /// A method's own copy of a shared parameter (milestone I-b,
+    /// `local_param_copies`): the parameter it copies.
+    pub copy_of: Option<ParamId>,
 }
 
 impl ParamDef {
@@ -1519,7 +1576,7 @@ impl ParamDef {
     pub fn new(name: String, written: Vec<Bound>, bounds: Bounds, span: crate::diag::Span, decl: crate::diag::Span, of: ParamOf) -> ParamDef {
         let written_insts = written.iter().map(|&t| TraitInst::bare(t)).collect();
         let insts = bounds.iter().map(TraitInst::bare).collect();
-        ParamDef { name, written, bounds, span, decl, of, insts, written_insts, proj: None }
+        ParamDef { name, written, bounds, span, decl, of, insts, written_insts, proj: None, copy_of: None }
     }
 }
 
@@ -2140,6 +2197,12 @@ pub enum Form {
     /// stays one-to-one), `, ` as `,`, ` -> ` as `->`: `Pair<i64,str>`,
     /// `*const:i64`, `fn(i64)->i64`.
     Symbol,
+    /// `Symbol` with klc's internal libraries' types as they are keyed
+    /// (`$iter.Take<Range<i64>>`, not `iter.Take<..>`): one-to-one where
+    /// `Symbol` isn't (a program's own `iter.kl` beside lib/iter.kl, the
+    /// tools review's MAJOR 1), for a symbol that would otherwise collide
+    /// (mono.rs `unique_symbols`).
+    Linkage,
 }
 
 /// A type's name, in either form: the one function every name of an
@@ -2153,7 +2216,7 @@ pub fn type_name(t: &Type, d: Defs, form: Form) -> String {
 
 fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
     use std::fmt::Write;
-    let sym = form == Form::Symbol;
+    let sym = form != Form::Shown;
     // A word before a type: `const `, or `const:` in a symbol.
     let word = |w: &str| if sym { format!("{w}:") } else { format!("{w} ") };
     match t {
@@ -2233,8 +2296,8 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
                 out.push_str(if s.fields.len() == 1 { ",)" } else { ")" });
             }
             Some(s) => match &s.inst {
-                Some((tm, args)) => write_inst(out, &d.structs[*tm].name, args, d, form),
-                None => out.push_str(lib_name(&s.name)),
+                Some((tm, args)) => write_inst(out, sym_name(&d.structs[*tm].name, form), args, d, form),
+                None => out.push_str(sym_name(&s.name, form)),
             },
             None => match d.structs.reserved.borrow().get(id) {
                 Some((tm, args)) => write_inst(out, &d.structs[*tm].name, args, d, form),
@@ -2264,7 +2327,12 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
 /// modules are written (`num.X`). (W's `$cmp` keeps its spelling: the
 /// symbols of programs before I don't change.)
 fn lib_name(n: &str) -> &str {
-    n.strip_prefix('$').filter(|r| r.starts_with("num.") || r.starts_with("ops.")).unwrap_or(n)
+    n.strip_prefix('$').filter(|r| r.starts_with("num.") || r.starts_with("ops.") || r.starts_with("iter.")).unwrap_or(n)
+}
+
+/// A struct's name in a symbol: `lib_name`'s, or its key in `Linkage`.
+fn sym_name(n: &str, form: Form) -> &str {
+    if form == Form::Linkage { n } else { lib_name(n) }
 }
 
 /// `Name<A, B>` (`Name<A,B>` in a symbol).
@@ -2273,7 +2341,7 @@ fn write_inst(out: &mut String, name: &str, args: &[Type], d: Defs, form: Form) 
     out.push('<');
     for (i, a) in args.iter().enumerate() {
         if i > 0 {
-            out.push_str(if form == Form::Symbol { "," } else { ", " });
+            out.push_str(if form != Form::Shown { "," } else { ", " });
         }
         write_type(out, a, d, form);
     }
@@ -2479,4 +2547,44 @@ pub fn enum_instance(tmpl: EnumId, args: Vec<Type>, d: Defs) -> EnumId {
 pub fn enum_inst_fields(tmpl: EnumId, args: &[Type], d: Defs) -> Vec<Vec<Type>> {
     let map: Vec<(ParamId, Type)> = d.enums[tmpl].params.iter().copied().zip(args.iter().cloned()).collect();
     d.enums[tmpl].variants.iter().map(|v| v.fields.iter().map(|f| subst(f, &map, d)).collect()).collect()
+}
+
+/// The note for a type that another method's own `where` bounds
+/// (milestone I-b, IB13, IB41; the verifications' MAJOR 1 and the second's
+/// MINOR 1): a projection `I.A` or a type holding one, `Bx<I.A>`.
+/// `wheres` are the methods' own bounds, each (the type, "`Tr.twice`'s
+/// `where Self.A: Copy`"). Such a `where` binds only its method, as in
+/// Rust; I-a let every method of the trait or `impl` rely on it.
+pub fn own_where_note(ty: &Type, d: &Defs, wheres: &[(Type, String)]) -> Option<String> {
+    // (A method's own copies of shared parameters, in its body after the
+    // check, stand for those: the third verification's MINOR 3.)
+    let mut ps = Vec::new();
+    params_in(ty, d, &mut ps);
+    let back: Vec<(ParamId, Type)> = ps.iter().filter_map(|p| d.params.get(*p).and_then(|pd| pd.copy_of).map(|o| (*p, Type::Param(o)))).collect();
+    let ty = &if back.is_empty() { ty.clone() } else { subst(ty, &back, *d) };
+    let mut found: Vec<&str> = wheres.iter().filter(|(t, _)| t == ty).map(|(_, s)| s.as_str()).collect();
+    found.dedup();
+    let (first, them) = match found.len() {
+        0 => return None,
+        1 => (format!("{} is that method's own", found[0]), "it"),
+        n => (format!("{} and {} are those methods' own", found[..n - 1].join(", "), found[n - 1]), "them"),
+    };
+    // (A projection of a trait's `Self` is bounded in the trait; any other
+    // type in the `impl`'s `where`.)
+    let shown = type_name(ty, *d, Form::Shown);
+    let whole = match ty {
+        Type::Param(p) if d.params.get(*p).is_some_and(|pd| pd.proj.is_some()) => {
+            let pd = &d.params[*p];
+            let root = match pd.of {
+                ParamOf::Projection(r) => r,
+                _ => *p,
+            };
+            match d.params.get(root).map(|r| &r.of) {
+                Some(ParamOf::Trait(_)) => format!("for every method of the trait, bound the associated type where the trait declares it (`type {}: ...;`)", pd.name.rsplit('.').next().unwrap_or("A")),
+                _ => format!("for every method of the `impl`, put it on the `impl` (`impl<...> ... where {shown}: ...`)"),
+            }
+        }
+        _ => format!("for every method, put it on the `impl` (`impl<...> ... where {shown}: ...`)"),
+    };
+    Some(format!("{first}, as in Rust (Kl before I-b let every method rely on {them}): write the `where` on this method too, or, {whole}"))
 }

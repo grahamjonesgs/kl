@@ -11,3 +11,21 @@ impl ops.Add for Big {
         Big { digits: d }
     }
 }
+
+/// Words, each a new String (milestone I-b): an `Iterator` that allocates.
+pub struct Words { n: i64 }
+
+impl Iterator for Words {
+    type Item = String;
+    fn next(var self) -> Option<String> {
+        if self.n >= 3 {
+            return None;
+        }
+        self.n += 1;
+        Some(format("w", self.n))
+    }
+}
+
+pub fn words() -> Words {
+    Words { n: 0 }
+}

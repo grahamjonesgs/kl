@@ -407,6 +407,14 @@ pub fn library_pages(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "atomic", &atomic, "id=\"enum.Ordering\"");
     expect(&mut p, "atomic", &atomic, "id=\"fn.fence\"");
     expect(&mut p, "atomic", &atomic, "id=\"fn.compiler_fence\"");
+    // lib/iter.kl's one-line structs (milestone I-b): the struct's comment
+    // once, not again under each field (the tools review's NIT 2).
+    let iter = read("iter.html");
+    expect(&mut p, "iter", &iter, "id=\"field.Enumerate.iter\"");
+    let n = iter.matches("<p>The items of <code>iter</code> with their numbers from 0").count();
+    if n != 1 {
+        p.push(format!("iter: Enumerate's comment {n} times"));
+    }
     let builtins = read("builtins.html");
     for id in ["fn.print", "fn.format", "fn.assert_eq", "fn.alloc", "fn.free", "fn.append", "type.Option", "method.Option.unwrap", "method.Result.unwrap_err", "op.slice", "type.String", "type.dyn", "fn.size_of", "fn.offset_of", "fn.atomics"] {
         expect(&mut p, "builtins", &builtins, &format!("id=\"{id}\""));

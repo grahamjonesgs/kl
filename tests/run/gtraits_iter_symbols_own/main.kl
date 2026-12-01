@@ -1,0 +1,58 @@
+// Milestone I-b's tools review, MAJOR 1: a main module's own traits named
+// as the prelude's (`Iterator`, `From`), implemented for the types the
+// prelude's are implemented for in another module (`counter.Counter`,
+// `Range<i64>` through `skip`'s `nth`, `f64` from `fixed.Fixed`), get
+// symbols of their own: klc made one symbol of each pair
+// (`Iterator<counter.Counter>.next`), and clang refused the second.
+use counter;
+use fixed;
+
+// The program's own older traits (they hide the prelude's here).
+trait Iterator {
+    type Item;
+    fn next(var self) -> Option<Self.Item>;
+    fn nth(self, n: i64) -> i64;
+}
+
+impl Iterator for counter.Counter {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        self.n += 10;
+        if self.n > 30 { None } else { Some(self.n) }
+    }
+    fn nth(self, n: i64) -> i64 {
+        n * 100
+    }
+}
+
+impl<T> Iterator for Range<T> {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        None
+    }
+    fn nth(self, n: i64) -> i64 {
+        n * 1000
+    }
+}
+
+trait From<T> {
+    fn from(x: T) -> Self;
+}
+
+impl From<fixed.Fixed> for f64 {
+    fn from(x: fixed.Fixed) -> f64 {
+        99.0
+    }
+}
+
+fn main() {
+    var c = counter.Counter { n: 0 };
+    print(c.next(), " ", c.nth(2), " ", counter.total(counter.Counter { n: 0 }), "\n");
+    let r = 0..10;
+    print(r.nth(1), " ", counter.skipped(), "\n");
+    print(f64.from(fixed.Fixed.from_f64(1.0)), " ", counter.three(), "\n");
+}
+
+// out: Some(10) 200 6
+// out: 1000 44
+// out: 99 3

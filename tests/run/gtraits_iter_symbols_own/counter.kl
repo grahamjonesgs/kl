@@ -1,0 +1,33 @@
+// A module whose iterator is the prelude's `Iterator`, and which uses the
+// prelude's adapters and lib/fixed.kl's `From`.
+use fixed;
+
+pub struct Counter { n: i64 }
+
+impl Iterator for Counter {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        self.n += 1;
+        if self.n > 3 { None } else { Some(self.n) }
+    }
+}
+
+pub fn total(c: Counter) -> i64 {
+    var t = 0;
+    for x in c {
+        t += x;
+    }
+    t
+}
+
+pub fn skipped() -> i64 {
+    var t = 0;
+    for x in (0..10).skip(2) {
+        t += x;
+    }
+    t
+}
+
+pub fn three() -> f64 {
+    f64.from(fixed.Fixed.from(3))
+}

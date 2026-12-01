@@ -17,7 +17,9 @@ use crate::hir::FuncId;
 use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, ParamDef, ParamId, ParamOf, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
 
 mod traits;
-pub use traits::{head_args, impl_rules, impl_method_types, into_fixes, method_decl_in, missing_methods, MethodParts, TraitFn};
+pub use traits::{head_args, impl_method_wheres, MAX_PROJ_DEPTH, impl_rules, impl_method_types, inst_decl_in, into_fixes, method_decl_in, missing_methods, MethodParts, TraitFn};
+#[cfg(test)]
+pub use traits::builtin_methods;
 
 
 /// An edge of the expansive-cycle test (milestone U, D11): the type
@@ -90,6 +92,16 @@ pub struct FnSig {
     /// (milestone I, `where i32: ops.Mul<T>`), and its `impl`'s: checked
     /// at each call.
     pub wheres: Vec<(Type, crate::types::TraitInst)>,
+    /// The bounds its own `where` puts on a projection of its trait's
+    /// `Self` or of its `impl`'s parameters (milestone I-b: `where
+    /// Self.Item: Ord` on `Iterator.max`): the other functions of the trait
+    /// or `impl` share that parameter, so the bound holds in its body only
+    /// (check.rs adds it there) and is checked at its calls (`wheres`).
+    pub local_bounds: Vec<(ParamId, crate::types::TraitInst)>,
+    /// Its own `where` assumptions on types holding such a shared
+    /// parameter (`where Bx<I.Item>: Weigh`, the verification's MAJOR 5):
+    /// in force only while it is resolved and checked.
+    pub local_assumptions: Vec<(Type, crate::types::TraitInst)>,
     /// A trait function's receiver (milestone W).
     pub recv: Option<ast::Recv>,
 }
@@ -117,6 +129,13 @@ pub struct MethodSig {
 /// is written and as debuggers show it; other keys are their names.
 pub fn shown(key: &str) -> String {
     key.replacen("::", ".", 1)
+}
+
+/// `shown` for a message: milestone I's libraries as they are written,
+/// `iter.Peekable.peek` for `$iter.Peekable::peek` (the core review's NIT
+/// 3). (Not for symbols and debug names, which keep `shown`'s.)
+pub fn shown_msg(key: &str) -> String {
+    shown(key).replace("$iter.", "iter.").replace("$ops.", "ops.").replace("$num.", "num.")
 }
 
 impl FnSig {
@@ -228,6 +247,15 @@ pub struct Globals {
     /// `front_end`): `assert(cond)` panics with its condition's text
     /// (milestone P).
     pub texts: Vec<(usize, String)>,
+    /// Each function's `where` predicates: which of its `wheres` each
+    /// wrote, and its span (milestone I-b, for `impl_method_wheres`).
+    pub where_spans: Vec<(usize, std::ops::Range<usize>, Span)>,
+    /// Every method's own `where` bounds, for the messages (`own_wheres`,
+    /// made once before the bodies are checked).
+    pub own_list: Vec<(Type, String)>,
+    /// Where projections stopped (`make_projs`): (root parameter, the
+    /// last one made, the limit that applied).
+    pub proj_stops: Vec<(ParamId, ParamId, usize)>,
     /// The names each module's code sees, by kind, for "did you mean"
     /// (`item_names`): made once per module, not per unknown name.
     pub names_cache: RefCell<HashMap<(usize, &'static str), NameList>>,
@@ -1255,6 +1283,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         linux_calls: RefCell::new(Vec::new()),
         pending_mixed: RefCell::new(Vec::new()),
         texts: Vec::new(),
+        where_spans: Vec::new(),
+        own_list: Vec::new(),
+        proj_stops: Vec::new(),
         names_cache: RefCell::new(HashMap::new()),
         params: Vec::new(),
         impl_params: HashMap::new(),
@@ -1404,6 +1435,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 trait_fn: None,
                 recv: None,
                 wheres: Vec::new(),
+                local_bounds: Vec::new(),
+                local_assumptions: Vec::new(),
             });
         }
     }
@@ -1694,12 +1727,17 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             if !f.generics.is_empty() {
                 generic_fn_refusals(f, diags);
             }
+            // (Its own `where` on a shared projection in force: the
+            // signature may name what it gives, `Option<Self.A.Item>`, the
+            // verification's MAJOR 2.)
+            let saved = g.push_local_bounds(id);
             let params: Vec<Type> = f.params.iter().map(|p| g.resolve_in(&p.ty, sc, diags)).collect();
             let params: Vec<Type> = f.params.iter().zip(params).map(|(p, t)| if g.valueless(&t, p.ty.span, &format!("the parameter `{}`", p.name.name), diags) { t } else { Type::Error }).collect();
             let ret = match &f.ret {
                 Some(t) => g.resolve_in(t, sc, diags),
                 None => Type::Unit,
             };
+            g.pop_local_bounds(saved);
             // klc's libraries may return a read-only view of memory that
             // lives as long as the program, made in `unsafe` code, from a
             // function with no view parameter (milestone S: `os.args()`).
@@ -2440,6 +2478,8 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         trait_fn: None,
         recv: md.recv.map(|(r, _)| r),
         wheres: Vec::new(),
+        local_bounds: Vec::new(),
+        local_assumptions: Vec::new(),
     });
 }
 

@@ -129,6 +129,8 @@ fn owns_without_params(t: &Type, d: &Defs) -> bool {
             t if t.is_owner() => true,
             // A `Drop` (milestone W) makes a type move-only.
             Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if crate::types::has_drop(t, d) => true,
+            // So does an `Iterator` (milestone I-b, ID38).
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if crate::types::is_iterator(t, d) => true,
             Type::Array(e, _) => go(e, d, seen),
             Type::Struct(id) => {
                 seen.push(t.clone());
@@ -530,9 +532,14 @@ pub fn trait_implies(t: TraitId, b: Bound, d: &Defs) -> bool {
 /// (milestone W): an `impl` for its head (whose bounds its arguments must
 /// meet).
 pub fn implements(t: &Type, b: Bound, d: &Defs) -> Result<(), Why> {
-    // A generic trait or one of I's (milestone I): through its instances.
-    if d.traits.defs.get(b.0).is_some_and(|td| td.generic()) || d.traits.lang.is_lang(b) {
+    // A generic trait (milestone I): through its instances. One of I's
+    // without parameters (`ops.Neg`, `Iterator`): as an instance without
+    // arguments, its built-in implementations included (I-b).
+    if d.traits.defs.get(b.0).is_some_and(|td| td.generic()) {
         return Err(Why::NoImpl);
+    }
+    if d.traits.lang.is_lang(b) {
+        return crate::gtraits::satisfies_inst(t, &crate::types::TraitInst::bare(b), d, false);
     }
     let idx = crate::types::head_of(t, d).and_then(|h| d.traits.table.get(&(b, h)).copied());
     match idx {

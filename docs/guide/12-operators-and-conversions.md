@@ -1,11 +1,11 @@
-# 12. Operators and conversions
+# 12. Operators, conversions and iterators
 
 Chapter 11's traits had no parameters. Generic traits do, and klc's own
-libraries use them for what Rust's `std::ops` and `From` do: `a + b`, `-a`,
-`a += b` and `a[i]` on types of yours, and conversions between types.
-This chapter is those, and `Fixed`, a fixed-point number built from them.
-(Iteration, `for` over a type of yours, comes with a later milestone, at
-the end of this chapter.)
+libraries use them for what Rust's `std::ops`, `From` and `Iterator` do:
+`a + b`, `-a`, `a += b` and `a[i]` on types of yours, conversions between
+types, and `for` over a type of yours with adapters such as `enumerate()`
+and consumers such as `sum()`. This chapter is those, and `Fixed`, a
+fixed-point number built from them.
 
 An operator on klc's own types is what it always was: `a + b` on two
 `i64`s is the machine's addition, however generic code reaches it. The
@@ -490,6 +490,285 @@ wraps on overflow as Kl's integers do. `examples/fixed_vs_f64.kl` renders the
 same Mandelbrot picture through one generic function with `f64` and with
 `Fixed`.
 
+## Iterators
+
+A type with an `impl Iterator` gives values one at a time: its `next`
+gives `Some(x)` until it gives `None`. The prelude has the trait (no `use`
+needed); its associated type `Item` is what it gives:
+
+```kl
+/// The Fibonacci numbers below `limit`.
+struct Fib { a: u64, b: u64, limit: u64 }
+
+impl Iterator for Fib {
+    type Item = u64;
+    fn next(var self) -> Option<u64> {
+        if self.a >= self.limit {
+            return None;
+        }
+        let v = self.a;
+        self.a = self.b;
+        self.b += v;
+        Some(v)
+    }
+}
+
+fn fib(limit: u64) -> Fib {
+    Fib { a: 0, b: 1, limit: limit }
+}
+
+fn main() {
+    for f in fib(30) {
+        print(f, " ");
+    }
+    print("\n");
+    let total: u64 = fib(100).sum();
+    print(fib(100).count(), " ", total, " ", fib(100).last(), " ", fib(100).max(), "\n");
+    for (i, f) in fib(100).enumerate().skip(9) {
+        print(i, ":", f, " ");
+    }
+    print("\n");
+    for (a, b) in (1..4).zip(fib(100).skip(4)) {
+        print(a, "*", b, "=", a as u64 * b, " ");
+    }
+    print("\n");
+    let evens: u64 = fib(1000).step_by(3).take(4).sum();
+    print(evens, "\n");
+}
+```
+```text output
+0 1 1 2 3 5 8 13 21 
+12 232 Some(89) Some(89)
+9:34 10:55 11:89 
+1*3=3 2*5=10 3*8=24 
+44
+```
+
+`for x in it` calls `next` until it gives `None`, with the value in `x` (or
+taken apart by a pattern, `for (i, f) in ...`). Everything else is the
+trait's provided methods, which `Fib` gets for writing `next` (Rust's, but
+for those that take a function: Kl has no closures, so no `map`, `filter`
+or `fold`; write the `for` loop):
+
+| Method | Gives |
+|---|---|
+| `count()`, `last()`, `nth(n)` | how many there are, the last, number `n` from here (`var self`: it is advanced) |
+| `sum()`, `product()` | the values added up or multiplied: a number type's from 0 or 1, or a type with an `impl iter.Sum` (`iter.Product`); the result's type says which (`let t: u64 = it.sum();`) |
+| `max()`, `min()` | the largest (the last of equal ones) or the smallest (the first), where the values are `Ord` |
+| `enumerate()` | `(i, x)` pairs, `i` an `i64` from 0 |
+| `zip(other)` | pairs of this one's values and `other`'s, until either ends |
+| `chain(other)` | this one's values, then `other`'s (of the same type) |
+| `take(n)`, `skip(n)` | the first `n`, or the rest after them (none or all if `n <= 0`) |
+| `step_by(k)` | the first value, then every `k`-th (panics unless `k > 0`) |
+| `peekable()` | the same values, with `peek()` to look at the next one first |
+
+The adapters are lib/iter.kl's structs (`iter.Enumerate<Fib>`,
+`iter.Take<iter.Skip<Fib>>`), named with `use iter;` when a function
+returns one; their `next` calls the one inside, and at `-O2` a chain of them
+compiles to a plain loop.
+
+**Ranges are iterators too**, with the same methods: `let t: i64 =
+(1..=10).sum();`, `(0..5).zip(fib(100))`. A `for` over a range, `rev()` and `step_by(k)` at
+its top are still chapter 3's loop. A range stays plain data (copied, as an
+integer is), so a range given to `zip` is a copy and the variable keeps its
+value; `var r = 0..10; r.next();` advances `r` itself.
+
+**An iterator moves.** A type with an `impl Iterator` is never `Copy`, even
+when it owns nothing (`#[derive(Copy)]` on it is refused): a copy would run
+on its own and the original would start again. `for x in it` and the
+adapters and consumers take it (`self: Self`); afterwards `it` is gone. To
+use one in a loop and keep it, loop over a writable view of it: `for x in
+&it` advances it in place, and after a `break` the rest is still there
+(Rust's `by_ref`). Through a view, `next` and `nth` still work, as they take
+`var self`:
+
+```kl
+struct Count { n: i64 }
+
+impl Iterator for Count {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        self.n += 1;
+        if self.n > 9 { None } else { Some(self.n) }
+    }
+}
+
+fn skip_small(it: *Count) {
+    for x in it {
+        if x >= 3 {
+            break;
+        }
+    }
+}
+
+fn main() {
+    var c = Count { n: 0 };
+    skip_small(&c);
+    print(c.next(), " ", c.nth(1), "\n");
+    for x in &c {
+        print(x, " ");
+    }
+    print("\n");
+}
+```
+```text output
+Some(4) Some(6)
+7 8 9 
+```
+
+A `box` of an iterator is looped over too (`for x in b` with `b: box
+Count`), and the box goes with the loop.
+
+**Values that own memory** come out of `next` by value, one at a time: each
+is the body's, dropped at the end of its pass unless the body keeps it, and
+the iterator, with whatever it still holds, is dropped when the loop ends,
+by `break`, `return` or `?` too (chapter 6). `into_iter()` makes an
+iterator of a `[dyn]T` or `box []T` that takes it and gives its elements by
+value, so `for s in words.into_iter()` gets each String, where `for s in
+words` (an array's loop, by value) can't:
+
+```kl
+fn main() {
+    var words: [dyn]String = [];
+    append(&words, format("one"), format("two"), format("three"));
+    for (i, w) in words.into_iter().enumerate() {
+        if w == "three" {
+            break;
+        }
+        print(i, " ", w, "\n");
+    }
+    var nums: [dyn]i64 = [];
+    append(&nums, 4, 5, 6);
+    let t: i64 = nums.into_iter().sum();
+    print(t, "\n");
+}
+```
+```text output
+0 one
+1 two
+15
+```
+
+**Generic code** takes `I: Iterator`, and `I.Item` is what it gives; a
+binding fixes it (`I: Iterator<Item = u64>`), and `where I.Item: Ord`
+bounds it:
+
+```kl
+fn largest<I>(it: I) -> Option<I.Item>
+where
+    I: Iterator,
+    I.Item: Ord,
+{
+    it.max()
+}
+
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 {
+    var s = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+fn main() {
+    print(largest(3..9), " ", largest(0..0), " ", total((1..5).chain(10..12)), "\n");
+}
+```
+```text output
+Some(8) None 31
+```
+
+**An adapter of your own** holds the iterator it wraps as a type
+parameter, with the bound on its `impl` (a struct's parameters take none).
+A struct's field can't name `I.Item`, so one that keeps an item has a
+parameter for it, tied with a binding, as `iter.Peekable<I, T>` does:
+
+```kl
+/// Each value of `inner` twice.
+struct Twice<I, T> { inner: I, again: Option<T> }
+
+impl<I, T> Iterator for Twice<I, T>
+where
+    I: Iterator<Item = T>,
+    T: Copy,
+{
+    type Item = T;
+    fn next(var self) -> Option<T> {
+        match take(&self.again) {
+            Some(x) => Some(x),
+            None => {
+                let x = self.inner.next()?;
+                self.again = Some(x);
+                Some(x)
+            }
+        }
+    }
+}
+
+fn twice<I: Iterator>(it: I) -> Twice<I, I.Item> {
+    Twice { inner: it, again: None }
+}
+
+fn main() {
+    for x in twice(1..4).skip(1) {
+        print(x, " ");
+    }
+    var p = (5..8).peekable();
+    while let Some(x) = p.next() {
+        if let Some(n) = p.peek() {
+            print(x, "<", *n, " ");
+        }
+    }
+    print("\n");
+}
+```
+```text output
+1 2 2 3 3 5<6 6<7 
+```
+
+**A type of yours adds itself up** with `impl iter.Sum` (and multiplies
+with `iter.Product`), Rust's traits; `Fixed` has both. The `impl` says how
+to add up an iterator of its values:
+
+```kl
+use iter;
+
+struct Cents { c: i64 }
+
+impl iter.Sum for Cents {
+    fn sum<I: Iterator<Item = Cents>>(it: I) -> Cents {
+        var t = 0;
+        for x in it {
+            t += x.c;
+        }
+        Cents { c: t }
+    }
+}
+
+fn main() {
+    var prices: [dyn]Cents = [];
+    append(&prices, Cents { c: 150 }, Cents { c: 275 });
+    let total: Cents = prices.into_iter().sum();
+    print(total.c, "\n");
+}
+```
+```text output
+425
+```
+
+Built-in sequences (arrays, slices, `[dyn]`, `box []`, strings) aren't
+iterators: `for x in xs` is chapter 3's loop over them, by value, and
+generic code over them takes a slice. An iterator gives values, never
+views, since a struct can't hold a view (chapter 6): there is no `xs.iter()`
+over borrowed elements. A collection of yours is looped over by index, or
+consumed by an iterator it gives that owns it (a `drain()` returning a
+struct of yours).
+
+In handlers, the iterator methods are checked at each instance, as the
+operators are: `(0..4).enumerate()` or a counter of yours in an `every`
+handler is fine, though some other `impl Iterator` of the program
+allocates.
+
 ## Where Kl differs from Rust
 
 - **`3.into()`** is a conversion of an `i64`: an integer literal as the
@@ -515,11 +794,15 @@ same Mandelbrot picture through one generic function with `f64` and with
 - **Handlers**: an operator or conversion of klc's traits is checked at each
   instance: an `every` handler adding `Fixed`s is fine though some other
   `impl ops.Add` of the program allocates.
-
-## Iterators: not yet
-
-Rust's `Iterator`, `for x in it` over a type of yours and the adapters
-(`map`, `enumerate`, ...) belong to the next milestone, I-b, and aren't in
-klc yet. `for` ranges, arrays and slices work as chapter 3 describes. The
-associated types they need are there, so a trait of your own can say `type
-Item;`, as chapter 11 shows.
+- **Iterators**: no adapter takes a function (no closures: no `map`,
+  `filter`, `fold`, `any`, `find`); no `rev()` but at the top of a `for` over
+  a range (no `DoubleEndedIterator`), no `collect`, `cycle`, `fuse`,
+  `by_ref` (`for x in &it` is it) or `iter()` over borrowed elements; no
+  `IntoIterator` (`for x in coll` takes an iterator, a range or a built-in
+  sequence). Counts and indexes are `i64`, and `take(n)`, `skip(n)` with
+  `n <= 0` take or skip nothing where Rust's `usize` can't be negative. An
+  iterator is never `Copy` (Rust's ranges aren't either; Kl's are, and stay
+  plain data). `peek()` gives an `Option<*const T>`. An integer literal
+  doesn't take its type from a `sum()` after it: `let t: u8 =
+  (1..=5).sum();` is a range of `i64`s, so write the range's ends as `u8`s.
+  An `f64` sum starts from -0.0, as Rust's: the sum of nothing is `-0`.

@@ -1,0 +1,25 @@
+// Milestone I-b (IB13, the verification's MAJOR 1): a sibling method's
+// body can't use a value twice on another method's `where Self.A: Copy`
+// (I-a let it); the move error notes whose `where` it is.
+
+trait Tr {
+    type A;
+    fn get(self: Self) -> Self.A;
+    fn twice(self: Self) -> (Self.A, Self.A)
+    where
+        Self.A: Copy,
+    {
+        let a = self.get();
+        (a, a)
+    }
+    fn three(self: Self) -> (Self.A, Self.A, Self.A) {
+        let a = self.get();
+        (a, a, a)
+    }
+}
+
+fn main() {}
+
+// error: `a` is moved here after it was moved
+// error: `Tr.twice`'s `where Self.A: Copy` is that method's own
+// error: require `Self.A: Copy`

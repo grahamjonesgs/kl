@@ -1,0 +1,74 @@
+// Milestone I-b (the core review's MAJOR 1): a method's `where` on a
+// projection of its trait's `Self` or of its `impl`'s parameters (IB13) is
+// in force wherever its body is analysed, the moves too: `Self.A: Copy`
+// lets the body use a value twice. I-a accepted the first two (its `where`
+// bound the whole trait's or `impl`'s projection) with this output; the
+// third is Rust's.
+
+trait Tr {
+    type A;
+    fn get(self: Self) -> Self.A;
+    fn twice(self: Self) -> (Self.A, Self.A)
+    where
+        Self.A: Copy,
+    {
+        let a = self.get();
+        (a, a)
+    }
+}
+
+struct S {}
+
+impl Tr for S {
+    type A = i64;
+    fn get(self: Self) -> i64 {
+        7
+    }
+}
+
+trait Src {
+    type A;
+    fn get(self: Self) -> Self.A;
+}
+
+struct T {}
+
+impl Src for T {
+    type A = i64;
+    fn get(self: Self) -> i64 {
+        8
+    }
+}
+
+struct W<I> { i: I }
+
+impl<I: Src> W<I> {
+    fn pair(self: Self) -> (I.A, I.A)
+    where
+        I.A: Copy,
+    {
+        let x = self.i.get();
+        (x, x)
+    }
+}
+
+struct V<I> { i: I }
+
+impl<I: Iterator> V<I> {
+    fn dup(var self) -> Option<(I.Item, I.Item)>
+    where
+        I.Item: Copy,
+    {
+        let x = self.i.next()?;
+        Some((x, x))
+    }
+}
+
+fn main() {
+    print(S {}.twice(), " ", W { i: T {} }.pair(), "\n");
+    var v = V { i: 3..5 };
+    print(v.dup(), v.dup(), v.dup(), "\n");
+}
+
+// out: (7, 7) (8, 8)
+// out: Some((3, 3))Some((4, 4))None

@@ -120,7 +120,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     let first = prog.funcs.len();
-    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), rec: HashMap::new(), dense: HashMap::new(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false };
+    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), rec: HashMap::new(), dense: HashMap::new(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false, too_deep: Default::default() };
     // The top-level variables' values first (a function's name is a
     // constant, `let F: fn(i64, i64) -> i64 = max;`): their instances are
     // made by the variable (the review's M1).
@@ -314,6 +314,9 @@ struct Mono {
     cost: usize,
     sizes: HashMap<FuncId, usize>,
     stopped: bool,
+    /// Where a type argument nested too deeply was reported (a chain's
+    /// start), once each.
+    too_deep: std::collections::HashSet<u32>,
 }
 
 /// What made an instance: a function's body or a top-level variable's
@@ -384,6 +387,12 @@ impl Mono {
             let name = crate::types::type_name(t, d, Form::Shown);
             if depth(t, &d) > MAX_DEPTH || name.len() > MAX_NAME {
                 let shown = if name.len() > 80 { format!("{}...", &name[..80]) } else { name };
+                // (Once per chain of calls: `.skip(0)` written 200 times
+                // starts each call where the chain does, the core review's
+                // NIT 2.)
+                if !self.too_deep.insert(span.lo) {
+                    return None;
+                }
                 diags.push(self.chain_from(prog, at, Diag::error(span, format!("this call would make an instance of `{}` with a type argument nested too deeply (`{shown}`)", prog.msg_name(g)))
                     .note(None, format!("type arguments may nest {MAX_DEPTH} levels deep and be {MAX_NAME} characters long: a chain of generic calls that makes each type bigger never ends"))));
                 // In counted recursion it is fatal, as the budget is (the
@@ -435,7 +444,7 @@ impl Mono {
         // `Trait<Type>.m`.
         let sym = match traits::trait_fn_names(prog, g, &targs) {
             Some(s) => s,
-            None => (instance_symbol(&f.name, f.impl_tparams, &targs, &d), inst_name(&f.name, f.impl_tparams, &targs, &d, Form::Symbol)),
+            None => (instance_symbol(&f.name, f.impl_tparams, &targs, &d, Form::Symbol), inst_name(&f.name, f.impl_tparams, &targs, &d, Form::Symbol)),
         };
         let shown = if f.name.contains('#') || crate::types::trait_method_of(g, &d).is_some() { sym.1.clone() } else { shown };
         f.tparams = Vec::new();
@@ -533,7 +542,7 @@ fn inst_name(key: &str, k: usize, targs: &[Type], d: &Defs, form: Form) -> Strin
         if ts.is_empty() {
             return String::new();
         }
-        let sep = if form == Form::Symbol { "," } else { ", " };
+        let sep = if form != Form::Shown { "," } else { ", " };
         format!("<{}>", ts.iter().map(|t| crate::types::type_name(t, *d, form)).collect::<Vec<_>>().join(sep))
     };
     match key.split_once("::") {
@@ -544,18 +553,79 @@ fn inst_name(key: &str, k: usize, targs: &[Type], d: &Defs, form: Form) -> Strin
 
 /// An instance's symbol (quoted; D16): `"kl::max<i64>"`,
 /// `"kl.util::max<geo.Point>"`, `"kl::Stack<i64>.push"`,
-/// `"kl.coll::Stack<i64>.push"`. No other symbol has a `<`.
-fn instance_symbol(key: &str, k: usize, targs: &[Type], d: &Defs) -> String {
+/// `"kl.coll::Stack<i64>.push"`. No other symbol has a `<`. (`form`:
+/// `Symbol`, or `Linkage` for `unique_symbols`.)
+fn instance_symbol(key: &str, k: usize, targs: &[Type], d: &Defs, form: Form) -> String {
     // `m.T::f` and `m.f`: the module, then the rest.
     let head = key.split_once("::").map_or(key, |(ty, _)| ty);
     let (module, local) = match head.split_once('.') {
         Some((m, _)) => (Some(m), &key[m.len() + 1..]),
         None => (None, key),
     };
-    let name = inst_name(&local, k, targs, d, Form::Symbol);
+    let name = inst_name(&local, k, targs, d, form);
     match module {
         Some(m) => format!("\"kl.{m}::{name}\""),
         None => format!("\"kl::{name}\""),
+    }
+}
+
+/// Make the symbols of the functions the build reaches unique (the tools
+/// review of milestone I-b, MAJOR 1). A symbol writes a trait and the
+/// types as users see them, so two functions may get one: the prelude's
+/// `Iterator` and a main module's own trait of that name implemented for
+/// one type (`"kl::Iterator<counter.Counter>.next"`), or lib/iter.kl's
+/// `$iter.Enumerate` and a program's own `iter.kl`'s `Enumerate`. Only a
+/// symbol two reached functions share changes: each of those whose
+/// `Form::Linkage` symbol differs (klc's internal modules kept,
+/// `"kl.$prelude::Iterator<counter.Counter>.next"`) takes it, so the
+/// program's own function keeps the plain name; any symbol still shared
+/// gets `#2`, `#3`, ... after the second. Every program that built before
+/// keeps its symbols: none had two functions with one.
+pub fn unique_symbols(prog: &mut Program) {
+    let mut by: HashMap<String, Vec<FuncId>> = HashMap::new();
+    for (id, f) in prog.funcs.iter().enumerate() {
+        if let (true, Some((s, _))) = (prog.reached.get(id).copied().unwrap_or(false), &f.sym) {
+            by.entry(s.clone()).or_default().push(id);
+        }
+    }
+    let mut shared: Vec<Vec<FuncId>> = by.into_values().filter(|ids| ids.len() > 1).collect();
+    if shared.is_empty() {
+        return;
+    }
+    shared.sort();
+    let d = prog.defs();
+    let mut renamed: Vec<(FuncId, String)> = Vec::new();
+    for ids in &shared {
+        for &id in ids {
+            let f = &prog.funcs[id];
+            let (g, targs): (FuncId, &[Type]) = match &f.inst {
+                Some((g, targs)) => (*g, targs),
+                None => (id, &[]),
+            };
+            let exact = match traits::trait_fn_names_in(prog, g, targs, Form::Linkage) {
+                Some((s, _)) => s,
+                None => instance_symbol(&prog.funcs[g].name, prog.funcs[g].impl_tparams, targs, &d, Form::Linkage),
+            };
+            if Some(&exact) != f.sym.as_ref().map(|s| &s.0) {
+                renamed.push((id, exact));
+            }
+        }
+    }
+    for (id, s) in renamed {
+        prog.funcs[id].sym.as_mut().unwrap().0 = s;
+    }
+    // A backstop: whatever is still shared is numbered.
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for ids in &shared {
+        for &id in ids {
+            let s = prog.funcs[id].sym.as_ref().unwrap().0.clone();
+            let n = seen.entry(s.clone()).or_insert(0);
+            *n += 1;
+            if *n > 1 {
+                let base = s.strip_suffix('"').unwrap_or(&s);
+                prog.funcs[id].sym.as_mut().unwrap().0 = format!("{base}#{n}\"");
+            }
+        }
     }
 }
 

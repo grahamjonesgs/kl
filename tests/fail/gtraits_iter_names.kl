@@ -1,0 +1,19 @@
+// Milestone I-b (the core review's NIT 3): messages name klc's libraries
+// as written (`iter.Peekable.peek`, not its internal `$iter`), and a
+// String's or a slice's missing `into_iter` says which types have one.
+
+fn main() {
+    let y = (0..3).peekable().peek();
+    let s = format("abc");
+    for b in s.into_iter() {
+        print(b);
+    }
+    let xs = [1, 2, 3];
+    let i = xs[..].into_iter();
+}
+
+// error: the method `iter.Peekable.peek` takes `var self`
+// error: type String has no method `into_iter`
+// error: `into_iter()` is a `[dyn]T`'s or a `box []T`'s (it moves the elements out); a `String` has none: loop over it with `for`
+// error: a `[]const i64` has none: loop over it with `for`
+// no-error: $iter

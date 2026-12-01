@@ -396,14 +396,15 @@ true false true
   256). Those are Rust's names. `0..=u64.MAX` has 2^64 values, one more
   than a `u64` holds: its `len()` panics.
 - A range is plain data, copied as an integer is: `for i in r` leaves `r`
-  as it was. (A Rust range is an iterator that the loop uses up; Kl has no
-  iterator values, so there is nothing to use up.)
-- `.rev()` and `.step_by(k)` make no value: `let s = r.rev();` is an error,
-  and the loop is written where the range is used, `for i in r.rev()`. Nor
-  are there other adapters: those that take a function (`map`, `filter`,
-  `fold`) need closures, which Kl doesn't have, and those that make an
-  iterator (`zip`, `enumerate`, `take`) need iterator values. A loop does
-  their work.
+  as it was. (A Rust range is an iterator that the loop uses up; a Kl range
+  is an iterator too, chapter 12, but the loop runs over a copy of it.)
+- `.rev()` makes no value: `let s = r.rev();` is an error (Kl's iterators
+  only go forwards), and the loop is written where the range is used, `for
+  i in r.rev()`. Elsewhere a range has `Iterator`'s methods (chapter 12):
+  `let t: i64 = (1..=10).sum();`, `r.zip(...)`,
+  `(0..100).step_by(7).take(3)`. Adapters that take a function (`map`,
+  `filter`, `fold`) need closures, which Kl doesn't have: a loop does their
+  work.
 - `..` binds more loosely than every other operator, as in Rust: `r == 2..6`
   is `(r == 2)..6`, so the comparison above needs parentheses.
 - Both ends are needed: there is no `a..`, `..b` or `..` value.

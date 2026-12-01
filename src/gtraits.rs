@@ -155,6 +155,10 @@ fn builtin_assoc(ty: &Type, inst: &TraitInst, a: usize, d: &Defs) -> Option<Type
         if l.try_from == Some(t) {
             return l.try_from_int_error.map(Type::Struct);
         }
+        // A range's `Item` is its ends' type (milestone I-b).
+        if l.iterator == Some(t) {
+            return crate::types::range_of(ty, d).map(|(_, i)| Type::Int(i));
+        }
     }
     if l.try_into == Some(t) && a == 0 {
         let target = inst.args.first()?;
@@ -274,6 +278,14 @@ pub fn builtin_holds(ty: &Type, inst: &TraitInst, d: &Defs) -> bool {
     if l.try_from == Some(t) {
         return ty.is_int() && rhs.is_some_and(Type::is_int);
     }
+    // Milestone I-b (plan §28.7): the ranges of integers are iterators;
+    // every number type adds and multiplies up its own (`S: Sum<S>`).
+    if l.iterator == Some(t) {
+        return crate::types::range_of(ty, d).is_some();
+    }
+    if l.sum == Some(t) || l.product == Some(t) {
+        return (ty.is_int() || *ty == Type::F64) && rhs.is_none_or(|a| a == ty);
+    }
     false
 }
 
@@ -334,6 +346,9 @@ pub fn builtin_candidates(ty: &Type, t: TraitId, d: &Defs) -> Vec<Type> {
     }
     if l.try_from == Some(t) && ty.is_int() {
         return ints();
+    }
+    if (l.sum == Some(t) || l.product == Some(t)) && (ty.is_int() || *ty == Type::F64) {
+        return vec![ty.clone()];
     }
     Vec::new()
 }

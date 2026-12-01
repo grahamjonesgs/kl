@@ -62,7 +62,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "loops",
         "Ranges",
-        "A range of integers, `lo..hi` (to before `hi`) or `lo..=hi` (to `hi` itself), is a value of type `Range<T>` or `RangeInclusive<T>` (T the ends' integer type), plain data copied as an integer is. A `for` loop runs over one, also with the adapters `.rev()` and `.step_by(k)` in any order and number; the adapters make no value of their own (Kl has no iterator values). Printed as Rust's `Debug` does, `0..10`. The guide's chapter 3.",
+        "A range of integers, `lo..hi` (to before `hi`) or `lo..=hi` (to `hi` itself), is a value of type `Range<T>` or `RangeInclusive<T>` (T the ends' integer type), plain data copied as an integer is. A `for` loop runs over one, also with the loop's own adapters `.rev()` and `.step_by(k)` at its top, in any order and number. A range of integers is also an iterator (milestone I, the guide's chapter 12): `Iterator`'s methods work on it anywhere (`r.next()`, `r.zip(..)`, `let t: i64 = (1..=10).sum();`). Printed as Rust's `Debug` does, `0..10`. The guide's chapter 3.",
     ),
     ("types", "Types", "Kl's built-in types. The guide's chapter 2 and the reference chapter's table."),
     (
@@ -352,6 +352,13 @@ fn main() {
     // ---- strings and arrays ------------------------------------------------
     Builtin {
         group: "strings",
+        id: "fn.into_iter",
+        names: &["into_iter"],
+        sig: "v.into_iter()",
+        doc: "An iterator over a `[dyn]T` or a `box []T` that takes it (milestone I): lib/iter.kl's `iter.IntoIter<T>` or `iter.BoxIter<T>`, which gives the elements by value, in order, owners too (`for s in words.into_iter()` gets each String); what it hasn't given is dropped with it. It reaches every adapter and consumer: `v.into_iter().enumerate()`, `let t: i64 = v.into_iter().sum();`. Found after every trait's method of the type (a program's own `into_iter` comes first). `String` and arrays have none.",
+    },
+    Builtin {
+        group: "strings",
         id: "op.index",
         names: &[],
         sig: "xs[i]",
@@ -405,7 +412,7 @@ assert_eq(s[1..=2], \"el\");
         id: "method.range.rev",
         names: &["rev", "range.rev"],
         sig: "for i in (lo..hi).rev() { ... }\nfor i in r.rev() { ... }",
-        doc: "The range the other way round: from its last value down to its first. `(0..5).rev()` gives 4, 3, 2, 1, 0. Only as a `for` loop's sequence, on a range in parentheses or a range value (`r.rev()`): it makes no value of its own.
+        doc: "The range the other way round: from its last value down to its first. `(0..5).rev()` gives 4, 3, 2, 1, 0. Only as a `for` loop's sequence, on a range in parentheses or a range value (`r.rev()`): it makes no value of its own, as Kl's iterators only go forwards (there is no `DoubleEndedIterator`).
 
 ```kl
 var sum = 0;
@@ -420,7 +427,7 @@ assert_eq(sum, 4321);
         id: "method.range.step_by",
         names: &["step_by", "range.step_by"],
         sig: "for i in (lo..hi).step_by(k) { ... }\nfor i in r.step_by(k) { ... }",
-        doc: "Every k-th value of the range, starting with its first: `(0..10).step_by(3)` gives 0, 3, 6, 9. A step of 0 (or below) panics. The values never pass the range's end, even near an integer type's limits: `(250..=255).step_by(2)` on a u8 gives 250, 252, 254. After `.rev()` it steps down from the last value. Only as a `for` loop's sequence, as `.rev()`.
+        doc: "Every k-th value of the range, starting with its first: `(0..10).step_by(3)` gives 0, 3, 6, 9. A step of 0 (or below) panics. The values never pass the range's end, even near an integer type's limits: `(250..=255).step_by(2)` on a u8 gives 250, 252, 254. After `.rev()` it steps down from the last value. At a `for` loop's top it is the range loop's own adapter (this one); anywhere else it is `Iterator.step_by`, which makes an `iter.StepBy` (`let z = (0..10).step_by(3);`).
 
 ```kl
 var n = 0;
@@ -777,6 +784,7 @@ fn main() {
     Builtin { group: "bounds", id: "bound.Into", names: &["Into"], sig: "S: Into<T>", doc: "`x.into()`: `T.from(x)`, the target from the type expected. klc gives every type `Into<T>` exactly when `T: From` of it, so a program implements `From`, never `Into` (an `impl Into` is refused, with the fix that turns it round). A bound `S: Into<i64>` accepts every type `i64` converts from." },
     Builtin { group: "bounds", id: "bound.TryFrom", names: &["TryFrom"], sig: "impl TryFrom<S> for T { type Error = E; fn try_from(value: S) -> Result<T, E> { ... } }", doc: "A conversion that may fail (milestone I): `T.try_from(x)` is `Ok` when `x` fits, an `Err` when it doesn't. klc implements it between every two integer types (the same type included), with `num.TryFromIntError` as the error: `u8.try_from(300)` is an `Err`, `u8.try_from(200)` is `Ok(200)`." },
     Builtin { group: "bounds", id: "bound.TryInto", names: &["TryInto"], sig: "S: TryInto<T>", doc: "`x.try_into()`: `T.try_from(x)`, as `Into` is `From`'s; its `Error` is `T`'s. `let b: u8 = n.try_into()?;` converts and returns the error." },
+    Builtin { group: "bounds", id: "bound.Iterator", names: &["Iterator"], sig: "impl Iterator for T { type Item = X; fn next(var self) -> Option<X> { ... } }", doc: "A source of values, one at a time (milestone I): `next` gives `Some(x)` until it gives `None`, and `for x in it` calls it (moving `it` in; `for x in &it` advances it in place, and a `box` of one is looped over too). Its provided methods run it: `count`, `last`, `nth`, `sum`, `product`, `max`, `min`; or wrap it in one of lib/iter.kl's adapters: `enumerate`, `zip`, `chain`, `take`, `skip`, `step_by`, `peekable`. klc gives the ranges theirs (`(0..10).sum()`, `(1..=5).zip(fib())`), and `into_iter()` makes one of a `[dyn]T` or `box []T` that gives its elements by value. A type with an `impl Iterator` moves (it is never `Copy`: a copy would run on its own). No adapter takes a function (Kl has no closures): `map` and `filter` are a `for` loop.\n\nExamples: `let t: u64 = fib(100).sum();`, `for (i, x) in it.enumerate().skip(2) { ... }`." },
     Builtin { group: "bounds", id: "bound.Drop", names: &["Drop"], sig: "impl Drop for T { fn drop(var self) { ... } }", doc: "Cleanup that runs when a value is dropped, before what it owns is freed: for what Kl's ownership doesn't see (memory behind a raw pointer, C's memory, a count kept elsewhere). It runs at every drop: at the end of the value's scope (or a `return`, `break` or `continue` leaving it), when an assignment replaces the value, and at `drop(x)`. Never on a value whose bytes are all zero (what `take` and `alloc` leave), never at `free` (shallow) or `forget`. A type with a `Drop` is move-only (never `Copy`). Not a bound: every type can be given to `drop`." },
     Builtin { group: "bounds", id: "fn.drop", names: &["drop"], sig: "drop(x: T)", doc: "Moves `x` in and frees everything it owns, deep, now rather than where its scope ends (where an owner is dropped by itself): each part's `Drop` first (unless its bytes are all zero), then its fields, elements and payloads in order, a String's, `[dyn]` array's or box's memory freed; nothing through a view or a raw pointer. For every type; of one that owns nothing and has no `Drop`, a warning (it does nothing). A program's own `drop` (a function, an import, a local) hides it." },
     Builtin { group: "bounds", id: "fn.forget", names: &["forget"], sig: "forget(x: T)", doc: "Moves `x` in and does nothing with it (Rust's `mem::forget`): it is never dropped, so its `Drop` doesn't run and what it owns isn't freed. For memory something else still uses (a raw pointer kept by C or by a structure of raw pointers). Of a view or a raw pointer, an error; of a type that owns nothing and has no `Drop`, a warning (it does nothing). A program's own `forget` hides it." },
@@ -845,7 +853,15 @@ pub fn prelude_trait(name: &str) -> Option<(String, Vec<PreludeMethod>)> {
             decl.push_str(&format!("{}\n", l.trim_end()));
             doc.clear();
         } else if let Some(sig) = l.strip_prefix("    fn ") {
-            let sig = format!("fn {sig}");
+            let mut sig = format!("fn {sig}");
+            // A `where` clause on lines of its own (milestone I-b:
+            // `Iterator.max`), to the body's `{` or the `;`.
+            while !sig.trim_end().ends_with(['{', ';']) && k + 1 < lines.len() && lines[k + 1].starts_with("    ") {
+                k += 1;
+                let next = lines[k].trim();
+                sig = format!("{} {next}", sig.trim_end());
+            }
+            let sig = sig.replace(" where ", "\n    where\n        ").replace(", {", " {").replace(",\n", "\n");
             let provided = sig.trim_end().ends_with('{');
             let sig = sig.trim_end().trim_end_matches(['{', ';']).trim_end().to_string();
             let mname = sig["fn ".len()..].split(['(', '<']).next().unwrap_or("").to_string();

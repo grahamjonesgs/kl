@@ -41,21 +41,14 @@ fn n8() -> u8 {
 }
 
 // error: range_value_errors.kl:8:22: error: the extern fn `c_range` can't pass Range<i64> (parameter `r`) to or from C: a range (Range<i64>) can't cross to C: Kl's ranges have no C type
-// error: range_value_errors.kl:13:15: error: `.rev()` makes no value: Kl has no iterator values, so a range takes it only as a `for` loop's sequence
+// error: range_value_errors.kl:13:15: error: `.rev()` makes no value: Kl's iterators only go forwards (there is no `DoubleEndedIterator`), so a range takes it only as a `for` loop's sequence
 // error: help: loop over it where it is made: `for i in r.rev() { ... }`
-// error: range_value_errors.kl:14:15: error: `.step_by(k)` makes no value
 // error: range_value_errors.kl:15:15: error: a `RangeInclusive`'s `start` is read by its method: `.start()`
 // error: note: `RangeInclusive<i64>` has no public fields (as in Rust)
 // error: range_value_errors.kl:16:15: error: `start` is a field of `Range<i64>`, not a method: `r.start`
 // error: range_value_errors.kl:17:15: error: `Range<i64>` has no method `map`
 // error: note: its methods are: contains, is_empty, len
 // error: note: methods that take a function need closures, which Kl doesn't have: write a `for` loop over the range
-// error: range_value_errors.kl:18:16: error: `Range<i64>` has no method `zip`
-// error: note: Kl has no iterator values: a range is its two ends, and only `for` goes through it (with `.rev()` and `.step_by(k)`)
-// error: range_value_errors.kl:19:15: error: `Range<i64>` has no method `sum`
-// error: help: add them up in a `for` loop: `for i in r { total += i; }`
-// error: range_value_errors.kl:20:15: error: `Range<i64>` has no method `max`
-// error: help: its largest value is `r.end - 1`, when it isn't empty
 // error: range_value_errors.kl:21:15: error: `Range<i64>` has no field `foo`
 // error: note: its fields are: start, end; its methods are: contains, is_empty, len
 // error: range_value_errors.kl:22:13: error: `contains` takes one argument, the value, but 2 were given
@@ -68,7 +61,10 @@ fn n8() -> u8 {
 // error: range_value_errors.kl:29:13: error: a range bound must be an integer, found P
 // error: range_value_errors.kl:30:14: error: cannot iterate over u64 (use an array, slice, str or a range `a..b`)
 // error: range_value_errors.kl:31:24: error: mismatched types: expected Range<u8>, found Range<i64>
-// error: range_value_errors.kl:33:15: error: `RangeInclusive<i64>` has no method `count`
-// error: help: `len()` counts its values
 // error: range_value_errors.kl:35:7: error: a `RangeInclusive`'s `end` is read by its method: `.end()`
 // error: range_value_errors.kl:36:14: error: `rev` takes no arguments, but 1 was given
+// (Milestone I-b: a range is an `Iterator`, so `r.step_by(2)`, `r.zip(q)`,
+// `r.max()` and `q.count()` are accepted, and `r.sum()` needs to know its
+// type.)
+// error: range_value_errors.kl:19:13: error: can't infer `S` for the method `Iterator.sum`
+// no-error: has no method `zip`

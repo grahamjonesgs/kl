@@ -23,6 +23,7 @@ mod convert;
 mod coverage;
 mod float;
 mod generic;
+mod iter_for;
 pub use float::{F64_CONSTS, F64_INT_CONSTS};
 pub mod ops;
 mod option;
@@ -100,6 +101,9 @@ impl<'a> FnChecker<'a> {
             union_store: false,
             tparams: Vec::new(),
             trait_hint: None,
+            method_own: None,
+            trait_fn_as_value: false,
+            lost_at: None,
             lazy_hint: None,
             self_ty: None,
         }
@@ -148,9 +152,12 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     crate::ide::top_level(&g);
     private_in_public(&g, diags);
     crate::names::missing_methods(&g, diags);
+    g.own_list = g.own_wheres();
     crate::names::into_fixes(&g, module, diags);
+    crate::names::impl_method_wheres(&mut g, diags);
     crate::names::impl_rules(&g, diags);
     let mut funcs = Vec::new();
+    let mut lost_at: Vec<(Span, Span)> = Vec::new();
     for item in &module.items {
         if let ast::Item::Fn(f) = item {
             // Skip duplicates and built-in names that `names` rejected.
@@ -164,8 +171,29 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
                 funcs.push((id, stub(&g, f, id)));
                 continue;
             }
+            // (Its `where` on its trait's `Self.Item`: in force here only,
+            // milestone I-b.)
+            let saved = g.push_local_bounds(id);
             let mut c = FnChecker::new(&g, &mut *diags, g.funcs[id].ret.clone(), opts);
             let mut hf = c.func(f, id);
+            if let Some(at) = c.lost_at {
+                lost_at.push((hf.span, at));
+            }
+            drop(c);
+            g.pop_local_bounds(saved);
+            // (And for every later pass: the body's own copies of those
+            // parameters, the core review's MAJOR 1.)
+            if !g.funcs[id].local_bounds.is_empty() {
+                let before = hir::error_types(&hf);
+                let map = g.local_param_copies(id);
+                hir::retype(&mut hf, &map, &g.defs());
+                // (A type the copies can't give is klc's error, reported
+                // rather than left for lowering: the verification's MAJOR
+                // 2.)
+                if hir::error_types(&hf) > before {
+                    diags.push(Diag::error(f.name.span, format!("klc bug: a type in `{}` can't be worked out with its own `where`", crate::names::shown_msg(&g.funcs[id].key))));
+                }
+            }
             hf.tparams = g.funcs[id].generics.clone();
             hf.impl_tparams = g.funcs[id].impl_generics;
             // A trait `impl`'s method: the trait's, for its view sources.
@@ -326,7 +354,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             funcs.len() - 1
         };
         let library = g.mods.list[g.mods.at(g.funcs[t].span.lo)].builtin;
-        tests.push(hir::Test { func: t, run, name: crate::names::shown(&g.funcs[t].key), span: g.funcs[t].span, library });
+        tests.push(hir::Test { func: t, run, name: crate::names::shown_msg(&g.funcs[t].key), span: g.funcs[t].span, library });
     }
     let lazy = (0..funcs.len())
         .map(|id| {
@@ -338,7 +366,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         })
         .collect();
     let drop_hidden: Vec<(u32, bool)> = (0..g.mods.list.len()).map(|m| (g.mods.list[m].base, g.mods.hides_prelude(m, "drop"))).collect();
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow };
+    let own_wheres = std::mem::take(&mut g.own_list);
+    let proj_stops = g.proj_stop_texts();
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at };
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
@@ -377,6 +407,31 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     }
     // What the build reaches, which lower.rs lowers (milestone U).
     prog.reached = crate::mono::reached(&prog, opts.test);
+    // A type klc couldn't work out (an associated type nested deeper than
+    // klc follows them), in a function the build reaches: an error here,
+    // never a panic in lowering; one never instantiated is dropped as I-a
+    // dropped it (the second and third verifications' MAJOR 3).
+    for (i, f) in prog.funcs.iter().enumerate() {
+        if !prog.reached.get(i).copied().unwrap_or(false) || !f.tparams.is_empty() {
+            continue;
+        }
+        let Some(at) = hir::first_error_type(f) else { continue };
+        let at = prog.lost_at.iter().find(|(fs, _)| *fs == f.span).map_or(at, |(_, l)| *l);
+        let name = f.sym.as_ref().map_or_else(|| crate::names::shown_msg(&f.name), |s| s.1.clone());
+        let mut d = Diag::error(at, format!("klc can't work out a type here, in `{name}`: an associated type nested deeper than klc follows them"));
+        // (The template's parameters: where their projections stopped.)
+        let tmpl = f.inst.as_ref().map_or(i, |(t, _)| *t);
+        let roots: Vec<crate::types::ParamId> = prog.funcs[tmpl].tparams.clone();
+        let stop = prog.proj_stops.iter().find(|(r, _, _)| roots.contains(r)).or(prog.proj_stops.first());
+        d = match stop {
+            Some((_, note, help)) => d.note(None, note.clone()).help(help.clone()),
+            None => d.note(None, format!("klc follows a type parameter's associated types {} levels deep (4 where more than one leads further)", crate::names::MAX_PROJ_DEPTH + 1)),
+        };
+        diags.push(d);
+        return None;
+    }
+    // Its symbols unique (milestone I-b's tools review, MAJOR 1).
+    crate::mono::unique_symbols(&mut prog);
     // Literals that can make a live all-zero value of a type with a
     // `Drop` (milestone A, AD30), per instance.
     crate::drops::all_zero_warnings(&prog, diags);
@@ -750,7 +805,7 @@ fn private_in_public(g: &Globals, diags: &mut Diags) {
             for &b in &g.params[p].written {
                 if !b.prelude() && !g.traits.defs[b.0].public {
                     diags.push(
-                        Diag::error(g.params[p].decl, format!("`{}` is a `pub` function, but its bound `{}` is a private trait", crate::names::shown(&f.key), g.trait_name(b)))
+                        Diag::error(g.params[p].decl, format!("`{}` is a `pub` function, but its bound `{}` is a private trait", crate::names::shown_msg(&f.key), g.trait_name(b)))
                             .note(Some(g.traits.defs[b.0].span), "the trait is declared here, without `pub`")
                             .help("make the trait `pub`, or the function private"),
                     );
@@ -781,7 +836,7 @@ fn private_in_public(g: &Globals, diags: &mut Diags) {
         let tkey = g.owner_name(m.owner);
         if m.public && mods.items.get(tkey).is_some_and(|t| t.public && t.module != 0) {
             let kind = if m.recv.is_some() { "method" } else { "function" };
-            items.push((f.key.clone(), crate::modules::ItemMeta { module: mods.at(f.span.lo), name: crate::names::shown(&f.key), public: true, span: f.span, kind }));
+            items.push((f.key.clone(), crate::modules::ItemMeta { module: mods.at(f.span.lo), name: crate::names::shown_msg(&f.key), public: true, span: f.span, kind }));
         }
     }
     items.sort_by_key(|(_, it)| it.span.lo);
@@ -1068,6 +1123,17 @@ struct FnChecker<'a> {
     /// The next generic call's trait arguments' candidates (milestone I,
     /// plan §28.3.4): taken by `infer`, so nested calls don't see it.
     trait_hint: Option<generic::TraitHint>,
+    /// While a trait method's call is inferred: how many of its type
+    /// parameters its receiver gives (`Self`, the trait's), so that the
+    /// help for `.<...>` names only its own (milestone I-b).
+    method_own: Option<usize>,
+    /// While a trait's method taken as a value is inferred (no `.<...>`
+    /// can be written there: the verification's NIT 1).
+    trait_fn_as_value: bool,
+    /// The first expression checked whose type holds `Type::Error`: where
+    /// a type was first lost (the innermost, for the error a reached
+    /// instance gets; the third verification's NIT 1).
+    lost_at: Option<Span>,
     /// `trait_hint`'s trait when `Self` isn't known yet (`Trait.f(x)`).
     lazy_hint: Option<generic::LazyHint>,
     self_ty: Option<Type>,
@@ -2109,7 +2175,7 @@ impl Globals {
                 let first = (0..cycle.len()).min_by_key(|&i| cycle[i]).unwrap_or(0);
                 cycle.rotate_left(first);
                 let k = cycle.first().copied().unwrap_or(k);
-                let names: Vec<String> = cycle.iter().chain([&k]).map(|&x| format!("`{}`", crate::names::shown(&self.globals[x].name))).collect();
+                let names: Vec<String> = cycle.iter().chain([&k]).map(|&x| format!("`{}`", crate::names::shown_msg(&self.globals[x].name))).collect();
                 let chain = if names.len() == 2 {
                     format!("{} uses itself", names[0])
                 } else {
@@ -2120,7 +2186,7 @@ impl Globals {
                     c
                 };
                 diags.push(
-                    Diag::error(self.globals[k].span, format!("the constant `{}` depends on itself: {chain}", crate::names::shown(&self.globals[k].name)))
+                    Diag::error(self.globals[k].span, format!("the constant `{}` depends on itself: {chain}", crate::names::shown_msg(&self.globals[k].name)))
                         .note(None, "a constant's value can't depend on itself, directly or through other constants"),
                 );
                 return None;
@@ -2392,7 +2458,7 @@ impl FnChecker<'_> {
             let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() };
             return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi, variadic: f.variadic.is_some(), tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new() };
         }
-        self.fn_name = Some(crate::names::shown(&f.name.name));
+        self.fn_name = Some(crate::names::shown_msg(&f.name.name));
         self.recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
         self.func_id = Some(id);
         // An `unsafe fn`'s body is `unsafe` code (no warning if it does
@@ -2407,7 +2473,7 @@ impl FnChecker<'_> {
             if !matches!(body.ty, Type::Never | Type::Error) {
                 let end = Span { lo: f.body.span.hi - 1, hi: f.body.span.hi };
                 self.diags.push(
-                    Diag::error(end, format!("function `{}` is declared `-> !`, but its body can reach its end", crate::names::shown(&f.name.name)))
+                    Diag::error(end, format!("function `{}` is declared `-> !`, but its body can reach its end", crate::names::shown_msg(&f.name.name)))
                         .note(Some(f.name.span), "the function is declared here")
                         .note(None, "a `-> !` function never returns: its body must end in a call of another `-> !` function (`os.exit`), a `panic`, or a `loop` without `break`"),
                 );
@@ -2426,7 +2492,7 @@ impl FnChecker<'_> {
                 (None, _) if body.ty == Type::Unit => {
                     let end = Span { lo: f.body.span.hi - 1, hi: f.body.span.hi };
                     self.diags.push(
-                        Diag::error(end, format!("function `{}` must return {}, but its body can end without a value", crate::names::shown(&f.name.name), self.show(&ret)))
+                        Diag::error(end, format!("function `{}` must return {}, but its body can end without a value", crate::names::shown_msg(&f.name.name), self.show(&ret)))
                             .note(Some(f.name.span), "the function is declared here"),
                     );
                 }
@@ -3537,7 +3603,7 @@ impl FnChecker<'_> {
     fn holder(&self, e: &hir::Expr) -> Option<(String, Option<Span>)> {
         match &e.kind {
             H::Local(id) => Some((self.locals[*id].name.clone(), Some(self.local_info[*id].span))),
-            H::Global(id) => Some((crate::names::shown(&self.g.globals[*id].name), Some(self.g.globals[*id].span))),
+            H::Global(id) => Some((crate::names::shown_msg(&self.g.globals[*id].name), Some(self.g.globals[*id].span))),
             H::Field(b, i) => match &b.ty {
                 Type::Struct(sid) => {
                     let def = &self.g.structs[*sid];
@@ -3741,6 +3807,9 @@ impl FnChecker<'_> {
     /// its type becomes Never, and lowering stops after that operand.
     fn expr(&mut self, e: &ast::Expr, expected: Option<&Type>) -> hir::Expr {
         let mut x = self.expr_inner(e, expected);
+        if self.lost_at.is_none() && x.ty.contains_error() {
+            self.lost_at = Some(x.span);
+        }
         if x.ty != Type::Never && operands_diverge(&x) {
             x.ty = Type::Never;
         }
@@ -3944,7 +4013,8 @@ impl FnChecker<'_> {
                         let before_dot = after.starts_with('.') && !after.starts_with("..");
                         let (local, items) = self.value_names(span, before_dot);
                         let cands = local.iter().chain(items.iter()).map(String::as_str);
-                        self.diags.push(Diag::error(span, format!("unknown name `{n}`")).did_you_mean(n, span, cands));
+                        let shown = crate::names::shown_msg(n);
+                        self.diags.push(Diag::error(span, format!("unknown name `{shown}`")).did_you_mean(n, span, cands));
                     }
                     err_expr(span)
                 }
@@ -5536,7 +5606,10 @@ impl FnChecker<'_> {
                     return Some(if ms.contains(&name.name.as_str()) { 1 } else { 0 });
                 }
                 if let Some((k, _)) = c.range_receiver(ty) {
-                    let own = k.methods().contains(&name.name.as_str()) || matches!(name.name.as_str(), "rev" | "step_by" | "start" | "end");
+                    // (`step_by` outside a `for`'s sequence is `Iterator`'s,
+                    // milestone I-b, plan §28.7.4; at its top the loop's.)
+                    let adapter = name.name == "step_by" && c.range_adapters.0.contains(&span);
+                    let own = k.methods().contains(&name.name.as_str()) || matches!(name.name.as_str(), "rev" | "start" | "end") || adapter;
                     return Some(if own { 2 } else { 0 });
                 }
                 if *ty == Type::F64 || matches!(ty, Type::Ptr(t, _) if **t == Type::F64) {
@@ -5579,6 +5652,12 @@ impl FnChecker<'_> {
                     Ok(x) => return x,
                     Err(b) => b,
                 }
+            };
+            // `v.into_iter()` on a `[dyn]T` or `box []T` (milestone I-b,
+            // plan §28.7.4, ID39): after every trait.
+            let b = match self.into_iter_call(b, base.span, name, args, span) {
+                Ok(x) => return x,
+                Err(b) => b,
             };
             let f = self.field_access(b, base.span, name, callee.span, true);
             crate::ide::expr(callee.span, &f.ty);
@@ -5624,6 +5703,17 @@ impl FnChecker<'_> {
                     && matches!(f.kind, H::Len(_) | H::Cap(_))
                 {
                     d = d.note(None, format!("`.{}` is a built-in field, written without `()`", n.name));
+                }
+                // A field named like one of `Iterator`'s methods on an
+                // iterator (IB17's trap; the tools review of I-b, NIT 4).
+                if let A::Field(_, n) = &callee.kind
+                    && let H::Field(base, _) = &f.kind
+                    && let Some(it) = self.g.traits.lang.iterator
+                    && self.g.traits.defs[it.0].methods.iter().any(|m| m.name == n.name)
+                    && crate::types::is_iterator(&base.ty, &self.g.defs())
+                {
+                    let ty = self.show(&base.ty).to_string();
+                    d = d.note(None, format!("`{}` is a field of `{ty}`, which comes before `Iterator.{}`: a struct's field is found before a trait's method", n.name, n.name)).help(format!("call the method as `Iterator.{}(x)`, or rename the field", n.name));
                 }
                 self.diags.push(d);
                 for a in args {
@@ -5723,7 +5813,16 @@ impl FnChecker<'_> {
                         };
                         let seen = self.visible_method_names(Owner::Struct(*id), true, field.span);
                         let cands: Vec<&str> = if call { seen.iter().map(String::as_str).collect() } else { names.clone() };
-                        self.diags.push(Diag::error(field.span, msg).note(None, note).did_you_mean(&field.name, field.span, cands));
+                        let mut d = Diag::error(field.span, msg).note(None, note);
+                        if call && let Some(n) = self.iterator_method_note(&b.ty, &field.name, field.span) {
+                            d = d.note(None, n);
+                        }
+                        // (Another method's own `where` on this type: the
+                        // second verification's MINOR 1.)
+                        if call && let Some(n) = self.own_where_note_ty(&b.ty) {
+                            d = d.note(None, n);
+                        }
+                        self.diags.push(d.did_you_mean(&field.name, field.span, cands));
                         err_expr(span)
                     }
                 }
@@ -5735,6 +5834,9 @@ impl FnChecker<'_> {
                 let methods = self.method_names(Owner::Enum(id), true);
                 if !methods.is_empty() {
                     d = d.note(None, format!("its methods are: {}", methods.join(", ")));
+                }
+                if let Some(n) = self.iterator_method_note(&b.ty, &field.name, field.span) {
+                    d = d.note(None, n);
                 }
                 let seen = self.visible_method_names(Owner::Enum(id), true, field.span);
                 self.diags.push(d.did_you_mean(&field.name, field.span, seen.iter().map(String::as_str)));
@@ -5759,7 +5861,11 @@ impl FnChecker<'_> {
                 let note = match tr {
                     Some(_) if matches!(t, Type::Str | Type::Slice(..)) => format!("a trait's method can't be called on {}, a view: its `self` would be a view of a view", crate::names::a_code(&self.show(t).to_string())),
                     Some(tr) => format!("`{}` is a method of the trait `{}`, which {} doesn't implement", field.name, self.g.trait_name(tr), crate::names::a_code(&self.show(t).to_string())),
-                    None => "methods are only on structs and enums (declared in `impl Type { ... }`); built-in types have none".to_string(),
+                    // (Not "built-in types have none": ranges, `[dyn]T` and
+                    // `box []T` have some since I-b, the tools review's
+                    // MINOR 3.)
+                    None if field.name == "into_iter" => format!("`into_iter()` is a `[dyn]T`'s or a `box []T`'s (it moves the elements out); {} has none: loop over it with `for`", crate::names::a_code(&self.show(t).to_string())),
+                    None => "methods are declared on structs and enums (in `impl Type { ... }`) and by traits; a built-in type has only the few Kl gives it (the guide's chapter 21)".to_string(),
                 };
                 self.diags.push(Diag::error(field.span, msg).note(None, note));
                 err_expr(span)
@@ -5903,7 +6009,7 @@ impl FnChecker<'_> {
         }
         let sig = &self.g.funcs[fid];
         if sig.unsafe_ {
-            let n = crate::names::shown(&sig.key);
+            let n = crate::names::shown_msg(&sig.key);
             self.diags.push(
                 Diag::error(span, format!("`{n}` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value"))
                     .note(Some(sig.span), "it is declared here")
@@ -5982,7 +6088,7 @@ impl FnChecker<'_> {
         }
         let sig = &self.g.funcs[fid];
         let (params, ret, decl, names) = (sig.params.clone(), sig.ret.clone(), sig.span, sig.param_names.clone());
-        let shown = crate::names::shown(&sig.key);
+        let shown = crate::names::shown_msg(&sig.key);
         if sig.unsafe_ {
             self.extern_needs_unsafe(&shown, name.span, decl, false, span);
         }
@@ -6032,7 +6138,7 @@ impl FnChecker<'_> {
         let sig = &self.g.funcs[fid];
         let m = sig.method.clone().unwrap();
         let (params, ret, decl, names) = (sig.params.clone(), sig.ret.clone(), sig.span, sig.param_names.clone());
-        let shown = crate::names::shown(&sig.key);
+        let shown = crate::names::shown_msg(&sig.key);
         let unsafe_ = sig.unsafe_;
         if !self.method_visible(fid, name.span) {
             for a in args {
@@ -7374,6 +7480,11 @@ impl FnChecker<'_> {
                 if s.ty.is_raw() {
                     self.raw_needs_unsafe(seq.span, "loop over a raw slice");
                 }
+                // An iterator, a view of one, a box of one (milestone I-b,
+                // plan §28.7.2): where main can't iterate.
+                if s.ty.elem().is_none() && self.iterates(&s.ty) {
+                    return self.iterator_loop(label, pat, s, seq.span, body, span);
+                }
                 let elem = match s.ty.elem() {
                     Some(t) => t,
                     None => {
@@ -7393,7 +7504,27 @@ impl FnChecker<'_> {
                                 "cannot iterate over {} (use an array, slice, str or a range `a..b`)",
                                 self.show(&s.ty)
                             );
-                            self.error(seq.span, msg);
+                            // A struct or enum of the program's (milestone
+                            // I-b, plan §28.7.2): it could be an iterator.
+                            let target = match &s.ty {
+                                Type::Ptr(t, _) => (**t).clone(),
+                                t => t.clone(),
+                            };
+                            let own = matches!(target, Type::Struct(_) | Type::Enum(_) | Type::Tagged(_))
+                                && crate::types::range_of(&target, &self.g.defs()).is_none()
+                                && !crate::types::is_tuple(&target, &self.g.defs())
+                                && matches!(crate::types::head_of(&target, &self.g.defs()), Some(crate::types::Head::Struct(_) | crate::types::Head::Enum(_)))
+                                && !matches!(&target, Type::Tagged(id) if self.g.enums[*id].generic.is_some());
+                            if own && let Some(it) = self.g.traits.lang.iterator {
+                                let shown = self.show(&target).to_string();
+                                let d = match self.hidden_prelude_note(it, seq.span) {
+                                    Some(note) => Diag::error(seq.span, msg).help(format!("implement the prelude's `Iterator` for `{shown}` to loop over it")).note(None, note),
+                                    None => Diag::error(seq.span, msg).help(format!("implement `Iterator` for `{shown}` to loop over it: `impl Iterator for {shown} {{ type Item = ...; fn next(var self) -> Option<Self.Item> {{ ... }} }}`")),
+                                };
+                                self.diags.push(d);
+                            } else {
+                                self.error(seq.span, msg);
+                            }
                         }
                         Type::Error
                     }
@@ -7421,6 +7552,22 @@ impl FnChecker<'_> {
                         _ => format!("{owns} memory"),
                     };
                     let mut d = Diag::error(pat.span, format!("`for` can't give {what} the elements by value: each is {each}, which {why}")).note(None, how);
+                    // An owner itself can be consumed (milestone I-b's
+                    // `into_iter`; the tools review's NIT 6).
+                    // (Only where it can be moved: not through a view, `*p`
+                    // or an element, the verification's MINOR 2.)
+                    if matches!(&s.ty, Type::Dyn(_) | Type::Slice(_, crate::types::View::Own)) && self.g.traits.lang.iterator.is_some() && movable_owner(&s) {
+                        let help = "or consume the array, which gives the elements by value: `.into_iter()`";
+                        // (Parentheses around what a postfix call wouldn't
+                        // take whole: an `if`, a block.)
+                        let bare = matches!(seq.kind, A::Name(_) | A::Field(..) | A::Call(..) | A::TypeArgs(..));
+                        let edits = if bare {
+                            vec![(Span { lo: seq.span.hi, hi: seq.span.hi }, ".into_iter()".into())]
+                        } else {
+                            vec![(Span { lo: seq.span.lo, hi: seq.span.lo }, "(".into()), (Span { lo: seq.span.hi, hi: seq.span.hi }, ").into_iter()".into())]
+                        };
+                        d = d.help(help).fix("add `.into_iter()`", edits);
+                    }
                     if let Err(ops::Why::Bound(p, b)) = bound {
                         let (help, fix) = self.bound_fix(p, b);
                         d = d.note(None, format!("`{}` isn't `Copy`, so it may own memory", self.g.params[p].name)).help(help.clone()).fix(help, fix);
@@ -7897,7 +8044,7 @@ impl FnChecker<'_> {
     fn intrinsic_ok(&mut self, id: usize, vals: &[hir::Expr], name_span: Span, span: Span) -> bool {
         let key = self.g.funcs[id].key.clone();
         let name = key.rsplit('.').next().unwrap_or(&key).to_string();
-        let shown = crate::names::shown(&key);
+        let shown = crate::names::shown_msg(&key);
         // lib/atomic.kl's fences (milestone Q2): the ordering a constant,
         // not `Relaxed` (Rust: "there is no such thing as a relaxed
         // fence"); fine on every target.
@@ -8939,5 +9086,19 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
                 diags.push(d);
             }
         }
+    }
+}
+
+/// Can `.into_iter()` take the owner `e` evaluates to (the verification
+/// of I-b's tools fixes, MINOR 2): a local, a field of one (not through a
+/// view), or a value made there (a call's, a block's); not a place reached
+/// through a view or `*p`, an element, or a top-level variable, which the
+/// move checker refuses.
+pub fn movable_owner(e: &hir::Expr) -> bool {
+    match &e.kind {
+        H::Local(_) => true,
+        H::Field(b, _) => !matches!(b.ty, Type::Ptr(..)) && movable_owner(b),
+        H::Deref(_) | H::Index(..) | H::Global(_) => false,
+        _ => true,
     }
 }

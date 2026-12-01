@@ -1,0 +1,40 @@
+// Milestone I-b (the third verification's MINOR 2): a chain where more
+// than one associated type leads further (a tree) is followed 4 levels
+// deep, and the error says so, naming the program's trait and associated
+// type. (rustc accepts the program: klc's limit.)
+
+trait Tree {
+    type L: Tree;
+    type R: Tree;
+    fn l(self: Self) -> Self.L;
+    fn r(self: Self) -> Self.R;
+    fn v(self: Self) -> i64;
+}
+
+struct Z { k: i64 }
+
+impl Tree for Z {
+    type L = Z;
+    type R = Z;
+    fn l(self: Self) -> Z {
+        Z { k: self.k + 1 }
+    }
+    fn r(self: Self) -> Z {
+        Z { k: self.k + 10 }
+    }
+    fn v(self: Self) -> i64 {
+        self.k
+    }
+}
+
+fn deep<T: Tree>(t: T) -> i64 {
+    t.l().r().l().r().l().v()
+}
+
+fn main() {
+    print(deep(Z { k: 0 }), "\n");
+}
+
+// error: klc can't work out a type here, in `deep<Z>`
+// error: klc follows `T`'s associated types 4 levels deep where more than one of them leads further (`L` and `R`)
+// error: bind a level to a type (`T: Tree<L = ...>`)

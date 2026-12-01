@@ -1,0 +1,23 @@
+// Milestone I-b (plan §28.7.1, ID38): `#[derive(Copy)]` on a type with an
+// `impl Iterator` is refused, and on a struct holding one.
+
+#[derive(Copy)]
+struct Count { n: i64 }
+
+impl Iterator for Count {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        self.n += 1;
+        Some(self.n)
+    }
+}
+
+#[derive(Copy)]
+struct Two { a: Count, b: i64 }
+
+fn main() {}
+
+// error: `Count` can't be `Copy`: it is an `Iterator`
+// error: an `Iterator` isn't `Copy`: a copy would run on its own, and the original would start again from where the copy was made
+// error: remove the derive; `clone(it)` copies one where that is what you want
+// error: `Two` can't be `Copy`: its field `a` is a `Count`, which is an `Iterator`

@@ -1,0 +1,101 @@
+// Milestone I-b (plan §28.7.1, ID47): `sum` and `product` over every
+// number type (klc's built-in `iter.Sum` and `iter.Product`, from 0 and 1,
+// with the type's `+` and `*`), over ranges, user iterators and
+// `into_iter()`, and over `Fixed` (lib/fixed.kl's `impl`s); a user type's
+// own `impl iter.Sum`. The output is Rust's for the same program (its
+// twin; `Fixed`'s values are exact binary fractions, printed as Rust
+// prints the same f64s).
+use fixed;
+use iter;
+
+struct Up<T> { v: [dyn]T, i: i64 }
+
+impl<T: Copy> Iterator for Up<T> {
+    type Item = T;
+    fn next(var self) -> Option<T> {
+        if self.i >= self.v.len {
+            return None;
+        }
+        self.i += 1;
+        Some(self.v[self.i - 1])
+    }
+}
+
+fn up<T: Copy>(a: T, b: T, c: T) -> Up<T> {
+    var v: [dyn]T = [];
+    append(&v, a, b, c);
+    Up { v: v, i: 0 }
+}
+
+/// Money in cents, added up by its own `Sum`.
+#[derive(PartialOrd, Ord)]
+struct Cents { c: i64 }
+
+impl iter.Sum for Cents {
+    fn sum<I: Iterator<Item = Cents>>(it: I) -> Cents {
+        var t = 0;
+        for x in it {
+            t += x.c;
+        }
+        Cents { c: t }
+    }
+}
+
+fn total<T: iter.Sum<T>, I: Iterator<Item = T>>(it: I) -> T {
+    it.sum()
+}
+
+fn main() {
+    let a: i8 = up.<i8>(1, 2, 3).sum();
+    let b: i16 = up.<i16>(-300, 2, 3).sum();
+    let c: i32 = up.<i32>(100000, 2, -3).sum();
+    let d: i64 = up(1, 2, 3).sum();
+    let e: u8 = up.<u8>(10, 20, 30).sum();
+    let f: u16 = up.<u16>(1000, 2000, 3000).sum();
+    let g: u32 = up.<u32>(1, 2, 3).sum();
+    let h: u64 = up.<u64>(1, 2, 3).sum();
+    let x: f64 = up(0.5, 0.25, 2.0).sum();
+    print(a, " ", b, " ", c, " ", d, " ", e, " ", f, " ", g, " ", h, " ", x, "\n");
+    let a: i8 = up.<i8>(-1, 2, 3).product();
+    let b: i16 = up.<i16>(-30, 2, 3).product();
+    let c: i32 = up.<i32>(1000, 2, -3).product();
+    let d: i64 = up(1, 2, 3).product();
+    let e: u8 = up.<u8>(2, 3, 4).product();
+    let f: u16 = up.<u16>(10, 20, 30).product();
+    let g: u32 = up.<u32>(1, 2, 3).product();
+    let h: u64 = up.<u64>(100000, 100000, 1000).product();
+    let x: f64 = up(0.5, 0.25, 2.0).product();
+    print(a, " ", b, " ", c, " ", d, " ", e, " ", f, " ", g, " ", h, " ", x, "\n");
+    let none: i64 = (0..0).sum();
+    let one: i64 = (5..5).product();
+    let nf: f64 = up(1.0, 2.0, 3.0).skip(3).sum();
+    let pf: f64 = up(1.0, 2.0, 3.0).take(0).product();
+    print(none, " ", one, " ", nf, " ", pf, "\n");
+    let one8: u8 = 1;
+    let one64: u64 = 1;
+    let five32: i32 = 5;
+    let r8: u8 = (one8..=5).sum();
+    let r64: u64 = (one64..=20).product();
+    let ri: i32 = (-five32..5).sum();
+    print(r8, " ", r64, " ", ri, "\n");
+    var vs: [dyn]u32 = [];
+    append(&vs, 7, 8, 9);
+    let s32: u32 = vs.into_iter().sum();
+    print(s32, " ", total(up.<u16>(4, 5, 6)), " ", total(1..4), "\n");
+    let fx: fixed.Fixed = up(fixed.Fixed.ONE / 2, fixed.Fixed.ONE / 4, fixed.Fixed.from(3)).sum();
+    let fp: fixed.Fixed = up(fixed.Fixed.ONE / 2, fixed.Fixed.ONE / 4, fixed.Fixed.from(3)).product();
+    let fe: fixed.Fixed = up(fixed.Fixed.ONE, fixed.Fixed.ONE, fixed.Fixed.ONE).take(0).sum();
+    print(fx, " ", fp, " ", fe, " ", total(up(fixed.Fixed.ONE, fixed.Fixed.ONE, fixed.Fixed.ONE)), "\n");
+    var cs: [dyn]Cents = [];
+    append(&cs, Cents { c: 150 }, Cents { c: 275 });
+    let t: Cents = cs.into_iter().sum();
+    print(t.c, " ", total(up(Cents { c: 1 }, Cents { c: 2 }, Cents { c: 3 })).c, "\n");
+}
+
+// out: 6 -295 99999 6 60 6000 6 6 2.75
+// out: -6 -180 -6000 6 24 6000 6 10000000000000 0.25
+// out: 0 1 -0 1
+// out: 15 2432902008176640000 -5
+// out: 24 15 6
+// out: 3.75 0.375 0 3
+// out: 425 6

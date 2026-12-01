@@ -1,0 +1,72 @@
+// Milestone I-b (the core review's NIT 4 and NIT 1): a range's `nth`, and
+// so `skip`, is klc's, O(1) as Rust's: at every distance (0, inside, the
+// last value, the width, past it), on exclusive and inclusive ranges of
+// several types to their ends, empty and reversed ones, and the range
+// after it; `skip` of four billion; and `for x in &b` over a box of an
+// iterator. The output is Rust's for the same program (a negative `n`,
+// which Rust's `usize` can't be, gives `None` and changes nothing).
+
+struct C { n: i64, m: i64 }
+
+impl Iterator for C {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.n >= self.m {
+            return None;
+        }
+        self.n += 1;
+        Some(self.n)
+    }
+}
+
+fn main() {
+    var a = 10..15;
+    print(a.nth(0), " ", a, " ", a.nth(2), " ", a, " ", a.nth(1), " ", a, " ", a.nth(0), " ", a, "\n");
+    var b = 10..15;
+    print(b.nth(5), " ", b, " ", b.nth(0), "\n");
+    var c = 10..=15;
+    print(c.nth(5), " ", c.is_empty(), " ", c.nth(0), "\n");
+    var d = 10..=15;
+    print(d.nth(6), " ", d.is_empty(), " ", d.next(), "\n");
+    var e = 7..3;
+    print(e.nth(0), " ", e, "\n");
+    var f = 7..=3;
+    print(f.nth(0), " ", f.is_empty(), "\n");
+    let lo: u8 = 250;
+    var g = lo..=255;
+    print(g.nth(4), " ", g.nth(0), " ", g.nth(0), " ", g.is_empty(), "\n");
+    var h = i8.MIN..=i8.MAX;
+    print(h.nth(255), " ", h.is_empty(), "\n");
+    var i = i64.MIN..i64.MAX;
+    print(i.nth(9223372036854775807), " ", i.nth(9223372036854775807), " ", i.nth(0), "\n");
+    var j = 0..=u64.MAX;
+    print(j.nth(9223372036854775807), " ", j.nth(9223372036854775807), " ", j.next(), " ", j.is_empty(), "\n");
+    var k = 3..8;
+    print(k.nth(-1), " ", k, "\n");
+    let big: u32 = 0;
+    print((big..=4294967295).skip(4294967290).count(), " ", (big..=4294967295).skip(4294967293).max(), "\n");
+    print((0..10).step_by(4).last(), " ", (0..=20).skip(5).step_by(7).count(), "\n");
+    var bx = alloc(C);
+    *bx = C { n: 0, m: 5 };
+    for x in &bx {
+        if x == 2 {
+            break;
+        }
+    }
+    print(bx.n, " ", bx.nth(1), "\n");
+}
+
+// out: Some(10) 11..15 Some(13) 14..15 None 15..15 None 15..15
+// out: None 15..15 None
+// out: Some(15) true None
+// out: None true None
+// out: None 3..3
+// out: None true
+// out: Some(254) Some(255) None true
+// out: Some(127) true
+// out: Some(-1) None None
+// out: Some(9223372036854775807) Some(18446744073709551615) None true
+// out: None 3..8
+// out: 6 Some(4294967295)
+// out: Some(8) 3
+// out: 2 Some(4)

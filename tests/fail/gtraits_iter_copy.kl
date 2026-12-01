@@ -1,0 +1,48 @@
+// Milestone I-b (plan §28.7.1, the design review's M3, ID38): a type with
+// an `impl Iterator` is never `Copy`: an adapter or consumer can't take it
+// through a view, it is moved by `for` and by `let`, and `#[derive(Copy)]`
+// on it is refused (tests/fail/gtraits_iter_derive). Ranges stay `Copy`
+// (tests/run/gtraits_iter_copy).
+
+struct Fib { a: u64, b: u64 }
+
+impl Iterator for Fib {
+    type Item = u64;
+    fn next(var self) -> Option<u64> {
+        let v = self.a;
+        self.a = self.b;
+        self.b += v;
+        Some(v)
+    }
+}
+
+struct Holder { f: Fib, n: i64 }
+
+fn take3(it: *Fib) -> u64 {
+    it.take(3).sum()
+}
+
+fn main() {
+    let f = Fib { a: 0, b: 1 };
+    for x in f {
+        if x > 10 {
+            break;
+        }
+    }
+    print(f.a, "\n");
+    let h = Holder { f: Fib { a: 0, b: 1 }, n: 0 };
+    let g = h;
+    print(h.n, "\n");
+    var it = Fib { a: 0, b: 1 };
+    let n = it.nth(5);
+    let s: u64 = it.take(2).sum();
+    print(it.next(), "\n");
+}
+
+// error: cannot move this Fib out of `*it`: it is reached through `it`, a view
+// error: an adapter or a consumer (`take`, `sum`, `enumerate`, ...) takes the iterator itself; through the view, loop over it (`for x in it`
+// error: `f.a` is used here, but `f` was moved
+// error: `f` is a Fib, which is an `Iterator`: `let`, assignment, `for`, passing it by value and returning it move it
+// error: `h.n` is used here, but `h` was moved
+// error: `h` is a Holder, which holds a `Fib`, which is an `Iterator`
+// error: `it` is borrowed here after it was moved

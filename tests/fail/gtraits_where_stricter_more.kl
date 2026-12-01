@@ -1,0 +1,80 @@
+// Milestone I-b (the verification's MAJOR 3 and MAJOR 5, NIT 1): an
+// `impl`'s method can't require more than its trait's (Rust's E0276, IB31),
+// also where every instance of an I-a program met it (an I-a-syntax change,
+// plan §28.21); a `where` on a type holding the `impl`'s parameter is
+// checked so too, and is the method's own: a sibling doesn't see it (I-a
+// panicked there). A trait's method taken as a value takes no `.<...>`.
+use iter;
+
+trait Weigh {
+    fn weight(self: Self) -> i64;
+}
+
+impl Weigh for i64 {
+    fn weight(self: Self) -> i64 {
+        self * 2
+    }
+}
+
+trait Src {
+    type A;
+    fn get(self: Self) -> Self.A;
+}
+
+trait Tr {
+    fn go(self: Self) -> i64;
+}
+
+struct W<I> { i: I }
+
+impl<I: Src> Tr for W<I> {
+    fn go(self: Self) -> i64
+    where
+        I.A: Copy,
+    {
+        let a = self.i.get();
+        let b = a;
+        2
+    }
+}
+
+struct Bx<Q> { x: Q }
+
+struct Wr<I> { i: I }
+
+impl<I: Iterator> Iterator for Wr<I> {
+    type Item = I.Item;
+    fn next(var self) -> Option<I.Item> {
+        self.i.next()
+    }
+    fn count(self: Self) -> i64
+    where
+        Bx<I.Item>: Weigh,
+    {
+        0
+    }
+}
+
+struct V<I> { i: I }
+
+impl<I: Src> V<I> {
+    fn go(self: Self) -> i64
+    where
+        Bx<I.A>: Weigh,
+    {
+        Bx { x: self.i.get() }.weight()
+    }
+    fn sib(self: Self) -> i64 {
+        Bx { x: self.i.get() }.weight()
+    }
+}
+
+fn main() {
+    let s: fn(Range<i64>) -> i64 = iter.Sum.sum.<i64, i64, Range<i64>>;
+}
+
+// error: `go` requires `I.A: Copy`, which `Tr.go` doesn't
+// error: put it on the trait's method (`Tr.go`'s `where`, for every `impl`)
+// error: `count` requires `Bx<I.Item>: Weigh`, which `Iterator.count` doesn't
+// error: struct `Bx<I.A>` has no method `weight`
+// error: a trait's method taken as a value takes none: they come from the function type it is given

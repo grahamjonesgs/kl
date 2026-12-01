@@ -1826,3 +1826,235 @@ fn gtraits_verify_hover_and_completion() {
     let e = h.request("textDocument/rename", rename_params(FIX_MAIN, pos_of(text, "ORIGIN: P", 0, 1), "x")).map(|_| String::new()).unwrap_or_else(|e| e);
     assert!(!e.contains("::"), "{e}");
 }
+
+/// The tools review of I-b: completion after `Item = ` inside `Trait<`
+/// is a type's (MINOR 1, as I-a's), a binding written isn't offered again;
+/// a range completes `Iterator`'s methods, a `[dyn]T` or `box []T` its
+/// `into_iter`, and a `for`'s header completes and helps with a call's
+/// signature (MINOR 2).
+#[test]
+fn iter_review_tools_completion() {
+    let labels = |h: &mut Harness, text: &str, needle: &str, delta: usize| -> Vec<String> {
+        h.change(FIX_MAIN, text);
+        h.request("textDocument/completion", at(FIX_MAIN, pos_of(text, needle, 0, delta))).unwrap().arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect()
+    };
+    let mut h = Harness::new(Target::X86_64Linux);
+    let base = "struct Money { c: i64 }\ntrait Container {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nHERE\nfn main() {}\n";
+    h.open(FIX_MAIN, base);
+    let text = base.replace("HERE", "fn a<C: Container<Item = Mo>>(c: C) {}");
+    let l = labels(&mut h, &text, "Item = Mo", 9);
+    assert!(l.contains(&"Money".to_string()) && !l.iter().any(|x| x.starts_with("Item")), "after `Item = Mo`: {l:?}");
+    let text = base.replace("HERE", "fn a<C: Container<Item = >>(c: C) {}");
+    let l = labels(&mut h, &text, "Item = >", 7);
+    assert!(l.contains(&"Money".to_string()) && !l.iter().any(|x| x.starts_with("Item")), "after `Item = `: {l:?}");
+    let text = base.replace("HERE", "fn a<I: Iterator<Item = Option<u64>, >>(i: I) {}");
+    let l = labels(&mut h, &text, "u64>, >", 6);
+    assert!(!l.iter().any(|x| x.starts_with("Item")), "`Item` is bound already: {l:?}");
+    let text = base.replace("HERE", "fn a<I: Iterator<>>(i: I) {}");
+    let l = labels(&mut h, &text, "Iterator<>", 9);
+    assert!(l.iter().any(|x| x.starts_with("Item")), "inside `Iterator<`: {l:?}");
+    // A range's `Iterator` methods, after its own; `into_iter` on owners.
+    let base = "struct Fib { a: u64, b: u64 }\nimpl Iterator for Fib {\n    type Item = u64;\n    fn next(var self) -> Option<u64> {\n        let v = self.a;\n        self.a = self.b;\n        self.b += v;\n        Some(v)\n    }\n}\nfn f<I: Iterator<Item = u64>>(it: I, v: [dyn]u64, b: box []u64, p: *const [dyn]u64) -> i64 {\n    let r = 0..3;\n    HERE\n    0\n}\nfn main() {}\n";
+    for (here, needle, delta, want, not) in [
+        ("let y = r.", "r.", 2, &["start", "contains", "len", "next", "sum", "zip", "take", "count"][..], &[][..]),
+        ("for x in r.", "r.", 2, &["len", "next", "enumerate"], &[]),
+        ("let i = v.into_", "v.into_", 7, &["into_iter", "len"], &[]),
+        ("let i = b.into_", "b.into_", 7, &["into_iter"], &[]),
+        ("let i = p.into_", "p.into_", 7, &["len"], &["into_iter"]),
+        ("for x in it.take(3).", "take(3).", 8, &["next", "skip"], &[]),
+        ("for x in (Fib { a: 0, b: 1 }).", "}).", 3, &["next", "peekable"], &[]),
+    ] {
+        let text = base.replace("HERE", here);
+        let l = labels(&mut h, &text, needle, delta);
+        for w in want {
+            assert!(l.contains(&w.to_string()), "`{here}`: no {w} in {l:?}");
+        }
+        for w in not {
+            assert!(!l.contains(&w.to_string()), "`{here}`: {w} in {l:?}");
+        }
+        assert!(l.iter().filter(|x| *x == "len").count() <= 1, "`{here}`: `len` twice in {l:?}");
+    }
+    // Signature help in a `for`'s header.
+    let text = base.replace("HERE", "for x in it.take(");
+    h.change(FIX_MAIN, &text);
+    let s = h.request("textDocument/signatureHelp", at(FIX_MAIN, pos_of(&text, "take(", 0, 5))).unwrap().get("signatures").arr()[0].get("label").str().unwrap_or("").to_string();
+    assert!(s.contains("fn Iterator.take(self: Self, n: i64)"), "{s}");
+}
+
+/// The tools review of I-b, NIT 3: a bound's arguments and a method's
+/// `where` in the trait's hover and in completion.
+#[test]
+fn iter_review_tools_bounds_shown() {
+    let text = "trait Conv {\n    fn conv<T: From<u8>>(self) -> T;\n}\nstruct P { x: u8 }\nimpl Conv for P {\n    fn conv<T: From<u8>>(self) -> T {\n        T.from(self.x)\n    }\n}\nfn h<I: Iterator<Item = i64>>(it: I) -> u64 {\n    0\n}\nfn main() {\n    let p = P { x: 3 };\n    let q: u64 = p.conv();\n    print(q, h(0..3));\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    let d = h.diagnostics(FIX_MAIN);
+    assert!(d.is_empty(), "{d:?}");
+    let t = h.request("textDocument/hover", at(FIX_MAIN, pos_of(text, "Iterator<", 0, 2))).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
+    for w in ["fn sum<S: iter.Sum<Self.Item>>(self: Self) -> S", "fn product<P: iter.Product<Self.Item>>", "fn max(self: Self) -> Option<Self.Item> where Self.Item: Ord", "fn chain<U: Iterator<Item = Self.Item>>"] {
+        assert!(t.contains(w), "no `{w}` in {t}");
+    }
+    let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(text, "p.conv()", 0, 2))).unwrap();
+    let conv = r.arr().iter().find(|x| x.get("label").str() == Some("conv")).map(|x| x.get("detail").str().unwrap_or("").to_string());
+    assert_eq!(conv.as_deref(), Some("fn conv<T: From<u8>>(self) -> T (trait Conv)"));
+}
+
+/// The verification of I-b's tools fixes, MINOR 1: the missing-methods fix
+/// writes a bound naming `Self.Out` (from the trait's header or its
+/// `where`), which the checker accepts in an `impl`'s method (its bounds
+/// are worked out after the `impl`'s associated types): the fixed program
+/// checks and builds.
+#[test]
+fn quick_fix_missing_method_projection_bound() {
+    let build = |text: &str| {
+        let none = |_: &std::path::Path| None;
+        let files = crate::modules::Files { library: &crate::driver::library, read: &none, context: &[] };
+        crate::driver::compile_text("t.kl".into(), text.into(), Target::X86_64Linux, crate::target::Mmio::Mock, false, None, false, &files).map(|_| ())
+    };
+    let src = "trait Src {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nstruct S { v: i64 }\nimpl Src for S {\n    type Item = i64;\n    fn get(self) -> i64 { self.v }\n}\ntrait Conv {\n    type Out;\n    fn pick<U: Src<Item = Self.Out>>(self, u: U) -> Self.Out;\n}\nstruct P { x: u8 }\nimpl Conv for P {\n    type Out = i64;\n}\nfn main() {\n    let p = P { x: 3 };\n    print(p.pick(S { v: 5 }), \"\\n\");\n}\n";
+    let t = fix1(src, "missing the method `pick`", "implement the missing method");
+    assert!(t.contains("fn pick<U: Src<Item = Self.Out>>(self, u: U) -> i64 {"), "{t}");
+    build(&t).unwrap();
+    let src = "trait Conv {\n    type Out;\n    fn conv<T: From<u8>>(self) -> T;\n    fn pick<U>(self, u: U) -> U where U: Iterator<Item = Self.Out>;\n    fn big(self) -> i64 where Self.Out: Ord;\n}\nstruct P { x: u8 }\nimpl Conv for P {\n    type Out = u64;\n}\nfn main() {\n    let p = P { x: 3 };\n    let q: u64 = p.conv();\n    print(q, \"\\n\");\n}\n";
+    let t = fix1(src, "missing the methods", "implement the missing methods");
+    assert!(t.contains("fn pick<U: Iterator<Item = Self.Out>>(self, u: U) -> U {") && t.contains("fn conv<T: From<u8>>(self) -> T {"), "{t}");
+    build(&t).unwrap();
+}
+
+/// The tools review of I-b, NIT 6: a `for` over an owning `[dyn]T` by
+/// value is fixed by consuming it, `.into_iter()`, and then compiles.
+#[test]
+fn quick_fix_for_into_iter() {
+    let t = fix1("fn main() {\n    var words: [dyn]String = [];\n    append(&words, format(\"one\"));\n    for w in words {\n        print(w, \"\\n\");\n    }\n}\n", "the elements by value", "add `.into_iter()`");
+    assert!(t.contains("for w in words.into_iter() {"), "{t}");
+    // The verification of I-b's tools fixes, MINOR 2: the owners it can take
+    // (a field of a local, a call, a `box []T`, in parentheses, an `if`),
+    // each fixed program checked and built; none through a view, `*p` or
+    // an element, where the fix wouldn't compile.
+    let base = "struct H { words: [dyn]String }\nfn mk() -> [dyn]String { var w: [dyn]String = []; append(&w, format(\"p\")); w }\nfn bx() -> box []String { var s = alloc([]String, 1); s[0] = format(\"r\"); s }\nfn f(hv: *const H, wv: *const [dyn]String) {\n    IN_F\n}\nfn main() {\n    var words: [dyn]String = [];\n    append(&words, format(\"a\"));\n    let h = H { words: mk() };\n    let b = bx();\n    var v: [dyn][dyn]String = [];\n    append(&v, mk());\n    f(&h, &words);\n    let p = &words;\n    IN_MAIN\n}\n";
+    let build = |text: &str| {
+        let none = |_: &std::path::Path| None;
+        let files = crate::modules::Files { library: &crate::driver::library, read: &none, context: &[] };
+        crate::driver::compile_text("t.kl".into(), text.into(), Target::X86_64Linux, crate::target::Mmio::Mock, false, None, false, &files).map(|_| ())
+    };
+    for (seq, fixed) in [("words", "words.into_iter()"), ("h.words", "h.words.into_iter()"), ("mk()", "mk().into_iter()"), ("b", "b.into_iter()"), ("bx()", "bx().into_iter()"), ("(words)", "(words).into_iter()"), ("if true { mk() } else { mk() }", "(if true { mk() } else { mk() }).into_iter()")] {
+        let text = base.replace("IN_F", "").replace("IN_MAIN", &format!("for s in {seq} {{ print(s, \"\\n\"); }}"));
+        let t = fix1(&text, "the elements by value", "add `.into_iter()`");
+        assert!(t.contains(&format!("for s in {fixed} {{")), "{seq}: {t}");
+        build(&t).unwrap_or_else(|e| panic!("{seq}: {e}\n{t}"));
+    }
+    for (here, there) in [("for s in hv.words { print(s, \"\\n\"); }", ""), ("for s in *wv { print(s, \"\\n\"); }", ""), ("", "for s in v[0] { print(s, \"\\n\"); }"), ("", "for s in *p { print(s, \"\\n\"); }")] {
+        let text = base.replace("IN_F", here).replace("IN_MAIN", there);
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(FIX_MAIN, &text);
+        let d = h.diagnostics(FIX_MAIN).into_iter().find(|d| d.get("message").str().is_some_and(|m| m.contains("the elements by value"))).unwrap_or_else(|| panic!("no diagnostic: {here}{there}"));
+        assert!(!d.get("message").str().unwrap_or("").contains("into_iter"), "{here}{there}: {d}");
+        let params = obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()])), ("only", Json::Arr(vec![s("quickfix")]))]))]);
+        let actions = h.request("textDocument/codeAction", params).unwrap();
+        assert!(!actions.arr().iter().any(|a| a.get("title").str().is_some_and(|t| t.contains("into_iter"))), "{here}{there}: {actions}");
+    }
+    // Completion offers `into_iter` only where it can take the owner.
+    let mut h = Harness::new(Target::X86_64Linux);
+    let text = base.replace("IN_F", "let a = hv.words.into_\n    let b = (*wv).into_\n    let c = mk().into_\n    let d = h2.words.into_\n    0").replace("fn f(hv: *const H, wv: *const [dyn]String) {", "fn f(hv: *const H, wv: *const [dyn]String, h2: H) -> i64 {").replace("IN_MAIN", "");
+    h.open(FIX_MAIN, &text);
+    for (needle, want) in [("hv.words.into_", false), ("(*wv).into_", false), ("mk().into_", true), ("h2.words.into_", true)] {
+        let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(&text, needle, 0, needle.len()))).unwrap();
+        let has = r.arr().iter().any(|x| x.get("label").str() == Some("into_iter"));
+        assert_eq!(has, want, "{needle}");
+    }
+}
+
+const IT_PROG: &str = "/// The Fibonacci numbers below a limit.
+struct Fib { a: u64, b: u64, limit: u64 }
+
+impl Iterator for Fib {
+    type Item = u64;
+    fn next(var self) -> Option<u64> {
+        if self.a >= self.limit {
+            return None;
+        }
+        let v = self.a;
+        self.a = self.b;
+        self.b += v;
+        Some(v)
+    }
+}
+
+fn total<I: Iterator<Item = u64>>(it: I) -> u64 {
+    var s: u64 = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+fn main() {
+    var s: u64 = 0;
+    for x in (Fib { a: 0, b: 1, limit: 50 }) {
+        s += x;
+    }
+    let t: u64 = (Fib { a: 0, b: 1, limit: 9 }).sum();
+    var v: [dyn]i64 = [];
+    append(&v, 1, 2);
+    for (i, y) in v.into_iter().enumerate() {
+        print(i, y);
+    }
+    for k in 0..3 {
+        print(k);
+    }
+    print(s, t, total(Fib { a: 0, b: 1, limit: 9 }));
+}
+";
+
+/// Milestone I-b (plan §28.10): hover and go to definition on a `for`'s
+/// `in` over an iterator (the `next` it calls: the `impl`'s, or the
+/// trait's for a type parameter; nothing new over a range), on `sum` and
+/// `into_iter()`; completion of `Item = ` inside `Iterator<`.
+#[test]
+fn iter_hover_definition_completion() {
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, IT_PROG);
+    let d = h.diagnostics(FIX_MAIN);
+    assert!(d.is_empty(), "{d:?}");
+    let hover = |h: &mut Harness, needle: &str, nth: usize, delta: usize| h.request("textDocument/hover", at(FIX_MAIN, pos_of(IT_PROG, needle, nth, delta))).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
+    let t = hover(&mut h, "in (Fib", 0, 0);
+    assert!(t.contains("fn Fib.next(var self) -> Option<u64>") && t.contains("`Iterator`"), "hover on `in`: {t}");
+    let t = hover(&mut h, "in it {", 0, 1);
+    assert!(t.contains("fn Iterator.next(var self) -> Option<Self.Item>"), "hover on a parameter's `in`: {t}");
+    let t = hover(&mut h, "in 0..3", 0, 0);
+    assert!(!t.contains("next"), "a range's `for` is main's loop: {t}");
+    let t = hover(&mut h, "sum();", 0, 1);
+    assert!(t.contains("fn Iterator.sum"), "hover on `sum`: {t}");
+    let t = hover(&mut h, "into_iter()", 0, 2);
+    assert!(t.contains("into_iter"), "hover on `into_iter`: {t}");
+    let def = |h: &mut Harness, needle: &str, delta: usize| {
+        let r = h.request("textDocument/definition", at(FIX_MAIN, pos_of(IT_PROG, needle, 0, delta))).unwrap();
+        let r = if let Json::Arr(v) = &r { v[0].clone() } else { r };
+        let st = r.get("range").get("start");
+        (st.get("line").num().unwrap() as usize, st.get("character").num().unwrap() as usize)
+    };
+    assert_eq!(def(&mut h, "in (Fib", 0), pos_of(IT_PROG, "next(var self)", 0, 0));
+    // `Item = ` inside `Iterator<` in a bound.
+    let text = IT_PROG.replace("fn total<I: Iterator<Item = u64>>", "fn total<I: Iterator<>>");
+    h.change(FIX_MAIN, &text);
+    let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(&text, "Iterator<>", 0, 9))).unwrap();
+    let labels: Vec<String> = r.arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect();
+    assert!(labels.iter().any(|l| l.starts_with("Item")), "inside `Iterator<`: {labels:?}");
+}
+
+/// An `impl`'s method requiring more than its trait's (the core review's
+/// MAJOR 2, Rust's E0276): the fix removes the `where`, or the predicate
+/// and its comma, and the program then compiles.
+#[test]
+fn iter_review_stricter_where_fix() {
+    let base = "trait Weigh { fn weight(self) -> i64; }\nstruct Wr<I> { i: I }\nimpl<I: Iterator> Iterator for Wr<I> {\n    type Item = I.Item;\n    fn next(var self) -> Option<I.Item> { self.i.next() }\n    fn count(self: Self) -> i64 WHERE {\n        var it = self.i;\n        var n = 0;\n        while let Some(x) = it.next() { n += 1; }\n        n\n    }\n}\nfn main() { print(Wr { i: 0..3 }.count(), \"\\n\"); }\n";
+    let t = fix1(&base.replace("WHERE", "where I.Item: Weigh"), "requires `I.Item: Weigh`", "remove the `where`");
+    assert!(t.contains("fn count(self: Self) -> i64 {\n"), "{t}");
+    let t = fix1(&base.replace("WHERE", "where I.Item: Weigh, I: Iterator"), "requires `I.Item: Weigh`", "remove the predicate");
+    assert!(t.contains("-> i64 where I: Iterator {"), "{t}");
+    for t in [fix1(&base.replace("WHERE", "where I.Item: Weigh"), "requires `I.Item: Weigh`", "remove the `where`")] {
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(FIX_MAIN, &t);
+        assert!(h.diagnostics(FIX_MAIN).is_empty(), "{t}");
+    }
+}

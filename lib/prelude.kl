@@ -154,3 +154,128 @@ pub trait TryInto<T> {
     type Error;
     fn try_into(self: Self) -> Result<T, Self.Error>;
 }
+
+use iter;
+
+/// A source of values, one at a time (milestone I): `next` gives `Some`
+/// until it gives `None`, and `for x in it` calls it. The other methods run
+/// it (`count`, `sum`, `max`, ...) or wrap it in one of lib/iter.kl's
+/// adapters (`enumerate`, `zip`, `take`, ...). A type with an `impl
+/// Iterator` moves: it is never `Copy`, so a copy can't run on its own. klc
+/// gives the ranges theirs (`(0..10).sum()`).
+pub trait Iterator {
+    /// What it gives.
+    type Item;
+
+    /// The next value, or `None` when there are no more.
+    fn next(var self) -> Option<Self.Item>;
+
+    /// How many values it gives, running it to its end.
+    fn count(self: Self) -> i64 {
+        var it = self;
+        var n = 0;
+        while let Some(_) = it.next() {
+            n += 1;
+        }
+        n
+    }
+
+    /// Its last value, running it to its end.
+    fn last(self: Self) -> Option<Self.Item> {
+        var it = self;
+        var last: Option<Self.Item> = None;
+        while let Some(x) = it.next() {
+            last = Some(x);
+        }
+        last
+    }
+
+    /// Value number `n` from here (0 is the next), dropping those before
+    /// it; `None` if it ends first or `n < 0`.
+    fn nth(var self, n: i64) -> Option<Self.Item> {
+        if n < 0 {
+            return None;
+        }
+        var k = n;
+        while k > 0 {
+            self.next()?;
+            k -= 1;
+        }
+        self.next()
+    }
+
+    /// Its values added up, from `S`'s zero (`let t: u64 = it.sum();`).
+    fn sum<S: iter.Sum<Self.Item>>(self: Self) -> S {
+        S.sum(self)
+    }
+
+    /// Its values multiplied, from `P`'s one.
+    fn product<P: iter.Product<Self.Item>>(self: Self) -> P {
+        P.product(self)
+    }
+
+    /// Its largest value (the last of equal ones), `None` if it gives none.
+    fn max(self: Self) -> Option<Self.Item>
+    where
+        Self.Item: Ord,
+    {
+        var it = self;
+        var best = it.next()?;
+        while let Some(x) = it.next() {
+            best = Ord.max(best, x);
+        }
+        Some(best)
+    }
+
+    /// Its smallest value (the first of equal ones), `None` if it gives
+    /// none.
+    fn min(self: Self) -> Option<Self.Item>
+    where
+        Self.Item: Ord,
+    {
+        var it = self;
+        var best = it.next()?;
+        while let Some(x) = it.next() {
+            best = Ord.min(best, x);
+        }
+        Some(best)
+    }
+
+    /// Its values with their numbers from 0: `(i, x)`.
+    fn enumerate(self: Self) -> iter.Enumerate<Self> {
+        iter.Enumerate { iter: self, n: 0 }
+    }
+
+    /// Pairs of its values and `other`'s, until either ends.
+    fn zip<U: Iterator>(self: Self, other: U) -> iter.Zip<Self, U> {
+        iter.Zip { a: self, b: other }
+    }
+
+    /// Its values, then `other`'s.
+    fn chain<U: Iterator<Item = Self.Item>>(self: Self, other: U) -> iter.Chain<Self, U> {
+        iter.Chain { a: self, b: other, first: true }
+    }
+
+    /// Its first `n` values (none if `n <= 0`).
+    fn take(self: Self, n: i64) -> iter.Take<Self> {
+        iter.Take { iter: self, n: n }
+    }
+
+    /// Its values after the first `n` (all if `n <= 0`).
+    fn skip(self: Self, n: i64) -> iter.Skip<Self> {
+        iter.Skip { iter: self, n: n }
+    }
+
+    /// Its first value, then every `step`-th; panics unless `step > 0`.
+    fn step_by(self: Self, step: i64) -> iter.StepBy<Self> {
+        if step <= 0 {
+            panic("step_by needs a step above 0");
+        }
+        iter.StepBy { iter: self, step: step, first: true }
+    }
+
+    /// Its values, with `peek` to look at the next one before taking it.
+    fn peekable(self: Self) -> iter.Peekable<Self, Self.Item> {
+        iter.Peekable { iter: self, peeked: None }
+    }
+}

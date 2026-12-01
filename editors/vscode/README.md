@@ -92,6 +92,11 @@ no npm, no build step.
   1;`. The language server's hovers, completion, rename, signature help,
   outline and quick fixes cover milestone I's forms (the guide's chapter
   22).
+- **Iteration** (0.10.0): the prelude's `Iterator` is highlighted as a
+  type. The language server's hover and go to definition on a `for`'s `in`
+  over an iterator show the `next` it calls, `Item = ` is completed inside
+  `Iterator<`, and `into_iter()` has a hover (the guide's chapters 12 and
+  22).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

@@ -57,8 +57,8 @@ syn region  klAttribute   start="#\[" end="\]" contains=klString,klNumber,klAttr
 syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|f64\|bool\|str\|String\|Option\|Result\|Range\|RangeInclusive\)\>"
 " The bounds of type parameters (milestone U), coloured as types.
 syn match   klType        "\<\(Copy\|Clone\|PartialEq\|Eq\|PartialOrd\|Ord\|Debug\|Display\|Drop\|Formatter\)\>"
-" Milestone I: the conversion traits of the prelude
-syn match   klType        "\<\(From\|Into\|TryFrom\|TryInto\)\>"
+" Milestone I: the conversion traits and Iterator of the prelude
+syn match   klType        "\<\(From\|Into\|TryFrom\|TryInto\|Iterator\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
 
 " Declarations

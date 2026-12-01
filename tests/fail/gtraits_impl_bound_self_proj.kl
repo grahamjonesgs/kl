@@ -1,0 +1,27 @@
+// The verification of I-b's tools fixes, MINOR 1: an `impl`'s method's own
+// bound naming `Self.Out` is in force: a call whose iterator gives
+// another type is refused, and a body that uses the bound's projection as
+// another type too.
+trait Conv {
+    type Out;
+    fn first<I: Iterator<Item = Self.Out>>(self, it: I) -> Option<Self.Out>;
+}
+
+struct P { x: u8 }
+
+impl Conv for P {
+    type Out = u64;
+    fn first<I: Iterator<Item = Self.Out>>(self, it: I) -> Option<u64> {
+        var it = it;
+        let x: i64 = it.next();
+        None
+    }
+}
+
+fn main() {
+    let p = P { x: 3 };
+    print(p.first(4..9), "\n");
+}
+
+// error: gtraits_impl_bound_self_proj.kl:16:22: error: mismatched types: expected i64, found Option<u64>
+// error: gtraits_impl_bound_self_proj.kl:23:11: error: `<Range<i64> as Iterator>.Item` is `i64`, but `Conv.first` needs `Item = u64`

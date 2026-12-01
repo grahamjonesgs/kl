@@ -220,3 +220,104 @@ fn gtraits_names_symbols() {
         assert_eq!(defined.iter().filter(|d| **d == want).count(), 1, "{want} in {defined:?}");
     }
 }
+
+/// Milestone I-b (plan §28.7.4, §28.12): a built-in type's own methods
+/// never share a name with a method of the prelude's traits it has, but
+/// for `step_by` on ranges, whose call at the top of a `for` is the
+/// loop's adapter and elsewhere `Iterator`'s (the one listed exception);
+/// so a call the program makes on main means what it meant.
+#[test]
+fn builtin_method_names_against_the_prelude() {
+    use crate::names::builtin_methods;
+    use crate::types::{BuiltinStruct, Head, IntTy};
+    let f = compile("fn main() {}\n");
+    let prog = f.prog.as_ref().unwrap();
+    let d = prog.defs();
+    let range = |k| Type::Struct(prog.structs.range(k, Type::Int(IntTy::I64)));
+    let heads = [
+        ("range", Head::Range(BuiltinStruct::Range), range(BuiltinStruct::Range)),
+        ("inclusive range", Head::Range(BuiltinStruct::RangeInclusive), range(BuiltinStruct::RangeInclusive)),
+        ("f64", Head::F64, Type::F64),
+        ("i64", Head::Int(IntTy::I64), Type::Int(IntTy::I64)),
+        ("bool", Head::Bool, Type::Bool),
+    ];
+    let it = prog.traits.lang.iterator.expect("the prelude's `Iterator`");
+    for (what, head, ty) in heads {
+        let own = builtin_methods(head, &ty, &d);
+        for (k, td) in prog.traits.defs.iter().enumerate() {
+            // The prelude's traits the type has (those without parameters:
+            // the conversions' methods are `from`, `into`, ...).
+            let t = crate::types::TraitId(k);
+            if !td.name.starts_with(crate::modules::PRELUDE) || td.generic() || crate::gtraits::satisfies_inst(&ty, &crate::types::TraitInst::bare(t), &d, false).is_err() {
+                continue;
+            }
+            for m in &td.methods {
+                let shared = own.contains(&m.name.as_str());
+                let exception = matches!(head, Head::Range(_)) && k == it.0 && m.name == "step_by";
+                assert!(!shared || exception, "{what}'s built-in `{}` is also `{}.{}`", m.name, td.name, m.name);
+                if exception {
+                    assert!(shared, "the exception holds");
+                }
+            }
+        }
+    }
+}
+
+/// Milestone I-b (plan §28.12): a program using none of the new libraries
+/// lowers nothing of them: their items are templates and traits, made
+/// only when reached (the IR of every recorded program is unchanged, the
+/// suite's tests/ir.sums).
+#[test]
+fn unused_libraries_lower_nothing() {
+    let text = "struct P { x: i64 }\nfn main() {\n    var s = 0;\n    for i in 0..4 {\n        s += i;\n    }\n    let xs = [1, 2];\n    for x in xs {\n        s += x;\n    }\n    print(P { x: s }, \"\\n\");\n}\n";
+    let none = |_: &std::path::Path| None;
+    let files = Files { library: &crate::driver::library, read: &none, context: &[] };
+    let ll = crate::driver::compile_text("t.kl".into(), text.into(), Target::X86_64Linux, Mmio::Mock, false, None, false, &files).map(|c| c.ll).unwrap();
+    for w in ["iter.", "Iterator", "Sum", "ops.", "From<"] {
+        assert!(!ll.contains(w), "`{w}` in the IR of a program that uses none of it");
+    }
+}
+
+/// A chain of adapters too deep to instantiate is reported once, not at
+/// every further call of the chain (the core review's NIT 2).
+#[test]
+fn too_deep_chain_reported_once() {
+    // (On klc's own stack, as the compiler runs: a debug build's frames
+    // are big.)
+    std::thread::Builder::new().stack_size(crate::STACK).spawn(too_deep_chain_on_klc_stack).unwrap().join().unwrap();
+}
+
+fn too_deep_chain_on_klc_stack() {
+    let chain = ".skip(0)".repeat(40);
+    let f = compile(&format!("fn main() {{\n    let n = (0..9){chain}.count();\n    let m = (0..9){chain}.count();\n}}\n"));
+    let n = f.diags.list.iter().filter(|d| d.msg.contains("nested too deeply")).count();
+    assert_eq!(n, 2, "{}", f.diags.render_all(&f.src));
+}
+
+/// A method's own `where` chains (IB43) cost linear time: an inherent
+/// `impl` of 50 methods with a four-predicate chain and a trait of 600
+/// methods each with a two-predicate chain check in well under a second
+/// (the third verification's MAJOR 1: 50 methods took minutes, each copy
+/// of the shared projections copying every earlier method's copies).
+#[test]
+fn own_where_chains_are_linear() {
+    let mut a = String::from("trait It { type Item; fn nx(var self) -> Option<Self.Item>; }\nstruct W<I> { i: I }\ntrait Src { type A; fn get(self: Self) -> Self.A; }\nimpl<I: Src> W<I> where I.A: It, I.A.Item: It, I.A.Item.Item: It, I.A.Item.Item.Item: Copy {\n");
+    for k in 0..50 {
+        a.push_str(&format!("    fn m{k}(self: Self) -> i64 {{ {k} }}\n"));
+    }
+    a.push_str("}\nfn main() {}\n");
+    let mut b = String::from("trait It { type Item; fn nx(var self) -> Option<Self.Item>; }\ntrait Tr {\n    type A;\n    fn get(self: Self) -> Self.A;\n");
+    for k in 0..600 {
+        b.push_str(&format!("    fn m{k}(self: Self) -> i64 where Self.A: It, Self.A.Item: Copy {{ var it = self.get(); match it.nx() {{ Some(v) => {{ let w = v; let z = v; {k} }} None => 0 }} }}\n"));
+    }
+    b.push_str("}\nfn main() {}\n");
+    // (A debug build of klc is some ten times slower.)
+    let limit = if cfg!(debug_assertions) { 20.0 } else { 2.0 };
+    for (what, text) in [("50 methods, a four-predicate chain", a), ("600 methods, a two-predicate chain", b)] {
+        let t = std::time::Instant::now();
+        let f = compile(&text);
+        let s = t.elapsed().as_secs_f64();
+        assert!(!f.diags.has_errors(), "{what}: {}", f.diags.render_all(&f.src));
+        assert!(s < limit, "{what}: {s:.2} s");
+    }
+}

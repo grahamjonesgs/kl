@@ -1,0 +1,81 @@
+// Milestone I-b (plan §28.17's B1, §28.19): user adapters composed with
+// lib/iter.kl's (`Doubled<iter.StepBy<I>>`), a user adapter over a user
+// adapter, both forwarding a provided method (`count`) to what they hold,
+// and generic functions over the compositions; finite, accepted, and the
+// output is Rust's for the same program.
+use iter;
+
+struct Doubled<I> { inner: I }
+
+impl<I: Iterator<Item = i64>> Iterator for Doubled<I> {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        let x = self.inner.next()?;
+        Some(x * 2)
+    }
+    fn count(self: Self) -> i64 {
+        self.inner.count()
+    }
+}
+
+struct Pairs<I> { inner: I }
+
+impl<I: Iterator> Iterator for Pairs<I> {
+    type Item = (I.Item, I.Item);
+    fn next(var self) -> Option<(I.Item, I.Item)> {
+        let a = self.inner.next()?;
+        let b = self.inner.next()?;
+        Some((a, b))
+    }
+}
+
+fn doubled<I: Iterator<Item = i64>>(it: I) -> Doubled<I> {
+    Doubled { inner: it }
+}
+
+fn every_other(it: iter.StepBy<Doubled<Doubled<Upto>>>) -> i64 {
+    it.count()
+}
+
+struct Upto { lo: i64, hi: i64 }
+
+impl Iterator for Upto {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.lo >= self.hi {
+            return None;
+        }
+        self.lo += 1;
+        Some(self.lo - 1)
+    }
+}
+
+fn sum_all<I: Iterator<Item = i64>>(it: I) -> i64 {
+    var s = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+fn main() {
+    for x in doubled((0..10).step_by(3)) {
+        print(x, " ");
+    }
+    print("\n");
+    let d = doubled(doubled(Upto { lo: 0, hi: 7 }));
+    print(d.count(), " ", every_other(doubled(doubled(Upto { lo: 0, hi: 7 })).step_by(2)), "\n");
+    for (a, b) in (Pairs { inner: doubled(0..7).enumerate() }) {
+        print(a, b, " ");
+    }
+    print("\n");
+    print(sum_all(doubled(doubled(doubled(1..4)).skip(1)).chain(doubled(0..2))), " ");
+    print(Pairs { inner: Pairs { inner: 0..9 } }.count(), " ");
+    let deep: i64 = doubled(doubled(doubled(doubled(doubled(doubled(doubled(doubled(1..3)))))))).sum();
+    print(deep, "\n");
+}
+
+// out: 0 6 12 18 
+// out: 7 4
+// out: (0, 0)(1, 2) (2, 4)(3, 6) (4, 8)(5, 10) 
+// out: 42 2 768

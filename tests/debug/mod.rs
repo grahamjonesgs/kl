@@ -1101,3 +1101,56 @@ pub fn lldb_gtraits(out_dir: &Path) -> Result<(), String> {
     let out = lldb(&script, out_dir, "gtraits")?;
     in_order(&out, &expect)
 }
+
+/// lldb on iteration (milestone I-b, plan §28.10; tests/debug/iter):
+/// `step` from a `for`'s line into the `next` it calls
+/// (`Iterator<Fib>.next`), `bt` from there back to `main`, a breakpoint
+/// in a provided body (`Iterator.count`, by a regular expression) hit by
+/// three instances (`Iterator<Fib>.count`, `Iterator<Range<i64>>.count`,
+/// `Iterator<iter.Enumerate<Fib>>.count`), and an adapter's value
+/// (`iter.Enumerate<Fib>`).
+pub fn lldb_iter(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/iter");
+    let exe = out_dir.join("iter.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "the loop")),
+        "run".into(),
+        "step".into(),
+        "bt".into(),
+        "breakpoint delete 1".into(),
+        "breakpoint set --func-regex \"^Iterator<.*>\\.count$\"".into(),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "continue".into(),
+        "continue".into(),
+        "continue".into(),
+        "frame variable e".into(),
+        "continue".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "stop reason = step in",
+        "`Iterator<Fib>.next(self=",
+        "`kl.main at main.kl:",
+        "Breakpoint 2: 3 locations.",
+        "`Iterator<Fib>.count(self=(a = 0, b = 1, limit = 9)) at prelude.kl:",
+        "`Iterator<Range<i64>>.count(self=0..4) at prelude.kl:",
+        "(iter.Enumerate<Fib>) e = {",
+        "iter = (a = 0, b = 1, limit = 9)",
+        "n = 0",
+        "`Iterator<iter.Enumerate<Fib>>.count(",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "iter")?;
+    in_order(&out, &expect)
+}

@@ -1,0 +1,45 @@
+// Milestone I-b (plan §28.3.9, invariants 10 and 15): a program's own
+// `iter.kl` is the module `use iter;` names; an item named `Iterator`, a
+// function named `into_iter`, `next` and `sum` methods of the program's
+// own on `[dyn]T` keep their meaning; `for` still reaches the prelude's
+// `Iterator` by identity, over another module's iterator and its
+// adapters (whose methods this module doesn't see: its `Iterator` hides
+// the prelude's, tests/fail/gtraits_iter_hidden).
+use counts;
+use iter;
+
+struct Iterator { pos: i64 }
+
+fn into_iter(x: i64) -> i64 {
+    x + 1
+}
+
+trait Own {
+    fn into_iter(self: Self) -> i64;
+    fn sum(self) -> i64;
+}
+
+impl<T> Own for [dyn]T {
+    fn into_iter(self: Self) -> i64 {
+        self.len * 100
+    }
+    fn sum(self) -> i64 {
+        7
+    }
+}
+
+fn main() {
+    let it = Iterator { pos: 2 };
+    print(it.pos, " ", iter.thrice(it.pos), " ", into_iter(4), "\n");
+    var v: [dyn]i64 = [];
+    append(&v, 1, 2, 3);
+    print(v.sum(), " ", v.into_iter(), "\n");
+    for x in counts.count() {
+        print(x);
+    }
+    print(" ", counts.pairs(), " ", counts.total(), "\n");
+}
+
+// out: 2 6 5
+// out: 7 300
+// out: 123 8 6

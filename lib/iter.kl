@@ -1,0 +1,209 @@
+//! Iteration's library items (Rust's `std::iter`): the adapters the
+//! prelude's `Iterator` makes (`it.enumerate()`, `it.zip(other)`, ...),
+//! the consuming iterators of `[dyn]T` and `box []T` (`v.into_iter()`), and
+//! the traits `sum` and `product` use.
+//!
+//! Every file's `Iterator` reaches these, with or without `use iter;`;
+//! naming them (`iter.Take<Fib>`, `impl iter.Sum for Money`) needs `use
+//! iter;`.
+//!
+//! ```kl
+//! fn main() {
+//!     var total = 0;
+//!     for (i, x) in (10..20).enumerate().skip(2).take(3) {
+//!         total += i * x;
+//!     }
+//!     assert(total == 2 * 12 + 3 * 13 + 4 * 14);
+//!     let s: i64 = (1..=4).sum();
+//!     assert(s == 10);
+//! }
+//! ```
+use ops;
+
+/// The items of `iter` with their numbers from 0: `it.enumerate()`. (No
+/// field is named like a method of `Iterator`: a field comes before a
+/// trait's method of its name.)
+pub struct Enumerate<I> { iter: I, n: i64 }
+
+impl<I: Iterator> Iterator for Enumerate<I> {
+    type Item = (i64, I.Item);
+    fn next(var self) -> Option<(i64, I.Item)> {
+        let x = self.iter.next()?;
+        let i = self.n;
+        self.n += 1;
+        Some((i, x))
+    }
+}
+
+/// Pairs of `a`'s and `b`'s items, until either ends: `a.zip(b)`.
+pub struct Zip<A, B> { a: A, b: B }
+
+impl<A: Iterator, B: Iterator> Iterator for Zip<A, B> {
+    type Item = (A.Item, B.Item);
+    fn next(var self) -> Option<(A.Item, B.Item)> {
+        let x = self.a.next()?;
+        let y = self.b.next()?;
+        Some((x, y))
+    }
+}
+
+/// `a`'s items, then `b`'s: `a.chain(b)`.
+pub struct Chain<A, B> { a: A, b: B, first: bool }
+
+impl<A: Iterator, B: Iterator<Item = A.Item>> Iterator for Chain<A, B> {
+    type Item = A.Item;
+    fn next(var self) -> Option<A.Item> {
+        if self.first {
+            match self.a.next() {
+                Some(x) => {
+                    return Some(x);
+                }
+                None => {
+                    self.first = false;
+                }
+            }
+        }
+        self.b.next()
+    }
+}
+
+/// The first `n` items of `iter` (none if `n <= 0`): `it.take(n)`.
+pub struct Take<I> { iter: I, n: i64 }
+
+impl<I: Iterator> Iterator for Take<I> {
+    type Item = I.Item;
+    fn next(var self) -> Option<I.Item> {
+        if self.n <= 0 {
+            return None;
+        }
+        self.n -= 1;
+        self.iter.next()
+    }
+}
+
+/// The items of `iter` after the first `n` (all if `n <= 0`): `it.skip(n)`.
+pub struct Skip<I> { iter: I, n: i64 }
+
+impl<I: Iterator> Iterator for Skip<I> {
+    type Item = I.Item;
+    fn next(var self) -> Option<I.Item> {
+        if self.n > 0 {
+            let n = self.n;
+            self.n = 0;
+            return self.iter.nth(n);
+        }
+        self.iter.next()
+    }
+}
+
+/// The first item of `iter`, then every `step`-th: `it.step_by(step)`.
+pub struct StepBy<I> { iter: I, step: i64, first: bool }
+
+impl<I: Iterator> Iterator for StepBy<I> {
+    type Item = I.Item;
+    fn next(var self) -> Option<I.Item> {
+        if self.first {
+            self.first = false;
+            return self.iter.next();
+        }
+        self.iter.nth(self.step - 1)
+    }
+}
+
+/// `iter`'s items, with a look at the next one before taking it:
+/// `it.peekable()`. Its second parameter is the item's type (a struct's
+/// field can't name `I.Item`).
+pub struct Peekable<I, T> { iter: I, peeked: Option<Option<T>> }
+
+impl<I, T> Iterator for Peekable<I, T>
+where
+    I: Iterator<Item = T>,
+{
+    type Item = T;
+    fn next(var self) -> Option<T> {
+        match take(&self.peeked) {
+            Some(v) => v,
+            None => self.iter.next(),
+        }
+    }
+}
+
+impl<I, T> Peekable<I, T>
+where
+    I: Iterator<Item = T>,
+{
+    /// The next item, without taking it: a view of it, kept in `self`
+    /// until `next` gives it (`None` at the end).
+    pub fn peek(var self) -> Option<*const T> {
+        if self.peeked.is_none() {
+            self.peeked = Some(self.iter.next());
+        }
+        match self.peeked {
+            Some(Some(v)) => Some(v),
+            _ => None,
+        }
+    }
+}
+
+/// The elements of a `[dyn]T`, moved out in order: `v.into_iter()`. What
+/// it hasn't given is dropped with it.
+pub struct IntoIter<T> { v: [dyn]T, i: i64 }
+
+impl<T> Iterator for IntoIter<T> {
+    type Item = T;
+    fn next(var self) -> Option<T> {
+        if self.i >= self.v.len {
+            return None;
+        }
+        let x = take(&self.v[self.i]);
+        self.i += 1;
+        Some(x)
+    }
+}
+
+/// The elements of a `box []T`, moved out in order: `b.into_iter()`.
+/// What it hasn't given is dropped with it.
+pub struct BoxIter<T> { b: box []T, i: i64 }
+
+impl<T> Iterator for BoxIter<T> {
+    type Item = T;
+    fn next(var self) -> Option<T> {
+        if self.i >= self.b.len {
+            return None;
+        }
+        let x = take(&self.b[self.i]);
+        self.i += 1;
+        Some(x)
+    }
+}
+
+/// Adding up an iterator's items: `it.sum()` calls it. klc gives its
+/// number types theirs (from 0, with the type's `+`); a type of yours
+/// implements it to be summed (`impl iter.Sum for Money`).
+pub trait Sum<A = Self> {
+    fn sum<I: Iterator<Item = A>>(it: I) -> Self;
+}
+
+/// Multiplying an iterator's items: `it.product()` calls it. klc gives its
+/// number types theirs (from 1, with the type's `*`).
+pub trait Product<A = Self> {
+    fn product<I: Iterator<Item = A>>(it: I) -> Self;
+}
+
+// klc's `Sum` and `Product` of its number types (plan §28.7.1) call these,
+// with 0 or 1 of the type.
+fn sum_of<S: ops.Add<Output = S> + Copy, I: Iterator<Item = S>>(it: I, zero: S) -> S {
+    var s = zero;
+    for x in it {
+        s = s + x;
+    }
+    s
+}
+
+fn product_of<S: ops.Mul<Output = S> + Copy, I: Iterator<Item = S>>(it: I, one: S) -> S {
+    var p = one;
+    for x in it {
+        p = p * x;
+    }
+    p
+}

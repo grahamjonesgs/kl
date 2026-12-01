@@ -65,6 +65,15 @@ pub struct Program {
     /// or a projection edge in it); mono.rs's budget counts the instances
     /// recursion through such a cycle makes.
     pub may_grow: Vec<Option<usize>>,
+    /// The methods' own `where` bounds on shared projections (milestone
+    /// I-b): (parameter, "`Tr.twice`'s `where Self.A: Copy`"), for the
+    /// messages (`types::own_where_note`).
+    pub own_wheres: Vec<(Type, String)>,
+    /// Where a type parameter's projections stopped: (root parameter, the
+    /// note, the help) for the error at a use past them (milestone I-b).
+    pub proj_stops: Vec<(crate::types::ParamId, String, String)>,
+    /// Per function (its span), where the check first lost a type.
+    pub lost_at: Vec<(Span, Span)>,
 }
 
 /// A `test fn` (milestone P).
@@ -1053,4 +1062,69 @@ impl Pat {
 /// The greatest common divisor.
 pub fn gcd(a: u64, b: u64) -> u64 {
     if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// Substitute the type parameters `map` (parameters for parameters) in
+/// every type of function `f`: its locals, its result, each expression's
+/// and block's type, calls' type arguments, variants' enums (milestone
+/// I-b: a method's own copies of the projections its `where` bounds,
+/// names.rs `local_param_copies`).
+pub fn retype(f: &mut Func, map: &[(crate::types::ParamId, Type)], d: &Defs) {
+    use crate::types::subst;
+    if map.is_empty() {
+        return;
+    }
+    for l in &mut f.locals {
+        l.ty = subst(&l.ty, map, *d);
+    }
+    f.ret = subst(&f.ret, map, *d);
+    f.body.ty = subst(&f.body.ty, map, *d);
+    crate::mono::walk_block_mut(&mut f.body, &mut |e| {
+        e.ty = subst(&e.ty, map, *d);
+        match &mut e.kind {
+            ExprKind::If(_, b, _) | ExprKind::While(_, b) | ExprKind::Loop(b) | ExprKind::Block(b) | ExprKind::ForRange(_, _, _, _, b) | ExprKind::ForEach(_, _, b) => b.ty = subst(&b.ty, map, *d),
+            ExprKind::Call(_, ts, _) | ExprKind::FuncRef(_, ts) | ExprKind::AssocConst(_, ts, _) => {
+                for t in ts.iter_mut() {
+                    *t = subst(t, map, *d);
+                }
+            }
+            ExprKind::LayoutOf(_, t, _) => *t = subst(t, map, *d),
+            ExprKind::Variant(eid, _, _) => {
+                if let Some(id) = subst(&d.enums[*eid].ty(*eid), map, *d).enum_id() {
+                    *eid = id;
+                }
+            }
+            ExprKind::RegWait(w) => {
+                if let Some((_, _, b)) = &mut w.within {
+                    b.ty = subst(&b.ty, map, *d);
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+/// How many of function `f`'s locals and expressions have a type holding
+/// `Type::Error` (milestone I-b: `retype` must make none, the
+/// verification's MAJOR 2).
+pub fn error_types(f: &Func) -> usize {
+    let mut n = f.locals.iter().filter(|l| l.ty.contains_error()).count();
+    crate::own::walk_block(&f.body, &mut |e| n += usize::from(e.ty.contains_error()), &mut |_| {});
+    n
+}
+
+/// The first expression of function `f` whose type holds `Type::Error`
+/// (its span), if any: with no error reported, a type klc couldn't work
+/// out (the second verification's MAJOR 3 and 4).
+pub fn first_error_type(f: &Func) -> Option<Span> {
+    // The innermost such expression under the first: where the type is
+    // first lost (the third verification's NIT 1).
+    let mut all: Vec<Span> = Vec::new();
+    crate::own::walk_block(&f.body, &mut |e| {
+        if e.ty.contains_error() {
+            all.push(e.span);
+        }
+    }, &mut |_| {});
+    let at = all.first().map(|first| *all.iter().filter(|s| s.lo >= first.lo && s.hi <= first.hi).min_by_key(|s| s.hi - s.lo).unwrap_or(first));
+    at.or_else(|| f.locals.iter().find(|l| l.ty.contains_error()).map(|l| l.span))
 }

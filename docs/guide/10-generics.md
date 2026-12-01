@@ -210,7 +210,14 @@ fn main() {
 A `where` goes on a function, a method or an `impl`, and each bound is
 `TYPE: BOUNDS` with the type either a parameter or another type that holds
 one (`where i32: ops.Mul<T>`, chapter 12); chapter 11 adds the bounds on an
-associated type of a parameter (`where I.Item: Ord`). There is none on a
+associated type of a parameter (`where I.Item: Ord`), and chapter 12 the
+iterators that generic code takes most often (`fn total<I: Iterator<Item =
+i64>>(it: I)`, `largest<I>(it: I) -> Option<I.Item>`). A method's `where` on
+such an associated type of its `impl`'s parameter is the method's alone;
+on the `impl`'s parameter itself (`where T: Ord` in `impl<T> W<T>`) it is
+the whole `impl`'s, so every method of a `W<f64>` would need `f64: Ord`
+(Rust's is the method's alone): put such methods in an `impl` of their own,
+`impl<T: Ord> W<T> { ... }`, beside `impl<T> W<T> { ... }`. There is none on a
 struct or an enum: their parameters take no bounds, the function or `impl`
 that needs one says so.
 
@@ -489,7 +496,7 @@ is checked as an operation is), and one never run costs nothing.
 ## Not yet
 
 - Traits of your own and bounds naming them are chapter 11's (generic
-  traits, chapter 12's operators and conversions too). The eight
+  traits, chapter 12's operators, conversions and iterators too). The eight
   bounds' names stay the prelude's: no type or trait of yours may be called
   `Copy` or `Ord` ("is the name of a bound").
 - Default type arguments (on a trait they are there, chapter 11), const

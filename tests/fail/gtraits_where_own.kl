@@ -1,0 +1,57 @@
+// Milestone I-b (IB13, the verification's MAJOR 1): a method's `where` on
+// a projection of its trait's `Self` or its `impl`'s parameter binds that
+// method only, as in Rust. I-a let every method of the trait or `impl`
+// rely on it; such programs are refused now (an I-a-syntax change, plan
+// §28.21), with a note saying where to put the bound.
+
+trait Tr {
+    type A;
+    fn get(self: Self) -> Self.A;
+    fn twice(self: Self) -> (Self.A, Self.A)
+    where
+        Self.A: Copy,
+    {
+        let a = self.get();
+        (a, a)
+    }
+    fn sib(self: Self) -> (Self.A, Self.A) {
+        self.twice()
+    }
+    fn big(self: Self, o: Self.A) -> bool
+    where
+        Self.A: Ord,
+    {
+        true
+    }
+    fn lt(self: Self, o: Self.A) -> bool {
+        self.get() < o
+    }
+}
+
+trait Src {
+    type A;
+    fn get(self: Self) -> Self.A;
+}
+
+struct W<I> { i: I }
+
+impl<I: Src> W<I> {
+    fn pair(self: Self) -> (I.A, I.A)
+    where
+        I.A: Copy,
+    {
+        let x = self.i.get();
+        (x, x)
+    }
+    fn sib(self: Self) -> (I.A, I.A) {
+        self.pair()
+    }
+}
+
+fn main() {}
+
+// error: `Self.A` isn't `Copy`, which `Tr.twice` needs (its `where`)
+// error: `Tr.twice`'s `where Self.A: Copy` and `Tr.big`'s `where Self.A: Ord` are those methods' own, as in Rust (Kl before I-b let every method rely on them): write the `where` on this method too, or, for every method of the trait, bound the associated type where the trait declares it (`type A: ...;`)
+// error: `<` on two values of type `Self.A` needs `Self.A: PartialOrd`
+// error: `I.A` isn't `Copy`, which `W.pair` needs (its `where`)
+// error: for every method of the `impl`, put it on the `impl` (`impl<...> ... where I.A: ...`)

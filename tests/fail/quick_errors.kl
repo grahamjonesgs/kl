@@ -32,7 +32,7 @@ fn main() {
 // error: quick_errors.kl:10:13: error: `Color.from_int` takes 1 argument (an integer) but 0 were given
 // error: quick_errors.kl:11:28: error: `Color.from_int` takes an integer, not a str
 // error: quick_errors.kl:12:13: error: cannot cast bool to Color (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
-// error: quick_errors.kl:13:21: error: `.rev()` makes no value: Kl has no iterator values, so a range takes it only as a `for` loop's sequence
+// error: quick_errors.kl:13:21: error: `.rev()` makes no value: Kl's iterators only go forwards (there is no `DoubleEndedIterator`), so a range takes it only as a `for` loop's sequence
 // error: quick_errors.kl:14:30: error: a step must be an integer, found bool
 // error: quick_errors.kl:15:14: error: `rev` takes no arguments, but 1 was given
 // error: quick_errors.kl:17:18: error: `continue 'blk` names a labelled block, not a loop

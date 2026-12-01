@@ -1,0 +1,199 @@
+// Milestone I-b (the second verification's MAJOR 1 and 2): a method's own
+// `where` (or an inherent `impl`'s) may name a projection an earlier
+// predicate of it gives (`where I.A: It, I.A.Item: Copy`); and an `impl`'s
+// method may ask what its trait method's `where` implies through an
+// `impl` (`Self.A: Weigh` gives `Bx<A>: Weigh`). I-a ran the programs
+// in its syntax with this output; the output is Rust's for the same
+// program.
+
+trait It {
+    type Item;
+    fn nx(var self) -> Option<Self.Item>;
+}
+
+struct C { n: i64 }
+
+impl It for C {
+    type Item = i64;
+    fn nx(var self) -> Option<i64> {
+        self.n += 1;
+        if self.n > 3 { None } else { Some(self.n) }
+    }
+}
+
+trait Tr {
+    type A;
+    fn get(self: Self) -> Self.A;
+    fn twice(self: Self) -> i64
+    where
+        Self.A: It,
+        Self.A.Item: Copy,
+    {
+        var it = self.get();
+        match it.nx() {
+            Some(v) => {
+                let w = v;
+                let z = v;
+                2
+            }
+            None => 0,
+        }
+    }
+}
+
+struct S {}
+
+impl Tr for S {
+    type A = C;
+    fn get(self: Self) -> C {
+        C { n: 0 }
+    }
+}
+
+trait Src {
+    type A;
+    fn get(self: Self) -> Self.A;
+}
+
+struct T {}
+
+impl Src for T {
+    type A = C;
+    fn get(self: Self) -> C {
+        C { n: 1 }
+    }
+}
+
+struct W<I> { i: I }
+
+impl<I: Src> W<I> {
+    fn pair(self: Self) -> Option<(I.A.Item, I.A.Item)>
+    where
+        I.A: It,
+        I.A.Item: Copy,
+    {
+        var it = self.i.get();
+        match it.nx() {
+            Some(v) => Some((v, v)),
+            None => None,
+        }
+    }
+}
+
+struct V<I> { i: I }
+
+impl<I: Src> V<I>
+where
+    I.A: It,
+    I.A.Item: Copy,
+{
+    fn one(self: Self) -> i64 {
+        1
+    }
+}
+
+struct Flat<I> { i: I }
+
+impl<I: Iterator> Flat<I> {
+    fn firsts(self: Self) -> i64
+    where
+        I.Item: Iterator,
+        I.Item.Item: Copy,
+    {
+        var outer = self.i;
+        var n = 0;
+        while let Some(inner) = outer.next() {
+            var inner = inner;
+            if let Some(x) = inner.next() {
+                let y = x;
+                let z = x;
+                n += 1;
+            }
+        }
+        n
+    }
+}
+
+struct Flat2<I> { i: I }
+
+impl<I: Iterator> Flat2<I>
+where
+    I.Item: Iterator,
+    I.Item.Item: Copy,
+{
+    fn firsts(self: Self) -> i64 {
+        var outer = self.i;
+        var n = 0;
+        while let Some(inner) = outer.next() {
+            var inner = inner;
+            if let Some(x) = inner.next() {
+                n += 1;
+            }
+        }
+        n
+    }
+}
+
+struct Rows { k: i64 }
+
+impl Iterator for Rows {
+    type Item = Range<i64>;
+    fn next(var self) -> Option<Range<i64>> {
+        self.k += 1;
+        if self.k > 3 { None } else { Some(0..self.k) }
+    }
+}
+
+trait Weigh {
+    fn weight(self: Self) -> i64;
+}
+
+impl Weigh for i64 {
+    fn weight(self: Self) -> i64 {
+        self
+    }
+}
+
+struct Bx<Q> { x: Q }
+
+impl<Q: Weigh> Weigh for Bx<Q> {
+    fn weight(self: Self) -> i64 {
+        self.x.weight() * 2
+    }
+}
+
+trait Go {
+    type A;
+    fn go(self: Self) -> i64
+    where
+        Self.A: Weigh;
+}
+
+struct G<I> { i: I }
+
+struct U {}
+
+impl Src for U {
+    type A = i64;
+    fn get(self: Self) -> i64 {
+        21
+    }
+}
+
+impl<I: Src> Go for G<I> {
+    type A = I.A;
+    fn go(self: Self) -> i64
+    where
+        Bx<I.A>: Weigh,
+    {
+        Bx { x: self.i.get() }.weight()
+    }
+}
+
+fn main() {
+    print(S {}.twice(), " ", W { i: T {} }.pair(), " ", V { i: T {} }.one(), "\n");
+    print(Flat { i: Rows { k: 0 } }.firsts(), " ", Flat2 { i: Rows { k: 0 } }.firsts(), " ", G { i: U {} }.go(), "\n");
+}
+
+// out: 2 Some((2, 2)) 1
+// out: 3 3 42

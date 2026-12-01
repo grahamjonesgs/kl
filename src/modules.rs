@@ -253,7 +253,9 @@ pub fn load(files: &Files, src: &mut Source, diags: &mut Diags) -> ast::Module {
     let u = ast::Use { name: ast::Ident { name: PRELUDE.into(), span: Span::default() }, names: Vec::new(), listed: false, span: Span::default() };
     l.find(0, &u);
     // Milestone I: lib/ops.kl and lib/num.kl too, whose traits and types the
-    // operators and conversions reach by identity (`$ops`, `$num`).
+    // operators and conversions reach by identity (`$ops`, `$num`); and
+    // lib/iter.kl (I-b), which the prelude's `Iterator` uses (`$iter`,
+    // loaded with the prelude).
     // (`KLC_NO_I_LIBS=1`, hidden, leaves them out: the board's measure of
     // what they cost, plan §28.8.)
     if std::env::var_os("KLC_NO_I_LIBS").is_none() {
@@ -272,7 +274,7 @@ pub const PRELUDE: &str = "$prelude";
 /// The libraries that yield to a program's own module of their name:
 /// those added from milestone W on (WD24), and `atomic` (milestone Q2's,
 /// Graham's reversal of its n6 in milestone X).
-const YIELDING: &[&str] = &["cmp", "atomic", "ops", "num", "fixed"];
+const YIELDING: &[&str] = &["cmp", "atomic", "ops", "num", "fixed", "iter"];
 pub const CMP: &str = "$cmp";
 
 /// The libraries klc loads under an internal identity (`$cmp`, and
@@ -283,6 +285,7 @@ pub fn internal_lib(name: &str) -> Option<(&'static str, String)> {
         "cmp" => Some(("cmp", crate::driver::CMP_KL.to_string())),
         "ops" => Some(("ops", crate::driver::OPS_KL.to_string())),
         "num" => Some(("num", crate::driver::NUM_KL.to_string())),
+        "iter" => Some(("iter", crate::driver::ITER_KL.to_string())),
         _ => None,
     }
 }
@@ -292,18 +295,18 @@ pub fn internal_lib(name: &str) -> Option<(&'static str, String)> {
 /// one loaded, or a file `name.kl` beside `m`'s that `use name;` would
 /// load?
 pub fn local_shadow(mods: &Modules, m: usize, name: &str) -> bool {
-    if !matches!(name, "ops" | "num") {
+    if !matches!(name, "ops" | "num" | "iter") {
         return false;
     }
     mods.list.iter().skip(1).any(|x| x.name == name && !x.builtin)
         || mods.list.get(m).and_then(|x| x.disk.as_ref()).and_then(|d| d.parent()).is_some_and(|dir| dir.join(format!("{name}.kl")).is_file())
 }
 
-/// Is `name` one of milestone I's libraries (`ops`, `num`, `fixed`) in a
+/// Is `name` one of milestone I's libraries (`ops`, `num`, `fixed`, `iter`) in a
 /// `KLC_NO_I_LIBS=1` build, which leaves them out (the board's measure of
 /// their cost: main's front end)?
 fn i_lib_off(name: &str) -> bool {
-    matches!(name, "ops" | "num" | "fixed") && std::env::var_os("KLC_NO_I_LIBS").is_some()
+    matches!(name, "ops" | "num" | "fixed" | "iter") && std::env::var_os("KLC_NO_I_LIBS").is_some()
 }
 
 /// Is module `name` one of the prelude's (milestone W)?
@@ -317,7 +320,7 @@ pub fn shown_key(k: &str) -> std::borrow::Cow<'_, str> {
     if !k.contains('$') {
         return std::borrow::Cow::Borrowed(k);
     }
-    std::borrow::Cow::Owned(k.replace("$prelude.", "").replace("$cmp.", "cmp.").replace("$ops.", "ops.").replace("$num.", "num."))
+    std::borrow::Cow::Owned(k.replace("$prelude.", "").replace("$cmp.", "cmp.").replace("$ops.", "ops.").replace("$num.", "num.").replace("$iter.", "iter."))
 }
 
 impl Loader<'_> {

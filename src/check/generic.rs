@@ -500,13 +500,21 @@ impl FnChecker<'_> {
     pub(super) fn settle(&mut self, gens: &[ParamId], map: TArgs, what: &str, span: Span) -> Option<Vec<Type>> {
         let missing: Vec<&str> = gens.iter().zip(&map).filter(|(_, a)| a.is_none()).map(|(p, _)| self.g.params[*p].name.as_str()).collect();
         if !missing.is_empty() {
-            let all: Vec<&str> = gens.iter().map(|p| self.g.params[*p].name.as_str()).collect();
+            // (A trait method's own parameters only: its receiver gives the
+            // others, milestone I-b.)
+            let own = self.method_own.unwrap_or(0).min(gens.len());
+            let all: Vec<&str> = gens[own..].iter().map(|p| self.g.params[*p].name.as_str()).collect();
             let ts = vec!["TYPE"; all.len()].join(", ");
             let list = missing.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+            let help = if self.trait_fn_as_value {
+                "give the value a function type that says them (`let f: fn(...) -> ... = ...`); if it can't, as for a type only a bound's binding names, call the method in a function of your own and take that function as the value".to_string()
+            } else {
+                format!("give them: `.<{ts}>` after the name ({what} takes `<{}>`), or give the result a type (`let x: ... = ...`)", all.join(", "))
+            };
             self.diags.push(
                 Diag::error(span, format!("can't infer {list} for {what}: nothing here says which type {} for", if missing.len() == 1 { "it stands" } else { "they stand" }))
                     .note(None, "type arguments are inferred from the arguments, then from the type the context expects")
-                    .help(format!("give them: `.<{ts}>` after the name ({what} takes `<{}>`), or give the result a type (`let x: ... = ...`)", all.join(", "))),
+                    .help(help),
             );
             return None;
         }
@@ -525,7 +533,7 @@ impl FnChecker<'_> {
     /// parameters (its `impl`'s too) declare? Reported at `span` if not.
     pub(super) fn check_bounds(&mut self, fid: usize, targs: &[Type], span: Span) -> bool {
         let gens = self.g.funcs[fid].generics.clone();
-        let name = crate::names::shown(&self.g.funcs[fid].key);
+        let name = crate::names::shown_msg(&self.g.funcs[fid].key);
         let mut ok = true;
         // (Bounds with arguments may name the other parameters: milestone I.)
         let map: Vec<(ParamId, Type)> = gens.iter().copied().zip(targs.iter().cloned()).collect();
@@ -539,7 +547,11 @@ impl FnChecker<'_> {
             let qs: Vec<ParamId> = {
                 let mut ix = self.g.proj_roots.borrow_mut();
                 for q in ix.0..self.g.params.len() {
-                    if let ParamOf::Projection(root) = self.g.params[q].of {
+                    // (Not a method's own copies: they are its body's
+                    // alone, the third verification's MAJOR 1.)
+                    if let ParamOf::Projection(root) = self.g.params[q].of
+                        && self.g.params[q].copy_of.is_none()
+                    {
                         ix.1.entry(root).or_default().push(q);
                     }
                 }
@@ -562,6 +574,11 @@ impl FnChecker<'_> {
                         let it = self.g.inst_text(&inst, &qt);
                         let qn = self.g.params[q].name.clone();
                         let mut d = Diag::error(span, format!("`{qn}` is `{shown}` here, which isn't `{it}`, which `{name}` needs (its `where`)"));
+                        if let Type::Param(qq) = qt
+                            && let Some(note) = self.own_where_note(qq)
+                        {
+                            d = d.note(None, note);
+                        }
                         let text = self.why_inst_text(&w, &qt, &inst);
                         if !text.is_empty() {
                             d = d.note(None, text);
@@ -582,6 +599,11 @@ impl FnChecker<'_> {
                     let shown = self.show(&ty).to_string();
                     let it = self.g.inst_text(&inst, &ty);
                     let mut d = Diag::error(span, format!("`{shown}` isn't `{it}`, which `{name}` needs (its `where`)"));
+                    if let Type::Param(qq) = ty
+                        && let Some(note) = self.own_where_note(qq)
+                    {
+                        d = d.note(None, note);
+                    }
                     let text = self.why_inst_text(&w, &ty, &inst);
                     if !text.is_empty() {
                         d = d.note(None, text);
@@ -665,6 +687,13 @@ impl FnChecker<'_> {
                 }
             }
             d = d.note(Some(self.g.params[p].decl), "the bound is here");
+            // (Where the prelude's `Iterator` is hidden, milestone I-b.)
+            if let Some(n) = self.hidden_prelude_note(inst.trait_, span) {
+                d = d.note(None, n);
+            }
+            if let Some(n) = self.own_where_note_ty(t) {
+                d = d.note(None, n);
+            }
             d = match &w {
                 Why::Bound(q, qb) => {
                     let (help, fix) = self.bound_fix(*q, *qb);
@@ -718,6 +747,12 @@ impl FnChecker<'_> {
                 _ => Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs of `{pn}`", self.g.trait_name(b))),
             };
             d = d.note(Some(self.g.params[p].decl), "the bound is here");
+            if let Some(n) = self.hidden_prelude_note(b, span) {
+                d = d.note(None, n);
+            }
+            if let Some(n) = self.own_where_note_ty(t) {
+                d = d.note(None, n);
+            }
             d = match &w {
                 Why::Bound(q, qb) => {
                     let (help, fix) = self.bound_fix(*q, *qb);
@@ -817,7 +852,7 @@ impl FnChecker<'_> {
             })
             .collect();
         let head = match pd.of {
-            ParamOf::Func(f) => format!("fn {}<{}>", crate::names::shown(&self.g.funcs[f].key).rsplit('.').next().unwrap_or(""), list.join(", ")),
+            ParamOf::Func(f) => format!("fn {}<{}>", crate::names::shown_msg(&self.g.funcs[f].key).rsplit('.').next().unwrap_or(""), list.join(", ")),
             ParamOf::Impl(sp) => {
                 let ty = self.g.text_of(sp).unwrap_or_default();
                 let names: Vec<&str> = self.g.params.iter().filter(|q| q.of == pd.of).map(|q| q.name.as_str()).collect();
@@ -862,13 +897,13 @@ impl FnChecker<'_> {
         let pd = &self.g.params[p];
         let n = pd.name.clone();
         let has = if pd.written.is_empty() { "with no bounds".to_string() } else { format!("with the bounds `{}`", self.written_text(p).join(" + ")) };
-        self.diags.push(
-            Diag::error(span, format!("{what} needs `{n}: {needed}`"))
-                .note(Some(pd.span), format!("`{n}` is declared here, {has}"))
-                .note(None, format!("a generic function may do with {} only what its bounds allow, so that every type its callers give works", crate::names::a_code(&n)))
-                .help(help.clone())
-                .fix(help, fix),
-        );
+        let mut d = Diag::error(span, format!("{what} needs `{n}: {needed}`"))
+            .note(Some(pd.span), format!("`{n}` is declared here, {has}"))
+            .note(None, format!("a generic function may do with {} only what its bounds allow, so that every type its callers give works", crate::names::a_code(&n)));
+        if let Some(note) = self.own_where_note(p) {
+            d = d.note(None, note);
+        }
+        self.diags.push(d.help(help.clone()).fix(help, fix));
     }
 }
 
@@ -879,7 +914,7 @@ impl FnChecker<'_> {
     pub(super) fn generic_fn_call(&mut self, id: usize, explicit: Option<Vec<Type>>, args: &[ast::Expr], expected: Option<&Type>, name_span: Span, span: Span) -> hir::Expr {
         let sig = &self.g.funcs[id];
         let (params, ret, names, n, decl, unsafe_) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len(), sig.span, sig.unsafe_);
-        let shown = crate::names::shown(&sig.key);
+        let shown = crate::names::shown_msg(&sig.key);
         if unsafe_ {
             self.extern_needs_unsafe(&shown, name_span, decl, false, span);
         }
@@ -902,7 +937,7 @@ impl FnChecker<'_> {
         let sig = &self.g.funcs[id];
         let gens = sig.generics.clone();
         let fty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
-        let what = format!("`{}`", crate::names::shown(&sig.key));
+        let what = format!("`{}`", crate::names::shown_msg(&sig.key));
         let mut map: TArgs = explicit.map_or_else(|| vec![None; gens.len()], |ts| ts.into_iter().map(Some).collect());
         if let Some(e) = expected {
             self.unify(&fty, e, &gens, &mut map);
@@ -935,7 +970,7 @@ impl FnChecker<'_> {
             }
         }
         let gens = self.g.funcs[id].generics.clone();
-        let what = crate::names::shown(&self.g.funcs[id].key);
+        let what = crate::names::shown_msg(&self.g.funcs[id].key);
         let d = self.g.defs();
         for (q, a) in gens.iter().zip(targs) {
             let mut ps = Vec::new();
@@ -975,7 +1010,7 @@ impl FnChecker<'_> {
         let sig = &self.g.funcs[id];
         let gens = sig.generics.clone();
         let fty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
-        let what = format!("`{}`", crate::names::shown(&sig.key));
+        let what = format!("`{}`", crate::names::shown_msg(&sig.key));
         let mut map = known;
         if let Some(e) = expected {
             self.unify(&fty, e, &gens, &mut map);
@@ -1008,7 +1043,7 @@ impl FnChecker<'_> {
                 };
                 crate::ide::use_(inner.span, crate::ide::Def::Func(id));
                 let gens = self.g.funcs[id].generics.clone();
-                let what = format!("`{}`", crate::names::shown(&self.g.funcs[id].key));
+                let what = format!("`{}`", crate::names::shown_msg(&self.g.funcs[id].key));
                 let Some(ts) = self.type_args(tys, &gens, &what, cspan) else { return check_rest(self) };
                 self.generic_fn_call(id, Some(ts), args, expected, inner.span, span)
             }
@@ -1020,10 +1055,20 @@ impl FnChecker<'_> {
                 {
                     let sig = &self.g.funcs[fid];
                     let own = sig.generics[sig.impl_generics..].to_vec();
-                    let what = format!("`{}`", crate::names::shown(&sig.key));
+                    let what = format!("`{}`", crate::names::shown_msg(&sig.key));
                     let Some(ts) = self.type_args(tys, &own, &what, cspan) else { return check_rest(self) };
                     return self.method_call(b, base.span, fid, name, args, Some(ts), expected, span);
                 }
+                // A trait's method with parameters of its own (`it.sum.<u64>()`,
+                // milestone I-b).
+                let ts: Vec<Type> = tys.iter().map(|x| self.resolve_type(x)).collect();
+                if ts.iter().any(Type::contains_error) {
+                    return check_rest(self);
+                }
+                let b = match self.trait_method_call(b, base.span, name, args, Some(ts), expected, span) {
+                    Ok(x) => return x,
+                    Err(b) => b,
+                };
                 self.diags.push(Diag::error(cspan, format!("`{}` isn't a method of {}, so it takes no type arguments", name.name, self.show(&b.ty))));
                 check_rest(self)
             }
@@ -1044,7 +1089,7 @@ impl FnChecker<'_> {
         {
             crate::ide::use_(inner.span, crate::ide::Def::Func(id));
             let gens = self.g.funcs[id].generics.clone();
-            let what = format!("`{}`", crate::names::shown(&self.g.funcs[id].key));
+            let what = format!("`{}`", crate::names::shown_msg(&self.g.funcs[id].key));
             let Some(ts) = self.type_args(tys, &gens, &what, span) else { return err_expr(span) };
             if self.g.funcs[id].is_extern() || self.g.funcs[id].unsafe_ {
                 // As a non-generic one: called, not a value (reported there).
@@ -1056,7 +1101,17 @@ impl FnChecker<'_> {
         if self.lookup_type_name(inner).is_some() {
             self.diags.push(Diag::error(span, "this is a type with its type arguments, not a value").help("name one of its functions or variants: `Stack.<i64>.new()`, `Tree.<i64>.Leaf`"));
         } else {
-            self.diags.push(Diag::error(span, "type arguments `.<...>` follow a generic function, a generic type or a method"));
+            // (A trait's method as a value takes none: its type arguments
+            // come from the function type expected, the verification's NIT
+            // 1.)
+            let trait_method = matches!(&inner.kind, A::Field(b, _) if self.trait_name_expr(b).is_some());
+            let mut d = Diag::error(span, "type arguments `.<...>` follow a generic function, a generic type or a method");
+            if trait_method {
+                d = d.note(None, "a trait's method taken as a value takes none: they come from the function type it is given (`let f: fn(Range<i64>) -> i64 = ...`)");
+                self.diags.push(d);
+                return err_expr(span);
+            }
+            self.diags.push(d);
             self.expr(inner, None);
         }
         err_expr(span)
@@ -1289,5 +1344,19 @@ impl FnChecker<'_> {
             .collect();
         let head = format!("impl<{}> {} for {}", ps.join(", "), self.g.trait_name(im.trait_), self.show(&im.ty));
         format!("its `{head}` needs `{arg}: {}`", self.g.trait_name(qb))
+    }
+}
+
+impl FnChecker<'_> {
+    /// `types::own_where_note` for projection `p` (the verification's
+    /// MAJOR 1).
+    pub(super) fn own_where_note(&self, p: ParamId) -> Option<String> {
+        self.own_where_note_ty(&Type::Param(p))
+    }
+
+    /// The same for any type (`Bx<I.A>`: the second verification's MINOR
+    /// 1), from the list check.rs made once (NIT 1).
+    pub(super) fn own_where_note_ty(&self, t: &Type) -> Option<String> {
+        crate::types::own_where_note(t, &self.g.defs(), &self.g.own_list)
     }
 }

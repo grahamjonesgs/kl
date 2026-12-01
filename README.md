@@ -2267,11 +2267,12 @@ fn main() {
   `contains(x)`, `is_empty()`, `len()` (a u64 for every T; 2^64 values
   panic). `for` over a range value, with `.rev()` and `.step_by(k)` chains,
   is the loop over the same literal range (check/range_values.rs).
-- **No iterator values**: `.rev()` and `.step_by(k)` stay `for`'s (`let s
-  = r.rev();` is an error naming the form that works), and no other
-  adapters (closures or iterator values; `sum`, `count`, `min`, `max`,
-  `nth` left out: each is `len()`, an end, or a loop). No `a..`, `..b` or
-  `..` values. Not across C.
+- **No iterator values** (until I-b, which made ranges iterators:
+  `Iterator`'s methods work on them, milestone I below): `.rev()` and
+  `.step_by(k)` stay `for`'s (`let s = r.rev();` is an error naming the
+  form that works), and no other adapters (closures or iterator values;
+  `sum`, `count`, `min`, `max`, `nth` left out: each is `len()`, an end,
+  or a loop). No `a..`, `..b` or `..` values. Not across C.
 - Programs without range values keep their IR. Tests: tests/run/
   range_values, range_len_panic; tests/fail/range_value_errors,
   range_value_syntax, range_value_open, range_value_chain,
@@ -2835,12 +2836,12 @@ fn main() {
 
 ### Generic traits (I)
 
-Milestone I-a (the plan's §28; the guide's chapters 10, 11 and 12): traits
-with type parameters, associated types and constants, `where`, and the
-library they make possible: operators on your own types, conversions, and
-`Fixed`. No program that compiled before changes meaning, or its IR
-(tests/ir.sums). Iteration (`Iterator`, `for` over a type of yours) is the
-next part, I-b, and isn't built.
+Milestone I (the plan's §28; the guide's chapters 6, 10, 11 and 12):
+traits with type parameters, associated types and constants, `where`, and
+the library they make possible: operators on your own types, conversions,
+`Fixed` (I-a), and iteration, `Iterator` with `for` over a type of yours and
+adapters (I-b). No program that compiled before changes meaning, or its IR
+(tests/ir.sums).
 
 ```
 use fixed;
@@ -2899,6 +2900,18 @@ fn main() {
 - **`Fixed`** (lib/fixed.kl): a Q16.16 number with integer instructions
   only, printed as the shortest decimal that reads back (a tie to even);
   examples/fixed_vs_f64.kl renders one Mandelbrot picture with both.
+- **Iteration** (I-b; the prelude's `Iterator`, lib/iter.kl): `impl
+  Iterator for Fib { type Item = u64; fn next(var self) -> Option<u64> {
+  ... } }`; `for x in it` moves an iterator in, `for x in &it` advances one
+  in place, `for x in b` takes a box of one, each item the body's (dropped
+  at the pass's end unless moved, the rest with the iterator on `break`,
+  `return` and `?`); the consumers `count`, `last`, `nth`, `sum`,
+  `product`, `max`, `min` and the adapters `enumerate`, `zip`, `chain`,
+  `take`, `skip`, `step_by`, `peekable` (none that take a function: no
+  closures); `iter.Sum`/`iter.Product`, klc's for every number type and
+  lib/fixed.kl's for `Fixed`; ranges are iterators (`let t: i64 = (1..=10).sum();`), and
+  `into_iter()` consumes a `[dyn]T` or `box []T`. An iterator is never
+  `Copy`. Handlers check iterator calls per instance.
 - **Monomorphization ends**: polymorphic recursion the check sees is
   refused as before, and growth it doesn't (through a call on a type
   parameter, or associated types) stops at 32 levels of nesting, 128
@@ -2916,7 +2929,12 @@ fn main() {
   a type's page with its associated values, inherent constants with their
   type and the built-in conversions' table; a program's own `ops.kl` named
   in the errors that need klc's.
-- **Tests**: tests/run/gtraits_*.kl, fixed_basic.kl; tests/fail/gtraits_*;
+  I-b (VS Code 0.10.0): hover and go to definition of a `for`'s `in` (the
+  `next` it calls), `Item = ` completion, `step` from a `for` into `next`
+  (`Iterator<Fib>.next`), klc doc's `iter` page.
+- **Tests**: tests/run/gtraits_*.kl (I-b: gtraits_iter, gtraits_iter_sum,
+  gtraits_iter_copy, gtraits_compose_iter, gtraits_iter_shadow, with their
+  Rust twins' output), fixed_basic.kl; tests/fail/gtraits_*; tests/debug/iter;
   the guide's chapters 10 to 12.
 
 ### Not yet

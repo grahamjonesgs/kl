@@ -600,6 +600,53 @@ Recursion makes one call for each level, so its depth is the tree's height
 tree or a long list of that shape, but on bare metal, whose stack is small
 (chapter 18), it is worth knowing.
 
+### Iterators and `for`
+
+A `for` over an iterator (chapter 12) moves the iterator into the loop, and
+each value `next` gives is moved into the loop's variable: the body owns it,
+and it is dropped at the end of each pass unless the body moves it on. When
+the loop ends, by running out, `break`, `return` or `?`, the iterator is
+dropped with whatever it still holds: the values an `into_iter()` hasn't
+given yet, say. A value in hand at a `break` is dropped there, before the
+iterator:
+
+```kl
+struct Noisy { id: i64 }
+
+impl Drop for Noisy {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn main() {
+    var v: [dyn]Noisy = [];
+    append(&v, Noisy { id: 1 }, Noisy { id: 2 }, Noisy { id: 3 });
+    for n in v.into_iter() {
+        print("got ", n.id, "\n");
+        if n.id == 2 {
+            break;
+        }
+    }
+    print("after\n");
+}
+```
+```text output
+got 1
+drop 1
+got 2
+drop 2
+drop 3
+after
+```
+
+An iterator owns no memory for being one, but it **moves** like an owner:
+it is never `Copy`, so `let b = a;` and `for x in a` leave `a` without a
+value, and a function can't take one out of a view (`it.take(3)` on an
+`it: *Fib` is an error: loop over the view, `for x in it`, which advances
+it in place, or call `next`). Dropping one whose fields own nothing does
+nothing.
+
 ## take, swap and clone
 
 An owner can't move out of an element of an array, out of what a view

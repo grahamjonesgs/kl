@@ -1,0 +1,44 @@
+// Milestone I-b (the core review's MAJOR 3): a method of one of I's
+// traits whose implementation is klc's, taken as a function value: a
+// range's `next` (written, and through a generic `I.next`), the
+// operators (`ops.Add.add`, `ops.Neg.neg`, `ops.AddAssign.add_assign`), the
+// conversions (`i64.from`, `u8.try_from`).
+// klc panicked on each; each is a function klc makes, as for the prelude's
+// other traits. The output is Rust's for the same program.
+use num;
+use ops;
+
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 {
+    let step = I.next;
+    var it = it;
+    var s = 0;
+    while let Some(x) = step(&it) {
+        s += x;
+    }
+    s
+}
+
+fn apply(f: fn(i64, i64) -> i64, a: i64, b: i64) -> i64 {
+    f(a, b)
+}
+
+fn main() {
+    print(total(1..4), " ", total((10..20).take(2)), "\n");
+    var r = 3..=5;
+    let next: fn(*RangeInclusive<i64>) -> Option<i64> = Iterator.next;
+    print(next(&r), next(&r), next(&r), next(&r), "\n");
+    let add: fn(i64, i64) -> i64 = ops.Add.add;
+    let neg: fn(i64) -> i64 = ops.Neg.neg;
+    print(add(3, 4), " ", neg(5), " ", apply(ops.Mul.mul, 6, 7), "\n");
+    var k: u16 = 5;
+    let bump: fn(*u16, u16) = ops.AddAssign.add_assign;
+    bump(&k, 10);
+    let wide: fn(u8) -> i64 = i64.from;
+    let narrow: fn(i64) -> Result<u8, num.TryFromIntError> = u8.try_from;
+    print(k, " ", wide(200), " ", narrow(300).is_err(), " ", narrow(7), "\n");
+}
+
+// out: 6 21
+// out: Some(3)Some(4)Some(5)None
+// out: 7 -5 42
+// out: 15 200 true Ok(7)

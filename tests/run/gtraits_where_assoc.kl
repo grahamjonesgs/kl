@@ -1,0 +1,127 @@
+// Milestone I-b (the verification's MAJOR 2): a method's own `where` on a
+// projection of its trait's `Self` or its `impl`'s parameter, with a trait
+// that has associated types (`where Self.A: It`, `where I.Item:
+// Iterator`), gives the projection its associated types: in the signature
+// (`Option<Self.A.Item>`) and in the body. I-a ran the first three (its
+// `where` bound the whole trait), with this output; klc refused or
+// panicked; the output is Rust's for the same program.
+
+trait It {
+    type Item;
+    fn nx(var self) -> Option<Self.Item>;
+}
+
+struct C { n: i64 }
+
+impl It for C {
+    type Item = i64;
+    fn nx(var self) -> Option<i64> {
+        self.n += 1;
+        if self.n > 3 { None } else { Some(self.n) }
+    }
+}
+
+trait Tr {
+    type A;
+    fn get(self: Self) -> Self.A;
+    fn first(self: Self) -> Option<Self.A.Item>
+    where
+        Self.A: It,
+    {
+        var it = self.get();
+        it.nx()
+    }
+    fn cnt(self: Self) -> i64
+    where
+        Self.A: It,
+    {
+        var it = self.get();
+        var n = 0;
+        while let Some(x) = it.nx() {
+            n += 1;
+        }
+        n
+    }
+}
+
+struct S {}
+
+impl Tr for S {
+    type A = C;
+    fn get(self: Self) -> C {
+        C { n: 0 }
+    }
+}
+
+trait Src {
+    type A;
+    fn get(self: Self) -> Self.A;
+}
+
+struct T {}
+
+impl Src for T {
+    type A = C;
+    fn get(self: Self) -> C {
+        C { n: 1 }
+    }
+}
+
+struct W<I> { i: I }
+
+impl<I: Src> W<I> {
+    fn first(self: Self) -> Option<I.A.Item>
+    where
+        I.A: It,
+    {
+        var it = self.i.get();
+        it.nx()
+    }
+}
+
+struct Flat<I> { i: I }
+
+impl<I: Iterator> Flat<I> {
+    fn count_all(self: Self) -> i64
+    where
+        I.Item: Iterator,
+    {
+        var outer = self.i;
+        var n = 0;
+        while let Some(inner) = outer.next() {
+            for x in inner {
+                n += 1;
+            }
+        }
+        n
+    }
+    fn longest(self: Self) -> Option<I.Item.Item>
+    where
+        I.Item: Iterator,
+    {
+        var outer = self.i;
+        var best: Option<I.Item.Item> = None;
+        while let Some(inner) = outer.next() {
+            best = inner.last();
+        }
+        best
+    }
+}
+
+struct Rows { k: i64 }
+
+impl Iterator for Rows {
+    type Item = Range<i64>;
+    fn next(var self) -> Option<Range<i64>> {
+        self.k += 1;
+        if self.k > 3 { None } else { Some(0..self.k) }
+    }
+}
+
+fn main() {
+    print(S {}.first(), " ", S {}.cnt(), " ", W { i: T {} }.first(), "\n");
+    print(Flat { i: Rows { k: 0 } }.count_all(), " ", Flat { i: Rows { k: 0 } }.longest(), "\n");
+}
+
+// out: Some(1) 3 Some(2)
+// out: 6 Some(2)

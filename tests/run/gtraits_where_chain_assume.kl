@@ -1,0 +1,65 @@
+// Milestone I-b (the second verification's MAJOR 1): a method's own
+// `where` on a type holding its `impl`'s parameter (`Bx<I.A>: It`) and then
+// on that type's projection (`<Bx<I.A> as It>.Item: Weigh`), both in force
+// while the `where` is resolved and in the body. (I-a refused it for
+// another reason.) The output is Rust's for the same program.
+
+trait It {
+    type Item;
+    fn nx(var self) -> Option<Self.Item>;
+}
+
+trait Weigh {
+    fn weight(self: Self) -> i64;
+}
+
+impl Weigh for i64 {
+    fn weight(self: Self) -> i64 {
+        self * 2
+    }
+}
+
+struct Bx<Q> { x: Q }
+
+impl<Q: Copy> It for Bx<Q> {
+    type Item = Q;
+    fn nx(var self) -> Option<Q> {
+        Some(self.x)
+    }
+}
+
+trait Src {
+    type A;
+    fn get(self: Self) -> Self.A;
+}
+
+struct T {}
+
+impl Src for T {
+    type A = i64;
+    fn get(self: Self) -> i64 {
+        21
+    }
+}
+
+struct W<I> { i: I }
+
+impl<I: Src> W<I> {
+    fn go(self: Self) -> i64
+    where
+        Bx<I.A>: It,
+        <Bx<I.A> as It>.Item: Weigh,
+    {
+        var b = Bx { x: self.i.get() };
+        match b.nx() {
+            Some(v) => v.weight(),
+            None => 0,
+        }
+    }
+}
+
+fn main() {
+    print(W { i: T {} }.go(), "\n");
+}
+
+// out: 42

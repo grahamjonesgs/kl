@@ -229,6 +229,7 @@ if c { } [else if c { }] [else { }]       ['l:] while c { }      ['l:] loop { }
 ['l:] for i in a..b { }     ['l:] for i in a..=b { }   ['l:] for x in xs { }
 ['l:] for i in (a..b).rev().step_by(k) { }             ['l:] for (a, b) in pairs { }   (any pattern matching every element)
 ['l:] for i in r { }        ['l:] for i in r.rev().step_by(k) { }                  (r a range value)
+['l:] for x in it { }       ['l:] for x in &it { }     ['l:] for x in b { }     (an iterator, moved in; a writable view of one; a box of one)
 'l: { ... break 'l e; ... }                            (a labelled block: `break 'l e` leaves it with e)
 break ['l] [e];             continue ['l];             return [e];
 match e { pattern [if guard] => body, ... }
@@ -453,8 +454,13 @@ an associated type.)
 - **`where`** on a function, a method or an `impl`, never a trait or a
   struct; each predicate is `TYPE: BOUNDS` with the type a parameter, a
   projection (`I.Item: Ord`) or another type holding a parameter (`i32:
-  ops.Mul<T>`); one without a parameter is an error. An `impl`'s method has
-  its trait's `where`.
+  ops.Mul<T>`); one without a parameter is an error (but in an `impl`'s
+  method, where one that holds asks nothing: `where Self.Item: Ord` at a
+  concrete `Self`). An `impl`'s method requires no more than its trait's
+  method (Rust's E0276). A method's `where` on an associated type of its
+  trait's `Self` or its `impl`'s parameters is its own; on such a
+  parameter itself (`where T: Ord`, `where Self: Ord`) it is the whole
+  trait's or `impl`'s.
 - **Operators**: `a + b` and the rest call `ops`'s traits (lib/ops.kl: `Add
   Sub Mul Div Rem BitAnd BitOr BitXor Shl Shr`, `Neg`, `Not`, an `...Assign`
   of each, `Index`, `IndexMut`) where an operand is of a type of yours, and
@@ -468,6 +474,22 @@ an associated type.)
   number conversions and `bool` to numbers, and `TryFrom` between all
   integer types (`num.TryFromIntError`). `?` converts a differing error
   with `From`. A literal receiver (`3.into()`) is an `i64`.
+- **Iteration** (chapter 12): the prelude's `Iterator` (`type Item; fn
+  next(var self) -> Option<Self.Item>;`, provided: `count`, `last`, `nth`,
+  `sum`, `product`, `max`, `min` (`where Self.Item: Ord`), `enumerate`,
+  `zip`, `chain`, `take`, `skip`, `step_by`, `peekable`); lib/iter.kl's
+  adapters (`iter.Enumerate<I>`, `Zip<A, B>`, `Chain<A, B>`, `Take<I>`,
+  `Skip<I>`, `StepBy<I>`, `Peekable<I, T>` with `peek(var self) ->
+  Option<*const T>`, `IntoIter<T>`, `BoxIter<T>`) and traits `iter.Sum<A =
+  Self>` and `iter.Product<A = Self>` (`fn sum<I: Iterator<Item = A>>(it:
+  I) -> Self`), klc's for every number type (from 0 or 1; an `f64` sum
+  from -0.0). Ranges of integers are iterators (`Item` the ends' type; an
+  exhausted `RangeInclusive` is `1..=0`); `v.into_iter()` on a `[dyn]T` or
+  `box []T` consumes it, found after every trait's method. `for x in it`
+  moves an iterator in, `for x in &it` advances one in place, `for x in b`
+  takes a `box` of one; each item is the body's. A type with an `impl
+  Iterator` is never `Copy`. Counts and indexes are `i64`; `take`/`skip`
+  of `n <= 0` take or skip nothing; `step_by(k <= 0)` panics.
 - **Calls**: `x.m()` (the type's own methods, then a function-typed field,
   then the methods of the traits the file sees; two traits with `m`: write
   `A.m(&x)`), `Trait.m(&x)`, `Trait.f()` (`Self` from the expected type),
@@ -493,8 +515,9 @@ an associated type.)
   `Copy`, `PartialEq` (`eq`, `ne`), `Eq`, `PartialOrd` (`partial_cmp`,
   `lt`, `le`, `gt`, `ge`), `Ord` (`cmp`, `max`, `min`, `clamp`), `Debug`
   and `Display` (`fmt(self, f: *Formatter)`), `Drop` (`drop(var self)`),
-  and the conversions `From` (`from`), `Into` (`into`), `TryFrom`
-  (`try_from`, `type Error`) and `TryInto` (`try_into`).
+  the conversions `From` (`from`), `Into` (`into`), `TryFrom`
+  (`try_from`, `type Error`) and `TryInto` (`try_into`), and `Iterator`
+  (`type Item`, `next` and its provided methods).
   The built-in types have the ones that suit them, as chapter 10's table
   says; `Copy` is structural and can't be implemented. A file's own item
   of the same name (`Drop`, `Formatter`, `drop`, `cmp`) hides the
@@ -601,9 +624,9 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 - The built-in libraries: `board`, `display`, `cpu` (chapter 17), `uart`
   (chapter 18), `fmt`, `text` and `random` (chapter 13), `os` (chapter 14,
   Linux only), `c` (chapter 16), `atomic` (chapter 19), `cmp` (chapter 11),
-  `ops`, `num` and `fixed` (chapter 12). A program's own `cmp.kl`,
-  `atomic.kl`, `ops.kl`, `num.kl` or `fixed.kl` hides klc's library of
-  that name (chapter 13).
+  `ops`, `num`, `fixed` and `iter` (chapter 12). A program's own `cmp.kl`,
+  `atomic.kl`, `ops.kl`, `num.kl`, `fixed.kl` or `iter.kl` hides klc's
+  library of that name (chapter 13).
   A trait is `NAME.Trait` from another module; its `impl`s are in its module
   or its type's.
 
@@ -1353,8 +1376,15 @@ error: mismatched types: expected [3]i64, found [2]i64
   `PartialEq` and `PartialOrd` have no `Rhs` (a type compares only with
   itself); no operators on views (`&a + &b`); user slicing through
   `Index` (`g[a..b]`) isn't there; `3.into()` is an `i64`. **Iteration**
-  (`Iterator`, `for` over a type of yours, adapters) is the next milestone
-  (I-b) and isn't built. **No closures**: functions are plain values with
+  (chapter 12): no adapter that takes a function (`map`, `filter`, `fold`:
+  no closures), no `rev()` but at a range `for`'s top, no `collect`,
+  `cycle`, `fuse` or `by_ref` (`for x in &it`), no `IntoIterator`, and no
+  iterator over borrowed elements (`xs.iter()`: a struct can't hold a
+  view); an iterator gives values, `into_iter()` consumes a `[dyn]T` or
+  `box []T`; an iterator is never `Copy`; a field named like one of
+  `Iterator`'s methods (`count`) hides the method on that type (fields of a
+  struct come first, chapter 11; the error says so: call
+  `Iterator.count(x)`). **No closures**: functions are plain values with
   no captured state, so `Option` and `Result` have no `map` or `and_then`.
 - **Drops** (chapters 6 and 11): `free` is shallow; a `Drop` is skipped on
   an all-zero value (Rust runs it: a live value that is all zero has its
@@ -1425,13 +1455,12 @@ error: mismatched types: expected [3]i64, found [2]i64
   none in parallel; a module's tests run only when a program uses it; `klc
   test` runs tests on this machine and the emulator, not from the PC on
   the board's Linux.
-- **Ranges** (chapter 3) are values, but `.rev()` and `.step_by(k)` and
-  their chains are a `for` loop's only (Kl has no iterator values: `let s
-  = r.rev();` is an error), and there are no other adapters: none that
-  take a function (`map`, `filter`, `fold`, `any`, `all`: no closures),
-  none that make an iterator (`zip`, `enumerate`, `chain`, `take`, `skip`),
-  and no `sum`, `count`, `min`, `max` or `nth` (`len()`, the ends and a
-  loop do their work). Ranges are of integers only, both ends written:
+- **Ranges** (chapter 3) are values and iterators (chapter 12: `zip`,
+  `enumerate`, `sum`, `step_by(k)`, ...), but `.rev()` and its chains are a
+  `for` loop's only (no `DoubleEndedIterator`: `let s = r.rev();` is an
+  error), and no adapter takes a function (`map`, `filter`, `fold`, `any`,
+  `all`: no closures). A range is plain data, copied where Rust's is used
+  up. Ranges are of integers only, both ends written:
   no `a..`, `..b` or `..` values, no struct patterns of a range (`Range {
   start, end }`); a `RangeInclusive` of all 2^64 values has no `len()` (it
   panics).

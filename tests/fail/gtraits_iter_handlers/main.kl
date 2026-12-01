@@ -1,0 +1,17 @@
+// Milestone I-b (plan §28.9, ID40): calls of `Iterator` in a handler are
+// decided per instance. An allocating `impl Iterator` reached through a
+// provided method and an adapter is refused at the handler (here the drop
+// of an item, a String, in `count`); the counter's in the other handler
+// isn't (tests/run/gtraits_every).
+use big;
+
+shared var n: i64 = 0;
+
+every 20 ms {
+    n = big.words().skip(1).count();
+}
+
+fn main() {}
+
+// error: error: the `every` handler drops what this arm leaves of the value it matched, at the arm's end (an `Option<String>`), and that frees memory
+// error: `iter.Skip<big.Words>.count` is called from the `every` handler

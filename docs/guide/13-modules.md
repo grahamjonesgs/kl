@@ -215,9 +215,10 @@ its program.
 
 `use NAME;` looks for `NAME.kl` in the directory of the file that says it,
 then for klc's built-in library `NAME`. If both exist, that is an error
-naming both (rename your file), except for `cmp`, `atomic`, `ops`, `num`
-and `fixed`: a program's own `cmp.kl`, `atomic.kl`, `ops.kl`, `num.kl` or
-`fixed.kl` is what `use cmp;` (and so on) means, with no error (a program
+naming both (rename your file), except for `cmp`, `atomic`, `ops`, `num`,
+`fixed` and `iter`: a program's own `cmp.kl`, `atomic.kl`, `ops.kl`,
+`num.kl`, `fixed.kl` or `iter.kl` is what `use cmp;` (and so on) means,
+with no error (a program
 written before the library existed keeps working), and klc's library of
 that name is hidden from the program. With its own `atomic.kl`, the atomic
 operations stay, but can't be given one of klc's orderings: they are all
@@ -225,8 +226,10 @@ operations stay, but can't be given one of klc's orderings: they are all
 conversions still work on every type klc's `impl`s cover (`Fixed`, the
 number types), but klc's traits can't be named, so a type of yours can't
 implement them there: `ops.Add` means the program's module's item, and an
-error says so where it isn't one. A built-in library can use only other
-built-in libraries.
+error says so where it isn't one. With its own `iter.kl`, `for`, the
+prelude's `Iterator` and its adapters still work, but `iter.Take` and the
+like name the program's items, so klc's adapters can't be named there. A
+built-in library can use only other built-in libraries.
 
 klc's libraries:
 
@@ -246,6 +249,7 @@ klc's libraries:
 | `ops` | the operator traits: `ops.Add` ... `ops.Shr`, their `...Assign` forms, `ops.Neg`, `ops.Not`, `ops.Index`, `ops.IndexMut` (operators reach them without `use ops;`, naming them needs it) | chapter 12 |
 | `num` | `num.TryFromIntError`, the error of a failed `TryFrom` between integers | chapter 12 |
 | `fixed` | `fixed.Fixed`, a Q16.16 fixed-point number with operators, conversions and `Display` | chapter 12 |
+| `iter` | the adapters (`iter.Enumerate`, `iter.Take`, ...), `iter.IntoIter`/`iter.BoxIter`, `iter.Sum`, `iter.Product` (the prelude's `Iterator` reaches them without `use iter;`, naming them needs it) | chapter 12 |
 
 `text`, `fmt`, `random` and `display` end with tests of their own (`test
 fn`, chapter 15): a program's `klc test` doesn't run them, and `klc test

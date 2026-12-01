@@ -1,0 +1,61 @@
+// Milestone I-b (the core review's MAJOR 2, Rust's E0276): an `impl`'s
+// method can't require more than its trait's method (a call is checked
+// against the trait's). Overriding `Iterator.count` with `where I.Item:
+// Weigh` (klc panicked) or `where I.Item: Ord` (klc ordered unordered
+// values), and the same for a program's own trait (I-a's klc panicked
+// too: an exception to the governing rule, plan §28.21 IB31).
+
+trait Weigh {
+    fn weight(self) -> i64;
+}
+
+struct Wr<I> { i: I }
+
+impl<I: Iterator> Iterator for Wr<I> {
+    type Item = I.Item;
+    fn next(var self) -> Option<I.Item> {
+        self.i.next()
+    }
+    fn count(self: Self) -> i64
+    where
+        I.Item: Weigh,
+    {
+        0
+    }
+    fn last(self: Self) -> Option<I.Item>
+    where
+        I.Item: Ord,
+    {
+        None
+    }
+}
+
+trait Src {
+    type A;
+    fn get(self: Self) -> Self.A;
+}
+
+trait Tr {
+    fn go(self: Self) -> i64 {
+        0
+    }
+}
+
+struct V<I> { i: I }
+
+impl<I: Src> Tr for V<I> {
+    fn go(self: Self) -> i64
+    where
+        I.A: Weigh,
+    {
+        self.i.get().weight()
+    }
+}
+
+fn main() {}
+
+// error: `count` requires `I.Item: Weigh`, which `Iterator.count` doesn't
+// error: a call is checked against the trait's method, so an `impl`'s method can't require more of its types than that (Rust's E0276)
+// error: `last` requires `I.Item: Ord`, which `Iterator.last` doesn't
+// error: `go` requires `I.A: Weigh`, which `Tr.go` doesn't
+// error: remove it from the `where`, put it on the trait's method (`Tr.go`'s `where`, for every `impl`), or put `I.A: Weigh` on the `impl`

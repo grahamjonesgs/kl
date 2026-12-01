@@ -1513,10 +1513,15 @@ impl<'a> Builder<'a> {
             },
             Place::View(..) => {
                 let through = view_root_text(e, self.f).map_or("a view".to_string(), |n| format!("`{n}`, a view"));
-                Some((
-                    format!("cannot move this {what} out of {}: it is reached through {through}", place_text(e, self.f, self.prog).map_or("this place".to_string(), |t| format!("`{t}`"))),
-                    "a view can't give away what it views: `take(&...)` moves the value out and leaves the empty value (null, `[]`) behind, and `clone(...)` copies it; to move it, the function must own it (take a `box T`, not a `*T`)".to_string(),
-                ))
+                // An iterator moved out of a view (milestone I-b, ID38):
+                // `it.take(3)` on a `*Fib`.
+                let note = if crate::types::is_iterator(&e.ty, &self.prog.defs()) {
+                    let v = view_root_text(e, self.f).unwrap_or_else(|| "it".into());
+                    format!("a view can't give away what it views, and an adapter or a consumer (`take`, `sum`, `enumerate`, ...) takes the iterator itself; through the view, loop over it (`for x in {v}`, which advances it in place) or call `next` or `nth`, which take `var self`")
+                } else {
+                    "a view can't give away what it views: `take(&...)` moves the value out and leaves the empty value (null, `[]`) behind, and `clone(...)` copies it; to move it, the function must own it (take a `box T`, not a `*T`)".to_string()
+                };
+                Some((format!("cannot move this {what} out of {}: it is reached through {through}", place_text(e, self.f, self.prog).map_or("this place".to_string(), |t| format!("`{t}`"))), note))
             }
             Place::Untracked => return,
         };
@@ -3135,15 +3140,19 @@ impl<'a> Moves<'a> {
             let n = &pd.name;
             let edit = if pd.written.is_empty() { format!(": {}", b.name()) } else { format!(" + {}", b.name()) };
             let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
-            out.push(
-                d.note(Some(pd.span), format!("`{n}` isn't `Copy`, so {} may own memory (a String, a `[dyn]` array), and using it moves it", crate::names::a_code(n)))
-                    .help(if pd.bounds.has(crate::types::Bound::Clone) {
-                        format!("require `{n}: Copy`, or copy it with `clone({qn})`")
-                    } else {
-                        format!("require `{n}: Copy`, or copy it with `clone({qn})` (with `{n}: Clone`)")
-                    })
-                    .fix(format!("add the bound `{n}: Copy`"), vec![(at, edit)]),
-            );
+            let mut d = d.note(Some(pd.span), format!("`{n}` isn't `Copy`, so {} may own memory (a String, a `[dyn]` array), and using it moves it", crate::names::a_code(n)));
+            // (Another method's own `where` on it: milestone I-b, the
+            // verification's MAJOR 1.)
+            if let Some(note) = crate::types::own_where_note(&Type::Param(p), &self.prog.defs(), &self.prog.own_wheres) {
+                d = d.note(None, note);
+            }
+            let d = d.help(if pd.bounds.has(crate::types::Bound::Clone) {
+                format!("require `{n}: Copy`, or copy it with `clone({qn})`")
+            } else {
+                format!("require `{n}: Copy`, or copy it with `clone({qn})` (with `{n}: Clone`)")
+            });
+            // (A projection's bound goes in a `where`, not at its owner.)
+            out.push(if pd.proj.is_some() { d } else { d.fix(format!("add the bound `{n}: Copy`"), vec![(at, edit)]) });
             return;
         }
         let help = if freed {
@@ -3153,6 +3162,20 @@ impl<'a> Moves<'a> {
             format!(
                 "`{qn}` is an os.File, which owns an open file: `let`, assignment, passing it by value and returning it move it, and `close` takes it. To use it without moving it, lend it (a function whose parameter is a `*os.File` borrows it), or give it a new value before using it again"
             )
+        } else if let Some(why) = crate::types::moves_for_drop(&ty, &self.prog.defs()).filter(|_| crate::types::drop_part(&ty, &self.prog.defs()).is_none()) {
+            // Milestone I-b (ID38): a type that moves for being an
+            // `Iterator`; a `for` over it moves it too.
+            if crate::types::is_iterator(&ty, &self.prog.defs()) {
+                format!(
+                    "`{qn}` is {}, which {why}: `let`, assignment, `for`, passing it by value and returning it move it. To go on using it, loop over a view of it (`for x in &{qn}`, which advances it in place) or call `next`; `clone({qn})` copies it",
+                    crate::names::a_type(&t)
+                )
+            } else {
+                format!(
+                    "`{qn}` is {}, which {why}: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone({qn})`, or give it a new value before using it again",
+                    crate::names::a_type(&t)
+                )
+            }
         } else if crate::types::drop_part(&ty, &self.prog.defs()).is_some() || crate::check::ops::drop_uncloned(&ty, &self.prog.defs()).is_some() {
             // Milestone W: a type that moves for a `Drop` (the review's
             // NIT 5), and is `Clone` only by its own `impl` (M-1).

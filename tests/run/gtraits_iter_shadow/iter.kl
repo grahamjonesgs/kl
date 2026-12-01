@@ -1,0 +1,4 @@
+// The program's own `iter`: `use iter;` names it, not klc's library.
+pub fn thrice(x: i64) -> i64 {
+    x * 3
+}

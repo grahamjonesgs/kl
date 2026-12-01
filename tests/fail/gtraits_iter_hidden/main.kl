@@ -1,0 +1,29 @@
+// Milestone I-b (plan §28.3.9, ID42): in a module whose own item is named
+// `Iterator`, the prelude's `Iterator` can't be named, its methods aren't
+// found (as in Rust), and the messages say it is the prelude's that is
+// meant; `for` still reaches it by identity (tests/run/gtraits_iter_shadow).
+// A range's methods keep main's message there.
+
+use counts;
+
+struct Iterator { pos: i64 }
+
+struct Bag { n: i64 }
+
+fn count<T>(it: T) -> i64 {
+    0
+}
+
+fn main() {
+    let r = 0..3;
+    let n = r.count();
+    let t = counts.count().last();
+    for x in (Bag { n: 1 }) {}
+}
+
+// error: `Range<i64>` has no method `count`
+// error: a `counts.Count` has no method `last` here
+// error: the prelude's `Iterator` has it, but this module's own `Iterator` hides the prelude's here, so its methods aren't found
+// error: rename this module's `Iterator`, or call `last` from a module that doesn't hide it
+// error: implement the prelude's `Iterator` for `Bag` to loop over it
+// error: `Iterator` here is the prelude's: a name of this module's own hides it, so it can't be named in this module

@@ -96,17 +96,90 @@ fn enum_ty_name(name: &str) -> String {
 /// The LLVM type of a struct: `%struct.NAME`, or for a tuple (milestone
 /// Q) `%"tuple.(i64, str)"`.
 fn struct_ty_name(s: &crate::types::StructDef) -> String {
+    struct_ty_named(s, &s.name)
+}
+
+/// `struct_ty_name` with the name `name`.
+fn struct_ty_named(s: &crate::types::StructDef, name: &str) -> String {
     if s.tuple {
-        format!("%\"tuple.{}\"", escape_name(&s.name))
-    } else if s.generic.is_some() || s.inst.is_some() {
+        format!("%\"tuple.{}\"", escape_name(name))
+    } else if s.generic.is_some() || s.inst.is_some() || name.contains('#') {
         // `Range<i64>` (milestone Q2), `Stack<i64>` (milestone U).
-        format!("%\"struct.{}\"", escape_name(&s.name))
+        format!("%\"struct.{}\"", escape_name(name))
     } else if s.union {
         // A union (milestone Q2), as clang names one.
-        format!("%union.{}", s.name)
+        format!("%union.{name}")
     } else {
-        format!("%struct.{}", s.name)
+        format!("%struct.{name}")
     }
+}
+
+/// The LLVM names of the structs and tagged unions, each unique (the
+/// verification of I-b's tools fixes, MAJOR 1, as IB-T1 for functions).
+/// A type's name is its instance name as users see it, so a program's own
+/// `iter.Enumerate` and lib/iter.kl's `$iter.Enumerate` as arguments
+/// (`$iter.Take<iter.Enumerate<Range<i64>>>` of either, `Option<..>`, a
+/// tuple), or a program's own num.kl's `TryFromIntError` beside klc's,
+/// gave two types one name. Only a name two laid-out types share
+/// changes: each of those whose `Form::Linkage` name keeps one of klc's
+/// internal modules (`$iter.`, `$num.`) takes that one, so the program's
+/// own type keeps the plain name (if every one of them has one, all but
+/// the first); a backstop numbers anything still shared (`#2`). Every
+/// program without such a pair keeps its IR.
+fn type_names(prog: &Program) -> (Vec<String>, Vec<String>) {
+    let d = prog.defs();
+    let mut structs: Vec<String> = prog.structs.iter().map(struct_ty_name).collect();
+    let mut enums: Vec<String> = prog.enums.iter().map(|e| enum_ty_name(&e.name)).collect();
+    // (Is it an enum, its id) by name, of the types laid out.
+    let mut by: HashMap<String, Vec<(bool, usize)>> = HashMap::new();
+    for (id, n) in structs.iter().enumerate() {
+        if !crate::types::has_param(&Type::Struct(id), &d) {
+            by.entry(n.clone()).or_default().push((false, id));
+        }
+    }
+    for (id, n) in enums.iter().enumerate() {
+        if prog.enums[id].tagged && !crate::types::has_param(&Type::Tagged(id), &d) {
+            by.entry(n.clone()).or_default().push((true, id));
+        }
+    }
+    let mut shared: Vec<Vec<(bool, usize)>> = by.into_values().filter(|v| v.len() > 1).collect();
+    if shared.is_empty() {
+        return (structs, enums);
+    }
+    shared.sort();
+    let exact = |&(e, id): &(bool, usize)| {
+        if e {
+            let n = crate::types::type_name(&Type::Tagged(id), d, crate::types::Form::Linkage);
+            (n.contains('$'), enum_ty_name(&n))
+        } else {
+            let n = crate::types::type_name(&Type::Struct(id), d, crate::types::Form::Linkage);
+            (n.contains('$'), struct_ty_named(&prog.structs[id], &n))
+        }
+    };
+    let mut taken: std::collections::HashSet<String> = structs.iter().chain(enums.iter()).cloned().collect();
+    for group in &shared {
+        let internal: Vec<bool> = group.iter().map(|x| exact(x).0).collect();
+        let all = internal.iter().all(|&b| b);
+        for (k, x) in group.iter().enumerate() {
+            if !(internal[k] && !all || all && k > 0) {
+                continue;
+            }
+            let mut n = exact(x).1;
+            // The backstop: `%"struct.X#2"`.
+            let mut i = 2;
+            let base = n.strip_suffix('"').map(str::to_string);
+            while taken.contains(&n) {
+                n = match &base {
+                    Some(b) => format!("{b}#{i}\""),
+                    None => format!("{n}#{i}"),
+                };
+                i += 1;
+            }
+            taken.insert(n.clone());
+            if x.0 { enums[x.1] = n } else { structs[x.1] = n }
+        }
+    }
+    (structs, enums)
 }
 
 /// The LLVM type of a struct passed in registers: the part's type, or a
@@ -196,7 +269,10 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         decls: Vec::new(),
         ll: crate::types::LlLayouts::new(&prog.defs()),
         powi_done: false,
+        struct_names: Vec::new(),
+        enum_names: Vec::new(),
     };
+    (m.struct_names, m.enum_names) = type_names(prog);
     for r in prog.regs.iter().filter(|r| r.shadowed) {
         let _ = writeln!(m.globals, "@kl.shadow.{} = internal global i64 0, align 8", r.full_name);
     }
@@ -309,14 +385,14 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         if crate::types::has_param(&Type::Struct(id), &d) {
             continue;
         }
-        let name = struct_ty_name(s);
+        let name = m.struct_names[id].clone();
         // (A type of the prelude's, milestone W, only when used.)
         let lazy = (s.tuple && crate::types::has_f64(&Type::Struct(id), &d)) || s.name.contains('$');
         types.push((name.clone(), format!("{name} = type {}", m.struct_body(id)), lazy));
     }
     for (id, e) in prog.enums.iter().enumerate().filter(|(id, e)| e.tagged && !crate::types::has_param(&Type::Tagged(*id), &d)) {
         let (size, align) = e.payload_layout(&d);
-        let name = enum_ty_name(&e.name);
+        let name = m.enum_names[id].clone();
         let lazy = crate::types::has_f64(&Type::Tagged(id), &d) || e.name.contains('$');
         if m.ll.enums[id] {
             // Explicit (milestone H): the tag, padding to the payload, the
@@ -819,6 +895,9 @@ struct Module<'a> {
     ll: crate::types::LlLayouts,
     /// `@kl.f64.powi` is in `helpers` (milestone N).
     powi_done: bool,
+    /// Each struct's and tagged union's LLVM name (`type_names`).
+    struct_names: Vec<String>,
+    enum_names: Vec<String>,
 }
 
 /// A generated comparison function (`a == b` on values that aren't
@@ -1113,9 +1192,9 @@ impl Module<'_> {
             Type::Dyn(_) | Type::String => DYN_TY.into(),
             Type::Ptr(..) | Type::Fn(..) => "ptr".into(),
             Type::Enum(id) => format!("i{}", self.prog.enums[*id].tag.bits()),
-            Type::Tagged(id) => enum_ty_name(&self.prog.enums[*id].name),
+            Type::Tagged(id) => self.enum_names[*id].clone(),
             Type::Array(e, n) => format!("[{} x {}]", n, self.llty(e)),
-            Type::Struct(id) => struct_ty_name(&self.prog.structs[*id]),
+            Type::Struct(id) => self.struct_names[*id].clone(),
             Type::Unit | Type::Never => "void".into(),
             Type::Error => unreachable!("type errors stop compilation before lowering"),
         }

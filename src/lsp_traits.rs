@@ -270,7 +270,23 @@ fn decl_in(a: &Analysis, f: &crate::ide::Sig, name: &str, m: usize, d: &crate::t
     // (Its own: after `Self` and, milestone I, the trait's parameters.)
     let own = f.generics.get(f.impl_generics.max(1)..).unwrap_or_default();
     let parts = crate::names::MethodParts { name, recv: f.recv, param_names: &names, params: &tys, ret: &f.ret, own };
-    let (text, needs) = crate::names::method_decl_in(d, &a.module.mods, &parts, m);
+    let (mut text, mut needs) = crate::names::method_decl_in(d, &a.module.mods, &parts, m);
+    // Its `where` (the tools review of I-b, NIT 3: `Iterator.max`'s
+    // `where Self.Item: Ord`).
+    let mut preds: Vec<String> = Vec::new();
+    for (p, i) in &f.local_bounds {
+        let t = Type::Param(*p);
+        preds.push(format!("{}: {}", crate::types::type_name(&t, *d, crate::types::Form::Shown), crate::names::inst_decl_in(d, &a.module.mods, m, i, &t, &mut needs)));
+    }
+    for (t, i) in &f.wheres {
+        let p = format!("{}: {}", crate::types::type_name(t, *d, crate::types::Form::Shown), crate::names::inst_decl_in(d, &a.module.mods, m, i, t, &mut needs));
+        if !preds.contains(&p) {
+            preds.push(p);
+        }
+    }
+    if !preds.is_empty() {
+        text = format!("{text} where {}", preds.join(", "));
+    }
     (crate::modules::shown_key(&text).into_owned(), needs)
 }
 
