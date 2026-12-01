@@ -738,8 +738,12 @@ Graham may reorder):
   blockers: loans and static `str`s through a view closure's captures in
   its body, and closures sharing one body across instances when they name
   a type parameter only through a call's type arguments). New decisions
-  JD54–JD55, decided by Claude, for Graham to review. Next: the fixes'
-  verification, the board, then J-b (J5–J7, the library).
+  JD54–JD55, decided by Claude, for Graham to review. **The
+  verification** (0 BLOCKER, 1 MAJOR, 2 MINOR, 2 NIT): fixed in
+  Ja-f9–Ja-f11 (a view closure's captures apart in its body; every value
+  use of a captured writable view a write; the `let`/`var` quick fixes
+  compile where offered); JD56. Next: the board, then J-b (J5–J7, the
+  library).
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.

@@ -20738,6 +20738,51 @@ view inside a closure's body, which is why it missed B1). cargo test
 7170 passed, release and debug in full (the debug recheck reports
 nothing); editors/vscode-test 53 passed.
 
+**The verification of the fixes** (~/.cache/kl-closures-review/built/verify.md,
+of ee2b1b6: 0 BLOCKER, 1 MAJOR, 2 MINOR, 2 NIT; it confirmed B1–B3, M1–M3,
+N1, N2 and the tools fixes, and the governing-rule check and cmp.py's
+runs, independently). Each finding is fixed, its probes regression tests:
+
+- **MAJOR 1, Ja-f1 rooted all of a view closure's captures at one place,
+  so a body keeping a view into one capture while writing another (`for
+  x in xs[..] { total += x * k; }`) was refused: fixed** (Ja-f9). Each
+  capture holding a view has a variable and a loan of its own in the
+  body (borrow.rs `Ev::ParamPart`: a part `Field(k)` of what the
+  receiver's views point to), as a function's view parameters are apart.
+  Sound for the reason the verification gave, checked: the closure
+  expression checks its captures against each other as a call's
+  arguments (a writable `&v` beside a copied `p = &v[0]`, refused where
+  the closure is made; a copied view closure that views `m` beside `&m`,
+  likewise; a capture held by value is a copy, which aliases nothing, or
+  an owner, which can't sit beside a view, the mixed rule), and a call
+  passes the closure as one argument; a conflict within one capture (B1's
+  repros) stays refused. Test: run/closures_body_views (b3a, b3b, b3e,
+  b2i, b2h, b2g, b2k; the Rust twin prints the same).
+- **MINOR 1, M1 missed a writable view given to a function value, put in
+  an `Option` or tuple literal, or copied into a local: fixed** (Ja-f10),
+  not arm by arm: every use of a captured writable view as a value (its
+  value taken, whatever then holds it) is a write through it; reads
+  through it and its use as a read-only view stay reads. Tests:
+  fail/closures_kinds_writes (each form), run/closures_kinds_reads.
+  **JD56** below.
+- **MINOR 2, the `let n = n;` fix shadowed a `var` written after the
+  closure: fixed** (Ja-f11): offered only when the `var` isn't written
+  after the closure in its function. tests/lsp/closures applies it and
+  checks the program compiles, and that `move` is the fix otherwise.
+- **NIT 1, the `var f = f;` fix missing for a one-line body and a body
+  starting with `defer`: fixed** (Ja-f11; tests/lsp/closures/fixes.kl,
+  every fix applied compiles).
+- **NIT 2, "what `self`'s views point to" in messages: fixed** (Ja-f9):
+  each capture is named by its variable; a merged target by the closure.
+
+The checks after Ja-f11: against main eb643e0, 1086 programs, 6576
+builds identical (IR and diagnostics), 0 newly refused, 606 run with both
+with the same stdout and exit status (examples/reaction.kl's mock MMIO
+log on stderr differing by timing, as before; the 8 chapter-16 programs
+failing to link with both); main's 344 tests/fail programs byte for byte;
+tests/ir.sums only gains lines; the corpus as at J3. cargo test 7192
+passed, release and debug in full; editors/vscode-test 53 passed.
+
 **Decisions made in the fixes** (decided by Claude, for Graham to review):
 
 - **JD54. An atomic operation through a captured writable view makes the
@@ -20752,4 +20797,11 @@ nothing); editors/vscode-test 53 passed.
   the statement with the call: Kl's parameters can't be `var` (rustc
   suggests `mut f` at the parameter), and the body's start is the one
   place that compiles for every call, in loops too.
+- **JD56. A captured writable view used as a value makes the closure
+  `FnMut`** (the verification's MINOR 1): whatever then holds it may
+  write through it, so the walk can't tell a later read from a write;
+  Rust moves the `&mut` there (`FnOnce` for a local copy, E0596 for a
+  call through a function value). A closure that only copies the view to
+  read through the copy is `FnMut` where Rust might make it `FnOnce` or,
+  reborrowing, `Fn`; it is never `Fn` where Rust says `FnMut`.
 
