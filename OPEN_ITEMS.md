@@ -752,8 +752,15 @@ Graham may reorder):
   refused by rustc) and Ja-f14 (an inner `Fn` closure reading a captured
   writable view leaves the outer `Fn`; a writable view taken out of a
   captured tuple is a write; `let n = n;` not offered after a writable
-  slice); JD57–JD58. Main's tuple hole (§2) is recorded, not fixed. Next:
-  the board, then J-b (J5–J7, the library).
+  slice); JD57–JD58. Main's tuple hole (§2) is recorded, not fixed. **The
+  third verification** (0 BLOCKER, 0 MAJOR, 2 MINOR, 2 NIT; Ja-f13 held
+  against ~70 probes): fixed in Ja-f16 (a captured `Fn` closure called or
+  copied is a read; capture errors name both captures and their uses, and
+  aren't reported twice); JD57's cost (`self` or `p` captured beside a
+  view taken from it, refused where Rust accepts) kept by the
+  coordinator's ruling, recorded in plan §30.18 and the guide's Known
+  limitations with a workaround in the help: later work with V
+  (per-field captures). Next: the board, then J-b (J5–J7, the library).
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.

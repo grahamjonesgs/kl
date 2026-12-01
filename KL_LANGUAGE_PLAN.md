@@ -20879,6 +20879,9 @@ for Graham to review):
 - **JD58. A writable view copied into an inner closure is a write of the
   outer closure only if the inner one isn't `Fn`**: the inner closure's
   kind is the sound summary of what its body does with it.
+  Extended by Ja-f16 (the third verification's MINOR 2) to every use of a
+  closure value as a value: calling, copying or giving on a captured `Fn`
+  closure is a read.
 
 The checks after Ja-f14: against main eb643e0, 1086 programs, 6576
 builds identical (IR and diagnostics), 0 newly refused, 606 run with both
@@ -20891,3 +20894,67 @@ closures kept, 4 E0382); the 223 earlier probes' verdicts unchanged.
 cargo test 7205 passed in debug; in release 7204 passed and ir.sums
 failed only on closures_kinds_reads before it was blessed, then passed;
 editors/vscode-test 53 passed.
+
+**The third verification** (~/.cache/kl-closures-review/built/verify3.md,
+of 67547ca: 0 BLOCKER, 0 MAJOR, 2 MINOR, 2 NIT). Ja-f13 held against about
+70 new probes aiming two captures, or a capture and another path, at one
+place (copies through returns, `Option`/`Result`, patterns, `if` and block
+values, reborrows, loops; closures within closures to depth 3; `self` in
+every form; boxes, elements, `str` copies; globals; the closure's own
+parameters): each refused, by `Ev::Captures` or an older rule. The
+coordinator's rulings, as Ja-f16:
+
+- **MINOR 1, JD57's cost: kept, recorded.** `self` (or a writable `p`)
+  captured beside a view taken from it before the closure is refused even
+  when the body only reads through one or touches a disjoint field; Rust
+  accepts each (disjoint field captures, reborrows), and ee2b1b6 and
+  a88b898 accepted them soundly. Examples, with Rust's output: j1 `let a
+  = &self.a; each0(|| append(&self.b, a[0]))` (`[42]`), j3 an `Fn` closure
+  reading `a.len` and `self.b.len` (`1 0`), j5 `let first = &p[0];
+  call0(|| print(*first, p.len))` (`42 1 [42, 1]`), j7 a `Grid` method's
+  row sums over `let cells = self.cells[..]` (`[3, 7]`). Later work, with
+  V: precise captures, per field. The error's help gives a mechanical
+  workaround: take the view inside the closure (`self.a[0]` for `a[0]`; a
+  view made from an element is made again there from `p`, read-only if
+  the closure must be `Fn`), or make a copied closure inside the closure.
+  Tests: fail/closures_capture_cost (j1–j5, j7, j9, each with its help),
+  run/closures_capture_workarounds (each workaround runs, printing what
+  the Rust twin of the refused program prints). verify3's j8 (j9 under an
+  `Fn` bound) is refused by JD57 too, not by its kind any more. The
+  guide's Known limitations say so.
+- **MINOR 2, a captured `Fn` view closure called, copied or given on made
+  the caller `FnMut`: fixed** (Ja-f16). JD58's rule now covers every value
+  use: a value whose type is a closure of kind `Fn` is a read; an `FnMut`
+  or `FnOnce` closure, and a type parameter (whatever its bound), stay
+  writes. A closure's kind is settled when it is made, before any body
+  that can capture it. q1, q2, q4 run as Rust does. Tests:
+  run/closures_kinds_reads (q1, q2, q4's forms, and `F: Fn` called in an
+  `Fn` closure), fail/closures_kinds_writes (a captured `FnMut` closure
+  called or copied in an `Fn`-bound closure, and `F: FnMut`, refused).
+- **NIT 1, the capture error's help named `p` and pointed at a
+  parameter's declaration: fixed** (Ja-f16). The error is now loans.rs's
+  own `apart_captures`, "this closure captures `self` and `a`, two views
+  of `*self`, ...", with a note at each capture's use in the body, a note
+  where a copy's view was taken (none for a parameter's own view), and a
+  help naming the real variables (main's `apart` is unchanged from
+  eb643e0).
+- **NIT 2, a capture conflict that is also a loan conflict reported
+  twice: fixed** (Ja-f16). A pair where one capture is a view the closure
+  literal takes itself (`&v` of a captured `v`) is left to the loan check,
+  which always sees it: the other capture's view is live then (it is used
+  by the closure's literal after), so the fresh borrow conflicts with it,
+  whichever comes first. b2a, b1j and al1 give a88b898's single, more
+  precise error again (fail/closures_capture_repros' `no-error` lines).
+
+Every earlier probe set rerun against verify3's 67547ca (core 136, verify
+87, verify2 46, verify3 107): only q1, q2, q4 changed (refused, now run);
+a9c and a9t (main's tuple hole) are the only panics, as before.
+
+The checks after Ja-f16: against main eb643e0, 1086 programs, 6576
+builds identical (IR and diagnostics), 0 newly refused, 606 run with both
+with the same output (only the 8 chapter-16 programs differ, failing to
+link with both); main's 344 tests/fail programs byte for byte;
+tests/ir.sums keeps every main hash (J's own closures_kinds_reads
+changed with its program, closures_capture_workarounds added); the
+corpus unchanged (532: 374 / 102 / 52 / 4). cargo test 7217 passed,
+release and debug in full; editors/vscode-test 53 passed.
