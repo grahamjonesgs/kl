@@ -49,19 +49,58 @@ struct State {
     vars: BTreeMap<Var, BTreeSet<LoanId>>,
     /// Loans of call arguments taken before the call: read-only until it.
     reserved: BTreeSet<LoanId>,
+    /// The reserved loans made through a writable view already in use (a
+    /// view a call returned, a view variable): that view stays in use
+    /// until the call, so to an access not made through it they are
+    /// writable loans (the two-phase loan hole, plan §29). With the value
+    /// of the view each was made through (None: different ones on
+    /// different paths): an access through that very value is through the
+    /// same view (LH5).
+    held: BTreeMap<LoanId, Option<Vid>>,
+    /// The value each view variable holds, by where it was made: a copy of
+    /// one variable holds the same value, a join of different ones a value
+    /// of its own (the verification's MAJOR: "the same view" is decided by
+    /// value, on every path, not by the loans it may hold).
+    vids: BTreeMap<Var, Vid>,
     /// The views made from a variable (copies of its value, views made
     /// through it) whose variable got a new value since, on some path.
     stale: BTreeSet<Var>,
 }
 
+/// A view value: made by event `i` of block `b`, or the join of different
+/// values of a variable where block `b` starts.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Vid {
+    At(u32, u32),
+    Phi(u32, Var),
+}
+
 static NONE: BTreeSet<LoanId> = BTreeSet::new();
 
 impl State {
-    fn join(&mut self, o: &State) {
+    /// `o` joined into this state, where block `at` starts.
+    fn join(&mut self, o: &State, at: usize) {
         for (v, b) in &o.vars {
             self.vars.entry(*v).or_default().extend(b.iter().copied());
         }
         self.reserved.extend(o.reserved.iter().copied());
+        for (l, x) in &o.held {
+            match self.held.get(l) {
+                Some(y) if y != x => {
+                    self.held.insert(*l, None);
+                }
+                Some(_) => {}
+                None => {
+                    self.held.insert(*l, *x);
+                }
+            }
+        }
+        let keys: BTreeSet<Var> = self.vids.keys().chain(o.vids.keys()).copied().collect();
+        for v in keys {
+            if self.vids.get(&v) != o.vids.get(&v) {
+                self.vids.insert(v, Vid::Phi(at as u32, v));
+            }
+        }
         self.stale.extend(o.stale.iter().copied());
     }
 
@@ -193,6 +232,7 @@ impl<'a> Loans<'a> {
                 // Only what live variables hold matters from here on.
                 let mut out = st.clone();
                 out.vars.retain(|v, _| self.live_in[s].contains(v));
+                out.vids.retain(|v, _| self.live_in[s].contains(v));
                 let changed = match &mut states[s] {
                     None => {
                         states[s] = Some(out);
@@ -200,7 +240,7 @@ impl<'a> Loans<'a> {
                     }
                     Some(old) => {
                         let before = old.clone();
-                        old.join(&out);
+                        old.join(&out, s);
                         *old != before
                     }
                 };
@@ -305,6 +345,15 @@ impl<'a> Loans<'a> {
                 st.stale.extend(made.iter().copied());
             }
         }
+        // The value the variable set here holds: a copy of one variable's
+        // is that value (LH5).
+        let new_vid = match ev {
+            Ev::Copy { srcs, .. } if srcs.len() == 1 => st.vids.get(&srcs[0]).copied(),
+            _ => None,
+        };
+        if let Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) = ev {
+            st.vids.insert(*dst, new_vid.unwrap_or(Vid::At(b as u32, i as u32)));
+        }
         let check = out.is_some();
         let mut errs: Vec<Found> = Vec::new();
         match ev {
@@ -316,7 +365,18 @@ impl<'a> Loans<'a> {
                 let mut new = BTreeSet::new();
                 for (path, approx, via) in self.resolve(st, place) {
                     let parents: BTreeSet<LoanId> = via.into_iter().collect();
-                    new.insert(self.loan(*site, path, approx || *opaque, *write, &parents, None));
+                    let l = self.loan(*site, path, approx || *opaque, *write, &parents, None);
+                    new.insert(l);
+                    // A reservation covers the new loan only: the writable
+                    // view it is made through is already in use, and stays
+                    // so until the call (plan §29).
+                    if *reserved && via.is_some_and(|p| self.loans[p as usize].write && !st.reserved.contains(&p)) {
+                        let from = match place {
+                            Place::View(v, _) => st.vids.get(v).copied(),
+                            _ => None,
+                        };
+                        st.held.insert(l, from);
+                    }
                 }
                 if *reserved {
                     st.reserved.extend(new.iter().copied());
@@ -340,6 +400,7 @@ impl<'a> Loans<'a> {
                 let mine: Vec<LoanId> = st.get(*v).iter().copied().filter(|l| st.reserved.contains(l)).collect();
                 for l in &mine {
                     st.reserved.remove(l);
+                    st.held.remove(l);
                 }
                 if check && *check_it {
                     for l in mine.iter().copied().filter(|&l| self.loans[l as usize].write) {
@@ -347,7 +408,7 @@ impl<'a> Loans<'a> {
                         let exempt = self.ancestors_of(l);
                         let (path, approx) = (ln.path.clone(), ln.approx);
                         let live = self.live_loans(st, b, i, None);
-                        self.conflict_at(st, b, i, &live, &path, approx, &exempt, &|_| false, Acc::Write(Doing::Lend), *span, &mut errs);
+                        self.conflict_at(st, b, i, &live, &path, approx, &exempt, &exempt, &BTreeSet::new(), &|_| false, Acc::Write(Doing::Lend), *span, &mut errs);
                     }
                 }
             }
@@ -384,6 +445,18 @@ impl<'a> Loans<'a> {
         }
     }
 
+    /// Whether the reserved loan `l` acts as a read-only one for an access
+    /// made through the view values `reader`: always, unless it is held
+    /// (made through a writable view in use) and the value it was made
+    /// through, the same on every path, isn't among them (plan §29, LH5).
+    fn acts_reserved(&self, st: &State, l: LoanId, reader: &BTreeSet<Vid>) -> bool {
+        st.reserved.contains(&l)
+            && match st.held.get(&l) {
+                None => true,
+                Some(from) => from.is_some_and(|v| reader.contains(&v)),
+            }
+    }
+
     /// The loans live after event `i` of block `b` (held by a variable that
     /// is used later), except those of `skip` (a variable this event sets).
     fn live_loans(&self, st: &State, b: usize, i: usize, skip: Option<Var>) -> BTreeSet<LoanId> {
@@ -402,7 +475,7 @@ impl<'a> Loans<'a> {
         let mut live = self.live_loans(st, b, i, skip);
         // A read conflicts only with writable loans.
         if matches!(acc, Acc::Read | Acc::Shallow) {
-            live.retain(|&l| self.loans[l as usize].write && !st.reserved.contains(&l));
+            live.retain(|&l| self.loans[l as usize].write && (!st.reserved.contains(&l) || st.held.contains_key(&l)));
             if live.is_empty() {
                 return;
             }
@@ -414,6 +487,32 @@ impl<'a> Loans<'a> {
             Place::View(v, _) => self.chain(*v),
             _ => Vec::new(),
         };
+        // The view values the access is made through: the view's, and
+        // those of the views it was made from (while they still hold the
+        // value it was made from). A held argument made through one of
+        // them is made through this same view, on every path (plan §29,
+        // LH5: by value, so a cursor's loan per step doesn't matter, and a
+        // reader that is the view on one path and its source on another
+        // isn't the same view). And the loans it may hold, with their
+        // ancestors, for the message.
+        let mut through: BTreeSet<LoanId> = BTreeSet::new();
+        let mut reader: BTreeSet<Vid> = BTreeSet::new();
+        if !st.held.is_empty() {
+            let mut chain = chain.clone();
+            if let Some(k) = chain.iter().position(|v| st.stale.contains(v)) {
+                chain.truncate(k + 1);
+            }
+            for (k, &v) in chain.iter().enumerate() {
+                if let Some(x) = st.vids.get(&v) {
+                    reader.insert(*x);
+                }
+                if k == 0 || self.cfg.bases[v].is_some() {
+                    for &m in st.get(v) {
+                        through.extend(self.ancestors_of(m).iter().copied());
+                    }
+                }
+            }
+        }
         for (path, approx, via) in self.resolve(st, place) {
             // The loan the place is reached through, and those it was made
             // through, are this access's own.
@@ -433,7 +532,7 @@ impl<'a> Loans<'a> {
                     && chain.iter().enumerate().any(|(k, &v)| (k == 0 || self.cfg.bases[v].is_some()) && st.get(v).contains(&m))
                     && self.live[b][i].iter().filter(|&&v| Some(v) != skip && st.get(v).contains(&m)).all(|v| chain.contains(v))
             };
-            self.conflict_at(st, b, i, &live, &path, approx, &exempt, &own, acc, span, errs);
+            self.conflict_at(st, b, i, &live, &path, approx, &exempt, &through, &reader, &own, acc, span, errs);
             if !errs.is_empty() {
                 return;
             }
@@ -469,7 +568,7 @@ impl<'a> Loans<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn conflict_at(&self, st: &State, b: usize, i: usize, live: &BTreeSet<LoanId>, path: &Path, approx: bool, exempt: &BTreeSet<LoanId>, own: &dyn Fn(LoanId) -> bool, acc: Acc, span: Span, errs: &mut Vec<Found>) {
+    fn conflict_at(&self, st: &State, b: usize, i: usize, live: &BTreeSet<LoanId>, path: &Path, approx: bool, exempt: &BTreeSet<LoanId>, through: &BTreeSet<LoanId>, reader: &BTreeSet<Vid>, own: &dyn Fn(LoanId) -> bool, acc: Acc, span: Span, errs: &mut Vec<Found>) {
         for &l in live {
             if exempt.contains(&l) {
                 continue;
@@ -478,7 +577,7 @@ impl<'a> Loans<'a> {
             if ln.param.is_some() {
                 continue; // a parameter's own loan: other paths can't reach it
             }
-            let writes = ln.write && !st.reserved.contains(&l);
+            let writes = ln.write && !self.acts_reserved(st, l, reader);
             let bad = match acc {
                 Acc::Write(_) => true,
                 Acc::Read | Acc::Shallow => writes,
@@ -494,7 +593,7 @@ impl<'a> Loans<'a> {
                 Acc::Write(_) => 3,
                 Acc::Read | Acc::Shallow => 1,
             };
-            errs.push((self.report(st, b, i, path, acc, span, l), l, prio));
+            errs.push((self.report(st, b, i, path, acc, span, l, through), l, prio));
             return;
         }
     }
@@ -732,7 +831,8 @@ impl<'a> Loans<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn report(&self, st: &State, b: usize, i: usize, path: &Path, acc: Acc, span: Span, l: LoanId) -> Diag {
+    #[allow(clippy::too_many_arguments)]
+    fn report(&self, st: &State, b: usize, i: usize, path: &Path, acc: Acc, span: Span, l: LoanId, through: &BTreeSet<LoanId>) -> Diag {
         let ln = &self.loans[l as usize];
         let name = path_text(self.prog, self.f, path);
         let lname = path_text(self.prog, self.f, &ln.path);
@@ -777,11 +877,46 @@ impl<'a> Loans<'a> {
         }
         let looped = self.cfg.loop_sites.contains(&ln.site) && ln.param.is_none();
         let mut d = Diag::error(span, msg).note(Some(site), if looped { "the `for` loop views it here, until the loop ends" } else { "the view is taken here" });
+        // A reserved argument made through a writable view in use: say
+        // that view is (plan §29); not through `c[i]`'s `index_mut`, a
+        // call the program doesn't write, which keeps the plain message.
+        // The view it is made through that the access doesn't go through
+        // (one taken before the argument, if any is).
+        let mut cands: Vec<LoanId> = ln.parents.iter().copied().filter(|&p| self.site_span(p) != site).collect();
+        cands.sort_by_key(|&p| (through.contains(&p), self.site_span(p).lo >= site.lo, std::cmp::Reverse(self.site_span(p).lo)));
+        let parent = cands.first().copied();
+        let call = parent.and_then(|p| self.cfg.call_sites.get(&self.loans[p as usize].site));
+        let from_call = call.is_some();
+        let hidden = call.is_some_and(|(_, hidden)| *hidden);
+        let held = matches!(acc, Acc::Read | Acc::Shallow) && st.held.contains_key(&l) && parent.is_some() && !hidden;
+        if held && let Some(p) = parent {
+            let ps = self.site_span(p);
+            let what = match call {
+                // The read may go through this view's loans, but not
+                // through the same value on every path (LH5).
+                _ if through.contains(&p) => "from this writable view, which is in use until the call: the read goes through it on some paths only (a join, or a loop), not through the same view on every one".to_string(),
+                Some((name, _)) if name.starts_with("the ") => format!("from the view {name} returns, which is in use from its call"),
+                Some((name, _)) => format!("from the view `{name}` returns, which is in use from its call"),
+                None if ps.lo >= site.lo => "from this writable view, taken on an earlier pass of the loop, which is in use until the call".to_string(),
+                None => "from this writable view, which is in use until the call".to_string(),
+            };
+            d = d.note(Some(ps), what);
+        }
         if let Some(u) = self.next_use(st, b, i, l)
             && u != span
             && u != site
         {
-            d = d.note(Some(u), "and used here, later");
+            d = d.note(Some(u), if held { "and used here, by the call it is an argument of" } else { "and used here, later" });
+        }
+        if held {
+            let what = if from_call { "the view a call returns, which is in use, writable, from that call on" } else { "a writable view taken before, so what it views stays in use, writable, from that view on" };
+            return d
+                .note(None, format!("an argument's view of a place is only reserved until its call (two-phase), so later arguments may still read the place; this one is made through {what}"))
+                .help(if from_call {
+                    "work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local"
+                } else {
+                    "work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local; or read the place through the same view the argument is made from"
+                });
         }
         if looped {
             let mut seq = ln.path.clone();

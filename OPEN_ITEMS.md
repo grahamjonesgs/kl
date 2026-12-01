@@ -674,7 +674,8 @@ change it before the build starts):
   libraries loaded with every program (+0.75 s on the board, 1.4%); the
   verification loops stopped after I-a's fifth and I-b's third rounds.
   Recorded as later work, not started: closing main's two-phase loan hole
-  (§2) as a small milestone of its own, before klc ever emits `noalias`;
+  (§2) as a small milestone of its own, before klc ever emits `noalias`
+  (**built** 2026-12-01 as LH, plan §29, branch `loanhole`);
   loading lib/iter.kl only when a program iterates; a way to raise the
   budget's limits; borrowing iterators and `IntoIterator` (with views in
   structs), blanket `impl`s and `DoubleEndedIterator` (with `dyn Trait`
@@ -720,7 +721,40 @@ change it before the build starts):
   it). Not a memory error today (klc emits no `noalias`). Fixing it
   refuses programs main accepts: **approved** by Graham (2026-12-01, §1f)
   as a small milestone of its own, before klc emits `noalias`; I's `c[i] op= v`
-  through `index_mut` is already refused (Ia-f3).
+  through `index_mut` is already refused (Ia-f3). **Fixed** in LH1 7dd4b58 (branch
+  `loanhole`, plan §29): a reservation covers the new loan only, so an
+  argument made through a writable view in use (a call's result, a view
+  variable, a parameter's derived view) keeps that view in use until the
+  call; plain places keep two-phase. Main's programs: 0 newly refused, 0 IR
+  differences; 74 of 400 generated programs newly refused, each refused by
+  rustc. The `index_mut` case still behaves as Ia-f3 made it
+  (fail/gtraits_index_assign_loans.kl, which now also has the hand-written
+  `&*get_mut` form). Decided by Claude, for Graham to review: LH1–LH3.
+  **Adversarial review** (2026-12-01, ~/.cache/kl-loanhole-review/review.md:
+  0 BLOCKER, 1 MAJOR, 1 MINOR, 3 NIT): **fixed** in LH3 baa2e61–LH4 (plan §29
+  "The review's fixes": the same-view exemption needs every view the
+  argument was made through, over all the reading view may hold, so a view
+  joined from a view and its reborrow is refused and cursors' same-view
+  reads compile again; `c[i]`'s calls marked; the guide's example and
+  wording). Against main: 0 newly refused, 0 IR differences in the
+  repository and the guide; 74 of 400 and 60 of 250 (cursor) generated
+  programs newly refused, each refused by rustc. **Verification**
+  (2026-12-01, verify.md: 0 BLOCKER, 1 MAJOR): a reader that is the
+  source on one path and the argument's view on another
+  (`peek(if d { v } else { r })`) passed LH3's union of loans; **fixed** in
+  LH5 (plan §29 "The verification's findings": the same view decided by
+  value, on every path). Against main: still 0 newly refused and 0 IR
+  differences in the repository and the guide; 74 of 400 and 74 of 320
+  (cursor, with either-readers) generated programs newly refused.
+- **A tuple of views counts as one view** (found by the loan hole's
+  second verification, ~/.cache/kl-loanhole-review/verify2.md): `let t =
+  (get_mut(a, 0), a); add_to(&*t.0, peek(t.1));` compiles, a writable
+  view and its source read through one tuple (rustc: E0502). Older than
+  LH: main also accepts `let x = peek(t.1); add_to(t.0, x);`, because a
+  tuple holding views is one view to the borrow checker (plan §9). Not a
+  memory error today (no `noalias`). To close before klc emits `noalias`,
+  with views in structs (milestone V), where a tuple's fields get loans of
+  their own.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.

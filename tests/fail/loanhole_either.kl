@@ -1,0 +1,134 @@
+// The two-phase loan hole (plan §29), the verification's MAJOR (LH5): a
+// reader that is the argument's source view on one path and the view the
+// argument is made from on another (`peek(if d { v } else { r })`) isn't
+// the same view: on the first path the read goes around `r`, a writable
+// view in use. Accepted by LH3 (refused by LH1); rustc refuses each one's
+// Rust twin (with `&mut` for `*`), with the code given. Reading through
+// `r` on every path stays two-phase (tests/run/loanhole_cursor_ok.kl).
+#[derive(Copy)]
+struct N { v: i64 }
+
+struct VN { a: [dyn]N, n: N, bx: box N, xs: [dyn]i64 }
+
+struct Node { value: i64, w: i64, next: box Node }
+
+fn peek(v: *const VN) -> i64 {
+    v.n.v
+}
+
+fn peek_a(v: *const VN) -> i64 {
+    v.a[0].v
+}
+
+fn peekn(n: *const Node) -> i64 {
+    n.w
+}
+
+fn add_vn(p: *VN, o: i64) {
+    p.n.v += o;
+}
+
+fn add_to(p: *N, o: i64) {
+    p.v += o;
+}
+
+fn bumpi(p: *i64, o: i64) {
+    *p += o;
+}
+
+fn fill(s: []i64, o: i64) {
+    s[0] = o;
+}
+
+fn sumg<T: Copy>(v: *const [dyn]T) -> T {
+    v[1]
+}
+
+fn set_g<T>(p: *T, x: T) {
+    *p = x;
+}
+
+fn either(v: *VN, d: bool) {
+    let r = &*v;
+    add_vn(&*r, peek(if d { v } else { r })); // E0502
+}
+
+fn either_var(v: *VN, d: bool) {
+    let r = &*v;
+    let w = if d { v } else { r };
+    add_vn(&*r, peek(w)); // E0502
+}
+
+fn either_field(v: *VN, d: bool) {
+    let r = &*v;
+    add_to(&r.n, peek(if d { v } else { r })); // E0502
+}
+
+fn either_box(v: *VN, d: bool) {
+    let r = &*v;
+    add_to(r.bx, peek(if d { v } else { r })); // E0502
+}
+
+fn either_element(v: *VN, d: bool) {
+    let r = &*v;
+    add_to(&r.a[0], peek_a(if d { v } else { r })); // E0502
+}
+
+fn either_slice(v: *VN, d: bool) {
+    let r = &*v;
+    fill(r.xs[..], peek_a(if d { v } else { r })); // E0502
+}
+
+fn either_join(v: *VN, c: bool, d: bool) {
+    let r = if c { v } else { &*v };
+    add_vn(&*r, peek(if d { v } else { r })); // E0502
+}
+
+fn either_generic<T: Copy>(v: *[dyn]T, d: bool) {
+    let r = &*v;
+    set_g(&r[0], sumg(if d { v } else { r })); // E0502
+}
+
+fn either_cursor(list: *Node, c: bool, d: bool) {
+    let h = list;
+    var p = h;
+    if c {
+        p = p.next;
+    }
+    bumpi(&p.value, peekn(if d { h } else { p })); // E0502
+}
+
+fn main() {
+    var vn = VN { a: [], n: N { v: 5 }, bx: alloc(N), xs: [] };
+    append(&vn.a, N { v: 1 });
+    append(&vn.xs, 1, 2);
+    either(&vn, true);
+    either_var(&vn, true);
+    either_field(&vn, true);
+    either_box(&vn, true);
+    either_element(&vn, true);
+    either_slice(&vn, true);
+    either_join(&vn, false, true);
+    either_generic(&vn.xs, true);
+    var list = alloc(Node);
+    list.next = alloc(Node);
+    either_cursor(list, true, true);
+    let d = vn.n.v > 0;
+    let a = &vn;
+    let r = &*a;
+    add_vn(&*r, peek(if d { a } else { r })); // E0502
+    print(a.n.v, "\n");
+}
+
+// error: loanhole_either.kl:53:17: error: cannot use `*v` while a writable view of `*v` is in use
+// error: loanhole_either.kl:59:17: error: cannot use `*v` while a writable view of `*v` is in use
+// error: loanhole_either.kl:64:18: error: cannot use `*v` while a writable view of `v.n` is in use
+// error: loanhole_either.kl:69:18: error: cannot use `*v` while a writable view of `*v.bx` is in use
+// error: loanhole_either.kl:74:21: error: cannot use `*v` while a writable view of `v.a[..]` is in use
+// error: loanhole_either.kl:79:20: error: cannot use `*v` while a writable view of `v.xs[..]` is in use
+// error: loanhole_either.kl:84:17: error: cannot use `*v` while a writable view of `*v` is in use
+// error: loanhole_either.kl:89:18: error: cannot use `*v` while a writable view of `v[..]` is in use
+// error: loanhole_either.kl:98:21: error: cannot use `*list` while a writable view of `list.value` is in use
+// error: loanhole_either.kl:119:17: error: cannot use `vn` while a writable view of `vn` is in use
+// error: note: from this writable view, which is in use until the call: the read goes through it on some paths only (a join, or a loop), not through the same view on every one
+// error: 10 errors found

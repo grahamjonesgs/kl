@@ -122,5 +122,5 @@ fn main() {
 // error: gtraits_view_of_call.kl:105:26: error: cannot use `vn` while a writable view of `vn` is in use
 // error: gtraits_view_of_call.kl:106:26: error: cannot use `vn` while a writable view of `vn` is in use
 // error: gtraits_view_of_call.kl:107:28: error: cannot use `vn` while a writable view of `vn` is in use
-// error: 8 errors found
+// error: 7 errors found
 // no-error: panicked
