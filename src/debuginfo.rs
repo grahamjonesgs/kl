@@ -202,7 +202,7 @@ impl Di {
             return format!("!{id}");
         }
         let d = prog.defs();
-        let name = TypeDisplay { ty: t, defs: d }.to_string();
+        let name = di_name(t, &d);
         let (size, align) = size_align(t, &d);
         // Reserve the node first: a type may refer to itself (a struct
         // holding a `box` of itself).
@@ -378,5 +378,31 @@ impl Di {
         let _ = writeln!(out, "!{f2} = !{{i32 2, !\"Debug Info Version\", i32 3}}");
         out.push_str(&self.nodes);
         out
+    }
+}
+
+/// A type's DWARF name: as messages show it, but a closure's instance with
+/// its type arguments (`{closure@main.kl:2:18}<i64>`, JD44), so that
+/// lldb, which merges types of one name, never shows one instance's
+/// captures with another's layout (the tools review's MINOR 3).
+fn di_name(t: &Type, d: &crate::types::Defs) -> String {
+    match t {
+        Type::Ptr(x, v) if crate::types::is_closure(x, d) => {
+            let w = match v {
+                crate::types::View::Const => "*const ",
+                crate::types::View::Mut => "*",
+                crate::types::View::Raw => "*raw ",
+                crate::types::View::Own => "box ",
+            };
+            format!("{w}{}", di_name(x, d))
+        }
+        Type::Struct(id) if crate::types::is_closure(t, d) => {
+            let shown = TypeDisplay { ty: t, defs: *d }.to_string();
+            match &d.structs[*id].inst {
+                Some((_, args)) if !args.is_empty() => format!("{shown}<{}>", args.iter().map(|a| di_name(a, d)).collect::<Vec<_>>().join(", ")),
+                _ => shown,
+            }
+        }
+        t => TypeDisplay { ty: t, defs: *d }.to_string(),
     }
 }

@@ -17759,3 +17759,3236 @@ the `either_*` ones).
 **Status of LH5.** LH5 ed295e6. `cargo test` release and debug in full:
 155 unit tests and the suite's 6887 passed, 0 failed, each;
 editors/vscode-test 79 + 13 + 53. No recorded tests/ir.sums hash changed.
+
+## 30. Milestone J: closures
+
+The brief (OPEN_ITEMS.md §1g, Graham 2026-12-01; ~/.cache/kl-brief-j-design.md):
+closures as Rust has them, now that milestone A answers the question that
+kept them out (plan §8, OPEN_ITEMS §2: under manual memory, who frees the
+environment?). A closure is a struct klc makes of what it captures,
+dropped by A like any struct, implementing `Fn`, `FnMut` or `FnOnce`,
+which are generic traits of milestone I, so every call is resolved by
+monomorphization and nothing is on the heap. Kl's views stay second-class
+(§9.2): a struct can't hold one, and views in structs are milestone V. So
+J decides what closures can do with views before V, and what the library
+gets from them: the iterator adapters and consumers that take a function,
+`Option`'s and `Result`'s combinators, sorting.
+
+**The governing rule** (Graham's, as for I): no program that compiles on
+main is refused or changes behaviour or diagnostics, and every
+tests/ir.sums hash stays. Programs main refuses only for lack of closures
+(`(0..4).map(dbl)`, "methods that take a function need closures") become
+accepted, and their messages change. Invariant 1 (§30.13) lists every
+observable difference; there is no exception for a program main accepts.
+
+This section is the design, written before the build (J0) for an
+independent review and revised after it (J0b: §30.16 answers each
+finding, and the body says what the answers changed); nothing here is
+built. It answers the brief's eight
+questions, marked **Q1**–**Q8** where they are answered, and every open
+choice is in "Decisions" (§30.15) as "decided by Claude, for Graham to
+review", with its reason. It builds on I (§28: generic traits,
+projections, the per-instance handler walk, the recursion budget), A (§27:
+drops), D (§9: moves, loans, the second-class rule) and the loan hole's
+fix (§29 on branch `loanhole`, merged before J's build: a reservation
+covers the new loan only), and keeps their structure: the library is Kl
+source where it can be, the built-in parts are rules, and the typed tree
+holds nothing own.rs, borrow.rs, loans.rs or drops.rs haven't seen.
+
+### 30.1 What J adds, in one program
+
+```kl
+struct Reading { sensor: String, value: i64 }
+
+fn reading(s: str, v: i64) -> Reading {
+    Reading { sensor: format(s), value: v }
+}
+
+/// Calls `f` with each index below `n`. It only calls `f`, so `f` may be a
+/// closure that holds views (`total += i` below).
+fn each_index<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+fn main() {
+    let limit = 3;                                       // a `let` number: closures copy it
+    let squares: i64 = (0..10).filter(|x| *x > limit).map(|x| x * x).sum();
+    print(squares, "\n");                                // 271
+
+    var total = 0;                                       // a `var`: closures view it
+    each_index(4, |i| total += i);
+    (1..=4).for_each(|x| total += x);
+    print(total, "\n");                                  // 16
+
+    var count = 0;
+    var tick = move || {                                 // `move`: its own copy of `count`
+        count += 1;
+        count
+    };
+    print(tick(), tick(), " ", count, "\n");             // 12 0
+
+    var rs: [dyn]Reading = [];
+    append(&rs, reading("door", 7), reading("fan", 2), reading("lamp", 0), reading("pump", 5));
+    rs.retain(|r| r.value != 0);                         // "lamp" is dropped
+    rs.sort_by_key(|r| r.value);
+    let names = rs.into_iter().map(|r| r.sensor).fold(format(""), |acc, s| format(acc, s, " "));
+    print(names, "\n");                                  // fan pump door
+
+    let half = Some(9).map(|v| v / 2).filter(|v| *v > 1);
+    print(half, " ", half.map_or(0, |v| v * 10), "\n");  // Some(4) 40
+
+    let ops: [2]fn(i64) -> i64 = [|x| x + 1, |x| x * 2]; // no captures: plain functions
+    print(ops[0](5), " ", ops[1](5), "\n");              // 6 10
+}
+```
+
+`|x| *x > limit` copies `limit` into the closure (a `let` of a `Copy` type
+never changes, so a copy is what Rust's borrow would see), so the closure
+holds no view and `filter` may keep it in its `iter.Filter`. `|i| total +=
+i` writes a `var`: it holds a writable view of `total`, as Rust's closure
+holds a `&mut`, which makes it a **view closure**: second-class like any
+view, so it can be given to `each_index` and `for_each`, which only call
+it, and to nothing that keeps it; while it is in use `total` is borrowed,
+D's loans exactly. `move ||` copies `count` into the closure, which
+changes its own copy (it is `FnMut`, so `tick` is a `var`). `retain` and
+`sort_by_key` are built-in methods of the `[dyn]` array, `map` and `fold`
+methods of the prelude's `Iterator`, `map`, `filter` and `map_or` of
+`Option`. The two closures in `ops` capture nothing, so they are ordinary
+functions and fit a `fn(i64) -> i64`. Run with `--leak-check`: 0
+allocations outstanding.
+
+And for every program written before J: the same program, the same IR.
+`|` and `||` where an expression starts are syntax errors on main, and so
+are `Fn(...)` in a bound and `->` after a closure's parameters; the new
+methods are found after every method main finds (§30.6.1).
+
+### 30.2 The choice: value closures and view closures
+
+The brief offers (a), closures that capture by copy or move only, and (b),
+(a) plus closures that capture views and are second-class. J takes (b),
+built on what Kl already has for exactly this shape: **a tuple that holds
+a view is a view** (milestone Q, guide chapter 6 "Tuples"): it lives in
+locals, parameters and temporaries, carries the loans of what it holds, a
+function returns one only under the one-input rule, and it can't hold an
+owner too. A closure is a compiler-made struct of its captures; one whose
+captures include a view is a view in the same sense, with the same rules,
+checked by the same code (types.rs `view_targets` gains the closure
+structs beside the tuples). One whose captures are values (copies, moves)
+is an ordinary value.
+
+Why not (a) alone. Most of Kl's data is reached through views: strings
+are `str`, collections are lent as slices, parameters are views. Under (a)
+any closure that mentions a `str` or slice parameter is refused, and so is
+every accumulator (`n += x` needs the outer `n`, and copying it would
+silently change a copy: the one wrong answer J must never give). With
+(b), the eager consumers (`for_each`, `fold`, `any`, `all`, `find`,
+`position`, `max_by_key`, `sort_by`, `retain`, `Option.map`, ...), which
+call their function and keep nothing, take view closures; the lazy
+adapters (`map`, `filter`, ...: `iter.Map<I, F, B>` stores the closure)
+take value closures. That covers counters, accumulators, thresholds and
+sorting keys, and leaves a hole for V: a lazy adapter whose closure
+holds a view (`words.into_iter().filter(|w| w == target)` with `target:
+str` a parameter), refused with a help that names the consumer form, a
+`for` loop, or a copy; the hole is wider than one case (below, and
+§30.6.6).
+
+Why not more than (b) (§30.6.6, §30.14). Letting an adapter that holds
+a view closure become a view itself (`iter.Filter<I, F>` second-class
+because `F` is) is the first step of V, generic instances holding views:
+every generic body such an adapter reaches would have to admit views in
+its type parameters, writes through `var self` into a struct holding
+views would need a checked rule, and loans would flow through generic
+results; §30.6.6 weighs it as an option for Graham. Rust's closures that
+hold both an owner and a view are refused, as a tuple can't hold both; a
+closure can't return a view.
+
+**The limit is not small** (the review's MAJOR 7; J0 called it "one
+hole"): a closure is a view closure as soon as it mentions a `str` or
+slice, a `String`, `[dyn]` or `box` it only reads, `self`, a `var`, or a
+`let` over 16 bytes, and most of Kl's data is reached that way, so many
+ordinary lazy chains are refused in J (`idx.into_iter().map(|i|
+names[i])`, `words.into_iter().filter(|w| w != target)`, `.map(|x| x *
+scale)` with `scale` a `var`). §30.6.6 lists the common cases and their
+rewrites, which the guide's chapter 12 shows; the consumers, `Option`'s
+and `Result`'s combinators, the sorts and `retain`, which cover counters,
+accumulators, searches and keys, take every closure.
+
+How the two kinds are told apart is the capture rule (§30.5.2), chosen so
+that a capture is never observably a copy where Rust's would be a borrow:
+a closure copies only what can't change while it lives and is small (a
+`let` or a parameter of a `Copy` type of at most 16 bytes), views what
+may change (a `var`), what isn't `Copy` (an owner it only reads) and what
+is large, and moves what its body moves. `move` copies or moves
+everything, as Rust's `move` does, and makes a first-class closure of one
+that only *reads* a `var`; one that writes a `var` stays a view closure,
+since under `move` it would write its own copy (§30.5.3).
+
+### 30.3 Syntax (Q1)
+
+Rust's, unchanged: Kl's spelling differs only where Kl already does.
+
+```kl
+|x| x + 1                         // the body is an expression
+|x, y| x * y
+|x: i64, y: i64| -> i64 { x * y }  // typed; a return type needs a block body
+|| print("hi\n")                  // no parameters
+|(i, x)| i * x                    // an irrefutable pattern, as `for` takes
+|_| 0
+move |x| x + k                    // captures by copy or move (§30.5.3)
+move || { count += 1; count }
+```
+
+In a bound, Rust's sugar (the only spelling stable Rust has):
+
+```kl
+fn apply<F: Fn(i64) -> i64>(f: F, v: i64) -> i64 { f(v) }
+fn twice<F: FnMut()>(f: F) { var f = f; f(); f(); }
+fn once<F: FnOnce() -> String>(f: F) -> String { f() }
+where F: FnMut(*const T, *const T) -> cmp.Ordering,
+```
+
+`Fn(A, B) -> R` is the trait instance `Fn<(A, B)>` with the binding
+`Output = R` (§30.4.2); without `-> R` the `Output` is `()` (Rust's
+meaning). The arguments are written only this way: `Fn<(i64,)>` is an
+error with the fix to `Fn(i64)` (Rust's angle-bracket form is unstable).
+Since Kl's types never hold `+`, `F: Fn(i64) -> i64 + Copy` means both
+bounds (Rust asks for parentheses there).
+
+**Grammar**, added to the reference's (chapter 21):
+
+```
+primary  += [ "move" ] ( "|" [ cparam { "," cparam } [ "," ] ] "|" | "||" ) cbody
+cparam    = PATTERN [ ":" TYPE ]                      (irrefutable, as `for`'s)
+cbody     = EXPR | "->" TYPE BLOCK
+                                                      (right after `break` [LABEL], `|` and `||` are binary:
+                                                       a closure value there is parenthesized, `break (|x| x)`)
+BOUND    += FNTRAIT "(" [ TYPE { "," TYPE } [ "," ] ] ")" [ "->" TYPE ]
+FNTRAIT   = "Fn" | "FnMut" | "FnOnce"                 (the prelude's; not when a module's own item hides the name)
+```
+
+**The parse.** A closure is a primary expression with the lowest
+precedence, Rust's: its expression body takes everything an expression can
+(`|x| x + 1 == y` is `|x| ((x + 1) == y)`), up to a `,`, `)`, `]`, `}` or
+`;`. It inherits the no-struct-literal restriction of an `if`, `while`,
+`match` or `for` head. `|x| -> i64 x + 1` is an error ("a closure with a
+return type needs a block: `-> i64 { x + 1 }`", with the fix), as in
+Rust. A closure in statement position (`|x| x;`) is accepted with a
+warning, "this closure is never called" (Rust's `unused_must_use` for
+closures).
+
+**Ambiguities with `|` and `||`**, each checked against main's parser
+(main's klc c5f8039, ~/.cache/kl-closures-tmp/probe):
+
+- `|` and `||` as binary operators come after an operand; a closure starts
+  where an operand is expected (`a | b`, `a || b` unchanged; `a || |x| x`
+  is `a || (|x| x)`, a type error). On main, `|` or `||` where an operand
+  is expected is "expected an expression, found `||`", so no program that
+  parses changes.
+- After a block-like statement (`if c { } || f()`), main's parser has
+  ended the statement, and the `||` is that syntax error (probe p5.kl);
+  in J it starts a closure statement (warned as never called), as in
+  Rust.
+- **After `break` and `continue`** (the review's MINOR 1): main's `break`
+  takes a value only when the next token can start one (parser.rs
+  `starts_expr`), and `|` and `||` can't, so main compiles `break | 3` as
+  `(break) | 3`, `break || true` as `(break) || true`, and `continue ||
+  false` (probe r2.kl prints `3 2`). J keeps that parse (`starts_expr`
+  unchanged): after `break`, with or without a label, `|` and `||` are
+  binary operators, and a closure as a `break`'s value is written in
+  parentheses, `break (|x| x + 1)`; after `continue`, which takes no
+  value, they are always binary. Rust differs: its `break` takes a closure
+  there (`break || true` breaks with a closure value); J follows main, the
+  governing rule, and the parenthesized form means the same in both, so
+  it is what the guide shows. `return`, whose value main parses whenever
+  any token follows but `;` or `}`, gives "expected an expression, found
+  `||`" on main (probe r1.kl), so `return |x| x + 1` returns a closure,
+  as in Rust.
+- Patterns (`A | B =>`, `1 | 2`) are parsed by the pattern parser, never
+  as expressions, so a pattern's `|` can't start a closure; a match arm's
+  body is an expression, so `A => |x| x + 1,` is a closure.
+- `||` is one token: in prefix position it is a closure without
+  parameters; `| |` (two tokens) is the same.
+
+**`move` is a contextual word** (not a keyword, as `type` and `where` are
+contextual for I): a program may have a function, local or field called
+`move` (`fn move(r: *Robot, dx: i64)` is a likely name), which a keyword
+would refuse. But main accepts `let move = 3; print(move | x);` (probe
+p3.kl), where `move` before `|` is an operand. So `move` starts a closure
+only where an operand is expected, before `|` or `||`, **in a file in
+which every other identifier token `move` is followed by `|` or `||`**,
+where "other" leaves out three kinds that can't name a value `|` or `||`
+applies to: a `move` after `.` (a field, method or variant: `r.move(1)`),
+after `fn` (a function's or method's declaration), and before `(` (a call,
+or a declaration). A token scan of the file decides it before parsing. So
+a file with `fn move(r: *Robot, dx: i64)` and calls `move(r, 1)` keeps its
+`move` closures (the review's MINOR 2).
+
+*Why the scan is exact for main's programs.* On main, `move | x` or `move
+|| x` with `move` an operand compiles only if `move` names a value whose
+type `|` or `||` takes (an integer, `bool`, or since I a type with
+`ops.BitOr`); a function can't be such an operand (no operator applies to
+a `fn` value). A value named `move` is declared or brought into the file
+(a module is a file, §11; there are no glob imports, chapter 13) by one
+of: `let move`, `var move`, a top-level `let`/`var`/`shared var`, `extern
+let`/`extern var`, a parameter `move: T`, a pattern binding (`Some(move)`,
+`(move, y)`, `S { move }`, `for move in`, `move @ p`, an arm `move =>`),
+or `use m.{move}`. In each the token is followed by `=`, `:`, `,`, `)`,
+`}`, `in`, `@` or `=>`, never by `(`, `|` or `||` (an alternative `move |
+y` in a pattern would bind a name, which main refuses), and is preceded by
+neither `.` nor `fn`. So the file of every main program that `|`s a value
+named `move` has an "other" `move` token and keeps main's parse. A file
+that names a value `move` and writes `move |x| ...` gets main's parse of
+the latter, and J adds a note to the error that follows ("`move` is an
+ordinary name in this file, because line 4 declares it; rename it to
+write `move` closures").
+
+**`klc fmt`** (rustfmt's choices; never changing tokens, U's N8): `|x| x +
+1`, `|x: i64, y| -> i64 {`, `move |x|`, `||`; no spaces inside the bars
+(between parameters, `, `);
+a block body is laid out as any block; a closure that is a call's last
+argument and has a block body "overflows" (rustfmt's), so
+
+```kl
+xs.into_iter().for_each(|x| {
+    total += x;
+    print(x, "\n");
+});
+```
+
+keeps the call on one line and indents the body once. `| |` (two tokens)
+stays as written, as fmt never changes tokens (the review's NIT 2).
+`Fn(i64) -> i64`
+with a space either side of `->`, none inside the parentheses. fmt_tests.rs
+round-trips each form, and the suite's check that every `.kl` file and
+guide fence is formatted covers the new library code.
+
+### 30.4 Closure types and the `Fn` traits (Q2)
+
+#### 30.4.1 The closure's type
+
+Each closure expression has **its own anonymous type**, a struct in the
+struct table with a `closure` mark beside `tuple` (types.rs `StructDef`):
+its fields are the captures (§30.5), in the order the body first mentions
+them, named after the captured variables; its type parameters are those
+of the enclosing item's (the function's and its `impl`'s, projection
+parameters included, §28.3.2) that the types of its captures and its
+signature (parameters and result) mention, and no others (J0c, the
+verification's MAJOR 1; Rust makes a closure generic in all its parent's
+parameters, which Kl needn't copy): a closure in `largest<T>` that
+compares two `T`s is generic in `T`, one instance per `T`; `|x| *x > 0`
+in the same function is generic in nothing. Whether it is a view closure
+is decided by its fields alone, at the template and at every instance:
+a view closure given as a type argument makes a closure a view only
+through a field that holds it (rule 2(d) of §30.5.5 governs that). Unlike a struct the program
+declares, a closure's fields may have projection types (`I.Item`): ID9
+keeps projections out of declared fields because they are resolved before
+any `impl` is known, and a closure's type is made while its body is
+checked, after every `impl` is; monomorphization substitutes them as it
+substitutes the enclosing body's (§28.3.2).
+
+- **Shown** (messages, hover, `print` of a type in `klc doc`) as Rust
+  shows it: `{closure@main.kl:12:15}`, the file, line and column of its
+  first `|` (or of `move`).
+- **Copy** when every capture is `Copy` (Rust's rule; Kl's views copy,
+  and a view closure never owns, §30.5.4, so it is always `Copy`), **Clone**
+  when every capture is (`clone(f)`, W's automatic `Clone`), an **owner**
+  when a capture is (types.rs `owns`, through the fields), a **view**
+  when a capture is (`view_targets`, as for tuples).
+- **Not** `PartialEq`, `PartialOrd`, `Display`, `Debug` (no `==`, no
+  `print`; "a closure can't be compared" / "printed"), not across C, not
+  `#[repr]`-able (it can't be named). A value closure's zero
+  value (`alloc` of a type parameter that is one, `take`) has its
+  captures zeroed: calling it runs the body on those (a null `box` panics
+  as any null box does, a null `fn` value as any null function value:
+  chapter 7), never undefined behaviour. A view closure has no zero value:
+  no generic body may `alloc`, zero or otherwise make a value of a type
+  parameter that may be one (§30.5.5's rule 2 counts every mention of the
+  parameter, the review's MAJOR 5), its type can't be written anywhere
+  else, and `take(&v)` of a view is refused already.
+- **Different closures have different types**, so `[|x| x + 1, |x| x *
+  2]`, and `if c { |x| x } else { |x| -x }`, are errors ("no two closures
+  have the same type") unless an expected `fn` type makes both functions
+  (§30.4.6), with the help "give it a `fn(i64) -> i64` type: neither
+  captures anything". A closure expression run again (in a loop, or each
+  call) has the same type each time: `var f = |x: i64| x; for i in 0..3 {
+  f = |x: i64| x; }` is an error (two expressions), but a value made by
+  the same expression may be assigned over another of it.
+
+#### 30.4.2 The traits
+
+In the prelude (Rust's prelude has them), hidden per module by a module's
+own item of the name (§28.3.9's `hides_prelude`, never reserved: main
+accepts a struct called `Fn`):
+
+```kl
+/// What can be called once: every closure and function value.
+pub trait FnOnce<Args> {
+    type Output;
+    fn call_once(self: Self, args: Args) -> Self.Output;
+}
+
+/// What can be called more than once, changing itself.
+pub trait FnMut<Args>: FnOnce<Args> {
+    fn call_mut(var self, args: Args) -> Self.Output;
+}
+
+/// What can be called through a read-only view.
+pub trait Fn<Args>: FnMut<Args> {
+    fn call(self, args: Args) -> Self.Output;
+}
+```
+
+Rust's three traits, with Kl's receivers (`self: Self` by value, `var
+self` a writable view, `self` a read-only view). Two exceptions to I's
+rules, each confined to these three traits:
+
+- **`Args` is never checked as a value type**: it may be `()` (`Fn()`),
+  a tuple holding views (`filter`'s `(*const T,)`), or one mixing owners
+  and views (`Fn(String, str)`), which the tuple rule refuses as a type
+  (the review's NIT 1). It exists only as the packed argument list of a
+  call (§30.4.4): never a value in memory, a local, a field, or a type a
+  body can name.
+- **`Output` may be `()`**, and is always the bound's binding: the sugar is
+  the only spelling and always binds it (`-> R`, or `()` without an
+  arrow), so `F.Output` is that type, never a projection parameter. A `()`
+  reached through it is a concrete `()` in the template, where U's rules
+  apply as written (`Cell<F.Output>` with `F: Fn()` is `Cell<()>`,
+  refused at the template, as main refuses `id(h())`, probe u2.kl). A
+  result type parameter (`R` in `F: FnOnce() -> R`) may be `()` where the
+  function only passes its values on as results: the *result-only* rule
+  (§30.5.9, the review's MAJOR 3). `Output` is never a view (§30.4.7) nor
+  `!` (§30.4.3).
+- **No `impl` of them may be written** ("closures and functions implement
+  `Fn`, `FnMut` and `FnOnce`; a type of yours can't": Rust's are
+  unstable): they hold by built-in rules only (§30.4.3), as I's `Into`
+  does (§28.4), so coherence needs nothing new.
+
+`call`, `call_mut` and `call_once` can't be called by name ("call the
+value: `f(x)`"; Rust's are unstable too): a call `f(a, b)` of a value
+whose type implements one of the traits is, in the typed tree, the trait
+call with the arguments packed in a tuple literal (§30.4.4). Projections
+work as I's: `F.Output` is the result of a bounded `F` (through
+`FnOnce`, a supertrait of all three), usable wherever a projection is;
+the usual way to name a result is a parameter of its own, `fn apply<R, F:
+Fn(i64) -> R>(f: F) -> R`, as in Rust.
+
+#### 30.4.3 Which types implement them
+
+| Type | `FnOnce<(A..)>` | `FnMut<(A..)>` | `Fn<(A..)>` | `Output` |
+|---|---|---|---|---|
+| a closure that moves a capture out (or calls an `FnOnce` capture) | yes | no | no | its result type |
+| a closure that writes a capture (or through one, or calls an `FnMut` capture) and moves none out | yes | yes | no | its result type |
+| any other closure | yes | yes | yes | its result type |
+| `fn(A..) -> R` (a function value; may be null: the call panics, chapter 7), `R` neither a view nor `!` | yes | yes | yes | `R` |
+| `*G`, a writable view of a `G` that implements `FnMut` (a value closure, or in a generic body a call-only parameter, §30.5.5) | yes | yes | no | `G`'s |
+| `*const G`, a read-only view of a `G` that implements `Fn` | yes | yes | yes | `G`'s |
+| a type parameter | by its bounds (`F: FnMut(..)` gives `FnOnce` too) | | | its binding or `F.Output` |
+| anything else | no | | | |
+
+The parameter types `(A..)` are the closure's (or the function type's),
+exactly: a closure taking `*i64` doesn't implement `FnMut(*const i64)`,
+nor one taking `i32` `Fn(i64)` (Kl has no subtyping between them; Rust
+the same). The kind (the first column) is worked out from the body after
+its captures are (§30.5.2), as Rust's closure kind is: "writes a capture"
+means an assignment or compound assignment to a captured place or a part
+of it, a write through a captured view (`*p = 1`, `xs[i] = 0`), a
+writable borrow of one (`&n`, an implicit one: a `var self` method, an
+`append(&v, ...)`, `take`, `swap`), or a call of a captured `FnMut`;
+"moves out" means a captured owner used by value (an argument, `return`,
+a struct literal's field, `free`, `drop`, `forget`), or a call of a
+captured `FnOnce`. A function value with a view result (`fn(str) -> str`,
+allowed for `fn` types by the one-input rule) implements none of them in
+J (§30.4.7), nor one with a `!` result (a `-> !` callback; its result
+could only reach a result parameter as `!`, which is never a type
+argument, §30.5.9).
+
+The two view rows are Rust's `impl<F: FnMut> FnMut for &mut F` and
+`impl<F: Fn> Fn for &F` (added in J0b, the review's MAJOR 4): they let a
+generic body forward its closure by view (§30.5.5). A view of a concrete
+view closure can't be made (main's rule: a pointer can't point to a type
+that holds a view, probe v1.kl), so they never apply to one outside a
+generic body.
+
+The rules are cases in check/ops.rs's `satisfies` and gtraits.rs's
+`satisfies_inst` and `project`, as I's built-in implementations are
+(§28.4); a closure type is matched by its kind and its signature, a
+function type by its signature, a view by its target.
+
+#### 30.4.4 Calls
+
+`f(a, b)` where `f` is a place or an expression whose type implements
+one of the traits (a closure local, a parameter `f: F`, a field
+`s.on_press` of a closure or bounded type, a call's result) is:
+
+| `f`'s type | the call | `f` must be |
+|---|---|---|
+| a view closure (§30.5.4) | its body, given a **copy** of `f` (it is `Copy`, owns nothing and changes nothing of its own) | readable, even if it is `FnMut` (J0c: no `var` needed, JD42) |
+| a view `*G` or `*const G` of a type implementing the trait (§30.4.3) | `G`'s `call_mut`/`call` with **the view itself** as the receiver (a copy of `f`, never `&f`) | readable |
+| a value closure or a type parameter, implementing `Fn` | `Fn.call(&f, (a, b))`: a read-only borrow | readable |
+| one implementing `FnMut` (not `Fn`) | `FnMut.call_mut(&f, (a, b))`: a writable borrow | a writable place (`var`), as Rust's `let mut f` |
+| one implementing `FnOnce` only | `FnOnce.call_once(f, (a, b))`: `f` moves | movable (a `FnOnce` called twice is a use after move) |
+
+**A view closure is passed to its body by value** (J0b, the review's
+MAJOR 1, the supervisor's ruling): its captures are copies of views and
+of `Copy` values, none of which its body may change (§30.5.3), so
+the copy is exact, and the call is an ordinary call with a by-value
+argument holding views, whose loans main's rule already checks against
+the other arguments (§30.5.6). No view of a struct holding views is
+made, at the call or in the body (§30.5.8). In a generic body the call is
+the bound's trait call (the template can't know `F` is a view closure);
+at an instance whose `F` is one, mono_traits.rs's `builtin_op` makes it
+the body's call with the closure copied from the receiver, after every
+check has run. **A call through a view** `f: *G` or `*const G` (J0c, the
+verification's MINOR 1) passes `f` itself, a copy of the view, where
+`G`'s call takes `&g`: `builtin_op` makes `FnMut.call_mut(f, ..)` with
+`G`'s receiver, or at an instance whose `G` is a view closure the body's
+call with the closure copied from `*f`; no `**G` is ever made. **A view
+closure needs no `var` to be called** (J0c, MINOR 4): it is called by
+copy, so `let f = |x: i64| n += x; f(1);` works, and so does `(0..3).
+for_each(|i| f(i))`, which copies `f` (a `Copy` value holding views) into
+the outer closure and calls the copy there; Rust needs `let mut f` and a
+capture of `&mut f`; the effect is the same, and the copies share `f`'s
+loans as copies of a `*T` do.
+
+For a type parameter the strongest of its bounds decides, as in Rust. A
+`fn` value keeps main's call (an indirect call; no trait call is made for
+it outside generic code). The arguments are evaluated after `f`, left to
+right (Kl's order); the tuple is a literal the call's lowering spreads
+(§30.7), never a value in memory. The error for calling a `let` or a
+parameter whose type is only `FnMut` (a value closure or a type
+parameter: a view closure needs none) is "calling `f` changes it (it is
+`FnMut`), so it must be a `var`", with the fix inserting `var f = f;`
+before the statement for a parameter (Kl's parameters are immutable,
+chapter 4; Rust writes `mut f: F`) or changing `let` to `var`.
+
+**Fields** (Kl's rule for fields of `fn` type, chapter 7, extended): `s.f(x)`
+where `f` is a field whose type implements an `Fn` trait calls the field,
+after `s`'s own methods and before its traits' (W's order: methods, then
+callable fields, then traits), and `(s.f)(x)` always does. So
+`struct Button<F> { on_press: F }` with `impl<F: FnMut(i64)> Button<F> {
+fn press(var self, by: i64) { self.on_press(by); } }` reads as main's
+`fn`-field programs do. (Rust needs the parentheses; Kl's convention wins,
+the brief's rule.)
+
+#### 30.4.5 Inference of parameter and return types
+
+Kl's inference is local to a call (U, §23.2); a closure is typed from what
+is expected of it there, and from its body:
+
+1. **An argument whose parameter's type is a type parameter `F` with an
+   `Fn`-family bound** (`map`, `for_each`, user functions): closures are
+   a fourth rank in U's `infer` (after the arguments with types of their
+   own, the expected type, the literals and the arguments needing
+   context), so the receiver and the other arguments have filled what
+   they can. The bound's `Args`, substituted with what is known and
+   normalized (`Self.Item` at `Range<i64>` is `i64`), gives each
+   parameter's type; the binding `Output = B` gives the return type if it
+   is known. The body is checked with those; its type (or the written
+   one) is unified with the `Output` binding, filling `B`. So
+   `(0..10).map(|x| x * 2)` has `x: i64` and `B = i64`, and `apply(|v| v
+   + 1, 3)` with `fn apply<T, F: Fn(T) -> T>(f: F, x: T)` has `T = i64`
+   from the literal first. When several closures are arguments, the rank
+   is repeated (J0b, the review's MINOR 4a): each pass types every
+   closure whose parameter types are all known by then, and fills what
+   its result tells, until a pass types none; so `compose(|y| y * 2, |x|
+   x + 1, 3)` with `fn compose<A, B, C, F: Fn(A) -> B, G: Fn(B) -> C>(g:
+   G, f: F, a: A) -> C` types `f`'s closure first (`A` from the literal),
+   then `g`'s (`B` from `f`'s result), as rustc does.
+2. **An expected `fn` type** (`let f: fn(i64) -> i64 = |x| x + 1;`, an
+   argument for a `fn` parameter, an array of them, a struct field):
+   the parameter and result types are the function type's, and the
+   closure must capture nothing (§30.4.6).
+3. **Anything else** (`let f = |x| x + 1;`, an argument for a plain type
+   parameter `T`): each parameter needs its type written. Kl has no
+   inference variables that a later use could fill (Rust infers `x` from
+   `f(3)` later); the error is "can't infer the type of `x`: write `|x:
+   i64|`", and Rust's habit of leaving them off works wherever the
+   closure is an argument of a function that says what it takes, which
+   is almost every closure.
+
+The **return type** is the written one, else the expected one when it is
+fully known (case 1 or 2), else worked out from the body as rustc does
+where Kl's local inference can (J0b, the review's MINOR 4b): it starts
+unknown, and each `return e`, each `?` and the tail say what they can: a
+`?` on an `Option<X>` that it is an `Option`, a `?` on a `Result<X, E>`
+that it is a `Result<_, E>` (with the return type unwritten `?` converts
+nothing, its error type is the operand's; rustc can't infer through
+`From` there either), a `return e` or the tail its whole type. The
+answers combine (J0c, the verification's NIT 3): each later one, the
+tail included, is checked against the partial type the earlier ones
+gave and fills its holes, so `.map(|s| { let v = parse(s)?; Some(v * 2)
+})` returns `Option<i64>`, and a `?` on a `Result<X, E>` with a tail `Ok(v
+* 2)` gives `Result<i64, E>`. A
+disagreement, or no complete answer, is the error "write the closure's
+return type: `|x| -> T { ... }`", naming the two that disagree. A body of type `!` (`|| panic("no")`) takes the expected return
+type, else `()` (Rust's fallback). A parameter count unlike the bound's
+is "this closure takes 1 parameter, but `fold` gives its closure 2:
+`|acc, x|`". A parameter type unlike the bound's is the bound's message,
+naming the parameter ("`|x: *i64|` here, but `filter` gives a `*const
+i64`").
+
+#### 30.4.6 Function values: `Fn` for `fn`, and capture-free closures as `fn`
+
+- **`fn` types implement all three traits** (§30.4.3), so a function name
+  or `fn` value goes wherever a closure does: `(0..4).map(dbl)` (main's
+  "methods that take a function need closures" becomes a program),
+  `xs.sort_by(cmp_len)`. A function value is a pointer; the call is
+  indirect at `-O0`, and at `-O2` LLVM usually makes it direct once the
+  adapter is inlined and the pointer is a constant.
+- **A closure that captures nothing coerces to a `fn` type** where one is
+  expected (Rust's rule): `let ops: [2]fn(i64) -> i64 = [|x| x + 1, |x|
+  x * 2];`, `Button { name: "plus", on_press: |c, by| c.n += by }` with
+  main's chapter-7 `fn(*Counter, i64)` field, a top-level `let F:
+  fn(i64) -> i64 = |x| x * 2;` (a constant: capturing is impossible at
+  top level, and a top-level closure needs a `fn` type), a `fn` parameter.
+  The value is the address of the closure's body, an ordinary function
+  (§30.7); two coercions of one closure expression are `==`. A closure
+  that captures is refused there: "this closure captures `k`, so it isn't
+  a `fn(i64) -> i64`: a function value holds no state", with the help
+  "pass `k` as a parameter, or make the parameter generic: `F: Fn(i64)
+  -> i64`". The parameter and return types must match exactly, as for
+  main's function values.
+- A coerced closure may have view parameters (as `fn` types may); its
+  result can't be a view (§30.4.7).
+
+#### 30.4.7 What a closure is not, in J
+
+- **Generic**: a closure has no type parameters of its own (Rust has no
+  generic closures either); `|x| x` with no expected type needs `x`'s
+  type written.
+- **Recursive**: it has no name to call itself by (Rust the same); a
+  recursive helper is a `fn`.
+- **Returning a view**: a closure's result (and an `Fn` trait's `Output`)
+  is storable or `()`. Rust's `|p: &P| &p.name` needs the one-input rule
+  for closures and an `Output` holding a loan of the argument; that waits
+  for V (§30.14). The error: "a closure can't return a view in Kl yet:
+  return an index, a copy or an owned value".
+- **Returned from a function that names its type**: a closure's type can't
+  be written, and Kl has no `impl Trait` (W refuses it). So a function
+  can return a closure only as a `fn` (capturing nothing: `fn adder() ->
+  fn(i64) -> i64 { |x| x + 1 }`), or a value of a type parameter it was
+  given; and an adapter chain only with named functions, whose `fn`
+  types implement the traits (the review's NIT 4): `fn evens(n: i64) ->
+  iter.Filter<Range<i64>, fn(*const i64) -> bool> { (0..n).filter(is_even)
+  }` with `fn is_even(x: *const i64) -> bool` (a closure there would have
+  its own type, which the signature can't name; the guide shows this).
+  Returning a capturing closure (`fn make_adder(k: i64) -> impl
+  Fn(i64) -> i64 { move |x| x + k }`), and returning an adapter chain
+  with a closure in it, need `impl Trait` in return position, which J
+  leaves out and §30.14 sketches; storing one past its maker's scope in a
+  callback table needs Y (`box dyn Fn`). **Closures returning closures**
+  are fine: `let adder = |k: i64| move |x: i64| x + k;` then `let add3 =
+  adder(3);`, whose type is the inner closure's.
+
+### 30.5 Captures and ownership (Q3)
+
+#### 30.5.1 What is captured: whole variables
+
+A closure captures each **local variable of an enclosing scope** that its
+body mentions (a `let`, `var`, parameter, `for` or `match` binding, a
+hidden local of a desugaring, `self`), once, whole. Top-level items
+(functions, `let`/`var` globals, `shared` variables, devices, constants)
+are never captured: the body reaches them as any function does. A closure
+inside a closure captures from both scopes, and the outer closure captures
+what the inner one needs from outside it (with at least the inner's mode,
+§30.5.2).
+
+Whole variables, as Rust 2018, not Rust 2021's disjoint fields
+(`move || s.name` moves all of `s`): simpler to state, to check and to
+show, and D's loans narrow to the paths a body uses anyway only through a
+view, which a capture of a whole variable is. What is lost: a closure
+writing `st.sum` keeps all of `st` borrowed while it lives (Rust 2021
+borrows `st.sum`), and `move || s.name` moves all of `s`; the help says to
+bind the field first (`let name = s.name;`), the idiom Rust 2018 had.
+Disjoint captures can come later without refusing a program J accepts
+(they only capture less) (§30.14).
+
+#### 30.5.2 How: the capture modes
+
+| The variable | the body only reads it | writes it (§30.4.3) | moves it |
+|---|---|---|---|
+| a `let`, parameter or binding of a `Copy` type of at most 16 bytes, of a `Copy` type that holds a view (any size: a view of it would be a view of a view), or of a `Copy`-bounded type parameter | **copy** | (a `let` can't be written: main's error) | copy |
+| a `let`, parameter or binding of a larger `Copy` type that holds no view | **read-only view** | (can't be written) | (a copy is a read: read-only view) |
+| a `let`, parameter or binding of an owning type | **read-only view** | (can't be written) | **move** |
+| a `var` of a `Copy` type that holds no view | **read-only view** | **writable view** | (a copy is a read: read-only view) |
+| a `var` of an owning type | **read-only view** | **writable view** | **move** |
+| a `var` whose type is a view (or holds one) | refused | refused | refused |
+| any variable, in a `move` closure | **copy** (a `Copy` type, any size) or **move** (an owner) | the closure's own copy (`var` needed, Rust's `mut`), unless the closure holds a view (§30.5.3) | the closure's own |
+
+- **A view is copied** (a `let` or parameter of view type: `xs: []i64`,
+  `s: str`, `p: *T`): Kl's views are `Copy`; the closure holds a copy,
+  with that view's loans, and so is a view closure. A `str` local that is
+  static (§9.2's per-local staticness: every value it is given is a
+  literal or a constant) is copied as a static string, which a struct's
+  field may hold, so it leaves the closure a value closure (`let sep =
+  ", "; ... .map(|w| format(w, sep))` is fine in a lazy adapter).
+- **A small `let` of a `Copy` type is copied** because it can't change: a
+  copy and a view of it read the same values for as long as the closure
+  can be used, so the copy is what Rust's borrow would see, and the
+  closure stays first-class. (A `let` changes only through `unsafe` code
+  writing through a raw pointer, which is that code's responsibility, as
+  for any `let`.) **Small** is at most 16 bytes (J0b, the review's MINOR
+  3): two words, which covers every scalar, a `str` or slice view, a `fn`
+  value and a pair of them. A larger one that holds no view (an array, a
+  big struct) is viewed read-only (one that holds a view is copied
+  whatever its size, since a view of it would be a view of a view, which
+  §9.2 forbids; such a closure holds views anyway): a copy would put the whole value on the stack at each
+  closure expression (and each call of a view closure, passed by value),
+  where Rust's borrow puts a pointer, which matters in handlers and on
+  bare metal; a view of a `let` conflicts with nothing, since nothing
+  writes it, so the only cost is that the closure is a view closure, and
+  `move` copies the value when that is what is wanted. A type parameter
+  bounded `Copy` (in a generic body) is copied whatever its size at an
+  instance: the mode is decided on the template (§30.8), where the size
+  isn't known, and the `Copy` bound is the author's choice; so is a type
+  built from such parameters (`[4]T`, `(T, T)`, `Pair<T>` with `T: Copy`;
+  J0c, the verification's NIT 2); a `T` without `Copy` is an owner. A view
+  closure is copied at each call (§30.4.4), so klc warns when one is over
+  64 bytes (a `Copy` value over 16 bytes that holds a view is copied, as
+  it can't be viewed): "this closure is 4112 bytes and is copied at each
+  call: bind the part it needs (`let a = t.0;`) first", naming the
+  largest capture.
+- **A `var` is viewed**, read-only if the body only reads it, writably if
+  it writes it, so that the closure sees the variable's current value and
+  changes the variable itself, exactly as Rust's closure does; D's loans
+  then refuse what Rust refuses (`limit = 10` while a closure reading
+  `limit` is still to be used). A `var` of a `Copy` type the body reads
+  is not copied even though a copy would usually do, because it could
+  change while the closure lives, and the copy would then quietly
+  disagree with Rust. The cost is that such a closure is a view closure;
+  `move` (or `let limit = limit;` before it) makes it a value closure,
+  and the error at a lazy adapter offers both (§30.5.5).
+- **A `var` whose type is a view, or holds one** (`var cur: *Node`),
+  would need a view of a view, which §9.2 forbids (a `**T` could replace
+  the inner view with another of other loans): refused, "the closure
+  would need a view of `cur`, which is itself a view: make it a `let`
+  (closures copy views) or write `move`". Rust captures it by reference;
+  Kl's programs rarely keep a view in a `var` across a closure. Under
+  `move` it is copied as a `let` would be, and read-only in the body
+  (§30.5.3).
+- **An owner the body only reads** is viewed read-only (Rust's by-ref
+  capture), not moved: the variable stays usable after the closure.
+  `move` moves it in.
+- **Moved** captures (a body that moves an owner out, or `move`) are
+  moved into the closure when the closure expression runs, as in Rust:
+  using the variable afterwards is main's "use of moved value", with a
+  note at the closure ("moved into this closure, which uses it by value
+  at line 9").
+- **Mixed captures are refused**: a closure that would hold a view and
+  own something ("this closure would hold a view of `n` and own `s`, and
+  a closure, like a tuple, can't hold both"). The help depends on the body
+  (J0b, the review's MAJOR 6): if every `var` it views is only read,
+  `move` (it then copies them and owns `s`: a value closure); if it writes
+  one, `move` would make it write its own copy and leave the `var`
+  unchanged, so the help is to take what it needs from the owner first
+  (`let k = s.len;`) or to view the owner through a `let` (`let text: str
+  = s;`), leaving a view closure that writes the `var`; and when the body
+  moves the owner and writes a `var` (`opt.unwrap_or_else(|| { count +=
+  1; s })`), neither works, so the help names `match` or `if let` on the
+  receiver with the closure's body written in the arm (J0c, the
+  verification's NIT 3). Rust accepts mixed closures; it is the tuple rule
+  (chapter 6), and V can lift both.
+- `self` in a method is captured as any parameter: `self` (a `*const
+  Self`) and `var self` (a `*Self`) are views, copied (a view closure);
+  `self: Self` follows its type.
+
+The capture modes are worked out after the body is checked, by a walk over
+its typed tree (`H` nodes) that classifies each use of an outer local as a
+read, a write or a move, as own.rs and borrow.rs classify uses (a place
+under an assignment, a writable borrow explicit or implicit, an owner used
+by value); then the closure's struct is made, and the body's uses of
+captures are rewritten to the struct's fields (§30.5.8).
+
+#### 30.5.3 `move`
+
+`move |x| ...` captures every variable the body mentions by copy (a `Copy`
+type, views included) or by move (an owner), never by view of the
+variable: Rust's `move`. A `move` closure is a value closure unless it
+copies a view (`move |w| w == target` with `target: str` copies the view:
+still a view closure, and the error says so: "`move` copies `target`, but
+`target` is a view (a `str` parameter), so the closure still holds one").
+Its body writes its own copies: `var count = 0; var tick = move || {
+count += 1; count };` counts in `tick`, and `count` stays 0 (Rust the
+same); the variable must be a `var` to be written in the body (Rust's
+"cannot assign to `count`, as it is not declared as mutable"), and the
+closure must be a `var` to be called (it is `FnMut`). Because that is a
+silent change for a body that writes a `var`, klc never offers `move` to
+such a closure (§30.5.5, §30.9).
+
+**Captured views are read-only in every body** (J0b, the review's
+BLOCKER 1, the supervisor's ruling), `move` or not. A capture whose type
+is a view or holds one (a copied `p: *T`, `s: str`, `xs: []T`, a tuple
+or `Option` of views, a `var` holding a view copied by `move`) can't be
+assigned, nor any part of it (`p = q`, `t.0 = &x`, `t.1 = 2`): "`p` is a
+view the closure copied; a closure can't change its views". Writing
+*through* it stays allowed exactly as the view allows: `*p = v`, `p.f =
+v` through a `*T`, `xs[i] = v` through a writable slice, `append(xs, ...)`
+through a `*[dyn]T`. A `var` the closure *views* (§30.5.2) is written
+whole (`n += x`, `n = 0`, `append(&v, ...)`), because in the body its name
+means what the view views, never the view: those writes go through the
+capture and are allowed. Without the rule, a `move` closure could store
+in itself a view of its own parameter or of a local of one call and read
+it at the next (`move |q| { print(*p); p = q; }`; rustc refuses both
+twins, E0521, design/rs/blk.rs, blk2.rs).
+
+**A view closure has no state of its own that changes** (J0b, the
+review's MAJOR 1): every capture it copies is read-only in its body, so
+`move || { count += 1; *p += count }` (a view `p` and its own counter) is
+refused, "a closure that holds a view can't change state of its own
+(`count`): keep the counter in a `var` outside, which the closure then
+views". That is what makes passing a view closure to its body by value
+exact (§30.4.4).
+
+#### 30.5.4 Value closures and view closures
+
+A **view closure** captures at least one view (by viewing a variable, or
+by copying a view). Like a tuple holding a view (chapter 6), it:
+
+- lives only in locals (`let`, `var`), parameters, temporaries, and an
+  `Option`, `Result` or tuple that is then a view itself, and as the
+  argument of a **call-only parameter** (§30.5.5);
+- carries the loans of its views from the closure expression to its last
+  use (D's liveness), so while it may still be called, what it views
+  writably can't be read, written, moved or freed, and what it views
+  read-only can't be written, moved or freed, by anything else;
+- is never stored in a field, an element, a `[dyn]`, a box, a global, or
+  returned (a function's result can't hold one: closures don't return
+  views, and the one-input rule gives a function's result its view
+  parameter's loans, which a closure in the result would not be);
+- never owns (the mixed-capture refusal, §30.5.2), so it is always
+  `Copy`: copies share its loans, as copies of a view do, and two copies
+  given to one call are refused when one writes (§9.4's "copies of one
+  view");
+- changes nothing of its own (§30.5.3) and is passed to its body by value
+  (§30.4.4); `&f` of one is refused, as `&t` of a tuple holding a view is
+  on main (probe v1.kl), with the help "pass the closure itself: it is
+  `Copy`".
+
+A **value closure** captures only copies of non-view values, static
+`str`s and moved owners: it is an ordinary value, `Copy` or an owner by
+its captures, and goes anywhere a value does: a lazy adapter, a field of
+a generic struct (`Button<F>`), an `Option<F>`, a `[dyn]` array of one
+closure type, a function's result through a type parameter.
+
+#### 30.5.5 Call-only parameters: where a view closure may go
+
+(Revised in J0b: rule 2 counts every mention of the parameter, the
+review's MAJOR 5; forwarding, MAJOR 4.)
+
+A view closure can be given to a generic function only if the function
+never keeps it, never makes another value of its type, and passes it on
+only to places that keep the same promise. J infers this per type
+parameter, from the template, and calls such a parameter **call-only**.
+
+A type parameter `F` of a function or method (its own parameter, not a
+struct's, enum's, trait's or `impl`'s) is call-only when it has a bound
+of the `Fn` family and:
+
+1. **In the signature**, `F` is the whole type of one or more parameters,
+   or `*F` or `*const F` is (a parameter that takes it by view), and `F`
+   occurs nowhere else: not inside another type, not in the result, not
+   in another bound's arguments.
+2. **In the body, every mention of `F`** (in a type, written or
+   inferred) is one of:
+   - (a) the type of a local bound from a value of type `F` (`var f =
+     f;`; Kl has no deferred initialization, chapter 2);
+   - (b) `*F` or `*const F`, the type of a view of such a local or
+     parameter (`&f`), or of a parameter or local holding one;
+   - (c) the type argument of another function's call-only parameter,
+     given a value of type `F` (by value) or a view of one (by view: the
+     callee's parameter is `*G`/`*const G`, or a call-only `G` inferred as
+     `*F`, which implements the traits, §30.4.3);
+   - (d) inside the type of a closure that captures `f` (a closure's type
+     holds only the parameters its captures and signature mention,
+     §30.4.1, so a closure that doesn't touch `f` doesn't mention `F`): by view, always
+     (the capturing closure holds a view of `f`, so it is a view closure
+     in the template too, which D keeps second-class); by copy or move
+     (`move`, or a body that moves `f`), only if that closure's own values
+     are used as this rule allows for `F` (called, bound to locals, given
+     to call-only parameters);
+
+   and every value of those types is only called, moved or copied into
+   such a local, forwarded as (c), captured as (d), or left to be dropped
+   at its scope's end. Any other mention makes `F` not call-only, the
+   first one kept as the reason: `alloc(F)`, `alloc([]F, n)`, `[dyn]F`,
+   `[N]F`, `Option<F>`, `box F`, a struct or tuple holding `F`, `F` as any
+   other type argument (`Some(f)`, a `T` that isn't call-only), `as`,
+   `size_of`, a literal holding `f`, returning `f` (or a block giving it),
+   assigning it to a field, element, global or through a pointer, `take`,
+   `swap`, `forget`, `clone`, `==`, `print`. So no generic body makes a
+   value of a type that may be a view closure other than from its
+   argument: never zeroed, never uninitialized past D's checks, never on
+   the heap, never stored.
+3. For a trait's method, the trait's declaration decides (rule 1 on its
+   signature, rule 2 on its provided body if it has one), and an `impl`
+   that writes the method must keep each such parameter call-only (rule 2
+   on its body), else an error at the `impl`: "`for_each` here keeps `f`
+   (line 12), but `Iterator.for_each` may be given a closure that holds
+   views" (Rust's E0276, a stricter `impl`).
+
+**Forwarding, exactly.** A call-only `f` may be passed on:
+
+- **by value**, to another call-only parameter (it moves; a later use
+  needs it again, so a second forward is by view, or needs `F: Copy`);
+- **by view**, `&f` (read-only for an `Fn` bound, writable for `FnMut`),
+  to a parameter of type `*G` or `*const G`, or to a call-only parameter
+  `G` (then `G = *F`); the view is a view, so it is copied freely: a
+  recursive visitor passes its `*F` parameter to each recursive call;
+- **captured** by a closure: `fn count_if<F: Fn(i64) -> bool>(n: i64, f:
+  F) -> i64 { var c = 0; (0..n).for_each(|i| if f(i) { c += 1; }); c }`
+  keeps `f` call-only (the inner closure views `f` and `c`, and is given
+  to `for_each`, a consumer).
+
+`&f` of a value of type `F` is made only inside a generic body, where `F`
+is a type parameter: a concrete view closure can't be viewed (§30.5.4),
+so concrete code gives it by value, and a recursive helper takes it by
+value at its top and forwards it by view inside (Rust's twin passes `&mut
+f` from `main`, design/rs/wrap.rs):
+
+```kl
+struct Node { value: i64, kids: [dyn]i64 }
+
+fn visit<F: FnMut(i64)>(t: []const Node, i: i64, f: *F) {
+    f(t[i].value);                          // `*F` implements `FnMut`: the view `f` is the receiver
+    for k in 0..t[i].kids.len {
+        visit(t, t[i].kids[k], f);          // the view is copied
+    }
+}
+
+/// Calls `f` with each value of the tree under `t[0]`.
+fn walk<F: FnMut(i64)>(t: []const Node, f: F) {
+    var f = f;
+    visit(t, 0, &f);
+}
+
+// var seen = 0; walk(tree[..], |_| seen += 1);   // a view closure: fine
+```
+
+It is computed after the templates are checked, as a fixpoint over the
+calls between them (every candidate starts call-only; one whose body
+breaks rule 2, including by giving `f` or `&f` to a parameter found not
+call-only, is removed; repeat; mutual recursion keeps the greatest
+fixpoint), with the first offending mention kept as the reason. The
+property is part of a function's interface, shown by hover and `klc doc`
+("`f` is only called: it may be a closure that holds views"), because it
+is inferred, as Rust's auto traits are, and a body changed to keep `f`
+turns callers' view closures into errors.
+
+At a call, a view closure is accepted as the argument of a call-only
+parameter and nowhere else a type parameter is inferred (U's
+`storable_arg` refuses it there, as it refuses every view); the error
+names the reason and the way out, its helps chosen by what the closure
+captures (J0b, the review's MAJOR 6 and MAJOR 7): for a `var` or a large
+`let` it only reads, `move` and the `let` copy first; for a `var` it
+writes, the consumer form or a `for` loop, never `move`; for a view or an
+owner it reads, the consumer form first (§30.6.6's table):
+
+```text error
+error: `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
+ --> main.kl:6:33
+  |
+6 |     let ys = it.map(|x| x + limit);
+  |                     ^^^^^^^^^^^^^
+note: the closure holds a read-only view of `limit`: it reads `limit`, a `var`
+help: write `move |x| x + limit` to copy `limit` into the closure
+help: or copy it into a `let` first: `let limit = limit;`
+help: `for_each`, `fold`, `any`, `all`, `find` and the other consumers only call their closure, and take one that holds views
+```
+
+```text error
+error: `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
+note: the closure holds a writable view of `total`: it changes `total`, a `var`
+help: a consumer only calls its closure, and may change `total`: `.for_each(|x| { total += x; ... })`, `.fold(...)`, or a `for` loop
+note: `move` would give the closure its own copy of `total`, and `total` would stay as it is
+```
+
+Why inferred, not written: Rust's signatures say nothing of it
+(`fn for_each<F: FnMut(Self::Item)>(self, f: F)`), so Kl's read as Rust's,
+and the library's consumers and every user's helper (`retry(|| ...)`,
+`with_lock(|| ...)`, `each_index` of §30.1, `walk` above) get it without
+a mark. The alternative, a mark on the parameter, is listed in §30.15
+(JD12).
+
+Why it is sound: a call-only parameter's value never leaves the call, and
+no other value of its type is ever made (rule 2), so the view closure's
+loans, which D keeps live for the call as for any argument holding views
+(§9.4), cover every use of its views; the result can't hold it (rule 1)
+or any view of its (closures return no views). Inside the generic body,
+the views `F` may hold are the caller's, checked against every other
+argument of the call: the body's own locals can't be among them, and its
+parameters are apart from them by that check; so a view of `f`, a
+closure viewing `f`, or `f` passed on uses those loans only during the
+call, and nothing of type `F`, `*F` or a closure holding either leaves
+it (rule 2's list, and D's second-class rule for the view forms). Nothing
+new is checked in the body: it already treats `f` as an owner it may not
+copy (U: a `T` without `Copy` moves), stricter than a view needs.
+
+#### 30.5.6 D's rules: loans, calls, two-phase arguments
+
+Nothing in own.rs, borrow.rs or loans.rs is new for closures: the closure
+expression is, in the typed tree, a struct literal of the closure's type
+whose fields are the captures (`H::StructLit` with `x` (a copy), `s` (a
+move), `&n` (a borrow, writable or read-only)), exactly as `(&n, x)` is a
+tuple literal, and a call is a trait call (§30.4.4) whose receiver is the
+closure.
+
+- **Loans**: a view capture is a loan on the variable, made where the
+  closure expression runs, live while the closure (or a copy) may be used
+  later (NLL liveness); a view copied in brings that view's loans. So
+  `var f = |x| n += x; print(n); f(1);` is refused ("cannot use `n`
+  while a writable view of `n` is in use", the view noted as "held by the
+  closure `f`, which captures `n` by a writable view"), and `f(1);
+  print(n);` is fine.
+- **Calling a closure passes it**: the closure is an argument of the
+  call, a view closure by value (§30.4.4), carrying its loans as any
+  by-value argument holding views does, so §9.4's rule for a call's
+  arguments applies: `var f = |p: *i64| { *p += 1; n += 1; }; f(&n);` is
+  refused (two arguments viewing `n`, one writably), and so is the
+  review's `var f = |p: *const [dyn]i64| { append(&v, 2, 3, 4, 5);
+  print(p[0], "\n"); }; f(&v);` (rustc E0502), which with the body taking
+  its captures and parameters to be apart would read freed memory. The
+  body may take them to be apart because of this check, as every function
+  takes its view parameters (the invariant §30.13 4).
+- **No two-phase captures** (J0b, the review's MAJOR 2, the supervisor's
+  ruling; JD9 withdrawn, JD27): a view capture is a loan the closure
+  expression makes, active from there, exactly as a view inside a tuple
+  literal argument is on main (`foo((&n, 1), n)` is refused, probe
+  t1.kl); only a view that *is* an argument is two-phase (§9, §29). So
+  `foo(|x| n += x, n)` is refused, as rustc refuses it (E0503,
+  design/rs/jd9.rs): "cannot use `n` while a writable view of `n` is in
+  use", the note naming the closure's capture, with LH's help, "work out
+  the later argument first: bind it to a local before the call (`let x =
+  n;`) and pass the local". A capture that copies a view `r` is a use of
+  `r`, carrying its loans as they stand (a view in use stays in use,
+  §29's rule), as `(r, 1)` would. A closure makes no reserved loan, so
+  nothing touches loans.rs's reservations (§29's `held`, `acts_reserved`).
+  *Assumed of §29's final form* (read on branch `loanhole` at ed295e6,
+  LH5, still being fixed): two-phase applies only to a borrow or reborrow
+  that is itself an argument, and a borrow inside an argument's literal
+  is active from its creation. tests/fail/closures_loans holds the tuple
+  twin beside each closure form, so a change in §29 shows there.
+- **Views of globals**: a view closure holding a view of a global owner
+  is given to every call it is an argument of, so §9.4's rule ("a view of
+  a global owner can't be live across a call") refuses calling it, as it
+  refuses `fill(&G)`; the closure body could reach the global directly.
+- **Why loans.rs needs nothing new** (the review's MAJOR 1, the
+  supervisor's ruling). (1) A call of a concrete view closure passes it
+  by value: main already checks a by-value argument holding views against
+  the call's other arguments by its views' loans (probe v2.kl: a tuple
+  holding `&v` given with `&v` is refused; p1.kl: a parameter's view
+  copied into a tuple and given to a call conflicts with a view in use).
+  (2) No view of a struct holding views is made in concrete code: `&f` of
+  a view closure is main's refusal (probe v1.kl), and a value closure,
+  which `&f` views, holds no views. (3) In a generic body `F` is a type
+  parameter, not view-like: `&f` is a loan of the local `f`, and the
+  views `F` may hold are the caller's, covered for the whole call (§30.5.5,
+  "Why it is sound"). (4) A view closure's body takes `self: Self` by
+  value, a by-value parameter holding views, as `foo(t: (*i64, i64)) {
+  *t.0 += v; }` is on main (probe t1.kl compiles it), and may not assign
+  it (§30.5.3).
+- **IF14/IF15** (a view a call returns borrows all of the call's input):
+  closures return no views, so they meet it only through their bodies'
+  own calls, checked as any body's.
+- **Moves**: a moved capture is a move at the closure expression (own.rs
+  sees the struct literal); `defer free(s)` followed by a closure moving
+  `s` is main's error ("`s` is used at the block's end by the `defer`"),
+  with its help.
+
+#### 30.5.7 A's drops
+
+A value closure that owns captures is an owner, dropped by A as a struct
+is (§27.3): at the end of its scope unless moved, its captures in field
+order (the order the body first mentions them, which is Rust's capture
+order), after any `defer` written after it, through the empty value where
+it is moved on some paths only. A closure moved into an adapter is
+dropped with it (`iter.Map`'s fields), into a call by value with that
+call. An `FnOnce` call moves the closure into its body, whose `self:
+Self` is dropped at the body's end with whatever captures it didn't move
+out (A inside the body function, parameters last). A view closure owns
+nothing and is never dropped. E0509 (§27.3.9) doesn't arise: a closure's
+type has no `Drop`. `forget(f)` forgets its captures, as for a struct.
+
+`--leak-check` needs nothing new (the run tests run under it with owning
+captures, `FnOnce` calls, closures in adapters dropped half-run, and early
+`return` and `?` out of closure bodies); checked builds check nothing new
+at run time (a view capture can't dangle: D's loans; a moved capture is
+an ordinary move).
+
+#### 30.5.8 The body, as a function
+
+The body is checked inside the enclosing function's scopes (the outer
+locals are visible, with their types and their move state at the closure
+expression), so the language server, `klc fmt` and the messages see one
+function. After the capture walk, it becomes a function of its own in the
+typed tree, `<enclosing>.{closure#N}` (§30.7), with:
+
+- a receiver: for a value closure by the kind (§30.4.3), `self` for
+  `Fn`, `var self` for `FnMut`, `self: Self` for `FnOnce`; for a view
+  closure always `self: Self`, a copy (§30.4.4); none when nothing is
+  captured (so that the same function is the `fn` value of §30.4.6);
+- the closure's parameters;
+- each use of a capture rewritten: a copied or moved one is `self.x`, a
+  viewed one is `*self.x` (the field holds the view; the variable's name
+  in the body means what it views).
+
+own.rs, borrow.rs, loans.rs and drops.rs then check it as an `impl`'s
+method of a struct is checked: its view captures are views read from its
+receiver, its parameters are apart from them and from each other, its
+moves out of `self.x` are partial moves of `self` (only an `FnOnce` value
+closure moves out of `self`, the kind rule makes it so; a view closure
+owns nothing), and A drops what is left. No view of a struct holding
+views is made: a view closure's body takes `self: Self` by value, a
+by-value parameter holding views as `foo(t: (*i64, i64))` is on main, and
+a value closure's `self` views a struct that holds none. (J0 had a
+receiver exemption here, a view of the closure struct holding views,
+justified by "a body can't write a view capture", which `move` closures
+broke; the review's BLOCKER 1 and MAJOR 1 removed both the exemption and
+the case.) Assignments to captured views, or parts of them, are refused
+in the checker (§30.5.3) before these passes run.
+
+- **`return`** in the body returns from the closure, **`?`** returns its
+  `None` or `Err` from the closure (with I's `From` conversion), so the
+  closure's result must be an `Option` or `Result` (§30.4.5 for when its
+  type must be written).
+- **`break`** and **`continue`** can't leave the closure ("`break` inside
+  a closure can't leave a loop outside it", Rust's E0267); **labels** of
+  enclosing loops aren't visible in the body; the body may have its own
+  loops and labels.
+- **`defer`** in the body runs at the body's end, each call. A `defer` in
+  the enclosing scope that calls a closure keeps the closure, and its
+  loans, live to the scope's end.
+- `unsafe`, `critical`, `wait` are allowed in the body as in any function
+  (and the handler rules see them, §30.8).
+
+#### 30.5.9 Result-only parameters: `()` as a closure's result (J0b)
+
+Rust's `fn with_lock<R, F: FnOnce() -> R>(f: F) -> R` takes a closure
+that returns nothing, with `R = ()` (the review's MAJOR 3, the
+supervisor's ruling: it must work). Kl's `()` holds nothing: U refuses it
+as a type argument (D21: a generic item may store, pass and box its type
+parameters, and `()` can't be a parameter, field, element, box target or
+variant value; probe u2.kl, `id(h())`), while main accepts `()` locals
+(`let r = h();`), results, and `Option<()>` and `Result<(), E>` (probes
+u1.kl, u3.kl). J lets `()` through exactly where a body only passes the
+value along as a result:
+
+A type parameter `R` of a function or method (its own) is **result-only**
+when every mention of it (signature and body, written or inferred) is:
+the whole result type, or the `T` or `E` of an `Option` or `Result` that
+is; the result of an `Fn`-family bound of another parameter, `-> R`, or
+`R` as the `T`/`E` of an `Option` or `Result` there (`F: FnMut() ->
+Option<R>`, J0c); the result of a closure in the body (a call's result
+there too), while a closure capturing an `R` by value holds it in a field
+and so doesn't qualify (§30.4.1: a closure's type mentions only what its
+captures and signature do); the type of a
+local bound from a value of type `R`, or the `T`/`E` of a local `Option`
+or `Result`; or the type argument of another function's result-only
+parameter whose result gives the value. Its values are only a call's
+result (of an `Fn` bound, or of such a function), bound to such locals,
+returned (`return`, the tail, through a block, `if` or `match`), wrapped
+in `Some`, `Ok` or `Err` and matched out of them, or discarded. Not: a
+parameter's type (so not given by value to anything), a field, element,
+`[dyn]R`, `box R`, `alloc(R)`, any other type argument, `==`, `print`.
+It is worked out with call-only, by the same walk over mentions and the
+same fixpoint, and shown the same way; and call-only's rule 3 applies
+(J0c, the verification's MINOR 3): for a trait's method the trait's
+declaration decides, and an `impl` whose body breaks it is an error at
+the `impl` (E0276-like), so `trait Runner { fn run<R, F: FnOnce() ->
+R>(var self, f: F) -> R; }` with an `impl` storing `r` in a `[dyn]R` is
+refused there, not lowered with a `()` element.
+
+At a call, `()` (a closure that returns nothing) is accepted for a
+result-only parameter and refused for any other, with U's message and the
+reason ("`all_of` stores an `R` (line 7: `[dyn]R`)"). Every `()` that
+reaches an instance is then a local, a result or an `Option`/`Result`
+payload, which main already lowers; lower.rs gains a debug assertion that
+no parameter, field or element of type `()` reaches it. `!` is never a
+type argument: a closure whose body is `!` takes the expected or `()`
+result (JD24), and a `fn` value with a `!` result implements no `Fn`
+trait (§30.4.3).
+
+```kl
+fn with_lock<R, F: FnOnce() -> R>(f: F) -> R {
+    lock();
+    let r = f();
+    unlock();
+    r
+}
+
+fn retry<R, F: FnMut() -> Option<R>>(n: i64, f: F) -> Option<R> {
+    var f = f;
+    for _ in 0..n {
+        if let Some(r) = f() {
+            return Some(r);
+        }
+    }
+    None
+}
+
+// with_lock(|| { count += 1; });       // R = (): result-only, accepted
+// let c = with_lock(|| count);         // R = i64
+// fn all_of<R, F: FnMut() -> R>(n: i64, f: F) -> [dyn]R   // stores R:
+// all_of(3, || print("x"));            //   refused for `()`, accepted for `i64`
+```
+
+`map(|x| print(x))` stays refused: `iter.Map<I, F, ()>` has `()` as a
+struct's type argument; the message says to use `for_each`.
+
+### 30.6 The library (Q4)
+
+#### 30.6.1 Where the new methods are found: last
+
+Every method J adds to a type main already has (the prelude's `Iterator`,
+`Option`, `Result`, slices, `[dyn]` arrays, atomics) is found **after
+every method main finds**: after the type's own methods, its callable
+fields, and every trait's method of that name, the program's and the
+library's, and W's refusal of a user trait method named like a built-in
+method on a built-in head doesn't list them. This is I's rule for its
+built-in implementations and `into_iter` (§28.3.9), extended to J's
+methods: a program on main with its own trait giving `map` to its
+iterator, or `map` to `Option<i64>` (main accepts both), keeps calling
+its own, where Rust would report the call ambiguous (E0034); hover says
+which method a call is (I's n4).
+
+#### 30.6.2 `Iterator`: adapters and consumers
+
+In the prelude's `Iterator` (provided methods, Rust's names and
+meanings, Kl's types: counts and indexes `i64`, `&T` as `*const T`, `&mut
+T` as `*T`, `&mut self` as `var self`):
+
+| Method | Signature (abridged) | Keeps `f`? | Rust |
+|---|---|---|---|
+| `map` | `map<B, F: FnMut(Self.Item) -> B>(self: Self, f: F) -> iter.Map<Self, F, B>` | yes | same |
+| `filter` | `filter<P: FnMut(*const Self.Item) -> bool>(self: Self, p: P) -> iter.Filter<Self, P>` | yes | same |
+| `filter_map` | `F: FnMut(Self.Item) -> Option<B>` → `iter.FilterMap<Self, F, B>` | yes | same |
+| `take_while`, `skip_while` | `P: FnMut(*const Self.Item) -> bool` → `iter.TakeWhile<Self, P>`, `iter.SkipWhile<Self, P>` | yes | same |
+| `map_while` | `F: FnMut(Self.Item) -> Option<B>` → `iter.MapWhile<Self, F, B>` | yes | same |
+| `inspect` | `F: FnMut(*const Self.Item)` → `iter.Inspect<Self, F>` | yes | same |
+| `flat_map` | `U: Iterator, F: FnMut(Self.Item) -> U` → `iter.FlatMap<Self, F, U>` | yes | `U: IntoIterator` (Kl has none: §28.7.4) |
+| `scan` | `scan<St, B, F: FnMut(*St, Self.Item) -> Option<B>>(self: Self, state: St, f: F) -> iter.Scan<Self, St, F, B>` | yes | same |
+| `for_each` | `for_each<F: FnMut(Self.Item)>(self: Self, f: F)` | no | same |
+| `fold` | `fold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B` | no | same |
+| `reduce` | `F: FnMut(Self.Item, Self.Item) -> Self.Item` → `Option<Self.Item>` | no | same |
+| `any`, `all` | `(var self, f: F) -> bool`, `F: FnMut(Self.Item) -> bool` | no | same (`&mut self`) |
+| `find` | `(var self, p: P) -> Option<Self.Item>`, `P: FnMut(*const Self.Item) -> bool` | no | same |
+| `find_map` | `(var self, f: F) -> Option<B>`, `F: FnMut(Self.Item) -> Option<B>` | no | same |
+| `position` | `(var self, p: P) -> Option<i64>`, `P: FnMut(Self.Item) -> bool` | no | `usize` |
+| `max_by_key`, `min_by_key` | `<B: Ord, F: FnMut(*const Self.Item) -> B>(self: Self, f: F) -> Option<Self.Item>` | no | same |
+| `max_by`, `min_by` | `F: FnMut(*const Self.Item, *const Self.Item) -> cmp.Ordering` → `Option<Self.Item>` | no | same |
+
+"Keeps `f`" is the call-only property (§30.5.5) as the bodies give it:
+the consumers only call theirs, so they take view closures; the adapters
+store theirs. `max_by_key`/`max_by` give the last of equal maxima and the
+`min_` ones the first (Rust's, as I's `max`/`min`). `any`, `all`, `find`,
+`find_map` and `position` stop at the first answer and leave the rest of
+the iterator (on a `var` or a `for x in &it`-style view; on a temporary
+it is dropped, A).
+
+**lib/iter.kl** gains the adapter structs, each in I's idiom for a type
+parameter that only a bound ties (`Peekable<I, T>`, §28.7.1; ID8 and ID9
+unchanged): the closure's result type is a parameter of the struct that
+no field holds, tied by the `impl`'s `where`:
+
+```kl
+/// `iter`'s items, each given to `f`: `it.map(f)`.
+pub struct Map<I, F, B> { iter: I, f: F }
+
+impl<I, F, B> Iterator for Map<I, F, B>
+where
+    I: Iterator,
+    F: FnMut(I.Item) -> B,
+{
+    type Item = B;
+    fn next(var self) -> Option<B> {
+        let x = self.iter.next()?;
+        Some(self.f(x))                    // a callable field (§30.4.4)
+    }
+}
+
+// Filter<I, P> { iter, pred }: Item = I.Item.
+// FilterMap<I, F, B> { iter, f }, MapWhile<I, F, B> { iter, f, done: bool }.
+// TakeWhile<I, P> { iter, pred, done: bool }, SkipWhile<I, P> { iter, pred, skipping: bool }.
+// Inspect<I, F> { iter, f }.
+// FlatMap<I, F, U> { iter, f, cur: Option<U> }: Item = U.Item.
+// Scan<I, St, F, B> { iter, state: St, f }: `f(&self.state, x)`, Item = B.
+```
+
+(Fields are named so that none is named like an `Iterator` method, IB17's
+lesson: `pred`, not `filter`.) A phantom parameter (`B` in `Map`) is
+accepted by U today (checked on main: a struct with an unused parameter
+compiles). The types read `iter.Map<Range<i64>, {closure@main.kl:3:22},
+i64>` in messages, one argument more than Rust's, as `Peekable` already
+does.
+
+Ranges reach all of these through their built-in `Iterator` (§28.7.4):
+range_values.rs's message for the closure methods goes, and a range's
+method not among its own (`contains`, `is_empty`, `len`, `start`, `end`)
+falls through to `Iterator`'s, as `step_by` does since I-b; `.rev()` and
+`.step_by(k)` at a `for`'s top stay main's loop adapters
+(`adapter_calls` unchanged).
+
+**Not in J**: `try_fold`, `try_for_each` (Rust's need the `Try` trait; a
+version for `Option` and `Result` only is possible later), `partition`,
+`unzip`, `collect` (a collection: the `Vec` milestone), `rposition`,
+`rev` as an adapter (`DoubleEndedIterator`), `flatten` (no closure; with
+`IntoIterator`), `cmp_by`, `eq_by`, `is_sorted_by`, `sum_by`-style
+helpers Rust doesn't have. Their names keep a note in the "has no method"
+message, now saying what each needs ("`partition` needs a collection to
+fill (`collect`), which Kl doesn't have yet").
+
+#### 30.6.3 `Option` and `Result`
+
+`Option` and `Result` are built in (check/option.rs's `builtin_method`),
+and an `Option` of a view is a view (chapter 9), which a Kl-source `impl
+Option<T>` couldn't take without call-only type arguments of its own. So
+their combinators are **built-in methods, desugared** in check/option.rs
+into a block of main's nodes, as I-b's `for` over an iterator is
+(§28.7.2): the receiver is evaluated, then each argument, into hidden
+locals, then a `match` calls the closure on the arm that needs it:
+
+```text
+opt.map(f)            =>  { let o$ = opt; let f$ = f; match o$ { Some(x) => Some(f$(x)), None => None } }
+res.unwrap_or_else(f) =>  { let r$ = res; let f$ = f; match r$ { Ok(v) => v, Err(e) => f$(e) } }
+```
+
+So the closure runs only where Rust's does (lazily), a view closure is
+just a local (no call-only question), `T` may be a view, and A drops the
+closure and the unused default where Rust does. The methods (Rust's
+signatures, closure parameters `FnOnce`):
+
+- `Option<T>`: `map`, `map_or`, `map_or_else`, `and_then`, `or_else`,
+  `unwrap_or_else`, `ok_or_else`, `filter` (`FnOnce(*const T) ->
+  bool`), `is_some_and`, `is_none_or`; and `ok_or`, which takes no
+  function but is `ok_or_else`'s pair and was in main's closure note.
+- `Result<T, E>`: `map`, `map_err`, `map_or`, `map_or_else` (`default:
+  FnOnce(E) -> U`), `and_then`, `or_else`, `unwrap_or_else`
+  (`FnOnce(E) -> T`), `is_ok_and`, `is_err_and`; and `ok()` and `err()`
+  (no function; in main's note), which drop the other side (A).
+
+Each takes `self` by value, as Rust's: on a place holding an owner it
+moves the place (`opt.is_some_and(...)` on an `Option<String>` moves
+`opt`, as in Rust; `as_ref` is §30.14's). main's notes in option.rs ("need
+closures, which Kl doesn't have") go.
+
+**The expected type** (J0b, the review's MINOR 4c): where a method's
+result type determines its receiver's (`filter`, `or_else`,
+`unwrap_or_else`, `ok_or_else`'s `T`, `Result`'s `map_err` and `or_else`
+`T`), the desugaring's hidden `let` of the receiver takes the expected
+type's part, so `let v: Option<u8> = Some(1).filter(|x| *x > 0);` types
+`Some(1)` as an `Option<u8>`, as rustc does. Where it doesn't (`map`,
+`and_then`, `map_or`: the result is the closure's), the receiver is
+checked first, as every receiver is (W's rule: a receiver literal is an
+`i64`), so `let v: Option<u8> = Some(1).map(|x| x + 1);` is refused
+("expected `Option<u8>`, found `Option<i64>`") with the help "give the
+receiver its type first: `let o: Option<u8> = Some(1);`". Rust infers it
+through an integer variable Kl doesn't have (W's and I's rule for
+literals); listed in Known limitations.
+
+#### 30.6.4 Sorting, `retain`, `fetch_update`
+
+- **Writable slices** (and what lends one: a `var` array `[N]T`, a `[dyn]T`,
+  a `box []T`, a `[]T` view), built-in methods found last: `sort()` (`T:
+  Ord`), `sort_by(f)` (`f: FnMut(*const T, *const T) -> cmp.Ordering`),
+  `sort_by_key(f)` (`f: FnMut(*const T) -> K`, `K: Ord`), and
+  `sort_unstable`, `sort_unstable_by`, `sort_unstable_by_key`. Each is a
+  call of a private generic function of a new library, lib/slice.kl
+  (loaded as `$slice`; I-b's `sum_of` precedent, §28.21 IB14), whose
+  closure parameter is call-only (so view closures are fine: `xs.sort_by(|a,
+  b| a.key(tbl).cmp(&b.key(tbl)))` with `tbl` a view). lib/slice.kl is
+  written for that (J0b, the review's MAJOR 4): the private entry takes
+  the comparator by value; the recursive SymMerge, the rotation and the
+  insertion sort take it as `less: *F` and pass the view on (forwarding by
+  view, §30.5.5); `sort_by_key(f)` is the entry with `|a, b|
+  f(a).cmp(&f(b))` (a closure viewing `f`: call-only kept); `sort()` is
+  the entry with the capture-free `|a, b| a.cmp(b)`. A unit test asserts
+  that the closure parameter of every consumer of §30.6.2, every sort and
+  `retain` is call-only, so a later edit that breaks it fails there. **The algorithm**:
+  stable, in place, no heap, by swaps only (Go's `sort.Stable`: insertion
+  sort of blocks of 20, then merges by rotation, SymMerge; O(n log² n)
+  swaps, O(n log n) comparisons; about 70 lines). Stable, as Rust's
+  `sort`; in place, so it works in handlers and on bare metal (Rust's
+  stable sort allocates); swap-only, so it moves owners without empty
+  values. `sort_unstable*` are the same sort (a stable sort meets the
+  unstable contract), so Rust's programs port; `sort` on `Ord` elements is
+  in, since it is `sort_by` with `Ord.cmp` and was left out of I only for
+  want of this. `sort_by_key` computes the key at each comparison, as
+  Rust's (Rust's `sort_by_cached_key` allocates; not in J).
+- **`[dyn]T`**: `retain(f)` (`f: FnMut(*const T) -> bool`): keeps the
+  elements `f` accepts, in order, dropping the others (A), in place;
+  Rust's `Vec::retain`; a call of a private generic function of
+  lib/slice.kl, as the sorts are.
+- **`str` elements** (J0b, the review's MINOR 5: made to work). Main has
+  `[N]str` and `[dyn]str` of static strings and `*const str` views of
+  their elements (probe s1.kl), and `str` is `Ord`; but `T = str` is a
+  view type argument, which U refuses (`storable_arg`). The sorts and
+  `retain` instantiate their lib/slice.kl helpers with `T = str` anyway:
+  the helpers use `T` only as the element type of their `[]T` (or
+  `*[dyn]T`) parameter and as `*const T` views given to the comparator,
+  and move elements only by `swap` within the sequence (and `retain`'s
+  truncation, which drops nothing for a `str`), so every `str` stays in a
+  storage position of the same sequence and stays static (§9.2). This is
+  an exemption for these private helpers only, by the same walk over
+  mentions as call-only ("`T` only as the element of the sequence
+  parameter and behind `*const T`, a closure's type counting as the
+  mentions of its captures and signature; elements only swapped"; J0c:
+  `sort`'s `|a, b| a.cmp(b)` is `{closure}<T>` through its `*const T`
+  parameters, and passes), checked by a
+  unit test, not a rule users' generic code gets (U's static-`str`
+  relaxation, §23.13, is the general form). `names.sort()` on `["pump",
+  "door", "fan"]` and `ws.retain(|w| w.len > 3)` then work, and the
+  comparator receives `*const str`.
+- **Atomics** (H's methods on `shared` integers and through pointers,
+  SeqCst): `x.fetch_update(f)` (`f: FnMut(T) -> Option<T>`): Rust's, with
+  Kl's atomics' single ordering: reads, calls `f`, and
+  `compare_exchange`s until it writes (`Ok(old)`) or `f` gives `None`
+  (`Err(current)`); desugared in check.rs to that loop with H's
+  operations, so it is usable in handlers as the other atomics are.
+
+#### 30.6.5 What waits
+
+For **V** (views in structs): borrowing iterators (`xs.iter()`,
+`iter_mut()`, `IntoIterator` for `[]const T`), so `xs.iter().any(...)`
+is today `(0..xs.len).any(|i| xs[i] > 3)` (a view closure given to a
+consumer: fine in J); lazy adapters holding view closures; closures
+returning views; closures holding an owner and a view. For a **`Vec`**:
+`collect`, `partition`, `unzip`. For **Y**: closures stored past their
+scope in tables (`[dyn]box dyn Fn(Event)`), closures in globals.
+
+#### 30.6.6 The lazy-adapter limit, and the option for Graham (J0b)
+
+The adapters of §30.6.2 store their closure, so in J they take value
+closures only (the supervisor's ruling on the review's MAJOR 7: keep the
+limit, state it honestly). That refuses more than J0 said: a closure is a
+view closure as soon as it mentions a `str` or slice, an owner it only
+reads (`String`, `[dyn]`, `box`), `self`, a `var`, or a `let` above 16
+bytes. The common cases, and what to write in J (the guide's chapter 12
+gets this table, and each error's help leads with its row's first
+rewrite):
+
+| Refused in J | Why | Write instead |
+|---|---|---|
+| `xs.into_iter().map(\|x\| x * scale)`, `scale` a `var` | it views a `var` it reads | `let scale = scale;` first, or `move \|x\| x * scale` (both copy it; offered as fixes) |
+| `.map(\|x\| { total += x; x * 2 })`, a `var` written | it views `total` writably | a consumer, `.for_each(\|x\| { total += x; ... })` or `.fold(...)`, or a `for` loop; never `move`, which would count in a copy (§30.5.3) |
+| `idx.into_iter().map(\|i\| names[i])`, `names: []str` or a `[dyn]String` | it holds a view | a `for` loop or a consumer (`fold` into what is needed); if `names` is an owner not used afterwards, `move` moves it in |
+| `words.into_iter().filter(\|w\| w != target)`, `target: str` | it holds a view | `.fold(0, \|n, w\| if w != target { n + 1 } else { n })`, `.any`, `.find`, `.position`, or a `for` loop |
+| `(0..n).filter(\|i\| xs[*i] > 0).count()`, `xs` a slice | it holds a view | `(0..n).fold(0, \|c, i\| if xs[i] > 0 { c + 1 } else { c })` |
+| `.map(\|x\| x * self.k)` in a method | it views `self` | `let k = self.k;` first |
+| `.map(\|i\| table[i])`, `let table: [64]u8` | a `let` over 16 bytes is viewed | `move \|i\| table[i]` (copies it, explicitly), or a consumer |
+
+Every eager use takes all of these: the consumers, `Option`'s and
+`Result`'s combinators, the sorts and `retain`. The corpus (§30.12)
+counts, among its lazy-adapter programs, how many closures are view
+closures, and the status records it.
+
+**The two ways out, for Graham** (either after J-b ships with the limit;
+neither changes J-a):
+
+- **(a) V before J-b**: views in structs, checked without lifetimes, then
+  J-b with adapters that may hold views. It solves the general problem
+  once, but V is the larger milestone (user structs holding views, their
+  writes, moves and returns), so the library, J's payoff, waits behind
+  it; and V would be designed before J's call-only machinery, which it
+  would reuse, is built and tested.
+- **(b) An adapter instance that holds a view closure is itself
+  second-class**, as a tuple holding a view is: `iter.Map<I, F, B>` with
+  `F` a view closure is a view, in locals, parameters and temporaries,
+  carrying the closure's loans, so `it.map(|i| names[i]).sum()` works in
+  one expression. What it takes, and its soundness cost: (1) the
+  view-ness of a generic instance comes from its type arguments, so every
+  generic body such an instance reaches must admit views in that
+  parameter: `Iterator`'s provided methods (`self: Self` is then a view),
+  `sum_of`, the adapters wrapping it (`Enumerate<Map<..>>` is a view too),
+  and every user function `fn f<I: Iterator>(it: I)`: call-only's rule 2
+  generalized from `Fn`-bounded parameters to every type parameter
+  (values only moved into locals, used as receivers, passed to such
+  parameters, never stored in a struct that isn't itself such an
+  instance); (2) `next(var self)` writes through a view of a struct
+  holding views, sound only if no generic body assigns, after
+  construction, a field whose type may hold the closure (J0's receiver
+  exemption in another form, which the review broke for closures: here
+  it must be a checked property of every such body, as §30.5.3 makes it
+  one for closure bodies); (3) results: `map` returns a struct made from
+  `self` and `f`, either possibly a view, so a generic call's result is a
+  view when its arguments are, carrying all their loans (IF14's
+  "everything the call was given"), which the one-input rule doesn't say
+  today. Each is a piece of V's own design: views flowing through generic
+  code, inherited views that never change, results borrowing all inputs.
+
+**Recommended: (b), as its own milestone right after J-b** (JD32),
+designed as V's first step rather than inside J-b. It is the part of V
+that closures need, it reuses call-only (built and reviewed in J-a), and
+the rest of V (user structs with view fields) can build on it. Inside
+J-b it would double J-b and put its riskiest rule, the writes through
+`var self`, into a library build; all of V first delays the library for
+the part of V nobody is waiting for. **Both reviewers agree** (J0c), on
+two conditions that are part of the recommendation: (b) is designed as
+V's first step with V's whole model sketched up front (view-admitting
+type parameters in every generic body, results borrowing all their
+inputs, writes into structs holding views), so that V doesn't redo it;
+and "fields whose type may hold a view are read-only after construction"
+is a checked rule in every generic body that reaches such an instance, as
+JD25 makes captured views, never an exemption.
+
+### 30.7 Code generation (Q5)
+
+**The closure struct** is laid out as any struct (types.rs, lower.rs):
+copied and moved captures by value, viewed ones as the view (a pointer;
+a slice or `str` as pointer and length). A closure with no captures is
+an empty struct (zero bytes), and its body takes no receiver.
+
+**The body** is one function per (closure, enclosing instance), internal
+linkage, receiving the closure by pointer (`Fn`, `FnMut`) or by value
+(`FnOnce`) and the parameters spread (never a tuple in memory: a call's
+`Args` tuple is always the literal the call made, and mono_traits.rs's
+`builtin_op`, I's place for built-in implementations, makes the instance's
+call `H::Call(body, [receiver, a, b])` from it). The other traits' calls
+of a closure that implements more (an `Fn` closure given to an `FnOnce`
+parameter) are the same body with the receiver lent (and the closure
+dropped after, for `call_once`): no forwarding function. A `fn` value's
+call through a trait is main's indirect call. No trait call reaches
+lower.rs (I's invariant 6, extended).
+
+**Names.** The body's symbol is the enclosing function's (its instance's,
+U's form) followed by `.{closure#N}`, `N` counting from 0, in source
+order, the closures directly inside that function, or directly inside
+the enclosing closure for a nested one (one scheme, the review's NIT 2):
+`main.{closure#0}`, `largest<i64>.{closure#1}`, `Fib.step.{closure#0}`,
+`Iterator<Fib>.count.{closure#0}`, `main.{closure#0}.{closure#0}` (the
+first closure inside `main`'s first). A closure in a top-level constant
+(`let F: fn(i64) -> i64 = |x| x * 2;`, JD23) is named after the global,
+with its module's prefix as globals' symbols have: `F.{closure#0}`,
+`m.F.{closure#0}`; the struct's LLVM and DWARF type name is
+the same string (a function and a type never meet in one name space).
+Unique because the enclosing symbol is, and a template's closures are
+numbered once. Messages and hover show `{closure@file:line:col}`.
+
+**Debug info** (debuginfo.rs, kl_lldb.py): the closure struct is a
+`DW_TAG_structure_type` named as above, its members the captures (a view
+capture a pointer member, named after the variable). The body is a
+subprogram with its receiver marked artificial, its parameters, and each
+capture as a variable of the body, located through the receiver
+(`DW_OP_deref`, the field's offset, and one more deref for a viewed one),
+so `frame variable` in a closure shows `n`, `limit`, `x` as in the
+source, and writes to `n` show in the caller's frame. kl_lldb.py gains a
+summary for closure structs (`{closure@main.kl:12:15} n=&16 limit=3`).
+tests/debug/closures checks `b main.{closure#0}` (lldb's `breakpoint set
+-n` takes it; if its command parser splits on the braces, the debug test
+and chapter 22 use the quoted form), a breakpoint in a closure given to
+`for_each` hit four times, `bt` through `Map.next` into a closure, and
+`frame variable` in both frames.
+
+**Cost.** Nothing for a program without closures (no runtime function,
+no table; the library's templates are lowered only when reached). A
+closure is a struct and a direct call: at `-O0` each call is a call (an
+adapter chain `(0..n).filter(f).map(g).sum()` makes about three calls per
+item), at `-O2` LLVM inlines the bodies and the adapters' `next`s into
+one loop. Measured in J's library step (U5's and W4's method):
+tests/run/closures_many.kl, 30 closures through a chain of each adapter,
+against the same loops written by hand: IR size, `klc build` time and
+peak memory at `-O0` and `-O2`, `.text` on x86-64 and klausscpu-linux,
+and cycles of the chain and the loop on klausscc at both levels
+(tests/hw/closures_cycles.kl prints booleans only; the counts are
+recorded in the status). The expectation: equal code at `-O2`, a factor
+of two or three at `-O0`.
+
+**The front end's cost on the board** (ID48: 2% of a hello's build).
+I's libraries measured +0.75 s on the board, 1.4% of a 51.1 s hello
+build (§28.22; the review's NIT 3: one figure, the measured one). J's
+library Kl is about 620 lines (the prelude's `Iterator` gains 21 provided
+methods, about 260 lines with their doc comments; lib/iter.kl 9 adapters,
+about 230; lib/slice.kl about 130; `Option`'s, `Result`'s and the
+atomics' methods are desugared in Rust and cost nothing per build), so by
+I's measure (+0.75 s for about 570 lines) about +0.8 s, 1.6% of the hello
+by itself, about 3% with I's: over ID48's 2%. So J builds I's planned remedy from the start
+(JD14): **J's library code is loaded only for a program whose tokens can
+reach it**. The 21 methods sit in a marked region of `Iterator` in
+lib/prelude.kl (`//# closures` ... `//# end`, comments, so the file is
+ordinary Kl to `klc fmt`, `klc doc` and the language server), the
+adapters in a marked region of lib/iter.kl, and lib/slice.kl is a file of
+its own; before parsing, the driver scans the program's files' identifier
+tokens for J's names (the 21 methods, the 9 adapters' type names,
+`sort`, `sort_by`, `sort_by_key`, the three `sort_unstable` names,
+`retain`), and
+if none appears it blanks the regions (spaces, keeping every byte offset
+for spans) and doesn't load lib/slice.kl. A name used for something else
+(a local `map`) only costs the load. The `Fn` traits (about 20 lines) and
+the desugared methods are always there. The language server
+and `klc doc` always load everything; messages that list `Iterator`'s
+methods use the full list, so no message depends on the scan. Correctness
+can't depend on it: a program without those tokens can't name the
+methods, and `for` and the built-in rules never call them. A hidden
+`KLC_NO_J_LIBS=1` blanks them regardless, for the measurement (W's and
+I's method, on the PC and natively on the board), recorded in the
+status.
+
+**Bare metal, handlers, `every`.** Everything is target-independent: no
+heap (a closure is a stack value, its captures copies, views or moved
+owners), no runtime. Closures may be made and called in a handler and
+its callees, and given to the consumers there; a closure body reached
+from a handler is under the handler rules like any function (no heap, no
+wait), per instance (§30.8). A closure can't keep state across
+interrupts: it can't be stored in a global (its type can't be written in
+a top-level declaration, and a view closure can't be stored anywhere), so
+handler state stays in `shared` variables, as chapter 19 teaches.
+
+**C interop.** A closure is never `export`ed and never crosses to C (its
+type isn't C's). A capture-free closure coerced to a `fn` type is a
+function value, and goes to C wherever main lets a function value go
+(main doesn't yet let C call Kl through function values, OPEN_ITEMS §2,
+so neither does J).
+
+### 30.8 Interactions (Q6)
+
+- **I's expansive-cycle test** (§28.3.8): a closure type is a type
+  constructor applied to its enclosing item's parameters, so making a
+  closure in `f<T>` and giving it to `g` is a growing edge from `T` to
+  `g`'s parameter, as `Wrap<T>` is: `fn rec<T>(x: T, n: i64) { if n > 0 {
+  rec(move || x, n - 1) } }` is refused at check time (D11's message, with
+  the closure named; Rust stops at its recursion limit). A call through
+  an `Fn` bound on a bare parameter is a trait call on a parameter: its
+  edges to closure bodies are I's undecided ones, left to the recursion
+  budget (§28.19).
+- **I's budget**: each closure instance and each adapter instance counts
+  as any instance (expressions, plus 8 per instance).
+- **Projections**: `F.Output` is a projection parameter where `F` has no
+  `-> R` binding (§28.3.2), normalized at an instance to the closure's
+  result type; a binding (`-> B`) replaces it.
+- **The one-input rule**: a closure's result is never a view, so a
+  closure never returns its parameters' or captures' loans; a function
+  with a call-only parameter can't return it (rule 1), so a call's result
+  never holds a view closure's loans. A `fn` value with a view result
+  keeps main's one-input rule and implements no `Fn` trait (§30.4.3).
+- **`?`, `return`, `break`, labels** in closure bodies: §30.5.8.
+- **Handlers** (I's M2, ID40): calls of the `Fn` traits on a parameter
+  are followed per instance by the walk I3 built (check.rs `contexts`
+  skips them; the walk after monomorphization reports heap use or a wait
+  in the closure body an instance reaches, with the chain), so `(0..4).
+  for_each(|i| LEDS[i] = 1)` in an `every` is fine while another module's
+  closure that allocates doesn't matter. The closure bodies made outside
+  generic code are ordinary functions in `contexts`' call graph.
+- **Generic code**: a closure inside a generic item captures values of
+  its parameters (a `T` without `Copy` is an owner: viewed if read, moved
+  if moved); its capture modes and kind are decided on the template, as
+  A's drop plans are (§27.8), and kept by every instance. A closure's
+  type holds only the parameters it uses (§30.4.1), so no expansive cycle
+  goes through a parameter a closure doesn't touch; D11's message for
+  growth through `G = *F` in a recursive forward suggests the `f: *F`
+  parameter form of §30.5.5's `visit` (J0c, NIT 3).
+- **U's instance recheck (D19)** (J0c, the verification's MINOR 2): J's
+  instance kinds join D19's choices that only a generic body makes,
+  each accepted because it is valid for the reason given: a view closure,
+  or `*C` of one, as the type argument of a call-only parameter (§30.5.5's
+  rule 2 and soundness argument); `&f` of a call-only local whose type is
+  a view closure, and a closure viewing such an `f` (made only in generic
+  bodies, inside the call's loans; concretely they would be a view of a
+  view and "a `var` holding a view"); `G = *C` (§30.4.3's view rows); `R =
+  ()` for a result-only parameter (§30.5.9: only positions main lowers);
+  `T = str` in lib/slice.kl's helpers (JD36's walk); a view closure's call
+  by copy where the template has `call_mut(&f, ..)` (§30.4.4). Everything
+  else is compared as before. The suite's debug run of closures_forward,
+  closures_sort, closures_result, closures_iter and closures_option, each
+  with view closures, must report no klc bug (J3's and J6's checklists).
+- **Modules**: a closure's type is private to its function; a `pub fn`
+  with an `Fn` bound is called from any module, its call-only property
+  worked out over the whole program (klc compiles every module every
+  time, §11).
+- **`unsafe`**: a closure body may hold `unsafe` blocks; a raw pointer
+  captured is copied (a raw pointer isn't a view); a view made from one
+  has no loans (§9.6), so a view closure holding such a view is checked
+  only by the `unsafe` code's author, as any such view.
+
+### 30.9 Tooling (Q7)
+
+**The language server** (src/lsp*.rs, src/ide.rs):
+
+- **Hover** on a closure's `|` (or `move`): its type and kind, `{closure@main.kl:12:15}: FnMut(i64)`,
+  and its captures with their modes ("captures `total` by a writable
+  view, `limit` by copy, `s` by move"), and "a view closure: it can be
+  given only to a function that only calls it" where it is one; on a
+  closure parameter, its inferred type (`x: i64`); on a call of a
+  closure value, the closure's signature; on an `Fn` bound, the trait;
+  on a generic function's call-only parameter, "only called: may be a
+  closure that holds views", and on one that isn't, what keeps it; on a
+  call of J's methods, which method it is (§30.6.1's order made
+  visible, I's n4).
+- **Signature help** inside a closure argument shows the expected closure
+  signature from the bound (`map`'s `f: FnMut(i64) -> B`, with `Self.Item`
+  normalized), and inside a call of a closure value its parameters.
+- **Completion**: the enclosing scopes' locals inside a body (they are in
+  scope); after `.` on an iterator, `Option`, `Result`, slice or `[dyn]`,
+  J's methods with their signatures (loaded always in the server).
+- **Go to definition** from a captured variable's use in a body to its
+  declaration, from a call of a closure local to the closure expression,
+  from `f(x)` in a generic body to the `Fn` bound; **references** and
+  **rename** of a captured variable cover its uses in closure bodies (it
+  is one variable); a closure's parameters rename within it.
+- **Quick fixes** (from the checker's `Diag::fix`): add `move`, offered
+  only where it changes no write (J0b, the review's MAJOR 6): every `var`
+  the closure views is only read and `move` leaves a value closure; never
+  for a closure that writes a `var` it captures, which gets the consumer
+  and `for` help instead, with the note that `move` would give it its own
+  copy and leave the `var` unchanged (tests/lsp/closures checks the fix
+  is *not* offered there); copy into a `let`
+  before the statement (`let limit = limit;`); `var f = f;` (or `let` to
+  `var`) for an `FnMut` call; `Fn<(i64,)>` to `Fn(i64)`; a return type's
+  block (`-> T x` to `-> T { x }`); a closure given where a `fn` is
+  expected and capturing: none (the help names the generic parameter).
+- **Document symbols** don't list closures (rust-analyzer doesn't).
+
+**`klc fmt`**: §30.3. **`klc doc`**: signatures with the `Fn` sugar as
+written; each call-only parameter marked in the function's entry ("`f`:
+only called; it may hold views"); the prelude's page gains `Fn`, `FnMut`,
+`FnOnce` with §30.4.3's table and the capture rules in brief; `Iterator`'s
+new methods, `Option`'s, `Result`'s, the slices' `sort` family,
+`retain` and `fetch_update` in doc_builtins.rs with Rust's one-line
+descriptions; lib/iter.kl's adapters on its page. Never an instance.
+
+**DWARF and lldb**: §30.7. **Editors**: Vim and VS Code colour `move`
+before `|`/`||`, the closure's bars and parameters, `Fn`, `FnMut`,
+`FnOnce` as types; the guide's and klc doc's highlighters (markdown.rs,
+tools/build-guide-html.py) likewise; the extension goes to 0.10.0, its
+README's changelog saying what J brings.
+
+### 30.10 What changes, file by file
+
+| File | Change |
+|---|---|
+| lib/prelude.kl | `FnOnce`, `FnMut`, `Fn`; `Iterator`'s 21 methods (in the marked region) |
+| lib/iter.kl | the 9 adapters (marked region) |
+| lib/slice.kl (new) | the stable sort, the `sort` family's and `retain`'s private generic functions |
+| src/ast.rs | `ExprKind::Closure { move_, params: Vec<(Pattern, Option<TypeExpr>)>, ret: Option<TypeExpr>, body }`; `BoundRef`'s parenthesized form |
+| src/lexer.rs | nothing (`|`, `||`, `->` exist; `move` stays an identifier) |
+| src/parser.rs | closures in `primary` (after the `move` scan, §30.3); `Fn(..) -> R` in bounds; the refusals and fixes |
+| src/fmt.rs, src/fmt_tests.rs | §30.3's layouts; round trips |
+| src/driver.rs, src/modules.rs | the three traits' names in `hides_prelude`; lib/slice.kl's identity `$slice`; the token scan and the regions (§30.7) |
+| src/types.rs | `StructDef::closure` (its span, kind, capture modes, enclosing item); `view_targets`, `view_writes`, `owns`, `copies` through closure structs; `type_name` of closures (both forms) |
+| src/check.rs | the closure expression (scopes, body checked inside the function, the capture walk, the struct, the body function); calls of closure-typed and `Fn`-bounded values and fields (§30.4.4); expected `fn` coercion; the never-called warning; `break`/`continue` across a closure |
+| src/check/closures.rs (new) | capture analysis and modes (§30.5.2, the 16-byte rule), kind, the mixed and view-of-view refusals, captured views read-only and view closures without changing state (§30.5.3), the rewrite of the body, the walk over a parameter's mentions and the fixpoint for call-only (§30.5.5, forwarding included), result-only (§30.5.9) and lib/slice.kl's `str` exemption (§30.6.4), with their messages |
+| src/check/generic.rs | closures as `infer`'s fourth rank, repeated to a fixpoint; signatures from bounds; `storable_arg`'s exceptions (a view closure or `*F` for a call-only parameter, `()` for a result-only one, `str` for lib/slice.kl's helpers); the expansive-cycle edges of closure types |
+| src/check/ops.rs, src/gtraits.rs | `satisfies`, `satisfies_inst`, `project`: the rules for closures, `fn` types and views of them (§30.4.3); `Args` never checked as a value type |
+| src/check/traits.rs | `call`/`call_mut`/`call_once` not callable by name; no `impl` of the three |
+| src/check/option.rs | the combinators' desugarings (§30.6.3) |
+| src/check/range_values.rs, src/check/iter_for.rs | the closure notes go (kept, reworded, for §30.6.2's "not in J"); ranges' fall-through to `Iterator`'s J methods |
+| src/check/ops.rs | closure types in the predicates (not comparable, printable or orderable; `Copy`/`Clone` structural) |
+| src/hir.rs | the body functions in `Program::funcs` with their closure mark; nothing new in `H` |
+| src/own.rs, src/borrow.rs, src/loans.rs, src/drops.rs | nothing new by design (struct literals, by-value arguments, trait calls, functions; §30.5.6's four points); no exemption (J0's receiver exemption is gone, §30.5.8) |
+| src/mono.rs, src/mono_traits.rs | `resolve_method` and `builtin_op` for the three traits at closure and `fn` types (the spread call); closure structs' instances; the handler walk covering them |
+| src/lower.rs | closure struct layouts (lazy, as tuples'); body functions as functions; a debug assertion that no parameter, field or element of type `()` reaches it (§30.5.9) |
+| src/debuginfo.rs, editors/vscode/lldb/kl_lldb.py | §30.7 |
+| src/ide.rs, src/lsp*.rs | §30.9 |
+| src/doc.rs, src/doc_html.rs, src/doc_builtins.rs | §30.9 |
+| src/markdown.rs, tools/build-guide-html.py, editors/vim, editors/vscode (0.10.0) | highlighting |
+| docs | the guide: chapter 7 ("Closures", after "Function values": the syntax, captures, `move`, value and view closures, `fn` coercion), 4 (the "no closures" line), 6 (captures as ownership: copies, views, moves; view closures among the second-class values; drops), 9 (the combinators), 10 (`Fn` bounds, call-only parameters), 11 (the three traits in the prelude's list), 12 (the adapters and consumers; the "no closures" table text goes;
+§30.6.6's table of the lazy-adapter limit and its rewrites, the `fn`-typed
+adapter chain of §30.4.7), 5 (`sort`, `retain`), 19 (`fetch_update`, closures in handlers), 21 (grammar, with `break (|x| x)`; types; errors; Known limitations:
+the lazy-adapter limit, no returned capturing closures, whole-variable
+captures, 16-byte copies, `Some(1).map(..)` into a narrower type, `move`
+in a file naming a value `move`), 22 (lldb and closures); README "Closures (J)"; this section's status; OPEN_ITEMS |
+
+### 30.11 Tests
+
+Each run test on x86-64 (`-O0`, `-O2`, `-g`, checked, `--leak-check`
+where it owns), built for klausscpu-linux (normal and checked), and on
+bare metal on klausscc, as the suite does; each fail test with its full
+messages; new programs' IR hashes added to tests/ir.sums. **Rust twins**:
+every run test's expected output is checked once against the same
+program in Rust (rustc on the PC; the twins kept in
+~/.cache/kl-closures-tmp/twins), and every fail test that Rust refuses
+too records rustc's error code in a comment, as the loan hole's did.
+
+- **tests/run**: closures_basic (§30.1's program; every syntax form;
+  inference from bounds, from `fn` types, written types; return types
+  with `return` and `?`), closures_capture (each row of §30.5.2's table:
+  copies of `let`s, parameters, bindings and static `str`s, views of
+  `var`s read and written, views of owners read, moves, `move` of each,
+  nested closures capturing through their parent, `self` in methods),
+  closures_kinds (`Fn`, `FnMut`, `FnOnce` closures called directly and
+  through each bound; `fn` values through each; a `Copy` closure copied;
+  `clone`), closures_generic (user higher-order functions, call-only and
+  not; value closures in a user generic struct with a callable field,
+  in `Option`; a closure returning a closure;
+  closures in generic functions at several instances),
+  closures_fn (coercion: tables, struct fields of `fn` type, top-level
+  constants, `==` of coerced values; `map(dbl)`), closures_drop (owning
+  captures under `--leak-check`: dropped at scope end, in adapters run
+  halfway, by `FnOnce` calls, moved out in bodies; `return` and `?` out of
+  bodies; drop order against Rust's), closures_iter (every adapter and
+  consumer of §30.6.2 on ranges, user iterators and `into_iter()`, owning
+  items, view closures in each consumer, stopping consumers leaving the
+  rest), closures_option (every combinator on `Option` and `Result`, of
+  views and owners, laziness shown by a counter), closures_sort (`sort`,
+  `sort_by`, `sort_by_key` and the `unstable` names: stability on equal
+  keys, owners, empty and one-element slices, `[dyn]`, `box []`, a `var`
+  array, a slice of a slice; `retain`; random arrays against a reference
+  insertion sort, 1000 sizes), closures_atomic (`fetch_update`),
+  closures_every (closures and consumers in `every` handlers),
+  closures_modules/ (a `pub fn` with an `Fn` bound used from another
+  module with a view closure; call-only across modules), closures_names
+  (symbols and printed names), closures_shadow/ (the governing rule:
+  a program naming a function `move` and using `move | x` as main does;
+  items named `Fn`, `FnMut`, `FnOnce`; a program's own trait with `map`
+  and `filter` on its iterator and `map` on `Option<i64>`, still called;
+  a field named `map` on an iterator), closures_many (the cost, §30.7).
+- **tests/hw**: closures_irq (bare metal: a consumer and a sort in an
+  interrupt handler), closures_cycles (§30.7).
+- **tests/fail**: closures_syntax (each refusal of §30.3 with its fix;
+  the `move`-named file's note), closures_infer (no expected signature,
+  wrong arity, wrong parameter type, a return type needed), closures_views
+  (a view closure given to each lazy adapter, to a user function that
+  stores it, returned, stored in a field, in a global; the call-only
+  reasons as messages; an `impl` overriding a call-only method that keeps
+  it; each with its help and fix), closures_loans (writes and reads of a
+  viewed `var` while the closure lives; two closures writing one `var`
+  given to one call; a closure and `&n` given to one call; a view of a
+  global owner; each with rustc's code), closures_capture (use after a
+  move into a closure; mixed captures; a `var` holding a view; writing a
+  captured `let`; a `move` closure writing a `let`), closures_calls (an
+  `FnMut` called through a `let` and a parameter, with the fixes; an
+  `FnOnce` called twice; an `FnMut` closure for an `Fn` bound with the
+  note at its write; `call` by name; an `impl Fn`), closures_coerce (a
+  capturing closure for a `fn`; two closures of different types in an
+  array and an `if`), closures_body (`break`/`continue` across the
+  closure, an outer label), closures_lib (the "not in J" names' notes;
+  a lazy adapter with a view closure; `map` to `()`), closures_recursion
+  (growth through a closure type, D11's message).
+- **tests/lsp/closures**: §30.9's hover, signature help, completion,
+  definition, references, rename, and each quick fix applied and the
+  result checked.
+- **tests/debug/closures**: §30.7.
+- **klc doc** (tests/doc): a function with call-only and keeping `Fn`
+  parameters; the prelude's `Fn` traits; `Iterator`'s new methods; the
+  slices' and `Option`'s builtins pages.
+- **src/fmt_tests.rs**: every form of §30.3, the overflowing last argument.
+- **Unit tests**: the `move` scan on token streams (every case of
+  §30.3); the capture table (each row); the call-only fixpoint on small
+  call graphs (cycles included); `satisfies` for closures and `fn` types
+  against §30.4.3's table; the sort against a reference on random input
+  (the stability property); the library regions: a program using none of
+  J's names has the same IR with and without them loaded, and every name
+  in the scan list is one the regions define (and back).
+- **Added after the design review** (§30.16), each a regression test for
+  its finding: closures_views gains the review's BLOCKER twins (a `move`
+  closure assigning its copied view `p = q` and `p = &t`, a `var` tuple
+  holding a view `t.0 = &tmp`; rustc E0521) and the allowed writes through
+  views beside them (run: `*p = v`, `xs[i] = v`, `n += x` on a viewed
+  `var`), and `alloc(F)`, `alloc([]F, n)`, `[dyn]F`, `Option<F>`,
+  `size_of(F)` each making `F` not call-only (MAJOR 5); closures_loans
+  gains the review's MAJOR 1 probe (`f(&v)` with `f` appending to `v`,
+  rustc E0502) with its read-only twin and copies of `f`, `foo(|x| n +=
+  x, n)` (E0503) beside `foo((&n, 1), n)` with LH's help (MAJOR 2), and
+  `&f` of a concrete view closure; closures_capture gains a view closure
+  with a counter of its own (refused, MAJOR 1), a 17-byte and a 16-byte
+  `let` (viewed and copied, MINOR 3); run/closures_result (MAJOR 3:
+  `with_lock` returning `()` and `i64`, `retry` returning `Option<R>` with
+  `R = ()`) and fail/closures_result (`Cell<F.Output>` with `F: Fn()`,
+  `all_of` storing `[dyn]R` given `()`, main's `id(h())` unchanged, a
+  `fn() -> !` value for an `Fn` bound); run/closures_forward (MAJOR 4:
+  `count_if` through `for_each`, `walk`/`visit` through `*F`, a value
+  closure by `&f`, mutual recursion through call-only parameters, every
+  sort with a view-closure comparator) and its Rust twins (design/rs/
+  wrap.rs); tests/lsp/closures checks that `move` is *not* offered for a
+  closure writing a `var` and is for one reading it (MAJOR 6);
+  closures_shadow gains main's `break | 3`, `break || true`, `continue ||
+  false` (each meaning what it means on main, MINOR 1), and a file with
+  `fn move` and calls `move(r, 1)` that writes `move |x|` closures (MINOR
+  2); closures_infer gains `compose(|y| ..., |x| ..., 3)` and the
+  `Option`-returning closure with `?` (accepted), a disagreeing `?` and
+  tail, and `Some(1).map(..)` to `Option<u8>` with its help (MINOR 4);
+  closures_sort gains `[N]str` and `[dyn]str` sorted, `sort_by` on
+  `*const str` and `retain` (MINOR 5); closures_names gains a top-level
+  `fn` constant's closure and nested numbering (NIT 2); closures_lib
+  gains each row of §30.6.6's table, refused with its help, and its
+  rewrite run; the "`[dyn]` of one closure type" case is dropped (its
+  element type can't be written; NIT 2). Unit tests: the `move` scan's
+  exclusions (`.`, `fn`, `(`), the 16-byte rule, the result-only fixpoint,
+  lib/slice.kl's `str` exemption walk, and every J consumer's, sort's and
+  `retain`'s closure parameter call-only.
+- **Added after the verification** (§30.16, J0c): closures_forward gains
+  `apply_pos` (`filter(|x| *x > 0)` beside `for_each(|x| f(x))` in a
+  function with an `F: Fn` parameter: call-only kept), closures_result
+  gains `with_lock` with an inner `(0..3).for_each(|i| log(i))` (`R = ()`
+  accepted), a `Runner` trait whose `impl` stores `r` (refused at the
+  `impl`), and `retry` with `-> Option<R>` given `R = ()`; closures_sort
+  gains `names.sort()` on a `[3]str` and `sort_by_key` on `str` elements;
+  closures_kinds gains `let f = |x: i64| n += x; f(1);` and `(0..3).
+  for_each(|i| f(i))` (with their Rust twins) and a `var f` capture
+  refused with its help; closures_infer gains `?` on a `Result` with a tail
+  `Ok(v * 2)`; closures_capture gains a view closure over 64 bytes
+  (the warning) and `(T, T)` with `T: Copy` copied; closures_recursion
+  gains a `G = *F` growth with the `f: *F` suggestion; unit tests check
+  that a closure's type parameters are exactly those its captures and
+  signature mention. Each of closures_forward, closures_sort,
+  closures_result, closures_iter and closures_option runs under the debug
+  recheck with no klc bug (D19, JD40).
+
+### 30.12 The steps, the governing-rule check, the board, and the split (Q8)
+
+**The split** (recommended, JD20; unchanged by J0b, whose answers land in
+J-a's J1–J3 and J-b's J6, and the review found the split right): **J-a**,
+the language (J1–J4), then
+**J-b**, the library (J5–J7), each built, reviewed, verified, run on the
+board and merged on its own, on one design (this section), as I-a and
+I-b were. Why: J is about I's size (a new expression, a type kind, an
+inference rank, ownership rules, an inferred interface property, and
+four libraries' worth of methods); the library needs the language but
+nothing in the language needs the library; their governing-rule surfaces
+are separate (J-a: the parser's `|`/`||`/`move`, calls of values and
+fields, `fn` coercion; J-b: method resolution of new names on built-in
+heads and `Iterator`, the library regions and the scan), so each review
+attacks one; and J-a is useful alone (user higher-order functions,
+callbacks, `fn` tables of closures). If Graham prefers one build, the
+steps are the same, in one branch.
+
+Each step builds and passes `cargo test` (debug and release, with the
+debug recheck) and editors/vscode-test, checks tests/ir.sums unchanged for
+every recorded program, and diffs every tests/fail output against main's.
+
+- **J1, syntax**: ast, parser (closures, the `move` scan with its
+  exclusions, `break`/`continue` keeping main's parse, the `Fn` sugar,
+  the refusals), fmt; uses in bodies refused with "checked from J2 on".
+  Tests: closures_syntax, closures_shadow (the `move` and `Fn` parts),
+  fmt, the scan's unit tests. The governing-rule check (parse only).
+- **J2, types and calls**: closure structs, the capture walk and modes
+  (the 16-byte rule),
+  the kinds, the body functions, the three traits in the prelude and
+  their rules, calls of closures, bounded parameters and fields,
+  inference (the fourth rank, repeated; the return type from `return`, `?`
+  and the tail), `fn` coercion, mono's resolution and the
+  spread call, symbols, lowering. Tests: closures_basic,
+  closures_capture (value closures), closures_kinds, closures_fn,
+  closures_infer, closures_calls, closures_coerce, closures_body,
+  closures_names, closures_recursion.
+- **J3, ownership**: view closures second-class through `view_targets`,
+  passed to their bodies by value; captured views read-only and view
+  closures without changing state; the mixed and view-of-view refusals;
+  the walk over a type parameter's mentions with call-only (forwarding by
+  value, by view with the `*G`/`*const G` rules, and by capture) and
+  result-only, their fixpoint and messages; D's loans with closures (no
+  reservation, §30.5.6); A's drops (owning closures, `FnOnce` bodies);
+  the handlers' per-instance walk for the `Fn` traits. Tests:
+  closures_capture (view closures), closures_views, closures_loans,
+  closures_drop, closures_generic, closures_forward, closures_result,
+  closures_every, closures_irq, closures_modules, the corpus (below).
+- **J4, tools and docs of J-a**: debug info and kl_lldb.py, the language
+  server, klc doc, Vim/VS Code (0.10.0), the guide (chapters 4, 6, 7, 10,
+  11, 21, 22), README, this section's status, OPEN_ITEMS; the kits.
+- **J5, `Iterator`** (J-b): the 21 methods, the 9 adapters, ranges'
+  fall-through, the method order (§30.6.1), the regions and the token
+  scan with `KLC_NO_J_LIBS`. Tests: closures_iter, closures_shadow (the
+  library part), closures_lib, closures_many.
+- **J6, the rest of the library**: `Option`'s and `Result`'s
+  combinators (with the expected type into the receiver, §30.6.3),
+  lib/slice.kl and the `sort` family written for call-only (forwarding by
+  view) with the `str` exemption, `retain`, `fetch_update`. Tests: closures_option, closures_sort,
+  closures_atomic, closures_cycles.
+- **J7, tools, docs and kits of J-b**: the guide (chapters 5, 9, 12, 19,
+  21), doc_builtins.rs, the measurements (the cost on the PC; the board's
+  by the supervisor's board-native run), the status, OPEN_ITEMS, the kits.
+
+Then, for each part, the independent reviews of the build, their fixes,
+the verification, the board, the merge (as I: merged after the board
+tests without waiting for Graham, OPEN_ITEMS §1g).
+
+**The governing-rule check** (as I's and the loan hole's): main's klc and
+J's (at J1, J4 and J7) over every program of the repository and the
+guide's extracted programs, with ~/.cache/kl-gtraits-tmp/cmp/cmp.py
+(copied to ~/.cache/kl-closures-tmp/cmp, its `OLD` main's klc at J's
+base, `NEW` J's): each target its `// targets:` line names, plain, `-g`
+and `--checked`; the IR byte for byte, the diagnostics text for text;
+extended (J's copy) to run each program that runs and compare its output
+and exit status, which cmp.py doesn't today. Expected: 0 newly refused,
+0 IR differences, 0 output differences; diagnostics differing only for
+programs main refuses, in invariant 1's kinds, each listed in the status.
+Any other difference stops the build and is reported.
+
+**A generated corpus** (as the loan hole's 400 programs): a generator in
+~/.cache/kl-closures-tmp/corpus writes each combination of the captured
+variable (a `let` number, a `var` number read, a `var` written, a `let`
+String read, a String moved, a `str` parameter, a static `str`, a slice
+parameter, a `self` view), the closure (plain, `move`), where it goes (a
+local called, a user call-only function, a user function that stores it,
+a lazy adapter, a consumer, an `Option` combinator, `sort_by`), and what
+follows (nothing, a read, a write, a move of the variable, a second call
+of the closure), each with its Rust twin (`let mut` for `var`, `&`/`&mut`
+for views); about 2,000 programs, each built by J and by rustc, run when
+both accept. Expected: where both accept, the same output; where J
+refuses, rustc refuses too or the difference is one of JD's listed kinds
+(a view closure in a lazy adapter or a storing function, V's; a `var`
+holding a view; mixed captures; a view closure with a counter of its
+own; `Some(1).map(..)` into an `Option<u8>`); where J accepts and rustc
+refuses, only JD5's copies of small `let`s (a closure that copied a
+block's `let` used after the block, `let g = { let k = 3; || k + 1 };`,
+which rustc refuses without `move`) and the cases §29 lists for explicit
+view arguments (LH2, LH3), each listed with its program. (JD9, the
+two-phase capture, was withdrawn in J0b.) The corpus also counts, among
+its lazy-adapter programs, how many closures are view closures
+(§30.6.6). Every other difference stops the build.
+
+**The board** (the supervisor's): tests/board.sh (Linux, normal and
+checked), tests/board-baremetal.sh (normal and checked), board-native.sh
+with the new run tests (closures_basic, closures_iter, closures_sort; its
+counts derived, never hard-coded), from a clean tree; the front end's
+cost with and without J's library regions (`KLC_NO_J_LIBS=1`), natively,
+against ID48's 2% (§30.7).
+
+### 30.13 Invariants for a reviewer to attack
+
+1. **Main unchanged.** A program that compiles on main is accepted by J
+   with the same behaviour, byte-identical IR (with and without `-g`) and
+   the same errors and warnings. The observable differences, each chosen,
+   are only: (a) tool output (hover, completion and signature help
+   offering J's methods and traits, klc doc's prelude and builtins pages,
+   the "did you mean" lists); (b) for programs main refuses: programs now
+   accepted (closures, `Fn` bounds, `fn` values given to J's methods,
+   J's methods on ranges, iterators, `Option`, `Result`, slices, `[dyn]`
+   and atomics), and their messages: main's "need closures" notes go,
+   "has no method" lists name J's methods, a syntax error at a `|`, `||`
+   or `move |` where an operand starts becomes whatever the closure's
+   check says, and an error in a file naming something `move` gains the
+   `move` note. No other difference; none in the repository.
+2. **The parse.** A closure starts only where an operand is expected and
+   not right after `break` (with or without a label) or `continue`, at
+   `|`, `||`, or `move` followed by one of them in a file whose every
+   other `move` token (not after `.` or `fn`, not before `(`) is followed
+   by one of them; every such position is a syntax error on main
+   (`return ||` included, probe r1.kl), except `move |`/`move ||` in a
+   file that declares or imports a value `move`, which the scan leaves to
+   main's parse (§30.3's proof).
+3. **Capture modes never disagree with Rust's visible behaviour.** A
+   capture is a copy only of a variable that can't change while the
+   closure can be called and is at most 16 bytes (a `let`, parameter or
+   binding of a `Copy` type, a static `str`; or of a `Copy`-bounded type
+   parameter), or under `move`; a `var` is viewed (or moved
+   by a body that moves it); a write in a non-`move` body reaches the
+   variable. So a program J and rustc both accept prints the same.
+4. **A closure's captures and parameters are apart while its body runs.**
+   Every call of a closure passes it as an argument, with its loans (a
+   view closure by value, a value closure by view or by value), so
+   §9.4's rule for a call's arguments refuses two arguments (the closure
+   among them) that view one place with one writing; the body is checked
+   as a function whose view parameters and captures are apart.
+5. **A view closure never outlives or escapes what it views.** It lives
+   only in locals, parameters, temporaries, view-like `Option`s, `Result`s
+   and tuples, and call-only parameters (and, inside a generic body,
+   behind `*F` views and in closures that view `f`); no generic body makes
+   a value of a type that may be a view closure other than from its
+   argument (rule 2 counts every mention); a call-only parameter's value
+   never leaves its call (§30.5.5's rules 1–3, the fixpoint, `impl`s held
+   to their trait); no closure returns a view; a view closure owns
+   nothing and changes nothing of its own; no body assigns a captured view
+   or a part of one; and no view of a struct holding views is made in
+   concrete code (a view closure goes to its body by value; `&f` of one is
+   refused).
+6. **The kind is what the body does**: `Fn` exactly when the body
+   neither writes nor moves a capture, `FnMut` when it writes one but
+   moves none, else `FnOnce`;
+   an `FnMut` call needs a writable place, an `FnOnce` call moves.
+7. **Drops.** A closure that owns is dropped once, with the captures it
+   still holds, on every exit (A); an `FnOnce` call consumes it; a view
+   closure is never dropped; moved captures leave the variable moved from
+   the closure expression on.
+8. **Resolved before lowering.** No `Fn` trait call reaches lower.rs; each
+   is a direct call of one body (the arguments spread) or main's indirect
+   call of a `fn` value; no `Args` tuple is ever in memory.
+9. **Names.** `<enclosing symbol>.{closure#N}` is unique per instance, the
+   same for a template's closure in every instance but for the
+   enclosing instance's arguments.
+10. **J's methods come last** (§30.6.1): no call a main program makes
+    resolves differently or becomes ambiguous.
+11. **Coercion**: only a capture-free closure becomes a `fn` value, and it
+    is the body function itself.
+12. **Monomorphization ends**: closure types are growing constructors in
+    the expansive-cycle test; growth through `Fn` calls on bare parameters
+    is caught by the recursion budget (I's invariant 12).
+13. **Handlers** are checked per instance for the `Fn` traits' calls, as
+    for I's traits (I's invariant 17).
+14. **The library regions don't change meaning**: a program's IR, output
+    and diagnostics are the same with J's library regions loaded or
+    blanked whenever the scan would blank them.
+15. **The sort** is stable, in place, allocation-free, and moves elements
+    only by `swap`; `retain` keeps order and drops each removed element
+    once; with `str` elements every `str` stays static in its sequence.
+16. **Result-only** (§30.5.9): `()` is a type argument only of a
+    result-only parameter, whose values are only results, locals and
+    `Option`/`Result` payloads; no parameter, field or element of type
+    `()` reaches lowering; `!` is never a type argument.
+17. **Forwarding** (§30.5.5): a call-only value reaches only call-only
+    parameters, by value, by a `*F`/`*const F` view made inside a generic
+    body, or in a closure that is itself used call-only; the view rules of
+    §30.4.3 apply to nothing a concrete view closure can become.
+18. **Closure types** (§30.4.1): a closure's type has exactly the
+    enclosing parameters its captures and signature mention, and is a view
+    closure exactly when a field holds a view (at the template and at
+    every instance).
+
+### 30.14 What the design leaves for later
+
+- **`impl Trait` in return position** (`fn make_adder(k: i64) -> impl
+  Fn(i64) -> i64`, `fn evens() -> impl Iterator<Item = i64>`): the way to
+  return a capturing closure or a chain of adapters. With I's projection
+  parameters it is small: the caller sees an opaque type bounded by what
+  the signature says, a projection of the function substituted at
+  monomorphization by the hidden type, which must be storable (no view
+  closures, nor, with §30.6.6's (b), an adapter holding one).
+  Recommended as a short milestone after J (§30.15 JD21), and before Y,
+  which covers the cases it can't (a table of different closures).
+  Meanwhile an adapter chain whose functions are named returns with `fn`
+  types (§30.4.7).
+- **Views in structs (V)**: lazy adapters over view closures (a generic
+  instance holding a view closure as a view itself: V's first step),
+  closures returning views (the one-input rule for closures), closures
+  holding owners and views, `xs.iter()` and `IntoIterator` for views,
+  `Option.as_ref`/`as_mut`.
+- **`dyn Fn` (Y)**: closures stored in tables or globals and called
+  through a vtable.
+- Disjoint field captures (Rust 2021): capture paths instead of variables;
+  it only borrows or moves less, so no program J accepts becomes refused.
+- `var` parameters (Rust's `mut f: F`), and `var` closure parameters
+  (`|mut acc, x|`): Kl's parameters are immutable (chapter 4).
+- Inference of a closure's parameter types from a later call (Rust's).
+- `try_fold`, `try_for_each` (with a `Try` trait or for `Option` and
+  `Result` only), `partition`, `unzip`, `collect` (a `Vec`),
+  `sort_by_cached_key`, `binary_search_by`, `dedup_by`, `retain_mut`,
+  `Option.get_or_insert_with`, `take_if`, `Result.inspect_err`.
+- C calling a coerced closure (with C calling Kl through function values,
+  OPEN_ITEMS §2).
+
+### 30.15 Decisions (decided by Claude, for Graham to review)
+
+- **JD1. Two kinds of closure: value closures (first-class) and view
+  closures (second-class, as a tuple holding a view)** (the brief's (b)).
+  (a) alone refuses every closure that mentions a `str` or slice and
+  every accumulator; (b) reuses the rules and code Kl has for tuples of
+  views, so its soundness is D's; the hole it leaves (lazy adapters over
+  view closures) is V's first step (§30.2).
+- **JD2. Rust's syntax, including `move` and the `Fn(A) -> R` sugar; the
+  sugar is the only spelling of the traits' arguments.** The brief's rule;
+  Rust's angle-bracket form is unstable.
+- **JD3. `move` is contextual, and a file that uses `move` as a name
+  keeps main's parse of `move |`.** A keyword would refuse every program
+  with a function or variable called `move`; a plainly contextual word
+  would change `let move = 3; move | x` (which main compiles). The token
+  scan is exact for main's programs (a value named `move` is declared or
+  imported in its file by a `move` token followed by something else), and
+  the cost, no `move` closures in a file that names a *value* `move`, is
+  said by the error. *Revised in J0b* (MINOR 2): a `move` after `.` or
+  `fn`, or before `(`, doesn't count, so a file with `fn move(...)` keeps
+  `move` closures; §30.3 proves the scan exact.
+- **JD4. Captures are whole variables (Rust 2018), not disjoint paths
+  (Rust 2021).** Simpler to state, check and show; extending to paths
+  later refuses nothing J accepts.
+- **JD5. The capture rule: copy a `Copy` `let` (or parameter, binding,
+  static `str`), view a `var` (read-only or writable) and an owner read,
+  move what the body moves; `move` copies or moves all.** A copy only
+  where it can't be told from Rust's borrow; every other capture behaves
+  as Rust's. The price: a closure reading a `var` is a view closure
+  (`move` or `let x = x;` fixes it at a lazy adapter, with a quick fix).
+  The alternatives: copying `var`s too (first-class, but a later write to
+  the `var` is silently not seen, where Rust refuses the program), or
+  viewing every `let` (correct, but every closure reading a number would
+  be second-class and no lazy adapter could take it). *Revised in J0b*:
+  only `let`s of at most 16 bytes are copied (JD34), `move` is never
+  offered to a closure that writes a `var` (JD31).
+- **JD6. A `var` holding a view can't be captured (except by `move`),
+  and a closure can't hold both a view and an owner.** The first would
+  be a view of a view (§9.2); the second is the tuple rule. Both are V's.
+  *Revised in J0b* (BLOCKER 1): under `move` such a `var` is copied as a
+  `let` and is read-only in the body (JD25).
+- **JD7. Each closure has its own struct type, generic in those of its
+  enclosing item's parameters (projection parameters included) that its
+  captures and signature mention (J0c, JD38); `Copy`/`Clone` by its
+  captures, never comparable or printable.** Rust's; the struct table
+  already holds compiler-made structs (tuples), and every check that
+  looks at a struct's fields then covers closures.
+- **JD8. `Fn`, `FnMut`, `FnOnce` are I's generic traits in the prelude,
+  hidden by a module's own name, held by built-in rules only (closures by
+  their kind, `fn` types all three, and, J0b, views of them by Rust's
+  `&mut F`/`&F` rules), with two exemptions from I's storable rule
+  (`Args` is never checked as a value type: `()`, views, or owners and
+  views mixed; `Output` may be `()`, and is always the bound's binding);
+  their methods can't be called by name; `impl`s of them are refused.** I's
+  machinery (bounds, projections, monomorphization, the handler walk)
+  then covers closures with no second mechanism; Rust's methods and
+  `impl`s are unstable.
+- **JD9. Withdrawn in J0b** (the review's MAJOR 2, the supervisor's
+  ruling): J0 had a closure's view captures made in a call's arguments be
+  two-phase (`foo(|x| n += x, n)` accepted, rustc refusing). That needed a
+  new reservation rule in loans.rs for borrows nested in an argument's
+  literal and made closures more permissive than tuples. Replaced by
+  JD27.
+- **JD10. Calling an `FnMut` value needs a writable place; for a
+  parameter, `var f = f;`** (J0c: except a view closure, called by copy,
+  JD42). Rust's `let mut f`/`mut f: F`; Kl's
+  parameters are immutable (chapter 4) and J doesn't add `var`
+  parameters (§30.14), so the fix rebinds.
+- **JD11. A field whose type implements an `Fn` trait is callable as
+  `s.f(x)`, after methods and before traits**, as Kl's `fn` fields are
+  (chapter 7); Rust needs `(s.f)(x)`, which also works. Kl's convention
+  wins (the brief's rule), and lib/iter.kl reads naturally.
+- **JD12. Call-only parameters are inferred from the template, not
+  marked.** Signatures read as Rust's and every user helper gets the
+  property; it is shown by hover and klc doc since it is inferred. The
+  alternative, a mark (`F: FnMut(i64) + ?Keep`, or an attribute), is
+  explicit but un-Rust-like and easy to forget, and a library function
+  lacking it would refuse view closures for no reason. *Revised in J0b*:
+  rule 2 counts every mention of the parameter (JD30), and forwarding by
+  value, by view and by capture keeps it (JD29).
+- **JD13. Inference: closures are the last rank of a call's arguments,
+  typed from their parameter's bound; without one (or an expected `fn`
+  type) their parameter types must be written.** Kl's inference is local
+  (U); Rust's later-use inference would need inference variables Kl
+  doesn't have, and almost every closure is an argument of a function
+  that says what it takes. *Revised in J0b* (MINOR 4): the rank repeats
+  until no closure is typed (JD35).
+- **JD14. J's library code is loaded only when a program's tokens name
+  it** (marked regions of the prelude and lib/iter.kl, and lib/slice.kl).
+  The estimate (§30.7) puts J's library alone at about 1.6% of the
+  board's hello build on top of I's measured 1.4% (§28.22), about 3%,
+  over ID48's 2%; the remedy I planned and didn't need. Measured before and after; if the board's number shows it
+  unneeded, J7 may load everything and says so.
+- **JD15. J's methods on types main has are found after everything main
+  finds** (I's rule for its built-in implementations, §28.3.9), so a
+  program's own `map` keeps its meaning; Rust would report E0034.
+- **JD16. `Option`'s and `Result`'s combinators and `fetch_update` are
+  desugared by the checker, not Kl source.** `Option` and
+  `Result` are built in and may hold views, which a Kl-source `impl` over
+  them couldn't take; the desugaring is I-b's `for` precedent and makes
+  the closure an ordinary local (lazy, view closures fine).
+- **JD17. `sort`, `sort_by`, `sort_by_key` are in, stable, in place,
+  allocation-free and swap-only (Go's `sort.Stable`); the
+  `sort_unstable` names are the same sort.** Stable is what Rust's names
+  mean; in place keeps sorting usable in handlers and on bare metal (Rust's
+  stable sort allocates); swap-only moves owners cleanly; O(n log² n)
+  swaps is the price (closures_many records its time against Rust's on
+  the PC). `sort` on `Ord` elements was left out of I only for want of a
+  sort. *Revised in J0b*: lib/slice.kl is written to keep its comparator
+  call-only (JD29), and `str` elements work (JD36).
+- **JD18. The adapters take I's `Peekable` idiom: the closure's result
+  type is a struct parameter tied by `where`** (`Map<I, F, B>`), so I's
+  ID8 and ID9 stand unchanged; messages show one argument more than
+  Rust's.
+- **JD19. A closure's result can't be a view in J, and a `fn` value with
+  a view result implements no `Fn` trait.** The one-input rule for
+  closures, and loans carried by an associated type, are V's questions;
+  Rust's `sort_by_key` can't return borrowed keys either.
+- **JD20. Split J into J-a (the language) and J-b (the library)**, as I
+  was split (§30.12).
+- **JD21. `impl Trait` in return position is not in J; recommended as a
+  short milestone next** (§30.14). Without it a capturing closure can't be
+  returned from a function, nor an adapter chain with a closure; with I's
+  projection parameters it is small, and needs no heap, unlike Y.
+- **JD22. `break`/`continue` can't cross a closure; `return` and `?`
+  return from it; outer labels are invisible in it.** Rust's.
+- **JD23. A capture-free closure coerces to a `fn` type wherever one is
+  expected, top-level constants included; different closures never share
+  a type otherwise.** Rust's; it gives callback tables and chapter 7's
+  `fn` fields closures without state, which is what hardware tables
+  need.
+- **JD24. A body of type `!` takes the expected return type, else `()`;
+  an unwritten return type is put together from the body's `return`s,
+  `?`s and tail, otherwise it must be written.** Rust's fallback for `!`;
+  Kl's local inference for the rest. *Revised in J0b* (MINOR 4b): J0 took
+  the first complete `return`/`?` only; `?` on a `Result` converts nothing
+  when the return type is unwritten, as rustc can't infer through `From`
+  there. *J0c*: the answers combine, each checked against the partial type
+  the others gave.
+- **JD25. Captured views are read-only in every closure body, `move` or
+  not; writes go through them as the view allows; a viewed `var` is
+  written whole through its view** (J0b, the review's BLOCKER 1, the
+  supervisor's ruling). A closure that could reassign a view it holds
+  could keep a view of its own parameter or of a call's local past the
+  call (rustc's E0521); with the rule, a closure's views never change
+  after the closure expression, which is what passing view closures by
+  value (JD26) and V's later steps rely on.
+- **JD26. A view closure is passed to its body by value, may not change
+  state of its own, and can't be viewed (`&f`) in concrete code** (J0b,
+  MAJOR 1, the supervisor's ruling). It is `Copy` and owns nothing, so the
+  copy is exact once its own captures can't change; main's rules for a
+  by-value argument holding views then check every call, and no view of a
+  struct holding views exists, so loans.rs needs nothing new (§30.5.6).
+  The alternative, giving `&f` the loans `f` holds, would be new code in
+  loans.rs interacting with §29.
+- **JD27. A closure's view captures are ordinary loans, active from the
+  closure expression; a closure makes no reserved loan** (J0b, MAJOR 2,
+  the supervisor's ruling; replaces JD9). As a view in a tuple literal
+  argument is on main, and as rustc refuses `foo(|x| n += x, n)` (E0503);
+  LH's help says to read `n` first.
+- **JD28. `()` is a closure's result through result-only parameters
+  (§30.5.9), and `F.Output` is always the bound's binding; `!` is never a
+  type argument** (J0b, MAJOR 3, the supervisor's ruling). It makes
+  `with_lock(|| { count += 1; })` work as in Rust, while every `()` that
+  reaches an instance is one main already lowers. The alternative, `()`
+  as a zero-sized storable type everywhere (U's D21 "a feature of its
+  own"), would touch every layout, parameter and element path of
+  lower.rs; it can come later and refuse nothing J accepts. *J0c*: rule 3
+  for trait methods and `R` inside a bound's `Option`/`Result` result
+  (JD41); closures in the body judged by what they capture and return.
+- **JD29. Forwarding keeps a parameter call-only: by value, by view
+  (`*G`/`*const G` parameters, a call-only `G = *F`, with Rust's
+  `&mut F: FnMut`, `&F: Fn` rules), and by capture (by view always, by
+  move if the capturing closure is call-only too); `&f` only inside
+  generic bodies** (J0b, MAJOR 4, the supervisor's ruling). Recursive
+  visitors, helpers that call a consumer, and the library's own sort take
+  view closures; each form uses the caller's loans only during the call
+  (§30.5.5, "Why it is sound").
+- **JD30. Call-only's rule 2 counts every mention of the parameter, not
+  uses of its value** (*J0c*: a closure's type mentions only what its
+  captures and signature do, JD38) (J0b, MAJOR 5, the supervisor's ruling). So no
+  generic body makes a value of a type that may be a view closure other
+  than from its argument: no `alloc(F)`, no `[dyn]F`, no zeroed or
+  uninitialized `F`; a null view inside a closure would otherwise write
+  through address 0, valid memory on bare metal.
+- **JD31. `move` is offered (help or fix) only when the closure writes no
+  `var` it captures** (J0b, MAJOR 6, the supervisor's ruling). Otherwise
+  the fix compiles and drops the writes, the one wrong answer J must never
+  give; such a closure gets the consumer and `for` help.
+- **JD32. J keeps the lazy-adapter limit (lazy adapters take value
+  closures only until V), states it with a table of rewrites, and
+  recommends, for Graham, (b) adapter instances holding a view closure
+  second-class, as its own milestone right after J-b and V's first step,
+  over (a) V before J-b** (J0b, MAJOR 7, the supervisor's ruling for the
+  limit; the recommendation is for Graham). §30.6.6 gives the costs.
+  *J0c*: both reviewers favour (b) after J-b, on two conditions now part
+  of the recommendation: (b) designed as V's first step with V's whole
+  model sketched up front, and "fields whose type may hold a view are
+  read-only after construction" a checked rule in every generic body that
+  reaches such an instance, never an exemption.
+- **JD33. After `break` (with or without a label) and `continue`, `|` and
+  `||` are binary operators, as on main; a closure as a `break` value is
+  parenthesized; `return |x| ...` returns a closure** (J0b, MINOR 1, the
+  supervisor's ruling). Main compiles `break | 3` and `continue ||
+  false`; Rust's parse (`break || true` breaks with a closure) would
+  change them. The parenthesized form means the same in both.
+- **JD34. A non-`move` closure copies a `Copy` `let` (parameter,
+  binding) only up to 16 bytes, and views a larger one; a `Copy`-bounded
+  type parameter is copied** (J0b, MINOR 3). Rust borrows: a silent copy
+  of a 4 KiB table per closure (and per call of a view closure, passed by
+  value) is a stack overflow in a handler or on bare metal; a view of a
+  `let` conflicts with nothing, so the only cost is second-classness, and
+  `move` copies on request. Two words covers scalars, views, `fn` values
+  and pairs; the template decides a type parameter's mode, where only the
+  bound is known. *J0c*: types built from `Copy`-bounded parameters are
+  copied likewise, and a view closure over 64 bytes gets a warning (JD43).
+- **JD35. Inference: the closure rank repeats to a fixpoint; the
+  expected type reaches the receiver of `Option`'s and `Result`'s methods
+  whose result determines it** (J0b, MINOR 4). rustc's behaviour where
+  Kl's local inference can reach it; `Some(1).map(|x| x + 1)` into an
+  `Option<u8>` stays refused (no integer inference variables), with a
+  help, in Known limitations.
+- **JD36. The sorts and `retain` work on `str` elements, by an exemption
+  for lib/slice.kl's helpers checked by a walk** (J0b, MINOR 5). `T` is
+  only the sequence's element and behind `*const T`, and elements are
+  only swapped, so every `str` stays static; `names.sort()` is among the
+  commonest sorts. U's general static-`str` relaxation (§23.13) is left to
+  its own time. *J0c*: a closure's type counts as the mentions of its
+  captures and signature, so `sort`'s comparator passes the walk.
+- **JD37. A closure in a top-level constant is named after the global;
+  closures are numbered within their directly enclosing function or
+  closure** (J0b, NIT 2). One scheme, and a name for the one closure that
+  has no enclosing function.
+- **JD38. A closure's type is generic only in the enclosing parameters
+  its captures and signature mention, and is a view closure by its fields
+  alone** (J0c, the verification's MAJOR 1, the supervisor's ruling).
+  Otherwise every closure in a body would "mention" every parameter, and
+  call-only, result-only and JD36's walk would refuse any function holding
+  an unrelated closure, the library's sorts among them; it also gives
+  fewer instances and no false expansive cycles. Rust's "all of the
+  parent's generics" is an implementation choice Kl needn't copy.
+- **JD39. A call through a view `*G`/`*const G` passes the view itself as
+  the receiver** (J0c, MINOR 1, the supervisor's ruling). `&f` of a view
+  would be a view of a view; the view rows of §30.4.3 are built-in
+  calls, so `builtin_op` can give `G`'s call the view as it is.
+- **JD40. J's instance kinds are D19 choices that only a generic body
+  makes, each listed with its reason** (J0c, MINOR 2, the supervisor's
+  ruling): otherwise the debug recheck reports every instance with a view
+  closure, `*C`, `R = ()` or `T = str` as a klc bug.
+- **JD41. Result-only has call-only's rule 3 for trait methods, and a
+  bound's result may hold `R` inside an `Option` or `Result`** (J0c,
+  MINOR 3, the supervisor's ruling). A required method's `impl` could
+  otherwise store a `()`; `retry`'s `-> Option<R>` is the commonest form.
+- **JD42. A view closure is callable from any readable place, without
+  `var`, and so from a closure that copied it** (J0c, MINOR 4). It is
+  called by copy and changes nothing of its own, so the `var` Rust's
+  `let mut` asks for protects nothing here; the copies share its loans,
+  so D's rules for copies of views keep it sound. Rust captures `&mut f`
+  for the same program; Kl accepts it with a `let`.
+- **JD43. A view closure over 64 bytes gets a warning; types built from
+  `Copy`-bounded parameters are copied like the parameters** (J0c, NIT 2).
+  A view closure is copied at each call; the warning names the largest
+  capture and the `let` that avoids it. The template can't know a
+  generic type's size, so the parameter's rule extends to what is built
+  from it.
+
+### 30.16 The design review's answers
+
+An independent Opus review of J0 (33a563d;
+~/.cache/kl-closures-review/design-review.md, probes in its design/
+directory run against main's klc c5f8039, Rust twins in design/rs/) found
+1 BLOCKER, 7 MAJOR, 5 MINOR and 4 NIT. It also checked, and found closed,
+every escape route the brief lists for a view closure value (generic type
+arguments through `storable_arg`, no blanket `impl`s, no glob imports for
+the `move` scan, returns, fields, elements, globals, `fn` coercion,
+`Option`/tuple wrappers, recursion, trait methods and their `impl`s), and
+that main's method resolution keeps a program's own `map` (§30.6.1 is a
+new rule in traits.rs's three ambiguity paths, as written). Each finding
+is answered below, with where the body changed (J0b); the supervisor's
+rulings are marked. None is declined. New decisions are JD25–JD37
+(§30.15); JD3, JD5, JD6, JD8, JD12, JD13, JD14, JD17 and JD24 are
+revised, and JD9 is withdrawn.
+
+- **BLOCKER 1, a `move` closure could write its own copy of a view, so
+  J0's receiver exemption was unsound and a view could dangle: fixed**
+  (the supervisor's ruling: a captured view can never be reassigned in a
+  closure body, `move` or not; writing through it stays allowed, said
+  exactly). §30.5.3: a capture whose type is a view or holds one is
+  read-only in every body, as is any part of it; writes *through* it
+  (`*p = v`, `p.f = v`, `xs[i] = v`, `append(xs, ...)`) are allowed as
+  the view allows; a `var` the closure views is written whole (`n += x`),
+  because its name means what the view views. `move` of a `var` holding a
+  view copies it as a `let` would be, read-only (§30.5.2, JD6). The
+  exemption itself is gone (§30.5.8, MAJOR 1). JD25; invariant 5; the
+  review's twins in closures_views (rustc E0521).
+- **MAJOR 1, the receiver `&f` of a view closure had no loan rule: fixed
+  by passing view closures to their bodies by value** (the supervisor's
+  ruling). §30.4.4: a view closure (`Copy`, owning nothing) is given to its
+  body as a copy, so the call is an ordinary call with a by-value argument
+  holding views, which main checks by its views' loans against the other
+  arguments (probes v2.kl, p1.kl); `&f` of a concrete view closure stays
+  main's refusal (probe v1.kl). For the copy to be exact a view closure
+  may not change state of its own (§30.5.3: `move || { count += 1; *p +=
+  count }` is refused with a help). §30.5.6's "Why loans.rs needs nothing
+  new" shows the four cases (concrete calls, no view of a view-holder in
+  concrete code, generic bodies where `F` is opaque and the caller's loans
+  cover the call, the body's by-value `self` as main's tuple parameters).
+  JD26; invariant 4; the review's probe (`f(&v)` with `f` appending to
+  `v`, rustc E0502) in closures_loans.
+- **MAJOR 2, JD9's two-phase captures contradicted the model and rustc:
+  fixed, JD9 withdrawn** (the supervisor's ruling). §30.5.6: a view
+  capture is an ordinary loan, active from the closure expression, as a
+  view inside a tuple literal argument is on main (probe t1.kl); `foo(|x|
+  n += x, n)` is refused (rustc E0503) with LH's help to read `n` first.
+  A closure makes no reserved loan, so §29's `held`/`acts_reserved` are
+  untouched. The assumption about §29's final form (loanhole ed295e6,
+  LH5) is stated there, and closures_loans pairs each closure form with
+  its tuple twin. JD27; the corpus's expectation drops JD9 (§30.12).
+- **MAJOR 3, `Output = ()` leaked into generic bodies, and `R = ()` was
+  refused for Rust's commonest helper: fixed** (the supervisor's ruling:
+  `with_lock<R, F: FnOnce() -> R>` must take a closure returning nothing,
+  and no `()` may reach lowering wrongly). `F.Output` is always the
+  bound's binding (§30.4.2: the sugar always binds it), so a `()` through
+  it is a concrete `()` in the template, refused there by U as on main.
+  A result type parameter may be `()` when it is *result-only* (§30.5.9:
+  its values only results, locals, `Option`/`Result` payloads, all of
+  which main already lowers for `()`), inferred with call-only; lower.rs
+  asserts no `()` parameter, field or element. `!` is never a type
+  argument (a `fn` with a `!` result implements no `Fn` trait). JD28;
+  invariant 16; run/fail closures_result.
+- **MAJOR 4, call-only forbade forwarding, so recursive visitors and the
+  design's own sort couldn't take view closures: fixed** (the supervisor's
+  ruling). §30.5.5 states exactly what forwarding keeps a parameter
+  call-only: by value to a call-only parameter; by view (`&f` to a `*G` /
+  `*const G` parameter or a call-only `G = *F`, with Rust's `&mut F: FnMut`
+  and `&F: Fn` rules added to §30.4.3); captured by a closure (by view
+  always; by move only if that closure is itself used call-only). `&f` is
+  made only inside generic bodies; concrete code gives a view closure by
+  value (the `walk`/`visit` example). §30.6.4: lib/slice.kl is written to
+  it (the entry by value, SymMerge and the insertion sort by `less: *F`,
+  `sort_by_key` through a closure viewing `f`), and a unit test asserts
+  every consumer's, sort's and `retain`'s parameter call-only. JD29;
+  run/closures_forward with the review's twins.
+- **MAJOR 5, generic code could make a zeroed `F`: fixed** (the
+  supervisor's ruling). §30.5.5's rule 2 now counts every mention of `F`
+  (in any type, written or inferred), not uses of `f`: `F` may only be the
+  type of locals bound from an `F`, `*F`/`*const F` views of them, a
+  call-only parameter's type argument, or inside a closure capturing `f`;
+  `alloc(F)`, `alloc([]F, n)`, `[dyn]F`, `[N]F`, `Option<F>`, `box F`,
+  `as`, `size_of`, `take`, `swap` and every other mention make it not
+  call-only. So no type that may be a view closure is ever zeroed,
+  uninitialized past D's checks or on the heap (§30.4.1). JD30;
+  invariant 5; closures_views.
+- **MAJOR 6, the `move` help and fix silently dropped writes: fixed** (the
+  supervisor's ruling). `move` is offered (help and quick fix) only when
+  every `var` the closure views is only read; a closure that writes one
+  gets the consumer and `for` help, with the note that `move` would leave
+  the `var` unchanged (§30.5.5's second error, §30.5.2's mixed-capture
+  help, §30.9; §30.2 and §30.5.3 say why). JD31; tests/lsp/closures checks
+  the fix is not offered.
+- **MAJOR 7, the lazy-adapter hole is most lazy chains: answered as
+  ruled** (the supervisor's ruling: keep J's limit, state it honestly,
+  assess the two ways out and recommend one). §30.2 states the limit as
+  it is; §30.6.6 gives the table of common refused chains and their
+  rewrites (which the guide's chapter 12 gets, and which the errors' helps
+  follow), and weighs (a) V before J-b against (b) adapter instances
+  holding a view closure being second-class, with (b)'s three costs
+  (view-admitting type parameters in every generic body such an instance
+  reaches, the writes through `var self` into a struct holding views as a
+  checked property, results borrowing all their inputs). **Recommended:
+  (b), as its own milestone right after J-b, designed as V's first
+  step**; for Graham (JD32). The corpus counts how often a lazy adapter's
+  closure is a view closure (§30.12).
+- **MINOR 1, `break | 3`, `break || true` and `continue || false` compile
+  on main: fixed** (the supervisor's ruling: keep main's meaning). §30.3:
+  after `break` (with or without a label) and `continue`, `|` and `||`
+  stay binary (main's `starts_expr` unchanged); a closure as a `break`
+  value is parenthesized. Rust's `break || true` breaks with a closure:
+  J follows main, and the guide shows the parenthesized form, which means
+  the same in both. `return ||` is an error on main (probe r1.kl), so
+  `return |x| ...` returns a closure, as in Rust. JD33; invariant 2;
+  closures_shadow.
+- **MINOR 2, `fn move` turned off `move` closures in its file: fixed as
+  suggested.** The scan also leaves out a `move` after `fn` and one before
+  `(`; §30.3 proves it exact for main's programs (every declaration or
+  import of a value named `move` has its `move` token followed by `=`,
+  `:`, `,`, `)`, `}`, `in`, `@` or `=>`, and only values can be `|`
+  operands). JD3 revised; closures_shadow and the scan's unit tests.
+- **MINOR 3, copying a large `let` could overflow small stacks: fixed.**
+  §30.5.2: a non-`move` closure copies a `Copy` `let` only up to 16 bytes
+  (two words: scalars, views, `fn` values, pairs); a larger one is viewed
+  read-only, making a view closure, and `move` copies it on request. A
+  `Copy`-bounded type parameter is copied (its size isn't known on the
+  template, where the mode is decided). JD34; invariant 3; closures_capture.
+- **MINOR 4, inference corners: (a) and (b) fixed, (c) fixed where the
+  result determines the receiver, listed otherwise.** (a) §30.4.5: the
+  closure rank repeats until no closure is typed, so `compose(|y| y * 2,
+  |x| x + 1, 3)` works. (b) §30.4.5: an unwritten return type is put
+  together from `return`s, `?`s and the tail (`?` on a `Result` converting
+  nothing, as rustc can't infer through `From` there either). (c) §30.6.3:
+  the expected type goes into the receiver for `filter`, `or_else`,
+  `unwrap_or_else`, `ok_or_else`, `map_err`; for `map`, `and_then` and
+  `map_or` the receiver's literal stays an `i64` (Kl has no integer
+  inference variables), with a help, in Known limitations. JD35 (JD13,
+  JD24 revised); closures_infer.
+- **MINOR 5, `sort`/`retain` on `str` elements failed with a generic
+  error: made to work.** §30.6.4: the sorts and `retain` instantiate
+  their lib/slice.kl helpers with `T = str`, an exemption for those
+  helpers only, justified by a checked walk (`T` only as the sequence's
+  element and behind `*const T`, elements only swapped, so every `str`
+  stays static in its sequence). JD36 (JD17 revised); closures_sort.
+- **NIT 1, the `Args` exemption was incomplete: fixed.** §30.4.2: `Args`
+  is never checked as a value type: `()`, a tuple holding views, or one
+  mixing owners and views. JD8 revised.
+- **NIT 2, names, fmt and an unwritable test: fixed.** §30.7: one
+  numbering scheme (closures counted within their directly enclosing
+  function or closure), and a top-level constant's closure named after the
+  global with its module prefix; §30.3: `| |` stays as written (fmt never
+  changes tokens); §30.11: the "`[dyn]` of one closure type" case is
+  dropped (its element type can't be written).
+- **NIT 3, text slips: fixed.** Invariant 6 reads "neither writes nor
+  moves"; `satisfies` is in check/ops.rs, `satisfies_inst` and `project`
+  in gtraits.rs (§30.4.3, §30.10); the board's figure is the measured
+  1.4% of a 51.1 s hello (§30.7, JD14).
+- **NIT 4, `impl Trait`'s workaround and rule: fixed.** §30.4.7 shows the
+  `fn`-typed adapter chain (`iter.Filter<Range<i64>, fn(*const i64) ->
+  bool>` with a named function; a closure there has a type the signature
+  can't name), which the guide shows; §30.14 adds that the hidden type
+  may be neither a view closure nor an adapter holding one. JD21 stands.
+
+**The split and the steps** stay as J0 had them (the review found the
+split right): the answers land in J1 (the parse), J2 (inference), J3
+(ownership: by-value view closures, read-only views, mentions,
+forwarding, result-only) and J6 (the sort's shape, `str`, the expected
+type), each step's tests named in §30.12 and §30.11.
+
+### The verification's answers (J0c)
+
+The verification of J0b (cf7a309; ~/.cache/kl-closures-review/design-verify.md,
+new probes u_e.kl, sl.kl, t7.kl) confirmed every first-round finding fixed
+(t1.kl and t7.kl also against the loan hole's klc, LH5: a borrow inside an
+argument's literal is active from its creation, as §30.5.6 assumes) and
+found 0 BLOCKER, 1 MAJOR, 4 MINOR and 3 NIT. Each is answered below, with
+the supervisor's rulings marked; none is declined. New decisions are
+JD38–JD43; JD7, JD10, JD24, JD28, JD30, JD32, JD34 and JD36 are revised.
+
+- **MAJOR 1, closure types generic in all enclosing parameters made the
+  mention rules refuse the library and ordinary helpers: fixed as
+  suggested** (the supervisor's ruling). §30.4.1: a closure's type is
+  generic only in the enclosing parameters (projection parameters
+  included) that its captures' types and its signature mention, and it is
+  a view closure by its fields alone, at the template and at every
+  instance (a type argument that is a view closure makes the closure a
+  view only through a field that holds it, which rule 2(d) governs). A
+  mention of a parameter inside a closure's type is then exactly a
+  capture or a signature that names it, judged in place by each walk:
+  call-only (§30.5.5's 2(d)), result-only (§30.5.9: an `R` the closure
+  returns is a call's result; an `R` it captures by value is a field) and
+  JD36's (`*const T` in a comparator's signature is "behind `*const T`").
+  Rechecked against the three examples, each now a test: `apply_pos`
+  (`filter(|x| *x > 0)`, whose closure mentions no parameter, beside
+  `for_each(|x| f(x))`, which views `f`: `F` stays call-only);
+  `with_lock` with an inner `(0..3).for_each(|i| log(i))` (no `R` in it:
+  `R` stays result-only); `names.sort()` (`sort`'s `|a, b| a.cmp(b)` is
+  `{closure}<T>` through its signature `(*const T, *const T) ->
+  cmp.Ordering`; `sort_by_key`'s `|a, b| f(a).cmp(&f(b))` is
+  `{closure}<T, F>`, its `K` inside the body only: JD36's walk passes).
+  Fewer instances follow too (one per distinct use), and no false
+  expansive cycle through a parameter a closure doesn't use (§30.8). JD38;
+  JD7, JD30, JD28, JD36 revised.
+- **MINOR 1, a call through `*G`/`*const G` was written `Fn.call(&f, ..)`,
+  a view of a view: fixed** (the supervisor's ruling). §30.4.4's table
+  gains the view rows: the view itself is the receiver (a copy of it),
+  and `builtin_op` calls `G`'s `call_mut`/`call` with it, or at an
+  instance whose `G` is a view closure, the body with the closure copied
+  from it; the checker sees an argument `f`, never `&f`. The `visit`
+  example says so. JD39.
+- **MINOR 2, the debug instance recheck (U's D19) would report klc bugs
+  for J's instances: fixed** (the supervisor's ruling). §30.8 lists J's
+  instance kinds beside D19's existing choices that only a generic body
+  makes, each with why it is valid: a view closure (or `*C` of one) as
+  the type argument of a call-only parameter (rule 2 and §30.5.5's
+  soundness argument); `&f` of a call-only local holding a view closure
+  (made only in generic bodies, inside the call's loans); a closure that
+  views such an `f` (2(d)); `G = *C` (the view rows of §30.4.3); `R = ()`
+  for a result-only parameter (§30.5.9: only positions main lowers); `T =
+  str` in lib/slice.kl's helpers (JD36's walk); a view closure's call by
+  copy where the template has `call_mut(&f, ..)` (§30.4.4). The recheck
+  compares the rest as before. Test: a debug `cargo test` of
+  closures_forward, closures_sort, closures_result, closures_iter and
+  closures_option, each with view closures, reports no klc bug (the
+  suite's debug run already rechecks; these programs are named in the
+  step's checklist). JD40.
+- **MINOR 3, result-only had no trait-method rule, and its definition
+  missed `retry`'s `-> Option<R>`: fixed** (the supervisor's ruling).
+  §30.5.9: call-only's rule 3 applies (the trait's declaration decides; an
+  `impl` whose body breaks it is an error at the `impl`, E0276-like, so
+  the review's `Runner.run` storing `r` in a `[dyn]R` is refused there),
+  and a bound's result may hold `R` as the `T`/`E` of an `Option` or
+  `Result` (`F: FnMut() -> Option<R>`). JD41; JD28 revised;
+  closures_result gains both.
+- **MINOR 4, an `FnMut` view closure couldn't be called from another
+  closure: done, soundly.** A view closure is called by copy and changes
+  nothing of its own (JD26), so calling one needs only a readable place:
+  `let f = |x: i64| n += x;` and `f(1)` need no `var` (§30.4.4), and
+  `(0..3).for_each(|i| f(i))` captures the `let` `f` by copy (a `Copy`
+  value holding views, §30.5.2) and calls the copy; its kind stays
+  `FnMut` (it calls a captured `FnMut`), so the outer closure is `FnMut`
+  too. Sound for the reason a copy of a `*T` written through is: the copy
+  carries `f`'s loans, and D's rules on copies of views hold (two copies
+  given to one call, one writing, are refused). A `var f` holding a view
+  closure still can't be captured without `move` (a view of a view): the
+  help says to make it a `let`, which it no longer needs to be a `var`
+  for. Rust needs `let mut f` and captures `&mut f`; Kl accepts more,
+  with the same effect. JD42; JD10 revised; closures_kinds gains the
+  forms, with the Rust twins.
+- **NIT 1, Kl has no deferred initialization: fixed.** Rule 2(a)'s `let g:
+  F;` clause is dropped (main: "variables must be initialised", t3.kl).
+- **NIT 2, JD34's edges: fixed.** A `Copy` value over 16 bytes that holds
+  a view is copied (it can't be viewed), so klc warns when a view
+  closure's struct is over 64 bytes, since it is copied at every call:
+  "this closure is 4112 bytes and is copied at each call: bind the part
+  it needs (`let a = t.0;`) first", naming the largest capture. A type
+  built from `Copy`-bounded parameters (`[4]T`, `(T, T)`, `Pair<T>` with
+  `T: Copy`) is copied like `T`: its size isn't known on the template.
+  JD43; JD34 revised.
+- **NIT 3: fixed.** (a) §30.4.5: the answers combine: the tail is checked
+  against the partial type the `?`s and `return`s gave, so `?` on a
+  `Result<X, E>` and a tail `Ok(v * 2)` give `Result<i64, E>` (JD24
+  revised). (b) §30.5.2: when the body moves the owner and writes a `var`
+  (`opt.unwrap_or_else(|| { count += 1; s })`), the help names `match` or
+  `if let` on the receiver, with the closure's body written in the arm.
+  (c) §30.8: D11's message for growth through `G = *F` in a recursive
+  forward suggests the `f: *F` parameter form of §30.5.5's `visit`.
+
+**JD32's verdict.** Both reviewers favour (b), second-class adapter
+instances, as its own milestone right after J-b, over (a), V before J-b,
+on two conditions, now part of the recommendation to Graham (§30.6.6,
+JD32): (b) is designed as V's first step, with V's whole model sketched
+up front (view-admitting type parameters in every generic body, results
+borrowing all their inputs, writes into structs holding views), so V
+doesn't redo it; and "fields whose type may hold a view are read-only
+after construction" is a checked rule in every generic body that reaches
+such an instance, as JD25 makes captured views, never an exemption (the
+form J0's receiver exemption had, which the first review's BLOCKER 1
+broke).
+
+
+**Status.** J0 (33a563d): this design, for the independent design
+review. J0b: the review's answers (§30.16), the body and decisions
+revised, JD25–JD37 added, JD9 withdrawn. Nothing built. For Graham:
+every decision JD1–JD37, and JD32's choice between (a) V before J-b and
+(b) second-class adapter instances right after J-b (recommended), and
+JD21's `impl Trait` milestone. J0c: the verification's answers (§30.16,
+"The verification's answers"), JD38–JD43 added; both reviewers favour
+(b) after J-b, designed as V's first step with V's model sketched up
+front and read-only view-holding fields as a checked rule.
+
+### 30.17 What was built (J-a)
+
+The build of J-a, step by step (§30.12), on branch `closures`.
+
+- **J1** (6d93f60): the syntax (§30.3): closures in `primary`, the `move`
+  scan, `break`/`continue` keeping main's parse, the `Fn(..) -> R` sugar
+  in bounds, `klc fmt`. The governing-rule check: 1082 programs, 6570
+  builds, identical.
+- **J2**: types and calls (§30.4, §30.5.1–§30.5.2, §30.5.8, §30.7). The
+  closure expression is checked inside its enclosing function
+  (check/closures.rs): its parameters from what is expected of it (an
+  `Fn` bound, as `infer`'s last rank, repeated until a pass types no
+  closure; an expected `fn` type; else written), its result written,
+  expected, or worked out by a first pass over the body when it has a
+  `return` or `?` (the pass's messages and locals thrown away; its `?`s
+  and `return`s say what they can, the tail fills the holes, `Ok(x)`
+  after a `?` on a `Result<_, E>` included); then the capture walk over
+  the typed body, the modes of §30.5.2 (the 16-byte rule, static `str`s,
+  `move`), the kind, the struct (`StructDef::closure`, generic in the
+  enclosing parameters its captures, signature and body mention), and the
+  body function (`<enclosing>.{closure#N}`), its captures rewritten to
+  the receiver's fields. The three traits are in the prelude, held by
+  rule (gtraits.rs `fn_holds`, `fn_output`); calls of closures, of `Fn`-
+  bounded values and of views of either (§30.4.4, JD39), fields holding
+  them (`s.f(x)`), the trait calls resolved per instance in
+  mono_traits.rs `fn_call` (the arguments spread); a capture-free closure
+  coerces to a `fn` type (its body is the value); `call`/`call_mut`/
+  `call_once` by name and `impl`s of the traits are refused; closures
+  are never compared or printed, and have no fields or methods.
+  Tests: run/closures_basic, closures_capture, closures_kinds,
+  closures_fn, closures_infer, closures_names (and the unit test
+  `closures_names_symbols`); fail/closures_calls, closures_calls_once,
+  closures_coerce, closures_values, closures_body, closures_infer,
+  closures_recursion. Each run test's output checked against its Rust twin
+  (~/.cache/kl-closures-tmp/twins). tests/ir.sums: only the new programs'
+  18 lines added. Every tests/fail program of main gives main's
+  diagnostics (340 programs).
+
+- **J3**: ownership (§30.5.3–§30.5.9). View closures are second-class
+  through `view_targets`, passed to their bodies by value; captured views
+  are never assigned (a `move` copy of a `var` view included); a view
+  closure has no state of its own that changes; the mixed and
+  view-of-view refusals, with the helps of §30.5.2 (JD31: `move` offered
+  only when no viewed `var` is written). Call-only and result-only
+  (check/callonly.rs): after every template is checked, a walk over every
+  mention of each candidate parameter in its function's body and the
+  bodies of the closures in it, and a fixpoint over the calls between
+  functions (forwarding by value, by view, by capture; mutual recursion
+  keeps the greatest fixpoint); rule 3 at each `impl`. A call giving a
+  view closure (or a view of a closure or of a parameter) to an
+  `Fn`-bounded parameter, or `()` to a result parameter, is accepted while
+  checking and checked against the verdicts afterwards, with the reason
+  and the helps. D: a view closure given to a type parameter is a view
+  argument of the call (borrow.rs, one line: the template's parameter type
+  doesn't say it), so its loans are checked against the call's other
+  arguments; a view closure's struct literal isn't storage (own.rs, as a
+  tuple's). A: owning closures drop as structs, an `FnOnce` call consumes
+  the closure, drop order Rust's. The handlers' per-instance walk follows
+  the resolved closure calls (nothing new). D11's message for a closure
+  passed on by a bigger view each time suggests the `f: *F` form. lower.rs
+  asserts (debug) that no parameter, field or element of type `()`
+  reaches it. Tests: run/closures_views, closures_drop, closures_generic,
+  closures_forward, closures_result, closures_every, closures_modules/,
+  hw/closures_irq (with Rust twins); fail/closures_views, closures_loans,
+  closures_capture, closures_result, and closures_recursion's `*F`
+  growth; unit tests (check/closures_tests.rs): the capture table and the
+  16-byte rule, `move`, a closure's type parameters, §30.4.3's table, the
+  call-only and result-only fixpoints. The debug recheck (D19) reports
+  nothing for J's instances, so JD40's exemptions weren't needed (none
+  was built). tests/ir.sums: only the new programs' 22 lines.
+  **The corpus** (~/.cache/kl-closures-tmp/corpus, gen.py and run.py):
+  532 programs (the captured variable: a `let` number, a `var` read, a
+  `var` written, a `String` read, a `String` moved, a `str` parameter, a
+  static `str`, a slice parameter, `self`; plain or `move`; called
+  locally, given to a call-only function, a storing one, a lazy adapter,
+  a consumer, an `Option` combinator, a key sort, J-a's user-written
+  versions of J-b's; then nothing, a read, a write, a move of the
+  variable, a second call), each built by J and by rustc and run where
+  both accept: 374 both accept with the same output, 102 both refuse, 52
+  refused by J only, all a view closure given to a function that keeps
+  it (V's kind), 4 accepted by J only, all a view closure called again
+  after it was given by value (rustc E0382: Rust's closure holding a
+  `&mut` moves; Kl's is `Copy`, JD26, JD42, its copies sharing its loans,
+  so the program prints what Rust's would with `&mut`). No other
+  difference. Of the 152 storing and lazy-adapter programs, 66 are
+  refused for a view closure. cargo test 7061 passed (release and debug),
+  editors/vscode-test 53 passed; at J2, 6977 (debug), 53.
+- **J4**: the tools and docs of J-a (§30.9). The language server: hover
+  on a closure's head or a local holding one (its type and kind, how it
+  captures each variable, whether it is a view closure), on a closure's
+  parameter, on an `Fn` bound (the prelude's trait), on a generic function
+  and its type parameters (call-only, kept with the reason, result-only);
+  `Fn` bounds shown in Rust's sugar everywhere (hover, signature help,
+  messages, klc doc); signature help inside a call of a closure; go to
+  definition from a closure local's use to the closure; references and
+  rename of captured variables (the first pass over a closure's body,
+  `closure_ret_probe`, records nothing, so nothing is counted twice); the
+  quick fixes `move` (only where no viewed `var` is written and no view
+  is copied, JD31), a `let` copy of the viewed `Copy` variables before the
+  statement, `var f = f;` before the statement calling an `FnMut`
+  parameter (with J2's `let` to `var`, `Fn<(i64,)>` to `Fn(i64)` and J1's
+  block). klc doc: the sugar, and a function's "Closure parameters" (each
+  call-only and result-only one; doc.rs checks the program for them only
+  when it has an `Fn` bound). DWARF: in a closure's body each capture is a
+  variable located through the receiver (`DW_OP_deref`, the field's
+  offset, one more deref for a viewed one); kl_lldb.py's summary
+  `{closure@main.kl:18:15} total=&0 limit=3`. Highlighting: `move` before
+  `|` (a contextual word) and `Fn`, `FnMut`, `FnOnce` as types in Vim, VS
+  Code, markdown.rs and build-guide-html.py; VS Code 0.11.0 (I-b took
+  0.10.0, which §30.9 named). The guide: chapter 7 "Closures" (syntax,
+  captures, `move`, the traits, `fn` coercion, view closures), 4, 6
+  ("Closures": loans, drops, view closures), 10 ("Functions that take
+  closures": call-only and result-only, the `*F` form), 11 (the traits),
+  21 (the grammar, the closure type, the errors, Known limitations), 22
+  (the server, lldb); chapters 3, 9 and 12 no longer say Kl has no
+  closures (their library methods are J-b's); README "Closures (J)".
+  Tests: tests/lsp/closures (each hover, signature help, completion,
+  definition, references, rename and quick fix, `move` not offered for a
+  closure writing a `var`), tests/debug/closures (`b main.{closure#0}`, a
+  breakpoint hit at each call, `bt`, the captures in `frame variable`),
+  doc_tests `closures_parameters_and_traits`.
+  **The governing-rule check at J4** (cmp.py, OLD main's klc c5f8039, NEW
+  J4's, over main's tree and the guide's extracted programs: each target
+  its `// targets:` names, plain, `-g` and `--checked`): 1078 programs,
+  6534 builds, all identical (IR byte for byte, diagnostics text for
+  text); 0 newly refused. *Corrected after the review* (§30.18, tools
+  NIT 1): of the 612 x86 programs the runs counted, 29 failed to link
+  with both klcs (cmp.py didn't pass their `// c:` files), so about 583
+  ran; their stdout, exit status and stderr were compared, and differed
+  only in noise (a temporary file's name in argv[0], the allocation
+  counts of two `every` programs' leak reports, which depend on timing). cmp.py, extended for J, now keeps no IR in memory and runs the
+  programs under a memory limit with their output in files (the first two
+  runs were killed by the machine running out of memory). Every tests/fail
+  program of main gives main's diagnostics (340). The corpus at J4: as at
+  J3. cargo test 7103 passed (release and debug), editors/vscode-test 53.
+
+**Decisions made in the build** (decided by Claude, for Graham to review):
+
+- **JD44. A closure struct's LLVM and DWARF type name is the name messages
+  show, `{closure@main.kl:12:15}`** (an instance's with its arguments,
+  `{closure@util.kl:8:18}<i64>`), not its body's symbol as §30.7 said.
+  The body's instance name depends on the enclosing function's instance,
+  which isn't known where types are named (a closure's type holds only
+  the parameters it uses, JD38); the shown name is unique per closure
+  expression but for two files of one base name, which lower.rs's
+  existing backstop numbers, and it is what hover and messages say.
+- **JD45. A closure generic in none of its enclosing function's
+  parameters has one body, named after the template with the
+  parameters' names**: `kl.util::largest<T>.{closure#1}` beside
+  `kl.util::largest<i64>.{closure#0}` (JD38 makes it one function).
+  *Revised after the review* (§30.18, B3, the coordinator's ruling): a
+  closure shares one body only when its body and signature name none of
+  the enclosing function's type parameters anywhere (expressions' types,
+  locals', and every type a node names: calls', function values' and
+  associated constants' type arguments, `size_of`'s type); otherwise it
+  is generic in those it names, a body per instance.
+- **JD46. A return type no answer gives completely is the error "can't
+  work out the closure's return type"** with the help to write it, and
+  the errors that only said a variant's type is unknown (`return
+  None;`) are folded into it; Rust infers `|x| { if x < 0 { return
+  None; } Some(x) }` through an inference variable Kl doesn't have (as
+  §30.4.5 says), and `Ok::<i64, String>(..)` is what rustc needs where
+  Kl's tail-filling gives `Result<i64, String>`.
+- **JD47. The corpus's expected differences gain JD42's: a view closure
+  used after it was given away by value** (rustc E0382). §30.12 listed
+  only JD5's copies and §29's cases; a view closure is `Copy` (JD26), so
+  `apply(c); c(2);` compiles in Kl, and the copy shares `c`'s views and
+  loans, so the program does what Rust's does with a `&mut` capture.
+- **JD48. A view closure for an `Fn`-bounded parameter, or `()` for a
+  result parameter, is accepted while the call is checked and judged
+  after the fixpoint** (check/callonly.rs `Obligation`): call-only and
+  result-only are known only once every template is checked, and calls
+  are checked before that. The error is reported at the call then, with
+  the parameter's reason.
+- **JD49. `()` is a type argument only of a parameter that an `Fn`
+  bound's result of the same function names (and is result-only)**,
+  narrower than §30.5.9's text, which allowed any result-only parameter.
+  A main program has no `Fn` bound, so every program main refuses for a
+  `()` type argument (`id(h())`, `g::<()>()` of a `fn g<R>() -> [dyn]R`)
+  keeps U's message exactly (invariant 1); the closures' cases
+  (`with_lock`, `retry`) are all of this form.
+- **JD50. The call-only walk is conservative where §30.5.5 is silent**: an
+  `F` value as a block's, `if`'s or `match`'s result, assigned, or
+  discarded by hand (`f;`) counts as kept; a value of a closure that only
+  views `f` may go anywhere D lets a view go (rule 2(d), "by view,
+  always"). A parameter so judged keeps view closures out, which is safe;
+  none of the library's or the tests' functions needs more.
+- **JD51. borrow.rs gains one rule and own.rs one exemption** (§30.5.6
+  said nothing there is new): a by-value argument whose own type is a view
+  closure is a view argument of the call, though the template's parameter
+  type (`F`) isn't a view, so its loans meet the other arguments' (`foo(|x|
+  n += x, n)`, `two(|x| n += x, |x| n -= x)`, `with_ref(|x| n += x,
+  &n)`); and a view closure's struct literal isn't storage for own.rs's
+  static-`str` rule, as a tuple's isn't. Main's programs have no view
+  values for non-view parameters, so neither changes them.
+- **JD52. Go to definition from a use of a local holding a closure goes to
+  the closure expression** (§30.9 says so; rust-analyzer goes to the
+  `let`), and the `let` is one step further back; the receiver of a
+  closure's body isn't marked artificial in DWARF (§30.7 said it would
+  be): lldb shows it as `self` with the closure's summary, and the
+  captures are variables of their own beside it.
+- **JD53. klc doc lists a function's call-only and result-only
+  parameters as "Closure parameters"** (§30.9: "each call-only parameter
+  marked in the function's entry"), and checks the program for them only
+  when it has an `Fn` bound, so the pages of every program without one
+  are as before.
+
+### 30.18 The review's fixes (J-a)
+
+Two independent reviews of J-a as built (63bcf1a): `core`
+(~/.cache/kl-closures-review/built/core.md: 3 BLOCKER, 3 MINOR, 2 NIT)
+and `tools` (built/tools.md: 5 MINOR, 5 NIT). First main (eb643e0, LH,
+§29) was merged into `closures` (cd55ad8): no conflict in loans.rs; §30's
+assumption of §29's final form holds (a borrow inside an argument's
+literal is active from its creation, so a closure's view captures are
+ordinary loans). tests/fail/closures_loans needed no change; LH's help
+("work out the later argument first") is for reserved loans, so neither
+the closure forms nor their tuple twins get it (§30.5.6 said they
+would). Every finding is fixed:
+
+- **B1 (BLOCKER), loans through a view closure's captures unchecked in
+  its body (use after free): fixed** (Ja-f1). borrow.rs's `tuple_root`
+  took only tuples, so a read through a capture of a view closure's
+  by-value receiver counted as static storage, without loans. A view
+  closure is a tuple there now. Searched for the same "only tuples"
+  assumption elsewhere: own.rs's `why` (B2, below) and types.rs's
+  `holds_formatter` (a closure holding a `*Formatter` counts now);
+  loans.rs, drops.rs and hoist.rs have none; own.rs's assignment and
+  pattern cases can't meet a closure (its captures are never assigned
+  outside its body, and a closure isn't matched). Tests:
+  fail/closures_body_loans (rustc E0502, E0506).
+- **B2 (BLOCKER), a `str` a closure copied counted as static in its body:
+  fixed** (Ja-f1). own.rs's `why` gives "`s`, a str the closure copied"
+  for any capture but a static `str` one, so storing it in a field, a
+  global or a `[dyn]str` is refused as a tuple's is. Test:
+  fail/closures_body_str.
+- **B3 (BLOCKER), a closure naming `T` only through a call's type
+  arguments shared one body across instances: fixed** (Ja-f2; JD45
+  revised as the coordinator ruled). make_closure counts every type the
+  body names. Backstop: mono.rs refuses (a klc bug) an instance whose type
+  arguments still hold a type parameter. Test: run/closures_generic_body
+  (the review's jd45, jd45b, jd45e and m8, with the Rust twins' output).
+- **M1, writes through a captured view given on didn't make a closure
+  `FnMut` (invariant 6): fixed** (Ja-f3). A writable view given to a call,
+  `append`, `take`, `swap` or an atomic operation is a write through it,
+  as rustc's E0596 says for the calls. Test: fail/closures_kinds_writes.
+  **JD54** below for the atomics.
+- **M2 (tools MINOR 2 too), a `move` closure writing through a copied
+  view, or calling a copied view closure, was refused: fixed** (Ja-f3).
+  JD26's check tests writes to the capture itself (`Capture::assigns`),
+  not writes through it, as §30.5.3 and the guide say. Test:
+  run/closures_move_through.
+- **M3, rule 2(d)'s "called" missing for `Fn`/`FnMut` closures holding a
+  call-only `f` by move: fixed** (Ja-f4): a view of such a closure counts
+  as `*F` does. Test: run/closures_forward_capture (fw1, fw2, with the
+  Rust twins' output).
+- **N1, internal names in messages: fixed** (Ja-f1): borrow.rs and
+  own.rs name a capture by its variable (`v`, `*p`'s target as `p`) and a
+  closure's body by the closure (`{closure@main.kl:5:13}`), also in the
+  handlers' notes and a call's "across this call to".
+- **N2, a probe pass's obligation lost the closure's notes and helps:
+  fixed** (Ja-f5): the first pass's obligations are dropped with it.
+  Test: fail/closures_helps.
+- **Tools MINOR 1, the `var f = f;` fix landed in a loop or between two
+  calls: fixed** (Ja-f5): it goes before the function body's first
+  statement, once for all the calls (a function's parameter only);
+  tests/lsp/closures applies it and checks the program compiles, and that
+  two calls get one fix.
+- **Tools MINOR 3, a generic closure's instances shared one DWARF name:
+  fixed** (Ja-f5): an instance's DWARF type (and a view of it) carries
+  its type arguments, as JD44 said. Test: tests/debug/closures_generic.
+- **Tools MINOR 4, the `let x = x;` help that changed nothing: fixed**
+  (Ja-f5): offered only for a viewed `var` the closure would then copy
+  (`Copy`, at most 16 bytes). Test: fail/closures_helps.
+- **Tools MINOR 5, no completion inside a closure being typed: fixed**
+  (Ja-f6): the server's probe closes the open call (or a closure's open
+  block) after the cursor, so the closure is checked against the
+  callee's bound: its parameter is offered, and `i.` gets an `i64`'s
+  members. Test: tests/lsp/closures.
+- **Tools NIT 1, the comparison's runs: fixed** in cmp.py (it passes a
+  program's `// c:` files, `// args:`, `// stdin:` lines and `// env:`,
+  reads `{scratch}`/`{dir}`, and counts what failed to build for running
+  apart from what ran); §30.17's J4 numbers are corrected below. The
+  guide's multi-file blocks (`module=`, `test=`, `c-main=`) are left out of
+  the extraction, as I's cmp.py did; `klc fmt`, `klc doc`, `klc test` and
+  the language server on main's programs were compared by the tools
+  reviewer by hand (no difference) and are covered by the suite.
+- **Tools NIT 2, §30.9 items: built or recorded.** Built: signature help
+  in a call of an `Fn`-bounded parameter (Ja-f7). Dropped, with reasons:
+  go to definition from `f(x)` in a generic body goes to the parameter,
+  not to its `Fn` bound (rust-analyzer's choice; the bound is one hover
+  away); the closure's bars and parameters aren't highlighted (a regular
+  grammar can't tell a closure's `|` from `or`, and the parameters are
+  names as any other); `move` before `|` is highlighted also where it is
+  a value (`let move = 3; move | x`), which no pattern can tell apart (the
+  grammars' comments say so now).
+- **Tools NIT 3, klc doc: fixed** (Ja-f7): the `Fn` traits' entries say
+  they are held by rule (no "`impl FnOnce for T` writes `call_once`"),
+  filed as traits in the search; a trait's method lists its call-only and
+  result-only parameters.
+- **Tools NIT 4, messages: fixed** (Ja-f7): a refutable closure
+  parameter gets a closure parameter's message (rustc E0005); a closure
+  whose types an earlier error in its statement left unknown adds no
+  "can't infer"; `|x| -> i64 x + 1` is taken as its block after the error,
+  so the statement isn't lost. (Hover on a closure whose body has an error
+  may still show `{error}` in its result.) Test: fail/closures_params.
+- **Tools NIT 5: fixed** (a dead condition; the markdown.rs comment is
+  the file's convention, kept).
+
+**The checks after the fixes.** The governing-rule check against main
+eb643e0 (its klc: the `loanhole` worktree's b2c2d80, the same code), with
+cmp.py as fixed: 1086 programs, 6576 builds, all identical (IR and
+diagnostics); 0 newly refused; 606 programs ran with both (the C-interop
+ones now with their C files), 605 with identical stdout, exit status and
+stderr, and examples/reaction.kl with identical stdout and exit status,
+its stderr (the mock's MMIO log, whose number of polls of a timed `wait`
+depends on timing) differing; 8 of the guide's chapter 16 programs need
+C files the extraction doesn't write, and fail to link with both. Main's
+344 tests/fail programs give main's diagnostics. The corpus: as at J3
+(374 the same output, 102 both refuse, 52 V's kind, 4 JD47's; it takes no
+view inside a closure's body, which is why it missed B1). cargo test
+7170 passed, release and debug in full (the debug recheck reports
+nothing); editors/vscode-test 53 passed.
+
+**The verification of the fixes** (~/.cache/kl-closures-review/built/verify.md,
+of ee2b1b6: 0 BLOCKER, 1 MAJOR, 2 MINOR, 2 NIT; it confirmed B1–B3, M1–M3,
+N1, N2 and the tools fixes, and the governing-rule check and cmp.py's
+runs, independently). Each finding is fixed, its probes regression tests:
+
+- **MAJOR 1, Ja-f1 rooted all of a view closure's captures at one place,
+  so a body keeping a view into one capture while writing another (`for
+  x in xs[..] { total += x * k; }`) was refused: fixed** (Ja-f9). Each
+  capture holding a view has a variable and a loan of its own in the
+  body (borrow.rs `Ev::ParamPart`: a part `Field(k)` of what the
+  receiver's views point to), as a function's view parameters are apart.
+  **Corrected by the second verification (BLOCKER 1, below): the
+  soundness argument recorded here at Ja-f12 was false.** It said the
+  closure expression checks its captures against each other as a call's
+  arguments; it didn't. Only captures that were fresh borrows (`&v`)
+  conflicted, through ordinary loan checking; copies of one view (`p` and
+  `r = p`, `p[..]`, a tuple or a copied view closure holding `p`, `*n` as
+  a `str` beside `n`, `self` beside a copy) were accepted apart, a use
+  after free. The two cases this bullet named were probed only with
+  fresh borrows. Ja-f13 adds the check the argument assumed. Test:
+  run/closures_body_views (b3a, b3b, b3e, b2i, b2h, b2g, b2k; the Rust
+  twin prints the same).
+- **MINOR 1, M1 missed a writable view given to a function value, put in
+  an `Option` or tuple literal, or copied into a local: fixed** (Ja-f10),
+  not arm by arm: every use of a captured writable view as a value (its
+  value taken, whatever then holds it) is a write through it; reads
+  through it and its use as a read-only view stay reads. Tests:
+  fail/closures_kinds_writes (each form), run/closures_kinds_reads.
+  **JD56** below.
+- **MINOR 2, the `let n = n;` fix shadowed a `var` written after the
+  closure: fixed** (Ja-f11): offered only when the `var` isn't written
+  after the closure in its function. tests/lsp/closures applies it and
+  checks the program compiles, and that `move` is the fix otherwise.
+- **NIT 1, the `var f = f;` fix missing for a one-line body and a body
+  starting with `defer`: fixed** (Ja-f11; tests/lsp/closures/fixes.kl,
+  every fix applied compiles).
+- **NIT 2, "what `self`'s views point to" in messages: fixed** (Ja-f9):
+  each capture is named by its variable; a merged target by the closure.
+
+The checks after Ja-f11: against main eb643e0, 1086 programs, 6576
+builds identical (IR and diagnostics), 0 newly refused, 606 run with both
+with the same stdout and exit status (examples/reaction.kl's mock MMIO
+log on stderr differing by timing, as before; the 8 chapter-16 programs
+failing to link with both); main's 344 tests/fail programs byte for byte;
+tests/ir.sums only gains lines; the corpus as at J3. cargo test 7192
+passed, release and debug in full; editors/vscode-test 53 passed.
+
+**Decisions made in the fixes** (decided by Claude, for Graham to review):
+
+- **JD54. An atomic operation through a captured writable view makes the
+  closure `FnMut`**, as every other write through a captured view does
+  (invariant 6, M1). Rust's atomics take `&self`, so its twin of such a
+  closure is `Fn`; Kl's atomics through a pointer need a writable view,
+  so the write is visible in the types, and `FnMut` is the stricter,
+  consistent choice (a program giving such a closure to an `Fn` bound is
+  refused, which Rust accepts).
+- **JD55. The `var f = f;` fix goes before the function body's first
+  statement, once per parameter** (tools MINOR 1), rather than before
+  the statement with the call: Kl's parameters can't be `var` (rustc
+  suggests `mut f` at the parameter), and the body's start is the one
+  place that compiles for every call, in loops too.
+- **JD56. A captured writable view used as a value makes the closure
+  `FnMut`** (the verification's MINOR 1): whatever then holds it may
+  write through it, so the walk can't tell a later read from a write;
+  Rust moves the `&mut` there (`FnOnce` for a local copy, E0596 for a
+  call through a function value). A closure that only copies the view to
+  read through the copy is `FnMut` where Rust might make it `FnOnce` or,
+  reborrowing, `Fn`; it is never `Fn` where Rust says `FnMut`.
+
+**The second verification** (~/.cache/kl-closures-review/built/verify2.md,
+of a88b898: 1 BLOCKER, 0 MAJOR, 2 MINOR, 1 NIT; it confirmed Ja-f9–f12's
+other fixes, the governing rule, cmp.py's runs, main's tests/fail and
+ir.sums independently, and reran the earlier 223 probes). Each finding is
+fixed, its probes regression tests:
+
+- **BLOCKER 1, Ja-f9 let a view closure hold two copies of one view as
+  two apart captures (a use after free): fixed** (Ja-f13). The view
+  closure's literal now gives its view captures to `Ev::Captures`
+  (borrow.rs), checked by loans.rs's `apart`, the check of a call's view
+  arguments: two captures that view one place, one of them writably (its
+  field's type), are refused where the closure is made, "this closure
+  captures two views of `*p`, and may write through one of them". This
+  is what the body's per-capture roots (`Ev::ParamPart`) assume, as a
+  function's body assumes its view parameters apart because every call
+  is checked; a call then passes the closure as one argument, and a
+  capture held by value is a copy aliasing nothing or an owner (the
+  mixed rule). Proved by probes, not argued: the verification's a1–a15
+  are each refused (a5 by the rule that refused it before; a6, disjoint
+  fields, is not a repro and still runs, as does a18), and each aliasing form (a copy, a
+  slice made through the view, a tuple holding it, a copied view closure
+  holding it) against each conflicting use in the body (growing, assigning,
+  `take`, a call lending it writably), plus `*n` as a `str` beside `n`
+  (assigned, appended), `self` beside `let me = self`, a nested closure's
+  two copies, and two copies only read: 21 refusals; the Rust twins
+  refuse each (E0502, E0500, E0501). MAJOR 1's programs stay accepted
+  (their captures are distinct places), as do the 223 earlier probes'
+  verdicts, unchanged. Tests: fail/closures_capture_repros,
+  fail/closures_capture_aliases, run/closures_capture_apart (disjoint
+  fields, a field and the whole struct, two read-only copies of a
+  read-only view; the Rust twin prints the same). **JD57** below.
+  - a9t (main's tuple hole through one captured tuple `(s, n)`) is **not**
+    closed by this fix and is exactly main's hole: the tuple is one
+    capture, and its two aliasing elements were never checked apart
+    when the tuple literal was made (a9c, the same without a closure,
+    is a use after free on main eb643e0). Not fixed in J (the governing
+    rule); recorded in OPEN_ITEMS §2. The same `Ev::Captures` check over
+    a view tuple literal's elements would close both.
+- **MINOR 1, Ja-f10 made a closure `FnMut` when a closure inside it only
+  reads through a captured writable view (a new false refusal): fixed**
+  (Ja-f14). A writable view copied into an inner closure is a write only
+  if the inner closure isn't `Fn` (its kind, worked out first); an `Fn`
+  one only reads through it. k15, k5, k14 run, printing what ee2b1b6 and
+  the Rust twin print. Test: run/closures_kinds_reads.
+- **MINOR 2, a writable view taken out of a captured tuple (`let q =
+  t.0`, `let (q, _) = t`, a `match` arm) counted as a read: fixed**
+  (Ja-f14): a field of writable view type taken as a value, and a
+  by-value binding of one, are writes through it, as JD56 says. k1, k10,
+  k12 refused (rustc E0507). Test: fail/closures_kinds_writes.
+- **NIT 1, `let n = n;` offered for a `var` written after the closure
+  through a writable slice (`zero(n[..])`): fixed** (Ja-f14):
+  `written_after` counts a writable slice of the `var`, so only `move` is
+  offered (lx6). A writable view bound by a pattern from the `var` isn't
+  counted; Kl has no pattern binding a `var`'s part writably without
+  `&`, which is counted. Test: fail/closures_helps.
+
+**Decisions made in the second verification's fixes** (decided by Claude,
+for Graham to review):
+
+- **JD57. A view closure's captures are checked apart where it is made,
+  by their types**: two captures viewing one place, one of writable view
+  type, are refused even if the body only reads through both (two copies
+  of one `*[dyn]i64`, `reads_only` in the test; the Rust twin is refused
+  too, E0502). Using the capture's uses (`writes`) instead would accept
+  that program but make the check rest on the kinds walk, which has had
+  gaps (MINOR 1 and 2 of both verifications); the types can't be wrong.
+  The help: capture one of them. The alternative the verification
+  offered, per-capture roots only for fresh borrows and the merged root
+  for copies, is more conservative (it refuses b2g) and was not taken.
+- **JD58. A writable view copied into an inner closure is a write of the
+  outer closure only if the inner one isn't `Fn`**: the inner closure's
+  kind is the sound summary of what its body does with it.
+  Extended by Ja-f16 (the third verification's MINOR 2) to every use of a
+  closure value as a value: calling, copying or giving on a captured `Fn`
+  closure is a read.
+
+The checks after Ja-f14: against main eb643e0, 1086 programs, 6576
+builds identical (IR and diagnostics), 0 newly refused, 606 run with both
+with the same stdout and exit status (only the 8 chapter-16 programs
+differ, failing to link with both); main's 344 tests/fail programs byte
+for byte; tests/ir.sums keeps every main hash (against eb643e0 it only
+gains lines; J's own run/closures_kinds_reads changed with its program);
+the corpus as at J3 (532: 374 same output, 102 both refuse, 52 view
+closures kept, 4 E0382); the 223 earlier probes' verdicts unchanged.
+cargo test 7205 passed in debug; in release 7204 passed and ir.sums
+failed only on closures_kinds_reads before it was blessed, then passed;
+editors/vscode-test 53 passed.
+
+**The third verification** (~/.cache/kl-closures-review/built/verify3.md,
+of 67547ca: 0 BLOCKER, 0 MAJOR, 2 MINOR, 2 NIT). Ja-f13 held against about
+70 new probes aiming two captures, or a capture and another path, at one
+place (copies through returns, `Option`/`Result`, patterns, `if` and block
+values, reborrows, loops; closures within closures to depth 3; `self` in
+every form; boxes, elements, `str` copies; globals; the closure's own
+parameters): each refused, by `Ev::Captures` or an older rule. The
+coordinator's rulings, as Ja-f16:
+
+- **MINOR 1, JD57's cost: kept, recorded.** `self` (or a writable `p`)
+  captured beside a view taken from it before the closure is refused even
+  when the body only reads through one or touches a disjoint field; Rust
+  accepts each (disjoint field captures, reborrows), and ee2b1b6 and
+  a88b898 accepted them soundly. Examples, with Rust's output: j1 `let a
+  = &self.a; each0(|| append(&self.b, a[0]))` (`[42]`), j3 an `Fn` closure
+  reading `a.len` and `self.b.len` (`1 0`), j5 `let first = &p[0];
+  call0(|| print(*first, p.len))` (`42 1 [42, 1]`), j7 a `Grid` method's
+  row sums over `let cells = self.cells[..]` (`[3, 7]`). Later work, with
+  V: precise captures, per field. The error's help gives a mechanical
+  workaround: take the view inside the closure (`self.a[0]` for `a[0]`; a
+  view made from an element is made again there from `p`, read-only if
+  the closure must be `Fn`), or make a copied closure inside the closure.
+  Tests: fail/closures_capture_cost (j1–j5, j7, j9, each with its help),
+  run/closures_capture_workarounds (each workaround runs, printing what
+  the Rust twin of the refused program prints). verify3's j8 (j9 under an
+  `Fn` bound) is refused by JD57 too, not by its kind any more. The
+  guide's Known limitations say so.
+- **MINOR 2, a captured `Fn` view closure called, copied or given on made
+  the caller `FnMut`: fixed** (Ja-f16). JD58's rule now covers every value
+  use: a value whose type is a closure of kind `Fn` is a read; an `FnMut`
+  or `FnOnce` closure, and a type parameter (whatever its bound), stay
+  writes (for a type parameter's copy this was not so until Ja-f18: the
+  fourth verification, below). A closure's kind is settled when it is made, before any body
+  that can capture it. q1, q2, q4 run as Rust does. Tests:
+  run/closures_kinds_reads (q1, q2, q4's forms, and `F: Fn` called in an
+  `Fn` closure), fail/closures_kinds_writes (a captured `FnMut` closure
+  called or copied in an `Fn`-bound closure, and `F: FnMut`, refused).
+- **NIT 1, the capture error's help named `p` and pointed at a
+  parameter's declaration: fixed** (Ja-f16). The error is now loans.rs's
+  own `apart_captures`, "this closure captures `self` and `a`, two views
+  of `*self`, ...", with a note at each capture's use in the body, a note
+  where a copy's view was taken (none for a parameter's own view), and a
+  help naming the real variables (main's `apart` is unchanged from
+  eb643e0).
+- **NIT 2, a capture conflict that is also a loan conflict reported
+  twice: fixed** (Ja-f16). A pair where one capture is a view the closure
+  literal takes itself (`&v` of a captured `v`) is left to the loan check,
+  which always sees it: the other capture's view is live then (it is used
+  by the closure's literal after), so the fresh borrow conflicts with it,
+  whichever comes first. b2a, b1j and al1 give a88b898's single, more
+  precise error again (fail/closures_capture_repros' `no-error` lines).
+
+Every earlier probe set rerun against verify3's 67547ca (core 136, verify
+87, verify2 46, verify3 107): only q1, q2, q4 changed (refused, now run);
+a9c and a9t (main's tuple hole) are the only panics, as before.
+
+The checks after Ja-f16: against main eb643e0, 1086 programs, 6576
+builds identical (IR and diagnostics), 0 newly refused, 606 run with both
+with the same output (only the 8 chapter-16 programs differ, failing to
+link with both); main's 344 tests/fail programs byte for byte;
+tests/ir.sums keeps every main hash (J's own closures_kinds_reads
+changed with its program, closures_capture_workarounds added); the
+corpus unchanged (532: 374 / 102 / 52 / 4). cargo test 7217 passed,
+release and debug in full; editors/vscode-test 53 passed.
+
+**The fourth verification** (~/.cache/kl-closures-review/built/verify4.md,
+narrow, of e8d030f: 0 BLOCKER, 0 MAJOR, 1 MINOR). Ja-f16's `fresh`
+exemption and its captured-`Fn`-closure rule held (about 50 new probes).
+
+- **MINOR 1, a copy of `F: FnMut() + Copy` counted as a read, so `||
+  { var d = f; d(); }` was `Fn` and an `Fn` bound accepted it; at an
+  instance whose `F` is a view closure that writes, it grew `v` on every
+  call (n6, n9; not a memory error, as the verification found: the loans
+  are checked at the concrete call; older than Ja-f16, as ee2b1b6 and
+  67547ca accept n6 too): fixed** (Ja-f18, the checker only). In the
+  kinds walk, a value use (a copy, given on) of a type parameter whose
+  strongest `Fn`-family bound is `FnMut` or `FnOnce` is a write through
+  it, as the paragraph above says, and as JD42 has it for a concrete view
+  closure's copies, which share its views. A non-`Copy` such parameter
+  owns, so its use is a move (`FnOnce`), as before. Untouched: `F: Fn()`
+  (only reads) and a type parameter without an `Fn`-family bound (no view
+  closure can stand for it: a view instantiating a type parameter is
+  refused, verify4's k1). n6 and n9 are refused as `FnMut` (rustc refuses
+  n6's twin too, E0277: a closure holding `&mut` isn't `Copy`). The cost:
+  Rust accepts the template alone (rs/n6g.rs: its `Copy` `FnMut` closures'
+  copies have their own state); Kl checks a template once, before it
+  knows whether `F` is a value closure (own state) or a view closure
+  (shared views), so refuses it. Tests: fail/closures_kinds_writes
+  (`copies`, n6's template; `wraps`, n9's; `F: Fn() + Copy` and a plain
+  `T: Copy` copied, not refused).
+
+The checks after Ja-f18: cargo test 7217 passed, release and debug in
+full; editors/vscode-test 53 passed; main's 344 tests/fail programs byte
+for byte; tests/ir.sums identical to e8d030f's (not one line changed);
+every earlier probe (core 136, verify 87, verify2 46, verify3 107,
+verify4 51) with e8d030f's verdict but n6 and n9 (ran, now refused); a9c
+and a9t, main's tuple hole, the only panics.

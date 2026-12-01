@@ -1503,6 +1503,26 @@ impl Globals {
     /// `Iterator<Item = u8>`, the defaults left out where they are `Self`
     /// = `self_ty` (`ops.Add`).
     pub fn inst_text(&self, i: &TraitInst, self_ty: &Type) -> String {
+        // The `Fn` traits (milestone J) as they are written: `Fn(i64) ->
+        // bool`, the result from the `FnOnce` binding (a parameter's own
+        // when it is the parameter's bound).
+        let l = &self.traits.lang;
+        if l.fn_kind(i.trait_).is_some()
+            && let Some(a) = i.args.first()
+            && let Some(ps) = crate::types::fn_args(a, &self.defs())
+        {
+            let n = self.trait_name(i.trait_);
+            let ps: Vec<String> = ps.iter().map(|t| self.show(t).to_string()).collect();
+            let out = i.bindings.iter().find(|(k, _)| *k == 0).map(|(_, t)| t.clone()).or_else(|| match self_ty {
+                Type::Param(p) => self.params.get(*p).and_then(|pd| pd.insts.iter().find(|j| Some(j.trait_) == l.fn_once && j.args == i.args).and_then(|j| j.bindings.iter().find(|(k, _)| *k == 0).map(|(_, t)| t.clone()))),
+                _ => None,
+            });
+            let ret = match out {
+                Some(Type::Unit) | None => String::new(),
+                Some(t) => format!(" -> {}", self.show(&t)),
+            };
+            return format!("{n}({}){ret}", ps.join(", "));
+        }
         let td = &self.traits.defs[i.trait_.0];
         let mut parts: Vec<String> = Vec::new();
         // Trailing arguments equal to their defaults are left out.
@@ -1571,6 +1591,46 @@ impl Globals {
     /// `ops.Add`'s). None after an error (reported).
     pub fn resolve_bound(&self, b: &ast::BoundRef, self_ty: &Type, sc: Scope, diags: &mut Diags) -> Option<(TraitInst, Vec<TraitInst>)> {
         let tid = self.trait_named(&b.name.name, b.name.span)?;
+        // The `Fn` traits (milestone J, plan §30.3, §30.4.2): only Rust's
+        // parenthesized sugar names their arguments, and only they take it.
+        let fn_kind = self.traits.lang.fn_kind(tid);
+        if let Some(open) = b.paren
+            && fn_kind.is_none()
+        {
+            let tname = self.trait_name(tid);
+            diags.push(Diag::error(b.name.span.to(open), format!("`{tname}(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses")).help(format!("write `{tname}<...>`")));
+            return None;
+        }
+        // (The prelude names them so: `FnMut<Args>: FnOnce<Args>`.)
+        let in_prelude = self.mods.list.get(self.mods.at(b.span.lo)).is_some_and(|m| m.name == crate::modules::PRELUDE);
+        if let Some(k) = fn_kind
+            && b.paren.is_none()
+            && !in_prelude
+        {
+            let tname = self.trait_name(tid);
+            let mut d = Diag::error(b.span, format!("`{tname}`'s argument types are written in parentheses: `{tname}(i64) -> i64`"));
+            // `Fn<(A, B)>` (Rust's unstable form): the fix.
+            if let [a] = &b.args[..]
+                && b.bindings.is_empty()
+            {
+                let inner = match &a.kind {
+                    ast::TypeExprKind::Tuple(ts) => ts.iter().map(crate::parser::type_text).collect::<Vec<_>>().join(", "),
+                    ast::TypeExprKind::Unit => String::new(),
+                    _ => crate::parser::type_text(a),
+                };
+                let fixed = format!("{tname}({inner})");
+                d = d.fix(format!("write `{fixed}`"), vec![(b.span, fixed.clone())]).help(format!("write `{fixed}`"));
+            } else {
+                d = d.note(None, "Rust's angle-bracket form of these traits is unstable; Kl has only the parentheses");
+            }
+            let _ = k;
+            diags.push(d);
+            return None;
+        }
+        if fn_kind.is_some() && b.paren.is_some() {
+            crate::ide::use_(b.name.span, crate::ide::Def::Trait(tid));
+            return self.resolve_fn_bound(tid, b, self_ty, sc, diags);
+        }
         // For the editor (the tools review's T10: a `where` predicate's and
         // a qualified type's trait are uses of it).
         crate::ide::use_(b.name.span, if tid.prelude() { crate::ide::Def::Builtin(tid.name()) } else { crate::ide::Def::Trait(tid) });
@@ -1645,6 +1705,57 @@ impl Globals {
             target.bindings.sort_by_key(|x| x.0);
         }
         Some((inst, extra))
+    }
+
+    /// A bound `Fn(A, B) -> R` (milestone J, plan §30.4.2): the trait's
+    /// `Args` is the tuple of the parameter types (`()` for none), never
+    /// checked as a value type (it may hold views, or owners and views);
+    /// `Output` is bound to `R` (`()` without the arrow), which may be `()`
+    /// but never a view or `!`.
+    fn resolve_fn_bound(&self, tid: TraitId, b: &ast::BoundRef, self_ty: &Type, sc: Scope, diags: &mut Diags) -> Option<(TraitInst, Vec<TraitInst>)> {
+        let sci = Scope { behind_ptr: false, ..sc };
+        let tname = self.trait_name(tid);
+        let a = b.args.first()?;
+        let elems: Vec<&ast::TypeExpr> = match &a.kind {
+            ast::TypeExprKind::Tuple(ts) => ts.iter().collect(),
+            ast::TypeExprKind::Unit => Vec::new(),
+            _ => vec![a],
+        };
+        let mut ps = Vec::new();
+        for te in elems {
+            let t = self.resolve_in(te, sci, diags);
+            if t.contains_error() {
+                return None;
+            }
+            if matches!(t, Type::Unit | Type::Never) {
+                diags.error(te.span, format!("a closure's parameter can't be of type {}", self.show(&t)));
+                return None;
+            }
+            ps.push(t);
+        }
+        let args = crate::types::fn_args_type(&ps, &self.defs());
+        let (_, rte) = b.bindings.first()?;
+        let r = self.resolve_in(rte, sci, diags);
+        if r.contains_error() {
+            return None;
+        }
+        if r == Type::Never {
+            diags.push(Diag::error(rte.span, format!("`{tname}(...) -> !`: a closure's result can't be `!`")).note(None, "a function value with a `!` result has none of the `Fn` traits: its result could never be passed on"));
+            return None;
+        }
+        if crate::types::view_like(&r, &self.defs()) {
+            diags.push(Diag::error(rte.span, format!("a closure can't return a view in Kl yet (`-> {}`): return an index, a copy or an owned value", self.show(&r))).note(None, "a closure's result can't hold a view of its parameters or of what it captures (views in structs, milestone V, will allow it)"));
+            return None;
+        }
+        let inst = TraitInst { trait_: tid, args: vec![args.clone()], bindings: Vec::new() };
+        // `Output` is `FnOnce`'s: bound on the `FnOnce` instance.
+        let once = self.traits.lang.fn_once?;
+        let out = TraitInst { trait_: once, args: vec![args], bindings: vec![(0, r)] };
+        let _ = self_ty;
+        if tid == once {
+            return Some((out, Vec::new()));
+        }
+        Some((inst, vec![out]))
     }
 
     /// The instances `written` (for `Self` = `self_ty`) closed under their
@@ -2342,6 +2453,16 @@ fn impl_args(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
             }
             continue;
         }
+        // The `Fn` traits (milestone J, plan §30.4.2): held by rule only.
+        if g.traits.lang.fn_kind(tid).is_some() {
+            diags.push(
+                Diag::error(impl_word(i.span), format!("closures and function values implement `Fn`, `FnMut` and `FnOnce`; a type of yours can't implement `{}`", g.trait_name(tid)))
+                    .note(None, "klc gives them by rule (Rust's `impl`s of them are unstable)")
+                    .help("give the type a method, and pass a closure that calls it: `|x| v.apply(x)`"),
+            );
+            g.traits.impls[idx].trait_ = TraitId(usize::MAX);
+            continue;
+        }
         let params = g.traits.impls[idx].params.clone();
         let ty = g.traits.impls[idx].ty.clone();
         let sc = Scope { params: &params, self_ty: Some(&ty), behind_ptr: false };
@@ -2646,6 +2767,9 @@ pub fn lang_traits(g: &Globals) -> crate::types::LangTraits {
     l.product_of = g.func_ids.get("$iter.product_of").copied();
     l.into_iter = g.struct_ids.get("$iter.IntoIter").copied();
     l.box_iter = g.struct_ids.get("$iter.BoxIter").copied();
+    l.fn_once = t(&format!("{p}.FnOnce"));
+    l.fn_mut = t(&format!("{p}.FnMut"));
+    l.fn_ = t(&format!("{p}.Fn"));
     l
 }
 

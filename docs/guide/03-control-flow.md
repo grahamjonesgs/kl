@@ -403,8 +403,8 @@ true false true
   i in r.rev()`. Elsewhere a range has `Iterator`'s methods (chapter 12):
   `let t: i64 = (1..=10).sum();`, `r.zip(...)`,
   `(0..100).step_by(7).take(3)`. Adapters that take a function (`map`,
-  `filter`, `fold`) need closures, which Kl doesn't have: a loop does their
-  work.
+  `filter`, `fold`) aren't in the library yet (Kl has closures, chapter 7,
+  and they come with them next): a loop does their work.
 - `..` binds more loosely than every other operator, as in Rust: `r == 2..6`
   is `(r == 2)..6`, so the comparison above needs parentheses.
 - Both ends are needed: there is no `a..`, `..b` or `..` value.

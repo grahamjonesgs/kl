@@ -1,0 +1,9 @@
+// `move` as a `bool` with `||` (milestone J, plan §30.3): main's parse.
+
+fn main() {
+    let move = false;
+    let y = true;
+    print(move || y, " ", move | y, "\n");
+}
+
+// out: true true

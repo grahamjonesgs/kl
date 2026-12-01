@@ -328,6 +328,9 @@ fn label_expr(e: &ast::Expr, stack: &mut Vec<usize>, out: &mut Vec<LabelInfo>) {
             label_loop(l, e.span, stack, out, &mut |st, o| label_block(b, st, o));
         }
         E::Block(b) | E::Critical(b) | E::Unsafe(b) => label_block(b, stack, out),
+        // A closure's body sees no label outside it (milestone J, plan
+        // §30.5.8).
+        E::Closure(c) => label_expr(&c.body, &mut Vec::new(), out),
         // A labelled block (milestone Q): its label, as a loop's.
         E::LabeledBlock(l, b) => label_loop(&Some(l.clone()), e.span, stack, out, &mut |st, o| label_block(b, st, o)),
         E::Match(x, arms, _) => {
@@ -926,6 +929,7 @@ fn parts(e: &ast::Expr) -> (Vec<&ast::Expr>, Vec<&ast::Block>) {
             }
         }
         E::Return(x) | E::Break(_, x) => xs.extend(x.as_deref()),
+        E::Closure(c) => xs.push(&c.body),
         E::WaitChange(w) => {
             xs.push(&w.reg);
             xs.extend(w.from.as_ref());

@@ -1,0 +1,99 @@
+// Closures that own (milestone J, plan §30.5.7): their captures are
+// dropped with them (at the scope's end, in capture order, after a later
+// `defer`), by an `FnOnce` call (what the body didn't move out), when
+// moved into a function, and on `return` and `?` out of the body.
+// Rust's drop order (closures_drop's Rust twin).
+// flags: --leak-check
+
+#[allow(all_zero_drop)]
+struct Noisy {
+    name: String,
+}
+
+impl Drop for Noisy {
+    fn drop(var self) {
+        print("drop ", self.name, "\n");
+    }
+}
+
+fn noisy(s: str) -> Noisy {
+    Noisy { name: format(s) }
+}
+
+fn once<F: FnOnce() -> i64>(f: F) -> i64 {
+    f()
+}
+
+fn keep<F: Fn() -> i64>(f: F) -> i64 {
+    f() + f()
+}
+
+fn find(v: i64) -> Option<i64> {
+    if v > 0 { Some(v) } else { None }
+}
+
+fn main() {
+    {
+        let a = noisy("a");
+        let b = noisy("b");
+        let f = move || a.name.len + b.name.len;
+        defer print("defer\n");
+        print("len ", f(), "\n");
+    }
+    print("--\n");
+    {
+        let c = noisy("c");
+        let d = noisy("d");
+        // Moves `c` out (dropped in the body), `d` dropped with the rest.
+        let g = move || {
+            let mine = c;
+            mine.name.len + d.name.len
+        };
+        let n = once(g);
+        print("once ", n, "\n");
+    }
+    print("--\n");
+    {
+        let e = noisy("e");
+        let n = keep(move || e.name.len);
+        print("keep ", n, "\n");
+        print("after keep\n");
+    }
+    print("--\n");
+    {
+        let s = format("owned");
+        let early = move |x: i64| -> i64 {
+            if x > 0 {
+                return s.len;
+            }
+            0
+        };
+        print(early(1), " ", early(-1), "\n");
+        let t = noisy("t");
+        let q = move |x: i64| {
+            let v = find(x)?;
+            Some(v + t.name.len)
+        };
+        print(q(2), " ", q(0), "\n");
+    }
+    print("end\n");
+}
+
+// out: len 2
+// out: defer
+// out: drop a
+// out: drop b
+// out: --
+// out: drop c
+// out: drop d
+// out: once 2
+// out: --
+// out: drop e
+// out: keep 2
+// out: after keep
+// out: --
+// out: 5 0
+// out: Some(3) None
+// out: drop t
+// out: end
+// stderr: leak check: 0 allocations outstanding

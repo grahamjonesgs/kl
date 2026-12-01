@@ -489,6 +489,12 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
         },
         // A tuple holding views is a view too (milestone Q).
         Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().flat_map(|(_, f)| view_targets(f, d)).collect(),
+        // So is a closure holding views (milestone J, plan §30.2): a view
+        // closure. (A static `str` it copied isn't a view.)
+        Type::Struct(id) if d.structs.get(*id).is_some_and(|s| s.closure.is_some() || s.inst.as_ref().is_some_and(|(tm, _)| d.structs[*tm].closure.is_some())) => {
+            let (c, _) = closure_of(*id, d).unwrap();
+            d.structs[*id].fields.iter().zip(&c.captures).filter(|(_, cap)| cap.mode != CaptureMode::StaticStr).flat_map(|((_, f), _)| view_targets(f, d)).collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -512,7 +518,7 @@ pub fn holds_formatter(t: &Type, d: &Defs) -> bool {
         Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => holds_formatter(e, d),
         Type::Struct(id) => {
             let s = &d.structs[*id];
-            (s.tuple && s.fields.iter().any(|(_, f)| holds_formatter(f, d))) || s.inst.as_ref().is_some_and(|(_, args)| args.iter().any(|a| holds_formatter(a, d)))
+            ((s.tuple || s.closure.is_some()) && s.fields.iter().any(|(_, f)| holds_formatter(f, d))) || s.inst.as_ref().is_some_and(|(_, args)| args.iter().any(|a| holds_formatter(a, d)))
         }
         Type::Tagged(id) | Type::Enum(id) => {
             let e = &d.enums[*id];
@@ -528,7 +534,7 @@ pub fn view_writes(t: &Type, d: &Defs) -> bool {
     match t {
         Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) => true,
         Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| view_writes(a, d))),
-        Type::Struct(id) => d.structs[*id].tuple && d.structs[*id].fields.iter().any(|(_, f)| view_writes(f, d)),
+        Type::Struct(id) => (d.structs[*id].tuple || closure_of(*id, d).is_some()) && d.structs[*id].fields.iter().any(|(_, f)| view_writes(f, d)),
         _ => false,
     }
 }
@@ -1449,6 +1455,11 @@ pub struct LangTraits {
     /// `into_iter()` on a `[dyn]T` and a `box []T` makes (plan §28.7.4).
     pub into_iter: Option<StructId>,
     pub box_iter: Option<StructId>,
+    /// The prelude's `FnOnce`, `FnMut` and `Fn` (milestone J, plan §30.4.2):
+    /// held by closures and function values by rule only.
+    pub fn_once: Option<TraitId>,
+    pub fn_mut: Option<TraitId>,
+    pub fn_: Option<TraitId>,
 }
 
 impl LangTraits {
@@ -1459,7 +1470,30 @@ impl LangTraits {
         let one = |x: &Option<TraitId>| *x == Some(t);
         self.binary.iter().any(one)
             || self.assign.iter().any(one)
-            || [&self.neg, &self.not, &self.index, &self.index_mut, &self.from, &self.into, &self.try_from, &self.try_into, &self.iterator, &self.sum, &self.product].into_iter().any(one)
+            || [&self.neg, &self.not, &self.index, &self.index_mut, &self.from, &self.into, &self.try_from, &self.try_into, &self.iterator, &self.sum, &self.product, &self.fn_once, &self.fn_mut, &self.fn_].into_iter().any(one)
+    }
+
+    /// Which of the `Fn` traits `t` is (milestone J): the kind a closure
+    /// needs to have it.
+    pub fn fn_kind(&self, t: TraitId) -> Option<FnKind> {
+        if self.fn_once == Some(t) {
+            Some(FnKind::Once)
+        } else if self.fn_mut == Some(t) {
+            Some(FnKind::Mut)
+        } else if self.fn_ == Some(t) {
+            Some(FnKind::Fn)
+        } else {
+            None
+        }
+    }
+
+    /// The `Fn` trait of kind `k`.
+    pub fn fn_trait(&self, k: FnKind) -> Option<TraitId> {
+        match k {
+            FnKind::Once => self.fn_once,
+            FnKind::Mut => self.fn_mut,
+            FnKind::Fn => self.fn_,
+        }
     }
 
     /// Is `t` one of the conversion traits?
@@ -1620,12 +1654,147 @@ pub struct StructDef {
     /// `#[allow(all_zero_drop)]` (milestone A, plan §27.4.1): an all-zero
     /// value of this type with a `Drop` is meant to be "not live".
     pub allow_zero: bool,
+    /// A closure's type (milestone J, plan §30.4.1): what klc made of the
+    /// closure expression (on the template; an instance's is its
+    /// template's, `closure_of`).
+    pub closure: Option<Box<ClosureDef>>,
+}
+
+/// Which of the `Fn` traits a closure has (milestone J, plan §30.4.3): the
+/// strongest its body allows, by what it does with its captures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FnKind {
+    /// It moves a capture out (or calls an `FnOnce` one): `FnOnce` only.
+    Once,
+    /// It writes a capture, or through one, (or calls an `FnMut` one) and
+    /// moves none out: `FnMut` and `FnOnce`.
+    Mut,
+    /// Anything else: all three.
+    Fn,
+}
+
+impl FnKind {
+    /// The trait's name.
+    pub fn name(self) -> &'static str {
+        match self {
+            FnKind::Once => "FnOnce",
+            FnKind::Mut => "FnMut",
+            FnKind::Fn => "Fn",
+        }
+    }
+}
+
+/// How a closure holds a variable it captures (milestone J, plan §30.5.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureMode {
+    /// A copy of a `Copy` value (a view copied is a view).
+    Copy,
+    /// A copy of a static `str` (plan §30.5.2): a field may hold one, so
+    /// it leaves the closure a value closure.
+    StaticStr,
+    /// The variable moved in.
+    Move,
+    /// A view of the variable: read-only (`*const T`) or writable (`*T`).
+    View(View),
+}
+
+/// A variable a closure captures, as one of its fields.
+#[derive(Clone, Debug)]
+pub struct Capture {
+    pub name: String,
+    pub mode: CaptureMode,
+    /// The variable's declaration.
+    #[allow(dead_code)] // the language server's (milestone J's step J4)
+    pub decl: crate::diag::Span,
+    /// Its first use in the body.
+    pub used: crate::diag::Span,
+    /// The body writes it (or through it) / moves it.
+    pub writes: bool,
+    /// The body writes the capture itself (not only through it).
+    pub assigns: bool,
+    /// The variable is a `var`.
+    pub of_var: bool,
+    pub moves: bool,
+    /// Where it first does (for messages).
+    pub write_at: Option<crate::diag::Span>,
+    pub move_at: Option<crate::diag::Span>,
+}
+
+/// What klc made of a closure expression (milestone J, plan §30.4.1).
+#[derive(Clone, Debug)]
+pub struct ClosureDef {
+    /// As messages show it: `{closure@main.kl:12:15}`.
+    pub shown: String,
+    /// The head's span (from `move` or the first `|` to the last `|`).
+    #[allow(dead_code)] // the language server's (milestone J's step J4)
+    pub span: crate::diag::Span,
+    /// `move` was written.
+    pub move_: bool,
+    pub kind: FnKind,
+    /// Its parameters' types and its result's (of the template).
+    pub params: Vec<Type>,
+    pub ret: Type,
+    /// The body function (milestone J, plan §30.5.8).
+    pub body: usize,
+    /// Its captures, one per field, in field order.
+    pub captures: Vec<Capture>,
+    /// The body's name: the enclosing function's key and the closure's
+    /// number, `main.{closure#0}`, `Stack::push.{closure#1}`,
+    /// `main.{closure#0}.{closure#0}` (plan §30.7).
+    pub key: String,
+    /// The enclosing function (a closure's body for a nested closure);
+    /// None in a handler or a top-level constant.
+    pub enc: Option<usize>,
+}
+
+/// The closure a struct is (milestone J): its own `ClosureDef`, or its
+/// template's for an instance, with the instance's type arguments (the
+/// template's own parameters for the template).
+pub fn closure_of<'d>(id: StructId, d: &Defs<'d>) -> Option<(&'d ClosureDef, Vec<Type>)> {
+    let s = d.structs.get(id)?;
+    match &s.inst {
+        Some((tm, args)) => d.structs.get(*tm)?.closure.as_deref().map(|c| (c, args.clone())),
+        None => s.closure.as_deref().map(|c| (c, s.params.iter().map(|p| Type::Param(*p)).collect())),
+    }
+}
+
+/// A closure type's kind, parameters and result, substituted for its
+/// instance (milestone J, plan §30.4.3).
+pub fn closure_sig(t: &Type, d: &Defs) -> Option<(FnKind, Vec<Type>, Type)> {
+    let Type::Struct(id) = t else { return None };
+    let (c, args) = closure_of(*id, d)?;
+    let tm = match &d.structs[*id].inst {
+        Some((tm, _)) => *tm,
+        None => *id,
+    };
+    let map: Vec<(ParamId, Type)> = d.structs[tm].params.iter().copied().zip(args).collect();
+    Some((c.kind, c.params.iter().map(|p| subst(p, &map, *d)).collect(), subst(&c.ret, &map, *d)))
+}
+
+/// The parameter types an `Fn` trait's `Args` stands for (milestone J,
+/// plan §30.4.2): `()` none, a tuple its elements.
+pub fn fn_args(t: &Type, d: &Defs) -> Option<Vec<Type>> {
+    match t {
+        Type::Unit => Some(Vec::new()),
+        Type::Struct(id) if d.structs[*id].tuple => Some(d.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect()),
+        _ => None,
+    }
+}
+
+/// The `Args` type of parameter types `ps`: `()`, or their tuple.
+pub fn fn_args_type(ps: &[Type], d: &Defs) -> Type {
+    if ps.is_empty() { Type::Unit } else { Type::Struct(d.structs.tuple(ps.to_vec(), d.enums, d.params)) }
+}
+
+/// Is `t` a closure's type (milestone J)?
+pub fn is_closure(t: &Type, d: &Defs) -> bool {
+    matches!(t, Type::Struct(id) if closure_of(*id, d).is_some())
 }
 
 impl StructDef {
     /// A struct (or tuple) of these fields, without attributes.
     pub fn plain(name: String, fields: Vec<(String, Type)>) -> StructDef {
-        StructDef { name, fields, tuple: false, packed: None, align: None, generic: None, union: false, bits: Vec::new(), pads: Vec::new(), params: Vec::new(), inst: None, allow_zero: false }
+        StructDef { name, fields, tuple: false, packed: None, align: None, generic: None, union: false, bits: Vec::new(), pads: Vec::new(), params: Vec::new(), inst: None, allow_zero: false, closure: None }
     }
 
     /// Field `i`'s width if it is a bitfield (milestone Q2).
@@ -2272,6 +2441,16 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
         }
         // (`get`: the language server may show a type from a table it
         // hasn't refreshed yet; an instance being made isn't set yet.)
+        // A closure (milestone J, plan §30.4.1): `{closure@main.kl:12:15}`;
+        // in a symbol's form an instance's type arguments follow.
+        Type::Struct(id) if d.structs.get(*id).is_some_and(|s| s.closure.is_some() || s.inst.as_ref().is_some_and(|(tm, _)| d.structs.get(*tm).is_some_and(|t| t.closure.is_some()))) => {
+            let (c, args) = closure_of(*id, &d).unwrap();
+            out.push_str(&c.shown);
+            let own = d.structs[*id].inst.is_none();
+            if sym && !own && !args.is_empty() {
+                write_inst(out, "", &args, d, form);
+            }
+        }
         Type::Struct(id) => match d.structs.get(*id) {
             // `Range<T>` (milestone Q2), of a type parameter too.
             Some(s) if s.generic.is_some() => {

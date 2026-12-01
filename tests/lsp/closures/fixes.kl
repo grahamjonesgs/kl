@@ -1,0 +1,35 @@
+// Milestone J: the `var f = f;` fix in a one-line body and before a
+// `defer` (the verification's NIT 1), and every fix applied compiles.
+
+fn tail<F: FnMut() -> i64>(f: F) -> i64 { f() }
+
+fn each<F: FnMut(i64)>(n: i64, f: F) {
+    for i in 0..n {
+        f(i);
+    }
+}
+
+fn nested<F: FnMut(i64)>(f: F) {
+    each(3, |i| f(i));
+}
+
+struct S { n: i64 }
+impl S {
+    fn run<F: FnMut(i64)>(self, f: F) {
+        f(self.n);
+    }
+}
+
+fn deferred<F: FnMut()>(f: F) {
+    defer f();
+    print("x\n");
+}
+
+fn main() {
+    var t = 0;
+    print(tail(|| { t += 1; t }), "\n");
+    nested(|i| t += i);
+    S { n: 4 }.run(|i| t += i);
+    deferred(|| t += 100);
+    print(t, "\n");
+}

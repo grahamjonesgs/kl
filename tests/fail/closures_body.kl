@@ -1,0 +1,38 @@
+// A closure's body is a function of its own (milestone J, plan §30.5.8,
+// JD22): `break` and `continue` can't leave a loop outside it (rustc
+// E0267), and the labels of the loops around it aren't visible in it.
+
+fn main() {
+    for i in 0..3 {
+        let f = || {
+            if i > 1 {
+                break;
+            }
+        };
+        f();
+    }
+    'outer: for i in 0..3 {
+        let g = || {
+            continue 'outer;
+        };
+        g();
+        while true {
+            let h = || {
+                for j in 0..2 {
+                    if j == 1 {
+                        break 'outer;
+                    }
+                    continue;
+                }
+            };
+            h();
+        }
+    }
+}
+
+// error: closures_body.kl:9:17: error: `break` inside a closure can't leave a loop outside it
+// error: = note: a closure's body is a function of its own: `return` leaves the closure
+// error: closures_body.kl:16:22: error: `continue 'outer` inside a closure can't leave a loop outside it
+// error: = note: the labels of the loops around a closure aren't visible in its body
+// error: closures_body.kl:23:31: error: `break 'outer` inside a closure can't leave a loop outside it
+// no-error: closures_body.kl:25:21

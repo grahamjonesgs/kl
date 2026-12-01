@@ -1,0 +1,118 @@
+// A closure that only reads through a captured writable view (giving it
+// as a read-only view, calling a `self` method) stays `Fn` (milestone J,
+// invariant 6; the verification's m1b, m1c, the second's k15, k5, k14).
+
+struct Counter {
+    n: i64,
+}
+
+impl Counter {
+    fn get(self) -> i64 {
+        self.n
+    }
+}
+
+fn apply<F: Fn() -> i64>(f: F) -> i64 {
+    f()
+}
+
+fn peek(p: *const i64) -> i64 {
+    *p
+}
+
+fn total(xs: []const i64) -> i64 {
+    var s = 0;
+    for x in xs {
+        s += x;
+    }
+    s
+}
+
+fn len_of(v: *const [dyn]i64) -> i64 {
+    v.len
+}
+
+fn go(p: *i64, xs: []i64, v: *[dyn]i64) -> i64 {
+    apply(|| peek(p)) + apply(|| total(xs)) + apply(|| len_of(v))
+}
+
+fn go2(c: *Counter, cs: []Counter) -> i64 {
+    apply(|| c.get()) + apply(|| cs[0].get())
+}
+
+struct Cfg {
+    scale: i64,
+}
+
+fn twice<G: Fn() -> i64>(g: G) -> i64 {
+    g() + g()
+}
+
+/// A closure inside that only reads through a captured writable view
+/// leaves the outer one `Fn` (the second verification's MINOR 1: k15, k5,
+/// k14; Rust's twin prints the same).
+fn run(cfg: *Cfg) -> i64 {
+    apply(|| twice(|| cfg.scale * 3))
+}
+
+fn call0<F: Fn()>(f: F) {
+    f();
+}
+
+fn call1<F: Fn(i64)>(f: F) {
+    f(1);
+}
+
+/// A captured `Fn` closure that only reads through a writable view,
+/// called, given on or copied: the closure calling it stays `Fn` (the
+/// third verification's MINOR 2: q1, q2, q4; the Rust twins print the
+/// same). So does a type parameter bounded by `Fn`.
+fn calls(p: *[dyn]i64) {
+    let c = || print(p[0], " ");
+    call0(|| c());
+    call0(|| call0(c));
+    call0(|| {
+        let d = c;
+        d();
+    });
+    let k = |n: i64| print(p[0] + n, "\n");
+    call1(|r: i64| k(r));
+}
+
+fn by_bound<F: Fn()>(f: F) {
+    call0(|| f());
+}
+
+fn main() {
+    var a = 5;
+    var arr = [1, 2, 3];
+    var v: [dyn]i64 = [];
+    append(&v, 1);
+    print(go(&a, arr[..], &v), "\n");
+    free(v);
+    var c = Counter { n: 4 };
+    var cs = [Counter { n: 1 }];
+    print(go2(&c, cs[..]), "\n");
+    var x = 5;
+    print(apply(|| twice(|| x)), "\n");
+    var cfg = Cfg { scale: 2 };
+    print(run(&cfg), "\n");
+    let p = &x;
+    print(apply(|| {
+        let g = || *p + 1;
+        g()
+    }), " ", apply(|| twice(|| *p)), "\n");
+    var w: [dyn]i64 = [];
+    append(&w, 42);
+    calls(&w);
+    by_bound(|| print(w.len, "\n"));
+    free(w);
+}
+
+// out: 12
+// out: 5
+// out: 10
+// out: 12
+// out: 6 10
+// out: 42 42 42 43
+// out: 1

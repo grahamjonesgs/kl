@@ -146,6 +146,25 @@ pub struct Index {
     /// `traits.impls`), and what it is there (a projection's type, a
     /// constant's type).
     pub assoc: Vec<(Span, Option<usize>, Type)>,
+    /// What each function does with its `Fn`-bounded and result type
+    /// parameters (milestone J, plan §30.5.5, §30.5.9): (function,
+    /// parameter, call-only (else result-only), None when it does only
+    /// that, else why not).
+    pub verdicts: Vec<(usize, usize, bool, Option<String>)>,
+}
+
+/// The call-only and result-only verdicts (milestone J).
+pub fn verdicts(v: &crate::check::Verdicts) {
+    with(|ix| {
+        let mut out: Vec<(usize, usize, bool, Option<String>)> = Vec::new();
+        for (call, m) in [(true, &v.call_only), (false, &v.result_only)] {
+            for ((f, p), r) in m {
+                out.push((*f, *p, call, r.as_ref().map(|(_, w)| w.clone())));
+            }
+        }
+        out.sort_by_key(|x| (x.0, x.1, x.2));
+        ix.verdicts = out;
+    });
 }
 
 /// An associated item's use at `span` (milestone I): its definition, the

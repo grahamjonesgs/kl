@@ -429,8 +429,8 @@ How:
 ### Functions and enums (K3)
 
 **Function values.** Functions are values, but they don't capture
-anything: there are no closures and no nested functions, so context is
-passed explicitly (a `*Ctx` parameter, say).
+anything (closures do: milestone J, below), and there are no nested
+functions, so context is passed explicitly (a `*Ctx` parameter, say).
 - `fn(A, B) -> R` is a function type; `fn(A)` returns nothing. A `->`
   binds to the innermost `fn`: `fn() -> fn() -> i64` returns a function.
 - A top-level function's name, not called, is a value of its function
@@ -2937,9 +2937,33 @@ fn main() {
   Rust twins' output), fixed_basic.kl; tests/fail/gtraits_*; tests/debug/iter;
   the guide's chapters 10 to 12.
 
+### Closures (J)
+
+Milestone J-a (plan §30), Rust's closures: `|x| x + 1`, `|x: i64, y|
+-> i64 { ... }`, `move ||`, and the bounds `Fn(A) -> R`, `FnMut(A)`,
+`FnOnce() -> R`. A closure is a struct of what it captures, made by klc,
+and a function of its body (`main.{closure#0}`), called directly: nothing
+on the heap, no runtime. It copies a small `let`, views a `var` (and an
+owner it reads), and moves what its body moves; `move` copies or moves
+everything. One that holds a view is a *view closure*, second-class like a
+tuple holding a view: it can be given to a function that only calls it
+(klc works out which `Fn`-bounded parameters are only called, and which
+result parameters may be `()`), never kept. A capture-free closure is a
+`fn` value. The guide's chapter 7; the library's methods that take
+closures (`map`, `filter`, `fold`, sorting, `Option.map`) are J-b's.
+- **Tools**: hover shows a closure's type, kind and captures and whether
+  a function only calls its closure; signature help, rename and
+  references through captures, quick fixes (`move`, a `let` copy, `var f =
+  f;`); klc doc marks call-only parameters; lldb shows a closure's
+  captures by name in its body (VS Code 0.11.0).
+- **Tests**: tests/run/closures_*.kl and closures_names/, closures_modules/
+  (with Rust twins), tests/fail/closures_*.kl, tests/debug/closures,
+  tests/lsp/closures, check/closures_tests.rs; a generated corpus of 532
+  programs against rustc (plan §30.17).
+
 ### Not yet
 
-See the plan for: capturing closures (§8), and trait objects (§25.9). Interrupts under Linux are limited to `every`
+See the plan for: trait objects (§25.9). Interrupts under Linux are limited to `every`
 (any number of them; §5 of the plan).
 
 ## klc on the board (K6)

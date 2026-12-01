@@ -1,0 +1,99 @@
+// JD57's cost (milestone J, the third verification's MINOR 1): a view
+// closure's captures are checked apart by their types, so `self` (or a
+// writable `p`) captured beside a view taken from it is refused, even
+// when the body only reads through one, or touches a disjoint field. Rust
+// accepts each (it captures disjoint fields, or reborrows): j1, j3, j5, j7
+// print `[42]`, `1 0`, `42 1 [42, 1]`, `[3, 7]`. Sound, conservative; later
+// work with V (per-field captures). Each help gives a workaround that
+// compiles: run/closures_capture_workarounds.
+
+fn each0<F: FnMut()>(f: F) {
+    var f = f;
+    f();
+}
+
+fn call0<F: Fn()>(f: F) {
+    f();
+}
+
+struct S {
+    a: [dyn]i64,
+    b: [dyn]i64,
+}
+
+impl S {
+    fn j1(var self) {
+        let a = &self.a;
+        each0(|| append(&self.b, a[0]));
+    }
+
+    fn j2(var self) {
+        let a = &self.a;
+        each0(|| {
+            for x in a[..] {
+                append(&self.b, x);
+            }
+        });
+    }
+
+    fn j3(var self) {
+        let a: *const [dyn]i64 = &self.a;
+        call0(|| print(a.len, " ", self.b.len, "\n"));
+    }
+
+    fn j4(var self) {
+        let n = self.a[..];
+        call0(|| print(n[0], " ", self.a.len, "\n"));
+    }
+}
+
+fn j5(p: *[dyn]i64) {
+    let first = &p[0];
+    call0(|| print(*first, " ", p.len, "\n"));
+    append(p, 1);
+}
+
+struct Grid {
+    cells: [dyn]i64,
+    w: i64,
+}
+
+impl Grid {
+    fn j7(var self) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        let cells = self.cells[..];
+        each0(|| {
+            var r = 0;
+            while r * self.w < cells.len {
+                var s = 0;
+                for c in 0..self.w {
+                    s += cells[r * self.w + c];
+                }
+                append(&out, s);
+                r += 1;
+            }
+        });
+        out
+    }
+}
+
+fn j9(p: *[dyn]i64) {
+    let size = || p.len;
+    each0(|| print(p[0], " ", size(), "\n"));
+}
+
+fn main() {}
+
+// error: closures_capture_cost.kl:27:15: error: this closure captures `self` and `a`, two views of `*self`, and may write through one of them
+// error: closures_capture_cost.kl:32:15: error: this closure captures `a` and `self`, two views of `*self`, and may write through one of them
+// error: closures_capture_cost.kl:41:15: error: this closure captures `a` and `self`, two views of `*self`, and may write through one of them
+// error: closures_capture_cost.kl:46:15: error: this closure captures `n` and `self`, two views of `*self`, and may write through one of them
+// error: closures_capture_cost.kl:52:11: error: this closure captures `first` and `p`, two views of `*p`, and may write through one of them
+// error: closures_capture_cost.kl:65:15: error: this closure captures `self` and `cells`, two views of `*self`, and may write through one of them
+// error: closures_capture_cost.kl:82:11: error: this closure captures `p` and `size`, two views of `*p`, and may write through one of them
+// error: = help: take the view inside the closure: write `self.a` there in place of `a`, so the closure captures only `self`
+// error: = help: take the view inside the closure: make `first` there from `p`, as it is made here (read-only
+// error: = help: make `size` inside this closure, so that it views `*p` through this closure's `p`
+// error: closures_capture_cost.kl:27:26: note: `self` is used here
+// error: closures_capture_cost.kl:27:34: note: `a` is used here
+// error: closures_capture_cost.kl:26:17: note: `a` holds a view of `self.a`, taken here

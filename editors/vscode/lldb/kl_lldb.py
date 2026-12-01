@@ -197,6 +197,22 @@ def tuple_summary(valobj, internal_dict, options=None):
     return "(%s)" % ", ".join(parts)
 
 
+def closure_summary(valobj, internal_dict, options=None):
+    """A closure (milestone J), `{closure@main.kl:12:15}`: its captures by
+    name, a viewed one as `&` and what it views, `n=&16 limit=3`."""
+    v = valobj.GetNonSyntheticValue()
+    parts = []
+    for i in range(v.GetNumChildren()):
+        c = v.GetChildAtIndex(i)
+        if c.GetType().IsPointerType():
+            t = c.Dereference()
+            shown = "&" + (t.GetSummary() or t.GetValue() or "{...}")
+        else:
+            shown = c.GetSummary() or c.GetValue() or "{...}"
+        parts.append("%s=%s" % (c.GetName(), shown))
+    return " ".join([v.GetTypeName()] + parts)
+
+
 def range_summary(valobj, internal_dict, options=None):
     """A range (milestone Q2), `Range<T>` or `RangeInclusive<T>`: a struct
     of its `start` and `end`, shown as Kl prints it, `0..10`, `0..=10`."""
@@ -276,6 +292,7 @@ def __lldb_init_module(debugger, internal_dict):
         "type summary add -e -w %s -F %s.tagged_summary --recognizer-function %s.is_tagged" % (CATEGORY, m, m),
         "type synthetic add -w %s -l %s.TaggedSynth --recognizer-function %s.is_tagged" % (CATEGORY, m, m),
         'type summary add -e -w %s -F %s.tuple_summary -x "^\\(.+\\)$"' % (CATEGORY, m),
+        'type summary add -e -w %s -F %s.closure_summary -x "^\\{closure@.+\\}(<.*>)?$"' % (CATEGORY, m),
         'type summary add -e -w %s -F %s.range_summary -x "^Range(Inclusive)?<[iu](8|16|32|64)>$"' % (CATEGORY, m),
         "type summary add -v -w %s -F %s.f64_summary f64" % (CATEGORY, m),
         "type summary add -e -w %s -F %s.fixed_summary fixed.Fixed" % (CATEGORY, m),

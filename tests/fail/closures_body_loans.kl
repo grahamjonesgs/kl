@@ -1,0 +1,52 @@
+// A view closure's body checks the loans through its captures as a
+// function checks them through a tuple parameter holding views (milestone
+// J, the core review's B1): a view taken through a capture is in use while
+// what it views is grown or replaced through it (rustc E0502, E0506), and
+// two views of one capture given to one call (E0502).
+
+fn each<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+fn bad(a: *[dyn]i64, b: []const i64) {
+    print(a.len, b.len, "\n");
+}
+
+fn grow(v: *[dyn]i64) {
+    each(1, |i| {
+        let first: *const i64 = &v[0];
+        append(v, 2, 3);
+        print(*first + i, "\n");
+    });
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    let c = || {
+        let p = &v[0];
+        append(&v, 2, 3);
+        print(*p, "\n");
+    };
+    c();
+    var s = format("hello");
+    var d = || {
+        let t: str = s;
+        s = format("x");
+        print(t, "\n");
+    };
+    d();
+    let e = || bad(&v, v[..]);
+    e();
+    grow(&v);
+}
+
+// error: closures_body_loans.kl:31:9: error: cannot append to `v` while a view of `v` is in use
+// error: closures_body_loans.kl:38:9: error: cannot assign to `s` while a read-only view of `s` is in use
+// error: closures_body_loans.kl:42:16: error: this call gets two views of `v`, and may write through one of them
+// error: closures_body_loans.kl:21:9: error: cannot append to `v` while a read-only view of `*v` is in use
+// no-error: self
+// no-error: views point to

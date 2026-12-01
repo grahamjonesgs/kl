@@ -553,7 +553,7 @@ fn traits_review_d_prelude_traits() {
         }
     }
     let methods = prelude.lines().filter(|l| l.starts_with("    fn ")).count();
-    let shown: usize = ["Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "From", "Into", "TryFrom", "TryInto", "Iterator"].iter().map(|t| crate::doc_builtins::prelude_trait(t).unwrap().1.len()).sum();
+    let shown: usize = ["Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "From", "Into", "TryFrom", "TryInto", "Iterator", "FnOnce", "FnMut", "Fn"].iter().map(|t| crate::doc_builtins::prelude_trait(t).unwrap().1.len()).sum();
     assert_eq!(methods, shown);
     // The search finds a method.
     let idx = &site.iter().find(|(n, _)| n == "builtins.html").unwrap().1;
@@ -765,4 +765,33 @@ fn gtraits_pages() {
     assert!(g.contains("impl<T> S<T>\nwhere\n    T: Copy,\npub fn get(self) -> T"), "{g}");
     let t = plain(section(main, "trait.Tr"));
     assert!(t.contains("fn m<U>(self, u: U) -> T\nwhere\n    U: Copy + Display;"), "{t}");
+}
+
+/// Milestone J (plan §30.9): a function's `Fn` bounds as written (Rust's
+/// sugar), its call-only and result-only parameters marked, a parameter
+/// it keeps not; the prelude's `Fn` traits on the built-ins page.
+#[test]
+fn closures_parameters_and_traits() {
+    let prog = "/// Calls `f` for each index.\npub fn each<F: FnMut(i64)>(n: i64, f: F) {\n    var f = f;\n    for i in 0..n {\n        f(i);\n    }\n}\n\npub struct Holder<F> {\n    f: F,\n}\n\n/// Keeps its closure.\npub fn keep<F: Fn(i64) -> i64>(f: F) -> Holder<F> {\n    Holder { f: f }\n}\n\n/// Logs around `f`.\npub fn logged<R, F: FnOnce() -> R>(f: F) -> R {\n    f()\n}\n\nfn main() {\n    each(2, |i| print(i));\n}\n";
+    let site = site_of(&[("main.kl", prog)], false);
+    let m = page(&site, "main.html");
+    let each = plain(section(m, "fn.each"));
+    assert!(each.contains("pub fn each<F: FnMut(i64)>(n: i64, f: F)"), "{each}");
+    assert!(each.contains("Closure parameters") && each.contains("F: only called; it may be a closure that holds views"), "{each}");
+    let keep = plain(section(m, "fn.keep"));
+    assert!(keep.contains("pub fn keep<F: Fn(i64) -> i64>(f: F) -> Holder<F>") && !keep.contains("only called"), "{keep}");
+    let logged = plain(section(m, "fn.logged"));
+    assert!(logged.contains("R: only passed on as a result; it may be `()`") && logged.contains("F: only called"), "{logged}");
+    let b = page(&site, "builtins.html");
+    for t in ["bound.Fn", "bound.FnMut", "bound.FnOnce"] {
+        assert!(b.contains(&format!("id=\"{t}\"")), "{t}");
+        // Held by rule: no "`impl Fn for T` writes" (the tools review's NIT 3).
+        let sec = plain(section(b, t));
+        assert!(!sec.contains("for T {") && sec.contains("by rule"), "{sec}");
+    }
+    // A trait's method says what it does with its closure (NIT 3).
+    let tr = "pub trait Visit {\n    /// Visits.\n    fn visit<F: FnMut(i64)>(self, f: F);\n}\n\nfn main() {}\n";
+    let site = site_of(&[("main.kl", tr)], false);
+    let v = plain(section(page(&site, "main.html"), "trait.Visit"));
+    assert!(v.contains("F: only called; it may be a closure that holds views"), "{v}");
 }

@@ -1,0 +1,29 @@
+// A file that names a value `move` keeps main's parse of `move |` and
+// `move ||` (milestone J, plan §30.3, JD3): the `move` scan finds the
+// `let move` and leaves `move` an ordinary name.
+
+struct Robot {
+    x: i64,
+}
+
+impl Robot {
+    /// A method named `move` (after `fn`, after `.`: left out of the scan).
+    fn move(var self, dx: i64) {
+        self.x += dx;
+    }
+}
+
+fn main() {
+    let move = 3;
+    let x = 4;
+    print(move | x, "\n");
+    let on = false;
+    print(on || true, "\n");
+    var r = Robot { x: 1 };
+    r.move(move);
+    print(r.x, "\n");
+}
+
+// out: 7
+// out: true
+// out: 4

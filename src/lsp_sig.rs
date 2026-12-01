@@ -141,6 +141,35 @@ fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool, map: &[(usize, Ty
 
 /// A value of function type `fn(A, B) -> R`, called by `name`.
 fn fn_type_sig(a: &Analysis, name: &str, t: &Type) -> Option<SigInfo> {
+    // A closure (milestone J, plan §30.9): its parameters, by its kind.
+    if let Some((k, ps, ret)) = crate::types::closure_sig(t, &a.index.defs()) {
+        let params: Vec<String> = ps.iter().map(|t| show(a, t)).collect();
+        let tail = if ret == Type::Unit { ")".to_string() } else { format!(") -> {}", show(a, &ret)) };
+        let head = if name.is_empty() { format!("{}(", k.name()) } else { format!("{name}: {}(", k.name()) };
+        return Some(build(&head, &params, &tail, String::new(), None));
+    }
+    // A value of an `Fn`-bounded type parameter (or a view of one): its
+    // bound's arguments and result (milestone J, the tools review's NIT 2).
+    let inner = match t {
+        Type::Ptr(x, _) => x.as_ref(),
+        t => t,
+    };
+    if let Type::Param(p) = inner
+        && let Some(pd) = a.index.params.get(*p)
+    {
+        let l = &a.index.traits.lang;
+        let d = a.index.defs();
+        let (k, args) = pd.insts.iter().filter_map(|i| Some((l.fn_kind(i.trait_)?, i.args.first()?.clone()))).max_by_key(|(k, _)| *k)?;
+        let ps = crate::types::fn_args(&args, &d)?;
+        let out = pd.insts.iter().find(|i| Some(i.trait_) == l.fn_once && i.args.first() == Some(&args)).and_then(|i| i.bindings.iter().find(|(k, _)| *k == 0).map(|(_, t)| t.clone()));
+        let params: Vec<String> = ps.iter().map(|t| show(a, t)).collect();
+        let tail = match out {
+            Some(r) if r != Type::Unit => format!(") -> {}", show(a, &r)),
+            _ => ")".to_string(),
+        };
+        let head = if name.is_empty() { format!("{}(", k.name()) } else { format!("{name}: {}(", k.name()) };
+        return Some(build(&head, &params, &tail, String::new(), None));
+    }
     let Type::Fn(ps, ret) = t else { return None };
     let params: Vec<String> = ps.iter().map(|t| show(a, t)).collect();
     let tail = if matches!(**ret, Type::Unit) { ")".to_string() } else { format!(") -> {}", show(a, ret)) };

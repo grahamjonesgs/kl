@@ -1,0 +1,119 @@
+// View closures are second-class (milestone J, plan §30.5.3–§30.5.5): a
+// view closure given to a function that keeps it (stores it in a struct,
+// returns it), stored in a field or returned; the call-only reasons
+// (`alloc(F)`, `alloc([]F, n)`, `[dyn]F`, `Option<F>`, `size_of(F)`); an
+// `impl` keeping what its trait only calls (rule 3, rustc E0276); and the
+// design review's BLOCKER twins: a captured view can't be changed (rustc
+// E0521 for both twins), only written through.
+
+struct Holder<F> {
+    f: F,
+}
+
+fn keep<F: Fn(i64) -> i64>(f: F) -> Holder<F> {
+    Holder { f: f }
+}
+
+fn keep_mut<F: FnMut(i64) -> i64>(f: F) -> Holder<F> {
+    Holder { f: f }
+}
+
+fn give_back<F: Fn(i64) -> i64>(f: F) -> F {
+    f
+}
+
+fn boxed<F: Fn(i64) -> i64>(f: F) -> i64 {
+    let b = alloc(F);
+    free(b);
+    0
+}
+
+fn many<F: Fn(i64) -> i64>(f: F) -> i64 {
+    let b = alloc([]F, 2);
+    free(b);
+    0
+}
+
+fn grow<F: Fn(i64) -> i64>(f: F) -> i64 {
+    var v: [dyn]F = [];
+    append(&v, f);
+    0
+}
+
+fn maybe<F: Fn(i64) -> i64>(f: F) -> i64 {
+    let o = Some(f);
+    0
+}
+
+fn size<F: Fn(i64) -> i64>(f: F) -> i64 {
+    size_of(F)
+}
+
+trait Visitor {
+    fn each<F: FnMut(i64)>(self, f: F);
+}
+
+struct Bag {
+    n: i64,
+}
+
+impl Visitor for Bag {
+    fn each<F: FnMut(i64)>(self, f: F) {
+        let h = Holder { f: f };
+    }
+}
+
+fn main() {
+    var n = 1;
+    let r = |x: i64| x + n;
+    let h = keep(r);
+    let g = give_back(|x: i64| x * n);
+    print(boxed(r), many(r), grow(r), maybe(r), size(r), "\n");
+    var total = 0;
+    let w = keep_mut(|x: i64| {
+        total += x;
+        x
+    });
+
+    // A captured view is never changed (copied by `move`, or a `var`'s).
+    var a = 1;
+    var b = 2;
+    var p: *i64 = &a;
+    var f = move |q: *i64| {
+        *p += 1;
+        p = q;
+    };
+    var t: (*i64, i64) = (&a, 3);
+    var u = move || {
+        t.1 = 4;
+    };
+    var cur: *i64 = &b;
+    let c = || *cur;
+    // `&f` of a view closure: a view of a value holding a view (main's
+    // rule).
+    let pw = &r;
+}
+
+// error: closures_views.kl:69:13: error: `keep` keeps its `F`, so the closure given for it can't hold a view
+// error: closures_views.kl:13:9: note: `keep` keeps it: the result `Holder<F>` holds `F`
+// error: closures_views.kl:68:26: note: the closure holds a read-only view of `n`: it reads `n`
+// error: = help: write `move` to copy (or move) `n` into the closure
+// error: = help: or copy it into a `let` first: `let n = n;`
+// error: closures_views.kl:70:13: error: `give_back` keeps its `F`
+// error: closures_views.kl:71:11: error: `boxed` keeps its `F`
+// error: `boxed` keeps it: `b` is a `box F`, which holds `F` in another type
+// error: `many` keeps it: `b` is a `box []F`, which holds `F` in another type
+// error: `grow` keeps it: `v` is a `[dyn]F`, which holds `F` in another type
+// error: `maybe` keeps it: `o` is an `Option<F>`, which holds `F` in another type
+// error: `size` keeps it: `size_of`/`align_of` of a type holding `F`
+// error: closures_views.kl:73:13: error: `keep_mut` keeps its `F`, so the closure given for it can't hold a view
+// error: note: the closure holds a writable view of `total`: it changes `total`
+// error: = help: a function that only calls its closure may change what it views: `for_each`, `fold`, or a `for` loop
+// error: = note: `move` would give the closure its own copy of what it changes, and the variable would stay as it is
+// error: closures_views.kl:62:13: error: `each` here doesn't only call its `F` (`h` is a `Holder<F>`, which holds `F` in another type), but `Visitor.each` may be given a closure that holds views
+// error: closures_views.kl:84:9: error: `p` is a view the closure copied; a closure can't change its views
+// error: closures_views.kl:88:9: error: `t` is a view the closure copied; a closure can't change its views
+// error: closures_views.kl:91:17: error: the closure would need a view of `cur`, which is itself a view (a `var` of type `*i64`)
+// error: closures_views.kl:94:15: error: can't take a pointer to {closure@closures_views.kl:68:13}: it holds a view, so it is a view itself
+// error: = help: pass the closure itself: it is `Copy`, and a copy shares its views
+// no-error: = help: write `move` to copy `total`

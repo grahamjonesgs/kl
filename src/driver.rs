@@ -216,7 +216,19 @@ fn front_end_opts(path: String, text: String, target: Target, mmio: Mmio, files:
     let mut globals = names::collect(&module, opts, &mut diags);
     globals.texts = src.files.iter().map(|f| (f.base, f.text.clone())).collect();
     let prog = check::check(&module, globals, opts, &mut diags);
+    move_notes(&module, &mut diags);
     Front { src, diags, module, prog }
+}
+
+/// The note for `move |` in a file that names a value `move` (milestone
+/// J, plan §30.3): the first error in such a statement says why it isn't a
+/// closure.
+fn move_notes(module: &crate::ast::Module, diags: &mut Diags) {
+    for (region, decl) in &module.move_names {
+        if let Some(d) = diags.list.iter_mut().find(|d| !d.warning && d.span.lo >= region.lo && d.span.lo <= region.hi) {
+            d.notes.push((Some(*decl), "`move` is an ordinary name in this file, because it is declared (or brought in) here, so `move |` isn't a closure: rename it to write `move` closures".into()));
+        }
+    }
 }
 
 /// The clang that builds hosted programs for `target`:

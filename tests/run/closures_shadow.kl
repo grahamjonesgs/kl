@@ -1,0 +1,56 @@
+// The governing rule for closures' syntax (milestone J, plan §30.3,
+// §30.13 invariant 2): programs main compiles that write `|` and `||`
+// where J could see a closure, and that name things `Fn`, `FnMut` and
+// `FnOnce`, mean what they meant on main.
+
+/// `Fn` as a type parameter's name (the design review's n1.kl).
+fn h<Fn: Copy>(x: Fn) -> Fn {
+    x
+}
+
+/// A struct named like the prelude's traits.
+struct FnOnce {
+    calls: i64,
+}
+
+fn count() -> i64 {
+    var n = 0;
+    // `break | 3` is `(break) | 3` on main (the review's MINOR 1, r2.kl).
+    loop {
+        n += 1;
+        if n > 2 {
+            break | 3;
+        }
+    }
+    var i = 0;
+    while i < 2 {
+        i += 1;
+        continue || false;
+    }
+    let v = loop {
+        break || true;
+    };
+    'out: loop {
+        break 'out | 1;
+    }
+    n * 10 + i
+}
+
+fn main() {
+    let Fn = 3;
+    let FnMut = 4;
+    print(h(6), Fn | FnMut, " ", FnOnce { calls: 2 }.calls, "\n");
+    print(count(), "\n");
+    // A block-like expression's value as an operand of `|` (t4.kl).
+    let r = if true { 1 } else { 2 } | 4;
+    print(r, "\n");
+    // `(unsafe { 1 }) | 2` (s.kl).
+    let a = true;
+    let b = false;
+    print((a || b) | false, " ", a || b, "\n");
+}
+
+// out: 67 2
+// out: 32
+// out: 5
+// out: true true

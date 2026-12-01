@@ -480,6 +480,10 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
     let mut decl_diags = Diags::default();
     let g = crate::names::collect(&module, crate::check::CheckOptions::default(), &mut decl_diags);
     let errs: Vec<Span> = decl_diags.list.iter().filter(|d| !d.warning).map(|d| d.span).collect();
+    // What each function does with its closures (milestone J, plan §30.9):
+    // the program checked (only when it has an `Fn` bound; nothing on an
+    // error), the call-only and result-only parameters by function key.
+    let closure_notes = closure_notes(&module, &g);
     let refused = |lo: u32, hi: u32| errs.iter().any(|e| e.lo >= lo && e.lo < hi);
     // Then the items.
     let mut methods: Vec<(String, Item)> = Vec::new();
@@ -538,7 +542,15 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     // may go on over lines), its `where` laid out as
                     // rustfmt does (the verification's NIT 16).
                     let text = decl_text(&lines, ml);
-                    members.push(Member { name: m.name.clone(), id: format!("method.{name}.{}", m.name), sig: vec![piece(&text, "", None)], doc: member_doc(&lines, ml, line), line: ml, at: None });
+                    // (What it does with its closure parameters, as each
+                    // `impl` must: milestone J.)
+                    let mut doc = member_doc(&lines, ml, line);
+                    if let Some(notes) = closure_notes.get(&format!("trait:{}.{}", t.name.name, m.name)) {
+                        for (_, n) in notes {
+                            doc.text.push_str(&format!("\n\n`{n}`."));
+                        }
+                    }
+                    members.push(Member { name: m.name.clone(), id: format!("method.{name}.{}", m.name), sig: vec![piece(&text, "", None)], doc, line: ml, at: None });
                 }
                 // (Its implementations, in every module, come below.)
                 set.pages[p].items.push(Item {
@@ -591,16 +603,17 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     sig.push(piece("\n", "", None));
                 }
                 sig.extend(set.fn_sig(src, f, name, Some(ty)));
+                let id = format!("method.{tyname}.{name}");
                 let item = Item {
                     kind: Kind::Method,
                     name: name.to_string(),
                     full: full(&format!("{tyname}.{name}")),
-                    id: format!("method.{tyname}.{name}"),
+                    members: param_members(&closure_notes, &f.name.name, &id, line),
+                    id,
                     sig,
                     doc: doc_above(&lines, line),
                     line,
                     public: f.public,
-                    members: Vec::new(),
                     methods: Vec::new(),
                     badges,
                     impls: Vec::new(),
@@ -633,7 +646,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     doc: doc_above(&lines, line),
                     line,
                     public: f.public,
-                    members: Vec::new(),
+                    members: param_members(&closure_notes, &f.name.name, &format!("fn.{name}"), line),
                     methods: Vec::new(),
                     badges,
                     impls: Vec::new(),
@@ -1172,6 +1185,59 @@ fn piece(text: &str, class: &'static str, link: Option<Link>) -> Piece {
 }
 
 /// `pub ` and the keywords, each followed by a space.
+/// Per function key, its type parameters that only call their closure or
+/// only pass their value on as a result (milestone J): (name, text).
+fn closure_notes(module: &ast::Module, g0: &crate::names::Globals) -> HashMap<String, Vec<(String, String)>> {
+    let mut out: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    let l = &g0.traits.lang;
+    if !g0.params.iter().any(|p| p.insts.iter().any(|i| l.fn_kind(i.trait_).is_some())) {
+        return out;
+    }
+    let mut diags = Diags::default();
+    let g = crate::names::collect(module, crate::check::CheckOptions::default(), &mut diags);
+    let keys: Vec<(String, usize)> = g.func_ids.iter().map(|(k, v)| (k.clone(), *v)).collect();
+    let names: Vec<String> = g.params.iter().map(|p| p.name.clone()).collect();
+    let Some(prog) = crate::check::check(module, g, crate::check::CheckOptions::default(), &mut diags) else { return out };
+    let v = &prog.verdicts;
+    // A trait's methods (the tools review's NIT 3: the declaration
+    // decides for every `impl`), keyed `trait:Trait.method`.
+    let mut keys = keys;
+    for (f, sig) in prog_sigs(&prog) {
+        keys.push((format!("trait:{sig}"), f));
+    }
+    for (k, f) in keys {
+        let mut notes = Vec::new();
+        for ((g, p), r) in v.call_only.iter().filter(|((g, _), r)| *g == f && r.is_none()) {
+            let _ = (g, r);
+            notes.push((names[*p].clone(), format!("{}: only called; it may be a closure that holds views", names[*p])));
+        }
+        for ((_, p), _) in v.result_only.iter().filter(|((g, _), r)| *g == f && r.is_none()) {
+            notes.push((names[*p].clone(), format!("{}: only passed on as a result; it may be `()`", names[*p])));
+        }
+        if !notes.is_empty() {
+            notes.sort();
+            out.insert(k, notes);
+        }
+    }
+    out
+}
+
+/// The trait methods' declarations of `prog`: (function, `Trait.method`).
+fn prog_sigs(prog: &crate::hir::Program) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for td in &prog.traits.defs {
+        for m in &td.methods {
+            out.push((m.func, format!("{}.{}", td.name, m.name)));
+        }
+    }
+    out
+}
+
+/// A function's call-only and result-only parameters as its members.
+fn param_members(notes: &HashMap<String, Vec<(String, String)>>, key: &str, id: &str, line: usize) -> Vec<Member> {
+    notes.get(key).map_or_else(Vec::new, |v| v.iter().map(|(n, t)| Member { name: n.clone(), id: format!("{id}.{n}"), sig: vec![piece(t, "", None)], doc: Doc::default(), line, at: None }).collect())
+}
+
 fn kw_pieces(public: bool, words: &[&str]) -> Vec<Piece> {
     let mut out = Vec::new();
     if public {
@@ -1550,6 +1616,29 @@ impl Set {
     fn bound_pieces(&self, src: &Source, b: &ast::BoundRef, out: &mut Vec<Piece>) {
         let link = self.trait_link(&b.name.name, b.name.span.lo).or_else(|| builtin_link(&b.name.name));
         out.push(piece(&crate::modules::shown_key(&b.name.name), "type", link));
+        // Rust's sugar for the `Fn` traits (milestone J): `FnMut(i64) -> B`.
+        if b.paren.is_some() {
+            out.push(piece("(", "", None));
+            let elems: Vec<&ast::TypeExpr> = match b.args.first().map(|a| &a.kind) {
+                Some(ast::TypeExprKind::Tuple(ts)) => ts.iter().collect(),
+                Some(ast::TypeExprKind::Unit) | None => Vec::new(),
+                Some(_) => b.args.iter().collect(),
+            };
+            for (i, t) in elems.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(piece(", ", "", None));
+                }
+                self.ty_pieces(src, t, None, out);
+            }
+            out.push(piece(")", "", None));
+            if let Some((_, r)) = b.bindings.first()
+                && !matches!(r.kind, ast::TypeExprKind::Unit)
+            {
+                out.push(piece(" -> ", "", None));
+                self.ty_pieces(src, r, None, out);
+            }
+            return;
+        }
         if b.args.is_empty() && b.bindings.is_empty() {
             return;
         }

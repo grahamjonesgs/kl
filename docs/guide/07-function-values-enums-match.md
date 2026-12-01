@@ -40,8 +40,8 @@ Function values go anywhere a value does: variables, struct fields, arrays,
 `table[i](x)`, `choose(n)(x)` and `(*pf)(x)`. `==` and `!=` ask whether two
 function values are the same function.
 
-**No closures.** A function value is just a function; it captures nothing.
-Context goes in explicitly, usually as a pointer parameter:
+A function value is just a function; it captures nothing. Context goes in
+explicitly, usually as a pointer parameter (or in a closure, below):
 
 ```kl
 struct Counter { n: i64 }
@@ -73,6 +73,135 @@ Built-ins (`print`, `free`, ...) aren't values. A function value can be
 `null`, which is the zero value, so a struct from `alloc` has null function
 fields. Calling a null function value panics with `call of a null function
 value`.
+
+## Closures
+
+A closure is a function written where it is used, which may use the
+variables around it. It is written as Rust writes it: the parameters
+between bars, then the body.
+
+```kl
+fn apply<F: Fn(i64) -> i64>(f: F, v: i64) -> i64 {
+    f(v)
+}
+
+fn main() {
+    let k = 10;
+    let add_k = |x: i64| x + k;             // uses `k`, from around it
+    print(add_k(1), " ", apply(add_k, 2), " ", apply(|x| x * 3, 4), "\n");
+
+    let mul = |x: i64, y: i64| x * y;       // parameter types written
+    let pick = |x: i64| -> i64 {            // a return type needs a block
+        if x > 0 { x } else { 0 }
+    };
+    let hi = || print("hi\n");              // no parameters
+    hi();
+    print(mul(3, 4), " ", pick(-5), "\n");
+}
+```
+```text output
+11 12 12
+hi
+12 0
+```
+
+A closure's parameter types come from where it is used: the bound of the
+function it is given to (`F: Fn(i64) -> i64` says `x` is an `i64`), or a
+function type expected. Otherwise they are written (`|x: i64|`). Its result
+comes from the bound, or from its body (with `return` and `?`, which
+leave the closure, not the function around it).
+
+### What a closure captures
+
+A closure uses the variables around it as Rust's does, and the rule is
+chosen so that you never see a copy where Rust would see the variable
+itself:
+
+- a `let` (or a parameter) of a small `Copy` type, a number say, is
+  **copied** into the closure: it can't change, so a copy is the same;
+- a `var` is **viewed**: the closure reads its current value, and a write
+  in the closure (`n += x`) changes the variable itself;
+- an owner (a `String`, a `[dyn]` array) the body only reads is viewed;
+  one the body uses by value (`let t = s;`) is **moved** into it.
+
+```kl
+fn main() {
+    var total = 0;
+    let add = |x: i64| total += x;          // views `total`, writably
+    add(3);
+    add(4);
+    print(total, "\n");
+
+    let name = format("door");
+    let size = || name.len;                 // views `name`
+    print(size(), " ", name, "\n");
+
+    let give = move || name;                // `move`: moves `name` in
+    print(give(), "\n");
+}
+```
+```text output
+7
+4 door
+door
+```
+
+`move` copies or moves everything the closure uses, as Rust's does:
+`var count = 0; var tick = move || { count += 1; count };` counts in the
+closure's own copy, and `count` stays 0.
+
+While a closure that views a variable may still be called, the variable is
+borrowed, as by `&n` (chapter 6): `var f = |x: i64| n += x; print(n);
+f(1);` is refused, and `f(1); print(n);` is fine.
+
+### `Fn`, `FnMut` and `FnOnce`
+
+Every closure has a type of its own, which can't be written. A function
+names what it needs of one with a bound: `Fn` (called through a read-only
+view: it changes nothing it captures), `FnMut` (it changes what it
+captures; calling it needs a `var`) or `FnOnce` (it may give away what it
+owns, so it is called once). The arguments are written in parentheses and
+the result after `->`: `F: FnMut(i64)`, `G: Fn(str, i64) -> bool`. Function
+values have all three.
+
+```kl
+fn twice<F: FnMut()>(f: F) {
+    var f = f;                              // calling it changes it
+    f();
+    f();
+}
+
+fn main() {
+    var n = 0;
+    twice(|| n += 5);
+    print(n, "\n");
+}
+```
+```text output
+10
+```
+
+A closure that captures nothing is a plain function: it fits a `fn` type,
+so `let ops: [2]fn(i64) -> i64 = [|x| x + 1, |x| x * 2];` is a table of
+functions.
+
+A closure is returned from a function only as a `fn` (capturing nothing:
+`fn adder() -> fn(i64) -> i64 { |x| x + 1 }`), since its own type can't be
+written; a closure may return a closure (`let adder = |k: i64| move |x:
+i64| x + k;`). `break` and `continue` can't leave a loop outside a closure,
+and a closure can't return a view, compare or print, or be named in a
+type.
+
+### View closures
+
+A closure that views something (a `var`, an owner it reads, a `str` or
+slice parameter, `self`) holds a view, so it is a **view closure**:
+second-class, like a tuple holding a view (chapter 6). It lives in locals,
+parameters and temporaries, and can be given to a function that only calls
+it: klc works out, for each `Fn`-bounded parameter, whether the function
+only calls it (hover shows it), and refuses a view closure where the
+function keeps it (in a struct, a `[dyn]` array, its result). A closure
+that only copies and moves is an ordinary value and goes anywhere.
 
 ## C-like enums
 

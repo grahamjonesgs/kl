@@ -241,11 +241,12 @@ KEYWORDS = {
            "return", "struct", "enum", "match", "defer", "as", "const", "use", "device", "reg", "at",
            "interrupt", "shared", "critical", "every", "wait", "until", "change", "from",
            "within", "ack", "box", "unsafe", "raw", "pub", "extern", "export", "impl", "self",
-           "Self", "test", "where", "type"],
+           "Self", "test", "where", "type", "move"],
     "const": ["true", "false", "null", "Some", "None", "Ok", "Err"],
     "type": ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "dyn",
              "Option", "Result", "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug",
-             "Display", "Drop", "Formatter", "From", "Into", "TryFrom", "TryInto", "Iterator"],
+             "Display", "Drop", "Formatter", "From", "Into", "TryFrom", "TryInto", "Iterator",
+             "Fn", "FnMut", "FnOnce"],
     "builtin": ["print", "eprint", "alloc", "free", "drop", "forget", "append", "panic", "take", "swap", "clone",
                 "format", "assert", "assert_eq", "assert_ne"],
     "attr": ["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit",
@@ -381,6 +382,8 @@ blockquote { margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--acc
         if (t === "trait") kind = /^\s+[A-Za-z_]/.test(src.slice(re.lastIndex)) ? "kw" : "";
         // milestone I: where after a signature, type at the start of an associated type
         else if (t === "where") kind = /^[ \t]*(\n|$)|^\s+(?!(as|in)\b)[A-Za-z_]\w*\s*[:<.]|^\s+<\s*[A-Za-z_][^>]*\sas\s|^\s+\[\d*\]|^\s+\*((const|raw)\s+)?[A-Za-z_]/.test(src.slice(re.lastIndex)) ? "kw" : "";
+        // milestone J: move before a closure's bars
+        else if (t === "move") kind = /^\s*\|/.test(src.slice(re.lastIndex)) ? "kw" : "";
         else if (t === "type") kind = /^\s+[A-Za-z_]\w*\s*[:;=]/.test(src.slice(re.lastIndex)) ? "kw" : "";
         else if (t === "derive") kind = /#\[\s*$/.test(src.slice(Math.max(0, m.index - 4), m.index)) ? "kw" : "";
         if (kind === "kw") cls = "kw"; else if (kind === "type" || /^[ui]\d+$/.test(t)) cls = "type";

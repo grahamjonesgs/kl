@@ -1277,6 +1277,64 @@ error: cannot free `text` while a read-only view of `text[..]` is in use
 A `str` a tuple holds is never static, even a literal's: it can't be stored
 in a struct's field or a global. And `&t.0` of a tuple holding views is an
 error, as `&` of a view is.
+## Closures
+
+A closure (chapter 7) is a struct klc makes of what it captures, and the
+rules above apply to it as to that struct. A `let` of a small `Copy`
+type is copied into it; a `var`, and an owner the body only reads, is
+viewed (`&total`, writably if the body writes it); an owner the body uses
+by value, or everything under `move`, moves in. So a closure that views a
+variable borrows it, from the closure expression to its last call:
+
+```kl fail
+fn main() {
+    var n = 0;
+    var add = |x: i64| n += x;
+    print(n, "\n");
+    add(1);
+}
+```
+```text error
+error: cannot use `n` while a writable view of `n` is in use
+```
+
+A closure that holds a view is a view itself, as a tuple holding one is:
+a *view closure*, living in locals, parameters and temporaries, `Copy`
+(its copies share its loans), never stored, and given only to a function
+that only calls it. One that holds only copies and moved owners is an
+ordinary value: it is an owner when it owns, dropped at its scope's end
+with what it owns (in the order the body first used them), or by an
+`FnOnce` call; it moves into a function that takes it.
+
+```kl flags="--leak-check"
+fn run_once<F: FnOnce() -> i64>(f: F) -> i64 {
+    f()
+}
+
+fn main() {
+    let name = format("door");
+    let size = move || name.len;            // owns `name`
+    print(run_once(size), "\n");             // moves it in; dropped there
+    var count = 0;
+    let bump = |by: i64| count += by;      // views `count`: a view closure
+    bump(2);
+    bump(3);
+    print(count, "\n");
+}
+```
+```text output
+4
+5
+```
+```text stderr
+leak check: 0 allocations outstanding
+```
+
+A closure can't hold a view and own something at once (as a tuple
+can't), nor view a `var` that is itself a view (`var cur: *Node`: make it
+a `let`, which it copies); and it never changes a view it copied, only
+writes through it (`*p = 1`, not `p = q`).
+
 ## Linked structures: indexes, then `unsafe`
 
 A list or tree whose nodes own their children is a `box` per child, as

@@ -1,0 +1,58 @@
+// What a view closure may capture beside each other (milestone J, the
+// second verification): two fields of one struct (a whole-variable
+// capture of each: disjoint), a field read then the whole struct lent
+// (one capture), and two read-only copies of one view (nothing writes).
+// The Rust twins print the same.
+
+struct S {
+    a: [dyn]i64,
+    b: [dyn]i64,
+}
+
+struct T {
+    a: [dyn]i64,
+    b: i64,
+}
+
+fn each0<F: FnMut()>(f: F) {
+    var f = f;
+    f();
+}
+
+fn grow(s: *T) {
+    append(&s.a, 1, 2, 3);
+}
+
+fn reads(p: *const [dyn]i64) {
+    let r = p;
+    each0(|| print(p[0], " ", r.len, "\n"));
+}
+
+fn main() {
+    var s = S { a: [], b: [] };
+    append(&s.a, 42);
+    let a = &s.a;
+    let b = &s.b;
+    let c = || {
+        let e = &a[0];
+        append(b, 1, 2, 3);
+        print(*e, " ", b.len, "\n");
+    };
+    c();
+    var t = T { a: [], b: 0 };
+    append(&t.a, 42);
+    let d = || {
+        let n = t.a.len;
+        grow(&t);
+        print(n, " ", t.a.len, "\n");
+    };
+    d();
+    reads(&t.a);
+    free(s.a);
+    free(s.b);
+    free(t.a);
+}
+
+// out: 42 3
+// out: 1 4
+// out: 42 4

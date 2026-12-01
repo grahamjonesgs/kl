@@ -434,8 +434,8 @@ let Some(v) = (wait change Board.switches within 500 ms) else {
 
 - They stay built in: an enum of your own like them is a generic enum
   (chapter 10), but its variants are written with its name.
-- No `map`, `and_then` or `ok_or`: they take functions, which need closures.
-  `match` and `if let` do it.
+- No `map`, `and_then` or `ok_or` yet: they take closures (chapter 7), and
+  come to the library with them next. `match` and `if let` do it.
 - They can't cross to C (chapter 16): pass a value and a flag, or an error
   code.
 - A top-level variable may start as `None` (or another variant without a

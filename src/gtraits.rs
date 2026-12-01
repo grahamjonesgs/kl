@@ -159,6 +159,10 @@ fn builtin_assoc(ty: &Type, inst: &TraitInst, a: usize, d: &Defs) -> Option<Type
         if l.iterator == Some(t) {
             return crate::types::range_of(ty, d).map(|(_, i)| Type::Int(i));
         }
+        // A closure's or function value's `Output` (milestone J).
+        if l.fn_kind(t).is_some() {
+            return fn_output(ty, inst.args.first()?, d, 0);
+        }
     }
     if l.try_into == Some(t) && a == 0 {
         let target = inst.args.first()?;
@@ -286,7 +290,54 @@ pub fn builtin_holds(ty: &Type, inst: &TraitInst, d: &Defs) -> bool {
     if l.sum == Some(t) || l.product == Some(t) {
         return (ty.is_int() || *ty == Type::F64) && rhs.is_none_or(|a| a == ty);
     }
+    // Milestone J (plan §30.4.3): closures by their kind and signature,
+    // function values (without a view or `!` result) all three, and
+    // views of what has them by Rust's `&mut F`/`&F` rules.
+    if let Some(k) = l.fn_kind(t) {
+        return fn_holds(ty, k, rhs, d);
+    }
     false
+}
+
+/// Does `ty` have the `Fn` trait of kind `k` with `Args` = `args`
+/// (milestone J, plan §30.4.3's table)?
+pub fn fn_holds(ty: &Type, k: crate::types::FnKind, args: Option<&Type>, d: &Defs) -> bool {
+    use crate::types::{FnKind, View};
+    let Some(args) = args.and_then(|a| crate::types::fn_args(a, d)) else { return false };
+    if let Some((kind, ps, _)) = crate::types::closure_sig(ty, d) {
+        return kind >= k && ps == args;
+    }
+    match ty {
+        Type::Fn(ps, r) => *ps == args && **r != Type::Never && !crate::types::view_like(r, d),
+        // `*G`: `FnMut` and `FnOnce` where `G: FnMut`; `*const G`: all
+        // three where `G: Fn`.
+        Type::Ptr(g, View::Mut) if k != FnKind::Fn => fn_holds_any(g, FnKind::Mut, &crate::types::fn_args_type(&args, d), d),
+        Type::Ptr(g, View::Const) => fn_holds_any(g, FnKind::Fn, &crate::types::fn_args_type(&args, d), d),
+        _ => false,
+    }
+}
+
+/// `fn_holds`, or for a type parameter its bounds.
+fn fn_holds_any(g: &Type, k: crate::types::FnKind, args: &Type, d: &Defs) -> bool {
+    let Some(t) = d.traits.lang.fn_trait(k) else { return false };
+    satisfies_inst(g, &TraitInst { trait_: t, args: vec![args.clone()], bindings: Vec::new() }, d, false).is_ok()
+}
+
+/// The result type of a call of `ty` with `args` (its `FnOnce.Output`,
+/// milestone J): a closure's, a function type's, or through a view its
+/// target's.
+fn fn_output(ty: &Type, args: &Type, d: &Defs, depth: usize) -> Option<Type> {
+    if let Some((_, _, r)) = crate::types::closure_sig(ty, d) {
+        return Some(r);
+    }
+    match ty {
+        Type::Fn(_, r) => Some((**r).clone()),
+        Type::Ptr(g, _) => {
+            let once = d.traits.lang.fn_once?;
+            project_depth(g, &TraitInst { trait_: once, args: vec![args.clone()], bindings: Vec::new() }, 0, d, depth + 1)
+        }
+        _ => None,
+    }
 }
 
 /// The built-in implementation of the binary operator trait `k` (in

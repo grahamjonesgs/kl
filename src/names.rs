@@ -270,6 +270,16 @@ pub struct Globals {
     /// The type arguments generic code gives (calls, and types written in
     /// signatures and bodies), for the expansive-cycle test (check.rs).
     pub expansion_edges: RefCell<Vec<Edge>>,
+    /// The closures' body functions made while checking (milestone J, plan
+    /// §30.5.8), by provisional id (`check::closures::CLOSURE_BASE` + k).
+    pub closure_funcs: RefCell<Vec<crate::hir::Func>>,
+    /// The closure structs a first pass over a closure's body made and
+    /// threw away (milestone J, check/closures.rs `closure_ret_probe`).
+    pub closure_dead: RefCell<Vec<crate::types::StructId>>,
+    /// The calls that gave a view closure to an `Fn`-bounded parameter, or
+    /// `()` to a result parameter, accepted pending the verdicts (milestone
+    /// J, check/callonly.rs).
+    pub obligations: RefCell<Vec<crate::check::Obligation>>,
     /// The projection parameters of each root parameter (milestone I: a
     /// call's bounds check visits only its own, the fifth verification's
     /// MINOR 3), indexed as `params` grows.
@@ -317,6 +327,15 @@ impl Globals {
             Some((base, text)) => text.get(..pos - base).unwrap_or(""),
             None => "",
         }
+    }
+
+    /// The indentation of the line `pos` is on, when only white space is
+    /// before `pos` on it (milestone J: a quick fix inserting a statement
+    /// before the one at `pos`).
+    pub fn line_indent_before(&self, pos: u32) -> Option<String> {
+        let before = self.text_before(pos);
+        let line = before.rsplit('\n').next().unwrap_or("");
+        line.chars().all(|c| c == ' ' || c == '\t').then(|| line.to_string())
     }
 
     /// The keyword `word` just before position `pos` (white space between),
@@ -1294,6 +1313,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         params: Vec::new(),
         impl_params: HashMap::new(),
         expansion_edges: RefCell::new(Vec::new()),
+        closure_funcs: RefCell::new(Vec::new()),
+        closure_dead: RefCell::new(Vec::new()),
+        obligations: RefCell::new(Vec::new()),
         proj_roots: RefCell::new((0, HashMap::new())),
         bound_args: RefCell::new((0, 0, std::collections::HashSet::new())),
         traits: crate::types::Traits::default(),

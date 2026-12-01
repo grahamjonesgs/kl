@@ -1,0 +1,12 @@
+// The closure syntax's refusals (milestone J, plan §30.3), each with its
+// fix where it is mechanical.
+
+fn main() {
+    // A return type needs a block (Rust's error too).
+    let f = |x: i64| -> i64 x + 1;
+    // A missing `|`.
+    let g = |x, y x;
+}
+
+// error: closures_syntax.kl:6:29: error: a closure with a return type needs a block: `-> i64 { ... }`
+// error: closures_syntax.kl:8:19: error: expected `,` or `|` after the closure's parameter, found identifier `x`

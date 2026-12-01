@@ -198,6 +198,14 @@ impl FnChecker<'_> {
         }
         let Some(w) = m else { return };
         let shown = self.shown(&w[0], t);
+        // A closure's parameter (milestone J, the tools review's NIT 4).
+        if self.closure_param {
+            self.diags.push(
+                Diag::error(span, format!("a closure's parameter must match every value, and this pattern doesn't (`{shown}` isn't matched)"))
+                    .help("take the value whole and `match` it in the body: `|o| match o { ... }`"),
+            );
+            return;
+        }
         self.diags.push(
             Diag::error(span, format!("this pattern doesn't match every value (`{shown}` isn't matched), so a `let` without `else` can't use it"))
                 .help("add `else { ... }` to say what happens then (a let-else), or use `match` or `if let`"),

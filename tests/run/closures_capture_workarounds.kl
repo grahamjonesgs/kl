@@ -1,0 +1,117 @@
+// The workarounds fail/closures_capture_cost's helps give (milestone J,
+// the third verification's MINOR 1, JD57): take the view inside the
+// closure from the one capture (read-only if the closure must be `Fn`),
+// or make the copied closure inside it. Each prints what the Rust twin of
+// the refused program prints.
+
+fn each0<F: FnMut()>(f: F) {
+    var f = f;
+    f();
+}
+
+fn call0<F: Fn()>(f: F) {
+    f();
+}
+
+struct S {
+    a: [dyn]i64,
+    b: [dyn]i64,
+}
+
+impl S {
+    fn j1(var self) {
+        each0(|| append(&self.b, self.a[0]));
+    }
+
+    fn j2(var self) {
+        each0(|| {
+            for x in self.a[..] {
+                append(&self.b, x);
+            }
+        });
+    }
+
+    fn j3(var self) {
+        call0(|| print(self.a.len, " ", self.b.len, "\n"));
+    }
+
+    fn j4(var self) {
+        call0(|| {
+            let n: []const i64 = self.a[..];
+            print(n[0], " ", self.a.len, "\n")
+        });
+    }
+}
+
+fn j5(p: *[dyn]i64) {
+    call0(|| {
+        let first: *const i64 = &p[0];
+        print(*first, " ", p.len, "\n")
+    });
+    append(p, 1);
+}
+
+struct Grid {
+    cells: [dyn]i64,
+    w: i64,
+}
+
+impl Grid {
+    fn j7(var self) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        each0(|| {
+            let cells = self.cells[..];
+            var r = 0;
+            while r * self.w < cells.len {
+                var s = 0;
+                for c in 0..self.w {
+                    s += cells[r * self.w + c];
+                }
+                append(&out, s);
+                r += 1;
+            }
+        });
+        out
+    }
+}
+
+fn j9(p: *[dyn]i64) {
+    each0(|| {
+        let size = || p.len;
+        print(p[0], " ", size(), "\n")
+    });
+}
+
+fn main() {
+    var s = S { a: [], b: [] };
+    append(&s.a, 42);
+    s.j1();
+    print(s.b, "\n");
+    s.j2();
+    print(s.b, "\n");
+    s.j3();
+    s.j4();
+    var v: [dyn]i64 = [];
+    append(&v, 42);
+    j5(&v);
+    print(v, "\n");
+    j9(&v);
+    var g = Grid { cells: [], w: 2 };
+    append(&g.cells, 1, 2, 3, 4);
+    let o = g.j7();
+    print(o, "\n");
+    free(o);
+    free(g.cells);
+    free(v);
+    free(s.a);
+    free(s.b);
+}
+
+// out: [42]
+// out: [42, 42]
+// out: 1 2
+// out: 42 1
+// out: 42 1
+// out: [42, 1]
+// out: 42 2
+// out: [3, 7]

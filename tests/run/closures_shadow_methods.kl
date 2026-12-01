@@ -1,0 +1,67 @@
+// A program's own `map`, `filter` and `fold` (milestone J, plan §30.6.1,
+// the design review's b1.kl): its own methods, as on main.
+
+trait Mapper {
+    fn map(self: Self, k: i64) -> i64;
+}
+
+struct Counter {
+    n: i64,
+}
+
+impl Iterator for Counter {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.n >= 3 {
+            return None;
+        }
+        self.n += 1;
+        Some(self.n)
+    }
+}
+
+impl Mapper for Counter {
+    fn map(self: Self, k: i64) -> i64 { self.n * k }
+}
+
+fn g<T: Iterator + Mapper>(t: T) -> i64 { t.map(10) }
+
+trait MyIt: Iterator {
+    fn fold(self: Self, k: i64) -> i64;
+}
+
+impl MyIt for Counter {
+    fn fold(self: Self, k: i64) -> i64 { self.n + k }
+}
+
+fn h<T: MyIt>(t: T) -> i64 { t.fold(5) }
+
+trait OptExt {
+    fn map(self: Self, k: i64) -> i64;
+    fn filter(self: Self) -> bool;
+}
+
+impl<T> OptExt for Option<T> {
+    fn map(self: Self, k: i64) -> i64 {
+        match self {
+            Some(_) => k,
+            None => 0,
+        }
+    }
+    fn filter(self: Self) -> bool { true }
+}
+
+fn main() {
+    let c = Counter { n: 1 };
+    print(c.map(2), " ", g(Counter { n: 2 }), " ", h(Counter { n: 0 }), " ", Counter { n: 1 }.fold(1), "\n");
+    let o = Some(4);
+    print(o.map(3), " ", o.filter(), "\n");
+    for x in (0..3) {
+        print(x);
+    }
+    print("\n");
+}
+
+// out: 2 20 5 2
+// out: 3 true
+// out: 012

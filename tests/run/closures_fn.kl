@@ -1,0 +1,69 @@
+// Capture-free closures are function values (milestone J, plan §30.4.6):
+// tables, struct fields of `fn` type, top-level constants, `fn`
+// parameters, `==` of coerced values; and function values have the `Fn`
+// traits.
+
+let TRIPLE: fn(i64) -> i64 = |x| x * 3;
+
+struct Counter {
+    n: i64,
+}
+
+struct Button {
+    name: str,
+    on_press: fn(*Counter, i64),
+}
+
+fn run(f: fn(i64) -> i64, x: i64) -> i64 {
+    f(x)
+}
+
+fn apply<F: Fn(i64) -> i64>(f: F, x: i64) -> i64 {
+    f(x)
+}
+
+fn adder() -> fn(i64) -> i64 {
+    |x| x + 1
+}
+
+fn negate(x: i64) -> i64 {
+    -x
+}
+
+fn main() {
+    let ops: [3]fn(i64) -> i64 = [|x| x + 1, |x| x * 2, negate];
+    for i in 0..3 {
+        print(ops[i](5), " ");
+    }
+    print("\n");
+
+    var c = Counter { n: 0 };
+    let buttons = [Button { name: "plus", on_press: |c, by| c.n += by }, Button { name: "minus", on_press: |c, by| c.n -= by }];
+    (buttons[0].on_press)(&c, 5);
+    buttons[1].on_press(&c, 2);
+    print(buttons[0].name, " ", buttons[1].name, " ", c.n, "\n");
+
+    print(TRIPLE(4), " ", run(|x| x - 1, 10), " ", run(TRIPLE, 2), " ", adder()(41), "\n");
+
+    // One closure expression coerced twice is one function.
+    var fs: [2]fn(i64) -> i64 = [negate, negate];
+    for i in 0..2 {
+        fs[i] = |x| x * 10;
+    }
+    print(fs[0] == fs[1], " ", fs[0] == negate, " ", fs[0](3), "\n");
+
+    // Function values through a bound.
+    print(apply(negate, 3), " ", apply(TRIPLE, 3), " ", apply(adder(), 3), "\n");
+
+    // A closure that captures nothing, kept as a closure.
+    let sq = |x: i64| x * x;
+    let f: fn(i64) -> i64 = |x| x * x;
+    print(sq(9), " ", f(9), "\n");
+}
+
+// out: 6 10 -5 
+// out: plus minus 3
+// out: 12 9 6 42
+// out: true false 30
+// out: -3 9 4
+// out: 81 81

@@ -177,6 +177,13 @@
           }
         },
         {
+          "comment": "move before a closure's | or || (milestone J): a word only there; a variable named move before | (`let move = 3; move | x`) is coloured so too, which no pattern can tell apart",
+          "match": "(?<![.\\w])(move)\\b(?=\\s*\\|)",
+          "captures": {
+            "1": { "name": "keyword.other.move.kl" }
+          }
+        },
+        {
           "comment": "where before a predicate (`where T: Copy`, after a signature or an impl header, or on a line of its own) or at a line's end (milestone I): a word only there, not a variable's `where += 1`, `where[0]`, `where.x`, `for where in`",
           "match": "(?<![.\\w])(where)\\b(?=\\s*$|\\s+(?!(?:as|in)\\b)[A-Za-z_]\\w*\\s*[:<.]|\\s+<\\s*[A-Za-z_][^>]*\\sas\\s|\\s+\\[\\d*\\]|\\s+\\*(?:(?:const|raw)\\s+)?[A-Za-z_])",
           "captures": {
@@ -368,6 +375,11 @@
           "comment": "the conversion traits and Iterator of the prelude (milestone I), as types",
           "name": "support.type.kl",
           "match": "\\b(?:From|Into|TryFrom|TryInto|Iterator)\\b"
+        },
+        {
+          "comment": "the Fn traits of the prelude (milestone J), as types",
+          "name": "support.type.kl",
+          "match": "\\b(?:Fn|FnMut|FnOnce)\\b"
         }
       ]
     },

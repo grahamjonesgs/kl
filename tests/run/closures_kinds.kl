@@ -1,0 +1,70 @@
+// The `Fn` traits (milestone J, plan §30.4.2–§30.4.4): `Fn`, `FnMut` and
+// `FnOnce` closures called directly and through each bound; function
+// values through each; a `Copy` closure copied; `clone`.
+
+fn call_fn<F: Fn(i64) -> i64>(f: F, x: i64) -> i64 {
+    f(x) + f(x)
+}
+
+fn call_mut<F: FnMut(i64) -> i64>(f: F, x: i64) -> i64 {
+    var f = f;
+    f(x) + f(x)
+}
+
+fn call_once<F: FnOnce(i64) -> i64>(f: F, x: i64) -> i64 {
+    f(x)
+}
+
+fn double(x: i64) -> i64 {
+    x * 2
+}
+
+fn main() {
+    // `Fn`: changes nothing it captures.
+    let k = 3;
+    let add = move |x: i64| x + k;
+    print(add(1), " ", call_fn(add, 1), " ", call_mut(add, 1), " ", call_once(add, 1), "\n");
+
+    // `FnMut`: changes its own copy (`move`), so it is called from a `var`.
+    var n = 0;
+    var count = move |x: i64| {
+        n += x;
+        n
+    };
+    print(count(1), " ", count(2), " ", call_mut(count, 10), " ", call_once(count, 100), " ", n, "\n");
+
+    // `FnOnce`: gives away what it owns.
+    let s = format("abc");
+    let give = move |x: i64| {
+        let t = s;
+        t.len + x
+    };
+    print(call_once(give, 1), "\n");
+    let s2 = format("xyz");
+    let give2 = || s2;
+    print(give2(), "\n");
+
+    // Function values have all three.
+    let f: fn(i64) -> i64 = double;
+    print(f(4), " ", call_fn(f, 4), " ", call_mut(double, 4), " ", call_once(double, 4), "\n");
+
+    // A `Copy` closure is copied; `clone` copies too.
+    let a = add;
+    let b = clone(add);
+    print(a(10), " ", b(20), " ", add(30), "\n");
+    var c = count;
+    print(c(1), " ", count(1), "\n");
+
+    // A closure that captures nothing.
+    let unit = || 7;
+    print(unit(), " ", call_once(|x| x - 1, unit()), "\n");
+}
+
+// out: 4 8 8 4
+// out: 1 3 36 103 0
+// out: 4
+// out: xyz
+// out: 8 16 16 8
+// out: 13 23 33
+// out: 4 4
+// out: 7 6

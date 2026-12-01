@@ -1,0 +1,35 @@
+// Closures in an `every` handler (milestone J, plan §30.7, §30.8): made
+// and called there, given to a function that only calls them (a view
+// closure), coerced to a `fn`; a closure body reached from a handler is
+// under the handler rules, per instance.
+
+shared var ticks: u32 = 0;
+shared var sum: i64 = 0;
+
+fn each<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+fn apply<F: Fn(u32) -> u32>(f: F, x: u32) -> u32 {
+    f(x)
+}
+
+let STEP: fn(u32) -> u32 = |t| t + 1;
+
+every 1 ms {
+    var local: i64 = 0;
+    each(3, |i| local += i);
+    sum += local;
+    let k: u32 = 0;
+    ticks = apply(|t| STEP(t) + k, ticks);
+}
+
+fn main() {
+    while ticks < 20 {}
+    print(sum >= 60, " ", sum == ticks as i64 * 3 || sum + 3 == ticks as i64 * 3, "\n");
+}
+
+// out: true true

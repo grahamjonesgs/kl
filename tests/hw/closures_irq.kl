@@ -1,0 +1,48 @@
+// Closures in an interrupt handler, bare metal (milestone J, plan §30.7):
+// a view closure given to a function that only calls it, a value closure
+// kept in a generic struct, and a capture-free closure as a `fn`; no heap.
+use board;
+
+shared var ticks: u32 = 0;
+shared var total: i64 = 0;
+
+fn each<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+struct Scale<F> {
+    f: F,
+}
+
+impl<F: Fn(i64) -> i64> Scale<F> {
+    fn apply(self, x: i64) -> i64 {
+        (self.f)(x)
+    }
+}
+
+let DOUBLE: fn(i64) -> i64 = |x| x * 2;
+
+interrupt Timer.tick {
+    var s: i64 = 0;
+    each(4, |i| s += i);
+    let k = 3;
+    let sc = Scale { f: move |x: i64| x * k };
+    total += sc.apply(s) - DOUBLE(s);
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 30_000;
+    Timer.mask.timer = 1;
+    while ticks < 10 {
+        Board.leds = ticks as u16;
+    }
+    Timer.mask.timer = 0;
+    print("ticks: ", ticks >= 10, " each adds 6: ", total == ticks as i64 * 6, "\n");
+}
+
+// targets: baremetal
+// out: ticks: true each adds 6: true

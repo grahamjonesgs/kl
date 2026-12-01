@@ -74,6 +74,10 @@ pub struct Program {
     pub proj_stops: Vec<(crate::types::ParamId, String, String)>,
     /// Per function (its span), where the check first lost a type.
     pub lost_at: Vec<(Span, Span)>,
+    /// Which functions' type parameters are call-only or result-only
+    /// (milestone J, check/callonly.rs), for the tools.
+    #[allow(dead_code)] // the unit tests' (check/closures_tests.rs)
+    pub verdicts: crate::check::Verdicts,
     /// The spans of the calls `c[i]` makes, which the program doesn't
     /// write (the loans' messages, plan §29).
     pub index_calls: std::collections::HashSet<(u32, u32)>,
@@ -202,7 +206,20 @@ impl Program {
     /// i64>>`), any other as `names::shown` gives it, with klc's internal
     /// modules as users write them (`cmp.max`). Never an internal key
     /// (`impl#N::m`) or a symbol's form.
+    /// A closure's body (or an instance of one), as messages show the
+    /// closure: `{closure@main.kl:12:15}` (milestone J).
+    pub fn closure_shown(&self, f: FuncId) -> Option<String> {
+        let base = self.funcs.get(f)?.inst.as_ref().map_or(f, |(b, _)| *b);
+        if !self.funcs.get(base)?.name.contains("{closure#") {
+            return None;
+        }
+        self.structs.iter().find_map(|s| s.closure.as_ref().filter(|c| c.body == base).map(|c| c.shown.clone()))
+    }
+
     pub fn fn_shown(&self, f: FuncId) -> String {
+        if let Some(c) = self.closure_shown(f) {
+            return c;
+        }
         use crate::types::{type_name, Form};
         let d = self.defs();
         let (base, targs) = self.funcs[f].inst.clone().unwrap_or((f, Vec::new()));
@@ -240,6 +257,10 @@ impl Program {
     /// or a trait `impl`'s method (milestone W's review, core m-6), else
     /// its name as before W (`names::shown`).
     pub fn msg_name(&self, f: FuncId) -> String {
+        // A closure's body (milestone J): the closure, as messages show it.
+        if let Some(c) = self.closure_shown(f) {
+            return c;
+        }
         if self.is_trait_fn(f) { self.fn_shown(f) } else { crate::names::shown(&self.funcs[f].name) }
     }
 

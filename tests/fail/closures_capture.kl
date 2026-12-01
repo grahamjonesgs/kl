@@ -1,0 +1,65 @@
+// What a closure can't capture (milestone J, plan §30.5.2, §30.5.3): an
+// owner and a view at once (the tuple rule; each help by what the body
+// does), a `let` written (rustc E0594), and a view closure with a counter
+// of its own (JD26). A `let` over 16 bytes is viewed (JD34), so the
+// closure is a view closure.
+
+struct Holder<F> {
+    f: F,
+}
+
+fn keep<F: Fn(i64) -> i64>(f: F) -> Holder<F> {
+    Holder { f: f }
+}
+
+fn main() {
+    var n = 1;
+    // Views of both: fine.
+    let s = format("abc");
+    let reads = || n + s.len;
+    let s2 = format("def");
+    let owns = move || s2;
+    let reads_moving = || {
+        let t = s2;
+        n + t.len
+    };
+    let s3 = format("ghi");
+    let writes = || {
+        n += 1;
+        s3
+    };
+    let k = 3;
+    let p: *i64 = &n;
+    let s4 = format("jkl");
+    let moved = move || {
+        *p += 1;
+        s4
+    };
+    let set = || k = 4;
+    let set2 = move || k += 1;
+    var count = 0;
+    var both = move || {
+        count += 1;
+        *p += count;
+    };
+    // 17 bytes: viewed; 16: copied.
+    let big: (i64, i64, u8) = (1, 2, 3);
+    let small: (i64, i64) = (1, 2);
+    let h = keep(|x| x + small.0);
+    let g = keep(|x| x + big.0);
+}
+
+// error: closures_capture.kl:22:24: error: this closure would hold a view of `n` and own `s2`, and a closure, like a tuple, can't hold both
+// error: = help: write `move`: the closure then copies what it reads, and owns the rest
+// error: closures_capture.kl:27:18: error: this closure would hold a view of `n` and own `s3`, and a closure, like a tuple, can't hold both
+// error: = help: neither `move` nor a view of the owner works here: write a `match` or `if let` on the value with the closure's body in the arm
+// error: closures_capture.kl:34:17: error: this closure would hold a view of `p` and own `s4`
+// error: = help: take what it needs from `s4` first (`let k = s4.len;`), and capture that
+// error: closures_capture.kl:38:18: error: cannot assign to `k`, which is not declared with `var`
+// error: closures_capture.kl:39:24: error: cannot assign to `k`, which is not declared with `var`
+// error: closures_capture.kl:42:9: error: a closure that holds a view can't change state of its own (`count`)
+// error: = help: keep `count` in a `var` outside, which the closure then views (leave out `move`)
+// error: closures_capture.kl:49:13: error: `keep` keeps its `F`, so the closure given for it can't hold a view
+// error: closures_capture.kl:49:26: note: the closure holds a read-only view of `big`: it reads `big`
+// no-error: closures_capture.kl:18
+// no-error: closures_capture.kl:48:13

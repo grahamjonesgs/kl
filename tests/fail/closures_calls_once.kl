@@ -1,0 +1,24 @@
+// An `FnOnce` called twice is a use after a move (milestone J, plan
+// §30.4.4; rustc E0382), through a bound and directly; a variable moved
+// into a closure is moved from the closure expression on.
+
+fn eat<F: FnOnce() -> String>(f: F) -> String {
+    let a = f();
+    let b = f();
+    b
+}
+
+fn main() {
+    let s = format("x");
+    let give = move || s;
+    let a = give();
+    let b = give();
+    let t = format("y");
+    let m = || t;
+    print(t);
+}
+
+// error: closures_calls_once.kl:7:13: error: `f` is moved here after it was moved
+// error: closures_calls_once.kl:15:13: error: `give` is moved here after it was moved
+// error: closures_calls_once.kl:18:11: error: `t` is used here after it was moved
+// error: closures_calls_once.kl:17:16: note: `t` is moved here

@@ -161,6 +161,8 @@ impl R<'_> {
             let what = match it.kind {
                 Kind::Enum => "Variants",
                 Kind::Trait => "Methods and implementations",
+                // A function's closure parameters (milestone J).
+                Kind::Fn | Kind::Method => "Closure parameters",
                 _ => "Fields",
             };
             let _ = write!(out, "<p class=\"members-head\">{what}</p>\n<dl class=\"members\">\n");
@@ -421,6 +423,12 @@ impl R<'_> {
             [a] => a.clone(),
             [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
         };
+        // The `Fn` traits (milestone J): held by rule, never implemented.
+        if matches!(name, "Fn" | "FnMut" | "FnOnce") {
+            let how = "Closures and function values have it by rule; no `impl` of it can be written, and its method isn't called by name: `f(x)` calls.";
+            let _ = write!(out, "<div class=\"doc\">{}</div>\n", self.md(here, None, how, h));
+            return out;
+        }
         let mut how = format!("`impl {name} for T {{ ... }}` writes {}", list(&required));
         if !provided.is_empty() {
             how.push_str(&format!("; {} {} provided, and an `impl` may write {} too", list(&provided), if provided.len() == 1 { "is" } else { "are" }, if provided.len() == 1 { "it" } else { "them" }));
@@ -443,6 +451,9 @@ impl R<'_> {
 }
 
 fn builtin_kind(id: &str) -> &'static str {
+    if matches!(id, "bound.Fn" | "bound.FnMut" | "bound.FnOnce") {
+        return "trait";
+    }
     match id.split('.').next().unwrap_or("") {
         "fn" => "function",
         "method" => "method",

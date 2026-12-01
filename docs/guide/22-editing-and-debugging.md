@@ -177,6 +177,21 @@ one target and wrong for another.
   `for x in it.take(3).` completes and `it.take(` gets signature help. A
   `for` over an owned array by value (`for s in words` with Strings) has
   the quick fix `.into_iter()`.
+- **Closures** (chapter 7; extension 0.11.0): hover on a closure's `|`
+  shows its type and kind (`{closure@main.kl:23:15}: FnMut(i64)`), how it
+  captures each variable (`total` by a writable view, `limit` by copy) and
+  whether it is a view closure; on a local holding one the same; on a
+  generic function whether it only calls each closure parameter (`F` is
+  only called: it may be a closure that holds views). Signature help
+  inside a call of a closure shows its parameters, go to definition from a
+  closure local's use goes to the closure, and rename and references of a
+  captured variable cover its uses in closure bodies. Quick fixes: `move`
+  for a closure given to a function that keeps it and only reads the
+  variables it views (never for one that writes one: `move` would make it
+  write its own copy), a `let` copy of a small `var` it reads (`let
+  limit = limit;`), `var f = f;` as the function body's first statement
+  for a parameter called as `FnMut` (once for all its calls), `Fn(i64)`
+  for `Fn<(i64,)>`, and a block for `|x| -> i64 x`.
 - **Modules**: the server reads a module from its open editor if it has one
   (unsaved changes included), else from the disk. A problem in a module
   shows in the module's editor when it is open, else on the `use` line that
@@ -611,6 +626,17 @@ has its own symbol, so `Scale<geo.Pt,i64>.scale` and
 `Scale<geo.Pt,unit.Unit>.scale` don't clash. Operations klc makes itself, an
 `i64`'s `+` or a built-in conversion, are instructions in the caller and
 have no function to stop in.
+
+A closure's body is a function named after the function it is in,
+`main.{closure#0}` (numbered in source order; a nested one
+`main.{closure#1}.{closure#0}`, a generic function's
+`largest<i64>.{closure#0}`): `b main.{closure#0}` stops in it, and a
+closure given to a function that only calls it stops at each call, with
+the caller below it in `bt`. In the body, `frame variable` shows the
+captures by their names (`total`, `limit`), a viewed one through its
+view, so a write shows in the caller's frame too; the receiver `self` is
+the closure, which kl_lldb.py shows as `{closure@main.kl:18:15} total=&0
+limit=3` (a view as `&` and what it views).
 
 Kl's `main` is the debug information's `main`; the C `main` that calls it
 (klc's start-up) is there too, marked artificial, so a breakpoint on the

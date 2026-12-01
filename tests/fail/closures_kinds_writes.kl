@@ -1,0 +1,161 @@
+// A closure that writes through a captured view by giving it on (an
+// argument, `append`, `take`, `swap`) is `FnMut`, as a direct write
+// through it is (milestone J, invariant 6, the core review's M1 and the verification's
+// MINOR 1; rustc
+// E0596 for each, design: the twin `bump(p)` with `p: &mut i64`).
+
+fn apply<F: Fn()>(f: F) {
+    f();
+    f();
+}
+
+fn bump(p: *i64) {
+    *p += 1;
+}
+
+fn consume(o: Option<*i64>) {
+    if let Some(p) = o {
+        *p += 1;
+    }
+}
+
+fn consume2(t: (*i64, i64)) {
+    *t.0 += t.1;
+}
+
+/// A writable view given on any other way (the verification's MINOR 1):
+/// to a function value, in an `Option` or tuple literal, or through a
+/// local copy (rustc E0596 for the `fn` value; it refuses the others too,
+/// as moving the `&mut`).
+fn flows(p: *i64) {
+    let g: fn(*i64) = bump;
+    apply(|| g(p));
+    apply(|| consume(Some(p)));
+    apply(|| consume2((p, 1)));
+    apply(|| {
+        let q = p;
+        bump(q);
+    });
+    apply(|| {
+        let r = p;
+        *r += 1;
+    });
+}
+
+/// A writable view taken out of a captured tuple and written through
+/// (the second verification's MINOR 2; rustc E0507: a move out of a
+/// capture in an `Fn` closure).
+fn tuples(p: *i64) {
+    let t = (p, 1);
+    apply(|| {
+        let q = t.0;
+        *q += 1;
+    });
+    apply(|| {
+        match t {
+            (q, _) => {
+                *q += 1;
+            }
+        }
+    });
+    apply(|| {
+        let (q, _) = t;
+        *q += 1;
+    });
+}
+
+/// A captured `FnMut` closure called, given on or copied inside an `Fn`
+/// closure keeps it `FnMut`, and so does a type parameter bounded by
+/// `FnMut` (the third verification's MINOR 2, the strict side).
+fn calls(p: *[dyn]i64) {
+    let c = || append(p, 1);
+    apply(|| c());
+    apply(|| {
+        let d = c;
+        d();
+    });
+}
+
+fn by_bound<F: FnMut()>(f: F) {
+    var f = f;
+    apply(|| f());
+}
+
+/// A copy of a type parameter bounded `FnMut() + Copy`, called inside an
+/// `Fn`-bound closure: a write, since a view closure that writes may stand
+/// for it and its copies share its views (JD42; the fourth verification's
+/// MINOR 1: n6, rustc E0277 on its twin, as such a closure isn't `Copy`;
+/// n9, through a wrapper closure). Rust accepts the template alone (n6g:
+/// its `Copy` `FnMut` copies have their own state); Kl checks the template
+/// once, so refuses it.
+fn copies<F: FnMut() + Copy>(f: F) {
+    apply(|| {
+        var d = f;
+        d();
+    });
+}
+
+fn wraps<F: FnMut() + Copy>(f: F) {
+    var w = || {
+        var d = f;
+        d();
+    };
+    apply(|| w());
+}
+
+/// Not writes: a copy of `F: Fn() + Copy`, and of a plain `T: Copy` (no
+/// view closure can stand for it).
+fn copies_fn<F: Fn() + Copy>(f: F) {
+    apply(|| {
+        let d = f;
+        d();
+    });
+}
+
+fn copies_plain<T: Copy>(x: T) {
+    apply(|| {
+        let y = x;
+        let _ = y;
+    });
+}
+
+fn go(p: *i64, q: *i64, v: *[dyn]i64, s: *String) {
+    apply(|| bump(p));
+    apply(|| append(v, 7));
+    apply(|| {
+        let t = take(s);
+        free(t);
+    });
+    apply(|| swap(p, q));
+}
+
+fn main() {
+    var n = 0;
+    var m = 0;
+    var v: [dyn]i64 = [];
+    var s = format("x");
+    go(&n, &m, &v, &s);
+    flows(&n);
+    tuples(&n);
+}
+
+// error: closures_kinds_writes.kl:32:5: error: `{closure@closures_kinds_writes.kl:32:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:33:5: error: `{closure@closures_kinds_writes.kl:33:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:34:5: error: `{closure@closures_kinds_writes.kl:34:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:35:5: error: `{closure@closures_kinds_writes.kl:35:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:39:5: error: `{closure@closures_kinds_writes.kl:39:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:50:5: error: `{closure@closures_kinds_writes.kl:50:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:54:5: error: `{closure@closures_kinds_writes.kl:54:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:61:5: error: `{closure@closures_kinds_writes.kl:61:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:72:5: error: `{closure@closures_kinds_writes.kl:72:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:73:5: error: `{closure@closures_kinds_writes.kl:73:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:81:5: error: `{closure@closures_kinds_writes.kl:81:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:92:5: error: `{closure@closures_kinds_writes.kl:92:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:103:5: error: `{closure@closures_kinds_writes.kl:103:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:123:5: error: `{closure@closures_kinds_writes.kl:123:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:124:5: error: `{closure@closures_kinds_writes.kl:124:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:125:5: error: `{closure@closures_kinds_writes.kl:125:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:129:5: error: `{closure@closures_kinds_writes.kl:129:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:123:19: note: it is `FnMut` because it changes `p` here
+// no-error: closures_kinds_writes.kl:109:
+// no-error: closures_kinds_writes.kl:116:
