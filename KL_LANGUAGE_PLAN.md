@@ -17491,3 +17491,134 @@ limit on associated-type depth, not Rust's rule.
 marked "decided by Claude, for Graham to review" (ID1–ID49, IB1–IB53,
 IF1–IF26, IT1–IT18, IB-T1–IB-T12), the IF14/IF15 departure and invariant
 1's kinds (i)–(iv). OPEN_ITEMS §1f lists what is recorded as later work.
+
+## 29. The two-phase loan hole (LH)
+
+**What.** Found while fixing milestone I's core review (§28.19, MINOR 2;
+OPEN_ITEMS §2; approved as a small milestone by Graham on 2026-12-01, §1f):
+`add_to(&*get_mut(&vn, 0), peek(&vn))` compiled. A view argument is
+two-phase (§9): its loan is reserved, read-only, until the call, so later
+arguments may read the place (`append(&xs, xs.len)`, `p.move_by(p.len())`).
+The reborrow `&*get_mut(...)` was such an argument, and its reservation
+also covered the loan `get_mut` had already made: `peek` read `vn` while
+`get_mut`'s writable view of it was in use. rustc refuses the twin (E0502).
+Not a memory error today (a read, and klc emits no `noalias`), but against
+§9's own rule ("a view made from a view keeps its source in use") and in
+the way of `noalias`. I's Ia-f3 (82b315b, b96dcc0) had closed only the
+`index_mut` form. The same hole was open through a view variable (`let r =
+get_mut(&vn, 0); add_to(&*r, peek(&vn))`, `let r = &vn; add_vn(&*r,
+peek(&vn))`), a parameter's (`fn f(v: *VN) { add_to(&*get_mut(v, 0),
+peek(v)) }`), fields, elements, slices, a box lent (`get_vn(&vn).bx`),
+blocks and `if`s giving the view, nested calls, method calls returning
+views (`&*vn.at(0)`, `(*vn.at(0)).add(...)`) and generic instances.
+
+**The rule.** A reservation covers the new loan only. An argument's view
+made through a writable view that is already in use (a loan made before,
+not itself reserved: the view a call returned, a view variable's, one made
+from a parameter) keeps that view in use, writable, until the call: to any
+access not made through that view, the argument's loan is an active
+writable loan of its own path; to an access through the view (or a view
+made from it) it stays reserved. A borrow of a plain place keeps §9's
+two-phase rule unchanged. In loans.rs: `State.held`, the reserved loans
+made through an active writable loan (set at `Borrow`, cleared at
+`Activate` with the reservation, joined like it), and `acts_reserved`,
+used where conflicts ask whether a loan writes. borrow.rs's Ia-f3 special
+case (`index_mut_result`) is gone: `c[i] op= v` is the rule's case.
+
+The probes (each with a Rust twin, `&mut` for `*`; "two-phase" = rustc's
+autoref receivers, the only two-phase form Rust has):
+
+| Form | main | LH | rustc |
+|---|---|---|---|
+| `add_to(&*get_mut(&vn, 0), peek(&vn))`, `&(*get_mut(..)).v`, `.w[1]`, `&get_mut(..).v`, `&*(*get_vn(&vn)).bx`, `get_vn(&vn).bx` lent, `get_vn(&vn).xs[..]`, `&get_vn(&vn).a[0]`, `&*get_vn(&vn)`, nested `&*get_mut(&*get_vn(&vn), 0)`, `&*if c {..} else {..}`, `&*{ .. }` | accepted | refused | E0502 |
+| the same, later argument `peek_b(&vn)` (another field: a call's view is opaque, IF14) | accepted | refused | E0502 |
+| `get_mut(&*get_vn(&vn), peek(&vn))` (the hole one call down) | accepted | refused | E0502 |
+| `add_to(get_mut(&vn, 0), peek(&vn))`, `fill(get_sl(&vn)[1..], ..)` (a call's view passed as it is) | refused | refused | E0502 |
+| `get_mut(&vn, 0).add(peek(&vn))`, `vn.at(0).add(..)`, `vn.at(0).me().add(..)` (receivers) | refused | refused | E0502 |
+| `add_to(&*vn.at(0), peek(&vn))`, `(*vn.at(0)).add(peek(&vn))` | accepted | refused | E0502 |
+| read-only result: `show(&*get_ref(&vn, 0), peek(&vn))`, `show(&*vn.at_ref(0), vn.peekm())` | accepted | accepted | accepted |
+| read-only result, later argument writes: `show(&*get_ref(&vn, 0), poke(&vn))` | refused | refused | E0502 |
+| `let r = get_mut(&vn, 0); add_to(&*r, peek(&vn))`; `let r = &vn; add_vn(&*r, peek(&vn))`; `&r.n`; `r.bx` lent; `let q = &r.n; add_to(&*q, peek(&*r))` | accepted | refused | E0502 |
+| `let r = &vn; r.pokem(peek(&vn))`, `let r = get_mut(..); r.add(peek(&vn))` (a view variable as receiver: not a reborrow) | refused | refused | E0502 |
+| through the view itself: `r.pokem(r.peekm())`, `add_vn(&*r, peek(&*r))`, `r.add(r.get())`, `add_to(&r.n, r.n.v)` | accepted | accepted | accepted (autoref) |
+| `let r = &vn; add_to(&r.n, vn.xs.len)` (a field apart from the argument's) | accepted | accepted | E0502 |
+| `let r = get_mut(&vn, 0); add_to(&*r, poke(&vn))` | refused | refused | E0499 |
+| plain places: `add_vn(&vn, peek(&vn))`, `vn.pokem(vn.peekm())`, `&vn.n`, `vn.bx` lent, `vn.xs[..]`, `get_mut(&vn, peek(&vn))` | accepted | accepted | accepted (autoref) |
+| `add_to(&vn.a[0], peek(&vn))` (a built-in element) | accepted | accepted | E0502 (`Vec`'s `IndexMut`) |
+| user index: `vn[0].v += peek(&vn)` | accepted | accepted | accepted |
+| user index: `add_to(&vn[0], peek(&vn))`, `vn[0].add(..)`, `&vn[0].v` | refused | refused | E0502 |
+| parameter: `add_vn(&*v, peek(v))`, `add_to(&v.n, peek(v))` | accepted | accepted | accepted (autoref) |
+| parameter: `add_to(&*get_mut(v, 0), peek(v))`; `let q = &v.n; add_to(&*q, peek(v))` | accepted | refused | E0502 |
+| generic: `set_g(&*at_g(v, 0), v[1])` | accepted | refused | E0502 |
+| bound first: `let t = peek(&vn); add_to(&*get_mut(&vn, 0), t)` | accepted | accepted | accepted |
+
+**The message.** The error's first line is main's (`cannot use `vn` while a
+writable view of `vn` is in use`); for a read refused by the rule, the
+notes say where the argument's view is taken, "from the view `get_mut`
+returns, which is in use from its call" (or "from this writable view,
+which is in use until the call"), "and used here, by the call it is an
+argument of", why (an argument's view of a place is only reserved until
+its call; this one is made through a view in use), and the help "work out
+the later argument first: bind it to a local before the call (`let x =
+...;`) and pass the local". Through `c[i]`'s hidden `index_mut` call the
+plain message stays (it has no call to point at).
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **LH1. The rule is general, not only a call's result.** The brief named
+  places rooted at a call's result; the probes found the same hole through
+  a view variable (holding a call's view or `&vn`), a parameter's derived
+  view, blocks and `if`s. One rule, at the reservation (loans.rs), closes
+  them all and is §9's documented "a view made from a view keeps its
+  source in use"; rustc refuses every form it refuses.
+- **LH2. The held loan covers the argument's own path, not its source's
+  whole path.** So `let r = &vn; add_to(&r.n, vn.xs.len)` stays accepted
+  (rustc refuses it: `r` borrows all of `vn`), as main already accepts the
+  same without a call, `let q = &r.n; let t = vn.xs.len; add_to(q, t)`:
+  Kl's loans narrow to the view made, and the fix keeps that model rather
+  than reviving the source's whole loan for reservations only. Through a
+  call's view the loan is opaque (IF14/IF15) and covers the whole source,
+  as Rust's, so `add_to(&*get_mut(&vn, 0), peek_b(&vn))` is refused
+  although `peek_b` reads another field: sound, refused, as rustc does.
+- **LH3. Accesses through the same view keep the reservation**
+  (`add_vn(&*r, peek(&*r))`, `r.pokem(r.peekm())`, a parameter's
+  `add_vn(&*v, peek(v))`): rustc's two-phase autoref receivers allow them,
+  and Kl's explicit view arguments are two-phase by design (§9), where
+  rustc's explicit `&mut *r` is not.
+
+**Checks.** The governing rule against main c5f8039's klc
+(~/.cache/kl-gtraits-tmp/cmp/cmp.py, each target × plain, `-g`,
+`--checked`): the repository's 819 programs and the guide's 259 extracted
+programs (6534 builds): 0 newly refused, 0 IR differences; diagnostics
+differ for 1 refused program, fail/gtraits_view_of_call.kl:
+`swap(&vn.at(0).d, &vn.at(0).d)` keeps its `swap` error, and main's second
+error for the line, `cannot change `vn``, isn't told (7 errors, not 8). A generated corpus of 400 programs (3600
+builds: free functions, methods and receivers, fields, elements, slices,
+boxes, user indexes, a call's view as it is or reborrowed, view variables,
+in `main` and through a parameter, each with its Rust twin): 74 newly
+refused, each with an argument made through a view in use and a later
+argument reading the place another way, and each refused by rustc (E0502
+or E0503); 0 newly accepted; 0 IR differences in the rest; diagnostics
+differ only for 12 programs main refuses too (a second error on the line,
+or the hole's notes on an error main gave plainly). The 33 programs LH accepts and rustc refuses
+are Kl's two-phase explicit arguments of plain places, built-in elements,
+LH2's apart fields and LH3's same-view reads. tests/ir.sums unchanged.
+
+**Tests.** fail/loanhole_call_view.kl (15 refused forms, each with
+rustc's code), fail/loanhole_view_local.kl (6, through view variables),
+fail/gtraits_index_assign_loans.kl (the `index_mut` forms keep their
+message; the hand-written `&*get_mut` form added), fail/gtraits_view_of_call.kl (7 errors, not 8:
+the `swap` line above), run/loanhole_two_phase_ok.kl
+(the sound forms kept: plain places, read-only results, same-view reads,
+parameters, generic, the refused forms with the argument bound first),
+the language server's diagnostics (tests/lsp/mod.rs: the message, its
+range and the related "from the view `get` returns" location).
+
+**Status.** LH1 7dd4b58 (the rule, the message, tests), LH2 (docs: the guide's
+chapter 6, the reference's views paragraph and error table, this section,
+OPEN_ITEMS §2). `cargo test`: debug 155 unit tests and the suite's 6873
+passed, 0 failed; release the same (the suite's one failure on the first
+run, gtraits_view_of_call's error count, fixed and rerun);
+editors/vscode-test 79 + 13 + 53. New run program loanhole_two_phase_ok
+not recorded in tests/ir.sums (for the supervisor after the merge, as
+before); no recorded hash changed.

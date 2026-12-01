@@ -998,6 +998,15 @@ The details:
   callee write: two arguments can't view the same place if one of them
   is writable, and a view made from a parameter can't be in use across a
   call that is given the parameter.
+- A view argument taken of a place (`&xs`, `&p.a`, `&xs[0]`, `xs[..]`,
+  a box lent) is only reserved until its call (*two-phase*): later
+  arguments may read the place, as in `append(&xs, xs.len)`. One made
+  through a view that is already there, a view a call returned
+  (`&*at(&v, 0)`, `&get(&v).field`) or a view in a variable (`&*r`,
+  `&r.field`), keeps that view in use, writable, until the call: a later
+  argument may read the place only through that same view (`r.set(r.get())`
+  is fine, `r.set(peek(&v))` with `r` viewing `v` is not). Work the later
+  argument out first, into a local.
 - What `xs[i]`, `a == b` and a `match` work on is held while their other
   parts run: `xs[grow(&xs)]` and `xs == grow(&xs)` are errors, and a
   `match` with a guard holds what it matches until an arm is chosen, so
@@ -1098,6 +1107,34 @@ fn main() {
 ```text output
 9
 ```
+
+The argument is borrowed from the call on, also when the result goes
+straight into another call: a writable result is in use from its call, so a
+later argument of that other call can't read what it views, even though an
+argument's own view of a place waits for its call (two-phase, above):
+
+```kl fail
+fn at(xs: []i64, i: i64) -> *i64 {
+    &xs[i]
+}
+
+fn add(p: *i64, k: i64) {
+    *p += k;
+}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2);
+    add(&*at(xs[..], 0), xs[1]);
+}
+```
+```text error
+error: cannot use `xs[..]` while a writable view of `xs[..]` is in use
+note: from the view `at` returns, which is in use from its call
+help: work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local
+```
+
+Work the later argument out first: `let k = xs[1]; add(&*at(xs[..], 0), k);`.
 
 With two view parameters, the caller couldn't tell which argument the
 result views, so the compiler can't check the call:

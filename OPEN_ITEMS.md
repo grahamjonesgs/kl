@@ -674,7 +674,8 @@ change it before the build starts):
   libraries loaded with every program (+0.75 s on the board, 1.4%); the
   verification loops stopped after I-a's fifth and I-b's third rounds.
   Recorded as later work, not started: closing main's two-phase loan hole
-  (§2) as a small milestone of its own, before klc ever emits `noalias`;
+  (§2) as a small milestone of its own, before klc ever emits `noalias`
+  (**built** 2026-12-01 as LH, plan §29, branch `loanhole`);
   loading lib/iter.kl only when a program iterates; a way to raise the
   budget's limits; borrowing iterators and `IntoIterator` (with views in
   structs), blanket `impl`s and `DoubleEndedIterator` (with `dyn Trait`
@@ -720,7 +721,15 @@ change it before the build starts):
   it). Not a memory error today (klc emits no `noalias`). Fixing it
   refuses programs main accepts: **approved** by Graham (2026-12-01, §1f)
   as a small milestone of its own, before klc emits `noalias`; I's `c[i] op= v`
-  through `index_mut` is already refused (Ia-f3).
+  through `index_mut` is already refused (Ia-f3). **Fixed** in LH1 7dd4b58 (branch
+  `loanhole`, plan §29): a reservation covers the new loan only, so an
+  argument made through a writable view in use (a call's result, a view
+  variable, a parameter's derived view) keeps that view in use until the
+  call; plain places keep two-phase. Main's programs: 0 newly refused, 0 IR
+  differences; 74 of 400 generated programs newly refused, each refused by
+  rustc. The `index_mut` case still behaves as Ia-f3 made it
+  (fail/gtraits_index_assign_loans.kl, which now also has the hand-written
+  `&*get_mut` form). Decided by Claude, for Graham to review: LH1–LH3.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.
