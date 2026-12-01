@@ -133,6 +133,15 @@ impl Walk<'_> {
         crate::types::closure_sig(t, self.d).is_some_and(|(k, _, _)| k == FnKind::Fn)
     }
 
+    /// A type parameter whose strongest `Fn`-family bound is `FnMut` or
+    /// `FnOnce` (only such a bound lets a view closure stand for it).
+    fn writing_param(&self, t: &Type) -> bool {
+        let Type::Param(p) = t else { return false };
+        let Some(pd) = self.d.params.get(*p) else { return false };
+        let l = &self.d.traits.lang;
+        pd.insts.iter().filter_map(|i| l.fn_kind(i.trait_)).max().is_some_and(|k| k != FnKind::Fn)
+    }
+
     /// A view's own context: a write through it is a `Through`.
     fn through(ctx: Ctx) -> Ctx {
         if matches!(ctx, Ctx::Write | Ctx::Through) { Ctx::Through } else { Ctx::Read }
@@ -154,6 +163,12 @@ impl Walk<'_> {
                         // verification's MINOR 2); an `FnMut` one, or a
                         // type parameter's, as any writable view.
                         Ctx::Value if self.fn_closure(&e.ty) => Use::Read,
+                        // A copy of a type parameter bounded `FnMut` or
+                        // `FnOnce` (and `Copy`): a view closure that writes
+                        // may stand for it, and copies of a view closure
+                        // share its views (JD42; the fourth verification's
+                        // MINOR 1).
+                        Ctx::Value if self.writing_param(&e.ty) => Use::WriteThrough,
                         Ctx::Value if crate::types::view_writes(&e.ty, self.d) => Use::WriteThrough,
                         Ctx::Value | Ctx::Read => Use::Read,
                         Ctx::Write => Use::Write,
@@ -169,6 +184,7 @@ impl Walk<'_> {
                     // A writable view taken out of a captured tuple (the
                     // second verification's MINOR 2): a write through it.
                     Ctx::Value if self.fn_closure(&e.ty) => Ctx::Read,
+                    Ctx::Value if self.writing_param(&e.ty) => Ctx::Through,
                     Ctx::Value if crate::types::view_writes(&e.ty, self.d) => Ctx::Through,
                     Ctx::Value => Ctx::Read,
                     c => c,

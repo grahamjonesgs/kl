@@ -20926,7 +20926,8 @@ coordinator's rulings, as Ja-f16:
   the caller `FnMut`: fixed** (Ja-f16). JD58's rule now covers every value
   use: a value whose type is a closure of kind `Fn` is a read; an `FnMut`
   or `FnOnce` closure, and a type parameter (whatever its bound), stay
-  writes. A closure's kind is settled when it is made, before any body
+  writes (for a type parameter's copy this was not so until Ja-f18: the
+  fourth verification, below). A closure's kind is settled when it is made, before any body
   that can capture it. q1, q2, q4 run as Rust does. Tests:
   run/closures_kinds_reads (q1, q2, q4's forms, and `F: Fn` called in an
   `Fn` closure), fail/closures_kinds_writes (a captured `FnMut` closure
@@ -20958,3 +20959,36 @@ tests/ir.sums keeps every main hash (J's own closures_kinds_reads
 changed with its program, closures_capture_workarounds added); the
 corpus unchanged (532: 374 / 102 / 52 / 4). cargo test 7217 passed,
 release and debug in full; editors/vscode-test 53 passed.
+
+**The fourth verification** (~/.cache/kl-closures-review/built/verify4.md,
+narrow, of e8d030f: 0 BLOCKER, 0 MAJOR, 1 MINOR). Ja-f16's `fresh`
+exemption and its captured-`Fn`-closure rule held (about 50 new probes).
+
+- **MINOR 1, a copy of `F: FnMut() + Copy` counted as a read, so `||
+  { var d = f; d(); }` was `Fn` and an `Fn` bound accepted it; at an
+  instance whose `F` is a view closure that writes, it grew `v` on every
+  call (n6, n9; not a memory error, as the verification found: the loans
+  are checked at the concrete call; older than Ja-f16, as ee2b1b6 and
+  67547ca accept n6 too): fixed** (Ja-f18, the checker only). In the
+  kinds walk, a value use (a copy, given on) of a type parameter whose
+  strongest `Fn`-family bound is `FnMut` or `FnOnce` is a write through
+  it, as the paragraph above says, and as JD42 has it for a concrete view
+  closure's copies, which share its views. A non-`Copy` such parameter
+  owns, so its use is a move (`FnOnce`), as before. Untouched: `F: Fn()`
+  (only reads) and a type parameter without an `Fn`-family bound (no view
+  closure can stand for it: a view instantiating a type parameter is
+  refused, verify4's k1). n6 and n9 are refused as `FnMut` (rustc refuses
+  n6's twin too, E0277: a closure holding `&mut` isn't `Copy`). The cost:
+  Rust accepts the template alone (rs/n6g.rs: its `Copy` `FnMut` closures'
+  copies have their own state); Kl checks a template once, before it
+  knows whether `F` is a value closure (own state) or a view closure
+  (shared views), so refuses it. Tests: fail/closures_kinds_writes
+  (`copies`, n6's template; `wraps`, n9's; `F: Fn() + Copy` and a plain
+  `T: Copy` copied, not refused).
+
+The checks after Ja-f18: cargo test 7217 passed, release and debug in
+full; editors/vscode-test 53 passed; main's 344 tests/fail programs byte
+for byte; tests/ir.sums identical to e8d030f's (not one line changed);
+every earlier probe (core 136, verify 87, verify2 46, verify3 107,
+verify4 51) with e8d030f's verdict but n6 and n9 (ran, now refused); a9c
+and a9t, main's tuple hole, the only panics.

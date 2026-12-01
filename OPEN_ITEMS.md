@@ -760,7 +760,12 @@ Graham may reorder):
   view taken from it, refused where Rust accepts) kept by the
   coordinator's ruling, recorded in plan §30.18 and the guide's Known
   limitations with a workaround in the help: later work with V
-  (per-field captures). Next: the board, then J-b (J5–J7, the library).
+  (per-field captures). **The fourth verification** (narrow, 0 BLOCKER,
+  0 MAJOR, 1 MINOR): a copy of `F: FnMut() + Copy` counted as a read;
+  fixed in Ja-f18 (checker only; a copy of a type parameter bounded
+  `FnMut`/`FnOnce` is a write, as JD42 has it; Rust's acceptance of the
+  template alone recorded as the cost). Next: the board, then J-b (J5–J7,
+  the library).
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.

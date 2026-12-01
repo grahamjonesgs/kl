@@ -81,6 +81,44 @@ fn by_bound<F: FnMut()>(f: F) {
     apply(|| f());
 }
 
+/// A copy of a type parameter bounded `FnMut() + Copy`, called inside an
+/// `Fn`-bound closure: a write, since a view closure that writes may stand
+/// for it and its copies share its views (JD42; the fourth verification's
+/// MINOR 1: n6, rustc E0277 on its twin, as such a closure isn't `Copy`;
+/// n9, through a wrapper closure). Rust accepts the template alone (n6g:
+/// its `Copy` `FnMut` copies have their own state); Kl checks the template
+/// once, so refuses it.
+fn copies<F: FnMut() + Copy>(f: F) {
+    apply(|| {
+        var d = f;
+        d();
+    });
+}
+
+fn wraps<F: FnMut() + Copy>(f: F) {
+    var w = || {
+        var d = f;
+        d();
+    };
+    apply(|| w());
+}
+
+/// Not writes: a copy of `F: Fn() + Copy`, and of a plain `T: Copy` (no
+/// view closure can stand for it).
+fn copies_fn<F: Fn() + Copy>(f: F) {
+    apply(|| {
+        let d = f;
+        d();
+    });
+}
+
+fn copies_plain<T: Copy>(x: T) {
+    apply(|| {
+        let y = x;
+        let _ = y;
+    });
+}
+
 fn go(p: *i64, q: *i64, v: *[dyn]i64, s: *String) {
     apply(|| bump(p));
     apply(|| append(v, 7));
@@ -112,8 +150,12 @@ fn main() {
 // error: closures_kinds_writes.kl:72:5: error: `{closure@closures_kinds_writes.kl:72:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
 // error: closures_kinds_writes.kl:73:5: error: `{closure@closures_kinds_writes.kl:73:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
 // error: closures_kinds_writes.kl:81:5: error: `{closure@closures_kinds_writes.kl:81:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
-// error: closures_kinds_writes.kl:85:5: error: `{closure@closures_kinds_writes.kl:85:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
-// error: closures_kinds_writes.kl:86:5: error: `{closure@closures_kinds_writes.kl:86:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
-// error: closures_kinds_writes.kl:87:5: error: `{closure@closures_kinds_writes.kl:87:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
-// error: closures_kinds_writes.kl:91:5: error: `{closure@closures_kinds_writes.kl:91:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
-// error: closures_kinds_writes.kl:85:19: note: it is `FnMut` because it changes `p` here
+// error: closures_kinds_writes.kl:92:5: error: `{closure@closures_kinds_writes.kl:92:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:103:5: error: `{closure@closures_kinds_writes.kl:103:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:123:5: error: `{closure@closures_kinds_writes.kl:123:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:124:5: error: `{closure@closures_kinds_writes.kl:124:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:125:5: error: `{closure@closures_kinds_writes.kl:125:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:129:5: error: `{closure@closures_kinds_writes.kl:129:11}` is `FnMut`, but `apply` needs `Fn()` of `F`
+// error: closures_kinds_writes.kl:123:19: note: it is `FnMut` because it changes `p` here
+// no-error: closures_kinds_writes.kl:109:
+// no-error: closures_kinds_writes.kl:116:
