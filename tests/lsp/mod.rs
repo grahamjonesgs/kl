@@ -1752,6 +1752,19 @@ fn closures(s: &mut Session) -> Result<(), String> {
     has("signature help of a closure's call", &sig_label(&r), &["add: FnMut(i64) [i64]"])?;
     let c = s.request(5007, "textDocument/completion", &at(&uri, pos(&text, "total += i", 0, 0)))?;
     has("completion in a closure's body", &c, &[r#""label":"total""#, r#""label":"limit""#, r#""label":"i""#])?;
+    // While a closure is still being typed (the tools review's MINOR 5):
+    // its parameter, and the members of its inferred parameter's type.
+    let half = text.replace("    each(3, |i| total += i);\n", "    each(3, |i| total += \n");
+    change(s, &uri, 30, &half);
+    let (hl, hc) = pos(&half, "|i| total += ", 0, 13);
+    let c = s.request(5017, "textDocument/completion", &format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{hl},"character":{hc}}}}}"#, q(&uri)))?;
+    has("completion of a closure's parameter while it is typed", &c, &[r#""label":"i""#, r#""label":"total""#])?;
+    let half = text.replace("    each(3, |i| total += i);\n", "    each(3, |i| i.\n");
+    change(s, &uri, 31, &half);
+    let (hl, hc) = pos(&half, "|i| i.", 0, 6);
+    let c = s.request(5018, "textDocument/completion", &format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{hl},"character":{hc}}}}}"#, q(&uri)))?;
+    has("completion after `.` on a closure's inferred parameter", &c, &[r#""label":"clone""#])?;
+    change(s, &uri, 32, &text);
     let d = s.request(5008, "textDocument/definition", &at(&uri, pos(&text, "add(1)", 0, 1)))?;
     let (dl, dc) = pos(&text, "|x: i64| total", 0, 0);
     has("definition of a closure local's use", &d, &[&format!(r#""start":{{"line":{dl},"character":{dc}}}"#)])?;

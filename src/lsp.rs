@@ -1897,6 +1897,41 @@ fn visible_locals(a: &Analysis, off: usize) -> Vec<&crate::ide::Local> {
     v
 }
 
+/// The text with `dummy` at `off` (when nothing of a name is typed before
+/// it, from `start`) and the brackets open since a call's `(` closed after
+/// it, when a closure is being typed in that call's arguments and the
+/// rest of the line is empty (milestone J): `each(3, |i| i.` becomes
+/// `each(3, |i| i.kl__complete);`, which parses, and checks the closure
+/// against `each`'s bound. None otherwise.
+fn closure_probe(text: &str, start: usize, off: usize, dummy: &str) -> Option<String> {
+    let rest = &text[off..text[off..].find('\n').map_or(text.len(), |i| off + i)];
+    if !rest.trim().is_empty() {
+        return None;
+    }
+    let toks = sig::tokens(&text[..off]);
+    let mut stack: Vec<(usize, &'static str)> = Vec::new();
+    for (i, t) in toks.iter().enumerate() {
+        match t.tok {
+            Tok::LParen => stack.push((i, ")")),
+            Tok::LBracket => stack.push((i, "]")),
+            Tok::LBrace => stack.push((i, "}")),
+            Tok::RParen | Tok::RBracket | Tok::RBrace => {
+                stack.pop();
+            }
+            _ => {}
+        }
+    }
+    // The outermost open `(` or `[` with a closure's head after it.
+    // (Or a closure's block body, `let g = || { ...`.)
+    let k = stack
+        .iter()
+        .position(|(i, c)| *c != "}" && toks[*i..].iter().any(|t| matches!(t.tok, Tok::Pipe | Tok::OrOr)))
+        .or_else(|| stack.iter().position(|(i, c)| *c == "}" && *i > 0 && matches!(toks[i - 1].tok, Tok::Pipe | Tok::OrOr)))?;
+    let closers: String = stack[k..].iter().rev().map(|(_, c)| *c).collect();
+    let name = if start == off { dummy } else { "" };
+    Some(format!("{}{name}{closers};{}", &text[..off], &text[off..]))
+}
+
 /// The members of a value of type `t`, for code at `pos`: fields, and
 /// the methods it may call (milestone R).
 fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
@@ -2119,7 +2154,15 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
     for name in params_in_scope(&toks) {
         out.push(item(&name, kind::CI_TYPE_PARAMETER, "type parameter".into(), ""));
     }
-    for l in visible_locals(a, start) {
+    // Inside a closure still being typed in a call's arguments (milestone
+    // J, the tools review's MINOR 5): its parameters, from a probe with the
+    // call closed, so the closure is checked against the callee's bound.
+    let probe = closure_probe(text, start, off, "kl__complete").map(|t| analyze(uri, &t, target, &a.open, &probe_context(a), a.program.clone()));
+    let locals: Vec<&crate::ide::Local> = match &probe {
+        Some(p) => visible_locals(p, start),
+        None => visible_locals(a, start),
+    };
+    for l in locals {
         out.push(item(&l.name, kind::CI_VARIABLE, show(a, &l.ty), ""));
     }
     let ix = &a.index;
@@ -2713,7 +2756,13 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
     // The receiver's type: from the checker, on the text with a name
     // after the dot (so that it parses).
     let mut probe = text.to_string();
-    if off == dot + 1 {
+    // (Inside a closure still being typed, the call closed too: milestone
+    // J, the tools review's MINOR 5.)
+    if off == dot + 1
+        && let Some(t) = closure_probe(text, off, off, "kl__complete")
+    {
+        probe = t;
+    } else if off == dot + 1 {
         let rest = &text[off..text[off..].find('\n').map_or(text.len(), |i| off + i)];
         // (In a `for`'s header, a body: the tools review of I-b, MINOR 2.)
         let dummy = match (rest.trim().is_empty(), sig::in_header(&text[..dot])) {
