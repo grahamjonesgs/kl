@@ -732,8 +732,14 @@ Graham may reorder):
   kl_lldb.py, the grammars, VS Code 0.11.0, the guide's chapters 4, 6, 7,
   10, 11, 21, 22, README). New decisions JD44–JD53, decided by Claude, for
   Graham to review (plan §30.17). The corpus: 532 programs against rustc,
-  no output difference. Next: J-a's reviews, then J-b (J5–J7, the
-  library).
+  no output difference. **J-a's reviews** (core: 3 BLOCKER, 3 MINOR, 2
+  NIT; tools: 5 MINOR, 5 NIT; plan §30.18): main (eb643e0, LH) merged
+  into `closures` (cd55ad8); every finding fixed in Ja-f1–Ja-f7 (the
+  blockers: loans and static `str`s through a view closure's captures in
+  its body, and closures sharing one body across instances when they name
+  a type parameter only through a call's type arguments). New decisions
+  JD54–JD55, decided by Claude, for Graham to review. Next: the fixes'
+  verification, the board, then J-b (J5–J7, the library).
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.

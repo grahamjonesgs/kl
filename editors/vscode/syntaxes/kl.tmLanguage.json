@@ -177,7 +177,7 @@
           }
         },
         {
-          "comment": "move before a closure's | or || (milestone J): a word only there, not a variable named move",
+          "comment": "move before a closure's | or || (milestone J): a word only there; a variable named move before | (`let move = 3; move | x`) is coloured so too, which no pattern can tell apart",
           "match": "(?<![.\\w])(move)\\b(?=\\s*\\|)",
           "captures": {
             "1": { "name": "keyword.other.move.kl" }

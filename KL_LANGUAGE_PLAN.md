@@ -20539,11 +20539,12 @@ The build of J-a, step by step (§30.12), on branch `closures`.
   J4's, over main's tree and the guide's extracted programs: each target
   its `// targets:` names, plain, `-g` and `--checked`): 1078 programs,
   6534 builds, all identical (IR byte for byte, diagnostics text for
-  text); 0 newly refused; 612 x86 programs run with both, their stdout,
-  exit status and stderr compared: 32 differ only in noise (a temporary
-  file's name in argv[0] or a linker message, the allocation counts of
-  two `every` programs' leak reports, which depend on timing), none in
-  output. cmp.py, extended for J, now keeps no IR in memory and runs the
+  text); 0 newly refused. *Corrected after the review* (§30.18, tools
+  NIT 1): of the 612 x86 programs the runs counted, 29 failed to link
+  with both klcs (cmp.py didn't pass their `// c:` files), so about 583
+  ran; their stdout, exit status and stderr were compared, and differed
+  only in noise (a temporary file's name in argv[0], the allocation
+  counts of two `every` programs' leak reports, which depend on timing). cmp.py, extended for J, now keeps no IR in memory and runs the
   programs under a memory limit with their output in files (the first two
   runs were killed by the machine running out of memory). Every tests/fail
   program of main gives main's diagnostics (340). The corpus at J4: as at
@@ -20563,6 +20564,12 @@ The build of J-a, step by step (§30.12), on branch `closures`.
   parameters has one body, named after the template with the
   parameters' names**: `kl.util::largest<T>.{closure#1}` beside
   `kl.util::largest<i64>.{closure#0}` (JD38 makes it one function).
+  *Revised after the review* (§30.18, B3, the coordinator's ruling): a
+  closure shares one body only when its body and signature name none of
+  the enclosing function's type parameters anywhere (expressions' types,
+  locals', and every type a node names: calls', function values' and
+  associated constants' type arguments, `size_of`'s type); otherwise it
+  is generic in those it names, a body per instance.
 - **JD46. A return type no answer gives completely is the error "can't
   work out the closure's return type"** with the help to write it, and
   the errors that only said a variant's type is unknown (`return
@@ -20613,4 +20620,136 @@ The build of J-a, step by step (§30.12), on branch `closures`.
   marked in the function's entry"), and checks the program for them only
   when it has an `Fn` bound, so the pages of every program without one
   are as before.
+
+### 30.18 The review's fixes (J-a)
+
+Two independent reviews of J-a as built (63bcf1a): `core`
+(~/.cache/kl-closures-review/built/core.md: 3 BLOCKER, 3 MINOR, 2 NIT)
+and `tools` (built/tools.md: 5 MINOR, 5 NIT). First main (eb643e0, LH,
+§29) was merged into `closures` (cd55ad8): no conflict in loans.rs; §30's
+assumption of §29's final form holds (a borrow inside an argument's
+literal is active from its creation, so a closure's view captures are
+ordinary loans). tests/fail/closures_loans needed no change; LH's help
+("work out the later argument first") is for reserved loans, so neither
+the closure forms nor their tuple twins get it (§30.5.6 said they
+would). Every finding is fixed:
+
+- **B1 (BLOCKER), loans through a view closure's captures unchecked in
+  its body (use after free): fixed** (Ja-f1). borrow.rs's `tuple_root`
+  took only tuples, so a read through a capture of a view closure's
+  by-value receiver counted as static storage, without loans. A view
+  closure is a tuple there now. Searched for the same "only tuples"
+  assumption elsewhere: own.rs's `why` (B2, below) and types.rs's
+  `holds_formatter` (a closure holding a `*Formatter` counts now);
+  loans.rs, drops.rs and hoist.rs have none; own.rs's assignment and
+  pattern cases can't meet a closure (its captures are never assigned
+  outside its body, and a closure isn't matched). Tests:
+  fail/closures_body_loans (rustc E0502, E0506).
+- **B2 (BLOCKER), a `str` a closure copied counted as static in its body:
+  fixed** (Ja-f1). own.rs's `why` gives "`s`, a str the closure copied"
+  for any capture but a static `str` one, so storing it in a field, a
+  global or a `[dyn]str` is refused as a tuple's is. Test:
+  fail/closures_body_str.
+- **B3 (BLOCKER), a closure naming `T` only through a call's type
+  arguments shared one body across instances: fixed** (Ja-f2; JD45
+  revised as the coordinator ruled). make_closure counts every type the
+  body names. Backstop: mono.rs refuses (a klc bug) an instance whose type
+  arguments still hold a type parameter. Test: run/closures_generic_body
+  (the review's jd45, jd45b, jd45e and m8, with the Rust twins' output).
+- **M1, writes through a captured view given on didn't make a closure
+  `FnMut` (invariant 6): fixed** (Ja-f3). A writable view given to a call,
+  `append`, `take`, `swap` or an atomic operation is a write through it,
+  as rustc's E0596 says for the calls. Test: fail/closures_kinds_writes.
+  **JD54** below for the atomics.
+- **M2 (tools MINOR 2 too), a `move` closure writing through a copied
+  view, or calling a copied view closure, was refused: fixed** (Ja-f3).
+  JD26's check tests writes to the capture itself (`Capture::assigns`),
+  not writes through it, as §30.5.3 and the guide say. Test:
+  run/closures_move_through.
+- **M3, rule 2(d)'s "called" missing for `Fn`/`FnMut` closures holding a
+  call-only `f` by move: fixed** (Ja-f4): a view of such a closure counts
+  as `*F` does. Test: run/closures_forward_capture (fw1, fw2, with the
+  Rust twins' output).
+- **N1, internal names in messages: fixed** (Ja-f1): borrow.rs and
+  own.rs name a capture by its variable (`v`, `*p`'s target as `p`) and a
+  closure's body by the closure (`{closure@main.kl:5:13}`), also in the
+  handlers' notes and a call's "across this call to".
+- **N2, a probe pass's obligation lost the closure's notes and helps:
+  fixed** (Ja-f5): the first pass's obligations are dropped with it.
+  Test: fail/closures_helps.
+- **Tools MINOR 1, the `var f = f;` fix landed in a loop or between two
+  calls: fixed** (Ja-f5): it goes before the function body's first
+  statement, once for all the calls (a function's parameter only);
+  tests/lsp/closures applies it and checks the program compiles, and that
+  two calls get one fix.
+- **Tools MINOR 3, a generic closure's instances shared one DWARF name:
+  fixed** (Ja-f5): an instance's DWARF type (and a view of it) carries
+  its type arguments, as JD44 said. Test: tests/debug/closures_generic.
+- **Tools MINOR 4, the `let x = x;` help that changed nothing: fixed**
+  (Ja-f5): offered only for a viewed `var` the closure would then copy
+  (`Copy`, at most 16 bytes). Test: fail/closures_helps.
+- **Tools MINOR 5, no completion inside a closure being typed: fixed**
+  (Ja-f6): the server's probe closes the open call (or a closure's open
+  block) after the cursor, so the closure is checked against the
+  callee's bound: its parameter is offered, and `i.` gets an `i64`'s
+  members. Test: tests/lsp/closures.
+- **Tools NIT 1, the comparison's runs: fixed** in cmp.py (it passes a
+  program's `// c:` files, `// args:`, `// stdin:` lines and `// env:`,
+  reads `{scratch}`/`{dir}`, and counts what failed to build for running
+  apart from what ran); §30.17's J4 numbers are corrected below. The
+  guide's multi-file blocks (`module=`, `test=`, `c-main=`) are left out of
+  the extraction, as I's cmp.py did; `klc fmt`, `klc doc`, `klc test` and
+  the language server on main's programs were compared by the tools
+  reviewer by hand (no difference) and are covered by the suite.
+- **Tools NIT 2, §30.9 items: built or recorded.** Built: signature help
+  in a call of an `Fn`-bounded parameter (Ja-f7). Dropped, with reasons:
+  go to definition from `f(x)` in a generic body goes to the parameter,
+  not to its `Fn` bound (rust-analyzer's choice; the bound is one hover
+  away); the closure's bars and parameters aren't highlighted (a regular
+  grammar can't tell a closure's `|` from `or`, and the parameters are
+  names as any other); `move` before `|` is highlighted also where it is
+  a value (`let move = 3; move | x`), which no pattern can tell apart (the
+  grammars' comments say so now).
+- **Tools NIT 3, klc doc: fixed** (Ja-f7): the `Fn` traits' entries say
+  they are held by rule (no "`impl FnOnce for T` writes `call_once`"),
+  filed as traits in the search; a trait's method lists its call-only and
+  result-only parameters.
+- **Tools NIT 4, messages: fixed** (Ja-f7): a refutable closure
+  parameter gets a closure parameter's message (rustc E0005); a closure
+  whose types an earlier error in its statement left unknown adds no
+  "can't infer"; `|x| -> i64 x + 1` is taken as its block after the error,
+  so the statement isn't lost. (Hover on a closure whose body has an error
+  may still show `{error}` in its result.) Test: fail/closures_params.
+- **Tools NIT 5: fixed** (a dead condition; the markdown.rs comment is
+  the file's convention, kept).
+
+**The checks after the fixes.** The governing-rule check against main
+eb643e0 (its klc: the `loanhole` worktree's b2c2d80, the same code), with
+cmp.py as fixed: 1086 programs, 6576 builds, all identical (IR and
+diagnostics); 0 newly refused; 606 programs ran with both (the C-interop
+ones now with their C files), 605 with identical stdout, exit status and
+stderr, and examples/reaction.kl with identical stdout and exit status,
+its stderr (the mock's MMIO log, whose number of polls of a timed `wait`
+depends on timing) differing; 8 of the guide's chapter 16 programs need
+C files the extraction doesn't write, and fail to link with both. Main's
+344 tests/fail programs give main's diagnostics. The corpus: as at J3
+(374 the same output, 102 both refuse, 52 V's kind, 4 JD47's; it takes no
+view inside a closure's body, which is why it missed B1). cargo test
+7170 passed, release and debug in full (the debug recheck reports
+nothing); editors/vscode-test 53 passed.
+
+**Decisions made in the fixes** (decided by Claude, for Graham to review):
+
+- **JD54. An atomic operation through a captured writable view makes the
+  closure `FnMut`**, as every other write through a captured view does
+  (invariant 6, M1). Rust's atomics take `&self`, so its twin of such a
+  closure is `Fn`; Kl's atomics through a pointer need a writable view,
+  so the write is visible in the types, and `FnMut` is the stricter,
+  consistent choice (a program giving such a closure to an `Fn` bound is
+  refused, which Rust accepts).
+- **JD55. The `var f = f;` fix goes before the function body's first
+  statement, once per parameter** (tools MINOR 1), rather than before
+  the statement with the call: Kl's parameters can't be `var` (rustc
+  suggests `mut f` at the parameter), and the body's start is the one
+  place that compiles for every call, in loops too.
 
