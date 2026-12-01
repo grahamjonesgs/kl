@@ -222,6 +222,9 @@ a8aab9bfcfeeaf4d klausscpu-linux tests/run/closures_kinds.kl
 eb5e9704d958bf68 x86_64-linux tests/run/closures_modules/main.kl
 7a3105833206bc72 klausscpu-linux tests/run/closures_modules/main.kl
 8797a0a3b08caa5a klausscpu-none tests/run/closures_modules/main.kl
+24a7818f8f90489f x86_64-linux tests/run/closures_move_through.kl
+cd4d6b4dd6c63f3d klausscpu-linux tests/run/closures_move_through.kl
+64d7ad79349db52f klausscpu-none tests/run/closures_move_through.kl
 05f66c26424e0c33 x86_64-linux tests/run/closures_names/main.kl
 d159fee79ebdce1d klausscpu-linux tests/run/closures_names/main.kl
 66da711a4a53ff0b klausscpu-none tests/run/closures_names/main.kl

@@ -1,0 +1,27 @@
+// A `move` closure may write through a view it copied (`*p += 1`,
+// `xs[i] = 7`) and call a view closure it copied: neither changes state of
+// its own (milestone J, §30.5.3, the core review's M2; the Rust twins
+// print the same).
+
+fn bump(p: *i64, xs: []i64) {
+    var c = move || *p += 1;
+    c();
+    var d = move |i: i64| xs[i] = 7;
+    d(0);
+}
+
+fn main() {
+    var n = 1;
+    var a = [0, 0];
+    bump(&n, a[..]);
+    print(n, a, "\n");
+    var m = 0;
+    let w = || m += 1;
+    var c = move || w();
+    c();
+    c();
+    print(m, "\n");
+}
+
+// out: 2[7, 0]
+// out: 2

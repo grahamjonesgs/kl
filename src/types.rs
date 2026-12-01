@@ -1710,6 +1710,8 @@ pub struct Capture {
     pub used: crate::diag::Span,
     /// The body writes it (or through it) / moves it.
     pub writes: bool,
+    /// The body writes the capture itself (not only through it).
+    pub assigns: bool,
     pub moves: bool,
     /// Where it first does (for messages).
     pub write_at: Option<crate::diag::Span>,

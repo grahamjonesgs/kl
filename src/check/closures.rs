@@ -121,6 +121,12 @@ impl Walk<'_> {
         }
     }
 
+    /// The context of a value given on: a writable view is written
+    /// through by what takes it.
+    fn given(x: &hir::Expr) -> Ctx {
+        if matches!(x.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut)) { Ctx::Through } else { Ctx::Value }
+    }
+
     /// A view's own context: a write through it is a `Through`.
     fn through(ctx: Ctx) -> Ctx {
         if matches!(ctx, Ctx::Write | Ctx::Through) { Ctx::Through } else { Ctx::Read }
@@ -221,24 +227,32 @@ impl Walk<'_> {
                 self.expr(b, Ctx::Read);
             }
             Print(xs, _) => xs.iter().for_each(|x| self.expr(x, Ctx::Read)),
-            IrqRestore(x) | Free(x) | Drop(x) | Forget(x) | Take(x) | Unary(_, x) | Cast(x) | ArrayRepeat(x, _) | RegWrite(_, x) | RegCompound(_, _, x) => self.expr(x, Ctx::Value),
+            // A writable view given on (an argument, `append`'s, `swap`'s,
+            // `take`'s or an atomic's operand) is written through: the
+            // closure is `FnMut` (invariant 6, the core review's M1).
+            Take(x) => self.expr(x, Self::given(x)),
+            IrqRestore(x) | Free(x) | Drop(x) | Forget(x) | Unary(_, x) | Cast(x) | ArrayRepeat(x, _) | RegWrite(_, x) | RegCompound(_, _, x) => self.expr(x, Ctx::Value),
             Temp(x, _) | MoveOut(x) => self.expr(x, ctx),
             Alloc(n) => {
                 if let Some(n) = n {
                     self.expr(n, Ctx::Value);
                 }
             }
-            Swap(a, b) | Binary(_, a, b) => {
+            Swap(a, b) => {
+                self.expr(a, Self::given(a));
+                self.expr(b, Self::given(b));
+            }
+            Binary(_, a, b) => {
                 self.expr(a, Ctx::Value);
                 self.expr(b, Ctx::Value);
             }
             Append(p, xs) => {
-                self.expr(p, Ctx::Value);
+                self.expr(p, Self::given(p));
                 let to_string = matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String);
                 xs.iter().for_each(|x| self.expr(x, if to_string { Ctx::Read } else { Ctx::Value }));
             }
             Atomic(_, p, xs, _) => {
-                self.expr(p, Ctx::Value);
+                self.expr(p, Self::given(p));
                 xs.iter().for_each(|x| self.expr(x, Ctx::Value));
             }
             StructLit(fs) => fs.iter().for_each(|(_, x)| self.expr(x, Ctx::Value)),
@@ -249,7 +263,8 @@ impl Walk<'_> {
                 self.expr(&xs[0], Ctx::Through);
                 xs[1..].iter().for_each(|x| self.expr(x, Ctx::Value));
             }
-            ArrayLit(xs) | Variant(_, _, xs) | FloatOp(_, xs) | Call(_, _, xs) => xs.iter().for_each(|x| self.expr(x, Ctx::Value)),
+            Call(_, _, xs) => xs.iter().for_each(|x| self.expr(x, Self::given(x))),
+            ArrayLit(xs) | Variant(_, _, xs) | FloatOp(_, xs) => xs.iter().for_each(|x| self.expr(x, Ctx::Value)),
             CallIndirect(c, xs) => {
                 self.expr(c, Ctx::Read);
                 xs.iter().for_each(|x| self.expr(x, Ctx::Value));
@@ -983,7 +998,7 @@ impl FnChecker<'_> {
             let _ = owns;
             let write_at = mine.iter().find(|(_, u, _)| matches!(u, Use::Write | Use::WriteThrough)).map(|x| x.2);
             let move_at = mine.iter().find(|(_, u, _)| *u == Use::Move).map(|x| x.2);
-            caps.push((id, Capture { name, mode, decl, used, writes: writes || through, moves, write_at, move_at }, field_ty));
+            caps.push((id, Capture { name, mode, decl, used, writes: writes || through, assigns: writes, moves, write_at, move_at }, field_ty));
         }
         if bad {
             return err_expr(span);
@@ -1024,7 +1039,9 @@ impl FnChecker<'_> {
             return err_expr(span);
         }
         // A view closure has no state of its own that changes (JD26).
-        if holds_view && let Some((_, cp, _)) = caps.iter().find(|(_, cp, _)| cp.writes && matches!(cp.mode, CaptureMode::Copy | CaptureMode::Move) && move_) {
+        // (A write *to* the copy; writing *through* a copied view is
+        // allowed, `move` or not: the core review's M2.)
+        if holds_view && let Some((_, cp, _)) = caps.iter().find(|(_, cp, _)| cp.assigns && matches!(cp.mode, CaptureMode::Copy | CaptureMode::Move) && move_) {
             let name = cp.name.clone();
             self.diags.push(
                 Diag::error(cp.used, format!("a closure that holds a view can't change state of its own (`{name}`)"))
