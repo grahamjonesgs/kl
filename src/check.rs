@@ -19,13 +19,17 @@ use crate::names::{Globals, Owner};
 use crate::types::{IntTy, Type, View, I64};
 
 mod assert;
+mod callonly;
 mod closures;
+#[cfg(test)]
+mod closures_tests;
 mod convert;
 mod coverage;
 mod float;
 mod generic;
 mod iter_for;
 pub use float::{F64_CONSTS, F64_INT_CONSTS};
+pub(crate) use callonly::{Obligation, Verdicts};
 pub mod ops;
 mod option;
 mod range_values;
@@ -308,6 +312,11 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // The closures' bodies (milestone J): after the handlers.
     let closure_base = g.funcs.len() + handlers.len();
     closures::renumber(&mut g, &mut funcs, &mut globals, &mut assoc_values, closure_base);
+    // Call-only and result-only parameters (milestone J, plan §30.5.5,
+    // §30.5.9), and the calls that needed them.
+    let verdicts = callonly::analyse(&g, &funcs);
+    callonly::impls_keep(&g, &verdicts, diags);
+    callonly::check_obligations(&g, &verdicts, diags);
     // The instantiations the bodies made, for the language server.
     crate::ide::enums(&g);
     linux_library_uses(&g, diags);
@@ -377,7 +386,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let drop_hidden: Vec<(u32, bool)> = (0..g.mods.list.len()).map(|m| (g.mods.list[m].base, g.mods.hides_prelude(m, "drop"))).collect();
     let own_wheres = std::mem::take(&mut g.own_list);
     let proj_stops = g.proj_stop_texts();
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at };
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, verdicts };
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
@@ -4695,12 +4704,12 @@ impl FnChecker<'_> {
                     // An `Option` or `Result` holding a view is a view
                     // (milestone O): a pointer to it could store another.
                     (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str => {
+                        let closure = crate::types::is_closure(t, &self.g.defs());
                         let t = self.show(t);
-                        self.diags.push(
-                            Diag::error(x.span, format!("can't take a pointer to {t}: it holds a view, so it is a view itself"))
-                                .note(None, crate::names::VIEW_STORAGE_NOTE)
-                                .help("copy it instead (it is a value), or match it and take what you need"),
-                        );
+                        // A view closure (milestone J, plan §30.5.4): given
+                        // by copy.
+                        let help = if closure { "pass the closure itself: it is `Copy`, and a copy shares its views" } else { "copy it instead (it is a value), or match it and take what you need" };
+                        self.diags.push(Diag::error(x.span, format!("can't take a pointer to {t}: it holds a view, so it is a view itself")).note(None, crate::names::VIEW_STORAGE_NOTE).help(help));
                         err_expr(span)
                     }
                     // `&` of read-only data is a `*const T`.

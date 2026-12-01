@@ -1,0 +1,18 @@
+// Call-only parameters across modules (milestone J, plan §30.8): a `pub
+// fn` with an `Fn` bound in another module takes a view closure, also
+// through a third module it passes its closure on to.
+use walk;
+use count;
+
+fn main() {
+    var total = 0;
+    walk.each(5, |i| total += i);
+    var seen: [dyn]i64 = [];
+    walk.evens(7, |i| append(&seen, i));
+    let limit = 3;
+    var big = 0;
+    count.filtered(6, |i| i > limit, |i| big += i);
+    print(total, " ", seen, " ", big, "\n");
+}
+
+// out: 10 [0, 2, 4, 6] 9

@@ -1,0 +1,15 @@
+// A module's higher-order functions (tests/run/closures_modules).
+use count;
+
+/// Calls `f` with each index below `n`: only calls it.
+pub fn each<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+/// Passes `f` on to another module's function that only calls it.
+pub fn evens<F: FnMut(i64)>(n: i64, f: F) {
+    count.filtered(n, |i| i % 2 == 0, f);
+}

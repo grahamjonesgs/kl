@@ -1,0 +1,71 @@
+// `()` only where a result type parameter is only a result (milestone J,
+// plan §30.5.9): a bound's `()` result inside a struct (refused at the
+// template, as main refuses `id(h())`), a function that stores its `R`
+// given `()`, an `impl` storing what its trait only returns (rule 3,
+// rustc's E0276 for a stricter `impl`), and a `fn` value with a `!`
+// result for an `Fn` bound.
+
+struct Cell<T> {
+    v: T,
+}
+
+fn cell<F: Fn()>(f: F) -> Cell<F.Output> {
+    Cell { v: f() }
+}
+
+fn all_of<R, F: FnMut() -> R>(n: i64, f: F) -> [dyn]R {
+    var f = f;
+    var v: [dyn]R = [];
+    for _ in 0..n {
+        append(&v, f());
+    }
+    v
+}
+
+fn id<T>(x: T) -> T {
+    x
+}
+
+fn h() {}
+
+trait Runner {
+    fn run<R, F: FnOnce() -> R>(var self, f: F) -> R;
+}
+
+struct Keeper<T> {
+    kept: [dyn]T,
+}
+
+impl<T> Runner for Keeper<T> {
+    fn run<R, F: FnOnce() -> R>(var self, f: F) -> R {
+        let r = f();
+        var all: [dyn]R = [];
+        append(&all, r);
+        take(&all[0])
+    }
+}
+
+fn stop() -> ! {
+    panic("stop")
+}
+
+fn call<F: Fn() -> i64>(f: F) -> i64 {
+    f()
+}
+
+fn main() {
+    let a = all_of(3, || print("x"));
+    let b = all_of(2, || 7);
+    id(h());
+    print(call(stop), "\n");
+}
+
+// error: closures_result.kl:12:32: error: `()` holds nothing, so it can't be a type argument
+// error: closures_result.kl:42:13: error: `run` here does more with its `R` than return it (`all` is a `[dyn]R`, which holds `R` other than as a result), but `Runner.run` may be given `()` for it
+// error: closures_result.kl:32:12: note: `Runner.run` only passes its `R` on as a result
+// error: closures_result.kl:57:13: error: `()` holds nothing, so it can't be a type argument
+// error: closures_result.kl:16:11: note: `all_of`'s `R` may be `()` only if it is only passed on as a result, and it isn't: the result `[dyn]R` holds `R` in another type
+// error: closures_result.kl:59:5: error: `()` holds nothing, so it can't be a type argument
+// error: closures_result.kl:60:11: error: `fn() -> !` isn't `Fn() -> i64`, which `call` needs of `F`
+// no-error: closures_result.kl:58
+// no-error: closures_result.kl:25

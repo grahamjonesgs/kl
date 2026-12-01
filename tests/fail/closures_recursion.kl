@@ -9,8 +9,20 @@ fn rec<T>(x: T, n: i64) {
     }
 }
 
-fn main() {
-    rec(1, 3);
+/// A closure passed on by view, a bigger view each time.
+fn deeper<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    f(n);
+    if n > 0 {
+        deeper(n - 1, &f);
+    }
 }
 
+fn main() {
+    rec(1, 3);
+    var t = 0;
+    deeper(3, |i| t += i);
+}
+
+// error: = help: take the closure by view in the recursive function, `f: *F`, and pass `f` itself on: a helper called once with `&f` starts it
 // error: closures_recursion.kl:8:9: error: `rec` gives `T` the type `{closure@closures_recursion.kl:8:13}` on a path that comes back to it: each instance would need a bigger one, without end

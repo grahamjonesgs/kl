@@ -2399,7 +2399,10 @@ impl<'a> Builder<'a> {
         for (i, a) in args.iter().enumerate() {
             // An argument beyond the parameters (a C variadic function's,
             // milestone Q2) is one of its own type.
-            match params.get(i).or(Some(&a.ty)) {
+            // (A view closure given to a type parameter, milestone J: a
+            // view argument, its loans the closure's, plan §30.5.6.)
+            let pt = params.get(i).filter(|t| self.view_like(t)).or_else(|| self.view_like(&a.ty).then_some(&a.ty)).or(params.get(i)).or(Some(&a.ty));
+            match pt {
                 Some(t) if self.view_like(t) => {
                     let v = self.arg_view(a);
                     views.push(v);

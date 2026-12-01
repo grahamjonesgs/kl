@@ -1,0 +1,11 @@
+// A module whose function takes two closures (tests/run/closures_modules).
+
+/// Calls `f` with each index below `n` that `keep` accepts.
+pub fn filtered<P: Fn(i64) -> bool, F: FnMut(i64)>(n: i64, keep: P, f: F) {
+    var f = f;
+    for i in 0..n {
+        if keep(i) {
+            f(i);
+        }
+    }
+}

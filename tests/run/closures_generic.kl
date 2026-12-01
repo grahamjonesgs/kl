@@ -1,0 +1,105 @@
+// Closures and generic code (milestone J, plan §30.4.4, §30.5.4, §30.8):
+// higher-order functions that only call their closure and ones that keep
+// it, value closures in a generic struct's callable field and in an
+// `Option`, a closure returning a closure, and closures in generic
+// functions at several instances.
+
+struct Button<F> {
+    name: String,
+    on_press: F,
+}
+
+impl<F: FnMut(i64)> Button<F> {
+    fn press(var self, by: i64) {
+        self.on_press(by);
+    }
+}
+
+/// Keeps its closure: only a value closure.
+fn button<F: FnMut(i64)>(name: str, f: F) -> Button<F> {
+    Button { name: format(name), on_press: f }
+}
+
+/// Only calls it: any closure.
+fn repeat<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+fn maybe<F: Fn(i64) -> i64>(f: Option<F>, x: i64) -> i64 {
+    match f {
+        Some(g) => g(x),
+        None => x,
+    }
+}
+
+fn compose<A, B, C, F: Fn(A) -> B, G: Fn(B) -> C>(f: F, g: G) -> Composed<F, G> {
+    Composed { f: f, g: g }
+}
+
+struct Composed<F, G> {
+    f: F,
+    g: G,
+}
+
+impl<F: Fn(i64) -> i64, G: Fn(i64) -> i64> Composed<F, G> {
+    fn run(self, x: i64) -> i64 {
+        (self.g)((self.f)(x))
+    }
+}
+
+/// A closure generic in `T` (it holds one), one in nothing.
+fn largest<T: Ord + Copy>(xs: []const T) -> T {
+    let better = |a: T, b: T| -> T { if a > b { a } else { b } };
+    var m = xs[0];
+    repeat(xs.len, |i| m = better(m, xs[i]));
+    m
+}
+
+fn scaled<T: Copy>(x: T, n: i64) -> [dyn]T {
+    var out: [dyn]T = [];
+    repeat(n, |_| append(&out, x));
+    out
+}
+
+fn double(x: i64) -> i64 {
+    x * 2
+}
+
+fn main() {
+    var total = 0;
+    var b = button("plus", move |by: i64| print("pressed ", by, "\n"));
+    b.press(2);
+    b.press(3);
+    print(b.name, "\n");
+    repeat(4, |i| total += i);
+    print(total, "\n");
+
+    let k = 10;
+    // (A closure inside `Some(...)` has no bound to say its types.)
+    print(maybe(Some(|x: i64| x + k), 1), " ", maybe(Some(|x: i64| x * k), 2), "\n");
+
+    let c = compose(|x: i64| x + 1, |x: i64| x * 2);
+    print(c.run(5), "\n");
+
+    let adder = |n: i64| move |x: i64| x + n;
+    let add3 = adder(3);
+    let add4 = adder(4);
+    print(add3(1), add4(1), "\n");
+
+    print(largest([3, 9, 2][..]), " ", compose(double, double).run(3), "\n");
+    let u: [3]u8 = [7, 1, 5];
+    print(largest(u[..]), " ", scaled(7, 3), "\n");
+}
+
+// out: pressed 2
+// out: pressed 3
+// out: plus
+// out: 6
+// out: 11 20
+// out: 12
+// out: 45
+// out: 9 12
+// out: 7 [7, 7, 7]

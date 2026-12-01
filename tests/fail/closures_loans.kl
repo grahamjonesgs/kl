@@ -1,0 +1,58 @@
+// A closure's view captures are D's loans (milestone J, plan §30.5.6):
+// made where the closure expression runs, live while it may be called.
+// Each closure form beside its tuple twin (the tuple is main's rule).
+
+fn foo<F: FnMut(i64)>(f: F, v: i64) {
+    var f = f;
+    f(v);
+}
+
+fn tup(t: (*i64, i64), v: i64) {
+    *t.0 += v;
+}
+
+fn two<F: FnMut(i64), G: FnMut(i64)>(f: F, g: G) {}
+
+fn with_ref<F: FnMut(i64)>(f: F, p: *const i64) {}
+
+fn main() {
+    var n = 0;
+    // A read of `n` while a closure writing it is still to be called.
+    var f = |x: i64| n += x;
+    print(n);
+    f(1);
+    // The closure's view is active from the closure expression, as a view
+    // in a tuple literal argument is (rustc E0503; JD27).
+    foo(|x| n += x, n);
+    tup((&n, 1), n);
+    // Two closures writing one variable given to one call (E0499), and a
+    // closure with a view of what it writes (E0502).
+    two(|x| n += x, |x| n -= x);
+    with_ref(|x| n += x, &n);
+    // The design review's MAJOR 1 probe: `g` appends to `v` while its
+    // parameter views `v` (E0502).
+    var v: [dyn]i64 = [];
+    append(&v, 1);
+    let g = |p: *const [dyn]i64| {
+        append(&v, 2, 3, 4, 5);
+        print(p[0], "\n");
+    };
+    g(&v);
+    // Its read-only twin is fine; copies of a view closure share its
+    // loans (two copies writing given to one call: E0499).
+    let r = |p: *const [dyn]i64| print(v.len, p.len, "\n");
+    r(&v);
+    var m = 0;
+    let w = |x: i64| m += x;
+    let w2 = w;
+    two(w, w2);
+}
+
+// error: closures_loans.kl:22:11: error: cannot use `n` while a writable view of `n` is in use
+// error: closures_loans.kl:26:21: error: cannot use `n` while a writable view of `n` is in use
+// error: closures_loans.kl:27:18: error: cannot use `n` while a writable view of `n` is in use
+// error: closures_loans.kl:30:5: error: this call gets two views of `n`, and may write through one of them
+// error: closures_loans.kl:31:5: error: this call gets two views of `n`, and may write through one of them
+// error: closures_loans.kl:40:5: error: this call gets two views of `v`, and may write through one of them
+// error: closures_loans.kl:48:5: error: this call gets two views of `m`, and may write through one of them
+// no-error: closures_loans.kl:44

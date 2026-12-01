@@ -273,6 +273,10 @@ pub struct Globals {
     /// The closure structs a first pass over a closure's body made and
     /// threw away (milestone J, check/closures.rs `closure_ret_probe`).
     pub closure_dead: RefCell<Vec<crate::types::StructId>>,
+    /// The calls that gave a view closure to an `Fn`-bounded parameter, or
+    /// `()` to a result parameter, accepted pending the verdicts (milestone
+    /// J, check/callonly.rs).
+    pub obligations: RefCell<Vec<crate::check::Obligation>>,
     /// The projection parameters of each root parameter (milestone I: a
     /// call's bounds check visits only its own, the fifth verification's
     /// MINOR 3), indexed as `params` grows.
@@ -1307,6 +1311,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         expansion_edges: RefCell::new(Vec::new()),
         closure_funcs: RefCell::new(Vec::new()),
         closure_dead: RefCell::new(Vec::new()),
+        obligations: RefCell::new(Vec::new()),
         proj_roots: RefCell::new((0, HashMap::new())),
         bound_args: RefCell::new((0, 0, std::collections::HashSet::new())),
         traits: crate::types::Traits::default(),

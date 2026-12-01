@@ -74,6 +74,10 @@ pub struct Program {
     pub proj_stops: Vec<(crate::types::ParamId, String, String)>,
     /// Per function (its span), where the check first lost a type.
     pub lost_at: Vec<(Span, Span)>,
+    /// Which functions' type parameters are call-only or result-only
+    /// (milestone J, check/callonly.rs), for the tools.
+    #[allow(dead_code)] // the tools' (milestone J's step J4)
+    pub verdicts: crate::check::Verdicts,
 }
 
 /// A `test fn` (milestone P).

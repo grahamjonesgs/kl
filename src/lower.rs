@@ -322,6 +322,9 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         }
         // Monomorphization reaches instances, never templates (milestone U).
         assert!(f.tparams.is_empty(), "the generic function `{}` reached lowering", f.name);
+        // `()` reaches an instance only as a local, a result or an
+        // `Option`/`Result` payload (milestone J, plan §30.5.9).
+        debug_assert!(f.params.iter().all(|&l| f.locals[l].ty != Type::Unit), "a parameter of type () reached lowering in `{}`", f.name);
         if f.is_intrinsic() {
             continue; // each call is lowered in place (milestone H)
         }
@@ -385,6 +388,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         if crate::types::has_param(&Type::Struct(id), &d) {
             continue;
         }
+        debug_assert!(s.fields.iter().all(|(_, t)| *t != Type::Unit && !matches!(t, Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, _) | Type::Ptr(e, _) if **e == Type::Unit)), "a field or element of type () reached lowering in `{}`", s.name);
         let name = m.struct_names[id].clone();
         // (A type of the prelude's, milestone W, only when used.)
         // (A closure's, milestone J, only when used.)

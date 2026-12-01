@@ -20184,6 +20184,55 @@ The build of J-a, step by step (§30.12), on branch `closures`.
   18 lines added. Every tests/fail program of main gives main's
   diagnostics (340 programs).
 
+- **J3**: ownership (§30.5.3–§30.5.9). View closures are second-class
+  through `view_targets`, passed to their bodies by value; captured views
+  are never assigned (a `move` copy of a `var` view included); a view
+  closure has no state of its own that changes; the mixed and
+  view-of-view refusals, with the helps of §30.5.2 (JD31: `move` offered
+  only when no viewed `var` is written). Call-only and result-only
+  (check/callonly.rs): after every template is checked, a walk over every
+  mention of each candidate parameter in its function's body and the
+  bodies of the closures in it, and a fixpoint over the calls between
+  functions (forwarding by value, by view, by capture; mutual recursion
+  keeps the greatest fixpoint); rule 3 at each `impl`. A call giving a
+  view closure (or a view of a closure or of a parameter) to an
+  `Fn`-bounded parameter, or `()` to a result parameter, is accepted while
+  checking and checked against the verdicts afterwards, with the reason
+  and the helps. D: a view closure given to a type parameter is a view
+  argument of the call (borrow.rs, one line: the template's parameter type
+  doesn't say it), so its loans are checked against the call's other
+  arguments; a view closure's struct literal isn't storage (own.rs, as a
+  tuple's). A: owning closures drop as structs, an `FnOnce` call consumes
+  the closure, drop order Rust's. The handlers' per-instance walk follows
+  the resolved closure calls (nothing new). D11's message for a closure
+  passed on by a bigger view each time suggests the `f: *F` form. lower.rs
+  asserts (debug) that no parameter, field or element of type `()`
+  reaches it. Tests: run/closures_views, closures_drop, closures_generic,
+  closures_forward, closures_result, closures_every, closures_modules/,
+  hw/closures_irq (with Rust twins); fail/closures_views, closures_loans,
+  closures_capture, closures_result, and closures_recursion's `*F`
+  growth; unit tests (check/closures_tests.rs): the capture table and the
+  16-byte rule, `move`, a closure's type parameters, §30.4.3's table, the
+  call-only and result-only fixpoints. The debug recheck (D19) reports
+  nothing for J's instances, so JD40's exemptions weren't needed (none
+  was built). tests/ir.sums: only the new programs' 22 lines.
+  **The corpus** (~/.cache/kl-closures-tmp/corpus, gen.py and run.py):
+  532 programs (the captured variable: a `let` number, a `var` read, a
+  `var` written, a `String` read, a `String` moved, a `str` parameter, a
+  static `str`, a slice parameter, `self`; plain or `move`; called
+  locally, given to a call-only function, a storing one, a lazy adapter,
+  a consumer, an `Option` combinator, a key sort, J-a's user-written
+  versions of J-b's; then nothing, a read, a write, a move of the
+  variable, a second call), each built by J and by rustc and run where
+  both accept: 374 both accept with the same output, 102 both refuse, 52
+  refused by J only, all a view closure given to a function that keeps
+  it (V's kind), 4 accepted by J only, all a view closure called again
+  after it was given by value (rustc E0382: Rust's closure holding a
+  `&mut` moves; Kl's is `Copy`, JD26, JD42, its copies sharing its loans,
+  so the program prints what Rust's would with `&mut`). No other
+  difference. Of the 152 storing and lazy-adapter programs, 66 are
+  refused for a view closure.
+
 **Decisions made in the build** (decided by Claude, for Graham to review):
 
 - **JD44. A closure struct's LLVM and DWARF type name is the name messages
@@ -20205,3 +20254,36 @@ The build of J-a, step by step (§30.12), on branch `closures`.
   None; } Some(x) }` through an inference variable Kl doesn't have (as
   §30.4.5 says), and `Ok::<i64, String>(..)` is what rustc needs where
   Kl's tail-filling gives `Result<i64, String>`.
+- **JD47. The corpus's expected differences gain JD42's: a view closure
+  used after it was given away by value** (rustc E0382). §30.12 listed
+  only JD5's copies and §29's cases; a view closure is `Copy` (JD26), so
+  `apply(c); c(2);` compiles in Kl, and the copy shares `c`'s views and
+  loans, so the program does what Rust's does with a `&mut` capture.
+- **JD48. A view closure for an `Fn`-bounded parameter, or `()` for a
+  result parameter, is accepted while the call is checked and judged
+  after the fixpoint** (check/callonly.rs `Obligation`): call-only and
+  result-only are known only once every template is checked, and calls
+  are checked before that. The error is reported at the call then, with
+  the parameter's reason.
+- **JD49. `()` is a type argument only of a parameter that an `Fn`
+  bound's result of the same function names (and is result-only)**,
+  narrower than §30.5.9's text, which allowed any result-only parameter.
+  A main program has no `Fn` bound, so every program main refuses for a
+  `()` type argument (`id(h())`, `g::<()>()` of a `fn g<R>() -> [dyn]R`)
+  keeps U's message exactly (invariant 1); the closures' cases
+  (`with_lock`, `retry`) are all of this form.
+- **JD50. The call-only walk is conservative where §30.5.5 is silent**: an
+  `F` value as a block's, `if`'s or `match`'s result, assigned, or
+  discarded by hand (`f;`) counts as kept; a value of a closure that only
+  views `f` may go anywhere D lets a view go (rule 2(d), "by view,
+  always"). A parameter so judged keeps view closures out, which is safe;
+  none of the library's or the tests' functions needs more.
+- **JD51. borrow.rs gains one rule and own.rs one exemption** (§30.5.6
+  said nothing there is new): a by-value argument whose own type is a view
+  closure is a view argument of the call, though the template's parameter
+  type (`F`) isn't a view, so its loans meet the other arguments' (`foo(|x|
+  n += x, n)`, `two(|x| n += x, |x| n -= x)`, `with_ref(|x| n += x,
+  &n)`); and a view closure's struct literal isn't storage for own.rs's
+  static-`str` rule, as a tuple's isn't. Main's programs have no view
+  values for non-view parameters, so neither changes them.
+

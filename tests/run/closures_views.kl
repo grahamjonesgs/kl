@@ -1,0 +1,68 @@
+// View closures (milestone J, plan §30.5.3, §30.5.4): what they may write
+// (through a captured view, and a viewed `var` whole), copied at each
+// call (a warning over 64 bytes, JD43), given to functions that only call
+// them; a type made of `Copy`-bounded parameters is copied (JD34).
+
+fn each<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+struct Holder<F> {
+    f: F,
+}
+
+/// Keeps its closure: `(T, T)` with `T: Copy` is copied into it, so the
+/// closure is a value closure.
+fn pair_adder<T: Copy>(p: (T, T), f: fn(T, T) -> i64) -> i64 {
+    let h = Holder { f: move |x: i64| x + f(p.0, p.1) };
+    let g = || f(p.0, p.1);
+    (h.f)(g())
+}
+
+fn sum(a: i64, b: i64) -> i64 {
+    a + b
+}
+
+fn fill(xs: []i64, p: *i64) {
+    each(xs.len, |i| {
+        xs[i] = i * i;
+        *p += 1;
+    });
+}
+
+fn main() {
+    var n = 0;
+    var arr = [0, 0, 0, 0];
+    fill(arr[..], &n);
+    print(arr, " ", n, "\n");
+
+    var total = 0;
+    each(3, |i| total += i);
+    total = 0;
+    each(4, |i| total += i);
+    print(total, "\n");
+
+    // A `let` view closure is called without `var` (JD42), and copied
+    // into another closure, which calls the copy.
+    var m = 0;
+    let add = |x: i64| m += x;
+    add(1);
+    each(3, |i| add(i));
+    print(m, "\n");
+
+    let big: [9]i64 = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    var acc = 0;
+    let t = (&acc, big);
+    let heavy = |i: i64| *t.0 += t.1[i];
+    heavy(8);
+    print(acc, " ", pair_adder((2, 3), sum), "\n");
+}
+
+// warning: this closure is 80 bytes and is copied at each call
+// out: [0, 1, 4, 9] 4
+// out: 6
+// out: 4
+// out: 9 10

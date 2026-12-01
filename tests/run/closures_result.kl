@@ -1,0 +1,104 @@
+// `()` as a closure's result (milestone J, plan §30.5.9, JD28, JD41):
+// a result type parameter that is only passed on as a result may be `()`.
+// Rust's `with_lock(|| { count += 1; })`.
+
+var LOCKS: i64 = 0;
+
+fn log(i: i64) {
+    print("log ", i, "\n");
+}
+
+fn with_lock<R, F: FnOnce() -> R>(f: F) -> R {
+    LOCKS += 1;
+    each(2, |i| log(i));
+    let r = f();
+    LOCKS -= 1;
+    r
+}
+
+/// A consumer: its closure (which returns nothing, and mentions no `R`)
+/// leaves `with_lock`'s `R` result-only.
+fn each<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+fn retry<R, F: FnMut() -> Option<R>>(n: i64, f: F) -> Option<R> {
+    var f = f;
+    for _ in 0..n {
+        if let Some(r) = f() {
+            return Some(r);
+        }
+    }
+    None
+}
+
+/// Through another result-only parameter, and an `if`.
+fn guarded<R, F: FnOnce() -> R, G: FnOnce() -> R>(on: bool, f: F, g: G) -> R {
+    let r = if on { with_lock(f) } else { with_lock(g) };
+    r
+}
+
+fn attempt<R, E, F: FnOnce() -> Result<R, E>>(f: F) -> Result<R, E> {
+    match f() {
+        Ok(v) => Ok(v),
+        Err(e) => Err(e),
+    }
+}
+
+trait Runner {
+    fn run<R, F: FnOnce() -> R>(var self, f: F) -> R;
+}
+
+struct Counter {
+    runs: i64,
+}
+
+impl Runner for Counter {
+    fn run<R, F: FnOnce() -> R>(var self, f: F) -> R {
+        self.runs += 1;
+        f()
+    }
+}
+
+fn main() {
+    var count = 0;
+    with_lock(|| {
+        count += 1;
+    });
+    let c = with_lock(|| count * 10);
+    print(count, " ", c, " ", LOCKS, "\n");
+
+    var tries = 0;
+    let got = retry(5, || {
+        tries += 1;
+        if tries == 3 { Some(()) } else { None }
+    });
+    print(got.is_some(), " ", tries, "\n");
+    let n = retry(2, || Some(tries));
+    print(n, "\n");
+
+    guarded(true, || print("on\n"), || print("off\n"));
+    let r: Result<(), String> = attempt(|| Err(format("no")));
+    print(r.is_err(), "\n");
+
+    var k = Counter { runs: 0 };
+    k.run(|| print("ran\n"));
+    print(k.run(|| 5), " ", k.runs, "\n");
+}
+
+// out: log 0
+// out: log 1
+// out: log 0
+// out: log 1
+// out: 1 10 0
+// out: true 3
+// out: Some(3)
+// out: log 0
+// out: log 1
+// out: on
+// out: true
+// out: ran
+// out: 5 2

@@ -921,7 +921,12 @@ impl FnChecker<'_> {
             let copy = crate::check::ops::copies(&ty, &d).is_ok();
             // A captured view (or a part of one) is never assigned (plan
             // §30.5.3, JD25): writes go through it.
-            if writes && view {
+            // (A `let` assigned is main's error already.)
+            if writes && view && !info.mutable {
+                bad = true;
+                continue;
+            }
+            if writes && view && move_ {
                 let at = mine.iter().find(|(_, u, _)| *u == Use::Write).unwrap().2;
                 self.diags.push(
                     Diag::error(at, format!("`{name}` is a view the closure copied; a closure can't change its views"))
@@ -937,20 +942,20 @@ impl FnChecker<'_> {
                 } else {
                     CaptureMode::Move
                 }
-            } else if moves {
-                CaptureMode::Move
-            } else if writes {
-                // (A `let` written was refused by the checker.)
-                CaptureMode::View(View::Mut)
             } else if is_var && view {
                 // A `var` holding a view would need a view of a view.
                 self.diags.push(
-                    Diag::error(used, format!("the closure would need a view of `{name}`, which is itself a view (a `var` of type {})", crate::names::a_code(&self.show(&ty))))
+                    Diag::error(used, format!("the closure would need a view of `{name}`, which is itself a view (a `var` of type `{}`)", self.show(&ty)))
                         .note(Some(decl), format!("`{name}` is declared here"))
                         .help(format!("make it a `let` (closures copy views): `let {name} = {name};` before the closure, or write `move`")),
                 );
                 bad = true;
                 continue;
+            } else if moves {
+                CaptureMode::Move
+            } else if writes {
+                // (A `let` written was refused by the checker.)
+                CaptureMode::View(View::Mut)
             } else if ty == Type::Str && !is_var && info.static_str {
                 CaptureMode::StaticStr
             } else if !is_var && copy {
@@ -1009,7 +1014,7 @@ impl FnChecker<'_> {
             } else if !move_ {
                 dg.help("write `move`: the closure then copies what it reads, and owns the rest")
             } else {
-                dg
+                dg.help(format!("take what it needs from `{}` first (`let k = {}.len;`), and capture that", o.name, o.name))
             };
             self.diags.push(dg);
             return err_expr(span);
@@ -1019,7 +1024,7 @@ impl FnChecker<'_> {
             let name = cp.name.clone();
             self.diags.push(
                 Diag::error(cp.used, format!("a closure that holds a view can't change state of its own (`{name}`)"))
-                    .note(Some(c.head), "under `move` it writes its own copy of `{name}`; a closure holding a view is passed by copy, so the change would be lost")
+                    .note(Some(c.head), format!("under `move` it writes its own copy of `{name}`; a closure holding a view is passed by copy, so the change would be lost"))
                     .help(format!("keep `{name}` in a `var` outside, which the closure then views (leave out `move`)")),
             );
             return err_expr(span);
@@ -1176,7 +1181,7 @@ impl FnChecker<'_> {
         let size = crate::types::size_align(&cty, &d).0;
         if holds_view && size > VIEW_CLOSURE_WARN && !crate::types::has_param(&cty, &d) {
             let big = caps.iter().max_by_key(|(_, _, t)| crate::types::size_align(t, &d).0).map(|(_, cp, _)| cp.name.clone()).unwrap_or_default();
-            self.diags.push(Diag::warning(c.head, format!("this closure is {size} bytes and is copied at each call: bind the part it needs (`let a = {big}.0;`) first")).note(None, format!("it holds views, so it is passed to its body by copy; its largest capture is `{big}`")));
+            self.diags.push(Diag::warning(c.head, format!("this closure is {size} bytes and is copied at each call: bind the part of `{big}` it needs to a `let` first")).note(None, format!("it holds views, so it is passed to its body by copy; its largest capture is `{big}`")));
         }
         hir::Expr { kind: H::StructLit(vals), ty: cty, span }
     }

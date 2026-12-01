@@ -155,8 +155,10 @@ impl<'a> StaticStrs<'a> {
                 let Type::Struct(id) = e.ty else { return };
                 let def = &defs.structs[id];
                 // A tuple isn't storage either (milestone Q): one holding a
-                // str is a view, kept only in locals.
-                if def.tuple {
+                // str is a view, kept only in locals. Nor is a closure that
+                // holds a view (milestone J); one that doesn't holds static
+                // strings only (checked here).
+                if def.tuple || (crate::types::is_closure(&e.ty, &defs) && crate::types::view_like(&e.ty, &defs)) {
                     return;
                 }
                 for (i, x) in fs {

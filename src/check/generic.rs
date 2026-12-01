@@ -363,6 +363,10 @@ impl FnChecker<'_> {
         // The closures (milestone J, plan §30.4.5): each pass types every
         // closure whose parameter types are all known by then, and learns
         // what its type and result tell, until a pass types none.
+        // A closure nothing types that way is typed as any argument (its
+        // parameters' types written), the first such one when a pass types
+        // none, and what it tells may type the others.
+        let has_closures = rank.contains(&3);
         loop {
             let mut typed = 0;
             for (i, a) in args.iter().enumerate() {
@@ -375,28 +379,28 @@ impl FnChecker<'_> {
                 let x = self.expr(a, want.as_ref());
                 self.closure_hint = None;
                 self.unify(&params[i], &x.ty, gens, &mut map);
-                // Its result gives the bound's `Output` binding.
-                if let Type::Param(p) = &params[i]
-                    && let Some((_, _, r)) = crate::types::closure_sig(&x.ty, &self.g.defs())
-                    && let Some(out) = self.fn_output_pattern(*p)
-                {
-                    self.unify(&out, &r, gens, &mut map);
-                }
+                self.learn_fn_bound(&params[i], &x.ty, gens, &mut map);
                 xs[i] = Some(x);
                 typed += 1;
             }
             if typed == 0 {
-                break;
+                let Some(i) = (0..args.len()).find(|&i| rank[i] == 3 && xs[i].is_none()) else { break };
+                let want = (!self.unknown_in(&params[i], gens, &map)).then(|| self.subst_known(&params[i], gens, &map));
+                let x = self.expr(&args[i], want.as_ref());
+                self.unify(&params[i], &x.ty, gens, &mut map);
+                self.learn_fn_bound(&params[i], &x.ty, gens, &mut map);
+                xs[i] = Some(x);
             }
         }
-        // A closure nothing typed: as any argument (its parameters'
-        // types must be written then).
-        for (i, a) in args.iter().enumerate() {
-            if rank[i] == 3 && xs[i].is_none() {
-                let want = (!self.unknown_in(&params[i], gens, &map)).then(|| self.subst_known(&params[i], gens, &map));
-                let x = self.expr(a, want.as_ref());
-                self.unify(&params[i], &x.ty, gens, &mut map);
-                xs[i] = Some(x);
+        // A function value (or a closure's value) given for an
+        // `Fn`-bounded parameter tells the bound's arguments and result
+        // (milestone J): `compose(double, inc)`.
+        if has_closures || gens.iter().any(|&p| self.param_fn(p).is_some()) {
+            for i in 0..args.len() {
+                if let Some(x) = &xs[i] {
+                    let t = x.ty.clone();
+                    self.learn_fn_bound(&params[i], &t, gens, &mut map);
+                }
             }
         }
         // The bindings of the callee's bounds whose owner is known give
@@ -536,6 +540,34 @@ impl FnChecker<'_> {
         }
     }
 
+    /// What a value of type `t` given for a parameter of type `param` (a
+    /// type parameter with an `Fn`-family bound) tells of the bound's
+    /// arguments and result (milestone J): its parameter types are the
+    /// `Args`, its result the `Output`.
+    fn learn_fn_bound(&self, param: &Type, t: &Type, gens: &[ParamId], map: &mut TArgs) {
+        let Type::Param(p) = param else { return };
+        let Some((_, a)) = self.param_fn(*p) else { return };
+        let d = self.g.defs();
+        let (ps, r) = match t {
+            t if crate::types::is_closure(t, &d) => {
+                let (_, ps, r) = crate::types::closure_sig(t, &d).unwrap();
+                (ps, r)
+            }
+            Type::Fn(ps, r) => (ps.clone(), (**r).clone()),
+            _ => return,
+        };
+        if let Some(want) = crate::types::fn_args(&a, &d)
+            && want.len() == ps.len()
+        {
+            for (w, x) in want.iter().zip(&ps) {
+                self.unify(w, x, gens, map);
+            }
+        }
+        if let Some(out) = self.fn_output_pattern(*p) {
+            self.unify(&out, &r, gens, map);
+        }
+    }
+
     /// The `Output` binding of type parameter `p`'s `Fn`-family bound, as
     /// written (a type of the callee's parameters), or its projection.
     pub(super) fn fn_output_pattern(&self, p: ParamId) -> Option<Type> {
@@ -599,7 +631,13 @@ impl FnChecker<'_> {
         }
         let targs: Vec<Type> = map.into_iter().map(Option::unwrap).collect();
         let mut ok = true;
-        for t in &targs {
+        for (p, t) in gens.iter().zip(&targs) {
+            // A view closure for an `Fn`-bounded parameter, `()` for a
+            // result: accepted if the parameter turns out call-only or
+            // result-only (milestone J, check/callonly.rs).
+            if crate::check::ops::storable_arg(t, &self.g.defs()).is_err() && self.pending_arg(*p, t, span) {
+                continue;
+            }
             ok &= self.g.type_arg_ok(t, span, self.diags);
         }
         if !ok || targs.iter().any(Type::contains_error) {
@@ -708,7 +746,12 @@ impl FnChecker<'_> {
             let inst = i.subst(map, self.g.defs());
             let Err(w) = crate::gtraits::satisfies_inst(t, &inst, &self.g.defs(), os) else { continue };
             let shown = self.show(t).to_string();
-            let it = self.g.inst_text(&inst, t);
+            // (An `Fn` bound with the result the parameter's bound gives.)
+            let once = self.g.traits.lang.fn_once;
+            let it = match self.g.params[p].insts.iter().find(|j| self.g.traits.lang.fn_kind(i.trait_).is_some() && Some(j.trait_) == once && j.args == i.args) {
+                Some(j) => self.g.inst_text(&crate::types::TraitInst { bindings: j.bindings.clone(), ..i.clone() }.subst(map, self.g.defs()), t),
+                None => self.g.inst_text(&inst, t),
+            };
             // A closure of a weaker kind than the bound's (milestone J,
             // plan §30.4.3): what makes it so.
             if let Some(need) = self.g.traits.lang.fn_kind(inst.trait_)
@@ -718,10 +761,6 @@ impl FnChecker<'_> {
                 && let Type::Struct(sid) = t
                 && let Some((c, _)) = crate::types::closure_of(*sid, &self.g.defs())
             {
-                // (With the result the parameter's bound gives.)
-                let once = self.g.traits.lang.fn_once;
-                let bound = self.g.params[p].insts.iter().find(|j| Some(j.trait_) == once && j.args == i.args).map(|j| j.bindings.clone()).unwrap_or_default();
-                let it = self.g.inst_text(&crate::types::TraitInst { bindings: bound, ..i.clone() }.subst(map, self.g.defs()), t);
                 let mut d = Diag::error(span, format!("`{shown}` is `{}`, but `{who}` needs `{it}` of `{pn}`", kind.name()));
                 let why = if kind == crate::types::FnKind::Once { c.captures.iter().find(|x| x.moves) } else { c.captures.iter().find(|x| x.writes) };
                 if let Some(x) = why {
@@ -1333,11 +1372,19 @@ pub(super) fn expansion(g: &Globals, diags: &mut Diags) -> Vec<Option<usize>> {
         seen.push((e.from, e.to, &e.arg));
         let q = &g.params[e.to].name;
         let arg = g.show(&e.arg);
-        diags.push(
-            Diag::error(e.span, format!("`{}` gives `{q}` the type `{arg}` on a path that comes back to it: each instance would need a bigger one, without end", e.what))
-                .note(None, "generic code is compiled once per list of type arguments (monomorphization), so the type arguments around a cycle of calls must stay the same")
-                .help("keep the type arguments the same around the cycle, or make the part that changes a value"),
-        );
+        let mut dg = Diag::error(e.span, format!("`{}` gives `{q}` the type `{arg}` on a path that comes back to it: each instance would need a bigger one, without end", e.what))
+            .note(None, "generic code is compiled once per list of type arguments (monomorphization), so the type arguments around a cycle of calls must stay the same")
+            .help("keep the type arguments the same around the cycle, or make the part that changes a value");
+        // A closure passed on by view each time round (milestone J, plan
+        // §30.8, the verification's NIT 3): the `f: *F` form.
+        if let Type::Ptr(x, View::Mut | View::Const) = &e.arg
+            && let Type::Param(p) = &**x
+            && g.params[*p].insts.iter().any(|i| g.traits.lang.fn_kind(i.trait_).is_some())
+        {
+            let pn = &g.params[*p].name;
+            dg = dg.help(format!("take the closure by view in the recursive function, `f: *{pn}`, and pass `f` itself on: a helper called once with `&f` starts it"));
+        }
+        diags.push(dg);
     }
     // The parameters in a cycle that may grow (mono.rs's budget).
     may_grow_of(&g.params, &d, edges.iter())

@@ -1,0 +1,135 @@
+// Call-only parameters passed on (milestone J, plan §30.5.5, JD29): by
+// value, by view (`*F`, the view rows of §30.4.3), and captured by a
+// closure; each keeps the parameter call-only, so the callers' closures
+// may hold views. (rustc's twins pass `&mut f`.)
+
+/// Calls `f` with each index below `n`.
+fn each_index<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+/// Counts the indexes `f` accepts: `f` is captured (by view) by a closure
+/// given to `each_index`.
+fn count_if<F: Fn(i64) -> bool>(n: i64, f: F) -> i64 {
+    var c = 0;
+    each_index(n, |i| if f(i) {
+        c += 1;
+    });
+    c
+}
+
+/// The positive ones only: a closure that doesn't touch `f` beside one
+/// that does (the verification's `apply_pos`).
+fn apply_pos<F: FnMut(i64)>(xs: []const i64, f: F) {
+    var f = f;
+    let pos = |x: *const i64| *x > 0;
+    for i in 0..xs.len {
+        if pos(&xs[i]) {
+            f(xs[i]);
+        }
+    }
+}
+
+struct Node {
+    value: i64,
+    kids: [dyn]i64,
+}
+
+/// `*F` implements `FnMut`: the view `f` is the receiver, and is copied
+/// to each recursive call.
+fn visit<F: FnMut(i64)>(t: []const Node, i: i64, f: *F) {
+    f(t[i].value);
+    for k in 0..t[i].kids.len {
+        visit(t, t[i].kids[k], f);
+    }
+}
+
+/// Calls `f` with each value of the tree under `t[0]`.
+fn walk<F: FnMut(i64)>(t: []const Node, f: F) {
+    var f = f;
+    visit(t, 0, &f);
+}
+
+/// By value to another call-only parameter.
+fn twice<F: FnMut(i64)>(f: F) {
+    each_index(2, f);
+}
+
+/// Mutual recursion through call-only parameters.
+fn even_steps<F: FnMut(i64)>(n: i64, f: *F) {
+    if n > 0 {
+        f(n);
+        odd_steps(n - 1, f);
+    }
+}
+
+fn odd_steps<F: FnMut(i64)>(n: i64, f: *F) {
+    if n > 0 {
+        f(-n);
+        even_steps(n - 1, f);
+    }
+}
+
+fn steps<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    even_steps(n, &f);
+}
+
+/// A call-only `G` given a view `*F`.
+fn through<F: FnMut(i64)>(f: F) {
+    var f = f;
+    twice(&f);
+}
+
+fn main() {
+    let limit = 2;
+    var big = 4;
+    big += 0;
+    print(count_if(6, |x| x > limit && x < big), "\n");
+
+    var sum = 0;
+    apply_pos([3, -1, 4][..], |x| sum += x);
+    print(sum, "\n");
+
+    var tree: [dyn]Node = [];
+    append(&tree, Node { value: 1, kids: [] }, Node { value: 2, kids: [] }, Node { value: 3, kids: [] });
+    append(&tree[0].kids, 1, 2);
+    var seen = 0;
+    var order: [dyn]i64 = [];
+    walk(tree[..], |v| {
+        seen += v;
+        append(&order, v);
+    });
+    print(seen, " ", order, "\n");
+
+    var calls = 0;
+    twice(|i| calls += i + 1);
+    print(calls, "\n");
+
+    var trace: [dyn]i64 = [];
+    steps(4, |x| append(&trace, x));
+    print(trace, "\n");
+
+    // A value closure given by view: its own state changes.
+    var k = 0;
+    var counter = move |i: i64| {
+        k += i;
+        print(k, " ");
+    };
+    through(counter);
+    print("\n");
+    var t2 = 0;
+    through(|i| t2 += 10 + i);
+    print(t2, "\n");
+}
+
+// out: 1
+// out: 7
+// out: 6 [1, 2, 3]
+// out: 3
+// out: [4, -3, 2, -1]
+// out: 0 1 
+// out: 21
