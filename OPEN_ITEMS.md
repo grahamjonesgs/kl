@@ -764,8 +764,12 @@ Graham may reorder):
   0 MAJOR, 1 MINOR): a copy of `F: FnMut() + Copy` counted as a read;
   fixed in Ja-f18 (checker only; a copy of a type parameter bounded
   `FnMut`/`FnOnce` is a write, as JD42 has it; Rust's acceptance of the
-  template alone recorded as the cost). Next: the board, then J-b (J5–J7,
-  the library).
+  template alone recorded as the cost). **Merged** c9d5e12 (2026-12-01)
+  after the board tests (kits from e8d030f; Ja-f18 is checker-only, no
+  tests/ir.sums line changed): Linux 846/846 normal and checked, the
+  board's klc 97/97, bare metal 11/12 normal and checked (reaction needs
+  the button), board-check 19 PASS; /usr/bin/klc is Ja-f18's. Next: J-b
+  (J5–J7, the library).
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
