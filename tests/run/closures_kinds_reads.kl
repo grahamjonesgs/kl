@@ -55,6 +55,34 @@ fn run(cfg: *Cfg) -> i64 {
     apply(|| twice(|| cfg.scale * 3))
 }
 
+fn call0<F: Fn()>(f: F) {
+    f();
+}
+
+fn call1<F: Fn(i64)>(f: F) {
+    f(1);
+}
+
+/// A captured `Fn` closure that only reads through a writable view,
+/// called, given on or copied: the closure calling it stays `Fn` (the
+/// third verification's MINOR 2: q1, q2, q4; the Rust twins print the
+/// same). So does a type parameter bounded by `Fn`.
+fn calls(p: *[dyn]i64) {
+    let c = || print(p[0], " ");
+    call0(|| c());
+    call0(|| call0(c));
+    call0(|| {
+        let d = c;
+        d();
+    });
+    let k = |n: i64| print(p[0] + n, "\n");
+    call1(|r: i64| k(r));
+}
+
+fn by_bound<F: Fn()>(f: F) {
+    call0(|| f());
+}
+
 fn main() {
     var a = 5;
     var arr = [1, 2, 3];
@@ -74,6 +102,11 @@ fn main() {
         let g = || *p + 1;
         g()
     }), " ", apply(|| twice(|| *p)), "\n");
+    var w: [dyn]i64 = [];
+    append(&w, 42);
+    calls(&w);
+    by_bound(|| print(w.len, "\n"));
+    free(w);
 }
 
 // out: 12
@@ -81,3 +114,5 @@ fn main() {
 // out: 10
 // out: 12
 // out: 6 10
+// out: 42 42 42 43
+// out: 1

@@ -273,7 +273,9 @@ pub enum Ev {
     /// A view closure's captures, each with whether it writes (milestone
     /// J, the second verification's BLOCKER 1): checked as a call's
     /// arguments are, since the closure's body takes them to be apart.
-    Captures(Vec<(Var, bool)>, Span),
+    /// Each capture: its variable, whether it writes (its field's type),
+    /// its name, its first use in the body, and whether it is a closure.
+    Captures(Vec<(Var, bool, String, Span, bool)>, Span),
     /// `swap`'s two places (milestone I, the second verification's
     /// BLOCKER 1): refused if they overlap and one is a view a call made
     /// (`index_mut`'s, a method's): two writable views of one owner, as
@@ -1833,21 +1835,21 @@ impl<'a> Builder<'a> {
             // arguments of a call are.
             H::StructLit(fs) if is_view && crate::types::is_closure(&e.ty, &self.prog.defs()) => {
                 let d = self.prog.defs();
-                let mut caps: Vec<(Var, bool)> = Vec::new();
+                let mut caps: Vec<(Var, bool, String, Span, bool)> = Vec::new();
+                let Type::Struct(cid) = &e.ty else { unreachable!() };
+                let info = crate::types::closure_of(*cid, &d).map(|(c, _)| c.captures.clone()).unwrap_or_default();
                 for (k, x) in fs {
                     if let Some(v) = self.expr(x, Mode::Value) {
-                        let ft = match &e.ty {
-                            Type::Struct(id) => self.prog.structs[*id].fields.get(*k).map(|f| f.1.clone()).unwrap_or(Type::Error),
-                            _ => Type::Error,
-                        };
-                        caps.push((v, view_writes(&ft, &d)));
+                        let ft = self.prog.structs[*cid].fields.get(*k).map(|f| f.1.clone()).unwrap_or(Type::Error);
+                        let (name, used) = info.get(*k).map(|c| (c.name.clone(), c.used)).unwrap_or_else(|| (String::new(), e.span));
+                        caps.push((v, view_writes(&ft, &d), name, used, crate::types::is_closure(&ft, &d)));
                     }
                 }
                 if caps.len() > 1 {
                     self.emit(Ev::Captures(caps.clone(), e.span));
                 }
                 let dst = self.temp();
-                self.emit(Ev::Copy { dst, srcs: caps.into_iter().map(|(v, _)| v).collect() });
+                self.emit(Ev::Copy { dst, srcs: caps.into_iter().map(|c| c.0).collect() });
                 return Some(dst);
             }
             H::StructLit(fs) if is_view => {

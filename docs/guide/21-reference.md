@@ -1427,7 +1427,16 @@ error: mismatched types: expected [3]i64, found [2]i64
   it, never kept (until views in structs, V); a closure can't return a
   view, hold both a view and an owner, or be returned from a function but
   as a `fn` (no `impl Trait`); captures are whole variables (Rust 2018's),
-  and a `let` over 16 bytes is viewed, not copied; `move` closures can't be
+  and a `let` over 16 bytes is viewed, not copied; a view closure can't
+  capture two views of one place when either is writable, even if its body
+  only reads through them: `self` (or a writable `p`) beside a view taken
+  from it before the closure (`let a = &self.a;` then `|| append(&self.b,
+  a[0])`; `let first = &p[0];` then `|| print(*first, p.len)`; a copied
+  closure `size = || p.len` beside `p`) is refused where Rust accepts it
+  (it captures fields apart, or reborrows); take the view inside the
+  closure (`self.a[0]`), read-only if the closure must be `Fn`, or make the
+  copied closure inside it, as the error's help says (later, with V);
+  `move` closures can't be
   written in a file that names a value `move`; `()` is a closure's result
   through a result parameter only where an `Fn` bound's result names it.
 - **Drops** (chapters 6 and 11): `free` is shallow; a `Drop` is skipped on

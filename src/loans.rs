@@ -449,8 +449,8 @@ impl<'a> Loans<'a> {
             // An automatic drop that runs a user `Drop` (milestone A, B1).
             Ev::Drop { id, span, call: Some(name), .. } if check && self.live_drops.contains(id) => self.across_call(st, b, i, *span, name, &mut errs),
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
-            Ev::Args(args, span) if check => self.apart(st, args, *span, false, &mut errs),
-            Ev::Captures(args, span) if check => self.apart(st, args, *span, true, &mut errs),
+            Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
+            Ev::Captures(caps, span) if check => self.apart_captures(st, caps, *span, &mut errs),
             Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
             _ => {}
         }
@@ -692,7 +692,7 @@ impl<'a> Loans<'a> {
 
     /// A call's view arguments must not view the same place when one of
     /// them may write it, even through copies of one view.
-    fn apart(&self, st: &State, args: &[(Var, bool)], span: Span, closure: bool, errs: &mut Vec<Found>) {
+    fn apart(&self, st: &State, args: &[(Var, bool)], span: Span, errs: &mut Vec<Found>) {
         for (i, &(vi, wi)) in args.iter().enumerate() {
             for &(vj, wj) in &args[i + 1..] {
                 if !wi && !wj {
@@ -703,21 +703,95 @@ impl<'a> Loans<'a> {
                         let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
                         if a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path) {
                             let name = path_text(self.prog, self.f, if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path });
-                            let what = if closure { "this closure captures" } else { "this call gets" };
-                            let d = Diag::error(span, format!("{what} two views of `{name}`, and may write through one of them"));
+                            let d = Diag::error(span, format!("this call gets two views of `{name}`, and may write through one of them"));
                             let d = if li == lj {
-                                d.note(Some(self.site_span(li)), if closure { "both are this view, captured twice" } else { "both are this view, passed twice" })
+                                d.note(Some(self.site_span(li)), "both are this view, passed twice")
                             } else {
                                 d.note(Some(self.site_span(li)), "one is taken here").note(Some(self.site_span(lj)), "and the other here")
                             };
-                            let d = if closure {
-                                d.note(None, "a closure's body takes what it captures to be apart, as a function takes its view parameters, so it may write through one while it reads through the other; capture one of them (use `p` itself, not a copy of it)")
-                            } else {
-                                d.note(None, "a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value")
-                            };
+                            let d = d.note(None, "a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value");
                             errs.push((d, li, 4));
                             return;
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A view closure's captures (milestone J, the second verification's
+    /// BLOCKER 1): its body takes them to be apart, so two that view one
+    /// place, one of them writably (by its field's type, JD57), are
+    /// refused where the closure is made. A pair where one is a view the
+    /// closure literal itself takes (`&v` of a captured `v`) is left to
+    /// the loan check, which reports it at the borrow (the third
+    /// verification's NIT 2).
+    fn apart_captures(&self, st: &State, caps: &[(Var, bool, String, Span, bool)], span: Span, errs: &mut Vec<Found>) {
+        let fresh = |l: LoanId| {
+            let ln = &self.loans[l as usize];
+            let s = self.site_span(l);
+            ln.param.is_none() && s.lo >= span.lo && s.hi <= span.hi && s.hi > s.lo
+        };
+        for (i, ci) in caps.iter().enumerate() {
+            for cj in &caps[i + 1..] {
+                if !ci.1 && !cj.1 {
+                    continue;
+                }
+                for &li in st.get(ci.0) {
+                    for &lj in st.get(cj.0) {
+                        let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
+                        if !(a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path)) || fresh(li) || fresh(lj) {
+                            continue;
+                        }
+                        let wide = if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path };
+                        let name = path_text(self.prog, self.f, wide);
+                        let mut d = Diag::error(span, format!("this closure captures `{}` and `{}`, two views of `{name}`, and may write through one of them", ci.2, cj.2))
+                            .note(Some(ci.3), format!("`{}` is used here", ci.2))
+                            .note(Some(cj.3), format!("`{}` is used here", cj.2));
+                        // Where a copy's view was taken (a parameter's own
+                        // view needs no note: it is the parameter).
+                        for (c, l, ln) in [(ci, li, a), (cj, lj, b)] {
+                            if ln.param.is_none() && (li != lj || l == li && std::ptr::eq(c, ci)) {
+                                let s = self.site_span(l);
+                                if s.hi > s.lo {
+                                    d = d.note(Some(s), format!("`{}` holds a view of `{}`, taken here", c.2, path_text(self.prog, self.f, &ln.path)));
+                                }
+                            }
+                        }
+                        d = d.note(None, "a closure's body takes what it captures to be apart, as a function takes its view parameters, so it may write through one while it reads through the other");
+                        // The help: the capture named as the place's root is
+                        // the original; take the other's view inside the
+                        // closure from it.
+                        let root = match wide.root {
+                            Root::Local(id) | Root::Param(id) => Some(self.f.locals[id].name.clone()),
+                            _ => None,
+                        };
+                        let orig = [(ci, a), (cj, b)].into_iter().find(|(c, _)| Some(&c.2) == root.as_ref());
+                        let copy = [(ci, a), (cj, b)].into_iter().find(|(c, _)| Some(&c.2) != root.as_ref());
+                        let help = match (orig, copy) {
+                            // A copied closure beside the view it holds.
+                            _ if ci.4 != cj.4 => {
+                                let (c, o) = if ci.4 { (ci, cj) } else { (cj, ci) };
+                                format!("make `{}` inside this closure, so that it views `{name}` through this closure's `{}`, and the closure captures one view", c.2, o.2)
+                            }
+                            (Some((o, ol)), Some((c, cl))) if cl.path.proj.len() <= ol.path.proj.len() => {
+                                format!("use `{}` in the closure where it uses `{}` (both view `{name}`), so the closure captures one view", o.2, c.2)
+                            }
+                            // An element or payload: the path doesn't say which.
+                            (Some((o, _)), Some((c, cl))) if cl.path.proj.iter().any(|p| !matches!(p, Proj::Field(_))) || cl.approx => format!(
+                                "take the view inside the closure: make `{}` there from `{}`, as it is made here (read-only, `*const T` or `[]const T`, if the closure must be `Fn`), so the closure captures only `{}`; or copy what it reads into a value before the closure",
+                                c.2, o.2, o.2
+                            ),
+                            (Some((o, _)), Some((c, cl))) => format!(
+                                "take the view inside the closure: write `{}` there in place of `{}`, so the closure captures only `{}`; or copy what it reads into a value before the closure",
+                                path_text(self.prog, self.f, &cl.path),
+                                c.2,
+                                o.2
+                            ),
+                            _ => format!("capture one of them: use one of `{}` and `{}` in the body, or copy what it reads into a value before the closure", ci.2, cj.2),
+                        };
+                        errs.push((d.help(help), li, 4));
+                        return;
                     }
                 }
             }

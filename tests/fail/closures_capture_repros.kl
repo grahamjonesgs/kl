@@ -1,6 +1,8 @@
 // The second verification's repros a1-a15 (milestone J, BLOCKER 1), each
 // renamed into one file: every one refused (rustc's twins: a1 E0502, a8
 // E0501, a9 E0500; the others' twins E0502 or E0499).
+// Where a capture is a view the closure takes itself (`&v`; a2, a3, a13),
+// the loan error alone reports it (the third verification's NIT 2).
 
 fn each0<F: FnMut()>(f: F) {
     var f = f;
@@ -167,19 +169,22 @@ fn main_a15() {
 }
 
 fn main() {}
-// error: closures_capture_repros.kl:13:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_repros.kl:27:13: error: this closure captures two views of `v`, and may write through one of them
-// error: closures_capture_repros.kl:37:13: error: this closure captures two views of `v`, and may write through one of them
-// error: closures_capture_repros.kl:37:27: error: cannot take a writable view of `v` while a view of `v` is in use
-// error: closures_capture_repros.kl:45:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_repros.kl:59:172: error: cannot assign to `s.a` while a view of `s.a[..]` is in use
-// error: closures_capture_repros.kl:70:13: error: this closure captures two views of `v`, and may write through one of them
-// error: closures_capture_repros.kl:81:13: error: this closure captures two views of `v`, and may write through one of them
-// error: closures_capture_repros.kl:89:11: error: this closure captures two views of `*n`, and may write through one of them
-// error: closures_capture_repros.kl:102:15: error: this closure captures two views of `*self`, and may write through one of them
-// error: closures_capture_repros.kl:115:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_repros.kl:127:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_repros.kl:141:13: error: this closure captures two views of `v`, and may write through one of them
-// error: closures_capture_repros.kl:141:26: error: cannot take a writable view of `v` while a read-only view of `v` is in use
-// error: closures_capture_repros.kl:149:11: error: this closure captures two views of `*p`, and may write through one of them
-// error: closures_capture_repros.kl:160:33: error: this closure captures two views of `p`, and may write through one of them
+
+// error: closures_capture_repros.kl:15:11: error: this closure captures `p` and `r`, two views of `*p`, and may write through one of them
+// error: closures_capture_repros.kl:29:41: error: cannot take a writable view of `v` while a view of `v` is in use
+// error: closures_capture_repros.kl:39:27: error: cannot take a writable view of `v` while a view of `v` is in use
+// error: closures_capture_repros.kl:47:11: error: this closure captures `p` and `t`, two views of `*p`, and may write through one of them
+// error: closures_capture_repros.kl:61:172: error: cannot assign to `s.a` while a view of `s.a[..]` is in use
+// error: closures_capture_repros.kl:72:13: error: this closure captures `p` and `r`, two views of `v`, and may write through one of them
+// error: closures_capture_repros.kl:83:13: error: this closure captures `p` and `g`, two views of `v`, and may write through one of them
+// error: closures_capture_repros.kl:91:11: error: this closure captures `s` and `n`, two views of `*n`, and may write through one of them
+// error: closures_capture_repros.kl:104:15: error: this closure captures `self` and `me`, two views of `*self`, and may write through one of them
+// error: closures_capture_repros.kl:117:11: error: this closure captures `p` and `r`, two views of `*p`, and may write through one of them
+// error: closures_capture_repros.kl:129:11: error: this closure captures `p` and `r`, two views of `*p`, and may write through one of them
+// error: closures_capture_repros.kl:129:36: error: cannot free this [dyn]i64 in `r`: it is reached through a view
+// error: closures_capture_repros.kl:143:26: error: cannot take a writable view of `v` while a read-only view of `v` is in use
+// error: closures_capture_repros.kl:151:11: error: this closure captures `s` and `p`, two views of `*p`, and may write through one of them
+// error: closures_capture_repros.kl:162:33: error: this closure captures `p` and `r`, two views of `p`, and may write through one of them
+// no-error: closures_capture_repros.kl:29:13: error: this closure captures
+// no-error: closures_capture_repros.kl:39:13: error: this closure captures
+// no-error: closures_capture_repros.kl:143:13: error: this closure captures

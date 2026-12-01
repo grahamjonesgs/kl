@@ -127,6 +127,12 @@ impl Walk<'_> {
         if matches!(x.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut)) { Ctx::Through } else { Ctx::Value }
     }
 
+    /// A closure type of kind `Fn` (its kind is worked out when it is
+    /// made, before any body that captures it).
+    fn fn_closure(&self, t: &Type) -> bool {
+        crate::types::closure_sig(t, self.d).is_some_and(|(k, _, _)| k == FnKind::Fn)
+    }
+
     /// A view's own context: a write through it is a `Through`.
     fn through(ctx: Ctx) -> Ctx {
         if matches!(ctx, Ctx::Write | Ctx::Through) { Ctx::Through } else { Ctx::Read }
@@ -143,6 +149,11 @@ impl Walk<'_> {
                         // local or a literal, given to a function value):
                         // what has it may write through it, so the closure
                         // does (invariant 6, the verification's MINOR 1).
+                        // An `Fn` closure only reads through its views,
+                        // called, copied or given on (JD58, the third
+                        // verification's MINOR 2); an `FnMut` one, or a
+                        // type parameter's, as any writable view.
+                        Ctx::Value if self.fn_closure(&e.ty) => Use::Read,
                         Ctx::Value if crate::types::view_writes(&e.ty, self.d) => Use::WriteThrough,
                         Ctx::Value | Ctx::Read => Use::Read,
                         Ctx::Write => Use::Write,
@@ -157,6 +168,7 @@ impl Walk<'_> {
                     Ctx::Value if self.owns(&e.ty) => Ctx::Value,
                     // A writable view taken out of a captured tuple (the
                     // second verification's MINOR 2): a write through it.
+                    Ctx::Value if self.fn_closure(&e.ty) => Ctx::Read,
                     Ctx::Value if crate::types::view_writes(&e.ty, self.d) => Ctx::Through,
                     Ctx::Value => Ctx::Read,
                     c => c,
