@@ -1407,7 +1407,13 @@ impl Globals {
                         x
                     }
                     None => {
-                        diags.push(Diag::error(span, format!("`{shown}.{name}` can't be worked out here")).note(None, "its bound's associated type isn't known in this item"));
+                        let mut d = Diag::error(span, format!("`{shown}.{name}` can't be worked out here")).note(None, "its bound's associated type isn't known in this item");
+                        // (Deeper than klc makes projections: the third
+                        // verification's NIT 1.)
+                        if shown.matches('.').count() >= 3 {
+                            d = d.note(None, format!("klc follows a type parameter's associated types {} levels deep (4 where more than one leads further)", MAX_PROJ_DEPTH + 1));
+                        }
+                        diags.push(d);
                         Type::Error
                     }
                 }
@@ -1733,20 +1739,36 @@ impl Globals {
         // is an error that says so (the second verification's MAJOR 4:
         // I-a stopped at 4 and lowering panicked). (A branching one stays
         // at 4: its projections multiply each level.)
-        if depth > MAX_PROJ_DEPTH {
-            return;
-        }
-        if depth > 3 {
-            let open: usize = self.params[p].insts.iter().map(|i| self.traits.defs.get(i.trait_.0).map_or(0, |td| (0..td.assoc.len()).filter(|a| crate::gtraits::binding(i, *a).is_none()).count())).sum();
-            if open != 1 {
-                return;
-            }
-        }
-        let me = Type::Param(p);
         let root = match self.params[p].of {
             ParamOf::Projection(r) => r,
             _ => p,
         };
+        // The open associated types that lead further: a bound of a trait
+        // with associated types of its own (`type N: Nest`). A leaf (`type
+        // Val;`, `type Val: Copy`) or a supertrait's `Item` doesn't branch
+        // (the third verification's MINOR 2).
+        let leading: usize = if depth > 3 {
+            self.params[p]
+                .insts
+                .iter()
+                .map(|i| {
+                    self.traits.defs.get(i.trait_.0).map_or(0, |td| {
+                        td.assoc.iter().enumerate().filter(|(a, at)| crate::gtraits::binding(i, *a).is_none() && at.bounds.iter().any(|b| self.traits.defs.get(b.trait_.0).is_some_and(|bt| !bt.assoc.is_empty()))).count()
+                    })
+                })
+                .sum()
+        } else {
+            0
+        };
+        if depth > MAX_PROJ_DEPTH || (depth > 3 && leading > 1) {
+            // (Where the projections stop, for the error at a use past
+            // them, `proj_stops`.)
+            if leading > 0 && !self.proj_stops.iter().any(|(r, q, _)| *r == root && *q == p) {
+                self.proj_stops.push((root, p, if depth > MAX_PROJ_DEPTH { MAX_PROJ_DEPTH + 1 } else { 4 }));
+            }
+            return;
+        }
+        let me = Type::Param(p);
         let insts = self.params[p].insts.clone();
         for inst in &insts {
             let Some(td) = self.traits.defs.get(inst.trait_.0) else { continue };
@@ -1966,12 +1988,15 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
             }
             let scope = g.funcs[id].generics.clone();
             let self_ty = g.impl_self(id);
-            let mut preds: Vec<&ast::WherePred> = f.wheres.iter().collect();
+            // (An inherent `impl`'s `where` first, so a method's own may
+            // name what it gives: the third verification's MINOR 1.)
+            let mut preds: Vec<&ast::WherePred> = Vec::new();
             if let Some(md) = &f.method
                 && md.trait_.is_none()
             {
                 preds.extend(md.wheres.iter());
             }
+            preds.extend(f.wheres.iter());
             let mut assumed = Vec::new();
             // (The parameters it shares with its trait or `impl`: a
             // bound on their projections is its own, milestone I-b.)
@@ -1987,7 +2012,22 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
             // after them, so they are taken out by position after it.)
             let mut installed: Vec<(ParamId, crate::types::ParamDef)> = Vec::new();
             let mut n_installed = 0;
-            for w in preds {
+            // (In any order: a predicate whose type names a projection a
+            // later one gives waits for it, as Rust resolves a `where` as a
+            // whole; the third verification's NIT 2.)
+            let mut pending: std::collections::VecDeque<&ast::WherePred> = preds.into_iter().collect();
+            let mut waited = 0;
+            while let Some(w) = pending.pop_front() {
+                if waited < pending.len() + 1 && !pending.is_empty() {
+                    let sc = Scope { params: &scope, self_ty: self_ty.as_ref(), behind_ptr: false };
+                    let mut quiet = Diags::default();
+                    if crate::ide::unrecorded(|| g.resolve_in(&w.ty, sc, &mut quiet)).contains_error() {
+                        pending.push_back(w);
+                        waited += 1;
+                        continue;
+                    }
+                }
+                waited = 0;
                 let start = g.traits.assumptions.len() - n_installed;
                 let k = assumed.len();
                 where_pred(g, w, &scope, self_ty.as_ref(), &mut assumed, Some((&shared, &mut local)), impl_method, Some(&mut local_assume), diags);
@@ -2109,7 +2149,10 @@ pub fn impl_method_wheres(g: &mut Globals, diags: &mut Diags) {
         g.traits.assumptions.extend(others.iter().map(|(t, i)| (t.clone(), TraitInst { bindings: Vec::new(), ..i.clone() })));
         let failing: Vec<(Type, TraitInst)> = {
             let d = g.defs();
-            preds.into_iter().filter(|(ty, inst)| !ty.contains_error() && crate::gtraits::satisfies_inst(ty, inst, &d, false).is_err()).collect()
+            // Each type as the bounds now in force give it: `I.A.Item` is
+            // `i64` under the trait's `I.A: It<Item = i64>` (the third
+            // verification's MAJOR 2).
+            preds.into_iter().filter(|(ty, inst)| !ty.contains_error() && crate::gtraits::satisfies_inst(&normalized(ty, &d), inst, &d, false).is_err()).collect()
         };
         g.traits.assumptions.truncate(n_assume);
         for (p, pd) in installed.into_iter().rev() {
@@ -2691,31 +2734,129 @@ impl Globals {
     /// did (the core review's MAJOR 1).
     pub fn local_param_copies(&mut self, id: usize) -> Vec<(ParamId, Type)> {
         let mut map: Vec<(ParamId, Type)> = Vec::new();
-        for (p, pd) in self.local_param_defs(id) {
+        for (p, mut pd) in self.local_param_defs(id) {
+            pd.copy_of = Some(p);
             let q = self.params.len();
             self.params.push(pd);
             map.push((p, Type::Param(q)));
         }
         // And the projections of those (`Self.A.Item` of `where Self.A:
         // It`), owned by the copies, to any depth (the verification's
-        // MAJOR 2): an instance resolves them through the copy.
+        // MAJOR 2): an instance resolves them through the copy. Only the
+        // shared parameters' own projections, found once by owner: other
+        // methods' copies are never copied again (the third
+        // verification's MAJOR 1: klc's time grew as N^4).
+        let mut children: std::collections::HashMap<ParamId, Vec<ParamId>> = std::collections::HashMap::new();
+        for (r, pd) in self.params.iter().enumerate() {
+            if pd.copy_of.is_none()
+                && let Some((Type::Param(o), _, _)) = &pd.proj
+            {
+                children.entry(*o).or_default().push(r);
+            }
+        }
         let mut k = 0;
         while k < map.len() {
             let (p, copy) = map[k].clone();
-            let n = self.params.len();
-            for r in 0..n {
-                let Some((owner, inst, a)) = self.params[r].proj.clone() else { continue };
-                if owner != Type::Param(p) || map.iter().any(|(x, _)| *x == r) {
+            for &r in children.get(&p).map(Vec::as_slice).unwrap_or(&[]) {
+                if map.iter().any(|(x, _)| *x == r) {
                     continue;
                 }
                 let mut pd = self.params[r].clone();
-                pd.proj = Some((copy.clone(), inst, a));
+                if let Some((_, inst, a)) = pd.proj.clone() {
+                    pd.proj = Some((copy.clone(), inst, a));
+                }
+                pd.copy_of = Some(r);
                 let q = self.params.len();
                 self.params.push(pd);
                 map.push((r, Type::Param(q)));
             }
             k += 1;
         }
+        // (A copy of a projection whose owner was copied too is owned by
+        // the owner's copy.)
+        for (_, c) in &map {
+            let Type::Param(c) = c else { continue };
+            if let Some((Type::Param(o), inst, a)) = self.params[*c].proj.clone()
+                && let Some((_, oc)) = map.iter().find(|(x, _)| *x == o)
+            {
+                self.params[*c].proj = Some((oc.clone(), inst, a));
+            }
+        }
         map
+    }
+}
+
+/// Type `t` with each projection parameter in it replaced by what its
+/// owner's bounds in force give it (a binding), as the body's check would
+/// see it (the third verification's MAJOR 2).
+fn normalized(t: &Type, d: &Defs) -> Type {
+    let mut cur = t.clone();
+    for _ in 0..8 {
+        let mut ps = Vec::new();
+        crate::types::params_in(&cur, d, &mut ps);
+        let mut map: Vec<(ParamId, Type)> = Vec::new();
+        for q in ps {
+            let Some((owner, inst, a)) = d.params.get(q).and_then(|pd| pd.proj.clone()) else { continue };
+            let owner = normalized(&owner, d);
+            if let Some(x) = crate::gtraits::project(&owner, &inst, a, *d)
+                && x != Type::Param(q)
+                && !x.contains_error()
+            {
+                map.push((q, x));
+            }
+        }
+        if map.is_empty() {
+            break;
+        }
+        cur = crate::types::subst(&cur, &map, *d);
+    }
+    cur
+}
+
+impl Globals {
+    /// Where a type parameter's projections stopped (`make_projs`), said
+    /// for the error at a use past them: per root parameter, the message's
+    /// note and help, naming the program's parameter, trait and associated
+    /// type (the third verification's MINOR 2).
+    pub fn proj_stop_texts(&self) -> Vec<(ParamId, String, String)> {
+        let mut out: Vec<(ParamId, String, String)> = Vec::new();
+        for (root, p, limit) in &self.proj_stops {
+            if out.iter().any(|(r, _, _)| r == root) {
+                continue;
+            }
+            // The chain's first level, and the stop's associated types
+            // that lead further.
+            let mut q = *p;
+            let mut first = None;
+            for _ in 0..64 {
+                let Some((owner, inst, a)) = self.params[q].proj.clone() else { break };
+                let tn = self.trait_name(inst.trait_);
+                let an = self.traits.defs.get(inst.trait_.0).and_then(|td| td.assoc.get(a)).map_or("?".to_string(), |x| x.name.clone());
+                first = Some((tn, an));
+                match owner {
+                    Type::Param(o) => q = o,
+                    _ => break,
+                }
+            }
+            let Some((tn, an)) = first else { continue };
+            let rn = self.params[*root].name.clone();
+            let mut leading: Vec<String> = Vec::new();
+            for i in &self.params[*p].insts {
+                let Some(td) = self.traits.defs.get(i.trait_.0) else { continue };
+                for (a, at) in td.assoc.iter().enumerate() {
+                    if crate::gtraits::binding(i, a).is_none() && at.bounds.iter().any(|b| self.traits.defs.get(b.trait_.0).is_some_and(|bt| !bt.assoc.is_empty())) {
+                        leading.push(format!("`{}`", at.name));
+                    }
+                }
+            }
+            let note = if *limit == 4 {
+                format!("klc follows `{rn}`'s associated types 4 levels deep where more than one of them leads further ({}), and {limit} levels deep otherwise", leading.join(" and "), limit = MAX_PROJ_DEPTH + 1)
+            } else {
+                format!("klc follows `{rn}`'s associated types {limit} levels deep (`{rn}.{an}.{an}...`)")
+            };
+            let help = format!("bind a level to a type (`{rn}: {tn}<{an} = ...>`), or pass a value a few levels down to a generic function of its own, so that fewer levels are followed from one type parameter");
+            out.push((*root, note, help));
+        }
+        out
     }
 }

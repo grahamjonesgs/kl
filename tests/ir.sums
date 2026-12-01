@@ -601,6 +601,9 @@ c7f999aa43569c71 klausscpu-none tests/run/gtraits_where_implied.kl
 95d4c37a1195ac81 x86_64-linux tests/run/gtraits_where_local.kl
 109fa9cb14c210e3 klausscpu-linux tests/run/gtraits_where_local.kl
 912594adb6e6a545 klausscpu-none tests/run/gtraits_where_local.kl
+ad98c538063b4576 x86_64-linux tests/run/gtraits_where_review3.kl
+beb6a7cef6fa1848 klausscpu-linux tests/run/gtraits_where_review3.kl
+3bb38cead50d737c klausscpu-none tests/run/gtraits_where_review3.kl
 913ab0eeb62caffc x86_64-linux tests/run/handler_struct.kl
 f81dc5cd180d175a klausscpu-linux tests/run/handler_struct.kl
 a8303d90986280be klausscpu-none tests/run/handler_struct.kl

@@ -69,6 +69,11 @@ pub struct Program {
     /// I-b): (parameter, "`Tr.twice`'s `where Self.A: Copy`"), for the
     /// messages (`types::own_where_note`).
     pub own_wheres: Vec<(Type, String)>,
+    /// Where a type parameter's projections stopped: (root parameter, the
+    /// note, the help) for the error at a use past them (milestone I-b).
+    pub proj_stops: Vec<(crate::types::ParamId, String, String)>,
+    /// Per function (its span), where the check first lost a type.
+    pub lost_at: Vec<(Span, Span)>,
 }
 
 /// A `test fn` (milestone P).
@@ -1112,11 +1117,14 @@ pub fn error_types(f: &Func) -> usize {
 /// (its span), if any: with no error reported, a type klc couldn't work
 /// out (the second verification's MAJOR 3 and 4).
 pub fn first_error_type(f: &Func) -> Option<Span> {
-    let mut at = None;
+    // The innermost such expression under the first: where the type is
+    // first lost (the third verification's NIT 1).
+    let mut all: Vec<Span> = Vec::new();
     crate::own::walk_block(&f.body, &mut |e| {
-        if at.is_none() && e.ty.contains_error() {
-            at = Some(e.span);
+        if e.ty.contains_error() {
+            all.push(e.span);
         }
     }, &mut |_| {});
+    let at = all.first().map(|first| *all.iter().filter(|s| s.lo >= first.lo && s.hi <= first.hi).min_by_key(|s| s.hi - s.lo).unwrap_or(first));
     at.or_else(|| f.locals.iter().find(|l| l.ty.contains_error()).map(|l| l.span))
 }

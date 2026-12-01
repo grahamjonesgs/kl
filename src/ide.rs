@@ -207,6 +207,14 @@ pub fn take() -> Index {
     INDEX.with(|i| i.borrow_mut().take()).unwrap_or_default()
 }
 
+/// Run `f` without recording (a trial resolution, milestone I-b).
+pub fn unrecorded<R>(f: impl FnOnce() -> R) -> R {
+    let saved = INDEX.with(|i| i.borrow_mut().take());
+    let r = f();
+    INDEX.with(|i| *i.borrow_mut() = saved);
+    r
+}
+
 fn with(f: impl FnOnce(&mut Index)) {
     INDEX.with(|i| {
         if let Some(ix) = i.borrow_mut().as_mut() {

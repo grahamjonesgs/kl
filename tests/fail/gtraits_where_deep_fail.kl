@@ -1,6 +1,8 @@
-// Milestone I-b (the second verification's MAJOR 4): associated types
-// nested deeper than klc follows them from a type parameter (16 levels)
-// are an error at the use, never a panic in lowering.
+// Milestone I-b (the second verification's MAJOR 4, the third's MAJOR 3
+// and MINOR 2): associated types nested deeper than klc follows them from
+// a type parameter (16 levels) are an error at the use in a function the
+// build instantiates, never a panic in lowering. (One never called
+// compiles, as in Rust: run/gtraits_where_review3.)
 
 trait Nest {
     type N: Nest;
@@ -8,12 +10,26 @@ trait Nest {
     fn v(self: Self) -> i64;
 }
 
+struct Z { k: i64 }
+
+impl Nest for Z {
+    type N = Z;
+    fn down(self: Self) -> Z {
+        Z { k: self.k + 1 }
+    }
+    fn v(self: Self) -> i64 {
+        self.k
+    }
+}
+
 fn deep<T: Nest>(t: T) -> i64 {
     t.down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().v()
 }
 
-fn main() {}
+fn main() {
+    print(deep(Z { k: 0 }), "\n");
+}
 
-// error: klc can't work out a type here, in `deep`
-// error: klc follows a type parameter's associated types 16 levels deep
-// error: name the type a level up with a binding (`T: Nest<N = Z>`)
+// error: klc can't work out a type here, in `deep<Z>`: an associated type nested deeper than klc follows them
+// error: klc follows `T`'s associated types 16 levels deep (`T.N.N...`)
+// error: bind a level to a type (`T: Nest<N = ...>`)

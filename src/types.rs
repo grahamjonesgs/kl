@@ -1566,6 +1566,9 @@ pub struct ParamDef {
     /// A projection parameter's (milestone I): its owner type, the trait
     /// instance and the associated type's index.
     pub proj: Option<(Type, TraitInst, usize)>,
+    /// A method's own copy of a shared parameter (milestone I-b,
+    /// `local_param_copies`): the parameter it copies.
+    pub copy_of: Option<ParamId>,
 }
 
 impl ParamDef {
@@ -1573,7 +1576,7 @@ impl ParamDef {
     pub fn new(name: String, written: Vec<Bound>, bounds: Bounds, span: crate::diag::Span, decl: crate::diag::Span, of: ParamOf) -> ParamDef {
         let written_insts = written.iter().map(|&t| TraitInst::bare(t)).collect();
         let insts = bounds.iter().map(TraitInst::bare).collect();
-        ParamDef { name, written, bounds, span, decl, of, insts, written_insts, proj: None }
+        ParamDef { name, written, bounds, span, decl, of, insts, written_insts, proj: None, copy_of: None }
     }
 }
 
@@ -2553,6 +2556,12 @@ pub fn enum_inst_fields(tmpl: EnumId, args: &[Type], d: Defs) -> Vec<Vec<Type>> 
 /// `where Self.A: Copy`"). Such a `where` binds only its method, as in
 /// Rust; I-a let every method of the trait or `impl` rely on it.
 pub fn own_where_note(ty: &Type, d: &Defs, wheres: &[(Type, String)]) -> Option<String> {
+    // (A method's own copies of shared parameters, in its body after the
+    // check, stand for those: the third verification's MINOR 3.)
+    let mut ps = Vec::new();
+    params_in(ty, d, &mut ps);
+    let back: Vec<(ParamId, Type)> = ps.iter().filter_map(|p| d.params.get(*p).and_then(|pd| pd.copy_of).map(|o| (*p, Type::Param(o)))).collect();
+    let ty = &if back.is_empty() { ty.clone() } else { subst(ty, &back, *d) };
     let mut found: Vec<&str> = wheres.iter().filter(|(t, _)| t == ty).map(|(_, s)| s.as_str()).collect();
     found.dedup();
     let (first, them) = match found.len() {

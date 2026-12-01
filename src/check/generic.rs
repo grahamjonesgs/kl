@@ -547,7 +547,11 @@ impl FnChecker<'_> {
             let qs: Vec<ParamId> = {
                 let mut ix = self.g.proj_roots.borrow_mut();
                 for q in ix.0..self.g.params.len() {
-                    if let ParamOf::Projection(root) = self.g.params[q].of {
+                    // (Not a method's own copies: they are its body's
+                    // alone, the third verification's MAJOR 1.)
+                    if let ParamOf::Projection(root) = self.g.params[q].of
+                        && self.g.params[q].copy_of.is_none()
+                    {
                         ix.1.entry(root).or_default().push(q);
                     }
                 }

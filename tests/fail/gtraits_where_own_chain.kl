@@ -1,0 +1,54 @@
+// Milestone I-b (the third verification's MINOR 3): a method with its own
+// `where I.A: It` that copies an `I.A.Item` relies on a sibling's `where
+// I.A.Item: Copy`; the error notes that the `where` is the sibling's own
+// (invariant 1 (i)), as without the method's own `where I.A: It`. Rust
+// refuses it too (E0382).
+
+trait It {
+    type Item;
+    fn nx(var self) -> Option<Self.Item>;
+}
+
+trait Src {
+    type A;
+    fn get(self: Self) -> Self.A;
+}
+
+struct W<I> { i: I }
+
+impl<I: Src> W<I> {
+    fn m(self: Self) -> i64
+    where
+        I.A: It,
+        I.A.Item: Copy,
+    {
+        var it = self.i.get();
+        match it.nx() {
+            Some(v) => {
+                let a = v;
+                let b = v;
+                2
+            }
+            None => 0,
+        }
+    }
+    fn n(self: Self) -> i64
+    where
+        I.A: It,
+    {
+        var it = self.i.get();
+        match it.nx() {
+            Some(v) => {
+                let a = v;
+                let b = v;
+                1
+            }
+            None => 0,
+        }
+    }
+}
+
+fn main() {}
+
+// error: `v` is moved here after it was moved
+// error: `W.m`'s `where I.A.Item: Copy` is that method's own

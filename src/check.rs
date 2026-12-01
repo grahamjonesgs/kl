@@ -103,6 +103,7 @@ impl<'a> FnChecker<'a> {
             trait_hint: None,
             method_own: None,
             trait_fn_as_value: false,
+            lost_at: None,
             lazy_hint: None,
             self_ty: None,
         }
@@ -156,6 +157,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     crate::names::impl_method_wheres(&mut g, diags);
     crate::names::impl_rules(&g, diags);
     let mut funcs = Vec::new();
+    let mut lost_at: Vec<(Span, Span)> = Vec::new();
     for item in &module.items {
         if let ast::Item::Fn(f) = item {
             // Skip duplicates and built-in names that `names` rejected.
@@ -174,6 +176,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             let saved = g.push_local_bounds(id);
             let mut c = FnChecker::new(&g, &mut *diags, g.funcs[id].ret.clone(), opts);
             let mut hf = c.func(f, id);
+            if let Some(at) = c.lost_at {
+                lost_at.push((hf.span, at));
+            }
             drop(c);
             g.pop_local_bounds(saved);
             // (And for every later pass: the body's own copies of those
@@ -362,21 +367,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         .collect();
     let drop_hidden: Vec<(u32, bool)> = (0..g.mods.list.len()).map(|m| (g.mods.list[m].base, g.mods.hides_prelude(m, "drop"))).collect();
     let own_wheres = std::mem::take(&mut g.own_list);
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres };
+    let proj_stops = g.proj_stop_texts();
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at };
     // Each exit numbered (milestone A), for the drops' plans.
-    // A type klc couldn't work out, with no error reported (an associated
-    // type nested deeper than klc follows them): an error here, never a
-    // panic in lowering (the second verification's MAJOR 3 and 4).
-    for f in &prog.funcs {
-        if let Some(at) = hir::first_error_type(f) {
-            diags.push(
-                Diag::error(at, format!("klc can't work out a type here, in `{}`", crate::names::shown_msg(&f.name)))
-                    .note(None, format!("klc follows a type parameter's associated types {} levels deep (`T.N.N...`), and this may be deeper; if it isn't, it is klc's bug", crate::names::MAX_PROJ_DEPTH + 1))
-                    .help("name the type a level up with a binding (`T: Nest<N = Z>`) or a type parameter of its own, so that fewer levels are followed"),
-            );
-            return None;
-        }
-    }
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
     crate::own::check(&prog, diags);
@@ -414,6 +407,29 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     }
     // What the build reaches, which lower.rs lowers (milestone U).
     prog.reached = crate::mono::reached(&prog, opts.test);
+    // A type klc couldn't work out (an associated type nested deeper than
+    // klc follows them), in a function the build reaches: an error here,
+    // never a panic in lowering; one never instantiated is dropped as I-a
+    // dropped it (the second and third verifications' MAJOR 3).
+    for (i, f) in prog.funcs.iter().enumerate() {
+        if !prog.reached.get(i).copied().unwrap_or(false) || !f.tparams.is_empty() {
+            continue;
+        }
+        let Some(at) = hir::first_error_type(f) else { continue };
+        let at = prog.lost_at.iter().find(|(fs, _)| *fs == f.span).map_or(at, |(_, l)| *l);
+        let name = f.sym.as_ref().map_or_else(|| crate::names::shown_msg(&f.name), |s| s.1.clone());
+        let mut d = Diag::error(at, format!("klc can't work out a type here, in `{name}`: an associated type nested deeper than klc follows them"));
+        // (The template's parameters: where their projections stopped.)
+        let tmpl = f.inst.as_ref().map_or(i, |(t, _)| *t);
+        let roots: Vec<crate::types::ParamId> = prog.funcs[tmpl].tparams.clone();
+        let stop = prog.proj_stops.iter().find(|(r, _, _)| roots.contains(r)).or(prog.proj_stops.first());
+        d = match stop {
+            Some((_, note, help)) => d.note(None, note.clone()).help(help.clone()),
+            None => d.note(None, format!("klc follows a type parameter's associated types {} levels deep (4 where more than one leads further)", crate::names::MAX_PROJ_DEPTH + 1)),
+        };
+        diags.push(d);
+        return None;
+    }
     // Its symbols unique (milestone I-b's tools review, MAJOR 1).
     crate::mono::unique_symbols(&mut prog);
     // Literals that can make a live all-zero value of a type with a
@@ -1114,6 +1130,10 @@ struct FnChecker<'a> {
     /// While a trait's method taken as a value is inferred (no `.<...>`
     /// can be written there: the verification's NIT 1).
     trait_fn_as_value: bool,
+    /// The first expression checked whose type holds `Type::Error`: where
+    /// a type was first lost (the innermost, for the error a reached
+    /// instance gets; the third verification's NIT 1).
+    lost_at: Option<Span>,
     /// `trait_hint`'s trait when `Self` isn't known yet (`Trait.f(x)`).
     lazy_hint: Option<generic::LazyHint>,
     self_ty: Option<Type>,
@@ -3787,6 +3807,9 @@ impl FnChecker<'_> {
     /// its type becomes Never, and lowering stops after that operand.
     fn expr(&mut self, e: &ast::Expr, expected: Option<&Type>) -> hir::Expr {
         let mut x = self.expr_inner(e, expected);
+        if self.lost_at.is_none() && x.ty.contains_error() {
+            self.lost_at = Some(x.span);
+        }
         if x.ty != Type::Never && operands_diverge(&x) {
             x.ty = Type::Never;
         }

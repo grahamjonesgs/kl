@@ -293,3 +293,31 @@ fn too_deep_chain_on_klc_stack() {
     let n = f.diags.list.iter().filter(|d| d.msg.contains("nested too deeply")).count();
     assert_eq!(n, 2, "{}", f.diags.render_all(&f.src));
 }
+
+/// A method's own `where` chains (IB43) cost linear time: an inherent
+/// `impl` of 50 methods with a four-predicate chain and a trait of 600
+/// methods each with a two-predicate chain check in well under a second
+/// (the third verification's MAJOR 1: 50 methods took minutes, each copy
+/// of the shared projections copying every earlier method's copies).
+#[test]
+fn own_where_chains_are_linear() {
+    let mut a = String::from("trait It { type Item; fn nx(var self) -> Option<Self.Item>; }\nstruct W<I> { i: I }\ntrait Src { type A; fn get(self: Self) -> Self.A; }\nimpl<I: Src> W<I> where I.A: It, I.A.Item: It, I.A.Item.Item: It, I.A.Item.Item.Item: Copy {\n");
+    for k in 0..50 {
+        a.push_str(&format!("    fn m{k}(self: Self) -> i64 {{ {k} }}\n"));
+    }
+    a.push_str("}\nfn main() {}\n");
+    let mut b = String::from("trait It { type Item; fn nx(var self) -> Option<Self.Item>; }\ntrait Tr {\n    type A;\n    fn get(self: Self) -> Self.A;\n");
+    for k in 0..600 {
+        b.push_str(&format!("    fn m{k}(self: Self) -> i64 where Self.A: It, Self.A.Item: Copy {{ var it = self.get(); match it.nx() {{ Some(v) => {{ let w = v; let z = v; {k} }} None => 0 }} }}\n"));
+    }
+    b.push_str("}\nfn main() {}\n");
+    // (A debug build of klc is some ten times slower.)
+    let limit = if cfg!(debug_assertions) { 20.0 } else { 2.0 };
+    for (what, text) in [("50 methods, a four-predicate chain", a), ("600 methods, a two-predicate chain", b)] {
+        let t = std::time::Instant::now();
+        let f = compile(&text);
+        let s = t.elapsed().as_secs_f64();
+        assert!(!f.diags.has_errors(), "{what}: {}", f.diags.render_all(&f.src));
+        assert!(s < limit, "{what}: {s:.2} s");
+    }
+}

@@ -253,6 +253,9 @@ pub struct Globals {
     /// Every method's own `where` bounds, for the messages (`own_wheres`,
     /// made once before the bodies are checked).
     pub own_list: Vec<(Type, String)>,
+    /// Where projections stopped (`make_projs`): (root parameter, the
+    /// last one made, the limit that applied).
+    pub proj_stops: Vec<(ParamId, ParamId, usize)>,
     /// The names each module's code sees, by kind, for "did you mean"
     /// (`item_names`): made once per module, not per unknown name.
     pub names_cache: RefCell<HashMap<(usize, &'static str), NameList>>,
@@ -1282,6 +1285,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         texts: Vec::new(),
         where_spans: Vec::new(),
         own_list: Vec::new(),
+        proj_stops: Vec::new(),
         names_cache: RefCell::new(HashMap::new()),
         params: Vec::new(),
         impl_params: HashMap::new(),
