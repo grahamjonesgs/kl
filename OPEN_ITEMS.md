@@ -742,8 +742,18 @@ Graham may reorder):
   verification** (0 BLOCKER, 1 MAJOR, 2 MINOR, 2 NIT): fixed in
   Ja-f9–Ja-f11 (a view closure's captures apart in its body; every value
   use of a captured writable view a write; the `let`/`var` quick fixes
-  compile where offered); JD56. Next: the board, then J-b (J5–J7, the
-  library).
+  compile where offered); JD56. **The second verification** (1 BLOCKER,
+  2 MINOR, 1 NIT): the BLOCKER a use after free Ja-f9 brought, a view
+  closure holding two copies of one view as apart captures; plan §30.18's
+  claim that the closure checked its captures against each other was
+  false, and is corrected there. Fixed in Ja-f13 (a view closure's
+  captures checked apart where it is made, as a call's view arguments;
+  the verification's a1–a15 and 21 aliasing-form probes refused, each
+  refused by rustc) and Ja-f14 (an inner `Fn` closure reading a captured
+  writable view leaves the outer `Fn`; a writable view taken out of a
+  captured tuple is a write; `let n = n;` not offered after a writable
+  slice); JD57–JD58. Main's tuple hole (§2) is recorded, not fixed. Next:
+  the board, then J-b (J5–J7, the library).
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
@@ -827,6 +837,28 @@ the build, core and tools reviews with verification, the board, the merge
   memory error today (no `noalias`). To close before klc emits `noalias`,
   with views in structs (milestone V), where a tuple's fields get loans of
   their own.
+- **A tuple of aliasing views is a use after free on main** (a soundness
+  hole, found by J-a's second verification, ~/.cache/kl-closures-review/
+  built/verify2.md, note; p/a9c.kl). Older than J, and worse than the entry
+  above says: a tuple literal's view elements are never checked against
+  each other, and a tuple's views share one loan, so a copy taken out of
+  it doesn't conflict with a write through another element:
+  ```kl
+  fn bad(t: (str, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); print(u, "\n"); }
+  fn go(n: *String) { let s: str = *n; bad((s, n)); }
+  fn main() { var name = format("original text, heap allocated, long"); go(&name); free(name); }
+  ```
+  Main eb643e0 compiles it; under `--checked` it panics "use after free",
+  and the plain build prints freed bytes (rustc refuses the twin, E0502).
+  Through a closure capturing that tuple it is the same hole (p/a9t.kl;
+  J's Ja-f13 doesn't close it: the tuple is one capture). Suggested fix:
+  check a view tuple literal's elements apart where it is made, as a
+  call's view arguments are (`Ev::Args`) and, since Ja-f13, a view
+  closure's captures (`Ev::Captures`, branch `closures`): two elements
+  viewing one place, one writably, refused. It refuses programs main
+  accepts (`(p, p)` with `p` writable, `(s, n)` above), so the governing
+  rule needs Graham: **for Graham: a small milestone like LH.** Not fixed
+  in J (decided by the coordinator: the governing rule stands).
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.

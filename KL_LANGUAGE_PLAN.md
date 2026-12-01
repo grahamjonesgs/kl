@@ -20749,15 +20749,17 @@ runs, independently). Each finding is fixed, its probes regression tests:
   capture holding a view has a variable and a loan of its own in the
   body (borrow.rs `Ev::ParamPart`: a part `Field(k)` of what the
   receiver's views point to), as a function's view parameters are apart.
-  Sound for the reason the verification gave, checked: the closure
-  expression checks its captures against each other as a call's
-  arguments (a writable `&v` beside a copied `p = &v[0]`, refused where
-  the closure is made; a copied view closure that views `m` beside `&m`,
-  likewise; a capture held by value is a copy, which aliases nothing, or
-  an owner, which can't sit beside a view, the mixed rule), and a call
-  passes the closure as one argument; a conflict within one capture (B1's
-  repros) stays refused. Test: run/closures_body_views (b3a, b3b, b3e,
-  b2i, b2h, b2g, b2k; the Rust twin prints the same).
+  **Corrected by the second verification (BLOCKER 1, below): the
+  soundness argument recorded here at Ja-f12 was false.** It said the
+  closure expression checks its captures against each other as a call's
+  arguments; it didn't. Only captures that were fresh borrows (`&v`)
+  conflicted, through ordinary loan checking; copies of one view (`p` and
+  `r = p`, `p[..]`, a tuple or a copied view closure holding `p`, `*n` as
+  a `str` beside `n`, `self` beside a copy) were accepted apart, a use
+  after free. The two cases this bullet named were probed only with
+  fresh borrows. Ja-f13 adds the check the argument assumed. Test:
+  run/closures_body_views (b3a, b3b, b3e, b2i, b2h, b2g, b2k; the Rust
+  twin prints the same).
 - **MINOR 1, M1 missed a writable view given to a function value, put in
   an `Option` or tuple literal, or copied into a local: fixed** (Ja-f10),
   not arm by arm: every use of a captured writable view as a value (its
@@ -20805,3 +20807,87 @@ passed, release and debug in full; editors/vscode-test 53 passed.
   read through the copy is `FnMut` where Rust might make it `FnOnce` or,
   reborrowing, `Fn`; it is never `Fn` where Rust says `FnMut`.
 
+**The second verification** (~/.cache/kl-closures-review/built/verify2.md,
+of a88b898: 1 BLOCKER, 0 MAJOR, 2 MINOR, 1 NIT; it confirmed Ja-f9–f12's
+other fixes, the governing rule, cmp.py's runs, main's tests/fail and
+ir.sums independently, and reran the earlier 223 probes). Each finding is
+fixed, its probes regression tests:
+
+- **BLOCKER 1, Ja-f9 let a view closure hold two copies of one view as
+  two apart captures (a use after free): fixed** (Ja-f13). The view
+  closure's literal now gives its view captures to `Ev::Captures`
+  (borrow.rs), checked by loans.rs's `apart`, the check of a call's view
+  arguments: two captures that view one place, one of them writably (its
+  field's type), are refused where the closure is made, "this closure
+  captures two views of `*p`, and may write through one of them". This
+  is what the body's per-capture roots (`Ev::ParamPart`) assume, as a
+  function's body assumes its view parameters apart because every call
+  is checked; a call then passes the closure as one argument, and a
+  capture held by value is a copy aliasing nothing or an owner (the
+  mixed rule). Proved by probes, not argued: the verification's a1–a15
+  are each refused (a5 by the rule that refused it before; a6, disjoint
+  fields, is not a repro and still runs, as does a18), and each aliasing form (a copy, a
+  slice made through the view, a tuple holding it, a copied view closure
+  holding it) against each conflicting use in the body (growing, assigning,
+  `take`, a call lending it writably), plus `*n` as a `str` beside `n`
+  (assigned, appended), `self` beside `let me = self`, a nested closure's
+  two copies, and two copies only read: 21 refusals; the Rust twins
+  refuse each (E0502, E0500, E0501). MAJOR 1's programs stay accepted
+  (their captures are distinct places), as do the 223 earlier probes'
+  verdicts, unchanged. Tests: fail/closures_capture_repros,
+  fail/closures_capture_aliases, run/closures_capture_apart (disjoint
+  fields, a field and the whole struct, two read-only copies of a
+  read-only view; the Rust twin prints the same). **JD57** below.
+  - a9t (main's tuple hole through one captured tuple `(s, n)`) is **not**
+    closed by this fix and is exactly main's hole: the tuple is one
+    capture, and its two aliasing elements were never checked apart
+    when the tuple literal was made (a9c, the same without a closure,
+    is a use after free on main eb643e0). Not fixed in J (the governing
+    rule); recorded in OPEN_ITEMS §2. The same `Ev::Captures` check over
+    a view tuple literal's elements would close both.
+- **MINOR 1, Ja-f10 made a closure `FnMut` when a closure inside it only
+  reads through a captured writable view (a new false refusal): fixed**
+  (Ja-f14). A writable view copied into an inner closure is a write only
+  if the inner closure isn't `Fn` (its kind, worked out first); an `Fn`
+  one only reads through it. k15, k5, k14 run, printing what ee2b1b6 and
+  the Rust twin print. Test: run/closures_kinds_reads.
+- **MINOR 2, a writable view taken out of a captured tuple (`let q =
+  t.0`, `let (q, _) = t`, a `match` arm) counted as a read: fixed**
+  (Ja-f14): a field of writable view type taken as a value, and a
+  by-value binding of one, are writes through it, as JD56 says. k1, k10,
+  k12 refused (rustc E0507). Test: fail/closures_kinds_writes.
+- **NIT 1, `let n = n;` offered for a `var` written after the closure
+  through a writable slice (`zero(n[..])`): fixed** (Ja-f14):
+  `written_after` counts a writable slice of the `var`, so only `move` is
+  offered (lx6). A writable view bound by a pattern from the `var` isn't
+  counted; Kl has no pattern binding a `var`'s part writably without
+  `&`, which is counted. Test: fail/closures_helps.
+
+**Decisions made in the second verification's fixes** (decided by Claude,
+for Graham to review):
+
+- **JD57. A view closure's captures are checked apart where it is made,
+  by their types**: two captures viewing one place, one of writable view
+  type, are refused even if the body only reads through both (two copies
+  of one `*[dyn]i64`, `reads_only` in the test; the Rust twin is refused
+  too, E0502). Using the capture's uses (`writes`) instead would accept
+  that program but make the check rest on the kinds walk, which has had
+  gaps (MINOR 1 and 2 of both verifications); the types can't be wrong.
+  The help: capture one of them. The alternative the verification
+  offered, per-capture roots only for fresh borrows and the merged root
+  for copies, is more conservative (it refuses b2g) and was not taken.
+- **JD58. A writable view copied into an inner closure is a write of the
+  outer closure only if the inner one isn't `Fn`**: the inner closure's
+  kind is the sound summary of what its body does with it.
+
+The checks after Ja-f14: against main eb643e0, 1086 programs, 6576
+builds identical (IR and diagnostics), 0 newly refused, 606 run with both
+with the same stdout and exit status (only the 8 chapter-16 programs
+differ, failing to link with both); main's 344 tests/fail programs byte
+for byte; tests/ir.sums keeps every main hash (against eb643e0 it only
+gains lines; J's own run/closures_kinds_reads changed with its program);
+the corpus as at J3 (532: 374 same output, 102 both refuse, 52 view
+closures kept, 4 E0382); the 223 earlier probes' verdicts unchanged.
+cargo test 7205 passed in debug; in release 7204 passed and ir.sums
+failed only on closures_kinds_reads before it was blessed, then passed;
+editors/vscode-test 53 passed.

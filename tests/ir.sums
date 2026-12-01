@@ -228,9 +228,9 @@ e6e0bf0c08ac49a9 klausscpu-linux tests/run/closures_infer.kl
 c7f4de5c0fd3c4af x86_64-linux tests/run/closures_kinds.kl
 a8aab9bfcfeeaf4d klausscpu-linux tests/run/closures_kinds.kl
 0a99f03ca173bea7 klausscpu-none tests/run/closures_kinds.kl
-e8f9fa608ce346bd x86_64-linux tests/run/closures_kinds_reads.kl
-f5744406194bebfb klausscpu-linux tests/run/closures_kinds_reads.kl
-0ab7137a0f2a5f41 klausscpu-none tests/run/closures_kinds_reads.kl
+34affa9809f97163 x86_64-linux tests/run/closures_kinds_reads.kl
+2519b5113e74e215 klausscpu-linux tests/run/closures_kinds_reads.kl
+e94184ce4b877ce3 klausscpu-none tests/run/closures_kinds_reads.kl
 eb5e9704d958bf68 x86_64-linux tests/run/closures_modules/main.kl
 7a3105833206bc72 klausscpu-linux tests/run/closures_modules/main.kl
 8797a0a3b08caa5a klausscpu-none tests/run/closures_modules/main.kl
