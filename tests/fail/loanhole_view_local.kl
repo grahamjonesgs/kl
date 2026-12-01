@@ -1,0 +1,76 @@
+// The two-phase loan hole (plan §29), through a view variable: a view
+// made through a writable view already taken keeps that view in use until
+// the call, so a later argument may not read what it views except through
+// the view itself (`r.set(r.get())` stays two-phase:
+// tests/run/loanhole_two_phase_ok.kl). Each form compiled before LH1;
+// rustc refuses each one's Rust twin (with `&mut` for `*`), with the code
+// given.
+#[derive(Copy)]
+struct N { v: i64 }
+
+struct VN { a: [dyn]N, n: N, bx: box N }
+
+fn peek(v: *const VN) -> i64 {
+    v.n.v
+}
+
+fn get_mut(v: *VN, i: i64) -> *N {
+    &v.a[i]
+}
+
+fn add_to(p: *N, o: i64) {
+    p.v += o;
+}
+
+fn add_vn(p: *VN, o: i64) {
+    p.n.v += o;
+}
+
+fn from_call(vn: *VN) {
+    let r = get_mut(vn, 0);
+    add_to(&*r, peek(vn)); // E0502
+}
+
+fn from_borrow(vn: *VN) {
+    let r = &*vn;
+    add_vn(&*r, peek(vn)); // E0502
+}
+
+fn field(vn: *VN) {
+    let r = &*vn;
+    add_to(&r.n, peek(vn)); // E0502
+}
+
+fn boxed(vn: *VN) {
+    let r = &*vn;
+    add_to(r.bx, peek(vn)); // E0502
+}
+
+fn chain(vn: *VN) {
+    let r = &*vn;
+    let q = &r.n;
+    add_to(&*q, peek(&*r)); // E0502
+}
+
+fn main() {
+    var vn = VN { a: [], n: N { v: 5 }, bx: alloc(N) };
+    append(&vn.a, N { v: 1 });
+    let r = &vn;
+    add_vn(&*r, peek(&vn)); // E0502
+    from_call(&vn);
+    from_borrow(&vn);
+    field(&vn);
+    boxed(&vn);
+    chain(&vn);
+}
+
+// error: loanhole_view_local.kl:31:17: error: cannot use `*vn` while a writable view of `*vn` is in use
+// error: loanhole_view_local.kl:36:17: error: cannot use `*vn` while a writable view of `*vn` is in use
+// error: loanhole_view_local.kl:41:18: error: cannot use `*vn` while a writable view of `vn.n` is in use
+// error: loanhole_view_local.kl:46:18: error: cannot use `*vn` while a writable view of `*vn.bx` is in use
+// error: loanhole_view_local.kl:52:22: error: cannot use `*vn` while a writable view of `vn.n` is in use
+// error: loanhole_view_local.kl:59:22: error: cannot use `vn` while a writable view of `vn` is in use
+// error: note: from the view `get_mut` returns, which is in use from its call
+// error: note: from this writable view, which is in use until the call
+// error: = note: an argument's view of a place is only reserved until its call (two-phase), so later arguments may still read the place; this one is made through a writable view taken before, which stays in use while the views made from it are
+// error: 6 errors found

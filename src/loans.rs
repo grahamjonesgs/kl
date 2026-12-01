@@ -49,6 +49,11 @@ struct State {
     vars: BTreeMap<Var, BTreeSet<LoanId>>,
     /// Loans of call arguments taken before the call: read-only until it.
     reserved: BTreeSet<LoanId>,
+    /// The reserved loans made through a writable view already in use (a
+    /// view a call returned, a view variable): that view stays in use
+    /// until the call, so to an access not made through it they are
+    /// writable loans (the two-phase loan hole, plan §29).
+    held: BTreeSet<LoanId>,
     /// The views made from a variable (copies of its value, views made
     /// through it) whose variable got a new value since, on some path.
     stale: BTreeSet<Var>,
@@ -62,6 +67,7 @@ impl State {
             self.vars.entry(*v).or_default().extend(b.iter().copied());
         }
         self.reserved.extend(o.reserved.iter().copied());
+        self.held.extend(o.held.iter().copied());
         self.stale.extend(o.stale.iter().copied());
     }
 
@@ -316,7 +322,14 @@ impl<'a> Loans<'a> {
                 let mut new = BTreeSet::new();
                 for (path, approx, via) in self.resolve(st, place) {
                     let parents: BTreeSet<LoanId> = via.into_iter().collect();
-                    new.insert(self.loan(*site, path, approx || *opaque, *write, &parents, None));
+                    let l = self.loan(*site, path, approx || *opaque, *write, &parents, None);
+                    new.insert(l);
+                    // A reservation covers the new loan only: the writable
+                    // view it is made through is already in use, and stays
+                    // so until the call (plan §29).
+                    if *reserved && via.is_some_and(|p| self.loans[p as usize].write && !st.reserved.contains(&p)) {
+                        st.held.insert(l);
+                    }
                 }
                 if *reserved {
                     st.reserved.extend(new.iter().copied());
@@ -340,6 +353,7 @@ impl<'a> Loans<'a> {
                 let mine: Vec<LoanId> = st.get(*v).iter().copied().filter(|l| st.reserved.contains(l)).collect();
                 for l in &mine {
                     st.reserved.remove(l);
+                    st.held.remove(l);
                 }
                 if check && *check_it {
                     for l in mine.iter().copied().filter(|&l| self.loans[l as usize].write) {
@@ -384,6 +398,14 @@ impl<'a> Loans<'a> {
         }
     }
 
+    /// Whether the reserved loan `l` acts as a read-only one for an access
+    /// whose own loans are `exempt`: always, unless it is held (made
+    /// through a writable view in use) and the access isn't made through
+    /// that view (plan §29).
+    fn acts_reserved(&self, st: &State, l: LoanId, exempt: &BTreeSet<LoanId>) -> bool {
+        st.reserved.contains(&l) && (!st.held.contains(&l) || self.loans[l as usize].parents.iter().any(|p| exempt.contains(p)))
+    }
+
     /// The loans live after event `i` of block `b` (held by a variable that
     /// is used later), except those of `skip` (a variable this event sets).
     fn live_loans(&self, st: &State, b: usize, i: usize, skip: Option<Var>) -> BTreeSet<LoanId> {
@@ -402,7 +424,7 @@ impl<'a> Loans<'a> {
         let mut live = self.live_loans(st, b, i, skip);
         // A read conflicts only with writable loans.
         if matches!(acc, Acc::Read | Acc::Shallow) {
-            live.retain(|&l| self.loans[l as usize].write && !st.reserved.contains(&l));
+            live.retain(|&l| self.loans[l as usize].write && (!st.reserved.contains(&l) || st.held.contains(&l)));
             if live.is_empty() {
                 return;
             }
@@ -478,7 +500,7 @@ impl<'a> Loans<'a> {
             if ln.param.is_some() {
                 continue; // a parameter's own loan: other paths can't reach it
             }
-            let writes = ln.write && !st.reserved.contains(&l);
+            let writes = ln.write && !self.acts_reserved(st, l, exempt);
             let bad = match acc {
                 Acc::Write(_) => true,
                 Acc::Read | Acc::Shallow => writes,
@@ -777,11 +799,33 @@ impl<'a> Loans<'a> {
         }
         let looped = self.cfg.loop_sites.contains(&ln.site) && ln.param.is_none();
         let mut d = Diag::error(span, msg).note(Some(site), if looped { "the `for` loop views it here, until the loop ends" } else { "the view is taken here" });
+        // A reserved argument made through a writable view in use: say
+        // that view is (plan §29); not through `c[i]`'s `index_mut`, a
+        // call the program doesn't write, which keeps the plain message.
+        let parent = ln.parents.iter().copied().find(|&p| self.site_span(p) != site);
+        let callee = parent.and_then(|p| self.cfg.call_sites.get(&self.loans[p as usize].site));
+        let from_call = callee.is_some();
+        let index_mut = callee.is_some_and(|n| n.ends_with("index_mut"));
+        let held = matches!(acc, Acc::Read | Acc::Shallow) && st.held.contains(&l) && parent.is_some() && !index_mut;
+        if held && let Some(p) = parent {
+            let what = match callee {
+                Some(name) if name.starts_with("the ") => format!("from the view {name} returns, which is in use from its call"),
+                Some(name) => format!("from the view `{name}` returns, which is in use from its call"),
+                None => "from this writable view, which is in use until the call".to_string(),
+            };
+            d = d.note(Some(self.site_span(p)), what);
+        }
         if let Some(u) = self.next_use(st, b, i, l)
             && u != span
             && u != site
         {
-            d = d.note(Some(u), "and used here, later");
+            d = d.note(Some(u), if held { "and used here, by the call it is an argument of" } else { "and used here, later" });
+        }
+        if held {
+            let what = if from_call { "the view a call returns, which is in use, writable, from that call on" } else { "a writable view taken before, which stays in use while the views made from it are" };
+            return d
+                .note(None, format!("an argument's view of a place is only reserved until its call (two-phase), so later arguments may still read the place; this one is made through {what}"))
+                .help("work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local");
         }
         if looped {
             let mut seq = ln.path.clone();

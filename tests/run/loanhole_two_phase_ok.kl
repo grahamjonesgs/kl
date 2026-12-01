@@ -1,0 +1,145 @@
+// What the two-phase rule keeps after the loan hole's fix (plan §29): an
+// argument's view of a place is reserved until its call, so later
+// arguments may read the place (a plain place, a field, an element, a
+// box); a reborrow through a view variable stays two-phase for reads
+// through that same view (`r.set(r.get())`, as rustc's two-phase
+// receivers); a call's read-only view may be read alongside; and binding
+// the later argument to a local first is how to write the refused forms
+// (tests/fail/loanhole_call_view.kl).
+use ops;
+
+#[derive(Copy)]
+struct N { v: i64 }
+
+struct VN { a: [dyn]N, n: N, bx: box N, xs: [dyn]i64 }
+
+impl ops.Index<i64> for VN {
+    type Output = N;
+    fn index(self, i: i64) -> *const N {
+        &self.a[i]
+    }
+}
+
+impl ops.IndexMut<i64> for VN {
+    fn index_mut(var self, i: i64) -> *N {
+        &self.a[i]
+    }
+}
+
+impl N {
+    fn add(var self, o: i64) {
+        self.v += o;
+    }
+
+    fn get(self) -> i64 {
+        self.v
+    }
+}
+
+impl VN {
+    fn at(var self, i: i64) -> *N {
+        &self.a[i]
+    }
+
+    fn at_ref(self, i: i64) -> *const N {
+        &self.a[i]
+    }
+
+    fn peekm(self) -> i64 {
+        self.n.v
+    }
+
+    fn set(var self, o: i64) {
+        self.n.v = o;
+    }
+}
+
+fn peek(v: *const VN) -> i64 {
+    v.n.v
+}
+
+fn get_mut(v: *VN, i: i64) -> *N {
+    &v.a[i]
+}
+
+fn get_ref(v: *const VN, i: i64) -> *const N {
+    &v.a[i]
+}
+
+fn add_to(p: *N, o: i64) {
+    p.v += o;
+}
+
+fn add_vn(p: *VN, o: i64) {
+    p.n.v += o;
+}
+
+fn show(p: *const N, o: i64) {
+    print(p.v, " ", o, "\n");
+}
+
+fn fill(s: []i64, o: i64) {
+    s[0] = o;
+}
+
+fn through_param(vn: *VN) {
+    add_vn(&*vn, peek(vn));
+    add_to(&vn.n, peek(vn));
+    let q = &vn.n;
+    add_to(&*q, q.v);
+}
+
+fn generic<T: Copy>(v: *[dyn]T) {
+    let x = v[1];
+    let p = &v[0];
+    *p = x;
+}
+
+fn main() {
+    var vn = VN { a: [], n: N { v: 5 }, bx: alloc(N), xs: [] };
+    append(&vn.a, N { v: 1 }, N { v: 2 });
+    append(&vn.xs, 7);
+    // Plain places: two-phase.
+    add_vn(&vn, peek(&vn));
+    vn.set(vn.peekm() + 1);
+    add_to(&vn.n, peek(&vn));
+    add_to(vn.bx, peek(&vn));
+    add_to(&vn.a[0], peek(&vn));
+    fill(vn.xs[..], peek(&vn));
+    add_to(&*get_mut(&vn, peek(&vn) - 22), 1);
+    print(vn.n.v, " ", vn.bx.v, " ", vn.a[0].v, " ", vn.a[1].v, " ", vn.xs[0], "\n");
+    // A call's read-only view, read alongside.
+    show(&*get_ref(&vn, 0), peek(&vn));
+    show(&*vn.at_ref(1), vn.peekm());
+    show(&vn[0], peek(&vn));
+    // Through a view variable, read through the same view.
+    let r = &vn;
+    r.set(r.peekm() + 1);
+    add_vn(&*r, peek(&*r));
+    add_to(&r.n, r.xs.len);
+    add_to(&r.n, r.n.v);
+    let p = get_mut(&vn, 0);
+    p.add(p.get());
+    let c = get_ref(&vn, 1);
+    show(&*c, peek(&vn));
+    // The refused forms, the later argument bound first.
+    let t = peek(&vn);
+    add_to(&*get_mut(&vn, 0), t);
+    let u = vn.peekm();
+    vn.at(1).add(u);
+    // After the call, the source is free again.
+    add_to(&*get_mut(&vn, 1), 1);
+    print(peek(&vn), "\n");
+    vn[0].v += peek(&vn);
+    through_param(&vn);
+    generic(&vn.a);
+    print(vn.n.v, " ", vn.a[0].v, " ", vn.a[1].v, "\n");
+}
+
+// out: 22 22 24 2 22
+// out: 24 22
+// out: 2 22
+// out: 24 22
+// out: 2 94
+// out: 94
+// out: 752 97 97
