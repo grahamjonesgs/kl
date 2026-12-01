@@ -74,6 +74,9 @@ pub struct Program {
     pub proj_stops: Vec<(crate::types::ParamId, String, String)>,
     /// Per function (its span), where the check first lost a type.
     pub lost_at: Vec<(Span, Span)>,
+    /// The spans of the calls `c[i]` makes, which the program doesn't
+    /// write (the loans' messages, plan §29).
+    pub index_calls: std::collections::HashSet<(u32, u32)>,
 }
 
 /// A `test fn` (milestone P).

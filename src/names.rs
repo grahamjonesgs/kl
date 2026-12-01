@@ -253,6 +253,9 @@ pub struct Globals {
     /// Every method's own `where` bounds, for the messages (`own_wheres`,
     /// made once before the bodies are checked).
     pub own_list: Vec<(Type, String)>,
+    /// The spans of the calls `c[i]` makes (`ops.Index.index`, later
+    /// `index_mut`): calls the program doesn't write (plan §29).
+    pub index_calls: RefCell<Vec<(u32, u32)>>,
     /// Where projections stopped (`make_projs`): (root parameter, the
     /// last one made, the limit that applied).
     pub proj_stops: Vec<(ParamId, ParamId, usize)>,
@@ -1285,6 +1288,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         texts: Vec::new(),
         where_spans: Vec::new(),
         own_list: Vec::new(),
+        index_calls: RefCell::new(Vec::new()),
         proj_stops: Vec::new(),
         names_cache: RefCell::new(HashMap::new()),
         params: Vec::new(),

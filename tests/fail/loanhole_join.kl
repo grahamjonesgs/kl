@@ -1,0 +1,69 @@
+// The two-phase loan hole (plan §29), the review's MAJOR 1: a view
+// variable that may hold the source view on one path and a reborrow of it
+// on another. The argument made through it is made through the reborrow
+// on that path, which is in use, so a read through the source isn't a
+// read through the same view. Each form compiled before LH3; rustc refuses
+// each one's Rust twin (with `&mut *v` in both branches), with the code
+// given. Reading through `r` itself stays two-phase
+// (tests/run/loanhole_cursor_ok.kl).
+struct VN { n: i64 }
+
+fn peek(v: *const VN) -> i64 {
+    v.n
+}
+
+fn add_vn(p: *VN, o: i64) {
+    p.n += o;
+}
+
+fn get_vn(v: *VN) -> *VN {
+    v
+}
+
+fn param(v: *VN, c: bool) {
+    let r = if c { v } else { &*v };
+    add_vn(&*r, peek(v)); // E0502
+}
+
+fn local(c: bool) {
+    var vn = VN { n: 1 };
+    let r1 = &vn;
+    let r = if c { r1 } else { &*r1 };
+    add_vn(&*r, peek(r1)); // E0502
+}
+
+fn call(c: bool) {
+    var vn = VN { n: 1 };
+    let a = &vn;
+    let r = if c { a } else { get_vn(a) };
+    add_vn(&*r, peek(a)); // E0502
+    print(a.n, "\n");
+}
+
+fn looped() {
+    var vn = VN { n: 1 };
+    let a = &vn;
+    var r = a;
+    for i in 0..2 {
+        add_vn(&*r, peek(a) + i); // E0502
+        r = &*a;
+    }
+}
+
+fn main() {
+    var vn = VN { n: 1 };
+    param(&vn, false);
+    local(false);
+    call(false);
+    looped();
+}
+
+// error: loanhole_join.kl:25:17: error: cannot use `*v` while a writable view of `*v` is in use
+// error: loanhole_join.kl:32:17: error: cannot use `vn` while a writable view of `vn` is in use
+// error: loanhole_join.kl:39:17: error: cannot use `vn` while a writable view of `vn` is in use
+// error: loanhole_join.kl:48:21: error: cannot use `vn` while a writable view of `vn` is in use
+// error: note: from this writable view, which is in use until the call
+// error: note: from the view `get_vn` returns, which is in use from its call
+// error: note: from this writable view, taken on an earlier pass of the loop, which is in use until the call
+// error: = help: work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local; or read the place through the same view the argument is made from
+// error: 4 errors found

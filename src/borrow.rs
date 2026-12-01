@@ -329,8 +329,10 @@ pub struct Cfg {
     /// The sites that are a `match`'s hold of what it matches.
     pub match_sites: BTreeSet<u32>,
     /// The sites that are the view a call returns, with the callee's name
-    /// for messages (`get`, `VN.index_mut`, "the function value").
-    pub call_sites: HashMap<u32, String>,
+    /// for messages (`get`, `VN.index_mut`, "the function value") and
+    /// whether the program doesn't write the call (`c[i]`'s `index`/
+    /// `index_mut`).
+    pub call_sites: HashMap<u32, (String, bool)>,
     /// For each temporary view variable made from another view (`&p.f`,
     /// `s[1..]`, a call's result): that view.
     pub bases: Vec<Option<Var>>,
@@ -429,7 +431,7 @@ struct Builder<'a> {
     site_spans: Vec<Span>,
     loop_sites: BTreeSet<u32>,
     match_sites: BTreeSet<u32>,
-    call_sites: HashMap<u32, String>,
+    call_sites: HashMap<u32, (String, bool)>,
     bases: Vec<Option<Var>>,
     moves: u32,
     errors: Vec<Diag>,
@@ -2423,9 +2425,10 @@ impl<'a> Builder<'a> {
         // isn't a part of the argument's path (milestone I, the second
         // verification's BLOCKER 2; main took `vn.at(0).d` for `vn.b`).
         let write = view_writes(ret, &self.prog.defs());
+        let hidden = self.prog.index_calls.contains(&(span.lo, span.hi));
         if let [v] = from[..] {
             let site = self.site(span, 3);
-            self.call_sites.insert(site, name.to_string());
+            self.call_sites.insert(site, (name.to_string(), hidden));
             let defer = self.defer();
             let d = self.temp();
             self.set_base(d, v);
@@ -2435,7 +2438,7 @@ impl<'a> Builder<'a> {
         let mut each = Vec::new();
         for v in from {
             let site = self.site(span, 3);
-            self.call_sites.insert(site, name.to_string());
+            self.call_sites.insert(site, (name.to_string(), hidden));
             let defer = self.defer();
             let t = self.temp();
             self.emit(Ev::Borrow { dst: t, site, place: Place::View(v, Vec::new()), write, span, reserved: false, defer, opaque: true });

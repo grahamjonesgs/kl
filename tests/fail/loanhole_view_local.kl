@@ -72,5 +72,5 @@ fn main() {
 // error: loanhole_view_local.kl:59:22: error: cannot use `vn` while a writable view of `vn` is in use
 // error: note: from the view `get_mut` returns, which is in use from its call
 // error: note: from this writable view, which is in use until the call
-// error: = note: an argument's view of a place is only reserved until its call (two-phase), so later arguments may still read the place; this one is made through a writable view taken before, which stays in use while the views made from it are
+// error: = note: an argument's view of a place is only reserved until its call (two-phase), so later arguments may still read the place; this one is made through a writable view taken before, so what it views stays in use, writable, from that view on
 // error: 6 errors found
