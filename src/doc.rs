@@ -542,7 +542,15 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     // may go on over lines), its `where` laid out as
                     // rustfmt does (the verification's NIT 16).
                     let text = decl_text(&lines, ml);
-                    members.push(Member { name: m.name.clone(), id: format!("method.{name}.{}", m.name), sig: vec![piece(&text, "", None)], doc: member_doc(&lines, ml, line), line: ml, at: None });
+                    // (What it does with its closure parameters, as each
+                    // `impl` must: milestone J.)
+                    let mut doc = member_doc(&lines, ml, line);
+                    if let Some(notes) = closure_notes.get(&format!("trait:{}.{}", t.name.name, m.name)) {
+                        for (_, n) in notes {
+                            doc.text.push_str(&format!("\n\n`{n}`."));
+                        }
+                    }
+                    members.push(Member { name: m.name.clone(), id: format!("method.{name}.{}", m.name), sig: vec![piece(&text, "", None)], doc, line: ml, at: None });
                 }
                 // (Its implementations, in every module, come below.)
                 set.pages[p].items.push(Item {
@@ -1191,6 +1199,12 @@ fn closure_notes(module: &ast::Module, g0: &crate::names::Globals) -> HashMap<St
     let names: Vec<String> = g.params.iter().map(|p| p.name.clone()).collect();
     let Some(prog) = crate::check::check(module, g, crate::check::CheckOptions::default(), &mut diags) else { return out };
     let v = &prog.verdicts;
+    // A trait's methods (the tools review's NIT 3: the declaration
+    // decides for every `impl`), keyed `trait:Trait.method`.
+    let mut keys = keys;
+    for (f, sig) in prog_sigs(&prog) {
+        keys.push((format!("trait:{sig}"), f));
+    }
     for (k, f) in keys {
         let mut notes = Vec::new();
         for ((g, p), r) in v.call_only.iter().filter(|((g, _), r)| *g == f && r.is_none()) {
@@ -1203,6 +1217,17 @@ fn closure_notes(module: &ast::Module, g0: &crate::names::Globals) -> HashMap<St
         if !notes.is_empty() {
             notes.sort();
             out.insert(k, notes);
+        }
+    }
+    out
+}
+
+/// The trait methods' declarations of `prog`: (function, `Trait.method`).
+fn prog_sigs(prog: &crate::hir::Program) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for td in &prog.traits.defs {
+        for m in &td.methods {
+            out.push((m.func, format!("{}.{}", td.name, m.name)));
         }
     }
     out

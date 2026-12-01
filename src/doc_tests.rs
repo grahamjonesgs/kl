@@ -785,5 +785,13 @@ fn closures_parameters_and_traits() {
     let b = page(&site, "builtins.html");
     for t in ["bound.Fn", "bound.FnMut", "bound.FnOnce"] {
         assert!(b.contains(&format!("id=\"{t}\"")), "{t}");
+        // Held by rule: no "`impl Fn for T` writes" (the tools review's NIT 3).
+        let sec = plain(section(b, t));
+        assert!(!sec.contains("for T {") && sec.contains("by rule"), "{sec}");
     }
+    // A trait's method says what it does with its closure (NIT 3).
+    let tr = "pub trait Visit {\n    /// Visits.\n    fn visit<F: FnMut(i64)>(self, f: F);\n}\n\nfn main() {}\n";
+    let site = site_of(&[("main.kl", tr)], false);
+    let v = plain(section(page(&site, "main.html"), "trait.Visit"));
+    assert!(v.contains("F: only called; it may be a closure that holds views"), "{v}");
 }

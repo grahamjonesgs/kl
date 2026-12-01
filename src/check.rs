@@ -118,6 +118,8 @@ impl<'a> FnChecker<'a> {
             stmt_los: Vec::new(),
             body_first: None,
             fixed_params: Vec::new(),
+            closure_param: false,
+            stmt_errs: 0,
         }
     }
 }
@@ -1179,6 +1181,11 @@ struct FnChecker<'a> {
     body_first: Option<(u32, u32)>,
     /// The parameters given the fix `var f = f;` already (once each).
     fixed_params: Vec<Span>,
+    /// A closure's parameter's pattern is being bound (its message).
+    closure_param: bool,
+    /// The errors reported before the statement being checked (a closure
+    /// whose types an earlier error left unknown adds none, milestone J).
+    stmt_errs: usize,
 }
 
 /// A diagnostic's notes, each maybe pointing somewhere.
@@ -3058,8 +3065,10 @@ impl FnChecker<'_> {
         // Where it starts (milestone J: a quick fix's `let` goes there).
         let lo = self.stmt_lo(s);
         self.stmt_los.push(lo);
+        let errs_before = std::mem::replace(&mut self.stmt_errs, self.diags.list.iter().filter(|d| !d.warning).count());
         let (st, d) = self.stmt_inner(s);
         self.stmt_los.pop();
+        self.stmt_errs = errs_before;
         match &st {
             hir::Stmt::Let(_, x) | hir::Stmt::Expr(x) => self.warn_consuming(&[x]),
             hir::Stmt::Assign(p, v, _) | hir::Stmt::CompoundAssign(_, p, v) => self.warn_consuming(&[v, p]),

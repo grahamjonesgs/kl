@@ -618,6 +618,10 @@ impl FnChecker<'_> {
                 }
                 None => match given_t {
                     Some(t) => t,
+                    // (An error in the statement already: the closure's
+                    // types were left unknown by it, the tools review's
+                    // NIT 4; the closure's body is still checked.)
+                    None if self.diags.list.iter().filter(|d| !d.warning).count() > self.stmt_errs => Type::Error,
                     None => {
                         let pname = self.g.text_of(p.span).unwrap_or_else(|| "x".into());
                         self.diags.push(
@@ -870,7 +874,9 @@ impl FnChecker<'_> {
                     self.scopes.last_mut().unwrap().insert(name.clone(), id);
                     ids.push(id);
                     let st = ast::Stmt::LetElse { pat: p.clone(), mutable: false, ty: None, init: ast::Expr { kind: A::Name(name), span: p.span }, els: None, span: p.span };
+                    self.closure_param = true;
                     let (s, _) = self.stmt(&st);
+                    self.closure_param = false;
                     pre.push(s);
                     pre.append(&mut self.pending_stmts);
                 }

@@ -3089,11 +3089,16 @@ impl Parser<'_> {
                     Diag::error(at.to(e.span), format!("a closure with a return type needs a block: `-> {shown} {{ ... }}`"))
                         .fix("put the body in a block", vec![(Span { lo: e.span.lo, hi: e.span.lo }, "{ ".into()), (Span { lo: e.span.hi, hi: e.span.hi }, " }".into())]),
                 );
-                return Err(());
+                // (Taken as that block, so the rest of the statement is
+                // kept: no "unknown name" for the `let` after it, the tools
+                // review's NIT 4.)
+                let span = e.span;
+                Expr { kind: ExprKind::Block(Block { stmts: Vec::new(), tail: Some(Box::new(e)), span }), span }
+            } else {
+                let b = self.block()?;
+                let span = b.span;
+                Expr { kind: ExprKind::Block(b), span }
             }
-            let b = self.block()?;
-            let span = b.span;
-            Expr { kind: ExprKind::Block(b), span }
         } else {
             let mut e = self.nested(|p| p.expr())?;
             // `|i| total += i`: an assignment is a statement in Kl; as a

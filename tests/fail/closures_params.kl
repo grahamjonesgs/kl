@@ -1,0 +1,27 @@
+// A closure's parameter's pattern must match every value (milestone J,
+// the tools review's NIT 4; rustc E0005, "refutable pattern in closure
+// argument"); and a closure whose types an earlier error in the
+// statement left unknown adds no "can't infer" of its own.
+
+fn each<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+fn main() {
+    let some = |Some(x): Option<i64>| x;
+    let zero = |0: i64| 1;
+    var t = 0;
+    d.each(3, |i| t += i);
+    each(undefined, |i| t += i);
+}
+
+// error: closures_params.kl:14:17: error: a closure's parameter must match every value, and this pattern doesn't (`None` isn't matched)
+// error: = help: take the value whole and `match` it in the body: `|o| match o { ... }`
+// error: closures_params.kl:15:17: error: a closure's parameter must match every value
+// error: closures_params.kl:17:5: error: unknown name `d`
+// error: closures_params.kl:18:10: error: unknown name `undefined`
+// no-error: can't infer
+// no-error: a `let` without `else`

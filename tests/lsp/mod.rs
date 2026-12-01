@@ -1750,6 +1750,10 @@ fn closures(s: &mut Session) -> Result<(), String> {
     let (cl, cc) = pos(&text, "add(1)", 0, 4);
     let r = result(s.request(5006, "textDocument/signatureHelp", &format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{cl},"character":{cc}}}}}"#, q(&uri))))?;
     has("signature help of a closure's call", &sig_label(&r), &["add: FnMut(i64) [i64]"])?;
+    // In a call of an `Fn`-bounded parameter (the tools review's NIT 2).
+    let (gl, gc) = pos(&text, "f(i);", 0, 2);
+    let r = result(s.request(5019, "textDocument/signatureHelp", &format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{gl},"character":{gc}}}}}"#, q(&uri))))?;
+    has("signature help of an `Fn`-bounded parameter's call", &sig_label(&r), &["f: FnMut(i64) [i64]"])?;
     let c = s.request(5007, "textDocument/completion", &at(&uri, pos(&text, "total += i", 0, 0)))?;
     has("completion in a closure's body", &c, &[r#""label":"total""#, r#""label":"limit""#, r#""label":"i""#])?;
     // While a closure is still being typed (the tools review's MINOR 5):
