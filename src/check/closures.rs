@@ -1048,7 +1048,25 @@ impl FnChecker<'_> {
             for l in &self.locals[start..] {
                 add(&l.ty);
             }
-            crate::own::walk_block(&blk, &mut |e| add(&e.ty), &mut |_| {});
+            // Every type the body names, not only its expressions' (the
+            // core review's B3): a call's, a function value's and an
+            // associated constant's type arguments, `size_of`'s type. A
+            // closure whose body names `T` only so (`width.<T>()`,
+            // `size_of(T)`, `T.len()`) is generic in `T`, a body per
+            // instance; only one that names none of the parameters anywhere
+            // shares one body (JD45 as revised).
+            crate::own::walk_block(
+                &blk,
+                &mut |e| {
+                    add(&e.ty);
+                    match &e.kind {
+                        H::Call(_, ts, _) | H::FuncRef(_, ts) | H::AssocConst(_, ts, _) => ts.iter().for_each(&mut add),
+                        H::LayoutOf(_, t, _) => add(t),
+                        _ => {}
+                    }
+                },
+                &mut |_| {},
+            );
         }
         let mut tparams: Vec<crate::types::ParamId> = self.tparams.iter().copied().filter(|p| mentioned.contains(p)).collect();
         for p in mentioned {

@@ -1,0 +1,67 @@
+// A closure in a generic function whose body names a type parameter only
+// in a call's type arguments, `size_of`, or an associated function of the
+// parameter has a body per instance (milestone J, the core review's B3;
+// JD45 as revised): each instance computes with its own type. The Rust
+// twin prints the same.
+
+trait Named {
+    fn len() -> i64;
+}
+
+struct A {}
+
+struct B {}
+
+impl Named for A {
+    fn len() -> i64 {
+        1
+    }
+}
+
+impl Named for B {
+    fn len() -> i64 {
+        2
+    }
+}
+
+fn get<T: Named>() -> i64 {
+    let c = || T.len();
+    c()
+}
+
+fn sz<T>() -> i64 {
+    let c = || size_of(T);
+    c()
+}
+
+fn width<T>() -> i64 {
+    size_of(T)
+}
+
+fn through_call<T>() -> i64 {
+    let c = || width.<T>();
+    c()
+}
+
+fn call<F: Fn(i64) -> i64>(f: F, n: i64) -> i64 {
+    f(n)
+}
+
+fn grow<T>(n: i64) -> i64 {
+    if n <= 0 {
+        return size_of(T);
+    }
+    call(|k: i64| grow.<T>(k - 1) + 1, n)
+}
+
+fn main() {
+    print(get.<A>(), " ", get.<B>(), "\n");
+    print(sz.<i8>(), " ", sz.<i64>(), "\n");
+    print(through_call.<i8>(), " ", through_call.<i64>(), "\n");
+    print(grow.<i32>(3), " ", grow.<i64>(3), "\n");
+}
+
+// out: 1 2
+// out: 1 8
+// out: 1 8
+// out: 7 11

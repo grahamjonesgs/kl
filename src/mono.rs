@@ -367,6 +367,14 @@ impl Mono {
             return Some(id);
         }
         let d = Defs { structs: &prog.structs, enums: &prog.enums, params: &prog.params, traits: &prog.traits };
+        // Only concrete code is walked, so an instance's type arguments
+        // hold no type parameter (the backstop of the core review's B3: a
+        // closure body shared by instances that named one).
+        if targs.iter().any(|t| crate::types::has_param(t, &d)) {
+            diags.push(Diag::error(span, format!("klc bug: an instance of `{}` with a type parameter left in its type arguments", prog.funcs[g].name)));
+            self.stopped = true;
+            return None;
+        }
         // The recursion budget: counted only in recursion that may grow.
         if self.stopped {
             return None;
