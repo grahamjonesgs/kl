@@ -746,6 +746,15 @@ change it before the build starts):
   value, on every path). Against main: still 0 newly refused and 0 IR
   differences in the repository and the guide; 74 of 400 and 74 of 320
   (cursor, with either-readers) generated programs newly refused.
+- **A tuple of views counts as one view** (found by the loan hole's
+  second verification, ~/.cache/kl-loanhole-review/verify2.md): `let t =
+  (get_mut(a, 0), a); add_to(&*t.0, peek(t.1));` compiles, a writable
+  view and its source read through one tuple (rustc: E0502). Older than
+  LH: main also accepts `let x = peek(t.1); add_to(t.0, x);`, because a
+  tuple holding views is one view to the borrow checker (plan §9). Not a
+  memory error today (no `noalias`). To close before klc emits `noalias`,
+  with views in structs (milestone V), where a tuple's fields get loans of
+  their own.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.
