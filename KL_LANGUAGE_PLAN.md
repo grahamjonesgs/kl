@@ -14833,8 +14833,15 @@ board the hello build is ~13 s, mostly LLVM).
    `impl` (IB40); (iii) a method's `where` on a type holding such a
    parameter (`where Bx<I.Item>: Weigh`) is that method's alone too, so a
    sibling relying on it is refused, where I-a let it compile and then
-   panicked (IB41). Each tests/fail difference is listed by program in the
-   status.
+   panicked (IB41); (iv) a function the build instantiates that uses an
+   associated type nested deeper than klc follows from a type parameter
+   (16 levels, 4 where more than one associated type leads further) is
+   refused (IB47, IB51, IB52), where I-a's lowering panicked or, with the
+   value only passed to a generic function, compiled it wrong (the value
+   lost: `sink(t.down()` ×18`)` printed 0, rustc's 3); rustc accepts these
+   programs, so the reason is klc's limit, and one never instantiated
+   compiles as on I-a. Each tests/fail difference is listed by program in
+   the status.
 2. **Built-in operands never reach a trait.** An operator, `as`, `?` with
    one error type, and `for` over a built-in sequence or range form take
    main's code, first and unchanged; the trait paths start only where main
@@ -17066,6 +17073,127 @@ I-a accepts 288, I-b those and 135 more, 0 IR differences. The unit tests'
 the machine was also running other work). tests/ir.sums: gtraits_where_chain,
 gtraits_where_chain_assume and gtraits_where_deep added; no recorded hash
 changed. `cargo test` release 6811 passed, 0 failed, and 153 unit tests, debug the same.
+
+### The third verification's findings
+
+The third verification of the core fixes (Ib-f9..Ib-f10, merged with the
+tools' fixes; ~/.cache/kl-iter-review/core-verify3.md, at f742717: 0
+BLOCKER, 3 MAJOR, 3 MINOR, 2 NIT; no unsoundness, panic or leak), fixed in
+Ib-f11 and Ib-f12 on `iter`, following the supervisor's rulings.
+
+- **MAJOR 1** (IB43, IB13): a `where` chain made klc's time grow as N⁴ in
+  the number of methods (a 30-method inherent `impl` with a four-predicate
+  chain took 23 s, 50 methods minutes). After each body, its own copies of
+  the bounded shared projections (`local_param_copies`) were made by
+  scanning every parameter whose owner was a copied one, and every earlier
+  method's copies still named the shared parameter as owner, so each method
+  copied all the earlier copies again. A copy now says what it copies
+  (`ParamDef::copy_of`); only the shared parameters' own projections are
+  copied, found once by owner, and a copy of a projection whose owner was
+  copied is owned by the owner's copy. The checker's index of projections
+  by root (`check_bounds`) skips copies too (it made a trait of 1200
+  methods with `where Self.A: Nest` take 5 s). Both programs check in a few
+  hundredths of a second, as I-a; the unit test `own_where_chains_are_linear`
+  times 50 methods with a four-predicate chain and 600 with a two-predicate
+  chain (under 2 s in a release build).
+- **MAJOR 2** (IB44): the E0276 test refused an `impl` method's `where
+  I.A: It, I.A.Item: Copy` against the trait's `where Self.A: It<Item =
+  i64>`, which I-a and rustc accept: the `impl`'s predicate is on the
+  projection parameter `I.A.Item`, which has no bounds, and the binding in
+  force on its owner wasn't applied. Each predicate's type is now
+  normalized first (a projection parameter whose owner's bound in force
+  binds it is replaced by the binding, `I.A.Item` ↦ `i64`), as the body's
+  check sees it. run/gtraits_where_review3 (`Copy`, and `Weigh` through
+  `impl Weigh for i64`).
+- **MAJOR 3** (IB47): the check for a type klc couldn't work out ran over
+  every function, so an I-a program with a too-deep generic function never
+  called was refused. It now runs after `mono::reached`, over the
+  instances and plain functions the build lowers: one never instantiated
+  is dropped, as I-a dropped it (rustc accepts both), and lowering still
+  never meets a `Type::Error`. fail/gtraits_where_deep_fail now calls its
+  function (`deep<Z>`); run/gtraits_where_review3 has one never called.
+- **MINOR 1**: an inherent `impl`'s `where` was resolved after the
+  method's own, so `impl ... where I.A: It { fn m() where I.A.Item: Copy
+  }` failed ("`I.A` has no associated type `Item`") in I-a and I-b, though
+  rustc accepts it. The `impl`'s predicates come first now (IB43's text);
+  run/gtraits_where_review3. A change of kind: I-a refused the program.
+- **MINOR 2** (IB46): "branching" counted every open associated type, so a
+  leaf (`type Val;` beside `type Child: Node`) or a supertrait's `Item`
+  (`trait Nest: Iterator`) stopped a chain at 4 levels. Only an open
+  associated type whose bound is a trait with associated types of its own
+  leads further now; a leaf, `type Val: Copy` and `Iterator`'s `Item`
+  don't. The error no longer calls the limit klc's bug: it says the limit
+  that applied, for the program's own parameter ("klc follows `T`'s
+  associated types 16 levels deep (`T.N.N...`)", or "4 levels deep where
+  more than one of them leads further (`L` and `R`), and 16 levels deep
+  otherwise"), and the help names the program's trait and associated type
+  (`T: Tree<L = ...>`). run/gtraits_where_review3 (7 levels with a leaf, 6
+  with a supertrait's `Item`), fail/gtraits_where_deep_branch.
+- **MINOR 3** (IB38): a sibling with its own `where I.A: It` copying an
+  `I.A.Item` lost the note that another method's `where I.A.Item: Copy` is
+  that method's own: its body's types name its copy of `I.A.Item`, and the
+  note looked up the shared parameter. The note maps a copy back
+  (`copy_of`). fail/gtraits_where_own_chain (rustc: E0382).
+- **NIT 1**: the error's span is where the type was first lost (the first
+  expression the checker typed with an error, the innermost; the
+  checker's `lost_at`), not the outermost expression holding it; in a
+  signature, "`T.N.N...` can't be worked out here" adds the depth note.
+- **NIT 2**: a `where`'s predicates may come in any order (`where
+  I.A.Item: Copy, I.A: It`): one whose type can't yet be resolved waits
+  until the others have been (a trial resolution, its diagnostics and
+  language-server records dropped), until no predicate makes progress; then
+  it is resolved and reported as before. A change of kind: I-a refused the
+  program. run/gtraits_where_review3.
+
+MINOR 1 and NIT 2 only accept programs I-a refused, as rustc does. The
+refusal of a reached too-deep function (IB47) wasn't in invariant 1's
+kinds: it is now kind (iv). Besides lowering panics, it covers a program
+I-a compiled wrong: with the too-deep value passed only to a generic
+function (`sink(t.down()` ×18`)`, the third verifier's probe d9), I-a
+dropped the value and printed 0, where rustc prints 3.
+
+**Decided by Claude, for Graham to review:**
+
+- **IB49. A method's copy of a shared parameter records what it copies**
+  (`ParamDef::copy_of`), and later methods' copies, the checker's
+  projection index and the own-`where` note go by it.
+- **IB50. The E0276 test sees each type as the body would**, through the
+  bindings of the trait's predicates in force.
+- **IB51. A type klc couldn't work out is an error only in what the build
+  lowers** (after `mono::reached`); a function never instantiated is
+  dropped unreported, as I-a dropped it. Invariant 1 (iv) lists the
+  refusal of one that is instantiated, with klc's limit as the reason.
+- **IB52. An associated type leads further only if its bound is a trait
+  with associated types**; the deep-projection error names the limit that
+  applied and the program's parameter, trait and associated type.
+- **IB53. An inherent `impl`'s `where` is resolved before its methods'
+  own, and a `where`'s predicates in dependency order** (a predicate whose
+  type can't yet be resolved waits for the others).
+
+**Checks.** Against main before I (0060a90), on its tree: 949 programs,
+5763 builds, 0 refused, 0 IR differences; diagnostics differ for the same
+24 refused programs as before. Against f976f5d, on its tree: 1032
+programs, 6249 builds, 0 refused, IR differing only in the 39
+lib/fixed.kl builds by IB24's line; diagnostics differ for the same 18
+refused programs. Against f976f5d on this tree (1078 programs, 6534
+builds): refused only fail/gtraits_where_own, _own_moves, _own_assume and
+the new _own_chain (kinds (i) and (iii)); IR differs only there, in the
+lib/fixed.kl users and in run/gtraits_num_types (Ibt7);
+fail/gtraits_where_deep_fail is no longer among them (I-a panics on it now
+that it calls its function). The generated corpus (399 programs, 3591
+builds), the first verifier's 98 `where` programs (882 builds, all
+identical) and the second verifier's 73 probes (657 builds): 0 refused, 0
+IR differences. The third verifier's 88 probes and repros (792 builds):
+I-a accepts 468 builds, I-b those but 54 (c5, c6b and N3: kind (i); e3:
+kind (ii); d9 and X2_deep_error_span: kind (iv), I-a printed 0 where rustc
+prints 3) and 117 more; the ones f742717 refused and I-b now runs (c1, c4,
+d1, d1u, d3, e9, e9d, the M2, M3, N1 and N2 repros) give I-a's output
+where it ran and rustc's. The M1 repros: 30 methods with a four-predicate
+chain 0.01 s (23 s at f742717), 200 with a two-predicate chain 0.02 s (5.4
+s), a trait of 160 methods 0.03 s (2.4 s), 1200 methods with `where
+Self.A: Nest` 0.12 s (5.5 s). tests/ir.sums: gtraits_where_review3 added;
+no recorded hash changed. `cargo test` release 6859 passed, 0 failed, and
+155 unit tests, debug the same; editors/vscode-test 79 + 13 + 53.
 
 ### 28.22 I-b: the tools review's fixes
 
