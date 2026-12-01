@@ -1003,10 +1003,9 @@ The details:
   arguments may read the place, as in `append(&xs, xs.len)`. One made
   through a view that is already there, a view a call returned
   (`&*at(&v, 0)`, `&get(&v).field`) or a view in a variable (`&*r`,
-  `&r.field`), keeps that view in use, writable, until the call: a later
-  argument may read the place only through that same view (`r.set(r.get())`
-  is fine, `r.set(peek(&v))` with `r` viewing `v` is not). Work the later
-  argument out first, into a local.
+  `&r.field`), keeps what it views in use, writable, until the call
+  (through a call's view, that is all of what the call was given): a
+  later argument may read that only through the same view (below).
 - What `xs[i]`, `a == b` and a `match` work on is held while their other
   parts run: `xs[grow(&xs)]` and `xs == grow(&xs)` are errors, and a
   `match` with a guard holds what it matches until an arm is chosen, so
@@ -1019,6 +1018,33 @@ The details:
   payload's data, and later arms see it as it now is.
 - An index or a slice reads what it indexes first: `v[{ v = w; 0 }..]`
   slices the value `v` had before the bound ran.
+
+An argument made through a view variable, then, may be read alongside
+through that variable, not around it:
+
+```kl fail
+struct Counter { n: i64 }
+
+fn peek(c: *const Counter) -> i64 {
+    c.n
+}
+
+fn set(c: *Counter, v: i64) {
+    c.n = v;
+}
+
+fn main() {
+    var c = Counter { n: 1 };
+    let r = &c;
+    set(&*r, peek(&*r) + 1);              // read through r itself: fine
+    set(&*r, peek(&c) + 1);               // r's view of c is in use
+}
+```
+```text error
+error: cannot use `c` while a writable view of `c` is in use
+note: from this writable view, which is in use until the call
+help: work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local; or read the place through the same view the argument is made from
+```
 
 ### Views and drops
 

@@ -730,6 +730,15 @@ change it before the build starts):
   rustc. The `index_mut` case still behaves as Ia-f3 made it
   (fail/gtraits_index_assign_loans.kl, which now also has the hand-written
   `&*get_mut` form). Decided by Claude, for Graham to review: LH1–LH3.
+  **Adversarial review** (2026-12-01, ~/.cache/kl-loanhole-review/review.md:
+  0 BLOCKER, 1 MAJOR, 1 MINOR, 3 NIT): **fixed** in LH3 baa2e61–LH4 (plan §29
+  "The review's fixes": the same-view exemption needs every view the
+  argument was made through, over all the reading view may hold, so a view
+  joined from a view and its reborrow is refused and cursors' same-view
+  reads compile again; `c[i]`'s calls marked; the guide's example and
+  wording). Against main: 0 newly refused, 0 IR differences in the
+  repository and the guide; 74 of 400 and 60 of 250 (cursor) generated
+  programs newly refused, each refused by rustc.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.

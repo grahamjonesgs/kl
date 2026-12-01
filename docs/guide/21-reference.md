@@ -180,7 +180,9 @@ be static); while one is in use, what it views can't be grown, freed, moved
 or written by anything else. A view argument of a place is only reserved
 (read-only) until its call, so later arguments may read the place
 (two-phase); one made through another view (a call's result, a view
-variable) keeps that view in use, writable, until the call. A function
+variable) keeps what it views in use, writable, until the call (through a
+call's result, all of what the call was given), so later arguments may
+read that only through the same view. A function
 returns a view only when exactly one parameter is a view. Chapter 6. An `Option`, `Result` or tuple holding
 an owner is an owner, and one holding a view is a view (chapters 2 and 9).
 
@@ -1199,7 +1201,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` cannot move `x` here: a deferred statement uses it `` | drop the `defer`, or `take(&x)` |
 | `cannot append to `xs` while a view of `xs[..]` is in use` | finish with the view first, or keep an index |
 | `cannot use `x` while a writable view of `x` is in use` | finish with the writable view first |
-| `` cannot use `v` while a writable view of `v` is in use ``, "from the view `at` returns" (at `add(&*at(&v, 0), peek(&v))`) | an argument made through a view (a call's, a variable's) keeps that view in use until the call: work the later argument out first, into a local (chapter 6) |
+| `` cannot use `v` while a writable view of `v` is in use ``, "from the view `at` returns" (at `add(&*at(&v, 0), peek(&v))`) | an argument made through a view (a call's, a variable's) keeps what it views in use until the call: work the later argument out first, into a local, or read through the same view (chapter 6) |
 | `the field `S.f` can't be a view` | store an index or an owner instead |
 | `can't store this str in the field ...` | the str must be static (a literal, a constant): use a String |
 | `` `f` returns a view (*T), but has 2 view parameters it could view `` | the one-input rule: return an index, an owner, or a value |

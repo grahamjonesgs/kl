@@ -17585,6 +17585,10 @@ plain message stays (it has no call to point at).
   `add_vn(&*v, peek(v))`): rustc's two-phase autoref receivers allow them,
   and Kl's explicit view arguments are two-phase by design (§9), where
   rustc's explicit `&mut *r` is not.
+  "Through the same view" is decided over everything the reading view may
+  hold (LH3's precise form after the review: every view the argument was
+  made through is among the loans the reading view and the views it was
+  made from may hold, or their ancestors; §29 "The review's fixes").
 
 **Checks.** The governing rule against main c5f8039's klc
 (~/.cache/kl-gtraits-tmp/cmp/cmp.py, each target × plain, `-g`,
@@ -17622,3 +17626,79 @@ run, gtraits_view_of_call's error count, fixed and rerun);
 editors/vscode-test 79 + 13 + 53. New run program loanhole_two_phase_ok
 not recorded in tests/ir.sums (for the supervisor after the merge, as
 before); no recorded hash changed.
+
+### The review's fixes
+
+The adversarial review of LH1/LH2 (2026-12-01,
+~/.cache/kl-loanhole-review/review.md: 0 BLOCKER, 1 MAJOR, 1 MINOR, 3 NIT;
+about 110 probes, every other form found sound and matching rustc), fixed
+in LH3–LH4 following the supervisor's rulings.
+
+**MAJOR 1** (LH3): a view variable that may hold the source view on one
+path and a reborrow of it on another (`let r = if c { v } else { &*v };
+add_vn(&*r, peek(v))`, the local and call forms, `r = &*a` carried round a
+loop) was accepted. `loan()` merges the parents of one loan (same site and
+path), and LH1's exemption took the held loan as reserved when *any*
+parent was among the reader's ancestors: so a read through `v` passed on
+the path where the argument was made through `&*v`, a reborrow in use, the
+hole again. Now **every** parent must be among the loans the reader goes
+through (`acts_reserved`). Refused, as rustc refuses each twin (E0502):
+fail/loanhole_join.kl (4 forms).
+
+**MINOR 1** (LH3): reads through the same view were refused when the view
+may hold several loans: a cursor (`while p != null { bumpn(&*p,
+peekn(p)); p = p.next; }`, `bumpi(&p.value, peekn(p))`), `if c { p =
+p.next; } bumpn(&*p, peekn(p))`, `let r = if c { &vn } else { get_vn(&vn)
+}; add_vn(&*r, peek(&*r))`. These are main's programs: a governing-rule
+regression. The read was checked through each of the view's loans in turn,
+and the argument's loan made through another of them wasn't exempt. Now
+the loans the reader goes through are all the reading view (and the views
+it was made from) may hold, with their ancestors, so a read through the
+same view keeps the reservation whatever the number of loans, as LH3 says.
+Tests: run/loanhole_cursor_ok.kl. The message: the note names the view the
+reader doesn't go through, one taken before the argument when there is one,
+and says "taken on an earlier pass of the loop" when it is carried round a
+loop; the help adds "or read the place through the same view the argument
+is made from" for a view variable; the explanation says what the view
+views stays in use (LH2), not the view.
+
+**NIT 1** (LH3): the spans of the calls `c[i]` makes are recorded by the
+checker (`Program.index_calls`) and marked in `Cfg.call_sites`; the plain
+message is kept for those only, not for any callee named `...index_mut`
+(an explicit `vn.index_mut(0)` now gets the notes).
+
+**NIT 2, NIT 3** (LH4): the guide's chapter 6 bullet no longer gives
+`r.set(peek(&v))` (a view variable as receiver is a copy, refused before
+LH); a new example after the details shows the rule with `set(&*r,
+peek(&*r) + 1)` accepted and `set(&*r, peek(&c) + 1)` refused, checked as
+the guide's programs are. The guide and the reference say what LH2 does:
+the argument keeps *what it views* in use (through a call's view, all of
+what the call was given), and later arguments may read that only through
+the same view.
+
+**Checks, again** (against main c5f8039's klc, every target × plain, `-g`,
+`--checked`). The repository and the guide (1078 programs, 6534 builds): 0
+newly refused, 0 IR differences, diagnostics differing only for
+fail/gtraits_view_of_call.kl as before. The first corpus (400 programs,
+3600 builds): unchanged, 74 newly refused, each through a view in use and
+refused by rustc, 0 newly accepted, 0 other IR differences. A new corpus of
+250 programs (2250 builds) with views holding several loans: cursors along
+a list in a loop and joined by `if`, through `&*p`, `&p.value`, `nxt(p)`
+and receivers, later arguments through the cursor, its fields, the list's
+head or another node; and view variables joined from the view, a reborrow
+of it or a call's view, straight and in loops: 60 newly refused, each
+through a view in use and refused by rustc (E0502, E0503); 0 newly
+accepted; 0 other IR or diagnostics differences. LH1's klc refused 25 of
+this corpus's programs that main and LH3 accept (MINOR 1) and accepted 2
+that LH3 refuses (MAJOR 1): the corpus would have caught both. Of the 45
+programs LH3 accepts and rustc refuses there, each reads through the same
+view (Kl's explicit two-phase arguments; rustc's explicit `&mut *p` isn't
+two-phase, and a Kl view copied into a variable, `let r = a`, is the same
+view where rustc's twin reborrows), or a field apart (LH2).
+
+**Status of the fixes.** LH3 baa2e61 (the rule's exemption, the message,
+the `c[i]` marker, tests), LH4 (docs). `cargo test` release and debug in
+full: 155 unit tests and the suite's 6886 passed, 0 failed, each;
+editors/vscode-test 79 + 13 + 53. New run program loanhole_cursor_ok not
+recorded in tests/ir.sums (for the supervisor after the merge); no
+recorded hash changed.
