@@ -192,6 +192,9 @@ debeee62b71775d4 klausscpu-none tests/run/callback_table.kl
 2e429f30a23da5a0 x86_64-linux tests/run/closures_basic.kl
 9850bd9799d762be klausscpu-linux tests/run/closures_basic.kl
 8b30f8a4035c0a52 klausscpu-none tests/run/closures_basic.kl
+7ffa402bdcbbb9a6 x86_64-linux tests/run/closures_body_views.kl
+3328ca16f32bd054 klausscpu-linux tests/run/closures_body_views.kl
+d657e3f957d0935c klausscpu-none tests/run/closures_body_views.kl
 cbfb4dfcf910d459 x86_64-linux tests/run/closures_capture.kl
 90402f87916f0583 klausscpu-linux tests/run/closures_capture.kl
 aaf0ed638e1f982d klausscpu-none tests/run/closures_capture.kl

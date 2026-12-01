@@ -44,8 +44,9 @@ fn main() {
     grow(&v);
 }
 
-// error: closures_body_loans.kl:31:9: error: cannot append to `v` while a view of `v[..]` is in use
-// error: closures_body_loans.kl:38:9: error: cannot assign to `s` while a read-only view of `s[..]` is in use
+// error: closures_body_loans.kl:31:9: error: cannot append to `v` while a view of `v` is in use
+// error: closures_body_loans.kl:38:9: error: cannot assign to `s` while a read-only view of `s` is in use
 // error: closures_body_loans.kl:42:16: error: this call gets two views of `v`, and may write through one of them
-// error: closures_body_loans.kl:21:9: error: cannot append to `v` while a read-only view of `v[..]` is in use
+// error: closures_body_loans.kl:21:9: error: cannot append to `v` while a read-only view of `*v` is in use
 // no-error: self
+// no-error: views point to

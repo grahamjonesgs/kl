@@ -253,6 +253,10 @@ pub enum Ev {
     Clear(Var),
     /// `dst` = the view parameter `LocalId`.
     Param(Var, LocalId),
+    /// `dst` = what field `u32` of the view closure `LocalId` (its body's
+    /// receiver) views: each capture its own (milestone J, the
+    /// verification's MAJOR 1).
+    ParamPart(Var, LocalId, u32),
     /// The view in `Var` is used here.
     Use(Var, Span),
     /// The call that the reserved loans of `Var` are for happens here
@@ -433,6 +437,8 @@ struct Builder<'a> {
     match_sites: BTreeSet<u32>,
     call_sites: HashMap<u32, (String, bool)>,
     bases: Vec<Option<Var>>,
+    /// A view closure's receiver's captures' variables (milestone J).
+    capture_vars: HashMap<(LocalId, usize), Var>,
     moves: u32,
     errors: Vec<Diag>,
 }
@@ -769,6 +775,7 @@ impl<'a> Builder<'a> {
             match_sites: BTreeSet::new(),
             call_sites: HashMap::new(),
             bases: Vec::new(),
+            capture_vars: HashMap::new(),
             moves: 0,
             errors: Vec::new(),
         };
@@ -786,6 +793,23 @@ impl<'a> Builder<'a> {
         for &p in &f.params {
             if let Some(v) = b.local_var[p] {
                 b.emit(Ev::Param(v, p));
+            }
+            // A view closure's receiver (milestone J): a variable per
+            // capture holding a view, each apart from the others, as a
+            // function's view parameters are (the closure expression
+            // checked them against each other, as a call's arguments).
+            if let Type::Struct(cid) = &f.locals[p].ty
+                && crate::types::closure_of(*cid, &prog.defs()).is_some()
+                && view_like(&f.locals[p].ty, &prog.defs())
+            {
+                for (k, (_, ft)) in prog.structs[*cid].fields.iter().enumerate() {
+                    if view_like(ft, &prog.defs()) {
+                        let v = b.vars.len();
+                        b.vars.push(None);
+                        b.capture_vars.insert((p, k), v);
+                        b.emit(Ev::ParamPart(v, p, k as u32));
+                    }
+                }
             }
         }
         // The parameters that own are dropped after the body's locals, the
@@ -892,6 +916,19 @@ impl<'a> Builder<'a> {
     fn release(&mut self, g: Option<Var>, span: Span) {
         if let Some(g) = g {
             self.emit(Ev::Use(g, span));
+        }
+    }
+
+    /// The variable of the view closure's capture `e` is in (a field of
+    /// the body's receiver, at any depth below it), if it has one.
+    fn capture_var(&self, e: &hir::Expr) -> Option<Var> {
+        let mut x = e;
+        loop {
+            let H::Field(b, k) = &x.kind else { return None };
+            if let H::Local(id) = b.kind {
+                return self.capture_vars.get(&(id, *k)).copied();
+            }
+            x = b;
         }
     }
 
@@ -2239,6 +2276,14 @@ impl<'a> Builder<'a> {
                 self.emit(Ev::Copy { dst: t, srcs: vec![v] });
                 return Some(t);
             }
+            // A view a view closure's capture holds, in its body (milestone
+            // J): that capture's own loans.
+            if let Some(v) = self.capture_var(e) {
+                let t = self.temp();
+                self.set_base(t, v);
+                self.emit(Ev::Copy { dst: t, srcs: vec![v] });
+                return Some(t);
+            }
             // A view a tuple holds (milestone Q): the tuple's loans (its
             // value now, as for a variable).
             if let Some(root) = tuple_root(e, &self.prog.defs()) {
@@ -3287,7 +3332,7 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
             t @ Type::Tagged(_) => (format!("*{}", f.locals[id].name), param_target(prog, t)),
             // A view closure, the receiver of its own body (milestone J,
             // the review's N1): what its one view views, by its name.
-            t @ Type::Struct(cid) if crate::types::closure_of(*cid, &prog.defs()).is_some() => closure_param_text(prog, *cid).unwrap_or_else(|| (format!("what `{}`'s views point to", f.locals[id].name), t.elem().unwrap_or(Type::Error))),
+            t @ Type::Struct(cid) if crate::types::closure_of(*cid, &prog.defs()).is_some() => closure_param_text(prog, *cid).unwrap_or_else(|| (format!("what {}'s views point to", crate::types::closure_of(*cid, &prog.defs()).map_or_else(|| "the closure".to_string(), |(c, _)| c.shown.clone())), t.elem().unwrap_or(Type::Error))),
             t => (format!("{}[..]", f.locals[id].name), t.elem().unwrap_or(Type::Error)),
         },
         Root::Temp(_) => ("a temporary".to_string(), Type::Error),

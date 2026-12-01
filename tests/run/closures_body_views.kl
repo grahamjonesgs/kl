@@ -1,0 +1,85 @@
+// A view closure's captures are apart in its body, as a function's view
+// parameters are (milestone J, the verification's MAJOR 1): a view kept
+// into one capture while another is written (a `for` over a captured
+// array adding to a captured `var`, `&b[0]` kept while `a` grows). The
+// closure expression checked them against each other, as a call's
+// arguments are. The Rust twins print the same (`for x in xs.iter()`).
+// flags: --leak-check
+
+fn each<F: FnMut(i64)>(n: i64, f: F) {
+    var f = f;
+    for i in 0..n {
+        f(i);
+    }
+}
+
+fn each0<F: FnMut()>(f: F) {
+    var f = f;
+    f();
+}
+
+fn go(v: *[dyn]i64, w: *[dyn]i64) {
+    each0(|| {
+        let p = &w[0];
+        append(v, 7);
+        print(*p, " ", v.len, "\n");
+    });
+}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2, 3);
+    var total = 0;
+    each(2, |k| {
+        for x in xs[..] {
+            total += x * k;
+        }
+    });
+    print(total, "\n");
+    var best = 0;
+    let scores = [3, 9, 4];
+    let c = || {
+        for s in scores[..] {
+            if s > best {
+                best = s;
+            }
+        }
+    };
+    c();
+    print(best, "\n");
+    let src = [1, 2, 3];
+    var dst: [dyn]i64 = [];
+    each(2, |k| {
+        for x in src[..] {
+            append(&dst, x * k);
+        }
+    });
+    print(dst, "\n");
+    var a: [dyn]i64 = [];
+    var b: [dyn]i64 = [];
+    append(&a, 1);
+    append(&b, 2);
+    let d = || {
+        let p = &b[0];
+        append(&a, 7);
+        print(*p, " ", a.len, "\n");
+    };
+    d();
+    go(&a, &b);
+    var names: [dyn]String = [];
+    append(&names, format("a"), format("bb"));
+    var n = 0;
+    each(2, |k| {
+        let s = &names[k];
+        n += s.len;
+    });
+    print(n, "\n");
+}
+
+// out: 6
+// out: 9
+// out: [0, 0, 0, 1, 2, 3]
+// out: 2 2
+// out: 2 3
+// out: 3
+// stderr: leak check: 0 allocations outstanding

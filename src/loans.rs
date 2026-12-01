@@ -339,7 +339,7 @@ impl<'a> Loans<'a> {
         let ev = &cfg.blocks[b].evs[i];
         // A variable set here: views made from it before are stale now,
         // and the variable itself is fresh.
-        if let Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) = ev {
+        if let Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) = ev {
             st.stale.remove(dst);
             if let Some(made) = self.made_from.get(dst) {
                 st.stale.extend(made.iter().copied());
@@ -351,7 +351,7 @@ impl<'a> Loans<'a> {
             Ev::Copy { srcs, .. } if srcs.len() == 1 => st.vids.get(&srcs[0]).copied(),
             _ => None,
         };
-        if let Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) = ev {
+        if let Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) = ev {
             st.vids.insert(*dst, new_vid.unwrap_or(Vid::At(b as u32, i as u32)));
         }
         let check = out.is_some();
@@ -394,6 +394,19 @@ impl<'a> Loans<'a> {
             Ev::Param(dst, id) => {
                 let write = crate::types::view_writes(&self.f.locals[*id].ty, &self.prog.defs());
                 let l = self.loan(u32::MAX - *id as u32, Path { root: Root::Param(*id), proj: Vec::new() }, false, write, &BTreeSet::new(), Some(*id));
+                st.set(*dst, [l].into_iter().collect());
+            }
+            // A view closure's capture (milestone J): what that capture
+            // views, a part of what the receiver's views point to.
+            Ev::ParamPart(dst, id, k) => {
+                let d = self.prog.defs();
+                let ft = match &self.f.locals[*id].ty {
+                    crate::types::Type::Struct(cid) => self.prog.structs[*cid].fields.get(*k as usize).map(|f| f.1.clone()),
+                    _ => None,
+                };
+                let write = ft.as_ref().is_some_and(|t| crate::types::view_writes(t, &d));
+                let site = u32::MAX - 1_000_000 - (*id as u32) * 1024 - *k;
+                let l = self.loan(site, Path { root: Root::Param(*id), proj: vec![Proj::Field(*k)] }, false, write, &BTreeSet::new(), Some(*id));
                 st.set(*dst, [l].into_iter().collect());
             }
             Ev::Activate(v, span, check_it) => {
@@ -814,7 +827,7 @@ impl<'a> Loans<'a> {
                             hs.remove(dst);
                         }
                     }
-                    Ev::Borrow { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) => {
+                    Ev::Borrow { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) => {
                         hs.remove(dst);
                     }
                     _ => {}
@@ -1023,7 +1036,7 @@ fn transfer(ev: &Ev, live: &mut BTreeSet<Var>) {
             live.remove(dst);
             live.extend(srcs.iter().copied());
         }
-        Ev::Clear(dst) | Ev::Param(dst, _) => {
+        Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) => {
             live.remove(dst);
         }
         Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) => {
