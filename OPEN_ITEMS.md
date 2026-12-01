@@ -663,6 +663,22 @@ change it before the build starts):
   merged after its board tests.
 - **Unattended** (Graham, 2026-11-30): flashing the FPGA and pushing to
   any of the repositories on this machine, if needed, without asking.
+- **Approved** (Graham, 2026-12-01: "approve all", on the supervisor's
+  summary with its recommendations): every decision marked "decided by
+  Claude, for Graham to review" in milestone I: ID1–ID49, IB1–IB53,
+  IF1–IF26, IT1–IT18, IB-T1–IB-T12; the departure IF14/IF15 (views a call
+  returns, and `swap` with one, borrow the whole source, as Rust's);
+  invariant 1's kinds (i)–(iv) for I-a-syntax programs; the budget's
+  limits (128 instances of a function on a chain, 400,000 cost units,
+  fatal) and the associated-type depths (16, 4 where they branch); I's
+  libraries loaded with every program (+0.75 s on the board, 1.4%); the
+  verification loops stopped after I-a's fifth and I-b's third rounds.
+  Recorded as later work, not started: closing main's two-phase loan hole
+  (§2) as a small milestone of its own, before klc ever emits `noalias`;
+  loading lib/iter.kl only when a program iterates; a way to raise the
+  budget's limits; borrowing iterators and `IntoIterator` (with views in
+  structs), blanket `impl`s and `DoubleEndedIterator` (with `dyn Trait`
+  and closures).
 
 | # | Milestone | Status |
 |---|---|---|
@@ -702,7 +718,8 @@ change it before the build starts):
   call's argument, and the reservation covers the call's own loan, so
   `peek` reads `vn` while `get_mut`'s view of it is in use (Rust refuses
   it). Not a memory error today (klc emits no `noalias`). Fixing it
-  refuses programs main accepts, so it waits for Graham; I's `c[i] op= v`
+  refuses programs main accepts: **approved** by Graham (2026-12-01, §1f)
+  as a small milestone of its own, before klc emits `noalias`; I's `c[i] op= v`
   through `index_mut` is already refused (Ia-f3).
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value

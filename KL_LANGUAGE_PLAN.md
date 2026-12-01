@@ -17486,3 +17486,8 @@ ID48's 2%. I-a's figure was +0.1 s: lib/iter.kl's adapters are most of
 the rest. Decisions for Graham to review: IB13–IB53 and IB-T1–IB-T12, and
 invariant 1's kinds (i)–(iv) for I-a-syntax programs, (iv) being klc's
 limit on associated-type depth, not Rust's rule.
+
+**Approved** (Graham, 2026-12-01: "approve all"): every decision in §28
+marked "decided by Claude, for Graham to review" (ID1–ID49, IB1–IB53,
+IF1–IF26, IT1–IT18, IB-T1–IB-T12), the IF14/IF15 departure and invariant
+1's kinds (i)–(iv). OPEN_ITEMS §1f lists what is recorded as later work.
