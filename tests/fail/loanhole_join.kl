@@ -63,7 +63,7 @@ fn main() {
 // error: loanhole_join.kl:39:17: error: cannot use `vn` while a writable view of `vn` is in use
 // error: loanhole_join.kl:48:21: error: cannot use `vn` while a writable view of `vn` is in use
 // error: note: from this writable view, which is in use until the call
-// error: note: from the view `get_vn` returns, which is in use from its call
+// error: note: from this writable view, which is in use until the call: the read goes through it on some paths only (a join, or a loop), not through the same view on every one
 // error: note: from this writable view, taken on an earlier pass of the loop, which is in use until the call
 // error: = help: work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local; or read the place through the same view the argument is made from
 // error: 4 errors found

@@ -2,7 +2,8 @@
 // LH3) whatever the number of places the view may be at: a cursor
 // following a list holds a loan per step, and a view joined from two
 // paths one per path (the review's MINOR 1: refused by LH1, accepted by
-// main). rustc accepts the autoref forms (`n.bump(peekn(n))`).
+// main); "the same view" is the same value on every path (LH5). rustc
+// accepts the autoref forms (`n.bump(peekn(n))`).
 struct Node { value: i64, w: i64, next: box Node }
 
 struct VN { n: i64 }
@@ -61,8 +62,16 @@ fn main() {
     let r = if c { &vn } else { get_vn(&vn) };
     add_vn(&*r, peek(&*r));
     print(vn.n, "\n");
+    // A copy of a view is the same view (LH5: the same value), also
+    // through an `if` whose branches are both that value.
+    let a = &vn;
+    let s = a;
+    add_vn(&*s, peek(a));
+    add_vn(&*s, peek(if c { a } else { s }));
+    print(vn.n, "\n");
 }
 
 // out: 5 11
 // out: 15
 // out: 10
+// out: 40

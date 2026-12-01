@@ -738,7 +738,14 @@ change it before the build starts):
   reads compile again; `c[i]`'s calls marked; the guide's example and
   wording). Against main: 0 newly refused, 0 IR differences in the
   repository and the guide; 74 of 400 and 60 of 250 (cursor) generated
-  programs newly refused, each refused by rustc.
+  programs newly refused, each refused by rustc. **Verification**
+  (2026-12-01, verify.md: 0 BLOCKER, 1 MAJOR): a reader that is the
+  source on one path and the argument's view on another
+  (`peek(if d { v } else { r })`) passed LH3's union of loans; **fixed** in
+  LH5 (plan §29 "The verification's findings": the same view decided by
+  value, on every path). Against main: still 0 newly refused and 0 IR
+  differences in the repository and the guide; 74 of 400 and 74 of 320
+  (cursor, with either-readers) generated programs newly refused.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.

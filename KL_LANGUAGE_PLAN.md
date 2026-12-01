@@ -17702,3 +17702,56 @@ full: 155 unit tests and the suite's 6886 passed, 0 failed, each;
 editors/vscode-test 79 + 13 + 53. New run program loanhole_cursor_ok not
 recorded in tests/ir.sums (for the supervisor after the merge); no
 recorded hash changed.
+
+### The verification's findings
+
+The verification of LH3/LH4 (2026-12-01,
+~/.cache/kl-loanhole-review/verify.md: 0 BLOCKER, 1 MAJOR, 0 MINOR, 0 NIT)
+confirmed the review's five findings fixed, and found one hole LH3 made,
+fixed in LH5.
+
+**MAJOR** (LH5): `let r = &*v; add_vn(&*r, peek(if d { v } else { r }))`
+was accepted (LH1 refused it; rustc E0502), also through a reader
+variable, a field, box, element or slice reborrow, locals in `main`, a
+generic instance and a cursor (`bumpi(&p.value, peekn(if d { h } else { p
+}))`). LH3's "loans the read goes through" were the union of the
+ancestors of everything the reader may hold: on the path where it is `v`
+it holds the source's loan, on the other `r`'s, and the union covered the
+argument's parent, so the read passed on the path where it goes around
+`r`. **"The same view" is now decided by value, on every path**: loans.rs
+gives each view variable a value (`Vid`: made by an event, a copy of one
+variable keeps its value, a join of different values is a value of its
+own at the join), a held argument records the value of the view it was
+made through (or none, when that differs between paths), and a read keeps
+its reservation only if the reader, or a view it was made from that still
+holds the value it was made from, has that value. So a cursor
+(`bumpn(&*p, peekn(p))`, any number of loans), a view joined once and
+read through itself (`peek(&*r)`), a parameter and a copy (`let s = a;
+add_vn(&*s, peek(a))`, as main and LH3 accept) are the same view; a reader
+that is the source on one path (`if d { v } else { r }`, `w = if ...`),
+and LH3's joins of a view and its reborrow, are not. The note for a read
+that goes through the argument's view on some paths only says so ("the
+read goes through it on some paths only (a join, or a loop), not through
+the same view on every one"). Tests: fail/loanhole_either.kl (10 forms,
+each with its Rust twin's E0502), run/loanhole_cursor_ok.kl (the copies).
+
+**Checks, again** (against main c5f8039's klc, every target × plain, `-g`,
+`--checked`): the repository and the guide, the first corpus and the
+cursor corpus, regenerated with readers that are either of two views
+(`peekn(if d { h } else { p })`, `peek(if d { a } else { r })`, `if d { r }
+else { &*r }`). The repository and the guide (1078 programs, 6534
+builds): 0 newly refused, 0 IR differences, diagnostics differing only for
+fail/gtraits_view_of_call.kl, as before. The first corpus (400 programs,
+3600 builds): 74 newly refused, each through a view in use and refused by
+rustc, 0 newly accepted, 0 other IR differences; diagnostics differ for 17
+programs main refuses too. The cursor corpus (320 programs, 2880 builds):
+74 newly refused, each through a view in use (13 of them through a reader
+that is either of two views), every one refused by rustc but k257, whose
+twin reads the list's head through a raw pointer (`unsafe { &*h }`: a safe
+twin can't hold `h` and `p` at once); 0 newly accepted; 0 other IR
+differences; diagnostics differ for 12 programs main refuses too. The 39
+programs LH5 accepts and rustc refuses there read through the same view,
+explicitly two-phase, or through a copy of it (`let r = a`, one value), or
+a field apart (LH2). The review's 131 probes (work/all,
+work/q/c, work/v) all give their expected verdicts (LH3's klc: 9 not,
+the `either_*` ones).
