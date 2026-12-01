@@ -714,7 +714,14 @@ Graham may reorder):
   copies, `str` sorts; JD25–JD37. For Graham (JD32): the lazy-adapter
   limit stays in J; recommended next after J-b, adapter instances that
   hold a view closure second-class (V's first step), rather than all of V
-  before J-b.
+  before J-b. **J0c**: the design verification's answers (plan
+  §30.16; 0 BLOCKER, 1 MAJOR, 4 MINOR, 3 NIT): a closure's type holds only
+  the parameters its captures and signature use, calls through a view
+  pass the view, J's instance kinds in U's D19 recheck, result-only for
+  trait methods, view closures callable without `var`; JD38–JD43. Both
+  reviewers favour (b) after J-b, designed as V's first step with V's
+  model sketched up front and view-holding fields read-only after
+  construction as a checked rule.
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
