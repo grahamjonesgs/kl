@@ -705,7 +705,16 @@ Graham may reorder):
   `var`), `move` contextual by a token scan, J's methods found last, J's
   library loaded only when named, a split into J-a (the language) and
   J-b (the library); `impl Trait` in return position recommended as a
-  short milestone after J (JD21).
+  short milestone after J (JD21). **J0b**: the design review's answers
+  (plan §30.16: 1 BLOCKER, 7 MAJOR, 5 MINOR, 4 NIT, all answered):
+  captured views read-only in every body, view closures passed by value,
+  no two-phase captures (JD9 withdrawn), result-only parameters for `()`
+  results, forwarding through call-only parameters, rule 2 over every
+  mention, `move` never offered to a closure writing a `var`, 16-byte
+  copies, `str` sorts; JD25–JD37. For Graham (JD32): the lazy-adapter
+  limit stays in J; recommended next after J-b, adapter instances that
+  hold a view closure second-class (V's first step), rather than all of V
+  before J-b.
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
