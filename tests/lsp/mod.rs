@@ -1736,6 +1736,16 @@ fn closures_lib(s: &mut Session) -> Result<(), String> {
     has("hover on `sort_by`", &h, &["xs.sort_by(f: FnMut(*const T, *const T) -> cmp.Ordering)", "`sort` by a comparison"])?;
     let h = s.request(5103, "textDocument/hover", &at(&uri, pos(&text, "v.retain", 0, 3)))?;
     has("hover on `retain`", &h, &["v.retain(f: FnMut(*const T) -> bool)"])?;
+    // Signature help (the J-b tools review's MINOR 3): a built-in's, from
+    // klc doc's table; `Iterator`'s with its closure's bound and
+    // `Self.Item` known; a closure's `|a, b|` not counted as arguments.
+    let sig = |s: &mut Session, id: u32, pat: &str, k: usize| -> Result<String, String> {
+        let (l, c) = pos(&text, pat, 0, k);
+        Ok(sig_label(&result(s.request(id, "textDocument/signatureHelp", &format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{l},"character":{c}}}}}"#, q(&uri))))?))
+    };
+    has("signature help of `Option.map`", &sig(s, 5110, "|x| x * 2", 4)?, &["map(f: FnOnce(T) -> U) -> Option<U> [f: FnOnce(T) -> U]"])?;
+    has("signature help of `sort_by` in its closure's body", &sig(s, 5111, "b.cmp(a)", 2)?, &["sort_by(f: FnMut(*const T, *const T) -> cmp.Ordering) [f: FnMut(*const T, *const T) -> cmp.Ordering]"])?;
+    has("signature help of `Iterator.map`", &sig(s, 5112, "|x| x + 1", 4)?, &["[f: FnMut(i64) -> B]"])?;
     let h = s.request(5104, "textDocument/hover", &at(&uri, pos(&text, "find(|x|", 0, 1)))?;
     has("hover on `Iterator.find`", &h, &["fn Iterator.find<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item>", "`P` is only called"])?;
     // Completion after `.`.

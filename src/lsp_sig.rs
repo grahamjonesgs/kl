@@ -89,7 +89,9 @@ fn builtin_sigs(name: &str) -> Vec<SigInfo> {
         "Range.len" => vec![one("len(", &[], ") -> u64", None)],
         "RangeInclusive.start" => vec![one("start(", &[], ") -> T", None)],
         "RangeInclusive.end" => vec![one("end(", &[], ") -> T", None)],
-        _ => Vec::new(),
+        // Milestone J-b's (the tools review's MINOR 3): from klc doc's
+        // table, each `Fn`-bounded parameter shown as its bound.
+        _ => crate::doc_builtins::lsp(name).and_then(|(sig, _)| method_sig(sig)).map(|(head, ps, tail)| vec![build(&head, &ps, &tail, doc.clone(), None)]).unwrap_or_default(),
     }
 }
 
@@ -113,7 +115,23 @@ fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool, map: &[(usize, Ty
     // Its own type parameters and bounds (milestone U).
     let gens = generics_text(a, &f.generics[f.impl_generics.min(f.generics.len())..]);
     let mut head = format!("{uns}{abi}fn {}{gens}(", f.name);
-    let mut params: Vec<String> = f.params.iter().map(|(n, t)| format!("{n}: {}", show(a, &sub(t)))).collect();
+    // A parameter of an `Fn`-bounded type parameter shows its bound, with
+    // what is known substituted (`f: FnMut(i64) -> B` for `Iterator.map` on
+    // a range: plan §30.9, milestone J-b's tools review MINOR 3).
+    let fn_bound = |t: &Type| -> Option<String> {
+        let Type::Param(p) = t else { return None };
+        let pd = a.index.params.get(*p)?;
+        let l = &a.index.traits.lang;
+        let (k, args) = pd.insts.iter().filter_map(|i| Some((l.fn_kind(i.trait_)?, i.args.first()?.clone()))).max_by_key(|(k, _)| *k)?;
+        let ps = crate::types::fn_args(&sub(&args), &d)?;
+        let out = pd.insts.iter().find(|i| Some(i.trait_) == l.fn_once && i.args.first() == Some(&args)).and_then(|i| i.bindings.iter().find(|(k, _)| *k == 0).map(|(_, t)| sub(t)));
+        let shown: Vec<String> = ps.iter().map(|t| show(a, t)).collect();
+        Some(match out {
+            Some(r) if r != Type::Unit => format!("{}({}) -> {}", k.name(), shown.join(", "), show(a, &r)),
+            _ => format!("{}({})", k.name(), shown.join(", ")),
+        })
+    };
+    let mut params: Vec<String> = f.params.iter().map(|(n, t)| format!("{n}: {}", fn_bound(t).unwrap_or_else(|| show(a, &sub(t))))).collect();
     if let Some(r) = recv
         && on_value
         && !params.is_empty()
@@ -213,6 +231,25 @@ fn call_at(toks: &[Token], off: usize) -> Option<(usize, usize, Vec<&'static str
         }
     }
     let open = open?;
+    // The commas again, forwards, leaving out a closure's parameters'
+    // (`fold(0, |acc, x| ...)`: two arguments, milestone J-b's tools review
+    // MINOR 3): `|` where an argument starts opens them, the next closes.
+    if commas > 0 {
+        commas = 0;
+        let mut depth = 0i64;
+        let mut params = false;
+        for i in open + 1..before {
+            match toks[i].tok {
+                Tok::Pipe if params => params = false,
+                Tok::Pipe if depth == 0 && matches!(toks[i - 1].tok, Tok::LParen | Tok::Comma) || matches!(&toks[i - 1].tok, Tok::Ident(m) if m == "move") => params = true,
+                _ if params => {}
+                Tok::LParen | Tok::LBracket | Tok::LBrace => depth += 1,
+                Tok::RParen | Tok::RBracket | Tok::RBrace => depth -= 1,
+                Tok::Comma if depth == 0 => commas += 1,
+                _ => {}
+            }
+        }
+    }
     // The brackets around it, up to its statement's start.
     let mut closers = Vec::new();
     let mut depth = 0i64;
@@ -450,4 +487,93 @@ pub(super) fn signature_help(a: &Analysis, uri: &str, off: usize, target: &Targe
         })
         .collect();
     obj(vec![("signatures", Json::Arr(list)), ("activeSignature", n(active_sig as f64)), ("activeParameter", n(active as f64))])
+}
+
+/// A method's call shape from its signature in klc doc's table
+/// (`fn map<U, F: FnOnce(T) -> U>(self: Self, f: F) -> Option<U>`, or
+/// `xs.sort_by(f: ...)   (also ...)`): `map(`, its parameters but the
+/// receiver (an `Fn`-bounded one as its bound: `f: FnOnce(T) -> U`), and
+/// `) -> Option<U>`. None if it has no parentheses.
+fn method_sig(sig: &str) -> Option<(String, Vec<String>, String)> {
+    let sig = sig.split("   (").next().unwrap_or(sig);
+    let split = |s: &str| -> Vec<String> {
+        let (mut out, mut cur, mut depth) = (Vec::new(), String::new(), 0i32);
+        for c in s.chars() {
+            match c {
+                '(' | '<' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
+                '>' if !cur.ends_with('-') => depth -= 1,
+                ',' if depth == 0 => {
+                    out.push(cur.trim().to_string());
+                    cur.clear();
+                    continue;
+                }
+                _ => {}
+            }
+            cur.push(c);
+        }
+        if !cur.trim().is_empty() {
+            out.push(cur.trim().to_string());
+        }
+        out
+    };
+    let s = sig.strip_prefix("fn ").unwrap_or(sig);
+    // The name, after a receiver (`xs.`), before generics or `(`.
+    let start = s.find(|c: char| c == '<' || c == '(')?;
+    let name = s[..start].rsplit('.').next()?.to_string();
+    let mut rest = &s[start..];
+    let mut bounds: Vec<(String, String)> = Vec::new();
+    if rest.starts_with('<') {
+        let mut depth = 0i32;
+        let mut end = 0;
+        for (i, c) in rest.char_indices() {
+            match c {
+                '<' | '(' => depth += 1,
+                ')' => depth -= 1,
+                '>' if !rest[..i].ends_with('-') => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = i;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        for g in split(&rest[1..end]) {
+            if let Some((n, b)) = g.split_once(':') {
+                bounds.push((n.trim().to_string(), b.trim().to_string()));
+            }
+        }
+        rest = &rest[end + 1..];
+    }
+    let open = rest.find('(')?;
+    let mut depth = 0i32;
+    let mut close = None;
+    for (i, c) in rest.char_indices().skip(open) {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    let params: Vec<String> = split(&rest[open + 1..close])
+        .into_iter()
+        .filter(|p| !p.starts_with("self"))
+        .map(|p| match p.split_once(':') {
+            Some((n, t)) => match bounds.iter().find(|(g, b)| g == t.trim() && b.starts_with("Fn")) {
+                Some((_, b)) => format!("{}: {b}", n.trim()),
+                None => p,
+            },
+            None => p,
+        })
+        .collect();
+    Some((format!("{name}("), params, rest[close..].trim_end().to_string()))
 }
