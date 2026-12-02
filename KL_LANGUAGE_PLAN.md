@@ -21173,7 +21173,11 @@ is a call, and `Option`s are returned through memory).
   `Err(e)`) get none: `map_err`'s and `or_else`'s results never give the
   receiver's other type, so `Ok(1).map_err(..)` stays an error for its
   missing `E` either way. A closure returning `Ok(..)` and `Err(..)` (an
-  `and_then`'s on a `Result`) needs its return type written (JD46).
+  `and_then`'s on a `Result`) needs its return type written (JD46), and
+  can't return a `str` or a `Result<_, str>` at all (J-a's rule: no closure
+  returns a view): a `fn` value or `ok_or`/`unwrap_or` then (the guide's
+  chapter 9; *corrected after the tools review's MINOR 1*, which found the
+  first wording's `-> Result<i64, str>` refused).
 - **JD60. A loaded region changes no program's IR**: lib/iter.kl's region
   is at the file's end (lines before it keep their numbers, so panic
   locations in programs that `sum` stay), and the `Option`/`Result`

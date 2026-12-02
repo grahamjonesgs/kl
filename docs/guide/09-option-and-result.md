@@ -188,7 +188,28 @@ closure's, so `let o: Option<u8> = Some(1).map(|x| x + 1);` is an error
 (the receiver's `1` is an `i64`): give the receiver its type first (`let
 s: Option<u8> = Some(1);`). A closure returning `Ok(..)` in one branch and
 `Err(..)` in another needs its return type written (`|x| -> Result<i64,
-str> { ... }`), where Rust infers it.
+i64> { ... }`), where Rust infers it.
+
+**A closure can't give back a `str`** (chapter 7: no closure returns a
+view), nor an `Option` or `Result` holding one, not even a literal: so
+`o.unwrap_or_else(|| "none")` and an `and_then` whose closure returns a
+`Result<i64, str>` are refused. Give a function instead, whose result may
+be a view, or the method that takes a value:
+
+```kl
+fn check(x: i64) -> Result<i64, str> {
+    if x > 2 { Ok(x) } else { Err("small") }
+}
+
+fn main() {
+    let r: Result<i64, str> = Ok(3);
+    let name: Option<str> = None;
+    print(r.and_then(check), " ", name.unwrap_or("nobody"), " ", name.ok_or("missing"), "\n");
+}
+```
+```text output
+Ok(3) nobody Err("missing")
+```
 
 ## `if let`, `while let` and `let ... else`
 
@@ -501,6 +522,8 @@ let Some(v) = (wait change Board.switches within 500 ms) else {
   (chapter 10), but its variants are written with its name.
 - No `as_ref`, `as_mut`, `get_or_insert_with`, `take_if` or
   `inspect_err` yet.
+- A closure given to their methods can't return a `str` (or an `Option` or
+  `Result` holding one): give a `fn`, or `unwrap_or`, `ok_or`.
 - They can't cross to C (chapter 16): pass a value and a flag, or an error
   code.
 - A top-level variable may start as `None` (or another variant without a

@@ -1451,7 +1451,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   `Iterator.count(x)`). **Option and Result** (chapter 9):
   `Some(1).map(|x| x + 1)` into an `Option<u8>` is an error (the
   receiver's literal is an `i64`; Rust infers it); a closure returning
-  `Ok(..)` and `Err(..)` needs its return type written; no `as_ref`,
+  `Ok(..)` and `Err(..)` needs its return type written, and none can
+  return a `str` or an `Option`/`Result` holding one (a `fn` value can:
+  `r.and_then(check)`; or `unwrap_or`, `ok_or`); no `as_ref`,
   `as_mut`. **Sorting** (chapter 5): `x.cmp(y)` on `*const str` is
   refused (`str` can't be a trait method's `Self`): compare with `<`;
   no `sort_by_cached_key`, `binary_search_by`, `dedup_by`. **Closures**
