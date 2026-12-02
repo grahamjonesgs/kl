@@ -845,7 +845,7 @@ items) by the same route, merging each after the board tests.
   documented exception beside jb01. TH's compile time on huge generated
   functions (about 2.3× main's on big203) **accepted by Graham** too, to
   be optimised later (§2, "TH's compile time"). **The fourth
-  verification's fixes** TH-f15–TH-f17 (plan §31.5: 1 BLOCKER, 1 MAJOR, 1
+  verification's fixes** TH-f15–TH-f19 (plan §31.5: 1 BLOCKER, 1 MAJOR, 1
   MINOR, 1 NIT): an element assignment recorded one element's own loans
   under a tuple whose others' were never recorded, and the check split
   the tuple by that one element, a use after free; the elements' loans
@@ -856,8 +856,8 @@ items) by the same route, merging each after the board tests.
   temporaries' facts now go after each event and an element taken out is
   derived from the tuple itself (64 views 0.01 s, 256 views 0.1 s). Found
   in the rerun: an error of TH's and one of main's at one place hid each
-  other, so a program main refuses was accepted (since TH1); TH's errors
-  never hide main's now (TH-f16). Rerun: the repository and the guide 0
+  other, so a program main refuses was accepted (since TH1); one of such
+  a pair is told now (TH-f16, TH-f18). Rerun: the repository and the guide 0
   newly refused, 0 differences; the corpus as before; the third
   verification's 5504 random programs and the fourth's 3001 with their
   run-time alias oracles (their generators' shapes): none TH accepts

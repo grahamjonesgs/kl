@@ -21861,3 +21861,17 @@ limitations now lists it); TH's compile time on huge generated functions
   s, the 120-operation h531–h540 0.9–2.8× main's (h539 4.1 s → 11.4 s,
   h533 2.8 s → 6.3 s); memory at most 1.3× main's on all of these (80
   programs).
+
+**Status of TH-f18.** TH-f15 13cf01c (complete families, the type check
+and debug assertions; dead temporaries' facts pruned per event, parts
+from the tuple itself, `derive` by holders; `leaf_paths`' comment;
+tests), TH-f16 04df2c0 and TH-f18 2100b1d (the errors that hid each
+other; test), TH-f17 15e1000 (docs, this), TH-f19 (this status).
+`cargo test` release and debug in full on TH-f18: 167 unit tests and the
+suite's 7300 passed, 0 failed, each; editors/vscode-test 79 + 13 + 53.
+The repository and the guide on TH-f18: as above (0 newly refused, 0 IR
+or diagnostics differences). The random programs, the corpus and the
+timings above were measured on TH-f16; TH-f18 changes only which error is
+told, and every probe program's verdict (6195) is TH-f16's. New test programs (fail/tuplehole_families
+.kl, fail/tuplehole_hiding.kl) are refused, so not in tests/ir.sums; no
+recorded hash changed.
