@@ -931,6 +931,15 @@ impl Server {
         {
             return location(a, td.span);
         }
+        // A sort or `retain` (milestone J-b): lib/slice.kl's function it
+        // calls (the J-b tools review's NIT 5). (Not its declaration:
+        // `sort` and `sort_unstable` call one function.)
+        if let Def::Builtin(b) = def
+            && let Some(f) = crate::jlib::slice_fn(b)
+            && let Some(sig) = a.index.funcs.iter().find(|x| x.name == format!("{}.{f}", crate::modules::SLICE) || x.name == format!("slice.{f}"))
+        {
+            return location(a, sig.span);
+        }
         // Milestone I: `x.into()` goes to the `From`'s `from`; an
         // associated item's use to the `impl` that gives it there.
         let (span, _) = def_at(a, off).unwrap();
@@ -1612,12 +1621,7 @@ fn def_span(a: &Analysis, def: &Def) -> Option<Span> {
         Def::Enum(id) => ix.enum_spans.get(*id).copied(),
         Def::Device(id) => ix.device_spans.get(*id).copied(),
         Def::Field(..) | Def::Variant(..) | Def::Reg(_) | Def::RegField(..) => a.decls.iter().find(|(_, d)| d == def).map(|(sp, _)| *sp),
-        // A sort or `retain` (milestone J-b): lib/slice.kl's function it
-        // calls (the J-b tools review's NIT 5).
-        Def::Builtin(b) => {
-            let f = crate::jlib::slice_fn(b)?;
-            ix.funcs.iter().find(|x| x.name == format!("{}.{f}", crate::modules::SLICE) || x.name == format!("slice.{f}")).map(|x| x.span)
-        }
+        Def::Builtin(_) => None,
         Def::Param(p) => ix.params.get(*p).map(|x| x.span),
         Def::Trait(t) => ix.traits.defs.get(t.0).map(|x| x.span),
         Def::AssocType(t, k) => ix.traits.defs.get(t.0)?.assoc.get(*k).map(|x| x.span),
