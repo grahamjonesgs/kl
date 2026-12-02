@@ -21024,7 +21024,9 @@ that isn't call-only) may become accepted, and the messages of the ones
 still refused name V-a's reason (invariant 1, §32.18).
 
 This section is the design (Va0), written before the build for an
-independent review; nothing here is built. The build starts after J-b
+independent review and revised after it (Va0b: §32.21 answers each of the
+review's findings, and the body marks what the answers changed, *Revised
+in Va0b*); nothing here is built. The build starts after J-b
 merges. It answers the brief's questions where marked, and every open
 choice is in §32.20 as "decided by Claude, for Graham to review" (VA1,
 VA2, ...). It builds on J (§30: view closures, call-only and result-only
@@ -21032,13 +21034,14 @@ parameters, JD25's read-only captures, JD26's by-value calls, JD42's
 copies, JD51's view arguments), I (§28: generic traits, projections, the
 per-instance resolution), A (§27: drops), D (§9: moves, loans, the
 second-class rule), LH (§29: a reservation covers the new loan only), and
-TH (§31, branch `tuplehole`). **TH's §31 was not committed when this was
-written**: V-a follows its draft as read in TH's working tree on
-2026-12-02 (THD1–THD6: a tuple literal's view elements checked apart where
-it is made, by their types, `Ev::Elems`; an element assignment checked
-against all the tuple held, `Ev::ElemAssign`; the tuple stays one view,
-THD5). Every place V-a depends on it is marked **(TH)**, and §32.8.4 says
-what V-a assumes and what changes if TH's final rule differs.
+TH (§31, branch `tuplehole`, committed as TH1–TH3, ddc2c47 to ccbb084:
+a tuple literal's view elements checked apart where it is made, by their
+types, `Ev::Elems`; an element assignment checked against all the tuple
+held, `Ev::ElemAssign`; parts, THD2; the tuple stays one view, THD5).
+Every place V-a depends on it is marked **(TH)**, and §32.8.4 says how
+V-a applies it. V-a also depends on a fix to J-a on main (§32.10, VA20:
+a closure is called in the receiver mode it was made with), which V-a's
+build must find merged before it starts.
 
 The probes are in ~/.cache/kl-va-tmp/probes and probes2 (p01–p43, each
 with its Rust twin, `&mut` for `*`; gen.py and gen2.py write them, and
@@ -21105,8 +21108,8 @@ borrows `b` writably and calls the closure through it (§32.4, §32.5).
 
 What V-a doesn't add (V-b and later, §32.13): views of slices and strings
 inside structs (`xs.iter()`, a lexer holding a `str`), items that are
-views, a view stored on the heap, in an array or in a global, a field of
-a view-holding value replaced through a view.
+views, a view stored on the heap, in an array or in a global, a plain
+view (a `str`, a slice) passed through generic code.
 
 ### 32.2 V's model, up front
 
@@ -21129,20 +21132,24 @@ step does:
    heap, in an array or `[dyn]`, in a global, or behind a raw pointer.
    No step of V changes this; V adds kinds of view value, not places for
    them. (Heap-stored borrows are Y's `box dyn` or an index.)
-3. **Writes.** A view value's views are fixed once it is made, as seen
-   through any view of it: no assignment, `take` or `swap` through a view
-   reaches a place whose type holds (or, in a generic body, may hold) a
-   view (§32.5). A view value held in a local may be reassigned whole or
-   by field, tracked flow-sensitively (main's rule for tuple locals,
-   TH's `Ev::ElemAssign`). V-b refines the first half for writes whose
-   value comes from what the same view already holds (`self.rest =
-   self.rest[1..]`, a lexer advancing), which V-a doesn't need.
+3. **Writes.** Through any view of a view value, its views are only ever
+   replaced by the same views (with the same loans): a write through a
+   view to a place that holds a view puts there a value holding what the
+   place held. In V-a this holds by the types (VA19, §32.5: every such
+   value is closure-held, and two values of one closure-held type a body
+   can treat as one type hold the same views); V-b, with plain views,
+   checks it: no assignment, `take` or `swap` through a view to a place
+   that holds (or may hold) a plain view, except a value made from what
+   the same view holds (`self.rest = self.rest[1..]`, a lexer advancing).
+   A view value held in a local may be reassigned whole or by field,
+   tracked flow-sensitively (main's rule for tuple locals, TH's
+   `Ev::ElemAssign`). *Revised in Va0b* (the review's MINOR 1).
 4. **Results.** A function's view result carries loans of its view
    inputs: exactly the one view parameter's, under §9.5's one-input rule,
    for a result that is a view in the function's own signature; and **all
-   of every input that is a view only through its type arguments** for a
-   result that is a view only through them (§32.6; IF14's "everything
-   the call was given"). V-b refines the second for results whose
+   the loans of every input whose parameter type shares a type parameter
+   with the result type** for a result that is a view only through its
+   type arguments (§32.6; *revised in Va0b*, MAJOR 1 and MINOR 2). V-b refines the second for results whose
    view-ness comes only through a projection (`Self.Item`), which then
    carry the inputs' held loans but not the loan on a receiver's place.
 5. **Generic code.** A generic body is checked once (U), with its type
@@ -21160,7 +21167,7 @@ step does:
 | view values | + generic instances holding view closures (`iter.Map<.., {closure}, ..>`, `Button<{closure}>`) | + structs with view fields (`struct Lexer { src: str }`), instances holding plain views | |
 | type arguments that may be views | view closures, and instances, tuples, `Option`s and `Result`s whose views are all in closures | + plain views and values holding them (`slice.Iter<T>` over `[]const T`) | |
 | associated types | never views | `Item` may be a view (`*const T`) | |
-| writes through a view of a view value | none to a view-holding place | + values made from what the same view holds | |
+| writes through a view of a view value | of the same closure-held type (the same views, VA19) | plain views: none, but values made from what the same view holds (checked) | |
 | a closure capturing a view value | by copy (if `Copy`, owning nothing), by view of a `var` | | by view of any `var` holding a view (JD6) |
 | a view value that owns | a generic instance (iterators always move, ID38) | + structs with view fields that own | tuples, closures, `Option`s (the mixed rule, V's) |
 
@@ -21193,8 +21200,14 @@ of a closure or a parameter, for a call-only parameter (§30.5.5).
 
 Why only closure-held views. A closure is **opaque**: its views are read
 only by its body; no view derived from them outlives a call of it
-(closures return no views, §30.4.7); and a view closure has no state that
-changes (JD25, JD26). So the only thing a generic body can do with the
+(closures return no views, §30.4.7; and in a template a closure whose
+signature mentions an admitting parameter isn't a carrier, VA23, so no
+closure a closure-held value holds returns one at any instance); a
+closure made where it is a view closure has no state that changes (JD25,
+JD26), and one made in a template, which may become a view closure only
+at an instance, is called in the receiver mode it was made with, so its
+state is its own (VA20, §32.10; *revised in Va0b*, the review's BLOCKER 2
+and MINOR 6). So the only thing a generic body can do with the
 views a closure-held value holds is call the closure, whose body is
 concrete code checked with its captures apart from its parameters
 (Ja-f13). That is what lets a generic body be checked once without
@@ -21211,8 +21224,9 @@ an implicit borrow for a `var self` or `self` receiver, or `for x in &m`)
 is allowed: `*Map<..>`, `*const Map<..>`. Main refuses a pointer to any
 type holding a view ("can't take a pointer to ...: it holds a view, so it
 is a view itself", check.rs, probe q/t3.kl), because through a `**T` a
-view could be replaced by one of other loans; §32.5's write rule removes
-that reason for view instances. The refusal stays for tuples, `Option`s,
+view could be replaced by one of other loans; for view instances that
+can't happen in V-a (§32.5, VA19: a value of the same closure-held type
+holds the same views). The refusal stays for tuples, `Option`s,
 `Result`s and closures (JD26: a view closure is passed by value; nothing
 needs `&` of one), so main's messages for those don't change. A view of a
 view instance is a view whose loans are a loan on the place viewed plus
@@ -21244,15 +21258,24 @@ and their parameters:
   `I` of `fn total<I: Iterator>(it: I)`);
 - an `impl`'s parameters, judged over every method of the `impl` (`I`,
   `F`, `B` of `impl<I, F, B> Iterator for Map<I, F, B>`);
-- a trait's `Self`, in its provided methods (`Self` in `Iterator.count`),
-  each method judged on its own;
+- a trait's `Self`, in every method, required or provided (*revised in
+  Va0b*, the review's BLOCKER 1; VA21): the conjunction of the
+  declaration's body if it has one (`Self` in `Iterator.count`) and every
+  `impl` of the trait that could serve a closure-held `Self`: one for a
+  struct or enum through that type's verdict at the positions holding the
+  `impl`'s parameters, one for `Option<T>`, `Result<T, E>` or a tuple
+  (the other heads a closure-held value has) through its parameters'
+  verdicts over every method of that `impl`;
 - a struct's or enum's parameters: its fields, and **every `impl` in the
   program whose self type is the struct with that parameter's position a
-  bare parameter**, all their methods (VA10). An `impl` for the struct
-  with a concrete argument there (`impl Foo for Map<Range<i64>, fn(i64)
-  -> i64, i64>`) can't apply to a view instance and is not judged; one
-  with an argument that holds a parameter but isn't one (`impl<T> Foo for
-  S<Wrap<T>>`) makes the position not admit (rare; conservative).
+  bare parameter**, all their methods (VA10; klc requires an `impl` of
+  a trait to be written for all of a type, so every `impl` is such).
+  *Revised in Va0b* (MINOR 3, VA22): at a concrete obligation only the
+  `impl`s whose bounds the argument meets count (`impl<F: Display> Show
+  for Button<F>` doesn't for a closure), and derived `impl`s admit (a
+  derived `Clone` or `Copy` copies a closure-held field: one evaluation's
+  views, JD42, VA19; the others need bounds no closure meets); in a
+  template, where the argument is a parameter, every `impl` counts.
 
 A struct parameter that admits views is what makes `S<.., A, ..>` with
 `A` a view a valid type; a function parameter, what makes a call with a
@@ -21260,7 +21283,10 @@ view type argument valid. A trait method's own parameters (`F` of
 `Iterator.map`) are judged on the declaration's provided body (rule 1'
 alone if it has none) **and on every `impl` that writes the method**: the
 declaration admits only if every one does (VA10; not J's rule 3 error at
-the `impl`, so no program J-b compiles gains an error).
+the `impl`, so no program J-b compiles gains an error). *Revised in Va0b*
+(MINOR 7, VA22): that conjunction is used only where the call's receiver
+(or `Self`) is a type parameter; a call on a known head is judged by that
+head's `impl` of the method, or the provided body if it writes none.
 
 **Rule 1' (the signature).** `P` appears in parameter types and the
 result type only in *carrier positions* (below), or inside a projection
@@ -21277,6 +21303,13 @@ an instance `S<.., X, ..>` with `X` a carrier at a position of `S` that
 admits views; a closure type holding a carrier by copy or move (a closure
 holding only a view of a `P` local is view-like in the template already,
 so D checks it there, as call-only's rule 2(d) "by view, always").
+*Revised in Va0b*: a closure type whose parameter or result types mention
+`P` outside a projection is **not** a carrier position (VA23, the review's
+MINOR 6, callonly.rs's `class_f`: `move || f` makes `F` not admit); and a
+tuple, `Option`, `Result` or closure holding a carrier by value is not
+one if another part of it owns at the template, other than a carrier of
+an admitting parameter (VA24, MAJOR 2: the mixed rule, in the template;
+`(f, format("label"))` makes `F` not admit).
 
 **Rule 2' (the body; and the bodies of the closures in it).** Every
 mention of `P` in a type (an expression's, a local's, a written type, a
@@ -21286,7 +21319,8 @@ value of a carrier type is only:
 
 - (a) bound to a local (`let`, `var`, a `for` or `match` binding, a
   pattern's part), or assigned to a local or a field path of one (`x =
-  v`, `x.f = v`; not through a view, §32.5);
+  v`, `x.f = v`), or written through a view into a place of the same
+  carrier type (`*p = v`, `self.f = v`: §32.5, VA19, *revised in Va0b*);
 - (b) given to a call as an argument for a parameter whose type is a
   carrier of an admitting parameter of the callee, the type arguments
   holding `P` being the callee's admitting parameters (the receiver of a
@@ -21304,15 +21338,14 @@ value of a carrier type is only:
 - (g) read: a field taken out of it (a copy, or a move out of a local),
   matched, viewed (`&x`, giving `*P`), dereferenced through a view (`*p`,
   a copy out);
-- (h) dropped at its scope's end, or discarded by an expression
-  statement.
+- (h) dropped at its scope's end, by `drop(x)`, or discarded by an
+  expression statement.
 
 Anything else makes `P` not admit views, the first such mention kept as
 the reason (as call-only's): `alloc(P)`, `alloc([]P, n)`, `box P`,
 `[N]P`, `[dyn]P`, `[]P`, a raw pointer to `P` (`as *raw P`), a `fn` type
 or function value naming `P`, `size_of(P)`/`align_of(P)`, `as`, `==`,
-`<`, `print`, `clone`, `forget`, `take`, `swap`, an assignment through a
-view to a place of carrier type (§32.5), a global, a carrier value given
+`<`, `print`, `clone`, `forget`, `take`, a global, a carrier value given
 to a non-admitting parameter, or as another argument of an `Fn` call, or
 `P` named in an associated type's value outside a projection (VA7:
 `type Item = T` in `impl<T: Copy> Iterator for One<T>` makes `One`'s `T`
@@ -21351,8 +21384,11 @@ A type argument that is a closure-held view is accepted while the program
 is checked and judged after the fixpoint (J's `Obligation`, JD48, with
 one more kind): at a call (a function's own parameters, written or
 inferred, `pending_arg`), at a struct or enum literal and a written type
-(`S<..>`'s parameters, names.rs `type_arg_ok`), and at a method
-call whose receiver is a view (`Self` of a provided method). In a generic
+(`S<..>`'s parameters, names.rs `type_arg_ok`), and at every method
+call and path call whose receiver or `Self` is closure-held (`m.count()`,
+`Iterator.count(m)`, `T.fire(x)`: the resolved `impl`'s parameters, or
+`Self`'s verdict through a type parameter, VA21, VA22; *revised in Va0b*,
+BLOCKER 1, NIT 4). In a generic
 body, a type argument that is a carrier of the body's own parameter is
 judged by the walk, not by an obligation. A view instance formed by
 substitution (the result type of `map` at a call) needs no obligation of
@@ -21393,14 +21429,20 @@ and a call's carrier result holds only its arguments' views, by §32.6
 applied in the template) plus views the template itself sees (closures
 the body made, which are view-like in the template and checked there).
 They leave the call only through the result, which the caller takes as
-holding every view argument's loans (§32.6), never through a place
-reached by a view (§32.5), the heap, a global or an array (rule 2'). So
+holding the loans of every argument that shares a type parameter with it
+(§32.6), or through a place reached by a view, where they replace a
+value holding the same views (§32.5, VA19); never through the heap, a
+global or an array (rule 2'). So
 every use of a lent view inside the call is covered by the caller's loans,
 which outlive the call; and after the call, every view the result holds
 is covered by the loans the caller gives the result. Nothing in the body
 can make two lent views alias in one value but copies of one closure
 (rule 2' (c) on two copies of a `Copy` parameter), which is harmless
-because closures are opaque (§32.3; VA11). The template's own checks need
+because closures are opaque (§32.3; VA11); and a write through a view
+puts a value of the same closure-held type, holding the same views, where
+one was (VA19). Two preconditions are outside the walk: every `impl`
+that can run on a closure-held value is judged (VA21, VA22), and a
+closure is called in the mode it was made with (VA20). The template's own checks need
 nothing new: a value of `P` is an owner to them (U: a `T` without `Copy`
 moves), stricter than a view needs, and a view of a `P` local is a view
 of a local.
@@ -21409,113 +21451,185 @@ An instance's code is the template's, substituted (§32.10): every check
 the template passed holds for the instance by U's argument (§23.4, "How
 the checks run once"), except the facts this argument replaces: that a
 `T` holds no loans (now: only the caller's, covered), and that no view
-reaches a place through a view (now: §32.5's rule).
+reaches a place through a view (now: only one of the same views, §32.5).
 
 ### 32.5 Writes through a view of a view value (piece 2)
 
-`next(var self)` writes through a view of a struct holding views. J0's
-receiver exemption failed because a body could store, in a closure's own
-state, a view of one call's argument and read it at the next call
-(`move |q| { print(*p); p = q; }`, E0521). The same hole here would be a
-generic method writing a field of type `F` through `var self` with a
-value of other loans:
+*Revised in Va0b* (the review's MINOR 1 and MINOR 4; VA4 revised, VA19).
+Va0 refused every assignment, `take` and `swap` through a view to a place
+whose type holds (or may hold) a view. The review showed that in V-a that
+refusal guards against nothing: it cost p15, p30, p34 and p36, all of
+which Rust accepts. Va0b accepts them. The rule that stays in V-a, the
+property that makes it sound, and V-b's rule follow.
+
+**The hazard.** `next(var self)` writes through a view of a struct that
+holds views. J0's receiver exemption failed because a body could store,
+in a closure's own state, a view of one call's argument and read it at
+the next call (`move |q| { print(*p); p = q; }`, E0521). The same hole
+here would be a write, through a view, of a value with *other loans* into
+a view-holding place: the holder of the view value would then go on
+carrying the old loans, not the new ones.
 
 ```kl
 impl<F: FnMut(i64)> Button<F> {
     fn set(var self, f: F) {
-        self.on_press = f;      // `f`'s views, kept in `*self` past the call
+        self.on_press = f;      // safe only if `f` holds what `self.on_press` held
     }
 }
 ```
 
-Given a view closure for `F`, the caller of `b.set(c2)` would keep `b`
-holding the loans `b` had, not `c2`'s; `c2`'s views could then die while
-`b` is used. **The rule** (VA4): no assignment (`=`, and so no compound
-assignment), `take` or `swap` reaches, through a view, a place whose type
-is view-like (concrete code) or a carrier of an admitting parameter
-(generic code). "Through a view": the place's path dereferences a view
-(`*p`, `p.f` with `p` a view, `self.f` with `var self`, `xs[i]` through a
-slice). Concretely:
+**The one-evaluation property** (VA19). In V-a every view a view value
+holds is held inside a closure (VA2). So a write of a view-holding value
+through a view replaces a value of one closure-held type with another
+value of *the same* type: same closure types, field for field. Kl
+guarantees the following:
 
-- **In a generic body** it is part of rule 2': `self.on_press = f` makes
-  `Button`'s `F` not admit views, with the reason "`set` writes an `F`
-  into `*self` (line 4): a value holding views is never changed through a
-  view". `Button<{closure that holds a view}>` is then refused, at the
-  literal, naming `set` (probe p30; Rust accepts the twin when the two
-  closures are one: a cost, §32.19). The other fields stay writable
-  (`self.presses += 1`, `self.n += 1`, `self.first = false` in
-  `Chain`), and so do fields whose type mentions an admitting parameter
-  only through a projection (`Peekable`'s `peeked: Option<Option<T>>`,
-  `T = I.Item`: VA7 makes items never views).
-- **In concrete code** it is a check in check.rs's assignment and
-  `take`/`swap` paths: "can't assign `p.f` through a view: `p.f` holds a
-  view (a closure that views `s`), and what a value holding views holds is
-  fixed once it is made" (probe p36; Rust accepts the twin: a cost). Only
-  view instances can be reached so in V-a: no other view-holding type can
-  be pointed to (§32.3), and fields of declared structs can't be views.
-  Assigning the field of a local (`m.f = c`, probe p13) is not through a
-  view: it is main's assignment to a part of a view local, tracked by the
-  loan check, and checked against what the value holds by TH's
-  `Ev::ElemAssign` extended to fields of view-instance locals **(TH)**.
+> Two values of one closure type that are live at once, and that one
+> body can treat as values of one type, are copies of one evaluation of
+> the closure expression. They hold the same captures, and so the same
+> views with the same loans and modes.
 
-**Why it is enough.** A view of a view value can then only *read* the
-views it holds (copy a closure out, call it) and write the value's other
-parts (counters, owned buffers, nested instances through their own
-methods, which keep the same rule). So the views a view value holds,
-seen through any view of it, are the ones it was made with, whose loans
-the holder of the value carries; a view of it carries them too
-(§32.8.1). Writes *of* a local view value, whole or by field, change what
-it holds, but a local is tracked by the flow-sensitive loan check (main's
-rule for tuple locals). This is the checked form J0c asked for: a rule of
-every body, generic and concrete, not an exemption of receivers.
+Why it holds:
 
-**Inner state through nested methods.** `self.iter.next()` writes
-`self.iter`'s state through `*I`; it is a call, and `I`'s own `next`
-keeps the rule (it is an admitting parameter's `impl`, judged by the same
-walk, or a concrete type without views). So the rule needs no transitive
-special case: it is checked in every body that could do the write.
+1. **A closure's type can't be written** (§30.4.1). No signature, field,
+   `let` type or type argument names it. Kl has no `impl Trait` (JD21)
+   and no inference from a later use: `var slot = None;` filled in a loop
+   is refused (the review's c1.kl). So a variable of a closure's type
+   gets its type only from evaluating that closure expression in its own
+   scope.
+2. **In concrete code**, the evaluations of one closure expression can't
+   overlap:
+   - Each run of a loop body, and each call of a function, makes its own
+     value.
+   - A variable of that type declared outside the loop would need a type
+     from another expression, which is another type. Assigning a second
+     closure expression to it is J's error "no two closures have the same
+     type".
+   - Closures return no views (§30.4.7), so a closure body can't hand a
+     view closure it made to its caller.
+3. **In a template**, a type parameter `F` and a closure type the template
+   makes are different types, even at an instance where they coincide.
+   Take `rec<F>(f: F, n)` making `let c = |y| y + x[0]` (a closure that
+   names no parameter, so one type `Cr` in every instance) and recursing
+   with `rec(c, n - 1)`. In the instance `rec::<Cr>`, `f` and `c` are
+   both `Cr` with different captures. The template still can't pass them
+   as one type: `both(f, c)` is "mismatched types: expected F, found
+   {closure}" (probe q/r1.kl on main). Values of an admitting parameter
+   come only from the call's arguments, and within one call those arguments
+   are of one type only if the caller could treat them as one type, which
+   point 2 rules out.
+
+So in V-a, a write of a closure-held value through a view, into a place
+of the same type, never changes the views the place holds or their loans:
+
+- the holder's loans stay right;
+- a view of the holder (VA6) keeps carrying them;
+- the old value is dropped as A drops any assignment's old value (§32.9).
+
+**The rule in V-a** (VA4 revised):
+
+- **Allowed.** Assignment, compound assignment (not applicable to these
+  types) and `swap` through a view to a place holding a closure-held
+  value, in generic and concrete bodies: p15, p30, p34, p36.
+- **Still refused.** `take` (no zero value, rule 2'). A closure-held
+  value's views are never changed by anything but such a write or a
+  write to a local (tracked by the loan check, with TH's checks for
+  literals and element assignments, §32.8.4).
+
+There is no check to write in V-a. Every view-holding place reachable
+through a view in V-a holds a closure-held value: fields of declared
+structs can't be views (§9.2), tuples, `Option`s and closures can't be
+viewed (VA6), and plain views never enter generic code (VA2). The
+property is an invariant the reviewers can attack (invariant 13, §32.18),
+not a check. It answers J0c's condition ("fields whose type may hold a
+view are read-only after construction", a checked rule) by what that
+condition was for. Its aim was that no view value ever holds views of
+other loans than it carries, and in V-a that holds by the types for every
+write. Where that stops being so, the checked rule comes back:
+
+- **V-b** admits plain views (`set<T>(p: *Wrap<T>, x: T)` with `T =
+  str` gives two `str`s of different loans one type). It brings the rule
+  as Va0 stated it: no assignment, `take` or `swap` through a view to a
+  place whose type holds (or may hold) a plain view, except V-b's
+  self-derived writes (§32.13). In a closure body it runs on the
+  rewritten body, where a capture by view is `*self.x` (the review's
+  MINOR 4).
+- **A later `impl Trait` in return position** (JD21) or anything else
+  that lets one closure expression's values from different evaluations
+  meet as one type (`fn make(k: *i64) -> impl Fn() -> i64`, called twice)
+  breaks point 1. That milestone must bring back the checked rule for
+  closure-held values, or refuse view closures there. §32.19 records it.
+
+**Inner state through nested methods.** `self.iter.next()` writes the
+state of `self.iter` through `*I`. This is a call, and the `next` of `I`
+keeps the same rule. No transitive special case is needed.
 
 ### 32.6 Results (piece 3)
 
-`map` returns a struct made of `self` and `f`, either possibly a view.
-§9.5's one-input rule gives a call's view result the loans of the one
-view parameter of the *template* signature (`view_sources` through
-`sources_of`, §23.4), and `map`'s template has none (`self: Self`, `f: F`
-are not views there). **The rule** (VA5): at a call whose result is a
-view at the caller but whose callee's result type is not view-like in the
-callee's template (a view only through its type arguments), the result
-carries **every loan of every argument that is a view at the caller while
-its parameter's type is not view-like in the template** (the arguments
-that are views only through their type arguments: by value, or a view
-`&m` of a view instance, which carries `m`'s loans), each with its mode
-(a writable view closure's write loan stays a write loan). A result whose
-type is view-like in the template too (`fn f<T>(x: T, s: str) -> (T,
-str)`, rare: refused anyway when `T` owns, the mixed rule) carries the
-one-input loans and these.
+*Revised in Va0b* (MAJOR 1 and MINOR 2; VA5 revised).
 
-So `let m = it.map(|x| x * scale);` gives `m` the closure's read loan of
-`scale` (and `it`'s loans if `it` is a view instance), and `a.zip(b)`
-both arguments'. It is IF14's rule ("a view a call returns borrows all of
-what the call was given"), which milestone I took for call results opaque to the
-one-input rule; its cost is the same kind: `fn first_of<A, B>(a: A, b:
-B) -> A` keeps `b`'s loans in its result (probe p33 refused; Rust's
-lifetimes accept it). A type-based refinement (the result carries only
-the arguments whose parameter types share a type parameter with the
-result type) would accept p33, but is unsound in Kl without lifetimes:
-a generic trait relates two parameters (`A: From<B>`, `A.from(b)` moving
-`b`'s closure into an `A`), so a value of one parameter can hold views of
-another. "All of them" is the safe default, as IF14 is.
+`map` returns a struct made of `self` and `f`, and either may be a view.
+§9.5's one-input rule gives a call's view result the loans of the one view
+parameter of the *template* signature (`view_sources` through
+`sources_of`, §23.4). `map`'s template has no such parameter: `self: Self`
+and `f: F` aren't views there.
 
-The template side needs nothing: a call in a generic body whose result is
-a carrier is a value of `P`'s type to the template (not a view), its
-views the caller's; one whose result is view-like in the template (an
-adapter built over a closure the body made, probe p35's `my_filter(it,
-|x| { seen += 1; .. })`) gets the rule above, checked there, the views
-being the body's own.
+**The rule** (VA5, revised). A call's result may be a view at the caller
+only through type arguments: the callee's template result type then
+mentions an admitting parameter in a carrier position. Such a result
+carries:
 
-In a generic body, a returned carrier must come from the arguments: rule
-2' allows nothing else to make one. So the result's views at an instance
-are among the arguments', which is what "all of every argument" covers.
+- for every argument whose **template parameter type mentions, outside a
+  projection, a type parameter that the template result type mentions in
+  a carrier position**, every loan that argument carries at the caller.
+  This includes the loans a view argument inherits as parents: `&m`,
+  `self` or `p: *const T` of a view instance carries the loan on the place
+  and the instance's held loans (§32.8.1). Each loan keeps its mode;
+- plus the one-input loans (§9.5) if the template's result type is
+  view-like itself.
+
+"The type parameters a type mentions" counts `Self` as the parameters of
+the `impl`'s self type, and a parameter's mentions through admitting
+struct positions (`Map<Self, F, B>` mentions `Self` and `F`).
+
+Va0 worded the first item as "every argument that is a view at the caller
+while its parameter's type is not view-like in the template". That left
+out exactly the view arguments: `self` of `fn handler(self) -> F`, and
+`p` of `fn read<T: Copy>(p: *const T) -> T`. The result then had no loans
+at all (the review's m1_va5_receiver.kl: a closure viewing a block's
+`total`, used after the block; Rust refuses the twin, E0373). The rule is
+now stated by what the argument holds at the caller, so `b.handler()`
+and `read(&b)` carry `b`'s loans, and m1 is refused.
+
+**Why only the arguments that share a parameter with the result** (the
+review's MINOR 2; Va0 had "every view argument", IF14's rule). At an
+instance, the result's views come only from template values of the
+parameters it mentions:
+- Values of an admitting parameter come only from arguments typed with
+  it, or from calls whose results this rule already ties to their
+  arguments (by induction over calls).
+- A template can't turn a value of one parameter into one of another,
+  because the two are different types (§32.5, point 3).
+- The routes Va0 feared, a generic trait relating two parameters (`A:
+  From<B>`, `A.from(b)`), a closure's result (`F: Fn() -> A`), and an
+  associated type binding (`I: Iterator<Item = B>`), all name the second
+  parameter in another bound's arguments or bindings. Rule 1' makes such
+  a parameter not admit views, so it is never closure-held.
+- Items are never views (VA7).
+- Template-visible views (a closure over a body local) are the one-input
+  rule's, checked in the template.
+
+So `fn first_of<A, B>(a: A, b: B) -> A` gives its result `a`'s loans
+only. p33 is accepted and prints Rust's `6 5`. `map` gives both `self`'s
+and `f`'s loans, and `zip` both arguments'.
+
+The template side needs nothing:
+- A call in a generic body whose result is a carrier is, to the template,
+  a value of the parameter's type, not a view. Its views are the
+  caller's.
+- A call whose result is view-like in the template (an adapter over a
+  closure the body made: `my_filter(it, |x| { seen += 1; .. })`, p35)
+  gets the rule above, checked there. Those views are the body's own.
 
 ### 32.7 What a view instance may and may not do
 
@@ -21525,13 +21639,14 @@ are among the arguments', which is what "all of every argument" covers.
 | be moved (an iterator), or copied (a `Copy` one, `Button<{closure}>`) | yes | moves are own.rs's; copies share its loans (JD42) |
 | be given to a generic function whose parameter admits views | yes | §32.4 |
 | be given to a non-generic function | can't be written: its type names a closure, which no signature can (no `impl Trait`, JD21) | |
-| be returned from a function | from a generic function whose result is a carrier of an admitting parameter (`map`, `zip`, `wrap`), carrying its arguments' loans (§32.6); not from one whose signature names its type (it can't) | the one-input rule, generalized |
+| be returned from a function | from a generic function whose result is a carrier of an admitting parameter (`map`, `zip`, `wrap`), carrying the loans of the arguments that share a parameter with the result (§32.6); not from one whose signature names its type (it can't) | the one-input rule, generalized |
 | be stored in a field of a declared struct, an array, `[dyn]`, a `box`, a global | no | §9.2 |
 | be a field of a generic struct or enum instance at an admitting position | yes, which makes that instance a view too | §32.3 |
-| be put in a tuple, `Option` or `Result` | if it owns nothing (`Button<{closure}>`); not an iterator (it owns: the mixed rule) | VA9 |
+| be put in a tuple, `Option` or `Result` | if it owns nothing (`Button<{closure}>`) and nothing else there owns; not an iterator (it owns: the mixed rule) | VA9, VA24 |
 | be captured by a closure | by copy (a `let` of a `Copy` one; the closure is a view closure); by view of a `var` (VA13); not by move of an owning one (the closure would own and hold views: the mixed rule, probe p14) | |
 | be viewed (`&m`, `for x in &m`, a `var self` call) | yes | §32.3, §32.8.1 |
-| have its view-holding parts written through a view, `take`n or `swap`ped | no | §32.5 |
+| have its view-holding parts written through a view, or `swap`ped | yes, with a value of the same type (*revised in Va0b*) | §32.5, VA19 |
+| be `take`n | no | no zero value |
 | have a field of a local assigned (`m.f = c`), or be reassigned whole | yes, checked by the loans and TH's `ElemAssign` **(TH)** | §32.5 |
 | be zeroed, `alloc`ed, `clone`d, compared, printed | no | rule 2'; no zero value (§30.4.1) |
 
@@ -21580,8 +21695,10 @@ p12). A `break` leaves the rest to be dropped (p21, with `--leak-check`).
   instance is one, so its loans meet the other arguments' (p06: two
   closures writing `n` given to `my_zip` are refused, rustc E0499; p42:
   two writing different variables run).
-- **Results**: §32.6, in `call`: the sources gain the arguments that are
-  views only through their type arguments when the result is.
+- **Results**: §32.6, in `call`: when the result is a view through type
+  arguments, the sources gain every argument whose template parameter
+  type shares a type parameter with the result type, with all the loans
+  it carries (its parents included).
 - **Globals**: a view instance holding a view of a global owner is given
   to every call it is an argument of, so §9.4's rule ("a view of a global
   owner can't be live across a call") refuses `m.next()`, as for a view
@@ -21602,7 +21719,9 @@ scope's end unless moved; `call` consumes it as an argument *and* checks
 it as a view argument), and its loans are tracked as a view's. The build
 lists each such site (§32.14), and a debug assertion in borrow.rs checks
 that a type both owning and view-like is a view instance (no tuple,
-`Option`, `Result` or closure: VA9).
+`Option`, `Result` or closure: VA9, and VA24 in templates), outside D19's
+recheck of J's call-only closures that own and capture `F` (J's kind,
+listed in VA17).
 
 #### 32.8.3 own.rs: storage and static `str`
 
@@ -21612,39 +21731,72 @@ closure that copied a non-static `str` and sits in a `Button` is still
 refused where the `Button` would be stored, because the `Button` can't be
 stored at all.
 
-#### 32.8.4 TH (the assumption, flagged)
+#### 32.8.4 TH
 
-V-a assumes TH's §31 as drafted (THD1, THD3, THD5):
+*Revised in Va0b* (the review's NIT 2). TH is now committed on
+`tuplehole`: TH1 ddc2c47, TH2 2a368e0, TH3 ccbb084. Its final §31 is the
+draft Va0 read, with the checks' numbers added. Its rules are THD1–THD6:
 
-- **Literals.** A view instance's literal (`Pair { a: c, b: c }`,
-  `Zip { a: x, b: y }` in concrete code) has its view fields checked apart
-  where it is made, by their types, as TH checks a tuple literal's
-  elements (`Ev::Elems`, one more literal kind): two fields viewing one
-  place, one writable (a writable view closure is writable, THD1), are
-  refused (p17, rustc E0382 for its `&mut` closure). In a generic body a
-  literal's fields of carrier type aren't views to the template, so
-  nothing is checked there: they come from distinct arguments, checked
-  apart at the call (`Ev::Args`), or are copies of one closure (VA11).
-- **Field assignment.** `m.f = v` of a view-instance local is TH's
-  element assignment (`Ev::ElemAssign`): checked against all `m` held.
-- **One view.** A view instance is one view (THD5), sound because its
-  views are apart where it is made; for closure-held views V-a needs even
-  less (opacity: no view is derived from them), so TH's "milder form"
-  decision doesn't bear on V-a.
+- **THD1.** A tuple literal's view elements are checked apart where the
+  tuple is made, by their types (`Ev::Elems`).
+- **THD2 (parts).** Elements made from apart elements of one tuple value
+  are apart without looking at loans (`(t.0, t.1)`), when the names aren't
+  reassigned.
+- **THD3.** An element assignment is checked against everything the tuple
+  held (`Ev::ElemAssign`).
+- **THD4.** A view the literal takes from a place is the loan check's to
+  report, once. A view taken through a view (`(n[..], n)`) is TH's.
+- **THD5.** The tuple stays one view.
 
-If TH's final rule differs (say, per-field loans instead of THD5), V-a
-follows it for view-instance literals and field assignments as for
-tuples; nothing else in V-a depends on it. If TH merges after V-a's build
-starts, the build merges main and reruns fail/viewadapters_apart.
+V-a applies them to view instances as to tuples (VA12):
+
+- **Literals.** A view instance's literal (`Pair { a: c, b: c }`, `Zip {
+  a: x, b: y }`) has its view fields checked apart where it is made, as
+  `Ev::Elems` checks a tuple's elements. Two fields that view one place,
+  one of them writable, are refused (p17; rustc E0382 for its `&mut`
+  closure).
+- **Parts.** THD2's parts extend to fields: `Pair { a: p.b, b: p.a }` of
+  a view-instance local `p` that isn't reassigned is apart.
+- **Taken in the literal.** A view the literal takes itself is THD4's,
+  reported once.
+- **Generic bodies.** A literal's fields of carrier type aren't views to
+  the template, so nothing is checked there. They come from distinct
+  arguments, checked apart at the call (`Ev::Args`), or they are copies
+  of one closure (VA11, below).
+- **Field assignment.** `m.f = v` of a view-instance local is THD3's
+  element assignment, checked against everything `m` held. By VA19 a
+  same-typed closure-held value holds the same views, so this never
+  refuses a program in V-a, but it is the rule V-b keeps.
+- **One view.** A view instance is one view (THD5). This is sound because
+  its views are apart where it is made, and for closure-held views V-a
+  needs even less: no view is derived from them.
+
+**TH's table row** "arrays, `[dyn]`, structs, user enums of views; a
+generic type parameter instantiated with a view: refused (§9.2),
+unchanged" is the row V-a changes. Two kinds of view become views that TH
+didn't see:
+- generic struct and enum instances holding closure-held views (VA3);
+- closure-held type arguments of admitting parameters (VA2).
+Both are covered by the extension above. The merge will conflict in the
+plan: TH's §31 sits where V-a's §32 is appended. Resolving it is
+mechanical: §31 goes before §32.
 
 **VA11, the one exception to TH's invariant** ("every tuple value holding
-views has its elements apart"): a generic body with `F: Copy` may put two
-copies of one view closure side by side (`Pair { a: f, b: f }`, `both(f,
-f)`); at an instance whose `F` writes, the value holds two writable copies
-of one view. J's call-only already allows `both(f, f)`. It is harmless
-because closures are opaque: the copies have the same captures, no view
-is derived from them, and calls of them don't overlap. V-b, which admits
-plain views, must check such literals (§32.13).
+views has its elements apart"):
+- **The exception.** A generic body with `F: Copy` may put two copies of
+  one closure side by side (`Pair { a: f, b: f }`, `both(f, f)`). At an
+  instance whose `F` writes, the value holds two writable copies of one
+  view. J's call-only already allows `both(f, f)`.
+- **Why it is harmless.** The copies come from one evaluation (VA19), so
+  they have the same captures. No view is derived from them, and their
+  calls don't overlap. A template closure with state of its own has a
+  copy of that state per copy, called in its own mode (VA20, §32.10), as
+  Rust's `Copy` closures do.
+- **D19's recheck.** Rerunning borrow.rs on such an instance would fire
+  `Ev::Elems`. D19 therefore skips `Ev::Elems` and `Ev::Args` pairs whose
+  two values are of a type that is a carrier in the template (VA17).
+- **V-b.** V-b admits plain views and must check such literals in the
+  template (§32.13).
 
 ### 32.9 A's drops
 
@@ -21668,35 +21820,82 @@ refused as before.
 
 ### 32.10 I's monomorphization and code generation
 
-An instance's view-ness changes its checking, not its code: an instance
-is the template's tree with types substituted (§23.6), laid out as any
-struct (a view closure field is its captures' pointers and copies). The
-one node chosen by the type is J's: an `Fn`-family call whose receiver's
-type is a view closure is the body's call with the closure **copied**
-from the receiver (`builtin_op`, §30.4.4, JD39), where a value closure is
-passed by address. Probe p/ir1.kl (main's klc, `--emit-ll`): the two
-instances of `run<F: FnMut(i64)>`, given a view closure and a value
-closure, differ only there (`run<{closure@12:12}>` memcpys `f` into a
-temporary and passes it; `run<{closure@15:12}>` passes `%f.2`); every
-other instruction is the same. `self.f(x)` in `Map.next` at a view
-instance is that call with the closure copied from `self.f`. So V-a adds
-no code generation, no IR to any existing program, and nothing to
-lower.rs; the closure's copy per call is J's (≤ 64 bytes, else J's
-warning, §30.5.2).
+*Revised in Va0b* (the review's BLOCKER 2; VA18 revised, VA20). Va0 said
+that an instance's view-ness changes its checking and not its code, and
+that the one node chosen by the type, J's call of a view closure by copy,
+is harmless. **That premise is false, on main today.** J-a's
+mono_traits.rs (`fn_call`, `builtin_op`) chooses how to pass the receiver
+of an `Fn`-trait call by whether the *instance's* closure type is
+view-like:
+- a view closure gets a **copy** of the closure;
+- any other closure gets a view of it, or is moved.
+
+A closure made in a template is checked there with the receiver its
+template kind gives (`*Self` for `FnMut`). If it captures `F` by copy or
+move, it becomes view-like only at an instance whose `F` is a view
+closure, and there it is called on a copy:
+- its own state is lost: b2_state_lost.kl prints 301 where Rust prints
+  303;
+- an owned capture is copied bitwise: b2_uaf.kl `--checked` panics with
+  "use after free: the [dyn] array grew and moved its elements".
+
+The supervisor reproduced both on main b03e437. This is a J-a bug, and it
+is being fixed on main separately: not in V-a's build, which starts from
+main with the fix.
+
+**The property V-a relies on** (VA20): **a closure is called in the
+receiver mode it got where it was made, never on a copy.**
+- A closure made where it is a view closure (concrete code, JD26) has no
+  state of its own that changes, and it is called by copy, exactly.
+- A closure made in a template is called as its template was checked:
+  - by `*Self` for `FnMut`;
+  - by `*const Self` for `Fn`;
+  - by value for `FnOnce`;
+  
+  whatever view-ness its instance type has.
+- At a view instance the second form is a view of a value that holds
+  views (`&g` of a closure that is a view closure only at the instance).
+  D19 accepts that as an instance kind (VA17). It is sound by VA19: any
+  write to its captures, through the view, is a value of the same
+  closure-held type. Its other state is its own.
+
+V-a widens the set of such closures: any template closure that captures
+a carrier by value, `Button<F>`-like instances included. So V-a must not
+be built on a main without the fix.
+
+**What V-a checks once main's fix lands** (Va1's first task, before any
+of V-a's code):
+- b2_state_lost.kl, b2_uaf.kl and g4.kl run as their Rust twins do (303
+  403, 7; no panic under `--checked`, no leak under `--leak-check`).
+- V-a's shapes of the same bug are tests (tests/run/viewadapters_state):
+  - a template closure capturing a carrier by value, with a counter of
+    its own, called through an `Fn` bound at a view instance;
+  - the same with an owned capture that grows;
+  - the same through a view instance's field (`Button<F>`'s `press` with
+    a stateful closure made in a generic function);
+  - each one under `--checked --leak-check`, against its Rust twin.
+- The IR of a view instance's `Fn` call, compared with the IR of a value
+  instance. The two may differ only in how a closure made where it is a
+  view is passed (by copy). A template closure must be passed the same
+  way at both.
+
+**Code otherwise.** An instance is still the template's tree with types
+substituted (§23.6), laid out as any struct. Probe p/ir1.kl on main's klc
+shows the one node that differs between a view-closure instance and a
+value-closure instance of `run<F: FnMut(i64)>`: a closure made in `main`
+(a view closure, by copy, `memcpy` into a temporary) against one passed
+by address. The fix keeps that node and corrects which closures take it.
+V-a adds no lowering and changes no IR of any existing program. The copy
+of a view closure per call is J's (at most 64 bytes, else J's warning,
+§30.5.2).
 
 - **I's budget** and **expansive cycles**: an instance counts as any
-  (§28.19); nothing new.
+  other (§28.19). Nothing new.
 - **Handlers**: the per-instance walk (I3) follows the resolved closure
-  calls through the adapters, as for J's consumers: `(0..4).map(|i|
+  calls through the adapters, as for J's consumers. `(0..4).map(|i|
   LEDS[i]).sum()` in an `every` is fine (no heap).
-- **U's instance recheck (D19)**, debug builds: V-a's instance kinds join
-  J's (§30.8, JD40) as choices only a generic body makes, each valid for
-  the reason given: a closure-held view as a type argument of an
-  admitting parameter (§32.4.3); a parameter or local `*S<..>` of a view
-  instance (§32.3, §32.5); a view result with several view arguments
-  (§32.6, where a concrete function would need the one-input rule); a
-  value both owning and view-like (§32.8.2). The suite's debug run of the
-  viewadapters_* run tests must report no klc bug.
+- **U's instance recheck (D19)**, debug builds: VA17 lists V-a's instance
+  kinds (revised in Va0b).
 
 ### 32.11 Diagnostics and helps
 
@@ -21725,8 +21924,10 @@ closure: J's message unchanged), "the iterator" (a type implementing
 `Iterator`), "the value" otherwise. The reasons V-a adds, as the note
 "`f` keeps it: ...":
 
-- `` `set` writes an `F` into `*self` (line 4): a value holding views is
-  never changed through a view `` (§32.5);
+- `` `fire` in `impl Fire for Option<T>` makes a `T` with `alloc(T)`
+  (line 4) `` (VA21);
+- `` `tag` puts its `F` in a tuple beside a `String` (line 2) `` (VA24);
+- `` `dup` returns a closure that returns its `F` (line 2) `` (VA23);
 - `` `One`'s `T` is its `Item` (line 3): an iterator's items can't be
   views yet `` (VA7, p38);
 - `` `Guard`'s `F` is in a struct with a `Drop` (line 7) ``;
@@ -21737,14 +21938,8 @@ closure: J's message unchanged), "the iterator" (a type implementing
   holds a view, which an `Option` can't hold together" (p32), help "use
   it where it is made: `.sum()`, a `for` loop".
 
-A write through a view in concrete code (§32.5):
-
-```text error
-error: can't assign `p.f` through a view: it holds a view, and what a value holding views holds is fixed once it is made
- --> main.kl:7:5
-note: `p.f` is a `{closure@main.kl:5:13}`, which views `s`
-help: assign the field of the variable itself (`m.f = c`), or make a new value
-```
+(Va0's message for a write through a view goes with the rule, VA19; V-b
+brings it back for plain views.)
 
 Loan errors name the holder: "cannot use `lim` while a read-only view of
 `lim` is in use", with the note "held by `m` (an `iter.Filter`), whose
@@ -21758,7 +21953,10 @@ instance is an ordinary struct instance; its closure field has J's
 type) and kl_lldb.py need nothing; the extension isn't bumped.
 
 - **Hover** on a type parameter (of a function, `impl`, struct, enum, or
-  `Self` in a provided method): "may be a view: given an iterator or a
+  `Self` of a trait), in a program with a closure or an `Fn` bound written
+  in it, as JD53's (*revised in Va0b*, MINOR 5, VA25: computed on request
+  for the hovered item and what its mentions reach; the library's items
+  show theirs on their own pages): "may be a view: given an iterator or a
   value holding a closure that holds views, it only moves, calls, views
   and returns it", or "keeps it: <reason> (line N)", beside J's call-only
   and result-only lines. On a local whose type is a view instance: its
@@ -21787,16 +21985,19 @@ are V's.
    same `view_targets` case V-a adds, now from a declared field). It lives
    where views live (rule 2); its literal's views are checked apart (TH's
    `Ev::Elems`, as V-a uses it); `&lx` of it carries its loans (VA6);
-   `var self` methods may not replace its views through the view (VA4),
-   with one relaxation:
+   `var self` methods may not replace its plain views through the view
+   (Va0's VA4 rule, which V-a doesn't need for closure-held values,
+   VA19, comes back here for plain views, run on a closure body after its
+   captures are rewritten, the review's MINOR 4), with one relaxation:
 2. **Self-derived writes.** `self.src = self.src[n..]` (a lexer, a slice
    iterator advancing) writes through `var self` a view whose loans are
    `self`'s own: it views nothing `self` didn't. V-b allows an assignment
    through a view `p` of a value derived only from views read through `p`
    (or static), checked by loans.rs's provenance (the one-input rule's
-   `returned` check already decides "derives from that parameter"). VA4
-   forbids all such writes, so V-b accepts more and refuses nothing V-a
-   accepts.
+   `returned` check already decides "derives from that parameter"). V-a
+   has no plain views, so it refuses nothing V-b's rule would accept,
+   and V-b's rule refuses nothing V-a accepts (V-a's writes are of
+   closure-held values, VA19).
 3. **Plain views through generic code.** `slice.Iter<T> { s: []const T }`
    used as `xs.iter().map(...)` gives a generic adapter an `I` holding a
    plain view; `Iterator`'s provided methods get `Self = slice.Iter<T>`.
@@ -21827,9 +22028,10 @@ are V's.
    per field (JD57's cost), per-field loans (TH's THD5 precision).
 
 Why V-a's rules are the ones V needs: rule 1 (view-ness through fields),
-rule 2 (unchanged places), rule 3 (VA4's no-replace through a view, with
-V-b's self-derived exception), rule 4 (VA5's all-inputs results, with
-V-b's projection refinement) and rule 5 (VA1's inferred verdict with
+rule 2 (unchanged places), rule 3 (views replaced only by the same views:
+by the types in V-a, VA19; checked for plain views in V-b, with its
+self-derived exception), rule 4 (VA5's results, with V-b's projection
+refinement) and rule 5 (VA1's inferred verdict with
 VA2's closure-held tier, V-b adding the plain tier) each stay as V-a
 states them; V-b adds cases or refines toward acceptance. None of V-b's
 steps turns a V-a acceptance into a refusal, and none needs V-a's code
@@ -21841,20 +22043,20 @@ the `&V` loans and the write rule are each extended, not replaced.
 | File | Change |
 |---|---|
 | src/types.rs | `view_targets` (and so `view_like`, `view_writes`, `holds_formatter`'s callers) through the fields of struct and enum instances; `closure_held(t)` (VA2); a predicate `view_instance(t)` |
-| src/check/viewparams.rs (new; or check/callonly.rs grown) | the "admits views" verdicts: rule 1' and 2' over functions, `impl`s, structs, enums and provided methods (VA10), the carried bit (VA9), the fixpoint, the obligations' check and messages (§32.11); unit tests in check/viewparams_tests.rs with the library's verdicts (§32.4.2) |
+| src/check/viewparams.rs (new; or check/callonly.rs grown) | the "admits views" verdicts: rule 1' and 2' over functions, `impl`s, structs, enums and every trait method's `Self` (VA10, VA21, VA22), the carriers' exclusions (VA23, VA24), the carried bit (VA9), the fixpoint, the obligations' check and messages (§32.11); unit tests in check/viewparams_tests.rs with the library's verdicts (§32.4.2) |
 | src/check/callonly.rs | `pending_arg` accepts a closure-held view for a parameter without an `Fn` bound too (an obligation of V-a's kind); `check_obligations` accepts call-only **or** admitting, and words the error by the argument (closure, iterator, value) with V-a's reason |
 | src/names.rs, src/check/generic.rs | `type_arg_ok`: a closure-held view for a struct's or enum's parameter is an obligation, not U's error; U's message for every other view unchanged |
-| src/check.rs | `&` of a view instance allowed (the refusal at check.rs:4744 keeps tuples, closures, `Option`s); the write rule in concrete code (assignment, compound assignment, `take`, `swap` through a view to a view-like place, §32.5); the discard and `_` warnings' "owns and not a view" tests take view instances as owners (§32.8.2) |
+| src/check.rs | `&` of a view instance allowed (the refusal at check.rs:4744 keeps tuples, closures, `Option`s); no write rule in V-a (§32.5, VA19); the discard and `_` warnings' "owns and not a view" tests take view instances as owners (§32.8.2) |
 | src/borrow.rs | a view of a view-like place inherits its loans (§32.8.1); `call`'s sources for results views only by type arguments (§32.6); an owning view argument is consumed and a view argument; `owner_type`, `owning_temp`, `in_flight` for "both"; `tuple_root`, `Ev::ParamPart` and the `Ev::Elems`/`Ev::ElemAssign` emission (TH) for view instances; loan notes naming the instance and its closure |
 | src/loans.rs | nothing new in the analysis (the view-of-view parents use the existing `Copy`/`Borrow` events); TH's `apart_elems` covers view-instance literals |
 | src/own.rs | a view instance's literal isn't storage (static `str`), as a tuple's |
 | src/check/closures.rs | VA13: a `var` holding a view instance captured by view (JD6's refusal kept for every other view-holding `var`); a captured view instance given to a `var self` method is a write through the capture (the kinds walk, JD56) |
 | src/drops.rs, src/hoist.rs | view instances that own are dropped and hoisted as owners; their drop is a deep write of the place only (§32.9) |
-| src/mono*.rs, src/lower.rs | nothing (§32.10); D19's recheck: V-a's instance kinds (§32.10) |
+| src/mono*.rs, src/lower.rs | nothing of V-a's, on a main with J-a's receiver-mode fix (§32.10, VA20); D19's recheck: V-a's instance kinds, and TH's checks skipped for pairs of template carriers (VA17) |
 | src/lsp*.rs, src/ide.rs | hover (§32.12) |
 | src/doc.rs | "View parameters" (§32.12) |
 | lib/iter.kl, lib/prelude.kl | nothing, if J-b's bodies admit as read (§32.4.2); else the build fixes the body that doesn't, with the unit test |
-| docs/guide | ch. 6 ("Views that hold closures": view instances, `for`, the write rule), ch. 10 (type parameters that admit views, the hover), ch. 12 (§30.6.6's table goes: the chains work; what is still refused and why), ch. 21 (reference: view instances, the rules, the errors; Known limitations: §32.19's list), README |
+| docs/guide | ch. 6 ("Views that hold closures": view instances, `for`, writes through a view), ch. 10 (type parameters that admit views, the hover), ch. 12 (§30.6.6's table goes: the chains work; what is still refused and why), ch. 21 (reference: view instances, the rules, the errors; Known limitations: §32.19's list), README |
 
 ### 32.15 The probes (form | main | V-a | rustc)
 
@@ -21881,7 +22083,7 @@ on main with a value closure); "REF" refused, "acc" accepted.
 | p12 | `for v in &m { scale = v; }` | REF | REF (loan) | E0506 |
 | p13 | `m.f = c` of a local (the same closure) | REF | acc `12` (TH's `ElemAssign`) | same |
 | p14 | `let g = \|\| total(m);` (moves `m` in) | REF | REF (mixed closure: VA9) | `12` (cost) |
-| p15 | `fn reset<I>(w: *Wrap<I>, it: I) { w.inner = it; }` | REF | REF (write through a view: VA4) | `11` (cost) |
+| p15 | `fn reset<I>(w: *Wrap<I>, it: I) { w.inner = it; }` | REF | acc `11` (VA19; Va0: REF) | `11` |
 | p16 | `Pair { a: \|x\| n += x, b: 1 }`, `p.a(5)` | REF (U: a view type argument) | acc `6` | same |
 | p17 | `Pair { a: c, b: c }`, `c` writes `n` | REF (U) | REF (TH: two writable views of `n`) | E0382 |
 | p18 | `m.nth(k)`, the closure writes `k` | REF | REF (LH: `k` written by an active loan) | E0503 |
@@ -21896,13 +22098,13 @@ on main with a value closure); "REF" refused, "acc" accepted.
 | p27 | `my_map(..).peekable()`, `p.peek()`, `p.next()` | REF | acc `Some(10) Some(10) Some(11)` | same |
 | p28 | `my_map(..).zip(10..13)` | REF | acc `10 13 16` | same |
 | p29 | `Button<F>` with `press(var self)` calling `self.on_press` | REF (U) | acc `2 5` | same |
-| p30 | `Button.set(var self, f: F) { self.on_press = f; }` | REF (U) | REF (VA4, at the literal, naming `set`) | `12` (cost) |
+| p30 | `Button.set(var self, f: F) { self.on_press = f; }` | REF (U) | acc `12` (VA19; Va0: REF) | `12` |
 | p31 | `fn wrap<T>(x: T) -> Option<T>` given a view closure | REF (U) | acc `5` | same |
 | p32 | `wrap(my_map(v.into_iter(), ..))` | REF | REF (`Option` of an owning view: VA9) | `6` (cost) |
-| p33 | `first_of(a, b) -> A`, then `q = 5` (b's closure reads `q`) | REF | REF (the result borrows all: VA5) | `6 5` (cost) |
-| p34 | `fn sw<I>(a: *I, b: *I) { swap(a, b); }` | REF | REF (`swap`: VA4) | `22 2` (cost) |
+| p33 | `first_of(a, b) -> A`, then `q = 5` (b's closure reads `q`) | REF | acc `6 5` (VA5 revised: only `a` shares `A`; Va0: REF) | `6 5` |
+| p34 | `fn sw<I>(a: *I, b: *I) { swap(a, b); }` | REF | acc `22 2` (VA19; Va0: REF) | `22 2` |
 | p35 | a generic body adapting its argument with its own view closure | REF | acc `512` (the body's adapter is a view in the template) | same |
-| p36 | `let p = &m; p.f = c;` | REF | REF (VA4, concrete) | `6` (cost) |
+| p36 | `let p = &m; p.f = c;` | REF | acc `6` (VA19; Va0: REF) | `6` |
 | p37 | `m.next(); print(n); m.next();`, the closure writes `n` | REF | REF (loan) | E0502 |
 | p38 | `One<T>` with `type Item = T` given a view closure | REF (U) | REF (VA7: items aren't views) | `2` (cost, V-b) |
 | p39 | `run<F: FnMut(i64)>(b: Button<F>)` | REF (U) | acc `7` | same |
@@ -21910,10 +22112,18 @@ on main with a value closure); "REF" refused, "acc" accepted.
 | p41 | an owning filter, `m.next()`, then `min = 5`, `m` dropped at the end | REF | acc `Some("aa") 5` (VA8) | same |
 | p42 | `my_zip` of two maps writing `a` and `b` | REF | acc `0 2 4 33` | same |
 | p43 | `my_map(0..3, \|i\| LOG[i])`, `LOG` a global | acc `6` (a global isn't captured) | acc `6` | same |
+| b1 | the review's b1_option_impl.kl: `impl<T: Fn() -> i64> Fire for Option<T>` doing `alloc(T)`, `g(Some(\|\| n))` | REF (U) | REF (VA21: `Fire.fire`'s `Self`, the `impl` for `Option<T>`; Va0: acc, a null capture called) | (no twin: `alloc`) |
+| b2 | the review's b2_state_lost.kl: a template `move` closure with a counter, capturing a call-only `F`, given a view closure | acc `301 403` (J-a's bug, §32.10) | acc `303 403` after main's fix (VA20) | `303 403` |
+| b2u | the review's b2_uaf.kl: the same with an owned `[dyn]i64` it grows | acc `5 7`, `--checked`: use after free | acc `7 7` after main's fix (VA20) | `7 7` |
+| m1 | the review's m1_va5_receiver.kl: `b.handler()` / `read(&b)` returning a closure viewing a block's `total`, called after the block | REF (U) | REF (VA5 revised: the result carries `b`'s loans; Va0's wording: acc, a dead slot read) | E0373 |
+| tag | `(f, format("label"))` in a template given a view closure | REF (J's limit) | REF (VA24: a tuple beside an owner) | (accepted: Rust has no mixed rule; a cost) |
+| h1 | the review's h1.kl: `#[derive(Clone, Copy)] struct Button<F>` given a view closure, copied | REF (U) | acc (VA22: derived `impl`s admit) | same output as a value closure: `7 9` on main |
+| r1 | q/r1.kl: `rec<F>` passing its own closure `c` and its `f` to `both(f, c)` | REF ("expected F, found {closure}": templates keep them apart) | REF, the same | (Rust: E0308 as well) |
 
 Every V-a acceptance is a rustc acceptance with the same output; every
 rustc refusal is a V-a refusal; the V-a refusals rustc accepts are the
-costs of §32.19 (p08, p14, p15, p20, p30, p32, p33, p34, p36, p38). The
+costs of §32.19 (p08, p14, p20, p32, p38, and `tag`; *revised in Va0b*:
+p15, p30, p33, p34, p36 are accepted). The
 build turns each row into a test (§32.16) and reruns the table against
 its klc.
 
@@ -21950,6 +22160,17 @@ type kind).
   refused with that `impl` as the reason, VA10); and every J-b
   tests/fail program of the adapter limit, moved to tests/run where V-a
   accepts it, or kept with its new note (invariant 1).
+- *Added in Va0b* (the review's findings): fail/viewadapters_impls (b1,
+  a `Result` and a tuple `impl` that keeps), run/viewadapters_impls (the
+  same traits with bodies that only call), run/viewadapters_state
+  (BLOCKER 2's shapes: a template closure with a counter or an owner,
+  capturing a carrier by value, called through an `Fn` bound at a view
+  instance; under `--checked --leak-check`), fail/viewadapters_results
+  (m1's `handler` and `read`), run/viewadapters_writes (p15, p30, p34,
+  p36, and a VA13 capture written in the closure body), run/
+  viewadapters_derive (h1 with a view closure), fail/viewadapters_mixed
+  gains `tag`, run/viewadapters_user gains `pair` (VA11), and
+  run/viewadapters_results (p33).
 - **tests/lsp/viewadapters**: hover on each kind of type parameter
   (admits views, keeps it with the reason) and on a local holding a view
   instance; the `move` fix still offered and still not offered as J's.
@@ -21972,12 +22193,18 @@ static `str`); the source (a range, `into_iter()` of `[dyn]i64`, of
 `flat_map`); the consumer (`sum`, `count`, `for`, `for` with `break`,
 `fold`, `any`, a user generic consumer, `for x in &m` then `next`); after
 (nothing, a read of the variable, a write, a `free`/`append` of an owner,
-a second use of the adapter). About 900 programs sampled from the
+a second use of the adapter); and, *added in Va0b* (MINOR 8): user
+trait `impl`s for `Option`, `Result` and tuples; template closures
+capturing a carrier by value with a counter or an owner, called through
+`Fn` bounds; results through `self`, `*const P` and `*S<P>`; template-made
+tuples, `Option`s and closures beside an owner; derives; writes and swaps
+through views. About 900 programs sampled from the
 product, each built by V-a and rustc and run where both accept: expected,
 both accept with the same output (no leak under `--leak-check`); both
 refuse; V-a refuses alone only in §32.19's kinds (counted per kind);
 V-a accepts alone only in JD47's kind (a view closure used after it was
-given by value). The governing rule's part: J-b's corpus rerun, its
+given by value). Every program V-a accepts is also run under `--checked
+--leak-check`, its output compared with its Rust twin's. The governing rule's part: J-b's corpus rerun, its
 accepted programs unchanged, its adapter-limit refusals counted again
 (how many V-a accepts).
 
@@ -21988,13 +22215,15 @@ then). Each step builds and passes `cargo test` (debug, with the D19
 recheck, and release) and editors/vscode-test, keeps every tests/ir.sums
 hash, and diffs every tests/fail output against main's.
 
+- **Va1, first**: on main with J-a's receiver-mode fix (VA20), the
+  review's b2_state_lost, b2_uaf and g4 run as their twins; then
 - **Va1, the verdicts** (check/viewparams.rs): rules 1' and 2', the
   carried bit, the fixpoint, hover's text; computed and unit-tested, used
   for nothing yet (every view type argument still refused as today).
   Tests: the unit tests, the library's verdicts.
 - **Va2, view instances in D**: `view_targets` through instances, `&` of
   a view instance, the loans of §32.8.1, results (§32.6), "both" owners
-  (§32.8.2), drops (§32.9), the write rule in concrete code, TH's literal
+  (§32.8.2), drops (§32.9), TH's literal
   and field checks for view instances; then the obligations accept
   closure-held views for admitting parameters (the switch, last, so no
   step accepts what D doesn't yet see), with the messages. Tests: the run
@@ -22031,11 +22260,13 @@ local and listed), four steps.
 
 ### 32.18 Invariants for a reviewer to attack
 
-1. **The governing rule**: no program that compiles on main (with J-b)
-   is refused or changes behaviour, diagnostics or IR (V-a's paths need a
-   view type argument or a view instance, neither of which such a program
-   has); tests/fail outputs change only for J-b's adapter-limit programs,
-   each listed in the status.
+1. **The governing rule**: no program that compiles on main (with J-b
+   and J-a's receiver-mode fix) is refused or changes behaviour,
+   diagnostics or IR (the compiler's V-a paths need a view type argument
+   or a view instance, neither of which such a program has); tests/fail
+   outputs change only for J-b's adapter-limit programs, each listed in
+   the status. Tools output changes (hover and `klc doc` verdict lines,
+   VA25) are listed separately.
 2. **Only closure-held views enter generic code through type
    arguments** (VA2): view closures, and instances, tuples, `Option`s and
    `Result`s whose every view is inside a closure; a plain view keeps U's
@@ -22044,14 +22275,15 @@ local and listed), four steps.
    the result**, and no value of its type is made but from the
    arguments: no `alloc`, zero value, `take`, heap, array, global or raw
    pointer of it (rule 2').
-4. **No write through a view reaches a place that holds (or may hold) a
-   view** (VA4): assignment, compound assignment, `take`, `swap`, in
-   every body, generic and concrete; a view value's views change only as
+4. **A write through a view to a view-holding place puts there a value
+   of the same closure-held type** (VA4 revised, VA19), never `take`'s
+   zero value; there is no other way a view value's views change but as
    a local's, tracked by the loans and TH's checks.
-5. **A call's result that is a view only through its type arguments
-   carries every loan of every argument that is a view only through its
-   type arguments** (VA5), including the loans a view `&m` of a view
-   instance inherits.
+5. **A call's result that is a view through its type arguments carries
+   every loan, inherited parents included, of every argument whose
+   template parameter type shares a type parameter with the template
+   result type** (VA5 revised), plus the one-input loans if the template
+   result is view-like.
 6. **A view of a view instance carries the instance's loans** as parents
    (VA6); a two-phase reservation of it covers only the new loan (LH).
 7. **Associated types are never views** (VA7), so every projection in a
@@ -22061,39 +22293,64 @@ local and listed), four steps.
    views (no `impl Drop` on an admitting struct; a view closure isn't
    dropped) (VA8).
 9. **No tuple, `Option`, `Result` or closure holds an owning view
-   instance** (VA9: the mixed rule, applied through carried parameters).
+   instance, or a closure-held value beside an owner** (VA9: the mixed
+   rule, through carried parameters; VA24: in templates).
 10. **A view instance's views are apart where it is made** (TH's check on
     its literals in concrete code, `Ev::Args` for the arguments a generic
     body's literal is made from), except copies of one view closure a
     generic body puts side by side (VA11), harmless by opacity.
-11. **An instance's code is its template's**, substituted; the only node
-    chosen by a view-ness is J's view-closure call by copy (§32.10).
-12. **Every `impl` that could serve a view instance is judged**: all
-    `impl`s of an admitting struct, every override of a trait method
-    whose declaration admits (VA10).
+11. **A closure is called in the receiver mode it got where it was made,
+    never on a copy** (VA20, *replacing Va0's "the code is the
+    template's, harmless"*, the review's BLOCKER 2): only a closure made
+    where it is a view closure is called by copy.
+12. **Every `impl` that could serve a closure-held value is judged**:
+    every `impl` of an admitting struct (at a concrete obligation, those
+    whose bounds the argument meets), every `impl` on `Option`, `Result`
+    or a tuple behind a trait method's `Self`, every override of a trait
+    method reached through a type parameter (VA10, VA21, VA22).
+13. **The one-evaluation property** (VA19): two values of one closure
+    type that are live at once and that one body can treat as one type
+    are copies of one evaluation, with the same captures.
+14. **No closure a closure-held value holds returns a view at any
+    instance** (VA23).
 
 ### 32.19 What the design leaves for later (V-a's costs)
 
-Each a refusal where Rust accepts, with the probe and the way out the
-help or the guide gives:
+Each item below is a refusal where Rust accepts. Each gives its probe and
+the way out that the help or the guide gives. *Revised in Va0b*: the
+setters and swaps through a view (p15, p30, p34, p36) and the result
+that borrows every argument (p33) are no longer costs (VA19, VA5); the
+review's MINOR 3 and MINOR 7 added two narrower items.
 
-- **Stored**: a view adapter in a `[dyn]`, a `box`, an array, a global
-  (p08, p20): §9.2; use it where it is made, or collect what it gives.
-- **Replaced through a view**: a setter of a closure field, `swap` of two
-  adapters, `p.f = c` (p15, p30, p34, p36): VA4; V-b relaxes only
-  self-derived writes, so these stay (Rust's lifetimes prove the new
-  closure lives as long; Kl has no such proof).
-- **A result borrows all** (p33): VA5, IF14's cost; split the call, or
-  pass only what the result needs.
-- **Mixed**: an iterator view captured by move into a closure (p14), put
-  in an `Option` or tuple (p32): VA9; the mixed rule's lifting is V's
-  later step.
-- **Items that are views** (p38): VA7; V-b.
-- **Plain views in generic code** (`pair(s, n)`, `slice.Iter`): VA2; V-b.
-- **A `Drop` type holding a view closure**: VA8; Rust's drop check with
-  `may_dangle` is the model if it is ever wanted.
+- **Stored**: a view adapter in a `[dyn]`, a `box`, an array or a global
+  (p08, p20). This is §9.2. Use the adapter where it is made, or collect
+  what it gives.
+- **Mixed**: an iterator view captured by move into a closure (p14), or
+  put in an `Option` or a tuple, by the caller (p32) or by a template
+  (the review's `tag`). This is VA9 and VA24. Lifting the mixed rule is
+  V's later step.
+- **Items that are views** (p38): VA7. V-b lifts it.
+- **Plain views in generic code** (`pair(s, n)`, `slice.Iter`): VA2. V-b
+  admits them.
+- **A `Drop` type holding a view closure**: VA8. Rust's drop check with
+  `may_dangle` is the model if this is ever wanted.
+- **In a template, every `impl` of a struct counts** (VA22): `S<P>` with
+  `P` an admitting parameter is refused if any `impl` for `S` keeps its
+  parameter, even one whose bounds no closure meets (`impl<F: Display>
+  Show for Button<F>`). A concrete use (`Button { on_press: c, .. }`)
+  judges only the `impl`s whose bounds the argument meets.
+- **An override that keeps its closure, reached through a type
+  parameter** (VA22): in `fn f<I: Iterator>(it: I) { it.map(..) }`,
+  `I.map`'s `F` admits only if every `impl` that overrides `map` admits.
+  A call whose receiver's type is known (a range, a J-b adapter) judges
+  that type's own method.
 - **Copies out of a view instance hold all its loans** (TH's THD5
-  precision): per-field loans, V's.
+  precision): per-field loans, which are V's.
+- **For later milestones, not a refusal now**: VA19 rests on closure
+  types never being nameable. A milestone that adds `impl Trait` in
+  return position (JD21) must restore the checked write rule for
+  closure-held values, or refuse view closures in that position
+  (§32.5).
 
 ### 32.20 Decisions (decided by Claude, for Graham to review)
 
@@ -22127,18 +22384,32 @@ help or the guide gives:
   §9.2 forbade views of views, and with it a view of a view instance can
   only read the views inside, which the holder's loans cover. Cost: the
   setters and swaps of §32.19.
+  *Revised in Va0b* (the review's MINOR 1; VA19): in V-a this rule is
+  not needed and not checked. A write through a view of a closure-held
+  value puts there one of the same type, which by VA19 holds the same
+  views, so assignment and `swap` through a view are allowed (p15, p30,
+  p34, p36 accepted); `take` stays refused (no zero value). The rule as
+  stated here is V-b's, for plain views, and any milestone that makes
+  closure types nameable.
 - **VA5. A call's result that is a view only through its type arguments
   carries every loan of every argument that is one only through its type
   arguments.** IF14's "everything the call was given". Why: Kl has no
   lifetimes to say which argument a result comes from, and the
   type-based guess is unsound through generic traits (`A: From<B>`).
   Cost: p33. V-b refines results that are views only through a
-  projection (items).
+  projection (items). *Revised in Va0b* (MAJOR 1, MINOR 2): stated by
+  what each argument holds at the caller (a view argument's inherited
+  loans included, which Va0's wording left out: m1 refused), and
+  narrowed to the arguments whose template parameter type shares a type
+  parameter with the result type: rule 1' keeps a parameter named in
+  another bound from admitting views, so `A: From<B>` can't carry `B`'s
+  views, and templates keep their parameters apart (§32.6). p33
+  accepted.
 - **VA6. `&` of a view instance is allowed (written, a receiver's
   implicit borrow, `for x in &m`), carrying the instance's loans as
   parents; `&` of a tuple, `Option`, `Result` or view closure holding a
   view stays refused.** Why: an iterator's `next(var self)` needs it, and
-  VA4 makes it safe; the others need no `&` (JD26) and keep main's
+  VA4 (VA19 since Va0b) makes it safe; the others need no `&` (JD26) and keep main's
   messages.
 - **VA7. Associated types are never views in V-a**: a parameter named in
   an associated type's value outside a projection doesn't admit views.
@@ -22168,47 +22439,326 @@ help or the guide gives:
   J's rule 3 reports an error at an overriding `impl`, which here would
   refuse programs J-b compiles (an override that keeps `f`), so V-a
   narrows the verdict instead, and the refusal at the call names the
-  `impl`.
+  `impl`. *Revised in Va0b*: extended to `Self` of every trait method
+  (VA21) and narrowed where the head is known and by bounds (VA22).
 - **VA11. A generic body may put copies of one `Copy` closure-held value
   side by side (`Pair { a: f, b: f }`), the one exception to TH's "views
   apart where made".** Why: J's call-only already allows `both(f, f)`;
   the copies are one closure's, opaque, with no derived views and no
   changing state, so no write through one invalidates anything the other
   holds. The alternative, provenance in templates, is V-b's for plain
-  views, where it is needed.
+  views, where it is needed. *Revised in Va0b* (BLOCKER 2): "no changing
+  state" holds for closures made where they are views; a template closure
+  that becomes one at an instance has its state, and each copy its own,
+  called in its made mode (VA20); D19 skips TH's checks on such pairs
+  (VA17).
 - **VA12. TH's checks apply to view instances** (**(TH)**, assumed from
   §31's draft): a view-instance literal's view fields are checked apart
   where it is made (`Ev::Elems`), and a field assignment of a
   view-instance local against all it held (`Ev::ElemAssign`). Why: a view
   instance is a tuple with names, to the loans; one rule for both. If
-  TH's final rule differs, V-a follows it for view instances.
+  TH's final rule differs, V-a follows it for view instances. *Revised in
+  Va0b* (NIT 2): TH is committed (ddc2c47–ccbb084) as drafted; THD2's
+  parts extend to view-instance fields, THD4's views taken in the literal
+  stay the loan check's (§32.8.4).
 - **VA13. A closure may capture a `var` holding a view instance by view**
-  (JD6 lifted for view instances only). Why: VA4 makes a view of a view
+  (JD6 lifted for view instances only). Why: VA4 (VA19 since Va0b) makes a view of a view
   instance safe, and `(0..3).for_each(|i| b.press(i))` (p40) is the
   ordinary way to drive a callback struct; JD6 stays for `var`s holding
   plain views and tuples (V's later step).
 - **VA14. The analysis runs only when a program gives a view to a type
   parameter that isn't call-only**, and judges the items the
   obligations reach. Why: no cost for any program without view adapters,
-  and none of main's programs reaches it (invariant 1).
+  and none of main's programs reaches it (invariant 1). *Revised in Va0b*
+  (MINOR 5): the tools compute verdicts on request (VA25).
 - **VA15. Messages keep J's form** ("`f` keeps its `F`, so the closure
   given for it can't hold a view") with V-a's reason, saying "the
   iterator" or "the value" for a view instance; J's helps (`move` only
   where no viewed `var` is written, JD31; the `let` copy; the consumer
-  form). New: the write rule's message, the carried and `Item` reasons,
+  form). New: the carried and `Item` reasons (Va0b: and the `impl`,
+  mixed-in-a-template and closure-signature reasons; the write rule's
+  message went with the rule, VA19),
   and loan notes naming the instance and its closure.
 - **VA16. Tooling: hover on type parameters and on view-instance locals;
   `klc doc`'s "View parameters", shown only for programs with a closure
   or an `Fn` bound** (as JD53). No syntax, so no grammar, fmt, DWARF or
-  extension change.
+  extension change. *Revised in Va0b*: the hover line is gated the same
+  way and computed on request (VA25).
 - **VA17. V-a's instance kinds join D19's** (as JD40 did J's): closure-
   held type arguments, `*S<..>` of a view instance, results with several
   view arguments, owning views. Why: each is a choice only a generic body
   makes, valid by §32.4.3; listed so the debug recheck reports them as
-  checked, not as klc bugs.
+  checked, not as klc bugs. *Revised in Va0b* (MAJOR 2), the full list
+  D19 accepts at V-a's instances: (1) a closure-held type argument of an
+  admitting parameter; (2) a parameter, local or receiver `*S<..>` or
+  `*const S<..>` of a view instance, and `&g` of a template closure that
+  is a view closure only at the instance, called in its made mode
+  (VA20); (3) a view result with several view arguments, its sources by
+  VA5; (4) a view instance that owns; (5) J's call-only closures that own
+  something and capture `F`, "both" at the instance (J's kind, existing
+  on main); (6) VA11's literals and calls holding two copies of one
+  closure: D19 runs TH's `Ev::Elems`, `Ev::ElemAssign` and `Ev::Args`
+  checks on an instance only for pairs whose types aren't carriers in the
+  template (a pair of carriers is checked at the caller, or is VA11's);
+  (7) writes through a view of a closure-held value (VA19). Everything
+  else D19 compares as before.
 - **VA18. No code generation**: an instance's code is its template's
   (§32.10, confirmed on main's IR), so tests/ir.sums keeps every hash.
+  *Revised in Va0b* (BLOCKER 2): the "harmless" premise is withdrawn: on
+  main, J-a calls a template closure by copy at a view instance, losing
+  its state and copying its owners (the review's b2 probes). V-a adds no
+  code generation of its own, but depends on main's fix (VA20).
+- **VA19. The one-evaluation property, and writes through a view of a
+  closure-held value allowed in V-a** (the review's MINOR 1; replaces
+  VA4's rule in V-a). Two values of one closure type live at once that a
+  body can treat as one type are copies of one evaluation (closure types
+  can't be written, nothing infers from later uses, a template's
+  parameters and its own closure types stay distinct: q/r1.kl), so a
+  write of such a value over another through a view keeps every loan.
+  Why: VA4 refused p15, p30, p34, p36 (Rust accepts each) for no
+  soundness reason in V-a. **For Graham**: this answers J0c's condition
+  ("read-only after construction" as a checked rule, part of JD32's
+  recommendation) by its purpose rather than its letter; the checked rule
+  returns in V-b for plain views and in any milestone that lets closure
+  types be named (`impl Trait` in return position).
+- **VA20. A closure is called in the receiver mode it got where it was
+  made, never on a copy** (the review's BLOCKER 2, the supervisor's
+  ruling). A J-a fix on main, separately; V-a depends on it, checks the
+  review's probes first (Va1) and tests V-a's shapes of it. Why: a
+  template closure is checked with a by-view receiver and may change its
+  state and own memory; calling a copy loses one and frees the other.
+- **VA21. Every trait method's `Self` has a verdict** (required or
+  provided): the declaration's body and every `impl` that could serve a
+  closure-held `Self`, `impl`s on `Option`, `Result` and tuples judged by
+  their parameters over all their methods; obligations at every method
+  and path call whose receiver or `Self` is closure-held (the review's
+  BLOCKER 1, NIT 4). Why: rule 2' (b) needs it for every trait call on a
+  carrier, and an unjudged `impl` could `alloc` a view closure.
+- **VA22. Conjunctions over `impl`s only where they must be**: a trait
+  method's own parameter or `Self` judged by the resolved `impl` (or the
+  provided body) at a known head, by every `impl` only through a type
+  parameter; a struct's `impl`s at a concrete obligation only where the
+  argument meets their bounds, derived `impl`s admitting (MINOR 3,
+  MINOR 7). Why: one user override or one `Display` `impl` shouldn't
+  refuse every `.map(view closure)` or every `Button<{closure}>` where it
+  can't run; the remaining conservatism (in templates) is in §32.19.
+- **VA23. A closure type whose parameter or result types mention an
+  admitting parameter outside a projection is not a carrier position**
+  (MINOR 6; callonly.rs's rule). Why: such a closure could return a view
+  closure at an instance, breaking opacity; no library or test template
+  needs one.
+- **VA24. The mixed rule in templates**: a tuple, `Option`, `Result` or
+  by-value closure holding a carrier isn't a carrier position if another
+  part of it owns at the template, other than a carrier of an admitting
+  parameter (MAJOR 2, the review's (a)). Why: it keeps "a view never owns
+  unless it is a view instance" true at V-a's instances, so the
+  assertion of §32.8.2 and D19 need no new kind; (b), accepting such
+  values as "both", is V's later lifting of the mixed rule.
+- **VA25. Tools compute verdicts on request**: hover's verdict line and
+  `klc doc`'s "View parameters" only in programs with a closure or an
+  `Fn` bound written in them (JD53's gate), for the items asked about;
+  the library's pages show theirs (MINOR 5). Why: no cost on every edit,
+  and no tools output changes for programs without closures; the
+  expectations that change (tests/lsp/closures' type-parameter hovers,
+  doc_tests `closures_parameters_and_traits`, the prelude's and iter's
+  pages) are listed in the status when built.
 
-**Status.** Va0: this design, for the independent design review. Nothing
-built; the build (Va1–Va4) starts after J-b merges. TH's §31 is assumed
-as drafted (§32.8.4, VA12). For Graham: VA1–VA18, and §32.19's costs.
+### 32.21 The design review's answers (Va0b)
+
+An independent review of Va0 (66a6a5a) is in
+~/.cache/kl-va-review/design-review.md, with its probes in
+~/.cache/kl-va-review/design/: 2 BLOCKER, 2 MAJOR, 8 MINOR, 5 NIT. It
+reran p01–p43 on main and with rustc and confirmed main's column and every
+twin. The supervisor reproduced BLOCKER 2 on main and ruled on it. TH has
+since been committed. Every finding is answered below; none is rejected.
+The body says what each answer changed, marked *Revised in Va0b*. New
+decisions are VA19–VA25; VA4, VA5, VA10, VA11, VA12, VA14, VA16, VA17
+and VA18 are revised.
+
+- **BLOCKER 1. `Self` of a required trait method had no verdict, and
+  `impl`s for `Option<T>`/`Result<T, E>` were never judged: fixed.**
+  - **The flaw.** A user trait `impl`ed for `Option<T>` could `alloc(T)`
+    and call a zeroed view closure (b1_option_impl.kl).
+  - **Verdicts (VA21).** Every trait method's `Self` gets a verdict,
+    required or provided. It is the conjunction of the declaration's body,
+    if any, and every `impl` of the trait that could serve a closure-held
+    `Self`:
+    - an `impl` on a struct or enum counts through that type's verdict at
+      the positions holding the `impl`'s parameters;
+    - an `impl` on `Option`, `Result` or a tuple (the heads a
+      closure-held value can have besides struct instances; klc requires
+      such an `impl` to be written for all of the type, b3.kl) counts
+      through its parameters' verdicts over every method of the `impl`;
+    - an `impl` on a type that can't be closure-held doesn't count.
+  - **Obligations (VA21).** They are made at every method call and every
+    path call (`Iterator.count(m)`, `T.fire(x)`, `S.method(x)`) whose
+    receiver or `Self` is closure-held, judged against the resolved
+    `impl`, or, through a type parameter, against VA22's conjunction. So
+    `g(Some(|| n))` is refused: `g`'s `T` reaches `Fire.fire`'s `Self`,
+    and the `impl` for `Option<T>` does `alloc(T)` at line 4.
+  - **Tests and corpus.** Tests: fail/viewadapters_impls (b1, a `Result`
+    `impl`, a tuple `impl`) and run/viewadapters_impls (the same traits
+    with bodies that only call). The corpus gains `impl`s for `Option`,
+    `Result` and tuples. §32.4.1, §32.4.2, invariant 12.
+- **BLOCKER 2. A template closure called by copy at a view instance loses
+  its state and frees early (on main): answered as the supervisor ruled.**
+  - **The fix's place.** This is a J-a bug in mono_traits.rs. It is being
+    fixed on main separately, not in V-a's build.
+  - **The premise.** §32.10 drops Va0's "no code change, harmless"
+    premise. VA18 is revised, and invariant 11 is replaced by the
+    property V-a relies on (VA20): a closure is called in the receiver
+    mode it got where it was made, never on a copy.
+  - **Checked first.** Va1's first task, once main's fix lands, is to
+    check that b2_state_lost, b2_uaf and g4 run as Rust's twins do, and
+    to add V-a's shapes as tests (run/viewadapters_state, under `--checked
+    --leak-check`, with the IR comparison of §32.10).
+  - **What else changed.** §32.3's opacity claim is restated: the "no
+    state that changes" part holds for closures made where they are views;
+    template closures keep their state by VA20. VA11's argument is
+    restated too.
+- **MAJOR 1. VA5's wording gave no loans to results reached through a
+  view argument: fixed.**
+  - **The rule.** VA5 is restated by what each argument holds at the
+    caller, with the full loans of a view argument, its inherited parents
+    included (§32.6).
+  - **The example.** m1_va5_receiver.kl's `b.handler()` and `read(&b)`
+    carry `b`'s loans, and the program is refused, as rustc refuses it
+    (E0373).
+  - **Tests.** fail/viewadapters_results (both forms).
+- **MAJOR 2. Mixed values made by a template, and D19's recheck: fixed,
+  by the review's (a).**
+  - **The rule (VA24).** A tuple, `Option`, `Result` or closure that holds
+    a carrier by value in a template isn't a carrier position if another
+    part of it owns, at the template (a `String`, a `T` without `Copy`
+    that isn't itself a carrier of an admitting parameter). So the
+    review's `tag` makes its `F` not admit. The mixed rule now holds in
+    templates as it does in concrete code (VA9). §32.8.2's assertion then
+    holds at V-a's instances.
+  - **J-a's existing kind.** Call-only closures that own something and
+    capture `F` exist on main (b2_uaf's shape). After main's fix, they are
+    J's own "both" kind at instances, listed for D19.
+  - **D19 (VA17).** VA17 now lists every instance kind D19 must accept,
+    and how D19 runs TH's checks on instances (§32.20).
+  - **Tests.** fail/viewadapters_mixed gains `tag`; run/viewadapters_user
+    gains `pair` (VA11).
+- **MINOR 1. VA4 was not needed for closure-held values: accepted, and
+  the four programs with it.**
+  - **The argument.** The one-evaluation property (VA19, §32.5) makes
+    every write of a closure-held value through a view loan-preserving in
+    V-a. The review's argument is the core of it. Va0b adds the template
+    case, polymorphic recursion, with a probe: q/r1.kl, "expected F,
+    found {closure}".
+  - **The result.** p15, p30, p34 and p36 are accepted, printing Rust's
+    output (§32.15).
+  - **Where the rule goes.** The checked write rule moves to V-b, which
+    admits plain views (§32.13), and to any milestone that makes closure
+    types nameable (§32.19).
+  - **J0c's condition** (read-only fields as a checked rule) is answered
+    by its purpose. No view value holds views of other loans than it
+    carries, by the types, in V-a; the rule comes back exactly where that
+    stops (§32.5). This is a change to a condition of JD32's
+    recommendation, flagged for Graham in VA19.
+- **MINOR 2. The type-based refinement VA5 rejected is sound: adopted.**
+  - **The argument.** Rule 1' already keeps any parameter named in
+    another bound's arguments or bindings from admitting views.
+    `A: From<B>` therefore can't carry `B`'s views into an `A`. Va0b found
+    no other route (§32.6: argument types, template-distinct types, items,
+    template-visible views).
+  - **The rule.** A result carries the loans of the arguments whose
+    parameter types share a type parameter with it.
+  - **The example.** p33 is accepted (`6 5`).
+- **MINOR 3. Derived `impl`s and `impl`s no closure satisfies counted
+  against a struct: fixed (VA22).**
+  - **Concrete uses.** A concrete obligation counts only the `impl`s whose
+    bounds the argument meets. `impl<F: Display> Show for Button<F>` then
+    doesn't count for a closure, which has no `Display`.
+  - **Derives.** Derived `impl`s admit: a derived `Clone` or `Copy` copies
+    a closure-held field, which shares one evaluation's views (JD42,
+    VA19). A derived `PartialEq`, `Debug` and the like need bounds no
+    closure meets, so they don't count.
+  - **Templates.** In a template, every `impl` counts (conservative),
+    listed in §32.19.
+  - **Tests.** h1.kl's `#[derive(Clone, Copy)]` with a view closure is a
+    run test.
+- **MINOR 4. A write to a VA13 capture inside the closure body escaped
+  VA4's concrete check: answered.**
+  - **In V-a there is no such check** (VA19), and the write is
+    loan-preserving: the values in a closure body of a captured view
+    instance's type are copies of one evaluation.
+  - **V-b, which brings the rule back,** runs it on the rewritten body,
+    where a capture by view is `*self.x` (§32.5, §32.13).
+  - **Test.** `|| { b.on_press = c; }` on a captured `var b` is a run test
+    with its Rust twin's output.
+- **MINOR 5. VA14 against tooling: fixed (VA25).**
+  - **When the hover runs.** The hover's verdict line is computed on
+    request, for the hovered item and the items its mentions reach. It
+    appears only in a program with a closure or an `Fn` bound written in
+    it, as JD53's "Closure parameters" does.
+  - **What it shows.** The library's own items (lib/iter.kl, the
+    prelude) show their verdicts on their pages and in hover over their
+    names.
+  - **Expectations that change** are tools output, not compilation:
+    - tests/lsp/closures' hovers on a generic function's type parameters
+      gain the line;
+    - doc_tests `closures_parameters_and_traits` and the prelude's and
+      iter's pages gain "View parameters".
+  - **Invariant 1** is now worded for compilation only. Va4 measures the
+    server's hover latency on lib/iter.kl with and without the verdicts.
+- **MINOR 6. A closure whose signature mentions `P` made the opacity
+  claim false: fixed (VA23).**
+  - **The rule.** A closure type whose parameter or result types mention
+    `P` outside a projection is not a carrier position (callonly.rs's
+    `class_f` rule). `move || f` in a template makes `F` not admit.
+  - **The claim.** §32.3's claim now holds: no closure-held value's
+    closure returns a view at any instance.
+- **MINOR 7. One override applied program-wide: fixed (VA22).**
+  - **The conjunction applies only through a type parameter.** It is used
+    only where the call's receiver (or `Self`) is a type parameter. A
+    call on a known head is judged against that head's `impl`, or the
+    provided body.
+  - **Cost and test.** The remaining cost is in §32.19. Test:
+    fail/viewadapters_overrides keeps the refusal through a type
+    parameter. run/viewadapters_library shows that the same program's
+    range `.map(view closure)` is accepted.
+- **MINOR 8. The corpus and tests missed the shapes that break: fixed.**
+  - **New axes.** §32.16's corpus gains:
+    - user trait `impl`s for `Option`, `Result` and tuples;
+    - template closures capturing a carrier by value, with a counter or
+      an owner, called through `Fn` bounds;
+    - results through `self`, `*const P` and `*S<P>`;
+    - template-made tuples, `Option`s and closures beside an owner;
+    - derives.
+  - **Every program V-a accepts** runs under `--checked --leak-check`,
+    and its output is compared with its Rust twin's.
+- **NIT 1, `impl`s Kl can't write: fixed.** §32.4.1's two sentences are
+  gone. klc requires an `impl` of a trait to be written for all of a type
+  (b3.kl).
+- **NIT 2, TH committed: fixed.** §32.8.4 now follows TH's final §31
+  (THD1–THD5, THD2's parts extended to fields, THD4), names the TH table
+  row V-a changes, and notes the plan's merge conflict.
+- **NIT 3, `drop(x)`: fixed.** Rule 2' (h) lists an explicit `drop(x)`.
+- **NIT 4, the path forms of method calls: fixed** (VA21's obligations:
+  `Iterator.count(m)`, `T.method(x)`).
+- **NIT 5, VA13's scope and a closure returning a view adapter: fixed.**
+  - **VA13's scope.** VA13 covers a `var` whose type is a view instance,
+    and nothing else. A `var` holding an `Option` or a tuple of one is
+    JD6's, refused.
+  - **A closure returning a view adapter**
+    (`flat_map(|x| (0..x).map(|y| y * scale))`) gets J's message, "a
+    closure can't return a view in Kl yet", with the note "its result,
+    an `iter.Map<..>`, holds a closure that views `scale`" and J's help
+    (a `move` copy of `scale`, which makes the inner adapter a value).
+
+**The probes after Va0b** (main's klc): q/r1.kl (template distinctness)
+is refused on main as §32.5 says. The review's b2_state_lost.kl and
+b2_uaf.kl reproduce on main as reported. The rest of the V-a column is
+still a prediction; the build reruns the whole table (§32.15).
+
+**Status.** Va0 (66a6a5a): this design, for the independent design
+review. Va0b: the review's answers (§32.21), VA19–VA25 added, VA4, VA5,
+VA10, VA11, VA12, VA14, VA16, VA17, VA18 revised. Nothing built; the
+build (Va1–Va4) starts after J-b merges and after J-a's receiver-mode fix
+(VA20) is on main. TH's §31 is followed as committed (§32.8.4). For
+Graham: VA1–VA25, VA19's answer to J0c's condition in particular, and
+§32.19's costs.
+

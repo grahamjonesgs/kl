@@ -804,6 +804,22 @@ through carried parameters (VA9). Decisions VA1–VA18, decided by Claude,
 for Graham to review; costs in §32.19 (stored adapters, setters and swaps
 through a view, results borrowing all inputs, mixed closures, view items,
 plain views in generic code). TH's §31 assumed as drafted (VA12).
+**Va0b**: the design review's answers (plan §32.21: 2 BLOCKER, 2 MAJOR, 8
+MINOR, 5 NIT, all answered). Every trait method's `Self` judged, `impl`s
+for `Option`/`Result`/tuples included (VA21); J-a's call of a template
+closure by copy at a view instance (state lost, use after free, on main)
+is a J-a bug fixed on main separately, and V-a relies on its property, a
+closure called in the receiver mode it was made with (VA20); results
+borrow the arguments sharing a type parameter with them, view arguments'
+inherited loans included (VA5 revised); writes through a view of a
+closure-held value allowed by the one-evaluation property (VA19: p15,
+p30, p34, p36 accepted; the checked write rule moves to V-b and to any
+milestone making closure types nameable; for Graham, as it answers J0c's
+condition by its purpose); the mixed rule in templates (VA24), closure
+signatures mentioning a parameter not carriers (VA23), `impl`
+conjunctions only through type parameters and by bounds (VA22), tools
+on request (VA25); TH followed as committed. VA19–VA25 new, VA4, VA5,
+VA10–VA12, VA14, VA16–VA18 revised.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
