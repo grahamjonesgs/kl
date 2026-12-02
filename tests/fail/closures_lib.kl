@@ -71,7 +71,7 @@ fn main() {
 }
 
 // error: closures_lib.kl:65:13: error: `()` holds nothing, so it can't be a type argument
-// error: note: the closure given to `map` returns `()`, and the adapter's items would be `()` values
+// error: = note: `map`'s items would be `()` values
 // error: = help: to run the closure on each item, call `for_each` with it; to look at each item as it passes, `inspect`
 // error: closures_lib.kl:66:34: error: struct `Fib` has no method `partition`
 // error: = note: `partition`: it needs a collection to fill (`collect`), which Kl doesn't have yet
@@ -98,3 +98,10 @@ fn main() {
 // error: note: the closure holds a read-only view of `table`: it reads `table`
 // error: = help: `for_each`, `fold`, `any`, `all`, `find` and the other consumers only call their closure, and take one that holds views (the guide's chapter 12 has a table of rewrites)
 // no-error: = help: write `move` to copy (or move) `total`
+
+// `filter_map` to `Option<()>` (the J-b core review's NIT 6): the
+// adapter's items named, and `filter` suggested.
+fn unit_items() -> i64 { (0..5).filter_map(|x| if x > 1 { Some(()) } else { None }).count() }
+
+// error: = note: `filter_map`'s items would be `()` values
+// error: = help: to keep or count the values a test accepts, `filter` with a `bool` (`.filter(|x| ...).count()`)

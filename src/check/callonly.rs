@@ -733,8 +733,14 @@ pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, funcs: &[(usize, hir:
             // (One of J's lazy adapters given a closure that returns
             // nothing: what to call instead, plan §30.6.2.)
             if let Some((m, _)) = crate::jlib::adapter_fn(g, o.func) {
-                d = d.note(None, format!("the closure given to `{m}` returns `()`, and the adapter's items would be `()` values"));
-                diags.push(d.help("to run the closure on each item, call `for_each` with it; to look at each item as it passes, `inspect`"));
+                // (Its items, not the closure's result, which may be an
+                // `Option<()>`: the J-b core review's NIT 6.)
+                d = d.note(None, format!("`{m}`'s items would be `()` values"));
+                let help = match m {
+                    "filter_map" | "map_while" => "to keep or count the values a test accepts, `filter` with a `bool` (`.filter(|x| ...).count()`)",
+                    _ => "to run the closure on each item, call `for_each` with it; to look at each item as it passes, `inspect`",
+                };
+                diags.push(d.help(help));
                 continue;
             }
             diags.push(d.help("`Option<()>` and `Result<(), E>` accept it"));
