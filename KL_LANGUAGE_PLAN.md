@@ -21212,7 +21212,8 @@ guide's programs are; main's klc runs it into "use after free" under
 loans.rs, this design, tests), TH2 2a368e0 (docs: the guide's chapter 6,
 "Tuples" and "Programs from before the tuple rule", chapter 21's views
 paragraph, error table, "Programs from before" and Known limitations,
-README, OPEN_ITEMS §2), TH3 (the checks' numbers). `cargo test` release:
-167 unit tests and the suite's 7231 passed, 0 failed. New programs
+README, OPEN_ITEMS §2), TH3 ccbb084 (the checks' numbers). `cargo test`
+release and debug in full: 167 unit tests and the suite's 7231 passed, 0
+failed, each; editors/vscode-test 79 + 13 + 53. New programs
 (run/tuplehole_ok) not recorded in tests/ir.sums (for the supervisor
 after the merge, as before); no recorded hash changed.
