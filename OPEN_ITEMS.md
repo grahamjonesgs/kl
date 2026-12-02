@@ -843,6 +843,18 @@ recursive instances); VA24's owners count admitting parameters as
 non-owners (`Some(Button { .. })`, `Some((a, b))` accepted); rule 1'
 counts a parameter's own bounds; built-in `From`/`Into` share; passages
 on results agree with VA5.
+**Va0e**: the fourth verification's answers (plan §32.24: 0 BLOCKER, 2
+MAJOR, 2 MINOR, 3 NIT). VA28 exempts members whose parameter is call-only
+(J's "both" closures, jkind2, which main accepts; the false premise
+"main has no closure-held type argument" corrected, every rule rechecked
+against it); every implicit trait call (operators, `[]`, `for`, `?`,
+`print`) counts as a method call, and V-a's build relies on milestone OP
+(main's operators skip the type-argument checks: a use after free on
+main, plan §34 on `opcheck`); VA28's trigger mentions phantom closure
+types and takes struct types' sets; a template-made closure meeting the
+template's parameter is judged by `owns` (main's literal rule);
+projections own unless `Copy`; defaulted trait arguments filled; the
+backstop covers closures.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge

@@ -21027,8 +21027,8 @@ This section is the design (Va0), written before the build for an
 independent review and revised after it (Va0b: §32.21 answers each of the
 review's findings, and the body marks what the answers changed, *Revised
 in Va0b*), then after the verification of Va0b (Va0c: §32.22, *Revised in
-Va0c*) and the third verification (Va0d: §32.23, *Revised in Va0d*);
-nothing here is built. The build starts after J-b
+Va0c*), the third verification (Va0d: §32.23, *Revised in Va0d*) and the
+fourth (Va0e: §32.24, *Revised in Va0e*); nothing here is built. The build starts after J-b
 merges. It answers the brief's questions where marked, and every open
 choice is in §32.20 as "decided by Claude, for Graham to review" (VA1,
 VA2, ...). It builds on J (§30: view closures, call-only and result-only
@@ -21325,7 +21325,9 @@ arguments and bindings, and in `where` clauses, only inside projections
 verification's NIT 2): `T: Tr<T>` or `T: From<T>` makes `T` not admit,
 since the `impl` that makes it hold relates `T` to itself through a
 header the template can't see (ownb.kl runs on main, calling a zeroed
-closure through `alloc(X)`). Not in a `fn`
+closure through `alloc(X)`). Bounds are read with their defaulted
+arguments filled in (*Va0e*, NIT 2): `T: Tr` with `trait Tr<X = Self>`
+is `T: Tr<T>`, and `T: Add` is `T: Add<T>` (defself). Not in a `fn`
 type, an array, `[dyn]`, `box`, a slice, or a raw pointer.
 
 **Carrier positions** (the type is view-like at an instance where `P`
@@ -21353,7 +21355,10 @@ non-owners** (U's `owns` says a `T` without `Copy` owns, which made
 on_press: f, n: 1 })` and `Some((a, b))` admit (cost1.kl; Rust prints
 `5 7`), while an iterator instance, `Button<String>` and a `String`
 still count; the admitting parameters a container holds go to VA28's
-sets, which judge their type arguments at the instance.
+sets, which judge their type arguments at the instance. *Va0e* (NIT 1):
+a projection (`T.A`, a type parameter in klc, `ParamOf::Projection`) is
+never an admitting parameter (VA7), so it owns at the template unless
+`Copy`: `(T, T.A)` makes `T` not admit (projown2).
 
 **Rule 2' (the body; and the bodies of the closures in it).** Every
 mention of `P` in a type (an expression's, a local's, a written type, a
@@ -21418,7 +21423,9 @@ closure that both owns and views is made at any instance, so none
 reaches concrete code through `types::subst` (which remakes tuples and
 `Option`s without `Names::tuple`'s `mixed` check), and §32.8.2's
 assertion and D19 hold. Only calls with a closure-held argument are
-judged: main's programs are untouched.
+judged. (*Corrected in Va0e*: that doesn't leave main's programs
+untouched by itself, since main gives view closures to call-only
+parameters; J's kind is exempt, below.)
 
 *Revised in Va0d* (the third verification's MAJOR 1 and MINOR 2; VA28
 restated). Va0c judged the **arguments**: an owner bound to a parameter
@@ -21432,7 +21439,16 @@ drop for a value both owning and view-like) and broke §32.8.2's assertion
 and D19. **The rule now judges the instance's type arguments**:
 
 - **Where.** At every call, method call and path call whose type
-  arguments include a closure-held type: the callee's own, the `impl`'s
+  arguments *mention* a view closure type anywhere, phantom positions
+  included (*Va0e*, the fourth verification's MINOR 2: `H2<Cr, String>`
+  with `F` phantom counts). "Method call" includes every implicit trait
+  call (*Va0e*, MAJOR 2): binary and unary operators, comparisons,
+  compound assignment, `[]`, `for`'s `into_iter`/`next`, `?`'s `From`,
+  `print`/`format`'s `Display`/`Debug`, and any other desugaring into a
+  trait call. Main skips the type-argument checks for operators and
+  indexing today (opbox: a use after free); that is milestone OP's fix
+  (plan §34 on `opcheck`), on which V-a's build relies. The arguments
+  judged are the callee's own, the `impl`'s
   read through the receiver's (or `Self`'s) type, and those of a struct
   or enum type formed at a literal or written type. (`h.mk()` is judged
   because `mk`'s `impl` parameters are `F = {closure}`, `B = String`,
@@ -21442,10 +21458,29 @@ and D19. **The rule now judges the instance's type arguments**:
   type arguments: a set is refused when it holds a closure-held type
   argument and an owning one (`types::owns` on the concrete type), the
   two possibly one type (an owning view instance: p32's case, VA9).
+  *Revised in Va0e*:
+  - **Call-only members are exempt.** A member whose parameter is
+    call-only by J's verdict is not counted (the fourth verification's
+    MAJOR 1). That is J's kind, a by-value closure holding call-only
+    parameters (jkind2, which main accepts). J keeps such parameters out
+    of tuples, `Option`s and `Result`s; if one reached a container, J's
+    verdict would make it not call-only and this rule would judge it.
+  - **Template-made closure types** (MINOR 1). In a template, a set that
+    gets a closure-held type the template made (view-like in the
+    template) judges its other type arguments by U's `owns`, where a
+    parameter without `Copy` owns. This is main's own mixed check on
+    `(c, b)` (tmplclo_lit), so `h(c, b)` with `h`'s set `{A, B}` is
+    refused in `g<B>`'s template (tmplclo).
+  - **Type-based sets.** A container's set is the parameters its *type*
+    mentions: `Err(self.b)` typed `Result<F, B>` counts `F`.
 - **Whose sets.** An item's sets are its own containers, its callees'
   sets mapped through the type arguments it gives them, and a struct's
   or enum's sets: its fields' containers and those of every `impl` for
-  it with its inherited provided methods (VA10, VA27), so forming
+  it with its inherited provided methods (VA10, VA27). An item's sets
+  include those of every struct and enum type in its typed tree, whether
+  written, a literal's or a callee's substituted result (*Va0e*, MINOR 2:
+  so `h2(|| k, format(..))` is judged where it forms `H2<Cr, String>`,
+  phantom3). So forming
   `W<{closure}, String>` with `struct W<F, B> { r: Result<F, B> }` is
   judged where it is formed. **Through a type parameter** (`t.m(y)` with
   `t: T`, `T: Tr`), a trait method's sets are the union over its
@@ -21465,13 +21500,21 @@ way a type argument reaches a parameter is a call or a type formation:
 - through a type parameter's `impl`s (trset);
 - inside a nested instance's own containers.
 
+- a closure-held type made in a template, meeting the template's own
+  parameter (*Va0e*, tmplclo: refused in the template, above);
+- an operator, indexing or other implicit trait call (*Va0e*: a method
+  call).
+
 Each of these is judged at that call or formation, against sets that
 include its callees', by the fixpoint's mapping. As a backstop, a debug
-build of klc checks main's `mixed` predicate on every tuple, `Option`
-and `Result` type `types::subst` makes at an instance with a closure-held
-type argument, and reports one that fails as a klc bug. A program main
-accepts has no closure-held type argument, so the check never runs for
-it.
+build of klc checks main's `mixed` predicate on every tuple, `Option`,
+`Result` and closure type (*Va0e*, NIT 3: closures too, J's kind
+excepted) that `types::subst` makes at an instance whose type arguments
+mention a view closure type, and reports one that fails as a klc bug.
+*Corrected in Va0e*: Va0d said no program main accepts reaches this
+check. In fact main's instances of call-only parameters do reach it. It
+finds nothing there, because no call-only `F` is ever in a tuple,
+`Option` or `Result`, and J's closures are excepted.
 
 **The fixpoint**, as call-only's (§30.5.5): every candidate starts
 admitting; one whose item breaks the rule given the others' verdicts so
@@ -21502,7 +21545,12 @@ call and path call whose receiver or `Self` is closure-held (`m.count()`,
 BLOCKER 1, NIT 4). The resolved `impl` is judged with the provided
 methods it inherits, read through its header (VA27, *Va0c*), so
 `b.fire()` with a provided `fire` doing `alloc(X)` and `impl<F> Fire<F>
-for Button<F>` is refused (gt2v). In a generic
+for Button<F>` is refused (gt2v). *Va0e* (MAJOR 2): every implicit
+trait call is such a method call (operators, comparisons, compound
+assignment, `[]`, `for`, `?`, `print`/`format`, any desugaring), and V-a
+relies on milestone OP making main check their type arguments as it
+does a method call's. The `Fn` traits' calls are J's: held by rule, no
+body, so they admit. In a generic
 body, a type argument that is a carrier of the body's own parameter is
 judged by the walk, not by an obligation. A view instance formed by
 substitution (the result type of `map` at a call) needs no obligation of
@@ -22412,12 +22460,20 @@ on main with a value closure); "REF" refused, "acc" accepted.
 | w4 | the third verification's cost1.kl: `Some(Button { on_press: f, n: 1 })`, `Some((a, b))` in templates | REF (U, J's limit) | acc `5 7` (VA24 revised: admitting parameters aren't owners; Va0c: REF) | `5 7` |
 | w5 | the third verification's rec.kl: `rec<T>` recursing with `Button { on_press: c, .. }` of a `c` viewing `x`, `append(&x, 1)` after the call | REF (U) | acc (the template; D19's `TV(C)` keyed by template type, no klc bug) | (no twin: rustc's recursion limit) |
 | w6 | the third verification's ownb.kl: `impl<A, B> Tr<(A, B)> for (A, B) {}` and a provided `m` doing `alloc(X)`, reached from `g<T: Tr<T> + Go>` | acc on main with value closures (prints a zeroed closure's `100`) | REF (rule 1': `T` named in its own bound; and the tuple `impl`'s inherited `m` read through its header) | (no twin: `alloc`) |
+| x1 | the fourth verification's jkind2.kl: `both_run(\|\| n, move \|\| s.len)`, a `move` closure holding two call-only parameters given to a call-only one | acc `7 1` | acc `7 1` (VA28 exempts call-only members; Va0d: REF, against the governing rule) | `7 1` |
+| x2 | jkind3.kl: the same with an owning concrete capture | acc `13 4` | acc `13 4` | (as x1) |
+| x3 | opadd.kl: `b + format("owned")` through `impl<F, Y> Add<Y> for P2<F, Y>` making `(self.f, y)` | acc `4` (with `move`) | REF (VA28: an implicit trait call is a method call; `P2<Cr, String>` mentions `Cr`) | `4 4` (cost) |
+| x4 | tmplclo.kl: `g<B>(b)` giving its own `\|\| x` and `b` to `h`, which tuples them | acc `5` (with `move`) | REF in the template (VA28: `owns(B)`, main's literal rule) | `5` (cost) |
+| x5 | phantom3.kl: `h2(\|\| k, format(..))` given to `g<T: Tr>` whose `impl` makes a `Result<F, B>` | acc `1` (with `move`) | REF where `h2` forms `H2<Cr, String>` (VA28) | `1 4` (cost) |
+| x6 | projown2.kl: `fn f<T: Has + Copy>(t: T) -> (T, T.A)` with `type A = String` | acc `3 owned` (with `move`) | REF (`T.A` owns: `T` doesn't admit) | (cost) |
+| x7 | defself.kl: `trait Tr<X = Self>`, `g<T: Tr + Go>` | acc on main (a zeroed closure's `100`) | REF (rule 1' with defaults filled) | (no twin) |
 
 Every V-a acceptance is a rustc acceptance with the same output; every
 rustc refusal is a V-a refusal; the V-a refusals rustc accepts are the
 costs of §32.19 (p08, p14, p20, p32, p38, `tag`, v5, v6, v8, w1, w2, w3;
 *revised in Va0b*: p15, p30, p33, p34, p36 are accepted; *Va0c*: v7
-accepted; *Va0d*: w4 accepted). The
+accepted; *Va0d*: w4 accepted; *Va0e*: x3–x6 added, x1 and x2 must
+stay accepted). The
 build turns each row into a test (§32.16) and reruns the table against
 its klc.
 
@@ -22481,6 +22537,11 @@ type kind).
   w6 and `T: From<T>`; a debug-only D19 test runs w5 (no klc bug); the
   backstop's unit test feeds `types::subst` a mixed instance and expects
   the klc-bug report.
+- *Added in Va0e* (the fourth verification): run/viewadapters_jkind (x1,
+  x2: must still compile, also in the governing-rule check);
+  fail/viewadapters_mixed gains x3, x4, x5, x6; fail/viewadapters_impls
+  gains x7; the backstop's unit test gains a mixed closure instance and J's
+  kind (not reported). optuple, opidx and opbox are OP's tests.
 - **tests/lsp/viewadapters**: hover on each kind of type parameter
   (admits views, keeps it with the reason) and on a local holding a view
   instance; the `move` fix still offered and still not offered as J's.
@@ -22560,9 +22621,13 @@ programs, each target its `// targets:` names, plain, `-g`, `--checked`,
 IR byte for byte, diagnostics text for text, run output): expected 0
 differences in programs OLD compiles; the differing tests/fail outputs
 only J-b's adapter-limit ones, listed. V-a's code paths are reached only
-by a view type argument (no program OLD compiles has one: `storable_arg`
-refuses them, and call-only arguments are judged as before) or by a view
-instance (none exists in OLD's programs), so the expectation is exact.
+by a view type argument or by a view instance. OLD's programs have no
+view instance. Their view type arguments are exactly the view closures
+they give to call-only parameters (*corrected in Va0e*). For those, J's
+obligations are accepted by the call-only verdict as before, VA28
+exempts call-only members, and the debug backstop finds nothing
+(§32.4.1). So the expectation is exact. jkind2.kl and jkind3.kl (J's
+"both" closures) are in the check as must-still-compile.
 
 **The board**: no runtime change (§32.10: same code, J's copies); the
 kits are built from a clean committed tree (tests/board.sh, checked,
@@ -22670,6 +22735,10 @@ review's MINOR 3 and MINOR 7 added two narrower items.
   admits them.
 - **A `Drop` type holding a view closure**: VA8. Rust's drop check with
   `may_dangle` is the model if this is ever wanted.
+- **A template's own closure meeting its parameter** (*Va0e*, MINOR 1,
+  tmplclo): `fn g<B>(b: B) { let c = || x; h(c, b) }` with `h` putting
+  both in one tuple is refused in the template, as main refuses the
+  literal `(c, b)`; Rust accepts `g(3)` and `g(format(..))`.
 - **Mixed through type arguments** (VA28 restated, w1–w3): an owner
   given to a parameter that meets a closure-held one in a container, by
   an argument, by a type fixed earlier or through a receiver; Rust
@@ -22986,7 +23055,28 @@ review's MINOR 3 and MINOR 7 added two narrower items.
 - **VA21 and rule 1', made explicit in Va0d** (NIT 2): rule 1' counts a
   parameter's own bounds (`T: Tr<T>`, `T: From<T>`), and the `impl`s
   behind `Self` on `Option`, `Result` and tuples bring their inherited
-  provided methods, read through the header (w6).
+  provided methods, read through the header (w6). *Va0e* (NIT 2): with
+  defaulted trait arguments filled in.
+- **VA28, revised again in Va0e** (the fourth verification):
+  - **The fixes.**
+    - Members whose parameter is call-only by J's verdict are exempt
+      (MAJOR 1: J's "both" closures, jkind2, which main accepts).
+    - The trigger is a type argument *mentioning* a view closure type
+      anywhere, phantom positions included (MINOR 2).
+    - Sets are type-based, and an item's sets include those of every
+      struct and enum type in its typed tree (MINOR 2).
+    - In a template, a set given a template-made closure type judges its
+      other type arguments by U's `owns`, as main's literal check does
+      (MINOR 1).
+    - Every implicit trait call counts as a method call (MAJOR 2; V-a
+      relies on milestone OP on main).
+    - The debug backstop covers closure instances, with J's kind excepted
+      (NIT 3).
+  - **Why.** Each closes a route the verification found. The exemption
+    restores the governing rule. The `owns` reading in templates is
+    main's own rule, so it refuses nothing main accepts.
+- **VA24, revised again in Va0e** (NIT 1): a projection is never an
+  admitting parameter, so it owns at the template unless `Copy`.
 
 ### 32.21 The design review's answers (Va0b)
 
@@ -23293,7 +23383,9 @@ The body marks what changed, *Revised in Va0d*.
   - **A debug backstop** checks main's `mixed` predicate on every type
     `types::subst` makes at such a call.
   - **Main's programs** have no closure-held type argument, so nothing
-    changes for them.
+    changes for them. *Corrected in Va0e*: false. Main gives view
+    closures to call-only parameters. VA28 now exempts call-only members
+    (§32.24, MAJOR 1).
   - **Probes.** w1, w2 are refused. Tests are in fail/viewadapters_mixed,
     and the corpus has a new axis.
 - **MINOR 1. `TV(C)` collided in D19 for recursive instances (rec.kl): fixed.**
@@ -23335,6 +23427,94 @@ trset.rs `6`, cost1.rs `5 7` and jkind2.rs `7 1`, as the verification
 reports. The V-a column stays a prediction; the build reruns the whole
 table.
 
+### 32.24 The fourth verification's answers (Va0e)
+
+The fourth verification of Va0d (5150003) is in
+~/.cache/kl-va-review/verify3.md. Its probes are in
+~/.cache/kl-va-review/verify3/, with the verdicts in out/summary.txt. It
+was narrow, checking Va0d's changes, and found 0 BLOCKER, 2 MAJOR,
+2 MINOR and 3 NIT. VA26's keying of `TV(C)` by template type held, and so
+did the trait-method sets and VA24's relaxation, except at MINOR 1 and
+NIT 1. Every finding is answered and none is rejected. The body marks what
+changed, *Revised in Va0e*.
+
+- **MAJOR 1. VA28 refused J's own "both" closures, which main accepts
+  (jkind2), and "main has no closure-held type argument" was false:
+  fixed.**
+  - **The exemption.** VA28 now exempts set members whose parameter is
+    call-only by J's verdict. That is J's kind: J keeps such parameters out
+    of every tuple, `Option` and `Result` (jkind), so the only containers
+    holding them are by-value closures given on to call-only parameters.
+  - **Why it is sound.** If such a closure reaches a container, J makes the
+    parameter not call-only, and VA28 judges it again.
+  - **The false sentence is corrected in its three places** (§32.4.1 twice,
+    §32.23). Main's closure-held type arguments are exactly the view
+    closures it gives to call-only parameters, in its calls and in J's
+    instances.
+  - **Every rule rechecked against the corrected premise** (invariant 1).
+    Only VA28 fired on main's programs, and the exemption fixes it:
+    - **Obligations.** J's are accepted by the call-only verdict as before.
+    - **VA28.** J's kind is exempt.
+    - **VA26.** It needs a view instance type, which main lacks even in J's
+      instances. Closures are not view instances (VA3's predicate is
+      generic struct and enum instances).
+    - **VA5's results.** A call-only parameter is never in a result (rule 1).
+    - **VA6, VA13.** They apply to view instances only.
+    - **Implicit trait calls.** The `Fn` traits' calls of view closures are
+      J's, held by rule with no body, so they admit, as built-in `impl`s do.
+    - **The debug backstop.** It does run at J's instances and finds
+      nothing: no call-only `F` is ever in a tuple, `Option` or `Result`,
+      and J's closures are excepted.
+    - **The walk.** It runs only when some view goes to a parameter that
+      isn't call-only (VA14), which no main program has.
+  - **Tests.** jkind2.kl and jkind3.kl must still compile, in the
+    governing-rule check and as run tests.
+- **MAJOR 2. Operators and indexing skip the type-argument checks (opbox:
+  a use after free on main): answered.**
+  - **Main's fix** is milestone OP (branch `opcheck`, plan §34 there), as
+    the supervisor ruled, and V-a's build relies on it.
+  - **In V-a.** §32.4.2's obligations and VA28's "Where" list say that
+    every implicit trait call counts as a method call: binary and unary
+    operators, comparisons, compound assignment, `[]`, `for`'s
+    `into_iter`/`next`, `?`'s `From`, `print`/`format`'s `Display`/`Debug`,
+    and any other desugaring into a trait call.
+  - **Tests.** opadd joins fail/viewadapters_mixed. optuple, opidx and
+    opbox are OP's.
+- **MINOR 1. A template-made closure-held type meeting the template's own
+  parameter in a callee's set (tmplclo): fixed by the verification's (a).**
+  In a template, a set that gets a closure-held type the template made
+  (view-like in the template) judges its other type arguments by U's
+  `owns`: a parameter without `Copy` owns. This is main's own rule for the
+  literal (tmplclo_lit: "a tuple can't hold both"), so the call is refused
+  in the template. VA24's non-owner reading stays for sets made only of
+  admitting parameters, judged at the instance. Cost: `g(3)`, listed in
+  §32.19.
+- **MINOR 2. A phantom-held closure type reached through a type parameter
+  (phantom3): fixed.**
+  - VA28's trigger is now a type argument that *mentions* a view closure
+    type anywhere, phantom positions included.
+  - An item's sets include those of every struct and enum type in its
+    typed tree, written, literal or a callee's substituted result, with
+    those types' `impl`s' sets.
+  - Sets are type-based: `Err(self.b)` typed `Result<F, B>` counts `F`.
+  - So `h2(|| k, format(..))` is refused where it forms `H2<Cr, String>`.
+- **NIT 1, projections: fixed.** klc represents a projection as a type
+  parameter (`ParamOf::Projection`). It is never an admitting parameter
+  (VA7), so it owns at the template unless it is `Copy`, and `(T, T.A)`
+  makes `T` not admit (projown, projown2).
+- **NIT 2, defaulted trait arguments: fixed.** Rule 1' reads bounds with
+  defaults filled in: `T: Tr` with `trait Tr<X = Self>` is `T: Tr<T>`, and
+  `T: Add` is `T: Add<T>` (defself). This costs only V-a programs, and no
+  library verdict changes.
+- **NIT 3, the backstop and by-value closures: fixed.** The debug backstop
+  checks the closure instances `types::subst` makes, with J's kind
+  excepted, as well as tuples, `Option`s and `Result`s.
+
+**Probes after Va0e**: the verification's summary.txt is the record.
+jkind2 prints `7 1` on main and rustc, jkind3 `13 4`, tmplclo `5`,
+phantom3 `1` (rustc `1 4`), and opadd `4` (rustc `4 4`). The V-a column
+stays a prediction.
+
 **Status.** Va0 (66a6a5a): this design, for the independent design
 review. Va0b (12faf45): the review's answers (§32.21), VA19–VA25 added,
 VA4, VA5, VA10, VA11, VA12, VA14, VA16, VA17, VA18 revised. Va0c: the
@@ -23344,6 +23524,11 @@ added, VA5, VA9, VA19, VA21, VA24, VA25 revised. Nothing built; the build
 (VA20; CC, plan §33 on `closurecall`) is on main; §32.8.4 is rechecked
 against TH's §31 as merged. Va0d: the third verification's answers
 (§32.23), VA28 restated on type arguments, VA24, VA26 and VA21 revised,
-the passages on results made to agree with VA5. For Graham: VA1–VA28
-and §32.19's costs.
+the passages on results made to agree with VA5. Va0e: the fourth
+verification's answers (§32.24): VA28 exempts J's call-only kind, mentions
+phantom closure types, takes struct types' sets, judges template-made
+closure types by `owns`, counts implicit trait calls (relying on OP,
+plan §34 on `opcheck`), and its backstop covers closures; projections and
+defaulted trait arguments stated; the false premise about main corrected.
+The build also waits for OP. For Graham: VA1–VA28 and §32.19's costs.
 
