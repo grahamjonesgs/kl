@@ -21361,3 +21361,14 @@ which of the argument's views the result's element is, nor can rustc
 rustc; 0 newly accepted; the 23 TH accepts run clean (q20's twin rustc
 refuses as a move only). My 54 probes: verdicts unchanged from TH1 (r15
 dropped). `cargo test` and the tools: below.
+
+**Status of the fixes.** TH-f1 c8d2d32 (the parts as a dataflow, per-loan
+writability, the shared `overlapping`, the place's name), TH-f2 330baad
+(tests of the review's probes, the element assignment's language-server
+test), TH-f3 a22013c (read-only parts, the element's type by the tuple's;
+the guide's chapters 6 and 21), TH-f4 a195aef (this section, OPEN_ITEMS),
+TH-f5 (this status). `cargo test` release and debug in full: 167 unit
+tests and the suite's 7243 passed, 0 failed, each; editors/vscode-test
+79 + 13 + 53. New programs (run/tuplehole_ok, run/tuplehole_parts_ok) not
+recorded in tests/ir.sums (for the supervisor after the merge); no
+recorded hash changed.
