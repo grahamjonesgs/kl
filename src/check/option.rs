@@ -675,7 +675,7 @@ impl FnChecker<'_> {
         // Milestone J's combinators (plan §30.6.3), after every trait's
         // method (check.rs tried those).
         if !methods.contains(&m) && super::combinators::is_combinator(b, m) {
-            let Some(recv) = self.builtin_value(r, rspan, name, &tname, b, eid, if b == Builtin::Option { 1 } else { 0 }) else {
+            let Some(recv) = self.builtin_value(r, rspan, name, &tname, b, eid) else {
                 check_all(self);
                 return err_expr(span);
             };
@@ -810,7 +810,7 @@ impl FnChecker<'_> {
     /// None after an error (reported) for one that owns memory and can't
     /// move from where it is.
     #[allow(clippy::too_many_arguments)]
-    fn builtin_value(&mut self, r: hir::Expr, rspan: Span, name: &ast::Ident, tname: &str, b: Builtin, eid: EnumId, _good: usize) -> Option<hir::Expr> {
+    fn builtin_value(&mut self, r: hir::Expr, rspan: Span, name: &ast::Ident, tname: &str, b: Builtin, eid: EnumId) -> Option<hir::Expr> {
         let m = name.name.as_str();
         let recv = match &r.ty {
             Type::Ptr(_, View::Raw) if !self.raw_needs_unsafe(rspan, "call a method through a raw pointer") => return None,

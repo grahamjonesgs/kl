@@ -225,13 +225,12 @@ impl FnChecker<'_> {
                     return err_expr(span);
                 }
                 let uty = r.ty.clone();
-                let (args_t, other) = match &e {
-                    None => (vec![uty.clone()], None),
-                    Some(et) => (vec![uty.clone(), et.clone()], Some(et.clone())),
+                let args_t = match &e {
+                    None => vec![uty.clone()],
+                    Some(et) => vec![uty.clone(), et.clone()],
                 };
                 let some = variant(self, b, args_t.clone(), good, vec![r]);
                 let none = variant(self, b, args_t, bad, ev().into_iter().collect());
-                let _ = other;
                 let ty = some.ty.clone();
                 (vec![arm(pat(good, Some(x)), some), arm(bad_pat(&err_local), none)], ty)
             }
@@ -241,7 +240,7 @@ impl FnChecker<'_> {
                     return err_expr(span);
                 }
                 let ok = match (self.builtin_of(&r.ty), &e) {
-                    (Some((rb, rid)), None) if rb == Builtin::Option => Some(rid),
+                    (Some((Builtin::Option, rid)), None) => Some(rid),
                     (Some((rb, rid)), Some(et)) if rb == Builtin::Result && self.g.enums[rid].variants[1].fields[0] == *et => Some(rid),
                     _ => None,
                 };
@@ -366,7 +365,6 @@ impl FnChecker<'_> {
                 (vec![arm(pat(0, Some(x)), ex(H::Bool(false), Type::Bool)), arm(bad_pat(&err_local), r)], Type::Bool)
             }
             (Builtin::Result, "map_err") => {
-                let et = e.clone().unwrap();
                 let r = call(self, 0, ev().into_iter().collect());
                 if r.ty.contains_error() {
                     return err_expr(span);
@@ -376,7 +374,6 @@ impl FnChecker<'_> {
                     return err_expr(span);
                 }
                 let targs = vec![t.clone(), r.ty.clone()];
-                let _ = et;
                 let okv = variant(self, Builtin::Result, targs.clone(), 0, vec![xv]);
                 let errv = variant(self, Builtin::Result, targs, 1, vec![r]);
                 let ty = okv.ty.clone();
@@ -606,8 +603,8 @@ impl FnChecker<'_> {
         }
         let opt = self.g.generic(crate::types::Builtin::Option, vec![t.clone()], span, self.diags);
         let res = self.g.generic(crate::types::Builtin::Result, vec![t.clone(), t.clone()], span, self.diags);
-        let (Type::Tagged(oid), Type::Tagged(rid)) = (&opt, &res) else { return fail(self) };
-        let (oid, rid) = (*oid, *rid);
+        let (Type::Tagged(_), Type::Tagged(rid)) = (&opt, &res) else { return fail(self) };
+        let rid = *rid;
         let a = &args[0];
         if let A::Closure(_) = &a.kind {
             self.closure_hint = Some(super::closures::ClosureHint { params: vec![t.clone()], ret: Some(opt.clone()), who: "`fetch_update`".into() });
@@ -651,7 +648,6 @@ impl FnChecker<'_> {
             Type::Unit,
         );
         let outer = ex(H::Match(Box::new(call), vec![arm(hir::Pat::Variant(1, vec![bind(new)]), inner), arm(hir::Pat::Variant(0, Vec::new()), brk(ex(H::Variant(rid, 1, vec![local(cur, &t)]), res.clone())))]), Type::Unit);
-        let _ = oid;
         let lp = ex(H::Loop(hir::Block::new(Vec::new(), Some(Box::new(outer)), Type::Unit)), res.clone());
         Ok(ex(H::Block(hir::Block::new(stmts, Some(Box::new(lp)), res.clone())), res))
     }
