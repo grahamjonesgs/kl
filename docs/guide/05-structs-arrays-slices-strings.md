@@ -216,6 +216,51 @@ does. A slice of a `let` array is a `[]const T`, which can only read them:
 reads. The next section has the rules. You can't write an element of a
 `str` either.
 
+### Sorting
+
+`xs.sort()` sorts what a writable slice views, in place, smallest first:
+a `var` array, a slice `[]T`, and the growable arrays and boxes of
+chapter 6 (`[dyn]T`, `box []T`). The elements must be ordered (`Ord`:
+integers, bools, strings, and structs that derive it, chapter 11).
+`sort_by(f)` sorts by a comparison and `sort_by_key(f)` by a key, each a
+function, usually a closure (chapter 7); `v.retain(f)` keeps the elements
+of a `[dyn]T` that `f` says `true` of:
+
+```kl
+use cmp;
+
+fn main() {
+    var nums = [5, 3, 9, 1, 3, 7];
+    nums.sort();
+    var names = ["pump", "door", "fan"];
+    names.sort();
+    print(nums, " ", names, "\n");
+    nums.sort_by(|a, b| b.cmp(a));                // largest first
+    var words = ["valve", "fan", "door"];
+    words.sort_by_key(|w| w.len);                  // shortest first
+    let weight = [30, 10, 20];
+    var order = [0, 1, 2];
+    order.sort_by_key(|i| weight[*i]);             // a key from a table
+    var v: [dyn]i64 = [];
+    append(&v, 1, 2, 3, 4, 5, 6);
+    v.retain(|x| *x % 2 == 0);
+    print(nums, " ", words, " ", order, " ", v, "\n");
+}
+```
+```text output
+[1, 3, 3, 5, 7, 9] ["door", "fan", "pump"]
+[9, 7, 5, 3, 3, 1] ["fan", "door", "valve"] [1, 2, 0] [2, 4, 6]
+```
+
+The sort is stable (equal elements keep their order, as Rust's `sort`)
+and needs no heap: it works in interrupt handlers and on bare metal, on
+elements that own memory too, which it only swaps. `sort_unstable`,
+`sort_unstable_by` and `sort_unstable_by_key` are the same sort (a stable
+sort is also an unstable one), so Rust's programs keep their names. The
+comparison gets two read-only pointers (`*const T`, chapter 6) and gives
+a `cmp.Ordering` (chapter 11); the key is computed at each comparison.
+The closures may read anything around them (`weight` above).
+
 ## Read-only views
 
 `let` data can't be changed through its variable, or through anything made

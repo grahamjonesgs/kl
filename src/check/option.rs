@@ -658,7 +658,8 @@ impl FnChecker<'_> {
     /// its built-in methods. `is_some`, `is_none`, `is_ok` and `is_err` take
     /// `self` (they read the tag); `unwrap`, `expect`, `unwrap_or` and
     /// `unwrap_err` take `self: Self` (the value moves out).
-    pub(super) fn builtin_method(&mut self, r: hir::Expr, rspan: Span, name: &ast::Ident, args: &[ast::Expr], span: Span) -> hir::Expr {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn builtin_method(&mut self, r: hir::Expr, rspan: Span, lit: bool, name: &ast::Ident, args: &[ast::Expr], expected: Option<&Type>, span: Span) -> hir::Expr {
         let (b, eid) = self.builtin_receiver(&r.ty).expect("an Option or a Result");
         let tname = self.show(&Type::Tagged(eid));
         let m = name.name.as_str();
@@ -671,13 +672,21 @@ impl FnChecker<'_> {
                 c.expr(a, None);
             }
         };
-        if !methods.contains(&m) {
-            let d = Diag::error(name.span, format!("`{tname}` has no method `{m}`")).note(None, format!("its methods are: {}", methods.join(", ")));
-            let d = if matches!(m, "map" | "and_then" | "ok_or" | "unwrap_or_else" | "map_err" | "ok" | "err") {
-                d.note(None, "methods that take a function (`map`, `and_then`) need closures, which Kl doesn't have: use `match` or `if let`")
-            } else {
-                d
+        // Milestone J's combinators (plan §30.6.3), after every trait's
+        // method (check.rs tried those).
+        if !methods.contains(&m) && super::combinators::is_combinator(b, m) {
+            let Some(recv) = self.builtin_value(r, rspan, name, &tname, b, eid, if b == Builtin::Option { 1 } else { 0 }) else {
+                check_all(self);
+                return err_expr(span);
             };
+            return self.combinator(b, eid, recv, lit, name, args, expected, span);
+        }
+        if !methods.contains(&m) {
+            let all: Vec<&str> = match b {
+                Builtin::Option => methods.iter().chain(super::combinators::OPTION_J.iter()).copied().collect(),
+                Builtin::Result => methods.iter().chain(super::combinators::RESULT_J.iter()).copied().collect(),
+            };
+            let d = Diag::error(name.span, format!("`{tname}` has no method `{m}`")).note(None, format!("its methods are: {}", all.join(", ")));
             self.diags.push(d);
             check_all(self);
             return err_expr(span);
@@ -796,6 +805,33 @@ impl FnChecker<'_> {
         hir::Expr { kind: H::Match(Box::new(recv), arms), ty: t, span }
     }
 
+    /// A combinator's receiver (milestone J, plan §30.6.3): its value,
+    /// through a pointer what it points to, which the method takes (moves);
+    /// None after an error (reported) for one that owns memory and can't
+    /// move from where it is.
+    #[allow(clippy::too_many_arguments)]
+    fn builtin_value(&mut self, r: hir::Expr, rspan: Span, name: &ast::Ident, tname: &str, b: Builtin, eid: EnumId, _good: usize) -> Option<hir::Expr> {
+        let m = name.name.as_str();
+        let recv = match &r.ty {
+            Type::Ptr(_, View::Raw) if !self.raw_needs_unsafe(rspan, "call a method through a raw pointer") => return None,
+            Type::Ptr(t, _) => {
+                let t = (**t).clone();
+                hir::Expr { kind: H::Deref(Box::new(r)), ty: t, span: rspan }
+            }
+            _ => r,
+        };
+        if !self.movable(&recv) && crate::types::owns(&Type::Tagged(eid), &self.g.defs()) {
+            let place = if matches!(recv.kind, H::Deref(_)) { "reached through a view" } else { "reached through a view, an index or a global" };
+            self.diags.push(
+                Diag::error(name.span, format!("`{m}` takes {tname}, which owns memory and is {place}"))
+                    .note(None, format!("`{m}` takes its receiver by value (`self: Self`), so it moves the `{}`", if b == Builtin::Option { "Option" } else { "Result" }))
+                    .help(format!("take it out first, `take(&...).{m}(...)`, which leaves `None` behind; or `match` it to look at the value")),
+            );
+            return None;
+        }
+        Some(recv)
+    }
+
     /// `r.name` without a call, `r` an `Option` or `Result`: its methods
     /// must be called, and it has no fields.
     pub(super) fn builtin_field(&mut self, r: &hir::Expr, field: &ast::Ident, span: Span) -> hir::Expr {
@@ -868,7 +904,7 @@ fn only_name(p: &ast::Pattern, name: &ast::Ident) -> ast::Pattern {
 /// A place that reading again gives again, with nothing run in between: a
 /// local or global, its fields, what a pointer in one points to, and
 /// elements at constant or variable indexes.
-fn pure_place(e: &hir::Expr) -> bool {
+pub(super) fn pure_place(e: &hir::Expr) -> bool {
     match &e.kind {
         H::Local(_) | H::Global(_) => true,
         H::Field(b, _) | H::Deref(b) => pure_place(b),

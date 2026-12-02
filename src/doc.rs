@@ -347,7 +347,9 @@ pub fn collect(opts: &Options) -> Result<Set, String> {
     };
     let mut src = Source::new(path, text);
     let mut diags = Diags::default();
-    let module = crate::modules::load(&files, &mut src, &mut diags);
+    // (Milestone J's library whole, whatever the program names: plan
+    // §30.7.)
+    let module = crate::jlib::with_all(|| crate::modules::load(&files, &mut src, &mut diags));
     if diags.has_errors() {
         return Err(diags.render_all(&src));
     }

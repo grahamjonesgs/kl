@@ -1,0 +1,50 @@
+// `fetch_update` (milestone J, plan §30.6.4) under contention from a
+// handler, on every target (the `every` handler is a timer interrupt on
+// bare metal, a SIGALRM handler under Linux): the main program and the
+// handler both add to `count` with `fetch_update`, the handler only while
+// `limit` allows; nothing is lost. Then `fetch_update` through a pointer,
+// on a bool, and one that gives `None` (`Err(current)`). The Rust twin of
+// the single-threaded part prints the same.
+
+shared var count: u64 = 0;
+shared var ticks: u32 = 0;
+shared var flag: bool = false;
+shared var cells: [4]i64 = [0, 0, 0, 0];
+
+every 1 ms {
+    let _ = count.fetch_update(|c| Some(c + 1));
+    ticks += 1;
+}
+
+fn bump(p: *i64, limit: i64) -> Result<i64, i64> {
+    p.fetch_update(|x| if x < limit { Some(x + 1) } else { None })
+}
+
+fn main() {
+    var mine: u64 = 0;
+    var steps: u64 = 0;
+    while ticks.load() < 40 {
+        let r = count.fetch_update(|c| {
+            steps += 1;
+            Some(c + 1)
+        });
+        if r.is_ok() {
+            mine += 1;
+        }
+    }
+    let (c, t) = critical { (count.load(), ticks.load()) };
+    print("count adds up: ", c == mine + t as u64, "\n");
+    print("calls >= adds: ", steps >= mine, "\n");
+    // One that gives `None` leaves the value and gives it back.
+    var n: i64 = 3;
+    print(bump(&n, 5), " ", bump(&n, 5), " ", bump(&n, 5), " ", n, "\n");
+    print(flag.fetch_update(|b| Some(!b)), " ", flag.load(), " ", flag.fetch_update(|b| if b { None } else { Some(true) }), "\n");
+    let i = 2;
+    print(cells[i].fetch_update(|x| Some(x - 7)), " ", cells[2].load(), "\n");
+}
+
+// out: count adds up: true
+// out: calls >= adds: true
+// out: Ok(3) Ok(4) Err(5) 5
+// out: Ok(false) true Err(true)
+// out: Ok(0) -7

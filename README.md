@@ -2949,8 +2949,23 @@ everything. One that holds a view is a *view closure*, second-class like a
 tuple holding a view: it can be given to a function that only calls it
 (klc works out which `Fn`-bounded parameters are only called, and which
 result parameters may be `()`), never kept. A capture-free closure is a
-`fn` value. The guide's chapter 7; the library's methods that take
-closures (`map`, `filter`, `fold`, sorting, `Option.map`) are J-b's.
+`fn` value. The guide's chapter 7.
+- **The library** (J-b): `Iterator`'s methods that take a function, the
+  adapters `map`, `filter`, `filter_map`, `take_while`, `skip_while`,
+  `map_while`, `inspect`, `flat_map`, `scan` (lib/iter.kl's `iter.Map`,
+  ...) and the consumers `for_each`, `fold`, `reduce`, `any`, `all`,
+  `find`, `find_map`, `position`, `max_by_key`, `min_by_key`, `max_by`,
+  `min_by`, on ranges too; `Option`'s and `Result`'s `map`, `and_then`,
+  `filter`, `ok_or`, `unwrap_or_else`, `map_err`, ... (built in, lazy);
+  `sort`, `sort_by`, `sort_by_key` and the `sort_unstable` names on what
+  lends a writable slice (lib/slice.kl: stable, in place, no heap, `str`
+  elements too) and `retain` on a `[dyn]T`; `fetch_update` on the
+  atomics. Every one is found after every trait's method of its name, so
+  a program's own `map` keeps its meaning. The consumers, combinators and
+  sorts take closures that hold views; a lazy adapter keeps its closure,
+  so it can't (until views in structs; the error says what to write).
+  klc loads the library's Kl code only for a program that names one of
+  its methods (plan §30.7). The guide's chapters 5, 9, 12 and 19.
 - **Tools**: hover shows a closure's type, kind and captures and whether
   a function only calls its closure; signature help, rename and
   references through captures, quick fixes (`move`, a `let` copy, `var f =
@@ -2959,7 +2974,11 @@ closures (`map`, `filter`, `fold`, sorting, `Option.map`) are J-b's.
 - **Tests**: tests/run/closures_*.kl and closures_names/, closures_modules/
   (with Rust twins), tests/fail/closures_*.kl, tests/debug/closures,
   tests/lsp/closures, check/closures_tests.rs; a generated corpus of 532
-  programs against rustc (plan §30.17).
+  programs against rustc (plan §30.17). J-b: tests/run/closures_iter,
+  closures_option, closures_sort, closures_atomic, closures_many,
+  closures_lib_rewrites, closures_shadow_lib (with Rust twins),
+  tests/hw/closures_irq_lib and closures_cycles, tests/fail/closures_lib,
+  closures_option, closures_sort.
 
 ### Not yet
 

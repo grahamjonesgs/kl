@@ -1,0 +1,13 @@
+// lldb and milestone J-b's library (plan §30.7): a closure given to `map`
+// is hit at each value `sum` asks for, `bt` goes from its body through
+// `Map.next` into `Iterator.sum`'s, and `frame variable` shows what it
+// captured; a closure given to `sort_by` is hit inside the sort.
+use cmp;
+
+fn main() {
+    let k = 10;
+    let total: i64 = (1..4).map(|x| x * k).sum();
+    var v = [3, 1, 2];
+    v.sort_by(|a, b| b.cmp(a));
+    print(total, " ", v, "\n");
+}

@@ -125,6 +125,67 @@ when `o` is `Some`. A default String would otherwise be made and dropped
 for nothing. It works as Rust's `unwrap_or_else` does, without the
 closure.
 
+### Methods that take a function
+
+The rest of Rust's methods take a function, usually a closure (chapter 7):
+each calls it only on the side that needs it, so it runs lazily, as
+Rust's. They take the receiver by value (`self: Self`), as `unwrap` does:
+
+| `Option<T>` | Gives |
+|---|---|
+| `o.map(f)` | `Some(f(x))`, or `None` |
+| `o.and_then(f)` | `f(x)` (itself an `Option`), or `None` |
+| `o.filter(p)` | `Some(x)` if `p(&x)`, else `None` |
+| `o.map_or(d, f)`, `o.map_or_else(df, f)` | `f(x)`, or `d` (`df()`) on `None` |
+| `o.or_else(f)` | `Some(x)`, or `f()` on `None` |
+| `o.unwrap_or_else(f)` | `x`, or `f()` on `None` |
+| `o.ok_or(e)`, `o.ok_or_else(f)` | `Ok(x)`, or `Err(e)` (`Err(f())`) |
+| `o.is_some_and(f)`, `o.is_none_or(f)` | `f(x)`, or `false` (`true`) on `None` |
+
+| `Result<T, E>` | Gives |
+|---|---|
+| `r.map(f)`, `r.map_err(f)` | `Ok(f(x))` or `Err(e)`; `Ok(x)` or `Err(f(e))` |
+| `r.and_then(f)`, `r.or_else(f)` | `f(x)` or `Err(e)`; `Ok(x)` or `f(e)` |
+| `r.map_or(d, f)`, `r.map_or_else(df, f)` | `f(x)`, or `d` (`df(e)`) on an `Err` |
+| `r.unwrap_or_else(f)` | `x`, or `f(e)` |
+| `r.is_ok_and(f)`, `r.is_err_and(f)` | `f(x)` or `false`; `f(e)` or `false` |
+| `r.ok()`, `r.err()` | `Some(x)` or `None`; `Some(e)` or `None` (the other dropped) |
+
+```kl
+fn half(x: i64) -> Option<i64> {
+    if x % 2 == 0 { Some(x / 2) } else { None }
+}
+
+fn main() {
+    let names = ["ada", "alan", "grace"];
+    let at: Option<i64> = Some(1);
+    let len = at.map(|i| names[i].len);
+    let none: Option<i64> = None;
+    print(len, " ", Some(8).and_then(half).and_then(half), " ", none.map_or(0, |i| i + 1), "\n");
+    var calls = 0;
+    let v = Some(5).unwrap_or_else(|| {
+        calls += 1;
+        0
+    });
+    let r: Result<i64, str> = Some(3).ok_or("missing");
+    print(v, " ", calls, " ", r.map(|x| x * 10), " ", r.is_ok_and(|x| x > 2), "\n");
+}
+```
+```text output
+Some(4) Some(2) 0
+5 0 Ok(30) true
+```
+
+The closure may hold views (it is called there and then): `names[i]`
+above reads an array the closure views. `let v: u8 = None.unwrap_or_else(||
+7);` and `let o: Option<u8> = Some(200).filter(|x| *x > 100);` give the
+receiver the type the result needs, as Rust does; `map`'s result is the
+closure's, so `let o: Option<u8> = Some(1).map(|x| x + 1);` is an error
+(the receiver's `1` is an `i64`): give the receiver its type first (`let
+s: Option<u8> = Some(1);`). A closure returning `Ok(..)` in one branch and
+`Err(..)` in another needs its return type written (`|x| -> Result<i64,
+str> { ... }`), where Rust infers it.
+
 ## `if let`, `while let` and `let ... else`
 
 A `match` with one interesting arm is shorter as `if let`:
@@ -434,8 +495,8 @@ let Some(v) = (wait change Board.switches within 500 ms) else {
 
 - They stay built in: an enum of your own like them is a generic enum
   (chapter 10), but its variants are written with its name.
-- No `map`, `and_then` or `ok_or` yet: they take closures (chapter 7), and
-  come to the library with them next. `match` and `if let` do it.
+- No `as_ref`, `as_mut`, `get_or_insert_with`, `take_if` or
+  `inspect_err` yet.
 - They can't cross to C (chapter 16): pass a value and a flag, or an error
   code.
 - A top-level variable may start as `None` (or another variant without a

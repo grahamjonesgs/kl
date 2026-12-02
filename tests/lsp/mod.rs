@@ -354,6 +354,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     generics_review(s)?;
     traits(s)?;
     closures(s)?;
+    closures_lib(s)?;
     traits_review_c::traits_review_c(s)?;
     gtraits(s)?;
     fixes_x(s)?;
@@ -1718,6 +1719,54 @@ fn gtraits(s: &mut Session) -> Result<(), String> {
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }
+
+/// Milestone J-b's library in the language server (plan §30.9).
+fn closures_lib(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/closures_lib");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program using J-b's library", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(5100, "textDocument/hover", &at(&uri, pos(&text, "map(|x| x + 1)", 0, 1)))?;
+    has("hover on `Iterator.map`", &h, &["fn Iterator.map<B, F: FnMut(Self.Item) -> B>(self: Self, f: F) -> iter.Map<Self, F, B>", "`F` is kept"])?;
+    let h = s.request(5101, "textDocument/hover", &at(&uri, pos(&text, "o.map", 0, 3)))?;
+    has("hover on `Option.map`", &h, &["fn map<U, F: FnOnce(T) -> U>(self: Self, f: F) -> Option<U>", "`f` runs only on `Some`"])?;
+    let h = s.request(5102, "textDocument/hover", &at(&uri, pos(&text, "v.sort_by", 0, 3)))?;
+    has("hover on `sort_by`", &h, &["xs.sort_by(f: FnMut(*const T, *const T) -> cmp.Ordering)", "`sort` by a comparison"])?;
+    let h = s.request(5103, "textDocument/hover", &at(&uri, pos(&text, "v.retain", 0, 3)))?;
+    has("hover on `retain`", &h, &["v.retain(f: FnMut(*const T) -> bool)"])?;
+    let h = s.request(5104, "textDocument/hover", &at(&uri, pos(&text, "find(|x|", 0, 1)))?;
+    has("hover on `Iterator.find`", &h, &["fn Iterator.find<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item>", "`P` is only called"])?;
+    // Completion after `.`.
+    let dot = |t: &str, pat: &str| -> String {
+        let (l, c) = pos(t, pat, 0, pat.len());
+        format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{l},"character":{c}}}}}"#, q(&uri))
+    };
+    let half = text.replace("    print(doubled, v, total, found, \"\\n\");\n", "    o.\n    v.\n    let rg = 0..3;\n    rg.\n    print(doubled, v, total, found, \"\\n\");\n");
+    change(s, &uri, 2, &half);
+    let c = s.request(5105, "textDocument/completion", &dot(&half, "    o."))?;
+    has("completion on an `Option`", &c, &[r#""label":"map""#, r#""label":"and_then""#, r#""label":"ok_or""#, r#""label":"unwrap""#])?;
+    let c = s.request(5106, "textDocument/completion", &dot(&half, "    v."))?;
+    has("completion on a `[dyn]`", &c, &[r#""label":"sort""#, r#""label":"sort_by_key""#, r#""label":"retain""#, r#""label":"into_iter""#])?;
+    let c = s.request(5107, "textDocument/completion", &dot(&half, "    rg."))?;
+    has("completion on a range", &c, &[r#""label":"map""#, r#""label":"fold""#, r#""label":"any""#])?;
+    // A lazy adapter given a closure that views a `var`: `move` and the
+    // `let` copy are offered, and either applied compiles.
+    let lazy = text.replace("    let total: i64 = (0..4).map(|x| x + 1).sum();", "    var k = 1;\n    k += 1;\n    let total: i64 = (0..4).map(|x| x + k).sum();");
+    change(s, &uri, 3, &lazy);
+    let (l, c) = pos(&lazy, "(0..4).map(|x| x + k)", 0, 0);
+    let ca = format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":{l},"character":{c}}},"end":{{"line":{l},"character":{}}}}},"context":{{"diagnostics":[]}}}}"#, q(&uri), c + 1);
+    let a = result(s.request(5108, "textDocument/codeAction", &ca))?;
+    has("the fixes for a lazy adapter's closure reading a `var`", &a.to_string(), &[r#""title":"write `move`""#, r#""newText":"let k = k;\n    ""#])?;
+    let moved = lazy.replace("map(|x| x + k)", "map(move |x| x + k)");
+    change(s, &uri, 4, &moved);
+    let d = s.latest_diagnostics(&uri)?;
+    has("the `move` fix applied", &d, &[r#""diagnostics":[]"#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
 
 /// Closures (milestone J, plan §30.9): hover on a closure (its type, kind
 /// and captures), on its parameter, on a local holding one, on an `Fn`

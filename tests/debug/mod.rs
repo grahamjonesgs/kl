@@ -1208,6 +1208,55 @@ pub fn lldb_closures(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// Milestone J-b (plan §30.7): a closure given to `map` hit at each value
+/// `sum` asks for, `bt` from its body through `Map.next` and
+/// `Iterator.sum`, its capture by name; a closure given to `sort_by` hit
+/// inside lib/slice.kl's sort.
+pub fn lldb_closures_lib(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/closures_lib");
+    let exe = out_dir.join("closures_lib.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        "breakpoint set -n \"main.{closure#0}\"".into(),
+        "breakpoint set -n \"main.{closure#1}\"".into(),
+        "run".into(),
+        "frame variable".into(),
+        "bt 4".into(),
+        "continue".into(),
+        "continue".into(),
+        "continue".into(),
+        "bt 3".into(),
+        "breakpoint delete -f".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "Breakpoint 1: where = ",
+        "`main.{closure#0} + ",
+        "`main.{closure#0}(self=*const {closure@main.kl:9:33} k=10, x=1) at main.kl:9",
+        "(i64) x = 1",
+        "(i64) k = 10",
+        "`Iterator<iter.Map<Range<i64>,{closure@main.kl:9:33},i64>>.next(self=",
+        "`Iterator<iter.Map<Range<i64>,{closure@main.kl:9:33},i64>>.sum<i64>(",
+        "`main.{closure#0}(self=*const {closure@main.kl:9:33} k=10, x=2)",
+        "`main.{closure#0}(self=*const {closure@main.kl:9:33} k=10, x=3)",
+        "stop reason = breakpoint 2.1",
+        "`main.{closure#1}(a=",
+        "`$slice.less<i64,{closure@main.kl:11:15}>(",
+        "`$slice.insertion<i64,{closure@main.kl:11:15}>(",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "closures_lib")?;
+    in_order(&out, &expect)
+}
+
 /// Milestone J (the tools review's MINOR 3): a generic closure's instances
 /// are distinct DWARF types, so the second instance's captures show with
 /// its own layout after the first's were seen.

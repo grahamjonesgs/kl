@@ -77,7 +77,8 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	run/traits_basic.kl run/traits_derive.kl run/traits_many.kl \
 	run/autodrop_basic.kl run/autodrop_temps.kl \
 	run/gtraits_basic.kl run/gtraits_ops.kl run/gtraits_convert.kl run/fixed_basic.kl \
-	run/gtraits_iter.kl run/gtraits_iter_sum.kl; do
+	run/gtraits_iter.kl run/gtraits_iter_sum.kl \
+	run/closures_basic.kl run/closures_iter.kl run/closures_sort.kl run/closures_option.kl; do
 	case $src in
 	hw/*) name=hw-$(basename "$src" .kl) ;;
 	*/main.kl) name=$(basename "$(dirname "$src")") ;;
@@ -102,6 +103,9 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	rm -f "$OUT/$name.merged"
 	echo "$name ${exit_status:-0} $flags" >> "$OUT/MANIFEST"
 done
+# Milestone J's library's cost (plan §30.7): hello naming one of its
+# methods (a local `map`), so the library regions and lib/slice.kl load.
+printf 'fn main() {\n    let map = 1;\n    print("Hello, ", map, "\\n");\n}\n' > "$OUT/hello_j.kl"
 # `klc run FILE.kl -- ARGS` and standard input (milestone S).
 printf 'use os;\n\nfn main() {\n    for a in os.args()[1..] {\n        print("[", a, "]");\n    }\n    var line: String = [];\n    while os.read_line(&line) {\n        print(" ", line);\n    }\n    free(line);\n    print("\\n");\n}\n' > "$OUT/run_args.kl"
 # A library for C (milestone Q2): tests/run/c_library, built by the board's
@@ -394,6 +398,20 @@ if [ "$all" -eq 0 ]; then
 		sign=+
 		[ "$pm" -lt 0 ] && { sign=-; pm=$((-pm)); }
 		echo "note  milestone I's libraries: hello --emit-ll best of 12: ${with} ms with, ${without} ms without (KLC_NO_I_LIBS=1): $((with - without)) ms, ${sign}$((pm / 10)).$((pm % 10))% of the whole klc build (${whole} ms; clock: ${clock})"
+		;;
+	esac
+	# Milestone J's library (plan §30.7, JD14): hello_j.kl names `map`, so
+	# klc loads J's regions and lib/slice.kl; without them
+	# (KLC_NO_J_LIBS=1, hidden) as hello. Reported, not checked.
+	jwith=$(best 12 "$KLC" build hello_j.kl --emit-ll -o "$T/hj.ll")
+	jwithout=$(export KLC_NO_J_LIBS=1; best 12 "$KLC" build hello_j.kl --emit-ll -o "$T/hj.ll")
+	case "$jwith $jwithout $whole" in
+	*failed*) echo "note  milestone J's library: hello_j: a build failed (--emit-ll ${jwith} with, ${jwithout} without)" ;;
+	*)
+		pm=$(((jwith - jwithout) * 1000 / (whole > 0 ? whole : 1)))
+		sign=+
+		[ "$pm" -lt 0 ] && { sign=-; pm=$((-pm)); }
+		echo "note  milestone J's library: hello_j --emit-ll best of 12: ${jwith} ms with, ${jwithout} ms without (KLC_NO_J_LIBS=1): $((jwith - jwithout)) ms, ${sign}$((pm / 10)).$((pm % 10))% of hello's whole klc build (${whole} ms; clock: ${clock})"
 		;;
 	esac
 	# The IR, without clang.

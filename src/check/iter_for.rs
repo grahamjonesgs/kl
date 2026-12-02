@@ -217,10 +217,16 @@ impl FnChecker<'_> {
         if !crate::types::is_iterator(t, &self.g.defs()) || self.hidden_prelude_note(it, at).is_some() {
             return None;
         }
-        if super::range_values::CLOSURE_METHODS.contains(&name) {
-            return Some(format!("`{name}` takes a function, which needs a closure, and Kl has none: write a `for` loop over the iterator"));
+        if let Some(n) = super::range_values::not_in_j(name) {
+            return Some(format!("`{name}`: {n}"));
         }
-        let ms: Vec<&str> = self.g.traits.defs[it.0].methods.iter().map(|m| m.name.as_str()).collect();
+        // (The whole list, J's methods too, loaded or not: plan §30.7.)
+        let mut ms: Vec<&str> = self.g.traits.defs[it.0].methods.iter().map(|m| m.name.as_str()).collect();
+        for m in crate::jlib::ITER_METHODS {
+            if !ms.contains(&m) {
+                ms.push(m);
+            }
+        }
         Some(format!("Kl's `Iterator` has: {}", ms.join(", ")))
     }
 }

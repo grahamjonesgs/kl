@@ -389,6 +389,35 @@ fn main() {
 0 5 5 5
 ```
 
+`x.fetch_update(f)` is that loop written once (Rust's): it reads, calls
+the function `f` with the value, and writes what `f` gives with a
+`compare_exchange`, calling `f` again with the new value if a handler
+changed it meanwhile; `f` gives `None` to write nothing. It gives
+`Ok(old)` when it wrote, `Err(current)` when `f` said `None`. With a
+closure (chapter 7), `raise` is:
+
+```kl hw targets=x86,linux,baremetal
+shared var level: u32 = 0;
+
+fn raise(n: u32) -> u32 {
+    match level.fetch_update(|now| if now < n { Some(n) } else { None }) {
+        Ok(old) => old,
+        Err(now) => now,
+    }
+}
+
+fn main() {
+    print(raise(5), " ", raise(3), " ", level.load(), "\n");
+}
+```
+```text output
+0 5 5
+```
+
+`f` may run more than once, so it should only compute; closures, the
+iterator methods that take one, the sorts and `Option`'s methods are all
+fine in handlers (no heap), checked at each instance as the operators are.
+
 They also work through a pointer to an integer, for memory a device or C
 shares: `p.fetch_or(1)` with `p: *u32`, or `*raw u32` in `unsafe` (and only
 `load` through a `*const u32`). On anything else, a plain operation is the

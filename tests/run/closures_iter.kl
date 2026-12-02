@@ -1,0 +1,160 @@
+// Milestone J's `Iterator` methods that take a function (plan §30.6.2):
+// each adapter and consumer on ranges, a program's own iterator and
+// `into_iter()`, with owning items, view closures in the consumers, and
+// the consumers that stop leaving the rest. Its Rust twin prints the same.
+
+use cmp;
+
+struct Fib {
+    a: i64,
+    b: i64,
+}
+
+impl Iterator for Fib {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        let r = self.a;
+        self.a = self.b;
+        self.b += r;
+        Some(r)
+    }
+}
+
+fn fib() -> Fib { Fib { a: 0, b: 1 } }
+
+fn by3(a: *const i64, b: *const i64) -> cmp.Ordering {
+    let (x, y) = (*a % 3, *b % 3);
+    x.cmp(&y)
+}
+
+fn words() -> [dyn]String {
+    var v: [dyn]String = [];
+    append(&v, format("pear"));
+    append(&v, format("fig"));
+    append(&v, format("banana"));
+    append(&v, format("kiwi"));
+    v
+}
+
+fn adapters() {
+    let a: i64 = (1..=5).map(|x| x * x).sum();
+    let b = (0..20).filter(|x| *x % 3 == 0).count();
+    let c: i64 = (0..10).filter_map(|x| if x % 4 == 1 { Some(x * 10) } else { None }).sum();
+    let d = (1..100).take_while(|x| *x * *x < 50).last();
+    let e = (1..10).skip_while(|x| *x < 7).count();
+    let f: i64 = (1..10).map_while(|x| if x < 4 { Some(x * 100) } else { None }).sum();
+    var seen = 0;
+    var it = (1..4).inspect(|x| print("<", *x, ">"));
+    while let Some(x) = it.next() {
+        seen += x;
+    }
+    print("\n");
+    let g: i64 = (1..4).flat_map(|n| 0..n).sum();
+    let h = (1..10).scan(1, |acc, x| {
+        *acc *= x;
+        if *acc > 1000 { None } else { Some(*acc) }
+    }).last();
+    print(a, " ", b, " ", c, " ", d, " ", e, " ", f, " ", seen, " ", g, " ", h, "\n");
+    // Chains, on a program's iterator.
+    let evens: i64 = fib().take(12).filter(|x| *x % 2 == 0).map(|x| x / 2).sum();
+    print(evens, "\n");
+    var chain = fib().skip(3).map(|x| x * 3).filter(|x| *x % 2 == 1).enumerate().take(3);
+    while let Some((i, x)) = chain.next() {
+        print(" ", i, ":", x);
+    }
+    print("\n");
+    // Owners, moved through.
+    let lens: i64 = words().into_iter().map(|w| w.len).sum();
+    let long = words().into_iter().filter(|w| w.len > 3).map(|w| {
+        var w = w;
+        append(&w, "!");
+        w
+    }).fold(format(""), |acc, w| {
+        var acc = acc;
+        append(&acc, " ", w);
+        acc
+    });
+    print(lens, " ", long, "\n");
+    let firsts = words().into_iter().flat_map(|w| 0..w.len).count();
+    print(firsts, "\n");
+}
+
+fn consumers() {
+    var total = 0;
+    (1..=4).for_each(|x| total += x);
+    let prod = (1..=5).fold(1, |p, x| p * x);
+    let r = (1..=5).reduce(|a, b| if a > b { a } else { b });
+    let none = (0..0).reduce(|a, b| a + b);
+    print(total, " ", prod, " ", r, " ", none, "\n");
+    print((0..10).any(|x| x == 7), " ", (0..10).all(|x| x < 7), " ", (0..0).all(|x| x > 100), "\n");
+    print((1..50).find(|x| *x % 7 == 0), " ", (1..5).find(|x| *x > 10), " ", fib().find_map(|x| if x > 20 { Some(x * 2) } else { None }), " ", (5..15).position(|x| x == 9), "\n");
+    let ws = words();
+    print((0..ws.len).max_by_key(|i| ws[*i].len), " ", (0..ws.len).min_by_key(|i| ws[*i].len), "\n");
+    // Equal keys: the last of the maxima, the first of the minima.
+    print((0..6).max_by_key(|x| *x % 3), " ", (0..6).min_by_key(|x| *x % 3), " ", (0..6).max_by(by3), " ", (0..6).min_by(|a, b| by3(a, b)), "\n");
+    let longest = words().into_iter().max_by_key(|w| w.len);
+    let shortest = words().into_iter().min_by(|a, b| {
+        let (x, y) = (a.len, b.len);
+        x.cmp(&y)
+    });
+    print(longest, " ", shortest, "\n");
+    // View closures in each consumer: a slice, a `str`, a written `var`.
+    let xs = [4, 8, 15, 16, 23, 42];
+    let s: []const i64 = xs[..];
+    let target: str = "fig";
+    var hits = 0;
+    (0..s.len).for_each(|i| if s[i] % 2 == 0 { hits += 1; });
+    let sum = (0..s.len).fold(0, |a, i| a + s[i]);
+    let big = (0..s.len).any(|i| s[i] > 40);
+    let pos = words().into_iter().position(|w| w == target);
+    let f = (0..s.len).find(|i| s[*i] > 15);
+    let m = (0..s.len).max_by(|a, b| {
+        let (x, y) = (s[*a] % 10, s[*b] % 10);
+        x.cmp(&y)
+    });
+    print(hits, " ", sum, " ", big, " ", pos, " ", f, " ", m, "\n");
+}
+
+fn stopping() {
+    // The stopping consumers leave the rest of the iterator.
+    var it = 0..10;
+    let a = it.any(|x| x == 3);
+    let b = it.next();
+    let c = it.find(|x| *x % 4 == 0);
+    let d = it.position(|x| x == 9);
+    let e = it.next();
+    print(a, " ", b, " ", c, " ", d, " ", e, "\n");
+    var f = fib();
+    let g = f.all(|x| x < 5);
+    let h = f.next();
+    let i = f.find_map(|x| if x % 7 == 0 { Some(x) } else { None });
+    print(g, " ", h, " ", i, " ", f.next(), "\n");
+    // On a moving iterator, what is left is dropped with it.
+    var ws = words().into_iter();
+    let first_long = ws.find(|w| w.len > 4);
+    let rest = ws.count();
+    print(first_long, " ", rest, "\n");
+}
+
+fn main() {
+    adapters();
+    consumers();
+    stopping();
+}
+
+// out: <1><2><3>
+// out: 55 7 150 Some(7) 3 600 6 4 Some(720)
+// out: 22
+// out:  0:9 1:15 2:39
+// out: 17  pear! banana! kiwi!
+// out: 17
+// out: 10 120 Some(5) None
+// out: true false true
+// out: Some(7) None Some(42) Some(4)
+// out: Some(2) Some(1)
+// out: Some(5) Some(0) Some(5) Some(0)
+// out: Some("banana") Some("fig")
+// out: 4 108 true Some(1) Some(3) Some(1)
+// out: true Some(4) Some(8) Some(0) None
+// out: false Some(8) Some(21) Some(34)
+// out: Some("banana") 1

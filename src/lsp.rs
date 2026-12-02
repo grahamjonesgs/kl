@@ -259,7 +259,7 @@ fn analyze(uri: &str, text: &str, target: Target, open: &[OpenDoc], context: &[S
     // A module's text: its open document's, else the file's.
     let read = |p: &Path| open.iter().find(|d| same_file(&d.path, p)).map(|d| Ok(d.text.as_ref().clone())).or_else(|| driver::read_file(p));
     let files = crate::modules::Files { library: &driver::library, read: &read, context };
-    let front = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| driver::front_end(path.clone(), text.to_string(), target, target.default_mmio(), &files, true)));
+    let front = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::jlib::with_all(|| driver::front_end(path.clone(), text.to_string(), target, target.default_mmio(), &files, true))));
     let index = crate::ide::take();
     let (src, module, diags) = match front {
         Ok(f) => (f.src, f.module, f.diags.list),
@@ -1945,7 +1945,14 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
         && let Some((b, _)) = &a.index.enums[*id].generic
     {
         let list = if *b == crate::types::Builtin::Option { OPTION_METHODS } else { RESULT_METHODS };
-        return list.iter().map(|m| item(m, kind::CI_METHOD, "method".into(), &builtin_doc(m))).collect();
+        let mut out: Vec<Json> = list.iter().map(|m| item(m, kind::CI_METHOD, "method".into(), &builtin_doc(m))).collect();
+        // Milestone J-b's, which take a function (after the traits' in
+        // the checker; here after main's).
+        let (names, docs) = if *b == crate::types::Builtin::Option { (&crate::check::combinators::OPTION_J, &crate::check::combinators::OPTION_J_DOC) } else { (&crate::check::combinators::RESULT_J, &crate::check::combinators::RESULT_J_DOC) };
+        for (m, d) in names.iter().zip(docs.iter()) {
+            out.push(item(m, kind::CI_METHOD, crate::doc_builtins::lsp(d).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(d)));
+        }
+        return out;
     }
     // A range's fields and methods (milestone Q2), or through a pointer.
     if let Some((k, it)) = crate::types::range_of(inner, &a.index.defs()) {
@@ -2034,6 +2041,15 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
     // Found after every trait's method (a program's own `into_iter` first).
     if owner && !out.iter().any(|j| j.get("label").str() == Some("into_iter")) {
         out.push(item("into_iter", kind::CI_METHOD, crate::doc_builtins::lsp("into_iter").map_or("v.into_iter()".into(), |(sig, _)| sig.to_string()), &builtin_doc("into_iter")));
+    }
+    // The sorts and `retain` (milestone J-b), likewise: on what lends a
+    // slice, `retain` on a `[dyn]T`.
+    if matches!(t, Type::Array(..) | Type::Slice(..) | Type::Dyn(_)) {
+        for m in crate::jlib::SLICE_METHODS {
+            if (m != "retain" || matches!(t, Type::Dyn(_))) && !out.iter().any(|j| j.get("label").str() == Some(m)) {
+                out.push(item(m, kind::CI_METHOD, crate::doc_builtins::lsp(m).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(m)));
+            }
+        }
     }
     out
 }

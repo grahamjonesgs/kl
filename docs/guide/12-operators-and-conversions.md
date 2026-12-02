@@ -546,9 +546,8 @@ fn main() {
 
 `for x in it` calls `next` until it gives `None`, with the value in `x` (or
 taken apart by a pattern, `for (i, f) in ...`). Everything else is the
-trait's provided methods, which `Fib` gets for writing `next` (Rust's, but
-for those that take a function: `map`, `filter` and `fold` take closures
-(chapter 7) and aren't in the library yet; write the `for` loop):
+trait's provided methods, which `Fib` gets for writing `next` (Rust's;
+those that take a function are in the next section):
 
 | Method | Gives |
 |---|---|
@@ -566,6 +565,123 @@ The adapters are lib/iter.kl's structs (`iter.Enumerate<Fib>`,
 `iter.Take<iter.Skip<Fib>>`), named with `use iter;` when a function
 returns one; their `next` calls the one inside, and at `-O2` a chain of them
 compiles to a plain loop.
+
+### Methods that take a function
+
+The rest of `Iterator`'s methods take a function, usually a closure
+(chapter 7), as Rust's do. The **adapters** keep it and call it as values
+are asked for; the **consumers** run the iterator and call it there:
+
+```kl
+struct Fib { a: i64, b: i64 }
+
+impl Iterator for Fib {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        let r = self.a;
+        self.a = self.b;
+        self.b += r;
+        Some(r)
+    }
+}
+
+fn fib() -> Fib { Fib { a: 0, b: 1 } }
+
+fn main() {
+    let evens: i64 = fib().take(12).filter(|x| *x % 2 == 0).map(|x| x / 2).sum();
+    let squares: i64 = (1..=5).map(|x| x * x).sum();
+    let firsts = fib().skip_while(|x| *x < 10).take_while(|x| *x < 100).count();
+    print(evens, " ", squares, " ", firsts, "\n");
+    var total = 0;
+    (1..=4).for_each(|x| total += x);
+    let product = (1..=5).fold(1, |p, x| p * x);
+    let big = fib().find(|x| *x > 50);
+    print(total, " ", product, " ", big, " ", (0..10).any(|x| x == 7), " ", (5..15).position(|x| x == 9), "\n");
+}
+```
+```text output
+22 55 5
+10 120 Some(55) true Some(4)
+```
+
+| Adapter | Gives |
+|---|---|
+| `map(f)` | `f(x)` of each value |
+| `filter(p)` | the values `p(&x)` says `true` of |
+| `filter_map(f)` | `y` for each `f(x)` that is `Some(y)` |
+| `take_while(p)`, `skip_while(p)` | the values while `p(&x)`, or from the first one it says `false` of |
+| `map_while(f)` | `y` while `f(x)` is `Some(y)` |
+| `inspect(f)` | the same values, calling `f(&x)` on each as it passes |
+| `flat_map(f)` | the values of each iterator `f(x)` gives, in turn |
+| `scan(st, f)` | `f(&state, x)`'s `Some(y)`s, until it gives `None`; `f` may change the state |
+
+| Consumer | Gives |
+|---|---|
+| `for_each(f)` | calls `f(x)` on each value |
+| `fold(init, f)` | `f(f(init, a), b)`...: the values folded into one |
+| `reduce(f)` | `fold` from the first value; `None` if there is none |
+| `any(f)`, `all(f)` | whether `f(x)` is `true` of some value, or of every one (stopping at the answer) |
+| `find(p)`, `find_map(f)` | the first value `p(&x)` says `true` of, or the first `Some` of `f(x)` |
+| `position(p)` | the first value's index (an `i64`) that `p(x)` says `true` of |
+| `max_by_key(f)`, `min_by_key(f)` | the value whose key `f(&x)` is largest (the last of equals) or smallest (the first) |
+| `max_by(f)`, `min_by(f)` | the same, by a comparison `f(&a, &b)` giving a `cmp.Ordering` |
+
+A function value works where a closure does (`map(double)`, `max_by(by_len)`).
+`any`, `all`, `find`, `find_map` and `position` take `var self`, as Rust's
+take `&mut self`: on a `var`, or through a writable view, they leave the
+rest of the iterator there (`it.any(|x| x == 3)` then `it.next()`); on a
+temporary, `(0..10).any(...)`, the rest is dropped.
+
+**A lazy adapter can't keep a closure that holds a view.** The adapters
+are structs that keep their function (`iter.Map<I, F, B>`), and a struct
+can't hold a view (chapter 6); a closure holds one as soon as it reads a
+`var`, a `str` or slice, an owner it only reads, `self`, or a `let` over 16
+bytes (chapter 7's capture rules). The consumers only call their function,
+so they take every closure; so do `Option`'s methods (chapter 9) and the
+sorts (chapter 5). Each refusal says which of these to write:
+
+| Refused | Why | Write instead |
+|---|---|---|
+| `xs.into_iter().map(\|x\| x * scale)`, `scale` a `var` | it views a `var` it reads | `let scale = scale;` first, or `move \|x\| x * scale` (both copy it; offered as fixes) |
+| `.map(\|x\| { total += x; x * 2 })`, a `var` written | it views `total` writably | a consumer, `.for_each(\|x\| { total += x; ... })` or `.fold(...)`, or a `for` loop; never `move`, which would count in a copy |
+| `idx.into_iter().map(\|i\| names[i])`, `names: []str` or a `[dyn]String` | it holds a view | a `for` loop or a consumer (`fold` into what is needed); if `names` is an owner not used afterwards, `move` moves it in |
+| `words.into_iter().filter(\|w\| w != target)`, `target: str` | it holds a view | `.fold(0, \|n, w\| if w != target { n + 1 } else { n })`, `.any`, `.find`, `.position`, or a `for` loop |
+| `(0..n).filter(\|i\| xs[*i] > 0).count()`, `xs` a slice | it holds a view | `(0..n).fold(0, \|c, i\| if xs[i] > 0 { c + 1 } else { c })` |
+| `.map(\|x\| x * self.k)` in a method | it views `self` | `let k = self.k;` first |
+| `.map(\|i\| table[i])`, `let table: [64]u8` | a `let` over 16 bytes is viewed | `move \|i\| table[i]` (copies it, explicitly), or a consumer |
+
+```kl
+fn count_long(words: []const str, min: i64) -> i64 {
+    // `.filter(|i| words[*i].len >= min)` would keep a view of `words`:
+    // a consumer only calls its closure.
+    (0..words.len).fold(0, |n, i| if words[i].len >= min { n + 1 } else { n })
+}
+
+fn main() {
+    let ws = ["pump", "door", "fan", "valve"];
+    var limit = 3;
+    limit += 1;
+    let limit = limit; // a copy, which the closure copies in turn
+    // `move` copies the array (64 bytes) into the closure.
+    let long = (0..ws.len).map(move |i| ws[i].len).filter(|n| *n >= limit).count();
+    print(count_long(ws[..], 4), " ", long, "\n");
+}
+```
+```text output
+3 3
+```
+
+Without `move`, the closure would view `ws`, an array over 16 bytes:
+
+```kl fail
+fn main() {
+    let ws = ["pump", "door", "fan", "valve"];
+    let long = (0..ws.len).map(|i| ws[i].len).count();
+}
+```
+```text error
+error: `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
+```
 
 **Ranges are iterators too**, with the same methods: `let t: i64 =
 (1..=10).sum();`, `(0..5).zip(fib(100))`. A `for` over a range, `rev()` and `step_by(k)` at
@@ -794,9 +910,15 @@ allocates.
 - **Handlers**: an operator or conversion of klc's traits is checked at each
   instance: an `every` handler adding `Fixed`s is fine though some other
   `impl ops.Add` of the program allocates.
-- **Iterators**: no adapter takes a function yet (closures are in the
-  language, chapter 7, but not yet in the library: no `map`, `filter`,
-  `fold`, `any`, `find`); no `rev()` but at the top of a `for` over
+- **Iterators**: a lazy adapter (`map`, `filter`, ...) can't keep a
+  closure that holds a view (above: a consumer, `Option`'s methods and
+  the sorts take any); `map`'s, `filter`'s and the other adapters' types
+  read with one argument more than Rust's (`iter.Map<I, F, B>`, `B` the
+  closure's result). No `try_fold`, `try_for_each` (no `Try` trait),
+  `partition`, `unzip` (no `collect`), `rposition`, `flatten`, `cmp_by`,
+  `eq_by`, `is_sorted_by`. A program's own trait's `map` on its iterator
+  is called where Rust would report the call ambiguous: `Iterator`'s
+  methods that take a function are found after every trait's. No `rev()` but at the top of a `for` over
   a range (no `DoubleEndedIterator`), no `collect`, `cycle`, `fuse`,
   `by_ref` (`for x in &it` is it) or `iter()` over borrowed elements; no
   `IntoIterator` (`for x in coll` takes an iterator, a range or a built-in

@@ -70,11 +70,18 @@ impl FnChecker<'_> {
     /// (milestone I, plan §28.3.9, ID13: a program's own trait keeps its
     /// calls).
     fn candidates(&self, st: &Type, m: &str, traits: &[TraitId]) -> Vec<(TraitId, usize)> {
-        for builtin in [false, true] {
+        // Milestone J's methods of the prelude's `Iterator` (`map`,
+        // `fold`, ...) are found after every other (plan §30.6.1, JD15):
+        // a program's own `map` keeps its meaning.
+        let j = |t: TraitId| self.g.traits.lang.iterator == Some(t) && crate::jlib::iter_method(m);
+        for (builtin, last) in [(false, false), (true, false), (true, true)] {
             let mut out = Vec::new();
             for &t in traits {
                 let Some(mi) = self.g.traits.defs[t.0].methods.iter().position(|x| x.name == m) else { continue };
                 if builtin && !self.g.traits.lang.is_lang(t) {
+                    continue;
+                }
+                if j(t) != last {
                     continue;
                 }
                 if self.has_trait(st, t, builtin) {
@@ -485,7 +492,10 @@ impl FnChecker<'_> {
             return check_rest(self);
         }
         let want = self.subst_known(&params[0], &gens, &known);
+        // (A temporary for J's `var self` methods: plan §30.6.2.)
+        self.j_temp = self.g.traits.lang.iterator == Some(t) && crate::jlib::VAR_SELF.contains(&tm.name.as_str());
         let (temp, recv) = self.trait_receiver(b, bspan, kind, &want, level, &shown);
+        self.j_temp = false;
         let what = format!("the method `{shown}`");
         self.trait_hint = self.trait_hint_for(t, &st);
         self.method_own = Some(k);

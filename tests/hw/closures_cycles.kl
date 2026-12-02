@@ -1,0 +1,50 @@
+// The cost of closures on bare metal (milestone J, plan §30.7): a chain of
+// adapters with closures, `(0..n).map(..).filter(..).map(..).sum()`, and
+// a consumer, timed with `cpu.cycle()` against the same loop written by
+// hand (within 32 times its cycles: a checked build at -O0 included).
+// Each reads its numbers from a `shared` array (volatile reads), so
+// LLVM keeps every loop between its two clock reads. The output is
+// booleans only, so it is fixed; the counts at -O0 and -O2 are in plan
+// §30.19 (from a copy that prints them).
+use cpu;
+
+shared var DATA: [16]i64 = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3];
+
+fn chain(n: i64, k: i64) -> i64 { (0..n).map(|i| DATA[i % 16]).filter(|x| *x % 3 != 0).map(|x| x * k).sum() }
+
+fn by_hand(n: i64, k: i64) -> i64 {
+    var s = 0;
+    for i in 0..n {
+        let x = DATA[i % 16];
+        if x % 3 != 0 {
+            s += x * k;
+        }
+    }
+    s
+}
+
+fn folded(n: i64, k: i64) -> i64 {
+    (0..n).fold(0, |s, i| {
+        let x = DATA[i % 16];
+        if x % 3 != 0 { s + x * k } else { s }
+    })
+}
+
+fn main() {
+    let t0 = cpu.cycle();
+    let a = chain(2000, 3);
+    let t1 = cpu.cycle();
+    let b = by_hand(2000, 3);
+    let t2 = cpu.cycle();
+    let c = folded(2000, 3);
+    let t3 = cpu.cycle();
+    let (chain_cycles, loop_cycles, fold_cycles) = (t1 - t0, t2 - t1, t3 - t2);
+    print("same sums: ", a == b && b == c, "\n");
+    print("the chain within 32 times the loop: ", chain_cycles < 32 * loop_cycles, "\n");
+    print("the fold within 32 times the loop: ", fold_cycles < 32 * loop_cycles, "\n");
+}
+
+// targets: baremetal
+// out: same sums: true
+// out: the chain within 32 times the loop: true
+// out: the fold within 32 times the loop: true

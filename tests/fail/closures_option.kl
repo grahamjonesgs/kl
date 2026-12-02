@@ -1,0 +1,41 @@
+// `Option`'s and `Result`'s combinators (milestone J, plan §30.6.3):
+// what they refuse, each with its message and help. rustc refuses each
+// too (E0308, E0631, E0593, E0507), but `Some(1).map(..)` into an
+// `Option<u8>`, which Rust infers through an integer variable Kl doesn't
+// have (Known limitations).
+
+fn main() {
+    let v: Option<u8> = Some(1).map(|x| x + 1);
+    let w = Some(1).map(3);
+    let o: Option<i64> = None;
+    let z = o.map(|a: u8| a);
+    let q = o.and_then(|x| x + 1);
+    let n = o.unwrap_or_else(|| "s");
+    let k = o.map_or(1);
+    let s: Option<String> = None;
+    let ps = &s;
+    let t = ps.map(|x| x.len);
+    let r: Result<i64, str> = Ok(1);
+    let u = r.and_then(|x| -> Result<i64, i64> { Ok(x) });
+    let e = r.map_or_else(|| 0, |x| x);
+    let f = o.filter(|x| x + 1);
+    let g = o.xor(None);
+}
+
+// error: closures_option.kl:8:25: error: mismatched types: expected Option<u8>, found Option<i64>
+// error: = note: the receiver is checked first, and its literal is an `i64`; the function's result follows it
+// error: = help: give the receiver its type first: `let o: Option<u8> = ...;`, then `o.map(...)`
+// error: closures_option.kl:9:25: error: `map` takes a function here, and this is an `i64`
+// error: = help: give a closure: `|x| ...`
+// error: closures_option.kl:11:23: error: `|a: u8|` here, but `Option<i64>.map` gives an `i64`
+// error: closures_option.kl:12:24: error: `Option<i64>.and_then`'s function must return an `Option`, and this one returns i64
+// error: = help: `map` takes a function that returns the new value itself
+// error: closures_option.kl:13:33: error: mismatched types: expected i64, found str
+// error: closures_option.kl:14:13: error: `map_or` takes two arguments, the default value and a function, but 1 was given
+// error: closures_option.kl:17:16: error: `map` takes Option<String>, which owns memory and is reached through a view
+// error: = help: take it out first, `take(&...).map(...)`, which leaves `None` behind; or `match` it to look at the value
+// error: closures_option.kl:19:24: error: `Result<i64, str>.and_then`'s function must return a `Result` whose error is str, and this one returns Result<i64, i64>
+// error: closures_option.kl:20:27: error: this closure takes 0 parameters, but `Result<i64, str>.map_or_else` gives its closure 1: `|x|`
+// error: closures_option.kl:21:26: error: mismatched types for `+`: *const i64 and i64
+// error: closures_option.kl:22:15: error: `Option<i64>` has no method `xor`
+// error: = note: its methods are: is_some, is_none, unwrap, expect, unwrap_or, map, map_or, map_or_else, and_then, or_else, unwrap_or_else, ok_or, ok_or_else, filter, is_some_and, is_none_or

@@ -795,3 +795,18 @@ fn closures_parameters_and_traits() {
     let v = plain(section(page(&site, "main.html"), "trait.Visit"));
     assert!(v.contains("F: only called; it may be a closure that holds views"), "{v}");
 }
+
+/// Milestone J-b's library in klc doc (plan §30.9): `Iterator`'s methods
+/// that take a function on the prelude's page (whatever the program
+/// names: klc doc loads the whole library), lib/iter.kl's adapters on
+/// its page, and the built-ins page's `Option`, `Result`, sorting and
+/// `fetch_update` entries.
+#[test]
+fn closures_library_pages() {
+    let site = site_of(&[("main.kl", "fn main() {}\n")], false);
+    let b = page(&site, "builtins.html");
+    for id in ["method.Option.map", "method.Option.and_then", "method.Option.ok_or", "method.Result.map_err", "method.Result.ok", "fn.sort", "fn.sort_by", "fn.sort_by_key", "fn.retain", "method.atomic.fetch_update"] {
+        assert!(b.contains(&format!("id=\"{id}\"")), "{id}");
+    }
+    assert!(plain(section(b, "fn.sort")).contains("Stable"));
+}

@@ -207,3 +207,185 @@ fn product_of<S: ops.Mul<Output = S> + Copy, I: Iterator<Item = S>>(it: I, one: 
     }
     p
 }
+
+//# closures
+// Milestone J's adapters (plan §30.6.2): each keeps its function, so it
+// takes a closure that holds no view. A struct parameter that no field
+// holds (`B` in `Map`) is the function's result, tied by the `impl`'s
+// `where`, as `Peekable`'s `T` is. klc loads this region only for a
+// program whose files name one of J's library names (plan §30.7).
+
+/// `iter`'s items, each given to `f`: `it.map(f)`.
+pub struct Map<I, F, B> { iter: I, f: F }
+
+impl<I, F, B> Iterator for Map<I, F, B>
+where
+    I: Iterator,
+    F: FnMut(I.Item) -> B,
+{
+    type Item = B;
+    fn next(var self) -> Option<B> {
+        let x = self.iter.next()?;
+        Some(self.f(x))
+    }
+}
+
+/// `iter`'s items for which `pred` says `true`: `it.filter(pred)`.
+pub struct Filter<I, P> { iter: I, pred: P }
+
+impl<I, P> Iterator for Filter<I, P>
+where
+    I: Iterator,
+    P: FnMut(*const I.Item) -> bool,
+{
+    type Item = I.Item;
+    fn next(var self) -> Option<I.Item> {
+        while let Some(x) = self.iter.next() {
+            if self.pred(&x) {
+                return Some(x);
+            }
+        }
+        None
+    }
+}
+
+/// What `f` gives `iter`'s items, where it gives `Some`:
+/// `it.filter_map(f)`.
+pub struct FilterMap<I, F, B> { iter: I, f: F }
+
+impl<I, F, B> Iterator for FilterMap<I, F, B>
+where
+    I: Iterator,
+    F: FnMut(I.Item) -> Option<B>,
+{
+    type Item = B;
+    fn next(var self) -> Option<B> {
+        while let Some(x) = self.iter.next() {
+            if let Some(y) = self.f(x) {
+                return Some(y);
+            }
+        }
+        None
+    }
+}
+
+/// `iter`'s items while `pred` says `true`: `it.take_while(pred)`.
+pub struct TakeWhile<I, P> { iter: I, pred: P, done: bool }
+
+impl<I, P> Iterator for TakeWhile<I, P>
+where
+    I: Iterator,
+    P: FnMut(*const I.Item) -> bool,
+{
+    type Item = I.Item;
+    fn next(var self) -> Option<I.Item> {
+        if self.done {
+            return None;
+        }
+        let x = self.iter.next()?;
+        if self.pred(&x) {
+            return Some(x);
+        }
+        self.done = true;
+        None
+    }
+}
+
+/// `iter`'s items from the first for which `pred` says `false`:
+/// `it.skip_while(pred)`.
+pub struct SkipWhile<I, P> { iter: I, pred: P, skipping: bool }
+
+impl<I, P> Iterator for SkipWhile<I, P>
+where
+    I: Iterator,
+    P: FnMut(*const I.Item) -> bool,
+{
+    type Item = I.Item;
+    fn next(var self) -> Option<I.Item> {
+        if self.skipping {
+            self.skipping = false;
+            while let Some(x) = self.iter.next() {
+                if !self.pred(&x) {
+                    return Some(x);
+                }
+            }
+            return None;
+        }
+        self.iter.next()
+    }
+}
+
+/// What `f` gives `iter`'s items, until it gives `None`:
+/// `it.map_while(f)`.
+pub struct MapWhile<I, F, B> { iter: I, f: F }
+
+impl<I, F, B> Iterator for MapWhile<I, F, B>
+where
+    I: Iterator,
+    F: FnMut(I.Item) -> Option<B>,
+{
+    type Item = B;
+    fn next(var self) -> Option<B> {
+        let x = self.iter.next()?;
+        self.f(x)
+    }
+}
+
+/// `iter`'s items, each shown to `f` as it passes: `it.inspect(f)`.
+pub struct Inspect<I, F> { iter: I, f: F }
+
+impl<I, F> Iterator for Inspect<I, F>
+where
+    I: Iterator,
+    F: FnMut(*const I.Item),
+{
+    type Item = I.Item;
+    fn next(var self) -> Option<I.Item> {
+        let x = self.iter.next()?;
+        self.f(&x);
+        Some(x)
+    }
+}
+
+/// The items of the iterators `f` makes of `iter`'s items, one after
+/// another: `it.flat_map(f)`. `cur` is the one being given.
+pub struct FlatMap<I, F, U> { iter: I, f: F, cur: Option<U> }
+
+impl<I, F, U> Iterator for FlatMap<I, F, U>
+where
+    I: Iterator,
+    U: Iterator,
+    F: FnMut(I.Item) -> U,
+{
+    type Item = U.Item;
+    fn next(var self) -> Option<U.Item> {
+        loop {
+            if let Some(c) = take(&self.cur) {
+                var c = c;
+                if let Some(y) = c.next() {
+                    self.cur = Some(c);
+                    return Some(y);
+                }
+            }
+            let x = self.iter.next()?;
+            self.cur = Some(self.f(x));
+        }
+    }
+}
+
+/// What `f` gives `iter`'s items with a view of `state`, until it gives
+/// `None`: `it.scan(state, f)`.
+pub struct Scan<I, St, F, B> { iter: I, state: St, f: F }
+
+impl<I, St, F, B> Iterator for Scan<I, St, F, B>
+where
+    I: Iterator,
+    F: FnMut(*St, I.Item) -> Option<B>,
+{
+    type Item = B;
+    fn next(var self) -> Option<B> {
+        let x = self.iter.next()?;
+        self.f(&self.state, x)
+    }
+}
+//# end

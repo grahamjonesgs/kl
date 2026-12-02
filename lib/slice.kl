@@ -1,0 +1,228 @@
+//! The sorts and `retain` of Kl's sequences (milestone J, plan §30.6.4):
+//! klc's private helpers, loaded only for a program that names them.
+//!
+//! `xs.sort()`, `xs.sort_by(f)` and `xs.sort_by_key(f)` (and the
+//! `sort_unstable` names, the same sort) on a writable slice or what lends
+//! one (a `var` array, a `[dyn]T`, a `box []T`) call `sort`, `sort_by` and
+//! `sort_by_key` here; `v.retain(f)` on a `[dyn]T` calls `retain`. The sort
+//! is Go's `sort.Stable`: an insertion sort of blocks of 20, then merges by
+//! rotation (SymMerge); stable, in place, no heap, and elements move only
+//! by `swap`, so it works in interrupt handlers, on bare metal, on owners
+//! and on `str` elements. O(n log n) comparisons, O(n log² n) swaps.
+//!
+//! Written so that every function's closure parameter is only called
+//! (call-only, plan §30.5.5): the entries take it by value, the rest by
+//! view (`f: *F`), so a closure that holds views may be given. `T` is only
+//! the sequences' element, seen through `*const T` views, and elements are
+//! only swapped (and `retain`'s removed ones taken and dropped), so `T`
+//! may be `str` (plan §30.6.4, JD36; a unit test walks this file).
+use cmp;
+
+/// `xs.sort()`: by `Ord`.
+fn sort<T: Ord>(xs: []T) {
+    sort_by(xs, |a: *const T, b: *const T| a.cmp(b));
+}
+
+/// `xs.sort_by_key(f)`: by the keys `f` gives, computed at each
+/// comparison (as Rust's).
+fn sort_by_key<T, K: Ord, F: FnMut(*const T) -> K>(xs: []T, f: F) {
+    var f = f;
+    sort_by(xs, |a: *const T, b: *const T| {
+        let x = f(a);
+        let y = f(b);
+        x.cmp(&y)
+    });
+}
+
+/// `xs.sort_by(f)`.
+fn sort_by<T, F: FnMut(*const T, *const T) -> cmp.Ordering>(xs: []T, f: F) {
+    var f = f;
+    stable(xs, &f);
+}
+
+/// Is `xs[i]` less than `xs[j]` by `f`?
+fn less<T, F: FnMut(*const T, *const T) -> cmp.Ordering>(xs: []T, i: i64, j: i64, f: *F) -> bool {
+    let a: *const T = &xs[i];
+    let b: *const T = &xs[j];
+    match f(a, b) {
+        cmp.Ordering.Less => true,
+        _ => false,
+    }
+}
+
+fn stable<T, F: FnMut(*const T, *const T) -> cmp.Ordering>(xs: []T, f: *F) {
+    let n = xs.len;
+    var block = 20;
+    var a = 0;
+    var b = block;
+    while b <= n {
+        insertion(xs, a, b, f);
+        a = b;
+        b += block;
+    }
+    insertion(xs, a, n, f);
+    while block < n {
+        a = 0;
+        b = 2 * block;
+        while b <= n {
+            sym_merge(xs, a, a + block, b, f);
+            a = b;
+            b += 2 * block;
+        }
+        let m = a + block;
+        if m < n {
+            sym_merge(xs, a, m, n, f);
+        }
+        block *= 2;
+    }
+}
+
+/// Sorts `xs[a..b]` by insertion.
+fn insertion<T, F: FnMut(*const T, *const T) -> cmp.Ordering>(xs: []T, a: i64, b: i64, f: *F) {
+    var i = a + 1;
+    while i < b {
+        var j = i;
+        while j > a && less(xs, j, j - 1, f) {
+            swap_at(xs, j, j - 1);
+            j -= 1;
+        }
+        i += 1;
+    }
+}
+
+/// Merges the sorted `xs[a..m]` and `xs[m..b]` (Kim and Kutzner's
+/// SymMerge, as Go's).
+fn sym_merge<T, F: FnMut(*const T, *const T) -> cmp.Ordering>(xs: []T, a: i64, m: i64, b: i64, f: *F) {
+    if m - a == 1 {
+        var i = m;
+        var j = b;
+        while i < j {
+            let h = (i + j) / 2;
+            if less(xs, h, a, f) {
+                i = h + 1;
+            } else {
+                j = h;
+            }
+        }
+        var k = a;
+        while k < i - 1 {
+            swap_at(xs, k, k + 1);
+            k += 1;
+        }
+        return;
+    }
+    if b - m == 1 {
+        var i = a;
+        var j = m;
+        while i < j {
+            let h = (i + j) / 2;
+            if !less(xs, m, h, f) {
+                i = h + 1;
+            } else {
+                j = h;
+            }
+        }
+        var k = m;
+        while k > i {
+            swap_at(xs, k, k - 1);
+            k -= 1;
+        }
+        return;
+    }
+    let mid = (a + b) / 2;
+    let n = mid + m;
+    var start = a;
+    var r = m;
+    if m > mid {
+        start = n - b;
+        r = mid;
+    }
+    let p = n - 1;
+    while start < r {
+        let c = (start + r) / 2;
+        if !less(xs, p - c, c, f) {
+            start = c + 1;
+        } else {
+            r = c;
+        }
+    }
+    let end = n - start;
+    if start < m && m < end {
+        rotate(xs, start, m, end);
+    }
+    if a < start && start < mid {
+        sym_merge(xs, a, start, mid, f);
+    }
+    if mid < end && end < b {
+        sym_merge(xs, mid, end, b, f);
+    }
+}
+
+/// Swaps the blocks `xs[a..m]` and `xs[m..b]` (of any lengths).
+fn rotate<T>(xs: []T, a: i64, m: i64, b: i64) {
+    var i = m - a;
+    var j = b - m;
+    while i != j {
+        if i > j {
+            swap_range(xs, m - i, m, j);
+            i -= j;
+        } else {
+            swap_range(xs, m - i, m + j - i, i);
+            j -= i;
+        }
+    }
+    swap_range(xs, m - i, m, i);
+}
+
+/// Swaps `xs[a..a + n]` and `xs[b..b + n]`.
+fn swap_range<T>(xs: []T, a: i64, b: i64, n: i64) {
+    var i = 0;
+    while i < n {
+        swap_at(xs, a + i, b + i);
+        i += 1;
+    }
+}
+
+/// `v.retain(f)`: keeps the elements `f` says `true` of, in their order;
+/// each other one is dropped as soon as `f` says `false` of it (as Rust's
+/// `Vec::retain`), leaving an empty slot that the kept ones are swapped
+/// past.
+fn retain<T, F: FnMut(*const T) -> bool>(v: *[dyn]T, f: F) {
+    var f = f;
+    let n = v.len;
+    var w = 0;
+    var r = 0;
+    while r < n {
+        let x: *const T = &v[r];
+        if f(x) {
+            if w != r {
+                swap_at(v[..], w, r);
+            }
+            w += 1;
+        } else {
+            drop(take(&v[r]));
+        }
+        r += 1;
+    }
+    set_len(v, w);
+}
+
+/// Swaps `xs[i]` and `xs[j]` (two writable views of one slice's
+/// elements, which D can't tell apart, so made through a raw slice).
+fn swap_at<T>(xs: []T, i: i64, j: i64) {
+    unsafe {
+        let p = xs as []raw T;
+        swap(&p[i], &p[j]);
+    }
+}
+
+/// Sets `v`'s length to `n` (at most its length), its elements from `n` on
+/// already taken. (A `[dyn]T` is its data pointer, length and capacity,
+/// 8 bytes each on every target klc has.)
+fn set_len<T>(v: *[dyn]T, n: i64) {
+    unsafe {
+        let h = v as *raw [dyn]T as *raw i64;
+        let words = h[0..3];
+        words[1] = n;
+    }
+}

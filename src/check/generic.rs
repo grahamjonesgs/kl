@@ -638,6 +638,11 @@ impl FnChecker<'_> {
             if crate::check::ops::storable_arg(t, &self.g.defs()).is_err() && self.pending_arg(*p, t, span) {
                 continue;
             }
+            // `str` elements sorted (milestone J-b, JD36: lib/slice.kl's
+            // functions only, check/sorts.rs).
+            if *t == Type::Str && self.slice_str == Some(*p) {
+                continue;
+            }
             ok &= self.g.type_arg_ok(t, span, self.diags);
         }
         if !ok || targs.iter().any(Type::contains_error) {

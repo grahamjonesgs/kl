@@ -135,7 +135,7 @@ pub fn shown(key: &str) -> String {
 /// `iter.Peekable.peek` for `$iter.Peekable::peek` (the core review's NIT
 /// 3). (Not for symbols and debug names, which keep `shown`'s.)
 pub fn shown_msg(key: &str) -> String {
-    shown(key).replace("$iter.", "iter.").replace("$ops.", "ops.").replace("$num.", "num.")
+    shown(key).replace("$iter.", "iter.").replace("$ops.", "ops.").replace("$num.", "num.").replace("$slice.", "slice.")
 }
 
 impl FnSig {
@@ -908,7 +908,18 @@ impl Globals {
             diags.error(span, format!("`{}` can't hold {}", b.name(), self.show(t)));
             return Type::Error;
         }
-        Type::Tagged(self.enums.intern(b, args, &self.structs, &self.params))
+        // (Made for milestone J's library regions: `Enums::j_ctx`.)
+        let j = self.in_j_region(span) && !self.enums.j_ctx.replace(true);
+        let id = self.enums.intern(b, args, &self.structs, &self.params);
+        if j {
+            self.enums.j_ctx.set(false);
+        }
+        Type::Tagged(id)
+    }
+
+    /// Is `span` in one of milestone J's library regions (plan §30.7)?
+    pub fn in_j_region(&self, span: Span) -> bool {
+        self.mods.j_regions.iter().any(|&(lo, hi)| lo <= span.lo && span.lo < hi)
     }
 
     /// The tuple type of `elems` (milestone Q), made once per list of
