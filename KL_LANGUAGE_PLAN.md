@@ -21300,4 +21300,20 @@ program; no soundness defect. Every finding fixed, in this order:
   unloaded figures (4–5 ms, 1.2–1.5% of hello's build); chapters 12 and 21
   name the four adapters whose types carry the closure's result.
 
-**The checks after the fixes**: @@JBF_CHECKS@@
+- **Jb-f15**: Jb-f12's definition of a sort gave `sort` and
+  `sort_unstable` one declaration span, which the language server's
+  uniqueness of declarations (rename's `same_def`) forbids (its unit test
+  failed in the first run after the fixes); the definition request now
+  reaches lib/slice.kl's function directly.
+
+**The checks after the fixes** (at 3879b18, a fresh build): cargo test
+release 7391 passed, 0 failed, and 174 unit tests; debug the same, 7391
+and 174; editors/vscode-test 53 passed. tests/ir.sums: J-b's
+closures_iter and closures_many changed (Jb-f2's adapters), the fixes'
+three new programs added, no line of main's changed. The governing-rule
+comparison (cmp.py, OLD main's klc, NEW Jb-f14's): 1181 programs, 7191
+builds, 7179 identical, 0 newly refused, 0 IR differences, 677 run with 0
+output differences, diagnostics different for the same 4 of main's
+tests/fail programs (failcmp: 364 programs, those 4), in invariant 1's
+kinds. The corpus: as before (1162 programs; 712, 240, 205, 5; no output
+difference).

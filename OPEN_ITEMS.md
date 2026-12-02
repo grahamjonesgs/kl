@@ -782,7 +782,14 @@ Graham may reorder):
   (677 run), diagnostics different only for 4 of main's tests/fail
   programs, in invariant 1's kinds; tests/ir.sums only added to (25
   lines). The corpus (1162 programs against rustc): no output difference,
-  every other difference of a listed kind. J's library costs 4–5 ms of
+  every other difference of a listed kind. **J-b's reviews** (core: 0
+  BLOCKER, 0 MAJOR, 3 MINOR, 6 NIT; tools: 0, 0, 3, 5; plan §30.20):
+  every finding fixed in Jb-f1–Jb-f15 (main's missing-bound message for a
+  program's own `map` restored; `skip_while` and `flat_map` after a `None`
+  as Rust's; combinators on `Option<()>`/`Result<(), E>`; `map_or`'s
+  literal default; the guide's `str`-returning closure advice; signature
+  help; messages, navigation, docs); release and debug 7391 passed, the
+  governing-rule comparison and the corpus as before. J's library costs 4–5 ms of
   front end on the PC when a program names it (1.2–1.5% of hello's build,
   the tools review's quiet figures),
   nothing otherwise; board-native reports the board's. The checks' counts
