@@ -49,3 +49,17 @@ fn lit() {
 
 // error: closures_option.kl:47:25: error: mismatched types: expected Option<u8>, found Option<i64>
 // no-error: its literal is an `u8`
+
+// Functions that never return (the J-b core review's NIT 5): one error for
+// `map` (rustc accepts it: its `!` coerces), and the help to write the
+// result of a closure that only panics (rustc E0282 without a type).
+fn never() {
+    let o: Option<i64> = Some(1);
+    let r: Result<i64, i64> = Ok(1);
+    let d = o.and_then(|x| panic("x"));
+    let b = r.map(|x| -> ! { loop {} });
+}
+
+// error: = help: if it never returns (`panic(...)`), write its result type: `|x| -> Option<...> { ... }`
+// error: error: `map`'s function never returns, and `Result` can't hold `!`
+// no-error: can't hold !

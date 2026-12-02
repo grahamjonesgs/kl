@@ -272,6 +272,11 @@ impl FnChecker<'_> {
                 if r.ty.contains_error() {
                     return err_expr(span);
                 }
+                // (Reported once, the J-b core review's NIT 5.)
+                if r.ty == Type::Never {
+                    self.diags.push(Diag::error(args[0].span, format!("`map`'s function never returns, and `{}` can't hold `!`", b.name())).help("call it directly: its value never comes"));
+                    return err_expr(span);
+                }
                 let uty = r.ty.clone();
                 let args_t = match &e {
                     None => vec![uty.clone()],
@@ -297,7 +302,15 @@ impl FnChecker<'_> {
                         None => "an `Option`".to_string(),
                         Some(et) => format!("a `Result` whose error is {}", self.show(et)),
                     };
-                    self.diags.push(Diag::error(args[0].span, format!("`{tname}.and_then`'s function must return {want}, and this one returns {}", self.show(&r.ty))).help("`map` takes a function that returns the new value itself"));
+                    let mut d = Diag::error(args[0].span, format!("`{tname}.and_then`'s function must return {want}, and this one returns {}", self.show(&r.ty)));
+                    // (A closure that only panics: its result is `()`
+                    // unless written, the J-b core review's NIT 5.)
+                    d = if r.ty == Type::Unit && matches!(&args[0].kind, A::Closure(c) if c.ret.is_none()) {
+                        d.help(format!("if it never returns (`panic(...)`), write its result type: `|x| -> {} {{ ... }}`", exp.as_ref().map_or_else(|| if e.is_none() { "Option<...>".to_string() } else { "Result<...>".to_string() }, |x| self.show(x).to_string())))
+                    } else {
+                        d.help("`map` takes a function that returns the new value itself")
+                    };
+                    self.diags.push(d);
                     return err_expr(span);
                 };
                 let rty = Type::Tagged(rid);
