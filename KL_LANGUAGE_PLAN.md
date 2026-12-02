@@ -21678,7 +21678,7 @@ the guide (1139 programs, 6909 builds): 0 newly refused, 0 IR or
 diagnostics differences, 635 runs with the same output. The corpus (1356
 programs): as after TH-f9, 171 newly refused, each refused by rustc, 0
 newly refused that rustc accepts (of its shapes), the 981 accepted clean.
-Every probe set (mine, the review's, the three verifications'; 434
+Every probe set (mine, the review's, the three verifications'; 459
 programs): no accepted program aliases (each runs clean; with a twin
 rustc accepts, prints its output), every one TH-f9 accepted still
 accepted, e02–f10 and the verification's other MAJOR 1 forms accepted;
