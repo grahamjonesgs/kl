@@ -1,0 +1,95 @@
+// A closure called in the receiver mode it was made with (fix CC, plan
+// §33): a `move` closure made in a generic body, with state of its own and
+// a capture of the body's `F`, holds a view closure at the instance whose
+// `F` is one; it is still called through a view of itself (`FnMut`:
+// writable), never on a copy, so its state is kept between calls. Each
+// function runs at a view closure for `F` and at a value closure; the
+// output is rustc's for the Rust twins (`&mut G` for `*G`).
+
+fn apply3<G: FnMut() -> i64>(g: G) -> i64 {
+    var g = g;
+    g();
+    g();
+    g()
+}
+
+/// Through an `FnMut` bound (the supervisor's b2_state_lost).
+fn count_calls<F: Fn() -> i64>(f: F) -> i64 {
+    var k = 0;
+    let g = move || {
+        k += 1;
+        f() * 100 + k
+    };
+    apply3(g)
+}
+
+/// Called in its own template.
+fn count_direct<F: Fn() -> i64>(f: F) -> i64 {
+    var k = 0;
+    var g = move || {
+        k += 1;
+        f() * 100 + k
+    };
+    g();
+    g();
+    g()
+}
+
+/// A closure holding a closure holding `F`, each with state of its own.
+fn nest<F: Fn() -> i64>(f: F) -> i64 {
+    var k = 0;
+    var j = 0;
+    var g = move || {
+        k += 1;
+        f() * 100 + k
+    };
+    let h = move || {
+        j += 10;
+        g() + j
+    };
+    apply3(h)
+}
+
+fn call_via<G: FnMut() -> i64>(g: *G) -> i64 {
+    g()
+}
+
+/// Through a writable view `*G`.
+fn count_via<F: Fn() -> i64>(f: F) -> i64 {
+    var k = 0;
+    var g = move || {
+        k += 1;
+        f() * 100 + k
+    };
+    call_via(&g);
+    call_via(&g);
+    call_via(&g)
+}
+
+/// Two copies of a `Copy` closure: each keeps its own state.
+fn dupc<G: FnMut() -> i64 + Copy>(g: G) -> i64 {
+    var a = g;
+    var b = g;
+    a();
+    a();
+    b() * 1000 + a()
+}
+
+fn count_dupc<F: Fn() -> i64 + Copy>(f: F) -> i64 {
+    var k = 0;
+    let g = move || {
+        k += 1;
+        f() * 100 + k
+    };
+    dupc(g)
+}
+
+fn main() {
+    var n = 3;
+    print(count_calls(|| n), " ", count_direct(|| n), " ", nest(|| n), " ", count_via(|| n), " ", count_dupc(|| n), "\n");
+    n = 4;
+    print(count_calls(move || n), " ", count_direct(move || n), " ", nest(move || n), " ", count_via(move || n), " ", count_dupc(move || n), "\n");
+}
+
+// out: 303 303 333 303 301303
+// out: 403 403 433 403 401403
