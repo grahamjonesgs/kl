@@ -794,6 +794,14 @@ Graham may reorder):
   the tools review's quiet figures),
   nothing otherwise; board-native reports the board's. The checks' counts
   in plan §30.19.
+  **J-b merged 2026-12-02** (a083858), after merging main with CC and OP
+  (356985e): cargo test release and debug 174 + 7448, 0 failed; against
+  main's klc with CC and OP, 1188 programs, 0 newly refused, 0 IR
+  differences, the same 4 tests/fail diagnostics of invariant 1's kinds;
+  the corpus unchanged. Board (kits from 356985e): Linux 876/876 normal
+  and checked, native 101/101, bare metal 11/12 x2 (reaction,
+  interactive), board-check --boot 19 PASS. On the board J's library costs
+  1.6 s, +3.1% of hello_j's build when loaded (the PC: 1.2–1.5%).
 - **Fix CC** (§2, "A closure called on a copy at a generic instance";
   plan §33; branch `closurecall`; approved by Graham 2026-12-02, "its own
   small fix now"): a closure is called in the receiver mode it was made
