@@ -855,6 +855,12 @@ types and takes struct types' sets; a template-made closure meeting the
 template's parameter is judged by `owns` (main's literal rule);
 projections own unless `Copy`; defaulted trait arguments filled; the
 backstop covers closures.
+**Va0f**: the fifth verification's answers (plan §32.25: 0 BLOCKER, 1
+MAJOR, 1 MINOR, 2 NIT). In a template, VA28 judges every type argument
+by U's `owns`, the template-made closure-held type included
+(`wrap(Pair { a: c, b: b })` refused); J's by-value closures excluded as
+containers, before the template rule (jfree, tmplj must still compile);
+sets name parameters outside projections.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge

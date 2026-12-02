@@ -21028,7 +21028,8 @@ independent review and revised after it (Va0b: §32.21 answers each of the
 review's findings, and the body marks what the answers changed, *Revised
 in Va0b*), then after the verification of Va0b (Va0c: §32.22, *Revised in
 Va0c*), the third verification (Va0d: §32.23, *Revised in Va0d*) and the
-fourth (Va0e: §32.24, *Revised in Va0e*); nothing here is built. The build starts after J-b
+fourth (Va0e: §32.24, *Revised in Va0e*) and the fifth (Va0f: §32.25,
+*Revised in Va0f*); nothing here is built. The build starts after J-b
 merges. It answers the brief's questions where marked, and every open
 choice is in §32.20 as "decided by Claude, for Graham to review" (VA1,
 VA2, ...). It builds on J (§30: view closures, call-only and result-only
@@ -21459,20 +21460,35 @@ and D19. **The rule now judges the instance's type arguments**:
   argument and an owning one (`types::owns` on the concrete type), the
   two possibly one type (an owning view instance: p32's case, VA9).
   *Revised in Va0e*:
-  - **Call-only members are exempt.** A member whose parameter is
-    call-only by J's verdict is not counted (the fourth verification's
-    MAJOR 1). That is J's kind, a by-value closure holding call-only
-    parameters (jkind2, which main accepts). J keeps such parameters out
-    of tuples, `Option`s and `Result`s; if one reached a container, J's
-    verdict would make it not call-only and this rule would judge it.
+  - **J's kind is not a set** (*revised in Va0f*, the fifth
+    verification's MINOR 1; Va0e exempted every member whose parameter is
+    call-only, which was wider). A by-value closure whose type holds a
+    call-only parameter **by value** (J's `M::Val` closure) is not a
+    carrying container (jkind2, jkind3, which main accepts). J confines
+    it: a call-only `F` by value goes only into locals, calls,
+    call-only arguments and captures, never into a tuple, `Option`,
+    `Result` or struct literal. By view, inside a closure, `F` is J's
+    "Free" and may be anywhere (jfree, which main accepts). Such a
+    closure is view-like in the template and judged there, below, and
+    every other container keeps its call-only members. This exclusion is
+    applied **before** the template rule below (the fifth verification's
+    NIT 1), so a template giving its own closure and its own parameter to
+    J's kind is accepted (tmplj, which main accepts).
   - **Template-made closure types** (MINOR 1). In a template, a set that
     gets a closure-held type the template made (view-like in the
-    template) judges its other type arguments by U's `owns`, where a
-    parameter without `Copy` owns. This is main's own mixed check on
-    `(c, b)` (tmplclo_lit), so `h(c, b)` with `h`'s set `{A, B}` is
-    refused in `g<B>`'s template (tmplclo).
+    template) judges **every** type argument by U's `owns`, **that type
+    included**, where a parameter without `Copy` owns (*revised in Va0f*,
+    the fifth verification's MAJOR 1: Va0e judged only the others, so
+    `wrap(Pair { a: c, b: b })` in `g<B>` passed, a `Pair<Cr, B>` that
+    owns and holds a view, and at `g::<String>` an `Option` held it:
+    tmplpair, and jfree_pair through a closure viewing a call-only `F`).
+    This is main's own mixed check on `(c, b)` (tmplclo_lit) and on
+    `Some(p)`, so `h(c, b)` with `h`'s set `{A, B}` and `wrap(p)` are
+    refused in the template.
   - **Type-based sets.** A container's set is the parameters its *type*
-    mentions: `Err(self.b)` typed `Result<F, B>` counts `F`.
+    mentions outside projections (*Va0f*, NIT 2: `I.Item` doesn't put `I`
+    in it; a non-`Copy` projection owns, VA24): `Err(self.b)` typed
+    `Result<F, B>` counts `F`.
 - **Whose sets.** An item's sets are its own containers, its callees'
   sets mapped through the type arguments it gives them, and a struct's
   or enum's sets: its fields' containers and those of every `impl` for
@@ -21501,7 +21517,10 @@ way a type argument reaches a parameter is a call or a type formation:
 - inside a nested instance's own containers.
 
 - a closure-held type made in a template, meeting the template's own
-  parameter (*Va0e*, tmplclo: refused in the template, above);
+  parameter (*Va0e*, tmplclo: refused in the template, above), or owning
+  by itself, a view instance holding the template's closure and its
+  parameter (*Va0f*, tmplpair, jfree_pair: refused at the container that
+  gets it);
 - an operator, indexing or other implicit trait call (*Va0e*: a method
   call).
 
@@ -21513,8 +21532,10 @@ excepted) that `types::subst` makes at an instance whose type arguments
 mention a view closure type, and reports one that fails as a klc bug.
 *Corrected in Va0e*: Va0d said no program main accepts reaches this
 check. In fact main's instances of call-only parameters do reach it. It
-finds nothing there, because no call-only `F` is ever in a tuple,
-`Option` or `Result`, and J's closures are excepted.
+finds nothing there. A call-only `F` is never in a tuple, `Option` or
+`Result` **by value** (*corrected in Va0f*: by view, inside a closure, it
+may be, and that closure owns nothing, while main's literal check keeps
+owners out of such containers). J's by-value closures are excepted.
 
 **The fixpoint**, as call-only's (§30.5.5): every candidate starts
 admitting; one whose item breaks the rule given the others' verdicts so
@@ -22467,6 +22488,10 @@ on main with a value closure); "REF" refused, "acc" accepted.
 | x5 | phantom3.kl: `h2(\|\| k, format(..))` given to `g<T: Tr>` whose `impl` makes a `Result<F, B>` | acc `1` (with `move`) | REF where `h2` forms `H2<Cr, String>` (VA28) | `1 4` (cost) |
 | x6 | projown2.kl: `fn f<T: Has + Copy>(t: T) -> (T, T.A)` with `type A = String` | acc `3 owned` (with `move`) | REF (`T.A` owns: `T` doesn't admit) | (cost) |
 | x7 | defself.kl: `trait Tr<X = Self>`, `g<T: Tr + Go>` | acc on main (a zeroed closure's `100`) | REF (rule 1' with defaults filled) | (no twin) |
+| y1 | the fifth verification's tmplpair.kl: `g<B>` making `Pair { a: c, b: b }` of its own `\|\| x`, then `wrap(p)` | acc `5` (with `move`) | REF in the template (VA28: `Pair<Cr, B>` owns by U; Va0e: acc, a mixed `Option`) | `5` (cost) |
+| y2 | jfree_pair.kl: the same through `\|\| f()` of a call-only `F` | REF (U) | REF in the template (VA28) | `7 4` (cost) |
+| y3 | jfree.kl: `Some(\|\| f() + 1)` and `(\|\| f() + 2, 10)` with `F` call-only | acc `19 4` | acc (must still compile) | `19 4` |
+| y4 | tmplj.kl: `g<B>` giving its own closure and `b` to J's kind | acc `5` | acc (J's kind isn't a set; must still compile) | |
 
 Every V-a acceptance is a rustc acceptance with the same output; every
 rustc refusal is a V-a refusal; the V-a refusals rustc accepts are the
@@ -22627,7 +22652,9 @@ they give to call-only parameters (*corrected in Va0e*). For those, J's
 obligations are accepted by the call-only verdict as before, VA28
 exempts call-only members, and the debug backstop finds nothing
 (§32.4.1). So the expectation is exact. jkind2.kl and jkind3.kl (J's
-"both" closures) are in the check as must-still-compile.
+"both" closures), jfree.kl (a closure viewing a call-only `F` in an
+`Option` and a tuple) and tmplj.kl (a template's own closure given to
+J's kind) are in the check as must-still-compile (*Va0f*).
 
 **The board**: no runtime change (§32.10: same code, J's copies); the
 kits are built from a clean committed tree (tests/board.sh, checked,
@@ -22688,7 +22715,9 @@ local and listed), four steps.
    `move || f() + g()` with `g` an owning value closure). Those exist
    only as bare closures given to call-only parameters, never in an
    `Option` or tuple (J refuses that, jkind.kl), and are J's kind in
-   §32.8.2 and VA17 (5) (*Va0d*, NIT 3).
+   §32.8.2 and VA17 (5) (*Va0d*, NIT 3). (*Va0f*: "never in an `Option`
+   or tuple" by value; a closure that only views `F` may be, and owns
+   nothing.)
 10. **A view instance's views are apart where it is made** (TH's check on
     its literals in concrete code, `Ev::Args` for the arguments a generic
     body's literal is made from), except copies of one view closure a
@@ -22738,7 +22767,10 @@ review's MINOR 3 and MINOR 7 added two narrower items.
 - **A template's own closure meeting its parameter** (*Va0e*, MINOR 1,
   tmplclo): `fn g<B>(b: B) { let c = || x; h(c, b) }` with `h` putting
   both in one tuple is refused in the template, as main refuses the
-  literal `(c, b)`; Rust accepts `g(3)` and `g(format(..))`.
+  literal `(c, b)`; Rust accepts `g(3)` and `g(format(..))`. *Va0f*: so
+  is a template wrapping a view instance that holds its own closure and
+  its non-`Copy` parameter (`wrap(Pair { a: c, b: b })`: tmplpair, Rust
+  `5`; jfree_pair, Rust `7 4`).
 - **Mixed through type arguments** (VA28 restated, w1–w3): an owner
   given to a parameter that meets a closure-held one in a container, by
   an argument, by a type fixed earlier or through a receiver; Rust
@@ -23077,6 +23109,15 @@ review's MINOR 3 and MINOR 7 added two narrower items.
     main's own rule, so it refuses nothing main accepts.
 - **VA24, revised again in Va0e** (NIT 1): a projection is never an
   admitting parameter, so it owns at the template unless `Copy`.
+- **VA28, revised again in Va0f** (the fifth verification):
+  - in a template, a set given a template-made closure-held type judges
+    every type argument by U's `owns`, that type included (MAJOR 1);
+  - J's by-value closures are excluded as containers, not their members,
+    and before the template rule (MINOR 1, NIT 1);
+  - sets name parameters outside projections (NIT 2).
+  
+  Why: each closes or narrows a route the verification found, and each is
+  main's own rule or keeps main's programs (jfree, tmplj) compiling.
 
 ### 32.21 The design review's answers (Va0b)
 
@@ -23445,6 +23486,8 @@ changed, *Revised in Va0e*.
     call-only by J's verdict. That is J's kind: J keeps such parameters out
     of every tuple, `Option` and `Result` (jkind), so the only containers
     holding them are by-value closures given on to call-only parameters.
+    *Corrected in Va0f*: J keeps them out only by value, and the exemption
+    is now J's by-value closures as containers, not members (§32.25).
   - **Why it is sound.** If such a closure reaches a container, J makes the
     parameter not call-only, and VA28 judges it again.
   - **The false sentence is corrected in its three places** (§32.4.1 twice,
@@ -23515,6 +23558,40 @@ jkind2 prints `7 1` on main and rustc, jkind3 `13 4`, tmplclo `5`,
 phantom3 `1` (rustc `1 4`), and opadd `4` (rustc `4 4`). The V-a column
 stays a prediction.
 
+### 32.25 The fifth verification's answers (Va0f)
+
+The fifth verification of Va0e (f786b85) is in
+~/.cache/kl-va-review/verify4.md. Its probes are in
+~/.cache/kl-va-review/verify4/, with the verdicts in out/summary.txt. It
+was narrow (VA28 and §32.17's governing-rule claim) and found 0 BLOCKER,
+1 MAJOR, 1 MINOR and 2 NIT. It checked every Fn-bounded generic in main's
+and J-b's closures_* tests and found no V-a rule refusing or changing
+them. Every finding is answered.
+
+- **MAJOR 1. A template-made closure-held type that owns by itself
+  (`Pair<Cr, B>` in `g<B>`, then `wrap(p)`) passed: fixed.**
+  - **The rule.** In a template, a set given a template-made closure-held
+    type judges every type argument by U's `owns`, that type included.
+  - **Probes.** tmplpair and jfree_pair are refused in the template.
+    "Why every route is closed" gains the route.
+  - **Cost.** Added to §32.19 (Rust: `5`, `7 4`).
+  - **Tests.** Both go to fail/viewadapters_mixed.
+- **MINOR 1. The call-only exemption was worded over members and leaned
+  on a premise true only by value: fixed.**
+  - **The rule.** J's by-value closures (a call-only parameter held by
+    value) are excluded as containers. Every other container keeps its
+    call-only members.
+  - **The premise.** It is corrected in its three places (§32.4.1's
+    backstop paragraph, invariant 9, §32.24): J keeps `F` out of
+    containers only by value. A closure viewing `F` may be anywhere,
+    owns nothing, and is template-made.
+  - **Tests.** jfree must still compile.
+- **NIT 1, the order: fixed.** J's closures are excluded before the
+  template rule applies. tmplj must still compile, and it is in the
+  governing-rule check.
+- **NIT 2, projections in sets: fixed.** A set names the parameters its
+  type mentions outside projections.
+
 **Status.** Va0 (66a6a5a): this design, for the independent design
 review. Va0b (12faf45): the review's answers (§32.21), VA19–VA25 added,
 VA4, VA5, VA10, VA11, VA12, VA14, VA16, VA17, VA18 revised. Va0c: the
@@ -23530,5 +23607,9 @@ phantom closure types, takes struct types' sets, judges template-made
 closure types by `owns`, counts implicit trait calls (relying on OP,
 plan §34 on `opcheck`), and its backstop covers closures; projections and
 defaulted trait arguments stated; the false premise about main corrected.
-The build also waits for OP. For Graham: VA1–VA28 and §32.19's costs.
+The build also waits for OP. Va0f: the fifth verification's answers
+(§32.25): VA28's template rule judges the template-made type too, J's
+by-value closures are excluded as containers (before the template rule),
+and sets name parameters outside projections. For Graham: VA1–VA28 and
+§32.19's costs.
 
