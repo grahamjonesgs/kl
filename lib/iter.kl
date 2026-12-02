@@ -302,10 +302,12 @@ where
 {
     type Item = I.Item;
     fn next(var self) -> Option<I.Item> {
+        // (Done skipping only at a value `pred` refuses, as Rust's: an
+        // `iter` that gives `None` and then more is still skipped.)
         if self.skipping {
-            self.skipping = false;
             while let Some(x) = self.iter.next() {
                 if !self.pred(&x) {
+                    self.skipping = false;
                     return Some(x);
                 }
             }
@@ -348,8 +350,9 @@ where
 }
 
 /// The items of the iterators `f` makes of `iter`'s items, one after
-/// another: `it.flat_map(f)`. `cur` is the one being given.
-pub struct FlatMap<I, F, U> { iter: I, f: F, cur: Option<U> }
+/// another: `it.flat_map(f)`. `cur` is the one being given; `done`,
+/// whether `iter` has given `None` (it isn't asked again, as Rust's).
+pub struct FlatMap<I, F, U> { iter: I, f: F, cur: Option<U>, done: bool }
 
 impl<I, F, U> Iterator for FlatMap<I, F, U>
 where
@@ -367,7 +370,15 @@ where
                     return Some(y);
                 }
             }
-            let x = self.iter.next()?;
+            // (`iter` fused, as Rust's: after its `None`, never asked
+            // again.)
+            if self.done {
+                return None;
+            }
+            let Some(x) = self.iter.next() else {
+                self.done = true;
+                return None;
+            };
             self.cur = Some(self.f(x));
         }
     }

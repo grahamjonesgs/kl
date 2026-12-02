@@ -324,7 +324,7 @@ pub trait Iterator {
     /// The values of the iterators `f` makes of its values, one after
     /// another.
     fn flat_map<U: Iterator, F: FnMut(Self.Item) -> U>(self: Self, f: F) -> iter.FlatMap<Self, F, U> {
-        iter.FlatMap { iter: self, f: f, cur: None }
+        iter.FlatMap { iter: self, f: f, cur: None, done: false }
     }
 
     /// What `f` gives each value with a view of `state`, which it may
