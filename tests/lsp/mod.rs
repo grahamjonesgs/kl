@@ -288,6 +288,25 @@ fn script(s: &mut Session) -> Result<(), String> {
         ],
     )?;
 
+    // The tuple-of-views hole (plan §31): a tuple made of two views of one
+    // place, one writable; the notes point at both elements.
+    let tuple = "fn bad(t: (str, *String)) {\n    *t.1 = format(\"x\");\n    print(t.0);\n}\nfn go(n: *String) {\n    let s: str = *n;\n    bad((s, n));\n}\nfn main() {\n    var name = format(\"y\");\n    go(&name);\n    free(name);\n}\n";
+    let turi = "file:///tmp/kl-lsp-test/tuplehole.kl";
+    open(s, turi, tuple);
+    let d = s.diagnostics(turi)?;
+    has(
+        "diagnostics of the tuple-of-views hole",
+        &d,
+        &[
+            "this tuple holds two views of `*n`, and one of them is writable",
+            r#""range":{"start":{"line":6,"character":8},"end":{"line":6,"character":14}}"#,
+            r#"{"location":{"uri":"file:///tmp/kl-lsp-test/tuplehole.kl","range":{"start":{"line":6,"character":9},"end":{"line":6,"character":10}}},"message":"one is `s`"}"#,
+            r#"{"location":{"uri":"file:///tmp/kl-lsp-test/tuplehole.kl","range":{"start":{"line":6,"character":12},"end":{"line":6,"character":13}}},"message":"and the other is `n`"}"#,
+            r#"{"location":{"uri":"file:///tmp/kl-lsp-test/tuplehole.kl","range":{"start":{"line":5,"character":17},"end":{"line":5,"character":19}}},"message":"`s` holds a view of `n[..]`, taken here"}"#,
+            "\\n= help: keep one view of `*n` in the tuple",
+        ],
+    )?;
+
     // The target: a register Linux doesn't allow.
     let hw = "use board;\nfn main() {\n    Uart.tx_data = 65;\n}\n";
     let huri = "file:///tmp/kl-lsp-test/uart.kl";

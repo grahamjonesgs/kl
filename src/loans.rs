@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::borrow::{path_text, path_ty, Cfg, DropAt, Ev, Path, Place, Proj, Root, Var, WriteKind};
+use crate::borrow::{path_text, path_ty, Cfg, DropAt, Elem, Ev, Path, Place, Proj, Root, Var, WriteKind};
 use crate::diag::{Diag, Span};
 use crate::hir::{Func, Program};
 use crate::types::owns;
@@ -451,6 +451,8 @@ impl<'a> Loans<'a> {
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
             Ev::Captures(caps, span) if check => self.apart_captures(st, caps, *span, &mut errs),
+            Ev::Elems(elems, span) if check => self.apart_elems(st, elems, *span, &mut errs),
+            Ev::ElemAssign { new, old, tuple, write, span, name } if check && *write && self.live[b][i].contains(tuple) => self.apart_elem_assign(st, *new, *old, *span, name, &mut errs),
             Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
             _ => {}
         }
@@ -794,6 +796,136 @@ impl<'a> Loans<'a> {
                         return;
                     }
                 }
+            }
+        }
+    }
+
+    /// A tuple literal's views (milestone TH, plan §31): whatever gets the
+    /// tuple takes them to be apart (a function its tuple parameter's
+    /// elements, a closure the tuple it captures; a copy out of one element
+    /// doesn't conflict with a write through another), so two that view
+    /// one place, one of them writably (by its element's type), are
+    /// refused where the tuple is made, as a call's view arguments are.
+    /// Two elements made from apart elements of one tuple value are apart
+    /// (`parts`). A view the literal itself takes is checked where it is
+    /// taken (`(&x, &x)`, `(&x, p)`: the loan check reports it there), so
+    /// a pair is left to it when both are taken in the literal, or one is
+    /// a view of a place taken there (not through a view).
+    fn apart_elems(&self, st: &State, elems: &[Elem], span: Span, errs: &mut Vec<Found>) {
+        let fresh = |l: LoanId| {
+            let ln = &self.loans[l as usize];
+            let s = self.site_span(l);
+            ln.param.is_none() && s.lo >= span.lo && s.hi <= span.hi && s.hi > s.lo
+        };
+        for (i, ei) in elems.iter().enumerate() {
+            for ej in &elems[i + 1..] {
+                if !ei.write && !ej.write {
+                    continue;
+                }
+                if let (Some(pi), Some(pj)) = (&ei.parts, &ej.parts)
+                    && pi.iter().all(|(ri, pi)| pj.iter().all(|(rj, pj)| ri == rj && !pi.starts_with(pj) && !pj.starts_with(pi)))
+                {
+                    continue;
+                }
+                for &li in st.get(ei.var) {
+                    for &lj in st.get(ej.var) {
+                        let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
+                        if !(a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path)) {
+                            continue;
+                        }
+                        let (fi, fj) = (fresh(li), fresh(lj));
+                        if (fi && fj) || (fi && a.parents.is_empty()) || (fj && b.parents.is_empty()) {
+                            continue;
+                        }
+                        let wide = if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path };
+                        let name = path_text(self.prog, self.f, wide);
+                        let one = |e: &Elem| e.name.as_ref().map_or_else(|| "this element".to_string(), |n| format!("`{n}`"));
+                        let mut d = Diag::error(span, format!("this tuple holds two views of `{name}`, and one of them is writable"))
+                            .note(Some(ei.span), format!("one is {}", one(ei)))
+                            .note(Some(ej.span), format!("and the other is {}", one(ej)));
+                        // Where a view an element holds was taken (a
+                        // parameter's own view needs no note: it is the
+                        // parameter; nor one taken in the element itself).
+                        if li == lj {
+                            let s = self.site_span(li);
+                            if a.param.is_none() && s.hi > s.lo {
+                                d = d.note(Some(s), format!("both are the view of `{}` taken here", path_text(self.prog, self.f, &a.path)));
+                            }
+                        } else {
+                            for (e, l, ln) in [(ei, li, a), (ej, lj, b)] {
+                                let s = self.site_span(l);
+                                if ln.param.is_none() && s.hi > s.lo && !(s.lo >= e.span.lo && s.hi <= e.span.hi) {
+                                    let who = e.name.as_ref().map_or_else(|| "the element".to_string(), |n| format!("`{n}`"));
+                                    d = d.note(Some(s), format!("{who} holds a view of `{}`, taken here", path_text(self.prog, self.f, &ln.path)));
+                                }
+                            }
+                        }
+                        d = d.note(None, "whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other");
+                        // The help: an element named as the place's root is
+                        // the one to keep; the other's view is taken from
+                        // it where it is used.
+                        let root = match wide.root {
+                            Root::Local(id) | Root::Param(id) => Some(self.f.locals[id].name.clone()),
+                            _ => None,
+                        };
+                        let keep = [ei, ej].into_iter().find(|e| e.name.is_some() && e.name == root);
+                        let other = [ei, ej].into_iter().find(|e| e.name != root);
+                        let help = match (keep, other) {
+                            (Some(k), Some(o)) => format!(
+                                "keep one view of `{name}` in the tuple: drop {} and make its view from {} where it is used, or put a copy of the value it reads in its place",
+                                one(o),
+                                one(k)
+                            ),
+                            _ => format!("keep one view of `{name}` in the tuple: make the other where it is used, from the one kept, or put a copy of the value it reads in its place"),
+                        };
+                        errs.push((d.help(help), li, 4));
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /// A view given to an element of a tuple holding views (milestone TH):
+    /// it must be apart from the tuple's other elements, as a tuple
+    /// literal's are. The tuple's loans before (`old`) are its other
+    /// elements' and the replaced one's (they aren't told apart: a view
+    /// overlapping only the one it replaces is refused too, as the loan
+    /// check and rustc already refuse it while the tuple is live, plan §31
+    /// THD3, unless it is made from that element, which borrow.rs leaves
+    /// out).
+    fn apart_elem_assign(&self, st: &State, new: Var, old: Var, span: Span, tuple: &str, errs: &mut Vec<Found>) {
+        let fresh = |l: LoanId| {
+            let ln = &self.loans[l as usize];
+            let s = self.site_span(l);
+            ln.param.is_none() && ln.parents.is_empty() && s.lo >= span.lo && s.hi <= span.hi && s.hi > s.lo
+        };
+        for &ln in st.get(new) {
+            if fresh(ln) {
+                continue;
+            }
+            for &lo in st.get(old) {
+                let (a, b) = (&self.loans[ln as usize], &self.loans[lo as usize]);
+                if !(a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path)) {
+                    continue;
+                }
+                let wide = if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path };
+                let name = path_text(self.prog, self.f, wide);
+                let mut d = Diag::error(span, format!("this gives the tuple `{tuple}` two views of `{name}`, and one of them is writable"));
+                let s = self.site_span(ln);
+                if a.param.is_none() && s.hi > s.lo && !(s.lo >= span.lo && s.hi <= span.hi) {
+                    d = d.note(Some(s), format!("the view given is taken here, of `{}`", path_text(self.prog, self.f, &a.path)));
+                }
+                let s = self.site_span(lo);
+                if b.param.is_none() && s.hi > s.lo {
+                    d = d.note(Some(s), format!("`{tuple}` holds a view of `{}`, taken here", path_text(self.prog, self.f, &b.path)));
+                } else {
+                    d = d.note(None, format!("`{tuple}` holds a view of `{}`", path_text(self.prog, self.f, &b.path)));
+                }
+                d = d.note(None, "whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other");
+                let help = format!("give the element a view apart from what `{tuple}` holds, or make the view where it is used");
+                errs.push((d.help(help), ln, 4));
+                return;
             }
         }
     }

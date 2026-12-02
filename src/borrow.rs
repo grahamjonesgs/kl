@@ -276,6 +276,18 @@ pub enum Ev {
     /// Each capture: its variable, whether it writes (its field's type),
     /// its name, its first use in the body, and whether it is a closure.
     Captures(Vec<(Var, bool, String, Span, bool)>, Span),
+    /// A tuple literal's views (milestone TH, plan §31): checked as a
+    /// call's view arguments are, since whatever gets the tuple takes its
+    /// views to be apart (a function its tuple parameter's elements, a
+    /// closure the tuple it captures, a copy out of one element beside a
+    /// write through another).
+    Elems(Vec<Elem>, Span),
+    /// A view given to an element of a tuple holding views (`t.0 = v`,
+    /// milestone TH): `new`, checked against `old`, the tuple's loans
+    /// before (its other elements', and the replaced one's), if the tuple
+    /// `tuple` is used after; `write` when the element or another one is
+    /// a writable view.
+    ElemAssign { new: Var, old: Var, tuple: Var, write: bool, span: Span, name: String },
     /// `swap`'s two places (milestone I, the second verification's
     /// BLOCKER 1): refused if they overlap and one is a view a call made
     /// (`index_mut`'s, a method's): two writable views of one owner, as
@@ -445,8 +457,31 @@ struct Builder<'a> {
     bases: Vec<Option<Var>>,
     /// A view closure's receiver's captures' variables (milestone J).
     capture_vars: HashMap<(LocalId, usize), Var>,
+    /// The locals assigned (or lent, `&x`) anywhere in the function
+    /// (milestone TH): the others keep the value they were given.
+    assigned: BTreeSet<LocalId>,
+    /// The view locals that are an element of a tuple local, or made from
+    /// one (`let x = t.0;`, `let (x, y) = t;`), neither ever assigned
+    /// (milestone TH): the tuple and the element's path.
+    part_alias: HashMap<LocalId, (LocalId, Vec<u32>)>,
     moves: u32,
     errors: Vec<Diag>,
+}
+
+/// A view element of a tuple literal (milestone TH): its variable,
+/// whether its type is a writable view (or holds one), its span, its name
+/// if it is a local, and the elements of tuple locals it is (or is made
+/// from), if any: two elements made from apart elements of one tuple
+/// value are apart (`(t.0, t.1)`, `let (x, y) = t; (y, x)`); a tuple
+/// literal as an element has the parts of each of its views (`((x, 1),
+/// y)`).
+#[derive(Clone, Debug)]
+pub struct Elem {
+    pub var: Var,
+    pub write: bool,
+    pub span: Span,
+    pub name: Option<String>,
+    pub parts: Option<Vec<(LocalId, Vec<u32>)>>,
 }
 
 /// How an expression's value is used.
@@ -735,6 +770,74 @@ fn static_path(e: &hir::Expr) -> Option<Path> {
     }
 }
 
+/// The locals of `f` assigned, or lent (`&x`, `&x.0`), anywhere in its
+/// body (milestone TH): through fields and elements, not through a view.
+fn assigned_locals(f: &Func) -> BTreeSet<LocalId> {
+    fn root(e: &hir::Expr) -> Option<LocalId> {
+        match &strip(e).kind {
+            H::Local(id) => Some(*id),
+            H::Field(b, _) | H::Index(b, _) => root(b),
+            _ => None,
+        }
+    }
+    let cell = std::cell::RefCell::new(BTreeSet::new());
+    crate::own::walk_block(
+        &f.body,
+        &mut |e| {
+            if let H::AddrOf(x) | H::Slice(x, ..) = &e.kind
+                && let Some(id) = root(x)
+            {
+                cell.borrow_mut().insert(id);
+            }
+        },
+        &mut |st| {
+            if let Stmt::Assign(p, _, _) | Stmt::CompoundAssign(_, p, _) = st
+                && let Some(id) = root(p)
+            {
+                cell.borrow_mut().insert(id);
+            }
+        },
+    );
+    cell.into_inner()
+}
+
+/// Does a tuple of type `t` hold a writable view outside its element at
+/// `path` (milestone TH)?
+fn writes_besides(t: &Type, path: &[u32], d: &crate::types::Defs) -> bool {
+    let (Some(&k), Type::Struct(sid)) = (path.first(), t) else { return false };
+    d.structs[*sid].fields.iter().enumerate().any(|(j, (_, ft))| if j as u32 == k { writes_besides(ft, &path[1..], d) } else { view_writes(ft, d) })
+}
+
+/// Does `e` assign (or lend) the local `id` (milestone TH)?
+fn assigns_in(e: &hir::Expr, id: LocalId) -> bool {
+    fn root(e: &hir::Expr) -> Option<LocalId> {
+        match &strip(e).kind {
+            H::Local(id) => Some(*id),
+            H::Field(b, _) | H::Index(b, _) => root(b),
+            _ => None,
+        }
+    }
+    let found = std::cell::Cell::new(false);
+    crate::own::walk_expr(
+        e,
+        &mut |x| {
+            if let H::AddrOf(y) | H::Slice(y, ..) = &x.kind
+                && root(y) == Some(id)
+            {
+                found.set(true);
+            }
+        },
+        &mut |st| {
+            if let Stmt::Assign(p, _, _) | Stmt::CompoundAssign(_, p, _) = st
+                && root(p) == Some(id)
+            {
+                found.set(true);
+            }
+        },
+    );
+    found.get()
+}
+
 /// The span of a body's end that the drop warning reports at (its closing
 /// brace).
 fn body_end(f: &Func) -> Span {
@@ -782,6 +885,8 @@ impl<'a> Builder<'a> {
             call_sites: HashMap::new(),
             bases: Vec::new(),
             capture_vars: HashMap::new(),
+            assigned: assigned_locals(f),
+            part_alias: HashMap::new(),
             moves: 0,
             errors: Vec::new(),
         };
@@ -1343,6 +1448,7 @@ impl<'a> Builder<'a> {
                     Some(lv) => {
                         let srcs = v.into_iter().collect();
                         self.emit(Ev::Copy { dst: lv, srcs });
+                        self.note_part(*id, x, &[]);
                         let (form, all) = (self.owner_roots(x, false), self.owner_roots(x, true));
                         let depth = self.block_depth();
                         self.view_roots.insert(*id, (form, all, depth));
@@ -1391,9 +1497,27 @@ impl<'a> Builder<'a> {
                 {
                     let pl = self.place(p);
                     self.write(pl.clone(), p.span, WriteKind::Assign);
+                    // The new view is apart from the tuple's other elements
+                    // (milestone TH), unless it is made from the element it
+                    // replaces (`t.0 = next(t.0)`), which was.
+                    let check = match (v, self.part_key(p), self.part_key(x)) {
+                        (None, _, _) => None,
+                        (Some(_), Some((r, at)), Some((r2, from))) if r == r2 && from.starts_with(&at) => None,
+                        (Some(nv), at, _) => {
+                            let old = self.temp();
+                            self.emit(Ev::Copy { dst: old, srcs: vec![lv] });
+                            let d = self.prog.defs();
+                            let write = view_writes(&p.ty, &d) || at.as_ref().is_some_and(|(_, at)| writes_besides(&root.ty, at, &d));
+                            Some((nv, old, write))
+                        }
+                    };
                     let mut srcs = vec![lv];
                     srcs.extend(v);
                     self.emit(Ev::Copy { dst: lv, srcs });
+                    if let Some((new, old, write)) = check {
+                        let name = self.f.locals[id].name.clone();
+                        self.emit(Ev::ElemAssign { new, old, tuple: lv, write, span: x.span, name });
+                    }
                     self.emit(Ev::Init(pl));
                     return;
                 }
@@ -1603,6 +1727,99 @@ impl<'a> Builder<'a> {
     /// A view, or an `Option`/`Result` holding one (types.rs `view_like`).
     fn view_like(&self, t: &Type) -> bool {
         view_like(t, &self.prog.defs())
+    }
+
+    /// Is `t` a tuple holding views (milestone Q)?
+    fn view_tuple(&self, t: &Type) -> bool {
+        let d = self.prog.defs();
+        crate::types::is_tuple(t, &d) && view_like(t, &d)
+    }
+
+    /// The tuple local and the path of its element (milestone TH) that the
+    /// view `e` is, or is made from (through fields, `*`, elements,
+    /// slices and calls whose result views only what it views): `t.1`,
+    /// `&(*t.0).x`, `next(t.0)`, a local made from one (`part_alias`). The
+    /// whole tuple is the empty path.
+    fn part_key(&self, e: &hir::Expr) -> Option<(LocalId, Vec<u32>)> {
+        match &strip(e).kind {
+            H::Local(id) if self.view_tuple(&self.f.locals[*id].ty) => Some((*id, Vec::new())),
+            H::Local(id) => self.part_alias.get(id).cloned(),
+            H::Field(b, k) if self.view_tuple(&b.ty) => {
+                let (r, mut p) = self.part_key(b)?;
+                p.push(*k as u32);
+                Some((r, p))
+            }
+            H::Field(b, _) | H::Deref(b) | H::Index(b, _) | H::Slice(b, ..) | H::AddrOf(b) | H::Retype(b) => self.part_key(b),
+            H::Call(g, _, args) if self.view_like(&e.ty) => {
+                let mut key = None;
+                for k in self.prog.sources_of(&self.prog.funcs[*g]) {
+                    let ka = self.part_key(args.get(k)?)?;
+                    match &key {
+                        None => key = Some(ka),
+                        Some(x) if *x == ka => {}
+                        _ => return None,
+                    }
+                }
+                key
+            }
+            // A `let` with a pattern binds each name by a `match` of its own
+            // (`let (a, b) = t;`: `let a = match t { (a, _) => a };`).
+            H::Match(_, arms) => {
+                let mut key = None;
+                for a in arms.iter().filter(|a| a.body.ty != Type::Never) {
+                    let ka = self.part_key(&a.body)?;
+                    match &key {
+                        None => key = Some(ka),
+                        Some(x) if *x == ka => {}
+                        _ => return None,
+                    }
+                }
+                key
+            }
+            _ => None,
+        }
+    }
+
+    /// The elements of tuple locals the view `e` is made from (milestone
+    /// TH): its part (`part_key`), or, for a tuple literal, the parts of
+    /// each of its elements that holds a view; none if one has none.
+    fn parts_of(&self, e: &hir::Expr) -> Option<Vec<(LocalId, Vec<u32>)>> {
+        match &strip(e).kind {
+            H::StructLit(fs) if self.view_tuple(&e.ty) => {
+                let mut out = Vec::new();
+                for (_, x) in fs.iter().filter(|(_, x)| self.view_like(&x.ty)) {
+                    out.extend(self.parts_of(x)?);
+                }
+                (!out.is_empty()).then_some(out)
+            }
+            _ => self.part_key(e).map(|k| vec![k]),
+        }
+    }
+
+    /// Record `id` as an element of a tuple local, or made from one
+    /// (milestone TH), when neither is ever assigned: the view `x` it is
+    /// given, then `more` (a pattern's fields into it).
+    fn note_part(&mut self, id: LocalId, x: &hir::Expr, more: &[Proj]) {
+        if self.local_var[id].is_none() || self.assigned.contains(&id) || self.view_tuple(&self.f.locals[id].ty) {
+            return;
+        }
+        let Some((r, mut p)) = self.part_key(x) else { return };
+        if self.assigned.contains(&r) {
+            return;
+        }
+        // A pattern's fields go on while they are a tuple's elements.
+        let d = self.prog.defs();
+        let mut t = x.ty.clone();
+        for pr in more {
+            match (pr, &t) {
+                (Proj::Field(k), Type::Struct(sid)) if self.view_tuple(&t) => {
+                    p.push(*k);
+                    t = d.structs[*sid].fields[*k as usize].1.clone();
+                }
+                _ => break,
+            }
+        }
+        self.part_alias.insert(id, (r, p));
     }
 
     fn prog_show(&self, t: &Type) -> String {
@@ -1852,8 +2069,40 @@ impl<'a> Builder<'a> {
                 self.emit(Ev::Copy { dst, srcs: caps.into_iter().map(|c| c.0).collect() });
                 return Some(dst);
             }
+            // A tuple's views are apart (milestone TH, plan §31): two
+            // elements that view one place, one of them writably (its
+            // type), are refused where the tuple is made.
             H::StructLit(fs) if is_view => {
-                let srcs: Vec<Var> = fs.iter().filter_map(|(_, x)| self.expr(x, Mode::Value)).collect();
+                let d = self.prog.defs();
+                let sid = match &e.ty {
+                    Type::Struct(sid) => Some(*sid),
+                    _ => None,
+                };
+                let mut elems: Vec<Elem> = Vec::new();
+                for (k, x) in fs {
+                    if let Some(v) = self.expr(x, Mode::Value) {
+                        let ft = sid.and_then(|sid| self.prog.structs[sid].fields.get(*k)).map_or_else(|| x.ty.clone(), |f| f.1.clone());
+                        let name = match &strip(x).kind {
+                            H::Local(id) => Some(self.f.locals[*id].name.clone()),
+                            _ => None,
+                        };
+                        elems.push(Elem { var: v, write: view_writes(&ft, &d), span: x.span, name, parts: self.parts_of(x) });
+                    }
+                }
+                // An element of a tuple local that may be assigned between
+                // two elements (`(t.0, { t = u; t.1 })`) isn't the same
+                // tuple's.
+                for el in elems.iter_mut() {
+                    if let Some(ps) = &el.parts
+                        && ps.iter().any(|(r, _)| self.assigned.contains(r) && fs.iter().any(|(_, x)| assigns_in(x, *r)))
+                    {
+                        el.parts = None;
+                    }
+                }
+                let srcs: Vec<Var> = elems.iter().map(|el| el.var).collect();
+                if elems.len() > 1 {
+                    self.emit(Ev::Elems(elems, e.span));
+                }
                 let d = self.temp();
                 self.emit(Ev::Copy { dst: d, srcs });
                 return Some(d);
@@ -2766,7 +3015,10 @@ impl<'a> Builder<'a> {
             self.binds_at(p, &s.ty, &mut Vec::new(), &mut ids);
             for (id, projs, _) in ids {
                 match self.local_var[id] {
-                    Some(lv) => self.emit(Ev::Copy { dst: lv, srcs: vec![sv] }),
+                    Some(lv) => {
+                        self.emit(Ev::Copy { dst: lv, srcs: vec![sv] });
+                        self.note_part(id, s, &projs);
+                    }
                     None => {
                         if let Some(pl) = sp {
                             let mut pl = pl.clone();

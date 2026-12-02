@@ -1,0 +1,132 @@
+// What the tuple-of-views rule (plan §31) keeps: tuples of read-only
+// views of one place, of apart places, of a tuple's own elements again
+// (`(t.0, t.1)`, `let (x, y) = t; (y, x)`: THD2), and elements given views
+// apart from the rest (or made from the element they replace). rustc
+// accepts each one's Rust twin.
+struct Pair { x: i64, y: i64 }
+
+fn get_mut(a: *[dyn]i64, i: i64) -> *i64 {
+    &a[i]
+}
+
+fn add_to(p: *i64, v: i64) {
+    *p += v;
+}
+
+fn nxt(p: *i64) -> *i64 {
+    p
+}
+
+fn bad(t: (str, *String)) {
+    let u = t.0;
+    *t.1 = format("replacement text that is long enough");
+    print(u, "\n");
+}
+
+fn bump2(t: (*i64, *i64)) {
+    let u = t.0;
+    *t.1 += 1;
+    print(*u, "\n");
+}
+
+fn shw(t: (str, str)) {
+    print(t.0, "|", t.1, "\n");
+}
+
+fn shc(t: (str, *const String)) {
+    print(t.0, "|", *t.1, "\n");
+}
+
+fn each0<F: FnMut()>(f: F) {
+    var f = f;
+    f();
+}
+
+fn read_only(n: *String) {
+    let s: str = *n;
+    shw((s, s));
+    shw((n[..4], n[4..8]));
+    let r: *const String = n;
+    shc((s, r));
+}
+
+fn apart(n: *String, m: *String, p: *Pair, a: *[dyn]i64) {
+    bump2((&p.x, &p.y));
+    let s: str = *m;
+    bad((s, n));
+    let t = (get_mut(a, 0), &p.x);
+    add_to(&*t.0, *t.1);
+    let t = (s, n);
+    each0(|| {
+        let u = t.0;
+        *t.1 = format("written by a closure");
+        print(u, "\n");
+    });
+    let o = Some((m[..5], n));
+    if let Some(u) = o {
+        bad(u);
+    }
+}
+
+fn retuple(t: (*i64, *i64)) {
+    bump2((t.1, t.0));
+    let (x, y) = t;
+    bump2((y, x));
+    let nested = ((x, 1), y);
+    bump2((nested.0.0, nested.1));
+}
+
+fn swap_round(p: *Pair, q: *Pair) {
+    var t = (&p.x, &q.x);
+    var i = 0;
+    while i < 3 {
+        t = (t.1, t.0);
+        *t.0 += 1;
+        i += 1;
+    }
+    bump2(t);
+}
+
+fn elements(p: *Pair, q: *Pair, c: bool) {
+    var t = (&p.x, &q.x);
+    t.0 = nxt(t.0);
+    bump2(t);
+    t.0 = &p.y;
+    if c {
+        t.1 = &q.y;
+    }
+    bump2(t);
+}
+
+fn main() {
+    var name = format("original text, heap allocated, long");
+    var other = format("other text");
+    var pr = Pair { x: 1, y: 2 };
+    var qr = Pair { x: 3, y: 4 };
+    var v: [dyn]i64 = [];
+    append(&v, 10);
+    read_only(&name);
+    apart(&name, &other, &pr, &v);
+    retuple((&pr.x, &qr.x));
+    swap_round(&pr, &qr);
+    elements(&pr, &qr, true);
+    print(name, "|", other, "|", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    free(name);
+    free(other);
+    free(v);
+}
+
+// out: original text, heap allocated, long|original text, heap allocated, long
+// out: orig|inal
+// out: original text, heap allocated, long|original text, heap allocated, long
+// out: 1
+// out: other text
+// out: other text
+// out: other
+// out: 3
+// out: 3
+// out: 3
+// out: 6
+// out: 5
+// out: 3
+// out: replacement text that is long enough|other text|5 3 7 5 11
