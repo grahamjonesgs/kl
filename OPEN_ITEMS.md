@@ -777,7 +777,15 @@ Graham may reorder):
   J's Kl code loaded only for a program naming it; the lazy adapters'
   view-closure limit (JD32's (b) next) with §30.6.6's helps. New
   decisions JD59–JD66, decided by Claude, for Graham to review.
-  @@JB_STATUS@@
+  The governing-rule check (main's klc against J-b's over 1181 programs,
+  7191 builds): 0 newly refused, 0 IR differences, 0 output differences
+  (677 run), diagnostics different only for 4 of main's tests/fail
+  programs, in invariant 1's kinds; tests/ir.sums only added to (25
+  lines). The corpus (1162 programs against rustc): no output difference,
+  every other difference of a listed kind. J's library costs about 7 ms of
+  front end on the PC when a program names it (0.9% of hello's build),
+  nothing otherwise; board-native reports the board's. The checks' counts
+  in plan §30.19.
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.

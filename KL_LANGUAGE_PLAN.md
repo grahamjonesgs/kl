@@ -21109,7 +21109,7 @@ reviewed and finished; nothing of it was committed before.
   grammar, `klc fmt` or extension change.
 
 **The checks.** cargo test (release) 7348 passed, 0 failed (main's
-7217, J-a's count); debug: @@DEBUG@@; editors/vscode-test 53 passed.
+7217, J-a's count) and 174 unit tests; debug the same, 7348 and 174 (the debug recheck, D19, reporting no klc bug); editors/vscode-test 53 passed.
 tests/ir.sums: 25 lines added (the new programs), none changed.
 **The governing-rule check** (cmp.py, ~/.cache/kl-jb-tmp/cmp: OLD
 main's klc at b03e437, NEW J-b's, over main's tree and the guide's 309
