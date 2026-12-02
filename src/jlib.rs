@@ -61,6 +61,18 @@ pub fn closure_shape(m: &str) -> &'static str {
     }
 }
 
+/// A message's text with J's library's internal names as they are
+/// written: `$slice.sort_by` as `slice.sort_by`, `$iter.Map` as `iter.Map`
+/// (the J-b core review's NIT 1). Only J's: every other message stays
+/// main's.
+pub fn shown_j(s: &str) -> String {
+    let mut out = s.replace("$slice.", "slice.");
+    for (_, t) in ADAPTERS {
+        out = out.replace(&format!("$iter.{t}"), &format!("iter.{t}"));
+    }
+    out
+}
+
 pub fn iter_method(m: &str) -> bool {
     ITER_METHODS.contains(&m)
 }

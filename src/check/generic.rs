@@ -609,6 +609,8 @@ impl FnChecker<'_> {
     }
 
     pub(super) fn settle(&mut self, gens: &[ParamId], map: TArgs, what: &str, span: Span) -> Option<Vec<Type>> {
+        // (J's library's names as written, the J-b core review's NIT 1.)
+        let what = &crate::jlib::shown_j(what);
         let missing: Vec<&str> = gens.iter().zip(&map).filter(|(_, a)| a.is_none()).map(|(p, _)| self.g.params[*p].name.as_str()).collect();
         if !missing.is_empty() {
             // (A trait method's own parameters only: its receiver gives the
