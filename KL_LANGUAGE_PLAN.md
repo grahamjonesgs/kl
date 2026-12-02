@@ -18239,13 +18239,17 @@ argument holding views, whose loans main's rule already checks against
 the other arguments (§30.5.6). No view of a struct holding views is
 made, at the call or in the body (§30.5.8). In a generic body the call is
 the bound's trait call (the template can't know `F` is a view closure);
-at an instance whose `F` is one, mono_traits.rs's `builtin_op` makes it
+at an instance whose `F` is one, mono_traits.rs's `fn_call` makes it
 the body's call with the closure copied from the receiver, after every
-check has run. **A call through a view** `f: *G` or `*const G` (J0c, the
-verification's MINOR 1) passes `f` itself, a copy of the view, where
-`G`'s call takes `&g`: `builtin_op` makes `FnMut.call_mut(f, ..)` with
-`G`'s receiver, or at an instance whose `G` is a view closure the body's
-call with the closure copied from `*f`; no `**G` is ever made. **A view
+check has run. (A "view closure" here is one where it is made. A value
+closure made in a generic body that holds a view closure only at an
+instance, through a capture of `f: F`, is called as its template was
+checked, through a view of itself: fix CC, §33.) **A call through a
+view** `f: *G` or `*const G` (J0c, the verification's MINOR 1) passes
+`f` itself, a copy of the view, where `G`'s call takes `&g`: `fn_call`
+makes `FnMut.call_mut(f, ..)` with `G`'s receiver, or at an instance
+whose `G` is a view closure the body's call with the closure copied from
+`*f`; no `**G` is ever made. **A view
 closure needs no `var` to be called** (J0c, MINOR 4): it is called by
 copy, so `let f = |x: i64| n += x; f(1);` works, and so does `(0..3).
 for_each(|i| f(i))`, which copies `f` (a `Copy` value holding views) into
@@ -19781,7 +19785,9 @@ against ID48's 2% (§30.7).
    nothing and changes nothing of its own; no body assigns a captured view
    or a part of one; and no view of a struct holding views is made in
    concrete code (a view closure goes to its body by value; `&f` of one is
-   refused).
+   refused). (Fix CC, §33: a closure that is a value closure where made
+   and holds a view closure only at an instance is lent to its body, as
+   its template was checked.)
 6. **The kind is what the body does**: `Fn` exactly when the body
    neither writes nor moves a capture, `FnMut` when it writes one but
    moves none, else `FnOnce`;
@@ -20992,3 +20998,269 @@ for byte; tests/ir.sums identical to e8d030f's (not one line changed);
 every earlier probe (core 136, verify 87, verify2 46, verify3 107,
 verify4 51) with e8d030f's verdict but n6 and n9 (ran, now refused); a9c
 and a9t, main's tuple hole, the only panics.
+
+## 33. Fix CC: a closure is called in the receiver mode it was made with
+
+**What.** Found by V-a's design review (~/.cache/kl-va-review/
+design-review.md, BLOCKER 2; confirmed by the supervisor on main b03e437;
+approved by Graham on 2026-12-02 as "its own small fix now"): a closure
+called through an `Fn`-family bound at a generic instance was called on a
+**copy** of itself when the instance made it hold a view. A closure made
+in a generic body is checked there once, with its body's receiver fixed by
+its kind (§30.5.8: `*const Self` for `Fn`, `*Self` for `FnMut`, `Self` for
+`FnOnce`), because in the template `F` is no view and the closure is a
+value closure. At an instance whose `F` is a view closure, a closure that
+captured `f: F` (by copy or `move`) holds a view closure, so it is a view
+itself (types.rs `view_like`), and mono_traits.rs's `fn_call` chose the
+receiver by that: "a view closure's copied" (§30.4.4). So each call ran
+the body on a fresh copy:
+
+```kl
+fn apply3<G: FnMut() -> i64>(g: G) -> i64 { var g = g; g(); g(); g() }
+fn count_calls<F: Fn() -> i64>(f: F) -> i64 {
+    var k = 0;
+    let g = move || { k += 1; f() * 100 + k };   // a value closure in its template, with state
+    apply3(g)
+}
+fn main() { var n = 3; print(count_calls(|| n), "\n"); n = 4; print(count_calls(move || n), "\n"); }
+```
+
+- **State lost**: main printed `301` and `403`, rustc's twin `303` and
+  `403`: the view instance's `k += 1` went to the copies.
+- **Use after free**: with an owned `[dyn]` capture that the body appends
+  to (`append(&v, f())`), each copy's `append` that grows frees the
+  elements the closure still holds: `--checked` panics "use after free:
+  the [dyn] array grew and moved its elements", the plain build printed 5
+  where rustc prints 7, and `--leak-check` of the version starting empty
+  reports 3 leaked allocations (the copies' arrays).
+- **Leak**: an `FnMut` or `Fn` closure called through an `FnOnce` bound
+  at such an instance was passed by value to a body taking a view of it,
+  and nobody dropped it.
+
+§30.4.4's premise for passing a view closure by value, "it owns nothing
+and changes nothing of its own" (§30.5.3), holds for a closure that is a
+view closure **where it is made** (its template's checks refuse state of
+its own and owners there); it doesn't for one that becomes a view only at
+an instance.
+
+**The rule.** A call of a closure through `Fn.call`, `FnMut.call_mut` or
+`FnOnce.call_once` (written `f(..)` on a closure, on a type parameter
+bounded by one of the traits, on a view `*G`/`*const G` of one, on a
+callable field, in a provided method; every one is the trait call
+mono_traits.rs's `fn_call` makes concrete at the instance) passes the
+closure in the receiver mode **its body takes**, the one fixed when the
+closure was made (the body function's first parameter), at every
+instance, whatever the closure's representation there:
+
+| the body takes (when made) | `Fn`/`FnMut` call (receiver `*const Self`/`*Self`) | `FnOnce` call (receiver `Self`) |
+|---|---|---|
+| `*const Self` or `*Self` (a value closure where made) | the view itself: the closure in place | `{ let c = recv; let r = body(&c, ..); drop(c); r }` |
+| `Self` (a view closure where made, or an `FnOnce` closure) | a copy (`*recv`): a view closure owns nothing and changes nothing of its own | the value, moved in |
+
+So `fn_call` reads the body's receiver (`Func::params[0]`'s type)
+instead of `view_like` of the instance's closure type; nothing else in
+the call's lowering changes. A closure that is a view closure where made
+is a view closure at every instance, and a value closure where made is
+called as its template was checked, so the two rows are each exact.
+
+**Where else the representation switch matters.** The instance's
+view-ness of a closure type is read in one place that changes code,
+`fn_call`; the checkers (own.rs, borrow.rs, loans.rs), drops.rs's
+plans, hoist.rs and the call-only rules run on templates, before
+monomorphization, and lowering never asks whether a type is a view. So:
+
+- **Drops (A)**: decided on the template, where the closure is a value
+  closure (an owner when a capture owns): the original is dropped once,
+  where its template drops it, at the view instance too. With the copies
+  gone, nothing else is dropped or freed (the leaks above). The `FnOnce`
+  wrapper's `drop(c)` is made during monomorphization, after the walk that
+  records the `drop`s a node runs had passed its node, so a capture with a
+  `Drop` (`Noisy`) found no recorded `drop`: klc's internal error "no
+  `drop` recorded for Noisy, which has a `Drop`", on main already for any
+  `FnMut` or `Fn` closure owning one called through an `FnOnce` bound, in
+  a plain function too. `fn_call` now records it (`drop_impls`).
+- **`--checked`**: its bookkeeping is the runtime's (klrt.c's freed-memory
+  checks), not the types': nothing to change; the panics came from the
+  copies.
+- **Nested closures** (a closure holding a closure holding `F`, each with
+  state; a closure made in a generic callee capturing the caller's
+  closure): each level's body takes its own receiver, so each is called
+  in place. A closure made in one template whose type argument is a
+  closure made in another, at two instances of the second, was given one
+  LLVM type name at both (a closure's name shows its template's position,
+  not its type arguments: `{closure@a.kl:25:13}<{closure@a.kl:32:13}>`
+  twice), and lower.rs's `type_names` numbered only the names of klc's
+  internal modules' types, so clang refused the IR ("redefinition of
+  type"), on main already. Now, when two or more types of such a group
+  have no internal module's name, every type of the group takes its
+  `Form::Linkage` name, which shows the inner closure's type arguments
+  (`{closure@a.kl:25:13}<{closure@a.kl:32:13}<{closure@a.kl:40:15}>>`),
+  so no name is ambiguous or depends on the order the instances were made
+  (the review's NIT 3); numbered (`#2`) only if that is taken too. Groups
+  with one such type or none are named as on main; a program without such
+  a pair keeps its IR.
+- **Closures stored in tuples, `Option`s, structs at instances**: a
+  generic callee that keeps its `G` (a `Button<G>`, `Some(g)`, `(g, 1)`,
+  an adapter) makes `G` not call-only, so the caller's closure holding
+  `F` keeps `F` and a view closure for `F` is refused (§30.5.5): these
+  shapes can't reach a view instance on main or with CC (probes p8, p10–
+  p12). Their calls are the same trait calls, so they would follow the
+  rule if V-a admits them.
+- **`fn` coercions**: only a closure capturing nothing becomes a `fn`
+  value, and its body takes no receiver: unaffected.
+- **Copies the program makes** (`var b = g` of a `Copy` closure, `clone`):
+  ordinary copies, each with its own state, as in Rust.
+
+**Why a view of a closure holding views is sound here.** §30.5.8 and
+§30.13's invariant 5 keep views of structs holding views out of code as
+written; at a view instance a closure made as a value closure is now lent
+to its body, a `*Self` whose `Self` holds a view closure (as `&g` to a
+`*G` parameter already was on main). Its body was checked in the
+template, where its captures of type `F` are opaque values: it may call,
+copy, move or drop them, and assign them only values of type `F`. Every
+live value of a closure's type at an instance is a copy of one evaluation
+of one closure expression, with the same captures and loans (V-a's
+review, MINOR 1: closure types can't be named, inference doesn't flow
+back, no `impl` is generic over a closure type, a view closure lives only
+in the frame that evaluates it), so whatever the body stores in itself
+holds the loans the closure already carries at its call. The loans of the
+closure as a whole (its views' places) are checked at the call in the
+template's caller as any view closure argument's are, and the body can't
+make a view escape (closures return no views, its fields' types are the
+template's). The call in place is what Rust does with `&mut self`.
+
+**The probes** (~/.cache/kl-cc-tmp/probes, each with its Rust twin; each
+program runs its function at a view closure and a value closure for `F`;
+x86, plain and `--checked --leak-check`):
+
+| Form | main | CC | rustc |
+|---|---|---|---|
+| p1: state through an `FnMut` bound (`apply3(g)`, b2_state_lost) | 301 403 | 303 403 | 303 403 |
+| p2: an owned `[dyn]` appended to, already full (b2_uaf) | 5 7; `--checked`: use after free | 7 7 | 7 7 |
+| p3: the same, starting empty | 1 3; 3 allocations leaked | 3 3, no leak | 3 3 |
+| p4: called directly in its template (`var g = ..; g(); g(); g()`) | 303 403 | 303 403 | 303 403 |
+| p5: an `FnMut` closure owning a `Noisy` (a `Drop`), through `FnOnce` | internal error (no `drop` recorded) | drop view, 8, drop value, 10 | the same |
+| p6: an `Fn` closure owning a `[dyn]`, read through an `Fn` bound | 32 34 | 32 34 | 32 34 |
+| p7: nested, a closure holding a closure holding `F`, both with state | 311 433 | 333 433 | 333 433 |
+| p8, p10, p11, p12: kept in a `Button<G>` field (method and provided method), an `Option`, a tuple, a user `Iterator` adapter, made in the generic callee | refused (`F` kept: §30.5.5) | refused | 304 404, 302 402, 1302 1402, 936 1236 |
+| p9: through a writable view `*G` (`call_via(&g)`) | 301 403 | 303 403 | 303 403 |
+| p13: an `FnOnce` closure (moves its array out), through `FnOnce` | 11 12 | 11 12 | 11 12 |
+| p14: `FnMut` twice, then through `FnOnce`, owning a `[dyn]` | 2 6; 3 leaked | 6 6, no leak | 6 6 |
+| p15: an `Fn` closure owning a `[dyn]`, through `*const G` and `*G` | 18 20 | 18 20 | 18 20 |
+| p16: cloned (`G: FnMut + Clone`) | refused (a view closure isn't `Clone`) | refused | 301303 401403 |
+| p17: copied (`G: FnMut + Copy`), each copy with its own state | 301301 401403 | 301303 401403 | 301303 401403 |
+| a closure made in `wrap<G>` holding `run<F>`'s closure, at two `F`s | clang: redefinition of type | 3014025033 40051062033 | the same |
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **CC-D1. The receiver is the body's own, fixed when the closure is
+  made; never re-decided at the instance.** The alternatives: a body
+  instance taking `Self` by value at view instances (the bug: state and
+  owners need the original); or refusing, in templates, closures with
+  state or owners that capture a type parameter that may be a view
+  closure (refuses programs main accepts, and rustc accepts them). The
+  template's check is what the body was proven against, so the call
+  follows it; the result is Rust's semantics at every instance.
+- **CC-D2. The two bugs met on the way are fixed here too**: the `FnOnce`
+  wrapper's unrecorded `drop` (klc's internal error, p5) and the shared
+  LLVM type name of two instances of a closure made in a template over
+  another template's closure (clang's refusal). Each is a crash on main
+  of a form the rule's paths reach (the `FnOnce` wrapper is the rule's
+  third cell; nested template closures are its nested case), each fix is
+  local (mono_traits.rs, lower.rs's `type_names`), and neither changes
+  the IR of a program main compiles: the first adds a recorded function
+  where main stopped, the second renames only a type whose name main
+  gave twice.
+- **CC-D3. §30's text stands, with §33 as the exception it names**: a
+  "view closure" in §30.4.4's call table and §30.5.4 is a closure that is
+  a view where made; one that becomes a view only at an instance (a value
+  closure in its template holding a type parameter's view closure) is
+  called as a value closure, and §30.4.4 and invariant 5 point here.
+- **CC-D4. One rule, also where main's copy was exact** (the review's
+  MINOR 1): at a view instance the IR changes, with the same behaviour,
+  for a template-made `Fn` closure called through `Fn` or `*const G` (it
+  changes nothing, so main's copy was indistinguishable), and for an `Fn`
+  or `FnMut` closure owning nothing called through `FnOnce` (main passed
+  it by value; CC lends it to its body through the `FnOnce` wrapper, with
+  no `drop`, as it owns nothing): the copy is gone. This goes beyond the
+  governing rule's "behaviour changes only where main's is the bug"
+  (the IR changes, the behaviour doesn't). Kept rather than a second path
+  that copies where a copy is exact: one rule is simpler to check, drops a
+  copy, and is Rust's `&self`. No program of the repository or the guide
+  has the shape (the comparison below: 0 IR differences); the review's
+  r/q01_stateless.kl is one (8 and 10 with main, CC and rustc).
+
+**Checks.** The governing rule against main b03e437's klc
+(~/.cache/kl-cc-tmp/cmp/cmp.py, J's cmp.py: each target its `// targets:`
+line names × plain, `-g`, `--checked`; IR byte for byte, diagnostics, and
+the x86 run's output): the repository's and the guide's 1181 programs
+(7191 builds): 0 newly refused, 0 IR differences, 0 diagnostics
+differences, 677 run with both with the same output. So no program in the
+repository or the guide calls a template-made closure through a bound at
+an instance where it holds a view closure. The four new run programs
+differ as they should (their 36 builds; main loses state, leaks, crashes
+in klc on closures_call_once_drop and in clang on
+closures_nested_template). tests/ir.sums: no recorded hash changed; the
+new programs are not recorded (for the supervisor after the merge, as
+before). The IR difference at an affected instance is exactly the call:
+main copied the closure into a temporary (`alloca` + `memcpy`) before
+each call of its body, CC passes the closure's own address; this is so
+also where the copy was exact (CC-D4).
+
+The generated corpus (~/.cache/kl-cc-tmp/bin/gen.py, 206 programs, each
+with a Rust twin; `F` bounded `Fn`, `FnMut` or `FnOnce`, run at a view
+closure and a value closure; the template closure with no state, a
+counter, an owned `[dyn]` starting empty or full, both, or moving its
+array out (`FnOnce`); alone, wrapped in a closure with or without state of
+its own; called through `Fn`, `FnMut`, `FnOnce`, a `*G` view, `FnMut`
+then `FnOnce`, directly in the template, or wrapped again by a closure
+made in a generic callee): x86, plain and `--checked --leak-check`.
+
+| | main | CC |
+|---|---|---|
+| builds | 176 (30 refused by clang: two instances of `wrap`'s closure with one type name) | 206 |
+| plain output differs from rustc's | 78 (state lost) | 0 |
+| `--checked --leak-check` differs (output, panic or leak) | 96: 36 use after free or double free panics, 24 state lost, 18 state lost and leaks, 18 leaks only (an `FnMut`/`Fn` closure called through `FnOnce`) | 0 |
+
+The `F: FnOnce` programs (18) and those without a view instance in the
+call are identical with both. Every corpus program and probe was also
+built with a debug klc, whose differential recheck (mono.rs `recheck`, D19:
+own.rs and borrow.rs again on every instance and its callers, the drops
+recorded) runs on the instances: 0 klc bugs (222 programs; the 5 refused
+probes refused as with the release klc).
+
+**Tests.** run/closures_call_state.kl (b2_state_lost, the direct call,
+nested, through `*G`, `Copy` copies), run/closures_call_owner.kl (b2_uaf,
+an empty array, an `Fn` reader, an `FnOnce` closure, `FnMut` then
+`FnOnce`, `*const G` and `*G`; `--leak-check`),
+run/closures_call_once_drop.kl (a `Noisy` through `FnOnce`, in a plain
+function and both instances), run/closures_nested_template.kl (`wrap`'s
+closure at two instances); each output is rustc's for its twin
+(~/.cache/kl-cc-tmp/probes/t_*.rs), and each runs checked too (the
+suite). No guide change: the guide never says how a closure is passed to
+its body; its programs behave the same.
+
+**Status.** CC1 28546aa (this design), CC2 fd63bd6 (the rule, the
+`FnOnce` wrapper's `drop`, tests), CC3 e396352 (the type names), CC4
+99fbc44 (docs: this status, §30.4.4's and invariant 5's pointers here,
+README, OPEN_ITEMS §1g and §2), CC5 a118cfd (the review's fixes, below),
+CC6 (this status line). `cargo test` release and debug in full: 167 unit
+tests and the suite's 7261 passed, 0 failed, each (after CC5 as after
+CC4). editors/vscode-test not run (no tooling changed).
+
+**The review's fixes.** The independent review of 99fbc44
+(~/.cache/kl-cc-review/review.md: 0 BLOCKER, 0 MAJOR, 1 MINOR, 3 NIT;
+nothing unsound; its own probes and a 56-program corpus all CC = rustc),
+fixed in CC5: **MINOR 1**, the IR also changes where main's copy was
+exact: recorded as CC-D4, one rule kept, no second path. **NIT 1**:
+run/closures_call_once_drop.kl gains `via_once`, an `Fn` closure owning a
+`Noisy` through `FnOnce` (main compiled it and, at the view instance,
+skipped the `drop` and leaked). **NIT 2**: `fn_call`'s comment for a
+by-value body, and §30.4.4's wrapping and naming (`fn_call`, not
+`builtin_op`). **NIT 3**: lower.rs `type_names`' doc comment; a group of
+types sharing a name with two or more without an internal module's name
+gives every one its `Form::Linkage` name (no ambiguous name, no
+dependence on the order the instances were made). The comparison rerun
+after CC5 (the same 1181 programs, 7191 builds): 0 newly refused, 0 IR
+differences, 0 diagnostics differences, 677 identical runs, as before;
+the corpus (206) unchanged, every program = rustc with CC.

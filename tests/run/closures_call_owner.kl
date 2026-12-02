@@ -1,0 +1,116 @@
+// A closure that owns, called in the receiver mode it was made with (fix
+// CC, plan §33): made in a generic body with a capture of the body's `F`
+// and an owned `[dyn]` array, at the instance whose `F` is a view closure.
+// Called on a copy (main before CC), its appends went to the copy, whose
+// growth freed the array the closure still held (a use after free under
+// `--checked`), and an `FnOnce` call of it was never dropped (a leak). The
+// output is rustc's for the Rust twins (`Vec` for `[dyn]`).
+// flags: --leak-check
+
+fn apply3<G: FnMut() -> i64>(g: G) -> i64 {
+    var g = g;
+    g();
+    g();
+    g()
+}
+
+/// Appends to an array already full (the supervisor's b2_uaf).
+fn grow_full<F: Fn() -> i64>(f: F) -> i64 {
+    var v: [dyn]i64 = [];
+    append(&v, 1);
+    var i = 0;
+    while v.len < v.cap {
+        append(&v, i);
+        i += 1;
+    }
+    let base = v.len;
+    let g = move || {
+        append(&v, f());
+        v.len - base
+    };
+    apply3(g)
+}
+
+/// Appends to an empty array.
+fn grow<F: Fn() -> i64>(f: F) -> i64 {
+    var v: [dyn]i64 = [];
+    let g = move || {
+        append(&v, f());
+        v.len
+    };
+    apply3(g)
+}
+
+fn apply2<G: Fn() -> i64>(g: G) -> i64 {
+    g() + g()
+}
+
+/// Reads its array only (`Fn`).
+fn sum_with<F: Fn() -> i64>(f: F) -> i64 {
+    var v: [dyn]i64 = [];
+    append(&v, 5);
+    append(&v, 6);
+    let g = move || f() + v[0] + v[1] + v.len;
+    apply2(g)
+}
+
+fn once<G: FnOnce() -> i64>(g: G) -> i64 {
+    g()
+}
+
+/// An `FnOnce` closure: it moves its array out.
+fn take_all<F: Fn() -> i64>(f: F) -> i64 {
+    var v: [dyn]i64 = [];
+    append(&v, 7);
+    let g = move || {
+        let w = v;
+        f() + w[0] + w.len
+    };
+    once(g)
+}
+
+fn twice_then_once<G: FnMut() -> i64>(g: G) -> i64 {
+    var g = g;
+    g();
+    g();
+    once(g)
+}
+
+/// An `FnMut` closure called twice, then once through `FnOnce`, which
+/// drops it.
+fn grow_then_once<F: Fn() -> i64>(f: F) -> i64 {
+    var v: [dyn]i64 = [];
+    let g = move || {
+        append(&v, f());
+        append(&v, f());
+        v.len
+    };
+    twice_then_once(g)
+}
+
+fn call_ref<G: Fn() -> i64>(g: *const G) -> i64 {
+    g()
+}
+
+fn call_mut<G: FnMut() -> i64>(g: *G) -> i64 {
+    g()
+}
+
+/// Through a read-only view and a writable one.
+fn read_via<F: Fn() -> i64>(f: F) -> i64 {
+    var v: [dyn]i64 = [];
+    append(&v, 5);
+    var g = move || f() + v[0] + v.len;
+    call_ref(&g) + call_mut(&g)
+}
+
+fn main() {
+    var n = 3;
+    print(grow_full(|| n), " ", grow(|| n), " ", sum_with(|| n), " ", take_all(|| n), " ", grow_then_once(|| n), " ", read_via(|| n), "\n");
+    n = 4;
+    print(grow_full(move || n), " ", grow(move || n), " ", sum_with(move || n), " ", take_all(move || n), " ", grow_then_once(move || n), " ", read_via(move || n), "\n");
+}
+
+// out: 3 3 32 11 6 18
+// out: 3 3 34 12 6 20
+// stderr: leak check: 0 allocations outstanding

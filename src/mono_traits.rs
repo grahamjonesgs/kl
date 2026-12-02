@@ -256,7 +256,16 @@ impl Mono {
             let Type::Struct(sid) = st else { unreachable!() };
             let (c, cargs) = crate::types::closure_of(*sid, &d).unwrap();
             let (body, captures) = (c.body, !c.captures.is_empty());
-            let view = crate::types::view_like(st, &d);
+            // The receiver the body takes, fixed when the closure was made
+            // (fix CC, plan §33): a view of it (`*const Self`, `*Self`) or
+            // `Self`. Never the instance's view-ness: a closure made where
+            // it holds no view (its template) and holding a view closure
+            // at this instance still takes a view of itself, and is called
+            // so, never on a copy, which would lose its own state.
+            let takes = prog.funcs[body].params.first().map(|&p| match &prog.funcs[body].locals[p].ty {
+                Type::Ptr(_, v) => Some(*v),
+                _ => None,
+            });
             let Some(inst) = (if cargs.is_empty() { Some(body) } else { self.instance(prog, body, cargs, at, span, diags) }) else { return ex(H::Bool(false), ty) };
             if !captures {
                 // No receiver: a place needn't be evaluated; anything else
@@ -268,18 +277,12 @@ impl Mono {
                 }
                 return ex(H::Block(Block::new(vec![crate::hir::Stmt::Expr(recv)], Some(Box::new(call)), ty.clone())), ty);
             }
-            let want = if view {
-                None
-            } else {
-                match kind {
-                    FnKind::Fn => Some(View::Const),
-                    FnKind::Mut => Some(View::Mut),
-                    FnKind::Once => None,
-                }
-            };
+            let want = takes.flatten();
+            debug_assert!(want.is_none() || want == Some(if kind == FnKind::Fn { View::Const } else { View::Mut }), "a closure body's receiver against its kind");
             let r = match (want, k) {
-                // By value: a view closure (copied from a view of it) or an
-                // `FnOnce` one.
+                // A body taking `Self` (a view closure where made, or an
+                // `FnOnce` closure): the value, moved in for `FnOnce`, else
+                // copied from the view of it.
                 (None, FnKind::Once) => recv,
                 (None, _) => value_of(recv),
                 (Some(v), FnKind::Fn | FnKind::Mut) => Expr { ty: Type::Ptr(Box::new(st.clone()), v), ..recv },
@@ -302,6 +305,10 @@ impl Mono {
                     let mut stmts = vec![crate::hir::Stmt::Let(cl, recv), crate::hir::Stmt::Let(res, call)];
                     if owns {
                         stmts.push(crate::hir::Stmt::Expr(ex(H::Drop(Box::new(ex(H::Local(cl), st.clone()))), Type::Unit)));
+                        // The `drop`s it runs, recorded (fix CC): the walk
+                        // that records a `drop(x)`'s doesn't see this one,
+                        // made after its node was visited.
+                        self.drop_impls(prog, st, span, at, diags);
                     }
                     return ex(H::Block(Block::new(stmts, Some(Box::new(ex(H::Local(res), ty.clone()))), ty.clone())), ty);
                 }
