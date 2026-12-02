@@ -121,11 +121,16 @@ fn struct_ty_named(s: &crate::types::StructDef, name: &str) -> String {
 /// (`$iter.Take<iter.Enumerate<Range<i64>>>` of either, `Option<..>`, a
 /// tuple), or a program's own num.kl's `TryFromIntError` beside klc's,
 /// gave two types one name. Only a name two laid-out types share
-/// changes: each of those whose `Form::Linkage` name keeps one of klc's
-/// internal modules (`$iter.`, `$num.`) takes that one, so the program's
-/// own type keeps the plain name (if every one of them has one, all but
-/// the first); a backstop numbers anything still shared (`#2`). Every
-/// program without such a pair keeps its IR.
+/// changes, each of those types taking its `Form::Linkage` name: those
+/// whose name keeps one of klc's internal modules (`$iter.`, `$num.`), so
+/// that the program's own type keeps the plain name when it is the only
+/// one without (if every one has one, all but the first take it); and,
+/// when two or more have none (fix CC: two instances of a closure made in
+/// a template over another template's closure, whose shown names omit the
+/// inner closure's type arguments), every one of the group, so that no
+/// name is ambiguous or depends on the order the types were made. A
+/// backstop numbers anything still shared (`#2`). Every program without
+/// such a pair keeps its IR.
 fn type_names(prog: &Program) -> (Vec<String>, Vec<String>) {
     let d = prog.defs();
     let mut structs: Vec<String> = prog.structs.iter().map(struct_ty_name).collect();
@@ -159,13 +164,17 @@ fn type_names(prog: &Program) -> (Vec<String>, Vec<String>) {
     let mut taken: std::collections::HashSet<String> = structs.iter().chain(enums.iter()).cloned().collect();
     for group in &shared {
         let internal: Vec<bool> = group.iter().map(|x| exact(x).0).collect();
-        // The one that keeps the name: the first without an internal
-        // module's name, else the first. (Fix CC: two without one, as two
-        // instances of a closure made in a template whose type arguments
-        // are instances of another template's closure, kept one name.)
-        let keep = internal.iter().position(|&b| !b).unwrap_or(0);
+        // The one that keeps the name: the only one without an internal
+        // module's name, or the first when every one has one; none when
+        // two or more have none (fix CC).
+        let plain = internal.iter().filter(|&&b| !b).count();
+        let keep = match plain {
+            0 => Some(0),
+            1 => internal.iter().position(|&b| !b),
+            _ => None,
+        };
         for (k, x) in group.iter().enumerate() {
-            if k == keep {
+            if Some(k) == keep {
                 continue;
             }
             let mut n = exact(x).1;

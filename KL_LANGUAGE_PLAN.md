@@ -18239,16 +18239,17 @@ argument holding views, whose loans main's rule already checks against
 the other arguments (§30.5.6). No view of a struct holding views is
 made, at the call or in the body (§30.5.8). In a generic body the call is
 the bound's trait call (the template can't know `F` is a view closure);
-at an instance whose `F` is one, mono_traits.rs's `builtin_op` makes it
+at an instance whose `F` is one, mono_traits.rs's `fn_call` makes it
 the body's call with the closure copied from the receiver, after every
 check has run. (A "view closure" here is one where it is made. A value
 closure made in a generic body that holds a view closure only at an
 instance, through a capture of `f: F`, is called as its template was
-checked, through a view of itself: fix CC, §33.) **A call through a view** `f: *G` or `*const G` (J0c, the
-verification's MINOR 1) passes `f` itself, a copy of the view, where
-`G`'s call takes `&g`: `builtin_op` makes `FnMut.call_mut(f, ..)` with
-`G`'s receiver, or at an instance whose `G` is a view closure the body's
-call with the closure copied from `*f`; no `**G` is ever made. **A view
+checked, through a view of itself: fix CC, §33.) **A call through a
+view** `f: *G` or `*const G` (J0c, the verification's MINOR 1) passes
+`f` itself, a copy of the view, where `G`'s call takes `&g`: `fn_call`
+makes `FnMut.call_mut(f, ..)` with `G`'s receiver, or at an instance
+whose `G` is a view closure the body's call with the closure copied from
+`*f`; no `**G` is ever made. **A view
 closure needs no `var` to be called** (J0c, MINOR 4): it is called by
 copy, so `let f = |x: i64| n += x; f(1);` works, and so does `(0..3).
 for_each(|i| f(i))`, which copies `f` (a `Copy` value holding views) into
@@ -21090,12 +21091,14 @@ monomorphization, and lowering never asks whether a type is a view. So:
   not its type arguments: `{closure@a.kl:25:13}<{closure@a.kl:32:13}>`
   twice), and lower.rs's `type_names` numbered only the names of klc's
   internal modules' types, so clang refused the IR ("redefinition of
-  type"), on main already. Now every type in such a group but one (the
-  first, or the first without an internal module's name) takes its
+  type"), on main already. Now, when two or more types of such a group
+  have no internal module's name, every type of the group takes its
   `Form::Linkage` name, which shows the inner closure's type arguments
   (`{closure@a.kl:25:13}<{closure@a.kl:32:13}<{closure@a.kl:40:15}>>`),
-  numbered (`#2`) only if that is taken too, as the function's comment
-  always said; a program without such a pair keeps its IR.
+  so no name is ambiguous or depends on the order the instances were made
+  (the review's NIT 3); numbered (`#2`) only if that is taken too. Groups
+  with one such type or none are named as on main; a program without such
+  a pair keeps its IR.
 - **Closures stored in tuples, `Option`s, structs at instances**: a
   generic callee that keeps its `G` (a `Button<G>`, `Some(g)`, `(g, 1)`,
   an adapter) makes `G` not call-only, so the caller's closure holding
@@ -21173,6 +21176,19 @@ x86, plain and `--checked --leak-check`):
   a view where made; one that becomes a view only at an instance (a value
   closure in its template holding a type parameter's view closure) is
   called as a value closure, and §30.4.4 and invariant 5 point here.
+- **CC-D4. One rule, also where main's copy was exact** (the review's
+  MINOR 1): at a view instance the IR changes, with the same behaviour,
+  for a template-made `Fn` closure called through `Fn` or `*const G` (it
+  changes nothing, so main's copy was indistinguishable), and for an `Fn`
+  or `FnMut` closure owning nothing called through `FnOnce` (main passed
+  it by value; CC lends it to its body through the `FnOnce` wrapper, with
+  no `drop`, as it owns nothing): the copy is gone. This goes beyond the
+  governing rule's "behaviour changes only where main's is the bug"
+  (the IR changes, the behaviour doesn't). Kept rather than a second path
+  that copies where a copy is exact: one rule is simpler to check, drops a
+  copy, and is Rust's `&self`. No program of the repository or the guide
+  has the shape (the comparison below: 0 IR differences); the review's
+  r/q01_stateless.kl is one (8 and 10 with main, CC and rustc).
 
 **Checks.** The governing rule against main b03e437's klc
 (~/.cache/kl-cc-tmp/cmp/cmp.py, J's cmp.py: each target its `// targets:`
@@ -21188,7 +21204,8 @@ closures_nested_template). tests/ir.sums: no recorded hash changed; the
 new programs are not recorded (for the supervisor after the merge, as
 before). The IR difference at an affected instance is exactly the call:
 main copied the closure into a temporary (`alloca` + `memcpy`) before
-each call of its body, CC passes the closure's own address.
+each call of its body, CC passes the closure's own address; this is so
+also where the copy was exact (CC-D4).
 
 The generated corpus (~/.cache/kl-cc-tmp/bin/gen.py, 206 programs, each
 with a Rust twin; `F` bounded `Fn`, `FnMut` or `FnOnce`, run at a view

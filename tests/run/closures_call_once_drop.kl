@@ -3,8 +3,10 @@
 // body on a view of it and drops it, running `Noisy`'s `drop`. Main
 // before CC didn't record that `drop` (klc's internal error, "no `drop`
 // recorded for Noisy"), in a plain function too, and at the instance whose
-// `F` is a view closure didn't drop the closure at all. The output is
-// rustc's for the Rust twin.
+// `F` is a view closure didn't drop the closure at all. `via_once` (the
+// CC review's NIT 1): an `Fn` closure owning a `Noisy`, through `FnOnce`;
+// main compiled it, and at the view instance skipped the `drop` and
+// leaked. The output is rustc's for the Rust twin.
 // flags: --leak-check
 
 #[allow(all_zero_drop)]
@@ -42,18 +44,30 @@ fn run<F: Fn() -> i64>(f: F, name: str) -> i64 {
     once(g)
 }
 
+fn via_once<F: Fn() -> i64>(f: F, name: str) -> i64 {
+    let z = Noisy { name: format(name, "-once") };
+    let g = move || f() + z.name.len;
+    once(g)
+}
+
 fn main() {
     print(plain("plain"), "\n");
     var n = 3;
     print(run(|| n, "view"), "\n");
+    print(via_once(|| n, "view"), "\n");
     n = 4;
     print(run(move || n, "value"), "\n");
+    print(via_once(move || n, "value"), "\n");
 }
 
 // out: drop plain
 // out: 6
 // out: drop view
 // out: 8
+// out: drop view-once
+// out: 12
 // out: drop value
 // out: 10
+// out: drop value-once
+// out: 14
 // stderr: leak check: 0 allocations outstanding

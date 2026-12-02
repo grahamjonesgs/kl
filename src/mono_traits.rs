@@ -280,8 +280,9 @@ impl Mono {
             let want = takes.flatten();
             debug_assert!(want.is_none() || want == Some(if kind == FnKind::Fn { View::Const } else { View::Mut }), "a closure body's receiver against its kind");
             let r = match (want, k) {
-                // By value: a view closure (copied from a view of it) or an
-                // `FnOnce` one.
+                // A body taking `Self` (a view closure where made, or an
+                // `FnOnce` closure): the value, moved in for `FnOnce`, else
+                // copied from the view of it.
                 (None, FnKind::Once) => recv,
                 (None, _) => value_of(recv),
                 (Some(v), FnKind::Fn | FnKind::Mut) => Expr { ty: Type::Ptr(Box::new(st.clone()), v), ..recv },
