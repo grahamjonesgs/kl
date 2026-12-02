@@ -1,0 +1,44 @@
+// A closure made in a generic body whose type argument is a closure made
+// in another generic body, at two instances of that one (fix CC, plan
+// §33): `wrap`'s closure at `G` = `run`'s closure holding a view closure
+// and at `G` = `run`'s closure holding a value closure. Both instances
+// were given one LLVM type name (a closure's name shows its template, not
+// its arguments), which clang refused ("redefinition of type"); the second
+// is numbered now. Each is called through a view of itself, keeping its
+// state. The output is rustc's for the Rust twin.
+
+fn apply3<G: FnMut() -> i64>(g: G) -> i64 {
+    var g = g;
+    let a = g();
+    let b = g();
+    a * 1000000 + b * 1000 + g()
+}
+
+fn wrap<G: FnMut() -> i64>(g: G) -> i64 {
+    var g = g;
+    var c = 0;
+    let h = move || {
+        c += 1;
+        g() * 10 + c
+    };
+    apply3(h)
+}
+
+fn run<F: Fn() -> i64>(f: F) -> i64 {
+    var k = 0;
+    var g = move || {
+        k += 1;
+        f() * 100 + k
+    };
+    wrap(g)
+}
+
+fn main() {
+    var n = 3;
+    print(run(|| n), "\n");
+    n = 40;
+    print(run(move || n), "\n");
+}
+
+// out: 3014025033
+// out: 40051062033

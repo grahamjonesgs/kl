@@ -159,9 +159,13 @@ fn type_names(prog: &Program) -> (Vec<String>, Vec<String>) {
     let mut taken: std::collections::HashSet<String> = structs.iter().chain(enums.iter()).cloned().collect();
     for group in &shared {
         let internal: Vec<bool> = group.iter().map(|x| exact(x).0).collect();
-        let all = internal.iter().all(|&b| b);
+        // The one that keeps the name: the first without an internal
+        // module's name, else the first. (Fix CC: two without one, as two
+        // instances of a closure made in a template whose type arguments
+        // are instances of another template's closure, kept one name.)
+        let keep = internal.iter().position(|&b| !b).unwrap_or(0);
         for (k, x) in group.iter().enumerate() {
-            if !(internal[k] && !all || all && k > 0) {
+            if k == keep {
                 continue;
             }
             let mut n = exact(x).1;
