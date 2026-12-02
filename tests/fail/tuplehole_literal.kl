@@ -149,8 +149,8 @@ fn main() {
 // error: tuplehole_literal.kl:107:13: error: this tuple holds two views of `*p`, and one of them is writable
 // error: tuplehole_literal.kl:115:13: error: this tuple holds two views of `*n`, and one of them is writable
 // error: tuplehole_literal.kl:123:7: error: this tuple holds two views of `*n`, and one of them is writable
-// error: tuplehole_literal.kl:127:11: error: this tuple holds two views of `t[..]`, and one of them is writable
-// error: tuplehole_literal.kl:131:13: error: this tuple holds two views of `t[..]`, and one of them is writable
+// error: tuplehole_literal.kl:127:11: error: this tuple holds two views of what `t` views, and one of them is writable
+// error: tuplehole_literal.kl:131:13: error: this tuple holds two views of what `t` views, and one of them is writable
 // error: = note: whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other
 // error: tuplehole_literal.kl:40:10: note: one is `s`
 // error: tuplehole_literal.kl:40:13: note: and the other is `n`

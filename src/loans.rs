@@ -65,6 +65,47 @@ struct State {
     /// The views made from a variable (copies of its value, views made
     /// through it) whose variable got a new value since, on some path.
     stale: BTreeSet<Var>,
+    /// The value each variable holds, for its parts (milestone TH, plan
+    /// §31): by where it was made, as `vids`, but a value made in a block
+    /// is a new one each time the block runs (`restart`), so one name
+    /// never stands for two values that are both in use.
+    tvals: BTreeMap<Var, Vid>,
+    /// Where each variable's views lie (milestone TH): for a value of
+    /// `tvals`, the path of its part they lie within (elements of tuples,
+    /// variants' values), and whether they are that part exactly (so a
+    /// further element of it is a part too). A tuple's elements are apart
+    /// (the rule TH checks where one is made), so two views within apart
+    /// parts of one value are apart.
+    parts: BTreeMap<Var, Parts>,
+}
+
+/// A variable's parts (`State::parts`).
+type Parts = BTreeMap<Vid, (Vec<u32>, bool)>;
+
+/// Do two views lie within apart parts of one value (milestone TH)?
+fn parts_apart(a: &Parts, b: &Parts) -> bool {
+    a.iter().any(|(v, (pa, _))| b.get(v).is_some_and(|(pb, _)| !pa.starts_with(pb) && !pb.starts_with(pa)))
+}
+
+/// What all of `each` lie within: the values they all have parts of, at
+/// the paths' common start (not exact: a value made of them is another;
+/// none for none).
+fn parts_meet(mut each: impl Iterator<Item = Parts>) -> Parts {
+    let Some(mut out) = each.next() else { return Parts::new() };
+    for o in each {
+        out.retain(|v, (p, _)| match o.get(v) {
+            Some((q, _)) => {
+                let n = p.iter().zip(q).take_while(|(x, y)| x == y).count();
+                p.truncate(n);
+                true
+            }
+            None => false,
+        });
+    }
+    for x in out.values_mut() {
+        x.1 = false;
+    }
+    out
 }
 
 /// A view value: made by event `i` of block `b`, or the join of different
@@ -104,8 +145,86 @@ impl State {
         self.stale.extend(o.stale.iter().copied());
     }
 
+    /// `o`'s values and parts (milestone TH) joined into this state's,
+    /// where block `at` starts. (The fixpoint joins the latest of each
+    /// path, not all it has seen: a value a path held before the loop
+    /// around it settled is no value of the block's.)
+    fn join_values(&mut self, o: &State, at: usize) {
+        // A variable set on one of the paths only (a temporary of a loop's
+        // body, where the loop starts) holds what it holds on that one: on
+        // the other it isn't used before it is set. Set on both, a value of
+        // its own here unless the same one; a part holds on every path or
+        // isn't known: the paths' common start, exact only if both are and
+        // they are the same.
+        let keys: BTreeSet<Var> = self.tvals.keys().chain(o.tvals.keys()).copied().collect();
+        let (mut tvals, mut parts) = (BTreeMap::new(), BTreeMap::new());
+        for v in keys {
+            let (val, p) = match (self.tvals.get(&v), o.tvals.get(&v)) {
+                (Some(a), None) => (*a, self.parts.get(&v).cloned().unwrap_or_default()),
+                (None, Some(b)) => (*b, o.parts.get(&v).cloned().unwrap_or_default()),
+                (Some(a), Some(b)) => {
+                    let val = if a == b { *a } else { Vid::Phi(at as u32, v) };
+                    let mut mine = self.parts.get(&v).cloned().unwrap_or_default();
+                    let theirs = o.parts.get(&v).cloned().unwrap_or_default();
+                    mine.retain(|val, (p, e)| match theirs.get(val) {
+                        Some((q, f)) => {
+                            let n = p.iter().zip(q).take_while(|(x, y)| x == y).count();
+                            *e = *e && *f && p.len() == q.len() && n == p.len();
+                            p.truncate(n);
+                            true
+                        }
+                        None => false,
+                    });
+                    (val, mine)
+                }
+                (None, None) => continue,
+            };
+            tvals.insert(v, val);
+            if !p.is_empty() {
+                parts.insert(v, p);
+            }
+        }
+        self.tvals = tvals;
+        self.parts = parts;
+    }
+
+    /// The state where block `b` starts a run (milestone TH): the values
+    /// made in `b` (by its events, or where it starts) were made by an
+    /// earlier run of it, so a variable holding one holds a value of its
+    /// own now, and parts of them are forgotten.
+    fn restart(&mut self, b: usize) {
+        let made_here = |v: &Vid| matches!(v, Vid::At(x, _) | Vid::Phi(x, _) if *x as usize == b);
+        for (var, val) in self.tvals.iter_mut() {
+            if made_here(val) {
+                *val = Vid::Phi(b as u32, *var);
+            }
+        }
+        self.parts.retain(|_, ps| {
+            ps.retain(|val, _| !made_here(val));
+            !ps.is_empty()
+        });
+    }
+
+    /// Where `v`'s views lie (milestone TH): its parts, and all of the
+    /// value it holds.
+    fn full_parts(&self, v: Var) -> Parts {
+        let mut out = self.parts.get(&v).cloned().unwrap_or_default();
+        if let Some(val) = self.tvals.get(&v) {
+            out.insert(*val, (Vec::new(), true));
+        }
+        out
+    }
+
     fn get(&self, v: Var) -> &BTreeSet<LoanId> {
         self.vars.get(&v).unwrap_or(&NONE)
+    }
+
+    fn set_parts(&mut self, v: Var, p: Parts) {
+        if p.is_empty() {
+            self.parts.remove(&v);
+        } else {
+            self.parts.insert(v, p);
+        }
     }
 
     fn set(&mut self, v: Var, loans: BTreeSet<LoanId>) {
@@ -187,6 +306,7 @@ impl<'a> Loans<'a> {
         for (b, st) in states.iter().enumerate() {
             let Some(st) = st else { continue };
             let mut st = st.clone();
+            st.restart(b);
             for i in 0..self.cfg.blocks[b].evs.len() {
                 self.step(&mut st, b, i, Some(&mut found));
             }
@@ -223,8 +343,16 @@ impl<'a> Loans<'a> {
         states[0] = Some(State::default());
         let order = crate::borrow::rpo(self.cfg);
         let mut work: BTreeSet<(usize, usize)> = [(order[0], 0)].into_iter().collect();
+        // The values and parts each path last carried (milestone TH), by
+        // (to, from).
+        let mut edges: BTreeMap<(usize, usize), State> = BTreeMap::new();
+        // (Joining the latest paths only isn't monotone in the values: past
+        // this many steps, join all that was seen, which settles.)
+        let mut budget = 64 * n + 1024;
         while let Some((_, b)) = work.pop_first() {
+            budget = budget.saturating_sub(1);
             let mut st = states[b].clone().unwrap();
+            st.restart(b);
             for i in 0..self.cfg.blocks[b].evs.len() {
                 self.step(&mut st, b, i, None);
             }
@@ -233,6 +361,9 @@ impl<'a> Loans<'a> {
                 let mut out = st.clone();
                 out.vars.retain(|v, _| self.live_in[s].contains(v));
                 out.vids.retain(|v, _| self.live_in[s].contains(v));
+                out.tvals.retain(|v, _| self.live_in[s].contains(v));
+                out.parts.retain(|v, _| self.live_in[s].contains(v));
+                edges.insert((s, b), State { tvals: out.tvals.clone(), parts: out.parts.clone(), ..State::default() });
                 let changed = match &mut states[s] {
                     None => {
                         states[s] = Some(out);
@@ -241,6 +372,19 @@ impl<'a> Loans<'a> {
                     Some(old) => {
                         let before = old.clone();
                         old.join(&out, s);
+                        if budget == 0 {
+                            old.join_values(&out, s);
+                            if *old != before {
+                                work.insert((order[s], s));
+                            }
+                            continue;
+                        }
+                        let mut paths = edges.range((s, 0)..=(s, usize::MAX)).map(|(_, e)| e);
+                        let mut vals = paths.next().cloned().unwrap_or_default();
+                        for e in paths {
+                            vals.join_values(e, s);
+                        }
+                        (old.tvals, old.parts) = (vals.tvals, vals.parts);
                         *old != before
                     }
                 };
@@ -272,6 +416,7 @@ impl<'a> Loans<'a> {
                 continue;
             };
             let mut st = st.clone();
+            st.restart(b);
             let mut next = 0;
             for (i, sp) in marks {
                 while next <= i {
@@ -354,6 +499,7 @@ impl<'a> Loans<'a> {
         if let Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) = ev {
             st.vids.insert(*dst, new_vid.unwrap_or(Vid::At(b as u32, i as u32)));
         }
+        self.parts_step(st, b, i);
         let check = out.is_some();
         let mut errs: Vec<Found> = Vec::new();
         match ev {
@@ -452,12 +598,73 @@ impl<'a> Loans<'a> {
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
             Ev::Captures(caps, span) if check => self.apart_captures(st, caps, *span, &mut errs),
             Ev::Elems(elems, span) if check => self.apart_elems(st, elems, *span, &mut errs),
-            Ev::ElemAssign { new, old, tuple, write, span, name } if check && *write && self.live[b][i].contains(tuple) => self.apart_elem_assign(st, *new, *old, *span, name, &mut errs),
+            Ev::ElemAssign { new, old, tuple, at, write, span, name } if check && *write && self.live[b][i].contains(tuple) => self.apart_elem_assign(st, *new, *old, at, *span, name, &mut errs),
             Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
             _ => {}
         }
         if let Some(out) = out {
             out.extend(errs);
+        }
+    }
+
+    /// The values variables hold and their parts (milestone TH, plan §31)
+    /// after event `i` of block `b`: a copy of one variable holds its value
+    /// and parts; a part of a value (`Ev::Part`) lies at its path in that
+    /// value and in what that value lies within (further down, if that is
+    /// exact); a new value made of others, or a view made through one,
+    /// lies within what they all lie within; a parameter's value or a
+    /// view of a place is a new value, part of nothing known.
+    fn parts_step(&self, st: &mut State, b: usize, i: usize) {
+        let here = Vid::At(b as u32, i as u32);
+        match &self.cfg.blocks[b].evs[i] {
+            Ev::Copy { dst, srcs } if srcs.len() == 1 => {
+                match st.tvals.get(&srcs[0]).copied() {
+                    Some(v) => st.tvals.insert(*dst, v),
+                    None => st.tvals.remove(dst),
+                };
+                match st.parts.get(&srcs[0]).cloned() {
+                    Some(p) => st.parts.insert(*dst, p),
+                    None => st.parts.remove(dst),
+                };
+            }
+            Ev::Copy { dst, srcs } | Ev::Made { dst, srcs } => {
+                // (A view with no loans, a static str, can't overlap
+                // anything: it lies within what the others do.)
+                let p = parts_meet(srcs.iter().filter(|&&s| !st.get(s).is_empty()).map(|&s| st.full_parts(s)));
+                st.tvals.insert(*dst, here);
+                st.set_parts(*dst, p);
+            }
+            Ev::Part { dst, src, path, exact } => {
+                let mut p = Parts::new();
+                for (val, (q, e)) in st.full_parts(*src) {
+                    let mut q = q;
+                    if e {
+                        q.extend(path.iter().copied());
+                    }
+                    p.insert(val, (q, e && *exact));
+                }
+                st.tvals.insert(*dst, here);
+                st.set_parts(*dst, p);
+            }
+            Ev::Borrow { dst, place, .. } => {
+                let p = match place {
+                    Place::View(v, _) => parts_meet(std::iter::once(st.full_parts(*v))),
+                    _ => Parts::new(),
+                };
+                st.tvals.insert(*dst, here);
+                st.set_parts(*dst, p);
+            }
+            Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) => {
+                st.tvals.insert(*dst, here);
+                st.parts.remove(dst);
+            }
+            // (One variable for every static view, which views nothing: a
+            // value, never a part.)
+            Ev::Clear(dst) => {
+                st.tvals.insert(*dst, here);
+                st.parts.remove(dst);
+            }
+            _ => {}
         }
     }
 
@@ -700,22 +907,17 @@ impl<'a> Loans<'a> {
                 if !wi && !wj {
                     continue;
                 }
-                for &li in st.get(vi) {
-                    for &lj in st.get(vj) {
-                        let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
-                        if a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path) {
-                            let name = path_text(self.prog, self.f, if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path });
-                            let d = Diag::error(span, format!("this call gets two views of `{name}`, and may write through one of them"));
-                            let d = if li == lj {
-                                d.note(Some(self.site_span(li)), "both are this view, passed twice")
-                            } else {
-                                d.note(Some(self.site_span(li)), "one is taken here").note(Some(self.site_span(lj)), "and the other here")
-                            };
-                            let d = d.note(None, "a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value");
-                            errs.push((d, li, 4));
-                            return;
-                        }
-                    }
+                if let Some((li, lj)) = self.overlapping(st, vi, vj, &|_, _| false) {
+                    let name = path_text(self.prog, self.f, self.wide(li, lj));
+                    let d = Diag::error(span, format!("this call gets two views of `{name}`, and may write through one of them"));
+                    let d = if li == lj {
+                        d.note(Some(self.site_span(li)), "both are this view, passed twice")
+                    } else {
+                        d.note(Some(self.site_span(li)), "one is taken here").note(Some(self.site_span(lj)), "and the other here")
+                    };
+                    let d = d.note(None, "a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value");
+                    errs.push((d, li, 4));
+                    return;
                 }
             }
         }
@@ -739,195 +941,219 @@ impl<'a> Loans<'a> {
                 if !ci.1 && !cj.1 {
                     continue;
                 }
-                for &li in st.get(ci.0) {
-                    for &lj in st.get(cj.0) {
-                        let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
-                        if !(a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path)) || fresh(li) || fresh(lj) {
-                            continue;
-                        }
-                        let wide = if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path };
-                        let name = path_text(self.prog, self.f, wide);
-                        let mut d = Diag::error(span, format!("this closure captures `{}` and `{}`, two views of `{name}`, and may write through one of them", ci.2, cj.2))
-                            .note(Some(ci.3), format!("`{}` is used here", ci.2))
-                            .note(Some(cj.3), format!("`{}` is used here", cj.2));
-                        // Where a copy's view was taken (a parameter's own
-                        // view needs no note: it is the parameter).
-                        for (c, l, ln) in [(ci, li, a), (cj, lj, b)] {
-                            if ln.param.is_none() && (li != lj || l == li && std::ptr::eq(c, ci)) {
-                                let s = self.site_span(l);
-                                if s.hi > s.lo {
-                                    d = d.note(Some(s), format!("`{}` holds a view of `{}`, taken here", c.2, path_text(self.prog, self.f, &ln.path)));
-                                }
+                if let Some((li, lj)) = self.overlapping(st, ci.0, cj.0, &|li, lj| fresh(li) || fresh(lj)) {
+                    let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
+                    let wide = self.wide(li, lj);
+                    let name = path_text(self.prog, self.f, wide);
+                    let mut d = Diag::error(span, format!("this closure captures `{}` and `{}`, two views of `{name}`, and may write through one of them", ci.2, cj.2))
+                        .note(Some(ci.3), format!("`{}` is used here", ci.2))
+                        .note(Some(cj.3), format!("`{}` is used here", cj.2));
+                    // Where a copy's view was taken (a parameter's own
+                    // view needs no note: it is the parameter).
+                    for (c, l, ln) in [(ci, li, a), (cj, lj, b)] {
+                        if ln.param.is_none() && (li != lj || l == li && std::ptr::eq(c, ci)) {
+                            let s = self.site_span(l);
+                            if s.hi > s.lo {
+                                d = d.note(Some(s), format!("`{}` holds a view of `{}`, taken here", c.2, path_text(self.prog, self.f, &ln.path)));
                             }
                         }
-                        d = d.note(None, "a closure's body takes what it captures to be apart, as a function takes its view parameters, so it may write through one while it reads through the other");
-                        // The help: the capture named as the place's root is
-                        // the original; take the other's view inside the
-                        // closure from it.
-                        let root = match wide.root {
-                            Root::Local(id) | Root::Param(id) => Some(self.f.locals[id].name.clone()),
-                            _ => None,
-                        };
-                        let orig = [(ci, a), (cj, b)].into_iter().find(|(c, _)| Some(&c.2) == root.as_ref());
-                        let copy = [(ci, a), (cj, b)].into_iter().find(|(c, _)| Some(&c.2) != root.as_ref());
-                        let help = match (orig, copy) {
-                            // A copied closure beside the view it holds.
-                            _ if ci.4 != cj.4 => {
-                                let (c, o) = if ci.4 { (ci, cj) } else { (cj, ci) };
-                                format!("make `{}` inside this closure, so that it views `{name}` through this closure's `{}`, and the closure captures one view", c.2, o.2)
-                            }
-                            (Some((o, ol)), Some((c, cl))) if cl.path.proj.len() <= ol.path.proj.len() => {
-                                format!("use `{}` in the closure where it uses `{}` (both view `{name}`), so the closure captures one view", o.2, c.2)
-                            }
-                            // An element or payload: the path doesn't say which.
-                            (Some((o, _)), Some((c, cl))) if cl.path.proj.iter().any(|p| !matches!(p, Proj::Field(_))) || cl.approx => format!(
-                                "take the view inside the closure: make `{}` there from `{}`, as it is made here (read-only, `*const T` or `[]const T`, if the closure must be `Fn`), so the closure captures only `{}`; or copy what it reads into a value before the closure",
-                                c.2, o.2, o.2
-                            ),
-                            (Some((o, _)), Some((c, cl))) => format!(
-                                "take the view inside the closure: write `{}` there in place of `{}`, so the closure captures only `{}`; or copy what it reads into a value before the closure",
-                                path_text(self.prog, self.f, &cl.path),
-                                c.2,
-                                o.2
-                            ),
-                            _ => format!("capture one of them: use one of `{}` and `{}` in the body, or copy what it reads into a value before the closure", ci.2, cj.2),
-                        };
-                        errs.push((d.help(help), li, 4));
-                        return;
                     }
+                    d = d.note(None, "a closure's body takes what it captures to be apart, as a function takes its view parameters, so it may write through one while it reads through the other");
+                    // The help: the capture named as the place's root is
+                    // the original; take the other's view inside the
+                    // closure from it.
+                    let root = match wide.root {
+                        Root::Local(id) | Root::Param(id) => Some(self.f.locals[id].name.clone()),
+                        _ => None,
+                    };
+                    let orig = [(ci, a), (cj, b)].into_iter().find(|(c, _)| Some(&c.2) == root.as_ref());
+                    let copy = [(ci, a), (cj, b)].into_iter().find(|(c, _)| Some(&c.2) != root.as_ref());
+                    let help = match (orig, copy) {
+                        // A copied closure beside the view it holds.
+                        _ if ci.4 != cj.4 => {
+                            let (c, o) = if ci.4 { (ci, cj) } else { (cj, ci) };
+                            format!("make `{}` inside this closure, so that it views `{name}` through this closure's `{}`, and the closure captures one view", c.2, o.2)
+                        }
+                        (Some((o, ol)), Some((c, cl))) if cl.path.proj.len() <= ol.path.proj.len() => {
+                            format!("use `{}` in the closure where it uses `{}` (both view `{name}`), so the closure captures one view", o.2, c.2)
+                        }
+                        // An element or payload: the path doesn't say which.
+                        (Some((o, _)), Some((c, cl))) if cl.path.proj.iter().any(|p| !matches!(p, Proj::Field(_))) || cl.approx => format!(
+                            "take the view inside the closure: make `{}` there from `{}`, as it is made here (read-only, `*const T` or `[]const T`, if the closure must be `Fn`), so the closure captures only `{}`; or copy what it reads into a value before the closure",
+                            c.2, o.2, o.2
+                        ),
+                        (Some((o, _)), Some((c, cl))) => format!(
+                            "take the view inside the closure: write `{}` there in place of `{}`, so the closure captures only `{}`; or copy what it reads into a value before the closure",
+                            path_text(self.prog, self.f, &cl.path),
+                            c.2,
+                            o.2
+                        ),
+                        _ => format!("capture one of them: use one of `{}` and `{}` in the body, or copy what it reads into a value before the closure", ci.2, cj.2),
+                    };
+                    errs.push((d.help(help), li, 4));
+                    return;
                 }
             }
         }
+    }
+
+    /// The first two loans of `a` and `b` (in order) whose paths overlap
+    /// and that `skip` doesn't leave out: the check of a call's arguments,
+    /// a closure's captures and a tuple's elements (each its own `skip`).
+    fn overlapping(&self, st: &State, a: Var, b: Var, skip: &dyn Fn(LoanId, LoanId) -> bool) -> Option<(LoanId, LoanId)> {
+        for &la in st.get(a) {
+            for &lb in st.get(b) {
+                let (x, y) = (&self.loans[la as usize], &self.loans[lb as usize]);
+                if (x.path.prefix_of(&y.path) || y.path.prefix_of(&x.path)) && !skip(la, lb) {
+                    return Some((la, lb));
+                }
+            }
+        }
+        None
+    }
+
+    /// The shorter of two overlapping loans' paths (the place named).
+    fn wide(&self, a: LoanId, b: LoanId) -> &Path {
+        let (x, y) = (&self.loans[a as usize].path, &self.loans[b as usize].path);
+        if x.proj.len() <= y.proj.len() { x } else { y }
+    }
+
+    /// A place a tuple's views view, for its messages (milestone TH, the
+    /// review's MINOR 7): what a tuple or `Option` parameter's views
+    /// point to by its name, not as a slice's elements (`t[..]`) or a
+    /// pointer's target (`*o`).
+    fn tuple_place(&self, p: &Path) -> String {
+        if let Root::Param(id) = p.root
+            && p.proj.is_empty()
+            && !matches!(self.f.locals[id].ty, crate::types::Type::Ptr(..) | crate::types::Type::Slice(..) | crate::types::Type::Str)
+            && !crate::types::is_closure(&self.f.locals[id].ty, &self.prog.defs())
+        {
+            return format!("what `{}` views", self.f.locals[id].name);
+        }
+        format!("`{}`", path_text(self.prog, self.f, p))
     }
 
     /// A tuple literal's views (milestone TH, plan §31): whatever gets the
     /// tuple takes them to be apart (a function its tuple parameter's
     /// elements, a closure the tuple it captures; a copy out of one element
     /// doesn't conflict with a write through another), so two that view
-    /// one place, one of them writably (by its element's type), are
-    /// refused where the tuple is made, as a call's view arguments are.
-    /// Two elements made from apart elements of one tuple value are apart
-    /// (`parts`). A view the literal itself takes is checked where it is
-    /// taken (`(&x, &x)`, `(&x, p)`: the loan check reports it there), so
-    /// a pair is left to it when both are taken in the literal, or one is
-    /// a view of a place taken there (not through a view).
+    /// one place, one of them writably, are refused where the tuple is
+    /// made, as a call's view arguments are. Writably by the loans (the
+    /// review's MAJOR 3: one of the two overlapping loans is a write), the
+    /// elements' types only the first filter. Two elements within apart
+    /// parts of one value (`State::parts`: `(t.1, t.0)`, `let (x, y) = t;
+    /// (y, x)`) are apart. A view the literal itself takes is checked where
+    /// it is taken (`(&x, &x)`, `(&x, p)`: the loan check reports it
+    /// there), so a pair is left to it when both are taken in the literal,
+    /// or one is a view of a place taken there (not through a view).
     fn apart_elems(&self, st: &State, elems: &[Elem], span: Span, errs: &mut Vec<Found>) {
         let fresh = |l: LoanId| {
             let ln = &self.loans[l as usize];
             let s = self.site_span(l);
             ln.param.is_none() && s.lo >= span.lo && s.hi <= span.hi && s.hi > s.lo
         };
+        let skip = |li: LoanId, lj: LoanId| {
+            let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
+            let (fi, fj) = (fresh(li), fresh(lj));
+            !(a.write || b.write) || (fi && fj) || (fi && a.parents.is_empty()) || (fj && b.parents.is_empty())
+        };
         for (i, ei) in elems.iter().enumerate() {
             for ej in &elems[i + 1..] {
                 if !ei.write && !ej.write {
                     continue;
                 }
-                if let (Some(pi), Some(pj)) = (&ei.parts, &ej.parts)
-                    && pi.iter().all(|(ri, pi)| pj.iter().all(|(rj, pj)| ri == rj && !pi.starts_with(pj) && !pj.starts_with(pi)))
-                {
+                if parts_apart(&st.full_parts(ei.var), &st.full_parts(ej.var)) {
                     continue;
                 }
-                for &li in st.get(ei.var) {
-                    for &lj in st.get(ej.var) {
-                        let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
-                        if !(a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path)) {
-                            continue;
+                let Some((li, lj)) = self.overlapping(st, ei.var, ej.var, &skip) else { continue };
+                let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
+                let wide = self.wide(li, lj);
+                let name = self.tuple_place(wide);
+                let one = |e: &Elem| e.name.as_ref().map_or_else(|| "this element".to_string(), |n| format!("`{n}`"));
+                let mut d = Diag::error(span, format!("this tuple holds two views of {name}, and one of them is writable"))
+                    .note(Some(ei.span), format!("one is {}", one(ei)))
+                    .note(Some(ej.span), format!("and the other is {}", one(ej)));
+                // Where a view an element holds was taken (a parameter's own
+                // view needs no note: it is the parameter; nor one taken in
+                // the element itself).
+                if li == lj {
+                    let s = self.site_span(li);
+                    if a.param.is_none() && s.hi > s.lo {
+                        d = d.note(Some(s), format!("both are the view of {} taken here", self.tuple_place(&a.path)));
+                    }
+                } else {
+                    for (e, l, ln) in [(ei, li, a), (ej, lj, b)] {
+                        let s = self.site_span(l);
+                        if ln.param.is_none() && s.hi > s.lo && !(s.lo >= e.span.lo && s.hi <= e.span.hi) {
+                            let who = e.name.as_ref().map_or_else(|| "the element".to_string(), |n| format!("`{n}`"));
+                            d = d.note(Some(s), format!("{who} holds a view of {}, taken here", self.tuple_place(&ln.path)));
                         }
-                        let (fi, fj) = (fresh(li), fresh(lj));
-                        if (fi && fj) || (fi && a.parents.is_empty()) || (fj && b.parents.is_empty()) {
-                            continue;
-                        }
-                        let wide = if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path };
-                        let name = path_text(self.prog, self.f, wide);
-                        let one = |e: &Elem| e.name.as_ref().map_or_else(|| "this element".to_string(), |n| format!("`{n}`"));
-                        let mut d = Diag::error(span, format!("this tuple holds two views of `{name}`, and one of them is writable"))
-                            .note(Some(ei.span), format!("one is {}", one(ei)))
-                            .note(Some(ej.span), format!("and the other is {}", one(ej)));
-                        // Where a view an element holds was taken (a
-                        // parameter's own view needs no note: it is the
-                        // parameter; nor one taken in the element itself).
-                        if li == lj {
-                            let s = self.site_span(li);
-                            if a.param.is_none() && s.hi > s.lo {
-                                d = d.note(Some(s), format!("both are the view of `{}` taken here", path_text(self.prog, self.f, &a.path)));
-                            }
-                        } else {
-                            for (e, l, ln) in [(ei, li, a), (ej, lj, b)] {
-                                let s = self.site_span(l);
-                                if ln.param.is_none() && s.hi > s.lo && !(s.lo >= e.span.lo && s.hi <= e.span.hi) {
-                                    let who = e.name.as_ref().map_or_else(|| "the element".to_string(), |n| format!("`{n}`"));
-                                    d = d.note(Some(s), format!("{who} holds a view of `{}`, taken here", path_text(self.prog, self.f, &ln.path)));
-                                }
-                            }
-                        }
-                        d = d.note(None, "whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other");
-                        // The help: an element named as the place's root is
-                        // the one to keep; the other's view is taken from
-                        // it where it is used.
-                        let root = match wide.root {
-                            Root::Local(id) | Root::Param(id) => Some(self.f.locals[id].name.clone()),
-                            _ => None,
-                        };
-                        let keep = [ei, ej].into_iter().find(|e| e.name.is_some() && e.name == root);
-                        let other = [ei, ej].into_iter().find(|e| e.name != root);
-                        let help = match (keep, other) {
-                            (Some(k), Some(o)) => format!(
-                                "keep one view of `{name}` in the tuple: drop {} and make its view from {} where it is used, or put a copy of the value it reads in its place",
-                                one(o),
-                                one(k)
-                            ),
-                            _ => format!("keep one view of `{name}` in the tuple: make the other where it is used, from the one kept, or put a copy of the value it reads in its place"),
-                        };
-                        errs.push((d.help(help), li, 4));
-                        return;
                     }
                 }
+                d = d.note(None, "whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other");
+                // The help: an element named as the place's root is the one
+                // to keep; the other's view is taken from it where it is
+                // used.
+                let root = match wide.root {
+                    Root::Local(id) | Root::Param(id) => Some(self.f.locals[id].name.clone()),
+                    _ => None,
+                };
+                let keep = [ei, ej].into_iter().find(|e| e.name.is_some() && e.name == root);
+                let other = [ei, ej].into_iter().find(|e| e.name != root);
+                let help = match (keep, other) {
+                    (Some(k), Some(o)) => format!(
+                        "keep one view of {name} in the tuple: drop {} and make its view from {} where it is used, or put a copy of the value it reads in its place",
+                        one(o),
+                        one(k)
+                    ),
+                    _ => format!("keep one view of {name} in the tuple: make the other where it is used, from the one kept, or put a copy of the value it reads in its place"),
+                };
+                errs.push((d.help(help), li, 4));
+                return;
             }
         }
     }
 
-    /// A view given to an element of a tuple holding views (milestone TH):
-    /// it must be apart from the tuple's other elements, as a tuple
-    /// literal's are. The tuple's loans before (`old`) are its other
-    /// elements' and the replaced one's (they aren't told apart: a view
+    /// A view given to the element at `at` of a tuple holding views
+    /// (milestone TH): it must be apart from the tuple's other elements, as
+    /// a tuple literal's are. A view within the replaced element (a part
+    /// of the tuple's value before at `at` or below: `t.0 = nxt(t.0)`,
+    /// `let y = t.0; t.0 = y;`, `t.0 = (t.0.1, t.0.0)`) is (the review's
+    /// MAJOR 4). Otherwise its loans are checked against the tuple's
+    /// before (`old`), writably by the loans (MAJOR 3); those are its other
+    /// elements' and the replaced one's, which aren't told apart: a view
     /// overlapping only the one it replaces is refused too, as the loan
-    /// check and rustc already refuse it while the tuple is live, plan §31
-    /// THD3, unless it is made from that element, which borrow.rs leaves
-    /// out).
-    fn apart_elem_assign(&self, st: &State, new: Var, old: Var, span: Span, tuple: &str, errs: &mut Vec<Found>) {
+    /// check and rustc already refuse it while the tuple is live (plan §31
+    /// THD3).
+    fn apart_elem_assign(&self, st: &State, new: Var, old: Var, at: &[u32], span: Span, tuple: &str, errs: &mut Vec<Found>) {
+        if let Some(val) = st.tvals.get(&old)
+            && st.full_parts(new).get(val).is_some_and(|(p, _)| p.starts_with(at))
+        {
+            return;
+        }
         let fresh = |l: LoanId| {
             let ln = &self.loans[l as usize];
             let s = self.site_span(l);
             ln.param.is_none() && ln.parents.is_empty() && s.lo >= span.lo && s.hi <= span.hi && s.hi > s.lo
         };
-        for &ln in st.get(new) {
-            if fresh(ln) {
-                continue;
-            }
-            for &lo in st.get(old) {
-                let (a, b) = (&self.loans[ln as usize], &self.loans[lo as usize]);
-                if !(a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path)) {
-                    continue;
-                }
-                let wide = if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path };
-                let name = path_text(self.prog, self.f, wide);
-                let mut d = Diag::error(span, format!("this gives the tuple `{tuple}` two views of `{name}`, and one of them is writable"));
-                let s = self.site_span(ln);
-                if a.param.is_none() && s.hi > s.lo && !(s.lo >= span.lo && s.hi <= span.hi) {
-                    d = d.note(Some(s), format!("the view given is taken here, of `{}`", path_text(self.prog, self.f, &a.path)));
-                }
-                let s = self.site_span(lo);
-                if b.param.is_none() && s.hi > s.lo {
-                    d = d.note(Some(s), format!("`{tuple}` holds a view of `{}`, taken here", path_text(self.prog, self.f, &b.path)));
-                } else {
-                    d = d.note(None, format!("`{tuple}` holds a view of `{}`", path_text(self.prog, self.f, &b.path)));
-                }
-                d = d.note(None, "whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other");
-                let help = format!("give the element a view apart from what `{tuple}` holds, or make the view where it is used");
-                errs.push((d.help(help), ln, 4));
-                return;
-            }
+        let skip = |ln: LoanId, lo: LoanId| !(self.loans[ln as usize].write || self.loans[lo as usize].write) || fresh(ln);
+        let Some((ln, lo)) = self.overlapping(st, new, old, &skip) else { return };
+        let (a, b) = (&self.loans[ln as usize], &self.loans[lo as usize]);
+        let name = self.tuple_place(self.wide(ln, lo));
+        let mut d = Diag::error(span, format!("this gives the tuple `{tuple}` two views of {name}, and one of them is writable"));
+        let s = self.site_span(ln);
+        if a.param.is_none() && s.hi > s.lo && !(s.lo >= span.lo && s.hi <= span.hi) {
+            d = d.note(Some(s), format!("the view given is taken here, of {}", self.tuple_place(&a.path)));
         }
+        let s = self.site_span(lo);
+        if b.param.is_none() && s.hi > s.lo {
+            d = d.note(Some(s), format!("`{tuple}` holds a view of {}, taken here", self.tuple_place(&b.path)));
+        } else {
+            d = d.note(None, format!("`{tuple}` holds a view of {}", self.tuple_place(&b.path)));
+        }
+        d = d.note(None, "whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other");
+        let help = format!("give the element a view apart from what `{tuple}` holds, or make the view where it is used");
+        errs.push((d.help(help), ln, 4));
     }
 
     /// `swap`'s two places (milestone I, the second verification's BLOCKER
