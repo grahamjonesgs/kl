@@ -1,6 +1,6 @@
 // Milestone I-b (plan §28.7): iteration's errors. A read-only view in
 // `for`, a range of a type parameter, `rev()` outside a `for`, the
-// adapters given a number for a function (J-b: `B` unknown), a struct without
+// adapters given a number for a function (J-b says so), a struct without
 // `Iterator` (the help to implement it), `into_iter` through a view and
 // with arguments, `sum` with nothing to say its type, a `where` on
 // `Iterator.max` that the item doesn't meet, `map` and `collect` on an
@@ -87,7 +87,7 @@ fn main() {
 // error: declare `it` with `var`, or loop over `it` itself, which moves it into the loop
 // error: `for` over a `Range<T>` needs its ends to be of an integer type
 // error: `.rev()` makes no value: Kl's iterators only go forwards (there is no `DoubleEndedIterator`), so a range takes it only as a `for` loop's sequence
-// error: gtraits_iter_fail.kl:66:13: error: can't infer `B` for the method `Iterator.map`
+// error: gtraits_iter_fail.kl:66:25: error: `map` takes a function here, and this is an `i64`
 // error: cannot iterate over Bag (use an array, slice, str or a range `a..b`)
 // error: implement `Iterator` for `Bag` to loop over it: `impl Iterator for Bag { type Item = ...; fn next(var self) -> Option<Self.Item> { ... } }`
 // error: cannot iterate over *const Bag
@@ -96,7 +96,7 @@ fn main() {
 // error: can't infer `S` for the method `Iterator.sum`
 // error: give them: `.<TYPE>` after the name (the method `Iterator.sum` takes `<S>`)
 // error: `Pt` isn't `Ord`, which `Iterator.max` needs (its `where`)
-// error: gtraits_iter_fail.kl:77:14: error: can't infer `B` for the method `Iterator.map`
+// error: gtraits_iter_fail.kl:77:20: error: `map` takes a function here, and this is an `i64`
 // error: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable
 // error: `max` is a method of both `Ord` and `Iterator` for a `Both`: say which
 // error: write `Ord.max(both)` or `Iterator.max(both)`

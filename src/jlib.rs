@@ -42,6 +42,25 @@ pub const VAR_SELF: [&str; 5] = ["any", "all", "find", "find_map", "position"];
 pub const SLICE_METHODS: [&str; 7] = ["sort", "sort_by", "sort_by_key", "sort_unstable", "sort_unstable_by", "sort_unstable_by_key", "retain"];
 
 /// Is `m` one of J's `Iterator` methods?
+/// The index of the argument (after the receiver) that is the function,
+/// of one of `Iterator`'s methods that take one.
+pub fn fn_arg(m: &str) -> Option<usize> {
+    match m {
+        "fold" | "scan" => Some(1),
+        m if ITER_METHODS.contains(&m) => Some(0),
+        _ => None,
+    }
+}
+
+/// The closure's shape a method takes, for helps: `|x| ...`.
+pub fn closure_shape(m: &str) -> &'static str {
+    match m {
+        "fold" | "scan" => "|acc, x| ...",
+        "reduce" | "max_by" | "min_by" => "|a, b| ...",
+        _ => "|x| ...",
+    }
+}
+
 pub fn iter_method(m: &str) -> bool {
     ITER_METHODS.contains(&m)
 }

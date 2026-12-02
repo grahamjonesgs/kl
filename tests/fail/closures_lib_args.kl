@@ -1,0 +1,28 @@
+// `Iterator`'s methods that take a function, given something that can't
+// be one (the J-b reviews' core NIT 3, tools MINOR 2): on a type
+// parameter whose program has a trait of its own with that method, main's
+// missing-bound error stays (a program main refuses keeps its message);
+// elsewhere the error says the argument isn't a function. rustc refuses
+// each (E0277: expected a closure).
+
+trait Ext {
+    fn map(self: Self, k: i64) -> i64;
+}
+
+fn gen<I: Iterator<Item = i64>>(it: I) -> i64 { it.map(2) }
+
+fn main() {
+    let a = (0..4).map(3);
+    let b = (0..4).filter(1 + 1);
+    let c = (0..4).fold(0, 7);
+    let d = Some(2).map(4);
+}
+
+// error: closures_lib_args.kl:12:52: error: the method `map` needs `I: Ext`
+// error: = help: add the bound: `fn gen<I: Iterator<Item = i64> + Ext>`
+// error: closures_lib_args.kl:15:24: error: `map` takes a function here, and this is an `i64`
+// error: = help: give a closure: `|x| ...`
+// error: closures_lib_args.kl:16:27: error: `filter` takes a function here, and this is an `i64`
+// error: closures_lib_args.kl:17:28: error: `fold` takes a function here, and this is an `i64`
+// error: = help: give a closure: `|acc, x| ...`
+// error: closures_lib_args.kl:18:25: error: `map` takes a function here, and this is an `i64`

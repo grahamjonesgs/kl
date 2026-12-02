@@ -263,6 +263,33 @@ impl FnChecker<'_> {
                 0 => continue,
                 1 => {
                     let (t, mi) = cands[0];
+                    // One of milestone J's methods given something that
+                    // can't be a function where it takes one (`it.map(2)`,
+                    // the J-b reviews' core NIT 3 and tools MINOR 2): on a
+                    // type parameter whose program has a trait of its own
+                    // with that method, main's missing-bound error (a
+                    // program main refuses keeps its message); else that
+                    // the argument isn't a function.
+                    if self.g.traits.lang.iterator == Some(t)
+                        && let Some(k) = crate::jlib::fn_arg(&name.name)
+                        && args.get(k).is_some_and(not_a_function)
+                    {
+                        let it = self.g.traits.lang.iterator;
+                        let own = visible.iter().any(|v| Some(*v) != it && !self.g.traits.lang.is_lang(*v) && self.g.traits.defs[v.0].methods.iter().any(|x| x.name == name.name));
+                        if matches!(st, Type::Param(_)) && own {
+                            continue;
+                        }
+                        let xs: Vec<hir::Expr> = args.iter().map(|a| self.expr(a, None)).collect();
+                        if !xs[k].ty.contains_error() {
+                            let shown = self.show(&xs[k].ty).to_string();
+                            self.diags.push(
+                                Diag::error(args[k].span, format!("`{}` takes a function here, and this is {}", name.name, crate::names::a_code(&shown)))
+                                    .note(None, format!("`Iterator.{}` calls it with each value", name.name))
+                                    .help(format!("give a closure: `{}`", crate::jlib::closure_shape(&name.name))),
+                            );
+                        }
+                        return Ok(err_expr(span));
+                    }
                     return Ok(self.trait_call_on(t, mi, st, level, b, bspan, name, args, own, expected, span));
                 }
                 _ => {
@@ -2050,4 +2077,14 @@ impl FnChecker<'_> {
             None => true,
         }
     }
+}
+
+/// Can't be a function, whatever its type (milestone J-b): a literal, an
+/// operator's result, an array, tuple, range or struct literal.
+fn not_a_function(a: &ast::Expr) -> bool {
+    use ast::ExprKind as K;
+    matches!(
+        a.kind,
+        K::Int(_) | K::Float(_) | K::Char(_) | K::Bool(_) | K::Str(_) | K::Null | K::Alloc(..) | K::Layout(..) | K::StructLit { .. } | K::ArrayLit(_) | K::ArrayRepeat(..) | K::Unary(..) | K::Binary(..) | K::Cast(..) | K::Range(..) | K::Tuple(_)
+    )
 }
