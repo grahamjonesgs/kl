@@ -310,8 +310,8 @@ pub enum Ev {
     /// (§31.2: a swap, `let x = t.0; t.0 = t.1; t.1 = x;`).
     /// `leaves`: the paths of the tuple's views (its elements that aren't
     /// tuples), by which an element is apart from another when no fact says
-    /// so of the two whole.
-    ElemAssign { new: Option<Var>, old: Var, tuple: Var, at: Vec<u32>, others: Vec<Vec<u32>>, leaves: Vec<Vec<u32>>, write: bool, span: Span, name: String },
+    /// so of the two whole. `ty`: the tuple's type.
+    ElemAssign { new: Option<Var>, old: Var, tuple: Var, ty: Type, at: Vec<u32>, others: Vec<Vec<u32>>, leaves: Vec<Vec<u32>>, write: bool, span: Span, name: String },
     /// `swap`'s two places (milestone I, the second verification's
     /// BLOCKER 1): refused if they overlap and one is a view a call made
     /// (`index_mut`'s, a method's): two writable views of one owner, as
@@ -492,6 +492,9 @@ struct Builder<'a> {
 #[derive(Clone, Debug)]
 pub struct Elem {
     pub var: Var,
+    /// Its type, as the tuple's element (which elements its value has:
+    /// `Loans::holders_apart`).
+    pub ty: Type,
     pub write: bool,
     pub span: Span,
     pub name: Option<String>,
@@ -816,9 +819,10 @@ fn leaf_paths(t: &Type, d: &crate::types::Defs) -> Vec<Vec<u32>> {
         if !view_like(t, d) {
             return;
         }
-        // (Deeper than 8, or past 64 views: the path cut here stands for all
-        // the views below it, a leaf covering them, never dropped: the
-        // third verification's BLOCKER 1.)
+        // (Deeper than 8: the path cut here is a leaf covering all the views
+        // below it, never dropped: the third verification's BLOCKER 1. Past
+        // 64 views, each later element is such a leaf, covering its
+        // subtree: the list isn't capped, only the descent.)
         if out.len() >= 64 || path.len() >= 8 {
             out.push(path.clone());
             return;
@@ -1572,7 +1576,8 @@ impl<'a> Builder<'a> {
                     // A new value (milestone TH), made of the old one's other
                     // elements and the new view: loans.rs.
                     let name = self.f.locals[id].name.clone();
-                    self.emit(Ev::ElemAssign { new: v, old, tuple: lv, at, others, leaves, write, span: x.span, name });
+                    let ty = root.ty.clone();
+                    self.emit(Ev::ElemAssign { new: v, old, tuple: lv, ty, at, others, leaves, write, span: x.span, name });
                     self.emit(Ev::Init(pl));
                     return;
                 }
@@ -2055,7 +2060,7 @@ impl<'a> Builder<'a> {
                             H::Local(id) => Some(self.f.locals[*id].name.clone()),
                             _ => None,
                         };
-                        elems.push(Elem { var: v, write: view_writes(ft, &d), span: x.span, name });
+                        elems.push(Elem { var: v, ty: ft.clone(), write: view_writes(ft, &d), span: x.span, name });
                     }
                 }
                 let srcs: Vec<Var> = elems.iter().map(|el| el.var).collect();
