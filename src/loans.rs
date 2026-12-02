@@ -355,6 +355,9 @@ pub struct Loans<'a> {
     /// taken from the variable itself (the fourth verification's MAJOR 1:
     /// a copy of a wide tuple per element read).
     th_direct: HashMap<(usize, usize), Var>,
+    /// Milestone TH's errors where a tuple is made (`Ev::Elems`), kept apart
+    /// from main's so that they never hide one of main's (`run`).
+    th_found: std::cell::RefCell<Vec<Found>>,
 }
 
 impl<'a> Loans<'a> {
@@ -390,7 +393,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, th_found: Default::default() }
     }
 
     /// The automatic drops that drop something (milestone A).
@@ -414,6 +417,7 @@ impl<'a> Loans<'a> {
         // one place is an error where the tuple is used before another one
         // makes them apart (milestone TH, §31.2): at the assignment, with
         // where it is used.
+        let mut th = std::mem::take(&mut *self.th_found.borrow_mut());
         let diags = std::mem::take(&mut *self.elem_diags.borrow_mut());
         let fired = std::mem::take(&mut *self.elem_fired.borrow_mut());
         for (k, (d, l, prio)) in diags {
@@ -422,31 +426,39 @@ impl<'a> Loans<'a> {
                     Some(sp) => d.note(Some(*sp), "and the tuple is used here, while it may hold both"),
                     None => d.note(None, "and an element of the tuple is used while it may hold both, before another element assignment makes them apart"),
                 };
-                found.push((d, l, prio));
+                th.push((d, l, prio));
             }
         }
         // One statement may make several accesses that conflict with one
         // loan (`append(&xs, ...)` borrows `xs`, then writes it): report
-        // the most telling of them.
-        let keep: Vec<bool> = (0..found.len())
-            .map(|k| {
-                let (dk, lk, pk) = &found[k];
-                !found.iter().enumerate().any(|(j, (dj, lj, pj))| {
-                    let same = lj == lk && dj.span.lo <= dk.span.hi && dk.span.lo <= dj.span.hi && (pj > pk || (pj == pk && j < k));
-                    // Two views that conflict with each other (`swap(&x, &x)`).
-                    let mutual = j < k && dj.span == self.site_span(*lk) && dk.span == self.site_span(*lj);
-                    // One message per place: the most telling.
-                    let here = dj.span == dk.span && (pj > pk || (pj == pk && j < k));
-                    // A view across several calls: the first.
-                    let calls = *pj == 6 && *pk == 6 && lj == lk && j < k;
-                    // A drop's conflict with a loan already reported
-                    // (milestone A, AD15), or reported at another drop.
-                    let dropped = *pk == 0 && lj == lk && (*pj != 0 || j < k);
-                    same || mutual || here || calls || dropped
-                })
-            })
-            .collect();
-        out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, _, _), _)| d));
+        // the most telling of them. (`j` hides `k`; `before`: `j` comes
+        // first.)
+        let hides = |(dj, lj, pj): &Found, (dk, lk, pk): &Found, before: bool| {
+            let same = lj == lk && dj.span.lo <= dk.span.hi && dk.span.lo <= dj.span.hi && (pj > pk || (pj == pk && before));
+            // Two views that conflict with each other (`swap(&x, &x)`).
+            let mutual = before && dj.span == self.site_span(*lk) && dk.span == self.site_span(*lj);
+            // One message per place: the most telling.
+            let here = dj.span == dk.span && (pj > pk || (pj == pk && before));
+            // A view across several calls: the first.
+            let calls = *pj == 6 && *pk == 6 && lj == lk && before;
+            // A drop's conflict with a loan already reported
+            // (milestone A, AD15), or reported at another drop.
+            let dropped = *pk == 0 && lj == lk && (*pj != 0 || before);
+            same || mutual || here || calls || dropped
+        };
+        let keep: Vec<bool> = (0..found.len()).map(|k| !found.iter().enumerate().any(|(j, fj)| hides(fj, &found[k], j < k))).collect();
+        let mut kept: Vec<Found> = found.into_iter().zip(keep).filter(|(_, k)| *k).map(|(f, _)| f).collect();
+        // Milestone TH's errors (the fourth verification's run: one could
+        // hide one of main's that hid it in turn, and neither was told):
+        // never hiding main's, each hidden only by one told, the most
+        // telling first.
+        th.sort_by_key(|f| std::cmp::Reverse(f.2));
+        for f in th {
+            if !kept.iter().any(|j| hides(j, &f, true)) {
+                kept.push(f);
+            }
+        }
+        out.extend(kept.into_iter().map(|(d, _, _)| d));
     }
 
     /// The loans each variable may hold when each block starts (the
@@ -708,7 +720,7 @@ impl<'a> Loans<'a> {
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
             Ev::Captures(caps, span) if check => self.apart_captures(st, caps, *span, &mut errs),
-            Ev::Elems(elems, span) if check => self.apart_elems(st, elems, *span, &mut errs),
+            Ev::Elems(elems, span) if check => self.apart_elems(st, elems, *span, &mut self.th_found.borrow_mut()),
             Ev::ElemAssign { new, old, ty, at, others, leaves, write, span, name, .. } if check && *write => self.apart_elem_assign(st, b, i, *new, *old, ty, at, others, leaves, *span, name),
             Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
             _ => {}
