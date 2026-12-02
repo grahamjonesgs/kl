@@ -1,0 +1,108 @@
+// flags: --leak-check
+// Fix OP (plan §34): an operator, compound assignment, `[]` or `?` on a
+// tuple or `Option` holding no view (an owning closure, a number, a
+// String) is checked as its method call is, and accepted as before; the
+// same programs main ran, with rustc's output for their twins
+// (~/.cache/kl-op-tmp/probes/t_op_values.rs).
+use ops.{Add, AddAssign, Index, IndexMut};
+
+struct L { v: i64 }
+
+impl<A: Fn() -> i64, B> Add<L> for (A, B) {
+    type Output = i64;
+    fn add(self: Self, r: L) -> i64 {
+        (self.0)() + r.v
+    }
+}
+
+impl<A: Fn() -> i64, B> AddAssign<L> for (A, B) {
+    fn add_assign(var self, r: L) {
+        print((self.0)() + r.v, " ");
+    }
+}
+
+impl<A: Fn() -> i64, B> Index<L> for (A, B) {
+    type Output = B;
+    fn index(self, i: L) -> *const B {
+        print((self.0)(), " ");
+        &self.1
+    }
+}
+
+impl<A: Fn() -> i64, B> IndexMut<L> for (A, B) {
+    fn index_mut(var self, i: L) -> *B {
+        &self.1
+    }
+}
+
+struct M { v: i64 }
+
+impl<T> Add<M> for Option<T> {
+    type Output = box Option<T>;
+    fn add(self: Self, r: M) -> box Option<T> {
+        var p = alloc(Option<T>);
+        *p = self;
+        p
+    }
+}
+
+struct E { v: i64 }
+
+struct Wrapped { v: i64 }
+
+impl From<E> for Wrapped {
+    fn from(e: E) -> Wrapped {
+        Wrapped { v: e.v * 10 }
+    }
+}
+
+fn convert(fail: bool) -> Result<i64, Wrapped> {
+    let r: Result<i64, E> = if fail { Err(E { v: 4 }) } else { Ok(2) };
+    let v = r?;
+    Ok(v + 1)
+}
+
+fn main() {
+    var k2: [dyn]i64 = [];
+    append(&k2, 3);
+    let n = k2[0];
+    // An owning closure (it copied `n`) and its tuple: storable.
+    var t = (move || n, 1);
+    print(t + L { v: 5 }, "\n");
+    t += L { v: 5 };
+    print(t[L { v: 0 }], "\n");
+    t[L { v: 0 }] = 7;
+    print(t.1, "\n");
+    // A closure that owns a `[dyn]` array, kept past its block.
+    let bx = {
+        var k3: [dyn]i64 = [];
+        append(&k3, 30);
+        Some(move || k3[0]) + M { v: 1 }
+    };
+    var w: [dyn]i64 = [];
+    append(&w, 999);
+    print(match *bx { Some(c) => c(), None => 0 - 1 }, "\n");
+    let s = Some(format("abc")) + M { v: 2 };
+    print(match *s { Some(x) => x.len, None => 0 }, "\n");
+    k2[0] = 4;
+    print(k2[0], " ", n, "\n");
+    // `?` converting to a storable error type.
+    match convert(false) {
+        Ok(v) => print(v, "\n"),
+        Err(e) => print(e.v, "\n"),
+    }
+    match convert(true) {
+        Ok(v) => print(v, "\n"),
+        Err(e) => print(e.v, "\n"),
+    }
+}
+
+// out: 8
+// out: 8 3 1
+// out: 7
+// out: 30
+// out: 3
+// out: 4 3
+// out: 3
+// out: 40
+// stderr: leak check: 0 allocations outstanding

@@ -111,6 +111,12 @@ impl FnChecker<'_> {
         if crate::gtraits::satisfies_inst(&self_ty, &inst, &self.g.defs(), os).is_err() {
             return None;
         }
+        // Its type arguments, as the method call's (fix OP, plan §34):
+        // `t + x` is refused where `t.add(x)` is.
+        let what = self.op_symbol(t);
+        if !self.implicit_call_ok(fid, &all, &what, span) {
+            return Some(err_expr(span));
+        }
         let gens = self.g.funcs[fid].generics.clone();
         let ret = self.g.funcs[fid].ret.clone();
         let params = self.g.funcs[fid].params.clone();
@@ -127,6 +133,49 @@ impl FnChecker<'_> {
         let np = self.g.traits.defs[t.0].params.len();
         crate::ide::use_(op_span, crate::ide::Def::Func(self.resolved_fn_args(t, mi, &self_ty, &all[1..1 + np])));
         Some(hir::Expr { kind: H::Call(fid, all, out), ty, span })
+    }
+
+    /// An implicit trait call's type arguments `targs` for function `fid`
+    /// (fix OP, plan §34): checked as the method call it stands for checks
+    /// them (`targs_ok`: U's rule, J's pending obligations), each error
+    /// with a note naming the call, written `what` (`` `+` ``, `` `[]` ``,
+    /// `` `?` ``).
+    pub(super) fn implicit_call_ok(&mut self, fid: usize, targs: &[Type], what: &str, span: Span) -> bool {
+        let gens = self.g.funcs[fid].generics.clone();
+        let shown = crate::modules::shown_key(&crate::names::shown_msg(&self.g.funcs[fid].key)).into_owned();
+        let mut ok = true;
+        for (p, t) in gens.iter().zip(targs) {
+            let at = self.diags.list.len();
+            ok &= self.targs_ok(std::slice::from_ref(p), std::slice::from_ref(t), span);
+            if self.diags.list.len() > at {
+                let pn = self.g.params[*p].name.clone();
+                let note = format!("{what} here is the call `{shown}`, whose `{pn}` is this type: an implicit call is checked as the method call it stands for");
+                for d in &mut self.diags.list[at..] {
+                    d.notes.push((None, note.clone()));
+                }
+            }
+        }
+        ok
+    }
+
+    /// How the operator of `ops` trait `t` is written (`` `+` ``,
+    /// `` `+=` ``, `` `-` ``, `` `[]` ``).
+    fn op_symbol(&self, t: TraitId) -> String {
+        const SYMS: [&str; 10] = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>"];
+        let l = &self.g.traits.lang;
+        if let Some(k) = l.binary.iter().position(|x| *x == Some(t)) {
+            return format!("`{}`", SYMS[k]);
+        }
+        if let Some(k) = l.assign.iter().position(|x| *x == Some(t)) {
+            return format!("`{}=`", SYMS[k]);
+        }
+        if l.neg == Some(t) {
+            return "`-`".into();
+        }
+        if l.not == Some(t) {
+            return "`!`".into();
+        }
+        "`[]`".into()
     }
 
     /// `a op b` through the `ops` traits (plan §28.5.2), where `a` is

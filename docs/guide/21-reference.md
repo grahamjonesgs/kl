@@ -491,7 +491,8 @@ an associated type.)
   are klc's operations on klc's own types; operands are consumed; `a[i]`
   uses `index_mut` where the place is written; `+=` needs `AddAssign`
   (never `a = a + b`); `==` and `<` stay `PartialEq`/`PartialOrd`, without
-  an `Rhs`.
+  an `Rhs`. An operator, `[]` and `?`'s `From` are checked as the method
+  calls they stand for (`a.add(b)`, `F.from(e)`): their type arguments too.
 - **Conversions**: `From`, `Into`, `TryFrom`, `TryInto` (the prelude).
   `x.into()` is `T.from(x)`, from the expected type; `Into` and
   `TryInto` can't be implemented; klc has `From<T> for T`, Rust's lossless
@@ -1409,7 +1410,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   constant isn't allowed in a generic `impl`; `where` is not on traits or
   structs; no `unsafe trait`, no `impl Trait` in a type. Operators:
   `PartialEq` and `PartialOrd` have no `Rhs` (a type compares only with
-  itself); no operators on views (`&a + &b`); user slicing through
+  itself); no operators on views (`&a + &b`), nor on a tuple or `Option`
+  holding one (an operator is its method's call, whose type arguments
+  hold no view: `t + x` is refused where `t.add(x)` is); user slicing through
   `Index` (`g[a..b]`) isn't there; `3.into()` is an `i64`. **Iteration**
   (chapter 12): no adapter that takes a function yet (`map`, `filter`,
   `fold`: milestone J-b), no `rev()` but at a range `for`'s top, no `collect`,

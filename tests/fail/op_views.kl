@@ -1,0 +1,89 @@
+// Fix OP (plan §34): an operator, compound assignment, `[]` (read, write,
+// `&`) or `?` is the call of its trait's method, and its type arguments
+// are checked as that method call's are: a view (or a tuple or `Option`
+// holding one) is no type argument (U's rule), so each of these is
+// refused as `t.add(L { v: 5 })` is. On main they compiled: a zeroed view
+// closure called (null pointer dereference), a boxed view closure read
+// after its block (use after free).
+use ops.{Add, AddAssign, Index, IndexMut};
+
+struct L { v: i64 }
+
+impl<A: Fn() -> i64, B> Add<L> for (A, B) {
+    type Output = i64;
+    fn add(self: Self, r: L) -> i64 {
+        let p = alloc(A);
+        let v = (*p)();
+        free(p);
+        v + r.v
+    }
+}
+
+impl<A: Fn() -> i64, B> AddAssign<L> for (A, B) {
+    fn add_assign(var self, r: L) {
+        print((self.0)() + r.v, "\n");
+    }
+}
+
+impl<A: Fn() -> i64, B> Index<L> for (A, B) {
+    type Output = B;
+    fn index(self, i: L) -> *const B {
+        &self.1
+    }
+}
+
+impl<A: Fn() -> i64, B> IndexMut<L> for (A, B) {
+    fn index_mut(var self, i: L) -> *B {
+        &self.1
+    }
+}
+
+struct M { v: i64 }
+
+impl<T> Add<M> for Option<T> {
+    type Output = box Option<T>;
+    fn add(self: Self, r: M) -> box Option<T> {
+        var p = alloc(Option<T>);
+        *p = self;
+        p
+    }
+}
+
+struct E { v: i64 }
+
+impl<A, B> From<E> for (A, B) {
+    fn from(e: E) -> (A, B) {
+        let p = alloc((A, B));
+        let t = *p;
+        free(p);
+        t
+    }
+}
+
+fn convert(p: *const i64) -> Result<i64, (*const i64, i64)> {
+    let r: Result<i64, E> = Err(E { v: 1 });
+    let v = r?;
+    Ok(v)
+}
+
+fn main() {
+    var k = 3;
+    var t = (|| k, 1);
+    print(t + L { v: 5 }, "\n");
+    t += L { v: 5 };
+    print(t[L { v: 0 }], "\n");
+    t[L { v: 0 }] = 7;
+    let o = Some(&k) + M { v: 1 };
+    let s = convert(&k);
+}
+
+// error: op_views.kl:72:11: error: `({closure@op_views.kl:71:14}, i64)` holds a view, and a type parameter stands for a type that can be stored
+// error: `+` here is the call `ops.Add.add`, whose `Self` is this type: an implicit call is checked as the method call it stands for
+// error: op_views.kl:73:5: error: `({closure@op_views.kl:71:14}, i64)` holds a view
+// error: `+=` here is the call `ops.AddAssign.add_assign`, whose `Self` is this type
+// error: op_views.kl:74:11: error: `({closure@op_views.kl:71:14}, i64)` holds a view
+// error: `[]` here is the call `ops.Index.index`, whose `Self` is this type
+// error: op_views.kl:75:5: error: `({closure@op_views.kl:71:14}, i64)` holds a view
+// error: op_views.kl:76:13: error: `Option<*i64>` holds a view
+// error: op_views.kl:65:13: error: `(*const i64, i64)` holds a view
+// error: `?` here is the call `From.from`, whose `Self` is this type
