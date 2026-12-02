@@ -57,6 +57,7 @@ fn main() {
 // error: tuplehole_swap.kl:26:11: error: this gives the tuple `t` two views that may view one place, and one of them is writable
 // error: tuplehole_swap.kl:27:5: note: and the tuple is used here, while it may hold both
 // error: tuplehole_swap.kl:35:15: error: this gives the tuple `t` two views that may view one place, and one of them is writable
+// error: tuplehole_swap.kl:37:19: error: this gives the tuple `t` two views that may view one place, and one of them is writable
 // error: tuplehole_swap.kl:47:11: error: this gives the tuple `t` two views that may view one place, and one of them is writable
 // error: = note: and an element of the tuple is used while it may hold both, before another element assignment makes them apart
-// error: 4 errors found
+// error: 5 errors found

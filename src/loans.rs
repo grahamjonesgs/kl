@@ -65,266 +65,37 @@ struct State {
     /// The views made from a variable (copies of its value, views made
     /// through it) whose variable got a new value since, on some path.
     stale: BTreeSet<Var>,
-    /// The value each variable holds, for its parts (milestone TH, plan
-    /// §31): by where it was made, as `vids`; where a block starts, by the
-    /// values the paths into it carried (`join_tup`), so one name never
-    /// stands for two values that are both in use (a value made in a block
-    /// is a new one each time the block runs, and has a name of its own
-    /// where the block starts again).
-    tvals: BTreeMap<Var, Vid>,
-    /// Where each variable's views lie (milestone TH): for a value of
-    /// `tvals`, the path of its part they lie within (elements of tuples,
-    /// variants' values), and whether they are that part exactly (so a
-    /// further element of it is a part too). A tuple's elements are apart
-    /// (the rule TH checks where one is made), so two views within apart
-    /// parts of one value are apart.
-    parts: BTreeMap<Var, Parts>,
-    /// What each element of a variable's tuple value holds, where known
-    /// (milestone TH, §31.2): set by a tuple literal and by an element
-    /// assignment, by the element's path.
-    elems: BTreeMap<Var, BTreeMap<Vec<u32>, ElemInfo>>,
+    /// Pairs of view holders known not to conflict (milestone TH, plan
+    /// §31.3): neither holds a writable view overlapping a view the other
+    /// holds. A holder is a variable's value or an element of it, by path
+    /// (`t`, `t.0`, `t.0.1`; a variant's value `[VARIANT | v, k]`). A
+    /// tuple's elements are such pairs (the rule TH checks where one is
+    /// made), and the facts move with the values: a copy, an element taken
+    /// out, a view made from one, a tuple made of them. Symmetric; joined
+    /// by intersection (a fact holds on every path), so the dataflow is
+    /// monotone over the finite pairs of a function's holders.
+    apart: BTreeMap<Holder, BTreeSet<Holder>>,
+    /// The loans each element of a tuple value holds, where known (a
+    /// literal's, an element assignment's; for an element assignment's
+    /// check, where the tuple's own loans are all its elements').
+    eloans: BTreeMap<Holder, BTreeSet<LoanId>>,
     /// The element assignments (by block and event) after which a
     /// variable's tuple value may hold two views of one place, one of them
     /// writable (§31.2): an error where the value is used, unless a later
     /// element assignment makes them apart (a swap).
     taint: BTreeMap<Var, BTreeSet<(u32, u32)>>,
+    /// The variables that may hold a view copied out of a tuple's element
+    /// (all that tuple's loans): for messages.
+    inh: BTreeSet<Var>,
 }
 
-/// What an element of a tuple value holds (`State::elems`).
-#[derive(Clone, PartialEq, Eq, Debug)]
-enum ElemInfo {
-    /// No view: apart from anything.
-    Static,
-    /// Views lying within these parts.
-    In(Parts),
-}
+/// A view holder (`State::apart`): a variable, and the path of an element
+/// of its value (empty: all of it).
+type Holder = (Var, Vec<u32>);
 
-/// The TH part of a state where a block starts.
-type Tup = (BTreeMap<Var, Vid>, BTreeMap<Var, Parts>, BTreeMap<Var, BTreeMap<Vec<u32>, ElemInfo>>, BTreeMap<Var, BTreeSet<(u32, u32)>>);
-
-/// The values and parts (milestone TH, plan §31.2) where block `at` starts,
-/// from the latest state each path into it carried (`ins`). A variable's
-/// value is named by the values it held on the paths (one name per
-/// combination: two variables holding the same values on every path hold
-/// the same value), the value itself when it was the same on every path
-/// and wasn't made in `at` (a value made in `at`, or named where `at`
-/// starts, is an earlier run's). A part on every path of the variables'
-/// values (or of any combination of values) is a part of the joined
-/// value, at the paths' common start; a part on some paths only is
-/// forgotten. A variable set on some paths only (a temporary of a loop's
-/// body, where the loop starts) is named by those: on the others it isn't
-/// used before it is set.
-fn join_tup(ins: &[&State], at: usize) -> Tup {
-    let at32 = at as u32;
-    let made_here = |v: &Vid| matches!(v, Vid::At(x, _) | Vid::Phi(x, _) if *x == at32);
-    let vars: BTreeSet<Var> = ins.iter().flat_map(|s| s.tvals.keys().copied()).collect();
-    let combo_of = |v: Var| ins.iter().map(|s| s.tvals.get(&v).copied()).collect::<Vec<Option<Vid>>>();
-    // An item's combinations of values, one per path it is set on (None on
-    // the others); none naming a value made in `at` (an earlier run's: the
-    // names of a value made here would follow each other round a loop,
-    // never settling, and what lies in an earlier run's value is no matter
-    // now); none at all if there are too many.
-    let products = |each: &[Option<&Parts>]| -> Vec<Vec<Option<Vid>>> {
-        let mut out: Vec<Vec<Option<Vid>>> = vec![Vec::new()];
-        for e in each {
-            match e {
-                None => out.iter_mut().for_each(|c| c.push(None)),
-                Some(p) => {
-                    let mut next = Vec::new();
-                    for c in &out {
-                        for v in p.keys().filter(|v| !made_here(v)) {
-                            let mut c = c.clone();
-                            c.push(Some(*v));
-                            next.push(c);
-                        }
-                    }
-                    if next.len() > 64 {
-                        return Vec::new();
-                    }
-                    out = next;
-                }
-            }
-        }
-        out
-    };
-    let trivial = |c: &[Option<Vid>]| -> Option<Vid> {
-        let mut present = c.iter().flatten();
-        let first = *present.next()?;
-        (present.all(|x| *x == first) && !made_here(&first)).then_some(first)
-    };
-    let parts_on = |v: Var| -> Vec<Option<&Parts>> {
-        ins.iter().map(|s| if s.tvals.contains_key(&v) { Some(s.parts.get(&v).unwrap_or(&EMPTY_PARTS)) } else { None }).collect()
-    };
-    let elem_on = |v: Var, path: &Vec<u32>| -> Vec<Option<&Parts>> {
-        ins.iter()
-            .map(|s| match s.elems.get(&v).and_then(|m| m.get(path)) {
-                Some(ElemInfo::In(p)) if s.tvals.contains_key(&v) => Some(p),
-                _ => None,
-            })
-            .collect()
-    };
-    // Each variable's elements known on every path it is set on (the paths
-    // of the first such path's).
-    let known_elems = |v: Var| -> Vec<(Vec<u32>, bool)> {
-        let present: Vec<&State> = ins.iter().copied().filter(|s| s.tvals.contains_key(&v)).collect();
-        let Some(first) = present.first().and_then(|s| s.elems.get(&v)) else { return Vec::new() };
-        first
-            .keys()
-            .filter_map(|path| {
-                let infos: Option<Vec<&ElemInfo>> = present.iter().map(|s| s.elems.get(&v).and_then(|m| m.get(path))).collect();
-                infos.map(|is| (path.clone(), is.iter().all(|i| **i == ElemInfo::Static)))
-            })
-            .collect()
-    };
-    // The names: a variable's values by the variables holding them on
-    // every path (the least of them), the same value when it is one
-    // (`trivial`); then the other combinations parts have, by the least
-    // variable with one and its count (so a name doesn't hang on the
-    // others': it settles round loops).
-    let mut names: BTreeMap<Vec<Option<Vid>>, Vid> = BTreeMap::new();
-    for &v in &vars {
-        let c = combo_of(v);
-        if !names.contains_key(&c) {
-            let n = trivial(&c).unwrap_or(Vid::Phi(at32, v));
-            names.insert(c, n);
-        }
-    }
-    const PARTS_NAMES: usize = 1 << 40;
-    for &v in &vars {
-        let mut k = 0usize;
-        let mut items = vec![parts_on(v)];
-        items.extend(known_elems(v).iter().filter(|(_, st)| !st).map(|(p, _)| elem_on(v, p)));
-        for each in items {
-            for c in products(&each) {
-                if names.contains_key(&c) {
-                    continue;
-                }
-                let n = match trivial(&c) {
-                    Some(n) => n,
-                    None if k < 256 => {
-                        k += 1;
-                        Vid::Phi(at32, PARTS_NAMES + v * 256 + k - 1)
-                    }
-                    None => continue,
-                };
-                names.insert(c, n);
-            }
-        }
-    }
-    // A part of an item on every path, by the name of its values.
-    let join_parts = |each: &[Option<&Parts>]| -> Parts {
-        let mut out = Parts::new();
-        for c in products(each) {
-            let Some(v) = names.get(&c).copied() else { continue };
-            let mut joined: Option<Part> = None;
-            for (e, val) in each.iter().zip(&c) {
-                let (Some(p), Some(val)) = (e, val) else { continue };
-                let q = &p[val];
-                match &mut joined {
-                    None => joined = Some(q.clone()),
-                    Some(j) => part_meet(j, q),
-                }
-            }
-            if let Some(j) = joined {
-                match out.get_mut(&v) {
-                    Some(o) => part_meet(o, &j),
-                    None => {
-                        out.insert(v, j);
-                    }
-                }
-            }
-        }
-        out
-    };
-    let mut tvals = BTreeMap::new();
-    let mut parts = BTreeMap::new();
-    let mut elems: BTreeMap<Var, BTreeMap<Vec<u32>, ElemInfo>> = BTreeMap::new();
-    let mut taint: BTreeMap<Var, BTreeSet<(u32, u32)>> = BTreeMap::new();
-    for &v in &vars {
-        tvals.insert(v, names[&combo_of(v)]);
-        let p = join_parts(&parts_on(v));
-        if !p.is_empty() {
-            parts.insert(v, p);
-        }
-        // (A path where an element holds no view lies within anything: it
-        // is named by the other paths' values.)
-        let mut mine = BTreeMap::new();
-        for (path, all_static) in known_elems(v) {
-            if all_static {
-                mine.insert(path, ElemInfo::Static);
-                continue;
-            }
-            let p = join_parts(&elem_on(v, &path));
-            if !p.is_empty() {
-                mine.insert(path, ElemInfo::In(p));
-            }
-        }
-        if !mine.is_empty() {
-            elems.insert(v, mine);
-        }
-        let t: BTreeSet<(u32, u32)> = ins.iter().filter_map(|s| s.taint.get(&v)).flatten().copied().collect();
-        if !t.is_empty() {
-            taint.insert(v, t);
-        }
-    }
-    (tvals, parts, elems, taint)
-}
-
-static EMPTY_PARTS: Parts = Parts::new();
-
-/// Where a variable's views lie in one value (`State::parts`): within its
-/// part at `path`; exactly that part (`exact`: a further element of it is
-/// a part too); and whether that part holds no writable view, by the
-/// value's type (`ro`).
-#[derive(Clone, PartialEq, Eq, Debug)]
-struct Part {
-    path: Vec<u32>,
-    exact: bool,
-    ro: bool,
-}
-
-/// A variable's parts, by value.
-type Parts = BTreeMap<Vid, Part>;
-
-/// Do two views lie apart, by their parts of one value (milestone TH)? A
-/// value's elements are apart where one of them holds a writable view (the
-/// rule), so views within apart parts are; and views within a part holding
-/// no writable view are apart from the writable views of any part (those
-/// lie within the value's writable views: a writable view is made only
-/// from one), so a pair of them can only both read (the review's
-/// MAJOR 3's forms through a call: `(sw(t).1, t.1)` with `t.1` a `str`).
-fn parts_apart(a: &Parts, b: &Parts) -> bool {
-    a.iter().any(|(v, pa)| b.get(v).is_some_and(|pb| (!pa.path.starts_with(&pb.path) && !pb.path.starts_with(&pa.path)) || pa.ro || pb.ro))
-}
-
-/// Two parts of one value joined: where both lie, at the paths' common
-/// start; exact and read-only only if both are, at the same path.
-fn part_meet(p: &mut Part, q: &Part) {
-    let n = p.path.iter().zip(&q.path).take_while(|(x, y)| x == y).count();
-    let same = n == p.path.len() && n == q.path.len();
-    p.exact = p.exact && q.exact && same;
-    p.ro = p.ro && q.ro && same;
-    p.path.truncate(n);
-}
-
-/// What all of `each` lie within: the values they all have parts of, at
-/// the paths' common start (not exact: a value made of them is another;
-/// none for none).
-fn parts_meet(mut each: impl Iterator<Item = Parts>) -> Parts {
-    let Some(mut out) = each.next() else { return Parts::new() };
-    for o in each {
-        out.retain(|v, p| match o.get(v) {
-            Some(q) => {
-                part_meet(p, q);
-                true
-            }
-            None => false,
-        });
-    }
-    for x in out.values_mut() {
-        x.exact = false;
-    }
-    out
+/// Is one path a prefix of the other?
+fn related(a: &[u32], b: &[u32]) -> bool {
+    a.starts_with(b) || b.starts_with(a)
 }
 
 /// A view value: made by event `i` of block `b`, or the join of different
@@ -332,7 +103,6 @@ fn parts_meet(mut each: impl Iterator<Item = Parts>) -> Parts {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Vid {
     At(u32, u32),
-    /// (For `tvals`, a join's name by its number: `join_tup`.)
     Phi(u32, Var),
 }
 
@@ -341,6 +111,9 @@ static NONE: BTreeSet<LoanId> = BTreeSet::new();
 impl State {
     /// `o` joined into this state, where block `at` starts.
     fn join(&mut self, o: &State, at: usize) {
+        // (Milestone TH: the variables holding no view on this path, before
+        // the loans are joined.)
+        let none_mine: BTreeSet<Var> = self.apart.keys().chain(o.apart.keys()).map(|h| h.0).filter(|v| !self.vars.contains_key(v)).collect();
         for (v, b) in &o.vars {
             self.vars.entry(*v).or_default().extend(b.iter().copied());
         }
@@ -363,28 +136,115 @@ impl State {
             }
         }
         self.stale.extend(o.stale.iter().copied());
+        // (Milestone TH: a fact on every path, where on a path it may also
+        // hold as a variable holds no view there, a static `None` (it
+        // can't conflict with anything); an element's loans known on every
+        // path, all of them; a taint on any.)
+        let none_theirs: BTreeSet<Var> = self.apart.keys().chain(o.apart.keys()).map(|h| h.0).filter(|v| !o.vars.contains_key(v)).collect();
+        let mut facts: Vec<(Holder, Holder)> = Vec::new();
+        for (h, ns) in &self.apart {
+            for n in ns {
+                if h < n && (o.apart.get(h).is_some_and(|t| t.contains(n)) || none_theirs.contains(&h.0) || none_theirs.contains(&n.0)) {
+                    facts.push((h.clone(), n.clone()));
+                }
+            }
+        }
+        for (h, ns) in &o.apart {
+            for n in ns {
+                if h < n && (none_mine.contains(&h.0) || none_mine.contains(&n.0)) {
+                    facts.push((h.clone(), n.clone()));
+                }
+            }
+        }
+        self.apart.clear();
+        for (a, b) in facts {
+            self.add_fact(a, b);
+        }
+        self.eloans.retain(|h, ls| match o.eloans.get(h) {
+            Some(theirs) => {
+                ls.extend(theirs.iter().copied());
+                true
+            }
+            None => false,
+        });
+        for (v, t) in &o.taint {
+            self.taint.entry(*v).or_default().extend(t.iter().copied());
+        }
+        self.inh.extend(o.inh.iter().copied());
     }
 
-    /// Where `v`'s views lie (milestone TH): its parts, and all of the
-    /// value it holds.
-    fn full_parts(&self, v: Var) -> Parts {
-        let mut out = self.parts.get(&v).cloned().unwrap_or_default();
-        if let Some(val) = self.tvals.get(&v) {
-            out.insert(*val, Part { path: Vec::new(), exact: true, ro: false });
+    /// Do `a` and `b` not conflict, by the facts (milestone TH)? Also when
+    /// what holds them don't (an element of a holder lies within it).
+    fn has_fact(&self, a: &Holder, b: &Holder) -> bool {
+        (0..=a.1.len()).any(|i| {
+            self.apart.get(&(a.0, a.1[..i].to_vec())).is_some_and(|ns| (0..=b.1.len()).any(|j| ns.contains(&(b.0, b.1[..j].to_vec()))))
+        })
+    }
+
+    fn add_fact(&mut self, a: Holder, b: Holder) {
+        if a != b {
+            self.apart.entry(a.clone()).or_default().insert(b.clone());
+            self.apart.entry(b).or_default().insert(a);
+        }
+    }
+
+    /// Forget the facts about the holders of `v` whose path `keep` rejects.
+    fn kill_holders(&mut self, v: Var, keep: impl Fn(&[u32]) -> bool) {
+        let gone: Vec<Holder> = self.apart.range((v, Vec::new())..).take_while(|(h, _)| h.0 == v).map(|(h, _)| h.clone()).filter(|h| !keep(&h.1)).collect();
+        for h in gone {
+            if let Some(ns) = self.apart.remove(&h) {
+                for n in ns {
+                    if let Some(m) = self.apart.get_mut(&n) {
+                        m.remove(&h);
+                        if m.is_empty() {
+                            self.apart.remove(&n);
+                        }
+                    }
+                }
+            }
+        }
+        self.eloans.retain(|h, _| h.0 != v || keep(&h.1));
+    }
+
+    /// The facts with a holder of `v` (each once).
+    fn facts_of(&self, v: Var) -> Vec<(Holder, Holder)> {
+        let mut out = Vec::new();
+        for (h, ns) in self.apart.range((v, Vec::new())..).take_while(|(h, _)| h.0 == v) {
+            for n in ns {
+                if n.0 != v || n > h {
+                    out.push((h.clone(), n.clone()));
+                }
+            }
         }
         out
     }
 
-    fn get(&self, v: Var) -> &BTreeSet<LoanId> {
-        self.vars.get(&v).unwrap_or(&NONE)
+    /// New facts for holders made from those of `src` (milestone TH):
+    /// `map` gives, for a holder of `src`, the new holders lying within it
+    /// (none, or holders of the variable being set). Each fact with a
+    /// holder of `src` gives a fact for each combination of its holders and
+    /// their images with at least one image.
+    fn derive(&mut self, src: Var, map: &dyn Fn(&Holder) -> Vec<Holder>) {
+        let mut new = Vec::new();
+        for (a, b) in self.facts_of(src) {
+            let ca: Vec<(Holder, bool)> = std::iter::once((a.clone(), false)).chain(if a.0 == src { map(&a) } else { Vec::new() }.into_iter().map(|h| (h, true))).collect();
+            let cb: Vec<(Holder, bool)> = std::iter::once((b.clone(), false)).chain(if b.0 == src { map(&b) } else { Vec::new() }.into_iter().map(|h| (h, true))).collect();
+            for (x, mx) in &ca {
+                for (y, my) in &cb {
+                    if *mx || *my {
+                        new.push((x.clone(), y.clone()));
+                    }
+                }
+            }
+        }
+        for (a, b) in new {
+            self.add_fact(a, b);
+        }
     }
 
-    fn set_parts(&mut self, v: Var, p: Parts) {
-        if p.is_empty() {
-            self.parts.remove(&v);
-        } else {
-            self.parts.insert(v, p);
-        }
+
+    fn get(&self, v: Var) -> &BTreeSet<LoanId> {
+        self.vars.get(&v).unwrap_or(&NONE)
     }
 
     fn set(&mut self, v: Var, loans: BTreeSet<LoanId>) {
@@ -439,9 +299,6 @@ pub struct Loans<'a> {
     /// The automatic drops that drop something (milestone A): their user
     /// `Drop`s are calls.
     live_drops: BTreeSet<u32>,
-    /// The values and parts given up (milestone TH): the fixpoint's budget
-    /// ran out.
-    no_tup: std::cell::Cell<bool>,
     /// The element assignments' errors (milestone TH, §31.2), by block and
     /// event, reported if the tuple is used while they hold
     /// (`elem_fired`: where it is first used).
@@ -470,7 +327,7 @@ impl<'a> Loans<'a> {
                 made_from.entry(*b).or_default().push(v);
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from, live_drops: BTreeSet::new(), no_tup: Default::default(), elem_diags: Default::default(), elem_fired: Default::default() }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default() }
     }
 
     /// The automatic drops that drop something (milestone A).
@@ -537,52 +394,35 @@ impl<'a> Loans<'a> {
         states[0] = Some(State::default());
         let order = crate::borrow::rpo(self.cfg);
         let mut work: BTreeSet<(usize, usize)> = [(order[0], 0)].into_iter().collect();
-        // The values and parts each path last carried (milestone TH), by
-        // (to, from).
-        let mut edges: BTreeMap<(usize, usize), State> = BTreeMap::new();
-        // (Joining the latest paths only isn't monotone in the values: past
-        // this many steps, the values and parts are given up, for the whole
-        // function, and the loans alone settle; KLC_TH_BUDGET sets it, for
-        // the tests.)
-        let mut budget = std::env::var("KLC_TH_BUDGET").ok().and_then(|b| b.parse().ok()).unwrap_or(64 * n + 1024);
-        self.no_tup.set(false);
         while let Some((_, b)) = work.pop_first() {
-            if budget == 0 && !self.no_tup.get() {
-                self.no_tup.set(true);
-                for st in states.iter_mut().flatten() {
-                    (st.tvals, st.parts, st.elems, st.taint) = Default::default();
-                }
-                work.extend((0..n).filter(|&k| states[k].is_some()).map(|k| (order[k], k)));
-            }
-            budget = budget.saturating_sub(1);
             let mut st = states[b].clone().unwrap();
             for i in 0..self.cfg.blocks[b].evs.len() {
                 self.step(&mut st, b, i, None);
             }
             for &s in &self.cfg.blocks[b].succ {
                 // Only what live variables hold matters from here on.
+                let live = &self.live_in[s];
                 let mut out = st.clone();
-                out.vars.retain(|v, _| self.live_in[s].contains(v));
-                out.vids.retain(|v, _| self.live_in[s].contains(v));
-                out.tvals.retain(|v, _| self.live_in[s].contains(v));
-                out.parts.retain(|v, _| self.live_in[s].contains(v));
-                out.elems.retain(|v, _| self.live_in[s].contains(v));
-                out.taint.retain(|v, _| self.live_in[s].contains(v));
-                edges.insert((s, b), State { tvals: out.tvals.clone(), parts: out.parts.clone(), elems: out.elems.clone(), taint: out.taint.clone(), ..State::default() });
-                let before = states[s].clone();
-                match &mut states[s] {
-                    None => states[s] = Some(out),
-                    Some(old) => old.join(&out, s),
-                }
-                // Where `s` starts: the values and parts of the latest state
-                // of each path into it, joined (milestone TH).
-                if !self.no_tup.get() {
-                    let ins: Vec<&State> = edges.range((s, 0)..=(s, usize::MAX)).map(|(_, e)| e).collect();
-                    let tup = join_tup(&ins, s);
-                    let st = states[s].as_mut().unwrap();
-                    (st.tvals, st.parts, st.elems, st.taint) = tup;
-                }
-                let changed = before.as_ref() != states[s].as_ref();
+                out.vars.retain(|v, _| live.contains(v));
+                out.vids.retain(|v, _| live.contains(v));
+                out.apart.retain(|h, ns| {
+                    ns.retain(|n| live.contains(&n.0));
+                    live.contains(&h.0) && !ns.is_empty()
+                });
+                out.eloans.retain(|h, _| live.contains(&h.0));
+                out.taint.retain(|v, _| live.contains(v));
+                out.inh.retain(|v| live.contains(v));
+                let changed = match &mut states[s] {
+                    None => {
+                        states[s] = Some(out);
+                        true
+                    }
+                    Some(old) => {
+                        let before = old.clone();
+                        old.join(&out, s);
+                        *old != before
+                    }
+                };
                 if changed {
                     work.insert((order[s], s));
                 }
@@ -795,7 +635,7 @@ impl<'a> Loans<'a> {
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
             Ev::Captures(caps, span) if check => self.apart_captures(st, caps, *span, &mut errs),
             Ev::Elems(elems, span) if check => self.apart_elems(st, elems, *span, &mut errs),
-            Ev::ElemAssign { new, old, at, others, write, span, name, .. } if check && *write => self.apart_elem_assign(st, b, i, *new, *old, at, others, *span, name, &mut errs),
+            Ev::ElemAssign { new, old, at, others, leaves, write, span, name, .. } if check && *write => self.apart_elem_assign(st, b, i, *new, *old, at, others, leaves, *span, name, &mut errs),
             Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
             _ => {}
         }
@@ -804,172 +644,292 @@ impl<'a> Loans<'a> {
         }
     }
 
-    /// The values variables hold and their parts (milestone TH, plan §31)
-    /// after event `i` of block `b`: a copy of one variable holds its value
-    /// and parts; a part of a value (`Ev::Part`) lies at its path in that
-    /// value and in what that value lies within (further down, if that is
-    /// exact); a new value made of others, or a view made through one,
-    /// lies within what they all lie within; a parameter's value or a
-    /// view of a place is a new value, part of nothing known.
-    fn parts_step(&self, st: &mut State, b: usize, i: usize) {
-        if self.no_tup.get() {
-            return;
-        }
-        let here = Vid::At(b as u32, i as u32);
-        let ev = &self.cfg.blocks[b].evs[i];
-        // A variable set here: its elements and its taint are what the
-        // event says (none, unless below).
-        let dst = match ev {
-            Ev::Copy { dst, .. } | Ev::Made { dst, .. } | Ev::Part { dst, .. } | Ev::Borrow { dst, .. } | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::Clear(dst) => Some(*dst),
-            _ => None,
-        };
-        let (elems, taint) = match ev {
-            Ev::Copy { srcs, .. } if srcs.len() == 1 => (st.elems.get(&srcs[0]).cloned(), st.taint.get(&srcs[0]).cloned()),
-            Ev::Made { fields: Some(fields), .. } => {
-                let el: BTreeMap<Vec<u32>, ElemInfo> = fields
-                    .iter()
-                    .map(|(k, v)| {
-                        let info = match v {
-                            Some(v) if !st.get(*v).is_empty() => ElemInfo::In(st.full_parts(*v)),
-                            _ => ElemInfo::Static,
-                        };
-                        (vec![*k], info)
-                    })
-                    .collect();
-                (Some(el), None)
+    /// The view holders a value of type `ty` has (milestone TH): its own
+    /// (the empty path) and its elements', by path, each with whether it
+    /// holds no writable view.
+    fn holders(&self, ty: &crate::types::Type) -> Vec<(Vec<u32>, bool)> {
+        fn walk(t: &crate::types::Type, path: Vec<u32>, prog: &Program, d: &crate::types::Defs, out: &mut Vec<(Vec<u32>, bool)>) {
+            use crate::types::{view_like, view_writes, Type};
+            if out.len() >= 64 || path.len() > 8 || !view_like(t, d) {
+                return;
             }
-            _ => (None, None),
-        };
+            out.push((path.clone(), !view_writes(t, d)));
+            match t {
+                Type::Struct(sid) if crate::types::is_tuple(t, d) => {
+                    for (k, (_, ft)) in prog.structs[*sid].fields.iter().enumerate() {
+                        let mut p = path.clone();
+                        p.push(k as u32);
+                        walk(ft, p, prog, d, out);
+                    }
+                }
+                Type::Tagged(eid) => {
+                    for (v, var) in prog.enums[*eid].variants.iter().enumerate() {
+                        for (k, ft) in var.fields.iter().enumerate() {
+                            let mut p = path.clone();
+                            p.extend([crate::borrow::VARIANT | v as u32, k as u32]);
+                            walk(ft, p, prog, d, out);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        walk(ty, Vec::new(), self.prog, &self.prog.defs(), &mut out);
+        out
+    }
+
+    /// A tuple value's own facts (milestone TH): its elements don't
+    /// conflict (the rule), nor do it and an element holding no writable
+    /// view (its writable views are its other elements, apart from that
+    /// one).
+    fn valid(&self, st: &mut State, v: Var, ty: &crate::types::Type) {
+        let hs = self.holders(ty);
+        for (a, _) in &hs {
+            for (b, ro) in &hs {
+                if a < b && (!related(a, b) || (a.len() < b.len() && *ro)) {
+                    st.add_fact((v, a.clone()), (v, b.clone()));
+                }
+            }
+        }
+    }
+
+    /// The facts about the view holders (milestone TH, plan §31.3) after
+    /// event `i` of block `b`. A variable set here loses its facts, then
+    /// gets those of what it is made from: a copy all of its source's (its
+    /// holders stand where the source's do); an element taken out
+    /// (`Ev::Part`) those of the element and of what holds it; a view made
+    /// through a view those of all of that view; a tuple literal or a
+    /// variant (`Ev::Made`) its elements', at their paths, and its elements
+    /// apart from each other; a parameter or a call's result (`Ev::Valid`)
+    /// a tuple's own (`valid`). An element assignment's are below.
+    fn parts_step(&self, st: &mut State, b: usize, i: usize) {
+        let ev = &self.cfg.blocks[b].evs[i];
         match ev {
             Ev::Copy { dst, srcs } if srcs.len() == 1 => {
-                match st.tvals.get(&srcs[0]).copied() {
-                    Some(v) => st.tvals.insert(*dst, v),
-                    None => st.tvals.remove(dst),
-                };
-                match st.parts.get(&srcs[0]).cloned() {
-                    Some(p) => st.parts.insert(*dst, p),
-                    None => st.parts.remove(dst),
-                };
-            }
-            Ev::Copy { dst, srcs } | Ev::Made { dst, srcs, .. } => {
-                // (A view with no loans, a static str, can't overlap
-                // anything: it lies within what the others do.)
-                let p = parts_meet(srcs.iter().filter(|&&s| !st.get(s).is_empty()).map(|&s| st.full_parts(s)));
-                st.tvals.insert(*dst, here);
-                st.set_parts(*dst, p);
-            }
-            Ev::Part { dst, src, path, exact, ro } => {
-                let mut p = Parts::new();
-                for (val, mut q) in st.full_parts(*src) {
-                    if q.exact {
-                        q.path.extend(path.iter().copied());
-                        q.ro = q.ro || (*exact && *ro);
-                        q.exact = *exact;
-                    }
-                    p.insert(val, q);
+                let s = srcs[0];
+                if s == *dst {
+                    return;
                 }
-                st.tvals.insert(*dst, here);
-                st.set_parts(*dst, p);
+                self.kill_var(st, *dst);
+                let d = *dst;
+                st.derive(s, &|h| vec![(d, h.1.clone())]);
+                let el: Vec<(Holder, BTreeSet<LoanId>)> = st.eloans.range((s, Vec::new())..).take_while(|(h, _)| h.0 == s).map(|(h, l)| ((d, h.1.clone()), l.clone())).collect();
+                st.eloans.extend(el);
+                if let Some(t) = st.taint.get(&s).cloned() {
+                    st.taint.insert(d, t);
+                }
+                if st.inh.contains(&s) {
+                    st.inh.insert(d);
+                }
+            }
+            // (An element assignment's copy of the tuple with the new view:
+            // `Ev::ElemAssign`.)
+            Ev::Copy { dst, srcs } if srcs.contains(dst) => {}
+            Ev::Copy { dst, .. } | Ev::Clear(dst) => self.kill_var(st, *dst),
+            Ev::Param(dst, id) => {
+                self.kill_var(st, *dst);
+                self.valid(st, *dst, &self.f.locals[*id].ty);
+            }
+            Ev::ParamPart(dst, id, k) => {
+                self.kill_var(st, *dst);
+                if let crate::types::Type::Struct(cid) = &self.f.locals[*id].ty
+                    && let Some((_, ft)) = self.prog.structs[*cid].fields.get(*k as usize)
+                {
+                    self.valid(st, *dst, ft);
+                }
+            }
+            Ev::Valid { dst, ty } => self.valid(st, *dst, ty),
+            Ev::Part { dst, src, path, exact } => {
+                // (Its Copy set `dst` as a copy of `src`: it is the part.)
+                self.kill_var(st, *dst);
+                let (d, path, exact) = (*dst, path.clone(), *exact);
+                st.derive(*src, &|h| {
+                    if path.starts_with(&h.1) {
+                        vec![(d, Vec::new())]
+                    } else if exact && h.1.starts_with(&path) {
+                        vec![(d, h.1[path.len()..].to_vec())]
+                    } else {
+                        Vec::new()
+                    }
+                });
+                if exact {
+                    let el: Vec<(Holder, BTreeSet<LoanId>)> = st
+                        .eloans
+                        .range((*src, Vec::new())..)
+                        .take_while(|(h, _)| h.0 == *src)
+                        .filter(|(h, _)| h.1.starts_with(&path))
+                        .map(|(h, l)| ((d, h.1[path.len()..].to_vec()), l.clone()))
+                        .collect();
+                    st.eloans.extend(el);
+                }
+                st.inh.insert(d);
             }
             Ev::Borrow { dst, place, .. } => {
-                let p = match place {
-                    Place::View(v, _) => parts_meet(std::iter::once(st.full_parts(*v))),
-                    _ => Parts::new(),
-                };
-                st.tvals.insert(*dst, here);
-                st.set_parts(*dst, p);
+                self.kill_var(st, *dst);
+                if let Place::View(v, _) = place {
+                    let d = *dst;
+                    st.derive(*v, &|h| if h.1.is_empty() { vec![(d, Vec::new())] } else { Vec::new() });
+                    if st.inh.contains(v) {
+                        st.inh.insert(d);
+                    }
+                }
             }
-            // (One variable for every static view, which views nothing: a
-            // value, never a part.)
-            Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::Clear(dst) => {
-                st.tvals.insert(*dst, here);
-                st.parts.remove(dst);
+            Ev::Made { dst, fields, .. } => {
+                // (Its Copy set `dst`; its elements' copies fire there.)
+                self.kill_var(st, *dst);
+                let d = *dst;
+                for (path, v, _) in fields {
+                    let Some(v) = v else { continue };
+                    let paths: Vec<Vec<u32>> = fields.iter().filter(|f| f.1 == Some(*v)).map(|f| f.0.clone()).collect();
+                    st.derive(*v, &|h| paths.iter().map(|p| (d, p.iter().chain(&h.1).copied().collect())).collect());
+                    st.eloans.insert((d, path.clone()), st.get(*v).clone());
+                }
+                // Its elements apart (checked where it is made, `Ev::Elems`),
+                // and from it those holding no writable view.
+                for (a, va, _) in fields {
+                    for (bp, vb, rob) in fields {
+                        if a < bp && va.is_some() && vb.is_some() {
+                            st.add_fact((d, a.clone()), (d, bp.clone()));
+                        }
+                        if va.is_some() && vb.is_some() && a == bp && *rob {
+                            st.add_fact((d, Vec::new()), (d, a.clone()));
+                        }
+                    }
+                }
+                // What it doesn't conflict with: what none of its elements do.
+                let views: Vec<&Vec<u32>> = fields.iter().filter(|f| f.1.is_some()).map(|f| &f.0).collect();
+                if let Some(first) = views.first() {
+                    let mut common: BTreeSet<Holder> = st.apart.get(&(d, (*first).clone())).cloned().unwrap_or_default();
+                    for p in &views[1..] {
+                        let theirs = st.apart.get(&(d, (*p).clone())).cloned().unwrap_or_default();
+                        common.retain(|h| theirs.contains(h));
+                    }
+                    for h in common {
+                        if h.0 != d {
+                            st.add_fact((d, Vec::new()), h);
+                        }
+                    }
+                }
             }
-            // An element given a value (§31.2): the tuple's value is a new
-            // one, its elements the old one's but those the assignment
-            // replaces, and the new one's; the assignments after which it
-            // may hold two views of one place, those of the old one that
-            // its elements don't show apart now, and this one, unless it is
-            // apart.
-            Ev::ElemAssign { new, old, tuple, at, others, write, span, .. } => {
-                let bad = *write && self.elem_conflict(st, *new, *old, at, others, *span).is_some();
-                let mut el = st.elems.get(old).cloned().unwrap_or_default();
-                el.retain(|p, _| !p.starts_with(at) && !at.starts_with(p));
-                let info = match new {
-                    Some(v) if !st.get(*v).is_empty() => ElemInfo::In(st.full_parts(*v)),
-                    _ => ElemInfo::Static,
+            // An element given a value (§31.2): the holders at its path and
+            // what holds it lose their facts; the element gets the new
+            // value's, and the others the new value doesn't conflict with
+            // (by the facts or the loans); what holds it, the others its
+            // parts all don't conflict with. The tuple's taint: its old
+            // value's, less what the elements now show apart, and this
+            // assignment, unless it is apart.
+            Ev::ElemAssign { new, old, tuple, at, others, leaves, write, span, .. } => {
+                let t = *tuple;
+                let ok: Vec<bool> = others.iter().map(|q| self.elem_pair_conflict(st, *new, *old, q, leaves, *span).is_none()).collect();
+                let bad = *write && ok.iter().any(|o| !o);
+                let newf: Vec<(Holder, Holder)> = match new {
+                    Some(nv) => st.facts_of(*nv),
+                    None => Vec::new(),
                 };
-                el.insert(at.clone(), info);
+                st.kill_holders(t, |p| !related(p, at));
+                // The new value's facts, at the element's path (its facts
+                // with the old tuple's other holders are the tuple's; with
+                // the replaced element's, nothing now).
+                let map = |h: &Holder| -> Option<Holder> {
+                    if Some(h.0) == *new {
+                        Some((t, at.iter().chain(&h.1).copied().collect()))
+                    } else if (h.0 == t || h.0 == *old) && related(&h.1, at) {
+                        None
+                    } else if h.0 == *old {
+                        Some((t, h.1.clone()))
+                    } else {
+                        Some(h.clone())
+                    }
+                };
+                for (a, b2) in newf {
+                    if let (Some(ma), Some(mb)) = (map(&a), map(&b2)) {
+                        st.add_fact(ma, mb);
+                    }
+                }
+                for (q, ok) in others.iter().zip(&ok) {
+                    if *ok {
+                        st.add_fact((t, at.clone()), (t, q.clone()));
+                    }
+                }
+                // What holds the element: apart from a sibling if all its
+                // parts are.
+                for l in (1..at.len()).rev() {
+                    let pre = &at[..l];
+                    let units: Vec<&[u32]> = std::iter::once(&at[..]).chain(others.iter().map(|q| &q[..]).filter(|q| q.len() > l && q.starts_with(pre))).collect();
+                    for sib in others.iter().filter(|q| q.len() == l && q[..l - 1] == pre[..l - 1]) {
+                        if units.iter().all(|u| st.has_fact(&(t, u.to_vec()), &(t, sib.clone()))) {
+                            st.add_fact((t, pre.to_vec()), (t, sib.clone()));
+                        }
+                    }
+                }
+                match new {
+                    Some(nv) => {
+                        let l = st.get(*nv).clone();
+                        st.eloans.insert((t, at.clone()), l);
+                    }
+                    None => {
+                        st.eloans.insert((t, at.clone()), BTreeSet::new());
+                    }
+                }
                 let mut taint = st.taint.get(old).cloned().unwrap_or_default();
-                taint.retain(|&(b0, i0)| !self.elem_apart(&el, b0, i0));
+                taint.retain(|&(b0, i0)| !self.elem_cleared(st, t, b0, i0));
                 if bad {
                     taint.insert((b as u32, i as u32));
                 }
-                st.tvals.insert(*tuple, here);
-                st.elems.insert(*tuple, el);
                 if taint.is_empty() {
-                    st.taint.remove(tuple);
+                    st.taint.remove(&t);
                 } else {
-                    st.taint.insert(*tuple, taint);
+                    st.taint.insert(t, taint);
                 }
             }
             _ => {}
         }
-        if let Some(d) = dst {
-            match elems {
-                Some(e) => st.elems.insert(d, e),
-                None => st.elems.remove(&d),
-            };
-            match taint {
-                Some(t) => st.taint.insert(d, t),
-                None => st.taint.remove(&d),
-            };
-        }
     }
 
-    /// Whether the element assignment at `(b0, i0)` (§31.2) no longer
-    /// holds in a tuple whose elements are `el`: the element it gave a view
-    /// to is shown apart from the others by their parts (or holds none), or
-    /// has been given another value with what holds it.
-    fn elem_apart(&self, el: &BTreeMap<Vec<u32>, ElemInfo>, b0: u32, i0: u32) -> bool {
-        let Some(Ev::ElemAssign { at, others, .. }) = self.cfg.blocks.get(b0 as usize).and_then(|bl| bl.evs.get(i0 as usize)) else { return false };
-        match el.get(at) {
-            Some(ElemInfo::Static) => true,
-            Some(ElemInfo::In(p)) => others.iter().all(|q| match el.get(q) {
-                Some(ElemInfo::Static) => true,
-                Some(ElemInfo::In(pq)) => parts_apart(p, pq),
-                None => false,
-            }),
-            None => el.keys().any(|k| k.len() < at.len() && at.starts_with(k)),
-        }
+    /// Forget all about variable `v` (it is set here).
+    fn kill_var(&self, st: &mut State, v: Var) {
+        st.kill_holders(v, |_| false);
+        st.taint.remove(&v);
+        st.inh.remove(&v);
     }
 
-    /// Whether an element assignment (`Ev::ElemAssign`) may give the tuple
-    /// two views of one place, one of them writable: the new view isn't
-    /// within the replaced element (its part of the tuple's value before),
-    /// nor shown apart from each other element by their parts, and its
-    /// loans overlap the tuple's before, one of the two writable. The pair
-    /// of loans, for the message.
-    fn elem_conflict(&self, st: &State, new: Option<Var>, old: Var, at: &[u32], others: &[Vec<u32>], span: Span) -> Option<(LoanId, LoanId)> {
+    /// The element assignment at `(b0, i0)` no longer holds in the tuple
+    /// `t` (§31.2): the element it gave a view to doesn't conflict with
+    /// the others (by the facts), or was given another value with what
+    /// holds it.
+    fn elem_cleared(&self, st: &State, t: Var, b0: u32, i0: u32) -> bool {
+        self.unproven(st, t, b0, i0).is_empty()
+    }
+
+    /// The other elements the view given by the element assignment at
+    /// `(b0, i0)` may conflict with in `t`, by the facts (§31.2).
+    fn unproven(&self, st: &State, t: Var, b0: u32, i0: u32) -> Vec<Vec<u32>> {
+        let Some(Ev::ElemAssign { at, others, leaves, .. }) = self.cfg.blocks.get(b0 as usize).and_then(|bl| bl.evs.get(i0 as usize)) else { return Vec::new() };
+        others.iter().filter(|q| !self.proven(st, &(t, at.clone()), t, q, leaves)).cloned().collect()
+    }
+
+    /// Whether `a` and `t`'s element at `q` don't conflict, by the facts:
+    /// of the two, or of `a` (each of `a`'s views, if it is an element of
+    /// `t`) with each of the element's views (`leaves`, `t`'s views).
+    fn proven(&self, st: &State, a: &Holder, t: Var, q: &[u32], leaves: &[Vec<u32>]) -> bool {
+        if st.has_fact(a, &(t, q.to_vec())) {
+            return true;
+        }
+        let under = |p: &[u32]| -> Vec<Vec<u32>> { leaves.iter().filter(|l| l.starts_with(p)).cloned().collect() };
+        let mine: Vec<Holder> = if a.0 == t { under(&a.1).into_iter().map(|l| (t, l)).collect() } else { vec![a.clone()] };
+        let theirs = under(q);
+        !mine.is_empty() && !theirs.is_empty() && mine.iter().all(|m| theirs.iter().all(|l| st.has_fact(m, &(t, l.clone()))))
+    }
+
+    /// Whether the value given to an element may conflict with the old
+    /// tuple's element at `q`: not by the facts, and the loans overlap, one
+    /// of them writable (the element's own loans where known, else all the
+    /// tuple's). The pair of loans, for the message.
+    fn elem_pair_conflict(&self, st: &State, new: Option<Var>, old: Var, q: &[u32], leaves: &[Vec<u32>], span: Span) -> Option<(LoanId, LoanId)> {
         let new = new?;
-        if st.get(new).is_empty() {
+        if st.get(new).is_empty() || self.proven(st, &(new, Vec::new()), old, q, leaves) {
             return None;
-        }
-        let np = st.full_parts(new);
-        if !self.no_tup.get() {
-            if let Some(val) = st.tvals.get(&old)
-                && np.get(val).is_some_and(|p| p.path.starts_with(at))
-            {
-                return None;
-            }
-            let el = st.elems.get(&old);
-            if others.iter().all(|q| match el.and_then(|e| e.get(q)) {
-                Some(ElemInfo::Static) => true,
-                Some(ElemInfo::In(pq)) => parts_apart(&np, pq),
-                None => false,
-            }) {
-                return None;
-            }
         }
         let fresh = |l: LoanId| {
             let ln = &self.loans[l as usize];
@@ -977,7 +937,15 @@ impl<'a> Loans<'a> {
             ln.param.is_none() && ln.parents.is_empty() && s.lo >= span.lo && s.hi <= span.hi && s.hi > s.lo
         };
         let skip = |ln: LoanId, lo: LoanId| !(self.loans[ln as usize].write || self.loans[lo as usize].write) || fresh(ln);
-        self.overlapping(st, new, old, &skip)
+        let theirs = st.eloans.get(&(old, q.to_vec())).unwrap_or_else(|| st.get(old));
+        self.overlapping_sets(st.get(new), theirs, &skip)
+    }
+
+    /// Whether an element assignment (`Ev::ElemAssign`) may give the tuple
+    /// two views of one place, one of them writable: the new view may
+    /// conflict with one of the other elements (`elem_pair_conflict`).
+    fn elem_conflict(&self, st: &State, new: Option<Var>, old: Var, others: &[Vec<u32>], leaves: &[Vec<u32>], span: Span) -> Option<(LoanId, LoanId)> {
+        others.iter().find_map(|q| self.elem_pair_conflict(st, new, old, q, leaves, span))
     }
 
     /// Whether the reserved loan `l` acts as a read-only one for an access
@@ -1309,12 +1277,11 @@ impl<'a> Loans<'a> {
         }
     }
 
-    /// The first two loans of `a` and `b` (in order) whose paths overlap
-    /// and that `skip` doesn't leave out: the check of a call's arguments,
-    /// a closure's captures and a tuple's elements (each its own `skip`).
-    fn overlapping(&self, st: &State, a: Var, b: Var, skip: &dyn Fn(LoanId, LoanId) -> bool) -> Option<(LoanId, LoanId)> {
-        for &la in st.get(a) {
-            for &lb in st.get(b) {
+    /// The first two loans of the sets `a` and `b` (in order) whose paths
+    /// overlap and that `skip` doesn't leave out.
+    fn overlapping_sets(&self, a: &BTreeSet<LoanId>, b: &BTreeSet<LoanId>, skip: &dyn Fn(LoanId, LoanId) -> bool) -> Option<(LoanId, LoanId)> {
+        for &la in a {
+            for &lb in b {
                 let (x, y) = (&self.loans[la as usize], &self.loans[lb as usize]);
                 if (x.path.prefix_of(&y.path) || y.path.prefix_of(&x.path)) && !skip(la, lb) {
                     return Some((la, lb));
@@ -1322,6 +1289,13 @@ impl<'a> Loans<'a> {
             }
         }
         None
+    }
+
+    /// The first two loans of `a` and `b` (in order) whose paths overlap
+    /// and that `skip` doesn't leave out: the check of a call's arguments,
+    /// a closure's captures and a tuple's elements (each its own `skip`).
+    fn overlapping(&self, st: &State, a: Var, b: Var, skip: &dyn Fn(LoanId, LoanId) -> bool) -> Option<(LoanId, LoanId)> {
+        self.overlapping_sets(st.get(a), st.get(b), skip)
     }
 
     /// The shorter of two overlapping loans' paths (the place named).
@@ -1374,7 +1348,7 @@ impl<'a> Loans<'a> {
                 if !ei.write && !ej.write {
                     continue;
                 }
-                if parts_apart(&st.full_parts(ei.var), &st.full_parts(ej.var)) {
+                if st.has_fact(&(ei.var, Vec::new()), &(ej.var, Vec::new())) {
                     continue;
                 }
                 let Some((li, lj)) = self.overlapping(st, ei.var, ej.var, &skip) else { continue };
@@ -1454,8 +1428,9 @@ impl<'a> Loans<'a> {
     /// check and rustc already refuse it while the tuple is live (plan §31
     /// THD3).
     #[allow(clippy::too_many_arguments)]
-    fn apart_elem_assign(&self, st: &State, b: usize, i: usize, new: Option<Var>, old: Var, at: &[u32], others: &[Vec<u32>], span: Span, tuple: &str, errs: &mut Vec<Found>) {
-        let Some((ln, lo)) = self.elem_conflict(st, new, old, at, others, span) else { return };
+    fn apart_elem_assign(&self, st: &State, b: usize, i: usize, new: Option<Var>, old: Var, at: &[u32], others: &[Vec<u32>], leaves: &[Vec<u32>], span: Span, tuple: &str, errs: &mut Vec<Found>) {
+        let _ = at;
+        let Some((ln, lo)) = self.elem_conflict(st, new, old, others, leaves, span) else { return };
         let new = new.expect("a conflict has a view");
         let (a, bl) = (&self.loans[ln as usize], &self.loans[lo as usize]);
         // A view copied out of a tuple's element holds all that tuple's
@@ -1483,19 +1458,15 @@ impl<'a> Loans<'a> {
         d = d.note(None, "whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other");
         let help = format!("give the element a view apart from what `{tuple}` holds, or make the view where it is used; to swap two elements, assign both before `{tuple}` is used (`let x = {tuple}.0; {tuple}.0 = {tuple}.1; {tuple}.1 = x;`) or the whole tuple (`{tuple} = ({tuple}.1, {tuple}.0);`)");
         let found = (d.help(help), ln, 4);
-        // Without the parts (the budget ran out), at once; else where the
-        // tuple is used while it holds both (§31.2).
-        if self.no_tup.get() {
-            errs.push(found);
-        } else {
-            self.elem_diags.borrow_mut().insert((b as u32, i as u32), found);
-        }
+        // Where the tuple is used while it may hold both (§31.2).
+        let _ = errs;
+        self.elem_diags.borrow_mut().insert((b as u32, i as u32), found);
     }
 
     /// Is `v` a view copied out of a tuple's element (milestone TH): an
     /// exact part below a value, holding that value's loans?
     fn inherited(&self, st: &State, v: Var) -> bool {
-        st.parts.get(&v).is_some_and(|ps| ps.values().any(|p| p.exact && !p.path.is_empty()))
+        st.inh.contains(&v)
     }
 
     /// The element assignments a use of a tuple that may hold two views of
@@ -1522,8 +1493,10 @@ impl<'a> Loans<'a> {
                 if let Some(t) = st.taint.get(src) {
                     let mut fired = self.elem_fired.borrow_mut();
                     for &(b0, i0) in t {
-                        let mine = *exact && matches!(self.cfg.blocks.get(b0 as usize).and_then(|bl| bl.evs.get(i0 as usize)), Some(Ev::ElemAssign { at, .. }) if path.starts_with(at));
-                        if !mine {
+                        // (Only an element the view given may conflict with,
+                        // or what holds one: q04's `t.2` mid-swap is not.)
+                        let unproven = self.unproven(st, *src, b0, i0);
+                        if !*exact || unproven.iter().any(|q| related(path, q)) {
                             fired.entry((b0, i0)).or_insert(None);
                         }
                     }
