@@ -780,6 +780,27 @@ Graham may reorder):
   854/854 normal and checked, native 97/97, bare metal 11/12 x2
   (reaction, interactive), board-check --boot 19 PASS. tests/ir.sums: 12
   lines added for the 4 new run programs, none changed.
+- **Fix OP** (§2, "Operators and indexing skip the view checks"; plan
+  §34; branch `opcheck`; a small soundness fix on main like CC): an
+  operator, `+=`, `[]` and `?`'s `From` are checked as the method calls
+  they stand for, so a tuple, `Option` or `Result` holding a view is refused as
+  their type argument, as `t.add(..)` refuses it. Commits OP1 01944bc,
+  OP2 832ca55, OP3 d16df13, OP4 99e03c4; the independent review (0
+  BLOCKER, 0 MAJOR, 1 MINOR, 4 NIT, nothing unsound) fixed in OP5 67ae8db
+  (a written `[]` names `index_mut`, an operand's help, more forms tested)
+  and OP6 ceb07af (docs: `Result` too); OP7 (status). Against main: the repository's
+  and the guide's 1181 programs 0 newly refused, 0 IR or diagnostics
+  differences; a corpus of 45 forms, OP's verdict on each implicit form
+  is main's on its explicit form, 0 output differences from rustc; cargo
+  test debug 167 + 7230, release the same; board kits built, not
+  run (for the supervisor), rebuilt from ceb07af after the review's
+  fixes, whose checks are the same (cargo test 167 + 7230 each, cmp 0
+  differences). OP-D1 accepted by Graham (2026-12-02): an implicit call is
+  refused exactly where its explicit form is; the 15 sound corpus forms
+  wait for V-a.
+  **Merged 2026-12-02** (after CC). Board (kits from ceb07af): Linux
+  848/848 normal and checked, native 97/97, bare metal 11/12 x2
+  (reaction, interactive), board-check --boot 19 PASS.
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
@@ -916,6 +937,21 @@ the build, core and tools reviews with verification, the board, the merge
   error on main, and two instances of a closure made over another
   template's closure sharing one LLVM type name (clang refused the IR).
   Decided by Claude, for Graham to review: CC-D1–CC-D3.
+- **Operators and indexing skip the view checks** (a soundness hole on
+  main, found by V-a's third verification, ~/.cache/kl-va-review/
+  verify3.md, MAJOR 2): `t + L { .. }` on `t = (|| k, 1)` through `impl<A:
+  Fn() -> i64, B> Add<L> for (A, B)` compiled though `t.add(L { .. })` is
+  refused (U: no view is a type argument): an `impl` boxing `self` kept the
+  view closure past its block (main printed 999 from freed memory;
+  `--checked`: use after free), one making a zeroed `A` called a null
+  closure; the same for `+=`, `t[i]`, `t[i] = v`, `&t[i]`, `Option`s, `Result`s,
+  plain views, and `?` converting an error into a view-holding tuple.
+  **Fixed** (fix OP, branch `opcheck`, plan §34): every implicit trait
+  call's type arguments go through the explicit calls' check
+  (`targs_ok`), with a note naming the call. Decided by Claude, for Graham
+  to review: OP-D2, OP-D3; OP-D1 (refused exactly where the method call
+  is, also where the body would be sound and rustc accepts the twin,
+  p5/p8) accepted by Graham, 2026-12-02.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.

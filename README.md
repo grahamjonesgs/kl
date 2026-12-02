@@ -2966,6 +2966,12 @@ closures (`map`, `filter`, `fold`, sorting, `Option.map`) are J-b's.
   view of itself), never on a copy (tests/run/closures_call_*.kl,
   closures_nested_template.kl; a generated corpus of 206 programs against
   rustc).
+- **Fix OP** (plan §34): an operator, `+=`, `[]` and `?`'s `From` are
+  checked as the method calls they stand for: a tuple, `Option` or
+  `Result` holding a view is refused as their type argument, as
+  `t.add(..)` refuses it (tests/fail/op_views*.kl, tests/run/op_values.kl;
+  a generated corpus of 45 forms, each with its method-call twin and a
+  Rust twin).
 
 ### Not yet
 
