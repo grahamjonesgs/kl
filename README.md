@@ -2979,6 +2979,18 @@ result parameters may be `()`), never kept. A capture-free closure is a
   closures_lib_rewrites, closures_shadow_lib (with Rust twins),
   tests/hw/closures_irq_lib and closures_cycles, tests/fail/closures_lib,
   closures_option, closures_sort.
+- **Fix CC** (plan §33): a closure is called as its body was made, at
+  every instance: one made in a generic body with state or owners, that
+  holds a view closure only at an instance, is called in place (through a
+  view of itself), never on a copy (tests/run/closures_call_*.kl,
+  closures_nested_template.kl; a generated corpus of 206 programs against
+  rustc).
+- **Fix OP** (plan §34): an operator, `+=`, `[]` and `?`'s `From` are
+  checked as the method calls they stand for: a tuple, `Option` or
+  `Result` holding a view is refused as their type argument, as
+  `t.add(..)` refuses it (tests/fail/op_views*.kl, tests/run/op_values.kl;
+  a generated corpus of 45 forms, each with its method-call twin and a
+  Rust twin).
 
 ### Not yet
 

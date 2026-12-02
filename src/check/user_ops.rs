@@ -99,10 +99,14 @@ impl FnChecker<'_> {
     }
 
     /// The call of trait `t`'s method `mi` (an operator's) with `Self` =
-    /// `a.ty` and its arguments `targs` after `Self`, the values `vals`:
-    /// its bounds checked (`Self` has the instance), its type the
-    /// `Output` normalized. None after an error (reported).
-    pub(super) fn op_call(&mut self, t: TraitId, mi: usize, self_ty: Type, targs: Vec<Type>, vals: Vec<hir::Expr>, op_span: Span, span: Span) -> Option<hir::Expr> {
+    /// `a.ty` and its arguments `targs` after `Self`, the values `vals`
+    /// (the operator written `sym`: `+`, `+=`, `-`, `[]`): its bounds
+    /// checked (`Self` has the instance), its type the `Output`
+    /// normalized. None when `Self` hasn't the instance (not reported: the
+    /// caller reports it); an error expression after an error reported
+    /// here (a type argument refused, fix OP).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn op_call(&mut self, t: TraitId, mi: usize, self_ty: Type, targs: Vec<Type>, vals: Vec<hir::Expr>, sym: &str, op_span: Span, span: Span) -> Option<hir::Expr> {
         let fid = self.g.traits.defs[t.0].methods[mi].func;
         let mut all = vec![self_ty.clone()];
         all.extend(targs);
@@ -110,6 +114,11 @@ impl FnChecker<'_> {
         let inst = TraitInst { trait_: t, args: all[1..1 + self.g.traits.defs[t.0].params.len()].to_vec(), bindings: Vec::new() };
         if crate::gtraits::satisfies_inst(&self_ty, &inst, &self.g.defs(), os).is_err() {
             return None;
+        }
+        // Its type arguments, as the method call's (fix OP, plan §34):
+        // `t + x` is refused where `t.add(x)` is.
+        if !self.implicit_call_ok(fid, &all, sym, span) {
+            return Some(err_expr(span));
         }
         let gens = self.g.funcs[fid].generics.clone();
         let ret = self.g.funcs[fid].ret.clone();
@@ -129,6 +138,51 @@ impl FnChecker<'_> {
         Some(hir::Expr { kind: H::Call(fid, all, out), ty, span })
     }
 
+    /// An implicit trait call's type arguments `targs` for function `fid`
+    /// (fix OP, plan §34): checked as the method call it stands for checks
+    /// them (`targs_ok`: U's rule, J's pending obligations), each error
+    /// with a note naming the call, written `sym` (`+`, `[]`, `?`), and a
+    /// help for an operand (U's is a generic function's writer's).
+    pub(super) fn implicit_call_ok(&mut self, fid: usize, targs: &[Type], sym: &str, span: Span) -> bool {
+        let gens = self.g.funcs[fid].generics.clone();
+        let mut ok = true;
+        for (p, t) in gens.iter().zip(targs) {
+            let at = self.diags.list.len();
+            ok &= self.targs_ok(std::slice::from_ref(p), std::slice::from_ref(t), span);
+            if self.diags.list.len() > at {
+                let shown = crate::modules::shown_key(&crate::names::shown_msg(&self.g.funcs[fid].key)).into_owned();
+                let pn = &self.g.params[*p].name;
+                let note = format!("`{sym}` here is the call `{shown}`, whose `{pn}` is this type: an implicit call is checked as the method call it stands for");
+                let help = format!("hold an owner, not a view, in it (a `move` closure, a value): the method call `{shown}` refuses it too, until views in structs (milestone V)");
+                for d in &mut self.diags.list[at..] {
+                    d.notes.push((None, note.clone()));
+                    d.helps = vec![help.clone()];
+                }
+            }
+        }
+        ok
+    }
+
+    /// A place written through `[]` at `lo` (`writable_place`): the call
+    /// made is `index_mut`, so the note of a type argument refused at its
+    /// `index` call says so (fix OP, the review's M1).
+    pub(super) fn index_note_written(&mut self, lo: u32) {
+        let (Some(ix), Some(ixm)) = (self.g.traits.lang.index, self.g.traits.lang.index_mut) else { return };
+        let name = |c: &Self, t: TraitId| crate::modules::shown_key(&crate::names::shown_msg(&c.g.funcs[c.g.traits.defs[t.0].methods[0].func].key)).into_owned();
+        let (ixn, ixmn) = (format!("`{}`", name(self, ix)), format!("`{}`", name(self, ixm)));
+        let old = format!("`[]` here is the call {ixn},");
+        for d in self.diags.list.iter_mut().filter(|d| d.span.lo == lo && d.notes.iter().any(|(_, n)| n.starts_with(&old))) {
+            for (_, n) in &mut d.notes {
+                if n.starts_with(&old) {
+                    *n = n.replacen(&old, &format!("`[]` here is the call {ixmn} (the place is written),"), 1);
+                }
+            }
+            for h in &mut d.helps {
+                *h = h.replace(&ixn, &ixmn);
+            }
+        }
+    }
+
     /// `a op b` through the `ops` traits (plan §28.5.2), where `a` is
     /// checked and is a trait operand with some implementation of the
     /// operator's trait: the second operand checked with the candidates'
@@ -146,7 +200,7 @@ impl FnChecker<'_> {
             return Ok(err_expr(span));
         }
         let (at, bt) = (a.ty.clone(), b.ty.clone());
-        match self.op_call(t, 0, at.clone(), vec![bt.clone()], vec![a, b], op_span, span) {
+        match self.op_call(t, 0, at.clone(), vec![bt.clone()], vec![a, b], op.symbol(), op_span, span) {
             Some(x) => Ok(x),
             None => {
                 self.op_error(op, &at, Some(&bt), span);
@@ -169,7 +223,7 @@ impl FnChecker<'_> {
             return Err((a, b));
         }
         let (at, bt) = (a.ty.clone(), b.ty.clone());
-        match self.op_call(t, 0, at, vec![bt], vec![a, b], op_span, span) {
+        match self.op_call(t, 0, at, vec![bt], vec![a, b], op.symbol(), op_span, span) {
             Some(x) => Ok(x),
             None => Ok(err_expr(span)),
         }
@@ -273,7 +327,8 @@ impl FnChecker<'_> {
             return Err(v);
         }
         let vt = v.ty.clone();
-        match self.op_call(t, 0, vt.clone(), Vec::new(), vec![v], op_span, span) {
+        let sym = if op == UnOp::Neg { "-" } else { "!" };
+        match self.op_call(t, 0, vt.clone(), Vec::new(), vec![v], sym, op_span, span) {
             Some(x) => Ok(x),
             None => {
                 let what = if op == UnOp::Neg { "negate" } else { "apply `!` to" };
@@ -363,7 +418,7 @@ impl FnChecker<'_> {
             Some(i) => Span { lo: pspan.hi + i as u32, hi: pspan.hi + (i + sym.len()) as u32 },
             None => Span { lo: pspan.hi, hi: value.span.lo },
         };
-        let Some(call) = self.op_call(t, 0, pt, vec![vt], vec![recv, v], op_span, span) else { return Compound::Trait(err_expr(span)) };
+        let Some(call) = self.op_call(t, 0, pt, vec![vt], vec![recv, v], &sym, op_span, span) else { return Compound::Trait(err_expr(span)) };
         Compound::Trait(match temp {
             Some((id, init)) => {
                 let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, init)], tail: Some(Box::new(call)), ty: Type::Unit, end: Default::default(), drops: Vec::new() };
@@ -446,7 +501,7 @@ impl FnChecker<'_> {
         let fid = self.g.traits.defs[t.0].methods[0].func;
         let want = self.subst_all(&self.g.funcs[fid].params[0].clone(), &self.g.funcs[fid].generics.clone(), &[bt.clone(), it.clone()]);
         let (temp, recv) = self.receiver(b, bspan, ast::Recv::Ref, &want, "ops.Index.index");
-        let Some(call) = self.op_call(t, 0, bt, vec![it], vec![recv, i], span, span) else { return Ok(err_expr(span)) };
+        let Some(call) = self.op_call(t, 0, bt, vec![it], vec![recv, i], "[]", span, span) else { return Ok(err_expr(span)) };
         self.g.index_calls.borrow_mut().push((span.lo, span.hi));
         let call = match temp {
             Some((id, init)) => {
@@ -467,6 +522,9 @@ impl FnChecker<'_> {
     /// (rustc's mutable place context). Reported when the type has no
     /// `IndexMut` or the base can't be written.
     pub(super) fn writable_place(&mut self, mut p: hir::Expr) -> hir::Expr {
+        if p.ty.contains_error() {
+            self.index_note_written(p.span.lo);
+        }
         let (Some(ix), Some(ixm)) = (self.g.traits.lang.index, self.g.traits.lang.index_mut) else { return p };
         let ix_fn = self.g.traits.defs[ix.0].methods[0].func;
         let ixm_fn = self.g.traits.defs[ixm.0].methods[0].func;
@@ -559,6 +617,9 @@ impl FnChecker<'_> {
     /// `swap(&g[i], &g[j])`). Anything else as it is.
     pub(super) fn writable_addr(&mut self, p: hir::Expr) -> hir::Expr {
         let H::AddrOf(x) = &p.kind else { return p };
+        if x.ty.contains_error() {
+            self.index_note_written(x.span.lo);
+        }
         let Some(ix) = self.g.traits.lang.index else { return p };
         let ix_fn = self.g.traits.defs[ix.0].methods[0].func;
         let mut via_index = false;

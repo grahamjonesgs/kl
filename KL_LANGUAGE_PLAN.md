@@ -18239,13 +18239,17 @@ argument holding views, whose loans main's rule already checks against
 the other arguments (§30.5.6). No view of a struct holding views is
 made, at the call or in the body (§30.5.8). In a generic body the call is
 the bound's trait call (the template can't know `F` is a view closure);
-at an instance whose `F` is one, mono_traits.rs's `builtin_op` makes it
+at an instance whose `F` is one, mono_traits.rs's `fn_call` makes it
 the body's call with the closure copied from the receiver, after every
-check has run. **A call through a view** `f: *G` or `*const G` (J0c, the
-verification's MINOR 1) passes `f` itself, a copy of the view, where
-`G`'s call takes `&g`: `builtin_op` makes `FnMut.call_mut(f, ..)` with
-`G`'s receiver, or at an instance whose `G` is a view closure the body's
-call with the closure copied from `*f`; no `**G` is ever made. **A view
+check has run. (A "view closure" here is one where it is made. A value
+closure made in a generic body that holds a view closure only at an
+instance, through a capture of `f: F`, is called as its template was
+checked, through a view of itself: fix CC, §33.) **A call through a
+view** `f: *G` or `*const G` (J0c, the verification's MINOR 1) passes
+`f` itself, a copy of the view, where `G`'s call takes `&g`: `fn_call`
+makes `FnMut.call_mut(f, ..)` with `G`'s receiver, or at an instance
+whose `G` is a view closure the body's call with the closure copied from
+`*f`; no `**G` is ever made. **A view
 closure needs no `var` to be called** (J0c, MINOR 4): it is called by
 copy, so `let f = |x: i64| n += x; f(1);` works, and so does `(0..3).
 for_each(|i| f(i))`, which copies `f` (a `Copy` value holding views) into
@@ -19784,7 +19788,9 @@ against ID48's 2% (§30.7).
    nothing and changes nothing of its own; no body assigns a captured view
    or a part of one; and no view of a struct holding views is made in
    concrete code (a view closure goes to its body by value; `&f` of one is
-   refused).
+   refused). (Fix CC, §33: a closure that is a value closure where made
+   and holds a view closure only at an instance is lent to its body, as
+   its template was checked.)
 6. **The kind is what the body does**: `Fn` exactly when the body
    neither writes nor moves a capture, `FnMut` when it writes one but
    moves none, else `FnOnce`;
@@ -21317,3 +21323,493 @@ output differences, diagnostics different for the same 4 of main's
 tests/fail programs (failcmp: 364 programs, those 4), in invariant 1's
 kinds. The corpus: as before (1162 programs; 712, 240, 205, 5; no output
 difference).
+## 33. Fix CC: a closure is called in the receiver mode it was made with
+
+**What.** Found by V-a's design review (~/.cache/kl-va-review/
+design-review.md, BLOCKER 2; confirmed by the supervisor on main b03e437;
+approved by Graham on 2026-12-02 as "its own small fix now"): a closure
+called through an `Fn`-family bound at a generic instance was called on a
+**copy** of itself when the instance made it hold a view. A closure made
+in a generic body is checked there once, with its body's receiver fixed by
+its kind (§30.5.8: `*const Self` for `Fn`, `*Self` for `FnMut`, `Self` for
+`FnOnce`), because in the template `F` is no view and the closure is a
+value closure. At an instance whose `F` is a view closure, a closure that
+captured `f: F` (by copy or `move`) holds a view closure, so it is a view
+itself (types.rs `view_like`), and mono_traits.rs's `fn_call` chose the
+receiver by that: "a view closure's copied" (§30.4.4). So each call ran
+the body on a fresh copy:
+
+```kl
+fn apply3<G: FnMut() -> i64>(g: G) -> i64 { var g = g; g(); g(); g() }
+fn count_calls<F: Fn() -> i64>(f: F) -> i64 {
+    var k = 0;
+    let g = move || { k += 1; f() * 100 + k };   // a value closure in its template, with state
+    apply3(g)
+}
+fn main() { var n = 3; print(count_calls(|| n), "\n"); n = 4; print(count_calls(move || n), "\n"); }
+```
+
+- **State lost**: main printed `301` and `403`, rustc's twin `303` and
+  `403`: the view instance's `k += 1` went to the copies.
+- **Use after free**: with an owned `[dyn]` capture that the body appends
+  to (`append(&v, f())`), each copy's `append` that grows frees the
+  elements the closure still holds: `--checked` panics "use after free:
+  the [dyn] array grew and moved its elements", the plain build printed 5
+  where rustc prints 7, and `--leak-check` of the version starting empty
+  reports 3 leaked allocations (the copies' arrays).
+- **Leak**: an `FnMut` or `Fn` closure called through an `FnOnce` bound
+  at such an instance was passed by value to a body taking a view of it,
+  and nobody dropped it.
+
+§30.4.4's premise for passing a view closure by value, "it owns nothing
+and changes nothing of its own" (§30.5.3), holds for a closure that is a
+view closure **where it is made** (its template's checks refuse state of
+its own and owners there); it doesn't for one that becomes a view only at
+an instance.
+
+**The rule.** A call of a closure through `Fn.call`, `FnMut.call_mut` or
+`FnOnce.call_once` (written `f(..)` on a closure, on a type parameter
+bounded by one of the traits, on a view `*G`/`*const G` of one, on a
+callable field, in a provided method; every one is the trait call
+mono_traits.rs's `fn_call` makes concrete at the instance) passes the
+closure in the receiver mode **its body takes**, the one fixed when the
+closure was made (the body function's first parameter), at every
+instance, whatever the closure's representation there:
+
+| the body takes (when made) | `Fn`/`FnMut` call (receiver `*const Self`/`*Self`) | `FnOnce` call (receiver `Self`) |
+|---|---|---|
+| `*const Self` or `*Self` (a value closure where made) | the view itself: the closure in place | `{ let c = recv; let r = body(&c, ..); drop(c); r }` |
+| `Self` (a view closure where made, or an `FnOnce` closure) | a copy (`*recv`): a view closure owns nothing and changes nothing of its own | the value, moved in |
+
+So `fn_call` reads the body's receiver (`Func::params[0]`'s type)
+instead of `view_like` of the instance's closure type; nothing else in
+the call's lowering changes. A closure that is a view closure where made
+is a view closure at every instance, and a value closure where made is
+called as its template was checked, so the two rows are each exact.
+
+**Where else the representation switch matters.** The instance's
+view-ness of a closure type is read in one place that changes code,
+`fn_call`; the checkers (own.rs, borrow.rs, loans.rs), drops.rs's
+plans, hoist.rs and the call-only rules run on templates, before
+monomorphization, and lowering never asks whether a type is a view. So:
+
+- **Drops (A)**: decided on the template, where the closure is a value
+  closure (an owner when a capture owns): the original is dropped once,
+  where its template drops it, at the view instance too. With the copies
+  gone, nothing else is dropped or freed (the leaks above). The `FnOnce`
+  wrapper's `drop(c)` is made during monomorphization, after the walk that
+  records the `drop`s a node runs had passed its node, so a capture with a
+  `Drop` (`Noisy`) found no recorded `drop`: klc's internal error "no
+  `drop` recorded for Noisy, which has a `Drop`", on main already for any
+  `FnMut` or `Fn` closure owning one called through an `FnOnce` bound, in
+  a plain function too. `fn_call` now records it (`drop_impls`).
+- **`--checked`**: its bookkeeping is the runtime's (klrt.c's freed-memory
+  checks), not the types': nothing to change; the panics came from the
+  copies.
+- **Nested closures** (a closure holding a closure holding `F`, each with
+  state; a closure made in a generic callee capturing the caller's
+  closure): each level's body takes its own receiver, so each is called
+  in place. A closure made in one template whose type argument is a
+  closure made in another, at two instances of the second, was given one
+  LLVM type name at both (a closure's name shows its template's position,
+  not its type arguments: `{closure@a.kl:25:13}<{closure@a.kl:32:13}>`
+  twice), and lower.rs's `type_names` numbered only the names of klc's
+  internal modules' types, so clang refused the IR ("redefinition of
+  type"), on main already. Now, when two or more types of such a group
+  have no internal module's name, every type of the group takes its
+  `Form::Linkage` name, which shows the inner closure's type arguments
+  (`{closure@a.kl:25:13}<{closure@a.kl:32:13}<{closure@a.kl:40:15}>>`),
+  so no name is ambiguous or depends on the order the instances were made
+  (the review's NIT 3); numbered (`#2`) only if that is taken too. Groups
+  with one such type or none are named as on main; a program without such
+  a pair keeps its IR.
+- **Closures stored in tuples, `Option`s, structs at instances**: a
+  generic callee that keeps its `G` (a `Button<G>`, `Some(g)`, `(g, 1)`,
+  an adapter) makes `G` not call-only, so the caller's closure holding
+  `F` keeps `F` and a view closure for `F` is refused (§30.5.5): these
+  shapes can't reach a view instance on main or with CC (probes p8, p10–
+  p12). Their calls are the same trait calls, so they would follow the
+  rule if V-a admits them.
+- **`fn` coercions**: only a closure capturing nothing becomes a `fn`
+  value, and its body takes no receiver: unaffected.
+- **Copies the program makes** (`var b = g` of a `Copy` closure, `clone`):
+  ordinary copies, each with its own state, as in Rust.
+
+**Why a view of a closure holding views is sound here.** §30.5.8 and
+§30.13's invariant 5 keep views of structs holding views out of code as
+written; at a view instance a closure made as a value closure is now lent
+to its body, a `*Self` whose `Self` holds a view closure (as `&g` to a
+`*G` parameter already was on main). Its body was checked in the
+template, where its captures of type `F` are opaque values: it may call,
+copy, move or drop them, and assign them only values of type `F`. Every
+live value of a closure's type at an instance is a copy of one evaluation
+of one closure expression, with the same captures and loans (V-a's
+review, MINOR 1: closure types can't be named, inference doesn't flow
+back, no `impl` is generic over a closure type, a view closure lives only
+in the frame that evaluates it), so whatever the body stores in itself
+holds the loans the closure already carries at its call. The loans of the
+closure as a whole (its views' places) are checked at the call in the
+template's caller as any view closure argument's are, and the body can't
+make a view escape (closures return no views, its fields' types are the
+template's). The call in place is what Rust does with `&mut self`.
+
+**The probes** (~/.cache/kl-cc-tmp/probes, each with its Rust twin; each
+program runs its function at a view closure and a value closure for `F`;
+x86, plain and `--checked --leak-check`):
+
+| Form | main | CC | rustc |
+|---|---|---|---|
+| p1: state through an `FnMut` bound (`apply3(g)`, b2_state_lost) | 301 403 | 303 403 | 303 403 |
+| p2: an owned `[dyn]` appended to, already full (b2_uaf) | 5 7; `--checked`: use after free | 7 7 | 7 7 |
+| p3: the same, starting empty | 1 3; 3 allocations leaked | 3 3, no leak | 3 3 |
+| p4: called directly in its template (`var g = ..; g(); g(); g()`) | 303 403 | 303 403 | 303 403 |
+| p5: an `FnMut` closure owning a `Noisy` (a `Drop`), through `FnOnce` | internal error (no `drop` recorded) | drop view, 8, drop value, 10 | the same |
+| p6: an `Fn` closure owning a `[dyn]`, read through an `Fn` bound | 32 34 | 32 34 | 32 34 |
+| p7: nested, a closure holding a closure holding `F`, both with state | 311 433 | 333 433 | 333 433 |
+| p8, p10, p11, p12: kept in a `Button<G>` field (method and provided method), an `Option`, a tuple, a user `Iterator` adapter, made in the generic callee | refused (`F` kept: §30.5.5) | refused | 304 404, 302 402, 1302 1402, 936 1236 |
+| p9: through a writable view `*G` (`call_via(&g)`) | 301 403 | 303 403 | 303 403 |
+| p13: an `FnOnce` closure (moves its array out), through `FnOnce` | 11 12 | 11 12 | 11 12 |
+| p14: `FnMut` twice, then through `FnOnce`, owning a `[dyn]` | 2 6; 3 leaked | 6 6, no leak | 6 6 |
+| p15: an `Fn` closure owning a `[dyn]`, through `*const G` and `*G` | 18 20 | 18 20 | 18 20 |
+| p16: cloned (`G: FnMut + Clone`) | refused (a view closure isn't `Clone`) | refused | 301303 401403 |
+| p17: copied (`G: FnMut + Copy`), each copy with its own state | 301301 401403 | 301303 401403 | 301303 401403 |
+| a closure made in `wrap<G>` holding `run<F>`'s closure, at two `F`s | clang: redefinition of type | 3014025033 40051062033 | the same |
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **CC-D1. The receiver is the body's own, fixed when the closure is
+  made; never re-decided at the instance.** The alternatives: a body
+  instance taking `Self` by value at view instances (the bug: state and
+  owners need the original); or refusing, in templates, closures with
+  state or owners that capture a type parameter that may be a view
+  closure (refuses programs main accepts, and rustc accepts them). The
+  template's check is what the body was proven against, so the call
+  follows it; the result is Rust's semantics at every instance.
+- **CC-D2. The two bugs met on the way are fixed here too**: the `FnOnce`
+  wrapper's unrecorded `drop` (klc's internal error, p5) and the shared
+  LLVM type name of two instances of a closure made in a template over
+  another template's closure (clang's refusal). Each is a crash on main
+  of a form the rule's paths reach (the `FnOnce` wrapper is the rule's
+  third cell; nested template closures are its nested case), each fix is
+  local (mono_traits.rs, lower.rs's `type_names`), and neither changes
+  the IR of a program main compiles: the first adds a recorded function
+  where main stopped, the second renames only a type whose name main
+  gave twice.
+- **CC-D3. §30's text stands, with §33 as the exception it names**: a
+  "view closure" in §30.4.4's call table and §30.5.4 is a closure that is
+  a view where made; one that becomes a view only at an instance (a value
+  closure in its template holding a type parameter's view closure) is
+  called as a value closure, and §30.4.4 and invariant 5 point here.
+- **CC-D4. One rule, also where main's copy was exact** (the review's
+  MINOR 1): at a view instance the IR changes, with the same behaviour,
+  for a template-made `Fn` closure called through `Fn` or `*const G` (it
+  changes nothing, so main's copy was indistinguishable), and for an `Fn`
+  or `FnMut` closure owning nothing called through `FnOnce` (main passed
+  it by value; CC lends it to its body through the `FnOnce` wrapper, with
+  no `drop`, as it owns nothing): the copy is gone. This goes beyond the
+  governing rule's "behaviour changes only where main's is the bug"
+  (the IR changes, the behaviour doesn't). Kept rather than a second path
+  that copies where a copy is exact: one rule is simpler to check, drops a
+  copy, and is Rust's `&self`. No program of the repository or the guide
+  has the shape (the comparison below: 0 IR differences); the review's
+  r/q01_stateless.kl is one (8 and 10 with main, CC and rustc).
+
+**Checks.** The governing rule against main b03e437's klc
+(~/.cache/kl-cc-tmp/cmp/cmp.py, J's cmp.py: each target its `// targets:`
+line names × plain, `-g`, `--checked`; IR byte for byte, diagnostics, and
+the x86 run's output): the repository's and the guide's 1181 programs
+(7191 builds): 0 newly refused, 0 IR differences, 0 diagnostics
+differences, 677 run with both with the same output. So no program in the
+repository or the guide calls a template-made closure through a bound at
+an instance where it holds a view closure. The four new run programs
+differ as they should (their 36 builds; main loses state, leaks, crashes
+in klc on closures_call_once_drop and in clang on
+closures_nested_template). tests/ir.sums: no recorded hash changed; the
+new programs are not recorded (for the supervisor after the merge, as
+before). The IR difference at an affected instance is exactly the call:
+main copied the closure into a temporary (`alloca` + `memcpy`) before
+each call of its body, CC passes the closure's own address; this is so
+also where the copy was exact (CC-D4).
+
+The generated corpus (~/.cache/kl-cc-tmp/bin/gen.py, 206 programs, each
+with a Rust twin; `F` bounded `Fn`, `FnMut` or `FnOnce`, run at a view
+closure and a value closure; the template closure with no state, a
+counter, an owned `[dyn]` starting empty or full, both, or moving its
+array out (`FnOnce`); alone, wrapped in a closure with or without state of
+its own; called through `Fn`, `FnMut`, `FnOnce`, a `*G` view, `FnMut`
+then `FnOnce`, directly in the template, or wrapped again by a closure
+made in a generic callee): x86, plain and `--checked --leak-check`.
+
+| | main | CC |
+|---|---|---|
+| builds | 176 (30 refused by clang: two instances of `wrap`'s closure with one type name) | 206 |
+| plain output differs from rustc's | 78 (state lost) | 0 |
+| `--checked --leak-check` differs (output, panic or leak) | 96: 36 use after free or double free panics, 24 state lost, 18 state lost and leaks, 18 leaks only (an `FnMut`/`Fn` closure called through `FnOnce`) | 0 |
+
+The `F: FnOnce` programs (18) and those without a view instance in the
+call are identical with both. Every corpus program and probe was also
+built with a debug klc, whose differential recheck (mono.rs `recheck`, D19:
+own.rs and borrow.rs again on every instance and its callers, the drops
+recorded) runs on the instances: 0 klc bugs (222 programs; the 5 refused
+probes refused as with the release klc).
+
+**Tests.** run/closures_call_state.kl (b2_state_lost, the direct call,
+nested, through `*G`, `Copy` copies), run/closures_call_owner.kl (b2_uaf,
+an empty array, an `Fn` reader, an `FnOnce` closure, `FnMut` then
+`FnOnce`, `*const G` and `*G`; `--leak-check`),
+run/closures_call_once_drop.kl (a `Noisy` through `FnOnce`, in a plain
+function and both instances), run/closures_nested_template.kl (`wrap`'s
+closure at two instances); each output is rustc's for its twin
+(~/.cache/kl-cc-tmp/probes/t_*.rs), and each runs checked too (the
+suite). No guide change: the guide never says how a closure is passed to
+its body; its programs behave the same.
+
+**Status.** CC1 28546aa (this design), CC2 fd63bd6 (the rule, the
+`FnOnce` wrapper's `drop`, tests), CC3 e396352 (the type names), CC4
+99fbc44 (docs: this status, §30.4.4's and invariant 5's pointers here,
+README, OPEN_ITEMS §1g and §2), CC5 a118cfd (the review's fixes, below),
+CC6 (this status line). `cargo test` release and debug in full: 167 unit
+tests and the suite's 7261 passed, 0 failed, each (after CC5 as after
+CC4). editors/vscode-test not run (no tooling changed).
+
+**The review's fixes.** The independent review of 99fbc44
+(~/.cache/kl-cc-review/review.md: 0 BLOCKER, 0 MAJOR, 1 MINOR, 3 NIT;
+nothing unsound; its own probes and a 56-program corpus all CC = rustc),
+fixed in CC5: **MINOR 1**, the IR also changes where main's copy was
+exact: recorded as CC-D4, one rule kept, no second path. **NIT 1**:
+run/closures_call_once_drop.kl gains `via_once`, an `Fn` closure owning a
+`Noisy` through `FnOnce` (main compiled it and, at the view instance,
+skipped the `drop` and leaked). **NIT 2**: `fn_call`'s comment for a
+by-value body, and §30.4.4's wrapping and naming (`fn_call`, not
+`builtin_op`). **NIT 3**: lower.rs `type_names`' doc comment; a group of
+types sharing a name with two or more without an internal module's name
+gives every one its `Form::Linkage` name (no ambiguous name, no
+dependence on the order the instances were made). The comparison rerun
+after CC5 (the same 1181 programs, 7191 builds): 0 newly refused, 0 IR
+differences, 0 diagnostics differences, 677 identical runs, as before;
+the corpus (206) unchanged, every program = rustc with CC.
+
+## 34. Fix OP: implicit trait calls are checked as method calls
+
+**What.** Found by V-a's third verification (~/.cache/kl-va-review/
+verify3.md, MAJOR 2; confirmed by the supervisor on main b03e437; a small
+soundness fix on main, as fix CC was: "its own small fix now", Graham,
+2026-12-02): an operator, a compound assignment, `[]` and `?` call a
+trait's method, and their type arguments skipped the checks every
+explicit call makes. A call, method call or path call settles its type
+arguments through `generic.rs`'s `settle`: each must be storable (U's
+rule, §23.4: a view, or a tuple, `Option` or `Result` holding one, is no
+type argument), or, for a view closure given to an `Fn`-bounded parameter, it
+is J's obligation (§30.5.5). user_ops.rs's `op_call`, which makes the
+call of `ops.Add.add` for `a + b` (and of every `ops` method an operator
+stands for), and option.rs's `?` (the call of `From.from` that converts
+the error) built `H::Call(fid, [Self, ...], ..)` without that step. So
+`t.add(L { v: 5 })` on `t = (|| k, 1)` was refused, and `t + L { v: 5 }`
+was accepted, through the same `impl`:
+
+```kl
+impl<A: Fn() -> i64, B> Add<L> for (A, B) {
+    type Output = box (A, B);
+    fn add(self: Self, r: L) -> box (A, B) { var p = alloc((A, B)); *p = self; p }
+}
+fn main() {
+    let bx = { var k2: [dyn]i64 = []; append(&k2, 3); let t = (|| k2[0], 1); t + L { v: 5 } };
+    var w: [dyn]i64 = []; append(&w, 999);
+    print(((*bx).0)(), "\n");     // main: 999, k2's freed buffer reused by `w`
+}
+```
+
+The `impl` is generic over the tuple's parts (Kl has no `impl` for one
+instance, §25), and a generic body may store, box or make (`alloc(A)`) its
+`A`, which U's rule says is never a view: the boxed view closure outlived
+`k2` (a use after free: `--checked` panics), and an `impl` making a zeroed
+`A` called a null view closure. The same for `+=`, `t[i]`, `t[i] = v`,
+`&t[i]`, an `Option` (`Some(&k) + M`), a `Result` (`Result<*const i64,
+i64> + L`, the review's a2_res), plain views (`(&k, 1)`, a slice), and `?`
+converting an error into a type holding a view (`From<E> for (A,
+B)` making a zeroed `(*const i64, i64)`).
+
+**The rule.** Every implicit trait call is checked exactly as the
+explicit call it stands for: its type arguments (`Self`, the trait's
+arguments, the method's own) go through the same function as a written or
+inferred call's, `FnChecker::targs_ok` (settle's loop, moved out of it:
+`storable_arg`, else J's `pending_arg`, else U's error); the error names
+the call (a note: "`+` here is the call `ops.Add.add`, whose `Self` is
+this type"; for a written place, `t[i] = v`, `t[i] op= v`, `&t[i]` given
+for a `*T`, the call made, `ops.IndexMut.index_mut`), and its help is an
+operand's (hold an owner, not a view; the method call refuses it too,
+until V) in place of U's, which addresses a generic function's writer. The type arguments are exactly the explicit form's: `a + b`
+is `Add.add` with `[A, B]` as `a.add(b)` has them, `a[i]` is `Index.index`
+with `[A, I]` as `*a.index(i)` (and `IndexMut.index_mut` where written,
+the same arguments), `a += b` is `AddAssign.add_assign` with `[A, B]`, `x?`
+is `From.from` with `[F, E]` as `F.from(e)`. J's walk over templates
+(call-only verdicts) already saw an operator's `H::Call` as any call
+(probe p9), so nothing changes there.
+
+**Every implicit trait call, and whether main checked it:**
+
+| desugaring | where | main | OP |
+|---|---|---|---|
+| `a op b` (the ten binary operators, both operand orders: rule (c)'s `2 * f`) | user_ops.rs `trait_binary_first`/`_second` → `op_call` | **no** | checked |
+| `-a`, `!a` | `trait_unary` → `op_call` | no (unreachable: `Neg`/`Not` have no argument, so the orphan rule refuses an `impl` for a tuple, `Option` or `Result`; a struct or enum of the program can't hold a view, §23.4) | checked |
+| `a op= b` | `trait_compound` → `op_call` | **no** | checked |
+| `a[i]` read, `a[i] = v`, `&a[i]`, `a[i] op= v` | `trait_index` → `op_call`; `writable_place`/`writable_addr` turn the same call into `index_mut` | **no** | checked (at the `index` call) |
+| `x?` converting the error | option.rs, `From.from` | **no** | checked |
+| `for x in it` | iter_for.rs → `trait_call_on` (the method call's own path) | yes | yes |
+| `x.into()`, `x.try_into()` (by rule `T.from(x)`) | the method call (`settle` on `Into`'s arguments) | yes | yes |
+| `==`, `<`, `cmp`, `clone`, `drop`, printing, `{}`/`{:?}`, `append` to a String | built-in operations reaching a program's `PartialEq`/.../`Display` `impl` per part (mono_traits.rs) | n/a: prelude traits, so the orphan rule allows a program's `impl` only for its own structs and enums, which can't hold a view; the built-in ones refuse closures | unchanged |
+| `f(..)` on a closure, an `Fn`-bounded `F`, `*G` | closures.rs: the closure's own body, or `Fn.call` with `[F, Args]` | n/a: no program `impl` (the `Fn` traits are klc's, by rule); `F` was checked where given | unchanged |
+| `sum()`, `product()`, iterator adapters | lib/iter.kl, explicit calls | yes | yes |
+| deref | Kl has no `Deref` trait | n/a | n/a |
+
+So the reachable gaps were the four with **no**: an `ops` trait with an
+argument of the program's own (`Add<L>`, `Index<L>`: the orphan rule's
+case for a built-in `Self`), and `?`.
+
+**The probes** (~/.cache/kl-op-tmp/probes, `run.sh`; each with its Rust
+twin where Rust has one: through a wrapper struct, since Rust's orphan rule
+refuses `impl Add<L> for (A, B)`; x86, plain and `--checked`):
+
+| Form | main | OP | rustc |
+|---|---|---|---|
+| p1: `t + L` on `(|| k, 1)`, the `impl` making a zeroed `A` | panic: null pointer dereference | refused (U's error, the `+` note) | n/a (no zeroed closure in safe Rust) |
+| p1_ex: the same as `t.add(L { .. })` | refused | refused | n/a |
+| p2: `t + L` whose `impl` boxes `self`, read after `k2`'s block | 999 (freed memory); `--checked`: use after free | refused | E0597 |
+| p3: `t[L]` (`Index`), and `Some(|| k) + L` making a zeroed `T` | 1, then panic: null pointer dereference | refused, both | n/a |
+| p5: `t += L`, `t[L]`, `t[L] = 7`, `&t[L]` on `(|| k, 1)` (bodies that only read) | 1, 7 | refused, each | 1, 7 |
+| p6: `r?` converting `E` to `(*const i64, i64)` by `From<E> for (A, B)` making a zeroed tuple | panic: null pointer dereference | refused (the `?` note) | n/a |
+| p6_ex: the same as `From.from(e)` | refused | refused | n/a |
+| p7: `(&k[0], 1) + L` boxing `self`, read after `k`'s block | 5 (a dead stack slot) | refused | E0597 |
+| p8: `(|| k, 1) + L` whose `add` only calls the closure; then `(move || k, 1) + L` | 8, 4, 5 | refused (the first) | 8, 4, 5 |
+| p11: `Result<*const i64, i64> + L` boxing `self`, read after `k`'s block (the review's a2_res) | 999 (freed memory); `--checked`: use after free | refused | E0597 |
+| p9: `(g, 1) + L` in `f<F: Fn() -> i64>`, `f(|| k)` | refused (J: `f` keeps its `F`) | the same | 8, 8 |
+| p10: V-a's opadd (`P2<Cr, String> + String`, an owning closure) | 4 | 4 | 4, 4 |
+| op_values: owning closures, numbers and Strings in tuples and `Option`s, through `+`, `+=`, `[]`, `[] =`, a box kept, and `?` to a struct | as rustc | as rustc | 8, 8 3 1, 7, 30, 3, 4 3, 3, 40 |
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **OP-D1. An implicit call is refused exactly where its explicit form is,
+  even where the `impl`'s body would be sound for the view.** *Accepted by
+  Graham, 2026-12-02*: the sound forms (p5, p8, the corpus's 15) wait for
+  V-a, as their method calls do. p8 and p5
+  (an `add` that only calls the closure; `index` returning `&self.1`) are
+  sound, and rustc accepts their twins; main refused their explicit forms
+  (`t.add(..)`, `*t.index(..)`) by U's rule, which judges type arguments,
+  not bodies. The brief's governing rule allows a new refusal only where
+  the explicit form is refused on main; these are, but the rule's
+  parenthesis ("and rustc refuses, or the program is unsound") doesn't
+  hold for them. The alternatives: judge the `impl`'s body as J judges a
+  function's `Fn`-bounded parameter (a call-only verdict for an `impl`'s
+  parameters: V-a's VA21 "Self" obligation, a milestone's work, and an
+  operator would then accept what its method call refuses); or check
+  only the forms that are unsound (no rule can tell them apart before the
+  body is judged). The one rule ("an operator is its method call") is
+  the safest, keeps one judgement point for V-a to widen (`targs_ok`), and
+  refuses no program of the repository or the guide (the checks below).
+- **OP-D2. `?` is checked too**, though the verifier's list didn't name
+  it: `From<E> for (A, B)` (a local `E` in the trait's arguments, so the
+  orphan rule allows it) converts an error into a view-holding tuple that
+  a function may return (p6, a null view on main). Its explicit form
+  `From.from(e)` was refused.
+- **OP-D3. One function for both paths.** settle's loop became
+  `targs_ok`, which settle and the implicit calls (`implicit_call_ok`, in
+  user_ops.rs: per type argument, adding the note) both call, rather than
+  a copy in user_ops.rs: V-a's VA28 and later judgement-point changes then
+  reach operators without a second edit. The error is U's message, with
+  one note naming the call and the operand's help (the review's N1); returned as an error expression (not
+  `None`), so `op_error`'s "mismatched types for `+`" isn't added.
+
+**Checks.** The governing rule against main b03e437's klc
+(~/.cache/kl-op-tmp/cmp/cmp.py, CC's: each target its `// targets:` line
+names × plain, `-g`, `--checked`; IR byte for byte, diagnostics text for
+text, the x86 run's output): the repository's and the guide's 1181
+programs, and the three new tests (1184 programs, 7206 builds): **0 newly
+refused, 0 IR differences, 0 diagnostics differences** among main's
+programs; 678 ran with both, the same output. The only differences are
+the new tests/fail/op_views.kl's 3 builds (main compiles it). So no
+program of the repository or the guide used an operator, `[]` or `?` on
+a value holding a view. tests/ir.sums: no recorded hash changed (the new
+run test isn't recorded: for the supervisor after the merge, as before).
+
+The generated corpus (~/.cache/kl-op-tmp/bin/gen.py, runcorpus.py: 45
+forms; a tuple `(P, 1)` or an `Option` `Some(P)` holding a view closure
+`|| k2[0]`, a view `&k2[0]`, a slice `k2[..]`, an owning closure `move ||
+n` or a number; through `+`, `+=`, `t[i]`, `t[i] = v`; the `impl`'s body
+only reading, boxing `self` and reading it after the block, or making a
+zeroed `A`; each with its explicit twin `t.add(..)`, `t.add_assign(..)`,
+`*t.index(..)`, `*t.index_mut(..) = v`, and a Rust twin through a wrapper
+struct but for the zeroed ones): x86, plain and `--checked --leak-check`.
+
+| | main | OP |
+|---|---|---|
+| implicit form accepted, its explicit form refused | 26 | 0 |
+| implicit verdict differs from main's explicit verdict | 26 | 0 |
+| explicit forms: any difference from main | | 0 |
+| implicit form refused | 0 | 26 (6 rustc refuses: the boxed ones, E0597; 5 no Rust twin: zeroed `A`; 15 rustc accepts: OP-D1) |
+| built, plain output differs from rustc's | 16 (6 boxed: freed memory or dead slots; 10 zeroed `A` without a twin) | 0 |
+| built, `--checked --leak-check` panics or leaks | 11 (use after free, null closure) | 0 |
+| owning closures and numbers (19): the same as main's | | 19 |
+
+**Tests.** tests/fail/op_views.kl (`+`, `+=`, `t[i]`, `t[i] = v` on a
+tuple holding a view closure, `Some(&k) + M`, `?` into `(*const i64,
+i64)`: U's error with the note naming the call), tests/fail/
+op_views_template.kl (p9: an operator in a template, J's verdict, as on
+main), tests/run/op_values.kl (owning closures, numbers and Strings
+through `+`, `+=`, `[]`, `[] =`, a box kept past its block, `?` to a
+struct; rustc's output for ~/.cache/kl-op-tmp/probes/t_op_values.rs;
+`--leak-check`). The guide: chapter 12's "Operators consume their
+operands" and the reference's operator bullet and Known limitations say
+an operator is checked as its method call. No tooling changed (no
+syntax, no type in DWARF).
+
+**Status.** OP1 01944bc (this design), OP2 832ca55 (the check: `targs_ok`,
+`implicit_call_ok` at `op_call` and `?`; tests; the guide), OP3 d16df13
+(docs: these checks, README, OPEN_ITEMS §1g and §2), OP4 (this status).
+`cargo test` debug in full: 167 unit tests and the suite's 7230 passed, 0
+failed; release the same, 167 and 7230 passed, 0 failed. The corpus also built with a debug klc
+(mono.rs's differential recheck on every instance): the same 45 results,
+no klc error. editors/vscode-test not run (no tooling changed). Board kits
+built (not run) from d16df13: tests/board.sh and `KL_CHECKED=1` (848
+programs each), tests/board-baremetal.sh and `KL_CHECKED=1` (12 demos
+each), tests/board-native.sh (target/kl-native.tar.gz, 5513591 bytes).
+
+**The review's fixes** (~/.cache/kl-op-review/review.md, an independent
+review of 99e03c4: 0 BLOCKER, 0 MAJOR, 1 MINOR, 4 NIT; nothing unsound,
+nothing newly refused beyond OP-D1; it also tried every `impl` §34 calls
+impossible, the template forms and 99 operator, `From` and `?` programs
+of the repository, all as §34 says):
+
+- **M1** (fixed, OP5): `t[i] = v`, `t[i] op= v` and `&t[i]` given for a
+  `*T` call `index_mut` (`writable_place` swaps the function after the
+  check), but the note named `ops.Index.index`. `writable_place` and
+  `writable_addr` now rewrite the refused `index` call's note and help
+  (`index_note_written`, by the place's start) to `ops.IndexMut.index_mut
+  (the place is written)`.
+- **N1** (fixed, OP5): U's help ("pass a view of the parameter instead")
+  addresses a generic function's writer; an implicit call's error has its
+  own: "hold an owner, not a view, in it (a `move` closure, a value): the
+  method call `ops.Add.add` refuses it too, until views in structs
+  (milestone V)".
+- **N2** (fixed, OP6): a `Result` holding a view was the same hole and is
+  fixed too (p11, the review's a2_res): the guide, README, OPEN_ITEMS and
+  this section say "a tuple, `Option` or `Result`".
+- **N3** (fixed, OP5): tests/fail/op_views.kl also has `t[i] op= v`,
+  `&t[i]` given to a `*i64`, `(&k, 1)`, a slice `(xs[..], 1)` and a
+  `Result<*const i64, i64>`, and pins the `index_mut` note and the help.
+- **N4** (fixed, OP5): `op_call` takes the operator's symbol from its
+  callers (`BinOp::symbol`; `op_symbol`'s table is gone), the note's text
+  is built only for an error, and its doc comment says what None (no
+  implementation, the caller reports it) and an error expression (an
+  error reported here) mean.
+
+The checks after the review's fixes (OP5 67ae8db, OP6 ceb07af):
+`cargo test` release and debug in full (fresh builds): 167 unit tests and
+the suite's 7230 passed, 0 failed, each. The cmp rerun with OP5's klc over
+the same 1184 programs (7206 builds): 0 newly refused, 0 IR or
+diagnostics differences among main's programs, 678 runs with the same
+output; the only differences, as before, are tests/fail/op_views.kl's 3
+builds. Probes p5 and p11 with OP5's klc: refused, with main's results as
+the table says. Board kits built (not run) from ceb07af: tests/board.sh
+and `KL_CHECKED=1` (848 programs each), tests/board-baremetal.sh and
+`KL_CHECKED=1` (12 demos each), tests/board-native.sh
+(target/kl-native.tar.gz, 5516773 bytes). OP7: this status.

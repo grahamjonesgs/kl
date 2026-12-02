@@ -632,8 +632,20 @@ impl FnChecker<'_> {
             return None;
         }
         let targs: Vec<Type> = map.into_iter().map(Option::unwrap).collect();
+        if !self.targs_ok(gens, &targs, span) || targs.iter().any(Type::contains_error) {
+            return None;
+        }
+        Some(targs)
+    }
+
+    /// May the type arguments `targs` of the parameters `gens` be given at
+    /// a call at `span` (U's rule, J's pending obligations)? Reported if
+    /// not. Every call's type arguments are checked here: those written or
+    /// inferred (`settle`), and an implicit trait call's (an operator,
+    /// `[]`, `?`'s `From`: fix OP, plan §34, `implicit_call_ok`).
+    pub(super) fn targs_ok(&mut self, gens: &[ParamId], targs: &[Type], span: Span) -> bool {
         let mut ok = true;
-        for (p, t) in gens.iter().zip(&targs) {
+        for (p, t) in gens.iter().zip(targs) {
             // A view closure for an `Fn`-bounded parameter, `()` for a
             // result: accepted if the parameter turns out call-only or
             // result-only (milestone J, check/callonly.rs).
@@ -647,10 +659,7 @@ impl FnChecker<'_> {
             }
             ok &= self.g.type_arg_ok(t, span, self.diags);
         }
-        if !ok || targs.iter().any(Type::contains_error) {
-            return None;
-        }
-        Some(targs)
+        ok
     }
 
     /// Do the type arguments `targs` of function `fid` have the bounds its

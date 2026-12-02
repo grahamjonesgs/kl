@@ -146,7 +146,11 @@ for an `i32` named `k` is an `i32` product whatever `impl`s exist.
 In Rust, `a + b` on two `String`s moves both. Kl's operators do the same for
 a type that owns memory: `add` receives `a` and `b` by value, and after `a +
 b` neither is usable (chapter 6). An operator never takes a view: Kl has no
-`impl Add<&V2> for &V2`. To keep an operand, `clone` it, and that costs what a
+`impl Add<&V2> for &V2`. Nor a value holding one: `a + b` is the call
+`a.add(b)` and is checked as that call is, so its `Self` and `Rhs` are type
+arguments, and a tuple, `Option` or `Result` holding a view (`(|| n, 1)`,
+`Some(&x)`) is no type argument (chapter 10); the same for `a += b`, `a[i]`
+and `?`'s `From`. To keep an operand, `clone` it, and that costs what a
 `clone` costs:
 
 ```kl

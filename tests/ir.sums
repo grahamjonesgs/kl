@@ -198,6 +198,15 @@ c20d169aac12d08b klausscpu-linux tests/run/closures_atomic.kl
 7ffa402bdcbbb9a6 x86_64-linux tests/run/closures_body_views.kl
 3328ca16f32bd054 klausscpu-linux tests/run/closures_body_views.kl
 d657e3f957d0935c klausscpu-none tests/run/closures_body_views.kl
+362f7058b4b33a94 x86_64-linux tests/run/closures_call_once_drop.kl
+9138388a69440e76 klausscpu-linux tests/run/closures_call_once_drop.kl
+ca9fce7983898b1e klausscpu-none tests/run/closures_call_once_drop.kl
+0b2498dca807ee6c x86_64-linux tests/run/closures_call_owner.kl
+55868c8af0de884e klausscpu-linux tests/run/closures_call_owner.kl
+9836a52ca7a30086 klausscpu-none tests/run/closures_call_owner.kl
+70b310d9f0171d30 x86_64-linux tests/run/closures_call_state.kl
+0cedf5f53925272a klausscpu-linux tests/run/closures_call_state.kl
+a662cb1ea5e44172 klausscpu-none tests/run/closures_call_state.kl
 cbfb4dfcf910d459 x86_64-linux tests/run/closures_capture.kl
 90402f87916f0583 klausscpu-linux tests/run/closures_capture.kl
 aaf0ed638e1f982d klausscpu-none tests/run/closures_capture.kl
@@ -267,6 +276,9 @@ fe3c93110dda3825 klausscpu-linux tests/run/closures_option_infer.kl
 4814d87c1bd29b01 x86_64-linux tests/run/closures_option_unit.kl
 faac477d8c9cbaf7 klausscpu-linux tests/run/closures_option_unit.kl
 7461fc2ea6da6ae5 klausscpu-none tests/run/closures_option_unit.kl
+e833d1c5b5add5c6 x86_64-linux tests/run/closures_nested_template.kl
+f01c9b9155cf9538 klausscpu-linux tests/run/closures_nested_template.kl
+e3cbeb090f86409c klausscpu-none tests/run/closures_nested_template.kl
 00c43d7dc73ba0a5 x86_64-linux tests/run/closures_result.kl
 e732f8dad1230f07 klausscpu-linux tests/run/closures_result.kl
 fc7afd8f574aad51 klausscpu-none tests/run/closures_result.kl
@@ -866,6 +878,9 @@ e2b21f03e9070ead klausscpu-none tests/run/oob_panic.kl
 8ff9c2f1e116fa6f x86_64-linux tests/run/oom_panic.kl
 94771b26527534b1 klausscpu-linux tests/run/oom_panic.kl
 42d6ccd34270dcdf klausscpu-none tests/run/oom_panic.kl
+03643d5be063f224 x86_64-linux tests/run/op_values.kl
+e6669d84210e7422 klausscpu-linux tests/run/op_values.kl
+2998ca282930fa6e klausscpu-none tests/run/op_values.kl
 3f29b721d9c09647 x86_64-linux tests/run/option.kl
 82833ccba354b3f9 klausscpu-linux tests/run/option.kl
 7db3f7b5c28bf367 klausscpu-none tests/run/option.kl
