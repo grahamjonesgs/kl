@@ -4,7 +4,7 @@
 // and at `G` = `run`'s closure holding a value closure. Both instances
 // were given one LLVM type name (a closure's name shows its template, not
 // its arguments), which clang refused ("redefinition of type"); the second
-// is numbered now. Each is called through a view of itself, keeping its
+// takes its full name now. Each is called through a view of itself, keeping its
 // state. The output is rustc's for the Rust twin.
 
 fn apply3<G: FnMut() -> i64>(g: G) -> i64 {

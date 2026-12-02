@@ -2960,6 +2960,12 @@ closures (`map`, `filter`, `fold`, sorting, `Option.map`) are J-b's.
   (with Rust twins), tests/fail/closures_*.kl, tests/debug/closures,
   tests/lsp/closures, check/closures_tests.rs; a generated corpus of 532
   programs against rustc (plan §30.17).
+- **Fix CC** (plan §33): a closure is called as its body was made, at
+  every instance: one made in a generic body with state or owners, that
+  holds a view closure only at an instance, is called in place (through a
+  view of itself), never on a copy (tests/run/closures_call_*.kl,
+  closures_nested_template.kl; a generated corpus of 206 programs against
+  rustc).
 
 ### Not yet
 

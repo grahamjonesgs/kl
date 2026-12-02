@@ -770,6 +770,11 @@ Graham may reorder):
   board's klc 97/97, bare metal 11/12 normal and checked (reaction needs
   the button), board-check 19 PASS; /usr/bin/klc is Ja-f18's. Next: J-b
   (J5–J7, the library).
+- **Fix CC** (§2, "A closure called on a copy at a generic instance";
+  plan §33; branch `closurecall`; approved by Graham 2026-12-02, "its own
+  small fix now"): a closure is called in the receiver mode it was made
+  with, so a template's closure with state or owners holding a view
+  closure at an instance keeps its state and frees nothing it holds.
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
@@ -883,6 +888,22 @@ the build, core and tools reviews with verification, the board, the merge
   accepts (`(p, p)` with `p` writable, `(s, n)` above), so the governing
   rule needs Graham: **for Graham: a small milestone like LH.** Not fixed
   in J (decided by the coordinator: the governing rule stands).
+- **A closure called on a copy at a generic instance** (a soundness
+  hole on main, found by V-a's design review, ~/.cache/kl-va-review/
+  design-review.md, BLOCKER 2): a `move` closure made in a generic body
+  with state of its own and a capture of `f: F` became a view at the
+  instance whose `F` is a view closure, and a call through an
+  `Fn`-family bound (`apply3<G: FnMut>`, `*G`) ran its body on a copy:
+  its state was lost (`301` where rustc prints `303`), a copy's `append`
+  freed the `[dyn]` array the closure still held (`--checked`: use after
+  free), and an `FnOnce` call of it was never dropped (a leak). Approved
+  by Graham (2026-12-02) as its own small fix. **Fixed** (fix CC, branch
+  `closurecall`, plan §33): a closure is called in the receiver mode its
+  body was made with (its template's), at every instance; also the
+  `FnOnce` call's `drop` of a closure owning a `Drop` type, klc's internal
+  error on main, and two instances of a closure made over another
+  template's closure sharing one LLVM type name (clang refused the IR).
+  Decided by Claude, for Graham to review: CC-D1–CC-D3.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.

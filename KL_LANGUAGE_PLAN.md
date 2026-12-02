@@ -21090,10 +21090,12 @@ monomorphization, and lowering never asks whether a type is a view. So:
   not its type arguments: `{closure@a.kl:25:13}<{closure@a.kl:32:13}>`
   twice), and lower.rs's `type_names` numbered only the names of klc's
   internal modules' types, so clang refused the IR ("redefinition of
-  type"), on main already. The backstop now numbers every name still
-  shared but one (the first, or the first without an internal module's
-  name), as its comment always said; a program without such a pair keeps
-  its IR.
+  type"), on main already. Now every type in such a group but one (the
+  first, or the first without an internal module's name) takes its
+  `Form::Linkage` name, which shows the inner closure's type arguments
+  (`{closure@a.kl:25:13}<{closure@a.kl:32:13}<{closure@a.kl:40:15}>>`),
+  numbered (`#2`) only if that is taken too, as the function's comment
+  always said; a program without such a pair keeps its IR.
 - **Closures stored in tuples, `Option`s, structs at instances**: a
   generic callee that keeps its `G` (a `Button<G>`, `Some(g)`, `(g, 1)`,
   an adapter) makes `G` not call-only, so the caller's closure holding
@@ -21171,3 +21173,59 @@ x86, plain and `--checked --leak-check`):
   a view where made; one that becomes a view only at an instance (a value
   closure in its template holding a type parameter's view closure) is
   called as a value closure, and §30.4.4 and invariant 5 point here.
+
+**Checks.** The governing rule against main b03e437's klc
+(~/.cache/kl-cc-tmp/cmp/cmp.py, J's cmp.py: each target its `// targets:`
+line names × plain, `-g`, `--checked`; IR byte for byte, diagnostics, and
+the x86 run's output): the repository's and the guide's 1181 programs
+(7191 builds): 0 newly refused, 0 IR differences, 0 diagnostics
+differences, 677 run with both with the same output. So no program in the
+repository or the guide calls a template-made closure through a bound at
+an instance where it holds a view closure. The four new run programs
+differ as they should (their 36 builds; main loses state, leaks, crashes
+in klc on closures_call_once_drop and in clang on
+closures_nested_template). tests/ir.sums: no recorded hash changed; the
+new programs are not recorded (for the supervisor after the merge, as
+before). The IR difference at an affected instance is exactly the call:
+main copied the closure into a temporary (`alloca` + `memcpy`) before
+each call of its body, CC passes the closure's own address.
+
+The generated corpus (~/.cache/kl-cc-tmp/bin/gen.py, 206 programs, each
+with a Rust twin; `F` bounded `Fn`, `FnMut` or `FnOnce`, run at a view
+closure and a value closure; the template closure with no state, a
+counter, an owned `[dyn]` starting empty or full, both, or moving its
+array out (`FnOnce`); alone, wrapped in a closure with or without state of
+its own; called through `Fn`, `FnMut`, `FnOnce`, a `*G` view, `FnMut`
+then `FnOnce`, directly in the template, or wrapped again by a closure
+made in a generic callee): x86, plain and `--checked --leak-check`.
+
+| | main | CC |
+|---|---|---|
+| builds | 176 (30 refused by clang: two instances of `wrap`'s closure with one type name) | 206 |
+| plain output differs from rustc's | 78 (state lost) | 0 |
+| `--checked --leak-check` differs (output, panic or leak) | 96: 36 use after free or double free panics, 24 state lost, 18 state lost and leaks, 18 leaks only (an `FnMut`/`Fn` closure called through `FnOnce`) | 0 |
+
+The `F: FnOnce` programs (18) and those without a view instance in the
+call are identical with both. Every corpus program and probe was also
+built with a debug klc, whose differential recheck (mono.rs `recheck`, D19:
+own.rs and borrow.rs again on every instance and its callers, the drops
+recorded) runs on the instances: 0 klc bugs (222 programs; the 5 refused
+probes refused as with the release klc).
+
+**Tests.** run/closures_call_state.kl (b2_state_lost, the direct call,
+nested, through `*G`, `Copy` copies), run/closures_call_owner.kl (b2_uaf,
+an empty array, an `Fn` reader, an `FnOnce` closure, `FnMut` then
+`FnOnce`, `*const G` and `*G`; `--leak-check`),
+run/closures_call_once_drop.kl (a `Noisy` through `FnOnce`, in a plain
+function and both instances), run/closures_nested_template.kl (`wrap`'s
+closure at two instances); each output is rustc's for its twin
+(~/.cache/kl-cc-tmp/probes/t_*.rs), and each runs checked too (the
+suite). No guide change: the guide never says how a closure is passed to
+its body; its programs behave the same.
+
+**Status.** CC1 28546aa (this design), CC2 fd63bd6 (the rule, the
+`FnOnce` wrapper's `drop`, tests), CC3 e396352 (the type names), CC4
+(docs: this status, §30.4.4's and invariant 5's pointers here, README,
+OPEN_ITEMS §1g and §2). `cargo test` release and debug in full: 167
+unit tests and the suite's 7261 passed, 0 failed, each. editors/vscode-test
+not run (no tooling changed).
