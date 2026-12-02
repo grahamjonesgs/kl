@@ -454,11 +454,12 @@ impl FnChecker<'_> {
             && let Some(wt) = self.g.enums[wid].generic.clone().map(|(_, a)| a[0].clone())
             && t.is_int()
             && wt.is_int()
+            && t != wt
         {
             let shown_recv = self.show(&Type::Tagged(eid)).to_string().replace(&self.show(&t).to_string(), &self.show(&wt).to_string());
             self.diags.push(
                 Diag::error(span, format!("mismatched types: expected {}, found {}", self.show(want), self.show(&ty)))
-                    .note(None, format!("the receiver is checked first, and its literal is an `{}`; the function's result follows it", self.show(&t)))
+                    .note(None, format!("the receiver is checked first, and its literal is {}; the function's result follows it", crate::names::a_code(&self.show(&t).to_string())))
                     .help(format!("give the receiver its type first: `let o: {shown_recv} = ...;`, then `o.{m}(...)`")),
             );
             return err_expr(span);

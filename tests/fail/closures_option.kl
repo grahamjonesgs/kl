@@ -39,3 +39,13 @@ fn main() {
 // error: closures_option.kl:21:26: error: mismatched types for `+`: *const i64 and i64
 // error: closures_option.kl:22:15: error: `Option<i64>` has no method `xor`
 // error: = note: its methods are: is_some, is_none, unwrap, expect, unwrap_or, map, map_or, map_or_else, and_then, or_else, unwrap_or_else, ok_or, ok_or_else, filter, is_some_and, is_none_or
+
+// The receiver already of the wanted type: the plain mismatch, no
+// receiver note (the J-b core review's NIT 2).
+fn lit() {
+    let x: u8 = 3;
+    let v: Option<u8> = Some(x).map(|y| y as i64);
+}
+
+// error: closures_option.kl:47:25: error: mismatched types: expected Option<u8>, found Option<i64>
+// no-error: its literal is an `u8`
