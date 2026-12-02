@@ -774,7 +774,15 @@ Graham may reorder):
   §34; branch `opcheck`; a small soundness fix on main like CC): an
   operator, `+=`, `[]` and `?`'s `From` are checked as the method calls
   they stand for, so a tuple or `Option` holding a view is refused as
-  their type argument, as `t.add(..)` refuses it.
+  their type argument, as `t.add(..)` refuses it. Commits OP1 01944bc,
+  OP2 832ca55, OP3 d16df13, OP4 (status). Against main: the repository's
+  and the guide's 1181 programs 0 newly refused, 0 IR or diagnostics
+  differences; a corpus of 45 forms, OP's verdict on each implicit form
+  is main's on its explicit form, 0 output differences from rustc; cargo
+  test debug 167 + 7230, release the same; board kits built, not
+  run (for the supervisor). For Graham: OP-D1 (15 corpus forms whose
+  bodies are sound, rustc accepting their twins, are refused, as their
+  method calls already were on main).
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.

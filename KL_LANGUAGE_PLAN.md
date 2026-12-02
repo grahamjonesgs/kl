@@ -21160,3 +21160,14 @@ struct; rustc's output for ~/.cache/kl-op-tmp/probes/t_op_values.rs;
 operands" and the reference's operator bullet and Known limitations say
 an operator is checked as its method call. No tooling changed (no
 syntax, no type in DWARF).
+
+**Status.** OP1 01944bc (this design), OP2 832ca55 (the check: `targs_ok`,
+`implicit_call_ok` at `op_call` and `?`; tests; the guide), OP3 d16df13
+(docs: these checks, README, OPEN_ITEMS §1g and §2), OP4 (this status).
+`cargo test` debug in full: 167 unit tests and the suite's 7230 passed, 0
+failed; release the same, 167 and 7230 passed, 0 failed. The corpus also built with a debug klc
+(mono.rs's differential recheck on every instance): the same 45 results,
+no klc error. editors/vscode-test not run (no tooling changed). Board kits
+built (not run) from d16df13: tests/board.sh and `KL_CHECKED=1` (848
+programs each), tests/board-baremetal.sh and `KL_CHECKED=1` (12 demos
+each), tests/board-native.sh (target/kl-native.tar.gz, 5513591 bytes).
