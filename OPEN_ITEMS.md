@@ -775,6 +775,11 @@ Graham may reorder):
   small fix now"): a closure is called in the receiver mode it was made
   with, so a template's closure with state or owners holding a view
   closure at an instance keeps its state and frees nothing it holds.
+  **Merged 2026-12-02** (a95a988), after its review (0 BLOCKER, 0 MAJOR,
+  1 MINOR, 3 NIT, all fixed in CC5/CC6). Board (kits from ee2343c): Linux
+  854/854 normal and checked, native 97/97, bare metal 11/12 x2
+  (reaction, interactive), board-check --boot 19 PASS. tests/ir.sums: 12
+  lines added for the 4 new run programs, none changed.
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
@@ -790,6 +795,13 @@ JD32: (b), adapter instances holding a view closure second-class, as its
 own milestone right after J-b and V's first step; JD44–JD58 accepted for
 now; after J-b and (b), keep going down this list (V, Y, the smaller
 items) by the same route, merging each after the board tests.
+
+**Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
+by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
+trait call is refused exactly where its explicit form is; the sound forms
+wait for V-a). Every other decision of TH (THD1–THD6), CC (CC-D1–CC-D4),
+OP (OP-D2, OP-D3), J-b (JD59–JD66) and V-a's design (VA1–VA28, with
+§32.19's list of refusals rustc accepts) accepted.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
