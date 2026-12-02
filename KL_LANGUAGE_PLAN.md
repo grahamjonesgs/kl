@@ -21613,3 +21613,14 @@ big201 10.3 s → 15.5 s, big202 3.5 s → 5.6 s, big203 21.7 s → 33.3 s
 n100–n400 within 1.2× main (0.04–0.30 s); the 254 programs in all 50.4 s
 → 82.5 s.
 
+
+**Status of TH-f9.** TH-f9 70df6a3 (the must-apart relation, eloans, the
+budget and its job removed, tests: run/tuplehole_loops_ok.kl (w2s, x1t,
+nested loops re-making a tuple), run/tuplehole_verify2_ok.kl (17 of the
+second verification's forms), fail/tuplehole_swap.kl's loop now also
+reporting the second assignment of a swap round a loop that may still
+alias), TH-f10 b2ade95 (docs), TH-f11 (this status). `cargo test` release
+and debug in full: 167 unit tests and the suite's 7274 passed, 0 failed,
+each; editors/vscode-test 79 + 13 + 53. New test programs not recorded in
+tests/ir.sums (for the supervisor after the merge); no recorded hash
+changed.
