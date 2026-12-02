@@ -788,15 +788,19 @@ items) by the same route, merging each after the board tests.
 
 - **TH: the tuple-of-views hole** (plan §31, branch `tuplehole`):
   **built** (TH1 ddc2c47, the rule, the checks and tests; TH2 2a368e0,
-  docs; TH3, the checks' numbers). A tuple's views are apart: two of one
+  docs; TH3 ccbb084, the checks' numbers; TH4 9c492b1). A tuple's views are apart: two of one
   place, one writable, are refused where the tuple is made, or where an
-  element is given one. Against main b03e437: the repository and the
-  guide (1139 programs, 6909 builds) 0 newly refused, 0 IR or diagnostics
-  differences; a generated corpus of 678 programs with Rust twins: 53
-  newly refused, every one refused by rustc, 0 newly accepted, every
-  accepted one clean under `--checked` with its twin's output; 55 probes,
-  20 newly refused, each refused by rustc. Decided by Claude, for Graham
-  to review: THD1–THD6 (plan §31). Next: its reviews, the board.
+  element is given one. **The review's fixes** TH-f1–TH-f4 (plan §31.1):
+  the BLOCKER (a use after free through a call's tuple result) and the
+  newly refused programs that don't alias, closed. Against main b03e437,
+  after the fixes: the repository and the guide (1139 programs, 6909
+  builds) 0 newly refused, 0 IR or diagnostics differences; a generated
+  corpus of 980 programs with Rust twins (the review's shapes added): 124
+  newly refused, every one refused by rustc, 0 newly accepted, 0 newly
+  refused that rustc accepts, every accepted one clean under `--checked`
+  with its twin's output; the review's 67 probes: 16 newly refused, each
+  refused by rustc. Decided by Claude, for Graham to review: THD1–THD6
+  (plan §31). Next: the review's verification, the board.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
@@ -918,7 +922,12 @@ the build, core and tools reviews with verification, the board, the merge
   function values, closures capturing a tuple and view closures as
   elements are tuple literals, checked). a9c, a9t and 20 probe forms newly
   refused, each refused by rustc; decided by Claude, for Graham to review:
-  THD1–THD6.
+  THD1–THD6. **The review** (~/.cache/kl-th-review/review.md: 1 BLOCKER,
+  3 MAJOR, 3 MINOR, 2 NIT; plan §31.1) found a use after free TH1 still
+  accepted, through a call's tuple result (`bad2((sw(t).0, t.1))`), and
+  programs newly refused that don't alias; **fixed** in TH-f1–TH-f4: the
+  parts are a dataflow in loans.rs (a tuple's value and where each
+  variable's views lie in it), per-loan writability, read-only parts.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.

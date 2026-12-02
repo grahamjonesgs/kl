@@ -21074,7 +21074,14 @@ its argument views, so its elements are parts of the result's value only,
 never of the argument's (the review's BLOCKER 1). Two elements whose views
 lie within apart parts (neither path a prefix of the other) of one value
 are apart without looking at loans: each tuple value's elements are apart,
-by the rule. At a join the fixpoint takes the latest value each path
+by the rule. So are a view within a part holding no writable view (by the
+value's type, not what the element is given as: `let r: *const i64 =
+t.1` of a `*i64` element is no read-only part) and any view within the
+same value (TH-f3): a writable view is made only from a writable one, so
+the other's writable views lie within the value's writable elements,
+apart from that part; what they share they can only both read
+(`(sw(t).1, t.1)` with `t.1` a `str`, accepted as main and rustc accept
+it). At a join the fixpoint takes the latest value each path
 carried (not all it has seen: one a path held before the loop around it
 settled is no value of the block), and a variable set on one path only
 holds that path's.
@@ -21214,9 +21221,12 @@ tuple taken apart and made again (flat and nested), an element assigned,
 through one element, then reads through the other): 53 newly refused,
 every one refused by rustc (E0499, E0502); 0 newly accepted; the 544 TH
 accepts all run clean under `--checked` and print what their Rust twins
-print; none TH accepts that rustc refuses. (The generator called 9 of the
-53 apart: an element assigned the view it held, or a literal of a
-neutral view equal to the other, `(m, m)`; rustc refuses each, E0499.)
+print; none of this corpus TH accepts that rustc refuses. (The generator
+called 9 of the 53 apart: an element assigned the view it held, or a
+literal of a neutral view equal to the other, `(m, m)`; rustc refuses
+each, E0499.) These numbers are TH1's, for the corpora run: the review
+found a use after free they missed (§31.1, BLOCKER 1), and programs they
+didn't have; §31.1 has the checks after the fixes.
 
 **Tests.** fail/tuplehole_literal.kl (16 refused forms, a9c and a9t
 among them, each with rustc's code), fail/tuplehole_elem_assign.kl (5,
@@ -21287,17 +21297,30 @@ view's; the elements' types stay the first filter.
 part of the tuple's value before is exempt: `t.0 = if c { nxt(t.0) } else
 { t.0 }`, `let y = t.0; t.0 = y;`, `t.0 = (t.0.1, t.0.0)`.
 
-**MINOR 5** (TH-f3): the docs claimed more than the rule gave; chapter 6
+**The read-only parts** (TH-f3): rerunning the corpus with TH-f1's klc
+found 6 programs newly refused that main and rustc accept: `(sw(t).1,
+t.1)` (an element of a call's result beside the argument's element) with
+`t.1` read-only (a `str`, a `[]const`): the call's element lies anywhere
+in what `t` views, so its loans overlap `t.1`'s. A part holding no
+writable view (by the value's type) is now apart from anything within the
+same value (§31, "the parts"). The first build of it took the element's
+type from the expression, which may be what it is given as (`let r:
+*const i64 = t.1` of a `*i64`), and so accepted `wr((gw(t), r))`, `gw`
+returning `t.1`: caught by a probe of mine before the commit, the type is
+the tuple's now (fail/tuplehole_review.kl's u03, rustc E0502;
+run/tuplehole_parts_ok.kl's u04, u05).
+
+**MINOR 5** (TH-f3, TH-f4): the docs claimed more than the rule gave; chapter 6
 now states exactly which re-made tuples stay apart, and what klc can't
 tell apart (an element of a call's result beside the argument's; an
 element of a tuple's earlier value beside one of its new value); chapter
 21's Known limitations has the call's case; the checks' numbers below are
 for the corpora run, after the fixes.
 
-**MINOR 6** (TH-f2): tests for each route: fail/tuplehole_review.kl (the
-review's s01–s04, s06–s08, s14, s17–s19, s25, s28, s29, g03, and two of
+**MINOR 6** (TH-f2, TH-f3): tests for each route: fail/tuplehole_review.kl (the
+review's s01–s04, s06–s08, s14, s17–s19, s25, s28, s29, g03, and three of
 mine: parts after a reassignment, a tuple assigned inside its own literal,
-`(t.0, { t = u; t.1 })`), run/tuplehole_parts_ok.kl (q01–q10, q12–q24
+`(t.0, { t = u; t.1 })`, and u03 above), run/tuplehole_parts_ok.kl (q01–q10, q12–q24
 but q11, which main refuses too, and q20, kept: main accepts it, rustc
 refuses it only as a move), the element assignment's language-server
 diagnostics. The dead probe r15 (refused at its callee's signature by main
@@ -21318,3 +21341,23 @@ tuple literal whose type isn't a tuple is an internal error, and
 
 **NIT 9**: the `view_tuple` comment is gone with the function.
 
+**Checks after the fixes** (TH-f3's klc against main b03e437's, as
+before). The repository and the guide (1139 programs, 6909 builds): 0
+newly refused, 0 IR differences, 0 diagnostics differences, 635 runs with
+the same output (the guide's 8 C-interop programs don't link without
+their C files, with either). A corpus of 980 programs (gen.py, now also
+with the review's shapes: an `Option` taken apart, a local and a
+parameter; a name reassigned; an element given by an `if` or a block; a
+sub-tuple's element; a call's tuple result's element beside the
+argument's), each with its Rust twin: 124 newly refused, every one
+refused by rustc (E0499, E0502); 0 newly accepted; 0 newly refused that
+rustc accepts (TH-f1's klc refused 6, the read-only parts' case); the 748
+TH accepts all run clean under `--checked`, printing what their twins
+print; none TH accepts that rustc refuses. Of the 124, 32 are an element
+of a call's tuple result beside an element of its argument that don't
+alias (`(sw(t).1, t.1)`, `sw` returning `(t.1, t.0)`): klc can't tell
+which of the argument's views the result's element is, nor can rustc
+(E0499). The review's 67 probes: 16 newly refused, each refused by
+rustc; 0 newly accepted; the 23 TH accepts run clean (q20's twin rustc
+refuses as a move only). My 54 probes: verdicts unchanged from TH1 (r15
+dropped). `cargo test` and the tools: below.
