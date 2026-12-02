@@ -21170,7 +21170,18 @@ where it is used".
 - **THD6. No syntax, no new types, no IR change**: the check emits
   nothing; tests/ir.sums is unchanged.
 
-**Checks.** The probes above (55, each with its Rust twin): 20 newly
+**Checks.** The governing rule (relaxed for TH: newly refused only where
+the elements alias, as rustc refuses) against main b03e437's klc
+(~/.cache/kl-tuplehole-tmp/cmp/cmp.py, from J's: each target its `//
+targets:` line names × plain, `-g`, `--checked`; IR byte for byte,
+diagnostics text for text, the x86 programs run with both): the
+repository's 872 programs and the guide's 267 extracted programs (1139
+programs, 6909 builds): 0 newly refused, 0 IR differences, 0 diagnostics
+differences; 635 programs ran with both, the same output (the 8 others are
+the guide's C-interop programs, which don't link without their C files,
+with either klc). tests/ir.sums unchanged.
+
+The probes above (55, each with its Rust twin): 20 newly
 refused, each refused by rustc; 0 newly accepted; the 18 TH accepts run
 clean under `--checked`, printing what their twins print. A generated
 corpus (~/.cache/kl-tuplehole-tmp/corpus: gen.py, verdicts.py; 678
@@ -21187,5 +21198,21 @@ print; none TH accepts that rustc refuses. (The generator called 9 of the
 53 apart: an element assigned the view it held, or a literal of a
 neutral view equal to the other, `(m, m)`; rustc refuses each, E0499.)
 
-**Status.** TH1 (the rule and the checks in borrow.rs and loans.rs, this
-design).
+**Tests.** fail/tuplehole_literal.kl (16 refused forms, a9c and a9t
+among them, each with rustc's code), fail/tuplehole_elem_assign.kl (5,
+an element given a view), run/tuplehole_ok.kl (the forms kept: read-only,
+apart, parts, elements given apart views; the same output as the Rust
+twins), the language server's diagnostics (tests/lsp/mod.rs: the message,
+its range, and the related locations of both elements and where `s` was
+taken). The guide's chapter 6 example (a9c's shape) is checked as the
+guide's programs are; main's klc runs it into "use after free" under
+`--checked`.
+
+**Status.** TH1 ddc2c47 (the rule and the checks in borrow.rs and
+loans.rs, this design, tests), TH2 2a368e0 (docs: the guide's chapter 6,
+"Tuples" and "Programs from before the tuple rule", chapter 21's views
+paragraph, error table, "Programs from before" and Known limitations,
+README, OPEN_ITEMS §2), TH3 (the checks' numbers). `cargo test` release:
+167 unit tests and the suite's 7231 passed, 0 failed. New programs
+(run/tuplehole_ok) not recorded in tests/ir.sums (for the supervisor
+after the merge, as before); no recorded hash changed.

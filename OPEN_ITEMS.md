@@ -786,6 +786,18 @@ own milestone right after J-b and V's first step; JD44–JD58 accepted for
 now; after J-b and (b), keep going down this list (V, Y, the smaller
 items) by the same route, merging each after the board tests.
 
+- **TH: the tuple-of-views hole** (plan §31, branch `tuplehole`):
+  **built** (TH1 ddc2c47, the rule, the checks and tests; TH2 2a368e0,
+  docs; TH3, the checks' numbers). A tuple's views are apart: two of one
+  place, one writable, are refused where the tuple is made, or where an
+  element is given one. Against main b03e437: the repository and the
+  guide (1139 programs, 6909 builds) 0 newly refused, 0 IR or diagnostics
+  differences; a generated corpus of 678 programs with Rust twins: 53
+  newly refused, every one refused by rustc, 0 newly accepted, every
+  accepted one clean under `--checked` with its twin's output; 55 probes,
+  20 newly refused, each refused by rustc. Decided by Claude, for Graham
+  to review: THD1–THD6 (plan §31). Next: its reviews, the board.
+
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
 (merging without Graham after the board tests, as in §1f).
