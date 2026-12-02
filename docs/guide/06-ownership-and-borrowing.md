@@ -1314,7 +1314,9 @@ taken out of one tuple and put together again stay apart: `(t.1, t.0)`,
 Some((a, b)) = o`), an `if` or a block that gives an element, a name given
 an element and swapped with another on some paths only (`if c { let z =
 x; x = y; y = z; }`), past an `if` or round a loop that gives the tuple a
-new value and the name an element of it, or an element of a sub-tuple.
+new value and the name an element of it, or an element of a sub-tuple;
+and an element of a tuple made of another view and an element of `t`,
+beside another element of `t` (`let w = (&p.y, t.1);` then `(w.0, t.0)`).
 What klc can't tell apart: an element of what a call returns beside an
 element of its argument (`(swap(t).1, t.1)`: the result may view any of
 what `t` views; Rust refuses it too); an element of a tuple's earlier

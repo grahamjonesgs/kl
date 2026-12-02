@@ -1553,6 +1553,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   refuses it), nor can an element taken before the tuple got a new value
   sit beside one of the new value (take it again after), nor can names
   picked by two separate `if`s on one condition (pick them in one `if`).
+  Past 8 levels of nesting or 64 views in one tuple, klc follows the
+  views below as one (an element assignment there may be refused where
+  Rust accepts it).
   Between element assignments a tuple may hold two views of one place (a
   swap: `let x = t.0; t.0 = t.1; t.1 = x;`), but not be used then, but for
   the element just given the view and those apart from both. Like `Option`, a function with no view

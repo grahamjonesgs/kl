@@ -21593,7 +21593,9 @@ diagnostics differences, 635 runs with the same output. A corpus of 1356
 programs (gen.py; added: names from one tuple swapped on one path,
 `jb_names`), each with its Rust twin: 171 newly refused, every one refused
 by rustc (E0499, E0502, E0505); 0 newly accepted; 0 newly refused that
-rustc accepts; the 981 TH accepts all run clean under `--checked`; the 976
+rustc accepts, of the shapes this corpus generates (the third verification
+found MAJOR 1's form outside them: §31.4); the 981 TH accepts all run clean
+under `--checked`; the 976
 rustc accepts too print what their twins print; the 5 others give an
 element the view it already holds (`t.0 = q` with `t.0` `q`), which main
 accepts and rustc refuses (E0499: one region per element). The three
@@ -21624,3 +21626,92 @@ and debug in full: 167 unit tests and the suite's 7274 passed, 0 failed,
 each; editors/vscode-test 79 + 13 + 53. New test programs not recorded in
 tests/ir.sums (for the supervisor after the merge); no recorded hash
 changed.
+
+### 31.4 The third verification's answers (TH-f12 ...)
+
+The verification of TH-f9 (f841ac3; ~/.cache/kl-th-review/verify3.md: 1
+BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT; probes and repros in
+~/.cache/kl-th-review/verify3/, 4002 random programs with a run-time alias
+oracle) found the relation's rules, `Ev::Valid` and every earlier BLOCKER
+route held, and none of the random programs TH accepted aliased.
+
+**BLOCKER 1** (TH-f12): `leaf_paths` stopped at 8 steps and 64 views and
+dropped what lay below; `proven` showed an element apart from a sibling
+by the leaves listed only, so an element assignment of a view at depth 9
+(or past the 64th view) aliasing a sibling's dropped leaf passed, and the
+`--checked` build panicked "use after free" (deep7, wide; new in TH-f9).
+Now the path cut at a cap is itself a leaf, covering all below it (a fact
+at or above it is needed, as `MAX_PROJ` cuts loan paths). The other caps
+in TH's code, audited: `holders()` (8 steps, 64 holders) only gives fewer
+facts, which refuses more, and an element below its cut takes the facts
+of what holds it, which cover it (commented); `proj_path`, `elem_path` and
+`sibling_paths` have none. Tests: fail/tuplehole_caps.kl (depths 8, 9,
+20 and widths 64, 65, 200, each aliasing, refused), run/tuplehole_caps_ok
+.kl (the same with apart views, accepted as main accepts them).
+
+**MAJOR 1** (TH-f12): an element of a tuple built from an unrelated view,
+beside an element of the tuple it also took from (`let w = (&p.y, t.1);
+bump2((w.0, t.0))`, e02, e07, f03, f04, f06, e06, e08, f10, since TH1): a
+view taken out of a tuple held all the tuple's loans, so `w.0` overlapped
+`t.0`. Now `State::eloans` records each tuple value's own loans and each
+of its elements', all the way down (a literal's from its elements' own, a
+variant's, copies, parts, element assignments, which add the new view's
+to what holds the element), and a view taken out of a tuple has its
+element's (`own`). Two holders are apart (`holders_apart`) by a fact, by
+their own loans, or, for a tuple known element by element, by each
+element in turn. Sound as long as `eloans` over-approximates: it is set
+only where a value's elements are known, from their own loans, unions at
+joins, dropped where a path doesn't know it, and killed with the
+variable. Test: run/tuplehole_verify3_ok.kl (e02, e07, f03, f06).
+
+**MINOR 1** (TH-f13): §31.3's and OPEN_ITEMS' "0 newly refused that rustc
+accepts" kept to the corpus it was measured on; the caps in §31.3's
+terms here, chapter 21's Known limitations; chapter 6 lists MAJOR 1's
+form as kept apart. **NIT 1** (TH-f12): `apart_elems`' and
+`apart_elem_assign`'s comments, the latter's unused parameters gone; the
+join's "a variable holding no view" is said as "no loans", with why it
+suffices (a static `str` or `None` can't conflict; a view made from a raw
+pointer in `unsafe` is no more checked than by main's loans).
+
+**Checks after TH-f12** (against main b03e437's klc). The repository and
+the guide (1139 programs, 6909 builds): 0 newly refused, 0 IR or
+diagnostics differences, 635 runs with the same output. The corpus (1356
+programs): as after TH-f9, 171 newly refused, each refused by rustc, 0
+newly refused that rustc accepts (of its shapes), the 981 accepted clean.
+Every probe set (mine, the review's, the three verifications'; 434
+programs): no accepted program aliases (each runs clean; with a twin
+rustc accepts, prints its output), every one TH-f9 accepted still
+accepted, e02–f10 and the verification's other MAJOR 1 forms accepted;
+the one refused that main and rustc accept is jb01 (Graham's). The third
+verification's random generator with its run-time alias oracle, rerun
+(5504 programs, its seeds and arguments and its second generator; Python
+orders a set by hash, so they aren't its exact programs; its 1003 kept
+ones too): TH accepts 871, none printing ALIAS or leaking under
+`--checked`; of the 1218 main accepts and TH refuses, 1127 print ALIAS
+in main's build; of the other 91, rustc refuses the twins of 90. The one
+left, g2262 (rustc accepts both twins): two names given views in a loop
+(`while .. { y = &p.c; x = &p.d; }`, then `(x, y)` after it), which
+alias for a moment inside the loop; at the loop's end the loans of both
+include `p.c`, so the tuple is refused. Main refuses the same pair given
+to a call (`f(x, y)`: Ev::Args, "this call gets two views of `p.c`"); the
+loans don't say which views go together on a path. **For Graham**, as
+jb01: accepting it needs relations between the loans' paths (which loan
+each variable holds on which path), beyond TH. Of the kept 1003: 59
+accepted by both, 129 refused by TH and main accepts, every one refused
+by rustc's twins and 120 printing ALIAS.
+
+**Compile time** (`--emit-ll`, against main; the machine otherwise
+loaded): big201 10.2 s → 19.8 s, big202 3.5 s → 6.3 s, big203 21.3 s →
+48.2 s (TH-f9: 31.2 s; the elements' own loans cost there), stress n400
+0.27 s → 0.31 s, the h-series under 0.6 s; the repository's largest
+programs as main. The fixpoint of big203's one function runs about ten
+times per block (3966 blocks); the relation's sets stay small (at most 12
+facts, 7 elements' loans per state).
+
+**Status of TH-f12.** TH-f12 f55e348 (the caps, the elements' own loans,
+`holders_apart`, the comments; tests), TH-f13 (docs, this; `kill_holders`
+removes a variable's elements' loans by range). `cargo test` release and
+debug in full on TH-f12: 167 unit tests and the suite's 7297 passed, 0
+failed, each; editors/vscode-test 79 + 13 + 53. New test programs not
+recorded in tests/ir.sums (for the supervisor after the merge); no
+recorded hash changed.

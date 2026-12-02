@@ -822,13 +822,25 @@ items) by the same route, merging each after the board tests.
   elements, rotations, nested tuples, names swapped on one path accepted.
   Against main: the repository and the guide 0 newly refused, 0 IR or
   diagnostics differences; a corpus of 1356 programs: 171 newly refused,
-  each refused by rustc, 0 newly refused that rustc accepts; 334 random and
+  each refused by rustc, 0 newly refused that rustc accepts (of the shapes
+  it generates); 334 random and
   stress programs: main's verdicts; compile time about 1.5× main on the
   biggest. **For Graham**: one form main and rustc accept stays refused,
   names picked by two separate `if`s on one condition (`let x = if c {
   t.1 } else { t.0 }; let y = if c { t.0 } else { t.1 };`): accepting it
-  needs path-sensitive analysis; one `if` picking both is accepted. Next:
-  the board.
+  needs path-sensitive analysis; one `if` picking both is accepted.
+  **The third verification's fixes** TH-f12–TH-f13 (plan §31.4: 1
+  BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT): a tuple deeper than 8 or wider than
+  64 views was checked by the views listed above its cut only, a use after
+  free; the cut path now covers all below it. An element of a tuple built
+  from another view beside an element of the tuple it took from is now
+  accepted (each element's own loans). Rerun: the repository and the
+  guide 0 newly refused, 0 differences; the corpus as before; 5504 random
+  programs with a run-time alias oracle: none TH accepts aliases. **For
+  Graham** too: one random program main and rustc accept stays refused,
+  two names given views in a loop that alias for a moment inside it, then
+  put in a tuple after it (main refuses the same pair given to a call);
+  plan §31.4. Next: the board.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge

@@ -205,7 +205,10 @@ impl State {
                 }
             }
         }
-        self.eloans.retain(|h, _| h.0 != v || keep(&h.1));
+        let gone: Vec<Holder> = self.eloans.range((v, Vec::new())..).take_while(|(h, _)| h.0 == v).map(|(h, _)| h.clone()).filter(|h| !keep(&h.1)).collect();
+        for h in gone {
+            self.eloans.remove(&h);
+        }
     }
 
     /// The facts with a holder of `v` (each once).
