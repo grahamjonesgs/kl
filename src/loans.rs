@@ -355,9 +355,9 @@ pub struct Loans<'a> {
     /// taken from the variable itself (the fourth verification's MAJOR 1:
     /// a copy of a wide tuple per element read).
     th_direct: HashMap<(usize, usize), Var>,
-    /// Milestone TH's errors where a tuple is made (`Ev::Elems`), kept apart
-    /// from main's so that they never hide one of main's (`run`).
-    th_found: std::cell::RefCell<Vec<Found>>,
+    /// Which of the errors found are milestone TH's (`Ev::Elems`', the
+    /// element assignments'), by their place in the list (`run`).
+    th_idx: std::cell::RefCell<BTreeSet<usize>>,
 }
 
 impl<'a> Loans<'a> {
@@ -393,7 +393,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, th_found: Default::default() }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, th_idx: Default::default() }
     }
 
     /// The automatic drops that drop something (milestone A).
@@ -417,7 +417,6 @@ impl<'a> Loans<'a> {
         // one place is an error where the tuple is used before another one
         // makes them apart (milestone TH, §31.2): at the assignment, with
         // where it is used.
-        let mut th = std::mem::take(&mut *self.th_found.borrow_mut());
         let diags = std::mem::take(&mut *self.elem_diags.borrow_mut());
         let fired = std::mem::take(&mut *self.elem_fired.borrow_mut());
         for (k, (d, l, prio)) in diags {
@@ -426,7 +425,8 @@ impl<'a> Loans<'a> {
                     Some(sp) => d.note(Some(*sp), "and the tuple is used here, while it may hold both"),
                     None => d.note(None, "and an element of the tuple is used while it may hold both, before another element assignment makes them apart"),
                 };
-                th.push((d, l, prio));
+                self.th_idx.borrow_mut().insert(found.len());
+                found.push((d, l, prio));
             }
         }
         // One statement may make several accesses that conflict with one
@@ -446,19 +446,20 @@ impl<'a> Loans<'a> {
             let dropped = *pk == 0 && lj == lk && (*pj != 0 || before);
             same || mutual || here || calls || dropped
         };
-        let keep: Vec<bool> = (0..found.len()).map(|k| !found.iter().enumerate().any(|(j, fj)| hides(fj, &found[k], j < k))).collect();
-        let mut kept: Vec<Found> = found.into_iter().zip(keep).filter(|(_, k)| *k).map(|(f, _)| f).collect();
-        // Milestone TH's errors (the fourth verification's run: one could
-        // hide one of main's that hid it in turn, and neither was told):
-        // never hiding main's, each hidden only by one told, the most
-        // telling first.
-        th.sort_by_key(|f| std::cmp::Reverse(f.2));
-        for f in th {
-            if !kept.iter().any(|j| hides(j, &f, true)) {
-                kept.push(f);
+        let hiders: Vec<Vec<usize>> = (0..found.len()).map(|k| (0..found.len()).filter(|&j| hides(&found[j], &found[k], j < k)).collect()).collect();
+        let hidden_by = |k: usize| hiders[k].iter().copied();
+        let mut keep: Vec<bool> = (0..found.len()).map(|k| hidden_by(k).next().is_none()).collect();
+        // (Milestone TH, the fourth verification's rerun: an error of TH's
+        // and one of main's could hide each other, and neither was told.
+        // One hidden only by errors not told, one of them TH's, is told,
+        // the first first.)
+        let th = std::mem::take(&mut *self.th_idx.borrow_mut());
+        for k in 0..found.len() {
+            if !keep[k] && hidden_by(k).all(|j| !keep[j]) && (th.contains(&k) || hidden_by(k).any(|j| th.contains(&j))) {
+                keep[k] = true;
             }
         }
-        out.extend(kept.into_iter().map(|(d, _, _)| d));
+        out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, _, _), _)| d));
     }
 
     /// The loans each variable may hold when each block starts (the
@@ -720,12 +721,15 @@ impl<'a> Loans<'a> {
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
             Ev::Captures(caps, span) if check => self.apart_captures(st, caps, *span, &mut errs),
-            Ev::Elems(elems, span) if check => self.apart_elems(st, elems, *span, &mut self.th_found.borrow_mut()),
+            Ev::Elems(elems, span) if check => self.apart_elems(st, elems, *span, &mut errs),
             Ev::ElemAssign { new, old, ty, at, others, leaves, write, span, name, .. } if check && *write => self.apart_elem_assign(st, b, i, *new, *old, ty, at, others, leaves, *span, name),
             Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
             _ => {}
         }
         if let Some(out) = out {
+            if matches!(ev, Ev::Elems(..)) {
+                self.th_idx.borrow_mut().extend(out.len()..out.len() + errs.len());
+            }
             out.extend(errs);
         }
     }

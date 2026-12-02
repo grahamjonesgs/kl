@@ -21802,10 +21802,12 @@ generator, one program main refuses was accepted (g2587, since TH1):
 an element assignment's error (priority 4) hid main's "cannot lend a
 writable view" error at the same place by priority, and main's hid it in
 turn as two views conflicting with each other (`mutual`), so neither was
-told. Now main's errors are filtered among themselves exactly as on main,
-and TH's (`Ev::Elems`' and the element assignments') are added after,
-the most telling first, each hidden only by an error that is told; TH's
-errors never hide main's. rustc refuses the twin (E0499). Test:
+told. Now an error hidden only by errors that aren't told, where one of
+them (or it) is TH's (`Ev::Elems`', an element assignment's), is told,
+the first first (TH-f18; TH-f16's first cut, which told TH's errors apart
+from main's, told two errors at one place where TH's used to hide
+main's). Main's own errors are filtered as on main. rustc refuses the twin
+(E0499). Test:
 fail/tuplehole_hiding.kl. (Main's error is found either way; TH's only
 where TH's facts are iterated to their fixed point, so the program was
 accepted by every TH build since TH1.)
