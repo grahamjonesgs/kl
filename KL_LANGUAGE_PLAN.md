@@ -21220,3 +21220,84 @@ is a call, and `Option`s are returned through memory).
   `iter.`): a bound a sort's library function names (`K: Ord` of
   `sort_by_key`) is reported as `slice.sort_by_key`'s, as Rust names
   `slice::sort_by_key`.
+
+### 30.20 The review's fixes (J-b)
+
+Two independent reviews of J-b as built (8cb6f25): `core` (0 BLOCKER, 0
+MAJOR, 3 MINOR, 6 NIT; ~/.cache/kl-jb-review/core.md) and `tools` (0, 0,
+3, 5; tools.md). Both reran the governing-rule comparison and found it
+held, `tools` also with J's regions loaded for every program of main's
+tree (a neutral item naming `map` appended: 0 IR differences in 9176
+builds), `core` with J's names injected into every tests/run and tests/hw
+program; no soundness defect. Every finding fixed, in this order:
+
+- **core NIT 3 (a governing-rule matter) and tools MINOR 2**: `it.map(2)`
+  on a type parameter in a program with its own trait having `map` said
+  "can't infer `B` for `Iterator.map`" where main said "the method `map`
+  needs `I: Ext`", a refused program's message changed outside invariant
+  1's kinds; and `(0..10).map(1)` misdirected to type arguments. **Fixed**
+  (Jb-f1): when one of `Iterator`'s methods that take a function is given
+  something that can't be a function (a literal, an operator's result, an
+  array, tuple, range or struct literal), on a type parameter of a program
+  whose own trait has the method main's missing-bound error is reported,
+  elsewhere "`map` takes a function here, and this is an `i64`" with the
+  closure's shape, as `Option`'s. failcmp afterwards: the same 4 of main's
+  tests/fail programs differ, in invariant 1's kinds. fail/
+  closures_lib_args; gtraits_iter_fail's two expectations.
+- **core MINOR 1**: `skip_while` gave values its predicate would skip, and
+  `flat_map` asked its outer iterator again, after a `None` from a
+  resumable iterator. **Fixed** (Jb-f2) as Rust's: SkipWhile's flag clears
+  only at a refused value, FlatMap keeps `done`. run/closures_iter_fuse
+  with its twin; closures_iter's and closures_many's ir.sums lines (J-b's
+  programs) changed with them (Jb-f14), no line of main's.
+- **core MINOR 2**: no combinator on `Option<()>`/`Result<(), E>` could be
+  written (a closure's parameter can't be `()`). **Fixed** (Jb-f3): a `()`
+  value is given to no parameter, so the function takes none (`||`), and
+  Rust's `|_|` and `|()|` are taken as that; the payload isn't bound.
+  run/closures_option_unit with its twin; chapter 9.
+- **core MINOR 3**: `o.map_or(0, |x| x)` on an `Option<u8>` was refused (the
+  default typed first, as an `i64`). **Fixed** (Jb-f4): with no type
+  expected of the call and a default that takes its type from its context,
+  the function is checked first and the default with its result type
+  (evaluated first still). run/closures_option_infer with its twin.
+- **tools MINOR 1**: the guide's and JD59's advice `|x| -> Result<i64,
+  str> { ... }` is refused (no closure returns a view). **Fixed** (Jb-f5):
+  the example uses an `i64` error; chapter 9 says a closure can't give back
+  a `str` (or an `Option`/`Result` holding one) and shows a `fn` value,
+  `unwrap_or` and `ok_or` in a tested program; chapter 21 and JD59 say the
+  same.
+- **tools MINOR 3**: no signature help for J-b's built-in methods,
+  `Iterator.map`'s `f: F` with its bound unsubstituted, and a closure's
+  `|acc, x|` comma counted as an argument separator. **Fixed** (Jb-f6):
+  the built-ins' shapes from klc doc's table; an `Fn`-bounded parameter
+  shown as its bound with what is known substituted (`f: FnMut(i64) ->
+  B`); the commas recounted without a closure's parameters. Three new
+  checks in tests/lsp/closures_lib.
+- **core NIT 1** (Jb-f7): `$slice.sort` and `$iter.Map` in messages now
+  read `slice.sort`, `iter.Map` (J's names only, so main's messages stay);
+  a sort or `retain` on a top-level variable gets the help to `swap` it with
+  a local. fail/closures_sort_global.
+- **core NIT 2** (Jb-f8): the receiver-literal note only when the
+  receiver's payload type differs from the one wanted; "an `i64`".
+- **core NIT 4** (Jb-f9): `fetch_update` refuses an `FnOnce` function in its
+  own words, not through the desugared loop's hidden local.
+- **core NIT 5** (Jb-f10): `map` to a never-returning function reported
+  once; `and_then` of a closure that only panics gets the help to write its
+  result type (rustc refuses it without a type too, E0282).
+- **core NIT 6** (Jb-f11): the `()`-items note names the adapter's items
+  (the closure may return `Option<()>`), and suggests `filter` for
+  `filter_map` and `map_while`.
+- **tools NITs 1, 2, 5** (Jb-f12): no sorts offered by completion on a
+  `[]const T` or through a `*const` (a `let` array still lists them: the
+  completion sees types, not places); go to definition of a sort or
+  `retain` reaches lib/slice.kl's function; a document under klc's library
+  cache gets no diagnostics (checked within every program; alone it was
+  noisy: main's 15, 50 with J's region; opening the repository's own
+  lib/prelude.kl is still analysed as a program, as on main); the unit
+  test's scratch write removed. tests/lsp/closures_lib checks the
+  definition.
+- **tools NITs 3, 4** (Jb-f13): §30.19's cost takes the tools review's
+  unloaded figures (4–5 ms, 1.2–1.5% of hello's build); chapters 12 and 21
+  name the four adapters whose types carry the closure's result.
+
+**The checks after the fixes**: @@JBF_CHECKS@@
