@@ -110,6 +110,8 @@ impl FnChecker<'_> {
                 };
                 if m == "ok_or" { vec![Value(err)] } else { vec![Func(Vec::new(), err)] }
             }
+            // (On an `Option<()>`, no view: a function of nothing.)
+            (Builtin::Option, "filter") if t == Type::Unit => vec![Func(vec![Type::Unit], Some(Type::Bool))],
             (Builtin::Option, "filter") => vec![Func(vec![Type::Ptr(Box::new(t.clone()), View::Const)], Some(Type::Bool))],
             (Builtin::Option, "is_some_and" | "is_none_or") | (Builtin::Result, "is_ok_and") => vec![Func(vec![t.clone()], Some(Type::Bool))],
             (Builtin::Result, "is_err_and") => vec![Func(vec![e.clone().unwrap()], Some(Type::Bool))],
@@ -148,6 +150,22 @@ impl FnChecker<'_> {
             let x = match spec {
                 Value(want) => self.expr(a, want.as_ref()),
                 Func(ps, ret) => {
+                    // A `()` value is given to no parameter (Kl's functions
+                    // have none of type `()`): `step(1).and_then(||
+                    // step(2))` on a `Result<(), E>`, and Rust's `|_|` or
+                    // `|()|` there too (the J-b review's core MINOR 2).
+                    let full = ps.len();
+                    let ps: Vec<Type> = ps.into_iter().filter(|p| *p != Type::Unit).collect();
+                    let unit_params;
+                    let a = match &a.kind {
+                        A::Closure(c) if c.params.len() == full && ps.len() < full && c.params.iter().all(|(p, te)| te.is_none() && matches!(&p.kind, ast::PatKind::Wild) || matches!(&p.kind, ast::PatKind::Unit)) => {
+                            let mut c = c.clone();
+                            c.params.clear();
+                            unit_params = ast::Expr { kind: A::Closure(c), span: a.span };
+                            &unit_params
+                        }
+                        _ => a,
+                    };
                     if let A::Closure(_) = &a.kind {
                         let who = format!("`{tname}.{m}`");
                         self.closure_hint = Some(super::closures::ClosureHint { params: ps.clone(), ret: ret.or_else(|| u.clone()), who });
@@ -194,6 +212,9 @@ impl FnChecker<'_> {
         // A call of argument `k` with `xs`.
         let call = |c: &mut Self, k: usize, xs: Vec<hir::Expr>| -> hir::Expr {
             let (id, ty, at) = vals[k].clone();
+            // (`()` values aren't passed: the function has no parameter for
+            // them, `unit_params`.)
+            let xs = xs.into_iter().filter(|x| x.ty != Type::Unit).collect();
             c.call_fn_hir(local(id, &ty, at), at, xs, span)
         };
         let bind = |c: &mut Self, ty: &Type, n: &str| c.declare_hidden(n, ty.clone(), false, span);
@@ -210,14 +231,23 @@ impl FnChecker<'_> {
         // (Option: `Some` 1; Result: `Ok` 0. The other: Option's `None` 0,
         // Result's `Err` 1.)
         let (good, bad) = if b == Builtin::Option { (1, 0) } else { (0, 1) };
+        // (A `()` payload isn't bound: it is the empty block where used,
+        // the J-b review's core MINOR 2.)
+        let unit_x = || ex(H::Block(hir::Block::new(Vec::new(), None, Type::Unit)), Type::Unit);
         let x = bind(self, &t, "value$");
-        let xv = local(x, &t, span);
-        let err_local = e.as_ref().map(|et| (bind(self, et, "error$"), et.clone()));
-        let bad_pat = |el: &Option<(LocalId, Type)>| match el {
-            Some((id, _)) => pat(bad, Some(*id)),
+        let xid = (t != Type::Unit).then_some(x);
+        let xv = if t == Type::Unit { unit_x() } else { local(x, &t, span) };
+        let err_local = e.as_ref().map(|et| ((*et != Type::Unit).then(|| bind(self, et, "error$")), et.clone()));
+        let bad_pat = |el: &Option<(Option<LocalId>, Type)>| match el {
+            Some((id, _)) => pat(bad, *id),
             None => none_pat.clone(),
         };
-        let ev = || err_local.as_ref().map(|(id, et)| local(*id, et, span));
+        let ev = || {
+            err_local.as_ref().map(|(id, et)| match id {
+                Some(id) => local(*id, et, span),
+                None => unit_x(),
+            })
+        };
         let (arms, ty): (Vec<hir::Arm>, Type) = match (b, m) {
             (_, "map") => {
                 let r = call(self, 0, vec![xv]);
@@ -232,7 +262,7 @@ impl FnChecker<'_> {
                 let some = variant(self, b, args_t.clone(), good, vec![r]);
                 let none = variant(self, b, args_t, bad, ev().into_iter().collect());
                 let ty = some.ty.clone();
-                (vec![arm(pat(good, Some(x)), some), arm(bad_pat(&err_local), none)], ty)
+                (vec![arm(pat(good, xid), some), arm(bad_pat(&err_local), none)], ty)
             }
             (_, "and_then") => {
                 let r = call(self, 0, vec![xv]);
@@ -254,7 +284,7 @@ impl FnChecker<'_> {
                 };
                 let rty = Type::Tagged(rid);
                 let other = ex(H::Variant(rid, bad, ev().into_iter().collect()), rty.clone());
-                (vec![arm(pat(good, Some(x)), r), arm(bad_pat(&err_local), other)], rty)
+                (vec![arm(pat(good, xid), r), arm(bad_pat(&err_local), other)], rty)
             }
             (_, "map_or") => {
                 let r = call(self, 1, vec![xv]);
@@ -267,7 +297,7 @@ impl FnChecker<'_> {
                     return err_expr(span);
                 }
                 let dflt = local(vals[0].0, &uty, span);
-                (vec![arm(pat(good, Some(x)), r), arm(bad_pat(&err_local), dflt)], uty)
+                (vec![arm(pat(good, xid), r), arm(bad_pat(&err_local), dflt)], uty)
             }
             (_, "map_or_else") => {
                 let r = call(self, 1, vec![xv]);
@@ -280,7 +310,7 @@ impl FnChecker<'_> {
                     self.mismatch(args[1].span, &uty, &r.ty);
                     return err_expr(span);
                 }
-                (vec![arm(pat(good, Some(x)), r), arm(bad_pat(&err_local), dcall)], uty)
+                (vec![arm(pat(good, xid), r), arm(bad_pat(&err_local), dcall)], uty)
             }
             (Builtin::Option, "or_else") => {
                 let r = call(self, 0, Vec::new());
@@ -292,7 +322,7 @@ impl FnChecker<'_> {
                     return err_expr(span);
                 }
                 let same = ex(H::Variant(eid, 1, vec![xv]), rty.clone());
-                (vec![arm(pat(1, Some(x)), same), arm(none_pat.clone(), r)], rty.clone())
+                (vec![arm(pat(1, xid), same), arm(none_pat.clone(), r)], rty.clone())
             }
             (Builtin::Result, "or_else") => {
                 let r = call(self, 0, ev().into_iter().collect());
@@ -309,7 +339,7 @@ impl FnChecker<'_> {
                 };
                 let nty = Type::Tagged(rid);
                 let same = ex(H::Variant(rid, 0, vec![xv]), nty.clone());
-                (vec![arm(pat(0, Some(x)), same), arm(bad_pat(&err_local), r)], nty)
+                (vec![arm(pat(0, xid), same), arm(bad_pat(&err_local), r)], nty)
             }
             (_, "unwrap_or_else") => {
                 let r = call(self, 0, ev().into_iter().collect());
@@ -320,7 +350,7 @@ impl FnChecker<'_> {
                     self.mismatch(args[0].span, &t, &r.ty);
                     return err_expr(span);
                 }
-                (vec![arm(pat(good, Some(x)), xv), arm(bad_pat(&err_local), r)], t.clone())
+                (vec![arm(pat(good, xid), xv), arm(bad_pat(&err_local), r)], t.clone())
             }
             (Builtin::Option, "ok_or" | "ok_or_else") => {
                 let ev2 = if m == "ok_or" { local(vals[0].0, &vals[0].1, span) } else { call(self, 0, Vec::new()) };
@@ -335,10 +365,10 @@ impl FnChecker<'_> {
                 let okv = variant(self, Builtin::Result, targs.clone(), 0, vec![xv]);
                 let errv = variant(self, Builtin::Result, targs, 1, vec![ev2]);
                 let ty = okv.ty.clone();
-                (vec![arm(pat(1, Some(x)), okv), arm(none_pat.clone(), errv)], ty)
+                (vec![arm(pat(1, xid), okv), arm(none_pat.clone(), errv)], ty)
             }
             (Builtin::Option, "filter") => {
-                let view = ex(H::AddrOf(Box::new(xv.clone())), Type::Ptr(Box::new(t.clone()), View::Const));
+                let view = if t == Type::Unit { unit_x() } else { ex(H::AddrOf(Box::new(xv.clone())), Type::Ptr(Box::new(t.clone()), View::Const)) };
                 let test = call(self, 0, vec![view]);
                 if test.ty.contains_error() {
                     return err_expr(span);
@@ -347,7 +377,7 @@ impl FnChecker<'_> {
                 let none = ex(H::Variant(eid, 0, Vec::new()), rty.clone());
                 let blk = |e: hir::Expr| hir::Block::new(Vec::new(), Some(Box::new(e)), rty.clone());
                 let pick = ex(H::If(Box::new(test), blk(some), Some(Box::new(ex(H::Block(blk(none)), rty.clone())))), rty.clone());
-                (vec![arm(pat(1, Some(x)), pick), arm(none_pat.clone(), ex(H::Variant(eid, 0, Vec::new()), rty.clone()))], rty.clone())
+                (vec![arm(pat(1, xid), pick), arm(none_pat.clone(), ex(H::Variant(eid, 0, Vec::new()), rty.clone()))], rty.clone())
             }
             (Builtin::Option, "is_some_and" | "is_none_or") | (Builtin::Result, "is_ok_and") => {
                 let r = call(self, 0, vec![xv]);
@@ -355,14 +385,14 @@ impl FnChecker<'_> {
                     return err_expr(span);
                 }
                 let other = ex(H::Bool(m == "is_none_or"), Type::Bool);
-                (vec![arm(pat(good, Some(x)), r), arm(bad_pat(&err_local), other)], Type::Bool)
+                (vec![arm(pat(good, xid), r), arm(bad_pat(&err_local), other)], Type::Bool)
             }
             (Builtin::Result, "is_err_and") => {
                 let r = call(self, 0, ev().into_iter().collect());
                 if r.ty.contains_error() {
                     return err_expr(span);
                 }
-                (vec![arm(pat(0, Some(x)), ex(H::Bool(false), Type::Bool)), arm(bad_pat(&err_local), r)], Type::Bool)
+                (vec![arm(pat(0, xid), ex(H::Bool(false), Type::Bool)), arm(bad_pat(&err_local), r)], Type::Bool)
             }
             (Builtin::Result, "map_err") => {
                 let r = call(self, 0, ev().into_iter().collect());
@@ -377,7 +407,7 @@ impl FnChecker<'_> {
                 let okv = variant(self, Builtin::Result, targs.clone(), 0, vec![xv]);
                 let errv = variant(self, Builtin::Result, targs, 1, vec![r]);
                 let ty = okv.ty.clone();
-                (vec![arm(pat(0, Some(x)), okv), arm(bad_pat(&err_local), errv)], ty)
+                (vec![arm(pat(0, xid), okv), arm(bad_pat(&err_local), errv)], ty)
             }
             (Builtin::Result, "ok" | "err") => {
                 let (keep, kt) = if m == "ok" { (0, t.clone()) } else { (1, e.clone().unwrap()) };
@@ -386,7 +416,7 @@ impl FnChecker<'_> {
                 let none = variant(self, Builtin::Option, vec![kt], 0, Vec::new());
                 let ty = some.ty.clone();
                 // (The other side bound, so that A drops it.)
-                let (p_keep, p_other) = if keep == 0 { (pat(0, Some(x)), bad_pat(&err_local)) } else { (bad_pat(&err_local), pat(0, Some(x))) };
+                let (p_keep, p_other) = if keep == 0 { (pat(0, xid), bad_pat(&err_local)) } else { (bad_pat(&err_local), pat(0, xid)) };
                 (vec![arm(p_keep, some), arm(p_other, none)], ty)
             }
             _ => unreachable!("not a combinator: {m}"),

@@ -176,6 +176,10 @@ Some(4) Some(2) 0
 5 0 Ok(30) true
 ```
 
+On an `Option<()>` or a `Result<(), E>` the function gets no value (Kl's
+functions have no parameter of type `()`): `step(1).and_then(|| step(2))`,
+or Rust's `|_|`.
+
 The closure may hold views (it is called there and then): `names[i]`
 above reads an array the closure views. `let v: u8 = None.unwrap_or_else(||
 7);` and `let o: Option<u8> = Some(200).filter(|x| *x > 100);` give the
