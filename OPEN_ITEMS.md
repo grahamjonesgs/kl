@@ -800,7 +800,20 @@ items) by the same route, merging each after the board tests.
   refused that rustc accepts, every accepted one clean under `--checked`
   with its twin's output; the review's 67 probes: 16 newly refused, each
   refused by rustc. Decided by Claude, for Graham to review: THD1–THD6
-  (plan §31). Next: the review's verification, the board.
+  (plan §31). **The verification's fixes** TH-f6–TH-f7 (plan §31.2: 0
+  BLOCKER, 2 MAJOR, 2 MINOR, 2 NIT): a join names a value by the values
+  the paths carried, so names given elements stay parts past an `if` or
+  round a loop that reassigns the tuple; an element assignment that may
+  leave the tuple holding two views of one place is an error only where
+  the tuple is used while it does, so element-wise swaps are accepted.
+  After them: the repository and the guide still 0 newly refused, 0 IR or
+  diagnostics differences; a corpus of 1290 programs: 175 newly refused,
+  each refused by rustc, 0 newly refused that rustc accepts; the
+  verification's 98 probes: 23 newly refused, each refused by rustc.
+  Still refused (as rustc refuses them): an element of a call's tuple
+  result beside one of its argument, an element of a tuple's earlier value
+  beside one of its new value, the element not given the view used
+  between a swap's assignments. Next: the board.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge

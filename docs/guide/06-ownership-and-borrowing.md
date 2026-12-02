@@ -1311,13 +1311,43 @@ the value in its place. Elements taken out of one tuple value and put
 together again stay apart: `(t.1, t.0)`, `let (a, b) = t;` then `(b, a)`,
 also through an `Option`'s pattern (`if let Some((a, b)) = o`), an `if` or
 a block that gives an element, a name given an element (and later a view
-made from it), or an element of a sub-tuple. What klc can't tell apart is
-an element of what a call returns beside an element of its argument
-(`(swap(t).1, t.1)`: the result may view any of what `t` views; Rust
-refuses it too), and an element of a tuple's earlier value beside one of
-its new value. A view given to an element later (`t.0 = s`) is checked
-against what the tuple holds in the same way, unless it is made from the
-element it replaces (`t.0 = next(t.0)`).
+made from it), past an `if` or round a loop that gives the tuple a new
+value and the name an element of it, or an element of a sub-tuple. What
+klc can't tell apart is an element of what a call returns beside an
+element of its argument (`(swap(t).1, t.1)`: the result may view any of
+what `t` views; Rust refuses it too), and an element of a tuple's earlier
+value beside one of its new value (`let x = t.0; t = (t.1, t.0);` then
+`(x, t.0)`: take the names again after the new value).
+
+A view given to an element later (`t.0 = s`) is checked against what the
+tuple holds in the same way, unless it is made from the element it
+replaces (`t.0 = next(t.0)`). A tuple may hold two views of one place
+for a moment, between two element assignments, as in a swap:
+
+```kl
+fn bump_both(t: (*i64, *i64)) {
+    *t.0 += 1;
+    *t.1 += 10;
+}
+
+fn main() {
+    var a = 1;
+    var b = 2;
+    var t = (&a, &b);
+    let x = t.0;
+    t.0 = t.1;          // t holds two views of b here,
+    t.1 = x;            // and two apart ones again here
+    bump_both(t);
+    print(a, " ", b, "\n");
+}
+```
+```text output
+11 3
+```
+
+Using the tuple, or the element that wasn't given the view, while it
+holds both is the error ("this gives the tuple `t` two views ..., and the
+tuple is used here").
 ## Closures
 
 A closure (chapter 7) is a struct klc makes of what it captures, and the
