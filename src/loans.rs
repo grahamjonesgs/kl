@@ -355,9 +355,6 @@ pub struct Loans<'a> {
     /// taken from the variable itself (the fourth verification's MAJOR 1:
     /// a copy of a wide tuple per element read).
     th_direct: HashMap<(usize, usize), Var>,
-    /// Which of the errors found are milestone TH's (`Ev::Elems`', the
-    /// element assignments'), by their place in the list (`run`).
-    th_idx: std::cell::RefCell<BTreeSet<usize>>,
 }
 
 impl<'a> Loans<'a> {
@@ -393,7 +390,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, th_idx: Default::default() }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct }
     }
 
     /// The automatic drops that drop something (milestone A).
@@ -425,7 +422,6 @@ impl<'a> Loans<'a> {
                     Some(sp) => d.note(Some(*sp), "and the tuple is used here, while it may hold both"),
                     None => d.note(None, "and an element of the tuple is used while it may hold both, before another element assignment makes them apart"),
                 };
-                self.th_idx.borrow_mut().insert(found.len());
                 found.push((d, l, prio));
             }
         }
@@ -449,13 +445,32 @@ impl<'a> Loans<'a> {
         let hiders: Vec<Vec<usize>> = (0..found.len()).map(|k| (0..found.len()).filter(|&j| hides(&found[j], &found[k], j < k)).collect()).collect();
         let hidden_by = |k: usize| hiders[k].iter().copied();
         let mut keep: Vec<bool> = (0..found.len()).map(|k| hidden_by(k).next().is_none()).collect();
-        // (Milestone TH, the fourth verification's rerun: an error of TH's
-        // and one of main's could hide each other, and neither was told.
-        // One hidden only by errors not told, one of them TH's, is told,
-        // the first first.)
-        let th = std::mem::take(&mut *self.th_idx.borrow_mut());
-        for k in 0..found.len() {
-            if !keep[k] && hidden_by(k).all(|j| !keep[j]) && (th.contains(&k) || hidden_by(k).any(|j| th.contains(&j))) {
+        // Errors can hide each other in a cycle (`mutual` by order against
+        // `same` or `here` by priority), and then none was told and the
+        // program was accepted (milestone TH's fourth verification: an
+        // error of TH's and one of main's; the fifth: two of main's, a use
+        // after free main accepted, tests/fail/hide_cycle.kl). One that
+        // no told error hides, directly or through others, is told, the
+        // most telling first (so a chain below a told error stays hidden).
+        let mut order: Vec<usize> = (0..found.len()).collect();
+        order.sort_by_key(|&k| (std::cmp::Reverse(found[k].2), k));
+        for k in order {
+            if keep[k] {
+                continue;
+            }
+            let mut seen = vec![false; found.len()];
+            let mut todo = vec![k];
+            let mut told = false;
+            while let Some(x) = todo.pop() {
+                for j in hidden_by(x) {
+                    told |= keep[j];
+                    if !seen[j] {
+                        seen[j] = true;
+                        todo.push(j);
+                    }
+                }
+            }
+            if !told {
                 keep[k] = true;
             }
         }
@@ -727,9 +742,6 @@ impl<'a> Loans<'a> {
             _ => {}
         }
         if let Some(out) = out {
-            if matches!(ev, Ev::Elems(..)) {
-                self.th_idx.borrow_mut().extend(out.len()..out.len() + errs.len());
-            }
             out.extend(errs);
         }
     }

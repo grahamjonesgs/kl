@@ -1,7 +1,9 @@
 // An element assignment's error (milestone TH) and the loans' error it
 // came with at one place hid each other, and the program was accepted
 // (plan §31.5, from the fourth verification's random programs: g2587).
-// TH's errors never hide the loans' now. rustc refuses the twin (E0499).
+// An error that no told error hides, directly or through others, is told
+// now, the most telling first (plan §31.6; hide_cycle.kl has two of main's).
+// rustc refuses the twin (E0499).
 fn id2(t: (*i64, *i64)) -> (*i64, *i64) { return t; }
 fn id3(t: ((*i64, *i64), *i64)) -> ((*i64, *i64), *i64) { return t; }
 
@@ -24,4 +26,4 @@ fn main() {
     var z3: i64 = 5;
     go((&x, &y), ((&z1, &z2), &z3));
 }
-// error: tuplehole_hiding.kl:12:15: error: cannot lend a writable view of `a[..]` to this call while a view of `a[..]` is in use
+// error: tuplehole_hiding.kl:12:15: error: this gives the tuple `t` two views of what `a` views, and one of them is writable
