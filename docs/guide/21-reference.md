@@ -1547,7 +1547,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   `(&p.x, &q.x)`, is refused), and a call or a closure given two of one
   tuple's elements (`two(t.0, t.1)`) takes them for two views of one place;
   Rust accepts both. Take the views from the places themselves, or copy
-  the value out (later, with V). Like `Option`, a function with no view
+  the value out (later, with V). An element of a call's tuple result is
+  taken to view anything its argument views, so it can't sit in a tuple
+  beside an element of the argument (`(swap(t).1, t.1)`, refused as Rust
+  refuses it). Like `Option`, a function with no view
   parameter can't return one holding a str. `(*T, i64)` doesn't convert to
   `(*const T, i64)`: only the outermost `*` or `[]` converts.
 - **Views can't be stored** (no lifetime annotations): a pointer, slice or

@@ -289,8 +289,9 @@ pub enum Ev {
     /// `dst` (just given the loans of `src`) is the part of `src`'s value
     /// at `path` (milestone TH, plan §31): an element of a tuple (`t.0`,
     /// a pattern's `(x, _)`), a variant's value; `exact` unless the path
-    /// stops short of it (through what a view or an owner holds).
-    Part { dst: Var, src: Var, path: Vec<u32>, exact: bool },
+    /// stops short of it (through what a view or an owner holds); `ro`
+    /// when that part (if exact) holds no writable view, by its type.
+    Part { dst: Var, src: Var, path: Vec<u32>, exact: bool, ro: bool },
     /// A view given to the element at `at` of a tuple holding views (`t.0 =
     /// v`, milestone TH): `new`, checked against `old`, the tuple's value
     /// before (all of its loans: its other elements', and the replaced
@@ -794,6 +795,16 @@ fn elem_path(e: &hir::Expr, root: &hir::Expr) -> Vec<u32> {
     }
     out.reverse();
     out
+}
+
+/// The type of the element at `path` of a tuple of type `t` (milestone TH).
+fn elem_ty(t: &Type, path: &[u32], d: &crate::types::Defs) -> Option<Type> {
+    let mut t = t.clone();
+    for &k in path {
+        let Type::Struct(sid) = t else { return None };
+        t = d.structs[sid].fields.get(k as usize)?.1.clone();
+    }
+    Some(t)
 }
 
 /// A pattern's projections as a part's path (milestone TH, plan §31):
@@ -2455,7 +2466,8 @@ impl<'a> Builder<'a> {
                 self.emit(Ev::Copy { dst: t, srcs: vec![v] });
                 if !std::ptr::eq(cap, e) {
                     let (path, exact) = self.tuple_path(e, cap);
-                    self.emit(Ev::Part { dst: t, src: v, path, exact });
+                    let ro = exact && elem_ty(&cap.ty, &path, &self.prog.defs()).is_some_and(|t| !view_writes(&t, &self.prog.defs()));
+                    self.emit(Ev::Part { dst: t, src: v, path, exact, ro });
                 }
                 return Some(t);
             }
@@ -2468,7 +2480,10 @@ impl<'a> Builder<'a> {
                 self.set_base(t, v);
                 self.emit(Ev::Copy { dst: t, srcs: vec![v] });
                 let path = elem_path(e, root);
-                self.emit(Ev::Part { dst: t, src: v, path, exact: true });
+                // (By the tuple's type: `e`'s may be what it is given as,
+                // `*const T` for a `*T` element.)
+                let ro = elem_ty(&root.ty, &path, &self.prog.defs()).is_some_and(|t| !view_writes(&t, &self.prog.defs()));
+                self.emit(Ev::Part { dst: t, src: v, path, exact: true, ro });
                 return Some(t);
             }
             // A str in storage: static.
@@ -2913,14 +2928,15 @@ impl<'a> Builder<'a> {
         if let Some(sv) = sv {
             let mut ids = Vec::new();
             self.binds_at(p, &s.ty, &mut Vec::new(), &mut ids);
-            for (id, projs, _) in ids {
+            for (id, projs, ty) in ids {
                 match self.local_var[id] {
                     Some(lv) => {
                         self.emit(Ev::Copy { dst: lv, srcs: vec![sv] });
                         // The part of the matched value it is (milestone TH).
                         if !projs.is_empty() {
                             let (path, exact) = proj_path(&projs);
-                            self.emit(Ev::Part { dst: lv, src: sv, path, exact });
+                            let ro = !view_writes(&ty, &self.prog.defs());
+                            self.emit(Ev::Part { dst: lv, src: sv, path, exact, ro });
                         }
                     }
                     None => {

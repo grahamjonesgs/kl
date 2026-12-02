@@ -115,6 +115,14 @@ fn u02_assign_in_literal(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i6
     var t = (&p.x, &q.x); let u = (t.1, t.0); bump2((t.0, { t = u; t.1 }));
 }
 
+fn gw_u03_coerced_elem(t: (*const i64, *i64)) -> *i64 { t.1 }
+fn wr_u03_coerced_elem(t: (*i64, *const i64)) { *t.0 += 1; print(*t.1, "\n"); }
+fn swr_u03_coerced_elem(t: (*i64, str)) -> (str, *i64) { (t.1, t.0) }
+fn wr2_u03_coerced_elem(t: (*i64, str)) { *t.0 += 1; print(t.1, "\n"); }
+fn u03_coerced_elem(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let t: (*const i64, *i64) = (&q.y, &p.x); let r: *const i64 = t.1; wr_u03_coerced_elem((gw_u03_coerced_elem(t), r));
+}
+
 fn main() {
 }
 
@@ -135,4 +143,5 @@ fn main() {
 // error: tuplehole_review.kl:105:61: error: this tuple holds two views of what `t` views, and one of them is writable
 // error: tuplehole_review.kl:111:62: error: this tuple holds two views of `p.x`, and one of them is writable
 // error: tuplehole_review.kl:115:53: error: this tuple holds two views of `p.x`, and one of them is writable
-// error: 17 errors found
+// error: tuplehole_review.kl:123:92: error: this tuple holds two views of `q.y`, and one of them is writable
+// error: 18 errors found

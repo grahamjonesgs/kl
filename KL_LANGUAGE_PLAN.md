@@ -21025,10 +21025,12 @@ same construction.
 function takes its view parameters (§9.4) and a view closure its captures
 (JD57). So where a tuple literal is made, two of its elements that view
 one place (overlapping loans: one path a prefix of the other), one of
-them writable, are refused. "Writable" is the element's type: a writable
-view, or a tuple, `Option` or view closure holding one (as JD57 decides a
-capture by its field's type, and as Rust's `&mut` in a tuple is exclusive
-whatever the receiver does with it). And where a view is given to an
+them writable, are refused. "Writable": one of the two overlapping loans
+is a writable view's (after TH-f1, the review's MAJOR 3; the elements'
+types, a writable view or a tuple, `Option` or view closure holding one,
+are only the first filter, as JD57 decides a capture by its field's type,
+and as Rust's `&mut` in a tuple is exclusive whatever the receiver does
+with it). And where a view is given to an
 element of a tuple local (`t.0 = v`, `t.1.0 = v`) that is used after, the
 new view is refused if it overlaps a view the tuple held before, one of
 them writable. Every tuple value holding views then has its elements
@@ -21038,29 +21040,44 @@ matched as a whole), so the rest of §9's model, the tuple as one view,
 stays sound: a copy out of one element and a write through another touch
 places apart.
 
-In borrow.rs: `Ev::Elems` (each view element: its variable, whether it
-writes, its span and name, and the element of a tuple local it is made
-from, below), emitted where a tuple literal holding views is made, and
-`Ev::ElemAssign` (the new view, a copy of the tuple's loans before, the
-tuple's variable), emitted at an element assignment. In loans.rs:
-`apart_elems` and `apart_elem_assign`, beside `apart` (`Ev::Args`) and
-`apart_captures` (`Ev::Captures`).
+In borrow.rs: `Ev::Elems` (each view element: its variable, whether its
+type writes, its span and name), emitted where a tuple literal holding
+views is made; `Ev::ElemAssign` (the new view, a copy of the tuple's
+value before, the tuple's variable, the element's path), emitted at an
+element assignment; and the events of the parts below (`Ev::Part`,
+`Ev::Made`). In loans.rs: `apart_elems` and `apart_elem_assign`, beside
+`apart` (`Ev::Args`) and `apart_captures` (`Ev::Captures`), all four
+through `overlapping`.
 
-**Elements made from apart elements stay apart.** `(t.0, t.1)` of a tuple
-`t` (a parameter's, a local's), and `let (x, y) = t; (y, x)`, have the
-same loans in both elements (each a copy out of `t`, which is one view),
-so the plain check would refuse them, though they are apart by the rule
-above. An element's *part*: the tuple local and the element path it is,
-or is made from (through fields, `*`, `[i]`, slices, `&`, and calls whose
-result views only one view argument's, the one-input rule), also through
-a view local given one (`let x = t.0;`, `let (x, y) = t;`, which lowers
-to a `let` of a `match` per name); a tuple literal as an element has the
-parts of each of its views (`((x, 1), y)`). Two elements whose parts are
-all in one tuple at apart paths (neither a prefix of the other) are apart
-without looking at loans. Only when neither the tuple local nor the element's
-local is assigned (or lent) anywhere in the function, so the names hold
-the value they were given, and the tuple isn't assigned inside the
-literal itself (`(t.0, { t = u; t.1 })`).
+**Elements made from apart elements stay apart: the parts** (as rebuilt
+by TH-f1, §31.1). `(t.0, t.1)` of a tuple `t`, and `let (x, y) = t; (y,
+x)`, have the same loans in both elements (each a copy out of `t`, which
+is one view), so the plain check would refuse them, though they are apart
+by the rule above. So loans.rs follows two more things through the
+dataflow, per variable: the *value* it holds (`State::tvals`: by the
+event that made it, as LH5's `vids`; a copy of one variable holds the same
+value; a join of different ones is a value of its own; and a value made
+in a block is a new one each time the block runs, `restart`, so one name
+never stands for two values in use at once), and its *parts*
+(`State::parts`): for a value, the path within it of the part the
+variable's views lie in (elements of tuples, variants' values: `Some`'s
+`[V, 0]`), and whether they are that part exactly. An element taken out of
+a value (`t.0`, a pattern's `(x, _)` or `Some((x, _))`, a captured
+tuple's element in a closure's body: `Ev::Part`) is that part of it, and
+lies where the value lies, further down if that was exact; a view made
+through a view (`&*x`, a slice, a call's result: `Ev::Borrow`) lies within
+what that one does, not exactly; a value made of others (a literal,
+`Some(..)`, an element assignment, a join: `Ev::Made`, a copy of several)
+is a new value lying within what all of them lie within (the paths' common
+start). A call's tuple result is a new value lying within *all* of what
+its argument views, so its elements are parts of the result's value only,
+never of the argument's (the review's BLOCKER 1). Two elements whose views
+lie within apart parts (neither path a prefix of the other) of one value
+are apart without looking at loans: each tuple value's elements are apart,
+by the rule. At a join the fixpoint takes the latest value each path
+carried (not all it has seen: one a path held before the loop around it
+settled is no value of the block), and a variable set on one path only
+holds that path's.
 
 **Views the literal takes itself** (`(&x, &x)`, `(&x.a, x[..])`, an
 implicit borrow `(w, r)` of a `String w`): a loan taken in the literal
@@ -21076,13 +21093,13 @@ access through `n`'s own loan).
 |---|---|---|
 | tuple literal, any depth (`(s, n)`, `((s, 1), n)`), in `let`, an argument, a return, `Some((..))`, `Ok((..))`, `match (..) {..}`, `let (x, y) = (..)` | unchecked: the hole | checked where made (`Ev::Elems`) |
 | an element assigned (`t.0 = s`, `t.0.1 = s`) | unchecked (the loan check refuses a new loan overlapping the old one while `t` is live) | checked against all the tuple held (`Ev::ElemAssign`) |
-| a tuple a function returns (`fn mk(n: *T) -> (str, *T)`), a function value's | the callee's literal | the callee's literal, checked |
+| a tuple a function returns (`fn mk(n: *T) -> (str, *T)`), a function value's | the callee's literal | the callee's literal, checked; its elements beside the argument's (`(sw(t).0, t.1)`): refused if their loans overlap, as rustc does (the result lies anywhere in what the argument views) |
 | a closure capturing a tuple (a9t) | one capture | the tuple's literal checked; captures apart by Ja-f13 |
 | a view closure as an element (`(f, n)`, `f` reading `*n`) | unchecked | checked (its captures' loans, writable if it writes) |
 | an `Option` of a view as an element (`(Some(s), n)`) | unchecked | checked |
 | arrays, `[dyn]`, structs, user enums of views; a generic type parameter instantiated with a view (`pair::<str, *String>`, `dup<T: Copy>(x: T) -> (T, T)` with a view) | refused (§9.2; "a type parameter stands for a type that can be stored") | unchanged |
 | a call's arguments (`f(t.0, t.1)`), a closure's captures (`|| { *a += 1; *b += 1; }` of `t`'s elements) | `Ev::Args`, `Ev::Captures` | unchanged (parts not used there: THD2) |
-| a tuple parameter, a copy, a join (`if c { (a, b) } else { (b, a) }`), a pattern binding | made of tuples above | unchanged: they hold tuples already apart |
+| a tuple parameter, a copy, a join (`if c { (a, b) } else { (b, a) }`), a pattern binding, an `Option`'s pattern | made of tuples above | unchanged: they hold tuples already apart; elements taken out of them are parts (above) |
 
 The probes (~/.cache/kl-tuplehole-tmp/probes, each with its Rust twin,
 `&mut` for `*`; "acc" accepted, "REF" refused; every program TH accepts
@@ -21141,17 +21158,20 @@ where it is used".
   views that is only read through one element), but no Rust program: the
   rustc twin of every program TH newly refuses is refused (a `&mut` in a
   tuple is exclusive from the tuple's making).
-- **THD2. Parts: elements made from apart elements of one tuple value
-  are apart** (`(t.0, t.1)`, `let (x, y) = t; (y, x)`), when the names
-  aren't reassigned; otherwise the loans decide. Without it TH would
-  refuse forwarding a tuple's elements in a new tuple, sound programs main
-  accepts and rustc accepts. Not extended to `Ev::Args` and
+- **THD2. Parts: views within apart parts of one tuple value are apart**
+  (`(t.0, t.1)`, `let (x, y) = t; (y, x)`, through `Option` patterns,
+  `if`s, blocks, sub-tuples, reassigned names and loops), followed by the
+  dataflow (as rebuilt by TH-f1); otherwise the loans decide. Without it
+  TH would refuse forwarding a tuple's elements in a new tuple, sound
+  programs main accepts and rustc accepts. Not extended to `Ev::Args` and
   `Ev::Captures` (`two(t.0, t.1)`, refused on main though rustc accepts
   it): that would accept programs main refuses, outside this milestone;
   recorded in OPEN_ITEMS §2 for V.
 - **THD3. An element assignment is checked against all the tuple held
-  before**, the replaced element's view included, except a view made from
-  the element it replaces (`t.0 = nxt(t.0)`, its part). The tuple keeps
+  before**, the replaced element's view included, except a view within the
+  element it replaces (its part, by the dataflow: `t.0 = nxt(t.0)`, `let
+  y = t.0; t.0 = y;`, `t.0 = if c { nxt(t.0) } else { t.0 }`, `t.0 =
+  (t.0.1, t.0.0)`). The tuple keeps
   the old element's loans (§9, milestone Q), so main's loan check
   already refuses a new view overlapping the replaced one while `t` is
   live, as rustc does (E0499: a tuple's type has one region per element,
@@ -21217,3 +21237,84 @@ release and debug in full: 167 unit tests and the suite's 7231 passed, 0
 failed, each; editors/vscode-test 79 + 13 + 53. New programs
 (run/tuplehole_ok) not recorded in tests/ir.sums (for the supervisor
 after the merge, as before); no recorded hash changed.
+
+### 31.1 The review's answers (TH-f1 ...)
+
+The independent review of TH1–TH4 (9c492b1; ~/.cache/kl-th-review/
+review.md: 1 BLOCKER, 3 MAJOR, 3 MINOR, 2 NIT; its probes p1–p5 and x/b1
+in ~/.cache/kl-th-review/probes, each with its Rust twin), fixed in TH-f1
+onward following the coordinator's rulings (BLOCKER first; MAJORs 2–4 are
+governing-rule violations: no program main and rustc both accept may be
+newly refused).
+
+**BLOCKER 1** (TH-f1): THD2's syntactic parts gave a call the key of its
+source argument, and a field after it refined the key, so `sw(t).0` (with
+`sw` returning `(t.1, t.0)`) was taken for `t.0`, apart from `t.1`, which
+it is: `bad2((sw(t).0, t.1))` compiled, and `--checked` panicked "use
+after free" (rustc E0499). Also through a `match` on the call, `let x =
+sw(t).0`, an element assigned it (`t.0 = sw(t).0`, the exemption) and a
+nested `swi(t.0).0`. The parts are now a dataflow in loans.rs (§31,
+"the parts"): a call's tuple result is a new value lying within all of
+what its argument views, so its elements are parts of the result only;
+beside an element of the argument they are checked by their loans, which
+overlap. Every route the review lists is refused, each as rustc refuses
+it (fail/tuplehole_review.kl), and the same shape through `if`/`match`
+values, a block and a pattern (a call in one arm, s06) and a name given
+the call's element after a reassignment.
+
+**MAJOR 2** (TH-f1): newly refused programs that don't alias, a tuple's
+elements put together again through forms THD2's syntax missed: an
+`Option`'s pattern (a local's, a parameter's, a call's), `match` on a
+call, a reassigned name (`var x = t.0; x = nxt(x);`), a tuple
+reassigned round a loop (`let (x, y) = t; t = (y, x);`), an `if` or a
+block giving an element, a sub-tuple local (`let u = t.0; (u.1, t.1)`),
+a captured tuple in a closure's body. All accepted now, by the dataflow,
+each as main and rustc accept it (run/tuplehole_parts_ok.kl). Taking the
+value each path last carried at a join, not all the fixpoint has seen,
+is what makes the loop's case: a block after the loop's start saw the
+value from before the loop first and the joined one after.
+
+**MAJOR 3** (TH-f1): writability was per element, so read-only views of
+one place beside an element holding a writable view of another were
+refused (`tw(((&p.x, r), r))`, `r: *const i64`; also `let inner = (&p.x,
+r); tw((inner, r))`, `(Some((&p.x, r)), r)` and the element assignment
+`t.0 = u.0` with `r` in both), with a false message. Now the pair of
+overlapping loans decides: refused only when one of the two is a writable
+view's; the elements' types stay the first filter.
+
+**MAJOR 4** (TH-f1): the element assignment's exemption covered only `t.k
+= f(t.k)` written directly. Now any view within the replaced element's
+part of the tuple's value before is exempt: `t.0 = if c { nxt(t.0) } else
+{ t.0 }`, `let y = t.0; t.0 = y;`, `t.0 = (t.0.1, t.0.0)`.
+
+**MINOR 5** (TH-f3): the docs claimed more than the rule gave; chapter 6
+now states exactly which re-made tuples stay apart, and what klc can't
+tell apart (an element of a call's result beside the argument's; an
+element of a tuple's earlier value beside one of its new value); chapter
+21's Known limitations has the call's case; the checks' numbers below are
+for the corpora run, after the fixes.
+
+**MINOR 6** (TH-f2): tests for each route: fail/tuplehole_review.kl (the
+review's s01–s04, s06–s08, s14, s17–s19, s25, s28, s29, g03, and two of
+mine: parts after a reassignment, a tuple assigned inside its own literal,
+`(t.0, { t = u; t.1 })`), run/tuplehole_parts_ok.kl (q01–q10, q12–q24
+but q11, which main refuses too, and q20, kept: main accepts it, rustc
+refuses it only as a move), the element assignment's language-server
+diagnostics. The dead probe r15 (refused at its callee's signature by main
+and TH alike) dropped; r30 is the view-closure element.
+
+**MINOR 7** (TH-f1): a tuple or `Option` parameter's views were named
+`t[..]` or `*o`; the tuple messages now say "what `t` views". (Programs
+main refused at the loan check, r09 and r17, now get the tuple message:
+an earlier error for the same aliasing.)
+
+**NIT 8** (TH-f1): one helper, `overlapping`, finds the overlapping pair
+for `apart`, `apart_captures`, `apart_elems` and `apart_elem_assign`, each
+with its own `skip` (its "fresh" policy and, for the tuple's two, the
+loans' writability), so their differences are visible; the syntactic
+parts' walkers (`assigned_locals`, `assigns_in`, `part_key`) are gone; a
+tuple literal whose type isn't a tuple is an internal error, and
+`writes_besides` asserts its path (debug builds).
+
+**NIT 9**: the `view_tuple` comment is gone with the function.
+

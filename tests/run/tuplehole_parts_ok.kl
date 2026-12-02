@@ -2,7 +2,8 @@
 // made again, which don't alias: from a call's result, an `Option`'s
 // pattern, a reassigned name, an `if` or a block, a sub-tuple, a captured
 // tuple, round a loop; read-only views of one place beside a writable view
-// of another; an element given a view made from itself. Main and rustc
+// of another; an element given a view made from itself; read-only
+// elements beside an element of a call's result. Main and rustc
 // accept each (rustc refuses q20's twin only as a move).
 struct Pair { x: i64, y: i64 }
 fn get_x(p: *Pair) -> *i64 { &p.x }
@@ -124,6 +125,22 @@ fn re_q24_sub_tuple_local(t: ((*i64, *i64), *i64)) { let u = t.0; bump2((u.1, t.
 fn q24_sub_tuple_local(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
     re_q24_sub_tuple_local(((&p.x, &q.x), &p.y));
 }
+
+fn gw_u04_ro_elem(t: (*const i64, *i64)) -> *i64 { t.1 }
+fn wr_u04_ro_elem(t: (*i64, *const i64)) { *t.0 += 1; print(*t.1, "\n"); }
+fn swr_u04_ro_elem(t: (*i64, str)) -> (str, *i64) { (t.1, t.0) }
+fn wr2_u04_ro_elem(t: (*i64, str)) { *t.0 += 1; print(t.1, "\n"); }
+fn u04_ro_elem(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let t: (*const i64, *i64) = (&q.y, &p.x); wr_u04_ro_elem((gw_u04_ro_elem(t), t.0));
+}
+
+fn gw_u05_ro_str_elem(t: (*const i64, *i64)) -> *i64 { t.1 }
+fn wr_u05_ro_str_elem(t: (*i64, *const i64)) { *t.0 += 1; print(*t.1, "\n"); }
+fn swr_u05_ro_str_elem(t: (*i64, str)) -> (str, *i64) { (t.1, t.0) }
+fn wr2_u05_ro_str_elem(t: (*i64, str)) { *t.0 += 1; print(t.1, "\n"); }
+fn u05_ro_str_elem(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let t: (*i64, str) = (&p.x, "lit"); wr2_u05_ro_str_elem((swr_u05_ro_str_elem(t).1, t.1));
+}
 fn main() {
     var name = format("original text, heap allocated, long");
     var other = format("other text");
@@ -177,6 +194,10 @@ fn main() {
     print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
     q24_sub_tuple_local(&name, &other, &pr, &qr, &v, true);
     print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    u04_ro_elem(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    u05_ro_str_elem(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
     free(name); free(other); free(v);
 }
 
@@ -223,3 +244,7 @@ fn main() {
 // out: original text, heap allocated, long other text 40 6 11 5 1
 // out: 11
 // out: original text, heap allocated, long other text 40 7 11 5 1
+// out: 5
+// out: original text, heap allocated, long other text 41 7 11 5 1
+// out: lit
+// out: original text, heap allocated, long other text 42 7 11 5 1

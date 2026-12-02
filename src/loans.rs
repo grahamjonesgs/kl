@@ -79,12 +79,39 @@ struct State {
     parts: BTreeMap<Var, Parts>,
 }
 
-/// A variable's parts (`State::parts`).
-type Parts = BTreeMap<Vid, (Vec<u32>, bool)>;
+/// Where a variable's views lie in one value (`State::parts`): within its
+/// part at `path`; exactly that part (`exact`: a further element of it is
+/// a part too); and whether that part holds no writable view, by the
+/// value's type (`ro`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct Part {
+    path: Vec<u32>,
+    exact: bool,
+    ro: bool,
+}
 
-/// Do two views lie within apart parts of one value (milestone TH)?
+/// A variable's parts, by value.
+type Parts = BTreeMap<Vid, Part>;
+
+/// Do two views lie apart, by their parts of one value (milestone TH)? A
+/// value's elements are apart where one of them holds a writable view (the
+/// rule), so views within apart parts are; and views within a part holding
+/// no writable view are apart from the writable views of any part (those
+/// lie within the value's writable views: a writable view is made only
+/// from one), so a pair of them can only both read (the review's
+/// MAJOR 3's forms through a call: `(sw(t).1, t.1)` with `t.1` a `str`).
 fn parts_apart(a: &Parts, b: &Parts) -> bool {
-    a.iter().any(|(v, (pa, _))| b.get(v).is_some_and(|(pb, _)| !pa.starts_with(pb) && !pb.starts_with(pa)))
+    a.iter().any(|(v, pa)| b.get(v).is_some_and(|pb| (!pa.path.starts_with(&pb.path) && !pb.path.starts_with(&pa.path)) || pa.ro || pb.ro))
+}
+
+/// Two parts of one value joined: where both lie, at the paths' common
+/// start; exact and read-only only if both are, at the same path.
+fn part_meet(p: &mut Part, q: &Part) {
+    let n = p.path.iter().zip(&q.path).take_while(|(x, y)| x == y).count();
+    let same = n == p.path.len() && n == q.path.len();
+    p.exact = p.exact && q.exact && same;
+    p.ro = p.ro && q.ro && same;
+    p.path.truncate(n);
 }
 
 /// What all of `each` lie within: the values they all have parts of, at
@@ -93,17 +120,16 @@ fn parts_apart(a: &Parts, b: &Parts) -> bool {
 fn parts_meet(mut each: impl Iterator<Item = Parts>) -> Parts {
     let Some(mut out) = each.next() else { return Parts::new() };
     for o in each {
-        out.retain(|v, (p, _)| match o.get(v) {
-            Some((q, _)) => {
-                let n = p.iter().zip(q).take_while(|(x, y)| x == y).count();
-                p.truncate(n);
+        out.retain(|v, p| match o.get(v) {
+            Some(q) => {
+                part_meet(p, q);
                 true
             }
             None => false,
         });
     }
     for x in out.values_mut() {
-        x.1 = false;
+        x.exact = false;
     }
     out
 }
@@ -166,11 +192,9 @@ impl State {
                     let val = if a == b { *a } else { Vid::Phi(at as u32, v) };
                     let mut mine = self.parts.get(&v).cloned().unwrap_or_default();
                     let theirs = o.parts.get(&v).cloned().unwrap_or_default();
-                    mine.retain(|val, (p, e)| match theirs.get(val) {
-                        Some((q, f)) => {
-                            let n = p.iter().zip(q).take_while(|(x, y)| x == y).count();
-                            *e = *e && *f && p.len() == q.len() && n == p.len();
-                            p.truncate(n);
+                    mine.retain(|val, p| match theirs.get(val) {
+                        Some(q) => {
+                            part_meet(p, q);
                             true
                         }
                         None => false,
@@ -210,7 +234,7 @@ impl State {
     fn full_parts(&self, v: Var) -> Parts {
         let mut out = self.parts.get(&v).cloned().unwrap_or_default();
         if let Some(val) = self.tvals.get(&v) {
-            out.insert(*val, (Vec::new(), true));
+            out.insert(*val, Part { path: Vec::new(), exact: true, ro: false });
         }
         out
     }
@@ -634,14 +658,15 @@ impl<'a> Loans<'a> {
                 st.tvals.insert(*dst, here);
                 st.set_parts(*dst, p);
             }
-            Ev::Part { dst, src, path, exact } => {
+            Ev::Part { dst, src, path, exact, ro } => {
                 let mut p = Parts::new();
-                for (val, (q, e)) in st.full_parts(*src) {
-                    let mut q = q;
-                    if e {
-                        q.extend(path.iter().copied());
+                for (val, mut q) in st.full_parts(*src) {
+                    if q.exact {
+                        q.path.extend(path.iter().copied());
+                        q.ro = q.ro || (*exact && *ro);
+                        q.exact = *exact;
                     }
-                    p.insert(val, (q, e && *exact));
+                    p.insert(val, q);
                 }
                 st.tvals.insert(*dst, here);
                 st.set_parts(*dst, p);
@@ -1127,7 +1152,7 @@ impl<'a> Loans<'a> {
     /// THD3).
     fn apart_elem_assign(&self, st: &State, new: Var, old: Var, at: &[u32], span: Span, tuple: &str, errs: &mut Vec<Found>) {
         if let Some(val) = st.tvals.get(&old)
-            && st.full_parts(new).get(val).is_some_and(|(p, _)| p.starts_with(at))
+            && st.full_parts(new).get(val).is_some_and(|p| p.path.starts_with(at))
         {
             return;
         }

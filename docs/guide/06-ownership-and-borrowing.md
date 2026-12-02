@@ -1307,10 +1307,17 @@ error: this tuple holds two views of `*n`, and one of them is writable
 
 Keep one view of the place in the tuple and make the other from it where
 it is used (`report` can read `*t.1` before it writes), or put a copy of
-the value in its place. A tuple's elements taken out and put together again
-stay apart (`(t.1, t.0)`, `let (a, b) = t;` then `(b, a)`), and a view
-given to an element later (`t.0 = s`) is checked against what the tuple
-holds in the same way.
+the value in its place. Elements taken out of one tuple value and put
+together again stay apart: `(t.1, t.0)`, `let (a, b) = t;` then `(b, a)`,
+also through an `Option`'s pattern (`if let Some((a, b)) = o`), an `if` or
+a block that gives an element, a name given an element (and later a view
+made from it), or an element of a sub-tuple. What klc can't tell apart is
+an element of what a call returns beside an element of its argument
+(`(swap(t).1, t.1)`: the result may view any of what `t` views; Rust
+refuses it too), and an element of a tuple's earlier value beside one of
+its new value. A view given to an element later (`t.0 = s`) is checked
+against what the tuple holds in the same way, unless it is made from the
+element it replaces (`t.0 = next(t.0)`).
 ## Closures
 
 A closure (chapter 7) is a struct klc makes of what it captures, and the
