@@ -910,17 +910,17 @@ allocates.
 - **Handlers**: an operator or conversion of klc's traits is checked at each
   instance: an `every` handler adding `Fixed`s is fine though some other
   `impl ops.Add` of the program allocates.
-- **Iterators**: a lazy adapter (`map`, `filter`, ...) can't keep a
-  closure that holds a view (above: a consumer, `Option`'s methods and
-  the sorts take any); `map`'s, `filter`'s and the other adapters' types
-  read with one argument more than Rust's (`iter.Map<I, F, B>`, `B` the
-  closure's result). No `try_fold`, `try_for_each` (no `Try` trait),
-  `partition`, `unzip` (no `collect`), `rposition`, `flatten`, `cmp_by`,
-  `eq_by`, `is_sorted_by`. A program's own trait's `map` on its iterator
-  is called where Rust would report the call ambiguous: `Iterator`'s
-  methods that take a function are found after every trait's. No `rev()` but at the top of a `for` over
-  a range (no `DoubleEndedIterator`), no `collect`, `cycle`, `fuse`,
-  `by_ref` (`for x in &it` is it) or `iter()` over borrowed elements; no
+- **Iterators**: a lazy adapter (`map`, `filter`, ...) can't keep a closure
+  that holds a view (above: a consumer, `Option`'s methods and the sorts
+  take any); `map`'s, `filter`'s and the other adapters' types read with one
+  argument more than Rust's (`iter.Map<I, F, B>`, `B` the closure's result).
+  No `try_fold`, `try_for_each` (no `Try` trait), `partition`, `unzip` (no
+  `collect`), `rposition`, `flatten`, `cmp_by`, `eq_by`, `is_sorted_by`. A
+  program's own trait's `map` on its iterator is called where Rust would
+  report the call ambiguous: `Iterator`'s methods that take a function are
+  found after every trait's. No `rev()` but at the top of a `for` over a
+  range (no `DoubleEndedIterator`), no `collect`, `cycle`, `fuse`, `by_ref`
+  (`for x in &it` is it) or `iter()` over borrowed elements; no
   `IntoIterator` (`for x in coll` takes an iterator, a range or a built-in
   sequence). Counts and indexes are `i64`, and `take(n)`, `skip(n)` with
   `n <= 0` take or skip nothing where Rust's `usize` can't be negative. An

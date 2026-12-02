@@ -769,7 +769,15 @@ Graham may reorder):
   tests/ir.sums line changed): Linux 846/846 normal and checked, the
   board's klc 97/97, bare metal 11/12 normal and checked (reaction needs
   the button), board-check 19 PASS; /usr/bin/klc is Ja-f18's. Next: J-b
-  (J5–J7, the library).
+  (J5–J7, the library). **J-b built** (branch `closures-lib`, plan §30.19): `Iterator`'s
+  21 methods that take a function and lib/iter.kl's 9 adapters (found
+  after every trait's method), `Option`'s and `Result`'s 22 combinators,
+  lib/slice.kl's stable in-place sort (`sort`, `sort_by`, `sort_by_key`,
+  the `unstable` names, `str` elements) and `retain`, `fetch_update`;
+  J's Kl code loaded only for a program naming it; the lazy adapters'
+  view-closure limit (JD32's (b) next) with §30.6.6's helps. New
+  decisions JD59–JD66, decided by Claude, for Graham to review.
+  @@JB_STATUS@@
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
@@ -805,7 +813,7 @@ the build, core and tools reviews with verification, the board, the merge
   (`Iterator` needs associated types), operators and conversions as traits
   (`Add`, `Index`, `From`: generic traits, associated types), `Default`,
   `Hash`, ordering of sequences, tuples and `Option`s of non-integers, a
-  `sort<T: Ord>` and a growable `Vec`-like library type, a closing `Drop`
+  `sort<T: Ord>` (**done** in J-b: `xs.sort()`, plan §30.19) and a growable `Vec`-like library type, a closing `Drop`
   for `os.File`, `dyn Trait`, blanket and per-instance `impl`s, generic
   traits, associated types and constants, `where`, `<T as Trait>::f`,
   `unsafe trait`; the handler rules' exact instances (WD16's worst case).
