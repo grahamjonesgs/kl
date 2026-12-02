@@ -284,7 +284,7 @@ pub enum Ev {
     Elems(Vec<Elem>, Span),
     /// `dst` (just given the loans of `srcs`) is a new value made of
     /// theirs: a tuple literal, an `Option` or `Result` of a view
-    /// (milestone TH: its views lie where theirs do, plan §31). For a tuple
+    /// (milestone TH: its facts are theirs, plan §31.3). For a tuple
     /// literal or a variant, `fields` gives each element's path (`[k]`, a
     /// variant's `[VARIANT | v, k]`), its variable (None: it holds no
     /// view) and whether it holds no writable view (§31.3).
@@ -299,18 +299,18 @@ pub enum Ev {
     Part { dst: Var, src: Var, path: Vec<u32>, exact: bool },
     /// A value given to the element at `at` of a tuple holding views (`t.0
     /// = v`, milestone TH): `new` (None: it holds no view), checked against
-    /// `old`, the tuple's value before (all of its loans: its other
-    /// elements', and the replaced one's); `write` when the element or
-    /// another one is a writable view; `others`, the paths of the tuple's
-    /// other elements holding views (siblings of `at` and of its prefixes).
-    /// A view within the replaced element (its part, by the dataflow) is
-    /// apart from the others; one apart by the parts of the others is too;
-    /// else the tuple may hold two views of one place, an error if it is
-    /// used before an assignment to an element makes them apart again
+    /// `old`, the tuple's value before; `write` when the element or another
+    /// one is a writable view; `others`, the paths of the tuple's other
+    /// elements holding views (siblings of `at` and of its prefixes). The
+    /// new view is apart from each other element by the must-apart
+    /// relation (§31.3: made from the replaced element, from another one
+    /// apart from it, ...) or by the loans (the element's own, where
+    /// known); else the tuple may hold two views of one place, an error if
+    /// it is used before an element assignment makes them apart again
     /// (§31.2: a swap, `let x = t.0; t.0 = t.1; t.1 = x;`).
     /// `leaves`: the paths of the tuple's views (its elements that aren't
     /// tuples), by which an element is apart from another when no fact says
-    /// so of the two whole (§31.3).
+    /// so of the two whole.
     ElemAssign { new: Option<Var>, old: Var, tuple: Var, at: Vec<u32>, others: Vec<Vec<u32>>, leaves: Vec<Vec<u32>>, write: bool, span: Span, name: String },
     /// `swap`'s two places (milestone I, the second verification's
     /// BLOCKER 1): refused if they overlap and one is a view a call made

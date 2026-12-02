@@ -1307,22 +1307,28 @@ error: this tuple holds two views of `*n`, and one of them is writable
 
 Keep one view of the place in the tuple and make the other from it where
 it is used (`report` can read `*t.1` before it writes), or put a copy of
-the value in its place. Elements taken out of one tuple value and put
-together again stay apart: `(t.1, t.0)`, `let (a, b) = t;` then `(b, a)`,
-also through an `Option`'s pattern (`if let Some((a, b)) = o`), an `if` or
-a block that gives an element, a name given an element (and later a view
-made from it), past an `if` or round a loop that gives the tuple a new
-value and the name an element of it, or an element of a sub-tuple. What
-klc can't tell apart is an element of what a call returns beside an
+the value in its place. klc follows which views it knows don't conflict
+(two elements of one tuple, and what is made from them), so elements
+taken out of one tuple and put together again stay apart: `(t.1, t.0)`,
+`let (a, b) = t;` then `(b, a)`, through an `Option`'s pattern (`if let
+Some((a, b)) = o`), an `if` or a block that gives an element, a name given
+an element and swapped with another on some paths only (`if c { let z =
+x; x = y; y = z; }`), past an `if` or round a loop that gives the tuple a
+new value and the name an element of it, or an element of a sub-tuple.
+What klc can't tell apart: an element of what a call returns beside an
 element of its argument (`(swap(t).1, t.1)`: the result may view any of
-what `t` views; Rust refuses it too), and an element of a tuple's earlier
+what `t` views; Rust refuses it too); an element of a tuple's earlier
 value beside one of its new value (`let x = t.0; t = (t.1, t.0);` then
-`(x, t.0)`: take the names again after the new value).
+`(x, t.0)`: take the names again after the new value); and names picked
+by two separate `if`s on one condition (`let x = if c { t.1 } else { t.0
+}; let y = if c { t.0 } else { t.1 };`: klc doesn't follow that both
+take the same branch; pick both in one `if`).
 
 A view given to an element later (`t.0 = s`) is checked against what the
 tuple holds in the same way, unless it is made from the element it
 replaces (`t.0 = next(t.0)`). A tuple may hold two views of one place
-for a moment, between two element assignments, as in a swap:
+for a moment, between element assignments, as in a swap (of two elements
+or of any of a larger or nested tuple's, or a rotation):
 
 ```kl
 fn bump_both(t: (*i64, *i64)) {
@@ -1347,7 +1353,8 @@ fn main() {
 
 Using the tuple, or the element that wasn't given the view, while it
 holds both is the error ("this gives the tuple `t` two views ..., and the
-tuple is used here").
+tuple is used here"); using the element just given the view, or one apart
+from both, is not.
 ## Closures
 
 A closure (chapter 7) is a struct klc makes of what it captures, and the

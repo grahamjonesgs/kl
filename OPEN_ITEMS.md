@@ -813,7 +813,22 @@ items) by the same route, merging each after the board tests.
   Still refused (as rustc refuses them): an element of a call's tuple
   result beside one of its argument, an element of a tuple's earlier value
   beside one of its new value, the element not given the view used
-  between a swap's assignments. Next: the board.
+  between a swap's assignments. **The second verification's fixes**
+  TH-f9–TH-f10 (plan §31.3: 1 BLOCKER, 2 MAJOR, 2 MINOR, 1 NIT): TH-f6's
+  names never settled in short loops with a branch, and the budget's
+  fallback refused whole functions; the precision part is now a
+  must-apart relation (pairs of view holders known not to conflict,
+  joined by intersection, monotone: no names, no budget). Swaps of any
+  elements, rotations, nested tuples, names swapped on one path accepted.
+  Against main: the repository and the guide 0 newly refused, 0 IR or
+  diagnostics differences; a corpus of 1356 programs: 171 newly refused,
+  each refused by rustc, 0 newly refused that rustc accepts; 334 random and
+  stress programs: main's verdicts; compile time about 1.5× main on the
+  biggest. **For Graham**: one form main and rustc accept stays refused,
+  names picked by two separate `if`s on one condition (`let x = if c {
+  t.1 } else { t.0 }; let y = if c { t.0 } else { t.1 };`): accepting it
+  needs path-sensitive analysis; one `if` picking both is accepted. Next:
+  the board.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge

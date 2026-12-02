@@ -21402,7 +21402,8 @@ for each combination of values its parts are under on the paths, a part
 of the combination's name at the paths' common start. A combination
 naming a value made in the block is left out: what lies in an earlier
 run's value is no matter now, and leaving it out keeps the names from
-following each other round a loop, so they settle (a combination no
+following each other round a loop, so they settle (they didn't, in
+short loops with a branch: §31.3 replaces all this; a combination no
 variable holds is named by the least variable with a part under it and
 its count, never by the others' names). On path k a joined name stands
 for the value `Lk`, and a part under it lies, on that path, where it lay
@@ -21465,7 +21466,8 @@ run again with loans alone, which settle), and element assignments report
 at once. A suite job (tuplehole: the tuple rule's budget) pins the
 fallback's verdicts with the budget 0: tuples of apart places accepted, a
 re-tupling round a loop and a swap refused, an alias refused. Nothing in
-the repository, the guide or the corpora reaches the budget.
+the repository, the guide or the corpora reaches the budget (the second
+verification's programs did: §31.3 removes it).
 
 **Checks after TH-f6** (its klc against main b03e437's, as before). The
 repository and the guide (1139 programs, 6909 builds): 0 newly refused, 0
@@ -21495,3 +21497,119 @@ status). `cargo test` release and debug in full: 167 unit tests and the
 suite's 7253 passed, 0 failed, each; editors/vscode-test 79 + 13 + 53. New
 test programs not recorded in tests/ir.sums (for the supervisor after the
 merge); no recorded hash changed.
+
+### 31.3 The second verification's answers: the must-apart relation (TH-f9 ...)
+
+The narrow verification of TH-f6 (3813852; ~/.cache/kl-th-review/
+verify2.md: 1 BLOCKER, 2 MAJOR, 2 MINOR, 1 NIT; probes in
+~/.cache/kl-th-review/verify2/) found no hole, but **BLOCKER 1**: the
+names `join_tup` gave joined values never settled in short ordinary loops
+with an inner branch (two slice cursors advanced in a loop, w2s; x1t), so
+the budget ran out and the whole function lost its parts: 11 of 12 random
+programs, the big and stress programs, refused (up to 1896 errors), and
+compile time linear in the budget; **MAJOR 1**: element-wise swaps only of
+two elements (not in triples, rotations, nested tuples, nor with another
+element read mid-swap, q01–q05); **MAJOR 2**: names taken from one tuple
+and swapped on one path lost apartness at the join (jb02, jb04, jb05);
+**MINOR 1**: the docs claimed more; **MINOR 2**: a read-only element
+given the view it already holds refused (k01, since TH-f1); **NIT 1**:
+past a join, the messages named one place again. Three rounds of naming
+values hadn't converged; by the coordinator's ruling the precision part
+is redesigned, TH1's construction check and everything sound kept.
+
+**The relation** (TH-f9; replaces §31's values and parts, §31.1's
+dataflow of them and §31.2's names and budget). loans.rs keeps, per
+program point, a set of pairs of *view holders* known not to conflict: a
+holder is a variable's value or an element of it by path (`t`, `t.0`,
+`t.0.1`, a variant's value `[VARIANT | v, k]`); two holders don't
+conflict when neither holds a writable view overlapping a view the other
+holds (two read-only views of one place don't conflict, as the rule has
+it). Facts are made where TH's rule guarantees them:
+- a tuple literal's elements (checked where it is made, `Ev::Elems`), and
+  the literal and each element holding no writable view (by the tuple's
+  type: its writable views are its other elements);
+- a tuple parameter's, a captured tuple's in a closure's body, and a
+  call's tuple result's own facts (`Ev::Valid`: the callee made it), by
+  the type's holders;
+- an element assignment's: the new view and each other element, when the
+  facts or the loans (the element's own where known, `State::eloans`:
+  k01) show them apart.
+
+Facts move with the values: a copy has all its source's (and each fact
+gives every combination of the copy's and the source's holders); an
+element taken out (`Ev::Part`) has those of the element and of what holds
+it (never those of other elements: a call's result's element is an
+element of the result, which lies anywhere in what the argument views,
+so BLOCKER 1 of the first review stays closed); a view made through a
+view has those of all of it; a tuple or variant made of values
+(`Ev::Made`) has theirs at its elements' paths, and with what none of its
+elements conflict. A holder lies within what holds it, so a fact about
+what holds two holders is one about them (`has_fact` looks up the
+prefixes). A redefinition kills a variable's facts; an element assignment
+kills those of its element and of what holds it, then gives the element
+the new view's and recomputes what holds it against its siblings. A join
+keeps the facts on every path, where a variable holding no view on a
+path (a static `None`) can't conflict there. The transfer functions are
+monotone (facts only come from facts and from loans that don't overlap,
+and loans only grow) over the finite pairs of a function's holders, so
+the fixpoint settles with the plain accumulating join: no names, no
+counters, no budget, no fallback (`KLC_TH_BUDGET` and its suite job are
+gone).
+
+The checks use it: a tuple literal's two elements are apart if a fact
+says so, else by the loans as before; an element assignment's new view is
+apart from each other element (or, for an element that is itself a tuple,
+from each of its views, `leaves`) by the facts or the loans; the swap's
+taint (§31.2) is cleared when the facts show the element given the view
+apart from every other element again, and fires at a use of the tuple, or
+of an element the facts don't show apart from the element given the view
+(q04: reading `t.2` mid-swap of `t.0` and `t.1` is no use of the alias).
+
+What the relation doesn't follow (refused, main accepts): names picked by
+two separate `if`s on one condition (jb01, `let x = if c { t.1 } else {
+t.0 }; let y = if c { t.0 } else { t.1 };`): on the path through both
+`then`s they are apart, on the paths `then`/`else` (which can't happen,
+`c` being one value) they aren't, and the analysis doesn't correlate the
+two branches. rustc's twin as written uses one `if`, which klc accepts
+(jb02). Accepting jb01 needs path-sensitive analysis: recorded, for
+Graham (not done: the hard rule asks to report what can't be accepted
+soundly).
+
+**MINOR 1** (TH-f10): chapter 6 and 21, §31.2's claims ("so they settle",
+"nothing reaches the budget", "element-wise swaps are accepted") and
+OPEN_ITEMS restated to what holds after TH-f9; the help's swap advice
+holds for any number of elements now. **MINOR 2** (TH-f9): an element's
+own loans (`State::eloans`: a literal's, an element assignment's) stand
+for it in an element assignment's loan check, so `t.0 = n` with `t.0`
+already `n` (a `*const` element) is checked against the other elements
+only (k01–k04 accepted, as main accepts them; rustc refuses k02–k04's
+twins as moves, E0505, and accepts k01's). **NIT 1** (TH-f9): a variable
+that may hold a view copied out of a tuple's element on any path
+(`State::inh`, joined by union) gets the "may view one place" message.
+
+**Checks after TH-f9** (its klc against main b03e437's). The repository
+and the guide (1139 programs, 6909 builds): 0 newly refused, 0 IR or
+diagnostics differences, 635 runs with the same output. A corpus of 1356
+programs (gen.py; added: names from one tuple swapped on one path,
+`jb_names`), each with its Rust twin: 171 newly refused, every one refused
+by rustc (E0499, E0502, E0505); 0 newly accepted; 0 newly refused that
+rustc accepts; the 981 TH accepts all run clean under `--checked`; the 976
+rustc accepts too print what their twins print; the 5 others give an
+element the view it already holds (`t.0 = q` with `t.0` `q`), which main
+accepts and rustc refuses (E0499: one region per element). The three
+reviews' probes (the review's 67, the first verification's 98, the second
+verification's 111, my 54): 0 accepted that alias; every one TH-f6
+accepted still accepted; 20 more accepted (w2s, x1t, q01–q05, n02, n03,
+n10, jb02, jb04, jb05, j09, k01–k04, r02, g3); refused that main and rustc
+accept: jb01 only (above). Random programs: verify2's generator (80 of
+1.1–17 KB) and the first verification's 174 (big201–203, the stress
+programs n5–n400, s1–s3, the h-series): verdicts identical to main's for
+all 254 + 80.
+
+**Compile time** (`--emit-ll`, against main): the repository's largest
+programs as main; random 1–17 KB functions 1.2–2.5× main (12–520 ms);
+big201 10.3 s → 15.5 s, big202 3.5 s → 5.6 s, big203 21.7 s → 33.3 s
+(about 1.5×; TH-f6 took 39–105 s and refused them); the stress programs
+n100–n400 within 1.2× main (0.04–0.30 s); the 254 programs in all 50.4 s
+→ 82.5 s.
+
