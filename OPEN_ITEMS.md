@@ -770,6 +770,11 @@ Graham may reorder):
   board's klc 97/97, bare metal 11/12 normal and checked (reaction needs
   the button), board-check 19 PASS; /usr/bin/klc is Ja-f18's. Next: J-b
   (J5–J7, the library).
+- **Fix OP** (§2, "Operators and indexing skip the view checks"; plan
+  §34; branch `opcheck`; a small soundness fix on main like CC): an
+  operator, `+=`, `[]` and `?`'s `From` are checked as the method calls
+  they stand for, so a tuple or `Option` holding a view is refused as
+  their type argument, as `t.add(..)` refuses it.
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
@@ -883,6 +888,20 @@ the build, core and tools reviews with verification, the board, the merge
   accepts (`(p, p)` with `p` writable, `(s, n)` above), so the governing
   rule needs Graham: **for Graham: a small milestone like LH.** Not fixed
   in J (decided by the coordinator: the governing rule stands).
+- **Operators and indexing skip the view checks** (a soundness hole on
+  main, found by V-a's third verification, ~/.cache/kl-va-review/
+  verify3.md, MAJOR 2): `t + L { .. }` on `t = (|| k, 1)` through `impl<A:
+  Fn() -> i64, B> Add<L> for (A, B)` compiled though `t.add(L { .. })` is
+  refused (U: no view is a type argument): an `impl` boxing `self` kept the
+  view closure past its block (main printed 999 from freed memory;
+  `--checked`: use after free), one making a zeroed `A` called a null
+  closure; the same for `+=`, `t[i]`, `t[i] = v`, `&t[i]`, `Option`s,
+  plain views, and `?` converting an error into a view-holding tuple.
+  **Fixed** (fix OP, branch `opcheck`, plan §34): every implicit trait
+  call's type arguments go through the explicit calls' check
+  (`targs_ok`), with a note naming the call. Decided by Claude, for Graham
+  to review: OP-D1–OP-D3 (OP-D1: refused exactly where the method call is,
+  also where the body would be sound and rustc accepts the twin, p5/p8).
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.

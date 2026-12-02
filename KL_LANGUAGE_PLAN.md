@@ -21117,3 +21117,46 @@ refuses `impl Add<L> for (A, B)`; x86, plain and `--checked`):
   reach operators without a second edit. The error is U's, word for word,
   with one note naming the call; returned as an error expression (not
   `None`), so `op_error`'s "mismatched types for `+`" isn't added.
+
+**Checks.** The governing rule against main b03e437's klc
+(~/.cache/kl-op-tmp/cmp/cmp.py, CC's: each target its `// targets:` line
+names × plain, `-g`, `--checked`; IR byte for byte, diagnostics text for
+text, the x86 run's output): the repository's and the guide's 1181
+programs, and the three new tests (1184 programs, 7206 builds): **0 newly
+refused, 0 IR differences, 0 diagnostics differences** among main's
+programs; 678 ran with both, the same output. The only differences are
+the new tests/fail/op_views.kl's 3 builds (main compiles it). So no
+program of the repository or the guide used an operator, `[]` or `?` on
+a value holding a view. tests/ir.sums: no recorded hash changed (the new
+run test isn't recorded: for the supervisor after the merge, as before).
+
+The generated corpus (~/.cache/kl-op-tmp/bin/gen.py, runcorpus.py: 45
+forms; a tuple `(P, 1)` or an `Option` `Some(P)` holding a view closure
+`|| k2[0]`, a view `&k2[0]`, a slice `k2[..]`, an owning closure `move ||
+n` or a number; through `+`, `+=`, `t[i]`, `t[i] = v`; the `impl`'s body
+only reading, boxing `self` and reading it after the block, or making a
+zeroed `A`; each with its explicit twin `t.add(..)`, `t.add_assign(..)`,
+`*t.index(..)`, `*t.index_mut(..) = v`, and a Rust twin through a wrapper
+struct but for the zeroed ones): x86, plain and `--checked --leak-check`.
+
+| | main | OP |
+|---|---|---|
+| implicit form accepted, its explicit form refused | 26 | 0 |
+| implicit verdict differs from main's explicit verdict | 26 | 0 |
+| explicit forms: any difference from main | | 0 |
+| implicit form refused | 0 | 26 (6 rustc refuses: the boxed ones, E0597; 5 no Rust twin: zeroed `A`; 15 rustc accepts: OP-D1) |
+| built, plain output differs from rustc's | 16 (6 boxed: freed memory or dead slots; 10 zeroed `A` without a twin) | 0 |
+| built, `--checked --leak-check` panics or leaks | 11 (use after free, null closure) | 0 |
+| owning closures and numbers (19): the same as main's | | 19 |
+
+**Tests.** tests/fail/op_views.kl (`+`, `+=`, `t[i]`, `t[i] = v` on a
+tuple holding a view closure, `Some(&k) + M`, `?` into `(*const i64,
+i64)`: U's error with the note naming the call), tests/fail/
+op_views_template.kl (p9: an operator in a template, J's verdict, as on
+main), tests/run/op_values.kl (owning closures, numbers and Strings
+through `+`, `+=`, `[]`, `[] =`, a box kept past its block, `?` to a
+struct; rustc's output for ~/.cache/kl-op-tmp/probes/t_op_values.rs;
+`--leak-check`). The guide: chapter 12's "Operators consume their
+operands" and the reference's operator bullet and Known limitations say
+an operator is checked as its method call. No tooling changed (no
+syntax, no type in DWARF).

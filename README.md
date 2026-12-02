@@ -2960,6 +2960,11 @@ closures (`map`, `filter`, `fold`, sorting, `Option.map`) are J-b's.
   (with Rust twins), tests/fail/closures_*.kl, tests/debug/closures,
   tests/lsp/closures, check/closures_tests.rs; a generated corpus of 532
   programs against rustc (plan §30.17).
+- **Fix OP** (plan §34): an operator, `+=`, `[]` and `?`'s `From` are
+  checked as the method calls they stand for: a tuple or `Option` holding a
+  view is refused as their type argument, as `t.add(..)` refuses it
+  (tests/fail/op_views*.kl, tests/run/op_values.kl; a generated corpus of
+  45 forms, each with its method-call twin and a Rust twin).
 
 ### Not yet
 
