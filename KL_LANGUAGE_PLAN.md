@@ -21662,7 +21662,11 @@ their own loans, or, for a tuple known element by element, by each
 element in turn. Sound as long as `eloans` over-approximates: it is set
 only where a value's elements are known, from their own loans, unions at
 joins, dropped where a path doesn't know it, and killed with the
-variable. Test: run/tuplehole_verify3_ok.kl (e02, e07, f03, f06).
+variable; **and** (§31.5, the fourth verification's BLOCKER 1, missed
+here) as long as its entries come in complete families, a tuple split
+into all of its elements' entries or none, which TH-f12's element
+assignments broke. Test: run/tuplehole_verify3_ok.kl (e02, e07, f03,
+f06).
 
 **MINOR 1** (TH-f13): §31.3's and OPEN_ITEMS' "0 newly refused that rustc
 accepts" kept to the corpus it was measured on; the caps in §31.3's
@@ -21687,7 +21691,8 @@ verification's random generator with its run-time alias oracle, rerun
 (5504 programs, its seeds and arguments and its second generator; Python
 orders a set by hash, so they aren't its exact programs; its 1003 kept
 ones too): TH accepts 871, none printing ALIAS or leaking under
-`--checked`; of the 1218 main accepts and TH refuses, 1127 print ALIAS
+`--checked` (of that generator's shapes: the fourth verification's, with
+opaque tuples, found one, §31.5); of the 1218 main accepts and TH refuses, 1127 print ALIAS
 in main's build; of the other 91, rustc refuses the twins of 90. The one
 left, g2262 (rustc accepts both twins): two names given views in a loop
 (`while .. { y = &p.c; x = &p.d; }`, then `(x, y)` after it), which
@@ -21715,3 +21720,142 @@ debug in full on TH-f12: 167 unit tests and the suite's 7297 passed, 0
 failed, each; editors/vscode-test 79 + 13 + 53. New test programs not
 recorded in tests/ir.sums (for the supervisor after the merge); no
 recorded hash changed.
+
+### 31.5 The fourth verification's answers (TH-f15 ...)
+
+The verification of TH-f12 (06c69e9; ~/.cache/kl-th-review/verify4.md: 1
+BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT; repros in ~/.cache/kl-th-review/verify4/
+x/, random programs with a run-time alias oracle in rg/, random cap shapes
+in c/, compile-time probes in perf/) found the caps fixed (150 random cap
+shapes up to 1210 views and depth 13: every aliasing one refused, every
+apart one accepted and clean) and every other route to the elements' own
+loans sound, but for one.
+
+**BLOCKER 1** (TH-f15): `holders_apart` splits a tuple into the
+`eloans` entries one step below it, which is sound only if they are all
+of its elements, and an element assignment recorded the element's own
+loans under a tuple whose other elements' loans were never recorded (a
+parameter's, a call's result, a sub-tuple given whole by `t.0 = u`, a
+copy of a parameter): `var t = (a, &k2); t.0.1 = &k3;` left `t.0` with
+the one child `t.0.1`, so `(t.0, a.0)` passed, and `Made` and `Part`
+copied the half-recorded family on (i01–i08; i03 a use after free; the
+verification's random generator found g412 unprompted). The invariant is
+now explicit (`State::eloans`'s doc): each entry over-approximates its
+holder's loans, **and** the entries come in complete families, an
+element's entry only with its tuple's and a tuple's elements all or none.
+Each place that makes entries keeps it:
+- a literal (`Made`) records every element, an empty entry for one
+  holding no view, and copies an element's own family only under its own
+  entry;
+- a copy and an exact part copy a variable's entries whole, re-rooted;
+- an element assignment, where the old value's elements there weren't
+  known, splits what holds the element: each other element takes all the
+  loans its tuple held (an over-approximation), the element the new
+  view's own; where they were known, as before;
+- a join keeps the entries both sides have (families of one type, so all
+  or none), the liveness pruning and `kill_holders` drop a variable's
+  entries together.
+And `children` checks a family against the holder's type (`Elem` and
+`ElemAssign` carry it): an incomplete family is taken as not split,
+refusing more. Debug builds assert both (an element's entry without its
+tuple's after every event; an incomplete family in `children`); the
+repository's tests, every probe set and the corpus (2272 programs) in a
+debug build: no assertion fails. Test: fail/tuplehole_families.kl (i01,
+i02, i03 as `strs`, i04–i08, g412). f07 (verify3), refused by a first cut
+that recorded no entries in such a case, is accepted again by the split.
+
+**MAJOR 1** (TH-f15): a function reading each element of an n-view tuple
+parameter cost about m·n² facts and the memory with them (64 views 20 s
+and 3.2 GB, 96 views 53 s and 7.2 GB; main 0.01 s): `valid` gave the
+parameter n²/2 facts (capped at 64 holders), each `*t.i` copied `t` to a
+temporary and that to another, each copy deriving all of `t`'s facts
+before the part replaced them, and the temporaries' facts stayed until
+the block ended. Now:
+- the variables that no later event reads (by TH's reads too, `th_vars`:
+  a part's source, a literal's elements, an element assignment's tuples)
+  lose their facts after each event (`Loans::th_dead`), as they would at
+  the block's end, so the states at block ends are as before;
+- an element taken out of a variable's tuple (`Copy` to a temporary,
+  `Copy` to another, `Part`, the first temporary then dead) takes its
+  facts from the variable itself, and neither copy derives any
+  (`Loans::th_direct`);
+- `derive` goes by the source's holders that have images (two for an
+  element taken out), not by all its facts, and leaves out a dying
+  source's own facts with the new holders.
+The facts at each block's end are unchanged; only dead temporaries' are
+gone sooner. Measured (`--emit-ll`, `/usr/bin/time`, the machine
+otherwise idle; TH-f12 → TH-f16, main): flat32 1.02 s / 223 MB → 0.01 s /
+10 MB (main 0.00 s / 10 MB); flat48 5.74 s / 1064 MB → 0.01 s / 11 MB;
+flat64 (20 s / 3.2 GB in the verification) → 0.01 s / 11 MB; flat96 →
+0.02 s / 13 MB; the balanced tree b5_2 4.57 s / 724 MB → 0.01 s / 11 MB;
+256 views read and built (g256) 0.11 s / 28 MB (main 0.01 s / 14 MB),
+512 views 0.52 s / 82 MB (main 0.05 s / 25 MB): what is left is the
+literal's own n²/2 facts, needed to know its elements apart; the
+verification's random cap shapes (up to 1210 views, depth 13; over 120 s
+and 10 GB before) 0.2 s / 35 MB. Test: the suite's "tuplehole: wide
+tuples of views compile quickly" (128 and 256 views flat, a 4⁴ and a 3⁵
+tree, each element read before and in a loop, and the literal; 10 s
+each, about 0.1 s in a release build).
+
+**Found in the rerun** (TH-f16): rerunning the verification's random
+generator, one program main refuses was accepted (g2587, since TH1):
+an element assignment's error (priority 4) hid main's "cannot lend a
+writable view" error at the same place by priority, and main's hid it in
+turn as two views conflicting with each other (`mutual`), so neither was
+told. Now main's errors are filtered among themselves exactly as on main,
+and TH's (`Ev::Elems`' and the element assignments') are added after,
+the most telling first, each hidden only by an error that is told; TH's
+errors never hide main's. rustc refuses the twin (E0499). Test:
+fail/tuplehole_hiding.kl. (Main's error is found either way; TH's only
+where TH's facts are iterated to their fixed point, so the program was
+accepted by every TH build since TH1.)
+
+**MINOR 1** (TH-f17): §31.4's soundness argument now names the complete
+families; its and OPEN_ITEMS' random-program claims are kept to their
+generators' shapes; the compile figures above cover MAJOR 1's shape.
+**NIT 1** (TH-f15): `leaf_paths`' comment: past 64 views each later
+element is a leaf covering its subtree; the list isn't capped, only the
+descent.
+
+**Graham's answers** (2026-12-02): g2262 (two names given views in a loop
+that alias for a moment inside it, then put in a tuple after it) is
+accepted as a documented exception beside jb01 (chapter 21's Known
+limitations now lists it); TH's compile time on huge generated functions
+(about 2× main's) is accepted, to be optimised later (OPEN_ITEMS §2,
+"TH's compile time").
+
+**Checks after TH-f16** (against main b03e437's klc).
+- The repository and the guide (1139 programs, 6909 builds): 0 newly
+  refused, 0 IR or diagnostics differences, the 635 runs with the same
+  output (the 8 guide programs for C fail to link with both, as before).
+- The corpus (1356 programs with Rust twins): as before, 171 newly
+  refused, each refused by rustc, 0 newly refused that rustc accepts, 0
+  newly accepted, the 981 accepted clean under `--checked` (976 with the
+  twin's output).
+- Every probe set (mine, the review's, the four verifications', their
+  random and cap programs; 6195 programs) against TH-f12: newly refused
+  only the fourth verification's repros (i01–i08, g412) and four random
+  programs of its generator that TH-f9 refused too (g59-6, g296-6,
+  g499-6, g538-6; TH-f12 accepted them through BLOCKER 1's hole; they
+  don't alias at run time, each beside an element of a call's result
+  taken as viewing all its argument views, as rustc takes it); newly
+  accepted four of its random programs (g18-6, g281-6, g282-6, g767-10),
+  each clean under `--checked`.
+- The fourth verification's random generator with its run-time alias
+  oracle (3001 programs: its seeds 1–1000 at 6 and 10 operations, 2000–
+  3000 at 8): TH accepts 376, none printing ALIAS or leaking or panicking
+  under `--checked`; main accepts 1876, of which TH refuses 1500: 763
+  print ALIAS in main's build, and of the other 737 TH-f9 refuses all and
+  TH-f12 all but 5 (the hole's). Its generator has no Rust twins.
+- The third verification's generator (5504 programs, as in §31.4): TH
+  accepts 872 (g5187 more than TH-f12, clean; rustc refuses its twins),
+  none printing ALIAS; of the 1217 main accepts and TH refuses, 1127 print
+  ALIAS in main's build and rustc refuses the twins of 89 of the other 90;
+  g2262 is the one left (Graham's exception).
+- Compile time and memory (`--emit-ll`, main → TH-f16; TH-f12 in
+  brackets): big201 10.9 s / 230 MB → 18.1 s / 261 MB (21.0 s), big202
+  3.8 s → 6.2 s (6.5 s), big203 22.7 s / 427 MB → 45.8 s / 477 MB (48.5
+  s), stress n400 0.27 s → 0.40 s, the 40-operation h-series under 0.4
+  s, the 120-operation h531–h540 0.9–2.8× main's (h539 4.1 s → 11.4 s,
+  h533 2.8 s → 6.3 s); memory at most 1.3× main's on all of these (80
+  programs).

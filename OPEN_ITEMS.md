@@ -825,10 +825,11 @@ items) by the same route, merging each after the board tests.
   each refused by rustc, 0 newly refused that rustc accepts (of the shapes
   it generates); 334 random and
   stress programs: main's verdicts; compile time about 1.5× main on the
-  biggest. **For Graham**: one form main and rustc accept stays refused,
-  names picked by two separate `if`s on one condition (`let x = if c {
-  t.1 } else { t.0 }; let y = if c { t.0 } else { t.1 };`): accepting it
-  needs path-sensitive analysis; one `if` picking both is accepted.
+  biggest. One form main and rustc accept stays refused, names picked by
+  two separate `if`s on one condition (`let x = if c { t.1 } else { t.0 };
+  let y = if c { t.0 } else { t.1 };`, jb01): accepting it needs
+  path-sensitive analysis; one `if` picking both is accepted (**accepted
+  by Graham** as a documented exception).
   **The third verification's fixes** TH-f12–TH-f13 (plan §31.4: 1
   BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT): a tuple deeper than 8 or wider than
   64 views was checked by the views listed above its cut only, a use after
@@ -836,11 +837,31 @@ items) by the same route, merging each after the board tests.
   from another view beside an element of the tuple it took from is now
   accepted (each element's own loans). Rerun: the repository and the
   guide 0 newly refused, 0 differences; the corpus as before; 5504 random
-  programs with a run-time alias oracle: none TH accepts aliases. **For
-  Graham** too: one random program main and rustc accept stays refused,
-  two names given views in a loop that alias for a moment inside it, then
-  put in a tuple after it (main refuses the same pair given to a call);
-  plan §31.4. Next: the board.
+  programs with a run-time alias oracle (that generator's shapes): none TH
+  accepts aliases. One random program main and rustc accept stays
+  refused, two names given views in a loop that alias for a moment inside
+  it, then put in a tuple after it (main refuses the same pair given to a
+  call; g2262, plan §31.4): **accepted by Graham** (2026-12-02) as a
+  documented exception beside jb01. TH's compile time on huge generated
+  functions (about 2.3× main's on big203) **accepted by Graham** too, to
+  be optimised later (§2, "TH's compile time"). **The fourth
+  verification's fixes** TH-f15–TH-f17 (plan §31.5: 1 BLOCKER, 1 MAJOR, 1
+  MINOR, 1 NIT): an element assignment recorded one element's own loans
+  under a tuple whose others' were never recorded, and the check split
+  the tuple by that one element, a use after free; the elements' loans
+  now come in complete families (an element assignment splits what holds
+  the element, the others taking all their tuple held), checked against
+  the type, asserted in debug builds. A function reading each element of
+  a wide tuple parameter took m·n² facts (64 views 20 s and 3.2 GB): dead
+  temporaries' facts now go after each event and an element taken out is
+  derived from the tuple itself (64 views 0.01 s, 256 views 0.1 s). Found
+  in the rerun: an error of TH's and one of main's at one place hid each
+  other, so a program main refuses was accepted (since TH1); TH's errors
+  never hide main's now (TH-f16). Rerun: the repository and the guide 0
+  newly refused, 0 differences; the corpus as before; the third
+  verification's 5504 random programs and the fourth's 3001 with their
+  run-time alias oracles (their generators' shapes): none TH accepts
+  aliases. Next: the board.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
@@ -968,6 +989,15 @@ the build, core and tools reviews with verification, the board, the merge
   programs newly refused that don't alias; **fixed** in TH-f1–TH-f4: the
   parts are a dataflow in loans.rs (a tuple's value and where each
   variable's views lie in it), per-loan writability, read-only parts.
+- **TH's compile time** (plan §31.4, §31.5): TH's must-apart facts and
+  elements' loans cost about 2× main's borrow-check time on huge
+  generated functions (big203: 22.7 s → 45.8 s; a 120-operation random
+  function up to 2.8×), and a tuple literal of n views n²/2 facts (512
+  views 0.5 s); the repository's programs compile as on main. **Accepted
+  by Graham** (2026-12-02), to be optimised later: facts stored per value
+  rather than per holder pair, the validity facts implicit (a tuple
+  value's own elements are apart by its type), the fixpoint's states
+  shared between blocks.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.
