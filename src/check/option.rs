@@ -638,7 +638,7 @@ impl FnChecker<'_> {
                         let re = self.g.enums[rid].variants[1].fields[0].clone();
                         let targs = vec![re.clone(), et];
                         // (As `F.from(e)` checks them: fix OP, plan §34.)
-                        if !self.implicit_call_ok(fid, &targs, "`?`", span) {
+                        if !self.implicit_call_ok(fid, &targs, "?", span) {
                             return err_expr(span);
                         }
                         self.call_edges(fid, &targs, span);
