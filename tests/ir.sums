@@ -848,6 +848,9 @@ e2b21f03e9070ead klausscpu-none tests/run/oob_panic.kl
 8ff9c2f1e116fa6f x86_64-linux tests/run/oom_panic.kl
 94771b26527534b1 klausscpu-linux tests/run/oom_panic.kl
 42d6ccd34270dcdf klausscpu-none tests/run/oom_panic.kl
+03643d5be063f224 x86_64-linux tests/run/op_values.kl
+e6669d84210e7422 klausscpu-linux tests/run/op_values.kl
+2998ca282930fa6e klausscpu-none tests/run/op_values.kl
 3f29b721d9c09647 x86_64-linux tests/run/option.kl
 82833ccba354b3f9 klausscpu-linux tests/run/option.kl
 7db3f7b5c28bf367 klausscpu-none tests/run/option.kl
