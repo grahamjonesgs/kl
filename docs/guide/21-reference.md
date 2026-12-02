@@ -1437,8 +1437,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   `Index` (`g[a..b]`) isn't there; `3.into()` is an `i64`. **Iteration**
   (chapter 12): a lazy adapter (`map`, `filter`, ...) can't keep a closure
   that holds a view (a consumer, a `let` copy or `move` instead; until
-  views in structs), and its type reads with the closure's result as an
-  extra argument (`iter.Map<I, F, B>`); a program's own trait's `map` on
+  views in structs), and `map`'s, `filter_map`'s, `map_while`'s and
+  `scan`'s types read with the closure's result as an extra argument
+  (`iter.Map<I, F, B>`); a program's own trait's `map` on
   its iterator is called where Rust reports the call ambiguous (J's
   methods come last); no `try_fold`, `try_for_each`, `partition`,
   `unzip`, `rposition`, `flatten`; no `rev()` but at a range `for`'s top, no `collect`,

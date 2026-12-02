@@ -782,8 +782,9 @@ Graham may reorder):
   (677 run), diagnostics different only for 4 of main's tests/fail
   programs, in invariant 1's kinds; tests/ir.sums only added to (25
   lines). The corpus (1162 programs against rustc): no output difference,
-  every other difference of a listed kind. J's library costs about 7 ms of
-  front end on the PC when a program names it (0.9% of hello's build),
+  every other difference of a listed kind. J's library costs 4–5 ms of
+  front end on the PC when a program names it (1.2–1.5% of hello's build,
+  the tools review's quiet figures),
   nothing otherwise; board-native reports the board's. The checks' counts
   in plan §30.19.
 - **V: views in structs**, checked without lifetime annotations:

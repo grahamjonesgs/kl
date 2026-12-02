@@ -21138,12 +21138,14 @@ closure that calls it, J-a's rule; 26 a view closure given to `map`, V's
 accepted by J only (rustc E0382: a view closure used after it was given
 by value, JD47's kind, one of them through `Option.map`); no output
 difference. Of the 76 programs giving a closure to J-b's `map`, 33 are
-refused for a view closure. **Cost** (§30.7, measured on the PC, release
-klc, noisy: other builds ran): `klc build --emit-ll` best of 60, hello
-11.6 ms (main's klc 11.2), hello_j (hello with a local named `map`, so the
-regions and lib/slice.kl load) 18.4 ms against 11.4 ms with
-`KLC_NO_J_LIBS=1`: J's library costs about 7 ms of front end when loaded,
-0.9% of hello's whole 809 ms build here (the board's figure is
+refused for a view closure. **Cost** (§30.7, release klc on the PC;
+the tools review's quieter figures, best of 40 and 10, which replace the
+build's, taken under load: hello_j 18.4 against 11.4 ms, of a whole build
+of 809 ms): `klc build --emit-ll` of hello_j (hello with a local named
+`map`, so the regions and lib/slice.kl load) 12.3–13.1 ms against
+7.9–8.5 ms with `KLC_NO_J_LIBS=1`, so J's library costs 4–5 ms of front end
+when loaded, 1.2–1.5% of hello's whole `klc build` (355–358 ms), and
+nothing for a program that names none of its names (the board's figure is
 board-native's new `note` line, for the supervisor's run). closures_many's
 30 chains against the same loops by hand (one program of each): IR
 662,431 against 48,612 bytes (each closure type instantiates its own

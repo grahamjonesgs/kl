@@ -1746,6 +1746,10 @@ fn closures_lib(s: &mut Session) -> Result<(), String> {
     has("signature help of `Option.map`", &sig(s, 5110, "|x| x * 2", 4)?, &["map(f: FnOnce(T) -> U) -> Option<U> [f: FnOnce(T) -> U]"])?;
     has("signature help of `sort_by` in its closure's body", &sig(s, 5111, "b.cmp(a)", 2)?, &["sort_by(f: FnMut(*const T, *const T) -> cmp.Ordering) [f: FnMut(*const T, *const T) -> cmp.Ordering]"])?;
     has("signature help of `Iterator.map`", &sig(s, 5112, "|x| x + 1", 4)?, &["[f: FnMut(i64) -> B]"])?;
+    // Go to definition of a sort: lib/slice.kl's function it calls (the
+    // J-b tools review's NIT 5).
+    let d = s.request(5113, "textDocument/definition", &at(&uri, pos(&text, "v.sort_by", 0, 3)))?;
+    has("definition of `sort_by`", &d, &["slice.kl"])?;
     let h = s.request(5104, "textDocument/hover", &at(&uri, pos(&text, "find(|x|", 0, 1)))?;
     has("hover on `Iterator.find`", &h, &["fn Iterator.find<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item>", "`P` is only called"])?;
     // Completion after `.`.

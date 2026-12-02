@@ -912,8 +912,9 @@ allocates.
   `impl ops.Add` of the program allocates.
 - **Iterators**: a lazy adapter (`map`, `filter`, ...) can't keep a closure
   that holds a view (above: a consumer, `Option`'s methods and the sorts
-  take any); `map`'s, `filter`'s and the other adapters' types read with one
-  argument more than Rust's (`iter.Map<I, F, B>`, `B` the closure's result).
+  take any); `map`'s, `filter_map`'s, `map_while`'s and `scan`'s types read
+  with one argument more than Rust's (`iter.Map<I, F, B>`, `B` the
+  closure's result).
   No `try_fold`, `try_for_each` (no `Try` trait), `partition`, `unzip` (no
   `collect`), `rposition`, `flatten`, `cmp_by`, `eq_by`, `is_sorted_by`. A
   program's own trait's `map` on its iterator is called where Rust would
