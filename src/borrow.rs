@@ -813,7 +813,14 @@ fn elem_path(e: &hir::Expr, root: &hir::Expr) -> Option<Vec<u32>> {
 /// tuples (milestone TH).
 fn leaf_paths(t: &Type, d: &crate::types::Defs) -> Vec<Vec<u32>> {
     fn walk(t: &Type, path: &mut Vec<u32>, d: &crate::types::Defs, out: &mut Vec<Vec<u32>>) {
-        if !view_like(t, d) || out.len() >= 64 || path.len() > 8 {
+        if !view_like(t, d) {
+            return;
+        }
+        // (Deeper than 8, or past 64 views: the path cut here stands for all
+        // the views below it, a leaf covering them, never dropped: the
+        // third verification's BLOCKER 1.)
+        if out.len() >= 64 || path.len() >= 8 {
+            out.push(path.clone());
             return;
         }
         match t {

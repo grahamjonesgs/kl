@@ -1,0 +1,105 @@
+// Tuples deeper than klc follows each view of (8 steps) and wider (64
+// views): the path cut there stands for all the views below it (plan
+// §31.4, the third verification's BLOCKER 1). Each element assignment gives
+// the tuple a view apart from the others, accepted as main accepts it.
+fn bad(t: (str, *String)) {
+    let u = t.0;
+    *t.1 = format("replacement text that is long enough");
+    print(u, "\n");
+}
+
+fn deep8_use(t: (*String, (*i64, ((((((*String, i64), i64), i64), i64), i64), i64)))) {
+    let s: str = *t.1.1.0.0.0.0.0.0;
+    bad((s, t.0));
+}
+
+fn deep8(n: *String, m: *String, z: *String) {
+    var k: i64 = 5;
+    var t = (m, (&k, ((((((n, 0), 1), 2), 3), 4), 5)));
+    t.0 = z;
+    deep8_use(t);
+}
+
+fn deep9_use(t: (*String, (*i64, (((((((*String, i64), i64), i64), i64), i64), i64), i64)))) {
+    let s: str = *t.1.1.0.0.0.0.0.0.0;
+    bad((s, t.0));
+}
+
+fn deep9(n: *String, m: *String, z: *String) {
+    var k: i64 = 5;
+    var t = (m, (&k, (((((((n, 0), 1), 2), 3), 4), 5), 6)));
+    t.0 = z;
+    deep9_use(t);
+}
+
+fn deep20_use(t: (*String, (*i64, ((((((((((((((((((*String, i64), i64), i64), i64), i64), i64), i64), i64), i64), i64), i64), i64), i64), i64), i64), i64), i64), i64)))) {
+    let s: str = *t.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0;
+    bad((s, t.0));
+}
+
+fn deep20(n: *String, m: *String, z: *String) {
+    var k: i64 = 5;
+    var t = (m, (&k, ((((((((((((((((((n, 0), 1), 2), 3), 4), 5), 6), 7), 8), 9), 10), 11), 12), 13), 14), 15), 16), 17)));
+    t.0 = z;
+    deep20_use(t);
+}
+
+fn wide64_use(t: (*String, (*const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *String))) {
+    let s: str = *t.1.63;
+    bad((s, t.0));
+}
+
+fn wide64(n: *String, m: *String, z: *String) {
+    let k: i64 = 5;
+    var t: (*String, (*const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *String)) = (m, (&k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, n));
+    t.0 = z;
+    wide64_use(t);
+}
+
+fn wide65_use(t: (*String, (*const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *String))) {
+    let s: str = *t.1.64;
+    bad((s, t.0));
+}
+
+fn wide65(n: *String, m: *String, z: *String) {
+    let k: i64 = 5;
+    var t: (*String, (*const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *String)) = (m, (&k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, n));
+    t.0 = z;
+    wide65_use(t);
+}
+
+fn wide200_use(t: (*String, (*const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *String))) {
+    let s: str = *t.1.199;
+    bad((s, t.0));
+}
+
+fn wide200(n: *String, m: *String, z: *String) {
+    let k: i64 = 5;
+    var t: (*String, (*const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *const i64, *String)) = (m, (&k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, &k, n));
+    t.0 = z;
+    wide200_use(t);
+}
+
+fn main() {
+    var name = format("original text, heap allocated, long");
+    var other = format("other text");
+    var third = format("third text");
+    deep8(&name, &other, &third);
+    deep9(&name, &other, &third);
+    deep20(&name, &other, &third);
+    wide64(&name, &other, &third);
+    wide65(&name, &other, &third);
+    wide200(&name, &other, &third);
+    print(name, " | ", other, " | ", third, "\n");
+    free(name);
+    free(other);
+    free(third);
+}
+
+// out: original text, heap allocated, long
+// out: original text, heap allocated, long
+// out: original text, heap allocated, long
+// out: original text, heap allocated, long
+// out: original text, heap allocated, long
+// out: original text, heap allocated, long
+// out: original text, heap allocated, long | other text | replacement text that is long enough

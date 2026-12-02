@@ -1,0 +1,46 @@
+// The tuple rule's third verification (plan §31.4, MAJOR 1): an element of
+// a tuple built from an unrelated view, beside an element of the tuple it
+// also took from, by each element's own loans (e02, e07, f03, f06). Main
+// and rustc accept each.
+struct Pair { x: i64, y: i64 }
+
+fn bump2(t: (*i64, *i64)) { let u = t.0; *t.1 += 1; print(*u, "\n"); }
+
+fn bump3(t: ((*i64, *i64), *i64)) { let u = *t.0.0; *t.1 += 1; *t.0.1 += 1; print(u, "\n"); }
+
+fn e02(p: *Pair, q: *Pair) {
+    let t = (&p.x, &q.x);
+    let w = (&p.y, t.1);
+    bump2((w.0, t.0));
+}
+
+fn e07_g(t: (*i64, *i64), z: *i64) {
+    let w = (z, t.1);
+    bump2((w.0, t.0));
+}
+
+fn f03(p: *Pair, q: *Pair) {
+    let t = (&p.x, &q.x);
+    bump3(((&p.y, t.0), t.1));
+}
+
+fn f06_g(a: (*i64, *i64), b: (*i64, *i64)) {
+    let w = (a.0, b.1);
+    bump2((w.0, b.0));
+}
+
+fn main() {
+    var pr = Pair { x: 1, y: 2 };
+    var qr = Pair { x: 3, y: 4 };
+    e02(&pr, &qr);
+    e07_g((&pr.x, &qr.x), &pr.y);
+    f03(&pr, &qr);
+    f06_g((&pr.x, &qr.x), (&pr.y, &qr.y));
+    print(pr.x, " ", pr.y, " ", qr.x, " ", qr.y, "\n");
+}
+
+// out: 2
+// out: 2
+// out: 2
+// out: 4
+// out: 4 3 4 4
