@@ -21027,7 +21027,8 @@ This section is the design (Va0), written before the build for an
 independent review and revised after it (Va0b: §32.21 answers each of the
 review's findings, and the body marks what the answers changed, *Revised
 in Va0b*), then after the verification of Va0b (Va0c: §32.22, *Revised in
-Va0c*); nothing here is built. The build starts after J-b
+Va0c*) and the third verification (Va0d: §32.23, *Revised in Va0d*);
+nothing here is built. The build starts after J-b
 merges. It answers the brief's questions where marked, and every open
 choice is in §32.20 as "decided by Claude, for Graham to review" (VA1,
 VA2, ...). It builds on J (§30: view closures, call-only and result-only
@@ -21150,12 +21151,14 @@ step does:
    `Ev::ElemAssign`). *Revised in Va0b* (the review's MINOR 1).
 4. **Results.** A function's view result carries loans of its view
    inputs: exactly the one view parameter's, under §9.5's one-input rule,
-   for a result that is a view in the function's own signature; and **all
-   the loans of every input whose parameter type shares a type parameter
-   with the result type** for a result that is a view only through its
-   type arguments (§32.6; *revised in Va0b*, MAJOR 1 and MINOR 2). V-b refines the second for results whose
-   view-ness comes only through a projection (`Self.Item`), which then
-   carry the inputs' held loans but not the loan on a receiver's place.
+   for a result that is a view in the function's own signature; and **the
+   held loans of every input whose parameter type shares a type parameter
+   with the result type** (a view input's inherited loans, never the loan
+   on the place it views) for a result that is a view only through its
+   type arguments (§32.6; *revised in Va0b* and *Va0c*; *Va0d*, NIT 1:
+   this passage made to agree). V-b adds results whose view-ness comes
+   through a projection (`Self.Item` a view), which take the same held
+   loans.
 5. **Generic code.** A generic body is checked once (U), with its type
    parameters as storable non-views. A type argument may be a view only
    for a parameter that **admits views**, a property inferred from the
@@ -21269,7 +21272,10 @@ and their parameters:
   struct or enum through that type's verdict at the positions holding the
   `impl`'s parameters, one for `Option<T>`, `Result<T, E>` or a tuple
   (the other heads a closure-held value has) through its parameters'
-  verdicts over every method of that `impl`;
+  verdicts over every method of that `impl`, **including the provided
+  methods it inherits, read through its header** (*Va0d*, NIT 2: an
+  `impl<A, B> Tr<(A, B)> for (A, B) {}` that writes no method still
+  brings the provided bodies);
 - a generic trait's own parameters (`X` of `trait Tr<X>`; *added in
   Va0c*, the verification's BLOCKER 2; VA27), judged like `Self`: over
   the declaration's provided bodies and every `impl`. Through a type
@@ -21294,6 +21300,10 @@ and their parameters:
   derived `Clone` or `Copy` copies a closure-held field: one evaluation's
   views, JD42, VA19; the others need bounds no closure meets); in a
   template, where the argument is a parameter, every `impl` counts.
+  *Va0d* (NIT 5): an inherited provided method is filtered the same way
+  by its own `where` clause (`where X: Display`, `X ↦ F`: it can't run on
+  a closure, so it doesn't count at a concrete obligation); in a template
+  it counts (§32.19).
 
 A struct parameter that admits views is what makes `S<.., A, ..>` with
 `A` a view a valid type; a function parameter, what makes a call with a
@@ -21310,7 +21320,12 @@ head's `impl` of the method, or the provided body if it writes none.
 result type only in *carrier positions* (below), or inside a projection
 (`P.Item`, `Self.Item`: never a view in V-a, VA7). In other bounds'
 arguments and bindings, and in `where` clauses, only inside projections
-(`F: FnMut(Self.Item) -> B` mentions `Self` only so). Not in a `fn`
+(`F: FnMut(Self.Item) -> B` mentions `Self` only so); and that includes
+`P`'s **own** bounds' arguments and bindings (*Va0d*, the third
+verification's NIT 2): `T: Tr<T>` or `T: From<T>` makes `T` not admit,
+since the `impl` that makes it hold relates `T` to itself through a
+header the template can't see (ownb.kl runs on main, calling a zeroed
+closure through `alloc(X)`). Not in a `fn`
 type, an array, `[dyn]`, `box`, a slice, or a raw pointer.
 
 **Carrier positions** (the type is view-like at an instance where `P`
@@ -21331,6 +21346,14 @@ the template; `(f, format("label"))` makes `F` not admit). *Revised in
 Va0c* (the verification's MAJOR 1): a carrier that itself owns at the
 template counts as an owner, so `Some(my_map(v.into_iter(), f))` (an
 iterator instance: every iterator owns, ID38) makes `F` not admit (mx1).
+*Revised in Va0d* (the third verification's MINOR 3): "owns at the
+template" is `types::owns` **with the admitting parameters taken as
+non-owners** (U's `owns` says a `T` without `Copy` owns, which made
+`Button<F>`, `(A, B)` and `Option<P>` owners). So `Some(Button {
+on_press: f, n: 1 })` and `Some((a, b))` admit (cost1.kl; Rust prints
+`5 7`), while an iterator instance, `Button<String>` and a `String`
+still count; the admitting parameters a container holds go to VA28's
+sets, which judge their type arguments at the instance.
 
 **Rule 2' (the body; and the bodies of the closures in it).** Every
 mention of `P` in a type (an expression's, a local's, a written type, a
@@ -21396,6 +21419,59 @@ reaches concrete code through `types::subst` (which remakes tuples and
 `Option`s without `Names::tuple`'s `mixed` check), and §32.8.2's
 assertion and D19 hold. Only calls with a closure-held argument are
 judged: main's programs are untouched.
+
+*Revised in Va0d* (the third verification's MAJOR 1 and MINOR 2; VA28
+restated). Va0c judged the **arguments**: an owner bound to a parameter
+by a type argument with no owning argument at the call escaped. A
+phantom parameter fixed earlier (`h2(|| k, format("owned"))` makes an
+`H2<{closure}, String>` holding no view, then `h.mk()` returns `Err(self.b)`
+as a `Result<F, B>`: phantom2.kl), or an `impl` parameter fixed through
+the receiver's type (phantom.kl), made a `Result` that owns and views,
+which reached concrete code, leaked (borrow.rs's `owner_type` plans no
+drop for a value both owning and view-like) and broke §32.8.2's assertion
+and D19. **The rule now judges the instance's type arguments**:
+
+- **Where.** At every call, method call and path call whose type
+  arguments include a closure-held type: the callee's own, the `impl`'s
+  read through the receiver's (or `Self`'s) type, and those of a struct
+  or enum type formed at a literal or written type. (`h.mk()` is judged
+  because `mk`'s `impl` parameters are `F = {closure}`, `B = String`,
+  whatever `h` holds.)
+- **What.** The callee's carrying-container sets (tuples, `Option`s,
+  `Result`s, by-value closures, recorded by the walk), each mapped to its
+  type arguments: a set is refused when it holds a closure-held type
+  argument and an owning one (`types::owns` on the concrete type), the
+  two possibly one type (an owning view instance: p32's case, VA9).
+- **Whose sets.** An item's sets are its own containers, its callees'
+  sets mapped through the type arguments it gives them, and a struct's
+  or enum's sets: its fields' containers and those of every `impl` for
+  it with its inherited provided methods (VA10, VA27), so forming
+  `W<{closure}, String>` with `struct W<F, B> { r: Result<F, B> }` is
+  judged where it is formed. **Through a type parameter** (`t.m(y)` with
+  `t: T`, `T: Tr`), a trait method's sets are the union over its
+  declaration's provided body and every `impl` that writes it, read
+  through each header, as VA22 does for verdicts (MINOR 2, trset.kl:
+  `impl Tr for Button<F>`'s `m` making `(self, x)`, reached from
+  `g<T: Tr, Y>`, so `g(Button { .. }, format(..))` is refused).
+
+Why every route is closed: a container of an instance holds the type
+arguments its set names, so a mixed container exists at an instance only
+if some set gets a closure-held and an owning type argument there. Each
+way a type argument reaches a parameter is a call or a type formation:
+
+- by an argument at this call (mx2);
+- fixed earlier and carried in a type (a phantom, phantom2);
+- through a receiver's type (phantom);
+- through a type parameter's `impl`s (trset);
+- inside a nested instance's own containers.
+
+Each of these is judged at that call or formation, against sets that
+include its callees', by the fixpoint's mapping. As a backstop, a debug
+build of klc checks main's `mixed` predicate on every tuple, `Option`
+and `Result` type `types::subst` makes at an instance with a closure-held
+type argument, and reports one that fails as a klc bug. A program main
+accepts has no closure-held type argument, so the check never runs for
+it.
 
 **The fixpoint**, as call-only's (§30.5.5): every candidate starts
 admitting; one whose item breaks the rule given the others' verdicts so
@@ -21631,7 +21707,22 @@ In the checker's terms (borrow.rs, loans.rs):
   `C` through its receiver, and an instance being rechecked (D19) sees
   its caller's `C` through its parameters. There `TV(C)` is the loans of
   the parameters whose types hold `C` (`Root::Param`, the caller's, live
-  for the whole call), which is what main already gives them.
+  for the whole call), which is what main already gives them. *Revised in
+  Va0d* (the third verification's MINOR 1): in an instance, one closure
+  type can be both "made here" and "seen through a parameter". A template
+  closure that names no type parameter is one type `Cr` in every
+  instance, so `rec<T>` recursing with `Button { on_press: c, .. }` is
+  `rec::<Button<Cr>>`, whose `t` and `c` both hold `Cr` (rec.kl).
+  `TV(C)` is therefore keyed by the **template** type:
+  - a value whose template type holds `C` (this frame's closure
+    expression) uses this frame's `TV(C)`;
+  - a value whose template type holds `C` only through a type parameter
+    (`t: T`) carries the parameters' loans for it, never this frame's
+    `TV(C)`.
+  
+  The template is checked that way already, since `T` and `Cr` are apart
+  there. D19's recheck follows the same keying, so it reports no false
+  klc bug on rec.kl (a debug test).
 
 **Every variant of the BLOCKER is closed by this**, since each one needs a
 holder to stop carrying `C`'s loans while `C` may still be put into it:
@@ -21756,7 +21847,11 @@ the `impl`'s self type, and a parameter's mentions through admitting
 struct positions (`Map<Self, F, B>` mentions `Self` and `F`). *Revised in
 Va0c* (the verification's BLOCKER 2): for a trait's method, sharing is
 worked out on the signature **as seen through the `impl` the call
-resolves to**, `Self` and every trait parameter replaced by the header
+resolves to** (klc's built-in `From<T> for T` and `Into` by it read as
+`(T) -> T`, so they share: *Va0d*, NIT 4; no route reaches them today,
+since `into()`'s target must be named and `T.from(x)` needs `T: From<T>`,
+which rule 1' makes non-admitting, but a later inference of `into`'s
+target must not open one), `Self` and every trait parameter replaced by the header
 (`impl<F> Get<F> for Button<F>`: `fn get2(self) -> X` is `(*const
 Button<F>) -> F`, so `b.get2()` carries `b`'s held loans; gt3v refused,
 rustc E0373); through a type parameter, where the `impl` is unknown,
@@ -21871,8 +21966,10 @@ p12). A `break` leaves the rest to be dropped (p21, with `--leak-check`).
   two writing different variables run).
 - **Results**: §32.6, in `call`: when the result is a view through type
   arguments, the sources gain every argument whose template parameter
-  type shares a type parameter with the result type, with all the loans
-  it carries (its parents included).
+  type shares a type parameter with the result type (read through the
+  `impl` header for a trait method), with the loans it holds: a by-value
+  argument's, and a view argument's inherited parents, not the loan on
+  its place (VA5; *Va0d*, NIT 1).
 - **Globals**: a view instance holding a view of a global owner is given
   to every call it is an argument of, so §9.4's rule ("a view of a global
   owner can't be live across a call") refuses `m.next()`, as for a view
@@ -22199,8 +22296,8 @@ are V's.
    comes only through a projection (`next()`'s `Option<Self.Item>`) carry
    the receiver's *held* loans but not the loan on its place (§32.2 rule
    4), so `let a = it.next(); let b = it.next();` is accepted, as Rust's
-   `Item: 'a` makes it. V-a's results carry the loan on the place too
-   (VA5); V-b's is a refinement that accepts more.
+   `Item: 'a` makes it. V-a's results already take held loans only
+   (VA5, Va0c); what V-b adds is that such results *are* views (items).
 5. **`IntoIterator`** for `[]const T`, `*[dyn]T`, `*const [dyn]T` (`for x
    in &v` giving views), with `Self` a plain view: item 3.
 6. **What stays for later**: a closure capturing any `var` holding a view
@@ -22309,11 +22406,18 @@ on main with a value closure); "REF" refused, "acc" accepted.
 | v6 | the verification's mx2.kl: `pair<A, B>(a, b) -> (A, B)` given a view closure and an owning value closure | REF (U) | REF (VA28: one container gets a view and an owner) | (accepted; a cost) |
 | v7 | the verification's placeloan.kl: `let h = b.handler(); b.n += 1; h(1)` | REF (U) | acc `6 1` (VA5: held loans only; Va0b: REF) | `6 1` |
 | v8 | the verification's cr1v.kl: a template closure returning a closure that holds `F` | REF | REF (VA23) | `8 4` (cost) |
+| w1 | the third verification's phantom2.kl: `h2(\|\| k, format("owned"))` (`H2<F, B> { b: B }`, `F` phantom), then `h.mk()` returning `Err(self.b)` as a `Result<F, B>` | REF (U) | REF (VA28 restated: `mk`'s `impl` parameters `F = {closure}`, `B = String` meet in `Result<F, B>`; Va0c: acc, a mixed `Result` that leaks) | `owned` (cost, with the mixed rule's) |
+| w2 | the third verification's phantom.kl: the same with `Holder<F, B> { f: F, n: i64 }` and `Ok(self.f)` | REF (U) | REF (VA28 restated) | (cost) |
+| w3 | the third verification's trset.kl: `impl Tr for Button<F>`'s `m` making `(self, x)`, reached from `g<T: Tr, Y>` given a `String` | REF (U) | REF (VA28: the union over `Tr.m`'s `impl`s; Va0c: acc, a mixed tuple inside the instance) | `6` (cost) |
+| w4 | the third verification's cost1.kl: `Some(Button { on_press: f, n: 1 })`, `Some((a, b))` in templates | REF (U, J's limit) | acc `5 7` (VA24 revised: admitting parameters aren't owners; Va0c: REF) | `5 7` |
+| w5 | the third verification's rec.kl: `rec<T>` recursing with `Button { on_press: c, .. }` of a `c` viewing `x`, `append(&x, 1)` after the call | REF (U) | acc (the template; D19's `TV(C)` keyed by template type, no klc bug) | (no twin: rustc's recursion limit) |
+| w6 | the third verification's ownb.kl: `impl<A, B> Tr<(A, B)> for (A, B) {}` and a provided `m` doing `alloc(X)`, reached from `g<T: Tr<T> + Go>` | acc on main with value closures (prints a zeroed closure's `100`) | REF (rule 1': `T` named in its own bound; and the tuple `impl`'s inherited `m` read through its header) | (no twin: `alloc`) |
 
 Every V-a acceptance is a rustc acceptance with the same output; every
 rustc refusal is a V-a refusal; the V-a refusals rustc accepts are the
-costs of §32.19 (p08, p14, p20, p32, p38, `tag`, v5, v6, v8; *revised in
-Va0b*: p15, p30, p33, p34, p36 are accepted; *Va0c*: v7 accepted). The
+costs of §32.19 (p08, p14, p20, p32, p38, `tag`, v5, v6, v8, w1, w2, w3;
+*revised in Va0b*: p15, p30, p33, p34, p36 are accepted; *Va0c*: v7
+accepted; *Va0d*: w4 accepted). The
 build turns each row into a test (§32.16) and reruns the table against
 its klc.
 
@@ -22371,6 +22475,12 @@ type kind).
   1`); fail/viewadapters_keeps gains v8; run/viewadapters_bytype shows a
   value whose closure is `None` on some paths keeping its loans (and
   fail/ the same with a write while it is live, rustc E0506).
+- *Added in Va0d* (the third verification): fail/viewadapters_mixed gains
+  w1, w2, w3 and `W<{closure}, String>` formed with a `Result<F, B>`
+  field; run/viewadapters_user gains w4; fail/viewadapters_impls gains
+  w6 and `T: From<T>`; a debug-only D19 test runs w5 (no klc bug); the
+  backstop's unit test feeds `types::subst` a mixed instance and expects
+  the klc-bug report.
 - **tests/lsp/viewadapters**: hover on each kind of type parameter
   (admits views, keeps it with the reason) and on a local holding a view
   instance; the `move` fix still offered and still not offered as J's.
@@ -22404,7 +22514,11 @@ to an empty variant and then written through a view, swapped, or copied
 out; generic traits with provided methods using the trait's parameter,
 and results of provided methods through `impl` headers; owning carriers
 in `Option`s and tuples made in templates; two parameters meeting in one
-tuple as an owner and a view; closures returning closures in templates.
+tuple as an owner and a view; closures returning closures in templates;
+*added in Va0d*: a phantom or receiver-fixed parameter bound to an owner,
+a trait method's containers reached through a type parameter, non-owning
+carriers in `Option`s and tuples, instance recursion through one closure
+type.
 About 900 programs sampled from the
 product, each built by V-a and rustc and run where both accept: expected,
 both accept with the same output (no leak under `--leak-check`); both
@@ -22502,9 +22616,14 @@ local and listed), four steps.
    views (no `impl Drop` on an admitting struct; a view closure isn't
    dropped) (VA8).
 9. **No tuple, `Option`, `Result` or closure that holds a closure-held
-   value also owns, at any instance** (VA9, VA28: per carrying container
-   at calls; VA24 revised: in templates, an owning carrier counting as an
-   owner), so every value both owning and view-like is a view instance.
+   value also owns, at any instance** (VA9, VA28 on the instance's type
+   arguments; VA24 revised: in templates), so every value both owning
+   and view-like is a view instance, **except J's own call-only closures**
+   that own something and capture a call-only `F` (jkind2.kl on main:
+   `move || f() + g()` with `g` an owning value closure). Those exist
+   only as bare closures given to call-only parameters, never in an
+   `Option` or tuple (J refuses that, jkind.kl), and are J's kind in
+   §32.8.2 and VA17 (5) (*Va0d*, NIT 3).
 10. **A view instance's views are apart where it is made** (TH's check on
     its literals in concrete code, `Ev::Args` for the arguments a generic
     body's literal is made from), except copies of one view closure a
@@ -22551,6 +22670,13 @@ review's MINOR 3 and MINOR 7 added two narrower items.
   admits them.
 - **A `Drop` type holding a view closure**: VA8. Rust's drop check with
   `may_dangle` is the model if this is ever wanted.
+- **Mixed through type arguments** (VA28 restated, w1–w3): an owner
+  given to a parameter that meets a closure-held one in a container, by
+  an argument, by a type fixed earlier or through a receiver; Rust
+  accepts each (it has no mixed rule).
+- **An inherited provided method with a `where` no closure meets, in a
+  template** (*Va0d*, NIT 5): it counts there, as `impl`s do; a concrete
+  obligation skips it.
 - **In a template, every `impl` of a struct counts** (VA22): `S<P>` with
   `P` an admitting parameter is refused if any `impl` for `S` keeps its
   parameter, even one whose bounds no closure meets (`impl<F: Display>
@@ -22620,7 +22746,9 @@ review's MINOR 3 and MINOR 7 added two narrower items.
   closure types nameable.
 - **VA5. A call's result that is a view only through its type arguments
   carries every loan of every argument that is one only through its type
-  arguments.** IF14's "everything the call was given". Why: Kl has no
+  arguments** (Va0's wording; as revised by Va0b and Va0c, below, and
+  §32.6: the *held* loans of the arguments that share a type parameter
+  with the result, read through the `impl` header). IF14's "everything the call was given". Why: Kl has no
   lifetimes to say which argument a result comes from, and the
   type-based guess is unsound through generic traits (`A: From<B>`).
   Cost: p33. V-b refines results that are views only through a
@@ -22822,7 +22950,10 @@ review's MINOR 3 and MINOR 7 added two narrower items.
   VA19's acceptances (p15, p30, p34, p36) and closes every variant of the
   BLOCKER (enum layers, `swap`, copies out, VA13). Cost against main:
   none (main has no view instance types); within V-a, a value holding a
-  closure only on some paths keeps its loans, as in Rust.
+  closure only on some paths keeps its loans, as in Rust. *Revised in
+  Va0d* (the third verification's MINOR 1): in an instance, `TV(C)` is
+  keyed by the template type, so a value seen through a type parameter
+  carries the parameters' loans for `C`, never this frame's (rec.kl).
 - **VA27. A generic trait's own parameters are judged like `Self`**, and
   an `impl`'s inherited provided methods are judged with it, read
   through its header; sharing for results is read through the header
@@ -22837,7 +22968,25 @@ review's MINOR 3 and MINOR 7 added two narrower items.
   MAJOR 1). Why: VA9's per-parameter bit missed an owning argument that
   isn't a view (v6), and `types::subst` remakes such values without the
   `mixed` check; with VA24 revised, no value both owning and view-like but
-  a view instance reaches concrete code or D19.
+  a view instance reaches concrete code or D19. *Revised in Va0d* (the
+  third verification's MAJOR 1 and MINOR 2): judged on the **instance's
+  type arguments**, at every call, method call, path call and type
+  formation whose type arguments include a closure-held type (the
+  callee's own and the `impl`'s through the receiver's type), whatever
+  the argument values; sets include callees' and, through a type
+  parameter, the union over a trait method's `impl`s; a debug backstop
+  checks `mixed` on every type `types::subst` makes there. Why: a phantom
+  or receiver-fixed parameter brought an owner with no owning argument
+  (w1, w2), and a trait method's containers weren't in any set (w3).
+- **VA24, revised again in Va0d** (MINOR 3): "owns at the template" takes
+  the admitting parameters as non-owners, so `Some(Button { on_press: f,
+  .. })` and `Some((a, b))` admit (w4), their parameters judged by VA28 at
+  the instance. Why: U's `owns` treats a `T` without `Copy` as an owner,
+  which refused non-owning carriers Rust and V-a's concrete rule accept.
+- **VA21 and rule 1', made explicit in Va0d** (NIT 2): rule 1' counts a
+  parameter's own bounds (`T: Tr<T>`, `T: From<T>`), and the `impl`s
+  behind `Self` on `Option`, `Result` and tuples bring their inherited
+  provided methods, read through the header (w6).
 
 ### 32.21 The design review's answers (Va0b)
 
@@ -23119,6 +23268,73 @@ rustc (E0505); v4's (gt3.rs) too (E0373); v7's (placeloan.rs) prints `6
 1`; v8's (cr1.rs) prints `8 4`. The V-a column stays a prediction; the
 build reruns the whole table.
 
+### 32.23 The third verification's answers (Va0d)
+
+The third verification of Va0c (57cf87c) is in
+~/.cache/kl-va-review/verify2.md, with its probes in
+~/.cache/kl-va-review/verify2/: 0 BLOCKER, 1 MAJOR, 3 MINOR, 5 NIT. It
+found VA26 (loans by type) sound as §32.5 places it. It reran both earlier
+probe sets on main and rustc with unchanged results, and confirmed every
+§32.15 entry from v1 to v8. Every finding is answered; none is rejected.
+The body marks what changed, *Revised in Va0d*.
+
+- **MAJOR 1. VA28 judged owning arguments, not owning type arguments
+  (phantom, phantom2: a mixed `Result` reaching concrete code and
+  leaking): fixed.**
+  - **The rule.** VA28 is restated on the instance's type arguments. It
+    applies at every call, method call, path call and type formation
+    whose type arguments (the callee's own, and the `impl`'s read through
+    the receiver's type) include a closure-held type. A carrying
+    container's set is refused when it holds a closure-held type argument
+    and an owning one, the two possibly one type.
+  - **Every route is argued closed** (§32.4.1): arguments, types fixed
+    earlier, receivers, trait methods through type parameters (MINOR 2),
+    and nested instances.
+  - **A debug backstop** checks main's `mixed` predicate on every type
+    `types::subst` makes at such a call.
+  - **Main's programs** have no closure-held type argument, so nothing
+    changes for them.
+  - **Probes.** w1, w2 are refused. Tests are in fail/viewadapters_mixed,
+    and the corpus has a new axis.
+- **MINOR 1. `TV(C)` collided in D19 for recursive instances (rec.kl): fixed.**
+  `TV(C)` is keyed by the template type: a value seen through a type
+  parameter carries the parameters' loans for `C`, never this frame's
+  `TV(C)` (§32.5, VA26). The template already checks it that way. A debug
+  test runs w5.
+- **MINOR 2. VA28's sets through a trait method reached by a type
+  parameter: fixed.** They are the union over the declaration's provided
+  body and every `impl` that writes the method, read through each header,
+  as VA22 does for verdicts. w3 (trset) is refused.
+- **MINOR 3. VA24 over-refused non-owning carriers (cost1): fixed, as
+  sound.** "Owns at the template" takes the admitting parameters as
+  non-owners, so `Some(Button { on_press: f, .. })` and `Some((a, b))`
+  admit. Their parameters go to VA28's sets, which judge the instance's
+  type arguments. Iterator instances, `Button<String>` and `String` still
+  count. w4 is accepted, printing Rust's `5 7`.
+- **NIT 1, older passages contradicting VA5's held loans: fixed.** §32.2
+  rule 4, §32.8.1 "Results", §32.13 item 4 and VA5's first sentence now
+  all say held loans, never the place loan. V-b item 4 now says what it
+  adds: projection results that *are* views.
+- **NIT 2, rule 1' and VA21's wording: fixed.**
+  - Rule 1' counts a parameter's own bounds (`T: Tr<T>`, `T: From<T>`).
+  - VA21's `impl`s on `Option`, `Result` and tuples bring their inherited
+    provided methods, read through the header.
+  - w6 (ownb) is in fail/viewadapters_impls.
+- **NIT 3, invariant 9 and J's own "both" closures: fixed.** Invariant 9
+  and VA28's paragraph name the exception (jkind2). J keeps such closures
+  out of `Option`s and tuples (jkind).
+- **NIT 4, result sharing for built-in `impl`s: fixed.** `From<T> for T`
+  and `Into` by it read as `(T) -> T`, so they share (§32.6).
+- **NIT 5, inherited provided methods' `where` clauses: fixed at concrete
+  obligations, listed for templates.** A concrete obligation skips an
+  inherited method whose own `where` the arguments can't meet, as VA22
+  skips `impl`s. In a template it counts, which §32.19 lists.
+
+**Probes after Va0d** (main's klc and rustc): phantom2.rs prints `owned`,
+trset.rs `6`, cost1.rs `5 7` and jkind2.rs `7 1`, as the verification
+reports. The V-a column stays a prediction; the build reruns the whole
+table.
+
 **Status.** Va0 (66a6a5a): this design, for the independent design
 review. Va0b (12faf45): the review's answers (§32.21), VA19–VA25 added,
 VA4, VA5, VA10, VA11, VA12, VA14, VA16, VA17, VA18 revised. Va0c: the
@@ -23126,5 +23342,8 @@ verification's answers (§32.22), VA26 (decided by Graham), VA27, VA28
 added, VA5, VA9, VA19, VA21, VA24, VA25 revised. Nothing built; the build
 (Va1–Va4) starts after J-b merges and after J-a's receiver-mode fix
 (VA20; CC, plan §33 on `closurecall`) is on main; §32.8.4 is rechecked
-against TH's §31 as merged. For Graham: VA1–VA28 and §32.19's costs.
+against TH's §31 as merged. Va0d: the third verification's answers
+(§32.23), VA28 restated on type arguments, VA24, VA26 and VA21 revised,
+the passages on results made to agree with VA5. For Graham: VA1–VA28
+and §32.19's costs.
 

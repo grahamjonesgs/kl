@@ -832,6 +832,17 @@ methods and result sharing read through the `impl` header (VA27); the
 mixed rule per carrying container, owning carriers counted (VA28, VA24
 revised); a result takes a view argument's held loans, not its place loan
 (VA5). VA26–VA28 new; VA5, VA9, VA19, VA21, VA24, VA25 revised.
+**Va0d**: the third verification's answers (plan §32.23: 0 BLOCKER, 1
+MAJOR, 3 MINOR, 5 NIT; VA26 found sound). VA28 restated on the
+instance's type arguments, at every call and type formation with a
+closure-held type argument, with sets through trait methods reached by a
+type parameter as the union over their `impl`s and a debug `mixed`
+backstop on `types::subst` (a phantom or receiver-fixed owner made a
+mixed `Result`); `TV(C)` keyed by template type in instances (D19 on
+recursive instances); VA24's owners count admitting parameters as
+non-owners (`Some(Button { .. })`, `Some((a, b))` accepted); rule 1'
+counts a parameter's own bounds; built-in `From`/`Into` share; passages
+on results agree with VA5.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
