@@ -786,6 +786,25 @@ own milestone right after J-b and V's first step; JD44–JD58 accepted for
 now; after J-b and (b), keep going down this list (V, Y, the smaller
 items) by the same route, merging each after the board tests.
 
+**V-a: adapters that hold a view closure** (JD32 (b); plan §32; branch
+`viewadapters`). **Va0**: the design, for the independent design review;
+nothing built, the build (Va1–Va4) after J-b merges. An instance of a
+generic struct or enum whose fields hold a view closure is a view
+(`iter.Map<.., {closure}, ..>`, a user's `Button<{closure}>`), second-class
+as a tuple; V's whole model sketched up front (§32.2) and V-b sketched on
+it (§32.13). The rules: a type parameter "admits views", inferred from
+every mention as call-only is (VA1); only views held inside closures pass
+through type arguments (VA2: closures are opaque); no assignment, `take`
+or `swap` through a view reaches a view-holding place, in every body
+(VA4, the checked rule J0c asked for); a result that is a view through its
+type arguments borrows all such arguments (VA5, IF14's); `&` of a view
+instance carries its loans (VA6); items never views (VA7); a view instance
+may own and its drop doesn't use its views (VA8); the mixed rule kept
+through carried parameters (VA9). Decisions VA1–VA18, decided by Claude,
+for Graham to review; costs in §32.19 (stored adapters, setters and swaps
+through a view, results borrowing all inputs, mixed closures, view items,
+plain views in generic code). TH's §31 assumed as drafted (VA12).
+
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
 (merging without Graham after the board tests, as in §1f).
