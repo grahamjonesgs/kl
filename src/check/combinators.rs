@@ -146,7 +146,21 @@ impl FnChecker<'_> {
         // The result type a default gave (`map_or`, `map_or_else`): the
         // function's after it.
         let mut u: Option<Type> = None;
-        for (a, spec) in args.iter().zip(specs) {
+        // `map_or`'s default that takes its type from its context (a
+        // literal, `None`, ...) with no type expected of the call: the
+        // function first, and the default of its result type, as Rust
+        // infers it (`o.map_or(0, |x| x)` on an `Option<u8>`, the J-b
+        // review's core MINOR 3). Still evaluated in the written order.
+        let fn_first = m == "map_or" && exp.is_none() && self.needs_context_generic(&args[0]);
+        let order: Vec<usize> = if fn_first { vec![1, 0] } else { (0..args.len()).collect() };
+        let mut specs: Vec<Option<Arg>> = specs.into_iter().map(Some).collect();
+        let mut checked: Vec<Option<hir::Expr>> = (0..args.len()).map(|_| None).collect();
+        for k in order {
+            let (a, spec) = (&args[k], specs[k].take().unwrap());
+            let spec = match spec {
+                Value(_) if fn_first => Value(u.clone()),
+                s => s,
+            };
             let x = match spec {
                 Value(want) => self.expr(a, want.as_ref()),
                 Func(ps, ret) => {
@@ -193,19 +207,23 @@ impl FnChecker<'_> {
             if x.ty.contains_error() {
                 return check_all_rest(self, args, a, span);
             }
-            if matches!(m, "map_or") && u.is_none() {
-                u = Some(x.ty.clone());
+            if m == "map_or" && u.is_none() {
+                // (The default's type, or the function's result checked
+                // first.)
+                u = if fn_first { self.fn_result_of(&x.ty) } else { Some(x.ty.clone()) };
             }
-            let ty = x.ty.clone();
-            let id = self.declare_hidden(&format!("{m}${}", vals.len()), ty.clone(), true, a.span);
-            stmts.push(hir::Stmt::Let(id, x));
-            vals.push((id, ty, a.span));
             // (`map_or_else`'s default function's result, for the other's.)
             if m == "map_or_else" && u.is_none() {
-                let dflt = &vals[0];
-                let probe = self.fn_result_of(&dflt.1);
-                u = probe;
+                u = self.fn_result_of(&x.ty);
             }
+            checked[k] = Some(x);
+        }
+        for (k, x) in checked.into_iter().enumerate() {
+            let x = x.unwrap();
+            let ty = x.ty.clone();
+            let id = self.declare_hidden(&format!("{m}${k}"), ty.clone(), true, args[k].span);
+            stmts.push(hir::Stmt::Let(id, x));
+            vals.push((id, ty, args[k].span));
         }
         let local = |id: LocalId, ty: &Type, at: Span| hir::Expr { kind: H::Local(id), ty: ty.clone(), span: at };
         let recv_local = local(o, &rty, span);
