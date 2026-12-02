@@ -21242,7 +21242,25 @@ its body; its programs behave the same.
 
 **Status.** CC1 28546aa (this design), CC2 fd63bd6 (the rule, the
 `FnOnce` wrapper's `drop`, tests), CC3 e396352 (the type names), CC4
-(docs: this status, §30.4.4's and invariant 5's pointers here, README,
-OPEN_ITEMS §1g and §2). `cargo test` release and debug in full: 167
-unit tests and the suite's 7261 passed, 0 failed, each. editors/vscode-test
-not run (no tooling changed).
+99fbc44 (docs: this status, §30.4.4's and invariant 5's pointers here,
+README, OPEN_ITEMS §1g and §2), CC5 a118cfd (the review's fixes, below),
+CC6 (this status line). `cargo test` release and debug in full: 167 unit
+tests and the suite's 7261 passed, 0 failed, each (after CC5 as after
+CC4). editors/vscode-test not run (no tooling changed).
+
+**The review's fixes.** The independent review of 99fbc44
+(~/.cache/kl-cc-review/review.md: 0 BLOCKER, 0 MAJOR, 1 MINOR, 3 NIT;
+nothing unsound; its own probes and a 56-program corpus all CC = rustc),
+fixed in CC5: **MINOR 1**, the IR also changes where main's copy was
+exact: recorded as CC-D4, one rule kept, no second path. **NIT 1**:
+run/closures_call_once_drop.kl gains `via_once`, an `Fn` closure owning a
+`Noisy` through `FnOnce` (main compiled it and, at the view instance,
+skipped the `drop` and leaked). **NIT 2**: `fn_call`'s comment for a
+by-value body, and §30.4.4's wrapping and naming (`fn_call`, not
+`builtin_op`). **NIT 3**: lower.rs `type_names`' doc comment; a group of
+types sharing a name with two or more without an internal module's name
+gives every one its `Form::Linkage` name (no ambiguous name, no
+dependence on the order the instances were made). The comparison rerun
+after CC5 (the same 1181 programs, 7191 builds): 0 newly refused, 0 IR
+differences, 0 diagnostics differences, 677 identical runs, as before;
+the corpus (206) unchanged, every program = rustc with CC.
