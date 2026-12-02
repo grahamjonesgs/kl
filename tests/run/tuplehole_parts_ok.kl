@@ -1,0 +1,225 @@
+// The tuple rule's review (plan §31.1), MAJORs 2-4: tuples taken apart and
+// made again, which don't alias: from a call's result, an `Option`'s
+// pattern, a reassigned name, an `if` or a block, a sub-tuple, a captured
+// tuple, round a loop; read-only views of one place beside a writable view
+// of another; an element given a view made from itself. Main and rustc
+// accept each (rustc refuses q20's twin only as a move).
+struct Pair { x: i64, y: i64 }
+fn get_x(p: *Pair) -> *i64 { &p.x }
+fn get_mut(a: *[dyn]i64, i: i64) -> *i64 { &a[i] }
+fn peek(a: *const [dyn]i64) -> i64 { a[0] }
+fn add_to(p: *i64, v: i64) { *p += v; }
+fn bad(t: (str, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); print(u, "\n"); }
+fn bump2(t: (*i64, *i64)) { let u = t.0; *t.1 += 1; print(*u, "\n"); }
+fn nxt(p: *i64) -> *i64 { p }
+fn each0<F: FnMut()>(f: F) { var f = f; f(); }
+
+fn mk_q01_call_destr(p: *Pair) -> (*i64, *i64) { (&p.x, &p.y) }
+fn q01_call_destr(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let (x, y) = mk_q01_call_destr(p); bump2((y, x));
+}
+
+fn q02_option_destr(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let o = Some((&p.x, &q.x)); if let Some((x, y)) = o { bump2((y, x)); }
+}
+
+fn re_q03_literal_destr(t: (*i64, *i64)) { let (x, y) = (t.0, t.1); bump2((y, x)); }
+fn q03_literal_destr(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    re_q03_literal_destr((&p.x, &q.x));
+}
+
+fn re_q04_var_reassigned(t: (*i64, *i64)) { var x = t.0; x = nxt(x); bump2((x, t.1)); }
+fn q04_var_reassigned(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    re_q04_var_reassigned((&p.x, &q.x));
+}
+
+fn q05_closure_retuple(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let t = (&p.x, &q.x); each0(|| bump2((t.1, t.0)));
+}
+
+fn tw_q06_mixed_elem_ro(t: ((*i64, *const i64), *const i64)) { *t.0.0 += *t.1; }
+fn q06_mixed_elem_ro(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let r: *const i64 = &q.x; tw_q06_mixed_elem_ro(((&p.x, r), r));
+}
+
+fn q07_elem_assign_ro_overlap(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let r: *const i64 = &q.y; var t = (&p.x, r); let u = (&p.y, r); t.0 = u.0; *t.0 += *t.1; print(*u.1, "\n");
+}
+
+fn q08_elem_assign_if(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); t.0 = if c { nxt(t.0) } else { t.0 }; bump2(t);
+}
+
+fn q09_elem_assign_via_local(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); let y = t.0; t.0 = y; bump2(t);
+}
+
+fn b3_q10_elem_assign_nested_swap(t: ((*i64, *i64), *i64)) { bump2(t.0); *t.1 += 1; }
+fn q10_elem_assign_nested_swap(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = ((&p.x, &p.y), &q.x); t.0 = (t.0.1, t.0.0); b3_q10_elem_assign_nested_swap(t);
+}
+
+fn q12_loop_destr_swap(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); var i = 0; while i < 3 { let (x, y) = t; t = (y, x); *t.0 += 1; i += 1; } bump2(t);
+}
+
+fn mk_q13_match_call(p: *Pair) -> (*i64, *i64) { (&p.x, &p.y) }
+fn mko_q13_match_call(p: *Pair) -> Option<(*i64, *i64)> { Some((&p.x, &p.y)) }
+fn q13_match_call(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    match mk_q13_match_call(p) { (x, y) => bump2((y, x)) }
+}
+
+fn mk_q14_iflet_call_option(p: *Pair) -> (*i64, *i64) { (&p.x, &p.y) }
+fn mko_q14_iflet_call_option(p: *Pair) -> Option<(*i64, *i64)> { Some((&p.x, &p.y)) }
+fn q14_iflet_call_option(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    if let Some((x, y)) = mko_q14_iflet_call_option(p) { bump2((y, x)); }
+}
+
+fn ro_q15_option_param(o: Option<(*i64, *i64)>) { match o { Some((x, y)) => bump2((y, x)), None => {} } }
+fn q15_option_param(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    ro_q15_option_param(Some((&p.x, &q.x)));
+}
+
+fn app_q16_closure_param_pattern<F: FnMut((*i64, *i64))>(f: F, t: (*i64, *i64)) { var f = f; f(t); }
+fn q16_closure_param_pattern(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    app_q16_closure_param_pattern(|t: (*i64, *i64)| bump2((t.1, t.0)), (&p.x, &q.x));
+}
+
+fn re_q17_if_elem_rhs(t: (*i64, *i64), c: bool) { let x = if c { t.0 } else { nxt(t.0) }; bump2((x, t.1)); }
+fn q17_if_elem_rhs(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    re_q17_if_elem_rhs((&p.x, &q.x), c);
+}
+
+fn re_q18_block_elem_rhs(t: (*i64, *i64)) { let x = { let z = t.0; z }; bump2((x, t.1)); }
+fn q18_block_elem_rhs(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    re_q18_block_elem_rhs((&p.x, &q.x));
+}
+
+fn re_q19_two_tuples(t: (*i64, *i64), u: (*i64, *i64)) { bump2((t.0, u.1)); }
+fn q19_two_tuples(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    re_q19_two_tuples((&p.x, &q.x), (&p.y, &q.y));
+}
+
+fn re_q20_tuple_copy_retuple(t: (*i64, *i64)) { let u = t; bump2((u.1, t.0)); }
+fn q20_tuple_copy_retuple(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    re_q20_tuple_copy_retuple((&p.x, &q.x));
+}
+
+fn tw_q21_const_elem_ro_overlap(t: ((*i64, *const i64), *const i64)) { *t.0.0 += *t.1; }
+fn q21_const_elem_ro_overlap(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let r: *const i64 = &q.x; let inner = (&p.x, r); tw_q21_const_elem_ro_overlap((inner, r));
+}
+
+fn tw2_q22_some_elem_ro_overlap(t: (Option<(*i64, *const i64)>, *const i64)) { if let Some(x) = t.0 { *x.0 += *t.1; } }
+fn q22_some_elem_ro_overlap(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let r: *const i64 = &q.x; tw2_q22_some_elem_ro_overlap((Some((&p.x, r)), r));
+}
+
+fn re_q23_nested_destr(t: ((*i64, *i64), *i64)) { let ((a, b), c) = t; let u = ((b, a), c); bump2(u.0); }
+fn q23_nested_destr(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    re_q23_nested_destr(((&p.x, &q.x), &p.y));
+}
+
+fn re_q24_sub_tuple_local(t: ((*i64, *i64), *i64)) { let u = t.0; bump2((u.1, t.1)); }
+fn q24_sub_tuple_local(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    re_q24_sub_tuple_local(((&p.x, &q.x), &p.y));
+}
+fn main() {
+    var name = format("original text, heap allocated, long");
+    var other = format("other text");
+    var pr = Pair { x: 1, y: 2 };
+    var qr = Pair { x: 3, y: 4 };
+    var v: [dyn]i64 = [];
+    append(&v, 1);
+    q01_call_destr(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q02_option_destr(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q03_literal_destr(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q04_var_reassigned(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q05_closure_retuple(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q06_mixed_elem_ro(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q07_elem_assign_ro_overlap(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q08_elem_assign_if(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q09_elem_assign_via_local(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q10_elem_assign_nested_swap(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q12_loop_destr_swap(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q13_match_call(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q14_iflet_call_option(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q15_option_param(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q16_closure_param_pattern(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q17_if_elem_rhs(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q18_block_elem_rhs(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q19_two_tuples(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q20_tuple_copy_retuple(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q21_const_elem_ro_overlap(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q22_some_elem_ro_overlap(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q23_nested_destr(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    q24_sub_tuple_local(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    free(name); free(other); free(v);
+}
+
+// out: 2
+// out: original text, heap allocated, long other text 2 2 3 4 1
+// out: 3
+// out: original text, heap allocated, long other text 3 2 3 4 1
+// out: 3
+// out: original text, heap allocated, long other text 4 2 3 4 1
+// out: 4
+// out: original text, heap allocated, long other text 4 2 4 4 1
+// out: 4
+// out: original text, heap allocated, long other text 5 2 4 4 1
+// out: original text, heap allocated, long other text 9 2 4 4 1
+// out: 4
+// out: original text, heap allocated, long other text 9 6 4 4 1
+// out: 9
+// out: original text, heap allocated, long other text 9 6 5 4 1
+// out: 9
+// out: original text, heap allocated, long other text 9 6 6 4 1
+// out: 6
+// out: original text, heap allocated, long other text 10 6 7 4 1
+// out: 9
+// out: original text, heap allocated, long other text 12 6 9 4 1
+// out: 6
+// out: original text, heap allocated, long other text 13 6 9 4 1
+// out: 6
+// out: original text, heap allocated, long other text 14 6 9 4 1
+// out: 9
+// out: original text, heap allocated, long other text 15 6 9 4 1
+// out: 9
+// out: original text, heap allocated, long other text 16 6 9 4 1
+// out: 16
+// out: original text, heap allocated, long other text 16 6 10 4 1
+// out: 16
+// out: original text, heap allocated, long other text 16 6 11 4 1
+// out: 16
+// out: original text, heap allocated, long other text 16 6 11 5 1
+// out: 11
+// out: original text, heap allocated, long other text 17 6 11 5 1
+// out: original text, heap allocated, long other text 28 6 11 5 1
+// out: original text, heap allocated, long other text 39 6 11 5 1
+// out: 11
+// out: original text, heap allocated, long other text 40 6 11 5 1
+// out: 11
+// out: original text, heap allocated, long other text 40 7 11 5 1

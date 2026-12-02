@@ -307,6 +307,25 @@ fn script(s: &mut Session) -> Result<(), String> {
         ],
     )?;
 
+    // An element given a view of what the tuple's other element views
+    // (plan §31.1, the review's MINOR 6): the message, its range, and
+    // where the view given was taken.
+    let elem = "fn bad(t: (str, *String)) {\n    *t.1 = format(\"x\");\n    print(t.0);\n}\nfn go(n: *String) {\n    var t = (\"none\", n);\n    let s: str = *n;\n    t.0 = s;\n    bad(t);\n}\nfn main() {\n    var name = format(\"y\");\n    go(&name);\n    free(name);\n}\n";
+    let euri = "file:///tmp/kl-lsp-test/tuplehole_elem.kl";
+    open(s, euri, elem);
+    let d = s.diagnostics(euri)?;
+    has(
+        "diagnostics of an element given an aliasing view",
+        &d,
+        &[
+            "this gives the tuple `t` two views of `*n`, and one of them is writable",
+            r#""range":{"start":{"line":7,"character":10},"end":{"line":7,"character":11}}"#,
+            r#"{"location":{"uri":"file:///tmp/kl-lsp-test/tuplehole_elem.kl","range":{"start":{"line":6,"character":17},"end":{"line":6,"character":19}}},"message":"the view given is taken here, of `n[..]`"}"#,
+            "\\n= note: `t` holds a view of `*n`",
+            "\\n= help: give the element a view apart from what `t` holds",
+        ],
+    )?;
+
     // The target: a register Linux doesn't allow.
     let hw = "use board;\nfn main() {\n    Uart.tx_data = 65;\n}\n";
     let huri = "file:///tmp/kl-lsp-test/uart.kl";
