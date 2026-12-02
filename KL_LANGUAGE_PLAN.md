@@ -20992,3 +20992,128 @@ for byte; tests/ir.sums identical to e8d030f's (not one line changed);
 every earlier probe (core 136, verify 87, verify2 46, verify3 107,
 verify4 51) with e8d030f's verdict but n6 and n9 (ran, now refused); a9c
 and a9t, main's tuple hole, the only panics.
+
+## 34. Fix OP: implicit trait calls are checked as method calls
+
+**What.** Found by V-a's third verification (~/.cache/kl-va-review/
+verify3.md, MAJOR 2; confirmed by the supervisor on main b03e437; a small
+soundness fix on main, as fix CC was: "its own small fix now", Graham,
+2026-12-02): an operator, a compound assignment, `[]` and `?` call a
+trait's method, and their type arguments skipped the checks every
+explicit call makes. A call, method call or path call settles its type
+arguments through `generic.rs`'s `settle`: each must be storable (U's
+rule, §23.4: a view, or a tuple or `Option` holding one, is no type
+argument), or, for a view closure given to an `Fn`-bounded parameter, it
+is J's obligation (§30.5.5). user_ops.rs's `op_call`, which makes the
+call of `ops.Add.add` for `a + b` (and of every `ops` method an operator
+stands for), and option.rs's `?` (the call of `From.from` that converts
+the error) built `H::Call(fid, [Self, ...], ..)` without that step. So
+`t.add(L { v: 5 })` on `t = (|| k, 1)` was refused, and `t + L { v: 5 }`
+was accepted, through the same `impl`:
+
+```kl
+impl<A: Fn() -> i64, B> Add<L> for (A, B) {
+    type Output = box (A, B);
+    fn add(self: Self, r: L) -> box (A, B) { var p = alloc((A, B)); *p = self; p }
+}
+fn main() {
+    let bx = { var k2: [dyn]i64 = []; append(&k2, 3); let t = (|| k2[0], 1); t + L { v: 5 } };
+    var w: [dyn]i64 = []; append(&w, 999);
+    print(((*bx).0)(), "\n");     // main: 999, k2's freed buffer reused by `w`
+}
+```
+
+The `impl` is generic over the tuple's parts (Kl has no `impl` for one
+instance, §25), and a generic body may store, box or make (`alloc(A)`) its
+`A`, which U's rule says is never a view: the boxed view closure outlived
+`k2` (a use after free: `--checked` panics), and an `impl` making a zeroed
+`A` called a null view closure. The same for `+=`, `t[i]`, `t[i] = v`,
+`&t[i]`, an `Option` (`Some(&k) + M`), plain views (`(&k, 1)`, a slice),
+and `?` converting an error into a type holding a view (`From<E> for (A,
+B)` making a zeroed `(*const i64, i64)`).
+
+**The rule.** Every implicit trait call is checked exactly as the
+explicit call it stands for: its type arguments (`Self`, the trait's
+arguments, the method's own) go through the same function as a written or
+inferred call's, `FnChecker::targs_ok` (settle's loop, moved out of it:
+`storable_arg`, else J's `pending_arg`, else U's error); the error names
+the call (a note: "`+` here is the call `ops.Add.add`, whose `Self` is
+this type"). The type arguments are exactly the explicit form's: `a + b`
+is `Add.add` with `[A, B]` as `a.add(b)` has them, `a[i]` is `Index.index`
+with `[A, I]` as `*a.index(i)` (and `IndexMut.index_mut` where written,
+the same arguments), `a += b` is `AddAssign.add_assign` with `[A, B]`, `x?`
+is `From.from` with `[F, E]` as `F.from(e)`. J's walk over templates
+(call-only verdicts) already saw an operator's `H::Call` as any call
+(probe p9), so nothing changes there.
+
+**Every implicit trait call, and whether main checked it:**
+
+| desugaring | where | main | OP |
+|---|---|---|---|
+| `a op b` (the ten binary operators, both operand orders: rule (c)'s `2 * f`) | user_ops.rs `trait_binary_first`/`_second` → `op_call` | **no** | checked |
+| `-a`, `!a` | `trait_unary` → `op_call` | no (unreachable: `Neg`/`Not` have no argument, so the orphan rule refuses an `impl` for a tuple or `Option`; a struct or enum of the program can't hold a view, §23.4) | checked |
+| `a op= b` | `trait_compound` → `op_call` | **no** | checked |
+| `a[i]` read, `a[i] = v`, `&a[i]`, `a[i] op= v` | `trait_index` → `op_call`; `writable_place`/`writable_addr` turn the same call into `index_mut` | **no** | checked (at the `index` call) |
+| `x?` converting the error | option.rs, `From.from` | **no** | checked |
+| `for x in it` | iter_for.rs → `trait_call_on` (the method call's own path) | yes | yes |
+| `x.into()`, `x.try_into()` (by rule `T.from(x)`) | the method call (`settle` on `Into`'s arguments) | yes | yes |
+| `==`, `<`, `cmp`, `clone`, `drop`, printing, `{}`/`{:?}`, `append` to a String | built-in operations reaching a program's `PartialEq`/.../`Display` `impl` per part (mono_traits.rs) | n/a: prelude traits, so the orphan rule allows a program's `impl` only for its own structs and enums, which can't hold a view; the built-in ones refuse closures | unchanged |
+| `f(..)` on a closure, an `Fn`-bounded `F`, `*G` | closures.rs: the closure's own body, or `Fn.call` with `[F, Args]` | n/a: no program `impl` (the `Fn` traits are klc's, by rule); `F` was checked where given | unchanged |
+| `sum()`, `product()`, iterator adapters | lib/iter.kl, explicit calls | yes | yes |
+| deref | Kl has no `Deref` trait | n/a | n/a |
+
+So the reachable gaps were the four with **no**: an `ops` trait with an
+argument of the program's own (`Add<L>`, `Index<L>`: the orphan rule's
+case for a built-in `Self`), and `?`.
+
+**The probes** (~/.cache/kl-op-tmp/probes, `run.sh`; each with its Rust
+twin where Rust has one: through a wrapper struct, since Rust's orphan rule
+refuses `impl Add<L> for (A, B)`; x86, plain and `--checked`):
+
+| Form | main | OP | rustc |
+|---|---|---|---|
+| p1: `t + L` on `(|| k, 1)`, the `impl` making a zeroed `A` | panic: null pointer dereference | refused (U's error, the `+` note) | n/a (no zeroed closure in safe Rust) |
+| p1_ex: the same as `t.add(L { .. })` | refused | refused | n/a |
+| p2: `t + L` whose `impl` boxes `self`, read after `k2`'s block | 999 (freed memory); `--checked`: use after free | refused | E0597 |
+| p3: `t[L]` (`Index`), and `Some(|| k) + L` making a zeroed `T` | 1, then panic: null pointer dereference | refused, both | n/a |
+| p5: `t += L`, `t[L]`, `t[L] = 7`, `&t[L]` on `(|| k, 1)` (bodies that only read) | 1, 7 | refused, each | 1, 7 |
+| p6: `r?` converting `E` to `(*const i64, i64)` by `From<E> for (A, B)` making a zeroed tuple | panic: null pointer dereference | refused (the `?` note) | n/a |
+| p6_ex: the same as `From.from(e)` | refused | refused | n/a |
+| p7: `(&k[0], 1) + L` boxing `self`, read after `k`'s block | 5 (a dead stack slot) | refused | E0597 |
+| p8: `(|| k, 1) + L` whose `add` only calls the closure; then `(move || k, 1) + L` | 8, 4, 5 | refused (the first) | 8, 4, 5 |
+| p9: `(g, 1) + L` in `f<F: Fn() -> i64>`, `f(|| k)` | refused (J: `f` keeps its `F`) | the same | 8, 8 |
+| p10: V-a's opadd (`P2<Cr, String> + String`, an owning closure) | 4 | 4 | 4, 4 |
+| op_values: owning closures, numbers and Strings in tuples and `Option`s, through `+`, `+=`, `[]`, `[] =`, a box kept, and `?` to a struct | as rustc | as rustc | 8, 8 3 1, 7, 30, 3, 4 3, 3, 40 |
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **OP-D1. An implicit call is refused exactly where its explicit form is,
+  even where the `impl`'s body would be sound for the view.** p8 and p5
+  (an `add` that only calls the closure; `index` returning `&self.1`) are
+  sound, and rustc accepts their twins; main refused their explicit forms
+  (`t.add(..)`, `*t.index(..)`) by U's rule, which judges type arguments,
+  not bodies. The brief's governing rule allows a new refusal only where
+  the explicit form is refused on main; these are, but the rule's
+  parenthesis ("and rustc refuses, or the program is unsound") doesn't
+  hold for them. The alternatives: judge the `impl`'s body as J judges a
+  function's `Fn`-bounded parameter (a call-only verdict for an `impl`'s
+  parameters: V-a's VA21 "Self" obligation, a milestone's work, and an
+  operator would then accept what its method call refuses); or check
+  only the forms that are unsound (no rule can tell them apart before the
+  body is judged). The one rule ("an operator is its method call") is
+  the safest, keeps one judgement point for V-a to widen (`targs_ok`), and
+  refuses no program of the repository or the guide (the checks below).
+  For Graham: whether p5/p8's forms should wait for V-a (as their method
+  calls do), as decided here.
+- **OP-D2. `?` is checked too**, though the verifier's list didn't name
+  it: `From<E> for (A, B)` (a local `E` in the trait's arguments, so the
+  orphan rule allows it) converts an error into a view-holding tuple that
+  a function may return (p6, a null view on main). Its explicit form
+  `From.from(e)` was refused.
+- **OP-D3. One function for both paths.** settle's loop became
+  `targs_ok`, which settle and the implicit calls (`implicit_call_ok`, in
+  user_ops.rs: per type argument, adding the note) both call, rather than
+  a copy in user_ops.rs: V-a's VA28 and later judgement-point changes then
+  reach operators without a second edit. The error is U's, word for word,
+  with one note naming the call; returned as an error expression (not
+  `None`), so `op_error`'s "mismatched types for `+`" isn't added.
