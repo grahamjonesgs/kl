@@ -126,22 +126,22 @@ fn u03_coerced_elem(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c:
 fn main() {
 }
 
-// error: tuplehole_review.kl:24:41: error: this tuple holds two views of `*n`, and one of them is writable
-// error: tuplehole_review.kl:32:80: error: this tuple holds two views of `*n`, and one of them is writable
-// error: tuplehole_review.kl:40:33: error: this tuple holds two views of `p.x`, and one of them is writable
-// error: tuplehole_review.kl:48:80: error: this tuple holds two views of `*n`, and one of them is writable
-// error: tuplehole_review.kl:56:113: error: this tuple holds two views of `*n`, and one of them is writable
-// error: tuplehole_review.kl:64:69: error: this tuple holds two views of `*n`, and one of them is writable
-// error: tuplehole_review.kl:71:27: error: this gives the tuple `t` two views of `*n`, and one of them is writable
+// error: tuplehole_review.kl:24:41: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:32:80: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:40:33: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:48:80: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:56:113: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:64:69: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:71:27: error: this gives the tuple `t` two views that may view one place, and one of them is writable
 // error: tuplehole_review.kl:75:32: error: this tuple holds two views of `*n`, and one of them is writable
 // error: tuplehole_review.kl:79:25: error: this tuple holds two views of `p.x`, and one of them is writable
 // error: tuplehole_review.kl:83:39: error: this tuple holds two views of `p.x`, and one of them is writable
 // error: tuplehole_review.kl:87:25: error: this tuple holds two views of `p.x`, and one of them is writable
 // error: tuplehole_review.kl:91:9: error: this tuple holds two views of `*n`, and one of them is writable
-// error: tuplehole_review.kl:94:57: error: this tuple holds two views of what `t` views, and one of them is writable
+// error: tuplehole_review.kl:94:57: error: this tuple holds two views that may view one place, and one of them is writable
 // error: tuplehole_review.kl:101:42: error: this tuple holds two views of `*n`, and one of them is writable
-// error: tuplehole_review.kl:105:61: error: this tuple holds two views of what `t` views, and one of them is writable
-// error: tuplehole_review.kl:111:62: error: this tuple holds two views of `p.x`, and one of them is writable
-// error: tuplehole_review.kl:115:53: error: this tuple holds two views of `p.x`, and one of them is writable
-// error: tuplehole_review.kl:123:92: error: this tuple holds two views of `q.y`, and one of them is writable
+// error: tuplehole_review.kl:105:61: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:111:62: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:115:53: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:123:92: error: this tuple holds two views that may view one place, and one of them is writable
 // error: 18 errors found

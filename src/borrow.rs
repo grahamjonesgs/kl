@@ -284,21 +284,28 @@ pub enum Ev {
     Elems(Vec<Elem>, Span),
     /// `dst` (just given the loans of `srcs`) is a new value made of
     /// theirs: a tuple literal, an `Option` or `Result` of a view
-    /// (milestone TH: its views lie where theirs do, plan §31).
-    Made { dst: Var, srcs: Vec<Var> },
+    /// (milestone TH: its views lie where theirs do, plan §31). For a tuple
+    /// literal, `fields` gives each element's variable by its index (None:
+    /// it holds no view), whose parts are then known (§31.2).
+    Made { dst: Var, srcs: Vec<Var>, fields: Option<Vec<(u32, Option<Var>)>> },
     /// `dst` (just given the loans of `src`) is the part of `src`'s value
     /// at `path` (milestone TH, plan §31): an element of a tuple (`t.0`,
     /// a pattern's `(x, _)`), a variant's value; `exact` unless the path
     /// stops short of it (through what a view or an owner holds); `ro`
     /// when that part (if exact) holds no writable view, by its type.
     Part { dst: Var, src: Var, path: Vec<u32>, exact: bool, ro: bool },
-    /// A view given to the element at `at` of a tuple holding views (`t.0 =
-    /// v`, milestone TH): `new`, checked against `old`, the tuple's value
-    /// before (all of its loans: its other elements', and the replaced
-    /// one's), if the tuple `tuple` is used after; `write` when the element
-    /// or another one is a writable view. A view made from the replaced
-    /// element (its part, by the dataflow) is apart from the others.
-    ElemAssign { new: Var, old: Var, tuple: Var, at: Vec<u32>, write: bool, span: Span, name: String },
+    /// A value given to the element at `at` of a tuple holding views (`t.0
+    /// = v`, milestone TH): `new` (None: it holds no view), checked against
+    /// `old`, the tuple's value before (all of its loans: its other
+    /// elements', and the replaced one's); `write` when the element or
+    /// another one is a writable view; `others`, the paths of the tuple's
+    /// other elements holding views (siblings of `at` and of its prefixes).
+    /// A view within the replaced element (its part, by the dataflow) is
+    /// apart from the others; one apart by the parts of the others is too;
+    /// else the tuple may hold two views of one place, an error if it is
+    /// used before an assignment to an element makes them apart again
+    /// (§31.2: a swap, `let x = t.0; t.0 = t.1; t.1 = x;`).
+    ElemAssign { new: Option<Var>, old: Var, tuple: Var, at: Vec<u32>, others: Vec<Vec<u32>>, write: bool, span: Span, name: String },
     /// `swap`'s two places (milestone I, the second verification's
     /// BLOCKER 1): refused if they overlap and one is a view a call made
     /// (`index_mut`'s, a method's): two writable views of one owner, as
@@ -782,18 +789,38 @@ fn writes_besides(t: &Type, path: &[u32], d: &crate::types::Defs) -> bool {
 
 /// The element path (milestone TH) from the tuple `root` to `e`, a chain
 /// of elements of tuples holding views over it (`t.0.1`: [0, 1]).
-fn elem_path(e: &hir::Expr, root: &hir::Expr) -> Vec<u32> {
+/// None (an internal error at the caller: closed, never a shorter path)
+/// if it isn't one.
+fn elem_path(e: &hir::Expr, root: &hir::Expr) -> Option<Vec<u32>> {
     let mut out = Vec::new();
     let mut x = e;
     while !std::ptr::eq(x, root) {
-        let H::Field(b, k) = &x.kind else {
-            debug_assert!(false, "elem_path: not a chain of elements");
-            break;
-        };
+        let H::Field(b, k) = &x.kind else { return None };
         out.push(*k as u32);
         x = b;
     }
     out.reverse();
+    Some(out)
+}
+
+/// The paths of a tuple's elements holding views, other than the one at
+/// `at` and what holds it (milestone TH): the siblings of `at` and of each
+/// of its prefixes (`((A, B), C)` at `[0, 1]`: `[0, 0]`, `[1]`).
+fn sibling_paths(t: &Type, at: &[u32], d: &crate::types::Defs) -> Vec<Vec<u32>> {
+    let mut out = Vec::new();
+    let mut t = t.clone();
+    for (l, &k) in at.iter().enumerate() {
+        let Type::Struct(sid) = t else { break };
+        for (j, (_, ft)) in d.structs[sid].fields.iter().enumerate() {
+            if j as u32 != k && view_like(ft, d) {
+                let mut p = at[..l].to_vec();
+                p.push(j as u32);
+                out.push(p);
+            }
+        }
+        let Some(f) = d.structs[sid].fields.get(k as usize) else { break };
+        t = f.1.clone();
+    }
     out
 }
 
@@ -1503,24 +1530,22 @@ impl<'a> Builder<'a> {
                     // (milestone TH), unless it is made from the element it
                     // replaces (`t.0 = next(t.0)`): loans.rs decides, by the
                     // tuple's value before.
-                    let at = elem_path(p, root);
-                    let check = v.map(|nv| {
-                        let old = self.temp();
-                        self.emit(Ev::Copy { dst: old, srcs: vec![lv] });
-                        let d = self.prog.defs();
-                        let write = view_writes(&p.ty, &d) || writes_besides(&root.ty, &at, &d);
-                        (nv, old, write)
-                    });
+                    let Some(at) = elem_path(p, root) else {
+                        self.errors.push(Diag::error(p.span, "internal error: an element assigned that isn't a chain of a tuple's elements (milestone TH)"));
+                        return;
+                    };
+                    let old = self.temp();
+                    self.emit(Ev::Copy { dst: old, srcs: vec![lv] });
+                    let d = self.prog.defs();
+                    let write = view_writes(&p.ty, &d) || writes_besides(&root.ty, &at, &d);
+                    let others = sibling_paths(&root.ty, &at, &d);
                     let mut srcs = vec![lv];
                     srcs.extend(v);
-                    self.emit(Ev::Copy { dst: lv, srcs: srcs.clone() });
+                    self.emit(Ev::Copy { dst: lv, srcs });
                     // A new value (milestone TH), made of the old one's other
-                    // elements and the new view.
-                    self.emit(Ev::Made { dst: lv, srcs });
-                    if let Some((new, old, write)) = check {
-                        let name = self.f.locals[id].name.clone();
-                        self.emit(Ev::ElemAssign { new, old, tuple: lv, at, write, span: x.span, name });
-                    }
+                    // elements and the new view: loans.rs.
+                    let name = self.f.locals[id].name.clone();
+                    self.emit(Ev::ElemAssign { new: v, old, tuple: lv, at, others, write, span: x.span, name });
                     self.emit(Ev::Init(pl));
                     return;
                 }
@@ -1990,8 +2015,11 @@ impl<'a> Builder<'a> {
                     return Some(self.static_var());
                 };
                 let mut elems: Vec<Elem> = Vec::new();
+                let mut fields: Vec<(u32, Option<Var>)> = Vec::new();
                 for (k, x) in fs {
-                    if let Some(v) = self.expr(x, Mode::Value) {
+                    let v = self.expr(x, Mode::Value);
+                    fields.push((*k as u32, v));
+                    if let Some(v) = v {
                         let ft = &self.prog.structs[*sid].fields[*k].1;
                         let name = match &strip(x).kind {
                             H::Local(id) => Some(self.f.locals[*id].name.clone()),
@@ -2006,7 +2034,7 @@ impl<'a> Builder<'a> {
                 }
                 let d = self.temp();
                 self.emit(Ev::Copy { dst: d, srcs: srcs.clone() });
-                self.emit(Ev::Made { dst: d, srcs });
+                self.emit(Ev::Made { dst: d, srcs, fields: Some(fields) });
                 return Some(d);
             }
             H::StructLit(fs) => {
@@ -2024,7 +2052,7 @@ impl<'a> Builder<'a> {
                 let srcs: Vec<Var> = xs.iter().filter_map(|x| self.expr(x, Mode::Value)).collect();
                 let d = self.temp();
                 self.emit(Ev::Copy { dst: d, srcs: srcs.clone() });
-                self.emit(Ev::Made { dst: d, srcs });
+                self.emit(Ev::Made { dst: d, srcs, fields: None });
                 return Some(d);
             }
             H::ArrayLit(xs) | H::Variant(_, _, xs) | H::FloatOp(_, xs) => {
@@ -2479,11 +2507,13 @@ impl<'a> Builder<'a> {
                 let t = self.temp();
                 self.set_base(t, v);
                 self.emit(Ev::Copy { dst: t, srcs: vec![v] });
-                let path = elem_path(e, root);
+                // (A chain of elements, by `tuple_root`; were it not, a part
+                // somewhere in the tuple, not exact: closed.)
+                let (path, exact) = elem_path(e, root).map_or((Vec::new(), false), |p| (p, true));
                 // (By the tuple's type: `e`'s may be what it is given as,
                 // `*const T` for a `*T` element.)
-                let ro = elem_ty(&root.ty, &path, &self.prog.defs()).is_some_and(|t| !view_writes(&t, &self.prog.defs()));
-                self.emit(Ev::Part { dst: t, src: v, path, exact: true, ro });
+                let ro = exact && elem_ty(&root.ty, &path, &self.prog.defs()).is_some_and(|t| !view_writes(&t, &self.prog.defs()));
+                self.emit(Ev::Part { dst: t, src: v, path, exact, ro });
                 return Some(t);
             }
             // A str in storage: static.

@@ -4,7 +4,11 @@
 // tuple, round a loop; read-only views of one place beside a writable view
 // of another; an element given a view made from itself; read-only
 // elements beside an element of a call's result. Main and rustc
-// accept each (rustc refuses q20's twin only as a move).
+// accept each (rustc refuses q20's twin only as a move). And (§31.2) the
+// verification's: names given elements carried past a join or round a
+// loop beside a reassigned tuple (j01-j05), and elements swapped one at a
+// time (e01-e04, m08), also using the element given the view in between
+// (u06, as Rust: `t.1` is moved, `t.0` usable).
 struct Pair { x: i64, y: i64 }
 fn get_x(p: *Pair) -> *i64 { &p.x }
 fn get_mut(a: *[dyn]i64, i: i64) -> *i64 { &a[i] }
@@ -141,6 +145,51 @@ fn wr2_u05_ro_str_elem(t: (*i64, str)) { *t.0 += 1; print(t.1, "\n"); }
 fn u05_ro_str_elem(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
     let t: (*i64, str) = (&p.x, "lit"); wr2_u05_ro_str_elem((swr_u05_ro_str_elem(t).1, t.1));
 }
+
+fn j01_if_both_reassigned(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); var x = t.0; if c { t = (t.1, t.0); x = t.0; } bump2((x, t.1));
+}
+
+fn j02_loop_carried_elem(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); var x = t.0; var i = 0; while i < 3 { bump2((x, t.1)); t = (t.1, t.0); x = t.0; i += 1; }
+}
+
+fn j03_destr_before_if(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); var (x, y) = t; if c { t = (t.1, t.0); x = t.0; y = t.1; } bump2((y, x));
+}
+
+fn j04_two_copies_join(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); var u = t; if c { t = (t.1, t.0); u = t; } bump2((t.0, u.1));
+}
+
+fn j05_loop_destr_carried(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); var x = t.0; var y = t.1; var i = 0; while i < 3 { bump2((y, x)); let u = (y, x); x = u.0; y = u.1; i += 1; }
+}
+
+fn e01_swap_via_temp(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); let x = t.0; t.0 = t.1; t.1 = x; bump2(t);
+}
+
+fn e02_swap_destr(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); let (x, y) = t; t.0 = y; t.1 = x; bump2(t);
+}
+
+fn bad2_e03_swap_str(t: (*String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+fn e03_swap_str(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (n, m); let x = t.0; t.0 = t.1; t.1 = x; bad2_e03_swap_str(t);
+}
+
+fn e04_swap_in_loop(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); var i = 0; while i < 3 { let x = t.0; t.0 = t.1; t.1 = x; i += 1; } bump2(t);
+}
+
+fn m08_two_elem_assign_swap(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); let (x, y) = t; t.0 = y; t.1 = x; bump2(t);
+}
+
+fn u06_swap_use_assigned(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); let x = t.0; t.0 = t.1; *t.0 += 1; t.1 = x; bump2(t);
+}
 fn main() {
     var name = format("original text, heap allocated, long");
     var other = format("other text");
@@ -198,6 +247,28 @@ fn main() {
     print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
     u05_ro_str_elem(&name, &other, &pr, &qr, &v, true);
     print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    j01_if_both_reassigned(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    j02_loop_carried_elem(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    j03_destr_before_if(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    j04_two_copies_join(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    j05_loop_destr_carried(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    e01_swap_via_temp(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    e02_swap_destr(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    e03_swap_str(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    e04_swap_in_loop(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    m08_two_elem_assign_swap(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
+    u06_swap_use_assigned(&name, &other, &pr, &qr, &v, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, " ", qr.y, " ", v[0], "\n");
     free(name); free(other); free(v);
 }
 
@@ -248,3 +319,29 @@ fn main() {
 // out: original text, heap allocated, long other text 41 7 11 5 1
 // out: lit
 // out: original text, heap allocated, long other text 42 7 11 5 1
+// out: 11
+// out: original text, heap allocated, long other text 43 7 11 5 1
+// out: 43
+// out: 12
+// out: 44
+// out: original text, heap allocated, long other text 44 7 13 5 1
+// out: 44
+// out: original text, heap allocated, long other text 44 7 14 5 1
+// out: 14
+// out: original text, heap allocated, long other text 45 7 14 5 1
+// out: 14
+// out: 46
+// out: 15
+// out: original text, heap allocated, long other text 47 7 15 5 1
+// out: 15
+// out: original text, heap allocated, long other text 48 7 15 5 1
+// out: 15
+// out: original text, heap allocated, long other text 49 7 15 5 1
+// out: other text
+// out: replacement text that is long enough other text 49 7 15 5 1
+// out: 15
+// out: replacement text that is long enough other text 50 7 15 5 1
+// out: 15
+// out: replacement text that is long enough other text 51 7 15 5 1
+// out: 16
+// out: replacement text that is long enough other text 52 7 16 5 1

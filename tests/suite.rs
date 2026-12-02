@@ -1727,6 +1727,45 @@ fn tests_not_lowered(out_dir: &Path) -> Result<(), String> {
     if irs[0] != irs[1] { Err("the IR changed when tests were added".into()) } else { Ok(()) }
 }
 
+/// The tuple rule's fixpoint (milestone TH, plan §31.2) gives up the
+/// values and parts when its budget runs out: with KLC_TH_BUDGET=0 from
+/// the start, a tuple taken apart and made again round a loop is refused
+/// (its elements' loans are the tuple's), aliasing still is, and plain
+/// tuples of apart places are accepted, so the fallback is sound and only
+/// coarser (the verification's NIT 2).
+fn tuple_budget(out_dir: &Path) -> Result<(), String> {
+    let d = out_dir.join("th-budget");
+    std::fs::create_dir_all(&d).unwrap();
+    let pre = "struct Pair { x: i64, y: i64 }\nfn bump2(t: (*i64, *i64)) { *t.0 += 1; *t.1 += 1; }\n";
+    let progs = [
+        ("apart", "fn go(p: *Pair, q: *Pair) { bump2((&p.x, &q.x)); }\n", true, true),
+        ("retuple", "fn go(p: *Pair, q: *Pair) { var t = (&p.x, &q.x); var i = 0; while i < 3 { let (x, y) = t; t = (y, x); i += 1; } bump2(t); }\n", true, false),
+        ("alias", "fn go(p: *Pair, q: *Pair) { let x = &p.x; bump2((x, x)); }\n", false, false),
+        ("swap", "fn go(p: *Pair, q: *Pair) { var t = (&p.x, &q.x); let x = t.0; t.0 = t.1; t.1 = x; bump2(t); }\n", true, false),
+    ];
+    let mut problems = Vec::new();
+    for (name, body, normal, fallback) in progs {
+        std::fs::write(d.join(format!("{name}.kl")), format!("{pre}{body}fn main() {{ var a = Pair {{ x: 1, y: 2 }}; var b = Pair {{ x: 3, y: 4 }}; go(&a, &b); }}\n")).unwrap();
+        for (budget, want) in [(None, normal), (Some("0"), fallback)] {
+            let mut c = Command::new(KLC);
+            c.args(["build", &format!("{name}.kl"), "--target", "x86_64-linux", "--emit-ll", "-o", "-"]).current_dir(&d);
+            if let Some(b) = budget {
+                c.env("KLC_TH_BUDGET", b);
+            } else {
+                c.env_remove("KLC_TH_BUDGET");
+            }
+            let o = c.output().expect("klc runs");
+            if o.status.success() != want {
+                problems.push(format!("{name} with KLC_TH_BUDGET={budget:?}: expected {}, got:\n{}", if want { "accepted" } else { "refused" }, show(&o.stderr)));
+            }
+            if !want && !String::from_utf8_lossy(&o.stderr).contains("one of them is writable") {
+                problems.push(format!("{name} with KLC_TH_BUDGET={budget:?}: not the tuple rule's error:\n{}", show(&o.stderr)));
+            }
+        }
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
 fn klausscpu_clang_available() -> bool {
     let p = std::env::var_os("KLC_KLAUSSCPU_CLANG").map_or_else(
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../klausscpu-runtime/linux/rustc/klausscpu-clang"),
@@ -2179,6 +2218,10 @@ fn main() {
         jobs.push(("klc test: the libraries' own tests (lib/*.kl)".into(), Box::new(move || library_tests(&d))));
         let d = out_dir.clone();
         jobs.push(("klc test: test fns aren't lowered in a normal build".into(), Box::new(move || tests_not_lowered(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "tuplehole: the tuple rule's budget".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("tuplehole: the tuple rule's budget (KLC_TH_BUDGET)".into(), Box::new(move || tuple_budget(&d))));
     }
     if filter.as_ref().is_none_or(|f| "gtraits: many generic functions bounded by an associated type".contains(f.as_str())) {
         let d = out_dir.clone();

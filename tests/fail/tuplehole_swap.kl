@@ -1,0 +1,62 @@
+// The tuple rule's element assignments (plan §31.2): one that may leave the
+// tuple holding two views of one place, one writable, is an error where
+// the tuple is used before another element assignment makes them apart
+// (a swap, `let x = t.0; t.0 = t.1; t.1 = x;`, is not:
+// tests/run/tuplehole_parts_ok.kl). Using the element given the view is
+// fine, as Rust takes the other for moved; using the other element, or
+// the whole tuple, is the error. rustc refuses each one's Rust twin, with
+// the code given.
+struct Pair { x: i64, y: i64 }
+
+fn bump2(t: (*i64, *i64)) {
+    *t.0 += 1;
+    *t.1 += 1;
+}
+
+fn freed(n: *String) {
+    var t = ("static", n);
+    let s: str = *n;
+    t.0 = s; // E0506
+    *t.1 = format("replacement text that is long enough");
+    print(t.0, "\n");
+}
+
+fn half_swap(p: *Pair, q: *Pair) {
+    var t = (&p.x, &q.x);
+    t.0 = t.1; // E0382
+    bump2(t);
+}
+
+fn loop_swap(p: *Pair, q: *Pair, c: bool) {
+    var t = (&p.x, &q.x);
+    var i = 0;
+    while i < 3 {
+        let x = t.0;
+        t.0 = t.1; // E0382
+        if c {
+            t.1 = x;
+        }
+        bump2(t);
+        i += 1;
+    }
+}
+
+fn other_elem(p: *Pair, q: *Pair) {
+    var t = (&p.x, &q.x);
+    let x = t.0;
+    t.0 = t.1; // E0382
+    *t.1 += 1;
+    t.1 = x;
+    bump2(t);
+}
+
+fn main() {
+}
+
+// error: tuplehole_swap.kl:19:11: error: this gives the tuple `t` two views of `*n`, and one of them is writable
+// error: tuplehole_swap.kl:26:11: error: this gives the tuple `t` two views that may view one place, and one of them is writable
+// error: tuplehole_swap.kl:27:5: note: and the tuple is used here, while it may hold both
+// error: tuplehole_swap.kl:35:15: error: this gives the tuple `t` two views that may view one place, and one of them is writable
+// error: tuplehole_swap.kl:47:11: error: this gives the tuple `t` two views that may view one place, and one of them is writable
+// error: = note: and an element of the tuple is used while it may hold both, before another element assignment makes them apart
+// error: 4 errors found
