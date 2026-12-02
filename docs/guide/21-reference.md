@@ -1410,8 +1410,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   constant isn't allowed in a generic `impl`; `where` is not on traits or
   structs; no `unsafe trait`, no `impl Trait` in a type. Operators:
   `PartialEq` and `PartialOrd` have no `Rhs` (a type compares only with
-  itself); no operators on views (`&a + &b`), nor on a tuple or `Option`
-  holding one (an operator is its method's call, whose type arguments
+  itself); no operators on views (`&a + &b`), nor on a tuple, `Option` or
+  `Result` holding one (an operator is its method's call, whose type arguments
   hold no view: `t + x` is refused where `t.add(x)` is); user slicing through
   `Index` (`g[a..b]`) isn't there; `3.into()` is an `i64`. **Iteration**
   (chapter 12): no adapter that takes a function yet (`map`, `filter`,

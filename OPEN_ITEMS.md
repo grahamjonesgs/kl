@@ -773,7 +773,7 @@ Graham may reorder):
 - **Fix OP** (§2, "Operators and indexing skip the view checks"; plan
   §34; branch `opcheck`; a small soundness fix on main like CC): an
   operator, `+=`, `[]` and `?`'s `From` are checked as the method calls
-  they stand for, so a tuple or `Option` holding a view is refused as
+  they stand for, so a tuple, `Option` or `Result` holding a view is refused as
   their type argument, as `t.add(..)` refuses it. Commits OP1 01944bc,
   OP2 832ca55, OP3 d16df13, OP4 (status). Against main: the repository's
   and the guide's 1181 programs 0 newly refused, 0 IR or diagnostics
@@ -903,7 +903,7 @@ the build, core and tools reviews with verification, the board, the merge
   refused (U: no view is a type argument): an `impl` boxing `self` kept the
   view closure past its block (main printed 999 from freed memory;
   `--checked`: use after free), one making a zeroed `A` called a null
-  closure; the same for `+=`, `t[i]`, `t[i] = v`, `&t[i]`, `Option`s,
+  closure; the same for `+=`, `t[i]`, `t[i] = v`, `&t[i]`, `Option`s, `Result`s,
   plain views, and `?` converting an error into a view-holding tuple.
   **Fixed** (fix OP, branch `opcheck`, plan §34): every implicit trait
   call's type arguments go through the explicit calls' check

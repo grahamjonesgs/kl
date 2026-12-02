@@ -21002,8 +21002,8 @@ soundness fix on main, as fix CC was: "its own small fix now", Graham,
 trait's method, and their type arguments skipped the checks every
 explicit call makes. A call, method call or path call settles its type
 arguments through `generic.rs`'s `settle`: each must be storable (U's
-rule, §23.4: a view, or a tuple or `Option` holding one, is no type
-argument), or, for a view closure given to an `Fn`-bounded parameter, it
+rule, §23.4: a view, or a tuple, `Option` or `Result` holding one, is no
+type argument), or, for a view closure given to an `Fn`-bounded parameter, it
 is J's obligation (§30.5.5). user_ops.rs's `op_call`, which makes the
 call of `ops.Add.add` for `a + b` (and of every `ops` method an operator
 stands for), and option.rs's `?` (the call of `From.from` that converts
@@ -21028,8 +21028,9 @@ instance, §25), and a generic body may store, box or make (`alloc(A)`) its
 `A`, which U's rule says is never a view: the boxed view closure outlived
 `k2` (a use after free: `--checked` panics), and an `impl` making a zeroed
 `A` called a null view closure. The same for `+=`, `t[i]`, `t[i] = v`,
-`&t[i]`, an `Option` (`Some(&k) + M`), plain views (`(&k, 1)`, a slice),
-and `?` converting an error into a type holding a view (`From<E> for (A,
+`&t[i]`, an `Option` (`Some(&k) + M`), a `Result` (`Result<*const i64,
+i64> + L`, the review's a2_res), plain views (`(&k, 1)`, a slice), and `?`
+converting an error into a type holding a view (`From<E> for (A,
 B)` making a zeroed `(*const i64, i64)`).
 
 **The rule.** Every implicit trait call is checked exactly as the
@@ -21038,7 +21039,10 @@ arguments, the method's own) go through the same function as a written or
 inferred call's, `FnChecker::targs_ok` (settle's loop, moved out of it:
 `storable_arg`, else J's `pending_arg`, else U's error); the error names
 the call (a note: "`+` here is the call `ops.Add.add`, whose `Self` is
-this type"). The type arguments are exactly the explicit form's: `a + b`
+this type"; for a written place, `t[i] = v`, `t[i] op= v`, `&t[i]` given
+for a `*T`, the call made, `ops.IndexMut.index_mut`), and its help is an
+operand's (hold an owner, not a view; the method call refuses it too,
+until V) in place of U's, which addresses a generic function's writer. The type arguments are exactly the explicit form's: `a + b`
 is `Add.add` with `[A, B]` as `a.add(b)` has them, `a[i]` is `Index.index`
 with `[A, I]` as `*a.index(i)` (and `IndexMut.index_mut` where written,
 the same arguments), `a += b` is `AddAssign.add_assign` with `[A, B]`, `x?`
@@ -21051,7 +21055,7 @@ is `From.from` with `[F, E]` as `F.from(e)`. J's walk over templates
 | desugaring | where | main | OP |
 |---|---|---|---|
 | `a op b` (the ten binary operators, both operand orders: rule (c)'s `2 * f`) | user_ops.rs `trait_binary_first`/`_second` → `op_call` | **no** | checked |
-| `-a`, `!a` | `trait_unary` → `op_call` | no (unreachable: `Neg`/`Not` have no argument, so the orphan rule refuses an `impl` for a tuple or `Option`; a struct or enum of the program can't hold a view, §23.4) | checked |
+| `-a`, `!a` | `trait_unary` → `op_call` | no (unreachable: `Neg`/`Not` have no argument, so the orphan rule refuses an `impl` for a tuple, `Option` or `Result`; a struct or enum of the program can't hold a view, §23.4) | checked |
 | `a op= b` | `trait_compound` → `op_call` | **no** | checked |
 | `a[i]` read, `a[i] = v`, `&a[i]`, `a[i] op= v` | `trait_index` → `op_call`; `writable_place`/`writable_addr` turn the same call into `index_mut` | **no** | checked (at the `index` call) |
 | `x?` converting the error | option.rs, `From.from` | **no** | checked |
@@ -21081,6 +21085,7 @@ refuses `impl Add<L> for (A, B)`; x86, plain and `--checked`):
 | p6_ex: the same as `From.from(e)` | refused | refused | n/a |
 | p7: `(&k[0], 1) + L` boxing `self`, read after `k`'s block | 5 (a dead stack slot) | refused | E0597 |
 | p8: `(|| k, 1) + L` whose `add` only calls the closure; then `(move || k, 1) + L` | 8, 4, 5 | refused (the first) | 8, 4, 5 |
+| p11: `Result<*const i64, i64> + L` boxing `self`, read after `k`'s block (the review's a2_res) | 999 (freed memory); `--checked`: use after free | refused | E0597 |
 | p9: `(g, 1) + L` in `f<F: Fn() -> i64>`, `f(|| k)` | refused (J: `f` keeps its `F`) | the same | 8, 8 |
 | p10: V-a's opadd (`P2<Cr, String> + String`, an owning closure) | 4 | 4 | 4, 4 |
 | op_values: owning closures, numbers and Strings in tuples and `Option`s, through `+`, `+=`, `[]`, `[] =`, a box kept, and `?` to a struct | as rustc | as rustc | 8, 8 3 1, 7, 30, 3, 4 3, 3, 40 |
@@ -21088,7 +21093,9 @@ refuses `impl Add<L> for (A, B)`; x86, plain and `--checked`):
 **Decisions** (decided by Claude, for Graham to review):
 
 - **OP-D1. An implicit call is refused exactly where its explicit form is,
-  even where the `impl`'s body would be sound for the view.** p8 and p5
+  even where the `impl`'s body would be sound for the view.** *Accepted by
+  Graham, 2026-12-02*: the sound forms (p5, p8, the corpus's 15) wait for
+  V-a, as their method calls do. p8 and p5
   (an `add` that only calls the closure; `index` returning `&self.1`) are
   sound, and rustc accepts their twins; main refused their explicit forms
   (`t.add(..)`, `*t.index(..)`) by U's rule, which judges type arguments,
@@ -21103,8 +21110,6 @@ refuses `impl Add<L> for (A, B)`; x86, plain and `--checked`):
   body is judged). The one rule ("an operator is its method call") is
   the safest, keeps one judgement point for V-a to widen (`targs_ok`), and
   refuses no program of the repository or the guide (the checks below).
-  For Graham: whether p5/p8's forms should wait for V-a (as their method
-  calls do), as decided here.
 - **OP-D2. `?` is checked too**, though the verifier's list didn't name
   it: `From<E> for (A, B)` (a local `E` in the trait's arguments, so the
   orphan rule allows it) converts an error into a view-holding tuple that
@@ -21114,8 +21119,8 @@ refuses `impl Add<L> for (A, B)`; x86, plain and `--checked`):
   `targs_ok`, which settle and the implicit calls (`implicit_call_ok`, in
   user_ops.rs: per type argument, adding the note) both call, rather than
   a copy in user_ops.rs: V-a's VA28 and later judgement-point changes then
-  reach operators without a second edit. The error is U's, word for word,
-  with one note naming the call; returned as an error expression (not
+  reach operators without a second edit. The error is U's message, with
+  one note naming the call and the operand's help (the review's N1); returned as an error expression (not
   `None`), so `op_error`'s "mismatched types for `+`" isn't added.
 
 **Checks.** The governing rule against main b03e437's klc
@@ -21171,3 +21176,32 @@ no klc error. editors/vscode-test not run (no tooling changed). Board kits
 built (not run) from d16df13: tests/board.sh and `KL_CHECKED=1` (848
 programs each), tests/board-baremetal.sh and `KL_CHECKED=1` (12 demos
 each), tests/board-native.sh (target/kl-native.tar.gz, 5513591 bytes).
+
+**The review's fixes** (~/.cache/kl-op-review/review.md, an independent
+review of 99e03c4: 0 BLOCKER, 0 MAJOR, 1 MINOR, 4 NIT; nothing unsound,
+nothing newly refused beyond OP-D1; it also tried every `impl` §34 calls
+impossible, the template forms and 99 operator, `From` and `?` programs
+of the repository, all as §34 says):
+
+- **M1** (fixed, OP5): `t[i] = v`, `t[i] op= v` and `&t[i]` given for a
+  `*T` call `index_mut` (`writable_place` swaps the function after the
+  check), but the note named `ops.Index.index`. `writable_place` and
+  `writable_addr` now rewrite the refused `index` call's note and help
+  (`index_note_written`, by the place's start) to `ops.IndexMut.index_mut
+  (the place is written)`.
+- **N1** (fixed, OP5): U's help ("pass a view of the parameter instead")
+  addresses a generic function's writer; an implicit call's error has its
+  own: "hold an owner, not a view, in it (a `move` closure, a value): the
+  method call `ops.Add.add` refuses it too, until views in structs
+  (milestone V)".
+- **N2** (fixed, OP6): a `Result` holding a view was the same hole and is
+  fixed too (p11, the review's a2_res): the guide, README, OPEN_ITEMS and
+  this section say "a tuple, `Option` or `Result`".
+- **N3** (fixed, OP5): tests/fail/op_views.kl also has `t[i] op= v`,
+  `&t[i]` given to a `*i64`, `(&k, 1)`, a slice `(xs[..], 1)` and a
+  `Result<*const i64, i64>`, and pins the `index_mut` note and the help.
+- **N4** (fixed, OP5): `op_call` takes the operator's symbol from its
+  callers (`BinOp::symbol`; `op_symbol`'s table is gone), the note's text
+  is built only for an error, and its doc comment says what None (no
+  implementation, the caller reports it) and an error expression (an
+  error reported here) mean.

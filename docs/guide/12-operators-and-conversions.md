@@ -148,10 +148,10 @@ a type that owns memory: `add` receives `a` and `b` by value, and after `a +
 b` neither is usable (chapter 6). An operator never takes a view: Kl has no
 `impl Add<&V2> for &V2`. Nor a value holding one: `a + b` is the call
 `a.add(b)` and is checked as that call is, so its `Self` and `Rhs` are type
-arguments, and a tuple or `Option` holding a view (`(|| n, 1)`, `Some(&x)`)
-is no type argument (chapter 10); the same for `a += b`, `a[i]` and `?`'s
-`From`. To keep an operand, `clone` it, and that costs what a `clone`
-costs:
+arguments, and a tuple, `Option` or `Result` holding a view (`(|| n, 1)`,
+`Some(&x)`) is no type argument (chapter 10); the same for `a += b`, `a[i]`
+and `?`'s `From`. To keep an operand, `clone` it, and that costs what a
+`clone` costs:
 
 ```kl
 use ops;
