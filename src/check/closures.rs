@@ -1366,6 +1366,13 @@ impl FnChecker<'_> {
     /// `f(args)` where `f` (checked, written at `fspan`) is callable
     /// (plan §30.4.4).
     pub(super) fn call_callable(&mut self, f: hir::Expr, fspan: Span, name: Option<&str>, args: &[ast::Expr], span: Span) -> hir::Expr {
+        self.call_callable_with(f, fspan, name, CallArgs::Ast(args), span)
+    }
+
+    /// `call_callable` with the arguments written (`CallArgs::Ast`) or
+    /// already checked (`CallArgs::Hir`, of the parameters' types exactly:
+    /// the desugared combinators of `Option` and `Result`, milestone J-b).
+    pub(super) fn call_callable_with(&mut self, f: hir::Expr, fspan: Span, name: Option<&str>, args: CallArgs, span: Span) -> hir::Expr {
         let d = self.g.defs();
         let what = match name {
             Some(n) => format!("`{n}`"),
@@ -1387,9 +1394,7 @@ impl FnChecker<'_> {
                     let need = if v == View::Const { FnKind::Fn } else { FnKind::Mut };
                     if kind < need {
                         self.diags.push(Diag::error(fspan, format!("{what} is a {} view of a closure that is `{}`, which can't be called through it", if v == View::Const { "read-only" } else { "writable" }, kind.name())).help("call the closure itself"));
-                        for a in args {
-                            self.expr(a, None);
-                        }
+                        self.check_rest(args);
                         return err_expr(span);
                     }
                     return self.call_closure_through(x, &what, ps, ret, args, span);
@@ -1399,18 +1404,14 @@ impl FnChecker<'_> {
                 let k = if v == View::Const {
                     if k < FnKind::Fn {
                         self.diags.push(Diag::error(fspan, format!("{what} is a read-only view of a `{}` value, which can't be called through it: only an `Fn` can", k.name())));
-                        for a in args {
-                            self.expr(a, None);
-                        }
+                        self.check_rest(args);
                         return err_expr(span);
                     }
                     FnKind::Fn
                 } else {
                     if k < FnKind::Mut {
                         self.diags.push(Diag::error(fspan, format!("{what} is a view of an `FnOnce` value, which can't be called through it")));
-                        for a in args {
-                            self.expr(a, None);
-                        }
+                        self.check_rest(args);
                         return err_expr(span);
                     }
                     FnKind::Mut
@@ -1475,7 +1476,7 @@ impl FnChecker<'_> {
     /// A call of a closure value (plan §30.4.4): its body, given the
     /// closure by its kind's receiver (a view closure by copy).
     #[allow(clippy::too_many_arguments)]
-    fn call_closure(&mut self, f: hir::Expr, fspan: Span, what: &str, kind: FnKind, ps: Vec<Type>, ret: Type, args: &[ast::Expr], span: Span) -> hir::Expr {
+    fn call_closure(&mut self, f: hir::Expr, fspan: Span, what: &str, kind: FnKind, ps: Vec<Type>, ret: Type, args: CallArgs, span: Span) -> hir::Expr {
         let d = self.g.defs();
         let Type::Struct(sid) = f.ty else { unreachable!() };
         let (c, cargs) = crate::types::closure_of(sid, &d).unwrap();
@@ -1499,7 +1500,7 @@ impl FnChecker<'_> {
             };
             (t, Some(r))
         };
-        let Some(vals) = self.args(&ps, args, what, None, span, None) else { return err_expr(span) };
+        let Some(vals) = self.call_args(&ps, args, what, span) else { return err_expr(span) };
         let mut all: Vec<hir::Expr> = recv.into_iter().collect();
         all.extend(vals);
         let call = hir::Expr { kind: H::Call(body, cargs, all), ty: ret.clone(), span };
@@ -1508,13 +1509,13 @@ impl FnChecker<'_> {
 
     /// A call of a closure through a view of it (`f: *C`, `*const C`):
     /// its body with the view as the receiver.
-    fn call_closure_through(&mut self, f: hir::Expr, what: &str, ps: Vec<Type>, ret: Type, args: &[ast::Expr], span: Span) -> hir::Expr {
+    fn call_closure_through(&mut self, f: hir::Expr, what: &str, ps: Vec<Type>, ret: Type, args: CallArgs, span: Span) -> hir::Expr {
         let d = self.g.defs();
         let Type::Ptr(g, _) = &f.ty else { unreachable!() };
         let Type::Struct(sid) = **g else { unreachable!() };
         let (c, cargs) = crate::types::closure_of(sid, &d).unwrap();
         let (body, captures, kind) = (c.body, !c.captures.is_empty(), c.kind);
-        let Some(vals) = self.args(&ps, args, what, None, span, None) else { return err_expr(span) };
+        let Some(vals) = self.call_args(&ps, args, what, span) else { return err_expr(span) };
         let mut all = Vec::new();
         if captures {
             let want = Type::Ptr(g.clone(), if kind == FnKind::Fn { View::Const } else { View::Mut });
@@ -1528,7 +1529,7 @@ impl FnChecker<'_> {
     /// kind `k` and `Args` `a` (plan §30.4.4): the trait's call, the
     /// arguments packed in a tuple literal (resolved at monomorphization).
     #[allow(clippy::too_many_arguments)]
-    fn call_trait(&mut self, f: hir::Expr, fspan: Span, what: &str, k: FnKind, a: Type, args: &[ast::Expr], span: Span) -> hir::Expr {
+    fn call_trait(&mut self, f: hir::Expr, fspan: Span, what: &str, k: FnKind, a: Type, args: CallArgs, span: Span) -> hir::Expr {
         let st = f.ty.clone();
         let (temp, recv) = match k {
             FnKind::Fn => self.receiver(f, fspan, ast::Recv::Ref, &Type::Ptr(Box::new(st.clone()), View::Const), "call"),
@@ -1541,11 +1542,11 @@ impl FnChecker<'_> {
 
     /// The trait call `Tr.call..(recv, (args))` for `Self` = `st`.
     #[allow(clippy::too_many_arguments)]
-    fn trait_call_with(&mut self, recv: hir::Expr, st: Type, k: FnKind, a: Type, what: &str, args: &[ast::Expr], span: Span) -> hir::Expr {
+    fn trait_call_with(&mut self, recv: hir::Expr, st: Type, k: FnKind, a: Type, what: &str, args: CallArgs, span: Span) -> hir::Expr {
         let d = self.g.defs();
         let l = self.g.traits.lang.clone();
         let ps = crate::types::fn_args(&a, &d).unwrap_or_default();
-        let Some(vals) = self.args(&ps, args, what, None, span, None) else { return err_expr(span) };
+        let Some(vals) = self.call_args(&ps, args, what, span) else { return err_expr(span) };
         let once = crate::types::TraitInst { trait_: l.fn_once.unwrap(), args: vec![a.clone()], bindings: Vec::new() };
         let ret = crate::gtraits::project(&st, &once, 0, d).unwrap_or(Type::Error);
         let t = l.fn_trait(k).unwrap();
@@ -1556,6 +1557,35 @@ impl FnChecker<'_> {
             hir::Expr { kind: H::StructLit(vals.into_iter().enumerate().collect()), ty: a.clone(), span }
         };
         hir::Expr { kind: H::Call(decl, vec![st, a], vec![recv, tuple]), ty: ret, span }
+    }
+}
+
+/// A call's arguments: written, or already checked (milestone J-b).
+pub(super) enum CallArgs<'a> {
+    Ast(&'a [ast::Expr]),
+    Hir(Vec<hir::Expr>),
+}
+
+impl FnChecker<'_> {
+    /// Check what is left of a call's written arguments after an error.
+    fn check_rest(&mut self, args: CallArgs) {
+        if let CallArgs::Ast(args) = args {
+            for a in args {
+                self.expr(a, None);
+            }
+        }
+    }
+
+    /// The arguments for parameters of types `ps`: checked if written;
+    /// else as given (of those types exactly).
+    fn call_args(&mut self, ps: &[Type], args: CallArgs, what: &str, span: Span) -> Option<Vec<hir::Expr>> {
+        match args {
+            CallArgs::Ast(a) => self.args(ps, a, what, None, span, None),
+            CallArgs::Hir(v) => {
+                debug_assert_eq!(v.len(), ps.len());
+                Some(v)
+            }
+        }
     }
 }
 

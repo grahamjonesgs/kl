@@ -615,6 +615,10 @@ impl<'a> Loans<'a> {
     /// A call of a Kl function while a view of a global's heap memory is
     /// live: the function could free or grow it.
     fn across_call(&self, st: &State, b: usize, i: usize, span: Span, name: &str, errs: &mut Vec<Found>) {
+        // (A sort's or `retain`'s library function: by its written name,
+        // milestone J-b.)
+        let sorts = name.starts_with("$slice.");
+        let name = &crate::jlib::shown_j(name);
         for l in self.live_loans(st, b, i, None) {
             let ln = &self.loans[l as usize];
             if !ln.global_owner {
@@ -634,6 +638,9 @@ impl<'a> Loans<'a> {
             }
             if name.starts_with("the C function") {
                 d = d.note(None, "C can call back into Kl, through any `export fn`, while it runs");
+            }
+            if sorts {
+                d = d.help(format!("call it on a local instead: `swap` `{gname}` with a local `var`, call it there, and `swap` them back"));
             }
             errs.push((d.note(
                 None,

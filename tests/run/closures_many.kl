@@ -1,0 +1,623 @@
+// The cost of closures (plan §30.7): 30 closures through chains of every
+// adapter, each against the same loop written by hand. The measurements
+// (IR size, build time, `.text`, cycles) are in plan §30.19; this checks
+// that every chain gives what its loop gives.
+
+fn chain1(n: i64) -> i64 {
+    (0..n).filter_map(|x| if x % 2 == 0 { Some(x + 1) } else { None }).take_while(|x| *x < 60 + 1).sum()
+}
+
+fn loop1(n: i64) -> i64 {
+    var s = 0;
+    for x in 0..n {
+        if x % 2 == 0 {
+            let y = x + 1;
+            if y >= 60 + 1 {
+                break;
+            }
+            s += y;
+        }
+    }
+    s
+}
+
+fn chain2(n: i64) -> i64 {
+    (0..n).skip_while(|x| *x < 2).map_while(|x| if x < 70 { Some(x * 2) } else { None }).fold(0, |a, x| a + x)
+}
+
+fn loop2(n: i64) -> i64 {
+    var s = 0;
+    for x in 2..n {
+        if x >= 70 {
+            break;
+        }
+        s += x * 2;
+    }
+    s
+}
+
+fn chain3(n: i64) -> i64 {
+    (0..n).flat_map(|x| 0..x % 4).inspect(|y| assert(*y < 4)).scan(0, |st, y| {
+        *st += y + 3;
+        Some(*st)
+    }).last().unwrap_or(0)
+}
+
+fn loop3(n: i64) -> i64 {
+    var st = 0;
+    for x in 0..n {
+        for y in 0..x % 4 {
+            st += y + 3;
+        }
+    }
+    st
+}
+
+fn chain4(n: i64) -> i64 {
+    (0..n).map(|x| x ^ 4).max_by_key(|x| *x % 17).unwrap_or(0)
+}
+
+fn loop4(n: i64) -> i64 {
+    var best = 0;
+    var key = -1;
+    for x in 0..n {
+        let y = x ^ 4;
+        if y % 17 >= key {
+            best = y;
+            key = y % 17;
+        }
+    }
+    best
+}
+
+fn chain5(n: i64) -> i64 {
+    (0..n).map(|x| x * 5).filter(|x| *x % 3 != 0).sum()
+}
+
+fn loop5(n: i64) -> i64 {
+    var s = 0;
+    for x in 0..n {
+        let y = x * 5;
+        if y % 3 != 0 {
+            s += y;
+        }
+    }
+    s
+}
+
+fn chain6(n: i64) -> i64 {
+    (0..n).filter_map(|x| if x % 2 == 0 { Some(x + 6) } else { None }).take_while(|x| *x < 60 + 6).sum()
+}
+
+fn loop6(n: i64) -> i64 {
+    var s = 0;
+    for x in 0..n {
+        if x % 2 == 0 {
+            let y = x + 6;
+            if y >= 60 + 6 {
+                break;
+            }
+            s += y;
+        }
+    }
+    s
+}
+
+fn chain7(n: i64) -> i64 {
+    (0..n).skip_while(|x| *x < 7).map_while(|x| if x < 70 { Some(x * 2) } else { None }).fold(0, |a, x| a + x)
+}
+
+fn loop7(n: i64) -> i64 {
+    var s = 0;
+    for x in 7..n {
+        if x >= 70 {
+            break;
+        }
+        s += x * 2;
+    }
+    s
+}
+
+fn chain8(n: i64) -> i64 {
+    (0..n).flat_map(|x| 0..x % 4).inspect(|y| assert(*y < 4)).scan(0, |st, y| {
+        *st += y + 8;
+        Some(*st)
+    }).last().unwrap_or(0)
+}
+
+fn loop8(n: i64) -> i64 {
+    var st = 0;
+    for x in 0..n {
+        for y in 0..x % 4 {
+            st += y + 8;
+        }
+    }
+    st
+}
+
+fn chain9(n: i64) -> i64 {
+    (0..n).map(|x| x ^ 9).max_by_key(|x| *x % 17).unwrap_or(0)
+}
+
+fn loop9(n: i64) -> i64 {
+    var best = 0;
+    var key = -1;
+    for x in 0..n {
+        let y = x ^ 9;
+        if y % 17 >= key {
+            best = y;
+            key = y % 17;
+        }
+    }
+    best
+}
+
+fn chain10(n: i64) -> i64 {
+    (0..n).map(|x| x * 10).filter(|x| *x % 3 != 0).sum()
+}
+
+fn loop10(n: i64) -> i64 {
+    var s = 0;
+    for x in 0..n {
+        let y = x * 10;
+        if y % 3 != 0 {
+            s += y;
+        }
+    }
+    s
+}
+
+fn chain11(n: i64) -> i64 {
+    (0..n).filter_map(|x| if x % 2 == 0 { Some(x + 11) } else { None }).take_while(|x| *x < 60 + 11).sum()
+}
+
+fn loop11(n: i64) -> i64 {
+    var s = 0;
+    for x in 0..n {
+        if x % 2 == 0 {
+            let y = x + 11;
+            if y >= 60 + 11 {
+                break;
+            }
+            s += y;
+        }
+    }
+    s
+}
+
+fn chain12(n: i64) -> i64 {
+    (0..n).skip_while(|x| *x < 12).map_while(|x| if x < 70 { Some(x * 2) } else { None }).fold(0, |a, x| a + x)
+}
+
+fn loop12(n: i64) -> i64 {
+    var s = 0;
+    for x in 12..n {
+        if x >= 70 {
+            break;
+        }
+        s += x * 2;
+    }
+    s
+}
+
+fn chain13(n: i64) -> i64 {
+    (0..n).flat_map(|x| 0..x % 4).inspect(|y| assert(*y < 4)).scan(0, |st, y| {
+        *st += y + 13;
+        Some(*st)
+    }).last().unwrap_or(0)
+}
+
+fn loop13(n: i64) -> i64 {
+    var st = 0;
+    for x in 0..n {
+        for y in 0..x % 4 {
+            st += y + 13;
+        }
+    }
+    st
+}
+
+fn chain14(n: i64) -> i64 {
+    (0..n).map(|x| x ^ 14).max_by_key(|x| *x % 17).unwrap_or(0)
+}
+
+fn loop14(n: i64) -> i64 {
+    var best = 0;
+    var key = -1;
+    for x in 0..n {
+        let y = x ^ 14;
+        if y % 17 >= key {
+            best = y;
+            key = y % 17;
+        }
+    }
+    best
+}
+
+fn chain15(n: i64) -> i64 {
+    (0..n).map(|x| x * 15).filter(|x| *x % 3 != 0).sum()
+}
+
+fn loop15(n: i64) -> i64 {
+    var s = 0;
+    for x in 0..n {
+        let y = x * 15;
+        if y % 3 != 0 {
+            s += y;
+        }
+    }
+    s
+}
+
+fn chain16(n: i64) -> i64 {
+    (0..n).filter_map(|x| if x % 2 == 0 { Some(x + 16) } else { None }).take_while(|x| *x < 60 + 16).sum()
+}
+
+fn loop16(n: i64) -> i64 {
+    var s = 0;
+    for x in 0..n {
+        if x % 2 == 0 {
+            let y = x + 16;
+            if y >= 60 + 16 {
+                break;
+            }
+            s += y;
+        }
+    }
+    s
+}
+
+fn chain17(n: i64) -> i64 {
+    (0..n).skip_while(|x| *x < 17).map_while(|x| if x < 70 { Some(x * 2) } else { None }).fold(0, |a, x| a + x)
+}
+
+fn loop17(n: i64) -> i64 {
+    var s = 0;
+    for x in 17..n {
+        if x >= 70 {
+            break;
+        }
+        s += x * 2;
+    }
+    s
+}
+
+fn chain18(n: i64) -> i64 {
+    (0..n).flat_map(|x| 0..x % 4).inspect(|y| assert(*y < 4)).scan(0, |st, y| {
+        *st += y + 18;
+        Some(*st)
+    }).last().unwrap_or(0)
+}
+
+fn loop18(n: i64) -> i64 {
+    var st = 0;
+    for x in 0..n {
+        for y in 0..x % 4 {
+            st += y + 18;
+        }
+    }
+    st
+}
+
+fn chain19(n: i64) -> i64 {
+    (0..n).map(|x| x ^ 19).max_by_key(|x| *x % 17).unwrap_or(0)
+}
+
+fn loop19(n: i64) -> i64 {
+    var best = 0;
+    var key = -1;
+    for x in 0..n {
+        let y = x ^ 19;
+        if y % 17 >= key {
+            best = y;
+            key = y % 17;
+        }
+    }
+    best
+}
+
+fn chain20(n: i64) -> i64 {
+    (0..n).map(|x| x * 20).filter(|x| *x % 3 != 0).sum()
+}
+
+fn loop20(n: i64) -> i64 {
+    var s = 0;
+    for x in 0..n {
+        let y = x * 20;
+        if y % 3 != 0 {
+            s += y;
+        }
+    }
+    s
+}
+
+fn chain21(n: i64) -> i64 {
+    (0..n).filter_map(|x| if x % 2 == 0 { Some(x + 21) } else { None }).take_while(|x| *x < 60 + 21).sum()
+}
+
+fn loop21(n: i64) -> i64 {
+    var s = 0;
+    for x in 0..n {
+        if x % 2 == 0 {
+            let y = x + 21;
+            if y >= 60 + 21 {
+                break;
+            }
+            s += y;
+        }
+    }
+    s
+}
+
+fn chain22(n: i64) -> i64 {
+    (0..n).skip_while(|x| *x < 22).map_while(|x| if x < 70 { Some(x * 2) } else { None }).fold(0, |a, x| a + x)
+}
+
+fn loop22(n: i64) -> i64 {
+    var s = 0;
+    for x in 22..n {
+        if x >= 70 {
+            break;
+        }
+        s += x * 2;
+    }
+    s
+}
+
+fn chain23(n: i64) -> i64 {
+    (0..n).flat_map(|x| 0..x % 4).inspect(|y| assert(*y < 4)).scan(0, |st, y| {
+        *st += y + 23;
+        Some(*st)
+    }).last().unwrap_or(0)
+}
+
+fn loop23(n: i64) -> i64 {
+    var st = 0;
+    for x in 0..n {
+        for y in 0..x % 4 {
+            st += y + 23;
+        }
+    }
+    st
+}
+
+fn chain24(n: i64) -> i64 {
+    (0..n).map(|x| x ^ 24).max_by_key(|x| *x % 17).unwrap_or(0)
+}
+
+fn loop24(n: i64) -> i64 {
+    var best = 0;
+    var key = -1;
+    for x in 0..n {
+        let y = x ^ 24;
+        if y % 17 >= key {
+            best = y;
+            key = y % 17;
+        }
+    }
+    best
+}
+
+fn chain25(n: i64) -> i64 {
+    (0..n).map(|x| x * 25).filter(|x| *x % 3 != 0).sum()
+}
+
+fn loop25(n: i64) -> i64 {
+    var s = 0;
+    for x in 0..n {
+        let y = x * 25;
+        if y % 3 != 0 {
+            s += y;
+        }
+    }
+    s
+}
+
+fn chain26(n: i64) -> i64 {
+    (0..n).filter_map(|x| if x % 2 == 0 { Some(x + 26) } else { None }).take_while(|x| *x < 60 + 26).sum()
+}
+
+fn loop26(n: i64) -> i64 {
+    var s = 0;
+    for x in 0..n {
+        if x % 2 == 0 {
+            let y = x + 26;
+            if y >= 60 + 26 {
+                break;
+            }
+            s += y;
+        }
+    }
+    s
+}
+
+fn chain27(n: i64) -> i64 {
+    (0..n).skip_while(|x| *x < 27).map_while(|x| if x < 70 { Some(x * 2) } else { None }).fold(0, |a, x| a + x)
+}
+
+fn loop27(n: i64) -> i64 {
+    var s = 0;
+    for x in 27..n {
+        if x >= 70 {
+            break;
+        }
+        s += x * 2;
+    }
+    s
+}
+
+fn chain28(n: i64) -> i64 {
+    (0..n).flat_map(|x| 0..x % 4).inspect(|y| assert(*y < 4)).scan(0, |st, y| {
+        *st += y + 28;
+        Some(*st)
+    }).last().unwrap_or(0)
+}
+
+fn loop28(n: i64) -> i64 {
+    var st = 0;
+    for x in 0..n {
+        for y in 0..x % 4 {
+            st += y + 28;
+        }
+    }
+    st
+}
+
+fn chain29(n: i64) -> i64 {
+    (0..n).map(|x| x ^ 29).max_by_key(|x| *x % 17).unwrap_or(0)
+}
+
+fn loop29(n: i64) -> i64 {
+    var best = 0;
+    var key = -1;
+    for x in 0..n {
+        let y = x ^ 29;
+        if y % 17 >= key {
+            best = y;
+            key = y % 17;
+        }
+    }
+    best
+}
+
+fn chain30(n: i64) -> i64 {
+    (0..n).map(|x| x * 30).filter(|x| *x % 3 != 0).sum()
+}
+
+fn loop30(n: i64) -> i64 {
+    var s = 0;
+    for x in 0..n {
+        let y = x * 30;
+        if y % 3 != 0 {
+            s += y;
+        }
+    }
+    s
+}
+
+fn main() {
+    var same = 0;
+    var total = 0;
+    if chain1(100) == loop1(100) {
+        same += 1;
+    }
+    total += chain1(100);
+    if chain2(100) == loop2(100) {
+        same += 1;
+    }
+    total += chain2(100);
+    if chain3(100) == loop3(100) {
+        same += 1;
+    }
+    total += chain3(100);
+    if chain4(100) == loop4(100) {
+        same += 1;
+    }
+    total += chain4(100);
+    if chain5(100) == loop5(100) {
+        same += 1;
+    }
+    total += chain5(100);
+    if chain6(100) == loop6(100) {
+        same += 1;
+    }
+    total += chain6(100);
+    if chain7(100) == loop7(100) {
+        same += 1;
+    }
+    total += chain7(100);
+    if chain8(100) == loop8(100) {
+        same += 1;
+    }
+    total += chain8(100);
+    if chain9(100) == loop9(100) {
+        same += 1;
+    }
+    total += chain9(100);
+    if chain10(100) == loop10(100) {
+        same += 1;
+    }
+    total += chain10(100);
+    if chain11(100) == loop11(100) {
+        same += 1;
+    }
+    total += chain11(100);
+    if chain12(100) == loop12(100) {
+        same += 1;
+    }
+    total += chain12(100);
+    if chain13(100) == loop13(100) {
+        same += 1;
+    }
+    total += chain13(100);
+    if chain14(100) == loop14(100) {
+        same += 1;
+    }
+    total += chain14(100);
+    if chain15(100) == loop15(100) {
+        same += 1;
+    }
+    total += chain15(100);
+    if chain16(100) == loop16(100) {
+        same += 1;
+    }
+    total += chain16(100);
+    if chain17(100) == loop17(100) {
+        same += 1;
+    }
+    total += chain17(100);
+    if chain18(100) == loop18(100) {
+        same += 1;
+    }
+    total += chain18(100);
+    if chain19(100) == loop19(100) {
+        same += 1;
+    }
+    total += chain19(100);
+    if chain20(100) == loop20(100) {
+        same += 1;
+    }
+    total += chain20(100);
+    if chain21(100) == loop21(100) {
+        same += 1;
+    }
+    total += chain21(100);
+    if chain22(100) == loop22(100) {
+        same += 1;
+    }
+    total += chain22(100);
+    if chain23(100) == loop23(100) {
+        same += 1;
+    }
+    total += chain23(100);
+    if chain24(100) == loop24(100) {
+        same += 1;
+    }
+    total += chain24(100);
+    if chain25(100) == loop25(100) {
+        same += 1;
+    }
+    total += chain25(100);
+    if chain26(100) == loop26(100) {
+        same += 1;
+    }
+    total += chain26(100);
+    if chain27(100) == loop27(100) {
+        same += 1;
+    }
+    total += chain27(100);
+    if chain28(100) == loop28(100) {
+        same += 1;
+    }
+    total += chain28(100);
+    if chain29(100) == loop29(100) {
+        same += 1;
+    }
+    total += chain29(100);
+    if chain30(100) == loop30(100) {
+        same += 1;
+    }
+    total += chain30(100);
+    print(same, " of 30 chains give their loop's value; total ", total, "\n");
+}
+// out: 30 of 30 chains give their loop's value; total 246058

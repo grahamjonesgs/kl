@@ -1,0 +1,22 @@
+// A non-fused iterator (it gives None, then more) through `flat_map` and
+// `skip_while` (the J-b review's core MINOR 1): `flat_map` asks its
+// iterator nothing after a `None`, and `skip_while` skips until its
+// predicate refuses a value, as Rust's. The Rust twin prints the same.
+
+struct Blink { n: i64, on: bool }
+impl Iterator for Blink {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        self.on = !self.on;
+        if self.on { self.n += 1; Some(self.n) } else { None }
+    }
+}
+fn main() {
+    var a = Blink { n: 0, on: false }.flat_map(|x| 0..x);
+    print(a.next(), a.next(), a.next(), a.next(), "\n");
+    var b = Blink { n: 0, on: true }.skip_while(|x| *x < 3);
+    print(b.next(), b.next(), b.next(), b.next(), "\n");
+}
+
+// out: Some(0)NoneNoneNone
+// out: NoneNoneNoneSome(3)

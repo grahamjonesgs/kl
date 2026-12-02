@@ -119,3 +119,69 @@ fn result_only_fixpoint() {
     assert!(r("with") && r("twice") && r("opt"));
     assert!(!r("store"));
 }
+
+/// Plan §30.6.2, §30.6.4: the closure parameter of every consumer of
+/// `Iterator` is call-only (so view closures may be given), and every
+/// adapter's isn't (it keeps it): an edit of the library that breaks
+/// either fails here.
+#[test]
+fn library_closure_parameters() {
+    let p = ok("fn main() { let a: i64 = (0..3).map(|x| x).sum(); var v = [2, 1]; v.sort(); print(a, v, \"\\n\"); }\n");
+    let only = |m: &str| -> bool {
+        let ids: Vec<usize> = (0..p.funcs.len()).filter(|&i| p.funcs[i].name.ends_with(&format!("Iterator::{m}"))).collect();
+        let vs: Vec<_> = p.verdicts.call_only.iter().filter(|((g, _), _)| ids.contains(g)).collect();
+        assert!(!vs.is_empty(), "`Iterator.{m}` has a closure parameter");
+        vs.iter().all(|(_, v)| v.is_none())
+    };
+    for m in crate::jlib::ITER_METHODS {
+        let adapter = crate::jlib::ADAPTERS.iter().any(|(a, _)| *a == m);
+        assert_eq!(only(m), !adapter, "`Iterator.{m}`'s closure parameter is {}call-only", if adapter { "" } else { "not " });
+    }
+    // lib/slice.kl: every function's `Fn`-bounded parameter (§30.6.4).
+    let slice: Vec<usize> = (0..p.funcs.len()).filter(|&i| p.funcs[i].name.starts_with("$slice.")).collect();
+    let with_f: Vec<&str> = slice.iter().filter(|&&i| p.verdicts.call_only.keys().any(|(g, _)| *g == i)).map(|&i| p.funcs[i].name.as_str()).collect();
+    for f in ["$slice.sort_by", "$slice.sort_by_key", "$slice.retain", "$slice.stable", "$slice.insertion", "$slice.sym_merge", "$slice.less"] {
+        assert!(with_f.contains(&f), "{f} has a closure parameter: {with_f:?}");
+    }
+    for &i in &slice {
+        for ((g, q), v) in &p.verdicts.call_only {
+            assert!(*g != i || v.is_none(), "`{}`'s `{}` isn't call-only: {v:?}", p.funcs[i].name, q);
+        }
+    }
+}
+
+/// JD36: lib/slice.kl's functions take `T = str` (check/sorts.rs), sound
+/// because each uses `T` only as its sequence's element type and behind
+/// `*const T` (and raw views of the sequence), and moves elements only by
+/// `swap` and `retain`'s `take` of a removed one. This walks the file's
+/// tokens: every `T` is in one of those forms, and nothing else names a
+/// value of type `T` (no `let x: T`, no `-> T`, no `Option<T>`, no
+/// assignment of an element).
+#[test]
+fn slice_str_walk() {
+    let text = crate::driver::SLICE_KL;
+    let mut d = crate::diag::Diags::default();
+    let toks: Vec<String> = crate::lexer::lex(text, 0, &mut d).into_iter().map(|t| format!("{:?}", t.tok)).collect();
+    let is = |i: usize, s: &str| toks.get(i).is_some_and(|t| t.contains(&format!("\"{s}\"")) || t == s);
+    let mut n = 0;
+    for i in 0..toks.len() {
+        if !is(i, "T") {
+            continue;
+        }
+        n += 1;
+        let before: Vec<&str> = (i.saturating_sub(3)..i).map(|j| toks[j].as_str()).collect();
+        let ctx = format!("{} T {}", before.join(" "), toks.get(i + 1).map_or("", String::as_str));
+        // `<T`, `, T` among a parameter list or `T:` a bound; `[]T`,
+        // `[dyn]T`, `*const T`, `[]raw T`; `<T>` of a call's or a type's
+        // arguments.
+        let ok = (is(i + 1, "Colon") || is(i + 1, "Comma") || is(i + 1, "Gt") || is(i + 1, "RParen") || is(i + 1, "LBrace") || is(i + 1, "Semi") || is(i + 1, "Eq") || is(i + 1, "Pipe") || is(i + 1, "As"))
+            && (is(i - 1, "Lt") || is(i - 1, "Comma") || is(i - 1, "RBracket") || is(i - 1, "Const") || is(i - 1, "raw"));
+        assert!(ok, "lib/slice.kl names `T` outside the forms JD36 allows: {ctx}");
+        // Not a value's type: `x: T`, `-> T`.
+        assert!(!(is(i - 1, "Colon") || is(i - 1, "Arrow")), "lib/slice.kl gives a value the type `T`: {ctx}");
+    }
+    assert!(n > 20, "the walk saw {n} `T`s");
+    for bad in ["Option<T>", ": T ", ": T,", ": T)", "-> T", "= xs[", "= v["] {
+        assert!(!text.contains(bad), "lib/slice.kl has `{bad}`");
+    }
+}

@@ -278,6 +278,223 @@ pub trait Iterator {
     fn peekable(self: Self) -> iter.Peekable<Self, Self.Item> {
         iter.Peekable { iter: self, peeked: None }
     }
+
+    //# closures
+    // Milestone J's methods (plan §30.6.2): the adapters and consumers
+    // that take a function. klc loads this region only for a program
+    // whose files name one of J's library names (plan §30.7); the
+    // language server and `klc doc` always do.
+
+    /// Its values, each given to `f`: `it.map(|x| x * 2)`. A lazy adapter:
+    /// it keeps `f`, so `f` can't hold a view.
+    fn map<B, F: FnMut(Self.Item) -> B>(self: Self, f: F) -> iter.Map<Self, F, B> {
+        iter.Map { iter: self, f: f }
+    }
+
+    /// Its values for which `pred` says `true`: `it.filter(|x| *x > 0)`.
+    fn filter<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.Filter<Self, P> {
+        iter.Filter { iter: self, pred: pred }
+    }
+
+    /// The values `f` gives `Some` for, unwrapped.
+    fn filter_map<B, F: FnMut(Self.Item) -> Option<B>>(self: Self, f: F) -> iter.FilterMap<Self, F, B> {
+        iter.FilterMap { iter: self, f: f }
+    }
+
+    /// Its values while `pred` says `true`; it ends at the first `false`.
+    fn take_while<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.TakeWhile<Self, P> {
+        iter.TakeWhile { iter: self, pred: pred, done: false }
+    }
+
+    /// Its values from the first for which `pred` says `false`.
+    fn skip_while<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.SkipWhile<Self, P> {
+        iter.SkipWhile { iter: self, pred: pred, skipping: true }
+    }
+
+    /// What `f` gives its values, until it gives `None`.
+    fn map_while<B, F: FnMut(Self.Item) -> Option<B>>(self: Self, f: F) -> iter.MapWhile<Self, F, B> {
+        iter.MapWhile { iter: self, f: f }
+    }
+
+    /// Its values, each shown to `f` first (a view) as it passes.
+    fn inspect<F: FnMut(*const Self.Item)>(self: Self, f: F) -> iter.Inspect<Self, F> {
+        iter.Inspect { iter: self, f: f }
+    }
+
+    /// The values of the iterators `f` makes of its values, one after
+    /// another.
+    fn flat_map<U: Iterator, F: FnMut(Self.Item) -> U>(self: Self, f: F) -> iter.FlatMap<Self, F, U> {
+        iter.FlatMap { iter: self, f: f, cur: None, done: false }
+    }
+
+    /// What `f` gives each value with a view of `state`, which it may
+    /// change, until it gives `None`.
+    fn scan<St, B, F: FnMut(*St, Self.Item) -> Option<B>>(self: Self, state: St, f: F) -> iter.Scan<Self, St, F, B> {
+        iter.Scan { iter: self, state: state, f: f }
+    }
+
+    /// Calls `f` with each value, to its end.
+    fn for_each<F: FnMut(Self.Item)>(self: Self, f: F) {
+        var it = self;
+        var f = f;
+        while let Some(x) = it.next() {
+            f(x);
+        }
+    }
+
+    /// `f(f(f(init, a), b), c)` for its values `a`, `b`, `c`: each value
+    /// folded into the accumulator.
+    fn fold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
+        var it = self;
+        var f = f;
+        var acc = init;
+        while let Some(x) = it.next() {
+            acc = f(acc, x);
+        }
+        acc
+    }
+
+    /// Its values folded with `f` from the first; `None` if it gives none.
+    fn reduce<F: FnMut(Self.Item, Self.Item) -> Self.Item>(self: Self, f: F) -> Option<Self.Item> {
+        var it = self;
+        let first = it.next()?;
+        Some(it.fold(first, f))
+    }
+
+    /// Does `f` say `true` for any value? Stops at the first that it does.
+    fn any<F: FnMut(Self.Item) -> bool>(var self, f: F) -> bool {
+        var f = f;
+        while let Some(x) = self.next() {
+            if f(x) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Does `f` say `true` for every value? Stops at the first that it
+    /// doesn't.
+    fn all<F: FnMut(Self.Item) -> bool>(var self, f: F) -> bool {
+        var f = f;
+        while let Some(x) = self.next() {
+            if !f(x) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The first value for which `pred` says `true`, if any; it stops
+    /// there.
+    fn find<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item> {
+        var pred = pred;
+        while let Some(x) = self.next() {
+            if pred(&x) {
+                return Some(x);
+            }
+        }
+        None
+    }
+
+    /// The first `Some` that `f` gives a value, if any; it stops there.
+    fn find_map<B, F: FnMut(Self.Item) -> Option<B>>(var self, f: F) -> Option<B> {
+        var f = f;
+        while let Some(x) = self.next() {
+            if let Some(y) = f(x) {
+                return Some(y);
+            }
+        }
+        None
+    }
+
+    /// The number (from 0) of the first value for which `pred` says
+    /// `true`, if any; it stops there.
+    fn position<P: FnMut(Self.Item) -> bool>(var self, pred: P) -> Option<i64> {
+        var pred = pred;
+        var i = 0;
+        while let Some(x) = self.next() {
+            if pred(x) {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// The value whose key `f` gives is largest (the last of equal ones),
+    /// `None` if it gives none.
+    fn max_by_key<B: Ord, F: FnMut(*const Self.Item) -> B>(self: Self, f: F) -> Option<Self.Item> {
+        var it = self;
+        var f = f;
+        var best = it.next()?;
+        var best_key = f(&best);
+        while let Some(x) = it.next() {
+            let k = f(&x);
+            match best_key.cmp(&k) {
+                cmp.Ordering.Greater => {}
+                _ => {
+                    best = x;
+                    best_key = k;
+                }
+            }
+        }
+        Some(best)
+    }
+
+    /// The value whose key `f` gives is smallest (the first of equal
+    /// ones), `None` if it gives none.
+    fn min_by_key<B: Ord, F: FnMut(*const Self.Item) -> B>(self: Self, f: F) -> Option<Self.Item> {
+        var it = self;
+        var f = f;
+        var best = it.next()?;
+        var best_key = f(&best);
+        while let Some(x) = it.next() {
+            let k = f(&x);
+            match best_key.cmp(&k) {
+                cmp.Ordering.Greater => {
+                    best = x;
+                    best_key = k;
+                }
+                _ => {}
+            }
+        }
+        Some(best)
+    }
+
+    /// Its largest value by `compare` (the last of equal ones), `None` if
+    /// it gives none.
+    fn max_by<F: FnMut(*const Self.Item, *const Self.Item) -> cmp.Ordering>(self: Self, compare: F) -> Option<Self.Item> {
+        var it = self;
+        var compare = compare;
+        var best = it.next()?;
+        while let Some(x) = it.next() {
+            match compare(&best, &x) {
+                cmp.Ordering.Greater => {}
+                _ => {
+                    best = x;
+                }
+            }
+        }
+        Some(best)
+    }
+
+    /// Its smallest value by `compare` (the first of equal ones), `None`
+    /// if it gives none.
+    fn min_by<F: FnMut(*const Self.Item, *const Self.Item) -> cmp.Ordering>(self: Self, compare: F) -> Option<Self.Item> {
+        var it = self;
+        var compare = compare;
+        var best = it.next()?;
+        while let Some(x) = it.next() {
+            match compare(&best, &x) {
+                cmp.Ordering.Greater => {
+                    best = x;
+                }
+                _ => {}
+            }
+        }
+        Some(best)
+    }
+    //# end
 }
 
 /// What can be called once (milestone J): every closure and function

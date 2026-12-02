@@ -24,6 +24,7 @@ mod gen_board;
 mod hir;
 mod hoist;
 mod ide;
+mod jlib;
 mod json;
 mod lsp;
 mod markdown;

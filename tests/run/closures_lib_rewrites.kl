@@ -1,0 +1,69 @@
+// The rewrites of the lazy-adapter limit's table (plan §30.6.6, the
+// guide's chapter 12): each refused row of tests/fail/closures_lib.kl,
+// written as the table says. Its Rust twin prints the same.
+
+struct S {
+    k: i64,
+}
+
+impl S {
+    // Row 6: what the closure needs from `self`, copied first.
+    fn go(self) -> i64 {
+        let k = self.k;
+        (0..3).map(|x| x * k).sum()
+    }
+}
+
+// Row 1: a `let` copy, or `move`.
+fn row1() -> i64 {
+    var scale = 2;
+    scale += 1;
+    let scale = scale;
+    let a: i64 = (0..3).map(|x| x * scale).sum();
+    var s2 = 4;
+    s2 += 1;
+    let b: i64 = (0..3).map(move |x| x * s2).sum();
+    a + b
+}
+
+// Row 2: a consumer, or a `for` loop.
+fn row2() -> i64 {
+    var total = 0;
+    let s = (0..3).fold(0, |acc, x| {
+        total += x;
+        acc + x * 2
+    });
+    var t2 = 0;
+    (0..3).for_each(|x| t2 += x);
+    s + total + t2
+}
+
+// Row 3: a consumer.
+fn row3(names: []const str) -> i64 { (0..names.len).fold(0, |n, i| n + names[i].len) }
+
+// Row 4: `fold`, `any`, `find`, `position`.
+fn row4(words: [dyn]str, target: str) -> (i64, bool, i64) {
+    let n = (0..words.len).fold(0, |n, i| if words[i] != target { n + 1 } else { n });
+    let any = (0..words.len).any(|i| words[i] == target);
+    let at = words.into_iter().position(|w| w == target);
+    (n, any, at.unwrap_or(-1))
+}
+
+// Row 5: `fold` counting.
+fn row5(xs: []const i64) -> i64 { (0..xs.len).fold(0, |c, i| if xs[i] > 0 { c + 1 } else { c }) }
+
+// Row 7: `move` copies the table.
+fn row7() -> i64 {
+    let table: [64]u8 = [1; 64];
+    (0..3).map(move |i| table[i] as i64).sum()
+}
+
+fn main() {
+    let names = ["pump", "door", "fan"];
+    var ws: [dyn]str = [];
+    append(&ws, "pump", "door", "fan");
+    let xs = [3, -1, 4, -1, 5];
+    print(row1(), " ", row2(), " ", row3(names[..]), " ", row4(ws, "door"), " ", row5(xs[..]), " ", row7(), " ", S { k: 2 }.go(), "\n");
+}
+
+// out: 24 12 11 (2, true, 1) 3 3 6

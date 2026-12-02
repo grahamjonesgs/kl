@@ -1,7 +1,7 @@
 // Range values (milestone Q2): what they don't do. `.rev()` and
 // `.step_by(k)` make no value (Kl has no iterator values); a
-// `RangeInclusive`'s ends are methods, a `Range`'s fields; no adapters
-// that need closures or iterator values; ends are integers of one type;
+// `RangeInclusive`'s ends are methods, a `Range`'s fields; no iterator
+// values (J-b's `r.map(f)` reports only `f`); ends are integers of one type;
 // not across C.
 struct P { x: i64 }
 
@@ -46,9 +46,7 @@ fn n8() -> u8 {
 // error: range_value_errors.kl:15:15: error: a `RangeInclusive`'s `start` is read by its method: `.start()`
 // error: note: `RangeInclusive<i64>` has no public fields (as in Rust)
 // error: range_value_errors.kl:16:15: error: `start` is a field of `Range<i64>`, not a method: `r.start`
-// error: range_value_errors.kl:17:15: error: `Range<i64>` has no method `map`
-// error: note: its methods are: contains, is_empty, len
-// error: note: methods that take a function need closures, which Kl doesn't have: write a `for` loop over the range
+// no-error: range_value_errors.kl:17:15: error: `Range<i64>` has no method `map`
 // error: range_value_errors.kl:21:15: error: `Range<i64>` has no field `foo`
 // error: note: its fields are: start, end; its methods are: contains, is_empty, len
 // error: range_value_errors.kl:22:13: error: `contains` takes one argument, the value, but 2 were given

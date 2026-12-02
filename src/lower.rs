@@ -408,10 +408,14 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let lazy = (s.tuple && crate::types::has_f64(&Type::Struct(id), &d)) || s.name.contains('$') || s.name.starts_with("{closure");
         types.push((name.clone(), format!("{name} = type {}", m.struct_body(id)), lazy));
     }
-    for (id, e) in prog.enums.iter().enumerate().filter(|(id, e)| e.tagged && !crate::types::has_param(&Type::Tagged(*id), &d)) {
+    // (In the order a program without milestone J's library regions
+    // would make them: `Enums::order_key`.)
+    let mut order: Vec<usize> = (0..prog.enums.len()).collect();
+    order.sort_by_key(|&id| prog.enums.order_key(id));
+    for (id, e) in order.into_iter().map(|id| (id, &prog.enums[id])).filter(|(id, e)| e.tagged && !crate::types::has_param(&Type::Tagged(*id), &d)) {
         let (size, align) = e.payload_layout(&d);
         let name = m.enum_names[id].clone();
-        let lazy = crate::types::has_f64(&Type::Tagged(id), &d) || e.name.contains('$');
+        let lazy = crate::types::has_f64(&Type::Tagged(id), &d) || e.name.contains('$') || prog.enums.j_lazy(id);
         if m.ll.enums[id] {
             // Explicit (milestone H): the tag, padding to the payload, the
             // payload's bytes, the tail.

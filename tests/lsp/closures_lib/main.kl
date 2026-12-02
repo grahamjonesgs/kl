@@ -1,0 +1,16 @@
+// The language server and milestone J-b's library (plan §30.9): hover on
+// `Iterator`'s methods that take a function and on the built-in ones,
+// completion after `.` on an `Option`, a `[dyn]` and an iterator, and the
+// fixes of a lazy adapter given a closure that views a `var`.
+
+fn main() {
+    let o: Option<i64> = Some(3);
+    let doubled = o.map(|x| x * 2);
+    var v: [dyn]i64 = [];
+    append(&v, 3, 1, 2);
+    v.sort_by(|a, b| b.cmp(a));
+    v.retain(|x| *x > 1);
+    let total: i64 = (0..4).map(|x| x + 1).sum();
+    let found = (0..9).find(|x| *x > 4);
+    print(doubled, v, total, found, "\n");
+}

@@ -769,7 +769,31 @@ Graham may reorder):
   tests/ir.sums line changed): Linux 846/846 normal and checked, the
   board's klc 97/97, bare metal 11/12 normal and checked (reaction needs
   the button), board-check 19 PASS; /usr/bin/klc is Ja-f18's. Next: J-b
-  (J5–J7, the library).
+  (J5–J7, the library). **J-b built** (branch `closures-lib`, plan §30.19): `Iterator`'s
+  21 methods that take a function and lib/iter.kl's 9 adapters (found
+  after every trait's method), `Option`'s and `Result`'s 22 combinators,
+  lib/slice.kl's stable in-place sort (`sort`, `sort_by`, `sort_by_key`,
+  the `unstable` names, `str` elements) and `retain`, `fetch_update`;
+  J's Kl code loaded only for a program naming it; the lazy adapters'
+  view-closure limit (JD32's (b) next) with §30.6.6's helps. New
+  decisions JD59–JD66, decided by Claude, for Graham to review.
+  The governing-rule check (main's klc against J-b's over 1181 programs,
+  7191 builds): 0 newly refused, 0 IR differences, 0 output differences
+  (677 run), diagnostics different only for 4 of main's tests/fail
+  programs, in invariant 1's kinds; tests/ir.sums only added to (25
+  lines). The corpus (1162 programs against rustc): no output difference,
+  every other difference of a listed kind. **J-b's reviews** (core: 0
+  BLOCKER, 0 MAJOR, 3 MINOR, 6 NIT; tools: 0, 0, 3, 5; plan §30.20):
+  every finding fixed in Jb-f1–Jb-f15 (main's missing-bound message for a
+  program's own `map` restored; `skip_while` and `flat_map` after a `None`
+  as Rust's; combinators on `Option<()>`/`Result<(), E>`; `map_or`'s
+  literal default; the guide's `str`-returning closure advice; signature
+  help; messages, navigation, docs); release and debug 7391 passed, the
+  governing-rule comparison and the corpus as before. J's library costs 4–5 ms of
+  front end on the PC when a program names it (1.2–1.5% of hello's build,
+  the tools review's quiet figures),
+  nothing otherwise; board-native reports the board's. The checks' counts
+  in plan §30.19.
 - **Fix CC** (§2, "A closure called on a copy at a generic instance";
   plan §33; branch `closurecall`; approved by Graham 2026-12-02, "its own
   small fix now"): a closure is called in the receiver mode it was made
@@ -843,7 +867,7 @@ the build, core and tools reviews with verification, the board, the merge
   (`Iterator` needs associated types), operators and conversions as traits
   (`Add`, `Index`, `From`: generic traits, associated types), `Default`,
   `Hash`, ordering of sequences, tuples and `Option`s of non-integers, a
-  `sort<T: Ord>` and a growable `Vec`-like library type, a closing `Drop`
+  `sort<T: Ord>` (**done** in J-b: `xs.sort()`, plan §30.19) and a growable `Vec`-like library type, a closing `Drop`
   for `os.File`, `dyn Trait`, blanket and per-instance `impl`s, generic
   traits, associated types and constants, `where`, `<T as Trait>::f`,
   `unsafe trait`; the handler rules' exact instances (WD16's worst case).

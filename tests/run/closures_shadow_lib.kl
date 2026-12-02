@@ -1,0 +1,74 @@
+// The governing rule with milestone J's library loaded (plan §30.6.1,
+// §30.13 invariants 10 and 14): a program's own items named like J's
+// methods and adapters keep their meaning beside J's methods. (Rust
+// reports `(2..9).filter(3)` ambiguous, E0034: Kl finds J's methods last,
+// JD15, so the program's own trait keeps the call it has on main.)
+
+struct Map {
+    k: i64,
+}
+
+// An iterator with a field named `map` holding a function: the field
+// comes before `Iterator.map` (a struct's field before a trait's method).
+struct Counter {
+    n: i64,
+    map: fn(i64) -> i64,
+}
+
+impl Iterator for Counter {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.n >= 3 {
+            return None;
+        }
+        self.n += 1;
+        Some(self.n)
+    }
+}
+
+// A program's own trait giving ranges `filter` and `fold`.
+trait Pick {
+    fn filter(self: Self, k: i64) -> i64;
+    fn fold(self: Self) -> i64;
+}
+
+impl<T> Pick for Range<T> {
+    fn filter(self: Self, k: i64) -> i64 { k }
+    fn fold(self: Self) -> i64 { 1 }
+}
+
+fn map(x: i64) -> i64 { x * 100 }
+
+fn sort(xs: []i64) {
+    // (Its own: a bubble sort.)
+    for i in 0..xs.len {
+        for j in 0..xs.len - 1 - i {
+            if xs[j] > xs[j + 1] {
+                let t = xs[j];
+                xs[j] = xs[j + 1];
+                xs[j + 1] = t;
+            }
+        }
+    }
+}
+
+fn dbl(x: i64) -> i64 { x * 2 }
+
+fn main() {
+    let any = 7;
+    let all = Map { k: any };
+    let c = Counter { n: 0, map: dbl };
+    print(c.map(21), " ", map(all.k), " ", (2..9).filter(3), " ", (2..9).fold(), "\n");
+    var xs = [3, 1, 2];
+    sort(xs[..]);
+    print(xs, "\n");
+    // J's methods beside them.
+    // (`c.map(..)` is the field's: `Iterator.map` by its path.)
+    let s: i64 = Iterator.map(Counter { n: 0, map: dbl }, |x| x * 10).sum();
+    let f = Iterator.fold(2..5, 0, |a, x| a + x);
+    print(s, " ", f, " ", (0..10).any(|x| x == any), "\n");
+}
+
+// out: 42 700 3 1
+// out: [1, 2, 3]
+// out: 60 9 true

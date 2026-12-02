@@ -2142,6 +2142,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on a generic function's closures (tests/debug/closures_generic)".into(), Box::new(move || debug::lldb_closures_generic(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb on closures given to the library (tests/debug/closures_lib)".into(), Box::new(move || debug::lldb_closures_lib(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb through klc's drop and comparison functions (tests/debug/traits_review_d)".into(), Box::new(move || debug::lldb_traits_review_d(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb at a closing brace that drops (tests/debug/autodrop)".into(), Box::new(move || debug::lldb_autodrop(&d2))));

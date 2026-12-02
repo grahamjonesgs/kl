@@ -29,11 +29,19 @@ use crate::types::{range_of, BuiltinStruct};
 
 const U64: Type = Type::Int(IntTy::U64);
 
-/// Methods that take a function: they need closures.
-pub(super) const CLOSURE_METHODS: &[&str] = &[
-    "map", "filter", "fold", "any", "all", "for_each", "find", "position", "filter_map", "flat_map", "take_while", "skip_while", "map_while", "inspect", "scan", "reduce",
-    "partition", "max_by_key", "min_by_key", "max_by", "min_by", "try_fold", "find_map", "rposition",
-];
+/// Rust's `Iterator` methods Kl doesn't have yet (milestone J, plan
+/// §30.6.2's "Not in J"): what each needs, for the "has no method"
+/// messages. Only the names main's note about closures covered
+/// (`partition`, `try_fold`, `rposition`; J's 21 are found now) get one:
+/// every other keeps main's message (plan §30.13, invariant 1).
+pub(super) fn not_in_j(m: &str) -> Option<&'static str> {
+    Some(match m {
+        "try_fold" => "it needs Rust's `Try` trait, which Kl doesn't have yet: use `fold` with a `match`, or a `for` loop with `?`",
+        "partition" => "it needs a collection to fill (`collect`), which Kl doesn't have yet: fill a `[dyn]T` with `append` in a `for` loop or a `for_each`",
+        "rposition" => "it goes backwards, which needs `DoubleEndedIterator`, which Kl doesn't have yet",
+        _ => return None,
+    })
+}
 
 /// Methods that make or need an iterator value.
 const ITERATOR_METHODS: &[&str] = &["zip", "enumerate", "chain", "take", "skip", "cycle", "peekable", "collect", "into_iter", "iter", "next", "next_back", "by_ref", "fuse"];
@@ -195,8 +203,12 @@ impl FnChecker<'_> {
         }
         if !methods.contains(&m) {
             let mut d = Diag::error(name.span, format!("`{tname}` has no method `{m}`")).note(None, format!("its methods are: {}", methods.join(", ")));
-            if CLOSURE_METHODS.contains(&m) {
-                d = d.note(None, "methods that take a function need closures, which Kl doesn't have: write a `for` loop over the range");
+            if crate::jlib::iter_method(m) {
+                // (`Iterator`'s, which a range has; not seen here: plan
+                // §30.6.2.)
+                d = d.note(None, format!("`{m}` is a method of the prelude's `Iterator`, which this module's own `Iterator` hides here"));
+            } else if let Some(n) = not_in_j(m) {
+                d = d.note(None, format!("`{m}`: {n}"));
             } else if ITERATOR_METHODS.contains(&m) {
                 d = d.note(None, "Kl has no iterator values: a range is its two ends, and only `for` goes through it (with `.rev()` and `.step_by(k)`)");
             } else if let Some(h) = match m {

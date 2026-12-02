@@ -502,10 +502,20 @@ an associated type.)
 - **Iteration** (chapter 12): the prelude's `Iterator` (`type Item; fn
   next(var self) -> Option<Self.Item>;`, provided: `count`, `last`, `nth`,
   `sum`, `product`, `max`, `min` (`where Self.Item: Ord`), `enumerate`,
-  `zip`, `chain`, `take`, `skip`, `step_by`, `peekable`); lib/iter.kl's
-  adapters (`iter.Enumerate<I>`, `Zip<A, B>`, `Chain<A, B>`, `Take<I>`,
-  `Skip<I>`, `StepBy<I>`, `Peekable<I, T>` with `peek(var self) ->
-  Option<*const T>`, `IntoIter<T>`, `BoxIter<T>`) and traits `iter.Sum<A =
+  `zip`, `chain`, `take`, `skip`, `step_by`, `peekable`; milestone J-b's,
+  taking a function: the adapters `map`, `filter`, `filter_map`,
+  `take_while`, `skip_while`, `map_while`, `inspect`, `flat_map`, `scan`
+  and the consumers `for_each`, `fold`, `reduce`, `any`, `all`, `find`,
+  `find_map`, `position`, `max_by_key`, `min_by_key`, `max_by`, `min_by`,
+  found after every trait's method of their name; `any`, `all`, `find`,
+  `find_map` and `position` take `var self`, a temporary too);
+  lib/iter.kl's adapters (`iter.Enumerate<I>`, `Zip<A, B>`, `Chain<A, B>`,
+  `Take<I>`, `Skip<I>`, `StepBy<I>`, `Peekable<I, T>` with `peek(var self)
+  -> Option<*const T>`, `IntoIter<T>`, `BoxIter<T>`; `Map<I, F, B>`,
+  `Filter<I, P>`, `FilterMap<I, F, B>`, `TakeWhile<I, P>`, `SkipWhile<I,
+  P>`, `MapWhile<I, F, B>`, `Inspect<I, F>`, `FlatMap<I, F, U>`, `Scan<I,
+  St, F, B>`, each keeping its function, which can't hold a view) and
+  traits `iter.Sum<A =
   Self>` and `iter.Product<A = Self>` (`fn sum<I: Iterator<Item = A>>(it:
   I) -> Self`), klc's for every number type (from 0 or 1; an `f64` sum
   from -0.0). Ranges of integers are iterators (`Item` the ends' type; an
@@ -515,6 +525,18 @@ an associated type.)
   takes a `box` of one; each item is the body's. A type with an `impl
   Iterator` is never `Copy`. Counts and indexes are `i64`; `take`/`skip`
   of `n <= 0` take or skip nothing; `step_by(k <= 0)` panics.
+- **Option, Result, sorting, atomics** (milestone J-b): `Option`'s `map`,
+  `map_or`, `map_or_else`, `and_then`, `or_else`, `unwrap_or_else`,
+  `ok_or`, `ok_or_else`, `filter`, `is_some_and`, `is_none_or`;
+  `Result`'s `map`, `map_err`, `map_or`, `map_or_else`, `and_then`,
+  `or_else`, `unwrap_or_else`, `is_ok_and`, `is_err_and`, `ok`, `err`:
+  built in, each taking its receiver by value and calling its function
+  only on the side that needs it (chapter 9). `sort`, `sort_by`,
+  `sort_by_key` and the `sort_unstable` names on a writable slice, a `var`
+  array, a `[dyn]T` or a `box []T` (stable, in place, no heap, elements
+  swapped; `str` elements too); `retain` on a `[dyn]T` (chapter 5).
+  `fetch_update(f)` on an atomic integer or bool (chapter 19). All found
+  after every trait's method of their name.
 - **Calls**: `x.m()` (the type's own methods, then a function-typed field,
   then the methods of the traits the file sees; two traits with `m`: write
   `A.m(&x)`), `Trait.m(&x)`, `Trait.f()` (`Self` from the expected type),
@@ -1288,7 +1310,9 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `?` takes the value out of T, which owns memory and is reached through a view `` | `take(&...)?`, or `match` it to look at the value |
 | `the `else` block of a let-else must not finish` | end it with `return`, `break`, `continue` or `panic(...)` |
 | `this pattern matches every value, so `if let` has nothing to test` | use `let`, or a variant's pattern |
-| `` `Option<i64>` has no method `map` `` | not in the library yet (milestone J-b): use `match` or `if let` |
+| ``` `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view ``` | a lazy adapter can't keep a view: a consumer (`fold`, `for_each`, `any`, ...), a `let` copy or `move`, as the help says (chapter 12's table) |
+| ``` `sort` orders the elements by `Ord`, and `P` isn't `Ord` ``` | `sort_by` with a comparison, or `sort_by_key` with a key that is `Ord` |
+| ``` mismatched types: expected Option<u8>, found Option<i64> ``` (after `Some(1).map(..)`) | give the receiver its type first: `let o: Option<u8> = Some(1);` |
 | `can't infer the type of `x`: write `\|x: i64\|`` | a closure's parameters come from an `Fn` bound or a `fn` type expected; write the type |
 | ``calling `f` changes it (it is `FnMut`), so it must be a `var` `` | `var f = f;` (a parameter), or declare it `var` |
 | ``... is `FnMut`, but `apply` needs `Fn(i64) -> i64` of `F` `` | the closure changes what it captures: give it to an `FnMut` parameter, or don't write in it |
@@ -1414,17 +1438,30 @@ error: mismatched types: expected [3]i64, found [2]i64
   `Result` holding one (an operator is its method's call, whose type arguments
   hold no view: `t + x` is refused where `t.add(x)` is); user slicing through
   `Index` (`g[a..b]`) isn't there; `3.into()` is an `i64`. **Iteration**
-  (chapter 12): no adapter that takes a function yet (`map`, `filter`,
-  `fold`: milestone J-b), no `rev()` but at a range `for`'s top, no `collect`,
+  (chapter 12): a lazy adapter (`map`, `filter`, ...) can't keep a closure
+  that holds a view (a consumer, a `let` copy or `move` instead; until
+  views in structs), and `map`'s, `filter_map`'s, `map_while`'s and
+  `scan`'s types read with the closure's result as an extra argument
+  (`iter.Map<I, F, B>`); a program's own trait's `map` on
+  its iterator is called where Rust reports the call ambiguous (J's
+  methods come last); no `try_fold`, `try_for_each`, `partition`,
+  `unzip`, `rposition`, `flatten`; no `rev()` but at a range `for`'s top, no `collect`,
   `cycle`, `fuse` or `by_ref` (`for x in &it`), no `IntoIterator`, and no
   iterator over borrowed elements (`xs.iter()`: a struct can't hold a
   view); an iterator gives values, `into_iter()` consumes a `[dyn]T` or
   `box []T`; an iterator is never `Copy`; a field named like one of
   `Iterator`'s methods (`count`) hides the method on that type (fields of a
   struct come first, chapter 11; the error says so: call
-  `Iterator.count(x)`). **Closures** (chapter 7, milestone J-a): the
-  library's methods that take them (`map`, `filter`, `fold`, `Option.map`,
-  sorting) aren't there yet (J-b); a closure's parameter types come from an
+  `Iterator.count(x)`). **Option and Result** (chapter 9):
+  `Some(1).map(|x| x + 1)` into an `Option<u8>` is an error (the
+  receiver's literal is an `i64`; Rust infers it); a closure returning
+  `Ok(..)` and `Err(..)` needs its return type written, and none can
+  return a `str` or an `Option`/`Result` holding one (a `fn` value can:
+  `r.and_then(check)`; or `unwrap_or`, `ok_or`); no `as_ref`,
+  `as_mut`. **Sorting** (chapter 5): `x.cmp(y)` on `*const str` is
+  refused (`str` can't be a trait method's `Self`): compare with `<`;
+  no `sort_by_cached_key`, `binary_search_by`, `dedup_by`. **Closures**
+  (chapter 7, milestone J-a): a closure's parameter types come from an
   `Fn` bound or a `fn` type expected, not from a later use; a closure
   holding a view (a view closure) is given only to functions that only call
   it, never kept (until views in structs, V); a closure can't return a
@@ -1514,8 +1551,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **Ranges** (chapter 3) are values and iterators (chapter 12: `zip`,
   `enumerate`, `sum`, `step_by(k)`, ...), but `.rev()` and its chains are a
   `for` loop's only (no `DoubleEndedIterator`: `let s = r.rev();` is an
-  error), and no adapter takes a function yet (`map`, `filter`, `fold`,
-  `any`, `all`: J-b). A range is plain data, copied where Rust's is used
+  error). A range is plain data, copied where Rust's is used
   up. Ranges are of integers only, both ends written:
   no `a..`, `..b` or `..` values, no struct patterns of a range (`Range {
   start, end }`); a `RangeInclusive` of all 2^64 values has no `len()` (it

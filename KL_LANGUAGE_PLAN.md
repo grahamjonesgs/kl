@@ -19089,7 +19089,9 @@ checked first, as every receiver is (W's rule: a receiver literal is an
 ("expected `Option<u8>`, found `Option<i64>`") with the help "give the
 receiver its type first: `let o: Option<u8> = Some(1);`". Rust infers it
 through an integer variable Kl doesn't have (W's and I's rule for
-literals); listed in Known limitations.
+literals); listed in Known limitations. *Built narrower* (§30.19, JD59): only
+for a receiver written `Some(..)` or `None`, and only where no program
+trait has a method of that name; `Result`'s receivers get none.
 
 #### 30.6.4 Sorting, `retain`, `fetch_update`
 
@@ -19128,7 +19130,8 @@ literals); listed in Known limitations.
   `[N]str` and `[dyn]str` of static strings and `*const str` views of
   their elements (probe s1.kl), and `str` is `Ord`; but `T = str` is a
   view type argument, which U refuses (`storable_arg`). The sorts and
-  `retain` instantiate their lib/slice.kl helpers with `T = str` anyway:
+  `retain` instantiate their lib/slice.kl helpers with `T = str` anyway
+(a comparator's `x.cmp(y)` on `*const str` stays main's refusal, JD63):
   the helpers use `T` only as the element type of their `[]T` (or
   `*[dyn]T`) parameter and as `*const T` views given to the comparator,
   and move elements only by `swap` within the sequence (and `retain`'s
@@ -20999,6 +21002,327 @@ every earlier probe (core 136, verify 87, verify2 46, verify3 107,
 verify4 51) with e8d030f's verdict but n6 and n9 (ran, now refused); a9c
 and a9t, main's tuple hole, the only panics.
 
+### 30.19 What was built (J-b)
+
+The build of J-b (§30.12's J5–J7), on branch `closures-lib` from main
+b03e437 (J-a merged). A previous builder's uncommitted start (the 21
+methods, the 9 adapters, the token scan, the method order) was kept,
+reviewed and finished; nothing of it was committed before.
+
+- **J5, `Iterator`** (§30.6.1, §30.6.2, §30.7). The prelude's
+  `Iterator` gains its 21 methods that take a function, in a `//#
+  closures` region at the end of the trait; lib/iter.kl its 9 adapters,
+  in a region at the end of the file (not before `Sum`, where §30.10 put
+  nothing but the first draft put them: every later line of lib/iter.kl
+  would have moved, and with it the panic locations in every program's IR
+  that sums, JD60). J's methods are found after every other method:
+  traits.rs `candidates` makes them a third, last rank after the
+  program's traits and the prelude's other methods, so a program's own
+  `map`, `filter`, `fold` keeps its call (run/closures_shadow_methods,
+  J-a's, and run/closures_shadow_lib: a field `map` holding a function, a
+  program's trait giving ranges `filter` and `fold`, its own `sort` and
+  `Map`). A range falls through to them as to `step_by`; main's "need
+  closures" notes go, and only main's three other names (`partition`,
+  `try_fold`, `rposition`) keep a note, saying what each needs. The
+  consumers that take `var self` take a temporary too, in a hidden `var`
+  (`(0..n).any(..)`, Rust's `&mut` of a temporary; JD61). A view closure
+  given to an adapter is refused with §30.6.6's helps (callonly.rs: "`map`
+  keeps its closure (in an `iter.Map`), so the closure can't hold a
+  view", the capture's note, `move` and the `let` copy where they apply
+  with their fixes, `let k = self.k;` for `self`, the consumers); `map` to
+  `()` gets its own help (`for_each`, `inspect`). **The regions**
+  (src/jlib.rs): the driver lexes each file of the program; when no
+  identifier is one of J's names (the 21 methods, the 9 adapters' types,
+  the six sorts, `retain`) the regions are blanked (each byte a space but
+  line ends) and lib/slice.kl isn't loaded; the language server and `klc
+  doc` always load them; `KLC_NO_J_LIBS=1` blanks them regardless. A
+  region loaded must not change a program's IR either (invariant 14, and
+  invariant 1 for a program that only names `map` as a local): the
+  regions' signatures and bodies made `Option<i64>` (`position`), a type
+  the IR lists; the `Option`s and `Result`s made while a region's item is
+  resolved or checked are now marked and emitted only when used, in the
+  place where the program itself first asked for them (types.rs
+  `Enums::j_ctx`, `order_key`; JD60). A unit test compiles every
+  tests/run program that names none of J's names with and without the
+  regions, plain and `-g`: the same IR. Tests: run/closures_iter (every
+  adapter and consumer on ranges, a program's iterator and `into_iter()`,
+  owners, view closures in each consumer, the stopping consumers leaving
+  the rest), closures_shadow_lib, closures_lib_rewrites (each row of
+  §30.6.6's table rewritten), closures_many (30 chains against their
+  loops), fail/closures_lib (the three notes, `map` to `()`, each row of
+  §30.6.6's table refused with its help); unit tests (the scan, the
+  regions defining exactly the scan list, the IR with and without them,
+  every consumer's closure parameter call-only and every adapter's not).
+- **J6, the rest** (§30.6.3, §30.6.4). check/combinators.rs: `Option`'s
+  11 and `Result`'s 11 methods, desugared as §30.6.3 shows (the receiver,
+  then each argument, into hidden locals, then a `match` calling the
+  function on the arm that needs it), found after every trait's method
+  (in option.rs's `builtin_method`, which check.rs reaches only after the
+  traits); the function is checked with its parameters given (a closure
+  hint) and called with check/closures.rs's `call_callable_with` on
+  already checked arguments (or as a `fn` value); a receiver that owns and
+  can't move is refused as `unwrap`'s is. The expected type reaches the
+  receiver for `filter`, `or_else`, `unwrap_or_else`, `ok_or`,
+  `ok_or_else` (JD59); `Some(1).map(..)` into an `Option<u8>` gets §30.6.3's
+  error and help. check/sorts.rs: the six sorts on what lends a writable
+  slice and `retain` on a `[dyn]T`, each a call of lib/slice.kl's private
+  generic function (`$slice.sort`, `sort_by`, `sort_by_key`, `retain`)
+  with the receiver's slice (`&v` for `retain`) and `T` known from it;
+  `sort` without `Ord` is refused in the method's words. lib/slice.kl:
+  §30.6.4's sort (insertion sorts of blocks of 20, SymMerge, rotation by
+  block swaps), the comparator taken by value at the entry and as `f: *F`
+  below, elements swapped through a raw view of the slice (D can't tell
+  `xs[i]` and `xs[j]` apart), `retain` taking and dropping each removed
+  element as `f` refuses it and shortening the `[dyn]` through its header
+  (JD62). `T = str` is accepted for these functions only (generic.rs
+  `settle`, the called function's `T` alone, JD36), and a unit test walks
+  lib/slice.kl's tokens: every `T` is a parameter list's, a bound's, or
+  an element type behind `[]`, `[dyn]`, `*const`, `[]raw` (no value of
+  type `T`, no `Option<T>`, no element assigned). `fetch_update`
+  (combinators.rs): §30.6.4's loop with H's `load` and
+  `compare_exchange`, on a `shared` place that reads the same each time
+  or through a pointer (JD64). Tests: run/closures_option (each
+  combinator, owners, views, laziness by a counter, the expected type),
+  closures_sort (every sort on every receiver, stability, owners, `str`,
+  comparators holding views, `retain`, 400 random arrays of every size to
+  149 against an insertion sort), closures_atomic (`fetch_update` against
+  an `every` handler, through a pointer, on a bool, `Err`), hw/
+  closures_irq_lib (a consumer, a chain, a sort, a combinator and
+  `fetch_update` in an interrupt handler), hw/closures_cycles;
+  fail/closures_option, closures_sort; unit tests (every lib/slice.kl
+  function's closure parameter call-only; the `str` walk). Each run
+  test's output is its Rust twin's (~/.cache/kl-jb-tmp/twins:
+  closures_iter, closures_option, closures_sort, closures_atomic's
+  single-threaded part, closures_lib_rewrites).
+- **J7, tools and docs.** Hover on J's built-in methods (doc_builtins.rs:
+  `Option.map` ... `Result.err`, the sorts, `retain`, `fetch_update`;
+  `Iterator`'s are the prelude's functions, hover naming the instance as
+  for any trait method); completion after `.` on an `Option`, `Result`, a
+  slice, array or `[dyn]` (J's methods after main's); klc doc's built-ins
+  page; the prelude's `Iterator` text in klc doc has every method (the
+  page reads lib/prelude.kl whole). tests/lsp/closures_lib (hover,
+  completion, the `move` and `let` fixes on a lazy adapter's error, each
+  applied), tests/debug/closures_lib (a breakpoint in a closure given to
+  `map` hit at each value, `bt` through `Map.next` and `Iterator.sum`, a
+  closure given to `sort_by` hit inside lib/slice.kl), doc_tests
+  `closures_library_pages`. The guide: chapters 5 (sorting), 7 (which
+  library methods take view closures), 9 (the combinators), 12 (the
+  adapters and consumers, §30.6.6's table, Rust differences), 19
+  (`fetch_update`), 21 (reference, errors, Known limitations), README.
+  board-native.sh builds closures_basic, closures_iter, closures_sort and
+  closures_option on the board and reports J's cost (hello_j, a hello
+  naming `map`, with and without `KLC_NO_J_LIBS=1`). No new syntax, so no
+  grammar, `klc fmt` or extension change.
+
+**The checks.** cargo test (release) 7348 passed, 0 failed (main's
+7217, J-a's count) and 174 unit tests; debug the same, 7348 and 174 (the debug recheck, D19, reporting no klc bug); editors/vscode-test 53 passed.
+tests/ir.sums: 25 lines added (the new programs), none changed.
+**The governing-rule check** (cmp.py, ~/.cache/kl-jb-tmp/cmp: OLD
+main's klc at b03e437, NEW J-b's, over main's tree and the guide's 309
+extracted programs, each target its `// targets:` names, plain, `-g` and
+`--checked`, the IR byte for byte, the diagnostics text for text; each x86
+program that builds run with both, its `// c:` files given): 1181
+programs, 7191 builds, 7179 identical; 0 refused by J that main accepts;
+0 IR differences; 677 programs run with both, 0 output differences;
+diagnostics differ in 12 builds of 4 programs, all main's tests/fail
+programs refused by both, in invariant 1's kinds (§30.13): fail/
+option_methods (`o.map(1)` now says `map` takes a function; the methods'
+lists name J's), traits_messages (`o.unwrap_or_else()` now its arity
+error), gtraits_iter_fail (`.map(1)` on a range and an iterator: J's
+`map` found, its `B` unknown; `Iterator`'s list names J's methods),
+range_value_errors (`r.map(f)`: only the unknown `f` is reported now);
+their expectations in tests/fail were updated. **The corpus**
+(~/.cache/kl-jb-tmp/corpus, J-a's generator extended with J-b's library:
+`(0..3).map(c)`, `fold` and `for_each` with a closure calling `c`,
+`Some(4).map(c)`, `Result.map_or_else(.., c)`, `sort_by_key` calling
+`c`, and the closure written inline in `fold`, `any` and `sort_by_key`):
+1162 programs (each with its Rust twin, built by both and run where both
+accept): 712 both accept with the same output, 240 both refuse, 205
+refused by J only (127 a `var` holding a view closure captured by the
+closure that calls it, J-a's rule; 26 a view closure given to `map`, V's
+(JD32); 52 J-a's user-written storing and lazy shapes, as at J-a), 5
+accepted by J only (rustc E0382: a view closure used after it was given
+by value, JD47's kind, one of them through `Option.map`); no output
+difference. Of the 76 programs giving a closure to J-b's `map`, 33 are
+refused for a view closure. **Cost** (§30.7, release klc on the PC;
+the tools review's quieter figures, best of 40 and 10, which replace the
+build's, taken under load: hello_j 18.4 against 11.4 ms, of a whole build
+of 809 ms): `klc build --emit-ll` of hello_j (hello with a local named
+`map`, so the regions and lib/slice.kl load) 12.3–13.1 ms against
+7.9–8.5 ms with `KLC_NO_J_LIBS=1`, so J's library costs 4–5 ms of front end
+when loaded, 1.2–1.5% of hello's whole `klc build` (355–358 ms), and
+nothing for a program that names none of its names (the board's figure is
+board-native's new `note` line, for the supervisor's run). closures_many's
+30 chains against the same loops by hand (one program of each): IR
+662,431 against 48,612 bytes (each closure type instantiates its own
+adapters); `.text` -O0 90,482 / 34,514 (x86-64) and 116,044 / 68,300
+(klausscpu-linux), -O2 48,162 / 46,258 and 67,628 / 65,660 (4% and 3%
+more); `klc build` -O0 0.27 / 0.18 s, -O2 1.29 / 1.01 s, peak 95 / 96 MB
+and 104 / 103 MB. hw/closures_cycles on klausscc (a 3-adapter chain, a
+`fold`, the loop by hand, 2000 values): -O0 1,144,048 / 325,378 / 162,038
+cycles, -O2 62,776 / 37,266 / 37,260; checked -O0 2,220,438 / 889,018 /
+162,040, checked -O2 777,340 / 285,392 / 37,274. So at -O2 a `fold` is the
+loop and a chain 1.7 times it; at -O0 a chain is about 7 times the loop,
+more than §30.7's "two or three" (each adapter's `next` and each closure
+is a call, and `Option`s are returned through memory).
+
+**Decisions made in the build** (decided by Claude, for Graham to review):
+
+- **JD59. The expected type reaches a combinator's receiver only where it
+  is written `Some(..)` or `None`, for `filter`, `or_else`,
+  `unwrap_or_else`, `ok_or` and `ok_or_else`, and only when no trait of the
+  program but the prelude's `Iterator` has a method of that name.** §30.6.3
+  gave the receiver "the expected type's part" for every such method;
+  but a receiver is checked before its method is known, and checking it
+  with a type in mind changes it only for literals, so the hint is given
+  where a literal's type can be at stake, and never where a program's own
+  trait method of that name would be the one called (which would change a
+  call main makes: the governing rule). `Result`'s receivers (`Ok(x)`,
+  `Err(e)`) get none: `map_err`'s and `or_else`'s results never give the
+  receiver's other type, so `Ok(1).map_err(..)` stays an error for its
+  missing `E` either way. A closure returning `Ok(..)` and `Err(..)` (an
+  `and_then`'s on a `Result`) needs its return type written (JD46), and
+  can't return a `str` or a `Result<_, str>` at all (J-a's rule: no closure
+  returns a view): a `fn` value or `ok_or`/`unwrap_or` then (the guide's
+  chapter 9; *corrected after the tools review's MINOR 1*, which found the
+  first wording's `-> Result<i64, str>` refused).
+- **JD60. A loaded region changes no program's IR**: lib/iter.kl's region
+  is at the file's end (lines before it keep their numbers, so panic
+  locations in programs that `sum` stay), and the `Option`/`Result`
+  instances the regions alone make (`position`'s `Option<i64>`) are emitted
+  only when used, in the order the program itself makes them
+  (`Enums::j_ctx` while a region's item is resolved or checked;
+  `order_key`). §30.7 said correctness can't depend on the scan; it
+  didn't say that loading the regions mustn't change a program's types
+  list, which it did (the first draft failed the IR comparison for every
+  program naming `map` as a local).
+- **JD61. `any`, `all`, `find`, `find_map` and `position` take a temporary
+  receiver** in a hidden `var` (Rust's `&mut` of a temporary), J's methods
+  only: main's refusal of a `var self` method on a temporary stays for
+  every other method (a program's own `var self` method on a temporary
+  is refused as on main).
+- **JD62. lib/slice.kl swaps two elements through a raw view of the slice,
+  and `retain` shortens a `[dyn]T` through its header** (`unsafe`: a
+  `[dyn]T` is pointer, length, capacity on every target): Kl has no
+  `swap(&xs[i], &xs[j])` D accepts (the two views can't be told apart)
+  and no `truncate`. `retain` drops each removed element when `f` refuses
+  it (as Rust's), leaving the empty value behind, which the kept ones are
+  swapped past.
+- **JD63. `x.cmp(y)` on `*const str` stays refused** (main's U rule: `str`
+  can't be a trait method's `Self`), so a `sort_by` comparator over `str`
+  elements compares with `<`; `sort()` and `sort_by_key` on `str` elements
+  work (the library's own `T: Ord` call is resolved per instance). Making
+  `str` a trait's `Self` is beyond J-b (Known limitations).
+- **JD64. `fetch_update` on a `shared` place reads the place again at each
+  step, so the place must read the same each time** (a variable, a field,
+  an element at a constant or a local's index; else "put the index in a
+  `let` first"); through a pointer the pointer is kept in a hidden local.
+  §30.6.4 said only "desugared in check.rs to that loop".
+- **JD65. Only main's three closure-note names keep a "not in J" note**
+  (`partition`, `try_fold`, `rposition`): §30.6.2 listed more (`collect`,
+  `rev`, `flatten`, ...), but main gives those other messages, which the
+  governing rule keeps.
+- **JD66. `$slice.` reads `slice.` in messages** (as `$iter.` reads
+  `iter.`): a bound a sort's library function names (`K: Ord` of
+  `sort_by_key`) is reported as `slice.sort_by_key`'s, as Rust names
+  `slice::sort_by_key`.
+
+### 30.20 The review's fixes (J-b)
+
+Two independent reviews of J-b as built (8cb6f25): `core` (0 BLOCKER, 0
+MAJOR, 3 MINOR, 6 NIT; ~/.cache/kl-jb-review/core.md) and `tools` (0, 0,
+3, 5; tools.md). Both reran the governing-rule comparison and found it
+held, `tools` also with J's regions loaded for every program of main's
+tree (a neutral item naming `map` appended: 0 IR differences in 9176
+builds), `core` with J's names injected into every tests/run and tests/hw
+program; no soundness defect. Every finding fixed, in this order:
+
+- **core NIT 3 (a governing-rule matter) and tools MINOR 2**: `it.map(2)`
+  on a type parameter in a program with its own trait having `map` said
+  "can't infer `B` for `Iterator.map`" where main said "the method `map`
+  needs `I: Ext`", a refused program's message changed outside invariant
+  1's kinds; and `(0..10).map(1)` misdirected to type arguments. **Fixed**
+  (Jb-f1): when one of `Iterator`'s methods that take a function is given
+  something that can't be a function (a literal, an operator's result, an
+  array, tuple, range or struct literal), on a type parameter of a program
+  whose own trait has the method main's missing-bound error is reported,
+  elsewhere "`map` takes a function here, and this is an `i64`" with the
+  closure's shape, as `Option`'s. failcmp afterwards: the same 4 of main's
+  tests/fail programs differ, in invariant 1's kinds. fail/
+  closures_lib_args; gtraits_iter_fail's two expectations.
+- **core MINOR 1**: `skip_while` gave values its predicate would skip, and
+  `flat_map` asked its outer iterator again, after a `None` from a
+  resumable iterator. **Fixed** (Jb-f2) as Rust's: SkipWhile's flag clears
+  only at a refused value, FlatMap keeps `done`. run/closures_iter_fuse
+  with its twin; closures_iter's and closures_many's ir.sums lines (J-b's
+  programs) changed with them (Jb-f14), no line of main's.
+- **core MINOR 2**: no combinator on `Option<()>`/`Result<(), E>` could be
+  written (a closure's parameter can't be `()`). **Fixed** (Jb-f3): a `()`
+  value is given to no parameter, so the function takes none (`||`), and
+  Rust's `|_|` and `|()|` are taken as that; the payload isn't bound.
+  run/closures_option_unit with its twin; chapter 9.
+- **core MINOR 3**: `o.map_or(0, |x| x)` on an `Option<u8>` was refused (the
+  default typed first, as an `i64`). **Fixed** (Jb-f4): with no type
+  expected of the call and a default that takes its type from its context,
+  the function is checked first and the default with its result type
+  (evaluated first still). run/closures_option_infer with its twin.
+- **tools MINOR 1**: the guide's and JD59's advice `|x| -> Result<i64,
+  str> { ... }` is refused (no closure returns a view). **Fixed** (Jb-f5):
+  the example uses an `i64` error; chapter 9 says a closure can't give back
+  a `str` (or an `Option`/`Result` holding one) and shows a `fn` value,
+  `unwrap_or` and `ok_or` in a tested program; chapter 21 and JD59 say the
+  same.
+- **tools MINOR 3**: no signature help for J-b's built-in methods,
+  `Iterator.map`'s `f: F` with its bound unsubstituted, and a closure's
+  `|acc, x|` comma counted as an argument separator. **Fixed** (Jb-f6):
+  the built-ins' shapes from klc doc's table; an `Fn`-bounded parameter
+  shown as its bound with what is known substituted (`f: FnMut(i64) ->
+  B`); the commas recounted without a closure's parameters. Three new
+  checks in tests/lsp/closures_lib.
+- **core NIT 1** (Jb-f7): `$slice.sort` and `$iter.Map` in messages now
+  read `slice.sort`, `iter.Map` (J's names only, so main's messages stay);
+  a sort or `retain` on a top-level variable gets the help to `swap` it with
+  a local. fail/closures_sort_global.
+- **core NIT 2** (Jb-f8): the receiver-literal note only when the
+  receiver's payload type differs from the one wanted; "an `i64`".
+- **core NIT 4** (Jb-f9): `fetch_update` refuses an `FnOnce` function in its
+  own words, not through the desugared loop's hidden local.
+- **core NIT 5** (Jb-f10): `map` to a never-returning function reported
+  once; `and_then` of a closure that only panics gets the help to write its
+  result type (rustc refuses it without a type too, E0282).
+- **core NIT 6** (Jb-f11): the `()`-items note names the adapter's items
+  (the closure may return `Option<()>`), and suggests `filter` for
+  `filter_map` and `map_while`.
+- **tools NITs 1, 2, 5** (Jb-f12): no sorts offered by completion on a
+  `[]const T` or through a `*const` (a `let` array still lists them: the
+  completion sees types, not places); go to definition of a sort or
+  `retain` reaches lib/slice.kl's function; a document under klc's library
+  cache gets no diagnostics (checked within every program; alone it was
+  noisy: main's 15, 50 with J's region; opening the repository's own
+  lib/prelude.kl is still analysed as a program, as on main); the unit
+  test's scratch write removed. tests/lsp/closures_lib checks the
+  definition.
+- **tools NITs 3, 4** (Jb-f13): §30.19's cost takes the tools review's
+  unloaded figures (4–5 ms, 1.2–1.5% of hello's build); chapters 12 and 21
+  name the four adapters whose types carry the closure's result.
+
+- **Jb-f15**: Jb-f12's definition of a sort gave `sort` and
+  `sort_unstable` one declaration span, which the language server's
+  uniqueness of declarations (rename's `same_def`) forbids (its unit test
+  failed in the first run after the fixes); the definition request now
+  reaches lib/slice.kl's function directly.
+
+**The checks after the fixes** (at 3879b18, a fresh build): cargo test
+release 7391 passed, 0 failed, and 174 unit tests; debug the same, 7391
+and 174; editors/vscode-test 53 passed. tests/ir.sums: J-b's
+closures_iter and closures_many changed (Jb-f2's adapters), the fixes'
+three new programs added, no line of main's changed. The governing-rule
+comparison (cmp.py, OLD main's klc, NEW Jb-f14's): 1181 programs, 7191
+builds, 7179 identical, 0 newly refused, 0 IR differences, 677 run with 0
+output differences, diagnostics different for the same 4 of main's
+tests/fail programs (failcmp: 364 programs, those 4), in invariant 1's
+kinds. The corpus: as before (1162 programs; 712, 240, 205, 5; no output
+difference).
 ## 33. Fix CC: a closure is called in the receiver mode it was made with
 
 **What.** Found by V-a's design review (~/.cache/kl-va-review/
