@@ -2961,6 +2961,19 @@ closures (`map`, `filter`, `fold`, sorting, `Option.map`) are J-b's.
   tests/lsp/closures, check/closures_tests.rs; a generated corpus of 532
   programs against rustc (plan §30.17).
 
+### Tuples of views (TH)
+
+Plan §31: a tuple's views are apart, as a call's view arguments are, so a
+tuple holding two views of one place, one of them writable (`(s, n)` with
+`s` a `str` of `*n`, `(x, x)`, `(get_mut(a, 0), a)`; an element given such
+a view, `t.0 = s`), is refused where it is made, as Rust refuses it. Before
+TH such a tuple compiled, and a function given it could replace the String
+one element viewed through the other: a use after free. Elements taken out
+of one tuple and put together again stay apart (`(t.1, t.0)`). The
+guide's chapter 6 ("Tuples", "Programs from before the tuple rule");
+tests/fail/tuplehole_*.kl, tests/run/tuplehole_ok.kl, a generated corpus
+against rustc (plan §31).
+
 ### Not yet
 
 See the plan for: trait objects (§25.9). Interrupts under Linux are limited to `every`

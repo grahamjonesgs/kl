@@ -1277,6 +1277,40 @@ error: cannot free `text` while a read-only view of `text[..]` is in use
 A `str` a tuple holds is never static, even a literal's: it can't be stored
 in a struct's field or a global. And `&t.0` of a tuple holding views is an
 error, as `&` of a view is.
+
+A tuple's views are apart, as a function's view parameters are: whatever
+gets the tuple may write through one element while it reads through
+another. So a tuple can't hold two views of one place when either is
+writable, and that is checked where the tuple is made:
+
+```kl fail
+fn report(t: (str, *String)) {
+    let old = t.0;
+    *t.1 = format("replaced");
+    print(old, "\n");               // would read freed bytes
+}
+
+fn rename(n: *String) {
+    let s: str = *n;
+    report((s, n));
+}
+
+fn main() {
+    var name = format("original");
+    rename(&name);
+    free(name);
+}
+```
+```text error
+error: this tuple holds two views of `*n`, and one of them is writable
+```
+
+Keep one view of the place in the tuple and make the other from it where
+it is used (`report` can read `*t.1` before it writes), or put a copy of
+the value in its place. A tuple's elements taken out and put together again
+stay apart (`(t.1, t.0)`, `let (a, b) = t;` then `(b, a)`), and a view
+given to an element later (`t.0 = s`) is checked against what the tuple
+holds in the same way.
 ## Closures
 
 A closure (chapter 7) is a struct klc makes of what it captures, and the
@@ -1823,6 +1857,25 @@ refuses them. Each with the change to make:
 
 Messages about such views name the whole value (`v`) where they named a
 field before.
+
+## Programs from before the tuple rule
+
+Before the tuple rule (milestone TH), a tuple's elements weren't checked
+against each other, so a tuple could hold a writable view and another
+view of the same place, and whatever got the tuple could write through one
+while it read through the other: a use after free when the write replaced
+a String the other element viewed. Such programs are refused now, as Rust
+refuses them. Each with the change to make:
+
+- **Two views of one place in a tuple literal**: `report((s, n))` with `s`
+  a `str` of `*n`, `(p, &p.x)`, `(get_mut(a, 0), a)`, `(x, x)` with `x`
+  writable. Error: "this tuple holds two views of `*n`, and one of them is
+  writable". Put one view in the tuple and make the other from it where it
+  is used, or put a copy of the value instead of a view.
+- **An element given a view of what another element views**: `var t =
+  ("none", n); t.0 = s;` with `s` a `str` of `*n`. Error: "this gives the
+  tuple `t` two views of `*n`, and one of them is writable". The same
+  changes.
 
 ## The rules in brief
 

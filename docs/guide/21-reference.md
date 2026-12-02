@@ -186,6 +186,9 @@ call's result, all of what the call was given), so later arguments may
 read that only through the same view. A function
 returns a view only when exactly one parameter is a view. Chapter 6. An `Option`, `Result` or tuple holding
 an owner is an owner, and one holding a view is a view (chapters 2 and 9).
+A tuple's views are apart, as a call's view arguments are: two of one
+place, one of them writable, are refused where the tuple is made (or an
+element is given a view).
 
 `as` converts between integer types (truncating, or sign- or
 zero-extending), a `bool` or a C-like enum to an integer, an integer to a
@@ -736,6 +739,13 @@ it was in use (accepted before by a field-index accident, most of them
 harmless) are refused: chapter 6's "Programs from before generic traits"
 lists them, each with its fix.
 
+**Programs from before the tuple rule.** A tuple's views are apart, as a
+call's view arguments are: a tuple holding two views of one place, one of
+them writable (`(s, n)` with `s` a `str` of `*n`; `t.0 = s` into a tuple
+holding `n`), is refused where it is made, as in Rust (it was a use after
+free when the write replaced a String the other viewed): chapter 6's
+"Programs from before the tuple rule".
+
 **Errors.**
 
 | Message | What to do |
@@ -1220,6 +1230,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` cannot move `x` here: a deferred statement uses it `` | drop the `defer`, or `take(&x)` |
 | `cannot append to `xs` while a view of `xs[..]` is in use` | finish with the view first, or keep an index |
 | `cannot use `x` while a writable view of `x` is in use` | finish with the writable view first |
+| `` this tuple holds two views of `*n`, and one of them is writable `` (also "this gives the tuple `t` two views ...") | a tuple's views are apart: keep one view of the place in the tuple and make the other from it where it is used, or put a copy of the value in its place (chapter 6) |
 | `` cannot use `v` while a writable view of `v` is in use ``, "from the view `at` returns" (at `add(&*at(&v, 0), peek(&v))`) | an argument made through a view (a call's, a variable's) keeps what it views in use until the call: work the later argument out first, into a local, or read through the same view (chapter 6) |
 | `the field `S.f` can't be a view` | store an index or an owner instead |
 | `can't store this str in the field ...` | the str must be static (a literal, a constant): use a String |
@@ -1530,7 +1541,13 @@ error: mismatched types: expected [3]i64, found [2]i64
   no `ref mut`); x is read-only in the arm's guard.
 - **Tuples** (chapter 2) can't cross to C, can't hold `()`, and one holding
   a view is a view: it can't be stored, and a `str` taken out of one counts
-  as not static, even a literal's. Like `Option`, a function with no view
+  as not static, even a literal's. A tuple holding views is one view to the
+  borrow checker: a copy out of one element keeps what every element views
+  in use (`let u = t.0;` then `q.x = 5` while `u` is in use, `t` being
+  `(&p.x, &q.x)`, is refused), and a call or a closure given two of one
+  tuple's elements (`two(t.0, t.1)`) takes them for two views of one place;
+  Rust accepts both. Take the views from the places themselves, or copy
+  the value out (later, with V). Like `Option`, a function with no view
   parameter can't return one holding a str. `(*T, i64)` doesn't convert to
   `(*const T, i64)`: only the outermost `*` or `[]` converts.
 - **Views can't be stored** (no lifetime annotations): a pointer, slice or

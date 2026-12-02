@@ -860,7 +860,17 @@ the build, core and tools reviews with verification, the board, the merge
   tuple holding views is one view to the borrow checker (plan §9). Not a
   memory error today (no `noalias`). To close before klc emits `noalias`,
   with views in structs (milestone V), where a tuple's fields get loans of
-  their own.
+  their own. **The aliasing half closed by TH** (plan §31, THD5): `let t =
+  (get_mut(a, 0), a)` is refused where the tuple is made, so after
+  construction a tuple's elements are apart and the copy out of one and
+  the write through another touch places apart. **What stays is
+  precision, V's** (refused where rustc accepts, no hole): a copy out of
+  one element of a tuple holding views keeps every element's places in
+  use (`t = (&p.x, &q.x); let u = t.0; q.x = 5; print(*u)`), and a call's
+  arguments or a closure's captures taken from one tuple's elements are
+  two views of one place (`two(t.0, t.1)`; TH's "parts" (THD2) could
+  extend to `Ev::Args`/`Ev::Captures`, but that accepts programs main
+  refuses: left for V, with per-field loans).
 - **A tuple of aliasing views is a use after free on main** (a soundness
   hole, found by J-a's second verification, ~/.cache/kl-closures-review/
   built/verify2.md, note; p/a9c.kl). Older than J, and worse than the entry
@@ -882,7 +892,21 @@ the build, core and tools reviews with verification, the board, the merge
   viewing one place, one writably, refused. It refuses programs main
   accepts (`(p, p)` with `p` writable, `(s, n)` above), so the governing
   rule needs Graham: **for Graham: a small milestone like LH.** Not fixed
-  in J (decided by the coordinator: the governing rule stands).
+  in J (decided by the coordinator: the governing rule stands). **Chosen** by Graham as milestone TH (2026-12-01, night, §1g).
+  **Fixed** in TH (branch `tuplehole`, plan §31): a tuple's views are
+  apart, as a call's view arguments are: two elements of a tuple literal
+  that view one place, one of them writable (by its type), are refused
+  where the tuple is made (`Ev::Elems`), and so is a view given to an
+  element of a tuple that holds a view of the same place (`t.0 = s`,
+  `Ev::ElemAssign`). Elements taken out of one tuple and put together
+  again stay apart (`(t.1, t.0)`, `let (x, y) = t; (y, x)`, `((x, 1),
+  y)`). Every construction that puts several views into one value is
+  listed in plan §31 with its decision (arrays, structs, user enums and
+  type parameters can't hold views; `Some((..))`, nested tuples, returns,
+  function values, closures capturing a tuple and view closures as
+  elements are tuple literals, checked). a9c, a9t and 20 probe forms newly
+  refused, each refused by rustc; decided by Claude, for Graham to review:
+  THD1–THD6.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.
