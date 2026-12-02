@@ -775,14 +775,19 @@ Graham may reorder):
   operator, `+=`, `[]` and `?`'s `From` are checked as the method calls
   they stand for, so a tuple, `Option` or `Result` holding a view is refused as
   their type argument, as `t.add(..)` refuses it. Commits OP1 01944bc,
-  OP2 832ca55, OP3 d16df13, OP4 (status). Against main: the repository's
+  OP2 832ca55, OP3 d16df13, OP4 99e03c4; the independent review (0
+  BLOCKER, 0 MAJOR, 1 MINOR, 4 NIT, nothing unsound) fixed in OP5 67ae8db
+  (a written `[]` names `index_mut`, an operand's help, more forms tested)
+  and OP6 ceb07af (docs: `Result` too); OP7 (status). Against main: the repository's
   and the guide's 1181 programs 0 newly refused, 0 IR or diagnostics
   differences; a corpus of 45 forms, OP's verdict on each implicit form
   is main's on its explicit form, 0 output differences from rustc; cargo
   test debug 167 + 7230, release the same; board kits built, not
-  run (for the supervisor). For Graham: OP-D1 (15 corpus forms whose
-  bodies are sound, rustc accepting their twins, are refused, as their
-  method calls already were on main).
+  run (for the supervisor), rebuilt from ceb07af after the review's
+  fixes, whose checks are the same (cargo test 167 + 7230 each, cmp 0
+  differences). OP-D1 accepted by Graham (2026-12-02): an implicit call is
+  refused exactly where its explicit form is; the 15 sound corpus forms
+  wait for V-a.
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
@@ -908,8 +913,9 @@ the build, core and tools reviews with verification, the board, the merge
   **Fixed** (fix OP, branch `opcheck`, plan §34): every implicit trait
   call's type arguments go through the explicit calls' check
   (`targs_ok`), with a note naming the call. Decided by Claude, for Graham
-  to review: OP-D1–OP-D3 (OP-D1: refused exactly where the method call is,
-  also where the body would be sound and rustc accepts the twin, p5/p8).
+  to review: OP-D2, OP-D3; OP-D1 (refused exactly where the method call
+  is, also where the body would be sound and rustc accepts the twin,
+  p5/p8) accepted by Graham, 2026-12-02.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.

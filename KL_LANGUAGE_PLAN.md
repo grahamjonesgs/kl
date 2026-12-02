@@ -21205,3 +21205,15 @@ of the repository, all as §34 says):
   is built only for an error, and its doc comment says what None (no
   implementation, the caller reports it) and an error expression (an
   error reported here) mean.
+
+The checks after the review's fixes (OP5 67ae8db, OP6 ceb07af):
+`cargo test` release and debug in full (fresh builds): 167 unit tests and
+the suite's 7230 passed, 0 failed, each. The cmp rerun with OP5's klc over
+the same 1184 programs (7206 builds): 0 newly refused, 0 IR or
+diagnostics differences among main's programs, 678 runs with the same
+output; the only differences, as before, are tests/fail/op_views.kl's 3
+builds. Probes p5 and p11 with OP5's klc: refused, with main's results as
+the table says. Board kits built (not run) from ceb07af: tests/board.sh
+and `KL_CHECKED=1` (848 programs each), tests/board-baremetal.sh and
+`KL_CHECKED=1` (12 demos each), tests/board-native.sh
+(target/kl-native.tar.gz, 5516773 bytes). OP7: this status.
