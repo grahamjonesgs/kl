@@ -21108,6 +21108,56 @@ reviewed and finished; nothing of it was committed before.
   naming `map`, with and without `KLC_NO_J_LIBS=1`). No new syntax, so no
   grammar, `klc fmt` or extension change.
 
+**The checks.** cargo test (release) 7348 passed, 0 failed (main's
+7217, J-a's count); debug: @@DEBUG@@; editors/vscode-test 53 passed.
+tests/ir.sums: 25 lines added (the new programs), none changed.
+**The governing-rule check** (cmp.py, ~/.cache/kl-jb-tmp/cmp: OLD
+main's klc at b03e437, NEW J-b's, over main's tree and the guide's 309
+extracted programs, each target its `// targets:` names, plain, `-g` and
+`--checked`, the IR byte for byte, the diagnostics text for text; each x86
+program that builds run with both, its `// c:` files given): 1181
+programs, 7191 builds, 7179 identical; 0 refused by J that main accepts;
+0 IR differences; 677 programs run with both, 0 output differences;
+diagnostics differ in 12 builds of 4 programs, all main's tests/fail
+programs refused by both, in invariant 1's kinds (§30.13): fail/
+option_methods (`o.map(1)` now says `map` takes a function; the methods'
+lists name J's), traits_messages (`o.unwrap_or_else()` now its arity
+error), gtraits_iter_fail (`.map(1)` on a range and an iterator: J's
+`map` found, its `B` unknown; `Iterator`'s list names J's methods),
+range_value_errors (`r.map(f)`: only the unknown `f` is reported now);
+their expectations in tests/fail were updated. **The corpus**
+(~/.cache/kl-jb-tmp/corpus, J-a's generator extended with J-b's library:
+`(0..3).map(c)`, `fold` and `for_each` with a closure calling `c`,
+`Some(4).map(c)`, `Result.map_or_else(.., c)`, `sort_by_key` calling
+`c`, and the closure written inline in `fold`, `any` and `sort_by_key`):
+1162 programs (each with its Rust twin, built by both and run where both
+accept): 712 both accept with the same output, 240 both refuse, 205
+refused by J only (127 a `var` holding a view closure captured by the
+closure that calls it, J-a's rule; 26 a view closure given to `map`, V's
+(JD32); 52 J-a's user-written storing and lazy shapes, as at J-a), 5
+accepted by J only (rustc E0382: a view closure used after it was given
+by value, JD47's kind, one of them through `Option.map`); no output
+difference. Of the 76 programs giving a closure to J-b's `map`, 33 are
+refused for a view closure. **Cost** (§30.7, measured on the PC, release
+klc, noisy: other builds ran): `klc build --emit-ll` best of 60, hello
+11.6 ms (main's klc 11.2), hello_j (hello with a local named `map`, so the
+regions and lib/slice.kl load) 18.4 ms against 11.4 ms with
+`KLC_NO_J_LIBS=1`: J's library costs about 7 ms of front end when loaded,
+0.9% of hello's whole 809 ms build here (the board's figure is
+board-native's new `note` line, for the supervisor's run). closures_many's
+30 chains against the same loops by hand (one program of each): IR
+662,431 against 48,612 bytes (each closure type instantiates its own
+adapters); `.text` -O0 90,482 / 34,514 (x86-64) and 116,044 / 68,300
+(klausscpu-linux), -O2 48,162 / 46,258 and 67,628 / 65,660 (4% and 3%
+more); `klc build` -O0 0.27 / 0.18 s, -O2 1.29 / 1.01 s, peak 95 / 96 MB
+and 104 / 103 MB. hw/closures_cycles on klausscc (a 3-adapter chain, a
+`fold`, the loop by hand, 2000 values): -O0 1,144,048 / 325,378 / 162,038
+cycles, -O2 62,776 / 37,266 / 37,260; checked -O0 2,220,438 / 889,018 /
+162,040, checked -O2 777,340 / 285,392 / 37,274. So at -O2 a `fold` is the
+loop and a chain 1.7 times it; at -O0 a chain is about 7 times the loop,
+more than §30.7's "two or three" (each adapter's `next` and each closure
+is a call, and `Option`s are returned through memory).
+
 **Decisions made in the build** (decided by Claude, for Graham to review):
 
 - **JD59. The expected type reaches a combinator's receiver only where it
