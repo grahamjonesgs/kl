@@ -820,6 +820,18 @@ signatures mentioning a parameter not carriers (VA23), `impl`
 conjunctions only through type parameters and by bounds (VA22), tools
 on request (VA25); TH followed as committed. VA19–VA25 new, VA4, VA5,
 VA10–VA12, VA14, VA16–VA18 revised.
+**Va0c**: the verification's answers (plan §32.22: 2 BLOCKER, 1 MAJOR, 2
+MINOR, 4 NIT, all answered). VA19 was broken by a value holding fewer
+closures than its type (`Slot { o: None }`, then a write through a view
+or `swap`: a use after free); Graham chose loans by type (VA26, decided
+by Graham): in a function with a view instance type, a value carries the
+loans of every closure type its type holds, whatever it holds now
+(borrow.rs `TV(C)` per closure expression); no cost against main. A
+generic trait's own parameters judged like `Self`, inherited provided
+methods and result sharing read through the `impl` header (VA27); the
+mixed rule per carrying container, owning carriers counted (VA28, VA24
+revised); a result takes a view argument's held loans, not its place loan
+(VA5). VA26–VA28 new; VA5, VA9, VA19, VA21, VA24, VA25 revised.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
