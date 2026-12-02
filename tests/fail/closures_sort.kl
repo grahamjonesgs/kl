@@ -40,3 +40,16 @@ fn main() {
 // error: = help: give it a writable slice (`[]T`) where it comes from
 // error: = help: declare `a` with `var`
 // error: = help: give `sort_by` a comparison (`|a, b| a.key.cmp(&b.key)`), or `sort_by_key` a key that is `Ord`
+
+// An `FnOnce` function for `fetch_update`, refused in its words (the J-b
+// core review's NIT 4; rustc E0525).
+fn once() {
+    let s = format("abc");
+    let r = N.fetch_update(move |x| {
+        let t = s;
+        Some(x + t.len)
+    });
+}
+
+// error: `fetch_update` may call its function more than once (again after a handler changed the value), and this one is `FnOnce`: it gives away what it captures
+// no-error: `f$`

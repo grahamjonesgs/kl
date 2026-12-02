@@ -17,7 +17,7 @@
 //! first.
 
 use super::*;
-use crate::types::{Builtin, EnumId, TraitId};
+use crate::types::{Builtin, EnumId, FnKind, TraitId};
 
 /// `Option`'s combinators (and `ok_or`, `ok_or_else`'s pair).
 pub(crate) const OPTION_J: [&str; 11] = ["map", "map_or", "map_or_else", "and_then", "or_else", "unwrap_or_else", "ok_or", "ok_or_else", "filter", "is_some_and", "is_none_or"];
@@ -665,6 +665,20 @@ impl FnChecker<'_> {
         }
         if self.fn_params_of(&fx.ty).as_deref() != Some(std::slice::from_ref(&t)) {
             self.diags.push(Diag::error(a.span, format!("`fetch_update` takes a function of the value ({}) that gives an `Option` of the new one, and this is {}", self.show(&t), crate::names::a_code(&self.show(&fx.ty).to_string()))).help("give a closure: `|x| if x < 10 { Some(x + 1) } else { None }`"));
+            return Ok(err_expr(span));
+        }
+        // It may call its function more than once: an `FnOnce` one is
+        // refused in the method's words (the J-b core review's NIT 4).
+        let d = self.g.defs();
+        let kind = crate::types::closure_sig(&fx.ty, &d).map(|(k, _, _)| k).or_else(|| match &fx.ty {
+            Type::Param(p) => self.param_fn(*p).map(|(k, _)| k),
+            _ => None,
+        });
+        if kind == Some(FnKind::Once) {
+            self.diags.push(
+                Diag::error(a.span, "`fetch_update` may call its function more than once (again after a handler changed the value), and this one is `FnOnce`: it gives away what it captures")
+                    .help("give the function only copies or views of what it uses (clone inside it what it gives away)"),
+            );
             return Ok(err_expr(span));
         }
         let fty = fx.ty.clone();
