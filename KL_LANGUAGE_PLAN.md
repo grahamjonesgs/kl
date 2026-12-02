@@ -21487,3 +21487,11 @@ newly refused that rustc accepts (j01–j05, e01–e04, m08 accepted, run
 clean, print rustc's output); the review's 67 and my 54 probes: verdicts
 unchanged. These are the programs checked; THD1's and THD3's claims are
 about them.
+
+**Status of TH-f6.** TH-f6 9b623a5 (values joined by what the paths carried,
+element assignments checked where the tuple is used, the messages, the
+budget knob and its suite job, tests), TH-f7 e675485 (docs), TH-f8 (this
+status). `cargo test` release and debug in full: 167 unit tests and the
+suite's 7253 passed, 0 failed, each; editors/vscode-test 79 + 13 + 53. New
+test programs not recorded in tests/ir.sums (for the supervisor after the
+merge); no recorded hash changed.
