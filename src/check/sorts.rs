@@ -16,23 +16,12 @@
 
 use super::*;
 
-/// The library function each method calls.
-fn library_fn(m: &str) -> Option<&'static str> {
-    Some(match m {
-        "sort" | "sort_unstable" => "sort",
-        "sort_by" | "sort_unstable_by" => "sort_by",
-        "sort_by_key" | "sort_unstable_by_key" => "sort_by_key",
-        "retain" => "retain",
-        _ => return None,
-    })
-}
-
 impl FnChecker<'_> {
     /// `b.name(args)` with `name` one of the sorts or `retain` on a value
     /// that has them: the call; else `b` back.
     pub(super) fn slice_method(&mut self, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], expected: Option<&Type>, span: Span) -> Result<hir::Expr, hir::Expr> {
         let m = name.name.as_str();
-        let Some(lf) = library_fn(m) else { return Err(b) };
+        let Some(lf) = crate::jlib::slice_fn(m) else { return Err(b) };
         let x = auto_deref(b.clone());
         let elem = match (&x.ty, m) {
             (Type::Dyn(t), _) => (**t).clone(),

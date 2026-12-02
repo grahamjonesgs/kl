@@ -73,6 +73,17 @@ pub fn shown_j(s: &str) -> String {
     out
 }
 
+/// The lib/slice.kl function a sort or `retain` calls (check/sorts.rs).
+pub fn slice_fn(m: &str) -> Option<&'static str> {
+    Some(match m {
+        "sort" | "sort_unstable" => "sort",
+        "sort_by" | "sort_unstable_by" => "sort_by",
+        "sort_by_key" | "sort_unstable_by_key" => "sort_by_key",
+        "retain" => "retain",
+        _ => return None,
+    })
+}
+
 pub fn iter_method(m: &str) -> bool {
     ITER_METHODS.contains(&m)
 }
@@ -256,7 +267,6 @@ mod tests {
                     if all { with_all(go) } else { go() }
                 };
                 let (a, b) = (ll(false), ll(true));
-                if a != b { let _ = std::fs::write(std::env::var("HOME").unwrap() + "/.cache/kl-jb-tmp/t/ra.ll", a.clone().unwrap_or_else(|e| e)); let _ = std::fs::write(std::env::var("HOME").unwrap() + "/.cache/kl-jb-tmp/t/rb.ll", b.clone().unwrap_or_else(|e| e)); }
                 assert!(a == b, "{path} (-g: {}): the IR differs with J's regions loaded", debug.is_some());
             }
             n += 1;

@@ -814,6 +814,12 @@ impl Server {
                     out.push(d.clone());
                 }
             }
+            // klc's own copy of a library (where go to definition leads):
+            // checked as part of every program, not as one of its own
+            // (the J-b tools review's NIT 5), so no diagnostics.
+            if Path::new(&uri_to_path(&uri)).starts_with(library_dir()) {
+                out.clear();
+            }
             let version = self.docs[&uri].version;
             self.docs.get_mut(&uri).unwrap().dirty = false;
             let mut params = vec![("uri", s(uri)), ("diagnostics", Json::Arr(out))];
@@ -1606,7 +1612,12 @@ fn def_span(a: &Analysis, def: &Def) -> Option<Span> {
         Def::Enum(id) => ix.enum_spans.get(*id).copied(),
         Def::Device(id) => ix.device_spans.get(*id).copied(),
         Def::Field(..) | Def::Variant(..) | Def::Reg(_) | Def::RegField(..) => a.decls.iter().find(|(_, d)| d == def).map(|(sp, _)| *sp),
-        Def::Builtin(_) => None,
+        // A sort or `retain` (milestone J-b): lib/slice.kl's function it
+        // calls (the J-b tools review's NIT 5).
+        Def::Builtin(b) => {
+            let f = crate::jlib::slice_fn(b)?;
+            ix.funcs.iter().find(|x| x.name == format!("{}.{f}", crate::modules::SLICE) || x.name == format!("slice.{f}")).map(|x| x.span)
+        }
         Def::Param(p) => ix.params.get(*p).map(|x| x.span),
         Def::Trait(t) => ix.traits.defs.get(t.0).map(|x| x.span),
         Def::AssocType(t, k) => ix.traits.defs.get(t.0)?.assoc.get(*k).map(|x| x.span),
@@ -2017,6 +2028,9 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
     // `into_iter()` takes the owner itself (milestone I-b, IB23; the tools
     // review's MINOR 2), not through a view.
     let owner = matches!(t, Type::Dyn(_) | Type::Slice(_, View::Own));
+    // (Read-only: a `[]const T`, or through a `*const`: no sort, the J-b
+    // tools review's NIT 1.)
+    let read_only = matches!(t, Type::Slice(_, View::Const) | Type::Ptr(_, View::Const));
     let t = match t {
         Type::Ptr(inner, v) if *v != View::Raw => inner,
         t => t,
@@ -2044,7 +2058,7 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
     }
     // The sorts and `retain` (milestone J-b), likewise: on what lends a
     // slice, `retain` on a `[dyn]T`.
-    if matches!(t, Type::Array(..) | Type::Slice(..) | Type::Dyn(_)) {
+    if !read_only && matches!(t, Type::Array(..) | Type::Slice(..) | Type::Dyn(_)) {
         for m in crate::jlib::SLICE_METHODS {
             if (m != "retain" || matches!(t, Type::Dyn(_))) && !out.iter().any(|j| j.get("label").str() == Some(m)) {
                 out.push(item(m, kind::CI_METHOD, crate::doc_builtins::lsp(m).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(m)));
