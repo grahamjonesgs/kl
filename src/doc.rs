@@ -554,13 +554,30 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     }
                     members.push(Member { name: m.name.clone(), id: format!("method.{name}.{}", m.name), sig: vec![piece(&text, "", None)], doc, line: ml, at: None });
                 }
+                // Whether it can be `dyn`, and the methods a trait object
+                // has (milestone Y, plan §36.11).
+                let mut tdoc = doc_above(&lines, line);
+                if let Some(&tid) = g.trait_ids.get(&t.name.name) {
+                    let d = g.defs();
+                    let note = match crate::dynobj::trait_refusal(tid, &d) {
+                        Some((why, _)) => format!("Can't be `dyn`: {why}."),
+                        None => {
+                            let ms: Vec<String> = g.traits.defs[tid.0].methods.iter().filter(|m| m.dispatch.slot()).map(|m| format!("`{}`", m.name)).collect();
+                            if ms.is_empty() { format!("Trait objects: `dyn {name}`, with no method of its own to call.") } else { format!("Trait objects: `dyn {name}`, with {}.", ms.join(", ")) }
+                        }
+                    };
+                    if !tdoc.text.is_empty() {
+                        tdoc.push("", line);
+                    }
+                    tdoc.push(&note, line);
+                }
                 // (Its implementations, in every module, come below.)
                 set.pages[p].items.push(Item {
                     kind: Kind::Trait,
                     full: full(&name),
                     id: format!("trait.{name}"),
                     sig,
-                    doc: doc_above(&lines, line),
+                    doc: tdoc,
                     line,
                     public: t.public,
                     members,

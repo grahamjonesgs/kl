@@ -181,6 +181,35 @@ fn main() {
     },
     Builtin {
         group: "memory",
+        id: "kw.box",
+        names: &["box"],
+        sig: "box e",
+        doc: "Puts the value of `e` on the heap: `box e` is a `box T` for `e: T` (milestone Y). `e` is evaluated first, then the block allocated, so `box f()?` leaks nothing. Where a `box dyn Trait` is expected, the `box T` becomes one (a trait object); a closure under `box` takes its parameter types from an expected `box dyn Fn(..)`. What a `box` holds is never a view (a static `str` aside). Heap use: not in an interrupt or `every` handler.
+
+```kl
+trait Shape {
+    fn area(self) -> i64;
+}
+
+struct Sq {
+    s: i64,
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s * self.s
+    }
+}
+
+fn main() {
+    let b: box dyn Shape = box Sq { s: 3 };
+    let n = box 5;
+    print(b.area() + *n, \"\\n\");
+}
+```",
+    },
+    Builtin {
+        group: "memory",
         id: "fn.free",
         names: &["free"],
         sig: "fn free(x: box T | box []T | [dyn]T | String)",
