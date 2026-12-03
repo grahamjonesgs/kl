@@ -1280,6 +1280,38 @@ impl FnChecker<'_> {
     }
 }
 
+/// Does the program write an `impl FromIterator` of its own (milestone E)?
+fn program_from_iter(g: &Globals) -> bool {
+    let Some(t) = g.traits.lang.from_iterator else { return false };
+    g.traits.impls.iter().any(|im| im.trait_ == t && !g.mods.list[g.mods.at(im.span.lo)].builtin)
+}
+
+/// Why an instance of `collect_option`/`collect_result` at `V` = `v` would
+/// give a view instance to a `from_iter` that keeps its iterator (milestone
+/// E, the built review's MAJOR 1): checked by monomorphization at every
+/// instance, whatever route made it, so invariant 4 holds by construction.
+/// `v` has no type parameter. None: it may.
+pub(crate) fn rule_instance_why(prog: &crate::hir::Program, v: &Type) -> Option<String> {
+    let d = prog.defs();
+    let mut v = v.clone();
+    while let Some((x, _)) = rule_parts(&v, &d) {
+        v = x;
+    }
+    if matches!(v, Type::Dyn(_) | Type::String) {
+        return None;
+    }
+    let t = prog.traits.lang.from_iterator?;
+    let mi = 0;
+    let h = crate::types::head_of(&v, &d)?;
+    let fi = prog.traits.impls.iter().filter(|im| im.trait_ == t && im.head == h).find_map(|im| im.methods.get(mi).copied().flatten())?;
+    let decl_i = prog.funcs[fi].tparams.iter().copied().skip(prog.funcs[fi].impl_tparams).find(|q| prog.params[*q].name == "I").or_else(|| prog.funcs[fi].tparams.last().copied())?;
+    let vv = prog.view_verdicts.as_ref()?;
+    match vv.admits.get(&decl_i) {
+        Some(Some((_, w))) => Some(format!("`{}`'s `from_iter` keeps its iterator: {w}", crate::types::type_name(&v, d, crate::types::Form::Shown))),
+        _ => None,
+    }
+}
+
 /// A use of one of milestone E's `FromIterator` rules for `h` at `span`
 /// (`FnChecker::rule_obligation`; also an associated type's value meeting
 /// its bound, names/traits.rs: the verification's m2').
@@ -1320,7 +1352,10 @@ fn word(g: &Globals, t: &Type) -> &'static str {
 /// leaves them), and the verdicts if they were worked out.
 pub(crate) fn check(g: &Globals, jv: &Verdicts, funcs: &[(usize, hir::Func)], diags: &mut Diags) -> (Vec<(Span, ParamId)>, Vec<((Span, ParamId), Reason)>, Option<ViewVerdicts>) {
     let obs = std::mem::take(&mut *g.view_obligations.borrow_mut());
-    let needed = FORCE.with(|f| f.get()) || obs.iter().any(|o| !o.j || !matches!(g.params[o.param].of, ParamOf::Func(f) if jv.is_call_only(f, o.param)));
+    // (Also with a program's own `impl FromIterator`: monomorphization
+    // checks each instance of E's rules' functions against its `from_iter`,
+    // the review's MAJOR 1, `rule_instance_why`.)
+    let needed = FORCE.with(|f| f.get()) || obs.iter().any(|o| !o.j || !matches!(g.params[o.param].of, ParamOf::Func(f) if jv.is_call_only(f, o.param))) || program_from_iter(g);
     if !needed {
         return (Vec::new(), Vec::new(), None);
     }

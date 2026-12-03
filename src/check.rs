@@ -34,7 +34,7 @@ mod generic;
 mod iter_for;
 pub use float::{F64_CONSTS, F64_INT_CONSTS};
 pub(crate) use callonly::{Obligation, Verdicts};
-pub(crate) use viewparams::{mixed_in, rule_use, ViewObligation, ViewVerdicts};
+pub(crate) use viewparams::{mixed_in, rule_instance_why, rule_use, ViewObligation, ViewVerdicts};
 
 /// Work V-a's verdicts out for every program checked while `on` (klc doc's
 /// "View parameters", milestone V-a).

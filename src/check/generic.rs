@@ -774,7 +774,13 @@ impl FnChecker<'_> {
     pub(super) fn arg_bounds_in(&mut self, p: ParamId, t: &Type, who: &str, map: &[(ParamId, Type)], span: Span) -> bool {
         let insts = self.g.params[p].written_insts.clone();
         if insts.iter().all(|i| i.args.is_empty() && i.bindings.is_empty() && !self.g.traits.defs.get(i.trait_.0).is_some_and(|td| td.generic())) {
-            return self.arg_bounds(p, t, who, span);
+            // (A rule of milestone E met inside an `impl`'s bounds, the
+            // built review's MAJOR 1: recorded here too.)
+            let (ok, hits) = crate::gtraits::listen_rules(|| self.arg_bounds(p, t, who, span));
+            if ok {
+                hits.iter().for_each(|h| self.rule_obligation(h, span));
+            }
+            return ok;
         }
         let os = self.g.os_module().is_some();
         let pn = self.g.params[p].name.clone();

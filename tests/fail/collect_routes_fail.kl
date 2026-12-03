@@ -1,0 +1,67 @@
+// Milestone E (the built core review's MAJOR 1, plan §35.25): the
+// Option/Result rule met inside an `impl`'s bound (o2), an `impl`'s
+// `where` (o5) and through a generic function bounded by a non-generic
+// trait (o9): each gives the rule's view instance to a `from_iter` that
+// keeps its iterator, refused at the call.
+
+struct Keep<I> {
+    it: I,
+    live: bool,
+}
+impl<I> Drop for Keep<I> {
+    fn drop(var self) {}
+}
+struct Bag {
+    n: i64,
+}
+impl FromIterator<i64> for Bag {
+    fn from_iter<I: Iterator<Item = i64>>(it: I) -> Bag {
+        let k = Keep { it: it, live: true };
+        Bag { n: 1 }
+    }
+}
+
+struct W<C> {
+    c: C,
+}
+
+trait Make {
+    fn make() -> Self;
+}
+
+impl<C: FromIterator<Option<i64>>> Make for W<C> {
+    fn make() -> W<C> {
+        W { c: (0..3).map(|x| Some(x)).collect.<C>() }
+    }
+}
+
+trait Build {
+    fn build() -> Self;
+}
+
+impl<C> Build for Option<C>
+where
+    Option<C>: FromIterator<Option<i64>>,
+{
+    fn build() -> Option<C> {
+        (0..3).map(|x| Some(x)).collect()
+    }
+}
+
+fn via<T: Build>() -> T {
+    T.build()
+}
+
+fn main() {
+    let w: W<Option<Bag>> = Make.make();
+    let o: Option<Bag> = Build.build();
+    let p: Option<Bag> = via();
+    print(w.c.is_some(), o.is_some(), p.is_some(), "\n");
+}
+
+// error: collect_routes_fail.kl:56:29: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
+// error: collect_routes_fail.kl:19:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_routes_fail.kl:57:26: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
+// error: collect_routes_fail.kl:19:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_routes_fail.kl:58:26: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
+// error: collect_routes_fail.kl:19:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type

@@ -210,6 +210,20 @@ impl Mono {
                 match std::mem::replace(&mut e.kind, H::Bool(false)) {
                     // One of I's traits (milestone I): klc's operation.
                     H::Call(_, _, args) if prog.traits.lang.is_lang(t) => {
+                        // Milestone E's rules (the built review's MAJOR 1):
+                        // every instance of `collect_option`/
+                        // `collect_result` gives its `V`'s `from_iter` a view
+                        // instance, so a `from_iter` that keeps its
+                        // iterator is refused here, whatever route the
+                        // checker took.
+                        if prog.traits.lang.from_iterator == Some(t)
+                            && let Some((v, _)) = crate::gtraits::from_iter_rule(&targs[0], targs.get(1), &prog.defs())
+                            && let Some(why) = crate::check::rule_instance_why(prog, &v)
+                        {
+                            let shown = crate::types::type_name(&targs[0], prog.defs(), Form::Shown);
+                            let how = if shown.starts_with("Option") { "an `Option`" } else { "a `Result`" };
+                            diags.push(self.chain_from(prog, at, Diag::error(e.span, format!("`{shown}` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into {how} gives it an adapter holding a view")).note(None, why)));
+                        }
                         let locals = match at {
                             By::Func(f) => Some(f),
                             By::Global(_) => None,

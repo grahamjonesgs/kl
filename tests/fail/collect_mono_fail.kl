@@ -1,0 +1,40 @@
+// Milestone E (the built core review's MAJOR 1, plan §35.25): the rule met
+// through a supertrait (o13) records nothing while checking, so
+// monomorphization refuses the instance of `collect_option` at `Bag`,
+// whose `from_iter` keeps its iterator (every instance is checked there,
+// whatever route made it), the chain of calls naming the program's.
+
+struct Keep<I> {
+    it: I,
+    live: bool,
+}
+impl<I> Drop for Keep<I> {
+    fn drop(var self) {}
+}
+struct Bag {
+    n: i64,
+}
+impl FromIterator<i64> for Bag {
+    fn from_iter<I: Iterator<Item = i64>>(it: I) -> Bag {
+        let k = Keep { it: it, live: true };
+        Bag { n: 1 }
+    }
+}
+
+trait Coll: FromIterator<Option<i64>> {}
+
+impl<C: FromIterator<i64>> Coll for Option<C> {}
+
+fn k<T: Coll>() -> T {
+    (0..3).map(|x| Some(x)).collect()
+}
+
+fn main() {
+    let o: Option<Bag> = k();
+    print(o.is_some(), "\n");
+}
+
+// error: = note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_mono_fail.kl:29:5: note: `iter.Map<Range<i64>, {closure@collect_mono_fail.kl:29:16}, Option<i64>>.collect<Option<Bag>>` is made here, in `k<Option<Bag>>`
+// error: collect_mono_fail.kl:33:26: note: `k<Option<Bag>>` is made here, in `main`
+// error: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator
