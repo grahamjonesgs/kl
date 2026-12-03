@@ -1633,7 +1633,24 @@ impl<'a> Builder<'a> {
                     && let Some(lv) = self.local_var[id]
                 {
                     let pl = self.place(p);
+                    // A part that owns (of a view instance, milestone V-a, the
+                    // built core review's BLOCKER 2): the new value is the
+                    // place's now, and the old one is dropped, as below.
+                    let owner = self.owner_type(&p.ty) && self.cur.is_some();
+                    if owner {
+                        self.consume(x);
+                    }
                     self.write(pl.clone(), p.span, WriteKind::Assign);
+                    if owner {
+                        let path = match &pl {
+                            Place::Path(q) if matches!(q.root, Root::Local(_) | Root::Temp(_)) => Some(q.clone()),
+                            _ => None,
+                        };
+                        let call = self.drop_call_name(&p.ty, "the old value", DropAt::Stmt);
+                        let did = self.drop_ids;
+                        self.drop_ids += 1;
+                        self.emit(Ev::Drop { id: did, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None });
+                    }
                     // The new view is apart from the tuple's other elements
                     // (milestone TH), unless it is made from the element it
                     // replaces (`t.0 = next(t.0)`): loans.rs decides, by the
