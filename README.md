@@ -3028,9 +3028,39 @@ guide's chapter 6 ("Tuples", "Programs from before the tuple rule");
 tests/fail/tuplehole_*.kl, tests/run/tuplehole_ok.kl, a generated corpus
 against rustc (plan §31).
 
+### Trait objects (Y)
+
+Plan §36: `box dyn Tr` (an owner), `*dyn Tr` and `*const dyn Tr` (views),
+each a fat pointer: the value's address and its type's vtable (drop, size,
+align, then a slot per method a trait object can call, supertraits first;
+a slot is filled only when the program calls it, so a bare-metal program
+pays only for what it uses). `box e` puts any value on the heap; a `box
+S`, `*S` or `*const S` becomes a trait object where one is expected (a
+`let`, an assignment, an argument, a return, a field, an element, a
+branch, `Some`, `append`) or by `as`; a closure under `box` takes its
+signature from an expected `box dyn Fn(..)`. Object safety is Rust's with
+`where Self: Sized` implied on each method a trait object can't call
+(generic ones, constructors, `Self` in a parameter): the trait stays
+`dyn`, the call is refused. `self: Self` methods take the value through a
+`box dyn` (a state machine's `state = state.step(x)`). A `box dyn Fn`,
+`FnMut` or `FnOnce` is called as a closure (stored callbacks, tables of
+handlers); a `box dyn Iterator<Item = T>` is an iterator (returning an
+adapter chain); a `*dyn FnMut` or `*dyn Iterator` may view a closure or
+adapter that views a variable, carrying its loans. Printing goes through
+the trait's `Display`/`Debug` when it has them, else `<dyn Tr>`; `==`
+compares addresses; `clone`, `*b` and `free` are refused. A call through a
+trait object in a handler is checked against every function its slot can
+hold. lldb shows the value behind one (through the vtable's debug
+information); the language server completes `dyn` traits and trait
+objects' methods. The guide's chapters 6, 7, 10, 11, 12, 16, 19, 21 and
+22; tests/run/dyn_*.kl (with Rust twins), tests/fail/dyn_*.kl,
+tests/hw/dyn_switches.kl and examples/dyn_switches.kl (a callback table of
+switch handlers, the board demo), tests/hw/dyn_irq.kl, dyn_cycles.kl,
+tests/debug/dyn, src/dynobj_tests.rs; a generated corpus against rustc.
+
 ### Not yet
 
-See the plan for: trait objects (§25.9). Interrupts under Linux are limited to `every`
+Interrupts under Linux are limited to `every`
 (any number of them; §5 of the plan).
 
 ## klc on the board (K6)

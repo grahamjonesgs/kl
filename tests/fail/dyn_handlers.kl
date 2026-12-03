@@ -36,7 +36,6 @@ every 1 ms {
     ticks += d.step();
 }
 
-
 fn main() {
     var b = B { v: [] };
     let e: *dyn Step = &b;
