@@ -1465,6 +1465,13 @@ impl FnChecker<'_> {
                 x.ty = Type::Ptr(g.clone(), if k == FnKind::Fn { View::Const } else { View::Mut });
                 self.trait_call_with(x, *g, k, a, &what, args, span)
             }
+            // A callee already refused (a `var` global of a `box dyn Fn`
+            // type in a top-level initial value, the built review's tools
+            // MAJOR 1): its arguments checked, nothing more said.
+            Type::Error => {
+                self.check_rest(args);
+                err_expr(span)
+            }
             _ => unreachable!("not callable"),
         }
     }

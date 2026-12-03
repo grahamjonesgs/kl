@@ -1,0 +1,13 @@
+// Calling a top-level `var` of a `box dyn Fn` type in another top-level
+// variable's initial value (the built review's tools MAJOR 1): refused as
+// a `var`'s value, as of a `var` of a `fn` type, not a crash.
+
+var m: box dyn FnMut(i64) = null;
+let r = m(1);
+var n: box dyn Fn() -> i64 = null;
+let s = n();
+
+fn main() {}
+
+// error: dyn_closures_global.kl:6:9: error: `m` is a `var`, so its value isn't known when the program is compiled
+// error: dyn_closures_global.kl:8:9: error: `n` is a `var`, so its value isn't known when the program is compiled
