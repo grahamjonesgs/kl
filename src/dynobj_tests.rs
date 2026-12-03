@@ -143,3 +143,17 @@ fn view_invariants() {
     }
     assert!(n > 100, "only {n} types");
 }
+
+/// The vtables' and shims' symbols (plan §36.6.2, YD27, the design's
+/// dyn_names): `"kl::Shape<Sq>.{vtable}"`, a by-value method's shim
+/// `.{dyn}`, internal named constants.
+#[test]
+fn names_in_the_ir() {
+    let none = |_: &std::path::Path| None;
+    let files = Files { library: &crate::driver::library, read: &none, context: &[] };
+    let text = "trait Shape {\n    fn area(self) -> i64;\n    fn take(self: Self) -> i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n    fn take(self: Self) -> i64 {\n        self.s\n    }\n}\nfn main() {\n    let b: box dyn Shape = box Sq { s: 2 };\n    let f: box dyn Fn(i64) -> i64 = box |x| x + 1;\n    print(b.area(), f(1), b.take(), \"\\n\");\n}\n";
+    let ll = crate::driver::compile_text("t.kl".into(), text.into(), Target::X86_64Linux, Mmio::Mock, false, None, false, &files).map(|c| c.ll).unwrap_or_else(|_| panic!("build"));
+    assert!(ll.contains("@\"kl::Shape<Sq>.{vtable}\" = internal constant { ptr, i64, i64, ptr, ptr } { ptr null, i64 8, i64 8, ptr @\"kl::Shape<Sq>.area\", ptr @\"kl::Shape<Sq>.take.{dyn}\" }"), "{ll}");
+    assert!(ll.contains("define internal i64 @\"kl::Shape<Sq>.take.{dyn}\"(ptr %data)"), "{ll}");
+    assert!(ll.contains("@\"kl::Fn<{closure@t.kl:18:41},(i64,)>.{vtable}\""), "{ll}");
+}

@@ -443,6 +443,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let proj_stops = g.proj_stop_texts();
     let index_calls = g.index_calls.take().into_iter().collect();
     let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, verdicts, view_verdicts, vtables: Vec::new() };
+    name_dyn_enums(&mut prog);
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
@@ -464,6 +465,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     }
     // The instances of generic code (milestone U, mono.rs).
     crate::mono::instantiate(&mut prog, diags);
+    name_dyn_enums(&mut prog);
     if diags.has_errors() {
         return None;
     }
@@ -517,6 +519,19 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
 /// the check of `contexts` decided per instance, after monomorphization.
 /// (A type that only has a `Drop` frees nothing: the review's
 /// m-4, as `contexts` decides.)
+/// The names of the `Option`s and `Result`s of trait objects (milestone
+/// Y), made where the traits' table wasn't at hand: named again with it
+/// (their IR and debug names).
+fn name_dyn_enums(prog: &mut hir::Program) {
+    let fixed: Vec<(usize, String)> = (0..prog.enums.len())
+        .filter(|&id| prog.enums[id].generic.is_some() && prog.enums[id].name.contains("dyn ?"))
+        .map(|id| (id, crate::types::type_name(&Type::Tagged(id), prog.defs(), crate::types::Form::Shown)))
+        .collect();
+    for (id, n) in fixed {
+        prog.enums[id].name = n;
+    }
+}
+
 fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags: &mut Diags) {
     let d = prog.defs();
     for (root, hspan, what) in handlers {
