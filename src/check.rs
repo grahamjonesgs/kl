@@ -752,7 +752,7 @@ fn b_ty(e: &hir::Expr) -> Type {
 
 /// The hidden locals of check/option.rs (milestone O), and what messages
 /// call them instead.
-const HIDDEN_O: [(&str, &str); 10] = [
+const HIDDEN_O: [(&str, &str); 11] = [
     ("failed$", "the value `unwrap` or `expect` panics with"),
     ("left$", "`assert_eq`'s left value"),
     ("right$", "`assert_eq`'s right value"),
@@ -763,6 +763,8 @@ const HIDDEN_O: [(&str, &str); 10] = [
     ("wait$", "the `wait change`'s new value"),
     ("let$tmp", "the temporary the `let`'s view keeps alive"),
     ("lent$", "the temporary an `if`, `match` or block lends its value from"),
+    // (Milestone E's `insert`, check/dyn_methods.rs.)
+    ("insert.value$", "the value `insert` puts in"),
 ];
 
 /// A method call's temporary receiver is the hidden local `self$T.f$`
