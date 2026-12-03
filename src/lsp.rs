@@ -2014,6 +2014,32 @@ fn closure_probe(text: &str, start: usize, off: usize, dummy: &str) -> Option<St
 /// the methods it may call (milestone R).
 fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
     let mut out = Vec::new();
+    // A trait object (milestone Y, plan §36.11): its trait's (and
+    // supertraits') methods a trait object can call; a `box dyn
+    // Iterator`'s every `Iterator` method.
+    let dynt = match t {
+        Type::DynPtr(dt, v) => Some((dt, *v == View::Own)),
+        Type::Ptr(i, View::Mut | View::Const) => match &**i {
+            Type::DynPtr(dt, View::Own) => Some((dt, false)),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some((dt, own)) = dynt {
+        let ix = &a.index;
+        let d = ix.defs();
+        let it = ix.traits.lang.iterator;
+        for inst in crate::dynobj::closed(dt, &d) {
+            let Some(td) = ix.traits.defs.get(inst.trait_.0) else { continue };
+            let all = own && Some(inst.trait_) == it;
+            for (mi, m) in td.methods.iter().enumerate() {
+                if (m.dispatch.slot() || (all && m.recv)) && !out.iter().any(|j: &Json| j.get("label").str() == Some(m.name.as_str())) {
+                    out.push(item(&m.name, kind::CI_METHOD, traits::method_detail(a, inst.trait_, mi), &ix.funcs.get(m.func).map_or(String::new(), |f| doc_comment(a, f.span))));
+                }
+            }
+        }
+        return out;
+    }
     // `Option` and `Result` (or a pointer to one): their built-in methods.
     let inner = match t {
         Type::Ptr(i, _) => i,

@@ -624,8 +624,16 @@ pub(super) fn trait_name_completion(a: &Analysis, uri: &str, toks: &[Token], sta
             })
             .collect()
     };
-    // `trait NAME: A + `: supertraits.
     let n = toks.len();
+    // `box dyn `, `*dyn `, `*const dyn ` (milestone Y, plan §36.11): the
+    // traits that can be `dyn`.
+    if n >= 2 && matches!(&toks[n - 1].tok, Tok::Ident(w) if w == "dyn") && matches!(toks[n - 2].tok, Tok::Box | Tok::Star | Tok::Const) {
+        let a2 = p();
+        let d = a2.index.defs();
+        let ok: Vec<String> = traits_seen(a2, start as u32, true).into_iter().filter(|(_, t)| crate::dynobj::trait_refusal(*t, &d).is_none()).map(|(n, _)| n).collect();
+        return Some(trait_items(true).into_iter().filter(|j| j.get("label").str().is_some_and(|l| ok.iter().any(|o| o == l))).collect());
+    }
+    // `trait NAME: A + `: supertraits.
     if n >= 3 && matches!(toks[n - 1].tok, Tok::Colon | Tok::Plus) {
         let lt = toks.iter().rposition(|t| !matches!(t.tok, Tok::Ident(_) | Tok::Colon | Tok::Plus | Tok::Dot));
         let from = lt.map_or(0, |i| i + 1);
