@@ -1066,6 +1066,19 @@ items) by the same route, merging each after the board tests.
   `Option` in a template accepted (it leaves `None`); `klc doc`'s search
   entry. cargo test release and debug 178 + 8921, 0 failed; 0 IR
   differences against Va-f12 in every earlier program.
+  **V-a merged 2026-12-03** (0819710), after the build's core and tools
+  reviews (core 2 BLOCKER, 2 MAJOR: owning view instances in patterns,
+  field assignment, parts of temporaries, `take`; tools 1 MAJOR: the mixed
+  rule depended on unrelated code) and a verification (1 MAJOR, a klc
+  panic), all fixed in Va-f1–Va-f16. cargo test release and debug 178 +
+  8921, 0 failed; against main c1b9d2e, 1259 programs, 0 newly refused, 0
+  IR differences; tests/ir.sums: 343 lines added, none changed. Board
+  (kits from e9fb0e0, every program's IR equal under feb2a39's klc): Linux
+  1098/1098 normal and checked, native 101/101, bare metal 11/12 x2
+  (reaction, interactive), board-check --boot 19 PASS. **For Graham:**
+  the build's decisions VA29–VA38 (plan §32.28), made while he was away;
+  tests/board.sh's check.sh now removes each program's scratch (the
+  checked kit of 1100 programs filled the board's 60 MB /tmp).
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
