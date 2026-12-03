@@ -2135,6 +2135,15 @@ impl<'a> Builder<'a> {
                 self.user_op(&vs, Some(p), e.span, &name);
                 None
             }
+            H::Reserve(p, n) => {
+                let pv = self.arg_view(p);
+                self.expr(n, Mode::Value);
+                self.consume(n);
+                self.emit(Ev::Activate(pv, e.span, false));
+                self.write(Place::View(pv, Vec::new()), e.span, WriteKind::Append);
+                self.emit(Ev::Use(pv, e.span));
+                None
+            }
             H::Append(p, vals) => {
                 let pv = self.arg_view(p);
                 let to_string = matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String);

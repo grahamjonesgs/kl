@@ -222,7 +222,7 @@ impl FnChecker<'_> {
         }
         // (The whole list, J's methods too, loaded or not: plan §30.7.)
         let mut ms: Vec<&str> = self.g.traits.defs[it.0].methods.iter().map(|m| m.name.as_str()).collect();
-        for m in crate::jlib::ITER_METHODS {
+        for m in crate::jlib::ITER_METHODS.into_iter().chain(crate::jlib::E_ITER_METHODS) {
             if !ms.contains(&m) {
                 ms.push(m);
             }

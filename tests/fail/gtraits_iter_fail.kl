@@ -86,7 +86,6 @@ fn main() {
 // error: `for` over `&it`, a read-only view of a `Fib`
 // error: declare `it` with `var`, or loop over `it` itself, which moves it into the loop
 // error: `for` over a `Range<T>` needs its ends to be of an integer type
-// error: `.rev()` makes no value: Kl's iterators only go forwards (there is no `DoubleEndedIterator`), so a range takes it only as a `for` loop's sequence
 // error: gtraits_iter_fail.kl:66:25: error: `map` takes a function here, and this is an `i64`
 // error: cannot iterate over Bag (use an array, slice, str or a range `a..b`)
 // error: implement `Iterator` for `Bag` to loop over it: `impl Iterator for Bag { type Item = ...; fn next(var self) -> Option<Self.Item> { ... } }`
@@ -97,6 +96,6 @@ fn main() {
 // error: give them: `.<TYPE>` after the name (the method `Iterator.sum` takes `<S>`)
 // error: `Pt` isn't `Ord`, which `Iterator.max` needs (its `where`)
 // error: gtraits_iter_fail.kl:77:20: error: `map` takes a function here, and this is an `i64`
-// error: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable
+// error: gtraits_iter_fail.kl:79:14: error: can't tell what `collect` builds here: nothing says which collection
 // error: `max` is a method of both `Ord` and `Iterator` for a `Both`: say which
 // error: write `Ord.max(both)` or `Iterator.max(both)`

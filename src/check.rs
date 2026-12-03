@@ -25,6 +25,8 @@ mod closures;
 mod closures_tests;
 pub(crate) mod combinators;
 mod sorts;
+mod dyn_methods;
+mod collect;
 mod convert;
 mod coverage;
 mod float;
@@ -32,7 +34,7 @@ mod generic;
 mod iter_for;
 pub use float::{F64_CONSTS, F64_INT_CONSTS};
 pub(crate) use callonly::{Obligation, Verdicts};
-pub(crate) use viewparams::{mixed_in, ViewObligation, ViewVerdicts};
+pub(crate) use viewparams::{mixed_in, rule_use, ViewObligation, ViewVerdicts};
 
 /// Work V-a's verdicts out for every program checked while `on` (klc doc's
 /// "View parameters", milestone V-a).
@@ -137,6 +139,8 @@ impl<'a> FnChecker<'a> {
             closure_base: String::new(),
             closure_hint: None,
             j_temp: false,
+            let_untyped: None,
+            rule_template: false,
             slice_str: None,
             stmt_los: Vec::new(),
             body_first: None,
@@ -212,6 +216,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             // milestone I-b.)
             let saved = g.push_local_bounds(id);
             let mut c = FnChecker::new(&g, &mut *diags, g.funcs[id].ret.clone(), opts);
+            // (Milestone E's rules' functions: their view instance's
+            // obligation is recorded where a rule is used, ED25.)
+            c.rule_template = [g.traits.lang.collect_option, g.traits.lang.collect_result].contains(&Some(id));
             // (Milestone J's library regions: what they make is theirs,
             // `Enums::j_ctx`.)
             let j = g.in_j_region(f.name.span);
@@ -675,6 +682,7 @@ fn handler_auto_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], d
                 crate::own::walk_block(&func.body, &mut |e| {
                     let op = match &e.kind {
                         H::Append(..) => Some("`append`"),
+                        H::Reserve(..) => Some("`reserve`"),
                         H::Print(_, hir::PrintTo::Format) => Some("`format`"),
                         H::Alloc(_) => Some("`alloc`"),
                         H::Free(_) => Some("`free`"),
@@ -1242,6 +1250,14 @@ struct FnChecker<'a> {
     /// checked: a temporary may be its receiver, in a hidden `var` (Rust's
     /// `&mut` of a temporary: `(0..n).any(f)`; milestone J-b, §30.6.2).
     j_temp: bool,
+    /// The `let` without a type whose value is being checked: its name's
+    /// span and its value's (for `collect`'s fix, milestone E).
+    let_untyped: Option<(Span, Span)>,
+    /// Checking lib/iter.kl's `collect_option` or `collect_result`
+    /// (milestone E, plan §35.3.4, ED25): the view instance they make (a
+    /// `map_while` holding a closure that views their local) records no
+    /// obligation here; each use of a rule records one for its `V`.
+    rule_template: bool,
     /// The `T` of the lib/slice.kl function a sort or `retain` calls with
     /// `str` elements (milestone J-b, JD36): `T = str` is accepted there.
     slice_str: Option<crate::types::ParamId>,
@@ -1620,6 +1636,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         H::Alloc(n) => n.as_deref().is_some_and(never),
         H::RegWrite(_, v) | H::RegCompound(_, _, v) => never(v),
         H::Append(p, args) => never(p) || args.iter().any(never),
+        H::Reserve(p, n) => never(p) || never(n),
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
         H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => never(l) || never(r),
@@ -3164,7 +3181,9 @@ impl FnChecker<'_> {
                         // binds `()` (milestone S); `let x = return;`: x is
                         // never used (what follows is unreachable), so
                         // Never is fine.
+                        let saved = self.let_untyped.replace((name.span, init.span));
                         let v = self.expr(init, None);
+                        self.let_untyped = saved;
                         let ty = v.ty.clone();
                         (v, ty)
                     }
@@ -5845,8 +5864,11 @@ impl FnChecker<'_> {
                 if let Some((k, _)) = c.range_receiver(ty) {
                     // (`step_by` outside a `for`'s sequence is `Iterator`'s,
                     // milestone I-b, plan §28.7.4; at its top the loop's.)
-                    let adapter = name.name == "step_by" && c.range_adapters.0.contains(&span);
-                    let own = k.methods().contains(&name.name.as_str()) || matches!(name.name.as_str(), "rev" | "start" | "end") || adapter;
+                    // (So is `rev`, milestone E, plan §35.5.3: `DoubleEndedIterator`'s
+                    // off a `for`'s top, main's message where that is hidden.)
+                    // (`rev(x)` keeps main's message, the range's.)
+                    let adapter = (matches!(name.name.as_str(), "step_by" | "rev") && c.range_adapters.0.contains(&span)) || (name.name == "rev" && !args.is_empty());
+                    let own = (k.methods().contains(&name.name.as_str()) && name.name != "rev") || matches!(name.name.as_str(), "start" | "end") || adapter;
                     return Some(if own { 2 } else { 0 });
                 }
                 if *ty == Type::F64 || matches!(ty, Type::Ptr(t, _) if **t == Type::F64) {
@@ -5857,7 +5879,11 @@ impl FnChecker<'_> {
             let b = match builtin(self, &b.ty) {
                 Some(0) => match self.trait_method_call(b, base.span, name, args, None, expected, span) {
                     Ok(x) => return x,
-                    Err(b) => b,
+                    // (A range's `unzip`: milestone E's message.)
+                    Err(b) => match self.unzip_call(b, base.span, name, args, span) {
+                        Ok(x) => return x,
+                        Err(b) => b,
+                    },
                 },
                 _ => b,
             };
@@ -5899,6 +5925,20 @@ impl FnChecker<'_> {
             // The sorts and `retain` (milestone J-b, plan §30.6.4), and an
             // atomic's `fetch_update`: after every trait too.
             let b = match self.slice_method(b, base.span, name, args, expected, span) {
+                Ok(x) => return x,
+                Err(b) => b,
+            };
+            // Milestone E's (plan §35.4, §35.3.5): the vector's methods and
+            // `unzip`, after every trait too.
+            let b = match self.dyn_method(b, base.span, name, args, span) {
+                Ok(x) => return x,
+                Err(b) => b,
+            };
+            let b = match self.unzip_call(b, base.span, name, args, span) {
+                Ok(x) => return x,
+                Err(b) => b,
+            };
+            let b = match self.not_double_ended(b, name, args, span) {
                 Ok(x) => return x,
                 Err(b) => b,
             };
@@ -7930,6 +7970,10 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(p);
             args.iter().for_each(go);
         }
+        H::Reserve(p, n) => {
+            go(p);
+            go(n);
+        }
         H::Binary(_, l, r) | H::Index(l, r) => {
             go(l);
             go(r);
@@ -9090,6 +9134,11 @@ impl Facts<'_> {
                 }
                 self.user_op(&[crate::types::TraitId::Drop], &x.ty);
                 self.expr(x);
+            }
+            H::Reserve(p, n) => {
+                self.heap.push(("`reserve`", e.span));
+                self.expr(p);
+                self.expr(n);
             }
             H::Append(p, args) => {
                 self.heap.push(("`append`", e.span));

@@ -1,0 +1,73 @@
+// Milestone E (plan §35.5.2, §35.12): klc's adapters and owning iterators
+// from the back: `map`, `filter`, `filter_map`, `inspect`, `chain`,
+// `peekable`, `rev`, `into_iter()` of a `[dyn]T` and a `box []T`, with
+// `next` and `next_back` interleaved; what neither end gave is dropped
+// with the iterator (leak check); `rfind`, `rfold`, `nth_back` on each.
+// flags: --leak-check
+
+fn strings(n: i64) -> [dyn]String {
+    var v: [dyn]String = [];
+    var i = 0;
+    while i < n {
+        append(&v, format("s", i));
+        i += 1;
+    }
+    v
+}
+
+fn main() {
+    var w: [dyn]String = [];
+    append(&w, format("a"), format("b"), format("c"));
+    for s in w.into_iter().rev() {
+        print(s);
+    }
+    let r5: [dyn]i64 = (0..4).map(|x| x * 3).filter(|x| *x != 3).chain(10..12).rev().collect();
+    print(" ", r5, "\n");
+    var pk = (0..3).peekable();
+    print(pk.peek(), " ");
+    let pv: [dyn]i64 = pk.rev().collect();
+    print(pv, "\n");
+    // Interleaved.
+    var m = (0..6).map(|x| x * 10);
+    print(m.next(), m.next_back(), m.next(), m.next_back(), m.nth_back(0), m.next(), m.next_back(), "\n");
+    var f = (0..10).filter(|x| *x % 3 == 0);
+    print(f.next_back(), f.next(), f.rfind(|x| *x < 5), f.next_back(), "\n");
+    var fm = (0..8).filter_map(|x| if x % 2 == 1 { Some(x * x) } else { None });
+    print(fm.next_back(), fm.next(), fm.rfold(0, |a, x| a + x), "\n");
+    var seen = 0;
+    let ins: [dyn]i64 = (0..4).inspect(|x| seen += *x).rev().collect();
+    print(ins, " ", seen, "\n");
+    var ch = (0..3).chain(5..7);
+    print(ch.next_back(), ch.next(), ch.next_back(), ch.next_back(), ch.next_back(), ch.next(), ch.next_back(), "\n");
+    var rr = (0..5).rev();
+    print(rr.next(), rr.next_back(), rr.rev().collect.<[dyn]i64>(), "\n");
+    var p2 = (0..4).peekable();
+    print(p2.next_back(), p2.peek(), p2.next_back(), p2.next_back(), p2.next(), p2.next_back(), "\n");
+    // Owners from both ends; the rest dropped.
+    var it = strings(5).into_iter();
+    print(it.next_back(), it.next(), it.nth_back(1), "\n");
+    drop(it);
+    var b = alloc([]String, 4);
+    b[0] = format("x");
+    b[1] = format("y");
+    b[2] = format("z");
+    b[3] = format("w");
+    var bi = b.into_iter();
+    print(bi.next_back(), bi.next(), bi.next_back(), "\n");
+    let rest: [dyn]String = bi.collect();
+    print(rest, " ", strings(4).into_iter().rfind(|s| s.len > 1), " ", strings(3).into_iter().rfold(format(""), |a, s| format(a, s)), "\n");
+}
+
+// out: cba [11, 10, 9, 6, 0]
+// out: Some(0) [2, 1, 0]
+// out: Some(0)Some(50)Some(10)Some(40)Some(30)Some(20)None
+// out: Some(9)Some(0)Some(3)None
+// out: Some(49)Some(1)34
+// out: [3, 2, 1, 0] 6
+// out: Some(6)Some(0)Some(5)Some(2)Some(1)NoneNone
+// out: Some(4)Some(0)[1, 2, 3]
+// out: Some(3)Some(0)Some(2)Some(1)Some(0)None
+// out: Some("s4")Some("s0")Some("s2")
+// out: Some("w")Some("x")Some("z")
+// out: ["y"] Some("s3") s2s1s0
+// stderr: leak check: 0 allocations outstanding

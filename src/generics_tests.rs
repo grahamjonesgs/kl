@@ -224,15 +224,18 @@ fn gtraits_names_symbols() {
 /// Milestone I-b (plan §28.7.4, §28.12): a built-in type's own methods
 /// never share a name with a method of the prelude's traits it has, but
 /// for `step_by` on ranges, whose call at the top of a `for` is the
-/// loop's adapter and elsewhere `Iterator`'s (the one listed exception);
-/// so a call the program makes on main means what it meant.
+/// loop's adapter and elsewhere `Iterator`'s (the one listed exception),
+/// and milestone E's `rev` on ranges, the loop's adapter there and
+/// elsewhere `DoubleEndedIterator`'s (the second, plan §35.5.3); so a call
+/// the program makes on main means what it meant. (E's regions loaded.)
 #[test]
 fn builtin_method_names_against_the_prelude() {
     use crate::names::builtin_methods;
     use crate::types::{BuiltinStruct, Head, IntTy};
-    let f = compile("fn main() {}\n");
+    let f = compile("fn main() {\n    let v: [dyn]i64 = (0..1).collect();\n}\n");
     let prog = f.prog.as_ref().unwrap();
     let d = prog.defs();
+    let de = prog.traits.lang.double_ended.expect("E's `DoubleEndedIterator`");
     let range = |k| Type::Struct(prog.structs.range(k, Type::Int(IntTy::I64)));
     let heads = [
         ("range", Head::Range(BuiltinStruct::Range), range(BuiltinStruct::Range)),
@@ -253,7 +256,7 @@ fn builtin_method_names_against_the_prelude() {
             }
             for m in &td.methods {
                 let shared = own.contains(&m.name.as_str());
-                let exception = matches!(head, Head::Range(_)) && k == it.0 && m.name == "step_by";
+                let exception = matches!(head, Head::Range(_)) && ((k == it.0 && m.name == "step_by") || (k == de.0 && m.name == "rev"));
                 assert!(!shared || exception, "{what}'s built-in `{}` is also `{}.{}`", m.name, td.name, m.name);
                 if exception {
                     assert!(shared, "the exception holds");

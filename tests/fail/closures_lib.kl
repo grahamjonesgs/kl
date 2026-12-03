@@ -30,12 +30,10 @@ fn main() {
 // error: closures_lib.kl:23:13: error: `()` holds nothing, so it can't be a type argument
 // error: = note: `map`'s items would be `()` values
 // error: = help: to run the closure on each item, call `for_each` with it; to look at each item as it passes, `inspect`
-// error: closures_lib.kl:24:34: error: struct `Fib` has no method `partition`
-// error: = note: `partition`: it needs a collection to fill (`collect`), which Kl doesn't have yet
 // error: = note: `try_fold`: it needs Rust's `Try` trait, which Kl doesn't have yet
-// error: = note: `rposition`: it goes backwards, which needs `DoubleEndedIterator`, which Kl doesn't have yet
+// error: = note: `rposition`: it goes backwards counting from the front, which needs the iterator's length (`ExactSizeIterator`), which Kl doesn't have yet: `rev()` then `position`, and count from the back
 // error: closures_lib.kl:27:34: error: struct `Fib` has no method `try_for_each`
-// error: = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by
+// error: = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition, unzip
 // no-error: = help: write `move` to copy (or move) `total`
 
 // `filter_map` to `Option<()>` (the J-b core review's NIT 6): the

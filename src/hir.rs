@@ -862,6 +862,11 @@ pub enum ExprKind {
     Retype(Box<Expr>),
     /// `append(p, values...)`, p pointing to a `[dyn]T` or String.
     Append(Box<Expr>, Vec<Expr>),
+    /// `v.reserve(n)` (milestone E, plan §35.4): `append`'s growth for
+    /// `n` more elements and nothing appended, `p` pointing to a `[dyn]T`.
+    /// Every pass treats it as an `append` of the one value `n`, but
+    /// lowering.
+    Reserve(Box<Expr>, Box<Expr>),
     /// `panic(message)`.
     Panic(Box<Expr>),
     /// `[]` as an empty `[dyn]T` or String.

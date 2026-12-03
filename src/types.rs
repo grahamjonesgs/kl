@@ -1583,6 +1583,16 @@ pub struct LangTraits {
     pub fn_once: Option<TraitId>,
     pub fn_mut: Option<TraitId>,
     pub fn_: Option<TraitId>,
+    /// The prelude's `FromIterator` and `DoubleEndedIterator` (milestone
+    /// E, plan §35.3, §35.5): `Option`/`Result` have the first by rule,
+    /// the ranges the second by rule.
+    pub from_iterator: Option<TraitId>,
+    pub double_ended: Option<TraitId>,
+    /// lib/iter.kl's `collect_option`, `collect_result` and `unzip_of`, the
+    /// functions the rules and `unzip` call (plan §35.3.4, §35.3.5).
+    pub collect_option: Option<usize>,
+    pub collect_result: Option<usize>,
+    pub unzip_of: Option<usize>,
 }
 
 impl LangTraits {
@@ -1593,7 +1603,7 @@ impl LangTraits {
         let one = |x: &Option<TraitId>| *x == Some(t);
         self.binary.iter().any(one)
             || self.assign.iter().any(one)
-            || [&self.neg, &self.not, &self.index, &self.index_mut, &self.from, &self.into, &self.try_from, &self.try_into, &self.iterator, &self.sum, &self.product, &self.fn_once, &self.fn_mut, &self.fn_].into_iter().any(one)
+            || [&self.neg, &self.not, &self.index, &self.index_mut, &self.from, &self.into, &self.try_from, &self.try_into, &self.iterator, &self.sum, &self.product, &self.fn_once, &self.fn_mut, &self.fn_, &self.from_iterator, &self.double_ended].into_iter().any(one)
     }
 
     /// Which of the `Fn` traits `t` is (milestone J): the kind a closure
@@ -1617,6 +1627,12 @@ impl LangTraits {
             FnKind::Mut => self.fn_mut,
             FnKind::Fn => self.fn_,
         }
+    }
+
+    /// Is `t` one of milestone E's prelude traits (`FromIterator`,
+    /// `DoubleEndedIterator`)?
+    pub fn is_e(&self, t: TraitId) -> bool {
+        [self.from_iterator, self.double_ended].contains(&Some(t))
     }
 
     /// Is `t` one of the conversion traits?

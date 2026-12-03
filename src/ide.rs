@@ -142,6 +142,9 @@ pub struct Index {
     /// Where each local that owns is dropped (milestone A), by its
     /// declaration: the hover's line.
     pub drops: Vec<(Span, String)>,
+    /// A line more for the hover of the name at a span (milestone E: what
+    /// builds a `collect`'s target).
+    pub notes: Vec<(Span, String)>,
     /// At each use of an associated type or constant (milestone I): the
     /// `impl` that gives it there, where the type is known (an index into
     /// `traits.impls`), and what it is there (a projection's type, a
@@ -289,6 +292,11 @@ pub fn inst(span: Span, gens: &[usize], targs: &[Type]) {
 /// The expression at `span` has type `ty`.
 pub fn expr(span: Span, ty: &Type) {
     with(|ix| ix.exprs.push((span, ty.clone())));
+}
+
+/// A line more for the hover of the name at `span` (milestone E).
+pub fn note(span: Span, text: String) {
+    with(|ix| ix.notes.push((span, text)));
 }
 
 /// Where the local declared at `decl` is dropped (milestone A).

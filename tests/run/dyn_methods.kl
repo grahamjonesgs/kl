@@ -1,0 +1,118 @@
+// Milestone E (plan §35.4, §35.12): `[dyn]T`'s `Vec` methods on
+// `[dyn]i64`, `[dyn]String` and a `[dyn]` of a struct with a `Drop`;
+// through a `*[dyn]T` parameter, on a struct's field, on an element
+// (`push` and `reserve` on a global: the others call lib/slice.kl, which
+// D refuses with a view of a global across it, as `retain`); `extend` from a view instance; `extend_from_slice` from an
+// array, a `[dyn]` and a slice. `pop` beside `truncate` of `[dyn]i64`
+// in a handler-free program; drops in Rust's order.
+// flags: --leak-check
+
+struct N {
+    v: i64,
+    live: bool,
+}
+
+impl Drop for N {
+    fn drop(var self) {
+        print("drop ", self.v, " ");
+    }
+}
+
+struct Q {
+    items: [dyn]String,
+}
+
+var G: [dyn]i64 = [];
+
+fn fill(v: *[dyn]i64, n: i64) {
+    var i = 0;
+    while i < n {
+        v.push(i * i);
+        i += 1;
+    }
+    v.insert(0, -1);
+    let last = v.pop();
+    v.truncate(3);
+    print(last, " ", v.len, " ");
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    v.push(2);
+    print(v.pop(), v.pop(), v.pop(), v.len, "\n");
+    var s: [dyn]String = [];
+    s.push(format("a"));
+    s.push(format("b"));
+    s.push(format("c"));
+    s.push(format("d"));
+    s.insert(1, format("x"));
+    let r = s.remove(0);
+    let w = s.swap_remove(0);
+    print(s, " ", r, " ", w, "\n");
+    var ns: [dyn]N = [];
+    ns.push(N { v: 1, live: true });
+    ns.push(N { v: 2, live: true });
+    ns.push(N { v: 3, live: true });
+    ns.push(N { v: 4, live: true });
+    ns.truncate(2);
+    print("-- ");
+    ns.clear();
+    print(ns.len, "\n");
+    var e: [dyn]i64 = [];
+    e.extend((0..3).map(|x| x * x));
+    let arr = [7, 8];
+    e.extend_from_slice(arr[..]);
+    var more: [dyn]i64 = [];
+    more.push(9);
+    e.extend_from_slice(more[..]);
+    print(e, "\n");
+    var fv: [dyn]i64 = [];
+    fill(&fv, 4);
+    print(fv, "\n");
+    var q = Q { items: [] };
+    q.items.push(format("p"));
+    q.items.push(format("q"));
+    q.items.insert(0, format("o"));
+    print(q.items.pop(), " ", q.items, "\n");
+    G.push(5);
+    G.push(6);
+    G.reserve(2);
+    G.push(7);
+    print(G, "\n");
+    drop(take(&G));
+    var grid: [dyn][dyn]i64 = [];
+    grid.push([]);
+    grid[0].push(3);
+    grid[0].insert(0, 2);
+    print(grid, "\n");
+    let xs = [1, 2, 3];
+    var vi: [dyn]i64 = [];
+    vi.extend((0..3).map(|i| xs[i] * 10));
+    vi.reserve(10);
+    print(vi, " ", vi.cap >= 13, "\n");
+    {
+        var rm: [dyn]N = [];
+        rm.push(N { v: 7, live: true });
+        rm.push(N { v: 8, live: true });
+        rm.push(N { v: 9, live: true });
+        let got = rm.remove(1);
+        print("got ", got.v, " | ");
+        drop(got);
+        let sw = rm.swap_remove(0);
+        print("| ", sw.v, " ", rm.len, " | ");
+    }
+    print("\n");
+}
+
+// out: Some(2)Some(1)None0
+// out: ["d", "b", "c"] a x
+// out: drop 3 drop 4 -- drop 1 drop 2 0
+// out: [0, 1, 4, 7, 8, 9]
+// out: Some(9) 3 [-1, 0, 1]
+// out: Some("q") ["o", "p"]
+// out: [5, 6, 7]
+// out: [[2, 3]]
+// out: [10, 20, 30] true
+// out: got 8 | drop 8 | 7 1 | drop 7 drop 9 
+// stderr: leak check: 0 allocations outstanding

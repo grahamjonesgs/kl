@@ -646,6 +646,10 @@ impl FnChecker<'_> {
     pub(super) fn targs_ok(&mut self, gens: &[ParamId], targs: &[Type], span: Span) -> bool {
         let mut ok = true;
         for (p, t) in gens.iter().zip(targs) {
+            // (Milestone E's rules' functions: plan §35.3.4, ED25.)
+            if self.rule_template && crate::check::ops::storable_arg(t, &self.g.defs()).is_err() && crate::types::closure_held(t, &self.g.defs()) {
+                continue;
+            }
             // A view closure for an `Fn`-bounded parameter, `()` for a
             // result: accepted if the parameter turns out call-only or
             // result-only (milestone J, check/callonly.rs).
@@ -710,7 +714,11 @@ impl FnChecker<'_> {
                 }
                 for inst in pd.written_insts.clone() {
                     let inst = inst.subst(&map, self.g.defs());
-                    if let Err(w) = crate::gtraits::satisfies_inst(&qt, &inst, &self.g.defs(), os) {
+                    let (r, hits) = crate::gtraits::listen_rules(|| crate::gtraits::satisfies_inst(&qt, &inst, &self.g.defs(), os));
+                    if r.is_ok() {
+                        hits.iter().for_each(|h| self.rule_obligation(h, span));
+                    }
+                    if let Err(w) = r {
                         let shown = self.show(&qt).to_string();
                         let it = self.g.inst_text(&inst, &qt);
                         let qn = self.g.params[q].name.clone();
@@ -736,7 +744,11 @@ impl FnChecker<'_> {
             for (ty, inst) in self.g.funcs[fid].wheres.clone() {
                 let ty = crate::types::subst(&ty, &map, self.g.defs());
                 let inst = inst.subst(&map, self.g.defs());
-                if let Err(w) = crate::gtraits::satisfies_inst(&ty, &inst, &self.g.defs(), os) {
+                let (r, hits) = crate::gtraits::listen_rules(|| crate::gtraits::satisfies_inst(&ty, &inst, &self.g.defs(), os));
+                if r.is_ok() {
+                    hits.iter().for_each(|h| self.rule_obligation(h, span));
+                }
+                if let Err(w) = r {
                     let shown = self.show(&ty).to_string();
                     let it = self.g.inst_text(&inst, &ty);
                     let mut d = Diag::error(span, format!("`{shown}` isn't `{it}`, which `{name}` needs (its `where`)"));
@@ -768,7 +780,15 @@ impl FnChecker<'_> {
         let pn = self.g.params[p].name.clone();
         for i in insts {
             let inst = i.subst(map, self.g.defs());
-            let Err(w) = crate::gtraits::satisfies_inst(t, &inst, &self.g.defs(), os) else { continue };
+            // (A use of milestone E's `FromIterator` rules records V-a's
+            // obligation here, plan §35.3.4.)
+            let (r, hits) = crate::gtraits::listen_rules(|| crate::gtraits::satisfies_inst(t, &inst, &self.g.defs(), os));
+            for h in &hits {
+                if r.is_ok() {
+                    self.rule_obligation(h, span);
+                }
+            }
+            let Err(w) = r else { continue };
             let shown = self.show(t).to_string();
             // (An `Fn` bound with the result the parameter's bound gives.)
             let once = self.g.traits.lang.fn_once;

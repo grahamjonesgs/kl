@@ -1,0 +1,163 @@
+// Milestone E's governing rule as a test (plan §35.6, §35.12, invariant
+// 2): a program's own items, methods (inherent, or by a trait on `[dyn]T`,
+// on ranges, on an iterator), locals and modules named like E's keep
+// main's meaning (probes n1, g2 and r1). Its IR is recorded from main's
+// klc in tests/ir.sums.
+
+trait Stack<T> {
+    fn push(var self, x: T);
+    fn pop(var self) -> Option<T>;
+    fn insert(var self, i: i64, x: T) -> i64;
+    fn clear(var self) -> i64;
+}
+
+impl<T> Stack<T> for [dyn]T {
+    fn push(var self, x: T) {
+        append(self, x);
+    }
+    fn pop(var self) -> Option<T> {
+        None
+    }
+    fn insert(var self, i: i64, x: T) -> i64 {
+        drop(x);
+        i * 100
+    }
+    fn clear(var self) -> i64 {
+        -1
+    }
+}
+
+trait Cap<T> {
+    fn reserve(var self, n: i64) -> i64;
+}
+
+impl<T> Cap<T> for [dyn]T {
+    fn reserve(var self, n: i64) -> i64 {
+        n * 2
+    }
+}
+
+trait Coll {
+    fn collect(self: Self) -> i64;
+    fn rev(self: Self) -> i64;
+    fn partition(self: Self) -> i64;
+}
+
+struct C {
+    n: i64,
+}
+
+impl Iterator for C {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        self.n += 1;
+        if self.n > 4 { None } else { Some(self.n) }
+    }
+}
+
+impl Coll for C {
+    fn collect(self: Self) -> i64 {
+        42
+    }
+    fn rev(self: Self) -> i64 {
+        7
+    }
+    fn partition(self: Self) -> i64 {
+        8
+    }
+}
+
+trait MyRev {
+    fn next_back(var self) -> i64;
+    fn collect(self: Self) -> i64;
+    fn nth_back(var self, n: i64) -> i64;
+    fn rfold(self: Self) -> i64;
+}
+
+impl<T> MyRev for Range<T> {
+    fn next_back(var self) -> i64 {
+        8
+    }
+    fn collect(self: Self) -> i64 {
+        9
+    }
+    fn nth_back(var self, n: i64) -> i64 {
+        10
+    }
+    fn rfold(self: Self) -> i64 {
+        11
+    }
+}
+
+struct Thing {
+    k: i64,
+}
+
+impl Thing {
+    fn pop(var self) -> i64 {
+        self.k -= 1;
+        self.k
+    }
+    fn remove(self, i: i64) -> i64 {
+        self.k + i
+    }
+    fn extend(self) -> i64 {
+        self.k * 2
+    }
+    fn truncate(self) -> i64 {
+        3
+    }
+    fn rev(self) -> i64 {
+        -self.k
+    }
+    fn collect(self) -> i64 {
+        self.k * 10
+    }
+}
+
+struct DoubleEndedIterator {
+    x: i64,
+}
+
+struct Rev {
+    a: i64,
+}
+
+struct Vec {
+    b: i64,
+}
+
+fn collect(x: i64) -> i64 {
+    x
+}
+
+fn push(x: i64) -> i64 {
+    x + 1
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    print(v, v.pop(), " ", v.insert(2, 5), " ", v.clear(), " ", v.reserve(5), "\n");
+    print(C { n: 0 }.collect(), " ", C { n: 0 }.rev(), " ", C { n: 0 }.partition(), "\n");
+    var r = 0..3;
+    print(r.next_back(), " ", (0..2).collect(), " ", r.nth_back(1), " ", (0..1).rfold(), "\n");
+    var t = Thing { k: 5 };
+    print(t.pop(), " ", t.remove(1), " ", t.extend(), " ", t.truncate(), " ", t.rev(), " ", t.collect(), "\n");
+    let d = DoubleEndedIterator { x: 1 };
+    let rv = Rev { a: 2 };
+    let vc = Vec { b: 3 };
+    let rev = 4;
+    print(d.x, rv.a, vc.b, rev, " ", collect(3), " ", push(4), "\n");
+    for i in (0..3).rev() {
+        print(i);
+    }
+    print("\n");
+}
+
+// out: [1]None 200 -1 10
+// out: 42 7 8
+// out: 8 9 10 11
+// out: 4 5 8 3 -4 40
+// out: 1234 3 5
+// out: 210

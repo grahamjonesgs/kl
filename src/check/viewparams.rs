@@ -49,6 +49,11 @@ pub(crate) struct ViewObligation {
     pub j: bool,
     /// An implicit trait call's note (fix OP).
     pub implicit: Option<String>,
+    /// Milestone E (plan §35.3.4, ED25): a use of a `FromIterator` rule,
+    /// for this `Option<V>` or `Result<V, E>`: `V`'s `from_iter` must take
+    /// the view instance the rule's function gives it (`param` is
+    /// `FromIterator.from_iter`'s `I`).
+    pub rule: Option<Type>,
 }
 
 /// Whether V-a's type arguments are accepted (milestone V-a's switch,
@@ -353,12 +358,91 @@ impl<'a> Model<'a> {
         self.g.funcs[f].generics.iter().copied().filter(|&q| self.g.params[q].of == ParamOf::Func(f)).collect()
     }
 
+    /// Is `f` one of milestone E's rules' functions (`collect_option`,
+    /// `collect_result`)?
+    fn rule_fn(&self, f: usize) -> bool {
+        let l = &self.g.traits.lang;
+        [l.collect_option, l.collect_result].contains(&Some(f))
+    }
+
+    /// `FromIterator.from_iter`'s declaration and its `I` (milestone E).
+    fn from_iter_decl(&self) -> Option<(usize, ParamId)> {
+        let t = self.g.traits.lang.from_iterator?;
+        let f = self.g.traits.defs[t.0].methods.first()?.func;
+        let i = *self.own_params(f).first()?;
+        Some((f, i))
+    }
+
+    /// May `b`'s `from_iter` be given a view instance (milestone E, plan
+    /// §35.3.4, §35.7.1)? None: yes; else why not. A type parameter: the
+    /// conjunction over every `from_iter` (V-a's rule, VA10); an `Option` or
+    /// `Result`: by the rule, its `V`'s; klc's `[dyn]T` and `String`: yes
+    /// (their `for` loops); a type of the program's: its `impl`'s.
+    fn from_iter_why(&self, b: &Type) -> Option<Reason> {
+        let (f, i) = self.from_iter_decl()?;
+        let g = self.g;
+        let d = g.defs();
+        if let Some((v, _)) = rule_parts(b, &d) {
+            return self.from_iter_why(&v);
+        }
+        match b {
+            Type::Dyn(_) | Type::String => None,
+            Type::Param(_) => {
+                if self.decl_any(f, i) {
+                    return None;
+                }
+                Some(self.conj_why(f, i).unwrap_or((g.params[i].span, "a `from_iter` of the program keeps its iterator".into())))
+            }
+            _ => {
+                if let Some(qi) = self.override_param(f, i, b)
+                    && !self.admits(qi)
+                {
+                    let (sp, w) = self.v.admits.get(&qi).cloned().flatten().unwrap_or((g.params[qi].span, "it keeps it".into()));
+                    return Some((sp, format!("`{}`'s `from_iter` keeps its iterator: {w}", self.show(b))));
+                }
+                None
+            }
+        }
+    }
+
+    /// The first member of `decl_any(f, q)`'s conjunction that doesn't
+    /// admit (the `impl`s writing that method: the review's m1, plan
+    /// §35.17).
+    fn conj_why(&self, f: usize, q: ParamId) -> Option<Reason> {
+        let g = self.g;
+        if let Some(Some(r)) = self.v.admits.get(&q) {
+            return Some(r.clone());
+        }
+        let Some(TraitFn::Decl(t, mi)) = g.funcs[f].trait_fn.clone() else { return None };
+        let k = self.own_params(f).iter().position(|x| *x == q)?;
+        for im in g.traits.impls.iter().filter(|im| im.trait_ == t) {
+            if let Some(fi) = im.methods.get(mi).copied().flatten()
+                && let Some(&qi) = self.own_params(fi).get(k)
+                && let Some(Some((sp, w))) = self.v.admits.get(&qi)
+            {
+                return Some((*sp, format!("`impl {} for {}` writes it: {w}", g.trait_name(t), self.show(&im.ty))));
+            }
+        }
+        None
+    }
+
     /// The verdict of `p` (None: admits), given the others' so far.
     fn judge(&self, p: ParamId) -> Option<Reason> {
         let g = self.g;
         let d = g.defs();
         let n = self.pname(p);
         match g.params[p].of {
+            // Milestone E's rules' functions (plan §35.3.4, the
+            // verification's m1'): out of the fixpoint, their `I` admits
+            // (each use of a rule records `V`'s obligation), `A`, `E`, `V`
+            // don't (item and collection types).
+            ParamOf::Func(f) if self.rule_fn(f) => {
+                if n == "I" {
+                    None
+                } else {
+                    Some((g.params[p].span, format!("`{n}` is an item or collection type of klc's `FromIterator` rule")))
+                }
+            }
             ParamOf::Func(f) => self.rule1(f, p).or_else(|| self.rule2(f, p)),
             ParamOf::Impl(_) | ParamOf::TraitImpl(_) => {
                 for &f in self.impl_fns.get(&p).map(|v| v.as_slice()).unwrap_or(&[]) {
@@ -393,7 +477,11 @@ impl<'a> Model<'a> {
                     if let Some(r) = self.rule1(m.func, p) {
                         return Some(r);
                     }
+                    // (`collect`'s body, `B.from_iter(self)`, is judged at
+                    // each call instead: milestone E, ED25.)
+                    let collect = g.traits.lang.iterator == Some(t) && m.name == "collect";
                     if m.provided
+                        && !collect
                         && let Some(r) = self.rule2(m.func, p)
                     {
                         return Some(r);
@@ -629,6 +717,8 @@ impl<'a> Model<'a> {
         let d = g.defs();
         let through_param = ts.first().is_some_and(|t| crate::types::has_param(t, &d));
         match g.params[q].of {
+            // (`B.from_iter(it)`: by `B`, milestone E.)
+            ParamOf::Func(ff) if self.from_iter_decl().is_some_and(|(f, i)| f == ff && i == q) => ts.first().is_none_or(|b| self.from_iter_why(b).is_none()),
             ParamOf::Func(ff) if matches!(g.funcs[ff].trait_fn, Some(TraitFn::Decl(..))) => {
                 if through_param {
                     self.decl_any(ff, q)
@@ -687,6 +777,14 @@ impl<'a> Model<'a> {
         let g = self.g;
         let d = g.defs();
         let q = o.param;
+        // Milestone E (plan §35.3.4): a rule's use, and a view instance
+        // given to `B.from_iter` (`collect`'s body at its call), by `B`.
+        if let Some(r) = &o.rule {
+            return self.from_iter_why(r).is_none();
+        }
+        if self.from_iter_decl().is_some_and(|(_, i)| i == q) {
+            return o.targs.first().is_none_or(|b| self.from_iter_why(b).is_none());
+        }
         let k = o.gens.iter().position(|x| *x == q);
         let self_t = o.gens.first().and_then(|s| matches!(g.params[*s].of, ParamOf::Trait(_)).then(|| o.targs.first()).flatten());
         match g.params[q].of {
@@ -802,6 +900,14 @@ impl<'a> Model<'a> {
     fn why(&self, o: &ViewObligation) -> Option<Reason> {
         let g = self.g;
         let q = o.param;
+        if let Some(r) = &o.rule {
+            return self.from_iter_why(r);
+        }
+        if self.from_iter_decl().is_some_and(|(_, i)| i == q)
+            && let Some(b) = o.targs.first()
+        {
+            return self.from_iter_why(b);
+        }
         if let ParamOf::Trait(t) = g.params[q].of
             && self.instance(&o.arg).is_none()
             && let Some(Some(r)) = self.head_impl(t, &o.arg, &self.trait_args_of(t, o))
@@ -835,26 +941,26 @@ impl<'a> Model<'a> {
         {
             return Some((*sp, format!("the `impl` for `{}` writes it: {w}", self.show(self_t.unwrap()))));
         }
-        // A conjunction's member: the first that doesn't admit.
-        let mut first: Option<Reason> = None;
-        let mut look = |p: ParamId| {
-            if first.is_none()
-                && let Some(Some(r)) = self.v.admits.get(&p)
-            {
-                first = Some(r.clone());
+        // A conjunction's member: the first that doesn't admit, among the
+        // members the conjunction tests (the review's m1, plan §35.17).
+        match g.params[q].of {
+            ParamOf::Func(ff) => self.conj_why(ff, q),
+            ParamOf::Trait(t) => g.traits.impls.iter().filter(|im| im.trait_ == t && matches!(im.head, Head::Option | Head::Result | Head::Tuple(_)) && !im.derived).find_map(|im| {
+                im.params.iter().find_map(|p| self.v.admits.get(p).cloned().flatten().map(|(sp, w)| (sp, format!("`impl {} for {}`: {w}", g.trait_name(t), self.show(&im.ty)))))
+            }),
+            ParamOf::TraitParam(t) => {
+                let j = g.traits.defs[t.0].params.iter().position(|x| *x == q)?;
+                let d = g.defs();
+                g.traits.impls.iter().filter(|im| im.trait_ == t && !im.derived).find_map(|im| {
+                    let mut ps = Vec::new();
+                    if let Some(a) = im.trait_args.get(j) {
+                        generic::params_of(a, &d, &mut ps);
+                    }
+                    ps.iter().find_map(|p| self.v.admits.get(p).cloned().flatten().map(|(sp, w)| (sp, format!("`impl {} for {}`: {w}", g.trait_name(t), self.show(&im.ty)))))
+                })
             }
-        };
-        for im in &g.traits.impls {
-            for &p in &im.params {
-                look(p);
-            }
+            _ => None,
         }
-        for f in 0..g.funcs.len() {
-            for p in self.own_params(f) {
-                look(p);
-            }
-        }
-        first
     }
 
     /// Who the parameter `q` belongs to, for the message.
@@ -1008,6 +1114,10 @@ impl Walk<'_, '_> {
                 kids.push(p);
                 kids.extend(xs);
             }
+            H::Reserve(p, n) => {
+                kids.push(p);
+                kids.push(n);
+            }
             H::ArrayLit(xs) | H::Print(xs, _) | H::FloatOp(_, xs) => kids.extend(xs),
             H::CallIndirect(c, xs) => {
                 kids.push(c);
@@ -1086,6 +1196,16 @@ impl Walk<'_, '_> {
                 return self.fail(span, format!("gives `{n}` to `{name}`, which keeps its `{}`", g.params[*q].name));
             }
         }
+        // `it.collect()` is judged as its body there, `B.from_iter(it)`
+        // (milestone E, ED25).
+        if g.traits.lang.iterator.is_some_and(|it| matches!(g.funcs[f].trait_fn, Some(TraitFn::Decl(t, mi)) if t == it && g.traits.defs[t.0].methods[mi].name == "collect"))
+            && ts.first().is_some_and(|s| m.mentions(s, p))
+            && let Some(b) = ts.get(1)
+            && let Some((sp, w)) = m.from_iter_why(b)
+        {
+            let _ = sp;
+            return self.fail(span, format!("collects `{n}` into `{}`: {w}", m.show(b)));
+        }
         for a in args {
             self.expr(a, true);
         }
@@ -1109,7 +1229,7 @@ impl FnChecker<'_> {
             Some((g, t)) => (g.clone(), t.clone()),
             None => (gens.to_vec(), targs.to_vec()),
         };
-        self.g.view_obligations.borrow_mut().push(ViewObligation { param: p, arg: t.clone(), span, gens, targs, stmt_lo: self.stmt_los.last().copied().flatten(), j: false, implicit: self.implicit_note.clone() });
+        self.g.view_obligations.borrow_mut().push(ViewObligation { param: p, arg: t.clone(), span, gens, targs, stmt_lo: self.stmt_los.last().copied().flatten(), j: false, implicit: self.implicit_note.clone(), rule: None });
         true
     }
 
@@ -1120,8 +1240,65 @@ impl FnChecker<'_> {
         if !ENABLED || self.fn_value_targs || !crate::types::closure_held(t, &d) {
             return;
         }
-        self.g.view_obligations.borrow_mut().push(ViewObligation { param: p, arg: t.clone(), span, gens: gens.to_vec(), targs: targs.to_vec(), stmt_lo: self.stmt_los.last().copied().flatten(), j: true, implicit: self.implicit_note.clone() });
+        self.g.view_obligations.borrow_mut().push(ViewObligation { param: p, arg: t.clone(), span, gens: gens.to_vec(), targs: targs.to_vec(), stmt_lo: self.stmt_los.last().copied().flatten(), j: true, implicit: self.implicit_note.clone(), rule: None });
     }
+}
+
+impl FnChecker<'_> {
+    /// A use of one of milestone E's `FromIterator` rules, for `h` (an
+    /// `Option<V>` or `Result<V, E>`), at `span` (plan §35.3.4, ED25): the
+    /// rule's function gives `V`'s `from_iter` a view instance, so `V`'s
+    /// must take one. klc's own `[dyn]T` and `String` do (their verdicts
+    /// are fixed), so only another `V` records the obligation.
+    pub(super) fn rule_obligation(&self, h: &Type, span: Span) {
+        if self.rule_template {
+            return;
+        }
+        rule_use(self.g, h, span, self.stmt_los.last().copied().flatten());
+    }
+
+    /// `it.collect()` into `b`, `it` of type `recv` (milestone E, ED25):
+    /// judged as its body there, `B.from_iter(it)`, when `it` is a view
+    /// instance.
+    pub(super) fn collect_obligation(&self, recv: &Type, b: &Type, span: Span) {
+        let d = self.g.defs();
+        if !ENABLED || self.rule_template || !crate::types::closure_held(recv, &d) {
+            return;
+        }
+        let mut v = b.clone();
+        while let Some((x, _)) = rule_parts(&v, &d) {
+            v = x;
+        }
+        if matches!(v, Type::Dyn(_) | Type::String) {
+            return;
+        }
+        let Some(t) = self.g.traits.lang.from_iterator else { return };
+        let Some(f) = self.g.traits.defs[t.0].methods.first().map(|m| m.func) else { return };
+        let gens = self.g.funcs[f].generics.clone();
+        let Some(&i) = gens.last() else { return };
+        self.g.view_obligations.borrow_mut().push(ViewObligation { param: i, arg: recv.clone(), span, gens, targs: vec![b.clone()], stmt_lo: self.stmt_los.last().copied().flatten(), j: false, implicit: None, rule: None });
+    }
+}
+
+/// A use of one of milestone E's `FromIterator` rules for `h` at `span`
+/// (`FnChecker::rule_obligation`; also an associated type's value meeting
+/// its bound, names/traits.rs: the verification's m2').
+pub(crate) fn rule_use(g: &Globals, h: &Type, span: Span, stmt_lo: Option<u32>) {
+    if !ENABLED {
+        return;
+    }
+    let d = g.defs();
+    let mut v = h.clone();
+    while let Some((x, _)) = rule_parts(&v, &d) {
+        v = x;
+    }
+    if matches!(v, Type::Dyn(_) | Type::String) {
+        return;
+    }
+    let Some(t) = g.traits.lang.from_iterator else { return };
+    let Some(f) = g.traits.defs[t.0].methods.first().map(|m| m.func) else { return };
+    let Some(&i) = g.funcs[f].generics.last() else { return };
+    g.view_obligations.borrow_mut().push(ViewObligation { param: i, arg: h.clone(), span, gens: Vec::new(), targs: Vec::new(), stmt_lo, j: false, implicit: None, rule: Some(h.clone()) });
 }
 
 /// The word for what a closure-held argument is (§32.11).
@@ -1166,6 +1343,20 @@ pub(crate) fn check(g: &Globals, jv: &Verdicts, funcs: &[(usize, hir::Func)], di
         }
         seen.push((o.span, o.param));
         if m.met(&o) {
+            continue;
+        }
+        // Milestone E's (plan §35.3.4): said of the collection.
+        let from_iter = m.from_iter_decl().is_some_and(|(_, i)| i == o.param);
+        if from_iter {
+            let (target, how) = match &o.rule {
+                Some(h) => (g.show(h).to_string(), format!("collecting into {} gives it an adapter holding a view", if matches!(rule_parts(h, &g.defs()), Some((_, None))) { "an `Option`" } else { "a `Result`" })),
+                None => (o.targs.first().map(|b| g.show(b).to_string()).unwrap_or_default(), format!("this iterator (`{}`) holds a closure that holds a view", g.show(&o.arg))),
+            };
+            let mut diag = Diag::error(o.span, format!("`{target}` can't be collected here: a `from_iter` it uses keeps its iterator, and {how}"));
+            if let Some((at, what)) = m.why(&o) {
+                diag = diag.note(Some(at), what);
+            }
+            diags.push(diag);
             continue;
         }
         let who = m.owner_text(o.param);
@@ -1304,5 +1495,16 @@ pub(crate) fn mixed_in(d: &crate::types::Defs, f: &hir::Func, call_only: &dyn Fn
             diag = diag.note(None, format!("in `{name}`, made for these type arguments"));
         }
         diags.push(diag.note(None, "an iterator (or another value that moves) holding a closure that holds a view is both an owner and a view, which a tuple, `Option`, `Result` or closure can't be").help("use it where it is made: `.sum()`, a `for` loop; or give its closure what it needs by value (`move`)"));
+    }
+}
+
+/// `V` (and `E`) of an `Option<V>` or a `Result<V, E>` (milestone E's
+/// `FromIterator` rules).
+fn rule_parts(t: &Type, d: &crate::types::Defs) -> Option<(Type, Option<Type>)> {
+    let Type::Tagged(id) = t else { return None };
+    let (b, args) = d.enums[*id].generic.clone()?;
+    match b {
+        crate::types::Builtin::Option => Some((args[0].clone(), None)),
+        crate::types::Builtin::Result => Some((args[0].clone(), Some(args[1].clone()))),
     }
 }

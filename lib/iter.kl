@@ -1,7 +1,7 @@
 //! Iteration's library items (Rust's `std::iter`): the adapters the
 //! prelude's `Iterator` makes (`it.enumerate()`, `it.zip(other)`, ...),
-//! the consuming iterators of `[dyn]T` and `box []T` (`v.into_iter()`), and
-//! the traits `sum` and `product` use.
+//! the consuming iterators of `[dyn]T` and `box []T` (`v.into_iter()`), the
+//! traits `sum` and `product` use, and `Rev`, which `rev()` makes.
 //!
 //! Every file's `Iterator` reaches these, with or without `use iter;`;
 //! naming them (`iter.Take<Fib>`, `impl iter.Sum for Money`) needs `use
@@ -47,23 +47,23 @@ impl<A: Iterator, B: Iterator> Iterator for Zip<A, B> {
     }
 }
 
-/// `a`'s items, then `b`'s: `a.chain(b)`.
-pub struct Chain<A, B> { a: A, b: B, first: bool }
+/// `a`'s items, then `b`'s: `a.chain(b)`; each side fused (Rust's).
+pub struct Chain<A, B> { a: A, b: B, a_live: bool, b_live: bool }
 
 impl<A: Iterator, B: Iterator<Item = A.Item>> Iterator for Chain<A, B> {
     type Item = A.Item;
     fn next(var self) -> Option<A.Item> {
-        if self.first {
+        if self.a_live {
             match self.a.next() {
                 Some(x) => {
                     return Some(x);
                 }
                 None => {
-                    self.first = false;
+                    self.a_live = false;
                 }
             }
         }
-        self.b.next()
+        if self.b_live { self.b.next() } else { None }
     }
 }
 
@@ -397,6 +397,215 @@ where
     fn next(var self) -> Option<B> {
         let x = self.iter.next()?;
         self.f(&self.state, x)
+    }
+}
+//# end
+
+//# collect
+// Milestone E (plan §35.3, §35.5): `Rev`, the adapters' and the owning
+// iterators' `next_back`, and the functions klc's `FromIterator` rules and
+// `unzip` call. klc loads this region only for a program whose files name
+// one of E's library names (plan §35.8).
+
+/// `iter`'s items from the back: `it.rev()`.
+pub struct Rev<I> { iter: I }
+
+impl<I: DoubleEndedIterator> Iterator for Rev<I> {
+    type Item = I.Item;
+    fn next(var self) -> Option<I.Item> {
+        self.iter.next_back()
+    }
+}
+
+impl<I: DoubleEndedIterator> DoubleEndedIterator for Rev<I> {
+    fn next_back(var self) -> Option<I.Item> {
+        self.iter.next()
+    }
+}
+
+impl<I, F, B> DoubleEndedIterator for Map<I, F, B>
+where
+    I: DoubleEndedIterator,
+    F: FnMut(I.Item) -> B,
+{
+    fn next_back(var self) -> Option<B> {
+        let x = self.iter.next_back()?;
+        Some(self.f(x))
+    }
+}
+
+impl<I, P> DoubleEndedIterator for Filter<I, P>
+where
+    I: DoubleEndedIterator,
+    P: FnMut(*const I.Item) -> bool,
+{
+    fn next_back(var self) -> Option<I.Item> {
+        while let Some(x) = self.iter.next_back() {
+            if self.pred(&x) {
+                return Some(x);
+            }
+        }
+        None
+    }
+}
+
+impl<I, F, B> DoubleEndedIterator for FilterMap<I, F, B>
+where
+    I: DoubleEndedIterator,
+    F: FnMut(I.Item) -> Option<B>,
+{
+    fn next_back(var self) -> Option<B> {
+        while let Some(x) = self.iter.next_back() {
+            if let Some(y) = self.f(x) {
+                return Some(y);
+            }
+        }
+        None
+    }
+}
+
+impl<I, F> DoubleEndedIterator for Inspect<I, F>
+where
+    I: DoubleEndedIterator,
+    F: FnMut(*const I.Item),
+{
+    fn next_back(var self) -> Option<I.Item> {
+        let x = self.iter.next_back()?;
+        self.f(&x);
+        Some(x)
+    }
+}
+
+impl<A: DoubleEndedIterator, B: DoubleEndedIterator<Item = A.Item>> DoubleEndedIterator for Chain<A, B> {
+    fn next_back(var self) -> Option<A.Item> {
+        if self.b_live {
+            match self.b.next_back() {
+                Some(x) => {
+                    return Some(x);
+                }
+                None => {
+                    self.b_live = false;
+                }
+            }
+        }
+        if self.a_live { self.a.next_back() } else { None }
+    }
+}
+
+impl<I, T> DoubleEndedIterator for Peekable<I, T>
+where
+    I: DoubleEndedIterator<Item = T>,
+{
+    // (Rust's: a peeked value is the last one left once `iter`'s back
+    // reaches it.)
+    fn next_back(var self) -> Option<T> {
+        match take(&self.peeked) {
+            Some(Some(v)) => match self.iter.next_back() {
+                Some(x) => {
+                    self.peeked = Some(Some(v));
+                    Some(x)
+                }
+                None => {
+                    self.peeked = Some(None);
+                    Some(v)
+                }
+            },
+            Some(None) => {
+                self.peeked = Some(None);
+                None
+            }
+            None => self.iter.next_back(),
+        }
+    }
+}
+
+impl<T> DoubleEndedIterator for IntoIter<T> {
+    // (The `[dyn]`'s own last element: what neither end has given is
+    // `v[i..]`.)
+    fn next_back(var self) -> Option<T> {
+        if self.i >= self.v.len {
+            return None;
+        }
+        let n = self.v.len;
+        let x = take(&self.v[n - 1]);
+        set_dyn_len(&self.v, n - 1);
+        Some(x)
+    }
+}
+
+impl<T> DoubleEndedIterator for BoxIter<T> {
+    // (The box's length word shortened: `kl_free` frees by the pointer, so
+    // the shorter box frees the same block and drops only what is left.)
+    fn next_back(var self) -> Option<T> {
+        if self.i >= self.b.len {
+            return None;
+        }
+        let n = self.b.len;
+        let x = take(&self.b[n - 1]);
+        set_box_len(&self.b, n - 1);
+        Some(x)
+    }
+}
+
+// `Option<V>.from_iter` (klc's rule, plan §35.3.4): `V` built from the
+// values up to the first `None`, which `map_while` stops at; `None` then.
+fn collect_option<A, V: FromIterator<A>, I: Iterator<Item = Option<A>>>(it: I) -> Option<V> {
+    var failed = false;
+    let v: V = V.from_iter(it.map_while(|x| match x {
+        Some(a) => Some(a),
+        None => {
+            failed = true;
+            None
+        }
+    }));
+    if failed { None } else { Some(v) }
+}
+
+// `Result<V, E>.from_iter`: the same, keeping the first `Err`'s error.
+fn collect_result<A, E, V: FromIterator<A>, I: Iterator<Item = Result<A, E>>>(it: I) -> Result<V, E> {
+    var err: Option<E> = None;
+    let v: V = V.from_iter(it.map_while(|x| match x {
+        Ok(a) => Some(a),
+        Err(e) => {
+            err = Some(e);
+            None
+        }
+    }));
+    match err {
+        Some(e) => Err(e),
+        None => Ok(v),
+    }
+}
+
+// `it.unzip()` (plan §35.3.5): the pairs' halves, each in order.
+fn unzip_of<A, B, I: Iterator<Item = (A, B)>>(it: I) -> ([dyn]A, [dyn]B) {
+    var a: [dyn]A = [];
+    var b: [dyn]B = [];
+    for (x, y) in it {
+        append(&a, x);
+        append(&b, y);
+    }
+    (a, b)
+}
+
+// Sets `v`'s length to `n` (at most its length), its elements from `n` on
+// already taken (a `[dyn]T` is its data pointer, length and capacity, 8
+// bytes each on every target klc has).
+fn set_dyn_len<T>(v: *[dyn]T, n: i64) {
+    unsafe {
+        let h = v as *raw [dyn]T as *raw i64;
+        let words = h[0..3];
+        words[1] = n;
+    }
+}
+
+// Sets `b`'s length to `n` (at most its length), its elements from `n` on
+// already taken (a `box []T` is its data pointer and length, 8 bytes each).
+fn set_box_len<T>(b: *box []T, n: i64) {
+    unsafe {
+        let h = b as *raw box []T as *raw i64;
+        let words = h[0..2];
+        words[1] = n;
     }
 }
 //# end

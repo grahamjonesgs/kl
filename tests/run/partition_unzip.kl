@@ -1,0 +1,29 @@
+// Milestone E (plan §35.3.5): `partition` (with and without the result's
+// type: Kl's gives two `[dyn]`s, ED5) and `unzip`, of numbers and owners;
+// a closure holding a view given to `partition` (it is only called).
+// flags: --leak-check
+
+fn main() {
+    let (e, o): ([dyn]i64, [dyn]i64) = (0..7).partition(|x| *x % 2 == 0);
+    let (e2, o2) = (0..7).partition(|x| *x > 4);
+    print(e, o, " ", e2, o2, "\n");
+    let limit = [3];
+    let (small, big) = (0..6).map(|x| format("n", x)).partition(|s| s.len > 1 && limit[0] > 2);
+    print(small.len, " ", big, "\n");
+    let (a, b) = (0..3).map(|x| (x, format("s", x))).unzip();
+    print(a, b, "\n");
+    var ps: [dyn](i64, String) = [];
+    append(&ps, (1, format("one")), (2, format("two")));
+    let (ns, ws): ([dyn]i64, [dyn]String) = ps.into_iter().rev().unzip();
+    print(ns, ws, "\n");
+    let xs = [10, 20, 30];
+    let (i, v) = (0..3).map(|k| (k, xs[k])).unzip();
+    print(i, v, "\n");
+}
+
+// out: [0, 2, 4, 6][1, 3, 5] [5, 6][0, 1, 2, 3, 4]
+// out: 6 []
+// out: [0, 1, 2]["s0", "s1", "s2"]
+// out: [2, 1]["two", "one"]
+// out: [0, 1, 2][10, 20, 30]
+// stderr: leak check: 0 allocations outstanding

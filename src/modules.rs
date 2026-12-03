@@ -210,13 +210,14 @@ struct Loader<'a> {
     ids: HashMap<Identity, usize>,
     /// The modules being loaded, outermost first (for cycles).
     stack: Vec<usize>,
-    /// Does a file loaded so far name one of milestone J's library names
-    /// (an identifier token, plan §30.7)?
-    j_named: bool,
-    /// J's library files loaded with their regions blanked: the module,
-    /// its file (in `src`), and its whole text, for loading it whole if a
-    /// file loaded after it names J's names.
-    j_blanked: Vec<(usize, usize, String)>,
+    /// Which of milestone J's and E's library names the program's files
+    /// loaded so far name (identifier tokens, plan §30.7, §35.8; klc's own
+    /// libraries aren't scanned, ED29).
+    named: crate::jlib::Want,
+    /// The library files with regions, loaded with some blanked: the
+    /// module, its file (in `src`), its whole text and what was kept, for
+    /// loading it again if a file loaded after it names more.
+    j_blanked: Vec<(usize, usize, String, crate::jlib::Want)>,
 }
 
 fn identity(p: &Path) -> Identity {
@@ -235,11 +236,11 @@ fn stem(path: &str) -> String {
 pub fn load(files: &Files, src: &mut Source, diags: &mut Diags) -> ast::Module {
     let root_path = src.files[0].path.clone();
     let tokens = lexer::lex(&src.files[0].text, 0, diags);
-    let j_named = crate::jlib::tokens_name(&tokens);
+    let named = crate::jlib::tokens_names(&tokens);
     let root = parser::parse(tokens, diags);
     let own_library = (files.library)(&stem(&root_path)).is_some_and(|l| l == src.files[0].text);
     let info = ModInfo { name: stem(&root_path), path: root_path.clone(), disk: Some(PathBuf::from(&root_path)), builtin: false, own_library, base: 0, ..Default::default() };
-    let mut l = Loader { files, src, diags, parsed: vec![root], infos: vec![info], ids: HashMap::new(), stack: Vec::new(), j_named, j_blanked: Vec::new() };
+    let mut l = Loader { files, src, diags, parsed: vec![root], infos: vec![info], ids: HashMap::new(), stack: Vec::new(), named, j_blanked: Vec::new() };
     l.ids.insert(identity(Path::new(&root_path)), 0);
     // `klc test lib/cmp.kl` in klc's checkout (milestone W): the file is
     // klc's `cmp` itself, which the prelude uses: one copy (and so for I's
@@ -275,18 +276,22 @@ pub fn load(files: &Files, src: &mut Source, diags: &mut Diags) -> ast::Module {
             l.find(0, &u);
         }
     }
-    // Milestone J's library (plan §30.7): whole when a file of the
-    // program names one of its names, else its regions blanked and
-    // lib/slice.kl left out.
-    if l.j_wanted() {
-        for (id, fi, text) in std::mem::take(&mut l.j_blanked) {
-            let base = l.infos[id].base as usize;
-            l.src.files[fi].text = text;
-            let tokens = lexer::lex(&l.src.files[fi].text, base, l.diags);
-            let mut parsed = parser::parse(tokens, l.diags);
-            parsed.uses = std::mem::take(&mut l.parsed[id].uses);
-            l.parsed[id] = parsed;
+    // Milestone J's library (plan §30.7) and E's (§35.8): each region set
+    // whole when a file of the program names one of its names, else
+    // blanked; lib/slice.kl left out without J's.
+    let want = l.wanted();
+    for (id, fi, text, used) in std::mem::take(&mut l.j_blanked) {
+        if used == want {
+            continue;
         }
+        let base = l.infos[id].base as usize;
+        l.src.files[fi].text = crate::jlib::blank(&text, want);
+        let tokens = lexer::lex(&l.src.files[fi].text, base, l.diags);
+        let mut parsed = parser::parse(tokens, l.diags);
+        parsed.uses = std::mem::take(&mut l.parsed[id].uses);
+        l.parsed[id] = parsed;
+    }
+    if want.j {
         if std::env::var_os("KLC_NO_I_LIBS").is_none() {
             let u = ast::Use { name: ast::Ident { name: SLICE.into(), span: Span::default() }, names: Vec::new(), listed: false, span: Span::default() };
             l.find(0, &u);
@@ -359,11 +364,12 @@ pub fn shown_key(k: &str) -> std::borrow::Cow<'_, str> {
 }
 
 impl Loader<'_> {
-    /// Is milestone J's library code wanted whole (plan §30.7): not left
-    /// out by `KLC_NO_J_LIBS=1`, and a file loaded so far names one of its
-    /// names, or the language server or `klc doc` is loading?
-    fn j_wanted(&self) -> bool {
-        !crate::jlib::off() && (self.j_named || crate::jlib::all())
+    /// Which of milestone J's and E's region sets are wanted (plan §30.7,
+    /// §35.8): not left out by `KLC_NO_J_LIBS=1`, and a file of the
+    /// program loaded so far names one of its names (E's load J's too), or
+    /// the language server or `klc doc` is loading?
+    fn wanted(&self) -> crate::jlib::Want {
+        crate::jlib::Want::of(self.named)
     }
 
     fn visit(&mut self, id: usize) {
@@ -451,19 +457,20 @@ impl Loader<'_> {
                 return Some(id);
             }
             let path = format!("lib/{}.kl", &iname[1..]);
-            // Milestone J's regions (plan §30.7), blanked unless a file
-            // loaded so far names J's names (`load` loads them whole if one
-            // loaded later does).
-            let j_lib = iname == PRELUDE || iname == "$iter";
-            let blanked = j_lib && !self.j_wanted();
-            let whole = blanked.then(|| text.clone());
-            let text = if blanked { crate::jlib::blank(&text) } else { text };
+            // Milestone J's and E's regions (plan §30.7, §35.8), blanked
+            // unless a file of the program loaded so far names their names
+            // (`load` loads them again if one loaded later does).
+            let j_lib = iname == PRELUDE || iname == "$iter" || iname == SLICE;
+            let want = self.wanted();
+            let blanked = j_lib && want != crate::jlib::Want::ALL;
+            let whole = blanked.then(|| (text.clone(), want));
+            let text = if blanked { crate::jlib::blank(&text, want) } else { text };
             let base = self.src.add(path.clone(), text);
             let tokens = lexer::lex(&self.src.files.last().unwrap().text, base, self.diags);
             let parsed = parser::parse(tokens, self.diags);
             let id = self.infos.len();
-            if let Some(whole) = whole {
-                self.j_blanked.push((id, self.src.files.len() - 1, whole));
+            if let Some((whole, want)) = whole {
+                self.j_blanked.push((id, self.src.files.len() - 1, whole, want));
             }
             let via = if from == 0 { Some(u.span).filter(|sp| *sp != Span::default()) } else { self.infos[from].via };
             self.infos.push(ModInfo { name: iname, path, disk: None, builtin: true, base: base as u32, via, ..Default::default() });
@@ -542,7 +549,13 @@ impl Loader<'_> {
         }
         let base = self.src.add(path.clone(), text);
         let tokens = lexer::lex(&self.src.files.last().unwrap().text, base, self.diags);
-        self.j_named |= crate::jlib::tokens_name(&tokens);
+        // (The program's own files only: klc's libraries can't call the
+        // regions' code outside them, ED29.)
+        if !builtin {
+            let w = crate::jlib::tokens_names(&tokens);
+            self.named.j |= w.j;
+            self.named.e |= w.e;
+        }
         let parsed = parser::parse(tokens, self.diags);
         let id = self.infos.len();
         let via = if from == 0 { Some(u.span).filter(|sp| *sp != Span::default()) } else { self.infos[from].via };

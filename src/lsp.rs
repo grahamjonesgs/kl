@@ -877,6 +877,10 @@ impl Server {
             if let Some(here) = traits::assoc_here(a, span, &def) {
                 t = format!("{t}\n\n{here}");
             }
+            // What builds a `collect`'s target (milestone E).
+            if let Some((_, n)) = a.index.notes.iter().find(|(sp, _)| *sp == span) {
+                t = format!("{t}\n\n{n}");
+            }
             // A use of a generic item: the type arguments it gives
             // (milestone U), `T = i64`.
             // (Not on `Self`, nor a parameter given itself: `T = T`.)
@@ -935,7 +939,7 @@ impl Server {
         // calls (the J-b tools review's NIT 5). (Not its declaration:
         // `sort` and `sort_unstable` call one function.)
         if let Def::Builtin(b) = def
-            && let Some(f) = crate::jlib::slice_fn(b)
+            && let Some(f) = crate::jlib::slice_fn(b).or_else(|| crate::jlib::dyn_fn(b))
             && let Some(sig) = a.index.funcs.iter().find(|x| x.name == format!("{}.{f}", crate::modules::SLICE) || x.name == format!("slice.{f}"))
         {
             return location(a, sig.span);
@@ -2128,6 +2132,15 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
     if !read_only && matches!(t, Type::Array(..) | Type::Slice(..) | Type::Dyn(_)) {
         for m in crate::jlib::SLICE_METHODS {
             if (m != "retain" || matches!(t, Type::Dyn(_))) && !out.iter().any(|j| j.get("label").str() == Some(m)) {
+                out.push(item(m, kind::CI_METHOD, crate::doc_builtins::lsp(m).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(m)));
+            }
+        }
+    }
+    // The growable vector's methods (milestone E, plan §35.9): on a
+    // writable `[dyn]T`, after a program's own; `String` has none.
+    if !read_only && matches!(t, Type::Dyn(_)) {
+        for m in crate::jlib::DYN_METHODS {
+            if !out.iter().any(|j| j.get("label").str() == Some(m)) {
                 out.push(item(m, kind::CI_METHOD, crate::doc_builtins::lsp(m).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(m)));
             }
         }

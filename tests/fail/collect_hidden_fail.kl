@@ -1,0 +1,28 @@
+// Milestone E (plan §35.6, the review's n2): in a module whose own
+// `FromIterator` hides the prelude's, `collect` still reaches klc's trait,
+// and its message says so.
+
+trait FromIterator<A> {
+    fn from_iter(a: A) -> Self;
+}
+
+struct Bag {
+    n: i64,
+}
+
+impl FromIterator<i64> for Bag {
+    fn from_iter(a: i64) -> Bag {
+        Bag { n: a }
+    }
+}
+
+fn main() {
+    let v: [dyn]i64 = (0..3).collect();
+    let b = (0..3).collect.<Bag>();
+}
+
+
+// error: collect_hidden_fail.kl:21:13: error: `Bag` isn't `FromIterator<i64>`, so `collect` can't build it from these values
+// error: = note: the iterator gives an `i64`
+// error: = note: `FromIterator` here is the prelude's: a name of this module's own hides it, so it can't be named in this module
+// error: = help: collect into a `[dyn]i64`

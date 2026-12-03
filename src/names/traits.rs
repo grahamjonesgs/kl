@@ -2511,7 +2511,10 @@ fn impl_args(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
             Head::Enum(e) if e < g.enum_spans.len() => Some(g.mods.at(g.enum_spans[e].lo)),
             _ => None,
         };
-        let trait_mod = (!tid.prelude() && !g.mods.list[g.traits.defs[tid.0].module].builtin).then(|| g.traits.defs[tid.0].module);
+        // (klc's library's own `impl`s of its own traits count too: the
+        // prelude's `FromIterator` for `[dyn]T`, milestone E.)
+        let tm = g.traits.defs[tid.0].module;
+        let trait_mod = (!tid.prelude() && (!g.mods.list[tm].builtin || tm == here)).then_some(tm);
         let head_mod = module_of(g, head);
         let mut arg_mod = None;
         for a in &inst.args {
@@ -2558,6 +2561,28 @@ fn impl_args(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
                 clash = Some((j, at));
                 break;
             }
+        }
+        // (klc's own `impl` met after a program's that overlaps it, the
+        // prelude being loaded last: the program's is the one refused,
+        // milestone E's `FromIterator` for `[dyn]T`.)
+        if let Some((j, at)) = clash.clone()
+            && g.mods.list[g.mods.at(g.traits.impls[idx].span.lo)].builtin
+            && !g.mods.list[g.mods.at(g.traits.impls[j].span.lo)].builtin
+        {
+            let other = g.traits.impls[j].clone();
+            let mine = &g.traits.impls[idx];
+            let oh = format!("impl {} for {}", g.inst_text(&other.inst(), &other.ty), g.show(&other.ty));
+            let kh = format!("impl {} for {}", g.inst_text(&mine.inst(), &mine.ty), g.show(&mine.ty));
+            diags.push(
+                Diag::error(other.span, format!("`{oh}` conflicts with klc's `{kh}` for {}", crate::names::a_code(&g.show(&at).to_string())))
+                    .note(None, "a type has at most one implementation of a trait instance; two `impl`s overlap when some type would match both (their bounds aren't consulted)"),
+            );
+            g.traits.impls[j].trait_ = TraitId(usize::MAX);
+            if let Some(v) = g.traits.multi.get_mut(&(tid, head)) {
+                v.retain(|x| *x != j);
+            }
+            g.traits.multi.entry((tid, head)).or_default().push(idx);
+            continue;
         }
         if let Some((j, at)) = clash {
             let other = &g.traits.impls[j];
@@ -2643,8 +2668,15 @@ fn impl_assoc(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
                     }
                     for b in &at.bounds {
                         let b = b.subst(&map, g.defs());
-                        if crate::gtraits::satisfies_inst(&v, &b, &g.defs(), os).is_err() {
-                            let at_te = i.assoc.iter().find(|(n, _)| n.name == at.name).map_or(i.trait_.name.span, |(_, t)| t.span);
+                        let at_te = i.assoc.iter().find(|(n, _)| n.name == at.name).map_or(i.trait_.name.span, |(_, t)| t.span);
+                        // (A value meeting its bound by one of milestone E's
+                        // `FromIterator` rules: V-a's obligation, the
+                        // verification's m2'.)
+                        let (r, hits) = crate::gtraits::listen_rules(|| crate::gtraits::satisfies_inst(&v, &b, &g.defs(), os));
+                        if r.is_ok() {
+                            hits.iter().for_each(|h| crate::check::rule_use(g, h, at_te, None));
+                        }
+                        if r.is_err() {
                             let tname = g.trait_name(tid);
                             diags.push(
                                 Diag::error(at_te, format!("`{}` can't be `{}`: it isn't `{}`", g.show(&v), at.name, g.inst_text(&b, &v)))
@@ -2770,6 +2802,11 @@ pub fn lang_traits(g: &Globals) -> crate::types::LangTraits {
     l.fn_once = t(&format!("{p}.FnOnce"));
     l.fn_mut = t(&format!("{p}.FnMut"));
     l.fn_ = t(&format!("{p}.Fn"));
+    l.from_iterator = t(&format!("{p}.FromIterator"));
+    l.double_ended = t(&format!("{p}.DoubleEndedIterator"));
+    l.collect_option = g.func_ids.get("$iter.collect_option").copied();
+    l.collect_result = g.func_ids.get("$iter.collect_result").copied();
+    l.unzip_of = g.func_ids.get("$iter.unzip_of").copied();
     l
 }
 

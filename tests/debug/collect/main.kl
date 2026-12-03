@@ -1,0 +1,18 @@
+// Milestone E (plan §35.9): lldb on E's values: a local
+// `iter.Rev<iter.IntoIter<i64>>` with its fields, and a `[dyn]String`
+// after `pop` (its length one less, the popped slot not shown).
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    let r = v.into_iter().rev();
+    var w: [dyn]String = [];
+    w.push(format("a"));
+    w.push(format("b"));
+    let last = w.pop();
+    print(w.len, "\n"); // stop
+    let got: [dyn]i64 = r.collect();
+    print(got, " ", w, " ", last, "\n");
+}

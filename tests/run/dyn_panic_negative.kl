@@ -1,0 +1,20 @@
+// Milestone E (plan §35.4): `negative` out of range panics with Rust's message
+// at the call (the method's name), after the receiver and the arguments
+// are evaluated (an argument that prints runs first), before anything
+// changes.
+
+fn noisy(x: i64) -> i64 {
+    print("arg ", x, "\n");
+    x
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    v.push(2);
+    print(v.remove(-1));
+    print("not reached\n");
+}
+
+// exit: 101
+// stderr: removal index (is -1) should be < len (is 2)

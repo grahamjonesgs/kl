@@ -159,7 +159,13 @@ fn library_closure_parameters() {
 /// assignment of an element).
 #[test]
 fn slice_str_walk() {
-    let text = crate::driver::SLICE_KL;
+    // (Milestone E's helpers that give or take elements by value, `pop` to
+    // `extend_from_slice`, are never given a `str`: check/dyn_methods.rs.
+    // `truncate` and `rotate_in` are walked.)
+    let whole = crate::driver::SLICE_KL;
+    let (lo, hi) = (whole.find("/// `v.pop()`").expect("E's `pop`"), whole.rfind("//# end").expect("E's region's end"));
+    let text = &format!("{}{}", &whole[..lo], &whole[hi..]);
+    assert!(text.contains("fn truncate<T>") && text.contains("fn rotate_in<T>"));
     let mut d = crate::diag::Diags::default();
     let toks: Vec<String> = crate::lexer::lex(text, 0, &mut d).into_iter().map(|t| format!("{:?}", t.tok)).collect();
     let is = |i: usize, s: &str| toks.get(i).is_some_and(|t| t.contains(&format!("\"{s}\"")) || t == s);
