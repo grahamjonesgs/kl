@@ -360,9 +360,9 @@ d3cdd836653d1f5b klausscpu-linux tests/run/dyn_basic.kl
 5f1325b6be922dbd x86_64-linux tests/run/dyn_coerce.kl
 65bdc484d555bda3 klausscpu-linux tests/run/dyn_coerce.kl
 995d428d94c16359 klausscpu-none tests/run/dyn_coerce.kl
-4453da18ea873e41 x86_64-linux tests/run/dyn_drop.kl
-c9016a186e76a59f klausscpu-linux tests/run/dyn_drop.kl
-9770a60ac3f2fa05 klausscpu-none tests/run/dyn_drop.kl
+c23c2993272d8e84 x86_64-linux tests/run/dyn_drop.kl
+c7eae30a2de4aa76 klausscpu-linux tests/run/dyn_drop.kl
+d8a398ceb6caa6ae klausscpu-none tests/run/dyn_drop.kl
 452bd4b644268756 x86_64-linux tests/run/dyn_every.kl
 ed954ab9605d8a14 klausscpu-linux tests/run/dyn_every.kl
 f2e422f3b094bedf klausscpu-none tests/run/dyn_every.kl
