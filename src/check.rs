@@ -9378,12 +9378,49 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
             hir::HandlerKind::Every(_) => "under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc",
             hir::HandlerKind::Interrupt(_) => "it may interrupt the program inside malloc",
         };
+        // (Who first calls each function from the handler: a heap use in
+        // klc's library, E's `partition`, `unzip`, `extend`, is reported at
+        // the handler with the calls to it, as a trait's per-instance one
+        // is: the E tools review's m2.)
+        let mut parent: Vec<Option<usize>> = vec![None; facts.len()];
+        {
+            let mut seen = vec![false; facts.len()];
+            let mut todo = std::collections::VecDeque::from([h.func]);
+            seen[h.func] = true;
+            while let Some(c) = todo.pop_front() {
+                for &k in &facts[c].calls {
+                    if !seen[k] {
+                        seen[k] = true;
+                        parent[k] = Some(c);
+                        todo.push_back(k);
+                    }
+                }
+            }
+        }
+        let in_lib = |f: usize| g.mods.list.get(g.mods.at(funcs[f].span.lo)).is_some_and(|m| m.builtin);
+        let mut lib_told: Vec<usize> = Vec::new();
         for (f, _) in in_h.iter().enumerate().filter(|(_, r)| **r) {
             for (op, span) in &facts[f].heap {
                 if reported.contains(&span.lo) {
                     continue;
                 }
                 reported.push(span.lo);
+                if f != h.func && in_lib(f) && parent[f].is_some() {
+                    if lib_told.contains(&f) {
+                        continue;
+                    }
+                    lib_told.push(f);
+                    let shown = |k: usize| crate::jlib::shown_j(&crate::modules::shown_key(&fname(k)));
+                    let mut d = Diag::error(*hspan, format!("{what} reaches {op} (the heap) in `{}`, klc's library", shown(f))).note(Some(*span), "it is here");
+                    let mut k = f;
+                    while let Some(c) = parent[k] {
+                        let by = if c == h.func { what.to_string() } else { format!("`{}`", shown(c)) };
+                        d = d.note(None, format!("`{}` is called from {by}", shown(k)));
+                        k = c;
+                    }
+                    diags.push(d.note(None, format!("the heap isn't safe there: {why}")));
+                    continue;
+                }
                 let d = Diag::error(*span, format!("{op} can't be used in an interrupt or `every` handler, or in code it calls"))
                     .note(None, format!("the heap isn't safe there: {why}"));
                 let d = if f == h.func { d } else { d.note(Some(*hspan), format!("`{}` is called from {what}{}", fname(f), via_c(f))) };

@@ -1,11 +1,10 @@
-// Milestone E (plan §35.4, §35.7.5): in an `every` handler, the methods
-// that append or grow (`push`, `insert`, `extend`, `reserve`, `collect`,
-// `partition`, `unzip`) are refused, and so are `truncate` and `clear` of
-// owners; `pop` and `remove` of a `[dyn]i64` and `rev()` are fine
-// (tests/run/dyn_handler.kl).
-
-var NUMS: [dyn]i64 = [];
-var WORDS: [dyn]String = [];
+// Milestone E (plan §35.4, §35.7.5, ED32 as revised in §35.25): in an
+// `every` handler, the methods that append or grow are refused: `push`,
+// `insert`, `reserve` at the call; `extend`, `partition`, `unzip` at the
+// handler, with the calls that reach klc's library. `collect` and
+// `truncate`/`clear` of owners are refused per instance
+// (tests/fail/dyn_handlers_mono_fail); `pop` and `remove` of a `[dyn]i64`
+// and `rev()` are fine (tests/run/dyn_handler.kl).
 
 fn grow() {
     var v: [dyn]i64 = [];
@@ -13,19 +12,16 @@ fn grow() {
     v.insert(0, 2);
     v.extend(0..2);
     v.reserve(4);
-    drop(v);
+    forget(v);
 }
 
-fn gather() -> i64 {
-    let v: [dyn]i64 = (0..3).collect();
+fn gather() {
     let (a, b) = (0..3).partition(|x| *x > 0);
     let (c, d) = (0..2).map(|x| (x, x)).unzip();
-    v.len
-}
-
-fn shrink(w: *[dyn]String) {
-    w.truncate(1);
-    w.clear();
+    forget(a);
+    forget(b);
+    forget(c);
+    forget(d);
 }
 
 every 1 ms {
@@ -33,34 +29,29 @@ every 1 ms {
 }
 
 every 2 ms {
-    let n = gather();
-}
-
-every 3 ms {
-    shrink(&WORDS);
+    gather();
 }
 
 fn main() {}
 
+// error: dyn_handlers_fail.kl:11:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+// error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+// error: dyn_handlers_fail.kl:27:1: note: `grow` is called from the `every 1 ms` handler
 // error: dyn_handlers_fail.kl:12:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
 // error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-// error: dyn_handlers_fail.kl:31:1: note: `grow` is called from the `every 1 ms` handler
-// error: dyn_handlers_fail.kl:13:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+// error: dyn_handlers_fail.kl:27:1: note: `grow` is called from the `every 1 ms` handler
+// error: dyn_handlers_fail.kl:14:5: error: `reserve` can't be used in an interrupt or `every` handler, or in code it calls
 // error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-// error: dyn_handlers_fail.kl:31:1: note: `grow` is called from the `every 1 ms` handler
-// error: dyn_handlers_fail.kl:15:5: error: `reserve` can't be used in an interrupt or `every` handler, or in code it calls
+// error: dyn_handlers_fail.kl:27:1: note: `grow` is called from the `every 1 ms` handler
+// error: dyn_handlers_fail.kl:27:1: error: the `every 1 ms` handler reaches `append` (the heap) in `slice.extend`, klc's library
+// error: = note: `slice.extend` is called from `grow`
+// error: = note: `grow` is called from the `every 1 ms` handler
 // error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-// error: dyn_handlers_fail.kl:31:1: note: `grow` is called from the `every 1 ms` handler
-// error: dyn_handlers_fail.kl:16:5: error: `drop` can't be used in an interrupt or `every` handler, or in code it calls
+// error: dyn_handlers_fail.kl:31:1: error: the `every 2 ms` handler reaches `append` (the heap) in `Iterator.partition`, klc's library
+// error: = note: `Iterator.partition` is called from `gather`
+// error: = note: `gather` is called from the `every 2 ms` handler
 // error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-// error: dyn_handlers_fail.kl:31:1: note: `grow` is called from the `every 1 ms` handler
+// error: dyn_handlers_fail.kl:31:1: error: the `every 2 ms` handler reaches `append` (the heap) in `unzip`, klc's library
+// error: = note: `unzip` is called from `gather`
+// error: = note: `gather` is called from the `every 2 ms` handler
 // error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-// error: dyn_handlers_fail.kl:35:1: note: `Iterator.partition` is called from the `every 2 ms` handler
-// error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-// error: dyn_handlers_fail.kl:35:1: note: `Iterator.partition` is called from the `every 2 ms` handler
-// error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-// error: dyn_handlers_fail.kl:35:1: note: `$iter.unzip_of` is called from the `every 2 ms` handler
-// error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-// error: dyn_handlers_fail.kl:35:1: note: `$iter.unzip_of` is called from the `every 2 ms` handler
-// error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-// error: dyn_handlers_fail.kl:31:1: note: `$slice.extend` is called from the `every 1 ms` handler

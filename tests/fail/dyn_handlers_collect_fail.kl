@@ -1,0 +1,22 @@
+// Milestone E (plan §35.7.5, the built core review's NIT 3): `collect` in
+// an `every` handler is refused per instance (after monomorphization:
+// klc's `FromIterator` for `[dyn]i64`), with the calls that reach it.
+
+fn gather() -> i64 {
+    let v: [dyn]i64 = (0..3).collect();
+    let n = v.len;
+    forget(v);
+    n
+}
+
+every 2 ms {
+    let n = gather();
+}
+
+fn main() {}
+
+// error: dyn_handlers_collect_fail.kl:12:1: error: the `every` handler reaches `append` (the heap) in `[dyn]i64.from_iter<Range<i64>>`, through a trait's operation
+// error: = note: `[dyn]i64.from_iter<Range<i64>>` is called from `Range<i64>.collect<[dyn]i64>`
+// error: = note: `Range<i64>.collect<[dyn]i64>` is called from `gather`
+// error: = note: `gather` is called from `every`
+// error: = note: the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc

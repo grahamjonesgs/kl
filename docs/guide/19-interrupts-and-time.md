@@ -332,8 +332,9 @@ note: `note` is called from the `every` handler
 ```
 
 `collect`, `partition`, `unzip` and `extend` are code of klc's library that
-reaches `append`, so the error is at the `append` there, with notes that
-name the library function the handler reaches and the calls to it:
+reaches `append`, so the error is at the handler, with a note at the
+`append` in the library and notes naming the library function the handler
+reaches and the calls to it:
 
 ```kl fail
 shared var n: i64 = 0;
