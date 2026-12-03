@@ -1015,6 +1015,13 @@ items) by the same route, merging each after the board tests.
   (`wrap(Pair { a: c, b: b })` refused); J's by-value closures excluded as
   containers, before the template rule (jfree, tmplj must still compile);
   sets name parameters outside projections.
+  **Va0g**: main c1b9d2e (CC, OP, J-b, TH) merged into `viewadapters`;
+  plan §32 rechecked against it (§32.26): §32.8.4, VA11, VA12 restated on
+  TH's must-apart relation (view-instance fields as holders, `Elems`,
+  `Made`, `Part`, `ElemAssign` with the taint, `Valid`); CC and OP marked
+  merged (`fn_call`'s made mode; V-a's obligations extend `targs_ok`);
+  the library verdicts hold on J-b as merged (`MapWhile`'s and `Scan`'s
+  `B` added to those that don't admit).
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit

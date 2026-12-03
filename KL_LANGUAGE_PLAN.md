@@ -22321,14 +22321,18 @@ parameters, JD25's read-only captures, JD26's by-value calls, JD42's
 copies, JD51's view arguments), I (§28: generic traits, projections, the
 per-instance resolution), A (§27: drops), D (§9: moves, loans, the
 second-class rule), LH (§29: a reservation covers the new loan only), and
-TH (§31, branch `tuplehole`, committed as TH1–TH3, ddc2c47 to ccbb084:
-a tuple literal's view elements checked apart where it is made, by their
-types, `Ev::Elems`; an element assignment checked against all the tuple
-held, `Ev::ElemAssign`; parts, THD2; the tuple stays one view, THD5).
+TH (§31, merged in d3765c8: a tuple literal's view elements checked
+apart where it is made, `Ev::Elems`; the must-apart relation over view
+holders, with per-element loans in complete families, `State::eloans`;
+an element assignment checked against all the tuple held,
+`Ev::ElemAssign`, with its taint; the tuple stays one view, THD5).
 Every place V-a depends on it is marked **(TH)**, and §32.8.4 says how
-V-a applies it. V-a also depends on a fix to J-a on main (§32.10, VA20:
-a closure is called in the receiver mode it was made with), which V-a's
-build must find merged before it starts.
+V-a applies it. V-a also depends on fix CC (§33, merged in a95a988;
+§32.10, VA20: a closure is called in the receiver mode it was made
+with), on fix OP (§34, merged in 27ecda5: implicit trait calls checked
+as method calls, through `targs_ok`) and on J-b (§30.19, merged in
+a083858). V-a's build starts from main c1b9d2e, which has all four
+(*revised in Va0g*, §32.26).
 
 The probes are in ~/.cache/kl-va-tmp/probes and probes2 (p01–p43, each
 with its Rust twin, `&mut` for `*`; gen.py and gen2.py write them, and
@@ -22730,9 +22734,16 @@ and D19. **The rule now judges the instance's type arguments**:
   call (*Va0e*, MAJOR 2): binary and unary operators, comparisons,
   compound assignment, `[]`, `for`'s `into_iter`/`next`, `?`'s `From`,
   `print`/`format`'s `Display`/`Debug`, and any other desugaring into a
-  trait call. Main skips the type-argument checks for operators and
-  indexing today (opbox: a use after free); that is milestone OP's fix
-  (plan §34 on `opcheck`), on which V-a's build relies. The arguments
+  trait call. Main skipped the type-argument checks for operators and
+  indexing (opbox: a use after free); milestone OP (§34, merged in
+  27ecda5) fixed that: every implicit trait call's type arguments go
+  through `FnChecker::targs_ok` (check/generic.rs), by
+  `implicit_call_ok` (check/user_ops.rs) for operators, compound
+  assignment and `[]`, and option.rs for `?`'s `From`; `for` and
+  `into()` were method calls already. `targs_ok` is the one point every
+  call's type arguments pass (it holds J's `pending_arg` and J-b's `str`
+  exemption, `slice_str`), so V-a's obligations extend `targs_ok` and
+  judge every implicit call there (*revised in Va0g*). The arguments
   judged are the callee's own, the `impl`'s
   read through the receiver's (or `Self`'s) type, and those of a struct
   or enum type formed at a literal or written type. (`h.mk()` is judged
@@ -22852,9 +22863,10 @@ methods it inherits, read through its header (VA27, *Va0c*), so
 `b.fire()` with a provided `fire` doing `alloc(X)` and `impl<F> Fire<F>
 for Button<F>` is refused (gt2v). *Va0e* (MAJOR 2): every implicit
 trait call is such a method call (operators, comparisons, compound
-assignment, `[]`, `for`, `?`, `print`/`format`, any desugaring), and V-a
-relies on milestone OP making main check their type arguments as it
-does a method call's. The `Fn` traits' calls are J's: held by rule, no
+assignment, `[]`, `for`, `?`, `print`/`format`, any desugaring). Since
+OP (§34, merged) their type arguments go through `FnChecker::targs_ok`
+as a method call's do, so V-a's obligation is made there for them too
+(*revised in Va0g*). The `Fn` traits' calls are J's: held by rule, no
 body, so they admit. In a generic
 body, a type argument that is a carrier of the body's own parameter is
 judged by the walk, not by an obligation. A view instance formed by
@@ -22876,9 +22888,22 @@ VA7), `Peekable`'s `T`, `FlatMap`'s `U` (written by `self.cur = ..`, and
 `U.Item` is the item), `Scan`'s `St` (given to the closure's call),
 `IntoIter`'s and `BoxIter`'s `T` (`[dyn]T`, `box []T`). None of those is
 ever given a view: an item, a closure's result (never a view, §30.4.7) or
-an element of an owned array. (Read against J-b's lib/iter.kl and
-prelude.kl in its working tree, 2026-12-02; the build rechecks them on
-J-b as merged.)
+an element of an owned array. *Rechecked in Va0g* against lib/iter.kl
+and lib/prelude.kl as merged (main c1b9d2e; Jb-f2 changed `SkipWhile`,
+now `{ iter, pred, skipping: bool }`, and `FlatMap`, now `{ iter, f,
+cur: Option<U>, done: bool }`): every verdict above holds as read.
+`SkipWhile`'s `P` is only called (`self.pred(&x)`) and `skip_while`
+only builds the literal; `FlatMap`'s `I` and `F` are only advanced and
+called, and `U` is still the one written and taken (`take(&self.cur)`,
+`self.cur = Some(c)`); `Peekable`'s `T` is taken (`take(&self.peeked)`),
+its `I` only advanced; `IntoIter`'s and `BoxIter`'s `T` are taken out of
+their arrays (`take(&self.v[self.i])`); `Scan`'s `St` is given to the
+closure's call (`self.f(&self.state, x)`). Two more parameters that
+don't admit, by VA7, were left out of the list: `MapWhile`'s `B` and
+`Scan`'s `B` (each the `type Item`); neither is ever given a view. The
+prelude's `Iterator` methods are as §32.4.2 read them (`sum`/`product`
+through `S.sum(self)`, `reduce` through `it.fold(first, f)`, the
+consumers taking `var self` or `self: Self` bound to a `var`).
 
 #### 32.4.3 Why it is sound
 
@@ -23357,51 +23382,69 @@ stored at all.
 
 #### 32.8.4 TH
 
-*Revised in Va0b* (the review's NIT 2). TH is now committed on
-`tuplehole`: TH1 ddc2c47, TH2 2a368e0, TH3 ccbb084, TH4 9c492b1 (the
-debug and vscode-test counts). Its §31 is the draft Va0 read, with the
-checks' numbers added; TH's own review may still change it, so §32.8.4 is
-rechecked against §31 as merged before V-a's build (*Va0c*, NIT 2). Its
-decisions THD1–THD6:
+*Revised in Va0g* (the recheck after the merge, §32.26). Va0–Va0f read
+TH's first draft (TH1–TH3: parts by names, THD2). TH as merged (§31,
+d3765c8; §31.1–§31.6) keeps TH1's construction check and replaces the
+parts by a **must-apart relation**. What V-a uses of it:
 
-- **THD1.** A tuple literal's view elements are checked apart where the
-  tuple is made, by their types (`Ev::Elems`).
-- **THD2 (parts).** Elements made from apart elements of one tuple value
-  are apart without looking at loans (`(t.0, t.1)`), when the names aren't
-  reassigned.
-- **THD3.** An element assignment is checked against everything the tuple
-  held (`Ev::ElemAssign`).
-- **THD4.** A view the literal takes from a place is the loan check's to
-  report, once. A view taken through a view (`(n[..], n)`) is TH's.
-- **THD5.** The milder form (a copy out of one element against a write
-  through another) is closed by the construction check: per-field loans
-  aren't needed, and the tuple stays one view.
-- **THD6.** No syntax, no new types, no IR change.
+- **Holders.** loans.rs keeps, per program point, pairs of *view
+  holders* known not to conflict: a variable's value, or an element of
+  it by path (`t.0`, `t.0.1`, a variant's value `[VARIANT | v, k]`).
+  Facts are made only where TH's rule guarantees them: a literal's
+  elements (checked by `Ev::Elems`, then `Ev::Made`), a tuple parameter's
+  and a call's tuple result's (`Ev::Valid`: the callee made it), and an
+  element assignment's (`Ev::ElemAssign`) when the facts or the loans
+  show the new view apart. They move with values (a copy, `Ev::Part` for
+  an element taken out, a view made through a view) and are kept at a
+  join only if on every path (§31.3).
+- **Per-element loans.** `State::eloans` gives an element's own loans,
+  in complete families (an element's entry only with its tuple's, a
+  tuple's elements all or none; §31.5), checked against the holder's
+  type.
+- **The taint.** An element assignment that may leave the tuple holding
+  two views of one place is an error only where the tuple (or an element
+  not shown apart from the one given) is used while it may (§31.2,
+  §31.3: element-wise swaps are accepted).
+- **The error filter.** An error that no told error hides, directly or
+  through others, is told (TH-f20, §31.6).
+- **One view.** The tuple stays one view to the loans (THD5): a copy out
+  of one element holds all of the tuple's loans.
 
 V-a applies them to view instances as to tuples (VA12):
 
+- **Holders by field.** A view instance's view fields are holders, by
+  field index, as a tuple's elements are (`Pair { a, b }`'s `a` is
+  `[0]`). Every helper that walks a tuple's elements (`leaf_paths`,
+  `sibling_paths`, `writes_besides`, `tuple_root`, `children`'s family
+  check against the type) takes a view instance's fields the same way.
 - **Literals.** A view instance's literal (`Pair { a: c, b: c }`, `Zip {
-  a: x, b: y }`) has its view fields checked apart where it is made, as
-  `Ev::Elems` checks a tuple's elements. Two fields that view one place,
-  one of them writable, are refused (p17; rustc E0382 for its `&mut`
-  closure).
-- **Parts.** THD2's parts extend to fields: `Pair { a: p.b, b: p.a }` of
-  a view-instance local `p` that isn't reassigned is apart. As in TH,
-  parts are not extended to `Ev::Args` or `Ev::Captures` (THD2), which
-  fits VA17 (6).
-- **Taken in the literal.** A view the literal takes itself is THD4's,
-  reported once.
+  a: x, b: y }`) emits `Ev::Elems` (its view fields checked apart where
+  it is made: two that view one place, one of them writable, are
+  refused, p17, rustc E0382) and `Ev::Made` (its fields' facts and
+  `eloans`, as a tuple literal's). A view the literal takes from a place
+  itself is the loan check's to report, once (THD4).
+- **Fields taken out.** `m.f` of a view-instance value is `Ev::Part` at
+  the field's path, so `Pair { a: p.b, b: p.a }` of a local `p` is apart
+  by the relation, as `(t.1, t.0)` is.
+- **Field assignment.** `m.f = v` of a view-instance local is TH's
+  element assignment (`Ev::ElemAssign`, checked against everything `m`
+  held, with the taint). By VA19 a same-typed closure-held value holds
+  the same views, so in V-a this refuses only what it refuses for a
+  tuple; it is the rule V-b keeps for plain views.
+- **Results.** A call's view-instance result is `Ev::Valid`, as a tuple
+  result is: its fields are apart (the callee made it), and its fields
+  are parts of the result's value only, never of the arguments'
+  (§31.1's BLOCKER 1 stays closed).
 - **Generic bodies.** A literal's fields of carrier type aren't views to
-  the template, so nothing is checked there. They come from distinct
-  arguments, checked apart at the call (`Ev::Args`), or they are copies
-  of one closure (VA11, below).
-- **Field assignment.** `m.f = v` of a view-instance local is THD3's
-  element assignment, checked against everything `m` held. By VA19 a
-  same-typed closure-held value holds the same views, so this never
-  refuses a program in V-a, but it is the rule V-b keeps.
-- **One view.** A view instance is one view (THD5). This is sound because
-  its views are apart where it is made, and for closure-held views V-a
-  needs even less: no view is derived from them.
+  the template, so nothing is checked or recorded there (no `Elems`, no
+  facts). They come from distinct arguments, checked apart at the call
+  (`Ev::Args`), or they are copies of one closure (VA11, below).
+- **Not extended.** As in TH, the relation isn't used for `Ev::Args` or
+  `Ev::Captures` (THD2's limit, kept by TH-f9), which fits VA17 (6).
+- **One view.** A view instance is one view (THD5). This is sound
+  because its views are apart where it is made and stay apart by the
+  element-assignment check, and for closure-held views V-a needs even
+  less: no view is derived from them.
 
 **TH's table row** "arrays, `[dyn]`, structs, user enums of views; a
 generic type parameter instantiated with a view: refused (§9.2),
@@ -23409,9 +23452,7 @@ unchanged" is the row V-a changes. Two kinds of view become views that TH
 didn't see:
 - generic struct and enum instances holding closure-held views (VA3);
 - closure-held type arguments of admitting parameters (VA2).
-Both are covered by the extension above. The merge will conflict in the
-plan: TH's §31 sits where V-a's §32 is appended. Resolving it is
-mechanical: §31 goes before §32.
+Both are covered by the extension above.
 
 **VA11, the one exception to TH's invariant** ("every tuple value holding
 views has its elements apart"):
@@ -23419,14 +23460,25 @@ views has its elements apart"):
   one closure side by side (`Pair { a: f, b: f }`, `both(f, f)`). At an
   instance whose `F` writes, the value holds two writable copies of one
   view. J's call-only already allows `both(f, f)`.
+- **Why the relation stays sound.** Its facts come only from checked
+  constructions (`Ev::Elems`, `Ev::ElemAssign`) and from `Ev::Valid`. The
+  template records none for carriers (they aren't views there). At the
+  caller, the instance's result is `Ev::Valid`, which says its fields are
+  apart: for two copies of one closure that is false as loans, but no
+  conclusion drawn from it can be wrong in behaviour. No view is derived
+  from a closure's captures (closures are opaque, §32.3), so nothing
+  copied out of one copy can be invalidated by a call through the other;
+  the copies' calls don't overlap; and a write through a view of one is
+  a value of the same closure-held type, holding the same views (VA19).
 - **Why it is harmless.** The copies come from one evaluation (VA19), so
-  they have the same captures. No view is derived from them, and their
-  calls don't overlap. A template closure with state of its own has a
-  copy of that state per copy, called in its own mode (VA20, §32.10), as
-  Rust's `Copy` closures do.
+  they have the same captures. A template closure with state of its own
+  has a copy of that state per copy, called in its own mode (VA20,
+  §32.10), as Rust's `Copy` closures do.
 - **D19's recheck.** Rerunning borrow.rs on such an instance would fire
-  `Ev::Elems`. D19 therefore skips `Ev::Elems` and `Ev::Args` pairs whose
-  two values are of a type that is a carrier in the template (VA17).
+  `Ev::Elems` (or `Ev::Args`, or an `Ev::ElemAssign`'s check). D19
+  therefore skips the pairs of `Ev::Elems`, `Ev::Args` and
+  `Ev::ElemAssign` whose two values are of a type that is a carrier in
+  the template (VA17 (6)).
 - **V-b.** V-b admits plain views and must check such literals in the
   template (§32.13).
 
@@ -23471,9 +23523,9 @@ closure, and there it is called on a copy:
 - an owned capture is copied bitwise: b2_uaf.kl `--checked` panics with
   "use after free: the [dyn] array grew and moved its elements".
 
-The supervisor reproduced both on main b03e437. This is a J-a bug, and it
-is being fixed on main separately: not in V-a's build, which starts from
-main with the fix.
+The supervisor reproduced both on main b03e437. This was a J-a bug,
+fixed on main as fix CC (§33, merged in a95a988), before V-a's build,
+which starts from main with the fix (*revised in Va0g*).
 
 **The property V-a relies on** (VA20): **a closure is called in the
 receiver mode it got where it was made, never on a copy.**
@@ -23495,8 +23547,8 @@ V-a widens the set of such closures: any template closure that captures
 a carrier by value, `Button<F>`-like instances included. So V-a must not
 be built on a main without the fix.
 
-**What V-a checks once main's fix lands** (Va1's first task, before any
-of V-a's code):
+**What V-a checks on main with CC** (Va1's first task, before any of
+V-a's code):
 - b2_state_lost.kl, b2_uaf.kl and g4.kl run as their Rust twins do (303
   403, 7; no panic under `--checked`, no leak under `--leak-check`).
 - V-a's shapes of the same bug are tests (tests/run/viewadapters_state):
@@ -23516,10 +23568,15 @@ substituted (§23.6), laid out as any struct. Probe p/ir1.kl on main's klc
 shows the one node that differs between a view-closure instance and a
 value-closure instance of `run<F: FnMut(i64)>`: a closure made in `main`
 (a view closure, by copy, `memcpy` into a temporary) against one passed
-by address. The fix keeps that node and corrects which closures take it.
-V-a adds no lowering and changes no IR of any existing program. The copy
-of a view closure per call is J's (at most 64 bytes, else J's warning,
-§30.5.2).
+by address. CC (§33) kept that node and corrected which closures take
+it: mono_traits.rs's `fn_call` reads the receiver the closure's body
+takes (`Func::params[0]`), fixed where the closure was made, never the
+instance's view-ness. A closure made where it is a view closure (its
+body takes `Self`) is passed by copy, at most 64 bytes (else J's
+warning, §30.5.2); one made in a template is passed in its made mode
+(`*Self`, `*const Self`, or moved for `FnOnce`) at every instance
+(*revised in Va0g*). V-a adds no lowering and changes no IR of any
+existing program.
 
 - **I's budget** and **expansive cycles**: an instance counts as any
   other (§28.19). Nothing new.
@@ -23940,7 +23997,8 @@ exempts call-only members, and the debug backstop finds nothing
 `Option` and a tuple) and tmplj.kl (a template's own closure given to
 J's kind) are in the check as must-still-compile (*Va0f*).
 
-**The board**: no runtime change (§32.10: same code, J's copies); the
+**The board**: no runtime change (§32.10: the same code, each closure
+passed in the mode it was made with, CC; *revised in Va0g*); the
 kits are built from a clean committed tree (tests/board.sh, checked,
 bare metal, checked bare metal, board-native) and run by the supervisor.
 
@@ -23951,7 +24009,9 @@ the parameters of the items the obligations reach, transitively, each
 body once per parameter per fixpoint round (J's walk measured at noise
 on the suite; the build measures klc's time on the corpus and the guide
 with and without view adapters). Run time and code size: none beyond
-J's (a view closure is copied at each call, ≤ 64 bytes). Build effort:
+J's and CC's (a closure made where it is a view closure is copied at
+each call, ≤ 64 bytes; any other is passed in its made mode, §32.10;
+*revised in Va0g*). Build effort:
 about J-a's J3 (the walk generalizes callonly.rs's; D's changes are
 local and listed), four steps.
 
@@ -24003,9 +24063,14 @@ local and listed), four steps.
    or tuple" by value; a closure that only views `F` may be, and owns
    nothing.)
 10. **A view instance's views are apart where it is made** (TH's check on
-    its literals in concrete code, `Ev::Args` for the arguments a generic
-    body's literal is made from), except copies of one view closure a
-    generic body puts side by side (VA11), harmless by opacity.
+    its literals in concrete code, `Ev::Elems`; `Ev::Args` for the
+    arguments a generic body's literal is made from), and stay apart: a
+    field assignment of a view-instance local is TH's element assignment
+    (`Ev::ElemAssign`, with its taint), and every must-apart fact about
+    a view instance's holders comes from one of those or from a call's
+    `Ev::Valid` result. The exception is copies of one view closure a
+    generic body puts side by side (VA11), harmless by opacity
+    (§32.8.4; *revised in Va0g*).
 11. **A closure is called in the receiver mode it got where it was made,
     never on a copy** (VA20, *replacing Va0's "the code is the
     template's, harmless"*, the review's BLOCKER 2): only a closure made
@@ -24199,6 +24264,16 @@ review's MINOR 3 and MINOR 7 added two narrower items.
   that becomes one at an instance has its state, and each copy its own,
   called in its made mode (VA20); D19 skips TH's checks on such pairs
   (VA17).
+  *Revised in Va0g* (TH's final rule, §31.3–§31.6): the exception is one
+  TH's must-apart relation expresses soundly. Its facts come only from
+  checked constructions (`Ev::Elems` literals, `Ev::ElemAssign`) and from
+  a call's `Ev::Valid` result; a template makes neither for carriers
+  (they aren't views there), and the caller's `Ev::Valid` on such a
+  result says its fields are apart, which for two copies of one closure
+  is false only as loans and harmless as behaviour: no view is derived
+  from a closure's captures, the copies' calls don't overlap, and each
+  write through one is a value of the same closure-held type (VA19). D19
+  skips TH's checks on pairs of template carriers (VA17 (6)).
 - **VA12. TH's checks apply to view instances** (**(TH)**, assumed from
   §31's draft): a view-instance literal's view fields are checked apart
   where it is made (`Ev::Elems`), and a field assignment of a
@@ -24208,6 +24283,14 @@ review's MINOR 3 and MINOR 7 added two narrower items.
   Va0b* (NIT 2): TH is committed (ddc2c47–ccbb084) as drafted; THD2's
   parts extend to view-instance fields, THD4's views taken in the literal
   stay the loan check's (§32.8.4).
+  *Revised in Va0g*: restated on TH as merged (§31.3–§31.6, §32.8.4).
+  A view instance's view fields are holders in the must-apart relation,
+  by field index as a tuple's elements: its literal makes `Ev::Elems`
+  and `Ev::Made` (facts and per-field loans in complete families,
+  `State::eloans`), a field taken out is `Ev::Part`, a field assignment
+  of a view-instance local is `Ev::ElemAssign` with TH's taint, and a
+  call's view-instance result is `Ev::Valid`. THD2's parts by names are
+  gone from TH (TH-f9's relation replaced them); V-a uses the relation.
 - **VA13. A closure may capture a `var` holding a view instance by view**
   (JD6 lifted for view instances only). Why: VA4 (VA19 since Va0b) makes a view of a view
   instance safe, and `(0..3).for_each(|i| b.press(i))` (p40) is the
@@ -24385,7 +24468,7 @@ review's MINOR 3 and MINOR 7 added two narrower items.
       other type arguments by U's `owns`, as main's literal check does
       (MINOR 1).
     - Every implicit trait call counts as a method call (MAJOR 2; V-a
-      relies on milestone OP on main).
+      relies on milestone OP, merged since: `targs_ok`, *Va0g*).
     - The debug backstop covers closure instances, with J's kind excepted
       (NIT 3).
   - **Why.** Each closes a route the verification found. The exemption
@@ -24896,6 +24979,42 @@ The build also waits for OP. Va0f: the fifth verification's answers
 by-value closures are excluded as containers (before the template rule),
 and sets name parameters outside projections. For Graham: VA1–VA28 and
 §32.19's costs.
+
+### 32.26 The recheck after the merge (Va0g)
+
+The build's first step merged main c1b9d2e (CC a95a988, OP 27ecda5, J-b
+a083858, TH d3765c8) into `viewadapters` and rechecked §32 against what
+was built. The decisions' substance is unchanged; what changed:
+
+- **TH** (§32.8.4, VA11, VA12, invariant 10). §32 read TH's first draft
+  (parts by names, THD2). TH as merged has a must-apart relation over
+  view holders, per-element loans in complete families, an
+  element-assignment taint and an error filter (§31.3–§31.6). §32.8.4 now
+  states V-a's use of it: a view instance's view fields are holders by
+  field index; its literal is `Ev::Elems` and `Ev::Made`, a field taken
+  out `Ev::Part`, a field assignment `Ev::ElemAssign` with the taint, a
+  call's view-instance result `Ev::Valid`. VA11 is argued on the
+  relation: its facts come only from checked constructions and `Valid`,
+  none from templates, and a `Valid` over two copies of one closure is
+  harmless by opacity and VA19; D19 skips TH's pairs of template
+  carriers (VA17 (6)).
+- **CC** (§32.10, §32.17, the intro). CC is merged: mono_traits.rs's
+  `fn_call` passes a closure in the receiver mode its body takes, fixed
+  where it was made. A closure made where it is a view closure is copied
+  (≤ 64 bytes); one made in a template is passed in its made mode at
+  every instance. "J's copies" and "a view closure is copied at each
+  call" were corrected. VA20 is the property CC delivered.
+- **OP** (§32.4.1 "Where", §32.4.2, VA28's Va0e bullet, the intro). OP is
+  merged: every implicit trait call's type arguments go through
+  `FnChecker::targs_ok` (by `implicit_call_ok` in user_ops.rs, and
+  option.rs for `?`), which also holds J's `pending_arg` and J-b's
+  `slice_str` exemption. V-a's obligations extend `targs_ok`, so
+  operators, `[]`, `?` and `for` are judged at that one point.
+- **J-b as merged** (§32.4.2). The library verdicts were rechecked
+  against lib/iter.kl and lib/prelude.kl at c1b9d2e (`SkipWhile`'s
+  `skipping` flag and `FlatMap`'s `cur`/`done` after Jb-f2): all hold.
+  `MapWhile`'s `B` and `Scan`'s `B` (each a `type Item`) were missing
+  from the list of parameters that don't admit, by VA7; added.
 
 ## 33. Fix CC: a closure is called in the receiver mode it was made with
 
