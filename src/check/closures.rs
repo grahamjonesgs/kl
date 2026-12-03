@@ -1371,6 +1371,7 @@ impl FnChecker<'_> {
             Type::Param(p) => self.param_fn(*p).is_some(),
             // A trait object of an `Fn` trait (milestone Y, plan §36.8.3).
             Type::DynPtr(dt, _) => crate::gtraits::dyn_fn_kind(dt, &d).is_some(),
+            Type::Ptr(g, View::Mut | View::Const) if matches!(&**g, Type::DynPtr(dt, View::Own) if crate::gtraits::dyn_fn_kind(dt, &d).is_some()) => true,
             Type::Ptr(g, View::Mut | View::Const) => crate::types::is_closure(g, &d) || matches!(&**g, Type::Param(p) if self.param_fn(*p).is_some()),
             _ => false,
         }
@@ -1420,6 +1421,11 @@ impl FnChecker<'_> {
                     }
                     _ => self.call_trait(f, fspan, &what, FnKind::Once, a, args, span),
                 }
+            }
+            // A view of a `box dyn F` (milestone Y): the box it points to.
+            Type::Ptr(g, _) if matches!(*g, Type::DynPtr(_, View::Own)) => {
+                let x = hir::Expr { kind: H::Deref(Box::new(f)), ty: (*g).clone(), span: fspan };
+                self.call_callable_with(x, fspan, name, args, span)
             }
             Type::Ptr(g, v) => {
                 // Through a view (plan §30.4.3's view rows, JD39): the

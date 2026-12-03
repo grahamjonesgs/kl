@@ -1,0 +1,21 @@
+// Closures behind trait objects, refused (milestone Y, plan §36.4.3,
+// §36.4.4): a `box dyn` of a closure that views a variable (YD30; Rust
+// accepts it with `+ '_`, a cost), of a closure copying a view (v-r13), a
+// closure too weak for its `Fn` trait (Rust's E0594), `box` missing.
+
+fn mk(r: *dyn FnMut(i64)) -> box dyn FnMut(i64) {
+    box move |x: i64| r(x)
+}
+
+fn main() {
+    var total = 0;
+    let b: box dyn FnMut(i64) = box |x| total += x;
+    var c = 0;
+    let f: box dyn Fn() = box move || c += 1;
+    let g: box dyn Fn(i64) -> i64 = |x| x + 1;
+}
+
+// error: dyn_closures.kl:7:9: error: a `box` keeps this closure, and it views a variable: `move` it, or keep the state in the closure
+// error: dyn_closures.kl:12:37: error: a `box` keeps this closure, and it views `total`: `move` it, or keep the state in the closure
+// error: dyn_closures.kl:14:27: error: this closure writes `c`, so it is `FnMut`, not `Fn`, which `box dyn Fn()` needs
+// error: dyn_closures.kl:15:37: error: mismatched types: expected box dyn Fn(i64) -> i64, found {closure@dyn_closures.kl:15:37}

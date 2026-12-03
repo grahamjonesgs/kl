@@ -114,7 +114,7 @@ impl FnChecker<'_> {
 
     /// J's closure hint for a closure under `box` where a `box dyn F(A..)
     /// -> R` is expected (YD26): its parameter types and result.
-    fn dyn_closure_hint(&self, dt: &DynTrait) -> Option<closures::ClosureHint> {
+    pub(super) fn dyn_closure_hint(&self, dt: &DynTrait) -> Option<closures::ClosureHint> {
         let l = &self.g.traits.lang;
         l.fn_kind(dt.inst.trait_)?;
         let d = self.g.defs();
@@ -255,6 +255,20 @@ impl FnChecker<'_> {
         let tn = self.g.trait_name(inst.trait_);
         // A closure of a weaker kind (J's message; Rust's E0594).
         let d = self.g.defs();
+        // A closure taking other parameters (the coercion infers no type
+        // parameter, YD12).
+        if self.g.traits.lang.fn_kind(inst.trait_).is_some()
+            && let Some((_, ps, _)) = crate::types::closure_sig(s, &d)
+            && let Some(want_ps) = inst.args.first().and_then(|a| crate::types::fn_args(a, &d))
+            && want_ps != ps
+        {
+            let list = |ts: &[Type]| ts.iter().map(|t| self.show(t).to_string()).collect::<Vec<_>>().join(", ");
+            self.diags.push(
+                Diag::error(span, format!("this closure takes ({}), and `{want}` calls it with ({})", list(&ps), list(&want_ps)))
+                    .help("a trait object's coercion infers no type parameter: if one was inferred from another argument, write it (`f.<T>(...)`)"),
+            );
+            return;
+        }
         if let (Some(need), Some((kind, ps, _))) = (self.g.traits.lang.fn_kind(inst.trait_), crate::types::closure_sig(s, &d))
             && kind < need
             && inst.args.first().and_then(|a| crate::types::fn_args(a, &d)).is_some_and(|a| a == ps)

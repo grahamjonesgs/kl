@@ -1,0 +1,83 @@
+// `box dyn Iterator` (milestone Y, plan §36.8.4): an adapter chain
+// returned, adapted again (its `next` through the vtable), `for` over it
+// and over a `*dyn Iterator` of a range and of a view instance (YD33),
+// `next`/`nth` through a view, `count`/`last` through a box, a user
+// iterator's overridden `nth` called through the vtable, a range and an
+// `into_iter()` behind a box.
+
+fn evens(n: i64) -> box dyn Iterator<Item = i64> {
+    box (0..n).filter(|x| *x % 2 == 0)
+}
+
+struct Fib {
+    a: i64,
+    b: i64,
+}
+
+impl Iterator for Fib {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        let r = self.a;
+        self.a = self.b;
+        self.b = r + self.b;
+        Some(r)
+    }
+    fn nth(var self, n: i64) -> Option<i64> {
+        print("(Fib.nth) ");
+        for _ in 0..n {
+            let _ = self.next();
+        }
+        self.next()
+    }
+}
+
+fn total(it: *dyn Iterator<Item = i64>) -> i64 {
+    var s = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+fn main() {
+    let squares: i64 = evens(10).map(|x| x * x).sum();
+    print(squares, "\n");
+    for x in evens(5) {
+        print(x, " ");
+    }
+    print("\n");
+    var r: box dyn Iterator<Item = i64> = box (0..4);
+    print(r.next(), " ", r.nth(1), "\n");
+    print(evens(9).count(), " ", evens(9).last(), "\n");
+    var f: box dyn Iterator<Item = i64> = box Fib { a: 0, b: 1 };
+    print(f.nth(5), "\n");
+    f.take(5).enumerate().for_each(|(i, x)| print(i, ":", x, " "));
+    print("\n");
+    var rr = 0..3;
+    print(total(&rr), "\n");
+    var k = 2;
+    var it = (0..10).filter(|x| *x % k == 0);
+    print(total(&it), "\n");
+    k = 3;
+    print(k, "\n");
+    var v: [dyn]i64 = [];
+    append(&v, 4, 5, 6);
+    let b: box dyn Iterator<Item = i64> = box v.into_iter();
+    print(b.fold(0, |a, x| a * 10 + x), "\n");
+    var view: *dyn Iterator<Item = i64> = &rr;
+    print(view.next(), "\n");
+}
+
+// flags: --leak-check
+
+// out: 120
+// out: 0 2 4 
+// out: Some(0) Some(2)
+// out: 5 Some(8)
+// out: (Fib.nth) Some(5)
+// out: 0:8 1:13 2:21 3:34 4:55 
+// out: 3
+// out: 20
+// out: 3
+// out: 456
+// out: None

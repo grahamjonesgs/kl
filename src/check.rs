@@ -1417,6 +1417,8 @@ pub(crate) fn int_text(v: i128, t: crate::types::IntTy) -> String {
 fn view_of(t: &Type, v: View) -> Type {
     match t {
         Type::Ptr(e, View::Own) => Type::Ptr(e.clone(), v),
+        // A `box dyn` lends a `*dyn` (milestone Y).
+        Type::DynPtr(dt, View::Own) => Type::DynPtr(dt.clone(), v),
         Type::Slice(e, View::Own) | Type::Dyn(e) => Type::Slice(e.clone(), v),
         Type::String => Type::Str,
         t => Type::Ptr(Box::new(t.clone()), v),
@@ -4062,6 +4064,17 @@ impl FnChecker<'_> {
     fn expr_inner(&mut self, e: &ast::Expr, expected: Option<&Type>) -> hir::Expr {
         let span = e.span;
         let mk = |kind, ty| hir::Expr { kind, ty, span };
+        // A closure where a `box dyn Fn..` is expected (milestone Y): typed
+        // from it, then the mismatch says to box it (YD26).
+        if let (A::Closure(_), Some(Type::DynPtr(dt, View::Own))) = (&e.kind, expected)
+            && self.closure_hint.is_none()
+            && let Some(h) = self.dyn_closure_hint(dt)
+        {
+            self.closure_hint = Some(h);
+            let x = self.expr_inner(e, None);
+            self.closure_hint = None;
+            return x;
+        }
         match &e.kind {
             // Explicit type arguments (milestone U): only generic items
             // take them.

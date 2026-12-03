@@ -1,0 +1,18 @@
+// Calls of stored closures refused (milestone Y, plan §36.8.3): an
+// `FnOnce` called twice (Rust's E0382), an `FnMut` in a `let` (E0596), a
+// view of an `FnOnce` (J's view rows need `FnMut`).
+
+fn through(f: *dyn FnOnce()) {
+    f();
+}
+
+fn main() {
+    var once: box dyn FnOnce() = box || print("x");
+    once();
+    once();
+    let g: box dyn FnMut() = box || print("y");
+    g();
+}
+
+// error: dyn_closures_calls.kl:6:5: error: `f` is a view of an `FnOnce` trait object, which can't be called through it
+// error: dyn_closures_calls.kl:14:5: error: calling `g` changes it (it is `FnMut`), so it must be a `var`

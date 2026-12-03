@@ -1,0 +1,113 @@
+// Milestone Y's program (plan §36.1): a heterogeneous collection of trait
+// objects, stored closures called as fields, a state machine of `self:
+// Self` steps, and an adapter chain returned as a `box dyn Iterator`.
+
+/// Something on the bus that can be polled.
+trait Device {
+    fn name(self) -> str;
+    fn poll(var self) -> Option<i64>;
+}
+
+struct Thermo { deg: i64 }
+struct Pulses { n: i64, every: i64 }
+
+impl Device for Thermo {
+    fn name(self) -> str { "thermo" }
+    fn poll(var self) -> Option<i64> {
+        self.deg += 1;
+        Some(self.deg)
+    }
+}
+
+impl Device for Pulses {
+    fn name(self) -> str { "pulses" }
+    fn poll(var self) -> Option<i64> {
+        self.n += 1;
+        if self.n % self.every == 0 { Some(self.n) } else { None }
+    }
+}
+
+/// A switch's handler: a closure kept in the struct.
+struct Switch { label: str, presses: i64, on_press: box dyn FnMut(i64) -> bool }
+
+impl Switch {
+    fn press(var self) -> bool {
+        self.presses += 1;
+        self.on_press(self.presses)              // a stored closure, called
+    }
+}
+
+/// A state machine whose states are trait objects.
+trait State {
+    fn name(self) -> str;
+    fn step(self: Self, input: i64) -> box dyn State;   // consumes the state
+}
+
+struct Idle {}
+struct Running { total: i64 }
+
+impl State for Idle {
+    fn name(self) -> str { "idle" }
+    fn step(self: Self, input: i64) -> box dyn State {
+        if input > 0 { box Running { total: input } } else { box self }
+    }
+}
+
+impl State for Running {
+    fn name(self) -> str { "running" }
+    fn step(self: Self, input: i64) -> box dyn State {
+        if input == 0 { box Idle {} } else { box Running { total: self.total + input } }
+    }
+}
+
+/// The even numbers below `n`: an iterator whose type the caller needn't know.
+fn evens(n: i64) -> box dyn Iterator<Item = i64> {
+    box (0..n).filter(|x| *x % 2 == 0)
+}
+
+fn main() {
+    var devices: [dyn]box dyn Device = [];      // a heterogeneous collection
+    append(&devices, box Thermo { deg: 20 }, box Pulses { n: 0, every: 2 });
+    for round in 0..2 {
+        for i in 0..devices.len {
+            if let Some(v) = devices[i].poll() {
+                print(round, " ", devices[i].name(), " ", v, "\n");
+            }
+        }
+    }
+
+    let limit = 2;
+    var switches = [
+        Switch { label: "count", presses: 0, on_press: box move |n| n <= limit },
+        Switch { label: "loud", presses: 0, on_press: box |n| { print("loud ", n, "\n"); true } },
+    ];
+    for _ in 0..3 {
+        for i in 0..2 {
+            if !switches[i].press() {
+                print(switches[i].label, " refused\n");
+            }
+        }
+    }
+
+    var state: box dyn State = box Idle {};
+    for input in [0, 3, 4, 0] {
+        state = state.step(input);
+        print(state.name(), " ");
+    }
+    print("\n");
+
+    let squares: i64 = evens(10).map(|x| x * x).sum();
+    print(squares, "\n");
+}
+
+// flags: --leak-check
+
+// out: 0 thermo 21
+// out: 1 thermo 22
+// out: 1 pulses 2
+// out: loud 1
+// out: loud 2
+// out: count refused
+// out: loud 3
+// out: idle running running idle 
+// out: 120

@@ -1,0 +1,138 @@
+// Stored closures (milestone Y, plan §36.4.4, §36.8.3): `box dyn Fn`,
+// `FnMut` and `FnOnce` of value closures, of function values and of
+// capture-free closures; fields called as J calls them; tables of them;
+// `Option<box dyn ..>`; `compose`; a `box dyn Fn` given to a generic `F:
+// FnMut`, boxed again, and `call_once`d; `*dyn Fn` views of a `move`
+// closure, of a local `fn` value and of a view closure (YD33).
+
+fn dbl(x: i64) -> i64 {
+    x * 2
+}
+
+fn run<F: FnMut(i64)>(f: F) {
+    var f = f;
+    f(1);
+    f(3);
+}
+
+fn twice(f: *dyn FnMut(i64)) {
+    f(10);
+    f(20);
+}
+
+fn apply(f: *const dyn Fn(i64) -> i64, x: i64) -> i64 {
+    f(x)
+}
+
+fn once<F: FnOnce() -> i64>(f: F) -> i64 {
+    f()
+}
+
+fn compose(f: box dyn Fn(i64) -> i64, g: box dyn Fn(i64) -> i64) -> box dyn Fn(i64) -> i64 {
+    box move |x| g(f(x))
+}
+
+fn boxed<F: Fn(i64) -> i64>(f: F) -> box dyn Fn(i64) -> i64 {
+    box f
+}
+
+struct Button {
+    name: str,
+    on_fire: Option<box dyn FnMut(i64)>,
+}
+
+impl Button {
+    fn fire(var self, n: i64) -> bool {
+        if let Some(f) = self.on_fire {
+            f(n);
+            return true;
+        }
+        false
+    }
+}
+
+fn main() {
+    let k = 10;
+    let f: box dyn Fn(i64) -> i64 = box move |x| x + k;
+    print(f(1), " ", f(2), "\n");
+    let g: box dyn Fn(i64) -> i64 = box dbl;
+    print(g(4), " ", g(5), "\n");
+    let s = format("door");
+    let o: box dyn FnOnce() -> String = box move || s;
+    print(o(), "\n");
+    let z: box dyn Fn() -> i64 = box || 7;
+    print(z(), "\n");
+    // A table of handlers.
+    var table: [3]box dyn FnMut(i64) -> i64 = [box |x| x + 1, box dbl, box move |x| x * k];
+    for i in 0..3 {
+        print(table[i](i + 1), " ");
+    }
+    print("\n");
+    // Given to a generic `F: FnMut`.
+    var c: box dyn FnMut(i64) = box |x| print(x, " ");
+    run(c);
+    print("\n");
+    // An `Option` field set later, called through `if let`.
+    var b = Button { name: "b", on_fire: None };
+    print(b.fire(1), "\n");
+    var fired = 0;
+    b.on_fire = Some(box move |n| {
+        fired += n;
+        print("fired ", fired, "\n");
+    });
+    b.fire(1);
+    b.fire(2);
+    let taken = take(&b.on_fire);
+    print(taken.is_some(), " ", b.fire(3), " ", b.name, "\n");
+    // `compose`, boxed again, `call_once` of a `box dyn Fn`.
+    let h = compose(box |x| x + 1, box |x| x * 10);
+    print(h(4), "\n");
+    let hh = boxed(h);
+    print(hh(5), "\n");
+    let again: box dyn Fn(i64) -> i64 = box hh;
+    print(again(6), " ", once(move || again(7)), "\n");
+    // Views: of a `move` closure, of a local `fn` value, of a view closure.
+    var acc = move |x: i64| print("acc ", x, "\n");
+    twice(&acc);
+    let fv: fn(i64) -> i64 = dbl;
+    print(apply(&fv, 21), "\n");
+    var total = 0;
+    var add = |x: i64| total += x;
+    twice(&add);
+    print(total, "\n");
+    // `call_once` through a `box dyn FnMut()` and through a view closure's
+    // `*dyn FnMut()` of the same dyn type: the view's by-value slot stays
+    // null (YD45).
+    var n = 0;
+    var bump = || n += 1;
+    let v: *dyn FnMut() = &bump;
+    v();
+    var m: box dyn FnMut() = box || print("once\n");
+    let r = once(move || {
+        m();
+        1
+    });
+    print(n, " ", r, "\n");
+}
+
+// flags: --leak-check
+
+// out: 11 12
+// out: 8 10
+// out: door
+// out: 7
+// out: 2 4 30 
+// out: 1 3 
+// out: false
+// out: fired 1
+// out: fired 3
+// out: true false b
+// out: 50
+// out: 60
+// out: 70 80
+// out: acc 10
+// out: acc 20
+// out: 42
+// out: 30
+// out: once
+// out: 1 1

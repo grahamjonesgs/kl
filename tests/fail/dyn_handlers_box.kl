@@ -1,0 +1,23 @@
+// `box e` is heap use in a handler (milestone Y, plan §36.8.8).
+
+trait Step {
+    fn step(var self) -> i64;
+}
+
+struct A {
+    n: i64,
+}
+
+impl Step for A {
+    fn step(var self) -> i64 {
+        self.n
+    }
+}
+
+every 2 ms {
+    let b: box dyn Step = box A { n: 1 };
+}
+
+fn main() {}
+
+// error: dyn_handlers_box.kl:18:27: error: `box` can't be used in an interrupt or `every` handler, or in code it calls

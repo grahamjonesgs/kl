@@ -1,0 +1,46 @@
+// Trait objects in handlers (milestone Y, plan §36.8.8, YD23): `box e`
+// and a `box dyn`'s drop are heap use; a call through a trait object may
+// run any function its slot holds in the program, each walked.
+
+trait Step {
+    fn step(var self) -> i64;
+}
+
+struct A {
+    n: i64,
+}
+
+struct B {
+    v: [dyn]i64,
+}
+
+impl Step for A {
+    fn step(var self) -> i64 {
+        self.n += 1;
+        self.n
+    }
+}
+
+impl Step for B {
+    fn step(var self) -> i64 {
+        append(&self.v, 1);
+        self.v.len
+    }
+}
+
+shared var ticks: i64 = 0;
+
+every 1 ms {
+    var a = A { n: 0 };
+    let d: *dyn Step = &a;
+    ticks += d.step();
+}
+
+
+fn main() {
+    var b = B { v: [] };
+    let e: *dyn Step = &b;
+    print(e.step(), "\n");
+}
+
+// error: dyn_handlers.kl:33:1: error: the `every` handler reaches `append` (the heap) in `B.step`, through a trait's operation

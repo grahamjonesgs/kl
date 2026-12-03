@@ -1,0 +1,67 @@
+// Trait objects in an interrupt handler, bare metal (milestone Y, plan
+// §36.8.8): a state machine of plain structs called through `*dyn` views
+// of the handler's own locals; the slot functions reached are walked by
+// the handler rules (YD23); no heap.
+use board;
+
+shared var ticks: u32 = 0;
+shared var total: i64 = 0;
+
+trait Phase {
+    fn weight(self) -> i64;
+    fn advance(var self);
+}
+
+struct Up {
+    n: i64,
+}
+
+struct Down {
+    n: i64,
+}
+
+impl Phase for Up {
+    fn weight(self) -> i64 {
+        self.n
+    }
+    fn advance(var self) {
+        self.n += 1;
+    }
+}
+
+impl Phase for Down {
+    fn weight(self) -> i64 {
+        -self.n
+    }
+    fn advance(var self) {
+        self.n -= 1;
+    }
+}
+
+fn run(p: *dyn Phase) -> i64 {
+    p.advance();
+    p.weight()
+}
+
+interrupt Timer.tick {
+    var up = Up { n: 2 };
+    var down = Down { n: 1 };
+    let a: *dyn Phase = &up;
+    let x = run(a);
+    let b: *dyn Phase = &down;
+    total += x + run(b);
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 30_000;
+    Timer.mask.timer = 1;
+    while ticks < 10 {
+        Board.leds = ticks as u16;
+    }
+    Timer.mask.timer = 0;
+    print("ticks: ", ticks >= 10, " each adds 3: ", total == ticks as i64 * 3, "\n");
+}
+
+// targets: baremetal
+// out: ticks: true each adds 3: true
