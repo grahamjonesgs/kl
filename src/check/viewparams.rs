@@ -707,7 +707,7 @@ impl<'a> Model<'a> {
             ParamOf::Trait(t) => {
                 if self.instance(&o.arg).is_some() {
                     self.admits(q)
-                } else if let Some(r) = self.head_impl(t, &o.arg) {
+                } else if let Some(r) = self.head_impl(t, &o.arg, &self.trait_args_of(t, o)) {
                     self.admits(q) && r.is_none()
                 } else {
                     self.self_any(t)
@@ -732,7 +732,14 @@ impl<'a> Model<'a> {
     /// (a concrete `Self`, VA22): Some(None) when each of its parameters
     /// given a closure-held view admits views, Some(Some(reason)) when one
     /// doesn't; None when there is no such `impl`.
-    fn head_impl(&self, t: TraitId, arg: &Type) -> Option<Option<Reason>> {
+    /// The trait `t`'s arguments at obligation `o`'s call (empty if not
+    /// known).
+    fn trait_args_of(&self, t: TraitId, o: &ViewObligation) -> Vec<Type> {
+        let g = self.g;
+        g.traits.defs[t.0].params.iter().filter_map(|x| o.gens.iter().position(|q| q == x).and_then(|k| o.targs.get(k).cloned())).collect()
+    }
+
+    fn head_impl(&self, t: TraitId, arg: &Type, targs: &[Type]) -> Option<Option<Reason>> {
         let g = self.g;
         let d = g.defs();
         let h = crate::types::head_of(arg, &d)?;
@@ -741,7 +748,11 @@ impl<'a> Model<'a> {
         }
         // (Every `impl` of the trait for the head: a generic trait may have
         // several, `Add<L>` and `Add<N>`; each must do.)
-        let cands: Vec<&crate::types::ImplDef> = g.traits.impls.iter().filter(|im| im.trait_ == t && im.head == h).collect();
+        // (Only those whose trait arguments may be the call's: the built
+        // core review's NIT 2, `AddAssign<L>` and `AddAssign<M>`.)
+        let d = g.defs();
+        let fits = |im: &crate::types::ImplDef| targs.is_empty() || (im.trait_args.len() == targs.len() && im.trait_args.iter().zip(targs).all(|(a, b)| a == b || crate::types::has_param(a, &d)));
+        let cands: Vec<&crate::types::ImplDef> = g.traits.impls.iter().filter(|im| im.trait_ == t && im.head == h && fits(im)).collect();
         if cands.is_empty() {
             return None;
         }
@@ -793,7 +804,7 @@ impl<'a> Model<'a> {
         let q = o.param;
         if let ParamOf::Trait(t) = g.params[q].of
             && self.instance(&o.arg).is_none()
-            && let Some(Some(r)) = self.head_impl(t, &o.arg)
+            && let Some(Some(r)) = self.head_impl(t, &o.arg, &self.trait_args_of(t, o))
         {
             return Some(r);
         }
@@ -1088,7 +1099,12 @@ impl FnChecker<'_> {
         if !crate::types::closure_held(t, &d) {
             return false;
         }
-        self.g.view_obligations.borrow_mut().push(ViewObligation { param: p, arg: t.clone(), span, gens: gens.to_vec(), targs: targs.to_vec(), stmt_lo: self.stmt_los.last().copied().flatten(), j: false, implicit: self.implicit_note.clone() });
+        // (An implicit call's: all the call's type arguments.)
+        let (gens, targs) = match &self.implicit_targs {
+            Some((g, t)) => (g.clone(), t.clone()),
+            None => (gens.to_vec(), targs.to_vec()),
+        };
+        self.g.view_obligations.borrow_mut().push(ViewObligation { param: p, arg: t.clone(), span, gens, targs, stmt_lo: self.stmt_los.last().copied().flatten(), j: false, implicit: self.implicit_note.clone() });
         true
     }
 

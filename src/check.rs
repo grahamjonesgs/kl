@@ -122,6 +122,7 @@ impl<'a> FnChecker<'a> {
             trait_fn_as_value: false,
             fn_value_targs: false,
             implicit_note: None,
+            implicit_targs: None,
             lost_at: None,
             lazy_hint: None,
             self_ty: None,
@@ -1207,6 +1208,9 @@ struct FnChecker<'a> {
     /// An implicit trait call's type arguments are being checked (fix
     /// OP): the note naming the call, for V-a's obligations.
     implicit_note: Option<String>,
+    /// And all its parameters and type arguments (V-a judges an
+    /// implicit call's `impl`s by its trait's arguments).
+    implicit_targs: Option<(Vec<crate::types::ParamId>, Vec<Type>)>,
     /// The first expression checked whose type holds `Type::Error`: where
     /// a type was first lost (the innermost, for the error a reached
     /// instance gets; the third verification's NIT 1).

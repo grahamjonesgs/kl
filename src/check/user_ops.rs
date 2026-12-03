@@ -146,6 +146,7 @@ impl FnChecker<'_> {
     pub(super) fn implicit_call_ok(&mut self, fid: usize, targs: &[Type], sym: &str, span: Span) -> bool {
         let gens = self.g.funcs[fid].generics.clone();
         let mut ok = true;
+        self.implicit_targs = Some((gens.clone(), targs.to_vec()));
         for (p, t) in gens.iter().zip(targs) {
             let at = self.diags.list.len();
             let shown = crate::modules::shown_key(&crate::names::shown_msg(&self.g.funcs[fid].key)).into_owned();
@@ -163,6 +164,7 @@ impl FnChecker<'_> {
                 }
             }
         }
+        self.implicit_targs = None;
         ok
     }
 
