@@ -2768,6 +2768,19 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
                 let ps: Vec<Type> = s.params.iter().map(|&p| Type::Param(p)).collect();
                 write_inst(out, &s.name, &ps, d, form);
             }
+            // A tuple of trait objects (milestone Y, the built review's
+            // core MINOR 1): its elements written with the traits' table
+            // (the stored name was made without it).
+            Some(s) if !sym && s.tuple && s.name.contains("dyn ?") => {
+                out.push('(');
+                for (i, (_, f)) in s.fields.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    write_type(out, f, d, form);
+                }
+                out.push_str(if s.fields.len() == 1 { ",)" } else { ")" });
+            }
             Some(s) if !sym => out.push_str(lib_name(&s.name)),
             Some(s) if s.tuple => {
                 out.push('(');

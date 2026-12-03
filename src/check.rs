@@ -526,9 +526,10 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
 /// the check of `contexts` decided per instance, after monomorphization.
 /// (A type that only has a `Drop` frees nothing: the review's
 /// m-4, as `contexts` decides.)
-/// The names of the `Option`s and `Result`s of trait objects (milestone
-/// Y), made where the traits' table wasn't at hand: named again with it
-/// (their IR and debug names).
+/// The names of the `Option`s, `Result`s and tuples of trait objects
+/// (milestone Y), made where the traits' table wasn't at hand: named again
+/// with it (their IR and debug names; tuples: the built review's core
+/// MINOR 1).
 fn name_dyn_enums(prog: &mut hir::Program) {
     let fixed: Vec<(usize, String)> = (0..prog.enums.len())
         .filter(|&id| prog.enums[id].generic.is_some() && prog.enums[id].name.contains("dyn ?"))
@@ -536,6 +537,13 @@ fn name_dyn_enums(prog: &mut hir::Program) {
         .collect();
     for (id, n) in fixed {
         prog.enums[id].name = n;
+    }
+    let tuples: Vec<(usize, String)> = (0..prog.structs.len())
+        .filter(|&id| prog.structs[id].tuple && prog.structs[id].name.contains("dyn ?"))
+        .map(|id| (id, crate::types::type_name(&Type::Struct(id), prog.defs(), crate::types::Form::Shown)))
+        .collect();
+    for (id, n) in tuples {
+        prog.structs[id].name = n;
     }
 }
 
