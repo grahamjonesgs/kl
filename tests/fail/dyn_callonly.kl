@@ -2,7 +2,8 @@
 // core MAJOR 3): only where the function only calls it. A function that
 // keeps its `F` refuses it (the view would outlive the call); a view of
 // an `FnOnce` trait object, or a read-only view of an `FnMut` one, has no
-// `Fn` trait at all.
+// `Fn` trait at all; a writable view of an `Fn` one is `FnMut`, not `Fn`
+// (J's view rows, Rust's `&mut F`).
 
 struct Holder<F> {
     f: F,
@@ -45,12 +46,24 @@ fn read_only() {
     run_mut(d);
 }
 
+fn twice<F: Fn(i64) -> i64>(f: F) -> i64 {
+    f(1) + f(2)
+}
+
+fn writable_fn() {
+    var g = |x: i64| x + 1;
+    let d: *dyn Fn(i64) -> i64 = &g;
+    print(twice(d));
+}
+
 fn main() {
     kept();
     once();
     read_only();
+    writable_fn();
 }
 
-// error: dyn_callonly.kl:28:13: error: `keep` keeps its `F`, so the closure given for it can't hold a view
-// error: dyn_callonly.kl:38:5: error: `*dyn FnOnce(i64)` isn't `FnOnce(i64)`, which `run_once` needs of `F`
-// error: dyn_callonly.kl:45:5: error: `*const dyn FnMut(i64)` isn't `FnMut(i64)`, which `run_mut` needs of `F`
+// error: dyn_callonly.kl:29:13: error: `keep` keeps its `F`, so the closure given for it can't hold a view
+// error: dyn_callonly.kl:39:5: error: `*dyn FnOnce(i64)` isn't `FnOnce(i64)`, which `run_once` needs of `F`
+// error: dyn_callonly.kl:46:5: error: `*const dyn FnMut(i64)` isn't `FnMut(i64)`, which `run_mut` needs of `F`
+// error: dyn_callonly.kl:56:11: error: `*dyn Fn(i64) -> i64` isn't `Fn(i64) -> i64`, which `twice` needs of `F`

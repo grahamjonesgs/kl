@@ -386,11 +386,14 @@ pub fn fn_holds(ty: &Type, k: crate::types::FnKind, args: Option<&Type>, d: &Def
             if dt.inst.args.first() != Some(&a) {
                 return false;
             }
-            // A view of an `FnOnce` trait object can't be called (its
-            // `call_once` would move out of what it views).
+            // J's view rows (YD17): a `*dyn F` has `FnMut` and `FnOnce`
+            // where `F` is at least `FnMut` (as Rust's `&mut F`: not `Fn`,
+            // the corpus of the built reviews' shapes), a view of an
+            // `FnOnce` trait object none (its `call_once` would move out of
+            // what it views); a `*const dyn F` all three where `F` is `Fn`.
             match v {
                 View::Const => have == FnKind::Fn,
-                View::Mut => have >= FnKind::Mut && have >= k,
+                View::Mut => have >= FnKind::Mut && k <= FnKind::Mut,
                 _ => have >= k,
             }
         }
