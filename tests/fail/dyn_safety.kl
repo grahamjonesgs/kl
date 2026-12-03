@@ -69,6 +69,7 @@ fn main() {
     t.g(1); // "cannot be invoked on a trait object"
     let s = S {};
     let u = t.same(&s);
+    let n: *const dyn Ord = null; // one error, not a second for `null`
 }
 
 // error: dyn_safety.kl:30:7: error: `Node` names its own trait object in its supertraits' arguments: its object-safety table needs its supertraits, which need the table (a cycle)
@@ -82,3 +83,4 @@ fn main() {
 // error: dyn_safety.kl:64:13: error: `Iterator` needs `Item` here: `dyn Iterator<Item = T>`
 // error: dyn_safety.kl:69:7: error: `g` can't be called through a `dyn Tool`: it is generic, so it has no single function to put in the table
 // error: dyn_safety.kl:71:15: error: `same` can't be called through a `dyn Tool`: it names `Self` outside its receiver, and the type behind a `dyn` isn't known
+// no-error: can't tell which pointer

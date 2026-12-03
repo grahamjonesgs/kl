@@ -4880,6 +4880,9 @@ impl FnChecker<'_> {
             }
             A::Null => match expected {
                 Some(t @ (Type::Ptr(..) | Type::Fn(..) | Type::Slice(_, View::Own | View::Raw) | Type::DynPtr(..))) => mk(H::Null, t.clone()),
+                // A type already refused (a `dyn Ord`, the built review's
+                // tools NIT 5): nothing more said.
+                Some(Type::Error) => err_expr(span),
                 _ => {
                     self.error(span, "can't tell which pointer or function type `null` is here; give the variable a type");
                     err_expr(span)
