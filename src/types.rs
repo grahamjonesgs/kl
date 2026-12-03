@@ -483,6 +483,7 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
     match t {
         Type::Ptr(e, View::Mut | View::Const) | Type::Slice(e, View::Mut | View::Const) => vec![(**e).clone()],
         Type::Str => vec![Type::Int(IntTy::U8)],
+        Type::Tagged(id) if view_inst_args(t, d).is_some_and(|args| args.iter().any(|a| view_like(a, d))) => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().flat_map(|f| view_targets(f, d))).collect(),
         Type::Tagged(id) => match &d.enums[*id].generic {
             Some((_, args)) => args.iter().flat_map(|a| view_targets(a, d)).collect(),
             None => Vec::new(),
@@ -495,8 +496,65 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
             let (c, _) = closure_of(*id, d).unwrap();
             d.structs[*id].fields.iter().zip(&c.captures).filter(|(_, cap)| cap.mode != CaptureMode::StaticStr).flat_map(|((_, f), _)| view_targets(f, d)).collect()
         }
+        // An instance of a generic struct or enum holding views (milestone
+        // V-a, plan §32.3, VA3): by its fields, never by a phantom
+        // parameter. (Its fields hold views only where an argument is or
+        // holds one: U refuses every other view type argument.)
+        Type::Struct(id) if view_inst_args(t, d).is_some_and(|args| args.iter().any(|a| view_like(a, d))) => d.structs[*id].fields.iter().flat_map(|(_, f)| view_targets(f, d)).collect(),
         _ => Vec::new(),
     }
+}
+
+/// The type arguments of an instance of a program's (or a library's)
+/// generic struct or enum (milestone V-a): not a tuple, a closure, a
+/// built-in `Option`/`Result`/`Range`.
+fn view_inst_args<'d>(t: &Type, d: &Defs<'d>) -> Option<&'d Vec<Type>> {
+    match t {
+        Type::Struct(id) => {
+            let s = &d.structs[*id];
+            let (tm, args) = s.inst.as_ref()?;
+            (!s.tuple && s.closure.is_none() && d.structs[*tm].closure.is_none()).then_some(args)
+        }
+        Type::Tagged(id) => {
+            let e = &d.enums[*id];
+            e.generic.is_none().then_some(())?;
+            e.inst.as_ref().map(|(_, args)| args)
+        }
+        _ => None,
+    }
+}
+
+/// Is `t` a view instance (milestone V-a, plan §32.3): an instance of a
+/// generic struct or enum whose fields hold views?
+pub fn view_instance(t: &Type, d: &Defs) -> bool {
+    view_inst_args(t, d).is_some() && view_like(t, d)
+}
+
+/// A value of type `t` treated as a tuple by the loans (milestone V-a,
+/// plan §32.8.1): a tuple, or a view instance of a struct (its fields its
+/// elements).
+pub fn tuple_like(t: &Type, d: &Defs) -> bool {
+    is_tuple(t, d) || (matches!(t, Type::Struct(_)) && view_instance(t, d))
+}
+
+/// Is `t` a closure-held view (milestone V-a, plan §32.3, VA2): a view
+/// every view of which is held inside a view closure (a view closure, or
+/// an instance, tuple, `Option` or `Result` of such)? Plain views (`str`,
+/// `*T`, slices) and values holding one outside a closure aren't.
+pub fn closure_held(t: &Type, d: &Defs) -> bool {
+    fn plain(t: &Type, d: &Defs) -> bool {
+        match t {
+            Type::Ptr(_, View::Mut | View::Const) | Type::Slice(_, View::Mut | View::Const) | Type::Str => true,
+            Type::Struct(id) if d.structs[*id].closure.is_some() || d.structs[*id].inst.as_ref().is_some_and(|(tm, _)| d.structs[*tm].closure.is_some()) => false,
+            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| view_like(f, d) && plain(f, d)),
+            Type::Tagged(id) => match &d.enums[*id].generic {
+                Some((_, args)) => args.iter().any(|a| plain(a, d)),
+                None => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| view_like(f, d) && plain(f, d))),
+            },
+            _ => false,
+        }
+    }
+    view_like(t, d) && !plain(t, d)
 }
 
 /// Is a value of type `t` a view, or an `Option` or `Result` holding one
@@ -533,8 +591,10 @@ pub fn holds_formatter(t: &Type, d: &Defs) -> bool {
 pub fn view_writes(t: &Type, d: &Defs) -> bool {
     match t {
         Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) => true,
+        // A view instance of an enum (milestone V-a).
+        Type::Tagged(id) if view_instance(t, d) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| view_writes(f, d))),
         Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| view_writes(a, d))),
-        Type::Struct(id) => (d.structs[*id].tuple || closure_of(*id, d).is_some()) && d.structs[*id].fields.iter().any(|(_, f)| view_writes(f, d)),
+        Type::Struct(id) => (d.structs[*id].tuple || closure_of(*id, d).is_some() || view_instance(t, d)) && d.structs[*id].fields.iter().any(|(_, f)| view_writes(f, d)),
         _ => false,
     }
 }

@@ -280,6 +280,9 @@ pub struct Globals {
     /// `()` to a result parameter, accepted pending the verdicts (milestone
     /// J, check/callonly.rs).
     pub obligations: RefCell<Vec<crate::check::Obligation>>,
+    /// The closure-held views given as type arguments (milestone V-a,
+    /// check/viewparams.rs), checked once the verdicts are known.
+    pub view_obligations: RefCell<Vec<crate::check::ViewObligation>>,
     /// The projection parameters of each root parameter (milestone I: a
     /// call's bounds check visits only its own, the fifth verification's
     /// MINOR 3), indexed as `params` grows.
@@ -1327,6 +1330,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         closure_funcs: RefCell::new(Vec::new()),
         closure_dead: RefCell::new(Vec::new()),
         obligations: RefCell::new(Vec::new()),
+        view_obligations: RefCell::new(Vec::new()),
         proj_roots: RefCell::new((0, HashMap::new())),
         bound_args: RefCell::new((0, 0, std::collections::HashSet::new())),
         traits: crate::types::Traits::default(),

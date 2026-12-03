@@ -482,6 +482,11 @@ fn closures_by_root(g: &Globals, funcs: &HashMap<usize, &hir::Func>) -> HashMap<
     out
 }
 
+/// `closures_by_root` for V-a's walk (check/viewparams.rs).
+pub(super) fn closures_by_root_pub(g: &Globals, funcs: &HashMap<usize, &hir::Func>) -> HashMap<usize, Vec<usize>> {
+    closures_by_root(g, funcs)
+}
+
 /// Rule 1 (the signature) for parameter `p` of function `f`.
 fn rule1(c: &Ctx, f: usize) -> Option<Reason> {
     let sig = &c.g.funcs[f];
@@ -710,7 +715,7 @@ fn callable_view(t: &Type, d: &crate::types::Defs) -> bool {
 }
 
 /// The calls accepted pending the verdicts, checked (milestone J).
-pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, funcs: &[(usize, hir::Func)], diags: &mut Diags) {
+pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, funcs: &[(usize, hir::Func)], rescued: &[(Span, ParamId)], diags: &mut Diags) {
     let obs = std::mem::take(&mut *g.obligations.borrow_mut());
     let mut seen: Vec<(Span, ParamId)> = Vec::new();
     for o in obs {
@@ -747,6 +752,11 @@ pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, funcs: &[(usize, hir:
             continue;
         }
         if v.is_call_only(o.func, o.param) {
+            continue;
+        }
+        // A closure-held view for a parameter that admits views
+        // (milestone V-a, VA1).
+        if rescued.contains(&(o.span, o.param)) {
             continue;
         }
         let why = v.call_only.get(&(o.func, o.param)).cloned().flatten();

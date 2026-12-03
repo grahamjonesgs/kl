@@ -78,6 +78,10 @@ pub struct Program {
     /// (milestone J, check/callonly.rs), for the tools.
     #[allow(dead_code)] // the unit tests' (check/closures_tests.rs)
     pub verdicts: crate::check::Verdicts,
+    /// The type parameters that admit views (milestone V-a), when they
+    /// were worked out (a program giving a closure-held view to a type
+    /// parameter that isn't call-only).
+    pub view_verdicts: Option<crate::check::ViewVerdicts>,
     /// The spans of the calls `c[i]` makes, which the program doesn't
     /// write (the loans' messages, plan §29).
     pub index_calls: std::collections::HashSet<(u32, u32)>,
