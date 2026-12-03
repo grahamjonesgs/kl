@@ -886,7 +886,19 @@ Graham may reorder):
   interrupt-driven callback tables stay impossible in Y (a handler can't
   share boxes with `main` or allocate, and calls through a global table
   are refused); a later top-level constant table of `*const dyn` of
-  static values would give them.
+  static values would give them. **Y0c**: the verification's answers
+  (plan §36.20: 0 BLOCKER, 1 MAJOR, 3 MINOR, 8 NIT; YD33 found sound given
+  the MAJOR's fix, no eighth route for YD30). A `*dyn`'s view target is
+  its erased concrete type, so tuples, `Option`s and closures holding one
+  stay views and a `*dyn` result has its sources (YD39); `box e` before
+  literals and `&e` waiting when a trait object is expected (YD40; `run(&c,
+  5)` with `T` inside the dyn type's arguments a listed cost); `box e`
+  coerces to a sibling's trait object in `if`/`match`/arrays (YD41); `as`
+  checks its operand against a trait object target (YD42); lldb through
+  the vtable symbol's DWARF variable and a `[0]S` member (YD43); J's and
+  V-a's walks and every walk over the typed tree audited for the new
+  nodes (YD44); invariant 3 at `box` sites (YD45); vtable names through
+  `unique_symbols` (YD46). Y's build follows E's.
 - Then the smaller items: `DoubleEndedIterator`, user blanket `impl`s, a
   growable `Vec` and `collect`, lazy loading of lib/iter.kl.
 
