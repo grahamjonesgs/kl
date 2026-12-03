@@ -74,14 +74,21 @@ impl FnChecker<'_> {
             return fail(self);
         }
         // `[dyn]str`: only what moves elements by swaps and drops.
-        if elem == Type::Str && matches!(m, "pop" | "remove" | "swap_remove" | "extend_from_slice") {
+        if elem == Type::Str && matches!(m, "pop" | "remove" | "swap_remove" | "extend_from_slice" | "extend") {
             let v = self.g.text_of(bspan).unwrap_or_else(|| "v".into());
             let help = match m {
                 "pop" => format!("read the last one first, then shorten it: `let s = {v}[{v}.len - 1]; {v}.truncate({v}.len - 1);`"),
                 "extend_from_slice" => format!("`push` each: `for x in xs {{ {v}.push(x); }}`"),
+                // (The built core review's NIT 1: `[dyn]str`'s own
+                // `into_iter()` gives `str`s.)
+                "extend" => format!("`push` each: `for x in it {{ {v}.push(x); }}`, or `collect` into a new `[dyn]str`"),
                 _ => format!("read it first, then remove it in a `[dyn]` of another element type, or rebuild `{v}` with `push`"),
             };
-            let what = if m == "extend_from_slice" { "can't copy elements into a `[dyn]str`" } else { "can't give out an element of a `[dyn]str`" };
+            let what = match m {
+                "extend_from_slice" => "can't copy elements into a `[dyn]str`",
+                "extend" => "can't move elements into a `[dyn]str`",
+                _ => "can't give out an element of a `[dyn]str`",
+            };
             self.diags.push(
                 Diag::error(name.span, format!("`{m}` {what}"))
                     .note(None, "klc's library moves elements as a type parameter, which a `str` can't be")

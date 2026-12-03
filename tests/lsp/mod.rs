@@ -1884,14 +1884,17 @@ fn collect(s: &mut Session) -> Result<(), String> {
         let (l, c) = pos(t, pat, 0, pat.len());
         format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{l},"character":{c}}}}}"#, q(&uri))
     };
-    let half = text.replace("    print(v, last, back, s, \"\\n\");\n", "    v.\n    s.\n    let it = (0..3).map(|x| x);\n    it.\n    let en = (0..3).enumerate();\n    en.\n    print(v, last, back, s, \"\\n\");\n");
+    let half = text.replace("    print(v, last, back, s, \"\\n\");\n", "    v.\n    s.\n    let it = (0..3).map(|x| x);\n    it.\n    let en = (0..3).enumerate();\n    en.\n    var ws: [dyn]str = [];\n    ws.\n    print(v, last, back, s, \"\\n\");\n");
     change(s, &uri, 2, &half);
     let c = s.request(5210, "textDocument/completion", &dot(&half, "    v."))?;
     has("completion on a `[dyn]`", &c, &[r#""label":"push""#, r#""label":"pop""#, r#""label":"insert""#, r#""label":"swap_remove""#, r#""label":"extend_from_slice""#, r#""label":"reserve""#, r#""label":"retain""#])?;
     let c = s.request(5211, "textDocument/completion", &dot(&half, "    s."))?;
     lacks("no vector methods on a `String`", &c, &[r#""label":"push""#, r#""label":"pop""#])?;
     let c = s.request(5212, "textDocument/completion", &dot(&half, "    it."))?;
-    has("completion on a `Map`", &c, &[r#""label":"collect""#, r#""label":"partition""#, r#""label":"rev""#, r#""label":"rfold""#])?;
+    has("completion on a `Map`", &c, &[r#""label":"collect""#, r#""label":"partition""#, r#""label":"unzip""#, r#""label":"rev""#, r#""label":"rfold""#])?;
+    let c = s.request(5214, "textDocument/completion", &dot(&half, "    ws."))?;
+    has("completion on a `[dyn]str`", &c, &[r#""label":"push""#, r#""label":"insert""#, r#""label":"truncate""#])?;
+    lacks("no always-refused methods on a `[dyn]str`", &c, &[r#""label":"pop""#, r#""label":"extend""#, r#""label":"extend_from_slice""#])?;
     let c = s.request(5213, "textDocument/completion", &dot(&half, "    en."))?;
     has("completion on an `Enumerate`", &c, &[r#""label":"collect""#])?;
     lacks("no `rev` on an `Enumerate`", &c, &[r#""label":"rev""#])?;

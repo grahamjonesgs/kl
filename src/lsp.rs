@@ -2136,10 +2136,23 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
             }
         }
     }
+    // `unzip` (milestone E), a built-in method of iterators: where the
+    // traits' members show the prelude's `Iterator` with E's methods (the
+    // tools review's m1).
+    let has = |o: &Vec<Json>, l: &str| o.iter().any(|j| j.get("label").str() == Some(l));
+    if has(&out, "next") && has(&out, "partition") && !has(&out, "unzip") {
+        out.push(item("unzip", kind::CI_METHOD, crate::doc_builtins::lsp("unzip").map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc("unzip")));
+    }
     // The growable vector's methods (milestone E, plan §35.9): on a
     // writable `[dyn]T`, after a program's own; `String` has none.
     if !read_only && matches!(t, Type::Dyn(_)) {
+        // (Not those always refused: on a `[dyn]str`, the four that give or
+        // take elements by value and `extend`; the tools review's n2.)
+        let str_elems = matches!(t, Type::Dyn(e) if **e == Type::Str);
         for m in crate::jlib::DYN_METHODS {
+            if str_elems && matches!(m, "pop" | "remove" | "swap_remove" | "extend" | "extend_from_slice") {
+                continue;
+            }
             if !out.iter().any(|j| j.get("label").str() == Some(m)) {
                 out.push(item(m, kind::CI_METHOD, crate::doc_builtins::lsp(m).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(m)));
             }

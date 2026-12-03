@@ -96,7 +96,9 @@ pub fn shown_j(s: &str) -> String {
     for (_, t) in ADAPTERS {
         out = out.replace(&format!("$iter.{t}"), &format!("iter.{t}"));
     }
-    out.replace("$iter.Rev", "iter.Rev")
+    // (A private helper by the method that calls it: the built core
+    // review's NIT 3.)
+    out.replace("$iter.Rev", "iter.Rev").replace("slice.rotate_in", "insert")
 }
 
 /// The lib/slice.kl function a sort or `retain` calls (check/sorts.rs).

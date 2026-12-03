@@ -1,7 +1,8 @@
 // Milestone E (plan §35.4, §35.12): the vector's methods refused: on a
 // read-only `[dyn]` (with the `var` help), on a `[dyn]str` (`pop`,
 // `remove`, `swap_remove`, `extend_from_slice`), on a temporary; `extend`
-// given a `[dyn]` (the fix `.into_iter()`); argument counts and types.
+// given a `[dyn]` (the fix `.into_iter()`), into a `[dyn]str`; argument
+// counts and types.
 // (D's, a view across a call: tests/fail/dyn_methods_views_fail.)
 
 fn mk() -> [dyn]i64 {
@@ -26,26 +27,32 @@ fn main() {
     v.insert(1);
     v.truncate("x");
     v.clear(3);
+    var u: [dyn]str = [];
+    u.extend(s.into_iter());
 }
 
-// error: dyn_methods_fail.kl:15:5: error: `pop` changes the `[dyn]`, and `ro` is read-only ([dyn]i64)
+
+// error: dyn_methods_fail.kl:16:5: error: `pop` changes the `[dyn]`, and `ro` is read-only ([dyn]i64)
 // error: = help: declare `ro` with `var`
-// error: dyn_methods_fail.kl:18:15: error: `pop` can't give out an element of a `[dyn]str`
+// error: dyn_methods_fail.kl:19:15: error: `pop` can't give out an element of a `[dyn]str`
 // error: = note: klc's library moves elements as a type parameter, which a `str` can't be
 // error: = help: read the last one first, then shorten it: `let s = s[s.len - 1]; s.truncate(s.len - 1);`
-// error: dyn_methods_fail.kl:19:15: error: `remove` can't give out an element of a `[dyn]str`
+// error: dyn_methods_fail.kl:20:15: error: `remove` can't give out an element of a `[dyn]str`
 // error: = note: klc's library moves elements as a type parameter, which a `str` can't be
 // error: = help: read it first, then remove it in a `[dyn]` of another element type, or rebuild `s` with `push`
-// error: dyn_methods_fail.kl:20:15: error: `swap_remove` can't give out an element of a `[dyn]str`
+// error: dyn_methods_fail.kl:21:15: error: `swap_remove` can't give out an element of a `[dyn]str`
 // error: = note: klc's library moves elements as a type parameter, which a `str` can't be
 // error: = help: read it first, then remove it in a `[dyn]` of another element type, or rebuild `s` with `push`
-// error: dyn_methods_fail.kl:21:7: error: `extend_from_slice` can't copy elements into a `[dyn]str`
+// error: dyn_methods_fail.kl:22:7: error: `extend_from_slice` can't copy elements into a `[dyn]str`
 // error: = note: klc's library moves elements as a type parameter, which a `str` can't be
 // error: = help: `push` each: `for x in xs { s.push(x); }`
-// error: dyn_methods_fail.kl:22:13: error: `pop` changes the `[dyn]` it is called on, and this [dyn]i64 is a temporary value
+// error: dyn_methods_fail.kl:23:13: error: `pop` changes the `[dyn]` it is called on, and this [dyn]i64 is a temporary value
 // error: = help: put it in a `var` first
-// error: dyn_methods_fail.kl:25:14: error: `extend` takes an iterator, and this is a `[dyn]i64`
+// error: dyn_methods_fail.kl:26:14: error: `extend` takes an iterator, and this is a `[dyn]i64`
 // error: = help: give its elements with `w.into_iter()`, or clones of a slice's with `extend_from_slice`
-// error: dyn_methods_fail.kl:26:5: error: `insert` takes two arguments, the index and the value, but 1 was given
-// error: dyn_methods_fail.kl:27:16: error: mismatched types: expected i64, found str
-// error: dyn_methods_fail.kl:28:5: error: `clear` takes no arguments, but 1 was given
+// error: dyn_methods_fail.kl:27:5: error: `insert` takes two arguments, the index and the value, but 1 was given
+// error: dyn_methods_fail.kl:28:16: error: mismatched types: expected i64, found str
+// error: dyn_methods_fail.kl:29:5: error: `clear` takes no arguments, but 1 was given
+// error: dyn_methods_fail.kl:31:7: error: `extend` can't move elements into a `[dyn]str`
+// error: = note: klc's library moves elements as a type parameter, which a `str` can't be
+// error: = help: `push` each: `for x in it { u.push(x); }`, or `collect` into a new `[dyn]str`
