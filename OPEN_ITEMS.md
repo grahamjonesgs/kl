@@ -1107,6 +1107,24 @@ items) by the same route, merging each after the board tests.
   by Claude, for Graham to review (plan §35.16); what E refuses that rustc
   accepts in §35.15. Found in passing on main: `take` of a `[dyn]str`
   element is refused with a closure's message (§2).
+  **E0b**: the design review's answers (plan §35.18: 0 BLOCKER, 1 MAJOR, 6
+  MINOR, 6 NIT, all answered). The MAJOR: the Option/Result rules' library
+  functions made a view instance in klc's template, so a program's own
+  `from_iter` keeping its iterator refused every program loading E
+  (errors in lib/iter.kl) and V-a's model ran for all of them; now the
+  obligation is recorded at each use of a rule and `collect` is judged at
+  its call (ED25), so only the `collect`s reaching such a `from_iter` are
+  refused, at the program's call; the model's cost (+1.5–1.9 ms of a
+  14.6 ms front end) is paid only by `Option`/`Result` collects of a
+  program's own collection. Also: `reserve` added (ED27); `from_iter` a
+  scan name; the scan reads only the program's files (ED29: on main,
+  lib/os.kl, lib/board.kl and lib/text.kl load J's regions for every
+  program using them); `Chain` from the back keeps J's layout (**ED26,
+  for Graham**: Rust drops `b` at its first `None`; matching it changes 12
+  tests/ir.sums lines of four programs main compiles); literal ranges not
+  typed by `collect`'s target (ED28). V-a's "keeps it" note can blame an
+  unrelated `impl` (main; fixed in E's build, §2). Decisions ED25–ED29,
+  decided by Claude, for Graham to review.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
@@ -1121,6 +1139,18 @@ the build, core and tools reviews with verification, the board, the merge
 
 ## 2. Open: the language
 
+- **V-a's "keeps it" note can name an unrelated `impl`** (found by
+  milestone E's design review, m1; plan §35.17): check/viewparams.rs
+  `why`'s fallback names the first parameter of any `impl` or function
+  that doesn't admit views, not one of the failing conjunction's members
+  (with a program's `Bag.from_iter` at fault, it blamed an `impl<T> ... for
+  [dyn]T`). To be fixed in milestone E's build (E1).
+- **The scan of J's names reads klc's libraries** (found by milestone E's
+  design review, m4; plan §35.17): lib/os.kl's `var all`, lib/board.kl's
+  `reg all` and lib/text.kl's `find` load J's regions for every program
+  using those libraries (a cost, not an IR change: every bare-metal board
+  program pays J's 1.6 s on the board). To be fixed in milestone E's build
+  (E1): the scan reads only the program's files.
 - **`take` of a `str` says "it holds a closure"** (found by milestone E's
   design, plan §35.17; probe ~/.cache/kl-e-tmp/p/p5.kl): `take(&v[i])` on
   a `[dyn]str` element is rightly refused (a `str` has no zero value), but

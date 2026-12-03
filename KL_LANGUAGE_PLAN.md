@@ -26151,7 +26151,10 @@ identity.
   `fn f() -> String { words.into_iter().collect() }`,
   `it.collect.<[dyn]i64>()` (Rust's `collect::<Vec<i64>>()`).
 - **No target, no guess** (ED2): `let v = it.collect();` is refused as
-  rustc refuses it (E0282/E0283, probe c2), with E's message rather than
+  rustc refuses it when nothing later decides (E0282/E0283, probe c2;
+  *E0b*, m5: rustc infers from a later use, `let v = it.collect();
+  takes(v);` with `fn takes(v: Vec<i64>)`, which Kl's local inference
+  can't: a cost, §35.15), with E's message rather than
   U's generic one: "can't tell what `collect` builds here: give the result
   a type (`let v: [dyn]i64 = ...`) or write `.collect.<[dyn]i64>()`", the
   item type filled in, and the fix that adds `: [dyn]T` to a `let`
@@ -26253,13 +26256,47 @@ fn collect_result<A, E, V: FromIterator<A>, I: Iterator<Item = Result<A, E>>>(it
 
 Rust's `GenericShunt` holds a `&mut` to the residual, a view in a struct
 (V-b). Here the view is in a closure: the `MapWhile` holding it is a
-**view instance** (V-a), given to `V.from_iter`, whose `I` must admit
-views in every `impl` of `FromIterator` (§32.4.1: a call on a type
-parameter takes the conjunction over the `impl`s that write the method).
-klc's two `impl`s and the rules' functions admit (a `for` loop, a call of
-`map_while`); a program's own `impl` that keeps its iterator somewhere
-that doesn't admit (in a struct with a `Drop`, say) makes such a collect
-refused, with V-a's message naming that `impl` (§35.15). This is why the
+**view instance** (V-a), given to `V.from_iter`, whose `I` must then admit
+views in `V`'s `impl` of `FromIterator`.
+
+*Revised in E0b* (the review's M1, ED25): **that obligation is judged
+where the rule is used, not in klc's template.** As first written, V-a
+recorded it when checking `collect_option`'s and `collect_result`'s
+bodies, with `V` a type parameter, so it was the conjunction over every
+`impl` of `FromIterator` in the program (§32.4.1): one program `impl` whose
+`from_iter` keeps its iterator (in a struct with a `Drop`, a `box`, an
+array) refused every program loading E, with two errors inside
+lib/iter.kl, even one collecting only into a `[dyn]` and making no view
+instance at all (the review's e12.kl, e13.kl, run with the twin on main;
+rustc accepts the twin); and V-a's model, lazy since VA14, ran for every
+program loading E. Now:
+
+- klc's two templates record **no template-time obligation** for their
+  `V.from_iter(..)` call (the only view instances klc's library makes
+  itself; a unit test lists them, so a third can't appear unnoticed);
+- wherever one of the two rules meets a bound (`satisfies` finding
+  `Option<V>: FromIterator<Option<A>>` by the rule: at a program's
+  `collect` with `B` known, a call of a function bounded `B:
+  FromIterator<..>`, a nested rule), the checker records V-a's obligation
+  "`V`'s `from_iter` takes a view instance" **at that call, in the
+  program's file**: `V` a known head is judged by its own `impl` (VA22's
+  "a call on a known head"); `V` a type parameter of the program's item,
+  by the conjunction over the `impl`s, reported in that item; `V` an
+  `Option` or `Result`, by the rule again, recursively;
+- an obligation met by klc's own `impl`s (`[dyn]T`, `String`) or the rules
+  is decided without V-a's model (their verdicts are fixed and checked by
+  viewparams_tests.rs), so `collect` into `Option<[dyn]T>` or
+  `Result<String, E>` costs nothing more; the model runs (lazily, as
+  before E) only for a program's own collection type inside an `Option`
+  or `Result` target, or for view instances the program makes itself.
+
+The error, when a program's `from_iter` doesn't admit: "`Option<Bag>`
+can't be collected here: `Bag`'s `from_iter` keeps its iterator (in
+`Keep`, which has a `Drop`), and collecting into an `Option` gives it an
+adapter holding a view", at the `collect`, with the note at the
+program's `from_iter` (tests/fail/collect_fail). Sound: the rules'
+function instances exist only where a rule was used, and each use carried
+the obligation for its `V` (invariant 4). This is why the
 design is sound without a raw pointer: a raw-pointer shunt would let a
 `from_iter` that stores its iterator (with Y's `box dyn Iterator`) keep a
 pointer into a dead frame; a view instance can't be stored (V-a), and Y
@@ -26331,8 +26368,9 @@ Kl's `Iterator` has no `size_hint`, so `collect` can't reserve: the
 reallocations and up to twice the final size while it grows (a cost on
 the board's memory, noted in the guide). `size_hint`, `ExactSizeIterator`
 (and with it `len()` of iterators, `rposition`, the `rev()` of
-`enumerate`/`zip`/`take`/`skip`/`step_by`) and `reserve`/`with_capacity`
-belong together, later (ED4, §35.15): adding `size_hint` is a provided
+`enumerate`/`zip`/`take`/`skip`/`step_by`, and a capacity for `collect`'s
+target) belong together, later (ED4, §35.15; *E0b*: `reserve`, which needs
+none of them, is in E, §35.4): adding `size_hint` is a provided
 method on every iterator and a `size_hint` per adapter, a milestone's
 worth of its own, and nothing in E needs it to be correct.
 
@@ -26340,7 +26378,7 @@ worth of its own, and nothing in E needs it to be correct.
 
 | Method | Signature (as Kl writes it) | Does | Rust | Built as |
 |---|---|---|---|---|
-| `push` | `v.push(x: T)` | adds `x` at the end | `Vec::push` | `append(&v, x)`'s HIR (ED11) |
+| `push` | `v.push(x: T)` | adds `x` at the end; exactly one value (*E0b*, n5: `v.push(a, b)` is refused, "`push` adds one value: `append(&v, a, b)` adds several") | `Vec::push` | `append(&v, x)`'s HIR (ED11) |
 | `pop` | `v.pop() -> Option<T>` | takes the last out, `None` if empty | same | `$slice.pop(&v)` |
 | `insert` | `v.insert(i: i64, x: T)` | puts `x` at `i`, shifting the rest up; panics unless `0 <= i <= len` | same | check, `append`, `$slice.rotate_in(v[..], i)` (swaps) |
 | `remove` | `v.remove(i: i64) -> T` | takes `v[i]` out, shifting the rest down; panics unless `0 <= i < len` | same | `$slice.remove(&v, i)` |
@@ -26349,6 +26387,12 @@ worth of its own, and nothing in E needs it to be correct.
 | `clear` | `v.clear()` | drops all, in order | same | `$slice.truncate(&v, 0)` |
 | `extend` | `v.extend(it: I)`, `I: Iterator<Item = T>` | appends each of `it`'s values | `Extend::extend` (`IntoIterator`) | `$slice.extend(&v, it)` |
 | `extend_from_slice` | `v.extend_from_slice(xs: []const T)`, `T: Clone` | appends a `clone` of each | same | `$slice.extend_from_slice(&v, xs)` |
+| `reserve` (*E0b*, m6) | `v.reserve(n: i64)` | makes room for at least `n` more without growing again; nothing if `n <= 0` | same (`usize`) | `kl_dyn_reserve(&v, n, size)` (`_aligned` for an over-aligned `T`), append's own growth call (ED27) |
+
+**Evaluation order** (*E0b*, n1): the receiver, then the arguments in
+order (index, then value), then the check, with the length read after
+the arguments, as Rust: `v.insert(5, noisy())` runs `noisy()` before it
+panics (tests/run/dyn_panics checks it with a printing argument).
 
 **Panics**, Rust's messages, before anything changes (probes v3, v4):
 `insertion index (is 5) should be <= len (is 2)`, `removal index (is 2)
@@ -26444,8 +26488,19 @@ library moves elements as a type parameter, which a `str` can't be)" and
 the help `let s = v[v.len - 1]; v.truncate(v.len - 1);` (v8; rustc
 accepts it, §35.15). (`extend` can't meet a `str`: no iterator gives one.)
 
-**Not in E** (ED10): `with_capacity`/`reserve` (with `size_hint`,
-§35.3.6), `drain` (Rust's borrows the vector: V-b; an eager version is
+**`reserve`** (*E0b*, m6, ED27) needs no `size_hint`: it is `append`'s own
+growth call, `kl_dyn_reserve`, made with `n` (the runtime rounds the
+capacity up to 4·2^k, as `append`'s growth does; Rust's `reserve` may also
+give more than asked; `.cap` is Kl's, never compared with Rust's in the
+corpus). Like `push` it needs no library and is no scan name; it is
+refused in handlers with `append`'s message, and D treats it as `append`
+(a view of `v` in use across it is refused; `--checked` retires the old
+block as for `append`).
+
+**Not in E** (ED10): `with_capacity` (an associated function of `[dyn]T`,
+which Kl has no syntax for; `var v: [dyn]T = []; v.reserve(n);` is its
+spelling), `reserve_exact` and `shrink_to_fit` (runtime calls of their
+own), `drain` (Rust's borrows the vector: V-b; an eager version is
 possible later), `split_off`, `dedup`, `append(&mut other)` (Kl's
 `append` is the built-in function; Rust's `v.append(&mut w)` is
 `v.extend(take(&w).into_iter())`), `first`/`last`/`contains`/`is_empty`
@@ -26454,7 +26509,7 @@ possible later), `split_off`, `dedup`, `append(&mut other)` (Kl's
 method" message points at `append(&s, ...)`).
 
 **Handlers**: each method is checked at its instance, as the sorts are
-(chapter 19): `push`, `insert`, `extend`, `extend_from_slice` append, so
+(chapter 19): `push`, `insert`, `extend`, `extend_from_slice`, `reserve` append (or grow), so
 they are refused in a handler with `append`'s message naming the method;
 `pop`, `remove`, `swap_remove` allocate nothing; `truncate` and `clear`
 drop, so they are refused where the element type owns memory (main's
@@ -26595,12 +26650,35 @@ built-in at a `for`'s top, the trait's elsewhere).
 `iter.Chain { a, b, first }` (J's layout) has no "`b` is done" flag.
 `next_back` is `match self.b.next_back() { Some(x) => Some(x), None => if
 self.first { self.a.next_back() } else { None } }`: `b` from the back
-first, then `a` while `next` hasn't finished it. For iterators that give
-`None` once and then nothing (every iterator of klc's library, every
-range), this is Rust's; for one that gives values again after a `None`,
-Rust's `Chain` stops asking `b` after its first `None` from the back and
-Kl's asks again (as J's `next` already does: J's limit, now listed in
-chapter 12 with `fuse`, ED16).
+first, then `a` while `next` hasn't finished it. The values given are
+Rust's for every iterator that gives `None` once and then nothing (every
+iterator of klc's library, every range). *Corrected in E0b* (the review's
+m2, twin ch.rs): Rust's `Chain` also **drops `b` at its first `None`
+from the back and never calls it again**; Kl's calls `b.next_back()` (and
+after `a` ends, `b.next()`) again and drops `b` with the chain. So the
+difference shows with fused iterators too, wherever `b`'s `next_back`/
+`next` has a side effect or `b` has a `Drop`: Rust's twin prints `b.next_back
+/ Some(100) / b.next_back / drop b / Some(1) / Some(0) / None / next None /
+end`, Kl's `b.next_back` four times, `b.next` once more, and `drop b`
+after `end`. (Rust's `next` drops `a` at its `None` the same way, and J's
+`next` already differs there.)
+
+Matching Rust needs a fourth state ("`b` done") that J's layout `{ a, b,
+first: bool }` can't hold, and no trick keeps the layout (a generic `B`
+has no value to leave behind that is known to give `None`). Changing the
+layout (Rust's `{ a: Option<A>, b: Option<B> }`, or a second flag)
+changes the IR of every program main compiles that makes a `Chain`:
+tests/run/gtraits_iter.kl, gtraits_compose_iter.kl,
+viewadapters_nested.kl, viewadapters_library.kl (12 tests/ir.sums lines,
+three targets each) and chapter 12's examples, so the governing rule
+can't hold with it. **Decided** (ED16, revised; ED26 for Graham): the
+layout stays and the difference is stated (chapter 12, chapter 21's Known
+limitations, §35.15) in the review's words: "from the back, `b` is asked
+again after its `None` and dropped with the chain, not at its `None`";
+the corpus keeps side-effecting and `Drop` iterators out of `chain`'s
+arguments, and lists any program that has one as this kind. If Graham
+prefers Rust's `Chain` to those programs' IR, the change is one struct
+and both its `impl`s, made deliberately with the 12 lines listed.
 
 `iter.Peekable { iter, peeked: Option<Option<T>> }`, Rust's `next_back`:
 
@@ -26662,6 +26740,21 @@ trait method named like a built-in method on a built-in head
 doesn't list `into_iter`, the sorts or `retain`: `Head::Dyn` keeps an
 empty list, so n1's `impl<T> Stack<T> for [dyn]T` stays accepted.
 
+*E0b* (n6): ranges' built-in method list (`builtin_methods`'s
+`Head::Range`: `contains`, `is_empty`, `len`, `rev`, `step_by`, `start`,
+`end`) gains nothing: `next_back`, `nth_back`, `rfind`, `rfold`,
+`collect`, ... stay `DoubleEndedIterator`'s or `Iterator`'s, found last,
+so a program's own trait giving ranges `next_back`, `collect`, `nth_back`
+or `rfold` (the review's g2.kl, accepted by main, `8 9 10 11`) stays
+accepted and keeps its meaning (tests/run/e_names, IR recorded from main).
+*E0b* (n2): check/traits.rs's visibility filter (:39) and
+`hidden_prelude_note` (:53), which special-case `lang.iterator` and the
+conversions, gain `lang.from_iterator` and `lang.double_ended`: in a
+module whose own `trait FromIterator` hides the prelude's, `(0..3).collect.<Bag>()`
+gets "`Bag` isn't `FromIterator<i64>`" with main's note "`FromIterator`
+here is the prelude's: a name of this module's own hides it, so it can't
+be named in this module" (collect_fail).
+
 **Names E adds where a program can meet them**: the prelude's
 `FromIterator` and `DoubleEndedIterator` (hidden by a program's own items,
 imports, modules or devices of those names, §28.3.9's `hides_prelude`;
@@ -26694,19 +26787,26 @@ of the arguments sharing a type parameter with it; `B` is the method's
 own), and `B` can't hold a closure-held type, since an iterator's items
 are never views (VA7) and `B` is built from items; so `xs` is free again
 after the call. The same for `partition`'s and `unzip`'s `[dyn]`s and
-`extend`'s target. A program's own `impl FromIterator` whose `from_iter`
-doesn't admit (it puts the iterator in a `box` or an array, or gives it to
-a function of its own that doesn't admit) makes `FromIterator.from_iter`'s
-`I` not admit (VA10's conjunction over the `impl`s, for a call through a
-type parameter), and so, through `collect`'s `B.from_iter(self)`,
-`Iterator`'s `Self` (VA33: a trait's `Self` is judged over all its methods
-together): every view instance of that program is then refused, not only
-its `collect`s, with V-a's message naming that `from_iter`. A
-`from_iter` can't store its iterator in `Self` (its `I` is the method's
-own), so such an `impl` is unusual; main has the same dependency through
-`sum` and a program's own `impl iter.Sum`. Making `collect` a built-in
-method calling a private function (as `unzip` is) would confine the
-refusal to `collect`; E keeps Rust's provided method (ED24, §35.15).
+`extend`'s target.
+
+*Revised in E0b* (M1, ED24 revised, ED25): **`collect` is judged at each
+call.** As first written, `collect`'s body `B.from_iter(self)` counted in
+`Iterator`'s `Self` verdict (VA33: a trait's `Self` is judged over all its
+methods together) through the conjunction over every `from_iter`, so a
+program's own `from_iter` that doesn't admit would have refused every
+view instance of that program, `sum`s and `for`s included, with notes in
+klc's prelude. Now `collect`'s body is left out of `Iterator`'s `Self`
+verdict (a unit test pins its body to that one line), and each call
+`x.collect()` is judged as that line written at the call: the receiver
+given to `B`'s `from_iter`, `B` a known head by its `impl`, a type
+parameter of the caller by the conjunction in the caller's item (so a
+generic `fn g<I: Iterator<Item = i64>, C: FromIterator<i64>>(it: I) -> C
+{ it.collect() }` gets the dependency of `I` on `C`'s `impl`s in `g`, as
+V-a would give it with the body inlined), an `Option`/`Result` by the rule
+(above). A program's own non-admitting `from_iter` then refuses only the
+`collect`s of view instances into that type, each at its call, naming the
+`from_iter`; a `from_iter` can't keep its iterator in `Self` (its `I` is
+the method's own), so such an `impl` is unusual.
 
 **Library verdicts** (§32.4, viewparams_tests.rs's list): the new
 `impl DoubleEndedIterator` blocks for `Map`, `Filter`, `FilterMap`,
@@ -26808,7 +26908,26 @@ generalizes from one region set to two (ED15):
   **or** E's (E's code uses `map_while`, `FnMut` adapters and J's
   adapter structs). lib/slice.kl, today loaded whole for J, gets its own
   `//# collect` region for E's helpers.
-- **`push` is no scan name**: it is `append`'s HIR and needs no library.
+- **`push` is no scan name**: it is `append`'s HIR and needs no library;
+  nor is `reserve` (*E0b*), `kl_dyn_reserve`.
+- *E0b* (m3): **`from_iter` is a scan name too** (`String.from_iter(it)`
+  calls the trait's function without naming `collect`; it was accepted or
+  refused by unrelated names). The unit test now asserts that every name
+  a program can call or name in E's regions (the traits, their methods,
+  `Iterator`'s new methods, `iter.Rev`, the `[dyn]` methods that need a
+  helper) is a scan name, and every scan name is defined there.
+- *E0b* (m4): **only the program's own files are scanned**
+  (`ModInfo.builtin == false`), never klc's libraries. lib/os.kl's `pub fn
+  remove` would have loaded E for every `use os;` program; on main
+  already, lib/os.kl's `var all`, lib/board.kl's `reg all` (SEG_ALL) and
+  lib/text.kl's `find` load J's regions for every program using those
+  libraries (every bare-metal board program pays J's 1.6 s on the board),
+  §35.17. klc's libraries can't call J's or E's code outside the regions:
+  a unit test builds a program using every public library with all
+  regions blanked (`KLC_NO_J_LIBS`), and `regions_change_no_ir` covers
+  every tests/run and tests/hw program (their IR is the same with the
+  regions loaded and not), so not loading them for such programs changes
+  only the time klc takes.
 - **`rev` in a `for` loop's header over a range written in place** is
   not counted: the token pattern `in ( ... .. ... )` followed only by
   `.rev()`/`.step_by(..)` calls up to the body's `{` (parentheses matched,
@@ -26831,6 +26950,21 @@ E's regions are about half J's size; the build measures a program naming
 naming neither, on the PC and in board-native's kit, and records the
 figures in the status. Programs naming no E name pay nothing (their IR and
 front-end work are main's).
+
+*E0b* (M1): **V-a's model.** Its fixpoint over the program's and the
+library's parameters runs only when some obligation needs it (VA14).
+Measured on main with the review's twins (e10e.kl, where the rules' body
+makes a view instance, against e10d.kl, the same with the closure
+`move`): +1.5–1.9 ms on a 14.6 ms front end (`klc build --emit-ll`, best
+of 80 runs each, twice), the review's 1.1–1.3 ms of `klc build` (about
+6% of a small program's build). With E0b's answer (§35.3.4) a program pays
+it only when it collects into an `Option`/`Result` of a collection of
+its own (or a type parameter), or makes view instances itself, as on main;
+`collect` into `Option<[dyn]T>` or `Result<String, E>` and every program
+naming no E name pay nothing. The language server, which loads every
+region (`with_all`), pays it as it pays V-a's tools verdicts today
+(VA37). The build measures both (a rule collect into `Option<[dyn]i64>`,
+and into `Option<Bag>`) and records them.
 
 ### 35.9 Tooling (Q4)
 
@@ -26888,7 +27022,7 @@ extension's version goes to 0.12.0 with a changelog line
 | src/check/iter_for.rs, check/traits.rs | `collect`'s "can't tell" message and fix; `unzip`'s dispatch; found-last for E's names |
 | src/check.rs (`builtin_op`) | ranges' `next_back` HIR |
 | src/lower/traits.rs | the rules' `from_iter` as calls of `collect_option`/`collect_result` |
-| src/check/viewparams.rs | the rules' functions judged as functions (Sum's precedent) |
+| src/check/viewparams.rs | the rules' functions judged as functions (Sum's precedent); *E0b*: no template obligation in them, the rules' obligation at their use, `collect` judged at its call (ED25); `why`'s fallback limited to the failing conjunction (§35.17) |
 | src/ide.rs, lsp.rs, lsp_traits.rs, lsp_sig.rs, doc_builtins.rs | §35.9 |
 | src/generics_tests.rs | `rev` as the second listed exception |
 | editors/vim, editors/vscode (grammars, package.json 0.12.0, README changelog) | §35.9 |
@@ -26955,6 +27089,17 @@ accepted. Every main verdict below was run; every rustc one too.
 | n1 | a program's `Stack` trait with `push`/`pop` on `[dyn]T`, `Coll` with `collect`/`rev` on its iterator, `struct DoubleEndedIterator`, `struct Rev`, `fn collect` | ACC `[1]None 42 7 3` / `12` | ACC, main's output and IR | — |
 | n2 | a program's own `trait FromIterator<A>` and a `collect` method | ACC `3 5` | ACC, main's output and IR | — |
 
+*Added in E0b* (the review's probes, ~/.cache/kl-e-review/design/, run
+with main's klc and rustc; v13 in ~/.cache/kl-e-tmp/probes):
+
+| # | Form | main | E | rustc |
+|---|---|---|---|---|
+| e12 | a program's `from_iter` keeping its iterator in a `Drop` struct; `let v: [dyn]i64 = (0..3).collect();`, no view anywhere (the twin) | REF (twin: two errors in `collect_option`'s and `collect_result`'s bodies) | E0: REF the same; E0b: ACC `[0, 1, 2]` | `[0, 1, 2]` |
+| e8 | `let v: [dyn]u8 = (0..5).collect();` | REF | REF: `[dyn]u8` isn't `FromIterator<i64>`; help `(0 as u8)..5` | `[0, 1, 2, 3, 4]` (cost) |
+| g2 | a program's trait giving `Range<T>` `next_back`, `collect`, `nth_back`, `rfold` | ACC `8 9 10 11` | ACC, main's output and IR | — |
+| v13 | `v.reserve(10)`, then ten `push`es; `cap` unchanged | REF (no `reserve`) | ACC `true 10` | `true 10` |
+| ch | `(0..2).chain(b)` from the back, `b` printing in `next_back` and `drop` | REF | ACC, `b` asked again and dropped at the end (§35.5.4) | `b` dropped at its first `None` (a listed difference) |
+
 "(cost)": Rust accepts and E refuses, each listed in §35.15 with its
 reason. p2 is the one form E accepts that rustc refuses (Kl's `partition`
 has one result type).
@@ -26996,21 +27141,32 @@ and each also built and run `--checked` in E5's checks):
   instance; `extend_from_slice` from an array, a `[dyn]`, a slice.
 - `dyn_str`: v9; `truncate`/`clear`/`insert` on `[dyn]str`.
 - `dyn_panics` (exit 101, stderr): v3, v4, `swap_remove` out of range, a
-  negative index; the location is the call's.
+  negative index; the location is the call's; *E0b* (n1): an argument
+  that prints, run before the panic.
+- `dyn_reserve` (*E0b*, m6): `reserve` then pushes up to it with `.cap`
+  unchanged; `reserve(0)`, `reserve(-1)`; through a `*[dyn]T`; a view of
+  `v` across `reserve` refused in dyn_methods_fail.
 - `e_names`: n1, n2, and every name E adds defined by a program for
   itself: `fn push`, `fn collect`, `struct Vec`, `struct Rev`, `trait
   FromIterator`, `struct DoubleEndedIterator`, a module `vec`, inherent
   `pop`/`insert`/`remove`/`clear`/`extend`/`truncate`/`rev`/`collect` on a
-  struct, a trait giving them to `[dyn]T`, `Range<i64>` (where W allows)
-  and an iterator, a local called `rev`: main's output, and the same IR
+  struct, a trait giving them to `[dyn]T`, `Range<i64>` (where W allows;
+  *E0b*, n6: the review's g2.kl, `next_back`, `collect`, `nth_back`,
+  `rfold` on ranges) and an iterator, a local called `rev`: main's output, and the same IR
   as main's (tests/ir.sums lines recorded from main's klc first, then
   checked unchanged by E: the governing rule as a test).
 
 **tests/fail** (each error's text, the fixes where mechanical):
-`collect_fail` (c2 with its fix, c10, c11, c13 with its help, c16; a
-program's `impl<T> FromIterator<Mine> for [dyn]T` overlapping klc's;
-`collect` of a view instance into a program's collection whose
-`from_iter` doesn't admit, naming that `impl`), `rev_fail` (r6–r8, r10,
+`collect_fail` (c2 with its fix, c10, c11 and the review's e8 `[dyn]u8`
+with the literal help, c13 with its help, c16; a program's `impl<T>
+FromIterator<Mine> for [dyn]T` overlapping klc's; *E0b*: `collect` of a
+view instance into a program's `Bag` whose `from_iter` keeps its
+iterator, and `Option<Bag>` from `Option`s, each refused at the program's
+`collect` naming `Bag`'s `from_iter` (not klc's `[dyn]T` `impl`: m1), while
+the same program's `collect` into a `[dyn]i64` and its view instances
+given to `sum` are accepted (tests/run/collect_basic has the review's
+e12.kl, which must compile and print `[0, 1, 2]`); a module hiding
+`FromIterator` with the prelude note, n2; `v.push(a, b)`, n5), `rev_fail` (r6–r8, r10,
 r14; `rev` on `Zip`/`Take`/`Skip`/`StepBy`/`FlatMap`/`Scan` with their
 notes; `.rev()` on a range in a module hiding `DoubleEndedIterator`, with
 main's message), `dyn_methods_fail` (v7, v8, v10–v12; `extend` given a
@@ -27032,7 +27188,12 @@ signature help in `v.insert(`; go to definition of `rev`, `collect`,
 `v.pop` (lib/slice.kl). **tests/debug**: §35.9's lldb session. **tests/doc**:
 `klc doc --lib` pages and `klc test --doc --lib` of the new doc comments.
 **Unit tests**: jlib.rs's region tests per set (every E scan name defined
-in E's regions and back; outside them, none); the `rev` exception's token
+in E's regions and back, `from_iter` included; outside them, none; *E0b*:
+no klc library needs a region, by building a program using each with the
+regions blanked; the scan reads program files only); the list of view
+instances klc's templates make (the two rules' functions; their
+obligations recorded at the rule's use); `collect`'s body pinned to
+`B.from_iter(self)`; the `rev` exception's token
 pattern (`for i in (0..n).rev() {`, `(a+(b)..=c).rev().step_by(2)`, not
 `let r = (0..5).rev();`, not `for x in it.rev()`); `regions_change_no_ir`
 over every tests/run program with all regions loaded against the scan's
@@ -27065,12 +27226,19 @@ kept beside their scratch, each program with a Rust twin): about
    defines and where (a free function, an inherent method, a trait
    method on `[dyn]T`, on a range, on an iterator, a struct, a module).
 
+*E0b* (n4, m2): a `Drop` element generated with non-zero fields (Kl never
+runs `drop` on an all-zero value, main's `all_zero_drop`, the review's
+e4.kl); no side-effecting or `Drop` iterator as `chain`'s argument
+(§35.5.4); no use of a range variable after `for i in r.rev()` (main's
+loop doesn't consume `r`; rustc's E0382, e3.kl).
+
 For each: E's klc runs it (and `--checked --leak-check`); the twin runs
 under rustc; outputs compared. Expected: every program both accept prints
 the same; every one E refuses is refused by rustc or is in §35.15's listed
 kinds (ExactSize, `box []` target, `()` target, `[dyn]str` element out, a
-temporary receiver, no `_`); 0 accepted by E and refused by rustc but
-p2's kind (a `partition`/`unzip` without a target type); shape 3's
+temporary receiver, no `_`, an integer-literal range not typed by the
+target, no inference from a later use); 0 accepted by E and refused by
+rustc but p2's kind (a `partition`/`unzip` without a target type); shape 3's
 programs compile on main with the same output and IR.
 
 ### 35.13 The steps, the governing-rule check, the board (Q5)
@@ -27084,7 +27252,10 @@ tests/fail output against main's.
 - **E1, the traits and `collect`**: the `//# collect` regions and jlib.rs's
   second set (scan names, the `rev` exception, `KLC_NO_J_LIBS`);
   `FromIterator` with its `impl`s, `collect`, `partition`, `unzip`;
-  the two rules; found-last for E's names; messages. Tests:
+  the two rules; found-last for E's names; messages; *E0b*: the rules'
+  obligations at their use and `collect` judged at its call (ED25), the
+  scan of program files only (ED29), `from_iter` a scan name, V-a's
+  `why` fallback (§35.17). Tests:
   collect_basic, collect_option_result, collect_views, partition_unzip,
   e_names, collect_fail, unzip_fail; unit tests.
 - **E2, `rev()`**: `DoubleEndedIterator`, `Rev`, the eight `impl`s, the
@@ -27138,7 +27309,11 @@ from a clean committed tree, for the supervisor to run.
    capture a local by a writable view in an adapter that is a view
    instance; it can't outlive the call (V-a: never stored; Y must keep a
    view instance out of `box dyn`); the local is read only after `from_iter`
-   returns, whose result holds no loan (5).
+   returns, whose result holds no loan (5). *E0b*: the obligation on `V`'s
+   `from_iter` is recorded at every use of a rule (in `satisfies`), never
+   in klc's template; every instance of `collect_option`/`collect_result`
+   comes from such a use; and every call of `collect` is judged as its
+   body at the call (ED25).
 5. **Results own nothing viewed.** `collect`, `partition`, `unzip` and
    `extend`'s target never hold a closure-held type (items are never views,
    VA7), and `collect`'s `B` shares no parameter with `self` (VA5), so no
@@ -27167,7 +27342,8 @@ from a clean committed tree, for the supervisor to run.
     `Iterator` for `Rev`, which is checked per instance).
 13. **Loading**: the regions change no IR of a program that doesn't call
     their code; the `rev` exception skips only main's loop form on a range
-    written in place.
+    written in place; *E0b*: only the program's own files are scanned, and
+    klc's libraries build with every region blanked.
 14. **Rules are closed**: no program's `impl` can overlap the two
     `FromIterator` rules, and the rules recurse only through `V:
     FromIterator<A>`.
@@ -27189,11 +27365,25 @@ line in chapter 21's Known limitations):
 - `collect()?` without the target written (c13: rustc also refuses).
 - `drain`, `split_off`, `dedup`, `first`/`last`/`is_empty`/`contains` on
   sequences, `String`'s `push_str`/`pop`/`clear`; an `Extend` trait.
-- `FlatMap`'s and `Chain`'s full Rust behaviour from the back on
-  iterators that give values after a `None` (J's layouts, §35.5.4).
+- `Chain` from the back: `b` is asked again after its `None` and dropped
+  with the chain, not at its `None` (J's layout, §35.5.4, ED16, ED26);
+  `FlatMap` has no `next_back`.
+- *E0b* (m5): **an integer-literal range doesn't take the target's item
+  type**: `let v: [dyn]u8 = (0..5).collect();` is refused ("`[dyn]u8`
+  isn't `FromIterator<i64>`", the review's e8.kl; rustc infers `u8`), as
+  main refuses `let s: u8 = (0..5).sum();` (W's rule: a receiver is typed
+  first, a literal as `i64`). The message gets the help "the range's
+  values are `i64`: write `(0 as u8)..5`, or `.map(|x| x as u8)`" (checked
+  on main: `(0 as u8)..5` is a `Range<u8>`). Typing a literal receiver
+  from `collect`'s target would reach only a bare range (through `map`
+  the closure decides), so it is left for later with `sum`'s case (ED28).
+- *E0b* (m5): **no inference from a later use**: `let v = it.collect();
+  takes(v);` (rustc accepts; Kl's inference is local to a call, U).
 - A program's `impl FromIterator` whose `from_iter` doesn't admit views
-  makes every view instance of that program refused (V-a's conjunction
-  and VA33, through `collect`: §35.7.1).
+  (it keeps its iterator in a struct with a `Drop`, a `box`, an array)
+  can't be collected into from a view instance, nor inside an `Option`
+  or `Result` target: refused at those `collect`s, naming the `from_iter`
+  (§35.3.4, §35.7.1; E0b's M1). Rust has no such limit.
 - `rev`'s qualified form is `DoubleEndedIterator.rev(it)` (IB33).
 
 Accepted by E, refused by rustc: `partition`/`unzip` without a target
@@ -27223,7 +27413,12 @@ type (p2), since Kl's have one.
   `Extend` trait and no `Default`, and these are what programs collect
   into. `unzip` is a built-in method calling a library function because a
   provided method's `where Self: Iterator<Item = (A, B)>` would bind all
-  of `Iterator` (IB33).
+  of `Iterator` (IB33). *E0b* (n3): accepting p2 (no target type) means a
+  later Rust-like `partition<B: Default + Extend<..>>` would make those
+  programs ambiguous, so it would have to keep `[dyn]` as its default or
+  break them; and `unzip`, being built in, has no qualified form
+  (`Iterator.unzip(it)`), unlike Rust's. The later milestone must weigh
+  both.
 - **ED6. `DoubleEndedIterator` in the prelude, with `next_back`, and `rev`,
   `rfind`, `rfold`, `nth_back` provided on it.** Rust's trait; `rev` on it
   rather than on `Iterator` because of IB33. No `rposition` (needs
@@ -27237,11 +27432,14 @@ type (p2), since Kl's have one.
 - **ED9. E's methods are found last; W's built-in-name refusal doesn't
   list them.** J's rule (§30.6.1): main's programs keep their own methods.
 - **ED10. The vector's methods: `push`, `pop`, `insert`, `remove`,
-  `swap_remove`, `truncate`, `clear`, `extend`, `extend_from_slice`.**
+  `swap_remove`, `truncate`, `clear`, `extend`, `extend_from_slice`**
+  (and `reserve`, *E0b*, ED27).
   What `[dyn]T` lacked to be used as Rust's `Vec` is; `drain` needs V-b
   (or an eager form), the rest are sequence methods for another day.
 - **ED11. `push` is `append`'s HIR.** One element's `append`, the same IR;
-  needs no library, so it isn't a scan name.
+  needs no library, so it isn't a scan name. *E0b* (n5): exactly one
+  value, as Rust's; `v.push(a, b)` is refused with `append`'s spelling as
+  the help.
 - **ED12. Receivers as `retain`'s: a writable place; a temporary
   refused.** J-b's rule for the one `[dyn]` method it has; Rust accepts
   temporaries (a cost, listed), harmless to add later.
@@ -27257,8 +27455,11 @@ type (p2), since Kl's have one.
   it.** J-only programs pay what they pay today; the common reversed loop
   pays nothing.
 - **ED16. `Chain`'s `next_back` doesn't fuse `b`.** J's `Chain` has no
-  such flag and changing its layout changes main's programs' IR; the
-  difference shows only on iterators giving values after `None`.
+  such flag and changing its layout changes main's programs' IR.
+  *Revised in E0b* (m2): the difference shows on any `b` whose
+  `next_back`/`next` has side effects or that has a `Drop` (Rust drops `b`
+  at its first `None` from the back and never calls it again), not only
+  on iterators giving values after `None`.
 - **ED17. `IntoIter`'s and `BoxIter`'s `next_back` shorten what they hold
   (`pop`; the box's length word)** rather than gain a back index, to keep
   their layouts (main's programs' IR).
@@ -27277,12 +27478,11 @@ type (p2), since Kl's have one.
   is.
 - **ED23. No new names in a program's namespace but the two prelude traits
   (hideable) and `iter.Rev`.**
-- **ED24. `collect` is a provided method of `Iterator`**, as Rust's, though
-  a program's own non-admitting `from_iter` then makes `Iterator`'s `Self`
-  not admit (§35.7.1); a built-in `collect` would confine that to
-  `collect` at the price of Rust's qualified form `Iterator.collect(it)`
-  and of a second dispatch path. The case is rare (a `from_iter` can't keep
-  its iterator in `Self`) and has main's precedent in `sum`.
+- **ED24. `collect` is a provided method of `Iterator`**, as Rust's
+  (*revised in E0b*: its body is left out of `Iterator`'s `Self` verdict
+  and each call is judged as the body at the call, ED25, so a program's
+  own non-admitting `from_iter` refuses only the `collect`s that reach it,
+  at those calls).
 
 ### 35.17 Found in passing (main)
 
@@ -27291,13 +27491,122 @@ type (p2), since Kl's have one.
   a view, which has no zero value", probe ~/.cache/kl-e-tmp/p/p5.kl): the
   refusal is right (a `str` has no zero value to leave), the words are
   not. For OPEN_ITEMS §2; E doesn't touch it.
+- *E0b* (the review's m1): V-a's "keeps it" note (check/viewparams.rs
+  `why`'s fallback, "a conjunction's member: the first that doesn't
+  admit", :838–856) walks every `impl` and function of the program and
+  names the first parameter that doesn't admit, whether or not it is in
+  the failing conjunction: with the twin (e12.kl) it blames `impl<T>
+  Build<T> for [dyn]T` for the program's own `Bag` `impl`. Fixed in E's
+  build (E1, a small change with a tests/fail program): the fallback looks
+  only at the members `decl_any`, `tparam_any` and `self_any` test (the
+  `impl`s that write that method); OPEN_ITEMS §2.
+- *E0b* (the review's m4): main's scan of J's names reads klc's public
+  libraries too, so lib/os.kl's `var all`, lib/board.kl's `reg all` and
+  lib/text.kl's `find` load J's regions for every program using them
+  (every bare-metal board program pays J's 1.6 s on the board's builds).
+  Fixed in E (E1): the scan reads only the program's files (§35.8); no IR
+  changes (the regions change no IR of a program that doesn't call them,
+  checked over tests/run and tests/hw).
 - IB33 (a `where` on `Self` in one provided method binds the whole trait,
   probes p8.kl, p9.kl: `S isn't Back, which Fwd.twice needs`) shapes two
   of E's decisions (ED5, ED6); fixing it later would let `rev` and `unzip`
   move to `Iterator` as Rust has them, without changing a call.
 
-### 35.18 Status
+### 35.18 The design review's answers (E0b)
 
-**E0** (branch `collect`, from main 3b027e5): this design, for the
-independent design review; nothing built. Decisions ED1–ED24, decided by
-Claude, for Graham to review.
+The independent review (~/.cache/kl-e-review/design-review.md, probes in
+~/.cache/kl-e-review/design/: 0 BLOCKER, 1 MAJOR, 6 MINOR, 6 NIT). Each
+finding and its answer; the body above is revised where marked *E0b*.
+
+- **M1** (the rules' functions put a view instance in a klc template: a
+  program's own `from_iter` that keeps its iterator refused every program
+  loading E, with errors in lib/iter.kl, and V-a's model ran for every
+  such program): **fixed in the design** (§35.3.4, §35.7.1, ED24 revised,
+  ED25). klc's two templates record no template-time obligation; each use
+  of a rule records V-a's obligation on `V`'s `from_iter` at the
+  program's call (a known head by its `impl`, a parameter by the
+  conjunction in the program's item, an `Option`/`Result` by the rule
+  again); and `collect` is judged at each call as its one-line body, not
+  in `Iterator`'s `Self` verdict. So such a `from_iter` refuses only the
+  `collect`s that reach it, each at its call, naming it; e12.kl compiles;
+  an obligation met by klc's own `impl`s needs no model. Cost measured
+  (§35.8): +1.5–1.9 ms of a 14.6 ms front end for a program whose
+  obligation needs the model; paid only by `Option`/`Result` collects of
+  a program's own collection (or view instances it makes itself, as on
+  main). collect_fail and collect_basic test both sides.
+- **m1** (V-a's "keeps it" note blames an unrelated `impl`, main):
+  **fixed in E's build** (E1): `why`'s fallback restricted to the failing
+  conjunction's members, with a tests/fail program; §35.17, OPEN_ITEMS §2.
+- **m2** (Rust's `Chain` drops `b` at its first `None` from the back, so
+  the difference shows with fused iterators too): **corrected**; matching
+  Rust needs a layout change that changes the IR of four programs main
+  compiles (12 tests/ir.sums lines) and chapter 12's examples, so the
+  governing rule can't hold with it: the layout stays, the difference is
+  stated in the review's words (ED16 revised), the corpus keeps such
+  iterators out of `chain`, and Graham may choose Rust's `Chain` instead
+  (ED26).
+- **m3** (`from_iter` isn't a scan name): **fixed**: it is, and the unit
+  test asserts every callable or nameable name of E's regions is one
+  (§35.8).
+- **m4** (the scan reads klc's own libraries: lib/os.kl's `remove` for E;
+  on main, `all` in lib/os.kl and lib/board.kl and `find` in lib/text.kl
+  load J for every program using them): **fixed**: only the program's
+  files are scanned (ED29); a unit test builds every public library with
+  the regions blanked; no IR changes (`regions_change_no_ir` over tests/run
+  and tests/hw); the J part in §35.17.
+- **m5** (integer-literal ranges don't take the target's item type; no
+  inference from a later use): **recorded** in §35.15, chapter 21 and the
+  corpus's exempt kinds, with the help `(0 as u8)..5` (checked on main);
+  typing a literal receiver from `collect`'s target left for later with
+  `sum`'s identical case (ED28); §35.3.2's claim about c2 corrected.
+- **m6** (`reserve` doesn't need `size_hint`): **added**: `v.reserve(n)`,
+  `kl_dyn_reserve` as `append` calls it, no library, no scan name,
+  refused in handlers (§35.4, ED27, probe v13); `with_capacity` waits for
+  associated functions on `[dyn]T`.
+- **n1** (evaluation order of the index checks): specified: receiver,
+  index, value, then the check with the length read after them; tested
+  with a printing argument (§35.4).
+- **n2** (the prelude-hiding note and the visibility filter list only
+  `Iterator` and the conversions): `lang.from_iterator` and
+  `lang.double_ended` join both (§35.6); tested in collect_fail.
+- **n3** (ED5 locks `partition`/`unzip` to `[dyn]`s; `unzip` has no
+  qualified form): said in ED5 for the later milestone.
+- **n4** (corpus caveats: all-zero `Drop` values; a range variable used
+  after main's `for i in r.rev()`): both carved out (§35.12).
+- **n5** (`push` takes one value): specified, with the refusal and help
+  (§35.4, ED11).
+- **n6** (ranges' built-in list must not gain `next_back`; a program's
+  trait on ranges): stated (§35.6); g2.kl joins e_names with main's IR.
+
+New decisions (decided by Claude, for Graham to review):
+
+- **ED25. The `FromIterator` obligations are judged at the program's
+  calls**: the rules' functions record none in klc's template, each use of
+  a rule records one for its `V` where it is used, and `collect` is judged
+  at each call as its body `B.from_iter(self)` there. Rust's equivalent
+  is an ordinary struct that no `impl` can affect; this keeps a program's
+  `from_iter` from refusing unrelated code and keeps V-a's model lazy.
+- **ED26. For Graham: `Chain` keeps J's layout**, so from the back `b` is
+  asked again after its `None` and dropped with the chain (Rust drops it
+  at that `None`). The alternative, Rust's layout, changes 12
+  tests/ir.sums lines of four programs main compiles: Graham's governing
+  rule decides, and it is applied here.
+- **ED27. `reserve(n)` is in E**: `append`'s growth call with `n`, the
+  capacity rounded as `append`'s growth rounds it; `with_capacity`,
+  `reserve_exact`, `shrink_to_fit` later.
+- **ED28. An integer-literal range is not typed by `collect`'s target**,
+  as it isn't by `sum`'s (W's receiver rule); a help gives the typed
+  spelling. Later, for both together.
+- **ED29. The scan reads only the program's own files**, never klc's
+  libraries (which can't call region code outside the regions, now
+  tested), so `use os;`, `use board;` and `use text;` programs no longer
+  load J's regions (a change of main's loading, not of any IR).
+
+### 35.19 Status
+
+**E0** (branch `collect`, from main 3b027e5; 73d640b): the design, for the
+independent design review. **E0b**: the review's answers (§35.18: 0
+BLOCKER, 1 MAJOR, 6 MINOR, 6 NIT, all answered; M1, m1, m3, m4, m6 fixed
+in the design or E's build, m2 and m5 recorded, the NITs specified);
+nothing built. Decisions ED1–ED29, decided by Claude, for Graham to
+review (ED26 especially).
