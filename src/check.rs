@@ -3454,6 +3454,19 @@ impl FnChecker<'_> {
                     }
                 }
                 let t = target.unwrap_or(Type::Error);
+                // A view instance has no zero value: the closure it holds
+                // would be left with null captures (milestone V-a, the built
+                // core review's MAJOR 2; rustc E0277, a closure isn't
+                // `Default`). `swap` with a value of its type stays.
+                if name == "take" && crate::types::view_like(&t, &self.g.defs()) {
+                    let shown = self.show(&t);
+                    self.diags.push(
+                        Diag::error(span, format!("`take` can't empty a {shown}: it holds a closure that holds a view, which has no zero value"))
+                            .note(None, "`take` leaves the zero value behind, and a closure's zero value has null captures: calling it would read through a null pointer")
+                            .help("`swap` it with another value of its type, or move it out of a local (`let old = w;`)"),
+                    );
+                    return err_expr(span);
+                }
                 let mut ps = ps.into_iter().map(Box::new);
                 if name == "take" {
                     mk(H::Take(ps.next().unwrap()), t)
