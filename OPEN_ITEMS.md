@@ -866,7 +866,27 @@ Graham may reorder):
   with Rust twins. 54 probes, most with Rust twins (§36.13): Y refuses where
   rustc accepts only views inside trait objects and upcasting (the
   costs, §36.17). Decisions YD1–YD29, decided by Claude, for Graham to
-  review (plan §36.18).
+  review (plan §36.18). **Y0b**: the design review's answers (plan
+  §36.19: 1 BLOCKER, 2 MAJOR, 6 MINOR, 9 NIT, all answered). `box e`
+  refuses every view-like type, V-a's view instances included (main's `&`
+  rule exempts them, so `box` of an adapter whose closure views a `var`
+  would have been an owner holding a view: a dangling `box dyn
+  Iterator`), the `box dyn` coercion checks it again, and mono checks it
+  always (YD30); a slot is the method's function value, so klc's built-in
+  implementations (ranges, operators, a trait object's own `Fn`) have
+  slots (YD31); `box e` waits for its context in U's inference, so
+  `Holder { item: box Sq {..} }` and `pick(box Sq {..}, box Rect {..})`
+  coerce (YD32); **for Graham**: a `*dyn FnMut` may view a view closure or
+  view instance, carrying VA32's loans, so Rust's `&mut dyn FnMut`
+  callback idiom works (YD33; the soundness argument in §36.19; the
+  alternative is Y0's refusal); the concrete type in DWARF, not parsed
+  from symbols (YD34); an explicit audit of klc's default arms over
+  `Type` (YD35); supertrait slots per trait instance (YD36); object
+  safety from trait headers, cycles refused (YD37). **For Graham** (YD38):
+  interrupt-driven callback tables stay impossible in Y (a handler can't
+  share boxes with `main` or allocate, and calls through a global table
+  are refused); a later top-level constant table of `*const dyn` of
+  static values would give them.
 - Then the smaller items: `DoubleEndedIterator`, user blanket `impl`s, a
   growable `Vec` and `collect`, lazy loading of lib/iter.kl.
 
