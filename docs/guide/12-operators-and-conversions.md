@@ -899,6 +899,47 @@ operators are: `(0..4).enumerate()` or a counter of yours in an `every`
 handler is fine, though some other `impl Iterator` of the program
 allocates.
 
+### Returning an adapter chain: `box dyn Iterator`
+
+An adapter chain holding a closure has a type no program can write (the
+closure's is anonymous), so a function can't return it as itself. It can
+return it as a **trait object** (chapter 11): `box dyn Iterator<Item = T>`,
+which is an `Iterator` itself, so every adapter and consumer works on it,
+its `next` called through the table, and `for` loops over it (or over a
+`*dyn Iterator<Item = T>`, a view: `next` and `nth` through it, `count`
+and `last` need the box). The closure must hold no view (a `move` one
+keeps its own copies).
+
+```kl
+fn evens(n: i64) -> box dyn Iterator<Item = i64> {
+    box (0..n).filter(|x| *x % 2 == 0)
+}
+
+fn total(it: *dyn Iterator<Item = i64>) -> i64 {
+    var s = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+fn main() {
+    let squares: i64 = evens(10).map(|x| x * x).sum();
+    print(squares, "\n");
+    for x in evens(5) {
+        print(x, " ");
+    }
+    print("\n");
+    var r = 0..4;
+    print(total(&r), "\n");
+}
+```
+```text output
+120
+0 2 4 
+6
+```
+
 ## Where Kl differs from Rust
 
 - **`3.into()`** is a conversion of an `i64`: an integer literal as the

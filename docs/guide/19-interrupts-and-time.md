@@ -587,6 +587,17 @@ note: for periodic work use `every N ms { ... }`: it runs from a timer signal un
 The compiler saves all sixteen registers in the handler's entry, so the
 handler body is ordinary Kl.
 
+A handler may call through a trait object (chapter 11) of its own locals,
+`*dyn Tr` and `*const dyn Tr`: every function the call's slot holds in the
+program (the method of each type made into that trait object anywhere) is
+checked by the handler rules, so a type coerced elsewhere whose method
+allocates makes the handler refused, the chain named. `box e` and a `box
+dyn`'s drop are heap use. A callback table of `box dyn` handlers lives in
+`main`'s locals and is called from `main`'s loop (`wait change`, as
+examples/dyn_switches.kl does): a handler can't share an owner with
+`main`, and a call through a top-level table keeps a view of its heap
+across the call (chapter 6).
+
 ## wait change: sleeping until a register changes
 
 `wait until cond` polls. To wait for a register, or a field of one, to change,
