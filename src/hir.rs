@@ -85,6 +85,43 @@ pub struct Program {
     /// The spans of the calls `c[i]` makes, which the program doesn't
     /// write (the loans' messages, plan §29).
     pub index_calls: std::collections::HashSet<(u32, u32)>,
+    /// The vtables (milestone Y, plan §36.6.2, §36.9): one per (concrete
+    /// type, dyn type) a coercion makes, in the order mono.rs made them.
+    pub vtables: Vec<Vtable>,
+}
+
+/// A vtable (milestone Y, plan §36.6.2): for the concrete type behind a
+/// trait object of dyn type `dt`, the function in each slot the program
+/// calls (None: a slot no call reaches, YD9), and its symbol.
+#[derive(Clone, Debug)]
+pub struct Vtable {
+    pub concrete: Type,
+    pub dt: crate::types::DynTrait,
+    pub slots: Vec<Option<SlotFn>>,
+    /// Its symbol (quoted) and its name in debug information.
+    pub sym: (String, String),
+}
+
+/// What a vtable's slot holds (plan §36.6.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlotFn {
+    /// The function itself: it takes the data's address as its receiver.
+    Direct(FuncId),
+    /// A by-value method (`self: Self`, `call_once`): a shim copies the
+    /// value out of the block, frees the block, and calls it.
+    ByValue(FuncId),
+    /// A function value's `call`/`call_mut`: a shim loads the `fn` pointer
+    /// from the block, tests it for null and calls it (`ByValue`'s
+    /// `call_once` frees the block too).
+    FnPtr,
+    /// A function value's `call_once`.
+    FnPtrOnce,
+    /// A view closure's `call`/`call_mut` (YD33): a shim copies the closure
+    /// out of the block and calls its body (which takes it by value).
+    CopyThen(FuncId),
+    /// A capture-free closure's slot: a shim drops the receiver and calls
+    /// the body; `ByValue` frees the block too (`once`).
+    NoRecv(FuncId, bool),
 }
 
 /// A `test fn` (milestone P).
@@ -954,6 +991,21 @@ pub enum ExprKind {
     /// `f64.from_bits(bits)`. A pure function of them; `clamp` panics when
     /// its bounds are out of order or NaN.
     FloatOp(FloatOp, Vec<Expr>),
+    /// `box e` (milestone Y, plan §36.3.3): `e` evaluated, a heap block
+    /// allocated for it, the value moved in; `ty` is `box T`.
+    BoxNew(Box<Expr>),
+    /// A trait object made from a thin pointer (milestone Y, plan §36.4):
+    /// the operand is a `box S`, `*S` or `*const S` (`ty` the `box dyn`,
+    /// `*dyn` or `*const dyn`); the identity on the data's address, and
+    /// `S`'s vtable for the dyn type added (mono.rs makes it).
+    Unsize(Box<Expr>),
+    /// A call through a trait object's vtable (milestone Y, plan §36.6.5):
+    /// the method's declaration (`Trait::m`, whose signature the checks
+    /// read, as a trait call's through a bound), its slot in the dyn
+    /// type's vtables, and the arguments, the receiver first (the trait
+    /// object: a view of it for a `self` or `var self` method, the `box
+    /// dyn` moved for a `self: Self` one).
+    DynCall(FuncId, usize, Vec<Expr>),
     /// `a < b` (`<=`, `>`, `>=`) on two sequences of one integer element
     /// type (milestone Q): str, String, slices, arrays and `[dyn]` arrays,
     /// in lexicographic order (element by element, then the length; bytes

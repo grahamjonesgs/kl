@@ -1564,6 +1564,12 @@ impl Set {
             }
             TypeExprKind::Unit => out.push(piece("()", "", builtin_link("()"))),
             TypeExprKind::Never => out.push(piece("!", "", builtin_link("!"))),
+            // `dyn Shape` (milestone Y): the trait, linked.
+            TypeExprKind::Object(b) => {
+                out.push(piece("dyn", "kw", None));
+                out.push(piece(" ", "", None));
+                self.bound_pieces(src, b, out);
+            }
         }
     }
 

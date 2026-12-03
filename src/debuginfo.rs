@@ -248,6 +248,15 @@ impl Di {
                 }
                 self.record(id, "DW_TAG_structure_type", &name, &members, size, align);
             }
+            // A trait object (milestone Y, plan §36.6.8): a structure of
+            // the data pointer (to `u8`) and the vtable's.
+            Type::DynPtr(..) => {
+                let u8t = self.ty(prog, &Type::Int(crate::types::IntTy::U8));
+                let p = self.node(&format!("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: {u8t}, size: 64)"));
+                let members = vec![("pointer".to_string(), format!("!{p}"), 8, 8), ("vtable".to_string(), format!("!{p}"), 8, 8)];
+                self.record(id, "DW_TAG_structure_type", &name, &members, size, align);
+            }
+            Type::Erased(_) => unreachable!("an erased type in debug information"),
             Type::Array(e, n) => {
                 let et = self.ty(prog, e);
                 let sub = self.node(&format!("!{{!DISubrange(count: {n})}}"));

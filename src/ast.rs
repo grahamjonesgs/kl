@@ -539,6 +539,10 @@ pub enum TypeExprKind {
     /// `!`, a function's result type when it never returns (milestone S:
     /// `os.exit`).
     Never,
+    /// `dyn Trait` (milestone Y, plan §36.3): a trait object's trait, the
+    /// trait as a bound writes it (J's sugar included); a type only
+    /// directly behind `box`, `*` or `*const`.
+    Object(Box<BoundRef>),
 }
 
 /// The word after `*` or `[]` in a type.
@@ -688,6 +692,9 @@ pub enum ExprKind {
     AddrOf(Box<Expr>),
     /// `*pointer`.
     Deref(Box<Expr>),
+    /// `box e` (milestone Y, plan §36.3.3): `e`'s value moved into a new
+    /// heap block, a `box T`.
+    BoxNew(Box<Expr>),
     /// `alloc(T)` or `alloc([]T, n)`: the first argument is a type.
     Alloc(TypeExpr, Option<Box<Expr>>),
     /// `size_of(T)`, `align_of(T)` or `offset_of(T, field)` (milestone H):

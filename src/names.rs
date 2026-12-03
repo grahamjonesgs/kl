@@ -16,6 +16,7 @@ use crate::diag::{Diag, Diags, Span};
 use crate::hir::FuncId;
 use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, ParamDef, ParamId, ParamOf, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
 
+mod dyntrait;
 mod traits;
 pub use traits::{head_args, impl_method_wheres, MAX_PROJ_DEPTH, impl_rules, impl_method_types, inst_decl_in, into_fixes, method_decl_in, missing_methods, MethodParts, TraitFn};
 #[cfg(test)]
@@ -243,6 +244,12 @@ pub struct Globals {
     /// `Option`/`Result` types written before the fields were resolved,
     /// for the owner-and-view check (`mixed_later`).
     pub pending_mixed: RefCell<Vec<(Option<Builtin>, Vec<Type>, Span)>>,
+    /// Dyn types written before the traits' headers were resolved
+    /// (milestone Y): their object-safety check waits (`dyn_later`).
+    pub dyn_pending: RefCell<Vec<(crate::types::DynTrait, Span)>>,
+    /// The traits' headers (supertraits' instances, parameters' defaults)
+    /// are resolved (milestone Y).
+    pub headers_ready: bool,
     /// The source files' texts, with their base positions (driver.rs
     /// `front_end`): `assert(cond)` panics with its condition's text
     /// (milestone P).
@@ -633,6 +640,21 @@ impl Globals {
                     None => Type::Error,
                 }
             }
+            TypeExprKind::Slice(elem, _) if matches!(elem.kind, TypeExprKind::Object(_)) => {
+                diags.push(dyn_pointer_kind(te.span));
+                Type::Error
+            }
+            TypeExprKind::Ptr(elem, k) if matches!(elem.kind, TypeExprKind::Object(_)) => {
+                let TypeExprKind::Object(b) = &elem.kind else { unreachable!() };
+                if *k == ViewKw::Raw {
+                    diags.push(dyn_pointer_kind(te.span));
+                    return Type::Error;
+                }
+                match self.resolve_dyn(b, te.span, sc, diags) {
+                    Some(dt) => Type::DynPtr(Box::new(dt), view(*k)),
+                    None => Type::Error,
+                }
+            }
             TypeExprKind::Slice(elem, k) => {
                 let e = self.resolve_in(elem, sci, diags);
                 if *k != ViewKw::Raw {
@@ -662,6 +684,11 @@ impl Globals {
                 t
             }
             TypeExprKind::Box(inner) => match &inner.kind {
+                // `box dyn Trait` (milestone Y).
+                TypeExprKind::Object(b) => match self.resolve_dyn(b, te.span, sc, diags) {
+                    Some(dt) => Type::DynPtr(Box::new(dt), View::Own),
+                    None => Type::Error,
+                },
                 TypeExprKind::Slice(elem, ViewKw::Plain) => {
                     let e = self.resolve_in(elem, sci, diags);
                     self.no_view_in(&e, elem.span, "a `box []T`'s elements", diags);
@@ -719,6 +746,17 @@ impl Globals {
                 t
             }
             TypeExprKind::Never => Type::Never,
+            // `dyn Trait` not directly behind `box`, `*` or `*const`
+            // (milestone Y, plan §36.3.1; Rust's E0277).
+            TypeExprKind::Object(b) => {
+                let shown = format!("dyn {}", crate::parser::bound_text(b));
+                diags.push(
+                    Diag::error(te.span, format!("`{shown}` has no size: put it behind `box`, `*` or `*const`"))
+                        .note(None, "a trait object is a pointer to a value of some type that implements the trait, and its methods' table: `box dyn T` owns the value, `*dyn T` and `*const dyn T` view it")
+                        .fix("box it: `box dyn ...`", vec![(Span { lo: te.span.lo, hi: te.span.lo }, "box ".into())]),
+                );
+                Type::Error
+            }
             TypeExprKind::Generic(name, args) => {
                 let ts: Vec<Type> = args.iter().map(|a| self.resolve_in(a, sci, diags)).collect();
                 // `Range<T>`, `RangeInclusive<T>` (milestone Q2), unless the
@@ -1034,6 +1072,12 @@ pub fn owner_of(t: &Type) -> Option<Owner> {
 }
 
 /// The word after `*` or `[]`.
+/// `*raw dyn T` or `[]dyn T` (milestone Y, YD1).
+fn dyn_pointer_kind(span: Span) -> Diag {
+    Diag::error(span, "a trait object is `box dyn`, `*dyn` or `*const dyn`")
+        .note(None, "a raw pointer and a slice point to values of one known type; a trait object is a pointer and a table of methods")
+}
+
 fn view(kw: ViewKw) -> View {
     match kw {
         ViewKw::Plain => View::Mut,
@@ -1350,6 +1394,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         view_obligations: RefCell::new(Vec::new()),
         proj_roots: RefCell::new((0, HashMap::new())),
         bound_args: RefCell::new((0, 0, std::collections::HashSet::new())),
+        dyn_pending: RefCell::new(Vec::new()),
+        headers_ready: false,
         traits: crate::types::Traits::default(),
         trait_ids: HashMap::new(),
         impl_ids: HashMap::new(),
@@ -1759,6 +1805,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     //      `where`, the `impl`s' arguments and associated values.
     g.traits.lang = traits::lang_traits(&g);
     traits::bound_instances(&mut g, module, diags);
+    // The dyn types written so far (milestone Y), now that the traits'
+    // headers are known.
+    dyntrait::dyn_later(&mut g, diags);
 
     // 4. Function signatures (of the functions step 1b registered).
     let mut later_one_input: Vec<(usize, Span, Vec<String>)> = Vec::new();
@@ -1835,6 +1884,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // (milestone W, plan §25.10); the `impl`s' methods against their
     // traits'.
     traits::view_targets(&mut g, module, diags);
+    // Which trait methods a trait object can call (milestone Y).
+    dyntrait::dispatch(&mut g);
     for (id, at, names) in later_one_input {
         let (params, ret, key) = (g.funcs[id].params.clone(), g.funcs[id].ret.clone(), g.funcs[id].key.clone());
         g.one_input(&params, &ret, at, &format!("`{}`", shown(&key)), Some(&names), true, diags);
@@ -1922,6 +1973,8 @@ fn packed_fields(g: &Globals, id: usize, s: &ast::StructDecl, diags: &mut Diags)
             Type::Ptr(_, View::Own) | Type::Slice(_, View::Own) | Type::Dyn(_) | Type::String => Err("an owner of heap memory can't be packed".into()),
             Type::Str | Type::Slice(..) => Err("a str or slice can't be packed".into()),
             Type::Ptr(..) => Err("a view can't be packed".into()),
+            Type::DynPtr(_, View::Own) => Err("an owner of heap memory can't be packed".into()),
+            Type::DynPtr(..) | Type::Erased(_) => Err("a view can't be packed".into()),
             Type::Unit | Type::Never => Err("it has no value".into()),
         }
     }
@@ -2963,6 +3016,7 @@ pub fn expr_has_projection(t: &TypeExpr) -> bool {
         TypeExprKind::Array(_, e) | TypeExprKind::Slice(e, _) | TypeExprKind::Ptr(e, _) | TypeExprKind::Box(e) | TypeExprKind::Dyn(e) => expr_has_projection(e),
         TypeExprKind::Fn(ps, r) => ps.iter().any(expr_has_projection) || r.as_deref().is_some_and(expr_has_projection),
         TypeExprKind::Generic(_, args) | TypeExprKind::Tuple(args) => args.iter().any(expr_has_projection),
+        TypeExprKind::Object(b) => b.args.iter().chain(b.bindings.iter().map(|(_, t)| t)).any(expr_has_projection),
         TypeExprKind::Unit | TypeExprKind::Never => false,
     }
 }
@@ -2976,6 +3030,7 @@ pub fn expr_type_names(t: &TypeExpr, n: &str) -> bool {
         TypeExprKind::Fn(ps, r) => ps.iter().any(|p| expr_type_names(p, n)) || r.as_ref().is_some_and(|r| expr_type_names(r, n)),
         TypeExprKind::Generic(_, args) | TypeExprKind::Tuple(args) => args.iter().any(|a| expr_type_names(a, n)),
         TypeExprKind::Qualified(t, b, _) => expr_type_names(t, n) || b.args.iter().any(|a| expr_type_names(a, n)),
+        TypeExprKind::Object(b) => b.args.iter().chain(b.bindings.iter().map(|(_, t)| t)).any(|a| expr_type_names(a, n)),
         TypeExprKind::Unit | TypeExprKind::Never => false,
     }
 }
@@ -2992,6 +3047,7 @@ pub fn expr_names_type(e: &ast::Expr, names: &[&str]) -> bool {
             TypeExprKind::Generic(_, args) | TypeExprKind::Tuple(args) => args.iter().any(|a| ty(a, names)),
             TypeExprKind::Unit | TypeExprKind::Never => false,
             TypeExprKind::Qualified(t, b, _) => ty(t, names) || b.args.iter().any(|a| ty(a, names)),
+            TypeExprKind::Object(b) => b.args.iter().chain(b.bindings.iter().map(|(_, t)| t)).any(|a| ty(a, names)),
         }
     }
     use ast::ExprKind as E;

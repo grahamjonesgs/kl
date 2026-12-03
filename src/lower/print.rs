@@ -213,6 +213,53 @@ impl Module<'_> {
         g.val(format!("ptrtoint ptr {end} to i64"))
     }
 
+    /// Print the trait object of type `t` at `pv` (milestone Y, plan
+    /// §36.7.3): `null` for a null one; else its `Display` (at the top) or
+    /// `Debug` (inside) through its vtable when its trait has it among its
+    /// supertraits, or `<dyn Tr>`.
+    fn print_dyn(&mut self, g: &mut Gen, t: &Type, pv: &str, inside: bool) {
+        let Type::DynPtr(dt, _) = t else { unreachable!() };
+        let vp = g.val(format!("getelementptr inbounds {{ ptr, ptr }}, ptr {pv}, i32 0, i32 1"));
+        let vt = g.val(format!("load ptr, ptr {vp}"));
+        let null = g.val(format!("icmp eq ptr {vt}, null"));
+        let n = g.tmp;
+        g.tmp += 1;
+        let (lnull, lsome, ldone) = (format!("dyn.null.{n}"), format!("dyn.some.{n}"), format!("dyn.done.{n}"));
+        g.emit(format!("br i1 {null}, label %{lnull}, label %{lsome}"));
+        g.start(&lnull);
+        self.put_lit(g, "null");
+        g.emit(format!("br label %{ldone}"));
+        g.start(&lsome);
+        match self.dyn_fmt_slot(dt, inside) {
+            Some(slot) => {
+                let dp = g.val(format!("getelementptr inbounds {{ ptr, ptr }}, ptr {pv}, i32 0, i32 0"));
+                let data = g.val(format!("load ptr, ptr {dp}"));
+                let fp = g.val(format!("getelementptr inbounds ptr, ptr {vt}, i64 {}", 3 + slot));
+                let f = g.val(format!("load ptr, ptr {fp}"));
+                for c in self.fmt_call(format!("call void {f}(ptr {data}, ptr %k)")) {
+                    g.emit(c);
+                }
+            }
+            None => {
+                let shown = format!("<{}>", crate::types::type_name(&Type::Erased(dt.clone()), self.prog.defs(), crate::types::Form::Shown));
+                self.put_lit(g, &shown);
+            }
+        }
+        g.emit(format!("br label %{ldone}"));
+        g.start(&ldone);
+    }
+
+    /// The slot of dyn type `dt`'s vtables that prints its value (plan
+    /// §36.7.3): `Debug.fmt` inside another value; at the top `Display.fmt`,
+    /// else `Debug.fmt`. None: printed `<dyn Tr>`.
+    pub(super) fn dyn_fmt_slot(&self, dt: &crate::types::DynTrait, inside: bool) -> Option<usize> {
+        use crate::types::TraitId;
+        let d = self.prog.defs();
+        let slots = crate::dynobj::slots(dt, &d);
+        let find = |t: TraitId| slots.iter().position(|s| s.inst.trait_ == t);
+        if inside { find(TraitId::Debug) } else { find(TraitId::Display).or_else(|| find(TraitId::Debug)) }
+    }
+
     /// Print the value of type `t` at `pv` to the sink `%k`, as inside
     /// another value.
     fn gen_put(&mut self, g: &mut Gen, t: &Type, pv: &str) {
@@ -228,6 +275,9 @@ impl Module<'_> {
             Type::Unit => self.put_lit(g, "()"),
             Type::Never | Type::Error => {}
             Type::Param(_) => unreachable!("a type parameter is printed"),
+            Type::Erased(_) => unreachable!("an erased type is printed"),
+            // A trait object (milestone Y): printed by `print_dyn`.
+            Type::DynPtr(..) => self.print_dyn(g, t, pv, true),
             Type::Formatter => unreachable!("a `Formatter` is printed"),
             Type::Int(i) => {
                 let x = g.val(format!("load i{}, ptr {pv}", i.bits()));

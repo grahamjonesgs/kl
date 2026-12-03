@@ -1084,6 +1084,8 @@ impl Rewriter<'_> {
                 self.ty(x);
                 self.bound(b);
             }
+            // `dyn m.Shape` (milestone Y): the trait's name, as a bound's.
+            TypeExprKind::Object(b) => self.bound(b),
             TypeExprKind::Array(n, e) => {
                 self.expr(n);
                 self.ty(e);
@@ -1186,7 +1188,7 @@ impl Rewriter<'_> {
                 }
                 self.expr(&mut c.body);
             }
-            ExprKind::AddrOf(x) | ExprKind::Deref(x) | ExprKind::Unary(_, x) => self.expr(x),
+            ExprKind::AddrOf(x) | ExprKind::Deref(x) | ExprKind::BoxNew(x) | ExprKind::Unary(_, x) => self.expr(x),
             ExprKind::Layout(_, t, _) => self.ty(t),
             ExprKind::Alloc(t, n) => {
                 self.ty(t);

@@ -310,7 +310,7 @@ pub(super) fn trait_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDec
         diags.push(Diag::error(f.name.span, format!("trait `{}` has a constant and a function named `{name}`", crate::modules::shown_key(&tkey))).note(Some(c.span), "the constant is here"));
     }
     let idx = g.traits.defs[tid.0].methods.len();
-    g.traits.defs[tid.0].methods.push(TraitMethod { name: name.clone(), func: id, provided, recv: md.recv.is_some() });
+    g.traits.defs[tid.0].methods.push(TraitMethod { name: name.clone(), func: id, provided, recv: md.recv.is_some(), dispatch: crate::types::Dispatch::Unknown });
     g.func_ids.insert(key.clone(), id);
     g.funcs.push(FnSig {
         key,

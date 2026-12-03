@@ -51,6 +51,7 @@ mod range_values;
 mod ranges;
 mod c_globals;
 mod cdata;
+mod dyn_;
 mod tuples;
 mod traits;
 mod user_ops;
@@ -441,7 +442,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let own_wheres = std::mem::take(&mut g.own_list);
     let proj_stops = g.proj_stop_texts();
     let index_calls = g.index_calls.take().into_iter().collect();
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, verdicts, view_verdicts };
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, verdicts, view_verdicts, vtables: Vec::new() };
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
@@ -1347,6 +1348,8 @@ fn coerces(found: &Type, want: &Type) -> bool {
         // Only a view becomes a read-only view: an owner lends one (an
         // implicit borrow, `lend`), and a raw pointer needs `unsafe`.
         (Type::Ptr(a, View::Mut | View::Const), Type::Ptr(b, View::Const)) | (Type::Slice(a, View::Mut | View::Const), Type::Slice(b, View::Const)) => a == b,
+        // A `*dyn` is a `*const dyn` (milestone Y).
+        (Type::DynPtr(a, View::Mut | View::Const), Type::DynPtr(b, View::Const)) => a == b,
         // A str is a read-only view of bytes (milestone S: `f.write("hi")`).
         (Type::Str, Type::Slice(b, View::Const)) => **b == Type::Int(IntTy::U8),
         _ => found == want,
@@ -1440,6 +1443,8 @@ fn outer_view(t: &Type) -> Option<View> {
 fn lendable(found: &Type, want: &Type) -> bool {
     match (found, want) {
         (Type::Ptr(a, View::Own), Type::Ptr(b, View::Mut | View::Const)) => a == b,
+        // A `box dyn` lends a `*dyn` (milestone Y).
+        (Type::DynPtr(a, View::Own), Type::DynPtr(b, View::Mut | View::Const)) => a == b,
         (Type::Slice(a, View::Own) | Type::Dyn(a), Type::Slice(b, View::Mut | View::Const)) => a == b,
         (Type::String, Type::Str) => true,
         // A String lends its bytes too (milestone S).
@@ -2132,6 +2137,7 @@ fn array_lens<'e>(te: &'e ast::TypeExpr, out: &mut Vec<&'e ast::Expr>) {
             array_lens(t, out);
             b.args.iter().chain(b.bindings.iter().map(|(_, t)| t)).for_each(|a| array_lens(a, out));
         }
+        ast::TypeExprKind::Object(b) => b.args.iter().chain(b.bindings.iter().map(|(_, t)| t)).for_each(|a| array_lens(a, out)),
     }
 }
 
@@ -2875,6 +2881,13 @@ impl FnChecker<'_> {
         if lendable(&x.ty, want) {
             return self.lend(x, want, dest);
         }
+        // A trait object where one is expected (milestone Y, plan §36.4).
+        if matches!(want, Type::DynPtr(..)) && x.ty != *want && !x.ty.is_flexible() && !coerces(&x.ty, want) {
+            match self.to_dyn(x, want, span, dest) {
+                Ok(v) => return v,
+                Err(v) => x = v,
+            }
+        }
         if !self.compatible(&x.ty, want) {
             self.mismatch_value(span, want, &x, dest);
         } else if x.ty != *want && x.ty.is_view() && want.is_view() {
@@ -2921,6 +2934,7 @@ impl FnChecker<'_> {
                     (Type::String, Type::Slice(..)) => Type::Slice(Box::new(Type::Int(IntTy::U8)), View::Const),
                     (Type::String, _) => Type::Str,
                     (Type::Ptr(t, _), _) => Type::Ptr(t.clone(), view),
+                    (Type::DynPtr(dt, _), _) => Type::DynPtr(dt.clone(), view),
                     (Type::Slice(t, _) | Type::Dyn(t), _) => Type::Slice(t.clone(), view),
                     _ => want.clone(),
                 };
@@ -4758,6 +4772,8 @@ impl FnChecker<'_> {
                     err_expr(span)
                 }
             },
+            // `box e` (milestone Y, plan §36.3.3).
+            A::BoxNew(x) => self.box_new(x, expected, span),
             A::AddrOf(x) => {
                 let cast_back = std::mem::take(&mut self.raw_cast_operand);
                 let hint = match expected {
@@ -9075,6 +9091,16 @@ impl Facts<'_> {
                 self.heap.push(("`alloc`", e.span));
                 n.iter().for_each(|x| self.expr(x));
             }
+            // `box e` (milestone Y): heap use, as `alloc`.
+            H::BoxNew(x) => {
+                self.heap.push(("`box`", e.span));
+                self.expr(x);
+            }
+            H::Unsize(x) => self.expr(x),
+            // A call through a trait object: its slot functions are walked
+            // per instance after monomorphization (plan §36.8.8), as a call
+            // through a bound is.
+            H::DynCall(_, _, args) => args.iter().for_each(|a| self.expr(a)),
             H::Free(x) => {
                 self.heap.push(("`free`", e.span));
                 self.expr(x);

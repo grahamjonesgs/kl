@@ -140,6 +140,41 @@ pub enum Type {
     /// (milestone U): in a generic item's signature and body, which are
     /// checked once against its bounds; monomorphization replaces it.
     Param(ParamId),
+    /// A trait object (milestone Y, plan §36.6.1, YD1): `box dyn Tr`
+    /// (`Own`, an owner), `*dyn Tr` (`Mut`) or `*const dyn Tr` (`Const`),
+    /// views. A fat pointer: the address of a value of some type that
+    /// implements the trait, and the address of that type's vtable.
+    DynPtr(Box<DynTrait>, View),
+    /// The unknown concrete type behind a trait object (milestone Y,
+    /// YD39): a `*dyn`'s one view target and an operand of `reaches`, never
+    /// a value's, field's or argument's type.
+    Erased(Box<DynTrait>),
+}
+
+/// The trait of a trait object (milestone Y, plan §36.5.3): the trait
+/// instance with its own associated types' bindings, and the instances of
+/// supertraits whose associated types it binds (`dyn FnMut(i64)` binds
+/// `FnOnce`'s `Output`), in a canonical order (by trait, then arguments),
+/// so that two dyn types are one type exactly when they say the same.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct DynTrait {
+    pub inst: TraitInst,
+    pub supers: Vec<TraitInst>,
+}
+
+impl DynTrait {
+    /// Every type it names: the arguments and the bindings.
+    pub fn types(&self) -> impl Iterator<Item = &Type> {
+        std::iter::once(&self.inst).chain(self.supers.iter()).flat_map(|i| i.args.iter().chain(i.bindings.iter().map(|(_, t)| t)))
+    }
+
+    /// Each type it names mapped by `f`.
+    pub fn map(&self, f: &mut dyn FnMut(&Type) -> Type) -> DynTrait {
+        let mut m = |i: &TraitInst| TraitInst { trait_: i.trait_, args: i.args.iter().map(&mut *f).collect(), bindings: i.bindings.iter().map(|(a, t)| (*a, f(t))).collect() };
+        let inst = m(&self.inst);
+        let supers = self.supers.iter().map(&mut m).collect();
+        DynTrait { inst, supers }
+    }
 }
 
 pub const I64: Type = Type::Int(IntTy::I64);
@@ -173,6 +208,7 @@ impl Type {
                 | Type::Dyn(_)
                 | Type::String
                 | Type::Tagged(_)
+                | Type::DynPtr(..)
         )
     }
 
@@ -195,13 +231,14 @@ impl Type {
             Type::Error => true,
             Type::Array(t, _) | Type::Slice(t, _) | Type::Ptr(t, _) | Type::Dyn(t) => t.contains_error(),
             Type::Fn(ps, r) => ps.iter().any(Type::contains_error) || r.contains_error(),
+            Type::DynPtr(dt, _) | Type::Erased(dt) => dt.types().any(Type::contains_error),
             _ => false,
         }
     }
 
     /// A read-only view: `*const T` or `[]const T`.
     pub fn is_const_view(&self) -> bool {
-        matches!(self, Type::Ptr(_, View::Const) | Type::Slice(_, View::Const))
+        matches!(self, Type::Ptr(_, View::Const) | Type::Slice(_, View::Const) | Type::DynPtr(_, View::Const))
     }
 
     /// A view: a pointer, slice or str that points into storage owned by
@@ -209,12 +246,20 @@ impl Type {
     /// live only in parameters, local variables and temporaries (str also
     /// in storage, when it is static).
     pub fn is_view(&self) -> bool {
-        matches!(self, Type::Ptr(_, View::Mut | View::Const) | Type::Slice(_, View::Mut | View::Const) | Type::Str)
+        matches!(self, Type::Ptr(_, View::Mut | View::Const) | Type::Slice(_, View::Mut | View::Const) | Type::Str | Type::DynPtr(_, View::Mut | View::Const))
     }
 
-    /// `box T` or `box []T`.
+    /// `box T` or `box []T`; `box dyn Tr` (milestone Y: an owner of a
+    /// heap block, whose callers looking through the box test `DynPtr`
+    /// first, plan §36.12).
     pub fn is_box(&self) -> bool {
-        matches!(self, Type::Ptr(_, View::Own) | Type::Slice(_, View::Own))
+        matches!(self, Type::Ptr(_, View::Own) | Type::Slice(_, View::Own) | Type::DynPtr(_, View::Own))
+    }
+
+    /// A trait object (milestone Y): `box dyn Tr`, `*dyn Tr` or `*const
+    /// dyn Tr`.
+    pub fn is_dyn_ptr(&self) -> bool {
+        matches!(self, Type::DynPtr(..))
     }
 
     /// `*raw T` or `[]raw T`.
@@ -237,6 +282,8 @@ impl Type {
             Type::Array(t, n) => Type::Array(Box::new(t.erase_const()), *n),
             Type::Dyn(t) => Type::Dyn(Box::new(t.erase_const())),
             Type::Fn(ps, r) => Type::Fn(ps.iter().map(Type::erase_const).collect(), Box::new(r.erase_const())),
+            Type::DynPtr(dt, _) => Type::DynPtr(Box::new(dt.map(&mut |t| t.erase_const())), View::Mut),
+            Type::Erased(dt) => Type::Erased(Box::new(dt.map(&mut |t| t.erase_const()))),
             t => t.clone(),
         }
     }
@@ -482,6 +529,8 @@ pub fn moves_for_drop(t: &Type, d: &Defs) -> Option<String> {
 pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
     match t {
         Type::Ptr(e, View::Mut | View::Const) | Type::Slice(e, View::Mut | View::Const) => vec![(**e).clone()],
+        // A trait object view (milestone Y, YD39): the erased concrete type.
+        Type::DynPtr(dt, View::Mut | View::Const) => vec![Type::Erased(dt.clone())],
         Type::Str => vec![Type::Int(IntTy::U8)],
         Type::Tagged(id) if view_inst_args(t, d).is_some_and(|args| args.iter().any(|a| view_like(a, d))) => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().flat_map(|f| view_targets(f, d))).collect(),
         Type::Tagged(id) => match &d.enums[*id].generic {
@@ -607,7 +656,9 @@ pub fn tuple_like(t: &Type, d: &Defs) -> bool {
 pub fn closure_held(t: &Type, d: &Defs) -> bool {
     fn plain(t: &Type, d: &Defs) -> bool {
         match t {
-            Type::Ptr(_, View::Mut | View::Const) | Type::Slice(_, View::Mut | View::Const) | Type::Str => true,
+            // A trait object view is a plain view (milestone Y, YD47): its
+            // type names no one evaluation, as a closure's does.
+            Type::Ptr(_, View::Mut | View::Const) | Type::Slice(_, View::Mut | View::Const) | Type::Str | Type::DynPtr(_, View::Mut | View::Const) => true,
             Type::Struct(id) if d.structs[*id].closure.is_some() || d.structs[*id].inst.as_ref().is_some_and(|(tm, _)| d.structs[*tm].closure.is_some()) => false,
             Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| view_like(f, d) && plain(f, d)),
             Type::Tagged(id) => match &d.enums[*id].generic {
@@ -653,7 +704,7 @@ pub fn holds_formatter(t: &Type, d: &Defs) -> bool {
 /// or in an `Option` or `Result`?
 pub fn view_writes(t: &Type, d: &Defs) -> bool {
     match t {
-        Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) => true,
+        Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut) => true,
         // A view instance of an enum (milestone V-a).
         Type::Tagged(id) if view_instance(t, d) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| view_writes(f, d))),
         Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| view_writes(a, d))),
@@ -724,7 +775,7 @@ pub fn size_align(t: &Type, d: &Defs) -> (u128, u128) {
         Type::F64 => (8, 8),
         Type::Bool => (1, 1),
         Type::Ptr(..) | Type::Fn(..) => (8, 8),
-        Type::Str | Type::Slice(..) => (16, 8),
+        Type::Str | Type::Slice(..) | Type::DynPtr(..) => (16, 8),
         Type::Dyn(_) | Type::String => (24, 8),
         Type::Array(e, n) => {
             let (s, a) = size_align(e, d);
@@ -745,7 +796,7 @@ pub fn size_align(t: &Type, d: &Defs) -> (u128, u128) {
         }),
         // A type parameter's layout is its instances' (milestone U): never
         // asked of a generic type.
-        Type::Unit | Type::Never | Type::Error | Type::Param(_) | Type::Formatter => (0, 1),
+        Type::Unit | Type::Never | Type::Error | Type::Param(_) | Type::Formatter | Type::Erased(_) => (0, 1),
     }
 }
 
@@ -1391,6 +1442,38 @@ pub struct TraitMethod {
     pub provided: bool,
     /// It has a receiver (else an associated function).
     pub recv: bool,
+    /// Whether a trait object can call it, and how (milestone Y, plan
+    /// §36.5.2): worked out once its signature is resolved.
+    pub dispatch: Dispatch,
+}
+
+/// Whether a trait's method has a vtable slot (milestone Y, plan §36.5.2):
+/// its receiver, or why it has none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dispatch {
+    /// Not worked out yet (before the signatures are resolved).
+    Unknown,
+    /// `self`: a read-only view.
+    Ref,
+    /// `var self`: a writable view.
+    Mut,
+    /// `self: Self`: by value, through a `box dyn` only (YD5).
+    Value,
+    /// No receiver (an associated function).
+    NoRecv,
+    /// Type parameters of its own.
+    Generic,
+    /// A `where` of its own.
+    Where,
+    /// `Self` elsewhere in its signature than the receiver.
+    SelfIn,
+}
+
+impl Dispatch {
+    /// It has a slot.
+    pub fn slot(self) -> bool {
+        matches!(self, Dispatch::Ref | Dispatch::Mut | Dispatch::Value)
+    }
 }
 
 /// A trait (milestone W).
@@ -2590,6 +2673,18 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
             out.push_str("[dyn]");
             write_type(out, e, d, form);
         }
+        // A trait object (milestone Y): `box dyn Shape`, `*const dyn
+        // Iterator<Item = i64>`, `box dyn Fn(i64) -> bool`.
+        Type::DynPtr(dt, v) => {
+            out.push_str(&match v {
+                View::Mut => "*".to_string(),
+                View::Const => format!("*{}", word("const")),
+                View::Own => word("box"),
+                View::Raw => format!("*{}", word("raw")),
+            });
+            write_dyn(out, dt, d, form);
+        }
+        Type::Erased(dt) => write_dyn(out, dt, d, form),
         Type::Fn(ps, r) => {
             out.push_str("fn(");
             for (i, p) in ps.iter().enumerate() {
@@ -2667,6 +2762,52 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
     }
 }
 
+/// `dyn Trait<A, Name = T>` (milestone Y), the `Fn` traits in their sugar.
+fn write_dyn(out: &mut String, dt: &DynTrait, d: Defs, form: Form) {
+    let sym = form != Form::Shown;
+    out.push_str(if sym { "dyn:" } else { "dyn " });
+    let t = dt.inst.trait_;
+    let name = match (form, d.traits.defs.get(t.0)) {
+        (Form::Linkage, Some(td)) => td.name.clone(),
+        _ => d.traits.name(t),
+    };
+    out.push_str(&name);
+    let l = &d.traits.lang;
+    let (comma, arrow, eq) = if sym { (",", "->", "=") } else { (", ", " -> ", " = ") };
+    if l.fn_kind(t).is_some() {
+        out.push('(');
+        if let Some(ps) = dt.inst.args.first().and_then(|a| fn_args(a, &d)) {
+            for (i, p) in ps.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(comma);
+                }
+                write_type(out, p, d, form);
+            }
+        }
+        out.push(')');
+        let ret = std::iter::once(&dt.inst).chain(dt.supers.iter()).find(|i| Some(i.trait_) == l.fn_once).and_then(|i| i.bindings.first()).map(|(_, r)| r);
+        if let Some(r) = ret
+            && *r != Type::Unit
+        {
+            out.push_str(arrow);
+            write_type(out, r, d, form);
+        }
+        return;
+    }
+    let mut parts: Vec<String> = dt.inst.args.iter().map(|a| type_name(a, d, form)).collect();
+    for i in std::iter::once(&dt.inst).chain(dt.supers.iter()) {
+        for (a, ty) in &i.bindings {
+            let an = d.traits.defs.get(i.trait_.0).and_then(|td| td.assoc.get(*a)).map_or("?", |x| x.name.as_str());
+            parts.push(format!("{an}{eq}{}", type_name(ty, d, form)));
+        }
+    }
+    if !parts.is_empty() {
+        out.push('<');
+        out.push_str(&parts.join(comma));
+        out.push('>');
+    }
+}
+
 /// A struct's name as shown: milestone I's libraries' (`$num.X`) as their
 /// modules are written (`num.X`). (W's `$cmp` keeps its spelling: the
 /// symbols of programs before I don't change.)
@@ -2697,6 +2838,7 @@ fn write_inst(out: &mut String, name: &str, args: &[Type], d: Defs, form: Form) 
 pub fn has_param(t: &Type, d: &Defs) -> bool {
     match t {
         Type::Param(_) => true,
+        Type::DynPtr(dt, _) | Type::Erased(dt) => dt.types().any(|x| has_param(x, d)),
         Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => has_param(e, d),
         Type::Fn(ps, r) => ps.iter().any(|p| has_param(p, d)) || has_param(r, d),
         Type::Struct(id) => match d.structs.get(*id) {
@@ -2730,6 +2872,7 @@ pub fn params_in(t: &Type, d: &Defs, out: &mut Vec<ParamId>) {
             ps.iter().for_each(|x| params_in(x, d, out));
             params_in(r, d, out);
         }
+        Type::DynPtr(dt, _) | Type::Erased(dt) => dt.types().for_each(|x| params_in(x, d, out)),
         Type::Struct(id) if d.structs[*id].tuple || d.structs[*id].generic.is_some() => d.structs[*id].fields.iter().for_each(|(_, f)| params_in(f, d, out)),
         Type::Tagged(id) if d.enums[*id].generic.is_some() => d.enums[*id].generic.as_ref().unwrap().1.iter().for_each(|a| params_in(a, d, out)),
         _ => {
@@ -2795,6 +2938,8 @@ pub fn subst(t: &Type, map: &[(ParamId, Type)], d: Defs) -> Type {
         Type::Ptr(e, v) => Type::Ptr(Box::new(s(e)), *v),
         Type::Dyn(e) => Type::Dyn(Box::new(s(e))),
         Type::Fn(ps, r) => Type::Fn(ps.iter().map(s).collect(), Box::new(s(r))),
+        Type::DynPtr(dt, v) => Type::DynPtr(Box::new(dt.map(&mut |x| s(x))), *v),
+        Type::Erased(dt) => Type::Erased(Box::new(dt.map(&mut |x| s(x)))),
         Type::Struct(id) if d.structs[*id].tuple => {
             let elems: Vec<Type> = d.structs[*id].fields.iter().map(|(_, f)| s(f)).collect();
             Type::Struct(d.structs.tuple(elems, d.enums, d.params))

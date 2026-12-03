@@ -729,3 +729,15 @@ fn closures() {
     // `move` as an ordinary name keeps its spacing: `move | x` is an `|`.
     kept("fn main() {\n    let move = 3;\n    print(move | x, move || y);\n}\n");
 }
+
+/// Milestone Y's forms (plan §36.3, §36.11): `dyn` types as written, `box
+/// e` with one space and the parentheses precedence needs.
+#[test]
+fn trait_objects() {
+    kept("struct H { s: box dyn Shape, f: box dyn Fn(i64) -> bool, g: Option<box dyn FnMut()>, v: [dyn]box dyn shapes.Shape }\nfn f(x: *dyn Shape, y: *const dyn Iterator<Item = i64>, z: *dyn Sink<i64>) -> box dyn Fn() -> box dyn Fn() -> i64 { g }\n");
+    kept("fn main() {\n    let b = box 5;\n    let c = box (1 + 2);\n    let d = (box x).m();\n    let e = box |x| x + 1;\n    let f = box move || n;\n    let g = box x as box dyn Shape;\n    let h = -box 3;\n    let p = box Point { x: 1 };\n    let q = (box |x: i64| x + 1) as box dyn Fn(i64) -> i64;\n}\n");
+    is("fn f(x:*dyn  Shape)->box  dyn Fn( i64 )->bool { box  |x|x>0 }\n", "fn f(x: *dyn Shape) -> box dyn Fn(i64) -> bool { box |x| x > 0 }\n");
+    is("fn main() { let a = box(1+2); let b = box[1,2]; }\n", "fn main() { let a = box (1 + 2); let b = box [1, 2]; }\n");
+    // `dyn` as a name keeps its spacing.
+    kept("struct dyn { x: i64 }\nfn f(d: *dyn) -> dyn where T: Copy { let dyn = 4; var v: [dyn]dyn = []; dyn { x: dyn } }\n");
+}

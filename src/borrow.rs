@@ -2087,6 +2087,25 @@ impl<'a> Builder<'a> {
                 }
                 None
             }
+            // `box e` (milestone Y): `e` moves into the new box.
+            H::BoxNew(x) => {
+                self.expr(x, Mode::Value);
+                self.consume(x);
+                None
+            }
+            // A trait object view (milestone Y, plan §36.7.2): the identity
+            // on the view it is made from, its loans and holders.
+            H::Unsize(x) if is_view => {
+                self.reserve_next = reserved;
+                self.read_next = read_only;
+                return self.expr(x, mode);
+            }
+            // A `box dyn` made from a `box S`: the box moves into it.
+            H::Unsize(x) => {
+                self.expr(x, Mode::Value);
+                self.consume(x);
+                None
+            }
             // `drop(x)` (milestone W): `x` moves into it; a `Drop` it runs is
             // a call.
             H::Drop(x) => {
@@ -2351,6 +2370,20 @@ impl<'a> Builder<'a> {
                     self.read_expr(r);
                 }
                 None
+            }
+            // A call through a trait object (milestone Y, plan §36.7.4): a
+            // call of the trait's method, the receiver its first argument,
+            // its result's sources the trait signature's (§36.8.5).
+            H::DynCall(f, _, args) => {
+                let fd = &self.prog.funcs[*f];
+                let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
+                let sources = self.prog.sources_of(fd);
+                let name = self.prog.msg_name(*f);
+                let r = self.call_shared(&params, &e.ty, args, &name, e.span, &sources, &[]);
+                if fd.ret == Type::Never {
+                    self.cur = None;
+                }
+                return r;
             }
             H::Call(f, _, args) => {
                 let fd = &self.prog.funcs[*f];

@@ -73,6 +73,7 @@ use crate::types::{IntTy, Type};
 
 mod cdata;
 mod float;
+mod dyn_;
 mod print;
 mod traits;
 use print::PrintKind;
@@ -284,6 +285,9 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         powi_done: false,
         struct_names: Vec::new(),
         enum_names: Vec::new(),
+        vt_used: Vec::new(),
+        vt_todo: Vec::new(),
+        shims_done: Vec::new(),
     };
     (m.struct_names, m.enum_names) = type_names(prog);
     for r in prog.regs.iter().filter(|r| r.shadowed) {
@@ -383,6 +387,8 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
             m.eq_helper(kind, &name);
         } else if let Some((t, name)) = m.clone_todo.pop() {
             m.clone_helper(&t, &name);
+        } else if let Some(id) = m.vt_todo.pop() {
+            m.vtable_def(id);
         } else {
             break;
         }
@@ -920,6 +926,11 @@ struct Module<'a> {
     /// Each struct's and tagged union's LLVM name (`type_names`).
     struct_names: Vec<String>,
     enum_names: Vec<String>,
+    /// The vtables used (milestone Y), those not emitted yet, and the
+    /// shims generated.
+    vt_used: Vec<usize>,
+    vt_todo: Vec<usize>,
+    shims_done: Vec<String>,
 }
 
 /// A generated comparison function (`a == b` on values that aren't
@@ -1211,6 +1222,9 @@ impl Module<'_> {
             Type::F64 => "double".into(),
             Type::Bool => "i1".into(),
             Type::Str | Type::Slice(..) => "{ ptr, i64 }".into(),
+            // A trait object (milestone Y): the data's address, the vtable's.
+            Type::DynPtr(..) => "{ ptr, ptr }".into(),
+            Type::Erased(_) => unreachable!("an erased type is never a value"),
             Type::Dyn(_) | Type::String => DYN_TY.into(),
             Type::Ptr(..) | Type::Fn(..) => "ptr".into(),
             Type::Enum(id) => format!("i{}", self.prog.enums[*id].tag.bits()),
@@ -3381,6 +3395,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
             return self.diverging(e);
         }
         match &e.kind {
+            // Trait objects (milestone Y).
+            H::BoxNew(x) => self.box_new(x, &e.ty, e.span),
+            H::Unsize(x) => self.unsize(x, &e.ty),
+            H::DynCall(_, slot, args) => self.dyn_call(*slot, args, &e.ty, e.span),
             H::Int(v) => Val::S(const_int(e.ty.int().map_or(64, IntTy::bits), *v)),
             H::LayoutOf(op, t, k) => unreachable!("monomorphization makes `{}` of {t:?} ({k:?}) a constant", op.name()),
             H::AssocConst(t, ts, k) => unreachable!("monomorphization makes the constant {k} of {t:?} for {ts:?} its value"),

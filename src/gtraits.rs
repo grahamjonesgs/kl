@@ -118,6 +118,11 @@ fn project_depth(ty: &Type, inst: &TraitInst, a: usize, d: &Defs, depth: usize) 
     if depth > MAX_DEPTH || ty.is_flexible() {
         return Some(Type::Error);
     }
+    // The type behind a trait object (milestone Y, plan §36.6.1): its dyn
+    // type's binding, else unknown (conservative).
+    if let Type::Erased(dt) = ty {
+        return Some(crate::dynobj::binding(dt, inst, a, d).unwrap_or(Type::Error));
+    }
     if let Type::Param(p) = ty {
         let pd = d.params.get(*p)?;
         for bi in &pd.insts {

@@ -420,6 +420,8 @@ impl Module<'_> {
                 }
                 self.gen_free(&mut g, &data);
             }
+            // A `box dyn Tr` (milestone Y): through its vtable.
+            Type::DynPtr(_, crate::types::View::Own) => self.dyn_drop(&mut g),
             Type::Ptr(e, crate::types::View::Own) => {
                 let q = g.val("load ptr, ptr %p");
                 let null = g.val(format!("icmp eq ptr {q}, null"));

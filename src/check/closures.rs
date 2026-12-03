@@ -124,7 +124,7 @@ impl Walk<'_> {
     /// The context of a value given on: a writable view is written
     /// through by what takes it.
     fn given(x: &hir::Expr) -> Ctx {
-        if matches!(x.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut)) { Ctx::Through } else { Ctx::Value }
+        if matches!(x.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut)) { Ctx::Through } else { Ctx::Value }
     }
 
     /// A closure type of kind `Fn` (its kind is worked out when it is
@@ -227,13 +227,18 @@ impl Walk<'_> {
                 self.expr(x, c);
             }
             AddrOf(x) => {
-                let c = if matches!(e.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut)) { Ctx::Write } else { Ctx::Read };
+                let c = if matches!(e.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut)) { Ctx::Write } else { Ctx::Read };
                 self.expr(x, c);
             }
             Retype(x) => {
-                let c = if matches!(e.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut)) { Ctx::Write } else { Ctx::Read };
+                let c = if matches!(e.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut)) { Ctx::Write } else { Ctx::Read };
                 self.expr(x, c);
             }
+            // Milestone Y (plan §36.12's walk table): a trait object is
+            // the value it is made from, in the target's context; `box e`
+            // moves its operand.
+            Unsize(x) => self.expr(x, ctx),
+            BoxNew(x) => self.expr(x, Ctx::Value),
             Slice(b, lo, hi, _) => {
                 let writable = matches!(e.ty, Type::Slice(_, View::Mut));
                 let c = match &b.ty {
@@ -313,7 +318,7 @@ impl Walk<'_> {
                 self.expr(&xs[0], Ctx::Through);
                 xs[1..].iter().for_each(|x| self.expr(x, Ctx::Value));
             }
-            Call(_, _, xs) => xs.iter().for_each(|x| self.expr(x, Self::given(x))),
+            Call(_, _, xs) | DynCall(_, _, xs) => xs.iter().for_each(|x| self.expr(x, Self::given(x))),
             ArrayLit(xs) | Variant(_, _, xs) | FloatOp(_, xs) => xs.iter().for_each(|x| self.expr(x, Ctx::Value)),
             CallIndirect(c, xs) => {
                 self.expr(c, Ctx::Read);
@@ -428,7 +433,7 @@ fn ast_walk(e: &ast::Expr, f: &mut dyn FnMut(&ast::Expr)) {
     match &e.kind {
         A::Closure(_) => {}
         A::Int(_) | A::Float(_) | A::Char(_) | A::Bool(_) | A::Str(_) | A::Name(_) | A::Null | A::Unit | A::Continue(_) | A::Layout(..) | A::Qualified(..) => {}
-        A::AddrOf(x) | A::Deref(x) | A::Unary(_, x) | A::Try(x) | A::Cast(x, _) | A::Field(x, _) | A::TypeArgs(x, _) => ast_walk(x, f),
+        A::AddrOf(x) | A::Deref(x) | A::BoxNew(x) | A::Unary(_, x) | A::Try(x) | A::Cast(x, _) | A::Field(x, _) | A::TypeArgs(x, _) => ast_walk(x, f),
         A::Alloc(_, n) => {
             if let Some(n) = n {
                 ast_walk(n, f);

@@ -339,7 +339,7 @@ impl Mono {
 
     /// A function for a built-in implementation's method used as a value
     /// (`PartialEq.eq` at `i64`), made once (plan §25.11).
-    fn builtin_fn(&mut self, prog: &mut Program, decl: FuncId, t: TraitId, name: &str, targs: Vec<Type>) -> FuncId {
+    pub(super) fn builtin_fn(&mut self, prog: &mut Program, decl: FuncId, t: TraitId, name: &str, targs: Vec<Type>) -> FuncId {
         if let Some(&f) = self.builtins.get(&(decl, targs.clone())) {
             return f;
         }

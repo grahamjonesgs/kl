@@ -99,6 +99,8 @@ pub fn union_fields(g: &Globals, id: usize, s: &ast::StructDecl, diags: &mut Dia
             Type::Ptr(_, View::Own) | Type::Slice(_, View::Own) | Type::Dyn(_) | Type::String => Err("an owner of heap memory can't be in a union".into()),
             Type::Str | Type::Slice(..) => Err("a str or slice can't be in a union".into()),
             Type::Ptr(..) => Err("a view can't be in a union (use a raw pointer, `*raw T`)".into()),
+            Type::DynPtr(_, View::Own) => Err("an owner of heap memory can't be in a union".into()),
+            Type::DynPtr(..) | Type::Erased(_) => Err("a view can't be in a union (use a raw pointer, `*raw T`)".into()),
             Type::Unit | Type::Never => Err("it has no value".into()),
         }
     }

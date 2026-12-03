@@ -414,7 +414,10 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         | H::Len(x)
         | H::Cap(x)
         | H::RegWrite(_, x)
+        | H::BoxNew(x)
+        | H::Unsize(x)
         | H::RegCompound(_, _, x) => vec![E(x)],
+        H::DynCall(_, _, xs) => xs.iter().map(E).collect(),
         H::Alloc(n) => n.iter().map(|x| E(x)).collect(),
         H::Append(p, xs) => std::iter::once(E(p)).chain(xs.iter().map(E)).collect(),
         H::StructLit(fs) => fs.iter().map(|(_, x)| E(x)).collect(),

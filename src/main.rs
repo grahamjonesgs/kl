@@ -18,6 +18,7 @@ mod doc_builtins;
 mod doc_html;
 mod driver;
 mod drops;
+mod dynobj;
 mod fmt;
 mod gtraits;
 mod gen_board;
