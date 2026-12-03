@@ -2100,6 +2100,36 @@ fn dyn_hover_definition_completion() {
     assert!(labels.contains(&"Shape".to_string()) && labels.contains(&"Display".to_string()) && !labels.contains(&"Limits".to_string()) && !labels.contains(&"Ord".to_string()), "after `dyn `: {labels:?}");
 }
 
+/// The built review's tools MINOR 1, MINOR 3 and NIT 1: signature help on
+/// a call of a `box dyn Fn` value; completion after `box dyn ` in a file
+/// never analysed cleanly; a `*dyn Iterator` offers no by-value method.
+#[test]
+fn dyn_signature_broken_completion() {
+    let mut h = Harness::new(Target::X86_64Linux);
+    let text = "fn main() {\n    let f: box dyn Fn(i64, bool) -> i64 = box |x: i64, y: bool| x;\n    print(f(1, true), \"\\n\");\n}\n";
+    h.open(FIX_MAIN, text);
+    let d = h.diagnostics(FIX_MAIN);
+    assert!(d.is_empty(), "{d:?}");
+    let r = h.request("textDocument/signatureHelp", at(FIX_MAIN, pos_of(text, "f(1, true)", 0, 5))).unwrap();
+    let label = r.get("signatures").arr()[0].get("label").str().unwrap_or("").to_string();
+    assert_eq!(label, "f: Fn(i64, bool) -> i64", "signature help on a `box dyn Fn` call");
+    assert_eq!(r.get("activeParameter").num(), Some(1.0), "{r:?}");
+    // A file that never analysed cleanly.
+    let mut h = Harness::new(Target::X86_64Linux);
+    let text = "trait Grow {\n    fn grow(var self);\n}\nfn main() {\n    let x: box dyn \n    print(1);\n}\n";
+    h.open(FIX_MAIN, text);
+    let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(text, "box dyn ", 0, 8))).unwrap();
+    let labels: Vec<String> = r.arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect();
+    assert!(["Grow", "Display", "Debug", "Iterator", "Fn"].iter().all(|m| labels.contains(&m.to_string())) && !labels.contains(&"Ord".to_string()), "after `box dyn ` in a broken file: {labels:?}");
+    // Through a view of an iterator: `next` and `nth`, not `count`.
+    let mut h = Harness::new(Target::X86_64Linux);
+    let text = "fn main() {\n    var r = 0..3;\n    let it: *dyn Iterator<Item = i64> = &r;\n    print(it.n, \"\\n\");\n}\n";
+    h.open(FIX_MAIN, text);
+    let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(text, "it.n", 0, 4))).unwrap();
+    let labels: Vec<String> = r.arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect();
+    assert!(labels.contains(&"next".to_string()) && labels.contains(&"nth".to_string()) && !labels.contains(&"count".to_string()) && !labels.contains(&"last".to_string()), "after `.` on a `*dyn Iterator`: {labels:?}");
+}
+
 #[test]
 fn dyn_quick_fixes() {
     let base = "trait Shape {\n    fn area(self) -> i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n}\nfn main() {\n    let b: box dyn Shape = Sq { s: 2 };\n    print(b.area(), \"\\n\");\n}\n";

@@ -2044,7 +2044,11 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
             let Some(td) = ix.traits.defs.get(inst.trait_.0) else { continue };
             let all = own && Some(inst.trait_) == it;
             for (mi, m) in td.methods.iter().enumerate() {
-                if (m.dispatch.slot() || (all && m.recv)) && !out.iter().any(|j: &Json| j.get("label").str() == Some(m.name.as_str())) {
+                // Through a view, not the by-value ones (`count`, `last`:
+                // only the box can give its value; the built review's tools
+                // NIT 1).
+                let callable = m.dispatch.slot() && (own || m.dispatch != crate::types::Dispatch::Value);
+                if (callable || (all && m.recv)) && !out.iter().any(|j: &Json| j.get("label").str() == Some(m.name.as_str())) {
                     out.push(item(&m.name, kind::CI_METHOD, traits::method_detail(a, inst.trait_, mi), &ix.funcs.get(m.func).map_or(String::new(), |f| doc_comment(a, f.span))));
                 }
             }

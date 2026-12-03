@@ -628,10 +628,22 @@ pub(super) fn trait_name_completion(a: &Analysis, uri: &str, toks: &[Token], sta
     // `box dyn `, `*dyn `, `*const dyn ` (milestone Y, plan §36.11): the
     // traits that can be `dyn`.
     if n >= 2 && matches!(&toks[n - 1].tok, Tok::Ident(w) if w == "dyn") && matches!(toks[n - 2].tok, Tok::Box | Tok::Star | Tok::Const) {
-        let a2 = p();
-        let d = a2.index.defs();
-        let ok: Vec<String> = traits_seen(a2, start as u32, true).into_iter().filter(|(_, t)| crate::dynobj::trait_refusal(*t, &d).is_none()).map(|(n, _)| n).collect();
-        return Some(trait_items(true).into_iter().filter(|j| j.get("label").str().is_some_and(|l| ok.iter().any(|o| o == l))).collect());
+        // The names and the refusals from this analysis, as the bounds'
+        // completion takes them (the built review's tools MINOR 3: the
+        // analysis without this line of a file never analysed cleanly saw
+        // only a library's traits).
+        let ix = &a.index;
+        let d = ix.defs();
+        return Some(
+            traits_seen(a, start as u32, true)
+                .into_iter()
+                .filter(|(_, t)| crate::dynobj::trait_refusal(*t, &d).is_none())
+                .map(|(n, t)| {
+                    let doc = if t.prelude() { builtin_doc(t.name()) } else { ix.traits.defs.get(t.0).map_or(String::new(), |td| doc_comment(a, td.span)) };
+                    item(&n, kind::CI_INTERFACE, "trait".into(), &doc)
+                })
+                .collect(),
+        );
     }
     // `trait NAME: A + `: supertraits.
     if n >= 3 && matches!(toks[n - 1].tok, Tok::Colon | Tok::Plus) {

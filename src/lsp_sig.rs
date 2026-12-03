@@ -188,6 +188,22 @@ fn fn_type_sig(a: &Analysis, name: &str, t: &Type) -> Option<SigInfo> {
         let head = if name.is_empty() { format!("{}(", k.name()) } else { format!("{name}: {}(", k.name()) };
         return Some(build(&head, &params, &tail, String::new(), None));
     }
+    // A trait object of an `Fn` trait (milestone Y, plan §36.11; the built
+    // review's tools MINOR 1): the parameters and result of its type.
+    if let Type::DynPtr(dt, _) = inner {
+        let d = a.index.defs();
+        let k = crate::gtraits::dyn_fn_kind(dt, &d)?;
+        let ps = crate::types::fn_args(dt.inst.args.first()?, &d)?;
+        let l = &a.index.traits.lang;
+        let out = std::iter::once(&dt.inst).chain(dt.supers.iter()).find(|i| Some(i.trait_) == l.fn_once).and_then(|i| i.bindings.first()).map(|(_, r)| r.clone());
+        let params: Vec<String> = ps.iter().map(|t| show(a, t)).collect();
+        let tail = match out {
+            Some(r) if r != Type::Unit => format!(") -> {}", show(a, &r)),
+            _ => ")".to_string(),
+        };
+        let head = if name.is_empty() { format!("{}(", k.name()) } else { format!("{name}: {}(", k.name()) };
+        return Some(build(&head, &params, &tail, String::new(), None));
+    }
     let Type::Fn(ps, ret) = t else { return None };
     let params: Vec<String> = ps.iter().map(|t| show(a, t)).collect();
     let tail = if matches!(**ret, Type::Unit) { ")".to_string() } else { format!(") -> {}", show(a, ret)) };
