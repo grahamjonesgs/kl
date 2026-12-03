@@ -1,0 +1,15 @@
+// Milestone V-a, the built review's probe core/pf3.kl (~/.cache/kl-va-built-review): refused.
+
+// generic: a view of F returned, copied, then the owner freed
+struct W<F> { f: F, n: i64 }
+fn fref<F>(w: *const W<F>) -> *const F { &w.f }
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 5);
+    var w = W { f: || xs[0], n: 1 };
+    let c = *fref(&w);
+    free(xs);
+    print(c(), "\n");
+}
+
+// error: vareview_core_pf3.kl:11:10: error: cannot free `xs` while a read-only view of `xs` is in use

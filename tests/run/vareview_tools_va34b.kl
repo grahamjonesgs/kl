@@ -1,0 +1,18 @@
+// Milestone V-a, the built review's probe tools/va34b.kl (~/.cache/kl-va-built-review): accepted.
+
+fn main() {
+    var r = 0;
+    let c = {
+        var x = 5;
+        x += 1;
+        || x + 1
+    };
+    {
+        var z = 77;
+        z += 1;
+        r = z;
+    }
+    print(c(), " ", r, "\n");
+}
+
+// out: 7 78

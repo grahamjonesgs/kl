@@ -1,0 +1,18 @@
+// Milestone V-a, the built review's probe core/b34c.kl (~/.cache/kl-va-built-review): accepted.
+
+// an adapter viewing an i64 block local whose block is inside a loop, the adapter used in the next statement after another evaluation of the block
+fn main() {
+    var i = 0;
+    var tot = 0;
+    while i < 2 {
+        let m = { var t = i * 100; (0..2).map(|x| x + t) };
+        let n = { var t = i * 1000; (0..2).map(|x| x + t) };
+        let a: i64 = m.sum();
+        let b: i64 = n.sum();
+        tot += a + b;
+        i += 1;
+    }
+    print(tot, "\n");
+}
+
+// out: 2204

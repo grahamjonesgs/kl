@@ -1,0 +1,9 @@
+// Milestone V-a, the built review's probe esc/k09.kl (~/.cache/kl-va-built-review): refused.
+
+struct W<F> { f: F }
+struct S<T> { t: T }
+impl<T: Copy> S<T> { fn get(self) -> T { self.t } }
+fn h<T: Copy>(t: T) -> T { let s = S { t: t }; let p = alloc(S<T>); free(p); s.get() }
+fn main() { var k = 1; let c = || k; print(h(c)(), "\n"); }
+
+// error: vareview_esc_k09.kl:7:44: error: `h` keeps its `T`, so the closure given for it can't hold a view

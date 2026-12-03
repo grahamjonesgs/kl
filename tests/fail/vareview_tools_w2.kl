@@ -1,0 +1,15 @@
+// Milestone V-a, the built review's probe tools/w2.kl (~/.cache/kl-va-built-review): refused.
+
+fn arr<T: Copy>(x: T) -> i64 { let a = [x, x]; 2 }
+fn tup<T>(x: T) -> i64 { let t = (x, 1); let o = Some(t); match o { Some(p) => p.1, None => 0 } }
+fn swp<T>(a: T, b: T) -> T { var a = a; var b = b; swap(&a, &b); a }
+fn tk<T>(x: T) -> i64 { var o = Some(x); let y = take(&o); 4 }
+fn main() {
+    var k = 2;
+    let c = || k;
+    print(tup(c), " ", swp(c, c)(), "\n");
+    print(arr(c), "\n");
+    print(tk(c), "\n");
+}
+
+// error: vareview_tools_w2.kl:11:11: error: `arr` keeps its `T`, so the closure given for it can't hold a view

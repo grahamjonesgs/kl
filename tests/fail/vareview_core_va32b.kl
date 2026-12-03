@@ -1,0 +1,17 @@
+// Milestone V-a, the built review's probe core/va32b.kl (~/.cache/kl-va-built-review): refused.
+
+// VA32: &m of an owning adapter, m reassigned (old dropped) while p is live
+fn main() {
+    var x = 1;
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2, 3);
+    var ys: [dyn]i64 = [];
+    append(&ys, 7);
+    let c = |i: i64| i + x;
+    var m = xs.into_iter().map(c);
+    let p = &m;
+    m = ys.into_iter().map(c);
+    print(p.next(), "\n");
+}
+
+// error: vareview_core_va32b.kl:13:5: error: cannot assign to `m` while a view of `m` is in use

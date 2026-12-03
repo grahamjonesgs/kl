@@ -1,0 +1,9 @@
+// Milestone V-a, the built review's probe tools/m7.kl (~/.cache/kl-va-built-review): refused.
+
+fn main() {
+    var n = 1;
+    let c = || n += 1;
+    let t = (c, c);
+}
+
+// error: vareview_tools_m7.kl:6:13: error: this tuple holds two views of `n`, and one of them is writable

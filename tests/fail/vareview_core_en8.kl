@@ -1,0 +1,15 @@
+// Milestone V-a, the built review's probe core/en8.kl (~/.cache/kl-va-built-review): refused.
+
+// V-a: user enum view instance matched by view
+enum E<I> { A(I), B(i64) }
+fn main() {
+    var k = 1;
+    var e = E.A((1..3).map(|i| i + k));
+    let r = match &e {
+        E.A(it) => 1,
+        E.B(n) => 2,
+    };
+    print(r, "\n");
+}
+
+// error: vareview_core_en8.kl:8:19: error: can't match on a value of type *E<iter.Map<Range<i64>, {closure@vareview_core_en8.kl:7:28}, i64>> (match works on integers, bools, enums, structs, tuples and strings)

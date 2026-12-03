@@ -1,0 +1,11 @@
+// Milestone V-a, the built review's probe tools/m3.kl (~/.cache/kl-va-built-review): refused.
+
+struct Pair<A, B> { a: A, b: B }
+fn main() {
+    var n = 1;
+    let p = Pair { a: || n, b: || n };
+    let t = (|| n += 1, || n);
+    print((p.a)() + (p.b)(), "\n");
+}
+
+// error: vareview_tools_m3.kl:7:17: error: cannot take a writable view of `n` while a read-only view of `n` is in use

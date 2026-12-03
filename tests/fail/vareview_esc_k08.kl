@@ -1,0 +1,7 @@
+// Milestone V-a, the built review's probe esc/k08.kl (~/.cache/kl-va-built-review): refused.
+
+struct W<F> { f: F }
+fn h<T: Copy>(t: T) -> T { var x = t; let y = zeroed(T); x }
+fn main() { var k = 1; let c = || k; print(h(c)(), "\n"); }
+
+// error: vareview_esc_k08.kl:4:47: error: unknown function `zeroed`

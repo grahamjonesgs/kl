@@ -1,0 +1,16 @@
+// Milestone V-a, the built review's probe core/va31a.kl (~/.cache/kl-va-built-review): refused.
+
+// VA31: a view instance reading x, and &x writable, to one call
+fn f<I: Iterator<Item = i64>>(it: I, p: *i64) -> i64 {
+    *p = 100;
+    var s = 0;
+    for v in it { s += v; }
+    s
+}
+fn main() {
+    var x = 1;
+    let m = (0..3).map(|i| i + x);
+    print(f(m, &x), "\n");
+}
+
+// error: vareview_core_va31a.kl:13:11: error: this call gets two views of `x`, and may write through one of them

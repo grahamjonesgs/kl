@@ -1,0 +1,15 @@
+// Milestone V-a, the built review's probe core/b34b.kl (~/.cache/kl-va-built-review): refused.
+
+// a view of an owning view instance block local escaping the block
+fn main() {
+    var k = 1;
+    let p = {
+        var xs: [dyn]i64 = [];
+        append(&xs, 1, 2);
+        var m = xs.into_iter().map(|x| x + k);
+        &m
+    };
+    print(p.next(), "\n");
+}
+
+// error: vareview_core_b34b.kl:11:5: error: `m` is dropped here, at the end of its block, while a view of it is in use

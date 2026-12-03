@@ -1,0 +1,10 @@
+// Milestone V-a, the built review's probe esc/m07.kl (~/.cache/kl-va-built-review): refused.
+
+struct W<F> { f: F }
+struct P<A, B> { a: A, b: B }
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn mk() -> [dyn]i64 { var xs: [dyn]i64 = []; append(&xs, 1, 2, 3); xs }
+fn pr<A, B>(a: A, b: B) -> P<A, B> { P { a: a, b: b } }
+fn main() { var k = 1; let p = pr(mk(), || k); let o = Some(p); print(0, "\n"); }
+
+// error: vareview_esc_m07.kl:8:56: error: an `Option` can't hold this value, which is both an owner and a view: `P<[dyn]i64, {closure@vareview_esc_m07.kl:8:41}>`

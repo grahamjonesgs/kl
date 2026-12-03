@@ -1,0 +1,18 @@
+// Milestone V-a, the built review's probe core/va34d.kl (~/.cache/kl-va-built-review): refused.
+
+// V-a: an adapter made in a loop iteration from a block local, kept in a var outside the loop through Option
+fn main() {
+    var keep = None;
+    var i = 0;
+    while i < 3 {
+        let m = {
+            var t = i * 10;
+            (0..2).map(|x| x + t)
+        };
+        if i == 0 { keep = Some(m); }
+        i += 1;
+    }
+    match keep { Some(m) => print(m.sum(), "\n"), None => print("none\n") }
+}
+
+// error: vareview_core_va34d.kl:5:16: error: can't tell which `Option` type `None` is here

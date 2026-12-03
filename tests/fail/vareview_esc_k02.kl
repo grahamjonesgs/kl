@@ -1,0 +1,8 @@
+// Milestone V-a, the built review's probe esc/k02.kl (~/.cache/kl-va-built-review): refused.
+
+struct W<F> { f: F }
+var P: *raw i64 = null;
+fn h<T>(t: *T) -> i64 { P = t as *raw i64; 0 }
+fn main() { var k = 1; var w = W { f: || k }; print(h(&w), "\n"); }
+
+// error: vareview_esc_k02.kl:5:29: error: cannot cast *T to *raw i64 (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)

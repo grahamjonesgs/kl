@@ -1,0 +1,18 @@
+// Milestone V-a, the built review's probe core/va34b.kl (~/.cache/kl-va-built-review): accepted.
+
+// V-a: an adapter viewing a block local, kept across loop iterations
+fn main() {
+    var i = 0;
+    var total = 0;
+    while i < 3 {
+        let m = {
+            var t = i * 10;
+            (0..2).map(|x| x + t)
+        };
+        total += m.sum();
+        i += 1;
+    }
+    print(total, "\n");
+}
+
+// out: 63

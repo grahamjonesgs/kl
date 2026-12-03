@@ -1,0 +1,23 @@
+// Milestone V-a, the built review's probe core/va34c.kl (~/.cache/kl-va-built-review): accepted.
+
+// V-a: an adapter viewing a block local, kept out of the loop iteration (a var outside)
+struct Mapx<F> { f: F }
+fn mk<F: Fn(i64) -> i64>(f: F) -> Mapx<F> { Mapx { f: f } }
+fn main() {
+    var i = 0;
+    let first = {
+        var t = 100;
+        mk(|x: i64| x + t)
+    };
+    while i < 3 {
+        let h = {
+            var t2 = i;
+            mk(|x: i64| x + t2)
+        };
+        print(h.f(0), " ");
+        i += 1;
+    }
+    print(first.f(1), "\n");
+}
+
+// out: 0 1 2 101

@@ -1,0 +1,15 @@
+// Milestone V-a, the built review's probe tools/g6.kl (~/.cache/kl-va-built-review): accepted.
+
+fn main() {
+    var k = 10;
+    var v: [dyn]i64 = [];
+    append(&v, 1, 2, 3);
+    var m = v.into_iter().map(|x| x + k);
+    let a = m.next();
+    k = 20;
+    print(a, " ", k, "\n");
+}
+
+// flags: --leak-check
+// out: Some(11) 20
+// stderr: leak check: 0 allocations outstanding

@@ -1,0 +1,22 @@
+// Milestone V-a, the built review's probe core/op35b.kl (~/.cache/kl-va-built-review): refused.
+
+use ops.{AddAssign};
+struct L { v: i64 }
+struct M { v: i64 }
+impl<A: Fn() -> i64, B> AddAssign<L> for (A, B) {
+    fn add_assign(var self, r: L) { print((self.0)() + r.v, "\n"); }
+}
+impl<A: Fn() -> i64, B> AddAssign<M> for (A, B) {
+    fn add_assign(var self, r: M) {
+        var p = alloc(A);
+        *p = self.0;
+        print((*p)() + r.v, "\n");
+    }
+}
+fn main() {
+    var k = 1;
+    var t = (|| k, 1);
+    t += M { v: 3 };
+}
+
+// error: vareview_core_op35b.kl:19:5: error: `ops.AddAssign` keeps its `Self`, so the value given for it can't hold a view

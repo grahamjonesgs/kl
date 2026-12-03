@@ -1,0 +1,13 @@
+// Milestone V-a, the built review's probe core/tk1.kl (~/.cache/kl-va-built-review): refused.
+
+// take of an owning view instance (or a field of one) leaves a zero value whose closure is null
+struct W<I> { it: I, n: i64 }
+fn mk(n: i64) -> [dyn]i64 { var xs: [dyn]i64 = []; var i = 0; while i < n { append(&xs, i); i += 1; } xs }
+fn main() {
+    var k = 1;
+    var m = mk(3).into_iter().map(|x| x + k);
+    let old = take(&m);
+    print(m.next(), "\n");
+}
+
+// error: vareview_core_tk1.kl:9:15: error: `take` can't empty this `iter.Map<iter.IntoIter<i64>, {closure@vareview_core_tk1.kl:8:35}, i64>`: it holds a closure that holds a view, which has no zero value

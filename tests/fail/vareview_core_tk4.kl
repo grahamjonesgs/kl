@@ -1,0 +1,11 @@
+// Milestone V-a, the built review's probe core/tk4.kl (~/.cache/kl-va-built-review): refused.
+
+// main: take of a view closure / tuple holding one
+fn main() {
+    var k = 1;
+    var t = (|| k, 1);
+    let old = take(&t);
+    print((t.0)(), "\n");
+}
+
+// error: vareview_core_tk4.kl:7:21: error: can't take a pointer to ({closure@vareview_core_tk4.kl:6:14}, i64): it holds a view, so it is a view itself

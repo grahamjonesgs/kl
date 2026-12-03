@@ -1,0 +1,10 @@
+// Milestone V-a, the built review's probe esc/m02.kl (~/.cache/kl-va-built-review): refused.
+
+struct W<F> { f: F }
+struct P<A, B> { a: A, b: B }
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn mk() -> [dyn]i64 { var xs: [dyn]i64 = []; append(&xs, 1, 2, 3); xs }
+fn tup<A, B>(a: A, b: B) -> (A, B) { (a, b) }
+fn main() { var k = 1; let o = tup(mk(), || k); print(o.1(), "\n"); }
+
+// error: vareview_esc_m02.kl:8:28: error: a tuple can't both be an owner and hold a view: `([dyn]i64, {closure@vareview_esc_m02.kl:8:42})`

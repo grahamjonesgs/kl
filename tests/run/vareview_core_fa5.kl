@@ -1,0 +1,18 @@
+// Milestone V-a, the built review's probe core/fa5.kl (~/.cache/kl-va-built-review): accepted.
+
+// a whole inner view instance field reassigned
+struct W<I> { it: I, n: i64 }
+struct O<I> { w: W<I>, m: i64 }
+fn mk(n: i64) -> [dyn]i64 { var xs: [dyn]i64 = []; var i = 0; while i < n { append(&xs, i); i += 1; } xs }
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn main() {
+    var k = 1;
+    let c = |x: i64| x + k;
+    var o = O { w: W { it: mk(3).into_iter().map(c), n: 0 }, m: 0 };
+    o.w = W { it: mk(4).into_iter().map(c), n: 2 };
+    print(total(o.w.it), "\n");
+}
+
+// flags: --leak-check
+// out: 10
+// stderr: leak check: 0 allocations outstanding

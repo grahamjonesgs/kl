@@ -1,0 +1,39 @@
+// Milestone V-a, the built review's probe tools/a2_both.kl (~/.cache/kl-va-built-review): accepted.
+
+// J's "both" closures: a closure capturing call-only parameters by value, with owners; nested.
+fn run<F: Fn() -> i64>(f: F) -> i64 {
+    let s = format("ab");
+    let g = move || f() + s.len;
+    g()
+}
+fn run2<F: Fn() -> i64, G: FnMut(i64)>(f: F, g: G) -> i64 { var g = g;
+    let w = [1, 2, 3];
+    let h = move || { f() + w[0] };
+    g(h());
+    h()
+}
+fn outer<F: Fn(i64) -> i64>(f: F) -> i64 {
+    let inner = move |x: i64| f(x) * 2;
+    let inner2 = move |x: i64| inner(x) + 1;
+    inner2(5)
+}
+fn once<F: FnOnce() -> String>(f: F) -> i64 { let s = f(); s.len }
+fn main() {
+    var n = 3;
+    print(run(|| n), " ", run(move || n), "\n");
+    var acc = 0;
+    print(run2(|| n * 10, |x: i64| acc += x), " ", acc, "\n");
+    print(outer(|x| x + n), "\n");
+    let s = format("xyz");
+    print(once(move || s), "\n");
+    n = 4;
+    print(run(|| n), "\n");
+}
+
+// flags: --leak-check
+// out: 5 5
+// out: 31 31
+// out: 17
+// out: 3
+// out: 6
+// stderr: leak check: 0 allocations outstanding

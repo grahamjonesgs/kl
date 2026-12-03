@@ -1,0 +1,14 @@
+// Milestone V-a, the built review's probe core/tk5.kl (~/.cache/kl-va-built-review): refused.
+
+// take through a view of a view instance, in concrete code: a zeroed closure called
+struct W<F> { f: F, n: i64 }
+fn main() {
+    var k = 41;
+    var w = W { f: || k + 1, n: 1 };
+    let p = &w;
+    let old = take(p);
+    print(old.f(), "\n");
+    print(w.f(), "\n");
+}
+
+// error: vareview_core_tk5.kl:9:15: error: `take` can't empty this `W<{closure@vareview_core_tk5.kl:7:20}>`: it holds a closure that holds a view, which has no zero value

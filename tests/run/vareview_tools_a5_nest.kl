@@ -1,0 +1,32 @@
+// Milestone V-a, the built review's probe tools/a5_nest.kl (~/.cache/kl-va-built-review): accepted.
+
+fn nest<F: Fn() -> i64>(f: F) -> i64 {
+    let inner = move || f() * 2;
+    let s = format("abc");
+    let outer = move || inner() + s.len;
+    outer()
+}
+fn nest2<F: Fn() -> i64>(f: F) -> i64 {
+    let s = format("abcd");
+    let inner = move || f() * 2 + s.len;
+    let t = format("xy");
+    let outer = move || inner() + t.len;
+    outer()
+}
+fn nest3<F: FnMut(i64)>(f: F) -> i64 {
+    let s = format("abcde");
+    var inner = move |x: i64| { var g = f; g(x); };
+    inner(s.len);
+    s.len
+}
+fn main() {
+    var n = 3;
+    print(nest(|| n), " ", nest2(|| n), "\n");
+    var tot = 0;
+    print(nest3(|x: i64| tot += x), " ", tot, "\n");
+}
+
+// flags: --leak-check
+// out: 9 12
+// out: 5 5
+// stderr: leak check: 0 allocations outstanding

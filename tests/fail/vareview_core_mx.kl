@@ -1,0 +1,11 @@
+// Milestone V-a, the built review's probe core/mx.kl (~/.cache/kl-va-built-review): refused.
+
+fn main() {
+    var k = 1;
+    let s = format("x");
+    let t = (|| k, s);
+    let o = Some((|| k, format("y")));
+    let c = move || { let q = || k; 1 };
+}
+
+// error: vareview_core_mx.kl:6:13: error: a tuple can't hold both an owner (String) and a view ({closure@vareview_core_mx.kl:6:14})

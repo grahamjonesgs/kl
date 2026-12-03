@@ -1,0 +1,11 @@
+// Milestone V-a, the built review's probe core/en13.kl (~/.cache/kl-va-built-review): accepted.
+
+// V-a: user enum view instance matched in a generic body (template)
+enum E<F> { A(F), B }
+fn run<F: Fn() -> i64>(e: E<F>) -> i64 { match e { E.A(f) => f(), E.B => 0 } }
+fn main() {
+    var k = 1;
+    print(run(E.A(|| k)), "\n");
+}
+
+// out: 1

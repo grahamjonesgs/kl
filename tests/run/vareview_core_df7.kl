@@ -1,0 +1,18 @@
+// Milestone V-a, the built review's probe core/df7.kl (~/.cache/kl-va-built-review): accepted.
+
+// while let over an owning view instance enum returned by a call
+enum E<I> { A(I), B }
+fn mk<I: Iterator<Item = i64>>(it: I) -> E<I> { E.A(it) }
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn main() {
+    var k = 1;
+    var i = 0;
+    while let E.A(it) = mk((0..3).map(|x| x + k)) {
+        print(total(it), "\n");
+        i += 1;
+        if i > 1 { break; }
+    }
+}
+
+// out: 6
+// out: 6

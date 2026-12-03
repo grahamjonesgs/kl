@@ -1,0 +1,23 @@
+// Milestone V-a, the built review's probe core/cc2.kl (~/.cache/kl-va-built-review): accepted, as rustc's twin, with its output.
+
+// CC at a view instance: a template-made stateful closure inside an adapter
+fn count_calls<I: Iterator<Item = i64>, F: Fn(i64) -> i64>(it: I, f: F) -> i64 {
+    var k = 0;
+    let s: i64 = it.map(move |x| { k += 1; f(x) * 100 + k }).sum();
+    s
+}
+fn grow<I: Iterator<Item = i64>, F: Fn(i64) -> i64>(it: I, f: F) -> i64 {
+    var acc: [dyn]i64 = [];
+    let s: i64 = it.map(move |x| { append(&acc, f(x)); acc.len }).sum();
+    s
+}
+fn main() {
+    var n = 3;
+    print(count_calls(0..3, |x| x + n), "\n");
+    var m = 2;
+    let inner = (0..4).map(|x| x * m);
+    print(count_calls(inner, |x| x + n), "\n");
+}
+
+// out: 1206
+// out: 2410

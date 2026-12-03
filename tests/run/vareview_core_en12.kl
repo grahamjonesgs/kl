@@ -1,0 +1,12 @@
+// Milestone V-a, the built review's probe core/en12.kl (~/.cache/kl-va-built-review): accepted, as rustc's twin, with its output.
+
+// V-a: match on a temporary view instance (a call's result)
+enum E<F> { A(F), B }
+fn mk<F: Fn() -> i64>(f: F) -> E<F> { E.A(f) }
+fn main() {
+    var k = 1;
+    let r = match mk(|| k) { E.A(f) => f(), E.B => 0 };
+    print(r, "\n");
+}
+
+// out: 1

@@ -1,0 +1,19 @@
+// Milestone V-a, the built review's probe core/df4.kl (~/.cache/kl-va-built-review): accepted.
+
+// match on an owning view instance temporary: the arm binds and doesn't use, or doesn't bind
+enum E<I> { A(I), B }
+fn mk<I: Iterator<Item = i64>>(it: I) -> E<I> { E.A(it) }
+fn main() {
+    var k = 1;
+    var ys: [dyn]i64 = [];
+    append(&ys, 1, 2);
+    let r2 = match mk(ys.into_iter().map(|x| x + k)) { E.A(_) => 7, E.B => 0 };
+    var zs: [dyn]i64 = [];
+    append(&zs, 1, 2);
+    let r3 = match mk(zs.into_iter().map(|x| x + k)) { E.A(it) => 8, E.B => 0 };
+    print(r2, " ", r3, "\n");
+}
+
+// flags: --leak-check
+// out: 7 8
+// stderr: leak check: 0 allocations outstanding

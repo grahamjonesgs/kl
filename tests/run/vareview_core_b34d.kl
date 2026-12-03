@@ -1,0 +1,22 @@
+// Milestone V-a, the built review's probe core/b34d.kl (~/.cache/kl-va-built-review): accepted.
+
+// main: does a later block's local reuse the storage a returned closure views?
+fn main() {
+    let h = {
+        var t = 5;
+        || t + 1
+    };
+    {
+        var u = 100;
+        u += 1;
+        print(u, "\n");
+    }
+    let g = {
+        var t = 50;
+        || t + 1
+    };
+    print(h(), " ", g(), "\n");
+}
+
+// out: 101
+// out: 6 51

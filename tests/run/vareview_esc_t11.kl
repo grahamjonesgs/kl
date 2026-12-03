@@ -1,0 +1,7 @@
+// Milestone V-a, the built review's probe esc/t11.kl (~/.cache/kl-va-built-review): accepted.
+
+struct P<A, B> { a: A, b: B }
+fn pr<A, B>(a: A, b: B) -> P<A, B> { P { a: a, b: b } }
+fn main() { var n = 1; var p = pr(|| n += 1, 5); let f = p.a; f(); print(n, "\n"); }
+
+// out: 2

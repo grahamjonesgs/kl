@@ -1,0 +1,9 @@
+// Milestone V-a, the built review's probe tools/m1.kl (~/.cache/kl-va-built-review): refused.
+
+fn main() {
+    var k = 2;
+    let o = Some((0..5).map(|x| x + k));
+    match o { Some(it) => { let s: i64 = it.sum(); print(s, "\n"); }, None => {} }
+}
+
+// error: vareview_tools_m1.kl:5:13: error: an `Option` can't hold this iterator, which is both an owner and a view: `iter.Map<Range<i64>, {closure@vareview_tools_m1.kl:5:29}, i64>`

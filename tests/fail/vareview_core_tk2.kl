@@ -1,0 +1,11 @@
+// Milestone V-a, the built review's probe core/tk2.kl (~/.cache/kl-va-built-review): refused, as rustc refuses its twin (E0277).
+
+struct W<F> { f: F, n: i64 }
+fn main() {
+    var k = 1;
+    var w = W { f: || k, n: 1 };
+    let old = take(&w);
+    print(w.f(), "\n");
+}
+
+// error: vareview_core_tk2.kl:7:15: error: `take` can't empty this `W<{closure@vareview_core_tk2.kl:6:20}>`: it holds a closure that holds a view, which has no zero value

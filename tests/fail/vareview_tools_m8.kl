@@ -1,0 +1,8 @@
+// Milestone V-a, the built review's probe tools/m8.kl (~/.cache/kl-va-built-review): refused.
+
+fn main() {
+    var n = 1;
+    let t = (|| n += 1, || n += 2);
+}
+
+// error: vareview_tools_m8.kl:5:28: error: cannot take a writable view of `n` while a view of `n` is in use

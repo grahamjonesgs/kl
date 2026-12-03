@@ -1,0 +1,14 @@
+// Milestone V-a, the built review's probe core/en7.kl (~/.cache/kl-va-built-review): accepted.
+
+// main: Option holding a view closure matched by value
+fn main() {
+    var k = 1;
+    let t = Some(|| k);
+    let r = match t {
+        Some(f) => f(),
+        None => 0,
+    };
+    print(r, "\n");
+}
+
+// out: 1

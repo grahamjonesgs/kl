@@ -1,0 +1,14 @@
+// Milestone V-a, the built review's probe core/va34i.kl (~/.cache/kl-va-built-review): refused.
+
+// main: a defer that frees the [dyn] the closure views
+fn main() {
+    let h = {
+        var v: [dyn]i64 = [];
+        append(&v, 5, 6);
+        defer free(v);
+        || v[0] + v[1]
+    };
+    print(h(), "\n");
+}
+
+// error: vareview_core_va34i.kl:8:20: error: cannot free `v` while a read-only view of `v` is in use

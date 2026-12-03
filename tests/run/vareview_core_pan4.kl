@@ -1,0 +1,15 @@
+// Milestone V-a, the built review's probe core/pan4.kl (~/.cache/kl-va-built-review): accepted.
+
+// owning view instance: the non-owning field of a temporary
+struct W<I> { it: I, n: i64 }
+fn main() {
+    var k = 1;
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2);
+    let r = W { it: xs.into_iter().map(|x| x + k), n: 1 }.n;
+    print(r, "\n");
+}
+
+// flags: --leak-check
+// out: 1
+// stderr: leak check: 0 allocations outstanding

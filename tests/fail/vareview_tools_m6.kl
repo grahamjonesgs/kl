@@ -1,0 +1,10 @@
+// Milestone V-a, the built review's probe tools/m6.kl (~/.cache/kl-va-built-review): refused.
+
+fn main() {
+    var k = 2;
+    let it = (0..5).map(|x| x + k);
+    let c = move || { let s: i64 = it.sum(); s };
+    print(c(), "\n");
+}
+
+// error: vareview_tools_m6.kl:6:13: error: this closure would hold a view of `it` and own `it`, and a closure, like a tuple, can't hold both

@@ -3471,7 +3471,7 @@ impl FnChecker<'_> {
                 if name == "take" && crate::types::view_like(&t, &self.g.defs()) {
                     let shown = self.show(&t);
                     self.diags.push(
-                        Diag::error(span, format!("`take` can't empty a {shown}: it holds a closure that holds a view, which has no zero value"))
+                        Diag::error(span, format!("`take` can't empty this `{shown}`: it holds a closure that holds a view, which has no zero value"))
                             .note(None, "`take` leaves the zero value behind, and a closure's zero value has null captures: calling it would read through a null pointer")
                             .help("`swap` it with another value of its type, or move it out of a local (`let old = w;`)"),
                     );

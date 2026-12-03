@@ -1,0 +1,18 @@
+// Milestone V-a, the built review's probe core/va34a.kl (~/.cache/kl-va-built-review): refused; rustc accepts its twin (a cost, plan §32.19).
+
+// main: a closure returned out of a block viewing a block local, in a loop
+fn main() {
+    var keep = || 0;
+    var i = 0;
+    while i < 3 {
+        let h = {
+            var t = i * 10;
+            || t + 1
+        };
+        if i == 0 { keep = h; }
+        i += 1;
+    }
+    print(keep(), "\n");
+}
+
+// error: vareview_core_va34a.kl:12:28: error: mismatched types: expected {closure@vareview_core_va34a.kl:5:16}, found {closure@vareview_core_va34a.kl:10:13}
