@@ -31,7 +31,6 @@ fn main() {
     u.extend(s.into_iter());
 }
 
-
 // error: dyn_methods_fail.kl:16:5: error: `pop` changes the `[dyn]`, and `ro` is read-only ([dyn]i64)
 // error: = help: declare `ro` with `var`
 // error: dyn_methods_fail.kl:19:15: error: `pop` can't give out an element of a `[dyn]str`

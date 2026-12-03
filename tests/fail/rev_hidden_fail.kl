@@ -11,6 +11,5 @@ fn main() {
     let d = DoubleEndedIterator { x: 1 };
 }
 
-
 // error: rev_hidden_fail.kl:10:20: error: `.rev()` off a `for` loop's top is the prelude's `DoubleEndedIterator.rev`, and this module's own `DoubleEndedIterator` hides it here
 // error: = help: rename this module's `DoubleEndedIterator`, or loop over it where it is made: `for i in r.rev() { ... }`
