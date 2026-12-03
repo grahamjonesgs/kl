@@ -232,6 +232,7 @@ impl Module<'_> {
         g.start(&lsome);
         match self.dyn_fmt_slot(dt, inside) {
             Some(slot) => {
+                self.slot_filled(dt, slot);
                 let dp = g.val(format!("getelementptr inbounds {{ ptr, ptr }}, ptr {pv}, i32 0, i32 0"));
                 let data = g.val(format!("load ptr, ptr {dp}"));
                 let fp = g.val(format!("getelementptr inbounds ptr, ptr {vt}, i64 {}", 3 + slot));

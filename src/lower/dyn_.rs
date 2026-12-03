@@ -273,16 +273,7 @@ impl<'a> FnLower<'a, '_> {
     /// called with the data's address as the receiver.
     pub(super) fn dyn_call(&mut self, slot: usize, args: &'a [hir::Expr], ret: &Type, span: Span) -> Val {
         let Type::DynPtr(dt, _) = &args[0].ty else { unreachable!("a call through a trait object") };
-        // Every vtable of the dyn type has the slot filled (a view-like
-        // type's by-value slots aside, YD45): checked always.
-        let d = self.m.prog.defs();
-        let kind = crate::dynobj::slots(dt, &d).get(slot).map(|s| s.kind);
-        for vt in self.m.prog.vtables.iter().filter(|v| v.dt == **dt) {
-            let exempt = kind == Some(crate::types::Dispatch::Value) && crate::types::view_like(&vt.concrete, &d) && vt.concrete != Type::Str;
-            if vt.slots.get(slot).is_none_or(|s| s.is_none()) && !exempt {
-                unreachable!("klc bug: slot {slot} of `{}` is empty for {}", vt.sym.1, crate::types::type_name(&vt.concrete, d, crate::types::Form::Shown));
-            }
-        }
+        self.m.slot_filled(dt, slot);
         let r = self.expr(&args[0]).m();
         let mut ops = Vec::new();
         let result = if ret.is_aggregate() {
@@ -335,6 +326,23 @@ impl<'a> FnLower<'a, '_> {
             None => {
                 let ll = self.llty(ret);
                 Val::S(self.val(format!("call {ll} {f}({ops})")))
+            }
+        }
+    }
+}
+
+impl Module<'_> {
+    /// Every vtable of dyn type `dt` has slot `slot` filled (a view-like
+    /// type's by-value slots aside, YD45), checked always where a call or
+    /// a print loads it (plan §36.6.3): an empty one is klc's error, never
+    /// a call of null at run time.
+    pub(super) fn slot_filled(&mut self, dt: &crate::types::DynTrait, slot: usize) {
+        let d = self.prog.defs();
+        let kind = crate::dynobj::slots(dt, &d).get(slot).map(|s| s.kind);
+        for vt in self.prog.vtables.iter().filter(|v| v.dt == *dt) {
+            let exempt = kind == Some(crate::types::Dispatch::Value) && crate::types::view_like(&vt.concrete, &d) && vt.concrete != Type::Str;
+            if vt.slots.get(slot).is_none_or(|s| s.is_none()) && !exempt {
+                self.bugs.push(format!("slot {slot} of `{}` is empty for `{}`", vt.sym.1, crate::types::type_name(&vt.concrete, d, crate::types::Form::Shown)));
             }
         }
     }

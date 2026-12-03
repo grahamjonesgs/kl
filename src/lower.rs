@@ -258,7 +258,7 @@ fn func_sym(f: &Func) -> String {
 /// With `test`, the test program of `klc test` (milestone P): its tests are
 /// lowered, and the C entry runs the one the runtime's `kl_test_index`
 /// names instead of `main`.
-pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>, test: bool) -> String {
+pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>, test: bool) -> Result<String, String> {
     let mut m = Module {
         di: debug.map(Di::new),
         prog,
@@ -288,6 +288,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         vt_used: Vec::new(),
         vt_todo: Vec::new(),
         shims_done: Vec::new(),
+        bugs: Vec::new(),
     };
     (m.struct_names, m.enum_names) = type_names(prog);
     for r in prog.regs.iter().filter(|r| r.shadowed) {
@@ -510,7 +511,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         if let Some(di) = m.di.take() {
             out.push_str(&di.finish(src));
         }
-        return out;
+        return m.finished(out);
     }
 
     // The C entry point: calls Kl's main and returns its exit code.
@@ -581,7 +582,18 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     if let Some(di) = m.di.take() {
         out.push_str(&di.finish(src));
     }
-    out
+    m.finished(out)
+}
+
+impl Module<'_> {
+    /// The module's text, or klc's own errors found while lowering it.
+    fn finished(&mut self, out: String) -> Result<String, String> {
+        if self.bugs.is_empty() {
+            return Ok(out);
+        }
+        self.bugs.dedup();
+        Err(self.bugs.iter().map(|b| format!("error: internal error in klc: {b} (please report this)\n")).collect())
+    }
 }
 
 /// A library's start-up (milestone Q2): `kl.lib.init` runs before the C
@@ -931,6 +943,10 @@ struct Module<'a> {
     vt_used: Vec<usize>,
     vt_todo: Vec<usize>,
     shims_done: Vec<String>,
+    /// klc's own errors found while lowering (a vtable's slot called or
+    /// printed through but left empty, the built review's core MAJOR 1):
+    /// the build stops with them, never a call of a null slot.
+    bugs: Vec<String>,
 }
 
 /// A generated comparison function (`a == b` on values that aren't

@@ -1,0 +1,67 @@
+// Printing through a vtable whose `fmt` slot klc builds itself (the built
+// review's core MAJOR 1): a `box dyn Shape` boxed again as `box dyn
+// Display` (§36.6.4's example), a derived `Debug` holding a `box dyn`, a
+// `[dyn]` and an `Option` of trait objects boxed as `box dyn Debug`, and
+// a generic `impl Debug for W<T>` inside an array behind `box dyn Debug`.
+// None of these types is printed directly, so only the vtable's slot
+// function asks for the nested slots and instances.
+// flags: --leak-check
+
+trait Shape: Display + Debug {
+    fn area(self) -> i64;
+}
+
+#[derive(Debug)]
+struct Sq {
+    s: i64,
+}
+
+impl Display for Sq {
+    fn fmt(self, f: *Formatter) {
+        f.write("Sq", self.s);
+    }
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s * self.s
+    }
+}
+
+#[derive(Debug)]
+struct H {
+    inner: box dyn Shape,
+}
+
+struct W<T> {
+    t: T,
+}
+
+impl<T: Debug + Display> Debug for W<T> {
+    fn fmt(self, f: *Formatter) {
+        f.write("W<", self.t, ">");
+    }
+}
+
+fn main() {
+    let d: box dyn Shape = box Sq { s: 3 };
+    let e = box d as box dyn Display;
+    print(e, "\n");
+    let h: box dyn Debug = box H { inner: box Sq { s: 2 } };
+    print(h, "\n");
+    var v: [dyn]box dyn Shape = [];
+    append(&v, box Sq { s: 1 });
+    let b: box dyn Debug = box v;
+    print(b, "\n");
+    let o: Option<box dyn Shape> = Some(box Sq { s: 4 });
+    let p: box dyn Debug = box o;
+    print(p, "\n");
+    let w: box dyn Debug = box [W { t: 1 }, W { t: 2 }];
+    print(w, "\n");
+}
+
+// out: Sq3
+// out: H { inner: Sq { s: 2 } }
+// out: [Sq { s: 1 }]
+// out: Some(Sq { s: 4 })
+// out: [W<1>, W<2>]

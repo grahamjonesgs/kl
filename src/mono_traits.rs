@@ -466,8 +466,11 @@ impl Mono {
         if lang {
             let body = lang_op(prog, t, &targs, args, ret.clone(), span, Some(id));
             prog.funcs[id].body = Block::new(Vec::new(), Some(Box::new(body)), ret);
-            self.todo.push_back(id);
         }
+        // Walked like any instance (the built review's core MAJOR 1): a
+        // printing body's trait objects need their `Display`/`Debug` slots
+        // and its generic instances their `impl`s.
+        self.todo.push_back(id);
         self.builtins.insert((decl, targs), id);
         id
     }
