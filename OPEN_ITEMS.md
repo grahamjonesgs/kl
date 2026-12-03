@@ -837,7 +837,36 @@ Graham may reorder):
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
 - **Y: `dyn Trait`** (vtables): stored closures (`box dyn Fn`), callback
-  tables.
+  tables. Chosen by Graham 2026-12-03, after E (V-b, borrowing iterators
+  and views in structs, saved for later). Branch `dyntrait`. **Y0**: the
+  design, plan §36, for the independent design review; nothing built.
+  Trait objects behind a pointer only, `box dyn Tr` (an owner), `*dyn Tr`
+  and `*const dyn Tr` (views), each `{ data, vtable }`, a new type kind
+  `DynPtr` in klc; `box e`, a new prefix expression putting a value on the
+  heap (needed for closures, whose type `alloc` can't name); the unsizing
+  coercion at main's expected-type sites and by `as`, never inferring a
+  type parameter; nothing behind a trait object holds a view (only value
+  closures, no V-a view instance), so `box dyn` is a plain owner and
+  `*dyn` a plain view; object safety as Rust's with `where Self: Sized`
+  implied on each method that can't be dispatched (generic, a `where`,
+  no receiver, `Self` beyond the receiver), refused at the call, so
+  `Iterator` is `dyn Iterator<Item = T>`; by-value methods dispatched
+  through a `box dyn`, consuming it (state machines, `FnOnce`); Rust's
+  vtable layout with slots filled only for methods the program calls
+  through that dyn type; `box dyn Iterator` and `box dyn Fn..` implement
+  their traits (Rust's `Box` impls), so boxed adapter chains can be
+  returned and boxed closures given to generic code; calls through a
+  null trait object panic; drops through the vtable; `free` refused;
+  `==` by data address; print through a `Display`/`Debug` supertrait or
+  `<dyn Tr>`; handlers checked against every slot function of the dyn
+  type; no C, no upcasting, no downcasting, no `impl` for `dyn`. One
+  milestone in four steps (Y1 syntax, Y2 trait objects, Y3 closures,
+  iterators and handlers, Y4 tools, docs and the board), with a board
+  demo of a switch callback table and a corpus of about 1,500 programs
+  with Rust twins. 54 probes, most with Rust twins (§36.13): Y refuses where
+  rustc accepts only views inside trait objects and upcasting (the
+  costs, §36.17). Decisions YD1–YD29, decided by Claude, for Graham to
+  review (plan §36.18).
 - Then the smaller items: `DoubleEndedIterator`, user blanket `impl`s, a
   growable `Vec` and `collect`, lazy loading of lib/iter.kl.
 
