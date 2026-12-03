@@ -21939,3 +21939,10 @@ the filter does now.
 - Everything else as after TH-f16 (§31.5) but mc1 and mc5 above: the
   corpus' programs, the random programs and the probes have TH-f18's
   verdicts (16910 programs compared).
+
+**Status of TH-f22.** TH-f20 e504671 (an error no told error hides is
+told; tests; NIT 1), TH-f21 e140924 (docs, this), TH-f22 2db7c6a
+(tuplehole_hiding.kl's expected line), TH-f23 (this status). `cargo test`
+release and debug in full on TH-f22: 167 unit tests and the suite's 7302
+passed, 0 failed, each; editors/vscode-test 79 + 13 + 53. The new test
+programs are refused, so not in tests/ir.sums; no recorded hash changed.
