@@ -14,7 +14,8 @@ struct Holder<F> {
 
 /// Keeps its closure.
 fn keep<F: Fn(i64) -> i64>(f: F) -> Holder<F> {
-    let b = alloc(F); free(b); Holder { f: f }
+    if size_of(F) < 0 { panic("never"); }
+    Holder { f: f }
 }
 
 fn main() {

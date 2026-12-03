@@ -480,7 +480,8 @@ impl<'a> Model<'a> {
     fn header(&self, idx: usize, p: ParamId) -> Option<Reason> {
         let g = self.g;
         let im = &g.traits.impls[idx];
-        let td = &g.traits.defs[im.trait_.0];
+        // (An `impl` of an unknown trait, after an error: it keeps.)
+        let Some(td) = g.traits.defs.get(im.trait_.0) else { return Some((im.span, "an `impl` of an unknown trait".into())) };
         let n = self.pname(p);
         let span = im.span;
         let tn = g.trait_name(im.trait_);
