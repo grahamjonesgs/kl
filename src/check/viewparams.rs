@@ -977,6 +977,9 @@ impl Walk<'_, '_> {
             }
             H::Drop(x) => self.expr(x, true),
             // (Named, the built tools review's NIT 5.)
+            // `take` of an `Option` leaves `None`, its empty value, and moves
+            // the value out (the built verification's NIT 1): as a read.
+            H::Take(x) if matches!(&x.ty, Type::Ptr(o, View::Mut) if matches!(&**o, Type::Tagged(id) if matches!(m.g.enums[*id].generic, Some((crate::types::Builtin::Option, _))))) => self.expr(x, true),
             H::Take(x) if m.mentions(&x.ty, p) => self.fail(e.span, format!("`take` of a `{}`: it leaves a zero value of `{n}` behind", m.show(&x.ty))),
             H::Swap(a, b) => {
                 self.expr(a, true);

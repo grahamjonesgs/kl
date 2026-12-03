@@ -1264,7 +1264,9 @@ fn param_members(notes: &HashMap<String, Vec<(String, String)>>, key: &str, id: 
     notes.get(key).map_or_else(Vec::new, |v| {
         v.iter()
             .map(|(n, t)| match n.strip_prefix("view:") {
-                Some(p) => Member { name: p.to_string(), id: format!("{id}.view.{p}"), sig: vec![piece(t, "", None)], doc: Doc::default(), line, at: None },
+                // (Its own search entry's name, apart from J's: the built
+                // verification's NIT 2.)
+                Some(p) => Member { name: format!("{p} (view)"), id: format!("{id}.view.{p}"), sig: vec![piece(t, "", None)], doc: Doc::default(), line, at: None },
                 None => Member { name: n.clone(), id: format!("{id}.{n}"), sig: vec![piece(t, "", None)], doc: Doc::default(), line, at: None },
             })
             .collect()
