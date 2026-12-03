@@ -26590,7 +26590,7 @@ impl<I: DoubleEndedIterator> DoubleEndedIterator for Rev<I> {
 | `iter.BoxIter<T>` (`box []T`'s) | takes `b[len - 1]` and shortens the box's length word (a private unsafe `set_box_len`, as slice.kl's `set_len`; `kl_free` frees by pointer, so the shorter length frees the same block and drops only the live elements) | `boxed_slice::IntoIter` |
 | `iter.Rev<I>` | `I`'s `next` | same |
 | `iter.Map<I, F, B>`, `iter.Filter<I, P>`, `iter.FilterMap<I, F, B>`, `iter.Inspect<I, F>` | `I`'s `next_back`, through the function as `next` does | same |
-| `iter.Chain<A, B>` | `b`'s, then `a`'s while `first` (§35.5.4) | same |
+| `iter.Chain<A, B>` | `b`'s while `b_live`, then `a`'s while `a_live` (§35.19; *E1*, the verification's n1') | same |
 | `iter.Peekable<I, T>` | Rust's: the peeked value is the last one left when `I`'s back reaches it | same |
 
 **No `next_back`** (ED7), each with Rust's reason or Kl's layout:
@@ -26721,7 +26721,9 @@ message of a program main refuses (invariant 1).
 `collect`, `partition`, `unzip` on iterators; `rev`, `rfind`, `rfold`,
 `nth_back` (`DoubleEndedIterator`'s provided methods) and `next_back`
 through klc's built-in and library `impl`s; `from_iter` through klc's
-`impl`s and rules; the nine `[dyn]T` methods. Each is looked at only
+`impl`s and rules; the ten `[dyn]T` methods, `reserve` among them (*E1*,
+the verification's n1': a program's trait giving `[dyn]T` a `reserve`,
+r1.kl, keeps its meaning, tests/run/e_names). Each is looked at only
 after the type's own methods, its callable fields and every other trait's
 method of that name, so a program on main that gives its iterator a
 `collect` or `rev` by a trait of its own, or `[dyn]T` a `push`/`pop` (a
@@ -26847,7 +26849,7 @@ append rules (the view-in-use check, the `[dyn]` growth checks of
 E's methods join J's "found last" list (jlib.rs's lists gain E's names in
 their own constants: `E_ITER_METHODS` = `collect`, `partition`, `unzip`;
 `E_DEI_METHODS` = `rev`, `rfind`, `rfold`, `nth_back`, `next_back`;
-`DYN_METHODS` = the nine; `VAR_SELF` gains `rfind`, `nth_back` keyed on
+`DYN_METHODS` = the ten, `reserve` too (*E1*, n1'); `VAR_SELF` gains `rfind`, `nth_back` keyed on
 `DoubleEndedIterator` as it is on `Iterator`). `KLC_NO_J_LIBS=1` blanks
 E's regions too (the hidden variable keeps its name).
 
@@ -27354,7 +27356,8 @@ line in chapter 21's Known limitations):
 - `ExactSizeIterator`, `size_hint`, `len()` of iterators: no `rev()`
   after `enumerate`/`zip`/`take`/`skip`/`step_by` (rustc too over an `i64`
   range; not over `into_iter()`: r6), no `rposition` (r14), no capacity
-  hint for `collect`, no `reserve`/`with_capacity`. Later, together.
+  hint for `collect`, no `with_capacity` (`reserve` is in E, ED27: *E1*,
+  the verification's n1'). Later, together.
 - `collect` into `box []T` (c10), into `()` (c16: `()` is no type
   argument), into tuples; `String` from `str`s or `char`s (no such items).
 - `pop`, `remove`, `swap_remove`, `extend_from_slice` on a `[dyn]str` (v8).
@@ -27382,6 +27385,15 @@ line in chapter 21's Known limitations):
   can't be collected into from a view instance, nor inside an `Option`
   or `Result` target: refused at those `collect`s, naming the `from_iter`
   (§35.3.4, §35.7.1; E0b's M1). Rust has no such limit.
+- *E1* (the verification's m3', ED35): **in generic code that one keeping
+  `from_iter` refuses more**: a generic item collecting into `Option<C>`
+  or `Result<C, E>` with `C` its type parameter (`fn opt<C:
+  FromIterator<i64>>(n: i64) -> Option<C> { (0..n).map(|x|
+  Some(x)).collect() }`), or collecting an adapter holding a view into its
+  type parameter `B`, is refused in that item if any `from_iter` of the
+  program keeps its iterator, whatever its callers give `C` or `B` (V-a's
+  conjunction over every `impl`, §32.4.1), the note naming the keeping
+  `impl` (tests/fail/collect_fail). Rust accepts both.
 - `rev`'s qualified form is `DoubleEndedIterator.rev(it)` (IB33).
 
 Accepted by E, refused by rustc: `partition`/`unzip` without a target
@@ -27528,7 +27540,10 @@ finding and its answer; the body above is revised where marked *E0b*.
   again); and `collect` is judged at each call as its one-line body, not
   in `Iterator`'s `Self` verdict. So such a `from_iter` refuses only the
   `collect`s that reach it, each at its call, naming it; e12.kl compiles;
-  an obligation met by klc's own `impl`s needs no model. Cost measured
+  an obligation met by klc's own `impl`s needs no model. (*E1*, the
+  verification's m3': "only the `collect`s that reach it" holds for
+  concrete targets; in generic code with a type-parameter target the
+  conjunction still refuses the generic item, §35.15, ED35.) Cost measured
   (§35.8): +1.5–1.9 ms of a 14.6 ms front end for a program whose
   obligation needs the model; paid only by `Option`/`Result` collects of
   a program's own collection (or view instances it makes itself, as on

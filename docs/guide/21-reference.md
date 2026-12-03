@@ -532,7 +532,11 @@ an associated type.)
 - **Iteration** (chapter 12): the prelude's `Iterator` (`type Item; fn
   next(var self) -> Option<Self.Item>;`, provided: `count`, `last`, `nth`,
   `sum`, `product`, `max`, `min` (`where Self.Item: Ord`), `enumerate`,
-  `zip`, `chain`, `take`, `skip`, `step_by`, `peekable`; milestone J-b's,
+  `zip`, `chain`, `take`, `skip`, `step_by`, `peekable`; milestone E's
+  `collect` (`B: FromIterator<Self.Item>`, `B` from the type expected or
+  `.collect.<B>()`), `unzip` (`Self.Item` a pair: `([dyn]A, [dyn]B)`) and
+  `partition` (taking a function: `([dyn]Self.Item, [dyn]Self.Item)`);
+  milestone J-b's,
   taking a function: the adapters `map`, `filter`, `filter_map`,
   `take_while`, `skip_while`, `map_while`, `inspect`, `flat_map`, `scan`
   and the consumers `for_each`, `fold`, `reduce`, `any`, `all`, `find`,
@@ -541,7 +545,7 @@ an associated type.)
   `find_map` and `position` take `var self`, a temporary too);
   lib/iter.kl's adapters (`iter.Enumerate<I>`, `Zip<A, B>`, `Chain<A, B>`,
   `Take<I>`, `Skip<I>`, `StepBy<I>`, `Peekable<I, T>` with `peek(var self)
-  -> Option<*const T>`, `IntoIter<T>`, `BoxIter<T>`; `Map<I, F, B>`,
+  -> Option<*const T>`, `IntoIter<T>`, `BoxIter<T>`, `Rev<I>`; `Map<I, F, B>`,
   `Filter<I, P>`, `FilterMap<I, F, B>`, `TakeWhile<I, P>`, `SkipWhile<I,
   P>`, `MapWhile<I, F, B>`, `Inspect<I, F>`, `FlatMap<I, F, U>`, `Scan<I,
   St, F, B>`, each keeping its function; one keeping a closure that holds
@@ -556,6 +560,21 @@ an associated type.)
   takes a `box` of one; each item is the body's. A type with an `impl
   Iterator` is never `Copy`. Counts and indexes are `i64`; `take`/`skip`
   of `n <= 0` take or skip nothing; `step_by(k <= 0)` panics.
+  **Collecting and going backwards** (milestone E, chapter 12): the
+  prelude's `FromIterator<A>` (`fn from_iter<I: Iterator<Item = A>>(it: I)
+  -> Self`), which klc implements for `[dyn]T` (of `T`s) and `String` (of
+  `String`s), by rule for `Option<C>` and `Result<C, E>` (from `Option<A>`s
+  and `Result<A, E>`s, `C: FromIterator<A>`, stopping at the first `None`
+  or `Err` as Rust's do, and nested), and a program for its own types;
+  and `DoubleEndedIterator: Iterator` (`fn next_back(var self) ->
+  Option<Self.Item>`, provided `rev(self: Self) -> iter.Rev<Self>`,
+  `nth_back(var self, n)`, `rfind(var self, p)` and `rfold(self, init, f)`),
+  which ranges, `into_iter()` of a `[dyn]T` or `box []T`, and the adapters
+  `map`, `filter`, `filter_map`, `inspect`, `chain`, `peekable` and `rev`
+  have (when what they hold has it), and a program's iterator gets with an
+  `impl`. `enumerate`, `zip`, `take`, `skip`, `step_by`, `take_while`,
+  `skip_while`, `map_while`, `scan` and `flat_map` don't. `chain` fuses
+  each side as Rust's does.
 - **Option, Result, sorting, atomics** (milestone J-b): `Option`'s `map`,
   `map_or`, `map_or_else`, `and_then`, `or_else`, `unwrap_or_else`,
   `ok_or`, `ok_or_else`, `filter`, `is_some_and`, `is_none_or`;
@@ -568,6 +587,18 @@ an associated type.)
   swapped; `str` elements too); `retain` on a `[dyn]T` (chapter 5).
   `fetch_update(f)` on an atomic integer or bool (chapter 19). All found
   after every trait's method of their name.
+- **Collecting, the vector and `rev`** (milestone E): `collect`,
+  `partition`, `unzip` (chapter 12), `rev`, `next_back`, `nth_back`, `rfind`
+  and `rfold` (chapter 12), and a `[dyn]T`'s `push`, `pop`, `insert`,
+  `remove`, `swap_remove`, `truncate`, `clear`, `extend`,
+  `extend_from_slice` and `reserve` (chapters 5 and 6; the table of built-in
+  calls above). They are found after every method of the program's, so a
+  program's own `collect`, `rev`, `push` or `pop` keeps its meaning, and a
+  program's own item named `FromIterator` or `DoubleEndedIterator` hides
+  the prelude's in its module. klc loads their library code only for a
+  program whose own files name one of them (`collect`, `rev`, `pop`,
+  `FromIterator`, ...: `push`, `reserve` and `for i in (0..n).rev()` load
+  nothing). `collect` and `push` grow a `[dyn]` by doubling from 4.
 - **Calls**: `x.m()` (the type's own methods, then a function-typed field,
   then the methods of the traits the file sees; two traits with `m`: write
   `A.m(&x)`), `Trait.m(&x)`, `Trait.f()` (`Self` from the expected type),
@@ -594,8 +625,10 @@ an associated type.)
   `lt`, `le`, `gt`, `ge`), `Ord` (`cmp`, `max`, `min`, `clamp`), `Debug`
   and `Display` (`fmt(self, f: *Formatter)`), `Drop` (`drop(var self)`),
   the conversions `From` (`from`), `Into` (`into`), `TryFrom`
-  (`try_from`, `type Error`) and `TryInto` (`try_into`), and `Iterator`
-  (`type Item`, `next` and its provided methods).
+  (`try_from`, `type Error`) and `TryInto` (`try_into`), `Iterator`
+  (`type Item`, `next` and its provided methods), and milestone E's
+  `FromIterator` (`from_iter`) and `DoubleEndedIterator` (`next_back`, and
+  its provided methods).
   The built-in types have the ones that suit them, as chapter 10's table
   says; `Copy` is structural and can't be implemented. A file's own item
   of the same name (`Drop`, `Formatter`, `drop`, `cmp`) hides the
@@ -841,8 +874,15 @@ free (dropping `b`)`).
 | `panic(msg)` | prints `panic at FILE:LINE:COL: msg` and exits with 101 |
 | `os.eprint(a, b, ...)` | as `print`, to stderr (`use os;`, Linux only; stdout's buffer is written first) |
 | `xs.len`, `xs.cap` | length and capacity (`i64`) |
+| `v.push(x)` | adds one value to a writable `[dyn]T`: `append(&v, x)` |
+| `v.pop()` | the last element out of a `[dyn]T`, as `Option<T>` |
+| `v.insert(i, x)`, `v.remove(i)`, `v.swap_remove(i)` | puts `x` at index `i` (`i <= len`); takes element `i` out, moving the later ones down (`i < len`); takes element `i` out and puts the last in its place. A bad index panics before anything changes, with Rust's message |
+| `v.truncate(n)`, `v.clear()` | drops the elements from index `n` on (all if `n <= 0`), in index order; drops them all. The room is kept |
+| `v.extend(it)`, `v.extend_from_slice(xs)` | pushes the values of an iterator; pushes clones of a slice's elements (`T: Clone`) |
+| `v.reserve(n)` | room for `n` more, so pushing them doesn't grow the array (`n <= 0`: nothing) |
+| `it.collect()`, `it.unzip()` | an iterator's values built into the collection the type expected says (`.collect.<B>()`); an iterator of pairs into `([dyn]A, [dyn]B)` |
 | `E.from_int(n)` | of a C-like enum E: the variant whose value is the integer n, as `Some(v)`, or `None` (`n as E` panics instead) |
-| `(a..b).rev()`, `(a..b).step_by(k)`, `r.rev()` | in a `for` loop only (they make no value): the range backwards, or every k-th value (k above 0, else a panic); they chain |
+| `(a..b).rev()`, `(a..b).step_by(k)`, `r.rev()` | at a `for` loop's top: the range backwards, or every k-th value (k above 0, else a panic); they chain. Anywhere else `rev()` is `DoubleEndedIterator.rev` (a value) and `step_by` is `Iterator`'s |
 | `r.contains(x)`, `r.is_empty()`, `r.len()` | of a range value: is x in it, has it no values, how many it has (a `u64`; a `RangeInclusive` of all 2^64 values of a 64-bit type panics); `r.start()`, `r.end()` of a `RangeInclusive` (a `Range`'s are fields) |
 | `Dev.reg.trigger()` | writes a trigger register |
 | `size_of(T)`, `align_of(T)`, `offset_of(T, field)` | T's size, alignment, or a field's offset, in bytes: compile-time integers that take the context's integer type (chapter 17) |
@@ -1353,6 +1393,14 @@ error: mismatched types: expected [3]i64, found [2]i64
 | ``` `keep` keeps its `T`, so the iterator given for it can't hold a view ``` | `keep`'s `T` doesn't admit views (the note says the first use that keeps it): use the adapter where it is made, or `move` what its closure needs |
 | ``` an `Option` can't hold this iterator, which is both an owner and a view: `iter.Map<..>` ``` (or, through a generic function, ``` an `Option` can't both be an owner and hold a view ```) | an iterator is an owner (it moves); one holding a closure that holds a view can't be put in an `Option`, a tuple or a closure: use it where it is made (`.sum()`, a `for` loop) |
 | ``` this `Pair` holds two views of `n`, and one of them is writable ``` | a view instance's fields are apart, as a tuple's elements: give each its own view |
+| ``` can't tell what `collect` builds here ``` | `collect` builds the type expected: `let v: [dyn]i64 = ...` or `.collect.<[dyn]i64>()` |
+| ``` `String` isn't `FromIterator<i64>`, so `collect` can't build it from these values ``` (and `[dyn]u8`, `box []i64`, `Result<..>` with another error type) | the note says what the iterator gives and the help the fix: `.map(|x| format(x))`; `(0 as u8)..5` or `.map(|x| x as u8)`; collect into a `[dyn]`; collect into the iterator's error type |
+| ``` `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator ``` | the note names the `from_iter` that keeps its iterator (in a struct with a `Drop`, a `box`, an array): don't keep it, or collect without an adapter holding a view closure and not inside an `Option` or `Result` |
+| ``` `unzip` needs an iterator of pairs ``` / ``` `I.Item` isn't known to be a pair ``` | give it `(a, b)` items, or bind `I: Iterator<Item = (A, B)>` |
+| ``` `iter.Enumerate<..>` has no method `rev`: it isn't `DoubleEndedIterator` ``` | `enumerate`, `zip`, `take`, `skip` and `step_by` don't go backwards (no `ExactSizeIterator`): collect it first, then `v.into_iter().rev()`; a type of yours: `impl DoubleEndedIterator` with `next_back` |
+| ``` `pop` changes the `[dyn]`, and `ro` is read-only ``` / ``` ... this [dyn]i64 is a temporary value ``` | declare it with `var`; put the temporary in a `var` first |
+| ``` `pop` can't give out an element of a `[dyn]str` ``` | read the element first, then `truncate` |
+| ``` `push` adds one value ``` | `append(&w, a, b)` adds several |
 | ``` `sort` orders the elements by `Ord`, and `P` isn't `Ord` ``` | `sort_by` with a comparison, or `sort_by_key` with a key that is `Ord` |
 | ``` mismatched types: expected Option<u8>, found Option<i64> ``` (after `Some(1).map(..)`) | give the receiver its type first: `let o: Option<u8> = Some(1);` |
 | `can't infer the type of `x`: write `\|x: i64\|`` | a closure's parameters come from an `Fn` bound or a `fn` type expected; write the type |
@@ -1499,15 +1547,48 @@ error: mismatched types: expected [3]i64, found [2]i64
   `scan`'s types read with the closure's result as an extra argument
   (`iter.Map<I, F, B>`); a program's own trait's `map` on
   its iterator is called where Rust reports the call ambiguous (J's
-  methods come last); no `try_fold`, `try_for_each`, `partition`,
-  `unzip`, `rposition`, `flatten`; no `rev()` but at a range `for`'s top, no `collect`,
+  methods come last); no `try_fold`, `try_for_each`, `flatten`,
   `cycle`, `fuse` or `by_ref` (`for x in &it`), no `IntoIterator`, and no
   iterator over borrowed elements (`xs.iter()`: a struct can't hold a
   view); an iterator gives values, `into_iter()` consumes a `[dyn]T` or
   `box []T`; an iterator is never `Copy`; a field named like one of
   `Iterator`'s methods (`count`) hides the method on that type (fields of a
   struct come first, chapter 11; the error says so: call
-  `Iterator.count(x)`). **Option and Result** (chapter 9):
+  `Iterator.count(x)`). **Collecting, the vector and `rev`** (milestone E,
+  chapters 5, 6 and 12): Kl refuses these, which Rust accepts, each with a
+  help in its message. There is no `ExactSizeIterator`, `size_hint` or
+  `len()` of an iterator, so `rev()` after `enumerate`, `zip`, `take`,
+  `skip` or `step_by` is refused (collect it first, then
+  `v.into_iter().rev()`), there is no `rposition` and `collect` has no
+  capacity hint; `flat_map` has no `next_back`. `collect` doesn't build a
+  `box []T`, a `()` (`Result<(), E>`: a `for` with `?`) or a tuple, nor a
+  `String` from anything but `String`s. An integer-literal range doesn't
+  take the target's item type: `let v: [dyn]u8 = (0..5).collect();` is
+  refused (write `(0 as u8)..5`, or `.map(|x| x as u8)`). Kl has no `_` in a
+  type (no `Vec<_>`) and no inference of the target from a later use
+  (`let v = it.collect(); takes(v);`). `rev`'s full name is
+  `DoubleEndedIterator.rev(it)`. A used-up side of a `chain` is dropped
+  with the chain, where Rust drops it at its first `None`. A program's
+  `impl FromIterator` whose `from_iter` keeps its iterator (in a struct
+  with a `Drop`, a `box`, an array) can't be given an adapter holding a view
+  closure, nor be used in an `Option` or `Result` target (the rule's own
+  adapter views a local): refused at those `collect`s, naming the
+  `from_iter`; and a generic function collecting into `Option<C>` or
+  `Result<C, E>` with a type parameter `C`, or passing such an adapter to
+  `collect` into a type parameter `B`, is refused if *any* `from_iter` of
+  the program keeps its iterator (the error is in the generic function and
+  names that `impl`; Rust has no such limit). An `impl FromIterator<Mine>
+  for [dyn]T` overlaps klc's `impl<T> FromIterator<T> for [dyn]T` and is
+  refused. The vector's methods need a writable `[dyn]` (a `var`, a field
+  or element of one, or a `*[dyn]T`): a temporary receiver is refused too
+  (`mk().pop()`: put it in a `var`; Rust accepts it); `pop`, `remove`,
+  `swap_remove` and `extend_from_slice` aren't there for a `[dyn]str`; on a
+  global `[dyn]T` only `push` and `reserve` are (the others call a library
+  function across a view of a global: `swap` it with a local `var`); `String`
+  has none (`append(&s, ...)`). There is no `with_capacity` (`var v:
+  [dyn]T = []; v.reserve(n);` is it), `reserve_exact`, `shrink_to_fit`,
+  `drain`, `split_off`, `dedup`, `first`, `last`, `is_empty` or `contains`
+  on a `[dyn]`, and no `Extend` trait. **Option and Result** (chapter 9):
   `Some(1).map(|x| x + 1)` into an `Option<u8>` is an error (the
   receiver's literal is an `i64`; Rust infers it); a closure returning
   `Ok(..)` and `Err(..)` needs its return type written, and none can
@@ -1604,10 +1685,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   test` runs tests on this machine and the emulator, not from the PC on
   the board's Linux.
 - **Ranges** (chapter 3) are values and iterators (chapter 12: `zip`,
-  `enumerate`, `sum`, `step_by(k)`, ...), but `.rev()` and its chains are a
-  `for` loop's only (no `DoubleEndedIterator`: `let s = r.rev();` is an
-  error). A range is plain data, copied where Rust's is used
-  up. Ranges are of integers only, both ends written:
+  `enumerate`, `sum`, `step_by(k)`, `rev()`, `collect()`, ...), and
+  `DoubleEndedIterator`s; but `step_by(k)` as a value isn't (as above), so
+  `(0..10).step_by(3).rev()` works only at a `for` loop's top. A range is
+  plain data, copied where Rust's is used up. Ranges are of integers only, both ends written:
   no `a..`, `..b` or `..` values, no struct patterns of a range (`Range {
   start, end }`); a `RangeInclusive` of all 2^64 values has no `len()` (it
   panics).

@@ -98,6 +98,12 @@ fn main() {
     let kept: Kept = (0..3).collect();
     let s: i64 = (0..3).map(|i| xs[i]).sum();
     print(e, " ", kept.n, " ", s, "\n");
+    // The verification's m1' (t5.kl): with that keeping `from_iter` in the
+    // program, a view instance collected into an `Option<[dyn]i64>` and a
+    // `Result<String, E>` (klc's rules over klc's `impl`s).
+    let o: Option<[dyn]i64> = (0..3).map(|i| Some(xs[i])).collect();
+    let rs: Result<String, i64> = (0..3).map(|i| -> Result<String, i64> { Ok(format(xs[i])) }).collect();
+    print(o, " ", rs, "\n");
 }
 
 // out: [0, 1, 2, 3, 4] 5
@@ -109,4 +115,5 @@ fn main() {
 // out: [1, 4, 9] 6
 // out: [5, 6, 7]
 // out: (keep dropped) [0, 1, 2] 3 15
+// out: Some([4, 5, 6]) Ok("456")
 // stderr: leak check: 0 allocations outstanding

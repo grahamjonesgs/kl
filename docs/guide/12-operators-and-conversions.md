@@ -564,6 +564,7 @@ those that take a function are in the next section):
 | `take(n)`, `skip(n)` | the first `n`, or the rest after them (none or all if `n <= 0`) |
 | `step_by(k)` | the first value, then every `k`-th (panics unless `k > 0`) |
 | `peekable()` | the same values, with `peek()` to look at the next one first |
+| `collect()`, `unzip()` | the values gathered into the collection the type expected says, or the two parts of each pair in two `[dyn]`s ("Collecting", below) |
 
 The adapters are lib/iter.kl's structs (`iter.Enumerate<Fib>`,
 `iter.Take<iter.Skip<Fib>>`), named with `use iter;` when a function
@@ -629,6 +630,7 @@ fn main() {
 | `position(p)` | the first value's index (an `i64`) that `p(x)` says `true` of |
 | `max_by_key(f)`, `min_by_key(f)` | the value whose key `f(&x)` is largest (the last of equals) or smallest (the first) |
 | `max_by(f)`, `min_by(f)` | the same, by a comparison `f(&a, &b)` giving a `cmp.Ordering` |
+| `partition(p)` | two `[dyn]`s: the values `p(&x)` says `true` of, then the others (below) |
 
 A function value works where a closure does (`map(double)`, `max_by(by_len)`).
 `any`, `all`, `find`, `find_map` and `position` take `var self`, as Rust's
@@ -898,6 +900,423 @@ In handlers, the iterator methods are checked at each instance, as the
 operators are: `(0..4).enumerate()` or a counter of yours in an `every`
 handler is fine, though some other `impl Iterator` of the program
 allocates.
+`collect`, `partition` and `unzip` build a `[dyn]`, which allocates, so
+they are refused in a handler (chapter 19); `rev()`, `next_back` and the
+other `DoubleEndedIterator` methods on a range are fine.
+
+### Collecting
+
+`collect()` runs an iterator and builds a collection of the values, as in
+Rust. Which collection is a type that must be visible: the type a `let`, a
+parameter, a field or a function's result expects, or `.collect.<B>()`
+(type arguments follow a dot, chapter 10). Kl never guesses it. The
+collection's type is `FromIterator<A>` for the iterator's items `A`, a
+prelude trait with one function, `from_iter`; `collect` is `B.from_iter(it)`.
+
+| Target | Built from | Notes |
+|---|---|---|
+| `[dyn]T` | `T`s | klc's `impl<T> FromIterator<T> for [dyn]T` |
+| `String` | `String`s | their texts joined; numbers aren't `String`s: `.map(|x| format(x))` first |
+| `Option<C>` | `Option<A>`s | `C` is collected from the `A`s; the first `None` gives `None` |
+| `Result<C, E>` | `Result<A, E>`s | the first `Err` is the result, with its error as it is |
+| a type of yours | what its `impl FromIterator<A>` says | below |
+
+The adapters and consumers of this chapter are all collected the same way,
+the ones holding a closure that views something included. The result
+owns nothing the iterator viewed, so the viewed places are free again after
+the `collect`:
+
+```kl flags="--leak-check"
+fn main() {
+    // The type expected says what `collect` builds.
+    let squares: [dyn]i64 = (1..=5).map(|x| x * x).collect();
+    // The adapter's closure views `names`; the result owns nothing of it.
+    let names = ["pump", "door", "fan", "valve"];
+    let long: [dyn]i64 = (0..names.len).filter(|i| names[*i].len > 3).collect();
+    print(squares, " ", long, "\n");
+    // Or the type is written after the call.
+    print((0..4).map(|x| x * 3).collect.<[dyn]i64>(), "\n");
+    let csv: String = squares.into_iter().map(|x| format(x, ";")).collect();
+    print(csv, "\n");
+}
+```
+```text output
+[1, 4, 9, 16, 25] [0, 1, 3]
+[0, 3, 6, 9]
+1;4;9;16;25;
+```
+```text stderr
+0 allocations outstanding
+```
+
+With no type to say what to build, `collect` is an error, and the message
+gives the two fixes:
+
+```kl fail
+fn main() {
+    let v = (0..5).collect();
+    print(v.len, "\n");
+}
+```
+```text error
+error: can't tell what `collect` builds here: nothing says which collection
+help: give the result a type (`let v: [dyn]i64 = ...`) or write `.collect.<[dyn]i64>()`
+```
+
+Some targets are refused, each with a help. A `box []T` isn't collected
+into (Rust's `Box<[T]>` is): collect into a `[dyn]T`. Nor is `()` (a
+`Result<(), E>`: run a `for` loop with `?` instead) or a tuple (`unzip` is
+the pair). A `String` comes from `String`s only: an iterator gives values,
+never `str` views (chapter 6), and Kl has no `char`. An
+integer-literal range gives `i64`s (chapter 3), so `let u: [dyn]u8 =
+(0..5).collect();` is refused, where Rust infers `u8` for the range: write
+`((0 as u8)..5)`, or `.map(|x| x as u8)`.
+
+```kl fail
+fn main() {
+    let s: String = (0..3).collect();
+    let u: [dyn]u8 = (0..5).collect();
+}
+```
+```text error
+error: `String` isn't `FromIterator<i64>`, so `collect` can't build it from these values
+help: make them `String`s first: `.map(|x| format(x))`
+error: `[dyn]u8` isn't `FromIterator<i64>`, so `collect` can't build it from these values
+help: the range's values are `i64`: give its start the type, `(0 as u8)..`, or convert them, `.map(|x| x as u8)`
+```
+
+**`Option` and `Result`** targets have Rust's short-circuit: `collect` pulls
+values until the first `None` or `Err`, builds the result from the ones
+before it, and asks for no more. The collection built so far is dropped
+after the `Err` is made. They nest (`Option<Option<[dyn]i64>>`), and the
+inner collection may be a type of yours. With `?`, the type is written
+after the call:
+
+```kl
+fn parse(n: i64) -> Result<i64, String> {
+    if n < 3 { Ok(n * 10) } else { Err(format("bad ", n)) }
+}
+
+fn all_parsed(upto: i64) -> Result<i64, String> {
+    let v = (0..upto).map(parse).collect.<Result<[dyn]i64, String>>()?;
+    Ok(v.len)
+}
+
+fn main() {
+    let all: Option<[dyn]i64> = (1..4).map(|x| Some(x)).collect();
+    var calls = 0;
+    let some: Option<[dyn]i64> = (1..9).map(|x| {
+        calls += 1;
+        if x < 3 { Some(x) } else { None }
+    }).collect();
+    print(all, " ", some, " after ", calls, " calls\n");
+    let ok: Result<[dyn]i64, String> = (0..3).map(parse).collect();
+    let bad: Result<[dyn]i64, String> = (0..6).map(parse).collect();
+    print(ok, " ", bad, "\n");
+    print(all_parsed(3), " ", all_parsed(5), "\n");
+}
+```
+```text output
+Some([1, 2, 3]) None after 3 calls
+Ok([0, 10, 20]) Err("bad 3")
+Ok(3) Err("bad 3")
+```
+
+`let v: [dyn]i64 = it.collect()?;` works too when the items' error type is
+the function's: `?` says what the function's error is, so `collect` builds
+a `Result<[dyn]i64, E>` of that. (Rust refuses it as ambiguous.) With
+another error type, the message says to collect into a `Result` of the
+items' error type, `.collect.<Result<[dyn]i64, bool>>()`, and convert its
+error.
+
+```kl
+fn parse(n: i64) -> Result<i64, String> {
+    if n < 3 { Ok(n) } else { Err(format("bad ", n)) }
+}
+
+fn count(upto: i64) -> Result<i64, String> {
+    let v: [dyn]i64 = (0..upto).map(parse).collect()?;
+    Ok(v.len)
+}
+
+fn main() {
+    print(count(2), " ", count(5), "\n");
+}
+```
+```text output
+Ok(2) Err("bad 3")
+```
+
+**A collection of yours** implements `FromIterator<A>` for the items it is
+built from. `from_iter` is generic over the iterator, and `collect` calls
+it, inside an `Option` or a `Result` too:
+
+```kl
+/// How many values there were, and their total.
+struct Tally { n: i64, total: i64 }
+
+impl FromIterator<i64> for Tally {
+    fn from_iter<I: Iterator<Item = i64>>(it: I) -> Tally {
+        var t = Tally { n: 0, total: 0 };
+        for x in it {
+            t.n += 1;
+            t.total += x;
+        }
+        t
+    }
+}
+
+fn main() {
+    let t: Tally = (1..5).collect();
+    print(t.n, " ", t.total, "\n");
+    let o: Option<Tally> = (1..5).map(|x| Some(x)).collect();
+    print(o.unwrap().total, "\n");
+}
+```
+```text output
+4 10
+10
+```
+
+A `from_iter` of yours that *keeps* its iterator (in a struct with a `Drop`,
+a `box` or an array) can't be given an adapter holding a view closure, and
+can't be used inside an `Option` or `Result` target, whose rule gives it
+such an adapter: those `collect`s are errors that name the `from_iter`
+(chapter 21). An `impl FromIterator<Mine> for [dyn]T` of yours overlaps
+klc's `impl<T> FromIterator<T> for [dyn]T` and is refused where you write
+it.
+
+### Splitting: `partition` and `unzip`
+
+`partition(p)` gives two `[dyn]`s: the values `p(&x)` says `true` of, then
+the others. `unzip()` of an iterator of pairs gives the first parts and
+the second parts, each in a `[dyn]`. Both always give `[dyn]`s, so no type
+is needed, where Rust's `partition` and `unzip` take any collection:
+
+```kl flags="--leak-check"
+fn main() {
+    let (even, odd): ([dyn]i64, [dyn]i64) = (1..=6).partition(|x| *x % 2 == 0);
+    print(even, odd, "\n");
+    let (short, long) = (0..6).map(|x| format("n", x * 5)).partition(|s| s.len < 3);
+    print(short, long, "\n");
+    let (ns, squares) = (1..5).map(|x| (x, x * x)).unzip();
+    print(ns, squares, "\n");
+    var pairs: [dyn](i64, String) = [];
+    append(&pairs, (1, format("one")), (2, format("two")));
+    let (nums, words): ([dyn]i64, [dyn]String) = pairs.into_iter().unzip();
+    print(nums, words, "\n");
+}
+```
+```text output
+[2, 4, 6][1, 3, 5]
+["n0", "n5"]["n10", "n15", "n20", "n25"]
+[1, 2, 3, 4][1, 4, 9, 16]
+[1, 2]["one", "two"]
+```
+```text stderr
+0 allocations outstanding
+```
+
+`unzip` of values that aren't pairs is an error, and so is one over
+`I.Item` when `I`'s items aren't known to be a pair (bind them, `I:
+Iterator<Item = (A, B)>`):
+
+```kl fail
+fn main() {
+    let (a, b) = (0..3).unzip();
+}
+```
+```text error
+error: `unzip` needs an iterator of pairs, and this one gives an `i64`
+note: it splits each `(a, b)` into two `[dyn]`s
+```
+
+### From the back: `rev` and `DoubleEndedIterator`
+
+`DoubleEndedIterator` (the prelude's) is an `Iterator` that can also give
+its last value: `next_back(var self)` gives the last one not yet given,
+`None` when `next` and `next_back` have met. Its provided methods are
+Rust's `rev()`, `nth_back(n)`, `rfind(p)` and `rfold(init, f)`. `rev()` is
+a value of the type `iter.Rev<I>`, which an iterator may be mapped,
+collected or kept as:
+
+```kl
+fn main() {
+    // `rev()` is a value: it can be kept, mapped and collected.
+    let back: [dyn]i64 = (0..5).rev().map(|x| x * 2).collect();
+    let r = (1..4).rev();
+    for x in r {
+        print(x, " ");
+    }
+    print(back, "\n");
+    var words: [dyn]String = [];
+    append(&words, format("a"), format("b"), format("c"));
+    for s in words.into_iter().rev() {
+        print(s, " ");
+    }
+    print("\n");
+    // `next_back` takes from the end, `next` from the front.
+    var it = 1..=6;
+    print(it.next_back(), it.next(), it.nth_back(1), it, "\n");
+    print((0..10).rfind(|x| *x % 4 == 1), " ", (1..=3).rfold(0, |a, x| a * 10 + x), "\n");
+}
+```
+```text output
+3 2 1 [8, 6, 4, 2, 0]
+c b a 
+Some(6)Some(1)Some(4)2..=3
+Some(9) 321
+```
+
+At the top of a `for` over a range, `(0..5).rev()` is still chapter 3's loop
+(and makes no iterator); anywhere else it is `DoubleEndedIterator.rev`.
+Written in full, `DoubleEndedIterator.rev(it)` is the trait's.
+
+**Which iterators go backwards.** Those that know where their other end is:
+
+| Has it | Because |
+|---|---|
+| ranges (also `RangeInclusive`) | the ends are fields |
+| `into_iter()` of a `[dyn]T` or a `box []T` | the elements are in hand (`next_back` shortens what the iterator holds; those neither end gave are dropped with it) |
+| `map`, `filter`, `filter_map`, `inspect`, `peekable`, `rev` | they go backwards when the iterator inside does |
+| `chain` | when both sides do; `b` is asked first |
+| an iterator of yours with an `impl DoubleEndedIterator` | it writes `next_back` |
+
+These don't:
+
+| Hasn't | Why |
+|---|---|
+| `enumerate`, `zip`, `take`, `skip`, `step_by` | Rust's go backwards only when they know their length (`ExactSizeIterator`, which Kl doesn't have), so `.enumerate().rev()` is refused; collect first, then `v.into_iter().rev()` |
+| `take_while`, `skip_while`, `map_while`, `scan` | in Rust too: they depend on the values from the front |
+| `flat_map` | not yet |
+
+The error says which of these an iterator is. There is no `rposition` (it
+needs the length: `rev()` then `position`, counting from the back), no
+`size_hint` and no `len()` of an iterator. A `for` over a range still takes
+`.rev()` and `.step_by(k)` in any order (chapter 3); as a value,
+`(0..10).step_by(3).rev()` is an `iter.StepBy`, which has no `rev`:
+
+```kl fail
+struct Down { n: i64 }
+
+impl Iterator for Down {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.n == 0 {
+            return None;
+        }
+        self.n -= 1;
+        Some(self.n)
+    }
+}
+
+fn main() {
+    let a = (0..3).enumerate().rev();
+    let b = (0..10).step_by(3).rev();
+    let d = (Down { n: 3 }).rev();
+}
+```
+```text error
+error: `iter.Enumerate<Range<i64>>` has no method `rev`: it isn't `DoubleEndedIterator`
+note: `enumerate`, `zip`, `take`, `skip` and `step_by` go backwards in Rust only when they know their length (`ExactSizeIterator`), which Kl doesn't have yet
+help: collect it first (`let v: [dyn]T = ...collect();`), then `v.into_iter().rev()`
+error: `iter.StepBy<Range<i64>>` has no method `rev`: it isn't `DoubleEndedIterator`
+error: `Down` has no method `rev`: it isn't `DoubleEndedIterator`
+help: give it one: `impl DoubleEndedIterator for Down { fn next_back(var self) -> Option<..> { ... } }`
+```
+
+An iterator of yours is given the trait with an `impl`; the provided
+methods and generic code work on it:
+
+```kl
+struct Up { lo: i64, hi: i64 }
+
+impl Iterator for Up {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.lo < self.hi {
+            self.lo += 1;
+            Some(self.lo - 1)
+        } else {
+            None
+        }
+    }
+}
+
+impl DoubleEndedIterator for Up {
+    fn next_back(var self) -> Option<i64> {
+        if self.lo < self.hi {
+            self.hi -= 1;
+            Some(self.hi)
+        } else {
+            None
+        }
+    }
+}
+
+fn last_two<I: DoubleEndedIterator>(it: I) -> (Option<I.Item>, Option<I.Item>) {
+    var it = it;
+    let a = it.next_back();
+    let b = it.next_back();
+    (b, a)
+}
+
+fn main() {
+    let v: [dyn]i64 = (Up { lo: 0, hi: 4 }).rev().collect();
+    print(v, " ", last_two(Up { lo: 0, hi: 4 }), " ", last_two((0..9).map(|x| x * x)), "\n");
+    print((Up { lo: 0, hi: 10 }).rfind(|x| *x % 3 == 0), "\n");
+}
+```
+```text output
+[3, 2, 1, 0] (Some(2), Some(3)) (Some(49), Some(64))
+Some(9)
+```
+
+`rfind` and `nth_back` work on a temporary iterator, as `find` does; `next_back`
+on one doesn't, as `next` doesn't.
+
+### `chain` fuses its sides
+
+Rust's `chain` stops asking a side once it has given `None`, and Kl's
+does the same: after `a` gives `None` to `next` it is never asked again,
+and `b` likewise to `next_back`. An iterator that gives values again after a
+`None` shows it. `b` is not fused by `next`'s `None`, so it is asked again
+on the next call, as in Rust:
+
+```kl
+/// Gives `None` at every third call, and values between.
+struct Hiccup { n: i64 }
+
+impl Iterator for Hiccup {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        self.n += 1;
+        print("(", self.n, ")");
+        if self.n % 3 == 0 { None } else { Some(self.n) }
+    }
+}
+
+fn main() {
+    var c = (Hiccup { n: 0 }).chain(Hiccup { n: 99 });
+    for _ in 0..8 {
+        print(c.next(), "\n");
+    }
+}
+```
+```text output
+(1)Some(1)
+(2)Some(2)
+(3)(100)Some(100)
+(101)Some(101)
+(102)None
+(103)Some(103)
+(104)Some(104)
+(105)None
+```
+
+The one difference left is when a side that is used up is dropped: Rust
+drops it at its first `None`, Kl with the chain. Only an iterator with a
+`Drop` shows it.
 
 ## Where Kl differs from Rust
 
@@ -926,21 +1345,53 @@ allocates.
   `impl ops.Add` of the program allocates.
 - **Iterators**: a lazy adapter (`map`, `filter`, ...) holding a closure
   that holds a view is a view itself (above), so it can't be stored or put
-  beside an owner (Rust's adapters may be, with their lifetimes); `map`'s, `filter_map`'s, `map_while`'s and `scan`'s types read
-  with one argument more than Rust's (`iter.Map<I, F, B>`, `B` the
-  closure's result).
-  No `try_fold`, `try_for_each` (no `Try` trait), `partition`, `unzip` (no
-  `collect`), `rposition`, `flatten`, `cmp_by`, `eq_by`, `is_sorted_by`. A
-  program's own trait's `map` on its iterator is called where Rust would
-  report the call ambiguous: `Iterator`'s methods that take a function are
-  found after every trait's. No `rev()` but at the top of a `for` over a
-  range (no `DoubleEndedIterator`), no `collect`, `cycle`, `fuse`, `by_ref`
-  (`for x in &it` is it) or `iter()` over borrowed elements; no
-  `IntoIterator` (`for x in coll` takes an iterator, a range or a built-in
-  sequence). Counts and indexes are `i64`, and `take(n)`, `skip(n)` with
-  `n <= 0` take or skip nothing where Rust's `usize` can't be negative. An
-  iterator is never `Copy` (Rust's ranges aren't either; Kl's are, and stay
-  plain data). `peek()` gives an `Option<*const T>`. An integer literal
-  doesn't take its type from a `sum()` after it: `let t: u8 =
-  (1..=5).sum();` is a range of `i64`s, so write the range's ends as `u8`s.
-  An `f64` sum starts from -0.0, as Rust's: the sum of nothing is `-0`.
+  beside an owner (Rust's adapters may be, with their lifetimes); `map`'s,
+  `filter_map`'s, `map_while`'s and `scan`'s types read with one argument
+  more than Rust's (`iter.Map<I, F, B>`, `B` the closure's result).
+  No `try_fold`, `try_for_each` (no `Try` trait), `flatten`, `cmp_by`,
+  `eq_by`, `is_sorted_by`. A program's own trait's `map` on its iterator is
+  called where Rust would report the call ambiguous: `Iterator`'s methods
+  that take a function are found after every trait's (E's `collect`,
+  `rev` and the vector's methods too). No `cycle`, `fuse`, `by_ref` (`for x
+  in &it` is it) or `iter()` over borrowed elements; no `IntoIterator` (`for
+  x in coll` takes an iterator, a range or a built-in sequence). Counts and
+  indexes are `i64`, and `take(n)`, `skip(n)` with `n <= 0` take or skip
+  nothing where Rust's `usize` can't be negative. An iterator is never
+  `Copy` (Rust's ranges aren't either; Kl's are, and stay plain data).
+  `peek()` gives an `Option<*const T>`. An integer literal doesn't take its
+  type from a `sum()` after it: `let t: u8 = (1..=5).sum();` is a range of
+  `i64`s, so write the range's ends as `u8`s. An `f64` sum starts from
+  -0.0, as Rust's: the sum of nothing is `-0`.
+- **`collect` and `rev`** (milestone E) refuse these, which Rust accepts, each
+  with a help in its message:
+  - `ExactSizeIterator`, `size_hint` and `len()` of iterators are missing, so
+    `rev()` after `enumerate`, `zip`, `take`, `skip` or `step_by` is
+    refused (Rust accepts it over `into_iter()`; an `i64` range isn't
+    `ExactSizeIterator` in Rust either), there is no `rposition`, and
+    `collect` has no capacity hint. `flat_map` has no `next_back`.
+  - `collect` into a `box []T`, a `()` (a `Result<(), E>`) or a tuple; into a
+    `String` from `str`s or `char`s (Kl has neither as items).
+  - An integer-literal range doesn't take the target's item type:
+    `let v: [dyn]u8 = (0..5).collect();` is refused (the range is of
+    `i64`s), where Rust infers `u8`.
+  - There is no `Vec<_>`: Kl has no `_` in types, so the target is written
+    out. There is no inference from a later use (`let v = it.collect();
+    takes(v);`).
+  - A `from_iter` of yours that keeps its iterator (in a struct with a
+    `Drop`, a `box` or an array) can't be given an adapter holding a view
+    closure, nor be used in an `Option` or `Result` target. A generic
+    function that collects into `Option<C>` or `Result<C, E>` with a
+    type parameter `C` (or hands an adapter holding a view closure to
+    `collect` into a type parameter `B`) is refused if *any* `from_iter`
+    of the program keeps its iterator, where Rust has no such limit; the
+    error is in the generic function and names that `impl`.
+  - An `impl FromIterator<Mine> for [dyn]T` overlaps klc's, and is refused.
+  - `DoubleEndedIterator.rev(it)` is the full name of `rev` (a program's own
+    `rev` keeps its meaning).
+  - `chain` drops a used-up side with the chain, where Rust drops it at its
+    first `None`.
+
+  Kl accepts these, which Rust refuses: `partition` and `unzip` with no type
+  written for the result (they always give two `[dyn]`s), and `let v:
+  [dyn]i64 = it.collect()?;` when the items' error type is the
+  function's.

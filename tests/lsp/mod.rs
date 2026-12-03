@@ -1884,7 +1884,7 @@ fn collect(s: &mut Session) -> Result<(), String> {
         let (l, c) = pos(t, pat, 0, pat.len());
         format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{l},"character":{c}}}}}"#, q(&uri))
     };
-    let half = text.replace("    print(v, last, back, s, \"\n\");\n", "    v.\n    s.\n    let it = (0..3).map(|x| x);\n    it.\n    let en = (0..3).enumerate();\n    en.\n    print(v, last, back, s, \"\n\");\n");
+    let half = text.replace("    print(v, last, back, s, \"\\n\");\n", "    v.\n    s.\n    let it = (0..3).map(|x| x);\n    it.\n    let en = (0..3).enumerate();\n    en.\n    print(v, last, back, s, \"\\n\");\n");
     change(s, &uri, 2, &half);
     let c = s.request(5210, "textDocument/completion", &dot(&half, "    v."))?;
     has("completion on a `[dyn]`", &c, &[r#""label":"push""#, r#""label":"pop""#, r#""label":"insert""#, r#""label":"swap_remove""#, r#""label":"extend_from_slice""#, r#""label":"reserve""#, r#""label":"retain""#])?;

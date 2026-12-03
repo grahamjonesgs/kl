@@ -69,6 +69,9 @@ after the next boot.
   `--leak-check` reports at the end, as on Linux, and `--checked` works too
   (its stack is the 64 KiB at the top of RAM, above the heap). Owners are
   dropped here as anywhere (chapter 6); a panic or `os.exit` drops nothing.
+  A `[dyn]` that grows doubles its room, so while it grows it can hold up to
+  twice what it ends with: `reserve(n)` first, then `push` or `extend`
+  (chapter 19).
 - **The stack is small**, and a drop that recurses uses it. A list (one
   `box` of its own type) is dropped in a loop, however long, but a tree is
   dropped by recursion, a frame for each level, so its depth is the tree's

@@ -261,6 +261,106 @@ comparison gets two read-only pointers (`*const T`, chapter 6) and gives
 a `cmp.Ordering` (chapter 11); the key is computed at each comparison.
 The closures may read anything around them (`weight` above).
 
+### Methods of a growable array
+
+A `[dyn]T` (chapter 6) has the methods of Rust's `Vec`, besides `append`
+and `retain`. They change the array, so each needs one that is writable: a
+`var`, a field or element of one, or a `*[dyn]T` (chapter 6 has the
+errors for the others).
+
+| Method | Does |
+|---|---|
+| `v.push(x)` | adds `x` at the end: exactly `append(&v, x)`, with one value |
+| `v.pop()` | takes the last element out: `Some(x)`, or `None` if there is none |
+| `v.insert(i, x)` | puts `x` at index `i`, moving the elements from `i` up one place (`i <= v.len`) |
+| `v.remove(i)` | takes element `i` out and gives it, moving the later ones down (`i < v.len`) |
+| `v.swap_remove(i)` | takes element `i` out and puts the last one in its place: no moving, but the order changes |
+| `v.truncate(n)` | drops the elements from index `n` on, in index order; all of them if `n <= 0`, none if `n >= v.len`; the room is kept |
+| `v.clear()` | drops all the elements; the room is kept |
+| `v.extend(it)` | pushes each value of an iterator (chapter 12); a `[dyn]` is given as `w.into_iter()` |
+| `v.extend_from_slice(xs)` | pushes a clone of each element of a slice (`T` is `Clone`) |
+| `v.reserve(n)` | makes room for `n` more elements, so that pushing them doesn't grow the array; `n <= 0` does nothing |
+
+```kl flags="--leak-check"
+struct Queue {
+    items: [dyn]String,
+}
+
+fn fill(v: *[dyn]i64, n: i64) {
+    for i in 0..n {
+        v.push(i * i);
+    }
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    fill(&v, 6);
+    print(v, "\n");
+    v.insert(1, -1);
+    let last = v.pop();
+    let third = v.remove(2);
+    let swapped = v.swap_remove(0);
+    print(v, " ", last, " ", third, " ", swapped, "\n");
+    v.truncate(2);
+    print(v, " ");
+    v.extend((7..9).map(|x| x * 2));
+    let tail = [1, 2];
+    v.extend_from_slice(tail[..]);
+    print(v, " ");
+    v.clear();
+    print(v.len, " ", v.cap, "\n");
+    // `reserve(n)` makes room for `n` more: pushing them doesn't grow `w`.
+    var w: [dyn]i64 = [];
+    w.reserve(100);
+    let room = w.cap;
+    fill(&w, 100);
+    print(w.len, " ", w.cap == room, " ", room >= 100, "\n");
+    // A field of a `var` is as writable as the `var`.
+    var q = Queue { items: [] };
+    q.items.push(format("a"));
+    q.items.push(format("b"));
+    q.items.insert(0, format("z"));
+    print(q.items.pop(), " ", q.items, "\n");
+}
+```
+```text output
+[0, 1, 4, 9, 16, 25]
+[16, -1, 4, 9] Some(25) 1 0
+[16, -1] [16, -1, 14, 16, 1, 2] 0 8
+100 true true
+Some("b") ["z", "a"]
+```
+```text stderr
+0 allocations outstanding
+```
+
+Like an index, `insert`, `remove` and `swap_remove` check their index
+against the length, and panic before anything changes. The message is
+Rust's, and the location is the method's name; the indexes are `i64`, so
+`-1` is out of range too:
+
+```kl exit=101
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    v.insert(5, 2);
+}
+```
+```text stderr
+insertion index (is 5) should be <= len (is 1)
+```
+
+(`remove` says `removal index (is 2) should be < len (is 2)` and
+`swap_remove` `swap_remove index (is 2) should be < len (is 2)`.) `v.reserve(n)`
+on a new `var v: [dyn]T = [];` is Rust's `Vec::with_capacity(n)`, which Kl
+doesn't have; `reserve_exact`, `shrink_to_fit`, `drain`, `split_off`,
+`dedup`, `first`, `last`, `is_empty` and `contains` aren't there either
+(`v.len == 0` is the length test). A `String` has none of these methods:
+it has `append(&s, ...)` (chapter 6).
+
+On a `[dyn]str`, `push`, `insert`, `truncate`, `clear` and `reserve` work;
+`pop`, `remove`, `swap_remove` and `extend_from_slice` are refused (chapter 6).
+
 ## Read-only views
 
 `let` data can't be changed through its variable, or through anything made
