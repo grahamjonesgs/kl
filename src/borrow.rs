@@ -2782,6 +2782,26 @@ impl<'a> Builder<'a> {
                 }
                 return Some(t);
             }
+            // A view instance that owns, reached through a view (`*p`):
+            // moved, as an owner (refused through a view), with the loans
+            // of the view (milestone V-a, the built core review's audit).
+            if mode == Mode::Value && self.owner_type(&e.ty) {
+                let p = self.place(e);
+                let v = match &p {
+                    Place::View(v, _) => Some(*v),
+                    _ => None,
+                };
+                self.mov(p, e, false);
+                return Some(match v {
+                    Some(v) => {
+                        let t = self.temp();
+                        self.set_base(t, v);
+                        self.emit(Ev::Copy { dst: t, srcs: vec![v] });
+                        t
+                    }
+                    None => self.static_var(),
+                });
+            }
             // A str in storage: static.
             let p = self.place(e);
             self.read(p, e.span, true);
