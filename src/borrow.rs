@@ -2982,9 +2982,23 @@ impl<'a> Builder<'a> {
         // An `Option` or `Result` holding a view (milestone O): its views
         // are bound with its loans. It lives only in a local (or is a
         // temporary): views can't be stored anywhere else, or pointed to.
-        let sv = if self.view_like(&s.ty) { Some(self.view(s)) } else { None };
+        // A view instance that owns (milestone V-a, the built review's
+        // BLOCKER 1) is an owner too: a place is matched in place (its
+        // loans read, not moved), a temporary is taken by the arms.
+        let owning = self.view_like(&s.ty) && self.owner_type(&s.ty);
+        let sv = if owning {
+            Some(match self.expr(s, if is_place(s) { Mode::Read } else { Mode::Value }) {
+                Some(v) => v,
+                None => self.static_var(),
+            })
+        } else if self.view_like(&s.ty) {
+            Some(self.view(s))
+        } else {
+            None
+        };
         let sp = match &s.kind {
             H::Local(id) if sv.is_some() => Some(Place::Path(Path { root: Root::Local(*id), proj: Vec::new() })),
+            _ if owning && is_place(s) => Some(self.place(s)),
             _ if sv.is_some() => None,
             _ if is_place(s) => Some(self.place(s)),
             _ => {
@@ -2994,7 +3008,7 @@ impl<'a> Builder<'a> {
         };
         // A temporary that owns (milestone A): each arm takes it, and drops
         // what its bindings leave at its end (plan §27.3.5).
-        let scrut_temp = sv.is_none() && !is_place(s) && self.owning_temp(s, Mode::Value);
+        let scrut_temp = (sv.is_none() || owning) && !is_place(s) && self.owning_temp(s, Mode::Value);
         // The variants the arms so far took without a guard (milestone A):
         // a later arm knows the value isn't one of them.
         let mut covered: BTreeSet<usize> = BTreeSet::new();
@@ -3103,7 +3117,8 @@ impl<'a> Builder<'a> {
             }
             for p in &arm.pats {
                 for id in p.binds() {
-                    if self.owner_local(id) && self.local_var[id].is_none() {
+                    // (A view instance that owns too: milestone V-a.)
+                    if self.owner_local(id) {
                         let k = self.frames.len() - 1;
                         self.frames[k].items.push(Item::Local(id));
                     }
@@ -3216,7 +3231,21 @@ impl<'a> Builder<'a> {
         if let Some(sv) = sv {
             let mut ids = Vec::new();
             self.binds_at(p, &s.ty, &mut Vec::new(), &mut ids);
-            for (id, projs, _) in ids {
+            for (id, projs, pt) in ids {
+                // A part bound by value that owns (a view instance that owns,
+                // milestone V-a): moved out of the place (a temporary's arm
+                // takes it, `scrut_temp`).
+                let owning = self.f.locals[id].ty == pt && self.owner_type(&pt);
+                let pp = sp.clone().map(|pl| {
+                    let mut pl = pl;
+                    for pr in &projs {
+                        pl.push(*pr);
+                    }
+                    pl
+                });
+                if owning && let Some(pl) = &pp {
+                    moves.push((pl.clone(), s, id));
+                }
                 match self.local_var[id] {
                     Some(lv) => {
                         self.emit(Ev::Copy { dst: lv, srcs: vec![sv] });
@@ -3225,13 +3254,14 @@ impl<'a> Builder<'a> {
                             let (path, exact) = proj_path(&projs);
                             self.emit(Ev::Part { dst: lv, src: sv, path, exact });
                         }
+                        if owning {
+                            self.bind_local(id);
+                        }
                     }
                     None => {
-                        if let Some(pl) = sp {
-                            let mut pl = pl.clone();
-                            for pr in projs {
-                                pl.push(pr);
-                            }
+                        if let Some(pl) = pp
+                            && !owning
+                        {
                             self.read(pl, self.f.locals[id].span, true);
                         }
                         self.bind_local(id);
