@@ -1,0 +1,20 @@
+// Milestone V-a, the built verification's probe u3a.kl (~/.cache/kl-va-built-review/verify/p): a pattern on an owning part of an owning temporary view instance (Va-f14), or `take` of an `Option` in a template.
+
+enum E<I> { A(I), B(i64) }
+struct W<I> { it: I, n: i64 }
+struct W2<I> { a: I, b: I }
+struct O<I> { w: W<I>, m: i64 }
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn mk(n: i64) -> [dyn]i64 { var xs: [dyn]i64 = []; var i = 0; while i < n { append(&xs, i + 1); i += 1; } xs }
+fn id<T>(x: T) -> T { x }
+// if let on an enum part of a temporary view instance
+struct WE<I> { e: E<I>, n: i64 }
+fn mkwe<I: Iterator<Item = i64>>(it: I) -> WE<I> { WE { e: E.A(it), n: 1 } }
+fn main() {
+    var k = 1;
+    if let E.A(it) = mkwe(mk(3).into_iter().map(|x| x + k)).e { print(total(it), "\n"); }
+}
+
+// flags: --leak-check
+// out: 9
+// stderr: leak check: 0 allocations outstanding

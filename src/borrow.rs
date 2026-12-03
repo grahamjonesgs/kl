@@ -3059,7 +3059,17 @@ impl<'a> Builder<'a> {
         // BLOCKER 1) is an owner too: a place is matched in place (its
         // loans read, not moved), a temporary is taken by the arms.
         let owning = self.view_like(&s.ty) && self.owner_type(&s.ty);
-        let sv = if owning {
+        // An owning part of an owning temporary view instance
+        // (`mkwe(..).e`, the built verification's MAJOR 1): moved out of
+        // the temporary (`place_value`'s part of a temporary), then matched
+        // as a temporary in flight.
+        let part_of_temp = owning && is_place(s) && tuple_root(s, &self.prog.defs()).is_some_and(|r| !is_place(r)) && elem_path(s, tuple_root(s, &self.prog.defs()).unwrap()).is_some();
+        let sv = if part_of_temp {
+            Some(match self.expr(s, Mode::Value) {
+                Some(v) => v,
+                None => self.static_var(),
+            })
+        } else if owning {
             Some(match self.expr(s, if is_place(s) { Mode::Read } else { Mode::Value }) {
                 Some(v) => v,
                 None => self.static_var(),
@@ -3071,6 +3081,7 @@ impl<'a> Builder<'a> {
         };
         let sp = match &s.kind {
             H::Local(id) if sv.is_some() => Some(Place::Path(Path { root: Root::Local(*id), proj: Vec::new() })),
+            _ if part_of_temp => None,
             _ if owning && is_place(s) => Some(self.place(s)),
             _ if sv.is_some() => None,
             _ if is_place(s) => Some(self.place(s)),
@@ -3081,7 +3092,7 @@ impl<'a> Builder<'a> {
         };
         // A temporary that owns (milestone A): each arm takes it, and drops
         // what its bindings leave at its end (plan §27.3.5).
-        let scrut_temp = (sv.is_none() || owning) && !is_place(s) && self.owning_temp(s, Mode::Value);
+        let scrut_temp = ((sv.is_none() || owning) && !is_place(s) && self.owning_temp(s, Mode::Value)) || (part_of_temp && { let id = self.temp_root(s); self.temps.contains_key(&id) });
         // The variants the arms so far took without a guard (milestone A):
         // a later arm knows the value isn't one of them.
         let mut covered: BTreeSet<usize> = BTreeSet::new();
