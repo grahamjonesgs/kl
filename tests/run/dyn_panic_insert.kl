@@ -1,0 +1,21 @@
+// Milestone E (plan §35.4): `insert` out of range panics with Rust's message
+// at the call (the method's name), after the receiver and the arguments
+// are evaluated (an argument that prints runs first), before anything
+// changes.
+
+fn noisy(x: i64) -> i64 {
+    print("arg ", x, "\n");
+    x
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    v.push(2);
+    v.insert(5, noisy(9));
+    print("not reached\n");
+}
+
+// out: arg 9
+// exit: 101
+// stderr: insertion index (is 5) should be <= len (is 2)

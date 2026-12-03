@@ -1,0 +1,19 @@
+// Milestone E (plan §35.3.5): `unzip` of an iterator that doesn't give
+// pairs, and of one whose items aren't known to be pairs.
+
+fn halves<I: Iterator>(it: I) -> i64 {
+    let (a, b) = it.unzip();
+    0
+}
+
+fn main() {
+    let (a, b) = (0..3).unzip();
+    let (c, d) = (0..3).map(|x| (x, x, x)).unzip();
+}
+
+// error: unzip_fail.kl:5:21: error: `I.Item` isn't known to be a pair, which `unzip` needs
+// error: = help: bind it: `I: Iterator<Item = (A, B)>`
+// error: unzip_fail.kl:10:25: error: `unzip` needs an iterator of pairs, and this one gives an `i64`
+// error: = note: it splits each `(a, b)` into two `[dyn]`s
+// error: unzip_fail.kl:11:44: error: `unzip` needs an iterator of pairs, and this one gives a `(i64, i64, i64)`
+// error: = note: it splits each `(a, b)` into two `[dyn]`s

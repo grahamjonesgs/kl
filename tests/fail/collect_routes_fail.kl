@@ -1,0 +1,46 @@
+// Milestone E (the built core review's MAJOR 1, plan §35.25, §35.26): the
+// Option/Result rule met inside an `impl`'s bound (o2) gives the rule's view instance
+// to a `from_iter` that keeps its iterator: refused (by monomorphization,
+// which checks every instance of the rules' functions), at the program's
+// call.
+
+struct Keep<I> {
+    it: I,
+    live: bool,
+}
+impl<I> Drop for Keep<I> {
+    fn drop(var self) {}
+}
+struct Bag {
+    n: i64,
+}
+impl FromIterator<i64> for Bag {
+    fn from_iter<I: Iterator<Item = i64>>(it: I) -> Bag {
+        let k = Keep { it: it, live: true };
+        Bag { n: 1 }
+    }
+}
+
+struct W<C> {
+    c: C,
+}
+
+trait Make {
+    fn make() -> Self;
+}
+
+impl<C: FromIterator<Option<i64>>> Make for W<C> {
+    fn make() -> W<C> {
+        W { c: (0..3).map(|x| Some(x)).collect.<C>() }
+    }
+}
+
+fn main() {
+    let w: W<Option<Bag>> = Make.make();
+    print(w.c.is_some(), "\n");
+}
+
+// error: collect_routes_fail.kl:34:16: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
+// error: = note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_routes_fail.kl:34:16: note: `iter.Map<Range<i64>, {closure@collect_routes_fail.kl:34:27}, Option<i64>>.collect<Option<Bag>>` is made here, in `W<Option<Bag>>.make`
+// error: collect_routes_fail.kl:39:29: note: `W<Option<Bag>>.make` is made here, in `main`

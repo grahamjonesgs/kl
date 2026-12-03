@@ -1,0 +1,19 @@
+// Milestone E (plan §35.4): `extend_from_slice` appends clones, so its
+// elements must be `Clone`.
+
+struct Handle {
+    fd: i64,
+}
+
+impl Drop for Handle {
+    fn drop(var self) {}
+}
+
+fn main() {
+    var hs: [dyn]Handle = [];
+    var more: [dyn]Handle = [];
+    hs.extend_from_slice(more[..]);
+}
+
+// error: dyn_clone_fail.kl:15:8: error: `extend_from_slice` appends clones, and `Handle` isn't `Clone`
+// error: = help: move the elements in instead: `v.extend(w.into_iter())`

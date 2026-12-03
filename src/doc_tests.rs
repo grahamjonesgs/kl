@@ -552,8 +552,21 @@ fn traits_review_d_prelude_traits() {
             assert!(b.contains(&format!("id=\"bound.{name}\"")), "{name}");
         }
     }
-    let methods = prelude.lines().filter(|l| l.starts_with("    fn ")).count();
-    let shown: usize = ["Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "From", "Into", "TryFrom", "TryInto", "Iterator", "FnOnce", "FnMut", "Fn"].iter().map(|t| crate::doc_builtins::prelude_trait(t).unwrap().1.len()).sum();
+    // (Methods of its traits: not those of its `impl`s, milestone E's
+    // `FromIterator` for `[dyn]T` and `String`.)
+    let mut in_impl = false;
+    let methods = prelude
+        .lines()
+        .filter(|l| {
+            if l.starts_with("impl") {
+                in_impl = true;
+            } else if l.starts_with("pub trait") {
+                in_impl = false;
+            }
+            !in_impl && l.starts_with("    fn ")
+        })
+        .count();
+    let shown: usize = ["Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "From", "Into", "TryFrom", "TryInto", "Iterator", "FnOnce", "FnMut", "Fn", "FromIterator", "DoubleEndedIterator"].iter().map(|t| crate::doc_builtins::prelude_trait(t).unwrap().1.len()).sum();
     assert_eq!(methods, shown);
     // The search finds a method.
     let idx = &site.iter().find(|(n, _)| n == "builtins.html").unwrap().1;

@@ -287,6 +287,10 @@ impl Walk<'_> {
                 self.expr(a, Ctx::Value);
                 self.expr(b, Ctx::Value);
             }
+            Reserve(p, n) => {
+                self.expr(p, Self::given(p));
+                self.expr(n, Ctx::Value);
+            }
             Append(p, xs) => {
                 self.expr(p, Self::given(p));
                 let to_string = matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String);

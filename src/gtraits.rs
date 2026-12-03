@@ -258,7 +258,57 @@ fn has_inst(ty: &Type, inst: &TraitInst, d: &Defs, os: bool) -> Result<(), Why> 
     {
         return Ok(());
     }
+    // Milestone E's rules (plan §35.3.4): `Option<V>: FromIterator<Option<A>>`
+    // and `Result<V, E>: FromIterator<Result<A, E>>` exactly when `V:
+    // FromIterator<A>`; each success noted for V-a's obligation (`rule_hits`).
+    if l.from_iterator == Some(inst.trait_)
+        && let Some((v, a)) = from_iter_rule(ty, inst.args.first(), d)
+        && satisfies_inst(&v, &TraitInst { trait_: inst.trait_, args: vec![a], bindings: Vec::new() }, d, os).is_ok()
+    {
+        RULE_HITS.with(|h| {
+            let hit = (ty.clone(), inst.args[0].clone());
+            if let Some(h) = h.borrow_mut().as_mut()
+                && !h.contains(&hit)
+            {
+                h.push(hit);
+            }
+        });
+        return Ok(());
+    }
     Err(Why::NoImpl)
+}
+
+/// The rule of milestone E (plan §35.3.4) for `ty: FromIterator<arg>`: `V`
+/// and `A` when `ty` is `Option<V>` and `arg` `Option<A>`, or `ty` is
+/// `Result<V, E>` and `arg` `Result<A, E>` (the same `E`).
+pub fn from_iter_rule(ty: &Type, arg: Option<&Type>, d: &Defs) -> Option<(Type, Type)> {
+    let (Type::Tagged(x), Some(Type::Tagged(y))) = (ty, arg) else { return None };
+    let (Some((bx, ax)), Some((by, ay))) = (&d.enums[*x].generic, &d.enums[*y].generic) else { return None };
+    if bx != by {
+        return None;
+    }
+    match bx {
+        crate::types::Builtin::Option => Some((ax[0].clone(), ay[0].clone())),
+        crate::types::Builtin::Result if ax[1] == ay[1] => Some((ax[0].clone(), ay[0].clone())),
+        crate::types::Builtin::Result => None,
+    }
+}
+
+thread_local! {
+    /// The `Option`/`Result` types `satisfies_inst` found `FromIterator` of
+    /// by milestone E's rules, while a checker listens (`listen_rules`):
+    /// each use of a rule records V-a's obligation (plan §35.3.4, ED25).
+    static RULE_HITS: std::cell::RefCell<Option<Vec<(Type, Type)>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f`, and the types milestone E's `FromIterator` rules held for
+/// while it ran, each with the trait's argument (outermost first; nested
+/// listeners each see their own).
+pub fn listen_rules<R>(f: impl FnOnce() -> R) -> (R, Vec<(Type, Type)>) {
+    let saved = RULE_HITS.with(|h| h.replace(Some(Vec::new())));
+    let r = f();
+    let hits = RULE_HITS.with(|h| h.replace(saved)).unwrap_or_default();
+    (r, hits)
 }
 
 /// `S: Into<T>` exactly when `T: From<S>` (plan §28.4).
@@ -303,6 +353,10 @@ pub fn builtin_holds(ty: &Type, inst: &TraitInst, d: &Defs) -> bool {
     }
     if l.sum == Some(t) || l.product == Some(t) {
         return (ty.is_int() || *ty == Type::F64) && rhs.is_none_or(|a| a == ty);
+    }
+    // Milestone E (plan §35.5.3): the ranges of integers go backwards too.
+    if l.double_ended == Some(t) {
+        return crate::types::range_of(ty, d).is_some();
     }
     // Milestone J (plan §30.4.3): closures by their kind and signature,
     // function values (without a view or `!` result) all three, and

@@ -2189,6 +2189,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on iteration (tests/debug/iter)".into(), Box::new(move || debug::lldb_iter(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb on collect, rev and the vector (tests/debug/collect)".into(), Box::new(move || debug::lldb_collect(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb on closures (tests/debug/closures)".into(), Box::new(move || debug::lldb_closures(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb on trait objects (tests/debug/dyn)".into(), Box::new(move || debug::lldb_dyn(&d2))));

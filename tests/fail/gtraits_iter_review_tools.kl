@@ -25,7 +25,6 @@ fn main() {
     }
 }
 
-// error: gtraits_iter_review_tools.kl:17:20: error: `.rev()` makes no value: Kl's iterators only go forwards (there is no `DoubleEndedIterator`), so a range takes it only as a `for` loop's sequence
 // error: gtraits_iter_review_tools.kl:19:15: error: type String has no method `into_iter`
 // error: = note: `into_iter()` is a `[dyn]T`'s or a `box []T`'s (it moves the elements out); a `String` has none: loop over it with `for`
 // error: gtraits_iter_review_tools.kl:20:13: error: cannot call a value of type i64 (not a function)

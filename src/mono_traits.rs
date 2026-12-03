@@ -219,6 +219,21 @@ impl Mono {
                 match std::mem::replace(&mut e.kind, H::Bool(false)) {
                     // One of I's traits (milestone I): klc's operation.
                     H::Call(_, _, args) if prog.traits.lang.is_lang(t) => {
+                        // Milestone E's rules (the built review's MAJOR 1):
+                        // every instance of `collect_option`/
+                        // `collect_result` gives its `V`'s `from_iter` a view
+                        // instance, so a `from_iter` that keeps its
+                        // iterator is refused here, whatever route the
+                        // checker took.
+                        if prog.traits.lang.from_iterator == Some(t)
+                            && let Some((v, a)) = crate::gtraits::from_iter_rule(&targs[0], targs.get(1), &prog.defs())
+                            && let Some(why) = crate::check::rule_instance_why(prog, &v, &a)
+                        {
+                            let shown = crate::types::type_name(&targs[0], prog.defs(), Form::Shown);
+                            let how = if shown.starts_with("Option") { "an `Option`" } else { "a `Result`" };
+                            let d = self.chain_from(prog, at, Diag::error(e.span, format!("`{shown}` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into {how} gives it an adapter holding a view")).note(None, why));
+                            diags.push(at_program_call(prog, d));
+                        }
                         let locals = match at {
                             By::Func(f) => Some(f),
                             By::Global(_) => None,
@@ -866,6 +881,27 @@ pub fn lang_op(prog: &mut Program, t: TraitId, targs: &[Type], mut args: Vec<Exp
         let r = args.pop().unwrap();
         return range_next(prog, r, &st, ty, span, func);
     }
+    // Milestone E (plan §35.3.4): `Option<V>.from_iter(it)` and
+    // `Result<V, E>.from_iter(it)` by rule, lib/iter.kl's `collect_option`
+    // and `collect_result` (`targs`: `Self`, the items' type, the
+    // iterator's).
+    if l.from_iterator == Some(t) {
+        let it = args.pop().unwrap();
+        let d = prog.defs();
+        let (v, a) = crate::gtraits::from_iter_rule(&st, targs.get(1), &d).expect("a `FromIterator` rule's types");
+        let Type::Tagged(id) = &st else { unreachable!() };
+        let (b, sargs) = d.enums[*id].generic.clone().expect("an `Option` or a `Result`");
+        let (f, ts) = match b {
+            crate::types::Builtin::Option => (l.collect_option, vec![a, v, targs[2].clone()]),
+            crate::types::Builtin::Result => (l.collect_result, vec![a, sargs[1].clone(), v, targs[2].clone()]),
+        };
+        return ex(H::Call(f.expect("lib/iter.kl's collectors"), ts, vec![it]), st);
+    }
+    // Milestone E (plan §35.5.3): a range's `next_back`.
+    if l.double_ended == Some(t) {
+        let r = args.pop().unwrap();
+        return range_next_back(prog, r, &st, ty, span, func);
+    }
     if l.sum == Some(t) || l.product == Some(t) {
         let it = args.pop().unwrap();
         let f = if l.sum == Some(t) { l.sum_of } else { l.product_of }.expect("lib/iter.kl's loops");
@@ -937,6 +973,60 @@ fn range_next(prog: &mut Program, r: Expr, st: &Type, ty: Type, span: Span, func
     let cond = bin(if k.inclusive() { BinOp::Le } else { BinOp::Lt }, field(0), field(1), Type::Bool);
     let iff = ex(H::If(Box::new(cond), then, Some(Box::new(none))), ty.clone());
     if stmts.is_empty() { iff } else { block(stmts, Some(iff), ty) }
+}
+
+/// A range's `next_back` (milestone E, plan §35.5.3), `r` the `*Range<T>`
+/// receiver: `if r.start < r.end { r.end -= 1; Some(r.end) } else { None
+/// }`; a `RangeInclusive`: `if r.start <= r.end { let v = r.end; if
+/// r.start == v { r = 1..=0 } else { r.end = v - 1 }; Some(v) } else { None
+/// }` (IB24's `1..=0` for "done", from either end).
+fn range_next_back(prog: &mut Program, r: Expr, st: &Type, ty: Type, span: Span, func: Option<FuncId>) -> Expr {
+    use crate::ast::BinOp;
+    use crate::hir::{Plan, Stmt};
+    let ex = |kind, ty| Expr { kind, ty, span };
+    let (k, it) = crate::types::range_of(st, &prog.defs()).expect("a range");
+    let t = Type::Int(it);
+    let Type::Tagged(rid) = ty else { unreachable!("a range's next_back gives {ty:?}") };
+    let vi = |n: &str| prog.enums[rid].variants.iter().position(|v| v.name == n).unwrap_or(0);
+    let (some_i, none_i) = (vi("Some"), vi("None"));
+    let Some(f) = func else { unreachable!("a range's next_back outside a function") };
+    let mut local = |name: &str, lt: Type| {
+        let id = prog.funcs[f].locals.len();
+        prog.funcs[f].locals.push(crate::hir::Local { name: name.into(), ty: lt, span, param: false });
+        id
+    };
+    let simple = matches!(&r.kind, H::Local(_)) || matches!(&r.kind, H::AddrOf(p) if matches!(&p.kind, H::Local(_)));
+    let mut stmts = Vec::new();
+    let r = if simple {
+        r
+    } else {
+        let rt = r.ty.clone();
+        let id = local("range.next_back", rt.clone());
+        stmts.push(Stmt::Let(id, r));
+        ex(H::Local(id), rt)
+    };
+    let vl = local("range.value", t.clone());
+    let field = |i: usize| ex(H::Field(Box::new(ex(H::Deref(Box::new(r.clone())), st.clone())), i), t.clone());
+    let int = |v: u64| ex(H::Int(v), t.clone());
+    let bin = |op, a: Expr, b: Expr, ty: Type| ex(H::Binary(op, Box::new(a), Box::new(b)), ty);
+    let v = || ex(H::Local(vl), t.clone());
+    let mut then = Vec::new();
+    if k.inclusive() {
+        then.push(Stmt::Let(vl, field(1)));
+        let last = bin(BinOp::Eq, field(0), v(), Type::Bool);
+        let done = Block::new(vec![Stmt::Assign(field(0), int(1), Plan::None), Stmt::Assign(field(1), int(0), Plan::None)], None, Type::Unit);
+        let more = ex(H::Block(Block::new(vec![Stmt::Assign(field(1), bin(BinOp::Sub, v(), int(1), t.clone()), Plan::None)], None, Type::Unit)), Type::Unit);
+        then.push(Stmt::Expr(ex(H::If(Box::new(last), done, Some(Box::new(more))), Type::Unit)));
+    } else {
+        then.push(Stmt::Let(vl, bin(BinOp::Sub, field(1), int(1), t.clone())));
+        then.push(Stmt::Assign(field(1), v(), Plan::None));
+    }
+    let some = ex(H::Variant(rid, some_i, vec![v()]), ty.clone());
+    let then = Block::new(then, Some(Box::new(some)), ty.clone());
+    let none = ex(H::Block(Block::new(Vec::new(), Some(Box::new(ex(H::Variant(rid, none_i, Vec::new()), ty.clone()))), ty.clone())), ty.clone());
+    let cond = bin(if k.inclusive() { BinOp::Le } else { BinOp::Lt }, field(0), field(1), Type::Bool);
+    let iff = ex(H::If(Box::new(cond), then, Some(Box::new(none))), ty.clone());
+    if stmts.is_empty() { iff } else { ex(H::Block(Block::new(stmts, Some(Box::new(iff)), ty.clone())), ty) }
 }
 
 /// A range's `nth(n)` (the core review's NIT 4: O(1), as Rust's), `r`
@@ -1060,4 +1150,26 @@ fn text_of(prog: &Program, span: Span) -> Option<String> {
     let (lo, hi) = (span.lo as usize, span.hi as usize);
     let (base, text) = prog.texts.iter().rev().find(|(b, _)| *b <= lo)?;
     text.get(lo - base..hi.checked_sub(*base)?).map(str::to_string)
+}
+
+/// Is `span` in one of klc's library files (by its text)?
+fn in_library(prog: &Program, span: Span) -> bool {
+    let lo = span.lo as usize;
+    let Some((_, text)) = prog.texts.iter().rev().find(|(b, _)| *b <= lo) else { return false };
+    use crate::driver::{CMP_KL, ITER_KL, NUM_KL, OPS_KL, PRELUDE_KL, SLICE_KL};
+    [PRELUDE_KL, ITER_KL, SLICE_KL, CMP_KL, OPS_KL, NUM_KL].contains(&text.as_str()) || crate::driver::LIBRARY_NAMES.iter().any(|n| crate::driver::library(n).is_some_and(|t| t == *text))
+}
+
+/// A monomorphization error whose primary span is in klc's library, put at
+/// the first call of the program's that leads there (the chain's notes),
+/// the library's line kept as a note (the E verification's NIT 1).
+fn at_program_call(prog: &Program, mut d: Diag) -> Diag {
+    if !in_library(prog, d.span) {
+        return d;
+    }
+    let Some(k) = d.notes.iter().position(|(sp, _)| sp.is_some_and(|s| !in_library(prog, s))) else { return d };
+    let lib = d.span;
+    d.span = d.notes[k].0.unwrap();
+    d.notes.insert(0, (Some(lib), "it is here, in klc's library".to_string()));
+    d
 }

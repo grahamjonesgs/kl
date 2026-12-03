@@ -1,0 +1,110 @@
+// Milestone E (plan §35.3, §35.12): `collect`'s refusals, each with its
+// help: no target (with the fix giving the `let` a type), targets that
+// aren't `FromIterator` of the items (`box []T`, `String` of numbers, a
+// literal range into `[dyn]u8`, a `Result` with another error type, `()`
+// in a `Result`), a program's `impl` overlapping klc's, and V-a's: a view
+// instance collected into a `Bag` whose `from_iter` keeps its iterator,
+// and `Option<Bag>`/`Result<Bag, E>` from `Option`s (the rule's own view
+// instance), in a function, an associated type's value and a direct
+// `FromIterator.from_iter` call; `push` with two values.
+
+struct Keep<I> {
+    it: I,
+    live: bool,
+}
+
+impl<I> Drop for Keep<I> {
+    fn drop(var self) {}
+}
+
+struct Bag {
+    n: i64,
+}
+
+impl FromIterator<i64> for Bag {
+    fn from_iter<I: Iterator<Item = i64>>(it: I) -> Bag {
+        let k = Keep { it: it, live: true };
+        Bag { n: 1 }
+    }
+}
+
+struct Mine {
+    a: i64,
+}
+
+impl<T> FromIterator<Mine> for [dyn]T {
+    fn from_iter<I: Iterator<Item = Mine>>(it: I) -> [dyn]T {
+        []
+    }
+}
+
+trait Mk {
+    type Out: FromIterator<Option<i64>>;
+}
+
+struct X {
+    k: i64,
+}
+
+impl Mk for X {
+    type Out = Option<Bag>;
+}
+
+fn opt<C: FromIterator<i64>>(n: i64) -> Option<C> {
+    (0..n).map(|x| Some(x)).collect()
+}
+
+fn main() {
+    let v = (0..5).collect();
+    let b: box []i64 = (0..3).collect();
+    let s: String = (0..3).collect();
+    let u: [dyn]u8 = (0..5).collect();
+    let r: Result<[dyn]i64, String> = (0..3).map(|x| -> Result<i64, bool> { Ok(x) }).collect();
+    let z: Result<(), String> = (0..3).map(|x| -> Result<(), String> { Ok(()) }).collect();
+    let xs = [1, 2, 3];
+    let kept: Bag = (0..3).map(|i| xs[i]).collect();
+    let o: Option<Bag> = (0..3).map(|i| Some(i)).collect();
+    let e: Result<Bag, bool> = (0..3).map(|i| -> Result<i64, bool> { Ok(i) }).collect();
+    let d: Option<Bag> = FromIterator.from_iter((0..3).map(|x| Some(x)));
+    var w: [dyn]i64 = [];
+    w.push(1, 2);
+}
+
+// error: collect_fail.kl:35:1: error: `impl FromIterator<Mine> for [dyn]T` conflicts with klc's `impl FromIterator<T> for [dyn]T` for a `[dyn]Mine`
+// error: = note: a type has at most one implementation of a trait instance; two `impl`s overlap when some type would match both (their bounds aren't consulted)
+// error: collect_fail.kl:50:16: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
+// error: collect_fail.kl:26:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_fail.kl:54:5: error: `Option<C>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
+// error: collect_fail.kl:26:13: note: `impl FromIterator for Bag` writes it: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_fail.kl:58:13: error: can't tell what `collect` builds here: nothing says which collection
+// error: = note: `collect` builds the type expected of it (`[dyn]T`, `String`, `Option<..>`, a type of yours), and Kl doesn't guess one
+// error: = help: give the result a type (`let v: [dyn]i64 = ...`) or write `.collect.<[dyn]i64>()`
+// error: collect_fail.kl:59:24: error: `box []i64` isn't `FromIterator<i64>`, so `collect` can't build it from these values
+// error: = note: the iterator gives an `i64`
+// error: = note: a `box []T` isn't collected into in Kl (Rust's `Box<[T]>` is)
+// error: = help: collect into a `[dyn]i64`
+// error: collect_fail.kl:60:21: error: `String` isn't `FromIterator<i64>`, so `collect` can't build it from these values
+// error: = note: the iterator gives an `i64`
+// error: = note: a `String` is collected from `String`s
+// error: = help: make them `String`s first: `.map(|x| format(x))`
+// error: collect_fail.kl:61:22: error: `[dyn]u8` isn't `FromIterator<i64>`, so `collect` can't build it from these values
+// error: = note: the iterator gives an `i64`
+// error: = help: the range's values are `i64`: give its start the type, `(0 as u8)..`, or convert them, `.map(|x| x as u8)`
+// error: collect_fail.kl:62:39: error: `Result<[dyn]i64, String>` isn't `FromIterator<Result<i64, bool>>`, so `collect` can't build it from these values
+// error: = note: the iterator gives a `Result<i64, bool>`
+// error: = note: the values' errors are `bool`, and a `Result` collected keeps the first as it is, so its error type is `bool`, not `String`
+// error: = help: collect into `Result<[dyn]i64, bool>` (`.collect.<Result<[dyn]i64, bool>>()`), then convert its error
+// error: collect_fail.kl:63:33: error: `Result<(), String>` isn't `FromIterator<Result<(), String>>`, so `collect` can't build it from these values
+// error: = note: the iterator gives a `Result<(), String>`
+// error: = note: `()` isn't a collection in Kl: it can't be a type argument of the rule
+// error: = help: run it in a `for` loop, with `?` on each value
+// error: collect_fail.kl:65:21: error: `Bag` can't be collected here: a `from_iter` it uses keeps its iterator, and this iterator (`iter.Map<Range<i64>, {closure@collect_fail.kl:65:32}, i64>`) holds a closure that holds a view
+// error: collect_fail.kl:26:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_fail.kl:66:26: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
+// error: collect_fail.kl:26:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_fail.kl:67:32: error: `Result<Bag, bool>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into a `Result` gives it an adapter holding a view
+// error: collect_fail.kl:26:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_fail.kl:68:26: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
+// error: collect_fail.kl:26:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_fail.kl:70:5: error: `push` adds one value
+// error: = help: `append(&w, a, b)` adds several

@@ -36,7 +36,7 @@ impl FnChecker<'_> {
                 }
                 // The prelude's conversions (milestone I), unless a name of
                 // the module's hides them.
-                if self.g.traits.lang.is_conversion(*t) || self.g.traits.lang.iterator == Some(*t) {
+                if self.g.traits.lang.is_conversion(*t) || self.g.traits.lang.iterator == Some(*t) || self.g.traits.lang.is_e(*t) {
                     return !self.g.mods.hides_prelude(m, crate::modules::shown_key(&d.name).as_ref());
                 }
                 d.module == m || (d.public && uses.contains(&d.module))
@@ -49,7 +49,7 @@ impl FnChecker<'_> {
     /// plan §28.3.9), a note saying that a message's `t` is the prelude's.
     pub(super) fn hidden_prelude_note(&self, t: TraitId, at: Span) -> Option<String> {
         let l = &self.g.traits.lang;
-        if !(l.is_conversion(t) || l.iterator == Some(t)) {
+        if !(l.is_conversion(t) || l.iterator == Some(t) || l.is_e(t)) {
             return None;
         }
         let name = crate::modules::shown_key(&self.g.traits.defs[t.0].name).into_owned();
@@ -73,7 +73,8 @@ impl FnChecker<'_> {
         // Milestone J's methods of the prelude's `Iterator` (`map`,
         // `fold`, ...) are found after every other (plan §30.6.1, JD15):
         // a program's own `map` keeps its meaning.
-        let j = |t: TraitId| self.g.traits.lang.iterator == Some(t) && crate::jlib::iter_method(m);
+        // (And milestone E's, `collect`, `rev`, ..., plan §35.6, ED9.)
+        let j = |t: TraitId| (self.g.traits.lang.iterator == Some(t) && crate::jlib::iter_method(m)) || crate::jlib::e_method(&self.g.traits.lang, t, m);
         for (builtin, last) in [(false, false), (true, false), (true, true)] {
             let mut out = Vec::new();
             for &t in traits {
@@ -518,9 +519,22 @@ impl FnChecker<'_> {
             );
             return check_rest(self);
         }
+        // `it.collect()` with nothing to say what it builds (milestone E,
+        // plan §35.3.2, ED2): E's message, the item type filled in.
+        if l.iterator == Some(t) && tm.name == "collect" && known[k].is_none() && expected.is_none_or(|e| e.is_flexible()) {
+            self.collect_untyped(&st, name, span);
+            return check_rest(self);
+        }
+        if l.iterator == Some(t)
+            && tm.name == "collect"
+            && let Some(b) = known[k].clone().or_else(|| expected.filter(|e| !e.is_flexible() && !e.contains_error()).cloned())
+            && !self.collect_target_ok(&st, &b, bspan, name, span)
+        {
+            return check_rest(self);
+        }
         let want = self.subst_known(&params[0], &gens, &known);
         // (A temporary for J's `var self` methods: plan §30.6.2.)
-        self.j_temp = self.g.traits.lang.iterator == Some(t) && crate::jlib::VAR_SELF.contains(&tm.name.as_str());
+        self.j_temp = (self.g.traits.lang.iterator == Some(t) && crate::jlib::VAR_SELF.contains(&tm.name.as_str())) || (self.g.traits.lang.double_ended == Some(t) && crate::jlib::E_VAR_SELF.contains(&tm.name.as_str()));
         let (temp, recv) = self.trait_receiver(b, bspan, kind, &want, level, &shown);
         self.j_temp = false;
         let what = format!("the method `{shown}`");
@@ -536,6 +550,13 @@ impl FnChecker<'_> {
         self.call_edges(fid, &targs, span);
         self.trait_edges(t, Some(mi), &targs[0], span);
         crate::ide::inst(name.span, &gens, &targs);
+        if l.iterator == Some(t) && tm.name == "collect" {
+            let item = self.g.traits.lang.iterator.and_then(|it| crate::gtraits::project(&targs[0], &crate::types::TraitInst::bare(it), 0, self.g.defs()));
+            self.collect_obligation(&targs[0], &targs[1], item, span);
+            if crate::ide::on() {
+                crate::ide::note(name.span, self.collect_builder(&targs[0], &targs[1]));
+            }
+        }
         // (The editor: the `impl` of the arguments found, milestone I.)
         let np = self.g.traits.defs[t.0].params.len();
         if np > 0 {

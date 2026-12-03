@@ -922,6 +922,10 @@ pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
             walk_expr_mut(p, f);
             xs.iter_mut().for_each(|x| walk_expr_mut(x, f));
         }
+        H::Reserve(p, n) => {
+            walk_expr_mut(p, f);
+            walk_expr_mut(n, f);
+        }
         H::StructLit(fs) => fs.iter_mut().for_each(|(_, x)| walk_expr_mut(x, f)),
         H::ArrayLit(xs) | H::Call(_, _, xs) | H::Variant(_, _, xs) | H::Print(xs, _) | H::FloatOp(_, xs) => xs.iter_mut().for_each(|x| walk_expr_mut(x, f)),
         H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Order(_, a, b) | H::Cmp(_, a, b) | H::Swap(a, b) => {

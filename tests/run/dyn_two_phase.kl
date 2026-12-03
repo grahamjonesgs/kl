@@ -1,0 +1,43 @@
+// Milestone E (the built core review's MINOR 1, plan §35.25): the
+// arguments of `insert`, `remove` and `swap_remove` may read the
+// receiver, as Rust's two-phase borrow allows (`v.insert(v.len, x)`), on
+// a local and through a `*[dyn]T`; what the receiver names is fixed
+// before the arguments (the E verification's MAJOR 2: an argument that
+// reassigns the view it goes through doesn't move the insertion). Its
+// Rust twin prints the same.
+
+fn through(p: *[dyn]i64) -> i64 {
+    p.insert(0, p.len);
+    p.remove(p.len - 1)
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.insert(v.len, 9);
+    v.insert(0, v[2]);
+    let a = v.remove(v.len - 1);
+    let b = v.swap_remove(v.len - 1);
+    print(v, " ", a, " ", b, "\n");
+    let c = through(&v);
+    print(v, " ", c, "\n");
+    var a: [dyn]i64 = [];
+    a.push(1);
+    a.push(2);
+    var b: [dyn]i64 = [];
+    b.push(7);
+    b.push(8);
+    var p = &a;
+    p.insert(0, {
+        p = &b;
+        5
+    });
+    p.push(9);
+    print(a, " ", b, "\n");
+}
+
+// out: [3, 1, 2] 9 3
+// out: [3, 3, 1] 2
+// out: [5, 1, 2] [7, 8, 9]

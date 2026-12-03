@@ -37,14 +37,15 @@ const U64: Type = Type::Int(IntTy::U64);
 pub(super) fn not_in_j(m: &str) -> Option<&'static str> {
     Some(match m {
         "try_fold" => "it needs Rust's `Try` trait, which Kl doesn't have yet: use `fold` with a `match`, or a `for` loop with `?`",
-        "partition" => "it needs a collection to fill (`collect`), which Kl doesn't have yet: fill a `[dyn]T` with `append` in a `for` loop or a `for_each`",
-        "rposition" => "it goes backwards, which needs `DoubleEndedIterator`, which Kl doesn't have yet",
+        // (Milestone E: `partition` is there; `rposition` needs the length.)
+        "rposition" => "it goes backwards counting from the front, which needs the iterator's length (`ExactSizeIterator`), which Kl doesn't have yet: `rev()` then `position`, and count from the back",
         _ => return None,
     })
 }
 
 /// Methods that make or need an iterator value.
-const ITERATOR_METHODS: &[&str] = &["zip", "enumerate", "chain", "take", "skip", "cycle", "peekable", "collect", "into_iter", "iter", "next", "next_back", "by_ref", "fuse"];
+/// (Milestone E: a range has `collect` and `next_back` now.)
+const ITERATOR_METHODS: &[&str] = &["zip", "enumerate", "chain", "take", "skip", "cycle", "peekable", "into_iter", "iter", "next", "by_ref", "fuse"];
 
 /// The calls of `.rev()` and `.step_by(k)` at the top of a `for` loop's
 /// sequence (`r.rev().step_by(2)`: both), by their spans: on a range, they
@@ -177,7 +178,13 @@ impl FnChecker<'_> {
         }
         if matches!(m, "rev" | "step_by") {
             let want = usize::from(m == "step_by");
-            let d = if args.len() != want {
+            let d = if args.len() == want && m == "rev" && self.g.traits.lang.double_ended.is_some() {
+                // (Milestone E: here only where a name of the module's own
+                // hides the prelude's `DoubleEndedIterator`, the E tools
+                // review's n4.)
+                Diag::error(name.span, "`.rev()` off a `for` loop's top is the prelude's `DoubleEndedIterator.rev`, and this module's own `DoubleEndedIterator` hides it here")
+                    .help("rename this module's `DoubleEndedIterator`, or loop over it where it is made: `for i in r.rev() { ... }`")
+            } else if args.len() != want {
                 Diag::error(span, format!("`{m}` takes {}, but {} {} given", if want == 0 { "no arguments" } else { "one argument, the step" }, args.len(), if args.len() == 1 { "was" } else { "were" }))
             } else {
                 let call = if m == "rev" { "rev()" } else { "step_by(k)" };

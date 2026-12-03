@@ -320,7 +320,9 @@ defer free(buf);        // frees it when the block ends; buf's own drop then fin
     boxes and other `[dyn]` arrays.
 - `append(&xs, a, b, ...)` adds elements; it takes a pointer, so a function
   can append to a caller's array (`fn fill(xs: *[dyn]i64)`). The capacity
-  starts at 4 and doubles.
+  starts at 4 and doubles. Since milestone E, `[dyn]T` has Rust's `Vec`
+  methods too (`push`, `pop`, `insert`, ...: "Collect, the vector and
+  `rev` (E)" below).
 - `xs.len` and `xs.cap` are i64. `xs[i]` is bounds-checked against `len`
   and can be assigned. `xs[a..b]` is a `[]T` slice. `for x in xs` visits
   the elements present when the loop starts; the loop views `xs`, so the
@@ -2269,8 +2271,9 @@ fn main() {
   is the loop over the same literal range (check/range_values.rs).
 - **No iterator values** (until I-b, which made ranges iterators:
   `Iterator`'s methods work on them, milestone I below): `.rev()` and
-  `.step_by(k)` stay `for`'s (`let s = r.rev();` is an error naming the
-  form that works), and no other adapters (closures or iterator values;
+  `.step_by(k)` stayed `for`'s (`let s = r.rev();` was an error naming the
+  form that works until milestone E made `rev()` a value, below), and
+  no other adapters (closures or iterator values;
   `sum`, `count`, `min`, `max`, `nth` left out: each is `len()`, an end,
   or a loop). No `a..`, `..b` or `..` values. Not across C.
 - Programs without range values keep their IR. Tests: tests/run/
@@ -3027,6 +3030,92 @@ of one tuple and put together again stay apart (`(t.1, t.0)`). The
 guide's chapter 6 ("Tuples", "Programs from before the tuple rule");
 tests/fail/tuplehole_*.kl, tests/run/tuplehole_ok.kl, a generated corpus
 against rustc (plan §31).
+
+### Collect, the vector and `rev` (E)
+
+Milestone E (plan §35), the three things Rust's iterators and `Vec` are
+used for that were missing: `collect` and `FromIterator`, `rev()` as a
+value with `DoubleEndedIterator`, and the vector's methods on `[dyn]T`.
+No program that compiled before changes meaning; one that makes a `Chain`
+changes its IR (not its output): `Chain` fuses each side as Rust's does
+(plan §35.19, decided by Graham). The guide's chapters 3, 5, 6, 12, 19 and
+21.
+- **`collect` and `FromIterator<A>`** (prelude): `it.collect()` builds the
+  type expected of it (a `let`'s, a parameter's, a field's, a function's
+  result) or `it.collect.<B>()`; Kl never guesses it. klc implements the
+  trait for `[dyn]T` (of `T`s) and `String` (of `String`s), and by rule for
+  `Option<C>` and `Result<C, E>` with Rust's short-circuit (the values
+  before the first `None` or `Err` pulled, nothing after; the partial
+  collection dropped after the `Err` is made), nested too. A program
+  implements it for its own types (`impl FromIterator<i64> for Bag`).
+  The result owns nothing the iterator viewed, so an adapter holding a
+  view closure (V-a) is collected and what it viewed is free after.
+  `partition(p)` gives two `[dyn]`s and `unzip()` of pairs `([dyn]A,
+  [dyn]B)`, with or without the result's type (Rust's needs one).
+  Not targets: `box []T`, `()` in `Result<(), E>`, tuples, a `String` of
+  numbers; an integer-literal range gives `i64`s, so `let v: [dyn]u8 =
+  (0..5).collect();` is refused (`(0 as u8)..5` or `.map(|x| x as u8)`).
+  `let v: [dyn]i64 = it.collect()?;` is accepted when the items' error type
+  is the function's (Rust refuses it). A program's `from_iter` that keeps
+  its iterator (in a struct with a `Drop`, a `box`, an array) can't be given
+  an adapter holding a view closure, nor be used in an `Option` or `Result`
+  target; a generic function collecting into `Option<C>`/`Result<C, E>`
+  with a type parameter `C` is refused if any `from_iter` of the program
+  keeps its iterator.
+- **`rev()` and `DoubleEndedIterator`** (prelude: `next_back`, provided
+  `rev`, `nth_back`, `rfind`, `rfold`): at a `for`'s top on a range `rev()`
+  is the loop's adapter as before (its IR unchanged); anywhere else it is a
+  value, `iter.Rev<..>` (`(0..5).rev().map(..).collect()`,
+  `v.into_iter().rev()`). Ranges, `into_iter()` of a `[dyn]T` or `box []T`,
+  `map`, `filter`, `filter_map`, `inspect`, `chain`, `peekable` and `rev`
+  have it; a program's iterator gets it with an `impl`. Not `enumerate`,
+  `zip`, `take`, `skip`, `step_by` (Rust needs `ExactSizeIterator`, which
+  Kl lacks: refused with that note and the help "collect it first"), nor
+  `take_while`, `skip_while`, `map_while`, `scan` (Rust's don't either), nor
+  `flat_map` (yet). No `rposition`, `size_hint` or `len()` of iterators.
+  `chain` fuses each side as Rust's (after `a` gives `None` to `next` it
+  is never asked again; `b` likewise from the back); an exhausted side is
+  dropped with the chain, where Rust drops it at that `None`.
+- **The vector's methods**: `push(x)` (exactly `append(&v, x)`), `pop()`,
+  `insert(i, x)`, `remove(i)`, `swap_remove(i)`, `truncate(n)`, `clear()`,
+  `extend(it)`, `extend_from_slice(xs)` (`T: Clone`) and `reserve(n)`
+  (`var v: [dyn]T = []; v.reserve(n);` is Rust's `Vec::with_capacity`). They
+  need a writable `[dyn]` (a `var`, a field or element of one, a
+  `*[dyn]T`): a read-only one is refused ("declare it with `var`"), a
+  temporary too ("put it in a `var` first"; Rust accepts it). A bad index
+  panics with Rust's message at the method's name, before anything
+  changes. On a `[dyn]str`, `pop`, `remove`, `swap_remove` and
+  `extend_from_slice` are refused; on a global `[dyn]T` only `push` and
+  `reserve` work. D's borrow rules give Rust's conflicts (a view of an
+  element across `push`, `extend` from an iterator viewing the array).
+  Not in E: `with_capacity`, `reserve_exact`, `shrink_to_fit`, `drain`,
+  `split_off`, `dedup`, `first`, `last`, `is_empty`, `contains`, an
+  `Extend` trait, `String`'s `push_str`/`pop`/`clear`.
+- **Handlers**: `push`, `insert`, `extend`, `extend_from_slice`, `reserve`,
+  `collect`, `partition` and `unzip` allocate and are refused in an
+  interrupt or `every` handler (with the heap messages, naming the library
+  function the handler reaches); `pop`, `remove`, `swap_remove`, `truncate`
+  and `clear` of a `[dyn]` of numbers and a range's `rev()`, `next_back`
+  and `rfold` work. On bare metal `collect` and `push` grow by doubling
+  from 4, up to twice the final size while growing: `reserve` first.
+- **Names and loading**: E's methods are found after every method of the
+  program's (its own `collect`, `rev`, `push`, `pop` keep their meaning); a
+  program's own item named `FromIterator` or `DoubleEndedIterator` hides the
+  prelude's. klc loads E's library code (lib/prelude.kl's `//# collect`
+  region, lib/iter.kl, lib/slice.kl) only for a program whose own files name
+  one of E's names; `push`, `reserve` and `for i in (0..n).rev() {` load
+  nothing.
+- **Tools**: VS Code extension 0.12.0 highlights `FromIterator` and
+  `DoubleEndedIterator`; completion of the vector's methods and of
+  `collect`, `partition`, `unzip` and `rev` (only where the iterator goes
+  backwards), hover on `collect` saying what builds the target, signature
+  help in `v.insert(`, go to definition to lib/slice.kl or the prelude;
+  lldb shows `iter.Rev<..>` values.
+- **Tests**: tests/run/collect_basic, collect_option_result, collect_views,
+  partition_unzip, rev_ranges, rev_adapters, rev_user, chain_fuse,
+  dyn_methods, dyn_str, dyn_reserve, dyn_handler; tests/fail/collect_fail,
+  rev_fail, dyn_methods_fail, dyn_handlers_fail, unzip_fail; tests/debug/
+  collect; the guide's chapters.
 
 ### Trait objects (Y)
 

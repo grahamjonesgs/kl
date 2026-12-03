@@ -1,0 +1,44 @@
+// Milestone E (plan §35.6, probe n2): a program's own `FromIterator`
+// trait hides the prelude's, and its own `collect` (a trait's provided
+// method on an iterator) keeps main's meaning. Its IR is recorded from
+// main's klc in tests/ir.sums.
+
+trait FromIterator<A> {
+    fn from_iter(a: A) -> Self;
+}
+
+struct W {
+    a: i64,
+}
+
+impl FromIterator<i64> for W {
+    fn from_iter(a: i64) -> W {
+        W { a: a }
+    }
+}
+
+trait Coll: Iterator {
+    fn collect(self: Self) -> i64 {
+        5
+    }
+}
+
+struct C {
+    n: i64,
+}
+
+impl Iterator for C {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        None
+    }
+}
+
+impl Coll for C {}
+
+fn main() {
+    let w = W.from_iter(3);
+    print(w.a, " ", (C { n: 0 }).collect(), "\n");
+}
+
+// out: 3 5

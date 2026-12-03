@@ -76,8 +76,48 @@ fn reason(p: &crate::hir::Program, item: &str, pname: &str) -> String {
 #[test]
 fn library_verdicts() {
     let p = ok("fn main() { let a: i64 = (0..3).map(|x| x).sum(); print(a, \"\\n\"); }\n");
+    library(&p);
+}
+
+/// Milestone E (plan §35.7.1, invariant 6, the verification's m1'): with
+/// E's library loaded and a program's `from_iter` that keeps its iterator,
+/// every verdict of V-a's library is as before, and E's new ones are as
+/// designed: `collect`'s body and the rules' functions out of the
+/// fixpoint.
+#[test]
+fn library_verdicts_e() {
+    let p = ok("\
+struct Keep<I> { it: I, live: bool }
+impl<I> Drop for Keep<I> { fn drop(var self) {} }
+struct Bag { n: i64 }
+impl FromIterator<i64> for Bag {
+    fn from_iter<I: Iterator<Item = i64>>(it: I) -> Bag { let k = Keep { it: it, live: true }; Bag { n: 1 } }
+}
+fn main() { let v: [dyn]i64 = (0..3).rev().collect(); let b: Bag = (0..2).collect(); print(v, b.n, \"\\n\"); }
+");
+    library(&p);
+    assert!(admits(&p, "Iterator", "Self"), "Iterator's Self, `collect`'s body left out");
+    assert!(admits(&p, "DoubleEndedIterator", "Self"), "DoubleEndedIterator's Self");
+    assert_eq!(verdict(&p, "$iter.Rev", "I").or_else(|| verdict(&p, "Rev", "I")), Some(true), "Rev's I");
+    assert_eq!(verdict(&p, "FromIterator", "A"), Some(false), "FromIterator's A (a bound's binding)");
+    for f in ["$iter.collect_option", "$iter.collect_result"] {
+        assert_eq!(verdict(&p, f, "I"), Some(true), "{f}'s I, by fiat");
+        assert_eq!(verdict(&p, f, "A"), Some(false), "{f}'s A");
+        assert_eq!(verdict(&p, f, "V"), Some(false), "{f}'s V");
+    }
+    assert_eq!(verdict(&p, "$iter.collect_result", "E"), Some(false));
+    // The program's keeping `from_iter`'s `I`: it doesn't admit.
+    let v = p.view_verdicts.as_ref().unwrap();
+    // The three `impl`s' `from_iter`: klc's `[dyn]T` and `String` ones
+    // admit, the program's `Bag` one doesn't.
+    let mut impls: Vec<bool> = v.admits.iter().filter(|(q, _)| p.params[**q].name == "I" && matches!(p.params[**q].of, ParamOf::Func(f) if p.funcs[f].name.starts_with("impl#") && p.funcs[f].name.ends_with("::from_iter"))).map(|(_, r)| r.is_none()).collect();
+    impls.sort();
+    assert_eq!(impls, vec![false, true, true], "the `from_iter`s' `I`");
+}
+
+fn library(p: &crate::hir::Program) {
     // `Iterator`'s `Self`, in every method.
-    assert!(admits(&p, "Iterator", "Self"), "Iterator's Self");
+    assert!(admits(p, "Iterator", "Self"), "Iterator's Self");
     // The adapters' closure parameters and `I`.
     for (s, ps) in [
         ("Map", &["I", "F"][..]),
@@ -99,20 +139,20 @@ fn library_verdicts() {
     ] {
         for q in ps {
             let name = format!("$iter.{s}");
-            let v = verdict(&p, &name, q).or_else(|| verdict(&p, s, q));
+            let v = verdict(p, &name, q).or_else(|| verdict(p, s, q));
             assert_eq!(v, Some(true), "{s}'s {q}");
         }
     }
     // Not admitting, by design: the items.
     for (s, q) in [("Map", "B"), ("FilterMap", "B"), ("MapWhile", "B"), ("Scan", "B"), ("Peekable", "T"), ("FlatMap", "U"), ("Scan", "St"), ("IntoIter", "T"), ("BoxIter", "T")] {
         let name = format!("$iter.{s}");
-        let v = verdict(&p, &name, q).or_else(|| verdict(&p, s, q));
+        let v = verdict(p, &name, q).or_else(|| verdict(p, s, q));
         assert_eq!(v, Some(false), "{s}'s {q} shouldn't admit views");
     }
     // The provided methods' closure parameters.
     for m in ["map", "filter", "filter_map", "take_while", "skip_while", "map_while", "inspect", "flat_map", "scan"] {
         let item = format!("Iterator::{m}");
-        let f = verdict(&p, &item, "F").or_else(|| verdict(&p, &item, "P"));
+        let f = verdict(p, &item, "F").or_else(|| verdict(p, &item, "P"));
         assert_eq!(f, Some(true), "{m}'s closure parameter");
     }
 

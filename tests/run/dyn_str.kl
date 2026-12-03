@@ -1,0 +1,26 @@
+// Milestone E (plan §35.4, ED13): `[dyn]str` of static strings: `push`,
+// `insert`, `truncate`, `clear` and `reserve` (the helpers only swap and
+// drop, JD36's exemption).
+
+fn main() {
+    var v: [dyn]str = [];
+    v.push("a");
+    v.push("b");
+    v.push("d");
+    v.insert(2, "c");
+    v.insert(0, "z");
+    print(v, "\n");
+    v.truncate(3);
+    v.reserve(8);
+    print(v, " ", v.len, "\n");
+    let last = v[v.len - 1];
+    v.truncate(v.len - 1);
+    print(last, " ", v, "\n");
+    v.clear();
+    print(v, v.len, "\n");
+}
+
+// out: ["z", "a", "b", "c", "d"]
+// out: ["z", "a", "b"] 3
+// out: b ["z", "a"]
+// out: []0

@@ -393,6 +393,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     traits(s)?;
     closures(s)?;
     closures_lib(s)?;
+    collect(s)?;
     viewadapters(s)?;
     traits_review_c::traits_review_c(s)?;
     gtraits(s)?;
@@ -1845,6 +1846,63 @@ fn closures_lib(s: &mut Session) -> Result<(), String> {
     Ok(())
 }
 
+
+/// Milestone E (plan §35.9): hover on `collect`, the vector's methods and
+/// `rev` (the loop's adapter at a `for`'s top, `DoubleEndedIterator`'s
+/// elsewhere); signature help in `insert`; go to definition of `collect`
+/// and `rev` (the prelude) and `pop` (lib/slice.kl); completion of the
+/// vector's methods on a `[dyn]` (none on a `String`) and of `collect`,
+/// `partition` and `rev` on iterators (`rev` only where the iterator goes
+/// backwards).
+fn collect(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/collect");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program using E's library", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(5200, "textDocument/hover", &at(&uri, pos(&text, "collect();", 0, 1)))?;
+    has("hover on `collect`", &h, &["fn Iterator.collect<B: FromIterator<Self.Item>>(self: Self) -> B", "built by klc's `impl FromIterator<T> for [dyn]T`"])?;
+    let h = s.request(5201, "textDocument/hover", &at(&uri, pos(&text, "v.pop", 0, 3)))?;
+    has("hover on `pop`", &h, &["v.pop() -> Option<T>", "Takes the last element out"])?;
+    let h = s.request(5202, "textDocument/hover", &at(&uri, pos(&text, "v.push", 0, 3)))?;
+    has("hover on `push`", &h, &["v.push(x: T)"])?;
+    let h = s.request(5203, "textDocument/hover", &at(&uri, pos(&text, "(0..3).rev()", 0, 8)))?;
+    has("hover on a `for`'s `rev`", &h, &["for i in (lo..hi).rev()"])?;
+    let h = s.request(5204, "textDocument/hover", &at(&uri, pos(&text, "rev().collect", 0, 1)))?;
+    has("hover on `DoubleEndedIterator.rev`", &h, &["fn DoubleEndedIterator.rev(self: Self) -> iter.Rev<Self>"])?;
+    let (l, c) = pos(&text, "v.insert(0, 7)", 0, 12);
+    let r = result(s.request(5205, "textDocument/signatureHelp", &format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{l},"character":{c}}}}}"#, q(&uri))))?;
+    has("signature help of `insert`", &sig_label(&r), &["insert(i: i64, x: T)"])?;
+    let d = s.request(5206, "textDocument/definition", &at(&uri, pos(&text, "v.pop", 0, 3)))?;
+    has("definition of `pop`", &d, &["slice.kl"])?;
+    let d = s.request(5207, "textDocument/definition", &at(&uri, pos(&text, "collect();", 0, 1)))?;
+    has("definition of `collect`", &d, &["prelude.kl"])?;
+    let d = s.request(5208, "textDocument/definition", &at(&uri, pos(&text, "rev().collect", 0, 1)))?;
+    has("definition of `rev`", &d, &["prelude.kl"])?;
+    let d = s.request(5209, "textDocument/definition", &at(&uri, pos(&text, "unzip()", 0, 1)))?;
+    has("definition of `unzip`", &d, &["iter.kl"])?;
+    let dot = |t: &str, pat: &str| -> String {
+        let (l, c) = pos(t, pat, 0, pat.len());
+        format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{l},"character":{c}}}}}"#, q(&uri))
+    };
+    let half = text.replace("    print(v, last, back, s, ks, vs, \"\\n\");\n", "    v.\n    s.\n    let it = (0..3).map(|x| x);\n    it.\n    let en = (0..3).enumerate();\n    en.\n    var ws: [dyn]str = [];\n    ws.\n    print(v, last, back, s, ks, vs, \"\\n\");\n");
+    change(s, &uri, 2, &half);
+    let c = s.request(5210, "textDocument/completion", &dot(&half, "    v."))?;
+    has("completion on a `[dyn]`", &c, &[r#""label":"push""#, r#""label":"pop""#, r#""label":"insert""#, r#""label":"swap_remove""#, r#""label":"extend_from_slice""#, r#""label":"reserve""#, r#""label":"retain""#])?;
+    let c = s.request(5211, "textDocument/completion", &dot(&half, "    s."))?;
+    lacks("no vector methods on a `String`", &c, &[r#""label":"push""#, r#""label":"pop""#])?;
+    let c = s.request(5212, "textDocument/completion", &dot(&half, "    it."))?;
+    has("completion on a `Map`", &c, &[r#""label":"collect""#, r#""label":"partition""#, r#""label":"unzip""#, r#""label":"rev""#, r#""label":"rfold""#])?;
+    let c = s.request(5214, "textDocument/completion", &dot(&half, "    ws."))?;
+    has("completion on a `[dyn]str`", &c, &[r#""label":"push""#, r#""label":"insert""#, r#""label":"truncate""#])?;
+    lacks("no always-refused methods on a `[dyn]str`", &c, &[r#""label":"pop""#, r#""label":"extend""#, r#""label":"extend_from_slice""#])?;
+    let c = s.request(5213, "textDocument/completion", &dot(&half, "    en."))?;
+    has("completion on an `Enumerate`", &c, &[r#""label":"collect""#])?;
+    lacks("no `rev` on an `Enumerate`", &c, &[r#""label":"rev""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
 
 /// Closures (milestone J, plan §30.9): hover on a closure (its type, kind
 /// and captures), on its parameter, on a local holding one, on an `Fn`

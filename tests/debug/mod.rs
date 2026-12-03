@@ -1155,6 +1155,44 @@ pub fn lldb_iter(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// Milestone E (plan §35.9): lldb on E's values: an `iter.Rev` local with
+/// its fields, and a `[dyn]String` after `pop` (one shorter, the popped
+/// element in the `Option` given out).
+pub fn lldb_collect(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/collect");
+    let exe = out_dir.join("collect.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "frame variable r w last".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "(iter.Rev<iter.IntoIter<i64>>) r = {",
+        "iter = {",
+        "v = len=3 cap=4 {",
+        "[2] = 3",
+        "i = 0",
+        "([dyn]String) w = len=1 cap=4 {",
+        "[0] = \"a\"",
+        "(Option<String>) last = Some(\"b\")",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "collect")?;
+    in_order(&out, &expect)
+}
+
 /// Milestone J (plan §30.7): lldb on closures: `b main.{closure#0}` by the
 /// body's name, a closure given to a function that only calls it hit at
 /// each call, `bt` from the body into its caller, and `frame variable` in

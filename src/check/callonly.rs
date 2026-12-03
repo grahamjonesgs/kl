@@ -346,6 +346,10 @@ impl Walk<'_, '_> {
                 kids.push(p);
                 kids.extend(xs);
             }
+            H::Reserve(p, n) => {
+                kids.push(p);
+                kids.push(n);
+            }
             H::ArrayLit(xs) | H::Print(xs, _) | H::FloatOp(_, xs) => kids.extend(xs),
             H::CallIndirect(c, xs) => {
                 kids.push(c);

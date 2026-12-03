@@ -41,8 +41,6 @@ fn n8() -> u8 {
 }
 
 // error: range_value_errors.kl:8:22: error: the extern fn `c_range` can't pass Range<i64> (parameter `r`) to or from C: a range (Range<i64>) can't cross to C: Kl's ranges have no C type
-// error: range_value_errors.kl:13:15: error: `.rev()` makes no value: Kl's iterators only go forwards (there is no `DoubleEndedIterator`), so a range takes it only as a `for` loop's sequence
-// error: help: loop over it where it is made: `for i in r.rev() { ... }`
 // error: range_value_errors.kl:15:15: error: a `RangeInclusive`'s `start` is read by its method: `.start()`
 // error: note: `RangeInclusive<i64>` has no public fields (as in Rust)
 // error: range_value_errors.kl:16:15: error: `start` is a field of `Range<i64>`, not a method: `r.start`

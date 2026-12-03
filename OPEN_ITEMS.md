@@ -917,7 +917,7 @@ Graham may reorder):
   `*dyn FnMut`/`*dyn Iterator` of view closures and adapters (YD33);
   handlers walked through every slot function; DWARF and kl_lldb.py
   showing the value behind a trait object; the language server, klc doc,
-  Vim/VS Code 0.12.0; the guide; the board demo (examples/dyn_switches.kl,
+  Vim/VS Code 0.13.0; the guide; the board demo (examples/dyn_switches.kl,
   a callback table of switch handlers, and its mock twin). New decisions
   YD51–YD66, decided by Claude, for Graham to review (plan §36.23; YD33
   and YD38 still flagged). The governing-rule check (main's klc against
@@ -1177,6 +1177,89 @@ items) by the same route, merging each after the board tests.
   tests/board.sh's check.sh now removes each program's scratch (the
   checked kit of 1100 programs filled the board's 60 MB /tmp).
 
+- **E: collect, a growable vector, and rev()** (Graham, 2026-12-03: "a
+  growable Vec and collect, and .rev()" now, then Y `dyn Trait`; V-b,
+  borrowing iterators, saved for later; plan §35; branch `collect`).
+  **E0**: the design, for the independent design review; nothing built.
+  `collect` through Rust's `FromIterator` (in the prelude, hideable):
+  targets `[dyn]T`, `String` (of `String`s), a program's own, and
+  `Option<C>`/`Result<C, E>` by two built-in rules (Kl's `impl`s can't say
+  Rust's), with Rust's short-circuit through a closure viewing a local in
+  `map_while` (a V-a view instance); the target from the expected type or
+  `.<B>`, never a default; `partition`, `unzip` (into `[dyn]`s), `extend`.
+  `[dyn]T` is the vector (no `Vec<T>`), with `push` (`append`'s HIR),
+  `pop`, `insert`, `remove`, `swap_remove`, `truncate`, `clear`, `extend`,
+  `extend_from_slice`, Rust's panics. `DoubleEndedIterator` in the prelude
+  (`next_back`; `rev`, `rfind`, `rfold`, `nth_back` on it, not on
+  `Iterator`: IB33), implemented by the ranges (built in), `into_iter()`'s
+  iterators, `Rev`, `Map`, `Filter`, `FilterMap`, `Inspect`, `Chain`,
+  `Peekable`; no `ExactSizeIterator`/`size_hint` (so no `rev()` after
+  `enumerate`/`zip`/`take`/`skip`/`step_by`, no `rposition`, no capacity
+  hint). `.rev()` at a `for`'s top on a range stays main's loop. E's
+  methods found last (J's rule); no layout of main's changes; E's code in
+  `//# collect` regions loaded only for E's names (`push` and a reversed
+  range loop load nothing). Every piece of its library code was run first
+  on main as user code (~/.cache/kl-e-tmp/p/proto.kl); 49 probes with
+  main's and rustc's verdicts (plan §35.11). Decisions ED1–ED24, decided
+  by Claude, for Graham to review (plan §35.16); what E refuses that rustc
+  accepts in §35.15. Found in passing on main: `take` of a `[dyn]str`
+  element is refused with a closure's message (§2).
+  **E0b**: the design review's answers (plan §35.18: 0 BLOCKER, 1 MAJOR, 6
+  MINOR, 6 NIT, all answered). The MAJOR: the Option/Result rules' library
+  functions made a view instance in klc's template, so a program's own
+  `from_iter` keeping its iterator refused every program loading E
+  (errors in lib/iter.kl) and V-a's model ran for all of them; now the
+  obligation is recorded at each use of a rule and `collect` is judged at
+  its call (ED25), so only the `collect`s reaching such a `from_iter` are
+  refused, at the program's call; the model's cost (+1.5–1.9 ms of a
+  14.6 ms front end) is paid only by `Option`/`Result` collects of a
+  program's own collection. Also: `reserve` added (ED27); `from_iter` a
+  scan name; the scan reads only the program's files (ED29: on main,
+  lib/os.kl, lib/board.kl and lib/text.kl load J's regions for every
+  program using them); `Chain` from the back keeps J's layout (**ED26,
+  for Graham**: Rust drops `b` at its first `None`; matching it changes 12
+  tests/ir.sums lines of four programs main compiles); literal ranges not
+  typed by `collect`'s target (ED28). V-a's "keeps it" note can blame an
+  unrelated `impl` (main; fixed in E's build, §2). Decisions ED25–ED29,
+  decided by Claude, for Graham to review.
+  **E0c**: Graham's answer to ED26 (2026-12-03): "match Rust". `Chain`
+  becomes `{ a, b, a_live, b_live }` and fuses each side at its first
+  `None` as Rust's (plan §35.19, ED30, decided by Graham); the IR of
+  tests/run/gtraits_iter, gtraits_compose_iter, viewadapters_nested,
+  viewadapters_library (12 tests/ir.sums lines) and chapter 12's one
+  `chain` example changes, their output doesn't: the governing rule's
+  documented exception. Drop timing stays Kl's (an exhausted side is
+  dropped with the chain): V-a can't hold an iterator with a view in an
+  `Option` (probes ch2.kl, ch3.kl).
+  **E1–E4** (built; plan §35.21–§35.24): everything of §35 as designed,
+  the design verification's 3 MINOR and 2 NIT answered (§35.23: the rules'
+  templates out of V-a's fixpoint, their obligation recorded at every use
+  of a rule including associated types' values, generic code keeping the
+  conjunction (ED35, a cost in §35.15), the stale text, the `Chain` IR
+  compared by whole functions), and the design review's m1 (V-a's note)
+  and m4 (the scan reads only the program's files) fixed. New decisions
+  ED31–ED42, decided by Claude, for Graham to review (§35.22), notably
+  ED31 (`it.collect()?` accepted when the items' error type is the
+  function's: rustc refuses), ED32 (handlers get main's heap messages
+  for E's methods, pointing into klc's library), ED33 (on a global
+  `[dyn]T` only `push` and `reserve`: D's global rule, as `retain`'s),
+  ED35. The governing rule holds (§35.24): 0 newly refused, IR changed
+  only in the four `Chain` programs and chapter 12's example (nothing
+  else in them), diagnostics changed only in five tests/fail programs
+  main refuses (their `rev()`/`partition`/`collect` lines) and the m1
+  note. The board kits are built for the supervisor (not run).
+  **E merged 2026-12-03** (9f34963), after its built reviews (core 0
+  BLOCKER, 1 MAJOR; tools 0, 0) and a verification (2 MAJOR: impls picked
+  by source order, also main's V-a bug, fixed; Ef-2's receiver order,
+  reverted to Rust's), all fixed in Ef-1–Ef-10. cargo test release and
+  debug 182 + 9276, 0 failed; against main 3b027e5: 1480 programs, 0 newly
+  refused, IR only ED26's Chain (Graham's exception). tests/ir.sums: ED26's
+  12 lines changed, the rest only added. Board (kits from 838e6e9): Linux
+  1150/1150 normal and checked, native 101/101, bare metal 11/12 x2
+  (reaction, interactive), board-check --boot 19 PASS; the final Linux kits
+  (fee9cc6, whose IR differs only in E's own insert/remove tests): 1152/1152
+  normal and checked. For Graham: ED1–ED42 (ED26 his).
+
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
 trait call is refused exactly where its explicit form is; the sound forms
@@ -1190,6 +1273,32 @@ the build, core and tools reviews with verification, the board, the merge
 
 ## 2. Open: the language
 
+- **V-a's "keeps it" note can name an unrelated `impl`** (found by
+  milestone E's design review, m1; plan §35.17): **fixed** in milestone
+  E's build (`conj_why`: the failing conjunction's members only;
+  tests/fail/viewparams_why_fail).
+- **The scan of J's names reads klc's libraries** (found by milestone E's
+  design review, m4; plan §35.17): **fixed** in milestone E's build (the
+  scan reads only the program's files, ED29; `use os;`, `use board;`,
+  `use text;` programs no longer load J's regions).
+- **V-a judged a type with several `impl`s of a generic trait by the
+  first** (main; found by milestone E's verification, MAJOR 1, c1.kl): a
+  keeping `impl Eat<i64> for Bag` after a harmless `impl Eat<i32> for Bag`
+  was accepted with a view instance. **Fixed** in milestone E's build
+  (Ef-8: `override_params`, every `impl` whose trait arguments fit;
+  tests/fail/viewparams_impls_fail).
+- **Handlers name klc's library for E's methods** (milestone E, ED32): a
+  `collect`, `partition`, `unzip` or `extend` in an interrupt or `every`
+  handler is refused at the `append` inside lib/prelude.kl, lib/iter.kl or
+  lib/slice.kl, the note naming the library function reached; naming the
+  program's call needs the handler analysis's call facts to keep their
+  spans.
+- **`take` of a `str` says "it holds a closure"** (found by milestone E's
+  design, plan §35.17; probe ~/.cache/kl-e-tmp/p/p5.kl): `take(&v[i])` on
+  a `[dyn]str` element is rightly refused (a `str` has no zero value), but
+  with V-a's message for a closure holding a view ("`take` can't empty
+  this `str`: it holds a closure that holds a view"). The words should
+  say a `str` is a view.
 - **Floating point** (`f64`): **done** in milestone N (§1b): software
   float through compiler-rt on KlaussCPU. `{:e}` and `{:.Ne}` formatting
   (`fmt.sci`, `fmt.sci_fixed`) and all of Rust's f64 constants: **done** in
@@ -1383,8 +1492,11 @@ the build, core and tools reviews with verification, the board, the merge
   §28.21). Left: the adapters that take a function (`map`, `filter`,
   `fold`: closures, below); iterators over borrowed data (`xs.iter()`,
   `IntoIterator` for views of collections: structs holding views, plan
-  §28.15), `collect` (with a growable `Vec`), `rev()` as an adapter
-  (`DoubleEndedIterator`), `cycle`, `fuse`; a struct's field named like an
+  §28.15), `collect`, the growable vector's methods and `rev()` as an adapter
+  (`DoubleEndedIterator`): **built** in milestone E (plan §35); left:
+  `ExactSizeIterator`/`size_hint` (so `rev()` after `enumerate`, `zip`,
+  `take`, `skip`, `step_by`; `rposition`), `flat_map` from the back,
+  `drain`, `cycle`, `fuse`; a struct's field named like an
   `Iterator` method (`count`) hides the method on that type (W's order:
   fields first; Rust's method syntax finds the method), plan §28.21 IB17.
 - **Modules**: directories of modules (`use a.b`), `pub use` re-exports,

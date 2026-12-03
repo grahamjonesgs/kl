@@ -107,7 +107,14 @@ no npm, no build step.
   where it changes no write), copy a variable into a `let`, or write `var f
   = f;` (the guide's chapters 7 and 22). lldb shows a closure's captures by
   name in its body (`kl_lldb.py`).
-- **Trait objects** (0.12.0): `dyn` before a trait's name is highlighted.
+- **Collections** (0.12.0): the prelude's `FromIterator` and
+  `DoubleEndedIterator` are highlighted as types. The language server
+  completes the growable vector's methods on a `[dyn]T` (`push`, `pop`,
+  `insert`, `remove`, ...), with their hovers, signature help and go to
+  definition (lib/slice.kl's helper), and `collect`, `partition`, `rev`
+  and the other `DoubleEndedIterator` methods on iterators (the guide's
+  chapters 12 and 22).
+- **Trait objects** (0.13.0): `dyn` before a trait's name is highlighted.
   The language server completes the traits that can be `dyn` after `box
   dyn `, `*dyn ` and `*const dyn `, and a trait object's methods after
   `.` (a `box dyn Iterator`'s every `Iterator` method); hover and go to

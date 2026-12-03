@@ -1,16 +1,18 @@
-//! Milestone J's library (plan §30.6, §30.7): the names of what it adds
-//! to types main already has, and the regions of lib/prelude.kl and
-//! lib/iter.kl (and the file lib/slice.kl) that hold it, loaded only for a
-//! program whose files name one of them (JD14).
+//! Milestone J's library (plan §30.6, §30.7) and milestone E's (plan
+//! §35.8): the names of what they add to types main already has, and the
+//! regions of lib/prelude.kl, lib/iter.kl and lib/slice.kl that hold them,
+//! loaded only for a program whose own files name one of them (JD14,
+//! ED15, ED29).
 //!
-//! The regions are marked by comment lines, `//# closures` and `//# end`,
-//! so the files are ordinary Kl to `klc fmt`, `klc doc` and the language
-//! server. A region left out is blanked: each of its bytes but the line
-//! ends becomes a space, so every byte offset (and line) of the file stays
-//! as it is. Correctness doesn't depend on the scan: a program that names
-//! none of these can't call them, and `for` and the built-in rules never
-//! do. `KLC_NO_J_LIBS=1` (hidden) blanks them regardless, for measuring
-//! their cost (plan §30.7).
+//! The regions are marked by comment lines, `//# closures` (J's) or `//#
+//! collect` (E's) and `//# end`, so the files are ordinary Kl to `klc
+//! fmt`, `klc doc` and the language server. A region left out is blanked:
+//! each of its bytes but the line ends becomes a space, so every byte
+//! offset (and line) of the file stays as it is. E's code uses J's, so E's
+//! names load both. Correctness doesn't depend on the scan: a program that
+//! names none of these can't call them, and `for`, `append` and the
+//! built-in rules never do. `KLC_NO_J_LIBS=1` (hidden) blanks them all
+//! regardless, for measuring their cost (plan §30.7).
 
 /// `Iterator`'s methods that take a function (plan §30.6.2): the 9 lazy
 /// adapters, then the 12 consumers. They are found after every method main
@@ -41,6 +43,30 @@ pub const VAR_SELF: [&str; 5] = ["any", "all", "find", "find_map", "position"];
 /// The writable sequences' methods of lib/slice.kl (plan §30.6.4).
 pub const SLICE_METHODS: [&str; 7] = ["sort", "sort_by", "sort_by_key", "sort_unstable", "sort_unstable_by", "sort_unstable_by_key", "retain"];
 
+/// Milestone E's methods of `Iterator` (plan §35.3): found after every
+/// method main finds, as J's are (§35.6). `unzip` is a built-in method of
+/// iterators (check/collect.rs), the others the prelude's.
+pub const E_ITER_METHODS: [&str; 3] = ["collect", "partition", "unzip"];
+
+/// `DoubleEndedIterator`'s methods (plan §35.5), found last too.
+pub const E_DEI_METHODS: [&str; 5] = ["next_back", "rev", "nth_back", "rfind", "rfold"];
+
+/// `DoubleEndedIterator`'s methods that take `var self`: on a temporary,
+/// the temporary is a hidden `var`, as `VAR_SELF`'s.
+pub const E_VAR_SELF: [&str; 2] = ["nth_back", "rfind"];
+
+/// The growable vector's methods (plan §35.4): built-in methods of
+/// `[dyn]T`, found after every trait's method (check/dyn_methods.rs).
+pub const DYN_METHODS: [&str; 10] = ["push", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "extend", "extend_from_slice", "reserve"];
+
+/// Every name whose token loads E's library code (plan §35.8): the names a
+/// program can call or name in E's regions. `push` and `reserve` need no
+/// library, and a `rev` of main's `for`-loop form on a range written in
+/// place (`for i in (0..n).rev() {`) isn't counted (`tokens_names`).
+pub const E_SCAN: [&str; 20] = [
+    "collect", "partition", "unzip", "from_iter", "FromIterator", "next_back", "rev", "nth_back", "rfind", "rfold", "DoubleEndedIterator", "Rev", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "extend", "extend_from_slice",
+];
+
 /// Is `m` one of J's `Iterator` methods?
 /// The index of the argument (after the receiver) that is the function,
 /// of one of `Iterator`'s methods that take one.
@@ -70,7 +96,9 @@ pub fn shown_j(s: &str) -> String {
     for (_, t) in ADAPTERS {
         out = out.replace(&format!("$iter.{t}"), &format!("iter.{t}"));
     }
-    out
+    // (A private helper by the method that calls it: the built core
+    // review's NIT 3.)
+    out.replace("$iter.Rev", "iter.Rev").replace("slice.rotate_in", "insert").replace("iter.unzip_of", "unzip")
 }
 
 /// The lib/slice.kl function a sort or `retain` calls (check/sorts.rs).
@@ -80,6 +108,22 @@ pub fn slice_fn(m: &str) -> Option<&'static str> {
         "sort_by" | "sort_unstable_by" => "sort_by",
         "sort_by_key" | "sort_unstable_by_key" => "sort_by_key",
         "retain" => "retain",
+        _ => return None,
+    })
+}
+
+/// The lib/slice.kl function a vector method calls (milestone E), for the
+/// checker and the editor's go to definition (`push` and `reserve` call
+/// none; `unzip`'s lib/iter.kl `unzip_of` is lsp.rs's own case).
+pub fn dyn_fn(m: &str) -> Option<&'static str> {
+    Some(match m {
+        "pop" => "pop",
+        "remove" => "remove",
+        "swap_remove" => "swap_remove",
+        "truncate" | "clear" => "truncate",
+        "insert" => "rotate_in",
+        "extend" => "extend",
+        "extend_from_slice" => "extend_from_slice",
         _ => return None,
     })
 }
@@ -94,6 +138,17 @@ pub fn scan_name(s: &str) -> bool {
     ITER_METHODS.contains(&s) || ADAPTERS.iter().any(|(_, t)| *t == s) || SLICE_METHODS.contains(&s)
 }
 
+/// Is `s` one of E's scan names (plan §35.8)?
+pub fn e_scan_name(s: &str) -> bool {
+    E_SCAN.contains(&s)
+}
+
+/// Is `m` one of E's methods found last on a type of trait `t` (`Iterator`'s
+/// `collect` and `partition`, `DoubleEndedIterator`'s five)?
+pub fn e_method(g: &crate::types::LangTraits, t: crate::types::TraitId, m: &str) -> bool {
+    (g.iterator == Some(t) && E_ITER_METHODS.contains(&m)) || (g.double_ended == Some(t) && E_DEI_METHODS.contains(&m))
+}
+
 /// The adapter function `f` is (the prelude's `Iterator.map`, ...), as
 /// its method's name and the type it makes; None for any other function.
 pub fn adapter_fn(g: &crate::names::Globals, f: usize) -> Option<(&'static str, &'static str)> {
@@ -105,40 +160,98 @@ pub fn adapter_fn(g: &crate::names::Globals, f: usize) -> Option<(&'static str, 
     ADAPTERS.iter().find(|(a, _)| a == m).copied()
 }
 
-/// Is J's library code left out regardless (`KLC_NO_J_LIBS=1`)?
+/// Is J's library code left out regardless (`KLC_NO_J_LIBS=1`, or
+/// `with_none`)?
 pub fn off() -> bool {
-    std::env::var_os("KLC_NO_J_LIBS").is_some()
+    std::env::var_os("KLC_NO_J_LIBS").is_some() || NONE.with(std::cell::Cell::get)
 }
 
-/// The region's markers.
+/// The regions' markers: J's, E's, and their end.
 const START: &str = "//# closures";
+const START_E: &str = "//# collect";
 const END: &str = "//# end";
 
-/// `text` with its J regions blanked (spaces, the line ends kept).
-pub fn blank(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(i) = rest.find(START) {
-        out.push_str(&rest[..i]);
-        let after = &rest[i..];
-        let end = after.find(END).map_or(after.len(), |j| j + END.len());
-        for c in after[..end].chars() {
-            if c == '\n' {
-                out.push('\n');
+/// Which region sets a program loads (plan §35.8): J's, E's (E's names
+/// load J's too).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Want {
+    pub j: bool,
+    pub e: bool,
+}
+
+impl Want {
+    /// Everything (the language server, `klc doc`).
+    pub const ALL: Want = Want { j: true, e: true };
+
+    /// What a program whose files name `named` loads: J's for J's or E's
+    /// names, E's for E's; nothing under `KLC_NO_J_LIBS=1`; everything
+    /// under `with_all`.
+    pub fn of(named: Want) -> Want {
+        if off() {
+            return Want::default();
+        }
+        if all() {
+            return Want::ALL;
+        }
+        Want { j: named.j || named.e, e: named.e }
+    }
+
+    #[cfg(test)]
+    pub fn any(self) -> bool {
+        self.j || self.e
+    }
+}
+
+/// The next region of `text` from byte `at`: its start, its end (after
+/// `//# end`) and whether it is E's.
+fn next_region(text: &str, at: usize) -> Option<(usize, usize, bool)> {
+    let j = text[at..].find(START).map(|i| (at + i, false));
+    let e = text[at..].find(START_E).map(|i| (at + i, true));
+    let (lo, is_e) = match (j, e) {
+        (Some(a), Some(b)) => {
+            if a.0 < b.0 {
+                a
             } else {
-                for _ in 0..c.len_utf8() {
-                    out.push(' ');
+                b
+            }
+        }
+        (Some(a), None) => a,
+        (None, Some(b)) => b,
+        (None, None) => return None,
+    };
+    let hi = text[lo..].find(END).map_or(text.len(), |j| lo + j + END.len());
+    Some((lo, hi, is_e))
+}
+
+/// `text` with the regions `keep` doesn't keep blanked (spaces, the line
+/// ends kept).
+pub fn blank(text: &str, keep: Want) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while let Some((lo, hi, is_e)) = next_region(text, at) {
+        out.push_str(&text[at..lo]);
+        if (is_e && keep.e) || (!is_e && keep.j) {
+            out.push_str(&text[lo..hi]);
+        } else {
+            for c in text[lo..hi].chars() {
+                if c == '\n' {
+                    out.push('\n');
+                } else {
+                    for _ in 0..c.len_utf8() {
+                        out.push(' ');
+                    }
                 }
             }
         }
-        rest = &after[end..];
+        at = hi;
     }
-    out.push_str(rest);
+    out.push_str(&text[at..]);
     out
 }
 
-/// The positions of the regions loaded whole among `files` (lib/slice.kl
-/// whole), the built-in libraries' among `infos`.
+/// The positions of the regions loaded among `files` (lib/slice.kl's
+/// part outside its regions whole, as J loads it), the built-in libraries'
+/// among `infos`: what they make is theirs (`Enums::j_ctx`).
 pub fn regions(files: &[crate::diag::File], infos: &[crate::modules::ModInfo]) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     for m in infos.iter().filter(|m| m.builtin) {
@@ -149,9 +262,7 @@ pub fn regions(files: &[crate::diag::File], infos: &[crate::modules::ModInfo]) -
             continue;
         }
         let mut at = 0;
-        while let Some(i) = f.text[at..].find(START) {
-            let lo = at + i;
-            let hi = f.text[lo..].find(END).map_or(f.text.len(), |j| lo + j + END.len());
+        while let Some((lo, hi, _)) = next_region(&f.text, at) {
             out.push((base + lo as u32, base + hi as u32));
             at = hi;
         }
@@ -173,14 +284,141 @@ pub fn with_all<R>(f: impl FnOnce() -> R) -> R {
     r
 }
 
+thread_local! {
+    /// Leave every region out (the unit tests' `KLC_NO_J_LIBS=1`).
+    static NONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` with every region left out, as `KLC_NO_J_LIBS=1` does.
+#[cfg(test)]
+pub fn with_none<R>(f: impl FnOnce() -> R) -> R {
+    let old = NONE.with(|a| a.replace(true));
+    let r = f();
+    NONE.with(|a| a.set(old));
+    r
+}
+
 /// Is J's library loaded whatever the program names (`with_all`)?
 pub fn all() -> bool {
     ALL.with(std::cell::Cell::get)
 }
 
-/// Does a file's token list name one of J's names (an identifier token)?
-pub fn tokens_name(toks: &[crate::lexer::Token]) -> bool {
-    toks.iter().any(|t| matches!(&t.tok, crate::lexer::Tok::Ident(s) if scan_name(s)))
+/// Which of J's and E's names a file's token list names (identifier
+/// tokens). A `rev` of main's loop over a range written in place isn't
+/// E's (`loop_rev`).
+pub fn tokens_names(toks: &[crate::lexer::Token]) -> Want {
+    let mut w = Want::default();
+    for (i, t) in toks.iter().enumerate() {
+        let crate::lexer::Tok::Ident(s) = &t.tok else { continue };
+        if !w.j && scan_name(s) {
+            w.j = true;
+        }
+        if !w.e && e_scan_name(s) && !(s == "rev" && loop_rev(toks, i)) {
+            w.e = true;
+        }
+        if w.j && w.e {
+            break;
+        }
+    }
+    w
+}
+
+/// Is the `rev` at token `i` main's `for`-loop adapter on a range written
+/// in place (plan §35.8): `for PAT in (... .. ...)` followed only by
+/// `.rev()` and `.step_by(..)` calls up to the body's `{`, the group's
+/// `..` or `..=` at its top level?
+fn loop_rev(toks: &[crate::lexer::Token], i: usize) -> bool {
+    use crate::lexer::Tok;
+    let tok = |k: usize| toks.get(k).map(|t| &t.tok);
+    let is_call = |k: usize, name: &str| matches!(tok(k), Some(Tok::Ident(s)) if s == name);
+    // Forwards from `rev`: `rev ( )`, then `.rev()` / `.step_by(..)`, then `{`.
+    if !(matches!(tok(i + 1), Some(Tok::LParen)) && matches!(tok(i + 2), Some(Tok::RParen))) {
+        return false;
+    }
+    let mut k = i + 3;
+    loop {
+        match tok(k) {
+            Some(Tok::LBrace) => break,
+            Some(Tok::Dot) if is_call(k + 1, "rev") && matches!(tok(k + 2), Some(Tok::LParen)) && matches!(tok(k + 3), Some(Tok::RParen)) => k += 4,
+            Some(Tok::Dot) if is_call(k + 1, "step_by") && matches!(tok(k + 2), Some(Tok::LParen)) => {
+                let Some(close) = matching(toks, k + 2) else { return false };
+                k = close + 1;
+            }
+            _ => return false,
+        }
+    }
+    // Backwards from `rev`: `.`, then `.rev()` / `.step_by(..)` calls, then
+    // the group's `)`.
+    if i == 0 || !matches!(tok(i - 1), Some(Tok::Dot)) {
+        return false;
+    }
+    let mut k = i - 1; // the `.` before `rev`
+    loop {
+        // What is before this `.`: a call's `)` or the group's.
+        let Some(close) = k.checked_sub(1) else { return false };
+        if !matches!(tok(close), Some(Tok::RParen)) {
+            return false;
+        }
+        let Some(open) = matching_back(toks, close) else { return false };
+        // `.rev()` or `.step_by(..)` before this `.`?
+        let call = open >= 2 && matches!(tok(open - 2), Some(Tok::Dot)) && (is_call(open - 1, "rev") && open + 1 == close || is_call(open - 1, "step_by"));
+        if call {
+            k = open - 2;
+            continue;
+        }
+        // The group: after `in`, a `..` or `..=` at its top level.
+        if open == 0 || !matches!(tok(open - 1), Some(Tok::In)) {
+            return false;
+        }
+        let mut depth = 0i32;
+        for t in &toks[open + 1..close] {
+            match t.tok {
+                Tok::LParen | Tok::LBracket | Tok::LBrace => depth += 1,
+                Tok::RParen | Tok::RBracket | Tok::RBrace => depth -= 1,
+                Tok::DotDot | Tok::DotDotEq if depth == 0 => return true,
+                _ => {}
+            }
+        }
+        return false;
+    }
+}
+
+/// The index of the `)` matching the `(` at `open`.
+fn matching(toks: &[crate::lexer::Token], open: usize) -> Option<usize> {
+    use crate::lexer::Tok;
+    let mut depth = 0i32;
+    for (k, t) in toks.iter().enumerate().skip(open) {
+        match t.tok {
+            Tok::LParen => depth += 1,
+            Tok::RParen => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(k);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The index of the `(` matching the `)` at `close`.
+fn matching_back(toks: &[crate::lexer::Token], close: usize) -> Option<usize> {
+    use crate::lexer::Tok;
+    let mut depth = 0i32;
+    for k in (0..=close).rev() {
+        match toks[k].tok {
+            Tok::RParen => depth += 1,
+            Tok::LParen => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(k);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -189,42 +427,76 @@ mod tests {
 
     #[test]
     fn blank_keeps_offsets() {
-        let t = "a\n//# closures\nfn map() {}\n//# end\nb\n";
-        let b = blank(t);
-        assert_eq!(b.len(), t.len());
-        assert_eq!(b.lines().count(), t.lines().count());
-        assert!(!b.contains("map"));
-        assert!(b.starts_with("a\n") && b.ends_with("\nb\n"));
+        let t = "a\n//# closures\nfn map() {}\n//# end\nb\n//# collect\nfn pop() {}\n//# end\nc\n";
+        for keep in [Want::default(), Want { j: true, e: false }, Want::ALL] {
+            let b = blank(t, keep);
+            assert_eq!(b.len(), t.len());
+            assert_eq!(b.lines().count(), t.lines().count());
+            assert_eq!(b.contains("map"), keep.j);
+            assert_eq!(b.contains("pop"), keep.e);
+            assert!(b.starts_with("a\n") && b.ends_with("\nc\n") && b.contains("\nb\n"));
+        }
+    }
+
+    fn names(t: &str) -> Want {
+        let mut d = crate::diag::Diags::default();
+        tokens_names(&crate::lexer::lex(t, 0, &mut d))
     }
 
     #[test]
     fn scan_finds_names() {
-        let names = |t: &str| {
-            let mut d = crate::diag::Diags::default();
-            tokens_name(&crate::lexer::lex(t, 0, &mut d))
-        };
-        assert!(names("fn main() { (0..3).map(|x| x); }"));
-        assert!(names("let m: iter.Map<A, B, C> = x;"));
-        assert!(names("xs.sort_by_key(k)"));
-        assert!(!names("fn main() { let mapping = 3; print(mapping); }"));
+        assert!(names("fn main() { (0..3).map(|x| x); }").j);
+        assert!(names("let m: iter.Map<A, B, C> = x;").j);
+        assert!(names("xs.sort_by_key(k)").j);
+        assert!(!names("fn main() { let mapping = 3; print(mapping); }").any());
         // Words in comments and strings aren't names.
-        assert!(!names("// all of them, any map\nfn main() { print(\"find\"); }"));
-        assert!(!names("fn main() { for i in 0..3 { print(i); } }"));
+        assert!(!names("// all of them, any map, collect\nfn main() { print(\"find pop\"); }").any());
+        assert!(!names("fn main() { for i in 0..3 { print(i); } }").any());
+        // E's (plan §35.8): its names load J's too (`Want::of`).
+        for e in ["let v: [dyn]i64 = it.collect();", "v.pop();", "x.from_iter(y)", "let r: iter.Rev<I> = r;", "impl FromIterator<i64> for Bag {}"] {
+            let w = names(e);
+            assert!(w.e, "{e}");
+            assert!(Want::of(w).j, "{e}");
+        }
+        // `push` and `reserve` need no library.
+        assert!(!names("v.push(1); v.reserve(4);").any());
     }
 
-    /// Every name of the scan list is one the regions define, and back
-    /// (plan §30.11's unit test of the regions).
+    /// The `rev` of main's `for`-loop form on a range written in place
+    /// isn't E's (plan §35.8), and nothing else is skipped.
+    #[test]
+    fn loop_rev_pattern() {
+        for no in ["for i in (0..n).rev() { }", "for i in (a+(b)..=c).rev().step_by(2) { }", "for i in (0..10).step_by(3).rev() { }", "for (i, j) in (0..n).rev().rev() { }"] {
+            assert!(!names(no).e, "{no}");
+        }
+        for yes in ["let r = (0..5).rev();", "for x in it.rev() { }", "for x in v.into_iter().rev() { }", "for i in r.rev() { }", "for i in (0..5).rev().map(f) { }", "for i in (f(0, 5)).rev() { }", "(0..5).rev()"] {
+            assert!(names(yes).e, "{yes}");
+        }
+    }
+
+    /// The text of every region of one set in `t`.
+    fn regions_of(t: &str, e: bool) -> String {
+        let mut out = String::new();
+        let mut at = 0;
+        while let Some((lo, hi, is_e)) = next_region(t, at) {
+            if is_e == e {
+                out.push_str(&t[lo..hi]);
+                out.push('\n');
+            }
+            at = hi;
+        }
+        out
+    }
+
+    /// Every name of the scan lists is one the regions define, and back
+    /// (plan §30.11's and §35.12's unit tests of the regions).
     #[test]
     fn regions_define_the_scan_list() {
         let prelude = crate::driver::PRELUDE_KL;
         let iter = crate::driver::ITER_KL;
-        let region = |t: &str| -> String {
-            let i = t.find(START).expect("a region");
-            let j = t[i..].find(END).expect("its end") + i;
-            t[i..j].to_string()
-        };
-        let p = region(prelude);
-        let it = region(iter);
+        let slice = crate::driver::SLICE_KL;
+        let p = regions_of(prelude, false);
+        let it = regions_of(iter, false);
         for m in ITER_METHODS {
             assert!(p.contains(&format!("    fn {m}<")), "the prelude's region defines `{m}`");
         }
@@ -235,16 +507,65 @@ mod tests {
         assert_eq!(fns, ITER_METHODS.len(), "the prelude's region defines only the listed methods");
         assert_eq!(it.matches("pub struct ").count(), ADAPTERS.len());
         // Outside the regions, neither file defines one of them.
-        let outside = |t: &str| blank(t);
+        let outside = |t: &str| blank(t, Want::default());
         for m in ITER_METHODS {
             assert!(!outside(prelude).contains(&format!("fn {m}<")) && !outside(prelude).contains(&format!("fn {m}(")));
         }
+        // E's: each scan name is defined (or, for a built-in method, its
+        // helper is) in E's regions, and nothing E's regions define that a
+        // program can name or call is missing from the list.
+        let e = regions_of(prelude, true) + &regions_of(iter, true) + &regions_of(slice, true);
+        let defined = |n: &str| ["fn ", "trait ", "struct "].iter().any(|k| e.contains(&format!("{k}{n}<")) || e.contains(&format!("{k}{n}(")) || e.contains(&format!("{k}{n} ")) || e.contains(&format!("{k}{n}:")));
+        for n in E_SCAN {
+            let at = match n {
+                "unzip" => "unzip_of",
+                "insert" => "rotate_in",
+                "clear" => "truncate",
+                n => n,
+            };
+            assert!(defined(at), "E's regions define `{at}` (for `{n}`)");
+        }
+        for n in E_ITER_METHODS.into_iter().chain(E_DEI_METHODS) {
+            assert!(E_SCAN.contains(&n), "`{n}` is a scan name");
+        }
+        // Their public items and trait methods: scan names (the private
+        // helpers aren't reachable from a program).
+        let private = ["collect_option", "collect_result", "unzip_of", "set_dyn_len", "set_box_len", "rotate_in", "next"];
+        for line in e.lines() {
+            let l = line.trim_start();
+            for k in ["pub struct ", "pub trait ", "fn "] {
+                if let Some(rest) = l.strip_prefix(k) {
+                    let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                    assert!(e_scan_name(&name) || private.contains(&name.as_str()), "`{name}` of E's regions isn't a scan name");
+                }
+            }
+        }
+        // Outside E's regions, none of E's items.
+        for t in [prelude, iter, slice] {
+            let out = blank(t, Want { j: true, e: false });
+            for n in ["FromIterator", "DoubleEndedIterator", "struct Rev", "fn collect", "fn pop", "fn collect_option"] {
+                assert!(!out.contains(n), "`{n}` outside E's regions");
+            }
+        }
     }
 
-    /// Plan §30.13 invariant 14: a program the scan would blank the
-    /// regions for gives the same IR (plain and `-g`) with them loaded:
-    /// every single-file program of tests/run that names none of J's
-    /// names, on x86-64.
+    /// `collect`'s body is `B.from_iter(self)`, judged at each call (plan
+    /// §35.7.1, ED25): a change to it must change that judgement too.
+    #[test]
+    fn collect_body_pinned() {
+        let p = regions_of(crate::driver::PRELUDE_KL, true);
+        assert!(p.contains("    fn collect<B: FromIterator<Self.Item>>(self: Self) -> B {\n        B.from_iter(self)\n    }\n"));
+        // The only view instances klc's library makes itself: the rules'
+        // functions' `map_while` (their obligation is at each use of a
+        // rule, ED25).
+        let lib = [crate::driver::PRELUDE_KL, crate::driver::ITER_KL, crate::driver::SLICE_KL].concat();
+        assert_eq!(lib.matches(".map_while(|").count(), 2);
+    }
+
+    /// Plan §30.13 invariant 14 and §35.14 invariant 13: a program gives
+    /// the same IR (plain and `-g`) with every region loaded as with the
+    /// scan's choice: every single-file program of tests/run that names
+    /// none of E's names (J's loaded or not as it names them), on x86-64.
     #[test]
     fn regions_change_no_ir() {
         use crate::target::{Mmio, Target};
@@ -257,7 +578,7 @@ mod tests {
         for p in paths {
             let text = std::fs::read_to_string(&p).unwrap();
             let mut d = crate::diag::Diags::default();
-            if tokens_name(&crate::lexer::lex(&text, 0, &mut d)) {
+            if tokens_names(&crate::lexer::lex(&text, 0, &mut d)).e {
                 continue;
             }
             let path = format!("tests/run/{}", p.file_name().unwrap().to_string_lossy());
@@ -267,10 +588,35 @@ mod tests {
                     if all { with_all(go) } else { go() }
                 };
                 let (a, b) = (ll(false), ll(true));
-                assert!(a == b, "{path} (-g: {}): the IR differs with J's regions loaded", debug.is_some());
+                assert!(a == b, "{path} (-g: {}): the IR differs with every region loaded", debug.is_some());
             }
             n += 1;
         }
         assert!(n > 100, "only {n} programs");
+    }
+
+    /// klc's own libraries need no region (plan §35.8, ED29): a program
+    /// using each, with every region blanked, builds with the IR it has
+    /// with them all loaded.
+    #[test]
+    fn libraries_need_no_region() {
+        use crate::target::Target;
+        let read = |p: &std::path::Path| crate::driver::read_file(p);
+        let files = crate::modules::Files { library: &crate::driver::library, read: &read, context: &[] };
+        let mut n = 0;
+        for lib in crate::driver::LIBRARY_NAMES {
+            for target in [Target::X86_64Linux, Target::KlausscpuNone] {
+                let text = format!("use {lib};\nfn main() {{}}\n");
+                let go = || crate::driver::compile_text("t.kl".into(), text.clone(), target, target.default_mmio(), false, None, false, &files).map(|c| c.ll);
+                let all = with_all(go);
+                let none = with_none(go);
+                assert!(all.is_ok() == none.is_ok(), "`use {lib};` for {target:?}: builds with every region loaded and not");
+                if let (Ok(a), Ok(b)) = (all, none) {
+                    assert!(a == b, "`use {lib};` for {target:?}: the IR differs with the regions");
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 10, "only {n} builds");
     }
 }

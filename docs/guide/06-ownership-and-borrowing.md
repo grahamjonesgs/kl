@@ -277,6 +277,123 @@ Strings, other `[dyn]` arrays. `==` compares the elements (with an array or
 slice too), not the handles: two `[dyn]` arrays with equal elements are
 equal wherever their elements live.
 
+### The array's methods and borrowing
+
+The methods of chapter 5 (`push`, `pop`, `insert`, `remove`, `swap_remove`,
+`truncate`, `clear`, `extend`, `extend_from_slice`, `reserve`) change the
+array as `append` does, so they follow its rules. A view of an element, or
+of a slice of the array, can't be in use across one that grows it or moves
+its elements, as with `append`; reading it afterwards is the error:
+
+```kl fail
+fn main() {
+    var xs: [dyn]i64 = [];
+    xs.push(1);
+    let first = &xs[0];
+    xs.push(2);
+    print(*first, "\n");
+}
+```
+```text error
+error: cannot append to `xs` while a view of `xs[..]` is in use
+note: the view is taken here
+note: and used here, later
+```
+
+`extend` from an iterator is a call that gets two views of the array when
+the iterator views it (`(0..2).map(|i| v[i])` views `v`), and is refused;
+collect first, so that the iterator is used up and the result owns what it
+holds:
+
+```kl fail
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    v.push(2);
+    v.extend((0..2).map(|i| v[i]));
+}
+```
+```text error
+error: this call gets two views of `v`, and may write through one of them
+note: one is taken here
+note: and the other here
+```
+
+That is what the result of `collect` is: it owns what it collected and
+views nothing, so what the iterator viewed is free again as soon as
+`collect` has run. While the adapter is alive, it still is a view, as
+chapter 12 says:
+
+```kl flags="--leak-check"
+fn main() {
+    var s = format("abc");
+    let up: [dyn]i64 = (0..3).map(|i| s[i] as i64).collect();
+    append(&s, "d");
+    print(up, " ", s, "\n");
+}
+```
+```text output
+[97, 98, 99] abcd
+```
+```text stderr
+0 allocations outstanding
+```
+
+**The receiver must be writable.** The array of a `let`, or of a parameter
+that isn't a `*[dyn]T`, is read-only (above), and the error says so, with
+the fix. A temporary, `mk().pop()`, is refused too, where Rust accepts it:
+put it in a `var` first.
+
+```kl fail
+fn mk() -> [dyn]i64 {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    v
+}
+
+fn main() {
+    let ro: [dyn]i64 = mk();
+    ro.pop();
+    let t = mk().pop();
+}
+```
+```text error
+error: `pop` changes the `[dyn]`, and `ro` is read-only ([dyn]i64)
+help: declare `ro` with `var`
+error: `pop` changes the `[dyn]` it is called on, and this [dyn]i64 is a temporary value
+help: put it in a `var` first
+```
+
+**A `[dyn]str`** (a growable array of views of static strings) takes
+`push`, `insert`, `truncate`, `clear` and `reserve`, which only move and
+drop its elements. `pop`, `remove`, `swap_remove`, `extend` and `extend_from_slice`
+give an element out, or copy one, through klc's library, which handles an
+element as a type parameter, and a `str` can't be one. They are refused,
+with the way round: read the element, then shorten the array.
+
+```kl
+fn main() {
+    var v: [dyn]str = [];
+    v.push("a");
+    v.push("b");
+    v.push("d");
+    v.insert(2, "c");
+    print(v, " ");
+    let last = v[v.len - 1];
+    v.truncate(v.len - 1);
+    print(last, " ", v, "\n");
+}
+```
+```text output
+["a", "b", "c", "d"] d ["a", "b", "c"]
+```
+
+**A `[dyn]` that is a top-level variable** takes `push` and `reserve`.
+The other methods call klc's library, and a view of a global's memory
+can't be in use across a call of a Kl function ("A view keeps what it views", below), so they are
+refused: `swap` it with a local `var`, call the method there, and `swap` it
+back.
+
 ## String
 
 `String` is the growable string builder. It is a `[dyn]u8` that also formats.

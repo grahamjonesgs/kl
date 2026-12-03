@@ -1,0 +1,57 @@
+// Plan §35.17 (the E design review's m1): V-a's "keeps it" note names the
+// member of the failing conjunction that keeps (`Bag`'s `build`), not the
+// first parameter of the program that doesn't admit views (`[dyn]T`'s
+// `impl`'s `T`, which isn't in the conjunction).
+
+trait Build<A> {
+    fn build<I: Iterator<Item = A>>(it: I) -> Self;
+}
+
+impl<T> Build<T> for [dyn]T {
+    fn build<I: Iterator<Item = T>>(it: I) -> [dyn]T {
+        var v: [dyn]T = [];
+        for x in it {
+            append(&v, x);
+        }
+        v
+    }
+}
+
+struct Keep<I> {
+    it: I,
+    live: bool,
+}
+
+impl<I> Drop for Keep<I> {
+    fn drop(var self) {}
+}
+
+struct Bag {
+    n: i64,
+}
+
+impl Build<i64> for Bag {
+    fn build<I: Iterator<Item = i64>>(it: I) -> Bag {
+        let k = Keep { it: it, live: true };
+        Bag { n: 1 }
+    }
+}
+
+fn gather<B: Build<i64>>(n: i64) -> B {
+    var seen = 0;
+    B.build((0..n).map(|x| {
+        seen += 1;
+        x
+    }))
+}
+
+fn main() {
+    let v: [dyn]i64 = gather(3);
+}
+
+// error: viewparams_why_fail.kl:42:5: error: `Build.build` keeps its `I`, so the iterator given for it can't hold a view
+// error: = note: the iterator (`iter.Map<Range<i64>, {closure@viewparams_why_fail.kl:42:24}, i64>`) holds a closure that holds a view
+// error: viewparams_why_fail.kl:35:13: note: `Build.build` keeps it: `impl Build for Bag` writes it: `k` is a `Keep<I>`, which holds `I` in another type
+// error: viewparams_why_fail.kl:43:9: note: the closure holds a writable view of `seen`: it changes `seen`
+// error: = note: `move` would give the closure its own copy of what it changes, and the variable would stay as it is
+// error: = help: a function that only calls its closure may change what it views: `for_each`, `fold`, or a `for` loop

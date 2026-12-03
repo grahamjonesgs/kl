@@ -207,8 +207,8 @@ effect (klc warns).
 A handler body, and every function it calls, must obey these. They are compile
 errors, so you find out early:
 
-- **No heap**: `alloc`, `free`, `append`, `clone` and `format` are not
-  allowed, because the interrupt may arrive while the main program is
+- **No heap**: `alloc`, `free`, `append`, `clone` and `format` (and the
+  methods built on them, below) are not allowed, because the interrupt may arrive while the main program is
   inside `malloc`. `print` is fine, of any value (a struct, an array, an
   `Option`): printing allocates nothing, and nor does `assert_eq`. A type
   with its own `impl Display` (chapter 11) prints by running that `fmt`,
@@ -303,6 +303,130 @@ fn main() {
 ```text error
 error: `append` can't be used in an interrupt or `every` handler, or in code it calls
 note: `note` is called from the `every` handler
+```
+
+The vector's methods (chapter 5) and `collect` (chapter 12) follow the
+rule by what they do. `push`, `insert`, `extend`, `extend_from_slice`,
+`reserve`, `collect`, `partition` and `unzip` allocate (or may), and are
+refused. `push` and `insert` are `append` and are reported as it is, at
+the call; `reserve` says `reserve`:
+
+```kl fail
+fn note() {
+    var xs: [dyn]i64 = [];
+    xs.push(1);
+    xs.reserve(4);
+    forget(xs);
+}
+
+every 10 ms {
+    note();
+}
+
+fn main() {}
+```
+```text error
+error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+error: `reserve` can't be used in an interrupt or `every` handler, or in code it calls
+note: `note` is called from the `every` handler
+```
+
+`collect`, `partition`, `unzip` and `extend` are code of klc's library that
+reaches `append`, so the error is at the handler, with a note at the
+`append` in the library and notes naming the library function the handler
+reaches and the calls to it:
+
+```kl fail
+shared var n: i64 = 0;
+
+fn gather() {
+    let v: [dyn]i64 = (0..3).collect();
+    n += v.len;
+    forget(v);
+}
+
+every 10 ms {
+    gather();
+}
+
+fn main() {}
+```
+```text error
+error: the `every` handler reaches `append` (the heap) in `[dyn]i64.from_iter<Range<i64>>`, through a trait's operation
+note: `Range<i64>.collect<[dyn]i64>` is called from `gather`
+note: `gather` is called from `every`
+```
+
+What allocates nothing and frees nothing is fine, checked at each
+instance as the iterator methods are: `pop`, `remove`, `swap_remove`,
+`truncate` and `clear` of a `[dyn]` of numbers (their elements need no
+drop), and the ranges' `rev()`, `next_back`, `nth_back`, `rfind` and
+`rfold`. A `[dyn]` that owns memory can't be `truncate`d or `clear`ed
+there, as it can't be dropped. A handler has no `[dyn]` of its own to use
+them on, though, since a `shared` variable can't be one: it takes one from
+a global (a `var` the main program doesn't write) with `take`, and puts it
+back:
+
+```kl
+shared var ticks: u32 = 0;
+shared var total: i64 = 0;
+var STASH: [dyn]i64 = [];
+
+/// Nothing here allocates or frees: `pop`, `truncate` of numbers, and
+/// `rev()` and `rfold` on ranges.
+fn work(v: *[dyn]i64) -> i64 {
+    let last = v.pop().unwrap_or(0);
+    v.truncate(1);
+    var s = 0;
+    for i in (0..4).rev().map(|x| x * 2) {
+        s += i;
+    }
+    last + s + (1..=3).rfold(0, |a, x| a * 10 + x)
+}
+
+every 1 ms {
+    if ticks == 0 {
+        var v = take(&STASH);
+        total = work(&v);
+        swap(&v, &STASH);
+        forget(v);
+    }
+    ticks += 1;
+}
+
+fn main() {
+    wait until ticks >= 3;
+    print(total, "\n");
+}
+```
+```text output
+333
+```
+
+**Memory on bare metal.** `push`, `append` and `collect` grow a `[dyn]` by
+doubling its room (4, 8, 16, ...), copying the elements into the new room, so
+while it grows it holds up to twice what it ends with, and `collect` has
+no way to know how many values are coming. On bare metal, where the heap is
+the RAM after the program and running out of it panics with `out of
+memory` (chapter 18), make the room once first: `reserve(n)`, then `push` or `extend`
+(`reserve` rounds up to the same doubling, so the room may be larger than
+`n`):
+
+```kl
+fn main() {
+    // Growing by `push` or `collect` doubles the room: 4, 8, 16, ...
+    let grown: [dyn]i64 = (0..100).collect();
+    print(grown.len, " ", grown.cap, "\n");
+    // `reserve` first takes the room once.
+    var v: [dyn]i64 = [];
+    v.reserve(100);
+    v.extend((0..100).map(|x| x * 2));
+    print(v.len, " ", v.cap, "\n");
+}
+```
+```text output
+100 128
+100 128
 ```
 
 - **Shared or private**: as above. A `shared var` may be an `f64` too (read

@@ -3813,6 +3813,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.append(p, vals, e.span);
                 Val::None
             }
+            H::Reserve(p, n) => {
+                self.reserve(p, n, e.span);
+                Val::None
+            }
             H::Panic(msg) => {
                 let v = self.expr(msg);
                 if self.terminated {
@@ -4246,6 +4250,35 @@ impl<'a, 'm> FnLower<'a, 'm> {
     }
 
     /// `append(p, vals...)` to the `[dyn]T` or String that `p` points to.
+    /// `v.reserve(n)` (milestone E, plan §35.4): `append`'s growth call
+    /// with `n` (the runtime does nothing for `n <= 0` or room enough).
+    fn reserve(&mut self, p: &'a hir::Expr, n: &'a hir::Expr, span: Span) {
+        let hdr = self.expr(p).s();
+        let nv = self.expr(n).s();
+        if self.terminated {
+            return;
+        }
+        self.null_check(&hdr, p.span);
+        if self.m.checked {
+            let t = p.ty.clone();
+            let Type::Ptr(target, _) = &t else { unreachable!() };
+            self.check_ty(&hdr, target, p.span);
+        }
+        let loc = self.m.loc(span);
+        let Type::Ptr(target, _) = &p.ty else { unreachable!() };
+        let Type::Dyn(elem) = &**target else { unreachable!("reserve on {:?}", p.ty) };
+        let ell = self.llty(elem);
+        let end = self.val(format!("getelementptr {ell}, ptr null, i64 1"));
+        let size = self.val(format!("ptrtoint ptr {end} to i64"));
+        let (_, a) = crate::types::size_align(elem, &self.m.prog.defs());
+        if a > 8 {
+            self.need_decl(DYN_RESERVE_ALIGNED_DECL);
+            self.emit(format!("call void @kl_dyn_reserve_aligned(ptr {hdr}, i64 {nv}, i64 {size}, i64 {a}, ptr {loc})"));
+        } else {
+            self.emit(format!("call void @kl_dyn_reserve(ptr {hdr}, i64 {nv}, i64 {size}, ptr {loc})"));
+        }
+    }
+
     fn append(&mut self, p: &'a hir::Expr, vals: &'a [hir::Expr], span: Span) {
         let hdr = self.expr(p).s();
         // Evaluate every value first. Aggregates are copied, since one may
@@ -4398,6 +4431,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Alloc(n) => n.iter().map(|x| &**x).collect(),
             H::RegWrite(_, v) | H::RegCompound(_, _, v) => vec![v],
             H::Append(p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
+            H::Reserve(p, n) => vec![&**p, &**n],
             H::Binary(_, l, r) | H::Index(l, r) => vec![l, r],
             H::Call(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().collect(),
             H::CallIndirect(f, args) => std::iter::once(&**f).chain(args.iter()).collect(),

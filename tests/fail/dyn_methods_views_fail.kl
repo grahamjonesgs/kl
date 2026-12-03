@@ -1,0 +1,38 @@
+// Milestone E (plan §35.4, invariant 7): the vector's methods take the
+// `[dyn]` writably, so D gives the conflicts Rust's borrow checker gives: a
+// view of an element across `push` and `reserve` (probe v10), `extend`
+// from an iterator viewing the `[dyn]` itself (v12); a global's `pop` (D's
+// rule for a view of a global across a call, as `retain`'s).
+
+var G: [dyn]i64 = [];
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    let p = &v[0];
+    v.push(2);
+    print(*p);
+    v.extend((0..1).map(|i| v[i]));
+    let q = &v[0];
+    v.reserve(4);
+    print(*q);
+    let g = G.pop();
+}
+
+// error: dyn_methods_views_fail.kl:13:5: error: cannot append to `v` while a view of `v[..]` is in use
+// error: dyn_methods_views_fail.kl:12:13: note: the view is taken here
+// error: dyn_methods_views_fail.kl:14:11: note: and used here, later
+// error: = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+// error: dyn_methods_views_fail.kl:15:5: error: this call gets two views of `v`, and may write through one of them
+// error: dyn_methods_views_fail.kl:15:5: note: one is taken here
+// error: dyn_methods_views_fail.kl:15:29: note: and the other here
+// error: = note: a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value
+// error: dyn_methods_views_fail.kl:17:5: error: cannot append to `v` while a view of `v[..]` is in use
+// error: dyn_methods_views_fail.kl:16:13: note: the view is taken here
+// error: dyn_methods_views_fail.kl:18:11: note: and used here, later
+// error: = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+// error: dyn_methods_views_fail.kl:19:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to `slice.pop`
+// error: dyn_methods_views_fail.kl:19:13: note: the view is taken here
+// error: dyn_methods_views_fail.kl:19:13: note: and used here, after the call
+// error: = note: a function can free or grow what a top-level variable owns (it can use `G` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+// error: = help: call it on a local instead: `swap` `G` with a local `var`, call it there, and `swap` them back
