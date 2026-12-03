@@ -554,6 +554,7 @@ fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags:
                 match &e.kind {
                     H::Call(g, ..) | H::FuncRef(g, _) => todo.push(*g),
                     H::DynCall(_, slot, args) => todo.extend(dyn_targets(&prog.vtables, &args[0].ty, *slot)),
+                    H::Print(xs, _) => xs.iter().for_each(|x| todo.extend(print_targets(&prog.vtables, &x.ty, &d))),
                     H::Drop(x) if generic && !reported && crate::types::owns_heap(&x.ty, &d) => {
                         reported = true;
                         let shown = crate::types::type_name(&x.ty, d, crate::types::Form::Shown);
@@ -660,6 +661,11 @@ fn handler_auto_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], d
                 }
                 if let H::DynCall(_, slot, args) = &e.kind {
                     for g in dyn_targets(&prog.vtables, &args[0].ty, *slot) {
+                        todo.push((g, by.clone()));
+                    }
+                }
+                if let H::Print(xs, _) = &e.kind {
+                    for g in xs.iter().flat_map(|x| print_targets(&prog.vtables, &x.ty, &d)) {
                         todo.push((g, by.clone()));
                     }
                 }
@@ -9103,6 +9109,36 @@ fn dyn_targets(vtables: &[hir::Vtable], t: &Type, slot: usize) -> Vec<usize> {
     }).collect()
 }
 
+/// The functions a print of a value of type `t` may run through a vtable
+/// (the built review's core MAJOR 2): the `Display` and `Debug` slots of
+/// every trait object inside it (YD23's walk through every slot function).
+fn print_targets(vtables: &[hir::Vtable], t: &Type, d: &crate::types::Defs) -> Vec<usize> {
+    fn go(vtables: &[hir::Vtable], t: &Type, d: &crate::types::Defs, seen: &mut Vec<Type>, out: &mut Vec<usize>) {
+        if seen.contains(t) {
+            return;
+        }
+        seen.push(t.clone());
+        match t {
+            Type::DynPtr(dt, _) => {
+                for (k, s) in crate::dynobj::slots(dt, d).iter().enumerate() {
+                    if matches!(s.inst.trait_, crate::types::TraitId::Display | crate::types::TraitId::Debug) {
+                        out.extend(dyn_targets(vtables, t, k));
+                    }
+                }
+            }
+            Type::Struct(id) => d.structs[*id].fields.iter().for_each(|(_, f)| go(vtables, f, d, seen, out)),
+            Type::Tagged(id) => d.enums[*id].variants.iter().for_each(|v| v.fields.iter().for_each(|f| go(vtables, f, d, seen, out))),
+            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, _) | Type::Ptr(e, _) => go(vtables, e, d, seen, out),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    if !vtables.is_empty() {
+        go(vtables, t, d, &mut Vec::new(), &mut out);
+    }
+    out
+}
+
 /// The top-level variable whose storage a place is part of: `g`, `g.f`,
 /// `g[i]` of an array (not through a pointer or slice, which lead
 /// elsewhere).
@@ -9365,6 +9401,9 @@ impl Facts<'_> {
                 }
                 for x in xs {
                     self.user_op(&[crate::types::TraitId::Debug, crate::types::TraitId::Display], &x.ty);
+                    for f in print_targets(self.vtables, &x.ty, &self.defs) {
+                        self.call(f);
+                    }
                     self.expr(x);
                 }
             }

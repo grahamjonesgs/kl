@@ -65,3 +65,4 @@ fn main() {
 // out: [Sq { s: 1 }]
 // out: Some(Sq { s: 4 })
 // out: [W<1>, W<2>]
+// stderr: leak check: 0 allocations outstanding
