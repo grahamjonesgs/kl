@@ -2029,6 +2029,32 @@ pub fn doc_tests(set: &Set, chosen: &dyn Fn(&Page) -> bool, builtins: bool) -> (
                 out.push(DocTest { name: format!("built-in {} (example {})", b.id, k + 1), program: example_program(&c.text, None), run: !c.has("no_run"), targets: c.targets() });
             }
         }
+        // The prelude's own doc examples (milestone E's `FromIterator` and
+        // `DoubleEndedIterator`; the prelude has no page: the E tools
+        // review's n3).
+        let lines: Vec<&str> = crate::driver::PRELUDE_KL.lines().collect();
+        let mut k = 0;
+        while k < lines.len() {
+            if !lines[k].trim_start().starts_with("///") {
+                k += 1;
+                continue;
+            }
+            let start = k;
+            let mut doc = String::new();
+            while k < lines.len() && lines[k].trim_start().starts_with("///") {
+                let d = lines[k].trim_start().trim_start_matches("///");
+                doc.push_str(d.strip_prefix(' ').unwrap_or(d));
+                doc.push('\n');
+                k += 1;
+            }
+            let owner = lines.get(k).map_or("", |l| l.trim()).split(['{', '<', '(', ':']).next().unwrap_or("").trim().to_string();
+            for c in markdown::code_blocks(&doc) {
+                if !c.is_kl() || c.has("fragment") || c.has("ignore") {
+                    continue;
+                }
+                out.push(DocTest { name: format!("{owner} (lib/prelude.kl:{})", start + c.line), program: example_program(&c.text, None), run: !c.has("no_run"), targets: c.targets() });
+            }
+        }
     }
     (out, warnings)
 }

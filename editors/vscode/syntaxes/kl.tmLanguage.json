@@ -372,9 +372,9 @@
           "match": "\\b(?:Copy|Clone|PartialEq|Eq|PartialOrd|Ord|Debug|Display|Drop|Formatter)\\b"
         },
         {
-          "comment": "the conversion traits and Iterator of the prelude (milestone I), as types",
+          "comment": "the conversion traits and Iterator of the prelude (milestone I), and FromIterator and DoubleEndedIterator (milestone E), as types",
           "name": "support.type.kl",
-          "match": "\\b(?:From|Into|TryFrom|TryInto|Iterator)\\b"
+          "match": "\\b(?:From|Into|TryFrom|TryInto|Iterator|FromIterator|DoubleEndedIterator)\\b"
         },
         {
           "comment": "the Fn traits of the prelude (milestone J), as types",

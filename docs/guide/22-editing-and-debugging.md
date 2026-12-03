@@ -192,6 +192,20 @@ one target and wrong for another.
   limit = limit;`), `var f = f;` as the function body's first statement
   for a parameter called as `FnMut` (once for all its calls), `Fn(i64)`
   for `Fn<(i64,)>`, and a block for `|x| -> i64 x`.
+- **Collecting, the vector and `rev`** (chapters 5 and 12; extension
+  0.12.0): the extension highlights `FromIterator` and
+  `DoubleEndedIterator`. After `.`, a `[dyn]T` completes `push`, `pop`,
+  `insert`, `remove`, `swap_remove`, `truncate`, `clear`, `extend`,
+  `extend_from_slice` and `reserve`, and an iterator completes `collect`,
+  `partition` and `unzip`, and `rev` (with `next_back`, `nth_back`, `rfind`
+  and `rfold`) only where it goes backwards: not after `enumerate()` or
+  `step_by(k)`. Hover on `collect` says what builds the target: "built by
+  klc's rule: `Option<[dyn]i64>` from `Option<i64>`s, stopping at the first
+  `None`" for an `Option`, "built by klc's `impl FromIterator<T> for
+  [dyn]T`" for a `[dyn]`, or the `impl` of your own type. Signature help
+  works inside `v.insert(`, and go to definition on a vector's method
+  opens its helper in lib/slice.kl, and on `collect` or `rev` the
+  prelude's.
 - **Modules**: the server reads a module from its open editor if it has one
   (unsaved changes included), else from the disk. A problem in a module
   shows in the module's editor when it is open, else on the `use` line that
@@ -608,7 +622,10 @@ instance per iterator type, `Iterator<Fib>.count`, `Iterator<Range<i64>>.count`,
 `Iterator<iter.Enumerate<Fib>>.count`: `breakpoint set --func-regex
 "^Iterator<.*>\.count$"` stops in each. An adapter is a struct of
 lib/iter.kl's, shown with its fields (`(iter.Enumerate<Fib>) e = { iter =
-(a = 0, b = 1, limit = 9) n = 0 }`).
+(a = 0, b = 1, limit = 9) n = 0 }`). A `rev()` is an
+`iter.Rev<..>` holding the iterator it turns round, and a `[dyn]` that a
+`pop` or `truncate` shortened shows the elements it has left, as it does
+after any other change.
 
 A generic trait's method is named with the trait's arguments after the
 type, `Trait<Self,Args>.method`, written with no spaces, and with the

@@ -1562,7 +1562,15 @@ impl<'a> Builder<'a> {
         match s {
             Stmt::Let(id, x) => {
                 self.raw_of_temp(x);
+                // Milestone E's `insert`/`remove`/`swap_remove` take their
+                // receiver's view first (Rust's order) as a call's argument
+                // takes it: reserved until the `append` or the library call
+                // that uses it, so the arguments may read the place but not
+                // write it (Rust's two-phase borrow; the E verification's
+                // MAJOR 2, check/dyn_methods.rs).
+                self.reserve_next = self.f.locals[*id].name == "vec$" && matches!(x.kind, H::AddrOf(_));
                 let v = self.expr(x, Mode::Value);
+                self.reserve_next = false;
                 self.consume(x);
                 match self.local_var[*id] {
                     Some(lv) => {
@@ -2133,6 +2141,15 @@ impl<'a> Builder<'a> {
             H::Append(p, vals) if matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String) && let Some(name) = self.runs_user(&[TraitId::Debug, TraitId::Display], vals.iter(), "`append`") => {
                 let vs: Vec<&'a hir::Expr> = vals.iter().collect();
                 self.user_op(&vs, Some(p), e.span, &name);
+                None
+            }
+            H::Reserve(p, n) => {
+                let pv = self.arg_view(p);
+                self.expr(n, Mode::Value);
+                self.consume(n);
+                self.emit(Ev::Activate(pv, e.span, false));
+                self.write(Place::View(pv, Vec::new()), e.span, WriteKind::Append);
+                self.emit(Ev::Use(pv, e.span));
                 None
             }
             H::Append(p, vals) => {

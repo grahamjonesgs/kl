@@ -1,0 +1,88 @@
+// Milestone E (plan §35.3.4, §35.12): `Option<C>` and `Result<C, E>`
+// targets by klc's rules, with Rust's short-circuit: the values before the
+// first `None`/`Err` are pulled and given to `C`, nothing after it; the
+// partly built collection is dropped after the `Err` is made (Rust's
+// order). Nested rules, a program's own collection inside them, and
+// `.collect.<Result<..>>()?`.
+// flags: --leak-check
+
+struct N {
+    v: i64,
+    live: bool,
+}
+
+impl Drop for N {
+    fn drop(var self) {
+        print("drop ", self.v, " ");
+    }
+}
+
+struct Bag {
+    t: i64,
+}
+
+impl FromIterator<i64> for Bag {
+    fn from_iter<I: Iterator<Item = i64>>(it: I) -> Bag {
+        var t = 0;
+        for x in it {
+            t += x;
+        }
+        Bag { t: t }
+    }
+}
+
+fn ok_all() -> Result<i64, String> {
+    let v = (0..3).map(|x| -> Result<i64, String> { Ok(x) }).collect.<Result<[dyn]i64, String>>()?;
+    Ok(v.len)
+}
+
+fn stops() -> Result<i64, String> {
+    let v = (0..3).map(|x| -> Result<i64, String> { if x < 1 { Ok(x) } else { Err(format("bad ", x)) } }).collect.<Result<[dyn]i64, String>>()?;
+    Ok(v.len)
+}
+
+fn main() {
+    let a: Option<[dyn]i64> = (0..4).map(|x| Some(x)).collect();
+    var calls = 0;
+    let b: Option<[dyn]i64> = (0..4).map(|x| {
+        calls += 1;
+        if x != 1 { Some(x) } else { None }
+    }).collect();
+    print(a, " ", b, " ", calls, "\n");
+    let c: Result<[dyn]String, String> = (0..3).map(|x| -> Result<String, String> { if x != 1 { Ok(format(x)) } else { Err(format("bad ", x)) } }).collect();
+    let c2: Result<[dyn]String, String> = (0..3).map(|x| -> Result<String, String> { Ok(format(x)) }).collect();
+    print(c, " ", c2, "\n");
+    // Owners: the ones pulled before the failure are dropped with the
+    // partial collection, after the `Err` is made.
+    let d: Result<[dyn]N, i64> = (1..5).map(|x| -> Result<N, i64> { if x < 3 { Ok(N { v: x, live: true }) } else { Err(x) } }).collect();
+    print("| ", d.is_err(), "\n");
+    let e: Option<[dyn]N> = (1..3).map(|x| Some(N { v: x * 10, live: true })).collect();
+    print("| ", e.is_some(), "\n");
+    drop(e);
+    print("end\n");
+    // Nested.
+    let f: Option<Option<[dyn]i64>> = (0..3).map(|x| Some(Some(x))).collect();
+    let g: Option<Option<[dyn]i64>> = (0..3).map(|x| if x < 2 { Some(Some(x)) } else { Some(None) }).collect();
+    print(f, " ", g, "\n");
+    // A program's own collection inside.
+    let h: Option<Bag> = (1..5).map(|x| Some(x)).collect();
+    let i: Result<Bag, bool> = (1..5).map(|x| -> Result<i64, bool> { if x < 4 { Ok(x) } else { Err(true) } }).collect();
+    print(h.unwrap().t, " ", i.is_err(), "\n");
+    print(ok_all(), " ", stops(), "\n");
+    // A view instance collected into an `Option`/`Result` of klc's.
+    let xs = [3, 4, 5];
+    let j: Option<[dyn]i64> = (0..3).map(|k| Some(xs[k])).collect();
+    let s: Result<String, i64> = (0..3).map(|k| -> Result<String, i64> { Ok(format(xs[k])) }).collect();
+    print(j, " ", s, "\n");
+}
+
+// out: Some([0, 1, 2, 3]) None 2
+// out: Err("bad 1") Ok(["0", "1", "2"])
+// out: drop 1 drop 2 | true
+// out: | true
+// out: drop 10 drop 20 end
+// out: Some(Some([0, 1, 2])) Some(None)
+// out: 10 true
+// out: Ok(3) Err("bad 1")
+// out: Some([3, 4, 5]) Ok("345")
+// stderr: leak check: 0 allocations outstanding

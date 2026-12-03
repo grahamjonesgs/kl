@@ -1,0 +1,54 @@
+// Milestone E (plan §35.5, probe r11): a program's own
+// `DoubleEndedIterator`, with the provided `rfind`, `nth_back`, `rfold`
+// and `rev`, and in generic code.
+
+struct Up {
+    lo: i64,
+    hi: i64,
+}
+
+impl Iterator for Up {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.lo < self.hi {
+            self.lo += 1;
+            Some(self.lo - 1)
+        } else {
+            None
+        }
+    }
+}
+
+impl DoubleEndedIterator for Up {
+    fn next_back(var self) -> Option<i64> {
+        if self.lo < self.hi {
+            self.hi -= 1;
+            Some(self.hi)
+        } else {
+            None
+        }
+    }
+}
+
+fn last_two<I: DoubleEndedIterator>(it: I) -> (Option<I.Item>, Option<I.Item>) {
+    var it = it;
+    let a = it.next_back();
+    let b = it.next_back();
+    (b, a)
+}
+
+fn backwards<I: DoubleEndedIterator<Item = i64>>(it: I) -> [dyn]i64 {
+    it.rev().collect()
+}
+
+fn main() {
+    var u = Up { lo: 0, hi: 10 };
+    print(u.rfind(|x| *x % 3 == 0), " ", u.nth_back(1), " ", u.next(), " ", (Up { lo: 1, hi: 5 }).rfold(0, |a, x| a * 10 + x), "\n");
+    let v: [dyn]i64 = (Up { lo: 0, hi: 4 }).rev().collect();
+    print(v, " ", last_two(Up { lo: 0, hi: 4 }), " ", last_two((0..9).map(|x| x * x)), "\n");
+    print(backwards(Up { lo: 3, hi: 6 }), " ", backwards(0..3), " ", DoubleEndedIterator.rev(0..2).collect.<[dyn]i64>(), "\n");
+}
+
+// out: Some(9) Some(7) Some(0) 4321
+// out: [3, 2, 1, 0] (Some(2), Some(3)) (Some(49), Some(64))
+// out: [5, 4, 3] [2, 1, 0] [1, 0]

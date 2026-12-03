@@ -1,0 +1,33 @@
+// Milestone E (plan §35.4, ED27, probe v13): `reserve(n)` makes room for
+// `n` more, so pushes up to it don't grow the `[dyn]` (its `cap` stays);
+// `reserve(0)` and `reserve(-1)` do nothing; through a `*[dyn]T`.
+// flags: --leak-check
+
+fn more(v: *[dyn]String, n: i64) {
+    v.reserve(n);
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.reserve(10);
+    let c = v.cap;
+    var i = 0;
+    while i < 10 {
+        v.push(i);
+        i += 1;
+    }
+    print(c >= 10, " ", v.cap == c, " ", v.len, "\n");
+    let c2 = v.cap;
+    v.reserve(0);
+    v.reserve(-1);
+    print(v.cap == c2, "\n");
+    var s: [dyn]String = [];
+    s.push(format("a"));
+    more(&s, 20);
+    print(s.cap >= 21, " ", s, "\n");
+}
+
+// out: true true 10
+// out: true
+// out: true ["a"]
+// stderr: leak check: 0 allocations outstanding

@@ -1,0 +1,15 @@
+// Milestone E (plan §35.5.3, §35.6): in a module whose own item named
+// `DoubleEndedIterator` hides the prelude's, `.rev()` on a range off a
+// `for`'s top is refused, saying so (the E tools review's n4).
+
+struct DoubleEndedIterator {
+    x: i64,
+}
+
+fn main() {
+    let r = (0..5).rev();
+    let d = DoubleEndedIterator { x: 1 };
+}
+
+// error: rev_hidden_fail.kl:10:20: error: `.rev()` off a `for` loop's top is the prelude's `DoubleEndedIterator.rev`, and this module's own `DoubleEndedIterator` hides it here
+// error: = help: rename this module's `DoubleEndedIterator`, or loop over it where it is made: `for i in r.rev() { ... }`

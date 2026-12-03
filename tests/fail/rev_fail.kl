@@ -1,0 +1,64 @@
+// Milestone E (plan §35.5.5, §35.12): what doesn't go backwards, each with
+// why: the adapters that need their length (`ExactSizeIterator`) or only
+// go forwards, a program's iterator without `next_back`, `rposition`.
+
+struct Down {
+    n: i64,
+}
+
+impl Iterator for Down {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.n == 0 {
+            return None;
+        }
+        self.n -= 1;
+        Some(self.n)
+    }
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    let a = v.into_iter().enumerate().rev();
+    let b = (0..3).enumerate().rev();
+    let c = (0..10).step_by(3).rev();
+    let d = (0..3).zip(0..3).rev();
+    let e = (0..9).take(2).next_back();
+    let f = (0..9).skip(2).rfind(|x| *x > 0);
+    let g = (0..3).flat_map(|x| 0..x).rev();
+    let h = (0..3).scan(0, |s, x| Some(x)).rfold(0, |a, x| a + x);
+    let i = (Down { n: 3 }).rev();
+    var w: [dyn]i64 = [];
+    let j = w.into_iter().rposition(|x| x == 1);
+}
+
+// error: rev_fail.kl:23:39: error: `iter.Enumerate<iter.IntoIter<i64>>` has no method `rev`: it isn't `DoubleEndedIterator`
+// error: = note: `enumerate`, `zip`, `take`, `skip` and `step_by` go backwards in Rust only when they know their length (`ExactSizeIterator`), which Kl doesn't have yet
+// error: = help: collect it first (`let v: [dyn]T = ...collect();`), then `v.into_iter().rev()`
+// error: rev_fail.kl:24:32: error: `iter.Enumerate<Range<i64>>` has no method `rev`: it isn't `DoubleEndedIterator`
+// error: = note: `enumerate`, `zip`, `take`, `skip` and `step_by` go backwards in Rust only when they know their length (`ExactSizeIterator`), which Kl doesn't have yet
+// error: = help: collect it first (`let v: [dyn]T = ...collect();`), then `v.into_iter().rev()`
+// error: rev_fail.kl:25:32: error: `iter.StepBy<Range<i64>>` has no method `rev`: it isn't `DoubleEndedIterator`
+// error: = note: `enumerate`, `zip`, `take`, `skip` and `step_by` go backwards in Rust only when they know their length (`ExactSizeIterator`), which Kl doesn't have yet
+// error: = help: collect it first (`let v: [dyn]T = ...collect();`), then `v.into_iter().rev()`
+// error: rev_fail.kl:26:30: error: `iter.Zip<Range<i64>, Range<i64>>` has no method `rev`: it isn't `DoubleEndedIterator`
+// error: = note: `enumerate`, `zip`, `take`, `skip` and `step_by` go backwards in Rust only when they know their length (`ExactSizeIterator`), which Kl doesn't have yet
+// error: = help: collect it first (`let v: [dyn]T = ...collect();`), then `v.into_iter().rev()`
+// error: rev_fail.kl:27:28: error: `iter.Take<Range<i64>>` has no method `next_back`: it isn't `DoubleEndedIterator`
+// error: = note: `enumerate`, `zip`, `take`, `skip` and `step_by` go backwards in Rust only when they know their length (`ExactSizeIterator`), which Kl doesn't have yet
+// error: = help: collect it first (`let v: [dyn]T = ...collect();`), then `v.into_iter().rev()`
+// error: rev_fail.kl:28:28: error: `iter.Skip<Range<i64>>` has no method `rfind`: it isn't `DoubleEndedIterator`
+// error: = note: `enumerate`, `zip`, `take`, `skip` and `step_by` go backwards in Rust only when they know their length (`ExactSizeIterator`), which Kl doesn't have yet
+// error: = help: collect it first (`let v: [dyn]T = ...collect();`), then `v.into_iter().rev()`
+// error: rev_fail.kl:29:39: error: `iter.FlatMap<Range<i64>, {closure@rev_fail.kl:29:29}, Range<i64>>` has no method `rev`: it isn't `DoubleEndedIterator`
+// error: = note: `flat_map` doesn't go backwards in Kl yet
+// error: = help: collect it first (`let v: [dyn]T = ...collect();`), then `v.into_iter().rev()`
+// error: rev_fail.kl:30:44: error: `iter.Scan<Range<i64>, i64, {closure@rev_fail.kl:30:28}, i64>` has no method `rfold`: it isn't `DoubleEndedIterator`
+// error: = note: `take_while`, `skip_while`, `map_while` and `scan` only go forwards (as in Rust)
+// error: = help: collect it first (`let v: [dyn]T = ...collect();`), then `v.into_iter().rev()`
+// error: rev_fail.kl:31:29: error: `Down` has no method `rev`: it isn't `DoubleEndedIterator`
+// error: = help: give it one: `impl DoubleEndedIterator for Down { fn next_back(var self) -> Option<..> { ... } }`
+// error: rev_fail.kl:33:27: error: struct `$iter.IntoIter<i64>` has no method `rposition`
+// error: = note: its fields are: v, i
+// error: = note: `rposition`: it goes backwards counting from the front, which needs the iterator's length (`ExactSizeIterator`), which Kl doesn't have yet: `rev()` then `position`, and count from the back

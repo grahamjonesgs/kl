@@ -226,3 +226,88 @@ fn set_len<T>(v: *[dyn]T, n: i64) {
         words[1] = n;
     }
 }
+
+//# collect
+// Milestone E's helpers (plan §35.4): the growable vector's methods. Each
+// index is checked at the call (the checker's desugaring, with Rust's
+// messages), so these take a valid one. `truncate` and `rotate_in` only
+// swap and drop, so they take `T = str` (JD36, walked by the unit test);
+// `pop` to `extend_from_slice` give or take elements by value, and the
+// checker never gives them a `str`. klc loads this region only for a
+// program whose files name one of E's library names (plan §35.8).
+
+/// `v.truncate(n)` (and `v.clear()`, `n = 0`): drops the elements from `n`
+/// on, in index order, then shortens `v`; nothing if `n >= v.len`.
+fn truncate<T>(v: *[dyn]T, n: i64) {
+    let len = v.len;
+    let keep = if n < 0 { 0 } else { n };
+    if keep >= len {
+        return;
+    }
+    var k = keep;
+    while k < len {
+        drop(take(&v[k]));
+        k += 1;
+    }
+    set_len(v, keep);
+}
+
+/// `v.insert(i, x)`'s second half: `x` was appended, and is swapped down
+/// to `i`, the rest moving up one.
+fn rotate_in<T>(xs: []T, i: i64) {
+    var k = xs.len - 1;
+    while k > i {
+        swap_at(xs, k, k - 1);
+        k -= 1;
+    }
+}
+
+/// `v.pop()`: the last element taken out, `None` if there is none.
+fn pop<T>(v: *[dyn]T) -> Option<T> {
+    let n = v.len;
+    if n == 0 {
+        return None;
+    }
+    let x = take(&v[n - 1]);
+    set_len(v, n - 1);
+    Some(x)
+}
+
+/// `v.remove(i)`: `v[i]` taken out, the rest moving down one.
+fn remove<T>(v: *[dyn]T, i: i64) -> T {
+    let n = v.len;
+    var k = i;
+    while k + 1 < n {
+        swap_at(v[..], k, k + 1);
+        k += 1;
+    }
+    pop(v).unwrap()
+}
+
+/// `v.swap_remove(i)`: `v[i]` taken out, the last element put in its
+/// place.
+fn swap_remove<T>(v: *[dyn]T, i: i64) -> T {
+    let n = v.len;
+    if i != n - 1 {
+        swap_at(v[..], i, n - 1);
+    }
+    pop(v).unwrap()
+}
+
+/// `v.extend(it)`: `it`'s values appended, in order.
+fn extend<T, I: Iterator<Item = T>>(v: *[dyn]T, it: I) {
+    for x in it {
+        append(v, x);
+    }
+}
+
+/// `v.extend_from_slice(xs)`: a clone of each of `xs`'s elements
+/// appended, in order.
+fn extend_from_slice<T: Clone>(v: *[dyn]T, xs: []const T) {
+    var k = 0;
+    while k < xs.len {
+        append(v, clone(xs[k]));
+        k += 1;
+    }
+}
+//# end

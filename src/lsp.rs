@@ -877,6 +877,10 @@ impl Server {
             if let Some(here) = traits::assoc_here(a, span, &def) {
                 t = format!("{t}\n\n{here}");
             }
+            // What builds a `collect`'s target (milestone E).
+            if let Some((_, n)) = a.index.notes.iter().find(|(sp, _)| *sp == span) {
+                t = format!("{t}\n\n{n}");
+            }
             // A use of a generic item: the type arguments it gives
             // (milestone U), `T = i64`.
             // (Not on `Self`, nor a parameter given itself: `T = T`.)
@@ -934,8 +938,15 @@ impl Server {
         // A sort or `retain` (milestone J-b): lib/slice.kl's function it
         // calls (the J-b tools review's NIT 5). (Not its declaration:
         // `sort` and `sort_unstable` call one function.)
+        // `unzip` (milestone E): lib/iter.kl's `unzip_of` (the E tools
+        // review's n5).
+        if let Def::Builtin("unzip") = def
+            && let Some(sig) = a.index.funcs.iter().find(|x| x.name == "$iter.unzip_of" || x.name == "iter.unzip_of")
+        {
+            return location(a, sig.span);
+        }
         if let Def::Builtin(b) = def
-            && let Some(f) = crate::jlib::slice_fn(b)
+            && let Some(f) = crate::jlib::slice_fn(b).or_else(|| crate::jlib::dyn_fn(b))
             && let Some(sig) = a.index.funcs.iter().find(|x| x.name == format!("{}.{f}", crate::modules::SLICE) || x.name == format!("slice.{f}"))
         {
             return location(a, sig.span);
@@ -2128,6 +2139,28 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
     if !read_only && matches!(t, Type::Array(..) | Type::Slice(..) | Type::Dyn(_)) {
         for m in crate::jlib::SLICE_METHODS {
             if (m != "retain" || matches!(t, Type::Dyn(_))) && !out.iter().any(|j| j.get("label").str() == Some(m)) {
+                out.push(item(m, kind::CI_METHOD, crate::doc_builtins::lsp(m).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(m)));
+            }
+        }
+    }
+    // `unzip` (milestone E), a built-in method of iterators: where the
+    // traits' members show the prelude's `Iterator` with E's methods (the
+    // tools review's m1).
+    let has = |o: &Vec<Json>, l: &str| o.iter().any(|j| j.get("label").str() == Some(l));
+    if has(&out, "next") && has(&out, "partition") && !has(&out, "unzip") {
+        out.push(item("unzip", kind::CI_METHOD, crate::doc_builtins::lsp("unzip").map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc("unzip")));
+    }
+    // The growable vector's methods (milestone E, plan §35.9): on a
+    // writable `[dyn]T`, after a program's own; `String` has none.
+    if !read_only && matches!(t, Type::Dyn(_)) {
+        // (Not those always refused: on a `[dyn]str`, the four that give or
+        // take elements by value and `extend`; the tools review's n2.)
+        let str_elems = matches!(t, Type::Dyn(e) if **e == Type::Str);
+        for m in crate::jlib::DYN_METHODS {
+            if str_elems && matches!(m, "pop" | "remove" | "swap_remove" | "extend" | "extend_from_slice") {
+                continue;
+            }
+            if !out.iter().any(|j| j.get("label").str() == Some(m)) {
                 out.push(item(m, kind::CI_METHOD, crate::doc_builtins::lsp(m).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(m)));
             }
         }

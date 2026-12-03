@@ -1,0 +1,20 @@
+// Milestone E (plan §35.7.5, the built core review's NIT 3): `truncate`
+// and `clear` of a `[dyn]String` in an `every` handler are refused per
+// instance (after monomorphization: klc's library's code at the element
+// type). `collect`: tests/fail/dyn_handlers_collect_fail.
+
+fn shrink(w: *[dyn]String) {
+    w.truncate(1);
+    w.clear();
+}
+
+every 3 ms {
+    var w: [dyn]String = [];
+    shrink(&w);
+    forget(w);
+}
+
+fn main() {}
+
+// error: dyn_handlers_mono_fail.kl:11:1: error: the `every` handler drops a `String` here, through generic code, and that frees memory
+// error: = note: the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc

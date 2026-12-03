@@ -1,0 +1,19 @@
+// The language server and milestone E (plan §35.9): hover on `collect`,
+// on the vector's methods and on `rev` (a `for`'s adapter and
+// `DoubleEndedIterator`'s); signature help in `insert`; go to definition
+// of `rev`, `collect` and `pop`; completion after `.` on a `[dyn]`, a
+// `String` and iterators.
+
+fn main() {
+    var v: [dyn]i64 = (0..4).collect();
+    v.push(9);
+    v.insert(0, 7);
+    let last = v.pop();
+    for i in (0..3).rev() {
+        print(i);
+    }
+    let back: [dyn]i64 = (0..3).map(|x| x * 2).rev().collect();
+    let (ks, vs) = (0..2).map(|x| (x, x)).unzip();
+    var s = format("ab");
+    print(v, last, back, s, ks, vs, "\n");
+}

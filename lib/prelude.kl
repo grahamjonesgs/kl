@@ -253,7 +253,7 @@ pub trait Iterator {
 
     /// Its values, then `other`'s.
     fn chain<U: Iterator<Item = Self.Item>>(self: Self, other: U) -> iter.Chain<Self, U> {
-        iter.Chain { a: self, b: other, first: true }
+        iter.Chain { a: self, b: other, a_live: true, b_live: true }
     }
 
     /// Its first `n` values (none if `n <= 0`).
@@ -495,6 +495,34 @@ pub trait Iterator {
         Some(best)
     }
     //# end
+
+    //# collect
+    // Milestone E's methods (plan §35.3): `collect` and `partition`. klc
+    // loads this region only for a program whose files name one of E's
+    // library names (plan §35.8), and then J's too.
+
+    /// Its values gathered into a collection: the type expected says which
+    /// (`let v: [dyn]i64 = it.collect();`, `it.collect.<String>()`).
+    fn collect<B: FromIterator<Self.Item>>(self: Self) -> B {
+        B.from_iter(self)
+    }
+
+    /// Its values split by `f`: those it says `true` of, then the others,
+    /// each in order.
+    fn partition<F: FnMut(*const Self.Item) -> bool>(self: Self, f: F) -> ([dyn]Self.Item, [dyn]Self.Item) {
+        var f = f;
+        var yes: [dyn]Self.Item = [];
+        var no: [dyn]Self.Item = [];
+        for x in self {
+            if f(&x) {
+                append(&yes, x);
+            } else {
+                append(&no, x);
+            }
+        }
+        (yes, no)
+    }
+    //# end
 }
 
 /// What can be called once (milestone J): every closure and function
@@ -522,3 +550,111 @@ pub trait Fn<Args>: FnMut<Args> {
     /// The call (made by `f(...)`; it can't be called by its name).
     fn call(self, args: Args) -> Self.Output;
 }
+
+//# collect
+// Milestone E's traits (plan §35.3, §35.5): klc loads this region only for
+// a program whose files name one of E's library names (plan §35.8).
+
+/// What can be built from an iterator's values (milestone E): `collect`
+/// calls it. klc's library has it for `[dyn]T` (of `T`s) and `String` (of
+/// `String`s), and `Option<C>` and `Result<C, E>` have it by rule (the
+/// values up to the first `None` or `Err`); a collection of yours
+/// implements it to be collected into.
+///
+/// ```kl
+/// fn main() {
+///     let v: [dyn]i64 = (1..4).collect();
+///     assert(v == [1, 2, 3]);
+///     let s: String = v.into_iter().map(|x| format(x, ";")).collect();
+///     assert(s == "1;2;3;");
+///     let o: Option<[dyn]i64> = (0..3).map(|x| if x < 2 { Some(x) } else { None }).collect();
+///     assert(o.is_none());
+/// }
+/// ```
+pub trait FromIterator<A> {
+    /// The collection of `it`'s values, in order.
+    fn from_iter<I: Iterator<Item = A>>(it: I) -> Self;
+}
+
+impl<T> FromIterator<T> for [dyn]T {
+    fn from_iter<I: Iterator<Item = T>>(it: I) -> [dyn]T {
+        var v: [dyn]T = [];
+        for x in it {
+            append(&v, x);
+        }
+        v
+    }
+}
+
+impl FromIterator<String> for String {
+    fn from_iter<I: Iterator<Item = String>>(it: I) -> String {
+        var s: String = [];
+        for x in it {
+            append(&s, x);
+        }
+        s
+    }
+}
+
+/// An iterator that can also give its values from the back (milestone E):
+/// `next_back` gives the last value not yet given, from either end.
+/// `rev()` turns it round. klc gives it to the ranges, `into_iter()` of a
+/// `[dyn]T` or `box []T`, and the adapters that can go backwards without
+/// knowing their length (`map`, `filter`, `filter_map`, `inspect`,
+/// `chain`, `peekable`, `rev`).
+///
+/// ```kl
+/// fn main() {
+///     let v: [dyn]i64 = (0..5).rev().collect();
+///     assert(v == [4, 3, 2, 1, 0]);
+///     var r = 1..=4;
+///     assert(r.next_back() == Some(4));
+///     assert(r.rfold(0, |a, x| a * 10 + x) == 321);
+/// }
+/// ```
+pub trait DoubleEndedIterator: Iterator {
+    /// The last value not yet given, or `None` when there are no more.
+    fn next_back(var self) -> Option<Self.Item>;
+
+    /// Its values from the back.
+    fn rev(self: Self) -> iter.Rev<Self> {
+        iter.Rev { iter: self }
+    }
+
+    /// Value number `n` from the back (0 is the last), dropping those
+    /// after it; `None` if it ends first or `n < 0`.
+    fn nth_back(var self, n: i64) -> Option<Self.Item> {
+        if n < 0 {
+            return None;
+        }
+        var k = n;
+        while k > 0 {
+            self.next_back()?;
+            k -= 1;
+        }
+        self.next_back()
+    }
+
+    /// The last value for which `pred` says `true`, if any; it stops there.
+    fn rfind<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item> {
+        var pred = pred;
+        while let Some(x) = self.next_back() {
+            if pred(&x) {
+                return Some(x);
+            }
+        }
+        None
+    }
+
+    /// `fold` from the back.
+    fn rfold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
+        var it = self;
+        var f = f;
+        var acc = init;
+        while let Some(x) = it.next_back() {
+            acc = f(acc, x);
+        }
+        acc
+    }
+}
+//# end

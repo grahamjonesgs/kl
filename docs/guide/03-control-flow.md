@@ -354,8 +354,9 @@ fn main() {
 - The loop works out its first value, stride and count once, when it
   starts; `continue` goes to the next value, and labels work as for any
   loop.
-- `.rev()` and `.step_by(k)` are a `for` loop's only: they make no value
-  of their own (below).
+- At a `for` loop's top, `.rev()` and `.step_by(k)` are the loop's own
+  adapters: they make no value (below). Anywhere else `.rev()` is a value
+  (below), and `.step_by(k)` is `Iterator`'s (chapter 12).
 
 ### Ranges as values
 
@@ -398,16 +399,39 @@ true false true
 - A range is plain data, copied as an integer is: `for i in r` leaves `r`
   as it was. (A Rust range is an iterator that the loop uses up; a Kl range
   is an iterator too, chapter 12, but the loop runs over a copy of it.)
-- `.rev()` makes no value: `let s = r.rev();` is an error (Kl's iterators
-  only go forwards), and the loop is written where the range is used, `for
-  i in r.rev()`. Elsewhere a range has `Iterator`'s methods (chapter 12):
-  `let t: i64 = (1..=10).sum();`, `r.zip(...)`,
-  `(0..100).step_by(7).take(3)`. Adapters that take a function (`map`,
-  `filter`, `fold`) aren't in the library yet (Kl has closures, chapter 7,
-  and they come with them next): a loop does their work.
+- `.rev()` at a `for` loop's top, `for i in r.rev()`, is the loop's own, as
+  above: it makes no iterator, and chains with `.step_by(k)` in the loop.
+  Anywhere else it is a value (chapter 12's `DoubleEndedIterator`):
+  `let s = r.rev();` is an `iter.Rev<Range<i64>>`, which can be kept,
+  mapped, collected or looped over. As a value, `.step_by(k)` is an
+  iterator that goes forwards only, so `(0..10).step_by(3).rev()` is an
+  error outside a `for`, where in one it gives 9 6 3 0. A range has
+  `Iterator`'s methods (chapter 12): `let t: i64 = (1..=10).sum();`,
+  `r.zip(...)`, `(0..100).step_by(7).take(3)`, `r.map(|x| x * x)`,
+  `r.collect()`.
 - `..` binds more loosely than every other operator, as in Rust: `r == 2..6`
   is `(r == 2)..6`, so the comparison above needs parentheses.
 - Both ends are needed: there is no `a..`, `..b` or `..` value.
+
+A `.rev()` that isn't a loop's top is a value, and the range it came from
+is as it was:
+
+```kl
+fn main() {
+    let r = 2..6;
+    let s = r.rev();
+    let back: [dyn]i64 = s.map(|x| x * 10).collect();
+    print(back, " ", r, "\n");
+    for i in (0..10).step_by(3).rev() {
+        print(i, " ");
+    }
+    print("\n");
+}
+```
+```text output
+[50, 40, 30, 20] 2..6
+9 6 3 0 
+```
 
 Arrays and indexing are in chapter 5.
 

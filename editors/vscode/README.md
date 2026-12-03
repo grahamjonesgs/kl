@@ -107,6 +107,13 @@ no npm, no build step.
   where it changes no write), copy a variable into a `let`, or write `var f
   = f;` (the guide's chapters 7 and 22). lldb shows a closure's captures by
   name in its body (`kl_lldb.py`).
+- **Collections** (0.12.0): the prelude's `FromIterator` and
+  `DoubleEndedIterator` are highlighted as types. The language server
+  completes the growable vector's methods on a `[dyn]T` (`push`, `pop`,
+  `insert`, `remove`, ...), with their hovers, signature help and go to
+  definition (lib/slice.kl's helper), and `collect`, `partition`, `rev`
+  and the other `DoubleEndedIterator` methods on iterators (the guide's
+  chapters 12 and 22).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the
