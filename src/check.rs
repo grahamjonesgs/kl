@@ -1538,6 +1538,8 @@ fn context_rank(e: &ast::Expr) -> u8 {
     match &e.kind {
         _ if needs_context(e) => 2,
         _ if untyped_literal(e) || some_literal(e) => 1,
+        // `box e` (milestone Y, YD41): a sibling's trait object type first.
+        A::BoxNew(_) => 1,
         A::Block(b) | A::Unsafe(b) if b.stmts.is_empty() => b.tail.as_deref().map_or(0, context_rank),
         // A tuple wants it as much as its neediest element (milestone Q).
         A::Tuple(xs) => xs.iter().map(context_rank).max().unwrap_or(0),
@@ -2618,6 +2620,10 @@ impl FnChecker<'_> {
         if lendable(&body.ty, &ret) {
             body = self.lend_block(body, &ret, &Dest::Return);
         }
+        // A trait object returned (milestone Y): the tail converts.
+        if matches!(ret, Type::DynPtr(..)) && body.ty != ret && !body.ty.is_flexible() {
+            body = self.dyn_block(body, &ret, f.body.span, &Dest::Return);
+        }
         if !self.compatible(&body.ty, &ret) {
             match (&f.body.tail, &body.tail) {
                 (Some(t), Some(x)) => self.mismatch_value(t.span, &ret, &x.clone(), &Dest::Return),
@@ -2843,6 +2849,7 @@ impl FnChecker<'_> {
             d
         };
         let d = self.two_closures(d, want, found);
+        let d = self.dyn_mismatch(d, span, want, found);
         self.diags.push(d);
     }
 
@@ -3375,6 +3382,10 @@ impl FnChecker<'_> {
         match name {
             "free" => {
                 let x = self.expr(&args[0], None);
+                if let Some(d) = self.dyn_free(&x, args[0].span, span) {
+                    self.diags.push(d);
+                    return err_expr(span);
+                }
                 if x.ty.is_raw() && !self.raw_needs_unsafe(args[0].span, "free a raw pointer") {
                     return err_expr(span);
                 }
@@ -3500,6 +3511,10 @@ impl FnChecker<'_> {
             }
             "clone" => {
                 let x = self.expr(&args[0], None);
+                if let Some(d) = self.dyn_clone(&x, args[0].span) {
+                    self.diags.push(d);
+                    return err_expr(span);
+                }
                 // What `clone` takes (check/ops.rs `clonable`).
                 let why = if x.ty.contains_error() { Ok(()) } else { ops::clonable(&x.ty, &self.g.defs(), self.g.os_module().is_some()) };
                 // (An `Option` or `Result` of a view is a view too.)
@@ -4260,7 +4275,12 @@ impl FnChecker<'_> {
                         // branches do).
                         Some(t) if !t.is_flexible() => {
                             let t = t.clone();
-                            let x = self.expr(el, Some(&t));
+                            let mut x = self.expr(el, Some(&t));
+                            // A trait object so far (milestone Y, YD41): the
+                            // element converts to it.
+                            if matches!(t, Type::DynPtr(..)) && x.ty != t && !x.ty.is_flexible() && !coerces(&x.ty, &t) {
+                                x = self.to_dyn(x, &t, el.span, &Dest::Other).unwrap_or_else(|v| v);
+                            }
                             match join(&x.ty, &t) {
                                 Some(j) => elem_ty = Some(j),
                                 None if self.compatible(&x.ty, &t) => {}
@@ -4554,7 +4574,13 @@ impl FnChecker<'_> {
                     let else_span = x.span;
                     let x = self.expr(x, None);
                     let want = if x.ty.is_flexible() { None } else { Some(x.ty.clone()) };
-                    let t = self.block(then, want.as_ref());
+                    let mut t = self.block(then, want.as_ref());
+                    if let Some(w @ Type::DynPtr(..)) = &want
+                        && t.ty != *w
+                        && !t.ty.is_flexible()
+                    {
+                        t = self.dyn_block(t, w, then.span, &Dest::Other);
+                    }
                     let ty = if x.ty == Type::Never { t.ty.clone() } else { x.ty.clone() };
                     if !self.compatible(&t.ty, &x.ty) {
                         let msg = format!("`if` and `else` have different types: {} and {}", self.show(&t.ty), self.show(&x.ty));
@@ -4570,6 +4596,14 @@ impl FnChecker<'_> {
                 {
                     t = self.lend_block(t, w, &Dest::Other);
                 }
+                // A trait object expected (milestone Y): each branch
+                // converts.
+                if let Some(w @ Type::DynPtr(..)) = expected
+                    && t.ty != *w
+                    && !t.ty.is_flexible()
+                {
+                    t = self.dyn_block(t, w, then.span, &Dest::Other);
+                }
                 let Some(els) = els else {
                     if !matches!(t.ty, Type::Unit | Type::Never | Type::Error) {
                         let at = then.tail.as_ref().map_or(then.span, |t| t.span);
@@ -4583,6 +4617,12 @@ impl FnChecker<'_> {
                 // so `if c { x } else { 0 }` types the 0 like x.
                 let want = if t.ty.is_flexible() { expected.cloned() } else { Some(t.ty.clone()) };
                 let mut x = self.expr(els, want.as_ref());
+                // A trait object on one side (milestone Y, YD41): the other
+                // converts to it.
+                if matches!(t.ty, Type::DynPtr(..)) && x.ty != t.ty && !x.ty.is_flexible() && !coerces(&x.ty, &t.ty) {
+                    let w = t.ty.clone();
+                    x = self.to_dyn(x, &w, els.span, &Dest::Other).unwrap_or_else(|v| v);
+                }
                 // An owner on one side and a view of what it holds on the
                 // other: the owner lends it.
                 if lendable(&x.ty, &t.ty) {
@@ -4766,7 +4806,7 @@ impl FnChecker<'_> {
                 mk(H::Continue(depth.unwrap_or(0), 0), Type::Never)
             }
             A::Null => match expected {
-                Some(t @ (Type::Ptr(..) | Type::Fn(..) | Type::Slice(_, View::Own | View::Raw))) => mk(H::Null, t.clone()),
+                Some(t @ (Type::Ptr(..) | Type::Fn(..) | Type::Slice(_, View::Own | View::Raw) | Type::DynPtr(..))) => mk(H::Null, t.clone()),
                 _ => {
                     self.error(span, "can't tell which pointer or function type `null` is here; give the variable a type");
                     err_expr(span)
@@ -4878,6 +4918,12 @@ impl FnChecker<'_> {
                     }
                     Type::Never => p,
                     Type::Error => err_expr(span),
+                    // A trait object (milestone Y, plan §36.7.3).
+                    t @ Type::DynPtr(..) => {
+                        let what = self.g.text_of(x.span).unwrap_or_else(|| "b".into());
+                        self.diags.push(Diag::error(span, format!("`*{what}` of a `{}` has no size: call its methods", self.show(t))).note(None, "the type behind a trait object isn't known here; its methods are called through its table"));
+                        err_expr(span)
+                    }
                     t => {
                         let msg = format!("cannot dereference a value of type {} (not a pointer)", self.show(t));
                         self.error(span, msg);
@@ -5570,6 +5616,13 @@ impl FnChecker<'_> {
 
     fn cast(&mut self, x: &ast::Expr, te: &ast::TypeExpr, span: Span) -> hir::Expr {
         let target = self.resolve_type(te);
+        // `e as box dyn Tr` (milestone Y, plan §36.4.2, YD42): the unsizing
+        // coercion, the operand checked against the target.
+        if matches!(target, Type::DynPtr(..)) {
+            let v = self.expr(x, Some(&target));
+            let v = self.fit(v, &target, x.span, &Dest::Other);
+            return hir::Expr { span, ..v };
+        }
         // A literal operand takes the target type when it fits, else i64 (or
         // u64 above i64's range): `300 as u8` is 44, `-1 as u64` is all ones.
         let v = if let Some(n) = literal_value(x) {
@@ -5838,6 +5891,11 @@ impl FnChecker<'_> {
             if matches!(&b.ty, Type::Ptr(t, _) if **t == Type::Formatter) {
                 return self.formatter_call(b, base.span, name, args, span);
             }
+            // A method of a trait object's trait (milestone Y, plan §36.8.1).
+            let b = match self.dyn_method_call(b, base.span, name, args, span) {
+                Ok(x) => return x,
+                Err(b) => b,
+            };
             if hir::AtomicOp::from_name(&name.name).is_some() && matches!(b.ty, Type::Enum(_)) {
                 self.diags.push(
                     Diag::error(name.span, format!("`{}` is an atomic operation on an integer or a bool, and this is {}", name.name, self.show(&b.ty)))
@@ -6145,6 +6203,12 @@ impl FnChecker<'_> {
             }
             Type::Never => b,
             Type::Error => err_expr(span),
+            // A trait object (milestone Y, plan §36.7.3): no fields.
+            t @ Type::DynPtr(..) if !call => {
+                let msg = format!("a `{}` has no fields: the type behind it isn't known here; call its methods", self.show(t));
+                self.error(field.span, msg);
+                err_expr(span)
+            }
             t if call => {
                 let msg = format!("type {} has no method `{}`", self.show(t), field.name);
                 // A trait seen here has a method of that name (milestone
@@ -7181,6 +7245,11 @@ impl FnChecker<'_> {
             if let Some(w) = want.clone().filter(|w| lendable(&body.ty, w)) {
                 body = self.lend(body, &w, &Dest::Other);
             }
+            // A trait object expected, or given by an earlier arm
+            // (milestone Y, YD41): the arm converts.
+            if let Some(w) = want.clone().filter(|w| matches!(w, Type::DynPtr(..)) && body.ty != *w && !body.ty.is_flexible() && !coerces(&body.ty, w)) {
+                body = self.to_dyn(body, &w, arm.body.span, &Dest::Other).unwrap_or_else(|v| v);
+            }
             self.scopes.pop();
             if body.ty != Type::Never {
                 match &ty {
@@ -7189,6 +7258,9 @@ impl FnChecker<'_> {
                     // An earlier arm gave an owner, this one a view of what
                     // it holds: the owners lend (below).
                     Some(t) if lendable(t, &body.ty) => ty = Some(body.ty.clone()),
+                    // An earlier arm's `box S`, this one's trait object:
+                    // the earlier converts (below).
+                    Some(t) if matches!(body.ty, Type::DynPtr(..)) && matches!(t, Type::Ptr(_, View::Own)) => ty = Some(body.ty.clone()),
                     Some(t) if !self.compatible(&body.ty, t) && !self.compatible(t, &body.ty) => {
                         let msg = format!("match arms have different types: {} and {}", self.show(t), self.show(&body.ty));
                         let d = self.two_closures(Diag::error(arm.body.span, msg), t, &body.ty);
@@ -7205,6 +7277,15 @@ impl FnChecker<'_> {
             out[k] = Some(hir::Arm { pats, guard, body, drops: Vec::new(), rest: hir::Plan::None });
         }
         let mut out: Vec<hir::Arm> = out.into_iter().map(Option::unwrap).collect();
+        if let Some(t) = ty.clone().filter(|t| matches!(t, Type::DynPtr(..))) {
+            for a in out.iter_mut() {
+                if a.body.ty != t && a.body.ty != Type::Never && !a.body.ty.is_flexible() && !coerces(&a.body.ty, &t) {
+                    let sp = a.body.span;
+                    let body = std::mem::replace(&mut a.body, err_expr(sp));
+                    a.body = self.to_dyn(body, &t, sp, &Dest::Other).unwrap_or_else(|v| v);
+                }
+            }
+        }
         if let Some(t) = ty.clone().filter(Type::is_view) {
             for a in out.iter_mut() {
                 if lendable(&a.body.ty, &t) {

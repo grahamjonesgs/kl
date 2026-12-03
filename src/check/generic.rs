@@ -78,6 +78,17 @@ impl FnChecker<'_> {
             (Type::Array(e, _), Type::Array(x, _)) | (Type::Dyn(e), Type::Dyn(x)) => self.unify(e, x, gens, map),
             (Type::Slice(e, v), Type::Slice(x, w)) if v == w => self.unify(e, x, gens, map),
             (Type::Ptr(e, v), Type::Ptr(x, w)) if v == w => self.unify(e, x, gens, map),
+            // Two dyn types of one trait (milestone Y, plan §36.12):
+            // through their arguments and bindings (`feed(d, 5)` with `d:
+            // *dyn Sink<i16>` gives `T = i16`).
+            (Type::DynPtr(a, v), Type::DynPtr(b, w)) if (v == w || (*v == View::Const && *w != View::Own) || (*w == View::Own && *v != View::Own)) && a.inst.trait_ == b.inst.trait_ => {
+                let (xs, ys): (Vec<Type>, Vec<Type>) = (a.types().cloned().collect(), b.types().cloned().collect());
+                if xs.len() == ys.len() {
+                    for (x, y) in xs.iter().zip(&ys) {
+                        self.unify(x, y, gens, map);
+                    }
+                }
+            }
             (Type::Fn(ps, r), Type::Fn(qs, s)) if ps.len() == qs.len() => {
                 for (p, q) in ps.iter().zip(qs) {
                     self.unify(p, q, gens, map);
@@ -300,6 +311,8 @@ impl FnChecker<'_> {
             .iter()
             .map(|a| match (self.needs_context_generic(a), context_rank(a)) {
                 _ if matches!(a.kind, A::Closure(_)) => 3,
+                // `box |x| ..` (milestone Y, YD32): with the closures.
+                _ if matches!(&a.kind, A::BoxNew(x) if matches!(x.kind, A::Closure(_))) => 3,
                 (false, _) => 0,
                 (true, 0) => 2,
                 (true, r) => r,
@@ -320,7 +333,12 @@ impl FnChecker<'_> {
             {
                 hint = self.trait_hint_for(t, st);
             }
-            for (i, a) in args.iter().enumerate().filter(|(i, _)| rank[*i] == pass) {
+            // (Within pass 1, `box e` before the literals: milestone Y, YD40.)
+            let mut order: Vec<usize> = (0..args.len()).filter(|i| rank[*i] == pass).collect();
+            if pass == 1 {
+                order.sort_by_key(|&i| !matches!(args[i].kind, A::BoxNew(_)));
+            }
+            for (i, a) in order.into_iter().map(|i| (i, &args[i])) {
                 // An integer literal for a trait's parameter still open
                 // (plan §28.3.4, the review's m2): the one integer type
                 // among the candidates', else `i32` if one is, as Rust.

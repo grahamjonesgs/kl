@@ -80,7 +80,7 @@ pub(super) enum PrintKind {
 /// `print` at the top prints unquoted?
 pub(super) fn top_sensitive(t: &Type) -> bool {
     match t {
-        Type::Str | Type::String => true,
+        Type::Str | Type::String | Type::DynPtr(..) => true,
         Type::Ptr(x, View::Mut | View::Const | View::Own) => top_sensitive(x),
         _ => false,
     }
@@ -515,6 +515,8 @@ impl Module<'_> {
                 g.start("done");
             }
             PrintKind::Val(t) => self.gen_put(&mut g, t, "%v"),
+            // A trait object at the top (milestone Y): its `Display`.
+            PrintKind::Top(t @ Type::DynPtr(..)) => self.print_dyn(&mut g, t, "%v", false),
             PrintKind::Top(t) => {
                 let Type::Ptr(target, _) = t else { unreachable!("a top-level print function is a pointer's") };
                 let p = g.val("load ptr, ptr %v");

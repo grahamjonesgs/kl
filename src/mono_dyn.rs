@@ -81,7 +81,7 @@ impl Mono {
 
     /// A call through dyn type `dt`'s slot `k`: filled in every vtable of
     /// `dt` (those made later fill it when made).
-    fn call_slot(&mut self, prog: &mut Program, dt: &DynTrait, k: usize, at: By, span: Span, diags: &mut Diags) {
+    pub(super) fn call_slot(&mut self, prog: &mut Program, dt: &DynTrait, k: usize, at: By, span: Span, diags: &mut Diags) {
         match self.dyn_state.called.iter_mut().find(|(x, _)| x == dt) {
             Some((_, v)) if v.contains(&k) => return,
             Some((_, v)) => v.push(k),

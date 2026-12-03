@@ -166,7 +166,7 @@ impl FnChecker<'_> {
         }
     }
 
-    fn dyn_block(&mut self, mut b: hir::Block, want: &Type, span: Span, dest: &Dest) -> hir::Block {
+    pub(super) fn dyn_block(&mut self, mut b: hir::Block, want: &Type, span: Span, dest: &Dest) -> hir::Block {
         if b.ty == Type::Never || b.ty == *want {
             return b;
         }
@@ -257,6 +257,49 @@ impl FnChecker<'_> {
             _ => Diag::error(span, format!("`{ss}` isn't `{tn}`, which `{want}` needs")).note(None, format!("{} has no `impl {tn}`", crate::names::a_code(&ss))),
         };
         self.diags.push(d);
+    }
+
+    /// `free(b)` of a trait object (plan §36.7.3, YD16): refused, with the
+    /// fix `drop(b)` for a `box dyn`.
+    pub(super) fn dyn_free(&self, x: &hir::Expr, span: Span, call: Span) -> Option<Diag> {
+        let Type::DynPtr(_, v) = &x.ty else { return None };
+        let shown = self.show(&x.ty).to_string();
+        if *v != View::Own {
+            return Some(Diag::error(span, format!("cannot free a `{shown}`: it is a view of memory that something else owns")));
+        }
+        let text = self.g.text_of(span).unwrap_or_else(|| "b".into());
+        Some(
+            Diag::error(span, format!("`free` of a `{shown}` could leak what it owns: use `drop({text})`"))
+                .note(None, "`free` is shallow, and what the value behind a trait object owns can't be seen here; `drop` runs its drop through the vtable, then frees the block")
+                .fix(format!("write `drop({text})`"), vec![(Span { lo: call.lo, hi: call.lo + 4 }, "drop".into())]),
+        )
+    }
+
+    /// `clone(b)` of a `box dyn` (plan §36.7.3): refused.
+    pub(super) fn dyn_clone(&self, x: &hir::Expr, span: Span) -> Option<Diag> {
+        let Type::DynPtr(dt, View::Own) = &x.ty else { return None };
+        let shown = self.show(&x.ty).to_string();
+        let tn = self.g.trait_name(dt.inst.trait_);
+        Some(
+            Diag::error(span, format!("a `{shown}` can't be cloned: the type behind it isn't known here"))
+                .help(format!("give `{tn}` a method `fn clone_box(self) -> {shown}`")),
+        )
+    }
+
+    /// The notes on a mismatch where a trait object is wanted (plan
+    /// §36.4.1, §36.10): `box` missing (with the fix), upcasting, a
+    /// `*box dyn` given for a view of the trait object.
+    pub(super) fn dyn_mismatch(&self, d: Diag, span: Span, want: &Type, found: &Type) -> Diag {
+        let Type::DynPtr(dt, wv) = want else { return d };
+        match found {
+            Type::DynPtr(other, _) if other.inst.trait_ != dt.inst.trait_ && crate::dynobj::all_traits(other.inst.trait_, &self.g.defs()).contains(&dt.inst.trait_) => {
+                d.note(None, "a trait object doesn't convert to one of a supertrait (upcasting isn't in Kl yet): its supertrait's methods can be called through it")
+            }
+            Type::Ptr(inner, View::Mut | View::Const) if matches!(**inner, Type::DynPtr(_, View::Own)) => d.help("pass the box itself: a box is lent as a view"),
+            Type::Ptr(..) | Type::DynPtr(..) | Type::Slice(..) => d,
+            _ if *wv == View::Own && !found.is_flexible() => d.help("box it: `box ...`").fix("box it", vec![(Span { lo: span.lo, hi: span.lo }, "box ".into())]),
+            _ => d,
+        }
     }
 
     // ---- calls through a trait object (§36.8) --------------------------

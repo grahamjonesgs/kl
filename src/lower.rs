@@ -1397,6 +1397,12 @@ impl Module<'_> {
                 let b = g.val(format!("load {ll}, ptr {pb}"));
                 g.val(format!("icmp eq {ll} {a}, {b}"))
             }
+            // Trait objects (milestone Y, YD14): their data addresses.
+            Type::DynPtr(..) => {
+                let a = g.val(format!("load ptr, ptr {pa}"));
+                let b = g.val(format!("load ptr, ptr {pb}"));
+                g.val(format!("icmp eq ptr {a}, {b}"))
+            }
             // IEEE (milestone N): a struct holding a NaN isn't equal to
             // itself, and 0.0 equals -0.0, so never memcmp.
             Type::F64 => {

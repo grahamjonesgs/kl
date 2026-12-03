@@ -548,6 +548,15 @@ impl Mono {
                 Type::Struct(id) => todo.extend(d.structs[*id].fields.iter().map(|(_, f)| f.clone())),
                 Type::Tagged(id) => todo.extend(d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned())),
                 Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, _) | Type::Ptr(e, _) => todo.push((**e).clone()),
+                // A trait object printed (milestone Y, plan §36.6.3): its
+                // `Display` or `Debug` slot, when its trait has them.
+                Type::DynPtr(dt, _) if matches!(t, TraitId::Display | TraitId::Debug) => {
+                    let slots = crate::dynobj::slots(dt, &d);
+                    if let Some(k) = slots.iter().position(|s| s.inst.trait_ == t) {
+                        let dt = (**dt).clone();
+                        self.call_slot(prog, &dt, k, at, span, diags);
+                    }
+                }
                 _ => {}
             }
         }
