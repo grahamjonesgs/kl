@@ -922,7 +922,15 @@ impl Globals {
             Err(_) => {
                 let shown = self.show(t).to_string();
                 let what = if t.is_view() { format!("`{shown}` is a view") } else { format!("`{shown}` holds a view") };
-                let help = if *t == Type::Str { "use `String`, or write the function for `str`" } else { "pass a view of the parameter instead (`*const T`, `[]const T`), or an owner" };
+                let help = if *t == Type::Str {
+                    "use `String`, or write the function for `str`"
+                } else if matches!(t, Type::DynPtr(..)) {
+                    // A trait object view (milestone Y, YD47): a closure
+                    // copying it may be given where the view can't.
+                    "a `*dyn` is a plain view: wrap it in a closure (`|x| d(x)`), or take the trait object as a parameter of its own (`*const dyn ..`)"
+                } else {
+                    "pass a view of the parameter instead (`*const T`, `[]const T`), or an owner"
+                };
                 Diag::error(span, format!("{what}, and a type parameter stands for a type that can be stored"))
                     .note(None, "a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries")
                     .help(help)
