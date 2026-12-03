@@ -1,0 +1,219 @@
+// tests/run/dyn_many.kl's program with an enum and a `match` (milestone
+// Y, plan §36.6.9): the size it is measured against.
+
+enum Thing {
+    T0(i64),
+    T1(i64),
+    T2(i64),
+    T3(i64),
+    T4(i64),
+    T5(i64),
+    T6(i64),
+    T7(i64),
+    T8(i64),
+    T9(i64),
+    T10(i64),
+    T11(i64),
+    T12(i64),
+    T13(i64),
+    T14(i64),
+    T15(i64),
+    T16(i64),
+    T17(i64),
+    T18(i64),
+    T19(i64),
+    T20(i64),
+    T21(i64),
+    T22(i64),
+    T23(i64),
+    T24(i64),
+    T25(i64),
+    T26(i64),
+    T27(i64),
+    T28(i64),
+    T29(i64),
+}
+
+impl Thing {
+    fn a(self) -> i64 {
+        match *self {
+            Thing.T0(v) => v + 0,
+            Thing.T1(v) => v + 1,
+            Thing.T2(v) => v + 2,
+            Thing.T3(v) => v + 3,
+            Thing.T4(v) => v + 4,
+            Thing.T5(v) => v + 5,
+            Thing.T6(v) => v + 6,
+            Thing.T7(v) => v + 7,
+            Thing.T8(v) => v + 8,
+            Thing.T9(v) => v + 9,
+            Thing.T10(v) => v + 10,
+            Thing.T11(v) => v + 11,
+            Thing.T12(v) => v + 12,
+            Thing.T13(v) => v + 13,
+            Thing.T14(v) => v + 14,
+            Thing.T15(v) => v + 15,
+            Thing.T16(v) => v + 16,
+            Thing.T17(v) => v + 17,
+            Thing.T18(v) => v + 18,
+            Thing.T19(v) => v + 19,
+            Thing.T20(v) => v + 20,
+            Thing.T21(v) => v + 21,
+            Thing.T22(v) => v + 22,
+            Thing.T23(v) => v + 23,
+            Thing.T24(v) => v + 24,
+            Thing.T25(v) => v + 25,
+            Thing.T26(v) => v + 26,
+            Thing.T27(v) => v + 27,
+            Thing.T28(v) => v + 28,
+            Thing.T29(v) => v + 29,
+        }
+    }
+    fn b(self, x: i64) -> i64 {
+        match *self {
+            Thing.T0(v) => v * x + 0,
+            Thing.T1(v) => v * x + 1,
+            Thing.T2(v) => v * x + 2,
+            Thing.T3(v) => v * x + 3,
+            Thing.T4(v) => v * x + 4,
+            Thing.T5(v) => v * x + 5,
+            Thing.T6(v) => v * x + 6,
+            Thing.T7(v) => v * x + 7,
+            Thing.T8(v) => v * x + 8,
+            Thing.T9(v) => v * x + 9,
+            Thing.T10(v) => v * x + 10,
+            Thing.T11(v) => v * x + 11,
+            Thing.T12(v) => v * x + 12,
+            Thing.T13(v) => v * x + 13,
+            Thing.T14(v) => v * x + 14,
+            Thing.T15(v) => v * x + 15,
+            Thing.T16(v) => v * x + 16,
+            Thing.T17(v) => v * x + 17,
+            Thing.T18(v) => v * x + 18,
+            Thing.T19(v) => v * x + 19,
+            Thing.T20(v) => v * x + 20,
+            Thing.T21(v) => v * x + 21,
+            Thing.T22(v) => v * x + 22,
+            Thing.T23(v) => v * x + 23,
+            Thing.T24(v) => v * x + 24,
+            Thing.T25(v) => v * x + 25,
+            Thing.T26(v) => v * x + 26,
+            Thing.T27(v) => v * x + 27,
+            Thing.T28(v) => v * x + 28,
+            Thing.T29(v) => v * x + 29,
+        }
+    }
+    fn c(var self) {
+        match *self {
+            Thing.T0(v) => *self = Thing.T0(v + 1),
+            Thing.T1(v) => *self = Thing.T1(v + 2),
+            Thing.T2(v) => *self = Thing.T2(v + 3),
+            Thing.T3(v) => *self = Thing.T3(v + 4),
+            Thing.T4(v) => *self = Thing.T4(v + 5),
+            Thing.T5(v) => *self = Thing.T5(v + 6),
+            Thing.T6(v) => *self = Thing.T6(v + 7),
+            Thing.T7(v) => *self = Thing.T7(v + 1),
+            Thing.T8(v) => *self = Thing.T8(v + 2),
+            Thing.T9(v) => *self = Thing.T9(v + 3),
+            Thing.T10(v) => *self = Thing.T10(v + 4),
+            Thing.T11(v) => *self = Thing.T11(v + 5),
+            Thing.T12(v) => *self = Thing.T12(v + 6),
+            Thing.T13(v) => *self = Thing.T13(v + 7),
+            Thing.T14(v) => *self = Thing.T14(v + 1),
+            Thing.T15(v) => *self = Thing.T15(v + 2),
+            Thing.T16(v) => *self = Thing.T16(v + 3),
+            Thing.T17(v) => *self = Thing.T17(v + 4),
+            Thing.T18(v) => *self = Thing.T18(v + 5),
+            Thing.T19(v) => *self = Thing.T19(v + 6),
+            Thing.T20(v) => *self = Thing.T20(v + 7),
+            Thing.T21(v) => *self = Thing.T21(v + 1),
+            Thing.T22(v) => *self = Thing.T22(v + 2),
+            Thing.T23(v) => *self = Thing.T23(v + 3),
+            Thing.T24(v) => *self = Thing.T24(v + 4),
+            Thing.T25(v) => *self = Thing.T25(v + 5),
+            Thing.T26(v) => *self = Thing.T26(v + 6),
+            Thing.T27(v) => *self = Thing.T27(v + 7),
+            Thing.T28(v) => *self = Thing.T28(v + 1),
+            Thing.T29(v) => *self = Thing.T29(v + 2),
+        }
+    }
+    fn d(self) -> bool {
+        match *self {
+            Thing.T0(v) => v % 2 == 0,
+            Thing.T1(v) => v % 3 == 0,
+            Thing.T2(v) => v % 4 == 0,
+            Thing.T3(v) => v % 5 == 0,
+            Thing.T4(v) => v % 6 == 0,
+            Thing.T5(v) => v % 2 == 0,
+            Thing.T6(v) => v % 3 == 0,
+            Thing.T7(v) => v % 4 == 0,
+            Thing.T8(v) => v % 5 == 0,
+            Thing.T9(v) => v % 6 == 0,
+            Thing.T10(v) => v % 2 == 0,
+            Thing.T11(v) => v % 3 == 0,
+            Thing.T12(v) => v % 4 == 0,
+            Thing.T13(v) => v % 5 == 0,
+            Thing.T14(v) => v % 6 == 0,
+            Thing.T15(v) => v % 2 == 0,
+            Thing.T16(v) => v % 3 == 0,
+            Thing.T17(v) => v % 4 == 0,
+            Thing.T18(v) => v % 5 == 0,
+            Thing.T19(v) => v % 6 == 0,
+            Thing.T20(v) => v % 2 == 0,
+            Thing.T21(v) => v % 3 == 0,
+            Thing.T22(v) => v % 4 == 0,
+            Thing.T23(v) => v % 5 == 0,
+            Thing.T24(v) => v % 6 == 0,
+            Thing.T25(v) => v % 2 == 0,
+            Thing.T26(v) => v % 3 == 0,
+            Thing.T27(v) => v % 4 == 0,
+            Thing.T28(v) => v % 5 == 0,
+            Thing.T29(v) => v % 6 == 0,
+        }
+    }
+}
+
+fn main() {
+    var all: [dyn]Thing = [];
+    append(&all, Thing.T0(0));
+    append(&all, Thing.T1(1));
+    append(&all, Thing.T2(2));
+    append(&all, Thing.T3(3));
+    append(&all, Thing.T4(4));
+    append(&all, Thing.T5(5));
+    append(&all, Thing.T6(6));
+    append(&all, Thing.T7(7));
+    append(&all, Thing.T8(8));
+    append(&all, Thing.T9(9));
+    append(&all, Thing.T10(10));
+    append(&all, Thing.T11(11));
+    append(&all, Thing.T12(12));
+    append(&all, Thing.T13(13));
+    append(&all, Thing.T14(14));
+    append(&all, Thing.T15(15));
+    append(&all, Thing.T16(16));
+    append(&all, Thing.T17(17));
+    append(&all, Thing.T18(18));
+    append(&all, Thing.T19(19));
+    append(&all, Thing.T20(20));
+    append(&all, Thing.T21(21));
+    append(&all, Thing.T22(22));
+    append(&all, Thing.T23(23));
+    append(&all, Thing.T24(24));
+    append(&all, Thing.T25(25));
+    append(&all, Thing.T26(26));
+    append(&all, Thing.T27(27));
+    append(&all, Thing.T28(28));
+    append(&all, Thing.T29(29));
+    var s = 0;
+    for i in 0..all.len {
+        all[i].c();
+        s += all[i].a() + all[i].b(2);
+        if all[i].d() {
+            s += 1000;
+        }
+    }
+    print(s, "\n");
+}
+
+// out: 10520
