@@ -679,6 +679,32 @@ fn instance_symbol(key: &str, k: usize, targs: &[Type], d: &Defs, form: Form) ->
 /// gets `#2`, `#3`, ... after the second. Every program that built before
 /// keeps its symbols: none had two functions with one.
 pub fn unique_symbols(prog: &mut Program) {
+    // The vtables' symbols (milestone Y, YD46): in the linkage form where
+    // two share one, then numbered.
+    let mut vt_by: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, v) in prog.vtables.iter().enumerate() {
+        vt_by.entry(v.sym.0.clone()).or_default().push(i);
+    }
+    let mut vt_shared: Vec<Vec<usize>> = vt_by.into_values().filter(|ids| ids.len() > 1).collect();
+    vt_shared.sort();
+    for ids in &vt_shared {
+        for &i in ids {
+            let (s, dt) = (prog.vtables[i].concrete.clone(), prog.vtables[i].dt.clone());
+            prog.vtables[i].sym.0 = dynobjs::vtable_names_in(prog, &s, &dt, Form::Linkage).0;
+        }
+        let mut n = 0;
+        let mut seen: Vec<String> = Vec::new();
+        for &i in ids {
+            let s = prog.vtables[i].sym.0.clone();
+            if seen.contains(&s) {
+                n += 1;
+                let base = s.strip_suffix('"').unwrap_or(&s);
+                prog.vtables[i].sym.0 = format!("{base}#{n}\"");
+            } else {
+                seen.push(s);
+            }
+        }
+    }
     let mut by: HashMap<String, Vec<FuncId>> = HashMap::new();
     for (id, f) in prog.funcs.iter().enumerate() {
         if let (true, Some((s, _))) = (prog.reached.get(id).copied().unwrap_or(false), &f.sym) {

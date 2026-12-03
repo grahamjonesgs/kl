@@ -224,6 +224,13 @@ impl FnChecker<'_> {
                 return err_expr(span);
             }
         }
+        // The expansive-cycle test's edges (plan §36.9): the coercion may
+        // instantiate each slotted method of `S`, as calls of them would.
+        if crate::types::has_param(&s, &d) {
+            for sl in crate::dynobj::slots(dt, &d) {
+                self.trait_edges(sl.inst.trait_, Some(sl.mi), &s, span);
+            }
+        }
         match (&x.ty, wv) {
             // An owner moved in.
             (Type::Ptr(_, View::Own), View::Own) => {
