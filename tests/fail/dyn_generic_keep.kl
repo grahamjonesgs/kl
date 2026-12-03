@@ -1,0 +1,16 @@
+// A template that boxes its iterator as a trait object keeps it (milestone
+// Y, plan §36.4.3, §36.19 BLOCKER 1's route 2): an adapter whose closure
+// views a variable can't be given for it (V-a's message, never mono's
+// backstop; Rust's E0373/E0597).
+
+fn boxit<I: Iterator<Item = i64>>(it: I) -> box dyn Iterator<Item = i64> {
+    box it
+}
+
+fn main() {
+    var k = 2;
+    let b = boxit((0..10).filter(|x| *x % k == 0));
+    print(b.count(), "\n");
+}
+
+// error: dyn_generic_keep.kl:12:13: error: `boxit` keeps its `I`, so the iterator given for it can't hold a view

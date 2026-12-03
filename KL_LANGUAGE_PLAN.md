@@ -28683,7 +28683,55 @@ record; Y4 the tools, the docs and the board demo. In order of the design:
 
 ### 36.24 The checks (Y4) and the status
 
-CHECKS_PLACEHOLDER
+**The governing-rule check** (§36.15; V-a's cmp.py in
+~/.cache/kl-y-tmp/cmp, main's klc at 3b027e5 against Y's at Y4): 1483
+programs (the repository's at 3b027e5 and the guide's extracted ones),
+9078 builds (each target, plain, `-g`, `--checked`): **0 newly refused, 0
+IR differences**, 839 run by both with the same output (the two
+differences are V-a's known noise: tests/checked/paths.kl prints an
+address, and tests/lsp/escape_fixes.kl fails to link the same way under
+temporary names); diagnostics different for 3 programs main refuses:
+tests/fail/traits_syntax.kl (line 34 now compiles) and chapter 11's
+`kl fail` example (now a run example), as designed, and
+tests/fail/vareview_esc_e02.kl, whose `let b = box m;` was main's syntax
+error ("expected an expression, found `box`") and is now Y's refusal of a
+box holding a view instance (YD30), a program main refuses whose message
+changed (invariant 1 (b)); its expectation is updated. tests/ir.sums:
+only lines added (the new programs'), none changed.
+
+**The corpus** (~/.cache/kl-y-tmp/corpus, YD64): 945 programs, each with
+its Rust twin; 895 accepted by both, with the same output, and the same
+under `--checked --leak-check` (no leak); 50 refused by both (30 uses
+after a move of a `box dyn`, 20 by-value calls that would move a box out
+of an array's or a `[dyn]`'s element: Rust's E0382, E0507/E0508); none
+accepted by one only. (A first run found two
+output differences, both the generator's: Kl's `print` prints each value
+as it is evaluated, Rust's `println!` evaluates all first; the generator
+then computed the values first.)
+
+**The probes** (§36.13): run as tests or in the fail tests; where both
+accept, Y's output is the twin's; the surprises: `Sink<str>` can't be
+written (YD54); p26's state machine, p17's `evens` and §36.1's program
+ran first time; `if let Some(f) = self.on_fire` through a view first bound
+the box's data pointer as a `*box dyn` (fixed: `view_of` lends a box dyn
+as a `*dyn`); a struct field's `dyn Fn(..)` needed klc's traits before
+their headers (YD53).
+
+**The cost** (§36.6.9): tests/hw/dyn_cycles.kl on klausscc, 2000 calls of
+a small method: -O0 direct 172050 cycles, through a `*const dyn` 212046,
+through a `box dyn` 212044 (+20 cycles a call: the two words, the null
+test, the slot load, the indirect call); -O2 17012, 17010 and 17012 (the
+vtable is a known constant after inlining: LLVM calls the method
+directly). Space, tests/run/dyn_many.kl (30 types behind one 4-method
+trait, every slot called) against dyn_many_enum.kl (an enum and a
+`match`), -O2: x86-64 `.text` 53474 / 48674 bytes, `.rodata` 1943 / 2311;
+klausscpu-linux `.text` 77100 / 69244, `.rodata` 12120 / 6048; bare metal
+`.text` 19041 / 11664. A program without trait objects: the same IR
+(the check above).
+
+**Tests**: cargo test release TESTS_REL, debug TESTS_DBG;
+editors/vscode-test 145 passed (79, 13, 53). The board kits (from a
+clean tree at Y4): KITS.
 
 **What the build leaves (for the reviews)**: tests/debug/dyn runs on the
 PC only (not on the emulator), and has no vtable renamed by

@@ -908,7 +908,33 @@ Graham may reorder):
   withdrawn (`pick(&s, &r)` into a `*const dyn` is U's view refusal, a
   cost); the walks' audit redone per function (YD49); a dyn type's
   arguments as main's generic-trait arguments (YD50). Y's build follows
-  E's.
+  E's. **Y built** (branch `dyntrait`, plan §36.22–§36.24; Y1 79ca115 ...
+  Y4, WIP commits): `box e`; `box dyn Tr`, `*dyn Tr`, `*const dyn Tr` as
+  `Type::DynPtr`; object safety at each dyn type; the coercion at every
+  expected-type site and `as`; calls through vtables (`H::DynCall`), the
+  lazy-slot worklist and shims in mono.rs; drops, printing, `==` through
+  the vtable; `dyn Fn` values called, `box dyn Iterator` an iterator,
+  `*dyn FnMut`/`*dyn Iterator` of view closures and adapters (YD33);
+  handlers walked through every slot function; DWARF and kl_lldb.py
+  showing the value behind a trait object; the language server, klc doc,
+  Vim/VS Code 0.12.0; the guide; the board demo (examples/dyn_switches.kl,
+  a callback table of switch handlers, and its mock twin). New decisions
+  YD51–YD66, decided by Claude, for Graham to review (plan §36.23; YD33
+  and YD38 still flagged). The governing-rule check (main's klc against
+  Y's over 1483 programs, 9078 builds): 0 newly refused, 0 IR
+  differences, 0 output differences but V-a's known noise, diagnostics
+  different only for 3 programs main refuses (tests/fail/traits_syntax.kl
+  and chapter 11's example, as designed, and tests/fail/vareview_esc_e02.kl,
+  whose `box m` was main's syntax error and is now Y's refusal of a box
+  holding a view instance); tests/ir.sums only added to. The corpus (945
+  programs against rustc): 895 run by both with the same output (and the
+  same under `--checked --leak-check`, no leak), 50 refused by both (uses
+  after a move, moves out of an element), none by one only. Cost:
+  a call through a trait object is +20 cycles at -O0 on klausscc and the
+  same as a direct call at -O2 (devirtualized); 30 types behind one
+  4-method trait cost +4.8 KB of `.text` on x86-64, +7.4 KB on bare metal
+  against an enum and a `match`. Left for the reviews: plan §36.24's
+  list. Next: the build's reviews.
 - Then the smaller items: `DoubleEndedIterator`, user blanket `impl`s, a
   growable `Vec` and `collect`, lazy loading of lib/iter.kl.
 
