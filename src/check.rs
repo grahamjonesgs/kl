@@ -39,6 +39,12 @@ pub(crate) use viewparams::{mixed_in, ViewObligation, ViewVerdicts};
 pub fn force_view_verdicts(on: bool) {
     viewparams::FORCE.with(|f| f.set(on));
 }
+
+/// Does the program (not the library) write a closure or an `Fn` bound
+/// (JD53's gate for the tools' V-a lines)?
+pub fn closures_written(g: &Globals) -> bool {
+    viewparams::closures_written(g)
+}
 pub mod ops;
 mod option;
 mod range_values;

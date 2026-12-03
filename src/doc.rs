@@ -1199,8 +1199,11 @@ fn closure_notes(module: &ast::Module, g0: &crate::names::Globals) -> HashMap<St
     let g = crate::names::collect(module, crate::check::CheckOptions::default(), &mut diags);
     let keys: Vec<(String, usize)> = g.func_ids.iter().map(|(k, v)| (k.clone(), *v)).collect();
     let names: Vec<String> = g.params.iter().map(|p| p.name.clone()).collect();
-    // (V-a's verdicts too, for "View parameters", milestone V-a.)
-    crate::check::force_view_verdicts(true);
+    // (V-a's verdicts too, for "View parameters", milestone V-a: only in
+    // a program writing a closure or an `Fn` bound, JD53's gate.)
+    let views_shown = crate::check::closures_written(&g);
+    let lib_fns: std::collections::HashSet<usize> = (0..g.funcs.len()).filter(|&f| g.mods.list[g.mods.at(g.funcs[f].span.lo)].builtin).collect();
+    crate::check::force_view_verdicts(views_shown);
     let prog = crate::check::check(module, g, crate::check::CheckOptions::default(), &mut diags);
     crate::check::force_view_verdicts(false);
     let Some(prog) = prog else { return out };
@@ -1221,11 +1224,19 @@ fn closure_notes(module: &ast::Module, g0: &crate::names::Globals) -> HashMap<St
             notes.push((names[*p].clone(), format!("{}: only passed on as a result; it may be `()`", names[*p])));
         }
         // The parameters that admit views (milestone V-a, plan §32.12): a
-        // function's own, `view:` before the name.
-        if let Some(vv) = &prog.view_verdicts {
+        // function's own, `view:` before the name; the program's functions
+        // only (a library's page doesn't change with the program
+        // documented, nor a trait method's text: the built tools review's
+        // MINOR 4).
+        let lib = lib_fns.contains(&f);
+        if let Some(vv) = &prog.view_verdicts
+            && views_shown
+            && !k.starts_with("trait:")
+            && !lib
+        {
             for (p, r) in &vv.admits {
                 if r.is_none() && prog.params[*p].of == crate::types::ParamOf::Func(f) {
-                    notes.push((format!("view:{}", names[*p]), format!("{}: may be a view; it only moves, calls, views and returns its values", names[*p])));
+                    notes.push((format!("view:{}", names[*p]), format!("{}: may be a view: given an iterator or a value holding a closure that holds views, it only moves, calls, views and returns it", names[*p])));
                 }
             }
         }
