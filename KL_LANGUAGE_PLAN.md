@@ -21875,3 +21875,67 @@ timings above were measured on TH-f16; TH-f18 changes only which error is
 told, and every probe program's verdict (6195) is TH-f16's. New test programs (fail/tuplehole_families
 .kl, fail/tuplehole_hiding.kl) are refused, so not in tests/ir.sums; no
 recorded hash changed.
+
+### 31.6 The fifth verification's answers (TH-f20 ...)
+
+The verification of TH-f15–TH-f19 (c1f3bd8; ~/.cache/kl-th-review/
+verify5.md: 0 BLOCKER, 0 MAJOR, 1 MINOR, 1 NIT; repros in verify5/x/, a new
+random generator with a run-time alias oracle in rg/, 1600 programs)
+verified the complete families (code review, i01–i08 and g412, attacks
+through `Option`, joins, `str` of an element), the pruning (block-end
+states as before, every taint `fire` reads kept) and the error filter
+(main's 334 tests/fail programs and every fourth tests/run program with
+main's diagnostics), and found one bug of main's.
+
+**Main's errors hid each other** (TH-f20, the coordinator's ruling: fix
+it here). At one call, main's lend error (priority 2), its
+`across_call` error (6) and the argument's borrow error (2) hid each
+other: `across_call` hides the others by `here` and `same`, and the lend
+error hides `across_call` by `mutual` (each at the other's loan's site).
+None was told, and main accepted mc5, a use after free (`pick(&LOG[0])`
+grows `LOG` while `w2`, last time round's view, is in use; `--checked`
+panics; rustc refuses the twin, E0499). TH-f18 rescued such a cycle only
+where an error of TH's took part. Now an error that no told error hides,
+directly or through others, is told, the most telling first (priority,
+then order): a chain below a told error stays hidden, so every output
+without such a cycle is as before. mc5 tells the `across_call` error,
+the one main tells for the same loop without the copy (mc6); g2587
+(tests/fail/tuplehole_hiding.kl) now tells TH's element assignment error
+rather than main's lend error. Tests: fail/hide_cycle.kl (mc5),
+fail/hide_cycle_plain.kl (mc6). Effect, against TH-f18, over 16910
+programs (every probe set, the five verifications' repros and random
+programs, the corpus): two newly refused, mc5 and mc1 (mc5's `pick`
+without the growing loop: main's rule for a view of a top-level owner
+across a call refuses its straight-line and one-view forms, mc0–mc3, and
+mc6; mc1 was accepted only through the cycle). Main's 364 tests/fail
+programs (failcmp): diagnostics identical to main's. Recorded in
+OPEN_ITEMS §2 ("Errors that hid each other") as a bug of main's fixed by
+TH. (A first cut that rescued every error whose direct hiders were all
+hidden also told the chains below a told error: three of main's
+tests/fail programs, gtraits_swap_index, gtraits_view_of_call and
+gtraits_view_of_call_main, got extra "cannot change `vn`" errors; hence
+"through others".)
+
+**MINOR 1** (recorded, not fixed): m copies of one n-view tuple all live
+at once cost about m²·n²/2 facts, each `let tk = t;` deriving facts
+between its holders and every earlier copy's (through `derive`'s images
+of `t`'s facts with them): 64 views × 16 copies 1.4 s / 120 MB, × 32 6.8
+s / 422 MB, × 64 35.6 s / 1.64 GB (main 0.01 s / 11 MB); the same copies
+each dead after its use 0.56 s / 13 MB. Dropping the facts between copies
+would refuse programs main accepts (`(t1.0, t2.1)` of two copies of a
+parameter needs them); answering them from the value's own facts by its
+`Vid` needs care where a part shares its tuple's `Vid` (an element taken
+out is first a copy of the tuple). Not a redesign for this round (the
+coordinator's ruling): OPEN_ITEMS §2, "TH's compile time", with these
+figures.
+
+**NIT 1** (TH-f20): tests/fail/tuplehole_hiding.kl's header says what
+the filter does now.
+
+**Checks after TH-f20** (against main b03e437's klc).
+- The repository and the guide (1139 programs, 6909 builds): 0 newly
+  refused, 0 IR or diagnostics differences, the 635 runs with the same
+  output (the 8 guide programs for C fail to link with both).
+- Everything else as after TH-f16 (§31.5) but mc1 and mc5 above: the
+  corpus' programs, the random programs and the probes have TH-f18's
+  verdicts (16910 programs compared).

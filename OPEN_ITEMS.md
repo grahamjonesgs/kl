@@ -857,7 +857,11 @@ items) by the same route, merging each after the board tests.
   derived from the tuple itself (64 views 0.01 s, 256 views 0.1 s). Found
   in the rerun: an error of TH's and one of main's at one place hid each
   other, so a program main refuses was accepted (since TH1); one of such
-  a pair is told now (TH-f16, TH-f18). Rerun: the repository and the guide 0
+  a pair is told now (TH-f16, TH-f18). **The fifth verification**
+  (plan §31.6: 0 BLOCKER, 0 MAJOR, 1 MINOR, 1 NIT) found the families,
+  the pruning and the filter sound; main's own errors could hide each
+  other the same way (§2, fixed in TH-f20); m live copies of a wide tuple
+  still cost about m²·n² (§2, "TH's compile time"). Rerun: the repository and the guide 0
   newly refused, 0 differences; the corpus as before; the third
   verification's 5504 random programs and the fourth's 3001 with their
   run-time alias oracles (their generators' shapes): none TH accepts
@@ -997,7 +1001,23 @@ the build, core and tools reviews with verification, the board, the merge
   by Graham** (2026-12-02), to be optimised later: facts stored per value
   rather than per holder pair, the validity facts implicit (a tuple
   value's own elements are apart by its type), the fixpoint's states
-  shared between blocks.
+  shared between blocks. Also (the fifth verification's MINOR 1, plan
+  §31.6): m copies of one n-view tuple all live at once cost about
+  m²·n²/2 facts, each copy deriving facts with every other copy's
+  holders: 64 views × 16 copies 1.4 s / 120 MB, × 32 6.8 s / 422 MB, × 64
+  35.6 s / 1.64 GB (main 0.01 s / 11 MB); the same copies each dead after
+  its use 0.56 s / 13 MB. Left as is (contrived; Graham accepted TH's
+  compile cost): the fix is to answer facts between copies of one value
+  from the value's own, by its `Vid`, rather than storing them.
+- **Errors that hid each other** (main's, found by milestone TH's fifth
+  verification; plan §31.6): `Loans::run` drops an error that another
+  hides (`same`, `here` by priority, `mutual` by order), and three errors
+  at one call could hide each other in a cycle, so main told none and
+  accepted a use after free (`pick(&LOG[0])` growing `LOG` while a copy
+  of the last time round's view is in use; rustc refuses the twin,
+  E0499). **Fixed in TH** (TH-f20): an error that no told error hides,
+  directly or through others, is told, the most telling first;
+  tests/fail/hide_cycle.kl. Main's other diagnostics unchanged.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.
