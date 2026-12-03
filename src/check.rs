@@ -352,9 +352,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         let vv = view_verdicts.clone().unwrap_or_else(|| viewparams::verdicts(&g, &funcs, &verdicts));
         crate::ide::view_verdicts(&vv, &|sp| Some(g.text_before(sp.lo).matches('\n').count() as u32 + 1));
     }
-    // The mixed rule on the concrete code's types (milestone V-a, VA29):
-    // only where V-a's verdicts were worked out.
-    if view_verdicts.is_some() && !diags.has_errors() {
+    // The mixed rule on the concrete code's types (milestone V-a, VA29),
+    // in every program (the built tools review's MAJOR 1).
+    if !diags.has_errors() {
         let d = g.defs();
         let call_only = |q: crate::types::ParamId| matches!(g.params[q].of, crate::types::ParamOf::Func(ff) if verdicts.is_call_only(ff, q));
         let mut told = Vec::new();

@@ -151,7 +151,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     // The mixed rule on the instances' types (milestone V-a, VA29).
-    if prog.view_verdicts.is_some() && !diags.has_errors() {
+    if !diags.has_errors() {
         let d = prog.defs();
         let call_only = |q: crate::types::ParamId| matches!(prog.params[q].of, crate::types::ParamOf::Func(ff) if prog.verdicts.is_call_only(ff, q));
         let mut told = Vec::new();

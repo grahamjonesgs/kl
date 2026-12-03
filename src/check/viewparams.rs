@@ -1221,11 +1221,10 @@ pub(crate) fn verdicts(g: &Globals, funcs: &[(usize, hir::Func)], jv: &Verdicts)
 /// template's field type is such a parameter). Reported once per type, at
 /// its first expression (with `inst`, the instance's name).
 pub(crate) fn mixed_in(d: &crate::types::Defs, f: &hir::Func, call_only: &dyn Fn(ParamId) -> bool, inst: Option<&str>, told: &mut Vec<Type>, diags: &mut Diags) {
-    fn mixed_part(t: &Type, d: &crate::types::Defs, call_only: &dyn Fn(ParamId) -> bool, seen: &mut Vec<Type>) -> Option<Type> {
-        if seen.contains(t) {
+    fn mixed_part(t: &Type, d: &crate::types::Defs, call_only: &dyn Fn(ParamId) -> bool, seen: &mut std::collections::HashSet<Type>) -> Option<Type> {
+        if !seen.insert(t.clone()) {
             return None;
         }
-        seen.push(t.clone());
         if !crate::types::view_like(t, d) {
             return None;
         }
@@ -1233,7 +1232,7 @@ pub(crate) fn mixed_in(d: &crate::types::Defs, f: &hir::Func, call_only: &dyn Fn
             Type::Struct(id) => {
                 let s = &d.structs[*id];
                 let tm = s.inst.as_ref().map_or(*id, |(tm, _)| *tm);
-                let jkind = d.structs[tm].closure.is_some() && d.structs[tm].fields.iter().any(|(_, ft)| matches!(ft, Type::Param(q) if call_only(*q)));
+                let jkind = jkind(tm, d, call_only, 0);
                 (s.tuple || d.structs[tm].closure.is_some()) && !jkind
             }
             Type::Tagged(id) => d.enums[*id].generic.is_some(),
@@ -1252,7 +1251,22 @@ pub(crate) fn mixed_in(d: &crate::types::Defs, f: &hir::Func, call_only: &dyn Fn
             _ => None,
         }
     }
-    let mut seen: Vec<Type> = Vec::new();
+    // J's kind (VA28's exclusion), at any depth (the built tools review's
+    // MAJOR 1): a closure capturing by value a call-only parameter, or a
+    // closure of J's kind.
+    fn jkind(tm: usize, d: &crate::types::Defs, call_only: &dyn Fn(ParamId) -> bool, depth: usize) -> bool {
+        depth < 16
+            && d.structs[tm].closure.is_some()
+            && d.structs[tm].fields.iter().any(|(_, ft)| match ft {
+                Type::Param(q) => call_only(*q),
+                Type::Struct(id) => {
+                    let t2 = d.structs[*id].inst.as_ref().map_or(*id, |(t, _)| *t);
+                    t2 != tm && jkind(t2, d, call_only, depth + 1)
+                }
+                _ => false,
+            })
+    }
+    let mut seen: std::collections::HashSet<Type> = std::collections::HashSet::new();
     let mut found: Vec<(Span, Type, Type)> = Vec::new();
     let mut look = |t: &Type, span: Span| {
         if let Some(m) = mixed_part(t, d, call_only, &mut seen)
