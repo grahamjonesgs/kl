@@ -976,6 +976,8 @@ impl Walk<'_, '_> {
                 }
             }
             H::Drop(x) => self.expr(x, true),
+            // (Named, the built tools review's NIT 5.)
+            H::Take(x) if m.mentions(&x.ty, p) => self.fail(e.span, format!("`take` of a `{}`: it leaves a zero value of `{n}` behind", m.show(&x.ty))),
             H::Swap(a, b) => {
                 self.expr(a, true);
                 self.expr(b, true);
@@ -1167,7 +1169,8 @@ pub(crate) fn check(g: &Globals, jv: &Verdicts, funcs: &[(usize, hir::Func)], di
         let pn = g.params[o.param].name.clone();
         let w = word(g, &o.arg);
         let shown = g.show(&o.arg).to_string();
-        let mut diag = Diag::error(o.span, format!("{who} keeps its `{pn}`, so the {w} given for it can't hold a view")).note(None, format!("the {w} (`{shown}`) holds a closure that holds a view"));
+        let holds = if w == "closure" { "holds a view" } else { "holds a closure that holds a view" };
+        let mut diag = Diag::error(o.span, format!("{who} keeps its `{pn}`, so the {w} given for it can't hold a view")).note(None, format!("the {w} (`{shown}`) {holds}"));
         if let Some((at, what)) = m.why(&o) {
             diag = diag.note(Some(at), format!("{who} keeps it: {what}"));
         }
@@ -1297,6 +1300,6 @@ pub(crate) fn mixed_in(d: &crate::types::Defs, f: &hir::Func, call_only: &dyn Fn
         if let Some(name) = inst {
             diag = diag.note(None, format!("in `{name}`, made for these type arguments"));
         }
-        diags.push(diag.note(None, "an iterator adapter (or another view instance) that owns memory, beside or inside a value that holds a view, would be both moved and lent").help("use it where it is made: `.sum()`, a `for` loop; or give it what it needs by value (`move`)"));
+        diags.push(diag.note(None, "an iterator (or another value that moves) holding a closure that holds a view is both an owner and a view, which a tuple, `Option`, `Result` or closure can't be").help("use it where it is made: `.sum()`, a `for` loop; or give its closure what it needs by value (`move`)"));
     }
 }

@@ -1089,7 +1089,12 @@ impl FnChecker<'_> {
             let mut dg = Diag::error(c.head, format!("this closure would hold a view of `{}` and own `{}`, and a closure, like a tuple, can't hold both", v.name, o.name))
                 .note(Some(o.used), format!("it owns `{}`: {}", o.name, if o.moves { "its body uses it by value" } else { "`move` moves it in" }))
                 .note(Some(v.used), format!("it holds a view of `{}`", v.name));
-            dg = if o.moves && writes_var {
+            // An iterator adapter holding a view closure, moved in
+            // (milestone V-a; the built tools review's MINOR 2): it is both.
+            let o_ty = caps.iter().find(|(_, cp, _)| cp.name == o.name).map(|(_, _, t)| t.clone()).unwrap_or(Type::Error);
+            dg = if crate::types::view_instance(&o_ty, &d) {
+                dg.note(None, format!("`{}` holds a closure that holds a view, and moves: it is both an owner and a view", o.name)).help(format!("use `{}` where it is made (`.sum()`, a `for` loop) rather than in a closure, or give its closure what it needs by value (`move`)", o.name))
+            } else if o.moves && writes_var {
                 dg.help("neither `move` nor a view of the owner works here: write a `match` or `if let` on the value with the closure's body in the arm")
             } else if writes_var {
                 dg.help(format!("take what it needs from `{}` first (`let k = {}.len;`), or view it through a `let` (`let text: str = {};`), and the closure views both", o.name, o.name, o.name))

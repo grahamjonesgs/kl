@@ -35,4 +35,4 @@ fn main() {
 // error: viewadapters_mixed.kl:27:9: error: an `Option` can't both be an owner and hold a view
 // error: viewadapters_mixed.kl:30:9: error: an `Option` can't both be an owner and hold a view
 // error: viewadapters_mixed.kl:32:9: error: a tuple can't both be an owner and hold a view
-// error: = help: use it where it is made: `.sum()`, a `for` loop; or give it what it needs by value (`move`)
+// error: = help: use it where it is made: `.sum()`, a `for` loop; or give its closure what it needs by value (`move`)

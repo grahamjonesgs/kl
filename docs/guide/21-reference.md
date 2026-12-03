@@ -1346,7 +1346,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `this pattern matches every value, so `if let` has nothing to test` | use `let`, or a variant's pattern |
 | ``` `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view ``` | the receiver's `impl` overrides `map` and keeps its closure (the note says how): a consumer (`fold`, `for_each`, `any`, ...), a `let` copy or `move`, as the help says |
 | ``` `keep` keeps its `T`, so the iterator given for it can't hold a view ``` | `keep`'s `T` doesn't admit views (the note says the first use that keeps it): use the adapter where it is made, or `move` what its closure needs |
-| ``` an `Option` can't both be an owner and hold a view: `Option<iter.Map<iter.IntoIter<..>, ..>>` ``` | an adapter that owns memory and holds a view can't be put in an `Option`, a tuple or a closure: use it where it is made (`.sum()`, a `for` loop) |
+| ``` an `Option` can't hold this iterator, which is both an owner and a view: `iter.Map<..>` ``` (or, through a generic function, ``` an `Option` can't both be an owner and hold a view ```) | an iterator is an owner (it moves); one holding a closure that holds a view can't be put in an `Option`, a tuple or a closure: use it where it is made (`.sum()`, a `for` loop) |
 | ``` this `Pair` holds two views of `n`, and one of them is writable ``` | a view instance's fields are apart, as a tuple's elements: give each its own view |
 | ``` `sort` orders the elements by `Ord`, and `P` isn't `Ord` ``` | `sort_by` with a comparison, or `sort_by_key` with a key that is `Ord` |
 | ``` mismatched types: expected Option<u8>, found Option<i64> ``` (after `Some(1).map(..)`) | give the receiver its type first: `let o: Option<u8> = Some(1);` |
