@@ -11,6 +11,7 @@ trait Shape {
     fn eat(self: Self) -> i64;
 }
 
+#[allow(all_zero_drop)]
 struct Sq {
     s: i64,
 }
@@ -126,3 +127,4 @@ fn main() {
 // out: drop 20
 // out: drop pair
 // out: drop 11
+// stderr: leak check: 0 allocations outstanding

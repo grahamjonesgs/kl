@@ -81,3 +81,4 @@ fn main() {
 // out: 3
 // out: 456
 // out: None
+// stderr: leak check: 0 allocations outstanding

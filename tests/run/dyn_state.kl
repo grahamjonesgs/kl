@@ -43,3 +43,4 @@ fn main() {
 // flags: --leak-check
 
 // out: idle running running idle running 
+// stderr: leak check: 0 allocations outstanding

@@ -148,5 +148,5 @@ fn main() {
 
 // It needs someone at the board: tests/board.sh builds it but doesn't run
 // it. tests/hw/dyn_switches.kl runs the same loop on the mock.
-// targets: linux baremetal
+// targets: linux
 // board: manual

@@ -157,3 +157,4 @@ fn main() {
 // out: done
 // targets: x86
 // flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

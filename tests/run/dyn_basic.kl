@@ -111,3 +111,4 @@ fn main() {
 // out: loud 3
 // out: idle running running idle 
 // out: 120
+// stderr: leak check: 0 allocations outstanding
