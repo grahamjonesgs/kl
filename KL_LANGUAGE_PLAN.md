@@ -26006,7 +26006,7 @@ This section is the design (Y0), written before the build for an
 independent review and revised after it (Y0b: §36.19 answers each
 finding, and the body says what the answers changed) and after its
 verification (Y0c: §36.20) and its second verification (Y0d: §36.21);
-nothing here is built. It answers the brief's
+the build (Y1–Y4) is §36.22–§36.24. It answers the brief's
 questions, marked **Q1**–**Q6** where they are answered: forms and
 coercions (Q1, §36.3–§36.4), object safety (Q2, §36.5), representation
 and code generation (Q3, §36.6), ownership, views and drops (Q4, §36.7),
@@ -28490,5 +28490,214 @@ NITs as stated, and nothing that changes a main program.
 New decisions YD47–YD50; YD39 (by YD48), YD40 and YD44 (by YD49)
 revised.
 
-**Status**: Y0d, the design revised after its review and two
-verifications. Nothing is built; Y's build follows E's.
+**Status** (of the design): Y0d, the design revised after its review and
+two verifications; built in Y1–Y4 (§36.22–§36.24).
+
+### 36.22 What was built (Y1–Y4)
+
+Y1 is the syntax; Y2–Y3 build §36 with the changes YD51–YD66 (§36.23)
+record; Y4 the tools, the docs and the board demo. In order of the design:
+
+- **Syntax** (ast.rs, parser.rs, fmt.rs). `TypeExprKind::Object(BoundRef)`
+  where a type has `dyn` and a name other than `where` (so `-> dyn where`
+  is the type `dyn`: a5.kl compiles); `dyn A + B` refused outside a cast;
+  `ExprKind::BoxNew` as a prefix operator (spaced as a word by `klc fmt`:
+  `box |x| x`, `box (a + b)`); `box` starts an expression (`break box x`).
+  Unit tests (parser.rs `dyn_tests`), fmt round trips (fmt_tests.rs
+  `trait_objects`).
+- **Types** (types.rs). `Type::DynPtr(Box<DynTrait>, View)` and
+  `Type::Erased(Box<DynTrait>)`; `DynTrait` is the trait's instance with
+  its own bindings and the supertraits' instances whose associated types
+  it binds, sorted (YD52). The audit of the defaults over `Type` (§36.12's
+  first table) is done as the table says, with these answers: `is_view`,
+  `is_const_view`, `is_box` (the box only), `is_aggregate`, `erase_const`,
+  `contains_error`, `view_targets` (YD39), `closure_held`'s `plain` (YD47),
+  `view_writes`, `size_align` (16, 8), `reaches` (YD48, both directions),
+  `has_param`, `params_in`, `subst`, `type_name` (§36.6.1's forms), and
+  the exhaustive matches (cabi.rs, cdata.rs, names.rs packed fields,
+  lower.rs `llty`, debuginfo.rs, lower/print.rs); every other default arm
+  over `Type` falls into "not this kind" for `DynPtr`, which is its answer
+  there (owners are found through `is_owner`/`owns`, views through
+  `is_view`/`view_like`).
+- **Resolution and object safety** (names/dyntrait.rs, dynobj.rs). `dyn
+  Tr` behind `box`, `*`, `*const` resolves through the bound resolver
+  (`resolve_bound`, `Self` given as unknown); rule 3 before it; rules 1, 2
+  and 4 at each dyn type (`check_dyn`), deferred for those written before
+  the traits' headers (`dyn_later`, YD53), with the cycle test through
+  supertraits' arguments (YD37). `TraitMethod::dispatch` is computed once
+  the signatures are (`dispatch`). dynobj.rs holds what every stage asks:
+  `closed` (the trait instances, supertraits first, each once, with their
+  bindings), `slots`, `trait_refusal`, `unbound`, `binding`; `project` of
+  `Erased` reads the binding.
+- **The checker** (check/dyn_.rs). `box e` (the expected `box T` fitted,
+  a closure typed from an expected `box dyn Fn..`, view-like values
+  refused but a static `str`, YD30); the coercion `to_dyn` from `fit` (so
+  every site that fits: `let`, assignment, arguments, returns, fields,
+  `Some`, `append`), `if`/`match`/array literals with a sibling's trait
+  object type (YD41), function tails, `as` (YD42), lending a box
+  (`lendable`, `lend`, `view_of`), `*dyn` to `*const dyn` (`coerces`);
+  method calls through trait objects (`dyn_method_call`, `dyn_call`,
+  `dyn_recv`: §36.8.2's table), the qualified form for a local (YD58),
+  a `box dyn Iterator`'s `Iterator` methods found as the box's; calls of
+  `dyn Fn` values and fields (closures.rs `callable`, `call_callable_with`,
+  YD56); `for` over a `box dyn Iterator` and a `*dyn Iterator`; `&c` of a
+  view closure as a coercion's operand (YD33); the refusals of §36.7.3
+  (`free`, `clone`, `*b`, fields, orderings) and the mismatch's notes
+  (`box` missing with its fix, upcasting, `*box dyn` for a view); U's
+  ranks (box 1, a boxed closure 3, boxes first in pass 1: YD32, YD40),
+  `unify` through dyn types' arguments.
+- **The walks** (YD49). own.rs, borrow.rs (the `DynCall` as a call of
+  the trait method, `Unsize` transparent for views and a move for a box,
+  `BoxNew` a move into the box, `&c` of a view closure holding its loans
+  as VA32's `&m`), check/closures.rs (`given`, `AddrOf`/`Retype` of a
+  `*dyn`, `Unsize` in the target's context, `BoxNew` a value), callonly.rs
+  and viewparams.rs (a `box`/coercion of a type naming the parameter is a
+  keeping mention: p62's message is J's), check.rs `contexts`
+  (`box` heap use, `DynCall` walked by mono), `operands_diverge`,
+  `consuming_reads`, `extend_temps` and hoist.rs `leaves` (through a view
+  `Unsize`), drops.rs `nonzero_value`, borrow.rs `roots_of`, own.rs `why`.
+- **Monomorphization** (mono_dyn.rs). The vtable worklist: an `Unsize`
+  makes its vtable (`Program::vtables`, in order) and fills the slots
+  called so far; a `DynCall` fills its slot in every vtable of its dyn
+  type; a slot is the method's function at `Self` = the concrete type
+  (`resolve_method`; a built-in's `builtin_fn`; a by-value one behind a
+  shim), an `Fn` trait's the closure's body or a shim (YD55);
+  `dyn_forward` turns a template's trait call on a trait object (a `box
+  dyn Iterator`'s `next` in `Iterator`'s provided bodies) into a
+  `DynCall`, and `fn_call` a call of a `dyn Fn`. Invariant 3 is checked at
+  every `BoxNew` and box `Unsize` of every instance, always. `reached`
+  keeps a vtable's slot functions with the function coercing; mono's
+  printing walk requests the `Display`/`Debug` slots; `unique_symbols`
+  renames vtables (YD46); the handler walks follow a `DynCall` to every
+  slot function (YD23); the coercion adds the expansive-cycle edges of the
+  slotted methods (§36.9).
+- **Lowering** (lower/dyn_.rs). `{ ptr, ptr }`; `box e` (the value
+  first, then the block); `{ data, @vtable }`; the call (the null test on
+  the vtable word, the checked dereference for the vtable's size, the
+  slot, the arguments as a method call's); the vtable constants (internal,
+  named, Rust's layout); the shims (by value, a view closure's copy,
+  capture-free closures, `call_once` of a closure taking a view of itself,
+  function values with their null test, a boxed trait object's
+  forwarding); the drop of a `box dyn` through its vtable; `==` of data
+  addresses; printing through the `Display`/`Debug` slot, else `<dyn
+  Tr>`, `null`; and the check that every slot a call loads is filled
+  (an internal error otherwise).
+- **DWARF and lldb**. A trait object is a structure of `pointer` and
+  `vtable`; each vtable a variable named by its symbol whose type, `vtable
+  dyn Shape for Sq`, ends in `concrete: [0]Sq` (YD43); kl_lldb.py's
+  `dyn_summary`/`DynSynth` show the value behind a trait object through
+  it (tests/debug/dyn: a module's type, a generic trait's object, a `fn`
+  value, an adapter chain, `null`, a breakpoint in a method reached through
+  a vtable, on the PC).
+- **The language server** (lsp.rs, lsp_traits.rs). Completion of a trait
+  object's methods (a `box dyn Iterator`'s all) and of the traits that can
+  be `dyn` after `box dyn `/`*dyn `/`*const dyn `; hover and definition of
+  a call through a trait object (the trait's method); the quick fixes
+  `box ` and `drop(b)`. lsp_tests.rs `dyn_hover_definition_completion`,
+  `dyn_quick_fixes`.
+- **klc doc**: a trait's page says whether it can be `dyn` and which
+  methods a trait object has; the built-ins page has `box e`. **Editors**:
+  Vim and VS Code highlight `dyn` before a trait's name; the extension is
+  0.12.0.
+- **Docs**: the guide's chapters 6 (`box e`; trait objects as owners and
+  views), 7 (storing closures), 10 (trait objects in generic code), 11
+  ("Trait objects: `dyn`", replacing "No trait objects"; its `kl fail`
+  example now compiles), 12 (`box dyn Iterator`), 16, 19, 21 (types,
+  lexical words, traits, errors, Known limitations), 22 (lldb, the
+  language server); README "Trait objects (Y)".
+- **Tests**. tests/run: dyn_basic (§36.1's program), dyn_coerce,
+  dyn_methods, dyn_drop, dyn_state, dyn_print, dyn_generic, dyn_modules/,
+  dyn_closures, dyn_iter, dyn_every, dyn_shadow, dyn_shadow_where,
+  dyn_many and dyn_many_enum; tests/hw: dyn_switches (the board demo on
+  the mock), dyn_irq (bare metal), dyn_cycles; tests/fail: dyn_syntax
+  (parse), dyn_types, dyn_safety, dyn_receivers, dyn_ops, dyn_coerce,
+  dyn_loans (D, TH, a global table across a call), dyn_impls, dyn_c,
+  dyn_closures, dyn_closures_calls, dyn_closures_once, dyn_generic,
+  dyn_handlers, dyn_handlers_box; tests/debug/dyn; src/dynobj_tests.rs
+  (dispatch and slot order, the four rules, §36.8.3's table, lazy slots
+  and `reached`, the IR built twice, YD39's and YD47's invariants over the
+  dyn tests' types, the symbols); examples/dyn_switches.kl. Every run
+  test's output checked against its Rust twin (~/.cache/kl-y-tmp/twins:
+  all but the hardware ones and dyn_shadow, which are Kl's own; dyn_print's
+  Kl-only lines written out in its twin).
+
+### 36.23 Decisions of the build (decided by Claude, for Graham to review)
+
+- **YD51. The checker makes `H::DynCall` for a call written on a trait
+  object; mono.rs makes it for a template's trait call whose `Self` is a
+  trait object** (a `dyn Fn` called through `F`, a `box dyn Iterator`'s
+  `next` in a provided body). The node is `DynCall(decl, slot, args)`, the
+  receiver the first argument, the trait method's declaration the callee
+  every check reads (its signature, its view sources). Why: the checks
+  (own, borrow, J's capture walk) must see the call before
+  monomorphization; §36.12's walk table already lists them.
+- **YD52. A dyn type is the trait instance with its own bindings and the
+  supertraits' instances it binds, canonical (sorted)**; its closed set of
+  instances is computed when asked (`dynobj::closed`). Why: two writings
+  of one type are one type, and the closed set needs the headers only.
+- **YD53. A dyn type written before the traits' headers are resolved (a
+  struct's field) is checked for object safety after them**, `dyn Fn(..)`
+  there resolved with klc's traits looked up early, a supertrait's
+  associated type bound through W's supertraits (one without arguments).
+  Why: struct fields are resolved before the traits' headers, and moving
+  that order would change main's diagnostics.
+- **YD54. `Sink<str>` stays refused**: main refuses a `str` argument of
+  a generic trait (it can't be stored), so §36.5.3's `dyn Sink<str>` and
+  §36.8.1's `trait D: Sink<i64> + Sink<str>` can't be written; the tests
+  use `Sink<u8>`.
+- **YD55. An `Fn` trait's slot takes the arguments spread**, not the
+  `Args` tuple: a closure's body (which takes its receiver by pointer and
+  the arguments spread) is its slot; shims for the rest (capture-free
+  closures, view closures, `call_once` of a closure taking a view of
+  itself, function values, a boxed trait object forwarding).
+- **YD56. A call through a `*dyn F` or `*const dyn F` is `F`'s
+  `call_once` with the view copied as `Self`**, monomorphization choosing
+  the `call_mut` or `call` slot. Why: J's view rows call through the view
+  without needing a `var` (a view is `Copy`); a `*dyn FnOnce` is refused.
+- **YD57. A `box dyn Iterator`'s methods are found as the box's (the
+  built-in `Iterator`) before the trait object's own**, which is §36.8.1's
+  order; through a view, only the slots.
+- **YD58. The qualified form `Tr.m(d, ..)` dispatches when `d` is a local
+  of a trait object type** (U types a call's arguments after choosing
+  `Self`; a general expression would be checked twice).
+- **YD59. A trait object prints at the top through its `Display`** (its
+  print helper is a top-level one, as a `str`'s).
+- **YD60. An `Option` or `Result` of a trait object is named again after
+  the check and after monomorphization** (interning has no traits' table).
+- **YD61. Vtables are emitted only when a lowered function's coercion
+  names one**; their slot functions are kept by `reached` through it.
+- **YD62. The filled-slot check of lowering is an internal error (a panic
+  naming the slot), not a diagnostic**: it can't be met by a program.
+- **YD63. The handler walk's message is I's ("reaches the heap in `B.step`,
+  through a trait's operation", with the chain)**, the vtable not named.
+- **YD64. Corpus**: §36.14's combinations, reduced to 945 programs (870
+  of six trait forms × five concrete types × three pointers × seven places
+  × the actions, and 75 of the `Fn` traits × four kinds of value), each
+  with its Rust twin.
+- **YD65. A closure kept in a `let` before it becomes a `*dyn` needs its
+  parameters' types written** (J's rule: Rust infers them from the later
+  coercion; the corpus writes them).
+- **YD66. `examples/dyn_switches.kl` reads the switches by `wait change`
+  and runs for 60 s**, as switch_watch does; its mock twin
+  tests/hw/dyn_switches.kl scripts five changes.
+
+### 36.24 The checks (Y4) and the status
+
+CHECKS_PLACEHOLDER
+
+**What the build leaves (for the reviews)**: tests/debug/dyn runs on the
+PC only (not on the emulator), and has no vtable renamed by
+`unique_symbols`; the hovers §36.11 describes beyond the trait's and the
+method's (a trait object's dispatchable methods, "called through `dyn
+Shape`'s table: `Sq`, `Rect`", `box`'s "made a `box dyn Shape` here")
+and go to implementation's order are not written; signature help on a
+call through a trait object is the trait method's (as any trait call's);
+I's budget counts a vtable's slot instances as instances but not the
+vtable itself; the corpus has no view-instance axis and no "write while a
+view is in use" action (the fail tests have them); §36.10's message for
+`T = dyn Shape` in inference is U's ("can't infer `T`"). The design's tests/run/dyn_names is a unit test
+(dynobj_tests.rs `names_in_the_ir`), dyn_globals is in dyn_loans, and the
+language server's tests are in lsp_tests.rs, not tests/lsp/dyn.
+
+**Status**: Y1–Y4 built (branch `dyntrait`); the independent reviews of
+the build, their fixes, a verification and the board follow.
