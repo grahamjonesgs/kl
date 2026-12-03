@@ -28132,3 +28132,12 @@ BLOCKER, 2 MAJOR, 1 MINOR, 2 NIT):
   (tests/fail/collect_routes_fail, collect_routes_where_fail,
   collect_routes_fn_fail).
 
+
+**Status after the fixes** (Ef-1 7fb19de … Ef-9 fee9cc6): `cargo test`
+debug and release, each fresh at fee9cc6: 182 unit tests and the suite's
+9276, 0 failed. The governing rule (cmp.py, main's klc at 3b027e5 against
+fee9cc6's, 1480 programs, 9897 builds): 0 newly refused; IR differs only
+in ED26's five `Chain` programs (45 builds); diagnostics differ only in
+the same five tests/fail programs as at E5; 824 x86 runs with the same
+output (paths.kl's run-to-run number and the C link failures as on main).
+The board kits built from the clean tree at fee9cc6 (not run).
