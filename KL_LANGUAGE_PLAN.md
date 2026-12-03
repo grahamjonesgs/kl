@@ -26005,14 +26005,15 @@ exception for a program main accepts.
 This section is the design (Y0), written before the build for an
 independent review and revised after it (Y0b: §36.19 answers each
 finding, and the body says what the answers changed) and after its
-verification (Y0c: §36.20); nothing here is built. It answers the brief's
+verification (Y0c: §36.20) and its second verification (Y0d: §36.21);
+nothing here is built. It answers the brief's
 questions, marked **Q1**–**Q6** where they are answered: forms and
 coercions (Q1, §36.3–§36.4), object safety (Q2, §36.5), representation
 and code generation (Q3, §36.6), ownership, views and drops (Q4, §36.7),
 method calls (Q5, §36.8), and the probes, steps, tests, corpus,
 invariants, governing rule, tools and cost (Q6, §36.10–§36.17). Every
 open choice is in "Decisions" (§36.18) as "decided by Claude, for Graham
-to review" (YD1–YD46), with its reason. It builds on W (§25: traits,
+to review" (YD1–YD50), with its reason. It builds on W (§25: traits,
 receivers, the one-input rule through a trait's signature, §25.10), I
 (§28: generic traits, projections, the per-instance handler walk, the
 expansive-cycle test and the budget), A (§27: drops), D (§9: owners,
@@ -26411,14 +26412,14 @@ more.
 `box e` arguments are typed before bare literals, so `put(7, box y)` with
 `fn put<T>(x: T, b: box T)` and `y: u8` gives `T = u8` as rustc does
 (r2: `7 5`; main types a rank-1 tuple after a literal the other way,
-probe t8, and no main program has `box e`). And a `&e` argument for a
-parameter whose type mentions a type parameter waits with the boxes (to
-pass 1, after the expected type) **when the call's expected type or
-another rank-0 argument's type contains a trait object**: `let p: *const
-dyn Shape = pick(&s, &r);` gives `T = *const dyn Shape` from the expected
-type and coerces both (r1: `4`). On main no type contains a trait object,
-so every main call keeps its ranks (t3's `h(7, &y)` still binds `T = u8`
-from `&y` first). Not covered, a cost (§36.17): `run(&c, 5)` with `fn
+probe t8, and no main program has `box e`). (*Y0c* also made a `&e`
+argument wait when a trait object was expected; *withdrawn in Y0d*, the
+second verification's MINOR 1: U ranks arguments syntactically, before
+any is typed, so "another argument's type holds a trait object" can't be
+known there, and its one case, `let p: *const dyn Shape = pick(&s, &r);`,
+makes `T = *const dyn Shape`, a view type argument U refuses whatever the
+order, as main refuses the `*const Sq` twin, probe b1.kl. That is a cost,
+§36.17.) Not covered either, a cost (§36.17): `run(&c, 5)` with `fn
 run<T>(f: *dyn FnMut(T), x: T)`, where rustc infers `T = i16` from the
 closure through the unsizing (r11): Kl's literal gives `T = i64` and the
 coercion fails, with the help "write the type: `run.<i16>(&c, 5)`" (YD12:
@@ -26605,8 +26606,13 @@ resolved: `dyn Fn(i64)` is `dyn Fn<(i64,), Output = ()>`, and two dyn
 types are the same type exactly when trait, arguments and bindings are.
 A binding must satisfy the associated type's own bounds (`type Unit:
 Copy` bound to a `String` is the bound's error at the dyn type). The
-arguments may be any types the trait allows, views included (`dyn
-Sink<str>`, `dyn Fn(*const i64) -> bool`): they are the types of method
+arguments follow main's rule for a generic trait's arguments in a bound
+(*Y0d*, the second verification's NIT 2; YD50): main refuses a view
+argument of a generic trait in an `impl` header and in a bound (probes
+a3.kl, a6.kl), so `dyn Sink<*const i64>` and `dyn Sink<*dyn Shape>`,
+which could have no implementor, are refused with that message; `dyn
+Sink<str>` and the `Fn` traits' argument tuples holding views (`dyn
+Fn(*const i64) -> bool`, J's rule) remain. They are the types of method
 parameters, never of something the object holds, so they make no
 trait object a view (an `impl Sink<str> for S` that stored its `str`
 argument is refused in the `impl`, by main's static-`str` rule). A
@@ -26660,8 +26666,17 @@ target is 64-bit, target.rs's data layouts). `size_of(box dyn Shape)` is
 (*Y0c*, YD39: a second new variant, `Type::Erased(Box<DynTrait>)`,
 stands for the unknown concrete type behind a `*dyn` as its one view
 target and in `reaches`; it is never a value's, field's or argument's
-type, and every function that meets it outside those two answers "klc
-bug".) In klc the three are **one new type kind**, `Type::DynPtr(Box<DynTrait>,
+type. *Y0d* (the second verification's NIT 1): it also reaches, and
+each says what it does there, borrow.rs's `param_target` (through
+`path_ty`/`path_text` a parameter's single view target becomes a place
+type: `Erased` maps to `Type::Error`, conservative), `reaches`' trait
+arm (`subst` of `Self := Erased(dt)` into `*const Self.Out` calls
+`gtraits::project(Erased(dt), ..)`, which reads `dt`'s binding, else
+`Type::Error`, kept conservative by `is_flexible`), and names/traits.rs
+`view_targets` (a trait method returning a `*dyn` stores `Erased` in
+`TraitDef.view_targets` through `collect_params`, `subst` and
+`has_param`, which go through `dt`'s arguments and bindings); every other
+function that meets it answers "klc bug".) In klc the three are **one new type kind**, `Type::DynPtr(Box<DynTrait>,
 View)` (types.rs), `View` being main's `Own`, `Mut` or `Const`, and
 `DynTrait { trait_: TraitId, args: Vec<Type>, bindings: Vec<(String,
 Type)> }` in canonical order; the written `dyn Tr`
@@ -27406,8 +27421,9 @@ completes the list and records it in the status.
 | `Type::erase_const` | `DynPtr(args erased, Mut)`, as `Ptr` |
 | `owns`, `owns_heap`, `has_drop`, `drop_part`, `moves_for_drop` | an owner for `Own`; `has_drop` true (the type behind it isn't known: never `Copy`, never cloned) |
 | `view_targets`, `view_like` | *Revised in Y0c* (the verification's MAJOR 1; YD39): for `Mut`/`Const`, one target, `Type::Erased(DynTrait)`, the concrete type behind it, never a value type (only a view target and a `reaches` operand); so `view_like` is true for every type holding a `*dyn`: a tuple, an `Option`/`Result`, a V-a instance, a closure copying one (a view closure), as main's invariant `is_view(t) ⇒ !view_targets(t).is_empty()` needs (a unit test asserts it over every type the suite makes) |
-| `reaches` | *Y0c*: `to = Erased(_)` is reached from every type (the concrete type is unknown, as a flexible type is; `Erased` is not flexible anywhere else); `from = Erased(dt)` reaches what the `Type::Param` arm gives a parameter bounded by `dt`'s trait and supertraits (their methods' view targets with `Self` the erased type; every type where one is `None`, names/traits.rs `view_targets`); `from = DynPtr(dt, Own)` reaches through `Erased(dt)`, as `Ptr(e, Own)` through `e`. So a function returning a `*dyn` has its view sources (every view parameter: the one-input rule as for any view result) and `h.b.value()` through a `box dyn Getter` field finds `h` |
-| `view_writes`, `view_instance`, `held_closures`, `holds_view_instance`, `closure_held`, `holds_formatter` | `view_writes` for `Mut`; not a view instance; nothing held: no closure type, view instance or `Formatter` is visible through a `*dyn` (its loans are its value's, VA32's `held_of`, YD33) |
+| `reaches` | *Y0c, revised in Y0d* (the second verification's MINOR 2; YD48): `to = Erased(dt)` is reached from a type that is flexible, a `Param`, an `Erased`, a `DynPtr`, or a type that implements `dt`'s trait at any arguments (by an `impl` or a built-in rule: closures and `fn` types for the `Fn` traits, ranges for `Iterator`; every type for `Display`/`Debug`), and through fields, elements and owners as for any target; not from every type, so `fn find(xs: *const [dyn]box dyn Named, name: str) -> *const dyn Named` has one source (`u8` implements no `Named`), as main's refined one-input rule gives its concrete twin (a8.kl: `3`; Rust's q3: `2`); `Erased` is not flexible anywhere else; `from = Erased(dt)` reaches what the `Type::Param` arm gives a parameter bounded by `dt`'s trait and supertraits (their methods' view targets with `Self` the erased type; every type where one is `None`, names/traits.rs `view_targets`); `from = DynPtr(dt, Own)` reaches through `Erased(dt)`, as `Ptr(e, Own)` through `e`. So a function returning a `*dyn` has its view sources (the view parameters that could reach an implementing type: the one-input rule as for any view result) and `h.b.value()` through a `box dyn Getter` field finds `h` |
+| `closure_held` (its inner `plain`) | *Y0d* (the second verification's MAJOR 1; YD47): `plain` is true for `DynPtr(_, Mut\|Const)`: a `*dyn` is a plain view (VA2), so `closure_held` is false for a `*dyn` and for a tuple, `Option`, `Result` or V-a instance holding one outside a closure, and V-a's pending path (check/generic.rs's `view_pending` after `storable_arg`) never admits one as a type argument: `set(&w, Wrap { x: &b as *const dyn Shape })` (one `*dyn` type, two evaluations with different loans, a read of freed memory; Rust's q4: E0597), `pick(d, d)` and `(0..3).map(d)` are U's refusal. A view closure copying a `*dyn` stays closure-held (its type names one evaluation, and VA26's loans by type carry the copied view's loans, as for a captured `*const i64`). A unit test asserts `closure_held(t)` false for every type of the suite holding a `*dyn` outside a closure |
+| the other V-a and J type predicates with a default arm (*Y0d*, YD47) | types.rs: `held_closures` (nothing: no closure type is visible through a `*dyn`; its loans are its value's, VA32's `held_of`, YD33), `holds_view_instance` (false, for the same reason), `view_writes` (true for `Mut`), `view_instance` and `tuple_like` (false), `owner_value` (true for `Own`, by `owns` and not view-like), `holds_formatter` (false: no `Formatter` is a dyn type's argument); check/callonly.rs: `class_f` and `class_r` (a dyn type mentioning `F` is `M::Bad`, keeping, explicitly, not through `parts`), `callable_view` (true for `*dyn`/`*const dyn` of an `Fn` trait: J's view rows, YD18); check/closures.rs: `given` (`Through` for `DynPtr(_, Mut)`: a writable view given on is written through), `callable` (true for every `DynPtr` of an `Fn` trait, the box included); check/viewparams.rs: `class` (a dyn type mentioning `P` is `C::Bad`) |
 | `size_align`, `ll_align`, `record_layout` | 16, 8 |
 | `has_f64`, `compares_f64`, `compares_raw`, `has_repr` | false; compared by address |
 | `head_of` (method and `impl` heads) | a head of its own with no `impl`s; only the built-in rules (§36.8.3–4) |
@@ -27421,23 +27437,42 @@ completes the list and records it in the status.
 | debuginfo.rs, cabi.rs, cheader.rs, cdata.rs | §36.6.8; refused across C |
 | hoist.rs, own.rs, borrow.rs, loans.rs, drops.rs | an owner or a view as `v` says; drops through the vtable |
 
-**The walks over expressions** (*Y0c*, the verification's MINOR 3;
-YD44): YD35's audit covers every `match` over the typed tree's `H` with
-a default arm too, since a new node a walk doesn't list is never entered.
-The known ones at 3b027e5, each of which gets explicit arms for
-`H::BoxNew` (its operand), `H::Unsize` (its value) and `H::DynCall` (its
-receiver and arguments):
+**The walks over expressions** (*Y0c*, YD44; *redone per function in
+Y0d*, the second verification's MINOR 3, YD49). YD35's audit covers every
+function over the typed tree's `H` with a default arm, whatever the
+default (`{}`, `false`, `true`, `None`, a recursion), and the exhaustive
+walks whose new arms carry meaning. Three answers cover the nodes, by
+the function's kind: **`H::Unsize` is transparent** in the place, root,
+lend and value functions (it is its value, re-typed); **`H::DynCall` is
+as `H::Call`** (a call, not a place; its result's sources are its slot's
+signature's, §36.8.5); **`H::BoxNew` is a fresh owner, as `alloc` plus a
+move of its operand** (never a place, never constant, never zero). The
+functions at 3b027e5 (verify2/scripts/walks.py's scan, and the ones it
+can't see):
 
-| Walk (file) | Default arms | What the new nodes are there |
-|---|---|---|
-| check/viewparams.rs `expr` → `children` (V-a's admits walk) | `_ => self.children(e)`, `children`'s `_ => {}` | `BoxNew`: the mention `box T` of its type, then its operand; `Unsize`: a keeping mention of a type parameter its source type mentions (§36.4.3), then its value; `DynCall`: a call whose arguments are mentions as any call's |
-| check/callonly.rs `expr` → `children` (J's call-only walk) | the same | the same, for call-only |
-| borrow.rs | 9 `_ => {}` | `BoxNew` a move of its operand; `Unsize` the identity on loans (YD33's `&c` holding `held_of`); `DynCall` a call |
-| loans.rs | 7 | the same |
-| drops.rs | 10 | `BoxNew` a move into the box; `Unsize` of an owner moves it; `DynCall` consumes a box for a by-value slot |
-| hoist.rs | 5 | children walked |
-| mono.rs (`called`, `reached`, the handler walk) | 4 | `Unsize` roots its vtable's filled slots (§36.6.3); `DynCall` reaches every slot function of its dyn type |
-| check.rs (contexts, the drop warning's walks, ...) | 16 | children walked; `contexts` leaves `DynCall` to mono's walk (§36.8.8) |
+| Function (file) | `Unsize` | `DynCall` | `BoxNew` |
+|---|---|---|---|
+| borrow.rs `aliases`, `empty_paths`, `roots_of`, `static_path`, `place_text`, `through_index`, `view_root_text`, `place_key`, `strip` | transparent (`roots_of`: the escape warning's roots through it) | as `Call` (`roots_of`: through the slot's sources) | not a place, no root |
+| borrow.rs `empty_value`, check.rs `empty_value`, `const_is_zero`, `fold_const`, drops.rs `nonzero_value`, lower/cdata.rs `const_bytes` | its value's answer (`null as box dyn ..` aside: an `Unsize` of `null` is the null trait object, empty and zero) | as `Call` (not empty, not constant) | never empty, zero or constant |
+| check.rs `lent_root`, `through_raw`, `lend`, `place_access`, `shared_root`, `global_root`, `place`, check/assert.rs `reread`, `storage`, check/option.rs `pure_place`, check/user_ops.rs `writable_place`, hoist.rs `root`, `root_mut`, own.rs `why` | transparent | as `Call` | a temporary owner, not a place |
+| check.rs `movable`, hoist.rs `movable` (`_ => true`) | its value's answer | movable (a result) | movable (a fresh owner) |
+| check.rs `extend_temps` (AD6's temporaries of a `let`), hoist.rs `leaves` | **looks through `Unsize`**, so `let a: *const dyn Shape = mkbox();` (`Unsize` of a lent call result) extends the box as main extends `let a: *const P = mkbox();` (a9.kl: `3 3`, 0 leaks), and an `if`/`match` of two `mkbox()`s likewise | **not entered**, as `H::Call` isn't (its arguments' temporaries keep their drop order) | a temporary as a call's result is, extended where one would be |
+| check.rs `handler_auto_drops`' heap list (`_ => None`), `interrupt_only` (`_ => false`) | its value's answer | as `Call` (its slot functions walked by mono, §36.8.8) | **heap use, named "`box`"** (also in a `Drop` reached only by an automatic drop in a handler) |
+| check.rs `expr` (3996), `consuming_reads`, `func_refs`, check/combinators.rs `fetch_update`, hoist.rs `tail_constructs` | children | as `Call` | as `alloc` plus a move (`tail_constructs`: as a struct literal) |
+| check/closures.rs `Walk::expr` (J's capture modes and kinds; exhaustive), `mut_receiver`, `expr`'s `Ctx` | through, with the target's context | the receiver by its slot's receiver: a captured `box dyn` (or `*dyn`) is `Read` for `self`, `Write` for `var self` (the box's place written, as for `box S`), `Move` for a by-value slot (the box consumed); a captured `*dyn` (`Mut`) reached through `view_writes` is `Through`; the arguments as any call's | its operand is a `Value` (moved) |
+| check/callonly.rs `expr`/`children`, check/viewparams.rs `expr`/`children` | a keeping mention of a type parameter its source type mentions, then its value | a call: its arguments are mentions as any call's | the mention `box T` of its type, then its operand |
+| mono_traits.rs `resolve_trait_call` | — | made here: a method call whose receiver is a `DynPtr` becomes a `DynCall` | — |
+| mono.rs `recheck`, `subst_expr` (the per-instance substitution), `check_modes` (over patterns: no new node) | `subst_expr` substitutes its types; its `vtable` field is filled at the instance (mono's worklist, §36.9), never in a template | substituted; its slot is the dyn type's, fixed in the template | substituted; mono's always-on check (invariant 3) runs on the instance's type |
+| mono.rs `called`, `reached`, the handler walk; own.rs `walk_expr`, `children`; mono.rs `walk_expr_mut` (exhaustive visitors the walks rely on) | visit its value; `reached` roots the vtable's filled slots (§36.6.3) | visit receiver and arguments; the handler walk reaches every slot function of its dyn type | visit its operand |
+
+(loans.rs matches no `H`: its default arms are over its events and types,
+and §36.12's first table covers them. Y0c's row for it, and its mono.rs
+row naming `called` and `reached` for `recheck`, `check_modes` and
+`subst_expr`'s arms, are corrected here.) Tests: a run test of `let a:
+*const dyn Shape = mkbox();` and its `if` form with `--leak-check`; a
+handler test of `box e` in a `Drop` reached only by an automatic drop; a
+closure capturing a `box dyn` and calling a `var self` method (`FnMut`)
+and a by-value one (`FnOnce`).
 
 own.rs's `children` and check.rs's handler walk are exhaustive and fail
 to compile until they list the nodes. A test checks that p62's
@@ -27521,12 +27556,15 @@ design's verdict; "acc" accepted with the twin's output, "REF" refused.
 | r-m5b | `let r: *dyn FnMut(i64) = &c;` (`c` writes `total`), `print(total)`, `r(5)` | REF (dyn) | REF (loan: `r` holds `c`'s writable loan of `total`) | E0502 |
 | v-r13 | *Y0c* (the verification's MAJOR 1): `fn mk(r: *dyn FnMut(i64)) -> box dyn FnMut(i64) { box move \|x: i64\| r(x) }` | REF (dyn, box) | REF (the closure copies a view: a view closure, YD30, YD39) | "lifetime may not live long enough" |
 | v-r14 | `struct Keep { o: Option<*const dyn Shape> }` | REF (dyn) | REF (a view field, YD39) | E0597 (with a local) |
-| v-r1 | `let p: *const dyn Shape = pick(&s, &r);` | REF (dyn) | acc `4` (YD40) | `4` |
+| v-r1 | `let p: *const dyn Shape = pick(&s, &r);` | REF (dyn) | REF (U: "`*const dyn Shape` is a view, and a type parameter stands for a type that can be stored"; Y0c's "acc" withdrawn in Y0d) | `4` (cost) |
 | v-r2 | `put(7, box y)` with `fn put<T>(x: T, b: box T)`, `y: u8` | REF (box) | acc `7 5` (YD40) | `7 5` |
 | v-r11 | `run(&c, 5)` with `fn run<T>(f: *dyn FnMut(T), x: T)`, `c` takes an `i16` | REF (dyn) | REF (`T = i64` from the literal; a cost, §36.17) | `10` |
 | v-r8–r10 | `if c { box Sq {..} } else { b }`, `[box Sq {..}, b]`, a `match` with a `b` arm, `b: box dyn Shape` | REF (box) | acc `4` each (YD41) | `4` each |
 | v-r3, r4 | `trait Node: Sink<box dyn Node>`; `trait A: Sink<box dyn B>`, `trait B: Sink<box dyn A>` | REF (dyn) | REF (a cycle, YD37) | E0391 |
 | v-r7 | `describe(self)` to `*const dyn Show` in `impl<F: ..> Twice for Button<F>`, a `Button` of a closure viewing `k` | REF (dyn) | REF (`F` kept, program-wide; a cost, §36.17) | `10` |
+| w-q4 | *Y0d* (the second verification's MAJOR 1): `set(&w, Wrap { x: &b as *const dyn Shape })` with `fn set<T>(p: *T, v: T)`, `b` dropped before `w.x.area()` | REF (dyn) | REF (U: a `*dyn` is a plain view, not closure-held, YD47) | E0597 |
+| w-a8 | `fn find(xs: *const [dyn]box dyn Named, name: str) -> *const dyn Named` | REF (dyn) | acc (one source: `str`'s `u8` implements no `Named`, YD48; main's concrete twin a8.kl: `3`) | `2` |
+| w-a9 | `let a: *const dyn Shape = mkbox();` and its `if` form, `--leak-check` | REF (dyn) | acc, 0 leaks (`extend_temps` and `leaves` look through `Unsize`, YD49; main's `*const P` twin a9.kl: `3 3`) | — |
 
 The forms rustc accepts and Y refuses are each a listed cost (p08, p24,
 p38: views inside a `box dyn` or a field, and upcasting, §36.17); those Y
@@ -27687,7 +27725,8 @@ copying a `*dyn` under `box` (v-r13), `Option<*const dyn ..>` as a field
 `*dyn` returned from a function with two view parameters; dyn_methods
 runs a function returning a `*const dyn` lent from a `box dyn` field and
 one returning `h.b.value()` through a `box dyn Getter`; dyn_generic
-gains v-r1, v-r2, v-r8–r10 (run) and v-r11 (refused, with its help);
+gains v-r2, v-r8–r10 (run), v-r11 (refused, with its help) and v-r1
+(refused with U's message, *Y0d*);
 dyn_coerce `&c as *dyn FnMut(i64)` of a view closure (run); dyn_safety
 the mutual cycle (v-r4); tests/debug/dyn a vtable renamed by
 `unique_symbols`; the template walks' test of §36.12 (p62, `box it`,
@@ -27856,6 +27895,11 @@ write instead (in the guide's Known limitations):
   `Button { f: || k }` in the program is refused (main gives the same
   verdict for an `impl` that keeps `F`, probe t5); rustc accepts it
   (r7: `10`).
+- **A trait object view as a type argument** (*Y0d*): `pick(&s, &r)`
+  into a `*const dyn Shape` (v-r1) is U's refusal of a view type
+  argument, as for any view; the help says to give `pick` `*const dyn
+  Shape` parameters (one non-generic function serves every type). Rust
+  accepts it (`4`).
 - **A coercion that would fill a type parameter inside a dyn type's
   arguments** (*Y0c*, MINOR 1): `run(&c, 5)` with `fn run<T>(f: *dyn
   FnMut(T), x: T)` and `c` taking an `i16`, where rustc infers `T = i16`
@@ -28108,13 +28152,13 @@ write instead (in the guide's Known limitations):
   `move |x| r(x)` returned would write a dead frame), and left a `*dyn`
   result without sources; a marker of its own, rather than `Type::Error`,
   keeps "matches anything" out of type checking. YD30's routes and YD33's
-  five points hold with it (§36.20).
+  five points hold with it (§36.20). *Revised in Y0d* by YD48 (reached
+  only from types that could implement the trait) and YD47.
 - **YD40. Within U's pass 1 `box e` arguments are typed before bare
-  literals, and a `&e` argument waits with them when the call's expected
-  type or another rank-0 argument holds a trait object** (Y0c, MINOR 1).
-  Why: rustc's results for `put(7, box y)` and `pick(&s, &r)`; the
-  condition can't hold on main, where no type holds a trait object, so
-  every main call keeps its ranks. A type parameter inside a dyn type's
+  literals** (Y0c, MINOR 1). Why: rustc's result for `put(7, box y)`; no
+  main program has `box e`. *Revised in Y0d*: the clause making `&e` wait
+  when a trait object was expected is withdrawn (it couldn't be computed
+  where U ranks, and its case is U's view refusal anyway). A type parameter inside a dyn type's
   arguments isn't inferred through the coercion (`run(&c, 5)`, a cost):
   YD12 kept.
 - **YD41. `box e` has context rank 1 in `context_rank` too**, so an `if`,
@@ -28137,7 +28181,7 @@ write instead (in the guide's Known limitations):
   `H::DynCall`** (Y0c, MINOR 3). Why: a walk ending in `_ => {}` never
   enters a new node, so `box f` under an `Unsize` was invisible to the
   call-only and admits walks, leaving mono's backstop to report it as a
-  klc bug.
+  klc bug. *Redone per function in Y0d* by YD49.
 - **YD45. Invariant 3 is checked at every `box e` and every coercion to a
   `box dyn`, not on vtables; a view-like type's by-value slots stay null**
   (Y0c, NIT 3). Why: vtables are per `(S, dyn type)` and shared with
@@ -28147,6 +28191,31 @@ write instead (in the guide's Known limitations):
 - **YD46. Vtable symbols, and their DWARF variables' names, go through
   `unique_symbols`** (Y0c, NIT 5). Why: two instances can share one
   symbol form (CC's NIT 3 case), which would make duplicate globals.
+- **YD47. A `*dyn` is a plain view to V-a's `closure_held`** (`plain`
+  true for `DynPtr(_, Mut|Const)`), and every V-a and J type predicate
+  with a default arm says what a `DynPtr` is (§36.12) (Y0d, MAJOR 1).
+  Why: V-a admits only closure-held views as type arguments because a
+  closure type names one evaluation (VA19); a `*dyn` type names none, so
+  through the default arm one would have been admitted, and `set(&w,
+  Wrap { x: &b as *const dyn Shape })` would read freed memory (Rust:
+  E0597).
+- **YD48. `Erased(dt)` is reached only from types that could be behind
+  the `*dyn`**: flexible types, parameters, trait objects, and types
+  implementing `dt`'s trait (Y0d, MINOR 2; revises YD39's "every type").
+  Why: the concrete type must implement the trait; with every type, a
+  lookup by name returning a `*const dyn` had two sources and was
+  refused, where main's refined one-input rule accepts its concrete twin
+  and Rust accepts it with a lifetime.
+- **YD49. The walks' audit is per function, with one answer per node by
+  the function's kind** (`Unsize` transparent, `DynCall` as `Call`,
+  `BoxNew` as `alloc` plus a move), including defaults that aren't `{}`
+  and exhaustive walks whose arms carry meaning (Y0d, MINOR 3; revises
+  YD44). Why: "children walked" was wrong for form-directed functions
+  (`extend_temps` and `leaves` must look through `Unsize`, and must not
+  enter a `DynCall`), and the heap list must name `box`.
+- **YD50. A dyn type's arguments follow main's rule for a generic trait's
+  arguments in a bound** (Y0d, NIT 2): views are refused (no `impl` could
+  provide one), `str` and the `Fn` traits' argument tuples kept.
 
 ### 36.19 The design review's answers (Y0b)
 
@@ -28379,5 +28448,47 @@ New decisions YD39–YD46; YD12 (kept, MINOR 1 (b)), YD34 (by YD43), YD35
 (by YD44) and YD37 revised. The probes added are §36.13's v- rows (the
 verifier's programs and twins).
 
-**Status**: Y0c, the design revised after its review and its
-verification. Nothing is built; Y's build follows E's.
+### 36.21 The second verification's answers (Y0d)
+
+The second verification (~/.cache/kl-y-review/verify2.md, of 14bf590: 0
+BLOCKER, 1 MAJOR, 3 MINOR, 2 NIT; probes verify2/k, verify2/rs, the scan
+verify2/scripts/walks.py) found YD39's core, YD33's points (given the
+MAJOR's fix), YD30's routes, YD40 (c), YD41–YD43, YD45, YD46 and Y0c's
+NITs as stated, and nothing that changes a main program.
+
+- **MAJOR 1** (`closure_held`'s `plain` ends `_ => false`, so a `*dyn`,
+  and since YD39 a tuple, `Option` or instance holding one, was
+  closure-held and admitted by V-a as a type argument, breaking VA19):
+  **fixed** (YD47; §36.12's first table): `plain` is true for a `*dyn`;
+  the `set`, `pick(d, d)` and `(0..3).map(d)` forms are U's refusal; a
+  unit test and dyn_loans fail cases (`Wrap { x: d }`, the `set` program,
+  `pick(d, d)`, `map(d)` with §36.7.4's help). The other V-a and J
+  predicates that classify a type by a default arm are listed with their
+  answers: types.rs `held_closures`, `holds_view_instance`, `view_writes`,
+  `view_instance`, `tuple_like`, `owner_value`, `holds_formatter`;
+  callonly.rs `class_f`, `class_r`, `callable_view`; closures.rs `given`,
+  `callable`; viewparams.rs `class`.
+- **MINOR 1** (YD40's `&e` clause moot and uncomputable): **withdrawn**
+  (YD40 revised; §36.4.2, §36.13 v-r1 now REF with U's message, §36.14,
+  §36.17 lists it as a cost); YD40 (c) kept.
+- **MINOR 2** ("`Erased` reached from every type" refuses a lookup by
+  name): **fixed** (YD48; §36.12's `reaches` row): reached only from
+  types that could implement the trait; dyn_methods runs `find`.
+- **MINOR 3** (the walks' audit by file and `{}` count): **redone per
+  function** (YD49; §36.12's walk table): `Unsize` transparent, `DynCall`
+  as `Call`, `BoxNew` as `alloc` plus a move; `extend_temps` and hoist.rs
+  `leaves` look through `Unsize` and don't enter `DynCall`;
+  `handler_auto_drops` names `box`; J's capture walk's contexts for
+  `DynCall` receivers and `BoxNew` operands; loans.rs's and mono.rs's
+  rows corrected; the run and handler tests the finding asks for.
+- **NIT 1** (`Erased` meets `param_target`, `project`,
+  `TraitDef.view_targets`): §36.6.1 says what each does (`Error` in
+  `param_target`; `project` reads the binding, else `Error`; stored and
+  walked through the dyn type's arguments).
+- **NIT 2** (view arguments of generic traits): YD50; §36.5.3.
+
+New decisions YD47–YD50; YD39 (by YD48), YD40 and YD44 (by YD49)
+revised.
+
+**Status**: Y0d, the design revised after its review and two
+verifications. Nothing is built; Y's build follows E's.

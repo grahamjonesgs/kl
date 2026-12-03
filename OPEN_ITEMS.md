@@ -898,7 +898,17 @@ Graham may reorder):
   the vtable symbol's DWARF variable and a `[0]S` member (YD43); J's and
   V-a's walks and every walk over the typed tree audited for the new
   nodes (YD44); invariant 3 at `box` sites (YD45); vtable names through
-  `unique_symbols` (YD46). Y's build follows E's.
+  `unique_symbols` (YD46). **Y0d**: the second verification's answers
+  (plan §36.21: 0 BLOCKER, 1 MAJOR, 3 MINOR, 2 NIT). A `*dyn` is a plain
+  view to V-a's `closure_held`, so it is never admitted as a type argument
+  (the default arm made it closure-held: a read of freed memory through
+  `set(&w, Wrap { x: &b as *const dyn Shape })`), with every V-a and J
+  type predicate's answer listed (YD47); the erased target reached only
+  from types that could implement the trait (YD48); YD40's `&e` clause
+  withdrawn (`pick(&s, &r)` into a `*const dyn` is U's view refusal, a
+  cost); the walks' audit redone per function (YD49); a dyn type's
+  arguments as main's generic-trait arguments (YD50). Y's build follows
+  E's.
 - Then the smaller items: `DoubleEndedIterator`, user blanket `impl`s, a
   growable `Vec` and `collect`, lazy loading of lib/iter.kl.
 
