@@ -930,8 +930,9 @@ Graham may reorder):
   programs against rustc): 895 run by both with the same output (and the
   same under `--checked --leak-check`, no leak), 50 refused by both (uses
   after a move, moves out of an element), none by one only. Cost:
-  a call through a trait object is +20 cycles at -O0 on klausscc and the
-  same as a direct call at -O2 (devirtualized); 30 types behind one
+  a call through a trait object is +20 cycles at -O0 on klausscc and
+  +30.5 at -O2 (4.6 times an inlined direct call; the same as a direct
+  call where LLVM sees the object); 30 types behind one
   4-method trait cost +4.8 KB of `.text` on x86-64, +7.4 KB on bare metal
   against an enum and a `match`. Left for the reviews: plan §36.24's
   list. Next: the build's reviews.

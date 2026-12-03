@@ -30887,11 +30887,17 @@ as a `*dyn`); a struct field's `dyn Fn(..)` needed klc's traits before
 their headers (YD53).
 
 **The cost** (§36.6.9): tests/hw/dyn_cycles.kl on klausscc, 2000 calls of
-a small method: -O0 direct 172050 cycles, through a `*const dyn` 212046,
-through a `box dyn` 212044 (+20 cycles a call: the two words, the null
-test, the slot load, the indirect call); -O2 17012, 17010 and 17012 (the
-vtable is a known constant after inlining: LLVM calls the method
-directly). Space, tests/run/dyn_many.kl (30 types behind one 4-method
+a small method, the trait object picked at run time from a `[dyn]box
+dyn` of two types (Yf-8, the built review's tools MINOR 2; the first
+version's constant object was devirtualized at -O2): -O0 direct 172038
+cycles, through a `*const dyn` 212090 (+20 cycles a call: the two words,
+the null test, the slot load, the indirect call), through the `box dyn`
+element itself 268040 (+48: the element's index and bounds check too);
+-O2 direct 17006 (inlined into the loop), through a `*const dyn` 78054
+(+30.5 cycles a call, 4.6 times: the indirect call and the lost
+inlining), through the element 116010 (+49.5). Where the object is a
+known constant after inlining, LLVM calls the method directly (the first
+version's -O2 17012 / 17010 / 17012). Space, tests/run/dyn_many.kl (30 types behind one 4-method
 trait, every slot called) against dyn_many_enum.kl (an enum and a
 `match`), -O2: x86-64 `.text` 53474 / 48674 bytes, `.rodata` 1943 / 2311;
 klausscpu-linux `.text` 77100 / 69244, `.rodata` 12120 / 6048; bare metal
