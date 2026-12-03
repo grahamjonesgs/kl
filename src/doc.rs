@@ -562,8 +562,18 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     let note = match crate::dynobj::trait_refusal(tid, &d) {
                         Some((why, _)) => format!("Can't be `dyn`: {why}."),
                         None => {
-                            let ms: Vec<String> = g.traits.defs[tid.0].methods.iter().filter(|m| m.dispatch.slot()).map(|m| format!("`{}`", m.name)).collect();
-                            if ms.is_empty() { format!("Trait objects: `dyn {name}`, with no method of its own to call.") } else { format!("Trait objects: `dyn {name}`, with {}.", ms.join(", ")) }
+                            // The form with what a dyn type must write (its
+                            // arguments, its associated types' bindings) and
+                            // the supertraits whose methods it calls too
+                            // (the built review's tools NIT 2).
+                            let td = &g.traits.defs[tid.0];
+                            let mut args: Vec<String> = td.params.iter().map(|&p| g.params[p].name.clone()).collect();
+                            args.extend(td.assoc.iter().map(|a| format!("{} = ..", a.name)));
+                            let form = if args.is_empty() { format!("dyn {name}") } else { format!("dyn {name}<{}>", args.join(", ")) };
+                            let ms: Vec<String> = td.methods.iter().filter(|m| m.dispatch.slot()).map(|m| format!("`{}`", m.name)).collect();
+                            let supers: Vec<String> = crate::dynobj::all_traits(tid, &d).into_iter().skip(1).filter(|s| g.traits.defs.get(s.0).is_some_and(|sd| sd.methods.iter().any(|m| m.dispatch.slot()))).map(|s| format!("`{}`'s", g.traits.name(s))).collect();
+                            let and = if supers.is_empty() { String::new() } else { format!(" (and {})", supers.join(", ")) };
+                            if ms.is_empty() { format!("Trait objects: `{form}`, with no method of its own to call{and}.") } else { format!("Trait objects: `{form}`, with {}{and}.", ms.join(", ")) }
                         }
                     };
                     if !tdoc.text.is_empty() {
