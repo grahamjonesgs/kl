@@ -1,0 +1,216 @@
+// The tuple rule's second verification (plan §31.3): forms main and rustc
+// accept that TH-f6 refused and the must-apart relation accepts: element
+// swaps in triples, rotations and nested tuples, reading another element
+// mid-swap (q01-q05, n02, n03, n10), names taken from one tuple and swapped
+// on one path (jb02, jb04, jb05, j09), a read-only element given the view
+// it holds (k01-k04, r02).
+struct Pair { x: i64, y: i64 }
+fn bad(t: (str, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); print(u, "\n"); }
+fn bad2(t: (*String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+fn bump2(t: (*i64, *i64)) { let u = t.0; *t.1 += 1; print(*u, "\n"); }
+fn each0<F: FnMut()>(f: F) { var f = f; f(); }
+
+fn badn_q01_nested_rot(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+fn bad3_q01_nested_rot(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+
+fn q01_nested_rot(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var w = format("third"); var t = ((n, m), &w); let r = t.0.0; t.0.0 = t.1; t.1 = r; badn_q01_nested_rot(t); free(w);
+}
+
+fn badn_q02_nested_inner_swap(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+fn bad3_q02_nested_inner_swap(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+
+fn q02_nested_inner_swap(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var w = format("third"); var t = ((n, m), &w); let x = t.0.0; t.0.0 = t.0.1; t.0.1 = x; badn_q02_nested_inner_swap(t); free(w);
+}
+
+fn badn_q03_triple_rot(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+fn bad3_q03_triple_rot(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+
+fn q03_triple_rot(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var w = format("third"); var t = (n, m, &w); let x = t.0; t.0 = t.1; t.1 = t.2; t.2 = x; bad3_q03_triple_rot(t); free(w);
+}
+
+fn badn_q04_triple_swap_read2(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+fn bad3_q04_triple_swap_read2(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+
+fn q04_triple_swap_read2(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var w = format("third"); var t = (n, m, &w); let x = t.0; t.0 = t.1; print(*t.2, "\n"); t.1 = x; bad3_q04_triple_swap_read2(t); free(w);
+}
+
+fn badn_q05_triple_swap02(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+fn bad3_q05_triple_swap02(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+
+fn q05_triple_swap02(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var w = format("third"); var t = (n, m, &w); let x = t.0; t.0 = t.2; t.2 = x; bad3_q05_triple_swap02(t); free(w);
+}
+
+fn bump3_n02_nested_mine(t: ((*i64, *i64), *i64)) { let u = t.0.0; *t.0.1 += 1; *t.1 += 1; print(*u, "\n"); }
+fn bad3_n02_nested_mine(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+fn badn_n02_nested_mine(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+fn bado_n02_nested_mine(t: (Option<str>, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); if let Some(s) = u { print(s, "\n"); } }
+fn badc_n02_nested_mine(t: (*const String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+
+fn n02_nested_mine(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var w = format("third"); let o = &w; var t = ((n, m), o); let r = t.0.0; t.0.0 = t.1; t.1 = r; badn_n02_nested_mine(t); free(w);
+}
+
+fn bump3_n03_nested_swap_inner(t: ((*i64, *i64), *i64)) { let u = t.0.0; *t.0.1 += 1; *t.1 += 1; print(*u, "\n"); }
+fn bad3_n03_nested_swap_inner(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+fn badn_n03_nested_swap_inner(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+fn bado_n03_nested_swap_inner(t: (Option<str>, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); if let Some(s) = u { print(s, "\n"); } }
+fn badc_n03_nested_swap_inner(t: (*const String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+
+fn n03_nested_swap_inner(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var w = format("third"); let o = &w; var t = ((n, m), o); let x = t.0.0; t.0.0 = t.0.1; t.0.1 = x; bad2(t.0); free(w);
+}
+
+fn bump3_n10_triple_rot(t: ((*i64, *i64), *i64)) { let u = t.0.0; *t.0.1 += 1; *t.1 += 1; print(*u, "\n"); }
+fn bad3_n10_triple_rot(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+fn badn_n10_triple_rot(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+fn bado_n10_triple_rot(t: (Option<str>, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); if let Some(s) = u { print(s, "\n"); } }
+fn badc_n10_triple_rot(t: (*const String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+
+fn n10_triple_rot(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var s = format("third"); var t = (n, m, &s); let x = t.0; t.0 = t.1; t.1 = t.2; t.2 = x; bad3_n10_triple_rot(t); free(s);
+}
+
+fn jb02_pick_elems_lit(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    let t = (n, m); var x = t.0; var y = t.1; if c { x = t.1; y = t.0; } bad2((x, y));
+}
+
+fn jb04_cond_swap_names(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    let t = (n, m); var (x, y) = t; if c { let z = x; x = y; y = z; } bad2((x, y));
+}
+
+fn jb05_loop_swap_names(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    let t = (n, m); var (x, y) = t; var i = 0; while i < 3 { let z = x; x = y; y = z; i += 1; } bad2((x, y));
+}
+
+fn j09_x_from_branch2(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var t = (n, m); var x = t.0; var y = t.1; if c { x = t.1; y = t.0; } t.0 = y; t.1 = x; bad2(t);
+}
+
+fn badc_k01_const_reassign_same(t: (*const String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+
+fn k01_const_reassign_same(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var t: (*const String, *String) = (n, m); t.0 = n; badc_k01_const_reassign_same(t);
+}
+
+fn badc_k02_const_reassign_after_half(t: (*const String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+
+fn k02_const_reassign_after_half(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var t: (*const String, *String) = (n, m); t.0 = t.1; let s: str = *t.0; print(s, "\n"); t.0 = n; badc_k02_const_reassign_after_half(t);
+}
+
+fn k03_str_reassign_after_half(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var t = ("lit", m); let s: str = *t.1; t.0 = s; print(t.0, "\n"); let s2: str = *n; t.0 = s2; bad(t);
+}
+
+fn k04_mut_reassign_other(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var t = (&p.x, &q.x); t.0 = t.1; t.0 = &p.y; bump2(t);
+}
+
+fn bump3_r02_const_elem_mine(t: ((*i64, *i64), *i64)) { let u = t.0.0; *t.0.1 += 1; *t.1 += 1; print(*u, "\n"); }
+fn bad3_r02_const_elem_mine(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+fn badn_r02_const_elem_mine(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+fn bado_r02_const_elem_mine(t: (Option<str>, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); if let Some(s) = u { print(s, "\n"); } }
+fn badc_r02_const_elem_mine(t: (*const String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+
+fn r02_const_elem_mine(n: *String, m: *String, p: *Pair, q: *Pair, c: bool) {
+    var t: (*const String, *String) = (n, m); t.0 = t.1; let s: str = *t.0; print(s, "\n"); t.0 = n; badc_r02_const_elem_mine(t);
+}
+fn main() {
+    var name = format("original text, heap allocated, long");
+    var other = format("other text");
+    var pr = Pair { x: 1, y: 2 };
+    var qr = Pair { x: 3, y: 4 };
+    q01_nested_rot(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    q02_nested_inner_swap(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    q03_triple_rot(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    q04_triple_swap_read2(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    q05_triple_swap02(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    n02_nested_mine(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    n03_nested_swap_inner(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    n10_triple_rot(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    jb02_pick_elems_lit(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    jb04_cond_swap_names(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    jb05_loop_swap_names(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    j09_x_from_branch2(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    k01_const_reassign_same(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    k02_const_reassign_after_half(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    k03_str_reassign_after_half(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    k04_mut_reassign_other(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    r02_const_elem_mine(&name, &other, &pr, &qr, true);
+    print(name, " ", other, " ", pr.x, " ", pr.y, " ", qr.x, "\n");
+    free(name); free(other);
+}
+
+// out: third
+// out: third
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: replacement text that is long enough
+// out: replacement text that is long enough
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: replacement text that is long enough
+// out: third
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: third
+// out: replacement text that is long enough
+// out: replacement text that is long enough
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: third
+// out: replacement text that is long enough
+// out: third
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: third
+// out: third
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: replacement text that is long enough
+// out: third
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: replacement text that is long enough
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: replacement text that is long enough
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 3
+// out: 2
+// out: replacement text that is long enough replacement text that is long enough 1 2 4
+// out: replacement text that is long enough
+// out: replacement text that is long enough
+// out: replacement text that is long enough replacement text that is long enough 1 2 4

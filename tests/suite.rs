@@ -1954,6 +1954,57 @@ fn many_projections(out_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Tuples of 128 and 256 views (milestone TH, the fourth verification's
+/// MAJOR 1): a function reading each element of its tuple parameter, in a
+/// loop too, and a literal of them, flat and as a balanced tree, compile in
+/// seconds (they took minutes and gigabytes: plan §31.5).
+fn wide_tuples(out_dir: &Path) -> Result<(), String> {
+    fn ty(depth: u32, w: usize) -> String {
+        if depth == 0 { "*i64".into() } else { format!("({})", vec![ty(depth - 1, w); w].join(", ")) }
+    }
+    fn paths(depth: u32, w: usize) -> Vec<String> {
+        if depth == 0 {
+            return vec![String::new()];
+        }
+        (0..w).flat_map(|k| paths(depth - 1, w).into_iter().map(move |p| format!(".{k}{p}"))).collect()
+    }
+    fn lit(depth: u32, w: usize, next: &mut usize) -> String {
+        if depth == 0 {
+            *next += 1;
+            return format!("&k{}", *next - 1);
+        }
+        format!("({})", (0..w).map(|_| lit(depth - 1, w, next)).collect::<Vec<_>>().join(", "))
+    }
+    for (name, depth, w) in [("flat128", 1, 128), ("flat256", 1, 256), ("tree256", 4, 4), ("tree243", 5, 3)] {
+        let ps = paths(depth, w);
+        let mut src = format!("fn chk(t: {}) {{\n    var s: i64 = 0;\n", ty(depth, w));
+        for p in &ps {
+            src.push_str(&format!("    s += *t{p};\n"));
+        }
+        src.push_str("    var i = 0;\n    while i < 2 {\n");
+        for p in &ps {
+            src.push_str(&format!("        s += *t{p};\n"));
+        }
+        src.push_str("        i += 1;\n    }\n    print(s, \"\\n\");\n}\nfn main() {\n");
+        for k in 0..ps.len() {
+            src.push_str(&format!("    var k{k}: i64 = {k};\n"));
+        }
+        src.push_str(&format!("    let t = {};\n    chk(t);\n}}\n", lit(depth, w, &mut 0)));
+        let f = out_dir.join(format!("wide_{name}.kl"));
+        std::fs::write(&f, src).map_err(|e| e.to_string())?;
+        let start = std::time::Instant::now();
+        let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "x86_64-linux", "--emit-ll", "-o", "/dev/null"]), FAIL_TIMEOUT)?;
+        if !o.status.success() {
+            return Err(format!("klc refused {name}:\n{}", show(&o.stderr)));
+        }
+        let t = start.elapsed();
+        if t > std::time::Duration::from_secs(10) {
+            return Err(format!("{name} took {t:?}"));
+        }
+    }
+    Ok(())
+}
+
 /// Every .kl file in the repository and every Kl fence of the guide (not a
 /// `fragment`) is formatted (`klc fmt --check`); only files and fences that
 /// must fail to compile may have syntax errors, which klc fmt leaves alone.
@@ -2181,6 +2232,10 @@ fn main() {
         jobs.push(("klc test: the libraries' own tests (lib/*.kl)".into(), Box::new(move || library_tests(&d))));
         let d = out_dir.clone();
         jobs.push(("klc test: test fns aren't lowered in a normal build".into(), Box::new(move || tests_not_lowered(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "tuplehole: wide tuples of views compile quickly".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("tuplehole: wide tuples of views compile quickly".into(), Box::new(move || wide_tuples(&d))));
     }
     if filter.as_ref().is_none_or(|f| "gtraits: many generic functions bounded by an associated type".contains(f.as_str())) {
         let d = out_dir.clone();

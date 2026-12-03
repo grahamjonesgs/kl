@@ -13,10 +13,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::borrow::{path_text, path_ty, Cfg, DropAt, Ev, Path, Place, Proj, Root, Var, WriteKind};
+use crate::borrow::{path_text, path_ty, Cfg, DropAt, Elem, Ev, Path, Place, Proj, Root, Var, WriteKind};
 use crate::diag::{Diag, Span};
 use crate::hir::{Func, Program};
-use crate::types::owns;
+use crate::types::{owns, Type};
 
 /// The longest path a loan keeps; longer ones (a view that follows a list
 /// in a loop) are cut here and cover everything below.
@@ -65,6 +65,42 @@ struct State {
     /// The views made from a variable (copies of its value, views made
     /// through it) whose variable got a new value since, on some path.
     stale: BTreeSet<Var>,
+    /// Pairs of view holders known not to conflict (milestone TH, plan
+    /// §31.3): neither holds a writable view overlapping a view the other
+    /// holds. A holder is a variable's value or an element of it, by path
+    /// (`t`, `t.0`, `t.0.1`; a variant's value `[VARIANT | v, k]`). A
+    /// tuple's elements are such pairs (the rule TH checks where one is
+    /// made), and the facts move with the values: a copy, an element taken
+    /// out, a view made from one, a tuple made of them. Symmetric; joined
+    /// by intersection (a fact holds on every path), so the dataflow is
+    /// monotone over the finite pairs of a function's holders.
+    apart: BTreeMap<Holder, BTreeSet<Holder>>,
+    /// The loans each element of a tuple value holds, where known (a
+    /// literal's, an element assignment's; for an element assignment's
+    /// check, where the tuple's own loans are all its elements'). Each
+    /// entry over-approximates its holder's loans, and the entries come in
+    /// complete families (the fourth verification's BLOCKER 1): an
+    /// element's entry only with its tuple's, and a tuple with any of its
+    /// elements' with all of them (`Loans::holders_apart` splits a tuple by
+    /// them; it also checks the family against the type, failing closed).
+    eloans: BTreeMap<Holder, BTreeSet<LoanId>>,
+    /// The element assignments (by block and event) after which a
+    /// variable's tuple value may hold two views of one place, one of them
+    /// writable (§31.2): an error where the value is used, unless a later
+    /// element assignment makes them apart (a swap).
+    taint: BTreeMap<Var, BTreeSet<(u32, u32)>>,
+    /// The variables that may hold a view copied out of a tuple's element
+    /// (all that tuple's loans): for messages.
+    inh: BTreeSet<Var>,
+}
+
+/// A view holder (`State::apart`): a variable, and the path of an element
+/// of its value (empty: all of it).
+type Holder = (Var, Vec<u32>);
+
+/// Is one path a prefix of the other?
+fn related(a: &[u32], b: &[u32]) -> bool {
+    a.starts_with(b) || b.starts_with(a)
 }
 
 /// A view value: made by event `i` of block `b`, or the join of different
@@ -80,6 +116,9 @@ static NONE: BTreeSet<LoanId> = BTreeSet::new();
 impl State {
     /// `o` joined into this state, where block `at` starts.
     fn join(&mut self, o: &State, at: usize) {
+        // (Milestone TH: the variables holding no loans on this path, before
+        // the loans are joined.)
+        let none_mine: BTreeSet<Var> = self.apart.keys().chain(o.apart.keys()).map(|h| h.0).filter(|v| !self.vars.contains_key(v)).collect();
         for (v, b) in &o.vars {
             self.vars.entry(*v).or_default().extend(b.iter().copied());
         }
@@ -102,6 +141,145 @@ impl State {
             }
         }
         self.stale.extend(o.stale.iter().copied());
+        // (Milestone TH: a fact on every path, where on a path it may also
+        // hold as a variable holds no loans there: a static `str` or `None`
+        // can't conflict with anything, and a view made from a raw pointer
+        // in `unsafe` is no more checked here than by the loans (main's);
+        // an element's loans known on every path, all of them; a taint on
+        // any.)
+        let none_theirs: BTreeSet<Var> = self.apart.keys().chain(o.apart.keys()).map(|h| h.0).filter(|v| !o.vars.contains_key(v)).collect();
+        let mut facts: Vec<(Holder, Holder)> = Vec::new();
+        for (h, ns) in &self.apart {
+            for n in ns {
+                if h < n && (o.apart.get(h).is_some_and(|t| t.contains(n)) || none_theirs.contains(&h.0) || none_theirs.contains(&n.0)) {
+                    facts.push((h.clone(), n.clone()));
+                }
+            }
+        }
+        for (h, ns) in &o.apart {
+            for n in ns {
+                if h < n && (none_mine.contains(&h.0) || none_mine.contains(&n.0)) {
+                    facts.push((h.clone(), n.clone()));
+                }
+            }
+        }
+        self.apart.clear();
+        for (a, b) in facts {
+            self.add_fact(a, b);
+        }
+        self.eloans.retain(|h, ls| match o.eloans.get(h) {
+            Some(theirs) => {
+                ls.extend(theirs.iter().copied());
+                true
+            }
+            None => false,
+        });
+        for (v, t) in &o.taint {
+            self.taint.entry(*v).or_default().extend(t.iter().copied());
+        }
+        self.inh.extend(o.inh.iter().copied());
+    }
+
+    /// Do `a` and `b` not conflict, by the facts (milestone TH)? Also when
+    /// what holds them don't (an element of a holder lies within it).
+    fn has_fact(&self, a: &Holder, b: &Holder) -> bool {
+        (0..=a.1.len()).any(|i| {
+            self.apart.get(&(a.0, a.1[..i].to_vec())).is_some_and(|ns| (0..=b.1.len()).any(|j| ns.contains(&(b.0, b.1[..j].to_vec()))))
+        })
+    }
+
+    fn add_fact(&mut self, a: Holder, b: Holder) {
+        if a != b {
+            self.apart.entry(a.clone()).or_default().insert(b.clone());
+            self.apart.entry(b).or_default().insert(a);
+        }
+    }
+
+    /// Forget the facts about the holders of `v` whose path `keep` rejects.
+    fn kill_holders(&mut self, v: Var, keep: impl Fn(&[u32]) -> bool) {
+        let gone: Vec<Holder> = self.apart.range((v, Vec::new())..).take_while(|(h, _)| h.0 == v).map(|(h, _)| h.clone()).filter(|h| !keep(&h.1)).collect();
+        for h in gone {
+            if let Some(ns) = self.apart.remove(&h) {
+                for n in ns {
+                    if let Some(m) = self.apart.get_mut(&n) {
+                        m.remove(&h);
+                        if m.is_empty() {
+                            self.apart.remove(&n);
+                        }
+                    }
+                }
+            }
+        }
+        let gone: Vec<Holder> = self.eloans.range((v, Vec::new())..).take_while(|(h, _)| h.0 == v).map(|(h, _)| h.clone()).filter(|h| !keep(&h.1)).collect();
+        for h in gone {
+            self.eloans.remove(&h);
+        }
+    }
+
+    /// (Debug builds: each element's entry in `eloans` comes with its
+    /// tuple's, the fourth verification's BLOCKER 1; `Loans::children`
+    /// checks the rest of a family against the type.)
+    fn check_families(&self) {
+        for (v, p) in self.eloans.keys() {
+            if p.is_empty() {
+                continue;
+            }
+            let up = if p.len() >= 2 && p[p.len() - 2] & crate::borrow::VARIANT != 0 { p.len() - 2 } else { p.len() - 1 };
+            assert!(self.eloans.contains_key(&(*v, p[..up].to_vec())), "milestone TH: an element's loans at {p:?} of {v} without its tuple's");
+        }
+    }
+
+    /// The facts with a holder of `v` (each once).
+    fn facts_of(&self, v: Var) -> Vec<(Holder, Holder)> {
+        let mut out = Vec::new();
+        for (h, ns) in self.apart.range((v, Vec::new())..).take_while(|(h, _)| h.0 == v) {
+            for n in ns {
+                if n.0 != v || n > h {
+                    out.push((h.clone(), n.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// New facts for holders made from those of `src` (milestone TH):
+    /// `map` gives, for a holder of `src`, the new holders lying within it
+    /// (none, or holders of the variable being set). Each fact with a
+    /// holder of `src` gives a fact for each combination of its holders and
+    /// their images with at least one image.
+    /// (`dies`: `src` is dead after this event, so its own facts with the
+    /// new holders are left out.)
+    fn derive(&mut self, src: Var, dies: bool, map: &dyn Fn(&Holder) -> Vec<Holder>) {
+        // (By the holders of `src` with images, not by all its facts: an
+        // element taken out of a wide tuple has two, the fourth
+        // verification's MAJOR 1. A fact `(a, b)` gives `(a', b)` and
+        // `(a', b')` from `a`'s side, `(b', a)` from `b`'s.)
+        let imgs: BTreeMap<Holder, Vec<Holder>> = self
+            .apart
+            .range((src, Vec::new())..)
+            .take_while(|(h, _)| h.0 == src)
+            .filter_map(|(h, _)| {
+                let m = map(h);
+                (!m.is_empty()).then(|| (h.clone(), m))
+            })
+            .collect();
+        let mut new = Vec::new();
+        for (h, ih) in &imgs {
+            for n in &self.apart[h] {
+                let inn = if n.0 == src { imgs.get(n) } else { None };
+                for x in ih {
+                    if !(dies && n.0 == src) {
+                        new.push((x.clone(), n.clone()));
+                    }
+                    for y in inn.into_iter().flatten() {
+                        new.push((x.clone(), y.clone()));
+                    }
+                }
+            }
+        }
+        for (a, b) in new {
+            self.add_fact(a, b);
+        }
     }
 
     fn get(&self, v: Var) -> &BTreeSet<LoanId> {
@@ -160,10 +338,39 @@ pub struct Loans<'a> {
     /// The automatic drops that drop something (milestone A): their user
     /// `Drop`s are calls.
     live_drops: BTreeSet<u32>,
+    /// The element assignments' errors (milestone TH, §31.2), by block and
+    /// event, reported if the tuple is used while they hold
+    /// (`elem_fired`: where it is first used).
+    elem_diags: std::cell::RefCell<BTreeMap<(u32, u32), Found>>,
+    elem_fired: std::cell::RefCell<BTreeMap<(u32, u32), Option<Span>>>,
+    /// For each block and event: the variables it names that nothing reads
+    /// after it (by milestone TH's reads too: `th_vars`), whose TH facts
+    /// go there, not only where the block ends (the fourth verification's
+    /// MAJOR 1: a wide tuple's temporaries).
+    th_dead: Vec<Vec<Vec<Var>>>,
+    /// Milestone TH: an element of a variable's tuple taken out (`t.0`):
+    /// the variable's value copied to a temporary, the temporary to
+    /// another, the part of it, the first temporary then dead. The
+    /// copies' facts are left out, and the part (by block and event) is
+    /// taken from the variable itself (the fourth verification's MAJOR 1:
+    /// a copy of a wide tuple per element read).
+    th_direct: HashMap<(usize, usize), Var>,
 }
 
 impl<'a> Loans<'a> {
     pub fn new(prog: &'a Program, f: &'a Func, cfg: &'a Cfg) -> Self {
+        // TH's events follow the `Copy` they belong to (see `transfer`).
+        #[cfg(debug_assertions)]
+        for bl in &cfg.blocks {
+            for (i, ev) in bl.evs.iter().enumerate() {
+                let after = |d: Var| i > 0 && matches!(&bl.evs[i - 1], Ev::Copy { dst, .. } if *dst == d);
+                match ev {
+                    Ev::Part { dst, .. } | Ev::Made { dst, .. } => debug_assert!(after(*dst), "milestone TH: a Part or Made not after its Copy"),
+                    Ev::ElemAssign { tuple, .. } => debug_assert!(after(*tuple), "milestone TH: an ElemAssign not after its Copy"),
+                    _ => {}
+                }
+            }
+        }
         let (live, live_in) = liveness(cfg);
         let mut made_from: HashMap<Var, Vec<Var>> = HashMap::new();
         for (v, b) in cfg.bases.iter().enumerate() {
@@ -171,7 +378,19 @@ impl<'a> Loans<'a> {
                 made_from.entry(*b).or_default().push(v);
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from, live_drops: BTreeSet::new() }
+        let th_dead = th_dead(cfg);
+        let mut th_direct = HashMap::new();
+        for (b, bl) in cfg.blocks.iter().enumerate() {
+            for k in 0..bl.evs.len() {
+                if let Some(s) = th_origin(&bl.evs, k)
+                    && let Ev::Part { src: v, .. } = &bl.evs[k]
+                    && th_dead[b][k].contains(v)
+                {
+                    th_direct.insert((b, k), s);
+                }
+            }
+        }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct }
     }
 
     /// The automatic drops that drop something (milestone A).
@@ -191,27 +410,70 @@ impl<'a> Loans<'a> {
                 self.step(&mut st, b, i, Some(&mut found));
             }
         }
+        // An element assignment that may leave a tuple holding two views of
+        // one place is an error where the tuple is used before another one
+        // makes them apart (milestone TH, §31.2): at the assignment, with
+        // where it is used.
+        let diags = std::mem::take(&mut *self.elem_diags.borrow_mut());
+        let fired = std::mem::take(&mut *self.elem_fired.borrow_mut());
+        for (k, (d, l, prio)) in diags {
+            if let Some(used) = fired.get(&k) {
+                let d = match used {
+                    Some(sp) => d.note(Some(*sp), "and the tuple is used here, while it may hold both"),
+                    None => d.note(None, "and an element of the tuple is used while it may hold both, before another element assignment makes them apart"),
+                };
+                found.push((d, l, prio));
+            }
+        }
         // One statement may make several accesses that conflict with one
         // loan (`append(&xs, ...)` borrows `xs`, then writes it): report
-        // the most telling of them.
-        let keep: Vec<bool> = (0..found.len())
-            .map(|k| {
-                let (dk, lk, pk) = &found[k];
-                !found.iter().enumerate().any(|(j, (dj, lj, pj))| {
-                    let same = lj == lk && dj.span.lo <= dk.span.hi && dk.span.lo <= dj.span.hi && (pj > pk || (pj == pk && j < k));
-                    // Two views that conflict with each other (`swap(&x, &x)`).
-                    let mutual = j < k && dj.span == self.site_span(*lk) && dk.span == self.site_span(*lj);
-                    // One message per place: the most telling.
-                    let here = dj.span == dk.span && (pj > pk || (pj == pk && j < k));
-                    // A view across several calls: the first.
-                    let calls = *pj == 6 && *pk == 6 && lj == lk && j < k;
-                    // A drop's conflict with a loan already reported
-                    // (milestone A, AD15), or reported at another drop.
-                    let dropped = *pk == 0 && lj == lk && (*pj != 0 || j < k);
-                    same || mutual || here || calls || dropped
-                })
-            })
-            .collect();
+        // the most telling of them. (`j` hides `k`; `before`: `j` comes
+        // first.)
+        let hides = |(dj, lj, pj): &Found, (dk, lk, pk): &Found, before: bool| {
+            let same = lj == lk && dj.span.lo <= dk.span.hi && dk.span.lo <= dj.span.hi && (pj > pk || (pj == pk && before));
+            // Two views that conflict with each other (`swap(&x, &x)`).
+            let mutual = before && dj.span == self.site_span(*lk) && dk.span == self.site_span(*lj);
+            // One message per place: the most telling.
+            let here = dj.span == dk.span && (pj > pk || (pj == pk && before));
+            // A view across several calls: the first.
+            let calls = *pj == 6 && *pk == 6 && lj == lk && before;
+            // A drop's conflict with a loan already reported
+            // (milestone A, AD15), or reported at another drop.
+            let dropped = *pk == 0 && lj == lk && (*pj != 0 || before);
+            same || mutual || here || calls || dropped
+        };
+        let hiders: Vec<Vec<usize>> = (0..found.len()).map(|k| (0..found.len()).filter(|&j| hides(&found[j], &found[k], j < k)).collect()).collect();
+        let hidden_by = |k: usize| hiders[k].iter().copied();
+        let mut keep: Vec<bool> = (0..found.len()).map(|k| hidden_by(k).next().is_none()).collect();
+        // Errors can hide each other in a cycle (`mutual` by order against
+        // `same` or `here` by priority), and then none was told and the
+        // program was accepted (milestone TH's fourth verification: an
+        // error of TH's and one of main's; the fifth: two of main's, a use
+        // after free main accepted, tests/fail/hide_cycle.kl). One that
+        // no told error hides, directly or through others, is told, the
+        // most telling first (so a chain below a told error stays hidden).
+        let mut order: Vec<usize> = (0..found.len()).collect();
+        order.sort_by_key(|&k| (std::cmp::Reverse(found[k].2), k));
+        for k in order {
+            if keep[k] {
+                continue;
+            }
+            let mut seen = vec![false; found.len()];
+            let mut todo = vec![k];
+            let mut told = false;
+            while let Some(x) = todo.pop() {
+                for j in hidden_by(x) {
+                    told |= keep[j];
+                    if !seen[j] {
+                        seen[j] = true;
+                        todo.push(j);
+                    }
+                }
+            }
+            if !told {
+                keep[k] = true;
+            }
+        }
         out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, _, _), _)| d));
     }
 
@@ -230,9 +492,17 @@ impl<'a> Loans<'a> {
             }
             for &s in &self.cfg.blocks[b].succ {
                 // Only what live variables hold matters from here on.
+                let live = &self.live_in[s];
                 let mut out = st.clone();
-                out.vars.retain(|v, _| self.live_in[s].contains(v));
-                out.vids.retain(|v, _| self.live_in[s].contains(v));
+                out.vars.retain(|v, _| live.contains(v));
+                out.vids.retain(|v, _| live.contains(v));
+                out.apart.retain(|h, ns| {
+                    ns.retain(|n| live.contains(&n.0));
+                    live.contains(&h.0) && !ns.is_empty()
+                });
+                out.eloans.retain(|h, _| live.contains(&h.0));
+                out.taint.retain(|v, _| live.contains(v));
+                out.inh.retain(|v| live.contains(v));
                 let changed = match &mut states[s] {
                     None => {
                         states[s] = Some(out);
@@ -335,6 +605,17 @@ impl<'a> Loans<'a> {
     }
 
     fn step(&mut self, st: &mut State, b: usize, i: usize, out: Option<&mut Vec<Found>>) {
+        self.step_inner(st, b, i, out);
+        // (Milestone TH: the facts of the variables no later event reads,
+        // as at the block's end.)
+        for &v in &self.th_dead[b][i] {
+            st.kill_holders(v, |_| false);
+            st.taint.remove(&v);
+            st.inh.remove(&v);
+        }
+    }
+
+    fn step_inner(&mut self, st: &mut State, b: usize, i: usize, out: Option<&mut Vec<Found>>) {
         let cfg = self.cfg;
         let ev = &cfg.blocks[b].evs[i];
         // A variable set here: views made from it before are stale now,
@@ -354,6 +635,10 @@ impl<'a> Loans<'a> {
         if let Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) = ev {
             st.vids.insert(*dst, new_vid.unwrap_or(Vid::At(b as u32, i as u32)));
         }
+        if out.is_some() {
+            self.fire(st, b, i);
+        }
+        self.parts_step(st, b, i);
         let check = out.is_some();
         let mut errs: Vec<Found> = Vec::new();
         match ev {
@@ -451,12 +736,472 @@ impl<'a> Loans<'a> {
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
             Ev::Captures(caps, span) if check => self.apart_captures(st, caps, *span, &mut errs),
+            Ev::Elems(elems, span) if check => self.apart_elems(st, elems, *span, &mut errs),
+            Ev::ElemAssign { new, old, ty, at, others, leaves, write, span, name, .. } if check && *write => self.apart_elem_assign(st, b, i, *new, *old, ty, at, others, leaves, *span, name),
             Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
             _ => {}
         }
         if let Some(out) = out {
             out.extend(errs);
         }
+    }
+
+    /// The view holders a value of type `ty` has (milestone TH): its own
+    /// (the empty path) and its elements', by path, each with whether it
+    /// holds no writable view. (Past 8 steps or 64 holders, none more: fewer
+    /// facts, which only refuses more; an element below the cut takes the
+    /// facts of what holds it, which cover it.)
+    fn holders(&self, ty: &crate::types::Type) -> Vec<(Vec<u32>, bool)> {
+        fn walk(t: &crate::types::Type, path: Vec<u32>, prog: &Program, d: &crate::types::Defs, out: &mut Vec<(Vec<u32>, bool)>) {
+            use crate::types::{view_like, view_writes, Type};
+            if out.len() >= 64 || path.len() > 8 || !view_like(t, d) {
+                return;
+            }
+            out.push((path.clone(), !view_writes(t, d)));
+            match t {
+                Type::Struct(sid) if crate::types::is_tuple(t, d) => {
+                    for (k, (_, ft)) in prog.structs[*sid].fields.iter().enumerate() {
+                        let mut p = path.clone();
+                        p.push(k as u32);
+                        walk(ft, p, prog, d, out);
+                    }
+                }
+                Type::Tagged(eid) => {
+                    for (v, var) in prog.enums[*eid].variants.iter().enumerate() {
+                        for (k, ft) in var.fields.iter().enumerate() {
+                            let mut p = path.clone();
+                            p.extend([crate::borrow::VARIANT | v as u32, k as u32]);
+                            walk(ft, p, prog, d, out);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        walk(ty, Vec::new(), self.prog, &self.prog.defs(), &mut out);
+        out
+    }
+
+    /// A tuple value's own facts (milestone TH): its elements don't
+    /// conflict (the rule), nor do it and an element holding no writable
+    /// view (its writable views are its other elements, apart from that
+    /// one).
+    fn valid(&self, st: &mut State, v: Var, ty: &crate::types::Type) {
+        let hs = self.holders(ty);
+        for (a, _) in &hs {
+            for (b, ro) in &hs {
+                if a < b && (!related(a, b) || (a.len() < b.len() && *ro)) {
+                    st.add_fact((v, a.clone()), (v, b.clone()));
+                }
+            }
+        }
+    }
+
+    /// The facts about the view holders (milestone TH, plan §31.3) after
+    /// event `i` of block `b`. A variable set here loses its facts, then
+    /// gets those of what it is made from: a copy all of its source's (its
+    /// holders stand where the source's do); an element taken out
+    /// (`Ev::Part`) those of the element and of what holds it; a view made
+    /// through a view those of all of that view; a tuple literal or a
+    /// variant (`Ev::Made`) its elements', at their paths, and its elements
+    /// apart from each other; a parameter or a call's result (`Ev::Valid`)
+    /// a tuple's own (`valid`). An element assignment's are below.
+    fn parts_step(&self, st: &mut State, b: usize, i: usize) {
+        self.parts_step_inner(st, b, i);
+        if cfg!(debug_assertions) {
+            st.check_families();
+        }
+    }
+
+    fn parts_step_inner(&self, st: &mut State, b: usize, i: usize) {
+        let ev = &self.cfg.blocks[b].evs[i];
+        match ev {
+            Ev::Copy { dst, srcs } if srcs.len() == 1 => {
+                let s = srcs[0];
+                if s == *dst {
+                    return;
+                }
+                self.kill_var(st, *dst);
+                // (An element taken out: `Ev::Part` next sets all of it, from
+                // the source, not through the copy: the fourth
+                // verification's MAJOR 1.)
+                if let Some(Ev::Part { dst: pd, src: ps, .. }) = self.cfg.blocks[b].evs.get(i + 1)
+                    && pd == dst
+                    && *ps == s
+                {
+                    return;
+                }
+                if self.th_direct.contains_key(&(b, i + 2)) {
+                    return;
+                }
+                let d = *dst;
+                st.derive(s, self.th_dead[b][i].contains(&s), &|h| vec![(d, h.1.clone())]);
+                let el: Vec<(Holder, BTreeSet<LoanId>)> = st.eloans.range((s, Vec::new())..).take_while(|(h, _)| h.0 == s).map(|(h, l)| ((d, h.1.clone()), l.clone())).collect();
+                st.eloans.extend(el);
+                if let Some(t) = st.taint.get(&s).cloned() {
+                    st.taint.insert(d, t);
+                }
+                if st.inh.contains(&s) {
+                    st.inh.insert(d);
+                }
+            }
+            // (An element assignment's copy of the tuple with the new view:
+            // `Ev::ElemAssign`.)
+            Ev::Copy { dst, srcs } if srcs.contains(dst) => {}
+            Ev::Copy { dst, .. } | Ev::Clear(dst) => self.kill_var(st, *dst),
+            Ev::Param(dst, id) => {
+                self.kill_var(st, *dst);
+                self.valid(st, *dst, &self.f.locals[*id].ty);
+            }
+            Ev::ParamPart(dst, id, k) => {
+                self.kill_var(st, *dst);
+                if let crate::types::Type::Struct(cid) = &self.f.locals[*id].ty
+                    && let Some((_, ft)) = self.prog.structs[*cid].fields.get(*k as usize)
+                {
+                    self.valid(st, *dst, ft);
+                }
+            }
+            Ev::Valid { dst, ty } => self.valid(st, *dst, ty),
+            Ev::Part { dst, src, path, exact } => {
+                let src = self.th_direct.get(&(b, i)).unwrap_or(src);
+                // (Its Copy set `dst` as a copy of `src`: it is the part.)
+                self.kill_var(st, *dst);
+                let (d, path, exact) = (*dst, path.clone(), *exact);
+                st.derive(*src, self.th_dead[b][i].contains(src), &|h| {
+                    if path.starts_with(&h.1) {
+                        vec![(d, Vec::new())]
+                    } else if exact && h.1.starts_with(&path) {
+                        vec![(d, h.1[path.len()..].to_vec())]
+                    } else {
+                        Vec::new()
+                    }
+                });
+                if exact {
+                    let el: Vec<(Holder, BTreeSet<LoanId>)> = st
+                        .eloans
+                        .range((*src, Vec::new())..)
+                        .take_while(|(h, _)| h.0 == *src)
+                        .filter(|(h, _)| h.1.starts_with(&path))
+                        .map(|(h, l)| ((d, h.1[path.len()..].to_vec()), l.clone()))
+                        .collect();
+                    st.eloans.extend(el);
+                }
+                st.inh.insert(d);
+            }
+            Ev::Borrow { dst, place, .. } => {
+                self.kill_var(st, *dst);
+                if let Place::View(v, _) = place {
+                    let d = *dst;
+                    st.derive(*v, self.th_dead[b][i].contains(v), &|h| if h.1.is_empty() { vec![(d, Vec::new())] } else { Vec::new() });
+                    if st.inh.contains(v) {
+                        st.inh.insert(d);
+                    }
+                }
+            }
+            Ev::Made { dst, fields, .. } => {
+                // (Its Copy set `dst`; its elements' copies fire there.)
+                self.kill_var(st, *dst);
+                let d = *dst;
+                for (path, v, _) in fields {
+                    // (An element holding no view holds no loans: its entry
+                    // is empty, so the family is complete.)
+                    let Some(v) = v else {
+                        st.eloans.entry((d, Vec::new())).or_default();
+                        st.eloans.insert((d, path.clone()), BTreeSet::new());
+                        continue;
+                    };
+                    let paths: Vec<Vec<u32>> = fields.iter().filter(|f| f.1 == Some(*v)).map(|f| f.0.clone()).collect();
+                    st.derive(*v, self.th_dead[b][i].contains(v), &|h| paths.iter().map(|p| (d, p.iter().chain(&h.1).copied().collect())).collect());
+                    let own = self.own(st, *v).clone();
+                    st.eloans.entry((d, Vec::new())).or_default().extend(own.iter().copied());
+                    st.eloans.insert((d, path.clone()), own);
+                    // (And its elements' own, at their paths below: a
+                    // complete family under `v`'s own entry, or none.)
+                    let subs: Vec<(Holder, BTreeSet<LoanId>)> = st
+                        .eloans
+                        .range((*v, Vec::new())..)
+                        .take_while(|(h, _)| h.0 == *v)
+                        .filter(|(h, _)| !h.1.is_empty())
+                        .map(|(h, l)| ((d, path.iter().chain(&h.1).copied().collect()), l.clone()))
+                        .collect();
+                    st.eloans.extend(subs);
+                }
+                // Its elements apart (checked where it is made, `Ev::Elems`),
+                // and from it those holding no writable view.
+                for (a, va, _) in fields {
+                    for (bp, vb, rob) in fields {
+                        if a < bp && va.is_some() && vb.is_some() {
+                            st.add_fact((d, a.clone()), (d, bp.clone()));
+                        }
+                        if va.is_some() && vb.is_some() && a == bp && *rob {
+                            st.add_fact((d, Vec::new()), (d, a.clone()));
+                        }
+                    }
+                }
+                // What it doesn't conflict with: what none of its elements do.
+                let views: Vec<&Vec<u32>> = fields.iter().filter(|f| f.1.is_some()).map(|f| &f.0).collect();
+                if let Some(first) = views.first() {
+                    let mut common: BTreeSet<Holder> = st.apart.get(&(d, (*first).clone())).cloned().unwrap_or_default();
+                    for p in &views[1..] {
+                        let theirs = st.apart.get(&(d, (*p).clone())).cloned().unwrap_or_default();
+                        common.retain(|h| theirs.contains(h));
+                    }
+                    for h in common {
+                        if h.0 != d {
+                            st.add_fact((d, Vec::new()), h);
+                        }
+                    }
+                }
+            }
+            // An element given a value (§31.2): the holders at its path and
+            // what holds it lose their facts; the element gets the new
+            // value's, and the others the new value doesn't conflict with
+            // (by the facts or the loans); what holds it, the others its
+            // parts all don't conflict with. The tuple's taint: its old
+            // value's, less what the elements now show apart, and this
+            // assignment, unless it is apart.
+            Ev::ElemAssign { new, old, tuple, ty, at, others, leaves, write, span, .. } => {
+                let t = *tuple;
+                let ok: Vec<bool> = others.iter().map(|q| self.elem_pair_conflict(st, *new, *old, ty, at, q, leaves, *span).is_none()).collect();
+                let bad = *write && ok.iter().any(|o| !o);
+                let newf: Vec<(Holder, Holder)> = match new {
+                    Some(nv) => st.facts_of(*nv),
+                    None => Vec::new(),
+                };
+                st.kill_holders(t, |p| !related(p, at));
+                // The new value's facts, at the element's path (its facts
+                // with the old tuple's other holders are the tuple's; with
+                // the replaced element's, nothing now).
+                let map = |h: &Holder| -> Option<Holder> {
+                    if Some(h.0) == *new {
+                        Some((t, at.iter().chain(&h.1).copied().collect()))
+                    } else if (h.0 == t || h.0 == *old) && related(&h.1, at) {
+                        None
+                    } else if h.0 == *old {
+                        Some((t, h.1.clone()))
+                    } else {
+                        Some(h.clone())
+                    }
+                };
+                for (a, b2) in newf {
+                    if let (Some(ma), Some(mb)) = (map(&a), map(&b2)) {
+                        st.add_fact(ma, mb);
+                    }
+                }
+                for (q, ok) in others.iter().zip(&ok) {
+                    if *ok {
+                        st.add_fact((t, at.clone()), (t, q.clone()));
+                    }
+                }
+                // What holds the element: apart from a sibling if all its
+                // parts are.
+                for l in (1..at.len()).rev() {
+                    let pre = &at[..l];
+                    let units: Vec<&[u32]> = std::iter::once(&at[..]).chain(others.iter().map(|q| &q[..]).filter(|q| q.len() > l && q.starts_with(pre))).collect();
+                    for sib in others.iter().filter(|q| q.len() == l && q[..l - 1] == pre[..l - 1]) {
+                        if units.iter().all(|u| st.has_fact(&(t, u.to_vec()), &(t, sib.clone()))) {
+                            st.add_fact((t, pre.to_vec()), (t, sib.clone()));
+                        }
+                    }
+                }
+                // The element's own loans: the new view's. What holds it may
+                // now hold them too: added, as the old ones may stay. Where
+                // the old value's elements there weren't known (a
+                // parameter's, a call's, one given whole), what holds the
+                // element is split here, each other element of it taking
+                // all that its tuple held, so a tuple's elements stay a
+                // complete family (the fourth verification's BLOCKER 1).
+                let l = match new {
+                    Some(nv) => self.own(st, *nv).clone(),
+                    None => BTreeSet::new(),
+                };
+                let d = self.prog.defs();
+                let known = (0..=at.len()).take_while(|k| st.eloans.contains_key(&(*old, at[..*k].to_vec()))).count();
+                let base: BTreeSet<LoanId> = if known == 0 { st.get(*old).clone() } else { st.eloans[&(*old, at[..known - 1].to_vec())].clone() };
+                for k in 0..at.len() {
+                    let e: &BTreeSet<LoanId> = if k < known { &st.eloans[&(*old, at[..k].to_vec())] } else { &base };
+                    let e: BTreeSet<LoanId> = e.iter().chain(&l).copied().collect();
+                    st.eloans.insert((t, at[..k].to_vec()), e);
+                    if k + 1 >= known
+                        && let Some(Type::Struct(sid)) = self.type_at(ty, &at[..k])
+                    {
+                        for (c, (_, ft)) in self.prog.structs[sid].fields.iter().enumerate() {
+                            if c as u32 != at[k] && crate::types::view_like(ft, &d) {
+                                st.eloans.insert((t, at[..k].iter().copied().chain([c as u32]).collect()), base.clone());
+                            }
+                        }
+                    }
+                }
+                st.eloans.insert((t, at.clone()), l);
+                let mut taint = st.taint.get(old).cloned().unwrap_or_default();
+                taint.retain(|&(b0, i0)| !self.elem_cleared(st, t, b0, i0));
+                if bad {
+                    taint.insert((b as u32, i as u32));
+                }
+                if taint.is_empty() {
+                    st.taint.remove(&t);
+                } else {
+                    st.taint.insert(t, taint);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The loans of the views `v` holds itself (milestone TH): its own, as
+    /// an element of a tuple or a tuple of known elements (`State::eloans`),
+    /// else all its variable's (a view taken out of a tuple holds all that
+    /// tuple's).
+    fn own<'s>(&self, st: &'s State, v: Var) -> &'s BTreeSet<LoanId> {
+        st.eloans.get(&(v, Vec::new())).unwrap_or_else(|| st.get(v))
+    }
+
+    /// The loans of the views a holder holds itself: its own where known
+    /// (`State::eloans`), else all its variable's.
+    fn own_at<'s>(&self, st: &'s State, h: &Holder) -> &'s BTreeSet<LoanId> {
+        st.eloans.get(h).unwrap_or_else(|| st.get(h.0))
+    }
+
+    /// Whether holders `a` and `b`, of types `ta` and `tb`, don't conflict
+    /// (milestone TH, §31.4): by the facts, by their own loans (`skip`
+    /// leaving out the pairs that can't conflict), or, where one is a tuple
+    /// whose elements' own loans are known (a literal's, recorded with all
+    /// its elements), by each of its elements in turn, `depth` levels down.
+    #[allow(clippy::too_many_arguments)]
+    fn holders_apart(&self, st: &State, a: &Holder, ta: &Type, b: &Holder, tb: &Type, skip: &dyn Fn(LoanId, LoanId) -> bool, depth: usize) -> bool {
+        if st.has_fact(a, b) || self.overlapping_sets(self.own_at(st, a), self.own_at(st, b), skip).is_none() {
+            return true;
+        }
+        if depth == 0 {
+            return false;
+        }
+        let ca = self.children(st, a, ta);
+        if !ca.is_empty() && ca.iter().all(|(c, tc)| self.holders_apart(st, c, tc, b, tb, skip, depth - 1)) {
+            return true;
+        }
+        let cb = self.children(st, b, tb);
+        !cb.is_empty() && cb.iter().all(|(c, tc)| self.holders_apart(st, a, ta, c, tc, skip, depth - 1))
+    }
+
+    /// The elements holding views of the tuple holder `h` of type `ty`, if
+    /// their own loans are known (`State::eloans`), with their types: all
+    /// of the type's, or none (the fourth verification's BLOCKER 1: a
+    /// tuple split by only some of its elements would leave the others'
+    /// loans out; an incomplete family, which `State::eloans` never holds,
+    /// is taken as not split, refusing more).
+    fn children(&self, st: &State, h: &Holder, ty: &Type) -> Vec<(Holder, Type)> {
+        let d = self.prog.defs();
+        let Type::Struct(sid) = ty else { return Vec::new() };
+        if !crate::types::is_tuple(ty, &d) || !st.eloans.contains_key(h) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let mut missing = false;
+        for (k, (_, ft)) in self.prog.structs[*sid].fields.iter().enumerate() {
+            if !crate::types::view_like(ft, &d) {
+                continue;
+            }
+            let c = (h.0, h.1.iter().copied().chain([k as u32]).collect::<Vec<u32>>());
+            if st.eloans.contains_key(&c) {
+                out.push((c, ft.clone()));
+            } else {
+                missing = true;
+            }
+        }
+        if missing {
+            debug_assert!(out.is_empty(), "milestone TH: an incomplete family of element loans at {h:?}");
+            return Vec::new();
+        }
+        out
+    }
+
+    /// The type of the element at `path` of a value of type `ty` (a
+    /// tuple's elements, a variant's `[VARIANT | v, k]`).
+    fn type_at(&self, ty: &Type, path: &[u32]) -> Option<Type> {
+        let mut t = ty.clone();
+        let mut k = 0;
+        while k < path.len() {
+            t = match &t {
+                Type::Struct(sid) if path[k] & crate::borrow::VARIANT == 0 => self.prog.structs[*sid].fields.get(path[k] as usize)?.1.clone(),
+                Type::Tagged(eid) if path[k] & crate::borrow::VARIANT != 0 && k + 1 < path.len() => {
+                    let v = (path[k] & !crate::borrow::VARIANT) as usize;
+                    k += 1;
+                    self.prog.enums[*eid].variants.get(v)?.fields.get(path[k] as usize)?.clone()
+                }
+                _ => return None,
+            };
+            k += 1;
+        }
+        Some(t)
+    }
+
+    /// Forget all about variable `v` (it is set here).
+    fn kill_var(&self, st: &mut State, v: Var) {
+        st.kill_holders(v, |_| false);
+        st.taint.remove(&v);
+        st.inh.remove(&v);
+    }
+
+    /// The element assignment at `(b0, i0)` no longer holds in the tuple
+    /// `t` (§31.2): the element it gave a view to doesn't conflict with
+    /// the others (by the facts), or was given another value with what
+    /// holds it.
+    fn elem_cleared(&self, st: &State, t: Var, b0: u32, i0: u32) -> bool {
+        self.unproven(st, t, b0, i0).is_empty()
+    }
+
+    /// The other elements the view given by the element assignment at
+    /// `(b0, i0)` may conflict with in `t`, by the facts (§31.2).
+    fn unproven(&self, st: &State, t: Var, b0: u32, i0: u32) -> Vec<Vec<u32>> {
+        let Some(Ev::ElemAssign { at, others, leaves, .. }) = self.cfg.blocks.get(b0 as usize).and_then(|bl| bl.evs.get(i0 as usize)) else { return Vec::new() };
+        others.iter().filter(|q| !self.proven(st, &(t, at.clone()), t, q, leaves)).cloned().collect()
+    }
+
+    /// Whether `a` and `t`'s element at `q` don't conflict, by the facts:
+    /// of the two, or of `a` (each of `a`'s views, if it is an element of
+    /// `t`) with each of the element's views (`leaves`, `t`'s views).
+    fn proven(&self, st: &State, a: &Holder, t: Var, q: &[u32], leaves: &[Vec<u32>]) -> bool {
+        if st.has_fact(a, &(t, q.to_vec())) {
+            return true;
+        }
+        let under = |p: &[u32]| -> Vec<Vec<u32>> { leaves.iter().filter(|l| l.starts_with(p)).cloned().collect() };
+        let mine: Vec<Holder> = if a.0 == t { under(&a.1).into_iter().map(|l| (t, l)).collect() } else { vec![a.clone()] };
+        let theirs = under(q);
+        !mine.is_empty() && !theirs.is_empty() && mine.iter().all(|m| theirs.iter().all(|l| st.has_fact(m, &(t, l.clone()))))
+    }
+
+    /// Whether the value given to an element may conflict with the old
+    /// tuple's element at `q`: not by the facts, and the loans overlap, one
+    /// of them writable (the element's own loans where known, else all the
+    /// tuple's). The pair of loans, for the message.
+    #[allow(clippy::too_many_arguments)]
+    fn elem_pair_conflict(&self, st: &State, new: Option<Var>, old: Var, ty: &Type, at: &[u32], q: &[u32], leaves: &[Vec<u32>], span: Span) -> Option<(LoanId, LoanId)> {
+        let new = new?;
+        if st.get(new).is_empty() || self.proven(st, &(new, Vec::new()), old, q, leaves) {
+            return None;
+        }
+        let fresh = |l: LoanId| {
+            let ln = &self.loans[l as usize];
+            let s = self.site_span(l);
+            ln.param.is_none() && ln.parents.is_empty() && s.lo >= span.lo && s.hi <= span.hi && s.hi > s.lo
+        };
+        let skip = |ln: LoanId, lo: LoanId| !(self.loans[ln as usize].write || self.loans[lo as usize].write) || fresh(ln);
+        let theirs = st.eloans.get(&(old, q.to_vec())).unwrap_or_else(|| st.get(old));
+        let pair = self.overlapping_sets(self.own(st, new), theirs, &skip)?;
+        let (Some(tn), Some(tq)) = (self.type_at(ty, at), self.type_at(ty, q)) else { return Some(pair) };
+        if self.holders_apart(st, &(new, Vec::new()), &tn, &(old, q.to_vec()), &tq, &skip, 8) {
+            return None;
+        }
+        Some(pair)
+    }
+
+    /// Whether an element assignment (`Ev::ElemAssign`) may give the tuple
+    /// two views of one place, one of them writable: the new view may
+    /// conflict with one of the other elements (`elem_pair_conflict`).
+    #[allow(clippy::too_many_arguments)]
+    fn elem_conflict(&self, st: &State, new: Option<Var>, old: Var, ty: &Type, at: &[u32], others: &[Vec<u32>], leaves: &[Vec<u32>], span: Span) -> Option<(LoanId, LoanId)> {
+        others.iter().find_map(|q| self.elem_pair_conflict(st, new, old, ty, at, q, leaves, span))
     }
 
     /// Whether the reserved loan `l` acts as a read-only one for an access
@@ -705,22 +1450,17 @@ impl<'a> Loans<'a> {
                 if !wi && !wj {
                     continue;
                 }
-                for &li in st.get(vi) {
-                    for &lj in st.get(vj) {
-                        let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
-                        if a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path) {
-                            let name = path_text(self.prog, self.f, if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path });
-                            let d = Diag::error(span, format!("this call gets two views of `{name}`, and may write through one of them"));
-                            let d = if li == lj {
-                                d.note(Some(self.site_span(li)), "both are this view, passed twice")
-                            } else {
-                                d.note(Some(self.site_span(li)), "one is taken here").note(Some(self.site_span(lj)), "and the other here")
-                            };
-                            let d = d.note(None, "a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value");
-                            errs.push((d, li, 4));
-                            return;
-                        }
-                    }
+                if let Some((li, lj)) = self.overlapping(st, vi, vj, &|_, _| false) {
+                    let name = path_text(self.prog, self.f, self.wide(li, lj));
+                    let d = Diag::error(span, format!("this call gets two views of `{name}`, and may write through one of them"));
+                    let d = if li == lj {
+                        d.note(Some(self.site_span(li)), "both are this view, passed twice")
+                    } else {
+                        d.note(Some(self.site_span(li)), "one is taken here").note(Some(self.site_span(lj)), "and the other here")
+                    };
+                    let d = d.note(None, "a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value");
+                    errs.push((d, li, 4));
+                    return;
                 }
             }
         }
@@ -744,61 +1484,308 @@ impl<'a> Loans<'a> {
                 if !ci.1 && !cj.1 {
                     continue;
                 }
-                for &li in st.get(ci.0) {
-                    for &lj in st.get(cj.0) {
-                        let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
-                        if !(a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path)) || fresh(li) || fresh(lj) {
-                            continue;
-                        }
-                        let wide = if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path };
-                        let name = path_text(self.prog, self.f, wide);
-                        let mut d = Diag::error(span, format!("this closure captures `{}` and `{}`, two views of `{name}`, and may write through one of them", ci.2, cj.2))
-                            .note(Some(ci.3), format!("`{}` is used here", ci.2))
-                            .note(Some(cj.3), format!("`{}` is used here", cj.2));
-                        // Where a copy's view was taken (a parameter's own
-                        // view needs no note: it is the parameter).
-                        for (c, l, ln) in [(ci, li, a), (cj, lj, b)] {
-                            if ln.param.is_none() && (li != lj || l == li && std::ptr::eq(c, ci)) {
-                                let s = self.site_span(l);
-                                if s.hi > s.lo {
-                                    d = d.note(Some(s), format!("`{}` holds a view of `{}`, taken here", c.2, path_text(self.prog, self.f, &ln.path)));
-                                }
+                if let Some((li, lj)) = self.overlapping(st, ci.0, cj.0, &|li, lj| fresh(li) || fresh(lj)) {
+                    let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
+                    let wide = self.wide(li, lj);
+                    let name = path_text(self.prog, self.f, wide);
+                    let mut d = Diag::error(span, format!("this closure captures `{}` and `{}`, two views of `{name}`, and may write through one of them", ci.2, cj.2))
+                        .note(Some(ci.3), format!("`{}` is used here", ci.2))
+                        .note(Some(cj.3), format!("`{}` is used here", cj.2));
+                    // Where a copy's view was taken (a parameter's own
+                    // view needs no note: it is the parameter).
+                    for (c, l, ln) in [(ci, li, a), (cj, lj, b)] {
+                        if ln.param.is_none() && (li != lj || l == li && std::ptr::eq(c, ci)) {
+                            let s = self.site_span(l);
+                            if s.hi > s.lo {
+                                d = d.note(Some(s), format!("`{}` holds a view of `{}`, taken here", c.2, path_text(self.prog, self.f, &ln.path)));
                             }
                         }
-                        d = d.note(None, "a closure's body takes what it captures to be apart, as a function takes its view parameters, so it may write through one while it reads through the other");
-                        // The help: the capture named as the place's root is
-                        // the original; take the other's view inside the
-                        // closure from it.
-                        let root = match wide.root {
-                            Root::Local(id) | Root::Param(id) => Some(self.f.locals[id].name.clone()),
-                            _ => None,
-                        };
-                        let orig = [(ci, a), (cj, b)].into_iter().find(|(c, _)| Some(&c.2) == root.as_ref());
-                        let copy = [(ci, a), (cj, b)].into_iter().find(|(c, _)| Some(&c.2) != root.as_ref());
-                        let help = match (orig, copy) {
-                            // A copied closure beside the view it holds.
-                            _ if ci.4 != cj.4 => {
-                                let (c, o) = if ci.4 { (ci, cj) } else { (cj, ci) };
-                                format!("make `{}` inside this closure, so that it views `{name}` through this closure's `{}`, and the closure captures one view", c.2, o.2)
-                            }
-                            (Some((o, ol)), Some((c, cl))) if cl.path.proj.len() <= ol.path.proj.len() => {
-                                format!("use `{}` in the closure where it uses `{}` (both view `{name}`), so the closure captures one view", o.2, c.2)
-                            }
-                            // An element or payload: the path doesn't say which.
-                            (Some((o, _)), Some((c, cl))) if cl.path.proj.iter().any(|p| !matches!(p, Proj::Field(_))) || cl.approx => format!(
-                                "take the view inside the closure: make `{}` there from `{}`, as it is made here (read-only, `*const T` or `[]const T`, if the closure must be `Fn`), so the closure captures only `{}`; or copy what it reads into a value before the closure",
-                                c.2, o.2, o.2
-                            ),
-                            (Some((o, _)), Some((c, cl))) => format!(
-                                "take the view inside the closure: write `{}` there in place of `{}`, so the closure captures only `{}`; or copy what it reads into a value before the closure",
-                                path_text(self.prog, self.f, &cl.path),
-                                c.2,
-                                o.2
-                            ),
-                            _ => format!("capture one of them: use one of `{}` and `{}` in the body, or copy what it reads into a value before the closure", ci.2, cj.2),
-                        };
-                        errs.push((d.help(help), li, 4));
-                        return;
+                    }
+                    d = d.note(None, "a closure's body takes what it captures to be apart, as a function takes its view parameters, so it may write through one while it reads through the other");
+                    // The help: the capture named as the place's root is
+                    // the original; take the other's view inside the
+                    // closure from it.
+                    let root = match wide.root {
+                        Root::Local(id) | Root::Param(id) => Some(self.f.locals[id].name.clone()),
+                        _ => None,
+                    };
+                    let orig = [(ci, a), (cj, b)].into_iter().find(|(c, _)| Some(&c.2) == root.as_ref());
+                    let copy = [(ci, a), (cj, b)].into_iter().find(|(c, _)| Some(&c.2) != root.as_ref());
+                    let help = match (orig, copy) {
+                        // A copied closure beside the view it holds.
+                        _ if ci.4 != cj.4 => {
+                            let (c, o) = if ci.4 { (ci, cj) } else { (cj, ci) };
+                            format!("make `{}` inside this closure, so that it views `{name}` through this closure's `{}`, and the closure captures one view", c.2, o.2)
+                        }
+                        (Some((o, ol)), Some((c, cl))) if cl.path.proj.len() <= ol.path.proj.len() => {
+                            format!("use `{}` in the closure where it uses `{}` (both view `{name}`), so the closure captures one view", o.2, c.2)
+                        }
+                        // An element or payload: the path doesn't say which.
+                        (Some((o, _)), Some((c, cl))) if cl.path.proj.iter().any(|p| !matches!(p, Proj::Field(_))) || cl.approx => format!(
+                            "take the view inside the closure: make `{}` there from `{}`, as it is made here (read-only, `*const T` or `[]const T`, if the closure must be `Fn`), so the closure captures only `{}`; or copy what it reads into a value before the closure",
+                            c.2, o.2, o.2
+                        ),
+                        (Some((o, _)), Some((c, cl))) => format!(
+                            "take the view inside the closure: write `{}` there in place of `{}`, so the closure captures only `{}`; or copy what it reads into a value before the closure",
+                            path_text(self.prog, self.f, &cl.path),
+                            c.2,
+                            o.2
+                        ),
+                        _ => format!("capture one of them: use one of `{}` and `{}` in the body, or copy what it reads into a value before the closure", ci.2, cj.2),
+                    };
+                    errs.push((d.help(help), li, 4));
+                    return;
+                }
+            }
+        }
+    }
+
+    /// The first two loans of the sets `a` and `b` (in order) whose paths
+    /// overlap and that `skip` doesn't leave out.
+    fn overlapping_sets(&self, a: &BTreeSet<LoanId>, b: &BTreeSet<LoanId>, skip: &dyn Fn(LoanId, LoanId) -> bool) -> Option<(LoanId, LoanId)> {
+        for &la in a {
+            for &lb in b {
+                let (x, y) = (&self.loans[la as usize], &self.loans[lb as usize]);
+                if (x.path.prefix_of(&y.path) || y.path.prefix_of(&x.path)) && !skip(la, lb) {
+                    return Some((la, lb));
+                }
+            }
+        }
+        None
+    }
+
+    /// The first two loans of `a` and `b` (in order) whose paths overlap
+    /// and that `skip` doesn't leave out: the check of a call's arguments,
+    /// a closure's captures and a tuple's elements (each its own `skip`).
+    fn overlapping(&self, st: &State, a: Var, b: Var, skip: &dyn Fn(LoanId, LoanId) -> bool) -> Option<(LoanId, LoanId)> {
+        self.overlapping_sets(st.get(a), st.get(b), skip)
+    }
+
+    /// The shorter of two overlapping loans' paths (the place named).
+    fn wide(&self, a: LoanId, b: LoanId) -> &Path {
+        let (x, y) = (&self.loans[a as usize].path, &self.loans[b as usize].path);
+        if x.proj.len() <= y.proj.len() { x } else { y }
+    }
+
+    /// A place a tuple's views view, for its messages (milestone TH, the
+    /// review's MINOR 7): what a tuple or `Option` parameter's views
+    /// point to by its name, not as a slice's elements (`t[..]`) or a
+    /// pointer's target (`*o`).
+    fn tuple_place(&self, p: &Path) -> String {
+        if let Root::Param(id) = p.root
+            && p.proj.is_empty()
+            && !matches!(self.f.locals[id].ty, crate::types::Type::Ptr(..) | crate::types::Type::Slice(..) | crate::types::Type::Str)
+            && !crate::types::is_closure(&self.f.locals[id].ty, &self.prog.defs())
+        {
+            return format!("what `{}` views", self.f.locals[id].name);
+        }
+        format!("`{}`", path_text(self.prog, self.f, p))
+    }
+
+    /// A tuple literal's views (milestone TH, plan §31): whatever gets the
+    /// tuple takes them to be apart (a function its tuple parameter's
+    /// elements, a closure the tuple it captures; a copy out of one element
+    /// doesn't conflict with a write through another), so two that view
+    /// one place, one of them writably, are refused where the tuple is
+    /// made, as a call's view arguments are. Writably by the loans (the
+    /// review's MAJOR 3: one of the two overlapping loans is a write), the
+    /// elements' types only the first filter. Two elements the must-apart
+    /// relation shows apart (`State::apart`: `(t.1, t.0)`, `let (x, y) = t;
+    /// (y, x)`) are; else each element's own loans decide (`own`). A view
+    /// the literal itself takes is checked where
+    /// it is taken (`(&x, &x)`, `(&x, p)`: the loan check reports it
+    /// there), so a pair is left to it when both are taken in the literal,
+    /// or one is a view of a place taken there (not through a view).
+    fn apart_elems(&self, st: &State, elems: &[Elem], span: Span, errs: &mut Vec<Found>) {
+        let fresh = |l: LoanId| {
+            let ln = &self.loans[l as usize];
+            let s = self.site_span(l);
+            ln.param.is_none() && s.lo >= span.lo && s.hi <= span.hi && s.hi > s.lo
+        };
+        let skip = |li: LoanId, lj: LoanId| {
+            let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
+            let (fi, fj) = (fresh(li), fresh(lj));
+            !(a.write || b.write) || (fi && fj) || (fi && a.parents.is_empty()) || (fj && b.parents.is_empty())
+        };
+        for (i, ei) in elems.iter().enumerate() {
+            for ej in &elems[i + 1..] {
+                if !ei.write && !ej.write {
+                    continue;
+                }
+                if st.has_fact(&(ei.var, Vec::new()), &(ej.var, Vec::new())) {
+                    continue;
+                }
+                // (By each element's own loans: a view taken out of a tuple
+                // has its element's, where known, not all the tuple's: the
+                // third verification's MAJOR 1.)
+                let Some((li, lj)) = self.overlapping_sets(self.own(st, ei.var), self.own(st, ej.var), &skip) else { continue };
+                // (A tuple element known element by element: apart if each
+                // of its elements is, by the facts or their own loans.)
+                if self.holders_apart(st, &(ei.var, Vec::new()), &ei.ty, &(ej.var, Vec::new()), &ej.ty, &skip, 8) {
+                    continue;
+                }
+                let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
+                let wide = self.wide(li, lj);
+                // An element copied out of a tuple's element holds all that
+                // tuple's loans: it may view any of them, so no one place is
+                // named, nor where one was taken (the verification's MINOR
+                // 3).
+                let (hi, hj) = (self.inherited(st, ei.var), self.inherited(st, ej.var));
+                let name = if hi || hj { "one place".to_string() } else { self.tuple_place(wide) };
+                let one = |e: &Elem| e.name.as_ref().map_or_else(|| "this element".to_string(), |n| format!("`{n}`"));
+                let mut d = if hi || hj {
+                    Diag::error(span, "this tuple holds two views that may view one place, and one of them is writable")
+                } else {
+                    Diag::error(span, format!("this tuple holds two views of {name}, and one of them is writable"))
+                }
+                .note(Some(ei.span), format!("one is {}", one(ei)))
+                .note(Some(ej.span), format!("and the other is {}", one(ej)));
+                for (e, h) in [(ei, hi), (ej, hj)] {
+                    if h {
+                        d = d.note(Some(e.span), "this is an element of a tuple, so it may view anything that tuple views");
+                    }
+                }
+                // Where a view an element holds was taken (a parameter's own
+                // view needs no note: it is the parameter; nor one taken in
+                // the element itself).
+                if hi || hj {
+                } else if li == lj {
+                    let s = self.site_span(li);
+                    if a.param.is_none() && s.hi > s.lo {
+                        d = d.note(Some(s), format!("both are the view of {} taken here", self.tuple_place(&a.path)));
+                    }
+                } else {
+                    for (e, l, ln) in [(ei, li, a), (ej, lj, b)] {
+                        let s = self.site_span(l);
+                        if ln.param.is_none() && s.hi > s.lo && !(s.lo >= e.span.lo && s.hi <= e.span.hi) {
+                            let who = e.name.as_ref().map_or_else(|| "the element".to_string(), |n| format!("`{n}`"));
+                            d = d.note(Some(s), format!("{who} holds a view of {}, taken here", self.tuple_place(&ln.path)));
+                        }
+                    }
+                }
+                d = d.note(None, "whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other");
+                // The help: an element named as the place's root is the one
+                // to keep; the other's view is taken from it where it is
+                // used.
+                let root = match wide.root {
+                    Root::Local(id) | Root::Param(id) => Some(self.f.locals[id].name.clone()),
+                    _ => None,
+                };
+                let keep = [ei, ej].into_iter().find(|e| e.name.is_some() && e.name == root);
+                let other = [ei, ej].into_iter().find(|e| e.name != root);
+                let help = match (keep, other) {
+                    _ if hi || hj => "give the tuple views of apart places: different elements of one tuple, as it is taken apart (`t.1`, `t.0`), or views made where they are used".to_string(),
+                    (Some(k), Some(o)) => format!(
+                        "keep one view of {name} in the tuple: drop {} and make its view from {} where it is used, or put a copy of the value it reads in its place",
+                        one(o),
+                        one(k)
+                    ),
+                    _ => format!("keep one view of {name} in the tuple: make the other where it is used, from the one kept, or put a copy of the value it reads in its place"),
+                };
+                errs.push((d.help(help), li, 4));
+                return;
+            }
+        }
+    }
+
+    /// A view given to an element of a tuple holding views (milestone TH):
+    /// it must be apart from the tuple's other elements (`others`), as a
+    /// tuple literal's are: by the must-apart relation, or by the loans,
+    /// each other element's own where known (`elem_pair_conflict`). If not,
+    /// the error is kept, to be reported where the tuple is used while it
+    /// may hold both (§31.2).
+    #[allow(clippy::too_many_arguments)]
+    fn apart_elem_assign(&self, st: &State, b: usize, i: usize, new: Option<Var>, old: Var, ty: &Type, at: &[u32], others: &[Vec<u32>], leaves: &[Vec<u32>], span: Span, tuple: &str) {
+        let Some((ln, lo)) = self.elem_conflict(st, new, old, ty, at, others, leaves, span) else { return };
+        let new = new.expect("a conflict has a view");
+        let (a, bl) = (&self.loans[ln as usize], &self.loans[lo as usize]);
+        // A view copied out of a tuple's element holds all that tuple's
+        // loans (the tuple is one view, §9): it may view any of them, so
+        // no one of them is named (the verification's MINOR 3).
+        let inherited = self.inherited(st, new);
+        let mut d = if inherited {
+            Diag::error(span, format!("this gives the tuple `{tuple}` two views that may view one place, and one of them is writable"))
+                .note(None, "the view given is an element of a tuple, so it may view anything that tuple views")
+        } else {
+            let name = self.tuple_place(self.wide(ln, lo));
+            let mut d = Diag::error(span, format!("this gives the tuple `{tuple}` two views of {name}, and one of them is writable"));
+            let s = self.site_span(ln);
+            if a.param.is_none() && s.hi > s.lo && !(s.lo >= span.lo && s.hi <= span.hi) {
+                d = d.note(Some(s), format!("the view given is taken here, of {}", self.tuple_place(&a.path)));
+            }
+            let s = self.site_span(lo);
+            if bl.param.is_none() && s.hi > s.lo {
+                d = d.note(Some(s), format!("`{tuple}` holds a view of {}, taken here", self.tuple_place(&bl.path)));
+            } else {
+                d = d.note(None, format!("`{tuple}` holds a view of {}", self.tuple_place(&bl.path)));
+            }
+            d
+        };
+        d = d.note(None, "whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other");
+        let help = format!("give the element a view apart from what `{tuple}` holds, or make the view where it is used; to swap two elements, assign both before `{tuple}` is used (`let x = {tuple}.0; {tuple}.0 = {tuple}.1; {tuple}.1 = x;`) or the whole tuple (`{tuple} = ({tuple}.1, {tuple}.0);`)");
+        let found = (d.help(help), ln, 4);
+        // Where the tuple is used while it may hold both (§31.2).
+        self.elem_diags.borrow_mut().insert((b as u32, i as u32), found);
+    }
+
+    /// Is `v` a view copied out of a tuple's element (milestone TH): an
+    /// exact part below a value, holding that value's loans?
+    fn inherited(&self, st: &State, v: Var) -> bool {
+        st.inh.contains(&v)
+    }
+
+    /// The element assignments a use of a tuple that may hold two views of
+    /// one place reports (milestone TH, §31.2): any event reading a
+    /// variable with a taint but a copy of it (its taint goes with it), an
+    /// element assignment's copy of the tuple before, the tuple's own new
+    /// value, and the element (or a part of it) the assignment gave the view
+    /// to (`let x = t.0; t.0 = t.1; *t.0 += 1; t.1 = x;`: as Rust, which
+    /// takes `t.1` for moved there, `t.0` for usable). The other elements
+    /// may be what that view views: using one is the error.
+    fn fire(&self, st: &State, b: usize, i: usize) {
+        if st.taint.is_empty() {
+            return;
+        }
+        let ev = &self.cfg.blocks[b].evs[i];
+        let view = |p: &Place| match p {
+            Place::View(v, _) => Some(*v),
+            _ => None,
+        };
+        let reads: Vec<(Var, Option<Span>)> = match ev {
+            Ev::Copy { srcs, .. } if srcs.len() == 1 => Vec::new(),
+            Ev::Copy { dst, srcs } | Ev::Made { dst, srcs, .. } => srcs.iter().filter(|s| *s != dst).map(|s| (*s, None)).collect(),
+            Ev::Part { src, path, exact, .. } => {
+                let src = self.th_direct.get(&(b, i)).unwrap_or(src);
+                if let Some(t) = st.taint.get(src) {
+                    let mut fired = self.elem_fired.borrow_mut();
+                    for &(b0, i0) in t {
+                        // (Only an element the view given may conflict with,
+                        // or what holds one: q04's `t.2` mid-swap is not.)
+                        let unproven = self.unproven(st, *src, b0, i0);
+                        if !*exact || unproven.iter().any(|q| related(path, q)) {
+                            fired.entry((b0, i0)).or_insert(None);
+                        }
+                    }
+                }
+                Vec::new()
+            }
+            Ev::Borrow { place, span, .. } | Ev::Read { place, span, .. } | Ev::Write { place, span, .. } | Ev::Move { place, span, .. } => view(place).map(|v| (v, Some(*span))).into_iter().collect(),
+            Ev::Use(v, span) | Ev::Ret(v, span) | Ev::Activate(v, span, _) => vec![(*v, Some(*span))],
+            Ev::Args(args, span) => args.iter().map(|(v, _)| (*v, Some(*span))).collect(),
+            Ev::Captures(caps, span) => caps.iter().map(|c| (c.0, Some(*span))).collect(),
+            Ev::Elems(elems, _) => elems.iter().map(|e| (e.var, Some(e.span))).collect(),
+            Ev::Apart(a, c, span) => vec![(*a, Some(*span)), (*c, Some(*span))],
+            Ev::ElemAssign { new: Some(v), span, .. } => vec![(*v, Some(*span))],
+            _ => Vec::new(),
+        };
+        for (v, sp) in reads {
+            if let Some(t) = st.taint.get(&v) {
+                let mut fired = self.elem_fired.borrow_mut();
+                for k in t {
+                    // (Where it is used, by a span when one has one.)
+                    let e = fired.entry(*k).or_insert(sp);
+                    if e.is_none() {
+                        *e = sp;
                     }
                 }
             }
@@ -1110,7 +2097,115 @@ fn liveness(cfg: &Cfg) -> (Vec<Vec<BTreeSet<Var>>>, Vec<BTreeSet<Var>>) {
     (out, live_in)
 }
 
+/// The variables an event reads for milestone TH's facts (`State::apart`,
+/// `eloans`, `taint`, `inh`), and those it names at all.
+fn th_vars(ev: &Ev) -> (Vec<Var>, Vec<Var>) {
+    let view = |p: &Place| match p {
+        Place::View(v, _) => vec![*v],
+        _ => Vec::new(),
+    };
+    let (reads, sets): (Vec<Var>, Vec<Var>) = match ev {
+        Ev::Borrow { dst, place, .. } => (view(place), vec![*dst]),
+        Ev::Copy { dst, srcs } => (srcs.clone(), vec![*dst]),
+        Ev::Clear(v) | Ev::Param(v, _) | Ev::ParamPart(v, _, _) | Ev::Valid { dst: v, .. } => (Vec::new(), vec![*v]),
+        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) => (vec![*v], Vec::new()),
+        Ev::Read { place, .. } | Ev::Write { place, .. } | Ev::Move { place, .. } => (view(place), Vec::new()),
+        Ev::Args(args, _) => (args.iter().map(|a| a.0).collect(), Vec::new()),
+        Ev::Captures(caps, _) => (caps.iter().map(|c| c.0).collect(), Vec::new()),
+        Ev::Elems(elems, _) => (elems.iter().map(|e| e.var).collect(), Vec::new()),
+        Ev::Made { dst, srcs, fields } => (srcs.iter().copied().chain(fields.iter().filter_map(|f| f.1)).collect(), vec![*dst]),
+        Ev::Part { dst, src, .. } => (vec![*src], vec![*dst]),
+        Ev::ElemAssign { new, old, tuple, .. } => ([*old, *tuple].into_iter().chain(*new).collect(), Vec::new()),
+        Ev::Apart(a, b, _) => (vec![*a, *b], Vec::new()),
+        _ => (Vec::new(), Vec::new()),
+    };
+    let all = reads.iter().chain(&sets).copied().collect();
+    (reads, all)
+}
+
+/// The variable whose tuple the `Part` at `evs[k]` may be taken from
+/// directly (`Loans::th_direct`): a copy of it copied again just before.
+fn th_origin(evs: &[Ev], k: usize) -> Option<Var> {
+    if k < 2 {
+        return None;
+    }
+    if let Ev::Copy { dst: v, srcs } = &evs[k - 2]
+        && let [s] = srcs[..]
+        && s != *v
+        && let Ev::Copy { dst: t, srcs: s2 } = &evs[k - 1]
+        && s2[..] == [*v]
+        && t != v
+        && let Ev::Part { dst: pd, src: ps, .. } = &evs[k]
+        && pd == t
+        && ps == v
+    {
+        return Some(s);
+    }
+    None
+}
+
+/// Milestone TH's dead variables after each event (`Loans::th_dead`): by
+/// the liveness of `th_vars`' reads, a superset of `liveness`'s, so the
+/// facts at a block's end are as before.
+fn th_dead(cfg: &Cfg) -> Vec<Vec<Vec<Var>>> {
+    let n = cfg.blocks.len();
+    // (Only a `Copy` setting a variable it doesn't read, or the like,
+    // ends what it held; `Part`, `Made`, `Valid` follow the `Copy` that
+    // set theirs.)
+    let back = |evs: &[Ev], k: usize, live: &mut BTreeSet<Var>| {
+        match &evs[k] {
+            Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) => {
+                live.remove(dst);
+            }
+            _ => {}
+        }
+        live.extend(th_vars(&evs[k]).0);
+        live.extend(th_origin(evs, k));
+    };
+    let mut live_in: Vec<BTreeSet<Var>> = vec![BTreeSet::new(); n];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for b in (0..n).rev() {
+            let mut live: BTreeSet<Var> = BTreeSet::new();
+            for &s in &cfg.blocks[b].succ {
+                live.extend(live_in[s].iter().copied());
+            }
+            let evs = &cfg.blocks[b].evs;
+            for k in (0..evs.len()).rev() {
+                back(evs, k, &mut live);
+            }
+            if live != live_in[b] {
+                live_in[b] = live;
+                changed = true;
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(n);
+    for b in 0..n {
+        let mut live: BTreeSet<Var> = BTreeSet::new();
+        for &s in &cfg.blocks[b].succ {
+            live.extend(live_in[s].iter().copied());
+        }
+        let evs = &cfg.blocks[b].evs;
+        let mut dead = vec![Vec::new(); evs.len()];
+        for k in (0..evs.len()).rev() {
+            let mut d: Vec<Var> = th_vars(&evs[k]).1.into_iter().filter(|v| !live.contains(v)).collect();
+            d.sort_unstable();
+            d.dedup();
+            dead[k] = d;
+            back(evs, k, &mut live);
+        }
+        out.push(dead);
+    }
+    out
+}
+
 /// Liveness backwards across one event.
+/// (Milestone TH's `Part`, `Made`, `Elems` and `ElemAssign` read only
+/// variables that a `Copy` next to them in the same block reads or sets
+/// (`Elems` the literal's, before it; the others their own, after it), so
+/// they add nothing here: `Loans::new` checks the latter in debug builds.)
 fn transfer(ev: &Ev, live: &mut BTreeSet<Var>) {
     match ev {
         Ev::Borrow { dst, place, .. } => {

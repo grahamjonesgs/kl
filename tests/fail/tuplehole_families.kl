@@ -1,0 +1,127 @@
+// An element given a view below an element whose own elements' loans
+// klc doesn't know (a parameter's, a call's result, one given whole, a
+// copy of a parameter): what holds it isn't split by that one element, so
+// the others' loans count (plan §31.5, the fourth verification's
+// BLOCKER 1). Each tuple made here holds two views of one place, one of
+// them writable; rustc refuses each twin (E0499, E0502 for `strs`).
+fn chk(x: ((*i64, *i64), *i64)) { let u = *x.0.0; *x.1 += 100; print(u, " ", *x.0.0, "\n"); }
+fn chk_whole(x: (((*i64, *i64), *i64), *i64)) { let u = *x.0.0.0; *x.1 += 100; print(u, " ", *x.0.0.0, "\n"); }
+fn bad(x: ((str, *String), *String)) { let u = x.0.0; *x.1 = format("replacement text that is long enough to move"); print(u, "\n"); }
+fn id(t: (*i64, *i64)) -> (*i64, *i64) { return t; }
+fn ids(t: (str, *String)) -> (str, *String) { return t; }
+fn sw2(t: (*i64, *i64)) -> (*i64, *i64) { return (t.1, t.0); }
+
+// A parameter's element.
+fn param(a: (*i64, *i64)) {
+    var k2: i64 = 2;
+    var k3: i64 = 3;
+    var t = (a, &k2);
+    t.0.1 = &k3;
+    chk((t.0, a.0));
+}
+
+// The same, the whole tuple beside the view.
+fn param_whole(a: (*i64, *i64)) {
+    var k2: i64 = 2;
+    var k3: i64 = 3;
+    var t = (a, &k2);
+    t.0.1 = &k3;
+    chk_whole((t, a.0));
+}
+
+// A use after free if accepted: `s` views the String `bad` replaces.
+fn strs(a: (*String, *String)) {
+    var k2 = format("two");
+    var k3 = format("three");
+    let s: str = *a.0;
+    var t = (ids((s, a.1)), &k2);
+    t.0.1 = &k3;
+    bad((t.0, a.0));
+}
+
+// The element assignment's own check.
+fn assign(a: (*i64, *i64)) {
+    var k2: i64 = 2;
+    var k3: i64 = 3;
+    var t = (a, &k2);
+    t.0.1 = &k3;
+    t.1 = a.0;
+    chk(t);
+}
+
+// A call's result.
+fn call(p: *i64, q: *i64) {
+    var k2: i64 = 2;
+    var k3: i64 = 3;
+    var t = (id((p, q)), &k2);
+    t.0.1 = &k3;
+    chk((t.0, p));
+}
+
+// An element given a tuple whole.
+fn whole(p: *i64, q: *i64) {
+    var k2: i64 = 2;
+    var k3: i64 = 3;
+    var k4: i64 = 4;
+    var k5: i64 = 5;
+    let u = (p, q);
+    var t = ((&k4, &k5), &k2);
+    t.0 = u;
+    t.0.1 = &k3;
+    chk((t.0, p));
+}
+
+// A copy of a parameter, then put in a literal.
+fn copied(a: (*i64, *i64)) {
+    var k3: i64 = 3;
+    var k5: i64 = 5;
+    var t = a;
+    t.1 = &k3;
+    let m = (t, &k5);
+    chk((m.0, a.0));
+}
+
+// A call's result, then put in a literal.
+fn copied_call(px: *i64, py: *i64) {
+    var k3: i64 = 3;
+    var k5: i64 = 5;
+    var t = id((px, py));
+    t.1 = &k3;
+    let m = (t, &k5);
+    chk((m.0, px));
+}
+
+// The random oracle's (verify4 g412): an element given a call's result.
+fn random(b: ((*i64, *i64), *i64), p: *i64) {
+    var t = b;
+    t.0 = sw2(t.0);
+    t.0.1 = p;
+    chk_whole((t, t.0.0));
+}
+
+fn main() {
+    var x: i64 = 1;
+    var y: i64 = 5;
+    var z: i64 = 7;
+    param((&x, &y));
+    param_whole((&x, &y));
+    var sx = format("original");
+    var sy = format("other");
+    strs((&sx, &sy));
+    assign((&x, &y));
+    call(&x, &y);
+    whole(&x, &y);
+    copied((&x, &y));
+    copied_call(&x, &y);
+    var w: i64 = 9;
+    random(((&x, &y), &z), &w);
+}
+// error: tuplehole_families.kl:20:9: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_families.kl:29:15: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_families.kl:39:9: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_families.kl:48:11: error: this gives the tuple `t` two views that may view one place, and one of them is writable
+// error: tuplehole_families.kl:58:9: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_families.kl:71:9: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_families.kl:81:9: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_families.kl:91:9: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_families.kl:99:15: error: this tuple holds two views that may view one place, and one of them is writable

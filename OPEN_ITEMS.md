@@ -849,6 +849,97 @@ own milestone right after J-b and V's first step; JD44–JD58 accepted for
 now; after J-b and (b), keep going down this list (V, Y, the smaller
 items) by the same route, merging each after the board tests.
 
+- **TH: the tuple-of-views hole** (plan §31, branch `tuplehole`):
+  **built** (TH1 ddc2c47, the rule, the checks and tests; TH2 2a368e0,
+  docs; TH3 ccbb084, the checks' numbers; TH4 9c492b1). A tuple's views are apart: two of one
+  place, one writable, are refused where the tuple is made, or where an
+  element is given one. **The review's fixes** TH-f1–TH-f4 (plan §31.1):
+  the BLOCKER (a use after free through a call's tuple result) and the
+  newly refused programs that don't alias, closed. Against main b03e437,
+  after the fixes: the repository and the guide (1139 programs, 6909
+  builds) 0 newly refused, 0 IR or diagnostics differences; a generated
+  corpus of 980 programs with Rust twins (the review's shapes added): 124
+  newly refused, every one refused by rustc, 0 newly accepted, 0 newly
+  refused that rustc accepts, every accepted one clean under `--checked`
+  with its twin's output; the review's 67 probes: 16 newly refused, each
+  refused by rustc. Decided by Claude, for Graham to review: THD1–THD6
+  (plan §31). **The verification's fixes** TH-f6–TH-f7 (plan §31.2: 0
+  BLOCKER, 2 MAJOR, 2 MINOR, 2 NIT): a join names a value by the values
+  the paths carried, so names given elements stay parts past an `if` or
+  round a loop that reassigns the tuple; an element assignment that may
+  leave the tuple holding two views of one place is an error only where
+  the tuple is used while it does, so element-wise swaps are accepted.
+  After them: the repository and the guide still 0 newly refused, 0 IR or
+  diagnostics differences; a corpus of 1290 programs: 175 newly refused,
+  each refused by rustc, 0 newly refused that rustc accepts; the
+  verification's 98 probes: 23 newly refused, each refused by rustc.
+  Still refused (as rustc refuses them): an element of a call's tuple
+  result beside one of its argument, an element of a tuple's earlier value
+  beside one of its new value, the element not given the view used
+  between a swap's assignments. **The second verification's fixes**
+  TH-f9–TH-f10 (plan §31.3: 1 BLOCKER, 2 MAJOR, 2 MINOR, 1 NIT): TH-f6's
+  names never settled in short loops with a branch, and the budget's
+  fallback refused whole functions; the precision part is now a
+  must-apart relation (pairs of view holders known not to conflict,
+  joined by intersection, monotone: no names, no budget). Swaps of any
+  elements, rotations, nested tuples, names swapped on one path accepted.
+  Against main: the repository and the guide 0 newly refused, 0 IR or
+  diagnostics differences; a corpus of 1356 programs: 171 newly refused,
+  each refused by rustc, 0 newly refused that rustc accepts (of the shapes
+  it generates); 334 random and
+  stress programs: main's verdicts; compile time about 1.5× main on the
+  biggest. One form main and rustc accept stays refused, names picked by
+  two separate `if`s on one condition (`let x = if c { t.1 } else { t.0 };
+  let y = if c { t.0 } else { t.1 };`, jb01): accepting it needs
+  path-sensitive analysis; one `if` picking both is accepted (**accepted
+  by Graham** as a documented exception).
+  **The third verification's fixes** TH-f12–TH-f13 (plan §31.4: 1
+  BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT): a tuple deeper than 8 or wider than
+  64 views was checked by the views listed above its cut only, a use after
+  free; the cut path now covers all below it. An element of a tuple built
+  from another view beside an element of the tuple it took from is now
+  accepted (each element's own loans). Rerun: the repository and the
+  guide 0 newly refused, 0 differences; the corpus as before; 5504 random
+  programs with a run-time alias oracle (that generator's shapes): none TH
+  accepts aliases. One random program main and rustc accept stays
+  refused, two names given views in a loop that alias for a moment inside
+  it, then put in a tuple after it (main refuses the same pair given to a
+  call; g2262, plan §31.4): **accepted by Graham** (2026-12-02) as a
+  documented exception beside jb01. TH's compile time on huge generated
+  functions (about 2.3× main's on big203) **accepted by Graham** too, to
+  be optimised later (§2, "TH's compile time"). **The fourth
+  verification's fixes** TH-f15–TH-f19 (plan §31.5: 1 BLOCKER, 1 MAJOR, 1
+  MINOR, 1 NIT): an element assignment recorded one element's own loans
+  under a tuple whose others' were never recorded, and the check split
+  the tuple by that one element, a use after free; the elements' loans
+  now come in complete families (an element assignment splits what holds
+  the element, the others taking all their tuple held), checked against
+  the type, asserted in debug builds. A function reading each element of
+  a wide tuple parameter took m·n² facts (64 views 20 s and 3.2 GB): dead
+  temporaries' facts now go after each event and an element taken out is
+  derived from the tuple itself (64 views 0.01 s, 256 views 0.1 s). Found
+  in the rerun: an error of TH's and one of main's at one place hid each
+  other, so a program main refuses was accepted (since TH1); one of such
+  a pair is told now (TH-f16, TH-f18). **The fifth verification**
+  (plan §31.6: 0 BLOCKER, 0 MAJOR, 1 MINOR, 1 NIT) found the families,
+  the pruning and the filter sound; main's own errors could hide each
+  other the same way (§2, fixed in TH-f20); m live copies of a wide tuple
+  still cost about m²·n² (§2, "TH's compile time"). Rerun: the repository and the guide 0
+  newly refused, 0 differences; the corpus as before; the third
+  verification's 5504 random programs and the fourth's 3001 with their
+  run-time alias oracles (their generators' shapes): none TH accepts
+  aliases. **Merged 2026-12-03** (after CC, OP and J-b). Board (kits from
+  c1f3bd8; 1fa5233 differs in the error filter only, 0 IR differences):
+  Linux 858/858 normal and checked, native 97/97, bare metal 11/12 x2
+  (reaction, interactive), board-check --boot 19 PASS. Graham accepted
+  jb01 and g2262 as documented exceptions, and TH's compile time
+  (optimise later, §2). **For Graham (decided by the supervisor while he
+  was away):** TH-f20's fix of main's mutually hidden errors also refuses
+  mc1 (~/.cache/kl-th-review/verify5/x/), which main accepted only
+  through that bug; main's own rule for a view of a top-level owner
+  across a call refuses its sibling forms (mc0, mc2, mc3, mc6), though
+  rustc would accept a twin with a local `Vec`.
+
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
 trait call is refused exactly where its explicit form is; the sound forms
@@ -930,7 +1021,17 @@ the build, core and tools reviews with verification, the board, the merge
   tuple holding views is one view to the borrow checker (plan §9). Not a
   memory error today (no `noalias`). To close before klc emits `noalias`,
   with views in structs (milestone V), where a tuple's fields get loans of
-  their own.
+  their own. **The aliasing half closed by TH** (plan §31, THD5): `let t =
+  (get_mut(a, 0), a)` is refused where the tuple is made, so after
+  construction a tuple's elements are apart and the copy out of one and
+  the write through another touch places apart. **What stays is
+  precision, V's** (refused where rustc accepts, no hole): a copy out of
+  one element of a tuple holding views keeps every element's places in
+  use (`t = (&p.x, &q.x); let u = t.0; q.x = 5; print(*u)`), and a call's
+  arguments or a closure's captures taken from one tuple's elements are
+  two views of one place (`two(t.0, t.1)`; TH's "parts" (THD2) could
+  extend to `Ev::Args`/`Ev::Captures`, but that accepts programs main
+  refuses: left for V, with per-field loans).
 - **A tuple of aliasing views is a use after free on main** (a soundness
   hole, found by J-a's second verification, ~/.cache/kl-closures-review/
   built/verify2.md, note; p/a9c.kl). Older than J, and worse than the entry
@@ -952,7 +1053,51 @@ the build, core and tools reviews with verification, the board, the merge
   viewing one place, one writably, refused. It refuses programs main
   accepts (`(p, p)` with `p` writable, `(s, n)` above), so the governing
   rule needs Graham: **for Graham: a small milestone like LH.** Not fixed
-  in J (decided by the coordinator: the governing rule stands).
+  in J (decided by the coordinator: the governing rule stands). **Chosen** by Graham as milestone TH (2026-12-01, night, §1g).
+  **Fixed** in TH (branch `tuplehole`, plan §31): a tuple's views are
+  apart, as a call's view arguments are: two elements of a tuple literal
+  that view one place, one of them writable (by its type), are refused
+  where the tuple is made (`Ev::Elems`), and so is a view given to an
+  element of a tuple that holds a view of the same place (`t.0 = s`,
+  `Ev::ElemAssign`). Elements taken out of one tuple and put together
+  again stay apart (`(t.1, t.0)`, `let (x, y) = t; (y, x)`, `((x, 1),
+  y)`). Every construction that puts several views into one value is
+  listed in plan §31 with its decision (arrays, structs, user enums and
+  type parameters can't hold views; `Some((..))`, nested tuples, returns,
+  function values, closures capturing a tuple and view closures as
+  elements are tuple literals, checked). a9c, a9t and 20 probe forms newly
+  refused, each refused by rustc; decided by Claude, for Graham to review:
+  THD1–THD6. **The review** (~/.cache/kl-th-review/review.md: 1 BLOCKER,
+  3 MAJOR, 3 MINOR, 2 NIT; plan §31.1) found a use after free TH1 still
+  accepted, through a call's tuple result (`bad2((sw(t).0, t.1))`), and
+  programs newly refused that don't alias; **fixed** in TH-f1–TH-f4: the
+  parts are a dataflow in loans.rs (a tuple's value and where each
+  variable's views lie in it), per-loan writability, read-only parts.
+- **TH's compile time** (plan §31.4, §31.5): TH's must-apart facts and
+  elements' loans cost about 2× main's borrow-check time on huge
+  generated functions (big203: 22.7 s → 45.8 s; a 120-operation random
+  function up to 2.8×), and a tuple literal of n views n²/2 facts (512
+  views 0.5 s); the repository's programs compile as on main. **Accepted
+  by Graham** (2026-12-02), to be optimised later: facts stored per value
+  rather than per holder pair, the validity facts implicit (a tuple
+  value's own elements are apart by its type), the fixpoint's states
+  shared between blocks. Also (the fifth verification's MINOR 1, plan
+  §31.6): m copies of one n-view tuple all live at once cost about
+  m²·n²/2 facts, each copy deriving facts with every other copy's
+  holders: 64 views × 16 copies 1.4 s / 120 MB, × 32 6.8 s / 422 MB, × 64
+  35.6 s / 1.64 GB (main 0.01 s / 11 MB); the same copies each dead after
+  its use 0.56 s / 13 MB. Left as is (contrived; Graham accepted TH's
+  compile cost): the fix is to answer facts between copies of one value
+  from the value's own, by its `Vid`, rather than storing them.
+- **Errors that hid each other** (main's, found by milestone TH's fifth
+  verification; plan §31.6): `Loans::run` drops an error that another
+  hides (`same`, `here` by priority, `mutual` by order), and three errors
+  at one call could hide each other in a cycle, so main told none and
+  accepted a use after free (`pick(&LOG[0])` growing `LOG` while a copy
+  of the last time round's view is in use; rustc refuses the twin,
+  E0499). **Fixed in TH** (TH-f20): an error that no told error hides,
+  directly or through others, is told, the most telling first;
+  tests/fail/hide_cycle.kl. Main's other diagnostics unchanged.
 - **A closure called on a copy at a generic instance** (a soundness
   hole on main, found by V-a's design review, ~/.cache/kl-va-review/
   design-review.md, BLOCKER 2): a `move` closure made in a generic body

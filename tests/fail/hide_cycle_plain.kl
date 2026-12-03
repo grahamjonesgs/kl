@@ -1,0 +1,18 @@
+// hide_cycle.kl without the copy `w2`: one error, which main always told.
+var LOG: [dyn]i64 = [];
+fn pick(x: *i64) -> *i64 {
+    var k: i64 = 0;
+    while k < 1000 { append(&LOG, k); k += 1; }
+    return x;
+}
+fn main() {
+    append(&LOG, 1, 2, 3);
+    var i: i64 = 0;
+    var w: Option<*i64> = None;
+    while i < 2 {
+        w = Some(pick(&LOG[0]));
+        match w { Some(p) => { print(*p, "\n"); } None => {} }
+        i += 1;
+    }
+}
+// error: hide_cycle_plain.kl:13:18: error: a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`

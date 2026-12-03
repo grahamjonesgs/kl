@@ -21323,6 +21323,960 @@ output differences, diagnostics different for the same 4 of main's
 tests/fail programs (failcmp: 364 programs, those 4), in invariant 1's
 kinds. The corpus: as before (1162 programs; 712, 240, 205, 5; no output
 difference).
+## 31. The tuple-of-views hole (TH)
+
+**What.** Found by J-a's second verification (OPEN_ITEMS §2, "A tuple of
+aliasing views is a use after free on main"; chosen as a small milestone
+like LH by Graham on 2026-12-01, night, §1g, knowing it refuses programs
+main accepts): a tuple literal's view elements were never checked against
+each other, and a tuple holding views is one view to the borrow checker
+(§9: one variable, the union of its elements' loans), so a copy taken out
+of one element didn't conflict with a write through another:
+
+```kl
+fn bad(t: (str, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); print(u, "\n"); }
+fn go(n: *String) { let s: str = *n; bad((s, n)); }
+fn main() { var name = format("original text, heap allocated, long"); go(&name); free(name); }
+```
+
+compiled; `--checked` panicked "use after free", the plain build printed
+freed bytes; rustc refuses the twin (E0502). Inside `bad`, `t.0` and `t.1`
+come from one parameter, so they are one view and may alias; at the call,
+`(s, n)` is one argument, so `Ev::Args` (a call's view arguments apart)
+never saw the two. The same through a closure capturing the tuple (J's
+Ja-f13 checks captures apart, but the tuple is one capture), a tuple in
+`Some(..)`, a nested tuple, a tuple a function returns, a function value,
+an element assigned later (`t.0 = s`), a view closure as an element.
+The milder entry ("A tuple of views counts as one view": `let t =
+(get_mut(a, 0), a); add_to(&*t.0, peek(t.1));`, no memory error) is the
+same construction.
+
+**The rule.** A tuple holding views takes its views to be apart, as a
+function takes its view parameters (§9.4) and a view closure its captures
+(JD57). So where a tuple literal is made, two of its elements that view
+one place (overlapping loans: one path a prefix of the other), one of
+them writable, are refused. "Writable": one of the two overlapping loans
+is a writable view's (after TH-f1, the review's MAJOR 3; the elements'
+types, a writable view or a tuple, `Option` or view closure holding one,
+are only the first filter, as JD57 decides a capture by its field's type,
+and as Rust's `&mut` in a tuple is exclusive whatever the receiver does
+with it). And where a view is given to an
+element of a tuple local (`t.0 = v`, `t.1.0 = v`) that is used after, the
+new view is refused if it overlaps a view the tuple held before, one of
+them writable. Every tuple value holding views then has its elements
+apart (each is made by a literal, checked; changed only by an element
+assignment, checked; copied, joined, passed, returned, captured and
+matched as a whole), so the rest of §9's model, the tuple as one view,
+stays sound: a copy out of one element and a write through another touch
+places apart.
+
+In borrow.rs: `Ev::Elems` (each view element: its variable, whether its
+type writes, its span and name), emitted where a tuple literal holding
+views is made; `Ev::ElemAssign` (the new view, a copy of the tuple's
+value before, the tuple's variable, the element's path), emitted at an
+element assignment; and the events of the parts below (`Ev::Part`,
+`Ev::Made`). In loans.rs: `apart_elems` and `apart_elem_assign`, beside
+`apart` (`Ev::Args`) and `apart_captures` (`Ev::Captures`), all four
+through `overlapping`.
+
+**Elements made from apart elements stay apart: the parts** (as rebuilt
+by TH-f1, §31.1). `(t.0, t.1)` of a tuple `t`, and `let (x, y) = t; (y,
+x)`, have the same loans in both elements (each a copy out of `t`, which
+is one view), so the plain check would refuse them, though they are apart
+by the rule above. So loans.rs follows two more things through the
+dataflow, per variable: the *value* it holds (`State::tvals`: by the
+event that made it, as LH5's `vids`; a copy of one variable holds the same
+value; a join of different ones is a value of its own; and a value made
+in a block is a new one each time the block runs, `restart`, so one name
+never stands for two values in use at once), and its *parts*
+(`State::parts`): for a value, the path within it of the part the
+variable's views lie in (elements of tuples, variants' values: `Some`'s
+`[V, 0]`), and whether they are that part exactly. An element taken out of
+a value (`t.0`, a pattern's `(x, _)` or `Some((x, _))`, a captured
+tuple's element in a closure's body: `Ev::Part`) is that part of it, and
+lies where the value lies, further down if that was exact; a view made
+through a view (`&*x`, a slice, a call's result: `Ev::Borrow`) lies within
+what that one does, not exactly; a value made of others (a literal,
+`Some(..)`, an element assignment, a join: `Ev::Made`, a copy of several)
+is a new value lying within what all of them lie within (the paths' common
+start). A call's tuple result is a new value lying within *all* of what
+its argument views, so its elements are parts of the result's value only,
+never of the argument's (the review's BLOCKER 1). Two elements whose views
+lie within apart parts (neither path a prefix of the other) of one value
+are apart without looking at loans: each tuple value's elements are apart,
+by the rule. So are a view within a part holding no writable view (by the
+value's type, not what the element is given as: `let r: *const i64 =
+t.1` of a `*i64` element is no read-only part) and any view within the
+same value (TH-f3): a writable view is made only from a writable one, so
+the other's writable views lie within the value's writable elements,
+apart from that part; what they share they can only both read
+(`(sw(t).1, t.1)` with `t.1` a `str`, accepted as main and rustc accept
+it). At a join the fixpoint takes the latest value each path
+carried (not all it has seen: one a path held before the loop around it
+settled is no value of the block), and a variable set on one path only
+holds that path's.
+
+**Views the literal takes itself** (`(&x, &x)`, `(&x.a, x[..])`, an
+implicit borrow `(w, r)` of a `String w`): a loan taken in the literal
+from a place (not through a view) is checked by the loan check where it is
+taken (the other element's loan is live then), as main already did; the
+pair isn't reported twice. A loan taken in the literal through a view
+(`(n[..], n)`, `(&*x, x)`) is checked here: the loan check allows it (an
+access through `n`'s own loan).
+
+**Every construction that puts several views into one value**, decided:
+
+| Construction | Before TH | TH |
+|---|---|---|
+| tuple literal, any depth (`(s, n)`, `((s, 1), n)`), in `let`, an argument, a return, `Some((..))`, `Ok((..))`, `match (..) {..}`, `let (x, y) = (..)` | unchecked: the hole | checked where made (`Ev::Elems`) |
+| an element assigned (`t.0 = s`, `t.0.1 = s`) | unchecked (the loan check refuses a new loan overlapping the old one while `t` is live) | checked against all the tuple held (`Ev::ElemAssign`) |
+| a tuple a function returns (`fn mk(n: *T) -> (str, *T)`), a function value's | the callee's literal | the callee's literal, checked; its elements beside the argument's (`(sw(t).0, t.1)`): refused if their loans overlap, as rustc does (the result lies anywhere in what the argument views) |
+| a closure capturing a tuple (a9t) | one capture | the tuple's literal checked; captures apart by Ja-f13 |
+| a view closure as an element (`(f, n)`, `f` reading `*n`) | unchecked | checked (its captures' loans, writable if it writes) |
+| an `Option` of a view as an element (`(Some(s), n)`) | unchecked | checked |
+| arrays, `[dyn]`, structs, user enums of views; a generic type parameter instantiated with a view (`pair::<str, *String>`, `dup<T: Copy>(x: T) -> (T, T)` with a view) | refused (§9.2; "a type parameter stands for a type that can be stored") | unchanged |
+| a call's arguments (`f(t.0, t.1)`), a closure's captures (`|| { *a += 1; *b += 1; }` of `t`'s elements) | `Ev::Args`, `Ev::Captures` | unchanged (parts not used there: THD2) |
+| a tuple parameter, a copy, a join (`if c { (a, b) } else { (b, a) }`), a pattern binding, an `Option`'s pattern | made of tuples above | unchanged: they hold tuples already apart; elements taken out of them are parts (above) |
+
+The probes (~/.cache/kl-tuplehole-tmp/probes, each with its Rust twin,
+`&mut` for `*`; "acc" accepted, "REF" refused; every program TH accepts
+runs clean under `--checked`):
+
+| Form | main | TH | rustc |
+|---|---|---|---|
+| `bad((s, n))`, `s` a `str` of `*n` (a9c) | acc (use after free) | REF | E0502 |
+| `let t = (s, n);` captured by a closure (a9t) | acc (use after free) | REF | E0505 |
+| `bump2((x, x))`, `x` writable; `let t = (x, x)`; `(&*x, x)` | acc | REF | E0499 |
+| `badn(((s, 1), n))` (nested); `re2(((x, 1), x))` | acc | REF | E0502, E0499 |
+| `bado(Some((s, n)))`; `bado2((Some(s), n))` | acc | REF | E0502 |
+| `bad(mk(n))`, `mk` returning `(s, n)` (refused in `mk`) | acc | REF | E0502 |
+| `let (y, z) = (x, x)` | acc | REF | E0499 |
+| `match (s, n) { (u, w) => .. }` | REF (loan check) | REF | E0505 |
+| `var t = ("static", n); t.0 = s; bad(t)` | acc | REF | E0505 |
+| `let t = (get_mut(a, 0), a); add_to(&*t.0, peek(t.1))`; `let x = peek(t.1); add_to(t.0, x)` (the milder form) | acc | REF | E0505 |
+| `bads((a[..], a))`; `(p, &p.x)` | acc | REF | E0499 |
+| `let f = \|\| print(s, ..); (f, n)` (a view closure element) | acc (use after free) | REF | E0505 |
+| `let f = bad; f((s, n))` | acc | REF | E0502 |
+| `bump2((t.0, t.0))`; `(t, t.0)` | acc | REF | E0499 |
+| `(if c { &p.x } else { &q.x }, &p.x)` | REF (loan check) | REF | E0499 |
+| `(&x, &x)`, `(&pr, ..)` of a local (taken in the literal); `(w, r)`, `r = &w` | REF (loan check) | REF, same message | E0499, E0502 |
+| `var t = (&q.x, &p.x); t.0 = &p.x;`; in a loop; after `if`; after `t = (..)`; `var t = u` then `t.1 = ..` | REF (loan check) | REF | E0499 |
+| `var t = (&p.x, &q.x); t.0 = &p.x` (the element it replaces) | REF (loan check) | REF | E0499 |
+| read-only: `shw((s, s))`, `(s, r)` with `r: *const String`, `(n[..4], n[4..])` | acc | acc | acc |
+| apart: `(&p.x, &p.y)`, `(s_of_m, n)`, `(get_mut(a, 0), &p.x)`, `((&p.x, 1), &p.y)`, `Some((s_of_m, n))`, `(p, 5)` | acc | acc | acc |
+| parts: `(t.0, t.1)`, `let (x, y) = t; (y, x)`, `((x, 1), y)`, `t = (t.1, t.0)` in a loop | acc | acc | acc |
+| element assigned apart: `t.0 = nxt(t.0)`, `t.0 = &p.y`, under `if` | acc | acc | acc |
+| a closure capturing an apart tuple | acc | acc | acc |
+| `two(t.0, t.1)`; a closure capturing `t.0` and `t.1`'s copies | REF (`Ev::Args`, `Ev::Captures`) | REF | acc |
+| `let u = t.0; q.x = 5; print(*u)`, `t = (&p.x, &q.x)` (one view) | REF | REF | acc |
+
+**The message.** "this tuple holds two views of `*n`, and one of them is
+writable", at the literal; notes at both elements ("one is `s`", "and the
+other `n`", or "this element"), where an element's view was taken when it
+isn't the element itself or a parameter ("`s` holds a view of `n[..]`,
+taken here"; "both are the view of `p.x` taken here" for one view twice),
+why ("whatever gets a tuple takes its views to be apart, as a function
+takes its view parameters, so it may write through one of them while it
+reads through the other"), and the help: "keep one view of `*n` in the
+tuple: drop `s` and make its view from `n` where it is used, or put a
+copy of the value it reads in its place" (naming the element that is the
+place's root as the one to keep, when there is one). For an element
+assignment: "this gives the tuple `t` two views of `*n`, and one of them is
+writable", with where the new view and the tuple's were taken, and the
+help "give the element a view apart from what `t` holds, or make the view
+where it is used".
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **THD1. Checked where the tuple is made, by the elements' types.** As a
+  call's view arguments (by the parameters' types) and a view closure's
+  captures (JD57). The alternative, per-element loans that follow the
+  tuple (V's per-field loans), would accept more (a tuple of aliasing
+  views that is only read through one element), but no Rust program: the
+  rustc twin of every program TH newly refuses, of those checked (the
+  corpora and probes, §31.1, §31.2), is refused (a `&mut` in a
+  tuple is exclusive from the tuple's making).
+- **THD2. Parts: views within apart parts of one tuple value are apart**
+  (`(t.0, t.1)`, `let (x, y) = t; (y, x)`, through `Option` patterns,
+  `if`s, blocks, sub-tuples, reassigned names and loops), followed by the
+  dataflow (as rebuilt by TH-f1); otherwise the loans decide. Without it
+  TH would refuse forwarding a tuple's elements in a new tuple, sound
+  programs main accepts and rustc accepts. Not extended to `Ev::Args` and
+  `Ev::Captures` (`two(t.0, t.1)`, refused on main though rustc accepts
+  it): that would accept programs main refuses, outside this milestone;
+  recorded in OPEN_ITEMS §2 for V.
+- **THD3. An element assignment is checked against all the tuple held
+  before**, the replaced element's view included, except a view within the
+  element it replaces (its part, by the dataflow: `t.0 = nxt(t.0)`, `let
+  y = t.0; t.0 = y;`, `t.0 = if c { nxt(t.0) } else { t.0 }`, `t.0 =
+  (t.0.1, t.0.0)`). The tuple keeps
+  the old element's loans (§9, milestone Q), so main's loan check
+  already refuses a new view overlapping the replaced one while `t` is
+  live, as rustc does (E0499: a tuple's type has one region per element,
+  not per value). An error only where the tuple is used while it may hold
+  both (§31.2: an element-wise swap is accepted).
+- **THD4. Views the literal takes from a place are the loan check's**
+  (reported once, at the borrow, as main did); views taken through a view
+  in the literal (`(n[..], n)`) are TH's.
+- **THD5. The milder form is closed by the construction check**; per-field
+  loans aren't needed for soundness. What stays is precision only, V's:
+  a copy out of one element holds all the tuple's loans (`let u = t.0;
+  q.x = 5;` refused while `u` is live, `t = (&p.x, &q.x)`), and a call's
+  arguments and a closure's captures from one tuple's elements are
+  refused as two views of one place (THD2). OPEN_ITEMS §2 records both
+  for V.
+- **THD6. No syntax, no new types, no IR change**: the check emits
+  nothing; tests/ir.sums is unchanged.
+
+**Checks.** The governing rule (relaxed for TH: newly refused only where
+the elements alias, as rustc refuses) against main b03e437's klc
+(~/.cache/kl-tuplehole-tmp/cmp/cmp.py, from J's: each target its `//
+targets:` line names × plain, `-g`, `--checked`; IR byte for byte,
+diagnostics text for text, the x86 programs run with both): the
+repository's 872 programs and the guide's 267 extracted programs (1139
+programs, 6909 builds): 0 newly refused, 0 IR differences, 0 diagnostics
+differences; 635 programs ran with both, the same output (the 8 others are
+the guide's C-interop programs, which don't link without their C files,
+with either klc). tests/ir.sums unchanged.
+
+The probes above (55, each with its Rust twin): 20 newly
+refused, each refused by rustc; 0 newly accepted; the 18 TH accepts run
+clean under `--checked`, printing what their twins print. A generated
+corpus (~/.cache/kl-tuplehole-tmp/corpus: gen.py, verdicts.py; 678
+programs, in `main` and through parameters: two of a `String` view, a
+`str` of it or of another, a field view, a call's view, a `*const`, a
+`[dyn]` view and its slice, in a tuple given to a call, a local, `Some`,
+`let (a, b) = (..)`, a nested tuple, a closure capturing the tuple, a
+tuple taken apart and made again (flat and nested), an element assigned,
+`match`, an `if` join; each with its Rust twin; the receiver writes
+through one element, then reads through the other): 53 newly refused,
+every one refused by rustc (E0499, E0502); 0 newly accepted; the 544 TH
+accepts all run clean under `--checked` and print what their Rust twins
+print; none of this corpus TH accepts that rustc refuses. (The generator
+called 9 of the 53 apart: an element assigned the view it held, or a
+literal of a neutral view equal to the other, `(m, m)`; rustc refuses
+each, E0499.) These numbers are TH1's, for the corpora run: the review
+found a use after free they missed (§31.1, BLOCKER 1), and programs they
+didn't have; §31.1 has the checks after the fixes.
+
+**Tests.** fail/tuplehole_literal.kl (16 refused forms, a9c and a9t
+among them, each with rustc's code), fail/tuplehole_elem_assign.kl (5,
+an element given a view), run/tuplehole_ok.kl (the forms kept: read-only,
+apart, parts, elements given apart views; the same output as the Rust
+twins), the language server's diagnostics (tests/lsp/mod.rs: the message,
+its range, and the related locations of both elements and where `s` was
+taken). The guide's chapter 6 example (a9c's shape) is checked as the
+guide's programs are; main's klc runs it into "use after free" under
+`--checked`.
+
+**Status.** TH1 ddc2c47 (the rule and the checks in borrow.rs and
+loans.rs, this design, tests), TH2 2a368e0 (docs: the guide's chapter 6,
+"Tuples" and "Programs from before the tuple rule", chapter 21's views
+paragraph, error table, "Programs from before" and Known limitations,
+README, OPEN_ITEMS §2), TH3 ccbb084 (the checks' numbers). `cargo test`
+release and debug in full: 167 unit tests and the suite's 7231 passed, 0
+failed, each; editors/vscode-test 79 + 13 + 53. New programs
+(run/tuplehole_ok) not recorded in tests/ir.sums (for the supervisor
+after the merge, as before); no recorded hash changed.
+
+### 31.1 The review's answers (TH-f1 ...)
+
+The independent review of TH1–TH4 (9c492b1; ~/.cache/kl-th-review/
+review.md: 1 BLOCKER, 3 MAJOR, 3 MINOR, 2 NIT; its probes p1–p5 and x/b1
+in ~/.cache/kl-th-review/probes, each with its Rust twin), fixed in TH-f1
+onward following the coordinator's rulings (BLOCKER first; MAJORs 2–4 are
+governing-rule violations: no program main and rustc both accept may be
+newly refused).
+
+**BLOCKER 1** (TH-f1): THD2's syntactic parts gave a call the key of its
+source argument, and a field after it refined the key, so `sw(t).0` (with
+`sw` returning `(t.1, t.0)`) was taken for `t.0`, apart from `t.1`, which
+it is: `bad2((sw(t).0, t.1))` compiled, and `--checked` panicked "use
+after free" (rustc E0499). Also through a `match` on the call, `let x =
+sw(t).0`, an element assigned it (`t.0 = sw(t).0`, the exemption) and a
+nested `swi(t.0).0`. The parts are now a dataflow in loans.rs (§31,
+"the parts"): a call's tuple result is a new value lying within all of
+what its argument views, so its elements are parts of the result only;
+beside an element of the argument they are checked by their loans, which
+overlap. Every route the review lists is refused, each as rustc refuses
+it (fail/tuplehole_review.kl), and the same shape through `if`/`match`
+values, a block and a pattern (a call in one arm, s06) and a name given
+the call's element after a reassignment.
+
+**MAJOR 2** (TH-f1): newly refused programs that don't alias, a tuple's
+elements put together again through forms THD2's syntax missed: an
+`Option`'s pattern (a local's, a parameter's, a call's), `match` on a
+call, a reassigned name (`var x = t.0; x = nxt(x);`), a tuple
+reassigned round a loop (`let (x, y) = t; t = (y, x);`), an `if` or a
+block giving an element, a sub-tuple local (`let u = t.0; (u.1, t.1)`),
+a captured tuple in a closure's body. All accepted now, by the dataflow,
+each as main and rustc accept it (run/tuplehole_parts_ok.kl). Taking the
+value each path last carried at a join, not all the fixpoint has seen,
+is what makes the loop's case: a block after the loop's start saw the
+value from before the loop first and the joined one after.
+
+**MAJOR 3** (TH-f1): writability was per element, so read-only views of
+one place beside an element holding a writable view of another were
+refused (`tw(((&p.x, r), r))`, `r: *const i64`; also `let inner = (&p.x,
+r); tw((inner, r))`, `(Some((&p.x, r)), r)` and the element assignment
+`t.0 = u.0` with `r` in both), with a false message. Now the pair of
+overlapping loans decides: refused only when one of the two is a writable
+view's; the elements' types stay the first filter.
+
+**MAJOR 4** (TH-f1): the element assignment's exemption covered only `t.k
+= f(t.k)` written directly. Now any view within the replaced element's
+part of the tuple's value before is exempt: `t.0 = if c { nxt(t.0) } else
+{ t.0 }`, `let y = t.0; t.0 = y;`, `t.0 = (t.0.1, t.0.0)`.
+
+**The read-only parts** (TH-f3): rerunning the corpus with TH-f1's klc
+found 6 programs newly refused that main and rustc accept: `(sw(t).1,
+t.1)` (an element of a call's result beside the argument's element) with
+`t.1` read-only (a `str`, a `[]const`): the call's element lies anywhere
+in what `t` views, so its loans overlap `t.1`'s. A part holding no
+writable view (by the value's type) is now apart from anything within the
+same value (§31, "the parts"). The first build of it took the element's
+type from the expression, which may be what it is given as (`let r:
+*const i64 = t.1` of a `*i64`), and so accepted `wr((gw(t), r))`, `gw`
+returning `t.1`: caught by a probe of mine before the commit, the type is
+the tuple's now (fail/tuplehole_review.kl's u03, rustc E0502;
+run/tuplehole_parts_ok.kl's u04, u05).
+
+**MINOR 5** (TH-f3, TH-f4): the docs claimed more than the rule gave; chapter 6
+now states exactly which re-made tuples stay apart, and what klc can't
+tell apart (an element of a call's result beside the argument's; an
+element of a tuple's earlier value beside one of its new value); chapter
+21's Known limitations has the call's case; the checks' numbers below are
+for the corpora run, after the fixes.
+
+**MINOR 6** (TH-f2, TH-f3): tests for each route: fail/tuplehole_review.kl (the
+review's s01–s04, s06–s08, s14, s17–s19, s25, s28, s29, g03, and three of
+mine: parts after a reassignment, a tuple assigned inside its own literal,
+`(t.0, { t = u; t.1 })`, and u03 above), run/tuplehole_parts_ok.kl (q01–q10, q12–q24
+but q11, which main refuses too, and q20, kept: main accepts it, rustc
+refuses it only as a move), the element assignment's language-server
+diagnostics. The dead probe r15 (refused at its callee's signature by main
+and TH alike) dropped; r30 is the view-closure element.
+
+**MINOR 7** (TH-f1): a tuple or `Option` parameter's views were named
+`t[..]` or `*o`; the tuple messages now say "what `t` views". (Programs
+main refused at the loan check, r09 and r17, now get the tuple message:
+an earlier error for the same aliasing.)
+
+**NIT 8** (TH-f1): one helper, `overlapping`, finds the overlapping pair
+for `apart`, `apart_captures`, `apart_elems` and `apart_elem_assign`, each
+with its own `skip` (its "fresh" policy and, for the tuple's two, the
+loans' writability), so their differences are visible; the syntactic
+parts' walkers (`assigned_locals`, `assigns_in`, `part_key`) are gone; a
+tuple literal whose type isn't a tuple is an internal error, and
+`writes_besides` asserts its path (debug builds).
+
+**NIT 9**: the `view_tuple` comment is gone with the function.
+
+**Checks after the fixes** (TH-f3's klc against main b03e437's, as
+before). The repository and the guide (1139 programs, 6909 builds): 0
+newly refused, 0 IR differences, 0 diagnostics differences, 635 runs with
+the same output (the guide's 8 C-interop programs don't link without
+their C files, with either). A corpus of 980 programs (gen.py, now also
+with the review's shapes: an `Option` taken apart, a local and a
+parameter; a name reassigned; an element given by an `if` or a block; a
+sub-tuple's element; a call's tuple result's element beside the
+argument's), each with its Rust twin: 124 newly refused, every one
+refused by rustc (E0499, E0502); 0 newly accepted; 0 newly refused that
+rustc accepts (TH-f1's klc refused 6, the read-only parts' case); the 748
+TH accepts all run clean under `--checked`, printing what their twins
+print; none TH accepts that rustc refuses. Of the 124, 32 are an element
+of a call's tuple result beside an element of its argument that don't
+alias (`(sw(t).1, t.1)`, `sw` returning `(t.1, t.0)`): klc can't tell
+which of the argument's views the result's element is, nor can rustc
+(E0499). The review's 67 probes: 16 newly refused, each refused by
+rustc; 0 newly accepted; the 23 TH accepts run clean (q20's twin rustc
+refuses as a move only). My 54 probes: verdicts unchanged from TH1 (r15
+dropped). `cargo test` and the tools: below.
+
+**Status of the fixes.** TH-f1 c8d2d32 (the parts as a dataflow, per-loan
+writability, the shared `overlapping`, the place's name), TH-f2 330baad
+(tests of the review's probes, the element assignment's language-server
+test), TH-f3 a22013c (read-only parts, the element's type by the tuple's;
+the guide's chapters 6 and 21), TH-f4 a195aef (this section, OPEN_ITEMS),
+TH-f5 (this status). `cargo test` release and debug in full: 167 unit
+tests and the suite's 7243 passed, 0 failed, each; editors/vscode-test
+79 + 13 + 53. New programs (run/tuplehole_ok, run/tuplehole_parts_ok) not
+recorded in tests/ir.sums (for the supervisor after the merge); no
+recorded hash changed.
+
+### 31.2 The verification's answers (TH-f6 ...)
+
+The verification of TH-f1–TH-f5 (2d32f40; ~/.cache/kl-th-review/
+verify.md: 0 BLOCKER, 2 MAJOR, 2 MINOR, 2 NIT; probes in
+~/.cache/kl-th-review/verify/) found no hole: every BLOCKER route and 16
+new call routes refused, the read-only parts sound, and the builder's four
+doubts held. Both MAJORs were programs newly refused that main and rustc
+accept and that don't alias; by the coordinator's ruling (Graham's relaxed
+rule allows new refusals only where a program aliases) they are fixed,
+not documented.
+
+**MAJOR 1** (TH-f6): a join named a variable's value per variable
+(`Phi(at, var)`) and kept a part only if every path had it under one
+value, so a name given an element lost it where the tuple's value
+differed: `var x = t.0; if c { t = (t.1, t.0); x = t.0; } bump2((x,
+t.1))`, a name carried round a loop beside a reassigned tuple, two copies
+of one tuple across a join (j01–j05). Now every block's start is joined
+from the latest state of each path into it (`join_tup`, also for a block
+with one path, which replaces `restart`): a variable's value is named by
+the values it held on the paths, `[L1, ..., Lk]`, one name per
+combination (variables holding the same values on every path share it, by
+the least of them: `Phi(at, var)`); the value itself when it was one on
+every path and wasn't made in the block (one made there is an earlier
+run's, never kept as it is). Each variable's parts are carried through:
+for each combination of values its parts are under on the paths, a part
+of the combination's name at the paths' common start. A combination
+naming a value made in the block is left out: what lies in an earlier
+run's value is no matter now, and leaving it out keeps the names from
+following each other round a loop, so they settle (they didn't, in
+short loops with a branch: §31.3 replaces all this; a combination no
+variable holds is named by the least variable with a part under it and
+its count, never by the others' names). On path k a joined name stands
+for the value `Lk`, and a part under it lies, on that path, where it lay
+under `Lk`: sound path by path, as before.
+
+**MAJOR 2** (TH-f6): an element-wise swap (`let x = t.0; t.0 = t.1; t.1 =
+x;`, `let (x, y) = t; t.0 = y; t.1 = x;`, in a loop) was refused at its
+first assignment, where the tuple holds the same view twice for a moment;
+rustc accepts the twin (it moves the views out and back). Now an element
+assignment that may leave the tuple holding two views of one place, one
+writable, is an error only where the tuple is used before another element
+assignment shows them apart. loans.rs follows, per variable, what each
+element of its tuple value holds (`State::elems`: set by a tuple literal,
+`Ev::Made`'s fields, and by an element assignment; carried through joins
+as the parts are) and the element assignments after which it may hold
+two views of one place (`State::taint`, carried by copies). An element
+assignment is apart at once if the new view is within the replaced
+element (THD3), or the elements' parts show it apart from every other
+element holding views (`Ev::ElemAssign`'s `others`, the siblings of its
+path and of the path's prefixes), or the loans do (TH1's check); else it
+taints the tuple. A later element assignment drops a taint once the
+elements' parts show the element given the view apart from the others
+again (the swap's second assignment). A use of a tainted value (given to a
+call or a closure, returned, put in a literal or `Some`, read through a
+view; any element but the one given the view, or a part of it) reports
+the assignment's error, with where the tuple is used. Using the element
+given the view is not one (`let x = t.0; t.0 = t.1; *t.0 += 1; t.1 =
+x;`): Rust takes `t.1` for moved there, `t.0` for usable, and within the
+function `t.0` is no worse than two copies of one view in two names.
+Using the other element is (`*t.1 += 1` there: E0382; `t.0 = s; *t.1 =
+...` with `s` a `str` of `*t.1`: E0506, the first build's a9c inside one
+function). Tests: fail/tuplehole_swap.kl (4), run/tuplehole_parts_ok.kl
+(j01–j05, e01–e04, m08, u06).
+
+**MINOR 3** (TH-f6): a view copied out of a tuple's element holds all the
+tuple's loans, so the messages named one of them, not the place the
+elements share, and their "taken here" notes could be false. Now, when an
+element (or the view given to an element) is such a copy: "this tuple
+holds two views that may view one place, and one of them is writable",
+with "this is an element of a tuple, so it may view anything that tuple
+views" at it, and no loan's place or site.
+
+**MINOR 4** (TH-f7): chapter 6, chapter 21, this section and OPEN_ITEMS
+state what is checked as the corpora and probes run, and name what stays
+refused: an element of a call's tuple result beside an element of its
+argument (rustc refuses it too), an element taken before the tuple got a
+new value beside one of the new value (take it again after; rustc refuses
+the twins we tried, E0505), using the element not given the view between
+a swap's assignments (rustc: E0382). THD1's and THD3's claims are about
+the programs checked, below.
+
+**NIT 1** (TH-f6): `elem_path` fails closed (an internal error at an
+element assignment; a part somewhere in the tuple, not exact, at an
+element's value), and a debug check in `Loans::new` that `Part`, `Made`
+and `ElemAssign` follow their `Copy` (what lets liveness ignore them).
+
+**NIT 2** (TH-f6): `KLC_TH_BUDGET` sets the fixpoint's budget; past it the
+values and parts are given up for the whole function (cleared, the blocks
+run again with loans alone, which settle), and element assignments report
+at once. A suite job (tuplehole: the tuple rule's budget) pins the
+fallback's verdicts with the budget 0: tuples of apart places accepted, a
+re-tupling round a loop and a swap refused, an alias refused. Nothing in
+the repository, the guide or the corpora reaches the budget (the second
+verification's programs did: §31.3 removes it).
+
+**Checks after TH-f6** (its klc against main b03e437's, as before). The
+repository and the guide (1139 programs, 6909 builds): 0 newly refused, 0
+IR differences, 0 diagnostics differences, 635 runs with the same output
+(the guide's 8 C-interop programs don't link without their C files, with
+either). A corpus of 1290 programs (gen.py with the verification's shapes
+added: a name given an element past an `if` and round a loop that give
+the tuple new values, an element-wise swap, a half swap then a use; every
+swap combination of one kind of view), each with its Rust twin: 175 newly
+refused, every one refused by rustc (E0499, E0502, E0505); 0 newly
+accepted; 0 newly refused that rustc accepts; the 955 TH accepts all run
+clean under `--checked` and print what their twins print; none TH accepts
+that rustc refuses. Of the shapes added: of the names past a join, those
+newly refused alias (their two views of one place); of the swaps, the 11
+newly refused swap two aliasing views; of the half swaps, every one main
+accepts is refused, as rustc refuses (E0382 by twin's move; E0499). The
+verification's 98 probes: 23 newly refused, each refused by rustc; 0
+newly refused that rustc accepts (j01–j05, e01–e04, m08 accepted, run
+clean, print rustc's output); the review's 67 and my 54 probes: verdicts
+unchanged. These are the programs checked; THD1's and THD3's claims are
+about them.
+
+**Status of TH-f6.** TH-f6 9b623a5 (values joined by what the paths carried,
+element assignments checked where the tuple is used, the messages, the
+budget knob and its suite job, tests), TH-f7 e675485 (docs), TH-f8 (this
+status). `cargo test` release and debug in full: 167 unit tests and the
+suite's 7253 passed, 0 failed, each; editors/vscode-test 79 + 13 + 53. New
+test programs not recorded in tests/ir.sums (for the supervisor after the
+merge); no recorded hash changed.
+
+### 31.3 The second verification's answers: the must-apart relation (TH-f9 ...)
+
+The narrow verification of TH-f6 (3813852; ~/.cache/kl-th-review/
+verify2.md: 1 BLOCKER, 2 MAJOR, 2 MINOR, 1 NIT; probes in
+~/.cache/kl-th-review/verify2/) found no hole, but **BLOCKER 1**: the
+names `join_tup` gave joined values never settled in short ordinary loops
+with an inner branch (two slice cursors advanced in a loop, w2s; x1t), so
+the budget ran out and the whole function lost its parts: 11 of 12 random
+programs, the big and stress programs, refused (up to 1896 errors), and
+compile time linear in the budget; **MAJOR 1**: element-wise swaps only of
+two elements (not in triples, rotations, nested tuples, nor with another
+element read mid-swap, q01–q05); **MAJOR 2**: names taken from one tuple
+and swapped on one path lost apartness at the join (jb02, jb04, jb05);
+**MINOR 1**: the docs claimed more; **MINOR 2**: a read-only element
+given the view it already holds refused (k01, since TH-f1); **NIT 1**:
+past a join, the messages named one place again. Three rounds of naming
+values hadn't converged; by the coordinator's ruling the precision part
+is redesigned, TH1's construction check and everything sound kept.
+
+**The relation** (TH-f9; replaces §31's values and parts, §31.1's
+dataflow of them and §31.2's names and budget). loans.rs keeps, per
+program point, a set of pairs of *view holders* known not to conflict: a
+holder is a variable's value or an element of it by path (`t`, `t.0`,
+`t.0.1`, a variant's value `[VARIANT | v, k]`); two holders don't
+conflict when neither holds a writable view overlapping a view the other
+holds (two read-only views of one place don't conflict, as the rule has
+it). Facts are made where TH's rule guarantees them:
+- a tuple literal's elements (checked where it is made, `Ev::Elems`), and
+  the literal and each element holding no writable view (by the tuple's
+  type: its writable views are its other elements);
+- a tuple parameter's, a captured tuple's in a closure's body, and a
+  call's tuple result's own facts (`Ev::Valid`: the callee made it), by
+  the type's holders;
+- an element assignment's: the new view and each other element, when the
+  facts or the loans (the element's own where known, `State::eloans`:
+  k01) show them apart.
+
+Facts move with the values: a copy has all its source's (and each fact
+gives every combination of the copy's and the source's holders); an
+element taken out (`Ev::Part`) has those of the element and of what holds
+it (never those of other elements: a call's result's element is an
+element of the result, which lies anywhere in what the argument views,
+so BLOCKER 1 of the first review stays closed); a view made through a
+view has those of all of it; a tuple or variant made of values
+(`Ev::Made`) has theirs at its elements' paths, and with what none of its
+elements conflict. A holder lies within what holds it, so a fact about
+what holds two holders is one about them (`has_fact` looks up the
+prefixes). A redefinition kills a variable's facts; an element assignment
+kills those of its element and of what holds it, then gives the element
+the new view's and recomputes what holds it against its siblings. A join
+keeps the facts on every path, where a variable holding no view on a
+path (a static `None`) can't conflict there. The transfer functions are
+monotone (facts only come from facts and from loans that don't overlap,
+and loans only grow) over the finite pairs of a function's holders, so
+the fixpoint settles with the plain accumulating join: no names, no
+counters, no budget, no fallback (`KLC_TH_BUDGET` and its suite job are
+gone).
+
+The checks use it: a tuple literal's two elements are apart if a fact
+says so, else by the loans as before; an element assignment's new view is
+apart from each other element (or, for an element that is itself a tuple,
+from each of its views, `leaves`) by the facts or the loans; the swap's
+taint (§31.2) is cleared when the facts show the element given the view
+apart from every other element again, and fires at a use of the tuple, or
+of an element the facts don't show apart from the element given the view
+(q04: reading `t.2` mid-swap of `t.0` and `t.1` is no use of the alias).
+
+What the relation doesn't follow (refused, main accepts): names picked by
+two separate `if`s on one condition (jb01, `let x = if c { t.1 } else {
+t.0 }; let y = if c { t.0 } else { t.1 };`): on the path through both
+`then`s they are apart, on the paths `then`/`else` (which can't happen,
+`c` being one value) they aren't, and the analysis doesn't correlate the
+two branches. rustc's twin as written uses one `if`, which klc accepts
+(jb02). Accepting jb01 needs path-sensitive analysis: recorded, for
+Graham (not done: the hard rule asks to report what can't be accepted
+soundly).
+
+**MINOR 1** (TH-f10): chapter 6 and 21, §31.2's claims ("so they settle",
+"nothing reaches the budget", "element-wise swaps are accepted") and
+OPEN_ITEMS restated to what holds after TH-f9; the help's swap advice
+holds for any number of elements now. **MINOR 2** (TH-f9): an element's
+own loans (`State::eloans`: a literal's, an element assignment's) stand
+for it in an element assignment's loan check, so `t.0 = n` with `t.0`
+already `n` (a `*const` element) is checked against the other elements
+only (k01–k04 accepted, as main accepts them; rustc refuses k02–k04's
+twins as moves, E0505, and accepts k01's). **NIT 1** (TH-f9): a variable
+that may hold a view copied out of a tuple's element on any path
+(`State::inh`, joined by union) gets the "may view one place" message.
+
+**Checks after TH-f9** (its klc against main b03e437's). The repository
+and the guide (1139 programs, 6909 builds): 0 newly refused, 0 IR or
+diagnostics differences, 635 runs with the same output. A corpus of 1356
+programs (gen.py; added: names from one tuple swapped on one path,
+`jb_names`), each with its Rust twin: 171 newly refused, every one refused
+by rustc (E0499, E0502, E0505); 0 newly accepted; 0 newly refused that
+rustc accepts, of the shapes this corpus generates (the third verification
+found MAJOR 1's form outside them: §31.4); the 981 TH accepts all run clean
+under `--checked`; the 976
+rustc accepts too print what their twins print; the 5 others give an
+element the view it already holds (`t.0 = q` with `t.0` `q`), which main
+accepts and rustc refuses (E0499: one region per element). The three
+reviews' probes (the review's 67, the first verification's 98, the second
+verification's 111, my 54): 0 accepted that alias; every one TH-f6
+accepted still accepted; 20 more accepted (w2s, x1t, q01–q05, n02, n03,
+n10, jb02, jb04, jb05, j09, k01–k04, r02, g3); refused that main and rustc
+accept: jb01 only (above). Random programs: verify2's generator (80 of
+1.1–17 KB) and the first verification's 174 (big201–203, the stress
+programs n5–n400, s1–s3, the h-series): verdicts identical to main's for
+all 254 + 80.
+
+**Compile time** (`--emit-ll`, against main): the repository's largest
+programs as main; random 1–17 KB functions 1.2–2.5× main (12–520 ms);
+big201 10.3 s → 15.5 s, big202 3.5 s → 5.6 s, big203 21.7 s → 33.3 s
+(about 1.5×; TH-f6 took 39–105 s and refused them); the stress programs
+n100–n400 within 1.2× main (0.04–0.30 s); the 254 programs in all 50.4 s
+→ 82.5 s.
+
+
+**Status of TH-f9.** TH-f9 70df6a3 (the must-apart relation, eloans, the
+budget and its job removed, tests: run/tuplehole_loops_ok.kl (w2s, x1t,
+nested loops re-making a tuple), run/tuplehole_verify2_ok.kl (17 of the
+second verification's forms), fail/tuplehole_swap.kl's loop now also
+reporting the second assignment of a swap round a loop that may still
+alias), TH-f10 b2ade95 (docs), TH-f11 (this status). `cargo test` release
+and debug in full: 167 unit tests and the suite's 7274 passed, 0 failed,
+each; editors/vscode-test 79 + 13 + 53. New test programs not recorded in
+tests/ir.sums (for the supervisor after the merge); no recorded hash
+changed.
+
+### 31.4 The third verification's answers (TH-f12 ...)
+
+The verification of TH-f9 (f841ac3; ~/.cache/kl-th-review/verify3.md: 1
+BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT; probes and repros in
+~/.cache/kl-th-review/verify3/, 4002 random programs with a run-time alias
+oracle) found the relation's rules, `Ev::Valid` and every earlier BLOCKER
+route held, and none of the random programs TH accepted aliased.
+
+**BLOCKER 1** (TH-f12): `leaf_paths` stopped at 8 steps and 64 views and
+dropped what lay below; `proven` showed an element apart from a sibling
+by the leaves listed only, so an element assignment of a view at depth 9
+(or past the 64th view) aliasing a sibling's dropped leaf passed, and the
+`--checked` build panicked "use after free" (deep7, wide; new in TH-f9).
+Now the path cut at a cap is itself a leaf, covering all below it (a fact
+at or above it is needed, as `MAX_PROJ` cuts loan paths). The other caps
+in TH's code, audited: `holders()` (8 steps, 64 holders) only gives fewer
+facts, which refuses more, and an element below its cut takes the facts
+of what holds it, which cover it (commented); `proj_path`, `elem_path` and
+`sibling_paths` have none. Tests: fail/tuplehole_caps.kl (depths 8, 9,
+20 and widths 64, 65, 200, each aliasing, refused), run/tuplehole_caps_ok
+.kl (the same with apart views, accepted as main accepts them).
+
+**MAJOR 1** (TH-f12): an element of a tuple built from an unrelated view,
+beside an element of the tuple it also took from (`let w = (&p.y, t.1);
+bump2((w.0, t.0))`, e02, e07, f03, f04, f06, e06, e08, f10, since TH1): a
+view taken out of a tuple held all the tuple's loans, so `w.0` overlapped
+`t.0`. Now `State::eloans` records each tuple value's own loans and each
+of its elements', all the way down (a literal's from its elements' own, a
+variant's, copies, parts, element assignments, which add the new view's
+to what holds the element), and a view taken out of a tuple has its
+element's (`own`). Two holders are apart (`holders_apart`) by a fact, by
+their own loans, or, for a tuple known element by element, by each
+element in turn. Sound as long as `eloans` over-approximates: it is set
+only where a value's elements are known, from their own loans, unions at
+joins, dropped where a path doesn't know it, and killed with the
+variable; **and** (§31.5, the fourth verification's BLOCKER 1, missed
+here) as long as its entries come in complete families, a tuple split
+into all of its elements' entries or none, which TH-f12's element
+assignments broke. Test: run/tuplehole_verify3_ok.kl (e02, e07, f03,
+f06).
+
+**MINOR 1** (TH-f13): §31.3's and OPEN_ITEMS' "0 newly refused that rustc
+accepts" kept to the corpus it was measured on; the caps in §31.3's
+terms here, chapter 21's Known limitations; chapter 6 lists MAJOR 1's
+form as kept apart. **NIT 1** (TH-f12): `apart_elems`' and
+`apart_elem_assign`'s comments, the latter's unused parameters gone; the
+join's "a variable holding no view" is said as "no loans", with why it
+suffices (a static `str` or `None` can't conflict; a view made from a raw
+pointer in `unsafe` is no more checked than by main's loans).
+
+**Checks after TH-f12** (against main b03e437's klc). The repository and
+the guide (1139 programs, 6909 builds): 0 newly refused, 0 IR or
+diagnostics differences, 635 runs with the same output. The corpus (1356
+programs): as after TH-f9, 171 newly refused, each refused by rustc, 0
+newly refused that rustc accepts (of its shapes), the 981 accepted clean.
+Every probe set (mine, the review's, the three verifications'; 459
+programs): no accepted program aliases (each runs clean; with a twin
+rustc accepts, prints its output), every one TH-f9 accepted still
+accepted, e02–f10 and the verification's other MAJOR 1 forms accepted;
+the one refused that main and rustc accept is jb01 (Graham's). The third
+verification's random generator with its run-time alias oracle, rerun
+(5504 programs, its seeds and arguments and its second generator; Python
+orders a set by hash, so they aren't its exact programs; its 1003 kept
+ones too): TH accepts 871, none printing ALIAS or leaking under
+`--checked` (of that generator's shapes: the fourth verification's, with
+opaque tuples, found one, §31.5); of the 1218 main accepts and TH refuses, 1127 print ALIAS
+in main's build; of the other 91, rustc refuses the twins of 90. The one
+left, g2262 (rustc accepts both twins): two names given views in a loop
+(`while .. { y = &p.c; x = &p.d; }`, then `(x, y)` after it), which
+alias for a moment inside the loop; at the loop's end the loans of both
+include `p.c`, so the tuple is refused. Main refuses the same pair given
+to a call (`f(x, y)`: Ev::Args, "this call gets two views of `p.c`"); the
+loans don't say which views go together on a path. **For Graham**, as
+jb01: accepting it needs relations between the loans' paths (which loan
+each variable holds on which path), beyond TH. Of the kept 1003: 59
+accepted by both, 129 refused by TH and main accepts, every one refused
+by rustc's twins and 120 printing ALIAS.
+
+**Compile time** (`--emit-ll`, against main; the machine otherwise
+loaded): big201 10.2 s → 19.8 s, big202 3.5 s → 6.3 s, big203 21.3 s →
+48.2 s (TH-f9: 31.2 s; the elements' own loans cost there), stress n400
+0.27 s → 0.31 s, the h-series under 0.6 s; the repository's largest
+programs as main. The fixpoint of big203's one function runs about ten
+times per block (3966 blocks); the relation's sets stay small (at most 12
+facts, 7 elements' loans per state).
+
+**Status of TH-f12.** TH-f12 f55e348 (the caps, the elements' own loans,
+`holders_apart`, the comments; tests), TH-f13 (docs, this; `kill_holders`
+removes a variable's elements' loans by range). `cargo test` release and
+debug in full on TH-f12: 167 unit tests and the suite's 7297 passed, 0
+failed, each; editors/vscode-test 79 + 13 + 53. New test programs not
+recorded in tests/ir.sums (for the supervisor after the merge); no
+recorded hash changed.
+
+### 31.5 The fourth verification's answers (TH-f15 ...)
+
+The verification of TH-f12 (06c69e9; ~/.cache/kl-th-review/verify4.md: 1
+BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT; repros in ~/.cache/kl-th-review/verify4/
+x/, random programs with a run-time alias oracle in rg/, random cap shapes
+in c/, compile-time probes in perf/) found the caps fixed (150 random cap
+shapes up to 1210 views and depth 13: every aliasing one refused, every
+apart one accepted and clean) and every other route to the elements' own
+loans sound, but for one.
+
+**BLOCKER 1** (TH-f15): `holders_apart` splits a tuple into the
+`eloans` entries one step below it, which is sound only if they are all
+of its elements, and an element assignment recorded the element's own
+loans under a tuple whose other elements' loans were never recorded (a
+parameter's, a call's result, a sub-tuple given whole by `t.0 = u`, a
+copy of a parameter): `var t = (a, &k2); t.0.1 = &k3;` left `t.0` with
+the one child `t.0.1`, so `(t.0, a.0)` passed, and `Made` and `Part`
+copied the half-recorded family on (i01–i08; i03 a use after free; the
+verification's random generator found g412 unprompted). The invariant is
+now explicit (`State::eloans`'s doc): each entry over-approximates its
+holder's loans, **and** the entries come in complete families, an
+element's entry only with its tuple's and a tuple's elements all or none.
+Each place that makes entries keeps it:
+- a literal (`Made`) records every element, an empty entry for one
+  holding no view, and copies an element's own family only under its own
+  entry;
+- a copy and an exact part copy a variable's entries whole, re-rooted;
+- an element assignment, where the old value's elements there weren't
+  known, splits what holds the element: each other element takes all the
+  loans its tuple held (an over-approximation), the element the new
+  view's own; where they were known, as before;
+- a join keeps the entries both sides have (families of one type, so all
+  or none), the liveness pruning and `kill_holders` drop a variable's
+  entries together.
+And `children` checks a family against the holder's type (`Elem` and
+`ElemAssign` carry it): an incomplete family is taken as not split,
+refusing more. Debug builds assert both (an element's entry without its
+tuple's after every event; an incomplete family in `children`); the
+repository's tests, every probe set and the corpus (2272 programs) in a
+debug build: no assertion fails. Test: fail/tuplehole_families.kl (i01,
+i02, i03 as `strs`, i04–i08, g412). f07 (verify3), refused by a first cut
+that recorded no entries in such a case, is accepted again by the split.
+
+**MAJOR 1** (TH-f15): a function reading each element of an n-view tuple
+parameter cost about m·n² facts and the memory with them (64 views 20 s
+and 3.2 GB, 96 views 53 s and 7.2 GB; main 0.01 s): `valid` gave the
+parameter n²/2 facts (capped at 64 holders), each `*t.i` copied `t` to a
+temporary and that to another, each copy deriving all of `t`'s facts
+before the part replaced them, and the temporaries' facts stayed until
+the block ended. Now:
+- the variables that no later event reads (by TH's reads too, `th_vars`:
+  a part's source, a literal's elements, an element assignment's tuples)
+  lose their facts after each event (`Loans::th_dead`), as they would at
+  the block's end, so the states at block ends are as before;
+- an element taken out of a variable's tuple (`Copy` to a temporary,
+  `Copy` to another, `Part`, the first temporary then dead) takes its
+  facts from the variable itself, and neither copy derives any
+  (`Loans::th_direct`);
+- `derive` goes by the source's holders that have images (two for an
+  element taken out), not by all its facts, and leaves out a dying
+  source's own facts with the new holders.
+The facts at each block's end are unchanged; only dead temporaries' are
+gone sooner. Measured (`--emit-ll`, `/usr/bin/time`, the machine
+otherwise idle; TH-f12 → TH-f16, main): flat32 1.02 s / 223 MB → 0.01 s /
+10 MB (main 0.00 s / 10 MB); flat48 5.74 s / 1064 MB → 0.01 s / 11 MB;
+flat64 (20 s / 3.2 GB in the verification) → 0.01 s / 11 MB; flat96 →
+0.02 s / 13 MB; the balanced tree b5_2 4.57 s / 724 MB → 0.01 s / 11 MB;
+256 views read and built (g256) 0.11 s / 28 MB (main 0.01 s / 14 MB),
+512 views 0.52 s / 82 MB (main 0.05 s / 25 MB): what is left is the
+literal's own n²/2 facts, needed to know its elements apart; the
+verification's random cap shapes (up to 1210 views, depth 13; over 120 s
+and 10 GB before) 0.2 s / 35 MB. Test: the suite's "tuplehole: wide
+tuples of views compile quickly" (128 and 256 views flat, a 4⁴ and a 3⁵
+tree, each element read before and in a loop, and the literal; 10 s
+each, about 0.1 s in a release build).
+
+**Found in the rerun** (TH-f16): rerunning the verification's random
+generator, one program main refuses was accepted (g2587, since TH1):
+an element assignment's error (priority 4) hid main's "cannot lend a
+writable view" error at the same place by priority, and main's hid it in
+turn as two views conflicting with each other (`mutual`), so neither was
+told. Now an error hidden only by errors that aren't told, where one of
+them (or it) is TH's (`Ev::Elems`', an element assignment's), is told,
+the first first (TH-f18; TH-f16's first cut, which told TH's errors apart
+from main's, told two errors at one place where TH's used to hide
+main's). Main's own errors are filtered as on main. rustc refuses the twin
+(E0499). Test:
+fail/tuplehole_hiding.kl. (Main's error is found either way; TH's only
+where TH's facts are iterated to their fixed point, so the program was
+accepted by every TH build since TH1.)
+
+**MINOR 1** (TH-f17): §31.4's soundness argument now names the complete
+families; its and OPEN_ITEMS' random-program claims are kept to their
+generators' shapes; the compile figures above cover MAJOR 1's shape.
+**NIT 1** (TH-f15): `leaf_paths`' comment: past 64 views each later
+element is a leaf covering its subtree; the list isn't capped, only the
+descent.
+
+**Graham's answers** (2026-12-02): g2262 (two names given views in a loop
+that alias for a moment inside it, then put in a tuple after it) is
+accepted as a documented exception beside jb01 (chapter 21's Known
+limitations now lists it); TH's compile time on huge generated functions
+(about 2× main's) is accepted, to be optimised later (OPEN_ITEMS §2,
+"TH's compile time").
+
+**Checks after TH-f16** (against main b03e437's klc).
+- The repository and the guide (1139 programs, 6909 builds): 0 newly
+  refused, 0 IR or diagnostics differences, the 635 runs with the same
+  output (the 8 guide programs for C fail to link with both, as before).
+- The corpus (1356 programs with Rust twins): as before, 171 newly
+  refused, each refused by rustc, 0 newly refused that rustc accepts, 0
+  newly accepted, the 981 accepted clean under `--checked` (976 with the
+  twin's output).
+- Every probe set (mine, the review's, the four verifications', their
+  random and cap programs; 6195 programs) against TH-f12: newly refused
+  only the fourth verification's repros (i01–i08, g412) and four random
+  programs of its generator that TH-f9 refused too (g59-6, g296-6,
+  g499-6, g538-6; TH-f12 accepted them through BLOCKER 1's hole; they
+  don't alias at run time, each beside an element of a call's result
+  taken as viewing all its argument views, as rustc takes it); newly
+  accepted four of its random programs (g18-6, g281-6, g282-6, g767-10),
+  each clean under `--checked`.
+- The fourth verification's random generator with its run-time alias
+  oracle (3001 programs: its seeds 1–1000 at 6 and 10 operations, 2000–
+  3000 at 8): TH accepts 376, none printing ALIAS or leaking or panicking
+  under `--checked`; main accepts 1876, of which TH refuses 1500: 763
+  print ALIAS in main's build, and of the other 737 TH-f9 refuses all and
+  TH-f12 all but 5 (the hole's). Its generator has no Rust twins.
+- The third verification's generator (5504 programs, as in §31.4): TH
+  accepts 872 (g5187 more than TH-f12, clean; rustc refuses its twins),
+  none printing ALIAS; of the 1217 main accepts and TH refuses, 1127 print
+  ALIAS in main's build and rustc refuses the twins of 89 of the other 90;
+  g2262 is the one left (Graham's exception).
+- Compile time and memory (`--emit-ll`, main → TH-f16; TH-f12 in
+  brackets): big201 10.9 s / 230 MB → 18.1 s / 261 MB (21.0 s), big202
+  3.8 s → 6.2 s (6.5 s), big203 22.7 s / 427 MB → 45.8 s / 477 MB (48.5
+  s), stress n400 0.27 s → 0.40 s, the 40-operation h-series under 0.4
+  s, the 120-operation h531–h540 0.9–2.8× main's (h539 4.1 s → 11.4 s,
+  h533 2.8 s → 6.3 s); memory at most 1.3× main's on all of these (80
+  programs).
+
+**Status of TH-f18.** TH-f15 13cf01c (complete families, the type check
+and debug assertions; dead temporaries' facts pruned per event, parts
+from the tuple itself, `derive` by holders; `leaf_paths`' comment;
+tests), TH-f16 04df2c0 and TH-f18 2100b1d (the errors that hid each
+other; test), TH-f17 15e1000 (docs, this), TH-f19 (this status).
+`cargo test` release and debug in full on TH-f18: 167 unit tests and the
+suite's 7300 passed, 0 failed, each; editors/vscode-test 79 + 13 + 53.
+The repository and the guide on TH-f18: as above (0 newly refused, 0 IR
+or diagnostics differences). The random programs, the corpus and the
+timings above were measured on TH-f16; TH-f18 changes only which error is
+told, and every probe program's verdict (6195) is TH-f16's. New test programs (fail/tuplehole_families
+.kl, fail/tuplehole_hiding.kl) are refused, so not in tests/ir.sums; no
+recorded hash changed.
+
+### 31.6 The fifth verification's answers (TH-f20 ...)
+
+The verification of TH-f15–TH-f19 (c1f3bd8; ~/.cache/kl-th-review/
+verify5.md: 0 BLOCKER, 0 MAJOR, 1 MINOR, 1 NIT; repros in verify5/x/, a new
+random generator with a run-time alias oracle in rg/, 1600 programs)
+verified the complete families (code review, i01–i08 and g412, attacks
+through `Option`, joins, `str` of an element), the pruning (block-end
+states as before, every taint `fire` reads kept) and the error filter
+(main's 334 tests/fail programs and every fourth tests/run program with
+main's diagnostics), and found one bug of main's.
+
+**Main's errors hid each other** (TH-f20, the coordinator's ruling: fix
+it here). At one call, main's lend error (priority 2), its
+`across_call` error (6) and the argument's borrow error (2) hid each
+other: `across_call` hides the others by `here` and `same`, and the lend
+error hides `across_call` by `mutual` (each at the other's loan's site).
+None was told, and main accepted mc5, a use after free (`pick(&LOG[0])`
+grows `LOG` while `w2`, last time round's view, is in use; `--checked`
+panics; rustc refuses the twin, E0499). TH-f18 rescued such a cycle only
+where an error of TH's took part. Now an error that no told error hides,
+directly or through others, is told, the most telling first (priority,
+then order): a chain below a told error stays hidden, so every output
+without such a cycle is as before. mc5 tells the `across_call` error,
+the one main tells for the same loop without the copy (mc6); g2587
+(tests/fail/tuplehole_hiding.kl) now tells TH's element assignment error
+rather than main's lend error. Tests: fail/hide_cycle.kl (mc5),
+fail/hide_cycle_plain.kl (mc6). Effect, against TH-f18, over 16910
+programs (every probe set, the five verifications' repros and random
+programs, the corpus): two newly refused, mc5 and mc1 (mc5's `pick`
+without the growing loop: main's rule for a view of a top-level owner
+across a call refuses its straight-line and one-view forms, mc0–mc3, and
+mc6; mc1 was accepted only through the cycle). Main's 364 tests/fail
+programs (failcmp): diagnostics identical to main's. Recorded in
+OPEN_ITEMS §2 ("Errors that hid each other") as a bug of main's fixed by
+TH. (A first cut that rescued every error whose direct hiders were all
+hidden also told the chains below a told error: three of main's
+tests/fail programs, gtraits_swap_index, gtraits_view_of_call and
+gtraits_view_of_call_main, got extra "cannot change `vn`" errors; hence
+"through others".)
+
+**MINOR 1** (recorded, not fixed): m copies of one n-view tuple all live
+at once cost about m²·n²/2 facts, each `let tk = t;` deriving facts
+between its holders and every earlier copy's (through `derive`'s images
+of `t`'s facts with them): 64 views × 16 copies 1.4 s / 120 MB, × 32 6.8
+s / 422 MB, × 64 35.6 s / 1.64 GB (main 0.01 s / 11 MB); the same copies
+each dead after its use 0.56 s / 13 MB. Dropping the facts between copies
+would refuse programs main accepts (`(t1.0, t2.1)` of two copies of a
+parameter needs them); answering them from the value's own facts by its
+`Vid` needs care where a part shares its tuple's `Vid` (an element taken
+out is first a copy of the tuple). Not a redesign for this round (the
+coordinator's ruling): OPEN_ITEMS §2, "TH's compile time", with these
+figures.
+
+**NIT 1** (TH-f20): tests/fail/tuplehole_hiding.kl's header says what
+the filter does now.
+
+**Checks after TH-f20** (against main b03e437's klc).
+- The repository and the guide (1139 programs, 6909 builds): 0 newly
+  refused, 0 IR or diagnostics differences, the 635 runs with the same
+  output (the 8 guide programs for C fail to link with both).
+- Everything else as after TH-f16 (§31.5) but mc1 and mc5 above: the
+  corpus' programs, the random programs and the probes have TH-f18's
+  verdicts (16910 programs compared).
+
+**Status of TH-f22.** TH-f20 e504671 (an error no told error hides is
+told; tests; NIT 1), TH-f21 e140924 (docs, this), TH-f22 2db7c6a
+(tuplehole_hiding.kl's expected line), TH-f23 (this status). `cargo test`
+release and debug in full on TH-f22: 167 unit tests and the suite's 7302
+passed, 0 failed, each; editors/vscode-test 79 + 13 + 53. The new test
+programs are refused, so not in tests/ir.sums; no recorded hash changed.
+
 ## 33. Fix CC: a closure is called in the receiver mode it was made with
 
 **What.** Found by V-a's design review (~/.cache/kl-va-review/
