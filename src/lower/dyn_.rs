@@ -39,7 +39,16 @@ impl Module<'_> {
             words.push(format!("ptr {f}"));
         }
         let tys: Vec<&str> = words.iter().map(|w| w.split(' ').next().unwrap()).collect();
-        let _ = writeln!(self.globals, "@{} = internal constant {{ {} }} {{ {} }}, align 8", vt.sym.0, tys.join(", "), words.join(", "));
+        let dbg = match self.di.as_mut() {
+            Some(di) => {
+                let names: Vec<String> = crate::dynobj::slots(&vt.dt, &d).iter().map(|s| self.prog.traits.defs[s.inst.trait_.0].methods[s.mi].name.clone()).collect();
+                let sym = vt.sym.0.trim_matches('"').to_string();
+                let shown = format!("vtable {} for {}", crate::types::type_name(&Type::Erased(Box::new(vt.dt.clone())), d, crate::types::Form::Shown), crate::types::type_name(s, d, crate::types::Form::Shown));
+                format!(", !dbg !{}", di.vtable_var(self.prog, &sym, &shown, &names, s))
+            }
+            None => String::new(),
+        };
+        let _ = writeln!(self.globals, "@{} = internal constant {{ {} }} {{ {} }}, align 8{dbg}", vt.sym.0, tys.join(", "), words.join(", "));
     }
 
     /// The shim in slot `k` of vtable `vt` (plan §36.6.4), generated: its

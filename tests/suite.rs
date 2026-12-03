@@ -2191,6 +2191,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on closures (tests/debug/closures)".into(), Box::new(move || debug::lldb_closures(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb on trait objects (tests/debug/dyn)".into(), Box::new(move || debug::lldb_dyn(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb on a generic function's closures (tests/debug/closures_generic)".into(), Box::new(move || debug::lldb_closures_generic(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb on closures given to the library (tests/debug/closures_lib)".into(), Box::new(move || debug::lldb_closures_lib(&d2))));
