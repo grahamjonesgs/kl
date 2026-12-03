@@ -27950,3 +27950,81 @@ MAJOR, 3 MINOR, 2 NIT), each answered in E1:
   none) and `regions_change_no_ir` (every tests/run program not naming E:
   the same IR, plain and `-g`, with every region loaded as with the
   scan's choice).
+
+### 35.24 The checks (E5) and the status
+
+**The probes, measured** (§35.11's E column; ~/.cache/kl-e-tmp/probes/
+e-run.sh, results-e.txt, with klc at E1): every row as §35.11 predicts
+(outputs equal to the twins'; refusals with E's messages), but c13,
+accepted and printing `Ok(3)` (ED31). r13's and r12's outputs differ from
+their twins only by what the Kl probe prints more (the range, `peek`).
+
+**The corpus** (§35.12; ~/.cache/kl-e-tmp/corpus: gen.py (seed
+20261203), run.py, results.txt; built with E's frozen klc and rustc
+1.99.1 at `-C panic=abort`, x86): 1089 programs. Shape 1 (chains): 569,
+the 520 generated, the 49 probes and a keeping `from_iter`: 506 accepted
+by both with the same output, 45 refused by both, 15 refused by E alone,
+each one of §35.15's kinds (9 no `ExactSizeIterator`: `rev`, `nth_back`,
+`rfind`, `rfold` after `enumerate`/`zip`/`take`/`skip`/`step_by` over
+`into_iter()`, a box or a `u8` range; `box []T` and `()` targets,
+`rposition`, a temporary receiver, `pop` on `[dyn]str`, a keeping
+`from_iter` given a view instance), 2 accepted by E alone (p2, a
+`partition` without a target type, and c13, ED31; the 25 generated
+`partition`/`unzip` programs without a type are accepted by E and their
+untyped twins refused by rustc), 1 output difference that is the probe
+twin's (r12 prints the range only in Kl). Shape 2 (vector scripts): 300,
+all the same output as the twins, 163 ending in a panic with Rust's
+message and exit 101 (38 with a negative index, Kl's "(is -1)", no
+twin). Shape 3 (names): 220 programs defining E's names for themselves,
+each compiled by main's klc and E's with the same output and
+byte-identical IR. Every accepted program (809) gives the same output
+under `--checked --leak-check`, with no leak. No klc crash. Not exercised
+by the generator: the literal-range target, `_`, inference from a later
+use (the probes and tests/fail/collect_fail have them).
+
+**The governing rule** (J's, TH's and V-a's cmp.py,
+~/.cache/kl-e-tmp/cmp/cmp-e1.out; OLD = main's klc at 3b027e5, NEW = E's;
+main's tree and the guide's 318 extracted programs: 1480 programs, 9897
+builds, each target its `// targets:` names, plain, `-g`, `--checked`):
+0 newly refused; IR differs in exactly the four `Chain` programs and
+chapter 12's example (all three targets, plain, `-g` and `--checked`),
+and with whole functions naming `chain`/`Chain` and the `Chain` types
+left out and location constants named by their contents, nothing else
+differs in any of them (plain, every target; ~/.cache/kl-e-tmp/irq/
+chaindiff.py, the verification's n2'); their outputs are main's, plain,
+`-O2` and `--checked --leak-check`; 824 x86 runs with the same output
+(tests/checked/paths.kl prints a number that differs run to run on main
+too; the guide's C programs and tests/lsp/escape_fixes fail to link
+with both); diagnostics differ in five programs, all of invariant 1's
+kinds: tests/fail/closures_lib (`partition` now there, `rposition`'s
+note, the `Iterator` list), gtraits_iter_fail (`rev()` as a value, a
+`collect` without a target), gtraits_iter_review_tools, quick_errors,
+range_value_errors (`rev()` as a value); their other expectations are
+kept. Besides, tests/fail/viewparams_why_fail is new and shows m1's
+note. tests/ir.sums: the 12 `Chain` lines changed (gtraits_iter
+df19cd36…→2687f4a3…, 9652b8cd…→c0460edf…, 02132c3b…→1f0372fe…;
+gtraits_compose_iter 02128301…→b26b202f…, 3bc66a71…→bc82e1b6…,
+f071e720…→7547ca6d…; viewadapters_library 77fee7d4…→56d3aaad…,
+2dae8b82…→c9ca29d5…, 86f84393…→86fb6977…; viewadapters_nested
+a254b576…→edab94cf…, b18d0464…→8a02c187…, 254dcf5b…→4ae53184…), the
+six lines of tests/run/e_names and e_names_hide added from main's klc;
+no other line changed. The other new test programs aren't recorded (for
+the supervisor after the merge).
+
+**The cost** (`klc build --emit-ll`, release, best of 150, the PC):
+a program naming only J's names 9.8–10.2 ms, the same naming an E name
+too (E's regions loaded) 12.4–12.9 ms: E's regions cost 2.2–3.1 ms of
+front end, on top of J's 4.3–4.9 ms (a program naming neither: 5.4–5.5
+ms; programs naming neither pay nothing, their front end is main's). V-a's
+model run by a `collect` into `Option<Bag>` (a program's collection):
+14.0–14.2 ms against 13.2–13.7 for `Option<[dyn]i64>` of a view instance
+(no model): 0.3–1.0 ms. The board's figure: board-native's kit, for the
+supervisor. No run-time cost beyond the code a program calls.
+
+**Status.** E1–E3 01d6dde and 5126ba2 (wip commits: the build, tests),
+E4 e946bdd and c1f758f (the docs, the plan, OPEN_ITEMS), E5 (this). `cargo
+test` debug and release: 182 unit tests and the suite's 9254, 0 failed;
+editors/vscode-test 79 + 13 + 53. The board kits (tests/board.sh and
+`KL_CHECKED=1`, tests/board-baremetal.sh and `KL_CHECKED=1`,
+tests/board-native.sh) built from the clean committed tree at E5, not
+run.
