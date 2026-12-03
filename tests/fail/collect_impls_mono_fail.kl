@@ -1,0 +1,29 @@
+// Milestone E (the E verification's MAJOR 1): the supertrait route (o13)
+// at a type with two `impl FromIterator`s, the keeping one second:
+// monomorphization judges the instance by the `impl` of its items' type,
+// reported at the program's call.
+
+struct Keep<I> { it: I, live: bool }
+impl<I> Drop for Keep<I> { fn drop(var self) {} }
+struct Bag { n: i64 }
+impl FromIterator<i32> for Bag {
+    fn from_iter<I: Iterator<Item = i32>>(it: I) -> Bag { Bag { n: 0 } }
+}
+impl FromIterator<i64> for Bag {
+    fn from_iter<I: Iterator<Item = i64>>(it: I) -> Bag {
+        let k = Keep { it: it, live: true };
+        Bag { n: 1 }
+    }
+}
+trait Coll: FromIterator<Option<i64>> {}
+impl<C: FromIterator<i64>> Coll for Option<C> {}
+fn k<T: Coll>() -> T { (0..3).map(|x| Some(x)).collect() }
+fn main() {
+    let o: Option<Bag> = k();
+    print(o.unwrap().n, "\n");
+}
+
+// error: collect_impls_mono_fail.kl:20:24: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
+// error: = note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_impls_mono_fail.kl:20:24: note: `iter.Map<Range<i64>, {closure@collect_impls_mono_fail.kl:20:35}, Option<i64>>.collect<Option<Bag>>` is made here, in `k<Option<Bag>>`
+// error: collect_impls_mono_fail.kl:22:26: note: `k<Option<Bag>>` is made here, in `main`

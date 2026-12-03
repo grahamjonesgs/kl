@@ -1,0 +1,29 @@
+// V-a (the E verification's MAJOR 1; a bug of main's, fixed in milestone
+// E): a program trait with two `impl`s for one type is judged by the one
+// the call reaches, not the first in the source: `Eat<i64>`'s keeping
+// `eat` refuses the view instance though `Eat<i32>`'s is first.
+
+struct Keep<I> { it: I, live: bool }
+impl<I> Drop for Keep<I> { fn drop(var self) {} }
+struct Bag { n: i64 }
+trait Eat<T> { fn eat<I: Iterator<Item = T>>(it: I) -> Self; }
+impl Eat<i32> for Bag {
+    fn eat<I: Iterator<Item = i32>>(it: I) -> Bag { Bag { n: 0 } }
+}
+impl Eat<i64> for Bag {
+    fn eat<I: Iterator<Item = i64>>(it: I) -> Bag {
+        let k = Keep { it: it, live: true };
+        Bag { n: 1 }
+    }
+}
+fn main() {
+    let xs = [1, 2, 3];
+    let e = Bag.eat((0..3).map(|i| xs[i]));
+    print(e.n, "\n");
+}
+
+// error: viewparams_impls_fail.kl:21:13: error: `Eat.eat` keeps its `I`, so the iterator given for it can't hold a view
+// error: = note: the iterator (`iter.Map<Range<i64>, {closure@viewparams_impls_fail.kl:21:32}, i64>`) holds a closure that holds a view
+// error: viewparams_impls_fail.kl:15:13: note: `Eat.eat` keeps it: the `impl` for `Bag` writes it: `k` is a `Keep<I>`, which holds `I` in another type
+// error: viewparams_impls_fail.kl:21:36: note: the closure holds a read-only view of `xs`: it reads `xs`
+// error: = help: write `move` to copy (or move) `xs` into the closure

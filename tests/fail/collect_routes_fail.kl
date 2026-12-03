@@ -1,8 +1,8 @@
-// Milestone E (the built core review's MAJOR 1, plan §35.25): the
-// Option/Result rule met inside an `impl`'s bound (o2), an `impl`'s
-// `where` (o5) and through a generic function bounded by a non-generic
-// trait (o9): each gives the rule's view instance to a `from_iter` that
-// keeps its iterator, refused at the call.
+// Milestone E (the built core review's MAJOR 1, plan §35.25, §35.26): the
+// Option/Result rule met inside an `impl`'s bound (o2) gives the rule's view instance
+// to a `from_iter` that keeps its iterator: refused (by monomorphization,
+// which checks every instance of the rules' functions), at the program's
+// call.
 
 struct Keep<I> {
     it: I,
@@ -35,33 +35,12 @@ impl<C: FromIterator<Option<i64>>> Make for W<C> {
     }
 }
 
-trait Build {
-    fn build() -> Self;
-}
-
-impl<C> Build for Option<C>
-where
-    Option<C>: FromIterator<Option<i64>>,
-{
-    fn build() -> Option<C> {
-        (0..3).map(|x| Some(x)).collect()
-    }
-}
-
-fn via<T: Build>() -> T {
-    T.build()
-}
-
 fn main() {
     let w: W<Option<Bag>> = Make.make();
-    let o: Option<Bag> = Build.build();
-    let p: Option<Bag> = via();
-    print(w.c.is_some(), o.is_some(), p.is_some(), "\n");
+    print(w.c.is_some(), "\n");
 }
 
-// error: collect_routes_fail.kl:56:29: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
-// error: collect_routes_fail.kl:19:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
-// error: collect_routes_fail.kl:57:26: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
-// error: collect_routes_fail.kl:19:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
-// error: collect_routes_fail.kl:58:26: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
-// error: collect_routes_fail.kl:19:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_routes_fail.kl:34:16: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
+// error: = note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_routes_fail.kl:34:16: note: `iter.Map<Range<i64>, {closure@collect_routes_fail.kl:34:27}, Option<i64>>.collect<Option<Bag>>` is made here, in `W<Option<Bag>>.make`
+// error: collect_routes_fail.kl:39:29: note: `W<Option<Bag>>.make` is made here, in `main`

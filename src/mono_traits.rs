@@ -217,12 +217,13 @@ impl Mono {
                         // iterator is refused here, whatever route the
                         // checker took.
                         if prog.traits.lang.from_iterator == Some(t)
-                            && let Some((v, _)) = crate::gtraits::from_iter_rule(&targs[0], targs.get(1), &prog.defs())
-                            && let Some(why) = crate::check::rule_instance_why(prog, &v)
+                            && let Some((v, a)) = crate::gtraits::from_iter_rule(&targs[0], targs.get(1), &prog.defs())
+                            && let Some(why) = crate::check::rule_instance_why(prog, &v, &a)
                         {
                             let shown = crate::types::type_name(&targs[0], prog.defs(), Form::Shown);
                             let how = if shown.starts_with("Option") { "an `Option`" } else { "a `Result`" };
-                            diags.push(self.chain_from(prog, at, Diag::error(e.span, format!("`{shown}` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into {how} gives it an adapter holding a view")).note(None, why)));
+                            let d = self.chain_from(prog, at, Diag::error(e.span, format!("`{shown}` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into {how} gives it an adapter holding a view")).note(None, why));
+                            diags.push(at_program_call(prog, d));
                         }
                         let locals = match at {
                             By::Func(f) => Some(f),
@@ -1069,4 +1070,26 @@ fn text_of(prog: &Program, span: Span) -> Option<String> {
     let (lo, hi) = (span.lo as usize, span.hi as usize);
     let (base, text) = prog.texts.iter().rev().find(|(b, _)| *b <= lo)?;
     text.get(lo - base..hi.checked_sub(*base)?).map(str::to_string)
+}
+
+/// Is `span` in one of klc's library files (by its text)?
+fn in_library(prog: &Program, span: Span) -> bool {
+    let lo = span.lo as usize;
+    let Some((_, text)) = prog.texts.iter().rev().find(|(b, _)| *b <= lo) else { return false };
+    use crate::driver::{CMP_KL, ITER_KL, NUM_KL, OPS_KL, PRELUDE_KL, SLICE_KL};
+    [PRELUDE_KL, ITER_KL, SLICE_KL, CMP_KL, OPS_KL, NUM_KL].contains(&text.as_str()) || crate::driver::LIBRARY_NAMES.iter().any(|n| crate::driver::library(n).is_some_and(|t| t == *text))
+}
+
+/// A monomorphization error whose primary span is in klc's library, put at
+/// the first call of the program's that leads there (the chain's notes),
+/// the library's line kept as a note (the E verification's NIT 1).
+fn at_program_call(prog: &Program, mut d: Diag) -> Diag {
+    if !in_library(prog, d.span) {
+        return d;
+    }
+    let Some(k) = d.notes.iter().position(|(sp, _)| sp.is_some_and(|s| !in_library(prog, s))) else { return d };
+    let lib = d.span;
+    d.span = d.notes[k].0.unwrap();
+    d.notes.insert(0, (Some(lib), "it is here, in klc's library".to_string()));
+    d
 }

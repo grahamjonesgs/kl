@@ -1173,6 +1173,12 @@ the build, core and tools reviews with verification, the board, the merge
   design review, m4; plan §35.17): **fixed** in milestone E's build (the
   scan reads only the program's files, ED29; `use os;`, `use board;`,
   `use text;` programs no longer load J's regions).
+- **V-a judged a type with several `impl`s of a generic trait by the
+  first** (main; found by milestone E's verification, MAJOR 1, c1.kl): a
+  keeping `impl Eat<i64> for Bag` after a harmless `impl Eat<i32> for Bag`
+  was accepted with a view instance. **Fixed** in milestone E's build
+  (Ef-8: `override_params`, every `impl` whose trait arguments fit;
+  tests/fail/viewparams_impls_fail).
 - **Handlers name klc's library for E's methods** (milestone E, ED32): a
   `collect`, `partition`, `unzip` or `extend` in an interrupt or `every`
   handler is refused at the `append` inside lib/prelude.kl, lib/iter.kl or

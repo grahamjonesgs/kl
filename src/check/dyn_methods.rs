@@ -258,13 +258,13 @@ impl FnChecker<'_> {
         let pl = self.declare_hidden("vec$", pt.clone(), false, span);
         let il = self.declare_hidden("index$", I64, false, span);
         let nl = self.declare_hidden("len$", I64, false, span);
-        // The receiver's view first, as Rust's order; but a receiver that is
-        // a plain place (variables, fields, `*` of a view: no index, no
-        // call), whose evaluation runs nothing, is viewed after the
-        // arguments, so they may read it (Rust's two-phase borrow: the
-        // built core review's MINOR 1, `v.insert(v.len, x)`).
-        let plain = plain_place(&recv);
-        let mut stmts = if plain { vec![hir::Stmt::Let(il, i)] } else { vec![hir::Stmt::Let(pl, recv.clone()), hir::Stmt::Let(il, i)] };
+        // The receiver's view first, Rust's order; D takes it as a call's
+        // argument: reserved until the `append` or the library call, so the
+        // arguments may read the place but not write it (Rust's two-phase
+        // borrow: the built core review's MINOR 1, `v.insert(v.len, x)`;
+        // the E verification's MAJOR 2: what the place names is fixed here,
+        // before the arguments). borrow.rs knows `vec$`.
+        let mut stmts = vec![hir::Stmt::Let(pl, recv), hir::Stmt::Let(il, i)];
         let xl = x.map(|x| {
             // (Declared at the value's own span: its messages point there,
             // the review's NIT 2.)
@@ -272,9 +272,7 @@ impl FnChecker<'_> {
             stmts.push(hir::Stmt::Let(id, x));
             id
         });
-        if plain {
-            stmts.push(hir::Stmt::Let(pl, recv));
-        }
+
         let p = || ex(H::Local(pl), pt.clone());
         let at = |id: LocalId| ex(H::Local(id), I64);
         stmts.push(hir::Stmt::Let(nl, ex(H::Len(Box::new(ex(H::Deref(Box::new(p())), dt.clone()))), I64)));
@@ -302,17 +300,4 @@ impl FnChecker<'_> {
         let ty = tail.ty.clone();
         Ok(ex(H::Block(hir::Block { stmts, tail: Some(Box::new(tail)), ty: ty.clone(), end: Default::default(), drops: Vec::new() }), ty))
     }
-}
-
-/// Is `e` (`&place`) a place whose evaluation runs nothing: locals,
-/// globals, fields and `*` of them, no index or call?
-fn plain_place(e: &hir::Expr) -> bool {
-    fn go(e: &hir::Expr) -> bool {
-        match &e.kind {
-            H::Local(_) | H::Global(_) => true,
-            H::Field(x, _) | H::Deref(x) => go(x),
-            _ => false,
-        }
-    }
-    matches!(&e.kind, H::AddrOf(x) if go(x))
 }

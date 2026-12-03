@@ -1,0 +1,28 @@
+// Milestone E (the E verification's MAJOR 2 and MINOR 1): the receiver's
+// view of `insert`, `remove` and `swap_remove` is taken first and
+// reserved until the call, so arguments that write or free the `[dyn]`
+// are refused, as Rust refuses them (E0499) and as `push`'s are.
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.insert(0, { v.clear(); 5 });
+    v.insert(v.len, v.remove(0));
+    let a = v.remove({ v.push(9); 0 });
+    print(v, a, "\n");
+}
+
+// error: dyn_two_phase_fail.kl:11:19: error: cannot lend a writable view of `v` to this call while a view of `v` is in use
+// error: dyn_two_phase_fail.kl:11:5: note: the view is taken here
+// error: dyn_two_phase_fail.kl:11:5: note: and used here, later
+// error: = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+// error: dyn_two_phase_fail.kl:12:21: error: cannot lend a writable view of `v` to this call while a view of `v` is in use
+// error: dyn_two_phase_fail.kl:12:5: note: the view is taken here
+// error: dyn_two_phase_fail.kl:12:5: note: and used here, later
+// error: = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+// error: dyn_two_phase_fail.kl:13:24: error: cannot append to `v` while a view of `v` is in use
+// error: dyn_two_phase_fail.kl:13:13: note: the view is taken here
+// error: dyn_two_phase_fail.kl:13:13: note: and used here, later
+// error: = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out

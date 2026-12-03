@@ -1,0 +1,34 @@
+// Milestone E (the E verification's MAJOR 1, plan §35.26): a type with two
+// `impl FromIterator`s is judged by the one the call reaches (its trait
+// argument), not the first in the source: the keeping `FromIterator<i64>`
+// after a harmless `FromIterator<i32>` is refused, collected into directly,
+// inside an `Option`, and through `Bag.from_iter`.
+
+struct Keep<I> { it: I, live: bool }
+impl<I> Drop for Keep<I> { fn drop(var self) {} }
+struct Bag { n: i64 }
+impl FromIterator<i32> for Bag {
+    fn from_iter<I: Iterator<Item = i32>>(it: I) -> Bag { Bag { n: 0 } }
+}
+impl FromIterator<i64> for Bag {
+    fn from_iter<I: Iterator<Item = i64>>(it: I) -> Bag {
+        let k = Keep { it: it, live: true };
+        Bag { n: 1 }
+    }
+}
+
+fn main() {
+    let xs = [1, 2, 3];
+    let b: Bag = (0..3).map(|i| xs[i]).collect();
+    let e = Bag.from_iter((0..3).map(|i| xs[i]));
+    let d: Option<Bag> = (0..3).map(|x| Some(x)).collect();
+    let s: Bag = (0..3).map(|i| i as i32).collect();
+    print(b.n, e.n, d.is_some(), s.n, "\n");
+}
+
+// error: collect_impls_fail.kl:22:18: error: `Bag` can't be collected here: a `from_iter` it uses keeps its iterator, and this iterator (`iter.Map<Range<i64>, {closure@collect_impls_fail.kl:22:29}, i64>`) holds a closure that holds a view
+// error: collect_impls_fail.kl:15:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_impls_fail.kl:23:13: error: `Bag` can't be collected here: a `from_iter` it uses keeps its iterator, and this iterator (`iter.Map<Range<i64>, {closure@collect_impls_fail.kl:23:38}, i64>`) holds a closure that holds a view
+// error: collect_impls_fail.kl:15:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type
+// error: collect_impls_fail.kl:24:26: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives it an adapter holding a view
+// error: collect_impls_fail.kl:15:13: note: `Bag`'s `from_iter` keeps its iterator: `k` is a `Keep<I>`, which holds `I` in another type

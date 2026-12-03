@@ -1562,7 +1562,15 @@ impl<'a> Builder<'a> {
         match s {
             Stmt::Let(id, x) => {
                 self.raw_of_temp(x);
+                // Milestone E's `insert`/`remove`/`swap_remove` take their
+                // receiver's view first (Rust's order) as a call's argument
+                // takes it: reserved until the `append` or the library call
+                // that uses it, so the arguments may read the place but not
+                // write it (Rust's two-phase borrow; the E verification's
+                // MAJOR 2, check/dyn_methods.rs).
+                self.reserve_next = self.f.locals[*id].name == "vec$" && matches!(x.kind, H::AddrOf(_));
                 let v = self.expr(x, Mode::Value);
+                self.reserve_next = false;
                 self.consume(x);
                 match self.local_var[*id] {
                     Some(lv) => {

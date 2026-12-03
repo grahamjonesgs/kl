@@ -551,7 +551,8 @@ impl FnChecker<'_> {
         self.trait_edges(t, Some(mi), &targs[0], span);
         crate::ide::inst(name.span, &gens, &targs);
         if l.iterator == Some(t) && tm.name == "collect" {
-            self.collect_obligation(&targs[0], &targs[1], span);
+            let item = self.g.traits.lang.iterator.and_then(|it| crate::gtraits::project(&targs[0], &crate::types::TraitInst::bare(it), 0, self.g.defs()));
+            self.collect_obligation(&targs[0], &targs[1], item, span);
             if crate::ide::on() {
                 crate::ide::note(name.span, self.collect_builder(&targs[0], &targs[1]));
             }

@@ -257,10 +257,11 @@ fn has_inst(ty: &Type, inst: &TraitInst, d: &Defs, os: bool) -> Result<(), Why> 
         && satisfies_inst(&v, &TraitInst { trait_: inst.trait_, args: vec![a], bindings: Vec::new() }, d, os).is_ok()
     {
         RULE_HITS.with(|h| {
+            let hit = (ty.clone(), inst.args[0].clone());
             if let Some(h) = h.borrow_mut().as_mut()
-                && !h.contains(ty)
+                && !h.contains(&hit)
             {
-                h.push(ty.clone());
+                h.push(hit);
             }
         });
         return Ok(());
@@ -288,12 +289,13 @@ thread_local! {
     /// The `Option`/`Result` types `satisfies_inst` found `FromIterator` of
     /// by milestone E's rules, while a checker listens (`listen_rules`):
     /// each use of a rule records V-a's obligation (plan §35.3.4, ED25).
-    static RULE_HITS: std::cell::RefCell<Option<Vec<Type>>> = const { std::cell::RefCell::new(None) };
+    static RULE_HITS: std::cell::RefCell<Option<Vec<(Type, Type)>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Run `f`, and the types milestone E's `FromIterator` rules held for
-/// while it ran (outermost first; nested listeners each see their own).
-pub fn listen_rules<R>(f: impl FnOnce() -> R) -> (R, Vec<Type>) {
+/// while it ran, each with the trait's argument (outermost first; nested
+/// listeners each see their own).
+pub fn listen_rules<R>(f: impl FnOnce() -> R) -> (R, Vec<(Type, Type)>) {
     let saved = RULE_HITS.with(|h| h.replace(Some(Vec::new())));
     let r = f();
     let hits = RULE_HITS.with(|h| h.replace(saved)).unwrap_or_default();

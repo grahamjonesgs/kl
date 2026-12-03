@@ -28095,5 +28095,40 @@ tools.md: 0 BLOCKER, 0 MAJOR, 2 MINOR, 5 NIT), each finding and its fix:
 - **Tools n5** (`jlib::dyn_fn`'s comment; go to definition on `unzip`):
   **Ef-5**, to lib/iter.kl's `unzip_of`.
 
-The governing rule and the checks after the fixes: below (Ef-6).
+The governing rule and the checks after the fixes: §35.26.
+
+### 35.26 The verification of the fixes, answered (Ef-8 ...)
+
+The verification of Ef-1–Ef-6 (~/.cache/kl-e-built-review/verify.md: 0
+BLOCKER, 2 MAJOR, 1 MINOR, 2 NIT):
+
+- **MAJOR 1** (a type with two `impl FromIterator<X>`s judged by the
+  first in the source, by Ef-1's mono check and by V-a's `override_param`;
+  a1, a2, b1 accepted; the same in main's V-a for any generic trait,
+  c1.kl): **Ef-8**. Monomorphization picks the `impl` of the instance's
+  items' type (`impl_for_inst` with `A`, through nested rules); V-a's
+  `override_params` takes every `impl` of the head whose trait arguments
+  may be the call's (the obligation's trait arguments: the rules'
+  obligations now record the items' type, `collect`'s its item), all of
+  which must admit. tests/fail/collect_impls_fail, collect_impls_mono_fail,
+  viewparams_impls_fail (main's c1, fixed: OPEN_ITEMS §2).
+- **MAJOR 2** (Ef-2 viewed a plain receiver after the arguments, so an
+  argument reassigning the view moved the insertion, h2) and **MINOR 1**
+  (arguments writing the receiver accepted): **Ef-9**, Ef-2's reordering
+  undone; the receiver's hidden view (`vec$`) is taken first, in Rust's
+  position, and D takes it as a call's argument, reserved until the
+  `append` or the library call (borrow.rs): the arguments may read the
+  `[dyn]` and not write it. h2 prints Rust's `[5, 1, 2] [7, 8, 9]`
+  (tests/run/dyn_two_phase), tp.kl still runs, e3's and e4's lines are
+  refused (tests/fail/dyn_two_phase_fail).
+- **NIT 1** (the mono refusal's primary in lib/prelude.kl): **Ef-8**, put
+  at the first call of the program's in the chain, the library line a
+  note.
+- **NIT 2** (a non-generic bound that never collects refused, g1): **Ef-8**,
+  Ef-1's recording on `arg_bounds`' fast path dropped (monomorphization
+  checks every rule's instance, so ED36's list now only gives earlier,
+  better-placed errors); the impl-bound, impl-`where` and generic-function
+  routes are refused at monomorphization, one per program
+  (tests/fail/collect_routes_fail, collect_routes_where_fail,
+  collect_routes_fn_fail).
 
