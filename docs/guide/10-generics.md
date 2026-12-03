@@ -632,7 +632,9 @@ never a type argument (it has no size), and a `box dyn Shape` isn't a
 `Shape`: a function that takes any shape at run time takes `*const dyn
 Shape`, and is compiled once. A `*dyn` is a plain view, so it is no type
 argument of a parameter the function keeps; a closure that copies it is
-(`(0..3).map(|x| d(x))`). A trait object's arguments are unified as any
+(`(0..3).map(|x| d(x))`). A `*dyn FnMut(..)` or `*const dyn Fn(..)` is
+given for a parameter the function only calls, as a view closure is
+(`run(d)` with `fn run<F: FnMut(i64)>(f: F)`). A trait object's arguments are unified as any
 type's (`fn feed<T>(s: *dyn Sink<T>, x: T)` learns `T` from `s`), but the
 conversion to a trait object never infers a type parameter.
 

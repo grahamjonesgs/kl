@@ -386,8 +386,11 @@ pub fn fn_holds(ty: &Type, k: crate::types::FnKind, args: Option<&Type>, d: &Def
             if dt.inst.args.first() != Some(&a) {
                 return false;
             }
+            // A view of an `FnOnce` trait object can't be called (its
+            // `call_once` would move out of what it views).
             match v {
                 View::Const => have == FnKind::Fn,
+                View::Mut => have >= FnKind::Mut && have >= k,
                 _ => have >= k,
             }
         }

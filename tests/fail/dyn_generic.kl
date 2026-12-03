@@ -1,9 +1,10 @@
 // Trait objects in generic code, refused (milestone Y, plan §36.8.6,
 // §36.4.3, §36.7.4, YD18, YD19, YD47): a `*dyn` is a plain view, no type
-// argument of a parameter that stores (`pick(d, d)`, `(0..3).map(f)`:
-// wrap it in a closure), a `box dyn Tr` isn't `Tr` (Rust's E0277), a
-// template keeping its `F` in a `box dyn` can't be given a view closure
-// (E0373), and the coercion infers no type parameter (v-r11).
+// argument of a parameter that stores (`pick(d, d)`; `(0..3).map(f)`, a
+// `*dyn Fn` kept by a lazy adapter: J's refusal), a `box dyn Tr` isn't
+// `Tr` (Rust's E0277), a template keeping its `F` in a `box dyn` can't
+// be given a view closure (E0373), and the coercion infers no type
+// parameter (v-r11).
 
 trait Shape {
     fn area(self) -> i64;
@@ -55,9 +56,9 @@ fn main() {
     run(&c, 5);
 }
 
-// error: dyn_generic.kl:45:13: error: `*const dyn Shape` is a view, and a type parameter stands for a type that can be stored
-// error: dyn_generic.kl:47:11: error: `box dyn Shape` isn't `Shape`, which `total` needs of `T`
-// error: dyn_generic.kl:49:13: error: `{closure@dyn_generic.kl:49:18}` is `FnMut`, but `wrap` needs `Fn()` of `F`
-// error: dyn_generic.kl:49:13: error: `wrap` keeps its `F`, so the closure given for it can't hold a view
-// error: dyn_generic.kl:52:14: error: `*const dyn Fn(i64) -> i64` is a view, and a type parameter stands for a type that can be stored
-// error: dyn_generic.kl:55:9: error: this closure takes (i16), and `*dyn FnMut(i64)` calls it with (i64)
+// error: dyn_generic.kl:46:13: error: `*const dyn Shape` is a view, and a type parameter stands for a type that can be stored
+// error: dyn_generic.kl:48:11: error: `box dyn Shape` isn't `Shape`, which `total` needs of `T`
+// error: dyn_generic.kl:50:13: error: `{closure@dyn_generic.kl:50:18}` is `FnMut`, but `wrap` needs `Fn()` of `F`
+// error: dyn_generic.kl:50:13: error: `wrap` keeps its `F`, so the closure given for it can't hold a view
+// error: dyn_generic.kl:53:14: error: `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
+// error: dyn_generic.kl:56:9: error: this closure takes (i16), and `*dyn FnMut(i64)` calls it with (i64)

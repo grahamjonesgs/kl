@@ -714,10 +714,12 @@ impl FnChecker<'_> {
 }
 
 /// A view that can be called: a view closure, or a view of a closure or
-/// of a type parameter (`*F`).
+/// of a type parameter (`*F`), or a `*dyn`/`*const dyn` of an `Fn` trait
+/// (milestone Y, YD18; the built review's core MAJOR 3).
 fn callable_view(t: &Type, d: &crate::types::Defs) -> bool {
     match t {
         Type::Ptr(x, View::Mut | View::Const) => crate::types::is_closure(x, d) || matches!(**x, Type::Param(_)),
+        Type::DynPtr(dt, View::Mut | View::Const) => crate::gtraits::dyn_fn_kind(dt, d).is_some(),
         t => crate::types::is_closure(t, d),
     }
 }
