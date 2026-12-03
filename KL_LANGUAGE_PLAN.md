@@ -30784,8 +30784,10 @@ record; Y4 the tools, the docs and the board demo. In order of the design:
   and `reached`, the IR built twice, YD39's and YD47's invariants over the
   dyn tests' types, the symbols); examples/dyn_switches.kl. Every run
   test's output checked against its Rust twin (~/.cache/kl-y-tmp/twins:
-  all but the hardware ones and dyn_shadow, which are Kl's own; dyn_print's
-  Kl-only lines written out in its twin).
+  all but the hardware ones, dyn_every (an `every` handler), dyn_shadow
+  and dyn_shadow_where (Kl's own parsing) and dyn_many/dyn_many_enum (the
+  space measurement), as the built review's tools NIT 4 corrected;
+  dyn_print's Kl-only lines written out in its twin).
 
 ### 36.23 Decisions of the build (decided by Claude, for Graham to review)
 

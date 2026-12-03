@@ -1553,8 +1553,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   `Shape`), no `dyn A + B`, no downcasting, no operators, `[]` or `?`
   through one, no `*raw dyn`, none across C; a callback table of boxes
   can't be shared with an interrupt handler or called through a global
-  across a call; a generic body can't make its own closure (of type `F`) a
-  `*dyn`; a `*dyn` is no type argument of a parameter that stores; the
+  across a call; erasing a generic body's `F` to a `*dyn` keeps `F`, so a
+  closure that views a variable can't be given for it; a `*dyn` is no type
+  argument of a parameter that stores (one the function only calls takes
+  a `*dyn FnMut`/`*const dyn Fn`); the
   conversion infers no type parameter (`run.<i16>(&c, 5)`). **No blanket
   `impl`s** (`impl<T: A> B for T`; `Into` and `TryInto` are klc's rules
   from `From` and `TryFrom`), or `impl`s for one instance (`Stack<i64>`), no
