@@ -107,7 +107,12 @@ fn main() { let v: [dyn]i64 = (0..3).rev().collect(); let b: Bag = (0..2).collec
     }
     assert_eq!(verdict(&p, "$iter.collect_result", "E"), Some(false));
     // The program's keeping `from_iter`'s `I`: it doesn't admit.
-    assert_eq!(verdict(&p, "FromIterator<i64>.from_iter", "I").or_else(|| verdict(&p, "Bag.from_iter", "I")), Some(false), "Bag's from_iter keeps");
+    let v = p.view_verdicts.as_ref().unwrap();
+    // The three `impl`s' `from_iter`: klc's `[dyn]T` and `String` ones
+    // admit, the program's `Bag` one doesn't.
+    let mut impls: Vec<bool> = v.admits.iter().filter(|(q, _)| p.params[**q].name == "I" && matches!(p.params[**q].of, ParamOf::Func(f) if p.funcs[f].name.starts_with("impl#") && p.funcs[f].name.ends_with("::from_iter"))).map(|(_, r)| r.is_none()).collect();
+    impls.sort();
+    assert_eq!(impls, vec![false, true, true], "the `from_iter`s' `I`");
 }
 
 fn library(p: &crate::hir::Program) {

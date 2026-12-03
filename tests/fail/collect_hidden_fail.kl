@@ -21,7 +21,6 @@ fn main() {
     let b = (0..3).collect.<Bag>();
 }
 
-
 // error: collect_hidden_fail.kl:21:13: error: `Bag` isn't `FromIterator<i64>`, so `collect` can't build it from these values
 // error: = note: the iterator gives an `i64`
 // error: = note: `FromIterator` here is the prelude's: a name of this module's own hides it, so it can't be named in this module
