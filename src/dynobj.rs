@@ -162,12 +162,6 @@ pub fn binding(dt: &DynTrait, inst: &TraitInst, a: usize, d: &Defs) -> Option<Ty
     closed(dt, d).into_iter().find(|x| x.same_trait(inst)).and_then(|x| crate::gtraits::binding(&x, a).cloned())
 }
 
-/// Does dyn type `dt` have trait instance `inst` (its trait or a
-/// supertrait at those arguments)?
-pub fn has_inst(dt: &DynTrait, inst: &TraitInst, d: &Defs) -> bool {
-    closed(dt, d).iter().any(|x| x.same_trait(inst))
-}
-
 /// Does dyn type `dt` have trait `t` (at any arguments)?
 pub fn has_trait(dt: &DynTrait, t: TraitId, d: &Defs) -> bool {
     closed(dt, d).iter().any(|x| x.trait_ == t)

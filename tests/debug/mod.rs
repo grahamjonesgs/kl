@@ -1337,28 +1337,27 @@ pub fn lldb_closures_generic(out_dir: &Path) -> Result<(), String> {
 /// trait's object, a `fn` value, a generic adapter chain), `null` for a
 /// null one, found through the vtable's DWARF variable (no name parsed);
 /// a breakpoint in a method reached through a vtable, the caller above.
-pub fn lldb_dyn(out_dir: &Path) -> Result<(), String> {
+/// On the PC and, on the emulator's gdbserver, bare metal (the built
+/// review's tools NIT 6).
+pub fn lldb_dyn(out_dir: &Path, baremetal: bool) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/dyn");
-    let exe = out_dir.join("dyn.lldb-pc");
-    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    let (exe, target) = if baremetal { (out_dir.join("dyn.lldb-emu.elf"), "klausscpu-none") } else { (out_dir.join("dyn.lldb-pc"), "x86_64-linux") };
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", target, "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
         return Err(format!("build failed:\n{}", show(&b.stderr)));
     }
     let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let shapes = std::fs::read_to_string(dir.join("shapes.kl")).unwrap();
-    let script = vec![
-        format!("command script import {}", formatters().display()),
-        format!("target create {}", exe.display()),
+    let mut script = vec![
         format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop") + 1),
         format!("breakpoint set --file shapes.kl --line {}", line_of(&shapes, "in area")),
-        "run".into(),
+        if baremetal { "continue".into() } else { "run".into() },
         "frame variable b v k f n it".into(),
         "continue".into(),
         "bt 3".into(),
         "breakpoint delete 2".into(),
-        "continue".into(),
     ];
-    let expect: Vec<String> = [
+    let mut expect: Vec<String> = [
         "stop reason = breakpoint 1.1",
         "(box dyn shapes.Shape) b = shapes.Sq {",
         "side = 3",
@@ -1374,11 +1373,18 @@ pub fn lldb_dyn(out_dir: &Path) -> Result<(), String> {
         "`shapes.Shape<shapes.Sq>.area(self=",
         "`kl.total(s=shapes.Sq) at main.kl:",
         "`kl.main at main.kl:",
-        "exited with status = 0",
     ]
     .iter()
     .map(|s| s.to_string())
     .collect();
-    let out = lldb(&script, out_dir, "dyn")?;
+    if baremetal {
+        let out = on_emulator(&exe, script, out_dir, "dyn-emu")?;
+        return in_order(&out, &expect);
+    }
+    script.push("continue".into());
+    expect.push("exited with status = 0".into());
+    let mut all = vec![format!("command script import {}", formatters().display()), format!("target create {}", exe.display())];
+    all.extend(script);
+    let out = lldb(&all, out_dir, "dyn")?;
     in_order(&out, &expect)
 }

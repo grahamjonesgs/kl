@@ -256,12 +256,6 @@ impl Type {
         matches!(self, Type::Ptr(_, View::Own) | Type::Slice(_, View::Own) | Type::DynPtr(_, View::Own))
     }
 
-    /// A trait object (milestone Y): `box dyn Tr`, `*dyn Tr` or `*const
-    /// dyn Tr`.
-    pub fn is_dyn_ptr(&self) -> bool {
-        matches!(self, Type::DynPtr(..))
-    }
-
     /// `*raw T` or `[]raw T`.
     pub fn is_raw(&self) -> bool {
         matches!(self, Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw))
