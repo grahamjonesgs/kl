@@ -276,6 +276,8 @@ fn leaves<'e>(e: &'e mut Expr, inner: &mut Vec<LocalId>, d: &Defs, out: &mut Vec
     }
     let n = inner.len();
     match &mut e.kind {
+        // A trait object view of a lend (milestone Y, YD49): through it.
+        H::Unsize(x) if e.ty.is_view() => leaves(x, inner, d, out),
         H::Block(b) => {
             let Block { stmts, tail, .. } = b;
             inner.extend(stmts.iter().filter_map(|s| if let Stmt::Let(id, _) = s { Some(*id) } else { None }));

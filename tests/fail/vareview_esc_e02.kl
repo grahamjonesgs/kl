@@ -5,4 +5,4 @@ fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += 
 var G: i64 = 0;
 fn main() { var k = 1; let m = (0..3).map(|i| i + k); let b = box m; print(total(*b), "\n"); }
 
-// error: vareview_esc_e02.kl:6:63: error: expected an expression, found `box`
+// error: vareview_esc_e02.kl:6:67: error: a `box` keeps this iter.Map<Range<i64>, {closure@vareview_esc_e02.kl:6:43}, i64>, and it holds a closure that views `k`: `move` the closure

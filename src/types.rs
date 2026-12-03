@@ -736,8 +736,37 @@ fn reaches(from: &Type, to: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
     if seen.contains(from) {
         return false;
     }
+    // The type behind a trait object (milestone Y, YD48): reached from a
+    // type that could be behind it.
+    if let Type::Erased(dt) = to {
+        if matches!(from, Type::Param(_) | Type::Erased(_) | Type::DynPtr(..)) {
+            return true;
+        }
+        let t = dt.inst.trait_;
+        let has = if d.traits.defs.get(t.0).is_some_and(|td| td.generic()) || d.traits.lang.is_lang(t) {
+            crate::gtraits::satisfies_inst(from, &TraitInst { bindings: Vec::new(), ..dt.inst.clone() }, d, false).is_ok()
+        } else {
+            crate::check::ops::satisfies(from, t, d, false).is_ok()
+        };
+        if has {
+            return true;
+        }
+    }
     seen.push(from.clone());
     match from {
+        // A `box dyn` reaches through the type behind it; that type
+        // reaches what a parameter bounded by its traits does (YD48).
+        Type::DynPtr(dt, View::Own) => reaches(&Type::Erased(dt.clone()), to, d, seen),
+        Type::Erased(dt) => crate::dynobj::closed(dt, d).iter().any(|i| {
+            let Some(td) = d.traits.defs.get(i.trait_.0) else { return false };
+            td.view_targets.iter().any(|vt| match vt {
+                None => true,
+                Some(x) => {
+                    let x = subst(x, &[(td.self_param, from.clone())], *d);
+                    x.erase_const() == to.erase_const() || reaches(&x, to, d, seen)
+                }
+            })
+        }),
         Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, View::Own) | Type::Slice(e, View::Own) => reaches(e, to, d, seen),
         Type::String => reaches(&Type::Int(IntTy::U8), to, d, seen),
         Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| reaches(f, to, d, seen)),
@@ -2744,6 +2773,13 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
             },
         },
         Type::Enum(id) | Type::Tagged(id) => match d.enums.get(*id) {
+            // An `Option` or `Result` of a trait object (milestone Y): its
+            // trait's name from the table (the stored name was made
+            // without it).
+            Some(e) if !sym && e.generic.as_ref().is_some_and(|(_, a)| a.iter().any(|x| type_name(x, Defs { traits: no_traits(), ..d }, form).contains("dyn ?"))) => {
+                let (b, args) = e.generic.as_ref().unwrap();
+                write_inst(out, b.name(), args, d, form);
+            }
             Some(e) if !sym && e.generic.is_none() && e.inst.is_none() && !e.params.is_empty() => {
                 let ps: Vec<Type> = e.params.iter().map(|&p| Type::Param(p)).collect();
                 write_inst(out, &e.name, &ps, d, form);

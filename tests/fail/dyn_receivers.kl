@@ -1,0 +1,48 @@
+// Receivers through a trait object (milestone Y, plan §36.8.2): `var
+// self` needs a writable trait object (Rust's E0596); `self: Self` needs
+// the `box dyn` itself (Rust's E0161, E0507).
+
+trait Shape {
+    fn area(self) -> i64;
+    fn grow(var self);
+    fn take(self: Self) -> i64;
+}
+
+struct Sq {
+    s: i64,
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s
+    }
+    fn grow(var self) {
+        self.s += 1;
+    }
+    fn take(self: Self) -> i64 {
+        self.s
+    }
+}
+
+fn read_only(c: *const dyn Shape) {
+    c.grow();
+    c.take();
+}
+
+fn view(d: *dyn Shape) -> i64 {
+    d.take()
+}
+
+fn of_view(v: *[dyn]box dyn Shape) -> i64 {
+    v[0].take()
+}
+
+fn main() {
+    let b: box dyn Shape = box Sq { s: 1 };
+    b.grow();
+}
+
+// error: dyn_receivers.kl:28:5: error: `grow` takes `var self`, but `c` is a read-only `*const dyn Shape`
+// error: dyn_receivers.kl:29:5: error: `take` takes the value, and a view can't give it: call it on the `box dyn`
+// error: dyn_receivers.kl:33:5: error: `take` takes the value, and a view can't give it: call it on the `box dyn`
+// error: dyn_receivers.kl:42:5: error: the method `Shape.grow` takes `var self`, a writable view, but what a `let` box holds is read-only

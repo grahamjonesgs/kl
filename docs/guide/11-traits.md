@@ -1125,7 +1125,7 @@ fn main() {
 An open set of callbacks is a struct of function values (chapter 7), with
 the context passed beside it.
 
-```kl fail
+```kl
 trait Shape {
     fn area(self) -> i64;
 }
@@ -1133,9 +1133,6 @@ trait Shape {
 fn show(x: *const dyn Shape) {}
 
 fn main() {}
-```
-```text error
-Kl has no trait objects (`dyn Trait`): a function is compiled per type
 ```
 
 ## Where an `impl` can be, and what a program must still watch

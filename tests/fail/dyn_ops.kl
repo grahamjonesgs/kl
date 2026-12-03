@@ -1,0 +1,39 @@
+// What a trait object can't do (milestone Y, plan §36.7.3, YD16): be
+// freed shallowly (`drop` it), cloned (Rust's E0599), dereferenced or
+// have its fields read (the type behind it isn't known), ordered; no
+// operator dispatches through one (YD22).
+
+trait Shape {
+    fn area(self) -> i64;
+}
+
+struct Sq {
+    s: i64,
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s
+    }
+}
+
+fn main() {
+    let b: box dyn Shape = box Sq { s: 1 };
+    let k = clone(b);
+    let y = *b;
+    let z = b.s;
+    let w = b < b;
+    let v = b + b;
+    free(b);
+    let x = Sq { s: 2 };
+    let d: *const dyn Shape = &x;
+    free(d);
+}
+
+// error: dyn_ops.kl:22:19: error: a `box dyn Shape` can't be cloned: the type behind it isn't known here
+// error: dyn_ops.kl:23:13: error: `*b` of a `box dyn Shape` has no size: call its methods
+// error: dyn_ops.kl:24:15: error: a `box dyn Shape` has no fields: the type behind it isn't known here; call its methods
+// error: dyn_ops.kl:25:13: error: operator `<` can't be applied to box dyn Shape
+// error: dyn_ops.kl:26:13: error: operator `+` can't be applied to box dyn Shape
+// error: dyn_ops.kl:27:10: error: `free` of a `box dyn Shape` could leak what it owns: use `drop(b)`
+// error: dyn_ops.kl:30:10: error: cannot free a `*const dyn Shape`: it is a view of memory that something else owns

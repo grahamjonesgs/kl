@@ -1,0 +1,70 @@
+// The unsizing coercion refused (milestone Y, plan §36.4): a type without
+// the trait (Rust's E0277), a value without `box` (with the fix), no
+// upcasting (YD13), no coercion inside a container, a binding unmet, a
+// read-only view to a `*dyn`, a `*box dyn` for a `*const dyn`.
+
+trait Shape {
+    fn area(self) -> i64;
+}
+
+trait Grow: Shape {
+    fn scale(self) -> i64;
+}
+
+trait Source {
+    type Out;
+    fn get(var self) -> Self.Out;
+}
+
+struct Sq {
+    s: i64,
+}
+
+struct Blob {}
+
+struct Counter {}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s
+    }
+}
+
+impl Grow for Sq {
+    fn scale(self) -> i64 {
+        2
+    }
+}
+
+impl Source for Counter {
+    type Out = u8;
+    fn get(var self) -> u8 {
+        1
+    }
+}
+
+fn area(s: *const dyn Shape) -> i64 {
+    s.area()
+}
+
+fn main() {
+    let a: box dyn Shape = box Blob {};
+    let b: box dyn Shape = Sq { s: 1 };
+    let g: box dyn Grow = box Sq { s: 1 };
+    let u: box dyn Shape = g;
+    let o: Option<box Sq> = Some(box Sq { s: 1 });
+    let p: Option<box dyn Shape> = o;
+    let c: box dyn Source<Out = i64> = box Counter {};
+    let x = Sq { s: 1 };
+    let d: *dyn Shape = &x;
+    let e: box dyn Shape = box Sq { s: 2 };
+    print(area(&e));
+}
+
+// error: dyn_coerce.kl:51:28: error: `Blob` isn't `Shape`, which `box dyn Shape` needs
+// error: dyn_coerce.kl:52:28: error: mismatched types: expected box dyn Shape, found Sq
+// error: dyn_coerce.kl:54:28: error: mismatched types: expected box dyn Shape, found box dyn Grow
+// error: dyn_coerce.kl:56:36: error: mismatched types: expected Option<box dyn Shape>, found Option<box Sq>
+// error: dyn_coerce.kl:57:40: error: a `Counter`'s `Out` is u8, and `box dyn Source<Out = i64>` needs i64
+// error: dyn_coerce.kl:59:25: error: a pointer to a `let` variable is read-only, but `d` is a writable pointer: expected *Sq, found *const Sq
+// error: dyn_coerce.kl:61:16: error: mismatched types: expected *const dyn Shape, found *const box dyn Shape

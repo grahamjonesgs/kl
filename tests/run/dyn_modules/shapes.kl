@@ -1,0 +1,5 @@
+// The trait (milestone Y's dyn_modules test).
+pub trait Shape {
+    fn area(self) -> i64;
+    fn grow(var self);
+}

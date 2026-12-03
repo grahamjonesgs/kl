@@ -654,7 +654,7 @@ fn roots_of(prog: &Program, x: &hir::Expr, calls: bool, base: &dyn Fn(LocalId, b
                 }
             }
         }
-        H::AddrOf(b) | H::Field(b, _) | H::Index(b, _) | H::Deref(b) | H::Slice(b, ..) | H::Retype(b) => go(b, out),
+        H::AddrOf(b) | H::Field(b, _) | H::Index(b, _) | H::Deref(b) | H::Slice(b, ..) | H::Retype(b) | H::Unsize(b) => go(b, out),
         H::Block(b) => {
             if let Some(t) = &b.tail {
                 go(t, out);
@@ -673,7 +673,7 @@ fn roots_of(prog: &Program, x: &hir::Expr, calls: bool, base: &dyn Fn(LocalId, b
                 go(&a.body, out);
             }
         }
-        H::Call(g, _, args) if calls && view_like(&x.ty, &d) => {
+        H::Call(g, _, args) | H::DynCall(g, _, args) if calls && view_like(&x.ty, &d) => {
             for k in prog.sources_of(&prog.funcs[*g]) {
                 if let Some(a) = args.get(k) {
                     go(a, out);

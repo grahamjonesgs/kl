@@ -678,6 +678,7 @@ fn handler_auto_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], d
                         H::Append(..) => Some("`append`"),
                         H::Print(_, hir::PrintTo::Format) => Some("`format`"),
                         H::Alloc(_) => Some("`alloc`"),
+                        H::BoxNew(_) => Some("`box`"),
                         H::Free(_) => Some("`free`"),
                         H::Clone(x) if crate::types::owns_heap(&x.ty, &d) => Some("`clone`"),
                         H::Drop(x) if crate::types::owns_heap(&x.ty, &d) => Some("`drop`"),
@@ -1621,6 +1622,8 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         | H::Drop(x)
         | H::Forget(x)
         | H::Temp(x, _)
+        | H::BoxNew(x)
+        | H::Unsize(x)
         | H::MoveOut(x) => never(x),
         H::Swap(a, b) => never(a) || never(b),
         H::Atomic(_, p, args, _) => never(p) || args.iter().any(never),
@@ -1630,7 +1633,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
         H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => never(l) || never(r),
-        H::Call(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().any(never),
+        H::Call(_, _, args) | H::DynCall(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().any(never),
         H::CallIndirect(f, args) => never(f) || args.iter().any(never),
         H::Match(x, _) => never(x),
         H::StructLit(fields) => fields.iter().any(|(_, x)| never(x)),
@@ -6784,6 +6787,8 @@ impl FnChecker<'_> {
                     self.extend_temps(x, out);
                 }
             }
+            // A trait object view (milestone Y, YD49): what it is made of.
+            H::Unsize(x) if e.ty.is_view() => self.extend_temps(x, out),
             // `{ ...; &make() }`: the block's value becomes the temporary,
             // kept in the hidden local, and the view is of that.
             H::Block(b) if b.tail.as_ref().is_some_and(|t| matches!(t.kind, H::Retype(_) | H::AddrOf(_) | H::Slice(..))) => {
@@ -8013,6 +8018,8 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
         | H::Retype(x)
         | H::Take(x)
         | H::Clone(x)
+        | H::BoxNew(x)
+        | H::Unsize(x)
         | H::Panic(x) => go(x),
         H::Swap(a, b) => {
             go(a);
@@ -8031,7 +8038,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(l);
             go(r);
         }
-        H::Call(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().for_each(go),
+        H::Call(_, _, args) | H::DynCall(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().for_each(go),
         H::CallIndirect(f, args) => {
             go(f);
             args.iter().for_each(go);

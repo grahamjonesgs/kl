@@ -185,7 +185,9 @@ impl FnChecker<'_> {
     fn dyn_source(&self, t: &Type, wv: View) -> Option<Type> {
         match t {
             Type::Ptr(s, View::Own) => Some((**s).clone()),
-            Type::Ptr(s, View::Mut | View::Const) if wv != View::Own => Some((**s).clone()),
+            // (A view of a `box dyn` is no trait object of the box: the
+            // mismatch says to pass the box, NIT 9.)
+            Type::Ptr(s, View::Mut | View::Const) if wv != View::Own && !matches!(**s, Type::DynPtr(..)) => Some((**s).clone()),
             _ => None,
         }
     }
@@ -343,6 +345,31 @@ impl FnChecker<'_> {
                 Ok(err_expr(span))
             }
         }
+    }
+
+    /// `Tr.m(d, args)` (plan §36.8.1, YD21) when `d`, a local, is a trait
+    /// object having `Tr` (at the arguments written, if any): the call
+    /// through its vtable. None for any other call.
+    pub(super) fn dyn_path_call(&mut self, t: crate::types::TraitId, targs: Option<&[Type]>, mi: usize, name: &ast::Ident, args: &[ast::Expr], span: Span) -> Option<hir::Expr> {
+        let first = args.first()?;
+        let A::Name(n) = &first.kind else { return None };
+        let id = self.lookup(n)?;
+        let dt = Self::dyn_receiver(&self.locals[id].ty)?.clone();
+        let d = self.g.defs();
+        let cands: Vec<TraitInst> = crate::dynobj::closed(&dt, &d).into_iter().filter(|i| i.trait_ == t && targs.is_none_or(|a| a == i.args.as_slice())).collect();
+        let inst = match &cands[..] {
+            [one] => one.clone(),
+            [] => return None,
+            _ => {
+                self.diags.push(Diag::error(name.span, format!("`{}` has several instances of `{}` here: write its arguments (`{}.<A>.{}(...)`)", self.show(&self.locals[id].ty), self.g.trait_name(t), self.g.trait_name(t), name.name)));
+                for a in args {
+                    self.expr(a, None);
+                }
+                return Some(err_expr(span));
+            }
+        };
+        let b = self.expr(first, None);
+        Some(self.dyn_call(b, first.span, &dt, &inst, mi, name, &args[1..], span))
     }
 
     /// The call of method `mi` of trait instance `inst` through the trait

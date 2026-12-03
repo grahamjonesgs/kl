@@ -1,0 +1,211 @@
+// Calls through trait objects (milestone Y, plan §36.8): `self`, `var
+// self` and `self: Self` receivers through each pointer kind; provided
+// methods and overrides; supertraits (a diamond is one instance); a
+// generic trait at two arguments, told apart by the qualified form;
+// associated types bound; built-in types behind `dyn`; a result viewing
+// the receiver.
+
+trait Named {
+    fn name(self) -> str;
+    /// A provided method, overridden by `Dog`.
+    fn greet(self) -> i64 {
+        1
+    }
+}
+
+trait Animal: Named {
+    fn legs(self) -> i64;
+    fn walk(var self, n: i64);
+    fn into_score(self: Self) -> i64;
+}
+
+struct Dog {
+    steps: i64,
+}
+
+struct Bird {
+    steps: i64,
+}
+
+impl Named for Dog {
+    fn name(self) -> str {
+        "dog"
+    }
+    fn greet(self) -> i64 {
+        2
+    }
+}
+
+impl Named for Bird {
+    fn name(self) -> str {
+        "bird"
+    }
+}
+
+impl Animal for Dog {
+    fn legs(self) -> i64 {
+        4
+    }
+    fn walk(var self, n: i64) {
+        self.steps += n * 4;
+    }
+    fn into_score(self: Self) -> i64 {
+        self.steps
+    }
+}
+
+impl Animal for Bird {
+    fn legs(self) -> i64 {
+        2
+    }
+    fn walk(var self, n: i64) {
+        self.steps += n * 2;
+    }
+    fn into_score(self: Self) -> i64 {
+        self.steps + 1000
+    }
+}
+
+// A diamond: `D: B + C`, `B: A`, `C: A`.
+trait A {
+    fn a(self) -> i64;
+}
+trait B: A {
+    fn b(self) -> i64;
+}
+trait C: A {
+    fn c(self) -> i64;
+}
+trait D: B + C {}
+
+struct X {}
+
+impl A for X {
+    fn a(self) -> i64 {
+        1
+    }
+}
+impl B for X {
+    fn b(self) -> i64 {
+        2
+    }
+}
+impl C for X {
+    fn c(self) -> i64 {
+        3
+    }
+}
+impl D for X {}
+
+// A generic trait at two arguments.
+trait Sink<T> {
+    fn put(var self, x: T) -> i64;
+}
+trait Both: Sink<i64> + Sink<u8> {}
+
+struct Log {
+    n: i64,
+}
+
+impl Sink<i64> for Log {
+    fn put(var self, x: i64) -> i64 {
+        self.n += x;
+        self.n
+    }
+}
+impl Sink<u8> for Log {
+    fn put(var self, x: u8) -> i64 {
+        self.n += 100 * x as i64;
+        self.n
+    }
+}
+impl Both for Log {}
+
+// An associated type, bound in the dyn type.
+trait Source {
+    type Out;
+    fn get(var self) -> Self.Out;
+}
+
+struct Counter {
+    n: u8,
+}
+
+impl Source for Counter {
+    type Out = u8;
+    fn get(var self) -> u8 {
+        self.n += 1;
+        self.n
+    }
+}
+
+// A built-in type behind `dyn`.
+trait Size {
+    fn size(self) -> i64;
+}
+impl Size for i64 {
+    fn size(self) -> i64 {
+        *self * 10
+    }
+}
+
+/// The name of the first animal: a view of the receiver's (one input).
+fn first_name(xs: *const [dyn]box dyn Animal) -> str {
+    xs[0].name()
+}
+
+fn main() {
+    var zoo: [dyn]box dyn Animal = [];
+    append(&zoo, box Dog { steps: 0 }, box Bird { steps: 0 });
+    for i in 0..zoo.len {
+        zoo[i].walk(i + 1);
+        print(zoo[i].name(), " ", zoo[i].legs(), " ", zoo[i].greet(), "\n");
+    }
+    print(first_name(&zoo), "\n");
+    // Through views.
+    var d = Dog { steps: 1 };
+    let v: *dyn Animal = &d;
+    v.walk(2);
+    let c: *const dyn Animal = v;
+    print(c.legs(), "\n");
+    // The qualified form.
+    print(Named.name(c), " ", Animal.legs(c), "\n");
+    print(d.steps, "\n");
+    // `self: Self` through a box: consumed.
+    let b: box dyn Animal = box Bird { steps: 5 };
+    print(b.into_score(), "\n");
+    for i in 0..zoo.len {
+        let one = take(&zoo[i]);
+        print(one.into_score(), "\n");
+    }
+    // The diamond: one `A`.
+    let x: box dyn D = box X {};
+    print(x.a(), x.b(), x.c(), "\n");
+    // Two instances of one generic trait.
+    var l: box dyn Both = box Log { n: 0 };
+    print(Sink.<i64>.put(l, 3), " ", Sink.<u8>.put(l, 4), "\n");
+    var s: box dyn Sink<u8> = box Log { n: 10 };
+    print(s.put(2), "\n");
+    // An associated type.
+    var src: box dyn Source<Out = u8> = box Counter { n: 0 };
+    let g: u8 = src.get();
+    print(g, src.get(), "\n");
+    // A built-in type.
+    let n: box dyn Size = box 4;
+    print(n.size(), "\n");
+}
+
+// out: dog 4 2
+// out: bird 2 1
+// out: dog
+// out: 4
+// out: dog 4
+// out: 9
+// out: 1005
+// out: 4
+// out: 1004
+// out: 123
+// out: 3 403
+// out: 210
+// out: 12
+// out: 40

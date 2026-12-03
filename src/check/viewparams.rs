@@ -936,6 +936,9 @@ impl Walk<'_, '_> {
             H::LayoutOf(_, t, _) if m.mentions(t, p) => self.fail(e.span, format!("`size_of`/`align_of` of a type holding `{n}`")),
             H::AssocConst(_, ts, _) | H::FuncRef(_, ts) if ts.iter().any(|t| m.mentions(t, p)) => self.fail(e.span, format!("a function value or constant of `{n}`")),
             H::Call(f, ts, args) => self.call(*f, ts, args, e.span),
+            // Milestone Y (plan §36.4.3): `box e` or a trait object made of
+            // a value of a type naming the parameter keeps it.
+            H::BoxNew(x) | H::Unsize(x) if m.mentions(&x.ty, p) => self.fail(e.span, format!("a `box` or a trait object of a value of `{n}`")),
             H::StructLit(fs) => {
                 for (_, x) in fs {
                     self.expr(x, true);
@@ -994,8 +997,9 @@ impl Walk<'_, '_> {
         let mut kids: Vec<&hir::Expr> = Vec::new();
         let mut blocks: Vec<&hir::Block> = Vec::new();
         match &e.kind {
-            H::IrqRestore(x) | H::WaitShared(x) | H::WaitPoll(x) | H::Free(x) | H::Forget(x) | H::Take(x) | H::Clone(x) | H::Retype(x) | H::Panic(x) | H::Unary(_, x) | H::Cast(x) | H::ArrayRepeat(x, _) | H::RegWrite(_, x) | H::RegCompound(_, _, x) | H::Len(x) | H::Cap(x) => kids.push(x),
+            H::IrqRestore(x) | H::WaitShared(x) | H::WaitPoll(x) | H::Free(x) | H::Forget(x) | H::Take(x) | H::Clone(x) | H::Retype(x) | H::Panic(x) | H::Unary(_, x) | H::Cast(x) | H::ArrayRepeat(x, _) | H::RegWrite(_, x) | H::RegCompound(_, _, x) | H::Len(x) | H::Cap(x) | H::BoxNew(x) | H::Unsize(x) => kids.push(x),
             H::Alloc(x) => kids.extend(x.iter().map(|b| &**b)),
+            H::DynCall(_, _, xs) => kids.extend(xs),
             H::Cmp(_, a, b) | H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Order(_, a, b) => {
                 kids.push(a);
                 kids.push(b);

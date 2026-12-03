@@ -1,0 +1,26 @@
+// Trait objects never cross to C (milestone Y, plan §36.8.8, YD24).
+
+trait Shape {
+    fn area(self) -> i64;
+}
+
+struct Sq {
+    s: i64,
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s
+    }
+}
+
+extern fn c_take(s: *const dyn Shape);
+
+export fn give(n: i64) -> box dyn Shape {
+    box Sq { s: n }
+}
+
+fn main() {}
+
+// error: dyn_c.kl:17:21: error: the extern fn `c_take` can't pass *const dyn Shape (parameter `s`) to or from C: a trait object (*const dyn Shape) can't cross to C: C has no vtables
+// error: dyn_c.kl:19:27: error: the export fn `give` can't return box dyn Shape across C: a trait object (box dyn Shape) can't cross to C: C has no vtables

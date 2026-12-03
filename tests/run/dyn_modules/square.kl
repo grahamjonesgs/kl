@@ -1,0 +1,18 @@
+use shapes;
+
+pub struct Square {
+    s: i64,
+}
+
+impl shapes.Shape for Square {
+    fn area(self) -> i64 {
+        self.s * self.s
+    }
+    fn grow(var self) {
+        self.s += 1;
+    }
+}
+
+pub fn make(s: i64) -> box dyn shapes.Shape {
+    box Square { s: s }
+}

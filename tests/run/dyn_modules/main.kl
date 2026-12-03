@@ -1,0 +1,15 @@
+// Trait objects across modules (milestone Y, plan §36.9): the trait in
+// one module, the types in two others, the calls in a fourth that doesn't
+// `use` the trait; one vtable per (type, dyn type) for the whole program.
+use total;
+use square;
+use shapes;
+
+fn main() {
+    print(total.total(2), "\n");
+    let s: box dyn shapes.Shape = box square.Square { s: 5 };
+    print(s.area(), "\n");
+}
+
+// out: 15
+// out: 25

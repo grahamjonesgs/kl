@@ -912,8 +912,8 @@ fn nonzero_value(x: &Expr, lits: &[(&Expr, usize)], d: &crate::types::Defs, memo
         H::Float(b) => *b != 0,
         H::Str(s) => !s.is_empty(),
         // `alloc` never gives null (it panics instead).
-        H::Alloc(_) => true,
-        H::Retype(y) | H::Cast(y) => nonzero_value(y, lits, d, memo, stack),
+        H::Alloc(_) | H::BoxNew(_) => true,
+        H::Retype(y) | H::Cast(y) | H::Unsize(y) => nonzero_value(y, lits, d, memo, stack),
         H::Variant(eid, vi, _) if matches!(x.ty, Type::Enum(_)) => d.enums[*eid].variants[*vi].value != 0,
         _ => never_zero(&x.ty, lits, d, memo, stack),
     }

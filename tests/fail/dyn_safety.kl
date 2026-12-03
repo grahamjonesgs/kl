@@ -1,0 +1,84 @@
+// Object safety (milestone Y, plan §36.5): which traits can be `dyn`
+// (§36.5.1's four rules, with rustc's codes) and which methods a trait
+// object can call (§36.5.2; Rust's rule with `where Self: Sized` on each
+// method it leaves out of the vtable).
+use ops;
+
+trait Bounded {
+    let MAX: i64;
+    fn f(self);
+}
+
+trait Num: ops.Add<Self, Output = Self> {}
+
+trait Combine<Rhs = Self> {
+    fn c(self, r: Rhs);
+}
+
+trait Tool {
+    fn g<T>(self, t: T) -> i64;
+    fn new() -> Self;
+    fn same(self, o: *const Self) -> bool;
+    fn ok(self) -> i64;
+}
+
+trait Sink<T> {
+    fn put(var self, x: T);
+}
+
+// A cycle through supertraits' arguments (YD37; rustc's E0391).
+trait Node: Sink<box dyn Node> {}
+trait Pa: Sink<box dyn Pb> {}
+trait Pb: Sink<box dyn Pa> {}
+
+// `dyn State` in `State`'s own signature: accepted.
+trait State {
+    fn step(self: Self) -> box dyn State;
+}
+
+struct S {}
+
+impl Tool for S {
+    fn g<T>(self, t: T) -> i64 {
+        1
+    }
+    fn new() -> Self {
+        S {}
+    }
+    fn same(self, o: *const Self) -> bool {
+        true
+    }
+    fn ok(self) -> i64 {
+        2
+    }
+}
+
+fn rule1(x: *const dyn Bounded) {} // E0038
+
+fn rule2(x: *const dyn Num) {} // E0038
+
+fn rule2p(x: *const dyn Ord, y: box dyn Clone) {} // E0038
+
+fn rule3(x: *const dyn Combine) {} // E0393
+
+fn rule4(x: box dyn Iterator) {} // E0191
+
+fn main() {
+    let t: box dyn Tool = box S {};
+    print(t.ok());
+    t.g(1); // "cannot be invoked on a trait object"
+    let s = S {};
+    let u = t.same(&s);
+}
+
+// error: dyn_safety.kl:30:7: error: `Node` names its own trait object in its supertraits' arguments: its object-safety table needs its supertraits, which need the table (a cycle)
+// error: dyn_safety.kl:31:7: error: `Pa` needs `Pb`'s object-safety table, which needs `Pa`'s: a cycle through their supertraits' arguments
+// error: dyn_safety.kl:32:7: error: `Pb` needs `Pa`'s object-safety table, which needs `Pb`'s: a cycle through their supertraits' arguments
+// error: dyn_safety.kl:56:13: error: `Bounded` can't be a `dyn` type: it has the constant `MAX`, which a trait object can't provide (it has no receiver to find the type by)
+// error: dyn_safety.kl:58:13: error: `Num` can't be a `dyn` type: its supertrait `ops.Add` names `Self`, which a trait object can't
+// error: dyn_safety.kl:60:14: error: `Ord` can't be a `dyn` type: its methods take another `Self` to compare with, and the type behind a `dyn` isn't known
+// error: dyn_safety.kl:60:33: error: `Clone` can't be a `dyn` type: `clone` returns `Self`, which a trait object can't give
+// error: dyn_safety.kl:62:24: error: `Combine` can't be a `dyn` type here: write the argument `Rhs`: its default is `Self`, which a `dyn` type can't name
+// error: dyn_safety.kl:64:13: error: `Iterator` needs `Item` here: `dyn Iterator<Item = T>`
+// error: dyn_safety.kl:69:7: error: `g` can't be called through a `dyn Tool`: it is generic, so it has no single function to put in the table
+// error: dyn_safety.kl:71:15: error: `same` can't be called through a `dyn Tool`: it names `Self` outside its receiver, and the type behind a `dyn` isn't known
