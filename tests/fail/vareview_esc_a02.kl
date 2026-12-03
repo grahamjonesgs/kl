@@ -1,0 +1,7 @@
+// Milestone V-a, the built review's probe esc/a02.kl (~/.cache/kl-va-built-review): refused.
+
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn f<I: Iterator<Item = i64>>(a: *I, p: *i64) -> i64 { *p = 9; a.next(); 0 }
+fn main() { var lim = 1; var m = (0..3).map(|x| x + lim); print(f(&m, &lim), "\n"); }
+
+// error: vareview_esc_a02.kl:5:65: error: this call gets two views of `lim`, and may write through one of them

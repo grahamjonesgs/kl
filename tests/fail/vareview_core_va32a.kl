@@ -1,0 +1,15 @@
+// Milestone V-a, the built review's probe core/va32a.kl (~/.cache/kl-va-built-review): refused.
+
+// VA32: &m of an owning adapter, m moved away, then p used
+fn eat<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn main() {
+    var x = 1;
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2, 3);
+    var m = xs.into_iter().map(|i| i + x);
+    let p = &m;
+    print(eat(m), "\n");
+    print(p.next(), "\n");
+}
+
+// error: vareview_core_va32a.kl:11:15: error: cannot move `m` while a view of `m` is in use

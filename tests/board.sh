@@ -208,6 +208,9 @@ while read -r name want; do
 		grep -v '^leak check:' "$T.merged" > "$T.merged2"
 		cmp -s "$T.merged2" "$name.merged" || why="$why merged"
 	fi
+	# Its scratch directory goes now: the board's /tmp is small (a
+	# tmpfs), and a thousand programs' would fill it.
+	rm -rf "$S"
 	if [ -z "$why" ]; then
 		pass=$((pass + 1))
 		echo "ok    $name"

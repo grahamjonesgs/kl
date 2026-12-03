@@ -1,0 +1,14 @@
+// Milestone V-a, the built review's probe core/va32d.kl (~/.cache/kl-va-built-review): accepted.
+
+// VA32: a view of a view instance taken in a block, the instance a block local, the view escapes
+fn main() {
+    var x = 1;
+    let r = {
+        var m = (0..3).map(|i| i + x);
+        let p = &m;
+        p.next()
+    };
+    print(r, "\n");
+}
+
+// out: Some(1)

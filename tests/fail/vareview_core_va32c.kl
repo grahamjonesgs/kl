@@ -1,0 +1,12 @@
+// Milestone V-a, the built review's probe core/va32c.kl (~/.cache/kl-va-built-review): refused.
+
+// VA32: p = &m; write x through ... while p live
+fn main() {
+    var x = 1;
+    var m = (0..3).map(|i| i + x);
+    let p = &m;
+    x = 5;
+    print(p.next(), "\n");
+}
+
+// error: vareview_core_va32c.kl:8:5: error: cannot assign to `x` while a read-only view of `x` is in use

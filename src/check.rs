@@ -32,6 +32,19 @@ mod generic;
 mod iter_for;
 pub use float::{F64_CONSTS, F64_INT_CONSTS};
 pub(crate) use callonly::{Obligation, Verdicts};
+pub(crate) use viewparams::{mixed_in, ViewObligation, ViewVerdicts};
+
+/// Work V-a's verdicts out for every program checked while `on` (klc doc's
+/// "View parameters", milestone V-a).
+pub fn force_view_verdicts(on: bool) {
+    viewparams::FORCE.with(|f| f.set(on));
+}
+
+/// Does the program (not the library) write a closure or an `Fn` bound
+/// (JD53's gate for the tools' V-a lines)?
+pub fn closures_written(g: &Globals) -> bool {
+    viewparams::closures_written(g)
+}
 pub mod ops;
 mod option;
 mod range_values;
@@ -42,6 +55,9 @@ mod tuples;
 mod traits;
 mod user_ops;
 mod varargs;
+mod viewparams;
+#[cfg(test)]
+mod viewparams_tests;
 
 /// What the checker needs to know about the target.
 #[derive(Clone, Copy, Default)]
@@ -110,6 +126,9 @@ impl<'a> FnChecker<'a> {
             trait_hint: None,
             method_own: None,
             trait_fn_as_value: false,
+            fn_value_targs: false,
+            implicit_note: None,
+            implicit_targs: None,
             lost_at: None,
             lazy_hint: None,
             self_ty: None,
@@ -329,7 +348,28 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // §30.5.9), and the calls that needed them.
     let verdicts = callonly::analyse(&g, &funcs);
     callonly::impls_keep(&g, &verdicts, diags);
-    callonly::check_obligations(&g, &verdicts, &funcs, diags);
+    // Type parameters that admit views (milestone V-a, plan §32.4), and
+    // the closure-held views given for them.
+    let (rescued, j_why, view_verdicts) = viewparams::check(&g, &verdicts, &funcs, diags);
+    callonly::check_obligations(&g, &verdicts, &funcs, &rescued, &j_why, diags);
+    // The language server's hover (milestone V-a, plan §32.12, VA25): in a
+    // program with a closure or an `Fn` bound, as JD53's lines.
+    if crate::ide::recording() && viewparams::closures_written(&g) {
+        let vv = view_verdicts.clone().unwrap_or_else(|| viewparams::verdicts(&g, &funcs, &verdicts));
+        crate::ide::view_verdicts(&vv, &|sp| Some(g.text_before(sp.lo).matches('\n').count() as u32 + 1));
+    }
+    // The mixed rule on the concrete code's types (milestone V-a, VA29),
+    // in every program (the built tools review's MAJOR 1).
+    if !diags.has_errors() {
+        let d = g.defs();
+        let call_only = |q: crate::types::ParamId| matches!(g.params[q].of, crate::types::ParamOf::Func(ff) if verdicts.is_call_only(ff, q));
+        let mut told = Vec::new();
+        for (_, f) in &funcs {
+            if f.tparams.is_empty() {
+                viewparams::mixed_in(&d, f, &call_only, None, &mut told, diags);
+            }
+        }
+    }
     crate::ide::verdicts(&verdicts);
     // The instantiations the bodies made, for the language server.
     crate::ide::enums(&g);
@@ -401,7 +441,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let own_wheres = std::mem::take(&mut g.own_list);
     let proj_stops = g.proj_stop_texts();
     let index_calls = g.index_calls.take().into_iter().collect();
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, verdicts };
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, verdicts, view_verdicts };
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
@@ -1167,6 +1207,16 @@ struct FnChecker<'a> {
     /// While a trait's method taken as a value is inferred (no `.<...>`
     /// can be written there: the verification's NIT 1).
     trait_fn_as_value: bool,
+    /// The type arguments being settled are a generic function value's
+    /// (milestone V-a): no closure-held view (a `fn` type can't carry its
+    /// loans).
+    fn_value_targs: bool,
+    /// An implicit trait call's type arguments are being checked (fix
+    /// OP): the note naming the call, for V-a's obligations.
+    implicit_note: Option<String>,
+    /// And all its parameters and type arguments (V-a judges an
+    /// implicit call's `impl`s by its trait's arguments).
+    implicit_targs: Option<(Vec<crate::types::ParamId>, Vec<Type>)>,
     /// The first expression checked whose type holds `Type::Error`: where
     /// a type was first lost (the innermost, for the error a reached
     /// instance gets; the third verification's NIT 1).
@@ -3127,7 +3177,7 @@ impl FnChecker<'_> {
                 // statement's end. A value that owns nothing is stored in a
                 // local named `_`, as before.
                 let defs = self.g.defs();
-                if name.name == "_" && !d && crate::types::owns(&value.ty, &defs) && !crate::types::view_like(&value.ty, &defs) {
+                if name.name == "_" && !d && crate::types::owner_value(&value.ty, &defs) {
                     let span = value.span;
                     if matches!(value.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_)) {
                         let ty = Type::Ptr(Box::new(value.ty.clone()), View::Const);
@@ -3414,6 +3464,19 @@ impl FnChecker<'_> {
                     }
                 }
                 let t = target.unwrap_or(Type::Error);
+                // A view instance has no zero value: the closure it holds
+                // would be left with null captures (milestone V-a, the built
+                // core review's MAJOR 2; rustc E0277, a closure isn't
+                // `Default`). `swap` with a value of its type stays.
+                if name == "take" && crate::types::view_like(&t, &self.g.defs()) {
+                    let shown = self.show(&t);
+                    self.diags.push(
+                        Diag::error(span, format!("`take` can't empty this `{shown}`: it holds a closure that holds a view, which has no zero value"))
+                            .note(None, "`take` leaves the zero value behind, and a closure's zero value has null captures: calling it would read through a null pointer")
+                            .help("`swap` it with another value of its type, or move it out of a local (`let old = w;`)"),
+                    );
+                    return err_expr(span);
+                }
                 let mut ps = ps.into_iter().map(Box::new);
                 if name == "take" {
                     mk(H::Take(ps.next().unwrap()), t)
@@ -4755,7 +4818,9 @@ impl FnChecker<'_> {
                     }
                     // An `Option` or `Result` holding a view is a view
                     // (milestone O): a pointer to it could store another.
-                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str => {
+                    // (A view instance may be viewed: milestone V-a, plan
+                    // §32.3, VA6.)
+                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) => {
                         let closure = crate::types::is_closure(t, &self.g.defs());
                         let t = self.show(t);
                         // A view closure (milestone J, plan §30.5.4): given

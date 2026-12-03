@@ -1,0 +1,13 @@
+// Milestone V-a, the built review's probe core/en6.kl (~/.cache/kl-va-built-review): accepted.
+
+// main: a tuple holding a view closure matched by value
+fn main() {
+    var k = 1;
+    let t = (|| k, 3);
+    let r = match t {
+        (f, n) => f() + n,
+    };
+    print(r, "\n");
+}
+
+// out: 4

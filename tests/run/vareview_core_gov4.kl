@@ -1,0 +1,18 @@
+// Milestone V-a, the built review's probe core/gov4.kl (~/.cache/kl-va-built-review): accepted.
+
+// main: a closure capturing call-only F by view (non-move) and owning
+fn ap<G: Fn() -> i64>(g: G) -> i64 { g() }
+fn g<F: Fn() -> i64>(f: F) -> i64 {
+    var v: [dyn]i64 = [];
+    append(&v, 4);
+    let h = move || { let q = || f(); q() + v[0] };
+    ap(h)
+}
+fn main() {
+    var k = 1;
+    print(g(|| k), "\n");
+}
+
+// flags: --leak-check
+// out: 5
+// stderr: leak check: 0 allocations outstanding

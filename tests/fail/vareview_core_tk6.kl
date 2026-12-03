@@ -1,0 +1,16 @@
+// Milestone V-a, the built review's probe core/tk6.kl (~/.cache/kl-va-built-review): refused.
+
+// a user iterator view instance taken: next calls the zeroed closure
+struct Gen<F> { f: F, i: i64 }
+impl<F: Fn(i64) -> i64> Iterator for Gen<F> {
+    type Item = i64;
+    fn next(var self) -> Option<i64> { self.i += 1; Some(self.f(self.i)) }
+}
+fn main() {
+    var k = 41;
+    var g = Gen { f: |x: i64| x + k, i: 0 };
+    let old = take(&g);
+    print(g.next(), "\n");
+}
+
+// error: vareview_core_tk6.kl:12:15: error: `take` can't empty this `Gen<{closure@vareview_core_tk6.kl:11:22}>`: it holds a closure that holds a view, which has no zero value

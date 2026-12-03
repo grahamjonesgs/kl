@@ -1,0 +1,28 @@
+//! Makes adapters and holders (milestone V-a's modules test).
+use iter;
+
+/// The first `n` numbers, through `f`.
+pub fn scaled<F: FnMut(i64) -> i64>(n: i64, f: F) -> iter.Map<Range<i64>, F, i64> {
+    (0..n).map(f)
+}
+
+/// Calls `f` and counts.
+pub struct Counter<F> {
+    f: F,
+    n: i64,
+}
+
+impl<F: FnMut(i64)> Counter<F> {
+    pub fn new(f: F) -> Counter<F> {
+        Counter { f: f, n: 0 }
+    }
+
+    pub fn count(self) -> i64 {
+        self.n
+    }
+
+    pub fn bump(var self, by: i64) {
+        self.n += 1;
+        self.f(by);
+    }
+}

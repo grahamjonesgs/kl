@@ -146,13 +146,17 @@ impl FnChecker<'_> {
     pub(super) fn implicit_call_ok(&mut self, fid: usize, targs: &[Type], sym: &str, span: Span) -> bool {
         let gens = self.g.funcs[fid].generics.clone();
         let mut ok = true;
+        self.implicit_targs = Some((gens.clone(), targs.to_vec()));
         for (p, t) in gens.iter().zip(targs) {
             let at = self.diags.list.len();
+            let shown = crate::modules::shown_key(&crate::names::shown_msg(&self.g.funcs[fid].key)).into_owned();
+            let pn = &self.g.params[*p].name;
+            let note = format!("`{sym}` here is the call `{shown}`, whose `{pn}` is this type: an implicit call is checked as the method call it stands for");
+            // (V-a's obligation, if one is made, carries the note.)
+            self.implicit_note = Some(note.clone());
             ok &= self.targs_ok(std::slice::from_ref(p), std::slice::from_ref(t), span);
+            self.implicit_note = None;
             if self.diags.list.len() > at {
-                let shown = crate::modules::shown_key(&crate::names::shown_msg(&self.g.funcs[fid].key)).into_owned();
-                let pn = &self.g.params[*p].name;
-                let note = format!("`{sym}` here is the call `{shown}`, whose `{pn}` is this type: an implicit call is checked as the method call it stands for");
                 let help = format!("hold an owner, not a view, in it (a `move` closure, a value): the method call `{shown}` refuses it too, until views in structs (milestone V)");
                 for d in &mut self.diags.list[at..] {
                     d.notes.push((None, note.clone()));
@@ -160,6 +164,7 @@ impl FnChecker<'_> {
                 }
             }
         }
+        self.implicit_targs = None;
         ok
     }
 

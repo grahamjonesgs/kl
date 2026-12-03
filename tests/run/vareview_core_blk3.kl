@@ -1,0 +1,12 @@
+// Milestone V-a, the built review's probe core/blk3.kl (~/.cache/kl-va-built-review): accepted.
+
+// main: a slice view of a fixed array block local escaping the block
+fn main() {
+    let s = {
+        var a = [1, 2, 3];
+        a[0..2]
+    };
+    print(s[1], "\n");
+}
+
+// out: 2

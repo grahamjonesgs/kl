@@ -333,6 +333,8 @@ pub struct Loans<'a> {
     /// For each block: the variables live when it starts.
     live_in: Vec<BTreeSet<Var>>,
     anc_cache: std::cell::RefCell<HashMap<LoanId, std::rc::Rc<BTreeSet<LoanId>>>>,
+    /// `conflicts` through this loan of the place only (milestone V-a).
+    only: std::cell::Cell<Option<LoanId>>,
     /// For each variable, the views made from it (`Cfg::bases` reversed).
     made_from: HashMap<Var, Vec<Var>>,
     /// The automatic drops that drop something (milestone A): their user
@@ -390,7 +392,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct }
     }
 
     /// The automatic drops that drop something (milestone A).
@@ -718,13 +720,30 @@ impl<'a> Loans<'a> {
                     WriteKind::Assign => Doing::Assign,
                     WriteKind::Append => Doing::Append,
                     WriteKind::Take | WriteKind::Swap => Doing::Change,
-                    WriteKind::Lend => Doing::Lend,
+                    WriteKind::Lend | WriteKind::LendHeld => Doing::Lend,
                     WriteKind::Rebind => Doing::Rebind,
                     WriteKind::GuardEnd => Doing::GuardEnd,
                     WriteKind::Remake => Doing::Remake,
                     WriteKind::Drop(at) => Doing::Drop(*at),
                 };
-                self.conflicts(st, b, i, place, Acc::Write(d), *span, None, &mut errs);
+                // A view instance given to a call (milestone V-a): a write
+                // through each writable loan it holds, a read through each
+                // read-only one.
+                if *what == WriteKind::LendHeld
+                    && let Place::View(v, _) = place
+                {
+                    for l in st.get(*v).clone() {
+                        let acc = if self.loans[l as usize].write { Acc::Write(d) } else { Acc::Read };
+                        self.only.set(Some(l));
+                        self.conflicts(st, b, i, place, acc, *span, None, &mut errs);
+                        self.only.set(None);
+                        if !errs.is_empty() {
+                            break;
+                        }
+                    }
+                } else {
+                    self.conflicts(st, b, i, place, Acc::Write(d), *span, None, &mut errs);
+                }
             }
             Ev::Move { place, span, free, .. } if check => {
                 let d = if *free { Doing::Free } else { Doing::Move };
@@ -759,7 +778,7 @@ impl<'a> Loans<'a> {
             }
             out.push((path.clone(), !view_writes(t, d)));
             match t {
-                Type::Struct(sid) if crate::types::is_tuple(t, d) => {
+                Type::Struct(sid) if crate::types::tuple_like(t, d) => {
                     for (k, (_, ft)) in prog.structs[*sid].fields.iter().enumerate() {
                         let mut p = path.clone();
                         p.push(k as u32);
@@ -1093,7 +1112,7 @@ impl<'a> Loans<'a> {
     fn children(&self, st: &State, h: &Holder, ty: &Type) -> Vec<(Holder, Type)> {
         let d = self.prog.defs();
         let Type::Struct(sid) = ty else { return Vec::new() };
-        if !crate::types::is_tuple(ty, &d) || !st.eloans.contains_key(h) {
+        if !crate::types::tuple_like(ty, &d) || !st.eloans.contains_key(h) {
             return Vec::new();
         }
         let mut out = Vec::new();
@@ -1273,6 +1292,12 @@ impl<'a> Loans<'a> {
             }
         }
         for (path, approx, via) in self.resolve(st, place) {
+            // (Milestone V-a: one loan of the place at a time, `LendHeld`.)
+            if let Some(o) = self.only.get()
+                && via != Some(o)
+            {
+                continue;
+            }
             // The loan the place is reached through, and those it was made
             // through, are this access's own.
             let exempt = via.map(|l| self.ancestors_of(l)).unwrap_or_default();
@@ -1450,7 +1475,11 @@ impl<'a> Loans<'a> {
                 if !wi && !wj {
                     continue;
                 }
-                if let Some((li, lj)) = self.overlapping(st, vi, vj, &|_, _| false) {
+                // (A view instance's loans: two read-only ones don't
+                // conflict, milestone V-a.)
+                let per_loan = self.cfg.per_loan.contains(&vi) || self.cfg.per_loan.contains(&vj);
+                let ro = |a: LoanId, b: LoanId| per_loan && !self.loans[a as usize].write && !self.loans[b as usize].write;
+                if let Some((li, lj)) = self.overlapping(st, vi, vj, &ro) {
                     let name = path_text(self.prog, self.f, self.wide(li, lj));
                     let d = Diag::error(span, format!("this call gets two views of `{name}`, and may write through one of them"));
                     let d = if li == lj {
@@ -1681,6 +1710,21 @@ impl<'a> Loans<'a> {
                         one(k)
                     ),
                     _ => format!("keep one view of {name} in the tuple: make the other where it is used, from the one kept, or put a copy of the value it reads in its place"),
+                };
+                // A view instance's literal (milestone V-a, plan §32.8.4):
+                // said of it, not of a tuple.
+                let d = match self.cfg.lit_names.get(&(span.lo, span.hi)) {
+                    Some(n) => {
+                        let mut d = d;
+                        d.msg = d.msg.replacen("this tuple", &format!("this `{n}`"), 1);
+                        for (_, t) in &mut d.notes {
+                            if t.starts_with("whatever gets a tuple") {
+                                *t = format!("whatever gets a `{n}` takes its views to be apart, as a tuple's, so it may write through one of them while it reads through the other");
+                            }
+                        }
+                        d
+                    }
+                    None => d,
                 };
                 errs.push((d.help(help), li, 4));
                 return;

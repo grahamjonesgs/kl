@@ -1,0 +1,49 @@
+// Milestone V-a (plan §32.6, VA5; m1, gt3v): a result that is a view only
+// through its type arguments carries the held loans of the arguments
+// sharing a type parameter with it, read through an `impl`'s header for
+// a trait's provided method: a closure taken out of a block's `Button`
+// views the block's `String` after the block drops it (rustc: E0373, and
+// E0597 for the borrow). (With an `i64` in place of the `String`, Kl's
+// block locals outlive their views, as for a closure returned from a
+// block on main.)
+
+struct Button<F> { on_press: F, n: i64 }
+
+impl<F: Copy> Button<F> {
+    fn handler(self) -> F {
+        self.on_press
+    }
+}
+
+trait Get<X> {
+    fn get(self) -> X;
+
+    fn get2(self) -> X {
+        self.get()
+    }
+}
+
+struct Holder<F> { f: F }
+
+impl<F: Copy> Get<F> for Holder<F> {
+    fn get(self) -> F {
+        self.f
+    }
+}
+
+fn main() {
+    let h = {
+        var total = format("abcde");
+        let b = Button { on_press: |x: i64| x + total.len, n: 0 };
+        b.handler()
+    };
+    let h2 = {
+        var t2 = format("xyz");
+        let b = Holder { f: |x: i64| x + t2.len };
+        b.get2()
+    };
+    print(h(1), h2(1), "\n");
+}
+
+// error: viewadapters_results.kl:39:5: error: `total` is dropped here, at the end of its block, while a view of it is in use
+// error: viewadapters_results.kl:44:5: error: `t2` is dropped here, at the end of its block, while a view of it is in use

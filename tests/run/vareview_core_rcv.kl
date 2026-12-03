@@ -1,0 +1,24 @@
+// Milestone V-a, the built review's probe core/rcv.kl (~/.cache/kl-va-built-review): accepted, as rustc's twin, with its output.
+
+// receivers of an owning view instance local: var self, self, Self (consumes)
+struct W<I> { it: I, n: i64 }
+impl<I: Iterator<Item = i64>> W<I> {
+    fn run(self: Self) -> i64 { var s = self.n; for v in self.it { s += v; } s }
+    fn peek(var self) -> Option<i64> { self.it.next() }
+    fn num(self) -> i64 { self.n }
+}
+fn mk(n: i64) -> [dyn]i64 { var xs: [dyn]i64 = []; var i = 0; while i < n { append(&xs, i); i += 1; } xs }
+fn main() {
+    var k = 1;
+    var w = W { it: mk(4).into_iter().map(|x| x + k), n: 5 };
+    print(w.peek(), " ", w.num(), "\n");
+    print(w.run(), "\n");
+    var w2 = W { it: mk(4).into_iter().map(|x| x + k), n: 5 };
+    print(w2.peek(), "\n");
+}
+
+// flags: --leak-check
+// out: Some(1) 5
+// out: 14
+// out: Some(1)
+// stderr: leak check: 0 allocations outstanding

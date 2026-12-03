@@ -1,0 +1,29 @@
+// Milestone V-a, the built review's probe core/tmp1.kl (~/.cache/kl-va-built-review): accepted, as rustc's twin, with its output.
+
+// owning view instances as temporaries
+struct W<I> { it: I, n: i64 }
+impl<I: Iterator<Item = i64>> W<I> {
+    fn run(self: Self) -> i64 { var s = self.n; for v in self.it { s += v; } s }
+    fn peek(var self) -> Option<i64> { self.it.next() }
+}
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn mk(n: i64) -> [dyn]i64 { var xs: [dyn]i64 = []; var i = 0; while i < n { append(&xs, i); i += 1; } xs }
+fn viewit<I: Iterator<Item = i64>>(w: *W<I>) -> Option<i64> { w.it.next() }
+fn main() {
+    var k = 1;
+    let c = |x: i64| x + k;
+    print(total(W { it: mk(3).into_iter().map(c), n: 1 }.it), "\n");
+    print(W { it: mk(3).into_iter().map(c), n: 5 }.run(), "\n");
+    let flag = k > 0;
+    let w = if flag { W { it: mk(2).into_iter().map(c), n: 0 } } else { W { it: mk(5).into_iter().map(c), n: 0 } };
+    print(w.run(), "\n");
+    let r = { let a = W { it: mk(4).into_iter().map(c), n: 0 }; a }.it;
+    print(total(r), "\n");
+}
+
+// flags: --leak-check
+// out: 6
+// out: 11
+// out: 3
+// out: 10
+// stderr: leak check: 0 allocations outstanding

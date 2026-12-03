@@ -1,0 +1,12 @@
+// Milestone V-a, the built review's probe core/blk1.kl (~/.cache/kl-va-built-review): accepted.
+
+// main: a view of an i64 block local escaping the block
+fn main() {
+    let p = {
+        var t = 5;
+        &t
+    };
+    print(*p, "\n");
+}
+
+// out: 5

@@ -1,0 +1,17 @@
+// Milestone V-a, the built review's probe core/pan5.kl (~/.cache/kl-va-built-review): accepted.
+
+// a field taken out of a call's owning view instance result
+struct W<I> { it: I, n: i64 }
+fn mkw<I: Iterator<Item = i64>>(it: I) -> W<I> { W { it: it, n: 1 } }
+fn main() {
+    var k = 1;
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2);
+    let r = mkw(xs.into_iter().map(|x| x + k)).it;
+    let s: i64 = r.sum();
+    print(s, "\n");
+}
+
+// flags: --leak-check
+// out: 5
+// stderr: leak check: 0 allocations outstanding

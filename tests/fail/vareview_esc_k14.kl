@@ -1,0 +1,8 @@
+// Milestone V-a, the built review's probe esc/k14.kl (~/.cache/kl-va-built-review): refused.
+
+fn stash<T: Copy>(t: T) -> T { var v: [dyn]T = []; append(&v, t); let r = v[0]; r }
+fn ap<T, F: Fn(T) -> T>(f: F, t: T) -> T { f(t) }
+fn h<T: Copy>(t: T) -> T { ap(stash, t) }
+fn main() { var k = 1; let c = || k; let r = h(c); print(r(), "\n"); }
+
+// error: vareview_esc_k14.kl:5:31: error: can't infer `T` for `stash`: nothing here says which type it stands for

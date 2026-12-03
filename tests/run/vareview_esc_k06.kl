@@ -1,0 +1,7 @@
+// Milestone V-a, the built review's probe esc/k06.kl (~/.cache/kl-va-built-review): accepted.
+
+struct W<F> { f: F }
+fn h<T>(t: T) -> i64 { let x: Option<T> = None; 0 }
+fn main() { var k = 1; let c = || k; print(h(c), "\n"); }
+
+// out: 0

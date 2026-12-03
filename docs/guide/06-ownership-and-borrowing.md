@@ -1381,7 +1381,7 @@ error: cannot use `n` while a writable view of `n` is in use
 A closure that holds a view is a view itself, as a tuple holding one is:
 a *view closure*, living in locals, parameters and temporaries, `Copy`
 (its copies share its loans), never stored, and given only to a function
-that only calls it. One that holds only copies and moved owners is an
+that only calls it, or whose type parameter admits views (chapter 10). One that holds only copies and moved owners is an
 ordinary value: it is an owner when it owns, dropped at its scope's end
 with what it owns (in the order the body first used them), or by an
 `FnOnce` call; it moves into a function that takes it.
@@ -1414,6 +1414,56 @@ A closure can't hold a view and own something at once (as a tuple
 can't), nor view a `var` that is itself a view (`var cur: *Node`: make it
 a `let`, which it copies); and it never changes a view it copied, only
 writes through it (`*p = 1`, not `p = q`).
+
+### Views that hold closures
+
+A generic struct or enum holding a view closure is a view too: an
+iterator adapter (`(0..n).map(|x| x * scale)`, chapter 12), a `Button<F>`
+of your own given a closure that views a `var`. It is one view with the
+loans of all it holds, as a tuple is: while it may be used, what its
+closures view can't change but as they change it; its fields that hold
+views are checked apart where it is made, as a tuple's elements are; and a
+view of it (`&b`, or a method's `var self`) carries its loans. So a method
+may call the closure it holds, and may even replace it through the view,
+with a value of the same type (which holds the same views):
+
+```kl
+struct Button<F> { on_press: F, presses: i64 }
+
+impl<F: FnMut(i64)> Button<F> {
+    fn press(var self, by: i64) {
+        self.presses += 1;
+        self.on_press(by);
+    }
+}
+
+fn main() {
+    var total = 0;
+    var b = Button { on_press: |by: i64| total += by, presses: 0 };
+    b.press(2);
+    b.press(3);
+    let n = b.presses;           // `b`'s last use
+    print(n, " ", total, "\n");  // `total` may be read now
+}
+```
+```text output
+2 5
+```
+
+Such a value lives where views live, never in a field of a declared
+struct, an array, a `box` or a global. It may own too: an adapter over
+`v.into_iter()` owns the array, is moved and dropped as an owner, and its
+loans are a view's; its drop doesn't use the views it holds, so they may
+change after its last use, before its scope ends. Every iterator is an
+owner (it moves, chapter 12), so a tuple, an `Option`, a `Result` or a
+closure can't hold an adapter holding a view (the mixed rule above); one
+that owns nothing, a `Button` of a closure, they may.
+
+A value of such a type carries the loans of every closure type it holds,
+whatever it holds now: a `Slot<F> { o: Option<F> }` set to `Slot { o:
+None }` still carries the loans of its closure type's last evaluation, as
+Rust's lifetimes in a type do, so filling it again through a view can't
+hide a loan.
 
 ## Linked structures: indexes, then `unsafe`
 

@@ -1,0 +1,20 @@
+// Milestone V-a, the built review's probe core/op35c.kl (~/.cache/kl-va-built-review): refused.
+
+// the box kept, read after k's block
+use ops.{AddAssign};
+struct M { v: i64 }
+var KEEP: i64 = 0;
+impl<A: Fn() -> i64, B> AddAssign<M> for (A, B) {
+    fn add_assign(var self, r: M) {
+        let p = alloc(A);
+        *p = self.0;
+        KEEP = p as *raw u8 as i64;
+    }
+}
+fn main() {
+    var k = 1;
+    var t = (|| k, 1);
+    t += M { v: 3 };
+}
+
+// error: vareview_core_op35c.kl:10:9: error: cannot assign to what `p` holds, which is not declared with `var`

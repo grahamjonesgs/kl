@@ -150,6 +150,17 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
             m.drop_impls(prog, &t, span, By::Func(id), diags);
         }
     }
+    // The mixed rule on the instances' types (milestone V-a, VA29).
+    if !diags.has_errors() {
+        let d = prog.defs();
+        let call_only = |q: crate::types::ParamId| matches!(prog.params[q].of, crate::types::ParamOf::Func(ff) if prog.verdicts.is_call_only(ff, q));
+        let mut told = Vec::new();
+        for id in first..prog.funcs.len() {
+            let f = &prog.funcs[id];
+            let name = f.sym.as_ref().map_or_else(|| f.name.clone(), |s| s.1.clone());
+            crate::check::mixed_in(&d, f, &call_only, Some(&name), &mut told, diags);
+        }
+    }
     if cfg!(debug_assertions) && !diags.has_errors() {
         recheck(prog, first, diags);
         traits::recheck_drops(prog, diags);
@@ -165,6 +176,20 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
 /// failure is a klc bug, reported as an internal error.
 fn recheck(prog: &Program, first: FuncId, diags: &mut Diags) {
     let ids: Vec<FuncId> = (first..prog.funcs.len()).collect();
+    // V-a's instances (a closure-held view given for a parameter that
+    // isn't J's call-only one, milestone V-a, VA17 as built, VA30): their
+    // loans are the caller's, checked by §32.4.3's argument, not as code
+    // written by hand; own.rs and borrow.rs aren't run again on them or on
+    // the functions calling them (their shape checks below still are).
+    let d = prog.defs();
+    let va = |id: FuncId| {
+        let Some((t, targs)) = &prog.funcs[id].inst else { return false };
+        prog.funcs[*t].tparams.iter().zip(targs).any(|(q, a)| {
+            let call_only = matches!(prog.params[*q].of, crate::types::ParamOf::Func(ff) if prog.verdicts.is_call_only(ff, *q));
+            crate::types::holds_view_instance(a, &d) || (crate::types::closure_held(a, &d) && !(call_only && crate::types::is_closure(a, &d)))
+        })
+    };
+    let va_ids: Vec<FuncId> = ids.iter().copied().filter(|&i| va(i)).collect();
     // The non-generic functions calling instances are checked again too,
     // now against the instances rather than the templates: their calls'
     // view sources and the moves of their arguments must come out the
@@ -174,15 +199,17 @@ fn recheck(prog: &Program, first: FuncId, diags: &mut Diags) {
         .filter(|&i| prog.funcs[i].tparams.is_empty() && !prog.funcs[i].bodiless())
         .filter(|&i| {
             let mut calls = false;
+            let mut calls_va = false;
             crate::own::walk_block(&prog.funcs[i].body, &mut |e| {
                 if let H::Call(g, ..) | H::FuncRef(g, _) = &e.kind {
                     calls |= *g >= first;
+                    calls_va |= va_ids.contains(g);
                 }
             }, &mut |_| {});
-            calls
+            calls && !calls_va
         })
         .collect();
-    let all: Vec<FuncId> = callers.iter().chain(&ids).copied().collect();
+    let all: Vec<FuncId> = callers.iter().chain(&ids).copied().filter(|i| !va_ids.contains(i)).collect();
     let mut inner = Diags::default();
     crate::own::check_funcs(prog, &all, &mut inner);
     let _ = crate::borrow::check_funcs(prog, &all, &mut inner);

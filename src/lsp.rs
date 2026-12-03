@@ -1204,7 +1204,11 @@ fn describe(a: &Analysis, def: &Def) -> String {
             // A closure (milestone J): what it is.
             let what = match &l.ty {
                 Type::Struct(id) if ix.structs.get(*id).is_some_and(|st| st.closure.is_some()) => format!("{what}\n\n{}", closure_text(a, *id)),
-                _ => what.to_string(),
+                // A view instance (milestone V-a).
+                t => match view_instance_text(a, t) {
+                    Some(v) => format!("{what}\n\n{v}"),
+                    None => what.to_string(),
+                },
             };
             // Where it is dropped (milestone A).
             match ix.drops.iter().find(|(d, _)| *d == l.decl) {
@@ -1410,17 +1414,75 @@ fn describe(a: &Analysis, def: &Def) -> String {
             }
             // A trait's `Self` (milestone W): the type implementing it.
             if let crate::types::ParamOf::Trait(t) = pd.of {
-                return format!("{}\n\nthe type implementing trait `{}` (in an `impl`, the type it is for)", md_code(&format!("Self: {}", ix.traits.name(t))), ix.traits.name(t));
+                return format!("{}\n\nthe type implementing trait `{}` (in an `impl`, the type it is for){}", md_code(&format!("Self: {}", ix.traits.name(t))), ix.traits.name(t), view_line(a, *p));
             }
+            let admits = matches!(ix.view_verdicts.get(p), Some(None));
             let role = match ix.verdicts.iter().find(|v| v.1 == *p) {
                 Some((_, _, true, None)) => "\n\nonly called: it may be a closure that holds views".to_string(),
+                // (It may be one through V-a: the built tools review's
+                // MINOR 3.)
+                Some((_, _, true, Some(w))) if admits => format!("\n\nkept, not only called ({w})"),
                 Some((_, _, true, Some(w))) => format!("\n\nkept, not only called ({w}): a closure given for it can't hold views"),
                 Some((_, _, false, None)) => "\n\nonly passed on as a result: it may be `()`".to_string(),
                 _ => String::new(),
             };
-            format!("{}\n\na type parameter of {}{role}", md_code(&code), param_owner(a, pd))
+            format!("{}\n\na type parameter of {}{role}{}", md_code(&code), param_owner(a, pd), view_line(a, *p))
         }
     }
+}
+
+/// Whether a type parameter admits views (milestone V-a, plan §32.12), in
+/// a program with a closure or an `Fn` bound.
+fn view_line(a: &Analysis, p: usize) -> String {
+    match a.index.view_verdicts.get(&p) {
+        Some(None) => "\n\nmay be a view: given an iterator or a value holding a closure that holds views, it only moves, calls, views and returns it".to_string(),
+        Some(Some(w)) => format!("\n\nkeeps it, so it can't be a view: {w}"),
+        None => String::new(),
+    }
+}
+
+/// A local whose type is a view instance (milestone V-a, plan §32.12):
+/// the closures it holds and what they view.
+fn view_instance_text(a: &Analysis, t: &Type) -> Option<String> {
+    let ix = &a.index;
+    let d = ix.defs();
+    // A view of one (`&m`, VA32): the loan of the place and the instance's.
+    if let Type::Ptr(inner, View::Mut | View::Const) = t
+        && crate::types::view_instance(inner, &d)
+    {
+        return view_instance_text(a, inner).map(|s| format!("a view of {}; it holds the loans of the place it views and of what that holds", s.replacen("a view: it holds", "a view that holds", 1)));
+    }
+    if !crate::types::view_instance(t, &d) {
+        return None;
+    }
+    let mut cs = Vec::new();
+    crate::types::held_closures(t, &d, &mut cs);
+    let mut parts = Vec::new();
+    let mut viewed = Vec::new();
+    for c in cs {
+        let Some(cl) = ix.structs.get(c).and_then(|st| st.closure.as_ref()) else { continue };
+        let views: Vec<String> = cl
+            .captures
+            .iter()
+            .filter_map(|x| match x.mode {
+                crate::types::CaptureMode::View(View::Mut) => Some(format!("`{}` (writable)", x.name)),
+                crate::types::CaptureMode::View(_) => Some(format!("`{}` (read-only)", x.name)),
+                _ => None,
+            })
+            .collect();
+        for x in &cl.captures {
+            if matches!(x.mode, crate::types::CaptureMode::View(_)) && !viewed.contains(&x.name) {
+                viewed.push(x.name.clone());
+            }
+        }
+        parts.push(if views.is_empty() { format!("`{}`", cl.shown) } else { format!("`{}`, which views {}", cl.shown, views.join(", ")) });
+    }
+    let mut out = format!("a view: it holds {}", parts.join("; "));
+    if !viewed.is_empty() {
+        let names: Vec<String> = viewed.iter().map(|n| format!("`{n}`")).collect();
+        out.push_str(&format!("; while it may be used, {} can't be changed but as its closures do", names.join(", ")));
+    }
+    Some(out)
 }
 
 /// The closure whose head (`|x|`, `move ||`) is at `off` (milestone J).
@@ -1469,6 +1531,7 @@ fn closure_params(a: &Analysis, f: usize, gens: &[usize]) -> String {
         let n = ix.params.get(*p).map_or("?", |x| x.name.as_str());
         match (call, why) {
             (true, None) => out.push_str(&format!("\n\n`{n}` is only called: it may be a closure that holds views")),
+            (true, Some(w)) if matches!(ix.view_verdicts.get(p), Some(None)) => out.push_str(&format!("\n\n`{n}` is kept ({w}), and may be a view: a closure holding views makes what keeps it a view")),
             (true, Some(w)) => out.push_str(&format!("\n\n`{n}` is kept ({w}): a closure given for it can't hold views")),
             (false, None) => out.push_str(&format!("\n\n`{n}` is only passed on as a result: it may be `()`")),
             _ => {}

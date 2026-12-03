@@ -1,0 +1,35 @@
+// Milestone V-a, the built review's probe core/fr1.kl (~/.cache/kl-va-built-review): accepted, as rustc's twin, with its output.
+
+// for over a user iterator view instance, by view and by value; owning
+struct Ctr<F> { f: F, i: i64, xs: [dyn]i64 }
+impl<F: Fn(i64) -> i64> Iterator for Ctr<F> {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.i >= self.xs.len { return None; }
+        let v = self.xs[self.i];
+        self.i += 1;
+        Some(self.f(v))
+    }
+}
+fn mk(n: i64) -> [dyn]i64 { var xs: [dyn]i64 = []; var i = 0; while i < n { append(&xs, i); i += 1; } xs }
+fn main() {
+    var k = 10;
+    var c = Ctr { f: |x: i64| x + k, i: 0, xs: mk(4) };
+    for v in &c {
+        print(v, " ");
+        if v > 11 { break; }
+    }
+    print("\n");
+    for v in c { print(v, " "); }
+    print("\n");
+    k = 0;
+    var d = Ctr { f: |x: i64| x * 2, i: 0, xs: mk(3) };
+    let s: i64 = d.sum();
+    print(s, " ", k, "\n");
+}
+
+// flags: --leak-check
+// out: 10 11 12 
+// out: 13 
+// out: 6 0
+// stderr: leak check: 0 allocations outstanding

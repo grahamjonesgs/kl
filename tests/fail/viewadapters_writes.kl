@@ -1,0 +1,87 @@
+// Milestone V-a (plan §32.5, VA26, the verification's v1 and v2): a value
+// carries the loans of every view closure type its type holds, whatever
+// it holds now, so a holder emptied (`None`) and filled again through a
+// view or a `swap`, at any depth of enums, still carries the closure's
+// loans: `free(v)` while it may be used is refused (rustc E0505 for the
+// twins).
+
+struct Slot<F> { o: Option<F> }
+
+impl<F: Fn() -> i64> Slot<F> {
+    fn put(var self, f: F) {
+        self.o = Some(f);
+    }
+
+    fn fire(self) -> i64 {
+        match self.o {
+            Some(g) => g(),
+            None => 0,
+        }
+    }
+}
+
+enum E<F> {
+    A(F),
+    B,
+}
+
+struct Deep<F> { o: Option<Option<F>>, r: Result<F, i64>, e: E<F>, t: (Option<F>, i64) }
+
+// v1: emptied by reassignment, filled through a view.
+fn v1() {
+    var v: [dyn]i64 = [];
+    append(&v, 7);
+    let c = || v[0];
+    var s = Slot { o: Some(c) };
+    s = Slot { o: None };
+    s.put(c);
+    free(v);
+    print(s.fire(), "\n");
+}
+
+// v2: swapped with an emptied one.
+fn v2() {
+    var v: [dyn]i64 = [];
+    append(&v, 7);
+    let c = || v[0];
+    var s = Slot { o: Some(c) };
+    var e = Slot { o: Some(c) };
+    e = Slot { o: None };
+    swap(&s, &e);
+    free(v);
+    match e.o {
+        Some(g) => print(g(), "\n"),
+        None => print("none\n"),
+    }
+}
+
+// Every enum layer, emptied, then the closure put back by a field
+// assignment; and a copy out of the field.
+fn layers() {
+    var v: [dyn]i64 = [];
+    append(&v, 7);
+    let c = || v[0];
+    var d = Deep { o: Some(Some(c)), r: Ok(c), e: E.A(c), t: (Some(c), 1) };
+    d = Deep { o: None, r: Err(0), e: E.B, t: (None, 2) };
+    let o2 = d.o;
+    d.e = E.A(c);
+    free(v);
+    match d.e {
+        E.A(g) => print(g(), "\n"),
+        E.B => print("b\n"),
+    }
+    match o2 {
+        Some(Some(g)) => print(g(), "\n"),
+        _ => {}
+    }
+}
+
+fn main() {
+    v1();
+    v2();
+    layers();
+}
+
+// error: viewadapters_writes.kl:38:10: error: cannot free `v` while a read-only view of `v` is in use
+// error: viewadapters_writes.kl:51:10: error: cannot free `v` while a read-only view of `v` is in use
+// error: viewadapters_writes.kl:68:10: error: cannot free `v` while a read-only view of `v` is in use

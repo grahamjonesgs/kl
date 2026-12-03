@@ -1,0 +1,7 @@
+// Milestone V-a, the built verification's probe w3.kl (~/.cache/kl-va-built-review/verify/p): a pattern on an owning part of an owning temporary view instance (Va-f14), or `take` of an `Option` in a template.
+
+// take in a template given a view closure
+fn tk<T>(o: Option<T>) -> i64 { var o = o; let x = take(&o); 1 }
+fn main() { var k = 1; print(tk(Some(|| k)), "\n"); }
+
+// out: 1

@@ -1,0 +1,20 @@
+// Milestone V-a, the built review's probe core/en4.kl (~/.cache/kl-va-built-review): accepted.
+
+// same, value closure: main
+enum E<I> { A(I), B(i64) }
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn main() {
+    var k = 1;
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2);
+    let e = E.A(xs.into_iter().map(move |i| i + k));
+    let r = match e {
+        E.A(it) => total(it),
+        E.B(n) => n,
+    };
+    print(r, "\n");
+}
+
+// flags: --leak-check
+// out: 5
+// stderr: leak check: 0 allocations outstanding

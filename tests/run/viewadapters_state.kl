@@ -1,0 +1,66 @@
+// Milestone V-a (plan §32.10, VA20, fix CC): a closure made in a template
+// is called in the receiver mode it was made with at every instance, so
+// one that becomes a view closure only at a view instance keeps its own
+// state and its owners (no copy is called): a counter, an array it grows,
+// and a stateful closure held by a `Button` made in a generic function.
+// The Rust twins print the same; --checked --leak-check are clean.
+
+// flags: --leak-check
+
+fn apply3<G: FnMut() -> i64>(g: G) -> i64 {
+    var g = g;
+    g();
+    g();
+    g()
+}
+
+fn count_calls<F: Fn() -> i64>(f: F) -> i64 {
+    var k = 0;
+    let g = move || {
+        k += 1;
+        f() * 100 + k
+    };
+    apply3(g)
+}
+
+fn grow<F: Fn() -> i64>(f: F) -> i64 {
+    var v: [dyn]i64 = [];
+    let g = move || {
+        append(&v, f());
+        v.len
+    };
+    apply3(g)
+}
+
+struct Button<F> { on_press: F, n: i64 }
+
+impl<F: FnMut() -> i64> Button<F> {
+    fn press(var self) -> i64 {
+        self.n += 1;
+        self.on_press()
+    }
+}
+
+/// A button whose closure, made here, counts its own presses and calls
+/// the closure `f` given (a view closure at the caller's instance).
+fn counting<F: Fn() -> i64>(f: F) -> i64 {
+    var c = 0;
+    var b = Button { on_press: move || {
+        c += 1;
+        f() + c
+    }, n: 0 };
+    b.press();
+    b.press();
+    b.press() + b.n * 10
+}
+
+fn main() {
+    var n = 3;
+    print(count_calls(|| n), " ", grow(|| n), " ", counting(|| n), "\n");
+    n = 4;
+    print(count_calls(move || n), " ", grow(move || n), " ", counting(move || n), "\n");
+}
+
+// out: 303 3 36
+// out: 403 3 37
+// stderr: leak check: 0 allocations outstanding

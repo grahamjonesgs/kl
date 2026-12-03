@@ -1,0 +1,43 @@
+// Milestone V-a (plan §32.10, §32.16): view adapters in an interrupt
+// handler, bare metal: an adapter over a range whose closure views a
+// handler local and a constant table, summed; a struct holding a view
+// closure. No heap.
+use board;
+
+shared var ticks: u32 = 0;
+shared var total: i64 = 0;
+
+let TABLE: [4]i64 = [1, 2, 3, 4];
+
+struct Scale<F> {
+    f: F,
+}
+
+impl<F: Fn(i64) -> i64> Scale<F> {
+    fn apply(self, x: i64) -> i64 {
+        (self.f)(x)
+    }
+}
+
+interrupt Timer.tick {
+    var k: i64 = 2;
+    let s: i64 = (0..4).map(|i| TABLE[i] * k).filter(|x| *x > k).sum();
+    let sc = Scale { f: |x: i64| x - k };
+    total += sc.apply(s);
+    k = 0;
+    total += k;
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 30_000;
+    Timer.mask.timer = 1;
+    while ticks < 10 {
+        Board.leds = ticks as u16;
+    }
+    Timer.mask.timer = 0;
+    print("ticks: ", ticks >= 10, " each adds 16: ", total == ticks as i64 * 16, "\n");
+}
+
+// targets: baremetal
+// out: ticks: true each adds 16: true

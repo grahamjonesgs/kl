@@ -1,0 +1,8 @@
+// Milestone V-a, the built review's probe esc/d04.kl (~/.cache/kl-va-built-review): refused.
+
+struct Inner<F> { f: F }
+impl<F> Drop for Inner<F> { fn drop(var self) { print("drop inner\n"); } }
+struct D<F> { i: Inner<F> }
+fn main() { var k = 1; let d = D { i: Inner { f: || k } }; k = 2; print(k, "\n"); }
+
+// error: vareview_esc_d04.kl:6:32: error: `D` keeps its `F`, so the closure given for it can't hold a view

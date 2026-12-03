@@ -1,0 +1,34 @@
+// Milestone V-a, the built review's probe tools/d1.kl (~/.cache/kl-va-built-review): accepted.
+
+//! A doc probe.
+
+/// A button.
+pub struct Button<F> { on: F, n: i64 }
+
+impl<F: FnMut(i64)> Button<F> {
+    /// Press it.
+    pub fn press(var self, by: i64) { self.n += 1; (self.on)(by); }
+}
+
+/// Count.
+pub fn count_big<I: Iterator<Item = i64>>(it: I, lim: i64) -> i64 {
+    var n = 0;
+    for x in it { if x > lim { n += 1; } }
+    n
+}
+
+/// Keeps.
+pub fn keep<T>(x: T) -> [dyn]T { var v: [dyn]T = []; append(&v, x); v }
+
+/// A trait.
+pub trait Act { fn act(self) -> i64; }
+
+fn main() {
+    var off = 1;
+    var t = 0;
+    var b = Button { on: |by: i64| t += by, n: 0 };
+    b.press(2);
+    print(count_big((0..5).map(|x| x + off), 2), " ", t, "\n");
+}
+
+// out: 3 2

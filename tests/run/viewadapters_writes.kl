@@ -1,0 +1,136 @@
+// Milestone V-a (plan §32.5, VA19, VA26: p13, p15, p30, p34, p36): writes
+// and swaps of closure-held values through views, in generic and concrete
+// code. A value of the same closure-held type holds the same views, and
+// its holder carries that closure type's loans whatever it holds now.
+
+struct MyMap<I, F> { iter: I, f: F }
+
+impl<I, F> Iterator for MyMap<I, F>
+where
+    I: Iterator,
+    F: FnMut(I.Item) -> i64,
+{
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        let x = self.iter.next()?;
+        Some(self.f(x))
+    }
+}
+
+fn my_map<I: Iterator, F: FnMut(I.Item) -> i64>(it: I, f: F) -> MyMap<I, F> {
+    MyMap { iter: it, f: f }
+}
+
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 {
+    var s = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+struct Wrap<I> { inner: I }
+
+/// p15: a write through a view, in a template.
+fn reset<I: Iterator>(w: *Wrap<I>, it: I) {
+    w.inner = it;
+}
+
+/// p34: a swap through views, in a template.
+fn sw<I>(a: *I, b: *I) {
+    swap(a, b);
+}
+
+struct Button<F> { on_press: F, n: i64 }
+
+impl<F: FnMut(i64)> Button<F> {
+    fn press(var self, by: i64) {
+        self.n += 1;
+        self.on_press(by);
+    }
+
+    /// p30: a setter.
+    fn set(var self, f: F) {
+        self.on_press = f;
+    }
+}
+
+struct Slot<F> { o: Option<F> }
+
+impl<F: Fn() -> i64> Slot<F> {
+    fn put(var self, f: F) {
+        self.o = Some(f);
+    }
+
+    fn fire(self) -> i64 {
+        match self.o {
+            Some(g) => g(),
+            None => 0,
+        }
+    }
+}
+
+fn main() {
+    // p13: a field of a local given the same closure.
+    var scale = 2;
+    let c = |x: i64| x * scale;
+    var m = my_map(0..4, c);
+    m.f = c;
+    print(total(m), "\n");
+
+    // p15.
+    var a = 1;
+    let ca = |x: i64| x + a;
+    var w = Wrap { inner: my_map(0..3, ca) };
+    reset(&w, my_map(4..6, ca));
+    print(total(w.inner), "\n");
+
+    // p30.
+    var k = 3;
+    let pr = |by: i64| print(by * k, "\n");
+    var b = Button { on_press: pr, n: 0 };
+    b.set(pr);
+    b.press(4);
+
+    // p34.
+    var s = 2;
+    let cs = |x: i64| x * s;
+    var m1 = my_map(0..2, cs);
+    var m2 = my_map(5..7, cs);
+    sw(&m1, &m2);
+    print(total(m1), " ", total(m2), "\n");
+
+    // p36: through a view of a local.
+    var s2 = 2;
+    let c2 = |x: i64| x * s2;
+    var m3 = my_map(0..3, c2);
+    let p = &m3;
+    p.f = c2;
+    print(total(m3), "\n");
+
+    // A slot emptied, then filled through a view: it carries the
+    // closure's loans throughout (VA26).
+    var v = 7;
+    let cv = || v + 1;
+    var sl = Slot { o: Some(cv) };
+    sl = Slot { o: None };
+    print(sl.fire(), " ");
+    sl.put(cv);
+    print(sl.fire(), "\n");
+
+    scale = 0;
+    a = 0;
+    k = 0;
+    s = 0;
+    s2 = 0;
+    v = 0;
+    print(scale + a + k + s + s2 + v, "\n");
+}
+
+// out: 12
+// out: 11
+// out: 12
+// out: 22 2
+// out: 6
+// out: 0 8
+// out: 0

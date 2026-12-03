@@ -1,0 +1,45 @@
+// Milestone V-a, the built review's probe tools/a1_fnbounds.kl (~/.cache/kl-va-built-review): accepted.
+
+// Generic code with Fn bounds: call-only, kept, returned, stored; value closures and view closures.
+struct Button<F> { on: F, n: i64 }
+impl<F: Fn(i64) -> i64> Button<F> {
+    fn press(var self, x: i64) -> i64 { self.n += 1; (self.on)(x) }
+}
+fn apply<F: Fn(i64) -> i64>(f: F, x: i64) -> i64 { f(x) }
+fn twice<F: FnMut(i64)>(f: F) { var f = f; f(1); f(2); }
+fn keep<F: Fn(i64) -> i64>(f: F) -> Button<F> { Button { on: f, n: 0 } }
+fn give<F: Fn(i64) -> i64>(f: F) -> F { f }
+fn opt<F: Fn(i64) -> i64>(f: F) -> Option<F> { Some(f) }
+fn store<F: Fn(i64) -> i64>(f: F) -> [dyn]F { var v: [dyn]F = []; append(&v, f); v }
+fn compose<F: Fn(i64) -> i64, G: Fn(i64) -> i64>(f: F, g: G, x: i64) -> i64 { g(f(x)) }
+fn main() {
+    var k = 3;
+    let s = format("hello");
+    print(apply(|x| x + k, 1), " ", apply(move |x| x * k, 2), "\n");
+    var tot = 0;
+    twice(|x: i64| tot += x);
+    print(tot, "\n");
+    var b = keep(move |x| x + 100);
+    print(b.press(1), " ", b.n, "\n");
+    let g = give(move |x| x + s.len);
+    print(g(1), "\n");
+    let o = opt(move |x| x - 1);
+    match o { Some(f) => print(f(10), "\n"), None => {} }
+    let v = store(move |x| x * 2);
+    print((v[0])(21), " ", v.len, "\n");
+    print(compose(|x| x + k, move |x| x * 2, 5), "\n");
+    let t = format("abc");
+    let h = move |x: i64| x + t.len;
+    print(apply(h, 1), "\n");
+}
+
+// flags: --leak-check
+// out: 4 6
+// out: 3
+// out: 101 1
+// out: 6
+// out: 9
+// out: 42 1
+// out: 16
+// out: 4
+// stderr: leak check: 0 allocations outstanding

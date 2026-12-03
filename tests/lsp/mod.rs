@@ -393,6 +393,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     traits(s)?;
     closures(s)?;
     closures_lib(s)?;
+    viewadapters(s)?;
     traits_review_c::traits_review_c(s)?;
     gtraits(s)?;
     fixes_x(s)?;
@@ -1759,6 +1760,31 @@ fn gtraits(s: &mut Session) -> Result<(), String> {
 }
 
 /// Milestone J-b's library in the language server (plan §30.9).
+/// Milestone V-a (plan §32.12): hover says whether a type parameter
+/// admits views (or why it keeps its values), and what a local holding a
+/// view instance views.
+fn viewadapters(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/viewadapters");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with view adapters", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(5200, "textDocument/hover", &at(&uri, pos(&text, "I: Iterator<Item", 0, 0)))?;
+    has("hover on a parameter admitting views", &h, &["a type parameter of `total`", "may be a view: given an iterator or a value holding a closure that holds views, it only moves, calls, views and returns it"])?;
+    let h = s.request(5201, "textDocument/hover", &at(&uri, pos(&text, "keep<T>", 0, 5)))?;
+    has("hover on a parameter keeping its values", &h, &["a type parameter of `keep`", "keeps it, so it can't be a view: its result `[dyn]T` holds `T` in another type (line 22)"])?;
+    let h = s.request(5202, "textDocument/hover", &at(&uri, pos(&text, "Button<F> { on_press", 0, 7)))?;
+    has("hover on a struct's parameter", &h, &["may be a view"])?;
+    let h = s.request(5203, "textDocument/hover", &at(&uri, pos(&text, "let big", 0, 4)))?;
+    has("hover on a local holding a view adapter", &h, &["a view: it holds `{closure@main.kl:30:30}`, which views `lim` (read-only); while it may be used, `lim` can't be changed but as its closures do"])?;
+    let h = s.request(5204, "textDocument/hover", &at(&uri, pos(&text, "var b = Button", 0, 4)))?;
+    has("hover on a local holding a `Button` of a closure", &h, &["which views `sum` (writable)"])?;
+    let h = s.request(5205, "textDocument/hover", &at(&uri, pos(&text, "let r = &b", 0, 4)))?;
+    has("hover on a view of a view instance", &h, &["a view of a view that holds `{closure@main.kl:33:32}`, which views `sum` (writable)", "it holds the loans of the place it views and of what that holds"])?;
+    Ok(())
+}
+
 fn closures_lib(s: &mut Session) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/closures_lib");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
@@ -1803,18 +1829,18 @@ fn closures_lib(s: &mut Session) -> Result<(), String> {
     has("completion on a `[dyn]`", &c, &[r#""label":"sort""#, r#""label":"sort_by_key""#, r#""label":"retain""#, r#""label":"into_iter""#])?;
     let c = s.request(5107, "textDocument/completion", &dot(&half, "    rg."))?;
     has("completion on a range", &c, &[r#""label":"map""#, r#""label":"fold""#, r#""label":"any""#])?;
-    // A lazy adapter given a closure that views a `var`: `move` and the
-    // `let` copy are offered, and either applied compiles.
+    // A lazy adapter given a closure that views a `var` (refused by J-b,
+    // with `move` and the `let` copy offered).
     let lazy = text.replace("    let total: i64 = (0..4).map(|x| x + 1).sum();", "    var k = 1;\n    k += 1;\n    let total: i64 = (0..4).map(|x| x + k).sum();");
     change(s, &uri, 3, &lazy);
-    let (l, c) = pos(&lazy, "(0..4).map(|x| x + k)", 0, 0);
-    let ca = format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":{l},"character":{c}}},"end":{{"line":{l},"character":{}}}}},"context":{{"diagnostics":[]}}}}"#, q(&uri), c + 1);
-    let a = result(s.request(5108, "textDocument/codeAction", &ca))?;
-    has("the fixes for a lazy adapter's closure reading a `var`", &a.to_string(), &[r#""title":"write `move`""#, r#""newText":"let k = k;\n    ""#])?;
+    // Since milestone V-a the adapter holding it is a view, and accepted:
+    // no error, so no fix.
+    let d = s.latest_diagnostics(&uri)?;
+    has("a lazy adapter's closure reading a `var` (milestone V-a)", &d, &[r#""diagnostics":[]"#])?;
     let moved = lazy.replace("map(|x| x + k)", "map(move |x| x + k)");
     change(s, &uri, 4, &moved);
     let d = s.latest_diagnostics(&uri)?;
-    has("the `move` fix applied", &d, &[r#""diagnostics":[]"#])?;
+    has("the `move` form", &d, &[r#""diagnostics":[]"#])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }
@@ -1888,29 +1914,37 @@ fn closures(s: &mut Session) -> Result<(), String> {
         let (l, c) = pos(t, pat, 0, k);
         format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":{l},"character":{c}}},"end":{{"line":{l},"character":{}}}}},"context":{{"diagnostics":[]}}}}"#, q(&uri), c + 1)
     };
-    let reads = text.replace("let h = keep(move |x| x * limit);", "var big = 4;\n    let h = keep(|x| x * big);");
+    // Since milestone V-a `keep` takes a closure holding views (its
+    // `Holder` is then a view): no error, and hover says so.
+    let viewed = text.replace("let h = keep(move |x| x * limit);", "var big = 4;\n    let h = keep(|x| x * big);");
+    change(s, &uri, 60, &viewed);
+    let d = s.latest_diagnostics(&uri)?;
+    has("`keep` given a closure that views a `var` (milestone V-a)", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(5021, "textDocument/hover", &at(&uri, pos(&viewed, "fn keep", 0, 4)))?;
+    has("hover on `keep`, which may be a view (milestone V-a)", &h, &["`F` is kept (the result `Holder<F>` holds `F`), and may be a view: a closure holding views makes what keeps it a view"])?;
+    let reads = text.replace("let h = keep(move |x| x * limit);", "var big = 4;\n    let h = stash(|x| x * big);");
     change(s, &uri, 2, &reads);
-    let a = result(s.request(5011, "textDocument/codeAction", &ca(&reads, "keep(|x| x * big)", 0)))?;
+    let a = result(s.request(5011, "textDocument/codeAction", &ca(&reads, "stash(|x| x * big)", 0)))?;
     has("the fixes for a closure reading a `var`", &a.to_string(), &[r#""title":"write `move`""#, r#""newText":"move ""#, r#""newText":"let big = big;\n    ""#])?;
     // Applied, the `let` copy compiles; with the `var` written after the
     // closure it isn't offered (the `let` would shadow it there: the
     // verification's MINOR 2), and `move` is.
-    let copied = reads.replace("    let h = keep(|x| x * big);", "    let big = big;\n    let h = keep(|x| x * big);");
+    let copied = reads.replace("    let h = stash(|x| x * big);", "    let big = big;\n    let h = stash(|x| x * big);");
     change(s, &uri, 50, &copied);
     let d = s.latest_diagnostics(&uri)?;
     has("the `let` copy applied", &d, &[r#""diagnostics":[]"#])?;
-    let later = reads.replace("    let h = keep(|x| x * big);", "    let h = keep(|x| x * big);\n    big += 1;");
+    let later = reads.replace("    let h = stash(|x| x * big);", "    let h = stash(|x| x * big);\n    big += 1;");
     change(s, &uri, 51, &later);
-    let a = result(s.request(5020, "textDocument/codeAction", &ca(&later, "keep(|x| x * big)", 0)))?;
+    let a = result(s.request(5020, "textDocument/codeAction", &ca(&later, "stash(|x| x * big)", 0)))?;
     has("`move` for a `var` written after the closure", &a.to_string(), &[r#""title":"write `move`""#])?;
     lacks("no `let` copy for a `var` written after the closure", &a.to_string(), &["let big = big;"])?;
-    let moved = later.replace("keep(|x| x * big)", "keep(move |x| x * big)");
+    let moved = later.replace("stash(|x| x * big)", "stash(move |x| x * big)");
     change(s, &uri, 52, &moved);
     let d = s.latest_diagnostics(&uri)?;
     has("the `move` fix applied", &d, &[r#""diagnostics":[]"#])?;
-    let writes = text.replace("let h = keep(move |x| x * limit);", "let h = keep(|x| { total += x; x });");
+    let writes = text.replace("let h = keep(move |x| x * limit);", "let h = stash(|x| { total += x; x });");
     change(s, &uri, 3, &writes);
-    let a = result(s.request(5012, "textDocument/codeAction", &ca(&writes, "keep(|x| { total", 0)))?;
+    let a = result(s.request(5012, "textDocument/codeAction", &ca(&writes, "stash(|x| { total", 0)))?;
     lacks("no `move` for a closure writing a `var`", &a.to_string(), &["write `move`"])?;
     let param = text.replace("    var f = f;\n    for i in 0..n {", "    for i in 0..n {");
     change(s, &uri, 4, &param);

@@ -1,0 +1,23 @@
+// Milestone V-a, the built review's probe core/cc1.kl (~/.cache/kl-va-built-review): refused; rustc accepts its twin (a cost, plan §32.19).
+
+// CC at a view instance: a template-made stateful closure inside an adapter
+fn count_calls<I: Iterator<Item = i64>, F: Fn(i64) -> i64>(it: I, f: F) -> i64 {
+    var k = 0;
+    let s: i64 = it.map(move |x| { k += 1; f(x) * 100 + k }).sum();
+    s
+}
+fn grow<I: Iterator<Item = i64>, F: Fn(i64) -> i64>(it: I, f: F) -> i64 {
+    var acc: [dyn]i64 = [];
+    let s: i64 = it.map(move |x| { append(&acc, f(x)); acc.len }).sum();
+    s
+}
+fn main() {
+    var n = 3;
+    print(count_calls(0..3, |x| x + n), "\n");
+    print(grow(0..5, |x| x * n), "\n");
+    var m = 2;
+    let inner = (0..4).map(|x| x * m);
+    print(count_calls(inner, |x| x + n), "\n");
+}
+
+// error: vareview_core_cc1.kl:11:18: error: a closure can't both be an owner and hold a view: `{closure@vareview_core_cc1.kl:11:25}`

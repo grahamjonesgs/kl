@@ -1,0 +1,12 @@
+// Milestone V-a, the built review's probe core/en9.kl (~/.cache/kl-va-built-review): accepted.
+
+// V-a: if let
+enum E<I> { A(I), B(i64) }
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn main() {
+    var k = 1;
+    let e = E.A((1..3).map(|i| i + k));
+    if let E.A(it) = e { print(total(it), "\n"); }
+}
+
+// out: 5

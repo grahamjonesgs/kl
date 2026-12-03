@@ -1,0 +1,19 @@
+// Milestone V-a, the built review's probe core/pf1.kl (~/.cache/kl-va-built-review): refused, as rustc refuses its twin (E0373).
+
+// a pointer to the closure field of a view instance, deref-copied out of a block
+struct W<F> { f: F, n: i64 }
+impl<F: Fn() -> i64> W<F> {
+    fn fref(self) -> *const F { &self.f }
+}
+fn main() {
+    let h = {
+        var xs: [dyn]i64 = [];
+        append(&xs, 5);
+        let w = W { f: || xs[0], n: 1 };
+        let p = w.fref();
+        *p
+    };
+    print(h(), "\n");
+}
+
+// error: vareview_core_pf1.kl:15:5: error: `xs` is dropped here, at the end of its block, while a view of it is in use

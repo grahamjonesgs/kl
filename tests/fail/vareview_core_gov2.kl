@@ -1,0 +1,16 @@
+// Milestone V-a, the built review's probe core/gov2.kl (~/.cache/kl-va-built-review): refused.
+
+// main: a call-only F viewed by a closure that owns, in the template
+fn ap<G: Fn() -> i64>(g: G) -> i64 { g() }
+fn g<F: Fn() -> i64>(f: F) -> i64 {
+    let s = format("ab");
+    let p = &f;
+    let h = move || (*p)() + s.len;
+    ap(h)
+}
+fn main() {
+    var k = 1;
+    print(g(|| k), "\n");
+}
+
+// error: vareview_core_gov2.kl:8:13: error: this closure would hold a view of `p` and own `s`, and a closure, like a tuple, can't hold both

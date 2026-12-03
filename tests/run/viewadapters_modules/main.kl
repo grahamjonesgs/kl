@@ -1,0 +1,21 @@
+// Milestone V-a (plan §32.16): a view adapter made in one module and
+// consumed by another's generic function, and a module's generic struct
+// holding a view closure made here.
+use make;
+use eat;
+
+fn main() {
+    var k = 2;
+    let m = make.scaled(4, |x| x * k);
+    print(eat.total(m), " ");
+    var hits = 0;
+    var c = make.Counter.new(|x: i64| hits += x);
+    c.bump(3);
+    c.bump(4);
+    print(c.count(), " ", hits, "\n");
+    k = 0;
+    print(k, "\n");
+}
+
+// out: 12 2 7
+// out: 0

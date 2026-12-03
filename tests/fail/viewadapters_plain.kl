@@ -1,0 +1,22 @@
+// Milestone V-a (plan §32.3, VA2): only closure-held views pass through
+// type arguments. A plain view (`str`, `*T`, a slice) or a value holding
+// one outside a closure, given to a parameter that admits views, keeps
+// U's refusal and message (V-b admits plain views).
+
+fn wrap<T>(x: T) -> Option<T> {
+    Some(x)
+}
+
+fn main() {
+    var n = 3;
+    let s = format("abc");
+    let t: str = s;
+    let a = wrap(t);
+    let b = wrap(&n);
+    let c = wrap((&n, 1));
+}
+
+// error: viewadapters_plain.kl:14:13: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: viewadapters_plain.kl:15:13: error: `*i64` is a view, and a type parameter stands for a type that can be stored
+// error: viewadapters_plain.kl:16:13: error: `(*i64, i64)` holds a view, and a type parameter stands for a type that can be stored
+// no-error: keeps its

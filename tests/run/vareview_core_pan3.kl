@@ -1,0 +1,11 @@
+// Milestone V-a, the built review's probe core/pan3.kl (~/.cache/kl-va-built-review): accepted.
+
+// non-owning view instance: field of a temporary
+struct W<F> { f: F, n: i64 }
+fn main() {
+    var k = 1;
+    let r = W { f: || k, n: 1 }.f;
+    print(r(), "\n");
+}
+
+// out: 1

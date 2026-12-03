@@ -1,0 +1,38 @@
+// Milestone V-a (plan §32.4.1, VA28 as built, VA29; p32, mx1, mx2): a
+// tuple, `Option`, `Result` or closure can't both own memory and hold a
+// view (the mixed rule), at any instance: an adapter that owns an array
+// and holds a view closure, wrapped in an `Option` by a generic function
+// (p32) or made in one (mx1), and a tuple given a view closure and an
+// owning one (mx2), are refused where the concrete type is formed.
+// (Rust has no mixed rule and accepts each: §32.19's costs.)
+
+use iter;
+
+fn wrap<T>(x: T) -> Option<T> {
+    Some(x)
+}
+
+fn opt_map<F: FnMut(i64) -> i64>(v: [dyn]i64, f: F) -> Option<iter.Map<iter.IntoIter<i64>, F, i64>> {
+    Some(v.into_iter().map(f))
+}
+
+fn pair<A, B>(a: A, b: B) -> (A, B) {
+    (a, b)
+}
+
+fn main() {
+    var scale = 2;
+    var v: [dyn]i64 = [];
+    append(&v, 1, 2, 3);
+    let o = wrap(v.into_iter().map(|x| x * scale));
+    var w: [dyn]i64 = [];
+    append(&w, 4);
+    let o2 = opt_map(w, |x: i64| x * scale);
+    let s = format("hello");
+    let t = pair(|x: i64| x * scale, move || s.len);
+}
+
+// error: viewadapters_mixed.kl:27:9: error: an `Option` can't both be an owner and hold a view
+// error: viewadapters_mixed.kl:30:9: error: an `Option` can't both be an owner and hold a view
+// error: viewadapters_mixed.kl:32:9: error: a tuple can't both be an owner and hold a view
+// error: = help: use it where it is made: `.sum()`, a `for` loop; or give its closure what it needs by value (`move`)

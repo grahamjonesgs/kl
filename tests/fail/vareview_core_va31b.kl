@@ -1,0 +1,16 @@
+// Milestone V-a, the built review's probe core/va31b.kl (~/.cache/kl-va-built-review): refused.
+
+// VA31: a view instance reading x and one writing x, to one call
+fn f<I: Iterator<Item = i64>, J: Iterator<Item = i64>>(a: I, b: J) -> i64 {
+    var s = 0;
+    for v in a.zip(b) { s += v.0 * 10 + v.1; }
+    s
+}
+fn main() {
+    var x = 1;
+    let m = (0..3).map(|i| i + x);
+    let n = (0..3).map(|i| { x += 1; i });
+    print(f(m, n), "\n");
+}
+
+// error: vareview_core_va31b.kl:12:30: error: cannot take a writable view of `x` while a read-only view of `x` is in use

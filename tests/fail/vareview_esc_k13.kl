@@ -1,0 +1,7 @@
+// Milestone V-a, the built review's probe esc/k13.kl (~/.cache/kl-va-built-review): refused.
+
+fn stash<T: Copy>(t: T) -> T { var v: [dyn]T = []; append(&v, t); let r = v[0]; r }
+fn h<T: Copy>(t: T) -> T { let f = stash::<T>; f(t) }
+fn main() { var k = 1; let c = || k; let r = h(c); print(r(), "\n"); }
+
+// error: vareview_esc_k13.kl:4:41: error: Kl writes explicit type arguments after a `.`: `f.<T>(...)`, not `f::<T>(...)`

@@ -1,0 +1,23 @@
+// Milestone V-a, the built review's probe core/gx2.kl (~/.cache/kl-va-built-review): refused.
+
+// VA7: an associated type standing for the closure
+trait Get {
+    type Out;
+    fn get(self) -> Self.Out;
+}
+struct Button<F> { on_press: F, n: i64 }
+impl<F: Fn(i64) -> i64 + Copy> Get for Button<F> {
+    type Out = F;
+    fn get(self) -> F { self.on_press }
+}
+fn grab<T: Get>(t: T) -> T.Out { t.get() }
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 5);
+    let b = Button { on_press: |x: i64| x + xs[0], n: 0 };
+    let h = grab(b);
+    free(xs);
+    print(h(1), "\n");
+}
+
+// error: vareview_core_gx2.kl:17:13: error: `Button` keeps its `F`, so the closure given for it can't hold a view

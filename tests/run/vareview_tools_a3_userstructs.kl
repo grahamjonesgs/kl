@@ -1,0 +1,38 @@
+// Milestone V-a, the built review's probe tools/a3_userstructs.kl (~/.cache/kl-va-built-review): accepted.
+
+// User generic structs and enums holding value closures, in tuples, Options, boxes, arrays.
+struct Holder<F> { f: F, tag: String }
+enum Act<F> { Go(F), Stop }
+impl<F: Fn(i64) -> i64> Holder<F> {
+    fn call(self, x: i64) -> i64 { (self.f)(x) + self.tag.len }
+}
+fn mk(n: i64) -> Holder<fn(i64) -> i64> { Holder { f: |x| x + 1, tag: format("t") } }
+fn main() {
+    let name = format("abc");
+    let h = Holder { f: move |x: i64| x * 2 + name.len, tag: format("tt") };
+    print(h.call(5), "\n");
+    let pair = (h, format("p"));
+    print(pair.0.call(1), " ", pair.1, "\n");
+    let o: Option<Holder<fn(i64) -> i64>> = Some(mk(1));
+    if let Some(hh) = o { print(hh.call(1), "\n"); }
+    let b = Holder { f: move |x: i64| x - 1, tag: format("") };
+    print(b.call(10), "\n");
+    var v: [dyn]Act<fn(i64) -> i64> = [];
+    append(&v, Act.Go(|x| x * 3));
+    append(&v, Act.Stop);
+    for i in 0..v.len { match v[i] { Act.Go(f) => print(f(2), " "), Act.Stop => print("stop ") } }
+    print("\n");
+    let k = 7;
+    let c = move |x: i64| x + k;
+    let t = (c, format("own"));
+    print((t.0)(1), " ", t.1, "\n");
+}
+
+// flags: --leak-check
+// out: 15
+// out: 7 p
+// out: 3
+// out: 9
+// out: 6 stop 
+// out: 8 own
+// stderr: leak check: 0 allocations outstanding

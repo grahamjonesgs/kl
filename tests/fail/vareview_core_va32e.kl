@@ -1,0 +1,16 @@
+// Milestone V-a, the built review's probe core/va32e.kl (~/.cache/kl-va-built-review): refused.
+
+// VA32: a closure capturing &m (VA13) of an owning adapter, adapter consumed, closure called
+fn main() {
+    var x = 1;
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2, 3);
+    var m = xs.into_iter().map(|i| i + x);
+    let g = || m.next();
+    print(g(), "\n");
+    let s: i64 = m.sum();
+    print(s, "\n");
+    print(g(), "\n");
+}
+
+// error: vareview_core_va32e.kl:11:18: error: cannot move `m` while a view of `m` is in use

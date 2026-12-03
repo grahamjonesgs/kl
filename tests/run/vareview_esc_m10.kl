@@ -1,0 +1,12 @@
+// Milestone V-a, the built review's probe esc/m10.kl (~/.cache/kl-va-built-review): accepted.
+
+struct W<F> { f: F }
+struct P<A, B> { a: A, b: B }
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn mk() -> [dyn]i64 { var xs: [dyn]i64 = []; append(&xs, 1, 2, 3); xs }
+fn hold<F: Fn() -> i64>(f: F) -> W<F> { W { f: f } }
+fn main() { var k = 1; let xs = mk(); let it = xs.into_iter().map(|i| i + k); let w = hold(move || 3); let p = P { a: it, b: w }; print(total(p.a) + p.b.f(), "\n"); }
+
+// flags: --leak-check
+// out: 12
+// stderr: leak check: 0 allocations outstanding

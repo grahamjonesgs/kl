@@ -1,0 +1,22 @@
+// Milestone V-a, the built review's probe core/gx3.kl (~/.cache/kl-va-built-review): refused.
+
+// VA7 via Iterator: Item = F
+struct Rep<F> { f: F, n: i64 }
+impl<F: Copy> Iterator for Rep<F> {
+    type Item = F;
+    fn next(var self) -> Option<F> {
+        if self.n == 0 { return None; }
+        self.n -= 1;
+        Some(self.f)
+    }
+}
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 5);
+    var r = Rep { f: |x: i64| x + xs[0], n: 2 };
+    let h = r.next();
+    free(xs);
+    match h { Some(g) => print(g(1), "\n"), None => print(0, "\n") }
+}
+
+// error: vareview_core_gx3.kl:16:13: error: `Rep` keeps its `F`, so the closure given for it can't hold a view

@@ -1,0 +1,15 @@
+// Milestone V-a, the built review's probe core/gov1.kl (~/.cache/kl-va-built-review): refused.
+
+// main: a call-only F viewed in a tuple beside an owner, in the template
+fn g<F: Fn() -> i64>(f: F) -> i64 {
+    let s = format("ab");
+    let t = (&f, s);
+    let r = (*t.0)();
+    r + t.1.len
+}
+fn main() {
+    var k = 1;
+    print(g(|| k), "\n");
+}
+
+// error: vareview_core_gov1.kl:6:13: error: a tuple can't hold both an owner (String) and a view (*const F)

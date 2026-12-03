@@ -1,0 +1,7 @@
+// Milestone V-a, the built review's probe esc/e15.kl (~/.cache/kl-va-built-review): accepted.
+
+struct W<F> { f: F }
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn main() { var k = 1; var w = W { f: || k }; let r = loop { if k > 0 { break w.f(); } }; k = 9; print(r, "\n"); }
+
+// out: 1

@@ -1,0 +1,66 @@
+// Milestone V-a (plan §32.4.2, §32.16): every `Iterator` method called on
+// an adapter holding a view closure (`Self` a view), one line each, and
+// the closures the methods take holding views too.
+
+fn main() {
+    var k = 1;
+    var lim = 2;
+    let sq = |x: i64| x * x;
+    var n3 = (0..5).map(|x| x + k);
+    print((0..5).map(|x| x + k).count(), " ", (0..5).map(|x| x + k).last(), " ", n3.nth(2), "\n");
+    let s: i64 = (0..5).map(|x| x + k).sum();
+    let p: i64 = (1..5).map(|x| x + k).product();
+    print(s, " ", p, " ", (0..5).map(|x| x + k).max(), " ", (0..5).map(|x| x + k).min(), "\n");
+    let e: i64 = (0..3).map(|x| x + k).enumerate().map(|(i, v)| i * v).sum();
+    let z: i64 = (0..3).map(|x| x + k).zip((0..3).map(|x| x * lim)).map(|(a, b)| a * b).sum();
+    let c: i64 = (0..2).map(|x| x + k).chain(5..6).sum();
+    let t: i64 = (0..9).map(|x| x + k).take(3).sum();
+    let sk: i64 = (0..5).map(|x| x + k).skip(3).sum();
+    let st: i64 = (0..9).map(|x| x + k).step_by(3).sum();
+    print(e, " ", z, " ", c, " ", t, " ", sk, " ", st, "\n");
+    var pk = (0..3).map(|x| x + k).peekable();
+    print(pk.peek(), " ", pk.next(), "\n");
+    let fl: i64 = (0..4).map(|x| x + k).filter(|x| *x > lim).map(sq).sum();
+    let fm: i64 = (0..4).map(|x| x + k).filter_map(|x| if x > lim { Some(x) } else { None }).sum();
+    let tw: i64 = (0..9).map(|x| x + k).take_while(|x| *x < 4 + lim).sum();
+    let sw: i64 = (0..6).map(|x| x + k).skip_while(|x| *x < 4 + lim).sum();
+    let mw: i64 = (0..9).map(|x| x + k).map_while(|x| if x < lim + 2 { Some(x) } else { None }).sum();
+    print(fl, " ", fm, " ", tw, " ", sw, " ", mw, "\n");
+    var seen = 0;
+    let ins: i64 = (0..4).map(|x| x + k).inspect(|_| seen += 1).sum();
+    let fmp: i64 = (0..3).map(|x| x + k).flat_map(|x| 0..x).sum();
+    let sc: i64 = (0..4).map(|x| x + k).scan(0, |a, x| {
+        *a += x;
+        Some(*a * lim)
+    }).sum();
+    print(ins, " ", seen, " ", fmp, " ", sc, "\n");
+    var acc = 0;
+    (0..4).map(|x| x + k).for_each(|x| acc += x * lim);
+    let fo = (0..4).map(|x| x + k).fold(0, |a, x| a + x * lim);
+    let re = (0..4).map(|x| x + k).reduce(|a, b| a * lim + b);
+    print(acc, " ", fo, " ", re, "\n");
+    print((0..4).map(|x| x + k).any(|x| x > lim), " ", (0..4).map(|x| x + k).all(|x| x > lim), " ", (0..4).map(|x| x + k).find(|x| *x > lim), "\n");
+    print((0..4).map(|x| x + k).find_map(|x| if x > lim { Some(x * 10) } else { None }), " ", (0..4).map(|x| x + k).position(|x| x == lim), "\n");
+    print((0..4).map(|x| x + k).max_by_key(|x| *x % lim), " ", (0..4).map(|x| x + k).min_by_key(|x| *x % lim), "\n");
+    let by = |a: *const i64, b: *const i64| {
+        let (ka, kb) = (*a % lim, *b % lim);
+        ka.cmp(&kb)
+    };
+    print((0..4).map(|x| x + k).max_by(by), " ", (0..4).map(|x| x + k).min_by(by), "\n");
+    k = 0;
+    lim = 0;
+    print(k + lim, "\n");
+}
+
+// out: 5 Some(5) Some(3)
+// out: 15 120 Some(5) Some(1)
+// out: 8 16 8 6 9 12
+// out: Some(1) Some(1)
+// out: 25 7 15 6 6
+// out: 10 4 4 40
+// out: 20 20 Some(26)
+// out: true false Some(3)
+// out: Some(30) Some(1)
+// out: Some(3) Some(2)
+// out: Some(3) Some(2)
+// out: 0

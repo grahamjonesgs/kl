@@ -1,0 +1,73 @@
+// Milestone V-a (plan §32.4.1, VA21, VA27): a trait's `Self` admits views
+// when its methods and the `impl`s that could serve a closure-held value
+// (for `Option`, `Result`, tuples, and the program's generic structs,
+// generic traits' parameters through the header) only move and call
+// them: these programs give such `impl`s closures that hold views.
+
+trait Fire {
+    fn fire(self: Self) -> i64;
+
+    fn twice(self: Self) -> i64 {
+        self.fire() * 2
+    }
+}
+
+impl<T: Fn() -> i64> Fire for Option<T> {
+    fn fire(self: Self) -> i64 {
+        match self {
+            Some(g) => g(),
+            None => 0,
+        }
+    }
+}
+
+impl<T: Fn() -> i64, E> Fire for Result<T, E> {
+    fn fire(self: Self) -> i64 {
+        match self {
+            Ok(g) => g(),
+            Err(_) => -1,
+        }
+    }
+}
+
+impl<A: Fn() -> i64, B: Fn() -> i64> Fire for (A, B) {
+    fn fire(self: Self) -> i64 {
+        (self.0)() + (self.1)()
+    }
+}
+
+fn ok<T>(t: T) -> Result<T, i64> {
+    Ok(t)
+}
+
+fn go<T: Fire>(t: T) -> i64 {
+    t.fire()
+}
+
+trait Get<X> {
+    fn get(self) -> X;
+}
+
+struct Holder<F> { f: F }
+
+impl<F: Copy> Get<F> for Holder<F> {
+    fn get(self) -> F {
+        self.f
+    }
+}
+
+fn main() {
+    var n = 3;
+    let a = go(Some(|| n));
+    let b = go(ok(|| n + 1));
+    let c = go((|| n, || 10));
+    let d = Some(|| n * 2).twice();
+    let h = Holder { f: || n + 100 };
+    let e = (h.get())();
+    print(a, " ", b, " ", c, " ", d, " ", e, "\n");
+    n = 0;
+    print(n, "\n");
+}
+
+// out: 3 4 13 12 103
+// out: 0

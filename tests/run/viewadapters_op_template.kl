@@ -1,0 +1,28 @@
+// Fix OP (plan §34, probe p9), then milestone V-a: an operator in a
+// template is a call like any other to J's walk and to V-a's: `(g, 1) + L
+// { .. }` gives `F` to `ops.Add.add`'s `Self`, so `F` isn't call-only
+// (refused on main), but the `impl` for `(A, B)` only calls its `A`, so
+// `F` admits views and a view closure may be given for it (V-a).
+use ops.{Add};
+
+struct L { v: i64 }
+
+impl<A: Fn() -> i64, B> Add<L> for (A, B) {
+    type Output = i64;
+    fn add(self: Self, r: L) -> i64 {
+        (self.0)() + r.v
+    }
+}
+
+fn f<F: Fn() -> i64>(g: F) -> i64 {
+    (g, 1) + L { v: 5 }
+}
+
+fn main() {
+    var k = 3;
+    print(f(|| k), "\n");
+    print(f(move || k), "\n");
+}
+
+// out: 8
+// out: 8

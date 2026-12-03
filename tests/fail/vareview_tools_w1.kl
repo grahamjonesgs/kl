@@ -1,0 +1,19 @@
+// Milestone V-a, the built review's probe tools/w1.kl (~/.cache/kl-va-built-review): refused.
+
+struct D<F> { f: F }
+impl<F> Drop for D<F> { fn drop(var self) { print("drop\n"); } }
+fn sz<T>(x: T) -> i64 { size_of(T) }
+fn cl<T: Clone>(x: T) -> T { x.clone() }
+fn eq<T: PartialEq>(a: T, b: T) -> bool { a == b }
+fn bx<T>(x: T) -> i64 { let b = alloc(x); free(b); 1 }
+fn arr<T: Copy>(x: T) -> i64 { let a = [x, x]; 2 }
+fn fv<T>(x: T) -> i64 { let g = sz.<T>; 3 }
+fn main() {
+    var k = 2;
+    let d = D { f: || k };
+    print(sz((0..3).map(|x| x + k)), "\n");
+    print(bx((0..3).map(|x| x + k)), "\n");
+    print(fv(|| k), "\n");
+}
+
+// error: vareview_tools_w1.kl:8:39: error: unknown type `x`

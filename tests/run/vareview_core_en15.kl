@@ -1,0 +1,12 @@
+// Milestone V-a, the built review's probe core/en15.kl (~/.cache/kl-va-built-review): accepted.
+
+// V-a: a local user struct view instance holding only a closure, let-destructured
+struct W<F> { f: F, n: i64 }
+fn main() {
+    var k = 1;
+    let w = W { f: || k, n: 2 };
+    let W { f, n } = w;
+    print(f() + n, "\n");
+}
+
+// out: 3

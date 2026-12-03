@@ -1,0 +1,10 @@
+// Milestone V-a, the built review's probe esc/d03.kl (~/.cache/kl-va-built-review): accepted.
+
+struct Inner { n: i64 }
+impl Drop for Inner { fn drop(var self) { print("drop inner ", self.n, "\n"); } }
+struct D<F> { f: F, i: Inner }
+fn main() { var k = 1; let d = D { f: || k, i: Inner { n: 3 } }; print(d.f(), "\n"); k = 2; print(k, "\n"); }
+
+// out: 1
+// out: 2
+// out: drop inner 3

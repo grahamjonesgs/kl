@@ -1,0 +1,27 @@
+// Milestone V-a, the built review's probe core/gx4.kl (~/.cache/kl-va-built-review): refused.
+
+// X tied to T only by a bound; X inferred from a second argument of type Option<X>
+trait Get<X> {
+    fn get(self) -> X;
+}
+struct Button<F> { on_press: F, n: i64 }
+impl<F: Fn(i64) -> i64 + Copy> Get<F> for Button<F> {
+    fn get(self) -> F { self.on_press }
+}
+fn grab<T: Get<X>, X>(t: T, o: Option<X>) -> X { t.get() }
+fn none_of<X>(x: X) -> Option<X> { None }
+fn main() {
+    var ys: [dyn]i64 = [];
+    append(&ys, 7);
+    let c = |x: i64| x + ys[0];
+    let o = none_of(c);
+    let h = {
+        var xs: [dyn]i64 = [];
+        append(&xs, 5);
+        let b = Button { on_press: |x: i64| x + xs[0], n: 0 };
+        grab(b, o)
+    };
+    print(h(1), "\n");
+}
+
+// error: vareview_core_gx4.kl:22:9: error: `Button<{closure@vareview_core_gx4.kl:21:36}>` isn't `Get<{closure@vareview_core_gx4.kl:16:13}>`, which `grab` needs of `T`

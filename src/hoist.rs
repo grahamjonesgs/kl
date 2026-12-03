@@ -213,7 +213,7 @@ fn root_kind(x: &Expr, inner: &[LocalId], d: &Defs) -> Root {
         return Root::Nothing;
     }
     let r = root(x);
-    if !crate::types::owns(&r.ty, d) || crate::types::view_like(&r.ty, d) {
+    if !crate::types::owner_value(&r.ty, d) {
         // Under a view or a raw pointer: what it points to outlives this.
         return if std::ptr::eq(r, x) { Root::Nothing } else { Root::Outer };
     }

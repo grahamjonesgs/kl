@@ -1,0 +1,12 @@
+// Milestone V-a, the built review's probe core/blk4.kl (~/.cache/kl-va-built-review): accepted.
+
+// main: Option holding a view of a block local escaping
+fn main() {
+    let o = {
+        var t = 5;
+        Some(&t)
+    };
+    match o { Some(p) => print(*p, "\n"), None => print(0, "\n") }
+}
+
+// out: 5

@@ -650,6 +650,14 @@ impl FnChecker<'_> {
             // result: accepted if the parameter turns out call-only or
             // result-only (milestone J, check/callonly.rs).
             if crate::check::ops::storable_arg(t, &self.g.defs()).is_err() && self.pending_arg(*p, t, span) {
+                // (Also V-a's, should the parameter not be call-only: plan
+                // §32.4, VA1.)
+                self.view_pending_j(*p, t, gens, targs, span);
+                continue;
+            }
+            // A closure-held view (milestone V-a, plan §32.4.2): accepted if
+            // the parameter turns out to admit views (check/viewparams.rs).
+            if crate::check::ops::storable_arg(t, &self.g.defs()).is_err() && self.view_pending(*p, t, gens, targs, span) {
                 continue;
             }
             // `str` elements sorted (milestone J-b, JD36: lib/slice.kl's
@@ -1115,7 +1123,11 @@ impl FnChecker<'_> {
         if let Some(e) = expected {
             self.unify(&fty, e, &gens, &mut map);
         }
-        let Some(targs) = self.settle(&gens, map, &what, span) else { return err_expr(span) };
+        // (No closure-held view for a function value: milestone V-a.)
+        self.fn_value_targs = true;
+        let targs = self.settle(&gens, map, &what, span);
+        self.fn_value_targs = false;
+        let Some(targs) = targs else { return err_expr(span) };
         if !self.check_bounds(id, &targs, span) {
             return err_expr(span);
         }
@@ -1188,7 +1200,11 @@ impl FnChecker<'_> {
         if let Some(e) = expected {
             self.unify(&fty, e, &gens, &mut map);
         }
-        let Some(targs) = self.settle(&gens, map, &what, span) else { return err_expr(span) };
+        // (No closure-held view for a function value: milestone V-a.)
+        self.fn_value_targs = true;
+        let targs = self.settle(&gens, map, &what, span);
+        self.fn_value_targs = false;
+        let Some(targs) = targs else { return err_expr(span) };
         if !self.check_bounds(id, &targs, span) {
             return err_expr(span);
         }

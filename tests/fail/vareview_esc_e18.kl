@@ -1,0 +1,7 @@
+// Milestone V-a, the built review's probe esc/e18.kl (~/.cache/kl-va-built-review): refused.
+
+struct W<F> { f: F }
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn main() { var k = 1; var s = 0; for x in (0..3).map(|i| i + k) { k += 1; s += x; } print(s, " ", k, "\n"); }
+
+// error: vareview_esc_e18.kl:5:68: error: cannot assign to `k` while a read-only view of `k` is in use

@@ -1,0 +1,24 @@
+// Milestone V-a (plan §32.4.1, VA22: h1): a derived `Clone` and `Copy`
+// admit views (they copy a closure-held field: one evaluation's views),
+// so a `#[derive(Clone, Copy)]` struct may hold a view closure.
+
+#[derive(Clone, Copy)]
+struct Button<F> { on_press: F, n: i64 }
+
+impl<F: Fn(i64) -> i64> Button<F> {
+    fn press(self, by: i64) -> i64 {
+        (self.on_press)(by) + self.n
+    }
+}
+
+fn main() {
+    var k = 2;
+    let b = Button { on_press: |x: i64| x * k, n: 1 };
+    let c = b;
+    print(b.press(3), " ", c.press(4), "\n");
+    k = 0;
+    print(k, "\n");
+}
+
+// out: 7 9
+// out: 0

@@ -1,0 +1,13 @@
+// Milestone V-a, the built review's probe core/va34f.kl (~/.cache/kl-va-built-review): refused.
+
+// main?: a defer in the block writes the block local the block's value views
+fn main() {
+    let h = {
+        var t = 5;
+        defer t = 99;
+        || t + 1
+    };
+    print(h(), "\n");
+}
+
+// error: vareview_core_va34f.kl:7:15: error: cannot assign to `t` while a read-only view of `t` is in use

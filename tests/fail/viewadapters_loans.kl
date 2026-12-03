@@ -1,0 +1,97 @@
+// Milestone V-a (plan §32.8.1; p03, p05, p06, p12, p18, p19, p37): a view
+// adapter carries its closures' loans, so while it may still be used what
+// they view can't change as they don't allow, as D's loans say for any
+// view (each refused by rustc too: E0506, E0502, E0499, E0503, E0505).
+
+// p03: written inside the loop that uses the adapter.
+fn p03() {
+    var lim = 2;
+    let m = (0..6).filter(|x| *x > lim);
+    for v in m {
+        lim = v;
+    }
+}
+
+// p05: read while a closure writing it is live.
+fn p05() -> i64 {
+    var seen = 0;
+    let m = (0..4).map(|x| {
+        seen += 1;
+        x
+    });
+    print(seen, "\n");
+    m.sum()
+}
+
+// p06: two adapters writing `n`, given to one call.
+fn p06() -> i64 {
+    var n = 0;
+    let a = (0..2).map(|x| {
+        n += 1;
+        x
+    });
+    let b = (0..2).map(|x| {
+        n += 2;
+        x
+    });
+    a.zip(b).count()
+}
+
+// p12: written in a `for` over a view of the adapter.
+fn p12() {
+    var scale = 1;
+    var m = (0..4).map(|x| x * scale);
+    for v in &m {
+        scale = v;
+    }
+    print(m.next(), "\n");
+}
+
+// p18: `nth`'s argument reads what the closure writes.
+fn p18() {
+    var k = 1;
+    var m = (0..9).map(|x| {
+        k += 1;
+        x
+    });
+    print(m.nth(k), "\n");
+}
+
+// p19: freed while the adapter's closure views it.
+fn p19() {
+    var v: [dyn]i64 = [];
+    append(&v, 1, 2);
+    var m = (0..2).map(|i| v[i]);
+    free(v);
+    print(m.next(), "\n");
+}
+
+// p37: read between two `next`s of an adapter writing it.
+fn p37() {
+    var n = 0;
+    var m = (0..3).map(|x| {
+        n += x;
+        x
+    });
+    m.next();
+    print(n, "\n");
+    m.next();
+}
+
+fn main() {
+    p03();
+    print(p05(), p06(), "\n");
+    p12();
+    p18();
+    p19();
+    p37();
+}
+
+// error: viewadapters_loans.kl:11:9: error: cannot assign to `lim` while a read-only view of `lim` is in use
+// error: viewadapters_loans.kl:22:11: error: cannot use `seen` while a writable view of `seen` is in use
+// error: viewadapters_loans.kl:34:9: error: cannot take a writable view of `n` while a view of `n` is in use
+// error: viewadapters_loans.kl:37:5: error: this call gets two views of `n`, and may write through one of them
+// error: viewadapters_loans.kl:45:9: error: cannot assign to `scale` while a read-only view of `scale` is in use
+// error: viewadapters_loans.kl:57:17: error: cannot use `k` while a writable view of `k` is in use
+// error: viewadapters_loans.kl:65:10: error: cannot free `v` while a read-only view of `v` is in use
+// error: viewadapters_loans.kl:77:11: error: cannot use `n` while a writable view of `n` is in use

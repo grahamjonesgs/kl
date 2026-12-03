@@ -1,0 +1,7 @@
+// Milestone V-a, the built review's probe esc/d02.kl (~/.cache/kl-va-built-review): refused.
+
+struct D<F> { f: F, n: i64 }
+impl<F: Fn() -> i64> Drop for D<F> { fn drop(var self) { print("drop ", self.f(), "\n"); } }
+fn main() { var xs: [dyn]i64 = []; append(&xs, 4); let d = D { f: || xs[0], n: 3 }; print(d.f(), "\n"); }
+
+// error: vareview_esc_d02.kl:4:6: error: `impl Drop for D<F>` can't bound `F`: a `Drop` is for every `D<F>`

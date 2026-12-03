@@ -1,0 +1,24 @@
+// Milestone V-a, the built review's probe tools/h1.kl (~/.cache/kl-va-built-review): accepted.
+
+struct Slot<F> { o: Option<F> }
+fn first_of<A, B>(a: A, b: B) -> A { a }
+fn main() {
+    var off = 1;
+    var q = 2;
+    let m = first_of((0..5).map(|x| x + off), (0..3).map(|x| x + q));
+    var v: [dyn]i64 = []; append(&v, 1); append(&v, 2);
+    let own = v.into_iter().map(|x| x * off);
+    var t = 0;
+    let s = Slot { o: Some(|x: i64| t += x) };
+    let r = &m;
+    let n = 5;
+    let su: i64 = own.sum(); print(su, " ", n, "\n");
+    for x in m { print(x, " "); }
+    if let Some(f) = s.o { f(1); }
+    print(t, "\n");
+}
+
+// flags: --leak-check
+// out: 3 5
+// out: 1 2 3 4 5 1
+// stderr: leak check: 0 allocations outstanding

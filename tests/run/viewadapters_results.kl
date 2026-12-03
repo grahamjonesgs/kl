@@ -1,0 +1,48 @@
+// Milestone V-a (plan §32.6, VA5: p33, v7): a result that is a view only
+// through its type arguments carries the loans the arguments sharing a
+// type parameter with it hold: `first_of`'s result `a`'s only, and a
+// method's result through its receiver the receiver's held loans, not
+// the loan of the receiver's place.
+
+struct Button<F> { on_press: F, n: i64 }
+
+impl<F: Copy> Button<F> {
+    fn handler(self) -> F {
+        self.on_press
+    }
+}
+
+fn first_of<A, B>(a: A, b: B) -> A {
+    a
+}
+
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 {
+    var s = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+fn main() {
+    // p33: only `a` shares `A`, so `q` may change while `m` lives.
+    var p = 1;
+    var q = 2;
+    let m = first_of((0..3).map(|x| x + p), (0..3).map(|x| x + q));
+    q = 5;
+    print(total(m), " ", q, "\n");
+    p = 0;
+
+    // v7: `h` holds `b`'s closure's loans, not a loan of `b`.
+    var t = 5;
+    var b = Button { on_press: |x: i64| x + t, n: 0 };
+    let h = b.handler();
+    b.n += 1;
+    print(h(1), " ", b.n, " ", p, "\n");
+    t = 0;
+    print(t, "\n");
+}
+
+// out: 6 5
+// out: 6 1 0
+// out: 0

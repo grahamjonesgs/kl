@@ -1,0 +1,10 @@
+// Milestone V-a, the built review's probe esc/m01.kl (~/.cache/kl-va-built-review): refused.
+
+struct W<F> { f: F }
+struct P<A, B> { a: A, b: B }
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+fn mk() -> [dyn]i64 { var xs: [dyn]i64 = []; append(&xs, 1, 2, 3); xs }
+fn opt<T>(t: T) -> Option<T> { Some(t) }
+fn main() { var k = 1; let o = opt(mk().into_iter().map(|i| i + k)); match o { Some(m) => print(total(m), "\n"), None => print(0, "\n") } }
+
+// error: vareview_esc_m01.kl:8:28: error: an `Option` can't both be an owner and hold a view: `Option<iter.Map<iter.IntoIter<i64>, {closure@vareview_esc_m01.kl:8:57}, i64>>`

@@ -493,6 +493,77 @@ A recursive function passes its closure on by view: take `f: *F` and pass
 helper that takes `F` and calls it once with `&f`; passing `&f` of an `F`
 parameter to itself would make an ever bigger type.
 
+### Type parameters that admit views
+
+A function that keeps its `F` may still take a view closure, or a value
+holding one (an iterator adapter, a `Button<F>` of chapter 6), when it
+does nothing with its values but move them, call them, view them and
+return them: bind them to locals, give them to functions and struct
+literals that do the same, put them in a tuple or `Option`, capture them,
+write them through a view into a place of the same type. Such a parameter
+*admits views*; the verdict is inferred, as call-only is, for every type
+parameter: a function's, an `impl`'s, a struct's or enum's (from its
+fields and every `impl` for it), a trait's `Self`. The adapters and
+`Iterator`'s methods admit views, so do user consumers like this one:
+
+```kl
+fn count_big<I: Iterator<Item = i64>>(it: I, lim: i64) -> i64 {
+    var n = 0;
+    for x in it {
+        if x > lim {
+            n += 1;
+        }
+    }
+    n
+}
+
+fn first_of<A, B>(a: A, b: B) -> A {
+    a
+}
+
+fn main() {
+    var off = 1;
+    var q = 2;
+    let m = first_of((0..5).map(|x| x + off), (0..3).map(|x| x + q));
+    q = 5;                      // the result holds `a`'s loans only
+    print(count_big(m, 2), " ", q, "\n");
+}
+```
+```text output
+3 5
+```
+
+A parameter doesn't admit views when its values may outlive the call
+other than in the result, or be made from nothing: `alloc(T)`, `box T`,
+`[dyn]T`, `[N]T`, `take`, `clone`, `==`, `print`, `size_of(T)`, a function
+value naming `T`, giving it to a parameter that doesn't admit views, an
+associated type's value (`type Item = T`: an iterator's items can't be
+views yet), a struct with a `Drop`. The error names the first such use:
+
+```kl fail
+fn keep<T>(x: T) -> [dyn]T {
+    var v: [dyn]T = [];
+    append(&v, x);
+    v
+}
+
+fn main() {
+    var scale = 2;
+    let a = keep((0..4).map(|x| x * scale));
+}
+```
+```text error
+error: `keep` keeps its `T`, so the iterator given for it can't hold a view
+```
+
+A call's result that is a view only through its type arguments (`map`'s
+`iter.Map<Self, F, B>`) carries the loans that the arguments sharing a
+type parameter with it hold, read through an `impl`'s header for a trait's
+method. Hover on a type parameter says whether it admits views, and `klc
+doc` lists a function's "View parameters". Only views held inside
+closures pass through type arguments; a `str`, `*T` or slice keeps the
+rule above.
+
 ## Option, Result, and the size of a `T`
 
 `Option<T>` and `Result<T, E>` work in generic code as anywhere: `?`, `if

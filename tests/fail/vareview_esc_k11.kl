@@ -1,0 +1,7 @@
+// Milestone V-a, the built review's probe esc/k11.kl (~/.cache/kl-va-built-review): refused.
+
+struct W<F> { f: F }
+fn h<T>(t: T) -> i64 { unsafe { var x = t; let p = &x as *raw T; let y = *p; } 0 }
+fn main() { var k = 1; let c = || k; print(h(c), "\n"); }
+
+// error: vareview_esc_k11.kl:5:44: error: `h` keeps its `T`, so the closure given for it can't hold a view

@@ -1,0 +1,53 @@
+// Milestone V-a, the built review's probe core/ex1.kl (~/.cache/kl-va-built-review): accepted, as rustc's twin, with its output.
+
+// owning adapters on every exit: ?, return, break, continue, defer, match arms
+fn mk(n: i64) -> [dyn]i64 { var xs: [dyn]i64 = []; var i = 0; while i < n { append(&xs, i); i += 1; } xs }
+fn q(n: i64) -> Option<i64> {
+    var k = 10;
+    var m = mk(n).into_iter().map(|x| x + k);
+    let a = m.next()?;
+    let b = m.next()?;
+    Some(a + b)
+}
+fn lp() -> i64 {
+    var k = 1;
+    var s = 0;
+    var i = 0;
+    loop {
+        var m = mk(i + 1).into_iter().filter(|x| *x >= k);
+        i += 1;
+        if i == 2 { continue; }
+        if i > 4 { break; }
+        match m.next() { Some(v) => s += v, None => {} }
+    }
+    s
+}
+fn df() -> i64 {
+    var k = 2;
+    let m = mk(3).into_iter().map(|x| x * k);
+    defer print("deferred\n");
+    let t: i64 = m.sum();
+    t
+}
+fn half(flag: bool) -> i64 {
+    var k = 2;
+    var m = mk(4).into_iter().map(|x| x * k);
+    let first = m.next();
+    if flag { return 0; }
+    let t: i64 = m.sum();
+    t
+}
+fn main() {
+    print(q(0), " ", q(1), " ", q(3), "\n");
+    print(lp(), "\n");
+    print(df(), "\n");
+    print(half(true), " ", half(false), "\n");
+}
+
+// flags: --leak-check
+// out: None None Some(21)
+// out: 2
+// out: deferred
+// out: 6
+// out: 0 12
+// stderr: leak check: 0 allocations outstanding

@@ -1,0 +1,39 @@
+// Milestone V-a (plan §32.7 "`for` over a view instance", p11, p26): a
+// view adapter in a `for` (moved into the loop's hidden iterator), with
+// `break`, and by view (`for v in &m`, which advances it in place) with
+// more `next` after.
+
+fn main() {
+    var lim = 2;
+    let m = (0..10).filter(|x| *x > lim);
+    for v in m {
+        if v > 5 {
+            break;
+        }
+        print(v, " ");
+    }
+    lim = 100;
+    print(lim, "\n");
+
+    // p11: by view, then `next` on what is left.
+    let scale = 1;
+    var m2 = (0..10).map(|x| x * scale);
+    for v in &m2 {
+        if v > 3 {
+            break;
+        }
+    }
+    print(m2.next(), "\n");
+
+    // p26: `enumerate` and `take` over a filter.
+    var cut = 2;
+    for (i, v) in (0..10).filter(|x| *x > cut).enumerate().take(2) {
+        print(i, ":", v, " ");
+    }
+    cut = 0;
+    print(cut, "\n");
+}
+
+// out: 3 4 5 100
+// out: Some(5)
+// out: 0:3 1:4 0

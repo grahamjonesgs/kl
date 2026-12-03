@@ -1,0 +1,46 @@
+// Milestone V-a, the built review's probe tools/a4_opimpls.kl (~/.cache/kl-va-built-review): accepted.
+
+// impls on Option/Result/tuples, operator overloading, generic traits, associated types.
+use ops.{Add, AddAssign, Index};
+struct V2 { x: i64, y: i64 }
+impl Add for V2 { type Output = V2; fn add(self: Self, o: V2) -> V2 { V2 { x: self.x + o.x, y: self.y + o.y } } }
+impl AddAssign<i64> for V2 { fn add_assign(var self, k: i64) { self.x += k; self.y += k; } }
+struct L { v: i64 }
+impl<A: Copy, B> Add<L> for (A, B) { type Output = A; fn add(self: Self, r: L) -> A { self.0 } }
+impl<A, B> Index<L> for (A, B) { type Output = B; fn index(self, i: L) -> *const B { &self.1 } }
+trait Describe { fn describe(self) -> i64; }
+impl<T> Describe for Option<T> { fn describe(self) -> i64 { match *self { Some(_) => 1, None => 0 } } }
+impl<T, E> Describe for Result<T, E> { fn describe(self) -> i64 { 2 } }
+trait Conv<T> { fn conv(self) -> T; }
+impl Conv<i64> for V2 { fn conv(self) -> i64 { self.x * 10 + self.y } }
+trait Seq { type Item; fn first(self) -> Self.Item; }
+struct Ones {}
+impl Seq for Ones { type Item = i64; fn first(self) -> i64 { 1 } }
+fn firsts<S: Seq>(s: *const S) -> S.Item { s.first() }
+fn main() {
+    var a = V2 { x: 1, y: 2 } + V2 { x: 3, y: 4 };
+    a += 10;
+    print(a.x, " ", a.y, "\n");
+    let t = (5, format("q"));
+    print(t[L { v: 0 }], "\n");
+    print((7, 8) + L { v: 1 }, "\n");
+    let o = Some(format("s"));
+    let r: Result<i64, String> = Ok(1);
+    print(o.describe(), " ", r.describe(), "\n");
+    print(V2 { x: 1, y: 2 }.conv(), "\n");
+    let ones = Ones {}; print(firsts(&ones), "\n");
+    let k = 3;
+    let f = move || k;
+    let tc = (f, 2);
+    print(tc[L { v: 0 }], "\n");
+}
+
+// flags: --leak-check
+// out: 14 16
+// out: q
+// out: 7
+// out: 1 2
+// out: 12
+// out: 1
+// out: 2
+// stderr: leak check: 0 allocations outstanding

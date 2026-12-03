@@ -1,0 +1,17 @@
+// Milestone V-a, the built review's probe tools/g6b.kl (~/.cache/kl-va-built-review): refused.
+
+struct Slot<F> { o: Option<F> }
+impl<F: Fn() -> i64> Slot<F> {
+    fn set(var self, f: F) { self.o = Some(f); }
+    fn run(self) -> i64 { match self.o { Some(f) => f(), None => 0 } }
+}
+fn main() {
+    var n = 1;
+    let c = || n;
+    var s = Slot { o: Some(c) };
+    s = Slot { o: None };
+    n = 5;
+    print(s.run(), "\n");
+}
+
+// error: vareview_tools_g6b.kl:13:5: error: cannot assign to `n` while a read-only view of `n` is in use

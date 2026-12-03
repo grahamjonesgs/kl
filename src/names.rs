@@ -280,6 +280,9 @@ pub struct Globals {
     /// `()` to a result parameter, accepted pending the verdicts (milestone
     /// J, check/callonly.rs).
     pub obligations: RefCell<Vec<crate::check::Obligation>>,
+    /// The closure-held views given as type arguments (milestone V-a,
+    /// check/viewparams.rs), checked once the verdicts are known.
+    pub view_obligations: RefCell<Vec<crate::check::ViewObligation>>,
     /// The projection parameters of each root parameter (milestone I: a
     /// call's bounds check visits only its own, the fifth verification's
     /// MINOR 3), indexed as `params` grows.
@@ -941,6 +944,23 @@ impl Globals {
         let owner = args.iter().find(|t| crate::types::owns(t, &defs));
         let viewer = args.iter().find(|t| crate::types::view_like(t, &defs));
         let (Some(o), Some(v)) = (owner, viewer) else { return false };
+        // A view instance that is an owner itself (an iterator adapter
+        // holding a view closure, milestone V-a; the built tools review's
+        // MINOR 2): said once, as V-a's mixed rule says it.
+        if let Some(both) = args.iter().find(|t| crate::types::owns(t, &defs) && crate::types::view_instance(t, &defs)) {
+            let what = match b {
+                None => "a tuple".to_string(),
+                Some(Builtin::Option) => "an `Option`".to_string(),
+                Some(b) => format!("a `{}`", b.name()),
+            };
+            let iter = crate::types::is_iterator(both, &defs);
+            diags.push(
+                Diag::error(span, format!("{what} can't hold {}, which is both an owner and a view: `{}`", if iter { "this iterator" } else { "this value" }, self.show(both)))
+                    .note(None, if iter { "an iterator is an owner (it moves), and one holding a closure that holds a view is a view too; a tuple, `Option` or `Result` can't be both" } else { "it owns memory and holds a closure that holds a view; a tuple, `Option` or `Result` can't be both" })
+                    .help("use it where it is made (`.sum()`, a `for` loop), or give its closure what it needs by value (`move`)"),
+            );
+            return true;
+        }
         let Some(b) = b else {
             diags.push(
                 Diag::error(span, format!("a tuple can't hold both an owner ({}) and a view ({})", self.show(o), self.show(v)))
@@ -1327,6 +1347,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         closure_funcs: RefCell::new(Vec::new()),
         closure_dead: RefCell::new(Vec::new()),
         obligations: RefCell::new(Vec::new()),
+        view_obligations: RefCell::new(Vec::new()),
         proj_roots: RefCell::new((0, HashMap::new())),
         bound_args: RefCell::new((0, 0, std::collections::HashSet::new())),
         traits: crate::types::Traits::default(),

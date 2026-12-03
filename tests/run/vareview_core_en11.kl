@@ -1,0 +1,12 @@
+// Milestone V-a, the built review's probe core/en11.kl (~/.cache/kl-va-built-review): accepted.
+
+// V-a: match on a field of a view instance (an Option field holding an i64), by value
+struct W<F> { f: F, o: Option<i64> }
+fn main() {
+    var k = 1;
+    let w = W { f: || k, o: Some(2) };
+    let r = match w.o { Some(x) => x, None => 0 };
+    print(r + w.f(), "\n");
+}
+
+// out: 3

@@ -1,0 +1,9 @@
+// Milestone V-a, the built review's probe tools/m5.kl (~/.cache/kl-va-built-review): refused.
+
+fn wrap<T>(x: T) -> Option<T> { Some(x) }
+fn main() {
+    var k = 2;
+    let o = wrap((0..5).map(|x| x + k));
+}
+
+// error: vareview_tools_m5.kl:6:9: error: an `Option` can't both be an owner and hold a view: `Option<iter.Map<Range<i64>, {closure@vareview_tools_m5.kl:6:29}, i64>>`

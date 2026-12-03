@@ -1,0 +1,39 @@
+// The language server on milestone V-a: hover on type parameters that
+// admit views or keep their values, and on a local holding a view
+// instance.
+
+struct Button<F> { on_press: F, presses: i64 }
+
+impl<F: FnMut(i64)> Button<F> {
+    fn press(var self, by: i64) {
+        self.presses += 1;
+        self.on_press(by);
+    }
+}
+
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 {
+    var s = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+fn keep<T>(x: T) -> [dyn]T {
+    var v: [dyn]T = [];
+    append(&v, x);
+    v
+}
+
+fn main() {
+    var lim = 2;
+    let big = (0..10).filter(|x| *x > lim);
+    print(total(big), "\n");
+    var sum = 0;
+    var b = Button { on_press: |by: i64| sum += by, presses: 0 };
+    b.press(1);
+    let r = &b;
+    r.press(2);
+    let kept = keep(1);
+    print(kept, b.presses, sum, "\n");
+}

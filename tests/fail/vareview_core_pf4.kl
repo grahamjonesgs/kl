@@ -1,0 +1,13 @@
+// Milestone V-a, the built review's probe core/pf4.kl (~/.cache/kl-va-built-review): refused.
+
+// p = &w.f directly in concrete code
+struct W<F> { f: F, n: i64 }
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 5);
+    var w = W { f: || xs[0], n: 1 };
+    let p = &w.f;
+    print(0, "\n");
+}
+
+// error: vareview_core_pf4.kl:9:14: error: can't take a pointer to {closure@vareview_core_pf4.kl:8:20}: it holds a view, so it is a view itself

@@ -1,0 +1,16 @@
+// Milestone V-a, the built review's probe core/va31d.kl (~/.cache/kl-va-built-review): refused.
+
+// VA31: a user struct view instance with a read closure, and &x writable via a struct-held *i64? and plain *const
+struct Holder<F> { f: F }
+fn f<F: Fn() -> i64>(h: Holder<F>, p: *const i64, q: *i64) -> i64 {
+    *q = 50;
+    h.f() + *p
+}
+fn main() {
+    var x = 1;
+    var y = 2;
+    let h = Holder { f: || x };
+    print(f(h, &x, &x), "\n");
+}
+
+// error: vareview_core_va31d.kl:13:11: error: this call gets two views of `x`, and may write through one of them

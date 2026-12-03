@@ -1,0 +1,60 @@
+// Milestone V-a (plan §32.1, §32.15: p01, p02, p04, p10, p25): the
+// library's lazy adapters given closures that hold views. An adapter
+// holding one is a view itself, with the closure's loans until its last
+// use; after it, what the closure viewed may change again. (The Rust
+// twins print the same.)
+
+/// The sum of the items of any iterator of `i64`s (a user consumer, p22).
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 {
+    var s = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+fn main() {
+    // p01: a `var` read by the closure, written after the adapter's use.
+    var scale = 2;
+    print(total((0..4).map(|x| x * scale)), "\n");
+    scale = 5;
+    print(scale, "\n");
+
+    // p02: a filter in a `for`, its `var` written after the loop.
+    var lim = 2;
+    let m = (0..6).filter(|x| *x > lim);
+    for v in m {
+        print(v, " ");
+    }
+    lim = 0;
+    print(lim, "\n");
+
+    // p04: a closure writing a `var`, read after the consumer.
+    var seen = 0;
+    let w = (0..4).map(|x| {
+        seen += 1;
+        x * 10
+    });
+    print(total(w), " ", seen, "\n");
+
+    // p10: `next` twice, then the `var` written.
+    var k = 2;
+    var n = (0..5).map(|x| x * k);
+    print(n.next(), " ", n.next(), " ");
+    k = 7;
+    print(k, "\n");
+
+    // p25: a provided method (`sum`, `count`) on a view adapter.
+    let a = 3;
+    var b = 1;
+    let s: i64 = (0..4).map(|x| x * a + b).sum();
+    b = 0;
+    print(s, " ", (0..4).filter(|x| *x > a - 2 + b).count(), "\n");
+}
+
+// out: 12
+// out: 5
+// out: 3 4 5 0
+// out: 60 4
+// out: Some(0) Some(2) 7
+// out: 22 2

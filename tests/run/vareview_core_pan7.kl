@@ -1,0 +1,16 @@
+// Milestone V-a, the built review's probe core/pan7.kl (~/.cache/kl-va-built-review): accepted.
+
+// a field of a block's owning view instance value
+struct W<I> { it: I, n: i64 }
+fn main() {
+    var k = 1;
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2);
+    let r = { W { it: xs.into_iter().map(|x| x + k), n: 1 } }.it;
+    let s: i64 = r.sum();
+    print(s, "\n");
+}
+
+// flags: --leak-check
+// out: 5
+// stderr: leak check: 0 allocations outstanding

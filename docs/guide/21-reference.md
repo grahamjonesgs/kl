@@ -188,7 +188,12 @@ returns a view only when exactly one parameter is a view. Chapter 6. An `Option`
 an owner is an owner, and one holding a view is a view (chapters 2 and 9).
 A tuple's views are apart, as a call's view arguments are: two of one
 place, one of them writable, are refused where the tuple is made (or an
-element is given a view).
+element is given a view). A block's local keeps its storage for the
+whole function (klc gives each local its own slot and emits no lifetime
+markers): a view of a local that owns nothing (an `i64`, a `[4]u8`) may be
+used after the block ends, as Rust's doesn't allow; one whose local is
+dropped at the block's end (a String, a `[dyn]`, a type with a `Drop`) is
+refused there.
 
 `as` converts between integer types (truncating, or sign- or
 zero-extending), a `bool` or a C-like enum to an integer, an integer to a
@@ -377,7 +382,29 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
   written: `max.<i64>(a, b)`, `Stack.<i64>.new()`, `Tree.<i64>.Leaf`,
   `x.map.<String>(f)` (all of them, or none). Rust's `::<` is `.<`.
 - A type argument is a type that can be stored: no view (`str`, `*T`,
-  `[]T`), `()` or `!`.
+  `[]T`), `()` or `!`; but a *closure-held view* (a view closure, or an
+  instance, tuple, `Option` or `Result` every view of which is inside a
+  closure) may be given to a parameter that *admits views* (milestone V-a,
+  chapter 10): every mention of it is in a carrier position (`T`, `*T`,
+  `*const T`, a tuple, `Option` or `Result` of one, an instance at a
+  position that admits views, a closure capturing it by value whose
+  signature doesn't name it) or in a projection (`T.Item`), and its values
+  are only bound, assigned, written through a view into a place of their
+  type, swapped, given to callees' admitting parameters, put in literals,
+  captured, called (`Fn`), returned, read, viewed, matched or dropped. A
+  struct's or enum's parameter admits views if its fields' mentions do, it
+  has no `Drop` and every `impl` for it admits; a trait's `Self` and own
+  parameters by its methods' signatures and provided bodies (and its
+  `impl`s for `Option`, `Result` and tuples). The verdict is inferred
+  (hover, `klc doc`'s "View parameters"). A generic instance holding such
+  a view is a view (*view instance*): one view with the loans of all it
+  holds, its view fields apart where it is made, viewable (`&m`, a `var
+  self` call) with its loans, never stored; one that owns (an adapter
+  over `into_iter()`) is moved and dropped as an owner, its drop no use of
+  its views. A call's result that is a view only through its type
+  arguments carries the held loans of the arguments sharing a type
+  parameter with it. In a function with a view instance, a value carries
+  the loans of every closure type its type holds, whatever it holds.
 - A `T` without `Copy` moves, as an owner; a body knows nothing else of a
   `T` (no fields, methods, `match`, `as`, `free`). A `T` a body hasn't moved
   is dropped at its scope's end, as each instance needs (nothing for an
@@ -517,7 +544,8 @@ an associated type.)
   -> Option<*const T>`, `IntoIter<T>`, `BoxIter<T>`; `Map<I, F, B>`,
   `Filter<I, P>`, `FilterMap<I, F, B>`, `TakeWhile<I, P>`, `SkipWhile<I,
   P>`, `MapWhile<I, F, B>`, `Inspect<I, F>`, `FlatMap<I, F, U>`, `Scan<I,
-  St, F, B>`, each keeping its function, which can't hold a view) and
+  St, F, B>`, each keeping its function; one keeping a closure that holds
+  a view is a view itself, milestone V-a) and
   traits `iter.Sum<A =
   Self>` and `iter.Product<A = Self>` (`fn sum<I: Iterator<Item = A>>(it:
   I) -> Self`), klc's for every number type (from 0 or 1; an `f64` sum
@@ -1321,7 +1349,10 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `?` takes the value out of T, which owns memory and is reached through a view `` | `take(&...)?`, or `match` it to look at the value |
 | `the `else` block of a let-else must not finish` | end it with `return`, `break`, `continue` or `panic(...)` |
 | `this pattern matches every value, so `if let` has nothing to test` | use `let`, or a variant's pattern |
-| ``` `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view ``` | a lazy adapter can't keep a view: a consumer (`fold`, `for_each`, `any`, ...), a `let` copy or `move`, as the help says (chapter 12's table) |
+| ``` `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view ``` | the receiver's `impl` overrides `map` and keeps its closure (the note says how): a consumer (`fold`, `for_each`, `any`, ...), a `let` copy or `move`, as the help says |
+| ``` `keep` keeps its `T`, so the iterator given for it can't hold a view ``` | `keep`'s `T` doesn't admit views (the note says the first use that keeps it): use the adapter where it is made, or `move` what its closure needs |
+| ``` an `Option` can't hold this iterator, which is both an owner and a view: `iter.Map<..>` ``` (or, through a generic function, ``` an `Option` can't both be an owner and hold a view ```) | an iterator is an owner (it moves); one holding a closure that holds a view can't be put in an `Option`, a tuple or a closure: use it where it is made (`.sum()`, a `for` loop) |
+| ``` this `Pair` holds two views of `n`, and one of them is writable ``` | a view instance's fields are apart, as a tuple's elements: give each its own view |
 | ``` `sort` orders the elements by `Ord`, and `P` isn't `Ord` ``` | `sort_by` with a comparison, or `sort_by_key` with a key that is `Ord` |
 | ``` mismatched types: expected Option<u8>, found Option<i64> ``` (after `Some(1).map(..)`) | give the receiver its type first: `let o: Option<u8> = Some(1);` |
 | `can't infer the type of `x`: write `\|x: i64\|`` | a closure's parameters come from an `Fn` bound or a `fn` type expected; write the type |
@@ -1446,12 +1477,25 @@ error: mismatched types: expected [3]i64, found [2]i64
   structs; no `unsafe trait`, no `impl Trait` in a type. Operators:
   `PartialEq` and `PartialOrd` have no `Rhs` (a type compares only with
   itself); no operators on views (`&a + &b`), nor on a tuple, `Option` or
-  `Result` holding one (an operator is its method's call, whose type arguments
-  hold no view: `t + x` is refused where `t.add(x)` is); user slicing through
-  `Index` (`g[a..b]`) isn't there; `3.into()` is an `i64`. **Iteration**
-  (chapter 12): a lazy adapter (`map`, `filter`, ...) can't keep a closure
-  that holds a view (a consumer, a `let` copy or `move` instead; until
-  views in structs), and `map`'s, `filter_map`'s, `map_while`'s and
+  `Result` holding one outside a closure (an operator is its method's call,
+  whose type arguments hold no such view: `t + x` is refused where
+  `t.add(x)` is); user slicing through
+  `Index` (`g[a..b]`) isn't there; `3.into()` is an `i64`. **Views in
+  generic code** (milestone V-a, chapters 6, 10, 12): only views held
+  inside closures pass through type arguments (no `pair(s, n)` of a `str`,
+  no `slice.Iter`); an adapter or struct holding a view closure can't be
+  stored (a `[dyn]`, a `box`, an array, a global, a struct with a `Drop`),
+  and one that owns can't be put in a tuple, `Option` or `Result` or moved
+  into a closure (the mixed rule; Rust accepts both); an iterator's items
+  can't be views (`type Item = T` makes `T` refuse views); a template's own
+  view closure beside its non-`Copy` parameter in one container is refused
+  at the instance that makes it own; in a template, every `impl` of a struct
+  counts and a trait method's overrides all count when reached through a
+  type parameter; a copy out of a view instance holds all its loans; in a
+  function with a view instance, a value holding a closure only on some
+  paths keeps its loans on all (as Rust's lifetimes); a closure type that
+  can be named (`impl Trait`, later) would need V-a's write rule back.
+  **Iteration** (chapter 12): `map`'s, `filter_map`'s, `map_while`'s and
   `scan`'s types read with the closure's result as an extra argument
   (`iter.Map<I, F, B>`); a program's own trait's `map` on
   its iterator is called where Rust reports the call ambiguous (J's
@@ -1475,7 +1519,7 @@ error: mismatched types: expected [3]i64, found [2]i64
   (chapter 7, milestone J-a): a closure's parameter types come from an
   `Fn` bound or a `fn` type expected, not from a later use; a closure
   holding a view (a view closure) is given only to functions that only call
-  it, never kept (until views in structs, V); a closure can't return a
+  it or whose parameter admits views (milestone V-a), never stored; a closure can't return a
   view, hold both a view and an owner, or be returned from a function but
   as a `fn` (no `impl Trait`); captures are whole variables (Rust 2018's),
   and a `let` over 16 bytes is viewed, not copied; a view closure can't

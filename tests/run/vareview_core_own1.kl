@@ -1,0 +1,63 @@
+// Milestone V-a, the built review's probe core/own1.kl (~/.cache/kl-va-built-review): accepted, as rustc's twin, with its output.
+
+// owning view instances in literals, enums, if/match/block values, early returns
+struct W<I> { it: I, tag: i64 }
+struct O<I> { w: W<I> }
+enum E<I> { A(I), B(i64) }
+
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+
+fn mk(n: i64) -> [dyn]i64 { var xs: [dyn]i64 = []; var i = 0; while i < n { append(&xs, i); i += 1; } xs }
+
+fn early(flag: bool, k: i64) -> i64 {
+    let o = O { w: W { it: mk(4).into_iter().map(|i| i * k), tag: 1 } };
+    if flag { return 7; }
+    total(o.w.it)
+}
+
+fn viaenum(sel: i64, k: i64) -> i64 {
+    let e = if sel == 0 { E.A(mk(3).into_iter().map(|i| i + k)) } else { E.B(5) };
+    match e {
+        E.A(it) => total(it),
+        E.B(n) => n,
+    }
+}
+
+fn partial(k: i64) -> i64 {
+    let w = W { it: mk(3).into_iter().map(|i| i + k), tag: 9 };
+    let t = w.tag;
+    t + total(w.it)
+}
+
+fn blockval(k: i64) -> i64 {
+    let w = { let a = mk(5); W { it: a.into_iter().filter(|x| *x > k), tag: 0 } };
+    total(w.it)
+}
+
+fn loopbreak(k: i64) -> i64 {
+    var i = 0;
+    var s = 0;
+    while i < 3 {
+        let w = W { it: mk(i + 2).into_iter().map(|x| x * k), tag: i };
+        if i == 1 { i += 1; continue; }
+        s += total(w.it);
+        i += 1;
+    }
+    s
+}
+
+fn main() {
+    print(early(true, 2), " ", early(false, 2), "\n");
+    print(viaenum(0, 1), " ", viaenum(1, 1), "\n");
+    print(partial(1), "\n");
+    print(blockval(1), "\n");
+    print(loopbreak(3), "\n");
+}
+
+// flags: --leak-check
+// out: 7 12
+// out: 6 5
+// out: 15
+// out: 9
+// out: 21
+// stderr: leak check: 0 allocations outstanding

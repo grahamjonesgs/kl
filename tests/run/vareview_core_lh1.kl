@@ -1,0 +1,18 @@
+// Milestone V-a, the built review's probe core/lh1.kl (~/.cache/kl-va-built-review): accepted, as rustc's twin, with its output.
+
+// two-phase: a var self method on a view instance whose argument reads the instance / its captures
+struct Button<F> { on_press: F, n: i64 }
+impl<F: FnMut(i64)> Button<F> {
+    fn press(var self, by: i64) { self.n += 1; self.on_press(by); }
+}
+fn main() {
+    var total = 0;
+    var lim = 3;
+    var b = Button { on_press: |by: i64| total += by * lim, n: 0 };
+    b.press(b.n + 1);
+    b.press(lim);
+    let n = b.n;
+    print(n, " ", total, "\n");
+}
+
+// out: 2 12

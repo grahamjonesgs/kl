@@ -1,0 +1,15 @@
+// Milestone V-a, the built review's probe core/b34a.kl (~/.cache/kl-va-built-review): refused.
+
+// a view instance viewing a block local with a Drop, escaping the block
+struct Noisy { n: i64 }
+impl Drop for Noisy { fn drop(var self) { self.n = -1; print("drop\n"); } }
+struct W<F> { f: F }
+fn main() {
+    let w = {
+        var z = Noisy { n: 5 };
+        W { f: || z.n }
+    };
+    print(w.f(), "\n");
+}
+
+// error: vareview_core_b34a.kl:11:5: error: `z` is dropped here, at the end of its block, while a view of it is in use
