@@ -28613,7 +28613,7 @@ record; Y4 the tools, the docs and the board demo. In order of the design:
   (parse), dyn_types, dyn_safety, dyn_receivers, dyn_ops, dyn_coerce,
   dyn_loans (D, TH, a global table across a call), dyn_impls, dyn_c,
   dyn_closures, dyn_closures_calls, dyn_closures_once, dyn_generic,
-  dyn_handlers, dyn_handlers_box; tests/debug/dyn; src/dynobj_tests.rs
+  dyn_handlers, dyn_handlers_box, dyn_generic_keep; tests/debug/dyn; src/dynobj_tests.rs
   (dispatch and slot order, the four rules, §36.8.3's table, lazy slots
   and `reached`, the IR built twice, YD39's and YD47's invariants over the
   dyn tests' types, the symbols); examples/dyn_switches.kl. Every run
@@ -28678,8 +28678,11 @@ record; Y4 the tools, the docs and the board demo. In order of the design:
   parameters' types written** (J's rule: Rust infers them from the later
   coercion; the corpus writes them).
 - **YD66. `examples/dyn_switches.kl` reads the switches by `wait change`
-  and runs for 60 s**, as switch_watch does; its mock twin
-  tests/hw/dyn_switches.kl scripts five changes.
+  and runs for 60 s, for the board's Linux only** (`// targets: linux`, as
+  examples/switch_watch.kl): on bare metal the suite would run it in the
+  emulator, where nobody flips a switch for 60 s; its mock twin
+  tests/hw/dyn_switches.kl scripts five changes, and tests/hw/dyn_irq.kl
+  covers bare metal.
 
 ### 36.24 The checks (Y4) and the status
 
