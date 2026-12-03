@@ -1151,6 +1151,17 @@ items) by the same route, merging each after the board tests.
   else in them), diagnostics changed only in five tests/fail programs
   main refuses (their `rev()`/`partition`/`collect` lines) and the m1
   note. The board kits are built for the supervisor (not run).
+  **E merged 2026-12-03** (9f34963), after its built reviews (core 0
+  BLOCKER, 1 MAJOR; tools 0, 0) and a verification (2 MAJOR: impls picked
+  by source order, also main's V-a bug, fixed; Ef-2's receiver order,
+  reverted to Rust's), all fixed in Ef-1–Ef-10. cargo test release and
+  debug 182 + 9276, 0 failed; against main 3b027e5: 1480 programs, 0 newly
+  refused, IR only ED26's Chain (Graham's exception). tests/ir.sums: ED26's
+  12 lines changed, the rest only added. Board (kits from 838e6e9): Linux
+  1150/1150 normal and checked, native 101/101, bare metal 11/12 x2
+  (reaction, interactive), board-check --boot 19 PASS; the final Linux kits
+  (fee9cc6, whose IR differs only in E's own insert/remove tests): 1152/1152
+  normal and checked. For Graham: ED1–ED42 (ED26 his).
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
