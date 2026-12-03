@@ -1369,6 +1369,8 @@ impl FnChecker<'_> {
         match t {
             t if crate::types::is_closure(t, &d) => true,
             Type::Param(p) => self.param_fn(*p).is_some(),
+            // A trait object of an `Fn` trait (milestone Y, plan §36.8.3).
+            Type::DynPtr(dt, _) => crate::gtraits::dyn_fn_kind(dt, &d).is_some(),
             Type::Ptr(g, View::Mut | View::Const) => crate::types::is_closure(g, &d) || matches!(&**g, Type::Param(p) if self.param_fn(*p).is_some()),
             _ => false,
         }
@@ -1396,6 +1398,28 @@ impl FnChecker<'_> {
             Type::Param(p) => {
                 let (k, a) = self.param_fn(p).unwrap();
                 self.call_trait(f, fspan, &what, k, a, args, span)
+            }
+            // A trait object (milestone Y, plan §36.8.3): a `box dyn F` as a
+            // value of `F` (J's table: `Fn` lent, `FnMut` lent writably,
+            // `FnOnce` moved); through a view, its `call_mut` or `call`
+            // slot, the view copied (`call_once` of a `*dyn FnOnce` refused).
+            Type::DynPtr(dt, v) => {
+                let k = crate::gtraits::dyn_fn_kind(&dt, &d).unwrap();
+                let a = dt.inst.args.first().cloned().unwrap_or(Type::Unit);
+                match v {
+                    View::Own => self.call_trait(f, fspan, &what, k, a, args, span),
+                    _ if k == FnKind::Once => {
+                        self.diags.push(Diag::error(fspan, format!("{what} is a view of an `FnOnce` trait object, which can't be called through it")).help("call the `box dyn FnOnce` itself"));
+                        self.check_rest(args);
+                        err_expr(span)
+                    }
+                    View::Const if k != FnKind::Fn => {
+                        self.diags.push(Diag::error(fspan, format!("{what} is a read-only view of a `{}` trait object, which can't be called through it: only an `Fn` can", k.name())).help("take a `*dyn FnMut(..)` (a writable view) where this one comes from"));
+                        self.check_rest(args);
+                        err_expr(span)
+                    }
+                    _ => self.call_trait(f, fspan, &what, FnKind::Once, a, args, span),
+                }
             }
             Type::Ptr(g, v) => {
                 // Through a view (plan §30.4.3's view rows, JD39): the

@@ -160,8 +160,12 @@ fn builtin_assoc(ty: &Type, inst: &TraitInst, a: usize, d: &Defs) -> Option<Type
         if l.try_from == Some(t) {
             return l.try_from_int_error.map(Type::Struct);
         }
-        // A range's `Item` is its ends' type (milestone I-b).
+        // A range's `Item` is its ends' type (milestone I-b); a trait
+        // object's, its binding (milestone Y).
         if l.iterator == Some(t) {
+            if let Type::DynPtr(dt, _) = ty {
+                return crate::dynobj::binding(dt, inst, a, d);
+            }
             return crate::types::range_of(ty, d).map(|(_, i)| Type::Int(i));
         }
         // A closure's or function value's `Output` (milestone J).
@@ -290,6 +294,11 @@ pub fn builtin_holds(ty: &Type, inst: &TraitInst, d: &Defs) -> bool {
     // Milestone I-b (plan §28.7): the ranges of integers are iterators;
     // every number type adds and multiplies up its own (`S: Sum<S>`).
     if l.iterator == Some(t) {
+        // A `box dyn Tr` with `Iterator` among `Tr`'s traits (milestone Y,
+        // plan §36.8.4, YD17).
+        if let Type::DynPtr(dt, crate::types::View::Own) = ty {
+            return crate::dynobj::has_trait(dt, t, d);
+        }
         return crate::types::range_of(ty, d).is_some();
     }
     if l.sum == Some(t) || l.product == Some(t) {
@@ -314,12 +323,32 @@ pub fn fn_holds(ty: &Type, k: crate::types::FnKind, args: Option<&Type>, d: &Def
     }
     match ty {
         Type::Fn(ps, r) => *ps == args && **r != Type::Never && !crate::types::view_like(r, d),
+        // A trait object of an `Fn` trait (milestone Y, plan §36.8.3, YD17):
+        // `box dyn F` and `*dyn F` have `F` and what `F` implies; `*const dyn
+        // F` has all three when `F` is `Fn`.
+        Type::DynPtr(dt, v) => {
+            let Some(have) = dyn_fn_kind(dt, d) else { return false };
+            let a = crate::types::fn_args_type(&args, d);
+            if dt.inst.args.first() != Some(&a) {
+                return false;
+            }
+            match v {
+                View::Const => have == FnKind::Fn,
+                _ => have >= k,
+            }
+        }
         // `*G`: `FnMut` and `FnOnce` where `G: FnMut`; `*const G`: all
         // three where `G: Fn`.
         Type::Ptr(g, View::Mut) if k != FnKind::Fn => fn_holds_any(g, FnKind::Mut, &crate::types::fn_args_type(&args, d), d),
         Type::Ptr(g, View::Const) => fn_holds_any(g, FnKind::Fn, &crate::types::fn_args_type(&args, d), d),
         _ => false,
     }
+}
+
+/// The strongest `Fn` trait a dyn type's trait is or has (milestone Y).
+pub fn dyn_fn_kind(dt: &crate::types::DynTrait, d: &Defs) -> Option<crate::types::FnKind> {
+    let l = &d.traits.lang;
+    crate::dynobj::closed(dt, d).iter().filter_map(|i| l.fn_kind(i.trait_)).max()
 }
 
 /// `fn_holds`, or for a type parameter its bounds.
@@ -337,6 +366,11 @@ fn fn_output(ty: &Type, args: &Type, d: &Defs, depth: usize) -> Option<Type> {
     }
     match ty {
         Type::Fn(_, r) => Some((**r).clone()),
+        // A trait object's (milestone Y): its `FnOnce`'s binding.
+        Type::DynPtr(dt, _) => {
+            let once = d.traits.lang.fn_once?;
+            crate::dynobj::binding(dt, &TraitInst { trait_: once, args: vec![args.clone()], bindings: Vec::new() }, 0, d)
+        }
         Type::Ptr(g, _) => {
             let once = d.traits.lang.fn_once?;
             project_depth(g, &TraitInst { trait_: once, args: vec![args.clone()], bindings: Vec::new() }, 0, d, depth + 1)

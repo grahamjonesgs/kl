@@ -122,6 +122,15 @@ pub enum SlotFn {
     /// A capture-free closure's slot: a shim drops the receiver and calls
     /// the body; `ByValue` frees the block too (`once`).
     NoRecv(FuncId, bool),
+    /// `call_once` of a closure whose body takes a view of it: a shim
+    /// copies the closure out of the block, frees the block, calls the
+    /// body with the copy's address, then drops the copy (J's rule).
+    OnceRef(FuncId),
+    /// The slot of a `box dyn F` boxed again (YD31): a shim loads the inner
+    /// trait object from the block and calls through its vtable's slot (by
+    /// value: the inner box moved out and the outer block freed first).
+    Forward(usize),
+    ForwardOnce(usize),
 }
 
 /// A `test fn` (milestone P).

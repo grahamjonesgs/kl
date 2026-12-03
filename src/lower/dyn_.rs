@@ -43,32 +43,51 @@ impl Module<'_> {
     }
 
     /// The shim in slot `k` of vtable `vt` (plan §36.6.4), generated: its
-    /// name, `.{dyn}` after its target's.
+    /// name, `.{dyn}` after its target's (or the vtable's, `.{dyn}.K`).
     fn shim(&mut self, vt: &crate::hir::Vtable, k: usize, sf: SlotFn) -> String {
         let d = self.prog.defs();
         let s = vt.concrete.clone();
         let slot = crate::dynobj::slots(&vt.dt, &d).into_iter().nth(k).unwrap();
-        let (target, by_value) = match sf {
-            SlotFn::ByValue(f) => (f, true),
-            SlotFn::CopyThen(f) => (f, true),
-            SlotFn::NoRecv(f, _) => (f, false),
-            _ => unreachable!("a function value's slot (milestone Y's step Y3)"),
+        let target = match sf {
+            SlotFn::ByValue(f) | SlotFn::CopyThen(f) | SlotFn::NoRecv(f, _) | SlotFn::OnceRef(f) => Some(f),
+            _ => None,
         };
-        let tf = &self.prog.funcs[target];
-        let base = func_sym(tf);
-        let name = format!("@\"{}.{{dyn}}\"", base.trim_matches('"'));
+        let base = target.map(|f| func_sym(&self.prog.funcs[f]));
+        let tag = match sf {
+            SlotFn::ByValue(_) => "",
+            SlotFn::CopyThen(_) => ".copy",
+            SlotFn::NoRecv(_, false) => ".norecv",
+            SlotFn::NoRecv(_, true) => ".once",
+            SlotFn::OnceRef(_) => ".once",
+            _ => "",
+        };
+        let name = match &base {
+            Some(b) => format!("@\"{}.{{dyn}}{tag}\"", b.trim_matches('"')),
+            None => format!("@\"{}.{{dyn}}.{k}\"", vt.sym.0.trim_matches('"')),
+        };
         if self.shims_done.contains(&name) {
             return name;
         }
         self.shims_done.push(name.clone());
         // The parameters after the receiver, and the result, as the
-        // method's at the dyn type (the same for every type, invariant 4).
+        // method's at the dyn type (the same for every type, invariant 4);
+        // an `Fn` trait's arguments spread.
         let sig = &self.prog.funcs[slot.decl];
         let map = crate::dynobj::slot_map(&vt.dt, &slot.inst, &d);
-        let rest: Vec<Type> = sig.params[1..].iter().map(|&p| crate::types::subst(&sig.locals[p].ty, &map, d)).collect();
-        let ret = crate::types::subst(&sig.ret, &map, d);
+        let is_fn = self.prog.traits.lang.fn_kind(slot.inst.trait_).is_some();
+        let rest: Vec<Type> = if is_fn {
+            slot.inst.args.first().and_then(|a| crate::types::fn_args(a, &d)).unwrap_or_default()
+        } else {
+            sig.params[1..].iter().map(|&p| crate::types::subst(&sig.locals[p].ty, &map, d)).collect()
+        };
+        let ret = if is_fn {
+            let once = self.prog.traits.lang.fn_once.unwrap();
+            crate::dynobj::binding(&vt.dt, &crate::types::TraitInst { trait_: once, args: slot.inst.args.clone(), bindings: Vec::new() }, 0, &d).unwrap_or(Type::Unit)
+        } else {
+            crate::types::subst(&sig.ret, &map, d)
+        };
         let (ssize, salign) = crate::types::size_align(&s, &d);
-        let loc = self.loc(tf.span);
+        let loc = self.loc(target.map_or(Span::default(), |f| self.prog.funcs[f].span));
         let mut g = Gen { body: String::new(), tmp: 0 };
         let mut params = Vec::new();
         let mut ops = Vec::new();
@@ -77,42 +96,106 @@ impl Module<'_> {
             ops.push("ptr %ret".to_string());
         }
         params.push("ptr %data".to_string());
-        let sl = self.llty(&s);
-        if by_value {
-            // The value copied out of the block, the block freed (only
-            // `ByValue`: a view closure's is not on the heap).
-            let v = g.val(format!("alloca {sl}, align {}", salign.max(1)));
-            g.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {v}, ptr %data, i64 {ssize}, i1 false)"));
-            if matches!(sf, SlotFn::ByValue(_)) {
-                if self.checked {
-                    g.emit(format!("call void @kl_free_at(ptr %data, ptr {loc})"));
-                } else {
-                    g.emit("call void @kl_free(ptr %data)");
-                }
-            }
-            if s.is_aggregate() {
-                ops.push(format!("ptr {v}"));
-            } else {
-                let x = g.val(format!("load {sl}, ptr {v}"));
-                ops.push(format!("{sl} {x}"));
-            }
-        }
+        let mut rest_ops = Vec::new();
         for (i, t) in rest.iter().enumerate() {
             if t.is_aggregate() {
                 params.push(format!("ptr %a{i}"));
-                ops.push(format!("ptr %a{i}"));
+                rest_ops.push(format!("ptr %a{i}"));
             } else {
                 let ll = self.llty(t);
                 params.push(format!("{ll} %a{i}"));
-                ops.push(format!("{ll} %a{i}"));
+                rest_ops.push(format!("{ll} %a{i}"));
             }
         }
+        let free = |m: &mut Self, g: &mut Gen, p: &str| {
+            if m.checked {
+                g.emit(format!("call void @kl_free_at(ptr {p}, ptr {loc})"));
+            } else {
+                g.emit(format!("call void @kl_free(ptr {p})"));
+            }
+        };
+        let sl = self.llty(&s);
+        // The value copied out of the block.
+        let copy_out = |g: &mut Gen| {
+            let v = g.val(format!("alloca {sl}, align {}", salign.max(1)));
+            g.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {v}, ptr %data, i64 {ssize}, i1 false)"));
+            v
+        };
+        let by_val = |g: &mut Gen, v: &str, s: &Type, sl: &str| if s.is_aggregate() { format!("ptr {v}") } else { format!("{sl} {}", g.val(format!("load {sl}, ptr {v}"))) };
         let ret_ll = if ret.is_aggregate() || matches!(ret, Type::Unit | Type::Never) { "void".to_string() } else { self.llty(&ret) };
+        // The callee and its operands (after `ops`'s sret).
+        let (callee, mut call_ops, after): (String, Vec<String>, Option<String>) = match sf {
+            SlotFn::ByValue(f) => {
+                let v = copy_out(&mut g);
+                free(self, &mut g, "%data");
+                let x = by_val(&mut g, &v, &s, &sl);
+                let _ = f;
+                (format!("@{}", base.clone().unwrap()), vec![x], None)
+            }
+            SlotFn::CopyThen(_) => {
+                let v = copy_out(&mut g);
+                let x = by_val(&mut g, &v, &s, &sl);
+                (format!("@{}", base.clone().unwrap()), vec![x], None)
+            }
+            SlotFn::NoRecv(_, once) => {
+                if once {
+                    free(self, &mut g, "%data");
+                }
+                (format!("@{}", base.clone().unwrap()), Vec::new(), None)
+            }
+            SlotFn::OnceRef(_) => {
+                let v = copy_out(&mut g);
+                free(self, &mut g, "%data");
+                let after = crate::types::owns(&s, &d).then(|| format!("call void {}(ptr {v}, ptr {loc})", self.drop_fn(&s)));
+                (format!("@{}", base.clone().unwrap()), vec![format!("ptr {v}")], after)
+            }
+            SlotFn::FnPtr | SlotFn::FnPtrOnce => {
+                let f = g.val("load ptr, ptr %data");
+                if sf == SlotFn::FnPtrOnce {
+                    free(self, &mut g, "%data");
+                }
+                let isnull = g.val(format!("icmp eq ptr {f}, null"));
+                g.emit(format!("br i1 {isnull}, label %null, label %ok"));
+                g.start("null");
+                g.emit(format!("call void @kl_panic_call_null(ptr {loc})"));
+                g.emit("unreachable");
+                g.start("ok");
+                (f, Vec::new(), None)
+            }
+            SlotFn::Forward(j) | SlotFn::ForwardOnce(j) => {
+                let ip = g.val("getelementptr inbounds { ptr, ptr }, ptr %data, i32 0, i32 0");
+                let idata = g.val(format!("load ptr, ptr {ip}"));
+                let vp = g.val("getelementptr inbounds { ptr, ptr }, ptr %data, i32 0, i32 1");
+                let ivt = g.val(format!("load ptr, ptr {vp}"));
+                if matches!(sf, SlotFn::ForwardOnce(_)) {
+                    free(self, &mut g, "%data");
+                }
+                let isnull = g.val(format!("icmp eq ptr {ivt}, null"));
+                g.emit(format!("br i1 {isnull}, label %null, label %ok"));
+                g.start("null");
+                g.emit(format!("call void @kl_panic_null(ptr {loc})"));
+                g.emit("unreachable");
+                g.start("ok");
+                let fp = g.val(format!("getelementptr inbounds ptr, ptr {ivt}, i64 {}", 3 + j));
+                let f = g.val(format!("load ptr, ptr {fp}"));
+                (f, vec![format!("ptr {idata}")], None)
+            }
+            SlotFn::Direct(_) => unreachable!("a direct slot has no shim"),
+        };
+        call_ops.extend(rest_ops);
+        let mut all = ops;
+        all.extend(call_ops);
         if ret_ll == "void" {
-            g.emit(format!("call void @{base}({})", ops.join(", ")));
+            g.emit(format!("call void {callee}({})", all.join(", ")));
+            if let Some(a) = after {
+                g.emit(a);
+            }
             g.emit("ret void");
         } else {
-            let r = g.val(format!("call {ret_ll} @{base}({})", ops.join(", ")));
+            let r = g.val(format!("call {ret_ll} {callee}({})", all.join(", ")));
+            if let Some(a) = after {
+                g.emit(a);
+            }
             g.emit(format!("ret {ret_ll} {r}"));
         }
         let _ = write!(self.helpers, "define internal {ret_ll} {name}({}) #0 {{\nentry:\n{}}}\n\n", params.join(", "), g.body);

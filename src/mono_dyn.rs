@@ -110,6 +110,13 @@ impl Mono {
             return;
         }
         let t = slot.inst.trait_;
+        // The `Fn` traits (milestone J's closures and function values):
+        // the slot calls with the arguments spread (plan §36.6.4).
+        if prog.traits.lang.fn_kind(t).is_some() {
+            let sf = self.fn_slot(prog, &s, &dt, slot.kind == Dispatch::Value, at, span, diags);
+            prog.vtables[id].slots[k] = sf;
+            return;
+        }
         let mut targs = vec![s.clone()];
         targs.extend(slot.inst.args.iter().cloned());
         let f = match traits::resolve_method(prog, t, slot.mi, &targs) {
@@ -122,6 +129,52 @@ impl Mono {
         };
         let Some(f) = f else { return };
         prog.vtables[id].slots[k] = Some(if slot.kind == Dispatch::Value { SlotFn::ByValue(f) } else { SlotFn::Direct(f) });
+    }
+}
+
+impl Mono {
+    /// The function in an `Fn` trait's slot for concrete type `s` (`once`:
+    /// `call_once`, by value): a closure's body (or a shim around it), a
+    /// function value's shim, or a forward through a boxed trait object.
+    #[allow(clippy::too_many_arguments)]
+    fn fn_slot(&mut self, prog: &mut Program, s: &Type, dt: &DynTrait, once: bool, at: By, span: Span, diags: &mut Diags) -> Option<SlotFn> {
+        let d = prog.defs();
+        if let Some((_, _, _)) = crate::types::closure_sig(s, &d) {
+            let Type::Struct(sid) = s else { return None };
+            let (c, cargs) = crate::types::closure_of(*sid, &d).unwrap();
+            let (body, captures) = (c.body, !c.captures.is_empty());
+            let takes = prog.funcs[body].params.first().map(|&p| matches!(prog.funcs[body].locals[p].ty, Type::Ptr(..)));
+            let inst = if cargs.is_empty() { body } else { self.instance(prog, body, cargs, at, span, diags)? };
+            // The `Drop`s dropping the closure runs (its moved captures).
+            self.drop_impls(prog, s, span, at, diags);
+            return Some(match (captures, once, takes) {
+                (false, o, _) => SlotFn::NoRecv(inst, o),
+                (true, false, Some(true)) => SlotFn::Direct(inst),
+                (true, false, _) => SlotFn::CopyThen(inst),
+                (true, true, Some(true)) => SlotFn::OnceRef(inst),
+                (true, true, _) => SlotFn::ByValue(inst),
+            });
+        }
+        match s {
+            Type::Fn(..) => Some(if once { SlotFn::FnPtrOnce } else { SlotFn::FnPtr }),
+            Type::DynPtr(inner, crate::types::View::Own) => {
+                // The inner trait object's slot of the same method.
+                let l = &prog.traits.lang;
+                let want = |t: crate::types::TraitId| l.fn_kind(t);
+                let outer = crate::dynobj::slots(dt, &d);
+                let _ = outer;
+                let islots = crate::dynobj::slots(inner, &d);
+                let name = if once { "call_once" } else { "call_mut" };
+                let pick = islots.iter().position(|x| want(x.inst.trait_).is_some() && prog.traits.defs[x.inst.trait_.0].methods[x.mi].name == name).or_else(|| islots.iter().position(|x| want(x.inst.trait_).is_some() && prog.traits.defs[x.inst.trait_.0].methods[x.mi].name == "call"))?;
+                let inner = (**inner).clone();
+                self.call_slot(prog, &inner, pick, at, span, diags);
+                Some(if once { SlotFn::ForwardOnce(pick) } else { SlotFn::Forward(pick) })
+            }
+            _ => {
+                diags.push(Diag::error(span, format!("klc bug: no `Fn` slot for {}", crate::types::type_name(s, d, Form::Shown))));
+                None
+            }
+        }
     }
 }
 
@@ -160,7 +213,7 @@ pub fn slot_funcs(vt: &Vtable) -> Vec<FuncId> {
     vt.slots
         .iter()
         .filter_map(|s| match s {
-            Some(SlotFn::Direct(f) | SlotFn::ByValue(f) | SlotFn::CopyThen(f) | SlotFn::NoRecv(f, _)) => Some(*f),
+            Some(SlotFn::Direct(f) | SlotFn::ByValue(f) | SlotFn::CopyThen(f) | SlotFn::NoRecv(f, _) | SlotFn::OnceRef(f)) => Some(*f),
             _ => None,
         })
         .collect()
