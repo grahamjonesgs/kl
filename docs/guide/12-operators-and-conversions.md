@@ -1136,7 +1136,9 @@ note: it splits each `(a, b)` into two `[dyn]`s
 `DoubleEndedIterator` (the prelude's) is an `Iterator` that can also give
 its last value: `next_back(var self)` gives the last one not yet given,
 `None` when `next` and `next_back` have met. Its provided methods are
-Rust's `rev()`, `nth_back(n)`, `rfind(p)` and `rfold(init, f)`. `rev()` is
+`rev()` (Rust's is `Iterator::rev`, `where Self: DoubleEndedIterator`,
+which a Kl trait can't say of one method), `nth_back(n)`, `rfind(p)` and
+`rfold(init, f)`, as Rust's. `rev()` is
 a value of the type `iter.Rev<I>`, which an iterator may be mapped,
 collected or kept as:
 

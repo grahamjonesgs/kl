@@ -112,9 +112,9 @@ pub fn slice_fn(m: &str) -> Option<&'static str> {
     })
 }
 
-/// The lib/slice.kl or lib/iter.kl function a vector method or `unzip`
-/// calls (milestone E), for the editor's go to definition (`push` and
-/// `reserve` call none).
+/// The lib/slice.kl function a vector method calls (milestone E), for the
+/// checker and the editor's go to definition (`push` and `reserve` call
+/// none; `unzip`'s lib/iter.kl `unzip_of` is lsp.rs's own case).
 pub fn dyn_fn(m: &str) -> Option<&'static str> {
     Some(match m {
         "pop" => "pop",

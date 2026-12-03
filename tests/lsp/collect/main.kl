@@ -13,6 +13,7 @@ fn main() {
         print(i);
     }
     let back: [dyn]i64 = (0..3).map(|x| x * 2).rev().collect();
+    let (ks, vs) = (0..2).map(|x| (x, x)).unzip();
     var s = format("ab");
-    print(v, last, back, s, "\n");
+    print(v, last, back, s, ks, vs, "\n");
 }

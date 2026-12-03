@@ -534,9 +534,10 @@ an associated type.)
   `sum`, `product`, `max`, `min` (`where Self.Item: Ord`), `enumerate`,
   `zip`, `chain`, `take`, `skip`, `step_by`, `peekable`; milestone E's
   `collect` (`B: FromIterator<Self.Item>`, `B` from the type expected or
-  `.collect.<B>()`), `unzip` (`Self.Item` a pair: `([dyn]A, [dyn]B)`) and
-  `partition` (taking a function: `([dyn]Self.Item, [dyn]Self.Item)`);
-  milestone J-b's,
+  `.collect.<B>()`) and `partition` (taking a function: `([dyn]Self.Item,
+  [dyn]Self.Item)`); and `unzip`, a built-in method of iterators, not
+  `Iterator`'s (`Self.Item` a pair: `([dyn]A, [dyn]B)`; no qualified form
+  `Iterator.unzip(it)`, as Rust's has); milestone J-b's,
   taking a function: the adapters `map`, `filter`, `filter_map`,
   `take_while`, `skip_while`, `map_while`, `inspect`, `flat_map`, `scan`
   and the consumers `for_each`, `fold`, `reduce`, `any`, `all`, `find`,

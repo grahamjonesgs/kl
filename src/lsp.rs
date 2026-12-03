@@ -938,6 +938,13 @@ impl Server {
         // A sort or `retain` (milestone J-b): lib/slice.kl's function it
         // calls (the J-b tools review's NIT 5). (Not its declaration:
         // `sort` and `sort_unstable` call one function.)
+        // `unzip` (milestone E): lib/iter.kl's `unzip_of` (the E tools
+        // review's n5).
+        if let Def::Builtin("unzip") = def
+            && let Some(sig) = a.index.funcs.iter().find(|x| x.name == "$iter.unzip_of" || x.name == "iter.unzip_of")
+        {
+            return location(a, sig.span);
+        }
         if let Def::Builtin(b) = def
             && let Some(f) = crate::jlib::slice_fn(b).or_else(|| crate::jlib::dyn_fn(b))
             && let Some(sig) = a.index.funcs.iter().find(|x| x.name == format!("{}.{f}", crate::modules::SLICE) || x.name == format!("slice.{f}"))

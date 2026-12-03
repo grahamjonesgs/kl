@@ -178,7 +178,13 @@ impl FnChecker<'_> {
         }
         if matches!(m, "rev" | "step_by") {
             let want = usize::from(m == "step_by");
-            let d = if args.len() != want {
+            let d = if args.len() == want && m == "rev" && self.g.traits.lang.double_ended.is_some() {
+                // (Milestone E: here only where a name of the module's own
+                // hides the prelude's `DoubleEndedIterator`, the E tools
+                // review's n4.)
+                Diag::error(name.span, "`.rev()` off a `for` loop's top is the prelude's `DoubleEndedIterator.rev`, and this module's own `DoubleEndedIterator` hides it here")
+                    .help("rename this module's `DoubleEndedIterator`, or loop over it where it is made: `for i in r.rev() { ... }`")
+            } else if args.len() != want {
                 Diag::error(span, format!("`{m}` takes {}, but {} {} given", if want == 0 { "no arguments" } else { "one argument, the step" }, args.len(), if args.len() == 1 { "was" } else { "were" }))
             } else {
                 let call = if m == "rev" { "rev()" } else { "step_by(k)" };
