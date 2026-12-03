@@ -1936,7 +1936,18 @@ impl<'a> Builder<'a> {
             // a loan of its place, and the loans the instance holds.
             H::AddrOf(x) if crate::types::view_instance(&x.ty, &self.prog.defs()) => {
                 let ty = if read_only { Type::Str } else { e.ty.clone() };
-                let (p, held) = if is_place(x) {
+                let troot = tuple_root(x, &self.prog.defs()).filter(|r| !is_place(r));
+                let (p, held) = if let Some(root) = troot
+                    && let Some(path) = elem_path(x, root)
+                {
+                    // A part of a temporary view instance (`mkw(..).it`): the
+                    // temporary's loans (the built core review's MAJOR 1).
+                    let v = self.expr(root, Mode::Value);
+                    let site = self.temp_root(root);
+                    let p = Place::Path(Path { root: Root::Temp(site), proj: path.iter().map(|k| Proj::Field(*k)).collect() });
+                    self.write(p.clone(), root.span, WriteKind::Remake);
+                    (p, v)
+                } else if is_place(x) {
                     let p = self.place(x);
                     let held = match &p {
                         Place::Path(q) => match q.root {
@@ -2721,6 +2732,31 @@ impl<'a> Builder<'a> {
             // value now, as for a variable), and that part of its value
             // (milestone TH).
             if let Some(root) = tuple_root(e, &self.prog.defs()) {
+                // A part that owns of an owning temporary view instance
+                // (`mkw(..).it`, milestone V-a, the built core review's
+                // MAJOR 1): the temporary is made (in flight, its remainder
+                // dropped at its scope's end, as main's owner temporaries),
+                // and the part moves out of it.
+                if mode == Mode::Value && !is_place(root) && self.owner_type(&root.ty) && self.owner_type(&e.ty)
+                    && let Some(path) = elem_path(e, root)
+                {
+                    let v = match self.expr(root, Mode::Value) {
+                        Some(v) => v,
+                        None => self.static_var(),
+                    };
+                    let site = self.temp_root(root);
+                    let t = self.temp();
+                    self.set_base(t, v);
+                    self.emit(Ev::Copy { dst: t, srcs: vec![v] });
+                    self.emit(Ev::Part { dst: t, src: v, path: path.clone(), exact: true });
+                    let pl = Place::Path(Path { root: Root::Temp(site), proj: path.iter().map(|k| Proj::Field(*k)).collect() });
+                    let before = self.moves;
+                    self.mov(pl, e, false);
+                    if self.moves != before {
+                        self.in_flight(e);
+                    }
+                    return Some(t);
+                }
                 // (Read, not moved: a part of a view instance that owns
                 // moves out of it, below, milestone V-a.)
                 let v = match self.expr(root, Mode::Read) {
