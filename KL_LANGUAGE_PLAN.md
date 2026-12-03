@@ -26488,7 +26488,10 @@ result of a generic call would borrow its arguments, and main's own
 `[dyn]str` with "`pop` can't give out an element of a `[dyn]str` (klc's
 library moves elements as a type parameter, which a `str` can't be)" and
 the help `let s = v[v.len - 1]; v.truncate(v.len - 1);` (v8; rustc
-accepts it, §35.15). (`extend` can't meet a `str`: no iterator gives one.)
+accepts it, §35.15). (*Corrected in Ef-3*, the built core review's NIT
+1: `extend` can meet a `str`, as a `[dyn]str`'s `into_iter()` gives
+them; it is refused the same way, the help "`push` each, or `collect`
+into a new `[dyn]str`".)
 
 **`reserve`** (*E0b*, m6, ED27) needs no `size_hint`: it is `append`'s own
 growth call, `kl_dyn_reserve`, made with `n` (the runtime rounds the
@@ -27360,7 +27363,8 @@ line in chapter 21's Known limitations):
   the verification's n1'). Later, together.
 - `collect` into `box []T` (c10), into `()` (c16: `()` is no type
   argument), into tuples; `String` from `str`s or `char`s (no such items).
-- `pop`, `remove`, `swap_remove`, `extend_from_slice` on a `[dyn]str` (v8).
+- `pop`, `remove`, `swap_remove`, `extend`, `extend_from_slice` on a
+  `[dyn]str` (v8; `extend` added in Ef-3).
 - A temporary as the vector's receiver (v11: retain's rule).
 - `Vec<_>`: Kl has no `_` in types; the fix writes the item type.
 - `collect()?` without the target written (c13: rustc also refuses).
@@ -28028,3 +28032,68 @@ editors/vscode-test 79 + 13 + 53. The board kits (tests/board.sh and
 `KL_CHECKED=1`, tests/board-baremetal.sh and `KL_CHECKED=1`,
 tests/board-native.sh) built from the clean committed tree at E5, not
 run.
+
+### 35.25 The built reviews' answers (Ef-1 ...)
+
+The two independent reviews of E as built (838e6e9;
+~/.cache/kl-e-built-review/core.md: 0 BLOCKER, 1 MAJOR, 1 MINOR, 3 NIT;
+tools.md: 0 BLOCKER, 0 MAJOR, 2 MINOR, 5 NIT), each finding and its fix:
+
+- **Core MAJOR 1** (ED36 and invariant 4 were false: a rule met inside a
+  selected `impl`'s bound or `where`, a supertrait, or a non-generic
+  bound's fast path recorded nothing, so o2, o5, o9, o13 handed the
+  rule's view instance to a keeping `from_iter`): **Ef-1**, at the root.
+  Monomorphization checks every instance of `collect_option`/
+  `collect_result` against its `V`'s `from_iter` (`rule_instance_why`,
+  mono_traits.rs `resolve_trait_call`), whatever route made it, with the
+  chain of instances to the program's call; V-a's verdicts are worked
+  out whenever the program writes an `impl FromIterator` (only then can a
+  `V` keep). So invariant 4 holds by construction, and ED36 is revised:
+  the listener now also covers `arg_bounds`' fast path (non-generic
+  bounds, which reach `impl_holds`), so o2, o5, o9 (and o12) are refused
+  at the program's call while checking; o13 (a supertrait) by
+  monomorphization. tests/fail/collect_routes_fail, collect_mono_fail.
+- **Core MINOR 1** (`v.insert(v.len, x)`, `v.remove(v.len - 1)`
+  refused, Rust's two-phase borrow accepts them): **Ef-2**. On a plain
+  place (locals, globals, fields, `*` of them: its evaluation runs
+  nothing), the hidden view of the receiver is taken after the
+  arguments, so they may read it; an indexed receiver keeps Rust's order
+  (and Rust refuses `g[0].insert(0, g[0].len())` too). tests/run/
+  dyn_two_phase, with its twin's output.
+- **Core NIT 1** (`extend` into a `[dyn]str`): **Ef-3**, refused with
+  E's message and help; §35.4's claim and §35.15 corrected.
+- **Core NIT 2** (`insert` of a non-static `str`: the note at the whole
+  call, "the value taken out of the `Option`"): **Ef-2**, the hidden
+  value is declared at the argument and named "the value `insert` puts
+  in" (tests/fail/dyn_str_insert_fail).
+- **Core NIT 3** (`G.insert` names `slice.rotate_in`; dyn_handlers_fail
+  didn't expect what its header claimed): **Ef-3** (`shown_j` names it
+  `insert`), **Ef-4** (the file split: dyn_handlers_fail, the per-instance
+  dyn_handlers_mono_fail for `truncate`/`clear` of `String`s and
+  dyn_handlers_collect_fail for `collect`, each refusal expected).
+- **Tools m1** (completion lacked `unzip`): **Ef-3**, offered on
+  iterators (tests/lsp's collect session).
+- **Tools m2** (a handler's heap use inside `partition`, `unzip`,
+  `extend` reported at the `append` in klc's library, shown by the
+  editor at 1:1): **Ef-4**, ED32 revised: reported at the handler, "the
+  `every` handler reaches `append` (the heap) in `Iterator.partition`,
+  klc's library", the library line in a note and each call from the
+  handler to it in notes, as `collect`'s per-instance error is; library
+  names shown as the methods (`unzip`, `insert`). Chapter 19 says so.
+- **Tools n1** (`unzip` listed as `Iterator`'s; Rust's `rev` is
+  `Iterator::rev`): **Ef-5**, the "Kl's `Iterator` has" note drops
+  `unzip` (tests/fail/closures_lib), chapters 12 and 21 reworded.
+- **Tools n2** (completion offers always-refused methods): **Ef-3**, none
+  of the five refused methods on a `[dyn]str`; chapters 5, 6 and 21 list
+  `extend` among them. Left: on a global `[dyn]T` completion still offers
+  all ten (completion doesn't see the receiver's place).
+- **Tools n3** (the prelude's doc examples not run): **Ef-5**, `klc test
+  --doc --lib` runs them (40 examples).
+- **Tools n4** (main's "only go forwards" text in a module hiding
+  `DoubleEndedIterator`): **Ef-5**, it says the module's own
+  `DoubleEndedIterator` hides the prelude's (tests/fail/rev_hidden_fail).
+- **Tools n5** (`jlib::dyn_fn`'s comment; go to definition on `unzip`):
+  **Ef-5**, to lib/iter.kl's `unzip_of`.
+
+The governing rule and the checks after the fixes: below (Ef-6).
+

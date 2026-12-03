@@ -335,7 +335,7 @@ help: put it in a `var` first
 
 **A `[dyn]str`** (a growable array of views of static strings) takes
 `push`, `insert`, `truncate`, `clear` and `reserve`, which only move and
-drop its elements. `pop`, `remove`, `swap_remove` and `extend_from_slice`
+drop its elements. `pop`, `remove`, `swap_remove`, `extend` and `extend_from_slice`
 give an element out, or copy one, through klc's library, which handles an
 element as a type parameter, and a `str` can't be one. They are refused,
 with the way round: read the element, then shorten the array.

@@ -359,7 +359,8 @@ doesn't have; `reserve_exact`, `shrink_to_fit`, `drain`, `split_off`,
 it has `append(&s, ...)` (chapter 6).
 
 On a `[dyn]str`, `push`, `insert`, `truncate`, `clear` and `reserve` work;
-`pop`, `remove`, `swap_remove` and `extend_from_slice` are refused (chapter 6).
+`pop`, `remove`, `swap_remove`, `extend` and `extend_from_slice` are refused
+(chapter 6).
 
 ## Read-only views
 

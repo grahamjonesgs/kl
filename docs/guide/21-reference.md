@@ -1583,7 +1583,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   refused. The vector's methods need a writable `[dyn]` (a `var`, a field
   or element of one, or a `*[dyn]T`): a temporary receiver is refused too
   (`mk().pop()`: put it in a `var`; Rust accepts it); `pop`, `remove`,
-  `swap_remove` and `extend_from_slice` aren't there for a `[dyn]str`; on a
+  `swap_remove`, `extend` and `extend_from_slice` aren't there for a
+  `[dyn]str` (`push` each, or `collect` into a new one); on a
   global `[dyn]T` only `push` and `reserve` are (the others call a library
   function across a view of a global: `swap` it with a local `var`); `String`
   has none (`append(&s, ...)`). There is no `with_capacity` (`var v:
