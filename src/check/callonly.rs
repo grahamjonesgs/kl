@@ -730,6 +730,19 @@ pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, funcs: &[(usize, hir:
             if let Some((at, what)) = why {
                 d = d.note(Some(at), format!("`{who}`'s `{pn}` may be `()` only if it is only passed on as a result, and it isn't: {what}"));
             }
+            // (One of J's lazy adapters given a closure that returns
+            // nothing: what to call instead, plan §30.6.2.)
+            if let Some((m, _)) = crate::jlib::adapter_fn(g, o.func) {
+                // (Its items, not the closure's result, which may be an
+                // `Option<()>`: the J-b core review's NIT 6.)
+                d = d.note(None, format!("`{m}`'s items would be `()` values"));
+                let help = match m {
+                    "filter_map" | "map_while" => "to keep or count the values a test accepts, `filter` with a `bool` (`.filter(|x| ...).count()`)",
+                    _ => "to run the closure on each item, call `for_each` with it; to look at each item as it passes, `inspect`",
+                };
+                diags.push(d.help(help));
+                continue;
+            }
             diags.push(d.help("`Option<()>` and `Result<(), E>` accept it"));
             continue;
         }
@@ -738,6 +751,21 @@ pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, funcs: &[(usize, hir:
         }
         let why = v.call_only.get(&(o.func, o.param)).cloned().flatten();
         let shown = g.show(&o.arg).to_string();
+        // One of J's lazy adapters (plan §30.6.6): what it keeps the
+        // closure in, and the consumers, which take it.
+        if let Some((m, t)) = crate::jlib::adapter_fn(g, o.func) {
+            let mut d = Diag::error(o.span, format!("`{m}` keeps its closure (in an `iter.{t}`), so the closure can't hold a view"))
+                .note(None, format!("the closure (`{shown}`) holds a view, so it can be given only to a function that only calls it; a lazy adapter keeps it until the values are asked for"));
+            d = closure_helps(g, &o.arg, o.stmt_lo, &|decl: Span, after: u32| written_after(funcs, decl, after), d);
+            // (In a method: what it needs from `self`, copied first;
+            // §30.6.6's table.)
+            if captures_self(g, &o.arg) {
+                d = d.help("copy what the closure needs from `self` into a `let` first (`let k = self.k;`), so that it copies that instead");
+            }
+            d = d.help("`for_each`, `fold`, `any`, `all`, `find` and the other consumers only call their closure, and take one that holds views (the guide's chapter 12 has a table of rewrites)");
+            diags.push(d);
+            continue;
+        }
         let mut d = Diag::error(o.span, format!("`{who}` keeps its `{pn}`, so the closure given for it can't hold a view"))
             .note(None, format!("the closure (`{shown}`) holds a view, so it can be given only to a function that only calls it"));
         if let Some((at, what)) = why {
@@ -793,6 +821,13 @@ fn written_after(funcs: &[(usize, hir::Func)], decl: Span, after: u32) -> bool {
 
 /// The helps for a view closure where a value closure is needed (plan
 /// §30.5.5, JD31: `move` only when it writes no `var` it views).
+/// Does the closure type `t` hold `self` (a view, in a method)?
+fn captures_self(g: &Globals, t: &Type) -> bool {
+    let defs = g.defs();
+    let Type::Struct(id) = t else { return false };
+    crate::types::closure_of(*id, &defs).is_some_and(|(c, _)| c.captures.iter().any(|x| x.name == "self"))
+}
+
 pub(crate) fn closure_helps(g: &Globals, t: &Type, stmt_lo: Option<u32>, written: &dyn Fn(Span, u32) -> bool, mut d: Diag) -> Diag {
     let defs = g.defs();
     let t = match t {

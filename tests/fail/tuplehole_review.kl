@@ -1,0 +1,147 @@
+// The tuple rule's review (plan §31.1): forms the first build accepted or
+// missed. BLOCKER 1: an element of a call's tuple result (`sw(t).0`, a
+// pattern of it, a local given it, an element assigned it) is no element
+// of the argument's; it lies anywhere in what the argument views. And
+// elements made of blocks, `if`s, `match`es, `defer`, `Ok`, a String's
+// text beside it, a sub-tuple. Each was accepted by main (some a use after
+// free); rustc refuses each one's Rust twin (the probes,
+// ~/.cache/kl-th-review/probes).
+struct Pair { x: i64, y: i64 }
+fn get_x(p: *Pair) -> *i64 { &p.x }
+fn get_mut(a: *[dyn]i64, i: i64) -> *i64 { &a[i] }
+fn peek(a: *const [dyn]i64) -> i64 { a[0] }
+fn add_to(p: *i64, v: i64) { *p += v; }
+fn bad(t: (str, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); print(u, "\n"); }
+fn bump2(t: (*i64, *i64)) { let u = t.0; *t.1 += 1; print(*u, "\n"); }
+fn nxt(p: *i64) -> *i64 { p }
+fn each0<F: FnMut()>(f: F) { var f = f; f(); }
+
+fn sw_s01_call_field(t: (*String, *String)) -> (*String, *String) { (t.1, t.0) }
+fn bad2_s01_call_field(t: (*String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+
+fn swi_s01_call_field(t: (*i64, *i64)) -> (*i64, *i64) { (t.1, t.0) }
+fn s01_call_field(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let t = (n, m); bad2_s01_call_field((sw_s01_call_field(t).0, t.1));
+}
+
+fn sw_s02_call_pattern(t: (*String, *String)) -> (*String, *String) { (t.1, t.0) }
+fn bad2_s02_call_pattern(t: (*String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+
+fn swi_s02_call_pattern(t: (*i64, *i64)) -> (*i64, *i64) { (t.1, t.0) }
+fn s02_call_pattern(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let t = (n, m); let (a, b) = sw_s02_call_pattern(t); bad2_s02_call_pattern((a, t.1));
+}
+
+fn sw_s03_call_field_int(t: (*String, *String)) -> (*String, *String) { (t.1, t.0) }
+fn bad2_s03_call_field_int(t: (*String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+
+fn swi_s03_call_field_int(t: (*i64, *i64)) -> (*i64, *i64) { (t.1, t.0) }
+fn s03_call_field_int(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let t = (&p.x, &q.x); bump2((swi_s03_call_field_int(t).0, t.1));
+}
+
+fn sw_s04_call_match(t: (*String, *String)) -> (*String, *String) { (t.1, t.0) }
+fn bad2_s04_call_match(t: (*String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+
+fn swi_s04_call_match(t: (*i64, *i64)) -> (*i64, *i64) { (t.1, t.0) }
+fn s04_call_match(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let t = (n, m); match sw_s04_call_match(t) { (a, _) => bad2_s04_call_match((a, t.1)) }
+}
+
+fn sw_s06_match_arms_call(t: (*String, *String)) -> (*String, *String) { (t.1, t.0) }
+fn bad2_s06_match_arms_call(t: (*String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+
+fn swi_s06_match_arms_call(t: (*i64, *i64)) -> (*i64, *i64) { (t.1, t.0) }
+fn s06_match_arms_call(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let t = (n, m); let u = match c { true => sw_s06_match_arms_call(t), false => t }; bad2_s06_match_arms_call((u.0, t.1));
+}
+
+fn sw_s07_call_let(t: (*String, *String)) -> (*String, *String) { (t.1, t.0) }
+fn bad2_s07_call_let(t: (*String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+
+fn swi_s07_call_let(t: (*i64, *i64)) -> (*i64, *i64) { (t.1, t.0) }
+fn s07_call_let(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let t = (n, m); let x = sw_s07_call_let(t).0; bad2_s07_call_let((x, t.1));
+}
+
+fn sw_s08_elemassign_call(t: (*String, *String)) -> (*String, *String) { (t.1, t.0) }
+fn bad2_s08_elemassign_call(t: (*String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+fn swi_s08_elemassign_call(t: (*i64, *i64)) -> (*i64, *i64) { (t.1, t.0) }
+fn s08_elemassign_call(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (n, m); t.0 = sw_s08_elemassign_call(t).0; bad2_s08_elemassign_call(t);
+}
+
+fn s14_defer(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let s: str = *n; defer bad((s, n));
+}
+
+fn s17_block_elem(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let x = &p.x; bump2(({ let z = x; z }, x));
+}
+
+fn s18_if_elem(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let x = &p.x; let y = &q.x; bump2((if c { x } else { y }, x));
+}
+
+fn s19_match_elem(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let x = &p.x; bump2((match c { true => x, false => x }, nxt(x)));
+}
+
+fn s25_str_of_string_param(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    bad((n[..], n));
+}
+
+fn rn_s28_nested_inner_parts(t: (*i64, *i64)) { let u = ((t.0, 1), t.0); bump2((u.0.0, u.1)); }
+fn s28_nested_inner_parts(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    rn_s28_nested_inner_parts((&p.x, &q.x));
+}
+
+fn bador_s29_result(o: Result<(str, *String), i64>) { if let Ok(t) = o { bad(t); } }
+fn s29_result(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let s: str = *n; bador_s29_result(Ok((s, n)));
+}
+
+fn swi_g03_nested_call_proj(t: (*i64, *i64)) -> (*i64, *i64) { (t.1, t.0) }
+fn rn_g03_nested_call_proj(t: ((*i64, *i64), *i64)) { bump2((swi_g03_nested_call_proj(t.0).0, t.0.1)); }
+fn g03_nested_call_proj(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    rn_g03_nested_call_proj(((&p.x, &q.x), &p.y));
+}
+
+fn u01_after_reassign(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); let x = t.0; t = (t.1, t.0); bump2((x, t.1));
+}
+
+fn u02_assign_in_literal(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    var t = (&p.x, &q.x); let u = (t.1, t.0); bump2((t.0, { t = u; t.1 }));
+}
+
+fn gw_u03_coerced_elem(t: (*const i64, *i64)) -> *i64 { t.1 }
+fn wr_u03_coerced_elem(t: (*i64, *const i64)) { *t.0 += 1; print(*t.1, "\n"); }
+fn swr_u03_coerced_elem(t: (*i64, str)) -> (str, *i64) { (t.1, t.0) }
+fn wr2_u03_coerced_elem(t: (*i64, str)) { *t.0 += 1; print(t.1, "\n"); }
+fn u03_coerced_elem(n: *String, m: *String, p: *Pair, q: *Pair, a: *[dyn]i64, c: bool) {
+    let t: (*const i64, *i64) = (&q.y, &p.x); let r: *const i64 = t.1; wr_u03_coerced_elem((gw_u03_coerced_elem(t), r));
+}
+
+fn main() {
+}
+
+// error: tuplehole_review.kl:24:41: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:32:80: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:40:33: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:48:80: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:56:113: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:64:69: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:71:27: error: this gives the tuple `t` two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:75:32: error: this tuple holds two views of `*n`, and one of them is writable
+// error: tuplehole_review.kl:79:25: error: this tuple holds two views of `p.x`, and one of them is writable
+// error: tuplehole_review.kl:83:39: error: this tuple holds two views of `p.x`, and one of them is writable
+// error: tuplehole_review.kl:87:25: error: this tuple holds two views of `p.x`, and one of them is writable
+// error: tuplehole_review.kl:91:9: error: this tuple holds two views of `*n`, and one of them is writable
+// error: tuplehole_review.kl:94:57: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:101:42: error: this tuple holds two views of `*n`, and one of them is writable
+// error: tuplehole_review.kl:105:61: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:111:62: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:115:53: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_review.kl:123:92: error: this tuple holds two views that may view one place, and one of them is writable
+// error: 18 errors found

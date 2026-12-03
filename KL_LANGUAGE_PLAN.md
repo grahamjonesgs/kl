@@ -18239,13 +18239,17 @@ argument holding views, whose loans main's rule already checks against
 the other arguments (§30.5.6). No view of a struct holding views is
 made, at the call or in the body (§30.5.8). In a generic body the call is
 the bound's trait call (the template can't know `F` is a view closure);
-at an instance whose `F` is one, mono_traits.rs's `builtin_op` makes it
+at an instance whose `F` is one, mono_traits.rs's `fn_call` makes it
 the body's call with the closure copied from the receiver, after every
-check has run. **A call through a view** `f: *G` or `*const G` (J0c, the
-verification's MINOR 1) passes `f` itself, a copy of the view, where
-`G`'s call takes `&g`: `builtin_op` makes `FnMut.call_mut(f, ..)` with
-`G`'s receiver, or at an instance whose `G` is a view closure the body's
-call with the closure copied from `*f`; no `**G` is ever made. **A view
+check has run. (A "view closure" here is one where it is made. A value
+closure made in a generic body that holds a view closure only at an
+instance, through a capture of `f: F`, is called as its template was
+checked, through a view of itself: fix CC, §33.) **A call through a
+view** `f: *G` or `*const G` (J0c, the verification's MINOR 1) passes
+`f` itself, a copy of the view, where `G`'s call takes `&g`: `fn_call`
+makes `FnMut.call_mut(f, ..)` with `G`'s receiver, or at an instance
+whose `G` is a view closure the body's call with the closure copied from
+`*f`; no `**G` is ever made. **A view
 closure needs no `var` to be called** (J0c, MINOR 4): it is called by
 copy, so `let f = |x: i64| n += x; f(1);` works, and so does `(0..3).
 for_each(|i| f(i))`, which copies `f` (a `Copy` value holding views) into
@@ -19085,7 +19089,9 @@ checked first, as every receiver is (W's rule: a receiver literal is an
 ("expected `Option<u8>`, found `Option<i64>`") with the help "give the
 receiver its type first: `let o: Option<u8> = Some(1);`". Rust infers it
 through an integer variable Kl doesn't have (W's and I's rule for
-literals); listed in Known limitations.
+literals); listed in Known limitations. *Built narrower* (§30.19, JD59): only
+for a receiver written `Some(..)` or `None`, and only where no program
+trait has a method of that name; `Result`'s receivers get none.
 
 #### 30.6.4 Sorting, `retain`, `fetch_update`
 
@@ -19124,7 +19130,8 @@ literals); listed in Known limitations.
   `[N]str` and `[dyn]str` of static strings and `*const str` views of
   their elements (probe s1.kl), and `str` is `Ord`; but `T = str` is a
   view type argument, which U refuses (`storable_arg`). The sorts and
-  `retain` instantiate their lib/slice.kl helpers with `T = str` anyway:
+  `retain` instantiate their lib/slice.kl helpers with `T = str` anyway
+(a comparator's `x.cmp(y)` on `*const str` stays main's refusal, JD63):
   the helpers use `T` only as the element type of their `[]T` (or
   `*[dyn]T`) parameter and as `*const T` views given to the comparator,
   and move elements only by `swap` within the sequence (and `retain`'s
@@ -19781,7 +19788,9 @@ against ID48's 2% (§30.7).
    nothing and changes nothing of its own; no body assigns a captured view
    or a part of one; and no view of a struct holding views is made in
    concrete code (a view closure goes to its body by value; `&f` of one is
-   refused).
+   refused). (Fix CC, §33: a closure that is a value closure where made
+   and holds a view closure only at an instance is lent to its body, as
+   its template was checked.)
 6. **The kind is what the body does**: `Fn` exactly when the body
    neither writes nor moves a capture, `FnMut` when it writes one but
    moves none, else `FnOnce`;
@@ -20992,6 +21001,1281 @@ for byte; tests/ir.sums identical to e8d030f's (not one line changed);
 every earlier probe (core 136, verify 87, verify2 46, verify3 107,
 verify4 51) with e8d030f's verdict but n6 and n9 (ran, now refused); a9c
 and a9t, main's tuple hole, the only panics.
+
+### 30.19 What was built (J-b)
+
+The build of J-b (§30.12's J5–J7), on branch `closures-lib` from main
+b03e437 (J-a merged). A previous builder's uncommitted start (the 21
+methods, the 9 adapters, the token scan, the method order) was kept,
+reviewed and finished; nothing of it was committed before.
+
+- **J5, `Iterator`** (§30.6.1, §30.6.2, §30.7). The prelude's
+  `Iterator` gains its 21 methods that take a function, in a `//#
+  closures` region at the end of the trait; lib/iter.kl its 9 adapters,
+  in a region at the end of the file (not before `Sum`, where §30.10 put
+  nothing but the first draft put them: every later line of lib/iter.kl
+  would have moved, and with it the panic locations in every program's IR
+  that sums, JD60). J's methods are found after every other method:
+  traits.rs `candidates` makes them a third, last rank after the
+  program's traits and the prelude's other methods, so a program's own
+  `map`, `filter`, `fold` keeps its call (run/closures_shadow_methods,
+  J-a's, and run/closures_shadow_lib: a field `map` holding a function, a
+  program's trait giving ranges `filter` and `fold`, its own `sort` and
+  `Map`). A range falls through to them as to `step_by`; main's "need
+  closures" notes go, and only main's three other names (`partition`,
+  `try_fold`, `rposition`) keep a note, saying what each needs. The
+  consumers that take `var self` take a temporary too, in a hidden `var`
+  (`(0..n).any(..)`, Rust's `&mut` of a temporary; JD61). A view closure
+  given to an adapter is refused with §30.6.6's helps (callonly.rs: "`map`
+  keeps its closure (in an `iter.Map`), so the closure can't hold a
+  view", the capture's note, `move` and the `let` copy where they apply
+  with their fixes, `let k = self.k;` for `self`, the consumers); `map` to
+  `()` gets its own help (`for_each`, `inspect`). **The regions**
+  (src/jlib.rs): the driver lexes each file of the program; when no
+  identifier is one of J's names (the 21 methods, the 9 adapters' types,
+  the six sorts, `retain`) the regions are blanked (each byte a space but
+  line ends) and lib/slice.kl isn't loaded; the language server and `klc
+  doc` always load them; `KLC_NO_J_LIBS=1` blanks them regardless. A
+  region loaded must not change a program's IR either (invariant 14, and
+  invariant 1 for a program that only names `map` as a local): the
+  regions' signatures and bodies made `Option<i64>` (`position`), a type
+  the IR lists; the `Option`s and `Result`s made while a region's item is
+  resolved or checked are now marked and emitted only when used, in the
+  place where the program itself first asked for them (types.rs
+  `Enums::j_ctx`, `order_key`; JD60). A unit test compiles every
+  tests/run program that names none of J's names with and without the
+  regions, plain and `-g`: the same IR. Tests: run/closures_iter (every
+  adapter and consumer on ranges, a program's iterator and `into_iter()`,
+  owners, view closures in each consumer, the stopping consumers leaving
+  the rest), closures_shadow_lib, closures_lib_rewrites (each row of
+  §30.6.6's table rewritten), closures_many (30 chains against their
+  loops), fail/closures_lib (the three notes, `map` to `()`, each row of
+  §30.6.6's table refused with its help); unit tests (the scan, the
+  regions defining exactly the scan list, the IR with and without them,
+  every consumer's closure parameter call-only and every adapter's not).
+- **J6, the rest** (§30.6.3, §30.6.4). check/combinators.rs: `Option`'s
+  11 and `Result`'s 11 methods, desugared as §30.6.3 shows (the receiver,
+  then each argument, into hidden locals, then a `match` calling the
+  function on the arm that needs it), found after every trait's method
+  (in option.rs's `builtin_method`, which check.rs reaches only after the
+  traits); the function is checked with its parameters given (a closure
+  hint) and called with check/closures.rs's `call_callable_with` on
+  already checked arguments (or as a `fn` value); a receiver that owns and
+  can't move is refused as `unwrap`'s is. The expected type reaches the
+  receiver for `filter`, `or_else`, `unwrap_or_else`, `ok_or`,
+  `ok_or_else` (JD59); `Some(1).map(..)` into an `Option<u8>` gets §30.6.3's
+  error and help. check/sorts.rs: the six sorts on what lends a writable
+  slice and `retain` on a `[dyn]T`, each a call of lib/slice.kl's private
+  generic function (`$slice.sort`, `sort_by`, `sort_by_key`, `retain`)
+  with the receiver's slice (`&v` for `retain`) and `T` known from it;
+  `sort` without `Ord` is refused in the method's words. lib/slice.kl:
+  §30.6.4's sort (insertion sorts of blocks of 20, SymMerge, rotation by
+  block swaps), the comparator taken by value at the entry and as `f: *F`
+  below, elements swapped through a raw view of the slice (D can't tell
+  `xs[i]` and `xs[j]` apart), `retain` taking and dropping each removed
+  element as `f` refuses it and shortening the `[dyn]` through its header
+  (JD62). `T = str` is accepted for these functions only (generic.rs
+  `settle`, the called function's `T` alone, JD36), and a unit test walks
+  lib/slice.kl's tokens: every `T` is a parameter list's, a bound's, or
+  an element type behind `[]`, `[dyn]`, `*const`, `[]raw` (no value of
+  type `T`, no `Option<T>`, no element assigned). `fetch_update`
+  (combinators.rs): §30.6.4's loop with H's `load` and
+  `compare_exchange`, on a `shared` place that reads the same each time
+  or through a pointer (JD64). Tests: run/closures_option (each
+  combinator, owners, views, laziness by a counter, the expected type),
+  closures_sort (every sort on every receiver, stability, owners, `str`,
+  comparators holding views, `retain`, 400 random arrays of every size to
+  149 against an insertion sort), closures_atomic (`fetch_update` against
+  an `every` handler, through a pointer, on a bool, `Err`), hw/
+  closures_irq_lib (a consumer, a chain, a sort, a combinator and
+  `fetch_update` in an interrupt handler), hw/closures_cycles;
+  fail/closures_option, closures_sort; unit tests (every lib/slice.kl
+  function's closure parameter call-only; the `str` walk). Each run
+  test's output is its Rust twin's (~/.cache/kl-jb-tmp/twins:
+  closures_iter, closures_option, closures_sort, closures_atomic's
+  single-threaded part, closures_lib_rewrites).
+- **J7, tools and docs.** Hover on J's built-in methods (doc_builtins.rs:
+  `Option.map` ... `Result.err`, the sorts, `retain`, `fetch_update`;
+  `Iterator`'s are the prelude's functions, hover naming the instance as
+  for any trait method); completion after `.` on an `Option`, `Result`, a
+  slice, array or `[dyn]` (J's methods after main's); klc doc's built-ins
+  page; the prelude's `Iterator` text in klc doc has every method (the
+  page reads lib/prelude.kl whole). tests/lsp/closures_lib (hover,
+  completion, the `move` and `let` fixes on a lazy adapter's error, each
+  applied), tests/debug/closures_lib (a breakpoint in a closure given to
+  `map` hit at each value, `bt` through `Map.next` and `Iterator.sum`, a
+  closure given to `sort_by` hit inside lib/slice.kl), doc_tests
+  `closures_library_pages`. The guide: chapters 5 (sorting), 7 (which
+  library methods take view closures), 9 (the combinators), 12 (the
+  adapters and consumers, §30.6.6's table, Rust differences), 19
+  (`fetch_update`), 21 (reference, errors, Known limitations), README.
+  board-native.sh builds closures_basic, closures_iter, closures_sort and
+  closures_option on the board and reports J's cost (hello_j, a hello
+  naming `map`, with and without `KLC_NO_J_LIBS=1`). No new syntax, so no
+  grammar, `klc fmt` or extension change.
+
+**The checks.** cargo test (release) 7348 passed, 0 failed (main's
+7217, J-a's count) and 174 unit tests; debug the same, 7348 and 174 (the debug recheck, D19, reporting no klc bug); editors/vscode-test 53 passed.
+tests/ir.sums: 25 lines added (the new programs), none changed.
+**The governing-rule check** (cmp.py, ~/.cache/kl-jb-tmp/cmp: OLD
+main's klc at b03e437, NEW J-b's, over main's tree and the guide's 309
+extracted programs, each target its `// targets:` names, plain, `-g` and
+`--checked`, the IR byte for byte, the diagnostics text for text; each x86
+program that builds run with both, its `// c:` files given): 1181
+programs, 7191 builds, 7179 identical; 0 refused by J that main accepts;
+0 IR differences; 677 programs run with both, 0 output differences;
+diagnostics differ in 12 builds of 4 programs, all main's tests/fail
+programs refused by both, in invariant 1's kinds (§30.13): fail/
+option_methods (`o.map(1)` now says `map` takes a function; the methods'
+lists name J's), traits_messages (`o.unwrap_or_else()` now its arity
+error), gtraits_iter_fail (`.map(1)` on a range and an iterator: J's
+`map` found, its `B` unknown; `Iterator`'s list names J's methods),
+range_value_errors (`r.map(f)`: only the unknown `f` is reported now);
+their expectations in tests/fail were updated. **The corpus**
+(~/.cache/kl-jb-tmp/corpus, J-a's generator extended with J-b's library:
+`(0..3).map(c)`, `fold` and `for_each` with a closure calling `c`,
+`Some(4).map(c)`, `Result.map_or_else(.., c)`, `sort_by_key` calling
+`c`, and the closure written inline in `fold`, `any` and `sort_by_key`):
+1162 programs (each with its Rust twin, built by both and run where both
+accept): 712 both accept with the same output, 240 both refuse, 205
+refused by J only (127 a `var` holding a view closure captured by the
+closure that calls it, J-a's rule; 26 a view closure given to `map`, V's
+(JD32); 52 J-a's user-written storing and lazy shapes, as at J-a), 5
+accepted by J only (rustc E0382: a view closure used after it was given
+by value, JD47's kind, one of them through `Option.map`); no output
+difference. Of the 76 programs giving a closure to J-b's `map`, 33 are
+refused for a view closure. **Cost** (§30.7, release klc on the PC;
+the tools review's quieter figures, best of 40 and 10, which replace the
+build's, taken under load: hello_j 18.4 against 11.4 ms, of a whole build
+of 809 ms): `klc build --emit-ll` of hello_j (hello with a local named
+`map`, so the regions and lib/slice.kl load) 12.3–13.1 ms against
+7.9–8.5 ms with `KLC_NO_J_LIBS=1`, so J's library costs 4–5 ms of front end
+when loaded, 1.2–1.5% of hello's whole `klc build` (355–358 ms), and
+nothing for a program that names none of its names (the board's figure is
+board-native's new `note` line, for the supervisor's run). closures_many's
+30 chains against the same loops by hand (one program of each): IR
+662,431 against 48,612 bytes (each closure type instantiates its own
+adapters); `.text` -O0 90,482 / 34,514 (x86-64) and 116,044 / 68,300
+(klausscpu-linux), -O2 48,162 / 46,258 and 67,628 / 65,660 (4% and 3%
+more); `klc build` -O0 0.27 / 0.18 s, -O2 1.29 / 1.01 s, peak 95 / 96 MB
+and 104 / 103 MB. hw/closures_cycles on klausscc (a 3-adapter chain, a
+`fold`, the loop by hand, 2000 values): -O0 1,144,048 / 325,378 / 162,038
+cycles, -O2 62,776 / 37,266 / 37,260; checked -O0 2,220,438 / 889,018 /
+162,040, checked -O2 777,340 / 285,392 / 37,274. So at -O2 a `fold` is the
+loop and a chain 1.7 times it; at -O0 a chain is about 7 times the loop,
+more than §30.7's "two or three" (each adapter's `next` and each closure
+is a call, and `Option`s are returned through memory).
+
+**Decisions made in the build** (decided by Claude, for Graham to review):
+
+- **JD59. The expected type reaches a combinator's receiver only where it
+  is written `Some(..)` or `None`, for `filter`, `or_else`,
+  `unwrap_or_else`, `ok_or` and `ok_or_else`, and only when no trait of the
+  program but the prelude's `Iterator` has a method of that name.** §30.6.3
+  gave the receiver "the expected type's part" for every such method;
+  but a receiver is checked before its method is known, and checking it
+  with a type in mind changes it only for literals, so the hint is given
+  where a literal's type can be at stake, and never where a program's own
+  trait method of that name would be the one called (which would change a
+  call main makes: the governing rule). `Result`'s receivers (`Ok(x)`,
+  `Err(e)`) get none: `map_err`'s and `or_else`'s results never give the
+  receiver's other type, so `Ok(1).map_err(..)` stays an error for its
+  missing `E` either way. A closure returning `Ok(..)` and `Err(..)` (an
+  `and_then`'s on a `Result`) needs its return type written (JD46), and
+  can't return a `str` or a `Result<_, str>` at all (J-a's rule: no closure
+  returns a view): a `fn` value or `ok_or`/`unwrap_or` then (the guide's
+  chapter 9; *corrected after the tools review's MINOR 1*, which found the
+  first wording's `-> Result<i64, str>` refused).
+- **JD60. A loaded region changes no program's IR**: lib/iter.kl's region
+  is at the file's end (lines before it keep their numbers, so panic
+  locations in programs that `sum` stay), and the `Option`/`Result`
+  instances the regions alone make (`position`'s `Option<i64>`) are emitted
+  only when used, in the order the program itself makes them
+  (`Enums::j_ctx` while a region's item is resolved or checked;
+  `order_key`). §30.7 said correctness can't depend on the scan; it
+  didn't say that loading the regions mustn't change a program's types
+  list, which it did (the first draft failed the IR comparison for every
+  program naming `map` as a local).
+- **JD61. `any`, `all`, `find`, `find_map` and `position` take a temporary
+  receiver** in a hidden `var` (Rust's `&mut` of a temporary), J's methods
+  only: main's refusal of a `var self` method on a temporary stays for
+  every other method (a program's own `var self` method on a temporary
+  is refused as on main).
+- **JD62. lib/slice.kl swaps two elements through a raw view of the slice,
+  and `retain` shortens a `[dyn]T` through its header** (`unsafe`: a
+  `[dyn]T` is pointer, length, capacity on every target): Kl has no
+  `swap(&xs[i], &xs[j])` D accepts (the two views can't be told apart)
+  and no `truncate`. `retain` drops each removed element when `f` refuses
+  it (as Rust's), leaving the empty value behind, which the kept ones are
+  swapped past.
+- **JD63. `x.cmp(y)` on `*const str` stays refused** (main's U rule: `str`
+  can't be a trait method's `Self`), so a `sort_by` comparator over `str`
+  elements compares with `<`; `sort()` and `sort_by_key` on `str` elements
+  work (the library's own `T: Ord` call is resolved per instance). Making
+  `str` a trait's `Self` is beyond J-b (Known limitations).
+- **JD64. `fetch_update` on a `shared` place reads the place again at each
+  step, so the place must read the same each time** (a variable, a field,
+  an element at a constant or a local's index; else "put the index in a
+  `let` first"); through a pointer the pointer is kept in a hidden local.
+  §30.6.4 said only "desugared in check.rs to that loop".
+- **JD65. Only main's three closure-note names keep a "not in J" note**
+  (`partition`, `try_fold`, `rposition`): §30.6.2 listed more (`collect`,
+  `rev`, `flatten`, ...), but main gives those other messages, which the
+  governing rule keeps.
+- **JD66. `$slice.` reads `slice.` in messages** (as `$iter.` reads
+  `iter.`): a bound a sort's library function names (`K: Ord` of
+  `sort_by_key`) is reported as `slice.sort_by_key`'s, as Rust names
+  `slice::sort_by_key`.
+
+### 30.20 The review's fixes (J-b)
+
+Two independent reviews of J-b as built (8cb6f25): `core` (0 BLOCKER, 0
+MAJOR, 3 MINOR, 6 NIT; ~/.cache/kl-jb-review/core.md) and `tools` (0, 0,
+3, 5; tools.md). Both reran the governing-rule comparison and found it
+held, `tools` also with J's regions loaded for every program of main's
+tree (a neutral item naming `map` appended: 0 IR differences in 9176
+builds), `core` with J's names injected into every tests/run and tests/hw
+program; no soundness defect. Every finding fixed, in this order:
+
+- **core NIT 3 (a governing-rule matter) and tools MINOR 2**: `it.map(2)`
+  on a type parameter in a program with its own trait having `map` said
+  "can't infer `B` for `Iterator.map`" where main said "the method `map`
+  needs `I: Ext`", a refused program's message changed outside invariant
+  1's kinds; and `(0..10).map(1)` misdirected to type arguments. **Fixed**
+  (Jb-f1): when one of `Iterator`'s methods that take a function is given
+  something that can't be a function (a literal, an operator's result, an
+  array, tuple, range or struct literal), on a type parameter of a program
+  whose own trait has the method main's missing-bound error is reported,
+  elsewhere "`map` takes a function here, and this is an `i64`" with the
+  closure's shape, as `Option`'s. failcmp afterwards: the same 4 of main's
+  tests/fail programs differ, in invariant 1's kinds. fail/
+  closures_lib_args; gtraits_iter_fail's two expectations.
+- **core MINOR 1**: `skip_while` gave values its predicate would skip, and
+  `flat_map` asked its outer iterator again, after a `None` from a
+  resumable iterator. **Fixed** (Jb-f2) as Rust's: SkipWhile's flag clears
+  only at a refused value, FlatMap keeps `done`. run/closures_iter_fuse
+  with its twin; closures_iter's and closures_many's ir.sums lines (J-b's
+  programs) changed with them (Jb-f14), no line of main's.
+- **core MINOR 2**: no combinator on `Option<()>`/`Result<(), E>` could be
+  written (a closure's parameter can't be `()`). **Fixed** (Jb-f3): a `()`
+  value is given to no parameter, so the function takes none (`||`), and
+  Rust's `|_|` and `|()|` are taken as that; the payload isn't bound.
+  run/closures_option_unit with its twin; chapter 9.
+- **core MINOR 3**: `o.map_or(0, |x| x)` on an `Option<u8>` was refused (the
+  default typed first, as an `i64`). **Fixed** (Jb-f4): with no type
+  expected of the call and a default that takes its type from its context,
+  the function is checked first and the default with its result type
+  (evaluated first still). run/closures_option_infer with its twin.
+- **tools MINOR 1**: the guide's and JD59's advice `|x| -> Result<i64,
+  str> { ... }` is refused (no closure returns a view). **Fixed** (Jb-f5):
+  the example uses an `i64` error; chapter 9 says a closure can't give back
+  a `str` (or an `Option`/`Result` holding one) and shows a `fn` value,
+  `unwrap_or` and `ok_or` in a tested program; chapter 21 and JD59 say the
+  same.
+- **tools MINOR 3**: no signature help for J-b's built-in methods,
+  `Iterator.map`'s `f: F` with its bound unsubstituted, and a closure's
+  `|acc, x|` comma counted as an argument separator. **Fixed** (Jb-f6):
+  the built-ins' shapes from klc doc's table; an `Fn`-bounded parameter
+  shown as its bound with what is known substituted (`f: FnMut(i64) ->
+  B`); the commas recounted without a closure's parameters. Three new
+  checks in tests/lsp/closures_lib.
+- **core NIT 1** (Jb-f7): `$slice.sort` and `$iter.Map` in messages now
+  read `slice.sort`, `iter.Map` (J's names only, so main's messages stay);
+  a sort or `retain` on a top-level variable gets the help to `swap` it with
+  a local. fail/closures_sort_global.
+- **core NIT 2** (Jb-f8): the receiver-literal note only when the
+  receiver's payload type differs from the one wanted; "an `i64`".
+- **core NIT 4** (Jb-f9): `fetch_update` refuses an `FnOnce` function in its
+  own words, not through the desugared loop's hidden local.
+- **core NIT 5** (Jb-f10): `map` to a never-returning function reported
+  once; `and_then` of a closure that only panics gets the help to write its
+  result type (rustc refuses it without a type too, E0282).
+- **core NIT 6** (Jb-f11): the `()`-items note names the adapter's items
+  (the closure may return `Option<()>`), and suggests `filter` for
+  `filter_map` and `map_while`.
+- **tools NITs 1, 2, 5** (Jb-f12): no sorts offered by completion on a
+  `[]const T` or through a `*const` (a `let` array still lists them: the
+  completion sees types, not places); go to definition of a sort or
+  `retain` reaches lib/slice.kl's function; a document under klc's library
+  cache gets no diagnostics (checked within every program; alone it was
+  noisy: main's 15, 50 with J's region; opening the repository's own
+  lib/prelude.kl is still analysed as a program, as on main); the unit
+  test's scratch write removed. tests/lsp/closures_lib checks the
+  definition.
+- **tools NITs 3, 4** (Jb-f13): §30.19's cost takes the tools review's
+  unloaded figures (4–5 ms, 1.2–1.5% of hello's build); chapters 12 and 21
+  name the four adapters whose types carry the closure's result.
+
+- **Jb-f15**: Jb-f12's definition of a sort gave `sort` and
+  `sort_unstable` one declaration span, which the language server's
+  uniqueness of declarations (rename's `same_def`) forbids (its unit test
+  failed in the first run after the fixes); the definition request now
+  reaches lib/slice.kl's function directly.
+
+**The checks after the fixes** (at 3879b18, a fresh build): cargo test
+release 7391 passed, 0 failed, and 174 unit tests; debug the same, 7391
+and 174; editors/vscode-test 53 passed. tests/ir.sums: J-b's
+closures_iter and closures_many changed (Jb-f2's adapters), the fixes'
+three new programs added, no line of main's changed. The governing-rule
+comparison (cmp.py, OLD main's klc, NEW Jb-f14's): 1181 programs, 7191
+builds, 7179 identical, 0 newly refused, 0 IR differences, 677 run with 0
+output differences, diagnostics different for the same 4 of main's
+tests/fail programs (failcmp: 364 programs, those 4), in invariant 1's
+kinds. The corpus: as before (1162 programs; 712, 240, 205, 5; no output
+difference).
+## 31. The tuple-of-views hole (TH)
+
+**What.** Found by J-a's second verification (OPEN_ITEMS §2, "A tuple of
+aliasing views is a use after free on main"; chosen as a small milestone
+like LH by Graham on 2026-12-01, night, §1g, knowing it refuses programs
+main accepts): a tuple literal's view elements were never checked against
+each other, and a tuple holding views is one view to the borrow checker
+(§9: one variable, the union of its elements' loans), so a copy taken out
+of one element didn't conflict with a write through another:
+
+```kl
+fn bad(t: (str, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); print(u, "\n"); }
+fn go(n: *String) { let s: str = *n; bad((s, n)); }
+fn main() { var name = format("original text, heap allocated, long"); go(&name); free(name); }
+```
+
+compiled; `--checked` panicked "use after free", the plain build printed
+freed bytes; rustc refuses the twin (E0502). Inside `bad`, `t.0` and `t.1`
+come from one parameter, so they are one view and may alias; at the call,
+`(s, n)` is one argument, so `Ev::Args` (a call's view arguments apart)
+never saw the two. The same through a closure capturing the tuple (J's
+Ja-f13 checks captures apart, but the tuple is one capture), a tuple in
+`Some(..)`, a nested tuple, a tuple a function returns, a function value,
+an element assigned later (`t.0 = s`), a view closure as an element.
+The milder entry ("A tuple of views counts as one view": `let t =
+(get_mut(a, 0), a); add_to(&*t.0, peek(t.1));`, no memory error) is the
+same construction.
+
+**The rule.** A tuple holding views takes its views to be apart, as a
+function takes its view parameters (§9.4) and a view closure its captures
+(JD57). So where a tuple literal is made, two of its elements that view
+one place (overlapping loans: one path a prefix of the other), one of
+them writable, are refused. "Writable": one of the two overlapping loans
+is a writable view's (after TH-f1, the review's MAJOR 3; the elements'
+types, a writable view or a tuple, `Option` or view closure holding one,
+are only the first filter, as JD57 decides a capture by its field's type,
+and as Rust's `&mut` in a tuple is exclusive whatever the receiver does
+with it). And where a view is given to an
+element of a tuple local (`t.0 = v`, `t.1.0 = v`) that is used after, the
+new view is refused if it overlaps a view the tuple held before, one of
+them writable. Every tuple value holding views then has its elements
+apart (each is made by a literal, checked; changed only by an element
+assignment, checked; copied, joined, passed, returned, captured and
+matched as a whole), so the rest of §9's model, the tuple as one view,
+stays sound: a copy out of one element and a write through another touch
+places apart.
+
+In borrow.rs: `Ev::Elems` (each view element: its variable, whether its
+type writes, its span and name), emitted where a tuple literal holding
+views is made; `Ev::ElemAssign` (the new view, a copy of the tuple's
+value before, the tuple's variable, the element's path), emitted at an
+element assignment; and the events of the parts below (`Ev::Part`,
+`Ev::Made`). In loans.rs: `apart_elems` and `apart_elem_assign`, beside
+`apart` (`Ev::Args`) and `apart_captures` (`Ev::Captures`), all four
+through `overlapping`.
+
+**Elements made from apart elements stay apart: the parts** (as rebuilt
+by TH-f1, §31.1). `(t.0, t.1)` of a tuple `t`, and `let (x, y) = t; (y,
+x)`, have the same loans in both elements (each a copy out of `t`, which
+is one view), so the plain check would refuse them, though they are apart
+by the rule above. So loans.rs follows two more things through the
+dataflow, per variable: the *value* it holds (`State::tvals`: by the
+event that made it, as LH5's `vids`; a copy of one variable holds the same
+value; a join of different ones is a value of its own; and a value made
+in a block is a new one each time the block runs, `restart`, so one name
+never stands for two values in use at once), and its *parts*
+(`State::parts`): for a value, the path within it of the part the
+variable's views lie in (elements of tuples, variants' values: `Some`'s
+`[V, 0]`), and whether they are that part exactly. An element taken out of
+a value (`t.0`, a pattern's `(x, _)` or `Some((x, _))`, a captured
+tuple's element in a closure's body: `Ev::Part`) is that part of it, and
+lies where the value lies, further down if that was exact; a view made
+through a view (`&*x`, a slice, a call's result: `Ev::Borrow`) lies within
+what that one does, not exactly; a value made of others (a literal,
+`Some(..)`, an element assignment, a join: `Ev::Made`, a copy of several)
+is a new value lying within what all of them lie within (the paths' common
+start). A call's tuple result is a new value lying within *all* of what
+its argument views, so its elements are parts of the result's value only,
+never of the argument's (the review's BLOCKER 1). Two elements whose views
+lie within apart parts (neither path a prefix of the other) of one value
+are apart without looking at loans: each tuple value's elements are apart,
+by the rule. So are a view within a part holding no writable view (by the
+value's type, not what the element is given as: `let r: *const i64 =
+t.1` of a `*i64` element is no read-only part) and any view within the
+same value (TH-f3): a writable view is made only from a writable one, so
+the other's writable views lie within the value's writable elements,
+apart from that part; what they share they can only both read
+(`(sw(t).1, t.1)` with `t.1` a `str`, accepted as main and rustc accept
+it). At a join the fixpoint takes the latest value each path
+carried (not all it has seen: one a path held before the loop around it
+settled is no value of the block), and a variable set on one path only
+holds that path's.
+
+**Views the literal takes itself** (`(&x, &x)`, `(&x.a, x[..])`, an
+implicit borrow `(w, r)` of a `String w`): a loan taken in the literal
+from a place (not through a view) is checked by the loan check where it is
+taken (the other element's loan is live then), as main already did; the
+pair isn't reported twice. A loan taken in the literal through a view
+(`(n[..], n)`, `(&*x, x)`) is checked here: the loan check allows it (an
+access through `n`'s own loan).
+
+**Every construction that puts several views into one value**, decided:
+
+| Construction | Before TH | TH |
+|---|---|---|
+| tuple literal, any depth (`(s, n)`, `((s, 1), n)`), in `let`, an argument, a return, `Some((..))`, `Ok((..))`, `match (..) {..}`, `let (x, y) = (..)` | unchecked: the hole | checked where made (`Ev::Elems`) |
+| an element assigned (`t.0 = s`, `t.0.1 = s`) | unchecked (the loan check refuses a new loan overlapping the old one while `t` is live) | checked against all the tuple held (`Ev::ElemAssign`) |
+| a tuple a function returns (`fn mk(n: *T) -> (str, *T)`), a function value's | the callee's literal | the callee's literal, checked; its elements beside the argument's (`(sw(t).0, t.1)`): refused if their loans overlap, as rustc does (the result lies anywhere in what the argument views) |
+| a closure capturing a tuple (a9t) | one capture | the tuple's literal checked; captures apart by Ja-f13 |
+| a view closure as an element (`(f, n)`, `f` reading `*n`) | unchecked | checked (its captures' loans, writable if it writes) |
+| an `Option` of a view as an element (`(Some(s), n)`) | unchecked | checked |
+| arrays, `[dyn]`, structs, user enums of views; a generic type parameter instantiated with a view (`pair::<str, *String>`, `dup<T: Copy>(x: T) -> (T, T)` with a view) | refused (§9.2; "a type parameter stands for a type that can be stored") | unchanged |
+| a call's arguments (`f(t.0, t.1)`), a closure's captures (`|| { *a += 1; *b += 1; }` of `t`'s elements) | `Ev::Args`, `Ev::Captures` | unchanged (parts not used there: THD2) |
+| a tuple parameter, a copy, a join (`if c { (a, b) } else { (b, a) }`), a pattern binding, an `Option`'s pattern | made of tuples above | unchanged: they hold tuples already apart; elements taken out of them are parts (above) |
+
+The probes (~/.cache/kl-tuplehole-tmp/probes, each with its Rust twin,
+`&mut` for `*`; "acc" accepted, "REF" refused; every program TH accepts
+runs clean under `--checked`):
+
+| Form | main | TH | rustc |
+|---|---|---|---|
+| `bad((s, n))`, `s` a `str` of `*n` (a9c) | acc (use after free) | REF | E0502 |
+| `let t = (s, n);` captured by a closure (a9t) | acc (use after free) | REF | E0505 |
+| `bump2((x, x))`, `x` writable; `let t = (x, x)`; `(&*x, x)` | acc | REF | E0499 |
+| `badn(((s, 1), n))` (nested); `re2(((x, 1), x))` | acc | REF | E0502, E0499 |
+| `bado(Some((s, n)))`; `bado2((Some(s), n))` | acc | REF | E0502 |
+| `bad(mk(n))`, `mk` returning `(s, n)` (refused in `mk`) | acc | REF | E0502 |
+| `let (y, z) = (x, x)` | acc | REF | E0499 |
+| `match (s, n) { (u, w) => .. }` | REF (loan check) | REF | E0505 |
+| `var t = ("static", n); t.0 = s; bad(t)` | acc | REF | E0505 |
+| `let t = (get_mut(a, 0), a); add_to(&*t.0, peek(t.1))`; `let x = peek(t.1); add_to(t.0, x)` (the milder form) | acc | REF | E0505 |
+| `bads((a[..], a))`; `(p, &p.x)` | acc | REF | E0499 |
+| `let f = \|\| print(s, ..); (f, n)` (a view closure element) | acc (use after free) | REF | E0505 |
+| `let f = bad; f((s, n))` | acc | REF | E0502 |
+| `bump2((t.0, t.0))`; `(t, t.0)` | acc | REF | E0499 |
+| `(if c { &p.x } else { &q.x }, &p.x)` | REF (loan check) | REF | E0499 |
+| `(&x, &x)`, `(&pr, ..)` of a local (taken in the literal); `(w, r)`, `r = &w` | REF (loan check) | REF, same message | E0499, E0502 |
+| `var t = (&q.x, &p.x); t.0 = &p.x;`; in a loop; after `if`; after `t = (..)`; `var t = u` then `t.1 = ..` | REF (loan check) | REF | E0499 |
+| `var t = (&p.x, &q.x); t.0 = &p.x` (the element it replaces) | REF (loan check) | REF | E0499 |
+| read-only: `shw((s, s))`, `(s, r)` with `r: *const String`, `(n[..4], n[4..])` | acc | acc | acc |
+| apart: `(&p.x, &p.y)`, `(s_of_m, n)`, `(get_mut(a, 0), &p.x)`, `((&p.x, 1), &p.y)`, `Some((s_of_m, n))`, `(p, 5)` | acc | acc | acc |
+| parts: `(t.0, t.1)`, `let (x, y) = t; (y, x)`, `((x, 1), y)`, `t = (t.1, t.0)` in a loop | acc | acc | acc |
+| element assigned apart: `t.0 = nxt(t.0)`, `t.0 = &p.y`, under `if` | acc | acc | acc |
+| a closure capturing an apart tuple | acc | acc | acc |
+| `two(t.0, t.1)`; a closure capturing `t.0` and `t.1`'s copies | REF (`Ev::Args`, `Ev::Captures`) | REF | acc |
+| `let u = t.0; q.x = 5; print(*u)`, `t = (&p.x, &q.x)` (one view) | REF | REF | acc |
+
+**The message.** "this tuple holds two views of `*n`, and one of them is
+writable", at the literal; notes at both elements ("one is `s`", "and the
+other `n`", or "this element"), where an element's view was taken when it
+isn't the element itself or a parameter ("`s` holds a view of `n[..]`,
+taken here"; "both are the view of `p.x` taken here" for one view twice),
+why ("whatever gets a tuple takes its views to be apart, as a function
+takes its view parameters, so it may write through one of them while it
+reads through the other"), and the help: "keep one view of `*n` in the
+tuple: drop `s` and make its view from `n` where it is used, or put a
+copy of the value it reads in its place" (naming the element that is the
+place's root as the one to keep, when there is one). For an element
+assignment: "this gives the tuple `t` two views of `*n`, and one of them is
+writable", with where the new view and the tuple's were taken, and the
+help "give the element a view apart from what `t` holds, or make the view
+where it is used".
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **THD1. Checked where the tuple is made, by the elements' types.** As a
+  call's view arguments (by the parameters' types) and a view closure's
+  captures (JD57). The alternative, per-element loans that follow the
+  tuple (V's per-field loans), would accept more (a tuple of aliasing
+  views that is only read through one element), but no Rust program: the
+  rustc twin of every program TH newly refuses, of those checked (the
+  corpora and probes, §31.1, §31.2), is refused (a `&mut` in a
+  tuple is exclusive from the tuple's making).
+- **THD2. Parts: views within apart parts of one tuple value are apart**
+  (`(t.0, t.1)`, `let (x, y) = t; (y, x)`, through `Option` patterns,
+  `if`s, blocks, sub-tuples, reassigned names and loops), followed by the
+  dataflow (as rebuilt by TH-f1); otherwise the loans decide. Without it
+  TH would refuse forwarding a tuple's elements in a new tuple, sound
+  programs main accepts and rustc accepts. Not extended to `Ev::Args` and
+  `Ev::Captures` (`two(t.0, t.1)`, refused on main though rustc accepts
+  it): that would accept programs main refuses, outside this milestone;
+  recorded in OPEN_ITEMS §2 for V.
+- **THD3. An element assignment is checked against all the tuple held
+  before**, the replaced element's view included, except a view within the
+  element it replaces (its part, by the dataflow: `t.0 = nxt(t.0)`, `let
+  y = t.0; t.0 = y;`, `t.0 = if c { nxt(t.0) } else { t.0 }`, `t.0 =
+  (t.0.1, t.0.0)`). The tuple keeps
+  the old element's loans (§9, milestone Q), so main's loan check
+  already refuses a new view overlapping the replaced one while `t` is
+  live, as rustc does (E0499: a tuple's type has one region per element,
+  not per value). An error only where the tuple is used while it may hold
+  both (§31.2: an element-wise swap is accepted).
+- **THD4. Views the literal takes from a place are the loan check's**
+  (reported once, at the borrow, as main did); views taken through a view
+  in the literal (`(n[..], n)`) are TH's.
+- **THD5. The milder form is closed by the construction check**; per-field
+  loans aren't needed for soundness. What stays is precision only, V's:
+  a copy out of one element holds all the tuple's loans (`let u = t.0;
+  q.x = 5;` refused while `u` is live, `t = (&p.x, &q.x)`), and a call's
+  arguments and a closure's captures from one tuple's elements are
+  refused as two views of one place (THD2). OPEN_ITEMS §2 records both
+  for V.
+- **THD6. No syntax, no new types, no IR change**: the check emits
+  nothing; tests/ir.sums is unchanged.
+
+**Checks.** The governing rule (relaxed for TH: newly refused only where
+the elements alias, as rustc refuses) against main b03e437's klc
+(~/.cache/kl-tuplehole-tmp/cmp/cmp.py, from J's: each target its `//
+targets:` line names × plain, `-g`, `--checked`; IR byte for byte,
+diagnostics text for text, the x86 programs run with both): the
+repository's 872 programs and the guide's 267 extracted programs (1139
+programs, 6909 builds): 0 newly refused, 0 IR differences, 0 diagnostics
+differences; 635 programs ran with both, the same output (the 8 others are
+the guide's C-interop programs, which don't link without their C files,
+with either klc). tests/ir.sums unchanged.
+
+The probes above (55, each with its Rust twin): 20 newly
+refused, each refused by rustc; 0 newly accepted; the 18 TH accepts run
+clean under `--checked`, printing what their twins print. A generated
+corpus (~/.cache/kl-tuplehole-tmp/corpus: gen.py, verdicts.py; 678
+programs, in `main` and through parameters: two of a `String` view, a
+`str` of it or of another, a field view, a call's view, a `*const`, a
+`[dyn]` view and its slice, in a tuple given to a call, a local, `Some`,
+`let (a, b) = (..)`, a nested tuple, a closure capturing the tuple, a
+tuple taken apart and made again (flat and nested), an element assigned,
+`match`, an `if` join; each with its Rust twin; the receiver writes
+through one element, then reads through the other): 53 newly refused,
+every one refused by rustc (E0499, E0502); 0 newly accepted; the 544 TH
+accepts all run clean under `--checked` and print what their Rust twins
+print; none of this corpus TH accepts that rustc refuses. (The generator
+called 9 of the 53 apart: an element assigned the view it held, or a
+literal of a neutral view equal to the other, `(m, m)`; rustc refuses
+each, E0499.) These numbers are TH1's, for the corpora run: the review
+found a use after free they missed (§31.1, BLOCKER 1), and programs they
+didn't have; §31.1 has the checks after the fixes.
+
+**Tests.** fail/tuplehole_literal.kl (16 refused forms, a9c and a9t
+among them, each with rustc's code), fail/tuplehole_elem_assign.kl (5,
+an element given a view), run/tuplehole_ok.kl (the forms kept: read-only,
+apart, parts, elements given apart views; the same output as the Rust
+twins), the language server's diagnostics (tests/lsp/mod.rs: the message,
+its range, and the related locations of both elements and where `s` was
+taken). The guide's chapter 6 example (a9c's shape) is checked as the
+guide's programs are; main's klc runs it into "use after free" under
+`--checked`.
+
+**Status.** TH1 ddc2c47 (the rule and the checks in borrow.rs and
+loans.rs, this design, tests), TH2 2a368e0 (docs: the guide's chapter 6,
+"Tuples" and "Programs from before the tuple rule", chapter 21's views
+paragraph, error table, "Programs from before" and Known limitations,
+README, OPEN_ITEMS §2), TH3 ccbb084 (the checks' numbers). `cargo test`
+release and debug in full: 167 unit tests and the suite's 7231 passed, 0
+failed, each; editors/vscode-test 79 + 13 + 53. New programs
+(run/tuplehole_ok) not recorded in tests/ir.sums (for the supervisor
+after the merge, as before); no recorded hash changed.
+
+### 31.1 The review's answers (TH-f1 ...)
+
+The independent review of TH1–TH4 (9c492b1; ~/.cache/kl-th-review/
+review.md: 1 BLOCKER, 3 MAJOR, 3 MINOR, 2 NIT; its probes p1–p5 and x/b1
+in ~/.cache/kl-th-review/probes, each with its Rust twin), fixed in TH-f1
+onward following the coordinator's rulings (BLOCKER first; MAJORs 2–4 are
+governing-rule violations: no program main and rustc both accept may be
+newly refused).
+
+**BLOCKER 1** (TH-f1): THD2's syntactic parts gave a call the key of its
+source argument, and a field after it refined the key, so `sw(t).0` (with
+`sw` returning `(t.1, t.0)`) was taken for `t.0`, apart from `t.1`, which
+it is: `bad2((sw(t).0, t.1))` compiled, and `--checked` panicked "use
+after free" (rustc E0499). Also through a `match` on the call, `let x =
+sw(t).0`, an element assigned it (`t.0 = sw(t).0`, the exemption) and a
+nested `swi(t.0).0`. The parts are now a dataflow in loans.rs (§31,
+"the parts"): a call's tuple result is a new value lying within all of
+what its argument views, so its elements are parts of the result only;
+beside an element of the argument they are checked by their loans, which
+overlap. Every route the review lists is refused, each as rustc refuses
+it (fail/tuplehole_review.kl), and the same shape through `if`/`match`
+values, a block and a pattern (a call in one arm, s06) and a name given
+the call's element after a reassignment.
+
+**MAJOR 2** (TH-f1): newly refused programs that don't alias, a tuple's
+elements put together again through forms THD2's syntax missed: an
+`Option`'s pattern (a local's, a parameter's, a call's), `match` on a
+call, a reassigned name (`var x = t.0; x = nxt(x);`), a tuple
+reassigned round a loop (`let (x, y) = t; t = (y, x);`), an `if` or a
+block giving an element, a sub-tuple local (`let u = t.0; (u.1, t.1)`),
+a captured tuple in a closure's body. All accepted now, by the dataflow,
+each as main and rustc accept it (run/tuplehole_parts_ok.kl). Taking the
+value each path last carried at a join, not all the fixpoint has seen,
+is what makes the loop's case: a block after the loop's start saw the
+value from before the loop first and the joined one after.
+
+**MAJOR 3** (TH-f1): writability was per element, so read-only views of
+one place beside an element holding a writable view of another were
+refused (`tw(((&p.x, r), r))`, `r: *const i64`; also `let inner = (&p.x,
+r); tw((inner, r))`, `(Some((&p.x, r)), r)` and the element assignment
+`t.0 = u.0` with `r` in both), with a false message. Now the pair of
+overlapping loans decides: refused only when one of the two is a writable
+view's; the elements' types stay the first filter.
+
+**MAJOR 4** (TH-f1): the element assignment's exemption covered only `t.k
+= f(t.k)` written directly. Now any view within the replaced element's
+part of the tuple's value before is exempt: `t.0 = if c { nxt(t.0) } else
+{ t.0 }`, `let y = t.0; t.0 = y;`, `t.0 = (t.0.1, t.0.0)`.
+
+**The read-only parts** (TH-f3): rerunning the corpus with TH-f1's klc
+found 6 programs newly refused that main and rustc accept: `(sw(t).1,
+t.1)` (an element of a call's result beside the argument's element) with
+`t.1` read-only (a `str`, a `[]const`): the call's element lies anywhere
+in what `t` views, so its loans overlap `t.1`'s. A part holding no
+writable view (by the value's type) is now apart from anything within the
+same value (§31, "the parts"). The first build of it took the element's
+type from the expression, which may be what it is given as (`let r:
+*const i64 = t.1` of a `*i64`), and so accepted `wr((gw(t), r))`, `gw`
+returning `t.1`: caught by a probe of mine before the commit, the type is
+the tuple's now (fail/tuplehole_review.kl's u03, rustc E0502;
+run/tuplehole_parts_ok.kl's u04, u05).
+
+**MINOR 5** (TH-f3, TH-f4): the docs claimed more than the rule gave; chapter 6
+now states exactly which re-made tuples stay apart, and what klc can't
+tell apart (an element of a call's result beside the argument's; an
+element of a tuple's earlier value beside one of its new value); chapter
+21's Known limitations has the call's case; the checks' numbers below are
+for the corpora run, after the fixes.
+
+**MINOR 6** (TH-f2, TH-f3): tests for each route: fail/tuplehole_review.kl (the
+review's s01–s04, s06–s08, s14, s17–s19, s25, s28, s29, g03, and three of
+mine: parts after a reassignment, a tuple assigned inside its own literal,
+`(t.0, { t = u; t.1 })`, and u03 above), run/tuplehole_parts_ok.kl (q01–q10, q12–q24
+but q11, which main refuses too, and q20, kept: main accepts it, rustc
+refuses it only as a move), the element assignment's language-server
+diagnostics. The dead probe r15 (refused at its callee's signature by main
+and TH alike) dropped; r30 is the view-closure element.
+
+**MINOR 7** (TH-f1): a tuple or `Option` parameter's views were named
+`t[..]` or `*o`; the tuple messages now say "what `t` views". (Programs
+main refused at the loan check, r09 and r17, now get the tuple message:
+an earlier error for the same aliasing.)
+
+**NIT 8** (TH-f1): one helper, `overlapping`, finds the overlapping pair
+for `apart`, `apart_captures`, `apart_elems` and `apart_elem_assign`, each
+with its own `skip` (its "fresh" policy and, for the tuple's two, the
+loans' writability), so their differences are visible; the syntactic
+parts' walkers (`assigned_locals`, `assigns_in`, `part_key`) are gone; a
+tuple literal whose type isn't a tuple is an internal error, and
+`writes_besides` asserts its path (debug builds).
+
+**NIT 9**: the `view_tuple` comment is gone with the function.
+
+**Checks after the fixes** (TH-f3's klc against main b03e437's, as
+before). The repository and the guide (1139 programs, 6909 builds): 0
+newly refused, 0 IR differences, 0 diagnostics differences, 635 runs with
+the same output (the guide's 8 C-interop programs don't link without
+their C files, with either). A corpus of 980 programs (gen.py, now also
+with the review's shapes: an `Option` taken apart, a local and a
+parameter; a name reassigned; an element given by an `if` or a block; a
+sub-tuple's element; a call's tuple result's element beside the
+argument's), each with its Rust twin: 124 newly refused, every one
+refused by rustc (E0499, E0502); 0 newly accepted; 0 newly refused that
+rustc accepts (TH-f1's klc refused 6, the read-only parts' case); the 748
+TH accepts all run clean under `--checked`, printing what their twins
+print; none TH accepts that rustc refuses. Of the 124, 32 are an element
+of a call's tuple result beside an element of its argument that don't
+alias (`(sw(t).1, t.1)`, `sw` returning `(t.1, t.0)`): klc can't tell
+which of the argument's views the result's element is, nor can rustc
+(E0499). The review's 67 probes: 16 newly refused, each refused by
+rustc; 0 newly accepted; the 23 TH accepts run clean (q20's twin rustc
+refuses as a move only). My 54 probes: verdicts unchanged from TH1 (r15
+dropped). `cargo test` and the tools: below.
+
+**Status of the fixes.** TH-f1 c8d2d32 (the parts as a dataflow, per-loan
+writability, the shared `overlapping`, the place's name), TH-f2 330baad
+(tests of the review's probes, the element assignment's language-server
+test), TH-f3 a22013c (read-only parts, the element's type by the tuple's;
+the guide's chapters 6 and 21), TH-f4 a195aef (this section, OPEN_ITEMS),
+TH-f5 (this status). `cargo test` release and debug in full: 167 unit
+tests and the suite's 7243 passed, 0 failed, each; editors/vscode-test
+79 + 13 + 53. New programs (run/tuplehole_ok, run/tuplehole_parts_ok) not
+recorded in tests/ir.sums (for the supervisor after the merge); no
+recorded hash changed.
+
+### 31.2 The verification's answers (TH-f6 ...)
+
+The verification of TH-f1–TH-f5 (2d32f40; ~/.cache/kl-th-review/
+verify.md: 0 BLOCKER, 2 MAJOR, 2 MINOR, 2 NIT; probes in
+~/.cache/kl-th-review/verify/) found no hole: every BLOCKER route and 16
+new call routes refused, the read-only parts sound, and the builder's four
+doubts held. Both MAJORs were programs newly refused that main and rustc
+accept and that don't alias; by the coordinator's ruling (Graham's relaxed
+rule allows new refusals only where a program aliases) they are fixed,
+not documented.
+
+**MAJOR 1** (TH-f6): a join named a variable's value per variable
+(`Phi(at, var)`) and kept a part only if every path had it under one
+value, so a name given an element lost it where the tuple's value
+differed: `var x = t.0; if c { t = (t.1, t.0); x = t.0; } bump2((x,
+t.1))`, a name carried round a loop beside a reassigned tuple, two copies
+of one tuple across a join (j01–j05). Now every block's start is joined
+from the latest state of each path into it (`join_tup`, also for a block
+with one path, which replaces `restart`): a variable's value is named by
+the values it held on the paths, `[L1, ..., Lk]`, one name per
+combination (variables holding the same values on every path share it, by
+the least of them: `Phi(at, var)`); the value itself when it was one on
+every path and wasn't made in the block (one made there is an earlier
+run's, never kept as it is). Each variable's parts are carried through:
+for each combination of values its parts are under on the paths, a part
+of the combination's name at the paths' common start. A combination
+naming a value made in the block is left out: what lies in an earlier
+run's value is no matter now, and leaving it out keeps the names from
+following each other round a loop, so they settle (they didn't, in
+short loops with a branch: §31.3 replaces all this; a combination no
+variable holds is named by the least variable with a part under it and
+its count, never by the others' names). On path k a joined name stands
+for the value `Lk`, and a part under it lies, on that path, where it lay
+under `Lk`: sound path by path, as before.
+
+**MAJOR 2** (TH-f6): an element-wise swap (`let x = t.0; t.0 = t.1; t.1 =
+x;`, `let (x, y) = t; t.0 = y; t.1 = x;`, in a loop) was refused at its
+first assignment, where the tuple holds the same view twice for a moment;
+rustc accepts the twin (it moves the views out and back). Now an element
+assignment that may leave the tuple holding two views of one place, one
+writable, is an error only where the tuple is used before another element
+assignment shows them apart. loans.rs follows, per variable, what each
+element of its tuple value holds (`State::elems`: set by a tuple literal,
+`Ev::Made`'s fields, and by an element assignment; carried through joins
+as the parts are) and the element assignments after which it may hold
+two views of one place (`State::taint`, carried by copies). An element
+assignment is apart at once if the new view is within the replaced
+element (THD3), or the elements' parts show it apart from every other
+element holding views (`Ev::ElemAssign`'s `others`, the siblings of its
+path and of the path's prefixes), or the loans do (TH1's check); else it
+taints the tuple. A later element assignment drops a taint once the
+elements' parts show the element given the view apart from the others
+again (the swap's second assignment). A use of a tainted value (given to a
+call or a closure, returned, put in a literal or `Some`, read through a
+view; any element but the one given the view, or a part of it) reports
+the assignment's error, with where the tuple is used. Using the element
+given the view is not one (`let x = t.0; t.0 = t.1; *t.0 += 1; t.1 =
+x;`): Rust takes `t.1` for moved there, `t.0` for usable, and within the
+function `t.0` is no worse than two copies of one view in two names.
+Using the other element is (`*t.1 += 1` there: E0382; `t.0 = s; *t.1 =
+...` with `s` a `str` of `*t.1`: E0506, the first build's a9c inside one
+function). Tests: fail/tuplehole_swap.kl (4), run/tuplehole_parts_ok.kl
+(j01–j05, e01–e04, m08, u06).
+
+**MINOR 3** (TH-f6): a view copied out of a tuple's element holds all the
+tuple's loans, so the messages named one of them, not the place the
+elements share, and their "taken here" notes could be false. Now, when an
+element (or the view given to an element) is such a copy: "this tuple
+holds two views that may view one place, and one of them is writable",
+with "this is an element of a tuple, so it may view anything that tuple
+views" at it, and no loan's place or site.
+
+**MINOR 4** (TH-f7): chapter 6, chapter 21, this section and OPEN_ITEMS
+state what is checked as the corpora and probes run, and name what stays
+refused: an element of a call's tuple result beside an element of its
+argument (rustc refuses it too), an element taken before the tuple got a
+new value beside one of the new value (take it again after; rustc refuses
+the twins we tried, E0505), using the element not given the view between
+a swap's assignments (rustc: E0382). THD1's and THD3's claims are about
+the programs checked, below.
+
+**NIT 1** (TH-f6): `elem_path` fails closed (an internal error at an
+element assignment; a part somewhere in the tuple, not exact, at an
+element's value), and a debug check in `Loans::new` that `Part`, `Made`
+and `ElemAssign` follow their `Copy` (what lets liveness ignore them).
+
+**NIT 2** (TH-f6): `KLC_TH_BUDGET` sets the fixpoint's budget; past it the
+values and parts are given up for the whole function (cleared, the blocks
+run again with loans alone, which settle), and element assignments report
+at once. A suite job (tuplehole: the tuple rule's budget) pins the
+fallback's verdicts with the budget 0: tuples of apart places accepted, a
+re-tupling round a loop and a swap refused, an alias refused. Nothing in
+the repository, the guide or the corpora reaches the budget (the second
+verification's programs did: §31.3 removes it).
+
+**Checks after TH-f6** (its klc against main b03e437's, as before). The
+repository and the guide (1139 programs, 6909 builds): 0 newly refused, 0
+IR differences, 0 diagnostics differences, 635 runs with the same output
+(the guide's 8 C-interop programs don't link without their C files, with
+either). A corpus of 1290 programs (gen.py with the verification's shapes
+added: a name given an element past an `if` and round a loop that give
+the tuple new values, an element-wise swap, a half swap then a use; every
+swap combination of one kind of view), each with its Rust twin: 175 newly
+refused, every one refused by rustc (E0499, E0502, E0505); 0 newly
+accepted; 0 newly refused that rustc accepts; the 955 TH accepts all run
+clean under `--checked` and print what their twins print; none TH accepts
+that rustc refuses. Of the shapes added: of the names past a join, those
+newly refused alias (their two views of one place); of the swaps, the 11
+newly refused swap two aliasing views; of the half swaps, every one main
+accepts is refused, as rustc refuses (E0382 by twin's move; E0499). The
+verification's 98 probes: 23 newly refused, each refused by rustc; 0
+newly refused that rustc accepts (j01–j05, e01–e04, m08 accepted, run
+clean, print rustc's output); the review's 67 and my 54 probes: verdicts
+unchanged. These are the programs checked; THD1's and THD3's claims are
+about them.
+
+**Status of TH-f6.** TH-f6 9b623a5 (values joined by what the paths carried,
+element assignments checked where the tuple is used, the messages, the
+budget knob and its suite job, tests), TH-f7 e675485 (docs), TH-f8 (this
+status). `cargo test` release and debug in full: 167 unit tests and the
+suite's 7253 passed, 0 failed, each; editors/vscode-test 79 + 13 + 53. New
+test programs not recorded in tests/ir.sums (for the supervisor after the
+merge); no recorded hash changed.
+
+### 31.3 The second verification's answers: the must-apart relation (TH-f9 ...)
+
+The narrow verification of TH-f6 (3813852; ~/.cache/kl-th-review/
+verify2.md: 1 BLOCKER, 2 MAJOR, 2 MINOR, 1 NIT; probes in
+~/.cache/kl-th-review/verify2/) found no hole, but **BLOCKER 1**: the
+names `join_tup` gave joined values never settled in short ordinary loops
+with an inner branch (two slice cursors advanced in a loop, w2s; x1t), so
+the budget ran out and the whole function lost its parts: 11 of 12 random
+programs, the big and stress programs, refused (up to 1896 errors), and
+compile time linear in the budget; **MAJOR 1**: element-wise swaps only of
+two elements (not in triples, rotations, nested tuples, nor with another
+element read mid-swap, q01–q05); **MAJOR 2**: names taken from one tuple
+and swapped on one path lost apartness at the join (jb02, jb04, jb05);
+**MINOR 1**: the docs claimed more; **MINOR 2**: a read-only element
+given the view it already holds refused (k01, since TH-f1); **NIT 1**:
+past a join, the messages named one place again. Three rounds of naming
+values hadn't converged; by the coordinator's ruling the precision part
+is redesigned, TH1's construction check and everything sound kept.
+
+**The relation** (TH-f9; replaces §31's values and parts, §31.1's
+dataflow of them and §31.2's names and budget). loans.rs keeps, per
+program point, a set of pairs of *view holders* known not to conflict: a
+holder is a variable's value or an element of it by path (`t`, `t.0`,
+`t.0.1`, a variant's value `[VARIANT | v, k]`); two holders don't
+conflict when neither holds a writable view overlapping a view the other
+holds (two read-only views of one place don't conflict, as the rule has
+it). Facts are made where TH's rule guarantees them:
+- a tuple literal's elements (checked where it is made, `Ev::Elems`), and
+  the literal and each element holding no writable view (by the tuple's
+  type: its writable views are its other elements);
+- a tuple parameter's, a captured tuple's in a closure's body, and a
+  call's tuple result's own facts (`Ev::Valid`: the callee made it), by
+  the type's holders;
+- an element assignment's: the new view and each other element, when the
+  facts or the loans (the element's own where known, `State::eloans`:
+  k01) show them apart.
+
+Facts move with the values: a copy has all its source's (and each fact
+gives every combination of the copy's and the source's holders); an
+element taken out (`Ev::Part`) has those of the element and of what holds
+it (never those of other elements: a call's result's element is an
+element of the result, which lies anywhere in what the argument views,
+so BLOCKER 1 of the first review stays closed); a view made through a
+view has those of all of it; a tuple or variant made of values
+(`Ev::Made`) has theirs at its elements' paths, and with what none of its
+elements conflict. A holder lies within what holds it, so a fact about
+what holds two holders is one about them (`has_fact` looks up the
+prefixes). A redefinition kills a variable's facts; an element assignment
+kills those of its element and of what holds it, then gives the element
+the new view's and recomputes what holds it against its siblings. A join
+keeps the facts on every path, where a variable holding no view on a
+path (a static `None`) can't conflict there. The transfer functions are
+monotone (facts only come from facts and from loans that don't overlap,
+and loans only grow) over the finite pairs of a function's holders, so
+the fixpoint settles with the plain accumulating join: no names, no
+counters, no budget, no fallback (`KLC_TH_BUDGET` and its suite job are
+gone).
+
+The checks use it: a tuple literal's two elements are apart if a fact
+says so, else by the loans as before; an element assignment's new view is
+apart from each other element (or, for an element that is itself a tuple,
+from each of its views, `leaves`) by the facts or the loans; the swap's
+taint (§31.2) is cleared when the facts show the element given the view
+apart from every other element again, and fires at a use of the tuple, or
+of an element the facts don't show apart from the element given the view
+(q04: reading `t.2` mid-swap of `t.0` and `t.1` is no use of the alias).
+
+What the relation doesn't follow (refused, main accepts): names picked by
+two separate `if`s on one condition (jb01, `let x = if c { t.1 } else {
+t.0 }; let y = if c { t.0 } else { t.1 };`): on the path through both
+`then`s they are apart, on the paths `then`/`else` (which can't happen,
+`c` being one value) they aren't, and the analysis doesn't correlate the
+two branches. rustc's twin as written uses one `if`, which klc accepts
+(jb02). Accepting jb01 needs path-sensitive analysis: recorded, for
+Graham (not done: the hard rule asks to report what can't be accepted
+soundly).
+
+**MINOR 1** (TH-f10): chapter 6 and 21, §31.2's claims ("so they settle",
+"nothing reaches the budget", "element-wise swaps are accepted") and
+OPEN_ITEMS restated to what holds after TH-f9; the help's swap advice
+holds for any number of elements now. **MINOR 2** (TH-f9): an element's
+own loans (`State::eloans`: a literal's, an element assignment's) stand
+for it in an element assignment's loan check, so `t.0 = n` with `t.0`
+already `n` (a `*const` element) is checked against the other elements
+only (k01–k04 accepted, as main accepts them; rustc refuses k02–k04's
+twins as moves, E0505, and accepts k01's). **NIT 1** (TH-f9): a variable
+that may hold a view copied out of a tuple's element on any path
+(`State::inh`, joined by union) gets the "may view one place" message.
+
+**Checks after TH-f9** (its klc against main b03e437's). The repository
+and the guide (1139 programs, 6909 builds): 0 newly refused, 0 IR or
+diagnostics differences, 635 runs with the same output. A corpus of 1356
+programs (gen.py; added: names from one tuple swapped on one path,
+`jb_names`), each with its Rust twin: 171 newly refused, every one refused
+by rustc (E0499, E0502, E0505); 0 newly accepted; 0 newly refused that
+rustc accepts, of the shapes this corpus generates (the third verification
+found MAJOR 1's form outside them: §31.4); the 981 TH accepts all run clean
+under `--checked`; the 976
+rustc accepts too print what their twins print; the 5 others give an
+element the view it already holds (`t.0 = q` with `t.0` `q`), which main
+accepts and rustc refuses (E0499: one region per element). The three
+reviews' probes (the review's 67, the first verification's 98, the second
+verification's 111, my 54): 0 accepted that alias; every one TH-f6
+accepted still accepted; 20 more accepted (w2s, x1t, q01–q05, n02, n03,
+n10, jb02, jb04, jb05, j09, k01–k04, r02, g3); refused that main and rustc
+accept: jb01 only (above). Random programs: verify2's generator (80 of
+1.1–17 KB) and the first verification's 174 (big201–203, the stress
+programs n5–n400, s1–s3, the h-series): verdicts identical to main's for
+all 254 + 80.
+
+**Compile time** (`--emit-ll`, against main): the repository's largest
+programs as main; random 1–17 KB functions 1.2–2.5× main (12–520 ms);
+big201 10.3 s → 15.5 s, big202 3.5 s → 5.6 s, big203 21.7 s → 33.3 s
+(about 1.5×; TH-f6 took 39–105 s and refused them); the stress programs
+n100–n400 within 1.2× main (0.04–0.30 s); the 254 programs in all 50.4 s
+→ 82.5 s.
+
+
+**Status of TH-f9.** TH-f9 70df6a3 (the must-apart relation, eloans, the
+budget and its job removed, tests: run/tuplehole_loops_ok.kl (w2s, x1t,
+nested loops re-making a tuple), run/tuplehole_verify2_ok.kl (17 of the
+second verification's forms), fail/tuplehole_swap.kl's loop now also
+reporting the second assignment of a swap round a loop that may still
+alias), TH-f10 b2ade95 (docs), TH-f11 (this status). `cargo test` release
+and debug in full: 167 unit tests and the suite's 7274 passed, 0 failed,
+each; editors/vscode-test 79 + 13 + 53. New test programs not recorded in
+tests/ir.sums (for the supervisor after the merge); no recorded hash
+changed.
+
+### 31.4 The third verification's answers (TH-f12 ...)
+
+The verification of TH-f9 (f841ac3; ~/.cache/kl-th-review/verify3.md: 1
+BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT; probes and repros in
+~/.cache/kl-th-review/verify3/, 4002 random programs with a run-time alias
+oracle) found the relation's rules, `Ev::Valid` and every earlier BLOCKER
+route held, and none of the random programs TH accepted aliased.
+
+**BLOCKER 1** (TH-f12): `leaf_paths` stopped at 8 steps and 64 views and
+dropped what lay below; `proven` showed an element apart from a sibling
+by the leaves listed only, so an element assignment of a view at depth 9
+(or past the 64th view) aliasing a sibling's dropped leaf passed, and the
+`--checked` build panicked "use after free" (deep7, wide; new in TH-f9).
+Now the path cut at a cap is itself a leaf, covering all below it (a fact
+at or above it is needed, as `MAX_PROJ` cuts loan paths). The other caps
+in TH's code, audited: `holders()` (8 steps, 64 holders) only gives fewer
+facts, which refuses more, and an element below its cut takes the facts
+of what holds it, which cover it (commented); `proj_path`, `elem_path` and
+`sibling_paths` have none. Tests: fail/tuplehole_caps.kl (depths 8, 9,
+20 and widths 64, 65, 200, each aliasing, refused), run/tuplehole_caps_ok
+.kl (the same with apart views, accepted as main accepts them).
+
+**MAJOR 1** (TH-f12): an element of a tuple built from an unrelated view,
+beside an element of the tuple it also took from (`let w = (&p.y, t.1);
+bump2((w.0, t.0))`, e02, e07, f03, f04, f06, e06, e08, f10, since TH1): a
+view taken out of a tuple held all the tuple's loans, so `w.0` overlapped
+`t.0`. Now `State::eloans` records each tuple value's own loans and each
+of its elements', all the way down (a literal's from its elements' own, a
+variant's, copies, parts, element assignments, which add the new view's
+to what holds the element), and a view taken out of a tuple has its
+element's (`own`). Two holders are apart (`holders_apart`) by a fact, by
+their own loans, or, for a tuple known element by element, by each
+element in turn. Sound as long as `eloans` over-approximates: it is set
+only where a value's elements are known, from their own loans, unions at
+joins, dropped where a path doesn't know it, and killed with the
+variable; **and** (§31.5, the fourth verification's BLOCKER 1, missed
+here) as long as its entries come in complete families, a tuple split
+into all of its elements' entries or none, which TH-f12's element
+assignments broke. Test: run/tuplehole_verify3_ok.kl (e02, e07, f03,
+f06).
+
+**MINOR 1** (TH-f13): §31.3's and OPEN_ITEMS' "0 newly refused that rustc
+accepts" kept to the corpus it was measured on; the caps in §31.3's
+terms here, chapter 21's Known limitations; chapter 6 lists MAJOR 1's
+form as kept apart. **NIT 1** (TH-f12): `apart_elems`' and
+`apart_elem_assign`'s comments, the latter's unused parameters gone; the
+join's "a variable holding no view" is said as "no loans", with why it
+suffices (a static `str` or `None` can't conflict; a view made from a raw
+pointer in `unsafe` is no more checked than by main's loans).
+
+**Checks after TH-f12** (against main b03e437's klc). The repository and
+the guide (1139 programs, 6909 builds): 0 newly refused, 0 IR or
+diagnostics differences, 635 runs with the same output. The corpus (1356
+programs): as after TH-f9, 171 newly refused, each refused by rustc, 0
+newly refused that rustc accepts (of its shapes), the 981 accepted clean.
+Every probe set (mine, the review's, the three verifications'; 459
+programs): no accepted program aliases (each runs clean; with a twin
+rustc accepts, prints its output), every one TH-f9 accepted still
+accepted, e02–f10 and the verification's other MAJOR 1 forms accepted;
+the one refused that main and rustc accept is jb01 (Graham's). The third
+verification's random generator with its run-time alias oracle, rerun
+(5504 programs, its seeds and arguments and its second generator; Python
+orders a set by hash, so they aren't its exact programs; its 1003 kept
+ones too): TH accepts 871, none printing ALIAS or leaking under
+`--checked` (of that generator's shapes: the fourth verification's, with
+opaque tuples, found one, §31.5); of the 1218 main accepts and TH refuses, 1127 print ALIAS
+in main's build; of the other 91, rustc refuses the twins of 90. The one
+left, g2262 (rustc accepts both twins): two names given views in a loop
+(`while .. { y = &p.c; x = &p.d; }`, then `(x, y)` after it), which
+alias for a moment inside the loop; at the loop's end the loans of both
+include `p.c`, so the tuple is refused. Main refuses the same pair given
+to a call (`f(x, y)`: Ev::Args, "this call gets two views of `p.c`"); the
+loans don't say which views go together on a path. **For Graham**, as
+jb01: accepting it needs relations between the loans' paths (which loan
+each variable holds on which path), beyond TH. Of the kept 1003: 59
+accepted by both, 129 refused by TH and main accepts, every one refused
+by rustc's twins and 120 printing ALIAS.
+
+**Compile time** (`--emit-ll`, against main; the machine otherwise
+loaded): big201 10.2 s → 19.8 s, big202 3.5 s → 6.3 s, big203 21.3 s →
+48.2 s (TH-f9: 31.2 s; the elements' own loans cost there), stress n400
+0.27 s → 0.31 s, the h-series under 0.6 s; the repository's largest
+programs as main. The fixpoint of big203's one function runs about ten
+times per block (3966 blocks); the relation's sets stay small (at most 12
+facts, 7 elements' loans per state).
+
+**Status of TH-f12.** TH-f12 f55e348 (the caps, the elements' own loans,
+`holders_apart`, the comments; tests), TH-f13 (docs, this; `kill_holders`
+removes a variable's elements' loans by range). `cargo test` release and
+debug in full on TH-f12: 167 unit tests and the suite's 7297 passed, 0
+failed, each; editors/vscode-test 79 + 13 + 53. New test programs not
+recorded in tests/ir.sums (for the supervisor after the merge); no
+recorded hash changed.
+
+### 31.5 The fourth verification's answers (TH-f15 ...)
+
+The verification of TH-f12 (06c69e9; ~/.cache/kl-th-review/verify4.md: 1
+BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT; repros in ~/.cache/kl-th-review/verify4/
+x/, random programs with a run-time alias oracle in rg/, random cap shapes
+in c/, compile-time probes in perf/) found the caps fixed (150 random cap
+shapes up to 1210 views and depth 13: every aliasing one refused, every
+apart one accepted and clean) and every other route to the elements' own
+loans sound, but for one.
+
+**BLOCKER 1** (TH-f15): `holders_apart` splits a tuple into the
+`eloans` entries one step below it, which is sound only if they are all
+of its elements, and an element assignment recorded the element's own
+loans under a tuple whose other elements' loans were never recorded (a
+parameter's, a call's result, a sub-tuple given whole by `t.0 = u`, a
+copy of a parameter): `var t = (a, &k2); t.0.1 = &k3;` left `t.0` with
+the one child `t.0.1`, so `(t.0, a.0)` passed, and `Made` and `Part`
+copied the half-recorded family on (i01–i08; i03 a use after free; the
+verification's random generator found g412 unprompted). The invariant is
+now explicit (`State::eloans`'s doc): each entry over-approximates its
+holder's loans, **and** the entries come in complete families, an
+element's entry only with its tuple's and a tuple's elements all or none.
+Each place that makes entries keeps it:
+- a literal (`Made`) records every element, an empty entry for one
+  holding no view, and copies an element's own family only under its own
+  entry;
+- a copy and an exact part copy a variable's entries whole, re-rooted;
+- an element assignment, where the old value's elements there weren't
+  known, splits what holds the element: each other element takes all the
+  loans its tuple held (an over-approximation), the element the new
+  view's own; where they were known, as before;
+- a join keeps the entries both sides have (families of one type, so all
+  or none), the liveness pruning and `kill_holders` drop a variable's
+  entries together.
+And `children` checks a family against the holder's type (`Elem` and
+`ElemAssign` carry it): an incomplete family is taken as not split,
+refusing more. Debug builds assert both (an element's entry without its
+tuple's after every event; an incomplete family in `children`); the
+repository's tests, every probe set and the corpus (2272 programs) in a
+debug build: no assertion fails. Test: fail/tuplehole_families.kl (i01,
+i02, i03 as `strs`, i04–i08, g412). f07 (verify3), refused by a first cut
+that recorded no entries in such a case, is accepted again by the split.
+
+**MAJOR 1** (TH-f15): a function reading each element of an n-view tuple
+parameter cost about m·n² facts and the memory with them (64 views 20 s
+and 3.2 GB, 96 views 53 s and 7.2 GB; main 0.01 s): `valid` gave the
+parameter n²/2 facts (capped at 64 holders), each `*t.i` copied `t` to a
+temporary and that to another, each copy deriving all of `t`'s facts
+before the part replaced them, and the temporaries' facts stayed until
+the block ended. Now:
+- the variables that no later event reads (by TH's reads too, `th_vars`:
+  a part's source, a literal's elements, an element assignment's tuples)
+  lose their facts after each event (`Loans::th_dead`), as they would at
+  the block's end, so the states at block ends are as before;
+- an element taken out of a variable's tuple (`Copy` to a temporary,
+  `Copy` to another, `Part`, the first temporary then dead) takes its
+  facts from the variable itself, and neither copy derives any
+  (`Loans::th_direct`);
+- `derive` goes by the source's holders that have images (two for an
+  element taken out), not by all its facts, and leaves out a dying
+  source's own facts with the new holders.
+The facts at each block's end are unchanged; only dead temporaries' are
+gone sooner. Measured (`--emit-ll`, `/usr/bin/time`, the machine
+otherwise idle; TH-f12 → TH-f16, main): flat32 1.02 s / 223 MB → 0.01 s /
+10 MB (main 0.00 s / 10 MB); flat48 5.74 s / 1064 MB → 0.01 s / 11 MB;
+flat64 (20 s / 3.2 GB in the verification) → 0.01 s / 11 MB; flat96 →
+0.02 s / 13 MB; the balanced tree b5_2 4.57 s / 724 MB → 0.01 s / 11 MB;
+256 views read and built (g256) 0.11 s / 28 MB (main 0.01 s / 14 MB),
+512 views 0.52 s / 82 MB (main 0.05 s / 25 MB): what is left is the
+literal's own n²/2 facts, needed to know its elements apart; the
+verification's random cap shapes (up to 1210 views, depth 13; over 120 s
+and 10 GB before) 0.2 s / 35 MB. Test: the suite's "tuplehole: wide
+tuples of views compile quickly" (128 and 256 views flat, a 4⁴ and a 3⁵
+tree, each element read before and in a loop, and the literal; 10 s
+each, about 0.1 s in a release build).
+
+**Found in the rerun** (TH-f16): rerunning the verification's random
+generator, one program main refuses was accepted (g2587, since TH1):
+an element assignment's error (priority 4) hid main's "cannot lend a
+writable view" error at the same place by priority, and main's hid it in
+turn as two views conflicting with each other (`mutual`), so neither was
+told. Now an error hidden only by errors that aren't told, where one of
+them (or it) is TH's (`Ev::Elems`', an element assignment's), is told,
+the first first (TH-f18; TH-f16's first cut, which told TH's errors apart
+from main's, told two errors at one place where TH's used to hide
+main's). Main's own errors are filtered as on main. rustc refuses the twin
+(E0499). Test:
+fail/tuplehole_hiding.kl. (Main's error is found either way; TH's only
+where TH's facts are iterated to their fixed point, so the program was
+accepted by every TH build since TH1.)
+
+**MINOR 1** (TH-f17): §31.4's soundness argument now names the complete
+families; its and OPEN_ITEMS' random-program claims are kept to their
+generators' shapes; the compile figures above cover MAJOR 1's shape.
+**NIT 1** (TH-f15): `leaf_paths`' comment: past 64 views each later
+element is a leaf covering its subtree; the list isn't capped, only the
+descent.
+
+**Graham's answers** (2026-12-02): g2262 (two names given views in a loop
+that alias for a moment inside it, then put in a tuple after it) is
+accepted as a documented exception beside jb01 (chapter 21's Known
+limitations now lists it); TH's compile time on huge generated functions
+(about 2× main's) is accepted, to be optimised later (OPEN_ITEMS §2,
+"TH's compile time").
+
+**Checks after TH-f16** (against main b03e437's klc).
+- The repository and the guide (1139 programs, 6909 builds): 0 newly
+  refused, 0 IR or diagnostics differences, the 635 runs with the same
+  output (the 8 guide programs for C fail to link with both, as before).
+- The corpus (1356 programs with Rust twins): as before, 171 newly
+  refused, each refused by rustc, 0 newly refused that rustc accepts, 0
+  newly accepted, the 981 accepted clean under `--checked` (976 with the
+  twin's output).
+- Every probe set (mine, the review's, the four verifications', their
+  random and cap programs; 6195 programs) against TH-f12: newly refused
+  only the fourth verification's repros (i01–i08, g412) and four random
+  programs of its generator that TH-f9 refused too (g59-6, g296-6,
+  g499-6, g538-6; TH-f12 accepted them through BLOCKER 1's hole; they
+  don't alias at run time, each beside an element of a call's result
+  taken as viewing all its argument views, as rustc takes it); newly
+  accepted four of its random programs (g18-6, g281-6, g282-6, g767-10),
+  each clean under `--checked`.
+- The fourth verification's random generator with its run-time alias
+  oracle (3001 programs: its seeds 1–1000 at 6 and 10 operations, 2000–
+  3000 at 8): TH accepts 376, none printing ALIAS or leaking or panicking
+  under `--checked`; main accepts 1876, of which TH refuses 1500: 763
+  print ALIAS in main's build, and of the other 737 TH-f9 refuses all and
+  TH-f12 all but 5 (the hole's). Its generator has no Rust twins.
+- The third verification's generator (5504 programs, as in §31.4): TH
+  accepts 872 (g5187 more than TH-f12, clean; rustc refuses its twins),
+  none printing ALIAS; of the 1217 main accepts and TH refuses, 1127 print
+  ALIAS in main's build and rustc refuses the twins of 89 of the other 90;
+  g2262 is the one left (Graham's exception).
+- Compile time and memory (`--emit-ll`, main → TH-f16; TH-f12 in
+  brackets): big201 10.9 s / 230 MB → 18.1 s / 261 MB (21.0 s), big202
+  3.8 s → 6.2 s (6.5 s), big203 22.7 s / 427 MB → 45.8 s / 477 MB (48.5
+  s), stress n400 0.27 s → 0.40 s, the 40-operation h-series under 0.4
+  s, the 120-operation h531–h540 0.9–2.8× main's (h539 4.1 s → 11.4 s,
+  h533 2.8 s → 6.3 s); memory at most 1.3× main's on all of these (80
+  programs).
+
+**Status of TH-f18.** TH-f15 13cf01c (complete families, the type check
+and debug assertions; dead temporaries' facts pruned per event, parts
+from the tuple itself, `derive` by holders; `leaf_paths`' comment;
+tests), TH-f16 04df2c0 and TH-f18 2100b1d (the errors that hid each
+other; test), TH-f17 15e1000 (docs, this), TH-f19 (this status).
+`cargo test` release and debug in full on TH-f18: 167 unit tests and the
+suite's 7300 passed, 0 failed, each; editors/vscode-test 79 + 13 + 53.
+The repository and the guide on TH-f18: as above (0 newly refused, 0 IR
+or diagnostics differences). The random programs, the corpus and the
+timings above were measured on TH-f16; TH-f18 changes only which error is
+told, and every probe program's verdict (6195) is TH-f16's. New test programs (fail/tuplehole_families
+.kl, fail/tuplehole_hiding.kl) are refused, so not in tests/ir.sums; no
+recorded hash changed.
+
+### 31.6 The fifth verification's answers (TH-f20 ...)
+
+The verification of TH-f15–TH-f19 (c1f3bd8; ~/.cache/kl-th-review/
+verify5.md: 0 BLOCKER, 0 MAJOR, 1 MINOR, 1 NIT; repros in verify5/x/, a new
+random generator with a run-time alias oracle in rg/, 1600 programs)
+verified the complete families (code review, i01–i08 and g412, attacks
+through `Option`, joins, `str` of an element), the pruning (block-end
+states as before, every taint `fire` reads kept) and the error filter
+(main's 334 tests/fail programs and every fourth tests/run program with
+main's diagnostics), and found one bug of main's.
+
+**Main's errors hid each other** (TH-f20, the coordinator's ruling: fix
+it here). At one call, main's lend error (priority 2), its
+`across_call` error (6) and the argument's borrow error (2) hid each
+other: `across_call` hides the others by `here` and `same`, and the lend
+error hides `across_call` by `mutual` (each at the other's loan's site).
+None was told, and main accepted mc5, a use after free (`pick(&LOG[0])`
+grows `LOG` while `w2`, last time round's view, is in use; `--checked`
+panics; rustc refuses the twin, E0499). TH-f18 rescued such a cycle only
+where an error of TH's took part. Now an error that no told error hides,
+directly or through others, is told, the most telling first (priority,
+then order): a chain below a told error stays hidden, so every output
+without such a cycle is as before. mc5 tells the `across_call` error,
+the one main tells for the same loop without the copy (mc6); g2587
+(tests/fail/tuplehole_hiding.kl) now tells TH's element assignment error
+rather than main's lend error. Tests: fail/hide_cycle.kl (mc5),
+fail/hide_cycle_plain.kl (mc6). Effect, against TH-f18, over 16910
+programs (every probe set, the five verifications' repros and random
+programs, the corpus): two newly refused, mc5 and mc1 (mc5's `pick`
+without the growing loop: main's rule for a view of a top-level owner
+across a call refuses its straight-line and one-view forms, mc0–mc3, and
+mc6; mc1 was accepted only through the cycle). Main's 364 tests/fail
+programs (failcmp): diagnostics identical to main's. Recorded in
+OPEN_ITEMS §2 ("Errors that hid each other") as a bug of main's fixed by
+TH. (A first cut that rescued every error whose direct hiders were all
+hidden also told the chains below a told error: three of main's
+tests/fail programs, gtraits_swap_index, gtraits_view_of_call and
+gtraits_view_of_call_main, got extra "cannot change `vn`" errors; hence
+"through others".)
+
+**MINOR 1** (recorded, not fixed): m copies of one n-view tuple all live
+at once cost about m²·n²/2 facts, each `let tk = t;` deriving facts
+between its holders and every earlier copy's (through `derive`'s images
+of `t`'s facts with them): 64 views × 16 copies 1.4 s / 120 MB, × 32 6.8
+s / 422 MB, × 64 35.6 s / 1.64 GB (main 0.01 s / 11 MB); the same copies
+each dead after its use 0.56 s / 13 MB. Dropping the facts between copies
+would refuse programs main accepts (`(t1.0, t2.1)` of two copies of a
+parameter needs them); answering them from the value's own facts by its
+`Vid` needs care where a part shares its tuple's `Vid` (an element taken
+out is first a copy of the tuple). Not a redesign for this round (the
+coordinator's ruling): OPEN_ITEMS §2, "TH's compile time", with these
+figures.
+
+**NIT 1** (TH-f20): tests/fail/tuplehole_hiding.kl's header says what
+the filter does now.
+
+**Checks after TH-f20** (against main b03e437's klc).
+- The repository and the guide (1139 programs, 6909 builds): 0 newly
+  refused, 0 IR or diagnostics differences, the 635 runs with the same
+  output (the 8 guide programs for C fail to link with both).
+- Everything else as after TH-f16 (§31.5) but mc1 and mc5 above: the
+  corpus' programs, the random programs and the probes have TH-f18's
+  verdicts (16910 programs compared).
+
+**Status of TH-f22.** TH-f20 e504671 (an error no told error hides is
+told; tests; NIT 1), TH-f21 e140924 (docs, this), TH-f22 2db7c6a
+(tuplehole_hiding.kl's expected line), TH-f23 (this status). `cargo test`
+release and debug in full on TH-f22: 167 unit tests and the suite's 7302
+passed, 0 failed, each; editors/vscode-test 79 + 13 + 53. The new test
+programs are refused, so not in tests/ir.sums; no recorded hash changed.
 
 ## 32. Milestone V-a: adapters that hold a view closure
 
@@ -23613,3 +24897,493 @@ by-value closures are excluded as containers (before the template rule),
 and sets name parameters outside projections. For Graham: VA1–VA28 and
 §32.19's costs.
 
+## 33. Fix CC: a closure is called in the receiver mode it was made with
+
+**What.** Found by V-a's design review (~/.cache/kl-va-review/
+design-review.md, BLOCKER 2; confirmed by the supervisor on main b03e437;
+approved by Graham on 2026-12-02 as "its own small fix now"): a closure
+called through an `Fn`-family bound at a generic instance was called on a
+**copy** of itself when the instance made it hold a view. A closure made
+in a generic body is checked there once, with its body's receiver fixed by
+its kind (§30.5.8: `*const Self` for `Fn`, `*Self` for `FnMut`, `Self` for
+`FnOnce`), because in the template `F` is no view and the closure is a
+value closure. At an instance whose `F` is a view closure, a closure that
+captured `f: F` (by copy or `move`) holds a view closure, so it is a view
+itself (types.rs `view_like`), and mono_traits.rs's `fn_call` chose the
+receiver by that: "a view closure's copied" (§30.4.4). So each call ran
+the body on a fresh copy:
+
+```kl
+fn apply3<G: FnMut() -> i64>(g: G) -> i64 { var g = g; g(); g(); g() }
+fn count_calls<F: Fn() -> i64>(f: F) -> i64 {
+    var k = 0;
+    let g = move || { k += 1; f() * 100 + k };   // a value closure in its template, with state
+    apply3(g)
+}
+fn main() { var n = 3; print(count_calls(|| n), "\n"); n = 4; print(count_calls(move || n), "\n"); }
+```
+
+- **State lost**: main printed `301` and `403`, rustc's twin `303` and
+  `403`: the view instance's `k += 1` went to the copies.
+- **Use after free**: with an owned `[dyn]` capture that the body appends
+  to (`append(&v, f())`), each copy's `append` that grows frees the
+  elements the closure still holds: `--checked` panics "use after free:
+  the [dyn] array grew and moved its elements", the plain build printed 5
+  where rustc prints 7, and `--leak-check` of the version starting empty
+  reports 3 leaked allocations (the copies' arrays).
+- **Leak**: an `FnMut` or `Fn` closure called through an `FnOnce` bound
+  at such an instance was passed by value to a body taking a view of it,
+  and nobody dropped it.
+
+§30.4.4's premise for passing a view closure by value, "it owns nothing
+and changes nothing of its own" (§30.5.3), holds for a closure that is a
+view closure **where it is made** (its template's checks refuse state of
+its own and owners there); it doesn't for one that becomes a view only at
+an instance.
+
+**The rule.** A call of a closure through `Fn.call`, `FnMut.call_mut` or
+`FnOnce.call_once` (written `f(..)` on a closure, on a type parameter
+bounded by one of the traits, on a view `*G`/`*const G` of one, on a
+callable field, in a provided method; every one is the trait call
+mono_traits.rs's `fn_call` makes concrete at the instance) passes the
+closure in the receiver mode **its body takes**, the one fixed when the
+closure was made (the body function's first parameter), at every
+instance, whatever the closure's representation there:
+
+| the body takes (when made) | `Fn`/`FnMut` call (receiver `*const Self`/`*Self`) | `FnOnce` call (receiver `Self`) |
+|---|---|---|
+| `*const Self` or `*Self` (a value closure where made) | the view itself: the closure in place | `{ let c = recv; let r = body(&c, ..); drop(c); r }` |
+| `Self` (a view closure where made, or an `FnOnce` closure) | a copy (`*recv`): a view closure owns nothing and changes nothing of its own | the value, moved in |
+
+So `fn_call` reads the body's receiver (`Func::params[0]`'s type)
+instead of `view_like` of the instance's closure type; nothing else in
+the call's lowering changes. A closure that is a view closure where made
+is a view closure at every instance, and a value closure where made is
+called as its template was checked, so the two rows are each exact.
+
+**Where else the representation switch matters.** The instance's
+view-ness of a closure type is read in one place that changes code,
+`fn_call`; the checkers (own.rs, borrow.rs, loans.rs), drops.rs's
+plans, hoist.rs and the call-only rules run on templates, before
+monomorphization, and lowering never asks whether a type is a view. So:
+
+- **Drops (A)**: decided on the template, where the closure is a value
+  closure (an owner when a capture owns): the original is dropped once,
+  where its template drops it, at the view instance too. With the copies
+  gone, nothing else is dropped or freed (the leaks above). The `FnOnce`
+  wrapper's `drop(c)` is made during monomorphization, after the walk that
+  records the `drop`s a node runs had passed its node, so a capture with a
+  `Drop` (`Noisy`) found no recorded `drop`: klc's internal error "no
+  `drop` recorded for Noisy, which has a `Drop`", on main already for any
+  `FnMut` or `Fn` closure owning one called through an `FnOnce` bound, in
+  a plain function too. `fn_call` now records it (`drop_impls`).
+- **`--checked`**: its bookkeeping is the runtime's (klrt.c's freed-memory
+  checks), not the types': nothing to change; the panics came from the
+  copies.
+- **Nested closures** (a closure holding a closure holding `F`, each with
+  state; a closure made in a generic callee capturing the caller's
+  closure): each level's body takes its own receiver, so each is called
+  in place. A closure made in one template whose type argument is a
+  closure made in another, at two instances of the second, was given one
+  LLVM type name at both (a closure's name shows its template's position,
+  not its type arguments: `{closure@a.kl:25:13}<{closure@a.kl:32:13}>`
+  twice), and lower.rs's `type_names` numbered only the names of klc's
+  internal modules' types, so clang refused the IR ("redefinition of
+  type"), on main already. Now, when two or more types of such a group
+  have no internal module's name, every type of the group takes its
+  `Form::Linkage` name, which shows the inner closure's type arguments
+  (`{closure@a.kl:25:13}<{closure@a.kl:32:13}<{closure@a.kl:40:15}>>`),
+  so no name is ambiguous or depends on the order the instances were made
+  (the review's NIT 3); numbered (`#2`) only if that is taken too. Groups
+  with one such type or none are named as on main; a program without such
+  a pair keeps its IR.
+- **Closures stored in tuples, `Option`s, structs at instances**: a
+  generic callee that keeps its `G` (a `Button<G>`, `Some(g)`, `(g, 1)`,
+  an adapter) makes `G` not call-only, so the caller's closure holding
+  `F` keeps `F` and a view closure for `F` is refused (§30.5.5): these
+  shapes can't reach a view instance on main or with CC (probes p8, p10–
+  p12). Their calls are the same trait calls, so they would follow the
+  rule if V-a admits them.
+- **`fn` coercions**: only a closure capturing nothing becomes a `fn`
+  value, and its body takes no receiver: unaffected.
+- **Copies the program makes** (`var b = g` of a `Copy` closure, `clone`):
+  ordinary copies, each with its own state, as in Rust.
+
+**Why a view of a closure holding views is sound here.** §30.5.8 and
+§30.13's invariant 5 keep views of structs holding views out of code as
+written; at a view instance a closure made as a value closure is now lent
+to its body, a `*Self` whose `Self` holds a view closure (as `&g` to a
+`*G` parameter already was on main). Its body was checked in the
+template, where its captures of type `F` are opaque values: it may call,
+copy, move or drop them, and assign them only values of type `F`. Every
+live value of a closure's type at an instance is a copy of one evaluation
+of one closure expression, with the same captures and loans (V-a's
+review, MINOR 1: closure types can't be named, inference doesn't flow
+back, no `impl` is generic over a closure type, a view closure lives only
+in the frame that evaluates it), so whatever the body stores in itself
+holds the loans the closure already carries at its call. The loans of the
+closure as a whole (its views' places) are checked at the call in the
+template's caller as any view closure argument's are, and the body can't
+make a view escape (closures return no views, its fields' types are the
+template's). The call in place is what Rust does with `&mut self`.
+
+**The probes** (~/.cache/kl-cc-tmp/probes, each with its Rust twin; each
+program runs its function at a view closure and a value closure for `F`;
+x86, plain and `--checked --leak-check`):
+
+| Form | main | CC | rustc |
+|---|---|---|---|
+| p1: state through an `FnMut` bound (`apply3(g)`, b2_state_lost) | 301 403 | 303 403 | 303 403 |
+| p2: an owned `[dyn]` appended to, already full (b2_uaf) | 5 7; `--checked`: use after free | 7 7 | 7 7 |
+| p3: the same, starting empty | 1 3; 3 allocations leaked | 3 3, no leak | 3 3 |
+| p4: called directly in its template (`var g = ..; g(); g(); g()`) | 303 403 | 303 403 | 303 403 |
+| p5: an `FnMut` closure owning a `Noisy` (a `Drop`), through `FnOnce` | internal error (no `drop` recorded) | drop view, 8, drop value, 10 | the same |
+| p6: an `Fn` closure owning a `[dyn]`, read through an `Fn` bound | 32 34 | 32 34 | 32 34 |
+| p7: nested, a closure holding a closure holding `F`, both with state | 311 433 | 333 433 | 333 433 |
+| p8, p10, p11, p12: kept in a `Button<G>` field (method and provided method), an `Option`, a tuple, a user `Iterator` adapter, made in the generic callee | refused (`F` kept: §30.5.5) | refused | 304 404, 302 402, 1302 1402, 936 1236 |
+| p9: through a writable view `*G` (`call_via(&g)`) | 301 403 | 303 403 | 303 403 |
+| p13: an `FnOnce` closure (moves its array out), through `FnOnce` | 11 12 | 11 12 | 11 12 |
+| p14: `FnMut` twice, then through `FnOnce`, owning a `[dyn]` | 2 6; 3 leaked | 6 6, no leak | 6 6 |
+| p15: an `Fn` closure owning a `[dyn]`, through `*const G` and `*G` | 18 20 | 18 20 | 18 20 |
+| p16: cloned (`G: FnMut + Clone`) | refused (a view closure isn't `Clone`) | refused | 301303 401403 |
+| p17: copied (`G: FnMut + Copy`), each copy with its own state | 301301 401403 | 301303 401403 | 301303 401403 |
+| a closure made in `wrap<G>` holding `run<F>`'s closure, at two `F`s | clang: redefinition of type | 3014025033 40051062033 | the same |
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **CC-D1. The receiver is the body's own, fixed when the closure is
+  made; never re-decided at the instance.** The alternatives: a body
+  instance taking `Self` by value at view instances (the bug: state and
+  owners need the original); or refusing, in templates, closures with
+  state or owners that capture a type parameter that may be a view
+  closure (refuses programs main accepts, and rustc accepts them). The
+  template's check is what the body was proven against, so the call
+  follows it; the result is Rust's semantics at every instance.
+- **CC-D2. The two bugs met on the way are fixed here too**: the `FnOnce`
+  wrapper's unrecorded `drop` (klc's internal error, p5) and the shared
+  LLVM type name of two instances of a closure made in a template over
+  another template's closure (clang's refusal). Each is a crash on main
+  of a form the rule's paths reach (the `FnOnce` wrapper is the rule's
+  third cell; nested template closures are its nested case), each fix is
+  local (mono_traits.rs, lower.rs's `type_names`), and neither changes
+  the IR of a program main compiles: the first adds a recorded function
+  where main stopped, the second renames only a type whose name main
+  gave twice.
+- **CC-D3. §30's text stands, with §33 as the exception it names**: a
+  "view closure" in §30.4.4's call table and §30.5.4 is a closure that is
+  a view where made; one that becomes a view only at an instance (a value
+  closure in its template holding a type parameter's view closure) is
+  called as a value closure, and §30.4.4 and invariant 5 point here.
+- **CC-D4. One rule, also where main's copy was exact** (the review's
+  MINOR 1): at a view instance the IR changes, with the same behaviour,
+  for a template-made `Fn` closure called through `Fn` or `*const G` (it
+  changes nothing, so main's copy was indistinguishable), and for an `Fn`
+  or `FnMut` closure owning nothing called through `FnOnce` (main passed
+  it by value; CC lends it to its body through the `FnOnce` wrapper, with
+  no `drop`, as it owns nothing): the copy is gone. This goes beyond the
+  governing rule's "behaviour changes only where main's is the bug"
+  (the IR changes, the behaviour doesn't). Kept rather than a second path
+  that copies where a copy is exact: one rule is simpler to check, drops a
+  copy, and is Rust's `&self`. No program of the repository or the guide
+  has the shape (the comparison below: 0 IR differences); the review's
+  r/q01_stateless.kl is one (8 and 10 with main, CC and rustc).
+
+**Checks.** The governing rule against main b03e437's klc
+(~/.cache/kl-cc-tmp/cmp/cmp.py, J's cmp.py: each target its `// targets:`
+line names × plain, `-g`, `--checked`; IR byte for byte, diagnostics, and
+the x86 run's output): the repository's and the guide's 1181 programs
+(7191 builds): 0 newly refused, 0 IR differences, 0 diagnostics
+differences, 677 run with both with the same output. So no program in the
+repository or the guide calls a template-made closure through a bound at
+an instance where it holds a view closure. The four new run programs
+differ as they should (their 36 builds; main loses state, leaks, crashes
+in klc on closures_call_once_drop and in clang on
+closures_nested_template). tests/ir.sums: no recorded hash changed; the
+new programs are not recorded (for the supervisor after the merge, as
+before). The IR difference at an affected instance is exactly the call:
+main copied the closure into a temporary (`alloca` + `memcpy`) before
+each call of its body, CC passes the closure's own address; this is so
+also where the copy was exact (CC-D4).
+
+The generated corpus (~/.cache/kl-cc-tmp/bin/gen.py, 206 programs, each
+with a Rust twin; `F` bounded `Fn`, `FnMut` or `FnOnce`, run at a view
+closure and a value closure; the template closure with no state, a
+counter, an owned `[dyn]` starting empty or full, both, or moving its
+array out (`FnOnce`); alone, wrapped in a closure with or without state of
+its own; called through `Fn`, `FnMut`, `FnOnce`, a `*G` view, `FnMut`
+then `FnOnce`, directly in the template, or wrapped again by a closure
+made in a generic callee): x86, plain and `--checked --leak-check`.
+
+| | main | CC |
+|---|---|---|
+| builds | 176 (30 refused by clang: two instances of `wrap`'s closure with one type name) | 206 |
+| plain output differs from rustc's | 78 (state lost) | 0 |
+| `--checked --leak-check` differs (output, panic or leak) | 96: 36 use after free or double free panics, 24 state lost, 18 state lost and leaks, 18 leaks only (an `FnMut`/`Fn` closure called through `FnOnce`) | 0 |
+
+The `F: FnOnce` programs (18) and those without a view instance in the
+call are identical with both. Every corpus program and probe was also
+built with a debug klc, whose differential recheck (mono.rs `recheck`, D19:
+own.rs and borrow.rs again on every instance and its callers, the drops
+recorded) runs on the instances: 0 klc bugs (222 programs; the 5 refused
+probes refused as with the release klc).
+
+**Tests.** run/closures_call_state.kl (b2_state_lost, the direct call,
+nested, through `*G`, `Copy` copies), run/closures_call_owner.kl (b2_uaf,
+an empty array, an `Fn` reader, an `FnOnce` closure, `FnMut` then
+`FnOnce`, `*const G` and `*G`; `--leak-check`),
+run/closures_call_once_drop.kl (a `Noisy` through `FnOnce`, in a plain
+function and both instances), run/closures_nested_template.kl (`wrap`'s
+closure at two instances); each output is rustc's for its twin
+(~/.cache/kl-cc-tmp/probes/t_*.rs), and each runs checked too (the
+suite). No guide change: the guide never says how a closure is passed to
+its body; its programs behave the same.
+
+**Status.** CC1 28546aa (this design), CC2 fd63bd6 (the rule, the
+`FnOnce` wrapper's `drop`, tests), CC3 e396352 (the type names), CC4
+99fbc44 (docs: this status, §30.4.4's and invariant 5's pointers here,
+README, OPEN_ITEMS §1g and §2), CC5 a118cfd (the review's fixes, below),
+CC6 (this status line). `cargo test` release and debug in full: 167 unit
+tests and the suite's 7261 passed, 0 failed, each (after CC5 as after
+CC4). editors/vscode-test not run (no tooling changed).
+
+**The review's fixes.** The independent review of 99fbc44
+(~/.cache/kl-cc-review/review.md: 0 BLOCKER, 0 MAJOR, 1 MINOR, 3 NIT;
+nothing unsound; its own probes and a 56-program corpus all CC = rustc),
+fixed in CC5: **MINOR 1**, the IR also changes where main's copy was
+exact: recorded as CC-D4, one rule kept, no second path. **NIT 1**:
+run/closures_call_once_drop.kl gains `via_once`, an `Fn` closure owning a
+`Noisy` through `FnOnce` (main compiled it and, at the view instance,
+skipped the `drop` and leaked). **NIT 2**: `fn_call`'s comment for a
+by-value body, and §30.4.4's wrapping and naming (`fn_call`, not
+`builtin_op`). **NIT 3**: lower.rs `type_names`' doc comment; a group of
+types sharing a name with two or more without an internal module's name
+gives every one its `Form::Linkage` name (no ambiguous name, no
+dependence on the order the instances were made). The comparison rerun
+after CC5 (the same 1181 programs, 7191 builds): 0 newly refused, 0 IR
+differences, 0 diagnostics differences, 677 identical runs, as before;
+the corpus (206) unchanged, every program = rustc with CC.
+
+## 34. Fix OP: implicit trait calls are checked as method calls
+
+**What.** Found by V-a's third verification (~/.cache/kl-va-review/
+verify3.md, MAJOR 2; confirmed by the supervisor on main b03e437; a small
+soundness fix on main, as fix CC was: "its own small fix now", Graham,
+2026-12-02): an operator, a compound assignment, `[]` and `?` call a
+trait's method, and their type arguments skipped the checks every
+explicit call makes. A call, method call or path call settles its type
+arguments through `generic.rs`'s `settle`: each must be storable (U's
+rule, §23.4: a view, or a tuple, `Option` or `Result` holding one, is no
+type argument), or, for a view closure given to an `Fn`-bounded parameter, it
+is J's obligation (§30.5.5). user_ops.rs's `op_call`, which makes the
+call of `ops.Add.add` for `a + b` (and of every `ops` method an operator
+stands for), and option.rs's `?` (the call of `From.from` that converts
+the error) built `H::Call(fid, [Self, ...], ..)` without that step. So
+`t.add(L { v: 5 })` on `t = (|| k, 1)` was refused, and `t + L { v: 5 }`
+was accepted, through the same `impl`:
+
+```kl
+impl<A: Fn() -> i64, B> Add<L> for (A, B) {
+    type Output = box (A, B);
+    fn add(self: Self, r: L) -> box (A, B) { var p = alloc((A, B)); *p = self; p }
+}
+fn main() {
+    let bx = { var k2: [dyn]i64 = []; append(&k2, 3); let t = (|| k2[0], 1); t + L { v: 5 } };
+    var w: [dyn]i64 = []; append(&w, 999);
+    print(((*bx).0)(), "\n");     // main: 999, k2's freed buffer reused by `w`
+}
+```
+
+The `impl` is generic over the tuple's parts (Kl has no `impl` for one
+instance, §25), and a generic body may store, box or make (`alloc(A)`) its
+`A`, which U's rule says is never a view: the boxed view closure outlived
+`k2` (a use after free: `--checked` panics), and an `impl` making a zeroed
+`A` called a null view closure. The same for `+=`, `t[i]`, `t[i] = v`,
+`&t[i]`, an `Option` (`Some(&k) + M`), a `Result` (`Result<*const i64,
+i64> + L`, the review's a2_res), plain views (`(&k, 1)`, a slice), and `?`
+converting an error into a type holding a view (`From<E> for (A,
+B)` making a zeroed `(*const i64, i64)`).
+
+**The rule.** Every implicit trait call is checked exactly as the
+explicit call it stands for: its type arguments (`Self`, the trait's
+arguments, the method's own) go through the same function as a written or
+inferred call's, `FnChecker::targs_ok` (settle's loop, moved out of it:
+`storable_arg`, else J's `pending_arg`, else U's error); the error names
+the call (a note: "`+` here is the call `ops.Add.add`, whose `Self` is
+this type"; for a written place, `t[i] = v`, `t[i] op= v`, `&t[i]` given
+for a `*T`, the call made, `ops.IndexMut.index_mut`), and its help is an
+operand's (hold an owner, not a view; the method call refuses it too,
+until V) in place of U's, which addresses a generic function's writer. The type arguments are exactly the explicit form's: `a + b`
+is `Add.add` with `[A, B]` as `a.add(b)` has them, `a[i]` is `Index.index`
+with `[A, I]` as `*a.index(i)` (and `IndexMut.index_mut` where written,
+the same arguments), `a += b` is `AddAssign.add_assign` with `[A, B]`, `x?`
+is `From.from` with `[F, E]` as `F.from(e)`. J's walk over templates
+(call-only verdicts) already saw an operator's `H::Call` as any call
+(probe p9), so nothing changes there.
+
+**Every implicit trait call, and whether main checked it:**
+
+| desugaring | where | main | OP |
+|---|---|---|---|
+| `a op b` (the ten binary operators, both operand orders: rule (c)'s `2 * f`) | user_ops.rs `trait_binary_first`/`_second` → `op_call` | **no** | checked |
+| `-a`, `!a` | `trait_unary` → `op_call` | no (unreachable: `Neg`/`Not` have no argument, so the orphan rule refuses an `impl` for a tuple, `Option` or `Result`; a struct or enum of the program can't hold a view, §23.4) | checked |
+| `a op= b` | `trait_compound` → `op_call` | **no** | checked |
+| `a[i]` read, `a[i] = v`, `&a[i]`, `a[i] op= v` | `trait_index` → `op_call`; `writable_place`/`writable_addr` turn the same call into `index_mut` | **no** | checked (at the `index` call) |
+| `x?` converting the error | option.rs, `From.from` | **no** | checked |
+| `for x in it` | iter_for.rs → `trait_call_on` (the method call's own path) | yes | yes |
+| `x.into()`, `x.try_into()` (by rule `T.from(x)`) | the method call (`settle` on `Into`'s arguments) | yes | yes |
+| `==`, `<`, `cmp`, `clone`, `drop`, printing, `{}`/`{:?}`, `append` to a String | built-in operations reaching a program's `PartialEq`/.../`Display` `impl` per part (mono_traits.rs) | n/a: prelude traits, so the orphan rule allows a program's `impl` only for its own structs and enums, which can't hold a view; the built-in ones refuse closures | unchanged |
+| `f(..)` on a closure, an `Fn`-bounded `F`, `*G` | closures.rs: the closure's own body, or `Fn.call` with `[F, Args]` | n/a: no program `impl` (the `Fn` traits are klc's, by rule); `F` was checked where given | unchanged |
+| `sum()`, `product()`, iterator adapters | lib/iter.kl, explicit calls | yes | yes |
+| deref | Kl has no `Deref` trait | n/a | n/a |
+
+So the reachable gaps were the four with **no**: an `ops` trait with an
+argument of the program's own (`Add<L>`, `Index<L>`: the orphan rule's
+case for a built-in `Self`), and `?`.
+
+**The probes** (~/.cache/kl-op-tmp/probes, `run.sh`; each with its Rust
+twin where Rust has one: through a wrapper struct, since Rust's orphan rule
+refuses `impl Add<L> for (A, B)`; x86, plain and `--checked`):
+
+| Form | main | OP | rustc |
+|---|---|---|---|
+| p1: `t + L` on `(|| k, 1)`, the `impl` making a zeroed `A` | panic: null pointer dereference | refused (U's error, the `+` note) | n/a (no zeroed closure in safe Rust) |
+| p1_ex: the same as `t.add(L { .. })` | refused | refused | n/a |
+| p2: `t + L` whose `impl` boxes `self`, read after `k2`'s block | 999 (freed memory); `--checked`: use after free | refused | E0597 |
+| p3: `t[L]` (`Index`), and `Some(|| k) + L` making a zeroed `T` | 1, then panic: null pointer dereference | refused, both | n/a |
+| p5: `t += L`, `t[L]`, `t[L] = 7`, `&t[L]` on `(|| k, 1)` (bodies that only read) | 1, 7 | refused, each | 1, 7 |
+| p6: `r?` converting `E` to `(*const i64, i64)` by `From<E> for (A, B)` making a zeroed tuple | panic: null pointer dereference | refused (the `?` note) | n/a |
+| p6_ex: the same as `From.from(e)` | refused | refused | n/a |
+| p7: `(&k[0], 1) + L` boxing `self`, read after `k`'s block | 5 (a dead stack slot) | refused | E0597 |
+| p8: `(|| k, 1) + L` whose `add` only calls the closure; then `(move || k, 1) + L` | 8, 4, 5 | refused (the first) | 8, 4, 5 |
+| p11: `Result<*const i64, i64> + L` boxing `self`, read after `k`'s block (the review's a2_res) | 999 (freed memory); `--checked`: use after free | refused | E0597 |
+| p9: `(g, 1) + L` in `f<F: Fn() -> i64>`, `f(|| k)` | refused (J: `f` keeps its `F`) | the same | 8, 8 |
+| p10: V-a's opadd (`P2<Cr, String> + String`, an owning closure) | 4 | 4 | 4, 4 |
+| op_values: owning closures, numbers and Strings in tuples and `Option`s, through `+`, `+=`, `[]`, `[] =`, a box kept, and `?` to a struct | as rustc | as rustc | 8, 8 3 1, 7, 30, 3, 4 3, 3, 40 |
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **OP-D1. An implicit call is refused exactly where its explicit form is,
+  even where the `impl`'s body would be sound for the view.** *Accepted by
+  Graham, 2026-12-02*: the sound forms (p5, p8, the corpus's 15) wait for
+  V-a, as their method calls do. p8 and p5
+  (an `add` that only calls the closure; `index` returning `&self.1`) are
+  sound, and rustc accepts their twins; main refused their explicit forms
+  (`t.add(..)`, `*t.index(..)`) by U's rule, which judges type arguments,
+  not bodies. The brief's governing rule allows a new refusal only where
+  the explicit form is refused on main; these are, but the rule's
+  parenthesis ("and rustc refuses, or the program is unsound") doesn't
+  hold for them. The alternatives: judge the `impl`'s body as J judges a
+  function's `Fn`-bounded parameter (a call-only verdict for an `impl`'s
+  parameters: V-a's VA21 "Self" obligation, a milestone's work, and an
+  operator would then accept what its method call refuses); or check
+  only the forms that are unsound (no rule can tell them apart before the
+  body is judged). The one rule ("an operator is its method call") is
+  the safest, keeps one judgement point for V-a to widen (`targs_ok`), and
+  refuses no program of the repository or the guide (the checks below).
+- **OP-D2. `?` is checked too**, though the verifier's list didn't name
+  it: `From<E> for (A, B)` (a local `E` in the trait's arguments, so the
+  orphan rule allows it) converts an error into a view-holding tuple that
+  a function may return (p6, a null view on main). Its explicit form
+  `From.from(e)` was refused.
+- **OP-D3. One function for both paths.** settle's loop became
+  `targs_ok`, which settle and the implicit calls (`implicit_call_ok`, in
+  user_ops.rs: per type argument, adding the note) both call, rather than
+  a copy in user_ops.rs: V-a's VA28 and later judgement-point changes then
+  reach operators without a second edit. The error is U's message, with
+  one note naming the call and the operand's help (the review's N1); returned as an error expression (not
+  `None`), so `op_error`'s "mismatched types for `+`" isn't added.
+
+**Checks.** The governing rule against main b03e437's klc
+(~/.cache/kl-op-tmp/cmp/cmp.py, CC's: each target its `// targets:` line
+names × plain, `-g`, `--checked`; IR byte for byte, diagnostics text for
+text, the x86 run's output): the repository's and the guide's 1181
+programs, and the three new tests (1184 programs, 7206 builds): **0 newly
+refused, 0 IR differences, 0 diagnostics differences** among main's
+programs; 678 ran with both, the same output. The only differences are
+the new tests/fail/op_views.kl's 3 builds (main compiles it). So no
+program of the repository or the guide used an operator, `[]` or `?` on
+a value holding a view. tests/ir.sums: no recorded hash changed (the new
+run test isn't recorded: for the supervisor after the merge, as before).
+
+The generated corpus (~/.cache/kl-op-tmp/bin/gen.py, runcorpus.py: 45
+forms; a tuple `(P, 1)` or an `Option` `Some(P)` holding a view closure
+`|| k2[0]`, a view `&k2[0]`, a slice `k2[..]`, an owning closure `move ||
+n` or a number; through `+`, `+=`, `t[i]`, `t[i] = v`; the `impl`'s body
+only reading, boxing `self` and reading it after the block, or making a
+zeroed `A`; each with its explicit twin `t.add(..)`, `t.add_assign(..)`,
+`*t.index(..)`, `*t.index_mut(..) = v`, and a Rust twin through a wrapper
+struct but for the zeroed ones): x86, plain and `--checked --leak-check`.
+
+| | main | OP |
+|---|---|---|
+| implicit form accepted, its explicit form refused | 26 | 0 |
+| implicit verdict differs from main's explicit verdict | 26 | 0 |
+| explicit forms: any difference from main | | 0 |
+| implicit form refused | 0 | 26 (6 rustc refuses: the boxed ones, E0597; 5 no Rust twin: zeroed `A`; 15 rustc accepts: OP-D1) |
+| built, plain output differs from rustc's | 16 (6 boxed: freed memory or dead slots; 10 zeroed `A` without a twin) | 0 |
+| built, `--checked --leak-check` panics or leaks | 11 (use after free, null closure) | 0 |
+| owning closures and numbers (19): the same as main's | | 19 |
+
+**Tests.** tests/fail/op_views.kl (`+`, `+=`, `t[i]`, `t[i] = v` on a
+tuple holding a view closure, `Some(&k) + M`, `?` into `(*const i64,
+i64)`: U's error with the note naming the call), tests/fail/
+op_views_template.kl (p9: an operator in a template, J's verdict, as on
+main), tests/run/op_values.kl (owning closures, numbers and Strings
+through `+`, `+=`, `[]`, `[] =`, a box kept past its block, `?` to a
+struct; rustc's output for ~/.cache/kl-op-tmp/probes/t_op_values.rs;
+`--leak-check`). The guide: chapter 12's "Operators consume their
+operands" and the reference's operator bullet and Known limitations say
+an operator is checked as its method call. No tooling changed (no
+syntax, no type in DWARF).
+
+**Status.** OP1 01944bc (this design), OP2 832ca55 (the check: `targs_ok`,
+`implicit_call_ok` at `op_call` and `?`; tests; the guide), OP3 d16df13
+(docs: these checks, README, OPEN_ITEMS §1g and §2), OP4 (this status).
+`cargo test` debug in full: 167 unit tests and the suite's 7230 passed, 0
+failed; release the same, 167 and 7230 passed, 0 failed. The corpus also built with a debug klc
+(mono.rs's differential recheck on every instance): the same 45 results,
+no klc error. editors/vscode-test not run (no tooling changed). Board kits
+built (not run) from d16df13: tests/board.sh and `KL_CHECKED=1` (848
+programs each), tests/board-baremetal.sh and `KL_CHECKED=1` (12 demos
+each), tests/board-native.sh (target/kl-native.tar.gz, 5513591 bytes).
+
+**The review's fixes** (~/.cache/kl-op-review/review.md, an independent
+review of 99e03c4: 0 BLOCKER, 0 MAJOR, 1 MINOR, 4 NIT; nothing unsound,
+nothing newly refused beyond OP-D1; it also tried every `impl` §34 calls
+impossible, the template forms and 99 operator, `From` and `?` programs
+of the repository, all as §34 says):
+
+- **M1** (fixed, OP5): `t[i] = v`, `t[i] op= v` and `&t[i]` given for a
+  `*T` call `index_mut` (`writable_place` swaps the function after the
+  check), but the note named `ops.Index.index`. `writable_place` and
+  `writable_addr` now rewrite the refused `index` call's note and help
+  (`index_note_written`, by the place's start) to `ops.IndexMut.index_mut
+  (the place is written)`.
+- **N1** (fixed, OP5): U's help ("pass a view of the parameter instead")
+  addresses a generic function's writer; an implicit call's error has its
+  own: "hold an owner, not a view, in it (a `move` closure, a value): the
+  method call `ops.Add.add` refuses it too, until views in structs
+  (milestone V)".
+- **N2** (fixed, OP6): a `Result` holding a view was the same hole and is
+  fixed too (p11, the review's a2_res): the guide, README, OPEN_ITEMS and
+  this section say "a tuple, `Option` or `Result`".
+- **N3** (fixed, OP5): tests/fail/op_views.kl also has `t[i] op= v`,
+  `&t[i]` given to a `*i64`, `(&k, 1)`, a slice `(xs[..], 1)` and a
+  `Result<*const i64, i64>`, and pins the `index_mut` note and the help.
+- **N4** (fixed, OP5): `op_call` takes the operator's symbol from its
+  callers (`BinOp::symbol`; `op_symbol`'s table is gone), the note's text
+  is built only for an error, and its doc comment says what None (no
+  implementation, the caller reports it) and an error expression (an
+  error reported here) mean.
+
+The checks after the review's fixes (OP5 67ae8db, OP6 ceb07af):
+`cargo test` release and debug in full (fresh builds): 167 unit tests and
+the suite's 7230 passed, 0 failed, each. The cmp rerun with OP5's klc over
+the same 1184 programs (7206 builds): 0 newly refused, 0 IR or
+diagnostics differences among main's programs, 678 runs with the same
+output; the only differences, as before, are tests/fail/op_views.kl's 3
+builds. Probes p5 and p11 with OP5's klc: refused, with main's results as
+the table says. Board kits built (not run) from ceb07af: tests/board.sh
+and `KL_CHECKED=1` (848 programs each), tests/board-baremetal.sh and
+`KL_CHECKED=1` (12 demos each), tests/board-native.sh
+(target/kl-native.tar.gz, 5516773 bytes). OP7: this status.

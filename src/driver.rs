@@ -44,6 +44,10 @@ pub const NUM_KL: &str = LIBRARIES[LIBRARIES.len() - 2].1;
 /// lib/iter.kl (milestone I-b), loaded with every program.
 pub const ITER_KL: &str = LIBRARIES[LIBRARIES.len() - 5].1;
 
+/// lib/slice.kl (milestone J, plan §30.6.4): the sorts' and `retain`'s
+/// helpers, loaded (as `$slice`) only for a program that names them.
+pub const SLICE_KL: &str = include_str!("../lib/slice.kl");
+
 /// The built-in libraries' names.
 pub const LIBRARY_NAMES: [&str; LIBRARIES.len()] = {
     let mut out = [""; LIBRARIES.len()];

@@ -1,0 +1,24 @@
+// Two errors at one call hid each other (`mutual` against `here` by
+// priority), so main told neither and accepted a use after free: `pick`
+// grows LOG while `w2` views LOG[0] from the last time round (milestone TH's
+// fifth verification, mc5; plan §31.6). An error that no told error hides is
+// told now. rustc refuses the twin (E0499). hide_cycle_plain.kl is the same
+// without the copy, which main always refused.
+var LOG: [dyn]i64 = [];
+fn pick(x: *i64) -> *i64 {
+    var k: i64 = 0;
+    while k < 1000 { append(&LOG, k); k += 1; }
+    return x;
+}
+fn main() {
+    append(&LOG, 1, 2, 3);
+    var i: i64 = 0;
+    var w: Option<*i64> = None;
+    while i < 2 {
+        let w2 = w;
+        w = Some(pick(&LOG[0]));
+        match w2 { Some(p) => { print(*p, "\n"); } None => {} }
+        i += 1;
+    }
+}
+// error: hide_cycle.kl:19:18: error: a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`

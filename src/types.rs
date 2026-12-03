@@ -1,7 +1,7 @@
 //! Kl's semantic types.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -2047,6 +2047,15 @@ pub struct Enums {
     insts: RefCell<HashMap<(EnumId, Vec<Type>), EnumId>>,
     reserved: RefCell<HashMap<EnumId, (EnumId, Vec<Type>)>>,
     pub deferred: RefCell<Option<Vec<EnumId>>>,
+    /// Milestone J's library regions (plan §30.7): while one's items are
+    /// resolved or checked, the `Option`s and `Result`s made are marked
+    /// (`j_only`) until something else asks for them (`promoted`, with
+    /// the table's length then and the order of promotion), so a
+    /// program's IR lists its types as it would without the regions
+    /// (`order_key`) and those only the regions made only when used.
+    pub j_ctx: Cell<bool>,
+    j_only: RefCell<HashSet<EnumId>>,
+    promoted: RefCell<HashMap<EnumId, (usize, usize)>>,
 }
 
 /// A segmented vector of `OnceCell`s that grows through a shared
@@ -2116,7 +2125,16 @@ impl<T> Seg<T> {
 
 impl Default for Enums {
     fn default() -> Self {
-        Enums { seg: Seg::default(), generic: RefCell::new(HashMap::new()), insts: RefCell::new(HashMap::new()), reserved: RefCell::new(HashMap::new()), deferred: RefCell::new(None) }
+        Enums {
+            seg: Seg::default(),
+            generic: RefCell::new(HashMap::new()),
+            insts: RefCell::new(HashMap::new()),
+            reserved: RefCell::new(HashMap::new()),
+            deferred: RefCell::new(None),
+            j_ctx: Cell::new(false),
+            j_only: RefCell::new(HashSet::new()),
+            promoted: RefCell::new(HashMap::new()),
+        }
     }
 }
 
@@ -2128,6 +2146,8 @@ impl Clone for Enums {
         }
         *e.generic.borrow_mut() = self.generic.borrow().clone();
         *e.insts.borrow_mut() = self.insts.borrow().clone();
+        *e.j_only.borrow_mut() = self.j_only.borrow().clone();
+        *e.promoted.borrow_mut() = self.promoted.borrow().clone();
         e
     }
 }
@@ -2169,6 +2189,10 @@ impl Enums {
     pub fn intern(&self, b: Builtin, args: Vec<Type>, structs: &Structs, params: &[ParamDef]) -> EnumId {
         let key = (b, args);
         if let Some(&id) = self.generic.borrow().get(&key) {
+            if !self.j_ctx.get() && self.j_only.borrow_mut().remove(&id) {
+                let n = self.promoted.borrow().len();
+                self.promoted.borrow_mut().insert(id, (self.len(), n));
+            }
             return id;
         }
         let (b, args) = key;
@@ -2181,7 +2205,25 @@ impl Enums {
         };
         let id = self.push(EnumDef { name, tag: IntTy::U8, variants, tagged: true, generic: Some((b, args.clone())), params: Vec::new(), inst: None, allow_zero: false });
         self.generic.borrow_mut().insert((b, args), id);
+        if self.j_ctx.get() {
+            self.j_only.borrow_mut().insert(id);
+        }
         id
+    }
+
+    /// Was `id` made only by milestone J's library regions (`j_ctx`)?
+    pub fn j_lazy(&self, id: EnumId) -> bool {
+        self.j_only.borrow().contains(&id)
+    }
+
+    /// Where `id` goes in the IR's list of types: by its id, but one the
+    /// regions made first goes where something else first asked for it,
+    /// as it would have been made there without them.
+    pub fn order_key(&self, id: EnumId) -> (usize, u8, usize) {
+        match self.promoted.borrow().get(&id) {
+            Some(&(at, n)) => (at, 0, n),
+            None => (id, 1, 0),
+        }
     }
 }
 

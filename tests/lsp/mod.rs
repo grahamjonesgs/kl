@@ -288,6 +288,44 @@ fn script(s: &mut Session) -> Result<(), String> {
         ],
     )?;
 
+    // The tuple-of-views hole (plan §31): a tuple made of two views of one
+    // place, one writable; the notes point at both elements.
+    let tuple = "fn bad(t: (str, *String)) {\n    *t.1 = format(\"x\");\n    print(t.0);\n}\nfn go(n: *String) {\n    let s: str = *n;\n    bad((s, n));\n}\nfn main() {\n    var name = format(\"y\");\n    go(&name);\n    free(name);\n}\n";
+    let turi = "file:///tmp/kl-lsp-test/tuplehole.kl";
+    open(s, turi, tuple);
+    let d = s.diagnostics(turi)?;
+    has(
+        "diagnostics of the tuple-of-views hole",
+        &d,
+        &[
+            "this tuple holds two views of `*n`, and one of them is writable",
+            r#""range":{"start":{"line":6,"character":8},"end":{"line":6,"character":14}}"#,
+            r#"{"location":{"uri":"file:///tmp/kl-lsp-test/tuplehole.kl","range":{"start":{"line":6,"character":9},"end":{"line":6,"character":10}}},"message":"one is `s`"}"#,
+            r#"{"location":{"uri":"file:///tmp/kl-lsp-test/tuplehole.kl","range":{"start":{"line":6,"character":12},"end":{"line":6,"character":13}}},"message":"and the other is `n`"}"#,
+            r#"{"location":{"uri":"file:///tmp/kl-lsp-test/tuplehole.kl","range":{"start":{"line":5,"character":17},"end":{"line":5,"character":19}}},"message":"`s` holds a view of `n[..]`, taken here"}"#,
+            "\\n= help: keep one view of `*n` in the tuple",
+        ],
+    )?;
+
+    // An element given a view of what the tuple's other element views
+    // (plan §31.1, the review's MINOR 6): the message, its range, and
+    // where the view given was taken.
+    let elem = "fn bad(t: (str, *String)) {\n    *t.1 = format(\"x\");\n    print(t.0);\n}\nfn go(n: *String) {\n    var t = (\"none\", n);\n    let s: str = *n;\n    t.0 = s;\n    bad(t);\n}\nfn main() {\n    var name = format(\"y\");\n    go(&name);\n    free(name);\n}\n";
+    let euri = "file:///tmp/kl-lsp-test/tuplehole_elem.kl";
+    open(s, euri, elem);
+    let d = s.diagnostics(euri)?;
+    has(
+        "diagnostics of an element given an aliasing view",
+        &d,
+        &[
+            "this gives the tuple `t` two views of `*n`, and one of them is writable",
+            r#""range":{"start":{"line":7,"character":10},"end":{"line":7,"character":11}}"#,
+            r#"{"location":{"uri":"file:///tmp/kl-lsp-test/tuplehole_elem.kl","range":{"start":{"line":6,"character":17},"end":{"line":6,"character":19}}},"message":"the view given is taken here, of `n[..]`"}"#,
+            "\\n= note: `t` holds a view of `*n`",
+            "\\n= help: give the element a view apart from what `t` holds",
+        ],
+    )?;
+
     // The target: a register Linux doesn't allow.
     let hw = "use board;\nfn main() {\n    Uart.tx_data = 65;\n}\n";
     let huri = "file:///tmp/kl-lsp-test/uart.kl";
@@ -354,6 +392,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     generics_review(s)?;
     traits(s)?;
     closures(s)?;
+    closures_lib(s)?;
     traits_review_c::traits_review_c(s)?;
     gtraits(s)?;
     fixes_x(s)?;
@@ -1718,6 +1757,68 @@ fn gtraits(s: &mut Session) -> Result<(), String> {
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }
+
+/// Milestone J-b's library in the language server (plan §30.9).
+fn closures_lib(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/closures_lib");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program using J-b's library", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(5100, "textDocument/hover", &at(&uri, pos(&text, "map(|x| x + 1)", 0, 1)))?;
+    has("hover on `Iterator.map`", &h, &["fn Iterator.map<B, F: FnMut(Self.Item) -> B>(self: Self, f: F) -> iter.Map<Self, F, B>", "`F` is kept"])?;
+    let h = s.request(5101, "textDocument/hover", &at(&uri, pos(&text, "o.map", 0, 3)))?;
+    has("hover on `Option.map`", &h, &["fn map<U, F: FnOnce(T) -> U>(self: Self, f: F) -> Option<U>", "`f` runs only on `Some`"])?;
+    let h = s.request(5102, "textDocument/hover", &at(&uri, pos(&text, "v.sort_by", 0, 3)))?;
+    has("hover on `sort_by`", &h, &["xs.sort_by(f: FnMut(*const T, *const T) -> cmp.Ordering)", "`sort` by a comparison"])?;
+    let h = s.request(5103, "textDocument/hover", &at(&uri, pos(&text, "v.retain", 0, 3)))?;
+    has("hover on `retain`", &h, &["v.retain(f: FnMut(*const T) -> bool)"])?;
+    // Signature help (the J-b tools review's MINOR 3): a built-in's, from
+    // klc doc's table; `Iterator`'s with its closure's bound and
+    // `Self.Item` known; a closure's `|a, b|` not counted as arguments.
+    let sig = |s: &mut Session, id: u32, pat: &str, k: usize| -> Result<String, String> {
+        let (l, c) = pos(&text, pat, 0, k);
+        Ok(sig_label(&result(s.request(id, "textDocument/signatureHelp", &format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{l},"character":{c}}}}}"#, q(&uri))))?))
+    };
+    has("signature help of `Option.map`", &sig(s, 5110, "|x| x * 2", 4)?, &["map(f: FnOnce(T) -> U) -> Option<U> [f: FnOnce(T) -> U]"])?;
+    has("signature help of `sort_by` in its closure's body", &sig(s, 5111, "b.cmp(a)", 2)?, &["sort_by(f: FnMut(*const T, *const T) -> cmp.Ordering) [f: FnMut(*const T, *const T) -> cmp.Ordering]"])?;
+    has("signature help of `Iterator.map`", &sig(s, 5112, "|x| x + 1", 4)?, &["[f: FnMut(i64) -> B]"])?;
+    // Go to definition of a sort: lib/slice.kl's function it calls (the
+    // J-b tools review's NIT 5).
+    let d = s.request(5113, "textDocument/definition", &at(&uri, pos(&text, "v.sort_by", 0, 3)))?;
+    has("definition of `sort_by`", &d, &["slice.kl"])?;
+    let h = s.request(5104, "textDocument/hover", &at(&uri, pos(&text, "find(|x|", 0, 1)))?;
+    has("hover on `Iterator.find`", &h, &["fn Iterator.find<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item>", "`P` is only called"])?;
+    // Completion after `.`.
+    let dot = |t: &str, pat: &str| -> String {
+        let (l, c) = pos(t, pat, 0, pat.len());
+        format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{l},"character":{c}}}}}"#, q(&uri))
+    };
+    let half = text.replace("    print(doubled, v, total, found, \"\\n\");\n", "    o.\n    v.\n    let rg = 0..3;\n    rg.\n    print(doubled, v, total, found, \"\\n\");\n");
+    change(s, &uri, 2, &half);
+    let c = s.request(5105, "textDocument/completion", &dot(&half, "    o."))?;
+    has("completion on an `Option`", &c, &[r#""label":"map""#, r#""label":"and_then""#, r#""label":"ok_or""#, r#""label":"unwrap""#])?;
+    let c = s.request(5106, "textDocument/completion", &dot(&half, "    v."))?;
+    has("completion on a `[dyn]`", &c, &[r#""label":"sort""#, r#""label":"sort_by_key""#, r#""label":"retain""#, r#""label":"into_iter""#])?;
+    let c = s.request(5107, "textDocument/completion", &dot(&half, "    rg."))?;
+    has("completion on a range", &c, &[r#""label":"map""#, r#""label":"fold""#, r#""label":"any""#])?;
+    // A lazy adapter given a closure that views a `var`: `move` and the
+    // `let` copy are offered, and either applied compiles.
+    let lazy = text.replace("    let total: i64 = (0..4).map(|x| x + 1).sum();", "    var k = 1;\n    k += 1;\n    let total: i64 = (0..4).map(|x| x + k).sum();");
+    change(s, &uri, 3, &lazy);
+    let (l, c) = pos(&lazy, "(0..4).map(|x| x + k)", 0, 0);
+    let ca = format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":{l},"character":{c}}},"end":{{"line":{l},"character":{}}}}},"context":{{"diagnostics":[]}}}}"#, q(&uri), c + 1);
+    let a = result(s.request(5108, "textDocument/codeAction", &ca))?;
+    has("the fixes for a lazy adapter's closure reading a `var`", &a.to_string(), &[r#""title":"write `move`""#, r#""newText":"let k = k;\n    ""#])?;
+    let moved = lazy.replace("map(|x| x + k)", "map(move |x| x + k)");
+    change(s, &uri, 4, &moved);
+    let d = s.latest_diagnostics(&uri)?;
+    has("the `move` fix applied", &d, &[r#""diagnostics":[]"#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
 
 /// Closures (milestone J, plan §30.9): hover on a closure (its type, kind
 /// and captures), on its parameter, on a local holding one, on an `Fn`

@@ -1,0 +1,55 @@
+// The sorts, `retain` and `fetch_update` (milestone J, plan §30.6.4): what
+// they refuse, each with its message and help. rustc refuses each too
+// (E0596 for the read-only ones, E0277 for an element without `Ord`,
+// E0599 for `retain` on an array, E0308 for a comparator's or an update's
+// wrong types).
+
+struct P {
+    x: i64,
+}
+
+shared var N: i64 = 0;
+
+fn look(xs: []const i64) {
+    xs.sort();
+}
+
+fn main() {
+    let a = [3, 1, 2];
+    a.sort();
+    var ps = [P { x: 1 }, P { x: 0 }];
+    ps.sort();
+    var b = [3, 1, 2];
+    b.retain(|x| *x > 1);
+    b.sort_by(|x, y| *x < *y);
+    var local = 3;
+    let r = local.fetch_update(|v| Some(v + 1));
+    let s = N.fetch_update(|v| v + 1);
+    let w = (N + 1).fetch_update(|v| Some(v));
+}
+
+// error: closures_sort.kl:14:5: error: `sort` changes the elements' order, and `xs` is a read-only slice ([]const i64)
+// error: closures_sort.kl:19:5: error: `sort` changes the elements' order, and `a` is read-only ([3]i64)
+// error: = help: declare `a` with `var`
+// error: closures_sort.kl:21:8: error: `sort` orders the elements by `Ord`, and `P` isn't `Ord`
+// error: closures_sort.kl:23:7: error: type [3]i64 has no method `retain`
+// error: closures_sort.kl:24:22: error: mismatched types: expected cmp.Ordering, found bool
+// error: closures_sort.kl:26:13: error: `fetch_update` is an atomic operation: it works on a `shared` variable, or through a pointer, and `local` is a local variable
+// error: closures_sort.kl:27:32: error: mismatched types: expected Option<i64>, found i64
+// error: closures_sort.kl:28:13: error: `fetch_update` is an atomic operation: it works on a `shared` variable, or through a pointer, and this isn't a `shared` variable
+// error: = help: give it a writable slice (`[]T`) where it comes from
+// error: = help: declare `a` with `var`
+// error: = help: give `sort_by` a comparison (`|a, b| a.key.cmp(&b.key)`), or `sort_by_key` a key that is `Ord`
+
+// An `FnOnce` function for `fetch_update`, refused in its words (the J-b
+// core review's NIT 4; rustc E0525).
+fn once() {
+    let s = format("abc");
+    let r = N.fetch_update(move |x| {
+        let t = s;
+        Some(x + t.len)
+    });
+}
+
+// error: `fetch_update` may call its function more than once (again after a handler changed the value), and this one is `FnOnce`: it gives away what it captures
+// no-error: `f$`

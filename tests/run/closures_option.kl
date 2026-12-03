@@ -1,0 +1,101 @@
+// `Option`'s and `Result`'s combinators (milestone J, plan §30.6.3):
+// each one, on views and owners, laziness shown by a counter, closures
+// that hold views, the expected type into the receiver. Its Rust twin
+// prints the same.
+
+fn half(x: i64) -> Option<i64> {
+    if x % 2 == 0 { Some(x / 2) } else { None }
+}
+
+fn parse(s: str) -> Result<i64, String> {
+    if s.len > 0 && s[0] >= '0' as u8 && s[0] <= '9' as u8 { Ok((s[0] - '0' as u8) as i64) } else { Err(format("not a digit: ", s)) }
+}
+
+fn options() {
+    var calls = 0;
+    let none: Option<i64> = None;
+    let a = Some(3).map(|x| {
+        calls += 1;
+        x * 2
+    });
+    let b = none.map(|x| {
+        calls += 1;
+        x * 2
+    });
+    print(a, " ", b, " ", calls, "\n");
+    print(Some(3).map_or(0, |x| x + 1), " ", none.map_or(7, |x| x + 1), " ", Some(2).map_or_else(|| 9, |x| x * 5), " ", none.map_or_else(|| 9, |x| x * 5), "\n");
+    print(Some(4).and_then(half), " ", Some(5).and_then(half), " ", none.or_else(|| Some(1)), " ", Some(5).or_else(|| Some(1)), "\n");
+    print(none.unwrap_or_else(|| 42), " ", Some(1).ok_or("none"), " ", none.ok_or_else(|| calls), "\n");
+    let v: Option<u8> = Some(200).filter(|x| *x > 100);
+    let w: u8 = None.unwrap_or_else(|| 7);
+    let r: Result<u8, str> = Some(9).ok_or("no");
+    print(v, " ", w, " ", r, " ", Some(5).filter(|x| *x > 9), " ", Some(5).is_some_and(|x| x > 3), " ", none.is_none_or(|x| x > 3), "\n");
+    // Lazy: the function runs only on the arm that needs it.
+    calls = 0;
+    let c = Some(1).unwrap_or_else(|| {
+        calls += 1;
+        0
+    });
+    let d = Some(1).ok_or_else(|| {
+        calls += 10;
+        0
+    });
+    let e = none.is_some_and(|x| {
+        calls += 100;
+        x > 0
+    });
+    print(c, " ", d, " ", e, " ", calls, "\n");
+    // Owners: moved through, dropped where unused.
+    let name: Option<String> = Some(format("pump"));
+    let len = name.map(|s| s.len);
+    let other: Option<String> = None;
+    let s = other.map_or(format("none"), |s| s);
+    let t = Some(format("fan")).filter(|s| s.len > 5);
+    let u = Some(format("door")).map_or_else(|| format("?"), |s| {
+        var s = s;
+        append(&s, "!");
+        s
+    });
+    print(len, " ", s, " ", t, " ", u, "\n");
+    // Views: an `Option<str>`, closures that view a slice and a `str`.
+    let words = ["pump", "door", "fan"];
+    let ws: []const str = words[..];
+    let target: str = "fan";
+    let first: Option<str> = Some(ws[0]);
+    let at = Some(2).filter(|i| ws[*i] == target).map(|i| ws[i].len);
+    print(first.map(|w| w.len), " ", at, " ", first.is_some_and(|w| w == target), "\n");
+    // Through a view of an `Option` of a number.
+    let o = Some(21);
+    let p = &o;
+    print(p.map(|x| x * 2), "\n");
+}
+
+fn results() {
+    print(parse("7").map(|x| x + 1), " ", parse("x").map_err(|s| s.len), " ", parse("4").map_or(0, |x| x * 2), " ", parse("z").map_or_else(|e| e.len, |x| x), "\n");
+    print(parse("3").and_then(|x| -> Result<i64, String> { if x > 2 { Ok(x * 10) } else { Err(format("small")) } }), " ", parse("1").and_then(|x| -> Result<i64, String> { if x > 2 { Ok(x) } else { Err(format("small")) } }), "\n");
+    print(parse("q").or_else(|s| -> Result<i64, i64> { if s.len > 2 { Ok(0) } else { Err(1) } }), " ", parse("5").or_else(|s| -> Result<i64, i64> { Err(s.len) }), "\n");
+    print(parse("6").unwrap_or_else(|s| s.len), " ", parse("??").unwrap_or_else(|s| s.len), "\n");
+    print(parse("6").is_ok_and(|x| x == 6), " ", parse("?").is_err_and(|s| s.len == 14), "\n");
+    print(parse("2").ok(), " ", parse("2").err(), " ", parse("k").ok(), " ", parse("k").err(), "\n");
+}
+
+fn main() {
+    options();
+    results();
+}
+
+// out: Some(6) None 1
+// out: 4 7 10 9
+// out: Some(2) None Some(1) Some(5)
+// out: 42 Ok(1) Err(1)
+// out: Some(200) 7 Ok(9) None true true
+// out: 1 Ok(1) false 0
+// out: Some(4) none None door!
+// out: Some(4) Some(3) false
+// out: Some(42)
+// out: Ok(8) Err(14) 8 14
+// out: Ok(30) Err("small")
+// out: Ok(0) Ok(5)
+// out: 6 15
+// out: true true
+// out: Some(2) None None Some("not a digit: k")

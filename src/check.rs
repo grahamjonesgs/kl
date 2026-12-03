@@ -23,6 +23,8 @@ mod callonly;
 mod closures;
 #[cfg(test)]
 mod closures_tests;
+pub(crate) mod combinators;
+mod sorts;
 mod convert;
 mod coverage;
 mod float;
@@ -115,6 +117,8 @@ impl<'a> FnChecker<'a> {
             closure_count: 0,
             closure_base: String::new(),
             closure_hint: None,
+            j_temp: false,
+            slice_str: None,
             stmt_los: Vec::new(),
             body_first: None,
             fixed_params: Vec::new(),
@@ -189,7 +193,12 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             // milestone I-b.)
             let saved = g.push_local_bounds(id);
             let mut c = FnChecker::new(&g, &mut *diags, g.funcs[id].ret.clone(), opts);
+            // (Milestone J's library regions: what they make is theirs,
+            // `Enums::j_ctx`.)
+            let j = g.in_j_region(f.name.span);
+            g.enums.j_ctx.set(j);
             let mut hf = c.func(f, id);
+            g.enums.j_ctx.set(false);
             if let Some(at) = c.lost_at {
                 lost_at.push((hf.span, at));
             }
@@ -1175,6 +1184,17 @@ struct FnChecker<'a> {
     /// What the next closure's context says of it (`infer`'s closure rank,
     /// plan §30.4.5): taken by the closure.
     closure_hint: Option<closures::ClosureHint>,
+    /// The receiver being taken is that of one of milestone J's `var self`
+    /// methods of the prelude's `Iterator` (`any`, `find`, ...): a
+    /// temporary one goes in a hidden `var` (plan §30.6.2).
+    /// While the receiver of one of `Iterator`'s `var self` methods that
+    /// take a function (`any`, `all`, `find`, `find_map`, `position`) is
+    /// checked: a temporary may be its receiver, in a hidden `var` (Rust's
+    /// `&mut` of a temporary: `(0..n).any(f)`; milestone J-b, §30.6.2).
+    j_temp: bool,
+    /// The `T` of the lib/slice.kl function a sort or `retain` calls with
+    /// `str` elements (milestone J-b, JD36): `T = str` is accepted there.
+    slice_str: Option<crate::types::ParamId>,
     /// Where each statement being checked starts (innermost last).
     stmt_los: Vec<Option<u32>>,
     /// The function's body (its `{`) and where its first statement starts.
@@ -5717,7 +5737,14 @@ impl FnChecker<'_> {
         if let A::Field(base, name) = &callee.kind
             && !self.names_device(base)
         {
-            let b = self.expr(base, None);
+            // The receiver of one of milestone J's combinators takes its
+            // type from the one expected of the call where the method's
+            // result gives it (plan §30.6.3): only written as `Some(..)`
+            // or `None`, and only where no trait of the program has a
+            // method of that name (which would come first, §30.6.1).
+            let lit = matches!(&base.kind, A::Call(c, _) if matches!(&c.kind, A::Name(n) if matches!(n.as_str(), "Some" | "Ok" | "Err") && self.lookup(n).is_none()));
+            let hint = self.combinator_receiver_hint(base, name, expected);
+            let b = self.expr(base, hint.as_ref());
             // An atomic operation on an integer (milestone H) or a bool
             // (milestone Q2): a `shared` variable's, or one a pointer
             // points to.
@@ -5771,7 +5798,7 @@ impl FnChecker<'_> {
             };
             // A method of `Option` or `Result` (milestone O).
             if self.builtin_receiver(&b.ty).is_some() {
-                return self.builtin_method(b, base.span, name, args, span);
+                return self.builtin_method(b, base.span, lit, name, args, expected, span);
             }
             // A method of `Range` or `RangeInclusive` (milestone Q2).
             if self.range_receiver(&b.ty).is_some() {
@@ -5801,6 +5828,16 @@ impl FnChecker<'_> {
             // `v.into_iter()` on a `[dyn]T` or `box []T` (milestone I-b,
             // plan §28.7.4, ID39): after every trait.
             let b = match self.into_iter_call(b, base.span, name, args, span) {
+                Ok(x) => return x,
+                Err(b) => b,
+            };
+            // The sorts and `retain` (milestone J-b, plan §30.6.4), and an
+            // atomic's `fetch_update`: after every trait too.
+            let b = match self.slice_method(b, base.span, name, args, expected, span) {
+                Ok(x) => return x,
+                Err(b) => b,
+            };
+            let b = match self.fetch_update(b, base.span, name, args, span) {
                 Ok(x) => return x,
                 Err(b) => b,
             };
@@ -6499,7 +6536,7 @@ impl FnChecker<'_> {
                             return (None, err_expr(rspan));
                         }
                         let ty = r.ty.clone();
-                        let id = self.declare_hidden(&format!("self${shown}$"), ty.clone(), false, rspan);
+                        let id = self.declare_hidden(&format!("self${shown}$"), ty.clone(), kind == Recv::Mut, rspan);
                         let local = hir::Expr { kind: H::Local(id), ty, span: rspan };
                         (Some((id, r)), hir::Expr { kind: H::AddrOf(Box::new(local)), ty: want.clone(), span: rspan })
                     }
@@ -6516,7 +6553,7 @@ impl FnChecker<'_> {
     /// the owner it gives (a local's) into the temporary. A call's or a
     /// literal's value is fresh, so `self` may view a copy of it.
     fn no_temp_receiver(&self, r: &hir::Expr, kind: ast::Recv) -> Option<&'static str> {
-        if kind == ast::Recv::Mut {
+        if kind == ast::Recv::Mut && !(self.j_temp && !matches!(r.kind, H::RegRead(_))) {
             return Some(if matches!(r.kind, H::RegRead(_)) { "register" } else { "temporary" });
         }
         let moves = matches!(r.kind, H::If(..) | H::Match(..) | H::Block(_) | H::Loop(_));

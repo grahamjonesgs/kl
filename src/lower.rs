@@ -121,11 +121,16 @@ fn struct_ty_named(s: &crate::types::StructDef, name: &str) -> String {
 /// (`$iter.Take<iter.Enumerate<Range<i64>>>` of either, `Option<..>`, a
 /// tuple), or a program's own num.kl's `TryFromIntError` beside klc's,
 /// gave two types one name. Only a name two laid-out types share
-/// changes: each of those whose `Form::Linkage` name keeps one of klc's
-/// internal modules (`$iter.`, `$num.`) takes that one, so the program's
-/// own type keeps the plain name (if every one of them has one, all but
-/// the first); a backstop numbers anything still shared (`#2`). Every
-/// program without such a pair keeps its IR.
+/// changes, each of those types taking its `Form::Linkage` name: those
+/// whose name keeps one of klc's internal modules (`$iter.`, `$num.`), so
+/// that the program's own type keeps the plain name when it is the only
+/// one without (if every one has one, all but the first take it); and,
+/// when two or more have none (fix CC: two instances of a closure made in
+/// a template over another template's closure, whose shown names omit the
+/// inner closure's type arguments), every one of the group, so that no
+/// name is ambiguous or depends on the order the types were made. A
+/// backstop numbers anything still shared (`#2`). Every program without
+/// such a pair keeps its IR.
 fn type_names(prog: &Program) -> (Vec<String>, Vec<String>) {
     let d = prog.defs();
     let mut structs: Vec<String> = prog.structs.iter().map(struct_ty_name).collect();
@@ -159,9 +164,17 @@ fn type_names(prog: &Program) -> (Vec<String>, Vec<String>) {
     let mut taken: std::collections::HashSet<String> = structs.iter().chain(enums.iter()).cloned().collect();
     for group in &shared {
         let internal: Vec<bool> = group.iter().map(|x| exact(x).0).collect();
-        let all = internal.iter().all(|&b| b);
+        // The one that keeps the name: the only one without an internal
+        // module's name, or the first when every one has one; none when
+        // two or more have none (fix CC).
+        let plain = internal.iter().filter(|&&b| !b).count();
+        let keep = match plain {
+            0 => Some(0),
+            1 => internal.iter().position(|&b| !b),
+            _ => None,
+        };
         for (k, x) in group.iter().enumerate() {
-            if !(internal[k] && !all || all && k > 0) {
+            if Some(k) == keep {
                 continue;
             }
             let mut n = exact(x).1;
@@ -395,10 +408,14 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let lazy = (s.tuple && crate::types::has_f64(&Type::Struct(id), &d)) || s.name.contains('$') || s.name.starts_with("{closure");
         types.push((name.clone(), format!("{name} = type {}", m.struct_body(id)), lazy));
     }
-    for (id, e) in prog.enums.iter().enumerate().filter(|(id, e)| e.tagged && !crate::types::has_param(&Type::Tagged(*id), &d)) {
+    // (In the order a program without milestone J's library regions
+    // would make them: `Enums::order_key`.)
+    let mut order: Vec<usize> = (0..prog.enums.len()).collect();
+    order.sort_by_key(|&id| prog.enums.order_key(id));
+    for (id, e) in order.into_iter().map(|id| (id, &prog.enums[id])).filter(|(id, e)| e.tagged && !crate::types::has_param(&Type::Tagged(*id), &d)) {
         let (size, align) = e.payload_layout(&d);
         let name = m.enum_names[id].clone();
-        let lazy = crate::types::has_f64(&Type::Tagged(id), &d) || e.name.contains('$');
+        let lazy = crate::types::has_f64(&Type::Tagged(id), &d) || e.name.contains('$') || prog.enums.j_lazy(id);
         if m.ll.enums[id] {
             // Explicit (milestone H): the tag, padding to the payload, the
             // payload's bytes, the tail.

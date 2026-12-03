@@ -769,7 +769,70 @@ Graham may reorder):
   tests/ir.sums line changed): Linux 846/846 normal and checked, the
   board's klc 97/97, bare metal 11/12 normal and checked (reaction needs
   the button), board-check 19 PASS; /usr/bin/klc is Ja-f18's. Next: J-b
-  (J5–J7, the library).
+  (J5–J7, the library). **J-b built** (branch `closures-lib`, plan §30.19): `Iterator`'s
+  21 methods that take a function and lib/iter.kl's 9 adapters (found
+  after every trait's method), `Option`'s and `Result`'s 22 combinators,
+  lib/slice.kl's stable in-place sort (`sort`, `sort_by`, `sort_by_key`,
+  the `unstable` names, `str` elements) and `retain`, `fetch_update`;
+  J's Kl code loaded only for a program naming it; the lazy adapters'
+  view-closure limit (JD32's (b) next) with §30.6.6's helps. New
+  decisions JD59–JD66, decided by Claude, for Graham to review.
+  The governing-rule check (main's klc against J-b's over 1181 programs,
+  7191 builds): 0 newly refused, 0 IR differences, 0 output differences
+  (677 run), diagnostics different only for 4 of main's tests/fail
+  programs, in invariant 1's kinds; tests/ir.sums only added to (25
+  lines). The corpus (1162 programs against rustc): no output difference,
+  every other difference of a listed kind. **J-b's reviews** (core: 0
+  BLOCKER, 0 MAJOR, 3 MINOR, 6 NIT; tools: 0, 0, 3, 5; plan §30.20):
+  every finding fixed in Jb-f1–Jb-f15 (main's missing-bound message for a
+  program's own `map` restored; `skip_while` and `flat_map` after a `None`
+  as Rust's; combinators on `Option<()>`/`Result<(), E>`; `map_or`'s
+  literal default; the guide's `str`-returning closure advice; signature
+  help; messages, navigation, docs); release and debug 7391 passed, the
+  governing-rule comparison and the corpus as before. J's library costs 4–5 ms of
+  front end on the PC when a program names it (1.2–1.5% of hello's build,
+  the tools review's quiet figures),
+  nothing otherwise; board-native reports the board's. The checks' counts
+  in plan §30.19.
+  **J-b merged 2026-12-02** (a083858), after merging main with CC and OP
+  (356985e): cargo test release and debug 174 + 7448, 0 failed; against
+  main's klc with CC and OP, 1188 programs, 0 newly refused, 0 IR
+  differences, the same 4 tests/fail diagnostics of invariant 1's kinds;
+  the corpus unchanged. Board (kits from 356985e): Linux 876/876 normal
+  and checked, native 101/101, bare metal 11/12 x2 (reaction,
+  interactive), board-check --boot 19 PASS. On the board J's library costs
+  1.6 s, +3.1% of hello_j's build when loaded (the PC: 1.2–1.5%).
+- **Fix CC** (§2, "A closure called on a copy at a generic instance";
+  plan §33; branch `closurecall`; approved by Graham 2026-12-02, "its own
+  small fix now"): a closure is called in the receiver mode it was made
+  with, so a template's closure with state or owners holding a view
+  closure at an instance keeps its state and frees nothing it holds.
+  **Merged 2026-12-02** (a95a988), after its review (0 BLOCKER, 0 MAJOR,
+  1 MINOR, 3 NIT, all fixed in CC5/CC6). Board (kits from ee2343c): Linux
+  854/854 normal and checked, native 97/97, bare metal 11/12 x2
+  (reaction, interactive), board-check --boot 19 PASS. tests/ir.sums: 12
+  lines added for the 4 new run programs, none changed.
+- **Fix OP** (§2, "Operators and indexing skip the view checks"; plan
+  §34; branch `opcheck`; a small soundness fix on main like CC): an
+  operator, `+=`, `[]` and `?`'s `From` are checked as the method calls
+  they stand for, so a tuple, `Option` or `Result` holding a view is refused as
+  their type argument, as `t.add(..)` refuses it. Commits OP1 01944bc,
+  OP2 832ca55, OP3 d16df13, OP4 99e03c4; the independent review (0
+  BLOCKER, 0 MAJOR, 1 MINOR, 4 NIT, nothing unsound) fixed in OP5 67ae8db
+  (a written `[]` names `index_mut`, an operand's help, more forms tested)
+  and OP6 ceb07af (docs: `Result` too); OP7 (status). Against main: the repository's
+  and the guide's 1181 programs 0 newly refused, 0 IR or diagnostics
+  differences; a corpus of 45 forms, OP's verdict on each implicit form
+  is main's on its explicit form, 0 output differences from rustc; cargo
+  test debug 167 + 7230, release the same; board kits built, not
+  run (for the supervisor), rebuilt from ceb07af after the review's
+  fixes, whose checks are the same (cargo test 167 + 7230 each, cmp 0
+  differences). OP-D1 accepted by Graham (2026-12-02): an implicit call is
+  refused exactly where its explicit form is; the 15 sound corpus forms
+  wait for V-a.
+  **Merged 2026-12-02** (after CC). Board (kits from ceb07af): Linux
+  848/848 normal and checked, native 97/97, bare metal 11/12 x2
+  (reaction, interactive), board-check --boot 19 PASS.
 - **V: views in structs**, checked without lifetime annotations:
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
@@ -786,81 +849,179 @@ own milestone right after J-b and V's first step; JD44–JD58 accepted for
 now; after J-b and (b), keep going down this list (V, Y, the smaller
 items) by the same route, merging each after the board tests.
 
-**V-a: adapters that hold a view closure** (JD32 (b); plan §32; branch
-`viewadapters`). **Va0**: the design, for the independent design review;
-nothing built, the build (Va1–Va4) after J-b merges. An instance of a
-generic struct or enum whose fields hold a view closure is a view
-(`iter.Map<.., {closure}, ..>`, a user's `Button<{closure}>`), second-class
-as a tuple; V's whole model sketched up front (§32.2) and V-b sketched on
-it (§32.13). The rules: a type parameter "admits views", inferred from
-every mention as call-only is (VA1); only views held inside closures pass
-through type arguments (VA2: closures are opaque); no assignment, `take`
-or `swap` through a view reaches a view-holding place, in every body
-(VA4, the checked rule J0c asked for); a result that is a view through its
-type arguments borrows all such arguments (VA5, IF14's); `&` of a view
-instance carries its loans (VA6); items never views (VA7); a view instance
-may own and its drop doesn't use its views (VA8); the mixed rule kept
-through carried parameters (VA9). Decisions VA1–VA18, decided by Claude,
-for Graham to review; costs in §32.19 (stored adapters, setters and swaps
-through a view, results borrowing all inputs, mixed closures, view items,
-plain views in generic code). TH's §31 assumed as drafted (VA12).
-**Va0b**: the design review's answers (plan §32.21: 2 BLOCKER, 2 MAJOR, 8
-MINOR, 5 NIT, all answered). Every trait method's `Self` judged, `impl`s
-for `Option`/`Result`/tuples included (VA21); J-a's call of a template
-closure by copy at a view instance (state lost, use after free, on main)
-is a J-a bug fixed on main separately, and V-a relies on its property, a
-closure called in the receiver mode it was made with (VA20); results
-borrow the arguments sharing a type parameter with them, view arguments'
-inherited loans included (VA5 revised); writes through a view of a
-closure-held value allowed by the one-evaluation property (VA19: p15,
-p30, p34, p36 accepted; the checked write rule moves to V-b and to any
-milestone making closure types nameable; for Graham, as it answers J0c's
-condition by its purpose); the mixed rule in templates (VA24), closure
-signatures mentioning a parameter not carriers (VA23), `impl`
-conjunctions only through type parameters and by bounds (VA22), tools
-on request (VA25); TH followed as committed. VA19–VA25 new, VA4, VA5,
-VA10–VA12, VA14, VA16–VA18 revised.
-**Va0c**: the verification's answers (plan §32.22: 2 BLOCKER, 1 MAJOR, 2
-MINOR, 4 NIT, all answered). VA19 was broken by a value holding fewer
-closures than its type (`Slot { o: None }`, then a write through a view
-or `swap`: a use after free); Graham chose loans by type (VA26, decided
-by Graham): in a function with a view instance type, a value carries the
-loans of every closure type its type holds, whatever it holds now
-(borrow.rs `TV(C)` per closure expression); no cost against main. A
-generic trait's own parameters judged like `Self`, inherited provided
-methods and result sharing read through the `impl` header (VA27); the
-mixed rule per carrying container, owning carriers counted (VA28, VA24
-revised); a result takes a view argument's held loans, not its place loan
-(VA5). VA26–VA28 new; VA5, VA9, VA19, VA21, VA24, VA25 revised.
-**Va0d**: the third verification's answers (plan §32.23: 0 BLOCKER, 1
-MAJOR, 3 MINOR, 5 NIT; VA26 found sound). VA28 restated on the
-instance's type arguments, at every call and type formation with a
-closure-held type argument, with sets through trait methods reached by a
-type parameter as the union over their `impl`s and a debug `mixed`
-backstop on `types::subst` (a phantom or receiver-fixed owner made a
-mixed `Result`); `TV(C)` keyed by template type in instances (D19 on
-recursive instances); VA24's owners count admitting parameters as
-non-owners (`Some(Button { .. })`, `Some((a, b))` accepted); rule 1'
-counts a parameter's own bounds; built-in `From`/`Into` share; passages
-on results agree with VA5.
-**Va0e**: the fourth verification's answers (plan §32.24: 0 BLOCKER, 2
-MAJOR, 2 MINOR, 3 NIT). VA28 exempts members whose parameter is call-only
-(J's "both" closures, jkind2, which main accepts; the false premise
-"main has no closure-held type argument" corrected, every rule rechecked
-against it); every implicit trait call (operators, `[]`, `for`, `?`,
-`print`) counts as a method call, and V-a's build relies on milestone OP
-(main's operators skip the type-argument checks: a use after free on
-main, plan §34 on `opcheck`); VA28's trigger mentions phantom closure
-types and takes struct types' sets; a template-made closure meeting the
-template's parameter is judged by `owns` (main's literal rule);
-projections own unless `Copy`; defaulted trait arguments filled; the
-backstop covers closures.
-**Va0f**: the fifth verification's answers (plan §32.25: 0 BLOCKER, 1
-MAJOR, 1 MINOR, 2 NIT). In a template, VA28 judges every type argument
-by U's `owns`, the template-made closure-held type included
-(`wrap(Pair { a: c, b: b })` refused); J's by-value closures excluded as
-containers, before the template rule (jfree, tmplj must still compile);
-sets name parameters outside projections.
+- **TH: the tuple-of-views hole** (plan §31, branch `tuplehole`):
+  **built** (TH1 ddc2c47, the rule, the checks and tests; TH2 2a368e0,
+  docs; TH3 ccbb084, the checks' numbers; TH4 9c492b1). A tuple's views are apart: two of one
+  place, one writable, are refused where the tuple is made, or where an
+  element is given one. **The review's fixes** TH-f1–TH-f4 (plan §31.1):
+  the BLOCKER (a use after free through a call's tuple result) and the
+  newly refused programs that don't alias, closed. Against main b03e437,
+  after the fixes: the repository and the guide (1139 programs, 6909
+  builds) 0 newly refused, 0 IR or diagnostics differences; a generated
+  corpus of 980 programs with Rust twins (the review's shapes added): 124
+  newly refused, every one refused by rustc, 0 newly accepted, 0 newly
+  refused that rustc accepts, every accepted one clean under `--checked`
+  with its twin's output; the review's 67 probes: 16 newly refused, each
+  refused by rustc. Decided by Claude, for Graham to review: THD1–THD6
+  (plan §31). **The verification's fixes** TH-f6–TH-f7 (plan §31.2: 0
+  BLOCKER, 2 MAJOR, 2 MINOR, 2 NIT): a join names a value by the values
+  the paths carried, so names given elements stay parts past an `if` or
+  round a loop that reassigns the tuple; an element assignment that may
+  leave the tuple holding two views of one place is an error only where
+  the tuple is used while it does, so element-wise swaps are accepted.
+  After them: the repository and the guide still 0 newly refused, 0 IR or
+  diagnostics differences; a corpus of 1290 programs: 175 newly refused,
+  each refused by rustc, 0 newly refused that rustc accepts; the
+  verification's 98 probes: 23 newly refused, each refused by rustc.
+  Still refused (as rustc refuses them): an element of a call's tuple
+  result beside one of its argument, an element of a tuple's earlier value
+  beside one of its new value, the element not given the view used
+  between a swap's assignments. **The second verification's fixes**
+  TH-f9–TH-f10 (plan §31.3: 1 BLOCKER, 2 MAJOR, 2 MINOR, 1 NIT): TH-f6's
+  names never settled in short loops with a branch, and the budget's
+  fallback refused whole functions; the precision part is now a
+  must-apart relation (pairs of view holders known not to conflict,
+  joined by intersection, monotone: no names, no budget). Swaps of any
+  elements, rotations, nested tuples, names swapped on one path accepted.
+  Against main: the repository and the guide 0 newly refused, 0 IR or
+  diagnostics differences; a corpus of 1356 programs: 171 newly refused,
+  each refused by rustc, 0 newly refused that rustc accepts (of the shapes
+  it generates); 334 random and
+  stress programs: main's verdicts; compile time about 1.5× main on the
+  biggest. One form main and rustc accept stays refused, names picked by
+  two separate `if`s on one condition (`let x = if c { t.1 } else { t.0 };
+  let y = if c { t.0 } else { t.1 };`, jb01): accepting it needs
+  path-sensitive analysis; one `if` picking both is accepted (**accepted
+  by Graham** as a documented exception).
+  **The third verification's fixes** TH-f12–TH-f13 (plan §31.4: 1
+  BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT): a tuple deeper than 8 or wider than
+  64 views was checked by the views listed above its cut only, a use after
+  free; the cut path now covers all below it. An element of a tuple built
+  from another view beside an element of the tuple it took from is now
+  accepted (each element's own loans). Rerun: the repository and the
+  guide 0 newly refused, 0 differences; the corpus as before; 5504 random
+  programs with a run-time alias oracle (that generator's shapes): none TH
+  accepts aliases. One random program main and rustc accept stays
+  refused, two names given views in a loop that alias for a moment inside
+  it, then put in a tuple after it (main refuses the same pair given to a
+  call; g2262, plan §31.4): **accepted by Graham** (2026-12-02) as a
+  documented exception beside jb01. TH's compile time on huge generated
+  functions (about 2.3× main's on big203) **accepted by Graham** too, to
+  be optimised later (§2, "TH's compile time"). **The fourth
+  verification's fixes** TH-f15–TH-f19 (plan §31.5: 1 BLOCKER, 1 MAJOR, 1
+  MINOR, 1 NIT): an element assignment recorded one element's own loans
+  under a tuple whose others' were never recorded, and the check split
+  the tuple by that one element, a use after free; the elements' loans
+  now come in complete families (an element assignment splits what holds
+  the element, the others taking all their tuple held), checked against
+  the type, asserted in debug builds. A function reading each element of
+  a wide tuple parameter took m·n² facts (64 views 20 s and 3.2 GB): dead
+  temporaries' facts now go after each event and an element taken out is
+  derived from the tuple itself (64 views 0.01 s, 256 views 0.1 s). Found
+  in the rerun: an error of TH's and one of main's at one place hid each
+  other, so a program main refuses was accepted (since TH1); one of such
+  a pair is told now (TH-f16, TH-f18). **The fifth verification**
+  (plan §31.6: 0 BLOCKER, 0 MAJOR, 1 MINOR, 1 NIT) found the families,
+  the pruning and the filter sound; main's own errors could hide each
+  other the same way (§2, fixed in TH-f20); m live copies of a wide tuple
+  still cost about m²·n² (§2, "TH's compile time"). Rerun: the repository and the guide 0
+  newly refused, 0 differences; the corpus as before; the third
+  verification's 5504 random programs and the fourth's 3001 with their
+  run-time alias oracles (their generators' shapes): none TH accepts
+  aliases. **Merged 2026-12-03** (after CC, OP and J-b). Board (kits from
+  c1f3bd8; 1fa5233 differs in the error filter only, 0 IR differences):
+  Linux 858/858 normal and checked, native 97/97, bare metal 11/12 x2
+  (reaction, interactive), board-check --boot 19 PASS. Graham accepted
+  jb01 and g2262 as documented exceptions, and TH's compile time
+  (optimise later, §2). **For Graham (decided by the supervisor while he
+  was away):** TH-f20's fix of main's mutually hidden errors also refuses
+  mc1 (~/.cache/kl-th-review/verify5/x/), which main accepted only
+  through that bug; main's own rule for a view of a top-level owner
+  across a call refuses its sibling forms (mc0, mc2, mc3, mc6), though
+  rustc would accept a twin with a local `Vec`.
+
+- **V-a: adapters that hold a view closure** (JD32 (b); plan §32; branch
+  `viewadapters`). **Va0**: the design, for the independent design review;
+  nothing built, the build (Va1–Va4) after J-b merges. An instance of a
+  generic struct or enum whose fields hold a view closure is a view
+  (`iter.Map<.., {closure}, ..>`, a user's `Button<{closure}>`), second-class
+  as a tuple; V's whole model sketched up front (§32.2) and V-b sketched on
+  it (§32.13). The rules: a type parameter "admits views", inferred from
+  every mention as call-only is (VA1); only views held inside closures pass
+  through type arguments (VA2: closures are opaque); no assignment, `take`
+  or `swap` through a view reaches a view-holding place, in every body
+  (VA4, the checked rule J0c asked for); a result that is a view through its
+  type arguments borrows all such arguments (VA5, IF14's); `&` of a view
+  instance carries its loans (VA6); items never views (VA7); a view instance
+  may own and its drop doesn't use its views (VA8); the mixed rule kept
+  through carried parameters (VA9). Decisions VA1–VA18, decided by Claude,
+  for Graham to review; costs in §32.19 (stored adapters, setters and swaps
+  through a view, results borrowing all inputs, mixed closures, view items,
+  plain views in generic code). TH's §31 assumed as drafted (VA12).
+  **Va0b**: the design review's answers (plan §32.21: 2 BLOCKER, 2 MAJOR, 8
+  MINOR, 5 NIT, all answered). Every trait method's `Self` judged, `impl`s
+  for `Option`/`Result`/tuples included (VA21); J-a's call of a template
+  closure by copy at a view instance (state lost, use after free, on main)
+  is a J-a bug fixed on main separately, and V-a relies on its property, a
+  closure called in the receiver mode it was made with (VA20); results
+  borrow the arguments sharing a type parameter with them, view arguments'
+  inherited loans included (VA5 revised); writes through a view of a
+  closure-held value allowed by the one-evaluation property (VA19: p15,
+  p30, p34, p36 accepted; the checked write rule moves to V-b and to any
+  milestone making closure types nameable; for Graham, as it answers J0c's
+  condition by its purpose); the mixed rule in templates (VA24), closure
+  signatures mentioning a parameter not carriers (VA23), `impl`
+  conjunctions only through type parameters and by bounds (VA22), tools
+  on request (VA25); TH followed as committed. VA19–VA25 new, VA4, VA5,
+  VA10–VA12, VA14, VA16–VA18 revised.
+  **Va0c**: the verification's answers (plan §32.22: 2 BLOCKER, 1 MAJOR, 2
+  MINOR, 4 NIT, all answered). VA19 was broken by a value holding fewer
+  closures than its type (`Slot { o: None }`, then a write through a view
+  or `swap`: a use after free); Graham chose loans by type (VA26, decided
+  by Graham): in a function with a view instance type, a value carries the
+  loans of every closure type its type holds, whatever it holds now
+  (borrow.rs `TV(C)` per closure expression); no cost against main. A
+  generic trait's own parameters judged like `Self`, inherited provided
+  methods and result sharing read through the `impl` header (VA27); the
+  mixed rule per carrying container, owning carriers counted (VA28, VA24
+  revised); a result takes a view argument's held loans, not its place loan
+  (VA5). VA26–VA28 new; VA5, VA9, VA19, VA21, VA24, VA25 revised.
+  **Va0d**: the third verification's answers (plan §32.23: 0 BLOCKER, 1
+  MAJOR, 3 MINOR, 5 NIT; VA26 found sound). VA28 restated on the
+  instance's type arguments, at every call and type formation with a
+  closure-held type argument, with sets through trait methods reached by a
+  type parameter as the union over their `impl`s and a debug `mixed`
+  backstop on `types::subst` (a phantom or receiver-fixed owner made a
+  mixed `Result`); `TV(C)` keyed by template type in instances (D19 on
+  recursive instances); VA24's owners count admitting parameters as
+  non-owners (`Some(Button { .. })`, `Some((a, b))` accepted); rule 1'
+  counts a parameter's own bounds; built-in `From`/`Into` share; passages
+  on results agree with VA5.
+  **Va0e**: the fourth verification's answers (plan §32.24: 0 BLOCKER, 2
+  MAJOR, 2 MINOR, 3 NIT). VA28 exempts members whose parameter is call-only
+  (J's "both" closures, jkind2, which main accepts; the false premise
+  "main has no closure-held type argument" corrected, every rule rechecked
+  against it); every implicit trait call (operators, `[]`, `for`, `?`,
+  `print`) counts as a method call, and V-a's build relies on milestone OP
+  (main's operators skip the type-argument checks: a use after free on
+  main, plan §34 on `opcheck`); VA28's trigger mentions phantom closure
+  types and takes struct types' sets; a template-made closure meeting the
+  template's parameter is judged by `owns` (main's literal rule);
+  projections own unless `Copy`; defaulted trait arguments filled; the
+  backstop covers closures.
+  **Va0f**: the fifth verification's answers (plan §32.25: 0 BLOCKER, 1
+  MAJOR, 1 MINOR, 2 NIT). In a template, VA28 judges every type argument
+  by U's `owns`, the template-made closure-held type included
+  (`wrap(Pair { a: c, b: b })` refused); J's by-value closures excluded as
+  containers, before the template rule (jfree, tmplj must still compile);
+  sets name parameters outside projections.
+
+**Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
+by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
+trait call is refused exactly where its explicit form is; the sound forms
+wait for V-a). Every other decision of TH (THD1–THD6), CC (CC-D1–CC-D4),
+OP (OP-D2, OP-D3), J-b (JD59–JD66) and V-a's design (VA1–VA28, with
+§32.19's list of refusals rustc accepts) accepted.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
@@ -881,7 +1042,7 @@ the build, core and tools reviews with verification, the board, the merge
   (`Iterator` needs associated types), operators and conversions as traits
   (`Add`, `Index`, `From`: generic traits, associated types), `Default`,
   `Hash`, ordering of sequences, tuples and `Option`s of non-integers, a
-  `sort<T: Ord>` and a growable `Vec`-like library type, a closing `Drop`
+  `sort<T: Ord>` (**done** in J-b: `xs.sort()`, plan §30.19) and a growable `Vec`-like library type, a closing `Drop`
   for `os.File`, `dyn Trait`, blanket and per-instance `impl`s, generic
   traits, associated types and constants, `where`, `<T as Trait>::f`,
   `unsafe trait`; the handler rules' exact instances (WD16's worst case).
@@ -936,7 +1097,17 @@ the build, core and tools reviews with verification, the board, the merge
   tuple holding views is one view to the borrow checker (plan §9). Not a
   memory error today (no `noalias`). To close before klc emits `noalias`,
   with views in structs (milestone V), where a tuple's fields get loans of
-  their own.
+  their own. **The aliasing half closed by TH** (plan §31, THD5): `let t =
+  (get_mut(a, 0), a)` is refused where the tuple is made, so after
+  construction a tuple's elements are apart and the copy out of one and
+  the write through another touch places apart. **What stays is
+  precision, V's** (refused where rustc accepts, no hole): a copy out of
+  one element of a tuple holding views keeps every element's places in
+  use (`t = (&p.x, &q.x); let u = t.0; q.x = 5; print(*u)`), and a call's
+  arguments or a closure's captures taken from one tuple's elements are
+  two views of one place (`two(t.0, t.1)`; TH's "parts" (THD2) could
+  extend to `Ev::Args`/`Ev::Captures`, but that accepts programs main
+  refuses: left for V, with per-field loans).
 - **A tuple of aliasing views is a use after free on main** (a soundness
   hole, found by J-a's second verification, ~/.cache/kl-closures-review/
   built/verify2.md, note; p/a9c.kl). Older than J, and worse than the entry
@@ -958,7 +1129,82 @@ the build, core and tools reviews with verification, the board, the merge
   viewing one place, one writably, refused. It refuses programs main
   accepts (`(p, p)` with `p` writable, `(s, n)` above), so the governing
   rule needs Graham: **for Graham: a small milestone like LH.** Not fixed
-  in J (decided by the coordinator: the governing rule stands).
+  in J (decided by the coordinator: the governing rule stands). **Chosen** by Graham as milestone TH (2026-12-01, night, §1g).
+  **Fixed** in TH (branch `tuplehole`, plan §31): a tuple's views are
+  apart, as a call's view arguments are: two elements of a tuple literal
+  that view one place, one of them writable (by its type), are refused
+  where the tuple is made (`Ev::Elems`), and so is a view given to an
+  element of a tuple that holds a view of the same place (`t.0 = s`,
+  `Ev::ElemAssign`). Elements taken out of one tuple and put together
+  again stay apart (`(t.1, t.0)`, `let (x, y) = t; (y, x)`, `((x, 1),
+  y)`). Every construction that puts several views into one value is
+  listed in plan §31 with its decision (arrays, structs, user enums and
+  type parameters can't hold views; `Some((..))`, nested tuples, returns,
+  function values, closures capturing a tuple and view closures as
+  elements are tuple literals, checked). a9c, a9t and 20 probe forms newly
+  refused, each refused by rustc; decided by Claude, for Graham to review:
+  THD1–THD6. **The review** (~/.cache/kl-th-review/review.md: 1 BLOCKER,
+  3 MAJOR, 3 MINOR, 2 NIT; plan §31.1) found a use after free TH1 still
+  accepted, through a call's tuple result (`bad2((sw(t).0, t.1))`), and
+  programs newly refused that don't alias; **fixed** in TH-f1–TH-f4: the
+  parts are a dataflow in loans.rs (a tuple's value and where each
+  variable's views lie in it), per-loan writability, read-only parts.
+- **TH's compile time** (plan §31.4, §31.5): TH's must-apart facts and
+  elements' loans cost about 2× main's borrow-check time on huge
+  generated functions (big203: 22.7 s → 45.8 s; a 120-operation random
+  function up to 2.8×), and a tuple literal of n views n²/2 facts (512
+  views 0.5 s); the repository's programs compile as on main. **Accepted
+  by Graham** (2026-12-02), to be optimised later: facts stored per value
+  rather than per holder pair, the validity facts implicit (a tuple
+  value's own elements are apart by its type), the fixpoint's states
+  shared between blocks. Also (the fifth verification's MINOR 1, plan
+  §31.6): m copies of one n-view tuple all live at once cost about
+  m²·n²/2 facts, each copy deriving facts with every other copy's
+  holders: 64 views × 16 copies 1.4 s / 120 MB, × 32 6.8 s / 422 MB, × 64
+  35.6 s / 1.64 GB (main 0.01 s / 11 MB); the same copies each dead after
+  its use 0.56 s / 13 MB. Left as is (contrived; Graham accepted TH's
+  compile cost): the fix is to answer facts between copies of one value
+  from the value's own, by its `Vid`, rather than storing them.
+- **Errors that hid each other** (main's, found by milestone TH's fifth
+  verification; plan §31.6): `Loans::run` drops an error that another
+  hides (`same`, `here` by priority, `mutual` by order), and three errors
+  at one call could hide each other in a cycle, so main told none and
+  accepted a use after free (`pick(&LOG[0])` growing `LOG` while a copy
+  of the last time round's view is in use; rustc refuses the twin,
+  E0499). **Fixed in TH** (TH-f20): an error that no told error hides,
+  directly or through others, is told, the most telling first;
+  tests/fail/hide_cycle.kl. Main's other diagnostics unchanged.
+- **A closure called on a copy at a generic instance** (a soundness
+  hole on main, found by V-a's design review, ~/.cache/kl-va-review/
+  design-review.md, BLOCKER 2): a `move` closure made in a generic body
+  with state of its own and a capture of `f: F` became a view at the
+  instance whose `F` is a view closure, and a call through an
+  `Fn`-family bound (`apply3<G: FnMut>`, `*G`) ran its body on a copy:
+  its state was lost (`301` where rustc prints `303`), a copy's `append`
+  freed the `[dyn]` array the closure still held (`--checked`: use after
+  free), and an `FnOnce` call of it was never dropped (a leak). Approved
+  by Graham (2026-12-02) as its own small fix. **Fixed** (fix CC, branch
+  `closurecall`, plan §33): a closure is called in the receiver mode its
+  body was made with (its template's), at every instance; also the
+  `FnOnce` call's `drop` of a closure owning a `Drop` type, klc's internal
+  error on main, and two instances of a closure made over another
+  template's closure sharing one LLVM type name (clang refused the IR).
+  Decided by Claude, for Graham to review: CC-D1–CC-D3.
+- **Operators and indexing skip the view checks** (a soundness hole on
+  main, found by V-a's third verification, ~/.cache/kl-va-review/
+  verify3.md, MAJOR 2): `t + L { .. }` on `t = (|| k, 1)` through `impl<A:
+  Fn() -> i64, B> Add<L> for (A, B)` compiled though `t.add(L { .. })` is
+  refused (U: no view is a type argument): an `impl` boxing `self` kept the
+  view closure past its block (main printed 999 from freed memory;
+  `--checked`: use after free), one making a zeroed `A` called a null
+  closure; the same for `+=`, `t[i]`, `t[i] = v`, `&t[i]`, `Option`s, `Result`s,
+  plain views, and `?` converting an error into a view-holding tuple.
+  **Fixed** (fix OP, branch `opcheck`, plan §34): every implicit trait
+  call's type arguments go through the explicit calls' check
+  (`targs_ok`), with a note naming the call. Decided by Claude, for Graham
+  to review: OP-D2, OP-D3; OP-D1 (refused exactly where the method call
+  is, also where the body would be sound and rustc accepts the twin,
+  p5/p8) accepted by Graham, 2026-12-02.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.

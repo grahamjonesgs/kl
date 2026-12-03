@@ -1,0 +1,161 @@
+// The tuple-of-views hole (plan §31): a tuple holding views takes them to
+// be apart, as a function takes its view parameters, so two elements that
+// view one place, one of them writable, are refused where the tuple is
+// made. Each form compiled before TH1 (the first two, a9c and a9t, were a
+// use after free); rustc refuses each one's Rust twin (with `&mut` for
+// `*`), with the code given.
+struct Pair { x: i64, y: i64 }
+
+fn get_mut(a: *[dyn]i64, i: i64) -> *i64 {
+    &a[i]
+}
+
+fn peek(a: *const [dyn]i64) -> i64 {
+    a[0]
+}
+
+fn add_to(p: *i64, v: i64) {
+    *p += v;
+}
+
+fn bad(t: (str, *String)) {
+    let u = t.0;
+    *t.1 = format("replacement text that is long enough");
+    print(u, "\n");
+}
+
+fn bump2(t: (*i64, *i64)) {
+    let u = t.0;
+    *t.1 += 1;
+    print(*u, "\n");
+}
+
+fn each0<F: FnMut()>(f: F) {
+    var f = f;
+    f();
+}
+
+fn a9c(n: *String) {
+    let s: str = *n;
+    bad((s, n)); // E0502
+}
+
+fn a9t(n: *String) {
+    let s: str = *n;
+    let t = (s, n); // E0505
+    each0(|| {
+        let u = t.0;
+        *t.1 = format("replacement text that is long enough");
+        print(u, "\n");
+    });
+}
+
+fn twice(p: *Pair) {
+    let x = &p.x;
+    bump2((x, x)); // E0499
+}
+
+fn reborrow(p: *Pair) {
+    let x = &p.x;
+    bump2((&*x, x)); // E0499
+}
+
+fn nested(n: *String) {
+    let s: str = *n;
+    let t = ((s, 1), n); // E0502
+    print(t.0.0, "\n");
+}
+
+fn some(n: *String) {
+    let s: str = *n;
+    let o = Some((s, n)); // E0502
+    if let Some(t) = o {
+        bad(t);
+    }
+}
+
+fn some_elem(n: *String) {
+    let s: str = *n;
+    let t = (Some(s), n); // E0502
+    print(*t.1, "\n");
+}
+
+fn mk(n: *String) -> (str, *String) {
+    let s: str = *n;
+    (s, n) // E0502
+}
+
+fn pattern(p: *Pair) {
+    let x = &p.x;
+    let (y, z) = (x, x); // E0499
+    *y += 1;
+    print(*z, "\n");
+}
+
+fn milder(a: *[dyn]i64) {
+    let t = (get_mut(a, 0), a); // E0505
+    add_to(&*t.0, peek(t.1));
+}
+
+fn slice_and_array(a: *[dyn]i64) {
+    let t = (a[..], a); // E0499
+    append(t.1, 2);
+    print(t.0[0], "\n");
+}
+
+fn view_and_field(p: *Pair) {
+    let t = (p, &p.x); // E0499
+    *t.1 += 1;
+    print(t.0.x, "\n");
+}
+
+fn closure_elem(n: *String) {
+    let s: str = *n;
+    let f = || print(s, "\n");
+    let t = (f, n); // E0505
+    *t.1 = format("replacement text that is long enough");
+    (t.0)();
+}
+
+fn fn_value(n: *String) {
+    let f = bad;
+    let s: str = *n;
+    f((s, n)); // E0502
+}
+
+fn same_elem(t: (*i64, *i64)) {
+    bump2((t.0, t.0)); // E0499
+}
+
+fn whole_and_elem(t: (*i64, *i64)) {
+    let u = (t, t.0); // E0499
+    *u.1 += 1;
+}
+
+fn main() {
+}
+
+// error: tuplehole_literal.kl:40:9: error: this tuple holds two views of `*n`, and one of them is writable
+// error: tuplehole_literal.kl:45:13: error: this tuple holds two views of `*n`, and one of them is writable
+// error: tuplehole_literal.kl:55:11: error: this tuple holds two views of `p.x`, and one of them is writable
+// error: tuplehole_literal.kl:60:11: error: this tuple holds two views of `p.x`, and one of them is writable
+// error: tuplehole_literal.kl:65:13: error: this tuple holds two views of `*n`, and one of them is writable
+// error: tuplehole_literal.kl:71:18: error: this tuple holds two views of `*n`, and one of them is writable
+// error: tuplehole_literal.kl:79:13: error: this tuple holds two views of `*n`, and one of them is writable
+// error: tuplehole_literal.kl:85:5: error: this tuple holds two views of `*n`, and one of them is writable
+// error: tuplehole_literal.kl:90:18: error: this tuple holds two views of `p.x`, and one of them is writable
+// error: tuplehole_literal.kl:96:13: error: this tuple holds two views of `*a`, and one of them is writable
+// error: tuplehole_literal.kl:101:13: error: this tuple holds two views of `*a`, and one of them is writable
+// error: tuplehole_literal.kl:107:13: error: this tuple holds two views of `*p`, and one of them is writable
+// error: tuplehole_literal.kl:115:13: error: this tuple holds two views of `*n`, and one of them is writable
+// error: tuplehole_literal.kl:123:7: error: this tuple holds two views of `*n`, and one of them is writable
+// error: tuplehole_literal.kl:127:11: error: this tuple holds two views that may view one place, and one of them is writable
+// error: tuplehole_literal.kl:131:13: error: this tuple holds two views that may view one place, and one of them is writable
+// error: = note: whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other
+// error: tuplehole_literal.kl:40:10: note: one is `s`
+// error: tuplehole_literal.kl:40:13: note: and the other is `n`
+// error: tuplehole_literal.kl:39:18: note: `s` holds a view of `n[..]`, taken here
+// error: = help: keep one view of `*n` in the tuple: drop `s` and make its view from `n` where it is used, or put a copy of the value it reads in its place
+// error: tuplehole_literal.kl:54:13: note: both are the view of `p.x` taken here
+// error: tuplehole_literal.kl:96:14: note: one is this element
+// error: 16 errors found

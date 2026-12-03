@@ -16,5 +16,5 @@ fn main() {
 
 // error: traits_messages.kl:10:13: error: struct `P` has no method `clne`
 // error: traits_messages.kl:11:13: error: type i64 has no method `foo`
-// error: traits_messages.kl:13:13: error: `Option<i64>` has no method `unwrap_or_else`
+// error: traits_messages.kl:13:11: error: `unwrap_or_else` takes one argument, a function, but 0 were given
 // error: traits_messages.kl:14:13: error: `Option<i64>` has no method `clones`

@@ -1,0 +1,21 @@
+// Combinators on `Option<()>` and `Result<(), E>` (the J-b review's core
+// MINOR 2): a `()` value is given to no parameter, so the function takes
+// none (`||`), or Rust's `|_|` or `|()|`. The Rust twin prints the same.
+
+fn step(n: i64) -> Result<(), i64> { if n > 0 { Ok(()) } else { Err(-1) } }
+fn ok_unit() -> Option<()> { Some(()) }
+fn main() {
+    let r = step(1).and_then(|_| step(2));
+    let s = step(1).and_then(|| step(-2));
+    let t = step(-1).map(|()| 5);
+    let u = step(3).map_or(0, || 7);
+    let e: Result<i64, ()> = Err(());
+    let v = e.unwrap_or_else(|| 9);
+    let w = e.map_err(|_| 42);
+    let o = ok_unit().filter(|_| true).is_some_and(|| true);
+    let p = ok_unit().map(|_| 3).unwrap_or(0);
+    let q = e.or_else(|| -> Result<i64, i64> { Ok(1) });
+    print(r.is_ok(), s, t, u, v, w, o, p, q, step(1).ok(), "\n");
+}
+
+// out: trueErr(-1)Err(-1)79Err(42)true3Ok(1)Some(())

@@ -1,0 +1,19 @@
+// `map_or`'s default takes the function's result type when nothing else
+// says it (the J-b review's core MINOR 3): `o.map_or(0, |x| x)` on an
+// `Option<u8>` is a `u8`, as Rust infers. The Rust twin prints the same.
+
+fn main() {
+    var calls = 0;
+    let o: Option<u8> = Some(3);
+    let n: Option<u8> = None;
+    let a = o.map_or(0, |x| x);
+    let b = n.map_or(7, |x| { calls += 1; x });
+    let c: Option<i64> = None;
+    let d = Some(2).map_or(None, |x| Some(x * 2));
+    let e = c.map_or(-1, |x| x + 1);
+    let r: Result<u16, i64> = Ok(4);
+    let f = r.map_or(1, |x| x * 2);
+    print(a, " ", b, " ", calls, " ", d, " ", e, " ", f, "\n");
+}
+
+// out: 3 7 0 Some(4) -1 8

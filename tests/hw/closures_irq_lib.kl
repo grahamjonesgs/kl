@@ -1,0 +1,35 @@
+// Milestone J's library in an interrupt handler, bare metal (plan §30.7,
+// §30.8): a consumer with a closure that holds views, an adapter chain,
+// a sort of a local array by a key, an `Option` combinator and
+// `fetch_update`; no heap.
+use board;
+
+shared var ticks: u32 = 0;
+shared var total: i64 = 0;
+shared var high: i64 = 0;
+
+interrupt Timer.tick {
+    let xs = [4, 1, 3, 2];
+    var s: i64 = 0;
+    (0..xs.len).for_each(|i| s += xs[i]);
+    let evens: i64 = (0..8).filter(|x| *x % 2 == 0).map(|x| x * 10).sum();
+    var ys = [3, 9, 1, 7];
+    ys.sort_by_key(|y| -*y);
+    let top = Some(ys[0]).filter(|y| *y > 5).map_or(0, |y| y);
+    let _ = high.fetch_update(|h| if top > h { Some(top) } else { None });
+    total += s + evens - 120;
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 30_000;
+    Timer.mask.timer = 1;
+    while ticks < 10 {
+        Board.leds = ticks as u16;
+    }
+    Timer.mask.timer = 0;
+    print("ticks: ", ticks >= 10, " each adds 10: ", total == ticks as i64 * 10, " high: ", high, "\n");
+}
+
+// targets: baremetal
+// out: ticks: true each adds 10: true high: 9

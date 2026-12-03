@@ -31,7 +31,7 @@ fn main() {
 }
 
 // error: option_methods.kl:8:12: error: `unwrap` takes the value out of Option<String>, which owns memory and is reached through a view, an index or a global
-// error: option_methods.kl:18:7: error: `Option<i64>` has no method `map`
+// error: option_methods.kl:18:11: error: `map` takes a function here, and this is an `i64`
 // error: option_methods.kl:19:7: error: `Option<i64>` has no method `len`
 // error: option_methods.kl:20:5: error: `unwrap` takes no arguments, but 1 was given
 // error: option_methods.kl:21:5: error: `expect` takes one argument, the message, but 0 were given
@@ -42,7 +42,7 @@ fn main() {
 // error: option_methods.kl:26:7: error: `Option<i64>` has no method `is_ok`
 // error: option_methods.kl:27:7: error: `Result<i64, str>` has no method `is_some`
 // error: option_methods.kl:28:7: error: `Option<i64>` has no method `unwrap_err`
-// error: note: methods that take a function (`map`, `and_then`) need closures, which Kl doesn't have: use `match` or `if let`
+// error: = help: give a closure: `|x| ...`
 // error: note: its methods are: is_some, is_none, unwrap, expect, unwrap_or
 // error: note: its methods are: is_ok, is_err, unwrap, unwrap_err, expect, unwrap_or
 // error: help: take it out first, `take(&...).unwrap(...)`, which leaves `None` behind

@@ -203,6 +203,13 @@ only calls it (hover shows it), and refuses a view closure where the
 function keeps it (in a struct, a `[dyn]` array, its result). A closure
 that only copies and moves is an ordinary value and goes anywhere.
 
+The library's methods that take a function are written that way: the
+iterator consumers (`for_each`, `fold`, `any`, `find`, ..., chapter 12),
+`Option`'s and `Result`'s methods (`map`, `and_then`, ..., chapter 9), the
+sorts and `retain` (chapter 5) only call their closure, so it may hold
+views; the lazy iterator adapters (`map`, `filter`, ...) keep it, so it
+can't (chapter 12 has the rewrites).
+
 ## C-like enums
 
 ```kl

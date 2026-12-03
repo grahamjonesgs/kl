@@ -1,0 +1,107 @@
+// Milestone J's library (plan §30.6.2, §30.6.6): the "not in J" names'
+// notes, a lazy adapter given a closure that returns `()`, and each row
+// of the lazy-adapter limit's table (a lazy adapter keeps its closure, so
+// the closure can't hold a view: V's, JD32), refused with its help.
+// rustc accepts the rows (its closures borrow); their rewrites run in
+// tests/run/closures_lib_rewrites.kl.
+
+struct Fib {
+    a: i64,
+    b: i64,
+}
+
+impl Iterator for Fib {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        let r = self.a;
+        self.a = self.b;
+        self.b += r;
+        Some(r)
+    }
+}
+
+struct S {
+    k: i64,
+}
+
+impl S {
+    // Row 6: it views `self`.
+    fn go(self) -> i64 { (0..3).map(|x| x * self.k).sum() }
+}
+
+// Row 1: it views a `var` it reads.
+fn row1() -> i64 {
+    var scale = 2;
+    scale += 1;
+    (0..3).map(|x| x * scale).sum()
+}
+
+// Row 2: it writes a `var`.
+fn row2() -> i64 {
+    var total = 0;
+    let s: i64 = (0..3).map(|x| {
+        total += x;
+        x * 2
+    }).sum();
+    s + total
+}
+
+// Row 3: it holds a view (a slice).
+fn row3(names: []const str) -> i64 { (0..names.len).map(|i| names[i].len).sum() }
+
+// Row 4: it holds a view (a `str`).
+fn row4(words: [dyn]str, target: str) -> i64 { words.into_iter().filter(|w| *w != target).count() }
+
+// Row 5: `filter` over indexes of a slice.
+fn row5(xs: []const i64) -> i64 { (0..xs.len).filter(|i| xs[*i] > 0).count() }
+
+// Row 7: a `let` over 16 bytes is viewed.
+fn row7() -> i64 {
+    let table: [64]u8 = [1; 64];
+    (0..3).map(|i| table[i] as i64).sum()
+}
+
+fn main() {
+    let a = (0..3).map(|x| print(x)).count();
+    let b = (Fib { a: 0, b: 1 }).partition(|x| *x > 1);
+    let c = (0..3).try_fold(0, |a, x| Some(a + x));
+    let d = (0..3).rposition(|x| x == 1);
+    let e = (Fib { a: 0, b: 1 }).try_for_each(|x| print(x));
+    print(row1(), row2(), row7(), S { k: 1 }.go());
+}
+
+// error: closures_lib.kl:65:13: error: `()` holds nothing, so it can't be a type argument
+// error: = note: `map`'s items would be `()` values
+// error: = help: to run the closure on each item, call `for_each` with it; to look at each item as it passes, `inspect`
+// error: closures_lib.kl:66:34: error: struct `Fib` has no method `partition`
+// error: = note: `partition`: it needs a collection to fill (`collect`), which Kl doesn't have yet
+// error: = note: `try_fold`: it needs Rust's `Try` trait, which Kl doesn't have yet
+// error: = note: `rposition`: it goes backwards, which needs `DoubleEndedIterator`, which Kl doesn't have yet
+// error: closures_lib.kl:69:34: error: struct `Fib` has no method `try_for_each`
+// error: = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by
+// error: closures_lib.kl:29:26: error: `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
+// error: note: the closure holds a copy of `self`, which is a view
+// error: = help: copy what the closure needs from `self` into a `let` first (`let k = self.k;`), so that it copies that instead
+// error: closures_lib.kl:36:5: error: `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
+// error: note: the closure holds a read-only view of `scale`: it reads `scale`
+// error: = help: write `move` to copy (or move) `scale` into the closure
+// error: = help: or copy it into a `let` first: `let scale = scale;`
+// error: closures_lib.kl:42:18: error: `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
+// error: note: the closure holds a writable view of `total`: it changes `total`
+// error: = help: a function that only calls its closure may change what it views: `for_each`, `fold`, or a `for` loop
+// error: closures_lib.kl:50:38: error: `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
+// error: note: the closure holds a copy of `names`, which is a view
+// error: closures_lib.kl:53:48: error: `filter` keeps its closure (in an `iter.Filter`), so the closure can't hold a view
+// error: note: the closure holds a copy of `target`, which is a view
+// error: closures_lib.kl:56:35: error: `filter` keeps its closure (in an `iter.Filter`), so the closure can't hold a view
+// error: closures_lib.kl:61:5: error: `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
+// error: note: the closure holds a read-only view of `table`: it reads `table`
+// error: = help: `for_each`, `fold`, `any`, `all`, `find` and the other consumers only call their closure, and take one that holds views (the guide's chapter 12 has a table of rewrites)
+// no-error: = help: write `move` to copy (or move) `total`
+
+// `filter_map` to `Option<()>` (the J-b core review's NIT 6): the
+// adapter's items named, and `filter` suggested.
+fn unit_items() -> i64 { (0..5).filter_map(|x| if x > 1 { Some(()) } else { None }).count() }
+
+// error: = note: `filter_map`'s items would be `()` values
+// error: = help: to keep or count the values a test accepts, `filter` with a `bool` (`.filter(|x| ...).count()`)
