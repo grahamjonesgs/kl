@@ -1416,8 +1416,12 @@ fn describe(a: &Analysis, def: &Def) -> String {
             if let crate::types::ParamOf::Trait(t) = pd.of {
                 return format!("{}\n\nthe type implementing trait `{}` (in an `impl`, the type it is for){}", md_code(&format!("Self: {}", ix.traits.name(t))), ix.traits.name(t), view_line(a, *p));
             }
+            let admits = matches!(ix.view_verdicts.get(p), Some(None));
             let role = match ix.verdicts.iter().find(|v| v.1 == *p) {
                 Some((_, _, true, None)) => "\n\nonly called: it may be a closure that holds views".to_string(),
+                // (It may be one through V-a: the built tools review's
+                // MINOR 3.)
+                Some((_, _, true, Some(w))) if admits => format!("\n\nkept, not only called ({w})"),
                 Some((_, _, true, Some(w))) => format!("\n\nkept, not only called ({w}): a closure given for it can't hold views"),
                 Some((_, _, false, None)) => "\n\nonly passed on as a result: it may be `()`".to_string(),
                 _ => String::new(),
@@ -1442,6 +1446,12 @@ fn view_line(a: &Analysis, p: usize) -> String {
 fn view_instance_text(a: &Analysis, t: &Type) -> Option<String> {
     let ix = &a.index;
     let d = ix.defs();
+    // A view of one (`&m`, VA32): the loan of the place and the instance's.
+    if let Type::Ptr(inner, View::Mut | View::Const) = t
+        && crate::types::view_instance(inner, &d)
+    {
+        return view_instance_text(a, inner).map(|s| format!("a view of {}; it holds the loans of the place it views and of what that holds", s.replacen("a view: it holds", "a view that holds", 1)));
+    }
     if !crate::types::view_instance(t, &d) {
         return None;
     }
@@ -1521,6 +1531,7 @@ fn closure_params(a: &Analysis, f: usize, gens: &[usize]) -> String {
         let n = ix.params.get(*p).map_or("?", |x| x.name.as_str());
         match (call, why) {
             (true, None) => out.push_str(&format!("\n\n`{n}` is only called: it may be a closure that holds views")),
+            (true, Some(w)) if matches!(ix.view_verdicts.get(p), Some(None)) => out.push_str(&format!("\n\n`{n}` is kept ({w}), and may be a view: a closure holding views makes what keeps it a view")),
             (true, Some(w)) => out.push_str(&format!("\n\n`{n}` is kept ({w}): a closure given for it can't hold views")),
             (false, None) => out.push_str(&format!("\n\n`{n}` is only passed on as a result: it may be `()`")),
             _ => {}

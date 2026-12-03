@@ -1780,6 +1780,8 @@ fn viewadapters(s: &mut Session) -> Result<(), String> {
     has("hover on a local holding a view adapter", &h, &["a view: it holds `{closure@main.kl:30:30}`, which views `lim` (read-only); while it may be used, `lim` can't be changed but as its closures do"])?;
     let h = s.request(5204, "textDocument/hover", &at(&uri, pos(&text, "var b = Button", 0, 4)))?;
     has("hover on a local holding a `Button` of a closure", &h, &["which views `sum` (writable)"])?;
+    let h = s.request(5205, "textDocument/hover", &at(&uri, pos(&text, "let r = &b", 0, 4)))?;
+    has("hover on a view of a view instance", &h, &["a view of a view that holds `{closure@main.kl:33:32}`, which views `sum` (writable)", "it holds the loans of the place it views and of what that holds"])?;
     Ok(())
 }
 
@@ -1861,11 +1863,11 @@ fn closures(s: &mut Session) -> Result<(), String> {
     let d = s.latest_diagnostics(&uri)?;
     has("diagnostics of a closure program", &d, &[r#""diagnostics":[]"#])?;
     let h = s.request(5000, "textDocument/hover", &at(&uri, pos(&text, "|x: i64| total", 0, 0)))?;
-    has("hover on a closure", &h, &["{closure@main.kl:24:15}: FnMut(i64)", "captures `total` by a writable view, `limit` by copy", "a view closure"])?;
+    has("hover on a closure", &h, &["{closure@main.kl:23:15}: FnMut(i64)", "captures `total` by a writable view, `limit` by copy", "a view closure"])?;
     let h = s.request(5001, "textDocument/hover", &at(&uri, pos(&text, "|x: i64| total", 0, 1)))?;
     has("hover on a closure's parameter", &h, &["x: i64", "parameter"])?;
     let h = s.request(5002, "textDocument/hover", &at(&uri, pos(&text, "add(1)", 0, 1)))?;
-    has("hover on a closure local", &h, &["let add: {closure@main.kl:24:15}", "FnMut(i64)"])?;
+    has("hover on a closure local", &h, &["let add: {closure@main.kl:23:15}", "FnMut(i64)"])?;
     let h = s.request(5003, "textDocument/hover", &at(&uri, pos(&text, "FnMut(i64)", 0, 1)))?;
     has("hover on an `Fn` bound", &h, &["trait FnMut<Args>: FnOnce<Args>", "What can be called more than once"])?;
     let h = s.request(5004, "textDocument/hover", &at(&uri, pos(&text, "fn each", 0, 4)))?;
@@ -1912,29 +1914,37 @@ fn closures(s: &mut Session) -> Result<(), String> {
         let (l, c) = pos(t, pat, 0, k);
         format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":{l},"character":{c}}},"end":{{"line":{l},"character":{}}}}},"context":{{"diagnostics":[]}}}}"#, q(&uri), c + 1)
     };
-    let reads = text.replace("let h = keep(move |x| x * limit);", "var big = 4;\n    let h = keep(|x| x * big);");
+    // Since milestone V-a `keep` takes a closure holding views (its
+    // `Holder` is then a view): no error, and hover says so.
+    let viewed = text.replace("let h = keep(move |x| x * limit);", "var big = 4;\n    let h = keep(|x| x * big);");
+    change(s, &uri, 60, &viewed);
+    let d = s.latest_diagnostics(&uri)?;
+    has("`keep` given a closure that views a `var` (milestone V-a)", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(5021, "textDocument/hover", &at(&uri, pos(&viewed, "fn keep", 0, 4)))?;
+    has("hover on `keep`, which may be a view (milestone V-a)", &h, &["`F` is kept (the result `Holder<F>` holds `F`), and may be a view: a closure holding views makes what keeps it a view"])?;
+    let reads = text.replace("let h = keep(move |x| x * limit);", "var big = 4;\n    let h = stash(|x| x * big);");
     change(s, &uri, 2, &reads);
-    let a = result(s.request(5011, "textDocument/codeAction", &ca(&reads, "keep(|x| x * big)", 0)))?;
+    let a = result(s.request(5011, "textDocument/codeAction", &ca(&reads, "stash(|x| x * big)", 0)))?;
     has("the fixes for a closure reading a `var`", &a.to_string(), &[r#""title":"write `move`""#, r#""newText":"move ""#, r#""newText":"let big = big;\n    ""#])?;
     // Applied, the `let` copy compiles; with the `var` written after the
     // closure it isn't offered (the `let` would shadow it there: the
     // verification's MINOR 2), and `move` is.
-    let copied = reads.replace("    let h = keep(|x| x * big);", "    let big = big;\n    let h = keep(|x| x * big);");
+    let copied = reads.replace("    let h = stash(|x| x * big);", "    let big = big;\n    let h = stash(|x| x * big);");
     change(s, &uri, 50, &copied);
     let d = s.latest_diagnostics(&uri)?;
     has("the `let` copy applied", &d, &[r#""diagnostics":[]"#])?;
-    let later = reads.replace("    let h = keep(|x| x * big);", "    let h = keep(|x| x * big);\n    big += 1;");
+    let later = reads.replace("    let h = stash(|x| x * big);", "    let h = stash(|x| x * big);\n    big += 1;");
     change(s, &uri, 51, &later);
-    let a = result(s.request(5020, "textDocument/codeAction", &ca(&later, "keep(|x| x * big)", 0)))?;
+    let a = result(s.request(5020, "textDocument/codeAction", &ca(&later, "stash(|x| x * big)", 0)))?;
     has("`move` for a `var` written after the closure", &a.to_string(), &[r#""title":"write `move`""#])?;
     lacks("no `let` copy for a `var` written after the closure", &a.to_string(), &["let big = big;"])?;
-    let moved = later.replace("keep(|x| x * big)", "keep(move |x| x * big)");
+    let moved = later.replace("stash(|x| x * big)", "stash(move |x| x * big)");
     change(s, &uri, 52, &moved);
     let d = s.latest_diagnostics(&uri)?;
     has("the `move` fix applied", &d, &[r#""diagnostics":[]"#])?;
-    let writes = text.replace("let h = keep(move |x| x * limit);", "let h = keep(|x| { total += x; x });");
+    let writes = text.replace("let h = keep(move |x| x * limit);", "let h = stash(|x| { total += x; x });");
     change(s, &uri, 3, &writes);
-    let a = result(s.request(5012, "textDocument/codeAction", &ca(&writes, "keep(|x| { total", 0)))?;
+    let a = result(s.request(5012, "textDocument/codeAction", &ca(&writes, "stash(|x| { total", 0)))?;
     lacks("no `move` for a closure writing a `var`", &a.to_string(), &["write `move`"])?;
     let param = text.replace("    var f = f;\n    for i in 0..n {", "    for i in 0..n {");
     change(s, &uri, 4, &param);

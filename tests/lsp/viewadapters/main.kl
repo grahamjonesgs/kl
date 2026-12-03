@@ -32,6 +32,8 @@ fn main() {
     var sum = 0;
     var b = Button { on_press: |by: i64| sum += by, presses: 0 };
     b.press(1);
+    let r = &b;
+    r.press(2);
     let kept = keep(1);
     print(kept, b.presses, sum, "\n");
 }
