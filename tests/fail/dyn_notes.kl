@@ -1,0 +1,15 @@
+// A `box` of a `move` closure holding a copied view (the built review's
+// core NIT 1): the message names the view, not "`move` it".
+
+trait Tr {
+    fn get(self) -> i64;
+}
+
+fn boxed(d: *dyn Tr) -> box dyn Fn() -> i64 {
+    box move || d.get()
+}
+
+fn main() {}
+
+// error: dyn_notes.kl:9:9: error: a `box` keeps this closure, and it holds `d`, a view (`*dyn Tr`), which a box can't keep
+// no-error: `move` it

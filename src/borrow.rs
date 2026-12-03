@@ -3947,14 +3947,17 @@ impl<'a> Moves<'a> {
             // NIT 5), and is `Clone` only by its own `impl` (M-1).
             let d = self.prog.defs();
             let why = crate::types::moves_for_drop(&ty, &d).unwrap_or_else(|| "owns memory".into());
-            let copy = if crate::check::ops::drop_uncloned(&ty, &d).is_none() { format!(", copy it with `clone({qn})`") } else { String::new() };
+            let copy = if crate::check::ops::drop_uncloned(&ty, &d).is_none() && !holds_box_dyn(&ty, &d) { format!(", copy it with `clone({qn})`") } else { String::new() };
             format!(
                 "`{qn}` is {}, which {why}: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it){copy}, or give it a new value before using it again",
                 crate::names::a_type(&t)
             )
         } else {
+            // A `box dyn` (or a value holding one) has no `clone` (the built
+            // review's core NIT 2).
+            let copy = if !holds_box_dyn(&ty, &self.prog.defs()) { format!(", copy it with `clone({qn})`") } else { String::new() };
             format!(
-                "`{qn}` is {}, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone({qn})`, or give it a new value before using it again",
+                "`{qn}` is {}, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it){copy}, or give it a new value before using it again",
                 crate::names::a_type(&t)
             )
         };
@@ -4397,3 +4400,21 @@ fn drop_warning(prog: &Program, d: Diag, p: usize, fix: DropFix) -> Diag {
     }
 }
 
+/// Does a value of type `t` own a `box dyn` (milestone Y), which `clone`
+/// refuses (plan §36.7.3; the built review's core NIT 2)?
+fn holds_box_dyn(t: &Type, d: &crate::types::Defs) -> bool {
+    fn go(t: &Type, d: &crate::types::Defs, seen: &mut Vec<Type>) -> bool {
+        if seen.contains(t) {
+            return false;
+        }
+        seen.push(t.clone());
+        match t {
+            Type::DynPtr(_, View::Own) => true,
+            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen)),
+            Type::Tagged(id) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, seen))),
+            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Own) | Type::Ptr(e, View::Own) => go(e, d, seen),
+            _ => false,
+        }
+    }
+    go(t, d, &mut Vec::new())
+}

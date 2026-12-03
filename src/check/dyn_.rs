@@ -58,7 +58,15 @@ impl FnChecker<'_> {
     fn box_holds_view(&mut self, v: &hir::Expr, span: Span, what: &str) {
         let d = self.g.defs();
         let shown = self.show(&v.ty).to_string();
-        let mut x = if crate::types::is_closure(&v.ty, &d) {
+        let copied = self.copied_views(&v.ty);
+        let mut x = if crate::types::is_closure(&v.ty, &d) && self.viewed_names(&v.ty).is_empty() && !copied.is_empty() {
+            // It views no variable: it holds a copy of a view (the built
+            // review's core NIT 1).
+            let (n, t) = &copied[0];
+            Diag::error(span, format!("{what} keeps this closure, and it holds `{n}`, a view ({t}), which a box can't keep"))
+                .note(None, "a `box` is an owner and may go anywhere an owner goes; a view lives only in parameters, locals and temporaries")
+                .help("pass the closure to a generic `F: FnMut()` or as a `*dyn FnMut()` view, or take an owner (a `box dyn`) instead of the view")
+        } else if crate::types::is_closure(&v.ty, &d) {
             let names = self.viewed_names(&v.ty);
             let views = if names.is_empty() { "views a variable".to_string() } else { format!("views {}", names.join(", ")) };
             Diag::error(span, format!("{what} keeps this closure, and it {views}: `move` it, or keep the state in the closure"))
@@ -76,6 +84,23 @@ impl FnChecker<'_> {
             x = x.fix("make the closure `move`", vec![fix]);
         }
         self.diags.push(x);
+    }
+
+    /// The views a closure (or a value holding one) holds copies of: its
+    /// fields' names and types, as "`*dyn Tr`".
+    fn copied_views(&self, t: &Type) -> Vec<(String, String)> {
+        let d = self.g.defs();
+        let mut cs = Vec::new();
+        crate::types::held_closures(t, &d, &mut cs);
+        let mut out = Vec::new();
+        for c in cs {
+            for (n, ft) in &self.g.structs[c].fields {
+                if crate::types::view_like(ft, &d) && !crate::types::is_closure(ft, &d) {
+                    out.push((n.clone(), format!("`{}`", self.show(ft))));
+                }
+            }
+        }
+        out
     }
 
     /// The variables a view closure (or a value holding one) views, as
