@@ -1134,6 +1134,23 @@ items) by the same route, merging each after the board tests.
   documented exception. Drop timing stays Kl's (an exhausted side is
   dropped with the chain): V-a can't hold an iterator with a view in an
   `Option` (probes ch2.kl, ch3.kl).
+  **E1–E4** (built; plan §35.21–§35.24): everything of §35 as designed,
+  the design verification's 3 MINOR and 2 NIT answered (§35.23: the rules'
+  templates out of V-a's fixpoint, their obligation recorded at every use
+  of a rule including associated types' values, generic code keeping the
+  conjunction (ED35, a cost in §35.15), the stale text, the `Chain` IR
+  compared by whole functions), and the design review's m1 (V-a's note)
+  and m4 (the scan reads only the program's files) fixed. New decisions
+  ED31–ED42, decided by Claude, for Graham to review (§35.22), notably
+  ED31 (`it.collect()?` accepted when the items' error type is the
+  function's: rustc refuses), ED32 (handlers get main's heap messages
+  for E's methods, pointing into klc's library), ED33 (on a global
+  `[dyn]T` only `push` and `reserve`: D's global rule, as `retain`'s),
+  ED35. The governing rule holds (§35.24): 0 newly refused, IR changed
+  only in the four `Chain` programs and chapter 12's example (nothing
+  else in them), diagnostics changed only in five tests/fail programs
+  main refuses (their `rev()`/`partition`/`collect` lines) and the m1
+  note. The board kits are built for the supervisor (not run).
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
@@ -1149,17 +1166,19 @@ the build, core and tools reviews with verification, the board, the merge
 ## 2. Open: the language
 
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by
-  milestone E's design review, m1; plan §35.17): check/viewparams.rs
-  `why`'s fallback names the first parameter of any `impl` or function
-  that doesn't admit views, not one of the failing conjunction's members
-  (with a program's `Bag.from_iter` at fault, it blamed an `impl<T> ... for
-  [dyn]T`). To be fixed in milestone E's build (E1).
+  milestone E's design review, m1; plan §35.17): **fixed** in milestone
+  E's build (`conj_why`: the failing conjunction's members only;
+  tests/fail/viewparams_why_fail).
 - **The scan of J's names reads klc's libraries** (found by milestone E's
-  design review, m4; plan §35.17): lib/os.kl's `var all`, lib/board.kl's
-  `reg all` and lib/text.kl's `find` load J's regions for every program
-  using those libraries (a cost, not an IR change: every bare-metal board
-  program pays J's 1.6 s on the board). To be fixed in milestone E's build
-  (E1): the scan reads only the program's files.
+  design review, m4; plan §35.17): **fixed** in milestone E's build (the
+  scan reads only the program's files, ED29; `use os;`, `use board;`,
+  `use text;` programs no longer load J's regions).
+- **Handlers name klc's library for E's methods** (milestone E, ED32): a
+  `collect`, `partition`, `unzip` or `extend` in an interrupt or `every`
+  handler is refused at the `append` inside lib/prelude.kl, lib/iter.kl or
+  lib/slice.kl, the note naming the library function reached; naming the
+  program's call needs the handler analysis's call facts to keep their
+  spans.
 - **`take` of a `str` says "it holds a closure"** (found by milestone E's
   design, plan §35.17; probe ~/.cache/kl-e-tmp/p/p5.kl): `take(&v[i])` on
   a `[dyn]str` element is rightly refused (a `str` has no zero value), but
@@ -1359,9 +1378,11 @@ the build, core and tools reviews with verification, the board, the merge
   §28.21). Left: the adapters that take a function (`map`, `filter`,
   `fold`: closures, below); iterators over borrowed data (`xs.iter()`,
   `IntoIterator` for views of collections: structs holding views, plan
-  §28.15), `collect` (with a growable `Vec`), `rev()` as an adapter
-  (`DoubleEndedIterator`) (both designed in milestone E, plan §35),
-  `cycle`, `fuse`; a struct's field named like an
+  §28.15), `collect`, the growable vector's methods and `rev()` as an adapter
+  (`DoubleEndedIterator`): **built** in milestone E (plan §35); left:
+  `ExactSizeIterator`/`size_hint` (so `rev()` after `enumerate`, `zip`,
+  `take`, `skip`, `step_by`; `rposition`), `flat_map` from the back,
+  `drain`, `cycle`, `fuse`; a struct's field named like an
   `Iterator` method (`count`) hides the method on that type (W's order:
   fields first; Rust's method syntax finds the method), plan §28.21 IB17.
 - **Modules**: directories of modules (`use a.b`), `pub use` re-exports,

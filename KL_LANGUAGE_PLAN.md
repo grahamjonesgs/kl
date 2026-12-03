@@ -27742,3 +27742,211 @@ review (ED26 especially). **E0c**: Graham's answer to ED26, "match Rust":
 `Chain` fuses both ends with a flag per side (§35.19, ED30, decided by
 Graham), the IR of four tests/run programs (12 tests/ir.sums lines) and
 one guide example changing with identical output.
+**E1–E4** (this branch): built; §35.21–§35.24, the status in §35.24.
+
+
+### 35.21 What was built (E1–E4)
+
+E1–E3 build §35 as designed, with the changes recorded as ED31–ED41
+(§35.22) and the verification's fixes (§35.23); E4 the tools and the
+docs. In the design's order:
+
+- **The regions** (src/jlib.rs, src/modules.rs). A second region set,
+  `//# collect` ... `//# end`, in lib/prelude.kl (inside `Iterator`:
+  `collect`, `partition`; at the file's end: `FromIterator`, its `[dyn]T`
+  and `String` `impl`s, `DoubleEndedIterator`), lib/iter.kl (`Rev`, the
+  eight `impl DoubleEndedIterator`, `collect_option`, `collect_result`,
+  `unzip_of`, `set_dyn_len`, `set_box_len`) and lib/slice.kl (`truncate`,
+  `rotate_in`, `pop`, `remove`, `swap_remove`, `extend`,
+  `extend_from_slice`). `jlib::Want` says which sets a program loads: E's
+  20 scan names (`E_SCAN`, `from_iter` among them) load E's and J's; J's
+  load J's (lib/slice.kl with its E region blanked). `tokens_names` reads
+  only the program's own files (ED29: `ModInfo.builtin == false`), and
+  skips the `rev` of main's loop form on a range written in place
+  (`loop_rev`: `for PAT in (.. a..b ..)` followed only by `.rev()` /
+  `.step_by(..)` to the body's `{`). Every region, J's and E's, counts for
+  `Enums::j_ctx`. `KLC_NO_J_LIBS=1` blanks both (and the unit tests'
+  `with_none`). Every line of the library files outside E's regions keeps
+  its line number (closure names and panic locations carry them: the
+  first build's header comments in lib/slice.kl shifted 14 programs' IR,
+  found by tests/ir.sums and undone).
+- **`FromIterator` and the rules** (src/gtraits.rs, src/mono_traits.rs).
+  `lang.from_iterator`, `lang.double_ended`, `collect_option`,
+  `collect_result`, `unzip_of` (types.rs `LangTraits`, names/traits.rs
+  `lang_traits`); both traits are I's "lang" traits (`is_lang`: built-in
+  implementations rank last, handlers follow calls per instance) and
+  visible as the conversions and `Iterator` are, hidden by a program's
+  own names (`is_e` in `traits_visible` and `hidden_prelude_note`). The
+  rules are a case of `has_inst` (`from_iter_rule`: `Option<V>` with
+  `Option<A>`, `Result<V, E>` with `Result<A, E>`, recursing through
+  `satisfies_inst(V, FromIterator<A>)`); mono's `lang_op` lowers a rule's
+  `from_iter` to `collect_option<A, V, I>(it)` or `collect_result<A, E,
+  V, I>(it)`. klc's own `impl`s in the prelude pass the orphan rule
+  (an `impl` in the trait's own built-in module, names/traits.rs), and a
+  program's `impl` overlapping one of them is the one refused (ED37).
+- **`collect`** (check/traits.rs, check/collect.rs). E's methods are
+  found last (`candidates`' `j` covers `jlib::e_method`); with nothing to
+  say what it builds, `collect` is refused with E's message and a fix
+  giving an untyped `let` the type `[dyn]Item` (`let_untyped`); a known
+  target that isn't `FromIterator<Item>` gets E's message with its help
+  (`collect_target_ok`: a literal range into `[dyn]u8`, `box []T`,
+  `String` of non-Strings, a `Result` whose error type isn't the items',
+  `()`). The hover says what builds the target (`collect_builder`,
+  `ide::note`).
+- **V-a's obligations** (check/viewparams.rs, check/generic.rs,
+  names/traits.rs): §35.23.
+- **`partition`, `unzip`, `extend`**: `partition` a provided method of
+  `Iterator`; `unzip` a built-in method of iterators found last
+  (`unzip_call`, also on a range), calling `unzip_of`; `extend` a vector
+  method.
+- **`rev()` and `DoubleEndedIterator`.** The ranges have it by rule
+  (`builtin_holds`), their `next_back` generated HIR (`range_next_back`,
+  §35.5.3's two forms); the eight `impl`s in lib/iter.kl as designed
+  (`IntoIter`'s through `set_dyn_len`, ED34). `.rev()` on a range is
+  main's loop adapter at a `for`'s top and `DoubleEndedIterator.rev`
+  elsewhere (check.rs's built-in method table: `rev` is the range's only
+  at a `for`'s top or with arguments, ED38); in a module hiding the
+  prelude's trait it keeps main's message. On an iterator without it,
+  `rev`, `next_back`, `nth_back`, `rfind` and `rfold` get E's message
+  with why (`not_double_ended`). `rfind` and `nth_back` on a temporary
+  make it a hidden `var` (`E_VAR_SELF`, ED40).
+- **`Chain`** (ED30): `{ a, b, a_live, b_live }`, as §35.19.
+- **The vector** (check/dyn_methods.rs, new). After every trait,
+  `into_iter` and the sorts: `push` is `H::Append` of one value,
+  `reserve` a new HIR node `H::Reserve(&v, n)`, `append`'s growth call
+  with `n` (every pass treats it as an `append` of the value `n`; lowering
+  calls `kl_dyn_reserve`/`_aligned`); the others call lib/slice.kl's
+  helpers with `&v`; `insert`, `remove` and `swap_remove` are a block
+  that evaluates the receiver, the index (and value), reads the length,
+  and panics with Rust's message at the method's name (ED39) before
+  anything changes. Receivers as `retain`'s; `[dyn]str` as designed
+  (`truncate`/`rotate_in` under JD36's `slice_str`, the four that give or
+  copy elements refused); `extend` given a `[dyn]`/`box []` gets the fix
+  `.into_iter()`, `extend_from_slice` of a non-`Clone` element E's
+  message.
+- **Messages of programs main refuses** (invariant 1): range_values.rs's
+  `not_in_j` loses `partition` and says `rposition` needs the length;
+  `ITERATOR_METHODS` loses `collect` and `next_back`; the "Kl's `Iterator`
+  has" note gains `collect, partition, unzip`.
+- **Tools** (E4): completion of the vector's methods on a writable
+  `[dyn]T` (none on `String`), `collect`/`partition`/`rev` and the rest
+  through the traits' members; hover on `collect` with its builder, on
+  the vector's methods and `unzip` (doc_builtins.rs's 11 new entries,
+  `bound.FromIterator`, `bound.DoubleEndedIterator`, `rev`'s and
+  `Iterator`'s entries rewritten); signature help of the vector's
+  methods from their signatures; go to definition of a vector method to
+  its lib/slice.kl helper (`jlib::dyn_fn`). The grammars highlight
+  `FromIterator` and `DoubleEndedIterator`; the extension is 0.12.0.
+  lldb shows an `iter.Rev` and a `[dyn]String` after `pop` with nothing
+  new in kl_lldb.py (tests/debug/collect).
+
+### 35.22 Decisions of the build (decided by Claude, for Graham to review)
+
+- **ED31. `collect()?` with the function's error type is accepted.**
+  `let v: [dyn]i64 = it.collect()?;` (probe c13), which §35.3.2 expected
+  refused: `?`'s hint (check/option.rs `try_expr`, main's) gives the
+  expected type with the function's error type, so `collect` builds
+  `Result<[dyn]i64, E_fn>`, which holds by the rule when the items'
+  error type is `E_fn`. rustc refuses (E0283: `?` converts with `From`).
+  Kl accepts more, as with p2; with another item error type the message
+  says so and offers `.collect.<Result<[dyn]i64, E_items>>()?`. Refusing
+  would mean a special case in `?`'s hint for one method.
+- **ED32. Handlers get main's heap messages for E's methods.** `push` and
+  `insert` are `append` at the call, `reserve` names itself, and
+  `collect`/`partition`/`unzip`/`extend` are reported at the `append`
+  inside klc's library with the note naming the library function the
+  handler reaches (`Iterator.partition`, `slice.extend`; `collect`
+  through the instance chain, as every per-instance trait call is). §35.7.5
+  wanted the method named at the program's call: the handler walk's
+  facts record calls without their spans (a change of check.rs's
+  handler analysis for every program), left for later.
+- **ED33. On a global `[dyn]T` only `push` and `reserve` work.** The other
+  methods call lib/slice.kl with `&G`, which D refuses (a view of a global
+  across a call), as `retain` on a global is on main, with its help (swap
+  with a local `var`). §35.4 listed globals among the receivers.
+- **ED34. `IntoIter`'s `next_back` shortens the `[dyn]` through a private
+  `set_dyn_len` of lib/iter.kl** rather than `self.v.pop()`: lib/iter.kl
+  can't name `$slice`; the effect is ED17's.
+- **ED35. A type-parameter target keeps V-a's conjunction** (the
+  verification's m3', its second option): deferring the obligation to the
+  instances would need V-a's obligations carried along call edges after
+  checking (a new propagation over the call graph and trait dispatch),
+  which V-a's model doesn't do. The cost is in §35.15 and chapter 21; the
+  note names the keeping `impl` (m1's fix).
+- **ED36. Where the rules' obligations are recorded** (the verification's
+  m2'): at every success of `satisfies_inst` through a rule inside the
+  checks that decide a program's code is well typed: a call's type
+  arguments against its callee's bounds (`arg_bounds_in`, `collect`'s
+  `B` among them, and `FromIterator.from_iter` with `Self` from the type
+  expected), its projections' bounds and `where`s (`check_bounds`), and an
+  `impl`'s associated type's value against its bound (names/traits.rs,
+  reported at the `type Out = ...` line), by a listener
+  (`gtraits::listen_rules`). Lookups that only choose (method candidates,
+  `has_trait`) record nothing: a call they choose is checked by one of
+  those. tests/fail/collect_fail has the associated-type and direct
+  `from_iter` cases.
+- **ED37. A program's `impl` overlapping klc's `FromIterator` `impl`s is
+  the one refused**, at the program's `impl` (the prelude is loaded last,
+  so the overlap check met klc's second).
+- **ED38. `rev(x)` on a range keeps main's message** ("`rev` takes no
+  arguments"), the range's built-in method answering it.
+- **ED39. The vector's index panics are at the method's name**, Rust's
+  `#[track_caller]` location for a method call.
+- **ED40. `next_back` on a temporary isn't made a hidden `var`**, as
+  `next` isn't; `rfind` and `nth_back` are (`E_VAR_SELF`).
+- **ED41. `unzip` on a range reaches E's message** ("needs an iterator of
+  pairs"), not the range's "has no method".
+- **ED42. lib/iter.kl and lib/slice.kl keep every line outside E's
+  regions where it was** (closure names and panic locations carry library
+  line numbers into the IR of every program using them), and `Chain`'s
+  doc comment stays one line.
+
+### 35.23 The verification's fixes, built
+
+The design verification (~/.cache/kl-e-review/verify.md: 0 BLOCKER, 0
+MAJOR, 3 MINOR, 2 NIT), each answered in E1:
+
+- **m1'** (the rules' templates' parameter verdicts through the
+  conjunction): `collect_option`'s and `collect_result`'s bodies are out
+  of V-a's fixpoint (`Model::judge`: their `I` admits by fiat, `A`, `E`,
+  `V` don't), and their checking records no obligation for the view
+  instance they make (`FnChecker::rule_template` in `targs_ok`); each use
+  of a rule records one for its `V` (`rule_obligation`), met by klc's
+  `[dyn]T` and `String` without the model. `collect`'s body is left out
+  of `Iterator`'s `Self` verdict and each `collect` of a view instance is
+  judged as `B.from_iter(it)` at its call (`collect_obligation`; in V-a's
+  walk of a generic body, `Walk::call`'s collect case), `from_iter_why`
+  deciding by `B` (a type parameter: the conjunction; an `Option`/
+  `Result`: the rule again; klc's: admits; a program's: its `impl`).
+  tests/run/collect_basic: t5's shape, a keeping `from_iter` beside a view
+  instance collected into `Option<[dyn]i64>` and `Result<String, i64>`,
+  accepted; viewparams_tests.rs `library_verdicts_e`: V-a's library
+  verdicts unchanged with a keeping `from_iter` present, E's as §35.7.1.
+- **m2'** (where the rules' obligations are recorded): at every success
+  of a rule inside the checks of a program's code (ED36):
+  `arg_bounds_in`, `check_bounds`' projections and `where`s, and an
+  `impl`'s associated type value against its bound. tests/fail/
+  collect_fail: a1's shape (`type Out = Option<Bag>`, refused at the
+  `type Out` line) and `FromIterator.from_iter(..)` with `Self` from the
+  type expected.
+- **m3'** (generic code): the conjunction kept (ED35); §35.15 and §35.18's
+  claim corrected; chapter 21's Known limitations says it; the note names
+  the keeping `impl` (collect_fail's `opt<C>`).
+- **n1'**: §35.5.2's `Chain` row, §35.15's `reserve`, §35.6 and §35.7.4's
+  count corrected; `reserve` is in `DYN_METHODS` (found last) and r1.kl
+  is in tests/run/e_names with main's IR.
+- **n2'**: the `Chain` programs' IR compared with whole functions naming
+  `chain`/`Chain` left out and location constants named by their contents
+  (~/.cache/kl-e-tmp/irq/chaindiff.py): "nothing else differs" for each of
+  the four tests/run programs and chapter 12's example, on each target
+  (§35.24).
+- **m1** of the design review (V-a's `why` fallback): `why` now looks only
+  at the failing conjunction's members (`conj_why`), so the note names
+  the `impl` that keeps (tests/fail/viewparams_why_fail, the review's
+  e12 shape with a program trait: main named `[dyn]T`'s `impl`).
+- **m4** of the design review: the scan reads only the program's files
+  (ED29), tested by `libraries_need_no_region` (every library `use`d
+  alone, x86 and bare metal: the same IR with every region loaded and
+  none) and `regions_change_no_ir` (every tests/run program not naming E:
+  the same IR, plain and `-g`, with every region loaded as with the
+  scan's choice).
