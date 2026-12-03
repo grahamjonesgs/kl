@@ -1022,6 +1022,32 @@ items) by the same route, merging each after the board tests.
   merged (`fn_call`'s made mode; V-a's obligations extend `targs_ok`);
   the library verdicts hold on J-b as merged (`MapWhile`'s and `Scan`'s
   `B` added to those that don't admit).
+  **Built** (Va1 ea9cd94, the verdicts; Va2 2c1d367 and Va2b d191cc3,
+  view instances in D, the switch, the tools and tests; Va3, docs; plan
+  §32.27–§32.29). CC's probes run as their twins on the merged tree. The
+  probes of the five rounds (142) as §32.15 predicts but the forms of
+  §32.29 (m1, v5, gt3v accepted: Kl's block locals, VA34; the mixed rule's
+  probes refused at the instance, VA29). A corpus of 930 programs with
+  Rust twins: 675 both accept with the same output, 202 both refuse, 53
+  refused by V-a alone (all the mixed rule, §32.19), 0 accepted by V-a
+  alone, 0 output differences, every accepted one clean under `--checked
+  --leak-check`; 0 programs main accepts refused, 534 it refused accepted;
+  its first run found two bugs, fixed in Va2 (an owning view instance in a
+  struct literal dropped at the statement's end: a use after free; a
+  closure beside an adapter lending its read-only captures writably). The
+  governing rule against main c1b9d2e (1239 programs, 8469 builds): 0
+  newly refused, 0 IR or output differences, diagnostics different only
+  in J-b's adapter-limit programs (7, listed in §32.29); no tests/ir.sums
+  hash changed. **Decided by Claude, for Graham to review** (§32.28):
+  VA29 (VA28's sets replaced by the mixed rule checked on every concrete
+  and instance type: exact), VA30 (D19 leaves V-a's instances out of its
+  loan recheck), VA31 (calls through a view instance write per loan),
+  VA32 (`&m` holds `m`'s loans directly), VA33 (verdicts per trait, struct
+  `impl`s folded into structs), VA34 (m1/v5/gt3v accepted as Kl's block
+  locals allow), VA35 (an implicit call on a known `Option`/`Result`/tuple
+  judges that head's `impl`s), VA36 (messages), VA37 (the tools compute
+  every verdict in a program with closures). Not built: §32.11's loan
+  note "held by `m` (an `iter.Filter`)" (D's notes as J's).
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit

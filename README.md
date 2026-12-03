@@ -2963,7 +2963,7 @@ result parameters may be `()`), never kept. A capture-free closure is a
   atomics. Every one is found after every trait's method of its name, so
   a program's own `map` keeps its meaning. The consumers, combinators and
   sorts take closures that hold views; a lazy adapter keeps its closure,
-  so it can't (until views in structs; the error says what to write).
+  and since V-a (below) is then a view itself.
   klc loads the library's Kl code only for a program that names one of
   its methods (plan §30.7). The guide's chapters 5, 9, 12 and 19.
 - **Tools**: hover shows a closure's type, kind and captures and whether
@@ -2991,6 +2991,28 @@ result parameters may be `()`), never kept. A capture-free closure is a
   `t.add(..)` refuses it (tests/fail/op_views*.kl, tests/run/op_values.kl;
   a generated corpus of 45 forms, each with its method-call twin and a
   Rust twin).
+
+### Adapters that hold a view closure (V-a)
+
+Plan §32: an instance of a generic struct or enum holding a closure that
+holds a view (`(0..n).map(|x| x * scale)`'s `iter.Map<..>`, a program's
+`Button<F>` given `|by| total += by`) is a view itself, second-class as a
+tuple of views is: it lives in locals, parameters and temporaries, carries
+its closures' loans until its last use, may be viewed (`&m`, `var self`
+methods, `for x in &m`), and is never stored. A type parameter *admits
+views* when its item only moves, calls, views and returns its values
+(inferred, as call-only is, for functions', `impl`s', structs', enums' and
+traits' parameters: `Iterator`'s methods and every adapter admit), and only
+such a parameter may be given a value holding a view closure. An adapter
+that owns (`v.into_iter().map(..)`) is moved and dropped as an owner; a
+tuple, `Option`, `Result` or closure can't hold one beside a view. A call's
+result that is a view through its type arguments carries the loans of the
+arguments sharing a type parameter with it; a value carries the loans of
+every closure type its type holds (Rust's lifetimes in the type). Hover and
+`klc doc` say which parameters admit views. The guide's chapters 6, 10, 12
+and 21; tests/run/viewadapters_*.kl (with the design's probes' Rust
+twins), tests/fail/viewadapters_*.kl, tests/lsp/viewadapters,
+check/viewparams_tests.rs; a generated corpus against rustc (plan §32).
 
 ### Tuples of views (TH)
 

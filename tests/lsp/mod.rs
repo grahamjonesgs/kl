@@ -1827,18 +1827,18 @@ fn closures_lib(s: &mut Session) -> Result<(), String> {
     has("completion on a `[dyn]`", &c, &[r#""label":"sort""#, r#""label":"sort_by_key""#, r#""label":"retain""#, r#""label":"into_iter""#])?;
     let c = s.request(5107, "textDocument/completion", &dot(&half, "    rg."))?;
     has("completion on a range", &c, &[r#""label":"map""#, r#""label":"fold""#, r#""label":"any""#])?;
-    // A lazy adapter given a closure that views a `var`: `move` and the
-    // `let` copy are offered, and either applied compiles.
+    // A lazy adapter given a closure that views a `var` (refused by J-b,
+    // with `move` and the `let` copy offered).
     let lazy = text.replace("    let total: i64 = (0..4).map(|x| x + 1).sum();", "    var k = 1;\n    k += 1;\n    let total: i64 = (0..4).map(|x| x + k).sum();");
     change(s, &uri, 3, &lazy);
-    let (l, c) = pos(&lazy, "(0..4).map(|x| x + k)", 0, 0);
-    let ca = format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":{l},"character":{c}}},"end":{{"line":{l},"character":{}}}}},"context":{{"diagnostics":[]}}}}"#, q(&uri), c + 1);
-    let a = result(s.request(5108, "textDocument/codeAction", &ca))?;
-    has("the fixes for a lazy adapter's closure reading a `var`", &a.to_string(), &[r#""title":"write `move`""#, r#""newText":"let k = k;\n    ""#])?;
+    // Since milestone V-a the adapter holding it is a view, and accepted:
+    // no error, so no fix.
+    let d = s.latest_diagnostics(&uri)?;
+    has("a lazy adapter's closure reading a `var` (milestone V-a)", &d, &[r#""diagnostics":[]"#])?;
     let moved = lazy.replace("map(|x| x + k)", "map(move |x| x + k)");
     change(s, &uri, 4, &moved);
     let d = s.latest_diagnostics(&uri)?;
-    has("the `move` fix applied", &d, &[r#""diagnostics":[]"#])?;
+    has("the `move` form", &d, &[r#""diagnostics":[]"#])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }
@@ -1861,11 +1861,11 @@ fn closures(s: &mut Session) -> Result<(), String> {
     let d = s.latest_diagnostics(&uri)?;
     has("diagnostics of a closure program", &d, &[r#""diagnostics":[]"#])?;
     let h = s.request(5000, "textDocument/hover", &at(&uri, pos(&text, "|x: i64| total", 0, 0)))?;
-    has("hover on a closure", &h, &["{closure@main.kl:23:15}: FnMut(i64)", "captures `total` by a writable view, `limit` by copy", "a view closure"])?;
+    has("hover on a closure", &h, &["{closure@main.kl:24:15}: FnMut(i64)", "captures `total` by a writable view, `limit` by copy", "a view closure"])?;
     let h = s.request(5001, "textDocument/hover", &at(&uri, pos(&text, "|x: i64| total", 0, 1)))?;
     has("hover on a closure's parameter", &h, &["x: i64", "parameter"])?;
     let h = s.request(5002, "textDocument/hover", &at(&uri, pos(&text, "add(1)", 0, 1)))?;
-    has("hover on a closure local", &h, &["let add: {closure@main.kl:23:15}", "FnMut(i64)"])?;
+    has("hover on a closure local", &h, &["let add: {closure@main.kl:24:15}", "FnMut(i64)"])?;
     let h = s.request(5003, "textDocument/hover", &at(&uri, pos(&text, "FnMut(i64)", 0, 1)))?;
     has("hover on an `Fn` bound", &h, &["trait FnMut<Args>: FnOnce<Args>", "What can be called more than once"])?;
     let h = s.request(5004, "textDocument/hover", &at(&uri, pos(&text, "fn each", 0, 4)))?;

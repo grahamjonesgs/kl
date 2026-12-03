@@ -25016,6 +25016,272 @@ was built. The decisions' substance is unchanged; what changed:
   `MapWhile`'s `B` and `Scan`'s `B` (each a `type Item`) were missing
   from the list of parameters that don't admit, by VA7; added.
 
+### 32.27 What was built (Va1–Va3)
+
+Va1 and Va2 build §32 with the changes VA29–VA37 (§32.28) records; Va3
+the tools and the docs. In order of the design:
+
+- **The verdicts** (check/viewparams.rs, new). `Model` judges every type
+  parameter of the program (functions' own, `impl`s', structs' and enums'
+  templates', traits' `Self` and own parameters; not projections) by rule
+  1' (`rule1`: parameter and result types in carrier positions, bounds,
+  `where`s and local bounds naming it only in projections, its own bounds
+  included, defaults filled as klc stores them) and rule 2' (`rule2`, the
+  `Walk` over a body and the closures in it, `class` deciding carrier
+  positions: `P`, `*P`, `*const P`, tuples, `Option`s and `Result`s of
+  carriers, an instance at a position that admits views, a closure holding
+  a carrier by value whose signature doesn't name `P` (VA23); by view: no
+  constraint, D checks it in the template). The greatest fixpoint over all
+  of them (`run`), each starting admitting. An `impl`'s parameter is judged
+  over its methods and its header (`header`: the self type, the trait's
+  arguments against the trait's parameters' verdicts, associated types
+  (VA7), `where`s, bounds, and the trait's `Self` verdict when it inherits
+  a provided method); a struct's or enum's over its fields (`owner_own`:
+  no field mentioning it outside a carrier position, no `Drop`, VA8) and
+  every `impl` for it (`owner_impl`, derived ones admitting); a trait's
+  `Self` and own parameters over every method's signature and provided
+  body. Through a type parameter, a trait method's own parameter is the
+  conjunction with every `impl` that writes it (`decl_any`, with klc's
+  built-in `Sum`/`Product` read as `sum_of`/`product_of`), `Self` with the
+  `impl`s for `Option`, `Result` and tuples (`self_any`), a trait's
+  parameter with the `impl`s' parameters at its position (`tparam_any`).
+  J's call-only parameters are taken as admitting where a callee is given
+  a carrier. Unit tests (check/viewparams_tests.rs): the library's verdicts
+  of §32.4.2 (all as designed), the walk's forms, structs and `impl`s,
+  `closure_held`.
+- **The obligations.** `targs_ok` (generic.rs, OP's single point) records
+  a `ViewObligation` for a closure-held type argument (types.rs
+  `closure_held`, VA2) that U would refuse, for any kind of parameter, but
+  not for a generic function value (`fn_value_targs`); beside J's
+  obligation for a view closure given to an `Fn`-bounded parameter
+  (`view_pending_j`), so J's error is reported only when V-a's obligation
+  isn't met either. They are checked after J's analysis
+  (`viewparams::check`, run only when one needs it, VA14): a function's own
+  parameter by its verdict (at a known head, the `impl` overriding the
+  trait method too, VA22; through a type parameter the conjunction); a
+  struct's or enum's by its fields and the `impl`s whose bounds the
+  argument may meet (`may_meet`, VA22); a trait's `Self` at a known
+  `Option`, `Result` or tuple head by that head's `impl`s' parameters given
+  closure-held types (`head_impl`, VA35). Messages as §32.11 ("the
+  closure", "the iterator", "the value"; the reason with its line in the
+  notes; J's helps; OP's note for an implicit call); J's messages, where
+  J's obligation stays unmet, gain V-a's reason when it is another one.
+- **View instances in D** (types.rs, borrow.rs, loans.rs, own.rs,
+  check.rs, closures.rs, drops.rs, hoist.rs). `view_targets` and
+  `view_writes` go through the fields of struct and enum instances
+  (VA3); `view_instance`, `tuple_like` (a tuple or a struct view instance:
+  TH's helpers `tuple_root`, `leaf_paths`, `holders`, the family check,
+  the captures' tuple paths use it), `owner_value` (an owner to moves and
+  drops: owning and not a view, or a view instance; `owner_type`,
+  `owning_temp`, `in_flight`, the `let _` rule, the drops' texts, hoist).
+  `&` of a view instance is allowed (VA6; tuples, `Option`s, `Result`s,
+  closures keep main's refusal) and makes a variable holding the place's
+  loan and the instance's held loans (VA32); a closure may capture a `var`
+  holding one by view (VA13). A view-instance local that owns is bound,
+  moved (also by a part taken out) and reassigned (its old value dropped)
+  as an owner, its variable copied as a view's. At a call, a view instance
+  (or a view of one) argument is a view argument and, if it owns,
+  consumed; the call writes through each writable loan it holds and reads
+  through each read-only one (`WriteKind::LendHeld`), and two such
+  arguments' read-only loans don't conflict in `Ev::Args` (VA31). A
+  result that is a view only through its type arguments takes the held
+  loans of the arguments sharing a type parameter with the template's
+  result (`shared_args`, VA5; a trait's `Self` and parameters taken as one,
+  so a provided method through an `impl` header shares). TH: a view
+  instance's literal emits `Ev::Elems` and `Ev::Made` (its message names
+  the struct: "this `Pair` holds two views of `n`"), a field taken out
+  `Ev::Part`, a field assigned `Ev::ElemAssign`, a call's result
+  `Ev::Valid`, all by `tuple_like`. Loans by type (VA26): in a function
+  whose typed tree holds a view instance type (not an instance's
+  recheck), a variable per view closure type made there, set at each
+  evaluation of the closure expression; every expression whose type holds
+  that closure type (types.rs `held_closures`) gets its loans
+  (`Builder::expr`).
+- **The mixed rule** (VA29): `viewparams::mixed_in` checks every type in
+  a non-generic function's typed tree before D, and every instance's
+  after monomorphization (mono.rs), for a tuple, `Option`, `Result` or
+  closure that owns and is view-like (J's closures capturing a call-only
+  parameter by value excepted), once per type.
+- **D19** (mono.rs `recheck`, VA30): V-a's instances (a closure-held type
+  argument for a parameter that isn't J's call-only one with a closure, or
+  a type holding a view instance) and the functions calling them are left
+  out of the own.rs and borrow.rs recheck; their shape checks run.
+- **Tools** (Va3): hover on a type parameter, in a program with a closure
+  or an `Fn` bound (`closures_written`, JD53's gate), "may be a view: ..."
+  or "keeps it, so it can't be a view: <reason> (line N)" (ide.rs
+  `view_verdicts`, worked out for the language server only, VA25); hover
+  on a local holding a view instance: the closures it holds and what they
+  view (lsp.rs `view_instance_text`); `klc doc`'s "View parameters" for a
+  function's own parameters that admit views (doc.rs, doc_html.rs). No
+  syntax: no lexer, parser, fmt, grammar, DWARF or extension change.
+
+Tests: run/viewadapters_basic, _for, _nested, _owning, _user, _writes,
+_results, _jkind, _derive, _state, _impls, _library, _jb_rows (J-b's
+lazy-adapter table's rows, moved from fail/closures_lib), _op_template
+(moved from fail/op_views_template: accepted now), _bytype, _modules/,
+hw/viewadapters_every; fail/viewadapters_loans, _keeps, _mixed,
+_mixed_inst, _writes, _apart, _captured, _plain, _impls, _results,
+_bytype; tests/lsp/viewadapters; the unit tests above. Changed:
+fail/closures_lib (its rows moved), closures_capture, closures_helps,
+closures_views (their keepers made to keep beyond V-a: `alloc(F)`),
+op_views (`+=` and `[]` on a tuple holding a view closure accepted, their
+`impl`s only calling or viewing; `+` refused with V-a's reason).
+
+### 32.28 Decisions of the build (decided by Claude, for Graham to review)
+
+- **VA29. VA28's mixed rule is checked on the concrete types, not by sets.**
+  `mixed_in` looks at every type a non-generic function's typed tree has
+  (before D) and every type of every instance (after monomorphization),
+  through tuples, `Option`s, `Result`s, instances' fields, closures'
+  captures and pointers, and refuses a tuple, `Option`, `Result` or closure
+  that owns and is view-like (J's closures capturing a call-only parameter
+  by value excepted, as VA28's exclusion). Why: it is invariant 9 itself,
+  exact, where the per-container sets of Va0c–Va0f over-approximate it and
+  needed five rounds of corrections (phantoms, receivers, trait unions,
+  template-made closures, J's kind); the walk's VA24 exclusions are then not
+  needed (a template's container meeting an owner is refused at the
+  instance that makes it own). Effect: w1, w2, phantom2/3, trset and
+  tmplclo/tmplpair are refused only at instances where something owns and
+  views (as given in the probes, their closures are value closures, so
+  they run as main and Rust do); `g::<i64>` of tmplpair is accepted. Cost:
+  an instance's error is told at the template's expression with a note
+  naming the instance, and the language server, which doesn't
+  monomorphize, shows it only at a build.
+- **VA30. D19 leaves V-a's instances out of its loan recheck** (not VA17's
+  list of accepted kinds): an instance with a closure-held type argument
+  for a parameter that isn't J's call-only one given a closure, or one
+  holding a view instance, and every function calling one, isn't rerun
+  through own.rs and borrow.rs in debug builds; their shape checks (no
+  parameter left, binding modes, normalized operations) run. Why: VA17's
+  kinds are exactly the places where an instance differs from code written
+  by hand (results by VA5, closure-held arguments as view arguments, `&`
+  of a value view-like only at the instance); checking them by hand again
+  restates §32.4.3's argument, which the template's check and the caller's
+  loans carry. Cost: less of D19's differential check on V-a's instances.
+- **VA31. A call through a view instance writes per loan.** A view
+  instance (or a view of one) given to a call writes through each writable
+  loan it holds and reads through each read-only one; and two such
+  arguments' read-only loans of one place don't conflict in `Ev::Args`.
+  Why: the instance's views are apart where it is made, and a call can't
+  write through a read-only loan; writing through all of them (J's rule
+  for a view closure given by value) refused two adapters reading one
+  `var` (`a.zip(b)` with both closures reading `lim`), which Rust accepts.
+- **VA32. A view of a view instance holds its held loans directly** (§32.8.1
+  said "as its parents"): `&m` is a variable with the loan of `m`'s place
+  and `m`'s loans, so a `for v in &m` keeps them live through the loop
+  (p12); a call's result sharing with `&m` takes only the latter (VA5).
+- **VA33. Verdict granularity.** A trait's `Self` and own parameters are
+  judged over all its methods together (not per method); an `impl`'s
+  parameter inheriting provided methods needs the trait's `Self` verdict
+  (or its parameter's, at that position); a struct's `impl`s are folded
+  into its parameters' verdicts, so `Self` through a type parameter needs
+  only the declaration and the `impl`s for `Option`, `Result` and tuples.
+  Why: simpler, and equal or stricter than §32.4.1 (the library's verdicts
+  are as designed).
+- **VA34. m1, v5, gt3v as written are accepted.** Their closure views an
+  `i64` declared in a block and is used after it; Kl's block locals keep
+  their storage, and main accepts the same with a closure returned from
+  the block (a1). The result does carry `b`'s held loans: with a `String`
+  (dropped at the block's end) each is refused
+  (tests/fail/viewadapters_results). §32.15's rows say REF for Rust's
+  reason (E0373); Kl's is D's drop.
+- **VA35. An implicit trait call on a known `Option`, `Result` or tuple
+  judges that head's `impl`s.** Its `Self` obligation is met when each
+  parameter of each `impl` of the trait for that head that is given a
+  closure-held type admits views (and the trait's `Self` does), as the
+  explicit method call's `impl` parameters are judged; `self_any`'s
+  conjunction over every such `impl` stays for a type parameter. Why:
+  `t[i]` and `t += x` on a tuple holding a view closure, through `impl`s
+  that only view or call it, are sound and Rust accepts them; fail/op_views
+  now refuses only `+`, whose `impl` makes an `A` with `alloc`.
+- **VA36. Messages.** V-a's refusal is "`who` keeps its `P`, so the
+  closure (iterator, value) given for it can't hold a view", with the
+  reason and its line, OP's note for an implicit call, and J's helps for
+  the closure the value holds; J's own messages stay where V-a's
+  obligation fails too, with V-a's reason added when it differs (an
+  overriding `impl`'s `map`). TH's literal message names a view instance's
+  struct ("this `Pair` holds two views of `n`"). The loan errors are D's,
+  with J's notes (§32.11's "held by `m`" note isn't built).
+- **VA37. Hover and `klc doc` compute every verdict once the program has a
+  closure or an `Fn` bound written** (in the language server, or for `klc
+  doc`), not only those the hovered item reaches (VA25's "on request"):
+  the walk is cheap; `klc build` computes them only for an obligation.
+
+### 32.29 The checks (Va4) and the status
+
+**CC's probes first** (Va1): b2_state_lost.kl prints `303 403`, b2_uaf.kl
+`7 7`, g4.kl `3 3` on the merged tree, each as its Rust twin (g4's
+written for it), clean under `--checked --leak-check`.
+
+**The probes, measured** (§32.15's V-a column; the five rounds' 142
+programs, ~/.cache/kl-va-tmp/probes-va2.txt, with klc at Va2): every
+row as §32.15 predicts, but:
+- m1, v5 (the design's) and gt3v: accepted, `6` (VA34: an `i64` block
+  local; with a `String` refused at the block's drop, as tests/fail/
+  viewadapters_results);
+- w1, w2 (phantom2, phantom), x3–x6 (opadd, tmplclo, phantom3, projown2),
+  y1 (tmplpair), trset, ownb, defself: accepted, with the probes' value
+  closures (`move`), as main and Rust accept them; their view-closure
+  forms are refused at the instance that makes a container own and view
+  (VA29; tests/fail/viewadapters_mixed_inst) or by rule 1'
+  (tests/fail/viewadapters_impls);
+- jkind.kl and y2 (jfree_pair): refused at the instance (VA29), as
+  designed in the template;
+- op_views' `+=` and `[]` forms on a tuple holding a view closure:
+  accepted (VA35).
+Refused where rustc accepts: p08, p14, p20, p32, p38, jkind, jfree_pair
+(§32.19's costs). Accepted where rustc refuses: m1, v5, gt3 (VA34). Every
+accepted probe is clean under `--checked --leak-check` (p43 reports main's
+own unfreed global, as main does).
+
+**The corpus** (§32.16; ~/.cache/kl-va-tmp/corpus: gen.py, run.py,
+results.txt; 930 programs with Rust twins: 700 from the product of the
+captured variable, source, chain, consumer and what follows, 230 of the
+review's shapes). With klc at Va2: 675 accepted by both with the same
+output, 202 refused by both (rustc E0382, E0499, E0502, E0505, E0506), 53
+refused by V-a alone, every one the mixed rule (an adapter in an `Option`
+or a tuple, given to `wrap`/`pair` or written; §32.19's "Mixed"), 0
+accepted by V-a alone, 0 output differences, every accepted program clean
+under `--checked --leak-check`. Against main's klc: 0 programs main accepts
+refused or changed; 534 main refused (the adapter limit) accepted. The
+first run (klc before the last two fixes of Va2) found two bugs, fixed in
+Va2 and tested: an owning view instance in a struct literal was dropped
+at the statement's end (seven programs printed garbage, `--checked`: use
+after free); a closure beside an adapter at a call lent its read-only
+captures writably (19 refusals rustc doesn't make).
+
+**The governing rule** (J's and TH's cmp.py, OLD = main's klc at c1b9d2e,
+NEW = Va2's; main's tree and the guide's 327 extracted programs; 1239
+programs, 8469 builds, each target its `// targets:` names, plain, `-g`,
+`--checked`): 0 newly refused, 0 IR differences, 691 runs with the same
+output (9 guide programs for C fail to link with both); diagnostics differ
+in 7 programs, all J-b's adapter-limit refusals: tests/fail/closures_lib,
+closures_capture, closures_helps, closures_views, op_views,
+op_views_template and the guide's chapter 12 limit example (accepted, or
+refused with V-a's reason). tests/ir.sums: no recorded hash changed; the
+new run tests aren't recorded (for the supervisor after the merge).
+jkind2, jkind3, jfree and tmplj compile and run as on main
+(tests/run/viewadapters_jkind).
+
+**The cost.** The walk runs only for a program giving a closure-held view
+to a parameter that isn't call-only (or for the tools): about 10 ms per
+compile (tests/run/viewadapters_basic: 0.060 s against 0.050 s for the
+same program with `move` closures); the suite's closures and gtraits
+programs compile in the same time as on main (5.5 s against 5.7 s).
+No run-time cost: an instance's code is its template's.
+
+**Status.** Va0g da93288 (the recheck), Va1 ea9cd94 (the verdicts), Va2
+2c1d367 and Va2b d191cc3 (D, the switch, the tools, the tests), Va3 (this,
+the docs; tests/lsp's J-b lazy-adapter fix case now accepted). `cargo
+test` on Va2, release and debug in full: 178 unit tests and the suite's
+7739, 0 failed but two jobs, `klc doc` on every program (a panic on an
+`impl` of an unknown trait, Va2b) and the language server's session
+(tests/lsp/closures' keeper and lines, Va2b, Va3), each rerun and passing
+in both profiles on Va3; editors/vscode-test 79 + 13 + 53. The debug
+build's D19 reports no klc bug on any probe or test. New test programs
+aren't in tests/ir.sums; no recorded hash changed. The board kits: §32.17,
+built from Va3 (not run).
+
 ## 33. Fix CC: a closure is called in the receiver mode it was made with
 
 **What.** Found by V-a's design review (~/.cache/kl-va-review/
