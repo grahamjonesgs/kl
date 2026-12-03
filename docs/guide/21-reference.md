@@ -188,7 +188,12 @@ returns a view only when exactly one parameter is a view. Chapter 6. An `Option`
 an owner is an owner, and one holding a view is a view (chapters 2 and 9).
 A tuple's views are apart, as a call's view arguments are: two of one
 place, one of them writable, are refused where the tuple is made (or an
-element is given a view).
+element is given a view). A block's local keeps its storage for the
+whole function (klc gives each local its own slot and emits no lifetime
+markers): a view of a local that owns nothing (an `i64`, a `[4]u8`) may be
+used after the block ends, as Rust's doesn't allow; one whose local is
+dropped at the block's end (a String, a `[dyn]`, a type with a `Drop`) is
+refused there.
 
 `as` converts between integer types (truncating, or sign- or
 zero-extending), a `bool` or a C-like enum to an integer, an integer to a

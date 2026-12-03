@@ -3009,7 +3009,8 @@ tuple, `Option`, `Result` or closure can't hold one beside a view. A call's
 result that is a view through its type arguments carries the loans of the
 arguments sharing a type parameter with it; a value carries the loans of
 every closure type its type holds (Rust's lifetimes in the type). Hover and
-`klc doc` say which parameters admit views. The guide's chapters 6, 10, 12
+`klc doc` (a function's "View parameters", in a program with a closure)
+say which parameters admit views. The guide's chapters 6, 10, 12
 and 21; tests/run/viewadapters_*.kl (with the design's probes' Rust
 twins), tests/fail/viewadapters_*.kl, tests/lsp/viewadapters,
 check/viewparams_tests.rs; a generated corpus against rustc (plan §32).

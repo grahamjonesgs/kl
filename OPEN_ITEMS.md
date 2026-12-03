@@ -1312,6 +1312,11 @@ the build, core and tools reviews with verification, the board, the merge
 
 ## 4. Open: tooling
 
+- **V-a's tools, the wider listing** (plan §32.28 VA38): `klc doc`'s
+  "View parameters" for structs', enums', `impl`s' and traits' parameters
+  and on the library's pages (`Iterator`, lib/iter.kl), and a hover on a
+  generic call showing what its result borrows (§32.12's first design).
+  Built: a function's own parameters, in a program with a closure.
 - Language server: **rename**, **signature help**, **quick fixes**: done
   in milestone L (§1 L, plan §18). Left: renaming a module (its file),
   devices and registers; quick fixes that aren't mechanical.
