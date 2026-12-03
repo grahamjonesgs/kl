@@ -1080,6 +1080,34 @@ items) by the same route, merging each after the board tests.
   tests/board.sh's check.sh now removes each program's scratch (the
   checked kit of 1100 programs filled the board's 60 MB /tmp).
 
+- **E: collect, a growable vector, and rev()** (Graham, 2026-12-03: "a
+  growable Vec and collect, and .rev()" now, then Y `dyn Trait`; V-b,
+  borrowing iterators, saved for later; plan §35; branch `collect`).
+  **E0**: the design, for the independent design review; nothing built.
+  `collect` through Rust's `FromIterator` (in the prelude, hideable):
+  targets `[dyn]T`, `String` (of `String`s), a program's own, and
+  `Option<C>`/`Result<C, E>` by two built-in rules (Kl's `impl`s can't say
+  Rust's), with Rust's short-circuit through a closure viewing a local in
+  `map_while` (a V-a view instance); the target from the expected type or
+  `.<B>`, never a default; `partition`, `unzip` (into `[dyn]`s), `extend`.
+  `[dyn]T` is the vector (no `Vec<T>`), with `push` (`append`'s HIR),
+  `pop`, `insert`, `remove`, `swap_remove`, `truncate`, `clear`, `extend`,
+  `extend_from_slice`, Rust's panics. `DoubleEndedIterator` in the prelude
+  (`next_back`; `rev`, `rfind`, `rfold`, `nth_back` on it, not on
+  `Iterator`: IB33), implemented by the ranges (built in), `into_iter()`'s
+  iterators, `Rev`, `Map`, `Filter`, `FilterMap`, `Inspect`, `Chain`,
+  `Peekable`; no `ExactSizeIterator`/`size_hint` (so no `rev()` after
+  `enumerate`/`zip`/`take`/`skip`/`step_by`, no `rposition`, no capacity
+  hint). `.rev()` at a `for`'s top on a range stays main's loop. E's
+  methods found last (J's rule); no layout of main's changes; E's code in
+  `//# collect` regions loaded only for E's names (`push` and a reversed
+  range loop load nothing). Every piece of its library code was run first
+  on main as user code (~/.cache/kl-e-tmp/p/proto.kl); 49 probes with
+  main's and rustc's verdicts (plan §35.11). Decisions ED1–ED24, decided
+  by Claude, for Graham to review (plan §35.16); what E refuses that rustc
+  accepts in §35.15. Found in passing on main: `take` of a `[dyn]str`
+  element is refused with a closure's message (§2).
+
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
 trait call is refused exactly where its explicit form is; the sound forms
@@ -1093,6 +1121,12 @@ the build, core and tools reviews with verification, the board, the merge
 
 ## 2. Open: the language
 
+- **`take` of a `str` says "it holds a closure"** (found by milestone E's
+  design, plan §35.17; probe ~/.cache/kl-e-tmp/p/p5.kl): `take(&v[i])` on
+  a `[dyn]str` element is rightly refused (a `str` has no zero value), but
+  with V-a's message for a closure holding a view ("`take` can't empty
+  this `str`: it holds a closure that holds a view"). The words should
+  say a `str` is a view.
 - **Floating point** (`f64`): **done** in milestone N (§1b): software
   float through compiler-rt on KlaussCPU. `{:e}` and `{:.Ne}` formatting
   (`fmt.sci`, `fmt.sci_fixed`) and all of Rust's f64 constants: **done** in
@@ -1287,7 +1321,8 @@ the build, core and tools reviews with verification, the board, the merge
   `fold`: closures, below); iterators over borrowed data (`xs.iter()`,
   `IntoIterator` for views of collections: structs holding views, plan
   §28.15), `collect` (with a growable `Vec`), `rev()` as an adapter
-  (`DoubleEndedIterator`), `cycle`, `fuse`; a struct's field named like an
+  (`DoubleEndedIterator`) (both designed in milestone E, plan §35),
+  `cycle`, `fuse`; a struct's field named like an
   `Iterator` method (`count`) hides the method on that type (W's order:
   fields first; Rust's method syntax finds the method), plan §28.21 IB17.
 - **Modules**: directories of modules (`use a.b`), `pub use` re-exports,
