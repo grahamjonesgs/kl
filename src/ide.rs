@@ -7,6 +7,7 @@
 //! off, as in every ordinary compilation, each report is a no-op.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use crate::device::{DeviceDef, RegDef};
 use crate::diag::Span;
@@ -151,6 +152,10 @@ pub struct Index {
     /// parameter, call-only (else result-only), None when it does only
     /// that, else why not).
     pub verdicts: Vec<(usize, usize, bool, Option<String>)>,
+    /// Which type parameters admit views (milestone V-a, plan §32.12):
+    /// None when one does, else why not (worked out only in a program
+    /// with a closure or an `Fn` bound).
+    pub view_verdicts: HashMap<usize, Option<String>>,
 }
 
 /// The call-only and result-only verdicts (milestone J).
@@ -164,6 +169,21 @@ pub fn verdicts(v: &crate::check::Verdicts) {
         }
         out.sort_by_key(|x| (x.0, x.1, x.2));
         ix.verdicts = out;
+    });
+}
+
+/// Is the index being recorded (the language server)?
+pub fn recording() -> bool {
+    INDEX.with(|i| i.borrow().is_some())
+}
+
+/// V-a's verdicts (milestone V-a).
+pub fn view_verdicts(v: &crate::check::ViewVerdicts, src: &dyn Fn(crate::diag::Span) -> Option<u32>) {
+    with(|ix| {
+        ix.view_verdicts = v.admits.iter().map(|(p, r)| (*p, r.as_ref().map(|(sp, w)| match src(*sp) {
+            Some(line) => format!("{w} (line {line})"),
+            None => w.clone(),
+        }))).collect();
     });
 }
 

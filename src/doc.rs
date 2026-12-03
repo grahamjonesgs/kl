@@ -1199,7 +1199,11 @@ fn closure_notes(module: &ast::Module, g0: &crate::names::Globals) -> HashMap<St
     let g = crate::names::collect(module, crate::check::CheckOptions::default(), &mut diags);
     let keys: Vec<(String, usize)> = g.func_ids.iter().map(|(k, v)| (k.clone(), *v)).collect();
     let names: Vec<String> = g.params.iter().map(|p| p.name.clone()).collect();
-    let Some(prog) = crate::check::check(module, g, crate::check::CheckOptions::default(), &mut diags) else { return out };
+    // (V-a's verdicts too, for "View parameters", milestone V-a.)
+    crate::check::force_view_verdicts(true);
+    let prog = crate::check::check(module, g, crate::check::CheckOptions::default(), &mut diags);
+    crate::check::force_view_verdicts(false);
+    let Some(prog) = prog else { return out };
     let v = &prog.verdicts;
     // A trait's methods (the tools review's NIT 3: the declaration
     // decides for every `impl`), keyed `trait:Trait.method`.
@@ -1215,6 +1219,15 @@ fn closure_notes(module: &ast::Module, g0: &crate::names::Globals) -> HashMap<St
         }
         for ((_, p), _) in v.result_only.iter().filter(|((g, _), r)| *g == f && r.is_none()) {
             notes.push((names[*p].clone(), format!("{}: only passed on as a result; it may be `()`", names[*p])));
+        }
+        // The parameters that admit views (milestone V-a, plan §32.12): a
+        // function's own, `view:` before the name.
+        if let Some(vv) = &prog.view_verdicts {
+            for (p, r) in &vv.admits {
+                if r.is_none() && prog.params[*p].of == crate::types::ParamOf::Func(f) {
+                    notes.push((format!("view:{}", names[*p]), format!("{}: may be a view; it only moves, calls, views and returns its values", names[*p])));
+                }
+            }
         }
         if !notes.is_empty() {
             notes.sort();
@@ -1237,7 +1250,14 @@ fn prog_sigs(prog: &crate::hir::Program) -> Vec<(usize, String)> {
 
 /// A function's call-only and result-only parameters as its members.
 fn param_members(notes: &HashMap<String, Vec<(String, String)>>, key: &str, id: &str, line: usize) -> Vec<Member> {
-    notes.get(key).map_or_else(Vec::new, |v| v.iter().map(|(n, t)| Member { name: n.clone(), id: format!("{id}.{n}"), sig: vec![piece(t, "", None)], doc: Doc::default(), line, at: None }).collect())
+    notes.get(key).map_or_else(Vec::new, |v| {
+        v.iter()
+            .map(|(n, t)| match n.strip_prefix("view:") {
+                Some(p) => Member { name: p.to_string(), id: format!("{id}.view.{p}"), sig: vec![piece(t, "", None)], doc: Doc::default(), line, at: None },
+                None => Member { name: n.clone(), id: format!("{id}.{n}"), sig: vec![piece(t, "", None)], doc: Doc::default(), line, at: None },
+            })
+            .collect()
+    })
 }
 
 fn kw_pieces(public: bool, words: &[&str]) -> Vec<Piece> {

@@ -1,0 +1,79 @@
+// Milestone V-a (plan §32.8.2, §32.9, VA8: p07, p21, p41, p27): a view
+// adapter that owns (`into_iter` of a `[dyn]` array) is moved and dropped
+// as an owner, its loans tracked as a view's; its drop isn't a use of
+// the views it holds, so what they view may change after its last use,
+// before its scope ends. Run with --leak-check: nothing is left.
+
+// flags: --leak-check
+
+/// A struct of the program's own holding an adapter that owns (the
+/// corpus's finding: its literal now takes the adapter, not a temporary
+/// dropped at the statement's end).
+struct W<I> { it: I }
+
+fn total<I: Iterator<Item = i64>>(it: I) -> i64 {
+    var s = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+fn lens(names: []const str, idx: [dyn]i64) -> i64 {
+    idx.into_iter().map(|i| names[i].len).sum()
+}
+
+fn main() {
+    // p07: owns `idx`, views `names`.
+    let names = ["pump", "door", "fan"];
+    var idx: [dyn]i64 = [];
+    append(&idx, 2, 0);
+    print(lens(names[..], idx), "\n");
+
+    // p21: half-run in a `for` with `break`: the rest is dropped.
+    var words: [dyn]String = [];
+    append(&words, format("aa"), format("b"), format("ccc"), format("dd"));
+    var min = 1;
+    let m = words.into_iter().filter(|w| w.len > min);
+    for w in m {
+        print(w, "\n");
+        break;
+    }
+    min = 0;
+    print(min, "\n");
+
+    // p41: its last use, then a write, then its drop at the scope's end.
+    var more: [dyn]String = [];
+    append(&more, format("aa"), format("b"));
+    var low = 1;
+    var m2 = more.into_iter().filter(|w| w.len > low);
+    print(m2.next(), "\n");
+    low = 5;
+    print(low, "\n");
+
+    // p27: `peekable` over a view adapter.
+    var k = 10;
+    var p = (0..3).map(|x| x + k).peekable();
+    print(p.peek(), " ", p.next(), " ", p.next(), "\n");
+    k = 0;
+    print(k, "\n");
+
+    var k2 = 3;
+    var v: [dyn]i64 = [];
+    append(&v, 3, 1, 4, 1, 5);
+    let w = W { it: v.into_iter().map(|x| x + k2) };
+    print(total(w.it), "\n");
+    k2 = 0;
+    print(k2, "\n");
+}
+
+// out: 7
+// out: aa
+// out: 0
+// out: Some("aa")
+// out: 5
+// out: Some(10) Some(10) Some(11)
+// out: 0
+// out: 29
+// out: 0
+// stderr: leak check: 0 allocations outstanding

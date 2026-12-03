@@ -1,0 +1,132 @@
+// Milestone V-a (plan §32.3, §32.4; p16, p22, p29, p31, p35, p39, p40,
+// w4): the program's own generic structs and functions given closures
+// that hold views: `Button<{closure}>` is a view, its methods borrow it,
+// a closure may capture a `var` holding one by view (VA13), and generic
+// bodies only move, call, view and return their parameters' values.
+
+struct Button<F> { on_press: F, n: i64 }
+
+impl<F: FnMut(i64)> Button<F> {
+    fn press(var self, by: i64) {
+        self.n += 1;
+        self.on_press(by);
+    }
+}
+
+struct Pair<A, B> { a: A, b: B }
+
+fn wrap<T>(x: T) -> Option<T> {
+    Some(x)
+}
+
+/// Runs a button it is given by value (p39).
+fn run<F: FnMut(i64)>(b: Button<F>) {
+    var b = b;
+    b.press(7);
+}
+
+/// A user consumer (p22).
+fn count_big<I: Iterator<Item = i64>>(it: I, lim: i64) -> i64 {
+    var n = 0;
+    for x in it {
+        if x > lim {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// A generic body adapting its argument with a view closure of its own
+/// (p35).
+fn count_seen<I: Iterator<Item = i64>>(it: I) -> i64 {
+    var seen = 0;
+    let n = count_big(it.filter(|x| {
+        seen += 1;
+        *x > 2
+    }), 0);
+    n + seen * 100
+}
+
+/// Two copies of one closure side by side (VA11).
+fn both<F: Fn(i64) -> i64 + Copy>(f: F) -> Pair<F, F> {
+    Pair { a: f, b: f }
+}
+
+/// Non-owning carriers in an `Option` and a tuple, in templates (w4).
+fn opt_button<F: Fn(i64) -> i64>(f: F) -> Option<Button<F>> {
+    Some(Button { on_press: f, n: 1 })
+}
+
+fn opt_pair<A, B>(a: A, b: B) -> Option<(A, B)> {
+    Some((a, b))
+}
+
+fn main() {
+    // p29.
+    var total = 0;
+    var b = Button { on_press: |by: i64| total += by, n: 0 };
+    b.press(2);
+    b.press(3);
+    print(b.n, " ", total, "\n");
+
+    // p39.
+    var t2 = 0;
+    run(Button { on_press: |by: i64| t2 += by, n: 0 });
+    print(t2, "\n");
+
+    // p40: a `var` holding a view instance, captured by view.
+    var t3 = 0;
+    var b3 = Button { on_press: |by: i64| t3 += by, n: 0 };
+    (0..3).for_each(|i| b3.press(i));
+    print(b3.n, "\n");
+
+    // p16.
+    var n = 0;
+    let p = Pair { a: |x: i64| n += x, b: 1 };
+    (p.a)(5);
+    (p.a)(p.b);
+    print(n, "\n");
+
+    // p31.
+    var m = 0;
+    if let Some(g) = wrap(|x: i64| m += x) {
+        g(5);
+    }
+    print(m, "\n");
+
+    // p22 and p35.
+    var lim = 1;
+    print(count_big((0..5).map(|x| x + lim), 2), " ");
+    var off = 1;
+    print(count_seen((0..5).map(|x| x + off)), "\n");
+    lim = 0;
+    off = 0;
+    print(lim + off, "\n");
+
+    // VA11.
+    let k = 4;
+    let pr = both(|x: i64| x * k);
+    print((pr.a)(1) + (pr.b)(2), "\n");
+
+    // w4.
+    let q = 5;
+    let r = 2;
+    var s = 0;
+    if let Some(bt) = opt_button(|x: i64| x + q) {
+        s += (bt.on_press)(0);
+    }
+    if let Some((f, g)) = opt_pair(|x: i64| x * r, |x: i64| x - r) {
+        s += f(1) + g(1) * 0;
+    }
+    print(s, "\n");
+}
+
+// out: 2 5
+// out: 7
+// out: 3
+// out: 6
+// out: 5
+// out: 3 503
+// out: 0
+// out: 12
+// out: 7

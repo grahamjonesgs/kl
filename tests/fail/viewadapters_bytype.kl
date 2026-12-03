@@ -1,0 +1,23 @@
+// Milestone V-a (plan §32.5, VA26, loans by type): in a function with a
+// view instance, a value holding a closure type only on some paths keeps
+// that closure's loans on all of them, as Rust's lifetime in the type
+// does: `o` set to `None` still carries the closure's loan of `n` (rustc:
+// E0506). (Main's flow rule, kept in a function without a view instance,
+// accepts it.)
+
+fn main() {
+    var n = 7;
+    var k = 1;
+    let m = (0..3).map(|x| x + k);
+    var o = Some(|| n);
+    o = None;
+    n = 9;
+    match o {
+        Some(g) => print(g(), "\n"),
+        None => print("none\n"),
+    }
+    let s: i64 = m.sum();
+    print(s, "\n");
+}
+
+// error: viewadapters_bytype.kl:14:5: error: cannot assign to `n` while a read-only view of `n` is in use

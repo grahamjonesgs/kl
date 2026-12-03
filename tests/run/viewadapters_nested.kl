@@ -1,0 +1,81 @@
+// Milestone V-a (plan §32.15: p23, p28, p42; §32.16): adapters nested
+// over adapters holding view closures, and the other adapters given one:
+// `zip`, `chain`, `skip`, `step_by`, `take_while`, `skip_while`,
+// `flat_map` (an inner value closure), `inspect`, `scan`, `map_while`,
+// `filter_map`.
+
+fn main() {
+    // p23: a map over a filter, each closure viewing its own `var`.
+    var lim = 5;
+    var scale = 10;
+    let s: i64 = (0..10).filter(|x| *x > lim).map(|x| x * scale).sum();
+    lim = 0;
+    scale = 0;
+    print(s, " ", lim + scale, "\n");
+
+    // p28: a view adapter zipped with a value iterator.
+    let k = 3;
+    for (a, b) in (0..3).map(|x| x * k).zip(10..13) {
+        print(a + b, " ");
+    }
+    print("\n");
+
+    // p42: two adapters writing different variables, zipped.
+    var a = 0;
+    var b = 0;
+    for (x, y) in (0..3).map(|x| { a += x; x }).zip((0..3).map(|y| { b += 10 * y + 1; y })) {
+        print(x + y, " ");
+    }
+    print(a * 10 + b, "\n");
+
+    // Enumerate<Map<Filter<..>>>.
+    var off = 1;
+    for (i, v) in (0..8).filter(|x| *x % 2 == off).map(|x| x * off * 2).enumerate() {
+        print(i, "=", v, " ");
+    }
+    off = 0;
+    print(off, "\n");
+
+    // `chain`, `skip`, `step_by`, `take_while`, `skip_while`.
+    let t = 4;
+    let c: i64 = (0..3).map(|x| x + t).chain((0..2).map(|x| x * t)).sum();
+    let sk: i64 = (0..6).map(|x| x * t).skip(3).sum();
+    let st: i64 = (0..9).map(|x| x + t).step_by(4).sum();
+    let tw: i64 = (0..10).take_while(|x| *x < t).sum();
+    let sw: i64 = (0..10).skip_while(|x| *x < t).sum();
+    print(c, " ", sk, " ", st, " ", tw, " ", sw, "\n");
+
+    // `flat_map` (the inner iterator a value), `inspect`, `scan`,
+    // `map_while`, `filter_map`.
+    var seen = 0;
+    let fm: i64 = (0..3).flat_map(|x| 0..x + t).inspect(|_| seen += 1).sum();
+    print(fm, " ", seen, "\n");
+    let base = 100;
+    let sc: i64 = (1..4).scan(0, |acc, x| {
+        *acc += x;
+        Some(*acc + base)
+    }).sum();
+    let mw: i64 = (0..10).map_while(|x| if x < t { Some(x * base) } else { None }).sum();
+    let fmp: i64 = (0..6).filter_map(|x| if x % 2 == 0 { Some(x + base) } else { None }).sum();
+    print(sc, " ", mw, " ", fmp, "\n");
+
+    // A closure writing one `var` and reading another, given beside an
+    // adapter reading that one (the corpus's finding: the read-only loans
+    // don't conflict, VA31).
+    var k = 3;
+    var got = 0;
+    let r: i64 = (0..4).map(|x| x + k).inspect(|x| got += *x + k).sum();
+    print(r, " ", got, "\n");
+    k = 0;
+    print(k, "\n");
+}
+
+// out: 300 0
+// out: 10 14 18 
+// out: 0 2 4 63
+// out: 0=2 1=6 2=10 3=14 0
+// out: 19 48 24 6 39
+// out: 31 15
+// out: 310 600 306
+// out: 18 30
+// out: 0

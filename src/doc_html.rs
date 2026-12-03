@@ -11,7 +11,7 @@
 
 use std::fmt::Write as _;
 
-use crate::doc::{Device, Doc, Item, Kind, Link, Page, Piece, Set};
+use crate::doc::{Device, Doc, Item, Kind, Link, Member, Page, Piece, Set};
 use crate::doc_builtins::{BUILTINS, Builtin, GROUPS};
 use crate::markdown::{self, escape};
 
@@ -157,7 +157,9 @@ impl R<'_> {
         out.push_str("</div>\n");
         let _ = write!(out, "<pre class=\"sig\"><code>{}</code></pre>\n", self.sig(here, &it.sig));
         out.push_str(&self.doc_div(here, m, &it.doc, h + 1));
-        if !it.members.is_empty() {
+        // A function's view parameters (milestone V-a), apart.
+        let (views, members): (Vec<&Member>, Vec<&Member>) = it.members.iter().partition(|mb| matches!(it.kind, Kind::Fn | Kind::Method) && mb.id.contains(".view."));
+        if !members.is_empty() {
             let what = match it.kind {
                 Kind::Enum => "Variants",
                 Kind::Trait => "Methods and implementations",
@@ -166,12 +168,20 @@ impl R<'_> {
                 _ => "Fields",
             };
             let _ = write!(out, "<p class=\"members-head\">{what}</p>\n<dl class=\"members\">\n");
-            for mb in &it.members {
+            for mb in &members {
                 let mid = self.id(Some(p), &mb.id);
                 let _ = write!(out, "<dt id=\"{}\"><a class=\"anchor\" href=\"#{}\">#</a><code>{}</code>{}</dt>\n", escape(&mid), escape(&mid), self.sig(here, &mb.sig), self.src_link(mb.at.unwrap_or(p), mb.line));
                 if !mb.doc.text.trim().is_empty() {
                     let _ = write!(out, "<dd>{}</dd>\n", self.md(here, m, &mb.doc.text, h + 1));
                 }
+            }
+            out.push_str("</dl>\n");
+        }
+        if !views.is_empty() {
+            out.push_str("<p class=\"members-head\">View parameters</p>\n<dl class=\"members\">\n");
+            for mb in &views {
+                let mid = self.id(Some(p), &mb.id);
+                let _ = write!(out, "<dt id=\"{}\"><a class=\"anchor\" href=\"#{}\">#</a><code>{}</code>{}</dt>\n", escape(&mid), escape(&mid), self.sig(here, &mb.sig), self.src_link(mb.at.unwrap_or(p), mb.line));
             }
             out.push_str("</dl>\n");
         }

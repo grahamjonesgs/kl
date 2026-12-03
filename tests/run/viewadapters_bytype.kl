@@ -1,0 +1,36 @@
+// Milestone V-a (plan §32.5, VA26, loans by type): a value whose closure
+// type's evaluation views `n` carries that loan wherever it may be used,
+// whatever it holds: here every use is before `n` changes, so it is
+// accepted, whether the slot is emptied, swapped or refilled.
+
+struct Slot<F> { o: Option<F> }
+
+impl<F: Fn() -> i64> Slot<F> {
+    fn put(var self, f: F) {
+        self.o = Some(f);
+    }
+
+    fn fire(self) -> i64 {
+        match self.o {
+            Some(g) => g(),
+            None => 0,
+        }
+    }
+}
+
+fn main() {
+    var n = 7;
+    let c = || n * 2;
+    var s = Slot { o: Some(c) };
+    var e = Slot { o: Some(c) };
+    e = Slot { o: None };
+    swap(&s, &e);
+    print(s.fire(), " ", e.fire(), " ");
+    s.put(c);
+    print(s.fire(), "\n");
+    n = 9;
+    print(n, "\n");
+}
+
+// out: 0 14 14
+// out: 9

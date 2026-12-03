@@ -11,8 +11,8 @@ struct Big {
     c: i64,
 }
 
-fn keep<G: Fn() -> i64>(g: G) -> G {
-    g
+fn keep<G: Fn() -> i64>(g: G) -> box G {
+    var b = alloc(G); *b = g; b
 }
 
 fn parse(x: i64) -> Option<i64> {

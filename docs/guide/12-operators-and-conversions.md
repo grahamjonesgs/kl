@@ -636,56 +636,66 @@ take `&mut self`: on a `var`, or through a writable view, they leave the
 rest of the iterator there (`it.any(|x| x == 3)` then `it.next()`); on a
 temporary, `(0..10).any(...)`, the rest is dropped.
 
-**A lazy adapter can't keep a closure that holds a view.** The adapters
-are structs that keep their function (`iter.Map<I, F, B>`), and a struct
-can't hold a view (chapter 6); a closure holds one as soon as it reads a
-`var`, a `str` or slice, an owner it only reads, `self`, or a `let` over 16
-bytes (chapter 7's capture rules). The consumers only call their function,
-so they take every closure; so do `Option`'s methods (chapter 9) and the
-sorts (chapter 5). Each refusal says which of these to write:
-
-| Refused | Why | Write instead |
-|---|---|---|
-| `xs.into_iter().map(\|x\| x * scale)`, `scale` a `var` | it views a `var` it reads | `let scale = scale;` first, or `move \|x\| x * scale` (both copy it; offered as fixes) |
-| `.map(\|x\| { total += x; x * 2 })`, a `var` written | it views `total` writably | a consumer, `.for_each(\|x\| { total += x; ... })` or `.fold(...)`, or a `for` loop; never `move`, which would count in a copy |
-| `idx.into_iter().map(\|i\| names[i])`, `names: []str` or a `[dyn]String` | it holds a view | a `for` loop or a consumer (`fold` into what is needed); if `names` is an owner not used afterwards, `move` moves it in |
-| `words.into_iter().filter(\|w\| w != target)`, `target: str` | it holds a view | `.fold(0, \|n, w\| if w != target { n + 1 } else { n })`, `.any`, `.find`, `.position`, or a `for` loop |
-| `(0..n).filter(\|i\| xs[*i] > 0).count()`, `xs` a slice | it holds a view | `(0..n).fold(0, \|c, i\| if xs[i] > 0 { c + 1 } else { c })` |
-| `.map(\|x\| x * self.k)` in a method | it views `self` | `let k = self.k;` first |
-| `.map(\|i\| table[i])`, `let table: [64]u8` | a `let` over 16 bytes is viewed | `move \|i\| table[i]` (copies it, explicitly), or a consumer |
+**Adapters that hold a closure holding a view.** The adapters are structs
+that keep their function (`iter.Map<I, F, B>`), and a closure holds a view
+as soon as it reads a `var`, a `str` or slice, an owner it only reads,
+`self`, or a `let` over 16 bytes (chapter 7's capture rules). An adapter
+holding such a closure is a view itself, as a tuple holding a view is
+(chapter 6, "Views that hold closures"): it lives in locals, parameters and
+temporaries, and while it may still be used, what its closures view can't
+change but as they change it. After its last use (a consumer, the end of a
+`for`), it can:
 
 ```kl
 fn count_long(words: []const str, min: i64) -> i64 {
-    // `.filter(|i| words[*i].len >= min)` would keep a view of `words`:
-    // a consumer only calls its closure.
-    (0..words.len).fold(0, |n, i| if words[i].len >= min { n + 1 } else { n })
+    // The adapter holds a view of `words`, and the consumer takes it.
+    (0..words.len).filter(|i| words[*i].len >= min).count()
 }
 
 fn main() {
     let ws = ["pump", "door", "fan", "valve"];
     var limit = 3;
     limit += 1;
-    let limit = limit; // a copy, which the closure copies in turn
-    // `move` copies the array (64 bytes) into the closure.
-    let long = (0..ws.len).map(move |i| ws[i].len).filter(|n| *n >= limit).count();
-    print(count_long(ws[..], 4), " ", long, "\n");
+    // `big` views `limit` and `ws`: neither can change in the loop.
+    let big = (0..ws.len).map(|i| ws[i].len).filter(|n| *n >= limit);
+    var n = 0;
+    for _ in big {
+        n += 1;
+    }
+    limit = 0; // fine: `big` is used up
+    print(count_long(ws[..], 4), " ", n, " ", limit, "\n");
 }
 ```
 ```text output
-3 3
+3 3 0
 ```
 
-Without `move`, the closure would view `ws`, an array over 16 bytes:
+Writing what a live adapter's closure views is refused, as for any view:
 
 ```kl fail
 fn main() {
-    let ws = ["pump", "door", "fan", "valve"];
-    let long = (0..ws.len).map(|i| ws[i].len).count();
+    var lim = 2;
+    let m = (0..6).filter(|x| *x > lim);
+    for v in m {
+        lim = v;
+    }
 }
 ```
 ```text error
-error: `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
+error: cannot assign to `lim` while a read-only view of `lim` is in use
 ```
+
+A generic function given such an adapter (or a struct or closure holding
+one) works when its type parameter *admits views*: it only moves its values,
+calls them, views them and returns them (chapter 10, "Type parameters that
+admit views"). What is still refused, and why:
+
+| Refused | Why | Write instead |
+|---|---|---|
+| keeping it: in a `[dyn]`, a `box`, an array, a global, a struct with a `Drop` | a view can't be stored (chapter 6) | use it where it is made, or collect what it gives (`for`, `fold`) |
+| an adapter put in an `Option` or a tuple, or moved into a closure | an iterator is an owner (it moves; `v.into_iter().map(...)` owns `v` too), and an `Option`, a tuple or a closure can't hold an owner and a view (chapter 6) | use it where it is made: `.sum()`, a `for` loop; or `move` the views' values into the closure |
+| an item that is a view (`type Item = T` given a closure) | items are stored by the adapters (`peekable`) | an index or an owner as the item |
+| a plain view (`str`, `*T`, a slice) given to a type parameter | a generic body may keep its `T` | a view parameter (`*const T`, `[]const T`), or an owner |
 
 **Ranges are iterators too**, with the same methods: `let t: i64 =
 (1..=10).sum();`, `(0..5).zip(fib(100))`. A `for` over a range, `rev()` and `step_by(k)` at
@@ -914,9 +924,9 @@ allocates.
 - **Handlers**: an operator or conversion of klc's traits is checked at each
   instance: an `every` handler adding `Fixed`s is fine though some other
   `impl ops.Add` of the program allocates.
-- **Iterators**: a lazy adapter (`map`, `filter`, ...) can't keep a closure
-  that holds a view (above: a consumer, `Option`'s methods and the sorts
-  take any); `map`'s, `filter_map`'s, `map_while`'s and `scan`'s types read
+- **Iterators**: a lazy adapter (`map`, `filter`, ...) holding a closure
+  that holds a view is a view itself (above), so it can't be stored or put
+  beside an owner (Rust's adapters may be, with their lifetimes); `map`'s, `filter_map`'s, `map_while`'s and `scan`'s types read
   with one argument more than Rust's (`iter.Map<I, F, B>`, `B` the
   closure's result).
   No `try_fold`, `try_for_each` (no `Try` trait), `partition`, `unzip` (no

@@ -1,0 +1,21 @@
+// Milestone V-a (plan §32.8.4, VA12; p17): a view instance's literal has
+// its view fields checked apart where it is made, as a tuple's elements
+// (milestone TH): two copies of a closure writing `n` in one struct are
+// two writable views of `n` (rustc: E0382, the `&mut` moved twice). A
+// field assigned another view of what the instance holds is the same.
+
+struct Pair<A, B> { a: A, b: B }
+
+fn lit() {
+    var n = 0;
+    let c = |x: i64| n += x;
+    let p = Pair { a: c, b: c };
+    (p.a)(1);
+}
+
+fn main() {
+    lit();
+}
+
+// error: viewadapters_apart.kl:12:13: error: this `Pair` holds two views of `n`, and one of them is writable
+// error: whatever gets a `Pair` takes its views to be apart

@@ -715,7 +715,7 @@ fn callable_view(t: &Type, d: &crate::types::Defs) -> bool {
 }
 
 /// The calls accepted pending the verdicts, checked (milestone J).
-pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, funcs: &[(usize, hir::Func)], rescued: &[(Span, ParamId)], diags: &mut Diags) {
+pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, funcs: &[(usize, hir::Func)], rescued: &[(Span, ParamId)], j_why: &[((Span, ParamId), Reason)], diags: &mut Diags) {
     let obs = std::mem::take(&mut *g.obligations.borrow_mut());
     let mut seen: Vec<(Span, ParamId)> = Vec::new();
     for o in obs {
@@ -766,6 +766,10 @@ pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, funcs: &[(usize, hir:
         if let Some((m, t)) = crate::jlib::adapter_fn(g, o.func) {
             let mut d = Diag::error(o.span, format!("`{m}` keeps its closure (in an `iter.{t}`), so the closure can't hold a view"))
                 .note(None, format!("the closure (`{shown}`) holds a view, so it can be given only to a function that only calls it; a lazy adapter keeps it until the values are asked for"));
+            // Why it can't hold one even as a view adapter (milestone V-a).
+            if let Some((_, (at, what))) = j_why.iter().find(|(k, _)| *k == (o.span, o.param)) {
+                d = d.note(Some(*at), format!("`{m}` can't hold one here: {what}"));
+            }
             d = closure_helps(g, &o.arg, o.stmt_lo, &|decl: Span, after: u32| written_after(funcs, decl, after), d);
             // (In a method: what it needs from `self`, copied first;
             // §30.6.6's table.)
@@ -780,6 +784,13 @@ pub(crate) fn check_obligations(g: &Globals, v: &Verdicts, funcs: &[(usize, hir:
             .note(None, format!("the closure (`{shown}`) holds a view, so it can be given only to a function that only calls it"));
         if let Some((at, what)) = why {
             d = d.note(Some(at), format!("`{who}` keeps it: {what}"));
+        }
+        // Why it can't hold one through V-a either (milestone V-a), where
+        // that is another reason.
+        if let Some((_, (at, what))) = j_why.iter().find(|(k, _)| *k == (o.span, o.param))
+            && !d.notes.iter().any(|(_, n)| n.ends_with(what.as_str()))
+        {
+            d = d.note(Some(*at), format!("`{who}` can't hold one here: {what}"));
         }
         d = closure_helps(g, &o.arg, o.stmt_lo, &|decl: Span, after: u32| written_after(funcs, decl, after), d);
         diags.push(d);

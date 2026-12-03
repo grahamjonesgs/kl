@@ -47,11 +47,13 @@ pub(crate) struct ViewObligation {
     /// Also J's obligation (an `Fn`-bounded parameter given a view
     /// closure): J's check reports it unless this one is met.
     pub j: bool,
+    /// An implicit trait call's note (fix OP).
+    pub implicit: Option<String>,
 }
 
 /// Whether V-a's type arguments are accepted (milestone V-a's switch,
 /// plan §32.17: on once D sees view instances).
-const ENABLED: bool = false;
+const ENABLED: bool = true;
 
 thread_local! {
     /// Work the verdicts out for every program (the unit tests).
@@ -561,6 +563,18 @@ impl<'a> Model<'a> {
         true
     }
 
+    /// The own parameter, matching `q` of the trait method declared by `f`,
+    /// of the `impl` for `self_t`'s head that writes the method (None if
+    /// none does).
+    fn override_param(&self, f: usize, q: ParamId, self_t: &Type) -> Option<ParamId> {
+        let g = self.g;
+        let d = g.defs();
+        let Some(TraitFn::Decl(t, mi)) = g.funcs[f].trait_fn.clone() else { return None };
+        let h = crate::types::head_of(self_t, &d)?;
+        let k = self.own_params(f).iter().position(|x| *x == q)?;
+        g.traits.impls.iter().filter(|im| im.trait_ == t && im.head == h).find_map(|im| im.methods.get(mi).copied().flatten()).and_then(|fi| self.own_params(fi).get(k).copied())
+    }
+
     /// The library function a built-in `impl` of trait `t` calls (`Sum`:
     /// `sum_of`; `Product`: `product_of`).
     fn builtin_body(&self, t: TraitId) -> Option<usize> {
@@ -682,11 +696,18 @@ impl<'a> Model<'a> {
                 if matches!(g.funcs[ff].trait_fn, Some(TraitFn::Decl(..))) && self_t.is_some_and(|s| crate::types::has_param(s, &d)) {
                     return self.decl_any(ff, q);
                 }
+                // At a known head, the `impl` that overrides the method, if
+                // one does (VA22).
+                if let Some(qi) = self_t.and_then(|s| self.override_param(ff, q, s)) {
+                    return self.admits(q) && self.admits(qi);
+                }
                 self.admits(q)
             }
             ParamOf::Trait(t) => {
                 if self.instance(&o.arg).is_some() {
                     self.admits(q)
+                } else if let Some(r) = self.head_impl(t, &o.arg) {
+                    self.admits(q) && r.is_none()
                 } else {
                     self.self_any(t)
                 }
@@ -706,10 +727,75 @@ impl<'a> Model<'a> {
         }
     }
 
+    /// The `impl` of trait `t` for the `Option`, `Result` or tuple `arg`
+    /// (a concrete `Self`, VA22): Some(None) when each of its parameters
+    /// given a closure-held view admits views, Some(Some(reason)) when one
+    /// doesn't; None when there is no such `impl`.
+    fn head_impl(&self, t: TraitId, arg: &Type) -> Option<Option<Reason>> {
+        let g = self.g;
+        let d = g.defs();
+        let h = crate::types::head_of(arg, &d)?;
+        if !matches!(h, Head::Option | Head::Result | Head::Tuple(_)) {
+            return None;
+        }
+        // (Every `impl` of the trait for the head: a generic trait may have
+        // several, `Add<L>` and `Add<N>`; each must do.)
+        let cands: Vec<&crate::types::ImplDef> = g.traits.impls.iter().filter(|im| im.trait_ == t && im.head == h).collect();
+        if cands.is_empty() {
+            return None;
+        }
+        for im in cands {
+            if let Some(r) = self.one_head_impl(im, arg) {
+                return Some(Some(r));
+            }
+        }
+        Some(None)
+    }
+
+    fn one_head_impl(&self, im: &crate::types::ImplDef, arg: &Type) -> Option<Reason> {
+        let g = self.g;
+        let d = g.defs();
+        let mut binds: Vec<(ParamId, Type)> = Vec::new();
+        fn unify(a: &Type, b: &Type, d: &crate::types::Defs, out: &mut Vec<(ParamId, Type)>) {
+            match (a, b) {
+                (Type::Param(p), t) => out.push((*p, t.clone())),
+                (Type::Struct(x), Type::Struct(y)) if d.structs[*x].tuple && d.structs[*y].tuple => {
+                    for ((_, fa), (_, fb)) in d.structs[*x].fields.iter().zip(&d.structs[*y].fields) {
+                        unify(fa, fb, d, out);
+                    }
+                }
+                (Type::Tagged(x), Type::Tagged(y)) => {
+                    if let (Some((_, aa)), Some((_, bb))) = (&d.enums[*x].generic, &d.enums[*y].generic) {
+                        for (fa, fb) in aa.iter().zip(bb) {
+                            unify(fa, fb, d, out);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        unify(&im.ty, arg, &d, &mut binds);
+        if im.derived {
+            return None;
+        }
+        for (p, t) in binds {
+            if crate::types::closure_held(&t, &d) && !self.admits(p) {
+                return Some(self.v.admits.get(&p).cloned().flatten().unwrap_or((g.params[p].span, format!("it keeps its `{}`", self.pname(p)))));
+            }
+        }
+        None
+    }
+
     /// Why obligation `o` isn't met (the first reason found).
     fn why(&self, o: &ViewObligation) -> Option<Reason> {
         let g = self.g;
         let q = o.param;
+        if let ParamOf::Trait(t) = g.params[q].of
+            && self.instance(&o.arg).is_none()
+            && let Some(Some(r)) = self.head_impl(t, &o.arg)
+        {
+            return Some(r);
+        }
         if let ParamOf::Struct(_) | ParamOf::Enum(_) = g.params[q].of {
             let o2 = match g.params[q].of {
                 ParamOf::Struct(s) => (false, s),
@@ -729,6 +815,13 @@ impl<'a> Model<'a> {
         }
         if let Some(Some(r)) = self.v.admits.get(&q) {
             return Some(r.clone());
+        }
+        let self_t = o.gens.first().and_then(|s| matches!(g.params[*s].of, ParamOf::Trait(_)).then(|| o.targs.first()).flatten());
+        if let ParamOf::Func(ff) = g.params[q].of
+            && let Some(qi) = self_t.and_then(|s| self.override_param(ff, q, s))
+            && let Some(Some((sp, w))) = self.v.admits.get(&qi)
+        {
+            return Some((*sp, format!("the `impl` for `{}` writes it: {w}", self.show(self_t.unwrap()))));
         }
         // A conjunction's member: the first that doesn't admit.
         let mut first: Option<Reason> = None;
@@ -994,7 +1087,7 @@ impl FnChecker<'_> {
         if !crate::types::closure_held(t, &d) {
             return false;
         }
-        self.g.view_obligations.borrow_mut().push(ViewObligation { param: p, arg: t.clone(), span, gens: gens.to_vec(), targs: targs.to_vec(), stmt_lo: self.stmt_los.last().copied().flatten(), j: false });
+        self.g.view_obligations.borrow_mut().push(ViewObligation { param: p, arg: t.clone(), span, gens: gens.to_vec(), targs: targs.to_vec(), stmt_lo: self.stmt_los.last().copied().flatten(), j: false, implicit: self.implicit_note.clone() });
         true
     }
 
@@ -1005,7 +1098,7 @@ impl FnChecker<'_> {
         if !ENABLED || self.fn_value_targs || !crate::types::closure_held(t, &d) {
             return;
         }
-        self.g.view_obligations.borrow_mut().push(ViewObligation { param: p, arg: t.clone(), span, gens: gens.to_vec(), targs: targs.to_vec(), stmt_lo: self.stmt_los.last().copied().flatten(), j: true });
+        self.g.view_obligations.borrow_mut().push(ViewObligation { param: p, arg: t.clone(), span, gens: gens.to_vec(), targs: targs.to_vec(), stmt_lo: self.stmt_los.last().copied().flatten(), j: true, implicit: self.implicit_note.clone() });
     }
 }
 
@@ -1026,20 +1119,23 @@ fn word(g: &Globals, t: &Type) -> &'static str {
 /// is one to check (VA14): a closure-held view given to a parameter that
 /// isn't J's call-only one. Returns J's obligations V-a meets (J's check
 /// leaves them), and the verdicts if they were worked out.
-pub(crate) fn check(g: &Globals, jv: &Verdicts, funcs: &[(usize, hir::Func)], diags: &mut Diags) -> (Vec<(Span, ParamId)>, Option<ViewVerdicts>) {
+pub(crate) fn check(g: &Globals, jv: &Verdicts, funcs: &[(usize, hir::Func)], diags: &mut Diags) -> (Vec<(Span, ParamId)>, Vec<((Span, ParamId), Reason)>, Option<ViewVerdicts>) {
     let obs = std::mem::take(&mut *g.view_obligations.borrow_mut());
     let needed = FORCE.with(|f| f.get()) || obs.iter().any(|o| !o.j || !matches!(g.params[o.param].of, ParamOf::Func(f) if jv.is_call_only(f, o.param)));
     if !needed {
-        return (Vec::new(), None);
+        return (Vec::new(), Vec::new(), None);
     }
     let mut m = Model::new(g, funcs, jv);
     m.run();
     let mut rescued = Vec::new();
+    let mut j_why = Vec::new();
     let mut seen: Vec<(Span, ParamId)> = Vec::new();
     for o in obs {
         if o.j {
             if m.met(&o) {
                 rescued.push((o.span, o.param));
+            } else if let Some(r) = m.why(&o) {
+                j_why.push(((o.span, o.param), r));
             }
             continue;
         }
@@ -1058,13 +1154,16 @@ pub(crate) fn check(g: &Globals, jv: &Verdicts, funcs: &[(usize, hir::Func)], di
         if let Some((at, what)) = m.why(&o) {
             diag = diag.note(Some(at), format!("{who} keeps it: {what}"));
         }
+        if let Some(n) = &o.implicit {
+            diag = diag.note(None, n.clone());
+        }
         // J's helps, for the closure the value holds.
         if let Some(c) = held_closure(g, &o.arg) {
             diag = super::callonly::closure_helps(g, &c, o.stmt_lo, &|_, _| true, diag);
         }
         diags.push(diag);
     }
-    (rescued, Some(m.v))
+    (rescued, j_why, Some(m.v))
 }
 
 /// The first view closure a value of type `t` holds, for the helps.
@@ -1083,9 +1182,90 @@ fn held_closure(g: &Globals, t: &Type) -> Option<Type> {
     }
 }
 
+/// Does the program write a closure or an `Fn` bound (JD53's gate for the
+/// tools' verdict lines)? (The library's own aren't counted.)
+pub(crate) fn closures_written(g: &Globals) -> bool {
+    let lib = |sp: Span| g.mods.list[g.mods.at(sp.lo)].builtin;
+    g.structs.iter().any(|s| s.closure.as_ref().is_some_and(|c| !lib(c.span))) || g.params.iter().any(|p| !lib(p.span) && p.insts.iter().any(|i| g.traits.lang.fn_kind(i.trait_).is_some()))
+}
+
 /// The verdicts for every parameter, for the unit tests and the tools.
 pub(crate) fn verdicts(g: &Globals, funcs: &[(usize, hir::Func)], jv: &Verdicts) -> ViewVerdicts {
     let mut m = Model::new(g, funcs, jv);
     m.run();
     m.v
+}
+
+/// The mixed rule on the concrete types (milestone V-a, VA29, in place of
+/// VA28's sets): no tuple, `Option`, `Result` or closure type in `f`'s
+/// typed tree (its locals' and expressions' types, and every type they
+/// hold) both owns memory and holds a view, but J's own closures that
+/// capture a call-only parameter by value (`call_only`: the closure
+/// template's field type is such a parameter). Reported once per type, at
+/// its first expression (with `inst`, the instance's name).
+pub(crate) fn mixed_in(d: &crate::types::Defs, f: &hir::Func, call_only: &dyn Fn(ParamId) -> bool, inst: Option<&str>, told: &mut Vec<Type>, diags: &mut Diags) {
+    fn mixed_part(t: &Type, d: &crate::types::Defs, call_only: &dyn Fn(ParamId) -> bool, seen: &mut Vec<Type>) -> Option<Type> {
+        if seen.contains(t) {
+            return None;
+        }
+        seen.push(t.clone());
+        if !crate::types::view_like(t, d) {
+            return None;
+        }
+        let container = match t {
+            Type::Struct(id) => {
+                let s = &d.structs[*id];
+                let tm = s.inst.as_ref().map_or(*id, |(tm, _)| *tm);
+                let jkind = d.structs[tm].closure.is_some() && d.structs[tm].fields.iter().any(|(_, ft)| matches!(ft, Type::Param(q) if call_only(*q)));
+                (s.tuple || d.structs[tm].closure.is_some()) && !jkind
+            }
+            Type::Tagged(id) => d.enums[*id].generic.is_some(),
+            _ => false,
+        };
+        if container && crate::types::owns(t, d) {
+            return Some(t.clone());
+        }
+        match t {
+            Type::Ptr(e, _) | Type::Slice(e, _) | Type::Array(e, _) | Type::Dyn(e) => mixed_part(e, d, call_only, seen),
+            Type::Struct(id) => d.structs[*id].fields.iter().find_map(|(_, ft)| mixed_part(ft, d, call_only, seen)),
+            Type::Tagged(id) => match &d.enums[*id].generic {
+                Some((_, args)) => args.iter().find_map(|a| mixed_part(a, d, call_only, seen)),
+                None => d.enums[*id].variants.iter().find_map(|v| v.fields.iter().find_map(|ft| mixed_part(ft, d, call_only, seen))),
+            },
+            _ => None,
+        }
+    }
+    let mut seen: Vec<Type> = Vec::new();
+    let mut found: Vec<(Span, Type, Type)> = Vec::new();
+    let mut look = |t: &Type, span: Span| {
+        if let Some(m) = mixed_part(t, d, call_only, &mut seen)
+            && !told.contains(&m)
+        {
+            told.push(m.clone());
+            found.push((span, t.clone(), m));
+        }
+    };
+    for l in &f.locals {
+        look(&l.ty, l.span);
+    }
+    crate::own::walk_block(&f.body, &mut |e| look(&e.ty, e.span), &mut |_| {});
+    for (span, t, m) in found {
+        let show = |t: &Type| crate::types::TypeDisplay { ty: t, defs: *d }.to_string();
+        let what = match &m {
+            Type::Tagged(id) => match &d.enums[*id].generic {
+                Some((crate::types::Builtin::Option, _)) => "an `Option`",
+                _ => "a `Result`",
+            },
+            Type::Struct(id) if d.structs[*id].tuple => "a tuple",
+            _ => "a closure",
+        };
+        let mut diag = Diag::error(span, format!("{what} can't both be an owner and hold a view: `{}`", show(&m)));
+        if t != m {
+            diag = diag.note(None, format!("it is part of this value, of type `{}`", show(&t)));
+        }
+        if let Some(name) = inst {
+            diag = diag.note(None, format!("in `{name}`, made for these type arguments"));
+        }
+        diags.push(diag.note(None, "an iterator adapter (or another view instance) that owns memory, beside or inside a value that holds a view, would be both moved and lent").help("use it where it is made: `.sum()`, a `for` loop; or give it what it needs by value (`move`)"));
+    }
 }

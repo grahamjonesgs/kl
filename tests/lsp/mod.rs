@@ -393,6 +393,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     traits(s)?;
     closures(s)?;
     closures_lib(s)?;
+    viewadapters(s)?;
     traits_review_c::traits_review_c(s)?;
     gtraits(s)?;
     fixes_x(s)?;
@@ -1759,6 +1760,29 @@ fn gtraits(s: &mut Session) -> Result<(), String> {
 }
 
 /// Milestone J-b's library in the language server (plan §30.9).
+/// Milestone V-a (plan §32.12): hover says whether a type parameter
+/// admits views (or why it keeps its values), and what a local holding a
+/// view instance views.
+fn viewadapters(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/viewadapters");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with view adapters", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(5200, "textDocument/hover", &at(&uri, pos(&text, "I: Iterator<Item", 0, 0)))?;
+    has("hover on a parameter admitting views", &h, &["a type parameter of `total`", "may be a view: given an iterator or a value holding a closure that holds views, it only moves, calls, views and returns it"])?;
+    let h = s.request(5201, "textDocument/hover", &at(&uri, pos(&text, "keep<T>", 0, 5)))?;
+    has("hover on a parameter keeping its values", &h, &["a type parameter of `keep`", "keeps it, so it can't be a view: its result `[dyn]T` holds `T` in another type (line 22)"])?;
+    let h = s.request(5202, "textDocument/hover", &at(&uri, pos(&text, "Button<F> { on_press", 0, 7)))?;
+    has("hover on a struct's parameter", &h, &["may be a view"])?;
+    let h = s.request(5203, "textDocument/hover", &at(&uri, pos(&text, "let big", 0, 4)))?;
+    has("hover on a local holding a view adapter", &h, &["a view: it holds `{closure@main.kl:30:30}`, which views `lim` (read-only); while it may be used, `lim` can't be changed but as its closures do"])?;
+    let h = s.request(5204, "textDocument/hover", &at(&uri, pos(&text, "var b = Button", 0, 4)))?;
+    has("hover on a local holding a `Button` of a closure", &h, &["which views `sum` (writable)"])?;
+    Ok(())
+}
+
 fn closures_lib(s: &mut Session) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/closures_lib");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();

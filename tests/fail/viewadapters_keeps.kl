@@ -1,0 +1,100 @@
+// Milestone V-a (plan §32.4.1, §32.11; p08, p20, p38, b1): a closure that
+// holds a view, or a value holding one (an adapter, a struct), given to a
+// type parameter that doesn't admit views: one that stores, boxes, makes,
+// measures, compares, copies or prints its values, an item, a struct
+// with a `Drop`, an `impl` for an `Option` that keeps it. Each is refused
+// with the reason; the closure's helps are J's.
+
+fn keep<T>(x: T) -> [dyn]T {
+    var v: [dyn]T = [];
+    append(&v, x);
+    v
+}
+
+fn boxed<I>(it: I) -> box I {
+    var b = alloc(I);
+    *b = it;
+    b
+}
+
+fn arr<T: Copy>(x: T) -> [2]T {
+    [x, x]
+}
+
+fn size<T>(x: T) -> i64 {
+    size_of(T)
+}
+
+fn dup<T: Clone>(x: T) -> T {
+    clone(x)
+}
+
+fn same<T: PartialEq>(a: T, b: T) -> bool {
+    a == b
+}
+
+fn show<T: Display>(x: T) {
+    print(x, "\n");
+}
+
+/// p38: `T` is `One`'s item (VA7).
+struct One<T> { x: Option<T> }
+
+impl<T: Copy> Iterator for One<T> {
+    type Item = T;
+    fn next(var self) -> Option<T> {
+        let x = self.x;
+        self.x = None;
+        x
+    }
+}
+
+/// A struct with a `Drop` (VA8).
+struct Guard<F> { f: F }
+
+impl<F> Drop for Guard<F> {
+    fn drop(var self) {}
+}
+
+/// b1: an `impl` for `Option` that makes a `T` (VA21).
+trait Fire {
+    fn fire(self: Self) -> i64;
+}
+
+impl<T: Fn() -> i64> Fire for Option<T> {
+    fn fire(self: Self) -> i64 {
+        let p = alloc(T);
+        let r = (*p)();
+        free(p);
+        r
+    }
+}
+
+fn go<T: Fire>(t: T) -> i64 {
+    t.fire()
+}
+
+fn main() {
+    var scale = 2;
+    let a = keep((0..4).map(|x| x * scale));
+    let b = boxed((0..4).filter(|x| *x > scale));
+    let c = arr(|| scale);
+    let d = size(|| scale);
+    let o = One { x: Some(|| scale) };
+    let g = Guard { f: || scale };
+    let f = go(Some(|| scale));
+}
+
+// error: viewadapters_keeps.kl:79:13: error: `keep` keeps its `T`, so the iterator given for it can't hold a view
+// error: `keep` keeps it: its result `[dyn]T` holds `T` in another type
+// error: = help: write `move` to copy (or move) `scale` into the closure
+// error: viewadapters_keeps.kl:80:13: error: `boxed` keeps its `I`, so the iterator given for it can't hold a view
+// error: viewadapters_keeps.kl:81:13: error: `arr` keeps its `T`, so the closure given for it can't hold a view
+// error: viewadapters_keeps.kl:82:13: error: `size` keeps its `T`, so the closure given for it can't hold a view
+// error: `size` keeps it: `size_of`/`align_of` of a type holding `T`
+// error: viewadapters_keeps.kl:83:13: error: `One` keeps its `T`, so the closure given for it can't hold a view
+// error: an iterator's items can't be views yet
+// error: viewadapters_keeps.kl:84:13: error: `Guard` keeps its `F`, so the closure given for it can't hold a view
+// error: `Guard` keeps it: `Guard` has a `Drop`, which could call what its `F` holds
+// error: viewadapters_keeps.kl:85:13: error: `go` keeps its `T`, so the value given for it can't hold a view
+// error: `go` keeps it: gives `T` to `Fire.fire`, which keeps its `Self`

@@ -1024,8 +1024,9 @@ impl FnChecker<'_> {
                 } else {
                     CaptureMode::Move
                 }
-            } else if is_var && view {
-                // A `var` holding a view would need a view of a view.
+            } else if is_var && view && !crate::types::view_instance(&ty, &d) {
+                // A `var` holding a view would need a view of a view (but a
+                // view instance may be viewed: milestone V-a, VA13).
                 self.diags.push(
                     Diag::error(used, format!("the closure would need a view of `{name}`, which is itself a view (a `var` of type `{}`)", self.show(&ty)))
                         .note(Some(decl), format!("`{name}` is declared here"))

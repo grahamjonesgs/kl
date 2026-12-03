@@ -648,7 +648,7 @@ fn hover_texts(prog: &Program, fid: usize) {
     // them is said.
     let mut texts: Vec<(crate::diag::Span, Option<String>)> = Vec::new();
     for (id, l) in f.locals.iter().enumerate() {
-        if l.name.contains('$') || !owns(&l.ty, &d) || crate::types::view_like(&l.ty, &d) {
+        if l.name.contains('$') || !crate::types::owner_value(&l.ty, &d) {
             continue;
         }
         let text = found.iter().find(|(x, _)| *x == id).map(|(_, t)| t.clone());

@@ -1,0 +1,92 @@
+// Milestone V-a (plan §32.4.1, VA10, VA21, VA22, VA27, rule 1'): every
+// `impl` that could run on a closure-held value is judged. A user
+// iterator overriding `map` to keep its closure (the override, at its
+// known head); a generic trait's provided method making its `X` with
+// `alloc`, inherited by an `impl` for a tuple (w6, and x7 with `X`
+// defaulted to `Self`); a parameter named in its own bound (`T:
+// From<T>`). On main, given value closures, the last three run a zeroed
+// closure (`ownb`, `defself`).
+
+use iter;
+
+struct Count { n: i64 }
+
+struct Kept<F> { f: F }
+
+impl Iterator for Count {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        self.n += 1;
+        if self.n < 4 { Some(self.n) } else { None }
+    }
+
+    fn map<B, F: FnMut(i64) -> B>(self: Self, f: F) -> iter.Map<Count, F, B> {
+        let k = alloc(F);
+        free(k);
+        iter.Map { iter: self, f: f }
+    }
+}
+
+trait Go {
+    fn go(self) -> i64;
+}
+
+trait Tr<X> {
+    fn m(self) -> i64
+    where
+        X: Go,
+    {
+        let b = alloc(X);
+        let r = (*b).go();
+        free(b);
+        r
+    }
+}
+
+impl<A: Fn() -> i64, B> Go for (A, B) {
+    fn go(self) -> i64 {
+        (self.0)() + 100
+    }
+}
+
+impl<A: Fn() -> i64, B> Tr<(A, B)> for (A, B) {}
+
+fn g<T: Tr<T> + Go>(t: T) -> i64 {
+    t.m()
+}
+
+trait Td<X = Self> {
+    fn md(self) -> i64
+    where
+        X: Go,
+    {
+        let b = alloc(X);
+        let r = (*b).go();
+        free(b);
+        r
+    }
+}
+
+impl<A: Fn() -> i64, B> Td for (A, B) {}
+
+fn gd<T: Td + Go>(t: T) -> i64 {
+    t.md()
+}
+
+fn conv<T: From<T>>(t: T) -> T {
+    T.from(t)
+}
+
+fn main() {
+    var n = 7;
+    let s: i64 = (Count { n: 0 }).map(|x| x + n).sum();
+    print(s, g((|| n, 0)), gd((|| n, 0)), conv(|| n)(), "\n");
+}
+
+// error: viewadapters_impls.kl:82:18: error: `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
+// error: `map` can't hold one here: the `impl` for `Count` writes it: `k` is a `box F`, which holds `F` in another type
+// error: viewadapters_impls.kl:83:14: error: `g` keeps its `T`, so the value given for it can't hold a view
+// error: `g` keeps it: the bound `Tr<T>` of `T` holds `T`
+// error: `gd` keeps its `T`, so the value given for it can't hold a view
+// error: `gd` keeps it: the bound `Td` of `T` holds `T`
+// error: `conv` keeps its `T`, so the closure given for it can't hold a view

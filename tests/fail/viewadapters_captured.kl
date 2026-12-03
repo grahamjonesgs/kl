@@ -1,0 +1,14 @@
+// Milestone V-a (plan §32.7, VA9; p14): a closure moving in an adapter
+// that owns memory and holds a view would both own and view, which a
+// closure, as a tuple, can't (the mixed rule; Rust accepts it).
+
+fn main() {
+    var v: [dyn]i64 = [];
+    append(&v, 1, 2);
+    var k = 3;
+    let m = v.into_iter().map(|x| x * k);
+    let g = move || m.count();
+    print(g(), "\n");
+}
+
+// error: viewadapters_captured.kl:10:13: error: this closure would hold a view of

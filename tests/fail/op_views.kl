@@ -5,7 +5,11 @@
 // type argument (U's rule), so each of these is refused as `t.add(L { v:
 // 5 })` is; a written place names `index_mut`, the call made. On main
 // they compiled: a zeroed view closure called (null pointer dereference),
-// a boxed view closure read after its block (use after free).
+// a boxed view closure read after its block (use after free). Since
+// milestone V-a, a tuple holding a closure that holds a view (`t`) may be
+// given to the `impl`s that only call or view what it holds (`+=`, `[]`,
+// plan §32.4): only `+`, whose `impl` makes an `A` with `alloc`, is
+// refused, with V-a's reason; plain views keep U's message.
 use ops.{Add, AddAssign, Index, IndexMut};
 
 struct L { v: i64 }
@@ -106,22 +110,18 @@ fn main() {
     let c = r + N { v: 1 };
 }
 
-// error: op_views.kl:93:11: error: `({closure@op_views.kl:92:14}, i64)` holds a view, and a type parameter stands for a type that can be stored
+// error: op_views.kl:97:11: error: `ops.Add` keeps its `Self`, so the value given for it can't hold a view
+// error: `ops.Add` keeps it: `p` is a `box A`, which holds `A` in another type
 // error: `+` here is the call `ops.Add.add`, whose `Self` is this type: an implicit call is checked as the method call it stands for
-// error: help: hold an owner, not a view, in it (a `move` closure, a value): the method call `ops.Add.add` refuses it too, until views in structs (milestone V)
-// error: op_views.kl:94:5: error: `({closure@op_views.kl:92:14}, i64)` holds a view
-// error: `+=` here is the call `ops.AddAssign.add_assign`, whose `Self` is this type
-// error: op_views.kl:95:11: error: `({closure@op_views.kl:92:14}, i64)` holds a view
-// error: `[]` here is the call `ops.Index.index`, whose `Self` is this type
-// error: op_views.kl:96:5: error: `({closure@op_views.kl:92:14}, i64)` holds a view
-// error: op_views.kl:97:13: error: `Option<*i64>` holds a view
-// error: op_views.kl:86:13: error: `(*const i64, i64)` holds a view
+// no-error: op_views.kl:98:5: error
+// no-error: op_views.kl:99:11: error
+// no-error: op_views.kl:100:5: error
+// error: op_views.kl:101:13: error: `Option<*i64>` holds a view
+// error: op_views.kl:90:13: error: `(*const i64, i64)` holds a view
 // error: `?` here is the call `From.from`, whose `Self` is this type
-// error: op_views.kl:99:5: error: `({closure@op_views.kl:92:14}, i64)` holds a view
-// error: op_views.kl:100:13: error: `({closure@op_views.kl:92:14}, i64)` holds a view
-// error: `[]` here is the call `ops.IndexMut.index_mut` (the place is written), whose `Self` is this type
-// error: the method call `ops.IndexMut.index_mut` refuses it too
-// error: op_views.kl:103:13: error: `(*i64, i64)` holds a view
-// error: op_views.kl:104:13: error: `([]i64, i64)` holds a view
-// error: op_views.kl:106:13: error: `Result<*const i64, i64>` holds a view
+// no-error: op_views.kl:103:5: error
+// no-error: op_views.kl:104:13: error
+// error: op_views.kl:107:13: error: `(*i64, i64)` holds a view
+// error: op_views.kl:108:13: error: `([]i64, i64)` holds a view
+// error: op_views.kl:110:13: error: `Result<*const i64, i64>` holds a view
 // no-error: pass a view of the parameter instead

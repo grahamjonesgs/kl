@@ -1,0 +1,45 @@
+// Milestone V-a (VA29; jkind, tmplpair): the mixed rule inside an
+// instance. `run`'s closure `k` captures `F` (not call-only: `wrap` keeps
+// it) and owns `v`, so at `run::<{closure viewing n}>` it both owns and
+// views, and `wrap` would make an `Option` of it; `g::<String>` makes a
+// `Pair` of its own view closure and its `String` and wraps it. Refused
+// at the instance (`g::<i64>` is fine). (Rust accepts both: no mixed
+// rule.)
+
+struct Pair<A, B> { a: A, b: B }
+
+fn wrap<T>(x: T) -> Option<T> {
+    Some(x)
+}
+
+fn run<F: Fn() -> i64>(f: F) -> i64 {
+    var v: [dyn]i64 = [];
+    append(&v, 10);
+    let k = move || f() + v[0];
+    let o = wrap(k);
+    match o {
+        Some(g) => g(),
+        None => 0,
+    }
+}
+
+fn g<B>(b: B) -> i64 {
+    var x = 5;
+    let c = || x;
+    let p = Pair { a: c, b: b };
+    match wrap(p) {
+        Some(q) => (q.a)(),
+        None => 0,
+    }
+}
+
+fn main() {
+    var n = 3;
+    print(run(|| n), " ", g(1), " ", g(format("owned")), "\n");
+}
+
+// error: viewadapters_mixed_inst.kl:18:9: error: a closure can't both be an owner and hold a view
+// error: viewadapters_mixed_inst.kl:19:9: error: an `Option` can't both be an owner and hold a view
+// error: viewadapters_mixed_inst.kl:30:11: error: an `Option` can't both be an owner and hold a view
+// error: = note: in `g<String>`, made for these type arguments
+// no-error: in `g<i64>`

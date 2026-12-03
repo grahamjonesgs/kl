@@ -158,7 +158,8 @@ impl<'a> StaticStrs<'a> {
                 // str is a view, kept only in locals. Nor is a closure that
                 // holds a view (milestone J); one that doesn't holds static
                 // strings only (checked here).
-                if def.tuple || (crate::types::is_closure(&e.ty, &defs) && crate::types::view_like(&e.ty, &defs)) {
+                // Nor a view instance (milestone V-a, plan §32.8.3).
+                if def.tuple || (crate::types::is_closure(&e.ty, &defs) && crate::types::view_like(&e.ty, &defs)) || crate::types::view_instance(&e.ty, &defs) {
                     return;
                 }
                 for (i, x) in fs {

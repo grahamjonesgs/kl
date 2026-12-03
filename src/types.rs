@@ -530,6 +530,69 @@ pub fn view_instance(t: &Type, d: &Defs) -> bool {
     view_inst_args(t, d).is_some() && view_like(t, d)
 }
 
+/// Is a value of type `t` an owner to moves and drops: it owns, and isn't
+/// a view, or is a view instance (milestone V-a, plan §32.8.2, VA8: an
+/// iterator adapter owning an `IntoIter` is both, moved, consumed and
+/// dropped as an owner, its loans tracked as a view's)?
+pub fn owner_value(t: &Type, d: &Defs) -> bool {
+    owns(t, d) && (!view_like(t, d) || view_instance(t, d))
+}
+
+/// The view closure types (their template structs) a value of type `t`
+/// holds (milestone V-a, plan §32.5, VA26): through tuples, `Option`s and
+/// `Result`s, instances' fields and enums' variants, views, and closures'
+/// captures.
+pub fn held_closures(t: &Type, d: &Defs, out: &mut Vec<StructId>) {
+    fn go(t: &Type, d: &Defs, out: &mut Vec<StructId>, depth: usize) {
+        if depth > 16 || !view_like(t, d) {
+            return;
+        }
+        match t {
+            Type::Ptr(e, _) | Type::Slice(e, _) => go(e, d, out, depth + 1),
+            Type::Struct(id) => {
+                let s = &d.structs[*id];
+                let tm = s.inst.as_ref().map_or(*id, |(tm, _)| *tm);
+                if d.structs[tm].closure.is_some() && !out.contains(&tm) {
+                    out.push(tm);
+                }
+                for (_, f) in &s.fields {
+                    go(f, d, out, depth + 1);
+                }
+            }
+            Type::Tagged(id) => match &d.enums[*id].generic {
+                Some((_, args)) => args.iter().for_each(|a| go(a, d, out, depth + 1)),
+                None => d.enums[*id].variants.iter().for_each(|v| v.fields.iter().for_each(|f| go(f, d, out, depth + 1))),
+            },
+            _ => {}
+        }
+    }
+    go(t, d, out, 0)
+}
+
+/// Does a value of type `t` hold a view instance (milestone V-a): itself,
+/// a view of one, or a tuple, `Option`, `Result`, instance or closure
+/// holding one?
+pub fn holds_view_instance(t: &Type, d: &Defs) -> bool {
+    fn go(t: &Type, d: &Defs, depth: usize) -> bool {
+        if depth > 16 || !view_like(t, d) {
+            return false;
+        }
+        if view_instance(t, d) {
+            return true;
+        }
+        match t {
+            Type::Ptr(e, _) => go(e, d, depth + 1),
+            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
+            Type::Tagged(id) => match &d.enums[*id].generic {
+                Some((_, args)) => args.iter().any(|a| go(a, d, depth + 1)),
+                None => false,
+            },
+            _ => false,
+        }
+    }
+    go(t, d, 0)
+}
+
 /// A value of type `t` treated as a tuple by the loans (milestone V-a,
 /// plan §32.8.1): a tuple, or a view instance of a struct (its fields its
 /// elements).

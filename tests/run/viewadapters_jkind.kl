@@ -1,0 +1,62 @@
+// Milestone V-a (plan §32.17, the governing rule's must-still-compile
+// programs x1, x2, jfree, tmplj): J's own closures that capture a
+// call-only parameter, by value beside an owner or by view in an
+// `Option` and a tuple, are no mixed values to V-a's rule (VA28, VA29).
+
+fn apply<H: Fn() -> i64>(h: H) -> i64 {
+    h()
+}
+
+// x1: two call-only parameters in one `move` closure.
+fn both_run<F: Fn() -> i64, G: Fn() -> i64>(f: F, g: G) -> i64 {
+    let k = move || f() + g();
+    apply(k)
+}
+
+// x2: with an owning capture of its own.
+fn run_owned<F: Fn() -> i64>(f: F) -> i64 {
+    var v: [dyn]i64 = [];
+    append(&v, 10);
+    let k = move || f() + v[0];
+    apply(k)
+}
+
+// jfree: closures viewing a call-only `F` in an `Option` and a tuple.
+fn run_free<F: Fn() -> i64>(f: F) -> i64 {
+    let o = Some(|| f() + 1);
+    let t = (|| f() + 2, 10);
+    let a = match o {
+        Some(g) => g(),
+        None => 0,
+    };
+    a + (t.0)() + t.1
+}
+
+// tmplj: a template's own closure and its parameter given to J's kind.
+fn run_b<F: Fn() -> i64, B>(f: F, b: B) -> i64 {
+    let k = move || {
+        let _q = &b;
+        f()
+    };
+    apply(k)
+}
+
+fn g<B>(b: B) -> i64 {
+    var x = 5;
+    let c = || x;
+    run_b(c, b)
+}
+
+fn main() {
+    var n = 3;
+    let s = format("abcd");
+    print(both_run(|| n, move || s.len), " ");
+    print(run_owned(|| n), " ");
+    print(run_free(|| n), " ");
+    print(g(format("owned")), "\n");
+    n = 1;
+    print(n, "\n");
+}
+
+// out: 7 13 19 5
+// out: 1

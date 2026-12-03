@@ -1,0 +1,55 @@
+// Milestone V-a (plan §32): the rows of J-b's lazy-adapter limit's table
+// (plan §30.6.6), which tests/fail/closures_lib.kl refused before V-a
+// ("`map` keeps its closure"): each adapter now holds its view closure
+// and is a view itself. rustc's twins print the same.
+
+struct S {
+    k: i64,
+}
+
+impl S {
+    // Row 6: it views `self`.
+    fn go(self) -> i64 { (0..3).map(|x| x * self.k).sum() }
+}
+
+// Row 1: it views a `var` it reads.
+fn row1() -> i64 {
+    var scale = 2;
+    scale += 1;
+    (0..3).map(|x| x * scale).sum()
+}
+
+// Row 2: it writes a `var`.
+fn row2() -> i64 {
+    var total = 0;
+    let s: i64 = (0..3).map(|x| {
+        total += x;
+        x * 2
+    }).sum();
+    s + total
+}
+
+// Row 3: it holds a view (a slice).
+fn row3(names: []const str) -> i64 { (0..names.len).map(|i| names[i].len).sum() }
+
+// Row 4: it holds a view (a `str`).
+fn row4(words: [dyn]str, target: str) -> i64 { words.into_iter().filter(|w| *w != target).count() }
+
+// Row 5: `filter` over indexes of a slice.
+fn row5(xs: []const i64) -> i64 { (0..xs.len).filter(|i| xs[*i] > 0).count() }
+
+// Row 7: a `let` over 16 bytes is viewed.
+fn row7() -> i64 {
+    let table: [64]u8 = [1; 64];
+    (0..3).map(|i| table[i] as i64).sum()
+}
+
+fn main() {
+    let names = ["pump", "door", "fan"];
+    var words: [dyn]str = [];
+    append(&words, "a", "bb", "a");
+    let xs = [3, -1, 4];
+    print(row1(), " ", row2(), " ", row3(names[..]), " ", row4(words, "a"), " ", row5(xs[..]), " ", row7(), " ", S { k: 2 }.go(), "\n");
+}
+
+// out: 9 9 11 1 2 3 6
