@@ -25422,6 +25422,17 @@ anything view-like. Every finding is answered; none is rejected.
   `klc doc` of such a program lists its own functions' "View parameters".
   Programs without a closure, and the library's pages, are as on main.
 
+**Status of Va-f12.** Va-f1 ab60234 (patterns), Va-f2 b2b6eb5 (field
+assignment), Va-f3 70cbb3e (parts of temporaries), Va-f4 b88c064
+(`take`), Va-f5 (through a view), Va-f6 (VA35's trait arguments), Va-f7
+(the mixed rule's J exclusion, in every program), Va-f8 (messages), Va-f9
+6b66e69 (hover), Va-f10 (`klc doc`), Va-f11 70b60fe (the reviews' probes
+as tests), Va-f12 9803f94 (docs), Va-f13 (this status). `cargo test` on
+Va-f12, release and debug in full: 178 unit tests and the suite's 8822,
+0 failed, each; editors/vscode-test 79 + 13 + 53. No recorded
+tests/ir.sums hash changed; the new run tests aren't recorded. The board
+kits rebuilt from Va-f13 (not run).
+
 ## 33. Fix CC: a closure is called in the receiver mode it was made with
 
 **What.** Found by V-a's design review (~/.cache/kl-va-review/

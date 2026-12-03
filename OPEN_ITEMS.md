@@ -1048,6 +1048,18 @@ items) by the same route, merging each after the board tests.
   judges that head's `impl`s), VA36 (messages), VA37 (the tools compute
   every verdict in a program with closures). Not built: §32.11's loan
   note "held by `m` (an `iter.Filter`)" (D's notes as J's).
+  **The built reviews' fixes** Va-f1–Va-f13 (plan §32.30: core 2 BLOCKER,
+  2 MAJOR, 2 NIT; tools 1 MAJOR, 3 MINOR, 2 NIT; all answered): owning
+  view instances in `match`/`if let`/`let` patterns (double frees), in
+  field assignments (use after free), as parts of temporaries (a klc
+  panic) and through a view (a double free) handled as owners; `take` of
+  one refused; VA35 by the call's trait arguments; the mixed rule's J
+  exclusion at any depth and in every program; messages, hover and `klc
+  doc` (VA38 narrows §32.12); the reviews' 193 probes as tests. Corpus
+  1050 (the four forms added): 0 accepted by V-a alone, 0 output
+  differences, 0 checked failures; the governing rule (1259 programs):
+  0 newly refused, 0 IR differences. cargo test release and debug 178 +
+  8822, 0 failed.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
