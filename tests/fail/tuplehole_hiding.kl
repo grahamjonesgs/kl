@@ -26,4 +26,4 @@ fn main() {
     var z3: i64 = 5;
     go((&x, &y), ((&z1, &z2), &z3));
 }
-// error: tuplehole_hiding.kl:12:15: error: this gives the tuple `t` two views of what `a` views, and one of them is writable
+// error: tuplehole_hiding.kl:14:15: error: this gives the tuple `t` two views of what `a` views, and one of them is writable
