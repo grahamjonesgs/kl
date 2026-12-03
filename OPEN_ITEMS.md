@@ -1125,6 +1125,15 @@ items) by the same route, merging each after the board tests.
   typed by `collect`'s target (ED28). V-a's "keeps it" note can blame an
   unrelated `impl` (main; fixed in E's build, §2). Decisions ED25–ED29,
   decided by Claude, for Graham to review.
+  **E0c**: Graham's answer to ED26 (2026-12-03): "match Rust". `Chain`
+  becomes `{ a, b, a_live, b_live }` and fuses each side at its first
+  `None` as Rust's (plan §35.19, ED30, decided by Graham); the IR of
+  tests/run/gtraits_iter, gtraits_compose_iter, viewadapters_nested,
+  viewadapters_library (12 tests/ir.sums lines) and chapter 12's one
+  `chain` example changes, their output doesn't: the governing rule's
+  documented exception. Drop timing stays Kl's (an exhausted side is
+  dropped with the chain): V-a can't hold an iterator with a view in an
+  `Option` (probes ch2.kl, ch3.kl).
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit

@@ -26008,6 +26008,8 @@ these features (`(0..5).rev()` as a value, `.collect()`, `v.pop()`)
 become accepted, and their messages change. Names a program defines
 itself (`collect`, `rev`, `push`, `pop`, `Vec`, `Rev`, `FromIterator`,
 `DoubleEndedIterator`, ...) keep main's meaning (§35.6, invariant 2).
+*E0c*: one documented exception, decided by Graham: `Chain`'s new layout
+changes the IR, not the output, of the programs that make one (§35.19).
 
 This section is the design, written before the build (E0) for an
 independent review; nothing here is built. It answers the brief's five
@@ -26647,7 +26649,8 @@ built-in at a `for`'s top, the trait's elsewhere).
 
 #### 35.5.4 `Chain` and `Peekable`
 
-`iter.Chain { a, b, first }` (J's layout) has no "`b` is done" flag.
+`iter.Chain { a, b, first }` (J's layout) has no "`b` is done" flag
+(*E0c*: it gets one, §35.19; what follows is E0's text).
 `next_back` is `match self.b.next_back() { Some(x) => Some(x), None => if
 self.first { self.a.next_back() } else { None } }`: `b` from the back
 first, then `a` while `next` hasn't finished it. The values given are
@@ -26663,22 +26666,12 @@ end`, Kl's `b.next_back` four times, `b.next` once more, and `drop b`
 after `end`. (Rust's `next` drops `a` at its `None` the same way, and J's
 `next` already differs there.)
 
-Matching Rust needs a fourth state ("`b` done") that J's layout `{ a, b,
-first: bool }` can't hold, and no trick keeps the layout (a generic `B`
-has no value to leave behind that is known to give `None`). Changing the
-layout (Rust's `{ a: Option<A>, b: Option<B> }`, or a second flag)
-changes the IR of every program main compiles that makes a `Chain`:
-tests/run/gtraits_iter.kl, gtraits_compose_iter.kl,
-viewadapters_nested.kl, viewadapters_library.kl (12 tests/ir.sums lines,
-three targets each) and chapter 12's examples, so the governing rule
-can't hold with it. **Decided** (ED16, revised; ED26 for Graham): the
-layout stays and the difference is stated (chapter 12, chapter 21's Known
-limitations, §35.15) in the review's words: "from the back, `b` is asked
-again after its `None` and dropped with the chain, not at its `None`";
-the corpus keeps side-effecting and `Drop` iterators out of `chain`'s
-arguments, and lists any program that has one as this kind. If Graham
-prefers Rust's `Chain` to those programs' IR, the change is one struct
-and both its `impl`s, made deliberately with the 12 lines listed.
+*Revised in E0c* (Graham's answer to ED26, 2026-12-03: "match Rust"):
+**`Chain` takes a flag for each side**, and both ends fuse as Rust's do
+(§35.19 has the layout, the IR it changes and the checks). Drop timing
+stays the one difference: Rust also drops `a`/`b` at that `None`; Kl
+drops both with the chain (an early drop is impossible under V-a without
+refusing what main accepts, §35.19).
 
 `iter.Peekable { iter, peeked: Option<Option<T>> }`, Rust's `next_back`:
 
@@ -27098,7 +27091,7 @@ with main's klc and rustc; v13 in ~/.cache/kl-e-tmp/probes):
 | e8 | `let v: [dyn]u8 = (0..5).collect();` | REF | REF: `[dyn]u8` isn't `FromIterator<i64>`; help `(0 as u8)..5` | `[0, 1, 2, 3, 4]` (cost) |
 | g2 | a program's trait giving `Range<T>` `next_back`, `collect`, `nth_back`, `rfold` | ACC `8 9 10 11` | ACC, main's output and IR | — |
 | v13 | `v.reserve(10)`, then ten `push`es; `cap` unchanged | REF (no `reserve`) | ACC `true 10` | `true 10` |
-| ch | `(0..2).chain(b)` from the back, `b` printing in `next_back` and `drop` | REF | ACC, `b` asked again and dropped at the end (§35.5.4) | `b` dropped at its first `None` (a listed difference) |
+| ch | `(0..2).chain(b)` from the back, `b` printing in `next_back` and `drop` | REF | E0b: ACC, `b` asked again and dropped at the end; *E0c*: ACC, `b` asked once more only (Rust's calls), dropped at the end (§35.19) | `b` dropped at its first `None` (the drop timing a listed difference) |
 
 "(cost)": Rust accepts and E refuses, each listed in §35.15 with its
 reason. p2 is the one form E accepts that rustc refuses (Kl's `partition`
@@ -27228,8 +27221,10 @@ kept beside their scratch, each program with a Rust twin): about
 
 *E0b* (n4, m2): a `Drop` element generated with non-zero fields (Kl never
 runs `drop` on an all-zero value, main's `all_zero_drop`, the review's
-e4.kl); no side-effecting or `Drop` iterator as `chain`'s argument
-(§35.5.4); no use of a range variable after `for i in r.rev()` (main's
+e4.kl); no iterator with a `Drop` as `chain`'s argument (§35.5.4; *E0c*:
+resumable iterators, which give values again after a `None`, and
+iterators with side effects in `next`/`next_back` may now be `chain`'s
+arguments, both ends fusing as Rust's, §35.19; only drop timing differs); no use of a range variable after `for i in r.rev()` (main's
 loop doesn't consume `r`; rustc's E0382, e3.kl).
 
 For each: E's klc runs it (and `--checked --leak-check`); the twin runs
@@ -27301,8 +27296,11 @@ from a clean committed tree, for the supervisor to run.
    named like any of E's keeps main's meaning; E's methods are found after
    every one of the program's; the prelude's two new traits are hidden by
    a program's own names; W's built-in-name refusal doesn't grow.
-3. **No layout changes.** `Range`, `RangeInclusive`, `[dyn]T`, `box []T`,
-   `IntoIter`, `BoxIter` and J's adapters keep their fields; `next_back`
+3. **No layout changes** but `Chain`'s (*E0c*, decided by Graham: §35.19,
+   the governing rule's one documented exception, with the IR changes
+   listed there and identical output). `Range`, `RangeInclusive`,
+   `[dyn]T`, `box []T`, `IntoIter`, `BoxIter` and J's other adapters keep
+   their fields; `next_back`
    is written on what they hold. Main's `for`-top `.rev()`/`.step_by(k)`
    loops are unchanged (`adapter_calls`).
 4. **The short-circuit is sound.** `collect_option`/`collect_result`
@@ -27365,9 +27363,9 @@ line in chapter 21's Known limitations):
 - `collect()?` without the target written (c13: rustc also refuses).
 - `drain`, `split_off`, `dedup`, `first`/`last`/`is_empty`/`contains` on
   sequences, `String`'s `push_str`/`pop`/`clear`; an `Extend` trait.
-- `Chain` from the back: `b` is asked again after its `None` and dropped
-  with the chain, not at its `None` (J's layout, §35.5.4, ED16, ED26);
-  `FlatMap` has no `next_back`.
+- `Chain`: *E0c*, it fuses both ends as Rust's (§35.19); only the drop
+  timing differs: an exhausted side is dropped with the chain, where
+  Rust drops it at its first `None`. `FlatMap` has no `next_back`.
 - *E0b* (m5): **an integer-literal range doesn't take the target's item
   type**: `let v: [dyn]u8 = (0..5).collect();` is refused ("`[dyn]u8`
   isn't `FromIterator<i64>`", the review's e8.kl; rustc infers `u8`), as
@@ -27454,7 +27452,8 @@ type (p2), since Kl's have one.
   J's with it); `push` and a range-literal `for`-top `rev` don't load
   it.** J-only programs pay what they pay today; the common reversed loop
   pays nothing.
-- **ED16. `Chain`'s `next_back` doesn't fuse `b`.** J's `Chain` has no
+- **ED16. `Chain`'s `next_back` doesn't fuse `b`** (*superseded in E0c*
+  by Graham's answer to ED26: it fuses, §35.19). J's `Chain` has no
   such flag and changing its layout changes main's programs' IR.
   *Revised in E0b* (m2): the difference shows on any `b` whose
   `next_back`/`next` has side effects or that has a `Drop` (Rust drops `b`
@@ -27586,7 +27585,8 @@ New decisions (decided by Claude, for Graham to review):
   at each call as its body `B.from_iter(self)` there. Rust's equivalent
   is an ordinary struct that no `impl` can affect; this keeps a program's
   `from_iter` from refusing unrelated code and keeps V-a's model lazy.
-- **ED26. For Graham: `Chain` keeps J's layout**, so from the back `b` is
+- **ED26. For Graham: `Chain` keeps J's layout** (*answered by Graham,
+  2026-12-03: "match Rust"*; §35.19, ED30), so from the back `b` is
   asked again after its `None` and dropped with the chain (Rust drops it
   at that `None`). The alternative, Rust's layout, changes 12
   tests/ir.sums lines of four programs main compiles: Graham's governing
@@ -27602,11 +27602,128 @@ New decisions (decided by Claude, for Graham to review):
   tested), so `use os;`, `use board;` and `use text;` programs no longer
   load J's regions (a change of main's loading, not of any IR).
 
-### 35.19 Status
+### 35.19 Rust's `Chain` from the back (E0c; ED26, decided by Graham)
+
+Graham's answer to ED26 (2026-12-03): **match Rust**. `Chain` fuses each
+side at its first `None` (`a` from the front, as J's `first` already does;
+`b` from the back), with a new layout. The IR of the programs main
+compiles that make a `Chain` may change, their output may not: **the
+governing rule's one documented exception, decided by Graham.**
+
+**The layout** (lib/iter.kl, outside the regions, as now):
+
+```kl
+/// `a`'s items, then `b`'s: `a.chain(b)`. Each side, once it has given
+/// `None` (`a` to `next`, `b` to `next_back`), isn't asked again (Rust's).
+pub struct Chain<A, B> { a: A, b: B, a_live: bool, b_live: bool }
+
+impl<A: Iterator, B: Iterator<Item = A.Item>> Iterator for Chain<A, B> {
+    type Item = A.Item;
+    fn next(var self) -> Option<A.Item> {
+        if self.a_live {
+            match self.a.next() {
+                Some(x) => {
+                    return Some(x);
+                }
+                None => {
+                    self.a_live = false;
+                }
+            }
+        }
+        if self.b_live { self.b.next() } else { None }
+    }
+}
+
+// (`//# collect`)
+impl<A: DoubleEndedIterator, B: DoubleEndedIterator<Item = A.Item>> DoubleEndedIterator for Chain<A, B> {
+    fn next_back(var self) -> Option<A.Item> {
+        if self.b_live {
+            match self.b.next_back() {
+                Some(x) => {
+                    return Some(x);
+                }
+                None => {
+                    self.b_live = false;
+                }
+            }
+        }
+        if self.a_live { self.a.next_back() } else { None }
+    }
+}
+```
+
+and `Iterator.chain` builds `iter.Chain { a: self, b: other, a_live:
+true, b_live: true }`. These are Rust's calls exactly: Rust's `next` is
+`and_then_or_clear(&mut self.a, next)` then `self.b.as_mut()?.next()` (it
+doesn't clear `b` on `next`'s `None`), its `next_back` the mirror. For a
+program main compiles (which never calls `next_back`), `b_live` stays
+`true` and `next` is main's `next` with `first` renamed: the same calls in
+the same order, the same values, the same output.
+
+**Drops**: Rust drops a side at its `None` (`a = None`); Kl drops both
+with the chain. That stays a difference (shown only by an iterator with a
+`Drop`), because an early drop needs the side in an `Option` (or emptied
+by `take`), and V-a refuses both for an iterator holding a view closure
+(every iterator owns, ID38): probes ~/.cache/kl-e-tmp/p/ch2.kl (`a:
+Option<A>`: "an `Option` can't both be an owner and hold a view" for
+`(0..2).map(|x| x + k).chain(5..6)`, which main accepts in
+tests/run/viewadapters_library.kl) and ch3.kl (a library enum slot
+emptied by `take`: "`chain2` keeps its `A`"). A layout that refused those
+would break main's programs, not only their IR; flags don't (ch4.kl:
+the flag layout, as user code on main, takes those view adapters, an
+owning one too, and runs clean under `--checked` and `--leak-check`).
+
+**What changes, exactly** (and nothing else):
+
+- tests/ir.sums: the 12 lines of tests/run/gtraits_iter.kl,
+  gtraits_compose_iter.kl, viewadapters_nested.kl and
+  viewadapters_library.kl (x86_64-linux, klausscpu-linux,
+  klausscpu-none each): the `Chain` struct's type gains an `i1`/`i8`
+  field, the literal stores a second `true`, `next` tests `a_live` and
+  `b_live`, and with `-g` the DWARF lists the fields `a_live`, `b_live`.
+  Every other line of tests/ir.sums is unchanged (no other program
+  recorded there makes a `Chain`: checked by grep over tests/run,
+  tests/hw, examples and the guide).
+- The guide: chapter 12's "Generic code" example (`total((1..5).chain(10..12))`),
+  the one guide program making a `Chain`; its IR changes, its output
+  (`Some(8) None 31`) doesn't.
+- In the governing-rule comparison (§35.13), these five programs are the
+  only ones allowed an IR difference, and only in the lines naming
+  `$iter.Chain` (its type, its literal, its `next` instances and their
+  callers' allocas and stores): the comparison script diffs their IR
+  against main's with those lines filtered and expects nothing left.
+  Every other program: 0 IR differences, as before.
+
+**How the build verifies the output**: each of the four tests/run
+programs keeps its `// out:` lines unchanged and passes cargo test on
+every target (x86 at -O0 and -O2, the board's Linux built, bare metal on
+the emulator); the governing-rule comparison runs each with main's klc
+and E's, plain, `-O2` and `--checked --leak-check`, and expects identical
+output; the guide example runs through tests/guide with its expected
+output; tests/ir.sums's 12 new hashes are recorded in the status with
+the old ones beside them; and a new tests/run/chain_fuse.kl checks the
+fusing against its Rust twin (a resumable `a` and `b`, side effects in
+`next`/`next_back`, `next`/`next_back` interleaved, `rev()`).
+
+**The corpus** may now put resumable iterators (ones that give values
+again after a `None`) and iterators with side effects in `next`/
+`next_back` in `chain`, with Rust's output expected; only iterators with
+a `Drop` stay out of `chain` (drop timing).
+
+- **ED30. `Chain` is `{ a, b, a_live, b_live }`, fusing each side as
+  Rust's** (decided by Graham, 2026-12-03, answering ED26), its IR change
+  for main's `Chain` programs the governing rule's documented exception;
+  the drop at a side's `None` stays Kl's (with the chain), since V-a
+  can't put an iterator holding a view in an `Option` or empty it.
+
+### 35.20 Status
 
 **E0** (branch `collect`, from main 3b027e5; 73d640b): the design, for the
 independent design review. **E0b**: the review's answers (§35.18: 0
 BLOCKER, 1 MAJOR, 6 MINOR, 6 NIT, all answered; M1, m1, m3, m4, m6 fixed
 in the design or E's build, m2 and m5 recorded, the NITs specified);
 nothing built. Decisions ED1–ED29, decided by Claude, for Graham to
-review (ED26 especially).
+review (ED26 especially). **E0c**: Graham's answer to ED26, "match Rust":
+`Chain` fuses both ends with a flag per side (§35.19, ED30, decided by
+Graham), the IR of four tests/run programs (12 tests/ir.sums lines) and
+one guide example changing with identical output.
