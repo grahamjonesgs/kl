@@ -3135,11 +3135,13 @@ signature from an expected `box dyn Fn(..)`. Object safety is Rust's with
 `FnMut` or `FnOnce` is called as a closure (stored callbacks, tables of
 handlers); a `box dyn Iterator<Item = T>` is an iterator (returning an
 adapter chain); a `*dyn FnMut` or `*dyn Iterator` may view a closure or
-adapter that views a variable, carrying its loans. Printing goes through
-the trait's `Display`/`Debug` when it has them, else `<dyn Tr>`; `==`
+adapter that views a variable, carrying its loans, and a `*dyn FnMut` or
+`*const dyn Fn` may be given to a generic function that only calls its
+`F`. Printing goes through the trait's `Display`/`Debug` when it has
+them, else `<dyn Tr>`; `==`
 compares addresses; `clone`, `*b` and `free` are refused. A call through a
-trait object in a handler is checked against every function its slot can
-hold. lldb shows the value behind one (through the vtable's debug
+trait object in a handler, or a print of one, is checked against every
+function its slot can hold. lldb shows the value behind one (through the vtable's debug
 information); the language server completes `dyn` traits and trait
 objects' methods. The guide's chapters 6, 7, 10, 11, 12, 16, 19, 21 and
 22; tests/run/dyn_*.kl (with Rust twins), tests/fail/dyn_*.kl,

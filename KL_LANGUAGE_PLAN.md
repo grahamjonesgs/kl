@@ -30899,9 +30899,9 @@ element itself 268040 (+48: the element's index and bounds check too);
 (+30.5 cycles a call, 4.6 times: the indirect call and the lost
 inlining), through the element 116010 (+49.5). Where the object is a
 known constant after inlining, LLVM calls the method directly (the first
-version's -O2 17012 / 17010 / 17012). Space, tests/run/dyn_many.kl (30 types behind one 4-method
-trait, every slot called) against dyn_many_enum.kl (an enum and a
-`match`), -O2: x86-64 `.text` 53474 / 48674 bytes, `.rodata` 1943 / 2311;
+version's -O2 17012 / 17010 / 17012). Space, tests/run/dyn_many.kl (30
+types behind one 4-method trait, every slot called) against
+dyn_many_enum.kl (an enum and a `match`), -O2: x86-64 `.text` 53474 / 48674 bytes, `.rodata` 1943 / 2311;
 klausscpu-linux `.text` 77100 / 69244, `.rodata` 12120 / 6048; bare metal
 `.text` 19041 / 11664. A program without trait objects: the same IR
 (the check above).
@@ -30929,3 +30929,129 @@ language server's tests are in lsp_tests.rs, not tests/lsp/dyn.
 
 **Status**: Y1–Y4 built (branch `dyntrait`); the independent reviews of
 the build, their fixes, a verification and the board follow.
+
+### 36.25 The built reviews' fixes (Yf)
+
+Main (881c9c0, milestone E merged) was merged into `dyntrait` first
+(2ca551f): the plan's §35 before §36; README, the guide's chapter 22 and
+the VS Code changelog list E then Y, and Y's extension version is 0.13.0
+(E took 0.12.0); E's tests/run/dyn_methods.kl (the vector's methods) kept
+its name, so Y's test of calls through trait objects is
+tests/run/dyn_obj_methods.kl; tests/ir.sums keeps main's lines and adds
+Y's. With E: `*dyn DoubleEndedIterator<Item = T>` calls `next_back` (a
+range behind it); `box dyn Iterator` has no `next_back`, as Rust's
+`Box<dyn Iterator>` (no built-in `DoubleEndedIterator` for it, YD17);
+completion after `box dyn ` lists `FromIterator` and
+`DoubleEndedIterator`.
+
+Two independent reviews of the build at e7d59c8
+(~/.cache/kl-y-built-review): core 0 BLOCKER, 3 MAJOR, 1 MINOR, 2 NIT;
+tools 0 BLOCKER, 1 MAJOR, 3 MINOR, 6 NIT. Fixed, soundness first:
+
+- **Yf-1** (core MAJOR 1): a `Display`/`Debug` slot klc builds for a type
+  without its own `impl` (`builtin_fn`: a derived `Debug`, a box of a
+  trait object boxed again, an array, an `Option`) is queued in mono like
+  every instance, so the trait objects inside its value get their `fmt`
+  slots and nested generic `impl`s their instances (`box d as box dyn
+  Display`, §36.6.4's own example, was a call of null). The filled-slot
+  check (§36.6.3) covers printing too, and an empty slot is a
+  compile-time error ("internal error in klc: slot N of `...` is empty":
+  lowering now returns klc's own errors), never a call of null.
+  tests/run/dyn_print_nested.kl (Rust twin).
+- **Yf-2** (core MAJOR 2): printing runs the `Display`/`Debug` slot of
+  every trait object inside the printed value, so the handler walks (the
+  heap and waits, `handler_drops`, `handler_auto_drops`) follow every
+  function those slots hold, as YD23 does for calls.
+  tests/fail/dyn_handlers_print.kl, dyn_handlers_print_drop.kl.
+- **Yf-3** (tools MAJOR 1): calling a `var` global of a `box dyn Fn` type
+  in a top-level initial value panicked ("unreachable: not callable"); an
+  error-typed callee now checks its arguments, and the refusal is main's
+  "`m` is a `var`, so its value isn't known when the program is
+  compiled". tests/fail/dyn_closures_global.kl.
+- **Yf-4** (core MAJOR 3): YD18 built: J's `callable_view` counts a
+  `*dyn`/`*const dyn` of an `Fn` trait, so a call-only parameter takes
+  one pending the verdict; a function keeping its `F` refuses it. A
+  writable view of an `FnOnce` trait object has no `Fn` trait (it reached
+  mono as "no `call_mut` slot"). tests/run/dyn_callonly.kl (Rust twin: 23,
+  11 13, 9), tests/fail/dyn_callonly.kl; the guide's chapter 10.
+- **Yf-15** (found by the corpus below): a `*dyn Fn` is `FnMut` and
+  `FnOnce`, not `Fn`, as J's view rows give a writable `*G` and YD17
+  says (`fn_holds` gave it `Fn`; rustc refuses `&mut dyn Fn` for `F:
+  Fn`). Calling it directly is unchanged.
+- **Yf-5** (core MINOR 1): tuples of trait objects are named with their
+  traits in messages, the IR's type names and DWARF (`(box dyn Tr, i64)`,
+  not `(box dyn ?, i64)`): YD60's renaming pass covers tuples, and
+  messages write such a tuple from its elements.
+  tests/fail/dyn_tuple_names.kl.
+- **Yf-6** (core NITs 1, 2): `box move || d.get()` with `d: *dyn Tr`
+  names the view the closure holds; the use-after-move note offers no
+  `clone` for a value owning a `box dyn`. tests/fail/dyn_notes.kl,
+  dyn_notes_move.kl (dyn_closures' expectation follows, Yf-14).
+- **Yf-7** (tools MINOR 1, MINOR 3, NIT 1): signature help on a call of
+  a `dyn Fn` value (its parameters from the dyn type); completion after
+  `box dyn ` in a file never analysed cleanly takes the names and the
+  refusals from the current analysis (it offered only `iter.Sum` and
+  `iter.Product`); after `.` on a `*dyn Iterator`, no by-value method
+  (`count`, `last`). lsp_tests.rs `dyn_signature_broken_completion`.
+- **Yf-8** (tools MINOR 2): tests/hw/dyn_cycles.kl picks its object at
+  run time; the -O2 cost with real dispatch is +30.5 cycles a call
+  (§36.24's cost paragraph).
+- **Yf-9** (tools NIT 2): klc doc's line gives the form to write (`dyn
+  Add<Rhs, Output = ..>`) and the supertraits whose methods a trait
+  object calls too.
+- **Yf-10** (tools NIT 5): `null` fits a refused dyn type silently (one
+  error for `let b: *const dyn Ord = null;`); main's tests with the
+  second message give the same diagnostics.
+- **Yf-11** (tools NITs 3, 4): the guide's chapter 21 on erasing a
+  generic body's `F`; §36.22's list of run tests without a twin.
+- **Yf-12** (tools NIT 6): tests/debug/dyn also runs on klausscc's
+  gdbserver (bare metal); two unused helpers removed.
+- **Yf-13**: tests/ir.sums for the new run tests and the rewritten
+  dyn_cycles (main's lines and Y's others unchanged).
+
+Not done (decided by Claude, for Graham to review): the `var` quick fix
+for a `var self` call through a `let` box (tools MINOR 1's second half;
+main has no fix for `let b = box Sq` either). The design questions left
+as §36.24 lists them.
+
+**New decisions** (decided by Claude, for Graham to review):
+
+- **YD67.** An unfilled vtable slot found while lowering is klc's own
+  compile-time error, reported like a diagnostic ("internal error in
+  klc"), not a panic and never a null call at run time.
+- **YD68.** Printing is a call through the vtable for the handler rules:
+  every `fmt` slot function of every trait object inside a printed value
+  is walked.
+- **YD69.** A writable view of an `Fn` trait object is `FnMut`/`FnOnce`
+  for bounds (J's rows, Rust's `&mut F`), while a direct call through it
+  stays allowed.
+- **YD70.** `null` given an already-refused type adds no error (one error
+  per mistake; main's diagnostics unchanged).
+
+**The checks after the fixes.** The governing-rule check against main's
+klc after E (881c9c0, ~/.cache/kl-y-tmp/klc-main-e) over main's tree
+there and the guide's extracted programs: 1546 programs, 10359 builds,
+10344 identical; 0 newly refused, 0 IR differences; 859 x86 runs, the
+output the same but the known noise (checked/paths.kl's address;
+lsp/escape_fixes.kl and nine of chapter 16's C examples, extracted
+without their C, failing to link the same way under temporary names);
+diagnostics different only for the three programs of §36.24
+(traits_syntax.kl, chapter 11's example, vareview_esc_e02.kl). The
+build's corpus again (945 + 75 programs): unchanged (895 + 75 run by
+both with the same output and clean under `--checked --leak-check`, 50
+refused by both). A corpus of the reviews' shapes
+(~/.cache/kl-y-tmp/corpus2, each with a Rust twin): 140 programs, nested
+trait objects printed (a derived `Debug`, an `Option`, a `[dyn]`, a
+tuple, an array of a generic `impl Debug`, a box boxed again; through a
+`box dyn Debug` and a `*const dyn Debug`; `print` and `format`) and
+call-only views (`*dyn FnMut`, `*const dyn Fn`, `*dyn Fn` × four
+closures × three bounds, once and twice): 94 run by both with the same
+output and clean checked, 42 refused by both, 4 refused by Kl only
+(`&v` of a `box dyn Shape` variable as a `*const dyn Debug`: Kl lends
+the box's target, and a trait object isn't converted to another, YD13's
+upcasting), none accepted by Kl only (after Yf-15); the reviewed klc
+(e7d59c8) gave 48 different outputs or crashes there. 35 handler programs
+(five ways a `fmt` may use the heap or none × seven ways to print a `C`
+in an `every` handler, through views, tuples, `Option`s and a function):
+refused exactly when the `fmt` uses the heap, for that reason (the
+reviewed klc accepted 18 of them).
