@@ -31055,3 +31055,14 @@ upcasting), none accepted by Kl only (after Yf-15); the reviewed klc
 in an `every` handler, through views, tuples, `Option`s and a function):
 refused exactly when the `fmt` uses the heap, for that reason (the
 reviewed klc accepted 18 of them).
+
+**Tests**: cargo test release 195 unit + 9541 suite passed, 0 failed;
+debug the same (195 + 9541, 0 failed); editors/vscode-test 145 passed
+(79, 13, 53). The board kits from the clean tree at c35a990 (built, not
+run): tests/board.sh 1186 programs and `KL_CHECKED=1` 1186,
+tests/board-baremetal.sh 12 demos and `KL_CHECKED=1` 12,
+tests/board-native.sh target/kl-native.tar.gz (6103276 bytes);
+`ex-dyn_switches` is in the Linux kit's MANUAL.
+
+**Status**: the built reviews' findings fixed (Yf-1–Yf-16, after main's
+merge); a verification of the fixes and the board follow.

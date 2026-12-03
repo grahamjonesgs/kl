@@ -935,7 +935,26 @@ Graham may reorder):
   call where LLVM sees the object); 30 types behind one
   4-method trait cost +4.8 KB of `.text` on x86-64, +7.4 KB on bare metal
   against an enum and a `match`. Left for the reviews: plan §36.24's
-  list. Next: the build's reviews.
+  list. **Main merged** into `dyntrait` (2ca551f, E's 881c9c0; Y's
+  extension version 0.13.0, Y's call test renamed dyn_obj_methods).
+  **Built reviews** (2026-12-03, ~/.cache/kl-y-built-review: core 0
+  BLOCKER, 3 MAJOR, 1 MINOR, 2 NIT; tools 0 BLOCKER, 1 MAJOR, 3 MINOR, 6
+  NIT): **fixed** in Yf-1–Yf-16 (plan §36.25): nested trait objects'
+  `fmt` slots (a call of null) and an empty slot a compile-time error;
+  handlers walk printed trait objects' slots; no panic on a `var` global
+  of a `box dyn Fn` called in an initial value; YD18 built (call-only
+  `*dyn Fn..`) and a `*dyn Fn` is `FnMut`, not `Fn` (found by the new
+  corpus); tuple names; messages, the language server, klc doc, the
+  -O2 cost with real dispatch (+30.5 cycles a call), the emulator's
+  debugger job. Not done: the `var` quick fix through a `let` box.
+  Decided by Claude, for Graham to review: YD67–YD70. Against main's
+  klc after E: 1546 programs, 10359 builds, 0 newly refused, 0 IR
+  differences, the same 3 diagnostics differences; corpora unchanged
+  (945 + 75) and the reviews' shapes (140 programs: none accepted by Kl
+  only, 4 refused by Kl only for YD13's upcasting; 35 handler programs
+  refused exactly when they use the heap). `cargo test` release and
+  debug 195 + 9541 passed, 0 failed; vscode-test 145. Kits built from
+  c35a990. Next: a verification of the fixes, then the board.
 - Then the smaller items: `DoubleEndedIterator`, user blanket `impl`s, a
   growable `Vec` and `collect`, lazy loading of lib/iter.kl.
 
