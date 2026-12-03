@@ -531,6 +531,7 @@ fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags:
             crate::own::walk_block(&prog.funcs[f].body, &mut |e| {
                 match &e.kind {
                     H::Call(g, ..) | H::FuncRef(g, _) => todo.push(*g),
+                    H::DynCall(_, slot, args) => todo.extend(dyn_targets(&prog.vtables, &args[0].ty, *slot)),
                     H::Drop(x) if generic && !reported && crate::types::owns_heap(&x.ty, &d) => {
                         reported = true;
                         let shown = crate::types::type_name(&x.ty, d, crate::types::Form::Shown);
@@ -582,6 +583,7 @@ fn handler_lang_calls(prog: &hir::Program, handlers: &[(usize, Span, String)], d
                 reads: Vec::new(),
                 writes: Vec::new(),
                 init_refs: &init_refs,
+                vtables: &prog.vtables,
                 defs: prog.defs(),
             };
             x.block(&prog.funcs[f].body);
@@ -633,6 +635,11 @@ fn handler_auto_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], d
             crate::own::walk_block(&func.body, &mut |e| {
                 if let H::Call(g, ..) | H::FuncRef(g, _) = &e.kind {
                     todo.push((*g, by.clone()));
+                }
+                if let H::DynCall(_, slot, args) = &e.kind {
+                    for g in dyn_targets(&prog.vtables, &args[0].ty, *slot) {
+                        todo.push((g, by.clone()));
+                    }
                 }
             }, &mut |_| {});
             for (ty, span, desc) in crate::drops::emitted(func) {
@@ -4879,7 +4886,9 @@ impl FnChecker<'_> {
                     // (milestone O): a pointer to it could store another.
                     // (A view instance may be viewed: milestone V-a, plan
                     // §32.3, VA6.)
-                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) => {
+                    // (A view closure viewed as a trait object, the operand of
+                    // the unsizing coercion: milestone Y, YD33.)
+                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) && !(matches!(expected, Some(Type::DynPtr(_, View::Mut | View::Const))) && crate::types::is_closure(t, &self.g.defs()) && !crate::types::has_param(t, &self.g.defs())) => {
                         let closure = crate::types::is_closure(t, &self.g.defs());
                         let t = self.show(t);
                         // A view closure (milestone J, plan §30.5.4): given
@@ -9002,8 +9011,22 @@ struct Facts<'a> {
     /// The functions named in each top-level variable's initial value:
     /// reading the variable may give one of them, to be called.
     init_refs: &'a [Vec<usize>],
+    /// The program's vtables, after monomorphization (milestone Y): a call
+    /// through a trait object may run every function its slot holds.
+    vtables: &'a [hir::Vtable],
     /// The types (milestone W: `drop` frees per type).
     defs: crate::types::Defs<'a>,
+}
+
+/// The functions a call through a trait object of type `t` may run in
+/// slot `slot` (milestone Y, plan §36.8.8, YD23): each vtable's of its dyn
+/// type (a shim's target for a shim).
+fn dyn_targets(vtables: &[hir::Vtable], t: &Type, slot: usize) -> Vec<usize> {
+    let Type::DynPtr(dt, _) = t else { return Vec::new() };
+    vtables.iter().filter(|v| v.dt == **dt).filter_map(|v| match v.slots.get(slot).copied().flatten() {
+        Some(hir::SlotFn::Direct(f) | hir::SlotFn::ByValue(f) | hir::SlotFn::CopyThen(f) | hir::SlotFn::NoRecv(f, _) | hir::SlotFn::OnceRef(f)) => Some(f),
+        _ => None,
+    }).collect()
 }
 
 /// The top-level variable whose storage a place is part of: `g`, `g.f`,
@@ -9188,7 +9211,12 @@ impl Facts<'_> {
             // A call through a trait object: its slot functions are walked
             // per instance after monomorphization (plan §36.8.8), as a call
             // through a bound is.
-            H::DynCall(_, _, args) => args.iter().for_each(|a| self.expr(a)),
+            H::DynCall(_, slot, args) => {
+                for f in dyn_targets(self.vtables, &args[0].ty, *slot) {
+                    self.call(f);
+                }
+                args.iter().for_each(|a| self.expr(a));
+            }
             H::Free(x) => {
                 self.heap.push(("`free`", e.span));
                 self.expr(x);
@@ -9352,6 +9380,7 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
                 reads: Vec::new(),
                 writes: Vec::new(),
                 init_refs: &init_refs,
+                vtables: &[],
                 defs: g.defs(),
             };
             x.block(&f.body);

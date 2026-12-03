@@ -1934,7 +1934,10 @@ impl<'a> Builder<'a> {
             H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_) => unreachable!("places are handled above"),
             // A view of a view instance (milestone V-a, plan §32.8.1, VA6):
             // a loan of its place, and the loans the instance holds.
-            H::AddrOf(x) if crate::types::view_instance(&x.ty, &self.prog.defs()) => {
+            // (And `&c` of a view closure, the operand of a coercion to a
+            // `*dyn` (milestone Y, YD33): its loans held directly, as
+            // VA32's `&m`.)
+            H::AddrOf(x) if crate::types::view_instance(&x.ty, &self.prog.defs()) || (crate::types::is_closure(&x.ty, &self.prog.defs()) && self.view_like(&x.ty)) => {
                 let ty = if read_only { Type::Str } else { e.ty.clone() };
                 let troot = tuple_root(x, &self.prog.defs()).filter(|r| !is_place(r));
                 let (p, held) = if let Some(root) = troot

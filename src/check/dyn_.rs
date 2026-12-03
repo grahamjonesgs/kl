@@ -253,6 +253,32 @@ impl FnChecker<'_> {
     fn not_dyn_trait(&mut self, s: &Type, inst: &TraitInst, w: &ops::Why, want: &str, span: Span) {
         let ss = self.show(s).to_string();
         let tn = self.g.trait_name(inst.trait_);
+        // A closure of a weaker kind (J's message; Rust's E0594).
+        let d = self.g.defs();
+        if let (Some(need), Some((kind, ps, _))) = (self.g.traits.lang.fn_kind(inst.trait_), crate::types::closure_sig(s, &d))
+            && kind < need
+            && inst.args.first().and_then(|a| crate::types::fn_args(a, &d)).is_some_and(|a| a == ps)
+            && let Type::Struct(id) = s
+            && let Some(cd) = self.g.structs[*id].closure.as_deref()
+        {
+            let (verb, cap) = match cd.captures.iter().find(|c| c.moves) {
+                Some(c) => ("moves", c),
+                None => match cd.captures.iter().find(|c| c.writes) {
+                    Some(c) => ("writes", c),
+                    None => {
+                        self.diags.push(Diag::error(span, format!("this closure is `{}`, not `{}`, which `{want}` needs", kind.name(), need.name())));
+                        return;
+                    }
+                },
+            };
+            let at = if verb == "moves" { cap.move_at } else { cap.write_at };
+            let mut x = Diag::error(span, format!("this closure {verb} `{}`, so it is `{}`, not `{}`, which `{want}` needs", cap.name, kind.name(), need.name()));
+            if let Some(at) = at {
+                x = x.note(Some(at), format!("it {verb} `{}` here", cap.name));
+            }
+            self.diags.push(x);
+            return;
+        }
         let d = match w {
             ops::Why::Binding(name, got, wanted) => Diag::error(span, format!("{}'s `{name}` is {}, and `{want}` needs {}", crate::names::a_code(&ss), self.show(got), self.show(wanted))),
             ops::Why::Bound(..) | ops::Why::BoundInst(..) => Diag::error(span, format!("`{ss}` isn't `{tn}`, which `{want}` needs")).note(None, format!("add the bound `{tn}` to `{ss}`")),
@@ -325,6 +351,15 @@ impl FnChecker<'_> {
     pub(super) fn dyn_method_call(&mut self, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], span: Span) -> Result<hir::Expr, hir::Expr> {
         let Some(dt) = Self::dyn_receiver(&b.ty).cloned() else { return Err(b) };
         let d = self.g.defs();
+        // A `box dyn Iterator` is an `Iterator` itself (plan §36.8.4,
+        // YD17): its methods are the box's, found before the dyn trait's
+        // (its `next` dispatches through the vtable at monomorphization).
+        if let (Type::DynPtr(_, View::Own), Some(it)) = (&b.ty, self.g.traits.lang.iterator)
+            && crate::dynobj::has_trait(&dt, it, &d)
+            && self.g.traits.defs[it.0].methods.iter().any(|m| m.name == name.name)
+        {
+            return Err(b);
+        }
         let cands = crate::dynobj::methods_named(&dt, &name.name, &d);
         match cands.len() {
             0 => Err(b),
