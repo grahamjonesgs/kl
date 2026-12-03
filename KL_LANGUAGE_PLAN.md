@@ -28732,9 +28732,12 @@ klausscpu-linux `.text` 77100 / 69244, `.rodata` 12120 / 6048; bare metal
 `.text` 19041 / 11664. A program without trait objects: the same IR
 (the check above).
 
-**Tests**: cargo test release TESTS_REL, debug TESTS_DBG;
+**Tests**: cargo test release 190 + 9156 passed, 0 failed; debug 190 + 9155 passed, 1 failed (the new dyn_drop.kl's own tests/ir.sums lines, written again after an `#[allow(all_zero_drop)]` moved its lines; the release run after it passed whole);
 editors/vscode-test 145 passed (79, 13, 53). The board kits (from a
-clean tree at Y4): KITS.
+clean tree at Y4, built, not run): tests/board.sh 1146 programs and
+`KL_CHECKED=1` 1146, tests/board-baremetal.sh 12 demos and `KL_CHECKED=1`
+12, tests/board-native.sh target/kl-native.tar.gz; `ex-dyn_switches` is
+in the Linux kit's MANUAL (by hand).
 
 **What the build leaves (for the reviews)**: tests/debug/dyn runs on the
 PC only (not on the emulator), and has no vtable renamed by
