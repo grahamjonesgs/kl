@@ -1796,9 +1796,9 @@ cab60b09eb1fce96 x86_64-linux tests/run/dyn_shadow_where.kl
 96f045a90ded2aa6 x86_64-linux tests/run/dyn_state.kl
 fca41737d6228ab8 klausscpu-linux tests/run/dyn_state.kl
 7033ff08090f3aec klausscpu-none tests/run/dyn_state.kl
-6652381cb7fe4151 x86_64-linux tests/hw/dyn_cycles.kl
-1b49fe406d97064b klausscpu-linux tests/hw/dyn_cycles.kl
-4df42c5fdc785ab5 klausscpu-none tests/hw/dyn_cycles.kl
+ab0deab38f7af2c1 x86_64-linux tests/hw/dyn_cycles.kl
+0115e8ec9924c82b klausscpu-linux tests/hw/dyn_cycles.kl
+bbe71fb8a16119e9 klausscpu-none tests/hw/dyn_cycles.kl
 8bd18fc7281be3af klausscpu-none tests/hw/dyn_irq.kl
 58362419b7a02b56 x86_64-linux tests/hw/dyn_switches.kl
 15d7cdf09e94a02c klausscpu-linux tests/hw/dyn_switches.kl
@@ -1809,3 +1809,9 @@ e6cfc9faf1a583ba x86_64-linux examples/dyn_switches.kl
 4bad241efe932969 x86_64-linux tests/run/dyn_obj_methods.kl
 5194fb0804eda76b klausscpu-linux tests/run/dyn_obj_methods.kl
 13d9b613a3e9b2dd klausscpu-none tests/run/dyn_obj_methods.kl
+efdf9f0de14e3af0 x86_64-linux tests/run/dyn_callonly.kl
+5f638a687d67bdae klausscpu-linux tests/run/dyn_callonly.kl
+012a43bbdce9129a klausscpu-none tests/run/dyn_callonly.kl
+89536a9baacb5035 x86_64-linux tests/run/dyn_print_nested.kl
+93ee32ac182669f7 klausscpu-linux tests/run/dyn_print_nested.kl
+c01578373eab07a1 klausscpu-none tests/run/dyn_print_nested.kl
