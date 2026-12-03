@@ -25433,6 +25433,59 @@ Va-f12, release and debug in full: 178 unit tests and the suite's 8822,
 tests/ir.sums hash changed; the new run tests aren't recorded. The board
 kits rebuilt from Va-f13 (not run).
 
+### 32.31 The built verification's answers (Va-f14 ...)
+
+The verification of Va-f1–Va-f13 (e9fb0e0; ~/.cache/kl-va-built-review/
+verify.md: 0 BLOCKER, 1 MAJOR, 0 MINOR, 2 NIT; probes verify/p/ with Rust
+twins) found the fixes sound (about 90 owning-instance probes: nested and
+or-patterns, guards, `while let`, `let`-else, partial moves, `defer`, early
+exits, parts of temporaries; Va-f7 against main; Va-f6), but for one form.
+
+- **MAJOR 1** (Va-f14): `match`, `if let` or `while let` whose scrutinee is
+  an owning part of an owning temporary view instance (`match
+  mkwe(..).e { E.A(it) => .., E.B(n) => n }`) panicked klc in drops.rs:
+  Va-f1's match path took the part as a place and evaluated the temporary
+  again. The part is now moved out of the temporary (Va-f3's path in
+  `place_value`) and matched as a temporary in flight (`scrut_temp`).
+  u1a, u1b, u2a, u2b, u2g, u3a, u3c are run tests with their Rust twins'
+  output, and u4 (an arm binding no owner, a guard, a wildcard), clean under
+  `--checked --leak-check`. **The consumers of a part of a temporary view
+  instance**, checked: `place_value`'s part of a temporary (a `let`, an
+  argument, a literal's field, a `return`, a block's value: Va-f3), the
+  `&` of one (a receiver: Va-f3), `for` (an argument of `into_iter`),
+  `let` patterns (a `let` then a match on the local), and now `match`,
+  `if let`, `while let`; an assignment to a part of a temporary isn't a
+  place Kl accepts, and `take` of a view instance is refused (Va-f4).
+- **NIT 1** (Va-f15): `take` of an `Option` in a template (`take(&o)`,
+  `o: Option<T>`) is no longer refused for an admitting `T`: it leaves
+  `None`, the `Option`'s empty value, and moves the value out (w3 runs);
+  `take` of any other carrier stays refused ("it leaves a zero value").
+  The library's verdicts are unchanged (`FlatMap`'s `U` is still named in
+  `F`'s bound).
+- **NIT 2** (Va-f15): `klc doc`'s view parameter has its own search entry
+  name (`apply.F (view)`), apart from J's `apply.F`.
+
+**Checks after Va-f15.** The corpus' pattern, part-of-temporary,
+`take`/`swap` forms and 40 new ones of patterns on parts of temporaries
+(130 programs, klc at Va-f15): 112 accepted by both with the same output,
+18 refused by both (`take`, rustc E0277), 0 accepted or refused by V-a
+alone, 0 output differences, 0 `--checked --leak-check` failures, 0 main
+accepts and V-a refuses. The governing rule (cmp.py, 1259 programs, 8649
+builds): 0 newly refused, 0 IR differences, diagnostics different in the
+same 7 adapter-limit programs. The IR of every tests/run program at Va-f15
+against Va-f12's klc (x86_64-linux and klausscpu-none, 1060 builds): the
+same but the new vaverify_* tests (which Va-f12 couldn't build), so the
+board run of the e9fb0e0 kits stands. tests/board.sh's check.sh now
+removes each program's scratch directory after it (the board's tmpfs
+/tmp filled with 1100 programs' directories; d44bc65).
+
+**Status of Va-f16.** Va-f14 5ace698 (patterns on parts of temporaries),
+Va-f15 c451c89 (`take` of an `Option`, the search entry), d44bc65
+(board.sh), Va-f16 (this). `cargo test` on Va-f15, release and debug in
+full: 178 unit tests and the suite's 8921, 0 failed, each;
+editors/vscode-test 79 + 13 + 53. No recorded tests/ir.sums hash changed.
+The board kits rebuilt from Va-f16 (not run).
+
 ## 33. Fix CC: a closure is called in the receiver mode it was made with
 
 **What.** Found by V-a's design review (~/.cache/kl-va-review/

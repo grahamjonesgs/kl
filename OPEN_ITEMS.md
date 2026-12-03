@@ -1060,6 +1060,12 @@ items) by the same route, merging each after the board tests.
   differences, 0 checked failures; the governing rule (1259 programs):
   0 newly refused, 0 IR differences. cargo test release and debug 178 +
   8822, 0 failed.
+  **The verification's fixes** Va-f14–Va-f16 (plan §32.31: 0 BLOCKER, 1
+  MAJOR, 2 NIT): `match`/`if let`/`while let` on an owning part of an
+  owning temporary view instance (a klc panic) fixed; `take` of an
+  `Option` in a template accepted (it leaves `None`); `klc doc`'s search
+  entry. cargo test release and debug 178 + 8921, 0 failed; 0 IR
+  differences against Va-f12 in every earlier program.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
