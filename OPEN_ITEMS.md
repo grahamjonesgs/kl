@@ -1469,6 +1469,10 @@ items) by the same route, merging each after the board tests.
   conservative). The corpus: V-b accepts alone 43 (25 whole-local
   `swap`s rustc refuses by its one lifetime, run clean `--checked`);
   VB75, exact exchange or rustc's union, waits for Graham. Plan §37.30.
+  **Vbf-21** (a BLOCKER): a part read out of a local kept the local's
+  `Vid`; past a join that dropped its `origin`, VB45 took a store of
+  another part for a store-back (use after free). A part's `Vid` no
+  longer stands in for an origin (`State::partial`); VB45 fails closed.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit

@@ -34830,3 +34830,31 @@ sw5 and `swap(&h, &k)` then `(h.a, k.a)`, which rustc accepts). The
 exact exchange is what `let t = s; s = s2; s2 = t;` already gives (Kl
 copies a struct that owns nothing): pre-fix V-b1 and this klc accept the
 25 written that way, with the same output.
+
+**Vbf-21** (a BLOCKER, in V-b1 since its build): a part read out of a
+local is a one-source copy (which keeps the local's value identity, its
+`Vid`: main's LH5) and then `Ev::Part`, which sets the part's `origin`.
+Where two paths' parts join (`var x = h.s; if k == 0 { x = h.t; }`), the
+join drops `origin(x)` but keeps the `Vid`, and a later `Part` of `x`, and
+VB45's `held_write`, fell back to the `Vid` as all of `h`: `x.p` was "h at
+[0]", so `ph.a = x.p` passed as a store-back of `h.a`'s own while `h`'s
+facts kept `h.a` apart from `h.s.p`, a use after free (vj1; vj2 the same
+through `swap` of a part). Now `State::partial` names the variables whose
+value may be a part of their `Vid`'s (set by `Ev::Part`, passed on by a
+one-source copy, joined by union); for those only `origin` says where
+their views lie, and with none, nothing does: `Part` gives no origin and
+VB45 fails closed (`Loans::whole_origin`, the one place a `Vid` stands in
+for an origin). The `Vid`s themselves are unchanged (main's two-phase
+loans read them). The audit of `vids`/`origin`: main's three reads of
+`vids` (LH5's value of a copy, the reservation's view, the reader) are
+main's and don't reach `origin`; `origin` is read by `Part`, by
+`held_write` (both through `whole_origin` now) and by `ret_class` (no
+fallback: an unknown origin is an inexact part); a join keeps an origin
+only where it is the same on every path holding loans; a `Part` with
+`exact: false` stops the path and VB45 needs an exact base; a closure's
+captured view of a view struct and a parameter's `H_p` (`Ev::ParamHeld`)
+have `Vid`s of their own (all of what they hold); a call's held result is
+a copy and a `Part` of the held variable, so `partial` too.
+tests/fail/viewstructs_fix_join_part_storeback.kl (vj1), _nojoin.kl
+(vj1b), viewstructs_fix_swap_join_storeback.kl (vj2), _nojoin.kl (vj2b);
+rustc refuses vj1 and vj2.

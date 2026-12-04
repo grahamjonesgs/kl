@@ -99,6 +99,12 @@ struct State {
     /// copy, a reslice, a part taken out (`Ev::Part`) and a value made of
     /// such views; gone at anything else, and at a join of two that differ.
     origin: BTreeMap<Var, (Vid, Vec<u32>, bool)>,
+    /// The variables whose value may be a part of the value their `Vid`
+    /// names (milestone V-b, Vbf-21): a part read out of a local is a copy
+    /// (its `Vid`, main's LH5) and then `Ev::Part`. Their `Vid` doesn't say
+    /// where their views lie: only `origin` does, so where it is gone (a
+    /// join of different parts) nothing does. Joined by union.
+    partial: BTreeSet<Var>,
 }
 
 /// A view holder (`State::apart`): a variable, and the path of an element
@@ -214,6 +220,7 @@ impl State {
             }
         }
         self.origin = origin;
+        self.partial.extend(o.partial.iter().copied());
     }
 
     /// Do `a` and `b` not conflict, by the facts (milestone TH)? Also when
@@ -618,6 +625,7 @@ impl<'a> Loans<'a> {
                 out.taint.retain(|v, _| live.contains(v));
                 out.inh.retain(|v| live.contains(v));
                 out.origin.retain(|v, _| live.contains(v));
+                out.partial.retain(|v| live.contains(v));
                 let changed = match &mut states[s] {
                     None => {
                         states[s] = Some(out);
@@ -938,6 +946,25 @@ impl<'a> Loans<'a> {
     /// (milestone V-b, `State::origin`).
     fn origin_step(&self, st: &mut State, b: usize, i: usize) {
         let ev = &self.cfg.blocks[b].evs[i];
+        // (Vbf-21: a copy of one variable is a part where that one is; a
+        // part taken out is one; any other value set here has a `Vid` of
+        // its own, made here.)
+        match ev {
+            Ev::Copy { dst, srcs } if srcs.len() == 1 => {
+                if st.partial.contains(&srcs[0]) {
+                    st.partial.insert(*dst);
+                } else {
+                    st.partial.remove(dst);
+                }
+            }
+            Ev::Part { dst, .. } => {
+                st.partial.insert(*dst);
+            }
+            Ev::Copy { dst, .. } | Ev::Borrow { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::ParamHeld(dst, _, _) => {
+                st.partial.remove(dst);
+            }
+            _ => {}
+        }
         match ev {
             Ev::Copy { dst, srcs } => {
                 let mut acc: Option<(Vid, Vec<u32>, bool)> = None;
@@ -978,7 +1005,7 @@ impl<'a> Loans<'a> {
                 }
             }
             Ev::Part { dst, src, path, exact } => {
-                let base = st.origin.get(src).cloned().or_else(|| st.vids.get(src).map(|v| (*v, Vec::new(), true)));
+                let base = self.whole_origin(st, *src);
                 match base {
                     Some((vid, mut p, ex)) => {
                         let ex = ex && *exact;
@@ -1006,6 +1033,20 @@ impl<'a> Loans<'a> {
         }
     }
 
+    /// Where the views of `v` lie (milestone V-b): its `origin`, or else,
+    /// for a value that is all of the one its `Vid` names (not a part of
+    /// it: Vbf-21), all of that value. None: unknown (VB45 then fails
+    /// closed).
+    fn whole_origin(&self, st: &State, v: Var) -> Option<(Vid, Vec<u32>, bool)> {
+        if let Some(o) = st.origin.get(&v) {
+            return Some(o.clone());
+        }
+        if st.partial.contains(&v) {
+            return None;
+        }
+        st.vids.get(&v).map(|x| (*x, Vec::new(), true))
+    }
+
     /// A view field written through a view of a view struct (milestone
     /// V-b, plan §37.5.2, VB6 as VB45 narrows it): the new value must hold
     /// no loans (static), or be a copy or reslice of what `via` (the view's
@@ -1018,7 +1059,7 @@ impl<'a> Loans<'a> {
         if nl.is_empty() {
             return None;
         }
-        let base = st.origin.get(&via).cloned().or_else(|| st.vids.get(&via).map(|v| (*v, Vec::new(), true)));
+        let base = self.whole_origin(st, via);
         let subset = nl.is_subset(st.get(via));
         if let (Some((vid, bp, true)), true) = (&base, subset) {
             let mut want = bp.clone();
