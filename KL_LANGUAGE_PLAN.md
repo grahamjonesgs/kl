@@ -34805,3 +34805,18 @@ accepts it (the union, conservative; Vbf-18 refused it too).
 tests/fail/viewstructs_fix_swap_whole_stale.kl, _swap_parts_copy.kl,
 _swap_parts_union.kl; tests/run/viewstructs_fix_swap_two_parts.kl,
 _swap_whole_exact.kl, _swap_cross_parts.kl, _swap_whole_stale2.kl.
+The checks after it: the probes as before (q78's output only); the
+must-still-compile set equal; cmp.py over main's tree (1598 programs,
+10647 builds): 0 newly refused, 0 IR differences, diagnostics changed only
+by VB26's help line in the same 12 refused programs. The corpus (1200):
+both accept 499 (same output, `--checked --leak-check` clean), both refuse
+424, V-b refuses alone 234 (as before), V-b accepts alone 43: the 18 as
+before and 25 `swap` programs of two whole locals (a free, write or read
+of what only the other local now views: `swap(&s, &s2); drop(src);
+s.f`) that rustc refuses (E0499, E0502, E0505, E0506: its one lifetime
+gives each local both borrows, which VB74's union copied) and Kl now
+follows exactly; each runs clean under `--checked --leak-check`. **A
+decision for Graham (VB75):** keep the exact exchange (more precise than
+rustc here, sound), or go back to each whole local getting both's loans
+with its records dropped (rustc's verdicts on these 25, but it refuses
+sw5 and `swap(&h, &k)` then `(h.a, k.a)`, which rustc accepts).

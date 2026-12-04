@@ -1466,7 +1466,9 @@ items) by the same route, merging each after the board tests.
   into a local that is also its source kept stale records: a use after
   free); a part takes the other side's part; two parts of one local get
   the union of its loans (sp4, which rustc accepts, stays refused:
-  conservative). Plan §37.30.
+  conservative). The corpus: V-b accepts alone 43 (25 whole-local
+  `swap`s rustc refuses by its one lifetime, run clean `--checked`);
+  VB75, exact exchange or rustc's union, waits for Graham. Plan §37.30.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
