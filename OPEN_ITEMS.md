@@ -980,7 +980,11 @@ Graham may reorder):
   is `*w`, not `w[..]` (the cause was borrow.rs's path text of a `Deref`,
   not `place_text`). Decided by Claude, for Graham to review: YN2 reaches
   every expression checked with an error type expected (an unknown type
-  name too). For Graham: YD1–YD70 (YD33 and YD38 flagged).
+  name too). **YN merged 2026-12-04** (02c5ca2): against main 30ad7b4,
+  1579 programs, 9546 builds, 0 newly refused, 0 IR differences,
+  diagnostics only in the four NITs' 6 programs; main's cargo test release
+  195 + 9544, 0 failed; no board run (no IR change). YD1–YD70 accepted by
+  Graham 2026-12-04.
 - Then the smaller items: `DoubleEndedIterator`, user blanket `impl`s, a
   growable `Vec` and `collect`, lazy loading of lib/iter.kl.
 
