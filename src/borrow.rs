@@ -3343,9 +3343,13 @@ impl<'a> Builder<'a> {
                 let vb = self.arg_view(b);
                 self.emit(Ev::Activate(va, e.span, false));
                 self.emit(Ev::Activate(vb, e.span, false));
-                self.emit(Ev::Apart(va, vb, e.span));
-                self.write(Place::View(va, Vec::new()), a.span, WriteKind::Swap);
-                self.write(Place::View(vb, Vec::new()), b.span, WriteKind::Swap);
+                // (Milestone V-b, Vbf-8: the places of views of view structs
+                // through their place loans only, VB62; what they hold is
+                // exchanged below.)
+                let (pa, pb) = (self.place_var(va), self.place_var(vb));
+                self.emit(Ev::Apart(pa, pb, e.span));
+                self.write(Place::View(pa, Vec::new()), a.span, WriteKind::Swap);
+                self.write(Place::View(pb, Vec::new()), b.span, WriteKind::Swap);
                 self.emit(Ev::Use(va, e.span));
                 self.emit(Ev::Use(vb, e.span));
                 // Values holding views of view structs exchanged (milestone

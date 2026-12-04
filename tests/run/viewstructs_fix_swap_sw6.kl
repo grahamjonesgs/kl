@@ -1,0 +1,15 @@
+// Milestone V-b1, fix Vbf-8 (the built core review's MAJOR 1, sw6): `swap` of two
+// view-struct locals writes their places through their place loans only
+// (VB62), so another view of the text they view doesn't refuse it (rustc
+// accepts `std::mem::swap(&mut a, &mut b)`).
+
+struct L<'a> { src: str, pos: i64 }
+fn main() {
+    let t = format("abc");
+    var a = L { src: t[..], pos: 0 };
+    var b = L { src: t[1..], pos: 1 };
+    swap(&a, &b);
+    print(a.src, " ", b.src, "\n");
+}
+
+// out: bc abc
