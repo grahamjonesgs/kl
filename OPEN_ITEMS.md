@@ -1727,8 +1727,13 @@ items) by the same route, merging each after the board tests.
     owner (LD83); a view struct holding itself through `box` (LD84);
     appends write through place loans (LD85); a slice of view structs is
     one holder (LD86); owner literals are values of their own (LD87).
-  - Checks: see plan §38.23 (governing rule against main and V-b1, the
-    suites, the corpora, compile time, the board kits).
+  - Checks (plan §38.23): cmp.py against main 0 newly refused / 0 IR
+    differences, against V-b1 (bf36118) the same; cargo test release and
+    debug 206 + 10,786 passed each, vscode-test 53; boundary corpus 101/101
+    as expected (0 accepted where rustc refuses but the Kl-only og3b, w4);
+    lt-progs 195 accepted with rustc's output, 165 refused; V-b1 corpus
+    nothing newly accepted that rustc refuses; compile time as V-b1's.
+    Board kits built (52b1d66), for the supervisor to run.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit

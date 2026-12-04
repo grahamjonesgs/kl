@@ -38996,7 +38996,14 @@ for a view-like `var`), two view inputs for one result, `fg2` and `sp4`
   / −250 with tests. Smaller than estimated: the swaps are V-b1's code,
   the in-leaf flag reuses TH's `ElemAssign`, and the held machinery needed
   only its formation sites.
-- The board kits: built (not run), OPEN_ITEMS §1g.
+- V-b1's third and fourth verification probes
+  (~/.cache/kl-vb-built-review/verify3/p, verify4/p, 51 programs): LT-S's
+  verdict is V-b1's (bf36118) on each, d1–d11 refused.
+- The board kits, built from the committed tree at 52b1d66 (not run):
+  tests/board.sh 1,368 programs (target/kl-board), `KL_CHECKED=1` 1,368
+  (target/kl-board-checked), bare metal 12 demos and their `--checked`
+  forms, board-native's target/kl-native.tar.gz. `viewstructs`' head
+  4c13fa7 (Vbf-23's record, docs only) was merged after them.
 
 **Status**: LT-S built on `lifetimes`; not merged (Graham's ruling).
 
