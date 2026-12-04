@@ -1298,6 +1298,38 @@ items) by the same route, merging each after the board tests.
   (fee9cc6, whose IR differs only in E's own insert/remove tests): 1152/1152
   normal and checked. For Graham: ED1–ED42 (ED26 his).
 
+- **V-b: views in structs** (the rest of V, plan §32.13's sketch; Graham,
+  2026-12-04: "start all parts of the next steps"; plan §37; branch
+  `viewstructs`). **Vb0**: the design, for the independent design review;
+  nothing built. **Recommended as two milestones** (VB1): **V-b1, view
+  structs** in concrete code, and **V-b2, borrowing iterators** (plain
+  views through generic code). A struct or enum is a *view struct* by a
+  declared view field (`[]const T`, `*T`, `Option<str>`, ...) or by a
+  store of a non-static `str` in a `str` field, which main refuses; every
+  other struct keeps main's static-`str` meaning, so `[dyn]Person` and
+  the like are unchanged (VB2, VB3). A view of a view struct carries the
+  struct's held loans (`Root::Held`, `held_of`, VB4); a result that views
+  only what the struct holds (inferred from the body) carries only those,
+  so `let a = lx.next(); let b = lx.next();` works as Rust's `'a` (VB5);
+  rule 3 is checked: through a view, a view field takes only a static
+  value or one made from what the same view holds at that field
+  (`self.src = self.src[n..]`), read-only parts excepted (VB6); `&lx` and
+  `var self` methods, owning view structs, `impl Drop` as a use (VB9),
+  closures capturing a `var` view struct by view (VB11), `*dyn` (VB12),
+  `for x in &v` giving element views, built in (VB17). V-b2: two plain
+  verdicts, read-only and writable, each V-a's rules plus the template
+  passing D with its parameters' values as views (borrow.rs's plain mode,
+  VB14); associated types may be views when the `impl` returns them only
+  from what it holds (VB15), so `I.Item` may be a view; `iter()`,
+  `iter_mut()`, `bytes()`, `copied()`, `cloned()`, `Sum`/`Product` over
+  view items (VB16), in a `//# views` region (VB18); no `IntoIterator`
+  (VB17), no `chars()`. 65 probes with Rust twins (plan §37.16): V-b
+  refuses where rustc accepts only stored view structs, setters through
+  a view, two view inputs, the mixed rule, `collect` of view items,
+  `iter_mut().peekable()`, two `iter_mut()` items together, `max` of view
+  items (§37.20); none accepted by V-b alone. Decisions VB1–VB24, decided
+  by Claude, for Graham to review (plan §37.21).
+
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
 trait call is refused exactly where its explicit form is; the sound forms
