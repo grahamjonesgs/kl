@@ -34546,7 +34546,7 @@ highlights the mark (their comments say so, test-pure.js checks it); the
 extension's version 0.14.0 and its changelog; tests/lsp/viewstructs,
 tests/doc (a view struct in the sample), tests/debug/viewstructs.
 
-**Tests**: tests/run/viewstructs_*.kl (36: every V-b1 probe the design
+**Tests**: tests/run/viewstructs_*.kl (37: every V-b1 probe the design
 accepts, with its Rust twin's output, and the hand-written forms of
 §37.17.1: whole writes, swaps, results, `for` forms, the helper pair,
 view items, enums); tests/fail/viewstructs_*.kl (78: every probe V-b1
@@ -34664,3 +34664,62 @@ grammar, "View structs", the known limitations); README.
 
 **Status**: V-b1 built (Vb1, Vb3a, Vb3b); the tests' counts and the board
 kits are in OPEN_ITEMS §1g. Vb1f-peek and V-b2 follow their own rounds.
+
+### 37.30 The built reviews' fixes, round 1 (Vbf-1..Vbf-12)
+
+The tools review (~/.cache/kl-vb-built-review/tools.md: 2 BLOCKER, 3 MINOR,
+4 NIT) and the core review (core.md: 1 BLOCKER, 1 MAJOR, 3 MINOR, 3 NIT),
+each reproduced by the supervisor; one commit per fix or small group.
+
+- **Vbf-1** (tools BLOCKER 1): an owning view struct given by value (a
+  parameter, a passthrough function, a closure, a `self: Self` receiver, a
+  `for` over an iterator) is consumed at the call: `call_shared` consumed
+  only V-a instances that own, so it was dropped twice. The audit found no
+  other such test (returns, literals, `Option`s and tuples, captures by
+  move go through `owner_type`/`owner_value`, which have view structs since
+  Vb1). tests/run/viewstructs_owning_byvalue.kl.
+- **Vbf-1b** (found by the corpus's new "by value" operation): VB56's use
+  and lend at a view struct's drop now go with its `Ev::Drop` and count
+  only where drops.rs says it drops something (a value moved out keeps no
+  loan alive to its scope's end). tests/run/viewstructs_fix_drop_moved.kl.
+- **Vbf-2** (tools BLOCKER 2): a trait method called with a concrete view
+  struct as `Self` (VB70) is, to the loans, the `impl`'s own function (its
+  sources by VB71, its held class), not the trait's declaration, whose
+  result had no source (a use after free); and a call whose view result
+  has no source while it is given a view struct (or a view of one) fails
+  closed, viewing every view argument's targets. Qualified calls
+  (`Iterator.next(&w)`) and provided methods stay refused by U.
+  tests/fail/viewstructs_items_uaf.kl.
+- **Vbf-7** (core BLOCKER 1): a whole assignment of a local whose type holds
+  a view struct writes its place, so a live `&lx` (or a closure that
+  captured it by view) refuses it, as rustc's E0506.
+  tests/fail/viewstructs_fix_whole_ra{1,2,3,6,7,9}.kl.
+- **Vbf-8** (core MAJOR 1): `swap` of view-struct places writes and checks
+  them apart through their place loans (VB62); two lexers over one text
+  swap (`bc abc`, rustc's). tests/run/viewstructs_fix_swap_sw{6,7}.kl.
+- **Vbf-3, Vbf-11** (tools MINOR 1, core MINOR 3): the held results'
+  fixpoint is a worklist seeded callees first, judging again only the
+  callers of a function whose (class, part) changed (an 800-function chain:
+  7.0 s → 0.04 s), computed once a compile for the check, `view_items` and
+  the hover.
+- **Vbf-9** (core MINOR 1): an associated type may hold a view struct
+  (`type Item = Token`), as §37.9.1 says. tests/run/
+  viewstructs_fix_token_items.kl, tests/fail/viewstructs_fix_token_items_uaf.kl.
+- **Vbf-10** (core MINOR 2): no raw pointer to a value holding a view
+  struct (`&lx as *raw L`, rule 2). tests/fail/viewstructs_fix_raw.kl.
+- **Vbf-4, Vbf-5, Vbf-6, Vbf-12** (MINORs and NITs): chapter 21's `swap`
+  (each gets both's loans, VB74); "the mark comes first" moves the mark;
+  hover shows the mark's own name, "view enum", "its `str` and view
+  fields", "the loans of what it holds"; the mark help names a generic
+  struct's parameters; "marks an enum" for an enum; a marked union's
+  refusal has the fix removing the mark; doc comments back in place; a
+  `[1]L` field's error before E0392; the closure's copy refusal names
+  `*self`; §37.28's count (37 run tests at Vb3b). Core NIT 3 (`*const
+  [dyn]i64` shown as `[dyn]i64` in "is read-only") is main's message for
+  every read-only push: kept by the governing rule.
+
+**The checks after the fixes**: the probes (131 as predicted, q78 as
+before), the must-still-compile set (25, equal), the V-b1 corpus with the
+operations "by value", "return by value" and "trait item" added (1200
+programs), cmp.py over main's tree, both test suites, vscode-test and
+the board kits: the numbers are in OPEN_ITEMS §1g.

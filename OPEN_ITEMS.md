@@ -1433,6 +1433,25 @@ items) by the same route, merging each after the board tests.
   VB64: no marked union; VB65: `for` over a view binds one name; VB66–VB74
   the build's readings of §37). Next: the reviews, a verification, the
   board (kits built, not run), Vb1f-peek, V-b2's design round.
+  **Vbf-1..Vbf-12, the built reviews' fixes, round 1** (plan §37.30; the
+  tools review 2 BLOCKER, 3 MINOR, 4 NIT; the core review 1 BLOCKER, 1
+  MAJOR, 3 MINOR, 3 NIT): an owning view struct given by value consumed
+  once (Vbf-1), its drop using its views only where it drops (Vbf-1b); a
+  view struct's trait `impl` method resolved to the `impl`'s function for
+  the loans, with a fail-closed rule (Vbf-2); a whole assignment of a
+  view-struct local writes its place (Vbf-7); `swap` through place loans
+  (Vbf-8); the fixpoint by a worklist, once a compile (Vbf-3, Vbf-11);
+  `type Item = Token` (Vbf-9); no raw pointer to a view struct (Vbf-10);
+  texts, fixes and hovers (Vbf-4, -5, -6, -12; core NIT 3 is main's text,
+  kept). After the fixes: the probes as predicted (q78 as before); the
+  must-still-compile set equal; cmp.py over main's tree 0 newly refused, 0
+  IR differences, diagnostics changed only by VB26's help line in the same
+  12 refused programs; the V-b1 corpus (1200 programs, with "by value",
+  "return by value" and "trait item" operations): both accept 499 (same
+  output, `--checked --leak-check` clean), both refuse 449, V-b refuses
+  alone 234 (all §37.20's kinds), V-b accepts alone 18, all a struct that
+  owns nothing used after it was given by value: Kl copies it (§37.6; a
+  copy shares its loans), Rust's isn't `Copy` (E0382).
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
