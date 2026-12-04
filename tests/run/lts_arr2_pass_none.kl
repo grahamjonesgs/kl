@@ -1,0 +1,16 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_arr2_pass_none`.
+// a fixed array of view structs (rule 1), viewed through a parameter (rule 4)
+// rustc: acc hello src.
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn first(v: *const [2]S) -> str { v[0].f }
+fn main() {
+    let src = format("hello src");
+    let arr: [2]S = [S { f: src[..], n: 0 }, S { f: "lit", n: 1 }];
+    let x = first(&arr);
+    print(x, "\n");
+}
+
+// out: hello src

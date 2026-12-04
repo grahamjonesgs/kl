@@ -1,0 +1,34 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r7_og3d_onebranch`.
+// LD75: forget_facts on one branch, VB45 refuses
+// rustc: REF error[E0499] error[E0505].
+
+// Rule 3c (b), a sibling swap by exact rename. `h` keeps its value identity
+// (vids[h]), so origin(a) = (vid_h, [1]), taken before the swap, still says
+// "a copy of h.b", though h.b now holds the old h.a and a's value sits at
+// h.a. VB45's held_write then accepts `ph.b = a` as a store-back of the same
+// part: a store through a view, which leaves h's records and facts as they
+// are (rule 3c's row "a store through a view": unchanged). Now h.a and h.b
+// both hold S{&w}, while the records say {Lw} at [0], {Lv} at [1], with the
+// fact ([0],[1]); r, made through h.a, inherits (r, h.b). So the tuple
+// (h.b, r) is judged apart: f grows w through t.0 and reads *t.1, a view
+// of w's freed element: use after free.
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S, n: i64 }
+fn f(t: (S, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    *t.1
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(2);
+    var h = H { a: S { p: &v }, b: S { p: &w }, n: 0 };
+    let a = h.b;
+    var kk: [dyn]i64 = []; kk.push(1);
+    if kk.len == 1 { swap(&h.a, &h.b); }
+    let ph = &h;
+    ph.b = a;
+    let r: *const i64 = &h.a.p[0];
+    print(f((h.b, r)), "\n");
+}
+
+// error: can't store `a` in `ph.b`: through `ph`, a `H` may only take views of what it holds

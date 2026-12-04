@@ -1,0 +1,21 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r4_sp5_stale_uaf_copy`.
+// rule 3c: after the exchange `h.b`'s record is the old `h.a`'s, which `c` copies
+// rustc: REF error[E0499].
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S }
+fn f(t: (S, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    *t.1
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(2);
+    var h = H { a: S { p: &v }, b: S { p: &w } };
+    let c = h.a;
+    swap(&h.a, &h.b);
+    let r: *const i64 = &h.b.p[0];
+    print(f((c, r)), "\n");
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

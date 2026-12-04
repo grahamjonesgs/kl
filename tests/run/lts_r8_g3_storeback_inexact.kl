@@ -1,0 +1,17 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r8_g3_storeback_inexact`.
+// must accept: VB45 doesn't need the stored value's origin exact (V-b1)
+// rustc: acc 2 2.
+
+// V-b1 form: a store-back whose stored value's origin is inexact (a part
+// of a made tuple: Made sets exact false, Part keeps the prefix [0]).
+struct H<'a> { a: []i64, b: []i64 }
+fn main() {
+    var x: [dyn]i64 = []; x.push(1); x.push(2); x.push(3);
+    var y: [dyn]i64 = []; y.push(9);
+    var h = H { a: x[..], b: y[..] };
+    let ph = &h;
+    ph.a = (ph.a[1..], 0).0;
+    print(h.a.len, " ", h.a[0], "\n");
+}
+
+// out: 2 2

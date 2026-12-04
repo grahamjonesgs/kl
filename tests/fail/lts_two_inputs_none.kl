@@ -1,0 +1,15 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_two_inputs_none`.
+// §9.5's one-input rule (two inputs need LT1's names)
+// rustc: acc hello src.
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn mk2(a: str, b: str) -> [dyn]S { var v: [dyn]S = []; v.push(S { f: a, n: 0 }); v.push(S { f: b, n: 1 }); v }
+fn main() {
+    let src = format("hello src");
+    let all = mk2(src[..], "lit");
+    print(all[0].f, "\n");
+}
+
+// error: `mk2` returns a view ([dyn]S), but has 2 view parameters it could view (`a`, `b`): callers couldn't tell which one the result views

@@ -1,0 +1,19 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r5_twoleaves_swap`.
+// LD72: two leaves, the forget form
+// rustc: acc bb aa.
+
+// LT0g (MINOR 2): a swap of two places in two different leaves of one local:
+// the forget form (each leaf's record the union; facts naming them dropped).
+struct S<'a> { f: str, n: i64 }
+struct H<'a> { v: [dyn]S, w: [dyn]S }
+fn main() {
+    let a = format("aa");
+    let b = format("bb");
+    var h = H { v: [], w: [] };
+    h.v.push(S { f: a[..], n: 0 });
+    h.w.push(S { f: b[..], n: 1 });
+    swap(&h.v[0], &h.w[0]);
+    print(h.v[0].f, " ", h.w[0].f, "\n");
+}
+
+// out: bb aa

@@ -1,0 +1,17 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_elem_view_push_none`.
+// main's write rule: a push while an element view lives
+// rustc: REF error[E0502].
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn main() {
+    let src = format("hello src");
+    var all: [dyn]S = [];
+    all.push(S { f: "lit", n: 0 });
+    let r = &all[0];
+    all.push(S { f: src[..], n: 1 });
+    print(r.f, "\n");
+}
+
+// error: cannot append to `all` while a view of `all[..]` is in use

@@ -1,3 +1,5 @@
+// Milestone LT-S (plan §38.5.11, rule 7): VB43 lifted, a `*const dyn Show` of a view
+// struct is accepted (rustc: `one`). (V-b1 refused it, VB43.)
 // Milestone V-b1 (plan §37.16, probe q19): `run(&r)` as `*const dyn Show`.
 // V-b: REF (*Vb0c*: no trait object of a view struct in V-b1, VB43; Vb0b: acc); rustc: `one` (cost).
 
@@ -11,4 +13,4 @@ fn main() {
     run(&r);
 }
 
-// error: a `Rest` holds views: a trait object of it isn't supported yet; call its methods directly
+// out: one

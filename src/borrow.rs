@@ -3206,6 +3206,8 @@ impl<'a> Builder<'a> {
                 }
                 let dst = self.temp();
                 self.emit(Ev::Copy { dst, srcs: elems.iter().map(|el| el.var).collect() });
+                // (A value of its own, never an element's: Vbf-22's.)
+                self.fresh(dst);
                 return Some(dst);
             }
             H::ArrayRepeat(x, n) if is_view => {
@@ -3221,6 +3223,7 @@ impl<'a> Builder<'a> {
                 }
                 let dst = self.temp();
                 self.emit(Ev::Copy { dst, srcs: v.into_iter().collect() });
+                self.fresh(dst);
                 return Some(dst);
             }
             H::BoxNew(x) if is_view => {
@@ -3228,6 +3231,7 @@ impl<'a> Builder<'a> {
                 self.consume(x);
                 let dst = self.temp();
                 self.emit(Ev::Copy { dst, srcs: v.into_iter().collect() });
+                self.fresh(dst);
                 return Some(dst);
             }
             // `box e` (milestone Y): `e` moves into the new box.

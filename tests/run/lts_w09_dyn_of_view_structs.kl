@@ -1,0 +1,13 @@
+// Milestone LT-S (plan §38.5.11), the design probes (plan §38.8): `w09_dyn_of_view_structs`.
+// the corpus's `storedyn` (43): a `[dyn]` of view structs, the element type elided in a body
+// rustc: acc hello world src.
+
+struct S<'a> { f: str, n: i64 }
+fn main() {
+    var src = format("hello world src");
+    var all: [dyn]S = [];
+    all.push(S { f: src[..], n: 0 });
+    print(all[0].f, "\n");
+}
+
+// out: hello world src

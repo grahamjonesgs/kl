@@ -1,0 +1,15 @@
+// Milestone LT-S (plan §38.5.11), the design probes (plan §38.8): `s14_dropck`.
+// VB33/VB56 for an owner holding view structs: the `[dyn]`'s drop is a use
+// rustc: REF.
+
+struct G<'a> { s: str }
+impl Drop for G { fn drop(var self) { print("drop ", self.s.len, "\n"); } }
+fn main() {
+    var src = format("hello");
+    var all: [dyn]G = [];
+    all.push(G { s: src[..] });
+    drop(src);
+    print("end\n");
+}
+
+// error: cannot move `src` while a read-only view of `src[..]` is in use

@@ -1,0 +1,87 @@
+// Milestone LT-S (plan §38.10, invariant 30): every view of a rule 4 target
+// holds the target's held set, at every formation site: `&all`, a view
+// parameter (VB46), `for x in &all`, `&all[i]`, `all[..]`, `&*b` and `&b.f`
+// of a `box S`, a reslice and a reborrow through a view, a closure's capture
+// of one and a call's view result. Each is used after what the owner views
+// is freed; rustc refuses each (E0505).
+struct S<'a> { f: str, n: i64 }
+fn first(v: *const [dyn]S) -> str { v[0].f }
+fn rest(v: []const S) -> []const S { v[1..] }
+fn site_addr() {
+    let s1 = format("a1");
+    var all: [dyn]S = [];
+    all.push(S { f: s1[..], n: 0 });
+    let p = &all;
+    drop(s1);
+    print(p[0].f, "\n");
+}
+fn site_param() {
+    let s2 = format("a2");
+    var all: [dyn]S = [];
+    all.push(S { f: s2[..], n: 0 });
+    let r = first(&all);
+    drop(s2);
+    print(r, "\n");
+}
+fn site_for() {
+    let s3 = format("a3");
+    var all: [dyn]S = [];
+    all.push(S { f: s3[..], n: 0 });
+    for x in &all {
+        drop(s3);
+        print(x.f, "\n");
+    }
+}
+fn site_elem() {
+    let s4 = format("a4");
+    var all: [dyn]S = [];
+    all.push(S { f: s4[..], n: 0 });
+    let e = &all[0];
+    drop(s4);
+    print(e.f, "\n");
+}
+fn site_slice() {
+    let s5 = format("a5");
+    var all: [dyn]S = [];
+    all.push(S { f: s5[..], n: 0 });
+    all.push(S { f: "x", n: 1 });
+    let sl = rest(all[..]);
+    drop(s5);
+    print(sl[0].f, "\n");
+}
+fn site_box() {
+    let s6 = format("a6");
+    let b = box S { f: s6[..], n: 0 };
+    let q = &*b;
+    drop(s6);
+    print(q.f, "\n");
+}
+fn site_reslice() {
+    let s7 = format("a7");
+    var all: [dyn]S = [];
+    all.push(S { f: s7[..], n: 0 });
+    all.push(S { f: "x", n: 1 });
+    let a = all[..];
+    let b2 = a[1..];
+    drop(s7);
+    print(b2[0].f, "\n");
+}
+fn site_closure() {
+    let s8 = format("a8");
+    var all: [dyn]S = [];
+    all.push(S { f: s8[..], n: 0 });
+    let p = &all;
+    let c = || p.len;
+    drop(s8);
+    print(c(), "\n");
+}
+fn main() {}
+
+// error: cannot move `s1`
+// error: cannot move `s2`
+// error: cannot move `s3`
+// error: cannot move `s4`
+// error: cannot move `s5`
+// error: cannot move `s6`
+// error: cannot move `s7`
+// error: cannot move `s8`

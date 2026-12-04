@@ -1,0 +1,13 @@
+// Milestone LT-S (plan §38.5.11), the design probes (plan §38.8): `w10_box_of_view_struct`.
+// the corpus's `storebox` (41)
+// rustc: acc hello world src.
+
+struct S<'a> { f: str, n: i64 }
+fn main() {
+    var src = format("hello world src");
+    let s = S { f: src[..], n: 0 };
+    let b = box s;
+    print(b.f, "\n");
+}
+
+// out: hello world src

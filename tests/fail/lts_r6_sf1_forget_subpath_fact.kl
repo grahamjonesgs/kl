@@ -1,0 +1,34 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r6_sf1_forget_subpath_fact`.
+// LD75: forget_facts drops every fact of the local
+// rustc: REF error[E0499].
+
+// Rule 3c's forget row (LD72), read as written: "every fact naming any of
+// those holders is dropped" (the sides [0,0], [1] and the holder between,
+// [0]), and "a side's sub-records are dropped" -- records, not facts. A fact
+// naming a holder BELOW a side survives. `g.x.a.p = &a2` adds the fact
+// ((g,[0,0,0]), (g,[1])); `c2 = g.y` inherits (c2, (g,[0,0,0])). After the
+// swap, (g,[0,0,0]) holds the old g.y.p, which c2 also holds (writable,
+// c1), but the fact still says they are apart. r, made through g.x.a.p,
+// inherits (r, c2), so the tuple (c2, r) is judged apart: f grows c1
+// through t.0.p, then reads *t.1, a view of c1's freed element.
+struct S2<'a> { p: *[dyn]i64, k: i64 }
+struct H<'a> { a: S2, b: S2 }
+struct G<'a> { x: H, y: S2 }
+fn f(t: (S2, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    *t.1
+}
+fn main() {
+    var a1: [dyn]i64 = []; a1.push(1);
+    var a2: [dyn]i64 = []; a2.push(2);
+    var b1: [dyn]i64 = []; b1.push(3);
+    var c1: [dyn]i64 = []; c1.push(4);
+    var g = G { x: H { a: S2 { p: &a1, k: 0 }, b: S2 { p: &b1, k: 0 } }, y: S2 { p: &c1, k: 0 } };
+    g.x.a.p = &a2;
+    let c2 = g.y;
+    swap(&g.x.a, &g.y);
+    let r: *const i64 = &g.x.a.p[0];
+    print(f((c2, r)), "\n");
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

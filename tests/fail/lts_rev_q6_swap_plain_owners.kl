@@ -1,0 +1,21 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_rev_q6_swap_plain_owners`.
+// rule 3b keyed on holds_held (LD65)
+// rustc: REF error[E0505].
+
+// Rule 3b relies on `holds_view_struct` gaining rule 1's owners, but the
+// audit table's arm is "owners: go(e)", false for an owner of plain views
+// (`[dyn]*[dyn]i64` holds no view struct): borrow.rs `swap_views` returns
+// early and the sets aren't exchanged (verification 3's q1, plain views).
+fn main() {
+    var b: [dyn]i64 = [];
+    b.push(2);
+    var ps: [dyn]*[dyn]i64 = [];
+    var qs: [dyn]*[dyn]i64 = [];
+    qs.push(&b);
+    swap(&ps, &qs);        // rule 3b, but `swap_views` skips the type: ps's set stays empty
+    drop(b);               // qs isn't used again; ps holds nothing, as far as the loans know
+    ps[0].push(3);         // writes freed memory
+    print(ps.len, "\n");
+}
+
+// error: cannot move `b` while a view of `b` is in use

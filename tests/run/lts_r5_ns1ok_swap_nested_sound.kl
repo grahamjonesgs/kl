@@ -1,0 +1,19 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r5_ns1ok_swap_nested_sound`.
+// LD72's forget form, sound uses
+// rustc: acc 3 1 2.
+
+// LT0g: a swap of two parts with different parents (the forget form), then
+// sound uses: accepted (rustc: `3 1 2`).
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S }
+struct G<'a> { x: H, y: S }
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var c: [dyn]i64 = []; c.push(3);
+    var g = G { x: H { a: S { p: &a }, b: S { p: &b } }, y: S { p: &c } };
+    swap(&g.x.a, &g.y);
+    print(g.x.a.p[0], " ", g.y.p[0], " ", g.x.b.p[0], "\n");
+}
+
+// out: 3 1 2

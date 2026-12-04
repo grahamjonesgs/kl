@@ -1,0 +1,15 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_option_ret_none`.
+// an `Option` of a view struct returned: one-input rule
+// rustc: acc hello src.
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn wrap(s: S) -> Option<S> { Some(s) }
+fn main() {
+    let src = format("hello src");
+    let o = wrap(S { f: src[..], n: 0 });
+    match o { Some(x) => print(x.f, "\n"), None => print("none\n") }
+}
+
+// out: hello src

@@ -1,0 +1,33 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r7_vj2_swap_join_vid`.
+// LD76 (Vbf-21), through case (iii)
+// rustc: REF error[E0382].
+
+// The same hole reached through V-b1's swap case (iii): the snapshot of
+// h's part is Copy{t,[h]} + Part, so x takes h's old Vid; two branches
+// swap different parts with x, the join drops origin(x) but keeps vids[x].
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: *[dyn]i64, s: S, t: S }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    t.0.push(10); t.0.push(11); t.0.push(12); t.0.push(13);
+    *t.1
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var c: [dyn]i64 = []; c.push(3);
+    var d: [dyn]i64 = []; d.push(4);
+    var kk: [dyn]i64 = []; kk.push(1);
+    var h = H { a: &a, s: S { p: &b }, t: S { p: &c } };
+    var c0 = h;
+    var x = S { p: &d };
+    var k = kk.len;
+    if k == 0 { swap(&h.t, &x); } else { swap(&h.s, &x); }
+    let n = x.p;
+    let pc = &c0;
+    pc.a = n;
+    let r: *const i64 = &c0.s.p[0];
+    print(f((c0.a, r)), "\n");
+}
+
+// error: can't store `n` in `pc.a`: through `pc`, a `H` may only take views of what it holds

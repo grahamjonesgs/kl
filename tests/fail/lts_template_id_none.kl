@@ -1,0 +1,17 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_template_id_none`.
+// U: a view-like type argument (LT-S keeps U's refusal; LT2 lifts it)
+// rustc: acc hello src.
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn id<T>(x: T) -> T { x }
+fn main() {
+    let src = format("hello src");
+    var all: [dyn]S = [];
+    all.push(S { f: src[..], n: 0 });
+    let w = id(all);
+    print(w[0].f, "\n");
+}
+
+// error: `[dyn]S` holds a view, and a type parameter stands for a type that can be stored

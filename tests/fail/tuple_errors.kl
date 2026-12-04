@@ -24,6 +24,7 @@ fn main() {
     print(q.x);
 }
 
+// (Milestone LT-S, rule 1: `[("a", 1); 3]`, an array of tuples of views, is a view itself, accepted.)
 // error: tuple_errors.kl:3:18: error: the field `Keep.t` can't be the tuple (str, i64): it holds a view, so it is a view itself
 // error: tuple_errors.kl:5:5: error: the top-level variable `G` can't be the tuple (str, i64): it holds a view, so it is a view itself
 // error: tuple_errors.kl:7:21: error: the extern fn `c_pair` can't pass (i32, i32) (parameter `p`) to or from C: a tuple ((i32, i32)) can't cross to C
@@ -31,7 +32,6 @@ fn main() {
 // error: tuple_errors.kl:9:15: error: a tuple can't hold both an owner (String) and a view (str)
 // error: tuple_errors.kl:17:13: error: the tuple (i64, i64) has no element `.2`: it has 2 (`.0` to `.1`)
 // error: tuple_errors.kl:18:20: error: a tuple's element can't be (): it holds nothing
-// error: tuple_errors.kl:19:13: error: an array's elements can't be the tuple (str, i64): it holds a view, so it is a view itself
 // error: tuple_errors.kl:20:25: error: mismatched types: expected (i64, i64), found (i64, i64, i64)
 // error: tuple_errors.kl:21:26: error: literal 300 is out of range for u8 (0..=255)
 // error: tuple_errors.kl:24:13: error: the tuple (i64, i64) has no element `.x`: it has 2 (`.0` to `.1`)

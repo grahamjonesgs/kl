@@ -1,0 +1,17 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_for_ref_none`.
+// `for x in &all`: element views with the owner's held set
+// rustc: acc 9 hello src.
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn main() {
+    let src = format("hello src");
+    var all: [dyn]S = [];
+    all.push(S { f: src[..], n: 0 });
+    var k = 0;
+    for x in &all { k += x.f.len; }
+    print(k, " ", all[0].f, "\n");
+}
+
+// out: 9 hello src

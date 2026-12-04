@@ -1,0 +1,20 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_dyn_in_vec_free`.
+// rule 7 and rule 1: a `[dyn]` of objects holds their whole sets
+// rustc: REF error[E0505].
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+trait Name { fn name(self) -> str; }
+impl Name for S { fn name(self) -> str { self.f } }
+fn main() {
+    let src = format("hello src");
+    let s = S { f: src[..], n: 0 };
+    var objs: [dyn]*const dyn Name = [];
+    objs.push(&s);
+    let x = objs[0].name();
+    drop(src);
+    print(x, "\n");
+}
+
+// error: cannot move `src` while a read-only view of `src[..]` is in use

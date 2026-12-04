@@ -1,0 +1,23 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_rev_q4_swap_part_sibling`.
+// rule 3b's part swap checked apart
+// rustc: REF error[E0502].
+
+// LT-S's form: rule 3b lets `swap` exchange a part of a local with another
+// local ("each gets both sets"), but LD58's sibling check is only for
+// element stores. V-b1 after its fixes already accepts the view-struct
+// form (h1_swap_part_vb1.kl) and reads freed memory.
+struct H<'a> { v: [dyn]*[dyn]i64, r: *const i64 }
+fn f(h: H) -> i64 { h.v[0].push(5); h.v[0].push(6); h.v[0].push(7); h.v[0].push(8); *h.r }   // parts apart (t3)
+fn main() {
+    var a: [dyn]i64 = [];
+    a.push(1);
+    let p = &a;
+    let r: *const i64 = &p[0];
+    var h = H { v: [], r: r };      // Ev::Elems: apart
+    var w: [dyn]*[dyn]i64 = [];
+    w.push(p);                      // rule 3: w held nothing
+    swap(&h.v, &w);                 // rule 3b: both written, each gets both sets; no sibling check
+    print(f(h), "\n");              // f grows `a`, then reads its old buffer through h.r
+}
+
+// error: this gives the tuple `h` two views of `a`, and one of them is writable

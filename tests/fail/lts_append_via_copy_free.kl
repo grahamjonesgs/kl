@@ -1,0 +1,19 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_append_via_copy_free`.
+// a store through a view variable: VB45 (no flow in LT-S; the review's s4)
+// rustc: REF error[E0502] error[E0505].
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn main() {
+    let src = format("hello src");
+    var all: [dyn]S = [];
+    let p = &all;
+    let q: *const [dyn]S = p;
+    append(p, S { f: src[..], n: 0 });
+    let x = q[0].f;
+    drop(src);
+    print(x, "\n");
+}
+
+// error: can't store this view in `*p` through `p`: through a view, a `[dyn]S` may only take static values

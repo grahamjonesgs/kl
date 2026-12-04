@@ -1,0 +1,21 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_elem_sibling_none`.
+// rule 3 (LD58): the push into `h.v` is checked apart against `h`'s other parts (t5)
+// rustc: REF error[E0502].
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+struct H<'a> { v: [dyn]*[dyn]i64, r: *const i64 }
+fn f(h: H) -> i64 { h.v[0].push(5); *h.r }
+fn main() {
+    let src = format("hello src");
+    var a: [dyn]i64 = [];
+    a.push(1);
+    let p = &a;
+    let r: *const i64 = &p[0];
+    var h = H { v: [], r: r };
+    h.v.push(p);
+    print(f(h), "\n");
+}
+
+// error: this would give `h` two views of `a`, and one of them is writable

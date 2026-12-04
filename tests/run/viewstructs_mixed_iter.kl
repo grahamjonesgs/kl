@@ -1,3 +1,6 @@
+// Milestone LT-S (plan §38.5.11, rule 6, LD79): the mixed rule lifted for an `Option`
+// holding an owning view struct (an `Iterator`, an owner by ID38); rustc accepts.
+// (V-b1 refused it, VB36.)
 // Milestone V-b1 (plan §37.7.2, VB36, MINOR 3): a view struct that
 // implements `Iterator` is an owner (ID38), so the mixed rule refuses it
 // in an `Option` (rustc accepts: a cost, §37.20).
@@ -25,4 +28,4 @@ fn main() {
     print(w.is_some(), "\n");
 }
 
-// error: can't hold both an owner (Words) and a view (Words)
+// out: true

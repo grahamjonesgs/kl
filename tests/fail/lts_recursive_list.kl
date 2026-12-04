@@ -1,0 +1,16 @@
+// Milestone LT-S (plan §38.5.11, rule 1): a view struct holding itself
+// through an owner; the inner one's view keeps the text alive (rustc:
+// E0505).
+struct L<'a> { s: str, next: Option<box L> }
+fn main() {
+    let t = format("abc");
+    let a = L { s: t[1..], next: None };
+    let b = L { s: "x", next: Some(box a) };
+    drop(t);
+    match b.next {
+        Some(n) => print(n.s, "\n"),
+        None => print("none\n"),
+    }
+}
+
+// error: cannot move `t`

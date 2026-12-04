@@ -1,0 +1,23 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r6_og3c_noswap_otherpart`.
+// VB45 (V-b1's)
+// rustc: REF error[E0499] error[E0505].
+
+// og3 without the swap, stored at the other part: VB45 must refuse (h.a, h.b alias).
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S, n: i64 }
+fn f(t: (S, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    *t.1
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(2);
+    var h = H { a: S { p: &v }, b: S { p: &w }, n: 0 };
+    let a = h.b;
+    let ph = &h;
+    ph.a = a;
+    let r: *const i64 = &h.a.p[0];
+    print(f((h.b, r)), "\n");
+}
+
+// error: can't store `a` in `ph.a`: through `ph`, a `H` may only take views of what it holds

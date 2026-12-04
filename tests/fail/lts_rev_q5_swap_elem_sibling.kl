@@ -1,0 +1,26 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_rev_q5_swap_elem_sibling`.
+// rule 3b's element swap checked apart
+// rustc: REF error[E0502].
+
+// The same through an element of a local `[dyn]S`: `all[1].r` is a child of
+// `p`, and the swap puts `p` into `all[0]` with no apartness check.
+struct S<'a> { p: *[dyn]i64, r: *const i64 }
+fn f(all: [dyn]S) -> i64 { all[0].p.push(5); all[0].p.push(6); all[0].p.push(7); *all[1].r }
+fn main() {
+    var a: [dyn]i64 = [];
+    a.push(1);
+    var b1: [dyn]i64 = [];
+    var b2: [dyn]i64 = [];
+    var c: [dyn]i64 = [];
+    c.push(3);
+    let p = &a;
+    let r: *const i64 = &p[0];
+    var all: [dyn]S = [];
+    all.push(S { p: &b1, r: &c[0] });
+    all.push(S { p: &b2, r: r });    // rule 3: apart from what `all` held
+    var x = S { p: p, r: &c[0] };
+    swap(&all[0], &x);               // rule 3b: each gets both sets; no apartness check
+    print(f(all), "\n");             // f grows `a`, then reads its old buffer through all[1].r
+}
+
+// error: this would give `all` two views of `a`, and one of them is writable

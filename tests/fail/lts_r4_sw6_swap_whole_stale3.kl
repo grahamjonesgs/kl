@@ -1,0 +1,24 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r4_sw6_swap_whole_stale3`.
+// rule 3c (LD67): a whole-local swap exchanges the per-path records (V-b1: Vbf-19)
+// rustc: REF error[E0499].
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S }
+fn f(t: (S, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    *t.1
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(2);
+    var x: [dyn]i64 = []; x.push(3);
+    var y: [dyn]i64 = []; y.push(4);
+    var h = H { a: S { p: &v }, b: S { p: &w } };
+    var k = H { a: S { p: &x }, b: S { p: &y } };
+    let c = h.a;
+    swap(&h, &k);
+    let r: *const i64 = &c.p[0];
+    print(f((k.a, r)), "\n");
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

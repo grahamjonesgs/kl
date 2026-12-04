@@ -1,0 +1,16 @@
+// Milestone LT-S (plan §38.5.11), the design probes (plan §38.8): `w14_option_owning`.
+// the corpus's `option` (22): the mixed rule lifted
+// rustc: acc hello world src.
+
+struct S<'a> { f: str, own: String }
+fn main() {
+    var src = format("hello world src");
+    let s = S { f: src[..], own: format("o") };
+    let o = Some(s);
+    match o {
+        Some(x) => print(x.f, "\n"),
+        None => print("none\n"),
+    }
+}
+
+// out: hello world src

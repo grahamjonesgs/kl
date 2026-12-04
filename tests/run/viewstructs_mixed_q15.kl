@@ -1,3 +1,5 @@
+// Milestone LT-S (plan §38.5.11, rule 6, LD79): `Some(Parser { .. })` of an owning view
+// struct; rustc: `xyzo`. (V-b1 refused it, the mixed rule.)
 // Milestone V-b1 (plan §37.16, probe q15): `Some(Parser { .. })`.
 // V-b: REF (mixed); rustc: `xyzo` (cost).
 
@@ -8,4 +10,4 @@ fn main() {
     match o { Some(p) => print(p.src, p.out, "\n"), None => {} }
 }
 
-// error: a `Option` can't hold both an owner (Parser) and a view (Parser)
+// out: xyzo

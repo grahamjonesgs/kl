@@ -1,0 +1,20 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_byval_writable_none`.
+// MAJOR 1 (LD60): `view_writes` sees through owners, so `Ev::Args` keeps `vs` and `r` apart (u1)
+// rustc: REF error[E0502].
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn f(vs: [dyn]*[dyn]i64, r: *const i64) -> i64 { vs[0].push(5); *r }
+fn main() {
+    let src = format("hello src");
+    var a: [dyn]i64 = [];
+    a.push(1);
+    let p = &a;
+    let r: *const i64 = &p[0];
+    var vs: [dyn]*[dyn]i64 = [];
+    vs.push(p);
+    print(f(vs, r), "\n");
+}
+
+// error: this call gets two views of `a`, and may write through one of them

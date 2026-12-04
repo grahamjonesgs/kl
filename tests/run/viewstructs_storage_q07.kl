@@ -1,3 +1,5 @@
+// Milestone LT-S (plan §38.5.11, rule 1): `[dyn]Rest` of a view struct; rustc: `one`.
+// (V-b1 refused it, rule 2.)
 // Milestone V-b1 (plan §37.16, probe q07): `[dyn]Rest` of a view struct.
 // V-b: REF (rule 2); rustc: `one` (cost).
 
@@ -9,4 +11,4 @@ fn main() {
     print(v[0].s, "\n");
 }
 
-// error: a [dyn] array's elements can't be a view (Rest)
+// out: one

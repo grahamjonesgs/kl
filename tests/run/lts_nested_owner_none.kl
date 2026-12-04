@@ -1,0 +1,17 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_nested_owner_none`.
+// an owner of owners (rule 1, through `view_targets`)
+// rustc: acc hello src.
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn main() {
+    let src = format("hello src");
+    var nest: [dyn][dyn]S = [];
+    var inner: [dyn]S = [];
+    inner.push(S { f: src[..], n: 0 });
+    nest.push(inner);
+    print(nest[0][0].f, "\n");
+}
+
+// out: hello src

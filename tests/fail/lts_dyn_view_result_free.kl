@@ -1,0 +1,19 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_dyn_view_result_free`.
+// rule 7 (LD57): a `*const dyn` of a view struct holds the place loan and the struct's set; a dyn call's result is a child of all of it
+// rustc: REF error[E0505].
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+trait Name { fn name(self) -> str; }
+impl Name for S { fn name(self) -> str { self.f } }
+fn nm(d: *const dyn Name) -> str { d.name() }
+fn main() {
+    let src = format("hello src");
+    let s = S { f: src[..], n: 0 };
+    let x = nm(&s);
+    drop(src);
+    print(x, "\n");
+}
+
+// error: cannot move `src` while a read-only view of `src[..]` is in use
