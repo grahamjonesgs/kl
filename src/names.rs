@@ -1633,7 +1633,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 if g.no_view_in(&ty, f.ty.span, &format!("the field `{}.{}`", s.name.name, f.name.name), diags) {
                     ty
                 } else {
-                    if diags.list.len() > n && crate::types::view_like(&ty, &g.defs()) {
+                    // (Not a union's: a union can't be marked, VB64.)
+                    if diags.list.len() > n && s.union.is_none() && crate::types::view_like(&ty, &g.defs()) {
                         let d = diags.list.pop().unwrap();
                         diags.push(mark_help(d, "struct", &s.name, &s.generics));
                     }

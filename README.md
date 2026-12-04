@@ -3149,6 +3149,33 @@ tests/hw/dyn_switches.kl and examples/dyn_switches.kl (a callback table of
 switch handlers, the board demo), tests/hw/dyn_irq.kl, dyn_cycles.kl,
 tests/debug/dyn, src/dynobj_tests.rs; a generated corpus against rustc.
 
+### View structs (V-b1)
+
+Plan §37: a struct or enum marked with one lifetime on its declaration
+(`struct Lexer<'a> { src: str, pos: i64 }`, `enum Tok<'a> { Word(str) }`,
+`struct Window<'a, T> { data: []const T }`; Rust's spelling, written
+nowhere else) is a *view struct*: its `str` fields may view text it
+doesn't own and its fields may be views. It is a view itself (it lives in
+locals, parameters and temporaries, never stored), carries the loans of
+what it holds, and may be viewed (`&lx`, `self`, `var self`): such a view
+carries the struct's place loan and its *held* loans, and a method's view
+result views what the struct holds (a copy or a view made through it,
+decided from the body by a fixpoint) or, otherwise, the struct itself.
+Through a view a view field takes only a static value or a copy of the
+same field resliced (`self.src = self.src[n..]`); read-only is deep through
+one; its drop uses its views when it runs a `Drop`. `for x in &v` gives a
+view of each element of an array, `[dyn]T` or `box []T`, writable only
+when the body writes through `x`; a view struct's `impl Iterator` may have
+`type Item = str`, used by `next` and `for`. Unmarked structs keep their
+static `str`s, with a help (and a fix) naming the mark where a view is
+refused. Hover says what is a view struct and what a method's result
+views; `klc doc` shows the mark and a "view struct" badge. The guide's
+chapters 5, 6, 8, 12 and 21; tests/run/viewstructs_*.kl and
+tests/fail/viewstructs_*.kl (the design's probes, with their Rust twins'
+verdicts), tests/lsp/viewstructs, tests/debug/viewstructs,
+src/viewstructs_tests.rs; a generated corpus against rustc (plan §37.28).
+Borrowing iterators in generic code (`xs.iter()`, V-b2) are not yet.
+
 ### Not yet
 
 Interrupts under Linux are limited to `every`

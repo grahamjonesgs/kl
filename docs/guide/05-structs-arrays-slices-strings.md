@@ -516,7 +516,9 @@ Since a str is bytes, it goes wherever a `[]const u8` is expected (a
 String's text too), and `as str` makes bytes a str, for printing or
 comparing them. The str views the same bytes, as the slice did: while
 it is in use they can't be written, freed or grown (chapter 6), and it is
-no static string, so, like a slice, it can't be kept in a field.
+no static string, so, like a slice, it can't be kept in a field (but in a
+struct marked as holding views, `struct Lexer<'a> { src: str }`: a view
+struct, chapter 6).
 
 ```kl
 fn checksum(b: []const u8) -> u8 {

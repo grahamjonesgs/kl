@@ -319,6 +319,7 @@ struct Name { f: T bits N, _: T bits N }  (C bitfields in a struct or union: cha
 unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its body is `unsafe`; also pub)
 impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
 fn name<T: B + B, U>(...) { }             struct Name<T, U> { }   enum Name<T>[: int] { }   (generics: below)
+struct Name<'a> { f: str, v: []const T }  enum Name<'a> { W(str) }   (a view struct or enum: chapter 6; below)
 impl<T: B, U> Name<T, U> { ... }          (an `impl` of a generic type, for all of it)
 trait Name [: B + B] { fn ...; fn ... { } }   impl Trait for Type { fn ... }   #[derive(PartialOrd, Ord)]   (traits: below)
 test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 15)
@@ -375,8 +376,9 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
 generics   = "<" gparam { "," gparam } [ "," ] ">"
 gparam     = NAME [ ":" BOUND { "+" BOUND } ]
 fn_decl    = ... "fn" NAME [ generics ] "(" ...
-struct     = "struct" NAME [ generics ] "{" ...
-enum       = "enum" NAME [ generics ] [ ":" TYPE ] "{" ...
+struct     = "struct" NAME [ marked ] "{" ...
+enum       = "enum" NAME [ marked ] [ ":" TYPE ] "{" ...
+marked     = generics | "<" LIFETIME { "," gparam } [ "," ] ">"     (the view mark: one lifetime, first; milestone V-b)
 impl       = "impl" [ generics ] NAME [ "<" NAME { "," NAME } ">" ] "{" ... "}"
 postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
 ```
@@ -438,6 +440,55 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
   `impl` of yours that `==`, `<`, `clone`, `drop` or printing calls.
 - Where Kl differs from Rust: every type is `Display`; `==` on a `box T`
   compares addresses; `Copy` is structural (a type that owns no memory and has no `Drop`).
+
+## View structs
+
+A struct or enum marked with one lifetime first in its declaration's
+generics (`struct Lexer<'a> { src: str, pos: i64 }`, `struct Window<'a, T>
+{ data: []const T }`, `enum Tok<'a> { Word(str), Num(i64) }`; any name but
+`'static`) is a **view struct** (chapter 6). Its uses never repeat the
+mark (`Lexer`, `impl Lexer`, `*const Lexer`); a lifetime anywhere else is
+an error with a fix deleting it, as are two lifetimes and a marked struct
+holding no view (Rust's E0392).
+
+- Its `str` fields may hold any str, and its fields may be any view
+  (`[]const T`, `[]T`, `*T`, `*const T`, `*dyn Tr`, an `Option` or tuple
+  of them, another view struct); `[N]str`, `[dyn]str`, String and `box`
+  fields keep their static strs. An unmarked struct is as before: its `str`
+  fields are static, and a view field is refused, with a help and a fix
+  that mark it.
+- It is a view: it lives in locals, parameters, temporaries and other view
+  values, never in an array, a `[dyn]`, a `box`, a global, an unmarked
+  struct, a `box dyn` or (in this version) a `*dyn`; it may own (a String
+  field), and is then moved and dropped as an owner, but not put in an
+  `Option`, tuple or closure by value (every `Iterator` owns).
+- A view of one (`&lx`, `self`, `var self`, `p: *const Lexer`) carries the
+  loans of the struct's place and of what it holds. Reading a view field
+  through it gives what the struct holds; a function's view result views
+  what its argument's struct holds when its body returns a copy of a held
+  view or a view made through one, else the struct itself (the editor's
+  hover says which).
+- Through a view, a view field takes only a static value or a copy of the
+  same field resliced (`self.src = self.src[n..]`), field by field for a
+  whole write (`*self = Lexer { .. }`); a local's field takes any value
+  (its loans are added), and a whole local any (its loans replaced).
+  `swap` of two locals exchanges their loans; through views, it is a held
+  write. `take` empties only an `Option` field through a view of a view
+  struct (`take(&self.peeked)`). `&lx.src` (a `*str` to a held str) is
+  refused: take `&lx`.
+- Read-only is deep through a view struct: through a read-only view of
+  one, every place reached is read-only (a `*[dyn]i64` field reads as a
+  `*const [dyn]i64`), and no value holding a view struct that holds a
+  writable view is copied out (Rust's E0596, E0507).
+- Its drop is a use of its views, and writes through its writable ones,
+  when its drop glue reaches a `Drop` of the program's at any depth.
+- An `impl` of a trait for a view struct may make an associated type a
+  view (`type Item = str`) when each of its methods returning a view
+  returns one of what the struct holds; such an iterator is used by
+  `next` and `for` (`for w in &words`).
+- `for x in e` with `e` a view of an array, a `[dyn]T` or a `box []T` (`&v`,
+  a `*const [dyn]T` parameter) gives a view of each element; the loop's
+  view of `e` is writable only if the body writes through `x` (chapter 12).
 
 ## Traits
 
@@ -1777,7 +1828,27 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **Views can't be stored** (no lifetime annotations): a pointer, slice or
   non-static str can't be a field, an element or a global, and a function
   returns a view only of what its one view parameter views. Store an index or
-  an owner, or use a raw pointer in `unsafe` code (chapter 6).
+  an owner, or use a raw pointer in `unsafe` code (chapter 6). A struct
+  marked `struct Lexer<'a>` holds views, and is a view itself.
+- **View structs** (milestone V-b1, chapter 6; Rust accepts each): none
+  is stored (a `[dyn]`, a `box`, a global, a `box dyn`); no `*dyn` of
+  one; none is a type argument (so no `Option`'s or `Iterator`'s provided
+  methods but `next` on one, and no generic function takes one); a
+  setter through a view (`self.s = t` with `t` from outside) and a store
+  across fields (`self.peeked = self.next_token()`, `self.a = self.b`) are
+  refused: rebuild the struct where it is kept, or keep an index (the
+  copy-peek, `var c = *self; c.next_token()`, peeks a lexer of `str`s);
+  `swap` through views; two view parameters for one result; a view struct
+  that owns (every `Iterator` does) in an `Option` or tuple; `take` of a
+  local's `Option` field (`take(&lx.peeked)`: take it in a `var self`
+  method); `&lx.src`; a parser holding a view of its lexer keeps the lexer
+  borrowed by every token (hold the lexer by value); a struct holding a
+  writable view (`out: *[dyn]Entry`) can't be given one of its own tokens
+  in a `var self` call (own the output instead); a drop that runs a
+  `Drop` keeps all the struct's views to its scope's end; a copy of `x` in
+  `for x in &v` makes the loop's view writable; a lifetime in a use or an
+  `impl` header (`impl<'a> Lexer<'a>`) is refused, with a fix deleting it;
+  a view struct can't be advanced in place inside a tuple or `Option`.
 - **The ownership rules are coarse in places**: the elements of one array are
   one place (`swap(&xs[i], &xs[j])` is an error: use a temporary), a view of
   a global owner can't be held across any call, `for` can't bind owning

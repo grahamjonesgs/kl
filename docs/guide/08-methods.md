@@ -419,6 +419,49 @@ Pair { a: 8, b: 3 } 8
 isn't `Copy`. A method's name is unique across all of a type's `impl`
 blocks, generic or not.
 
+## Methods of view structs
+
+A struct marked as holding views (`struct Lexer<'a> { src: str, pos: i64
+}`, chapter 6) has its methods in `impl Lexer`, without the mark. A
+method that advances it takes `var self`, and may give out views of the
+text it holds that outlive the call and the struct's next advance; one that
+only reads takes `self`, through which nothing the struct holds can be
+written:
+
+```kl
+struct Cursor<'a> { v: []const i64, at: i64 }
+
+impl Cursor {
+    fn cur(self) -> *const i64 {
+        &self.v[self.at]
+    }
+
+    fn rest(self) -> []const i64 {
+        self.v[self.at..]
+    }
+
+    fn step(var self) {
+        self.at += 1;
+    }
+}
+
+fn main() {
+    let xs: [4]i64 = [1, 2, 3, 4];
+    var c = Cursor { v: xs[..], at: 0 };
+    let first = c.cur();
+    c.step();
+    c.step();
+    print(*first, " ", *c.cur(), " ", c.rest().len, "\n");
+}
+```
+```text output
+1 3 2
+```
+
+`first` views `xs`'s element, not `c`: what a method returns views what
+the struct holds when its body says so (chapter 6, "Methods on a view
+struct").
+
 ## Methods from traits
 
 An `impl` block isn't the only place a type's methods come from: `impl

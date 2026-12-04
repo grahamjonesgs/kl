@@ -34468,4 +34468,199 @@ q50, p/e3, m/c1, m/c3, k1, k5 as on main; VB56 scoped by VB60).
 
 **Status**: Vb0f, V-b1's design final after its fourth verification
 (§37.27); the build follows §37.17.1. V-b2's sections wait for their own
-round. Nothing is built.
+round. (*Built*: §37.28.)
+
+### 37.28 What was built (V-b1: Vb1–Vb3)
+
+Branch `viewstructs` (from main 30ad7b4's design commits Vb0..Vb0f, main
+24ef121 merged first). V-b1 as §37.17.1 says, the design built as written
+but for the decisions below (VB63–VB74, each "decided by Claude, for
+Graham to review").
+
+**The mark** (parser.rs, ast.rs, names.rs, fmt): `StructDecl::views` /
+`EnumDecl::views` (the lifetime, first in a declaration's generics);
+`StructDef::views` / `EnumDef::views` set in names.rs's first pass (an
+instance's is its template's). Refused with a fix deleting it: a lifetime
+in a type's arguments (`Lexer<'a>`), in an `impl` header (`impl<'a>
+Lexer<'a>`, both places), in a function's generics, a second one, one
+after a type parameter, `'static`. A marked struct or enum holding no
+view is Rust's E0392, with a fix removing the mark; a marked union is
+refused (VB64). An unmarked struct's or enum's view field keeps main's
+message, with the help and a fix inserting `<'a>` (`'a, ` before its type
+parameters); own.rs's non-static-str refusal of a declared struct's or
+enum's field gains the same help (without the fix: own.rs has no
+declaration spans). `klc fmt` needed no change (its tokens and spacing
+already fit; src/fmt_tests.rs `view_marks`).
+
+**types.rs**: `view_struct`, `viewed_struct` (`*S`/`*const S` of one),
+`holds_view_struct`, `holds_writable` (VB59's retyping test),
+`drop_runs_code`; `view_targets`, `view_like` (a marked type is view-like
+by its mark, before its fields are resolved), `tuple_like`, `owner_value`,
+`view_writes` and `reaches` (through a view struct's views) gain view
+structs.
+
+**check.rs**: `&` of a view struct allowed; `&lx.src` refused (VB7);
+`&` of a view-holding `Option` field through a view of a view struct
+only as `take`'s argument (VB50, VB55); `take` of any other view-holding
+value: "a view has no zero value" (main's V-a message kept for a closure
+holder); a field read through a read-only view of a view struct, at any
+depth, has its read-only type, and so does a pattern's binding out of such
+a place (VB40, VB49: `ro_type` through tuples, `Option`s and `Result`s);
+`for x in e` over a view of an array, `[dyn]T` or `box []T` is
+`H::ForEachRef(x, e, body, writes)`, `writes` from check/closures.rs's
+kinds walk (`writes_through`: any use of `x` but a read), whose new arm
+gives `e` the context `Through` when `writes` (VB30, VB44); a pattern
+there is refused (VB65); no `*dyn` of a view struct (VB43, check/dyn_.rs).
+A view struct's own `impl`'s trait method called on it concretely
+(`ws.next()`) doesn't take `Self` as a type argument U refuses (VB70,
+check/traits.rs, generic.rs `targs_ok`).
+
+**borrow.rs / loans.rs** (§37.4–§37.7): `Root::Held`, `Ev::ParamHeld`
+(`H_p`, writable by VB52/VB59, its parts apart by `Valid`, copied into
+the parameter's variable, VB46; also for a view closure's captured view
+of a view struct, VB11), hidden held and place variables per view local
+and per join (`if`, `match`, `loop`'s `break`s), unioned by the dataflow
+(VB53, VB58: the view's own loans where the new value's `held_of` is
+unknown), snapshots at every read (VB47), `place_of` for the place-only
+resolution (VB52, VB62), `Ev::HeldUnknown` failing closed (VB39, with a
+debug build's "klc bug" note), `Ev::HeldWrite` (VB45) judged by
+`State::origin` (where a variable's views lie: a value and a path, set by
+copies, reslices, `Part`s and values made of them), `LendHeld` through
+`held_of` (VB41), the held results' (class, part) fixpoint
+(`held_classes`, VB28, VB42, VB48), drops of view structs whose glue runs
+code at every drop site (VB33, VB56, VB60, VB61), `swap` of view-struct
+places (VB8, VB74), `take`'s result (VB55), the copy refusal (VB54, in
+`place_value`, where a place is taken by value), `ForEachRef`'s loop and
+lend (VB30), and `view_items` (VB15). lower.rs: `ForEachRef`'s loop (the
+element's address; a `[dyn]`'s or `box []`'s header read each step).
+hir.rs `sources_of`: a trait method's own signature where the trait's
+result is a view only through an associated type the `impl` makes one
+(VB71).
+
+**Tools**: hover on a struct or enum (its mark, "a view struct" or "its
+`str` fields hold static text"), on a method of one (what its result
+views: `ide::held_results`), on a local holding one or a view of one; the
+mark's quick fixes (the diagnostics' fixes); `klc doc` shows the mark and
+a "view struct"/"view enum" badge; the grammars' label rule already
+highlights the mark (their comments say so, test-pure.js checks it); the
+extension's version 0.14.0 and its changelog; tests/lsp/viewstructs,
+tests/doc (a view struct in the sample), tests/debug/viewstructs.
+
+**Tests**: tests/run/viewstructs_*.kl (36: every V-b1 probe the design
+accepts, with its Rust twin's output, and the hand-written forms of
+§37.17.1: whole writes, swaps, results, `for` forms, the helper pair,
+view items, enums); tests/fail/viewstructs_*.kl (78: every probe V-b1
+refuses, with the incidental errors of seven probes fixed in their copies
+(`push_str` is `append`, `a: []` a `[0]i64`'s slice), and the
+hand-written forms: swaps through views, the mark's forms, the closure
+copy, `&lx.src`, the iterator in an `Option`, the `for` lends);
+src/viewstructs_tests.rs (the mark, the predicates, the classes and their
+fixpoint, failing closed); src/fmt_tests.rs `view_marks`. The guide's
+chapters 5, 6 ("Structs that hold views"), 8 ("Methods of view
+structs"), 12 ("Views of the elements: `for x in &v`") and 21 (the
+grammar, "View structs", the known limitations); README.
+
+**Decided by Claude, for Graham to review** (V-b1's build):
+
+- **VB63. An associated type may be a view only in a view struct's own
+  `impl`** (`impl Iterator for Words { type Item = str; }`, `Words<'a>`).
+  Why: no template can be given a view struct in V-b1, so no template
+  sees a projection that is a view (VA7 stands); an unmarked `Self` can be
+  a type argument, and a template given its `Unit = *const i64` could store
+  it. Main's refusal (tests/fail/gtraits_decl.kl's `Unit`) is kept for
+  every other `impl`, and so is VB37's static table over an unmarked
+  struct (left to V-b2's round, which lets projections be views).
+- **VB64. A marked union is refused** ("its fields share their bytes").
+  Why: the loans' paths stop at a union's field, so a view in one would be
+  held under a path no write rule can tell apart.
+- **VB65. `for` over a view binds one name** (`for (a, b) in &pairs` is
+  refused with a help: `let (a, b) = *x;`). Why: the element is a view,
+  and binding its parts by address is §37.10.1's form only for a name.
+- **VB66. The held write's "copy of the same field" is "every loan of the
+  new value is one of the view's held loans, and its views lie within the
+  field's part"** (`State::origin`): a copy, a reslice, or a value made of
+  such (`Some(self.o.unwrap())` into `self.o`). Why: that is what the
+  soundness argument of §37.5.2 uses; a value lying within a part can't
+  alias another part, and holds no loan its holder doesn't.
+- **VB67. ⊤ composes as "no loans"**: a held-copy callee whose part is
+  still ⊤ (no return of a view seen yet, during the fixpoint; or never)
+  gives a static result. Why: the greatest fixpoint's identity; a callee
+  that returns views lowers it, and its callers are judged again.
+- **VB68. A view of a view struct returned by a call holds all of the
+  argument's held loans** (not the composed part). Why: one level of
+  `H_p` covers everything the struct holds; it costs only the write
+  rule's precision through such a result.
+- **VB69. A whole write through a view (`*self = Lexer { .. }`) of a
+  literal is judged field by field**, other values whole. Why: §37.5.3.
+- **VB70. A concrete call of a view struct's own `impl`'s trait method
+  (`ws.next()`) takes `Self` without U's type-argument check.** Why: the
+  call reaches the `impl`'s function, which is concrete; the trait's
+  provided methods (templates) still refuse it.
+- **VB71. Such an `impl`'s method's result views its view parameter by
+  its own signature** (`sources_of`), where the trait's declared result
+  is a view only through the associated type. Why: the trait says
+  `Option<Self.Item>`, which isn't a view; the `impl`'s `Option<str>` is.
+- **VB72. A `for x in &v` body writes through `x` when it uses `x` in any
+  way but a read** (the kinds walk's `Write`, `WriteThrough`, `Move`).
+  Why: VB30/VB44's walk, a copy of a writable view counting as a write.
+- **VB73. A drop of a view struct whose glue runs code uses and lends a
+  copy of its variable's loans** (a local's, a temporary's; a place
+  through a view, `held_of` at the part; a value whose variable klc
+  can't find fails closed). Why: VB56, VB61.
+- **VB74. `swap` of two local view structs gives each both's loans**
+  (rather than exchanging them). Why: sound and simple; a later whole
+  reassignment replaces them.
+
+**The checks** (Vb3): §37.29.
+
+### 37.29 The checks of V-b1's build
+
+- **The probes** (§37.16, all 132, rerun against the final klc,
+  ~/.cache/kl-vb-tmp/tools/probes.py): 131 as the table predicts, verdict
+  and output (the Rust twins'); q78's Kl program prints only `s` where its
+  twin prints `first text 0` (its test prints both). Eight probes refused
+  for incidental errors of their own (`push_str`, `a: []`, `&f` of a view
+  closure: q39, q51, q53, q59, q68, q74, q93, q94) are refused for the
+  designed reasons in their fixed copies, which are the tests.
+- **The must-still-compile set** (q08, q37, q38, q44, q45, q50, r31, r33,
+  p/e3, p/e4, m/c1, m/c3, m/k1–k8, m/a1–a4, m/d1; 25 programs): OLD (main
+  24ef121) and NEW give equal diagnostics, IR and output (`wy`, `hwz`,
+  `300 7`, `10`, `1`, `bye 7 1 2`).
+- **The governing rule** (cmp.py over main's tree at 24ef121 and the
+  guide's 346 extracted programs: 1598 programs, 10647 builds, each
+  target its `// targets:`, plain, `-g`, `--checked`): 0 refused by NEW
+  alone, 0 IR differences, 882 runs with equal output (paths.kl prints a
+  number that differs from run to run with OLD too; 10 programs link only
+  with their C files, failing alike). Diagnostics differ in 12 programs,
+  all refused by both and each only by VB26's help line ("to hold views,
+  mark the struct: `struct Person<'a> { .. }`"): tests/fail
+  bytes_str_static, closures_body_str, dyn_types, option_hidden_names,
+  option_one_input, os_misuse, static_str, tuple_errors, tuple_static,
+  view_storage, and the guide's 06-ownership-and-borrowing fences at
+  lines 1009 and 1044 (a union's refusal kept main's text exactly: no help
+  for a union, VB64). tests/ir.sums unchanged (no line changed; the new
+  run tests' lines are left to the merge).
+- **The V-b1 corpus** (~/.cache/kl-vb-tmp/corpus, gen.py: 1000 programs
+  sampled from 2586 of the product of 12 view-field kinds, 8 sources, 18
+  operations, 5 follow-ups and an owning field or not, each with its Rust
+  twin): both accept 394, same output, same under `--checked
+  --leak-check`, 0 leaks; both refuse 407; V-b refuses alone 199, all in
+  §37.20's kinds (a `[dyn]` of view structs 43, a `box` 41, a `*dyn` 40, a
+  setter through a view 34, the mixed rule in an `Option` 22 and a tuple
+  19); V-b accepts alone 0. (A first sample printed through `.len` and read
+  a `[dyn]`'s length while its elements were viewed: Kl reads only the
+  header there, as main does, `let p = &v[0]; print(v.len); *p = 3` and
+  `t.0.len` after a push; the final sample reads through the views.)
+- **V-a's and E's corpora** rerun with OLD and NEW: 1090 and 1089
+  programs, every one identical (diagnostics, IR, status), 817 and 1029
+  runs with equal output.
+- **Compile time** (`--emit-ll`, x86_64, best of 3, the machine loaded):
+  big201 17.3 s → 17.4 s, big202 5.4 s → 5.7 s, big203 41.4 s → 42.9 s,
+  viewadapters_library.kl 23 → 25 ms, closures_iter.kl 23 → 22 ms (main's
+  programs: no view struct, so no held class, the fixpoint never runs);
+  u3_calc 13 ms, u4b_ini 18 ms, and a 145 KB program of 40 copies of
+  u3_calc's lexer, parser and calculator 88 ms (main refuses it at the
+  mark).
+
+**Status**: V-b1 built (Vb1, Vb3a, Vb3b); the tests' counts and the board
+kits are in OPEN_ITEMS §1g. Vb1f-peek and V-b2 follow their own rounds.

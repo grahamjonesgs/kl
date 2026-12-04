@@ -571,6 +571,98 @@ The adapters are lib/iter.kl's structs (`iter.Enumerate<Fib>`,
 returns one; their `next` calls the one inside, and at `-O2` a chain of them
 compiles to a plain loop.
 
+### Views of the elements: `for x in &v`
+
+`for x in xs` gives the elements of an array, a slice or a `[dyn]` by
+value, and refuses elements that own (a String can't be copied). `for x
+in &v` gives a view of each element instead, of an array (`&a`), a
+`[dyn]T` or a `box []T`, or through a view of one (a parameter `items:
+*const [dyn]Item`): `x` is a `*T`, or a `*const T` through a read-only
+view. The elements stay where they are, owners included:
+
+```kl
+struct Item { name: String, n: i64 }
+
+fn total(items: *const [dyn]Item) -> i64 {
+    var t = 0;
+    for it in items {
+        t += it.n;
+    }
+    t
+}
+
+fn main() {
+    var v: [dyn]Item = [];
+    append(&v, Item { name: format("bolt"), n: 2 }, Item { name: format("nut"), n: 3 });
+    for it in &v {
+        append(&it.name, "s");
+        it.n += 1;
+    }
+    for it in &v {
+        if it.n > v[0].n {
+            print(">");
+        }
+        print(it.name, " ");
+    }
+    print(total(&v), "\n");
+}
+```
+```text output
+bolts >nuts 7
+```
+
+The loop's view of `v` lasts through the loop, so the body can't grow
+or change `v` itself. It is writable only when the body writes through `x`
+(or a view made from it, or a copy of it); otherwise it is a read-only
+view, and the body may read `v` (the second loop's `v[0]`), as Rust's `for
+x in &v` may.
+
+An iterator of your own may give views of what it holds: its struct is a
+view struct (chapter 6) and its `next` returns a view of the text or slice
+it holds, never of its own fields (Rust has no lending iterators either):
+
+```kl
+struct Words<'a> { src: str, pos: i64 }
+
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' {
+            self.pos += 1;
+        }
+        if self.pos >= self.src.len {
+            return None;
+        }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' {
+            self.pos += 1;
+        }
+        Some(self.src[start..self.pos])
+    }
+}
+
+fn main() {
+    let t = format("a bb ccc");
+    var ws = Words { src: t[..], pos: 0 };
+    let a = ws.next();
+    let b = ws.next();
+    print(a.unwrap(), " ", b.unwrap(), "\n");
+    var all = Words { src: t[..], pos: 0 };
+    for w in &all {
+        print(w.len, " ");
+    }
+    print("\n");
+}
+```
+```text output
+a bb
+1 2 3 
+```
+
+In this version such an iterator is used by `next` and `for` only: the
+provided methods (`filter`, `count`, ...) are generic code, which doesn't
+take a view struct yet (chapter 21's known limitations).
+
 ### Methods that take a function
 
 The rest of `Iterator`'s methods take a function, usually a closure

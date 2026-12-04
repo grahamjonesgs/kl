@@ -1415,6 +1415,24 @@ items) by the same route, merging each after the board tests.
   after Vb1f-peek. The build's steps Vb1–Vb3 are final (plan §37.17.1).
   132 probes with Rust twins (u4b_ini_owned must accept). New decisions
   VB58–VB62, decided by Claude, for Graham to review.
+  **Vb1–Vb3, V-b1 built** (branch `viewstructs`, main 24ef121 merged
+  first; plan §37.28, §37.29): the mark (`struct Lexer<'a>`, VB25), held
+  loans and held results, the checked write rule, read-only deep through a
+  view struct, drops, `swap` and `take`, `for x in &v` (`ForEachRef`),
+  closures capturing a `var` view struct by view, view items on a view
+  struct's own `impl`, no `*dyn` of one; hover, quick fixes, `klc doc`'s
+  badge, the extension 0.14.0, the guide's chapters 5, 6, 8, 12 and 21.
+  Every probe as §37.16 predicts (q78's Kl program prints less than its
+  twin; eight probes' incidental errors fixed in their test copies). The
+  governing rule: 0 newly refused, 0 IR differences, diagnostics changed
+  only by VB26's help line in 12 refused programs; the V-b1 corpus (1000
+  programs with Rust twins): V-b accepts alone 0, refuses alone 199, all
+  in §37.20's kinds; V-a's and E's corpora identical. New decisions
+  VB63–VB74, decided by Claude, for Graham to review (VB63: a view item
+  only on a view struct's own `impl`, VB37's static table left to V-b2;
+  VB64: no marked union; VB65: `for` over a view binds one name; VB66–VB74
+  the build's readings of §37). Next: the reviews, a verification, the
+  board (kits built, not run), Vb1f-peek, V-b2's design round.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit

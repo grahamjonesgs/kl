@@ -1613,6 +1613,138 @@ None }` still carries the loans of its closure type's last evaluation, as
 Rust's lifetimes in a type do, so filling it again through a view can't
 hide a loan.
 
+## Structs that hold views
+
+A struct's `str` field holds a static str (a string literal, a
+constant, or a str read from another struct's field), and every other
+view is refused in a field: a struct is a value that may be stored
+anywhere, and a view can't be. A struct that should view text it doesn't
+own, a lexer walking over a source text, says so on its declaration with
+one lifetime, `'a`, after its name, as Rust's does:
+
+```kl
+struct Token<'a> { text: str, line: i64 }
+
+/// Words of a text, one at a time, without copying them.
+struct Lexer<'a> { src: str, pos: i64, line: i64 }
+
+impl Lexer {
+    fn new(src: str) -> Lexer { Lexer { src: src, pos: 0, line: 1 } }
+
+    fn next_token(var self) -> Option<Token> {
+        while self.pos < self.src.len && (self.src[self.pos] == ' ' || self.src[self.pos] == '\n') {
+            if self.src[self.pos] == '\n' { self.line += 1; }
+            self.pos += 1;
+        }
+        if self.pos == self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' && self.src[self.pos] != '\n' {
+            self.pos += 1;
+        }
+        Some(Token { text: self.src[start..self.pos], line: self.line })
+    }
+}
+
+fn main() {
+    let text = format("let x = 42\nprint x");
+    var lx = Lexer.new(text);
+    let first = lx.next_token();                  // views `text`, not `lx`
+    let second = lx.next_token();
+    print(first.unwrap().text, " ", second.unwrap().text, "\n");
+    while let Some(t) = lx.next_token() { print(" ", t.line, ":", t.text); }
+    print("\n");
+}
+```
+```text output
+let x
+ 1:= 1:42 2:print 2:x
+```
+
+The mark is written once, on the declaration: `Lexer` everywhere else,
+`impl Lexer`, `fn f(lx: *const Lexer)`. Kl checks views without
+lifetimes; the mark only says that the struct (or enum, `enum Tok<'a> {
+Word(str), Num(i64) }`) is a **view struct**: its `str` fields may hold
+any str, and its other fields may be views (`[]const T`, `*T`, `Option<str>`,
+another view struct). A static `str` beside the views is a field of an
+unmarked struct inside it (`info: Info` with `struct Info { name: str }`).
+
+A view struct is a view itself, one with the loans of all it holds, as a
+tuple is. So it lives where views live: in locals, parameters and
+temporaries, and in other view structs, tuples, `Option`s and `Result`s
+there, never in an array, a `[dyn]`, a `box`, a global or a field of an
+unmarked struct; and while it may be used, the text it views can't
+change, move or be freed. Keep indexes into the text, or a String, where
+a value must be stored.
+
+### Methods on a view struct
+
+A method takes the struct through a view, as any method does (`self`,
+`var self`); the view carries the loans of what the struct holds. What a
+method returns is decided from its body:
+
+- a view of what the struct **holds** (`self.src[start..self.pos]` above,
+  or a view made through it, `&self.v[0]`) views the text, not the
+  struct: `first` and `second` above both live while `lx` advances (Rust's
+  `-> Option<Token<'a>>`);
+- a view of the struct's own fields (`&self.pos`) views the struct, and
+  keeps it borrowed while it is used (Rust's `-> &i64`).
+
+The editor's hover on a method says which ("its result views what `self`
+holds").
+
+Through a view, a view field may take only a static str or a copy of what
+that same field holds, resliced: `self.src = self.src[n..]` advances a
+lexer, `*self = Lexer { src: self.src[1..], pos: 0, line: 1 }` restarts
+one. Anything else is refused, since whoever lent the view knows only the
+loans the struct carried:
+
+```kl fail
+struct Rest<'a> { s: str }
+
+impl Rest {
+    fn set(var self, t: str) { self.s = t; }
+}
+
+fn main() {
+    let a = format("one");
+    var r = Rest { s: a[..] };
+    let b = format("two");
+    r.set(b[..]);
+    print(r.s, "\n");
+}
+```
+```text error
+error: can't store `t` in `self.s`: through `self`, a `Rest` may only take views of what it holds
+```
+
+A local view struct is assigned whole instead (`r = Rest { s: b[..] }`),
+which replaces its loans; assigning one of its fields (`r.s = b[..]`) adds
+the new value's to its old ones, as for a tuple.
+
+A view of a view struct may be read but not written through when it is
+read-only, at any depth: through a `*const Lexer` (or `self`), a field
+that is a `*[dyn]i64` reads as a `*const [dyn]i64`, and a copy of a view
+struct holding a writable view can't be taken out of it (take `var self`
+to write).
+
+A view struct whose drop runs a `Drop` of the program's (its own, or a
+field's at any depth) uses what it views when it is dropped, so the text
+must last to its scope's end (Rust's drop check). Without one, its drop
+uses nothing: the text may change after its last use.
+
+### A lexer inside a parser
+
+A parser holding the lexer **by value** (`struct Parser<'a> { lx: Lexer,
+.. }`) gives tokens that view only the text, so they live while the
+parser advances. Holding a view of a lexer (`lx: *Lexer`) works too, but
+then each token also keeps the lexer borrowed, so the lexer itself can't
+be read while one is used. Peeking at the next token without consuming
+it is a copy of the lexer, advanced: `fn peek(self) -> Option<Token> {
+var c = *self; c.next_token() }` (a struct of `str`s may be copied out of
+`*self`). Storing a token in the lexer's own field (`self.peeked =
+self.next_token()`) is refused in this version (a cost, chapter 21): keep
+the copy-peek, or an index.
+
 ## Linked structures: indexes, then `unsafe`
 
 A list or tree whose nodes own their children is a `box` per child, as

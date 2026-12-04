@@ -494,7 +494,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
 fn mark_target(prog: &Program, dest: &str) -> Option<(&'static str, String)> {
     if let Some(rest) = dest.strip_prefix("the field `") {
         let name = rest.split('.').next()?.to_string();
-        let s = prog.structs.iter().find(|s| s.name == name && !s.tuple && s.closure.is_none() && s.inst.is_none() && s.generic.is_none())?;
+        let s = prog.structs.iter().find(|s| s.name == name && !s.tuple && !s.union && s.closure.is_none() && s.inst.is_none() && s.generic.is_none())?;
         return (!s.views).then_some(("struct", name));
     }
     if let Some(rest) = dest.strip_prefix("a value of `") {
