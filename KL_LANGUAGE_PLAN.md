@@ -31066,3 +31066,44 @@ tests/board-native.sh target/kl-native.tar.gz (6103276 bytes);
 
 **Status**: the built reviews' findings fixed (Yf-1–Yf-16, after main's
 merge); a verification of the fixes and the board follow.
+
+### 36.26 The verification's NITs (YN)
+
+The verification of Yf-1..Yf-17 (~/.cache/kl-y-built-review/verify.md) found
+no soundness hole and four NITs. Branch `ynits` from main's 30ad7b4; each
+changes only a diagnostic of a refused program or `klc doc`'s text.
+
+**What was built.**
+
+- **YN1** (klc doc, src/doc.rs): a trait's "Trait objects:" line names every
+  associated type a dyn type must bind, the supertraits' too (what
+  `check_dyn` asks, found with `dynobj::unbound`): `dyn IndexMut<Idx, Output
+  = ..>`, and a user `trait Src: Iterator` as `dyn Src<Item = ..>`. Test:
+  tests/doc (the sample's `Src`, the library fragment's `IndexMut`).
+- **YN2** (src/check.rs): `null` inside a value given an already-refused
+  type (`d = Some(null)`, `Some(null)` or `(null, 1)` given
+  `Option<box dyn Ord>`/`(box dyn Ord, i64)`) adds no error, as YD70's direct
+  case. The mark is a depth counter (`refused_ctx`) raised while an
+  expression is checked with `Type::Error` expected; a `null` with no
+  expected type inside it is silent. Test: tests/fail/yn_null_in_refused.kl.
+- **YN3** (src/check/dyn_.rs `box_holds_view`): the helps of a `box` keeping a
+  closure that holds a view name the closure's own kind and signature
+  (`F: Fn() -> i64`, `*dyn FnMut(i64) -> i64`), not a fixed `FnMut()`. Both
+  helps (the copied-view one, Yf-6's, and the viewed-variable one beside it,
+  also Y's) take it. Test: tests/fail/yn_box_closure_help.kl.
+- **YN4** (src/borrow.rs, the path text of a `Proj::Deref`): the cause was not
+  `place_text` (a `H::Index` arm) but the path printer: a `Deref` of an
+  owner that is not `Type::Ptr` printed `[..]` (a `[dyn]`'s or `String`'s
+  element), and a `box dyn` is a `Type::DynPtr`. A `DynPtr` now prints `*w`,
+  as `box S` does. Only a program with a `box dyn` or `*dyn` reaches the
+  arm with that type, so no other message changes. tests/fail/dyn_loans.kl's
+  expected texts (`b[..]`, `c[..]`) became `*b`, `*c`. Test:
+  tests/fail/yn_moved_dyn.kl.
+
+**Decided by Claude, for Graham to review.** YN2 reaches every expression
+checked with an error type expected, not only one that came from a refused
+`dyn` (an unknown type name too: `let x: Bogus = (null, 1)` now gives the one
+error): the same as YD70's direct case already did for any `Type::Error`.
+
+**Status**: done; see OPEN_ITEMS §1g's Y bullet.
+

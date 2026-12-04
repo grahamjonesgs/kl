@@ -1,0 +1,22 @@
+// The help of a `box` that keeps a closure holding a view names the
+// closure's own kind and signature (milestone YN, the verification's NIT 3).
+
+trait Tr {
+    fn get(self) -> i64;
+}
+
+fn f2(d: *dyn Tr) -> box dyn Fn() -> i64 {
+    box move || d.get()
+}
+
+fn f3(d: *dyn Tr) -> box dyn Fn(i64) -> i64 {
+    box move |k: i64| d.get() + k
+}
+
+fn main() {}
+
+// error: yn_box_closure_help.kl:9:9: error: a `box` keeps this closure, and it holds `d`, a view (`*dyn Tr`)
+// error: = help: pass the closure to a generic `F: Fn() -> i64` or as a `*dyn Fn() -> i64` view
+// error: yn_box_closure_help.kl:13:9: error: a `box` keeps this closure, and it holds `d`, a view (`*dyn Tr`)
+// error: = help: pass the closure to a generic `F: Fn(i64) -> i64` or as a `*dyn Fn(i64) -> i64` view
+// no-error: `F: FnMut()`

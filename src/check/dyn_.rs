@@ -59,19 +59,26 @@ impl FnChecker<'_> {
         let d = self.g.defs();
         let shown = self.show(&v.ty).to_string();
         let copied = self.copied_views(&v.ty);
+        // The closure's own kind and signature (`Fn() -> i64`), for the help.
+        let bound = crate::types::closure_sig(&v.ty, &d)
+            .map(|(k, ps, r)| {
+                let ps: Vec<String> = ps.iter().map(|t| self.show(t).to_string()).collect();
+                if r == Type::Unit { format!("{}({})", k.name(), ps.join(", ")) } else { format!("{}({}) -> {}", k.name(), ps.join(", "), self.show(&r)) }
+            })
+            .unwrap_or_else(|| "FnMut()".to_string());
         let mut x = if crate::types::is_closure(&v.ty, &d) && self.viewed_names(&v.ty).is_empty() && !copied.is_empty() {
             // It views no variable: it holds a copy of a view (the built
             // review's core NIT 1).
             let (n, t) = &copied[0];
             Diag::error(span, format!("{what} keeps this closure, and it holds `{n}`, a view ({t}), which a box can't keep"))
                 .note(None, "a `box` is an owner and may go anywhere an owner goes; a view lives only in parameters, locals and temporaries")
-                .help("pass the closure to a generic `F: FnMut()` or as a `*dyn FnMut()` view, or take an owner (a `box dyn`) instead of the view")
+                .help(format!("pass the closure to a generic `F: {bound}` or as a `*dyn {bound}` view, or take an owner (a `box dyn`) instead of the view"))
         } else if crate::types::is_closure(&v.ty, &d) {
             let names = self.viewed_names(&v.ty);
             let views = if names.is_empty() { "views a variable".to_string() } else { format!("views {}", names.join(", ")) };
             Diag::error(span, format!("{what} keeps this closure, and it {views}: `move` it, or keep the state in the closure"))
                 .note(None, "a `box` is an owner and may go anywhere an owner goes; a closure that views a variable can't outlive it")
-                .help("a `move` closure keeps its own copies; or pass the closure to a generic `F: FnMut()`, or as a `*dyn FnMut()` view")
+                .help(format!("a `move` closure keeps its own copies; or pass the closure to a generic `F: {bound}`, or as a `*dyn {bound}` view"))
         } else if crate::types::view_instance(&v.ty, &d) {
             let names = self.viewed_names(&v.ty);
             let views = if names.is_empty() { String::new() } else { format!(" {}", names.join(", ")) };
