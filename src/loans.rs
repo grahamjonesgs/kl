@@ -825,8 +825,8 @@ impl<'a> Loans<'a> {
                     self.held_loans.borrow_mut().insert(*id, (l, Vid::At(b as u32, i as u32)));
                 }
             }
-            Ev::HeldWrite { new, via, path, span, dest, src, holder, ty } if check => {
-                if let Some(e) = self.held_write(st, *new, *via, path, *span, dest, src.as_deref(), holder, ty) {
+            Ev::HeldWrite { new, via, path, span, dest, src, holder, ty, static_only } if check => {
+                if let Some(e) = self.held_write(st, *new, *via, path, *span, dest, src.as_deref(), holder, ty, *static_only) {
                     errs.push(e);
                 }
             }
@@ -933,6 +933,14 @@ impl<'a> Loans<'a> {
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
             Ev::Captures(caps, span) if check => self.apart_captures(st, caps, *span, &mut errs),
             Ev::Elems(elems, span) if check => self.apart_elems(st, elems, *span, &mut errs),
+            // (Milestone LT-S, LD69, LD73: a store inside a leaf, checked
+            // apart from the leaf and its siblings unconditionally, refused
+            // where it is made.)
+            Ev::ElemAssign { new, old, ty, at, others, leaves, span, name, in_leaf: true, .. } if check => {
+                if let Some(e) = self.leaf_store(st, *new, *old, ty, at, others, leaves, *span, name) {
+                    errs.push(e);
+                }
+            }
             Ev::ElemAssign { new, old, ty, at, others, leaves, write, span, name, .. } if check && *write => self.apart_elem_assign(st, b, i, *new, *old, ty, at, others, leaves, *span, name),
             Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
             _ => {}
@@ -1053,11 +1061,27 @@ impl<'a> Loans<'a> {
     /// `held_of`) holds at `path`: each of its loans one of `via`'s, and
     /// its views within that part.
     #[allow(clippy::too_many_arguments)]
-    fn held_write(&self, st: &State, new: Option<Var>, via: Var, path: &[u32], span: Span, dest: &str, src: Option<&str>, holder: &str, ty: &str) -> Option<Found> {
+    fn held_write(&self, st: &State, new: Option<Var>, via: Var, path: &[u32], span: Span, dest: &str, src: Option<&str>, holder: &str, ty: &str, static_only: bool) -> Option<Found> {
         let n = new?;
         let nl = st.get(n);
         if nl.is_empty() {
             return None;
+        }
+        // (Milestone LT-S, rule 3, LD46: through a view, an owner takes only
+        // static values.)
+        if static_only {
+            let what = match src {
+                Some(t) => format!("`{t}`"),
+                None => "this view".to_string(),
+            };
+            let l = nl.iter().next().copied().unwrap_or(0);
+            return Some((
+                Diag::error(span, format!("can't store {what} in `{dest}` through `{holder}`: through a view, a `{ty}` may only take static values"))
+                    .note(None, format!("the views `{dest}` holds are what whoever lent `{holder}` knows of; a view stored through `{holder}` would outlive what it views without them knowing (storing through a view needs named lifetimes, which Kl doesn't have yet)"))
+                    .help(format!("store into the owner itself where it is a local, or pass the owner by value and return it")),
+                l,
+                4,
+            ));
         }
         let base = self.whole_origin(st, via);
         let subset = nl.is_subset(st.get(via));
@@ -1317,13 +1341,17 @@ impl<'a> Loans<'a> {
             // parts all don't conflict with. The tuple's taint: its old
             // value's, less what the elements now show apart, and this
             // assignment, unless it is apart.
-            Ev::ElemAssign { new, old, tuple, ty, at, others, leaves, write, span, .. } => {
+            Ev::ElemAssign { new, old, tuple, ty, at, others, leaves, write, span, in_leaf, .. } => {
                 let t = *tuple;
                 let ok: Vec<bool> = others.iter().map(|q| self.elem_pair_conflict(st, *new, *old, ty, at, q, leaves, *span).is_none()).collect();
-                let bad = *write && ok.iter().any(|o| !o);
+                // (Inside a leaf, LD73: a conflict is refused where it is
+                // made, never a taint; a leaf's fact survives only where it
+                // held before and is re-proven, LD77.)
+                let ok: Vec<bool> = if *in_leaf { others.iter().zip(ok).map(|(q, o)| o && st.has_fact(&(*old, at.clone()), &(*old, q.clone()))).collect() } else { ok };
+                let bad = *write && !*in_leaf && ok.iter().any(|o| !o);
                 let newf: Vec<(Holder, Holder)> = match new {
-                    Some(nv) => st.facts_of(*nv),
-                    None => Vec::new(),
+                    Some(nv) if !*in_leaf => st.facts_of(*nv),
+                    _ => Vec::new(),
                 };
                 st.kill_holders(t, |p| !related(p, at));
                 // The new value's facts, at the element's path (its facts
@@ -1389,6 +1417,14 @@ impl<'a> Loans<'a> {
                         }
                     }
                 }
+                // (Inside a leaf, LD68: the leaf's record is the union of the
+                // old one and the new value's; nothing is kept below it.)
+                let l = if *in_leaf {
+                    let was: BTreeSet<LoanId> = if known > at.len() { st.eloans[&(*old, at.clone())].clone() } else { base.clone() };
+                    was.into_iter().chain(l).collect()
+                } else {
+                    l
+                };
                 st.eloans.insert((t, at.clone()), l);
                 let mut taint = st.taint.get(old).cloned().unwrap_or_default();
                 taint.retain(|&(b0, i0)| !self.elem_cleared(st, t, b0, i0));
@@ -2068,6 +2104,34 @@ impl<'a> Loans<'a> {
                 return;
             }
         }
+    }
+
+    /// A store inside a leaf (milestone LT-S, rule 3, LD58, LD69, LD73):
+    /// the new value checked apart from everything the leaf held and from
+    /// the leaf's siblings in the root local, whatever their types; an
+    /// error where the store is made.
+    #[allow(clippy::too_many_arguments)]
+    fn leaf_store(&self, st: &State, new: Option<Var>, old: Var, ty: &Type, at: &[u32], others: &[Vec<u32>], leaves: &[Vec<u32>], span: Span, holder: &str) -> Option<Found> {
+        let mut qs: Vec<Vec<u32>> = vec![at.to_vec()];
+        qs.extend(others.iter().cloned());
+        let (ln, lo) = qs.iter().find_map(|q| self.elem_pair_conflict(st, new, old, ty, at, q, leaves, span))?;
+        let (a, bl) = (&self.loans[ln as usize], &self.loans[lo as usize]);
+        let name = self.tuple_place(self.wide(ln, lo));
+        let mut d = Diag::error(span, format!("this would give `{holder}` two views of {name}, and one of them is writable"));
+        let s = self.site_span(ln);
+        if a.param.is_none() && s.hi > s.lo && !(s.lo >= span.lo && s.hi <= span.hi) {
+            d = d.note(Some(s), format!("the view stored is taken here, of {}", self.tuple_place(&a.path)));
+        }
+        let s = self.site_span(lo);
+        if bl.param.is_none() && s.hi > s.lo {
+            d = d.note(Some(s), format!("`{holder}` already holds a view of {}, taken here", self.tuple_place(&bl.path)));
+        } else {
+            d = d.note(None, format!("`{holder}` already holds a view of {}", self.tuple_place(&bl.path)));
+        }
+        let d = d
+            .note(None, "the views an owner holds are one holder: whatever is given it, or a view of one of its elements, may write through one view while it reads through another")
+            .help("store a view of another place, or keep the two views in different variables");
+        Some((d, ln, 4))
     }
 
     /// A view given to an element of a tuple holding views (milestone TH):
