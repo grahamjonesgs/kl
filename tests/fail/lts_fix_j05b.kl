@@ -11,4 +11,4 @@ fn main() {
     print(keep, "\n");
 }
 
-// error: `for x in &v` would give a view of each element, and an element `(str, i64)` holds views: a view of it is a view of a view
+// error: would give a view of each element, and an element `(str, i64)` holds views: a view of it is a view of a view

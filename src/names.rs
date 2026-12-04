@@ -1195,7 +1195,7 @@ impl Globals {
         };
         // (An owner holding views is a view, milestone LT-S: the owners named
         // below would be one too.)
-        let fix = if crate::types::lts_owner(ret, &defs) || crate::types::owning_view_value(ret, &defs) {
+        let fix = if crate::types::lts_owner(ret, &defs) || (crate::types::owning_view_value(ret, &defs) && !crate::types::view_struct(ret, &defs)) {
             "return an index (or several), an owner holding no views (a String, a `[dyn]` of indexes), or split the function so that one view parameter is left"
         } else {
             "return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left"

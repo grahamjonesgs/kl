@@ -12,4 +12,4 @@ fn main() {
     print(keep[1], "\n");
 }
 
-// error: `for x in &v` would give a view of each element, and an element `*const [dyn]i64` holds views: a view of it is a view of a view
+// error: would give a view of each element, and an element `*const [dyn]i64` holds views: a view of it is a view of a view

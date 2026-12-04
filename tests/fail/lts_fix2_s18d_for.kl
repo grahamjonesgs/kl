@@ -1,0 +1,17 @@
+// Milestone LT-S, fix LTSf-7 (the fix verification's BLOCKER B, probe `s18d_for`): a use after free
+// klc-lts accepted; main and V-b1 refuse it by type, rustc refuses its twin.
+
+struct S<'a> { f: str }
+fn main() {
+    var src = format("hello");
+    var arr = [S { f: "a" }, S { f: "b" }];
+    var keep = "k";
+    for x in &arr {
+        arr = [S { f: src[..] }, S { f: src[1..] }];
+        keep = x.f;
+    }
+    drop(src);
+    print(keep, "\n");
+}
+
+// error: cannot assign to `arr` while a read-only view of `arr` is in use

@@ -1,0 +1,13 @@
+// Milestone LT-S, fix LTSf-6 (the fix verification's BLOCKER A, probe `f34_one_param`): a use after free
+// klc-lts accepted; main and V-b1 refuse it by type, rustc refuses its twin.
+
+struct W<'a> { w: *[dyn]i64 }
+fn g(a: *const [dyn]W) { a[0].w.push(2); }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var ws: [dyn]W = []; ws.push(W { w: &v });
+    g(&ws);
+    print(v.len, "\n");
+}
+
+// error: `push` changes the `[dyn]`, and `a[0].w` is read-only ([dyn]i64)

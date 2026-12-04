@@ -1812,8 +1812,12 @@ view of an element, holding what the owner holds), and read an element
 before shortening the array with `truncate`. A view of an element is made
 only of a view struct or an owner: over a `[dyn](str, i64)`, a
 `[dyn]Option<str>` or a `[dyn]*const T`, go through the indexes and copy
-each element (`for i in 0..v.len { let x = v[i]; .. }`), and so over a
-slice of view structs too (`for i in 0..s.len { let w = &s[i]; .. }`).
+each element (`for i in 0..v.len { let x = v[i]; .. }`; an element that
+owns is matched in place, `match v[i] { .. }`, or read by its parts,
+`v[i].0`), and so over a slice of view structs too (`for i in 0..s.len
+{ let w = &s[i]; .. }`). Through a read-only view of an owner (`*const
+[dyn]W`, `[]const W`), everything its elements reach is read-only, as
+through a `*const` of a view struct.
 
 A `*dyn Tr` or `*const dyn Tr` may view a view struct or enum (not a `box dyn`,
 which is `'static`): the object holds the struct's place and what it

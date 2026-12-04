@@ -1,0 +1,17 @@
+// Milestone LT-S, fix LTSf-6 (the fix verification's BLOCKER A, probe `f26_vs_elem`): a use after free
+// klc-lts accepted; main and V-b1 refuse it by type, rustc refuses its twin.
+
+struct W<'a> { w: *[dyn]i64 }
+fn g(a: *const [dyn]W, b: *const [dyn]W) -> i64 {
+    let q = &b[0].w[0];
+    let x = a[0];
+    x.w.push(2); x.w.push(3); x.w.push(4); x.w.push(5);
+    *q
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var ws: [dyn]W = []; ws.push(W { w: &v });
+    print(g(&ws, &ws), "\n");
+}
+
+// error: can't copy `*a[..]` out of a read-only view: it holds a writable view

@@ -2177,9 +2177,11 @@ impl<'a> Builder<'a> {
                         let held = self.drop_held.take();
                         self.emit(Ev::Drop { id: did, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None, held });
                         self.emit(Ev::Init(pl));
-                    } else if self.cur.is_some() && crate::types::holds_view_struct(&p.ty, &self.prog.defs()) {
+                    } else if self.cur.is_some() && crate::types::holds_held(&p.ty, &self.prog.defs()) {
                         // A view struct's place is written (milestone V-b,
-                        // Vbf-7): a live `&lx` would read what it held.
+                        // Vbf-7): a live `&lx` would read what it held. (And a
+                        // rule 1 owner's that doesn't drop, `[2]S`, or a tuple
+                        // holding one: milestone LT-S, LTSf-7.)
                         let pl = Place::Path(Path { root: Root::Local(id), proj: Vec::new() });
                         self.write(pl, p.span, WriteKind::Assign);
                     }
