@@ -1,0 +1,24 @@
+// Milestone V-b1, fix Vbf-23 (the third verification's BLOCKER, d3): d1 with a tuple field,
+// `ph.a = (ph.a.1, ph.a.0)`: refused.
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: (S, S), b: S }
+fn f(t: (S, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    t.0.p.push(10); t.0.p.push(11); t.0.p.push(12); t.0.p.push(13);
+    *t.1
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+    var h = H { a: (S { p: &v1 }, S { p: &v2 }), b: S { p: &v3 } };
+    let m = h.a.1;
+    let ph = &h;
+    ph.a = (ph.a.1, ph.a.0);
+    ph.a.1 = m;
+    let r: *const i64 = &h.a.1.p[0];
+    print(f((h.a.0, r)), "\n");
+}
+
+// error: can't store this view in `ph.a`: through `ph`, a `H` may only take views of what it holds

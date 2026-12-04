@@ -1,0 +1,33 @@
+// Milestone V-b1, fix Vbf-23 (the third verification's BLOCKER, d10): one view moved, no
+// permutation: `K { z: h.a.y, y: None }` puts `h.a.y`'s view at `h.a.z`; a
+// store-back of a value of two view leaves (two `Option` fields) from
+// somewhere within `h.a` is refused. rustc refuses it too (E0382).
+
+struct K<'a> { z: Option<*[dyn]i64>, y: Option<*[dyn]i64> }
+struct H<'a> { a: K, b: i64 }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    t.0.push(10); t.0.push(11); t.0.push(12); t.0.push(13);
+    *t.1
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var h = H { a: K { z: Some(&v1), y: Some(&v2) }, b: 0 };
+    let m = h.a.y;
+    let k = K { z: h.a.y, y: None };
+    let ph = &h;
+    ph.a = k;
+    ph.a.y = m;
+    match h.a.z {
+        Some(zz) => {
+            match h.a.y {
+                Some(yy) => { let r: *const i64 = &yy[0]; print(f((zz, r)), "\n"); }
+                None => {}
+            }
+        }
+        None => {}
+    }
+}
+
+// error: can't store `k` in `ph.a`: through `ph`, a `H` may only take views of what it holds

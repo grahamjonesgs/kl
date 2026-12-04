@@ -853,8 +853,8 @@ impl<'a> Loans<'a> {
                     self.held_loans.borrow_mut().insert(*id, (l, Vid::At(b as u32, i as u32)));
                 }
             }
-            Ev::HeldWrite { new, via, path, span, dest, src, holder, ty } if check => {
-                if let Some(e) = self.held_write(st, *new, *via, path, *span, dest, src.as_deref(), holder, ty) {
+            Ev::HeldWrite { new, via, path, span, dest, src, holder, ty, leaf } if check => {
+                if let Some(e) = self.held_write(st, *new, *via, path, leaf.as_deref(), *span, dest, src.as_deref(), holder, ty) {
                     errs.push(e);
                 }
             }
@@ -1063,7 +1063,7 @@ impl<'a> Loans<'a> {
     /// `held_of`) holds at `path`: each of its loans one of `via`'s, and
     /// its views within that part.
     #[allow(clippy::too_many_arguments)]
-    fn held_write(&self, st: &State, new: Option<Var>, via: Var, path: &[u32], span: Span, dest: &str, src: Option<&str>, holder: &str, ty: &str) -> Option<Found> {
+    fn held_write(&self, st: &State, new: Option<Var>, via: Var, path: &[u32], leaf: Option<&[u32]>, span: Span, dest: &str, src: Option<&str>, holder: &str, ty: &str) -> Option<Found> {
         let n = new?;
         let nl = st.get(n);
         if nl.is_empty() {
@@ -1074,7 +1074,20 @@ impl<'a> Loans<'a> {
         if let (Some((vid, bp, true)), true) = (&base, subset) {
             let mut want = bp.clone();
             want.extend_from_slice(path);
-            if st.origin.get(&n).is_some_and(|(v, p, _)| v == vid && p.starts_with(&want)) {
+            // (Vbf-23: the part itself, exactly; or, for a value of one view,
+            // from within that view's own place. A value from somewhere
+            // within the part, of two views or more, may put one where
+            // another was: its holder's parts read since would be stale.)
+            let ok = |(v, p, ex): &(Vid, Vec<u32>, bool)| {
+                v == vid
+                    && ((*ex && *p == want)
+                        || leaf.is_some_and(|r| {
+                            let mut w = want.clone();
+                            w.extend_from_slice(r);
+                            p.starts_with(&w)
+                        }))
+            };
+            if st.origin.get(&n).is_some_and(ok) {
                 return None;
             }
         }

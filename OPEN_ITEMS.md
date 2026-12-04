@@ -1480,6 +1480,11 @@ items) by the same route, merging each after the board tests.
   B (a syntactic store-back) measured and not taken: it refuses q40 and
   two tests/run programs (a callee's held copy). fg2 an accepted cost
   beside sp4. Plan §37.30.
+  **Vbf-23** (a BLOCKER): VB45 took a value from somewhere within the
+  part (an inexact origin) for a store-back, so the part's views could
+  be rearranged under the holder's value. Now an exact origin only at
+  the part itself, any other only for a value of one view from within
+  that view's own place. Plan §37.30.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
