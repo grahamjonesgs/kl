@@ -1769,14 +1769,16 @@ fn main() {
     let l = longest(&words);
     print(words.len, " words, the longest: ", l, "\n");
     for w in &words {
-        print(w.at, ":", w.text, " ");
+        print(w.at, ":", w.text, "\n");
     }
-    print("\n");
 }
 ```
 ```text output
 4 words, the longest: quick
-0:the 4:quick 10:brown 16:fox
+0:the
+4:quick
+10:brown
+16:fox
 ```
 
 ```kl fail
