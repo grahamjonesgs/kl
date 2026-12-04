@@ -415,7 +415,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        let (live, live_in) = liveness(cfg);
+        let (live, live_in) = liveness(cfg, &BTreeSet::new());
         let mut made_from: HashMap<Var, Vec<Var>> = HashMap::new();
         for (v, b) in cfg.bases.iter().enumerate() {
             if let Some(b) = b {
@@ -439,6 +439,13 @@ impl<'a> Loans<'a> {
 
     /// The automatic drops that drop something (milestone A).
     pub fn with_drops(mut self, live: BTreeSet<u32>) -> Self {
+        // (Milestone V-b: a view struct's drop uses its loans only where it
+        // drops something.)
+        if self.cfg.blocks.iter().any(|bl| bl.evs.iter().any(|e| matches!(e, Ev::Drop { held: Some(_), .. }))) {
+            let (l, li) = liveness(self.cfg, &live);
+            self.live = l;
+            self.live_in = li;
+        }
         self.live_drops = live;
         self
     }
@@ -896,6 +903,23 @@ impl<'a> Loans<'a> {
             }
             Ev::Call(span, name) if check => self.across_call(st, b, i, *span, name, &mut errs),
             // An automatic drop that runs a user `Drop` (milestone A, B1).
+            // A view struct's drop that runs code (milestone V-b, VB56):
+            // a `LendHeld` of its loans, where it drops something.
+            Ev::Drop { id, span, call, held: Some(v), .. } if check && self.live_drops.contains(id) => {
+                let place = Place::View(*v, Vec::new());
+                for l in st.get(*v).clone() {
+                    let acc = if self.loans[l as usize].write { Acc::Write(Doing::Lend) } else { Acc::Read };
+                    self.only.set(Some(l));
+                    self.conflicts(st, b, i, &place, acc, *span, None, &mut errs);
+                    self.only.set(None);
+                    if !errs.is_empty() {
+                        break;
+                    }
+                }
+                if let Some(name) = call {
+                    self.across_call(st, b, i, *span, name, &mut errs);
+                }
+            }
             Ev::Drop { id, span, call: Some(name), .. } if check && self.live_drops.contains(id) => self.across_call(st, b, i, *span, name, &mut errs),
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
@@ -2377,7 +2401,7 @@ fn overlap(a: &Path, deep: bool, l: &Path, _l_approx: bool) -> bool {
 
 /// The variables live after each event of each block, and when each block
 /// starts.
-fn liveness(cfg: &Cfg) -> (Vec<Vec<BTreeSet<Var>>>, Vec<BTreeSet<Var>>) {
+fn liveness(cfg: &Cfg, drops: &BTreeSet<u32>) -> (Vec<Vec<BTreeSet<Var>>>, Vec<BTreeSet<Var>>) {
     let n = cfg.blocks.len();
     let mut live_in: Vec<BTreeSet<Var>> = vec![BTreeSet::new(); n];
     let mut changed = true;
@@ -2389,7 +2413,7 @@ fn liveness(cfg: &Cfg) -> (Vec<Vec<BTreeSet<Var>>>, Vec<BTreeSet<Var>>) {
                 live.extend(live_in[s].iter().copied());
             }
             for ev in cfg.blocks[b].evs.iter().rev() {
-                transfer(ev, &mut live);
+                transfer(ev, &mut live, drops);
             }
             if live != live_in[b] {
                 live_in[b] = live;
@@ -2407,7 +2431,7 @@ fn liveness(cfg: &Cfg) -> (Vec<Vec<BTreeSet<Var>>>, Vec<BTreeSet<Var>>) {
         let mut after = vec![BTreeSet::new(); evs.len()];
         for k in (0..evs.len()).rev() {
             after[k] = live.clone();
-            transfer(&evs[k], &mut live);
+            transfer(&evs[k], &mut live, drops);
         }
         out.push(after);
     }
@@ -2524,7 +2548,7 @@ fn th_dead(cfg: &Cfg) -> Vec<Vec<Vec<Var>>> {
 /// variables that a `Copy` next to them in the same block reads or sets
 /// (`Elems` the literal's, before it; the others their own, after it), so
 /// they add nothing here: `Loans::new` checks the latter in debug builds.)
-fn transfer(ev: &Ev, live: &mut BTreeSet<Var>) {
+fn transfer(ev: &Ev, live: &mut BTreeSet<Var>, drops: &BTreeSet<u32>) {
     match ev {
         Ev::Borrow { dst, place, .. } => {
             live.remove(dst);
@@ -2545,6 +2569,9 @@ fn transfer(ev: &Ev, live: &mut BTreeSet<Var>) {
         Ev::HeldWrite { new, via, .. } => {
             live.insert(*via);
             live.extend(*new);
+        }
+        Ev::Drop { id, held: Some(v), .. } if drops.contains(id) => {
+            live.insert(*v);
         }
         Ev::Read { place: Place::View(v, _), .. } | Ev::Write { place: Place::View(v, _), .. } | Ev::Move { place: Place::View(v, _), .. } => {
             live.insert(*v);

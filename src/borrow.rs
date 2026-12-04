@@ -589,7 +589,9 @@ pub enum Ev {
     /// anything: drops.rs says).
     /// `after`: a deferred statement of the same exit that runs before
     /// it (the escape warning's note; the drop is still at the exit).
-    Drop { id: u32, owner: Owner, path: Option<Path>, exit: Option<hir::ExitId>, span: Span, call: Option<String>, after: Option<Span> },
+    /// `held` (milestone V-b, VB56, Vbf-1's corpus): a view struct whose
+    /// drop runs code uses and lends these loans, where it drops something.
+    Drop { id: u32, owner: Owner, path: Option<Path>, exit: Option<hir::ExitId>, span: Span, call: Option<String>, after: Option<Span>, held: Option<Var> },
     /// A temporary consumed by what it is given to (milestone A): a move,
     /// for drops.rs only.
     Consume { path: Path, id: u32 },
@@ -764,6 +766,9 @@ struct Builder<'a> {
     /// A view closure's captured views of view structs (milestone V-b,
     /// VB11): what each holds, by the receiver and field.
     capture_held: HashMap<(LocalId, usize), (Var, Var)>,
+    /// The loans the next `Ev::Drop` uses and lends if it drops (milestone
+    /// V-b, `drop_uses`).
+    drop_held: Option<Var>,
     moves: u32,
     errors: Vec<Diag>,
 }
@@ -1223,6 +1228,7 @@ impl<'a> Builder<'a> {
             classes,
             temp_vars: HashMap::new(),
             capture_held: HashMap::new(),
+            drop_held: None,
             moves: 0,
             errors: Vec::new(),
         };
@@ -1691,7 +1697,7 @@ impl<'a> Builder<'a> {
                     self.drop_point(Owner::Temp(*t), Some(p), exit, tspan, at, &ty, "this temporary");
                 }
                 Item::Rest(ty, span, v) => {
-                    self.drop_uses(ty, *v, *span);
+                    self.drop_uses(ty, *v, *span, true);
                     self.drop_call(ty, *span, "what the arm leaves of the value it matched", at)
                 }
             }
@@ -1716,12 +1722,13 @@ impl<'a> Builder<'a> {
             Owner::Temp(t) => self.temp_vars.get(&t).copied(),
             Owner::Assign(_) => None,
         };
-        self.drop_uses(ty, v.or(Some(usize::MAX)), span);
+        self.drop_uses(ty, v.or(Some(usize::MAX)), span, false);
         let call = self.drop_call_name(ty, what, at);
         let id = self.drop_ids;
         self.drop_ids += 1;
         let after = self.after_defer;
-        self.emit(Ev::Drop { id, owner, path, exit, span, call, after });
+        let held = self.drop_held.take();
+        self.emit(Ev::Drop { id, owner, path, exit, span, call, after, held });
     }
 
     /// The drop of a value of type `ty` (in `v`) holding a view struct
@@ -1729,7 +1736,7 @@ impl<'a> Builder<'a> {
     /// VB33, VB56, VB60): a use of its views, and a `LendHeld` of its
     /// loans, as a `var self` call's. (`usize::MAX`: its variable unknown,
     /// failing closed.)
-    fn drop_uses(&mut self, ty: &Type, v: Option<Var>, span: Span) {
+    fn drop_uses(&mut self, ty: &Type, v: Option<Var>, span: Span, direct: bool) {
         let d = self.prog.defs();
         if self.cur.is_none() || !crate::types::holds_view_struct(ty, &d) || !crate::types::drop_runs_code(ty, &d) {
             return;
@@ -1742,10 +1749,17 @@ impl<'a> Builder<'a> {
                 return;
             }
         };
-        let t = self.temp();
-        self.emit(Ev::Copy { dst: t, srcs: vec![v] });
-        self.emit(Ev::Use(t, span));
-        self.write(Place::View(t, Vec::new()), span, WriteKind::LendHeld);
+        if direct {
+            let t = self.temp();
+            self.emit(Ev::Copy { dst: t, srcs: vec![v] });
+            self.emit(Ev::Use(t, span));
+            self.write(Place::View(t, Vec::new()), span, WriteKind::LendHeld);
+        } else {
+            // (With the `Ev::Drop` that follows, the variable itself: used
+            // only where it drops something, drops.rs says, so a value
+            // moved out keeps no loan alive to its scope's end.)
+            self.drop_held = Some(v);
+        }
     }
 
     /// A drop of a value of type `ty` that may run a user `Drop` is a call
@@ -2014,12 +2028,13 @@ impl<'a> Builder<'a> {
                         self.consume(x);
                         self.write(pl.clone(), p.span, WriteKind::Assign);
                         // (Milestone V-b, VB56: the old value's drop.)
-                        self.drop_uses(&p.ty, Some(lv), p.span);
+                        self.drop_uses(&p.ty, Some(lv), p.span, false);
                         let call = self.drop_call_name(&p.ty, "the old value", DropAt::Stmt);
                         let did = self.drop_ids;
                         self.drop_ids += 1;
                         let path = Some(Path { root: Root::Local(id), proj: Vec::new() });
-                        self.emit(Ev::Drop { id: did, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None });
+                        let held = self.drop_held.take();
+                        self.emit(Ev::Drop { id: did, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None, held });
                         self.emit(Ev::Init(pl));
                     } else if self.cur.is_some() && crate::types::holds_view_struct(&p.ty, &self.prog.defs()) {
                         // A view struct's place is written (milestone V-b,
@@ -2070,11 +2085,12 @@ impl<'a> Builder<'a> {
                             _ => None,
                         };
                         // (Milestone V-b, VB56: the old value's drop.)
-                        self.drop_uses(&p.ty, Some(lv), p.span);
+                        self.drop_uses(&p.ty, Some(lv), p.span, false);
                         let call = self.drop_call_name(&p.ty, "the old value", DropAt::Stmt);
                         let did = self.drop_ids;
                         self.drop_ids += 1;
-                        self.emit(Ev::Drop { id: did, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None });
+                        let held = self.drop_held.take();
+                        self.emit(Ev::Drop { id: did, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None, held });
                     }
                     // The new view is apart from the tuple's other elements
                     // (milestone TH), unless it is made from the element it
@@ -2158,11 +2174,12 @@ impl<'a> Builder<'a> {
                             _ => None,
                         },
                     };
-                    self.drop_uses(&p.ty, old, p.span);
+                    self.drop_uses(&p.ty, old, p.span, false);
                     let call = self.drop_call_name(&p.ty, "the old value", DropAt::Stmt);
                     let id = self.drop_ids;
                     self.drop_ids += 1;
-                    self.emit(Ev::Drop { id, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None });
+                    let held = self.drop_held.take();
+                    self.emit(Ev::Drop { id, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None, held });
                 }
                 self.emit(Ev::Init(pl.clone()));
                 if let Place::Path(q) = &pl {
@@ -2758,7 +2775,7 @@ impl<'a> Builder<'a> {
                 self.consume(x);
                 // (Milestone V-b, VB56: a view struct's `Drop` uses and
                 // lends its views.)
-                self.drop_uses(&x.ty, v.or(Some(usize::MAX)), e.span);
+                self.drop_uses(&x.ty, v.or(Some(usize::MAX)), e.span, true);
                 if let Some(name) = self.runs_user(&[TraitId::Drop], [&**x].into_iter(), "`drop`") {
                     self.emit(Ev::Call(e.span, name));
                 }
