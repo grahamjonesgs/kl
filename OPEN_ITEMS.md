@@ -1377,6 +1377,18 @@ items) by the same route, merging each after the board tests.
   with its own adversarial check (the copy-peek is the way out until
   then). 107 probes with Rust twins. New decisions VB46–VB51, decided by
   Claude, for Graham to review.
+  **Vb0e**: V-b1's third verification's answers (plan §37.26: 1 BLOCKER, 4
+  MAJOR, 2 MINOR, 2 NIT, all answered; the verifier finds nothing BLOCKER
+  or MAJOR left after them). A drop that runs code lends the value's
+  loans as a `var self` call (VB56); `held_of` is one hidden variable per
+  view local, joined by dataflow (VB53); `&` of a view-holding `Option`
+  only as `take`'s argument through a view of a view struct, the result
+  carrying the place's loans (VB55); the copy refusal by type at any
+  depth (VB54); `H_p` writable only when the struct holds a writable
+  view, and belonging to `p`'s value, not its places (VB52: the parser's
+  shapes accepted again, u3_calc must accept); a whole read copies
+  `held_of` (VB57). 122 probes with Rust twins. New decisions VB52–VB57,
+  decided by Claude, for Graham to review.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
