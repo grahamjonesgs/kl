@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q67): x/b2_nested_byvalue.kl: `p.i.w.push(9)` with `p: *const Out`, `Out<'a> { i: In }`.
+// V-b: REF (VB49: read-only by any path; Vb0c: acc); rustc: E0596.
+
+// V-b1 as designed: accepted (`p.i.w` is Field(Field(Deref(p), i), w): VB40 types one step only)
+struct In<'a> { w: *[dyn]i64 }
+struct Out<'a> { i: In, n: i64 }
+fn g(p: *const Out) { p.i.w.push(9); p.i.w.push(9); p.i.w.push(9); p.i.w.push(9); }
+fn f(p: *const Out) {
+    let s = p.i.w[..];        // a read-only child of H_p
+    g(p);                     // lends H_p (read-only) as a read
+    print(s[0], "\n");
+}
+fn main() { var v: [dyn]i64 = []; v.push(1); let o = Out { i: In { w: &v }, n: 0 }; f(&o); }
+
+// error: `push` changes the `[dyn]`, and `p.i.w` is read-only ([dyn]i64)

@@ -251,6 +251,16 @@ impl FnChecker<'_> {
                 return err_expr(span);
             }
             let closure = crate::types::is_closure(&s, &d) || crate::types::view_instance(&s, &d);
+            // A view struct (milestone V-b, plan §37.11, VB43): not in V-b1.
+            if crate::types::view_struct(&s, &d) {
+                let shown = self.show(&s).to_string();
+                self.diags.push(
+                    Diag::error(span, format!("a `{shown}` holds views: a trait object of it isn't supported yet; call its methods directly"))
+                        .note(None, "a trait object erases the type whose held loans klc tracks, so a call through it couldn't tell what the struct's views may change")
+                        .help("call the methods on the struct itself, or make the function that takes the trait object generic over the struct"),
+                );
+                return err_expr(span);
+            }
             if !closure || crate::types::has_param(&s, &d) {
                 self.diags.push(Diag::error(span, format!("a `{shown_want}` can't view {}: it is or holds a view", crate::names::a_code(&self.show(&s)))).note(None, "a trait object views a value that holds no view, a closure, or an adapter holding one"));
                 return err_expr(span);

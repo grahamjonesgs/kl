@@ -1,0 +1,55 @@
+// Milestone V-b1 (plan §37.10.1, VB17, VB30): `for x in e` over a view
+// of an array, a `[dyn]T` or a `box []T`: `x` views each element; the
+// loop lends `e` writably only when the body writes through `x`.
+
+struct Item {
+    name: String,
+    n: i64,
+}
+
+fn total(items: *const [dyn]Item) -> i64 {
+    var t = 0;
+    for it in items {
+        t += it.n;
+    }
+    t
+}
+
+fn main() {
+    // `&a` of an array, read and written through `x`.
+    var a: [3]i64 = [1, 2, 3];
+    for x in &a {
+        *x *= 10;
+    }
+    var s = 0;
+    for x in &a {
+        s += *x + a[0];
+    }
+    print(a[0], " ", a[2], " ", s, "\n");
+    // A `[dyn]` of owners: no element moves.
+    var v: [dyn]Item = [];
+    append(&v, Item { name: format("bolt"), n: 2 }, Item { name: format("nut"), n: 3 });
+    for it in &v {
+        append(&it.name, "s");
+        it.n += 1;
+    }
+    for it in &v {
+        print(it.name, " ");
+    }
+    print(total(&v), "\n");
+    // A `box []`.
+    var b: box []i64 = alloc([]i64, 3);
+    for x in &b {
+        *x = 7;
+    }
+    var m = 0;
+    for x in &b {
+        m += *x;
+    }
+    print(m, "\n");
+    free(b);
+}
+
+// out: 10 30 90
+// out: bolts nuts 7
+// out: 21

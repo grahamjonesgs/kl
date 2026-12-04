@@ -1,0 +1,34 @@
+// Milestone V-b1 (plan §37.16, probe q95): x/p6_token_writable_out.kl: `self.add(k, v)` with `out: *[dyn]i64` in the parser.
+// V-b: REF (`Ev::Args`, a cost, §37.20); rustc: `0 5` (cost).
+
+// VB52's win-back of q83 is lost as soon as the struct holds any writable view: H_self is then
+// writable, `self` carries it and the token holds a copy of it, so Ev::Args refuses
+// `self.add(k, v)` ("both are this view, passed twice"). rustc accepts.
+struct Token<'a> { text: str, at: i64 }
+struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer {
+    fn next(var self) -> Token {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Token { text: self.src[start..self.pos], at: start }
+    }
+}
+struct Parser<'a> { lx: Lexer, out: *[dyn]i64 }
+impl Parser {
+    fn add(var self, k: Token, v: Token) { self.out.push(k.at); self.out.push(v.text.len); }
+    fn run(var self) {
+        let k = self.lx.next();     // a copy of H_self (writable: `out`)
+        let v = self.lx.next();
+        self.add(k, v);             // Ev::Args: H_self writable in `self`, a copy in `k` and `v`: REF
+    }
+}
+fn main() {
+    let text = format("key value");
+    var out: [dyn]i64 = [];
+    var p = Parser { lx: Lexer { src: text[..], pos: 0 }, out: &out };
+    p.run();
+    print(out[0], " ", out[1], "\n");
+}
+
+// error: this call gets two views of `self.{lx, out}`, and may write through one of them

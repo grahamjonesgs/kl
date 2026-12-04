@@ -455,6 +455,10 @@ pub struct StructDecl {
     pub public: bool,
     /// Its type parameters, `struct Pair<A, B>` (milestone U).
     pub generics: Vec<GenericParam>,
+    /// The view mark, `struct Lexer<'a>` (milestone V-b, plan §37.3.2,
+    /// VB25): the lifetime's name (without `'`) and span. A marked struct
+    /// is a view struct: its `str` fields may view what it doesn't own.
+    pub views: Option<Ident>,
     pub fields: Vec<FieldDecl>,
     /// `#[repr(...)]` (milestone H).
     pub attrs: Vec<Attr>,
@@ -471,6 +475,8 @@ pub struct EnumDecl {
     pub public: bool,
     /// Its type parameters, `enum Tree<T>` (milestone U).
     pub generics: Vec<GenericParam>,
+    /// The view mark, `enum Tok<'a>` (milestone V-b, VB25).
+    pub views: Option<Ident>,
     /// The tag type after `:`, if given.
     pub tag: Option<TypeExpr>,
     pub variants: Vec<VariantDecl>,

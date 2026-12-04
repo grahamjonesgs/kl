@@ -1,0 +1,19 @@
+// Milestone V-b1 (plan §37.16, probe q59): x/v5_closure_forref.kl: a closure `for y in p { y.push_str(..) }` called through `*const F`.
+// V-b: REF (the walk's `ForEachRef` arm: `FnMut`, VB44); rustc: E0525.
+// (The probe's copy, passing the closure by copy: main refuses `&f` of a view closure, so it reaches the designed check.)
+
+// MAJOR (M7's walk): closures.rs's walk reads `for y in e` as a read of `e`
+// (H::ForEach's arm); V-b1's `for y in e` over a view may write through `y`,
+// so a closure that does is classified `Fn`, and a `*const F` of it is lent as a read.
+fn call<F: Fn()>(f: F) { f(); }
+fn main() {
+    var v: [dyn]String = [];
+    v.push(format("a"));
+    let p = &v;
+    let s = p[0][..];                     // a child of p's loan W
+    let f = || { for y in p { append(y, "a long tail that makes the String reallocate"); } };
+    call(f);                              // F: Fn (by the walk); `&f` a read-only view: no write lent
+    print(s, "\n");                       // freed
+}
+
+// error: is `FnMut`, but `call` needs `Fn()` of `F`

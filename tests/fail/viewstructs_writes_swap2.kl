@@ -1,0 +1,34 @@
+// Milestone V-b1 (plan §37.5.3, VB8): `swap` through views of view
+// structs is two held writes (rustc accepts: a cost, §37.20).
+
+struct Rest<'a> {
+    s: str,
+}
+
+fn sw(p: *Rest, q: *Rest) {
+    swap(p, q);
+}
+
+fn fields(r: *Two) {
+    swap(&r.a, &r.b);
+}
+
+struct Two<'a> {
+    a: Rest,
+    b: Rest,
+}
+
+fn main() {
+    let t1 = format("one");
+    let t2 = format("two");
+    var a = Rest { s: t1[..] };
+    var b = Rest { s: t2[..] };
+    sw(&a, &b);
+    var w = Two { a: Rest { s: t1[..] }, b: Rest { s: t2[..] } };
+    fields(&w);
+    print(a.s, b.s, w.a.s, "\n");
+}
+
+// error: can't store this view in `*p`: through `p`, a `Rest` may only take views of what it holds
+// error: can't store this view in `*q`: through `q`, a `Rest` may only take views of what it holds
+// error: can't store this view in `r.a`: through `r`, a `Two` may only take views of what it holds

@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q21): `enum Tok { Word(str), Num(i64) }` from a parameter.
+// V-b: acc b1 `he 7`; rustc: same.
+
+enum Tok<'a> { Word(str), Num(i64) }
+fn first(s: str) -> Tok {
+    if s[0] >= '0' && s[0] <= '9' { Tok.Num((s[0] - '0') as i64) } else { Tok.Word(s[0..2]) }
+}
+fn main() {
+    let a = format("hello");
+    let b = format("7up");
+    match first(a) { Tok.Word(w) => print(w, " "), Tok.Num(n) => print(n, " ") }
+    match first(b) { Tok.Word(w) => print(w, "\n"), Tok.Num(n) => print(n, "\n") }
+}
+
+// out: he 7

@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q05): `self.s = self.s[n..]` through `var self`.
+// V-b: acc b1 `llo` (self-derived); rustc: same.
+
+struct Rest<'a> { s: str }
+impl Rest {
+    fn skip(var self, n: i64) { self.s = self.s[n..]; }
+}
+fn main() {
+    let text = format("hello");
+    var r = Rest { s: text };
+    r.skip(2);
+    print(r.s, "\n");
+}
+
+// out: llo

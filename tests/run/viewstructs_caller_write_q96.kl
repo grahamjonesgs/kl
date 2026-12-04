@@ -1,0 +1,18 @@
+// Milestone V-b1 (plan §37.16, probe q96): x/p7_caller_field_write.kl: `let q = &lx; q.pos = 4;` while a view of the text lives.
+// V-b: acc b1 `abc def` (VB62); rustc: same.
+
+// VB52(b) is stated for a view parameter `p`. At a caller, `&lx`'s variable holds a copy of
+// lx's loans (VA32), and loans.rs resolves `q.pos` over every loan of q's variable, so the
+// write `q.pos = 4` is also a write under the text's loan, which conflicts with `w`, another
+// view of the text. rustc accepts.
+struct Lexer<'a> { src: str, pos: i64 }
+fn main() {
+    let t = format("abc def");
+    let w = t[0..3];
+    var lx = Lexer { src: t[..], pos: 0 };
+    let q = &lx;
+    q.pos = 4;
+    print(w, " ", q.src[q.pos..], "\n");
+}
+
+// out: abc def

@@ -1,0 +1,25 @@
+// Milestone V-b1 (plan §37.16, probe q84): x/p2_sibling_field.kl: `for k in &self.seen { self.lx.bump(); }`.
+// V-b: acc b1 `10 4` (VB52; Vb0d: REF); rustc: same.
+
+// F5: with VB46 a borrow of the struct's own field through `self` is also a child of H_self,
+// so a `var self` call on a sibling (LendHeld writes through H_self) conflicts with it.
+struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer { fn bump(var self) { self.pos += 1; } }
+struct Parser<'a> { lx: Lexer, seen: [4]i64 }
+impl Parser {
+    fn scan(var self) -> i64 {
+        var n = 0;
+        for k in &self.seen {       // a read-only lend of `self.seen`: Param(self).seen and Held(self).[seen]
+            self.lx.bump();         // LendHeld through held_of: a write through H_self, a prefix: refused
+            n += *k;
+        }
+        n
+    }
+}
+fn main() {
+    let text = format("abcdef");
+    var p = Parser { lx: Lexer { src: text[..], pos: 0 }, seen: [1, 2, 3, 4] };
+    print(p.scan(), " ", p.lx.pos, "\n");    // 10 4
+}
+
+// out: 10 4

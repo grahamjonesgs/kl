@@ -1,0 +1,14 @@
+// Milestone V-b1 (plan §37.16, probe q19): `run(&r)` as `*const dyn Show`.
+// V-b: REF (*Vb0c*: no trait object of a view struct in V-b1, VB43; Vb0b: acc); rustc: `one` (cost).
+
+trait Show { fn show(self); }
+struct Rest<'a> { s: str }
+impl Show for Rest { fn show(self) { print(self.s, "\n"); } }
+fn run(d: *const dyn Show) { d.show(); }
+fn main() {
+    let a = format("one");
+    let r = Rest { s: a };
+    run(&r);
+}
+
+// error: a `Rest` holds views: a trait object of it isn't supported yet; call its methods directly

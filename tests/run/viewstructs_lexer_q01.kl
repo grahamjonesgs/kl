@@ -1,0 +1,22 @@
+// Milestone V-b1 (plan §37.16, probe q01): the lexer: `Lexer { src: s, .. }`, `next_word(var self)`.
+// V-b: acc b1 `[let][x][=][42]`; rustc: same.
+
+struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer {
+    fn new(s: str) -> Lexer { Lexer { src: s, pos: 0 } }
+    fn next_word(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn main() {
+    let text = format("let x  = 42");
+    var lx = Lexer.new(text);
+    while let Some(w) = lx.next_word() { print("[", w, "]"); }
+    print("\n");
+}
+
+// out: [let][x][=][42]

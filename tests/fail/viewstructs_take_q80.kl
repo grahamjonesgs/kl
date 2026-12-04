@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q80): x/t2_take_local_field.kl: `take(&lx.peeked)` of a local `Lexer`.
+// V-b: REF (VB55: `&` outside a view of a view struct; Vb0d: acc, static); rustc: E0505.
+
+// F3 with a view struct: `take` of a local's field (not through a view: no held_of[p]).
+struct Lexer<'a> { src: str, peeked: Option<str> }
+fn main() {
+    let t = format("some text");
+    var lx = Lexer { src: t[..], peeked: Some(t[0..4]) };
+    let r = take(&lx.peeked);      // VB50: accepted; its result's loans: not stated (H::Take: none)
+    drop(lx);
+    drop(t);
+    print(r.unwrap(), "\n");       // freed bytes
+}
+
+// error: can't take a pointer to Option<str>: it holds a view, so it is a view itself

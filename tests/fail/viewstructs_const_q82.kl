@@ -1,0 +1,22 @@
+// Milestone V-b1 (plan §37.16, probe q82): x/c2_option_copy_out.kl: `let c = self.o;` of an `Option<In>` field.
+// V-b: REF (VB54); rustc: E0507.
+
+// F4, an Option: `let c = self.o;` copies an Option<In> (Option is not a marked enum) out of
+// a read-only view, and `grow(self)` pushes through a loan reached through `self` (VB49 says
+// nothing a read-only view reaches can be written; c1 shows the use after free this allows).
+struct In<'a> { w: *[dyn]i64 }
+struct Out<'a> { o: Option<In> }
+impl Out {
+    fn grow(self) {
+        let c = self.o;                       // not refused as written: Option<In>, not a view struct
+        if let Some(i) = c { i.w.push(9); }   // `c` is a local: `i` binds out of a local, not a read-only place
+    }
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    let o = Out { o: Some(In { w: &v }) };
+    o.grow();
+    print(v.len, "\n");
+}
+
+// error: can't copy `self.o` out of a read-only view: it holds a writable view

@@ -378,7 +378,7 @@ impl Walk<'_, '_> {
                 kids.push(hi);
                 blocks.push(b);
             }
-            H::ForEach(_, s, b) => {
+            H::ForEach(_, s, b) | H::ForEachRef(_, s, b, _) => {
                 kids.push(s);
                 blocks.push(b);
             }

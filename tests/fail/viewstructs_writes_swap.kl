@@ -1,0 +1,25 @@
+// Milestone V-b1 (plan §37.5.3, VB8): `swap` through views of view
+// structs is two held writes, each refused unless it is within one
+// holder at one place (rustc accepts `mem::swap(&mut a, &mut b)` of two
+// `Rest<'a>`s through views: a cost, §37.20); `take` of a view struct:
+// a view has no zero value.
+
+struct Rest<'a> {
+    s: str,
+}
+
+fn sw(p: *Rest, q: *Rest) {
+    swap(p, q);
+}
+
+fn main() {
+    let t1 = format("one");
+    let t2 = format("two");
+    var a = Rest { s: t1[..] };
+    var b = Rest { s: t2[..] };
+    sw(&a, &b);
+    let c = take(&a);
+    print(a.s, b.s, c.s, "\n");
+}
+
+// error: `take` can't empty this `Rest`: a view has no zero value

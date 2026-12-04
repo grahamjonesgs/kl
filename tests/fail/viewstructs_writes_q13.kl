@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q13): `self.v = self.buf[0..2]` (its own array).
+// V-b: REF (held write: a loan of `self`'s place); rustc: E0502, E0503.
+
+struct S<'a> { buf: [4]i64, v: []const i64 }
+impl S {
+    fn point(var self) { self.v = self.buf[0..2]; }
+}
+fn main() {
+    let none = [0];
+    var s = S { buf: [1, 2, 3, 4], v: none[..0] };
+    s.point();
+    print(s.v[1], "\n");
+}
+
+// error: can't store this view in `self.v`: through `self`, a `S` may only take views of what it holds

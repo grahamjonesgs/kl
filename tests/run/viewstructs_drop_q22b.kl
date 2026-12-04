@@ -1,0 +1,18 @@
+// Milestone V-b1 (plan §37.16, probe q22b): the guard in an inner block.
+// V-b: acc b1 `in bye one end`; rustc: same.
+
+struct Guard<'a> { s: str }
+impl Drop for Guard { fn drop(var self) { print("bye ", self.s, "\n"); } }
+fn main() {
+    let a = format("one");
+    {
+        let g = Guard { s: a };
+        print("in\n");
+    }
+    print("end\n");
+}
+
+// out: in
+// out: bye one
+// out: end
+// warning: can be all zero while it is live

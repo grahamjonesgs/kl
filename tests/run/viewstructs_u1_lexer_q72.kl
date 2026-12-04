@@ -1,0 +1,70 @@
+// Milestone V-b1 (plan §37.16, probe q72): x/u1_lexer.kl: a lexer and parser as a user writes them, with the copy-peek.
+// V-b: acc b1 `12 42 0`; rustc: same.
+
+// A lexer and parser as a user would write them, with V-b1's verdict (by §37 as written) per line.
+enum Kind { Ident, Num, Punct, End }
+struct Token<'a> { kind: Kind, text: str, line: i64 }
+
+struct Lexer<'a> { src: str, pos: i64, line: i64 }
+impl Lexer {
+    fn new(src: str) -> Lexer { Lexer { src: src, pos: 0, line: 1 } }          // ok (one input)
+    fn skip_ws(var self) {
+        while self.pos < self.src.len && (self.src[self.pos] == ' ' || self.src[self.pos] == '\n') {
+            if self.src[self.pos] == '\n' { self.line += 1; }
+            self.pos += 1;
+        }
+    }
+    fn next(var self) -> Token {                                                // held copy
+        self.skip_ws();
+        if self.pos == self.src.len { return Token { kind: Kind.End, text: "", line: self.line }; }
+        let start = self.pos;
+        let c = self.src[self.pos];
+        if c >= '0' && c <= '9' {
+            while self.pos < self.src.len && self.src[self.pos] >= '0' && self.src[self.pos] <= '9' { self.pos += 1; }
+            return Token { kind: Kind.Num, text: self.src[start..self.pos], line: self.line };
+        }
+        if (c >= 'a' && c <= 'z') || c == '_' {
+            while self.pos < self.src.len && ((self.src[self.pos] >= 'a' && self.src[self.pos] <= 'z') || self.src[self.pos] == '_') { self.pos += 1; }
+            return Token { kind: Kind.Ident, text: self.src[start..self.pos], line: self.line };
+        }
+        self.pos += 1;
+        Token { kind: Kind.Punct, text: self.src[start..self.pos], line: self.line }
+    }
+    // peek, the way a user writes it: copy the lexer and advance the copy.
+    fn peek(self) -> Token { var c = *self; c.next() }                         // ok: `*self` copy, held copy
+}
+
+// The parser embeds the lexer by value (with `lx: *Lexer` every token would keep a copy of
+// the writable loan of `lx`'s place: coarse held_of, so `lx` can't be read while one lives).
+struct Parser<'a> { lx: Lexer, errors: i64 }
+impl Parser {
+    fn expect(var self, k: Kind) -> Token {                                     // held copy, part [lx, src]
+        let t = self.lx.next();
+        if t.kind != k { self.errors += 1; }
+        t
+    }
+    fn sum(var self) -> i64 {
+        var total = 0;
+        loop {
+            let t = self.expect(Kind.Num);
+            total += parse_int(t.text);
+            if self.lx.peek().text != "+" { return total; }
+            self.lx.next();
+        }
+    }
+}
+fn parse_int(s: str) -> i64 { var n = 0; for c in s { n = n * 10 + (c - '0') as i64; } n }
+
+fn main() {
+    let text = format("12 + 30\n+ 0");
+    var p = Parser { lx: Lexer.new(text[..]), errors: 0 };
+    let first = p.lx.peek();                     // a copy of text's loan
+    print(first.text, " ", p.sum(), " ", p.errors, "\n");   // 12 42 0
+    // Refused by V-b1 (costs, §37.20):
+    //   self.peeked = Some(self.next())           cross-field store of a held copy (q49)
+    //   tokens: [dyn]Token                         stored view structs (q07)
+    //   fn new(src: str, name: str) -> Lexer       two view inputs (q27)
+    //   (lx, 0).0.next(), Option<Lexer> advanced   `&t.0` of a view in a tuple (unlisted)
+}
+
+// out: 12 42 0

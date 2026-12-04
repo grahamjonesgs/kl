@@ -1,0 +1,17 @@
+// Milestone V-b1 (plan §37.16, probe r15): `Counter` giving `&self.n` as its item.
+// V-b: REF (the item views the iterator itself); rustc: REF.
+// (In V-b1 a view item is allowed only on a view struct's own `impl`, VB63: `Counter` is no view struct, so main's refusal stands.)
+
+struct Counter { n: i64 }
+impl Iterator for Counter {
+    type Item = *const i64;
+    fn next(var self) -> Option<*const i64> { self.n += 1; Some(&self.n) }
+}
+fn main() {
+    var c = Counter { n: 0 };
+    let a = c.next();
+    let b = c.next();
+    print(*a.unwrap(), *b.unwrap(), "\n");
+}
+
+// error: `Item` can't be a `*const i64`: an associated type's value is stored, as a type argument is

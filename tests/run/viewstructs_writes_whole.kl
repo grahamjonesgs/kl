@@ -1,0 +1,56 @@
+// Milestone V-b1 (plan §37.5.3, §37.4.1): writes of a whole view struct.
+// Through a view, `*p = w` takes for each view field only a static value
+// or a copy of the same field read through `p` (VB6); a local is
+// reassigned whole (its loans replaced, flow-sensitively: q28b, rustc
+// accepts) or swapped with another local (each takes the other's loans);
+// a local's field assigned adds its loans (TH).
+
+struct Rest<'a> {
+    s: str,
+    n: i64,
+}
+
+impl Rest {
+    /// The same field, resliced: accepted.
+    fn advance(var self) {
+        *self = Rest { s: self.s[1..], n: self.n + 1 };
+    }
+
+    /// A static value: accepted.
+    fn clear(var self) {
+        *self = Rest { s: "", n: 0 };
+    }
+}
+
+fn main() {
+    let a = format("one");
+    var b = format("two");
+    var r = Rest { s: a[..], n: 0 };
+    r.advance();
+    print(r.s, " ", r.n, "\n");
+    r.clear();
+    print("[", r.s, "] ", r.n, "\n");
+    // q28b: a whole reassignment replaces the loans, so `b` may change
+    // after the last use of the view of it.
+    r = Rest { s: b[..], n: 1 };
+    print(r.s, "\n");
+    r = Rest { s: a[..], n: 2 };
+    append(&b, "!");
+    print(r.s, " ", b, "\n");
+    // Swaps of locals: each takes the other's loans.
+    let c = format("three");
+    var x = Rest { s: a[..], n: 3 };
+    var y = Rest { s: c[..], n: 4 };
+    swap(&x, &y);
+    print(x.s, x.n, " ", y.s, y.n, "\n");
+    // A field of a local assigned: its loans are added.
+    x.s = a[1..];
+    print(x.s, "\n");
+}
+
+// out: ne 1
+// out: [] 0
+// out: two
+// out: one two!
+// out: three4 one3
+// out: ne

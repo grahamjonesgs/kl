@@ -1,0 +1,13 @@
+// Milestone V-b1 (plan §37.16, probe q27): `fn mk(a: str, b: str) -> Two`.
+// V-b: REF (one-input); rustc: `xy` (cost, D's).
+
+struct Two<'a> { a: str, b: str }
+fn mk(a: str, b: str) -> Two { Two { a: a, b: b } }
+fn main() {
+    let x = format("x");
+    let y = format("y");
+    let t = mk(x, y);
+    print(t.a, t.b, "\n");
+}
+
+// error: `mk` returns a view (Two), but has 2 view parameters it could view (`a`, `b`): callers couldn't tell which one the result views

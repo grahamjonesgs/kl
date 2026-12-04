@@ -1,0 +1,13 @@
+// Milestone V-b1 (plan §37.16, probe q29): `let p = &r; r.n = 3; use p`.
+// V-b: REF (loan); rustc: E0506.
+
+struct Rest<'a> { s: str, n: i64 }
+fn main() {
+    let a = format("one");
+    var r = Rest { s: a, n: 1 };
+    let p = &r;
+    r.n = 3;
+    print(p.n, "\n");
+}
+
+// error: cannot assign to `r.n` while a view of `r` is in use

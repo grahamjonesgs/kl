@@ -1,0 +1,22 @@
+// Milestone V-b1 (plan §37.16, probe q86): x/p4_whole_write_child.kl: `*self = It { s: self.s[1..] }` with a held child live.
+// V-b: acc b1 `15` (VB52; Vb0d: REF); rustc: same.
+
+// F5: a whole write `*self = ..` through H_self (empty path) conflicts with every held child.
+struct It<'a> { s: []const i64 }
+impl It {
+    fn next(var self) -> Option<*const i64> {
+        if self.s.len == 0 { return None; }
+        let x = &self.s[0];             // a read-only child of H_self
+        *self = It { s: self.s[1..] };  // same field, accepted by §37.5.3, but VB46: a write of Held(self): refused
+        Some(x)
+    }
+}
+fn main() {
+    let a = [4, 5, 6];
+    var it = It { s: a[..] };
+    var t = 0;
+    while let Some(x) = it.next() { t += *x; }
+    print(t, "\n");                     // 15
+}
+
+// out: 15

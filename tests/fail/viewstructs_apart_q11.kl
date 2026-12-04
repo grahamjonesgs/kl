@@ -1,0 +1,12 @@
+// Milestone V-b1 (plan §37.16, probe q11): `Two { a: &x, b: &x }`.
+// V-b: REF (TH: two views of `x`); rustc: E0499.
+
+struct Two<'a> { a: *i64, b: *i64 }
+fn main() {
+    var x = 1;
+    let t = Two { a: &x, b: &x };
+    *t.a = 2;
+    print(*t.b, "\n");
+}
+
+// error: cannot take a writable view of `x` while a view of `x` is in use

@@ -1,0 +1,17 @@
+// Milestone V-b1 (plan §37.16, probe q03): `pos_ref(self) -> *const i64 { &self.pos }`, then `lx.advance()` while `p` live.
+// V-b: REF (loan: not held-only); rustc: E0502.
+
+struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer {
+    fn pos_ref(self) -> *const i64 { &self.pos }
+    fn advance(var self) { self.pos += 1; }
+}
+fn main() {
+    let text = format("ab");
+    var lx = Lexer { src: text, pos: 0 };
+    let p = lx.pos_ref();
+    lx.advance();
+    print(*p, "\n");
+}
+
+// error: cannot lend a writable view of `lx` to this call while a read-only view of `lx` is in use

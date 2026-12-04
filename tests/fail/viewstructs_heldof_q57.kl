@@ -1,0 +1,23 @@
+// Milestone V-b1 (plan §37.16, probe q57): x/v3c_match_address.kl: `q.src = local[..]`, `q` an owning payload bound by address through a view.
+// V-b: REF (VB38; Vb0b: unchecked); rustc: E0597.
+
+// BLOCKER C: an owning view-struct payload matched through a view is bound
+// by address (`*Parser`, hir BindMode::Address; main: m/a5.kl binds `*Big`);
+// no held_of row covers it.
+struct Parser<'a> { src: str, out: String }
+enum Job<'a> { P(Parser), Idle }
+fn poison(j: *Job) {
+    let local = format("a temporary");
+    match *j {
+        Job.P(q) => { q.src = local[..]; }      // q: *Parser
+        Job.Idle => {}
+    }
+}
+fn main() {
+    let text = format("hello");
+    var j = Job.P(Parser { src: text[..], out: format("") });
+    poison(&j);
+    match j { Job.P(q) => print(q.src, "\n"), Job.Idle => {} }
+}
+
+// error: can't store this view in `q.src`: through `q`, a `Parser` may only take views of what it holds

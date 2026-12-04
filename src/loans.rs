@@ -92,11 +92,24 @@ struct State {
     /// The variables that may hold a view copied out of a tuple's element
     /// (all that tuple's loans): for messages.
     inh: BTreeSet<Var>,
+    /// Where each variable's views lie (milestone V-b, plan §37.5.2): all
+    /// within the part at the path of the value `Vid` (a view struct's
+    /// held loans, `Ev::ParamHeld`, or a value a view of one was read out
+    /// of), exactly at it (`true`) or somewhere below the path. Set by a
+    /// copy, a reslice, a part taken out (`Ev::Part`) and a value made of
+    /// such views; gone at anything else, and at a join of two that differ.
+    origin: BTreeMap<Var, (Vid, Vec<u32>, bool)>,
 }
 
 /// A view holder (`State::apart`): a variable, and the path of an element
 /// of its value (empty: all of it).
 type Holder = (Var, Vec<u32>);
+
+/// Can a part's path be extended (milestone V-b, `State::origin`): an
+/// inexact one stays where it stopped.
+fn base_exact(_p: &[u32], exact: bool) -> bool {
+    exact
+}
 
 /// Is one path a prefix of the other?
 fn related(a: &[u32], b: &[u32]) -> bool {
@@ -116,6 +129,8 @@ static NONE: BTreeSet<LoanId> = BTreeSet::new();
 impl State {
     /// `o` joined into this state, where block `at` starts.
     fn join(&mut self, o: &State, at: usize) {
+        // (Milestone V-b: the variables holding loans on this path.)
+        let had: BTreeSet<Var> = self.vars.keys().copied().collect();
         // (Milestone TH: the variables holding no loans on this path, before
         // the loans are joined.)
         let none_mine: BTreeSet<Var> = self.apart.keys().chain(o.apart.keys()).map(|h| h.0).filter(|v| !self.vars.contains_key(v)).collect();
@@ -178,6 +193,27 @@ impl State {
             self.taint.entry(*v).or_default().extend(t.iter().copied());
         }
         self.inh.extend(o.inh.iter().copied());
+        // (Milestone V-b: an origin on every path, the same; a path where
+        // the variable holds no loans doesn't count, as for TH's facts.)
+        let mut origin = BTreeMap::new();
+        let none_mine: BTreeSet<Var> = o.origin.keys().filter(|v| !had.contains(v)).copied().collect();
+        for (v, x) in &self.origin {
+            match o.origin.get(v) {
+                Some(y) if y == x => {
+                    origin.insert(*v, x.clone());
+                }
+                None if !o.vars.contains_key(v) => {
+                    origin.insert(*v, x.clone());
+                }
+                _ => {}
+            }
+        }
+        for (v, y) in &o.origin {
+            if !self.origin.contains_key(v) && none_mine.contains(v) {
+                origin.insert(*v, y.clone());
+            }
+        }
+        self.origin = origin;
     }
 
     /// Do `a` and `b` not conflict, by the facts (milestone TH)? Also when
@@ -357,6 +393,12 @@ pub struct Loans<'a> {
     /// taken from the variable itself (the fourth verification's MAJOR 1:
     /// a copy of a wide tuple per element read).
     th_direct: HashMap<(usize, usize), Var>,
+    /// Milestone V-b (plan §37.4.3): each view parameter's held loan
+    /// `H_p` and the value its `Ev::ParamHeld` makes.
+    held_loans: std::cell::RefCell<HashMap<usize, (LoanId, Vid)>>,
+    /// The returned views, judged for the held results' fixpoint
+    /// (`classify`): each return's class and part.
+    rets: std::cell::RefCell<Vec<(crate::borrow::HeldClass, Option<(Vec<u32>, bool)>)>>,
 }
 
 impl<'a> Loans<'a> {
@@ -392,7 +434,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), rets: Default::default() }
     }
 
     /// The automatic drops that drop something (milestone A).
@@ -479,6 +521,69 @@ impl<'a> Loans<'a> {
         out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, _, _), _)| d));
     }
 
+    /// The class and part of the views the function returns (milestone
+    /// V-b, plan §37.4.3, VB28, VB48), with respect to its view parameter
+    /// `p` whose target is a view struct: held copy (every returned loan
+    /// is `H_p` itself), held child (each descends from it), or place; the
+    /// part, the common start of where the returned views lie in what `p`
+    /// holds (None: it returns no view, ⊤). No errors are reported.
+    pub fn classify(&mut self) -> (crate::borrow::HeldClass, Option<(Vec<u32>, bool)>) {
+        use crate::borrow::HeldClass;
+        let states = self.fixpoint();
+        for (b, st) in states.iter().enumerate() {
+            let Some(st) = st else { continue };
+            let mut st = st.clone();
+            for i in 0..self.cfg.blocks[b].evs.len() {
+                if let Ev::Ret(v, _) = &self.cfg.blocks[b].evs[i] {
+                    let r = self.ret_class(&st, *v);
+                    self.rets.borrow_mut().push(r);
+                }
+                self.step(&mut st, b, i, None);
+            }
+        }
+        let mut class = HeldClass::Copy;
+        let mut part: Option<(Vec<u32>, bool)> = None;
+        for (c, p) in self.rets.borrow().iter() {
+            class = class.min(c.clone());
+            part = match (part, p) {
+                (None, p) => p.clone(),
+                (Some(a), None) => Some(a),
+                (Some((a, ae)), Some((b, be))) => {
+                    let n = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+                    Some((a[..n].to_vec(), ae && *be && n == a.len() && n == b.len()))
+                }
+            };
+        }
+        (class, part)
+    }
+
+    /// One returned view's class and part (`classify`).
+    fn ret_class(&self, st: &State, v: Var) -> (crate::borrow::HeldClass, Option<(Vec<u32>, bool)>) {
+        use crate::borrow::HeldClass;
+        let ls = st.get(v);
+        if ls.is_empty() {
+            return (HeldClass::Copy, None);
+        }
+        let held = self.held_loans.borrow();
+        let Some(&(h, hv)) = held.values().next() else { return (HeldClass::Place, Some((Vec::new(), false))) };
+        let mut class = HeldClass::Copy;
+        for &l in ls {
+            if l == h {
+                continue;
+            }
+            if self.ancestors_of(l).contains(&h) {
+                class = class.min(HeldClass::Child);
+            } else {
+                return (HeldClass::Place, Some((Vec::new(), false)));
+            }
+        }
+        let part = match st.origin.get(&v) {
+            Some((vid, path, exact)) if *vid == hv => (path.clone(), *exact),
+            _ => (Vec::new(), false),
+        };
+        (class, Some(part))
+    }
+
     /// The loans each variable may hold when each block starts (the
     /// forward dataflow, to a fixed point; None: unreachable).
     fn fixpoint(&mut self) -> Vec<Option<State>> {
@@ -505,6 +610,7 @@ impl<'a> Loans<'a> {
                 out.eloans.retain(|h, _| live.contains(&h.0));
                 out.taint.retain(|v, _| live.contains(v));
                 out.inh.retain(|v| live.contains(v));
+                out.origin.retain(|v, _| live.contains(v));
                 let changed = match &mut states[s] {
                     None => {
                         states[s] = Some(out);
@@ -622,7 +728,7 @@ impl<'a> Loans<'a> {
         let ev = &cfg.blocks[b].evs[i];
         // A variable set here: views made from it before are stale now,
         // and the variable itself is fresh.
-        if let Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) = ev {
+        if let Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::ParamHeld(dst, _, _) = ev {
             st.stale.remove(dst);
             if let Some(made) = self.made_from.get(dst) {
                 st.stale.extend(made.iter().copied());
@@ -634,12 +740,13 @@ impl<'a> Loans<'a> {
             Ev::Copy { srcs, .. } if srcs.len() == 1 => st.vids.get(&srcs[0]).copied(),
             _ => None,
         };
-        if let Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) = ev {
+        if let Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::ParamHeld(dst, _, _) = ev {
             st.vids.insert(*dst, new_vid.unwrap_or(Vid::At(b as u32, i as u32)));
         }
         if out.is_some() {
             self.fire(st, b, i);
         }
+        self.origin_step(st, b, i);
         self.parts_step(st, b, i);
         let check = out.is_some();
         let mut errs: Vec<Found> = Vec::new();
@@ -678,6 +785,44 @@ impl<'a> Loans<'a> {
                 st.set(*dst, new);
             }
             Ev::Clear(dst) => st.set(*dst, BTreeSet::new()),
+            // What the view struct a view parameter points to holds
+            // (milestone V-b, plan §37.4.2): `H_p`, writable when the
+            // parameter is and the struct holds a writable view (VB52,
+            // VB59); a parameter's loan, the caller lent it.
+            Ev::ParamHeld(dst, id, field) => {
+                let d = self.prog.defs();
+                let pt = match field {
+                    None => self.f.locals[*id].ty.clone(),
+                    Some(k) => match &self.f.locals[*id].ty {
+                        crate::types::Type::Struct(cid) => self.prog.structs[*cid].fields.get(*k as usize).map_or(crate::types::Type::Error, |f| f.1.clone()),
+                        _ => crate::types::Type::Error,
+                    },
+                };
+                let write = matches!(pt, crate::types::Type::Ptr(_, crate::types::View::Mut)) && crate::types::viewed_struct(&pt, &d).is_some_and(|t| crate::types::holds_writable(&t, &d));
+                let proj = field.map(|k| vec![Proj::Field(k)]).unwrap_or_default();
+                let site = match field {
+                    None => u32::MAX - *id as u32,
+                    Some(k) => u32::MAX - 1_000_000 - (*id as u32) * 1024 - *k,
+                };
+                let l = self.loan(site, Path { root: Root::Held(*id), proj }, false, write, &BTreeSet::new(), Some(*id));
+                st.set(*dst, [l].into_iter().collect());
+                if field.is_none() {
+                    self.held_loans.borrow_mut().insert(*id, (l, Vid::At(b as u32, i as u32)));
+                }
+            }
+            Ev::HeldWrite { new, via, path, span, dest, src, holder, ty } if check => {
+                if let Some(e) = self.held_write(st, *new, *via, path, *span, dest, src.as_deref(), holder, ty) {
+                    errs.push(e);
+                }
+            }
+            Ev::HeldUnknown(span, ty) if check => {
+                let mut d = Diag::error(*span, format!("klc can't tell what this `{ty}` holds here: copy the struct into a local first"))
+                    .note(None, "a view of a view struct carries the loans of what the struct holds; klc couldn't find them for this view, so it refuses the use rather than guess");
+                if cfg!(debug_assertions) {
+                    d = d.note(None, "(a klc bug in this debug build: every view of a view struct should have its held loans, plan §37.4.2)");
+                }
+                errs.push((d, 0, 4));
+            }
             Ev::Param(dst, id) => {
                 let write = crate::types::view_writes(&self.f.locals[*id].ty, &self.prog.defs());
                 let l = self.loan(u32::MAX - *id as u32, Path { root: Root::Param(*id), proj: Vec::new() }, false, write, &BTreeSet::new(), Some(*id));
@@ -763,6 +908,118 @@ impl<'a> Loans<'a> {
         if let Some(out) = out {
             out.extend(errs);
         }
+    }
+
+    /// Where the views of the variable set at event `i` of block `b` lie
+    /// (milestone V-b, `State::origin`).
+    fn origin_step(&self, st: &mut State, b: usize, i: usize) {
+        let ev = &self.cfg.blocks[b].evs[i];
+        match ev {
+            Ev::Copy { dst, srcs } => {
+                let mut acc: Option<(Vid, Vec<u32>, bool)> = None;
+                let mut ok = true;
+                for s in srcs {
+                    match st.origin.get(s) {
+                        // (A static value lies anywhere.)
+                        None if st.get(*s).is_empty() => {}
+                        None => {
+                            ok = false;
+                            break;
+                        }
+                        Some(o) => {
+                            acc = match acc {
+                                None => Some(o.clone()),
+                                // (Within the common start; no longer that part
+                                // itself, so not exact: a part of it isn't
+                                // the holder's part at the longer path.)
+                                Some(a) if a.0 == o.0 => {
+                                    let n = a.1.iter().zip(&o.1).take_while(|(x, y)| x == y).count();
+                                    Some((a.0, a.1[..n].to_vec(), false))
+                                }
+                                Some(_) => {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                match acc {
+                    Some(a) if ok => {
+                        st.origin.insert(*dst, a);
+                    }
+                    _ => {
+                        st.origin.remove(dst);
+                    }
+                }
+            }
+            Ev::Part { dst, src, path, exact } => {
+                let base = st.origin.get(src).cloned().or_else(|| st.vids.get(src).map(|v| (*v, Vec::new(), true)));
+                match base {
+                    Some((vid, mut p, ex)) => {
+                        let ex = ex && *exact;
+                        if base_exact(&p, ex) {
+                            p.extend(path.iter().copied());
+                        }
+                        st.origin.insert(*dst, (vid, p, ex));
+                    }
+                    None => {
+                        st.origin.remove(dst);
+                    }
+                }
+            }
+            Ev::Borrow { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::ParamHeld(dst, _, _) => {
+                st.origin.remove(dst);
+            }
+            // A value made of views (a literal, a variant): within where
+            // they are, not one of the holder's parts itself.
+            Ev::Made { dst, .. } => {
+                if let Some(o) = st.origin.get_mut(dst) {
+                    o.2 = false;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A view field written through a view of a view struct (milestone
+    /// V-b, plan §37.5.2, VB6 as VB45 narrows it): the new value must hold
+    /// no loans (static), or be a copy or reslice of what `via` (the view's
+    /// `held_of`) holds at `path`: each of its loans one of `via`'s, and
+    /// its views within that part.
+    #[allow(clippy::too_many_arguments)]
+    fn held_write(&self, st: &State, new: Option<Var>, via: Var, path: &[u32], span: Span, dest: &str, src: Option<&str>, holder: &str, ty: &str) -> Option<Found> {
+        let n = new?;
+        let nl = st.get(n);
+        if nl.is_empty() {
+            return None;
+        }
+        let base = st.origin.get(&via).cloned().or_else(|| st.vids.get(&via).map(|v| (*v, Vec::new(), true)));
+        let subset = nl.is_subset(st.get(via));
+        if let (Some((vid, bp, true)), true) = (&base, subset) {
+            let mut want = bp.clone();
+            want.extend_from_slice(path);
+            if st.origin.get(&n).is_some_and(|(v, p, _)| v == vid && p.starts_with(&want)) {
+                return None;
+            }
+        }
+        let what = match src {
+            Some(t) => format!("`{t}`"),
+            None => "this view".to_string(),
+        };
+        let note = if subset {
+            format!("`{dest}` may take only static text or a copy of what it holds itself (`{dest}[n..]`): a view of another of the `{ty}`'s parts, or one made through what it holds, would let two of its views overlap, or a view outlive what it views")
+        } else {
+            format!("`{dest}` would view what isn't `{holder}`'s, but whoever lent `{holder}` only knows the loans `{holder}` carries")
+        };
+        let l = nl.iter().next().copied().unwrap_or(0);
+        Some((
+            Diag::error(span, format!("can't store {what} in `{dest}`: through `{holder}`, a `{ty}` may only take views of what it holds"))
+                .note(None, note)
+                .help(format!("build a new `{ty}` where it is kept (`x = {ty} {{ .. }}`), or keep an index instead of the view")),
+            l,
+            4,
+        ))
     }
 
     /// The view holders a value of type `ty` has (milestone TH): its own
@@ -872,6 +1129,21 @@ impl<'a> Loans<'a> {
             Ev::Param(dst, id) => {
                 self.kill_var(st, *dst);
                 self.valid(st, *dst, &self.f.locals[*id].ty);
+            }
+            // (Milestone V-b: a parameter's view struct's parts are apart,
+            // made so by the caller.)
+            Ev::ParamHeld(dst, id, field) => {
+                self.kill_var(st, *dst);
+                let pt = match field {
+                    None => Some(self.f.locals[*id].ty.clone()),
+                    Some(k) => match &self.f.locals[*id].ty {
+                        crate::types::Type::Struct(cid) => self.prog.structs[*cid].fields.get(*k as usize).map(|f| f.1.clone()),
+                        _ => None,
+                    },
+                };
+                if let Some(t) = pt.and_then(|pt| crate::types::viewed_struct(&pt, &self.prog.defs())) {
+                    self.valid(st, *dst, &t);
+                }
             }
             Ev::ParamPart(dst, id, k) => {
                 self.kill_var(st, *dst);
@@ -1447,6 +1719,7 @@ impl<'a> Loans<'a> {
                 Root::Temp(_) => ("a temporary value".to_string(), true),
                 Root::Global(g) => (format!("the top-level variable `{}`", crate::names::shown(&self.prog.globals[g].name)), false),
                 Root::Param(id) => (format!("what `{}` views", self.f.locals[id].name), false),
+                Root::Held(id) => (format!("what `{}` holds", self.f.locals[id].name), false),
             };
             let msg = if gone {
                 format!("`{fname}` returns a view of {what}, which is gone when `{fname}` returns")
@@ -2151,7 +2424,8 @@ fn th_vars(ev: &Ev) -> (Vec<Var>, Vec<Var>) {
     let (reads, sets): (Vec<Var>, Vec<Var>) = match ev {
         Ev::Borrow { dst, place, .. } => (view(place), vec![*dst]),
         Ev::Copy { dst, srcs } => (srcs.clone(), vec![*dst]),
-        Ev::Clear(v) | Ev::Param(v, _) | Ev::ParamPart(v, _, _) | Ev::Valid { dst: v, .. } => (Vec::new(), vec![*v]),
+        Ev::Clear(v) | Ev::Param(v, _) | Ev::ParamPart(v, _, _) | Ev::ParamHeld(v, _, _) | Ev::Valid { dst: v, .. } => (Vec::new(), vec![*v]),
+        Ev::HeldWrite { new, via, .. } => ([*via].into_iter().chain(*new).collect(), Vec::new()),
         Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) => (vec![*v], Vec::new()),
         Ev::Read { place, .. } | Ev::Write { place, .. } | Ev::Move { place, .. } => (view(place), Vec::new()),
         Ev::Args(args, _) => (args.iter().map(|a| a.0).collect(), Vec::new()),
@@ -2198,7 +2472,7 @@ fn th_dead(cfg: &Cfg) -> Vec<Vec<Vec<Var>>> {
     // set theirs.)
     let back = |evs: &[Ev], k: usize, live: &mut BTreeSet<Var>| {
         match &evs[k] {
-            Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) => {
+            Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::ParamHeld(dst, _, _) => {
                 live.remove(dst);
             }
             _ => {}
@@ -2262,11 +2536,15 @@ fn transfer(ev: &Ev, live: &mut BTreeSet<Var>) {
             live.remove(dst);
             live.extend(srcs.iter().copied());
         }
-        Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) => {
+        Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::ParamHeld(dst, _, _) => {
             live.remove(dst);
         }
         Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) => {
             live.insert(*v);
+        }
+        Ev::HeldWrite { new, via, .. } => {
+            live.insert(*via);
+            live.extend(*new);
         }
         Ev::Read { place: Place::View(v, _), .. } | Ev::Write { place: Place::View(v, _), .. } | Ev::Move { place: Place::View(v, _), .. } => {
             live.insert(*v);

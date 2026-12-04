@@ -672,7 +672,10 @@ impl Globals {
             }
             TypeExprKind::Ptr(elem, k) => {
                 let e = self.resolve_in(elem, Scope { behind_ptr: *k != ViewKw::Raw, ..sc }, diags);
-                if *k != ViewKw::Raw {
+                // A view of a view struct (milestone V-b, plan §37.4.2:
+                // `p: *const Lexer`, `var self`).
+                if *k != ViewKw::Raw && crate::types::view_struct(&e, &self.defs()) {
+                } else if *k != ViewKw::Raw {
                     self.no_view_in(&e, elem.span, "what a pointer points to", diags);
                 } else {
                     self.valueless(&e, elem.span, "what a pointer points to", diags);
@@ -1095,6 +1098,16 @@ fn view(kw: ViewKw) -> View {
 }
 
 /// The note every "a view can't be stored here" error ends with.
+/// The help of an unmarked struct's or enum's refusal of a view (milestone
+/// V-b, plan §37.3.2, VB26): mark it, with the quick fix that does.
+pub fn mark_help(d: Diag, kw: &str, name: &crate::ast::Ident, generics: &[crate::ast::GenericParam]) -> Diag {
+    let fix = match generics.first() {
+        Some(g0) => (Span { lo: g0.span.lo, hi: g0.span.lo }, "'a, ".to_string()),
+        None => (Span { lo: name.span.hi, hi: name.span.hi }, "<'a>".to_string()),
+    };
+    d.help(format!("to hold views, mark the {kw}: `{kw} {}<'a> {{ .. }}`", name.name)).fix(format!("mark `{}` as holding views", name.name), vec![fix])
+}
+
 pub const VIEW_STORAGE_NOTE: &str = "views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)";
 
 impl Globals {
@@ -1151,6 +1164,10 @@ impl Globals {
         }
         let d = if t.is_view() {
             Diag::error(span, format!("{what} can't be a view ({})", self.show(t))).note(None, VIEW_STORAGE_NOTE)
+        } else if crate::types::view_struct(t, &self.defs()) {
+            // A view struct (milestone V-b, plan §37.3.3): a view wherever
+            // it goes.
+            Diag::error(span, format!("{what} can't be a view ({})", self.show(t))).note(None, VIEW_STORAGE_NOTE).help("keep indexes into the text, or a String")
         } else if crate::types::is_tuple(t, &self.defs()) {
             // A tuple holding a view (milestone Q).
             Diag::error(span, format!("{what} can't be the tuple {}: it holds a view, so it is a view itself", self.show(t)))
@@ -1460,7 +1477,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 let id = g.structs.len();
                 let params = declare_params(&mut g, &s.generics, ParamOf::Struct(id), Some(if s.union.is_some() { "a union's" } else { "a struct's" }), diags);
                 g.struct_ids.insert(n.clone(), id);
-                g.structs.push(StructDef { union: s.union.is_some(), params, ..StructDef::plain(n.clone(), Vec::new()) });
+                g.structs.push(StructDef { union: s.union.is_some(), params, views: s.views.is_some(), ..StructDef::plain(n.clone(), Vec::new()) });
                 g.struct_spans.push(s.name.span);
                 struct_decls.push(s);
             }
@@ -1469,7 +1486,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 let id = g.enums.len();
                 let params = declare_params(&mut g, &e.generics, ParamOf::Enum(id), Some("an enum's"), diags);
                 g.enum_ids.insert(n.clone(), id);
-                g.enums.push(EnumDef { name: n.clone(), tag: IntTy::I64, variants: Vec::new(), tagged, generic: None, params, inst: None, allow_zero: false });
+                g.enums.push(EnumDef { name: n.clone(), tag: IntTy::I64, variants: Vec::new(), tagged, generic: None, params, inst: None, allow_zero: false, views: e.views.is_some() });
                 g.enum_spans.push(e.name.span);
                 enum_decls.push(e);
             }
@@ -1607,7 +1624,22 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 continue;
             }
             let ty = g.resolve_in(&f.ty, sc, diags);
-            let ty = if g.no_view_in(&ty, f.ty.span, &format!("the field `{}.{}`", s.name.name, f.name.name), diags) { ty } else { Type::Error };
+            // A marked struct's fields may be views (milestone V-b, plan
+            // §37.3.2, VB25); an unmarked one's refusal says how.
+            let ty = if s.views.is_some() {
+                if g.valueless(&ty, f.ty.span, &format!("the field `{}.{}`", s.name.name, f.name.name), diags) { ty } else { Type::Error }
+            } else {
+                let n = diags.list.len();
+                if g.no_view_in(&ty, f.ty.span, &format!("the field `{}.{}`", s.name.name, f.name.name), diags) {
+                    ty
+                } else {
+                    if diags.list.len() > n && crate::types::view_like(&ty, &g.defs()) {
+                        let d = diags.list.pop().unwrap();
+                        diags.push(mark_help(d, "struct", &s.name, &s.generics));
+                    }
+                    Type::Error
+                }
+            };
             let w = f.bits.and_then(|(n, _)| crate::cdata::bit_width(&g, &s.name.name, f, &ty, n, diags));
             bits.push(w);
             fields.push((f.name.name.clone(), if f.bits.is_some() && w.is_none() { Type::Error } else { ty }));
@@ -1667,7 +1699,21 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 .flatten()
                 .map(|t| {
                     let ty = g.resolve_in(t, sc, diags);
-                    if g.no_view_in(&ty, t.span, &format!("a value of `{}.{}`", e.name.name, v.name.name), diags) { ty } else { Type::Error }
+                    let what = format!("a value of `{}.{}`", e.name.name, v.name.name);
+                    // A marked enum's payloads may be views (milestone V-b).
+                    if e.views.is_some() {
+                        return if g.valueless(&ty, t.span, &what, diags) { ty } else { Type::Error };
+                    }
+                    let n = diags.list.len();
+                    if g.no_view_in(&ty, t.span, &what, diags) {
+                        ty
+                    } else {
+                        if diags.list.len() > n && crate::types::view_like(&ty, &g.defs()) {
+                            let d = diags.list.pop().unwrap();
+                            diags.push(mark_help(d, "enum", &e.name, &e.generics));
+                        }
+                        Type::Error
+                    }
                 })
                 .collect();
             g.enums[id].variants[di].fields = fields;
@@ -1679,6 +1725,54 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     //      type arguments; then the instances made so far get their fields.
     type_expansion(&mut g, &struct_decls, &enum_decls, diags);
     fill_instances(&mut g);
+
+    // 2b''. A marked struct or enum must hold a view (milestone V-b, plan
+    //       §37.3.2: Rust's E0392); a union can't be marked.
+    {
+        let d = g.defs();
+        let unmark = |m: &crate::ast::Ident, generics: &[crate::ast::GenericParam]| -> Span {
+            match generics.first() {
+                Some(g0) => Span { lo: m.span.lo - 1, hi: g0.span.lo },
+                None => Span { lo: m.span.lo.saturating_sub(2), hi: m.span.hi + 1 },
+            }
+        };
+        let mut out = Vec::new();
+        for (id, s) in struct_decls.iter().enumerate() {
+            let Some(m) = &s.views else { continue };
+            if s.union.is_some() {
+                out.push(Diag::error(m.span, format!("the union `{}` can't hold views: its fields share their bytes, so klc couldn't tell which view it holds", s.name.name)).note(None, "remove the mark, and keep indexes or owners in the union"));
+                continue;
+            }
+            if crate::types::view_targets(&Type::Struct(id), &d).is_empty() {
+                let mut del = unmark(m, &s.generics);
+                if s.generics.is_empty() {
+                    del = Span { lo: s.name.span.hi, hi: del.hi };
+                }
+                out.push(
+                    Diag::error(m.span, format!("`{}` is marked `<'{}>` but holds no view: remove `'{}`", s.name.name, m.name, m.name))
+                        .note(None, "the mark says that the struct's `str` fields (or its view fields: `[]const T`, `*T`, ...) may view what it doesn't own; this one has none")
+                        .fix("remove the mark", vec![(del, String::new())]),
+                );
+            }
+        }
+        for (id, e) in enum_decls.iter().enumerate() {
+            let Some(m) = &e.views else { continue };
+            if crate::types::view_targets(&Type::Tagged(id), &d).is_empty() {
+                let mut del = unmark(m, &e.generics);
+                if e.generics.is_empty() {
+                    del = Span { lo: e.name.span.hi, hi: del.hi };
+                }
+                out.push(
+                    Diag::error(m.span, format!("`{}` is marked `<'{}>` but holds no view: remove `'{}`", e.name.name, m.name, m.name))
+                        .note(None, "the mark says that the enum's `str` values (or its view values) may view what it doesn't own; this one has none")
+                        .fix("remove the mark", vec![(del, String::new())]),
+                );
+            }
+        }
+        for x in out {
+            diags.push(x);
+        }
+    }
 
     // 2c'. A method can't take a field's or a variant's name (milestone R):
     //     `p.x` and `E.V` must each mean one thing.
@@ -2446,7 +2540,7 @@ fn enum_def(g: &Globals, e: &ast::EnumDecl, diags: &mut Diags) -> EnumDef {
         variants.push(VariantDef { name: v.name.name.clone(), value, fields: Vec::new() });
         spans.push(v.name.span);
     }
-    EnumDef { name: e.name.name.clone(), tag, variants, tagged, generic: None, params: Vec::new(), inst: None, allow_zero: crate::attrs::allow_zero(&e.attrs, diags) }
+    EnumDef { name: e.name.name.clone(), tag, variants, tagged, generic: None, params: Vec::new(), inst: None, allow_zero: crate::attrs::allow_zero(&e.attrs, diags), views: e.views.is_some() }
 }
 
 /// A struct or an enum, for the containment check.

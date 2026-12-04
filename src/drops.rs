@@ -485,7 +485,7 @@ pub fn apply(prog: &mut Program, plans: Vec<(usize, FnDrops)>) {
 fn apply_expr(e: &mut Expr, d: &Decided) {
     let key = e as *const Expr as usize;
     match &mut e.kind {
-        H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) => apply_block(b, d),
+        H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::ForEachRef(_, _, b, _) => apply_block(b, d),
         H::If(_, b, _) => apply_block(b, d),
         H::RegWait(w) => {
             if let Some((_, _, b)) = &mut w.within {
@@ -617,7 +617,7 @@ fn hover_texts(prog: &Program, fid: usize) {
     // `while let` (made into one).
     let mut arms: Vec<(&Arm, &'static str)> = Vec::new();
     crate::own::walk_block(&f.body, &mut |e| match &e.kind {
-        H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::If(_, b, _) => blocks.push(b),
+        H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::ForEachRef(_, _, b, _) | H::If(_, b, _) => blocks.push(b),
         H::Match(_, a) => {
             let text = prog.text_around(e.span.lo).1;
             let end = if text.starts_with("if") {
@@ -731,7 +731,7 @@ pub fn describe(prog: &Program, fid: usize) -> Vec<String> {
     each_block(&f.body, &mut lines);
     crate::own::walk_block(&f.body, &mut |e| {
         match &e.kind {
-            H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::If(_, b, _) => each_block(b, &mut lines),
+            H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::ForEachRef(_, _, b, _) | H::If(_, b, _) => each_block(b, &mut lines),
             H::Match(_, arms) => {
                 for a in arms {
                     for sd in &a.drops {
@@ -800,7 +800,7 @@ pub fn emitted(f: &Func) -> Vec<(Type, crate::diag::Span, String)> {
     };
     block(&f.body, &mut out);
     crate::own::walk_block(&f.body, &mut |e| match &e.kind {
-        H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::If(_, b, _) => block(b, &mut out),
+        H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::ForEachRef(_, _, b, _) | H::If(_, b, _) => block(b, &mut out),
         H::RegWait(w) => {
             if let Some((_, _, b)) = &w.within {
                 block(b, &mut out);

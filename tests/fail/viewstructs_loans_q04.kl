@@ -1,0 +1,22 @@
+// Milestone V-b1 (plan §37.16, probe q04): `drop(text)` while `lx` is used.
+// V-b: REF (loan); rustc: E0505.
+
+struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer {
+    fn new(s: str) -> Lexer { Lexer { src: s, pos: 0 } }
+    fn next_word(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn main() {
+    let text = format("ab cd");
+    var lx = Lexer.new(text);
+    drop(text);
+    print(lx.next_word().unwrap(), "\n");
+}
+
+// error: cannot move `text` while a read-only view of `text[..]` is in use

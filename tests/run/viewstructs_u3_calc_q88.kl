@@ -1,0 +1,73 @@
+// Milestone V-b1 (plan §37.16, probe q88): x/u3_calc.kl: a tokenizer and recursive-descent calculator (must accept).
+// V-b: acc b1 `2 19 1 18 1 0` (VB52, VB57); rustc: same.
+
+// Usefulness: a tokenizer and a recursive-descent calculator written as a user would, with
+// V-b1's verdict by §37 as written (Vb0d) per line, and with F5's fix.
+enum Kind { Num, Op, LParen, RParen, End }
+struct Token<'a> { kind: Kind, text: str, at: i64 }
+
+struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer {
+    fn new(src: str) -> Lexer { Lexer { src: src, pos: 0 } }                    // ok
+    fn next(var self) -> Token {                                                // held copy
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        let start = self.pos;
+        if self.pos == self.src.len { return Token { kind: Kind.End, text: "", at: start }; }
+        let c = self.src[self.pos];
+        self.pos += 1;
+        if c >= '0' && c <= '9' {
+            while self.pos < self.src.len && self.src[self.pos] >= '0' && self.src[self.pos] <= '9' { self.pos += 1; }
+            return Token { kind: Kind.Num, text: self.src[start..self.pos], at: start };
+        }
+        let k = if c == '(' { Kind.LParen } else if c == ')' { Kind.RParen } else { Kind.Op };
+        Token { kind: k, text: self.src[start..self.pos], at: start }
+    }
+    fn peek(self) -> Token { var c = *self; c.next() }                         // ok (VB49 copy; held copy if `*self` copies held_of only, F6)
+}
+
+struct Parser<'a> { lx: Lexer, errors: i64, first_bad: i64 }
+impl Parser {
+    fn bad(var self, t: Token) {                                                // ok to declare
+        if self.errors == 0 { self.first_bad = t.at; }
+        self.errors += 1;
+    }
+    fn atom(var self) -> i64 {
+        let t = self.lx.next();                                                 // ok: a copy of H_self
+        if t.kind == Kind.LParen {
+            let v = self.sum();                                                 // ok (recursion)
+            let close = self.lx.next();
+            if close.kind != Kind.RParen { self.bad(close); }                   // REF as designed (F5: Ev::Args, H_self twice); ok with F5's fix
+            return v;
+        }
+        if t.kind != Kind.Num { self.bad(t); return 0; }                        // REF as designed (F5); ok with the fix
+        parse_int(t.text)
+    }
+    fn product(var self) -> i64 {
+        var v = self.atom();
+        while self.lx.peek().text == "*" { self.lx.next(); v *= self.atom(); }  // ok
+        v
+    }
+    fn sum(var self) -> i64 {
+        var v = self.product();
+        while self.lx.peek().text == "+" { self.lx.next(); v += self.product(); }  // ok
+        v
+    }
+}
+fn parse_int(s: str) -> i64 { var n = 0; for c in s { n = n * 10 + (c - '0') as i64; } n }
+
+fn main() {
+    let text = format("2 * (3 + 4) + 5 + )");
+    var p = Parser { lx: Lexer.new(text[..]), errors: 0, first_bad: -1 };
+    let first = p.lx.peek();                                                    // ok: views `text`
+    let v = p.sum();                                                            // ok while `first` lives (if peek is held copy)
+    let rest = p.lx.next();
+    if rest.kind != Kind.End { p.bad(rest); }                                   // ok at main (per-loan)
+    var widths: [dyn]i64 = [];
+    widths.push(first.text.len); widths.push(rest.text.len);
+    var total = 0;
+    for w in &widths { total += *w; }                                           // ok: `for x in &v`, read lend
+    for w in &widths { *w *= 10; }                                              // ok: writable lend
+    print(first.text, " ", v, " ", p.errors, " ", p.first_bad, " ", total, " ", widths[1], "\n");
+}
+
+// out: 2 19 1 18 1 0

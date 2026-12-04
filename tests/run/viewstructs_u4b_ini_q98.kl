@@ -1,0 +1,84 @@
+// Milestone V-b1 (plan §37.16, probe q98): x/u4b_ini_owned.kl: the same with V-b1's ways out (must accept).
+// V-b: acc b1 `3 1 5432 1 13 1 4`; rustc: same.
+
+// u4_ini.kl with V-b1's two way-outs: the parser owns its output (`entries: [dyn]Entry`, so
+// H_self is read-only, VB52) and keeps the section as a String (no cross-field store).
+// Every line is accepted by §37 as written (Vb0e). Rust twin: u4b_ini_owned.rs.
+enum Kind { Word, Eq, LBr, RBr, Nl, End }
+struct Token<'a> { kind: Kind, text: str, line: i64 }
+
+struct Lexer<'a> { src: str, pos: i64, line: i64 }
+impl Lexer {
+    fn new(src: str) -> Lexer { Lexer { src: src, pos: 0, line: 1 } }          // ok
+    fn next(var self) -> Token {                                               // held copy
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        let start = self.pos;
+        let line = self.line;
+        if self.pos == self.src.len { return Token { kind: Kind.End, text: "", line: line }; }
+        let c = self.src[self.pos];
+        self.pos += 1;
+        if c == '\n' { self.line += 1; return Token { kind: Kind.Nl, text: "", line: line }; }
+        if c == '=' { return Token { kind: Kind.Eq, text: self.src[start..self.pos], line: line }; }
+        if c == '[' { return Token { kind: Kind.LBr, text: self.src[start..self.pos], line: line }; }
+        if c == ']' { return Token { kind: Kind.RBr, text: self.src[start..self.pos], line: line }; }
+        while self.pos < self.src.len && self.src[self.pos] != ' ' && self.src[self.pos] != '\n'
+            && self.src[self.pos] != '=' && self.src[self.pos] != ']' { self.pos += 1; }
+        Token { kind: Kind.Word, text: self.src[start..self.pos], line: line }
+    }
+    fn peek(self) -> Token { var c = *self; c.next() }                        // ok: the copy-peek (VB49, VB57)
+}
+
+struct Entry { section: String, key: String, value: String, hits: i64 }      // a static struct that owns
+
+struct Parser<'a> { lx: Lexer, section: String, entries: [dyn]Entry, errors: i64, first_bad: i64 }
+impl Parser {
+    fn bad(var self, t: Token) {                                               // ok to declare
+        if self.errors == 0 { self.first_bad = t.line; }
+        self.errors += 1;
+    }
+    fn skip_line(var self) { while self.lx.peek().kind != Kind.Nl && self.lx.peek().kind != Kind.End { self.lx.next(); } }
+    fn header(var self) {
+        let name = self.lx.next();
+        let close = self.lx.next();
+        if name.kind != Kind.Word || close.kind != Kind.RBr { self.bad(name); self.skip_line(); return; }   // ok (VB52: H_self read-only)
+        self.section = format(name.text);               // ok: an owned field, the struct's own storage
+    }
+    fn pair(var self, key: Token) {
+        let eq = self.lx.next();
+        let val = self.lx.next();
+        if eq.kind != Kind.Eq || val.kind != Kind.Word { self.bad(key); self.skip_line(); return; }   // ok
+        self.entries.push(Entry { section: format(self.section), key: format(key.text), value: format(val.text), hits: 0 });  // ok
+    }
+    fn run(var self) {
+        loop {
+            let t = self.lx.next();
+            if t.kind == Kind.End { break; }
+            if t.kind == Kind.Nl { continue; }
+            if t.kind == Kind.LBr { self.header(); } else if t.kind == Kind.Word { self.pair(t); }   // ok
+            else { self.bad(t); self.skip_line(); }                                                  // ok
+        }
+    }
+}
+
+fn find(es: *[dyn]Entry, sec: str, key: str) -> i64 {
+    var i = 0;
+    for e in es {                                       // ok: `for x in e` of a view of a [dyn] (VB30: writable lend, `e.hits += 1`)
+        if e.section == sec && e.key == key { e.hits += 1; return i; }
+        i += 1;
+    }
+    -1
+}
+
+fn main() {
+    let text = format("[db]\nhost = local\nport = 5432\n= oops\n[ui]\ntheme = dark\n");
+    var p = Parser { lx: Lexer.new(text[..]), section: format(""), entries: [], errors: 0, first_bad: 0 };
+    p.run();
+    let n = p.errors;
+    let fb = p.first_bad;
+    let k = find(&p.entries, "db", "port");
+    var total = 0;
+    for e in &p.entries { total += e.value.len; }              // ok: read lend
+    print(p.entries.len, " ", k, " ", p.entries[1].value, " ", p.entries[1].hits, " ", total, " ", n, " ", fb, "\n");
+}
+
+// out: 3 1 5432 1 13 1 4

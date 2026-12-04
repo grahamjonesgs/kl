@@ -1,0 +1,20 @@
+// Milestone V-b1 (plan §37.16, probe q68): x/b3_fn_closure.kl: `let f = || h.grow(); call(&f)` with `grow(self)` copying `*self`.
+// V-b: REF (VB49 refuses `grow`'s copy; Vb0c: acc); rustc: E0507.
+// (The probe's copy, passing the closure by copy: main refuses `&f` of a view closure, so it reaches the designed check.)
+
+// V-b1 as designed: accepted at main (the walk: `h.grow()` with `self` is a read, so the closure is `Fn`
+// and `&f` lends a read); `grow` copies `*self` out and pushes: a use after free
+struct H<'a> { v: *[dyn]i64 }
+impl H { fn grow(self) { let c = *self; c.v.push(9); c.v.push(9); c.v.push(9); c.v.push(9); } }
+fn call<F: Fn()>(f: F) { f(); }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    let h = H { v: &v };
+    let s = h.v[..];          // a child of h's writable loan W
+    let f = || h.grow();
+    call(f);                  // by copy (main refuses `&f` of a view closure)
+    print(s[0], "\n");
+}
+
+// error: can't copy `*self` out of a read-only view: it holds a writable view
+// error: cannot lend a writable view of `v` to this call while a view of `v[..]` is in use

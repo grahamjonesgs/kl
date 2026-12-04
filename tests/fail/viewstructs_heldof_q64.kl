@@ -1,0 +1,16 @@
+// Milestone V-b1 (plan §37.16, probe q64): x/a3_param_struct.kl: `W { h: p, n: 0 }.h.grow()`.
+// V-b: REF (VB46; Vb0c: acc); rustc: E0502.
+
+// V-b1 as designed: accepted (W { h: p } holds Param(p) only); a use after free
+struct H<'a> { v: *[dyn]i64 }
+struct W<'a> { h: *H, n: i64 }
+impl H { fn grow(var self) { self.v.push(9); self.v.push(9); self.v.push(9); self.v.push(9); } }
+fn f(p: *H) {
+    let s = p.v[..];
+    let w = W { h: p, n: 0 };
+    w.h.grow();
+    print(s[0], "\n");
+}
+fn main() { var v: [dyn]i64 = []; v.push(1); var h = H { v: &v }; f(&h); }
+
+// error: cannot lend a writable view of `p.v` to this call while a view of `p.v` is in use

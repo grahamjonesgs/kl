@@ -2654,7 +2654,18 @@ fn impl_assoc(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
                     );
                 }
                 if pass == 1 && !t.contains_error() && g.valueless(&t, te.span, &format!("`{}`", n.name), diags) {
-                    if crate::check::ops::storable_arg(&t, &g.defs()).is_err() {
+                    // A view (milestone V-b, plan §37.9.1, VB15): when every
+                    // method of the `impl` returning a view returns only what
+                    // its view parameter's struct holds, or static views
+                    // (borrow.rs checks it, `view_items`). Not a value
+                    // holding a view struct itself, nor one holding a
+                    // closure (V-a's VA7 stands for those).
+                    let d = g.defs();
+                    // (In V-b1 only on a view struct's own `impl`: no
+                    // template can be given a view struct, so none sees a
+                    // projection that is a view, VB63.)
+                    let view_item = crate::types::view_struct(&ty, &d) && crate::types::view_like(&t, &d) && !crate::types::holds_view_struct(&t, &d) && !crate::types::closure_held(&t, &d) && !crate::types::has_param(&t, &d) && !crate::types::has_param(&ty, &d);
+                    if !view_item && crate::check::ops::storable_arg(&t, &g.defs()).is_err() {
                         diags.push(Diag::error(te.span, format!("`{}` can't be {}: an associated type's value is stored, as a type argument is", n.name, crate::names::a_type(&format!("`{}`", g.show(&t))))).note(None, "it may not be a view (or hold one), `()` or `!`"));
                         continue;
                     }

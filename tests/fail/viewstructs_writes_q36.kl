@@ -1,0 +1,23 @@
+// Milestone V-b1 (plan §37.16, probe q36): x/h2.kl: a cursor `self.at = &self.at.kids[0]`, then `r.kids.clear()`.
+// V-b: REF (held write: a deeper view of a writable part; Vb0: acc, a use after free); rustc: E0499.
+
+// VB6's "self-derived at the same place" storing a *deeper* view (a child of
+// H_self): a tree cursor moving into a child the node owns. At the caller the
+// cursor still carries only copies of `r`'s loan, so a write through `r`
+// frees the node the cursor now views.
+struct Node { val: i64, kids: [dyn]Node }
+struct Cur<'a> { at: *Node }
+impl Cur {
+    fn down(var self) { self.at = &self.at.kids[0]; }   // descends from H_self; within part [at]
+}
+fn main() {
+    var root = Node { val: 1, kids: [] };
+    root.kids.push(Node { val: 2, kids: [] });
+    let r = &root;
+    var c = Cur { at: r };          // c's variable: a copy of r's writable loan L
+    c.down();                       // c.at now views root.kids[0]
+    r.kids.clear();                 // a write through L (r): copies of L don't conflict (p/f4.kl)
+    print(c.at.val, "\n");          // freed element
+}
+
+// error: can't store this view in `self.at`: through `self`, a `Cur` may only take views of what it holds

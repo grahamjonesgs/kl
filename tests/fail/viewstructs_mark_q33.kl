@@ -1,0 +1,7 @@
+// Milestone V-b1 (plan §37.16, probe q33): `struct S<'a> { n: i64 }`.
+// V-b: REF ("holds no view: remove `'a`"); rustc: E0392.
+
+struct S<'a> { n: i64 }
+fn main() { let s = S { n: 1 }; print(s.n, "\n"); }
+
+// error: `S` is marked `<'a>` but holds no view: remove `'a`

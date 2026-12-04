@@ -1,0 +1,23 @@
+// Milestone V-b1 (plan §37.16, probe q91): x/l1_loop_break.kl: `loop { .. break &a; .. break &b; }`, then `drop(t1)`.
+// V-b: REF (VB58: a `loop`'s result is a join; Vb0e: acc); rustc: E0505.
+
+// VB53: a `loop`'s break values are a value join the text doesn't name. By "a copy of a
+// view: held_of[p]" the loop's result variable gets the held_of of the break emitted last.
+struct Lexer<'a> { src: str, pos: i64 }
+fn main() {
+    let t1 = format("first text");
+    let t2 = format("second");
+    let a = Lexer { src: t1[..], pos: 0 };
+    let b = Lexer { src: t2[..], pos: 0 };
+    var i = 0;
+    let q = loop {
+        i += 1;
+        if i == 1 { break &a; }    // the loop's result: &a on this run
+        break &b;                  // emitted last: held_of[result] = b's snapshot (t2)
+    };
+    let s = q.src;                 // a copy of held_of[q]: t2's loan only
+    drop(t1);                      // nothing live holds t1's loan
+    print(s, " ", b.pos, "\n");    // freed bytes
+}
+
+// error: cannot move `t1` while a read-only view of `t1[..]` is in use

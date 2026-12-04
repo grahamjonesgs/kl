@@ -1,0 +1,21 @@
+// Milestone V-b1 (plan §37.16, probe q40): `self.src = self.skip_ws()` in a struct with two `str` fields.
+// V-b: acc b1 `hinm` (the result's part, MINOR 8); rustc: same.
+
+struct Lx<'a> { src: str, name: str }
+impl Lx {
+    fn skip_ws(self) -> str {
+        var i = 0;
+        while i < self.src.len && self.src[i] == ' ' { i += 1; }
+        self.src[i..]
+    }
+    fn trim(var self) { self.src = self.skip_ws(); }
+}
+fn main() {
+    let t = format("  hi");
+    let n = format("nm");
+    var l = Lx { src: t, name: n };
+    l.trim();
+    print(l.src, l.name, "\n");
+}
+
+// out: hinm

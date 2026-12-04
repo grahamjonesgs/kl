@@ -1,0 +1,21 @@
+// Milestone V-b1 (plan §37.16, probe q52): x/v1b_cursor.kl: h2's cursor with `at: *const Node`.
+// V-b: REF (the same; Vb0b: acc, a use after free); rustc: E0502.
+
+// BLOCKER A, the review's h2 with a read-only field type: refused as h2 is
+// only when the field is `*Node`.
+struct Node { val: i64, kids: [dyn]Node }
+struct Cur<'a> { at: *const Node }
+impl Cur {
+    fn down(var self) { self.at = &self.at.kids[0]; }   // part [at] is `*const Node`: deeply read-only by type
+}
+fn main() {
+    var root = Node { val: 1, kids: [] };
+    root.kids.push(Node { val: 2, kids: [] });
+    let r = &root;                 // writable loan W
+    var c = Cur { at: r };         // a copy of W, typed `*const Node`
+    c.down();
+    r.kids.clear();                // through W
+    print(c.at.val, "\n");         // freed element
+}
+
+// error: can't store this view in `self.at`: through `self`, a `Cur` may only take views of what it holds

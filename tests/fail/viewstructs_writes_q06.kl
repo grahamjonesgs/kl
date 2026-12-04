@@ -1,0 +1,16 @@
+// Milestone V-b1 (plan §37.16, probe q06): `set(var self, t: str) { self.s = t; }`.
+// V-b: REF (held write); rustc: `two` (cost, `t: &'a str`).
+
+struct Rest<'a> { s: str }
+impl Rest {
+    fn set(var self, t: str) { self.s = t; }
+}
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var r = Rest { s: a };
+    r.set(b);
+    print(r.s, "\n");
+}
+
+// error: can't store `t` in `self.s`: through `self`, a `Rest` may only take views of what it holds

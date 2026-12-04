@@ -1,0 +1,47 @@
+// Milestone V-b1 (plan §37.9.1, VB15, VB63): an `impl` whose associated
+// type is a view, every method returning one held-only (its items view
+// what the iterator holds, never the iterator), used by concrete calls:
+// `next` and `for`; in V-b1 only on a view struct's own `impl` (VB63).
+// Two items live at once while the iterator advances.
+
+struct Words<'a> {
+    src: str,
+    pos: i64,
+}
+
+impl Iterator for Words {
+    type Item = str;
+
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' {
+            self.pos += 1;
+        }
+        if self.pos >= self.src.len {
+            return None;
+        }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' {
+            self.pos += 1;
+        }
+        Some(self.src[start..self.pos])
+    }
+}
+
+fn main() {
+    let t = format("a bb ccc");
+    var ws = Words { src: t[..], pos: 0 };
+    let a = ws.next();
+    let b = ws.next();
+    print(a.unwrap(), " ", b.unwrap(), "\n");
+    var all = Words { src: t[..], pos: 0 };
+    var n = 0;
+    for w in &all {
+        if w.len > 1 {
+            n += 1;
+        }
+    }
+    print(n, "\n");
+}
+
+// out: a bb
+// out: 2

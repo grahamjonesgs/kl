@@ -1,0 +1,28 @@
+// Milestone V-b1 (plan §37.7.2, VB36, MINOR 3): a view struct that
+// implements `Iterator` is an owner (ID38), so the mixed rule refuses it
+// in an `Option` (rustc accepts: a cost, §37.20).
+
+struct Words<'a> {
+    src: str,
+    pos: i64,
+}
+
+impl Iterator for Words {
+    type Item = i64;
+
+    fn next(var self) -> Option<i64> {
+        if self.pos >= self.src.len {
+            return None;
+        }
+        self.pos += 1;
+        Some(self.pos)
+    }
+}
+
+fn main() {
+    let t = format("abc");
+    let w = Some(Words { src: t[..], pos: 0 });
+    print(w.is_some(), "\n");
+}
+
+// error: can't hold both an owner (Words) and a view (Words)

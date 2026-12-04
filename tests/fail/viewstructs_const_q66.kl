@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q66): x/b1_self_copy_out.kl: `fn grow(self) { let c = *self; c.v.push(9); .. }`.
+// V-b: REF (VB49: a copy of a writable view out of `*self`; Vb0c: acc); rustc: E0507.
+
+// V-b1 as designed: accepted (VB40 types only `Field(Deref(p), k)`; `*self` copies the struct out
+// with its writable field type); a use after free inside `f`
+struct H<'a> { v: *[dyn]i64 }
+impl H { fn grow(self) { let c = *self; c.v.push(9); c.v.push(9); c.v.push(9); c.v.push(9); } }
+fn f(p: *const H) {
+    let s = p.v[..];          // a read-only child of H_p (read-only by VB40)
+    p.grow();                 // `self`: lends H_p, read-only, as a read
+    print(s[0], "\n");        // freed buffer
+}
+fn main() { var v: [dyn]i64 = []; v.push(1); let h = H { v: &v }; f(&h); }
+
+// error: can't copy `*self` out of a read-only view: it holds a writable view

@@ -344,8 +344,16 @@ impl Program {
     /// none (plan §23.17, the review's B1).
     pub fn sources_of(&self, f: &Func) -> Vec<usize> {
         let t = f.inst.as_ref().map_or(f, |(g, _)| &self.funcs[*g]);
-        // A trait `impl`'s method: the trait's declaration (milestone W).
-        let t = t.trait_decl.map_or(t, |d| &self.funcs[d]);
+        // A trait `impl`'s method: the trait's declaration (milestone W);
+        // its own where the declared result is a view only through an
+        // associated type the `impl` makes a view (milestone V-b, plan
+        // §37.9.1, VB15: main refuses every such `impl`).
+        let d = self.defs();
+        let t = match t.trait_decl {
+            Some(dc) if !crate::types::view_like(&self.funcs[dc].ret, &d) && crate::types::view_like(&t.ret, &d) => t,
+            Some(dc) => &self.funcs[dc],
+            None => t,
+        };
         let params: Vec<crate::types::Type> = t.params.iter().map(|&p| t.locals[p].ty.clone()).collect();
         crate::types::view_sources(&params, &t.ret, &self.defs()).unwrap_or_default()
     }
@@ -984,6 +992,11 @@ pub enum ExprKind {
     ForRange(LocalId, Box<Expr>, Box<Expr>, bool, Block),
     /// `for var in seq` over an array, slice or str.
     ForEach(LocalId, Box<Expr>, Block),
+    /// `for x in e` over a view `e` of an array, a `[dyn]T` or a `box []T`
+    /// (milestone V-b, plan §37.10.1, VB17): `x` is a view of each
+    /// element, `&(*e)[i]`; the flag: the body writes through `x` (or a
+    /// view made from it), so the loop's lend of `e` is writable (VB30).
+    ForEachRef(LocalId, Box<Expr>, Block, bool),
     Block(Block),
     /// `match scrutinee { arms }`. The arms are tried in order; an
     /// exhaustive match over an enum panics if the tag is no variant's
@@ -1176,7 +1189,7 @@ pub fn retype(f: &mut Func, map: &[(crate::types::ParamId, Type)], d: &Defs) {
     crate::mono::walk_block_mut(&mut f.body, &mut |e| {
         e.ty = subst(&e.ty, map, *d);
         match &mut e.kind {
-            ExprKind::If(_, b, _) | ExprKind::While(_, b) | ExprKind::Loop(b) | ExprKind::Block(b) | ExprKind::ForRange(_, _, _, _, b) | ExprKind::ForEach(_, _, b) => b.ty = subst(&b.ty, map, *d),
+            ExprKind::If(_, b, _) | ExprKind::While(_, b) | ExprKind::Loop(b) | ExprKind::Block(b) | ExprKind::ForRange(_, _, _, _, b) | ExprKind::ForEach(_, _, b) | ExprKind::ForEachRef(_, _, b, _) => b.ty = subst(&b.ty, map, *d),
             ExprKind::Call(_, ts, _) | ExprKind::FuncRef(_, ts) | ExprKind::AssocConst(_, ts, _) => {
                 for t in ts.iter_mut() {
                     *t = subst(t, map, *d);

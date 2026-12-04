@@ -1,0 +1,9 @@
+// Milestone V-b1 (plan §37.16, probe q24): a view struct global.
+// V-b: REF (rule 2); rustc: `1` (cost).
+
+struct Rest<'a> { s: []const i64 }
+let XS = [1, 2, 3];
+var G: Rest = Rest { s: XS[..] };
+fn main() { print(G.s[0], "\n"); }
+
+// error: the top-level variable `G` can't be a view (Rest)

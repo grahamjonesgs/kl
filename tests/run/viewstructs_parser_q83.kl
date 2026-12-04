@@ -1,0 +1,33 @@
+// Milestone V-b1 (plan §37.16, probe q83): x/p1_pass_token.kl: `self.note(t)` of a token read out of `self`.
+// V-b: acc b1 `ab?cde 1 2` (VB52; Vb0d: REF); rustc: same.
+
+// F5: VB46 puts H_self in self's variable, H_self is writable for `var self`, so any call that
+// takes `self` writably and a token read out of it is two views of H_self (Ev::Args).
+struct Token<'a> { text: str, line: i64 }
+struct Lexer<'a> { src: str, pos: i64, line: i64 }
+impl Lexer {
+    fn next(var self) -> Token {                                  // held copy
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Token { text: self.src[start..self.pos], line: self.line }
+    }
+}
+struct Parser<'a> { lx: Lexer, errors: i64, last: i64 }
+impl Parser {
+    fn note(var self, t: Token) { if t.text == "?" { self.errors += 1; } self.last = t.text.len; }
+    fn step(var self) -> Token {
+        let t = self.lx.next();     // a copy of H_self (held copy)
+        self.note(t);               // Ev::Args: `self` {Param(self), H_self (writable)} and `t` {H_self}: refused
+        t
+    }
+}
+fn main() {
+    let text = format("ab ? cde");
+    var p = Parser { lx: Lexer { src: text[..], pos: 0, line: 1 }, errors: 0, last: 0 };
+    let a = p.step(); let b = p.step(); let c = p.step();
+    p.note(a);                       // at main: accepted (per-loan, text's loan read-only)
+    print(a.text, b.text, c.text, " ", p.errors, " ", p.last, "\n");   // ab?cde 1 2
+}
+
+// out: ab?cde 1 2

@@ -1,0 +1,19 @@
+// Milestone V-b1 (plan §37.16, probe q09): `struct Window { data: []const i64, at: i64 }`.
+// V-b: acc b1 `5`; rustc: same.
+
+struct Window<'a> { data: []const i64, at: i64 }
+impl Window {
+    fn sum(self, n: i64) -> i64 {
+        var t = 0;
+        for i in self.at..self.at + n { t += self.data[i]; }
+        t
+    }
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1); v.push(2); v.push(3); v.push(4);
+    let w = Window { data: v[..], at: 1 };
+    print(w.sum(2), "\n");
+}
+
+// out: 5

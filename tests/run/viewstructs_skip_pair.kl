@@ -1,0 +1,55 @@
+// Milestone V-b1 (plan §37.4.3, VB42, VB48): held-copy helpers. A nested
+// helper's result is at its composed part (`self.lx.skip_ws()` is at
+// `[lx, src]`), and a mutually recursive pair returning the same field's
+// reslices has that part, so storing it back is a copy of the same field.
+
+struct Lexer<'a> {
+    src: str,
+}
+
+impl Lexer {
+    fn skip_ws(self) -> str {
+        var i = 0;
+        while i < self.src.len && self.src[i] == ' ' {
+            i += 1;
+        }
+        self.src[i..]
+    }
+
+    /// Drops leading `a`s and `b`s, the two helpers calling each other.
+    fn skip_a(self, i: i64) -> str {
+        if i < self.src.len && self.src[i] == 'a' {
+            return self.skip_b(i + 1);
+        }
+        self.src[i..]
+    }
+
+    fn skip_b(self, i: i64) -> str {
+        if i < self.src.len && self.src[i] == 'b' {
+            return self.skip_a(i + 1);
+        }
+        self.src[i..]
+    }
+}
+
+struct Parser<'a> {
+    lx: Lexer,
+    n: i64,
+}
+
+impl Parser {
+    fn next(var self) {
+        self.lx.src = self.lx.skip_ws();
+        self.lx.src = self.lx.skip_a(0);
+        self.n += 1;
+    }
+}
+
+fn main() {
+    let t = format("  ababx rest");
+    var p = Parser { lx: Lexer { src: t[..] }, n: 0 };
+    p.next();
+    print(p.lx.src, " ", p.n, "\n");
+}
+
+// out: x rest 1

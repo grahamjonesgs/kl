@@ -1,0 +1,11 @@
+// Milestone V-b1 (plan §37.16, probe q15): `Some(Parser { .. })`.
+// V-b: REF (mixed); rustc: `xyzo` (cost).
+
+struct Parser<'a> { src: str, out: String }
+fn main() {
+    let text = format("xyz");
+    let o = Some(Parser { src: text, out: format("o") });
+    match o { Some(p) => print(p.src, p.out, "\n"), None => {} }
+}
+
+// error: a `Option` can't hold both an owner (Parser) and a view (Parser)

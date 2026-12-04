@@ -1,0 +1,10 @@
+// Milestone V-b1 (plan §37.16, probe r32): `v[0] = 5` inside `for x in &v`.
+// V-b: REF (loan); rustc: E0502.
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    for x in &v { v[0] = 5; print(*x, "\n"); }
+}
+
+// error: cannot assign to `v[..]` while a read-only view of `v` is in use

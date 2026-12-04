@@ -89,6 +89,13 @@ fn uses_in(b: &hir::Block, start: LocalId, locals: &[hir::Local], d: &crate::typ
     w.out
 }
 
+/// Does the body `b` of `for x in &v` (milestone V-b, plan §37.10.1, VB30,
+/// VB44) write through `x` (the local `x`), or through a view made from it:
+/// any use of it but a read (a copy of a writable view counts)?
+pub fn writes_through(b: &hir::Block, x: LocalId, locals: &[hir::Local], d: &crate::types::Defs) -> bool {
+    uses_in(b, x + 1, locals, d).iter().any(|(id, u, _)| *id == x && *u != Use::Read)
+}
+
 struct Walk<'a> {
     start: LocalId,
     locals: &'a [hir::Local],
@@ -359,6 +366,12 @@ impl Walk<'_> {
                 self.expr(s, Ctx::Read);
                 self.block(b, Ctx::Value);
             }
+            // `for x in e` over a view (milestone V-b, plan §37.10.1, VB44):
+            // `e` is written through when the loop's lend is writable.
+            ForEachRef(_, s, b, w) => {
+                self.expr(s, if *w { Ctx::Through } else { Ctx::Read });
+                self.block(b, Ctx::Value);
+            }
             Match(s, arms) => {
                 // The scrutinee: moved if an arm binds an owning part by
                 // value (or takes it), written if one binds a writable view
@@ -567,7 +580,7 @@ pub(super) fn each_local_mut(b: &mut hir::Block, f: &mut dyn FnMut(&mut LocalId)
     stmts(b, f);
     crate::mono::walk_block_mut(b, &mut |e| match &mut e.kind {
         H::Local(id) => f(id),
-        H::ForRange(id, _, _, _, b) | H::ForEach(id, _, b) => {
+        H::ForRange(id, _, _, _, b) | H::ForEach(id, _, b) | H::ForEachRef(id, _, b, _) => {
             f(id);
             stmts(b, f);
         }
@@ -1033,9 +1046,10 @@ impl FnChecker<'_> {
                 } else {
                     CaptureMode::Move
                 }
-            } else if is_var && view && !crate::types::view_instance(&ty, &d) {
+            } else if is_var && view && !crate::types::view_instance(&ty, &d) && !crate::types::view_struct(&ty, &d) {
                 // A `var` holding a view would need a view of a view (but a
-                // view instance may be viewed: milestone V-a, VA13).
+                // view instance may be viewed: milestone V-a, VA13; and a
+                // view struct: milestone V-b, VB11).
                 self.diags.push(
                     Diag::error(used, format!("the closure would need a view of `{name}`, which is itself a view (a `var` of type `{}`)", self.show(&ty)))
                         .note(Some(decl), format!("`{name}` is declared here"))

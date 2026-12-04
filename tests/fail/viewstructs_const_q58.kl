@@ -1,0 +1,20 @@
+// Milestone V-b1 (plan §37.16, probe q58): x/v4_param_lendheld.kl: `p.grow()` with `p: *const H`, `grow(self)` pushing.
+// V-b: REF (VB40: `grow(self)` can't push through `self.v`); rustc: E0502.
+
+// MAJOR: LendHeld (VA31) ranges over the argument variable's loans; a view
+// parameter's held loan H_p lives in held_of[p], not in p's variable.
+struct H<'a> { v: *[dyn]i64 }
+impl H { fn grow(self) { self.v.push(9); self.v.push(9); self.v.push(9); } }
+fn f(p: *const H) {
+    let s = p.v[..];      // a child of H_p
+    p.grow();             // per_loan by holds_view_struct; st.get(p) = {Param(p)}: no write through H_p
+    print(s[0], "\n");
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    let h = H { v: &v };
+    f(&h);
+}
+
+// error: `push` changes the `[dyn]`, and `self.v` is read-only ([dyn]i64)

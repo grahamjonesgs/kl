@@ -1,0 +1,18 @@
+// Milestone V-b1 (plan §37.16, probe q06b): the same, `b` dropped before use.
+// V-b: REF; rustc: E0597.
+
+struct Rest<'a> { s: str }
+impl Rest {
+    fn set(var self, t: str) { self.s = t; }
+}
+fn main() {
+    let a = format("one");
+    var r = Rest { s: a };
+    {
+        let b = format("two");
+        r.set(b);
+    }
+    print(r.s, "\n");
+}
+
+// error: can't store `t` in `self.s`: through `self`, a `Rest` may only take views of what it holds

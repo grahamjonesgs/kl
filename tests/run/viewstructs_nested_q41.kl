@@ -1,0 +1,27 @@
+// Milestone V-b1 (plan §37.16, probe q41): `Parser<'a> { lx: *Lexer, n }` calling `self.lx.next_word()`.
+// V-b: acc b1 `3` (nested `held_of`, MINOR 1; *Vb0d*: but every token keeps `lx` borrowed, a cost; the guide advises `lx: Lexer`); rustc: same.
+
+struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer {
+    fn new(s: str) -> Lexer { Lexer { src: s, pos: 0 } }
+    fn next_word(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+struct Parser<'a> { lx: *Lexer, n: i64 }
+impl Parser {
+    fn count(var self) { while let Some(_w) = self.lx.next_word() { self.n += 1; } }
+}
+fn main() {
+    let text = format("a b c");
+    var lx = Lexer.new(text);
+    var p = Parser { lx: &lx, n: 0 };
+    p.count();
+    print(p.n, "\n");
+}
+
+// out: 3

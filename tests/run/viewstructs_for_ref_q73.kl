@@ -1,0 +1,20 @@
+// Milestone V-b1 (plan §37.16, probe q73): x/u2_for_ref.kl: `for it in &items` over owners, reads, writes, a `*const [dyn]Item` parameter.
+// V-b: acc b1 `bolt nut >nut 24`; rustc: same.
+
+// `for x in &v` as a user writes it, with V-b1's verdict per loop.
+struct Item { name: String, qty: i64 }
+fn total(v: *const [dyn]Item) -> i64 { var t = 0; for it in v { t += it.qty; } t }   // ok: read-only
+fn main() {
+    var items: [dyn]Item = [];
+    items.push(Item { name: format("bolt"), qty: 3 });
+    items.push(Item { name: format("nut"), qty: 9 });
+    for it in &items { print(it.name, " "); }                 // ok: read lend (main refuses `for it in items`: owners)
+    for it in &items { it.qty *= 2; }                         // ok: writable lend
+    for it in &items { if it.qty > items[0].qty { print(">", it.name, " "); } }   // ok: read lend, reads `items`
+    print(total(&items), "\n");                               // bolt nut >nut 24
+    // Refused by V-b1, accepted by rustc:
+    //   for it in &items { let b = it; if b.qty > items[0].qty { .. } }   a copy of `it` makes the lend writable
+    //   for it in &items { match it.qty { .. } }  is fine (a read through `it`); `match it` or `Some(it)` is a copy
+}
+
+// out: bolt nut >nut 24

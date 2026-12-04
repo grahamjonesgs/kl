@@ -1,0 +1,87 @@
+// Milestone V-b1 (plan §37.4.3, VB28, VB42, VB48): the classes of a held
+// result, from the callee's body. A held copy (a copy or reslice of what
+// the view's struct holds) is a copy of the argument's held loans; a held
+// child (a view made through one) a view made through them; anything else
+// main's (the place: a view of the struct itself). Two held results live
+// at once beside the struct's advancing; a nested view struct's result is
+// at its composed part.
+
+struct Cursor<'a> {
+    v: []const i64,
+    at: i64,
+}
+
+impl Cursor {
+    /// Held copy: a reslice of `v`.
+    fn rest(self) -> []const i64 {
+        self.v[self.at..]
+    }
+
+    /// Held child: a view made through `v`.
+    fn cur(self) -> *const i64 {
+        &self.v[self.at]
+    }
+
+    /// Place: a view of the struct's own field.
+    fn at_ref(self) -> *const i64 {
+        &self.at
+    }
+
+    fn step(var self) {
+        self.at += 1;
+    }
+}
+
+struct Lexer<'a> {
+    src: str,
+    pos: i64,
+}
+
+impl Lexer {
+    fn skip(var self) -> str {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' {
+            self.pos += 1;
+        }
+        self.src[self.pos..]
+    }
+}
+
+struct Parser<'a> {
+    lx: Lexer,
+    name: str,
+}
+
+impl Parser {
+    /// The nested result's part is `[lx, src]`: storing it in `lx.src`
+    /// is a copy of the same field.
+    fn trim(var self) {
+        self.lx.src = self.lx.skip();
+        self.lx.pos = 0;
+    }
+}
+
+fn main() {
+    let xs: [4]i64 = [1, 2, 3, 4];
+    var c = Cursor { v: xs[..], at: 0 };
+    let r = c.rest();
+    let p = c.cur();
+    c.step();
+    c.step();
+    let q = c.cur();
+    print(r.len, " ", *p, " ", *q, " ", c.rest().len, "\n");
+    {
+        let a = c.at_ref();
+        print(*a, "\n");
+    }
+    c.step();
+    print(c.at, "\n");
+    let t = format("   name rest");
+    var pr = Parser { lx: Lexer { src: t[..], pos: 0 }, name: "p" };
+    pr.trim();
+    print("[", pr.lx.src, "] ", pr.name, "\n");
+}
+
+// out: 4 1 3 2
+// out: 2
+// out: 3
+// out: [name rest] p

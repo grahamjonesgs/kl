@@ -134,6 +134,9 @@ impl<'a> FnChecker<'a> {
             implicit_targs: None,
             lost_at: None,
             refused_ctx: 0,
+            take_arg: false,
+            vs_self: None,
+            ro_pat: false,
             lazy_hint: None,
             self_ty: None,
             closures: Vec::new(),
@@ -457,6 +460,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     crate::drops::number_exits(&mut prog);
     crate::own::check(&prog, diags);
     let drop_plans = if diags.has_errors() { Vec::new() } else { crate::borrow::check(&prog, diags) };
+    // (The editor: what a view struct's methods return, milestone V-b.)
+    crate::ide::held_results(&prog);
     hidden_names(diags);
     if diags.has_errors() {
         return None;
@@ -1273,6 +1278,18 @@ struct FnChecker<'a> {
     /// Inside an expression whose expected type was already refused
     /// (`Type::Error`): a `null` in it adds no error (YN2, YD70's reach).
     refused_ctx: u32,
+    /// Typing `take`'s argument (milestone V-b, VB50, VB55): `&` of a
+    /// view-holding `Option` field reached through a view of a view struct
+    /// is accepted there only.
+    take_arg: bool,
+    /// A concrete call of a view struct's own `impl`'s trait method
+    /// (milestone V-b, plan §37.9.1): its `Self`, a view struct, is the
+    /// `impl`'s, not a type argument a template stores.
+    vs_self: Option<crate::types::ParamId>,
+    /// Binding a pattern's names out of a place reached through a
+    /// read-only view of a view struct (milestone V-b, VB49): their views
+    /// read-only.
+    ro_pat: bool,
     /// `trait_hint`'s trait when `Self` isn't known yet (`Trait.f(x)`).
     lazy_hint: Option<generic::LazyHint>,
     self_ty: Option<Type>,
@@ -1700,7 +1717,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         H::StructLit(fields) => fields.iter().any(|(_, x)| never(x)),
         H::Slice(b, lo, hi, _) => never(b) || lo.as_deref().is_some_and(never) || hi.as_deref().is_some_and(never),
         H::ForRange(_, lo, hi, _, _) => never(lo) || never(hi),
-        H::ForEach(_, seq, _) => never(seq),
+        H::ForEach(_, seq, _) | H::ForEachRef(_, seq, _, _) => never(seq),
         H::RegWait(w) => w.old.as_ref().is_some_and(never) || w.within.as_ref().is_some_and(|(t, _, _)| never(t)),
         _ => false,
     }
@@ -2136,6 +2153,27 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
 
 /// Is the place `p` an element (at any depth) of a tuple holding views
 /// (milestone Q)?
+/// Is the place `p` a field (at any depth) of a view struct reached
+/// through a view of one (milestone V-b, VB55): `self.peeked`, `p.a.b`?
+pub fn through_vs(p: &hir::Expr, d: &crate::types::Defs) -> bool {
+    match &p.kind {
+        H::Field(b, _) => matches!(&b.kind, H::Deref(x) if crate::types::viewed_struct(&x.ty, d).is_some()) || (crate::types::view_struct(&b.ty, d) && through_vs(b, d)),
+        _ => false,
+    }
+}
+
+/// Is the place `p` reached through a read-only view of a view struct
+/// (milestone V-b, plan §37.4.5, VB49): every place reached through one,
+/// by any path, is read-only?
+pub fn ro_through_vs(p: &hir::Expr, d: &crate::types::Defs) -> bool {
+    match &p.kind {
+        H::Deref(x) => matches!(&x.ty, Type::Ptr(t, View::Const) if crate::types::view_struct(t, d)),
+        H::Field(b, _) => ro_through_vs(b, d),
+        H::Temp(x, _) | H::MoveOut(x) => ro_through_vs(x, d),
+        _ => false,
+    }
+}
+
 fn in_view_tuple(p: &hir::Expr, d: &crate::types::Defs) -> bool {
     match &p.kind {
         H::Field(b, _) if crate::types::is_tuple(&b.ty, d) => crate::types::view_like(&b.ty, d) || in_view_tuple(b, d),
@@ -3527,7 +3565,15 @@ impl FnChecker<'_> {
                 // (`take(&*r)` and `swap` move values without dropping any:
                 // no warning for a view of raw memory there, M1-b.)
                 let saved = std::mem::replace(&mut self.no_raw_view_warning, true);
-                let ps: Vec<hir::Expr> = args.iter().map(|a| self.expr(a, None)).collect();
+                let ps: Vec<hir::Expr> = args
+                    .iter()
+                    .map(|a| {
+                        self.take_arg = name == "take";
+                        let x = self.expr(a, None);
+                        self.take_arg = false;
+                        x
+                    })
+                    .collect();
                 // (`take(&g[i])`: written through `index_mut`, milestone I.)
                 let ps: Vec<hir::Expr> = ps.into_iter().map(|p| self.writable_addr(p)).collect();
                 self.no_raw_view_warning = saved;
@@ -3559,7 +3605,21 @@ impl FnChecker<'_> {
                 // would be left with null captures (milestone V-a, the built
                 // core review's MAJOR 2; rustc E0277, a closure isn't
                 // `Default`). `swap` with a value of its type stays.
-                if name == "take" && crate::types::view_like(&t, &self.g.defs()) {
+                // (Milestone V-b: an `Option` field reached through a view of
+                // a view struct is left `None`, VB55; any other value
+                // holding a plain view has no zero value.)
+                let d = self.g.defs();
+                let held_option = matches!(&t, Type::Tagged(id) if matches!(d.enums[*id].generic, Some((crate::types::Builtin::Option, _)))) && ps.first().is_some_and(|p| matches!(&p.kind, H::AddrOf(x) if through_vs(x, &d)));
+                if name == "take" && crate::types::view_like(&t, &d) && !held_option && crate::types::holds_view_struct(&t, &d) {
+                    let shown = self.show(&t);
+                    self.diags.push(
+                        Diag::error(span, format!("`take` can't empty this `{shown}`: a view has no zero value"))
+                            .note(None, "`take` leaves the zero value behind, and a view (a `str`, a `*T`, a slice) or a struct holding one has none that views anything")
+                            .help("`swap` it with another value of its type, or assign a new value"),
+                    );
+                    return err_expr(span);
+                }
+                if name == "take" && crate::types::view_like(&t, &d) && !held_option {
                     let shown = self.show(&t);
                     self.diags.push(
                         Diag::error(span, format!("`take` can't empty this `{shown}`: it holds a closure that holds a view, which has no zero value"))
@@ -3996,6 +4056,50 @@ impl FnChecker<'_> {
     /// Can owner values move out of `e`: a temporary, or a place the
     /// function owns (a local, its fields, what its boxes hold), not one
     /// reached through a view, an index or a global?
+    /// A place's text, of locals, fields and `*` (milestone V-b, for
+    /// messages): `lx.src`, `self.lx`.
+    fn place_words(&self, p: &hir::Expr) -> Option<String> {
+        match &p.kind {
+            H::Local(id) => Some(self.locals[*id].name.clone()),
+            H::Deref(x) => self.place_words(x),
+            H::Field(b, i) => {
+                let Type::Struct(id) = &b.ty else { return None };
+                let f = &self.g.structs[*id].fields.get(*i)?.0;
+                Some(format!("{}.{f}", self.place_words(b)?))
+            }
+            _ => None,
+        }
+    }
+
+    /// The read-only type of `t` (milestone V-b, plan §37.4.5, VB49): each
+    /// writable view in it (`*T`, `[]T`, `*dyn Tr`), at any depth through
+    /// tuples, `Option`s and `Result`s, read-only.
+    fn ro_type(&self, t: &Type) -> Type {
+        match t {
+            Type::Ptr(e, View::Mut) => Type::Ptr(e.clone(), View::Const),
+            Type::Slice(e, View::Mut) => Type::Slice(e.clone(), View::Const),
+            Type::DynPtr(dt, View::Mut) => Type::DynPtr(dt.clone(), View::Const),
+            Type::Struct(id) if self.g.structs[*id].tuple => {
+                let fs: Vec<Type> = self.g.structs[*id].fields.iter().map(|(_, f)| self.ro_type(f)).collect();
+                if fs.iter().zip(&self.g.structs[*id].fields).all(|(a, (_, b))| a == b) {
+                    return t.clone();
+                }
+                Type::Struct(self.g.structs.tuple(fs, &self.g.enums, &self.g.params))
+            }
+            Type::Tagged(id) => match self.g.enums[*id].generic.clone() {
+                Some((b, args)) => {
+                    let ro: Vec<Type> = args.iter().map(|a| self.ro_type(a)).collect();
+                    if ro == args {
+                        return t.clone();
+                    }
+                    Type::Tagged(self.g.enums.intern(b, ro, &self.g.structs, &self.g.params))
+                }
+                None => t.clone(),
+            },
+            _ => t.clone(),
+        }
+    }
+
     fn movable(&self, e: &hir::Expr) -> bool {
         match &e.kind {
             H::Field(b, _) => self.movable(b),
@@ -4944,6 +5048,30 @@ impl FnChecker<'_> {
                         );
                         err_expr(span)
                     }
+                    // A str a view struct holds (milestone V-b, plan §37.5.3,
+                    // VB7): so every `*str` points at static storage.
+                    (H::Field(b, _), Type::Str) if crate::types::view_struct(&b.ty, &self.g.defs()) => {
+                        let what = self.place_words(&p).map_or("this str".to_string(), |n| format!("`{n}`"));
+                        let whole = self.place_words(b).map_or("the struct".to_string(), |n| format!("`&{n}`"));
+                        let shown = self.show(&b.ty);
+                        self.diags.push(
+                            Diag::error(x.span, format!("can't take a pointer to {what}, a str a view struct holds"))
+                                .note(None, format!("a `{shown}`'s `str` fields may view text it doesn't own, and a `*str` points only at static storage"))
+                                .help(format!("take {whole} instead")),
+                        );
+                        err_expr(span)
+                    }
+                    // `take(&p.opt)` of a view-holding `Option` field reached
+                    // through a view of a view struct (milestone V-b, VB50,
+                    // VB55): `take`'s argument only.
+                    (H::Field(..), t) if self.take_arg && matches!(t, Type::Tagged(id) if matches!(self.g.enums[*id].generic, Some((crate::types::Builtin::Option, _)))) && crate::types::view_like(t, &self.g.defs()) && through_vs(&p, &self.g.defs()) => {
+                        let view = match self.place_access(&p) {
+                            Access::Write => View::Mut,
+                            _ => View::Const,
+                        };
+                        let ty = Type::Ptr(Box::new(p.ty.clone()), view);
+                        mk(H::AddrOf(Box::new(p)), ty)
+                    }
                     (H::Local(id), Type::Str) => {
                         let (n, at) = (self.locals[*id].name.clone(), self.local_info[*id].span);
                         self.diags.push(
@@ -4964,7 +5092,8 @@ impl FnChecker<'_> {
                     // §32.3, VA6.)
                     // (A view closure viewed as a trait object, the operand of
                     // the unsizing coercion: milestone Y, YD33.)
-                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) && !(matches!(expected, Some(Type::DynPtr(_, View::Mut | View::Const))) && crate::types::is_closure(t, &self.g.defs()) && !crate::types::has_param(t, &self.g.defs())) => {
+                    // (A view struct may be viewed: milestone V-b, plan §37.4.2.)
+                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) && !crate::types::view_struct(t, &self.g.defs()) && !(matches!(expected, Some(Type::DynPtr(_, View::Mut | View::Const))) && crate::types::is_closure(t, &self.g.defs()) && !crate::types::has_param(t, &self.g.defs())) => {
                         let closure = crate::types::is_closure(t, &self.g.defs());
                         let t = self.show(t);
                         // A view closure (milestone J, plan §30.5.4): given
@@ -6249,6 +6378,11 @@ impl FnChecker<'_> {
                     Some(i) => {
                         crate::ide::use_(field.span, crate::ide::Def::Field(*id, i));
                         let t = def.fields[i].1.clone();
+                        // Read-only is deep through a view struct (milestone
+                        // V-b, plan §37.4.5, VB40, VB49): a field reached
+                        // through a read-only view of one has its read-only
+                        // type.
+                        let t = if ro_through_vs(&b, &self.g.defs()) { self.ro_type(&t) } else { t };
                         mk(H::Field(Box::new(b), i), t)
                     }
                     // A tuple's elements are `.0`, `.1`, ... (milestone Q).
@@ -7307,8 +7441,10 @@ impl FnChecker<'_> {
             let multi = arm.pats.len() > 1;
             let before = self.diags.list.len();
             self.bind_view = bind_view;
+            self.ro_pat = ro_through_vs(&s, &self.g.defs());
             let mark = crate::ide::mark();
             let pats: Vec<hir::Pat> = arm.pats.iter().map(|p| self.pattern(p, &sty, matchable, multi)).collect();
+            self.ro_pat = false;
             if let Some(p) = arm.pats.first() {
                 crate::ide::rescope(mark, p.span.to(arm.body.span), "match");
             }
@@ -7781,6 +7917,9 @@ impl FnChecker<'_> {
             }
             _ => ty.clone(),
         };
+        // (Milestone V-b, VB49: out of a place reached through a read-only
+        // view of a view struct, a view is bound read-only.)
+        let lty = if self.ro_pat { self.ro_type(&lty) } else { lty };
         let local = self.declare(&id.name, lty, false, id.span);
         self.local_info[local].kind = LocalKind::Pattern;
         (local, mode)
@@ -7983,6 +8122,34 @@ impl FnChecker<'_> {
                 if s.ty.elem().is_none() && self.iterates(&s.ty) {
                     return self.iterator_loop(label, pat, s, seq.span, body, span);
                 }
+                // `for x in e` over a view of an array, a `[dyn]T` or a
+                // `box []T` (milestone V-b, plan §37.10.1, VB17): `x` views
+                // each element; the loop lends `e` writably only if the body
+                // writes through `x` (VB30, the kinds walk).
+                if let Type::Ptr(t, vk @ (View::Mut | View::Const)) = &s.ty
+                    && matches!(**t, Type::Array(..) | Type::Dyn(_) | Type::Slice(_, View::Own))
+                {
+                    let elem = t.elem().unwrap();
+                    let xty = Type::Ptr(Box::new(elem), *vk);
+                    let Some(var) = var else {
+                        self.diags.push(
+                            Diag::error(pat.span, "`for` over a view binds one name to a view of each element")
+                                .help("bind a name, and match the element in the body: `for x in &v { let (a, b) = *x; }`"),
+                        );
+                        return err_expr(span);
+                    };
+                    self.scopes.push(HashMap::new());
+                    let mark = crate::ide::mark();
+                    self.push_loop(label, "for", None);
+                    let id = self.declare(&var.name, xty, false, var.span);
+                    self.local_info[id].kind = LocalKind::Loop;
+                    let blk = self.unit_block(body);
+                    crate::ide::rescope(mark, pat.span.to(body.span), "for");
+                    self.loops.pop();
+                    self.scopes.pop();
+                    let w = *vk == View::Mut && closures::writes_through(&blk, id, &self.locals, &self.g.defs());
+                    return mk(H::ForEachRef(id, Box::new(s), blk, w));
+                }
                 let elem = match s.ty.elem() {
                     Some(t) => t,
                     None => {
@@ -8180,7 +8347,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(lo);
             go(hi);
         }
-        H::ForEach(_, seq, _) => go(seq),
+        H::ForEach(_, seq, _) | H::ForEachRef(_, seq, _, _) => go(seq),
         H::Match(x, arms) => {
             go(x);
             // Arm k runs after the guards of the arms before it.
@@ -9452,7 +9619,7 @@ impl Facts<'_> {
                 self.expr(hi);
                 self.block(b);
             }
-            H::ForEach(_, seq, b) => {
+            H::ForEach(_, seq, b) | H::ForEachRef(_, seq, b, _) => {
                 self.expr(seq);
                 self.block(b);
             }

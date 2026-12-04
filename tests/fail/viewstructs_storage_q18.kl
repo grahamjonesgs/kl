@@ -1,0 +1,13 @@
+// Milestone V-b1 (plan §37.16, probe q18): `box Rest { .. }` as `box dyn Show`.
+// V-b: REF (YD3); rustc: `one` (cost).
+
+trait Show { fn show(self); }
+struct Rest<'a> { s: str }
+impl Show for Rest { fn show(self) { print(self.s, "\n"); } }
+fn main() {
+    let a = format("one");
+    let b: box dyn Show = box Rest { s: a };
+    b.show();
+}
+
+// error: a `box` can't hold a `Rest`: it is or holds a view

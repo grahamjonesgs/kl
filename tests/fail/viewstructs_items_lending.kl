@@ -1,0 +1,26 @@
+// Milestone V-b1 (plan §37.9.1, VB15, r15's form on a view struct): an
+// `impl`'s associated type that is a view must be returned only as what
+// the struct holds, never a view of the iterator's own fields (rustc
+// refuses its twin: no lending iterators).
+
+struct Cur<'a> {
+    v: []const i64,
+    at: i64,
+}
+
+impl Iterator for Cur {
+    type Item = *const i64;
+
+    fn next(var self) -> Option<*const i64> {
+        self.at += 1;
+        Some(&self.at)
+    }
+}
+
+fn main() {
+    let xs: [2]i64 = [1, 2];
+    var c = Cur { v: xs[..], at: 0 };
+    print(*c.next().unwrap(), "\n");
+}
+
+// error: `Cur`'s `Item` is a view, but `next` returns a view of the iterator itself

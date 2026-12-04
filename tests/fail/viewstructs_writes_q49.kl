@@ -1,0 +1,23 @@
+// Milestone V-b1 (plan §37.16, probe q49): the lexer's peek: `self.peeked = self.next_token()` (`peeked: Option<str>`).
+// V-b: REF (*Vb0c*: a held copy of `[src]` stored at `[peeked]`); rustc: `aa` (cost).
+
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+}
+fn main() {
+    let t = format("ab");
+    var lx = Lexer { src: t, pos: 0, peeked: None };
+    print(lx.peek().unwrap(), lx.peek().unwrap(), "\n");
+}
+
+// error: can't store this view in `self.peeked`: through `self`, a `Lexer` may only take views of what it holds

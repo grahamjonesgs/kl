@@ -1,0 +1,28 @@
+// Milestone V-b1 (plan §37.9.1, VB63): an associated type may be a view
+// only in a view struct's own `impl` (no template can be given a view
+// struct, so none sees a view through a projection); an unmarked struct's
+// `impl` keeps main's refusal, even for a static table's items (VB37's
+// form, left for V-b2's round).
+
+struct Names {
+    i: i64,
+}
+
+let NAMES: [3]str = ["ada", "bob", "cy"];
+
+impl Iterator for Names {
+    type Item = str;
+
+    fn next(var self) -> Option<str> {
+        if self.i >= 3 {
+            return None;
+        }
+        self.i += 1;
+        Some(NAMES[self.i - 1])
+    }
+}
+
+fn main() {
+}
+
+// error: `Item` can't be a `str`: an associated type's value is stored, as a type argument is

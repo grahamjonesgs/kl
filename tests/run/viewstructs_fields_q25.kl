@@ -1,0 +1,12 @@
+// Milestone V-b1 (plan §37.16, probe q25): `fn head(r: Rest) -> str { r.s[0..r.n] }`.
+// V-b: acc b1 `he`; rustc: same.
+
+struct Rest<'a> { s: str, n: i64 }
+fn head(r: Rest) -> str { r.s[0..r.n] }
+fn main() {
+    let a = format("hello");
+    let h = head(Rest { s: a, n: 2 });
+    print(h, "\n");
+}
+
+// out: he

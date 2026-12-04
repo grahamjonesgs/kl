@@ -741,3 +741,14 @@ fn trait_objects() {
     // `dyn` as a name keeps its spacing.
     kept("struct dyn { x: i64 }\nfn f(d: *dyn) -> dyn where T: Copy { let dyn = 4; var v: [dyn]dyn = []; dyn { x: dyn } }\n");
 }
+
+/// The view mark (milestone V-b, plan §37.14): `<'a>` first in a struct's
+/// or enum's generics, kept with its comments.
+#[test]
+fn view_marks() {
+    kept("struct Lexer<'a> {\n    src: str,\n}\n");
+    kept("struct Window<'a, T> {\n    data: []const T, // the window\n    at: i64,\n}\n");
+    kept("enum Tok<'a> {\n    Word(str),\n    Num(i64),\n}\n");
+    is("struct Lexer< 'a , T >{ src:str }\n", "struct Lexer<'a, T> { src: str }\n");
+    is("struct L<'a /* the mark */> { s: str }\n", "struct L<'a /* the mark */> { s: str }\n");
+}

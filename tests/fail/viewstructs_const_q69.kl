@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q69): x/b4_match_payload.kl: `match *self { E.B(w) => w.push(9), .. }`.
+// V-b: REF (VB49; Vb0c: acc); rustc: E0596.
+
+// V-b1 as designed: accepted (a payload bound by `match *self` keeps its writable type, VB40 types fields only)
+enum E<'a> { B(*[dyn]i64), N(i64) }
+impl E { fn grow(self) { match *self { E.B(w) => { w.push(9); w.push(9); w.push(9); w.push(9); } E.N(_) => {} } } }
+fn f(p: *const E) {
+    match *p {
+        E.B(w) => { let s = w[..]; p.grow(); print(s[0], "\n"); }   // s: a child of H_p; p.grow() lends a read
+        E.N(_) => {}
+    }
+}
+fn main() { var v: [dyn]i64 = []; v.push(1); let e = E.B(&v); f(&e); }
+
+// error: `push` changes the `[dyn]`, and `w` is read-only ([dyn]i64)

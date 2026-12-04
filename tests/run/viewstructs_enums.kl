@@ -1,0 +1,54 @@
+// Milestone V-b1 (plan §37.3.2, VB24): view enums, marked `enum Tok<'a>`:
+// payloads that view text, made from a parameter, matched by copy, and
+// matched through a view of a view struct holding one.
+
+enum Tok<'a> {
+    Word(str),
+    Num(i64),
+    End,
+}
+
+struct Lexer<'a> {
+    src: str,
+    pos: i64,
+    last: Tok,
+}
+
+fn classify(s: str) -> Tok {
+    if s.len == 0 {
+        return Tok.End;
+    }
+    if s[0] >= '0' && s[0] <= '9' {
+        return Tok.Num(s.len);
+    }
+    Tok.Word(s[0..2])
+}
+
+impl Lexer {
+    fn last_text(self) -> str {
+        match self.last {
+            Tok.Word(w) => w,
+            Tok.Num(_) => "num",
+            Tok.End => "end",
+        }
+    }
+}
+
+fn main() {
+    let t = format("hello 77");
+    let a = classify(t[0..5]);
+    let b = classify(t[6..]);
+    match a {
+        Tok.Word(w) => print(w, " "),
+        _ => print("? "),
+    }
+    match b {
+        Tok.Num(n) => print(n, "\n"),
+        _ => print("?\n"),
+    }
+    let lx = Lexer { src: t[..], pos: 0, last: classify(t[..]) };
+    print(lx.last_text(), " ", lx.src.len, " ", lx.pos, "\n");
+}
+
+// out: he 2
+// out: he 8 0

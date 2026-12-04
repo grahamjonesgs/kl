@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q63): x/a2_param_closure.kl: `var g = || p.grow(); g();`.
+// V-b: REF (VB46; Vb0c: acc); rustc: E0500.
+
+// V-b1 as designed: accepted (the closure's copy of `p` holds Param(p) only); a use after free
+struct H<'a> { v: *[dyn]i64 }
+impl H { fn grow(var self) { self.v.push(9); self.v.push(9); self.v.push(9); self.v.push(9); } }
+fn f(p: *H) {
+    let s = p.v[..];          // a child of H_p
+    var g = || p.grow();      // captures p by copy: Param(p)
+    g();                      // lends g's loans (Param(p)): no conflict with s
+    print(s[0], "\n");
+}
+fn main() { var v: [dyn]i64 = []; v.push(1); var h = H { v: &v }; f(&h); }
+
+// error: cannot lend a writable view of `p.v` to this call while a view of `p.v` is in use

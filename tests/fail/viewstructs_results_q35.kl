@@ -1,0 +1,19 @@
+// Milestone V-b1 (plan §37.16, probe q35): x/h1.kl: `first(self) -> *const i64 { &self.v[0] }` (`v: *[dyn]i64`), then `h.v.push(..)`.
+// V-b: REF (held child: `e` is a child of the loan; Vb0: acc, a use after free); rustc: REF (lifetime).
+
+// VB5 laundering: a held-only result that views *inside* a writable held
+// view of an owner, given to the caller as a copy of the held loan.
+struct H<'a> { v: *[dyn]i64 }
+impl H {
+    fn first(self) -> *const i64 { &self.v[0] }   // held-only by §37.4.3: its loan is a child of H_self
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    let h = H { v: &v };
+    let e = h.first();                 // V-b: `e` holds a copy of h's loan of `v` (VB5)
+    h.v.push(2); h.v.push(3); h.v.push(4); h.v.push(5);   // a write through that same loan: copies don't conflict (main's f4)
+    print(*e, "\n");                   // reads freed storage
+}
+
+// error: cannot append to `v` while a read-only view of `v` is in use

@@ -1,0 +1,20 @@
+// Milestone V-b1 (plan §37.16, probe q77): x/j2_join_loop.kl: a cursor reassigned in a loop.
+// V-b: REF (VB53); rustc: E0505.
+
+// F1, by a loop: the read is emitted while held_of[cur] is a's snapshot; its second run reads b.
+struct Lexer<'a> { src: str, pos: i64 }
+fn main() {
+    let t1 = format("first text"); let t2 = format("second text");
+    let a = Lexer { src: t1[..], pos: 0 };
+    let b = Lexer { src: t2[..], pos: 0 };
+    var cur = &a;                   // held_of[cur]: t1's loan
+    var last = "";
+    for i in 0..2 {
+        last = cur.src;             // a copy of held_of[cur] as emitted: t1's loan
+        cur = &b;                   // held_of[cur]: t2's loan, after the read was emitted
+    }
+    drop(t2);                       // `last` views t2 but holds t1's loan
+    print(last, "\n");              // freed bytes
+}
+
+// error: cannot move `t2` while a read-only view of `t2[..]` is in use

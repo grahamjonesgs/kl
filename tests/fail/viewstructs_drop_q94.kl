@@ -1,0 +1,20 @@
+// Milestone V-b1 (plan §37.16, probe q94): x/d3_assign_over_view.kl: `*p = G { s: p.s }` (a `Drop` that appends) while `t = p.s[..]` lives.
+// V-b: REF (VB61: the drop lends `held_of[p]`; Vb0e: acc); rustc: E0506.
+
+// VB56 at an assignment over a place reached through a view: `*p = w` drops the old `G`,
+// whose `drop` appends through its held `*String`. VB52 resolves `*p` as a place through
+// Param(p) only; the drop's LendHeld must take held_of[p] (H_p), or it lends nothing.
+struct G<'a> { s: *String }
+impl Drop for G { fn drop(var self) { append(self.s, " and a long tail that makes the String reallocate"); } }
+fn reset(p: *G) {
+    let t = p.s[..];          // a child of H_p
+    *p = G { s: p.s };        // the write rule accepts it (the same field); the old G's drop appends
+    print(t, "\n");           // freed bytes
+}
+fn main() {
+    var text = format("hello");
+    var g = G { s: &text };
+    reset(&g);
+}
+
+// error: cannot lend a writable view of `p.s` to this call while a read-only view of `p.s` is in use

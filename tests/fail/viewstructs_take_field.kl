@@ -1,0 +1,20 @@
+// Milestone V-b1 (plan §37.5.3, VB50, VB55): `&` of a view-holding
+// `Option` field is accepted only as `take`'s argument, through a view of
+// a view struct; anywhere else it stays main's refusal.
+
+struct Lexer<'a> {
+    src: str,
+    peeked: Option<str>,
+}
+
+impl Lexer {
+    fn peek_ptr(var self) -> i64 {
+        let p = &self.peeked;
+        0
+    }
+}
+
+fn main() {
+}
+
+// error: can't take a pointer to Option<str>: it holds a view, so it is a view itself

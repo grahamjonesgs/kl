@@ -1,0 +1,11 @@
+// Milestone V-b1 (plan §37.16, probe r20): `v.push(*x)` inside `for x in &v`.
+// V-b: REF (loan); rustc: E0502.
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    for x in &v { v.push(*x); }
+    print(v.len, "\n");
+}
+
+// error: cannot append to `v` while a read-only view of `v` is in use

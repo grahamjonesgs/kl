@@ -1,0 +1,18 @@
+// Milestone V-b1 (plan §37.16, probe q61): `fn f(p: *H) { let s = p.v[..]; p.grow(); .. }`, `grow(var self)`.
+// V-b: REF (VB41: the call lends through `held_of[p]`); rustc: E0502.
+
+struct H<'a> { v: *[dyn]i64 }
+impl H { fn grow(var self) { self.v.push(9); } }
+fn f(p: *H) {
+    let s = p.v[..];
+    p.grow();
+    print(s.len, "\n");
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    var h = H { v: &v };
+    f(&h);
+}
+
+// error: cannot lend a writable view of `p.v` to this call while a view of `p.v` is in use

@@ -1,0 +1,18 @@
+// Milestone V-b1 (plan §37.10.1, VB30, VB44): a `for x in &v` whose body
+// writes through `x` lends `v` writably, and so does a nested loop over a
+// view `x` holds (each the kinds walk's `ForEachRef` arm decides).
+
+fn main() {
+    var vv: [dyn][dyn]String = [];
+    var row: [dyn]String = [];
+    append(&row, format("a"));
+    append(&vv, row);
+    for x in &vv {
+        for y in x {
+            append(y, "!");
+        }
+        print(vv.len, "\n");
+    }
+}
+
+// error: cannot use `vv` while a writable view of `vv` is in use

@@ -1,0 +1,21 @@
+// Milestone V-b1 (plan §37.16, probe q85): x/p3_index_collision.kl: `&self.at.kids` and `self.depth += 1`.
+// V-b: acc b1 `2 1` (VB52; Vb0d: REF); rustc: same.
+
+// F5: field paths are indices; `self.depth` (Cur's field 1) through H_self is Held(self).[1],
+// the same path as a child `&self.at.kids` (Node's field 1): a false conflict.
+struct Node { val: i64, kids: [dyn]i64 }
+struct Cur<'a> { at: *const Node, depth: i64 }
+impl Cur {
+    fn kids_len(var self) -> i64 {
+        let k = &self.at.kids;      // a read-only child of H_self, path Held(self).[Field(1)]
+        self.depth += 1;            // VB46: also a write of Held(self).[Field(1)]: refused
+        k.len
+    }
+}
+fn main() {
+    var n = Node { val: 1, kids: [] }; n.kids.push(5); n.kids.push(6);
+    var c = Cur { at: &n, depth: 0 };
+    print(c.kids_len(), " ", c.depth, "\n");    // 2 1
+}
+
+// out: 2 1

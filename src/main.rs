@@ -42,6 +42,8 @@ mod parser;
 mod target;
 mod testrun;
 mod types;
+#[cfg(test)]
+mod viewstructs_tests;
 
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};

@@ -1,0 +1,17 @@
+// Milestone V-b1 (plan §37.16, probe q31): `steal(d, f) { d.s = f.s; }`.
+// V-b: REF (held write); rustc: E0597.
+
+struct Rest<'a> { s: str }
+fn steal(d: *Rest, f: *const Rest) { d.s = f.s; }
+fn main() {
+    let a = format("one");
+    var r = Rest { s: "static" };
+    {
+        let b = format("two");
+        let q = Rest { s: b };
+        steal(&r, &q);
+    }
+    print(r.s, "\n");
+}
+
+// error: can't store `f.s` in `d.s`: through `d`, a `Rest` may only take views of what it holds

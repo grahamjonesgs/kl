@@ -159,6 +159,31 @@ pub struct Index {
     /// None when one does, else why not (worked out only in a program
     /// with a closure or an `Fn` bound).
     pub view_verdicts: HashMap<usize, Option<String>>,
+    /// What each function with a view parameter whose target is a view
+    /// struct returns a view of (milestone V-b, plan §37.14), by the
+    /// function's span: the hover's line.
+    pub held: Vec<(Span, String)>,
+}
+
+/// The held results' classes (milestone V-b, plan §37.4.3), for the hover.
+pub fn held_results(prog: &crate::hir::Program) {
+    if !recording() {
+        return;
+    }
+    let classes = crate::borrow::held_classes(prog);
+    with(|ix| {
+        for (f, (class, _)) in &classes {
+            let fd = &prog.funcs[*f];
+            let Some(&k) = prog.sources_of(fd).first() else { continue };
+            let p = fd.locals.get(fd.params[k]).map_or("it".to_string(), |l| format!("`{}`", l.name));
+            let text = match class {
+                crate::borrow::HeldClass::Copy => format!("its result views what {p} holds (a copy: {p} may advance while it is used)"),
+                crate::borrow::HeldClass::Child => format!("its result views what {p} holds (a view made through it)"),
+                crate::borrow::HeldClass::Place => format!("its result views {p} itself, and what it holds"),
+            };
+            ix.held.push((fd.span, text));
+        }
+    });
 }
 
 /// The call-only and result-only verdicts (milestone J).

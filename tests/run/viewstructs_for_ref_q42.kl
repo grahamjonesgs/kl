@@ -1,0 +1,13 @@
+// Milestone V-b1 (plan §37.16, probe q42): x/for_ref_reads.kl: `for x in &v` reading `v[0]`, `v.len`.
+// V-b: acc b1 `first 3/2 9/2` (the lend by use; Vb0: REF); rustc: same.
+
+// V-b (§37.10.1): `&v` of a `var` is writable, so the loop's view is writable and
+// any read of `v` in the body is refused, as main refuses p/k1.kl's `v.len`.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(9);
+    for x in &v { if *x == v[0] { print("first "); } print(*x, "/", v.len, " "); }
+    print("\n");
+}
+
+// out: first 3/2 9/2 

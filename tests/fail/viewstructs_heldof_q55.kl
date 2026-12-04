@@ -1,0 +1,20 @@
+// Milestone V-b1 (plan §37.16, probe q55): x/v3_byvalue_param.kl: `p.lx.src = local[..]` with `p: Parser` by value.
+// V-b: REF (`held_of[p.lx]` is `p`'s variable, VB38; Vb0b: unchecked, a use after free); rustc: E0597.
+
+// BLOCKER C: a view of a view struct read out of a by-value view-struct
+// parameter has no `held_of` row (§37.4.2), so the write rule (keyed on
+// held_of, §37.5.2) doesn't run, and own.rs no longer checks view-struct fields.
+struct Lexer<'a> { src: str, pos: i64 }
+struct Parser<'a> { lx: *Lexer, n: i64 }
+fn poison(p: Parser) {
+    let local = format("a temporary");
+    p.lx.src = local[..];          // through `p.lx`: no ParamHeld for a by-value `Parser`
+}                                  // `local` freed
+fn main() {
+    let text = format("hello");
+    var lx = Lexer { src: text[..], pos: 0 };
+    poison(Parser { lx: &lx, n: 0 });
+    print(lx.src, "\n");           // freed text
+}
+
+// error: can't store this view in `p.lx.src`: through `p.lx`, a `Lexer` may only take views of what it holds

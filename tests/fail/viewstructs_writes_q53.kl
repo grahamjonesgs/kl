@@ -1,0 +1,22 @@
+// Milestone V-b1 (plan §37.16, probe q53): x/v1c_nested_own.kl: `self.lx.src = self.lx.own[..]`.
+// V-b: REF (the same; Vb0b: acc, a self-referential lexer); rustc: REF (lifetime).
+
+// BLOCKER A (ii): the "deeply read-only part" may be an owner inside the
+// target of a writable held view: part [lx, own] is a String (no deep_writes),
+// though it is reached through `lx: *Lexer`.
+struct Lexer<'a> { src: str, own: String }
+struct Parser<'a> { lx: *Lexer }
+impl Parser {
+    fn tie(var self) { self.lx.src = self.lx.own[..]; }   // through held `self.lx`; the value descends from H_self at part [lx, own]
+    fn grow(var self) { append(&self.lx.own, " and a long tail that reallocates"); }
+}
+fn main() {
+    let text = format("hello");
+    var lx = Lexer { src: text[..], own: format("ab") };
+    var p = Parser { lx: &lx };
+    p.tie();                      // lx.src views lx.own's bytes; no holder records it
+    p.grow();                     // frees them
+    print(lx.src, "\n");
+}
+
+// error: can't store this view in `self.lx.src`: through `self.lx`, a `Lexer` may only take views of what it holds

@@ -1,0 +1,16 @@
+// Milestone V-b1 (plan §37.16, probe q34): x/drop_nested.kl: `Outer<'a> { g: Guard, n }`, `Guard` with `impl Drop`, `drop(a)` before `o`'s end.
+// V-b: REF (`drop_runs_code`: `o`'s drop is a use; Vb0: acc, a use after free); rustc: E0505.
+
+// VB9: the drop is a use only for a struct with its own `impl Drop`; here
+// the struct holding the guard has none, but its drop glue runs Guard's.
+struct Guard<'a> { s: str }
+impl Drop for Guard { fn drop(var self) { print("bye ", self.s, "\n"); } }
+struct Outer<'a> { g: Guard, n: i64 }
+fn main() {
+    let a = format("hello");
+    let o = Outer { g: Guard { s: a[0..5] }, n: 1 };
+    print(o.n, "\n");
+    drop(a);              // V-b (§37.7.3): `o`'s drop "reads none of its views" (VA8), so `a` may go
+}                         // `o` dropped: Guard.drop prints freed text
+
+// error: cannot move `a` while a read-only view of `a[..]` is in use

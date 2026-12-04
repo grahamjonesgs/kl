@@ -1,0 +1,24 @@
+// Milestone V-b1 (plan §37.5.3, VB7): `&lx.src`, a `*str` to a str a view
+// struct holds, is refused, so every `*str` points at static storage
+// (rustc accepts `&mut lx.src`: a cost; take `&lx`). A static struct's
+// `str` inside a view struct is static storage, `&lx.info.name` (q47).
+
+struct Info {
+    name: str,
+}
+
+struct Lexer<'a> {
+    src: str,
+    info: Info,
+}
+
+fn main() {
+    let t = format("text");
+    var lx = Lexer { src: t[..], info: Info { name: "lexer" } };
+    let n = &lx.info.name;
+    let p = &lx.src;
+    print(*n, *p, "\n");
+}
+
+// error: can't take a pointer to `lx.src`, a str a view struct holds
+// error: take `&lx` instead

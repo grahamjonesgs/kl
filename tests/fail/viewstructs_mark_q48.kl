@@ -1,0 +1,9 @@
+// Milestone V-b1 (plan §37.16, probe q48): `impl<'a> Rest<'a>`.
+// V-b: REF ("`'a` only marks the declaration", with a fix); rustc: `x` (cost: spelling).
+
+struct Rest<'a> { s: str }
+impl<'a> Rest<'a> { fn get(self) -> str { self.s } }
+fn main() { let a = format("x"); let r = Rest { s: a }; print(r.get(), "\n"); }
+
+// error: `'a` only marks the declaration of a struct or enum that holds views (`struct Lexer<'a>`): Kl checks views without lifetimes
+// error: `'a` only marks the declaration: Kl checks views without lifetimes; write `Rest`

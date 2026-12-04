@@ -1,0 +1,16 @@
+// Milestone V-b1 (plan §37.16, probe q10b): reading `a[0]` while `c` is used after.
+// V-b: REF (loan); rustc: E0502.
+
+struct Cursor<'a> { buf: []i64, i: i64 }
+impl Cursor {
+    fn put(var self, x: i64) { self.buf[self.i] = x; self.i += 1; }
+}
+fn main() {
+    var a = [0, 0, 0];
+    var c = Cursor { buf: a[..], i: 0 };
+    c.put(7);
+    print(a[0], "\n");
+    c.put(8);
+}
+
+// error: cannot use `a[..]` while a writable view of `a[..]` is in use

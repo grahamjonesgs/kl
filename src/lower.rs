@@ -3359,6 +3359,51 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.start(&end);
                 Val::None
             }
+            // `for x in e` over a view of an array, `[dyn]T` or `box []T`
+            // (milestone V-b, plan §37.10.1): `x` is the address of each
+            // element; a `[dyn]`'s or `box []`'s header is read again each
+            // step, through the view.
+            H::ForEachRef(id, seq, body, _) => {
+                let Type::Ptr(inner, _) = &seq.ty else { unreachable!("ForEachRef over a view") };
+                let inner = (**inner).clone();
+                let p = self.expr(seq).s();
+                let fixed = matches!(inner, Type::Array(..));
+                let (data0, len0) = if fixed { self.ptr_len(&inner, Val::M(p.clone())) } else { (String::new(), String::new()) };
+                let et = inner.elem().unwrap();
+                let ell = self.llty(&et);
+                let ctr = self.alloca_ll("i64", "idx");
+                self.emit(format!("store i64 0, ptr {ctr}"));
+                let (head, bodyl, step, end) = (self.new_label("each.cond"), self.new_label("each.body"), self.new_label("each.step"), self.new_label("each.end"));
+                self.start(&head);
+                let i = self.val(format!("load i64, ptr {ctr}"));
+                let len = if fixed {
+                    len0
+                } else {
+                    self.check_ty(&p, &inner, seq.span);
+                    self.header_field(&inner, &p, 1)
+                };
+                let c = self.val(format!("icmp ult i64 {i}, {len}"));
+                self.cond_br(&c, &bodyl, &end);
+                self.start(&bodyl);
+                let data = if fixed { data0 } else { self.header_field(&inner, &p, 0) };
+                let x = self.val(format!("getelementptr inbounds {ell}, ptr {data}, i64 {i}"));
+                if !fixed {
+                    self.check_ty(&x, &et, seq.span);
+                }
+                let slot = self.slots[*id].clone();
+                self.declare_var(*id);
+                self.emit(format!("store ptr {x}, ptr {slot}"));
+                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.frames.len(), result: None });
+                self.block(body);
+                self.loops.pop();
+                self.start(&step);
+                let i = self.val(format!("load i64, ptr {ctr}"));
+                let n = self.val(format!("add i64 {i}, 1"));
+                self.emit(format!("store i64 {n}, ptr {ctr}"));
+                self.br(&head);
+                self.start(&end);
+                Val::None
+            }
             _ => unreachable!("for_loop of a `for`"),
         }
     }
@@ -3652,7 +3697,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     None => Val::None,
                 }
             }
-            H::ForRange(..) | H::ForEach(..) if !self.scopes.is_empty() => {
+            H::ForRange(..) | H::ForEach(..) | H::ForEachRef(..) if !self.scopes.is_empty() => {
                 // With -g, the loop variable lives in a lexical block of
                 // the loop's own.
                 let depth = self.scopes.len();
@@ -3662,7 +3707,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.scopes.truncate(depth);
                 v
             }
-            H::ForRange(..) | H::ForEach(..) => self.for_loop(e),
+            H::ForRange(..) | H::ForEach(..) | H::ForEachRef(..) => self.for_loop(e),
             H::Block(b) => {
                 // `{ xs }` (also `unsafe { xs }`) is a value: when its tail
                 // is a place, the code would otherwise hand on that place's
@@ -4456,7 +4501,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Slice(b, lo, hi, _) => [Some(&**b), lo.as_deref(), hi.as_deref()].into_iter().flatten().collect(),
             H::ForRange(_, lo, hi, _, _) => vec![lo, hi],
             H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => vec![l, r],
-            H::ForEach(_, seq, _) => vec![seq],
+            H::ForEach(_, seq, _) | H::ForEachRef(_, seq, _, _) => vec![seq],
             H::RegWait(w) => w.old.iter().chain(w.within.iter().map(|(t, _, _)| t)).collect(),
             _ => vec![],
         };

@@ -1,0 +1,16 @@
+// Milestone V-b1 (plan §37.16, probe q14): `Parser { src: str, out: String }`.
+// V-b: acc b1 `xx`, 0 leaks; rustc: same.
+
+struct Parser<'a> { src: str, out: String }
+impl Parser {
+    fn emit(var self) { append(&self.out, self.src[0..1]); }
+}
+fn main() {
+    let text = format("xyz");
+    var p = Parser { src: text, out: format("") };
+    p.emit();
+    p.emit();
+    print(p.out, "\n");
+}
+
+// out: xx

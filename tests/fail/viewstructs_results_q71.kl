@@ -1,0 +1,29 @@
+// Milestone V-b1 (plan §37.16, probe q71): x/d1_part_recursion.kl: mutually recursive held-copy helpers, `self.x = self.a()`.
+// V-b: REF (VB48: the part is in the fixpoint and shortens to `[]`; Vb0c: acc); rustc: REF (lifetime).
+
+// The held-copy class of `a` and `b` is right; their *part* is what the same-place case reads.
+// If a recursive candidate's part is taken from a first round that assumed its callee's part
+// (the fixpoint is stated for classes only), `a` can be recorded at `[x]` though it may return
+// `self.y`; then `self.x = self.a()` is accepted and `x` and `y` alias, while TH's facts in
+// any callee given an `S` still say `[x]` and `[y]` are apart (Ev::ParamHeld's Valid).
+struct S<'a> { x: *[dyn]i64, y: *[dyn]i64, n: i64 }
+impl S {
+    fn a(var self) -> *[dyn]i64 { if self.n == 0 { return self.x; } self.n -= 1; self.b() }
+    fn b(var self) -> *[dyn]i64 { if self.n == 0 { return self.y; } self.n -= 1; self.a() }
+    fn mess(var self) { self.x = self.a(); }     // must be refused: a's part is [] (x or y)
+}
+fn use_apart(p: *S) {
+    let e = p.y[..];                  // a child of H_p at part [y]
+    p.x.push(1); p.x.push(2); p.x.push(3); p.x.push(4);   // part [x], "apart" from [y]
+    print(e[0], "\n");
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var s = S { x: &v1, y: &v2, n: 1 };
+    s.mess();                         // x := y
+    use_apart(&s);
+}
+
+// error: can't store this view in `self.x`: through `self`, a `S` may only take views of what it holds
+// error: cannot append to `p.{x, y}` while a view of `p.{x, y}` is in use

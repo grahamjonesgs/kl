@@ -1,0 +1,23 @@
+// Milestone V-b1 (plan §37.16, probe q02): `let a = lx.next_word(); let b = lx.next_word();`.
+// V-b: acc b1 `ab cd` (held-only, VB5); rustc: same.
+
+struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer {
+    fn new(s: str) -> Lexer { Lexer { src: s, pos: 0 } }
+    fn next_word(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn main() {
+    let text = format("ab cd");
+    var lx = Lexer.new(text);
+    let a = lx.next_word();
+    let b = lx.next_word();
+    print(a.unwrap(), " ", b.unwrap(), "\n");
+}
+
+// out: ab cd

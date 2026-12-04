@@ -1,0 +1,13 @@
+// Milestone V-b1 (plan §37.16, probe q22): `Guard` with `impl Drop`, `drop(a)` before its scope ends.
+// V-b: REF (the drop is a use); rustc: E0505.
+
+struct Guard<'a> { s: str }
+impl Drop for Guard { fn drop(var self) { print("bye ", self.s, "\n"); } }
+fn main() {
+    let a = format("one");
+    let g = Guard { s: a };
+    drop(a);
+    print("end\n");
+}
+
+// error: cannot move `a` while a read-only view of `a[..]` is in use

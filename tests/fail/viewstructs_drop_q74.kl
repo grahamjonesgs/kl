@@ -1,0 +1,17 @@
+// Milestone V-b1 (plan §37.16, probe q74): x/d1_drop_writes.kl: a guard whose `drop` appends to a held `*String`, a view of its bytes read after.
+// V-b: REF (VB56: the drop lends its loans; Vb0d: acc, a use after free); rustc: E0713.
+
+// F2: a drop that runs code writes through the struct's held views, but VB33 makes it a use only.
+struct G<'a> { s: *String }
+impl Drop for G { fn drop(var self) { append(self.s, " and a long tail that makes the String reallocate"); } }
+fn main() {
+    var text = format("hello");
+    var t = "";
+    {
+        let g = G { s: &text };
+        t = g.s[..];               // views text's bytes: a child of g's writable loan of `text`
+    }                              // g's drop: Use(g), no write through that loan; it appends
+    print(t, "\n");                // freed bytes
+}
+
+// error: cannot lend a writable view of `text` to this call while a read-only view of `text[..]` is in use

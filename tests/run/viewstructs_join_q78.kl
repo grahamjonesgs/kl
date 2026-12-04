@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q78): `let q = if c { &b } else { &a }; q.src`.
+// V-b: acc b1 `first text 0` (VB53: the join's held variable holds both); rustc: same.
+
+// F1, an `if` expression: the view has two origins; held_of of the join is in no rule.
+struct Lexer<'a> { src: str, pos: i64 }
+fn main() {
+    let t1 = format("first text"); let t2 = format("second");
+    let a = Lexer { src: t1[..], pos: 0 };
+    let b = Lexer { src: t2[..], pos: 0 };
+    let q = if t2.len > 100 { &b } else { &a };
+    let s = q.src;                  // fails closed (a cost: rustc accepts the join) or open (a use after free)
+    print(s, " ", a.pos + b.pos, "\n");
+}
+
+// out: first text 0

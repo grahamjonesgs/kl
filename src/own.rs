@@ -124,10 +124,12 @@ impl<'a> StaticStrs<'a> {
         walk_block(&self.f.body, &mut |_| {}, &mut |s| {
             // (A tuple's element isn't storage, milestone Q: the tuple is a
             // local value, and the str it holds is never static.)
+            // (Nor a view struct's field, milestone V-b: borrow.rs checks
+            // what a view struct's fields take, §37.5.)
             if let Stmt::Assign(p, x, _) = s
                 && !matches!(p.kind, H::Local(_))
                 && p.ty == Type::Str
-                && !matches!(&p.kind, H::Field(b, _) if crate::types::is_tuple(&b.ty, &self.prog.defs()))
+                && !matches!(&p.kind, H::Field(b, _) if crate::types::is_tuple(&b.ty, &self.prog.defs()) || crate::types::view_struct(&b.ty, &self.prog.defs()))
             {
                 errs.push((x, self.place_name(p)));
             }
@@ -139,10 +141,17 @@ impl<'a> StaticStrs<'a> {
                 if let Some(at) = w.at {
                     d = d.note(Some(at), "declared here");
                 }
-                diags.push(d.note(
+                let d = d.note(
                     None,
                     "a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)",
-                ));
+                );
+                // A field of a struct or enum the program declares (milestone
+                // V-b, VB26): marked, it could hold views.
+                let d = match mark_target(self.prog, &dest) {
+                    Some((kw, name)) => d.help(format!("to hold views, mark the {kw}: `{kw} {name}<'a> {{ .. }}`")),
+                    None => d,
+                };
+                diags.push(d);
             }
         }
     }
@@ -159,7 +168,9 @@ impl<'a> StaticStrs<'a> {
                 // holds a view (milestone J); one that doesn't holds static
                 // strings only (checked here).
                 // Nor a view instance (milestone V-a, plan §32.8.3).
-                if def.tuple || (crate::types::is_closure(&e.ty, &defs) && crate::types::view_like(&e.ty, &defs)) || crate::types::view_instance(&e.ty, &defs) {
+                // Nor a view struct (milestone V-b, plan §37.7.1): it lives
+                // where views live, and its `str` fields may view any text.
+                if def.tuple || (crate::types::is_closure(&e.ty, &defs) && crate::types::view_like(&e.ty, &defs)) || crate::types::view_instance(&e.ty, &defs) || crate::types::view_struct(&e.ty, &defs) {
                     return;
                 }
                 for (i, x) in fs {
@@ -177,6 +188,8 @@ impl<'a> StaticStrs<'a> {
             // An `Option` or `Result` isn't storage: it holds a str only as
             // a local value (it can't be stored when it does, milestone O).
             H::Variant(eid, _, _) if defs.enums[*eid].generic.is_some() => {}
+            // Nor a view enum's payload (milestone V-b).
+            H::Variant(eid, _, _) if defs.enums[*eid].views => {}
             H::Variant(eid, vi, xs) => {
                 let def = &defs.enums[*eid];
                 for x in xs.iter().filter(|x| x.ty == Type::Str) {
@@ -237,6 +250,19 @@ impl<'a> StaticStrs<'a> {
                 Type::Struct(id) => crate::types::closure_of(*id, &self.prog.defs()).and_then(|(c, _)| c.captures.get(*i).filter(|x| x.mode != crate::types::CaptureMode::StaticStr).map(|x| Why { what: format!("`{}`, a str the closure copied", x.name), at: Some(x.decl) })),
                 _ => None,
             },
+            // A str a view struct holds (milestone V-b, plan §37.7.1): not
+            // static, directly or through a view.
+            H::Field(b, _) if crate::types::view_struct(&b.ty, &self.prog.defs()) => {
+                let holder = match &crate::borrow::strip(b).kind {
+                    H::Local(id) => format!("`{}`", self.f.locals[*id].name),
+                    H::Deref(p) => match &crate::borrow::strip(p).kind {
+                        H::Local(id) => format!("`{}`", self.f.locals[*id].name),
+                        _ => format!("the `{}`", crate::types::TypeDisplay { ty: &b.ty, defs: self.prog.defs() }),
+                    },
+                    _ => format!("the `{}`", crate::types::TypeDisplay { ty: &b.ty, defs: self.prog.defs() }),
+                };
+                Some(Why { what: format!("the text {holder} holds"), at: None })
+            }
             H::Field(b, _) if crate::types::is_tuple(&b.ty, &self.prog.defs()) => Some(Why { what: format!("the str {} holds", crate::names::a_type(&crate::types::TypeDisplay { ty: &b.ty, defs: self.prog.defs() }.to_string())), at: None }),
             H::If(_, t, els) => t.tail.as_ref().and_then(|x| self.why(x)).or_else(|| els.as_ref().and_then(|x| self.why(x))),
             H::Match(_, arms) => arms.iter().find_map(|a| self.why(&a.body)),
@@ -295,7 +321,8 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
         }
         (hir::Pat::Variant(vi, ps), Type::Tagged(eid)) => {
             let def = &prog.enums[*eid];
-            let through = through.or(def.generic.is_some().then_some(t));
+            // (A view enum's payloads, milestone V-b: any str.)
+            let through = through.or((def.generic.is_some() || def.views).then_some(t));
             for (k, q) in ps.iter().enumerate() {
                 let Some(ft) = def.variants[*vi].fields.get(k) else { continue };
                 part(prog, q, ft, through, out, &shown);
@@ -303,7 +330,7 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
         }
         (hir::Pat::Struct(ps), Type::Struct(sid)) => {
             let def = &prog.structs[*sid];
-            let through = through.or(def.tuple.then_some(t));
+            let through = through.or((def.tuple || def.views).then_some(t));
             for (k, q) in ps.iter().enumerate() {
                 let Some((_, ft)) = def.fields.get(k) else { continue };
                 part(prog, q, ft, through, out, &shown);
@@ -446,7 +473,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         H::While(c, b) => vec![E(c), B(b)],
         H::Loop(b) | H::Block(b) => vec![B(b)],
         H::ForRange(_, lo, hi, _, b) => vec![E(lo), E(hi), B(b)],
-        H::ForEach(_, s, b) => vec![E(s), B(b)],
+        H::ForEach(_, s, b) | H::ForEachRef(_, s, b, _) => vec![E(s), B(b)],
         H::Match(x, arms) => {
             let mut v = vec![E(x)];
             for a in arms {
@@ -459,4 +486,21 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         }
         H::Return(x, _) | H::Break(_, x, _) => x.iter().map(|x| E(x)).collect(),
     }
+}
+
+/// The struct or enum the program declares whose field (or variant's
+/// value) a place description names ("the field `P.name`", "a value of
+/// `E.V`"), for the mark's help (milestone V-b, VB26): (`struct`, `P`).
+fn mark_target(prog: &Program, dest: &str) -> Option<(&'static str, String)> {
+    if let Some(rest) = dest.strip_prefix("the field `") {
+        let name = rest.split('.').next()?.to_string();
+        let s = prog.structs.iter().find(|s| s.name == name && !s.tuple && s.closure.is_none() && s.inst.is_none() && s.generic.is_none())?;
+        return (!s.views).then_some(("struct", name));
+    }
+    if let Some(rest) = dest.strip_prefix("a value of `") {
+        let name = rest.split('.').next()?.to_string();
+        let e = prog.enums.iter().find(|e| e.name == name && e.generic.is_none() && e.inst.is_none())?;
+        return (!e.views).then_some(("enum", name));
+    }
+    None
 }

@@ -115,7 +115,7 @@ fn hoist_func(body: &mut Block, locals: &mut Vec<Local>, d: &Defs) {
     // lifetime extension of AD6, through branches).
     lets_of_block(body, locals);
     crate::mono::walk_block_mut(body, &mut |e| match &mut e.kind {
-        H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::If(_, b, _) => lets_of_block(b, locals),
+        H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::ForEachRef(_, _, b, _) | H::If(_, b, _) => lets_of_block(b, locals),
         H::RegWait(w) => {
             if let Some((_, _, b)) = &mut w.within {
                 lets_of_block(b, locals);

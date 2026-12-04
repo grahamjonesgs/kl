@@ -1,0 +1,13 @@
+// Milestone V-b1 (plan §37.16, probe q23): `Person { name: s }` (unmarked) with `[dyn]Person` elsewhere.
+// V-b: REF (main's message, with the help naming the mark); rustc: `Adax` (cost: Rust's `Person<'a>`; marked, `[dyn]Person` is rule 2's refusal).
+
+struct Person { name: str }
+fn mk(s: str) -> Person { Person { name: s } }
+fn main() {
+    var v: [dyn]Person = [];
+    v.push(Person { name: "Ada" });
+    let p = mk("x");
+    print(v[0].name, p.name, "\n");
+}
+
+// error: can't store this str in the field `Person.name`: it views `s`, a parameter's text, which may not live as long

@@ -1,0 +1,20 @@
+// Milestone V-b1 (plan §37.16, probe q51): x/v1_const_copy.kl: `self.a = self.w[0..1]` with `w: *const [dyn]i64` holding a copy of `p`'s writable loan, then `p.push(..)`.
+// V-b: REF (no store of a view made through a held view; Vb0b: acc, a use after free); rustc: E0502.
+
+// BLOCKER A: §37.5.2's third case judges "deeply read-only" by type, but a
+// `*const`-typed field may hold a copy of a writable loan (main: m/c1.kl, c3.kl).
+struct O<'a> { w: *const [dyn]i64, a: []const i64 }
+impl O {
+    fn fix(var self) { self.a = self.w[0..1]; }   // a deeper view through part [w] (`*const [dyn]i64`: no deep_writes) into a read-only field: accepted
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(7);
+    let p = &v;                    // writable loan W
+    let e: [0]i64 = []; var o = O { w: p, a: e[..] };     // o.w: a copy of W, typed `*const` (as main's `let q: *const [dyn]i64 = p`)
+    o.fix();                       // o.a now views v's buffer; o's variable still holds only the copy of W
+    p.push(1); p.push(2); p.push(3); p.push(4);   // writes through W: copies don't conflict (p/f4.kl, m/c1.kl)
+    print(o.a[0], "\n");           // freed buffer
+}
+
+// error: can't store this view in `self.a`: through `self`, a `O` may only take views of what it holds

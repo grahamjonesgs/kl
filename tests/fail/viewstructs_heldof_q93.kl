@@ -1,0 +1,27 @@
+// Milestone V-b1 (plan §37.16, probe q93): x/w1_ptr_owning_lexer.kl: `Parser<'a> { lx: *L }`, `L` owning a String, `self.lx.grow()` while a view of it lives.
+// V-b: REF (VB59: `*L` makes `H_self` writable); rustc: E0502.
+
+// VB52: "`H_p` is writable only when ... the target holds a writable view (a `*T`, a `[]T`,
+// a `*S` of a view struct holding one, at any depth)". Read narrowly, `lx: *L` with `L`
+// holding only a `str` (and owning a String) is not "a *S of a view struct holding one",
+// so H_self is read-only and `self.lx.grow()` lends it as a read.
+struct L<'a> { src: str, buf: String }
+impl L {
+    fn grow(var self) { append(&self.buf, " and a long tail that makes the String reallocate"); }
+}
+struct P<'a> { lx: *L, n: i64 }
+impl P {
+    fn step(var self) {
+        let s = self.lx.buf[..];   // a child of H_self at [lx, buf]
+        self.lx.grow();            // LendHeld through H_self: a read if H_self is read-only
+        print(s, "\n");            // freed bytes
+    }
+}
+fn main() {
+    let text = format("abc");
+    var l = L { src: text[..], buf: format("hello") };
+    var p = P { lx: &l, n: 0 };
+    p.step();
+}
+
+// error: cannot lend a writable view of `self.lx` to this call while a read-only view of `self.lx` is in use

@@ -1,0 +1,19 @@
+// Milestone V-b1 (plan §37.16, probe q56): x/v3b_local_field.kl: `pr.lx.src = t2[..]` with `pr` a local.
+// V-b: REF (VB38; Vb0b: unchecked); rustc: E0597.
+
+// BLOCKER C, in one function: `pr.lx` is read out of a local view struct,
+// not "out of a held view field", so it has no held_of either.
+struct Lexer<'a> { src: str, pos: i64 }
+struct Parser<'a> { lx: *Lexer, n: i64 }
+fn main() {
+    let text = format("hello");
+    var lx = Lexer { src: text[..], pos: 0 };
+    let pr = Parser { lx: &lx, n: 0 };
+    {
+        let t2 = format("other text");
+        pr.lx.src = t2[..];        // through `pr.lx`
+    }                              // t2 freed
+    print(lx.src, "\n");
+}
+
+// error: can't store this view in `pr.lx.src`: through `pr.lx`, a `Lexer` may only take views of what it holds

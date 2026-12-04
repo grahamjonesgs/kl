@@ -1,0 +1,12 @@
+// Milestone V-b1 (plan §37.16, probe q08): `[dyn]Person`, `box Person` of a static struct.
+// V-b: acc, the same IR; rustc: same.
+
+struct Person { name: str, age: i64 }
+fn main() {
+    var v: [dyn]Person = [];
+    v.push(Person { name: "Ada", age: 36 });
+    let b = box Person { name: "Linus", age: 21 };
+    print(v[0].name, " ", b.name, "\n");
+}
+
+// out: Ada Linus

@@ -1,0 +1,16 @@
+// Milestone V-b1 (plan §37.16, probe q10): `Cursor { buf: a[..], .. }`, `put(var self)` writes `self.buf[i]`.
+// V-b: acc b1 `7 8 0`; rustc: same.
+
+struct Cursor<'a> { buf: []i64, i: i64 }
+impl Cursor {
+    fn put(var self, x: i64) { self.buf[self.i] = x; self.i += 1; }
+}
+fn main() {
+    var a = [0, 0, 0];
+    var c = Cursor { buf: a[..], i: 0 };
+    c.put(7);
+    c.put(8);
+    print(a[0], " ", a[1], " ", a[2], "\n");
+}
+
+// out: 7 8 0

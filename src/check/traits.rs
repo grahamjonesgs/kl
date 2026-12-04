@@ -540,7 +540,14 @@ impl FnChecker<'_> {
         let what = format!("the method `{shown}`");
         self.trait_hint = self.trait_hint_for(t, &st);
         self.method_own = Some(k);
+        // A view struct's own `impl`'s method (milestone V-b, plan §37.9.1):
+        // `Self` is the `impl`'s concrete head, which no template stores.
+        let d = self.g.defs();
+        if crate::types::view_struct(&st, &d) && !crate::types::has_param(&st, &d) && self.resolved_fn(t, mi, &st) != fid {
+            self.vs_self = gens.first().copied();
+        }
         let r = self.generic_args(fid, &params[1..], &ret, args, known, expected, &what, Some((&shown, &names[1..])), span);
+        self.vs_self = None;
         self.method_own = None;
         self.trait_hint = None;
         let Some((targs, rest)) = r else {

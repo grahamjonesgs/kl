@@ -1,0 +1,13 @@
+// Milestone V-b1 (plan §37.16, probe q65): x/a4_args_apart.kl: `g(p, p.v)` with `g` pushing through `a` while viewing `b`.
+// V-b: REF (VB46: `Ev::Args` sees `H_p` twice, one writable; Vb0c: acc); rustc: E0499.
+
+// V-b1 as designed: accepted (Ev::Args compares the arguments' own loans: {Param(p)} and a copy
+// of H_p are disjoint, and VB41's LendHeld write through H_p doesn't conflict with a copy of it);
+// `g` takes its parameters to be apart; a use after free in `g`
+struct H<'a> { v: *[dyn]i64 }
+impl H { fn grow(var self) { self.v.push(9); self.v.push(9); self.v.push(9); self.v.push(9); } }
+fn g(a: *H, b: *[dyn]i64) { let s = b[..]; a.grow(); print(s[0], "\n"); }
+fn f(p: *H) { g(p, p.v); }
+fn main() { var v: [dyn]i64 = []; v.push(1); var h = H { v: &v }; f(&h); }
+
+// error: this call gets two views of `p.v`, and may write through one of them

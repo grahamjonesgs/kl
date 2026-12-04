@@ -1,0 +1,21 @@
+// Milestone V-b1 (plan §37.16, probe q89): x/h1_unknown_heldof_local.kl: `let q = lx_of(pr); let s = q.src; drop(t1)`.
+// V-b: REF (VB58: the copy takes `q`'s own loans; Vb0e: acc, a use after free); rustc: E0505.
+
+// VB53 x VB39/VB57: a call result whose source is a by-value view struct has no held_of rule
+// (§37.20 lists it as failing closed). But VB53 gives every view local a hidden held variable
+// h_q and has each assignment copy "the held_of of the new value" into it; with that unknown,
+// h_q is found (it exists) and holds nothing, so the read through q is static: fail open.
+struct Lexer<'a> { src: str, pos: i64 }
+struct Parser<'a> { lx: *Lexer, n: i64 }
+fn lx_of(p: Parser) -> *Lexer { p.lx }      // by-value source: no held_of rule for the result at the caller
+fn main() {
+    let t1 = format("first text");
+    var a = Lexer { src: t1[..], pos: 0 };
+    let pr = Parser { lx: &a, n: 0 };
+    let q = lx_of(pr);         // VB53: Copy { dst: h_q, srcs: [held_of of the result] }: unknown, no sources
+    let s = q.src;             // held_of[q] = h_q: found (VB39 can't see it), empty: s holds no loan
+    drop(t1);                  // nothing live holds t1's loan
+    print(s, "\n");            // freed bytes
+}
+
+// error: cannot move `t1` while a view of `t1[..]` is in use

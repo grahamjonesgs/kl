@@ -1,0 +1,16 @@
+// Milestone V-b1 (plan §37.16, probe q75): x/d2_drop_writes_copy.kl: the same with `drop(g)`.
+// V-b: REF (VB56); rustc: E0502.
+
+// F2, without a nested block: the child made before the struct, from the same loan.
+struct G<'a> { v: *[dyn]i64 }
+impl Drop for G { fn drop(var self) { self.v.push(9); self.v.push(9); self.v.push(9); self.v.push(9); } }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    let p = &v;
+    let s = p[..];                 // a child of p's loan L
+    let g = G { v: p };            // g holds a copy of L
+    drop(g);                       // runs G's drop: pushes through L; borrow.rs: Use(g)
+    print(s[0], "\n");             // freed buffer
+}
+
+// error: cannot lend a writable view of `v` to this call while a view of `v[..]` is in use

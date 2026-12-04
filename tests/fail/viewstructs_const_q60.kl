@@ -1,0 +1,13 @@
+// Milestone V-b1 (plan §37.16, probe q60): a `self` method pushing through a held `*[dyn]i64`.
+// V-b: REF (VB40); rustc: E0596.
+
+struct H<'a> { v: *[dyn]i64 }
+impl H { fn grow(self) { self.v.push(9); } }
+fn main() {
+    var v: [dyn]i64 = [];
+    let h = H { v: &v };
+    h.grow();
+    print(v.len, "\n");
+}
+
+// error: `push` changes the `[dyn]`, and `self.v` is read-only ([dyn]i64)

@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q16): `fn tok(s: str) -> Option<Token>`.
+// V-b: acc b1 `a 1`; rustc: same (*Vb0b*: the Kl program prints `kind` too, NIT 3).
+
+struct Token<'a> { text: str, kind: i64 }
+fn tok(s: str) -> Option<Token> {
+    if s.len == 0 { None } else { Some(Token { text: s[0..1], kind: 1 }) }
+}
+fn main() {
+    let text = format("ab");
+    let t = tok(text);
+    let t = t.unwrap();
+    print(t.text, " ", t.kind, "\n");
+}
+
+// out: a 1

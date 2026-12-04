@@ -664,6 +664,10 @@ impl FnChecker<'_> {
     pub(super) fn targs_ok(&mut self, gens: &[ParamId], targs: &[Type], span: Span) -> bool {
         let mut ok = true;
         for (p, t) in gens.iter().zip(targs) {
+            // (Milestone V-b: a view struct's own `impl`'s method, VB15.)
+            if self.vs_self == Some(*p) && crate::types::view_struct(t, &self.g.defs()) {
+                continue;
+            }
             // (Milestone E's rules' functions: plan §35.3.4, ED25.)
             if self.rule_template && crate::check::ops::storable_arg(t, &self.g.defs()).is_err() && crate::types::closure_held(t, &self.g.defs()) {
                 continue;

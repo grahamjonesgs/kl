@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q62): x/a1_param_tuple.kl: `let t = (p, 0); t.0.grow();` while `s = p.v[..]` lives.
+// V-b: REF (VB46: `t` carries `H_p`; Vb0c: acc, a use after free); rustc: E0502.
+
+// V-b1 as designed: accepted (H_p isn't in `p`'s variable, so `t` holds only Param(p)); a use after free
+struct H<'a> { v: *[dyn]i64 }
+impl H { fn grow(var self) { self.v.push(9); self.v.push(9); self.v.push(9); self.v.push(9); } }
+fn f(p: *H) {
+    let s = p.v[..];          // a child of H_p
+    let t = (p, 0);           // t's variable: a copy of p's = Param(p) only
+    t.0.grow();               // held_of[t.0] = t's variable: lends Param(p), no conflict with s
+    print(s[0], "\n");        // freed buffer
+}
+fn main() { var v: [dyn]i64 = []; v.push(1); var h = H { v: &v }; f(&h); }
+
+// error: cannot lend a writable view of `p.v` to this call while a view of `p.v` is in use

@@ -1,0 +1,16 @@
+// Milestone V-b1 (plan §37.16, probe q12b): the same, both `[]const i64`.
+// V-b: REF (*Vb0c*: no cross-field store; Vb0b: acc); rustc: `3 3` (cost).
+
+struct Two<'a> { a: []const i64, b: []const i64 }
+impl Two {
+    fn same(var self) { self.a = self.b; }
+}
+fn main() {
+    let x = [1, 2];
+    let y = [3, 4];
+    var t = Two { a: x[..], b: y[..] };
+    t.same();
+    print(t.a[0], " ", t.b[0], "\n");
+}
+
+// error: can't store `self.b` in `self.a`: through `self`, a `Two` may only take views of what it holds

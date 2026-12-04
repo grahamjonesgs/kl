@@ -1,0 +1,21 @@
+// Milestone V-b1 (plan §37.16, probe q39): x/h3.kl: `self.a = self.inner.w[0..1]`, `inner: *const Inner<'a>` holding `*[dyn]i64`.
+// V-b: REF (a view made through a held view, *Vb0c*'s rule; Vb0: acc); rustc: E0502.
+
+// VB6's read-only case: `[inner]` is a read-only part (a `*const Inner`),
+// but what it points to holds a writable view of an owner.
+struct Inner<'a> { w: *[dyn]i64 }
+struct Outer<'a> { inner: *const Inner, a: []const i64 }
+impl Outer {
+    fn fix(var self) { self.a = self.inner.w[0..1]; }   // read-only place, read-only value, within the read-only part [inner]
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(7);
+    let i = Inner { w: &v };
+    let e: [0]i64 = []; var o = Outer { inner: &i, a: e[..] };
+    o.fix();
+    i.w.push(1); i.w.push(2); i.w.push(3); i.w.push(4);   // i's loan of `v`: `o.a` holds copies only
+    print(o.a[0], "\n");
+}
+
+// error: can't store this view in `self.a`: through `self`, a `Outer` may only take views of what it holds

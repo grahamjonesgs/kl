@@ -1,0 +1,23 @@
+// Milestone V-b1 (plan §37.16, probe q17): `(0..2).for_each(|_i| lx.next_word() ..)` (`var lx`).
+// V-b: acc b1 `2 c` (VA13 extended); rustc: same.
+
+struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer {
+    fn new(s: str) -> Lexer { Lexer { src: s, pos: 0 } }
+    fn next_word(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn main() {
+    let text = format("a b c");
+    var lx = Lexer.new(text);
+    var n = 0;
+    (0..2).for_each(|_i| { if lx.next_word().is_some() { n += 1; } });
+    print(n, " ", lx.next_word().unwrap(), "\n");
+}
+
+// out: 2 c

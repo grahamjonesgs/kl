@@ -1,0 +1,18 @@
+// Milestone V-b1 (plan §37.16, probe q76): x/j1_join_if.kl: `var q = &a; if c { q = &b; } let s = q.src; drop(t1)`.
+// V-b: REF (VB53: `h_q` joins both; Vb0d: acc); rustc: E0505.
+
+// F1: held_of of a view local formed at two places (a join). Design: acc, a use after free.
+struct Lexer<'a> { src: str, pos: i64 }
+fn main() {
+    let t1 = format("first text"); let t2 = format("second");
+    let a = Lexer { src: t1[..], pos: 0 };
+    let b = Lexer { src: t2[..], pos: 0 };
+    let c = t2.len > 100;           // false at run time
+    var q = &a;                     // held_of[q]: a snapshot of a's loans (t1's)
+    if c { q = &b; }                // held_of[q]: a snapshot of b's loans (t2's), the map overwritten
+    let s = q.src;                  // a copy of held_of[q]: t2's loan only; q is `&a` here
+    drop(t1);                       // nothing live holds t1's loan
+    print(s, "\n");                 // freed bytes
+}
+
+// error: cannot move `t1` while a read-only view of `t1[..]` is in use

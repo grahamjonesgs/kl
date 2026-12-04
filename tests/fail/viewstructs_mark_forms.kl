@@ -1,0 +1,38 @@
+// Milestone V-b1 (plan §37.3.2, VB25): the mark is one lifetime, first in
+// a struct's or enum's declaration; any other lifetime is refused with a
+// fix deleting it: two lifetimes, `'static`, a lifetime after a type
+// parameter, in a field's type, in a signature, in a function's generics.
+
+struct Two<'a, 'b> {
+    s: str,
+}
+
+struct Stat<'static> {
+    s: str,
+}
+
+struct Late<T, 'a> {
+    t: T,
+    s: str,
+}
+
+struct Lexer<'a> {
+    src: str,
+}
+
+struct Parser<'a> {
+    lx: Lexer<'a>,
+}
+
+fn get<'a>(lx: *const Lexer<'a>) -> str {
+    lx.src
+}
+
+fn main() {
+}
+
+// error: one `'a` marks a struct that holds views; Kl doesn't tell them apart
+// error: `'static` doesn't mark a struct
+// error: the mark `'a` comes first, before the type parameters
+// error: `'a` only marks the declaration: Kl checks views without lifetimes; write `Lexer`
+// error: `'a` only marks the declaration of a struct or enum that holds views

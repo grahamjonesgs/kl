@@ -1,0 +1,11 @@
+// Milestone V-b1 (plan §37.16, probe q32): an unmarked `struct Window { data: []const i64 }`.
+// V-b: REF (main's message, help "mark the struct: `struct Window<'a>`"); rustc: E0106.
+
+struct Window { data: []const i64 }
+fn main() {
+    let xs = [1, 2];
+    let w = Window { data: xs[..] };
+    print(w.data[1], "\n");
+}
+
+// error: the field `Window.data` can't be a view ([]const i64)

@@ -523,6 +523,25 @@ pub fn moves_for_drop(t: &Type, d: &Defs) -> Option<String> {
 pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
     match t {
         Type::Ptr(e, View::Mut | View::Const) | Type::Slice(e, View::Mut | View::Const) => vec![(**e).clone()],
+        // A view struct or enum (milestone V-b, plan §37.3.4): the view
+        // targets of its fields (payloads), each once; its `str` fields
+        // count, its static struct fields don't.
+        Type::Struct(_) | Type::Tagged(_) if view_struct(t, d) => {
+            let mut out: Vec<Type> = Vec::new();
+            let fields: Vec<&Type> = match t {
+                Type::Struct(id) => d.structs[*id].fields.iter().map(|(_, f)| f).collect(),
+                Type::Tagged(id) => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).collect(),
+                _ => unreachable!(),
+            };
+            for f in fields {
+                for x in view_targets(f, d) {
+                    if !out.contains(&x) {
+                        out.push(x);
+                    }
+                }
+            }
+            out
+        }
         // A trait object view (milestone Y, YD39): the erased concrete type.
         Type::DynPtr(dt, View::Mut | View::Const) => vec![Type::Erased(dt.clone())],
         Type::Str => vec![Type::Int(IntTy::U8)],
@@ -546,6 +565,101 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
         Type::Struct(id) if view_inst_args(t, d).is_some_and(|args| args.iter().any(|a| view_like(a, d))) => d.structs[*id].fields.iter().flat_map(|(_, f)| view_targets(f, d)).collect(),
         _ => Vec::new(),
     }
+}
+
+/// Is `t` a view struct or view enum (milestone V-b, plan §37.3.2, VB25):
+/// a struct or enum marked `<'a>` on its declaration (any instance of a
+/// marked generic one)? Its `str` fields may hold any str, its other
+/// fields may be views, and it lives where views live.
+pub fn view_struct(t: &Type, d: &Defs) -> bool {
+    match t {
+        Type::Struct(id) => d.structs.get(*id).is_some_and(|s| s.views),
+        Type::Tagged(id) | Type::Enum(id) => d.enums.get(*id).is_some_and(|e| e.views),
+        _ => false,
+    }
+}
+
+/// Does a value of type `t` hold a view struct or enum (milestone V-b):
+/// itself, or a tuple, `Option` or `Result` holding one (by value)?
+pub fn holds_view_struct(t: &Type, d: &Defs) -> bool {
+    fn go(t: &Type, d: &Defs, depth: usize) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        if view_struct(t, d) {
+            return true;
+        }
+        match t {
+            Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
+            Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d, depth + 1))),
+            _ => false,
+        }
+    }
+    go(t, d, 0)
+}
+
+/// The view struct or enum a view of type `t` views (milestone V-b, plan
+/// §37.4.2): `*S`/`*const S` of one; None for any other type.
+pub fn viewed_struct(t: &Type, d: &Defs) -> Option<Type> {
+    match t {
+        Type::Ptr(e, View::Mut | View::Const) if view_struct(e, d) => Some((**e).clone()),
+        _ => None,
+    }
+}
+
+/// Does a value of type `t` hold a view that writes, so that VB49's
+/// read-only retyping would change some part of it (milestone V-b, plan
+/// §37.4.2, VB52 as VB59 says): a `*T` of any `T`, a `*dyn Tr` or a `[]T`,
+/// at any depth through by-value view struct fields, tuples, `Option`s,
+/// `Result`s and payloads; a type parameter counts as writable.
+pub fn holds_writable(t: &Type, d: &Defs) -> bool {
+    fn go(t: &Type, d: &Defs, depth: usize) -> bool {
+        if depth > 16 {
+            return true;
+        }
+        match t {
+            Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut) => true,
+            Type::Param(_) => true,
+            Type::Struct(id) if d.structs[*id].tuple || view_struct(t, d) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
+            Type::Tagged(id) if view_struct(t, d) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, depth + 1))),
+            Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d, depth + 1))),
+            _ => false,
+        }
+    }
+    go(t, d, 0)
+}
+
+/// Does the drop glue of a value of type `t` reach the program's `impl
+/// Drop`, at any depth (milestone V-b, plan §37.3.4, VB33): its own, a
+/// field's or payload's, an `Option`'s, an array's element's, a `box`'s
+/// or `[dyn]`'s target's? (A `box dyn` or a type parameter: may.)
+pub fn drop_runs_code(t: &Type, d: &Defs) -> bool {
+    fn go(t: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
+        if seen.contains(t) || seen.len() > 64 {
+            return false;
+        }
+        match t {
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if has_drop(t, d) => true,
+            Type::DynPtr(_, View::Own) | Type::Param(_) => true,
+            Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, View::Own) | Type::Slice(e, View::Own) => {
+                seen.push(t.clone());
+                go(e, d, seen)
+            }
+            Type::Struct(id) => {
+                seen.push(t.clone());
+                d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen))
+            }
+            Type::Tagged(id) => {
+                seen.push(t.clone());
+                d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, seen)))
+            }
+            _ => false,
+        }
+    }
+    if d.traits.impls.is_empty() {
+        return false;
+    }
+    go(t, d, &mut Vec::new())
 }
 
 /// The type arguments of an instance of a program's (or a library's)
@@ -578,7 +692,7 @@ pub fn view_instance(t: &Type, d: &Defs) -> bool {
 /// iterator adapter owning an `IntoIter` is both, moved, consumed and
 /// dropped as an owner, its loans tracked as a view's)?
 pub fn owner_value(t: &Type, d: &Defs) -> bool {
-    owns(t, d) && (!view_like(t, d) || view_instance(t, d))
+    owns(t, d) && (!view_like(t, d) || view_instance(t, d) || view_struct(t, d))
 }
 
 /// The view closure types (their template structs) a value of type `t`
@@ -640,7 +754,7 @@ pub fn holds_view_instance(t: &Type, d: &Defs) -> bool {
 /// plan §32.8.1): a tuple, or a view instance of a struct (its fields its
 /// elements).
 pub fn tuple_like(t: &Type, d: &Defs) -> bool {
-    is_tuple(t, d) || (matches!(t, Type::Struct(_)) && view_instance(t, d))
+    is_tuple(t, d) || (matches!(t, Type::Struct(_)) && (view_instance(t, d) || view_struct(t, d)))
 }
 
 /// Is `t` a closure-held view (milestone V-a, plan §32.3, VA2): a view
@@ -670,7 +784,7 @@ pub fn closure_held(t: &Type, d: &Defs) -> bool {
 /// temporaries, and carry the loans of the views they hold. `is_view`
 /// without the enums: the views themselves only.
 pub fn view_like(t: &Type, d: &Defs) -> bool {
-    t.is_view() || !view_targets(t, d).is_empty()
+    t.is_view() || view_struct(t, d) || !view_targets(t, d).is_empty()
 }
 
 /// Does type `t` mention the prelude's `Formatter` (milestone W's review,
@@ -700,9 +814,9 @@ pub fn view_writes(t: &Type, d: &Defs) -> bool {
     match t {
         Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut) => true,
         // A view instance of an enum (milestone V-a).
-        Type::Tagged(id) if view_instance(t, d) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| view_writes(f, d))),
+        Type::Tagged(id) if view_instance(t, d) || view_struct(t, d) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| view_writes(f, d))),
         Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| view_writes(a, d))),
-        Type::Struct(id) => (d.structs[*id].tuple || closure_of(*id, d).is_some() || view_instance(t, d)) && d.structs[*id].fields.iter().any(|(_, f)| view_writes(f, d)),
+        Type::Struct(id) => (d.structs[*id].tuple || closure_of(*id, d).is_some() || view_instance(t, d) || view_struct(t, d)) && d.structs[*id].fields.iter().any(|(_, f)| view_writes(f, d)),
         _ => false,
     }
 }
@@ -763,6 +877,17 @@ fn reaches(from: &Type, to: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
         }),
         Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, View::Own) | Type::Slice(e, View::Own) => reaches(e, to, d, seen),
         Type::String => reaches(&Type::Int(IntTy::U8), to, d, seen),
+        // A view struct (milestone V-b, plan §37.3.4) reaches through its
+        // views too (`fn src(lx: *const Lexer) -> str` views what `lx`
+        // holds).
+        Type::Struct(_) | Type::Tagged(_) if view_struct(from, d) => {
+            let fields: Vec<Type> = match from {
+                Type::Struct(id) => d.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect(),
+                Type::Tagged(id) => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned()).collect(),
+                _ => unreachable!(),
+            };
+            fields.iter().any(|f| reaches(f, to, d, seen) || view_targets(f, d).iter().any(|x| x.erase_const() == to.erase_const() || reaches(x, to, d, seen)))
+        }
         Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| reaches(f, to, d, seen)),
         Type::Tagged(id) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| reaches(f, to, d, seen))),
         // A type parameter (milestone W, plan §25.10): besides itself, the
@@ -1903,6 +2028,10 @@ pub struct StructDef {
     /// closure expression (on the template; an instance's is its
     /// template's, `closure_of`).
     pub closure: Option<Box<ClosureDef>>,
+    /// Marked `struct Lexer<'a>` (milestone V-b, plan §37.3.2, VB25): a
+    /// view struct, whose `str` fields may view what it doesn't own and
+    /// whose other fields may be views. An instance's is its template's.
+    pub views: bool,
 }
 
 /// Which of the `Fn` traits a closure has (milestone J, plan §30.4.3): the
@@ -2039,7 +2168,7 @@ pub fn is_closure(t: &Type, d: &Defs) -> bool {
 impl StructDef {
     /// A struct (or tuple) of these fields, without attributes.
     pub fn plain(name: String, fields: Vec<(String, Type)>) -> StructDef {
-        StructDef { name, fields, tuple: false, packed: None, align: None, generic: None, union: false, bits: Vec::new(), pads: Vec::new(), params: Vec::new(), inst: None, allow_zero: false, closure: None }
+        StructDef { name, fields, tuple: false, packed: None, align: None, generic: None, union: false, bits: Vec::new(), pads: Vec::new(), params: Vec::new(), inst: None, allow_zero: false, closure: None, views: false }
     }
 
     /// Field `i`'s width if it is a bitfield (milestone Q2).
@@ -2232,6 +2361,9 @@ pub struct EnumDef {
     pub inst: Option<(EnumId, Vec<Type>)>,
     /// `#[allow(all_zero_drop)]` (milestone A), as `StructDef::allow_zero`.
     pub allow_zero: bool,
+    /// Marked `enum Tok<'a>` (milestone V-b, VB25): a view enum, as
+    /// `StructDef::views`.
+    pub views: bool,
 }
 
 /// The built-in generic enums (milestone O). Each instantiation is an
@@ -2448,7 +2580,7 @@ impl Enums {
             Builtin::Option => vec![v("None", 0, Vec::new()), v("Some", 1, vec![args[0].clone()])],
             Builtin::Result => vec![v("Ok", 0, vec![args[0].clone()]), v("Err", 1, vec![args[1].clone()])],
         };
-        let id = self.push(EnumDef { name, tag: IntTy::U8, variants, tagged: true, generic: Some((b, args.clone())), params: Vec::new(), inst: None, allow_zero: false });
+        let id = self.push(EnumDef { name, tag: IntTy::U8, variants, tagged: true, generic: Some((b, args.clone())), params: Vec::new(), inst: None, allow_zero: false, views: false });
         self.generic.borrow_mut().insert((b, args), id);
         if self.j_ctx.get() {
             self.j_only.borrow_mut().insert(id);
@@ -3043,7 +3175,8 @@ pub fn struct_instance(tmpl: StructId, args: Vec<Type>, d: Defs) -> StructId {
     let deferred = d.structs.deferred.borrow().is_some();
     let fields = if deferred { Vec::new() } else { struct_inst_fields(tmpl, &args, d) };
     let allow_zero = d.structs[tmpl].allow_zero;
-    d.structs.seg.set(id, StructDef { inst: Some((tmpl, args)), allow_zero, ..StructDef::plain(name, fields) });
+    let views = d.structs[tmpl].views;
+    d.structs.seg.set(id, StructDef { inst: Some((tmpl, args)), allow_zero, views, ..StructDef::plain(name, fields) });
     d.structs.reserved.borrow_mut().remove(&id);
     if let Some(v) = d.structs.deferred.borrow_mut().as_mut() {
         v.push(id);
@@ -3082,7 +3215,7 @@ pub fn enum_instance(tmpl: EnumId, args: Vec<Type>, d: Defs) -> EnumId {
             v.fields = fs;
         }
     }
-    d.enums.seg.set(id, EnumDef { name, tag: t.tag, variants, tagged: t.tagged, generic: None, params: Vec::new(), inst: Some((tmpl, args)), allow_zero: t.allow_zero });
+    d.enums.seg.set(id, EnumDef { name, tag: t.tag, variants, tagged: t.tagged, generic: None, params: Vec::new(), inst: Some((tmpl, args)), allow_zero: t.allow_zero, views: t.views });
     d.enums.reserved.borrow_mut().remove(&id);
     if let Some(v) = d.enums.deferred.borrow_mut().as_mut() {
         v.push(id);

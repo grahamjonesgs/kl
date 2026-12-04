@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q28): `r.s = b; drop(a)` (a local's field).
+// V-b: REF (element assignment adds loans); rustc: E0505.
+
+struct Rest<'a> { s: str }
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var r = Rest { s: a };
+    print(r.s, " ");
+    r.s = b;
+    drop(a);
+    print(r.s, "\n");
+}
+
+// error: cannot move `a` while a read-only view of `a[..]` is in use

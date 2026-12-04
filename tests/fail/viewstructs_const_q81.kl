@@ -1,0 +1,24 @@
+// Milestone V-b1 (plan §37.16, probe q81): x/c1_tuple_copy_out.kl: `let c = self.t;` of a `(In, i64)` field.
+// V-b: REF (VB54); rustc: E0507.
+
+// F4: VB49's copy refusal names view struct and enum values; a tuple holding one is copied out.
+struct In<'a> { w: *[dyn]i64 }
+struct Out<'a> { t: (In, i64) }
+impl Out {
+    fn grow(self) {                // `self`: H_self read-only (VB40)
+        let c = self.t;            // a tuple, not a view struct: not refused; `In` has no read-only form
+        c.0.w.push(9); c.0.w.push(9); c.0.w.push(9); c.0.w.push(9);   // `c` is a local: writable
+    }
+}
+fn f(p: *const Out) {
+    let s = p.t.0.w[..];           // a read-only child of H_p
+    p.grow();                      // lends H_p as a read: no conflict with s
+    print(s[0], "\n");             // freed buffer
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    let o = Out { t: (In { w: &v }, 0) };
+    f(&o);
+}
+
+// error: can't copy `self.t` out of a read-only view: it holds a writable view

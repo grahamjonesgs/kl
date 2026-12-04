@@ -243,7 +243,7 @@ fn recheck(prog: &Program, first: FuncId, diags: &mut Diags) {
                 bad.push((e.span, format!("an expression's type ({}) still has a type parameter", crate::types::type_name(&e.ty, d, Form::Shown))));
             }
             let block_ty = match &e.kind {
-                H::If(_, b, _) | H::While(_, b) | H::Loop(b) | H::Block(b) | H::ForRange(_, _, _, _, b) | H::ForEach(_, _, b) => Some(&b.ty),
+                H::If(_, b, _) | H::While(_, b) | H::Loop(b) | H::Block(b) | H::ForRange(_, _, _, _, b) | H::ForEach(_, _, b) | H::ForEachRef(_, _, b, _) => Some(&b.ty),
                 _ => None,
             };
             if block_ty.is_some_and(|t| !laid_out(t, &d, &mut Vec::new())) {
@@ -809,7 +809,7 @@ pub(super) fn subst_expr(e: &mut Expr, map: &[(ParamId, Type)], d: &Defs, errors
 fn blocks_of(e: &mut Expr) -> Vec<&mut Block> {
     match &mut e.kind {
         H::If(_, t, _) => vec![t],
-        H::While(_, b) | H::Loop(b) | H::Block(b) | H::ForRange(_, _, _, _, b) | H::ForEach(_, _, b) => vec![b],
+        H::While(_, b) | H::Loop(b) | H::Block(b) | H::ForRange(_, _, _, _, b) | H::ForEach(_, _, b) | H::ForEachRef(_, _, b, _) => vec![b],
         H::RegWait(w) => w.within.as_mut().map(|(_, _, b)| b).into_iter().collect(),
         _ => Vec::new(),
     }
@@ -975,7 +975,7 @@ pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
             walk_expr_mut(hi, f);
             walk_block_mut(b, f);
         }
-        H::ForEach(_, s, b) => {
+        H::ForEach(_, s, b) | H::ForEachRef(_, s, b, _) => {
             walk_expr_mut(s, f);
             walk_block_mut(b, f);
         }

@@ -1,0 +1,13 @@
+// Milestone V-b1 (plan §37.16, probe q30): `r.skip(r.n)`.
+// V-b: acc b1 `llo 4` (two-phase); rustc: same.
+
+struct Rest<'a> { s: str, n: i64 }
+impl Rest { fn skip(var self, k: i64) { self.s = self.s[k..]; self.n += k; } }
+fn main() {
+    let a = format("hello");
+    var r = Rest { s: a, n: 2 };
+    r.skip(r.n);
+    print(r.s, " ", r.n, "\n");
+}
+
+// out: llo 4

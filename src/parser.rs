@@ -1043,13 +1043,64 @@ impl Parser<'_> {
     /// A list of type parameters, `<T, U: Ord + Copy>` (`<` is next;
     /// milestone U).
     fn generic_params(&mut self) -> PResult<Vec<GenericParam>> {
+        self.generic_params_marked(None)
+    }
+
+    /// `generic_params`, and for a struct's or enum's declaration
+    /// (`mark` given) its view mark, a lifetime first in the list (milestone
+    /// V-b, plan §37.3.2, VB25: `struct Lexer<'a>`, `struct Window<'a, T>`).
+    /// A lifetime anywhere else is an error with a fix deleting it.
+    fn generic_params_marked(&mut self, mut mark: Option<&mut Option<Ident>>) -> PResult<Vec<GenericParam>> {
         use crate::diag::Diag;
         self.mark(Role::AngleOpen);
         let open = self.bump().span;
         let mut out = Vec::new();
         loop {
+            if let Tok::Label(l) = self.peek().clone() {
+                let span = self.span();
+                let first = out.is_empty() && mark.as_ref().is_some_and(|m| m.is_none());
+                if first && l != "static" {
+                    self.bump();
+                    if let Some(m) = mark.as_deref_mut() {
+                        *m = Some(Ident { name: l, span });
+                    }
+                    if !self.eat(&Tok::Comma) {
+                        break;
+                    }
+                    continue;
+                }
+                // The text to delete: the lifetime and its comma.
+                let after = *self.peek_at(1) == Tok::Comma;
+                let alone = out.is_empty() && mark.as_ref().is_none_or(|m| m.is_none()) && matches!(self.peek_at(1), Tok::Gt);
+                let del = if alone {
+                    open.to(self.peek_span_at(1))
+                } else if after {
+                    Span { lo: span.lo, hi: self.peek_span_at(2).lo }
+                } else {
+                    let prev = out.last().map(|g: &GenericParam| g.span.hi).or_else(|| mark.as_ref().and_then(|m| m.as_ref().map(|i| i.span.hi))).unwrap_or(span.lo);
+                    Span { lo: prev, hi: span.hi }
+                };
+                let d = match &mark {
+                    Some(_) if l == "static" => Diag::error(span, "`'static` doesn't mark a struct: a struct that holds views is marked with one lifetime, `<'a>`")
+                        .note(None, "the mark says that the struct's `str` fields (and its view fields) may view what it doesn't own; a struct of static strs needs no mark")
+                        .fix("use `'a`", vec![(span, "'a".to_string())]),
+                    Some(Some(m)) => Diag::error(span, format!("one `'{}` marks a struct that holds views; Kl doesn't tell them apart", m.name))
+                        .note(None, "Kl checks views without lifetimes: the one mark says that the struct holds views")
+                        .fix("delete the lifetime", vec![(del, String::new())]),
+                    Some(None) => Diag::error(span, format!("the mark `'{l}` comes first, before the type parameters"))
+                        .fix("delete the lifetime", vec![(del, String::new())]),
+                    None => Diag::error(span, format!("`'{l}` only marks the declaration of a struct or enum that holds views (`struct Lexer<'a>`): Kl checks views without lifetimes"))
+                        .fix("delete the lifetime", vec![(del, String::new())]),
+                };
+                self.diags.push(d);
+                self.bump();
+                if !self.eat(&Tok::Comma) {
+                    break;
+                }
+                continue;
+            }
             if self.at_close_angle() {
-                if out.is_empty() {
+                if out.is_empty() && mark.as_ref().is_none_or(|m| m.is_none()) {
                     self.diags.push(Diag::error(open.to(self.span()), "`<>` declares no type parameters").help("leave out `<>`, or name the parameters: `<T>`"));
                 }
                 break;
@@ -1137,13 +1188,31 @@ impl Parser<'_> {
         let mut args = Vec::new();
         if self.at(&Tok::Lt) {
             self.mark(Role::AngleOpen);
-            self.bump();
+            let open = self.bump().span;
             loop {
-                match self.peek() {
+                match self.peek().clone() {
                     Tok::Ident(_) => {
                         let a = self.ident("a type parameter").expect("at a name");
                         args.push(a)
                     },
+                    // A lifetime (milestone V-b, VB25): only a struct's or
+                    // enum's declaration is marked.
+                    Tok::Label(l) => {
+                        let span = self.span();
+                        let del = match (args.last(), self.peek_at(1)) {
+                            (None, Tok::Gt) => open.to(self.peek_span_at(1)),
+                            (_, Tok::Comma) => Span { lo: span.lo, hi: self.peek_span_at(2).lo },
+                            (Some(a), _) => Span { lo: a.span.hi, hi: span.hi },
+                            (None, _) => span,
+                        };
+                        let write = if args.is_empty() && matches!(self.peek_at(1), Tok::Gt) { format!("; write `{}`", ty.name) } else { String::new() };
+                        self.diags.push(
+                            Diag::error(span, format!("`'{l}` only marks the declaration: Kl checks views without lifetimes{write}"))
+                                .note(None, "a struct or enum that holds views is marked once, where it is declared (`struct Lexer<'a> { .. }`); its uses, `impl`s and signatures name it without the lifetime")
+                                .fix("delete the lifetime", vec![(del, String::new())]),
+                        );
+                        self.bump();
+                    }
                     _ => {
                         self.diags.push(
                             Diag::error(self.span(), "an `impl` of a generic type names it with its own parameters: `impl<T> Stack<T>`")
@@ -1939,7 +2008,8 @@ impl Parser<'_> {
             None
         };
         let name = self.ident(if union.is_some() { "a union name" } else { "a struct name" })?;
-        let generics = if self.at(&Tok::Lt) { self.generic_params()? } else { Vec::new() };
+        let mut views = None;
+        let generics = if self.at(&Tok::Lt) { self.generic_params_marked(Some(&mut views))? } else { Vec::new() };
         self.where_refused("a struct")?;
         self.expect(&Tok::LBrace, "`{`")?;
         let mut fields = Vec::new();
@@ -1960,13 +2030,14 @@ impl Parser<'_> {
             }
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
-        Ok(StructDecl { name, public: false, generics, fields, attrs: Vec::new(), union })
+        Ok(StructDecl { name, public: false, generics, views, fields, attrs: Vec::new(), union })
     }
 
     fn enum_decl(&mut self) -> PResult<EnumDecl> {
         self.expect(&Tok::Enum, "`enum`")?;
         let name = self.ident("an enum name")?;
-        let generics = if self.at(&Tok::Lt) { self.generic_params()? } else { Vec::new() };
+        let mut views = None;
+        let generics = if self.at(&Tok::Lt) { self.generic_params_marked(Some(&mut views))? } else { Vec::new() };
         let tag = if self.eat(&Tok::Colon) { Some(self.type_expr()?) } else { None };
         self.expect(&Tok::LBrace, "`{`")?;
         let mut variants = Vec::new();
@@ -2014,7 +2085,7 @@ impl Parser<'_> {
             }
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
-        Ok(EnumDecl { name, public: false, generics, tag, variants, attrs: Vec::new() })
+        Ok(EnumDecl { name, public: false, generics, views, tag, variants, attrs: Vec::new() })
     }
 
     /// An integer literal (an address, offset or bit number) and its span.
@@ -2234,15 +2305,42 @@ impl Parser<'_> {
                 // (milestone U). A `<<` outside a cast opens two (milestone
                 // I: `Option<<T as Iterator>.Item>`).
                 if (self.at(&Tok::Lt) || (self.at(&Tok::Shl) && !self.in_cast)) && (!self.in_cast || !plain_builtin_type(&id.name)) {
-                    self.open_angle();
-                    let mut args = Vec::new();
+                    let open = self.open_angle();
+                    let mut args: Vec<TypeExpr> = Vec::new();
+                    let mut lifetimes = false;
                     loop {
+                        // A lifetime in a use (milestone V-b, VB25): only a
+                        // declaration is marked (`Lexer<'a>` is `Lexer`).
+                        if let Tok::Label(l) = self.peek().clone() {
+                            let span = self.span();
+                            let del = match (args.last(), self.peek_at(1)) {
+                                (None, Tok::Gt) => open.to(self.peek_span_at(1)),
+                                (_, Tok::Comma) => Span { lo: span.lo, hi: self.peek_span_at(2).lo },
+                                (Some(a), _) => Span { lo: a.span.hi, hi: span.hi },
+                                (None, _) => span,
+                            };
+                            let write = if args.is_empty() && matches!(self.peek_at(1), Tok::Gt) { format!("; write `{}`", id.name) } else { String::new() };
+                            self.diags.push(
+                                crate::diag::Diag::error(span, format!("`'{l}` only marks the declaration: Kl checks views without lifetimes{write}"))
+                                    .note(None, "a struct or enum that holds views is marked once, where it is declared (`struct Lexer<'a> { .. }`); its uses, `impl`s and signatures name it without the lifetime")
+                                    .fix("delete the lifetime", vec![(del, String::new())]),
+                            );
+                            lifetimes = true;
+                            self.bump();
+                            if !self.eat(&Tok::Comma) || self.at_close_angle() {
+                                break;
+                            }
+                            continue;
+                        }
                         args.push(self.type_expr()?);
                         if !self.eat(&Tok::Comma) || self.at_close_angle() {
                             break;
                         }
                     }
                     let end = self.close_angle()?;
+                    if lifetimes && args.is_empty() {
+                        return Ok(TypeExpr { kind: TypeExprKind::Name(id.name), span: id.span.to(end) });
+                    }
                     return Ok(TypeExpr { kind: TypeExprKind::Generic(id.clone(), args), span: id.span.to(end) });
                 }
                 Ok(TypeExpr { kind: TypeExprKind::Name(id.name), span: id.span })

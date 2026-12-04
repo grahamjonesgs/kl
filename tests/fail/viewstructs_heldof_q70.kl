@@ -1,0 +1,20 @@
+// Milestone V-b1 (plan §37.16, probe q70): x/c1_heldof_reassign.kl: `let u = pr.lx; pr = Parser { lx: &b }; let s = u.src; drop(t1)`.
+// V-b: REF (VB47: `held_of[u]` is a snapshot holding `t1`'s loan; Vb0c: acc); rustc: E0505.
+
+// V-b1 as designed, if held_of[u] is "X's variable" (not a snapshot): accepted; a use after free
+struct Lexer<'a> { src: str, pos: i64 }
+struct Parser<'a> { lx: *const Lexer }
+fn main() {
+    let t1 = format("first text");
+    let t2 = format("second");
+    let a = Lexer { src: t1[..], pos: 0 };
+    let b = Lexer { src: t2[..], pos: 0 };
+    var pr = Parser { lx: &a };
+    let u = pr.lx;              // held_of[u] = pr's variable, at [lx]
+    pr = Parser { lx: &b };     // pr's variable now holds &b's and t2's loans
+    let s = u.src;              // a copy of held_of[u]: t2's loan, not t1's
+    drop(t1);                   // nothing live holds t1's loan
+    print(s, " ", pr.lx.pos, "\n");
+}
+
+// error: cannot move `t1` while a read-only view of `t1[..]` is in use

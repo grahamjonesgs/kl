@@ -1,0 +1,20 @@
+// Milestone V-b1 (plan §37.10.1, VB30, VB44): a closure whose body loops over a
+// view with `for y in q`, writing through `y`, writes through `q`: the
+// kinds walk's `ForEachRef` arm makes it `FnMut` (q59, rustc E0525).
+
+fn call<F: Fn()>(f: F) {
+    f();
+}
+
+fn main() {
+    var p: [dyn]String = [];
+    append(&p, format("b"));
+    let q = &p;
+    call(|| {
+        for y in q {
+            append(y, "x");
+        }
+    });
+}
+
+// error: is `FnMut`, but `call` needs `Fn()` of `F`

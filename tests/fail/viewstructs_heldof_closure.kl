@@ -1,0 +1,27 @@
+// Milestone V-b1 (plan §37.5.4, VB38): a closure's copy of a view of a
+// view struct: the write through it in the body is the held write's,
+// checked (a parameter's text stored in a view struct it doesn't hold).
+
+struct Rest<'a> {
+    s: str,
+}
+
+fn put(r: *Rest, t: str) {
+    let p = r;
+    var f = || {
+        p.s = t;
+    };
+    f();
+}
+
+fn main() {
+    let a = format("one");
+    var r = Rest { s: a[..] };
+    {
+        let b = format("two");
+        put(&r, b[..]);
+    }
+    print(r.s, "\n");
+}
+
+// error: can't store `t` in `p.s`: through `p`, a `Rest` may only take views of what it holds

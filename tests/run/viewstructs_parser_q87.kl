@@ -1,0 +1,28 @@
+// Milestone V-b1 (plan §37.16, probe q87): x/p5_two_children_callee.kl: two held-child results in a callee over `[]const i64`.
+// V-b: acc b1 `9 9` (VB52; Vb0d: REF); rustc: same.
+
+// F5: H_p is writable whenever `p` is, even when the struct holds only read-only views, so two
+// held-child results can coexist at `main` (per-loan lending) but not in a callee.
+struct It<'a> { s: []const i64 }
+impl It {
+    fn next(var self) -> Option<*const i64> {
+        if self.s.len == 0 { return None; }
+        let x = &self.s[0];
+        self.s = self.s[1..];
+        Some(x)                       // held child
+    }
+}
+fn two(p: *It) -> i64 {
+    let a = p.next().unwrap();        // a read-only child of H_p
+    let b = p.next().unwrap();        // LendHeld writes through H_p (writable): conflicts with `a`
+    *a + *b
+}
+fn main() {
+    let xs = [4, 5, 6];
+    var it = It { s: xs[..] };
+    let a = it.next().unwrap(); let b = it.next().unwrap();   // accepted at main (§37.4.3)
+    var it2 = It { s: xs[..] };
+    print(*a + *b, " ", two(&it2), "\n");                      // 9 9
+}
+
+// out: 9 9

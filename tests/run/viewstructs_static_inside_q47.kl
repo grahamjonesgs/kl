@@ -1,0 +1,15 @@
+// Milestone V-b1 (plan §37.16, probe q47): a static `Info { name: str }` inside `Lexer<'a>`; `&lx.info.name` kept in a global `[dyn]str`.
+// V-b: acc b1 `text lexer` (MINOR 2's static field); rustc: same.
+
+struct Info { name: str }
+struct Lexer<'a> { src: str, info: Info }
+var NAMES: [dyn]str = [];
+fn main() {
+    let t = format("text");
+    let lx = Lexer { src: t, info: Info { name: "lexer" } };
+    let q = &lx.info.name;
+    NAMES.push(*q);
+    print(lx.src, " ", NAMES[0], "\n");
+}
+
+// out: text lexer
