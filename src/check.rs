@@ -459,9 +459,14 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
     crate::own::check(&prog, diags);
-    let drop_plans = if diags.has_errors() { Vec::new() } else { crate::borrow::check(&prog, diags) };
-    // (The editor: what a view struct's methods return, milestone V-b.)
-    crate::ide::held_results(&prog);
+    let drop_plans = if diags.has_errors() {
+        Vec::new()
+    } else {
+        let plans = crate::borrow::check(&prog, diags);
+        // (The editor: what a view struct's methods return, milestone V-b.)
+        crate::ide::held_results(&prog);
+        plans
+    };
     hidden_names(diags);
     if diags.has_errors() {
         return None;

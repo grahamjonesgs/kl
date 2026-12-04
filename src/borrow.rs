@@ -62,8 +62,10 @@ use crate::types::{owns, view_like, view_writes, Type, View};
 
 pub fn check(prog: &Program, diags: &mut Diags) -> Vec<(usize, crate::drops::FnDrops)> {
     let all: Vec<usize> = (0..prog.funcs.len()).collect();
-    let plans = check_funcs(prog, &all, diags);
-    view_items(prog, diags);
+    let classes = held_classes(prog);
+    let plans = check_with(prog, &all, diags, &classes);
+    view_items(prog, diags, &classes);
+    LAST_CLASSES.with(|c| *c.borrow_mut() = Some(classes));
     plans
 }
 
@@ -72,12 +74,11 @@ pub fn check(prog: &Program, diags: &mut Diags) -> Vec<(usize, crate::drops::FnD
 /// view parameter's view struct holds (held copy or child), or static
 /// views (no view parameter). Else an item could view the iterator itself,
 /// and change when it advances (Rust has no lending iterators either).
-fn view_items(prog: &Program, diags: &mut Diags) {
+fn view_items(prog: &Program, diags: &mut Diags, classes: &Classes) {
     let d = prog.defs();
     if !prog.traits.impls.iter().any(|i| i.assoc.iter().any(|t| view_like(t, &d))) {
         return;
     }
-    let classes = held_classes(prog);
     for im in &prog.traits.impls {
         let Some(a) = im.assoc.iter().position(|t| view_like(t, &d)) else { continue };
         let Some(td) = prog.traits.defs.get(im.trait_.0) else { continue };
@@ -106,16 +107,21 @@ fn view_items(prog: &Program, diags: &mut Diags) {
 /// `check` of the functions `ids` only (milestone U: the instances); with
 /// what drops.rs decided for each (milestone A).
 pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) -> Vec<(usize, crate::drops::FnDrops)> {
+    // The held results' classes (milestone V-b, plan §37.4.3), before any
+    // function is checked: its callers' checks use them.
+    let classes = held_classes(prog);
+    check_with(prog, ids, diags, &classes)
+}
+
+/// `check_funcs` with the held results' classes computed.
+fn check_with(prog: &Program, ids: &[usize], diags: &mut Diags, classes: &Classes) -> Vec<(usize, crate::drops::FnDrops)> {
     let mut out: Vec<Diag> = Vec::new();
     let mut plans = Vec::new();
     // A C function (`extern fn`) has no body to check; calls of it are
     // checked as calls of a Kl function with its signature.
-    // The held results' classes (milestone V-b, plan §37.4.3), before any
-    // function is checked: its callers' checks use them.
-    let classes = held_classes(prog);
     for &id in ids.iter().filter(|&&i| !prog.funcs[i].bodiless()) {
         let f = &prog.funcs[id];
-        let cfg = Builder::build(prog, f, &classes);
+        let cfg = Builder::build(prog, f, classes);
         out.extend(cfg.errors.iter().cloned());
         Moves::new(prog, f, &cfg).run(&mut out);
         // The drops (milestone A), before the loans: a drop that drops
@@ -182,31 +188,103 @@ pub fn held_classes(prog: &Program) -> Classes {
     if cands.is_empty() {
         return classes;
     }
-    loop {
-        let mut changed = false;
-        for &i in &cands {
-            let f = &prog.funcs[i];
-            let cfg = Builder::build(prog, f, &classes);
-            let (c, p) = crate::loans::Loans::new(prog, f, &cfg).classify();
-            let old = classes[&i].clone();
-            let class = old.0.min(c);
-            let part = match (&old.1, p) {
-                (None, p) => p,
-                (Some(a), None) => Some(a.clone()),
-                (Some((a, ae)), Some((b, be))) => {
-                    let n = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-                    Some((a[..n].to_vec(), *ae && be && n == a.len() && n == b.len()))
+    // (Vbf-3: a worklist. The candidates each one calls, directly or by a
+    // trait method an `impl` of which is a candidate; a candidate is judged
+    // again only when one of those changed. Seeded callees first.)
+    let d = prog.defs();
+    let is_cand: BTreeSet<usize> = cands.iter().copied().collect();
+    let mut callees: HashMap<usize, BTreeSet<usize>> = HashMap::new();
+    for &i in &cands {
+        let mut out = BTreeSet::new();
+        crate::own::walk_block(
+            &prog.funcs[i].body,
+            &mut |e| {
+                if let H::Call(g, _, _) | H::DynCall(g, _, _) | H::FuncRef(g, _) = &e.kind {
+                    if is_cand.contains(g) {
+                        out.insert(*g);
+                    }
+                    if let Some((t, mi)) = crate::types::trait_method_of(*g, &d) {
+                        for im in prog.traits.impls.iter().filter(|im| im.trait_ == t) {
+                            if let Some(Some(h)) = im.methods.get(mi)
+                                && is_cand.contains(h)
+                            {
+                                out.insert(*h);
+                            }
+                        }
+                    }
                 }
-            };
-            if (class, part.clone()) != old {
-                classes.insert(i, (class, part));
-                changed = true;
-            }
-        }
-        if !changed {
-            return classes;
+            },
+            &mut |_| {},
+        );
+        callees.insert(i, out);
+    }
+    let mut callers: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (&i, cs) in &callees {
+        for &c in cs {
+            callers.entry(c).or_default().push(i);
         }
     }
+    // Callees first (a depth-first post-order of the call graph).
+    let mut order: Vec<usize> = Vec::new();
+    let mut seen: BTreeSet<usize> = BTreeSet::new();
+    for &root in &cands {
+        let mut stack: Vec<(usize, bool)> = vec![(root, false)];
+        while let Some((n, done)) = stack.pop() {
+            if done {
+                order.push(n);
+                continue;
+            }
+            if !seen.insert(n) {
+                continue;
+            }
+            stack.push((n, true));
+            for &c in callees.get(&n).into_iter().flatten() {
+                if !seen.contains(&c) {
+                    stack.push((c, false));
+                }
+            }
+        }
+    }
+    let mut work: std::collections::VecDeque<usize> = order.into_iter().collect();
+    let mut queued: BTreeSet<usize> = work.iter().copied().collect();
+    while let Some(i) = work.pop_front() {
+        queued.remove(&i);
+        let f = &prog.funcs[i];
+        let cfg = Builder::build(prog, f, &classes);
+        let (c, p) = crate::loans::Loans::new(prog, f, &cfg).classify();
+        let old = classes[&i].clone();
+        let class = old.0.min(c);
+        let part = match (&old.1, p) {
+            (None, p) => p,
+            (Some(a), None) => Some(a.clone()),
+            (Some((a, ae)), Some((b, be))) => {
+                let n = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+                Some((a[..n].to_vec(), *ae && be && n == a.len() && n == b.len()))
+            }
+        };
+        if (class, part.clone()) != old {
+            classes.insert(i, (class, part));
+            for &k in callers.get(&i).into_iter().flatten() {
+                if queued.insert(k) {
+                    work.push_back(k);
+                }
+            }
+        }
+    }
+    classes
+}
+
+thread_local! {
+    /// The held results' classes of the last whole program `check` judged
+    /// (milestone V-b, Vbf-11): computed once a compile, for the editor's
+    /// hover too.
+    static LAST_CLASSES: std::cell::RefCell<Option<Classes>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The classes `check` computed for the program it checked last (or a new
+/// computation, if none).
+pub fn last_classes(prog: &Program) -> Classes {
+    LAST_CLASSES.with(|c| c.borrow().clone()).unwrap_or_else(|| held_classes(prog))
 }
 
 /// The view of a view struct a place expression is reached through
