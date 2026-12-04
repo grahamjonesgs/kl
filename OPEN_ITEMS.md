@@ -1608,6 +1608,24 @@ items) by the same route, merging each after the board tests.
   The boundary corpus has 79 programs: 69 agree with rustc, none is
   accepted where rustc refuses, and 10 are listed costs. LT-S ≈ +2,710.
   Judgement: LT-S is ready to build, with rule 3c's unit tests first.
+  **LT0g**: the sixth round's answers (plan §38.19: 2 BLOCKER, 3 MINOR,
+  3 NIT), taking the simplest sound option for swaps.
+  - Swaps (LD72):
+    - exact exchange of records only for two whole locals and for two
+      sibling parts with no owner on either path;
+    - every other same-local swap uses V-b1's forget form (union at both
+      sides and every holder between, facts dropped);
+    - every swap fires its local's taint.
+  - Leaf stores are checked unconditionally, refused where made (LD73).
+  - `holds_held` excludes `[dyn]str`, `[N]str` and `box dyn` (LD74; main's
+    `gr1` kept).
+  - The "matches V-b1" claim is corrected: LT-S replaces V-b1's
+    forget-only Vbf-19/20 in the two exact cases.
+
+  The cost: `fg2`, a non-sibling swap inside a callee, then a tuple of
+  the parts. The boundary corpus has 88 programs: 77 agree with rustc,
+  none is accepted where rustc refuses, and 11 are listed costs. LT-S
+  ≈ +2,740. Judgement: ready to build, with rule 3c's unit tests first.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
