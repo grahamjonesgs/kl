@@ -1,0 +1,18 @@
+// Milestone V-b1, fix Vbf-7 (the built core review's BLOCKER 1, ra7): a whole
+// assignment of a view-struct local is a write to its place, so a live view
+// of it (`&lx`, or a closure that captured it by view) refuses it (rustc
+// E0506).
+
+enum Tok<'a> { W(str), N }
+fn main() {
+    let t = format("aaa");
+    var e = Tok.W(t[..]);
+    let p = &e;
+    {
+        let t2 = format("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        e = Tok.W(t2[..]);
+    }
+    match *p { Tok.W(s) => print(s, "\n"), Tok.N => {} }
+}
+
+// error: cannot assign to `e` while a view of `e` is in use

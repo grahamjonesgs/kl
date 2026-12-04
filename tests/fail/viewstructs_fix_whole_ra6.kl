@@ -1,0 +1,23 @@
+// Milestone V-b1, fix Vbf-7 (the built core review's BLOCKER 1, ra6): a whole
+// assignment of a view-struct local is a write to its place, so a live view
+// of it (`&lx`, or a closure that captured it by view) refuses it (rustc
+// E0506).
+
+struct Lexer<'a> { src: str, pos: i64 }
+fn show(p: *const Lexer, q: *Lexer) {}
+fn main() {
+    let t = format("aaa");
+    var lx = Lexer { src: t[..], pos: 0 };
+    var other = Lexer { src: "s", pos: 0 };
+    var q = &lx;
+    let p = &lx;
+    q = &other;
+    {
+        let t2 = format("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        var k = 0;
+        while k < 1 { lx = Lexer { src: t2[..], pos: k }; k += 1; }
+    }
+    print(p.src, " ", q.src, "\n");
+}
+
+// error: cannot assign to `lx` while a view of `lx` is in use

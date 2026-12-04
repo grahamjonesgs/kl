@@ -1943,6 +1943,11 @@ impl<'a> Builder<'a> {
                         let path = Some(Path { root: Root::Local(id), proj: Vec::new() });
                         self.emit(Ev::Drop { id: did, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None });
                         self.emit(Ev::Init(pl));
+                    } else if self.cur.is_some() && crate::types::holds_view_struct(&p.ty, &self.prog.defs()) {
+                        // A view struct's place is written (milestone V-b,
+                        // Vbf-7): a live `&lx` would read what it held.
+                        let pl = Place::Path(Path { root: Root::Local(id), proj: Vec::new() });
+                        self.write(pl, p.span, WriteKind::Assign);
                     }
                     let srcs = v.into_iter().collect();
                     self.emit(Ev::Copy { dst: lv, srcs });
