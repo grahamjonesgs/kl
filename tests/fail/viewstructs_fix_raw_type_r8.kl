@@ -1,0 +1,11 @@
+// Milestone V-b1, fix Vbf-13 (the fix verification's MINOR 2, r8): no raw
+// pointer type to a value holding a view struct, wherever a type is written
+// (a global, a field, an `extern fn`'s result), not only in a cast (Vbf-10).
+
+struct L<'a> { src: str, pos: i64 }
+extern fn calloc(n: u64, m: u64) -> *raw L;
+var G: *raw L = null;
+fn keep() { let t = format("hello world, a long enough text"); unsafe { G = calloc(1, 64); (*G).src = t[..]; } }
+fn main() { keep(); let j = format("cccccccccccccccccccccccccccccccccccccc"); let s = unsafe { (*G).src }; print(s, j.len, "\n"); }
+
+// error: a raw pointer can't point to an `L`: it holds views, which a raw pointer would let outlive what they view

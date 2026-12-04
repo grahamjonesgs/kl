@@ -5844,11 +5844,7 @@ impl FnChecker<'_> {
             && crate::types::holds_view_struct(t, &self.g.defs())
         {
             let shown = self.show(t).to_string();
-            self.diags.push(
-                Diag::error(te.span, format!("a raw pointer can't point to {}: it holds views, which a raw pointer would let outlive what they view", crate::names::a_code(&shown)))
-                    .note(None, crate::names::VIEW_STORAGE_NOTE)
-                    .help("keep indexes into the text, or a String, in what the raw pointer points to"),
-            );
+            self.diags.push(crate::names::raw_view_struct(&shown, te.span));
             self.expr(x, None);
             return err_expr(span);
         }

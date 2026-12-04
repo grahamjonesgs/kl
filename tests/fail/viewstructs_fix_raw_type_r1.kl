@@ -1,0 +1,10 @@
+// Milestone V-b1, fix Vbf-13 (the fix verification's MINOR 2, r1): no raw
+// pointer type to a value holding a view struct, wherever a type is written
+// (a global, a field, an `extern fn`'s result), not only in a cast (Vbf-10).
+
+struct L<'a> { src: str, pos: i64 }
+
+var G: *raw L = null;
+fn main() { print(G == null, "\n"); }
+
+// error: a raw pointer can't point to an `L`: it holds views, which a raw pointer would let outlive what they view

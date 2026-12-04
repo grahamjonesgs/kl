@@ -144,12 +144,13 @@ fn held_fixpoint() {
 }
 
 /// Fail closed (VB39): a view of a view struct whose held loans borrow.rs
-/// can't find (one made from a raw pointer, used directly) is refused,
+/// can't find (a call's result whose source is a by-value struct, used
+/// directly: §37.20's cost) is refused,
 /// never read as static; in a debug build the message says it is a klc
 /// bug.
 #[test]
 fn fail_closed() {
-    let e = errors("struct L<'a> { s: str }\nfn main() {\n    let rp: *raw L = null;\n    let s = unsafe { (&*rp).s };\n    print(s, \"\\n\");\n}\n");
+    let e = errors("struct L<'a> { s: str }\nstruct P<'a> { lx: *const L }\nfn lx_of(p: P) -> *const L { p.lx }\nfn main() {\n    let t = format(\"x\");\n    let l = L { s: t[..] };\n    let pr = P { lx: &l };\n    let s = lx_of(pr).s;\n    print(s, \"\\n\");\n}\n");
     assert!(e.iter().any(|(m, _)| m == "klc can't tell what this `L` holds here: copy the struct into a local first"), "{e:?}");
 }
 
