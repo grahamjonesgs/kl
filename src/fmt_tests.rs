@@ -752,3 +752,14 @@ fn view_marks() {
     is("struct Lexer< 'a , T >{ src:str }\n", "struct Lexer<'a, T> { src: str }\n");
     is("struct L<'a /* the mark */> { s: str }\n", "struct L<'a /* the mark */> { s: str }\n");
 }
+
+#[test]
+fn lifetimes() {
+    // Milestone LT1 (plan §38.3.2): no space after `'`, one after a
+    // view's lifetime, `str<'a>` tight, `+ 'a` spaced, `<'a, 'b: 'a, T>`.
+    kept("struct L<'a> { s: str }\nfn f<'a, 'b: 'a, T: 'a>(x: *'a const i64, y: []'b i64, w: str<'b>, l: *const L<'a>) -> *'a const i64 { x }\n");
+    kept("impl<'a> L<'a> {\n    fn get(self) -> str<'a> { self.s }\n}\nfn r(b: box dyn Show + 'static) {}\n");
+    is("fn q< 'a,'b:'a ,T >(x: * 'a  const i64, w: str< 'b >) {}\n", "fn q<'a, 'b: 'a, T>(x: *'a const i64, w: str<'b>) {}\n");
+    // A loop label beside a lifetime of the same name.
+    kept("fn f<'a>(x: str<'a>) -> str<'a> {\n    'a: loop {\n        break 'a;\n    }\n    x\n}\n");
+}

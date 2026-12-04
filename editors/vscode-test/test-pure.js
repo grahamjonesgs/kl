@@ -165,6 +165,10 @@ delete process.env.KL_INSTALL_JSON; process.env.PATH = '/fake/bin:/usr/bin';
   check("mark: struct Lexer<'a>", (label.exec("struct Lexer<'a> {") || [])[0], "'a");
   check("mark: struct Window<'a, T>", (label.exec("struct Window<'a, T> {") || [])[0], "'a");
   check("no mark: a character 'a'", label.exec("let c = 'a';"), null);
+  // named lifetimes (milestone LT1): the same rule, in a signature's types
+  check("lifetime: *'a const T", (label.exec("fn f<'a>(x: *'a const i64)") || [])[0], "'a");
+  check("lifetime: str<'b>", (label.exec("y: str<'b>") || [])[0], "'b");
+  check("lifetime: 'static", (label.exec("x: str<'static>") || [])[0], "'static");
   // traits (milestone W): trait Name, and the prelude's trait names as types
   const traitRule = new RegExp(rules.find((r) => r.captures && r.captures['1'] && r.captures['1'].name === 'storage.type.trait.kl').match);
   const m1 = traitRule.exec('trait Shape: Display {');

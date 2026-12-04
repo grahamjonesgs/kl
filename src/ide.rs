@@ -93,6 +93,8 @@ pub struct Sig {
     /// shared projection (`where Self.Item: Ord`).
     pub wheres: Vec<(Type, crate::types::TraitInst)>,
     pub local_bounds: Vec<(crate::types::ParamId, crate::types::TraitInst)>,
+    /// Its lifetimes (milestone LT1, plan §38.7.4): the hover's line.
+    pub regions: Option<std::rc::Rc<crate::names::regions::FnRegions>>,
 }
 
 /// A top-level variable, for hovers.
@@ -418,6 +420,7 @@ pub fn top_level(g: &Globals) {
                 recv: f.recv,
                 wheres: f.wheres.clone(),
                 local_bounds: f.local_bounds.clone(),
+                regions: f.regions.clone(),
             })
             .collect();
         ix.globals = g.globals.iter().map(|x| GlobalInfo {

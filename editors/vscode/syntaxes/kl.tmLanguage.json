@@ -92,7 +92,7 @@
       }
     },
     "labels": {
-      "comment": "a loop label, or a view struct's mark (struct Lexer<'a>, milestone V-b): 'name not followed by a closing quote ('a' is a character)",
+      "comment": "a loop label, a view struct's mark (struct Lexer<'a>, milestone V-b), or a lifetime (*'a const T, str<'a>, 'static, milestone LT1): 'name not followed by a closing quote ('a' is a character)",
       "name": "entity.name.label.kl",
       "match": "'[A-Za-z_][A-Za-z0-9_]*\\b(?!')"
     },
