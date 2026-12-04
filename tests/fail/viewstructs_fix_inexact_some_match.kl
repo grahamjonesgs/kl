@@ -1,0 +1,26 @@
+// Milestone V-b1, fix Vbf-23 (the third verification's BLOCKER, d9): d1 through `Some(K { .. })` and a
+// `match` arm: refused.
+
+struct S<'a> { p: *[dyn]i64 }
+struct K<'a> { z: S, y: S }
+struct H<'a> { a: K, b: S }
+fn f(t: (S, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    t.0.p.push(10); t.0.p.push(11); t.0.p.push(12); t.0.p.push(13);
+    *t.1
+}
+
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+    var h = H { a: K { z: S { p: &v1 }, y: S { p: &v2 } }, b: S { p: &v3 } };
+    let m = h.a.y;
+    let ph = &h;
+    let o = Some(K { z: h.a.y, y: h.a.z }); match o { Some(k) => { ph.a = k; } None => {} }
+    ph.a.y = m;
+    let r: *const i64 = &h.a.y.p[0];
+    print(f((h.a.z, r)), "\n");
+}
+
+// error: can't store `k` in `ph.a`: through `ph`, a `H` may only take views of what it holds

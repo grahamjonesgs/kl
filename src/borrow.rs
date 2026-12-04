@@ -550,7 +550,7 @@ pub enum Ev {
     /// `static_only` (milestone LT-S, rule 3): a store inside a rule 1
     /// owner reached through a view, which takes only static values (no
     /// flow in LT-S, LD46; VB45's store-back isn't judged below a leaf).
-    HeldWrite { new: Option<Var>, via: Var, path: Vec<u32>, span: Span, dest: String, src: Option<String>, holder: String, ty: String, static_only: bool },
+    HeldWrite { new: Option<Var>, via: Var, path: Vec<u32>, span: Span, dest: String, src: Option<String>, holder: String, ty: String, static_only: bool, leaf: Option<Vec<u32>> },
     /// A use of a view of a view struct that needs its `held_of`, which
     /// borrow.rs couldn't find (milestone V-b, VB39): an error, failing
     /// closed. (Never made by a program the tests have: a klc bug in a
@@ -1177,6 +1177,54 @@ fn elem_path(e: &hir::Expr, root: &hir::Expr) -> Option<Vec<u32>> {
 
 /// The paths of a tuple's views: its elements holding views that aren't
 /// tuples (milestone TH).
+/// The type at `path` (fields of tuple-like structs) in a value of type
+/// `t` (milestone V-b).
+fn type_at(t: &Type, path: &[u32], d: &crate::types::Defs) -> Option<Type> {
+    let mut t = t.clone();
+    for &k in path {
+        t = match &t {
+            Type::Struct(sid) if crate::types::tuple_like(&t, d) => d.structs[*sid].fields.get(k as usize)?.1.clone(),
+            _ => return None,
+        };
+    }
+    Some(t)
+}
+
+/// How many views a value of type `t` may hold, 0, 1 or 2 for more (or
+/// not known): through tuple-like structs and every variant of an enum
+/// (milestone V-b, Vbf-23).
+fn views_in(t: &Type, d: &crate::types::Defs, depth: usize) -> usize {
+    if !view_like(t, d) {
+        return 0;
+    }
+    if t.is_view() {
+        return 1;
+    }
+    if depth >= 8 {
+        return 2;
+    }
+    let n: usize = match t {
+        Type::Struct(sid) if crate::types::tuple_like(t, d) => d.structs[*sid].fields.iter().map(|(_, f)| views_in(f, d, depth + 1)).sum(),
+        Type::Tagged(id) | Type::Enum(id) => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).map(|f| views_in(f, d, depth + 1)).sum(),
+        _ => 2,
+    };
+    n.min(2)
+}
+
+/// The one view leaf of a value of type `t` (milestone V-b, Vbf-23): its
+/// path (`leaf_paths`), when it is the only one and holds one view. A
+/// store through a view of a view struct of a value of this type from
+/// somewhere within a part (an inexact origin) is a store-back only when
+/// that part is within this leaf's place.
+fn single_leaf(t: &Type, d: &crate::types::Defs) -> Option<Vec<u32>> {
+    let mut ls = leaf_paths(t, d);
+    if ls.len() != 1 {
+        return None;
+    }
+    let l = ls.pop()?;
+    (views_in(&type_at(t, &l, d)?, d, 0) == 1).then_some(l)
+}
+
 fn leaf_paths(t: &Type, d: &crate::types::Defs) -> Vec<Vec<u32>> {
     fn walk(t: &Type, path: &mut Vec<u32>, d: &crate::types::Defs, out: &mut Vec<Vec<u32>>) {
         if !view_like(t, d) {
@@ -2249,7 +2297,7 @@ impl<'a> Builder<'a> {
                     let dest = place_text(p, self.f, self.prog).unwrap_or_else(|| "this place".to_string());
                     let holder = place_text(xs, self.f, self.prog).unwrap_or_else(|| "the view".to_string());
                     let ty = crate::types::viewed_struct(&xs.ty, &d).map_or_else(String::new, |t| crate::jlib::shown_j(&self.prog_show(&t)));
-                    self.emit(Ev::HeldWrite { new: Some(v), via: h, path: Vec::new(), span: x.span, dest, src: place_text(strip(x), self.f, self.prog), holder, ty, static_only: true });
+                    self.emit(Ev::HeldWrite { new: Some(v), via: h, path: Vec::new(), span: x.span, dest, src: place_text(strip(x), self.f, self.prog), holder, ty, static_only: true, leaf: None });
                 }
                 // A store inside a rule 1 owner a local holds (milestone
                 // LT-S, rule 3, LD64: `all[0].f = w`, `b.f = w`, `all[i] = s`).
@@ -2440,7 +2488,12 @@ impl<'a> Builder<'a> {
                     };
                     let holder = place_text(w, self.f, self.prog).unwrap_or_else(|| "the view".to_string());
                     let ty = crate::types::viewed_struct(&w.ty, &d).map_or_else(String::new, |t| crate::jlib::shown_j(&self.prog_show(&t)));
-                    self.emit(Ev::HeldWrite { new: Some(other), via: h, path: path.clone(), span: dest.span, dest: dest_text, src: None, holder, ty, static_only: false });
+                    let pty = match &dest.ty {
+                        Type::Ptr(t, _) => (**t).clone(),
+                        t => t.clone(),
+                    };
+                    let leaf = single_leaf(&pty, &d);
+                    self.emit(Ev::HeldWrite { new: Some(other), via: h, path: path.clone(), span: dest.span, dest: dest_text, src: None, holder, ty, leaf, static_only: false });
                 }
                 None => {}
             }
@@ -2515,9 +2568,10 @@ impl<'a> Builder<'a> {
             _ => vec![(Vec::new(), v)],
         };
         for (sub, nv) in parts {
+            let leaf = type_at(&p.ty, &sub, &d).and_then(|t| single_leaf(&t, &d));
             let mut at = path.clone();
             at.extend(sub);
-            self.emit(Ev::HeldWrite { new: nv, via: h, path: at, span: x.span, dest: dest.clone(), src: src.clone(), holder: holder.clone(), ty: ty.clone(), static_only: false });
+            self.emit(Ev::HeldWrite { new: nv, via: h, path: at, span: x.span, dest: dest.clone(), src: src.clone(), holder: holder.clone(), ty: ty.clone(), leaf, static_only: false });
         }
     }
 
@@ -2629,7 +2683,7 @@ impl<'a> Builder<'a> {
                     t => self.prog_show(t),
                 };
                 for (v, x) in views {
-                    self.emit(Ev::HeldWrite { new: Some(v), via: h, path: Vec::new(), span: x.span, dest: what.clone(), src: place_text(strip(x), self.f, self.prog), holder: holder.clone(), ty: ty.clone(), static_only: true });
+                    self.emit(Ev::HeldWrite { new: Some(v), via: h, path: Vec::new(), span: x.span, dest: what.clone(), src: place_text(strip(x), self.f, self.prog), holder: holder.clone(), ty: ty.clone(), static_only: true, leaf: None });
                 }
             }
         }

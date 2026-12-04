@@ -34920,6 +34920,30 @@ tests/fail/viewstructs_fix_forget_origin.kl (ff1), _forget_class.kl
 (ff2), _literal_one_view.kl (wl1), _literal_one_view_n.kl (wl2),
 _tuple_one_view.kl (wl4), _loop_origin.kl (lp2).
 
+**Vbf-23** (the third verification's BLOCKER, in V-b1 since its build):
+VB45's store-back test took any origin within the field's part
+(`p.starts_with(want)`), exact or not. A value from somewhere within the
+part (an inexact origin) may rearrange it: `let sw = K { z: h.a.y, y:
+h.a.z }; ph.a = sw;` (d1), or move one view (`K { z: h.a.y, y: None }`,
+d10). The holder kept its value, so a part read before (`m = h.a.y`)
+passed as a store-back too afterwards: a use after free, also through a
+callee (d2), a `var self` method (d7), a tuple field (d3), a whole write
+(d6), `Some(..)` and `match` (d9) and a view held in a local (g6). Now
+`held_write` accepts an exact origin only at the part itself (`p ==
+want`), and any other only for a value of one view leaf (`single_leaf`:
+`leaf_paths` gives one path `r` and the type there holds one view,
+counted through enum payloads) from within that leaf's own place
+(`p.starts_with(want ++ r)`). `Ev::HeldWrite` carries the leaf. Covered:
+a reslice, `bytes as str`, a held child, `Some(q)` back into its own
+`Option` field; a literal written in the store is checked field by
+field as before. The cost: none on the measured set (the 56 programs
+with an accepted store-back behave as before, q40, viewstructs_results
+and viewstructs_skip_pair among them). tests/fail/
+viewstructs_fix_inexact_permute.kl (d1), _permute_callee.kl (d2),
+_permute_tuple.kl (d3), _whole_write.kl (d6), _method.kl (d7),
+_some_match.kl (d9), _one_view_moved.kl (d10), _view_local.kl (g6);
+rustc refuses d1, d2 and d10.
+
 ## 38. Milestone LT: named lifetimes
 
 The brief (~/.cache/kl-brief-lt-design.md; Graham, 2026-12-04): V-b1
