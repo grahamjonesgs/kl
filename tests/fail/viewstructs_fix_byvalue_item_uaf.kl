@@ -1,0 +1,9 @@
+// Milestone V-b1, fix Vbf-17 (b24): a by-value item still holds the text's
+// loans (rustc E0505).
+
+trait Src { type It; fn get<U>(self: Self, u: U) -> Option<Self.It>; }
+struct Words<'a> { src: str, pos: i64 }
+impl Src for Words { type It = str; fn get<U>(self: Self, u: U) -> Option<str> { Some(self.src[self.pos..]) } }
+fn main() { var t = format("hello world, a long enough text"); let w = Words { src: t[..], pos: 0 }; let a = w.get(1); drop(t); let j = format("cccccccccccccccccccccccccccccccc"); print(a.unwrap(), j.len, "\n"); }
+
+// error: cannot move `t` while a read-only view of `t[..]` is in use

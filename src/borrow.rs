@@ -89,6 +89,12 @@ fn view_items(prog: &Program, diags: &mut Diags, classes: &Classes) {
             if f.bodiless() || !view_like(&f.ret, &d) || prog.sources_of(f).is_empty() {
                 continue;
             }
+            // (A method taking the struct by value, `self: Self`: its result
+            // views what the struct held, never the iterator, which is
+            // gone: Vbf-17, the fix verification's b24.)
+            if prog.sources_of(f).iter().all(|&k| !matches!(f.locals[f.params[k]].ty, Type::Ptr(..))) {
+                continue;
+            }
             if matches!(classes.get(&fid), Some((HeldClass::Copy | HeldClass::Child, _))) {
                 continue;
             }
@@ -1476,8 +1482,9 @@ impl<'a> Builder<'a> {
         let (t, mi) = crate::types::trait_method_of(f, &d)?;
         let h = crate::types::head_of(&st, &d)?;
         let i = *self.prog.traits.table.get(&(t, h))?;
-        let g = self.prog.traits.impls[i].methods.get(mi).copied().flatten()?;
-        self.prog.funcs[g].tparams.is_empty().then_some(g)
+        // (A method with type parameters of its own: its template, whose
+        // signature and held class stand for every instance, Vbf-15.)
+        self.prog.traits.impls[i].methods.get(mi).copied().flatten()
     }
 
     /// Is `t` a view of a view struct (milestone V-b)?
