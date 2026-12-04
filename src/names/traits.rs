@@ -2664,7 +2664,7 @@ fn impl_assoc(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
                     // (In V-b1 only on a view struct's own `impl`: no
                     // template can be given a view struct, so none sees a
                     // projection that is a view, VB63.)
-                    let view_item = crate::types::view_struct(&ty, &d) && crate::types::view_like(&t, &d) && !crate::types::holds_view_struct(&t, &d) && !crate::types::closure_held(&t, &d) && !crate::types::has_param(&t, &d) && !crate::types::has_param(&ty, &d);
+                    let view_item = crate::types::view_struct(&ty, &d) && crate::types::view_like(&t, &d) && !crate::types::closure_held(&t, &d) && !crate::types::has_param(&t, &d) && !crate::types::has_param(&ty, &d);
                     if !view_item && crate::check::ops::storable_arg(&t, &g.defs()).is_err() {
                         diags.push(Diag::error(te.span, format!("`{}` can't be {}: an associated type's value is stored, as a type argument is", n.name, crate::names::a_type(&format!("`{}`", g.show(&t))))).note(None, "it may not be a view (or hold one), `()` or `!`"));
                         continue;

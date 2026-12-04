@@ -79,7 +79,7 @@ fn the_marks_refusals() {
     assert!(e[0].0.starts_with("`'static` doesn't mark a struct"));
     let e = errors("struct S<T, 'a> { t: T, s: str }\nfn main() {}\n");
     assert_eq!(e[0].0, "the mark `'a` comes first, before the type parameters");
-    assert_eq!(e[0].1, vec!["struct S<T> { t: T, s: str }\nfn main() {}\n".to_string()]);
+    assert_eq!(e[0].1, vec!["struct S<'a, T> { t: T, s: str }\nfn main() {}\n".to_string()]);
     let e = errors("struct L<'a> { s: str }\nfn f(l: *const L<'a>) -> str { l.s }\nfn main() {}\n");
     assert_eq!(e[0].0, "`'a` only marks the declaration: Kl checks views without lifetimes; write `L`");
     assert_eq!(e[0].1, vec!["struct L<'a> { s: str }\nfn f(l: *const L) -> str { l.s }\nfn main() {}\n".to_string()]);
@@ -144,12 +144,13 @@ fn held_fixpoint() {
 }
 
 /// Fail closed (VB39): a view of a view struct whose held loans borrow.rs
-/// can't find (one made from a raw pointer, used directly) is refused,
+/// can't find (a call's result whose source is a by-value struct, used
+/// directly: §37.20's cost) is refused,
 /// never read as static; in a debug build the message says it is a klc
 /// bug.
 #[test]
 fn fail_closed() {
-    let e = errors("struct L<'a> { s: str }\nfn main() {\n    let t = format(\"x\");\n    var l = L { s: t[..] };\n    let r = &l as *raw L;\n    let s = unsafe { r as *L }.s;\n    print(s, \"\\n\");\n}\n");
+    let e = errors("struct L<'a> { s: str }\nstruct P<'a> { lx: *const L }\nfn lx_of(p: P) -> *const L { p.lx }\nfn main() {\n    let t = format(\"x\");\n    let l = L { s: t[..] };\n    let pr = P { lx: &l };\n    let s = lx_of(pr).s;\n    print(s, \"\\n\");\n}\n");
     assert!(e.iter().any(|(m, _)| m == "klc can't tell what this `L` holds here: copy the struct into a local first"), "{e:?}");
 }
 

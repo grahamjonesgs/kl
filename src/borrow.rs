@@ -62,8 +62,10 @@ use crate::types::{owns, view_like, view_writes, Type, View};
 
 pub fn check(prog: &Program, diags: &mut Diags) -> Vec<(usize, crate::drops::FnDrops)> {
     let all: Vec<usize> = (0..prog.funcs.len()).collect();
-    let plans = check_funcs(prog, &all, diags);
-    view_items(prog, diags);
+    let classes = held_classes(prog);
+    let plans = check_with(prog, &all, diags, &classes);
+    view_items(prog, diags, &classes);
+    LAST_CLASSES.with(|c| *c.borrow_mut() = Some(classes));
     plans
 }
 
@@ -72,12 +74,11 @@ pub fn check(prog: &Program, diags: &mut Diags) -> Vec<(usize, crate::drops::FnD
 /// view parameter's view struct holds (held copy or child), or static
 /// views (no view parameter). Else an item could view the iterator itself,
 /// and change when it advances (Rust has no lending iterators either).
-fn view_items(prog: &Program, diags: &mut Diags) {
+fn view_items(prog: &Program, diags: &mut Diags, classes: &Classes) {
     let d = prog.defs();
     if !prog.traits.impls.iter().any(|i| i.assoc.iter().any(|t| view_like(t, &d))) {
         return;
     }
-    let classes = held_classes(prog);
     for im in &prog.traits.impls {
         let Some(a) = im.assoc.iter().position(|t| view_like(t, &d)) else { continue };
         let Some(td) = prog.traits.defs.get(im.trait_.0) else { continue };
@@ -86,6 +87,12 @@ fn view_items(prog: &Program, diags: &mut Diags) {
         for &fid in im.methods.iter().flatten() {
             let f = &prog.funcs[fid];
             if f.bodiless() || !view_like(&f.ret, &d) || prog.sources_of(f).is_empty() {
+                continue;
+            }
+            // (A method taking the struct by value, `self: Self`: its result
+            // views what the struct held, never the iterator, which is
+            // gone: Vbf-17, the fix verification's b24.)
+            if prog.sources_of(f).iter().all(|&k| !matches!(f.locals[f.params[k]].ty, Type::Ptr(..))) {
                 continue;
             }
             if matches!(classes.get(&fid), Some((HeldClass::Copy | HeldClass::Child, _))) {
@@ -106,16 +113,21 @@ fn view_items(prog: &Program, diags: &mut Diags) {
 /// `check` of the functions `ids` only (milestone U: the instances); with
 /// what drops.rs decided for each (milestone A).
 pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) -> Vec<(usize, crate::drops::FnDrops)> {
+    // The held results' classes (milestone V-b, plan §37.4.3), before any
+    // function is checked: its callers' checks use them.
+    let classes = held_classes(prog);
+    check_with(prog, ids, diags, &classes)
+}
+
+/// `check_funcs` with the held results' classes computed.
+fn check_with(prog: &Program, ids: &[usize], diags: &mut Diags, classes: &Classes) -> Vec<(usize, crate::drops::FnDrops)> {
     let mut out: Vec<Diag> = Vec::new();
     let mut plans = Vec::new();
     // A C function (`extern fn`) has no body to check; calls of it are
     // checked as calls of a Kl function with its signature.
-    // The held results' classes (milestone V-b, plan §37.4.3), before any
-    // function is checked: its callers' checks use them.
-    let classes = held_classes(prog);
     for &id in ids.iter().filter(|&&i| !prog.funcs[i].bodiless()) {
         let f = &prog.funcs[id];
-        let cfg = Builder::build(prog, f, &classes);
+        let cfg = Builder::build(prog, f, classes);
         out.extend(cfg.errors.iter().cloned());
         Moves::new(prog, f, &cfg).run(&mut out);
         // The drops (milestone A), before the loans: a drop that drops
@@ -182,31 +194,103 @@ pub fn held_classes(prog: &Program) -> Classes {
     if cands.is_empty() {
         return classes;
     }
-    loop {
-        let mut changed = false;
-        for &i in &cands {
-            let f = &prog.funcs[i];
-            let cfg = Builder::build(prog, f, &classes);
-            let (c, p) = crate::loans::Loans::new(prog, f, &cfg).classify();
-            let old = classes[&i].clone();
-            let class = old.0.min(c);
-            let part = match (&old.1, p) {
-                (None, p) => p,
-                (Some(a), None) => Some(a.clone()),
-                (Some((a, ae)), Some((b, be))) => {
-                    let n = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-                    Some((a[..n].to_vec(), *ae && be && n == a.len() && n == b.len()))
+    // (Vbf-3: a worklist. The candidates each one calls, directly or by a
+    // trait method an `impl` of which is a candidate; a candidate is judged
+    // again only when one of those changed. Seeded callees first.)
+    let d = prog.defs();
+    let is_cand: BTreeSet<usize> = cands.iter().copied().collect();
+    let mut callees: HashMap<usize, BTreeSet<usize>> = HashMap::new();
+    for &i in &cands {
+        let mut out = BTreeSet::new();
+        crate::own::walk_block(
+            &prog.funcs[i].body,
+            &mut |e| {
+                if let H::Call(g, _, _) | H::DynCall(g, _, _) | H::FuncRef(g, _) = &e.kind {
+                    if is_cand.contains(g) {
+                        out.insert(*g);
+                    }
+                    if let Some((t, mi)) = crate::types::trait_method_of(*g, &d) {
+                        for im in prog.traits.impls.iter().filter(|im| im.trait_ == t) {
+                            if let Some(Some(h)) = im.methods.get(mi)
+                                && is_cand.contains(h)
+                            {
+                                out.insert(*h);
+                            }
+                        }
+                    }
                 }
-            };
-            if (class, part.clone()) != old {
-                classes.insert(i, (class, part));
-                changed = true;
-            }
-        }
-        if !changed {
-            return classes;
+            },
+            &mut |_| {},
+        );
+        callees.insert(i, out);
+    }
+    let mut callers: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (&i, cs) in &callees {
+        for &c in cs {
+            callers.entry(c).or_default().push(i);
         }
     }
+    // Callees first (a depth-first post-order of the call graph).
+    let mut order: Vec<usize> = Vec::new();
+    let mut seen: BTreeSet<usize> = BTreeSet::new();
+    for &root in &cands {
+        let mut stack: Vec<(usize, bool)> = vec![(root, false)];
+        while let Some((n, done)) = stack.pop() {
+            if done {
+                order.push(n);
+                continue;
+            }
+            if !seen.insert(n) {
+                continue;
+            }
+            stack.push((n, true));
+            for &c in callees.get(&n).into_iter().flatten() {
+                if !seen.contains(&c) {
+                    stack.push((c, false));
+                }
+            }
+        }
+    }
+    let mut work: std::collections::VecDeque<usize> = order.into_iter().collect();
+    let mut queued: BTreeSet<usize> = work.iter().copied().collect();
+    while let Some(i) = work.pop_front() {
+        queued.remove(&i);
+        let f = &prog.funcs[i];
+        let cfg = Builder::build(prog, f, &classes);
+        let (c, p) = crate::loans::Loans::new(prog, f, &cfg).classify();
+        let old = classes[&i].clone();
+        let class = old.0.min(c);
+        let part = match (&old.1, p) {
+            (None, p) => p,
+            (Some(a), None) => Some(a.clone()),
+            (Some((a, ae)), Some((b, be))) => {
+                let n = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+                Some((a[..n].to_vec(), *ae && be && n == a.len() && n == b.len()))
+            }
+        };
+        if (class, part.clone()) != old {
+            classes.insert(i, (class, part));
+            for &k in callers.get(&i).into_iter().flatten() {
+                if queued.insert(k) {
+                    work.push_back(k);
+                }
+            }
+        }
+    }
+    classes
+}
+
+thread_local! {
+    /// The held results' classes of the last whole program `check` judged
+    /// (milestone V-b, Vbf-11): computed once a compile, for the editor's
+    /// hover too.
+    static LAST_CLASSES: std::cell::RefCell<Option<Classes>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The classes `check` computed for the program it checked last (or a new
+/// computation, if none).
+pub fn last_classes(prog: &Program) -> Classes {
+    LAST_CLASSES.with(|c| c.borrow().clone()).unwrap_or_else(|| held_classes(prog))
 }
 
 /// The view of a view struct a place expression is reached through
@@ -511,7 +595,9 @@ pub enum Ev {
     /// anything: drops.rs says).
     /// `after`: a deferred statement of the same exit that runs before
     /// it (the escape warning's note; the drop is still at the exit).
-    Drop { id: u32, owner: Owner, path: Option<Path>, exit: Option<hir::ExitId>, span: Span, call: Option<String>, after: Option<Span> },
+    /// `held` (milestone V-b, VB56, Vbf-1's corpus): a view struct whose
+    /// drop runs code uses and lends these loans, where it drops something.
+    Drop { id: u32, owner: Owner, path: Option<Path>, exit: Option<hir::ExitId>, span: Span, call: Option<String>, after: Option<Span>, held: Option<Var> },
     /// A temporary consumed by what it is given to (milestone A): a move,
     /// for drops.rs only.
     Consume { path: Path, id: u32 },
@@ -686,6 +772,9 @@ struct Builder<'a> {
     /// A view closure's captured views of view structs (milestone V-b,
     /// VB11): what each holds, by the receiver and field.
     capture_held: HashMap<(LocalId, usize), (Var, Var)>,
+    /// The loans the next `Ev::Drop` uses and lends if it drops (milestone
+    /// V-b, `drop_uses`).
+    drop_held: Option<Var>,
     moves: u32,
     errors: Vec<Diag>,
 }
@@ -1145,6 +1234,7 @@ impl<'a> Builder<'a> {
             classes,
             temp_vars: HashMap::new(),
             capture_held: HashMap::new(),
+            drop_held: None,
             moves: 0,
             errors: Vec::new(),
         };
@@ -1379,6 +1469,24 @@ impl<'a> Builder<'a> {
         (steps[..n].iter().map(|s| s.0).collect(), n == steps.len())
     }
 
+    /// The `impl`'s function a call of trait method `f` reaches when its
+    /// `Self` (`targs[0]`) is a concrete view struct, or a view of one, that
+    /// has the method in its own `impl` (milestone V-b, Vbf-2).
+    fn vs_impl_fn(&self, f: usize, targs: &[Type]) -> Option<usize> {
+        let d = self.prog.defs();
+        let st = targs.first()?;
+        let st = crate::types::viewed_struct(st, &d).unwrap_or_else(|| st.clone());
+        if !crate::types::view_struct(&st, &d) || crate::types::has_param(&st, &d) {
+            return None;
+        }
+        let (t, mi) = crate::types::trait_method_of(f, &d)?;
+        let h = crate::types::head_of(&st, &d)?;
+        let i = *self.prog.traits.table.get(&(t, h))?;
+        // (A method with type parameters of its own: its template, whose
+        // signature and held class stand for every instance, Vbf-15.)
+        self.prog.traits.impls[i].methods.get(mi).copied().flatten()
+    }
+
     /// Is `t` a view of a view struct (milestone V-b)?
     fn vs(&self, t: &Type) -> bool {
         crate::types::viewed_struct(t, &self.prog.defs()).is_some()
@@ -1596,7 +1704,7 @@ impl<'a> Builder<'a> {
                     self.drop_point(Owner::Temp(*t), Some(p), exit, tspan, at, &ty, "this temporary");
                 }
                 Item::Rest(ty, span, v) => {
-                    self.drop_uses(ty, *v, *span);
+                    self.drop_uses(ty, *v, *span, true);
                     self.drop_call(ty, *span, "what the arm leaves of the value it matched", at)
                 }
             }
@@ -1621,12 +1729,13 @@ impl<'a> Builder<'a> {
             Owner::Temp(t) => self.temp_vars.get(&t).copied(),
             Owner::Assign(_) => None,
         };
-        self.drop_uses(ty, v.or(Some(usize::MAX)), span);
+        self.drop_uses(ty, v.or(Some(usize::MAX)), span, false);
         let call = self.drop_call_name(ty, what, at);
         let id = self.drop_ids;
         self.drop_ids += 1;
         let after = self.after_defer;
-        self.emit(Ev::Drop { id, owner, path, exit, span, call, after });
+        let held = self.drop_held.take();
+        self.emit(Ev::Drop { id, owner, path, exit, span, call, after, held });
     }
 
     /// The drop of a value of type `ty` (in `v`) holding a view struct
@@ -1634,7 +1743,7 @@ impl<'a> Builder<'a> {
     /// VB33, VB56, VB60): a use of its views, and a `LendHeld` of its
     /// loans, as a `var self` call's. (`usize::MAX`: its variable unknown,
     /// failing closed.)
-    fn drop_uses(&mut self, ty: &Type, v: Option<Var>, span: Span) {
+    fn drop_uses(&mut self, ty: &Type, v: Option<Var>, span: Span, direct: bool) {
         let d = self.prog.defs();
         if self.cur.is_none() || !crate::types::holds_view_struct(ty, &d) || !crate::types::drop_runs_code(ty, &d) {
             return;
@@ -1647,10 +1756,17 @@ impl<'a> Builder<'a> {
                 return;
             }
         };
-        let t = self.temp();
-        self.emit(Ev::Copy { dst: t, srcs: vec![v] });
-        self.emit(Ev::Use(t, span));
-        self.write(Place::View(t, Vec::new()), span, WriteKind::LendHeld);
+        if direct {
+            let t = self.temp();
+            self.emit(Ev::Copy { dst: t, srcs: vec![v] });
+            self.emit(Ev::Use(t, span));
+            self.write(Place::View(t, Vec::new()), span, WriteKind::LendHeld);
+        } else {
+            // (With the `Ev::Drop` that follows, the variable itself: used
+            // only where it drops something, drops.rs says, so a value
+            // moved out keeps no loan alive to its scope's end.)
+            self.drop_held = Some(v);
+        }
     }
 
     /// A drop of a value of type `ty` that may run a user `Drop` is a call
@@ -1919,13 +2035,19 @@ impl<'a> Builder<'a> {
                         self.consume(x);
                         self.write(pl.clone(), p.span, WriteKind::Assign);
                         // (Milestone V-b, VB56: the old value's drop.)
-                        self.drop_uses(&p.ty, Some(lv), p.span);
+                        self.drop_uses(&p.ty, Some(lv), p.span, false);
                         let call = self.drop_call_name(&p.ty, "the old value", DropAt::Stmt);
                         let did = self.drop_ids;
                         self.drop_ids += 1;
                         let path = Some(Path { root: Root::Local(id), proj: Vec::new() });
-                        self.emit(Ev::Drop { id: did, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None });
+                        let held = self.drop_held.take();
+                        self.emit(Ev::Drop { id: did, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None, held });
                         self.emit(Ev::Init(pl));
+                    } else if self.cur.is_some() && crate::types::holds_view_struct(&p.ty, &self.prog.defs()) {
+                        // A view struct's place is written (milestone V-b,
+                        // Vbf-7): a live `&lx` would read what it held.
+                        let pl = Place::Path(Path { root: Root::Local(id), proj: Vec::new() });
+                        self.write(pl, p.span, WriteKind::Assign);
                     }
                     let srcs = v.into_iter().collect();
                     self.emit(Ev::Copy { dst: lv, srcs });
@@ -1970,11 +2092,12 @@ impl<'a> Builder<'a> {
                             _ => None,
                         };
                         // (Milestone V-b, VB56: the old value's drop.)
-                        self.drop_uses(&p.ty, Some(lv), p.span);
+                        self.drop_uses(&p.ty, Some(lv), p.span, false);
                         let call = self.drop_call_name(&p.ty, "the old value", DropAt::Stmt);
                         let did = self.drop_ids;
                         self.drop_ids += 1;
-                        self.emit(Ev::Drop { id: did, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None });
+                        let held = self.drop_held.take();
+                        self.emit(Ev::Drop { id: did, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None, held });
                     }
                     // The new view is apart from the tuple's other elements
                     // (milestone TH), unless it is made from the element it
@@ -2058,11 +2181,12 @@ impl<'a> Builder<'a> {
                             _ => None,
                         },
                     };
-                    self.drop_uses(&p.ty, old, p.span);
+                    self.drop_uses(&p.ty, old, p.span, false);
                     let call = self.drop_call_name(&p.ty, "the old value", DropAt::Stmt);
                     let id = self.drop_ids;
                     self.drop_ids += 1;
-                    self.emit(Ev::Drop { id, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None });
+                    let held = self.drop_held.take();
+                    self.emit(Ev::Drop { id, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None, held });
                 }
                 self.emit(Ev::Init(pl.clone()));
                 if let Place::Path(q) = &pl {
@@ -2100,9 +2224,19 @@ impl<'a> Builder<'a> {
             return;
         }
         // The value each side had (before the swap's writes).
-        let val = |me: &mut Self, s: &Option<Result<Var, (&'a hir::Expr, Vec<u32>)>>, v: Var| -> Var {
+        #[allow(clippy::type_complexity)]
+        let val = |me: &mut Self, s: &Option<Result<(Var, Option<(Type, Vec<u32>, String)>), (&'a hir::Expr, Vec<u32>)>>, v: Var| -> Var {
             match s {
-                Some(Ok(lv)) => *lv,
+                // A whole local's value, or its part's (Vbf-19, Vbf-20: a copy
+                // of what it was, with its records, as a read of it).
+                Some(Ok((lv, at))) => {
+                    let t = me.temp();
+                    me.emit(Ev::Copy { dst: t, srcs: vec![*lv] });
+                    if let Some((_, at, _)) = at {
+                        me.emit(Ev::Part { dst: t, src: *lv, path: at.clone(), exact: true });
+                    }
+                    t
+                }
                 Some(Err((w, path))) => {
                     let wv = me.view(w);
                     let h = me.held_or_fail(wv, w.span, &w.ty);
@@ -2120,10 +2254,39 @@ impl<'a> Builder<'a> {
                 }
             }
         };
+        // Two places of one local (Vbf-20: `swap(&h.a, &h.b)`): its loans stay
+        // the union they are; its records about its parts are forgotten
+        // (the parts change places), so the loans judge from here.
+        if let (Some(Ok((la, _))), Some(Ok((lb, _)))) = (&sa, &sb)
+            && la == lb
+        {
+            self.forget_facts(*la);
+            return;
+        }
         let (xa, xb) = (val(self, &sa, va), val(self, &sb, vb));
         for (side, other, dest) in [(&sa, xb, a), (&sb, xa, b)] {
             match side {
-                Some(Ok(lv)) => self.emit(Ev::Copy { dst: *lv, srcs: vec![*lv, other] }),
+                // A whole local (Vbf-19): the other side's value, its loans
+                // and its records (a copy of more than one source kept the
+                // local's old records beside the new loans).
+                Some(Ok((lv, None))) => self.emit(Ev::Copy { dst: *lv, srcs: vec![other] }),
+                // A part of a local (Vbf-18): as an assignment to that
+                // element (TH's), the new view checked apart from the
+                // local's other parts.
+                Some(Ok((lv, Some((rty, at, name))))) => {
+                    let lv = *lv;
+                    let old = self.temp();
+                    self.emit(Ev::Copy { dst: old, srcs: vec![lv] });
+                    let pty = match &dest.ty {
+                        Type::Ptr(t, _) => (**t).clone(),
+                        t => t.clone(),
+                    };
+                    let write = view_writes(&pty, &d) || writes_besides(rty, at, &d);
+                    let others = sibling_paths(rty, at, &d);
+                    let leaves = leaf_paths(rty, &d);
+                    self.emit(Ev::Copy { dst: lv, srcs: vec![lv, other] });
+                    self.emit(Ev::ElemAssign { new: Some(other), old, tuple: lv, ty: rty.clone(), at: at.clone(), others, leaves, write, span: dest.span, name: name.clone() });
+                }
                 Some(Err((w, path))) => {
                     let wv = self.view(w);
                     let h = self.held_or_fail(wv, w.span, &w.ty);
@@ -2140,11 +2303,24 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// The variable `v` keeps its loans and loses TH's records about its
+    /// parts (milestone V-b, Vbf-20): a copy of it with a static value
+    /// beside (a copy of more than one source into a new variable starts
+    /// with none), copied back.
+    fn forget_facts(&mut self, v: Var) {
+        let s0 = self.static_var();
+        let t = self.temp();
+        self.emit(Ev::Copy { dst: t, srcs: vec![v, s0] });
+        self.emit(Ev::Copy { dst: v, srcs: vec![t] });
+    }
+
     /// One side of `swap` (milestone V-b): the variable of a local whose
-    /// place it is (or a part of one), or the view of a view struct it is
-    /// reached through and the part's path; None for anything else.
+    /// place it is, with the element path when it is a part of one (its
+    /// root's type, the path, the local's name: Vbf-18), or the view of a
+    /// view struct it is reached through and the part's path; None for
+    /// anything else.
     #[allow(clippy::type_complexity)]
-    fn swap_side(&self, x: &'a hir::Expr) -> Option<Result<Var, (&'a hir::Expr, Vec<u32>)>> {
+    fn swap_side(&self, x: &'a hir::Expr) -> Option<Result<(Var, Option<(Type, Vec<u32>, String)>), (&'a hir::Expr, Vec<u32>)>> {
         let d = self.prog.defs();
         match &strip(x).kind {
             H::AddrOf(p) => {
@@ -2153,7 +2329,15 @@ impl<'a> Builder<'a> {
                 }
                 let root = tuple_root(p, &d).unwrap_or(p);
                 match &strip(root).kind {
-                    H::Local(id) => self.local_var[*id].map(Ok),
+                    H::Local(id) => {
+                        let lv = self.local_var[*id]?;
+                        if std::ptr::eq(root, &**p) {
+                            return Some(Ok((lv, None)));
+                        }
+                        // (A part not reached by a chain of elements: closed.)
+                        let at = elem_path(p, root)?;
+                        Some(Ok((lv, Some((root.ty.clone(), at, self.f.locals[*id].name.clone())))))
+                    }
                     _ => None,
                 }
             }
@@ -2658,7 +2842,7 @@ impl<'a> Builder<'a> {
                 self.consume(x);
                 // (Milestone V-b, VB56: a view struct's `Drop` uses and
                 // lends its views.)
-                self.drop_uses(&x.ty, v.or(Some(usize::MAX)), e.span);
+                self.drop_uses(&x.ty, v.or(Some(usize::MAX)), e.span, true);
                 if let Some(name) = self.runs_user(&[TraitId::Drop], [&**x].into_iter(), "`drop`") {
                     self.emit(Ev::Call(e.span, name));
                 }
@@ -2917,7 +3101,7 @@ impl<'a> Builder<'a> {
                 // right one runs: the left one is held until then.
                 if self.view_like(&l.ty) {
                     self.read_next = matches!(l.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
-                    let v = self.view(l);
+                    let v = self.view_read(l);
                     self.read_expr(r);
                     self.read(Place::View(v, Vec::new()), l.span, true);
                 } else if is_place(l) {
@@ -2946,12 +3130,24 @@ impl<'a> Builder<'a> {
                 }
                 return r;
             }
-            H::Call(f, _, args) => {
+            H::Call(f, targs, args) => {
+                // A trait method called with a view struct as `Self` (milestone
+                // V-b, Vbf-2): the `impl`'s own function, whose signature says
+                // what its result views (VB71) and whose held class is known
+                // (the trait's declaration would give no source: a use after
+                // free).
+                let f = &self.vs_impl_fn(*f, targs).unwrap_or(*f);
                 let fd = &self.prog.funcs[*f];
                 let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
                 // The callee's own signature, never its parameters with the
                 // call's substituted result (the review's B1).
-                let sources = self.prog.sources_of(fd);
+                let mut sources = self.prog.sources_of(fd);
+                // (Fail closed, Vbf-2: a view result of a call given a view
+                // of a view struct, or one by value, with no source found,
+                // views what every such argument views.)
+                if is_view && sources.is_empty() && !self.view_like(&fd.ret) && args.iter().any(|a| crate::types::holds_view_struct(&a.ty, &self.prog.defs()) || self.vs(&a.ty)) {
+                    sources = (0..args.len()).filter(|&i| self.view_like(&args[i].ty)).collect();
+                }
                 // A C function is checked as a Kl call of its signature:
                 // C may call back into Kl (an `export fn`), so it reaches
                 // what any Kl function can (loans.rs `across_call`).
@@ -3167,8 +3363,18 @@ impl<'a> Builder<'a> {
                 if !*w {
                     self.read_next = matches!(seq.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
                 }
-                let sv = self.view(seq);
+                let sv0 = self.view(seq);
                 self.read_next = false;
+                // The loop's own view, made through `e`'s (Vbf-14: Rust's
+                // reborrow), live through the loop: a write through another
+                // copy of `e`'s loan conflicts with it.
+                let sv = self.temp();
+                let site = self.site(seq.span, 6);
+                self.loop_sites.insert(site);
+                let defer = self.defer();
+                let write = *w && matches!(seq.ty, Type::Ptr(_, View::Mut));
+                self.set_base(sv, sv0);
+                self.emit(Ev::Borrow { dst: sv, site, place: Place::View(sv0, Vec::new()), write, span: seq.span, reserved: false, defer, opaque: false });
                 let (head, body, exit) = (self.new_block(), self.new_block(), self.new_block());
                 self.goto(head);
                 self.cur = Some(head);
@@ -3309,9 +3515,13 @@ impl<'a> Builder<'a> {
                 let vb = self.arg_view(b);
                 self.emit(Ev::Activate(va, e.span, false));
                 self.emit(Ev::Activate(vb, e.span, false));
-                self.emit(Ev::Apart(va, vb, e.span));
-                self.write(Place::View(va, Vec::new()), a.span, WriteKind::Swap);
-                self.write(Place::View(vb, Vec::new()), b.span, WriteKind::Swap);
+                // (Milestone V-b, Vbf-8: the places of views of view structs
+                // through their place loans only, VB62; what they hold is
+                // exchanged below.)
+                let (pa, pb) = (self.place_var(va), self.place_var(vb));
+                self.emit(Ev::Apart(pa, pb, e.span));
+                self.write(Place::View(pa, Vec::new()), a.span, WriteKind::Swap);
+                self.write(Place::View(pb, Vec::new()), b.span, WriteKind::Swap);
                 self.emit(Ev::Use(va, e.span));
                 self.emit(Ev::Use(vb, e.span));
                 // Values holding views of view structs exchanged (milestone
@@ -3372,7 +3582,8 @@ impl<'a> Builder<'a> {
         // copied out of a place reached through a read-only view of a view
         // struct (milestone V-b, plan §37.4.5, VB49, VB54: Rust's E0507).
         if mode == Mode::Value && crate::check::ro_through_vs(e, &self.prog.defs()) && writable_vs(&e.ty, &self.prog.defs()) {
-            let what = place_text(e, self.f, self.prog).map_or("this value".to_string(), |t| format!("`{t}`"));
+            // (A whole `*x`, also through a closure's rewrite: NIT.)
+            let what = place_text(e, self.f, self.prog).map_or("this value".to_string(), |t| if matches!(strip(e).kind, H::Deref(_)) && !t.starts_with('*') { format!("`*{t}`") } else { format!("`{t}`") });
             let shown = self.prog_show(&e.ty);
             self.errors.push(
                 Diag::error(e.span, format!("can't copy {what} out of a read-only view: it holds a writable view"))
@@ -3570,11 +3781,24 @@ impl<'a> Builder<'a> {
         None
     }
 
+    /// The value of a view-like expression only read (`print`, `==`): an
+    /// owning view struct (or V-a instance) isn't moved (milestone V-b,
+    /// Vbf-16).
+    fn view_read(&mut self, e: &'a hir::Expr) -> Var {
+        if is_place(e) && self.owner_type(&e.ty) && crate::types::holds_view_struct(&e.ty, &self.prog.defs()) {
+            return match self.expr(e, Mode::Read) {
+                Some(v) => v,
+                None => self.static_var(),
+            };
+        }
+        self.view(e)
+    }
+
     /// Read `e` without moving it (`print`, `==`, `clone`).
     fn read_expr(&mut self, e: &'a hir::Expr) {
         if self.view_like(&e.ty) {
             self.read_next = matches!(e.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
-            let v = self.view(e);
+            let v = self.view_read(e);
             self.read(Place::View(v, Vec::new()), e.span, true);
         } else if is_place(e) {
             let p = self.place(e);
@@ -3639,7 +3863,7 @@ impl<'a> Builder<'a> {
             if self.view_like(&a.ty) {
                 // (A view made here is read-only: the operation only reads.)
                 self.read_next = matches!(a.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
-                let v = self.view(a);
+                let v = self.view_read(a);
                 self.read(Place::View(v, Vec::new()), a.span, true);
                 held.push(v);
             } else if is_place(a) {
@@ -3717,8 +3941,9 @@ impl<'a> Builder<'a> {
                     }
                     args_w.push((v, view_writes(t, &self.prog.defs())));
                     // A view instance that owns is also consumed (milestone
-                    // V-a, plan §32.8.2).
-                    if crate::types::view_instance(&a.ty, &self.prog.defs()) && self.owner_type(&a.ty) {
+                    // V-a, plan §32.8.2), and so is a view struct that owns
+                    // (milestone V-b, Vbf-1: it was dropped twice).
+                    if (crate::types::view_instance(&a.ty, &self.prog.defs()) || crate::types::holds_view_struct(&a.ty, &self.prog.defs())) && self.owner_type(&a.ty) {
                         owned.push(a);
                     }
                 }

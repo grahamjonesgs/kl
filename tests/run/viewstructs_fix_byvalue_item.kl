@@ -1,0 +1,9 @@
+// Milestone V-b1, fix Vbf-17 (b24): a view item returned by a `self: Self`
+// method views what the struct held, not the iterator (the Rust twin).
+
+trait Src { type It; fn get(self: Self) -> Option<Self.It>; }
+struct Words<'a> { src: str, pos: i64 }
+impl Src for Words { type It = str; fn get(self: Self) -> Option<str> { Some(self.src[self.pos..]) } }
+fn main() { var t = format("hello world"); let w = Words { src: t[..], pos: 0 }; let a = w.get(); print(a.unwrap(), "\n"); }
+
+// out: hello world

@@ -1,0 +1,21 @@
+// Milestone V-b1, fix Vbf-20 (sp4): `swap(&h.a, &h.b)` of two parts of one
+// local gives both parts the union of their loans (the parts' records are
+// forgotten), so a view of `h.a`'s array beside `h.b` is refused. rustc
+// accepts this one (it follows the parts exactly); Kl is conservative here.
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S }
+fn f(t: (S, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    *t.1
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(2);
+    var h = H { a: S { p: &v }, b: S { p: &w } };
+    swap(&h.a, &h.b);
+    let r: *const i64 = &h.a.p[0];
+    print(f((h.b, r)), "\n");
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

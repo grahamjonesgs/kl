@@ -1,0 +1,19 @@
+// Milestone V-b1, fix Vbf-12 (the built core review's NIT 2): the copy refusal
+// in a closure's body names `*self`, as elsewhere.
+
+struct C<'a> { v: []String, n: i64 }
+fn w(c: C) { c.v[0] = format("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"); }
+impl C {
+    fn bad(self) { let f = || { let c = *self; c.v[0] = format("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"); }; f(); }
+}
+fn main() {
+    var arr: [dyn]String = [];
+    arr.push(format("first string"));
+    var c = C { v: arr[..], n: 0 };
+    let s = c.v[0][..];
+    c.bad();
+    print(s, "\n");
+}
+
+// error: can't copy `*self` out of a read-only view: it holds a writable view
+// error: cannot lend a writable view of `arr[..]` to this call while a read-only view of `arr[..][..]` is in use

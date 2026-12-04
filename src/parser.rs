@@ -1043,14 +1043,14 @@ impl Parser<'_> {
     /// A list of type parameters, `<T, U: Ord + Copy>` (`<` is next;
     /// milestone U).
     fn generic_params(&mut self) -> PResult<Vec<GenericParam>> {
-        self.generic_params_marked(None)
+        self.generic_params_marked(None, "")
     }
 
     /// `generic_params`, and for a struct's or enum's declaration
     /// (`mark` given) its view mark, a lifetime first in the list (milestone
     /// V-b, plan §37.3.2, VB25: `struct Lexer<'a>`, `struct Window<'a, T>`).
     /// A lifetime anywhere else is an error with a fix deleting it.
-    fn generic_params_marked(&mut self, mut mark: Option<&mut Option<Ident>>) -> PResult<Vec<GenericParam>> {
+    fn generic_params_marked(&mut self, mut mark: Option<&mut Option<Ident>>, kind: &str) -> PResult<Vec<GenericParam>> {
         use crate::diag::Diag;
         self.mark(Role::AngleOpen);
         let open = self.bump().span;
@@ -1084,11 +1084,12 @@ impl Parser<'_> {
                     Some(_) if l == "static" => Diag::error(span, "`'static` doesn't mark a struct: a struct that holds views is marked with one lifetime, `<'a>`")
                         .note(None, "the mark says that the struct's `str` fields (and its view fields) may view what it doesn't own; a struct of static strs needs no mark")
                         .fix("use `'a`", vec![(span, "'a".to_string())]),
-                    Some(Some(m)) => Diag::error(span, format!("one `'{}` marks a struct that holds views; Kl doesn't tell them apart", m.name))
+                    Some(Some(m)) => Diag::error(span, format!("one `'{}` marks {kind} that holds views; Kl doesn't tell them apart", m.name))
                         .note(None, "Kl checks views without lifetimes: the one mark says that the struct holds views")
                         .fix("delete the lifetime", vec![(del, String::new())]),
+                    // (Vbf-5: moved, not deleted: the struct still holds views.)
                     Some(None) => Diag::error(span, format!("the mark `'{l}` comes first, before the type parameters"))
-                        .fix("delete the lifetime", vec![(del, String::new())]),
+                        .fix("move the mark first", vec![(Span { lo: open.hi, hi: open.hi }, format!("'{l}, ")), (del, String::new())]),
                     None => Diag::error(span, format!("`'{l}` only marks the declaration of a struct or enum that holds views (`struct Lexer<'a>`): Kl checks views without lifetimes"))
                         .fix("delete the lifetime", vec![(del, String::new())]),
                 };
@@ -2009,7 +2010,7 @@ impl Parser<'_> {
         };
         let name = self.ident(if union.is_some() { "a union name" } else { "a struct name" })?;
         let mut views = None;
-        let generics = if self.at(&Tok::Lt) { self.generic_params_marked(Some(&mut views))? } else { Vec::new() };
+        let generics = if self.at(&Tok::Lt) { self.generic_params_marked(Some(&mut views), if union.is_some() { "a union" } else { "a struct" })? } else { Vec::new() };
         self.where_refused("a struct")?;
         self.expect(&Tok::LBrace, "`{`")?;
         let mut fields = Vec::new();
@@ -2037,7 +2038,7 @@ impl Parser<'_> {
         self.expect(&Tok::Enum, "`enum`")?;
         let name = self.ident("an enum name")?;
         let mut views = None;
-        let generics = if self.at(&Tok::Lt) { self.generic_params_marked(Some(&mut views))? } else { Vec::new() };
+        let generics = if self.at(&Tok::Lt) { self.generic_params_marked(Some(&mut views), "an enum")? } else { Vec::new() };
         let tag = if self.eat(&Tok::Colon) { Some(self.type_expr()?) } else { None };
         self.expect(&Tok::LBrace, "`{`")?;
         let mut variants = Vec::new();

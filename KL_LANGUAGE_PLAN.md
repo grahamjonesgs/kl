@@ -34546,7 +34546,7 @@ highlights the mark (their comments say so, test-pure.js checks it); the
 extension's version 0.14.0 and its changelog; tests/lsp/viewstructs,
 tests/doc (a view struct in the sample), tests/debug/viewstructs.
 
-**Tests**: tests/run/viewstructs_*.kl (36: every V-b1 probe the design
+**Tests**: tests/run/viewstructs_*.kl (37: every V-b1 probe the design
 accepts, with its Rust twin's output, and the hand-written forms of
 §37.17.1: whole writes, swaps, results, `for` forms, the helper pair,
 view items, enums); tests/fail/viewstructs_*.kl (78: every probe V-b1
@@ -34609,7 +34609,15 @@ grammar, "View structs", the known limitations); README.
   can't find fails closed). Why: VB56, VB61.
 - **VB74. `swap` of two local view structs gives each both's loans**
   (rather than exchanging them). Why: sound and simple; a later whole
-  reassignment replaces them.
+  reassignment replaces them. *Revised in Vbf-19, Vbf-20*: a copy of
+  more than one source into a local kept the local's TH records (its
+  parts' facts and loans), so they went stale. Now a whole local takes
+  the other side's value exactly (its loans and records, as `h = k`
+  would); a part takes the other side's value (the other part's, not its
+  whole local's) as TH's element assignment, checked apart from the
+  local's other parts (Vbf-18); two parts of one local keep the local's
+  loans and lose its records (each part may then view what either
+  viewed).
 
 **The checks** (Vb3): §37.29.
 
@@ -34664,6 +34672,192 @@ grammar, "View structs", the known limitations); README.
 
 **Status**: V-b1 built (Vb1, Vb3a, Vb3b); the tests' counts and the board
 kits are in OPEN_ITEMS §1g. Vb1f-peek and V-b2 follow their own rounds.
+
+### 37.30 The built reviews' fixes, round 1 (Vbf-1..Vbf-12)
+
+The tools review (~/.cache/kl-vb-built-review/tools.md: 2 BLOCKER, 3 MINOR,
+4 NIT) and the core review (core.md: 1 BLOCKER, 1 MAJOR, 3 MINOR, 3 NIT),
+each reproduced by the supervisor; one commit per fix or small group.
+
+- **Vbf-1** (tools BLOCKER 1): an owning view struct given by value (a
+  parameter, a passthrough function, a closure, a `self: Self` receiver, a
+  `for` over an iterator) is consumed at the call: `call_shared` consumed
+  only V-a instances that own, so it was dropped twice. The audit found no
+  other such test (returns, literals, `Option`s and tuples, captures by
+  move go through `owner_type`/`owner_value`, which have view structs since
+  Vb1). tests/run/viewstructs_owning_byvalue.kl.
+- **Vbf-1b** (found by the corpus's new "by value" operation): VB56's use
+  and lend at a view struct's drop now go with its `Ev::Drop` and count
+  only where drops.rs says it drops something (a value moved out keeps no
+  loan alive to its scope's end). tests/run/viewstructs_fix_drop_moved.kl.
+- **Vbf-2** (tools BLOCKER 2): a trait method called with a concrete view
+  struct as `Self` (VB70) is, to the loans, the `impl`'s own function (its
+  sources by VB71, its held class), not the trait's declaration, whose
+  result had no source (a use after free); and a call whose view result
+  has no source while it is given a view struct (or a view of one) fails
+  closed, viewing every view argument's targets. Qualified calls
+  (`Iterator.next(&w)`) and provided methods stay refused by U.
+  tests/fail/viewstructs_items_uaf.kl.
+- **Vbf-7** (core BLOCKER 1): a whole assignment of a local whose type holds
+  a view struct writes its place, so a live `&lx` (or a closure that
+  captured it by view) refuses it, as rustc's E0506.
+  tests/fail/viewstructs_fix_whole_ra{1,2,3,6,7,9}.kl.
+- **Vbf-8** (core MAJOR 1): `swap` of view-struct places writes and checks
+  them apart through their place loans (VB62); two lexers over one text
+  swap (`bc abc`, rustc's). tests/run/viewstructs_fix_swap_sw{6,7}.kl.
+- **Vbf-3, Vbf-11** (tools MINOR 1, core MINOR 3): the held results'
+  fixpoint is a worklist seeded callees first, judging again only the
+  callers of a function whose (class, part) changed (an 800-function chain:
+  7.0 s → 0.04 s), computed once a compile for the check, `view_items` and
+  the hover.
+- **Vbf-9** (core MINOR 1): an associated type may hold a view struct
+  (`type Item = Token`), as §37.9.1 says. tests/run/
+  viewstructs_fix_token_items.kl, tests/fail/viewstructs_fix_token_items_uaf.kl.
+- **Vbf-10** (core MINOR 2): no raw pointer to a value holding a view
+  struct (`&lx as *raw L`, rule 2). tests/fail/viewstructs_fix_raw.kl.
+- **Vbf-4, Vbf-5, Vbf-6, Vbf-12** (MINORs and NITs): chapter 21's `swap`
+  (each gets both's loans, VB74); "the mark comes first" moves the mark;
+  hover shows the mark's own name, "view enum", "its `str` and view
+  fields", "the loans of what it holds"; the mark help names a generic
+  struct's parameters; "marks an enum" for an enum; a marked union's
+  refusal has the fix removing the mark; doc comments back in place; a
+  `[1]L` field's error before E0392; the closure's copy refusal names
+  `*self`; §37.28's count (37 run tests at Vb3b). Core NIT 3 (`*const
+  [dyn]i64` shown as `[dyn]i64` in "is read-only") is main's message for
+  every read-only push: kept by the governing rule.
+
+**The checks after the fixes**: the probes (131 as predicted, q78 as
+before), the must-still-compile set (25, equal), the V-b1 corpus with the
+operations "by value", "return by value" and "trait item" added (1200
+programs), cmp.py over main's tree, both test suites, vscode-test and
+the board kits: the numbers are in OPEN_ITEMS §1g.
+
+**Round 3** (the fixes' verification, ~/.cache/kl-vb-built-review/verify.md:
+0 BLOCKER, 0 MAJOR, 4 MINOR, 3 NIT):
+
+- **Vbf-13** (MINOR 2): no raw pointer *type* to a value holding a view
+  struct (`*raw L`, `[]raw L`) wherever a type is resolved: an `extern fn`'s
+  result (`malloc`), a global, a field, not only a cast (Vbf-10); the note
+  no longer suggests a raw pointer. tests/fail/viewstructs_fix_raw_type_r{1,2,4,8}.kl.
+- **Vbf-14** (MINOR 3): `for x in e` over a view takes its own loan made
+  through `e`'s, live through the loop (Rust's reborrow), so the body can't
+  grow the `[dyn]` through a copy of `e`. tests/fail/viewstructs_fix_for_copy_h{10,11}.kl.
+- **Vbf-15** (MINOR 1): a view struct's trait `impl` method with type
+  parameters of its own resolves to the `impl`'s template for the loans
+  (the fail-closed rule had refused it, viewing `&w`'s place).
+  tests/run/viewstructs_fix_generic_impl_method.kl and its _uaf fail test.
+- **Vbf-16** (MINOR 4): `print`, `==` and a user operation read an owning
+  view struct in place instead of moving it. tests/run/viewstructs_fix_print_owning.kl.
+- **Vbf-17** (NITs): the marked `struct W2<'a> { a: [1]L }` gets the
+  array's error, not E0392; own.rs's mark help for a generic struct's
+  `str` field names `GenH<'a, T>`; a view item returned by a `self: Self`
+  method isn't "a view of the iterator itself" (b24).
+  tests/fail/viewstructs_fix_array_field_marked.kl, _generic_mark_help.kl,
+  tests/run/viewstructs_fix_byvalue_item.kl.
+
+After round 3: the probes as predicted (q78 as before); the
+must-still-compile set equal; cmp.py over main's tree (1598 programs,
+10647 builds): 0 newly refused, 0 IR differences, diagnostics changed only
+by VB26's help line in the same 12 refused programs; the corpus (1200):
+both accept 499, both refuse 449, V-b refuses alone 234 (all §37.20's
+kinds), V-b accepts alone 18 (all a struct owning nothing used after it
+was given by value: Kl copies it, Rust's isn't `Copy`, E0382).
+
+**Vbf-18** (a BLOCKER found after round 3, opened by Vbf-8): `swap` of a
+part of a local (`swap(&h.s, &x)`, either order, at any depth) gave each
+side both loan sets without checking the view it brings apart from the
+local's other parts, so a sibling view (`h.r` into `a`) survived a write
+that grew `a`. A part's side is now TH's element assignment
+(`Ev::ElemAssign`); a whole local keeps the exchange; `take` of a part of a
+local stays refused (VB55). tests/fail/viewstructs_fix_swap_part.kl,
+tests/run/viewstructs_fix_swap_part_ok.kl. The checks after it: as above
+(cmp.py 0 newly refused, 0 IR differences, the same 12 help lines; the
+corpus's numbers unchanged; the probes and the must-still-compile set as
+before).
+
+**Vbf-19** (a BLOCKER, in V-b1 since its build) and **Vbf-20** (a MINOR,
+opened by Vbf-18): `swap(&h, &k)` of two whole view-struct locals gave
+each `Ev::Copy { dst: h, srcs: [h, k] }`, and loans.rs keeps the
+destination's TH records when it is also a source (that is TH's element
+assignment's copy, followed by its `Ev::ElemAssign`), so `h`'s old records
+stayed: a copy `c = h.a` taken before the swap and `k.a` after were judged
+apart while both viewed `v`, a use after free (sw6). And Vbf-18 refused
+`swap(&h.a, &h.b)` (sp1): each part's new value was its whole local's.
+Now each side's old value is a snapshot (a copy, with `Ev::Part` for a
+part, as a read of it); a whole local takes the other's snapshot by a
+one-source copy (its loans and records exactly); a part takes the other's
+snapshot by TH's element assignment; two parts of one local keep the
+local's loans and lose its records (VB74 revised). The audit of other
+whole-value exchanges: every `Ev::Copy` whose sources hold its
+destination, found by instrumenting borrow.rs's `emit` over tests/run,
+tests/fail, main's tree, the probes, the reviews' programs and the corpus,
+comes from five sites: TH's part assignment and `swap`'s part side (each
+followed by its `ElemAssign`), a parameter's and a captured view's `H_p`,
+and a closure's captured loans added to the same value (none an
+exchange); `take` copies what
+the place held from `held_of` and never rewrites a local's variable;
+assignment and `let` copy one source. Rust's verdict now for the review's
+swap programs: sw4, sw6, sp5, h1 refused (rustc too); sp1, sw5 and the new
+`swap(&h, &k)` then `(h.a, k.a)` and `swap(&h.a, &k.a)` then
+`(h.a, k.b)` accepted (rustc too; sw5 was refused before); sp4 (two parts
+of one local, then a view of one beside the other) refused where rustc
+accepts it: an accepted cost (the forget form; Vbf-18 refused it too).
+The forget form for two parts of one local is the sound one (the LT-S
+round-6 verifier): exchanging the two parts' records would leave a
+holder above one of them (`g.x` over `g.x.a`, swapped with `g.y`) with
+stale records (ns1), and a taint named at one part's path would follow
+the wrong part (tn1); forgetting reads the local, so a taint is reported
+at the swap. tests/fail/viewstructs_fix_swap_nested_parts.kl (ns1),
+_swap_parts_taint.kl (tn1), both refused by rustc too.
+tests/fail/viewstructs_fix_swap_whole_stale.kl, _swap_parts_copy.kl,
+_swap_parts_union.kl; tests/run/viewstructs_fix_swap_two_parts.kl,
+_swap_whole_exact.kl, _swap_cross_parts.kl, _swap_whole_stale2.kl.
+The checks after it: the probes as before (q78's output only); the
+must-still-compile set equal; cmp.py over main's tree (1598 programs,
+10647 builds): 0 newly refused, 0 IR differences, diagnostics changed only
+by VB26's help line in the same 12 refused programs. The corpus (1200):
+both accept 499 (same output, `--checked --leak-check` clean), both refuse
+424, V-b refuses alone 234 (as before), V-b accepts alone 43: the 18 as
+before and 25 `swap` programs of two whole locals (a free, write or read
+of what only the other local now views: `swap(&s, &s2); drop(src);
+s.f`) that rustc refuses (E0499, E0502, E0505, E0506: its one lifetime
+gives each local both borrows, which VB74's union copied) and Kl now
+follows exactly; each runs clean under `--checked --leak-check`. **A
+decision for Graham (VB75):** keep the exact exchange (more precise than
+rustc here, sound), or go back to each whole local getting both's loans
+with its records dropped (rustc's verdicts on these 25, but it refuses
+sw5 and `swap(&h, &k)` then `(h.a, k.a)`, which rustc accepts). The
+exact exchange is what `let t = s; s = s2; s2 = t;` already gives (Kl
+copies a struct that owns nothing): pre-fix V-b1 and this klc accept the
+25 written that way, with the same output.
+
+**Vbf-21** (a BLOCKER, in V-b1 since its build): a part read out of a
+local is a one-source copy (which keeps the local's value identity, its
+`Vid`: main's LH5) and then `Ev::Part`, which sets the part's `origin`.
+Where two paths' parts join (`var x = h.s; if k == 0 { x = h.t; }`), the
+join drops `origin(x)` but keeps the `Vid`, and a later `Part` of `x`, and
+VB45's `held_write`, fell back to the `Vid` as all of `h`: `x.p` was "h at
+[0]", so `ph.a = x.p` passed as a store-back of `h.a`'s own while `h`'s
+facts kept `h.a` apart from `h.s.p`, a use after free (vj1; vj2 the same
+through `swap` of a part). Now `State::partial` names the variables whose
+value may be a part of their `Vid`'s (set by `Ev::Part`, passed on by a
+one-source copy, joined by union); for those only `origin` says where
+their views lie, and with none, nothing does: `Part` gives no origin and
+VB45 fails closed (`Loans::whole_origin`, the one place a `Vid` stands in
+for an origin). The `Vid`s themselves are unchanged (main's two-phase
+loans read them). The audit of `vids`/`origin`: main's three reads of
+`vids` (LH5's value of a copy, the reservation's view, the reader) are
+main's and don't reach `origin`; `origin` is read by `Part`, by
+`held_write` (both through `whole_origin` now) and by `ret_class` (no
+fallback: an unknown origin is an inexact part); a join keeps an origin
+only where it is the same on every path holding loans; a `Part` with
+`exact: false` stops the path and VB45 needs an exact base; a closure's
+captured view of a view struct and a parameter's `H_p` (`Ev::ParamHeld`)
+have `Vid`s of their own (all of what they hold); a call's held result is
+a copy and a `Part` of the held variable, so `partial` too.
+tests/fail/viewstructs_fix_join_part_storeback.kl (vj1), _nojoin.kl
+(vj1b), viewstructs_fix_swap_join_storeback.kl (vj2), _nojoin.kl (vj2b);
+rustc refuses vj1 and vj2.
 
 ## 38. Milestone LT: named lifetimes
 

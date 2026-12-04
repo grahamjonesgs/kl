@@ -1,0 +1,11 @@
+// Milestone V-b1, fix Vbf-15 (the fix verification's MINOR 1): a view struct's
+// trait `impl` method with a type parameter of its own resolves to the
+// `impl`'s template for the loans: its result views the text, so the
+// struct may change while it is used (the Rust twin's output).
+
+trait Src { type It; fn get<U>(self, u: U) -> Self.It; }
+struct Words<'a> { src: str, pos: i64 }
+impl Src for Words { type It = str; fn get<U>(self, u: U) -> str { self.src[self.pos..] } }
+fn main() { var t = format("hello world, a long enough text"); var w = Words { src: t[..], pos: 0 }; let a = w.get(1); w.pos = 2; print(a, "\n"); }
+
+// out: hello world, a long enough text

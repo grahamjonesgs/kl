@@ -1,0 +1,40 @@
+// Milestone V-b1, fix Vbf-9 (the built core review's MINOR 1): an iterator
+// of tokens, `type Item = Token` with `Token` a view struct, as §37.9.1
+// allows: each token views the text, not the iterator (the Rust twin's
+// output).
+
+struct Token<'a> { text: str, at: i64 }
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = Token;
+    fn next(var self) -> Option<Token> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(Token { text: self.src[s..self.pos], at: s })
+    }
+}
+fn count_long(src: str) -> i64 {
+    var n = 0;
+    let ws = Words { src: src, pos: 0 };
+    for t in ws { if t.text.len > 2 { n += 1; } }
+    n
+}
+fn first(src: str) -> str {
+    var w = Words { src: src, pos: 0 };
+    match w.next() { Some(t) => t.text, None => "" }
+}
+fn main() {
+    let text = format("the quick brown fox");
+    var w = Words { src: text[..], pos: 0 };
+    let a = w.next().unwrap();
+    for t in w { print(t.text, "@", t.at, " "); }
+    print(a.text, " ", count_long(text[..]), " ", first(text[4..]), "\n");
+    var w2 = Words { src: text[..], pos: 0 };
+    while let Some(t) = w2.next() { print(t.text.len); }
+    print("\n");
+}
+
+// out: quick@4 brown@10 fox@16 the 4 quick
+// out: 3553

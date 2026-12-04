@@ -1,0 +1,86 @@
+// Milestone V-b1, fix Vbf-2 (the built tools review's BLOCKER 2): a view
+// struct's trait `impl` method called on it (`w.next()`, VB70) gives what
+// the `impl`'s own function gives, a view of the text the struct holds, so
+// the text can't be dropped or grown while the item is used (rustc E0505,
+// E0502). Before the fix the call was checked as the trait's declaration's
+// and its result held no loan: a use after free.
+
+trait Src {
+    type It;
+    fn get(var self) -> Option<Self.It>;
+}
+
+struct Words<'a> {
+    src: str,
+    pos: i64,
+}
+
+impl Iterator for Words {
+    type Item = str;
+
+    fn next(var self) -> Option<str> {
+        if self.pos >= self.src.len {
+            return None;
+        }
+        let s = self.pos;
+        self.pos = self.src.len;
+        Some(self.src[s..])
+    }
+}
+
+impl Src for Words {
+    type It = str;
+
+    fn get(var self) -> Option<str> {
+        if self.pos >= self.src.len {
+            return None;
+        }
+        let s = self.pos;
+        self.pos = self.src.len;
+        Some(self.src[s..])
+    }
+}
+
+fn dropped() {
+    var t = format("hello world, a long enough text");
+    var w = Words { src: t[..], pos: 0 };
+    let a = w.next();
+    drop(t);
+    print(a.unwrap(), "\n");
+}
+
+fn grown() {
+    var t = format("hello");
+    var w = Words { src: t[..], pos: 0 };
+    let a = w.next();
+    append(&t, "c");
+    print(a.unwrap(), "\n");
+}
+
+fn unwrapped() {
+    var t = format("hello");
+    var w = Words { src: t[..], pos: 0 };
+    let a = w.next().unwrap();
+    drop(t);
+    print(a, "\n");
+}
+
+fn own_trait() {
+    var t = format("hello");
+    var w = Words { src: t[..], pos: 0 };
+    let a = w.get();
+    drop(t);
+    print(a.unwrap(), "\n");
+}
+
+fn main() {
+    dropped();
+    grown();
+    unwrapped();
+    own_trait();
+}
+
+// error: viewstructs_items_uaf.kl:48:10: error: cannot move `t` while a read-only view of `t[..]` is in use
+// error: viewstructs_items_uaf.kl:56:5: error: cannot append to `t` while a read-only view of `t[..]` is in use
+// error: viewstructs_items_uaf.kl:64:10: error: cannot move `t` while a read-only view of `t[..]` is in use
+// error: viewstructs_items_uaf.kl:72:10: error: cannot move `t` while a read-only view of `t[..]` is in use

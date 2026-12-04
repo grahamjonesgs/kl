@@ -1,0 +1,18 @@
+// Milestone V-b1, fix Vbf-18: a part of a local swapped with a value apart
+// from its other parts is accepted (the part takes the other side's value,
+// Vbf-20).
+
+struct S<'a> { p: *const [dyn]i64 }
+struct H<'a> { s: S, n: i64 }
+fn main() {
+    var a: [dyn]i64 = [];
+    a.push(1);
+    var b: [dyn]i64 = [];
+    b.push(2);
+    var h = H { s: S { p: &a }, n: 3 };
+    var x = S { p: &b };
+    swap(&h.s, &x);
+    print(h.s.p[0], " ", x.p[0], " ", h.n, "\n");
+}
+
+// out: 2 1 3

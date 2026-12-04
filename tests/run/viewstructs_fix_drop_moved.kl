@@ -1,0 +1,21 @@
+// Milestone V-b1, fix Vbf-1b (found by the corpus's new "by value"
+// operation after Vbf-1): a view struct whose drop runs code, moved into a
+// function, isn't dropped again at its scope's end, so its views are no
+// longer used there and the text may be freed after the call (the Rust
+// twin prints the same).
+
+#[allow(all_zero_drop)]
+struct G<'a> { s: str }
+impl Drop for G { fn drop(var self) { print("drop ", self.s.len, "\n"); } }
+struct S<'a> { f: G, n: i64 }
+fn eat(s: S) -> i64 { s.n + 1 }
+fn main() {
+    var src = format("hello world src");
+    var s = S { f: G { s: src[..] }, n: 0 };
+    let k = eat(s);
+    drop(src);
+    print(k, "\n");
+}
+
+// out: drop 15
+// out: 1

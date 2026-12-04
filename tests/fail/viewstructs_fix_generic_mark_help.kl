@@ -1,0 +1,8 @@
+// Milestone V-b1, fix Vbf-17 (NIT 2): a generic struct's `str` field given a
+// non-static str gets the mark's help with its parameters.
+
+struct GenH<T> { t: T, s: str }
+fn main() { let x = format("a"); let g = GenH { t: 1, s: x[..] }; print(g.s); }
+
+// error: can't store this str in the field `GenH<i64>.s`: it views a String's bytes, which may not live as long
+// error: to hold views, mark the struct: `struct GenH<'a, T> { .. }`

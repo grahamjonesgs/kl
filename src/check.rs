@@ -459,9 +459,14 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
     crate::own::check(&prog, diags);
-    let drop_plans = if diags.has_errors() { Vec::new() } else { crate::borrow::check(&prog, diags) };
-    // (The editor: what a view struct's methods return, milestone V-b.)
-    crate::ide::held_results(&prog);
+    let drop_plans = if diags.has_errors() {
+        Vec::new()
+    } else {
+        let plans = crate::borrow::check(&prog, diags);
+        // (The editor: what a view struct's methods return, milestone V-b.)
+        crate::ide::held_results(&prog);
+        plans
+    };
     hidden_names(diags);
     if diags.has_errors() {
         return None;
@@ -5833,6 +5838,16 @@ impl FnChecker<'_> {
 
     fn cast(&mut self, x: &ast::Expr, te: &ast::TypeExpr, span: Span) -> hir::Expr {
         let target = self.resolve_type(te);
+        // No raw pointer to a view struct (milestone V-b, plan §37.2's rule
+        // 2, Vbf-10): its views would outlive their loans unchecked.
+        if let Type::Ptr(t, View::Raw) | Type::Slice(t, View::Raw) = &target
+            && crate::types::holds_view_struct(t, &self.g.defs())
+        {
+            let shown = self.show(t).to_string();
+            self.diags.push(crate::names::raw_view_struct(&shown, te.span));
+            self.expr(x, None);
+            return err_expr(span);
+        }
         // `e as box dyn Tr` (milestone Y, plan §36.4.2, YD42): the unsizing
         // coercion, the operand checked against the target.
         if matches!(target, Type::DynPtr(..)) {

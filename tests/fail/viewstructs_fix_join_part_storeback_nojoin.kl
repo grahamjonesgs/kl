@@ -1,0 +1,24 @@
+// Milestone V-b1, fix Vbf-21 (vj1b, the control): with no join, `x` is `h.s`,
+// and `ph.a = x.p` stores a view of another part: refused.
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: *[dyn]i64, s: S, t: S }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    t.0.push(10); t.0.push(11); t.0.push(12); t.0.push(13);
+    *t.1
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var c: [dyn]i64 = []; c.push(3);
+    var h = H { a: &a, s: S { p: &b }, t: S { p: &c } };
+    var x = h.s;
+    let n = x.p;
+    let ph = &h;
+    ph.a = n;
+    let r: *const i64 = &h.s.p[0];
+    print(f((h.a, r)), "\n");
+}
+
+// error: can't store `n` in `ph.a`: through `ph`, a `H` may only take views of what it holds

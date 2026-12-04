@@ -1,0 +1,26 @@
+// Milestone V-b1, fix Vbf-20 (the LT-S round-6 verifier's ns1): `swap(&g.x.a, &g.y)`
+// of two parts of one local, one below a holder (`g.x`) the other isn't in:
+// the local's records are forgotten (not exchanged), so a copy of `g.y`
+// taken before the swap and `g.x` after aren't judged apart. Exchanging
+// the two parts' records would leave `g.x`'s stale: a use after free.
+// rustc refuses it too (E0499).
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S }
+struct G<'a> { x: H, y: S }
+fn f(t: (H, *const i64)) -> i64 {
+    t.0.a.p.push(5); t.0.a.p.push(6); t.0.a.p.push(7); t.0.a.p.push(8); t.0.a.p.push(9);
+    *t.1
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var c: [dyn]i64 = []; c.push(3);
+    var g = G { x: H { a: S { p: &a }, b: S { p: &b } }, y: S { p: &c } };
+    let cc = g.y;
+    swap(&g.x.a, &g.y);
+    let r: *const i64 = &cc.p[0];
+    print(f((g.x, r)), "\n");
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

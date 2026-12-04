@@ -1,0 +1,18 @@
+// Milestone V-b1, fix Vbf-10 (the built core review's MINOR 2): no raw pointer
+// to a view struct (plan §37.2's rule 2): `&lx as *raw L` would let its
+// views outlive their loans unchecked.
+
+struct L<'a> { src: str, pos: i64 }
+var G: *raw L = null;
+fn keep() {
+    let t = format("text that will be freed");
+    var lx = L { src: t[..], pos: 0 };
+    G = &lx as *raw L;
+}
+fn main() {
+    keep();
+    let s = unsafe { (*G).src };
+    print(s.len, "\n");
+}
+
+// error: a raw pointer can't point to an `L`: it holds views, which a raw pointer would let outlive what they view

@@ -1,0 +1,85 @@
+// Milestone V-b1, fix Vbf-1 (the built tools review's BLOCKER 1): a view
+// struct that owns, given by value (a parameter, a function passing it
+// through, a closure's argument, a `self: Self` receiver, a `for` over an
+// iterator), is moved there and dropped once, by its new owner.
+
+#[allow(all_zero_drop)]
+struct Noisy {
+    n: i64,
+}
+
+impl Drop for Noisy {
+    fn drop(var self) {
+        print("drop ", self.n, "\n");
+    }
+}
+
+struct L<'a> {
+    s: str,
+    k: Noisy,
+}
+
+impl L {
+    fn into_len(self: Self) -> i64 {
+        self.s.len
+    }
+}
+
+struct Words<'a> {
+    src: str,
+    pos: i64,
+    k: Noisy,
+}
+
+impl Iterator for Words {
+    type Item = str;
+
+    fn next(var self) -> Option<str> {
+        if self.pos >= self.src.len {
+            return None;
+        }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+}
+
+fn mk(s: str, n: i64) -> L {
+    L { s: s, k: Noisy { n: n } }
+}
+
+fn eat(l: L) -> i64 {
+    l.s.len
+}
+
+fn pass(l: L) -> L {
+    l
+}
+
+fn main() {
+    let t = format("ab");
+    print(eat(mk(t[..], 1)), "\n");
+    let b = pass(mk(t[..], 2));
+    print(b.s, "\n");
+    let f = |x: L| x.s.len;
+    print(f(mk(t[..], 3)), "\n");
+    print(mk(t[..], 4).into_len(), "\n");
+    let ws = Words { src: t[..], pos: 0, k: Noisy { n: 5 } };
+    for w in ws {
+        print(w, " ");
+    }
+    print("\n");
+    print("end\n");
+}
+
+// out: drop 1
+// out: 2
+// out: ab
+// out: drop 3
+// out: 2
+// out: drop 4
+// out: 2
+// out: a b drop 5
+// out:
+// out: end
+// out: drop 2

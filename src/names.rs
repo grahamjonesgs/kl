@@ -659,6 +659,9 @@ impl Globals {
                 let e = self.resolve_in(elem, sci, diags);
                 if *k != ViewKw::Raw {
                     self.no_view_in(&e, elem.span, "a slice's elements", diags);
+                } else if crate::types::holds_view_struct(&e, &self.defs()) {
+                    diags.push(raw_view_struct(&self.show(&e).to_string(), elem.span));
+                    return Type::Error;
                 } else {
                     self.valueless(&e, elem.span, "a slice's elements", diags);
                 }
@@ -677,6 +680,11 @@ impl Globals {
                 if *k != ViewKw::Raw && crate::types::view_struct(&e, &self.defs()) {
                 } else if *k != ViewKw::Raw {
                     self.no_view_in(&e, elem.span, "what a pointer points to", diags);
+                } else if crate::types::holds_view_struct(&e, &self.defs()) {
+                    // (Milestone V-b, Vbf-13: no raw pointer to a view
+                    // struct, rule 2.)
+                    diags.push(raw_view_struct(&self.show(&e).to_string(), elem.span));
+                    return Type::Error;
                 } else {
                     self.valueless(&e, elem.span, "what a pointer points to", diags);
                 }
@@ -1098,6 +1106,27 @@ fn view(kw: ViewKw) -> View {
 }
 
 /// The note every "a view can't be stored here" error ends with.
+/// Does type `t` name a view struct anywhere (an array's, a box's element:
+/// a field the storage rules refuse, whose error comes before E0392's;
+/// Vbf-17)?
+fn mentions_view_struct(t: &Type, d: &crate::types::Defs) -> bool {
+    match t {
+        _ if crate::types::view_struct(t, d) => true,
+        Type::Array(e, _) | Type::Ptr(e, _) | Type::Slice(e, _) | Type::Dyn(e) => mentions_view_struct(e, d),
+        Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| mentions_view_struct(f, d)),
+        Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, a)| a.iter().any(|x| mentions_view_struct(x, d))),
+        _ => false,
+    }
+}
+
+/// A raw pointer (or raw slice) to a value holding a view struct, refused
+/// (milestone V-b, plan §37.2's rule 2, Vbf-10, Vbf-13).
+pub fn raw_view_struct(shown: &str, span: Span) -> Diag {
+    Diag::error(span, format!("a raw pointer can't point to {}: it holds views, which a raw pointer would let outlive what they view", a_code(shown)))
+        .note(None, "a view struct lives only in locals, parameters and temporaries, where the compiler checks that its views don't outlive what they view")
+        .help("keep indexes into the text, or a String, in what the raw pointer points to")
+}
+
 /// The help of an unmarked struct's or enum's refusal of a view (milestone
 /// V-b, plan §37.3.2, VB26): mark it, with the quick fix that does.
 pub fn mark_help(d: Diag, kw: &str, name: &crate::ast::Ident, generics: &[crate::ast::GenericParam]) -> Diag {
@@ -1105,7 +1134,9 @@ pub fn mark_help(d: Diag, kw: &str, name: &crate::ast::Ident, generics: &[crate:
         Some(g0) => (Span { lo: g0.span.lo, hi: g0.span.lo }, "'a, ".to_string()),
         None => (Span { lo: name.span.hi, hi: name.span.hi }, "<'a>".to_string()),
     };
-    d.help(format!("to hold views, mark the {kw}: `{kw} {}<'a> {{ .. }}`", name.name)).fix(format!("mark `{}` as holding views", name.name), vec![fix])
+    let ps: Vec<&str> = generics.iter().map(|g| g.name.name.as_str()).collect();
+    let marked = if ps.is_empty() { "<'a>".to_string() } else { format!("<'a, {}>", ps.join(", ")) };
+    d.help(format!("to hold views, mark the {kw}: `{kw} {}{marked} {{ .. }}`", name.name)).fix(format!("mark `{}` as holding views", name.name), vec![fix])
 }
 
 pub const VIEW_STORAGE_NOTE: &str = "views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)";
@@ -1741,10 +1772,15 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         for (id, s) in struct_decls.iter().enumerate() {
             let Some(m) = &s.views else { continue };
             if s.union.is_some() {
-                out.push(Diag::error(m.span, format!("the union `{}` can't hold views: its fields share their bytes, so klc couldn't tell which view it holds", s.name.name)).note(None, "remove the mark, and keep indexes or owners in the union"));
+                let mut del = unmark(m, &s.generics);
+                if s.generics.is_empty() {
+                    del = Span { lo: s.name.span.hi, hi: del.hi };
+                }
+                out.push(Diag::error(m.span, format!("the union `{}` can't hold views: its fields share their bytes, so klc couldn't tell which view it holds", s.name.name)).note(None, "keep indexes or owners in the union").fix("remove the mark", vec![(del, String::new())]));
                 continue;
             }
-            if crate::types::view_targets(&Type::Struct(id), &d).is_empty() {
+            // (Not after an error in a field's type: that one is told, NIT.)
+            if crate::types::view_targets(&Type::Struct(id), &d).is_empty() && !d.structs[id].fields.iter().any(|(_, t)| t.contains_error() || mentions_view_struct(t, &d)) {
                 let mut del = unmark(m, &s.generics);
                 if s.generics.is_empty() {
                     del = Span { lo: s.name.span.hi, hi: del.hi };
@@ -1758,7 +1794,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
         for (id, e) in enum_decls.iter().enumerate() {
             let Some(m) = &e.views else { continue };
-            if crate::types::view_targets(&Type::Tagged(id), &d).is_empty() {
+            if crate::types::view_targets(&Type::Tagged(id), &d).is_empty() && !d.enums[id].variants.iter().any(|v| v.fields.iter().any(|t| t.contains_error() || mentions_view_struct(t, &d))) {
                 let mut del = unmark(m, &e.generics);
                 if e.generics.is_empty() {
                     del = Span { lo: e.name.span.hi, hi: del.hi };

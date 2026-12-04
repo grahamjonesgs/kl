@@ -170,7 +170,7 @@ pub fn held_results(prog: &crate::hir::Program) {
     if !recording() {
         return;
     }
-    let classes = crate::borrow::held_classes(prog);
+    let classes = crate::borrow::last_classes(prog);
     with(|ix| {
         for (f, (class, _)) in &classes {
             let fd = &prog.funcs[*f];
