@@ -3296,8 +3296,18 @@ impl<'a> Builder<'a> {
                 if !*w {
                     self.read_next = matches!(seq.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
                 }
-                let sv = self.view(seq);
+                let sv0 = self.view(seq);
                 self.read_next = false;
+                // The loop's own view, made through `e`'s (Vbf-14: Rust's
+                // reborrow), live through the loop: a write through another
+                // copy of `e`'s loan conflicts with it.
+                let sv = self.temp();
+                let site = self.site(seq.span, 6);
+                self.loop_sites.insert(site);
+                let defer = self.defer();
+                let write = *w && matches!(seq.ty, Type::Ptr(_, View::Mut));
+                self.set_base(sv, sv0);
+                self.emit(Ev::Borrow { dst: sv, site, place: Place::View(sv0, Vec::new()), write, span: seq.span, reserved: false, defer, opaque: false });
                 let (head, body, exit) = (self.new_block(), self.new_block(), self.new_block());
                 self.goto(head);
                 self.cur = Some(head);

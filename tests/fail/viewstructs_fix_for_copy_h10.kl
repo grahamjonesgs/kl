@@ -1,0 +1,8 @@
+// Milestone V-b1, fix Vbf-14 (the fix verification's MINOR 3, h10): `for x in a`
+// takes a view made through `a`'s, live through the loop, so the body
+// can't grow the `[dyn]` through a copy of `a` (rustc E0502).
+
+fn main() { var d: [dyn]i64 = []; d.push(1); let a = &d; let b = a; for x in a { b.push(*x); } print(d.len, "\n"); }
+
+// error: cannot append to `d` while a read-only view of `d` is in use
+// error: cannot use `d[..]` while a writable view of `d` is in use
