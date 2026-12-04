@@ -2154,7 +2154,7 @@ fn hover_lifetimes() {
     h.open(FIX_MAIN, text);
     let hover = |h: &mut Harness, line: usize, col: usize| h.request("textDocument/hover", at(FIX_MAIN, (line, col))).unwrap().to_string();
     let a = hover(&mut h, 12, 10);
-    assert!(a.contains("`x`: 'a; `y`: 'a; the result: 'a"), "{a}");
+    assert!(a.contains("lifetimes: `x`: 'a; `y`: 'a; the result: 'a"), "{a}");
     let b = hover(&mut h, 12, 19);
-    assert!(b.contains("`p`: '1, what it holds '2; the result: `p`'s or what it holds"), "{b}");
+    assert!(b.contains("`p`: '1, what it holds '2; the result: `p`'s (held elision, E6)"), "{b}");
 }

@@ -155,9 +155,23 @@ impl FnRegions {
             Ret::NotView => String::new(),
             Ret::Labels(l) if l.is_empty() => String::new(),
             Ret::Labels(l) => format!("; the result: {}", set(l)),
-            Ret::E6Pending(k) => format!("; the result: `{}`'s or what it holds, as its body returns (held elision, E6)", names.get(*k).map_or("", |s| s.as_str())),
+            Ret::E6Pending(k) => format!("; the result: `{}`'s (held elision, E6)", names.get(*k).map_or("", |s| s.as_str())),
         };
-        Some(format!("lifetimes (elided ones numbered): {}{ret}", ps.join("; ")))
+        // The relations between named lifetimes, declared or implied
+        // (`'b: 'a`), and whether any is elided (LT1f-4).
+        let named = |l: usize| l != STATIC as usize && !self.names[l].starts_with(|c: char| c.is_ascii_digit());
+        let mut rel = Vec::new();
+        for a in 0..self.names.len() {
+            for b in 0..self.names.len() {
+                if a != b && named(a) && named(b) && self.out[a][b] && !self.out[b][a] {
+                    rel.push(format!("{}: {}", self.show(a as u32), self.show(b as u32)));
+                }
+            }
+        }
+        let rel = if rel.is_empty() { String::new() } else { format!(" (where {})", rel.join(", ")) };
+        let elided = self.names.iter().any(|n| n.starts_with(|c: char| c.is_ascii_digit()));
+        let head = if elided { "lifetimes (elided ones numbered)" } else { "lifetimes" };
+        Some(format!("{head}: {}{ret}{rel}", ps.join("; ")))
     }
 
     pub fn show(&self, l: u32) -> String {
@@ -262,6 +276,18 @@ fn written(te: &TypeExpr, out: &mut Vec<Ident>) {
         TypeExprKind::Object(b) => bound(b, out),
         TypeExprKind::Name(_) | TypeExprKind::Unit | TypeExprKind::Never => {}
     }
+}
+
+/// Does `f`'s signature write a lifetime (but `'_`)?
+pub fn writes_lifetimes(f: &ast::FnDecl) -> bool {
+    let mut ls = Vec::new();
+    for p in &f.params {
+        written(&p.ty, &mut ls);
+    }
+    if let Some(r) = &f.ret {
+        written(r, &mut ls);
+    }
+    !ls.is_empty() || !f.lifetimes.is_empty()
 }
 
 /// Refuse every lifetime written in `te` "not yet" (`what` says where).
@@ -382,7 +408,14 @@ fn header(lts: &[ast::LifetimeParam], args: &[Ident], decl_n: usize, ty: &str, a
     }
     for l in lts {
         if !args.iter().any(|a| a.name == l.name.name) {
-            diags.push(Diag::error(l.name.span, format!("`'{}` isn't used by the `impl`'s type: write `{ty}<'{}>`", l.name.name, l.name.name)));
+            let d = if decl_n == 0 {
+                format!("`'{}` isn't used by the `impl`'s type: `{}` holds no views (takes no lifetime): delete `'{}`", l.name.name, shown(ty), l.name.name)
+            } else if args.iter().filter(|a| a.name != "_").count() >= decl_n {
+                format!("`'{}` isn't used by the `impl`'s type: `{}` takes {decl_n} lifetime: delete `'{}`", l.name.name, shown(ty), l.name.name)
+            } else {
+                format!("`'{}` isn't used by the `impl`'s type: write `{}<'{}>`", l.name.name, shown(ty), l.name.name)
+            };
+            diags.push(Diag::error(l.name.span, d));
         }
     }
 }
@@ -496,6 +529,8 @@ struct Walk<'g> {
     declare_at: (Span, bool),
     /// Elided lifetimes made so far (`'1`, `'2`, ...).
     nfresh: u32,
+    /// The function's name as written (for messages).
+    fname: String,
     diags: Vec<Diag>,
 }
 
@@ -542,12 +577,15 @@ impl Walk<'_> {
                     }
                     l
                 }
+                // (A receiver's: the `impl` header's error, LT1f-4.)
+                None if self.receiver => return None,
                 None => {
                     let (at, alone) = self.declare_at;
                     let text = if alone { format!("<'{}>", w.name) } else { format!("'{}, ", w.name) };
+                    let fname = &self.fname;
                     self.diags.push(
-                        Diag::error(w.span, format!("`'{}` isn't declared: add it to the function's generics, `fn f<'{}>`", w.name, w.name))
-                            .note(None, "a function's lifetimes are declared before its type parameters (Rust's E0261)")
+                        Diag::error(w.span, format!("`'{}` isn't declared: add it to the function's generics, `fn {fname}<'{}>`", w.name, w.name))
+                            .note(None, "every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)")
                             .fix(format!("declare `'{}`", w.name), vec![(at, text)])
                             .fix("delete the lifetime", vec![(w.span, String::new())]),
                     );
@@ -657,7 +695,12 @@ impl Walk<'_> {
                 match dl.len() {
                     0 => {
                         if let Some(l) = te.lts.iter().find(|l| l.name != "_") {
-                            self.diags.push(Diag::error(l.span, format!("`{}` takes no lifetime: it holds no views", shown(n))));
+                            let d = if matches!(n.as_str(), "Option" | "Result") || matches!(te.kind, TypeExprKind::Generic(..)) {
+                                format!("`{}` takes no lifetime: write it on its type argument (`{}<str<'{}>>`)", shown(n), shown(n), l.name)
+                            } else {
+                                format!("`{}` takes no lifetime: it holds no views", shown(n))
+                            };
+                            self.diags.push(Diag::error(l.span, d));
                         }
                     }
                     1 => {
@@ -719,7 +762,7 @@ fn refuse_all_into(te: &TypeExpr, what: &str, out: &mut Vec<Diag>) {
 pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Type], ret: &Type, diags: &mut Diags) -> Option<FnRegions> {
     let defs = g.defs();
     let trait_fn = g.funcs[id].trait_fn.is_some();
-    let mut w = Walk { g, dl, names: vec!["static".to_string()], env: Vec::new(), impl_lt: None, pairs: Vec::new(), wrote: false, fresh: [None, None], labels: [Vec::new(), Vec::new(), Vec::new()], ret_elided: false, receiver: false, declare_at: (Span::default(), true), nfresh: 0, diags: Vec::new() };
+    let mut w = Walk { g, dl, names: vec!["static".to_string()], env: Vec::new(), impl_lt: None, pairs: Vec::new(), wrote: false, fresh: [None, None], labels: [Vec::new(), Vec::new(), Vec::new()], ret_elided: false, receiver: false, declare_at: (Span::default(), true), nfresh: 0, fname: shown(&f.name.name).rsplit(['.', ':']).next().unwrap_or("").to_string(), diags: Vec::new() };
     w.declare_at = match (f.lifetimes.first(), f.generics.first()) {
         (Some(l), _) => (Span { lo: l.name.span.lo, hi: l.name.span.lo }, false),
         (None, Some(g0)) => (Span { lo: g0.span.lo, hi: g0.span.lo }, false),
@@ -761,7 +804,7 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
                 ),
                 n => match w.env.iter().find(|(x, _)| x == n) {
                     Some(&(_, bl)) => w.pairs.push((a, bl)),
-                    None => w.diags.push(Diag::error(b.span, format!("`'{n}` isn't declared: add it to the function's generics, `fn f<'{n}>`"))),
+                    None => w.diags.push(Diag::error(b.span, format!("`'{n}` isn't declared: add it to the function's generics, `fn {}<'{n}>`", w.fname))),
                 },
             }
         }

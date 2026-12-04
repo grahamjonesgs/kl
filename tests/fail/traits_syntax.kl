@@ -46,7 +46,7 @@ fn main() {}
 // error: traits_syntax.kl:10:5: error: an associated constant is written `let NAME: T`, Kl's constant, not `const`
 // error: traits_syntax.kl:15:5: error: a trait's method can't be `unsafe` (Kl has no `unsafe fn` in traits)
 // error: traits_syntax.kl:18:1: error: Kl has no `unsafe trait`
-// error: traits_syntax.kl:20:14: error: Kl has no `?Sized` or lifetime bounds: a bound is a trait
+// error: traits_syntax.kl:20:14: error: Kl has no `?Sized` bound: a bound is a trait
 // error: traits_syntax.kl:29:5: error: a function of a trait's `impl` takes no `pub`: it is as visible as its trait
 // error: traits_syntax.kl:32:6: error: `impl From` is missing the method `from`
 // no-error: traits_syntax.kl:34:16: error

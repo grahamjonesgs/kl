@@ -1325,7 +1325,8 @@ error: `bigger` returns a view (*const i64), but has 2 view parameters it could 
 ```
 
 Return an index instead (`largest` uses one inside), a value, or an owner;
-or pass one slice of both. And inside the function, the view returned must
+or pass one slice of both; or name the lifetime the result lives for
+(Lifetimes, below). And inside the function, the view returned must
 view what the parameter views:
 
 ```kl fail
@@ -1930,7 +1931,11 @@ A method whose receiver and another parameter could both be viewed by
 its result, `fn label(self, prefix: str) -> str`, returns a view of the
 receiver (Rust's third elision rule); name the lifetimes to say
 otherwise. Lifetimes are written in signatures only: in a body the
-compiler works them out, and `'_` there means nothing.
+compiler works them out, and `'_` there means nothing. A written
+`'static` is read on a whole `str` parameter (`x: str<'static>` may be
+kept in a global); inside an `Option` or a tuple parameter
+(`Option<str<'static>>`) the body still treats the text as a
+parameter's, which may not live as long.
 
 This version takes one lifetime per struct or enum, and none in a trait's
 methods, a global's type, a trait object's bound (`+ 'a`) or a `str`

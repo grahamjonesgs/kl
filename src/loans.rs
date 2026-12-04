@@ -1092,7 +1092,7 @@ impl<'a> Loans<'a> {
             let l = nl.iter().next().copied().unwrap_or(0);
             return Some((
                 Diag::error(span, format!("can't store {what} in `{dest}` through `{holder}`: through a view, a `{ty}` may only take static values"))
-                    .note(None, format!("the views `{dest}` holds are what whoever lent `{holder}` knows of; a view stored through `{holder}` would outlive what it views without them knowing (a setter through a view needs the store effects of a later milestone, LT1+)"))
+                    .note(None, format!("the views `{dest}` holds are what whoever lent `{holder}` knows of; a view stored through `{holder}` would outlive what it views without them knowing (a setter through a view needs store effects, which Kl doesn't have yet)"))
                     .help("store into the owner where it is a local variable; through a view, store only static values (a view from elsewhere needs a setter's store effects, which Kl doesn't have yet)"),
                 l,
                 4,

@@ -1148,6 +1148,10 @@ pub(super) fn view_targets(g: &mut Globals, module: &ast::Module, diags: &mut Di
         let Some(ast::TraitPart::Decl { .. }) = f.method.as_ref().and_then(|m| m.trait_.as_ref()) else { continue };
         let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
         let Some(rt) = &f.ret else { continue };
+        // (One that writes a lifetime is "not yet" already: milestone LT1.)
+        if super::regions::writes_lifetimes(f) {
+            continue;
+        }
         let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
         let (params, ret) = (g.funcs[id].params.clone(), g.funcs[id].ret.clone());
         // (A trait's method takes no lifetime yet, milestone LT1: no help

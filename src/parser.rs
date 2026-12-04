@@ -144,7 +144,7 @@ pub const MAX_NESTING: u32 = 512;
 pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<Role>) {
     let roles = vec![Role::None; tokens.len()];
     let move_decl = move_scan(&tokens);
-    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, body_depth: 0, roles, intrinsic_next: false, depth: 0, too_deep: false, bound_subject: None, move_decl, move_names: Vec::new() };
+    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, body_depth: 0, bound_lts: Vec::new(), roles, intrinsic_next: false, depth: 0, too_deep: false, bound_subject: None, move_decl, move_names: Vec::new() };
     let mut m = p.module();
     m.move_names = std::mem::take(&mut p.move_names);
     (m, p.roles)
@@ -188,6 +188,9 @@ struct Parser<'a> {
     /// Inside a function's body (milestone LT1, LD112): a lifetime written
     /// in a type there is refused, but `'_`.
     body_depth: u32,
+    /// The lifetimes named by `T: 'a` bounds since the last check
+    /// (milestone LT1, LT1f-4).
+    bound_lts: Vec<Ident>,
     /// Each token's role, for the formatter.
     roles: Vec<Role>,
     /// The next function has `#[intrinsic]` (milestone H): it may end in
@@ -852,6 +855,7 @@ impl Parser<'_> {
         self.expect(&Tok::Fn, "`fn`")?;
         let name = self.ident("a function name")?;
         let mut lifetimes = Vec::new();
+        self.bound_lts.clear();
         let generics = if self.at(&Tok::Lt) { self.generic_params(&mut lifetimes)? } else { Vec::new() };
         if let (Some(at), FnAbi::Extern(_) | FnAbi::Export(_)) = (unsafe_, abi) {
             let why = if matches!(abi, FnAbi::Extern(_)) {
@@ -895,6 +899,18 @@ impl Parser<'_> {
         self.expect(&Tok::RParen, "`)` or `,`")?;
         let ret = if self.eat(&Tok::Arrow) { Some(self.type_expr()?) } else { None };
         let wheres = self.where_clause()?;
+        // (The lifetimes `T: 'a` names are declared: the function's or its
+        // `impl`'s. In an `impl` that writes none, its type's declared
+        // names are bound (LD6), which the parser doesn't know. LT1f-4.)
+        let named = std::mem::take(&mut self.bound_lts);
+        if of.is_none_or(|c| !c.lifetimes.is_empty()) {
+            for l in named {
+                let known = l.name == "static" || l.name == "_" || lifetimes.iter().any(|x| x.name.name == l.name) || of.is_some_and(|c| c.lifetimes.iter().any(|x| x.name.name == l.name));
+                if !known {
+                    self.diags.push(crate::diag::Diag::error(l.span, format!("`'{}` isn't declared: add it to the function's generics, `fn {}<'{}>`", l.name, name.name, l.name)));
+                }
+            }
+        }
         let body = match abi {
             FnAbi::Extern(at) => {
                 if self.at(&Tok::LBrace) {
@@ -1106,10 +1122,18 @@ impl Parser<'_> {
                         .fix("move it first", vec![(Span { lo: open.hi, hi: open.hi }, format!("'{l}, ")), (del, String::new())])),
                     _ => None,
                 };
+                // (Out of order in a function's or `impl`'s list: reported,
+                // and kept, so its uses aren't "undeclared", LT1f-4.)
+                let keep = mark.is_none() && !out.is_empty() && l != "static" && l != "_" && !lts.iter().any(|x| x.name.name == l);
                 self.bump();
                 let bounds = self.lifetime_bounds();
                 match err {
-                    Some(d) => self.diags.push(d),
+                    Some(d) => {
+                        self.diags.push(d);
+                        if keep {
+                            lts.push(LifetimeParam { name: Ident { name: l, span }, bounds });
+                        }
+                    }
                     None if lts.iter().any(|x| x.name.name == l) => self.diags.push(Diag::error(span, format!("`'{l}` is declared twice")).help("give each lifetime its own name")),
                     None => lts.push(LifetimeParam { name: Ident { name: l, span }, bounds }),
                 }
@@ -1145,16 +1169,17 @@ impl Parser<'_> {
             if self.eat(&Tok::Colon) {
                 loop {
                     // `T: 'a` (milestone LT1, LD115): parsed and ignored,
-                    // a template's `T` holding no loans.
-                    if let Tok::Label(_) = self.peek() {
-                        self.bump();
+                    // a template's `T` holding no loans (its name checked).
+                    if let Tok::Label(l) = self.peek().clone() {
+                        let span = self.bump().span;
+                        self.bound_lts.push(Ident { name: l, span });
                         if !self.eat(&Tok::Plus) {
                             break;
                         }
                         continue;
                     }
                     if self.at(&Tok::Question) {
-                        self.diags.push(no_sized_or_lifetime(self.span()));
+                        self.diags.push(no_sized_or_lifetime(self.span(), matches!(self.peek(), Tok::Label(_))));
                         return Err(());
                     }
                     let b = self.bound_ref("a bound (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug` or `Display`)")?;
@@ -1246,6 +1271,9 @@ impl Parser<'_> {
                     // A lifetime argument (milestone LT1): `impl<'a> Lexer<'a>`.
                     Tok::Label(l) => {
                         let span = self.bump().span;
+                        if let Some(a) = args.last() {
+                            self.diags.push(Diag::error(span, format!("lifetimes come before type arguments: move `'{l}` before `{}`", a.name)));
+                        }
                         arg_lts.push(Ident { name: l, span });
                     }
                     _ => {
@@ -1535,15 +1563,16 @@ impl Parser<'_> {
             let mut span = ty.span;
             loop {
                 // `where T: 'a` (milestone LT1, LD115): parsed and ignored.
-                if let Tok::Label(_) = self.peek() {
-                    self.bump();
+                if let Tok::Label(l) = self.peek().clone() {
+                    let span = self.bump().span;
+                    self.bound_lts.push(Ident { name: l, span });
                     if !self.eat(&Tok::Plus) {
                         break;
                     }
                     continue;
                 }
                 if self.at(&Tok::Question) {
-                    self.diags.push(no_sized_or_lifetime(self.span()));
+                    self.diags.push(no_sized_or_lifetime(self.span(), matches!(self.peek(), Tok::Label(_))));
                     return Err(());
                 }
                 let b = self.bound_ref("a bound")?;
@@ -1693,7 +1722,7 @@ impl Parser<'_> {
         if self.eat(&Tok::Colon) {
             loop {
                 if self.at(&Tok::Question) || matches!(self.peek(), Tok::Label(_)) {
-                    self.diags.push(no_sized_or_lifetime(self.span()));
+                    self.diags.push(no_sized_or_lifetime(self.span(), matches!(self.peek(), Tok::Label(_))));
                     broken.push(name.name.clone());
                     self.sync_item();
                     return;
@@ -1822,7 +1851,7 @@ impl Parser<'_> {
         if self.eat(&Tok::Colon) {
             loop {
                 if self.at(&Tok::Question) || matches!(self.peek(), Tok::Label(_)) {
-                    self.diags.push(no_sized_or_lifetime(self.span()));
+                    self.diags.push(no_sized_or_lifetime(self.span(), matches!(self.peek(), Tok::Label(_))));
                     return Err(());
                 }
                 bounds.push(self.bound_ref("a bound")?);
@@ -4041,9 +4070,12 @@ pub fn bound_text(b: &BoundRef) -> String {
 }
 
 /// `?Sized` or a lifetime as a bound (milestone W).
-fn no_sized_or_lifetime(at: Span) -> crate::diag::Diag {
-    crate::diag::Diag::error(at, "Kl has no `?Sized` or lifetime bounds: a bound is a trait")
-        .note(None, "every Kl type has a size, and views are second-class instead of carrying lifetimes")
+fn no_sized_or_lifetime(at: Span, lifetime: bool) -> crate::diag::Diag {
+    if lifetime {
+        return crate::diag::Diag::error(at, "a trait or an associated type takes no lifetime bound: a bound is a trait").note(None, "Kl's traits have no lifetimes (plan §38, LD18)");
+    }
+    crate::diag::Diag::error(at, "Kl has no `?Sized` bound: a bound is a trait")
+        .note(None, "every Kl type has a size")
 }
 
 fn plain_builtin_type(n: &str) -> bool {
