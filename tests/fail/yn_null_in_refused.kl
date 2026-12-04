@@ -1,0 +1,16 @@
+// A `null` inside a value given an already-refused type adds no error
+// (milestone YN, the verification's NIT 2; YD70 reaches inside `Some(..)`,
+// a tuple).
+
+fn main() {
+    var d: Option<box dyn Ord> = None;
+    d = Some(null);
+    let e: Option<box dyn Ord> = Some(null);
+    let t: (box dyn Ord, i64) = (null, 1);
+}
+
+// error: yn_null_in_refused.kl:6:19: error: `Ord` can't be a `dyn` type
+// error: yn_null_in_refused.kl:8:19: error: `Ord` can't be a `dyn` type
+// error: yn_null_in_refused.kl:9:13: error: `Ord` can't be a `dyn` type
+// error: 3 errors found
+// no-error: can't tell which pointer or function type `null` is
