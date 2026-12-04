@@ -1590,6 +1590,24 @@ items) by the same route, merging each after the board tests.
   Recommended: recheck rules 3, 3b and 7 and the audit table before
   building the checker rules; the predicates, `holds_held` and the tests
   can start now.
+  **LT0f**: the fifth round's answers (plan §38.18: 2 BLOCKER, 2
+  MAJOR, 2 MINOR, 3 NIT).
+  - New rule 3c is one table of how every LT-S store and exchange
+    updates loans.rs's per-path records (LD67, LD68):
+    - swaps of two whole locals, or of two tuple-like parts of one
+      local, exchange the records exactly (the V-b1 forms are Vbf-19
+      for `sw6` and Vbf-20 for `sp1`);
+    - a store inside a leaf unions the record; only a whole-leaf store
+      replaces it.
+  - Rule 3 checks a store apart against everything the leaf held
+    (LD69).
+  - LD63's check is `targs_ok` with its tiers, on each selected `impl`
+    (LD70), so `dy3` keeps compiling.
+  - The raw-pointer gates key on `holds_held` (LD71).
+
+  The boundary corpus has 79 programs: 69 agree with rustc, none is
+  accepted where rustc refuses, and 10 are listed costs. LT-S ≈ +2,710.
+  Judgement: LT-S is ready to build, with rule 3c's unit tests first.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit

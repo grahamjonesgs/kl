@@ -35842,12 +35842,12 @@ keeping. Redone by the five steps of LD41, with the six rules in:
 
 | Step | What, by file | Added | Removed |
 |---|---|---|---|
-| **LT-S**: views stored in owners and trait objects in concrete code; no new syntax (*LT0c*: confined by type, §38.5.11) | types.rs +80; names.rs/check.rs +200 (rule 2 lifted for view-like owners in locals, parameters, results, marked fields; ED13's list); check/dyn_.rs +100 (VB43, YD30 in bodies); borrow.rs +860 (held machinery widened +350, owners with loans +250, element assignment +150, drops +80, `*dyn` sets +30); loans.rs +150; own.rs +60; messages +120; tests +350; *LT0d*: +430 (rule 7's set, rule 3's siblings, rule 3b, the audit list's arms, mono_dyn.rs, the refusals, tests) | ≈ +1,920; *LT0d*: **≈ +2,350**; *LT0e*: **≈ +2,520** | ≈ −250 (`mixed_in`'s aggregate cases, VB43) |
+| **LT-S**: views stored in owners and trait objects in concrete code; no new syntax (*LT0c*: confined by type, §38.5.11) | types.rs +80; names.rs/check.rs +200 (rule 2 lifted for view-like owners in locals, parameters, results, marked fields; ED13's list); check/dyn_.rs +100 (VB43, YD30 in bodies); borrow.rs +860 (held machinery widened +350, owners with loans +250, element assignment +150, drops +80, `*dyn` sets +30); loans.rs +150; own.rs +60; messages +120; tests +350; *LT0d*: +430 (rule 7's set, rule 3's siblings, rule 3b, the audit list's arms, mono_dyn.rs, the refusals, tests) | ≈ +1,920; *LT0d*: **≈ +2,350**; *LT0e*: **≈ +2,520**; *LT0f*: **≈ +2,710** | ≈ −250 (`mixed_in`'s aggregate cases, VB43) |
 | **LT1**: named lifetimes, elision, the checker without flows | parser.rs/ast.rs +300; names.rs +480 (`Regions`, E1–E9 with LD38 and LD39, well-formedness, LD44); types.rs +180; hir.rs +60; check.rs +160; names/traits.rs +320 (LD35: trait Regions, the compare rule); check.rs +120 (LD36's function values); borrow.rs +700 (labels, per-lifetime sets for types of two or more lifetimes with their snapshots, results routed by the outlives closure, S1 copies only, S2 with LD42); loans.rs +450 (the closure, `Ev::Ret` by labels, S1/S2, LD31's `'static` checks, messages); own.rs +120 (LD32: results by routing, written positions); tests +350 | ≈ +3,240; *LT0c*: +260 (LD48's same-placeholder S1 +60, LD50's header rule +80, LD52's concrete routing +40, LD54 +40, LD45's refusal of written non-`'static` lifetimes inside owners +40) = **≈ +3,500** | ≈ −300 (V-b1's lifetime refusals in the parser, `one_input`, VB45's narrow cases) |
 | **LT1+**: the flows | borrow.rs +950 (store effects with roots followed through place loans, S1's local case, the linked held sets over `held_of`'s ~25 sites, fail-closed paths); loans.rs +200; check.rs +150 (`&` of view-holding places: VB7, VB50, VB55, `&x` of a `str` local); own.rs +150 (LD32's address-taken locals, LD25's pre-pass); tests +250 | ≈ +1,700; *LT0c*: the registry (−600) becomes LD53's loan-keyed transfer (+300), LD47's roots query (+200) = **≈ +1,600** | ≈ −200 |
 | **LT2**: read-only plain views through generic code, the library | check/ops.rs, generic.rs, traits.rs +300 (plain type arguments, associated types with lifetimes, E0207); viewparams.rs +250 (the "needs `'static`" verdict); types.rs +80 (LD37's `holds_writable`); borrow.rs +250 (routing by type parameter, LD43, coercions); loans.rs +80; check.rs +150 (`iter`, `iter_mut`, `bytes`); tests +300; lib/iter.kl +250 (Kl) | ≈ +1,410; *LT0c*: LD49's value test +150, LD51's bound channel +100, LD55's refusal without LT1+ +50, the type-invisible holders moved from LT-S (LD25's locals, a body's and `+ 'a` `box dyn`, LD31 for them) +340 = **≈ +2,050** (+250 Kl) | ≈ −90 |
 | **LT3**: tools and the guide | ide.rs, lsp.rs, lsp_rename.rs, doc.rs, fmt.rs, editors, quick fixes; tests +300 | ≈ +1,200 | |
-| **Total** | | **≈ +9,300** (+250 Kl); *LT0c*: **≈ +10,300**; *LT0d*: **≈ +10,700**; *LT0e*: **≈ +10,870** | **≈ −870**; *LT0c*: ≈ −840 |
+| **Total** | | **≈ +9,300** (+250 Kl); *LT0c*: **≈ +10,300**; *LT0d*: **≈ +10,700**; *LT0e*: **≈ +10,870**; *LT0f*: **≈ +11,060** | **≈ −870**; *LT0c*: ≈ −840 |
 
 That is **4.4 times V-b1** (+2,100) and 1.6 times LT0's figure. LT0 was
 low by about 3,400 lines:
@@ -35975,7 +35975,8 @@ fate outside its body. These are its rules, complete (LD45, LD46;
 *revised in LT0d* after the third verification, §38.16: rules 1, 3, 4,
 7 and 8 changed, rule 3b and the audit list added; *revised in LT0e*
 after the LT-S recheck, §38.17: rules 3, 3b, 7 and 8 and the audit list
-changed):
+changed; *revised in LT0f* after the fifth round, §38.18: rule 3c, the
+per-path records, added; rules 3, 3b and 7 and the audit list changed):
 
 1. **What is a view** (types.rs `view_targets`, `view_like`). An owner or
    aggregate is view-like when it holds a view-like element: `[dyn]T`,
@@ -36014,6 +36015,13 @@ changed):
    own immediate argument), or `swap` (rule 3b). Every such store:
    - joins the new value's loans to the root local's variable;
    - checks them apart against the root's other parts (LD58);
+   - checks them apart against **everything the leaf at `P` held**:
+     the owner the store lands in, read from its record, which rule 3c
+     keeps whole (*added in LT0f*, MAJOR 2, LD69). A `box S` or a
+     `[dyn]S` is one leaf, and a by-value callee sees one placeholder
+     for all its views, so `b.r = &b.p[0]` is refused (`bx1`), and so is
+     `all[0].r = &all[0].p[0]`;
+   - updates the per-path records as rule 3c says;
    - is refused by main's write rule while any view of the local lives.
 
    Several values stored at once (`append(&all, x, y)`, an array
@@ -36054,7 +36062,13 @@ changed):
      against what it held (LD58, TH's `Ev::ElemAssign` with
      `sibling_paths`). A swap of two whole locals, or of two parts of
      one local, permutes values that are already apart, so it needs no
-     check. This refuses `q4`, `q5`, and V-b1's own `h1`. Vbf-8 opened
+     **apartness check**. *Revised in LT0f* (BLOCKER 1, LD67): it does
+     need its **per-path records** exchanged. They are what the apartness
+     checks read (loans.rs `eloans`, `apart`, `taint`), and V-b1's
+     `swap_views` joins the sets but leaves the records in place
+     (loans.rs:1151 keeps a variable's records across a self-including
+     `Copy`). Rule 3c's table gives each form's update. This refuses
+     `q4`, `q5`, and V-b1's own `h1`. Vbf-8 opened
      `h1`, a use after free in V-b1 after its fixes; it is reported to
      V-b1's build as Vbf-18, the same check on both sides of a swap of a
      part.
@@ -36075,6 +36089,53 @@ changed):
    `holds_view_struct` gains rule 1's owners (the audit list below), so
    V-b1's `swap_views` and `take` code no longer skips them. (*LT0e*,
    LD65: through `holds_held`, not `holds_view_struct`.)
+3c. **The per-path records** (*added in LT0f*, BLOCKERs 1 and 2, LD67,
+   LD68). Beside each variable's loan set, loans.rs keeps per-path
+   records that TH's apartness checks read:
+   - `eloans`: the loans of each holder, a variable or a path in it;
+   - `apart`: facts that two holders don't conflict;
+   - `taint`: element assignments that may have left two aliasing
+     views.
+
+   Each record must over-approximate its holder's loans after every
+   event, and a fact must hold on every path. LT-S's stores and
+   exchanges update them as follows. A **leaf** is a holder whose path
+   ends at an owner (a `[dyn]`, an array, a `box`): its elements are one
+   path, and **no record is kept below a leaf**. A **tuple-like path**
+   passes only fields of tuples, view structs, `Option`s and `Result`s.
+
+   | Form | The target path's record | Facts and taint | The other side |
+   |---|---|---|---|
+   | whole assignment `u = w` (main) | `u`'s records := `w`'s | `u`'s facts and taint := `w`'s | – |
+   | part assignment at a tuple-like path `u.P = w` (TH, a whole leaf `h.v = w` included) | rec(`P`) := rec(`w`), with `w`'s records shifted under `P` (TH's replacement) | facts (`P`, q) kept where `w` is apart from q, which LD58 checks; holders above `P` get the union; taint as TH | – |
+   | **a store inside a leaf `L`** (the path passes an `Index` or a box deref: `push`, `insert`, `append`, `h.v[i] = w`, `h.v[0].f = w`, `b.f = w`, `*b = w`, `all[0].f = w`) | rec(`L`) := rec_old(`L`) ∪ loans(`w`) (**union, never a replacement**) | `w` checked apart against `L`'s siblings (LD58), against rec_old(`L`) (rule 3, LD69), and against the other values stored with it; facts (`L`, q) kept only where they held and `w` is apart from q; holders above `L` get the union; no taint is added (a refused store isn't reached) | – |
+   | an owner literal (`[a, b]`, `box e`, an array repeat) | rec := the union of the elements (one leaf) | elements checked apart from each other (`Ev::Elems`) | – |
+   | `swap` of two whole locals `a`, `b` | rec(`a`) and rec(`b`) are **exchanged**: every `eloans` entry `(a, p)` becomes `(b, p)` and back; sets: each gets both (VB74) | facts renamed `a`↔`b`; taints exchanged | (symmetric) |
+   | `swap` of two tuple-like parts `P1`, `P2` of one local `u` (neither below the other, neither in a leaf) | rec(`P1`) and rec(`P2`) exchanged, with their sub-records; holders above unchanged | facts renamed `P1`↔`P2` (a fact (`P1`, `P2`) stays); no apartness check | (symmetric) |
+   | `swap` of two places inside one leaf `L` | unchanged (rec(`L`) is already their union) | unchanged; no check | (symmetric) |
+   | `swap` of a place inside leaf `L` with a tuple-like part `P` of the same local | rec(`P`) := rec(`L`); rec(`L`) := rec(`L`) ∪ rec(`P`) | facts naming `P` or `L` dropped; no apartness check (one local's values were already apart, by rule 3's checks when stored) | (symmetric) |
+   | `swap` of a part (tuple-like `P`, or inside leaf `L`) of `u` with a whole local `x`, or a part of another local `y` | the part side: as a part assignment or a store inside a leaf of `x`'s old value, with LD58's and rule 3's checks (Vbf-18) | as that form | `x`'s records := the part's old records (exact for a tuple-like `P`: `u`'s sub-records under `P` shifted to `x`; for a leaf, rec(`L`) as `x`'s whole record); `x`'s facts dropped and re-derived from the part's |
+   | `swap` through a view; `take` | refused (rule 3b) | – | – |
+   | a store through a view variable or parameter | only VB45's (static, or a copy of the same part): the union is rec_old, so unchanged | unchanged | – |
+   | `truncate`, `clear`, a writing method receiver | unchanged (the records stay over-approximations; a callee's stores are VB45's) | unchanged | – |
+
+   Why each form is right:
+   - **The exchanges are exact**, since a swap moves exactly those
+     values. So `sp1` and `sp4` (rustc: `2 1`, `2`) stay accepted, and
+     `sw5` (rustc `3`, refused by V-b1 today) becomes accepted, while
+     `sw6`, `sw8`, `sp5`, `sp6` and `sp3`'s TH alias are refused (`h.b`'s
+     record after the swap is the old `h.a`'s, which `c` copies).
+   - **The leaf stores are unions**, because an owner keeps its other
+     elements (`pr1`: two pushes, then a sibling store, is refused).
+   - **Only a whole-leaf store replaces** (`h.v = w`).
+
+   The V-b1 forms of the first three exchanges are V-b1's own:
+   - `sw6` is a use after free in V-b1 after its fixes, sent to V-b1's
+     build as **Vbf-19** (the same exchange at borrow.rs:2251);
+   - `sp1`, which Vbf-18's check refuses, is **Vbf-20** (the exchange
+     in place of the check for two parts of one local).
+
+   LT-S's rule matches both.
 4. **Views of view-holding targets** get V-b1's held machinery, widened
    from views of view structs: `Ev::ParamHeld`, `held_of`'s snapshots,
    `LendHeld` and VB39's fail closed. Because of rules 3 and 3b, those
@@ -36108,8 +36169,15 @@ changed):
    T`), and the coercion would bind its `T` to a view-like type with no
    U check (`g1`). The template was checked with `T` a storable
    non-view, and a release klc never rechecks the instance. So **at
-   every `*dyn` or `box dyn` coercion, the selected `impl`'s type
-   arguments must pass U** (`type_arg_ok`), as a direct call's would.
+   every `*dyn` or `box dyn` coercion, each selected `impl`'s type
+   arguments must pass U as a direct call's do**. *Revised in LT0f*
+   (MAJOR 1, LD70; NIT 1). The check is generic.rs's `targs_ok` on that
+   `impl`'s generics, with its tiers: VB15's `vs_self`, E's
+   `rule_template`, J's call-only `pending_arg` and V-a's
+   `view_pending`. It is not names.rs's `type_arg_ok`, which is plain U
+   and would refuse main's `dy3` (`*dyn Iterator` of a `Map` over a view
+   closure, YD33's own case). "Each" means the dyn type's trait and
+   every supertrait in `dt.supers`, each through its own `impl`.
    That also stops a generic body from boxing a view-like `T` into a
    `box dyn`, which would hit mono_dyn.rs's invariant 3 as a "klc bug"
    in place of a diagnostic. Main's programs never bind a view-like
@@ -36146,7 +36214,9 @@ changed):
    dyn_methods.rs's `str_ok` (JD36's exemption) is extended to rule 1's
    element types for `truncate`, `clear` and `insert` (`rotate_in`
    only swaps). `pop`, `remove`, `swap_remove`, `extend` and
-   `extend_from_slice` are refused **explicitly** for a view-holding
+   `extend_from_slice` (and sorts.rs's `sort*` and `retain`, which U
+   refuses since JD36 exempts `str` only: a cost, *LT0f*, NIT 3) are
+   refused **explicitly** for a view-holding
    `[dyn]`. `remove` and `swap_remove` call `targs_ok(&[], ..)`, so U
    never sees their element type; the other three would reach U. The
    rule as LT0d wrote it (`b_insert_elem`, `b_remove_elem`): `push`, `insert`, `truncate`, `clear` and `reserve` work on a
@@ -36187,7 +36257,11 @@ of an owning `S` and `(S, i64)` of one:
 | own.rs `why`, `str_binds` (314) | static unless a view struct | not static inside any view-like owner (rule 5) |
 | check.rs `&` (VB7, `in_view_tuple`), `take` (3613), `swap` (3564), `alloc` (5166) | refuse views | `&` of rule 4's targets allowed (`&all[0].f` stays VB7's refusal); `take`/`swap` by rule 3b; `alloc` by LD61 |
 | check/iter_for.rs (216) | `IntoIter<T>` unguarded | refused for rule 1's types (rule 8) |
-| check/dyn_.rs (VB43) | refused | rule 7: lifted for view structs and enums only; U (`type_arg_ok`) on the selected `impl`'s type arguments at every `*dyn`/`box dyn` coercion (LD63) |
+| check/dyn_.rs (VB43) | refused | rule 7: lifted for view structs and enums only; at every `*dyn`/`box dyn` coercion, `targs_ok` with its tiers on each selected `impl`'s arguments (LD63, as revised by LD70) |
+| loans.rs `parts_step` (`Ev::Copy` keep at :1151, `Ev::ElemAssign`'s replacement at :1351), `kill_holders`, `derive` | records kept across a self-including `Copy`; ElemAssign replaces the record at the path | rule 3c (LD67, LD68): exchanges rename records and facts; a store inside a leaf unions the record and keeps facts only where re-proven; no record below a leaf; unit tests: two pushes then a sibling store (`pr1`), each swap form (`sw6`, `sp1`, `sp4`, `sp5`) |
+| names.rs raw-pointer gates (:662, :683) and check.rs's raw cast (:5844) (Vbf-10/13) | refuse `holds_view_struct` only | key on `holds_held` (*LT0f*, MINOR 1, LD71): no `*raw` to or from a rule 1 owner (`*raw [dyn]S`, `&all as *raw [dyn]S`), as Vbf-10 refuses one for a view struct |
+| borrow.rs:2046 (`Stmt::Assign`, Vbf-7's write of a view-struct local) | `holds_view_struct` | unchanged: an owner takes the `owner_local` branch first, which writes the place (*LT0f*, MINOR 2) |
+| borrow.rs:3116 (Vbf-2's fail closed: `holds_view_struct || vs` on the arguments) | false for owners | keyed on `holds_held` too, though unreachable today (an owner has no trait `impl`, and U refuses templates) (*LT0f*, MINOR 2) |
 | check/dyn_methods.rs (`str_ok`, `indexed_dyn_method`) | JD36 for `str` only; `remove`/`swap_remove` call `targs_ok(&[], ..)` | rule 8 (LD66): `str_ok` extended to rule 1's elements for `truncate`/`clear`/`insert`; `pop`/`remove`/`swap_remove`/`extend`/`extend_from_slice` refused explicitly |
 | borrow.rs `Stmt::Assign`'s general arm (2023), `tuple_root`, `held_path` | an element or box deref is no local root; no `Index` arm | rule 3 (LD64): a path through fields, `Index` and box derefs of rule 1 owners is rooted at its local, joins the value's loans and checks it apart; through a view, `held_path` gains `Index` and box deref arms so VB45 judges it |
 | borrow.rs formation sites of views of rule 4 targets (`&`, :2601; VB46, :1270; `ForEachRef`; `&all[i]`; `all[..]`; `&*b`, `&b.f` of a `box S`) | `&*b` of a local's box reaches `HeldUnknown` | each puts the target's held set in the view's own set (invariant 30, MINOR 2); `&*b`/`&b.f` are rooted at the local through the box deref |
@@ -36218,7 +36292,10 @@ check it):
 | `[dyn]str`, `[N]str`, `box dyn` holding loans | can't exist in LT-S | own.rs, YD3 | `s1`, `s3`, `s5` |
 
 **Its price** (§38.5.9): ≈ +1,920 / −250; *revised in LT0d* (MINOR 2) to
-**≈ +2,350 / −250**; *revised in LT0e* to **≈ +2,520 / −250**. LT0e adds
+**≈ +2,350 / −250**; *revised in LT0e* to **≈ +2,520 / −250**; *revised
+in LT0f* to **≈ +2,710 / −250**. LT0f adds rule 3c's exchanges (+60)
+and leaf unions (+50), `targs_ok` at coercions (+10 over LT0e's U), the
+raw-pointer gates (+20), and tests (+50). LT0e adds
 U at coercions (+20), the part swap's check (+30), `holds_held` at six
 sites (+40), rule 3 over places through `Stmt::Assign`, `tuple_root` and
 `held_path` (+50), the dyn_methods row (+20), and tests (+10 beyond the
@@ -36249,7 +36326,10 @@ reached because `view_like` now sees through owners.
 - lt-progs, regenerated in LT0c from the V-b1 corpus as Vbf left it
   (1,200 programs, §38.6.2): LT-S's 195 accepted with rustc's outputs,
   and its 97 soundness programs refused;
-- the boundary corpus (~/.cache/kl-lt-tmp/corpus/boundary; *LT0e*: 69
+- the boundary corpus (*LT0f*: 79 programs, the fifth round's `sw5`,
+  `sw6`, `sw8`, `sp1`, `sp4`, `sp5`, `sp6`, `pr1`, `bx1` and `dy3` added
+  as `b_r4_*`): agree with rustc on 69, accept nothing rustc refuses,
+  refuse the same 10 costs. The LT0e text: the boundary corpus (~/.cache/kl-lt-tmp/corpus/boundary; *LT0e*: 69
   programs, the recheck's eight probes `b_rev_*` and `remove`/`insert`
   added): agree with rustc on 59, accept nothing rustc refuses, refuse
   10 that rustc accepts (LT0d's 9 and `remove`). The LT0d text: 57
@@ -36880,9 +36960,17 @@ supervisor to run; nothing for the board in the design.
 30. **Every view of a rule 4 target holds the target's held set in its
     own set** (*added in LT0e*, MINOR 2), at every formation site: `&`,
     VB46's parameters, `ForEachRef`, `&all[i]`, `all[..]`, `&*b` and
-    `&b.f` of a `box S`, and copies of these. Rule 7's coercion copies
-    the view's own set, so it is complete only if this holds. Each
-    formation site gets an `n1`-shaped test.
+    `&b.f` of a `box S`, and **every view made from one** (*LT0f*, NIT
+    2): a copy, a reborrow or reslice through it (`&p[i]`, `p[a..b]`,
+    `&*p` with `p: *[dyn]S` or `[]S`), a closure's capture of it, and a
+    call's view result. Rule 7's coercion copies the view's own set, so
+    it is complete only if this holds. Each formation site gets an
+    `n1`-shaped test.
+31. **Every per-path record over-approximates its holder after every
+    LT-S store and exchange** (*added in LT0f*, LD67, LD68): exchanges
+    rename records and facts exactly; a store inside a leaf unions;
+    only a whole-leaf store replaces; no record lies below a leaf; a
+    fact survives a store only where it is re-proven.
 
 ### 38.11 Decisions (decided by Claude, for Graham to review)
 
@@ -37227,6 +37315,28 @@ supervisor to run; nothing for the board in the design.
   refused by U against LD56.
 
 LD58 is extended to rule 3b's part swaps, and LD59 is revised.
+
+*Added in LT0f (the fifth round's answers, §38.18):*
+
+- **LD67. Swaps exchange the per-path records** (rule 3c). For two whole
+  locals and for two tuple-like parts of one local, records, facts and
+  taint are renamed between the two, exactly. A swap touching a leaf
+  sets the records to unions. Why: the apartness checks read the
+  records, which V-b1's `swap_views` left stale (`sw6`, `sw8`, `sp5`,
+  `sp6`). The exchange is exact, so `sp1` and `sp4` stay accepted and
+  `sw5` is won back; dropping the records would have refused `sp4`. V-b1
+  gets the same as Vbf-19 and Vbf-20.
+- **LD68. A store inside a leaf unions the leaf's record**; only a
+  whole-leaf store replaces, and no record lies below a leaf. Why: TH's
+  `ElemAssign` replaces, which is right for a tuple's part and wrong for
+  an owner's element (`pr1`).
+- **LD69. Rule 3's store is checked apart against everything the leaf
+  held.** Why: a `box S` or `[dyn]S` is one leaf whose by-value callee
+  sees one placeholder (`bx1`).
+- **LD70. LD63's U is `targs_ok` with its tiers, on each selected
+  `impl`.** Why: plain `type_arg_ok` refuses main's `dy3` (YD33's case).
+- **LD71. The raw-pointer gates key on `holds_held`.** Why: Vbf-10's
+  refusal, for owners too (MINOR 1).
 
 ### 38.12 The least-certain parts (*rewritten in LT0b*)
 
@@ -37886,3 +37996,86 @@ probes. I recommend that recheck before the checker's rules are built.
 Meanwhile the audit list's predicate arms and unit tests, `holds_held`,
 and the test programs can be built now: they don't depend on the
 recheck's outcome.
+
+### 38.18 The fifth round's answers (LT0f)
+
+The fifth round's recheck of LT-S (2bd42ca; ~/.cache/kl-lt-review/verify4.md;
+probes in ~/.cache/kl-lt-review/verify4/p) found 2 BLOCKER, 2 MAJOR, 2
+MINOR and 3 NIT, and confirmed that all of the previous round's findings
+were closed. Its 30 probes were rerun in ~/.cache/kl-lt-tmp/probes/verify4
+(main's klc, V-b1's, V-b1 after its fixes at f12c834, rustc; `dy3` given a
+Rust twin). LT0f's verdicts agree with rustc on all 13 that have a twin.
+Both BLOCKERs were about how rules 3 and 3b update loans.rs's
+**per-path records** (`eloans`, `apart`, `taint`), not the loan sets.
+So LT0f writes every update down in one table: rule 3c, which gives
+each store and exchange form LT-S allows, what happens to the target's
+record, to the facts and taint, and to the other side.
+
+**BLOCKER 1: swaps left the records stale** (`sw6`, `sw8`, `sp5`,
+`sp6`). Answered by LD67, rule 3c's swap rows.
+- **Two whole locals, or two tuple-like parts of one local:** their
+  records, facts and taints are exchanged exactly, and no apartness check
+  is needed. The exchange is exact rather than dropped, because dropping
+  would refuse `sp4`, which rustc and V-b1 accept. So `sp1` and `sp4` stay
+  accepted, `sw5` (refused by V-b1 today, accepted by rustc) becomes
+  accepted, and `sw6`, `sw8`, `sp5`, `sp6` and `sp3`'s TH alias are
+  refused.
+- **A swap touching a leaf:** it sets the records to unions.
+- **A swap with another local:** the part side is a store, checked as
+  Vbf-18 does, and the other side takes the part's old records.
+
+LT-S's rule matches the V-b1 fixes the coordinator sent: Vbf-19 for
+`sw6`'s exchange, and Vbf-20 for `sp1` (the exchange in place of
+Vbf-18's check for two parts of one local).
+
+**BLOCKER 2: a store into an owner replaced the record** (`pr1`).
+Answered by LD68, rule 3c's leaf row. A store inside a leaf (any path
+through an `Index` or a box deref) sets the leaf's record to old ∪ new.
+It keeps a fact about the leaf only where the fact held before and is
+re-proven for the new value. Only a whole-leaf store (`h.v = w`)
+replaces, and no record is kept below a leaf. Invariant 31 states it,
+and the audit table's new loans.rs row has its unit tests.
+
+**MAJOR 1: LD63 named plain U** (`dy3`). Answered by LD70 (rule 7, the
+dyn_.rs row). A coercion checks each selected `impl`'s arguments (the
+trait and every supertrait) with generic.rs's `targs_ok`, using its tiers
+as a direct call does. Main's `dy3` keeps compiling and is now in the
+corpus.
+
+**MAJOR 2: "against what the owner held" wasn't a rule.** Answered by
+LD69, a new bullet in rule 3's list. A store into a leaf is checked
+apart against everything the leaf held, read from its record, which
+rule 3c keeps whole. `bx1` and the `[dyn]S` form are refused.
+
+**MINOR 1: the raw-pointer gates.** Answered by LD71: names.rs:662 and
+:683, and check.rs:5844, key on `holds_held`, so no `*raw` goes to or
+from a rule 1 owner, as Vbf-10 refuses one for a view struct.
+
+**MINOR 2: the rest of `holds_view_struct`'s sites.** The audit table
+gains borrow.rs:2046 (unchanged: owners take `owner_local` first) and
+:3116 (keyed on `holds_held` too, though unreachable today).
+
+**NIT 1:** "each selected `impl`", supertraits included. **NIT 2:**
+invariant 30 now covers every view made from one: reborrows, reslices,
+captures and view results. **NIT 3:** rule 8 notes that sorts.rs's
+`sort*`/`retain` are refused by U (a cost). The audit table's borrow.rs
+lines are dcd68fa's; after Vbf-18 (113d55c), `view_read` is at :3756,
+lending at :3898 and the consume at :3914. In the corpus, `b_rev_h1` is
+refused by V-b1 after Vbf-18 too.
+
+**The boundary corpus** now has 79 programs with Rust twins: LT0e's 69
+plus `sw5`, `sw6`, `sw8`, `sp1`, `sp4`, `sp5`, `sp6`, `pr1`, `bx1` and
+`dy3`. LT-S agrees with rustc on 69, accepts nothing rustc refuses, and
+refuses the same 10 listed costs.
+
+**Price:** LT-S ≈ +2,710 / −250 (+190 for LT0f); the total ≈ +11,060.
+
+**Is LT-S ready to build?** The holes have moved from the rules to the
+transfer functions the rules drive. LT0f states those transfer functions
+completely in one table (rule 3c), and the corpus checks each row. I
+judge LT-S ready to build. The checker's rules 3, 3b, 3c and 7 should be
+built behind the audit table's unit tests for rule 3c (each swap form,
+two pushes then a sibling store), so that a transfer-function slip shows
+up as a failing unit test before any corpus run. If the coordinator wants
+one more narrow pass, it should look only at rule 3c's table against
+loans.rs's `parts_step`.
