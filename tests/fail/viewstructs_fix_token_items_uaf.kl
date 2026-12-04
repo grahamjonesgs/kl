@@ -1,0 +1,23 @@
+// Milestone V-b1, fix Vbf-9: a token item still holds the text's loans, so
+// the text can't be dropped while it is used (rustc E0505).
+
+struct Token<'a> { text: str, at: i64 }
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = Token;
+    fn next(var self) -> Option<Token> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos = self.src.len;
+        Some(Token { text: self.src[s..], at: s })
+    }
+}
+fn main() {
+    var text = format("hello world, a long enough text");
+    var w = Words { src: text[..], pos: 0 };
+    let a = w.next().unwrap();
+    drop(text);
+    print(a.text, "\n");
+}
+
+// error: cannot move `text` while a read-only view of `text[..]` is in use
