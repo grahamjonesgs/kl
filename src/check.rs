@@ -5875,7 +5875,7 @@ impl FnChecker<'_> {
         // No raw pointer to a view struct (milestone V-b, plan §37.2's rule
         // 2, Vbf-10): its views would outlive their loans unchecked.
         if let Type::Ptr(t, View::Raw) | Type::Slice(t, View::Raw) = &target
-            && crate::types::holds_view_struct(t, &self.g.defs())
+            && crate::types::holds_held(t, &self.g.defs())
         {
             let shown = self.show(t).to_string();
             self.diags.push(crate::names::raw_view_struct(&shown, te.span));

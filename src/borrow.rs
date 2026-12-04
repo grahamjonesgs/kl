@@ -2313,6 +2313,14 @@ impl<'a> Builder<'a> {
         if !self.view_like(ta) {
             return;
         }
+        // Two places of raw memory (milestone LT-S: lib/slice.kl's
+        // `swap_at`, JD36's helpers, instantiated for rule 1's elements by
+        // `insert`'s `rotate_in`): elements permuted within one leaf, which
+        // no record tells apart. (A program can't make a raw pointer to a
+        // value holding views: LD71.)
+        if [a, b].iter().all(|x| matches!(&strip(x).kind, H::AddrOf(p) if through_raw_place(p))) {
+            return;
+        }
         // A side reached through a view with a rule 1 owner below it
         // (milestone LT-S, rule 3b, LD59: `swap(&p[0], &x)`, `p: *[dyn]S`):
         // a flow between holders, LT1+'s.
@@ -2869,7 +2877,13 @@ impl<'a> Builder<'a> {
             H::AddrOf(x) if crate::types::held_target(&x.ty, &self.prog.defs()) => {
                 let ty = if read_only { Type::Str } else { e.ty.clone() };
                 let d = self.prog.defs();
-                let (p, held) = if let Some((w, path, projs, _)) = held_path_lts(x, &d) {
+                let (p, held) = if crate::types::lts_elem(&x.ty, &d) && through_raw_place(x) {
+                    // (Raw memory, untracked: lib/slice.kl's helpers for
+                    // rule 1's elements, milestone LT-S.)
+                    let p = self.place(x);
+                    let h = self.static_var();
+                    (p, h)
+                } else if let Some((w, path, projs, _)) = held_path_lts(x, &d) {
                     let wv = self.view(w);
                     let p = Place::View(self.place_var(wv), projs);
                     let h = self.held_or_fail(wv, x.span, &w.ty);
@@ -3626,6 +3640,11 @@ impl<'a> Builder<'a> {
                 if is_place(x) && !matches!(&x.kind, H::Local(id) if self.local_var[*id].is_some()) {
                     let p = self.place(x);
                     self.read(p, x.span, false);
+                } else if self.view_like(&x.ty) {
+                    // (An owner holding views is read, not moved: milestone
+                    // LT-S, as `view_read`'s Vbf-16.)
+                    let v = self.view_read(x);
+                    self.emit(Ev::Use(v, x.span));
                 } else if let Some(v) = self.expr(x, Mode::Value) {
                     self.emit(Ev::Use(v, x.span));
                 }
@@ -5034,6 +5053,16 @@ fn tuple_root<'e>(e: &'e hir::Expr, d: &crate::types::Defs) -> Option<&'e hir::E
         Some(r) => Some(r),
         None if view_like(&b.ty, d) => Some(b),
         None => None,
+    }
+}
+
+/// Is the place `e` reached through a raw pointer or raw slice (memory the
+/// checker doesn't follow)?
+fn through_raw_place(e: &hir::Expr) -> bool {
+    match &strip(e).kind {
+        H::Index(b, _) | H::Deref(b) if b.ty.is_raw() => true,
+        H::Field(b, _) | H::Index(b, _) | H::Deref(b) => through_raw_place(b),
+        _ => false,
     }
 }
 
