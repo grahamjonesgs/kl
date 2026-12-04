@@ -273,6 +273,9 @@ pub fn sample_pages(out_dir: &Path) -> Result<(), String> {
     refuse(&mut p, "fragment from ../", &rel, "example.com/kl/..");
     refuse(&mut p, "fragment", &frag, "<html");
     refuse(&mut p, "fragment", &frag, "<script");
+    // A trait object's form names the associated types of its supertraits
+    // too (milestone YN, the verification's NIT 1).
+    expect(&mut p, "shapes", &shapes, "<code>dyn Src&lt;Item = ..&gt;</code>");
     if let Err(e) = check_fragment(&frag) {
         p.push(format!("fragment: {e}"));
     }
@@ -427,6 +430,7 @@ pub fn library_pages(out_dir: &Path) -> Result<(), String> {
     let o = klc(&["doc", "--lib", "--fragment", "-", "--source-url", "https://github.com/grahamjonesgs/kl/blob/main/"]);
     let frag = text(&o.stdout);
     expect(&mut p, "fragment", &frag, "href=\"https://github.com/grahamjonesgs/kl/blob/main/lib/text.kl#L");
+    expect(&mut p, "fragment", &frag, "<code>dyn IndexMut&lt;Idx, Output = ..&gt;</code>");
     if let Err(e) = check_fragment(&frag) {
         p.push(format!("the --lib fragment: {e}"));
     }

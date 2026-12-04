@@ -133,3 +133,10 @@ pub fn corner(s: Shape) -> (Point, i64) {
 pub fn rows(s: Shape) -> Range<i64> {
     0..area(s)
 }
+
+/// A source of tagged items (the verification's NIT 1: a trait object of it
+/// names its supertrait's `Item`).
+pub trait Src: Iterator {
+    /// The source's tag.
+    fn tag(self) -> i64;
+}
