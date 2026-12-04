@@ -34723,3 +34723,34 @@ before), the must-still-compile set (25, equal), the V-b1 corpus with the
 operations "by value", "return by value" and "trait item" added (1200
 programs), cmp.py over main's tree, both test suites, vscode-test and
 the board kits: the numbers are in OPEN_ITEMS §1g.
+
+**Round 3** (the fixes' verification, ~/.cache/kl-vb-built-review/verify.md:
+0 BLOCKER, 0 MAJOR, 4 MINOR, 3 NIT):
+
+- **Vbf-13** (MINOR 2): no raw pointer *type* to a value holding a view
+  struct (`*raw L`, `[]raw L`) wherever a type is resolved: an `extern fn`'s
+  result (`malloc`), a global, a field, not only a cast (Vbf-10); the note
+  no longer suggests a raw pointer. tests/fail/viewstructs_fix_raw_type_r{1,2,4,8}.kl.
+- **Vbf-14** (MINOR 3): `for x in e` over a view takes its own loan made
+  through `e`'s, live through the loop (Rust's reborrow), so the body can't
+  grow the `[dyn]` through a copy of `e`. tests/fail/viewstructs_fix_for_copy_h{10,11}.kl.
+- **Vbf-15** (MINOR 1): a view struct's trait `impl` method with type
+  parameters of its own resolves to the `impl`'s template for the loans
+  (the fail-closed rule had refused it, viewing `&w`'s place).
+  tests/run/viewstructs_fix_generic_impl_method.kl and its _uaf fail test.
+- **Vbf-16** (MINOR 4): `print`, `==` and a user operation read an owning
+  view struct in place instead of moving it. tests/run/viewstructs_fix_print_owning.kl.
+- **Vbf-17** (NITs): the marked `struct W2<'a> { a: [1]L }` gets the
+  array's error, not E0392; own.rs's mark help for a generic struct's
+  `str` field names `GenH<'a, T>`; a view item returned by a `self: Self`
+  method isn't "a view of the iterator itself" (b24).
+  tests/fail/viewstructs_fix_array_field_marked.kl, _generic_mark_help.kl,
+  tests/run/viewstructs_fix_byvalue_item.kl.
+
+After round 3: the probes as predicted (q78 as before); the
+must-still-compile set equal; cmp.py over main's tree (1598 programs,
+10647 builds): 0 newly refused, 0 IR differences, diagnostics changed only
+by VB26's help line in the same 12 refused programs; the corpus (1200):
+both accept 499, both refuse 449, V-b refuses alone 234 (all §37.20's
+kinds), V-b accepts alone 18 (all a struct owning nothing used after it
+was given by value: Kl copies it, Rust's isn't `Copy`, E0382).

@@ -1452,6 +1452,12 @@ items) by the same route, merging each after the board tests.
   alone 234 (all §37.20's kinds), V-b accepts alone 18, all a struct that
   owns nothing used after it was given by value: Kl copies it (§37.6; a
   copy shares its loans), Rust's isn't `Copy` (E0382).
+  **Round 3** (the fixes' verification: 0 BLOCKER, 0 MAJOR, 4 MINOR, 3
+  NIT; plan §37.30): no `*raw L` type at all (Vbf-13), `for x in e`
+  reborrows `e` (Vbf-14), a generic trait `impl` method resolved to its
+  template (Vbf-15), `print`/`==` read an owning view struct (Vbf-16), NITs
+  (Vbf-17). The checks after it: as round 1's (0 newly refused, 0 IR
+  differences, the same 12 help lines; the corpus's numbers unchanged).
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
