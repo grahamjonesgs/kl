@@ -39820,3 +39820,137 @@ invariant 37 and E1′ (LD118, new shapes n1–n5) were found sound.
 
 The sizes are unchanged from LT0l: **the first cut ≈ +2,450 src**, and LT1
 through LT1c ≈ +3,500. That makes **23 decisions** in all (LD100–LD122).
+
+### 38.26 What was built (LT1)
+
+LT1's first cut (LT1a, LT1b-1) and LT1c's essentials, on branch `lt1`
+(tag `LT1-start` at the merge of LT-S 94e9c43; commits LT1a, LT1b,
+LT1c). LT1b-2 (two lifetimes per declaration), LT1x (S1's cross-part
+case and the merge), LT1+ (store effects), LT2 and LT3 are not built.
+
+**What Kl takes now.**
+- In the signatures of functions and inherent methods: `fn f<'a, 'b:
+  'a>`, `*'a T`, `*'a const T`, `[]'a T`, `[]'a const T`, `str<'a>`,
+  `Lexer<'a>`, `'static`, `'_`; `T: 'a` parsed and ignored (LD115).
+- One lifetime per struct or enum, nameable in its fields (E7) and its
+  `impl`s (`impl<'a> Lexer<'a>`, or `impl Lexer` binding the declared
+  name, LD6); trait `impl` headers name only distinct parameters (LD50)
+  and their associated values only the self type's lifetime.
+- E5 for inherent methods (the receiver of several candidates).
+- What it wins (each against rustc's twin): `longest` (u02 refused as
+  rustc does, the accepted form in tests/run), named results (`first<'a>`
+  views one input; `src_of<'a>(p: *const L<'a>) -> str<'a>` a held
+  result), `'static` parameters and results (u07, u08 refused at the
+  call), `impl<'a>` (q48, now accepted with rustc's `x`), E5, two inputs
+  over LT-S's owners (m1).
+
+**How** (src: names/regions.rs +925, parser.rs +200/−107, loans.rs
++123, borrow.rs +76, names.rs +60, ast.rs +28, hir.rs +15, own.rs +14,
+ide/lsp +9; unit tests +170: the first cut is ≈ +1,520 / −120 against
+§38.25.3's ≈ +2,450).
+- Lifetimes live in AST lists of their own (`TypeExpr.lts`,
+  `LifetimeParam`) and in `FnRegions` (`hir::Func.regions`, LD26): per
+  parameter its own and held lifetime sets, the result's lifetimes or
+  E6-pending, the outlives closure (declared, implied by `*'p X`,
+  `'static`). `Type` never sees them.
+- `sources_of` routes a signature that writes a lifetime (or E5's) by
+  its regions; every caller site that reads it (borrow.rs's calls, the
+  raw-pointer forms, own.rs's static judgement) follows.
+- LD103's debug assertion: for every signature with no written lifetime,
+  the regions' routing equals `sources_of` and E6-pending equals
+  `held_classes`' candidates. Silent over tests/run, tests/checked,
+  tests/fail, examples, tests/debug, tests/hw, lt-progs, the boundary
+  corpus and the V-b1 corpus.
+- `Ev::Ret` by labels (`returned_lt`): every loan a returned view holds
+  is made through a parameter's placeholder whose lifetimes all outlive
+  every result lifetime (LD113, whole sets), or it is refused with the
+  lifetimes named.
+- LD31: `Ev::Static` at a callee's `'static` positions (the own set; a
+  `*const L<'static>`'s held set, LD113); a `str` there is own.rs's
+  judgement; a `str<'static>` parameter is static to own.rs (LD32).
+- LD36: a function with a `'static` parameter can't be a value.
+- `held_write` is Vbf-23's exactly (LD122); LD111's texts.
+
+**Decisions of the build** (decided by Claude, for Graham to review):
+- **LD130. A written lifetime other than `'static` at a `str` in static
+  storage is "not yet"** (`*str<'a>`, `[]const str<'a>`, `[dyn]str<'a>`,
+  `[N]str<'a>`, `box []str<'a>`; LD110's list widened). Why: every `str`
+  behind a view stays static, so own.rs alone is right (LD47's
+  conjunction isn't needed) and E3′'s positions stay main's.
+- **LD131. LD35's compare isn't built: a trait's method or a trait
+  `impl`'s method that writes a lifetime is "not yet"**, and E5 applies
+  to inherent methods only (trait methods keep main's two-candidate
+  error, without the new help). Why: the `impl` must route as the trait
+  for templates and `dyn` calls; refusing keeps every trait call
+  `sources_of`'s.
+- **LD132. In a struct's or enum's field only its one lifetime may be
+  written; `'static` there is "not yet"**, as are lifetimes in globals,
+  `where` clauses, bounds' arguments, `fn` types, inherent `impl`
+  headers' `'static` or bounds, and a trait object's `+ 'a` (but `box dyn
+  Tr + 'static`, E8's default). Why: each needs a check LT1 doesn't have
+  (LD31 at literals, LT2's bounds, LD17).
+- **LD133. A named result routed from one parameter's held lifetimes
+  only is judged by `held_classes`** (copy or child, LD20), the
+  parameter's held loan read by `classify`; with several sources, each
+  held-only one gives a child of its held set (m1), any other a child
+  of its place (main's). Why: LD20 with V-b1's machinery unchanged.
+- **LD134. LD31's non-`str` check accepts only copies of a caller's
+  `'static`-labelled placeholder** (no child of one). Why: a child views
+  a part its owner may change.
+- **LD135. LD36 is "no written `'static` in a function value"**: the
+  routing is always covered (an indirect call routes every view argument)
+  and LT1 has no store effect. Why: the only uncovered promise left.
+- **LD136. `Self` in `impl<'a> Lexer<'a>` is `Lexer` with its lifetime
+  elided** (the parser substitutes the name before names.rs sees it).
+  Why: the token substitution can't carry a lifetime; write `Lexer<'a>`.
+- **LD137. LD32 is built for `str<'static>` parameters only**: a field
+  read through a `*const L<'static>` stays non-static to own.rs. Why:
+  coarse, not unsound; u08's form is refused at its call either way.
+- **LD138. The regions are computed again after the traits' view
+  targets** (E2's candidates reach through them), the first pass giving
+  the errors. Why: LD103 found `first_name(xs: *const [dyn]box dyn
+  Animal) -> str` routed `'static` by the first pass.
+- **LD139. The one-input error gets a help naming the lifetime** (not
+  for a trait's methods, LD131), with the function's own parameters.
+
+**Checks.**
+- The governing rule (cmp.py, OLD klc-ltsf2 = LT-S 94e9c43, over
+  LT1-start's tree and the guide's 356 programs, 11,340 builds): LT1a 0
+  newly refused, 0 IR differences, diagnostics changed in 3 refused
+  programs (traits_syntax's `T: 'static`, viewstructs_mark_forms,
+  viewstructs_mark_q48); LT1b 0 newly refused, 0 IR differences, q48
+  newly accepted (rustc accepts), diagnostics changed in 20 refused
+  programs (the help, LD111's notes, E5 in methods_decl, the mark
+  forms). The two "run output differs" are paths.kl's address and
+  escape_fixes's missing C function, as in every run.
+- The review probes (recheck/p, verify/p and p/gov, verify2/p, lt0k/p,
+  114 programs): LT-S's verdict and output on every one; the u-probes
+  u01–u15 each as recheck.md's table says (u04, u05, u11 "not yet":
+  LT1b-2's), u15 accepted.
+- Corpora (OLD klc-ltsf2): lt-progs 360 (195 accepted by both), boundary
+  101 (30), V-b1 corpus 1,200 (737): no verdict changed, every output
+  the same; 68 lt-progs refusals now name Vbf-23 instead of a parse
+  error.
+- The LT1 corpus (~/.cache/kl-lt1-tmp/corpus, gen.py: 200 programs with
+  Rust twins, and the full product of 532): rustc accepts and LT1
+  refuses 0; both accept 82 (230), outputs and `--checked --leak-check`
+  builds equal, 0 leaks. LT1 accepts and rustc refuses 8 (22), each a
+  Kl-only judgement main, V-b1 or LT-S makes on the elided form too: a
+  view of a plain local after its block (a slot lives the whole
+  function, chapter 21), a read of a source while a read-only result of
+  it lives, held elision's result (`fn get(self) -> str` views what `h`
+  holds, §38.4.3) with `h.n = 3` or `drop(h)` of a value that owns
+  nothing (E5's `label(self, p: str) -> str` rests on the same held
+  elision). Each such program's elided form is accepted by LT-S too.
+- Tests: cargo test debug 214 + 10,991 passed; release 214 + 10,990 and
+  methods_decl (E5 made its `pick` no error; expectation updated, then
+  passed in the debug run); editors/vscode-test 85 + 13 + 53.
+- Compile time (`--emit-ll`, x86_64, best of 3, ms, LT-S / LT1): big201
+  16,780 / 17,573; big202 5,585 / 5,793; big203 42,318 / 44,144;
+  viewadapters_library 36 / 32; closures_iter 28 / 29; u3_calc 19 / 21;
+  u4b_ini 25 / 26; the 145 KB view-struct program 84 / 89; a 30 KB
+  program of 40 named-lifetime lexers 20 (refused) / 43. The big
+  programs' +3.5% is in instructions too (perf stat), already +2.6% at
+  LT1a, which adds no event: the profile is the same dataflow with
+  `BTreeSet::insert` outlined from `Loans::fixpoint`, a code-layout
+  change rather than new work (names/regions.rs doesn't appear in it).

@@ -1740,6 +1740,31 @@ items) by the same route, merging each after the board tests.
     lt-progs 195 accepted with rustc's output, 165 refused; V-b1 corpus
     nothing newly accepted that rustc refuses; compile time as V-b1's.
     Board kits built (52b1d66), for the supervisor to run.
+  **LT1 built, its first cut** (2026-12-05, branch `lt1`, tag
+  `LT1-start`, commits LT1a, LT1b, LT1c; plan §38.26). Named lifetimes in
+  the signatures of functions and inherent methods (`fn longest<'a>(x:
+  str<'a>, y: str<'a>) -> str<'a>`, named results, `'static`, `impl<'a>
+  Lexer<'a>`, E5), one lifetime per struct or enum; hover shows them, the
+  guide has a Lifetimes section (chapter 6) and the grammar (chapter 21).
+  Not built: LT1b-2 (two lifetimes per declaration), LT1x, LT1+, LT2,
+  LT3; each refused "not yet".
+  - Decisions of the build (decided by Claude, for Graham to review),
+    LD130–LD139: a written non-`'static` lifetime on a `str` in storage
+    "not yet" (LD130); no written lifetime in a trait's methods, E5 for
+    inherent methods only (LD131); fields take only their declaration's
+    lifetime, globals, `where`, bounds, `fn` types, `+ 'a` "not yet"
+    (LD132); named held results judged by `held_classes` (LD133); LD31
+    accepts copies of a `'static` placeholder only (LD134); LD36 is "no
+    written `'static` in a function value" (LD135); `Self` under a
+    written header is elided (LD136); LD32 for `str<'static>` parameters
+    only (LD137); regions computed again after the traits' view targets
+    (LD138); the one-input error's help (LD139).
+  - Checks (plan §38.26): cmp.py against LT-S (klc-ltsf2) 0 newly
+    refused, 0 IR differences (q48 newly accepted, rustc too); the
+    review probes keep LT-S's verdicts; lt-progs, boundary and V-b1
+    corpora no verdict changed; the LT1 corpus (200 + 532 programs with
+    Rust twins) 0 refused that rustc accepts, 0 accepted that rustc
+    refuses but Kl-only judgements the elided forms already make.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
