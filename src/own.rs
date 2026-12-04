@@ -52,7 +52,7 @@ impl<'a> StaticStrs<'a> {
         // (A `str<'static>` parameter is static, milestone LT1, LD32: its
         // callers give it only static text, LD31.)
         let regions = prog.regions_of(f);
-        let dynamic = f.locals.iter().enumerate().map(|(id, l)| l.param && l.ty == Type::Str && !regions.zip(f.params.iter().position(|&p| p == id)).is_some_and(|(r, k)| r.own[k] == [crate::names::regions::STATIC])).collect();
+        let dynamic = f.locals.iter().enumerate().map(|(id, l)| l.param && l.ty == Type::Str && !regions.zip(f.params.iter().position(|&p| p == id)).is_some_and(|(r, k)| r.all_static(k, false))).collect();
         let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()], whole: Vec::new() };
         // A str bound by a `match` (at any depth, milestone Q) is static
         // only when it was read from storage: a str field of a struct or

@@ -115,14 +115,22 @@ impl FnRegions {
 
     /// Parameter `k`'s own value, or its target's held part, is at a
     /// `'static` position (LD31: the argument must be static there).
+    /// (LT1f-1: by the outlives closure, as the routing and `Ev::Ret` are:
+    /// a lifetime that outlives `'static` is `'static`, Rust's meaning.)
     pub fn static_own(&self, k: usize) -> bool {
-        self.own.get(k).is_some_and(|l| l.contains(&STATIC))
+        self.own.get(k).is_some_and(|l| l.iter().any(|&x| self.outlives(x, STATIC)))
     }
     pub fn static_held(&self, k: usize) -> bool {
-        self.held.get(k).is_some_and(|l| l.contains(&STATIC))
+        self.held.get(k).is_some_and(|l| l.iter().any(|&x| self.outlives(x, STATIC)))
     }
 
     /// A written `'static` anywhere in the parameters (LD36).
+    /// Are all of parameter `k`'s own (or held) lifetimes `'static`?
+    pub fn all_static(&self, k: usize, held: bool) -> bool {
+        let ls = if held { self.held.get(k) } else { self.own.get(k) };
+        ls.is_some_and(|l| !l.is_empty() && l.iter().all(|&x| self.outlives(x, STATIC)))
+    }
+
     pub fn any_static(&self) -> bool {
         (0..self.own.len()).any(|k| self.static_own(k) || self.static_held(k))
     }
@@ -746,7 +754,11 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
         let Some(&(_, a)) = w.env.iter().find(|(n, _)| *n == lp.name.name) else { continue };
         for b in &lp.bounds {
             match b.name.as_str() {
-                "static" => w.pairs.push((a, STATIC)),
+                "static" => w.diags.push(
+                    not_yet(b.span, "static", "as a lifetime's bound")
+                        .note(None, "a lifetime that outlives `'static` is `'static`: write `'static` in its place")
+                        .fix(format!("write `'static` for `'{}`", lp.name.name), vec![(b.span, String::new())]),
+                ),
                 n => match w.env.iter().find(|(x, _)| x == n) {
                     Some(&(_, bl)) => w.pairs.push((a, bl)),
                     None => w.diags.push(Diag::error(b.span, format!("`'{n}` isn't declared: add it to the function's generics, `fn f<'{n}>`"))),

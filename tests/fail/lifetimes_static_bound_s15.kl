@@ -1,0 +1,19 @@
+// Milestone LT1, fix LT1f-1 (the built core review's BLOCKER, probe s15):
+// a declared `'a: 'static` would launder a view to `'static`; refused
+// "not yet" (LD140). rustc refuses the twin (E0597).
+
+fn f<'a: 'static>(x: str<'a>) -> str<'static> {
+    x
+}
+
+fn main() {
+    var r = "";
+    {
+        let t = format("secret");
+        r = f(t[..]);
+    }
+    let u = format("XXXXXX");
+    print(r, " ", u, "\n");
+}
+
+// error: `'static` as a lifetime's bound: Kl doesn't take a lifetime there yet

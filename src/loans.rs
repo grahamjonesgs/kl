@@ -1836,10 +1836,7 @@ impl<'a> Loans<'a> {
             let ok = match (ln.param, &ln.path.root) {
                 (Some(p), Root::Param(_) | Root::Held(_)) if ln.path.proj.is_empty() => {
                     let held = matches!(ln.path.root, Root::Held(_));
-                    regions.zip(self.f.params.iter().position(|&q| q == p)).is_some_and(|(r, k)| {
-                        let ls = if held { &r.held[k] } else { &r.own[k] };
-                        !ls.is_empty() && ls.iter().all(|&x| x == crate::names::regions::STATIC)
-                    })
+                    regions.zip(self.f.params.iter().position(|&q| q == p)).is_some_and(|(r, k)| r.all_static(k, held))
                 }
                 _ => false,
             };

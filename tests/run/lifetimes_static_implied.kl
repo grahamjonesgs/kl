@@ -1,0 +1,19 @@
+// Milestone LT1, fix LT1f-1 (probe s17): `*'static const L<'a>` implies
+// `'a: 'static`, so what it holds is static too, and may be passed on at
+// a `'static` position (LD31 reads the outlives closure).
+
+struct L<'a> { s: str }
+
+fn f<'a>(l: *'static const L<'a>) -> str<'static> {
+    l.s
+}
+
+fn outer<'b>(l: *'static const L<'b>) -> str<'static> {
+    f(l)
+}
+
+fn main() {
+    print(1, "\n");
+}
+
+// out: 1

@@ -1,0 +1,35 @@
+// Milestone LT1, fix LT1f-1 (probe t08): `'a: 'static` over a view that
+// isn't a str, and the bound through another lifetime (s13) and on a
+// method (s16): each refused "not yet" (LD140). rustc refuses the twins
+// (E0597).
+
+fn f<'a: 'static>(x: *'a const i64) -> *'static const i64 {
+    x
+}
+
+fn g<'b: 'static, 'a: 'b>(x: str<'a>) -> str<'static> {
+    x
+}
+
+struct L<'a> { s: str }
+
+impl<'a> L<'a> {
+    fn leak<'b: 'static>(self, x: str<'b>) -> str<'static> {
+        x
+    }
+}
+
+fn main() {
+    var z = 0;
+    var r: *const i64 = &z;
+    {
+        var a: [dyn]i64 = [];
+        a.push(5);
+        r = f(&a[0]);
+    }
+    print(*r, g("x"), "\n");
+}
+
+// error: lifetimes_static_bound_t08.kl:6:10: error: `'static` as a lifetime's bound
+// error: lifetimes_static_bound_t08.kl:10:10: error: `'static` as a lifetime's bound
+// error: lifetimes_static_bound_t08.kl:17:17: error: `'static` as a lifetime's bound
