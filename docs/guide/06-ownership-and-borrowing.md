@@ -1660,10 +1660,10 @@ let x
  1:= 1:42 2:print 2:x
 ```
 
-The mark is written once, on the declaration: `Lexer` everywhere else,
-`impl Lexer`, `fn f(lx: *const Lexer)`. Kl checks views without
-lifetimes; the mark only says that the struct (or enum, `enum Tok<'a> {
-Word(str), Num(i64) }`) is a **view struct**: its `str` fields may hold
+The mark is usually written once, on the declaration: `Lexer` everywhere
+else, `impl Lexer`, `fn f(lx: *const Lexer)` (a signature may name it,
+`Lexer<'a>`: Lifetimes, below). The mark says that the struct (or enum,
+`enum Tok<'a> { Word(str), Num(i64) }`) is a **view struct**: its `str` fields may hold
 any str, and its other fields may be views (`[]const T`, `*T`, `Option<str>`,
 another view struct). A static `str` beside the views is a field of an
 unmarked struct inside it (`info: Info` with `struct Info { name: str }`).
@@ -1804,7 +1804,7 @@ one of the two is writable (`ps.push(&x); ps.push(&x)` with `ps:
 [dyn]*i64` is refused: two writable views of `x`, Rust's E0499). Through
 a view of the owner (`w: *[dyn]Word`) only static values go in: whoever
 lent the view knows only the loans it carried (storing through a view
-needs named lifetimes, which Kl doesn't have yet). `swap` of two local
+needs a setter's store effects, which Kl doesn't have yet). `swap` of two local
 owners exchanges their values and loans; `take` of one, `swap` through a
 view of one, `pop`, `remove`, `swap_remove`, `extend`, `into_iter()` and
 `for x in words` by value are refused: loop over `&words` (each `w` is a
@@ -1835,6 +1835,110 @@ var c = *self; c.next_token() }` (a struct of `str`s may be copied out of
 `*self`). Storing a token in the lexer's own field (`self.peeked =
 self.next_token()`) is refused in this version (a cost, chapter 21): keep
 the copy-peek, or an index.
+
+## Lifetimes
+
+Most functions need no lifetime written: the one-input rule above says
+what a result views, and a method of a view struct returns what the
+struct holds when its body does. Where a signature says more than the
+rule can, it names **lifetimes**, as Rust does: `'a` declared in the
+function's generics, then written after a view's sigil (`*'a T`, `*'a
+const T`, `[]'a const T`), as a `str`'s argument (`str<'a>`) or a view
+struct's (`Lexer<'a>`). A result of lifetime `'a` views what the
+parameters of lifetime `'a` view, so a function may return a view of one
+of two parameters:
+
+```kl
+fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> {
+    if x.len >= y.len { x } else { y }
+}
+
+fn first<'a>(x: str<'a>, sep: str) -> str<'a> {
+    var i = 0;
+    while i < x.len && x[i] != sep[0] { i += 1; }
+    x[..i]
+}
+
+fn main() {
+    let a = format("alpha,beta");
+    var w = "";
+    {
+        let sep = format(",");
+        w = first(a[..], sep[..]);          // views `a` only: `sep` may go
+    }
+    let b = format("gamma");
+    print(longest(w, b[..]), " ", w, "\n");
+}
+```
+```text output
+alpha alpha
+```
+
+Each caller keeps borrowed what the result's lifetime names: `longest`'s
+result keeps both arguments, `first`'s only the first. The body is
+checked against the signature: returning `sep` from `first` is an error
+("`first` returns a view of what `sep` views, which lives for `'1`, but
+its result lives for `'a`"). A lifetime written `'b: 'a` outlives `'a`,
+so a `'b` view may be returned at `'a`.
+
+`'static` is the lifetime of what lives as long as the program (string
+literals, constants): a `str<'static>` parameter may be kept in a global,
+and its callers may give it only static text. A view struct's lifetime is
+named after its name: `fn src<'a>(lx: *const Lexer<'a>) -> str<'a>`
+returns what the lexer holds, not the lexer itself, so the lexer may
+advance while the result is used. In `impl Lexer` (or `impl<'a>
+Lexer<'a>`), its methods may name the struct's own `'a`:
+
+```kl
+struct Lexer<'a> { src: str, pos: i64 }
+
+impl<'a> Lexer<'a> {
+    fn new(src: str<'a>) -> Lexer<'a> { Lexer { src: src, pos: 0 } }
+
+    fn word(var self) -> str<'a> {
+        let s = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        let w = self.src[s..self.pos];
+        if self.pos < self.src.len { self.pos += 1; }
+        w
+    }
+}
+
+var KEPT: [dyn]str = [];
+
+fn keep(name: str<'static>) {
+    KEPT.push(name);
+}
+
+fn main() {
+    let text = format("one two");
+    var lx = Lexer.new(text[..]);
+    let a = lx.word();
+    let b = lx.word();                      // `a` lives on: it views `text`
+    print(a, "+", b, "\n");
+    keep("constant");
+    print(KEPT[0], "\n");
+    KEPT = [];
+}
+```
+```text output
+one+two
+constant
+```
+
+A method whose receiver and another parameter could both be viewed by
+its result, `fn label(self, prefix: str) -> str`, returns a view of the
+receiver (Rust's third elision rule); name the lifetimes to say
+otherwise. Lifetimes are written in signatures only: in a body the
+compiler works them out, and `'_` there means nothing.
+
+This version takes one lifetime per struct or enum, and none in a trait's
+methods, a global's type, a trait object's bound (`+ 'a`) or a `str`
+kept in storage (`*str<'a>`); each is refused as "not yet". A signature
+also doesn't make a setter: `fn set(var self, t: str<'a>) { self.s = t }`
+stays refused, as do the stores across fields above. A function with a
+`'static` parameter can't be a function value (`fn(str)` can't say
+`'static`): call it, or wrap it in a closure.
 
 ## Linked structures: indexes, then `unsafe`
 
