@@ -954,7 +954,25 @@ Graham may reorder):
   only, 4 refused by Kl only for YD13's upcasting; 35 handler programs
   refused exactly when they use the heap). `cargo test` release and
   debug 195 + 9541 passed, 0 failed; vscode-test 145. Kits built from
-  c35a990. Next: a verification of the fixes, then the board.
+  c35a990. **Verification of the fixes** (2026-12-04,
+  ~/.cache/kl-y-built-review/verify.md): 0 BLOCKER, 0 MAJOR, 0 MINOR, 4
+  NIT; every review finding fixed but tools MINOR 1's quick fix (as
+  decided) and two partly: klc doc's trait-object line still leaves out a
+  supertrait's associated types (`dyn IndexMut<Idx>`, a user `trait Src:
+  Iterator`; src/doc.rs); YD70 covers `null` given the refused type but
+  not `Some(null)` inside it; Yf-6's help names `FnMut()` whatever the
+  closure's signature (src/check/dyn_.rs); and main's own: a method on a
+  moved `box dyn` says "`w[..]` is borrowed here" for `*w` (borrow.rs
+  `place_text`). Its rerun of the comparison (1031 programs, 6924 builds):
+  0 newly refused, 0 IR differences. Its 27-program `Fn`-trait matrix
+  agrees with rustc; `F: FnMut + Copy` given a `*dyn FnMut` is accepted
+  (rustc refuses) as main accepts it for a view closure (J's). Board (kits
+  from c35a990; b320dcd only adds docs): Linux 1186/1186 normal and
+  checked, native 101/101, bare metal 11/12 x2 (reaction, interactive),
+  board-check --boot 19 PASS. **Y merged 2026-12-04** (e84591d). Main's
+  cargo test release 195 + 9541, 0 failed; tests/ir.sums: the bless only
+  reorders 61 lines (none removed or added). For Graham: YD1–YD70 (YD33
+  and YD38 flagged).
 - Then the smaller items: `DoubleEndedIterator`, user blanket `impl`s, a
   growable `Vec` and `collect`, lazy loading of lib/iter.kl.
 
