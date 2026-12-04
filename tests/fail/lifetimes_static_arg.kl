@@ -1,0 +1,18 @@
+// Milestone LT1 (plan §38.5.1, LD31, u07): a `'static` parameter takes
+// only static text. rustc refuses the twin (E0597).
+
+var G: [dyn]str = [];
+
+fn keep(x: str<'static>) {
+    G.push(x);
+}
+
+fn main() {
+    {
+        let t = format("x");
+        keep(t[..]);
+    }
+    print(G[0], "\n");
+}
+
+// error: can't store this str in `keep`'s `'static` parameter `x`

@@ -1,0 +1,24 @@
+// Milestone LT1 (plan §38.5.1, LD33): a declared bound `'b: 'a` lets the
+// body return `y` at `'a`; the implied bound of `*'p L<'a>` (`'a: 'p`)
+// lets it return what the struct holds at `'p`.
+
+struct L<'a> { s: str }
+
+fn either<'a, 'b: 'a>(x: str<'a>, y: str<'b>) -> str<'a> {
+    if x.len > y.len { x } else { y }
+}
+
+fn held<'p, 'a>(l: *'p const L<'a>) -> str<'p> {
+    l.s
+}
+
+fn main() {
+    let a = format("aa");
+    let b = format("bbbb");
+    print(either(a[..], b[..]), "\n");
+    let l = L { s: a[..] };
+    print(held(&l), "\n");
+}
+
+// out: bbbb
+// out: aa

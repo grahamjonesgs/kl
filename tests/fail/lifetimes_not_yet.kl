@@ -1,0 +1,21 @@
+// Milestone LT1 (plan §38.25.3): what LT1's first cut doesn't take is
+// refused "not yet": a trait's method, a top-level variable, a trait
+// object's bound, a `'static` field.
+
+trait Get {
+    fn get<'a>(self, x: str<'a>) -> str<'a>;
+}
+
+var G: [dyn]str<'static> = [];
+
+fn obj<'a>(b: box dyn Get + 'a) {}
+
+struct S<'a> { s: str<'static> }
+
+fn main() {
+}
+
+// error: `'a` on a trait's method: Kl doesn't take a lifetime there yet
+// error: `'static` in a top-level variable's type: Kl doesn't take a lifetime there yet
+// error: `'a` as a trait object's bound: Kl doesn't take a lifetime there yet
+// error: `'static` in a field: Kl doesn't take a lifetime there yet

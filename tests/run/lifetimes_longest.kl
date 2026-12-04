@@ -1,0 +1,18 @@
+// Milestone LT1 (plan §38.25, LT1b-1): `longest`, a result naming its
+// parameters' one lifetime; the caller routes both arguments' loans
+// into it (LD33). rustc accepts the twin.
+
+fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> {
+    if x.len >= y.len { x } else { y }
+}
+
+fn main() {
+    let a = format("a long text");
+    let b = format("short");
+    let r = longest(a[..], b[..]);
+    print(r, "\n");
+    print(longest("lit", b[..]), "\n");
+}
+
+// out: a long text
+// out: short

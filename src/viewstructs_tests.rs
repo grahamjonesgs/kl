@@ -83,9 +83,9 @@ fn the_marks_refusals() {
     assert_eq!(e[0].1, vec!["struct S<'a, T> { t: T, s: str }\nfn main() {}\n".to_string()]);
     let e = errors("struct L<'a> { s: str }\nfn f(l: *const L<'a>) -> str { l.s }\nfn main() {}\n");
     assert_eq!(e[0].0, "`'a` isn't declared: add it to the function's generics, `fn f<'a>`");
-    let e = errors("struct L<'a> { s: str }\nimpl<'a> L<'a> { fn get(self) -> str { self.s } }\nfn main() {}\n");
-    assert_eq!(e.len(), 2, "{e:?}");
-    assert_eq!(e[0].0, "`'a` in an `impl`'s header: Kl doesn't take a lifetime there yet");
+    assert_eq!(e[0].1.len(), 2, "declare it, or delete it");
+    let e = errors("struct L<'a> { s: str }\nimpl<'a> L<'a> { fn get(self) -> str<'a> { self.s } }\nfn main() {}\n");
+    assert!(e.is_empty(), "{e:?}");
     // An unmarked struct's refusal of a view field: main's, with the help
     // and the fix that marks it.
     let e = errors("struct Window { data: []const i64 }\nfn main() {}\n");

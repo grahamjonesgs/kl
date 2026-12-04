@@ -127,6 +127,31 @@ impl FnRegions {
         (0..self.own.len()).any(|k| self.static_own(k) || self.static_held(k))
     }
 
+    /// The hover's line (milestone LT1, §38.7.4): each parameter's
+    /// lifetimes and the result's, elided ones numbered (`'1`).
+    pub fn describe(&self, names: &[String]) -> Option<String> {
+        let set = |ls: &[u32]| ls.iter().map(|&l| self.show(l)).collect::<Vec<_>>().join(" + ");
+        let mut ps = Vec::new();
+        for (k, n) in names.iter().enumerate() {
+            let (o, h) = (self.own.get(k).map_or(&[][..], |v| &v[..]), self.held.get(k).map_or(&[][..], |v| &v[..]));
+            match (o.is_empty(), h.is_empty()) {
+                (true, true) => {}
+                (false, true) => ps.push(format!("`{n}`: {}", set(o))),
+                (_, false) => ps.push(format!("`{n}`: {}, what it holds {}", set(o), set(h))),
+            }
+        }
+        if ps.is_empty() {
+            return None;
+        }
+        let ret = match &self.ret {
+            Ret::NotView => String::new(),
+            Ret::Labels(l) if l.is_empty() => String::new(),
+            Ret::Labels(l) => format!("; the result: {}", set(l)),
+            Ret::E6Pending(k) => format!("; the result: `{}`'s or what it holds, as its body returns (held elision, E6)", names.get(*k).map_or("", |s| s.as_str())),
+        };
+        Some(format!("lifetimes (elided ones numbered): {}{ret}", ps.join("; ")))
+    }
+
     pub fn show(&self, l: u32) -> String {
         format!("'{}", self.names[l as usize])
     }
@@ -148,7 +173,7 @@ impl FnRegions {
 
 /// While LT1a (§38.25.3's first step) was the build, every written
 /// lifetime beyond V-b1's mark was refused "not yet"; LT1b-1 takes them.
-const CHECKER: bool = false;
+const CHECKER: bool = true;
 
 fn not_yet(span: Span, l: &str, what: &str) -> Diag {
     Diag::error(span, format!("`'{l}` {what}: Kl doesn't take a lifetime there yet"))

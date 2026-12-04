@@ -1150,7 +1150,11 @@ pub(super) fn view_targets(g: &mut Globals, module: &ast::Module, diags: &mut Di
         let Some(rt) = &f.ret else { continue };
         let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
         let (params, ret) = (g.funcs[id].params.clone(), g.funcs[id].ret.clone());
+        // (A trait's method takes no lifetime yet, milestone LT1: no help
+        // naming one.)
+        super::NO_LT_HELP.with(|c| c.set(true));
         g.one_input(&params, &ret, rt.span, &format!("`{}`", shown(&f.name.name)), Some(&names), true, diags);
+        super::NO_LT_HELP.with(|c| c.set(false));
     }
 }
 

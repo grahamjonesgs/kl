@@ -1,0 +1,13 @@
+// Milestone LT1 (plan §38.5.1, u01): `Ev::Ret` by labels: `y` lives for
+// `'b`, not known to outlive the result's `'a`. rustc refuses the twin.
+
+fn pick<'a, 'b>(x: str<'a>, y: str<'b>) -> str<'a> {
+    y
+}
+
+fn main() {
+    let t = format("x");
+    print(pick("a", t[..]), "\n");
+}
+
+// error: `pick` returns a view of what `y` views, which lives for `'b`, but its result lives for `'a`

@@ -1,0 +1,19 @@
+// Milestone LT1 (plan §38.5.4, LD48, LD111, u10): naming the struct's
+// lifetime doesn't make a setter: storing another value's views through a
+// view is Vbf-23's refusal still.
+
+struct L<'a> { s: str }
+
+impl L {
+    fn set(var self, t: str<'a>) {
+        self.s = t;
+    }
+}
+
+fn main() {
+    var l = L { s: "a" };
+    l.set("b");
+    print(l.s, "\n");
+}
+
+// error: can't store `t` in `self.s`: through `self`, a `L` may only take views of what it holds

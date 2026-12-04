@@ -3643,7 +3643,7 @@ impl FnChecker<'_> {
                     let fix = what.map_or("move it, or `clear()` it".to_string(), |w| format!("move `{w}` (`let old = {w};`), or `{w}.clear()` it"));
                     self.diags.push(
                         Diag::error(span, format!("`take` would move {w} views out where klc can't follow them"))
-                            .note(None, "`take` leaves the empty value behind and gives the old one out; the views it holds would leave the place klc follows them in (that needs named lifetimes, which Kl doesn't have yet)")
+                            .note(None, "`take` leaves the empty value behind and gives the old one out; the views it holds would leave the place klc follows them in (that needs a setter's store effects, which Kl doesn't have yet)")
                             .help(fix),
                     );
                     return err_expr(span);

@@ -1,0 +1,32 @@
+// Milestone LT1 (plan §38.25, LT1b-1): named results. `first` returns a
+// view of `x` only, so `y`'s text may go while the result lives; `src_of`
+// returns what the lexer holds (`'a`), so the lexer may change while the
+// result lives (LD20: a held result). rustc accepts the twins.
+
+struct Lexer<'a> { src: str, pos: i64 }
+
+fn first<'a>(x: str<'a>, y: str) -> str<'a> {
+    if y.len > 100 { "" } else { x }
+}
+
+fn src_of<'a>(p: *const Lexer<'a>) -> str<'a> {
+    p.src
+}
+
+fn main() {
+    let t = format("alpha");
+    var r = "";
+    {
+        let u = format("beta");
+        r = first(t[..], u[..]);
+    }
+    print(r, "\n");
+    var lx = Lexer { src: t[..], pos: 0 };
+    let s = src_of(&lx);
+    lx.pos = 3;
+    lx.src = "other";
+    print(s, " ", lx.src, " ", lx.pos, "\n");
+}
+
+// out: alpha
+// out: alpha other 3

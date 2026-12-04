@@ -403,10 +403,8 @@ pub struct MethodDecl {
     pub generics: Vec<GenericParam>,
     /// The type's arguments as written in the header, `Stack<T>`.
     pub args: Vec<Ident>,
-    /// The `impl`'s lifetimes and the type's lifetime arguments as written
-    /// (milestone LT1): `impl<'a> Lexer<'a>`.
+    /// The `impl`'s lifetimes as written (milestone LT1): `impl<'a>`.
     pub lifetimes: Vec<LifetimeParam>,
-    pub arg_lts: Vec<Ident>,
     /// A function of a `trait` or of a trait's `impl` (milestone W).
     pub trait_: Option<TraitPart>,
     /// The `impl` block's `where` clause (milestone I), shared by every

@@ -920,7 +920,7 @@ impl Parser<'_> {
             _ if self.at(&Tok::Semi) && matches!(of.and_then(|c| c.trait_.as_ref()), Some(TraitPart::Decl { .. })) => {
                 let at = self.bump().span;
                 let mut f = FnDecl { name, public: false, generics, lifetimes, abi, unsafe_, params, variadic, ret, wheres, body: Block { stmts: Vec::new(), tail: None, span: at }, method: None, test: None, attrs: Vec::new() };
-                f.method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone(), lifetimes: c.lifetimes.clone(), arg_lts: c.arg_lts.clone(), trait_: Some(TraitPart::Decl { provided: false }), wheres: c.wheres.clone() });
+                f.method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone(), lifetimes: c.lifetimes.clone(), trait_: Some(TraitPart::Decl { provided: false }), wheres: c.wheres.clone() });
                 return Ok(f);
             }
             _ if self.at(&Tok::Semi) => {
@@ -937,7 +937,7 @@ impl Parser<'_> {
                 b?
             }
         };
-        let method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone(), lifetimes: c.lifetimes.clone(), arg_lts: c.arg_lts.clone(), trait_: c.trait_.clone(), wheres: c.wheres.clone() });
+        let method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone(), lifetimes: c.lifetimes.clone(), trait_: c.trait_.clone(), wheres: c.wheres.clone() });
         Ok(FnDecl { name, public: false, generics, lifetimes, abi, unsafe_, params, variadic, ret, wheres, body, method, test: None, attrs: Vec::new() })
     }
 
@@ -2408,6 +2408,9 @@ impl Parser<'_> {
                 let mut lts = Vec::new();
                 self.view_lifetime(&mut lts);
                 let kw = self.view_kw();
+                if kw == ViewKw::Raw {
+                    self.view_lifetime(&mut lts);
+                }
                 let elem = self.type_expr()?;
                 let span = start.to(elem.span);
                 Ok(TypeExpr { lts, kind: TypeExprKind::Ptr(Box::new(elem), kw), span })
@@ -2444,6 +2447,9 @@ impl Parser<'_> {
                     let mut lts = Vec::new();
                     self.view_lifetime(&mut lts);
                     let kw = self.view_kw();
+                    if kw == ViewKw::Raw {
+                        self.view_lifetime(&mut lts);
+                    }
                     let elem = self.type_expr()?;
                     let span = start.to(elem.span);
                     return Ok(TypeExpr { lts, kind: TypeExprKind::Slice(Box::new(elem), kw), span });
@@ -2598,7 +2604,7 @@ impl Parser<'_> {
         if self.eat(&Tok::Const) {
             return ViewKw::Const;
         }
-        if matches!(self.peek(), Tok::Ident(r) if r == "raw") && self.starts_type(1) {
+        if matches!(self.peek(), Tok::Ident(r) if r == "raw") && (self.starts_type(1) || matches!(self.peek_at(1), Tok::Label(_))) {
             self.mark(Role::Word);
             self.bump();
             return ViewKw::Raw;

@@ -1160,6 +1160,12 @@ pub fn mark_help(d: Diag, kw: &str, name: &crate::ast::Ident, generics: &[crate:
     d.help(format!("to hold views, mark the {kw}: `{kw} {}{marked} {{ .. }}`", name.name)).fix(format!("mark `{}` as holding views", name.name), vec![fix])
 }
 
+thread_local! {
+    /// `one_input` of a trait's method (milestone LT1): no help naming a
+    /// lifetime, which a trait's method can't take yet.
+    pub static NO_LT_HELP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub const VIEW_STORAGE_NOTE: &str = "views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)";
 
 impl Globals {
@@ -1204,7 +1210,27 @@ impl Globals {
         } else {
             "return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left"
         };
-        diags.push(Diag::error(span, msg).note(None, rule).note(None, fix));
+        let mut d = Diag::error(span, msg).note(None, rule).note(None, fix);
+        // (Milestone LT1: a function's own result may name its lifetime.)
+        if views.len() > 1 && refined && !NO_LT_HELP.with(|c| c.get()) {
+            let f = what.trim_matches('`');
+            let f = f.rsplit(['.', ':']).next().unwrap_or(f);
+            let lt = |t: &Type| -> String {
+                let shown = self.show(t).to_string();
+                match t {
+                    Type::Str => "str<'a>".to_string(),
+                    Type::Ptr(..) | Type::Slice(..) if shown.starts_with('*') => format!("*'a {}", &shown[1..]),
+                    Type::Slice(..) if shown.starts_with("[]") => format!("[]'a {}", &shown[2..]),
+                    _ => format!("{shown} (with `'a`)"),
+                }
+            };
+            let ps: Vec<String> = match names {
+                Some(ns) => views.iter().map(|&i| format!("{}: {}", ns[i], lt(&params[i]))).collect(),
+                None => Vec::new(),
+            };
+            d = d.help(format!("or name the lifetime the result lives for, on the result and on the parameters it may view: `fn {f}<'a>({}) -> {}`", ps.join(", "), lt(ret)));
+        }
+        diags.push(d);
     }
 
     /// Report a view type `t` (written at `span`) in a storage position

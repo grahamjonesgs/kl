@@ -1,0 +1,32 @@
+// Milestone LT1 (plan §38.3.3): the names-level errors.
+
+struct L<'a> { s: str }
+struct Two<'a, 'b> { x: str, y: str }
+struct P { n: i64 }
+
+fn undeclared(x: str<'b>) -> i64 {
+    x.len
+}
+
+fn on_raw<'a>(p: *raw 'a i64) {}
+
+fn no_lt(p: *const P<'a>) {}
+
+fn in_body() {
+    let x: str<'a> = "x";
+}
+
+fn in_fn_type<'a>(f: fn(str<'a>) -> i64) {}
+
+fn stored<'a>(q: *str<'a>) {}
+
+fn main() {
+}
+
+// error: `'b` is a second lifetime: a struct or enum with two lifetimes isn't in Kl yet
+// error: `'b` isn't declared: add it to the function's generics, `fn f<'b>`
+// error: a raw pointer has no lifetime (`'a`)
+// error: `P` takes no lifetime: it holds no views
+// error: lifetimes are inferred in a body: delete `'a`
+// error: `'a` in a function type: Kl doesn't take a lifetime there yet
+// error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet

@@ -1,0 +1,31 @@
+// Milestone LT1 (plan §38.25, LT1b-1): `'static` parameters and results.
+// `keep` may store its argument in a global (own.rs reads it as static,
+// LD32), and its callers give it only static text (LD31).
+
+var KEPT: [dyn]str = [];
+
+fn keep(x: str<'static>) {
+    KEPT.push(x);
+}
+
+fn name() -> str<'static> {
+    "constant"
+}
+
+fn pass(x: str<'static>) -> str<'static> {
+    x
+}
+
+fn main() {
+    keep("first");
+    keep(name());
+    keep(pass("third"));
+    for s in &KEPT {
+        print(*s, "\n");
+    }
+    KEPT = [];
+}
+
+// out: first
+// out: constant
+// out: third
