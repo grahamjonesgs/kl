@@ -1820,7 +1820,7 @@ fn viewstructs(s: &mut Session) -> Result<(), String> {
     let broken = text.replace("struct Person {\n    name: str,\n}", "struct Person {\n    name: []const u8,\n}").replace("fn main() {", "fn len(l: *const Lexer<'a>) -> i64 {\n    l.pos\n}\n\nfn main() {");
     change(s, &uri, 2, &broken);
     let d = s.latest_diagnostics(&uri)?;
-    has("diagnostics of the mark", &d, &["the field `Person.name` can't be a view ([]const u8)", "to hold views, mark the struct: `struct Person<'a> { .. }`", "`'a` only marks the declaration"])?;
+    has("diagnostics of the mark", &d, &["the field `Person.name` can't be a view ([]const u8)", "to hold views, mark the struct: `struct Person<'a> { .. }`", "`'a` isn't declared"])?;
     let range = |l0: usize, c0: usize, l1: usize, c1: usize| format!(r#"{{"start":{{"line":{l0},"character":{c0}}},"end":{{"line":{l1},"character":{c1}}}}}"#);
     let ca = |r: String| format!(r#"{{"textDocument":{{"uri":{}}},"range":{r},"context":{{"diagnostics":[]}}}}"#, q(&uri));
     let (fl, fc) = pos(&broken, "[]const u8", 0, 0);

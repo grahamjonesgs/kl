@@ -63,6 +63,8 @@ use crate::types::{owns, view_like, view_writes, Type, View};
 pub fn check(prog: &Program, diags: &mut Diags) -> Vec<(usize, crate::drops::FnDrops)> {
     let all: Vec<usize> = (0..prog.funcs.len()).collect();
     let classes = held_classes(prog);
+    #[cfg(debug_assertions)]
+    elision_agrees(prog);
     let plans = check_with(prog, &all, diags, &classes);
     view_items(prog, diags, &classes);
     LAST_CLASSES.with(|c| *c.borrow_mut() = Some(classes));
@@ -170,6 +172,26 @@ pub enum HeldClass {
 /// whose one view parameter the result may view has a view struct as its
 /// target and whose result is a view.
 pub type Classes = HashMap<usize, (HeldClass, Option<(Vec<u32>, bool)>)>;
+
+/// LD103 (milestone LT1, plan §38.25.4): for every signature with no
+/// written lifetime, the elided routing `Regions` gives equals main's,
+/// V-b1's and LT-S's: `sources_of`, and E6-pending exactly where
+/// `held_classes` judges the function. A debug build's assertion.
+#[cfg(debug_assertions)]
+fn elision_agrees(prog: &Program) {
+    use crate::names::regions::Ret;
+    let d = prog.defs();
+    for f in &prog.funcs {
+        let Some(r) = f.regions.as_deref() else { continue };
+        if r.by_regions || r.trait_fn || f.inst.is_some() || f.trait_decl.is_some() || r.ret == Ret::NotView {
+            continue;
+        }
+        let srcs = prog.sources_of(f);
+        assert_eq!(r.sources(), srcs, "LD103: `{}`'s elided routing differs from sources_of ({:?})", f.name, r);
+        let held = matches!(srcs[..], [k] if crate::types::viewed_struct(&f.locals[f.params[k]].ty, &d).is_some());
+        assert_eq!(matches!(r.ret, Ret::E6Pending(_)), held, "LD103: `{}`'s E6-pending differs from held_classes' candidates", f.name);
+    }
+}
 
 /// The functions `held_classes` judges: (function, its view parameter).
 fn held_candidates(prog: &Program) -> Vec<usize> {

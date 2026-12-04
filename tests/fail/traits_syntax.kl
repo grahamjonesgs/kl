@@ -52,4 +52,3 @@ fn main() {}
 // no-error: traits_syntax.kl:34:16: error
 // error: traits_syntax.kl:36:16: error: Kl has no `impl Trait` types
 // no-error: traits_syntax.kl:38:24: error
-// error: traits_syntax.kl:40:16: error: Kl has no `?Sized` or lifetime bounds: a bound is a trait

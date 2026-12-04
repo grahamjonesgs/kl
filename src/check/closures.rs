@@ -1280,7 +1280,7 @@ impl FnChecker<'_> {
             inst: None,
             sym: None,
             trait_decl: None,
-            param_drops: Vec::new(),
+            param_drops: Vec::new(), regions: None,
         };
         self.g.closure_funcs.borrow_mut()[body_id - CLOSURE_BASE] = func;
         // The body's locals belong to the body function now.
@@ -1326,7 +1326,7 @@ impl FnChecker<'_> {
 
 /// A closure's body function before it is made (its id is taken first).
 fn placeholder(key: &str, span: Span) -> hir::Func {
-    hir::Func { name: key.to_string(), params: Vec::new(), ret: Type::Unit, locals: Vec::new(), body: hir::Block::new(Vec::new(), None, Type::Unit), span, end: span, abi: ast::FnAbi::Kl, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new() }
+    hir::Func { name: key.to_string(), params: Vec::new(), ret: Type::Unit, locals: Vec::new(), body: hir::Block::new(Vec::new(), None, Type::Unit), span, end: span, abi: ast::FnAbi::Kl, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new(), regions: None }
 }
 
 /// Give the closures' bodies their function ids (milestone J): after the

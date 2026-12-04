@@ -72,21 +72,20 @@ fn the_marks_refusals() {
     let e = errors("struct S<'a> { n: i64 }\nfn main() {}\n");
     assert_eq!(e[0].0, "`S` is marked `<'a>` but holds no view: remove `'a`");
     assert_eq!(e[0].1, vec!["struct S { n: i64 }\nfn main() {}\n".to_string()]);
+    // (Milestone LT1: a second lifetime is "not yet"; a lifetime in a use
+    // names one, which must be declared.)
     let e = errors("struct S<'a, 'b> { s: str }\nfn main() {}\n");
-    assert_eq!(e[0].0, "one `'a` marks a struct that holds views; Kl doesn't tell them apart");
-    assert_eq!(e[0].1, vec!["struct S<'a> { s: str }\nfn main() {}\n".to_string()]);
+    assert_eq!(e[0].0, "`'b` is a second lifetime: a struct or enum with two lifetimes isn't in Kl yet");
     let e = errors("struct S<'static> { s: str }\nfn main() {}\n");
     assert!(e[0].0.starts_with("`'static` doesn't mark a struct"));
     let e = errors("struct S<T, 'a> { t: T, s: str }\nfn main() {}\n");
     assert_eq!(e[0].0, "the mark `'a` comes first, before the type parameters");
     assert_eq!(e[0].1, vec!["struct S<'a, T> { t: T, s: str }\nfn main() {}\n".to_string()]);
     let e = errors("struct L<'a> { s: str }\nfn f(l: *const L<'a>) -> str { l.s }\nfn main() {}\n");
-    assert_eq!(e[0].0, "`'a` only marks the declaration: Kl checks views without lifetimes; write `L`");
-    assert_eq!(e[0].1, vec!["struct L<'a> { s: str }\nfn f(l: *const L) -> str { l.s }\nfn main() {}\n".to_string()]);
+    assert_eq!(e[0].0, "`'a` isn't declared: add it to the function's generics, `fn f<'a>`");
     let e = errors("struct L<'a> { s: str }\nimpl<'a> L<'a> { fn get(self) -> str { self.s } }\nfn main() {}\n");
     assert_eq!(e.len(), 2, "{e:?}");
-    assert_eq!(e[0].1, vec!["struct L<'a> { s: str }\nimpl L<'a> { fn get(self) -> str { self.s } }\nfn main() {}\n".to_string()]);
-    assert_eq!(e[1].1, vec!["struct L<'a> { s: str }\nimpl<'a> L { fn get(self) -> str { self.s } }\nfn main() {}\n".to_string()]);
+    assert_eq!(e[0].0, "`'a` in an `impl`'s header: Kl doesn't take a lifetime there yet");
     // An unmarked struct's refusal of a view field: main's, with the help
     // and the fix that marks it.
     let e = errors("struct Window { data: []const i64 }\nfn main() {}\n");

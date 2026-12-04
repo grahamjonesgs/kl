@@ -330,6 +330,13 @@ impl Program {
         self.drop_hidden.iter().rev().find(|(base, _)| *base <= pos).is_none_or(|(_, hidden)| !hidden)
     }
 
+    /// `f`'s regions when its calls and returns are routed by them
+    /// (milestone LT1): an instance's are its template's.
+    pub fn regions_of<'p>(&'p self, f: &'p Func) -> Option<&'p crate::names::regions::FnRegions> {
+        let t = f.inst.as_ref().map_or(f, |(g, _)| &self.funcs[*g]);
+        t.regions.as_deref().filter(|r| r.by_regions)
+    }
+
     pub fn defs(&self) -> Defs<'_> {
         Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits }
     }
@@ -344,6 +351,11 @@ impl Program {
     /// none (plan §23.17, the review's B1).
     pub fn sources_of(&self, f: &Func) -> Vec<usize> {
         let t = f.inst.as_ref().map_or(f, |(g, _)| &self.funcs[*g]);
+        // A signature routed by its lifetimes (milestone LT1, LD33): the
+        // parameters the result's lifetimes route from.
+        if let Some(r) = t.regions.as_ref().filter(|r| r.by_regions) {
+            return r.sources();
+        }
         // A trait `impl`'s method: the trait's declaration (milestone W);
         // its own where the declared result is a view only through an
         // associated type the `impl` makes a view (milestone V-b, plan
@@ -397,6 +409,9 @@ pub struct Func {
     /// in order: dropped at the function's exits after the body's locals,
     /// the last first.
     pub param_drops: Vec<ScopeDrop>,
+    /// Its lifetimes (milestone LT1, plan §38.5.1): an instance's are its
+    /// template's.
+    pub regions: Option<std::rc::Rc<crate::names::regions::FnRegions>>,
 }
 
 impl Func {

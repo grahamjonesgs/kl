@@ -47,6 +47,10 @@ pub struct ImplHeader {
     pub generics: Vec<GenericParam>,
     /// The type's arguments as written, `Name<T, U>` (names only).
     pub args: Vec<Ident>,
+    /// Its lifetimes (milestone LT1): `impl<'a>`, and the type's lifetime
+    /// arguments, `Lexer<'a>`.
+    pub lifetimes: Vec<LifetimeParam>,
+    pub arg_lts: Vec<Ident>,
 }
 
 /// A type parameter, `T` or `T: Ord + Copy` (milestone U): its name and
@@ -188,6 +192,8 @@ pub struct ImplDecl {
     /// position space).
     pub id: u32,
     pub generics: Vec<GenericParam>,
+    /// Its lifetime parameters, `impl<'a> Show for Rest<'a>` (milestone LT1).
+    pub lifetimes: Vec<LifetimeParam>,
     /// The trait, as written (`Shape`, `m.Shape`, `From<i16>`).
     pub trait_: BoundRef,
     /// The type it is for, as written.
@@ -353,6 +359,8 @@ pub struct FnDecl {
     /// Its own type parameters, `fn max<T: Ord>` (milestone U); a method's
     /// `impl`'s are in `method`.
     pub generics: Vec<GenericParam>,
+    /// Its own lifetime parameters, `fn f<'a, 'b: 'a>` (milestone LT1).
+    pub lifetimes: Vec<LifetimeParam>,
     /// `extern fn` (a C function, declared without a body) or `export fn`
     /// (a Kl function C can call by its plain name), milestone F.
     pub abi: FnAbi,
@@ -395,6 +403,10 @@ pub struct MethodDecl {
     pub generics: Vec<GenericParam>,
     /// The type's arguments as written in the header, `Stack<T>`.
     pub args: Vec<Ident>,
+    /// The `impl`'s lifetimes and the type's lifetime arguments as written
+    /// (milestone LT1): `impl<'a> Lexer<'a>`.
+    pub lifetimes: Vec<LifetimeParam>,
+    pub arg_lts: Vec<Ident>,
     /// A function of a `trait` or of a trait's `impl` (milestone W).
     pub trait_: Option<TraitPart>,
     /// The `impl` block's `where` clause (milestone I), shared by every
@@ -459,6 +471,8 @@ pub struct StructDecl {
     /// VB25): the lifetime's name (without `'`) and span. A marked struct
     /// is a view struct: its `str` fields may view what it doesn't own.
     pub views: Option<Ident>,
+    /// All its lifetime parameters (milestone LT1): the mark first.
+    pub lifetimes: Vec<LifetimeParam>,
     pub fields: Vec<FieldDecl>,
     /// `#[repr(...)]` (milestone H).
     pub attrs: Vec<Attr>,
@@ -477,6 +491,8 @@ pub struct EnumDecl {
     pub generics: Vec<GenericParam>,
     /// The view mark, `enum Tok<'a>` (milestone V-b, VB25).
     pub views: Option<Ident>,
+    /// All its lifetime parameters (milestone LT1): the mark first.
+    pub lifetimes: Vec<LifetimeParam>,
     /// The tag type after `:`, if given.
     pub tag: Option<TypeExpr>,
     pub variants: Vec<VariantDecl>,
@@ -507,6 +523,20 @@ pub struct FieldDecl {
 pub struct TypeExpr {
     pub kind: TypeExprKind,
     pub span: Span,
+    /// The lifetimes written in it (milestone LT1, plan §38.3.2, LD115),
+    /// apart from `kind` so that arity checks, instance keys and mangling
+    /// never see them: a view's (`*'a T`, `[]'a T`), a struct's, enum's
+    /// or `str`'s arguments (`Lexer<'a>`, `str<'a>`), a trait object's
+    /// bound (`dyn Tr + 'a`). Names without `'` (`a`, `static`, `_`).
+    pub lts: Vec<Ident>,
+}
+
+/// A lifetime parameter (milestone LT1, plan §38.3.1): `'a`, or `'b: 'a`
+/// with the lifetimes it outlives.
+#[derive(Clone, Debug)]
+pub struct LifetimeParam {
+    pub name: Ident,
+    pub bounds: Vec<Ident>,
 }
 
 #[derive(Clone, Debug)]

@@ -313,6 +313,7 @@ pub(super) fn trait_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDec
     g.traits.defs[tid.0].methods.push(TraitMethod { name: name.clone(), func: id, provided, recv: md.recv.is_some(), dispatch: crate::types::Dispatch::Unknown });
     g.func_ids.insert(key.clone(), id);
     g.funcs.push(FnSig {
+                regions: None,
         key,
         params: Vec::new(),
         param_names: f.params.iter().map(|p| p.name.name.clone()).collect(),
@@ -360,6 +361,7 @@ pub(super) fn impl_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDecl
     generics.extend(declare_params(g, &f.generics, ParamOf::Func(id), None, diags));
     g.func_ids.insert(key.clone(), id);
     g.funcs.push(FnSig {
+                regions: None,
         key,
         params: Vec::new(),
         param_names: f.params.iter().map(|p| p.name.name.clone()).collect(),

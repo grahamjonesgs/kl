@@ -18,6 +18,7 @@ use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, 
 
 mod dyntrait;
 mod traits;
+pub mod regions;
 pub use traits::{head_args, impl_method_wheres, MAX_PROJ_DEPTH, impl_rules, impl_method_types, inst_decl_in, into_fixes, method_decl_in, missing_methods, MethodParts, TraitFn};
 #[cfg(test)]
 pub use traits::builtin_methods;
@@ -105,6 +106,9 @@ pub struct FnSig {
     pub local_assumptions: Vec<(Type, crate::types::TraitInst)>,
     /// A trait function's receiver (milestone W).
     pub recv: Option<ast::Recv>,
+    /// Its lifetimes (milestone LT1, plan §38.5.1): None for a function
+    /// with no view parameter or result, or not yet resolved.
+    pub regions: Option<std::rc::Rc<regions::FnRegions>>,
 }
 
 /// A struct or an enum, which may have methods (milestone R).
@@ -503,7 +507,7 @@ impl Globals {
                 }
                 spans.reverse();
                 let base_hi = spans.first().map_or(te.span.hi, |s| s.lo.saturating_sub(1).max(te.span.lo));
-                let base_te = TypeExpr { kind: TypeExprKind::Name(base.clone()), span: Span { lo: te.span.lo, hi: base_hi } };
+                let base_te = TypeExpr { lts: Vec::new(), kind: TypeExprKind::Name(base.clone()), span: Span { lo: te.span.lo, hi: base_hi } };
                 let mut t = self.resolve_in(&base_te, sc, diags);
                 for (name, span) in names.iter().zip(spans) {
                     if t.contains_error() {
@@ -1618,6 +1622,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             let generics = declare_params(&mut g, &f.generics, ParamOf::Func(id), None, diags);
             g.func_ids.insert(n.clone(), id);
             g.funcs.push(FnSig {
+                regions: None,
                 key: n.clone(),
                 params: Vec::new(),
                 param_names: f.params.iter().map(|p| p.name.name.clone()).collect(),
@@ -1986,7 +1991,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // headers are known.
     dyntrait::dyn_later(&mut g, diags);
 
-    // 4. Function signatures (of the functions step 1b registered).
+    // 4. Function signatures (of the functions step 1b registered), with
+    //    their lifetimes (milestone LT1): the declarations' and headers'
+    //    first.
+    let dl = regions::DeclLts::new(&g, module);
+    regions::check_items(&g, &dl, module, diags);
     let mut later_one_input: Vec<(usize, Span, Vec<String>)> = Vec::new();
     for item in &module.items {
         if let Item::Fn(f) = item {
@@ -2035,8 +2044,15 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             // A function whose type parameters have a program's trait as a
             // bound, also once they are known (they may reach more).
             let user_bounds = gens.iter().any(|&p| g.params[p].bounds.iter().any(|t| !t.prelude()));
+            // Its regions (milestone LT1): a signature routed by them is
+            // checked by them, not by the one-input rule (but main's E4
+            // error for a view with no view parameter at all).
+            let rg = regions::of_fn(&g, &dl, f, id, &params, &ret, diags);
+            let by_regions = rg.as_ref().is_some_and(|r| r.by_regions) && !crate::types::view_sources(&params, &ret, &defs).is_some_and(|v| v.is_empty());
+            g.funcs[id].regions = rg.map(std::rc::Rc::new);
             if let Some(rt) = &f.ret
                 && !static_view
+                && !by_regions
                 && g.funcs[id].trait_fn.is_none()
             {
                 let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
@@ -2061,6 +2077,20 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // (milestone W, plan §25.10); the `impl`s' methods against their
     // traits'.
     traits::view_targets(&mut g, module, diags);
+    // (The functions' regions again, now that the traits' view targets
+    // are known, which E2's candidates reach through: milestone LT1. Their
+    // errors were reported above.)
+    for item in &module.items {
+        if let Item::Fn(f) = item
+            && let Some(&id) = g.func_ids.get(&f.name.name)
+            && g.funcs[id].span == f.name.span
+            && g.funcs[id].regions.is_some()
+        {
+            let (params, ret) = (g.funcs[id].params.clone(), g.funcs[id].ret.clone());
+            let rg = regions::of_fn(&g, &dl, f, id, &params, &ret, &mut Diags::default());
+            g.funcs[id].regions = rg.map(std::rc::Rc::new);
+        }
+    }
     // Which trait methods a trait object can call (milestone Y).
     dyntrait::dispatch(&mut g);
     for (id, at, names) in later_one_input {
@@ -2751,6 +2781,7 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
     g.func_ids.insert(key.clone(), id);
     g.methods.insert((owner, name.clone()), id);
     g.funcs.push(FnSig {
+                regions: None,
         key,
         params: Vec::new(),
         param_names: f.params.iter().map(|p| p.name.name.clone()).collect(),

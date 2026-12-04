@@ -229,6 +229,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             let j = g.in_j_region(f.name.span);
             g.enums.j_ctx.set(j);
             let mut hf = c.func(f, id);
+            hf.regions = g.funcs[id].regions.clone();
             g.enums.j_ctx.set(false);
             if let Some(at) = c.lost_at {
                 lost_at.push((hf.span, at));
@@ -773,7 +774,7 @@ fn stub(g: &Globals, f: &ast::FnDecl, id: usize) -> hir::Func {
         inst: None,
         sym: None,
         trait_decl: None,
-        param_drops: Vec::new(),
+        param_drops: Vec::new(), regions: sig.regions.clone(),
     }
 }
 
@@ -2105,7 +2106,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         inst: None,
         sym: None,
         trait_decl: None,
-        param_drops: Vec::new(),
+        param_drops: Vec::new(), regions: None,
     }
 }
 
@@ -2152,7 +2153,7 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
         inst: None,
         sym: None,
         trait_decl: None,
-        param_drops: Vec::new(),
+        param_drops: Vec::new(), regions: None,
     }
 }
 
@@ -2696,7 +2697,7 @@ impl FnChecker<'_> {
             // A C function or an intrinsic: its parameters are names only.
             self.scopes.pop();
             let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() };
-            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi, variadic: f.variadic.is_some(), tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new() };
+            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi, variadic: f.variadic.is_some(), tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new(), regions: None };
         }
         self.fn_name = Some(crate::names::shown_msg(&f.name.name));
         self.recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
@@ -2727,7 +2728,7 @@ impl FnChecker<'_> {
                 );
             }
             self.scopes.pop();
-            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new() };
+            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new(), regions: None };
         }
         let mut body = self.block(&f.body, Some(&ret));
         if lendable(&body.ty, &ret) {
@@ -2767,7 +2768,7 @@ impl FnChecker<'_> {
             inst: None,
             sym: None,
             trait_decl: None,
-            param_drops: Vec::new(),
+            param_drops: Vec::new(), regions: None,
         }
     }
 
@@ -2782,7 +2783,7 @@ impl FnChecker<'_> {
             self.error(at, msg);
         }
         self.scopes.pop();
-        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new() }
+        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new(), regions: None }
     }
 
     /// A top-level variable: its type (`written`, or its initial value's),
