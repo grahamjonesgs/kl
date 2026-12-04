@@ -1479,6 +1479,41 @@ items) by the same route, merging each after the board tests.
   B2; Vb1f-peek and V-b2 not to be built. Decisions LD1–LD30, decided
   by Claude, for Graham to review (plan §38.11); least-certain parts in
   §38.12 (LD16's generic argument first).
+  **LT0b**: the design review's answers (plan §38.14).
+  - The review: 6 BLOCKER, 4 MAJOR, 3 MINOR, 2 NIT, all answered by
+    rules in §38's text. Its probes are rerun in
+    ~/.cache/kl-lt-tmp/probes/review; LT0b agrees with rustc on all 22
+    of them that have a twin, and keeps every main and V-b1 verdict.
+  - The BLOCKERs' rules:
+    - `'static` positions are checked at every call kind and literal,
+      and own.rs reads a `str` as static by the position it comes from
+      (LD31, LD32, LD25 revised);
+    - results and store effects are routed by one outlives closure:
+      declared, implied, equal and `T: 'x` (LD33);
+    - a flow reaches the roots through place loans and every held set
+      that snapshotted them, and fails closed otherwise (LD34);
+    - `impl` methods take their trait's Regions, and E6 applies to
+      inherent methods only (LD35);
+    - a function value needs its `fn` type to cover it (LD36);
+    - `holds_writable` looks inside owners, and a non-`'static` object
+      counts as writable (LD37).
+  - The MAJORs: E2's candidates are all input lifetimes, so V-b1's `m1`
+    is kept (LD38); E3 wins in a marked struct's `[dyn]str` field
+    (LD39); LT builds on V-b1 with Vbf-1 to Vbf-12, and a call with no
+    body routes children (LD40).
+  - The estimate redone: about +9,300 / −870 lines, 4.4 times V-b1 (LT0
+    said +5,900).
+  - The steps are now five (LD41), each with its size and reach:
+    - **LT-S**: views stored in owners and trait objects in bodies, no
+      new syntax; ≈ +1,750, wins 165 of the 199;
+    - **LT1**: named lifetimes without flows; ≈ +3,240, wins none of the
+      199 but 9 of §37.20's costs, the peek among them;
+    - **LT1+**: the flows; ≈ +1,700, wins the 34 setters;
+    - **LT2**: read-only generic code and `iter()`; ≈ +1,410;
+    - **LT3**: the tools; ≈ +1,200.
+  - Recommended: LT-S first, then LT1, and LT1+ only after LT1 is
+    measured.
+  - New decisions LD31–LD44, decided by Claude, for Graham to review.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
