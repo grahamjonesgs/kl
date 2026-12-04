@@ -1389,6 +1389,20 @@ items) by the same route, merging each after the board tests.
   shapes accepted again, u3_calc must accept); a whole read copies
   `held_of` (VB57). 122 probes with Rust twins. New decisions VB52–VB57,
   decided by Claude, for Graham to review.
+  **Vb0f** (the last design round): V-b1's fourth verification's answers
+  (plan §37.27: 0 BLOCKER, 1 MAJOR, 5 MINOR, 2 NIT, all answered; the
+  verifier judges V-b1 ready to build). A copy into a hidden held
+  variable whose `held_of` has no rule takes the view's own loans (a sound
+  superset), and a `loop`'s `break`s are a join (VB58); `H_p`'s
+  writability by VB49's retyping (VB59); drop rules scoped to view
+  structs, so main's m/d1 is unchanged (VB60), and a drop through a view
+  lends `held_of` at every `Ev::Drop` site (VB61); place resolution
+  through the place loan for every view of a view struct (VB62). New
+  cost: tokens given to `var self` methods of a struct holding a writable
+  view (own the output); per-part `H_p` is the second cost to win back,
+  after Vb1f-peek. The build's steps Vb1–Vb3 are final (plan §37.17.1).
+  132 probes with Rust twins (u4b_ini_owned must accept). New decisions
+  VB58–VB62, decided by Claude, for Graham to review.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
