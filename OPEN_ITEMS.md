@@ -1552,6 +1552,26 @@ items) by the same route, merging each after the board tests.
     commit is the audit of V-b1's held/owner sites; a narrow
     verification of §38.5.11 first would be cheap insurance.
   - New decisions LD45–LD56, decided by Claude, for Graham to review.
+  **LT0d**: the third verification's answers (plan §38.16; it found 3
+  BLOCKER, 1 MAJOR, 4 MINOR and 1 NIT, all in LT-S). The fixes:
+  - a `*dyn` of a view struct holds the place loan and the struct's
+    loans in its own set, so dyn results are children of all of them
+    (LD57; VB43 is the fallback);
+  - element stores are checked apart against the whole root local
+    (LD58);
+  - `swap` of locals exchanges both sets, while `swap` through views and
+    `take` are refused in LT-S (LD59, rule 3b);
+  - a complete audit list of type predicates with their LT-S arms,
+    which becomes the build's first commit (LD60);
+  - `alloc` of view-like types is refused (LD61);
+  - owners never hold view closures or V-a instances (LD62);
+  - by-value iteration of owners is refused (rule 8).
+
+  The boundary corpus has 57 programs: 48 agree with rustc, 0 are
+  accepted where rustc refuses, and 9 are listed costs. LT-S is
+  ≈ +2,350; the total ≈ +10,700. Judgement: LT-S is ready to build
+  after a narrow recheck of §38.5.11. The audit list and the tests can
+  start first.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit

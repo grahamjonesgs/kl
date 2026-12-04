@@ -35669,8 +35669,10 @@ to Va-f5's audited sites). What LT2 adds:
 #### 38.5.7 Trait objects (LT2, LD11)
 
 `box dyn Tr + 'a` and `*'p dyn Tr + 'a`: the coercion copies the
-concrete value's sets into the object's (a `*dyn` of a view struct gets
-`held_of` across the coercion: the missing piece VB43 named), a call
+concrete value's sets into the object's (*revised in LT0d*, LD57: into
+the object's **own, ordinary** set, never a hidden `held_of`, which only
+`*S`-typed values carry; so LD53's reading, a trait object's set is an
+ordinary variable, is the rule), a call
 through the object lends them as a call on the concrete value would
 (VA31's `LendHeld` per loan; the deep read-only rule makes a `*const
 dyn` call lend reads only), and a drop is a use (§38.5.6). E8 gives the
@@ -35840,12 +35842,12 @@ keeping. Redone by the five steps of LD41, with the six rules in:
 
 | Step | What, by file | Added | Removed |
 |---|---|---|---|
-| **LT-S**: views stored in owners and trait objects in concrete code; no new syntax (*LT0c*: confined by type, §38.5.11) | types.rs +80; names.rs/check.rs +200 (rule 2 lifted for view-like owners in locals, parameters, results, marked fields; ED13's list); check/dyn_.rs +100 (VB43, YD30 in bodies); borrow.rs +860 (held machinery widened +350, owners with loans +250, element assignment +150, drops +80, `*dyn` sets +30); loans.rs +150; own.rs +60; messages +120; tests +350 | ≈ +1,920 | ≈ −250 (`mixed_in`'s aggregate cases, VB43) |
+| **LT-S**: views stored in owners and trait objects in concrete code; no new syntax (*LT0c*: confined by type, §38.5.11) | types.rs +80; names.rs/check.rs +200 (rule 2 lifted for view-like owners in locals, parameters, results, marked fields; ED13's list); check/dyn_.rs +100 (VB43, YD30 in bodies); borrow.rs +860 (held machinery widened +350, owners with loans +250, element assignment +150, drops +80, `*dyn` sets +30); loans.rs +150; own.rs +60; messages +120; tests +350; *LT0d*: +430 (rule 7's set, rule 3's siblings, rule 3b, the audit list's arms, mono_dyn.rs, the refusals, tests) | ≈ +1,920; *LT0d*: **≈ +2,350** | ≈ −250 (`mixed_in`'s aggregate cases, VB43) |
 | **LT1**: named lifetimes, elision, the checker without flows | parser.rs/ast.rs +300; names.rs +480 (`Regions`, E1–E9 with LD38 and LD39, well-formedness, LD44); types.rs +180; hir.rs +60; check.rs +160; names/traits.rs +320 (LD35: trait Regions, the compare rule); check.rs +120 (LD36's function values); borrow.rs +700 (labels, per-lifetime sets for types of two or more lifetimes with their snapshots, results routed by the outlives closure, S1 copies only, S2 with LD42); loans.rs +450 (the closure, `Ev::Ret` by labels, S1/S2, LD31's `'static` checks, messages); own.rs +120 (LD32: results by routing, written positions); tests +350 | ≈ +3,240; *LT0c*: +260 (LD48's same-placeholder S1 +60, LD50's header rule +80, LD52's concrete routing +40, LD54 +40, LD45's refusal of written non-`'static` lifetimes inside owners +40) = **≈ +3,500** | ≈ −300 (V-b1's lifetime refusals in the parser, `one_input`, VB45's narrow cases) |
 | **LT1+**: the flows | borrow.rs +950 (store effects with roots followed through place loans, S1's local case, the linked held sets over `held_of`'s ~25 sites, fail-closed paths); loans.rs +200; check.rs +150 (`&` of view-holding places: VB7, VB50, VB55, `&x` of a `str` local); own.rs +150 (LD32's address-taken locals, LD25's pre-pass); tests +250 | ≈ +1,700; *LT0c*: the registry (−600) becomes LD53's loan-keyed transfer (+300), LD47's roots query (+200) = **≈ +1,600** | ≈ −200 |
 | **LT2**: read-only plain views through generic code, the library | check/ops.rs, generic.rs, traits.rs +300 (plain type arguments, associated types with lifetimes, E0207); viewparams.rs +250 (the "needs `'static`" verdict); types.rs +80 (LD37's `holds_writable`); borrow.rs +250 (routing by type parameter, LD43, coercions); loans.rs +80; check.rs +150 (`iter`, `iter_mut`, `bytes`); tests +300; lib/iter.kl +250 (Kl) | ≈ +1,410; *LT0c*: LD49's value test +150, LD51's bound channel +100, LD55's refusal without LT1+ +50, the type-invisible holders moved from LT-S (LD25's locals, a body's and `+ 'a` `box dyn`, LD31 for them) +340 = **≈ +2,050** (+250 Kl) | ≈ −90 |
 | **LT3**: tools and the guide | ide.rs, lsp.rs, lsp_rename.rs, doc.rs, fmt.rs, editors, quick fixes; tests +300 | ≈ +1,200 | |
-| **Total** | | **≈ +9,300** (+250 Kl); *LT0c*: **≈ +10,300** | **≈ −870**; *LT0c*: ≈ −840 |
+| **Total** | | **≈ +9,300** (+250 Kl); *LT0c*: **≈ +10,300**; *LT0d*: **≈ +10,700** | **≈ −870**; *LT0c*: ≈ −840 |
 
 That is **4.4 times V-b1** (+2,100) and 1.6 times LT0's figure. LT0 was
 low by about 3,400 lines:
@@ -35862,7 +35864,7 @@ line:**
 
 | Built | Lines (≈) | Corpus 199 | §37.20's 31 costs |
 |---|---|---|---|
-| LT-S | +1,920 | 165 | 3 |
+| LT-S | +1,920 (*LT0d*: +2,350) | 165 | 3 |
 | LT-S + LT1 | +5,420 | 165 | 12 |
 | LT-S + LT1 + LT1+ | +7,020 | 199 | 18 |
 | + LT2 (the full LT, without LT3) | +9,070 | 199 | 21, and `xs.iter()` |
@@ -35969,14 +35971,23 @@ parameters, rule 2 at globals) let them through (`s1`, `s2`, `s5`).
 LT-S's writes through a view of a view-holding owner were also LT1+'s
 flows, unrouted (`s4`). LT-S is now **confined by type**, so that main's
 own gates are its boundary checks and nothing new decides a value's
-fate outside its body. These are its rules, complete (LD45, LD46):
+fate outside its body. These are its rules, complete (LD45, LD46;
+*revised in LT0d* after the third verification, §38.16: rules 1, 3, 4,
+7 and 8 changed, rule 3b and the audit list added):
 
 1. **What is a view** (types.rs `view_targets`, `view_like`). An owner or
    aggregate is view-like when it holds a view-like element: `[dyn]T`,
    `[N]T`, `box T`, `box []T`, and `Option`s, `Result`s and tuples of
    these, with `T` a view struct or enum, a `*T`, a slice, a `*dyn`, a
-   tuple or `Option` of views, or another such owner. There are **two
-   exceptions, unchanged from main**. A bare `str` element stays static
+   tuple or `Option` of views, or another such owner. *LT0d* (LD62): `T`
+   is never a view closure or a V-a view instance, or anything holding
+   one. An owner of those stays refused, as on main, so VA26's loans by
+   closure type never meet an owner. `alloc(T)` and `alloc([]T, n)` of a
+   view-like `T` are refused with `take`'s message, "a view has no zero
+   value" (LD61, MINOR 4: zeroed memory would hold null views). A `box
+   S` is made by `box e` only, and a `box []S` doesn't arise in LT-S
+   (`alloc([]S, n)` is its only maker). There are **two exceptions,
+   unchanged from main**. A bare `str` element stays static
    storage (E3: `[dyn]str`, `[4]str`, a static struct's field). And a
    `box dyn Tr` stays `'static` (YD3, YD30 at every coercion, bodies
    included: no inferred bound in LT-S). Main refuses every other view
@@ -35997,16 +36008,55 @@ fate outside its body. These are its rules, complete (LD45, LD46):
    `all[i] = s`, `insert`, with `&all` the call's own immediate
    argument. TH's `Ev::ElemAssign` checks the new views apart (LD13,
    `s17`), and main's write rule refuses the assignment while any view
-   of the local lives (`b_elem_view_push`). Through any view variable or
+   of the local lives (`b_elem_view_push`). *Revised in LT0d* (BLOCKER 2,
+   LD58): when the owner sits at path `P` inside a local `u` (a marked
+   struct's `[dyn]` field, `h.v.push(p)`), the new views are checked
+   apart against **all of `u`'s set except `P`'s own path**, as TH's part
+   assignment is (borrow.rs `sibling_paths`, loans.rs
+   `apart_elem_assign`). A by-value callee takes `u`'s parts apart
+   (main's t1, t3), so a view whose child already sits in a sibling part
+   is refused where it is stored (`t5`, `b_elem_sibling`). Within the
+   owner its elements are one path, and the old check against what it
+   held stays. Through any view variable or
    parameter, only V-b1's VB45 applies, widened to element paths: a
    static value, or a copy or reslice of the same part. So LT-S has
    **no flow**: no held set goes stale (`s4`, `b_append_via_copy`,
    `b_push_param`; a setter is LT1+'s).
-4. **Views of view-holding owners** (`&all`, `p: *[dyn]S`, `for x in
-   &all`, `&b` of a `box S`) get V-b1's held machinery, widened from
-   views of view structs to views of any view-holding target:
-   `Ev::ParamHeld`, `held_of`'s snapshots, `LendHeld` and VB39's fail
-   closed. Because of rule 3, those snapshots never go stale.
+3b. **`swap` and `take`** (*added in LT0d*, BLOCKER 3, LD59).
+   - `swap(&a, &b)` of two view-holding places, each a path of a local
+     reached with no view variable: both places are written (through
+     their place loans, Vbf-8), and each gets both sets (VB74 widened).
+     So `swap(&all, &other); drop(src); other[0]` is refused (`q1`,
+     `b_swap_locals`).
+   - `swap` with a side reached through a view variable or a parameter
+     is refused in LT-S: "`swap` through a view of a view-holding
+     `[dyn]S` moves its views between holders: that needs LT1+" (`q2`,
+     `b_swap_params`, a cost).
+   - `take` of a view-holding owner, or of a value holding one, is
+     refused in LT-S: "`take` would move `all`'s views out where klc
+     can't follow them: move `all`, or `clear()` it" (`q3`,
+     `b_take_owner`, a cost). V-b1's own exception, `take(&self.peeked)`
+     of an `Option` field through a view of a view struct (VB50/VB55),
+     is unchanged.
+
+   `holds_view_struct` gains rule 1's owners (the audit list below), so
+   V-b1's `swap_views` and `take` code no longer skips them.
+4. **Views of view-holding targets** get V-b1's held machinery, widened
+   from views of view structs: `Ev::ParamHeld`, `held_of`'s snapshots,
+   `LendHeld` and VB39's fail closed. Because of rules 3 and 3b, those
+   snapshots never go stale. *LT0d* (MINOR 1): the targets are exactly
+   these:
+   - view structs and enums (V-b1's);
+   - rule 1's owners (`[dyn]S`, `[N]S`, `box S`, `[dyn]*T`, and owners
+     of those);
+   - slices of either (`[]S`, `[]const S`).
+
+   That gives `&all`, `p: *[dyn]S`, `*const [2]S`, `all[..]`, `for x in
+   &all` and `&b` of a `box S`. V-a's instances keep VA31/VA32, view
+   closures keep J's rules, and tuples and `Option`s of views keep main's
+   refusals and VB50/VB55, so main's `&it` of an adapter and `&c` of a
+   closure don't change. borrow.rs's `vs()` (1491) and types.rs
+   `viewed_struct` (603) are widened to these targets and no other.
 5. **own.rs** never reads a `str` inside a view-like owner as static, as
    it doesn't inside a view struct (§37.7.1). `[dyn]str` and `[N]str`
    keep main's judgement exactly (no LD25 in LT-S).
@@ -36017,15 +36067,74 @@ fate outside its body. These are its rules, complete (LD45, LD46):
    tuples (`w14`, `w15`), **kept for closures** (moving an owning view
    value into a closure stays refused: `b_closure_move`, a cost until
    LT2).
-7. **`*dyn` and `*const dyn` of a view struct** (VB43 lifted): the
-   object is a view, its held set is the struct's (copied at the
-   coercion), and a call through it lends that set (VA31's `LendHeld`,
-   deep read-only for `*const`; `w11`, `b_dyn_param`).
-8. **The vector's methods** (E's dyn_methods): `push`, `insert`,
-   `truncate`, `clear` and `reserve` work on a view-holding `[dyn]`, as
-   ED13 lets them work on `[dyn]str` (klc's helpers only swap and drop,
-   JD36). `pop`, `remove`, `swap_remove` and `extend` give an element out
-   of, or take an iterator into, a template: U refuses them until LT2.
+7. **`*dyn` and `*const dyn` of a view struct**, or of any rule 4
+   target (VB43 lifted; *revised in LT0d*, BLOCKER 1, LD57). The
+   object's **own, ordinary set** is the place loan together with the
+   target's held set, copied at the coercion. This is V-b1's form for a
+   `*S` parameter (VB46: "the parameter's own variable holds `H_p`")
+   and YD33's for a `*dyn FnMut` of a view closure (VA32's copy). The
+   object has no `held_of`, so every consumer reads its visible set:
+   - a dyn call has no body (LD40), so its view result is a child of
+     every loan the object holds, the held ones included (`n1`, `n2`,
+     `b_dyn_view_result`);
+   - a function given the object (`fn name(d: *const dyn Show) -> str`)
+     routes its result from the argument's whole set (§9.5);
+   - a function returning one (`fn as_show(p: *const S) -> *const dyn
+     Show`) coerces `p`, whose own set holds `H_p` (`n3`);
+   - a `[dyn]*const dyn Show` holds its objects' whole sets (`n4`,
+     `b_dyn_in_vec`).
+
+   A call through the object lends that set per loan (VA31's
+   `LendHeld`; reads only through a `*const dyn`, VB40 in the `impl`).
+   LD52's "dyn calls keep the trait's Regions" means, in LT-S (no
+   Regions), exactly this: bodiless, a child of every loan. The cost is
+   precision only: a dyn result keeps the place loan too, as Rust's
+   elided `&self` result does. LT0c's "held set copied" into a hidden
+   `held_of` was wrong, since only `*S` types carry one. The
+   alternative, keeping VB43 in LT-S (48 of the regenerated corpus's
+   programs become costs), is LD57's fallback if LT-S's build review
+   doubts this form (`w11`, `b_dyn_param`, the `dyn` corpus programs).
+8. **The vector's methods** (E's dyn_methods; LD56, *cited in LT0d*,
+   NIT 1). `push`, `insert`, `truncate`, `clear` and `reserve` work on a
+   view-holding `[dyn]`, as ED13 lets them work on `[dyn]str` (klc's
+   helpers only swap and drop, JD36). `pop`, `remove`, `swap_remove` and
+   `extend` give an element out of, or take an iterator into, a
+   template, and U refuses them until LT2. *LT0d* (MAJOR 1, LD58): so
+   are `into_iter()` and `for x in all` by value. check/iter_for.rs
+   builds `IntoIter<T>` there with no U gate, and its drop wouldn't be a
+   use of a `Drop` element's views (`i1`, `b_into_iter`). `for x in
+   &all` (rule 4) stays.
+
+**The audit list** (*added in LT0d*, MAJOR 1, LD60). Every type
+predicate that LT-S's new shapes reach, with its new arm. "Owners"
+means `Array(e, _)`, `Dyn(e)`, `Ptr(e, Own)` and `Slice(e, Own)`. The
+build's first commit makes each arm and a unit test of its verdict on
+`[dyn]S`, `[2]S`, `box S`, `[dyn]*[dyn]i64`, `[dyn][dyn]S`, `Option<S>`
+of an owning `S` and `(S, i64)` of one:
+
+| Predicate (file:line on V-b1 after its fixes) | Its default today | LT-S's arm |
+|---|---|---|
+| `view_targets` (types.rs:523), so `view_like` (786) | `_ => []` for owners | owners: `view_targets(e)` unless `e` is a bare `str` (rule 1) |
+| `holds_view_struct` (584) | tuples, `Option`, `Result` only | owners: `go(e)` (rule 3b's `swap`/`take`; `drop_uses`, borrow.rs:1746; per-loan lending, call_shared) |
+| `viewed_struct` (603) and borrow.rs `vs` (1491) | `*S` only | rule 4's targets: `*`/`[]` of a view struct or of a rule 1 owner |
+| `holds_writable` (615) | false for owners | owners: `go(e)`; `box dyn` stays false (`'static` in LT-S) |
+| `view_writes` (813) | false for owners | owners: `view_writes(e)` (`u1`, `b_byval_writable`: `Ev::Args` then keeps the pair apart) |
+| `closure_held`'s `plain` (764) | false for owners, so `closure_held([dyn]S)` is true | owners: `plain(e)`. An owner of plain views is plain, so U refuses it, not V-a's call-only tier |
+| `owner_value` (694) | `owns && (!view_like || instance || view struct)` | add "or a rule 1 owner, or a tuple/`Option`/`Result` holding an owning view value" (moves, drops: borrow.rs `owner_type`, 1870) |
+| `holds_view_instance` (732), `held_closures` (702) | no owner arms | unchanged: rule 1 (LD62) keeps closures and V-a instances out of owners, so "no" is right; a debug assertion says so |
+| `drop_runs_code` (636), `owns`, `owns_heap`, `drop_part` | already descend owners | unchanged |
+| `tuple_like` (756), borrow.rs `leaf_paths`/`sibling_paths` (1111/1143) | an owner is one leaf | unchanged; rule 3's sibling check uses `sibling_paths` of the root local |
+| borrow.rs `writable_vs` (316) | tuples, `Option`, `Result` | unchanged: owners move, never copy out of a read-only view |
+| check/ops.rs `storable_arg` (U), `clonable` | by `view_like` | unchanged, now refusing rule 1's types as type arguments and `clone` (`Why::View`) |
+| check/closures.rs capture modes (by `view_like`) | a view-like `let` is copied | an owning view value isn't captured: the mixed rule for closures refuses it (rule 6; `b_closure_move`) |
+| hoist.rs `e_ty_view` (311) | by `view_like` | unchanged (temporaries of rule 1's types lent as views) |
+| mono_dyn.rs `no_view_boxed` (53), invariant 3 | "klc bug" for any view-like `box` | relaxed for `box e` of rule 1's types; kept for every `box dyn` coercion (MINOR 2) |
+| names.rs `no_view_in` (1189) | refuses every view in storage | allows rule 1 in locals, parameters, results and marked structs' fields; refuses globals, `shared`, unmarked fields, raw pointers, `box dyn` |
+| own.rs `why`, `str_binds` (314) | static unless a view struct | not static inside any view-like owner (rule 5) |
+| check.rs `&` (VB7, `in_view_tuple`), `take` (3613), `swap` (3564), `alloc` (5166) | refuse views | `&` of rule 4's targets allowed (`&all[0].f` stays VB7's refusal); `take`/`swap` by rule 3b; `alloc` by LD61 |
+| check/iter_for.rs (216) | `IntoIter<T>` unguarded | refused for rule 1's types (rule 8) |
+| check/dyn_.rs (VB43) | refused | rule 7 |
+
 
 **The boundary table** (each a gate that exists, and the probes that
 check it):
@@ -36037,7 +36146,11 @@ check it):
 | a parameter by value | a view argument | main's calls, Vbf-1 | `b_option_ret` |
 | a parameter by view | held machinery (rule 4) | V-b1's, widened | `b_pass_ref_held`, `b_for_ref`, `b_field_of_marked` |
 | a store through a view | VB45 only (rule 3) | V-b1's held write, widened | `s4`, `b_append_via_copy`, `b_push_param`, `b_push_static_param` |
-| a store into a local | element assignment, apart | TH, main's write rule | `s17`, `b_elem_view_push` |
+| a store into a local | element assignment, apart from the whole root local (rule 3, LD58) | TH, main's write rule | `s17`, `b_elem_view_push`, `t5`, `b_elem_sibling` |
+| `swap`, `take` (*LT0d*) | rule 3b: locals exchange both sets; through views and `take` refused | V-b1's `swap_views`, widened | `q1`–`q3`, `b_swap_locals`, `b_swap_params`, `b_take_owner` |
+| by-value iteration (*LT0d*) | refused (rule 8) | check/iter_for.rs | `i1`, `b_into_iter` |
+| a dyn call's result (*LT0d*) | a child of the object's whole set (rule 7) | `call_result` | `n1`–`n4`, `b_dyn_view_result`, `b_dyn_in_vec` |
+| `alloc` (*LT0d*) | refused for view-like types (LD61) | check.rs `alloc` | (no Rust twin) |
 | a global, `shared`, an unmarked field, a raw pointer | refused by type | rule 2, Vbf-10 | `b_global` |
 | a `box dyn` | refused at the coercion | YD3/YD30 | `b_boxdyn_local`, `b_boxdyn_param`, `s2`, `s5` |
 | a `*dyn` | a view holding the struct's set | Y's YD33 path, `held_of` | `w11`, `b_dyn_param` |
@@ -36045,7 +36158,11 @@ check it):
 | a drop | a use where code runs | VB56, Vbf-1b | `s14` |
 | `[dyn]str`, `[N]str`, `box dyn` holding loans | can't exist in LT-S | own.rs, YD3 | `s1`, `s3`, `s5` |
 
-**Its price** (§38.5.9): ≈ +1,920 / −250.
+**Its price** (§38.5.9): ≈ +1,920 / −250; *revised in LT0d* (MINOR 2) to
+**≈ +2,350 / −250**. The additions are rule 7's visible set (+60), rule
+3's sibling check (+40), rule 3b (+80), the audit list's arms and unit
+tests (+120), mono_dyn.rs invariant 3 (+20), the `alloc`/`into_iter`
+refusals (+40), and tests (+100). The LT0c breakdown follows.
 - the boundary part, ≈ +250: gate messages, VB45 widened to element
   paths, YD30 in bodies, rule 8;
 - `view_targets` through owners: +80;
@@ -36069,9 +36186,12 @@ reached because `view_like` now sees through owners.
 - lt-progs, regenerated in LT0c from the V-b1 corpus as Vbf left it
   (1,200 programs, §38.6.2): LT-S's 195 accepted with rustc's outputs,
   and its 97 soundness programs refused;
-- the boundary corpus (~/.cache/kl-lt-tmp/corpus/boundary, 34 programs
-  with Rust twins): LT-S's verdicts by these rules agree with rustc on
-  29, accept nothing rustc refuses, and refuse 5 that rustc accepts.
+- the boundary corpus (~/.cache/kl-lt-tmp/corpus/boundary, *LT0d*: 57
+  programs with Rust twins, the third verification's shapes added). LT-S's
+  verdicts by these rules agree with rustc on 48, accept nothing rustc
+  refuses, and refuse 9 that rustc accepts: `swap` through views and
+  `take` (rule 3b), by-value iteration (twice, rule 8), plus the 5
+  listed below. LT0c's 34 rows came out as before.
   These are costs: a template (U), a body's `box dyn` (LT2), a setter
   through a parameter (LT1+), two inputs (LT1), a closure moving an
   owner (LT2);
@@ -36457,7 +36577,8 @@ form of their own: a handler's body is a function's, its globals
 *Revised in LT0c* (MINOR 2, LD55): the steps' **dependencies**, so
 each merge point is sound on its own:
 - **LT-S** stands alone: confined by type (§38.5.11), no flow, no
-  syntax.
+  syntax. Its first commit is §38.5.11's audit list, with a unit test
+  per predicate (LD60).
 - **LT1** stands alone with LD48: no store that LT1+ would have to
   route, and LD50's header rule.
 - **LT1+** needs LT1.
@@ -36683,6 +36804,13 @@ supervisor to run; nothing for the board in the design.
 27. **A template's type parameters are related through their bounds**
     (LD51): routing takes every argument whose type holds a type
     parameter.
+28. **The audit list is complete** (*added in LT0d*, LD60): every type
+    predicate that LT-S's shapes reach has an arm for owners, or keeps
+    its default for a stated reason; the build's unit tests fix each
+    verdict.
+29. **A `*dyn` holds its loans in its own set** (LD57); nothing reads a
+    hidden `held_of` for a value that isn't a `*`/`[]` of a rule 4
+    target.
 
 ### 38.11 Decisions (decided by Claude, for Graham to review)
 
@@ -36971,7 +37099,47 @@ supervisor to run; nothing for the board in the design.
   are klc's helpers that only swap and drop (JD36); the second pass an
   element through a template, which U refuses for view-like types.
 
+*Added in LT0d (the third verification's answers, §38.16):*
+
+- **LD57. In LT-S a `*dyn` of a view struct (or of a rule 4 target)
+  holds the place loan and the target's held set in its own, ordinary
+  set**; a dyn call's result is a child of all of it. Why: `held_of` is
+  carried only by `*S`-typed values, so LT0c's rule 7 lost the loans
+  through results, parameters, returns and `[dyn]`s (`n1`–`n4`). The
+  visible set is V-b1's VB46 form and YD33's existing coercion arm,
+  about 60 lines, and every consumer then sees it. The fallback, if the
+  build's review doubts it, is keeping VB43 in LT-S (48 of the
+  regenerated corpus's programs become costs).
+- **LD58. Rule 3's element store is checked apart against the root
+  local's other parts; and by-value iteration of a rule 1 owner
+  (`into_iter()`, `for x in all`) is refused in LT-S.** Why: a by-value
+  callee takes the parts apart (`t5`); `IntoIter<T>` has no U gate and
+  its drop isn't a use (`i1`).
+- **LD59. Rule 3b: `swap` of two local view-holding places gives each
+  both sets; `swap` through a view and `take` of such a value are
+  refused in LT-S.** Why: both move loans between holders, LD46's "no
+  flow" didn't cover them, and V-b1's code skipped these types (`q1`–`q3`).
+  The refusals are LT1+'s flows, left to LT1+.
+- **LD60. The audit list** (§38.5.11) names every type predicate with
+  its LT-S arm, and is the build's first commit. Why: default arms
+  misclassified LT-S's shapes: `view_writes` (`u1`), `holds_view_struct`
+  (`i1`, rule 3b), `closure_held` (U bypassed).
+- **LD61. `alloc` of a view-like type is refused** ("a view has no zero
+  value"). Why: zeroed memory holds null views, `take`'s own reason
+  (MINOR 4).
+- **LD62. Rule 1's owners hold no view closure or V-a instance.** Why:
+  keeps VA26's loans-by-type and `held_closures`/`holds_view_instance`
+  out of LT-S, so their defaults stay right.
+
 ### 38.12 The least-certain parts (*rewritten in LT0b*)
+
+*Revised in LT0d*: LT-S's least-certain parts are now three. (i) Rule
+7's visible set (LD57) is the one LT-S rule that trades a refusal
+(VB43) for an argument; its fallback is stated. (ii) The audit list's
+completeness: it came from a grep of types.rs, borrow.rs, own.rs,
+check/*.rs, names.rs, hoist.rs and mono_dyn.rs for functions over
+`Type`, and a predicate added later on V-b1's line could miss it. (iii)
+The lifted mixed rule for aggregates.
 
 *Revised in LT0c*: LT-S's own least-certain part comes first. It is
 the widening of V-b1's held machinery from views of view structs to
@@ -37008,6 +37176,11 @@ registry's completeness.
    caller's verdict, as in V-b1.
 
 ### 38.13 Recommendation (*rewritten in LT0b*)
+
+*Revised in LT0d*: LT-S's rules gained rule 3b, the sibling check, rule
+7's visible set, the by-value iteration and `alloc` refusals, and the
+audit list. Its size is ≈ +2,350, and the total ≈ +10,700 (5.1 times
+V-b1).
 
 *Revised in LT0c*: LT-S is now confined by type (§38.5.11) and stands
 alone; its size is ≈ +1,920, and the total ≈ +10,300 (4.9 times V-b1).
@@ -37390,3 +37563,126 @@ acceptance tests are §38.5.11's: the governing check, lt-progs' 195 and
 97, the boundary corpus's 34, and the probes. A narrow verification of
 §38.5.11 alone (a few hours, no other section) before the build would
 be cheap insurance, but the design doesn't require it.
+
+### 38.16 The third verification's answers (LT0d)
+
+The third verification (d1913c5; ~/.cache/kl-lt-review/verify2.md;
+probes in ~/.cache/kl-lt-review/verify2/p) focused on LT-S. It found
+3 BLOCKER, 1 MAJOR, 4 MINOR and 1 NIT, all in LT-S. It confirmed the
+second verification's answers, except LD52 in LT-S and LD53 against
+rule 7. Its probes were rerun in ~/.cache/kl-lt-tmp/probes/verify2 (main's
+klc, V-b1's, V-b1 after its fixes, rustc; expect.tsv, results.txt).
+LT0d's verdicts agree with rustc on all 11 probes with a twin. Every
+`.kl`-only probe keeps V-b1-after-fixes' verdict, except `d3` (an
+`Option<G>` of a dropping view struct), which LT-S's lifted mixed rule
+turns into rule 6's drop-as-use refusal. Every finding is answered in
+§38.5.11's rules. They are marked *revised* or *added in LT0d*, with
+decisions LD57–LD62.
+
+**BLOCKER 1: rule 7's `*dyn` kept the struct's loans in a hidden
+`held_of` that only `*S` values carry** (`n1`–`n4`). Answered by LD57
+(rule 7, §38.5.7). The object's own, ordinary set is the place loan
+together with the target's held set: V-b1's VB46 form for a `*S`
+parameter, and YD33's coercion arm. A dyn call is bodiless, so its
+result is a child of every loan of the object. Parameters, returns and
+`[dyn]`s of objects carry the whole set.
+
+The coordinator preferred keeping VB43 unless this fix was clearly
+small and complete. I judge it both: about 60 lines, on an arm that
+exists, with no consumer left that reads a hidden set. VB43 is the
+stated fallback (48 corpus programs become costs). LD53 and §38.5.7 now
+agree. LD52's "trait's Regions" for dyn calls means, in LT-S,
+"bodiless: a child of every loan". `n1`–`n4` are refused, and the new
+boundary rows `b_dyn_view_result` and `b_dyn_in_vec` agree with rustc.
+
+**BLOCKER 2: rule 3's apartness was checked only against the owner's
+own contents** (`t5`). Answered by LD58 (rule 3). An element store into
+an owner at path `P` of local `u` is checked apart against all of `u`'s
+set but `P`'s path, as TH's part assignment is. `t5` and `b_elem_sibling`
+are refused.
+
+**BLOCKER 3: `swap` and `take` moved loans that the rules didn't
+cover** (`q1`–`q3`). Answered by LD59, a new rule 3b:
+- `swap` of two local view-holding places writes both, and each gets
+  both sets;
+- `swap` through a view, and `take` of a view-holding value, are refused
+  in LT-S (they are LT1+'s flows);
+- `holds_view_struct` gains owners, so V-b1's `swap_views` and `take`
+  code no longer skip them.
+
+`q1`–`q3` are refused, and `b_swap_locals` (both verdicts),
+`b_swap_params` and `b_take_owner` (listed costs) agree with the design.
+
+**MAJOR 1: the audit list missed the predicates with default arms**
+(`u1`, `i1`, `closure_held`). Answered by LD60 (§38.5.11's audit
+table). Every type predicate that LT-S's shapes reach is listed with
+its file, its default and its LT-S arm:
+- `view_targets`/`view_like`, `holds_view_struct`,
+  `viewed_struct`/`vs`, `holds_writable`, `view_writes` (`u1`'s
+  `Ev::Args`), `closure_held`'s `plain` (U, not V-a's tier) and
+  `owner_value` change;
+- `holds_view_instance` and `held_closures` keep their defaults, because
+  LD62 keeps closures and V-a instances out of owners;
+- `drop_runs_code`, `owns`, `tuple_like`, `sibling_paths`, `writable_vs`,
+  `storable_arg`, `clonable`, `e_ty_view` and the capture modes are
+  unchanged, each with its reason;
+- `no_view_boxed`, `no_view_in`, own.rs's `why`, check.rs's `&`, `take`,
+  `swap` and `alloc`, iter_for.rs and dyn_.rs get their rules.
+
+`i1` is answered by rule 8: by-value iteration of an owner is refused
+in LT-S (LD58). The build's first commit is this list with a unit test
+per predicate.
+
+**MINOR 1: rule 4 said "any view-holding target".** Its targets are
+listed: view structs, rule 1's owners, and slices of either. V-a
+instances, view closures, and tuples or `Option`s of views keep their
+rules, so main's diagnostics don't change.
+
+**MINOR 2: the price left out work.** LT-S is repriced at ≈ +2,350 /
+−250, including mono_dyn.rs's invariant 3 (relaxed for `box e` of rule
+1's types, kept for `box dyn`). The total is ≈ +10,700, 5.1 times
+V-b1.
+
+**MINOR 3: the corpora missed shapes.** The boundary corpus now has 57
+programs with Rust twins. The added shapes are:
+- `*const dyn` results through a function and through a `[dyn]`;
+- `swap` of locals, `swap` through parameters, `take`, by-value `for`;
+- `[2]S` through a parameter, `[]const S`, `[dyn]*const String`,
+  `[dyn][dyn]S`;
+- a by-value owner of writable views, aliasing and apart;
+- `t5`'s sibling store.
+
+LT-S's verdicts agree with rustc on 48, accept nothing rustc refuses,
+and refuse 9 that rustc accepts, each a listed cost:
+- a template;
+- a body's `box dyn`;
+- a setter through a parameter;
+- two inputs;
+- a closure moving an owner;
+- by-value iteration (twice);
+- `swap` through views;
+- `take`.
+
+`box []S` has no maker in LT-S (`alloc` is refused).
+
+**MINOR 4: `alloc` made zero views.** `alloc(T)` and `alloc([]T, n)` of
+a view-like `T` are refused with "a view has no zero value" (LD61).
+
+**NIT 1:** rule 8 cites LD56.
+
+**Is LT-S ready to build?** The verifier asked for five fixes and then
+"a narrow recheck of §38.5.11 alone". All five are in:
+- rule 7's set;
+- rule 3's sibling check;
+- rule 3b;
+- the audit list;
+- the probes in the corpus.
+
+The boundary corpus finds nothing LT-S accepts that rustc refuses. My
+judgement is that LT-S is ready to build **after** that narrow recheck
+of §38.5.11, which the verifier says is enough. Its new parts are
+small, but each round so far has found a hole in the newest text.
+Building could start in parallel with the parts the recheck can't
+change: the audit list's predicate arms and their unit tests, and the
+test programs (lt-progs' 195 and 97, the boundary corpus's 57). The
+checker's rules (3, 3b, 4, 7) should wait for the recheck.
