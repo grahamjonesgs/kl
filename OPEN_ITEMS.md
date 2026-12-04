@@ -1305,6 +1305,15 @@ wait for V-a). Every other decision of TH (THD1–THD6), CC (CC-D1–CC-D4),
 OP (OP-D2, OP-D3), J-b (JD59–JD66) and V-a's design (VA1–VA28, with
 §32.19's list of refusals rustc accepts) accepted.
 
+**Graham's decisions of 2026-12-04:** every pending decision accepted:
+V-a's VA29–VA38 (§32.28), TH's mc1 (TH-f20, the newly refused program),
+E's ED1–ED42 (ED26 his own), Y's YD1–YD70 (including the flagged YD33,
+`*dyn` of view closures, and YD38, no interrupt-driven callback tables).
+Next, at his word ("start all parts of the next steps"): the board's
+klc, the extension and the guide page brought up to main; Y's
+verification NITs fixed; milestone V-b (the rest of V, plan §32's
+sketch) started with its design.
+
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
 (merging without Graham after the board tests, as in §1f).
