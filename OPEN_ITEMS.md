@@ -1434,6 +1434,52 @@ items) by the same route, merging each after the board tests.
   the build's readings of §37). Next: the reviews, a verification, the
   board (kits built, not run), Vb1f-peek, V-b2's design round.
 
+- **LT: named lifetimes** (plan §38; Graham, 2026-12-04, leaning to
+  "Rust-style named lifetimes in function signatures and structs, with
+  Rust's elision rules, so most code writes none"; branch `lifetimes`,
+  from `viewstructs` 38b3139, to be rebased on main after V-b1's merge).
+  **LT0**: the design, for the independent design review; nothing built.
+  A lifetime is a name for a set of loans (Polonius's origins): bodies
+  stay inferred by borrow.rs's dataflow, signatures label the placeholder
+  loans (`Root::Param`, V-b1's `Root::Held` per lifetime), and an
+  outlives relation drives three checks: returns, the store rule (S1
+  outlives, S2 writable views apart; replaces VB45) and, at calls, the
+  **store effect** (a setter's argument flows into the holder: Rust's
+  invariance on loans). Syntax `*'a T`, `*'a const T`, `[]'a T`,
+  `str<'a>`, `box dyn Tr + 'a`, `struct Two<'a, 'b>`, `fn f<'a, T: 'a>`,
+  `impl<'a> L<'a>` or `impl L` (the declaration's names in scope); labels
+  and lifetimes separate. Kl's elision E1–E9: Rust's three rules, counted
+  by §9.5's reach filter, with main's and V-b1's meanings kept (a `str`
+  in storage is `'static`, no input gives `'static`, V-b1's held results
+  as "held elision", struct fields take the struct's one lifetime, YD3 as
+  `box dyn`'s declaration default). Lifetimes live in side tables, never
+  in `Type`, so mono and codegen can't change; the governing rule is
+  proved from the design (§38.4.5). Three milestones: **LT1** (signatures,
+  declarations, elision, the checker in concrete code), **LT2** (views in
+  owners, `[dyn]`, boxes and trait objects with the mixed rule lifted;
+  read-only plain views through generic code with an inferred `T:
+  'static`; `iter()`/`iter_mut()`/`bytes()`), **LT3** (tools, a
+  "Lifetimes" chapter). Measured: of the V-b1 corpus's 199 programs
+  rustc accepts and V-b1 refuses, LT accepts all 199 (165 with no
+  lifetime written, 34 setters with one), B1 (V-b2 as planned) none by
+  its design (40 sketched), B2 (LT1 alone) 34; the 118 both refuse for a
+  reason LT lifts are LT's soundness checks (~/.cache/kl-lt-tmp/corpus).
+  The peek and q12b with nothing written (B1 needs Vb1f-peek);
+  `xs.iter().map(..).sum()` with nothing written; 21 of §37.20's 31
+  costs (B2 15, B1 0). 76 probes with Rust twins (~/.cache/kl-lt-tmp/
+  probes), LT's verdict differing from rustc's only in Kl's kept
+  meanings (5) and costs (3: a view made through a held view, closures
+  returning views, a view of a global as `'static`). Found while
+  designing: an iterator whose `next` returns a child of a writable held
+  view would be read after free by a template holding two items, so
+  only read-only plain views pass through generic code in LT2 (LD14;
+  V-b2's plain mode tier W stays a later step). Estimate +5,900/−930
+  lines (LT1 ≈ V-b1, LT2 ≈ V-a, LT3 a tools step); V-b1's held-loan code
+  stays (as the one-lifetime case and E6). **Recommended** over B1 and
+  B2; Vb1f-peek and V-b2 not to be built. Decisions LD1–LD30, decided
+  by Claude, for Graham to review (plan §38.11); least-certain parts in
+  §38.12 (LD16's generic argument first).
+
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
 trait call is refused exactly where its explicit form is; the sound forms
