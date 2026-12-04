@@ -38920,3 +38920,50 @@ a view of an owner (LD78; setters are LT1+'s), `take` of an owner and
 holding views, a closure capturing or moving an owner of views (J's rule
 for a view-like `var`), two view inputs for one result, `fg2` and `sp4`
 (V-b1's forget form).
+
+**The checks** (on 38dbb08, `viewstructs` at bf36118 merged):
+- The governing rule, ~/.cache/kl-vb-tmp/cmp/cmp.py: OLD = main's klc
+  (24ef121) over main's tree and the guide's programs (1,598 programs,
+  10,647 builds): 0 newly refused, 0 IR differences, the run outputs the
+  same (11 rows of noise both ways: an address in tests/checked/paths.kl,
+  ten programs that need their C files), diagnostics changed in 13
+  refused programs: V-b1's 12 and tests/fail/dyn_tuple_names.kl (`[2](*const
+  dyn Tr, i64)` is now a type, its other errors stay). OLD = V-b1's klc
+  (viewstructs bf36118) over this tree (1,896 programs, 12,141 builds): 0
+  newly refused, 0 IR differences; the diagnostics change only in the new
+  lts_ tests, in main's view_storage, option_one_input, tuple_errors and
+  dyn_tuple_names (rule 1's lifted refusals, LD61's message for `alloc`),
+  in V-b1's q18, q54 and array_field (VB43 lifted, an owner's message),
+  and in the five V-b1 refusals now accepted (q07, q15, q19, mixed_iter,
+  array_field_marked, moved to tests/run) and the guide's new example.
+- The suites: `cargo test` release 206 + 10,786 passed, debug 206 +
+  10,786 passed; editors/vscode-test 53 passed. tests/ir.sums: lines added
+  only.
+- The boundary corpus (101 programs): LT-S's verdict is expect.tsv's on
+  each; agrees with rustc on 87, accepts none rustc refuses but the two
+  Kl-only rows (`og3b`, `w4`), and its 12 refusals of programs rustc
+  accepts are the listed costs.
+- lt-progs (360): LT-S's 195 accepted with rustc's output (also `--checked
+  --leak-check`, no leaks), the 97 soundness programs and the 68 `foreign`
+  (LT1+) refused.
+- The V-b1 corpus (1,200): both accept 694 (V-b1: 499), V-b refuses alone
+  39 (the setters, LT1+), Kl accepts alone 43, exactly V-b1's 43 (Kl's
+  copy semantics): nothing rustc refuses is newly accepted.
+- The review probes (~/.cache/kl-lt-review/*/p, 277): no verdict changes
+  from V-b1's but LT-S's acceptances (gr1, gv1–gv5, gv9, gv13, v1); the
+  three rustc refuses that LT-S accepts (verify's e1, g1, g2) V-b1
+  accepts too. §38.8's probes: each LT-S verdict as stated.
+- Compile time (`--emit-ll`, x86_64, best of 3, ms, main / V-b1 / LT-S):
+  big201 16,391 / 17,031 / 17,241; big202 5,393 / 5,675 / 5,668; big203
+  42,329 / 43,663 / 43,630; viewadapters_library 34 / 29 / 33;
+  closures_iter 28 / 28 / 31; u3_calc 12 / 19 / 20; u4b_ini 18 / 27 / 23;
+  the 145 KB view-struct program 22 (refused) / 90 / 90.
+- Size (against V-b1's head): src +1,109 / −53 (unit tests 174 of it),
+  tests +2,614 / −17, the guide +135 / −11; §38.5.11's estimate was +2,740
+  / −250 with tests. Smaller than estimated: the swaps are V-b1's code,
+  the in-leaf flag reuses TH's `ElemAssign`, and the held machinery needed
+  only its formation sites.
+- The board kits: built (not run), OPEN_ITEMS §1g.
+
+**Status**: LT-S built on `lifetimes`; not merged (Graham's ruling).
+
