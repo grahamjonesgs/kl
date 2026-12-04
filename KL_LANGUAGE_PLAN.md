@@ -34754,3 +34754,15 @@ by VB26's help line in the same 12 refused programs; the corpus (1200):
 both accept 499, both refuse 449, V-b refuses alone 234 (all §37.20's
 kinds), V-b accepts alone 18 (all a struct owning nothing used after it
 was given by value: Kl copies it, Rust's isn't `Copy`, E0382).
+
+**Vbf-18** (a BLOCKER found after round 3, opened by Vbf-8): `swap` of a
+part of a local (`swap(&h.s, &x)`, either order, at any depth) gave each
+side both loan sets without checking the view it brings apart from the
+local's other parts, so a sibling view (`h.r` into `a`) survived a write
+that grew `a`. A part's side is now TH's element assignment
+(`Ev::ElemAssign`); a whole local keeps the exchange; `take` of a part of a
+local stays refused (VB55). tests/fail/viewstructs_fix_swap_part.kl,
+tests/run/viewstructs_fix_swap_part_ok.kl. The checks after it: as above
+(cmp.py 0 newly refused, 0 IR differences, the same 12 help lines; the
+corpus's numbers unchanged; the probes and the must-still-compile set as
+before).

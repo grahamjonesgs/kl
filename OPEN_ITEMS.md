@@ -1458,6 +1458,9 @@ items) by the same route, merging each after the board tests.
   template (Vbf-15), `print`/`==` read an owning view struct (Vbf-16), NITs
   (Vbf-17). The checks after it: as round 1's (0 newly refused, 0 IR
   differences, the same 12 help lines; the corpus's numbers unchanged).
+  **Vbf-18** (a BLOCKER after round 3): `swap` of a part of a local is
+  TH's element assignment (apart from the local's other parts); the
+  checks as above.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
