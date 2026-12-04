@@ -1,0 +1,28 @@
+// Milestone V-b1, fix Vbf-22 (the second verification's BLOCKER 1, ff1):
+// after `swap(&h.a, &h.b)` (Vbf-20's forget form), `h`'s parts changed
+// places, so `h.a` is no longer `x.p.a`'s own: `px.p.a = h.a` is refused
+// (the forget form now leaves `h`'s origin inexact). Before the fix it was
+// taken for a store-back: a use after free. rustc refuses it too (E0382).
+
+struct S<'a> { p: *[dyn]i64 }
+struct P<'a> { a: S, b: S }
+struct X<'a> { p: P }
+fn f(t: (S, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    t.0.p.push(10); t.0.p.push(11); t.0.p.push(12); t.0.p.push(13);
+    *t.1
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var x = X { p: P { a: S { p: &v1 }, b: S { p: &v2 } } };
+    var h = x.p;
+    swap(&h.a, &h.b);
+    let n = h.a;
+    let px = &x;
+    px.p.a = n;
+    let r: *const i64 = &x.p.b.p[0];
+    print(f((x.p.a, r)), "\n");
+}
+
+// error: can't store `n` in `px.p.a`: through `px`, a `X` may only take views of what it holds

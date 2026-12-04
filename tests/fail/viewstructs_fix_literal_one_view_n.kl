@@ -1,0 +1,26 @@
+// Milestone V-b1, fix Vbf-22 (wl2): wl1 with a field that holds no view
+// beside (`W { q: h, n: 5 }`): refused.
+
+struct S<'a> { p: *[dyn]i64 }
+struct K<'a> { z: S, y: S }
+struct H<'a> { a: K, b: S }
+struct W<'a> { q: H, n: i64 }
+fn f(t: (S, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    t.0.p.push(10); t.0.p.push(11); t.0.p.push(12); t.0.p.push(13);
+    *t.1
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+    var h = H { a: K { z: S { p: &v1 }, y: S { p: &v2 } }, b: S { p: &v3 } };
+    let w = W { q: h, n: 5 };
+    let n = w.q.b;
+    let ph = &h;
+    ph.a.y = n;
+    let r: *const i64 = &h.a.y.p[0];
+    print(f((h.b, r)), "\n");
+}
+
+// error: can't store `n` in `ph.a.y`: through `ph`, a `H` may only take views of what it holds
