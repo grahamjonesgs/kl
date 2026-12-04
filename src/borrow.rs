@@ -1379,6 +1379,23 @@ impl<'a> Builder<'a> {
         (steps[..n].iter().map(|s| s.0).collect(), n == steps.len())
     }
 
+    /// The `impl`'s function a call of trait method `f` reaches when its
+    /// `Self` (`targs[0]`) is a concrete view struct, or a view of one, that
+    /// has the method in its own `impl` (milestone V-b, Vbf-2).
+    fn vs_impl_fn(&self, f: usize, targs: &[Type]) -> Option<usize> {
+        let d = self.prog.defs();
+        let st = targs.first()?;
+        let st = crate::types::viewed_struct(st, &d).unwrap_or_else(|| st.clone());
+        if !crate::types::view_struct(&st, &d) || crate::types::has_param(&st, &d) {
+            return None;
+        }
+        let (t, mi) = crate::types::trait_method_of(f, &d)?;
+        let h = crate::types::head_of(&st, &d)?;
+        let i = *self.prog.traits.table.get(&(t, h))?;
+        let g = self.prog.traits.impls[i].methods.get(mi).copied().flatten()?;
+        self.prog.funcs[g].tparams.is_empty().then_some(g)
+    }
+
     /// Is `t` a view of a view struct (milestone V-b)?
     fn vs(&self, t: &Type) -> bool {
         crate::types::viewed_struct(t, &self.prog.defs()).is_some()
@@ -2946,12 +2963,24 @@ impl<'a> Builder<'a> {
                 }
                 return r;
             }
-            H::Call(f, _, args) => {
+            H::Call(f, targs, args) => {
+                // A trait method called with a view struct as `Self` (milestone
+                // V-b, Vbf-2): the `impl`'s own function, whose signature says
+                // what its result views (VB71) and whose held class is known
+                // (the trait's declaration would give no source: a use after
+                // free).
+                let f = &self.vs_impl_fn(*f, targs).unwrap_or(*f);
                 let fd = &self.prog.funcs[*f];
                 let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
                 // The callee's own signature, never its parameters with the
                 // call's substituted result (the review's B1).
-                let sources = self.prog.sources_of(fd);
+                let mut sources = self.prog.sources_of(fd);
+                // (Fail closed, Vbf-2: a view result of a call given a view
+                // of a view struct, or one by value, with no source found,
+                // views what every such argument views.)
+                if is_view && sources.is_empty() && !self.view_like(&fd.ret) && args.iter().any(|a| crate::types::holds_view_struct(&a.ty, &self.prog.defs()) || self.vs(&a.ty)) {
+                    sources = (0..args.len()).filter(|&i| self.view_like(&args[i].ty)).collect();
+                }
                 // A C function is checked as a Kl call of its signature:
                 // C may call back into Kl (an `export fn`), so it reaches
                 // what any Kl function can (loans.rs `across_call`).
