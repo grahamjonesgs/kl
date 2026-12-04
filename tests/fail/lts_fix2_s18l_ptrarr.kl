@@ -1,0 +1,15 @@
+// Milestone LT-S, fix LTSf-7 (the fix verification's BLOCKER B, probe `s18l_ptrarr`): a use after free
+// klc-lts accepted; main and V-b1 refuse it by type, rustc refuses its twin.
+
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(2);
+    var arr = [&w];
+    let p = &arr;
+    arr = [&v];
+    drop(v);
+    let q = p[0];
+    print(q[0], "\n");
+}
+
+// error: cannot assign to `arr` while a view of `arr` is in use

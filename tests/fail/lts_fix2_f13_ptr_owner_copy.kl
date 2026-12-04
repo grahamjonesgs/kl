@@ -1,0 +1,15 @@
+// Milestone LT-S, fix LTSf-6 (the fix verification's BLOCKER A, probe `f13_ptr_owner_copy`): a use after free
+// klc-lts accepted; main and V-b1 refuse it by type, rustc refuses its twin.
+
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var ws: [dyn]*[dyn]i64 = []; ws.push(&v);
+    var xs: [dyn]*const [dyn]*[dyn]i64 = [];
+    xs.push(&ws);
+    xs.push(&ws);
+    let w = xs[0][0];
+    w.push(2);
+    print(xs[1][0].len, "\n");
+}
+
+// error: `push` changes the `[dyn]`, and `w` is read-only ([dyn]i64)

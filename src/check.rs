@@ -2172,7 +2172,13 @@ pub fn through_vs(p: &hir::Expr, d: &crate::types::Defs) -> bool {
 /// by any path, is read-only?
 pub fn ro_through_vs(p: &hir::Expr, d: &crate::types::Defs) -> bool {
     match &p.kind {
-        H::Deref(x) => matches!(&x.ty, Type::Ptr(t, View::Const) if crate::types::view_struct(t, d)),
+        // (And a read-only view of a rule 1 owner, `*const [dyn]W`, and what
+        // its elements, boxes and slices reach: milestone LT-S, LTSf-6.)
+        H::Deref(x) if matches!(&x.ty, Type::Ptr(t, View::Const) if crate::types::view_struct(t, d) || crate::types::lts_owner(t, d)) => true,
+        H::Deref(x) if matches!(x.ty, Type::Ptr(_, View::Own)) && crate::types::lts_owner(&x.ty, d) => ro_through_vs(x, d),
+        H::Deref(_) => false,
+        H::Index(b, _) if crate::types::lts_owner(&b.ty, d) => ro_through_vs(b, d),
+        H::Index(b, _) => matches!(&b.ty, Type::Slice(t, View::Const) if crate::types::held_target(t, d)),
         H::Field(b, _) => ro_through_vs(b, d),
         H::Temp(x, _) | H::MoveOut(x) => ro_through_vs(x, d),
         _ => false,
@@ -4699,7 +4705,17 @@ impl FnChecker<'_> {
                 let i = self.expr(idx, None);
                 self.require_int(&i, idx.span, "an index");
                 match b.ty.elem() {
-                    Some(t) => mk(H::Index(Box::new(b), Box::new(i)), t),
+                    // (Read-only is deep through a read-only view of a rule 1
+                    // owner too: milestone LT-S, LTSf-6, VB49.)
+                    Some(t) => {
+                        let x = mk(H::Index(Box::new(b), Box::new(i)), t);
+                        if ro_through_vs(&x, &self.g.defs()) {
+                            let rt = self.ro_type(&x.ty);
+                            hir::Expr { ty: rt, ..x }
+                        } else {
+                            x
+                        }
+                    }
                     None if b.ty == Type::Never => b,
                     None => {
                         if !b.ty.is_flexible() {
@@ -4770,7 +4786,7 @@ impl FnChecker<'_> {
                 // views that aren't view structs or owners keeps main's
                 // refusal.)
                 if let Type::Slice(t, View::Mut | View::Const) = &ty
-                    && self.elem_view_refused(t, span, "this slice would view each element")
+                    && self.elem_view_refused(t, span, "this slice would view each element", &self.g.text_of(base.span).unwrap_or_else(|| "v".into()))
                 {
                     return err_expr(span);
                 }
@@ -5884,7 +5900,7 @@ impl FnChecker<'_> {
     /// views but is neither a view struct or enum nor a rule 1 owner (a tuple
     /// or `Option` of views, a plain view, a `*dyn`), as main refuses a view
     /// of one (`&v[i]`, VB7).
-    fn elem_view_refused(&mut self, elem: &Type, span: Span, what: &str) -> bool {
+    fn elem_view_refused(&mut self, elem: &Type, span: Span, what: &str, v: &str) -> bool {
         let d = self.g.defs();
         if !crate::types::lts_elem(elem, &d) || crate::types::held_target(elem, &d) {
             return false;
@@ -5893,7 +5909,12 @@ impl FnChecker<'_> {
         self.diags.push(
             Diag::error(span, format!("{what}, and an element `{shown}` holds views: a view of it is a view of a view"))
                 .note(None, "a view of an owner's element follows what the owner holds only for view structs and owners; a tuple, an `Option` or a plain view in it is read by copying it out")
-                .help("go through the indexes and copy each element: `for i in 0..v.len { let x = v[i]; .. }`"),
+.help(if crate::types::owns(elem, &d) {
+                    // (An element that owns can't be copied out: LTSf-9.)
+                    format!("go through the indexes, and match each element in place or read its parts: `for i in 0..{v}.len {{ match {v}[i] {{ .. }} }}`")
+                } else {
+                    format!("go through the indexes and copy each element: `for i in 0..{v}.len {{ let x = {v}[i]; .. }}`")
+                }),
         );
         true
     }
@@ -8210,7 +8231,8 @@ impl FnChecker<'_> {
                     // (Milestone LT-S, rule 4, LTSf-1: an element holding
                     // views that isn't a view struct or an owner keeps main's
                     // refusal of a view of it, as `&v[i]` does.)
-                    if self.elem_view_refused(&elem, seq.span, "`for x in &v` would give a view of each element") {
+                    let text = self.g.text_of(seq.span).map(|t| t.trim_start_matches('&').to_string()).unwrap_or_else(|| "v".into());
+                    if self.elem_view_refused(&elem, seq.span, &format!("`for x in &{text}` would give a view of each element"), &text) {
                         return err_expr(span);
                     }
                     let xty = Type::Ptr(Box::new(elem), *vk);

@@ -524,7 +524,9 @@ itself, with the loans of all it holds.
   in &v`) carries the loans of its place and of what it holds. A view of an
   element (`for x in &v`, `v[..]`, `&v[i]`) is made only where the element
   is a view struct or enum or an owner; a tuple, `Option` or plain view
-  element is copied out by index.
+  element is copied out by index (one that owns is matched in place). Read-
+  only is deep through a read-only view of one (`*const [dyn]W`, `[]const
+  W`): a writable view an element holds reads as a read-only one.
 - A function may return a view it reads out of one (`fn get(xs: *const
   [dyn](str, i64)) -> str { xs[0].0 }`), by the one-input rule.
 - Its drop is a use of its views when its elements' drops run a `Drop` of

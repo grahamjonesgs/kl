@@ -39306,11 +39306,50 @@ main and V-b1 by type.
 - **LD89. A slice of a fixed array of rule 4 targets is LT-S's view**,
   holding the array's held set.
 - **LD90. `reaches` follows a rule 1 owner's element views**, so a view
-  read out of one may be returned under the one-input rule.
+  read out of one may be returned under the one-input rule. Its cost
+  (*LTSf-8*): an owner of views now counts as a view input for any result
+  its elements' views could reach, so `fn pick(xs: *const [dyn](str,
+  i64), s: str) -> str`, which 827214a accepted with the result tied to
+  `s`, has two candidate inputs and is refused, as V-b1 refuses the view
+  struct form (rustc accepts only the annotated twin: LT1's).
 - **LD91. The in-leaf check (LD73) skips the leaf's own record when its
   element type holds no writable view**: through such elements nothing
   writes (read-only to the end, VB49), so overlapping views in them don't
   conflict; the siblings and `Ev::Elems` are checked as before.
+
+**Round 2** (the fix verification, ~/.cache/kl-lts-review/verify.md: 2
+BLOCKER, 2 MINOR, 2 NIT; every round-1 finding closed). Both BLOCKERs were
+in 827214a already, uses after free that main and V-b1 refuse by type.
+- **LTSf-6** (BLOCKER A). Through a read-only view of a rule 1 owner
+  (`*const [dyn]W`, `[]const W`, `*const [N]T`, `*const box W`), an
+  element's writable view stayed writable: a callee given `&ws` twice
+  wrote through one while it read through the other. VB49 is extended
+  (LD92): check.rs `ro_through_vs` follows `Index` of an owner, a box deref,
+  a `*const` of a rule 1 owner and a read-only slice of rule 4 targets, and
+  an element read so has `ro_type`. LD91's premise ("read-only to the
+  end") holds now; f13 is refused. Tests: tests/fail/lts_fix2_f13, f23,
+  f26–f29, f31, f32, f34, f35.
+- **LTSf-7** (BLOCKER B). A whole assignment to an owner of views that
+  doesn't drop (`[N]S`, `[N](str, i64)`, `[1]*const T`, a tuple holding
+  one) skipped the write check, so a view of the old value read the new
+  one's views (LD93): the whole-local arm writes the place for every
+  `holds_held` type, as Vbf-7 does for a view struct. Tests:
+  lts_fix2_s18, s18d, s18e, s18g, s18h, s18l, s18n, s18o.
+- **LTSf-8** (MINOR 1): LD90's cost recorded above.
+- **LTSf-9** (MINOR 2, NITs): LD88's help names the program's array and,
+  for an element that owns, says to match it in place (`match v[i]`); the
+  guide likewise; `extend`/`extend_from_slice` helps without a literal
+  `xs` (an index loop for a slice); the §9.5 note's owner wording is
+  printed only for LT-S's types (a rule 1 owner, or an aggregate holding an
+  owning view value; not V-b1's owning view struct).
+
+**Decisions of round 2** (decided by Claude, for Graham to review):
+- **LD92. VB49 covers LT-S's rule 4 targets**: every place reached through
+  a read-only view of a rule 1 owner, or a read-only slice of view structs
+  or owners, by elements, fields and box derefs, is read-only, and a value
+  read there has the read-only type (rustc's E0596, E0507).
+- **LD93. A whole assignment to a local of a `holds_held` type writes its
+  place**, as one to a view struct does (Vbf-7), whether or not it drops.
 
 ### 38.25 LT0k: the LT1 recheck's answers
 

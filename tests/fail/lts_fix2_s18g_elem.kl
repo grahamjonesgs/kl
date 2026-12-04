@@ -1,0 +1,14 @@
+// Milestone LT-S, fix LTSf-7 (the fix verification's BLOCKER B, probe `s18g_elem`): a use after free
+// klc-lts accepted; main and V-b1 refuse it by type, rustc refuses its twin.
+
+struct S<'a> { f: str }
+fn main() {
+    var src = format("hello");
+    var arr = [S { f: "a" }, S { f: "b" }];
+    let p = &arr[0];
+    arr = [S { f: src[..] }, S { f: src[1..] }];
+    drop(src);
+    print(p.f, "\n");
+}
+
+// error: cannot assign to `arr` while a view of `arr[..]` is in use

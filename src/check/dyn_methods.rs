@@ -109,7 +109,11 @@ impl FnChecker<'_> {
                 "pop" if owning => format!("use the last one through a view first (`let x = &{v}[{v}.len - 1];`), then shorten it: `{v}.truncate({v}.len - 1);`"),
                 "pop" => format!("read the last one first, then shorten it: `let x = {v}[{v}.len - 1]; {v}.truncate({v}.len - 1);`"),
                 "extend" | "extend_from_slice" if owning => format!("build each new element and `push` it into `{v}`"),
-                "extend" | "extend_from_slice" => format!("`push` each, through views of the other's elements: `for x in &xs {{ {v}.push(*x); }}`"),
+                "extend" => format!("`push` each element into `{v}` where it is made"),
+                "extend_from_slice" => {
+                    let a = args.first().and_then(|a| self.g.text_of(a.span)).unwrap_or_else(|| "xs".into());
+                    format!("`push` each, by index: `for i in 0..{a}.len {{ {v}.push({a}[i]); }}`")
+                }
                 _ if owning => format!("use it through a view first (`&{v}[i]`), then rebuild `{v}` with `push`, or `truncate` it"),
                 _ => format!("read it first (`{v}[i]`), then rebuild `{v}` with `push`, or `truncate` it"),
             };
