@@ -592,6 +592,12 @@ pub enum Ev {
     /// variant's `[VARIANT | v, k]`), its variable (None: it holds no
     /// view) and whether it holds no writable view (§31.3).
     Made { dst: Var, srcs: Vec<Var>, fields: Vec<(Vec<u32>, Option<Var>, bool)> },
+    /// `dst`, just set by a copy of one variable, is not that variable's
+    /// value (milestone V-b, Vbf-22): a closure of one capture, a call's
+    /// result, a view's own loans standing in for what its struct holds.
+    /// For `State::vbid` and `origin` only (VB45's store-back); emitted
+    /// only in a program with a view struct.
+    Fresh(Var),
     /// `dst` (a call's result, just made) is a tuple value of type `ty`
     /// (milestone TH, §31.3): its elements are apart (the callee made it).
     Valid { dst: Var, ty: Type },
@@ -820,6 +826,9 @@ struct Builder<'a> {
     /// A literal holding views (milestone V-b): its elements' paths and
     /// variables, for a whole write through a view (§37.5.3).
     lit_fields: HashMap<Var, Vec<(Vec<u32>, Option<Var>)>>,
+    /// Does the program declare a view struct or enum (milestone V-b)?
+    /// `Ev::Fresh` only then.
+    any_vs: bool,
     /// The held results' classes (milestone V-b, §37.4.3).
     classes: &'a Classes,
     /// Each owning temporary's (or value in flight's) variable, by its
@@ -1291,6 +1300,7 @@ impl<'a> Builder<'a> {
             place_of: HashMap::new(),
             local_vs: vec![None; f.locals.len()],
             lit_fields: HashMap::new(),
+            any_vs: prog.structs.iter().any(|s| s.views) || prog.enums.iter().any(|e| e.views),
             classes,
             temp_vars: HashMap::new(),
             capture_held: HashMap::new(),
@@ -1562,6 +1572,13 @@ impl<'a> Builder<'a> {
     /// The held loans of the view of a view struct in `v` (milestone V-b,
     /// plan §37.4.2), a snapshot; failing closed (VB39) where borrow.rs
     /// can't find them: an error, and the view's own loans.
+    /// `Ev::Fresh(v)`, in a program with a view struct (Vbf-22).
+    fn fresh(&mut self, v: Var) {
+        if self.any_vs {
+            self.emit(Ev::Fresh(v));
+        }
+    }
+
     fn held_or_fail(&mut self, v: Var, span: Span, t: &Type) -> Var {
         let h = match self.held_of.get(&v) {
             Some(&h) => h,
@@ -1590,6 +1607,9 @@ impl<'a> Builder<'a> {
             }
         };
         self.emit(Ev::Copy { dst: h, srcs: vec![hs] });
+        if v == Some(hs) {
+            self.fresh(h);
+        }
         self.emit(Ev::Copy { dst: pl, srcs: vec![ps] });
     }
 
@@ -2430,12 +2450,15 @@ impl<'a> Builder<'a> {
     /// The variable `v` keeps its loans and loses TH's records about its
     /// parts (milestone V-b, Vbf-20): a copy of it with a static value
     /// beside (a copy of more than one source into a new variable starts
-    /// with none), copied back.
+    /// with none), copied back; its origin is no longer exact (Vbf-22).
     fn forget_facts(&mut self, v: Var) {
         let s0 = self.static_var();
         let t = self.temp();
         self.emit(Ev::Copy { dst: t, srcs: vec![v, s0] });
         self.emit(Ev::Copy { dst: v, srcs: vec![t] });
+        // (Vbf-22: its parts changed places, so where its views lie is no
+        // longer exactly the part it was: a value made of them.)
+        self.emit(Ev::Made { dst: v, srcs: Vec::new(), fields: Vec::new() });
     }
 
     /// One side of `swap` (milestone V-b): the variable of a local whose
@@ -3353,6 +3376,7 @@ impl<'a> Builder<'a> {
                 }
                 let dst = self.temp();
                 self.emit(Ev::Copy { dst, srcs: caps.into_iter().map(|c| c.0).collect() });
+                self.fresh(dst);
                 // This evaluation's loans, for every value of a type that
                 // holds this closure type (milestone V-a, VA26).
                 let tm = self.prog.structs[*cid].inst.as_ref().map_or(*cid, |(tm, _)| *tm);
@@ -3990,7 +4014,11 @@ impl<'a> Builder<'a> {
                     Some(v) => (vec![self.held_of.get(&v).copied().unwrap_or(v)], vec![self.place_var(v)]),
                     None => (Vec::new(), Vec::new()),
                 };
+                let own = v.is_some() && hs == v.into_iter().collect::<Vec<_>>();
                 self.emit(Ev::Copy { dst: h, srcs: hs });
+                if own {
+                    self.fresh(h);
+                }
                 if let Some(&pl) = self.place_of.get(&r) {
                     self.emit(Ev::Copy { dst: pl, srcs: ps });
                 }
@@ -4479,7 +4507,8 @@ impl<'a> Builder<'a> {
                     let r = self.temp();
                     self.set_base(r, h);
                     self.emit(Ev::Copy { dst: r, srcs: vec![h] });
-                    if let Some((path, exact)) = part.filter(|p| !p.0.is_empty()) {
+                    // (Vbf-22: a part, or somewhere within, not all of it.)
+                    if let Some((path, exact)) = part.filter(|p| !p.0.is_empty() || !p.1) {
                         self.emit(Ev::Part { dst: r, src: h, path, exact });
                     }
                     Some(r)
@@ -4491,6 +4520,7 @@ impl<'a> Builder<'a> {
                 if self.vs(ret) {
                     let ht = self.temp();
                     self.emit(Ev::Copy { dst: ht, srcs: vec![h] });
+                    self.fresh(ht);
                     self.held_of.insert(r, ht);
                 }
                 return Some(r);
@@ -4503,6 +4533,7 @@ impl<'a> Builder<'a> {
             {
                 let ht = self.temp();
                 self.emit(Ev::Copy { dst: ht, srcs: vec![h] });
+                self.fresh(ht);
                 self.held_of.insert(r, ht);
             }
             return r;
@@ -4516,6 +4547,7 @@ impl<'a> Builder<'a> {
             let mut srcs: Vec<Var> = r.into_iter().collect();
             srcs.extend(held_from);
             self.emit(Ev::Copy { dst: d, srcs });
+            self.fresh(d);
             return Some(d);
         }
         self.call_result(ret, span, name, from)
@@ -4892,6 +4924,8 @@ impl<'a> Builder<'a> {
                             if !projs.is_empty() {
                                 let (path, exact) = proj_path(&projs);
                                 self.emit(Ev::Part { dst: h, src: sv, path, exact });
+                            } else {
+                                self.fresh(h);
                             }
                             self.emit(Ev::Copy { dst: pl, srcs: vec![lv] });
                         }

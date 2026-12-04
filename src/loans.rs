@@ -99,12 +99,17 @@ struct State {
     /// copy, a reslice, a part taken out (`Ev::Part`) and a value made of
     /// such views; gone at anything else, and at a join of two that differ.
     origin: BTreeMap<Var, (Vid, Vec<u32>, bool)>,
-    /// The variables whose value may be a part of the value their `Vid`
-    /// names (milestone V-b, Vbf-21): a part read out of a local is a copy
-    /// (its `Vid`, main's LH5) and then `Ev::Part`. Their `Vid` doesn't say
-    /// where their views lie: only `origin` does, so where it is gone (a
-    /// join of different parts) nothing does. Joined by union.
-    partial: BTreeSet<Var>,
+    /// Each variable's value, for `origin` (milestone V-b, Vbf-21,
+    /// Vbf-22): as main's `vids` (LH5), a copy of one variable is that
+    /// variable's value, but a part read out (`Ev::Part`), a literal or
+    /// variant (`Ev::Made`) and the other copies of one variable whose
+    /// value isn't its (`Ev::Fresh`: a closure of one capture, a call's
+    /// result, a view's loans for what its struct holds) are values of
+    /// their own. A join of different ones is a value of its own. Where
+    /// a value lies within another is `origin`'s alone, built by
+    /// `Ev::Part` from this; an origin naming a value made again (a
+    /// loop's next turn) is dropped there.
+    vbid: BTreeMap<Var, Vid>,
 }
 
 /// A view holder (`State::apart`): a variable, and the path of an element
@@ -220,7 +225,15 @@ impl State {
             }
         }
         self.origin = origin;
-        self.partial.extend(o.partial.iter().copied());
+        let keys: BTreeSet<Var> = self.vbid.keys().chain(o.vbid.keys()).copied().collect();
+        for v in keys {
+            if self.vbid.get(&v) != o.vbid.get(&v) {
+                self.vbid.insert(v, Vid::Phi(at as u32, v));
+            }
+        }
+        // (Vbf-22: a value made where this block starts is new each time;
+        // an origin naming one made here before is an earlier turn's.)
+        self.origin.retain(|_, o| !matches!(o.0, Vid::Phi(a, _) if a as usize == at));
     }
 
     /// Do `a` and `b` not conflict, by the facts (milestone TH)? Also when
@@ -625,7 +638,7 @@ impl<'a> Loans<'a> {
                 out.taint.retain(|v, _| live.contains(v));
                 out.inh.retain(|v| live.contains(v));
                 out.origin.retain(|v, _| live.contains(v));
-                out.partial.retain(|v| live.contains(v));
+                out.vbid.retain(|v, _| live.contains(v));
                 let changed = match &mut states[s] {
                     None => {
                         states[s] = Some(out);
@@ -762,6 +775,21 @@ impl<'a> Loans<'a> {
             self.fire(st, b, i);
         }
         self.origin_step(st, b, i);
+        // (V-b's values, Vbf-22: a copy of one variable is its value, as in
+        // `vids`, unless an `Ev::Part`, `Ev::Made` or `Ev::Fresh` after it
+        // says it isn't; anything else set here is a value made here.)
+        match ev {
+            Ev::Copy { dst, srcs } if srcs.len() == 1 => {
+                if srcs[0] != *dst {
+                    let x = st.vbid.get(&srcs[0]).copied().unwrap_or(Vid::At(b as u32, i as u32));
+                    st.vbid.insert(*dst, x);
+                }
+            }
+            Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::ParamHeld(dst, _, _) | Ev::Part { dst, .. } | Ev::Made { dst, .. } | Ev::Fresh(dst) => {
+                st.vbid.insert(*dst, Vid::At(b as u32, i as u32));
+            }
+            _ => {}
+        }
         self.parts_step(st, b, i);
         let check = out.is_some();
         let mut errs: Vec<Found> = Vec::new();
@@ -954,25 +982,10 @@ impl<'a> Loans<'a> {
     /// (milestone V-b, `State::origin`).
     fn origin_step(&self, st: &mut State, b: usize, i: usize) {
         let ev = &self.cfg.blocks[b].evs[i];
-        // (Vbf-21: a copy of one variable is a part where that one is; a
-        // part taken out is one; any other value set here has a `Vid` of
-        // its own, made here.)
-        match ev {
-            Ev::Copy { dst, srcs } if srcs.len() == 1 => {
-                if st.partial.contains(&srcs[0]) {
-                    st.partial.insert(*dst);
-                } else {
-                    st.partial.remove(dst);
-                }
-            }
-            Ev::Part { dst, .. } => {
-                st.partial.insert(*dst);
-            }
-            Ev::Copy { dst, .. } | Ev::Borrow { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::ParamHeld(dst, _, _) => {
-                st.partial.remove(dst);
-            }
-            _ => {}
-        }
+        // (Vbf-22: the value made here is new; an origin naming the one
+        // made here before is an earlier turn's.)
+        let here = Vid::At(b as u32, i as u32);
+        st.origin.retain(|_, o| o.0 != here);
         match ev {
             Ev::Copy { dst, srcs } => {
                 let mut acc: Option<(Vid, Vec<u32>, bool)> = None;
@@ -1032,7 +1045,8 @@ impl<'a> Loans<'a> {
             }
             // A value made of views (a literal, a variant): within where
             // they are, not one of the holder's parts itself.
-            Ev::Made { dst, .. } => {
+            // (Vbf-22: and a value that isn't its source's, made of it.)
+            Ev::Made { dst, .. } | Ev::Fresh(dst) => {
                 if let Some(o) = st.origin.get_mut(dst) {
                     o.2 = false;
                 }
@@ -1041,18 +1055,14 @@ impl<'a> Loans<'a> {
         }
     }
 
-    /// Where the views of `v` lie (milestone V-b): its `origin`, or else,
-    /// for a value that is all of the one its `Vid` names (not a part of
-    /// it: Vbf-21), all of that value. None: unknown (VB45 then fails
-    /// closed).
+    /// Where the views of `v` lie (milestone V-b): its `origin`, or else
+    /// all of its own value (`State::vbid`, Vbf-21, Vbf-22). None: unknown
+    /// (VB45 then fails closed).
     fn whole_origin(&self, st: &State, v: Var) -> Option<(Vid, Vec<u32>, bool)> {
         if let Some(o) = st.origin.get(&v) {
             return Some(o.clone());
         }
-        if st.partial.contains(&v) {
-            return None;
-        }
-        st.vids.get(&v).map(|x| (*x, Vec::new(), true))
+        st.vbid.get(&v).map(|x| (*x, Vec::new(), true))
     }
 
     /// A view field written through a view of a view struct (milestone

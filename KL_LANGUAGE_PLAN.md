@@ -34802,6 +34802,8 @@ swap programs: sw4, sw6, sp5, h1 refused (rustc too); sp1, sw5 and the new
 `(h.a, k.b)` accepted (rustc too; sw5 was refused before); sp4 (two parts
 of one local, then a view of one beside the other) refused where rustc
 accepts it: an accepted cost (the forget form; Vbf-18 refused it too).
+So is fg2 (the second verification's fg2_forget_cost_tuple: the same
+swap in a callee; rustc prints `4`).
 The forget form for two parts of one local is the sound one (the LT-S
 round-6 verifier): exchanging the two parts' records would leave a
 holder above one of them (`g.x` over `g.x.a`, swapped with `g.y`) with
@@ -34858,6 +34860,65 @@ a copy and a `Part` of the held variable, so `partial` too.
 tests/fail/viewstructs_fix_join_part_storeback.kl (vj1), _nojoin.kl
 (vj1b), viewstructs_fix_swap_join_storeback.kl (vj2), _nojoin.kl (vj2b);
 rustc refuses vj1 and vj2.
+
+**Vbf-22** (the second verification's three BLOCKERs, all in VB45's
+store-back, which trusted `origin` and the `Vid` it names): (1) Vbf-20's
+forget form kept `h`'s origin exact after its parts changed places, so
+`h.a` was taken for `x.p.a`'s own (ff1; ff2 through a callee's held
+class); (2) a literal of one view (`W { q: h }`, `W { q: h, n: 5 }`,
+`(h, 5)`) is a one-source copy, so it took `h`'s `Vid` as its own value
+and `w.q.b` read as `h.a.y` (wl1, wl2, wl4); (3) an origin survived a
+loop's back edge and named a `Vid` minted again on the next turn (lp2).
+Each a use after free under `--checked`; rustc refuses each.
+
+The brief preferred a syntactic store-back (option B: the stored
+expression a read of the same field through the same view in that
+statement, or static). Measured first, by instrumenting `held_write`
+over tests/run, the probes, the corpus and the viewstructs fail tests:
+57 stores were accepted as store-backs, 53 of B's form (`self.f[..]`, or
+a literal of them) and 4 not: a callee's held copy of the same field,
+`self.src = self.skip_ws()` (q40, a §37.16 must-accept probe),
+`self.lx.src = self.lx.skip()` (tests/run/viewstructs_results.kl), and
+`self.lx.src = self.lx.skip_ws()` / `skip_a(0)` (viewstructs_skip_pair.kl).
+B refuses those, so option A, as the brief says: point fixes and an
+audit of every producer of a value identity.
+
+- **`State::vbid`** (replacing Vbf-21's `partial`): V-b's own value
+  identities, apart from main's `vids` (whose LH5 uses stay as they
+  were): as `vids`, a copy of one variable is its value, and a join of
+  different ones a value of its own; but `Ev::Part` (a part read out),
+  `Ev::Made` (a literal, a variant) and the new `Ev::Fresh` mint a value
+  of their own. `whole_origin`'s fallback is a variable's `vbid`.
+- **`Ev::Fresh(v)`**, emitted only in a program with a view struct (so
+  main's programs get the same events): a copy of one variable whose
+  value isn't that variable's: a closure of one capture; a call's result
+  through type arguments (VA5); the held variable of a call's result
+  that is a view of a view struct (where in the argument's struct it
+  points isn't known); a view's own loans standing in for what its
+  struct holds, in `vs_assign`, a join (`collect`) and a pattern's
+  binding by copy. It makes the origin inexact and mints a value.
+- **A call's held copy** whose class part is "somewhere within"
+  (`([], false)`) now gets its `Part` (it got none, so it was all of the
+  argument's held value, exactly).
+- **The forget form** ends with an `Ev::Made` on the local: its origin
+  is inexact (ff1, ff2), its records were already gone.
+- **No origin outlives its value**: at a block's join, origins naming
+  `Phi(at, _)` are dropped; at event `(b, i)`, origins naming `At(b, i)`.
+- **The audit** of every one-source `Ev::Copy` in borrow.rs (65 sites
+  and the dynamic ones): same value (kept): snapshots (`held_or_fail`,
+  reads of locals and captures, `old` and the drop's copy, swap's), `let`
+  and assignment, a join's result, `vs_assign` and a join's held copy of
+  a known held variable, a reslice, `bytes as str`, a view's clone, the
+  parameter prologue's place variable, a binding of the whole matched
+  value; re-minted by the `Part` after them: part reads, held reads at a
+  path, a pattern's binding at a path, a call's held copy at a part;
+  by `Made`: literals and variants; by `Fresh`: the list above.
+
+The cost: none on the measured set (all 56 programs with an accepted
+store-back behave as before; og3b, a store-back with no swap, too).
+tests/fail/viewstructs_fix_forget_origin.kl (ff1), _forget_class.kl
+(ff2), _literal_one_view.kl (wl1), _literal_one_view_n.kl (wl2),
+_tuple_one_view.kl (wl4), _loop_origin.kl (lp2).
 
 ## 38. Milestone LT: named lifetimes
 

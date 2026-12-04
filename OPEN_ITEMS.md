@@ -1473,6 +1473,13 @@ items) by the same route, merging each after the board tests.
   `Vid`; past a join that dropped its `origin`, VB45 took a store of
   another part for a store-back (use after free). A part's `Vid` no
   longer stands in for an origin (`State::partial`); VB45 fails closed.
+  **Vbf-22** (three BLOCKERs in VB45's store-back): V-b's own value
+  identities (`State::vbid`: a part, a literal, a closure, a call's
+  result are values of their own, `Ev::Fresh`), the forget form's
+  origin inexact, no origin outliving the value it names (loops). Option
+  B (a syntactic store-back) measured and not taken: it refuses q40 and
+  two tests/run programs (a callee's held copy). fg2 an accepted cost
+  beside sp4. Plan §37.30.
 
 - **LT: named lifetimes** (plan §38; Graham, 2026-12-04, leaning to
   "Rust-style named lifetimes in function signatures and structs, with
