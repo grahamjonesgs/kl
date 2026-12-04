@@ -149,7 +149,7 @@ fn held_fixpoint() {
 /// bug.
 #[test]
 fn fail_closed() {
-    let e = errors("struct L<'a> { s: str }\nfn main() {\n    let t = format(\"x\");\n    var l = L { s: t[..] };\n    let r = &l as *raw L;\n    let s = unsafe { r as *L }.s;\n    print(s, \"\\n\");\n}\n");
+    let e = errors("struct L<'a> { s: str }\nfn main() {\n    let rp: *raw L = null;\n    let s = unsafe { (&*rp).s };\n    print(s, \"\\n\");\n}\n");
     assert!(e.iter().any(|(m, _)| m == "klc can't tell what this `L` holds here: copy the struct into a local first"), "{e:?}");
 }
 

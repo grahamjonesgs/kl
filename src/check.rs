@@ -5838,6 +5838,20 @@ impl FnChecker<'_> {
 
     fn cast(&mut self, x: &ast::Expr, te: &ast::TypeExpr, span: Span) -> hir::Expr {
         let target = self.resolve_type(te);
+        // No raw pointer to a view struct (milestone V-b, plan §37.2's rule
+        // 2, Vbf-10): its views would outlive their loans unchecked.
+        if let Type::Ptr(t, View::Raw) | Type::Slice(t, View::Raw) = &target
+            && crate::types::holds_view_struct(t, &self.g.defs())
+        {
+            let shown = self.show(t).to_string();
+            self.diags.push(
+                Diag::error(te.span, format!("a raw pointer can't point to {}: it holds views, which a raw pointer would let outlive what they view", crate::names::a_code(&shown)))
+                    .note(None, crate::names::VIEW_STORAGE_NOTE)
+                    .help("keep indexes into the text, or a String, in what the raw pointer points to"),
+            );
+            self.expr(x, None);
+            return err_expr(span);
+        }
         // `e as box dyn Tr` (milestone Y, plan §36.4.2, YD42): the unsizing
         // coercion, the operand checked against the target.
         if matches!(target, Type::DynPtr(..)) {
