@@ -1706,6 +1706,23 @@ items) by the same route, merging each after the board tests.
   The boundary corpus has 97 programs: 84 agree with rustc, none is
   accepted where rustc refuses but the Kl-only `og3b`, and 12 are
   costs. LT-S ≈ +2,740. Ready to build once Vbf-21 lands in V-b1.
+  **LT-S built** (2026-12-04, branch `lifetimes`, tag `LTS-start`,
+  commits LTS1–LTS5; plan §38.23; NOT merged into main: Graham's ruling).
+  Views stored in owners, confined by type, as §38.5.11 says: `[dyn]S`,
+  `[2]S`, `box S`, `[dyn]*const T`, an owning view struct in an `Option`
+  or tuple, `*dyn` of a view struct; no syntax, no named lifetimes.
+  - Decisions of the build (decided by Claude, for Graham to review),
+    LD78–LD87: a store through a view of an owner takes only static values
+    (LD78, fail closed; VB45 isn't judged below a leaf); the mixed rule
+    lifted exactly for aggregates holding an owning view value (LD79);
+    `[x; n]` of a writable view refused (LD80); by-value `for` over any
+    sequence of view-holding elements refused (LD81); raw places carry no
+    loans (LD82, lib/slice.kl's `swap_at` under `insert`); `.len` reads an
+    owner (LD83); a view struct holding itself through `box` (LD84);
+    appends write through place loans (LD85); a slice of view structs is
+    one holder (LD86); owner literals are values of their own (LD87).
+  - Checks: see plan §38.23 (governing rule against main and V-b1, the
+    suites, the corpora, compile time, the board kits).
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit

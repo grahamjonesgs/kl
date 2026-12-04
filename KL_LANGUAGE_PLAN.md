@@ -38820,3 +38820,103 @@ V-b1 accepts it (`1`, `12`). The corpus has 101 programs: 87 agree with
 rustc, none is accepted where rustc refuses but the two Kl-only rows, and
 12 are costs. Its "today" column is still klc-vbfix (f9fb776, before
 Vbf-21), which is why `vj1` and `vj2` show as accepted by V-b1 there.
+
+### 38.23 What was built (LT-S)
+
+LT-S (§38.5.11) was built on branch `lifetimes` after merging
+`viewstructs` (V-b1 with Vbf-1..Vbf-21) into it (tag `LTS-start`);
+`viewstructs` was merged again for Vbf-22 (V-b's own value identities)
+and Vbf-23 (VB45's store-back takes an inexact origin only for one view
+leaf), whose rules LT-S takes as built. With Vbf-23, the third
+verification's d1–d11 are refused, and so are their owner forms
+(tests/fail/lts_storeback_owner.kl: `ph.a = ph.v[0]`, a rearranged copy,
+`ph.a.y = ph.v[0].z`). LT1, LT1+, LT2 and LT3 are not built: no new syntax, no named
+lifetimes. It is **not merged into main** (Graham's ruling: LT is merged
+only with him).
+
+**The commits.**
+- LTS1, the audit list's predicates (LD60), with unit tests
+  (src/lts_tests.rs): types.rs `owner_elem`, `lts_elem`, `lts_owner`,
+  `holds_held`, `held_target`, `owning_view_value`, and the owners' arms in
+  `view_targets`, `viewed_struct`, `holds_writable`, `view_writes`,
+  `closure_held`, `owner_value`.
+- LTS2, the type gates: rule 1 (names.rs `no_view_in_owner`; array
+  literals, `box e`, `&` of an owner), rule 2 (globals, `shared`, unmarked
+  fields, raw pointers by `holds_held` (LD71), `box dyn`), LD61's `alloc`,
+  rule 6's mixed rule (names.rs `mixed`, viewparams.rs `mixed_in`), rule
+  7 (check/dyn_.rs: VB43 lifted for view structs and enums, `targs_ok` on
+  the selected `impl`'s arguments), rule 8 (check/dyn_methods.rs, JD36's
+  exemption in generic.rs `targs_ok`, by-value `for` and `into_iter()`),
+  rule 3b's `take`, mono_dyn.rs invariant 3 for `box e`.
+- LTS3, rules 3, 3b, 3c and 4 in borrow.rs and loans.rs: the owner-aware
+  place walk (`owner_place` for a local's places, `held_path_lts` through
+  a view of a rule 4 target), the in-leaf `Ev::ElemAssign` (`in_leaf`),
+  owner literals, the stores, the swaps, the formation sites of views of
+  rule 4 targets (invariant 30), `holds_held` at the six sites.
+- LTS4, fixes the corpora and the debug build's instance recheck found
+  (below).
+- LTS5, the tests, the guide and this record.
+
+**Decisions of the build** (decided by Claude, for Graham to review):
+
+- **LD78. Through a view, a store into a rule 1 owner takes only static
+  values.** Rule 3 said "only V-b1's VB45, widened to element paths: a
+  static value, or a copy or reslice of the same part". Below a leaf there
+  is no record (LD68), so a copy of "the same part" can't be told from a
+  copy of another element's part; accepting any copy of the leaf's views
+  would let `p[0].a = p[0].b` make two writable views of one element
+  alias, which a callee given `&p[0]` takes to be apart. VB45's store-back
+  is also being rebuilt in V-b1 (Vbf-22), so LT-S keeps the static case
+  only and fails closed on every other store through a view of an owner
+  (`v.push(s)`, `p[0].f = t`; `*p = w` goes through VB45 as Vbf-23 built
+  it). Corpus
+  cost: none (the boundary corpus's `b_push_param` and `b_append_via_copy`
+  were already refusals). `Ev::HeldWrite` carries `static_only`.
+- **LD79. The mixed rule is lifted exactly where an aggregate holds an
+  owning view value** (an owning view struct or enum, a rule 1 owner, or
+  an aggregate of one): `(S, i64)`, `Option<S>` with an owning `S`,
+  `([dyn]S, i64)`. `(String, str)` stays main's refusal. `owner_value`
+  counts such an aggregate an owner, so it moves and drops as one.
+- **LD80. `[x; n]` (n > 1) of a value holding a writable view is
+  refused**: each copy would hold the same writable view, as `push` of
+  two such views is (s17); Rust's `&mut` isn't `Copy`.
+- **LD81. By-value `for` over elements holding views is refused for every
+  sequence** (a `[dyn]`, an array, a `box []`, a slice), not only rule 8's
+  `for x in all`: main's `for` over a fixed array or a slice gives each
+  element a variable with no loans (static, as a `str` in storage is),
+  which would lose an element's views.
+- **LD82. Raw places carry no loans in LT-S's paths**: two raw places
+  swapped (`swap(&p[i], &p[j])` with `p: []raw T`) and a view of a raw
+  place. lib/slice.kl's `swap_at`, reached by `insert`'s `rotate_in`
+  instantiated for a rule 1 element (JD36's exemption), permutes one
+  leaf's elements; a program can't make a raw pointer to a value holding
+  views (LD71). Found by the debug build's instance recheck.
+- **LD83. `.len` and `.cap` of an owner holding views read it** (as
+  Vbf-16's `view_read`): main's path moved a view-like local that owns.
+- **LD84. A view struct holding itself through an owner** (`struct L<'a>
+  { s: str, next: Option<box L> }`) is followed once by `view_targets` and
+  `view_writes` (what the inner one views or writes is the outer one's);
+  `lts_elem` of a declared (non-instance) view struct is true without
+  looking for closures, whose types can't be written in its fields.
+- **LD85. A write through a view of a rule 1 owner (`append`, `push`)
+  goes through the view's place loans only** (VB62's `place_of`): the
+  view's own set also holds the owner's held set (invariant 30), which a
+  write to the owner's elements doesn't write.
+- **LD86. A slice of view structs or of rule 1 owners (`[]S`) has
+  `box []S` as its viewed type** for the held machinery: one holder, whose
+  parts TH's facts never split (`valid` gives none).
+- **LD87. An owner literal (`[a, b]`, `[x; n]`, `box e`) of one view is a
+  value of its own** (Vbf-22's `Ev::Fresh`), never its element's.
+
+**What it accepts now** (the checks below): views in `[dyn]`s, arrays and
+boxes (`[dyn]S`, `[2]S`, `box S`, `[dyn]*const T`, `[dyn][dyn]S`), an
+owning view struct in an `Option` or tuple, a `*dyn`/`*const dyn` of a
+view struct, views of all of these passed to functions and looped over.
+
+**Its costs**, against rustc (each also refused by V-b1): a store through
+a view of an owner (LD78; setters are LT1+'s), `take` of an owner and
+`swap` through a view of one, `pop`/`remove`/`swap_remove`/`extend`/
+`into_iter()`/by-value `for`, an owner as a type argument, a `box dyn`
+holding views, a closure capturing or moving an owner of views (J's rule
+for a view-like `var`), two view inputs for one result, `fg2` and `sp4`
+(V-b1's forget form).
