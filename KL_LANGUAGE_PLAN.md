@@ -34803,7 +34803,26 @@ swap programs: sw4, sw6, sp5, h1 refused (rustc too); sp1, sw5 and the new
 of one local, then a view of one beside the other) refused where rustc
 accepts it: an accepted cost (the forget form; Vbf-18 refused it too).
 So is fg2 (the second verification's fg2_forget_cost_tuple: the same
-swap in a callee; rustc prints `4`).
+swap in a callee; rustc prints `4`). And, from Vbf-23 (the fourth
+verification's MINOR 1 and NIT; rustc accepts each), refused store-backs
+of a field's own reslices:
+- a tuple literal written in the store, `self.t = (self.t.0[1..],
+  self.t.1[1..])` on a `(str, str)` field (s6): it isn't split element
+  by element as a view-struct literal is, and as one value of two view
+  leaves from somewhere within `self.t` it is refused. Workaround: store
+  element by element (`self.t.0 = self.t.0[1..]; ...`, s6b);
+- a variant literal, `self.tok = Tok.Word(w[1..])` with `Tok { Word(str),
+  Sym(str), End }` (s7c): views in two variants count as two leaves (a
+  variant isn't a path `type_at` follows); also inside a view-struct
+  literal written in the store, `self.l = L { tok: Tok.Word(w[1..]), n: 1
+  }` (s7d). No workaround short of an enum with one variant holding views;
+- a two-view literal of the field's own reslices bound with `let` and then
+  stored (s4): one value of two leaves. Workaround: write the literal in
+  the store (s5).
+The possible later fix (OPEN_ITEMS): split tuple literals written in the
+store element by element, as view-struct literals are, and give each
+variant its own leaf (a path through the variant) so a variant literal of
+one view counts as one.
 The forget form for two parts of one local is the sound one (the LT-S
 round-6 verifier): exchanging the two parts' records would leave a
 holder above one of them (`g.x` over `g.x.a`, swapped with `g.y`) with
@@ -34935,11 +34954,25 @@ want`), and any other only for a value of one view leaf (`single_leaf`:
 counted through enum payloads) from within that leaf's own place
 (`p.starts_with(want ++ r)`). `Ev::HeldWrite` carries the leaf. Covered:
 a reslice, `bytes as str`, a held child, `Some(q)` back into its own
-`Option` field; a literal written in the store is checked field by
-field as before. The cost: none on the measured set (the 56 programs
+`Option` field; a view-struct literal written in the store is checked
+field by field as before (only a view-struct literal: a tuple or variant
+literal written in the store is one value, see the costs below). The cost: none on the measured set (the 56 programs
 with an accepted store-back behave as before, q40, viewstructs_results
 and viewstructs_skip_pair among them). tests/fail/
 viewstructs_fix_inexact_permute.kl (d1), _permute_callee.kl (d2),
 _permute_tuple.kl (d3), _whole_write.kl (d6), _method.kl (d7),
 _some_match.kl (d9), _one_view_moved.kl (d10), _view_local.kl (g6);
 rustc refuses d1, d2 and d10.
+
+The checks after Vbf-23 (on bf36118): the probes as before (q78's
+output only); the must-still-compile set equal; cmp.py over main's tree
+(1598 programs, 10647 builds): 0 newly refused, 0 IR differences,
+diagnostics changed only by VB26's help line in the same 12 refused
+programs, run output differing only in tests/checked/paths.kl (it prints
+addresses) and the ten programs that need C files, which fail to link
+alike; the corpus (1200) as after Vbf-19 (both accept 499, all with the
+same output and clean under `--checked --leak-check`; both refuse 424;
+V-b refuses alone 234; V-b accepts alone 43); the store-back measurement
+unchanged (56 programs); cargo test, release and debug: 202 unit tests
+and 10251 suite tests passed; editors/vscode-test 82, 13 and 53 passed;
+the five board kits built from the clean tree.

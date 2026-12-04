@@ -1485,6 +1485,12 @@ items) by the same route, merging each after the board tests.
   be rearranged under the holder's value. Now an exact origin only at
   the part itself, any other only for a value of one view from within
   that view's own place. Plan §37.30.
+  Follow-up (accepted costs, plan §37.30): a tuple or variant literal
+  of a field's own reslices written in the store is refused (s6, s7c,
+  s7d; rustc accepts), as is a two-view literal bound by `let` and then
+  stored (s4; write it in the store). Later fix: split tuple literals
+  written in the store element by element, as view-struct literals are,
+  and give each variant its own leaf.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
