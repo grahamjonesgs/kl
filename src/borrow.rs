@@ -2227,7 +2227,16 @@ impl<'a> Builder<'a> {
         #[allow(clippy::type_complexity)]
         let val = |me: &mut Self, s: &Option<Result<(Var, Option<(Type, Vec<u32>, String)>), (&'a hir::Expr, Vec<u32>)>>, v: Var| -> Var {
             match s {
-                Some(Ok((lv, _))) => *lv,
+                // A whole local's value, or its part's (Vbf-19, Vbf-20: a copy
+                // of what it was, with its records, as a read of it).
+                Some(Ok((lv, at))) => {
+                    let t = me.temp();
+                    me.emit(Ev::Copy { dst: t, srcs: vec![*lv] });
+                    if let Some((_, at, _)) = at {
+                        me.emit(Ev::Part { dst: t, src: *lv, path: at.clone(), exact: true });
+                    }
+                    t
+                }
                 Some(Err((w, path))) => {
                     let wv = me.view(w);
                     let h = me.held_or_fail(wv, w.span, &w.ty);
@@ -2245,10 +2254,22 @@ impl<'a> Builder<'a> {
                 }
             }
         };
+        // Two places of one local (Vbf-20: `swap(&h.a, &h.b)`): its loans stay
+        // the union they are; its records about its parts are forgotten
+        // (the parts change places), so the loans judge from here.
+        if let (Some(Ok((la, _))), Some(Ok((lb, _)))) = (&sa, &sb)
+            && la == lb
+        {
+            self.forget_facts(*la);
+            return;
+        }
         let (xa, xb) = (val(self, &sa, va), val(self, &sb, vb));
         for (side, other, dest) in [(&sa, xb, a), (&sb, xa, b)] {
             match side {
-                Some(Ok((lv, None))) => self.emit(Ev::Copy { dst: *lv, srcs: vec![*lv, other] }),
+                // A whole local (Vbf-19): the other side's value, its loans
+                // and its records (a copy of more than one source kept the
+                // local's old records beside the new loans).
+                Some(Ok((lv, None))) => self.emit(Ev::Copy { dst: *lv, srcs: vec![other] }),
                 // A part of a local (Vbf-18): as an assignment to that
                 // element (TH's), the new view checked apart from the
                 // local's other parts.
@@ -2280,6 +2301,17 @@ impl<'a> Builder<'a> {
                 None => {}
             }
         }
+    }
+
+    /// The variable `v` keeps its loans and loses TH's records about its
+    /// parts (milestone V-b, Vbf-20): a copy of it with a static value
+    /// beside (a copy of more than one source into a new variable starts
+    /// with none), copied back.
+    fn forget_facts(&mut self, v: Var) {
+        let s0 = self.static_var();
+        let t = self.temp();
+        self.emit(Ev::Copy { dst: t, srcs: vec![v, s0] });
+        self.emit(Ev::Copy { dst: v, srcs: vec![t] });
     }
 
     /// One side of `swap` (milestone V-b): the variable of a local whose

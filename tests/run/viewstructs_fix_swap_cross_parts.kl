@@ -1,0 +1,20 @@
+// Milestone V-b1, fix Vbf-20: `swap(&h.a, &k.a)` gives each part the other
+// part's value (not the whole other local's), so `h.a` and `k.b` are apart
+// (rustc accepts it too).
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(2);
+    var x: [dyn]i64 = []; x.push(3);
+    var y: [dyn]i64 = []; y.push(4);
+    var h = H { a: S { p: &v }, b: S { p: &w } };
+    var k = H { a: S { p: &x }, b: S { p: &y } };
+    swap(&h.a, &k.a);
+    let t = (h.a, k.b);
+    t.0.p.push(9); t.1.p.push(9);
+    print(x.len, y.len, "\n");
+}
+
+// out: 22

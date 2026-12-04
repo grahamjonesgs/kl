@@ -1,0 +1,23 @@
+// Milestone V-b1, fix Vbf-19 (sw5): after `swap(&h, &k)`, `h.a` (was `k.a`)
+// and `k.a` (was `h.a`) view different arrays, so a view into `h.a`'s array
+// beside `k.a` is accepted (rustc too; before the fix it was refused).
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S }
+fn f(t: (S, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    *t.1
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(2);
+    var x: [dyn]i64 = []; x.push(3);
+    var y: [dyn]i64 = []; y.push(4);
+    var h = H { a: S { p: &v }, b: S { p: &w } };
+    var k = H { a: S { p: &x }, b: S { p: &y } };
+    swap(&h, &k);
+    let r: *const i64 = &h.a.p[0];
+    print(f((k.a, r)), "\n");
+}
+
+// out: 3

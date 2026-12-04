@@ -472,8 +472,11 @@ holding no view (Rust's E0392).
   same field resliced (`self.src = self.src[n..]`), field by field for a
   whole write (`*self = Lexer { .. }`); a local's field takes any value
   (its loans are added), and a whole local any (its loans replaced).
-  `swap` of two locals gives each the loans of both (as Rust's one
-  lifetime does); through views, it is a held write. `take` empties only
+  `swap` of two locals exchanges their values and loans; of a part of a
+  local, the part takes the other side's value, as an assignment to it
+  would (apart from the local's other parts); of two parts of one local,
+  each may then view what either viewed; through views, it is a held
+  write. `take` empties only
   an `Option` field through a view of a view struct
   (`take(&self.peeked)`). `&lx.src` (a `*str` to a held str) is refused:
   take `&lx`. No raw pointer points to a view struct.

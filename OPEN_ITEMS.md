@@ -1461,6 +1461,12 @@ items) by the same route, merging each after the board tests.
   **Vbf-18** (a BLOCKER after round 3): `swap` of a part of a local is
   TH's element assignment (apart from the local's other parts); the
   checks as above.
+  **Vbf-19, Vbf-20** (a BLOCKER, a MINOR): `swap(&h, &k)` of whole
+  locals exchanges their values with their TH records exactly (a copy
+  into a local that is also its source kept stale records: a use after
+  free); a part takes the other side's part; two parts of one local get
+  the union of its loans (sp4, which rustc accepts, stays refused:
+  conservative). Plan §37.30.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit

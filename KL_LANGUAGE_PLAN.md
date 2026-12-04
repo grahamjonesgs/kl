@@ -34609,7 +34609,15 @@ grammar, "View structs", the known limitations); README.
   can't find fails closed). Why: VB56, VB61.
 - **VB74. `swap` of two local view structs gives each both's loans**
   (rather than exchanging them). Why: sound and simple; a later whole
-  reassignment replaces them.
+  reassignment replaces them. *Revised in Vbf-19, Vbf-20*: a copy of
+  more than one source into a local kept the local's TH records (its
+  parts' facts and loans), so they went stale. Now a whole local takes
+  the other side's value exactly (its loans and records, as `h = k`
+  would); a part takes the other side's value (the other part's, not its
+  whole local's) as TH's element assignment, checked apart from the
+  local's other parts (Vbf-18); two parts of one local keep the local's
+  loans and lose its records (each part may then view what either
+  viewed).
 
 **The checks** (Vb3): §37.29.
 
@@ -34766,3 +34774,34 @@ tests/run/viewstructs_fix_swap_part_ok.kl. The checks after it: as above
 (cmp.py 0 newly refused, 0 IR differences, the same 12 help lines; the
 corpus's numbers unchanged; the probes and the must-still-compile set as
 before).
+
+**Vbf-19** (a BLOCKER, in V-b1 since its build) and **Vbf-20** (a MINOR,
+opened by Vbf-18): `swap(&h, &k)` of two whole view-struct locals gave
+each `Ev::Copy { dst: h, srcs: [h, k] }`, and loans.rs keeps the
+destination's TH records when it is also a source (that is TH's element
+assignment's copy, followed by its `Ev::ElemAssign`), so `h`'s old records
+stayed: a copy `c = h.a` taken before the swap and `k.a` after were judged
+apart while both viewed `v`, a use after free (sw6). And Vbf-18 refused
+`swap(&h.a, &h.b)` (sp1): each part's new value was its whole local's.
+Now each side's old value is a snapshot (a copy, with `Ev::Part` for a
+part, as a read of it); a whole local takes the other's snapshot by a
+one-source copy (its loans and records exactly); a part takes the other's
+snapshot by TH's element assignment; two parts of one local keep the
+local's loans and lose its records (VB74 revised). The audit of other
+whole-value exchanges: every `Ev::Copy` whose sources hold its
+destination, found by instrumenting borrow.rs's `emit` over tests/run,
+tests/fail, main's tree, the probes, the reviews' programs and the corpus,
+comes from five sites: TH's part assignment and `swap`'s part side (each
+followed by its `ElemAssign`), a parameter's and a captured view's `H_p`,
+and a closure's captured loans added to the same value (none an
+exchange); `take` copies what
+the place held from `held_of` and never rewrites a local's variable;
+assignment and `let` copy one source. Rust's verdict now for the review's
+swap programs: sw4, sw6, sp5, h1 refused (rustc too); sp1, sw5 and the new
+`swap(&h, &k)` then `(h.a, k.a)` and `swap(&h.a, &k.a)` then
+`(h.a, k.b)` accepted (rustc too; sw5 was refused before); sp4 (two parts
+of one local, then a view of one beside the other) refused where rustc
+accepts it (the union, conservative; Vbf-18 refused it too).
+tests/fail/viewstructs_fix_swap_whole_stale.kl, _swap_parts_copy.kl,
+_swap_parts_union.kl; tests/run/viewstructs_fix_swap_two_parts.kl,
+_swap_whole_exact.kl, _swap_cross_parts.kl, _swap_whole_stale2.kl.

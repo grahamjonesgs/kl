@@ -1,0 +1,25 @@
+// Milestone V-b1, fix Vbf-19 (sw6): `swap(&h, &k)` of two whole view-struct
+// locals exchanges their values with their records, so a copy of `h.a` taken
+// before the swap and `k.a` after view one array: refused (rustc: E0499).
+// Before the fix, the copy and `k.a` were judged apart, a use after free.
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S }
+fn f(t: (S, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    *t.1
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(2);
+    var x: [dyn]i64 = []; x.push(3);
+    var y: [dyn]i64 = []; y.push(4);
+    var h = H { a: S { p: &v }, b: S { p: &w } };
+    var k = H { a: S { p: &x }, b: S { p: &y } };
+    let c = h.a;
+    swap(&h, &k);
+    let r: *const i64 = &c.p[0];
+    print(f((k.a, r)), "\n");
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

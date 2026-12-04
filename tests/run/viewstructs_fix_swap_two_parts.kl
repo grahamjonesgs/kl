@@ -1,0 +1,14 @@
+// Milestone V-b1, fix Vbf-20 (sp1): `swap(&h.a, &h.b)` of two parts of one
+// local is accepted (pre-fix V-b1 and rustc accept it; Vbf-18 refused it).
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(2);
+    var h = H { a: S { p: &v }, b: S { p: &w } };
+    swap(&h.a, &h.b);
+    print(h.a.p[0], " ", h.b.p[0], "\n");
+}
+
+// out: 2 1
