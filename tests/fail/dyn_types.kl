@@ -1,0 +1,48 @@
+// Where `dyn Trait` may be written (milestone Y, plan §36.3.1): only
+// directly behind `box`, `*` or `*const` (Rust's E0277 for a bare one);
+// never behind `*raw` or `[]` (YD1); `dyn` of a name that isn't a trait.
+
+trait Shape {
+    fn area(self) -> i64;
+}
+
+struct S {
+    f: dyn Shape,
+}
+
+// A view of a trait object is a view (YD39): no field holds one (Rust
+// needs a lifetime, which is milestone V's).
+struct Holder {
+    s: *const dyn Shape,
+}
+
+struct Keep {
+    o: Option<*const dyn Shape>,
+}
+
+fn bare(x: dyn Shape) {}
+
+fn raw(x: *raw dyn Shape) {}
+
+fn slice(x: []dyn Shape) {}
+
+fn in_option(x: Option<dyn Shape>) {}
+
+fn not_trait(x: *dyn S) {}
+
+fn sugar(x: box dyn Fn<(i64,)>) {}
+
+fn main() {
+    let n = size_of(dyn Shape);
+}
+
+// error: dyn_types.kl:10:8: error: `dyn Shape` has no size: put it behind `box`, `*` or `*const`
+// error: dyn_types.kl:16:8: error: the field `Holder.s` can't be a view (*const dyn Shape)
+// error: dyn_types.kl:20:8: error: the field `Keep.o` can't be an Option<*const dyn Shape>: it holds a view, so it is a view itself
+// error: dyn_types.kl:23:12: error: `dyn Shape` has no size: put it behind `box`, `*` or `*const`
+// error: dyn_types.kl:25:11: error: a trait object is `box dyn`, `*dyn` or `*const dyn`
+// error: dyn_types.kl:27:13: error: a trait object is `box dyn`, `*dyn` or `*const dyn`
+// error: dyn_types.kl:29:24: error: `dyn Shape` has no size: put it behind `box`, `*` or `*const`
+// error: dyn_types.kl:31:22: error: `S` is a struct, not a trait
+// error: dyn_types.kl:33:21: error: `Fn`'s argument types are written in parentheses: `Fn(i64) -> i64`
+// error: dyn_types.kl:36:21: error: `dyn Shape` has no size: put it behind `box`, `*` or `*const`

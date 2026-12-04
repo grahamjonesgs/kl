@@ -2058,3 +2058,89 @@ fn iter_review_stricter_where_fix() {
         assert!(h.diagnostics(FIX_MAIN).is_empty(), "{t}");
     }
 }
+
+/// Milestone Y (plan §36.11): hover and go to definition on a call through
+/// a trait object (the trait's method), completion after `.` on one (its
+/// dispatchable methods; a `box dyn Iterator`'s every method) and after
+/// `dyn ` (the traits that can be `dyn`), and the quick fixes: `box ` for
+/// a value where a `box dyn` is expected, `drop(b)` for `free(b)`.
+const DYN_PROG: &str = "trait Shape {\n    /// The area.\n    fn area(self) -> i64;\n    fn make() -> Self;\n}\ntrait Limits {\n    let MAX: i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n    fn make() -> Self {\n        Sq { s: 0 }\n    }\n}\nfn evens() -> box dyn Iterator<Item = i64> {\n    box (0..4).filter(|x| *x % 2 == 0)\n}\nfn main() {\n    let b: box dyn Shape = box Sq { s: 2 };\n    print(b.area(), \"\\n\");\n    let it = evens();\n    print(it.count(), \"\\n\");\n}\n";
+
+#[test]
+fn dyn_hover_definition_completion() {
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, DYN_PROG);
+    let d = h.diagnostics(FIX_MAIN);
+    assert!(d.is_empty(), "{d:?}");
+    let hover = |h: &mut Harness, needle: &str, nth: usize, delta: usize| h.request("textDocument/hover", at(FIX_MAIN, pos_of(DYN_PROG, needle, nth, delta))).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
+    let t = hover(&mut h, "area(), ", 0, 1);
+    assert!(t.contains("fn Shape.area(self) -> i64") && t.contains("The area."), "hover on a call through a trait object: {t}");
+    let r = h.request("textDocument/definition", at(FIX_MAIN, pos_of(DYN_PROG, "area(), ", 0, 1))).unwrap();
+    let r = if let Json::Arr(v) = &r { v[0].clone() } else { r };
+    let st = r.get("range").get("start");
+    assert_eq!((st.get("line").num().unwrap() as usize, st.get("character").num().unwrap() as usize), pos_of(DYN_PROG, "area(self) -> i64;", 0, 0));
+    let t = hover(&mut h, "Shape = box", 0, 1);
+    assert!(t.contains("Shape"), "hover on `dyn Shape`: {t}");
+    // Completion after `.`.
+    let text = DYN_PROG.replace("print(b.area(), \"\\n\");", "print(b.ar, \"\\n\");");
+    h.change(FIX_MAIN, &text);
+    let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(&text, "b.ar", 0, 4))).unwrap();
+    let labels: Vec<String> = r.arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect();
+    assert!(labels.contains(&"area".to_string()) && !labels.contains(&"make".to_string()), "after `.` on a `box dyn Shape`: {labels:?}");
+    let text = DYN_PROG.replace("print(it.count(), \"\\n\");", "print(it.co, \"\\n\");");
+    h.change(FIX_MAIN, &text);
+    let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(&text, "it.co", 0, 5))).unwrap();
+    let labels: Vec<String> = r.arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect();
+    assert!(["count", "map", "next", "sum"].iter().all(|m| labels.contains(&m.to_string())), "after `.` on a `box dyn Iterator`: {labels:?}");
+    // After `dyn `: `Shape` (and `Display`), not `Limits` or `Ord`.
+    let text = DYN_PROG.replace("let b: box dyn Shape = box Sq { s: 2 };", "let b: box dyn ");
+    h.change(FIX_MAIN, &text);
+    let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(&text, "box dyn \n", 0, 8))).unwrap();
+    let labels: Vec<String> = r.arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect();
+    assert!(labels.contains(&"Shape".to_string()) && labels.contains(&"Display".to_string()) && !labels.contains(&"Limits".to_string()) && !labels.contains(&"Ord".to_string()), "after `dyn `: {labels:?}");
+}
+
+/// The built review's tools MINOR 1, MINOR 3 and NIT 1: signature help on
+/// a call of a `box dyn Fn` value; completion after `box dyn ` in a file
+/// never analysed cleanly; a `*dyn Iterator` offers no by-value method.
+#[test]
+fn dyn_signature_broken_completion() {
+    let mut h = Harness::new(Target::X86_64Linux);
+    let text = "fn main() {\n    let f: box dyn Fn(i64, bool) -> i64 = box |x: i64, y: bool| x;\n    print(f(1, true), \"\\n\");\n}\n";
+    h.open(FIX_MAIN, text);
+    let d = h.diagnostics(FIX_MAIN);
+    assert!(d.is_empty(), "{d:?}");
+    let r = h.request("textDocument/signatureHelp", at(FIX_MAIN, pos_of(text, "f(1, true)", 0, 5))).unwrap();
+    let label = r.get("signatures").arr()[0].get("label").str().unwrap_or("").to_string();
+    assert_eq!(label, "f: Fn(i64, bool) -> i64", "signature help on a `box dyn Fn` call");
+    assert_eq!(r.get("activeParameter").num(), Some(1.0), "{r:?}");
+    // A file that never analysed cleanly.
+    let mut h = Harness::new(Target::X86_64Linux);
+    let text = "trait Grow {\n    fn grow(var self);\n}\nfn main() {\n    let x: box dyn \n    print(1);\n}\n";
+    h.open(FIX_MAIN, text);
+    let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(text, "box dyn ", 0, 8))).unwrap();
+    let labels: Vec<String> = r.arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect();
+    assert!(["Grow", "Display", "Debug", "Iterator", "Fn"].iter().all(|m| labels.contains(&m.to_string())) && !labels.contains(&"Ord".to_string()), "after `box dyn ` in a broken file: {labels:?}");
+    // Through a view of an iterator: `next` and `nth`, not `count`.
+    let mut h = Harness::new(Target::X86_64Linux);
+    let text = "fn main() {\n    var r = 0..3;\n    let it: *dyn Iterator<Item = i64> = &r;\n    print(it.n, \"\\n\");\n}\n";
+    h.open(FIX_MAIN, text);
+    let r = h.request("textDocument/completion", at(FIX_MAIN, pos_of(text, "it.n", 0, 4))).unwrap();
+    let labels: Vec<String> = r.arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect();
+    assert!(labels.contains(&"next".to_string()) && labels.contains(&"nth".to_string()) && !labels.contains(&"count".to_string()) && !labels.contains(&"last".to_string()), "after `.` on a `*dyn Iterator`: {labels:?}");
+}
+
+#[test]
+fn dyn_quick_fixes() {
+    let base = "trait Shape {\n    fn area(self) -> i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n}\nfn main() {\n    let b: box dyn Shape = Sq { s: 2 };\n    print(b.area(), \"\\n\");\n}\n";
+    let t = fix1(base, "mismatched types", "box it");
+    assert!(t.contains("let b: box dyn Shape = box Sq { s: 2 };"), "{t}");
+    let base = "trait Shape {\n    fn area(self) -> i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n}\nfn main() {\n    let b: box dyn Shape = box Sq { s: 2 };\n    free(b);\n}\n";
+    let t = fix1(base, "could leak", "write `drop(b)`");
+    assert!(t.contains("    drop(b);\n"), "{t}");
+    for t in [t] {
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(FIX_MAIN, &t);
+        assert!(h.diagnostics(FIX_MAIN).is_empty(), "{t}");
+    }
+}

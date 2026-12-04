@@ -1,0 +1,56 @@
+// `dyn` stays a contextual word (milestone Y, plan §36.3.4, YD29): a
+// type, a variable and a field named `dyn` keep main's meaning in every
+// position, and `[dyn]T` its own; only `dyn` followed by a name in a type
+// starts a trait object. This program compiles on main with the same IR.
+
+struct dyn {
+    x: i64,
+}
+
+struct Holder {
+    dyn: dyn,
+    p: box dyn,
+    all: [dyn]dyn,
+}
+
+fn f(d: *const dyn) -> i64 {
+    d.x
+}
+
+fn bump(d: *dyn) {
+    d.x += 1;
+}
+
+fn g(d: *const dyn, e: [2]dyn) -> dyn {
+    dyn { x: d.x + e[0].x + e[1].x }
+}
+
+fn h(dyn: i64) -> fn(*const dyn) -> i64 {
+    if dyn > 0 { f } else { f }
+}
+
+fn main() {
+    let d = dyn { x: 3 };
+    let dyn = 4;
+    print(f(&d), " ", dyn, "\n");
+    var v: [dyn]dyn = [];
+    append(&v, d);
+    append(&v, dyn { x: 5 });
+    print(v.len, " ", v[1].x, "\n");
+    let e = g(&v[0], [v[0], v[1]]);
+    print(e.x, "\n");
+    var hd = Holder { dyn: dyn { x: 1 }, p: alloc(dyn), all: [] };
+    hd.p.x = 7;
+    append(&hd.all, hd.dyn);
+    print(hd.dyn.x + hd.p.x + hd.all[0].x, " ", h(dyn)(&hd.dyn), "\n");
+    bump(&hd.dyn);
+    let sz = size_of(dyn);
+    print(sz, "\n", hd.dyn.x, "\n");
+}
+
+// out: 3 4
+// out: 2 5
+// out: 11
+// out: 9 1
+// out: 8
+// out: 2

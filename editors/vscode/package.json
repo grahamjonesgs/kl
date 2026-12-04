@@ -2,7 +2,7 @@
   "name": "kl-language",
   "displayName": "Kl language",
   "description": "Kl (KlaussCPU): highlighting, klc's language server (with rename, signature help and quick fixes) and formatter, build/run/test tasks and lldb-dap debugging on the PC, the emulator and the board",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "icon": "images/icon.png",
   "publisher": "local",
   "license": "UNLICENSED",

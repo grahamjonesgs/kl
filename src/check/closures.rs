@@ -124,7 +124,7 @@ impl Walk<'_> {
     /// The context of a value given on: a writable view is written
     /// through by what takes it.
     fn given(x: &hir::Expr) -> Ctx {
-        if matches!(x.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut)) { Ctx::Through } else { Ctx::Value }
+        if matches!(x.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut)) { Ctx::Through } else { Ctx::Value }
     }
 
     /// A closure type of kind `Fn` (its kind is worked out when it is
@@ -227,13 +227,18 @@ impl Walk<'_> {
                 self.expr(x, c);
             }
             AddrOf(x) => {
-                let c = if matches!(e.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut)) { Ctx::Write } else { Ctx::Read };
+                let c = if matches!(e.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut)) { Ctx::Write } else { Ctx::Read };
                 self.expr(x, c);
             }
             Retype(x) => {
-                let c = if matches!(e.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut)) { Ctx::Write } else { Ctx::Read };
+                let c = if matches!(e.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut)) { Ctx::Write } else { Ctx::Read };
                 self.expr(x, c);
             }
+            // Milestone Y (plan §36.12's walk table): a trait object is
+            // the value it is made from, in the target's context; `box e`
+            // moves its operand.
+            Unsize(x) => self.expr(x, ctx),
+            BoxNew(x) => self.expr(x, Ctx::Value),
             Slice(b, lo, hi, _) => {
                 let writable = matches!(e.ty, Type::Slice(_, View::Mut));
                 let c = match &b.ty {
@@ -317,7 +322,7 @@ impl Walk<'_> {
                 self.expr(&xs[0], Ctx::Through);
                 xs[1..].iter().for_each(|x| self.expr(x, Ctx::Value));
             }
-            Call(_, _, xs) => xs.iter().for_each(|x| self.expr(x, Self::given(x))),
+            Call(_, _, xs) | DynCall(_, _, xs) => xs.iter().for_each(|x| self.expr(x, Self::given(x))),
             ArrayLit(xs) | Variant(_, _, xs) | FloatOp(_, xs) => xs.iter().for_each(|x| self.expr(x, Ctx::Value)),
             CallIndirect(c, xs) => {
                 self.expr(c, Ctx::Read);
@@ -432,7 +437,7 @@ fn ast_walk(e: &ast::Expr, f: &mut dyn FnMut(&ast::Expr)) {
     match &e.kind {
         A::Closure(_) => {}
         A::Int(_) | A::Float(_) | A::Char(_) | A::Bool(_) | A::Str(_) | A::Name(_) | A::Null | A::Unit | A::Continue(_) | A::Layout(..) | A::Qualified(..) => {}
-        A::AddrOf(x) | A::Deref(x) | A::Unary(_, x) | A::Try(x) | A::Cast(x, _) | A::Field(x, _) | A::TypeArgs(x, _) => ast_walk(x, f),
+        A::AddrOf(x) | A::Deref(x) | A::BoxNew(x) | A::Unary(_, x) | A::Try(x) | A::Cast(x, _) | A::Field(x, _) | A::TypeArgs(x, _) => ast_walk(x, f),
         A::Alloc(_, n) => {
             if let Some(n) = n {
                 ast_walk(n, f);
@@ -1368,6 +1373,9 @@ impl FnChecker<'_> {
         match t {
             t if crate::types::is_closure(t, &d) => true,
             Type::Param(p) => self.param_fn(*p).is_some(),
+            // A trait object of an `Fn` trait (milestone Y, plan §36.8.3).
+            Type::DynPtr(dt, _) => crate::gtraits::dyn_fn_kind(dt, &d).is_some(),
+            Type::Ptr(g, View::Mut | View::Const) if matches!(&**g, Type::DynPtr(dt, View::Own) if crate::gtraits::dyn_fn_kind(dt, &d).is_some()) => true,
             Type::Ptr(g, View::Mut | View::Const) => crate::types::is_closure(g, &d) || matches!(&**g, Type::Param(p) if self.param_fn(*p).is_some()),
             _ => false,
         }
@@ -1395,6 +1403,33 @@ impl FnChecker<'_> {
             Type::Param(p) => {
                 let (k, a) = self.param_fn(p).unwrap();
                 self.call_trait(f, fspan, &what, k, a, args, span)
+            }
+            // A trait object (milestone Y, plan §36.8.3): a `box dyn F` as a
+            // value of `F` (J's table: `Fn` lent, `FnMut` lent writably,
+            // `FnOnce` moved); through a view, its `call_mut` or `call`
+            // slot, the view copied (`call_once` of a `*dyn FnOnce` refused).
+            Type::DynPtr(dt, v) => {
+                let k = crate::gtraits::dyn_fn_kind(&dt, &d).unwrap();
+                let a = dt.inst.args.first().cloned().unwrap_or(Type::Unit);
+                match v {
+                    View::Own => self.call_trait(f, fspan, &what, k, a, args, span),
+                    _ if k == FnKind::Once => {
+                        self.diags.push(Diag::error(fspan, format!("{what} is a view of an `FnOnce` trait object, which can't be called through it")).help("call the `box dyn FnOnce` itself"));
+                        self.check_rest(args);
+                        err_expr(span)
+                    }
+                    View::Const if k != FnKind::Fn => {
+                        self.diags.push(Diag::error(fspan, format!("{what} is a read-only view of a `{}` trait object, which can't be called through it: only an `Fn` can", k.name())).help("take a `*dyn FnMut(..)` (a writable view) where this one comes from"));
+                        self.check_rest(args);
+                        err_expr(span)
+                    }
+                    _ => self.call_trait(f, fspan, &what, FnKind::Once, a, args, span),
+                }
+            }
+            // A view of a `box dyn F` (milestone Y): the box it points to.
+            Type::Ptr(g, _) if matches!(*g, Type::DynPtr(_, View::Own)) => {
+                let x = hir::Expr { kind: H::Deref(Box::new(f)), ty: (*g).clone(), span: fspan };
+                self.call_callable_with(x, fspan, name, args, span)
             }
             Type::Ptr(g, v) => {
                 // Through a view (plan §30.4.3's view rows, JD39): the
@@ -1429,6 +1464,13 @@ impl FnChecker<'_> {
                 // `G`'s call with the view as its receiver.
                 x.ty = Type::Ptr(g.clone(), if k == FnKind::Fn { View::Const } else { View::Mut });
                 self.trait_call_with(x, *g, k, a, &what, args, span)
+            }
+            // A callee already refused (a `var` global of a `box dyn Fn`
+            // type in a top-level initial value, the built review's tools
+            // MAJOR 1): its arguments checked, nothing more said.
+            Type::Error => {
+                self.check_rest(args);
+                err_expr(span)
             }
             _ => unreachable!("not callable"),
         }

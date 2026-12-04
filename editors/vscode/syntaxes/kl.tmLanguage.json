@@ -355,6 +355,10 @@
     "types": {
       "patterns": [
         {
+          "name": "storage.modifier.kl",
+          "match": "\\bdyn\\b(?=\\s+(?!where\\b)[A-Za-z_])"
+        },
+        {
           "match": "(\\[)\\s*(dyn)\\s*(\\])",
           "captures": {
             "1": { "name": "punctuation.definition.bracket.kl" },

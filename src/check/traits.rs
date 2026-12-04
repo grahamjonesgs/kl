@@ -713,6 +713,11 @@ impl FnChecker<'_> {
             }
             return err_expr(span);
         }
+        // `Shape.area(d)` with `d` a trait object (milestone Y, YD21): the
+        // call through its vtable.
+        if let Some(x) = self.dyn_path_call(t, targs_written.as_deref(), mi, name, args, span) {
+            return x;
+        }
         let fid = self.g.traits.defs[t.0].methods[mi].func;
         let sig = &self.g.funcs[fid];
         let (params, ret, names, n) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len());

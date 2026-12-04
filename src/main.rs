@@ -18,6 +18,9 @@ mod doc_builtins;
 mod doc_html;
 mod driver;
 mod drops;
+mod dynobj;
+#[cfg(test)]
+mod dynobj_tests;
 mod fmt;
 mod gtraits;
 mod gen_board;

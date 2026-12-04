@@ -1,0 +1,12 @@
+// Calls through trait objects in a module that doesn't `use` the trait
+// (plan §36.8.1, YD20).
+use square;
+use rect;
+
+pub fn total(n: i64) -> i64 {
+    var a = square.make(n);
+    var b = rect.make(n, 2);
+    a.grow();
+    b.grow();
+    a.area() + b.area()
+}

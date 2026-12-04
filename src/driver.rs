@@ -171,7 +171,7 @@ fn compile_text_for(path: String, text: String, target: Target, mmio: Mmio, chec
                     TestInfo { name: t.name.clone(), loc: format!("{}:{line}:{col}", f.path), index }
                 })
                 .collect();
-            let ll = if test && tests.is_empty() { String::new() } else { lower::lower(&p, &src, target, mmio, checked, debug, test) };
+            let ll = if test && tests.is_empty() { String::new() } else { lower::lower(&p, &src, target, mmio, checked, debug, test)? };
             let header = if lib { crate::cheader::header(&p, &src.files[0].path) } else { String::new() };
             Ok(Compiled { ll, warnings: diags.render_all(&src), tests, header })
         }

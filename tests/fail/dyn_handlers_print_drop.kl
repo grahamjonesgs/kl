@@ -1,0 +1,33 @@
+// A handler printing a value holding a trait object (the built review's
+// core MAJOR 2): a tuple prints its element through the vtable's `Debug`
+// slot, and `C`'s `fmt` there drops a `[dyn]i64`.
+
+struct C {
+    n: i64,
+}
+
+impl Debug for C {
+    fn fmt(self, f: *Formatter) {
+        var w: [dyn]i64 = [];
+        w.push(self.n);
+        f.write("C", w.len);
+    }
+}
+
+shared var ticks: i64 = 0;
+
+every 1 ms {
+    let c = C { n: 1 };
+    let d: *const dyn Debug = &c;
+    let t = (1, d);
+    print(t, "\n");
+    ticks += 1;
+}
+
+fn main() {
+    while ticks < 3 {}
+    print("done\n");
+}
+
+// error: frees memory
+// error: `C.fmt` is called from the `every` handler

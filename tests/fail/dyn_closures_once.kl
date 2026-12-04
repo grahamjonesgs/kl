@@ -1,0 +1,10 @@
+// A `box dyn FnOnce` called twice (milestone Y, plan §36.8.3; Rust's
+// E0382): the first call moves it.
+
+fn main() {
+    let once: box dyn FnOnce() = box || print("x");
+    once();
+    once();
+}
+
+// error: dyn_closures_once.kl:7:5: error: `once` is moved here after it was moved

@@ -249,6 +249,67 @@ class TaggedSynth:
         return self.fields.GetChildAtIndex(i) if self.fields else None
 
 
+def _dyn_value(valobj):
+    """The value behind a trait object (milestone Y, plan §36.6.8, YD43):
+    the vtable word's symbol, the DWARF variable of that name, its type's
+    `concrete` member's element type, and the data pointer read as one.
+    None for a null one; the string "nodebug" without the information."""
+    v = valobj.GetNonSyntheticValue()
+    vt = v.GetChildMemberWithName("vtable").GetValueAsUnsigned(0)
+    data = v.GetChildMemberWithName("pointer").GetValueAsUnsigned(0)
+    if vt == 0:
+        return None
+    target = valobj.GetTarget()
+    sym = target.ResolveLoadAddress(vt).GetSymbol()
+    if not sym.IsValid():
+        return "nodebug"
+    var = target.FindFirstGlobalVariable(sym.GetName())
+    if not var.IsValid():
+        return "nodebug"
+    conc = var.GetType().GetFieldAtIndex(var.GetType().GetNumberOfFields() - 1)
+    if not conc.IsValid() or conc.GetName() != "concrete":
+        return "nodebug"
+    t = conc.GetType().GetArrayElementType()
+    return valobj.CreateValueFromAddress("*", data, t)
+
+
+def dyn_summary(valobj, internal_dict, options=None):
+    """A trait object, `box dyn Shape`: the value behind it (`Sq { side:
+    3 }`), `null`, or `<dyn Shape>` without debug information."""
+    x = _dyn_value(valobj)
+    if x is None:
+        return "null"
+    if isinstance(x, str):
+        name = valobj.GetTypeName()
+        return "<" + name[name.index("dyn "):] + ">"
+    return x.GetSummary() or x.GetValue() or x.GetTypeName()
+
+
+class DynSynth:
+    """A trait object: the children of the value behind it."""
+
+    def __init__(self, valobj, internal_dict):
+        self.valobj = valobj
+        self.update()
+
+    def update(self):
+        x = _dyn_value(self.valobj)
+        self.x = None if x is None or isinstance(x, str) else x
+        return False
+
+    def num_children(self):
+        return self.x.GetNumChildren() if self.x else 0
+
+    def has_children(self):
+        return self.num_children() > 0
+
+    def get_child_index(self, name):
+        return self.x.GetIndexOfChildWithName(name) if self.x else -1
+
+    def get_child_at_index(self, i):
+        return self.x.GetChildAtIndex(i) if self.x else None
+
+
 def fixed_text(bits):
     """A `fixed.Fixed` (milestone I) as lib/fixed.kl's `Display` writes it:
     the shortest decimal that reads back as the same number."""
@@ -294,6 +355,8 @@ def __lldb_init_module(debugger, internal_dict):
         'type summary add -e -w %s -F %s.tuple_summary -x "^\\(.+\\)$"' % (CATEGORY, m),
         'type summary add -e -w %s -F %s.closure_summary -x "^\\{closure@.+\\}(<.*>)?$"' % (CATEGORY, m),
         'type summary add -e -w %s -F %s.range_summary -x "^Range(Inclusive)?<[iu](8|16|32|64)>$"' % (CATEGORY, m),
+        'type summary add -e -w %s -F %s.dyn_summary -x "^(box |\\*const |\\*)dyn .+$"' % (CATEGORY, m),
+        'type synthetic add -w %s -l %s.DynSynth -x "^(box |\\*const |\\*)dyn .+$"' % (CATEGORY, m),
         "type summary add -v -w %s -F %s.f64_summary f64" % (CATEGORY, m),
         "type summary add -e -w %s -F %s.fixed_summary fixed.Fixed" % (CATEGORY, m),
         "type format add -p -r -w %s -f decimal i8" % CATEGORY,

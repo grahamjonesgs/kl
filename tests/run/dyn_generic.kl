@@ -1,0 +1,123 @@
+// Trait objects in generic code (milestone Y, plan §36.8.6, §36.4.2): a
+// generic body coercing its `T` (one vtable per instance), a dyn type
+// naming a type parameter, generic structs and enums holding trait
+// objects, `box e` waiting for its context in U's inference (YD32,
+// YD40), the arguments of two dyn types unified (`feed`).
+
+trait Shape {
+    fn area(self) -> i64;
+}
+
+struct Sq {
+    s: i64,
+}
+
+struct Rect {
+    w: i64,
+    h: i64,
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s * self.s
+    }
+}
+
+impl Shape for Rect {
+    fn area(self) -> i64 {
+        self.w * self.h
+    }
+}
+
+struct Holder<T> {
+    item: T,
+}
+
+enum Slot<T> {
+    Empty,
+    Full(T),
+}
+
+fn boxed<T: Shape>(x: T) -> box dyn Shape {
+    box x
+}
+
+fn pick<T>(a: T, b: T) -> T {
+    let _ = b;
+    a
+}
+
+fn keep2<T>(x: T, v: *[dyn]T) {
+    append(v, x);
+}
+
+fn put<T>(x: T, b: box T) -> T {
+    let _ = b;
+    x
+}
+
+trait Sink<T> {
+    fn put(var self, x: T);
+    fn total(self) -> i64;
+}
+
+struct Acc {
+    n: i64,
+}
+
+impl Sink<i16> for Acc {
+    fn put(var self, x: i16) {
+        self.n += x as i64;
+    }
+    fn total(self) -> i64 {
+        self.n
+    }
+}
+
+impl Sink<i64> for Acc {
+    fn put(var self, x: i64) {
+        self.n += 10 * x;
+    }
+    fn total(self) -> i64 {
+        self.n
+    }
+}
+
+fn feed<T>(s: *dyn Sink<T>, x: T) {
+    s.put(x);
+}
+
+fn sink_of<T>(n: i64) -> box dyn Sink<T> where Acc: Sink<T> {
+    box Acc { n: n }
+}
+
+fn main() {
+    let a = boxed(Sq { s: 2 });
+    let b = boxed(Rect { w: 2, h: 5 });
+    print(a.area(), " ", b.area(), "\n");
+    let p: box dyn Shape = pick(box Sq { s: 3 }, box Rect { w: 1, h: 3 });
+    let h: Holder<box dyn Shape> = Holder { item: box Sq { s: 4 } };
+    let s: Slot<box dyn Shape> = Slot.Full(box Rect { w: 2, h: 3 });
+    var v: [dyn]box dyn Shape = [];
+    keep2(box Sq { s: 5 }, &v);
+    let y: u8 = 5;
+    let r = put(7, box y);
+    print(p.area(), " ", h.item.area(), " ", v[0].area(), " ", r, "\n");
+    match s {
+        Slot.Full(x) => print(x.area(), "\n"),
+        Slot.Empty => {}
+    }
+    var k: box dyn Sink<i16> = box Acc { n: 0 };
+    feed(k, 5);
+    var m = sink_of.<i64>(1);
+    feed(m, 2);
+    print(k.total(), " ", m.total(), "\n");
+    let o: Option<box dyn Shape> = None;
+    print(o.is_none(), "\n");
+}
+
+// out: 4 10
+// out: 9 16 25 7
+// out: 6
+// out: 5 21
+// out: true

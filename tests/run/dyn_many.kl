@@ -1,0 +1,626 @@
+// The cost of trait objects in space (milestone Y, plan §36.6.9): 30
+// types behind one 4-method trait, each coerced and called through every
+// slot; its `.text` and `.rodata` against tests/run/dyn_many_enum.kl's
+// same program with an enum and a `match` are in plan §36's status.
+
+trait Thing {
+    fn a(self) -> i64;
+    fn b(self, x: i64) -> i64;
+    fn c(var self);
+    fn d(self) -> bool;
+}
+
+struct T0 {
+    v: i64,
+}
+
+impl Thing for T0 {
+    fn a(self) -> i64 {
+        self.v + 0
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 0
+    }
+    fn c(var self) {
+        self.v += 1;
+    }
+    fn d(self) -> bool {
+        self.v % 2 == 0
+    }
+}
+
+struct T1 {
+    v: i64,
+}
+
+impl Thing for T1 {
+    fn a(self) -> i64 {
+        self.v + 1
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 1
+    }
+    fn c(var self) {
+        self.v += 2;
+    }
+    fn d(self) -> bool {
+        self.v % 3 == 0
+    }
+}
+
+struct T2 {
+    v: i64,
+}
+
+impl Thing for T2 {
+    fn a(self) -> i64 {
+        self.v + 2
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 2
+    }
+    fn c(var self) {
+        self.v += 3;
+    }
+    fn d(self) -> bool {
+        self.v % 4 == 0
+    }
+}
+
+struct T3 {
+    v: i64,
+}
+
+impl Thing for T3 {
+    fn a(self) -> i64 {
+        self.v + 3
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 3
+    }
+    fn c(var self) {
+        self.v += 4;
+    }
+    fn d(self) -> bool {
+        self.v % 5 == 0
+    }
+}
+
+struct T4 {
+    v: i64,
+}
+
+impl Thing for T4 {
+    fn a(self) -> i64 {
+        self.v + 4
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 4
+    }
+    fn c(var self) {
+        self.v += 5;
+    }
+    fn d(self) -> bool {
+        self.v % 6 == 0
+    }
+}
+
+struct T5 {
+    v: i64,
+}
+
+impl Thing for T5 {
+    fn a(self) -> i64 {
+        self.v + 5
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 5
+    }
+    fn c(var self) {
+        self.v += 6;
+    }
+    fn d(self) -> bool {
+        self.v % 2 == 0
+    }
+}
+
+struct T6 {
+    v: i64,
+}
+
+impl Thing for T6 {
+    fn a(self) -> i64 {
+        self.v + 6
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 6
+    }
+    fn c(var self) {
+        self.v += 7;
+    }
+    fn d(self) -> bool {
+        self.v % 3 == 0
+    }
+}
+
+struct T7 {
+    v: i64,
+}
+
+impl Thing for T7 {
+    fn a(self) -> i64 {
+        self.v + 7
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 7
+    }
+    fn c(var self) {
+        self.v += 1;
+    }
+    fn d(self) -> bool {
+        self.v % 4 == 0
+    }
+}
+
+struct T8 {
+    v: i64,
+}
+
+impl Thing for T8 {
+    fn a(self) -> i64 {
+        self.v + 8
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 8
+    }
+    fn c(var self) {
+        self.v += 2;
+    }
+    fn d(self) -> bool {
+        self.v % 5 == 0
+    }
+}
+
+struct T9 {
+    v: i64,
+}
+
+impl Thing for T9 {
+    fn a(self) -> i64 {
+        self.v + 9
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 9
+    }
+    fn c(var self) {
+        self.v += 3;
+    }
+    fn d(self) -> bool {
+        self.v % 6 == 0
+    }
+}
+
+struct T10 {
+    v: i64,
+}
+
+impl Thing for T10 {
+    fn a(self) -> i64 {
+        self.v + 10
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 10
+    }
+    fn c(var self) {
+        self.v += 4;
+    }
+    fn d(self) -> bool {
+        self.v % 2 == 0
+    }
+}
+
+struct T11 {
+    v: i64,
+}
+
+impl Thing for T11 {
+    fn a(self) -> i64 {
+        self.v + 11
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 11
+    }
+    fn c(var self) {
+        self.v += 5;
+    }
+    fn d(self) -> bool {
+        self.v % 3 == 0
+    }
+}
+
+struct T12 {
+    v: i64,
+}
+
+impl Thing for T12 {
+    fn a(self) -> i64 {
+        self.v + 12
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 12
+    }
+    fn c(var self) {
+        self.v += 6;
+    }
+    fn d(self) -> bool {
+        self.v % 4 == 0
+    }
+}
+
+struct T13 {
+    v: i64,
+}
+
+impl Thing for T13 {
+    fn a(self) -> i64 {
+        self.v + 13
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 13
+    }
+    fn c(var self) {
+        self.v += 7;
+    }
+    fn d(self) -> bool {
+        self.v % 5 == 0
+    }
+}
+
+struct T14 {
+    v: i64,
+}
+
+impl Thing for T14 {
+    fn a(self) -> i64 {
+        self.v + 14
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 14
+    }
+    fn c(var self) {
+        self.v += 1;
+    }
+    fn d(self) -> bool {
+        self.v % 6 == 0
+    }
+}
+
+struct T15 {
+    v: i64,
+}
+
+impl Thing for T15 {
+    fn a(self) -> i64 {
+        self.v + 15
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 15
+    }
+    fn c(var self) {
+        self.v += 2;
+    }
+    fn d(self) -> bool {
+        self.v % 2 == 0
+    }
+}
+
+struct T16 {
+    v: i64,
+}
+
+impl Thing for T16 {
+    fn a(self) -> i64 {
+        self.v + 16
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 16
+    }
+    fn c(var self) {
+        self.v += 3;
+    }
+    fn d(self) -> bool {
+        self.v % 3 == 0
+    }
+}
+
+struct T17 {
+    v: i64,
+}
+
+impl Thing for T17 {
+    fn a(self) -> i64 {
+        self.v + 17
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 17
+    }
+    fn c(var self) {
+        self.v += 4;
+    }
+    fn d(self) -> bool {
+        self.v % 4 == 0
+    }
+}
+
+struct T18 {
+    v: i64,
+}
+
+impl Thing for T18 {
+    fn a(self) -> i64 {
+        self.v + 18
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 18
+    }
+    fn c(var self) {
+        self.v += 5;
+    }
+    fn d(self) -> bool {
+        self.v % 5 == 0
+    }
+}
+
+struct T19 {
+    v: i64,
+}
+
+impl Thing for T19 {
+    fn a(self) -> i64 {
+        self.v + 19
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 19
+    }
+    fn c(var self) {
+        self.v += 6;
+    }
+    fn d(self) -> bool {
+        self.v % 6 == 0
+    }
+}
+
+struct T20 {
+    v: i64,
+}
+
+impl Thing for T20 {
+    fn a(self) -> i64 {
+        self.v + 20
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 20
+    }
+    fn c(var self) {
+        self.v += 7;
+    }
+    fn d(self) -> bool {
+        self.v % 2 == 0
+    }
+}
+
+struct T21 {
+    v: i64,
+}
+
+impl Thing for T21 {
+    fn a(self) -> i64 {
+        self.v + 21
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 21
+    }
+    fn c(var self) {
+        self.v += 1;
+    }
+    fn d(self) -> bool {
+        self.v % 3 == 0
+    }
+}
+
+struct T22 {
+    v: i64,
+}
+
+impl Thing for T22 {
+    fn a(self) -> i64 {
+        self.v + 22
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 22
+    }
+    fn c(var self) {
+        self.v += 2;
+    }
+    fn d(self) -> bool {
+        self.v % 4 == 0
+    }
+}
+
+struct T23 {
+    v: i64,
+}
+
+impl Thing for T23 {
+    fn a(self) -> i64 {
+        self.v + 23
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 23
+    }
+    fn c(var self) {
+        self.v += 3;
+    }
+    fn d(self) -> bool {
+        self.v % 5 == 0
+    }
+}
+
+struct T24 {
+    v: i64,
+}
+
+impl Thing for T24 {
+    fn a(self) -> i64 {
+        self.v + 24
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 24
+    }
+    fn c(var self) {
+        self.v += 4;
+    }
+    fn d(self) -> bool {
+        self.v % 6 == 0
+    }
+}
+
+struct T25 {
+    v: i64,
+}
+
+impl Thing for T25 {
+    fn a(self) -> i64 {
+        self.v + 25
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 25
+    }
+    fn c(var self) {
+        self.v += 5;
+    }
+    fn d(self) -> bool {
+        self.v % 2 == 0
+    }
+}
+
+struct T26 {
+    v: i64,
+}
+
+impl Thing for T26 {
+    fn a(self) -> i64 {
+        self.v + 26
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 26
+    }
+    fn c(var self) {
+        self.v += 6;
+    }
+    fn d(self) -> bool {
+        self.v % 3 == 0
+    }
+}
+
+struct T27 {
+    v: i64,
+}
+
+impl Thing for T27 {
+    fn a(self) -> i64 {
+        self.v + 27
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 27
+    }
+    fn c(var self) {
+        self.v += 7;
+    }
+    fn d(self) -> bool {
+        self.v % 4 == 0
+    }
+}
+
+struct T28 {
+    v: i64,
+}
+
+impl Thing for T28 {
+    fn a(self) -> i64 {
+        self.v + 28
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 28
+    }
+    fn c(var self) {
+        self.v += 1;
+    }
+    fn d(self) -> bool {
+        self.v % 5 == 0
+    }
+}
+
+struct T29 {
+    v: i64,
+}
+
+impl Thing for T29 {
+    fn a(self) -> i64 {
+        self.v + 29
+    }
+    fn b(self, x: i64) -> i64 {
+        self.v * x + 29
+    }
+    fn c(var self) {
+        self.v += 2;
+    }
+    fn d(self) -> bool {
+        self.v % 6 == 0
+    }
+}
+
+fn main() {
+    var all: [dyn]box dyn Thing = [];
+    append(&all, box T0 { v: 0 });
+    append(&all, box T1 { v: 1 });
+    append(&all, box T2 { v: 2 });
+    append(&all, box T3 { v: 3 });
+    append(&all, box T4 { v: 4 });
+    append(&all, box T5 { v: 5 });
+    append(&all, box T6 { v: 6 });
+    append(&all, box T7 { v: 7 });
+    append(&all, box T8 { v: 8 });
+    append(&all, box T9 { v: 9 });
+    append(&all, box T10 { v: 10 });
+    append(&all, box T11 { v: 11 });
+    append(&all, box T12 { v: 12 });
+    append(&all, box T13 { v: 13 });
+    append(&all, box T14 { v: 14 });
+    append(&all, box T15 { v: 15 });
+    append(&all, box T16 { v: 16 });
+    append(&all, box T17 { v: 17 });
+    append(&all, box T18 { v: 18 });
+    append(&all, box T19 { v: 19 });
+    append(&all, box T20 { v: 20 });
+    append(&all, box T21 { v: 21 });
+    append(&all, box T22 { v: 22 });
+    append(&all, box T23 { v: 23 });
+    append(&all, box T24 { v: 24 });
+    append(&all, box T25 { v: 25 });
+    append(&all, box T26 { v: 26 });
+    append(&all, box T27 { v: 27 });
+    append(&all, box T28 { v: 28 });
+    append(&all, box T29 { v: 29 });
+    var s = 0;
+    for i in 0..all.len {
+        all[i].c();
+        s += all[i].a() + all[i].b(2);
+        if all[i].d() {
+            s += 1000;
+        }
+    }
+    print(s, "\n");
+}
+
+// out: 10520

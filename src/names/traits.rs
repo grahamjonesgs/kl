@@ -310,7 +310,7 @@ pub(super) fn trait_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDec
         diags.push(Diag::error(f.name.span, format!("trait `{}` has a constant and a function named `{name}`", crate::modules::shown_key(&tkey))).note(Some(c.span), "the constant is here"));
     }
     let idx = g.traits.defs[tid.0].methods.len();
-    g.traits.defs[tid.0].methods.push(TraitMethod { name: name.clone(), func: id, provided, recv: md.recv.is_some() });
+    g.traits.defs[tid.0].methods.push(TraitMethod { name: name.clone(), func: id, provided, recv: md.recv.is_some(), dispatch: crate::types::Dispatch::Unknown });
     g.func_ids.insert(key.clone(), id);
     g.funcs.push(FnSig {
         key,
@@ -694,7 +694,14 @@ pub(super) fn impl_heads(g: &mut Globals, module: &ast::Module, diags: &mut Diag
         let Some(&idx) = g.impl_ids.get(&i.id) else { continue };
         let params = g.traits.impls[idx].params.clone();
         let sc = Scope { params: &params, self_ty: None, behind_ptr: false };
-        let ty = g.resolve_in(&i.head, sc, diags);
+        // `impl Tr for dyn Tr` (milestone Y, plan §36.8.7; Rust's E0371).
+        let ty = if let ast::TypeExprKind::Object(b) = &i.head.kind {
+            let shown = format!("dyn {}", crate::parser::bound_text(b));
+            diags.push(Diag::error(i.head.span, format!("`{shown}` has no size, so it has no `impl`s of its own: implement the trait for the types, or for `box T`")).note(None, "a trait object's methods are its trait's, called through its table"));
+            Type::Error
+        } else {
+            g.resolve_in(&i.head, sc, diags)
+        };
         g.traits.impls[idx].ty = ty.clone();
         let tid = g.traits.impls[idx].trait_;
         if tid.0 == usize::MAX || ty.contains_error() {

@@ -114,6 +114,14 @@ no npm, no build step.
   definition (lib/slice.kl's helper), and `collect`, `partition`, `rev`
   and the other `DoubleEndedIterator` methods on iterators (the guide's
   chapters 12 and 22).
+- **Trait objects** (0.13.0): `dyn` before a trait's name is highlighted.
+  The language server completes the traits that can be `dyn` after `box
+  dyn `, `*dyn ` and `*const dyn `, and a trait object's methods after
+  `.` (a `box dyn Iterator`'s every `Iterator` method); hover and go to
+  definition on a call through one show the trait's method; the quick
+  fixes insert `box ` where a `box dyn` is expected and write `drop(b)`
+  for `free(b)` of one (the guide's chapters 11 and 22). lldb shows the
+  value behind a trait object, found through its vtable (`kl_lldb.py`).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

@@ -837,7 +837,124 @@ Graham may reorder):
   borrowing iterators (`xs.iter()`), `IntoIterator`, closures that capture
   by reference.
 - **Y: `dyn Trait`** (vtables): stored closures (`box dyn Fn`), callback
-  tables.
+  tables. Chosen by Graham 2026-12-03, after E (V-b, borrowing iterators
+  and views in structs, saved for later). Branch `dyntrait`. **Y0**: the
+  design, plan §36, for the independent design review; nothing built.
+  Trait objects behind a pointer only, `box dyn Tr` (an owner), `*dyn Tr`
+  and `*const dyn Tr` (views), each `{ data, vtable }`, a new type kind
+  `DynPtr` in klc; `box e`, a new prefix expression putting a value on the
+  heap (needed for closures, whose type `alloc` can't name); the unsizing
+  coercion at main's expected-type sites and by `as`, never inferring a
+  type parameter; nothing behind a trait object holds a view (only value
+  closures, no V-a view instance), so `box dyn` is a plain owner and
+  `*dyn` a plain view; object safety as Rust's with `where Self: Sized`
+  implied on each method that can't be dispatched (generic, a `where`,
+  no receiver, `Self` beyond the receiver), refused at the call, so
+  `Iterator` is `dyn Iterator<Item = T>`; by-value methods dispatched
+  through a `box dyn`, consuming it (state machines, `FnOnce`); Rust's
+  vtable layout with slots filled only for methods the program calls
+  through that dyn type; `box dyn Iterator` and `box dyn Fn..` implement
+  their traits (Rust's `Box` impls), so boxed adapter chains can be
+  returned and boxed closures given to generic code; calls through a
+  null trait object panic; drops through the vtable; `free` refused;
+  `==` by data address; print through a `Display`/`Debug` supertrait or
+  `<dyn Tr>`; handlers checked against every slot function of the dyn
+  type; no C, no upcasting, no downcasting, no `impl` for `dyn`. One
+  milestone in four steps (Y1 syntax, Y2 trait objects, Y3 closures,
+  iterators and handlers, Y4 tools, docs and the board), with a board
+  demo of a switch callback table and a corpus of about 1,500 programs
+  with Rust twins. 54 probes, most with Rust twins (§36.13): Y refuses where
+  rustc accepts only views inside trait objects and upcasting (the
+  costs, §36.17). Decisions YD1–YD29, decided by Claude, for Graham to
+  review (plan §36.18). **Y0b**: the design review's answers (plan
+  §36.19: 1 BLOCKER, 2 MAJOR, 6 MINOR, 9 NIT, all answered). `box e`
+  refuses every view-like type, V-a's view instances included (main's `&`
+  rule exempts them, so `box` of an adapter whose closure views a `var`
+  would have been an owner holding a view: a dangling `box dyn
+  Iterator`), the `box dyn` coercion checks it again, and mono checks it
+  always (YD30); a slot is the method's function value, so klc's built-in
+  implementations (ranges, operators, a trait object's own `Fn`) have
+  slots (YD31); `box e` waits for its context in U's inference, so
+  `Holder { item: box Sq {..} }` and `pick(box Sq {..}, box Rect {..})`
+  coerce (YD32); **for Graham**: a `*dyn FnMut` may view a view closure or
+  view instance, carrying VA32's loans, so Rust's `&mut dyn FnMut`
+  callback idiom works (YD33; the soundness argument in §36.19; the
+  alternative is Y0's refusal); the concrete type in DWARF, not parsed
+  from symbols (YD34); an explicit audit of klc's default arms over
+  `Type` (YD35); supertrait slots per trait instance (YD36); object
+  safety from trait headers, cycles refused (YD37). **For Graham** (YD38):
+  interrupt-driven callback tables stay impossible in Y (a handler can't
+  share boxes with `main` or allocate, and calls through a global table
+  are refused); a later top-level constant table of `*const dyn` of
+  static values would give them. **Y0c**: the verification's answers
+  (plan §36.20: 0 BLOCKER, 1 MAJOR, 3 MINOR, 8 NIT; YD33 found sound given
+  the MAJOR's fix, no eighth route for YD30). A `*dyn`'s view target is
+  its erased concrete type, so tuples, `Option`s and closures holding one
+  stay views and a `*dyn` result has its sources (YD39); `box e` before
+  literals and `&e` waiting when a trait object is expected (YD40; `run(&c,
+  5)` with `T` inside the dyn type's arguments a listed cost); `box e`
+  coerces to a sibling's trait object in `if`/`match`/arrays (YD41); `as`
+  checks its operand against a trait object target (YD42); lldb through
+  the vtable symbol's DWARF variable and a `[0]S` member (YD43); J's and
+  V-a's walks and every walk over the typed tree audited for the new
+  nodes (YD44); invariant 3 at `box` sites (YD45); vtable names through
+  `unique_symbols` (YD46). **Y0d**: the second verification's answers
+  (plan §36.21: 0 BLOCKER, 1 MAJOR, 3 MINOR, 2 NIT). A `*dyn` is a plain
+  view to V-a's `closure_held`, so it is never admitted as a type argument
+  (the default arm made it closure-held: a read of freed memory through
+  `set(&w, Wrap { x: &b as *const dyn Shape })`), with every V-a and J
+  type predicate's answer listed (YD47); the erased target reached only
+  from types that could implement the trait (YD48); YD40's `&e` clause
+  withdrawn (`pick(&s, &r)` into a `*const dyn` is U's view refusal, a
+  cost); the walks' audit redone per function (YD49); a dyn type's
+  arguments as main's generic-trait arguments (YD50). Y's build follows
+  E's. **Y built** (branch `dyntrait`, plan §36.22–§36.24; Y1 79ca115 ...
+  Y4, WIP commits): `box e`; `box dyn Tr`, `*dyn Tr`, `*const dyn Tr` as
+  `Type::DynPtr`; object safety at each dyn type; the coercion at every
+  expected-type site and `as`; calls through vtables (`H::DynCall`), the
+  lazy-slot worklist and shims in mono.rs; drops, printing, `==` through
+  the vtable; `dyn Fn` values called, `box dyn Iterator` an iterator,
+  `*dyn FnMut`/`*dyn Iterator` of view closures and adapters (YD33);
+  handlers walked through every slot function; DWARF and kl_lldb.py
+  showing the value behind a trait object; the language server, klc doc,
+  Vim/VS Code 0.13.0; the guide; the board demo (examples/dyn_switches.kl,
+  a callback table of switch handlers, and its mock twin). New decisions
+  YD51–YD66, decided by Claude, for Graham to review (plan §36.23; YD33
+  and YD38 still flagged). The governing-rule check (main's klc against
+  Y's over 1483 programs, 9078 builds): 0 newly refused, 0 IR
+  differences, 0 output differences but V-a's known noise, diagnostics
+  different only for 3 programs main refuses (tests/fail/traits_syntax.kl
+  and chapter 11's example, as designed, and tests/fail/vareview_esc_e02.kl,
+  whose `box m` was main's syntax error and is now Y's refusal of a box
+  holding a view instance); tests/ir.sums only added to. The corpus (945
+  programs against rustc): 895 run by both with the same output (and the
+  same under `--checked --leak-check`, no leak), 50 refused by both (uses
+  after a move, moves out of an element), none by one only. Cost:
+  a call through a trait object is +20 cycles at -O0 on klausscc and
+  +30.5 at -O2 (4.6 times an inlined direct call; the same as a direct
+  call where LLVM sees the object); 30 types behind one
+  4-method trait cost +4.8 KB of `.text` on x86-64, +7.4 KB on bare metal
+  against an enum and a `match`. Left for the reviews: plan §36.24's
+  list. **Main merged** into `dyntrait` (2ca551f, E's 881c9c0; Y's
+  extension version 0.13.0, Y's call test renamed dyn_obj_methods).
+  **Built reviews** (2026-12-03, ~/.cache/kl-y-built-review: core 0
+  BLOCKER, 3 MAJOR, 1 MINOR, 2 NIT; tools 0 BLOCKER, 1 MAJOR, 3 MINOR, 6
+  NIT): **fixed** in Yf-1–Yf-16 (plan §36.25): nested trait objects'
+  `fmt` slots (a call of null) and an empty slot a compile-time error;
+  handlers walk printed trait objects' slots; no panic on a `var` global
+  of a `box dyn Fn` called in an initial value; YD18 built (call-only
+  `*dyn Fn..`) and a `*dyn Fn` is `FnMut`, not `Fn` (found by the new
+  corpus); tuple names; messages, the language server, klc doc, the
+  -O2 cost with real dispatch (+30.5 cycles a call), the emulator's
+  debugger job. Not done: the `var` quick fix through a `let` box.
+  Decided by Claude, for Graham to review: YD67–YD70. Against main's
+  klc after E: 1546 programs, 10359 builds, 0 newly refused, 0 IR
+  differences, the same 3 diagnostics differences; corpora unchanged
+  (945 + 75) and the reviews' shapes (140 programs: none accepted by Kl
+  only, 4 refused by Kl only for YD13's upcasting; 35 handler programs
+  refused exactly when they use the heap). `cargo test` release and
+  debug 195 + 9541 passed, 0 failed; vscode-test 145. Kits built from
+  c35a990. Next: a verification of the fixes, then the board.
 - Then the smaller items: `DoubleEndedIterator`, user blanket `impl`s, a
   growable `Vec` and `collect`, lazy loading of lib/iter.kl.
 

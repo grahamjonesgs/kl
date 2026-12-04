@@ -210,6 +210,59 @@ sorts and `retain` (chapter 5) only call their closure, so it may hold
 views; the lazy iterator adapters (`map`, `filter`, ...) keep it, so it
 can't (chapter 12 has the rewrites).
 
+### Storing closures: `box dyn Fn`
+
+A closure's type can't be written, so a struct field, a table or a
+function's result can't hold one directly. A **trait object** of an `Fn`
+trait can (chapter 11): `box dyn Fn(i64) -> bool`, `box dyn FnMut(u8)`,
+`box dyn FnOnce() -> String`. A closure under `box` where one is expected
+takes its parameter types from it; it must hold no view (a `move` closure
+keeps its own copies). A field of such a type is called as `self.f(x)`.
+
+```kl
+struct Button {
+    label: str,
+    presses: i64,
+    on_press: box dyn FnMut(i64) -> bool,
+}
+
+impl Button {
+    fn press(var self) -> bool {
+        self.presses += 1;
+        self.on_press(self.presses)
+    }
+}
+
+fn main() {
+    let limit = 2;
+    var buttons = [
+        Button { label: "count", presses: 0, on_press: box move |n| n <= limit },
+        Button { label: "loud", presses: 0, on_press: box |n| { print("loud ", n, "\n"); true } },
+    ];
+    for _ in 0..3 {
+        for i in 0..2 {
+            if !buttons[i].press() {
+                print(buttons[i].label, " refused\n");
+            }
+        }
+    }
+    let double: box dyn Fn(i64) -> i64 = box |x| x * 2;
+    print(double(21), "\n");
+}
+```
+```text output
+loud 1
+loud 2
+count refused
+loud 3
+42
+```
+
+A view closure (one that views a `var`) can't be boxed, but it can be
+given as a view: `fn run(f: *dyn FnMut(i64))` takes `&c` of any closure
+or function value with that signature, and its one compiled body serves
+them all (Rust's `&mut dyn FnMut`).
+
 ## C-like enums
 
 ```kl

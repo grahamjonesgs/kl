@@ -1,0 +1,84 @@
+// The cost of a call through a trait object (milestone Y, plan §36.6.9): a
+// loop of calls of a small method direct, through a `*const dyn` and
+// through a `box dyn`, timed with `cpu.cycle()`. The trait object is
+// picked at run time from a `[dyn]box dyn` of two types (`DATA[1]`), so
+// the call is dispatched at every optimization level (the built review's
+// tools MINOR 2: a constant one was devirtualized at -O2). Each loop reads
+// its numbers from a `shared` array (volatile reads), so LLVM keeps every
+// loop between its two clock reads. The output is booleans only; the
+// counts at -O0 and -O2 are in plan §36's status (from a copy that prints
+// them).
+use cpu;
+
+shared var DATA: [16]i64 = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3];
+
+trait Weigh {
+    fn weigh(self, i: i64) -> i64;
+}
+
+struct Scale {
+    k: i64,
+}
+
+struct Other {
+    k: i64,
+}
+
+impl Weigh for Scale {
+    fn weigh(self, i: i64) -> i64 {
+        DATA[i % 16] * self.k
+    }
+}
+
+impl Weigh for Other {
+    fn weigh(self, i: i64) -> i64 {
+        DATA[i % 16] + self.k
+    }
+}
+
+fn direct(s: *const Scale, n: i64) -> i64 {
+    var t = 0;
+    for i in 0..n {
+        t += s.weigh(i);
+    }
+    t
+}
+
+fn through(s: *const dyn Weigh, n: i64) -> i64 {
+    var t = 0;
+    for i in 0..n {
+        t += s.weigh(i);
+    }
+    t
+}
+
+fn boxed(xs: *[dyn]box dyn Weigh, k: i64, n: i64) -> i64 {
+    var t = 0;
+    for i in 0..n {
+        t += xs[k].weigh(i);
+    }
+    t
+}
+
+fn main() {
+    var xs: [dyn]box dyn Weigh = [];
+    append(&xs, box Other { k: 1 }, box Scale { k: 3 });
+    let s = Scale { k: 3 };
+    let pick = DATA[1];
+    let t0 = cpu.cycle();
+    let a = direct(&s, 2000);
+    let t1 = cpu.cycle();
+    let c = through(xs[pick], 2000);
+    let t2 = cpu.cycle();
+    let d = boxed(&xs, pick, 2000);
+    let t3 = cpu.cycle();
+    let (dc, vc, bc) = (t1 - t0, t2 - t1, t3 - t2);
+    print("same sums: ", a == c && c == d, "\n");
+    print("through a view within 10 times direct: ", vc < 10 * dc, "\n");
+    print("through a box within 10 times direct: ", bc < 10 * dc, "\n");
+}
+
+// targets: baremetal
+// out: same sums: true
+// out: through a view within 10 times direct: true
+// out: through a box within 10 times direct: true

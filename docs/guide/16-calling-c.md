@@ -273,7 +273,9 @@ holds, `*T`), tagged unions (use a C-like enum or a struct), `Option` and
 `Result` (pass a value and a flag, or a raw pointer that is null for
 `None`; return an error code and the value through a pointer), tuples
 (declare a struct with the same fields, or pass the values one by one),
-arrays by value (pass a pointer), and structs that hold any of these.
+arrays by value (pass a pointer), trait objects (`box dyn Tr`, `*dyn Tr`:
+C has no vtables; pass a function value and a context pointer), and
+structs that hold any of these.
 
 ### Packed and aligned structs
 

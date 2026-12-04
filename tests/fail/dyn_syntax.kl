@@ -1,0 +1,26 @@
+// Trait objects' syntax (milestone Y, plan §36.3.2): `dyn A + B` is one
+// trait too many (Rust's E0225: only auto traits may be added, and Kl has
+// none), in every position where a type is written.
+
+trait A {
+    fn a(self) -> i64;
+}
+
+trait B {
+    fn b(self) -> i64;
+}
+
+fn one(x: *dyn A + B) {}
+
+struct S {
+    f: box dyn A + B,
+}
+
+fn main() {
+    let v: [dyn]box dyn A + B = [];
+}
+
+// error: dyn_syntax.kl:13:18: error: a trait object has one trait
+// error: help: declare one with both, `trait AB: A + B {}`, and `impl AB for S {}`
+// error: dyn_syntax.kl:16:18: error: a trait object has one trait
+// error: dyn_syntax.kl:20:27: error: a trait object has one trait

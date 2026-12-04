@@ -1,0 +1,18 @@
+// A module's types behind trait objects (milestone Y's tests/debug/dyn).
+pub trait Shape {
+    fn area(self) -> i64;
+}
+
+pub struct Sq {
+    side: i64,
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.side * self.side // in area
+    }
+}
+
+pub fn sq(side: i64) -> Sq {
+    Sq { side: side }
+}

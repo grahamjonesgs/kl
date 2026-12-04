@@ -115,6 +115,8 @@ n=2 3 0 0 true 200
 - **Contextual words**, ordinary names elsewhere: `use pub device reg interrupt
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
   linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type,
+  `dyn` in `[dyn]T` and before a trait's name in a type (a trait object;
+  `dyn` followed by `where` is a type named `dyn`),
   `extern`, `export` and `test` before `fn`, `extern` before `let` and `var`, and `impl` before a type's
   name.
 - **`Some`, `None`, `Ok`, `Err`**: the variants of `Option` and `Result`,
@@ -152,6 +154,8 @@ n=2 3 0 0 true 200
 | `box []T` | the owner of a slice on the heap (`alloc([]T, n)`); moves |
 | `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 16) |
 | `fn(A, B) -> R` | function value; `null` allowed |
+| `box dyn Tr` | a trait object: the owner of a value of some type that implements `Tr`, and its table of `Tr`'s methods; `box e` of a `box S` converts to it; moves; `null`; `==` by address; 16 bytes (chapter 11) |
+| `*dyn Tr`, `*const dyn Tr` | a view of such a value (writable, read-only); a `*S` and a box lend one; never stored (chapter 11) |
 | a closure's | `{closure@main.kl:12:15}`: each closure expression has its own, never written; `Copy` when its captures are; never compared or printed; a view (a *view closure*) when it captures a view (chapter 7) |
 | `Option<T>` | `Some(x)` or `None` (chapter 9); an owner if T is one, a view if T is one |
 | `Result<T, E>` | `Ok(x)` or `Err(e)`; an owner if T or E is one, a view if T or E is one (not both) |
@@ -171,6 +175,15 @@ read-only data (a `let`, a parameter, or anything reached through a `const`
 view) is `const`. What an owner holds (a box's value, a `[dyn]` array's
 elements) is as writable as the place holding the owner. Chapter 5,
 "Read-only views".
+
+`dyn Tr` is written only directly behind `box`, `*` or `*const`; its
+trait is written as a bound is (`dyn Sink<i64>`, `dyn Iterator<Item =
+u8>`, `dyn Fn(i64) -> bool`), every associated type bound; `dyn A + B` is
+refused. The conversion to a trait object happens where one is expected
+and by `as`, never inferring a type parameter; a closure under `box` takes
+its signature from an expected `box dyn Fn(..)`. `box e` evaluates `e`,
+then allocates: a prefix operator, as `-` and `&` (`box x.f()` boxes the
+call, `box |x| x + 1` the whole closure).
 
 **Owners** (`box T`, `box []T`, `[dyn]T`, String, and structs, enums and
 arrays holding one) move on `let`, assignment, passing and returning; an
@@ -619,8 +632,21 @@ an associated type.)
   a `str`, a view; or `` `size` is a method of the trait `Size`, which a
   `bool` doesn't implement ``. A trait's methods are found only in
   files that see it: its module, or one that `use`s it.
-- Dispatch is static: no `dyn Trait`, no trait objects, no vtables. An
-  enum with a variant for each type and a `match` stands in.
+- Dispatch is static, but through a **trait object** (`box dyn Tr`, `*dyn
+  Tr`, `*const dyn Tr`, chapter 11): a fat pointer, the value's address
+  and its type's vtable (drop, size, align, then a slot per method a trait
+  object can call: supertraits first, each trait instance once,
+  declaration order; a slot is filled only when the program calls it).
+  A method has a slot when it has a receiver, no type parameters or
+  `where` of its own and no other `Self`; a `self: Self` one only through
+  a `box dyn`, consuming it. A trait with an associated constant, a
+  supertrait naming `Self`, an unbound associated type, an unwritten
+  default naming `Self`, or one of the prelude's `Clone`, `Copy`,
+  `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Drop`, `From`, `Into`,
+  `TryFrom`, `TryInto` among its traits can't be `dyn`. A call through a
+  null trait object panics (`null pointer dereference`). A `box dyn Tr`
+  is an `Iterator` when `Tr` has it, and is called as a closure when `Tr`
+  is an `Fn` trait; it has no other trait of `Tr`'s.
 - **The prelude** (always in scope, `lib/prelude.kl`): `Clone` (`clone`),
   `Copy`, `PartialEq` (`eq`, `ne`), `Eq`, `PartialOrd` (`partial_cmp`,
   `lt`, `le`, `gt`, `ge`), `Ord` (`cmp`, `max`, `min`, `clamp`), `Debug`
@@ -682,7 +708,8 @@ an associated type.)
   `Greater`: `reverse`, `then`, `is_eq`, `is_ne`, `is_lt`, `is_gt`,
   `is_le`, `is_ge`), `cmp.max(a, b)`, `cmp.min(a, b)` for an `Ord` type,
   which drop the one not returned.
-- Not there: `dyn Trait`, `impl Trait` in a type, `unsafe trait`,
+- Not there: `dyn A + B`, `impl` for `dyn Tr` or `box dyn Tr`,
+  upcasting, downcasting, `impl Trait` in a type, `unsafe trait`,
   `?Sized`, blanket and per-instance `impl`s (and see Known limitations).
 
 ## Option and Result
@@ -1432,7 +1459,13 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `impl shapes.Shape for geo.Point` must be in the module of the trait or of the type `` | move the `impl` to `shapes` or to `geo` (the orphan rule) |
 | `` `impl Shape for box Node` is for one instance of a generic type `` | `impl<T: Shape> Shape for box T`: an `impl` is for all of a type |
 | `` `Bounded` can't be implemented for a `*const Square`: it is a view `` | implement it for the type the view points to, or for `String` |
-| `` Kl has no trait objects (`dyn Trait`) ``, `` a trait has no `where` clause ``, `` a struct has no `where` clause `` | not in Kl: an enum for several types; a trait's requirements are its supertraits and associated types' bounds, a struct's parameters take no bounds |
+| `` `dyn Shape` has no size: put it behind `box`, `*` or `*const` `` | write `box dyn Shape` (an owner) or `*const dyn Shape` (a view) |
+| `` `Sq` isn't `Shape`, which `box dyn Shape` needs `` | write the `impl Shape for Sq`, or convert another type |
+| `` `fold` can't be called through a `dyn Shape`: it is generic `` | call it on the concrete type, or give the trait a method taking `self` that does it |
+| `` a `box` keeps this closure, and it views `n` `` | make the closure `move`, keep the state in it, or pass it as a `*dyn FnMut(..)` |
+| `` `Ord` can't be a `dyn` type `` | a trait object of a trait without `Self` in its methods' arguments: write one for the job |
+| `` `free` of a `box dyn Shape` could leak what it owns `` | `drop(b)` |
+| `` a trait has no `where` clause ``, `` a struct has no `where` clause `` | not in Kl: a trait's requirements are its supertraits and associated types' bounds, a struct's parameters take no bounds |
 | `` a trait's type parameter takes no bounds ``, `` an associated type has no default ``, `` an associated type takes no parameters `` | the bound goes on the function or `impl` that needs it; every `impl` gives the type; no generic associated types |
 | `` an associated constant is written `let NAME: T`, Kl's constant, not `const` `` | write `let` |
 | `` an `impl` gives an associated type its value inside its braces, not in its header `` | `type Item = u8;` in the braces |
@@ -1512,8 +1545,19 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **Generics and traits** (chapters 10, 11 and 12): no default type
   arguments on structs, enums or functions, const generics, generic
   constants or `str` type arguments; a generic body can't `free` a `T` (it can `drop` one); klc's
-  libraries have little generic code. **No `dyn Trait`**: dispatch is
-  static, an enum stands in for values of several types. **No blanket
+  libraries have little generic code. **Trait objects** (chapter 11):
+  a `box dyn` holds no view (no closure viewing a variable: Rust's `Box<dyn
+  FnMut() + '_>`; a `*dyn FnMut` view takes one), no field holds a `*dyn`
+  (lifetimes), no upcasting (`box dyn Grow` to `box dyn Shape`), no
+  `impl` for `dyn Tr` or `box dyn Tr` (so a `box dyn Shape` isn't a
+  `Shape`), no `dyn A + B`, no downcasting, no operators, `[]` or `?`
+  through one, no `*raw dyn`, none across C; a callback table of boxes
+  can't be shared with an interrupt handler or called through a global
+  across a call; erasing a generic body's `F` to a `*dyn` keeps `F`, so a
+  closure that views a variable can't be given for it; a `*dyn` is no type
+  argument of a parameter that stores (one the function only calls takes
+  a `*dyn FnMut`/`*const dyn Fn`); the
+  conversion infers no type parameter (`run.<i16>(&c, 5)`). **No blanket
   `impl`s** (`impl<T: A> B for T`; `Into` and `TryInto` are klc's rules
   from `From` and `TryFrom`), or `impl`s for one instance (`Stack<i64>`), no
   `impl` for a view (`str`, `*T`, `[]T`: so no trait method on a `str`;

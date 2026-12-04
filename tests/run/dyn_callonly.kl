@@ -1,0 +1,36 @@
+// A `*dyn FnMut` and a `*const dyn Fn` given for a type parameter its
+// function only calls (YD18, plan §36.7.4; the built review's core MAJOR
+// 3): J's view rows, as for a view closure. `FnOnce` and `FnMut`
+// parameters take a `*dyn FnMut`; all three take a `*const dyn Fn`.
+
+fn run_once<F: FnOnce(i64)>(f: F) {
+    f(5);
+}
+
+fn run_mut<F: FnMut(i64)>(f: F) {
+    var f = f;
+    f(1);
+    f(3);
+}
+
+fn twice<F: Fn(i64) -> i64>(f: F) -> i64 {
+    f(1) + f(2)
+}
+
+fn main() {
+    var total = 0;
+    var c = |x: i64| total += x;
+    let d: *dyn FnMut(i64) = &c;
+    run_once(d);
+    run_mut(d);
+    let k = 10;
+    let g = |x: i64| x + k;
+    let e: *const dyn Fn(i64) -> i64 = &g;
+    print(twice(e), "\n");
+    run_mut(|x: i64| print(e(x), " "));
+    print("\n", total, "\n");
+}
+
+// out: 23
+// out: 11 13 
+// out: 9

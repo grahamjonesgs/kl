@@ -165,6 +165,15 @@ impl Mono {
             }
             return;
         }
+        // A method with a slot, called on a trait object (milestone Y,
+        // plan §36.8.4: a `box dyn Iterator`'s `next`, and its provided
+        // methods' calls of it): through the vtable.
+        if let Type::DynPtr(dt, _) = &targs[0]
+            && let Some(x) = self.dyn_forward(prog, e, dt, t, mi, &targs, at, diags)
+        {
+            *e = x;
+            return;
+        }
         // The rules (milestone I, plan §28.4): `x.into()` is `T.from(x)`,
         // `x.try_into()` is `T.try_from(x)`; resolved as those.
         let l = prog.traits.lang.clone();
@@ -337,6 +346,33 @@ impl Mono {
                 let f = if k == FnKind::Once { recv } else { value_of(recv) };
                 ex(H::CallIndirect(Box::new(f), args), ty)
             }
+            // A trait object (milestone Y, plan §36.8.3): through its vtable,
+            // the arguments spread.
+            Type::DynPtr(dt, v) => {
+                let d = prog.defs();
+                let l = prog.traits.lang.clone();
+                // A `box dyn` called by value: `call_once`, the box moved in;
+                // else the view's slot: `call` through a read-only one,
+                // `call_mut` through a writable one or a box.
+                let (name, obj) = match (v, k) {
+                    (View::Own, FnKind::Once) => ("call_once", recv),
+                    (View::Own, FnKind::Fn) => ("call", Expr { kind: H::Retype(Box::new(value_of(recv))), ty: Type::DynPtr(dt.clone(), View::Const), span }),
+                    (View::Own, FnKind::Mut) => ("call_mut", Expr { kind: H::Retype(Box::new(value_of(recv))), ty: Type::DynPtr(dt.clone(), View::Mut), span }),
+                    (View::Const, _) => ("call", if k == FnKind::Once { recv } else { value_of(recv) }),
+                    (_, _) => ("call_mut", if k == FnKind::Once { recv } else { value_of(recv) }),
+                };
+                let slots = crate::dynobj::slots(dt, &d);
+                let Some(slot) = slots.iter().position(|x| l.fn_kind(x.inst.trait_).is_some() && prog.traits.defs[x.inst.trait_.0].methods[x.mi].name == name) else {
+                    diags.push(Diag::error(span, format!("klc bug: no `{name}` slot in `{}`", crate::types::type_name(st, d, Form::Shown))));
+                    return ex(H::Bool(false), ty);
+                };
+                let decl = slots[slot].decl;
+                let mut all = vec![obj];
+                all.extend(args);
+                let call = ex(H::DynCall(decl, slot, all), ty);
+                self.dyn_nodes(prog, &call, at, diags);
+                call
+            }
             // Through a view: the view is `G`'s receiver.
             Type::Ptr(g, v) => {
                 let view = if k == FnKind::Once { recv } else { value_of(recv) };
@@ -352,9 +388,44 @@ impl Mono {
         }
     }
 
+    /// The call `e` of method `mi` of trait `t` on the trait object type
+    /// `targs[0]` (dyn type `dt`), when the method has a slot: a `DynCall`,
+    /// the receiver (`*const Self`, `*Self`: a view of the trait object
+    /// read from it; `Self`: the box) made the trait object itself.
+    #[allow(clippy::too_many_arguments)]
+    fn dyn_forward(&mut self, prog: &mut Program, e: &mut Expr, dt: &crate::types::DynTrait, t: TraitId, mi: usize, targs: &[Type], at: By, diags: &mut Diags) -> Option<Expr> {
+        use crate::types::{Dispatch, View};
+        let d = prog.defs();
+        let np = prog.traits.defs[t.0].params.len();
+        let inst = crate::types::TraitInst { trait_: t, args: targs.get(1..1 + np)?.to_vec(), bindings: Vec::new() };
+        let slots = crate::dynobj::slots(dt, &d);
+        let slot = slots.iter().position(|s| s.inst.same_trait(&inst) && s.mi == mi)?;
+        let H::Call(_, _, args) = &mut e.kind else { return None };
+        let mut args = std::mem::take(args);
+        let (span, ty) = (e.span, e.ty.clone());
+        let recv = args.remove(0);
+        let obj = match (slots[slot].kind, &targs[0]) {
+            (Dispatch::Value, _) => recv,
+            (k, Type::DynPtr(_, v)) => {
+                let want = if k == Dispatch::Mut { View::Mut } else { View::Const };
+                let val = match recv.kind {
+                    H::AddrOf(x) => *x,
+                    _ => Expr { kind: H::Deref(Box::new(recv)), ty: targs[0].clone(), span },
+                };
+                if *v == View::Own { Expr { kind: H::Retype(Box::new(val)), ty: Type::DynPtr(Box::new(dt.clone()), want), span } } else { Expr { ty: Type::DynPtr(Box::new(dt.clone()), want), ..val } }
+            }
+            _ => return None,
+        };
+        let mut all = vec![obj];
+        all.extend(args);
+        let call = Expr { kind: H::DynCall(slots[slot].decl, slot, all), ty, span };
+        self.dyn_nodes(prog, &call, at, diags);
+        Some(call)
+    }
+
     /// A function for a built-in implementation's method used as a value
     /// (`PartialEq.eq` at `i64`), made once (plan §25.11).
-    fn builtin_fn(&mut self, prog: &mut Program, decl: FuncId, t: TraitId, name: &str, targs: Vec<Type>) -> FuncId {
+    pub(super) fn builtin_fn(&mut self, prog: &mut Program, decl: FuncId, t: TraitId, name: &str, targs: Vec<Type>) -> FuncId {
         if let Some(&f) = self.builtins.get(&(decl, targs.clone())) {
             return f;
         }
@@ -395,8 +466,11 @@ impl Mono {
         if lang {
             let body = lang_op(prog, t, &targs, args, ret.clone(), span, Some(id));
             prog.funcs[id].body = Block::new(Vec::new(), Some(Box::new(body)), ret);
-            self.todo.push_back(id);
         }
+        // Walked like any instance (the built review's core MAJOR 1): a
+        // printing body's trait objects need their `Display`/`Debug` slots
+        // and its generic instances their `impl`s.
+        self.todo.push_back(id);
         self.builtins.insert((decl, targs), id);
         id
     }
@@ -563,6 +637,15 @@ impl Mono {
                 Type::Struct(id) => todo.extend(d.structs[*id].fields.iter().map(|(_, f)| f.clone())),
                 Type::Tagged(id) => todo.extend(d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned())),
                 Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, _) | Type::Ptr(e, _) => todo.push((**e).clone()),
+                // A trait object printed (milestone Y, plan §36.6.3): its
+                // `Display` or `Debug` slot, when its trait has them.
+                Type::DynPtr(dt, _) if matches!(t, TraitId::Display | TraitId::Debug) => {
+                    let slots = crate::dynobj::slots(dt, &d);
+                    if let Some(k) = slots.iter().position(|s| s.inst.trait_ == t) {
+                        let dt = (**dt).clone();
+                        self.call_slot(prog, &dt, k, at, span, diags);
+                    }
+                }
                 _ => {}
             }
         }

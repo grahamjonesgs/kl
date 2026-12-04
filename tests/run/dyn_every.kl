@@ -1,0 +1,44 @@
+// Calls through trait objects in an `every` handler (milestone Y, plan
+// §36.8.8): `*dyn` views of the handler's locals; on every target (a
+// timer interrupt on bare metal, a SIGALRM handler under Linux).
+
+shared var ticks: u32 = 0;
+shared var total: i64 = 0;
+
+trait Count {
+    fn add(var self, x: i64);
+    fn get(self) -> i64;
+}
+
+struct Sum {
+    s: i64,
+}
+
+impl Count for Sum {
+    fn add(var self, x: i64) {
+        self.s += x;
+    }
+    fn get(self) -> i64 {
+        self.s
+    }
+}
+
+fn feed(c: *dyn Count) {
+    c.add(2);
+    c.add(3);
+}
+
+every 1 ms {
+    var s = Sum { s: 0 };
+    feed(&s);
+    let v: *const dyn Count = &s;
+    total += v.get();
+    ticks += 1;
+}
+
+fn main() {
+    while ticks < 5 {}
+    print("each adds 5: ", total >= 25 && total % 5 == 0, "\n");
+}
+
+// out: each adds 5: true

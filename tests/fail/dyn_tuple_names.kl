@@ -1,0 +1,15 @@
+// Tuples of trait objects in messages (the built review's core MINOR 1):
+// the trait's name, not the `?` of a name made before the traits' table.
+
+trait Tr {
+    fn g(self) -> i64;
+}
+
+fn main() {
+    let t: (box dyn Tr, i64) = 5;
+    let u: [2](*const dyn Tr, i64) = 7;
+}
+
+// error: dyn_tuple_names.kl:9:32: error: mismatched types: expected (box dyn Tr, i64), found i64
+// error: dyn_tuple_names.kl:10:38: error: mismatched types: expected [2](*const dyn Tr, i64), found i64
+// no-error: dyn ?

@@ -63,6 +63,8 @@ syn match   klType        "\<\(From\|Into\|TryFrom\|TryInto\|Iterator\|FromItera
 " Milestone J: the `Fn` traits of the prelude
 syn match   klType        "\<\(Fn\|FnMut\|FnOnce\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
+" Milestone Y: `dyn` before a trait's name (a trait object)
+syn match   klStorageMod  "\<dyn\>\ze\s\+\(where\>\)\@![A-Za-z_]"
 
 " Declarations
 syn match klTypeName "\<[A-Z]\w*\>"

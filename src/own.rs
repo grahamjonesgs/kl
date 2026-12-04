@@ -240,7 +240,8 @@ impl<'a> StaticStrs<'a> {
             H::Field(b, _) if crate::types::is_tuple(&b.ty, &self.prog.defs()) => Some(Why { what: format!("the str {} holds", crate::names::a_type(&crate::types::TypeDisplay { ty: &b.ty, defs: self.prog.defs() }.to_string())), at: None }),
             H::If(_, t, els) => t.tail.as_ref().and_then(|x| self.why(x)).or_else(|| els.as_ref().and_then(|x| self.why(x))),
             H::Match(_, arms) => arms.iter().find_map(|a| self.why(&a.body)),
-            H::Call(f, _, args) => {
+            H::Unsize(x) => self.why(x),
+            H::Call(f, _, args) | H::DynCall(f, _, args) => {
                 let ps: Vec<Type> = self.prog.funcs[*f].params.iter().map(|&p| self.prog.funcs[*f].locals[p].ty.clone()).collect();
                 let views = self.prog.sources_of(&self.prog.funcs[*f]);
                 self.why_result(&ps, &views, args, &self.prog.msg_name(*f))
@@ -414,7 +415,10 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         | H::Len(x)
         | H::Cap(x)
         | H::RegWrite(_, x)
+        | H::BoxNew(x)
+        | H::Unsize(x)
         | H::RegCompound(_, _, x) => vec![E(x)],
+        H::DynCall(_, _, xs) => xs.iter().map(E).collect(),
         H::Alloc(n) => n.iter().map(|x| E(x)).collect(),
         H::Append(p, xs) => std::iter::once(E(p)).chain(xs.iter().map(E)).collect(),
         H::Reserve(p, n) => vec![E(p), E(n)],

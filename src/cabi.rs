@@ -319,6 +319,11 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
             format!("a Kl function value ({}) can't cross to C: Kl functions don't use C's calling convention", show(t)),
             "C can call a Kl function declared `export fn` by its name",
         ),
+        // A trait object (milestone Y, plan §36.8.8, YD24).
+        Type::DynPtr(..) | Type::Erased(_) => no(
+            format!("a trait object ({}) can't cross to C: C has no vtables", show(t)),
+            "pass a function value (an `export fn`) and a context pointer",
+        ),
         Type::Array(e, _) if pos == Pos::Memory => problem_in(e, Pos::Memory, d, seen).map(|(why, help)| (format!("its elements can't cross: {why}"), help)),
         Type::Array(..) if pos == Pos::Result => no(
             format!("C returns no array ({}) by value", show(t)),

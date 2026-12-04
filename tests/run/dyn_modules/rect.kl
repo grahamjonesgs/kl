@@ -1,0 +1,19 @@
+use shapes;
+
+pub struct Rect {
+    w: i64,
+    h: i64,
+}
+
+impl shapes.Shape for Rect {
+    fn area(self) -> i64 {
+        self.w * self.h
+    }
+    fn grow(var self) {
+        self.w += 1;
+    }
+}
+
+pub fn make(w: i64, h: i64) -> box dyn shapes.Shape {
+    box Rect { w: w, h: h }
+}

@@ -2191,17 +2191,31 @@ impl Parser<'_> {
                 };
                 Ok(TypeExpr { kind: TypeExprKind::Fn(params, ret), span: start.to(end) })
             }
-            // `dyn Trait` and `impl Trait` (milestone W): not in Kl.
-            Tok::Ident(k) if (k == "dyn" || k == "impl") && matches!(self.peek_at(1), Tok::Ident(_)) => {
+            // `dyn Trait` (milestone Y, plan §36.3): a trait object's trait,
+            // where `dyn` is followed by a name other than `where` (a type
+            // named `dyn` before a `where` clause, `-> dyn where T: Copy`).
+            // `dyn` stays a contextual word: everywhere else it is a name.
+            Tok::Ident(k) if k == "dyn" && matches!(self.peek_at(1), Tok::Ident(n) if n != "where") => {
+                self.mark(Role::Word);
+                self.bump();
+                let b = self.bound_ref("a trait's name")?;
+                let span = start.to(b.span);
+                // `dyn A + B` (Rust's E0225): one trait. Outside a cast only:
+                // after `as` the `+` is the operator (`x as box dyn A + 1`).
+                if !self.in_cast && self.at(&Tok::Plus) && matches!(self.peek_at(1), Tok::Ident(_)) {
+                    let at = self.span().to(self.peek_span_at(1));
+                    self.diags.push(
+                        crate::diag::Diag::error(at, "a trait object has one trait")
+                            .help(format!("declare one with both, `trait AB: {} + B {{}}`, and `impl AB for S {{}}`", b.name.name)),
+                    );
+                    return Err(());
+                }
+                Ok(TypeExpr { kind: TypeExprKind::Object(Box::new(b)), span })
+            }
+            // `impl Trait` (milestone W): not in Kl.
+            Tok::Ident(k) if k == "impl" && matches!(self.peek_at(1), Tok::Ident(_)) => {
                 let at = self.span().to(self.peek_span_at(1));
-                let d = if k == "dyn" {
-                    crate::diag::Diag::error(at, "Kl has no trait objects (`dyn Trait`): a function is compiled per type")
-                        .note(None, "for values of several types in one place use an enum with a variant per type; for code over several types, a type parameter: `fn f<T: Shape>(x: T)`")
-                } else {
-                    crate::diag::Diag::error(at, "Kl has no `impl Trait` types")
-                        .help("write a type parameter: `fn f<T: Shape>(x: T)`")
-                };
-                self.diags.push(d);
+                self.diags.push(crate::diag::Diag::error(at, "Kl has no `impl Trait` types").help("write a type parameter: `fn f<T: Shape>(x: T)`"));
                 Err(())
             }
             Tok::Ident(_) => {
@@ -2703,6 +2717,11 @@ impl Parser<'_> {
             self.mark(Role::Unary);
             return self.nested(|p| p.unary_in());
         }
+        // `box e` (milestone Y): a word, spaced as one (`box |x| x`, `box
+        // (a, b)`).
+        if self.at(&Tok::Box) {
+            return self.nested(|p| p.unary_in());
+        }
         self.unary_in()
     }
 
@@ -2710,12 +2729,17 @@ impl Parser<'_> {
         let op = match self.peek() {
             Tok::Minus => UnOp::Neg,
             Tok::Bang => UnOp::Not,
-            Tok::Amp | Tok::Star => {
-                let addr = self.bump().tok == Tok::Amp;
+            Tok::Amp | Tok::Star | Tok::Box => {
+                let tok = self.bump().tok.clone();
                 let start = self.prev_span();
                 let e = self.unary()?;
                 let span = start.to(e.span);
-                let kind = if addr { ExprKind::AddrOf(Box::new(e)) } else { ExprKind::Deref(Box::new(e)) };
+                let kind = match tok {
+                    Tok::Amp => ExprKind::AddrOf(Box::new(e)),
+                    Tok::Star => ExprKind::Deref(Box::new(e)),
+                    // `box e` (milestone Y, plan §36.3.3): a prefix operator.
+                    _ => ExprKind::BoxNew(Box::new(e)),
+                };
                 return Ok(Expr { kind, span });
             }
             _ => return self.postfix(),
@@ -3228,6 +3252,7 @@ impl Parser<'_> {
             | Tok::Bang
             | Tok::Amp
             | Tok::Star
+            | Tok::Box
             | Tok::If
             | Tok::Match
             | Tok::Loop
@@ -3761,6 +3786,7 @@ fn strip_spans(t: &TypeExpr) -> String {
         TypeExprKind::Box(e) => format!("box {}", strip_spans(e)),
         TypeExprKind::Dyn(e) => format!("[dyn]{}", strip_spans(e)),
         TypeExprKind::Tuple(es) => format!("({})", es.iter().map(strip_spans).collect::<Vec<_>>().join(",")),
+        TypeExprKind::Object(b) => format!("dyn {}", bound_text(b)),
         other => format!("{other:?}"),
     }
 }
@@ -3796,6 +3822,7 @@ pub fn type_text(t: &TypeExpr) -> String {
             let ns: Vec<&str> = names.iter().map(|n| n.name.as_str()).collect();
             format!("<{} as {}>.{}", type_text(t), bound_text(b), ns.join("."))
         }
+        TypeExprKind::Object(b) => format!("dyn {}", bound_text(b)),
     }
 }
 
@@ -3978,5 +4005,96 @@ mod closure_tests {
         let (m, errs) = parses("fn f() { let move = 1; let x = 2; let y = move | x; }");
         assert_eq!(errs, 0);
         assert_eq!(m.move_names.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod dyn_tests {
+    use super::*;
+
+    fn parses(src: &str) -> (Module, usize) {
+        let mut d = Diags::default();
+        let toks = crate::lexer::lex(src, 0, &mut d);
+        let m = parse(toks, &mut d);
+        (m, d.list.iter().filter(|x| !x.warning).count())
+    }
+
+    fn fn_ret(m: &Module) -> TypeExpr {
+        let Item::Fn(f) = &m.items[m.items.len() - 1] else { panic!() };
+        f.ret.clone().unwrap()
+    }
+
+    fn let_init(m: &Module, i: usize) -> Expr {
+        let Item::Fn(f) = &m.items[m.items.len() - 1] else { panic!() };
+        match &f.body.stmts[i] {
+            Stmt::Let { init, .. } => init.clone(),
+            _ => panic!(),
+        }
+    }
+
+    /// `dyn` + a name starts a trait object in a type (plan §36.3.4); `dyn
+    /// where` is a type named `dyn`; elsewhere `dyn` is a name.
+    #[test]
+    fn dyn_in_types() {
+        let (m, errs) = parses("fn f() -> box dyn Shape {}");
+        assert_eq!(errs, 0);
+        let TypeExprKind::Box(t) = fn_ret(&m).kind else { panic!() };
+        assert!(matches!(&t.kind, TypeExprKind::Object(b) if b.name.name == "Shape"));
+        // A module's trait, generic arguments and bindings, J's sugar.
+        for (src, text) in [
+            ("fn f() -> *dyn shapes.Shape {}", "*dyn shapes.Shape"),
+            ("fn f() -> *const dyn Sink<i64> {}", "*const dyn Sink<i64>"),
+            ("fn f() -> box dyn Iterator<Item = i64> {}", "box dyn Iterator<Item = i64>"),
+            ("fn f() -> box dyn Fn(i64) -> bool {}", "box dyn Fn(i64) -> bool"),
+            // `->` binds to the innermost `Fn`.
+            ("fn f() -> box dyn Fn() -> box dyn Fn() -> i64 {}", "box dyn Fn() -> box dyn Fn() -> i64"),
+            ("fn f() -> fn(box dyn Fn() -> i64) -> i64 {}", "fn(box dyn Fn() -> i64) -> i64"),
+        ] {
+            let (m, errs) = parses(src);
+            assert_eq!(errs, 0, "{src}");
+            assert_eq!(type_text(&fn_ret(&m)), text);
+        }
+        let (m, errs) = parses("fn f() -> box dyn Fn() -> box dyn Fn() -> i64 {}");
+        assert_eq!(errs, 0);
+        let TypeExprKind::Box(t) = fn_ret(&m).kind else { panic!() };
+        let TypeExprKind::Object(b) = &t.kind else { panic!() };
+        assert!(matches!(&b.bindings[0].1.kind, TypeExprKind::Box(_)));
+        // `dyn where`: the type `dyn`, then a `where` clause.
+        let (m, errs) = parses("struct dyn {} fn f<T>(t: T) -> dyn where T: Copy { t }");
+        assert_eq!(errs, 0);
+        assert!(matches!(&fn_ret(&m).kind, TypeExprKind::Name(n) if n == "dyn"));
+        // `dyn` as a name: a type, a variable, `[dyn]dyn`.
+        let (_, errs) = parses("struct dyn { x: i64 } fn f(d: *dyn) -> i64 { let dyn = 4; var v: [dyn]dyn = []; dyn }");
+        assert_eq!(errs, 0);
+        // `dyn A + B`: one trait; after `as`, `+` is the operator.
+        let (_, errs) = parses("fn f(x: *dyn A + B) {}");
+        assert_eq!(errs, 1);
+        let (m, errs) = parses("fn f() { let y = x as box dyn A + 1; }");
+        assert_eq!(errs, 0);
+        assert!(matches!(&let_init(&m, 0).kind, ExprKind::Binary(BinOp::Add, l, _) if matches!(l.kind, ExprKind::Cast(..))));
+    }
+
+    /// `box e` is a prefix operator (plan §36.3.3): `box x.f()` boxes the
+    /// call, `box a + b` adds to the box, a closure extends as far as it
+    /// can, `box x as T` casts the box.
+    #[test]
+    fn box_precedence() {
+        let (m, errs) = parses("fn f() { let a = box x.f(); let b = box a + b; let c = box |x| x + 1; let d = box move || n; let e = box x as box dyn Shape; let g = box Point { x: 1 }; let h = -box 3; let k = box |x| x + 1 as box dyn Fn(i64) -> i64; }");
+        assert_eq!(errs, 0);
+        assert!(matches!(&let_init(&m, 0).kind, ExprKind::BoxNew(x) if matches!(x.kind, ExprKind::Call(..))));
+        assert!(matches!(&let_init(&m, 1).kind, ExprKind::Binary(BinOp::Add, l, _) if matches!(l.kind, ExprKind::BoxNew(_))));
+        assert!(matches!(&let_init(&m, 2).kind, ExprKind::BoxNew(x) if matches!(&x.kind, ExprKind::Closure(c) if matches!(c.body.kind, ExprKind::Binary(BinOp::Add, ..)))));
+        assert!(matches!(&let_init(&m, 3).kind, ExprKind::BoxNew(x) if matches!(&x.kind, ExprKind::Closure(c) if c.move_.is_some())));
+        assert!(matches!(&let_init(&m, 4).kind, ExprKind::Cast(x, _) if matches!(x.kind, ExprKind::BoxNew(_))));
+        assert!(matches!(&let_init(&m, 5).kind, ExprKind::BoxNew(x) if matches!(x.kind, ExprKind::StructLit { .. })));
+        assert!(matches!(&let_init(&m, 6).kind, ExprKind::Unary(UnOp::Neg, x) if matches!(x.kind, ExprKind::BoxNew(_))));
+        // The cast is in the closure's body (plan §36.3.3, NIT 5).
+        assert!(matches!(&let_init(&m, 7).kind, ExprKind::BoxNew(x) if matches!(&x.kind, ExprKind::Closure(c) if matches!(c.body.kind, ExprKind::Binary(BinOp::Add, ..)))));
+        // `break box x`: a value.
+        let (_, errs) = parses("fn f() { let x = loop { break box 1; }; }");
+        assert_eq!(errs, 0);
+        // `box` alone is still no expression.
+        let (_, errs) = parses("fn f() { let x = box; }");
+        assert_eq!(errs, 1);
     }
 }

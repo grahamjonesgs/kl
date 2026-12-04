@@ -1,0 +1,19 @@
+// `-> dyn where` (milestone Y, plan §36.3.4, YD29): a type named `dyn`
+// before a `where` clause. Main misread it as a trait object (probe
+// a5.kl); Y parses it as the type, so this program, refused on main,
+// compiles.
+
+struct dyn {
+    x: i64,
+}
+
+fn f<T>(t: T) -> dyn where T: Copy {
+    let _ = t;
+    dyn { x: 1 }
+}
+
+fn main() {
+    print(f(1).x, "\n");
+}
+
+// out: 1

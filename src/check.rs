@@ -53,6 +53,7 @@ mod range_values;
 mod ranges;
 mod c_globals;
 mod cdata;
+mod dyn_;
 mod tuples;
 mod traits;
 mod user_ops;
@@ -448,7 +449,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let own_wheres = std::mem::take(&mut g.own_list);
     let proj_stops = g.proj_stop_texts();
     let index_calls = g.index_calls.take().into_iter().collect();
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, verdicts, view_verdicts };
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, verdicts, view_verdicts, vtables: Vec::new() };
+    name_dyn_enums(&mut prog);
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
@@ -470,6 +472,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     }
     // The instances of generic code (milestone U, mono.rs).
     crate::mono::instantiate(&mut prog, diags);
+    name_dyn_enums(&mut prog);
     if diags.has_errors() {
         return None;
     }
@@ -523,6 +526,27 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
 /// the check of `contexts` decided per instance, after monomorphization.
 /// (A type that only has a `Drop` frees nothing: the review's
 /// m-4, as `contexts` decides.)
+/// The names of the `Option`s, `Result`s and tuples of trait objects
+/// (milestone Y), made where the traits' table wasn't at hand: named again
+/// with it (their IR and debug names; tuples: the built review's core
+/// MINOR 1).
+fn name_dyn_enums(prog: &mut hir::Program) {
+    let fixed: Vec<(usize, String)> = (0..prog.enums.len())
+        .filter(|&id| prog.enums[id].generic.is_some() && prog.enums[id].name.contains("dyn ?"))
+        .map(|id| (id, crate::types::type_name(&Type::Tagged(id), prog.defs(), crate::types::Form::Shown)))
+        .collect();
+    for (id, n) in fixed {
+        prog.enums[id].name = n;
+    }
+    let tuples: Vec<(usize, String)> = (0..prog.structs.len())
+        .filter(|&id| prog.structs[id].tuple && prog.structs[id].name.contains("dyn ?"))
+        .map(|id| (id, crate::types::type_name(&Type::Struct(id), prog.defs(), crate::types::Form::Shown)))
+        .collect();
+    for (id, n) in tuples {
+        prog.structs[id].name = n;
+    }
+}
+
 fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags: &mut Diags) {
     let d = prog.defs();
     for (root, hspan, what) in handlers {
@@ -537,6 +561,8 @@ fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags:
             crate::own::walk_block(&prog.funcs[f].body, &mut |e| {
                 match &e.kind {
                     H::Call(g, ..) | H::FuncRef(g, _) => todo.push(*g),
+                    H::DynCall(_, slot, args) => todo.extend(dyn_targets(&prog.vtables, &args[0].ty, *slot)),
+                    H::Print(xs, _) => xs.iter().for_each(|x| todo.extend(print_targets(&prog.vtables, &x.ty, &d))),
                     H::Drop(x) if generic && !reported && crate::types::owns_heap(&x.ty, &d) => {
                         reported = true;
                         let shown = crate::types::type_name(&x.ty, d, crate::types::Form::Shown);
@@ -588,6 +614,7 @@ fn handler_lang_calls(prog: &hir::Program, handlers: &[(usize, Span, String)], d
                 reads: Vec::new(),
                 writes: Vec::new(),
                 init_refs: &init_refs,
+                vtables: &prog.vtables,
                 defs: prog.defs(),
             };
             x.block(&prog.funcs[f].body);
@@ -640,6 +667,16 @@ fn handler_auto_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], d
                 if let H::Call(g, ..) | H::FuncRef(g, _) = &e.kind {
                     todo.push((*g, by.clone()));
                 }
+                if let H::DynCall(_, slot, args) = &e.kind {
+                    for g in dyn_targets(&prog.vtables, &args[0].ty, *slot) {
+                        todo.push((g, by.clone()));
+                    }
+                }
+                if let H::Print(xs, _) = &e.kind {
+                    for g in xs.iter().flat_map(|x| print_targets(&prog.vtables, &x.ty, &d)) {
+                        todo.push((g, by.clone()));
+                    }
+                }
             }, &mut |_| {});
             for (ty, span, desc) in crate::drops::emitted(func) {
                 if !reported && crate::types::owns_heap(&ty, &d) {
@@ -685,6 +722,7 @@ fn handler_auto_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], d
                         H::Reserve(..) => Some("`reserve`"),
                         H::Print(_, hir::PrintTo::Format) => Some("`format`"),
                         H::Alloc(_) => Some("`alloc`"),
+                        H::BoxNew(_) => Some("`box`"),
                         H::Free(_) => Some("`free`"),
                         H::Clone(x) if crate::types::owns_heap(&x.ty, &d) => Some("`clone`"),
                         H::Drop(x) if crate::types::owns_heap(&x.ty, &d) => Some("`drop`"),
@@ -1365,6 +1403,8 @@ fn coerces(found: &Type, want: &Type) -> bool {
         // Only a view becomes a read-only view: an owner lends one (an
         // implicit borrow, `lend`), and a raw pointer needs `unsafe`.
         (Type::Ptr(a, View::Mut | View::Const), Type::Ptr(b, View::Const)) | (Type::Slice(a, View::Mut | View::Const), Type::Slice(b, View::Const)) => a == b,
+        // A `*dyn` is a `*const dyn` (milestone Y).
+        (Type::DynPtr(a, View::Mut | View::Const), Type::DynPtr(b, View::Const)) => a == b,
         // A str is a read-only view of bytes (milestone S: `f.write("hi")`).
         (Type::Str, Type::Slice(b, View::Const)) => **b == Type::Int(IntTy::U8),
         _ => found == want,
@@ -1424,6 +1464,8 @@ pub(crate) fn int_text(v: i128, t: crate::types::IntTy) -> String {
 fn view_of(t: &Type, v: View) -> Type {
     match t {
         Type::Ptr(e, View::Own) => Type::Ptr(e.clone(), v),
+        // A `box dyn` lends a `*dyn` (milestone Y).
+        Type::DynPtr(dt, View::Own) => Type::DynPtr(dt.clone(), v),
         Type::Slice(e, View::Own) | Type::Dyn(e) => Type::Slice(e.clone(), v),
         Type::String => Type::Str,
         t => Type::Ptr(Box::new(t.clone()), v),
@@ -1458,6 +1500,8 @@ fn outer_view(t: &Type) -> Option<View> {
 fn lendable(found: &Type, want: &Type) -> bool {
     match (found, want) {
         (Type::Ptr(a, View::Own), Type::Ptr(b, View::Mut | View::Const)) => a == b,
+        // A `box dyn` lends a `*dyn` (milestone Y).
+        (Type::DynPtr(a, View::Own), Type::DynPtr(b, View::Mut | View::Const)) => a == b,
         (Type::Slice(a, View::Own) | Type::Dyn(a), Type::Slice(b, View::Mut | View::Const)) => a == b,
         (Type::String, Type::Str) => true,
         // A String lends its bytes too (milestone S).
@@ -1551,6 +1595,8 @@ fn context_rank(e: &ast::Expr) -> u8 {
     match &e.kind {
         _ if needs_context(e) => 2,
         _ if untyped_literal(e) || some_literal(e) => 1,
+        // `box e` (milestone Y, YD41): a sibling's trait object type first.
+        A::BoxNew(_) => 1,
         A::Block(b) | A::Unsafe(b) if b.stmts.is_empty() => b.tail.as_deref().map_or(0, context_rank),
         // A tuple wants it as much as its neediest element (milestone Q).
         A::Tuple(xs) => xs.iter().map(context_rank).max().unwrap_or(0),
@@ -1632,6 +1678,8 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         | H::Drop(x)
         | H::Forget(x)
         | H::Temp(x, _)
+        | H::BoxNew(x)
+        | H::Unsize(x)
         | H::MoveOut(x) => never(x),
         H::Swap(a, b) => never(a) || never(b),
         H::Atomic(_, p, args, _) => never(p) || args.iter().any(never),
@@ -1642,7 +1690,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
         H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => never(l) || never(r),
-        H::Call(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().any(never),
+        H::Call(_, _, args) | H::DynCall(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().any(never),
         H::CallIndirect(f, args) => never(f) || args.iter().any(never),
         H::Match(x, _) => never(x),
         H::StructLit(fields) => fields.iter().any(|(_, x)| never(x)),
@@ -2151,6 +2199,7 @@ fn array_lens<'e>(te: &'e ast::TypeExpr, out: &mut Vec<&'e ast::Expr>) {
             array_lens(t, out);
             b.args.iter().chain(b.bindings.iter().map(|(_, t)| t)).for_each(|a| array_lens(a, out));
         }
+        ast::TypeExprKind::Object(b) => b.args.iter().chain(b.bindings.iter().map(|(_, t)| t)).for_each(|a| array_lens(a, out)),
     }
 }
 
@@ -2631,6 +2680,10 @@ impl FnChecker<'_> {
         if lendable(&body.ty, &ret) {
             body = self.lend_block(body, &ret, &Dest::Return);
         }
+        // A trait object returned (milestone Y): the tail converts.
+        if matches!(ret, Type::DynPtr(..)) && body.ty != ret && !body.ty.is_flexible() {
+            body = self.dyn_block(body, &ret, f.body.span, &Dest::Return);
+        }
         if !self.compatible(&body.ty, &ret) {
             match (&f.body.tail, &body.tail) {
                 (Some(t), Some(x)) => self.mismatch_value(t.span, &ret, &x.clone(), &Dest::Return),
@@ -2856,6 +2909,7 @@ impl FnChecker<'_> {
             d
         };
         let d = self.two_closures(d, want, found);
+        let d = self.dyn_mismatch(d, span, want, found);
         self.diags.push(d);
     }
 
@@ -2893,6 +2947,13 @@ impl FnChecker<'_> {
     fn fit(&mut self, mut x: hir::Expr, want: &Type, span: Span, dest: &Dest) -> hir::Expr {
         if lendable(&x.ty, want) {
             return self.lend(x, want, dest);
+        }
+        // A trait object where one is expected (milestone Y, plan §36.4).
+        if matches!(want, Type::DynPtr(..)) && x.ty != *want && !x.ty.is_flexible() && !coerces(&x.ty, want) {
+            match self.to_dyn(x, want, span, dest) {
+                Ok(v) => return v,
+                Err(v) => x = v,
+            }
         }
         if !self.compatible(&x.ty, want) {
             self.mismatch_value(span, want, &x, dest);
@@ -2940,6 +3001,7 @@ impl FnChecker<'_> {
                     (Type::String, Type::Slice(..)) => Type::Slice(Box::new(Type::Int(IntTy::U8)), View::Const),
                     (Type::String, _) => Type::Str,
                     (Type::Ptr(t, _), _) => Type::Ptr(t.clone(), view),
+                    (Type::DynPtr(dt, _), _) => Type::DynPtr(dt.clone(), view),
                     (Type::Slice(t, _) | Type::Dyn(t), _) => Type::Slice(t.clone(), view),
                     _ => want.clone(),
                 };
@@ -3382,6 +3444,10 @@ impl FnChecker<'_> {
         match name {
             "free" => {
                 let x = self.expr(&args[0], None);
+                if let Some(d) = self.dyn_free(&x, args[0].span, span) {
+                    self.diags.push(d);
+                    return err_expr(span);
+                }
                 if x.ty.is_raw() && !self.raw_needs_unsafe(args[0].span, "free a raw pointer") {
                     return err_expr(span);
                 }
@@ -3507,6 +3573,10 @@ impl FnChecker<'_> {
             }
             "clone" => {
                 let x = self.expr(&args[0], None);
+                if let Some(d) = self.dyn_clone(&x, args[0].span) {
+                    self.diags.push(d);
+                    return err_expr(span);
+                }
                 // What `clone` takes (check/ops.rs `clonable`).
                 let why = if x.ty.contains_error() { Ok(()) } else { ops::clonable(&x.ty, &self.g.defs(), self.g.os_module().is_some()) };
                 // (An `Option` or `Result` of a view is a view too.)
@@ -4044,6 +4114,17 @@ impl FnChecker<'_> {
     fn expr_inner(&mut self, e: &ast::Expr, expected: Option<&Type>) -> hir::Expr {
         let span = e.span;
         let mk = |kind, ty| hir::Expr { kind, ty, span };
+        // A closure where a `box dyn Fn..` is expected (milestone Y): typed
+        // from it, then the mismatch says to box it (YD26).
+        if let (A::Closure(_), Some(Type::DynPtr(dt, View::Own))) = (&e.kind, expected)
+            && self.closure_hint.is_none()
+            && let Some(h) = self.dyn_closure_hint(dt)
+        {
+            self.closure_hint = Some(h);
+            let x = self.expr_inner(e, None);
+            self.closure_hint = None;
+            return x;
+        }
         match &e.kind {
             // Explicit type arguments (milestone U): only generic items
             // take them.
@@ -4267,7 +4348,12 @@ impl FnChecker<'_> {
                         // branches do).
                         Some(t) if !t.is_flexible() => {
                             let t = t.clone();
-                            let x = self.expr(el, Some(&t));
+                            let mut x = self.expr(el, Some(&t));
+                            // A trait object so far (milestone Y, YD41): the
+                            // element converts to it.
+                            if matches!(t, Type::DynPtr(..)) && x.ty != t && !x.ty.is_flexible() && !coerces(&x.ty, &t) {
+                                x = self.to_dyn(x, &t, el.span, &Dest::Other).unwrap_or_else(|v| v);
+                            }
                             match join(&x.ty, &t) {
                                 Some(j) => elem_ty = Some(j),
                                 None if self.compatible(&x.ty, &t) => {}
@@ -4561,7 +4647,13 @@ impl FnChecker<'_> {
                     let else_span = x.span;
                     let x = self.expr(x, None);
                     let want = if x.ty.is_flexible() { None } else { Some(x.ty.clone()) };
-                    let t = self.block(then, want.as_ref());
+                    let mut t = self.block(then, want.as_ref());
+                    if let Some(w @ Type::DynPtr(..)) = &want
+                        && t.ty != *w
+                        && !t.ty.is_flexible()
+                    {
+                        t = self.dyn_block(t, w, then.span, &Dest::Other);
+                    }
                     let ty = if x.ty == Type::Never { t.ty.clone() } else { x.ty.clone() };
                     if !self.compatible(&t.ty, &x.ty) {
                         let msg = format!("`if` and `else` have different types: {} and {}", self.show(&t.ty), self.show(&x.ty));
@@ -4577,6 +4669,14 @@ impl FnChecker<'_> {
                 {
                     t = self.lend_block(t, w, &Dest::Other);
                 }
+                // A trait object expected (milestone Y): each branch
+                // converts.
+                if let Some(w @ Type::DynPtr(..)) = expected
+                    && t.ty != *w
+                    && !t.ty.is_flexible()
+                {
+                    t = self.dyn_block(t, w, then.span, &Dest::Other);
+                }
                 let Some(els) = els else {
                     if !matches!(t.ty, Type::Unit | Type::Never | Type::Error) {
                         let at = then.tail.as_ref().map_or(then.span, |t| t.span);
@@ -4590,6 +4690,12 @@ impl FnChecker<'_> {
                 // so `if c { x } else { 0 }` types the 0 like x.
                 let want = if t.ty.is_flexible() { expected.cloned() } else { Some(t.ty.clone()) };
                 let mut x = self.expr(els, want.as_ref());
+                // A trait object on one side (milestone Y, YD41): the other
+                // converts to it.
+                if matches!(t.ty, Type::DynPtr(..)) && x.ty != t.ty && !x.ty.is_flexible() && !coerces(&x.ty, &t.ty) {
+                    let w = t.ty.clone();
+                    x = self.to_dyn(x, &w, els.span, &Dest::Other).unwrap_or_else(|v| v);
+                }
                 // An owner on one side and a view of what it holds on the
                 // other: the owner lends it.
                 if lendable(&x.ty, &t.ty) {
@@ -4773,12 +4879,17 @@ impl FnChecker<'_> {
                 mk(H::Continue(depth.unwrap_or(0), 0), Type::Never)
             }
             A::Null => match expected {
-                Some(t @ (Type::Ptr(..) | Type::Fn(..) | Type::Slice(_, View::Own | View::Raw))) => mk(H::Null, t.clone()),
+                Some(t @ (Type::Ptr(..) | Type::Fn(..) | Type::Slice(_, View::Own | View::Raw) | Type::DynPtr(..))) => mk(H::Null, t.clone()),
+                // A type already refused (a `dyn Ord`, the built review's
+                // tools NIT 5): nothing more said.
+                Some(Type::Error) => err_expr(span),
                 _ => {
                     self.error(span, "can't tell which pointer or function type `null` is here; give the variable a type");
                     err_expr(span)
                 }
             },
+            // `box e` (milestone Y, plan §36.3.3).
+            A::BoxNew(x) => self.box_new(x, expected, span),
             A::AddrOf(x) => {
                 let cast_back = std::mem::take(&mut self.raw_cast_operand);
                 let hint = match expected {
@@ -4841,7 +4952,9 @@ impl FnChecker<'_> {
                     // (milestone O): a pointer to it could store another.
                     // (A view instance may be viewed: milestone V-a, plan
                     // §32.3, VA6.)
-                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) => {
+                    // (A view closure viewed as a trait object, the operand of
+                    // the unsizing coercion: milestone Y, YD33.)
+                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) && !(matches!(expected, Some(Type::DynPtr(_, View::Mut | View::Const))) && crate::types::is_closure(t, &self.g.defs()) && !crate::types::has_param(t, &self.g.defs())) => {
                         let closure = crate::types::is_closure(t, &self.g.defs());
                         let t = self.show(t);
                         // A view closure (milestone J, plan §30.5.4): given
@@ -4883,6 +4996,12 @@ impl FnChecker<'_> {
                     }
                     Type::Never => p,
                     Type::Error => err_expr(span),
+                    // A trait object (milestone Y, plan §36.7.3).
+                    t @ Type::DynPtr(..) => {
+                        let what = self.g.text_of(x.span).unwrap_or_else(|| "b".into());
+                        self.diags.push(Diag::error(span, format!("`*{what}` of a `{}` has no size: call its methods", self.show(t))).note(None, "the type behind a trait object isn't known here; its methods are called through its table"));
+                        err_expr(span)
+                    }
                     t => {
                         let msg = format!("cannot dereference a value of type {} (not a pointer)", self.show(t));
                         self.error(span, msg);
@@ -5575,6 +5694,13 @@ impl FnChecker<'_> {
 
     fn cast(&mut self, x: &ast::Expr, te: &ast::TypeExpr, span: Span) -> hir::Expr {
         let target = self.resolve_type(te);
+        // `e as box dyn Tr` (milestone Y, plan §36.4.2, YD42): the unsizing
+        // coercion, the operand checked against the target.
+        if matches!(target, Type::DynPtr(..)) {
+            let v = self.expr(x, Some(&target));
+            let v = self.fit(v, &target, x.span, &Dest::Other);
+            return hir::Expr { span, ..v };
+        }
         // A literal operand takes the target type when it fits, else i64 (or
         // u64 above i64's range): `300 as u8` is 44, `-1 as u64` is all ones.
         let v = if let Some(n) = literal_value(x) {
@@ -5843,6 +5969,11 @@ impl FnChecker<'_> {
             if matches!(&b.ty, Type::Ptr(t, _) if **t == Type::Formatter) {
                 return self.formatter_call(b, base.span, name, args, span);
             }
+            // A method of a trait object's trait (milestone Y, plan §36.8.1).
+            let b = match self.dyn_method_call(b, base.span, name, args, span) {
+                Ok(x) => return x,
+                Err(b) => b,
+            };
             if hir::AtomicOp::from_name(&name.name).is_some() && matches!(b.ty, Type::Enum(_)) {
                 self.diags.push(
                     Diag::error(name.span, format!("`{}` is an atomic operation on an integer or a bool, and this is {}", name.name, self.show(&b.ty)))
@@ -6171,6 +6302,12 @@ impl FnChecker<'_> {
             }
             Type::Never => b,
             Type::Error => err_expr(span),
+            // A trait object (milestone Y, plan §36.7.3): no fields.
+            t @ Type::DynPtr(..) if !call => {
+                let msg = format!("a `{}` has no fields: the type behind it isn't known here; call its methods", self.show(t));
+                self.error(field.span, msg);
+                err_expr(span)
+            }
             t if call => {
                 let msg = format!("type {} has no method `{}`", self.show(t), field.name);
                 // A trait seen here has a method of that name (milestone
@@ -6746,6 +6883,8 @@ impl FnChecker<'_> {
                     self.extend_temps(x, out);
                 }
             }
+            // A trait object view (milestone Y, YD49): what it is made of.
+            H::Unsize(x) if e.ty.is_view() => self.extend_temps(x, out),
             // `{ ...; &make() }`: the block's value becomes the temporary,
             // kept in the hidden local, and the view is of that.
             H::Block(b) if b.tail.as_ref().is_some_and(|t| matches!(t.kind, H::Retype(_) | H::AddrOf(_) | H::Slice(..))) => {
@@ -7207,6 +7346,11 @@ impl FnChecker<'_> {
             if let Some(w) = want.clone().filter(|w| lendable(&body.ty, w)) {
                 body = self.lend(body, &w, &Dest::Other);
             }
+            // A trait object expected, or given by an earlier arm
+            // (milestone Y, YD41): the arm converts.
+            if let Some(w) = want.clone().filter(|w| matches!(w, Type::DynPtr(..)) && body.ty != *w && !body.ty.is_flexible() && !coerces(&body.ty, w)) {
+                body = self.to_dyn(body, &w, arm.body.span, &Dest::Other).unwrap_or_else(|v| v);
+            }
             self.scopes.pop();
             if body.ty != Type::Never {
                 match &ty {
@@ -7215,6 +7359,9 @@ impl FnChecker<'_> {
                     // An earlier arm gave an owner, this one a view of what
                     // it holds: the owners lend (below).
                     Some(t) if lendable(t, &body.ty) => ty = Some(body.ty.clone()),
+                    // An earlier arm's `box S`, this one's trait object:
+                    // the earlier converts (below).
+                    Some(t) if matches!(body.ty, Type::DynPtr(..)) && matches!(t, Type::Ptr(_, View::Own)) => ty = Some(body.ty.clone()),
                     Some(t) if !self.compatible(&body.ty, t) && !self.compatible(t, &body.ty) => {
                         let msg = format!("match arms have different types: {} and {}", self.show(t), self.show(&body.ty));
                         let d = self.two_closures(Diag::error(arm.body.span, msg), t, &body.ty);
@@ -7231,6 +7378,15 @@ impl FnChecker<'_> {
             out[k] = Some(hir::Arm { pats, guard, body, drops: Vec::new(), rest: hir::Plan::None });
         }
         let mut out: Vec<hir::Arm> = out.into_iter().map(Option::unwrap).collect();
+        if let Some(t) = ty.clone().filter(|t| matches!(t, Type::DynPtr(..))) {
+            for a in out.iter_mut() {
+                if a.body.ty != t && a.body.ty != Type::Never && !a.body.ty.is_flexible() && !coerces(&a.body.ty, &t) {
+                    let sp = a.body.span;
+                    let body = std::mem::replace(&mut a.body, err_expr(sp));
+                    a.body = self.to_dyn(body, &t, sp, &Dest::Other).unwrap_or_else(|v| v);
+                }
+            }
+        }
         if let Some(t) = ty.clone().filter(Type::is_view) {
             for a in out.iter_mut() {
                 if lendable(&a.body.ty, &t) {
@@ -7958,6 +8114,8 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
         | H::Retype(x)
         | H::Take(x)
         | H::Clone(x)
+        | H::BoxNew(x)
+        | H::Unsize(x)
         | H::Panic(x) => go(x),
         H::Swap(a, b) => {
             go(a);
@@ -7980,7 +8138,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(l);
             go(r);
         }
-        H::Call(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().for_each(go),
+        H::Call(_, _, args) | H::DynCall(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().for_each(go),
         H::CallIndirect(f, args) => {
             go(f);
             args.iter().for_each(go);
@@ -8944,8 +9102,52 @@ struct Facts<'a> {
     /// The functions named in each top-level variable's initial value:
     /// reading the variable may give one of them, to be called.
     init_refs: &'a [Vec<usize>],
+    /// The program's vtables, after monomorphization (milestone Y): a call
+    /// through a trait object may run every function its slot holds.
+    vtables: &'a [hir::Vtable],
     /// The types (milestone W: `drop` frees per type).
     defs: crate::types::Defs<'a>,
+}
+
+/// The functions a call through a trait object of type `t` may run in
+/// slot `slot` (milestone Y, plan §36.8.8, YD23): each vtable's of its dyn
+/// type (a shim's target for a shim).
+fn dyn_targets(vtables: &[hir::Vtable], t: &Type, slot: usize) -> Vec<usize> {
+    let Type::DynPtr(dt, _) = t else { return Vec::new() };
+    vtables.iter().filter(|v| v.dt == **dt).filter_map(|v| match v.slots.get(slot).copied().flatten() {
+        Some(hir::SlotFn::Direct(f) | hir::SlotFn::ByValue(f) | hir::SlotFn::CopyThen(f) | hir::SlotFn::NoRecv(f, _) | hir::SlotFn::OnceRef(f)) => Some(f),
+        _ => None,
+    }).collect()
+}
+
+/// The functions a print of a value of type `t` may run through a vtable
+/// (the built review's core MAJOR 2): the `Display` and `Debug` slots of
+/// every trait object inside it (YD23's walk through every slot function).
+fn print_targets(vtables: &[hir::Vtable], t: &Type, d: &crate::types::Defs) -> Vec<usize> {
+    fn go(vtables: &[hir::Vtable], t: &Type, d: &crate::types::Defs, seen: &mut Vec<Type>, out: &mut Vec<usize>) {
+        if seen.contains(t) {
+            return;
+        }
+        seen.push(t.clone());
+        match t {
+            Type::DynPtr(dt, _) => {
+                for (k, s) in crate::dynobj::slots(dt, d).iter().enumerate() {
+                    if matches!(s.inst.trait_, crate::types::TraitId::Display | crate::types::TraitId::Debug) {
+                        out.extend(dyn_targets(vtables, t, k));
+                    }
+                }
+            }
+            Type::Struct(id) => d.structs[*id].fields.iter().for_each(|(_, f)| go(vtables, f, d, seen, out)),
+            Type::Tagged(id) => d.enums[*id].variants.iter().for_each(|v| v.fields.iter().for_each(|f| go(vtables, f, d, seen, out))),
+            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, _) | Type::Ptr(e, _) => go(vtables, e, d, seen, out),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    if !vtables.is_empty() {
+        go(vtables, t, d, &mut Vec::new(), &mut out);
+    }
+    out
 }
 
 /// The top-level variable whose storage a place is part of: `g`, `g.f`,
@@ -9121,6 +9323,21 @@ impl Facts<'_> {
                 self.heap.push(("`alloc`", e.span));
                 n.iter().for_each(|x| self.expr(x));
             }
+            // `box e` (milestone Y): heap use, as `alloc`.
+            H::BoxNew(x) => {
+                self.heap.push(("`box`", e.span));
+                self.expr(x);
+            }
+            H::Unsize(x) => self.expr(x),
+            // A call through a trait object: its slot functions are walked
+            // per instance after monomorphization (plan §36.8.8), as a call
+            // through a bound is.
+            H::DynCall(_, slot, args) => {
+                for f in dyn_targets(self.vtables, &args[0].ty, *slot) {
+                    self.call(f);
+                }
+                args.iter().for_each(|a| self.expr(a));
+            }
             H::Free(x) => {
                 self.heap.push(("`free`", e.span));
                 self.expr(x);
@@ -9195,6 +9412,9 @@ impl Facts<'_> {
                 }
                 for x in xs {
                     self.user_op(&[crate::types::TraitId::Debug, crate::types::TraitId::Display], &x.ty);
+                    for f in print_targets(self.vtables, &x.ty, &self.defs) {
+                        self.call(f);
+                    }
                     self.expr(x);
                 }
             }
@@ -9289,6 +9509,7 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
                 reads: Vec::new(),
                 writes: Vec::new(),
                 init_refs: &init_refs,
+                vtables: &[],
                 defs: g.defs(),
             };
             x.block(&f.body);

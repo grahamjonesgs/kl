@@ -173,6 +173,32 @@ impl Di {
     }
 
 
+    /// A vtable's variable (milestone Y, plan §36.6.8, YD43): named by its
+    /// symbol, its type a structure `vtable dyn Shape for Sq` with `drop`,
+    /// `size`, `align`, a function pointer per slot (`names`), and last
+    /// `concrete`, a zero-length array of the concrete type, which reads
+    /// no memory and tells the debugger the type behind a trait object.
+    pub fn vtable_var(&mut self, prog: &Program, sym: &str, shown: &str, names: &[String], concrete: &Type) -> usize {
+        let u8t = self.ty(prog, &Type::Int(crate::types::IntTy::U8));
+        let i64t = self.ty(prog, &Type::Int(crate::types::IntTy::I64));
+        let fp = self.node(&format!("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: {u8t}, size: 64)"));
+        let ct = self.ty(prog, concrete);
+        let sub = self.node("!{!DISubrange(count: 0)}");
+        let arr = self.node(&format!("!DICompositeType(tag: DW_TAG_array_type, baseType: {ct}, size: 0, elements: !{sub})"));
+        let id = self.reserve();
+        let mut members = vec![("drop".to_string(), format!("!{fp}"), 8, 8), ("size".to_string(), i64t.clone(), 8, 8), ("align".to_string(), i64t, 8, 8)];
+        for n in names {
+            members.push((n.clone(), format!("!{fp}"), 8, 8));
+        }
+        members.push(("concrete".to_string(), format!("!{arr}"), 0, 1));
+        let size = 8 * (3 + names.len() as u128);
+        self.record(id, "DW_TAG_structure_type", shown, &members, size, 8);
+        let var = self.node(&format!("distinct !DIGlobalVariable(name: {}, linkageName: {}, scope: !{}, type: !{id}, isLocal: true, isDefinition: true)", mstr(sym), mstr(sym), self.cu));
+        let gve = self.node(&format!("!DIGlobalVariableExpression(var: !{var}, expr: !DIExpression())"));
+        self.globals.push(gve);
+        gve
+    }
+
     fn member(&mut self, scope: usize, name: &str, ty: &str, size_bits: u128, offset_bits: u128) -> usize {
         self.node(&format!("!DIDerivedType(tag: DW_TAG_member, name: {}, scope: !{scope}, baseType: {ty}, size: {size_bits}, offset: {offset_bits})", mstr(name)))
     }
@@ -248,6 +274,15 @@ impl Di {
                 }
                 self.record(id, "DW_TAG_structure_type", &name, &members, size, align);
             }
+            // A trait object (milestone Y, plan §36.6.8): a structure of
+            // the data pointer (to `u8`) and the vtable's.
+            Type::DynPtr(..) => {
+                let u8t = self.ty(prog, &Type::Int(crate::types::IntTy::U8));
+                let p = self.node(&format!("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: {u8t}, size: 64)"));
+                let members = vec![("pointer".to_string(), format!("!{p}"), 8, 8), ("vtable".to_string(), format!("!{p}"), 8, 8)];
+                self.record(id, "DW_TAG_structure_type", &name, &members, size, align);
+            }
+            Type::Erased(_) => unreachable!("an erased type in debug information"),
             Type::Array(e, n) => {
                 let et = self.ty(prog, e);
                 let sub = self.node(&format!("!{{!DISubrange(count: {n})}}"));

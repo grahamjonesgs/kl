@@ -1,0 +1,33 @@
+// A handler printing a trait object (the built review's core MAJOR 2):
+// the print runs the vtable's `Display` slot, so every function that
+// slot holds in the program is walked like a call through the trait
+// object (YD23). Here `C`'s `fmt` reaches the heap.
+
+struct C {
+    n: i64,
+}
+
+impl Display for C {
+    fn fmt(self, f: *Formatter) {
+        var w: [dyn]i64 = [];
+        append(&w, self.n);
+        f.write("C", w.len);
+        forget(w);
+    }
+}
+
+shared var ticks: i64 = 0;
+
+every 1 ms {
+    let c = C { n: 1 };
+    let d: *const dyn Display = &c;
+    print(d, "\n");
+    ticks += 1;
+}
+
+fn main() {
+    while ticks < 3 {}
+    print("done\n");
+}
+
+// error: dyn_handlers_print.kl:21:1: error: the `every` handler reaches `append` (the heap) in `C.fmt`, through a trait's operation

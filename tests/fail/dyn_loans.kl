@@ -1,0 +1,59 @@
+// Views of trait objects against D's and TH's rules (milestone Y, plan
+// §36.7.2): a result borrowing the receiver (Rust's E0505), two views of
+// one place in a tuple (E0502), a write while a `*dyn` is in use, use
+// after a move of a `box dyn` (E0382), moving the box out through a view, a view of a global's heap in use
+// across a call.
+
+trait Shape {
+    fn area(self) -> i64;
+    fn name(self) -> str;
+    fn take(self: Self) -> i64;
+}
+
+struct Sq {
+    s: i64,
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s
+    }
+    fn name(self) -> str {
+        "sq"
+    }
+    fn take(self: Self) -> i64 {
+        self.s
+    }
+}
+
+fn both(t: (*dyn Shape, *const dyn Shape)) {}
+
+fn of_view(v: *[dyn]box dyn Shape) -> i64 {
+    v[0].take()
+}
+
+var TABLE: [dyn]box dyn Shape = [];
+
+fn main() {
+    let b: box dyn Shape = box Sq { s: 1 };
+    let s = b.name();
+    drop(b);
+    print(s);
+    var x = Sq { s: 2 };
+    both((&x, &x));
+    let d: *dyn Shape = &x;
+    x.s = 5;
+    print(d.area());
+    let c: box dyn Shape = box Sq { s: 3 };
+    let e = c;
+    print(c.area());
+    append(&TABLE, box Sq { s: 4 });
+    print(TABLE[0].area());
+}
+
+// error: dyn_loans.kl:32:5: error: cannot move this box dyn Shape out of `*v[..]`: it is reached through `v`, a view
+// error: dyn_loans.kl:40:10: error: cannot move `b` while a read-only view of `b[..]` is in use
+// error: dyn_loans.kl:43:15: error: cannot use `x` while a writable view of `x` is in use
+// error: dyn_loans.kl:45:5: error: cannot assign to `x.s` while a view of `x` is in use
+// error: dyn_loans.kl:49:11: error: `c[..]` is borrowed here, but `c` was moved
+// error: dyn_loans.kl:51:11: error: a view of `TABLE`, a top-level variable that owns memory, is in use across this call to `Shape.area`

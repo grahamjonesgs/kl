@@ -225,6 +225,9 @@ pub fn clonable(t: &Type, d: &Defs, os: bool) -> Result<(), Why> {
         }
         match t {
             Type::Param(p) => bound(*p, Bound::Clone, d),
+            // A `box dyn` (milestone Y, plan §36.7.3): the type behind it
+            // isn't known, so it isn't copied.
+            Type::DynPtr(_, View::Own) => Err(Why::NoImpl),
             Type::Struct(_) | Type::Tagged(_) if user_impl_of(t, TraitId::Clone, d).is_some() => impl_holds(user_impl_of(t, TraitId::Clone, d).unwrap(), t, d, os),
             Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Own) | Type::Ptr(e, View::Own) => go(e, d, os, seen),
             Type::Struct(id) => {

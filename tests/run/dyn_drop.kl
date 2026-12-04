@@ -1,0 +1,130 @@
+// Drops of trait objects (milestone Y, plan §36.7.1, §36.6.6): a `box dyn`
+// is dropped through its vtable (the concrete type's drop, then the block
+// freed) where its scope ends, on every exit, where it is assigned over,
+// by `drop`, inside a `[dyn]` (each element in order) and a struct; `take`
+// leaves `null`, `swap` exchanges two, `forget` gives one up; a by-value
+// call frees the old block; a zero-sized type; a null box drops as
+// nothing. Rust's order; run with `--leak-check`.
+
+trait Shape {
+    fn area(self) -> i64;
+    fn eat(self: Self) -> i64;
+}
+
+#[allow(all_zero_drop)]
+struct Sq {
+    s: i64,
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s
+    }
+    fn eat(self: Self) -> i64 {
+        self.s * 100
+    }
+}
+
+impl Drop for Sq {
+    fn drop(var self) {
+        print("drop ", self.s, "\n");
+    }
+}
+
+struct Named {
+    n: String,
+    inner: box i64,
+}
+
+impl Shape for Named {
+    fn area(self) -> i64 {
+        self.n.len + *self.inner
+    }
+    fn eat(self: Self) -> i64 {
+        self.n.len
+    }
+}
+
+impl Drop for Named {
+    fn drop(var self) {
+        print("drop ", self.n, "\n");
+    }
+}
+
+struct Zero {}
+
+impl Shape for Zero {
+    fn area(self) -> i64 {
+        0
+    }
+    fn eat(self: Self) -> i64 {
+        -1
+    }
+}
+
+struct Pair {
+    a: box dyn Shape,
+    b: box dyn Shape,
+}
+
+fn early(k: i64) -> i64 {
+    let x: box dyn Shape = box Sq { s: 40 + k };
+    if k > 0 {
+        return k;
+    }
+    x.area()
+}
+
+fn main() {
+    {
+        var v: [dyn]box dyn Shape = [];
+        append(&v, box Sq { s: 1 }, box Named { n: format("abc"), inner: box 3 }, box Sq { s: 2 });
+        var t = 0;
+        for i in 0..v.len {
+            t += v[i].area();
+        }
+        print(t, "\n");
+        let b = take(&v[1]);
+        drop(b);
+        print("end\n");
+    }
+    var a: box dyn Shape = box Sq { s: 10 };
+    a = box Sq { s: 11 };
+    var c: box dyn Shape = box Zero {};
+    swap(&a, &c);
+    print(a.area(), " ", c.area(), "\n");
+    // `forget` of a null one (a box given up would be a leak).
+    var g: box dyn Shape = null;
+    forget(g);
+    let p = Pair { a: box Sq { s: 20 }, b: box Named { n: format("pair"), inner: box 1 } };
+    print(p.a.area() + p.b.area(), "\n");
+    let e: box dyn Shape = box Sq { s: 7 };
+    print(e.eat(), "\n");
+    var n: box dyn Shape = null;
+    n = null;
+    let e1 = early(1);
+    let e0 = early(0);
+    print(e1, " ", e0, "\n");
+    print("done\n");
+}
+
+// flags: --leak-check
+
+// out: 9
+// out: drop abc
+// out: end
+// out: drop 1
+// out: drop 2
+// out: drop 10
+// out: 0 11
+// out: 25
+// out: drop 7
+// out: 700
+// out: drop 41
+// out: drop 40
+// out: 1 40
+// out: done
+// out: drop 20
+// out: drop pair
+// out: drop 11
+// stderr: leak check: 0 allocations outstanding

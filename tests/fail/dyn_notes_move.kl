@@ -1,0 +1,22 @@
+// The use-after-move note for a `box dyn` (the built review's core NIT
+// 2): no `clone(w)`, which a `box dyn` hasn't.
+
+struct Sq {
+    s: i64,
+}
+
+impl Display for Sq {
+    fn fmt(self, f: *Formatter) {
+        f.write("Sq", self.s);
+    }
+}
+
+fn main() {
+    var s: [dyn]box dyn Display = [];
+    let w: box dyn Display = box Sq { s: 1 };
+    append(&s, w);
+    print(format(w));
+}
+
+// error: dyn_notes_move.kl:18:18: error: `w` is used here after it was moved
+// no-error: clone(w)

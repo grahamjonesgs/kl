@@ -34,6 +34,18 @@ pub fn reached(prog: &Program, test: bool) -> Vec<bool> {
     for gl in &prog.globals {
         crate::own::walk_expr(&gl.init, &mut |e| called(e, &mut found), &mut |_| {});
     }
+    // A vtable's filled slots' functions, with the function whose
+    // coercion makes it (milestone Y, plan §36.6.3): referred to only from
+    // the vtable's constant.
+    let vt_of: std::collections::HashMap<(&Type, &crate::types::DynTrait), usize> = prog.vtables.iter().enumerate().map(|(i, v)| ((&v.concrete, &v.dt), i)).collect();
+    let unsize_roots = |e: &hir::Expr, out: &mut Vec<usize>| {
+        if let (H::Unsize(x), Type::DynPtr(dt, _)) = (&e.kind, &e.ty)
+            && let Type::Ptr(s, _) = &x.ty
+            && let Some(&i) = vt_of.get(&(&**s, &**dt))
+        {
+            out.extend(dynobjs::slot_funcs(&prog.vtables[i]));
+        }
+    };
     loop {
         for f in found.drain(..) {
             if !keep[f] {
@@ -42,7 +54,10 @@ pub fn reached(prog: &Program, test: bool) -> Vec<bool> {
             }
         }
         let Some(id) = todo.pop() else { break };
-        crate::own::walk_block(&prog.funcs[id].body, &mut |e| called(e, &mut found), &mut |_| {});
+        crate::own::walk_block(&prog.funcs[id].body, &mut |e| {
+            called(e, &mut found);
+            unsize_roots(e, &mut found);
+        }, &mut |_| {});
     }
     keep
 }
@@ -128,7 +143,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     let first = prog.funcs.len();
-    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), rec: HashMap::new(), dense: HashMap::new(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false, too_deep: Default::default() };
+    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), rec: HashMap::new(), dense: HashMap::new(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false, too_deep: Default::default(), dyn_state: Default::default() };
     // The top-level variables' values first (a function's name is a
     // constant, `let F: fn(i64, i64) -> i64 = max;`): their instances are
     // made by the variable (the review's M1).
@@ -352,6 +367,8 @@ struct Mono {
     /// Where a type argument nested too deeply was reported (a chain's
     /// start), once each.
     too_deep: std::collections::HashSet<u32>,
+    /// The vtables made and the slots called (milestone Y).
+    dyn_state: dynobjs::DynState,
 }
 
 /// What made an instance: a function's body or a top-level variable's
@@ -383,6 +400,8 @@ impl Mono {
             }
             // The program's implementations its lowering calls.
             self.helper_impls(prog, e, at, diags);
+            // Trait objects (milestone Y): vtables and their slots.
+            self.dyn_nodes(prog, e, at, diags);
         };
         walk(&mut |e| f(e, prog, diags));
     }
@@ -660,6 +679,32 @@ fn instance_symbol(key: &str, k: usize, targs: &[Type], d: &Defs, form: Form) ->
 /// gets `#2`, `#3`, ... after the second. Every program that built before
 /// keeps its symbols: none had two functions with one.
 pub fn unique_symbols(prog: &mut Program) {
+    // The vtables' symbols (milestone Y, YD46): in the linkage form where
+    // two share one, then numbered.
+    let mut vt_by: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, v) in prog.vtables.iter().enumerate() {
+        vt_by.entry(v.sym.0.clone()).or_default().push(i);
+    }
+    let mut vt_shared: Vec<Vec<usize>> = vt_by.into_values().filter(|ids| ids.len() > 1).collect();
+    vt_shared.sort();
+    for ids in &vt_shared {
+        for &i in ids {
+            let (s, dt) = (prog.vtables[i].concrete.clone(), prog.vtables[i].dt.clone());
+            prog.vtables[i].sym.0 = dynobjs::vtable_names_in(prog, &s, &dt, Form::Linkage).0;
+        }
+        let mut n = 0;
+        let mut seen: Vec<String> = Vec::new();
+        for &i in ids {
+            let s = prog.vtables[i].sym.0.clone();
+            if seen.contains(&s) {
+                n += 1;
+                let base = s.strip_suffix('"').unwrap_or(&s);
+                prog.vtables[i].sym.0 = format!("{base}#{n}\"");
+            } else {
+                seen.push(s);
+            }
+        }
+    }
     let mut by: HashMap<String, Vec<FuncId>> = HashMap::new();
     for (id, f) in prog.funcs.iter().enumerate() {
         if let (true, Some((s, _))) = (prog.reached.get(id).copied().unwrap_or(false), &f.sym) {
@@ -860,7 +905,14 @@ pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
         | H::Len(x)
         | H::Cap(x)
         | H::RegWrite(_, x)
+        | H::BoxNew(x)
+        | H::Unsize(x)
         | H::RegCompound(_, _, x) => walk_expr_mut(x, f),
+        H::DynCall(_, _, xs) => {
+            for x in xs {
+                walk_expr_mut(x, f);
+            }
+        }
         H::Alloc(n) => {
             if let Some(x) = n {
                 walk_expr_mut(x, f);
@@ -947,6 +999,9 @@ pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
 
 #[path = "mono_traits.rs"]
 mod traits;
+
+#[path = "mono_dyn.rs"]
+pub mod dynobjs;
 
 #[cfg(test)]
 #[path = "generics_tests.rs"]

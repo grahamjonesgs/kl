@@ -622,6 +622,22 @@ An automatic drop is not checked here: a `Drop` that drops ever bigger
 values is stopped by these limits if it is ever run (an explicit `drop(x)`
 is checked as an operation is), and one never run costs nothing.
 
+## Trait objects in generic code
+
+A `box dyn Tr` and a `*dyn Tr` (chapter 11) are ordinary types for a type
+parameter (`Option<box dyn Shape>`, `Holder<box dyn Shape>`), and a
+generic body may make one of its `T` (`box x` as a `box dyn Shape` with
+`x: T` and `T: Shape`: one table per instance). But `dyn Shape` itself is
+never a type argument (it has no size), and a `box dyn Shape` isn't a
+`Shape`: a function that takes any shape at run time takes `*const dyn
+Shape`, and is compiled once. A `*dyn` is a plain view, so it is no type
+argument of a parameter the function keeps; a closure that copies it is
+(`(0..3).map(|x| d(x))`). A `*dyn FnMut(..)` or `*const dyn Fn(..)` is
+given for a parameter the function only calls, as a view closure is
+(`run(d)` with `fn run<F: FnMut(i64)>(f: F)`). A trait object's arguments are unified as any
+type's (`fn feed<T>(s: *dyn Sink<T>, x: T)` learns `T` from `s`), but the
+conversion to a trait object never infers a type parameter.
+
 ## Not yet
 
 - Traits of your own and bounds naming them are chapter 11's (generic

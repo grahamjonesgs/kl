@@ -1,0 +1,84 @@
+// Printing trait objects (milestone Y, plan §36.7.3, YD15): through the
+// vtable's `Display` (at the top) or `Debug` (inside another value) when
+// the trait has it among its supertraits; a `Debug`-only trait prints
+// with it at the top too; otherwise `<dyn Tr>`; `null` for a null one.
+
+trait Shape: Display + Debug {
+    fn area(self) -> i64;
+}
+
+trait Plain {
+    fn n(self) -> i64;
+}
+
+trait Dbg: Debug {
+    fn n(self) -> i64;
+}
+
+#[derive(Debug)]
+struct Sq {
+    s: i64,
+}
+
+impl Display for Sq {
+    fn fmt(self, f: *Formatter) {
+        f.write("Sq ", self.s);
+    }
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s * self.s
+    }
+}
+
+impl Plain for Sq {
+    fn n(self) -> i64 {
+        1
+    }
+}
+
+impl Dbg for Sq {
+    fn n(self) -> i64 {
+        2
+    }
+}
+
+struct H {
+    s: box dyn Shape,
+    p: box dyn Plain,
+}
+
+fn main() {
+    let b: box dyn Shape = box Sq { s: 4 };
+    print(b, "\n");
+    let o: Option<box dyn Shape> = Some(box Sq { s: 2 });
+    print(o, "\n");
+    let h = H { s: box Sq { s: 3 }, p: box Sq { s: 5 } };
+    print(h, "\n");
+    let p: box dyn Plain = box Sq { s: 1 };
+    print(p, "\n");
+    let d: box dyn Dbg = box Sq { s: 6 };
+    print(d, "\n");
+    var n: box dyn Shape = null;
+    print(n, "\n");
+    var v: [dyn]box dyn Display = [];
+    append(&v, box 1, box "two", box 3.5, box Sq { s: 9 });
+    for i in 0..v.len {
+        print(v[i], " ");
+    }
+    print("\n", [box 1 as box dyn Display], "\n");
+    var s = format("");
+    append(&s, b, "!");
+    print(s, "\n");
+}
+
+// out: Sq 4
+// out: Some(Sq { s: 2 })
+// out: H { s: Sq { s: 3 }, p: <dyn Plain> }
+// out: <dyn Plain>
+// out: Sq { s: 6 }
+// out: null
+// out: 1 two 3.5 Sq 9 
+// out: [<dyn Display>]
+// out: Sq 4!

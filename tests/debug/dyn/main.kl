@@ -1,0 +1,48 @@
+// Milestone Y (plan §36.6.8, YD43): lldb on trait objects: `frame
+// variable` shows the value behind a `box dyn`, a `*const dyn` and a
+// `*dyn` (a module's type, a generic adapter chain, a `fn` value, a
+// generic trait's object), `null` for a null one; a breakpoint in a
+// method reached through a vtable stops there with the caller above it.
+use shapes;
+
+trait Sink<T> {
+    fn put(var self, x: T);
+}
+
+struct Acc {
+    n: i64,
+}
+
+impl Sink<i64> for Acc {
+    fn put(var self, x: i64) {
+        self.n += x;
+    }
+}
+
+fn dbl(x: i64) -> i64 {
+    x * 2
+}
+
+fn evens(n: i64) -> box dyn Iterator<Item = i64> {
+    box (0..n).filter(|x| *x % 2 == 0)
+}
+
+fn total(s: *const dyn shapes.Shape) -> i64 {
+    s.area()
+}
+
+fn main() {
+    let b: box dyn shapes.Shape = box shapes.sq(3);
+    let sq = shapes.sq(2);
+    let v: *const dyn shapes.Shape = &sq;
+    var acc = Acc { n: 1 };
+    let k: *dyn Sink<i64> = &acc;
+    k.put(4);
+    let f: box dyn Fn(i64) -> i64 = box dbl;
+    let it = evens(4);
+    var n: box dyn shapes.Shape = null;
+    let ready = true; // stop
+    print(ready, " ", total(b), " ", v.area(), " ", f(2), " ", acc.n, "\n");
+    n = box shapes.sq(1);
+    print(n.area(), "\n");
+}

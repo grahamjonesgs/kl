@@ -654,7 +654,7 @@ fn roots_of(prog: &Program, x: &hir::Expr, calls: bool, base: &dyn Fn(LocalId, b
                 }
             }
         }
-        H::AddrOf(b) | H::Field(b, _) | H::Index(b, _) | H::Deref(b) | H::Slice(b, ..) | H::Retype(b) => go(b, out),
+        H::AddrOf(b) | H::Field(b, _) | H::Index(b, _) | H::Deref(b) | H::Slice(b, ..) | H::Retype(b) | H::Unsize(b) => go(b, out),
         H::Block(b) => {
             if let Some(t) = &b.tail {
                 go(t, out);
@@ -673,7 +673,7 @@ fn roots_of(prog: &Program, x: &hir::Expr, calls: bool, base: &dyn Fn(LocalId, b
                 go(&a.body, out);
             }
         }
-        H::Call(g, _, args) if calls && view_like(&x.ty, &d) => {
+        H::Call(g, _, args) | H::DynCall(g, _, args) if calls && view_like(&x.ty, &d) => {
             for k in prog.sources_of(&prog.funcs[*g]) {
                 if let Some(a) = args.get(k) {
                     go(a, out);
@@ -1942,7 +1942,10 @@ impl<'a> Builder<'a> {
             H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_) => unreachable!("places are handled above"),
             // A view of a view instance (milestone V-a, plan §32.8.1, VA6):
             // a loan of its place, and the loans the instance holds.
-            H::AddrOf(x) if crate::types::view_instance(&x.ty, &self.prog.defs()) => {
+            // (And `&c` of a view closure, the operand of a coercion to a
+            // `*dyn` (milestone Y, YD33): its loans held directly, as
+            // VA32's `&m`.)
+            H::AddrOf(x) if crate::types::view_instance(&x.ty, &self.prog.defs()) || (crate::types::is_closure(&x.ty, &self.prog.defs()) && self.view_like(&x.ty)) => {
                 let ty = if read_only { Type::Str } else { e.ty.clone() };
                 let troot = tuple_root(x, &self.prog.defs()).filter(|r| !is_place(r));
                 let (p, held) = if let Some(root) = troot
@@ -2093,6 +2096,25 @@ impl<'a> Builder<'a> {
                 if let Some(n) = n {
                     self.expr(n, Mode::Value);
                 }
+                None
+            }
+            // `box e` (milestone Y): `e` moves into the new box.
+            H::BoxNew(x) => {
+                self.expr(x, Mode::Value);
+                self.consume(x);
+                None
+            }
+            // A trait object view (milestone Y, plan §36.7.2): the identity
+            // on the view it is made from, its loans and holders.
+            H::Unsize(x) if is_view => {
+                self.reserve_next = reserved;
+                self.read_next = read_only;
+                return self.expr(x, mode);
+            }
+            // A `box dyn` made from a `box S`: the box moves into it.
+            H::Unsize(x) => {
+                self.expr(x, Mode::Value);
+                self.consume(x);
                 None
             }
             // `drop(x)` (milestone W): `x` moves into it; a `Drop` it runs is
@@ -2368,6 +2390,20 @@ impl<'a> Builder<'a> {
                     self.read_expr(r);
                 }
                 None
+            }
+            // A call through a trait object (milestone Y, plan §36.7.4): a
+            // call of the trait's method, the receiver its first argument,
+            // its result's sources the trait signature's (§36.8.5).
+            H::DynCall(f, _, args) => {
+                let fd = &self.prog.funcs[*f];
+                let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
+                let sources = self.prog.sources_of(fd);
+                let name = self.prog.msg_name(*f);
+                let r = self.call_shared(&params, &e.ty, args, &name, e.span, &sources, &[]);
+                if fd.ret == Type::Never {
+                    self.cur = None;
+                }
+                return r;
             }
             H::Call(f, _, args) => {
                 let fd = &self.prog.funcs[*f];
@@ -3911,14 +3947,17 @@ impl<'a> Moves<'a> {
             // NIT 5), and is `Clone` only by its own `impl` (M-1).
             let d = self.prog.defs();
             let why = crate::types::moves_for_drop(&ty, &d).unwrap_or_else(|| "owns memory".into());
-            let copy = if crate::check::ops::drop_uncloned(&ty, &d).is_none() { format!(", copy it with `clone({qn})`") } else { String::new() };
+            let copy = if crate::check::ops::drop_uncloned(&ty, &d).is_none() && !holds_box_dyn(&ty, &d) { format!(", copy it with `clone({qn})`") } else { String::new() };
             format!(
                 "`{qn}` is {}, which {why}: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it){copy}, or give it a new value before using it again",
                 crate::names::a_type(&t)
             )
         } else {
+            // A `box dyn` (or a value holding one) has no `clone` (the built
+            // review's core NIT 2).
+            let copy = if !holds_box_dyn(&ty, &self.prog.defs()) { format!(", copy it with `clone({qn})`") } else { String::new() };
             format!(
-                "`{qn}` is {}, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone({qn})`, or give it a new value before using it again",
+                "`{qn}` is {}, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it){copy}, or give it a new value before using it again",
                 crate::names::a_type(&t)
             )
         };
@@ -4361,3 +4400,21 @@ fn drop_warning(prog: &Program, d: Diag, p: usize, fix: DropFix) -> Diag {
     }
 }
 
+/// Does a value of type `t` own a `box dyn` (milestone Y), which `clone`
+/// refuses (plan §36.7.3; the built review's core NIT 2)?
+fn holds_box_dyn(t: &Type, d: &crate::types::Defs) -> bool {
+    fn go(t: &Type, d: &crate::types::Defs, seen: &mut Vec<Type>) -> bool {
+        if seen.contains(t) {
+            return false;
+        }
+        seen.push(t.clone());
+        match t {
+            Type::DynPtr(_, View::Own) => true,
+            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen)),
+            Type::Tagged(id) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, seen))),
+            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Own) | Type::Ptr(e, View::Own) => go(e, d, seen),
+            _ => false,
+        }
+    }
+    go(t, d, &mut Vec::new())
+}

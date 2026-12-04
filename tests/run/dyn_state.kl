@@ -1,0 +1,46 @@
+// A state machine whose states are trait objects (milestone Y, plan
+// §36.1): `step` takes the state by value through its box (Rust's `self:
+// Box<Self>`), which frees the old block; one block at a time.
+
+trait State {
+    fn name(self) -> str;
+    fn step(self: Self, input: i64) -> box dyn State;
+}
+
+struct Idle {}
+
+struct Running {
+    total: i64,
+}
+
+impl State for Idle {
+    fn name(self) -> str {
+        "idle"
+    }
+    fn step(self: Self, input: i64) -> box dyn State {
+        if input > 0 { box Running { total: input } } else { box self }
+    }
+}
+
+impl State for Running {
+    fn name(self) -> str {
+        "running"
+    }
+    fn step(self: Self, input: i64) -> box dyn State {
+        if input == 0 { box Idle {} } else { box Running { total: self.total + input } }
+    }
+}
+
+fn main() {
+    var state: box dyn State = box Idle {};
+    for input in [0, 3, 4, 0, 2] {
+        state = state.step(input);
+        print(state.name(), " ");
+    }
+    print("\n");
+}
+
+// flags: --leak-check
+
+// out: idle running running idle running 
+// stderr: leak check: 0 allocations outstanding

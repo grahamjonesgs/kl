@@ -36,6 +36,8 @@ impl FnChecker<'_> {
             },
             Type::Ptr(inner, View::Mut | View::Const | View::Own) => inner,
             Type::Ptr(..) => return false,
+            // A trait object having `Iterator` (milestone Y, plan §36.8.4).
+            Type::DynPtr(dt, _) => return crate::dynobj::has_trait(dt, it, &self.g.defs()),
             t => t,
         };
         !inner.is_flexible() && !inner.contains_error() && self.has_trait(inner, it, true)
@@ -59,7 +61,7 @@ impl FnChecker<'_> {
             t => (0, t.clone()),
         };
         // A read-only view: `next` advances the iterator in place.
-        if let Type::Ptr(_, View::Const) = &s.ty {
+        if let Type::Ptr(_, View::Const) | Type::DynPtr(_, View::Const) = &s.ty {
             let shown = self.show(&st).to_string();
             let what = self.g.text_of(sspan).unwrap_or_else(|| "it".into());
             let mut d = Diag::error(sspan, format!("`for` over `{what}`, a read-only view of {}: `next` advances the iterator, which needs a writable view", crate::names::a_code(&shown)));
@@ -96,7 +98,15 @@ impl FnChecker<'_> {
         let name = ast::Ident { name: "next".into(), span: at };
         self.push_loop(label, "for", None);
         let recv = hir::Expr { kind: H::Local(id), ty, span: sspan };
-        let call = self.trait_call_on(it, mi, st, level, recv, sspan, &name, &[], None, None, sspan);
+        // Through a `*dyn Iterator` (milestone Y): its `next` slot.
+        let call = match &recv.ty {
+            Type::DynPtr(dt, View::Mut) => {
+                let dt = (**dt).clone();
+                let inst = crate::dynobj::closed(&dt, &self.g.defs()).into_iter().find(|i| i.trait_ == it).unwrap();
+                self.dyn_call(recv, sspan, &dt, &inst, mi, &name, &[], sspan)
+            }
+            _ => self.trait_call_on(it, mi, st, level, recv, sspan, &name, &[], None, None, sspan),
+        };
         let item = match &call.ty {
             Type::Tagged(rid) => match &self.g.enums[*rid].generic {
                 Some((crate::types::Builtin::Option, args)) => args[0].clone(),

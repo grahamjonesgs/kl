@@ -206,6 +206,13 @@ one target and wrong for another.
   works inside `v.insert(`, and go to definition on a vector's method
   opens its helper in lib/slice.kl, and on `collect` or `rev` the
   prelude's.
+- **Trait objects** (chapter 11; extension 0.13.0): after `box dyn `,
+  `*dyn ` and `*const dyn `, completion offers the traits that can be
+  `dyn`; after `.` on a trait object its methods a trait object can call
+  (a `box dyn Iterator`'s every `Iterator` method). Hover and go to
+  definition on a call through one show the trait's method. Quick fixes:
+  `box ` before a value where a `box dyn` is expected, `drop(b)` for
+  `free(b)` of a `box dyn`.
 - **Modules**: the server reads a module from its open editor if it has one
   (unsaved changes included), else from the disk. A problem in a module
   shows in the module's editor when it is open, else on the `use` line that
@@ -654,6 +661,16 @@ captures by their names (`total`, `limit`), a viewed one through its
 view, so a write shows in the caller's frame too; the receiver `self` is
 the closure, which kl_lldb.py shows as `{closure@main.kl:18:15} total=&0
 limit=3` (a view as `&` and what it views).
+
+A trait object (`box dyn Shape`, `*dyn Shape`, chapter 11) shows the
+value behind it: `frame variable b` gives `(box dyn Shape) b = Sq { side:
+3 }`, with `side` as a child, `null` for a null one. kl_lldb.py finds the
+concrete type through the debug information of the object's vtable (each
+vtable is a variable whose type ends in a member of the concrete type), so
+it works for any type: a module's, an adapter chain's, a function
+value's; without kl_lldb.py (or `-g`) the object shows its two words,
+`pointer` and `vtable`. A breakpoint in a method reached through a trait
+object stops there with the caller below it in `bt`.
 
 Kl's `main` is the debug information's `main`; the C `main` that calls it
 (klc's start-up) is there too, marked artificial, so a breakpoint on the

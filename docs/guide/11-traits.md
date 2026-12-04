@@ -1069,14 +1069,154 @@ however long. A tree is dropped by recursion, one frame for each level, so a
 very deep one (an unbalanced tree, nearly a chain) can overflow a small
 stack (chapter 18).
 
-## No trait objects
+## Trait objects: `dyn`
 
-Every call of a trait's method is settled when the program is compiled, to
-one function; there is no `dyn Shape` and no table of methods to look up
-at run time. When the types are all known, a generic function with a bound
-is all that is needed. When one place holds values of *several* types, an
-enum with a variant for each, and a method that `match`es once, does it,
-checked for exhaustiveness and without the indirection:
+Most calls of a trait's method are settled when the program is compiled,
+to one function: a generic function with a bound is compiled once per type
+(chapter 10). When one place holds values of *several* types that the
+program doesn't know in advance (a table of handlers, a list of devices),
+a **trait object** keeps each value behind one type and calls its methods
+through a table at run time:
+
+| Written | What it is | Rust |
+|---|---|---|
+| `box dyn Shape` | an owner of a value of some type that implements `Shape` | `Box<dyn Shape>` |
+| `*dyn Shape` | a writable view of one | `&mut dyn Shape` |
+| `*const dyn Shape` | a read-only view of one | `&dyn Shape` |
+
+`dyn Shape` alone has no size, so it is written only directly behind `box`,
+`*` or `*const`. A `box dyn` is an ordinary owner: it moves, is dropped
+where its scope ends (through its table: the concrete type's drop, then the
+block freed), and may be a field, an element of a `[dyn]` or an array, a
+global or a result. A `*dyn` is a view: it lives only in parameters, locals
+and temporaries, as every view.
+
+```kl
+trait Shape {
+    fn area(self) -> i64;
+    fn grow(var self);
+}
+
+struct Square { side: i64 }
+struct Rect { w: i64, h: i64 }
+
+impl Shape for Square {
+    fn area(self) -> i64 { self.side * self.side }
+    fn grow(var self) { self.side += 1; }
+}
+
+impl Shape for Rect {
+    fn area(self) -> i64 { self.w * self.h }
+    fn grow(var self) { self.w += 1; }
+}
+
+/// One function for every type behind the trait object.
+fn total(xs: *const [dyn]box dyn Shape) -> i64 {
+    var sum = 0;
+    for i in 0..xs.len {
+        sum += xs[i].area();
+    }
+    sum
+}
+
+fn main() {
+    var shapes: [dyn]box dyn Shape = [];
+    append(&shapes, box Square { side: 2 }, box Rect { w: 2, h: 3 });
+    shapes[1].grow();
+    print(total(&shapes), "\n");
+    var s = Square { side: 1 };
+    let v: *dyn Shape = &s;
+    v.grow();
+    print(v.area(), "\n");
+}
+```
+```text output
+13
+4
+```
+
+`box e` puts a value on the heap (`box Square { side: 2 }` is a `box
+Square`, chapter 6), and where a `box dyn Shape` is expected a `box Square`
+becomes one: the pointer to the `Square` and the pointer to `Square`'s
+table of `Shape` methods (its *vtable*). The conversion happens where a
+trait object is expected (a `let` with its type written, an assignment, an
+argument, a return, a field, an element, an `if`'s or `match`'s branches,
+`Some(..)`, `append`) or by `as` (`box Square { side: 2 } as box dyn
+Shape`, for where nothing is expected). A `*S` becomes a `*dyn Tr`, a box
+lends a `*dyn Tr` (`total(b)` with `b: box dyn Shape` or `box Square`).
+`box` is never implicit: a `Square` where a `box dyn Shape` is expected is
+a mismatch, with the fix inserting `box `.
+
+**What a trait object can call.** A method with a receiver (`self`, `var
+self`, `self: Self`), no type parameters or `where` of its own, and no
+other `Self` in its signature has a slot in the table. The others stay in
+the trait (`Iterator`'s `map`, a constructor `fn new() -> Self`) and are
+refused only when called through a trait object, saying why. A `self:
+Self` method takes the value through a `box dyn` (the box is consumed, its
+block freed: Rust's `self: Box<Self>`), which makes state machines easy:
+
+```kl
+trait State {
+    fn name(self) -> str;
+    fn step(self: Self, input: i64) -> box dyn State;
+}
+
+struct Idle {}
+struct Running { total: i64 }
+
+impl State for Idle {
+    fn name(self) -> str { "idle" }
+    fn step(self: Self, input: i64) -> box dyn State {
+        if input > 0 { box Running { total: input } } else { box self }
+    }
+}
+
+impl State for Running {
+    fn name(self) -> str { "running" }
+    fn step(self: Self, input: i64) -> box dyn State {
+        if input == 0 { box Idle {} } else { box Running { total: self.total + input } }
+    }
+}
+
+fn main() {
+    var state: box dyn State = box Idle {};
+    for input in [0, 3, 4, 0] {
+        state = state.step(input);
+        print(state.name(), " ");
+    }
+    print("\n");
+}
+```
+```text output
+idle running running idle 
+```
+
+**Which traits can be `dyn`.** Not one with an associated constant
+(`let MAX: i64;`: no value to find the type by), one whose supertraits'
+arguments name `Self` (`trait Num: ops.Add<Output = Self>`), the prelude's
+`Clone`, `Copy`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Drop` and the
+conversions (or a trait having one as a supertrait), and a generic trait
+whose parameter's default is `Self` unless the argument is written. Every
+associated type is bound in the dyn type: `dyn Iterator<Item = i64>`.
+Supertraits' methods are callable through the trait object (`dyn Grow`
+with `trait Grow: Shape` calls `area`), but a `box dyn Grow` doesn't
+convert to a `box dyn Shape` (no upcasting yet). A trait object's methods
+are found without the file seeing its trait.
+
+**What a trait object isn't.** A `box dyn Shape` isn't a `Shape` (no
+`impl` is for `dyn Shape`), so it goes to a function taking `*const dyn
+Shape`, not to a `T: Shape`; `dyn Shape` is never a type argument. Its `==`
+compares addresses, `print` uses its trait's `Display` (`Debug` inside
+another value) through the table when the trait has it as a supertrait,
+else prints `<dyn Shape>`; `clone`, `*b` and `free` are refused (`drop(b)`
+frees what it owns). The prelude's `Iterator` and the `Fn` traits are the
+exceptions: a `box dyn Iterator<Item = T>` is an iterator (chapter 12) and
+a `box dyn Fn(..)` is called as a closure (chapter 7).
+
+**Enum or `dyn`?** When the set of types is closed and known, an enum with
+a variant for each, and a method that `match`es once, is checked for
+exhaustiveness and needs no heap; use a trait object when the set is open
+(the program's or a library's user adds types) or the values are closures.
 
 ```kl
 trait Shape {
@@ -1120,22 +1260,6 @@ fn main() {
 ```
 ```text output
 11
-```
-
-An open set of callbacks is a struct of function values (chapter 7), with
-the context passed beside it.
-
-```kl fail
-trait Shape {
-    fn area(self) -> i64;
-}
-
-fn show(x: *const dyn Shape) {}
-
-fn main() {}
-```
-```text error
-Kl has no trait objects (`dyn Trait`): a function is compiled per type
 ```
 
 ## Where an `impl` can be, and what a program must still watch

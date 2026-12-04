@@ -195,6 +195,37 @@ the old list, so it moves into the new node's `next`; `sum` only borrows it,
 as a `*const Node` (a box lends itself as a pointer). Running out of memory
 panics with `out of memory`.
 
+**`box e`** puts a value on the heap in one step: it evaluates `e`, then
+allocates a block for its type and moves the value in, a `box T` (Rust's
+`Box::new(e)`). `push` above is `box Node { value: v, next: head }`. A box
+holds no view (a static `str` aside): `box` of a closure that views a
+variable, or of an adapter holding one, is refused, as it could outlive
+what it views. `box` is heap use, so not in an interrupt or `every`
+handler.
+
+```kl
+struct Node { value: i64, next: box Node }
+
+fn main() {
+    var head: box Node = null;
+    for i in 0..3 {
+        head = box Node { value: i, next: head };
+    }
+    let n = box 5;
+    print(head.value, " ", head.next.value, " ", *n, "\n");
+}
+```
+```text output
+2 1 5
+```
+
+A **trait object** (chapter 11) follows the same rules: a `box dyn Shape`
+is an owner (it moves, is dropped where its scope ends through its table,
+`drop(b)` drops it early, `take(&b)` leaves `null`), and `*dyn Shape` and
+`*const dyn Shape` are views, lent by a `box dyn Shape` as a `box T` lends
+a `*T`. `free(b)` of one is refused: `free` is shallow, and what the value
+behind it owns can't be seen there; `drop(b)` frees it all.
+
 ## Growable arrays
 
 `[dyn]T` is a growable array: a handle `{ data, len, cap }` to elements on the

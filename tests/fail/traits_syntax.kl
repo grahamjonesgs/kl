@@ -49,7 +49,7 @@ fn main() {}
 // error: traits_syntax.kl:20:14: error: Kl has no `?Sized` or lifetime bounds: a bound is a trait
 // error: traits_syntax.kl:29:5: error: a function of a trait's `impl` takes no `pub`: it is as visible as its trait
 // error: traits_syntax.kl:32:6: error: `impl From` is missing the method `from`
-// error: traits_syntax.kl:34:16: error: Kl has no trait objects (`dyn Trait`): a function is compiled per type
+// no-error: traits_syntax.kl:34:16: error
 // error: traits_syntax.kl:36:16: error: Kl has no `impl Trait` types
 // no-error: traits_syntax.kl:38:24: error
 // error: traits_syntax.kl:40:16: error: Kl has no `?Sized` or lifetime bounds: a bound is a trait

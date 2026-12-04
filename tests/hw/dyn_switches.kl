@@ -1,0 +1,160 @@
+// The board demo of milestone Y (plan §36.14), on the mock: a callback
+// table of switch handlers, `[16]Option<box dyn FnMut(*Leds, bool)>`,
+// called from `main`'s `wait change` loop (a handler can't share boxes
+// with `main`, §36.8.8), and a second table, `[dyn]box dyn Pattern`,
+// stepped by switch 3. The mock's switches change after their 3rd, 5th,
+// 7th, 9th and 11th reads (each sample of a wait is one).
+use board;
+
+/// How long to watch, in milliseconds.
+let WATCH_MS: u64 = 300;
+
+/// The LEDs, the handlers' shared context (chapter 7's style): each
+/// handler is given a view of it, and `main` writes it to the board.
+struct Leds {
+    word: u16,
+}
+
+/// A pattern switch 3 steps through.
+trait Pattern {
+    fn name(self) -> str;
+    fn next(var self) -> u16;
+}
+
+struct Walk {
+    at: u16,
+}
+
+struct Blink {
+    on: bool,
+}
+
+struct Fill {
+    n: u16,
+}
+
+impl Pattern for Walk {
+    fn name(self) -> str {
+        "walk"
+    }
+    fn next(var self) -> u16 {
+        self.at = (self.at + 1) % 4;
+        1 << (8 + self.at)
+    }
+}
+
+impl Pattern for Blink {
+    fn name(self) -> str {
+        "blink"
+    }
+    fn next(var self) -> u16 {
+        self.on = !self.on;
+        if self.on { 0xf00 } else { 0 }
+    }
+}
+
+impl Pattern for Fill {
+    fn name(self) -> str {
+        "fill"
+    }
+    fn next(var self) -> u16 {
+        self.n = (self.n + 1) % 5;
+        ((1 << self.n) - 1) << 8
+    }
+}
+
+/// Switch 2's handler owns one of these: it blinks LED 3.
+struct Blinker {
+    count: i64,
+}
+
+impl Pattern for Blinker {
+    fn name(self) -> str {
+        "blinker"
+    }
+    fn next(var self) -> u16 {
+        self.count += 1;
+        if self.count % 2 == 1 { 0x8 } else { 0 }
+    }
+}
+
+fn main() {
+    var leds = Leds { word: 0 };
+    // The callback table: one handler per switch, `None` for the others.
+    var handlers: [16]Option<box dyn FnMut(*Leds, bool)> = [None; 16];
+    // Switch 0 toggles LED 0 (a capture-free closure).
+    handlers[0] = Some(box |l, up| if up { l.word ^= 1; });
+    // Switch 1 counts its presses in its own state and shows the count on
+    // LEDs 4-7 (a `move` closure).
+    var presses: u16 = 0;
+    handlers[1] = Some(box move |l, up| {
+        if up {
+            presses = (presses + 1) % 16;
+            l.word = (l.word & 0xff0f) | (presses << 4);
+        }
+    });
+    // Switch 2 owns a `Blinker` (moved into the closure) and calls its
+    // `Pattern` methods.
+    var blinker = Blinker { count: 0 };
+    handlers[2] = Some(box move |l, up| {
+        let bit = blinker.next();
+        l.word = (l.word & 0xfff7) | bit;
+        if up {
+            print("  ", blinker.name(), " ", blinker.count, "\n");
+        }
+    });
+    // Switch 3 steps through a second table, of patterns.
+    var patterns: [dyn]box dyn Pattern = [];
+    append(&patterns, box Walk { at: 3 }, box Blink { on: false }, box Fill { n: 0 });
+    var which: i64 = 0;
+    let start = Timer.clock_ms;
+    var sw = Board.switches;
+    Board.leds = leds.word;
+    print("switches: 0 toggles, 1 counts, 2 blinks, 3 steps a pattern (3 up and down picks the next one)\n");
+    loop {
+        let gone = Timer.clock_ms - start;
+        if gone >= WATCH_MS {
+            break;
+        }
+        let now = wait change Board.switches from sw within WATCH_MS - gone ms else { break };
+        for i in 0..16 {
+            let bit: u16 = 1 << i;
+            if (now ^ sw) & bit == 0 {
+                continue;
+            }
+            let up = now & bit != 0;
+            if i == 3 {
+                if up {
+                    let p = patterns[which].next();
+                    leds.word = (leds.word & 0xf0ff) | p;
+                    print("  ", patterns[which].name(), "\n");
+                } else {
+                    which = (which + 1) % patterns.len;
+                }
+                continue;
+            }
+            if let Some(h) = handlers[i] {
+                h(&leds, up);
+            }
+        }
+        print("sw ", now, " leds ", leds.word, "\n");
+        Board.leds = leds.word;
+        sw = now;
+    }
+    Board.leds = 0;
+    print("done\n");
+}
+
+// mock: 0xf0040008=0x0,0xf0040008@3=0x1,0xf0040008@5=0x3,0xf0040008@7=0x7,0xf0040008@9=0xf,0xf0040008@11=0x7
+// out: switches: 0 toggles, 1 counts, 2 blinks, 3 steps a pattern (3 up and down picks the next one)
+// out: sw 1 leds 1
+// out: sw 3 leds 17
+// out:   blinker 1
+// out: sw 7 leds 25
+// out:   walk
+// out: sw 15 leds 281
+// out: sw 7 leds 281
+// out: done
+// targets: x86
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding
