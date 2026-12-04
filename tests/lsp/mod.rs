@@ -1800,7 +1800,11 @@ fn viewstructs(s: &mut Session) -> Result<(), String> {
     let d = s.latest_diagnostics(&uri)?;
     has("diagnostics of a program with view structs", &d, &[r#""diagnostics":[]"#])?;
     let h = s.request(5300, "textDocument/hover", &at(&uri, pos(&text, "struct Lexer", 0, 7)))?;
-    has("hover on a view struct", &h, &["struct Lexer<'a> {", "a view struct (`<'a>`): its `str` fields may view text it doesn't own", "Words of a text"])?;
+    has("hover on a view struct", &h, &["struct Lexer<'a> {", "a view struct (`<'a>`): its `str` and view fields may view what it doesn't own", "Words of a text"])?;
+    let h = s.request(5308, "textDocument/hover", &at(&uri, pos(&text, "enum Tok", 0, 5)))?;
+    has("hover on a view enum", &h, &["enum Tok<'s>: i64 {", "a view enum (`<'s>`): its `str` and view fields may view what it doesn't own"])?;
+    let h = s.request(5309, "textDocument/hover", &at(&uri, pos(&text, "let tk", 0, 4)))?;
+    has("hover on a local view enum", &h, &["a view enum: it holds the loans"])?;
     let h = s.request(5301, "textDocument/hover", &at(&uri, pos(&text, "struct Person", 0, 7)))?;
     has("hover on a static struct", &h, &["struct Person {", "its `str` fields hold static text"])?;
     let h = s.request(5302, "textDocument/hover", &at(&uri, pos(&text, "lx.next_word()", 0, 3)))?;

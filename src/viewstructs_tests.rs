@@ -79,7 +79,7 @@ fn the_marks_refusals() {
     assert!(e[0].0.starts_with("`'static` doesn't mark a struct"));
     let e = errors("struct S<T, 'a> { t: T, s: str }\nfn main() {}\n");
     assert_eq!(e[0].0, "the mark `'a` comes first, before the type parameters");
-    assert_eq!(e[0].1, vec!["struct S<T> { t: T, s: str }\nfn main() {}\n".to_string()]);
+    assert_eq!(e[0].1, vec!["struct S<'a, T> { t: T, s: str }\nfn main() {}\n".to_string()]);
     let e = errors("struct L<'a> { s: str }\nfn f(l: *const L<'a>) -> str { l.s }\nfn main() {}\n");
     assert_eq!(e[0].0, "`'a` only marks the declaration: Kl checks views without lifetimes; write `L`");
     assert_eq!(e[0].1, vec!["struct L<'a> { s: str }\nfn f(l: *const L) -> str { l.s }\nfn main() {}\n".to_string()]);

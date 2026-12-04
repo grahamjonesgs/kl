@@ -3488,7 +3488,8 @@ impl<'a> Builder<'a> {
         // copied out of a place reached through a read-only view of a view
         // struct (milestone V-b, plan §37.4.5, VB49, VB54: Rust's E0507).
         if mode == Mode::Value && crate::check::ro_through_vs(e, &self.prog.defs()) && writable_vs(&e.ty, &self.prog.defs()) {
-            let what = place_text(e, self.f, self.prog).map_or("this value".to_string(), |t| format!("`{t}`"));
+            // (A whole `*x`, also through a closure's rewrite: NIT.)
+            let what = place_text(e, self.f, self.prog).map_or("this value".to_string(), |t| if matches!(strip(e).kind, H::Deref(_)) && !t.starts_with('*') { format!("`*{t}`") } else { format!("`{t}`") });
             let shown = self.prog_show(&e.ty);
             self.errors.push(
                 Diag::error(e.span, format!("can't copy {what} out of a read-only view: it holds a writable view"))

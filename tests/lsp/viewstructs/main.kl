@@ -1,5 +1,11 @@
 // Milestone V-b1 (plan §37.14): the language server on view structs.
 
+/// A token's kind.
+enum Tok<'s> {
+    Word(str),
+    End,
+}
+
 struct Person {
     name: str,
 }
@@ -32,9 +38,14 @@ impl Lexer {
 
 fn main() {
     let p = Person { name: "ada" };
+    let tk = Tok.Word("w");
     let text = format("let x = 1");
     var lx = Lexer { src: text[..], pos: 0 };
     let first = lx.next_word();
     let r = &lx;
     print(p.name, first.unwrap(), r.pos, *lx.pos_ref(), "\n");
+    match tk {
+        Tok.Word(w) => print(w, "\n"),
+        Tok.End => print("end\n"),
+    }
 }

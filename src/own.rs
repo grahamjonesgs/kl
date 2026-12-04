@@ -148,6 +148,7 @@ impl<'a> StaticStrs<'a> {
                 // A field of a struct or enum the program declares (milestone
                 // V-b, VB26): marked, it could hold views.
                 let d = match mark_target(self.prog, &dest) {
+                    Some((kw, name)) if name.contains('<') => d.help(format!("to hold views, mark the {kw}: `{kw} {name} {{ .. }}`")),
                     Some((kw, name)) => d.help(format!("to hold views, mark the {kw}: `{kw} {name}<'a> {{ .. }}`")),
                     None => d,
                 };
@@ -495,12 +496,16 @@ fn mark_target(prog: &Program, dest: &str) -> Option<(&'static str, String)> {
     if let Some(rest) = dest.strip_prefix("the field `") {
         let name = rest.split('.').next()?.to_string();
         let s = prog.structs.iter().find(|s| s.name == name && !s.tuple && !s.union && s.closure.is_none() && s.inst.is_none() && s.generic.is_none())?;
-        return (!s.views).then_some(("struct", name));
+        let ps: Vec<String> = s.params.iter().filter_map(|&p| prog.params.get(p).map(|q| q.name.clone())).collect();
+        let marked = if ps.is_empty() { name.clone() } else { format!("{name}<'a, {}>", ps.join(", ")) };
+        return (!s.views).then_some(("struct", marked));
     }
     if let Some(rest) = dest.strip_prefix("a value of `") {
         let name = rest.split('.').next()?.to_string();
         let e = prog.enums.iter().find(|e| e.name == name && e.generic.is_none() && e.inst.is_none())?;
-        return (!e.views).then_some(("enum", name));
+        let ps: Vec<String> = e.params.iter().filter_map(|&p| prog.params.get(p).map(|q| q.name.clone())).collect();
+        let marked = if ps.is_empty() { name.clone() } else { format!("{name}<'a, {}>", ps.join(", ")) };
+        return (!e.views).then_some(("enum", marked));
     }
     None
 }

@@ -1460,9 +1460,6 @@ impl Set {
         self.targets.get(key).cloned()
     }
 
-    /// A type parameter list as written, `<T: PartialOrd + Copy, U>`, each
-    /// bound linked: to the program's trait (milestone W's review), or to
-    /// the built-ins page (milestone U); nothing for none.
     /// A struct's or enum's generics with its view mark (milestone V-b,
     /// VB25): `<'a>`, `<'a, T>`.
     fn marked_generics_pieces(&self, mark: &Option<ast::Ident>, list: &[ast::GenericParam]) -> Vec<Piece> {
@@ -1478,6 +1475,9 @@ impl Set {
         out
     }
 
+    /// A type parameter list as written, `<T: PartialOrd + Copy, U>`, each
+    /// bound linked: to the program's trait (milestone W's review), or to
+    /// the built-ins page (milestone U); nothing for none.
     fn generics_pieces(&self, list: &[ast::GenericParam]) -> Vec<Piece> {
         if list.is_empty() {
             return Vec::new();

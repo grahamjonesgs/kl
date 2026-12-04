@@ -472,10 +472,11 @@ holding no view (Rust's E0392).
   same field resliced (`self.src = self.src[n..]`), field by field for a
   whole write (`*self = Lexer { .. }`); a local's field takes any value
   (its loans are added), and a whole local any (its loans replaced).
-  `swap` of two locals exchanges their loans; through views, it is a held
-  write. `take` empties only an `Option` field through a view of a view
-  struct (`take(&self.peeked)`). `&lx.src` (a `*str` to a held str) is
-  refused: take `&lx`.
+  `swap` of two locals gives each the loans of both (as Rust's one
+  lifetime does); through views, it is a held write. `take` empties only
+  an `Option` field through a view of a view struct
+  (`take(&self.peeked)`). `&lx.src` (a `*str` to a held str) is refused:
+  take `&lx`. No raw pointer points to a view struct.
 - Read-only is deep through a view struct: through a read-only view of
   one, every place reached is read-only (a `*[dyn]i64` field reads as a
   `*const [dyn]i64`), and no value holding a view struct that holds a

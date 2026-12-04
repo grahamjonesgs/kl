@@ -1105,7 +1105,9 @@ pub fn mark_help(d: Diag, kw: &str, name: &crate::ast::Ident, generics: &[crate:
         Some(g0) => (Span { lo: g0.span.lo, hi: g0.span.lo }, "'a, ".to_string()),
         None => (Span { lo: name.span.hi, hi: name.span.hi }, "<'a>".to_string()),
     };
-    d.help(format!("to hold views, mark the {kw}: `{kw} {}<'a> {{ .. }}`", name.name)).fix(format!("mark `{}` as holding views", name.name), vec![fix])
+    let ps: Vec<&str> = generics.iter().map(|g| g.name.name.as_str()).collect();
+    let marked = if ps.is_empty() { "<'a>".to_string() } else { format!("<'a, {}>", ps.join(", ")) };
+    d.help(format!("to hold views, mark the {kw}: `{kw} {}{marked} {{ .. }}`", name.name)).fix(format!("mark `{}` as holding views", name.name), vec![fix])
 }
 
 pub const VIEW_STORAGE_NOTE: &str = "views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)";
@@ -1741,10 +1743,15 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         for (id, s) in struct_decls.iter().enumerate() {
             let Some(m) = &s.views else { continue };
             if s.union.is_some() {
-                out.push(Diag::error(m.span, format!("the union `{}` can't hold views: its fields share their bytes, so klc couldn't tell which view it holds", s.name.name)).note(None, "remove the mark, and keep indexes or owners in the union"));
+                let mut del = unmark(m, &s.generics);
+                if s.generics.is_empty() {
+                    del = Span { lo: s.name.span.hi, hi: del.hi };
+                }
+                out.push(Diag::error(m.span, format!("the union `{}` can't hold views: its fields share their bytes, so klc couldn't tell which view it holds", s.name.name)).note(None, "keep indexes or owners in the union").fix("remove the mark", vec![(del, String::new())]));
                 continue;
             }
-            if crate::types::view_targets(&Type::Struct(id), &d).is_empty() {
+            // (Not after an error in a field's type: that one is told, NIT.)
+            if crate::types::view_targets(&Type::Struct(id), &d).is_empty() && !d.structs[id].fields.iter().any(|(_, t)| t.contains_error()) {
                 let mut del = unmark(m, &s.generics);
                 if s.generics.is_empty() {
                     del = Span { lo: s.name.span.hi, hi: del.hi };
@@ -1758,7 +1765,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
         for (id, e) in enum_decls.iter().enumerate() {
             let Some(m) = &e.views else { continue };
-            if crate::types::view_targets(&Type::Tagged(id), &d).is_empty() {
+            if crate::types::view_targets(&Type::Tagged(id), &d).is_empty() && !d.enums[id].variants.iter().any(|v| v.fields.iter().any(|t| t.contains_error())) {
                 let mut del = unmark(m, &e.generics);
                 if e.generics.is_empty() {
                     del = Span { lo: e.name.span.hi, hi: del.hi };
