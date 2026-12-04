@@ -35842,12 +35842,12 @@ keeping. Redone by the five steps of LD41, with the six rules in:
 
 | Step | What, by file | Added | Removed |
 |---|---|---|---|
-| **LT-S**: views stored in owners and trait objects in concrete code; no new syntax (*LT0c*: confined by type, §38.5.11) | types.rs +80; names.rs/check.rs +200 (rule 2 lifted for view-like owners in locals, parameters, results, marked fields; ED13's list); check/dyn_.rs +100 (VB43, YD30 in bodies); borrow.rs +860 (held machinery widened +350, owners with loans +250, element assignment +150, drops +80, `*dyn` sets +30); loans.rs +150; own.rs +60; messages +120; tests +350; *LT0d*: +430 (rule 7's set, rule 3's siblings, rule 3b, the audit list's arms, mono_dyn.rs, the refusals, tests) | ≈ +1,920; *LT0d*: **≈ +2,350**; *LT0e*: **≈ +2,520**; *LT0f*: **≈ +2,710**; *LT0g*: **≈ +2,740** | ≈ −250 (`mixed_in`'s aggregate cases, VB43) |
+| **LT-S**: views stored in owners and trait objects in concrete code; no new syntax (*LT0c*: confined by type, §38.5.11) | types.rs +80; names.rs/check.rs +200 (rule 2 lifted for view-like owners in locals, parameters, results, marked fields; ED13's list); check/dyn_.rs +100 (VB43, YD30 in bodies); borrow.rs +860 (held machinery widened +350, owners with loans +250, element assignment +150, drops +80, `*dyn` sets +30); loans.rs +150; own.rs +60; messages +120; tests +350; *LT0d*: +430 (rule 7's set, rule 3's siblings, rule 3b, the audit list's arms, mono_dyn.rs, the refusals, tests) | ≈ +1,920; *LT0d*: **≈ +2,350**; *LT0e*: **≈ +2,520**; *LT0f*: **≈ +2,710**; *LT0g*: **≈ +2,740**; *LT0h*: **≈ +2,700** | ≈ −250 (`mixed_in`'s aggregate cases, VB43) |
 | **LT1**: named lifetimes, elision, the checker without flows | parser.rs/ast.rs +300; names.rs +480 (`Regions`, E1–E9 with LD38 and LD39, well-formedness, LD44); types.rs +180; hir.rs +60; check.rs +160; names/traits.rs +320 (LD35: trait Regions, the compare rule); check.rs +120 (LD36's function values); borrow.rs +700 (labels, per-lifetime sets for types of two or more lifetimes with their snapshots, results routed by the outlives closure, S1 copies only, S2 with LD42); loans.rs +450 (the closure, `Ev::Ret` by labels, S1/S2, LD31's `'static` checks, messages); own.rs +120 (LD32: results by routing, written positions); tests +350 | ≈ +3,240; *LT0c*: +260 (LD48's same-placeholder S1 +60, LD50's header rule +80, LD52's concrete routing +40, LD54 +40, LD45's refusal of written non-`'static` lifetimes inside owners +40) = **≈ +3,500** | ≈ −300 (V-b1's lifetime refusals in the parser, `one_input`, VB45's narrow cases) |
 | **LT1+**: the flows | borrow.rs +950 (store effects with roots followed through place loans, S1's local case, the linked held sets over `held_of`'s ~25 sites, fail-closed paths); loans.rs +200; check.rs +150 (`&` of view-holding places: VB7, VB50, VB55, `&x` of a `str` local); own.rs +150 (LD32's address-taken locals, LD25's pre-pass); tests +250 | ≈ +1,700; *LT0c*: the registry (−600) becomes LD53's loan-keyed transfer (+300), LD47's roots query (+200) = **≈ +1,600** | ≈ −200 |
 | **LT2**: read-only plain views through generic code, the library | check/ops.rs, generic.rs, traits.rs +300 (plain type arguments, associated types with lifetimes, E0207); viewparams.rs +250 (the "needs `'static`" verdict); types.rs +80 (LD37's `holds_writable`); borrow.rs +250 (routing by type parameter, LD43, coercions); loans.rs +80; check.rs +150 (`iter`, `iter_mut`, `bytes`); tests +300; lib/iter.kl +250 (Kl) | ≈ +1,410; *LT0c*: LD49's value test +150, LD51's bound channel +100, LD55's refusal without LT1+ +50, the type-invisible holders moved from LT-S (LD25's locals, a body's and `+ 'a` `box dyn`, LD31 for them) +340 = **≈ +2,050** (+250 Kl) | ≈ −90 |
 | **LT3**: tools and the guide | ide.rs, lsp.rs, lsp_rename.rs, doc.rs, fmt.rs, editors, quick fixes; tests +300 | ≈ +1,200 | |
-| **Total** | | **≈ +9,300** (+250 Kl); *LT0c*: **≈ +10,300**; *LT0d*: **≈ +10,700**; *LT0e*: **≈ +10,870**; *LT0f*: **≈ +11,060**; *LT0g*: **≈ +11,090** | **≈ −870**; *LT0c*: ≈ −840 |
+| **Total** | | **≈ +9,300** (+250 Kl); *LT0c*: **≈ +10,300**; *LT0d*: **≈ +10,700**; *LT0e*: **≈ +10,870**; *LT0f*: **≈ +11,060**; *LT0g*: **≈ +11,090**; *LT0h*: **≈ +11,050** | **≈ −870**; *LT0c*: ≈ −840 |
 
 That is **4.4 times V-b1** (+2,100) and 1.6 times LT0's figure. LT0 was
 low by about 3,400 lines:
@@ -35979,7 +35979,10 @@ changed; *revised in LT0f* after the fifth round, §38.18: rule 3c, the
 per-path records, added; rules 3, 3b and 7 and the audit list changed;
 *revised in LT0g* after the sixth round, §38.19: rule 3c's swap rows
 replaced by the simplest sound form, the leaf row's check made
-unconditional, `holds_held`'s exclusions stated):
+unconditional, `holds_held`'s exclusions stated; *revised in LT0h*
+after the seventh round, §38.20: rule 3c's swaps are V-b1's committed
+code (f9fb776) exactly, extended to owner paths, and its list of records
+is complete):
 
 1. **What is a view** (types.rs `view_targets`, `view_like`). An owner or
    aggregate is view-like when it holds a view-like element: `[dyn]T`,
@@ -36098,10 +36101,19 @@ unconditional, `holds_held`'s exclusions stated):
    - `eloans`: the loans of each holder, a variable or a path in it;
    - `apart`: facts that two holders don't conflict;
    - `taint`: element assignments that may have left two aliasing
-     views.
+     views;
+   - *added in LT0h* (NIT 3): `vids`, each variable's **value identity**
+     (LH5's, and VB45's base); a single-source `Copy` passes it on, and a
+     multi-source `Copy` or a join gives a fresh one;
+   - `origin`, where a variable's views lie: a `Vid` and a path. VB45's
+     `held_write` accepts a store-back only when the stored value's
+     `origin` is the target's own `Vid` at the same path;
+   - `inh`, for messages: whether a variable may hold a view copied out
+     of a tuple.
 
-   Each record must over-approximate its holder's loans after every
-   event, and a fact must hold on every path. LT-S's stores and
+   All six follow loans.rs's events, so each row below says which events
+   it emits. Each record must over-approximate its holder's loans after
+   every event, and a fact must hold on every path. LT-S's stores and
    exchanges update them as follows. A **leaf** is a holder whose path
    ends at an owner (a `[dyn]`, an array, a `box`): its elements are one
    path, and **no record is kept below a leaf**. A **tuple-like path**
@@ -36113,16 +36125,36 @@ unconditional, `holds_held`'s exclusions stated):
    | part assignment at a tuple-like path `u.P = w` (TH, a whole leaf `h.v = w` included) | rec(`P`) := rec(`w`), with `w`'s records shifted under `P` (TH's replacement) | facts (`P`, q) kept where `w` is apart from q, which LD58 checks; holders above `P` get the union; taint as TH | – |
    | **a store inside a leaf `L`** (the path passes an `Index` or a box deref: `push`, `insert`, `append`, `h.v[i] = w`, `h.v[0].f = w`, `b.f = w`, `*b = w`, `all[0].f = w`) | rec(`L`) := rec_old(`L`) ∪ loans(`w`) (**union, never a replacement**) | `w` is checked apart against three things: `L`'s siblings (LD58), rec_old(`L`) (rule 3, LD69), and the other values stored with it. These checks are **unconditional** (*LT0g*, MINOR 1, LD73): TH's `write` gate, which looks only at siblings (`writes_besides`), doesn't apply inside a leaf (`lw1`). A conflict is **refused where the store is made**, never deferred as TH's `elem_diags` taint is (*LT0g*, NIT 2), since a union can't become apart again. Facts (`L`, q) are kept only where they held and `w` is apart from q, and holders above `L` get the union | – |
    | an owner literal (`[a, b]`, `box e`, an array repeat) | rec := the union of the elements (one leaf) | elements checked apart from each other (`Ev::Elems`) | – |
-   | **(a)** `swap` of two whole locals `a`, `b` | rec(`a`) and rec(`b`) are **exchanged exactly**, by three single-source `Copy`s through a temp (loans.rs's `Copy` arm at :1120 moves `eloans`, facts and taint, and `origin`, `vids` and `inh` follow the same `Copy` events, *LT0g*, NIT 3); sets: each gets both (VB74) | facts and taints exchanged by those `Copy`s; **each local's taint fires first**: the swap is a use of both (*LT0g*, BLOCKER 2, LD72) | (symmetric) |
-   | **(b)** `swap` of two **sibling** parts `u.P.f`, `u.P.g` (same parent path `P`; no owner on either path, so both tuple-like) | rec(`P.f`) and rec(`P.g`) exchanged exactly, with their sub-records; the parent and every holder above it hold the same values, so they are unchanged | facts renamed `f`↔`g` (a fact between the two stays); **`u`'s taint fires**: the swap is a use of `u` (LD72); no apartness check (`sp1`, `sp4` accepted; `sp5`, `sp6` refused) | (symmetric) |
-   | **every other `swap` within one local `u`** (*LT0g*, BLOCKER 1, MINOR 2, LD72): parts with different parents (`swap(&g.x.a, &g.y)`), a place inside a leaf with a part (`swap(&g.v[0], &g.x.a)`), two places in two different leaves (`swap(&h.v[0], &h.w[0])`) | **the forget form**: let `C` be the two paths' longest common prefix. Both sides, and every holder strictly between `C` and either side (each side's leaf included), take rec := rec(side 1) ∪ rec(side 2) ∪ their own; a side's or a leaf's sub-records are dropped | **every fact naming any of those holders is dropped**, with any holder of any variable (a fact pairing one side with the other side's ancestor is dropped, not renamed); **`u`'s taint fires** (LD72); no apartness check | (symmetric) |
-   | `swap` of two places inside one leaf `L` | unchanged (rec(`L`) is already their union) | unchanged; `u`'s taint fires | (symmetric) |
-   | `swap` of a part (tuple-like `P`, or inside leaf `L`) of `u` with a whole local `x`, or a part of another local `y` | the part side: as a part assignment or a store inside a leaf of a **snapshot** of `x`'s old value (taken before either side's events), with LD58's and rule 3's checks (Vbf-18) | as that form; both locals' taints fire (the snapshot is an `Ev::Part` read, loans.rs:2098) | `x`'s records := the part's old records (exact for a tuple-like `P`: `u`'s sub-records under `P` shifted to `x`; for a leaf, rec(`L`) as `x`'s whole record); `x`'s facts dropped and re-derived from the part's |
+   | **swaps, all of them** (*replaced in LT0h*, BLOCKER 1, MAJOR 1, LD75): **V-b1's committed `swap_views` (kl-vb f9fb776, borrow.rs:2215) exactly**, keyed on `holds_held` (LD65) and extended to owner paths. First, each side's old value is taken as a **snapshot**: a single-source `Copy` of its local, plus an `Ev::Part` at its path for a part. That is a read, so the local's taint fires | (per the three cases below) | (per case) | (per case) |
+   | (i) `swap` of two places of **one** local `u`, whatever the places: siblings, parts with different parents, places inside one or two leaves, a place in a leaf and a part | **`forget_facts(u)`** (borrow.rs:2310): `Copy{t, [u, s0]}; Copy{u, [t]}` with `s0` a static variable. `u` keeps its loan set (the union it already is) and **loses every per-path record**: `eloans`, all facts naming any of `u`'s holders (below the sides too), and `origin` matches, through a **fresh `Vid`** | the `Copy`s read `u`, so its taint fires; no apartness check | (symmetric) |
+   | (ii) `swap` of two **whole** locals `a`, `b` | each takes the other's snapshot by a **single-source** `Copy{a, [snapshot of b]}`: its loans and records **exactly**, with `vids`, `origin` and `inh` following the value (V-b1's VB74 as revised in f9fb776, "a whole local takes the other side's value exactly"; *LT0h*, NIT 1: if Graham takes VB75's union instead, each gets both, which is also sound and accepts fewer) | facts and taint follow the `Copy`; both taints fired at the snapshots | (symmetric) |
+   | (iii) `swap` of a part of `u` (tuple-like, or inside a leaf) with a whole local `x` or with a part of another local | the part side: `old = Copy{u}`, `Copy{u, [u, snapshot of x]}` (a multi-source `Copy`, so `u` gets a fresh `Vid` and keeps its records), and TH's `Ev::ElemAssign` at the path, with its sibling check (Vbf-18). For a path inside a leaf, the `ElemAssign` carries the in-leaf flag: union and an unconditional check, refused where made (LD68, LD73: the owner extension) | as that `ElemAssign` | the whole side `x`: the single-source `Copy` of the part's snapshot, so its records are the part's (case ii) |
+   | (iv) a side reached through a view of a **view struct** (V-b1's VB8) | V-b1's `Ev::HeldWrite` (VB45): accepted only within one holder at one place | – | – |
    | `swap` through a view; `take` | refused (rule 3b) | – | – |
    | a store through a view variable or parameter | only VB45's (static, or a copy of the same part): the union is rec_old, so unchanged | unchanged | – |
    | `truncate`, `clear`, a writing method receiver | unchanged (the records stay over-approximations; a callee's stores are VB45's) | unchanged | – |
 
-   Why each form is right (*revised in LT0g*):
+   Why the swaps are V-b1's (*LT0h*, LD75). Two rounds running found a
+   use after free in LT-S's own exact-exchange rows. LT0f's parts with
+   different parents left holders above one side stale (`ns1`). LT0g's
+   sibling rename kept the local's `Vid`, so a copy taken before the
+   swap could store back through VB45 (`og3`), and LT0g's forget row
+   missed facts below a side (`sf1`). V-b1's committed code has none of
+   these holes: `forget_facts` drops all of the local's records and gives
+   it a fresh `Vid`, and the whole-local copy moves everything with the
+   value. LT-S therefore adopts it exactly, changing only:
+   - the gate, keyed on `holds_held` so that owners are swapped;
+   - the in-leaf flag of (iii)'s `ElemAssign`.
+
+   What this refuses beyond LT0f/LT0g is the same as V-b1 after its
+   fixes refuses, so it is **no new cost against V-b1**: `sp4` (rustc
+   `2`) and `fg2` (rustc `4`) are listed costs against rustc. `sp1`, `sw5`,
+   `ns1ok`, `twoleaves_swap` and `gr1` stay accepted. `og3`, `sf1`,
+   `ns1`, `ns2`, `tn1`, `sp5`, `sw6`, `sw8` and `sp6` are refused (klc-vbfix
+   gives the same verdicts on every V-b1 form). The LT0g text follows for
+   the record.
+
+   Why each form is right (*revised in LT0g*; *superseded in LT0h*):
    - **The exact exchanges are only (a) and (b)**: two whole locals, and
      two siblings with no owner on either path. There, every holder
      other than the two sides holds the same values after the swap.
@@ -36279,7 +36311,7 @@ of an owning `S` and `(S, i64)` of one:
 | check.rs `&` (VB7, `in_view_tuple`), `take` (3613), `swap` (3564), `alloc` (5166) | refuse views | `&` of rule 4's targets allowed (`&all[0].f` stays VB7's refusal); `take`/`swap` by rule 3b; `alloc` by LD61 |
 | check/iter_for.rs (216) | `IntoIter<T>` unguarded | refused for rule 1's types (rule 8) |
 | check/dyn_.rs (VB43) | refused | rule 7: lifted for view structs and enums only; at every `*dyn`/`box dyn` coercion, `targs_ok` with its tiers on each selected `impl`'s arguments (LD63, as revised by LD70) |
-| loans.rs `parts_step` (`Ev::Copy` keep at :1151, `Ev::ElemAssign`'s replacement at :1351), `kill_holders`, `derive` | records kept across a self-including `Copy`; ElemAssign replaces the record at the path | rule 3c (LD67, LD68, *LT0g* LD72, LD73): (a) and (b) exchange exactly, by single-source `Copy`s (whole locals) or a rename of two sibling paths; every other same-local swap takes the forget form; every swap fires the local's taint; a store inside a leaf unions the record, keeps facts only where re-proven, and checks unconditionally, refused where made; no record below a leaf. Unit tests: `pr1` (two pushes, then a sibling store); each swap form (`sw6`, `sp1`, `sp4`, `sp5`, `ns1` "nested parts, then a copy's child", `tn1`, the two-leaves form, `fg2`); `lw1` |
+| loans.rs `parts_step` (`Ev::Copy` keep at :1151, `Ev::ElemAssign`'s replacement at :1351), `kill_holders`, `derive` | records kept across a self-including `Copy`; ElemAssign replaces the record at the path | rule 3c (LD68, LD73, *LT0h* LD75): swaps are V-b1's `swap_views` and `forget_facts` (borrow.rs:2215, :2310) exactly, keyed on `holds_held`, with no new loans.rs event; every swap fires the local's taint by its snapshot `Copy`s; a store inside a leaf unions the record, keeps facts only where re-proven, and checks unconditionally, refused where made; no record below a leaf. Unit tests: `pr1` (two pushes, then a sibling store); each swap form (`sw6`, `sp1`, `sp4`, `sp5`, `ns1` "nested parts, then a copy's child", `tn1`, the two-leaves form, `fg2`); `lw1` |
 | borrow.rs `elem_path` (1097) and `swap_side`'s `elem_path(p, root)?` (2306) | close on an `Index` (fail closed to `HeldUnknown`) | stop at the first owner: a path inside a leaf is the leaf's path plus "inside" (rule 3c's rows; *LT0g*, NIT 2) |
 | names.rs raw-pointer gates (:662, :683) and check.rs's raw cast (:5844) (Vbf-10/13) | refuse `holds_view_struct` only | key on `holds_held` (*LT0f*, MINOR 1, LD71): no `*raw` to or from a rule 1 owner (`*raw [dyn]S`, `&all as *raw [dyn]S`), as Vbf-10 refuses one for a view struct |
 | borrow.rs:2046 (`Stmt::Assign`, Vbf-7's write of a view-struct local) | `holds_view_struct` | unchanged: an owner takes the `owner_local` branch first, which writes the place (*LT0f*, MINOR 2) |
@@ -36315,7 +36347,8 @@ check it):
 
 **Its price** (§38.5.9): ≈ +1,920 / −250; *revised in LT0d* (MINOR 2) to
 **≈ +2,350 / −250**; *revised in LT0e* to **≈ +2,520 / −250**; *revised
-in LT0f* to **≈ +2,710 / −250**; *revised in LT0g* to **≈ +2,740 / −250**
+in LT0f* to **≈ +2,710 / −250**; *revised in LT0g* to **≈ +2,740 / −250**; *revised in LT0h* to **≈ +2,700 / −250**
+(the swaps reuse V-b1's code, so the rename and exchange code goes, −40)
 (the forget form reuses V-b1's forget code, and the taint firing, the
 unconditional leaf check and the exclusions are +30 with tests). LT0f adds rule 3c's exchanges (+60)
 and leaf unions (+50), `targs_ok` at coercions (+10 over LT0e's U), the
@@ -36350,7 +36383,13 @@ reached because `view_like` now sees through owners.
 - lt-progs, regenerated in LT0c from the V-b1 corpus as Vbf left it
   (1,200 programs, §38.6.2): LT-S's 195 accepted with rustc's outputs,
   and its 97 soundness programs refused;
-- the boundary corpus (*LT0g*: 88 programs, the sixth round's `ns1`,
+- the boundary corpus (*LT0h*: 93 programs, the seventh round's `og3`,
+  `og3b`, `og3c`, `sf1` and `sf1b` added as `b_r6_*`; "today" is now V-b1
+  after its fixes at f9fb776, `klc-vbfix`). LT-S agrees with rustc on
+  80 and accepts nothing rustc refuses but `og3b`, a sound store-back
+  that only Kl's copy semantics accepts (as `g14`). It refuses 12 that
+  rustc accepts, LT0g's 11 and `sp4`, and nothing that V-b1 after its
+  fixes accepts. The LT0g text: the boundary corpus (*LT0g*: 88 programs, the sixth round's `ns1`,
   `ns2`, `ns1ok`, `tn1`, `lw1`, the two-leaves swap with and without a
   free, `gr1` and `fg2` added as `b_r5_*`): agree with rustc on 77,
   accept nothing rustc refuses, and refuse 11 that rustc accepts (LT0f's
@@ -36997,15 +37036,21 @@ supervisor to run; nothing for the board in the design.
 31. **Every per-path record over-approximates its holder after every
     LT-S store and exchange** (*added in LT0f*, LD67, LD68; *revised in
     LT0g*, LD72):
-    - only (a) whole locals and (b) siblings exchange exactly;
-    - every other same-local swap unions every holder between the
-      common prefix and each side, and drops every fact naming them;
-    - every swap fires its local's taint;
+    - *revised in LT0h* (LD75): swaps are V-b1's: two places of one
+      local forget all of its records and give it a fresh `Vid`
+      (`forget_facts`); two whole locals take each other's value exactly
+      by single-source `Copy`s, with `vids`, `origin` and `inh`; a part
+      with another local is TH's `ElemAssign` (in-leaf flag for owners)
+      plus a single-source `Copy` on the whole side;
+    - every swap fires its local's taint (its snapshots are reads);
     - a store inside a leaf unions, and is checked unconditionally where
       made; only a whole-leaf store replaces;
     - no record lies below a leaf;
     - a fact survives a store only where it is re-proven;
-    - `origin`, `vids` and `inh` follow the same `Copy` events.
+    - `vids`, `origin` and `inh` follow the same `Copy` events: a
+      single-source `Copy` passes them on, while a multi-source `Copy`
+      and a join refresh `vids` and so end every `origin` match (LT0h,
+      NIT 3).
 
 ### 38.11 Decisions (decided by Claude, for Graham to review)
 
@@ -37353,7 +37398,7 @@ LD58 is extended to rule 3b's part swaps, and LD59 is revised.
 
 *Added in LT0f (the fifth round's answers, §38.18):*
 
-- **LD67** (*narrowed in LT0g by LD72*). **Swaps exchange the per-path records** (rule 3c). For two whole
+- **LD67** (*narrowed in LT0g by LD72; superseded in LT0h by LD75*). **Swaps exchange the per-path records** (rule 3c). For two whole
   locals and for two tuple-like parts of one local, records, facts and
   taint are renamed between the two, exactly. A swap touching a leaf
   sets the records to unions. Why: the apartness checks read the
@@ -37377,7 +37422,8 @@ LD58 is extended to rule 3b's part swaps, and LD59 is revised.
 
 *Added in LT0g (the sixth round's answers, §38.19):*
 
-- **LD72. Exact exchange only for (a) two whole locals and (b) two
+- **LD72** (*its swap rows superseded in LT0h by LD75; "every swap is a
+  use" kept*). **Exact exchange only for (a) two whole locals and (b) two
   sibling parts with one parent and no owner on either path. Every
   other same-local swap takes the forget form**: the union at both
   sides and at every holder between the common prefix and each side;
@@ -37393,6 +37439,22 @@ LD58 is extended to rule 3b's part swaps, and LD59 is revised.
 - **LD74. `holds_held` excludes `[dyn]str`, `[N]str` and `box dyn`.** Why:
   they are main's static storage; LD71's raw gates, `swap_views` and the
   consume would otherwise refuse main's `gr1`.
+
+*Added in LT0h (the seventh round's answers, §38.20):*
+
+- **LD75. LT-S's swaps are V-b1's committed `swap_views` and
+  `forget_facts` (kl-vb f9fb776) exactly**, keyed on `holds_held` and
+  extended to owner paths (case iii's in-leaf `ElemAssign`):
+  - two places of one local: `forget_facts`, so all its records go and
+    it gets a fresh `Vid`;
+  - two whole locals: single-source `Copy`s of snapshots, exactly;
+  - a part with another local: TH's `ElemAssign` and a single-source
+    `Copy`.
+
+  Why: LT-S's own exchange rows had a use after free in each of the last
+  two rounds (`ns1`, `og3`, `sf1`). V-b1's code has none and is already
+  built and tested, and taking it costs nothing against V-b1 (`sp4` and
+  `fg2` are refused by both).
 
 ### 38.12 The least-certain parts (*rewritten in LT0b*)
 
@@ -38219,3 +38281,96 @@ lists them, each probe shape among them). The verifier suggested a check
 of the two revised rows against `ns1`, `ns2` and `tn1`. That check can
 run alongside the build of the audit list's predicates, which doesn't
 depend on it.
+
+### 38.20 The seventh round's answers (LT0h)
+
+The seventh round's recheck of rule 3c (0df6fc7; ~/.cache/kl-lt-review/verify6.md;
+probes in ~/.cache/kl-lt-review/verify6/p) found 1 BLOCKER, 1 MAJOR and
+3 NIT, and confirmed all of the sixth round's findings closed. To end the
+swap loop the coordinator decided that LT-S adopts V-b1's committed swap
+handling exactly, extended only to owner paths. LT0h does that (LD75).
+
+**V-b1's committed code** (kl-vb f9fb776, "Vbf-19, Vbf-20: swap exchanges
+values with their records", borrow.rs; 152c2cb changes no source). This
+is what LT-S now does (rule 3c's swap rows):
+- `swap_views` (borrow.rs:2215) is gated on the target being view-like
+  and holding a view struct or being reached through a held view. LT-S
+  gates on `holds_held`.
+- **Two places of one local.** `forget_facts(u)` (borrow.rs:2310) emits
+  `Copy{t, [u, s0]}; Copy{u, [t]}`. `u` keeps its loans, loses every
+  per-path record and fact, gets a fresh `Vid`, and its taint fires by
+  the read. LT-S applies this to every pair of places of one local:
+  siblings, different parents, leaves, places through owners.
+- **Otherwise,** each side's old value is first taken as a snapshot (a
+  single-source `Copy`, plus `Ev::Part` for a part), and then:
+  - a whole local takes the other's snapshot by a single-source `Copy`,
+    exactly, with its records, `vids`, `origin` and `inh`;
+  - a part takes it by `old = Copy{u}`, `Copy{u, [u, other]}` and TH's
+    `Ev::ElemAssign` with its sibling check. LT-S adds the in-leaf flag
+    for owner paths (LD68, LD73).
+- **Through a view of a view struct,** `Ev::HeldWrite` (VB45). LT-S
+  refuses this side for rule 1 owners (rule 3b).
+
+Row (a), LT0g's whole-local exchange, was exactly this, so it is kept as
+case (ii). Row (b), the sibling exchange, is dropped.
+
+**BLOCKER 1: row (b) kept the local's value identity, so `origin` let a
+pre-swap copy store back** (`og3`). Answered by LD75. A swap of two
+places of one local is `forget_facts`, which gives the local a fresh
+`Vid`, so VB45 refuses `ph.b = a` ("may only take views of what it
+holds"), as klc-vbfix does. `og3b` (no swap, a sound store-back) stays
+accepted, as Kl's copy semantics allow and rustc doesn't (as `g14`).
+`og3c` is VB45's refusal.
+
+**MAJOR 1: the forget row missed facts below a side** (`sf1`). Answered
+by LD75. `forget_facts` drops every fact of the local, below the sides
+too. `sf1` is refused, and `sf1b` (no swap) stays accepted (`2`).
+
+**NIT 1:** case (ii) cites VB74 as revised in f9fb776 ("a whole local
+takes the other side's value exactly"). If Graham takes VB75's union,
+each side gets both, which is also sound.
+
+**NIT 2: the stale V-b1 claims.** The "today" column of the probes and
+the corpus is now `klc-vbfix`. That is ~/.cache/kl-vb-tmp/klc-new
+(17:02), byte-identical to kl-vb's target/release/klc, built from
+f9fb776's tree; 152c2cb changes no source. §38.19's claims are corrected:
+- Vbf-19/20 are committed;
+- V-b1 after its fixes refuses `fg2`, `sp4`, `ns1`, `tn1`, `sp5`, `sw6`
+  and `h1`, and accepts `sw5`, `ns1ok`, `sp1`, `dy3`, `gr1` and
+  `b_option_ret_none`;
+- so `fg2` is no new cost against V-b1.
+
+The old `klc-vb1f` (f12c834) is kept only for the earlier rounds' records.
+
+**NIT 3:** rule 3c's preamble names all six records (`eloans`, `apart`,
+`taint`, `vids`, `origin`, `inh`) and which events change them.
+Invariant 31 states the `Copy` rule: a single-source `Copy` passes them
+on, while a multi-source `Copy` or a join refreshes `vids`.
+
+**What adopting V-b1's code refuses**, against rustc: `sp4` (`2`) and `fg2`
+(`4`). Both are refused by V-b1 after its fixes too, so they are no new
+cost against V-b1. `sp1`, `sw5`, `ns1ok`, `twoleaves_swap` and `gr1` stay
+accepted.
+
+**The probes** (~/.cache/kl-lt-tmp/probes/verify6; run_verify6.sh,
+today.txt with main's klc, V-b1's, klc-vbfix and rustc, expect.tsv,
+results.txt): LT0h agrees with rustc on 4 of the 5 that have a twin.
+The fifth is `og3b`, Kl-only by copy semantics. LT-S's verdict equals
+klc-vbfix's on every V-b1 form, as LD75 intends. In the earlier sets,
+`sp4`'s expectation changed to REF (verify4 and verify5).
+
+**The boundary corpus** has 93 programs: LT0g's 88 plus `og3`, `og3b`,
+`og3c`, `sf1` and `sf1b`, run against klc-vbfix. LT-S agrees with rustc
+on 80. It accepts nothing rustc refuses but `og3b`, which is sound and
+Kl-only (shown separately). It refuses 12 that rustc accepts (LT0g's 11
+and `sp4`), and **nothing that V-b1 after its fixes accepts**.
+
+**Price:** LT-S ≈ +2,700 / −250 (−40: the swaps reuse V-b1's code); the
+total ≈ +11,050.
+
+**Is LT-S ready to build?** Yes, in my judgement. Its swaps are now V-b1's
+built, tested and reviewed code, keyed on a wider predicate, so the loop
+that found holes in LT-S's own exchange rows is closed. The remaining
+LT-S-specific parts of rule 3c (the in-leaf union, LD68; the
+unconditional leaf check, LD73) have survived two rounds unchanged. The
+build starts with the audit list's predicates and rule 3c's unit tests.

@@ -1626,6 +1626,22 @@ items) by the same route, merging each after the board tests.
   the parts. The boundary corpus has 88 programs: 77 agree with rustc,
   none is accepted where rustc refuses, and 11 are listed costs. LT-S
   ≈ +2,740. Judgement: ready to build, with rule 3c's unit tests first.
+  **LT0h**: the seventh round's answers (plan §38.20: 1 BLOCKER, 1
+  MAJOR, 3 NIT).
+  - LT-S adopts V-b1's committed swap code exactly (kl-vb f9fb776:
+    `swap_views`, `forget_facts`), extended to owner paths (LD75):
+    - two places of one local forget all its records, with a fresh
+      `Vid`, which closes `og3` and `sf1`;
+    - two whole locals copy each other exactly;
+    - a part with another local is TH's `ElemAssign` (in-leaf for
+      owners).
+  - Rule 3c names all six per-path records.
+  - The "today" column is now V-b1 after its fixes (klc-vbfix).
+
+  The boundary corpus has 93 programs: 80 agree with rustc, none is
+  accepted where rustc refuses but the Kl-only `og3b`, 12 are costs (with
+  `sp4`), and none is accepted by V-b1 after its fixes and refused by
+  LT-S. LT-S ≈ +2,700. Judgement: ready to build.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
