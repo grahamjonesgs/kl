@@ -1642,6 +1642,18 @@ items) by the same route, merging each after the board tests.
   accepted where rustc refuses but the Kl-only `og3b`, 12 are costs (with
   `sp4`), and none is accepted by V-b1 after its fixes and refused by
   LT-S. LT-S ≈ +2,700. Judgement: ready to build.
+  **LT0i**: the eighth round's answers (plan §38.21: 1 BLOCKER from
+  V-b1, 1 MAJOR, 3 NIT).
+  - A part's `Copy` takes a fresh `Vid`, and VB45 fails closed without
+    an exact `origin` (LD76, citing V-b1's Vbf-21; closes `vj1`, `vj2`).
+  - The in-leaf flag takes the leaf row's fact rule (LD77; closes
+    `lf1`).
+  - LD75 names the owner-aware place walk as its third change; the gate
+    keeps `|| held`; an in-leaf `Part` is `exact: false`.
+
+  The boundary corpus has 97 programs: 84 agree with rustc, none is
+  accepted where rustc refuses but the Kl-only `og3b`, and 12 are
+  costs. LT-S ≈ +2,740. Ready to build once Vbf-21 lands in V-b1.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
