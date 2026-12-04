@@ -1572,6 +1572,24 @@ items) by the same route, merging each after the board tests.
   ≈ +2,350; the total ≈ +10,700. Judgement: LT-S is ready to build
   after a narrow recheck of §38.5.11. The audit list and the tests can
   start first.
+  **LT0e**: the LT-S recheck's answers (plan §38.17: 4 BLOCKER, 2
+  MINOR, 3 NIT).
+  - Rule 7 (`*dyn`) is for view structs and enums only, with U applied
+    to a coercion's `impl` arguments (LD63).
+  - Rule 3b checks a part swap apart against the root local's other
+    parts. V-b1's own `h1` hole has gone to V-b1 as Vbf-18.
+  - A new `holds_held` (true for every rule 1 owner) keys LT-S's six
+    sites, while V-b1's `holds_view_struct` keeps its meaning (LD65).
+  - Rule 3 is stated over places reached through owners (LD64).
+  - dyn_methods.rs gets its own row (LD66).
+  - New invariant 30: every view of a rule 4 target carries its held
+    set.
+
+  The boundary corpus has 69 programs: 59 agree with rustc, none is
+  accepted where rustc refuses, and 10 are listed costs. LT-S ≈ +2,520.
+  Recommended: recheck rules 3, 3b and 7 and the audit table before
+  building the checker rules; the predicates, `holds_held` and the tests
+  can start now.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
