@@ -22,7 +22,8 @@ syn match klEscapeBad contained "\\."
 syn match klEscape contained "\\\([nrt0\\'"]\|x\x\x\)"
 syn region klString start=+"+ end=+"+ contains=klEscape,klEscapeBad
 syn match klChar "'\(\\\([nrt0\\'"]\|x\x\x\)\|[^\\'\n]\)'" contains=klEscape
-" A loop label: ' and a name not followed by a closing ' ('a' is a character)
+" A loop label, or a view struct's mark (`struct Lexer<'a>`, milestone V-b):
+" ' and a name not followed by a closing ' ('a' is a character)
 syn match klLabel "'\h\w*\>\('\)\@!"
 syn match klNumber "\<0[xX][0-9A-Fa-f_]\+\>"
 syn match klNumber "\<0[bB][01_]\+\>"

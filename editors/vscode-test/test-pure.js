@@ -159,6 +159,12 @@ delete process.env.KL_INSTALL_JSON; process.env.PATH = '/fake/bin:/usr/bin';
   check('dot call: s.map_a.<String>(f)', word(dotCall, '.map_a.<String>(f)'), 'map_a');
   check('dot call: x.y(1)', word(dotCall, '.y(1)'), 'y');
   check('no dot call: x.y', word(dotCall, '.y + 1'), null);
+  // the view mark (milestone V-b): `'a` in a struct's generics is a label's
+  // token; a character literal isn't
+  const label = new RegExp(rules.find((r) => r.name === 'entity.name.label.kl').match);
+  check("mark: struct Lexer<'a>", (label.exec("struct Lexer<'a> {") || [])[0], "'a");
+  check("mark: struct Window<'a, T>", (label.exec("struct Window<'a, T> {") || [])[0], "'a");
+  check("no mark: a character 'a'", label.exec("let c = 'a';"), null);
   // traits (milestone W): trait Name, and the prelude's trait names as types
   const traitRule = new RegExp(rules.find((r) => r.captures && r.captures['1'] && r.captures['1'].name === 'storage.type.trait.kl').match);
   const m1 = traitRule.exec('trait Shape: Display {');

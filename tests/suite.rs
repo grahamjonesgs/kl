@@ -2205,6 +2205,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on tuples (tests/debug/tuple)".into(), Box::new(move || debug::lldb_tuple(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb on view structs (tests/debug/viewstructs)".into(), Box::new(move || debug::lldb_viewstructs(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb on `x @ p` bindings (tests/debug/patterns)".into(), Box::new(move || debug::lldb_patterns(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb on range values (tests/debug/range)".into(), Box::new(move || debug::lldb_range(&d2))));

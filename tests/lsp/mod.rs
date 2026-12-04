@@ -395,6 +395,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     closures_lib(s)?;
     collect(s)?;
     viewadapters(s)?;
+    viewstructs(s)?;
     traits_review_c::traits_review_c(s)?;
     gtraits(s)?;
     fixes_x(s)?;
@@ -1783,6 +1784,48 @@ fn viewadapters(s: &mut Session) -> Result<(), String> {
     has("hover on a local holding a `Button` of a closure", &h, &["which views `sum` (writable)"])?;
     let h = s.request(5205, "textDocument/hover", &at(&uri, pos(&text, "let r = &b", 0, 4)))?;
     has("hover on a view of a view instance", &h, &["a view of a view that holds `{closure@main.kl:33:32}`, which views `sum` (writable)", "it holds the loans of the place it views and of what that holds"])?;
+    Ok(())
+}
+
+/// View structs (milestone V-b1, plan §37.14): the hover on a marked
+/// struct (its mark, "a view struct") and an unmarked one ("static
+/// text"), on a method (what its result views: held or the place), on a
+/// local holding one and a view of one; the mark's quick fixes (marking a
+/// struct with a view field, deleting a lifetime in a use).
+fn viewstructs(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/viewstructs");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with view structs", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(5300, "textDocument/hover", &at(&uri, pos(&text, "struct Lexer", 0, 7)))?;
+    has("hover on a view struct", &h, &["struct Lexer<'a> {", "a view struct (`<'a>`): its `str` fields may view text it doesn't own", "Words of a text"])?;
+    let h = s.request(5301, "textDocument/hover", &at(&uri, pos(&text, "struct Person", 0, 7)))?;
+    has("hover on a static struct", &h, &["struct Person {", "its `str` fields hold static text"])?;
+    let h = s.request(5302, "textDocument/hover", &at(&uri, pos(&text, "lx.next_word()", 0, 3)))?;
+    has("hover on a held-copy method", &h, &["its result views what `self` holds (a copy: `self` may advance while it is used)"])?;
+    let h = s.request(5303, "textDocument/hover", &at(&uri, pos(&text, "lx.pos_ref()", 0, 3)))?;
+    has("hover on a method returning a view of its place", &h, &["its result views `self` itself, and what it holds"])?;
+    let h = s.request(5304, "textDocument/hover", &at(&uri, pos(&text, "var lx", 0, 4)))?;
+    has("hover on a local view struct", &h, &["var lx: Lexer", "a view struct: it holds the loans of what its views view"])?;
+    let h = s.request(5305, "textDocument/hover", &at(&uri, pos(&text, "let r = &lx", 0, 4)))?;
+    has("hover on a view of a view struct", &h, &["a view of a `Lexer`, a view struct"])?;
+    // The quick fixes: mark a struct holding a view field; delete a
+    // lifetime written in a use.
+    let broken = text.replace("struct Person {\n    name: str,\n}", "struct Person {\n    name: []const u8,\n}").replace("fn main() {", "fn len(l: *const Lexer<'a>) -> i64 {\n    l.pos\n}\n\nfn main() {");
+    change(s, &uri, 2, &broken);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of the mark", &d, &["the field `Person.name` can't be a view ([]const u8)", "to hold views, mark the struct: `struct Person<'a> { .. }`", "`'a` only marks the declaration"])?;
+    let range = |l0: usize, c0: usize, l1: usize, c1: usize| format!(r#"{{"start":{{"line":{l0},"character":{c0}}},"end":{{"line":{l1},"character":{c1}}}}}"#);
+    let ca = |r: String| format!(r#"{{"textDocument":{{"uri":{}}},"range":{r},"context":{{"diagnostics":[]}}}}"#, q(&uri));
+    let (fl, fc) = pos(&broken, "[]const u8", 0, 0);
+    let a = result(s.request(5306, "textDocument/codeAction", &ca(range(fl, fc, fl, fc + 2))))?;
+    has("the fix marking a struct", &a.to_string(), &[r#""title":"mark `Person` as holding views""#, r#""newText":"<'a>""#])?;
+    let (ll, lc) = pos(&broken, "Lexer<'a>) -> i64", 0, 6);
+    let a = result(s.request(5307, "textDocument/codeAction", &ca(range(ll, lc, ll, lc + 2))))?;
+    has("the fix deleting a lifetime", &a.to_string(), &[r#""title":"delete the lifetime""#, r#""newText":"""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }
 

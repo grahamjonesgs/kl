@@ -705,7 +705,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let mut sig: Vec<Piece> = s.attrs.iter().map(|a| piece(&format!("{}\n", crate::attrs::shown(a)), "kw", None)).collect();
                 sig.extend(kw_pieces(s.public, &[if s.union.is_some() { "union" } else { "struct" }]));
                 sig.push(piece(&name, "dev", None));
-                sig.extend(set.generics_pieces(&s.generics));
+                sig.extend(set.marked_generics_pieces(&s.views, &s.generics));
                 let mut members = Vec::new();
                 if s.fields.is_empty() {
                     sig.push(piece(" {}", "", None));
@@ -746,7 +746,8 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     public: s.public,
                     members,
                     methods: Vec::new(),
-                    badges: Vec::new(),
+                    // (Milestone V-b: marked `<'a>`, VB25.)
+                    badges: if s.views.is_some() { vec!["view struct"] } else { Vec::new() },
                     impls: Vec::new(),
                     auto,
                     name,
@@ -765,7 +766,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let mut sig: Vec<Piece> = e.attrs.iter().map(|a| piece(&format!("{}\n", crate::attrs::shown(a)), "kw", None)).collect();
                 sig.extend(kw_pieces(e.public, &["enum"]));
                 sig.push(piece(&name, "dev", None));
-                sig.extend(set.generics_pieces(&e.generics));
+                sig.extend(set.marked_generics_pieces(&e.views, &e.generics));
                 if let Some(t) = &e.tag {
                     sig.push(piece(": ", "", None));
                     set.ty_pieces(src, t, None, &mut sig);
@@ -809,7 +810,8 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     public: e.public,
                     members,
                     methods: Vec::new(),
-                    badges: Vec::new(),
+                    // (Milestone V-b: marked `<'a>`, VB25.)
+                    badges: if e.views.is_some() { vec!["view enum"] } else { Vec::new() },
                     impls: Vec::new(),
                     auto,
                     name,
@@ -1461,6 +1463,21 @@ impl Set {
     /// A type parameter list as written, `<T: PartialOrd + Copy, U>`, each
     /// bound linked: to the program's trait (milestone W's review), or to
     /// the built-ins page (milestone U); nothing for none.
+    /// A struct's or enum's generics with its view mark (milestone V-b,
+    /// VB25): `<'a>`, `<'a, T>`.
+    fn marked_generics_pieces(&self, mark: &Option<ast::Ident>, list: &[ast::GenericParam]) -> Vec<Piece> {
+        let Some(m) = mark else { return self.generics_pieces(list) };
+        let mut out = vec![piece("<", "", None), piece(&format!("'{}", m.name), "kw", None)];
+        let rest = self.generics_pieces(list);
+        if rest.len() > 2 {
+            out.push(piece(", ", "", None));
+            out.extend(rest[1..].iter().cloned());
+        } else {
+            out.push(piece(">", "", None));
+        }
+        out
+    }
+
     fn generics_pieces(&self, list: &[ast::GenericParam]) -> Vec<Piece> {
         if list.is_empty() {
             return Vec::new();

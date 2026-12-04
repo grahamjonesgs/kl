@@ -1,0 +1,16 @@
+// Milestone V-b1 (plan §37.14): lldb shows a view struct as a struct, its
+// `str` field as a static one's is, and a view of one as a pointer.
+
+struct Lexer<'a> {
+    src: str,
+    pos: i64,
+}
+
+fn main() {
+    let text = format("let x");
+    var lx = Lexer { src: text[..], pos: 2 };
+    let r = &lx;
+    print(r.pos, "\n"); // stop
+    lx.pos = 3;
+    print(lx.src, "\n");
+}

@@ -1215,6 +1215,8 @@ fn describe(a: &Analysis, def: &Def) -> String {
             // A closure (milestone J): what it is.
             let what = match &l.ty {
                 Type::Struct(id) if ix.structs.get(*id).is_some_and(|st| st.closure.is_some()) => format!("{what}\n\n{}", closure_text(a, *id)),
+                // A view struct, or a view of one (milestone V-b).
+                t if view_struct_value(a, t).is_some() => format!("{what}\n\n{}", view_struct_value(a, t).unwrap()),
                 // A view instance (milestone V-a).
                 t => match view_instance_text(a, t) {
                     Some(v) => format!("{what}\n\n{v}"),
@@ -1274,6 +1276,11 @@ fn describe(a: &Analysis, def: &Def) -> String {
             };
             // What it does with its closures (milestone J, plan §30.9).
             let what = what + &closure_params(a, *id, &f.generics);
+            // What its result views (milestone V-b, plan §37.14).
+            let what = match ix.held.iter().find(|(sp, _)| *sp == f.span) {
+                Some((_, t)) => format!("{what}\n\n{t}"),
+                None => what,
+            };
             with_doc(md_code(&signature(a, f)) + &what, &doc_comment(a, f.span))
         }
         Def::Struct(id) => {
@@ -1301,13 +1308,15 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 _ => String::new(),
             };
             let word = if st.union { "union" } else { "struct" };
-            let code = md_code(&format!("{repr}{word} {}{} {{\n{}\n}}", st.name, generics_text(a, &st.params), fields.join("\n")));
+            let code = md_code(&format!("{repr}{word} {}{} {{\n{}\n}}", st.name, marked_generics(a, st.views, &st.params), fields.join("\n")));
+            // What its `str` fields hold (milestone V-b, plan §37.14).
+            let kind = view_struct_line(st.views, st.fields.iter().any(|(_, t)| *t == Type::Str));
             // A generic struct's size is its instances' (milestone U).
             if !st.params.is_empty() {
-                return with_doc(format!("{code}\n\ngeneric: each use names its type arguments"), &doc);
+                return with_doc(format!("{code}\n\ngeneric: each use names its type arguments{kind}"), &doc);
             }
             let (size, align) = crate::types::size_align(&Type::Struct(*id), &ix.defs());
-            with_doc(format!("{code}\n\nsize {size}, align {align}"), &doc)
+            with_doc(format!("{code}\n\nsize {size}, align {align}{kind}"), &doc)
         }
         // A range's `start` or `end` (milestone Q2).
         Def::Field(id, i) if ix.structs[*id].generic.is_some() => {
@@ -1338,7 +1347,8 @@ fn describe(a: &Analysis, def: &Def) -> String {
             let e = &ix.enums[*id];
             let vs: Vec<String> = e.variants.iter().map(|v| format!("    {},", variant_text(a, v))).collect();
             let doc = ix.enum_spans.get(*id).map_or(String::new(), |sp| doc_comment(a, *sp));
-            with_doc(md_code(&format!("enum {}{}: {} {{\n{}\n}}", e.name, generics_text(a, &e.params), e.tag.name(), vs.join("\n"))), &doc)
+            let kind = view_struct_line(e.views, e.variants.iter().any(|v| v.fields.contains(&Type::Str))).replace("view struct", "view enum");
+            with_doc(md_code(&format!("enum {}{}: {} {{\n{}\n}}", e.name, marked_generics(a, e.views, &e.params), e.tag.name(), vs.join("\n"))) + &kind, &doc)
         }
         // `Some(x)` in a pattern: a built-in enum's variant (milestone O).
         // (Its tag is an implementation detail: not shown.)
@@ -1450,6 +1460,20 @@ fn view_line(a: &Analysis, p: usize) -> String {
         Some(Some(w)) => format!("\n\nkeeps it, so it can't be a view: {w}"),
         None => String::new(),
     }
+}
+
+/// A local whose type is a view struct or a view of one (milestone V-b,
+/// plan §37.14): what it views.
+fn view_struct_value(a: &Analysis, t: &Type) -> Option<String> {
+    let d = a.index.defs();
+    if let Some(s) = crate::types::viewed_struct(t, &d) {
+        let shown = show(a, &s);
+        return Some(format!("a view of a `{shown}`, a view struct: it holds the loan of the place it views and the loans of the text that holds"));
+    }
+    if crate::types::view_struct(t, &d) {
+        return Some("a view struct: it holds the loans of what its views view, and lives where views live".to_string());
+    }
+    None
 }
 
 /// A local whose type is a view instance (milestone V-a, plan §32.12):
@@ -1585,6 +1609,27 @@ fn impl_header(a: &Analysis, ps: &[usize], ty: &str) -> String {
 
 /// A type parameter list as declared: `<T: PartialOrd + Copy, U>`
 /// (milestone U); empty for none.
+/// A struct's or enum's generics with its view mark (milestone V-b):
+/// `<'a>`, `<'a, T>`.
+fn marked_generics(a: &Analysis, views: bool, ps: &[usize]) -> String {
+    let g = generics_text(a, ps);
+    match (views, g.is_empty()) {
+        (false, _) => g,
+        (true, true) => "<'a>".to_string(),
+        (true, false) => format!("<'a, {}", &g[1..]),
+    }
+}
+
+/// The hover's line on what a struct's `str` fields hold (milestone V-b,
+/// plan §37.14).
+fn view_struct_line(views: bool, strs: bool) -> String {
+    match (views, strs) {
+        (true, _) => "\n\na view struct (`<'a>`): its `str` fields may view text it doesn't own, and it lives where views live (in locals, parameters and temporaries)".to_string(),
+        (false, true) => "\n\nits `str` fields hold static text".to_string(),
+        (false, false) => String::new(),
+    }
+}
+
 fn generics_text(a: &Analysis, ps: &[usize]) -> String {
     if ps.is_empty() {
         return String::new();

@@ -1,0 +1,40 @@
+// Milestone V-b1 (plan §37.14): the language server on view structs.
+
+struct Person {
+    name: str,
+}
+
+/// Words of a text, one at a time.
+struct Lexer<'a> {
+    src: str,
+    pos: i64,
+}
+
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' {
+            self.pos += 1;
+        }
+        if self.pos >= self.src.len {
+            return None;
+        }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' {
+            self.pos += 1;
+        }
+        Some(self.src[start..self.pos])
+    }
+
+    fn pos_ref(self) -> *const i64 {
+        &self.pos
+    }
+}
+
+fn main() {
+    let p = Person { name: "ada" };
+    let text = format("let x = 1");
+    var lx = Lexer { src: text[..], pos: 0 };
+    let first = lx.next_word();
+    let r = &lx;
+    print(p.name, first.unwrap(), r.pos, *lx.pos_ref(), "\n");
+}

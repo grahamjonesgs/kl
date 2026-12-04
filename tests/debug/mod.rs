@@ -735,6 +735,41 @@ pub fn lldb_tuple(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// lldb on view structs (milestone V-b1, plan §37.14):
+/// tests/debug/viewstructs/main.kl; a `Lexer` is a struct, its `str` field
+/// shown as any str, a view of it as a pointer.
+pub fn lldb_viewstructs(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/viewstructs");
+    let exe = out_dir.join("viewstructs.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "frame variable lx".into(),
+        "frame variable lx.src".into(),
+        "frame variable *r".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "(Lexer) lx = (src = \"let x\", pos = 2)",
+        "(str) lx.src = \"let x\"",
+        "(Lexer) *r = (src = \"let x\", pos = 2)",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "viewstructs")?;
+    in_order(&out, &expect)
+}
+
 /// lldb on `x @ p` bindings (milestone Q2): tests/debug/patterns/main.kl;
 /// the name of the whole and the names inside it are locals of the arm.
 pub fn lldb_patterns(out_dir: &Path) -> Result<(), String> {

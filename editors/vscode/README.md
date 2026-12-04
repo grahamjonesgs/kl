@@ -122,6 +122,14 @@ no npm, no build step.
   fixes insert `box ` where a `box dyn` is expected and write `drop(b)`
   for `free(b)` of one (the guide's chapters 11 and 22). lldb shows the
   value behind a trait object, found through its vtable (`kl_lldb.py`).
+- **View structs** (0.14.0): the mark of a struct or enum that holds
+  views (`struct Lexer<'a>`) is highlighted as a label is. The language
+  server's hover says whether a struct is a view struct (its `str` fields
+  may view text it doesn't own) or holds static text, what a method's
+  result views (what `self` holds, or `self` itself) and what a local
+  holding one views; its quick fixes mark a struct whose field is a view
+  and delete a lifetime written where only the declaration takes one
+  (the guide's chapters 6 and 21).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

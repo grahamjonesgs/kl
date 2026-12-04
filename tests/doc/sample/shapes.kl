@@ -140,3 +140,9 @@ pub trait Src: Iterator {
     /// The source's tag.
     fn tag(self) -> i64;
 }
+
+/// Words of a text, viewed where they are (milestone V-b: a view struct).
+pub struct Words<'a> {
+    /// What is left of the text.
+    rest: str,
+}

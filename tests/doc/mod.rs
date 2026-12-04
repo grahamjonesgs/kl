@@ -276,6 +276,9 @@ pub fn sample_pages(out_dir: &Path) -> Result<(), String> {
     // A trait object's form names the associated types of its supertraits
     // too (milestone YN, the verification's NIT 1).
     expect(&mut p, "shapes", &shapes, "<code>dyn Src&lt;Item = ..&gt;</code>");
+    // A view struct (milestone V-b): its mark and its badge.
+    expect(&mut p, "shapes", &shapes, "<span class=\"tok-dev\">Words</span>&lt;<span class=\"tok-kw\">&#39;a</span>&gt; {");
+    expect(&mut p, "shapes", &shapes, "<span class=\"badge\">view struct</span>");
     if let Err(e) = check_fragment(&frag) {
         p.push(format!("fragment: {e}"));
     }
