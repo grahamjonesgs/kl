@@ -1,0 +1,20 @@
+// Milestone V-b1, fix Vbf-16 (the fix verification's MINOR 4): `print` and
+// `==` read an owning view struct without moving it, as main's owning
+// structs; it is dropped at its scope's end (Rust's `{:?}` and `==`).
+
+#[allow(all_zero_drop)]
+struct Noisy { n: i64 }
+impl Drop for Noisy { fn drop(var self) { print("drop ", self.n, "\n"); } }
+struct L<'a> { s: str, k: Noisy }
+fn main() { let t = format("ab"); let l = L { s: t[..], k: Noisy { n: 7 } }; print(l, "\n");
+    let m = L { s: t[..], k: Noisy { n: 8 } };
+    print(l == m, "\n");
+    print(l.k.n, "\n");
+    print("end\n"); }
+
+// out: L { s: "ab", k: Noisy { n: 7 } }
+// out: false
+// out: 7
+// out: end
+// out: drop 8
+// out: drop 7

@@ -3041,7 +3041,7 @@ impl<'a> Builder<'a> {
                 // right one runs: the left one is held until then.
                 if self.view_like(&l.ty) {
                     self.read_next = matches!(l.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
-                    let v = self.view(l);
+                    let v = self.view_read(l);
                     self.read_expr(r);
                     self.read(Place::View(v, Vec::new()), l.span, true);
                 } else if is_place(l) {
@@ -3721,11 +3721,24 @@ impl<'a> Builder<'a> {
         None
     }
 
+    /// The value of a view-like expression only read (`print`, `==`): an
+    /// owning view struct (or V-a instance) isn't moved (milestone V-b,
+    /// Vbf-16).
+    fn view_read(&mut self, e: &'a hir::Expr) -> Var {
+        if is_place(e) && self.owner_type(&e.ty) && crate::types::holds_view_struct(&e.ty, &self.prog.defs()) {
+            return match self.expr(e, Mode::Read) {
+                Some(v) => v,
+                None => self.static_var(),
+            };
+        }
+        self.view(e)
+    }
+
     /// Read `e` without moving it (`print`, `==`, `clone`).
     fn read_expr(&mut self, e: &'a hir::Expr) {
         if self.view_like(&e.ty) {
             self.read_next = matches!(e.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
-            let v = self.view(e);
+            let v = self.view_read(e);
             self.read(Place::View(v, Vec::new()), e.span, true);
         } else if is_place(e) {
             let p = self.place(e);
@@ -3790,7 +3803,7 @@ impl<'a> Builder<'a> {
             if self.view_like(&a.ty) {
                 // (A view made here is read-only: the operation only reads.)
                 self.read_next = matches!(a.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
-                let v = self.view(a);
+                let v = self.view_read(a);
                 self.read(Place::View(v, Vec::new()), a.span, true);
                 held.push(v);
             } else if is_place(a) {
