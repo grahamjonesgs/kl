@@ -1740,6 +1740,19 @@ items) by the same route, merging each after the board tests.
     lt-progs 195 accepted with rustc's output, 165 refused; V-b1 corpus
     nothing newly accepted that rustc refuses; compile time as V-b1's.
     Board kits built (52b1d66), for the supervisor to run.
+  - Built reviews' fixes LTSf-1..5 (round 1: LD88–LD91) and LTSf-6..9
+    (round 2: LD92 VB49 through read-only views of owners, LD93 whole
+    assignment of an owner writes its place; LD90's cost recorded): plan
+    §38.24. Round 2's verification clean for soundness. Accepted costs,
+    with follow-ups:
+    - writes through an element's views in `for x in &ws` / `for x in a`
+      (`x.w.push(1)`) are refused; use `ws[i].w.push(..)`. Follow-up:
+      count them in `H::ForEachRef`'s kinds walk;
+    - an `Option` element read through a read-only owner (`match b[0]`,
+      `b[0].is_some()`, `b: *const [dyn]Option<W>`) is refused, as V-b1's
+      `match b.o` through `*const H`;
+    - follow-up (NIT): LD88's help for a dereferenced sequence should say
+      `(*b).len` / `(*b)[i]`, and its error writes `&p` for `for x in p`.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
