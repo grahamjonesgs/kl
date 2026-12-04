@@ -1,0 +1,52 @@
+// Milestone V-b1, fix Vbf-18 (the BLOCKER found after round 3): `swap` of a
+// part of a local (`swap(&h.s, &x)`, either order, at any depth) is checked
+// as an assignment to that element is (TH's): the view it brings must be
+// apart from the local's other parts (`h.r` views `a`, which `x.p` may
+// grow): rustc E0502. Vbf-8's exchange of loans had dropped the check.
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { s: S, r: *const i64 }
+struct G<'a> { h: H, n: i64 }
+fn f(h: H) -> i64 { h.s.p.push(5); h.s.p.push(6); h.s.p.push(7); h.s.p.push(8); h.s.p.push(9); *h.r }
+fn part_first() -> i64 {
+    var a: [dyn]i64 = [];
+    a.push(1);
+    var b: [dyn]i64 = [];
+    b.push(2);
+    let p = &a;
+    let r: *const i64 = &p[0];
+    var h = H { s: S { p: &b }, r: r };
+    var x = S { p: p };
+    swap(&h.s, &x);
+    f(h)
+}
+fn part_second() -> i64 {
+    var a: [dyn]i64 = [];
+    a.push(1);
+    var b: [dyn]i64 = [];
+    b.push(2);
+    let p = &a;
+    let r: *const i64 = &p[0];
+    var h = H { s: S { p: &b }, r: r };
+    var x = S { p: p };
+    swap(&x, &h.s);
+    f(h)
+}
+fn nested() -> i64 {
+    var a: [dyn]i64 = [];
+    a.push(1);
+    var b: [dyn]i64 = [];
+    b.push(2);
+    let p = &a;
+    let r: *const i64 = &p[0];
+    var g = G { h: H { s: S { p: &b }, r: r }, n: 0 };
+    var x = S { p: p };
+    swap(&g.h.s, &x);
+    f(g.h)
+}
+fn main() {
+    print(part_first(), part_second(), nested(), "\n");
+}
+
+// error: this gives the tuple `h` two views of `a`, and one of them is writable
+// error: this gives the tuple `g` two views of `a`, and one of them is writable

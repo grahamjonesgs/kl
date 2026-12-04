@@ -2224,9 +2224,10 @@ impl<'a> Builder<'a> {
             return;
         }
         // The value each side had (before the swap's writes).
-        let val = |me: &mut Self, s: &Option<Result<Var, (&'a hir::Expr, Vec<u32>)>>, v: Var| -> Var {
+        #[allow(clippy::type_complexity)]
+        let val = |me: &mut Self, s: &Option<Result<(Var, Option<(Type, Vec<u32>, String)>), (&'a hir::Expr, Vec<u32>)>>, v: Var| -> Var {
             match s {
-                Some(Ok(lv)) => *lv,
+                Some(Ok((lv, _))) => *lv,
                 Some(Err((w, path))) => {
                     let wv = me.view(w);
                     let h = me.held_or_fail(wv, w.span, &w.ty);
@@ -2247,7 +2248,24 @@ impl<'a> Builder<'a> {
         let (xa, xb) = (val(self, &sa, va), val(self, &sb, vb));
         for (side, other, dest) in [(&sa, xb, a), (&sb, xa, b)] {
             match side {
-                Some(Ok(lv)) => self.emit(Ev::Copy { dst: *lv, srcs: vec![*lv, other] }),
+                Some(Ok((lv, None))) => self.emit(Ev::Copy { dst: *lv, srcs: vec![*lv, other] }),
+                // A part of a local (Vbf-18): as an assignment to that
+                // element (TH's), the new view checked apart from the
+                // local's other parts.
+                Some(Ok((lv, Some((rty, at, name))))) => {
+                    let lv = *lv;
+                    let old = self.temp();
+                    self.emit(Ev::Copy { dst: old, srcs: vec![lv] });
+                    let pty = match &dest.ty {
+                        Type::Ptr(t, _) => (**t).clone(),
+                        t => t.clone(),
+                    };
+                    let write = view_writes(&pty, &d) || writes_besides(rty, at, &d);
+                    let others = sibling_paths(rty, at, &d);
+                    let leaves = leaf_paths(rty, &d);
+                    self.emit(Ev::Copy { dst: lv, srcs: vec![lv, other] });
+                    self.emit(Ev::ElemAssign { new: Some(other), old, tuple: lv, ty: rty.clone(), at: at.clone(), others, leaves, write, span: dest.span, name: name.clone() });
+                }
                 Some(Err((w, path))) => {
                     let wv = self.view(w);
                     let h = self.held_or_fail(wv, w.span, &w.ty);
@@ -2265,10 +2283,12 @@ impl<'a> Builder<'a> {
     }
 
     /// One side of `swap` (milestone V-b): the variable of a local whose
-    /// place it is (or a part of one), or the view of a view struct it is
-    /// reached through and the part's path; None for anything else.
+    /// place it is, with the element path when it is a part of one (its
+    /// root's type, the path, the local's name: Vbf-18), or the view of a
+    /// view struct it is reached through and the part's path; None for
+    /// anything else.
     #[allow(clippy::type_complexity)]
-    fn swap_side(&self, x: &'a hir::Expr) -> Option<Result<Var, (&'a hir::Expr, Vec<u32>)>> {
+    fn swap_side(&self, x: &'a hir::Expr) -> Option<Result<(Var, Option<(Type, Vec<u32>, String)>), (&'a hir::Expr, Vec<u32>)>> {
         let d = self.prog.defs();
         match &strip(x).kind {
             H::AddrOf(p) => {
@@ -2277,7 +2297,15 @@ impl<'a> Builder<'a> {
                 }
                 let root = tuple_root(p, &d).unwrap_or(p);
                 match &strip(root).kind {
-                    H::Local(id) => self.local_var[*id].map(Ok),
+                    H::Local(id) => {
+                        let lv = self.local_var[*id]?;
+                        if std::ptr::eq(root, &**p) {
+                            return Some(Ok((lv, None)));
+                        }
+                        // (A part not reached by a chain of elements: closed.)
+                        let at = elem_path(p, root)?;
+                        Some(Ok((lv, Some((root.ty.clone(), at, self.f.locals[*id].name.clone())))))
+                    }
                     _ => None,
                 }
             }
