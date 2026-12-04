@@ -37843,6 +37843,16 @@ LD58 is extended to rule 3b's part swaps, and LD59 is revised.
   only where it is re-proven. Why: TH's `newf` mapping is right only for
   a store that replaces the path (`lf1`).
 
+**Graham's decisions of 2026-12-04** ("Go with all your recommendations"):
+- LD1–LD87 are approved, LT-S's costs included: LD78 (static-only stores
+  through a view of an owner), LD80 (`[x; n]` of a writable view), LD81
+  (no by-value `for` over view-holding elements) and a closure capturing a
+  `var` owner of views.
+- LT-S is to be merged into main once its fix verification is clean.
+- LT1 comes next; LT1+ is decided after LT1 is built and measured.
+- LD28 stands: V-b2 and Vb1f-peek are superseded by LT.
+- The syntax is kept (LD3, LD14, LD17, LD18).
+
 ### 38.12 The least-certain parts (*rewritten in LT0b*)
 
 *Revised in LT0d*: LT-S's least-certain parts are now three. (i) Rule
@@ -39005,5 +39015,74 @@ for a view-like `var`), two view inputs for one result, `fg2` and `sp4`
   forms, board-native's target/kl-native.tar.gz. `viewstructs`' head
   4c13fa7 (Vbf-23's record, docs only) was merged after them.
 
-**Status**: LT-S built on `lifetimes`; not merged (Graham's ruling).
+**Graham's decisions of 2026-12-04**: LD1–LD87 approved, LT-S's costs
+included (LD78, LD80, LD81, the closure capturing a `var` owner); LT-S
+is merged into main once its fix verification is clean; LT1 next, LT1+
+decided after LT1 is built and measured; LD28 (V-b2 and Vb1f-peek
+superseded by LT); the syntax kept (LD3, LD14, LD17, LD18). §38.11 has
+the record.
 
+**Status**: LT-S built on `lifetimes`, its built reviews' fixes LTSf-1..5
+done (§38.24); merged into main after the fix verification (Graham,
+2026-12-04).
+
+
+### 38.24 The built reviews' fixes (LTSf-1..LTSf-5)
+
+The built reviews (~/.cache/kl-lts-review/core.md: 2 BLOCKER, 1 MAJOR,
+1 MINOR, 1 NIT; tools.md: 3 MINOR, 4 NIT; the governing rule and every
+corpus claim reproduced). Both BLOCKERs were uses after free, refused by
+main and V-b1 by type.
+
+- **LTSf-1** (BLOCKER 1). `for x in &v` and `v[..]` made views of an
+  owner's elements with no held set where the element is a tuple,
+  `Option` or plain view (`[dyn](str, i64)`, `[dyn]*const T`,
+  `[dyn]Option<str>`, `[dyn]*const dyn Tr`, fixed arrays of these): reads
+  through them gave loan-free views, stores went unjudged. Fixed as rule 4
+  states it (decision LD88 below): check.rs `elem_view_refused` refuses
+  both forms, as `&v[i]` of such an element already is (VB7). Tests:
+  tests/fail/lts_fix_j05b, _k08, _k11, _k12, _w01, _w02.
+- **LTSf-2** (BLOCKER 2). `arr[..]` of a fixed array of view structs took
+  main's `Type::Array` arm first and never LT-S's. LT-S's arm now comes
+  first, with `Proj::Index` for an array (LD89). Tests: lts_fix_s03 and
+  _s03c (fail), lts_fix_s03d_arr_slice_call (run, `hello`).
+- **LTSf-3** (MAJOR). A view read out of an owner of tuples, `Option`s or
+  plain views couldn't be returned ("no view parameter"): types.rs
+  `reaches` now looks through the views a rule 1 owner's elements are or
+  hold, as the view struct arm does (LD90). Tests: lts_fix_l01, _l02, _l04
+  (run); the held result's loans are followed (a `drop` of the text, a
+  push to the viewed vector and a shorter-lived owner are refused).
+- **LTSf-4** (MINOR). Two read-only views of a struct holding a writable
+  view couldn't both be stored in a `[dyn]*const R` or `[dyn]*const dyn
+  Tr`: the in-leaf check skips the leaf's own record when the leaf's
+  element type holds no writable view (LD91); siblings are checked as
+  before, and `lw1` stays refused. Test: lts_fix_i13_ro_views_push (run,
+  `23`).
+- **LTSf-5** (MINORs 1–3, NITs 1–3, core NIT 1). Help and note texts that
+  suggested refused code or stated old limits, each changed only where
+  LT-S's own types reach it: the by-value `for` help gives the indexed form
+  for a slice; `pop`/`remove`/`extend` helps for owning elements; the
+  static-only store's help; the closure capture of a `var` owner (no
+  `move`); `&` of an owning `Option<S>`; `box dyn` of a view struct (YD3's
+  `'static`); `*dyn` of an owner (rule 7's view structs and enums); U's and
+  §9.5's helps for an owner of views; the global/field note; the `alloc`
+  help; `into_iter`'s receiver name. The guide: chapter 21's costs (no
+  `for` over a slice of view structs; element views only of view structs
+  and owners; a closure capturing a `var` owner), `box []T`, view enums
+  behind `*dyn`; chapter 6 likewise; the message table's `move` fix.
+  NIT 4 (an implicit drop's use has no "used here" note) is V-b1's, left.
+
+**Decisions of the fix round** (decided by Claude, for Graham to review):
+- **LD88. A view of an owner's element is made only of a view struct or
+  enum or a rule 1 owner** (`for x in &v`, `v[..]`, as `&v[i]`): rule 4's
+  own list, keeping main's refusal of a view of a tuple, `Option` or
+  plain view. Cost: such elements are copied out by index (`let x =
+  v[i]`); rustc accepts the loops.
+- **LD89. A slice of a fixed array of rule 4 targets is LT-S's view**,
+  holding the array's held set.
+- **LD90. `reaches` follows a rule 1 owner's element views**, so a view
+  read out of one may be returned under the one-input rule.
+- **LD91. The in-leaf check (LD73) skips the leaf's own record when its
+  element type holds no writable view**: through such elements nothing
+  writes (read-only to the end, VB49), so overlapping views in them don't
+  conflict; the siblings and `Ev::Elems` are checked as before.

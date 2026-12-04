@@ -1,0 +1,18 @@
+// Milestone LT-S, fix LTSf-4 (the built core review's MINOR 1, probe `i13_loop_dyn_ok`): accepted, as rustc
+// accepts its twin.
+
+struct R<'a> { s: str, w: *[dyn]i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for R { fn show(self) -> i64 { self.s.len } }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(1);
+    var rs: [dyn]R = [];
+    rs.push(R { s: "ab", w: &v });
+    rs.push(R { s: "abc", w: &w });
+    var names: [dyn]*const dyn Show = [];
+    for r in &rs { names.push(r); }
+    print(names[0].show(), names[1].show(), "\n");
+}
+
+// out: 23

@@ -500,7 +500,8 @@ holding no view (Rust's E0392).
 Milestone LT-S (chapter 6): an owner whose elements are views is a view
 itself, with the loans of all it holds.
 
-- The owners: `[dyn]T`, `[N]T`, `box T`, `box []T` with `T` a view struct
+- The owners: `[dyn]T`, `[N]T`, `box T`, `box []T` (a type that can be
+  written but not yet made: `alloc` makes no views) with `T` a view struct
   or enum, a `*T`, a slice, a `*dyn`, a tuple or `Option` of views, or
   another such owner; never a view closure or iterator adapter holding
   one. `[dyn]str`, `[N]str` and `box dyn Tr` stay static storage, as
@@ -520,10 +521,15 @@ itself, with the loans of all it holds.
   `extend` and `extend_from_slice` are refused, as are `into_iter()` and
   `for x in v` by value (`for x in &v` gives a view of each element).
 - A view of one (`&v`, `v[..]`, `&v[i]`, `&*b`, `p: *const [dyn]S`, `for x
-  in &v`) carries the loans of its place and of what it holds.
+  in &v`) carries the loans of its place and of what it holds. A view of an
+  element (`for x in &v`, `v[..]`, `&v[i]`) is made only where the element
+  is a view struct or enum or an owner; a tuple, `Option` or plain view
+  element is copied out by index.
+- A function may return a view it reads out of one (`fn get(xs: *const
+  [dyn](str, i64)) -> str { xs[0].0 }`), by the one-input rule.
 - Its drop is a use of its views when its elements' drops run a `Drop` of
   the program's.
-- A `*dyn Tr` or `*const dyn Tr` of a view struct holds the struct's place
+- A `*dyn Tr` or `*const dyn Tr` of a view struct or enum holds its place
   and what it holds; a call through it returns a view of all of that.
 
 ## Traits
@@ -1525,7 +1531,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | ``mismatched types: expected {closure@...}, found {closure@...}`` | each closure has its own type: use a `fn` type when neither captures |
 | ``... keeps its `F`, so the closure given for it can't hold a view`` | `move` (or `let x = x;` first) so the closure copies what it reads; a closure that writes a `var` goes to a function that only calls it, or a loop |
 | ``this closure would hold a view of `n` and own `s` ...`` | `move`, or take what it needs from `s` first: a closure, like a tuple, holds views or owners, not both |
-| ``the closure would need a view of `cur`, which is itself a view`` | make it a `let`, or write `move` |
+| ``the closure would need a view of `cur`, which is itself a view`` | make it a `let`, or write `move` (not for an owner holding views, which can't be moved in: make it a `let`) |
 | ``can't work out the closure's return type`` | write it: `\|x\| -> Option<i64> { ... }` |
 | ``cannot use `n` while a writable view of `n` is in use`` (a closure) | a closure that views `n` borrows it until its last call: call it first, or read `n` into a local first |
 | `the field `S.o` can't be an Option<*const T>: it holds a view` | an `Option` of a view is a view: store an index or an owner |
@@ -1888,8 +1894,12 @@ error: mismatched types: expected [3]i64, found [2]i64
   each): a store through a view of the owner (`v.push(s)` with `v:
   *[dyn]S`) takes only static values; `take` of one, `swap` through a view
   of one; `pop`, `remove`, `swap_remove`, `extend`, `into_iter()` and `for
-  x in v` by value; one as a type argument (a template, `Iterator`'s
-  methods, sorting); a `box dyn` holding views; a closure moving one in;
+  x in v` by value, and any `for` loop over a slice of view structs (go
+  through the indexes); a view of an element that is a tuple, `Option` or
+  plain view (`for x in &v` over a `[dyn](str, i64)`: copy each by index);
+  one as a type argument (a template, `Iterator`'s methods, sorting); a
+  `box dyn` holding views; a closure moving one in, or capturing a `var`
+  one;
   two view parameters for one result; a `[dyn]str` of non-static text. A
   local's owner is one holder: a value stored in it is checked against all
   it holds (not element by element), and after a `swap` of two places of

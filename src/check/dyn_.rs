@@ -86,6 +86,11 @@ impl FnChecker<'_> {
             let views = if names.is_empty() { String::new() } else { format!(" {}", names.join(", ")) };
             Diag::error(span, format!("{what} keeps this {shown}, and it holds a closure that views{views}: `move` the closure"))
                 .note(None, "a `box` is an owner and may go anywhere an owner goes; an adapter holding a view closure can't outlive what it views")
+        } else if what.starts_with("a `box dyn") && crate::types::lts_elem(&v.ty, &d) {
+            // (Milestone LT-S: a `box S` holds views; a `box dyn` is `'static`,
+            // YD3, LTSf-5.)
+            Diag::error(span, format!("{what} can't hold {}: it is or holds a view", crate::names::a_code(&shown)))
+                .note(None, "a `box dyn Tr` is `'static`: it may go anywhere an owner goes, so it holds no views; a `box` of the value itself, or a `*dyn Tr` view of it, may")
         } else {
             Diag::error(span, format!("{what} can't hold {}: it is or holds a view", crate::names::a_code(&shown))).note(None, "a `box` is an owner, and a view lives only in parameters, locals and temporaries")
         };
@@ -283,7 +288,10 @@ impl FnChecker<'_> {
                 }
             }
             if !lts && (!closure || crate::types::has_param(&s, &d)) {
-                self.diags.push(Diag::error(span, format!("a `{shown_want}` can't view {}: it is or holds a view", crate::names::a_code(&self.show(&s)))).note(None, "a trait object views a value that holds no view, a closure, or an adapter holding one"));
+                // (An owner holding views, milestone LT-S: rule 7 admits view
+                // structs and enums only, LTSf-5.)
+                let note = if crate::types::lts_owner(&s, &d) { "a trait object views a value that holds no view, a closure, an adapter holding one, or a view struct or enum; not an owner of views" } else { "a trait object views a value that holds no view, a closure, or an adapter holding one" };
+                self.diags.push(Diag::error(span, format!("a `{shown_want}` can't view {}: it is or holds a view", crate::names::a_code(&self.show(&s)))).note(None, note));
                 return err_expr(span);
             }
         }

@@ -1,0 +1,14 @@
+// Milestone LT-S, fix LTSf-2 (the built core review's BLOCKER 2, probe `s03_arr_slice_box`): a view of an
+// owner's element; main and V-b1 refuse it by type; rustc refuses it too.
+
+struct S<'a> { f: str }
+fn main() {
+    var src = format("hello");
+    var arr = [S { f: src[..] }, S { f: src[1..] }];
+    let sl = arr[..];
+    let k = sl[1].f;
+    drop(src);
+    print(k, "\n");
+}
+
+// error: cannot move `src` while a read-only view of `src[..]` is in use

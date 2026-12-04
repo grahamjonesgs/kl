@@ -1,0 +1,14 @@
+// Milestone LT-S, fix LTSf-2 (the built core review's BLOCKER 2, probe `s03d_ok`): accepted, as rustc
+// accepts its twin.
+
+struct S<'a> { f: str }
+fn first(xs: []const S) -> str { xs[0].f }
+fn main() {
+    var src = format("hello");
+    let arr = [S { f: src[..] }, S { f: src[1..] }];
+    let k = first(arr[..]);
+
+    print(k, "\n");
+}
+
+// out: hello

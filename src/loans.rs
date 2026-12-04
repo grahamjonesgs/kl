@@ -1088,7 +1088,7 @@ impl<'a> Loans<'a> {
             return Some((
                 Diag::error(span, format!("can't store {what} in `{dest}` through `{holder}`: through a view, a `{ty}` may only take static values"))
                     .note(None, format!("the views `{dest}` holds are what whoever lent `{holder}` knows of; a view stored through `{holder}` would outlive what it views without them knowing (storing through a view needs named lifetimes, which Kl doesn't have yet)"))
-                    .help(format!("store into the owner itself where it is a local, or pass the owner by value and return it")),
+                    .help("store into the owner where it is a local variable; through a view, store only static values (a view from elsewhere needs named lifetimes, which Kl doesn't have yet)"),
                 l,
                 4,
             ));
@@ -2135,7 +2135,13 @@ impl<'a> Loans<'a> {
     /// error where the store is made.
     #[allow(clippy::too_many_arguments)]
     fn leaf_store(&self, st: &State, new: Option<Var>, old: Var, ty: &Type, at: &[u32], others: &[Vec<u32>], leaves: &[Vec<u32>], span: Span, holder: &str) -> Option<Found> {
-        let mut qs: Vec<Vec<u32>> = vec![at.to_vec()];
+        // (LTSf-4: an owner whose elements hold no writable view, `[dyn]*const
+        // R`, `[dyn]*const dyn Tr`, gives nothing a writable way through its
+        // elements, read-only to the end (VB49); the leaf's own record is
+        // then no conflict. Its siblings are checked as always.)
+        let d = self.prog.defs();
+        let leaf_writes = self.type_at(ty, at).and_then(|t| crate::types::owner_elem(&t).cloned()).is_none_or(|e| crate::types::view_writes(&e, &d));
+        let mut qs: Vec<Vec<u32>> = if leaf_writes { vec![at.to_vec()] } else { Vec::new() };
         qs.extend(others.iter().cloned());
         let (ln, lo) = qs.iter().find_map(|q| self.elem_pair_conflict(st, new, old, ty, at, q, leaves, span))?;
         let (a, bl) = (&self.loans[ln as usize], &self.loans[lo as usize]);

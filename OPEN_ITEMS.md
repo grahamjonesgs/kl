@@ -1712,6 +1712,12 @@ items) by the same route, merging each after the board tests.
   The boundary corpus has 97 programs: 84 agree with rustc, none is
   accepted where rustc refuses but the Kl-only `og3b`, and 12 are
   costs. LT-S ≈ +2,740. Ready to build once Vbf-21 lands in V-b1.
+  **Graham, 2026-12-04** ("Go with all your recommendations"): LD1–LD87
+  approved, LT-S's costs included (LD78, LD80, LD81, the closure
+  capturing a `var` owner); LT-S merges into main once its fix
+  verification is clean; LT1 next, LT1+ decided after LT1 is built and
+  measured; LD28 (V-b2 and Vb1f-peek superseded by LT); the syntax kept
+  (LD3, LD14, LD17, LD18).
   **LT-S built** (2026-12-04, branch `lifetimes`, tag `LTS-start`,
   commits LTS1–LTS5; plan §38.23; NOT merged into main: Graham's ruling).
   Views stored in owners, confined by type, as §38.5.11 says: `[dyn]S`,

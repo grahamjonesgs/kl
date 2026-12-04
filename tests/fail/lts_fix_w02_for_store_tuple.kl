@@ -1,0 +1,14 @@
+// Milestone LT-S, fix LTSf-1 (the built core review's BLOCKER 1, probe `w02_for_store_tuple`): a view of an
+// owner's element; main and V-b1 refuse it by type; rustc refuses it too.
+
+fn main() {
+    var xs: [dyn](str, i64) = [];
+    xs.push(("static", 1));
+    {
+        let loc = format("local text");
+        for x in &xs { x.0 = loc[..]; }
+    }
+    print(xs[0].0, "\n");
+}
+
+// error: `for x in &v` would give a view of each element, and an element `(str, i64)` holds views: a view of it is a view of a view

@@ -3095,7 +3095,9 @@ impl<'a> Builder<'a> {
             }
             H::Slice(b, lo, hi, _) => {
                 let p = match &b.ty {
-                    Type::Array(..) => Some(self.place_or_temp(b).with(Proj::Index)),
+                    // (A slice of a fixed array of view structs or owners goes
+                    // to LT-S's arm below first: LTSf-2.)
+                    Type::Array(..) if !self.vs(&e.ty) => Some(self.place_or_temp(b).with(Proj::Index)),
                     // A raw slice, or a raw pointer sliced (`p[a..n]`):
                     // untracked.
                     Type::Slice(_, View::Raw) | Type::Ptr(_, View::Raw) => {
@@ -3113,7 +3115,8 @@ impl<'a> Builder<'a> {
                     // A slice of a rule 1 owner (milestone LT-S, rule 4,
                     // invariant 30: `all[..]`): a view holding what the owner
                     // holds.
-                    t if t.is_owner() && self.vs(&e.ty) => {
+                    t if (t.is_owner() || matches!(t, Type::Array(..))) && self.vs(&e.ty) => {
+                        let proj = if matches!(t, Type::Array(..)) { Proj::Index } else { Proj::Deref };
                         let (p, held) = match self.owner_view_held(b) {
                             Some((p, h)) => (p, h),
                             None => {
@@ -3125,7 +3128,7 @@ impl<'a> Builder<'a> {
                             }
                         };
                         let impure = [lo, hi].into_iter().flatten().any(|x| !matches!(x.kind, H::Int(_) | H::Local(_)));
-                        let p = p.with(Proj::Deref);
+                        let p = p.with(proj);
                         let g = if impure { self.hold(&p, b.span) } else { None };
                         for x in [lo, hi].into_iter().flatten() {
                             self.expr(x, Mode::Value);

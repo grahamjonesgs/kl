@@ -102,9 +102,15 @@ impl FnChecker<'_> {
         if crate::types::lts_elem(&elem, &self.g.defs()) && matches!(m, "pop" | "remove" | "swap_remove" | "extend_from_slice" | "extend") {
             let es = self.show(&elem).to_string();
             let v = self.g.text_of(bspan).unwrap_or_else(|| "v".into());
+            // (An element that owns can't be copied out: read it through a
+            // view, done with before the `truncate`; LTSf-5.)
+            let owning = crate::types::owns(&elem, &self.g.defs());
             let help = match m {
+                "pop" if owning => format!("use the last one through a view first (`let x = &{v}[{v}.len - 1];`), then shorten it: `{v}.truncate({v}.len - 1);`"),
                 "pop" => format!("read the last one first, then shorten it: `let x = {v}[{v}.len - 1]; {v}.truncate({v}.len - 1);`"),
-                "extend" | "extend_from_slice" => format!("`push` each: `for x in xs {{ {v}.push(x); }}`"),
+                "extend" | "extend_from_slice" if owning => format!("build each new element and `push` it into `{v}`"),
+                "extend" | "extend_from_slice" => format!("`push` each, through views of the other's elements: `for x in &xs {{ {v}.push(*x); }}`"),
+                _ if owning => format!("use it through a view first (`&{v}[i]`), then rebuild `{v}` with `push`, or `truncate` it"),
                 _ => format!("read it first (`{v}[i]`), then rebuild `{v}` with `push`, or `truncate` it"),
             };
             self.diags.push(

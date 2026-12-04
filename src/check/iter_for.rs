@@ -212,7 +212,7 @@ impl FnChecker<'_> {
             self.diags.push(
                 Diag::error(name.span, format!("`into_iter` can't give out elements that hold views ({})", crate::names::a_code(&shown)))
                     .note(None, "klc follows the views an owner holds only where the owner is, not through the library's iterator")
-                    .help("loop over views of the elements: `for x in &v`"),
+                    .help(format!("loop over views of the elements: `for x in &{}`", self.g.text_of(bspan).unwrap_or_else(|| "v".into()))),
             );
             for a in args {
                 self.expr(a, None);

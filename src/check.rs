@@ -4766,6 +4766,14 @@ impl FnChecker<'_> {
                         Type::Error
                     }
                 };
+                // (Milestone LT-S, rule 4, LTSf-1: a slice of elements holding
+                // views that aren't view structs or owners keeps main's
+                // refusal.)
+                if let Type::Slice(t, View::Mut | View::Const) = &ty
+                    && self.elem_view_refused(t, span, "this slice would view each element")
+                {
+                    return err_expr(span);
+                }
                 mk(H::Slice(Box::new(b), lo, hi, *inclusive), ty)
             }
             A::If(cond, then, els) => {
@@ -5118,10 +5126,11 @@ impl FnChecker<'_> {
                     // so may a rule 1 owner: milestone LT-S, rule 4.)
                     (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) && !crate::types::view_struct(t, &self.g.defs()) && !crate::types::lts_owner(t, &self.g.defs()) && !(matches!(expected, Some(Type::DynPtr(_, View::Mut | View::Const))) && crate::types::is_closure(t, &self.g.defs()) && !crate::types::has_param(t, &self.g.defs())) => {
                         let closure = crate::types::is_closure(t, &self.g.defs());
+                        let owning = crate::types::owning_view_value(t, &self.g.defs()) && !crate::types::view_struct(t, &self.g.defs());
                         let t = self.show(t);
                         // A view closure (milestone J, plan §30.5.4): given
                         // by copy.
-                        let help = if closure { "pass the closure itself: it is `Copy`, and a copy shares its views" } else { "copy it instead (it is a value), or match it and take what you need" };
+                        let help = if closure { "pass the closure itself: it is `Copy`, and a copy shares its views" } else if owning { "it owns: move it, or match it in place and take what you need" } else { "copy it instead (it is a value), or match it and take what you need" };
                         self.diags.push(Diag::error(x.span, format!("can't take a pointer to {t}: it holds a view, so it is a view itself")).note(None, crate::names::VIEW_STORAGE_NOTE).help(help));
                         err_expr(span)
                     }
@@ -5190,7 +5199,7 @@ impl FnChecker<'_> {
                     self.diags.push(
                         Diag::error(te.span, format!("`alloc` can't make {}: a view has no zero value", crate::names::a_code(&shown.to_string())))
                             .note(None, "`alloc` gives zeroed memory, and a view (a `str`, a `*T`, a slice) or a value holding one has no zero value that views anything")
-                            .help("make the value first and box it: `box S { .. }`"),
+                            .help(format!("make a `{shown}` value first, then box it (`box x`)")),
                     );
                     return err_expr(span);
                 }
@@ -5868,6 +5877,25 @@ impl FnChecker<'_> {
             let t = other.ty.clone();
             self.expr(e, Some(&t))
         }
+    }
+
+    /// A view of an element of type `elem` of a rule 1 owner (milestone
+    /// LT-S, rule 4, LTSf-1): refused (reported, true) when the element holds
+    /// views but is neither a view struct or enum nor a rule 1 owner (a tuple
+    /// or `Option` of views, a plain view, a `*dyn`), as main refuses a view
+    /// of one (`&v[i]`, VB7).
+    fn elem_view_refused(&mut self, elem: &Type, span: Span, what: &str) -> bool {
+        let d = self.g.defs();
+        if !crate::types::lts_elem(elem, &d) || crate::types::held_target(elem, &d) {
+            return false;
+        }
+        let shown = self.show(elem).to_string();
+        self.diags.push(
+            Diag::error(span, format!("{what}, and an element `{shown}` holds views: a view of it is a view of a view"))
+                .note(None, "a view of an owner's element follows what the owner holds only for view structs and owners; a tuple, an `Option` or a plain view in it is read by copying it out")
+                .help("go through the indexes and copy each element: `for i in 0..v.len { let x = v[i]; .. }`"),
+        );
+        true
     }
 
     fn cast(&mut self, x: &ast::Expr, te: &ast::TypeExpr, span: Span) -> hir::Expr {
@@ -8179,6 +8207,12 @@ impl FnChecker<'_> {
                     && matches!(**t, Type::Array(..) | Type::Dyn(_) | Type::Slice(_, View::Own))
                 {
                     let elem = t.elem().unwrap();
+                    // (Milestone LT-S, rule 4, LTSf-1: an element holding
+                    // views that isn't a view struct or an owner keeps main's
+                    // refusal of a view of it, as `&v[i]` does.)
+                    if self.elem_view_refused(&elem, seq.span, "`for x in &v` would give a view of each element") {
+                        return err_expr(span);
+                    }
                     let xty = Type::Ptr(Box::new(elem), *vk);
                     let Some(var) = var else {
                         self.diags.push(
@@ -8252,9 +8286,20 @@ impl FnChecker<'_> {
                     self.diags.push(
                         Diag::error(seq.span, format!("`for` can't give the elements by value here: they hold views (`{t}`)"))
                             .note(None, "klc follows the views an owner holds only where the owner is; a copy taken out by a loop would carry them where it can't")
-                            .help(format!("loop over views of the elements: `for x in &{text}`"))
-                            .fix("loop over `&`", vec![(Span { lo: seq.span.lo, hi: seq.span.lo }, "&".into())]),
+                            .help(if matches!(s.ty, Type::Slice(..)) {
+                                // (A slice is a view: `&` of it is refused; LT-S has
+                                // no `for` over a slice of view structs yet, a cost.)
+                                let base = text.strip_suffix("[..]").unwrap_or(&text);
+                                format!("go through the indexes: `for i in 0..{base}.len {{ let x = &{base}[i]; .. }}`")
+                            } else {
+                                format!("loop over views of the elements: `for x in &{text}`")
+                            }),
                     );
+                    if !matches!(s.ty, Type::Slice(..))
+                        && let Some(d) = self.diags.list.last_mut()
+                    {
+                        *d = d.clone().fix("loop over `&`", vec![(Span { lo: seq.span.lo, hi: seq.span.lo }, "&".into())]);
+                    }
                     return err_expr(span);
                 }
                 if crate::types::owns(&elem, &self.g.defs()) {

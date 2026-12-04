@@ -946,6 +946,10 @@ impl Globals {
                     // A trait object view (milestone Y, YD47): a closure
                     // copying it may be given where the view can't.
                     "a `*dyn` is a plain view: wrap it in a closure (`|x| d(x)`), or take the trait object as a parameter of its own (`*const dyn ..`)"
+                } else if crate::types::lts_owner(t, &self.defs()) {
+                    // (An owner holding views, milestone LT-S: an owner already,
+                    // and a view of it is view-like too.)
+                    "write the function for this type, or keep its elements in an owner that holds no views (indexes, Strings)"
                 } else {
                     "pass a view of the parameter instead (`*const T`, `[]const T`), or an owner"
                 };
@@ -1189,11 +1193,14 @@ impl Globals {
                 format!("{what} returns a view ({r}), but has {n} view parameters it could view{list}: callers couldn't tell which one the result views")
             }
         };
-        diags.push(
-            Diag::error(span, msg)
-                .note(None, rule)
-                .note(None, "return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left"),
-        );
+        // (An owner holding views is a view, milestone LT-S: the owners named
+        // below would be one too.)
+        let fix = if crate::types::lts_owner(ret, &defs) || crate::types::owning_view_value(ret, &defs) {
+            "return an index (or several), an owner holding no views (a String, a `[dyn]` of indexes), or split the function so that one view parameter is left"
+        } else {
+            "return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left"
+        };
+        diags.push(Diag::error(span, msg).note(None, rule).note(None, fix));
     }
 
     /// Report a view type `t` (written at `span`) in a storage position
@@ -1211,7 +1218,7 @@ impl Globals {
             // where views live, in locals, parameters, results and marked
             // structs' fields.
             Diag::error(span, format!("{what} can't be {}: it holds views, so it lives only where views live", crate::names::a_code(&self.show(t).to_string())))
-                .note(None, VIEW_STORAGE_NOTE)
+                .note(None, "an owner holding views is a view itself: it lives only in parameters, local variables, temporaries and marked structs' fields, so the compiler can check that none outlives what it views")
                 .help("keep it in a local variable (or a marked struct's field), or store owners (a String) or indexes instead of the views")
         } else if t.is_view() {
             Diag::error(span, format!("{what} can't be a view ({})", self.show(t))).note(None, VIEW_STORAGE_NOTE)

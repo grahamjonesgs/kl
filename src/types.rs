@@ -1017,6 +1017,11 @@ fn reaches(from: &Type, to: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
                 }
             })
         }),
+        // A rule 1 owner (milestone LT-S, LTSf-3) reaches through the views
+        // its elements are or hold, as a view struct's fields do.
+        Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, View::Own) | Type::Slice(e, View::Own) if lts_elem(e, d) => {
+            reaches(e, to, d, seen) || view_targets(e, d).iter().any(|x| x.erase_const() == to.erase_const() || reaches(x, to, d, seen))
+        }
         Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, View::Own) | Type::Slice(e, View::Own) => reaches(e, to, d, seen),
         Type::String => reaches(&Type::Int(IntTy::U8), to, d, seen),
         // A view struct (milestone V-b, plan §37.3.4) reaches through its

@@ -1809,9 +1809,13 @@ owners exchanges their values and loans; `take` of one, `swap` through a
 view of one, `pop`, `remove`, `swap_remove`, `extend`, `into_iter()` and
 `for x in words` by value are refused: loop over `&words` (each `w` is a
 view of an element, holding what the owner holds), and read an element
-before shortening the array with `truncate`.
+before shortening the array with `truncate`. A view of an element is made
+only of a view struct or an owner: over a `[dyn](str, i64)`, a
+`[dyn]Option<str>` or a `[dyn]*const T`, go through the indexes and copy
+each element (`for i in 0..v.len { let x = v[i]; .. }`), and so over a
+slice of view structs too (`for i in 0..s.len { let w = &s[i]; .. }`).
 
-A `*dyn Tr` or `*const dyn Tr` may view a view struct (not a `box dyn`,
+A `*dyn Tr` or `*const dyn Tr` may view a view struct or enum (not a `box dyn`,
 which is `'static`): the object holds the struct's place and what it
 holds, and what a call through it returns views all of that.
 

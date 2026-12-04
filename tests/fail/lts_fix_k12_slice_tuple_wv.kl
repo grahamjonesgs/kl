@@ -1,0 +1,14 @@
+// Milestone LT-S, fix LTSf-1 (the built core review's BLOCKER 1, probe `k12_slice_tuple_wv`): a view of an
+// owner's element; main and V-b1 refuse it by type; rustc refuses it too.
+
+fn main() {
+    var v: [dyn]i64 = []; v.push(5);
+    var xs: [dyn](*[dyn]i64, i64) = [];
+    xs.push((&v, 1));
+    let sl = xs[..];
+    let r: *const i64 = &v[0];
+    sl[0].0.push(6); sl[0].0.push(7); sl[0].0.push(8); sl[0].0.push(9); sl[0].0.push(10);
+    print(*r, "\n");
+}
+
+// error: this slice would view each element, and an element `(*[dyn]i64, i64)` holds views: a view of it is a view of a view
