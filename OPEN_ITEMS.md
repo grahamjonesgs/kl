@@ -1364,6 +1364,19 @@ items) by the same route, merging each after the board tests.
   objects of view structs (q19), copies of `x` in `for x in &v`, coarse
   `held_of`. 95 probes with Rust twins. New decisions VB38–VB45, decided
   by Claude, for Graham to review.
+  **Vb0d**: V-b1's second verification's answers (plan §37.25: 2 BLOCKER,
+  2 MAJOR, 3 MINOR, 3 NIT, all answered; the verifier judges V-b1 worth
+  building with these fixed). A view parameter's own variable holds its
+  held loan (VB46); `held_of` is a snapshot (VB47); the held results'
+  fixpoint value is (class, part) (VB48); read-only is by place through a
+  view struct, and a view struct holding a writable view can't be copied
+  out of a read-only view (VB49, Rust's E0507; a `Lexer` of `str`s still
+  copies); `&` of a view-holding `Option` only as `take`'s argument
+  (VB50); VB39 for every use, scopes, costs (VB51). The peek (q49, q12b)
+  is the first cost to win back, a follow-up step after V-b1 is built
+  with its own adversarial check (the copy-peek is the way out until
+  then). 107 probes with Rust twins. New decisions VB46–VB51, decided by
+  Claude, for Graham to review.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
