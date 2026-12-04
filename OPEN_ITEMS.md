@@ -971,8 +971,16 @@ Graham may reorder):
   checked, native 101/101, bare metal 11/12 x2 (reaction, interactive),
   board-check --boot 19 PASS. **Y merged 2026-12-04** (e84591d). Main's
   cargo test release 195 + 9541, 0 failed; tests/ir.sums: the bless only
-  reorders 61 lines (none removed or added). For Graham: YD1–YD70 (YD33
-  and YD38 flagged).
+  reorders 61 lines (none removed or added). **The verification's four NITs fixed** (YN1–YN4, branch `ynits`, plan
+  §36.26; diagnostics and `klc doc` only, no IR change): klc doc's
+  trait-object line names the supertraits' associated types (`dyn
+  IndexMut<Idx, Output = ..>`, `dyn Src<Item = ..>`); `null` inside a value
+  given a refused type (`Some(null)`, a tuple) adds no error; the boxed
+  closure's help names its own `Fn`/`FnMut` signature; a moved `box dyn`
+  is `*w`, not `w[..]` (the cause was borrow.rs's path text of a `Deref`,
+  not `place_text`). Decided by Claude, for Graham to review: YN2 reaches
+  every expression checked with an error type expected (an unknown type
+  name too). For Graham: YD1–YD70 (YD33 and YD38 flagged).
 - Then the smaller items: `DoubleEndedIterator`, user blanket `impl`s, a
   growable `Vec` and `collect`, lazy loading of lib/iter.kl.
 
