@@ -43,14 +43,14 @@ fn main() {
 // error: methods_decl.kl:19:6: error: `helper` isn't a struct or enum, so it can't have methods
 // error: methods_decl.kl:25:8: error: `P` has a field `x`, so it can't have a method of that name
 // error: methods_decl.kl:26:5: error: an `extern fn` can't be a method: C names its functions by plain names
-// error: methods_decl.kl:27:35: error: `P.pick` returns a view (*const i64), but has 2 view parameters it could view (`self`, `o`): callers couldn't tell which one the result views
 // error: methods_decl.kl:30:8: error: `P` has two functions named `len`
 // error: methods_decl.kl:33:8: error: `E` has a variant `A`, so it can't have a method of that name
 // error: methods_decl.kl:37:12: error: `Self` names the type of an `impl` block, and this isn't in one
 // error: = note: a type's methods and associated functions share one namespace, across all its `impl` blocks
 // error: = note: `value.x` must mean one thing: a field or a method
 // error: = note: `E.A` must mean one thing: a variant or a method
-// error: callers couldn't tell which one the result views
+// (Milestone LT1, E5: `pick`'s result views `self`, so its signature is
+// no error; its body's `&o.x` is the checker's, lifetimes_e5_other.kl.)
 // A method that clashes with a field or variant gives up the name, so
 // `self.x` and `E.A` above still mean the field and the variant (review
 // of R, M9):
