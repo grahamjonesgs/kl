@@ -4083,7 +4083,7 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
                 }
             }
             Proj::Deref => {
-                if !matches!(ty, Type::Ptr(..)) {
+                if !matches!(ty, Type::Ptr(..) | Type::DynPtr(..)) {
                     s = format!("{s}[..]");
                 } else if !matches!(p.proj.get(i + 1), Some(Proj::Field(_))) {
                     s = format!("*{s}");
