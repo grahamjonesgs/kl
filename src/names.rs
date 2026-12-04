@@ -1178,6 +1178,42 @@ impl Globals {
     /// returned view could view something in what it views (a `*i64`
     /// out-parameter can't be what a `str` result views). A function type
     /// counts every view parameter (its structs may not be laid out yet).
+    /// `t` as Kl writes it with `'a` at each view position (milestone LT1,
+    /// LD139's help): `*'a const i64`, `str<'a>`, `Option<*'a T>`, `L<'a>`;
+    /// a `str` in storage (behind a view, an element) stays static.
+    pub fn lt_text(&self, t: &Type, storage: bool) -> String {
+        let d = self.defs();
+        let elem = |e: &Type| if **&e == Type::Str { "str".to_string() } else { self.lt_text(e, true) };
+        match t {
+            Type::Str if storage => "str".to_string(),
+            Type::Str => "str<'a>".to_string(),
+            Type::Ptr(e, v @ (View::Mut | View::Const)) => format!("*'a {}{}", if *v == View::Const { "const " } else { "" }, elem(e)),
+            Type::Slice(e, v @ (View::Mut | View::Const)) => format!("[]'a {}{}", if *v == View::Const { "const " } else { "" }, elem(e)),
+            Type::Dyn(e) => format!("[dyn]{}", elem(e)),
+            Type::Array(e, n) => format!("[{n}]{}", elem(e)),
+            Type::Struct(id) if d.structs[*id].tuple => {
+                let fs: Vec<String> = d.structs[*id].fields.iter().map(|(_, f)| self.lt_text(f, false)).collect();
+                if fs.len() == 1 { format!("({},)", fs[0]) } else { format!("({})", fs.join(", ")) }
+            }
+            Type::Tagged(id) if d.enums[*id].generic.is_some() => {
+                let (b, args) = d.enums[*id].generic.as_ref().unwrap();
+                let name = match b {
+                    crate::types::Builtin::Option => "Option",
+                    crate::types::Builtin::Result => "Result",
+                };
+                format!("{name}<{}>", args.iter().map(|a| self.lt_text(a, false)).collect::<Vec<_>>().join(", "))
+            }
+            _ if crate::types::view_struct(t, &d) => {
+                let shown = self.show(t).to_string();
+                match shown.find('<') {
+                    Some(k) => format!("{}<'a, {}", &shown[..k], &shown[k + 1..]),
+                    None => format!("{shown}<'a>"),
+                }
+            }
+            _ => self.show(t).to_string(),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn one_input(&self, params: &[Type], ret: &Type, span: Span, what: &str, names: Option<&[String]>, refined: bool, diags: &mut Diags) {
         let defs = self.defs();
@@ -1215,20 +1251,15 @@ impl Globals {
         if views.len() > 1 && refined && !NO_LT_HELP.with(|c| c.get()) {
             let f = what.trim_matches('`');
             let f = f.rsplit(['.', ':']).next().unwrap_or(f);
-            let lt = |t: &Type| -> String {
-                let shown = self.show(t).to_string();
-                match t {
-                    Type::Str => "str<'a>".to_string(),
-                    Type::Ptr(..) | Type::Slice(..) if shown.starts_with('*') => format!("*'a {}", &shown[1..]),
-                    Type::Slice(..) if shown.starts_with("[]") => format!("[]'a {}", &shown[2..]),
-                    _ => format!("{shown} (with `'a`)"),
-                }
-            };
+            // (Every view position of a parameter the result may view, and of
+            // the result, gets `'a`; LT1f-3.)
             let ps: Vec<String> = match names {
-                Some(ns) => views.iter().map(|&i| format!("{}: {}", ns[i], lt(&params[i]))).collect(),
+                Some(ns) => (0..params.len().min(ns.len())).map(|i| if views.contains(&i) { format!("{}: {}", ns[i], self.lt_text(&params[i], false)) } else { format!("{}: {}", ns[i], self.show(&params[i])) }).collect(),
                 None => Vec::new(),
             };
-            d = d.help(format!("or name the lifetime the result lives for, on the result and on the parameters it may view: `fn {f}<'a>({}) -> {}`", ps.join(", "), lt(ret)));
+            let generic = params.iter().chain([ret]).any(|t| crate::types::has_param(t, &self.defs()));
+            let gens = if generic { "<'a, ..>" } else { "<'a>" };
+            d = d.help(format!("or name the lifetime the result lives for, on the result and on the parameters it may view: `fn {f}{gens}({}) -> {}`", ps.join(", "), self.lt_text(ret, false)));
         }
         diags.push(d);
     }

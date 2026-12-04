@@ -869,10 +869,20 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
         ret_r = Ret::NotView;
         if by_regions {
             let at = f.ret.as_ref().map_or(f.name.span, |r| r.span);
-            w.diags.push(
-                Diag::error(at, format!("`{}` returns a view, but its parameters have several lifetimes it could view: name the lifetime the result lives for", shown(&f.name.name)))
-                    .help(format!("for example `fn {}<'a>(..) -> {}`, with `'a` on the parameters it views", shown(&f.name.name).rsplit(['.', ':']).next().unwrap_or(""), "..<'a>")),
-            );
+            let full = shown(&f.name.name);
+            let fname = full.rsplit(['.', ':']).next().unwrap_or("").to_string();
+            let with = |n: &str| g.lt_text(ret, false).replace("'a", &format!("'{n}"));
+            // (LT1f-3: the `impl`'s lifetime when there is one, LD136's
+            // `Self`; else one of the function's own; else a new one.)
+            let help = match (w.impl_lt, f.lifetimes.first()) {
+                (Some(l), None) => {
+                    let n = &w.names[l as usize];
+                    format!("the `impl`'s lifetime is `'{n}`: write it on the result, `-> {}`, and on the parameters it views (`Self` has its lifetime elided)", with(n))
+                }
+                (_, Some(lp)) => format!("write one of `{fname}`'s lifetimes on the result, `-> {}`, and on the parameters it views", with(&lp.name.name)),
+                (None, None) => format!("for example `fn {fname}<'a>(..) -> {}`, with `'a` on the parameters it views", with("a")),
+            };
+            w.diags.push(Diag::error(at, format!("`{full}` returns a view, but its parameters have several lifetimes it could view: name the lifetime the result lives for")).help(help));
         }
     }
     // The outlives relation (LD33): declared and implied pairs, `'static`
