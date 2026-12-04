@@ -46,7 +46,9 @@ impl FnChecker<'_> {
                 );
                 return err_expr(span);
             }
-        } else if crate::types::view_like(&t, &d) {
+        } else if crate::types::view_like(&t, &d) && !crate::types::lts_elem(&t, &d) {
+            // (A `box S` of a view struct, or of another value LT-S's rule 1
+            // lets an owner hold, holds views: milestone LT-S.)
             self.box_holds_view(&v, x.span, "a `box`");
             return err_expr(span);
         }
@@ -251,8 +253,13 @@ impl FnChecker<'_> {
                 return err_expr(span);
             }
             let closure = crate::types::is_closure(&s, &d) || crate::types::view_instance(&s, &d);
-            // A view struct (milestone V-b, plan §37.11, VB43): not in V-b1.
-            if crate::types::view_struct(&s, &d) {
+            // A view struct (milestone V-b, plan §37.11, VB43): not in V-b1;
+            // in LT-S (rule 7, LD57, LD63), a `*dyn` or `*const dyn` of a
+            // view struct or enum (not of its own `impl`'s type parameter):
+            // a view whose own set is the place's loan and what the struct
+            // holds (borrow.rs).
+            let lts = crate::types::view_struct(&s, &d) && !crate::types::has_param(&s, &d);
+            if crate::types::view_struct(&s, &d) && !lts {
                 let shown = self.show(&s).to_string();
                 self.diags.push(
                     Diag::error(span, format!("a `{shown}` holds views: a trait object of it isn't supported yet; call its methods directly"))
@@ -261,7 +268,21 @@ impl FnChecker<'_> {
                 );
                 return err_expr(span);
             }
-            if !closure || crate::types::has_param(&s, &d) {
+            // (LD63, LD70: each selected `impl`'s type arguments pass U, with
+            // `targs_ok`'s tiers, as a direct call's would: a generic `impl`
+            // was checked with storable arguments.)
+            if lts {
+                for inst in std::iter::once(&dt.inst).chain(dt.supers.iter()) {
+                    if let Some((_, map)) = crate::gtraits::impl_for_inst(&s, inst, &d) {
+                        let gens: Vec<crate::types::ParamId> = map.iter().map(|(p, _)| *p).collect();
+                        let targs: Vec<Type> = map.iter().map(|(_, t)| t.clone()).collect();
+                        if !gens.is_empty() && !self.targs_ok(&gens, &targs, span) {
+                            return err_expr(span);
+                        }
+                    }
+                }
+            }
+            if !lts && (!closure || crate::types::has_param(&s, &d)) {
                 self.diags.push(Diag::error(span, format!("a `{shown_want}` can't view {}: it is or holds a view", crate::names::a_code(&self.show(&s)))).note(None, "a trait object views a value that holds no view, a closure, or an adapter holding one"));
                 return err_expr(span);
             }

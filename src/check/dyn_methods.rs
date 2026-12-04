@@ -96,6 +96,24 @@ impl FnChecker<'_> {
             );
             return fail(self);
         }
+        // A `[dyn]` holding views (milestone LT-S, rule 8, LD56, LD66): what
+        // gives an element out of klc's library, or takes elements in
+        // through a template, waits for LT2.
+        if crate::types::lts_elem(&elem, &self.g.defs()) && matches!(m, "pop" | "remove" | "swap_remove" | "extend_from_slice" | "extend") {
+            let es = self.show(&elem).to_string();
+            let v = self.g.text_of(bspan).unwrap_or_else(|| "v".into());
+            let help = match m {
+                "pop" => format!("read the last one first, then shorten it: `let x = {v}[{v}.len - 1]; {v}.truncate({v}.len - 1);`"),
+                "extend" | "extend_from_slice" => format!("`push` each: `for x in xs {{ {v}.push(x); }}`"),
+                _ => format!("read it first (`{v}[i]`), then rebuild `{v}` with `push`, or `truncate` it"),
+            };
+            self.diags.push(
+                Diag::error(name.span, format!("`{m}` can't move elements of a `[dyn]{es}`: they hold views"))
+                    .note(None, "klc's library moves elements as a type parameter, which a value holding views can't be yet: klc couldn't follow their views through it")
+                    .help(help),
+            );
+            return fail(self);
+        }
         // The receiver: the `[dyn]` itself, writable (`retain`'s rule).
         let place = matches!(x.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_));
         let access = if place { self.place_access(&x) } else { Access::Temp };
@@ -149,7 +167,7 @@ impl FnChecker<'_> {
         };
         // (`T = str` for `truncate` and `rotate_in`: JD36's exemption.)
         let str_ok = |c: &mut Self, targs: &[Type]| -> bool {
-            let saved = std::mem::replace(&mut c.slice_str, (elem == Type::Str).then_some(gens[0]));
+            let saved = std::mem::replace(&mut c.slice_str, (elem == Type::Str || crate::types::lts_elem(&elem, &c.g.defs())).then_some(gens[0]));
             let ok = c.targs_ok(&gens, targs, span);
             c.slice_str = saved;
             ok

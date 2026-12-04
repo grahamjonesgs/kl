@@ -688,7 +688,9 @@ impl FnChecker<'_> {
             }
             // `str` elements sorted (milestone J-b, JD36: lib/slice.kl's
             // functions only, check/sorts.rs).
-            if *t == Type::Str && self.slice_str == Some(*p) {
+            // (And view-holding elements, milestone LT-S, rule 8, LD66:
+            // `truncate`, `clear` and `insert` on a rule 1 `[dyn]`.)
+            if (*t == Type::Str || crate::types::lts_elem(t, &self.g.defs())) && self.slice_str == Some(*p) {
                 continue;
             }
             ok &= self.g.type_arg_ok(t, span, self.diags);

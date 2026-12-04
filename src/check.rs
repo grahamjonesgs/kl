@@ -3624,6 +3624,23 @@ impl FnChecker<'_> {
                     );
                     return err_expr(span);
                 }
+                // (Milestone LT-S, rule 3b, LD59: an owner holding views, or a
+                // value holding one, would take its views where klc can't
+                // follow them.)
+                if name == "take" && crate::types::view_like(&t, &d) && !held_option && crate::types::holds_held(&t, &d) {
+                    let what = ps.first().and_then(|p| match &p.kind {
+                        H::AddrOf(x) => self.place_words(x),
+                        _ => None,
+                    });
+                    let w = what.clone().map_or("its".to_string(), |w| format!("`{w}`'s"));
+                    let fix = what.map_or("move it, or `clear()` it".to_string(), |w| format!("move `{w}` (`let old = {w};`), or `{w}.clear()` it"));
+                    self.diags.push(
+                        Diag::error(span, format!("`take` would move {w} views out where klc can't follow them"))
+                            .note(None, "`take` leaves the empty value behind and gives the old one out; the views it holds would leave the place klc follows them in (that needs named lifetimes, which Kl doesn't have yet)")
+                            .help(fix),
+                    );
+                    return err_expr(span);
+                }
                 if name == "take" && crate::types::view_like(&t, &d) && !held_option {
                     let shown = self.show(&t);
                     self.diags.push(
@@ -4509,7 +4526,7 @@ impl FnChecker<'_> {
                     self.error(span, "array elements must have a value");
                     return err_expr(span);
                 }
-                if !self.g.no_view_in(&elem_ty, span, "an array's elements", self.diags) {
+                if !self.g.no_view_in_owner(&elem_ty, span, "an array's elements", self.diags) {
                     return err_expr(span);
                 }
                 let n = out.len() as u64;
@@ -4537,7 +4554,7 @@ impl FnChecker<'_> {
                     self.error(v.span, "array elements must have a value");
                     return err_expr(span);
                 }
-                if !self.g.no_view_in(&t, span, "an array's elements", self.diags) {
+                if !self.g.no_view_in_owner(&t, span, "an array's elements", self.diags) {
                     return err_expr(span);
                 }
                 if crate::types::owns(&t, &self.g.defs()) && !empty_value(&x, &self.g.defs()) {
@@ -5097,8 +5114,9 @@ impl FnChecker<'_> {
                     // §32.3, VA6.)
                     // (A view closure viewed as a trait object, the operand of
                     // the unsizing coercion: milestone Y, YD33.)
-                    // (A view struct may be viewed: milestone V-b, plan §37.4.2.)
-                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) && !crate::types::view_struct(t, &self.g.defs()) && !(matches!(expected, Some(Type::DynPtr(_, View::Mut | View::Const))) && crate::types::is_closure(t, &self.g.defs()) && !crate::types::has_param(t, &self.g.defs())) => {
+                    // (A view struct may be viewed: milestone V-b, plan §37.4.2;
+                    // so may a rule 1 owner: milestone LT-S, rule 4.)
+                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) && !crate::types::view_struct(t, &self.g.defs()) && !crate::types::lts_owner(t, &self.g.defs()) && !(matches!(expected, Some(Type::DynPtr(_, View::Mut | View::Const))) && crate::types::is_closure(t, &self.g.defs()) && !crate::types::has_param(t, &self.g.defs())) => {
                         let closure = crate::types::is_closure(t, &self.g.defs());
                         let t = self.show(t);
                         // A view closure (milestone J, plan §30.5.4): given
@@ -5160,6 +5178,22 @@ impl FnChecker<'_> {
                     self.require_int(&v, n.span, "a length");
                     Box::new(v)
                 });
+                // A view has no zero value (milestone LT-S, LD61): zeroed
+                // memory would hold null views.
+                let zero_view = match (&t, &n) {
+                    (Type::Slice(e, View::Mut), Some(_)) => crate::types::lts_elem(e, &self.g.defs()),
+                    (t, None) if !matches!(t, Type::Slice(..)) => crate::types::lts_elem(t, &self.g.defs()),
+                    _ => false,
+                };
+                if zero_view {
+                    let shown = self.show(&t);
+                    self.diags.push(
+                        Diag::error(te.span, format!("`alloc` can't make {}: a view has no zero value", crate::names::a_code(&shown.to_string())))
+                            .note(None, "`alloc` gives zeroed memory, and a view (a `str`, a `*T`, a slice) or a value holding one has no zero value that views anything")
+                            .help("make the value first and box it: `box S { .. }`"),
+                    );
+                    return err_expr(span);
+                }
                 match (&t, &n) {
                     (Type::Slice(_, v @ (View::Const | View::Raw)), _) => {
                         let w = if *v == View::Const { "const" } else { "raw" };
@@ -8209,6 +8243,20 @@ impl FnChecker<'_> {
                         Type::Error
                     }
                 };
+                // Elements holding views, by value (milestone LT-S, rule 8,
+                // LD58): klc doesn't follow their views out of the owner;
+                // `for x in &all` does.
+                if crate::types::lts_elem(&elem, &self.g.defs()) {
+                    let t = self.show(&elem).to_string();
+                    let text = self.g.text_of(seq.span).unwrap_or_else(|| "xs".into());
+                    self.diags.push(
+                        Diag::error(seq.span, format!("`for` can't give the elements by value here: they hold views (`{t}`)"))
+                            .note(None, "klc follows the views an owner holds only where the owner is; a copy taken out by a loop would carry them where it can't")
+                            .help(format!("loop over views of the elements: `for x in &{text}`"))
+                            .fix("loop over `&`", vec![(Span { lo: seq.span.lo, hi: seq.span.lo }, "&".into())]),
+                    );
+                    return err_expr(span);
+                }
                 if crate::types::owns(&elem, &self.g.defs()) {
                     let t = self.show(&elem);
                     let what = match &var {

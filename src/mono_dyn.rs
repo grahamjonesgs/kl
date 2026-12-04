@@ -26,6 +26,9 @@ impl Mono {
     /// for invariant 3, always (YD30, YD45).
     pub(super) fn dyn_nodes(&mut self, prog: &mut Program, e: &Expr, at: By, diags: &mut Diags) {
         match &e.kind {
+            // (A `box S` of LT-S's rule 1 holds views: milestone LT-S; a
+            // `box dyn` never does, below.)
+            H::BoxNew(x) if crate::types::lts_elem(&x.ty, &prog.defs()) => {}
             H::BoxNew(x) => self.no_view_boxed(prog, &x.ty, e.span, diags),
             H::Unsize(x) => {
                 let (Type::DynPtr(dt, v), Type::Ptr(s, _)) = (&e.ty, &x.ty) else {
