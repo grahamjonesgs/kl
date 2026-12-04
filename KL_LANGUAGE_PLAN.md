@@ -36104,16 +36104,27 @@ is complete; *revised in LT0i* after the eighth round, §38.21: a part's
    - `taint`: element assignments that may have left two aliasing
      views;
    - *added in LT0h* (NIT 3): `vids`, each variable's **value identity**
-     (LH5's, and VB45's base); a single-source `Copy` passes it on,
-     **unless it is a part's** (a `Copy` followed by its `Ev::Part`,
-     including a swap's snapshot of a part), **which takes a fresh
-     one**; a multi-source `Copy` or a join gives a fresh one too. And
-     **VB45's store-back fails closed wherever the stored value's
-     `origin` isn't exact**, so a join that drops `origin` never falls
-     back to a `Vid` with path `[]`. This is V-b1's **Vbf-21**, stated as
-     the rule whatever form V-b1's build gives it (*LT0i*, BLOCKER 1,
-     LD76): without it `vj1` and `vj2` store one part's view into
-     another as a "store-back", a use after free in V-b1 after f9fb776;
+     (LH5's, and VB45's base). They are **V-b1's, unchanged**: a
+     single-source `Copy` passes the `Vid` on, and a multi-source `Copy`
+     or a join gives a fresh one. *Restated in LT0j* (MAJOR 1, LD76) as
+     **Vbf-21 as built** (kl-vb 36f0346):
+     - **`partial`**: `Ev::Part` marks its destination partial, a
+       single-source `Copy` passes the mark on, any other definition
+       clears it, and joins take the union;
+     - **`whole_origin(v)`** is `origin(v)`; else None if `v` is
+       partial; else `(vids[v], [], exact)`. `Part` and VB45 use only
+       `whole_origin`;
+     - **VB45** needs the via base's `whole_origin` known and exact, and
+       the stored value's `origin` (of any exactness) within the base's
+       path plus the field's;
+     - LT-S's owner paths (rule 3c's snapshots, the in-leaf `Part` with
+       `exact: false`, VB45 widened to element paths) use the same three
+       predicates and add no `Vid` fallback.
+
+     LT0i's "a part's `Copy` takes a fresh `Vid`" and "VB45 fails closed
+     wherever the stored value's `origin` isn't exact" were not what
+     Vbf-21 built. They would refuse main's two-phase `t.0.push(t.0.len)`
+     (`g1`) and V-b1's `ph.a = (ph.a[1..], 0).0` (`g3`);
    - `origin`, where a variable's views lie: a `Vid` and a path. VB45's
      `held_write` accepts a store-back only when the stored value's
      `origin` is the target's own `Vid` at the same path;
@@ -36134,7 +36145,7 @@ is complete; *revised in LT0i* after the eighth round, §38.21: a part's
    | part assignment at a tuple-like path `u.P = w` (TH, a whole leaf `h.v = w` included) | rec(`P`) := rec(`w`), with `w`'s records shifted under `P` (TH's replacement) | facts (`P`, q) kept where `w` is apart from q, which LD58 checks; holders above `P` get the union; taint as TH | – |
    | **a store inside a leaf `L`** (the path passes an `Index` or a box deref: `push`, `insert`, `append`, `h.v[i] = w`, `h.v[0].f = w`, `b.f = w`, `*b = w`, `all[0].f = w`) | rec(`L`) := rec_old(`L`) ∪ loans(`w`) (**union, never a replacement**) | `w` is checked apart against three things: `L`'s siblings (LD58), rec_old(`L`) (rule 3, LD69), and the other values stored with it. These checks are **unconditional** (*LT0g*, MINOR 1, LD73): TH's `write` gate, which looks only at siblings (`writes_besides`), doesn't apply inside a leaf (`lw1`). A conflict is **refused where the store is made**, never deferred as TH's `elem_diags` taint is (*LT0g*, NIT 2), since a union can't become apart again. Facts (`L`, q) are kept only where they held and `w` is apart from q, and holders above `L` get the union | – |
    | an owner literal (`[a, b]`, `box e`, an array repeat) | rec := the union of the elements (one leaf) | elements checked apart from each other (`Ev::Elems`) | – |
-   | **swaps, all of them** (*replaced in LT0h*, BLOCKER 1, MAJOR 1, LD75): **V-b1's committed `swap_views` (kl-vb f9fb776, borrow.rs:2215) exactly**, keyed on `holds_held` (LD65) and extended to owner paths. For cases (ii)–(iv) (*LT0i*, NIT 1: case (i) returns before), each side's old value is first taken as a **snapshot**: a single-source `Copy` of its local, plus an `Ev::Part` at its path for a part (a fresh `Vid` by LD76; `exact: false` for a part inside a leaf, *LT0i*, NIT 3). That is a read, so the local's taint fires. The gate is V-b1's `holds_view_struct(ta) || held` with `holds_view_struct` replaced by `holds_held` and `|| held` kept (*LT0i*, NIT 2) | (per the three cases below) | (per case) | (per case) |
+   | **swaps, all of them** (*replaced in LT0h*, BLOCKER 1, MAJOR 1, LD75): **V-b1's committed `swap_views` (kl-vb f9fb776, borrow.rs:2215) exactly**, keyed on `holds_held` (LD65) and extended to owner paths. For cases (ii)–(iv) (*LT0i*, NIT 1: case (i) returns before), each side's old value is first taken as a **snapshot**: a single-source `Copy` of its local, plus an `Ev::Part` at its path for a part (marked `partial` by LD76, *LT0j*; `exact: false` for a part inside a leaf, *LT0i*, NIT 3). That is a read, so the local's taint fires. The gate is V-b1's `holds_view_struct(ta) || held` with `holds_view_struct` replaced by `holds_held` and `|| held` kept (*LT0i*, NIT 2) | (per the three cases below) | (per case) | (per case) |
    | (i) `swap` of two places of **one** local `u`, whatever the places: siblings, parts with different parents, places inside one or two leaves, a place in a leaf and a part | **`forget_facts(u)`** (borrow.rs:2310): `Copy{t, [u, s0]}; Copy{u, [t]}` with `s0` a static variable. `u` keeps its loan set (the union it already is) and **loses every per-path record**: `eloans`, all facts naming any of `u`'s holders (below the sides too), and `origin` matches, through a **fresh `Vid`** | the `Copy`s read `u`, so its taint fires; no apartness check | (symmetric) |
    | (ii) `swap` of two **whole** locals `a`, `b` | each takes the other's snapshot by a **single-source** `Copy{a, [snapshot of b]}`: its loans and records **exactly**, with `vids`, `origin` and `inh` following the value (V-b1's VB74 as revised in f9fb776, "a whole local takes the other side's value exactly"; *LT0h*, NIT 1: if Graham takes VB75's union instead, each gets both, which is also sound and accepts fewer) | facts and taint follow the `Copy`; both taints fired at the snapshots | (symmetric) |
    | (iii) `swap` of a part of `u` (tuple-like, or inside a leaf) with a whole local `x` or with a part of another local | the part side: `old = Copy{u}`, `Copy{u, [u, snapshot of x]}` (a multi-source `Copy`, so `u` gets a fresh `Vid` and keeps its records), and TH's `Ev::ElemAssign` at the path, with its sibling check (Vbf-18). For a path inside a leaf, the `ElemAssign` carries the in-leaf flag, which replaces three parts of it (*LT0i*, MAJOR 1, LD77): **the record** is a union (LD68); **the check** is unconditional and refused where made (LD73); **the facts** follow the leaf row's rule, not TH's `newf` mapping. The new value's facts are not mapped at or below `L`. A fact (`L`, q) survives only where it held before and the new value is apart from q, and the prefix facts ("what holds the element") are computed from those (`lf1`). One in-leaf `ElemAssign` code path serves `push`, `h.v[i] = w` and the swap | as that `ElemAssign`, with the in-leaf flag's facts | the whole side `x`: the single-source `Copy` of the part's snapshot, so its records are the part's (case ii) |
@@ -36160,9 +36171,14 @@ is complete; *revised in LT0i* after the eighth round, §38.21: a part's
      `swap_side`, `tuple_root`, `elem_path` and `held_path` follow fields,
      `Index` and box derefs, but **each `Index` or `Deref` step tests its
      base's type**. An owner base continues to the local that holds it.
-     A view base (a field `all: *[dyn]S`) goes to `held_path` and rule
-     3b, never to the local that holds the view. Unit test: `swap(&w.all[0],
-     &x)` with such a field (V-b1 already allows view fields, `vf1`).
+     A view base goes to `held_path`, never to the local that holds the
+     view. That gives row (iv), V-b1's `HeldWrite`, when no rule 1 owner
+     lies on the path below the view (`w4`: `swap(&pw.s, &x)`, accepted by
+     V-b1, must stay accepted). It gives rule 3b's refusal when an owner
+     does (`w.all[0]` with `all: *[dyn]S`, an LT-S-only form, since V-b1
+     refuses `*[dyn]S` fields: no cost against V-b1; rustc accepts it, a
+     known cost) (*LT0j*, NIT 1). Unit tests: `w4` (accept) and
+     `swap(&w.all[0], &x)` (refuse).
 
    What this refuses beyond LT0f/LT0g is the same as V-b1 after its
    fixes refuses, so it is **no new cost against V-b1**: `sp4` (rustc
@@ -37071,11 +37087,17 @@ supervisor to run; nothing for the board in the design.
       made; only a whole-leaf store replaces;
     - no record lies below a leaf;
     - a fact survives a store only where it is re-proven;
-    - `vids`, `origin` and `inh` follow the same `Copy` events: a
-      single-source `Copy` passes them on, but a part's `Copy` (`Copy`
-      plus `Part`), a multi-source `Copy` and a join refresh `vids`; and
-      VB45's store-back requires an exact `origin`, failing closed
-      otherwise (LT0h, NIT 3; *LT0i*, Vbf-21, LD76);
+    - `vids`, `origin`, `partial` and `inh` follow the events as V-b1's
+      Vbf-21 built them (*revised in LT0j*, LD76):
+      - `vids` are V-b1's: a single-source `Copy` passes the `Vid` on,
+        and a multi-source `Copy` or a join gives a fresh one;
+      - `partial` is set by `Part`, passed on by a single-source `Copy`,
+        cleared by any other definition, and unioned at joins;
+      - `Part` and VB45 read only `whole_origin` (`origin`; else None for
+        a partial value; else the whole `Vid`);
+      - VB45 needs the via base's `whole_origin` known and exact, and the
+        stored value's `origin` (of any exactness) within the base's path
+        plus the field's;
     - an in-leaf `ElemAssign` adds no fact at or below its leaf, and
       keeps a leaf fact only where it is re-proven (LD77).
 
@@ -37485,13 +37507,25 @@ LD58 is extended to rule 3b's part swaps, and LD59 is revised.
 
 *Added in LT0i (the eighth round's answers, §38.21):*
 
-- **LD76. A part's `Copy` takes a fresh `Vid`, and VB45's store-back
-  fails closed wherever `origin` isn't exact** (V-b1's Vbf-21, cited as
-  the rule whatever form it lands in). Why: a part's copy claimed the
-  whole value's identity, and after a join dropped `origin`, VB45 took a
-  cross-part store for a store-back (`vj1`, `vj2`: a use after free in
-  V-b1 after f9fb776, which LD75 had adopted). V-b1's sound store-backs
-  (`og3b`, `ph.a = ph.a[1..]`) keep their verdicts.
+- **LD76** (*restated in LT0j*). **LT-S takes V-b1's Vbf-21 as built
+  (kl-vb 36f0346)**:
+  - `vids` are unchanged;
+  - `partial` marks values that may be a part (set by `Part`, passed on
+    by a single-source `Copy`, cleared by any other definition, unioned
+    at joins);
+  - `whole_origin` is `origin`, else None for a partial value, else the
+    whole `Vid`, and `Part` and VB45 read only it;
+  - VB45 needs the via base's `whole_origin` known and exact, and the
+    stored value's `origin` of any exactness within the base's path plus
+    the field's;
+  - LT-S's owner paths use the same predicates, with no `Vid` fallback.
+
+  Why: after a join dropped a part's `origin`, its `Vid` stood in for
+  the whole value, so VB45 took a cross-part store for a store-back
+  (`vj1`, `vj2`). LT0i's wording (a fresh `Vid` per part copy; an exact
+  stored `origin`) was a different rule that would break main's `g1` and
+  `g2` (LH5's two-phase reads by `Vid`) and V-b1's `g3`. V-b1's sound
+  store-backs (`og3b`, `g3`, `ph.a = ph.a[1..]`) keep their verdicts.
 - **LD77. The in-leaf flag carries the leaf row's fact rule**: no new
   value's facts are mapped at or below the leaf, and a leaf fact survives
   only where it is re-proven. Why: TH's `newf` mapping is right only for
@@ -38467,3 +38501,43 @@ V-b1, LD40). The swap code is V-b1's, its `Vid` rule is V-b1's next fix,
 and LT-S's own additions are now stated in full: the gate, the in-leaf
 flag with the leaf row's records, check and facts, and the owner-aware
 place walk.
+
+### 38.22 The ninth round's answers (LT0j)
+
+The ninth round (7a1a3d1; ~/.cache/kl-lt-review/verify8.md; probes in
+~/.cache/kl-lt-review/verify8/p) found 0 BLOCKER, 1 MAJOR and 1 NIT. It
+confirmed that Vbf-21 has landed in V-b1 (kl-vb 36f0346; klc-vbf2 refuses
+`vj1` and `vj2` and keeps `og3b` and `sf1b`), and that LD77 and the
+owner-aware walk are sound. LT0j changes text only. The design is
+unchanged, and so are the price and every expected verdict but those
+listed here.
+
+**MAJOR 1: LD76 stated a rule Vbf-21 didn't build.** LT0i said a part's
+`Copy` takes a fresh `Vid` and VB45 needs the stored value's `origin`
+exact. Taken literally, those would refuse main's two-phase
+`t.0.push(t.0.len)` (`g1`), its view-struct form (`g2`), and V-b1's
+`ph.a = (ph.a[1..], 0).0` (`g3`). LD76, rule 3c's `vids` bullet (with
+the swap row's snapshot phrase) and invariant 31 are restated as Vbf-21
+as built:
+- `vids` are unchanged;
+- `partial` is set by `Part`, passed on by a single-source `Copy`,
+  cleared by any other definition, and unioned at joins;
+- `whole_origin` is `origin`, else None for a partial value, else the
+  whole `Vid`;
+- `Part` and VB45 read only `whole_origin`;
+- VB45 needs the via base's `whole_origin` exact, and the stored value's
+  `origin` of any exactness within the base's path plus the field's;
+- LT-S's owner paths use the same predicates.
+
+**NIT 1: the walk's wording.** A view base goes to `held_path`: row (iv)
+when no rule 1 owner lies below the view on the path (`w4`, must
+accept), and rule 3b's refusal when one does (`w.all[0]`, LT-S-only).
+
+**The boundary corpus** gains `g1`, `g2`, `g3` and `w4` as must-accept
+programs (`b_r8_*`, each with a Rust twin). `g1`–`g3` agree with rustc
+(`3 2`, `3 2`, `2 2`). `w4`'s nearest Rust twin is refused (a copy of a
+`&mut` field can't be made), so it is listed as Kl-only beside `og3b`;
+V-b1 accepts it (`1`, `12`). The corpus has 101 programs: 87 agree with
+rustc, none is accepted where rustc refuses but the two Kl-only rows, and
+12 are costs. Its "today" column is still klc-vbfix (f9fb776, before
+Vbf-21), which is why `vj1` and `vj2` show as accepted by V-b1 there.
