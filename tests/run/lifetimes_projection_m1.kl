@@ -1,0 +1,17 @@
+// Milestone LT1, fix LT1f-2 (probe m1): a projection result routed from one
+// of two view parameters.
+
+trait Get { type Out; fn get(self) -> *const Self.Out; }
+struct B { v: i64 }
+impl Get for B { type Out = i64; fn get(self) -> *const i64 { &self.v } }
+fn pick<'a, T: Get>(t: *'a const T, u: *'a const T) -> *'a const T.Out { if true { t.get() } else { u.get() } }
+fn one<'a, T: Get>(t: *'a const T, n: *const i64) -> *'a const T.Out { t.get() }
+fn main() {
+    let x = B { v: 1 }; let y = B { v: 2 };
+    print(*pick(&x, &y), "\n");
+    let n = 3;
+    print(*one(&x, &n), "\n");
+}
+
+// out: 1
+// out: 1

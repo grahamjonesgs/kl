@@ -2121,6 +2121,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     dyntrait::dispatch(&mut g);
     for (id, at, names) in later_one_input {
         let (params, ret, key) = (g.funcs[id].params.clone(), g.funcs[id].ret.clone(), g.funcs[id].key.clone());
+        // (A signature routed by its lifetimes, now that its view sources
+        // are known: no one-input rule, but main's E4. LT1f-2.)
+        if g.funcs[id].regions.as_ref().is_some_and(|r| r.by_regions) && !crate::types::view_sources(&params, &ret, &g.defs()).is_some_and(|v| v.is_empty()) {
+            continue;
+        }
         g.one_input(&params, &ret, at, &format!("`{}`", shown(&key)), Some(&names), true, diags);
     }
     traits::impl_signatures(&g, diags);
