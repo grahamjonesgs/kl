@@ -1329,6 +1329,26 @@ items) by the same route, merging each after the board tests.
   `iter_mut().peekable()`, two `iter_mut()` items together, `max` of view
   items (§37.20); none accepted by V-b alone. Decisions VB1–VB24, decided
   by Claude, for Graham to review (plan §37.21).
+  **Vb0b**: the design review's answers (plan §37.23: 3 BLOCKER, 7
+  MAJOR, 8 MINOR, 3 NIT, all answered). By Graham's ruling a view struct
+  is **marked on its declaration**, Rust's `struct Lexer<'a> { .. }`, the
+  `'a` written there only (VB25; an unmarked struct keeps main's meaning
+  and refusals, with a help naming the mark, VB26; a static `str` beside
+  the views is a field of an unmarked struct, VB27); VB2's inference and
+  VB3 withdrawn. BLOCKER 1: a held result is a copy of the held loans only
+  when the callee returns them as they are, otherwise a view made through
+  them (VB28), and a view field takes through a view only a copy at that
+  place or a deeper view of a deeply read-only part (VB29). BLOCKER 2:
+  V-b1 never forms a `*str` to a str that isn't static; V-b2 must not at
+  instances (VB34). BLOCKER 3: a drop is a use of the views when its drop
+  glue reaches any `impl Drop` (VB33). The governing rule: the write rule
+  is keyed on views of view structs (VB29: main's `*str` writes keep
+  own.rs's rule), and `copied`/`cloned` are klc rules found last (VB31).
+  Read-only is deep (VB32); `for x in &v` lends writably only if the body
+  writes through `x` (VB30). The split stands; V-b2's sections are to be
+  revised in their own round before Vb4 (BLOCKER 2's and MAJOR 4's
+  rules). 82 probes with Rust twins (q32–q48 new). New decisions VB25–VB37,
+  decided by Claude, for Graham to review (VB25's mark itself Graham's).
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
