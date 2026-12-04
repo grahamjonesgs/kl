@@ -3717,8 +3717,9 @@ impl<'a> Builder<'a> {
                     }
                     args_w.push((v, view_writes(t, &self.prog.defs())));
                     // A view instance that owns is also consumed (milestone
-                    // V-a, plan §32.8.2).
-                    if crate::types::view_instance(&a.ty, &self.prog.defs()) && self.owner_type(&a.ty) {
+                    // V-a, plan §32.8.2), and so is a view struct that owns
+                    // (milestone V-b, Vbf-1: it was dropped twice).
+                    if (crate::types::view_instance(&a.ty, &self.prog.defs()) || crate::types::holds_view_struct(&a.ty, &self.prog.defs())) && self.owner_type(&a.ty) {
                         owned.push(a);
                     }
                 }
