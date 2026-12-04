@@ -494,14 +494,15 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
 /// `E.V`"), for the mark's help (milestone V-b, VB26): (`struct`, `P`).
 fn mark_target(prog: &Program, dest: &str) -> Option<(&'static str, String)> {
     if let Some(rest) = dest.strip_prefix("the field `") {
-        let name = rest.split('.').next()?.to_string();
+        // (An instance's `GenH<i64>` is its template's `GenH`: Vbf-17.)
+        let name = rest.split('.').next()?.split('<').next()?.to_string();
         let s = prog.structs.iter().find(|s| s.name == name && !s.tuple && !s.union && s.closure.is_none() && s.inst.is_none() && s.generic.is_none())?;
         let ps: Vec<String> = s.params.iter().filter_map(|&p| prog.params.get(p).map(|q| q.name.clone())).collect();
         let marked = if ps.is_empty() { name.clone() } else { format!("{name}<'a, {}>", ps.join(", ")) };
         return (!s.views).then_some(("struct", marked));
     }
     if let Some(rest) = dest.strip_prefix("a value of `") {
-        let name = rest.split('.').next()?.to_string();
+        let name = rest.split('.').next()?.split('<').next()?.to_string();
         let e = prog.enums.iter().find(|e| e.name == name && e.generic.is_none() && e.inst.is_none())?;
         let ps: Vec<String> = e.params.iter().filter_map(|&p| prog.params.get(p).map(|q| q.name.clone())).collect();
         let marked = if ps.is_empty() { name.clone() } else { format!("{name}<'a, {}>", ps.join(", ")) };

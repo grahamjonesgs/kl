@@ -1106,6 +1106,19 @@ fn view(kw: ViewKw) -> View {
 }
 
 /// The note every "a view can't be stored here" error ends with.
+/// Does type `t` name a view struct anywhere (an array's, a box's element:
+/// a field the storage rules refuse, whose error comes before E0392's;
+/// Vbf-17)?
+fn mentions_view_struct(t: &Type, d: &crate::types::Defs) -> bool {
+    match t {
+        _ if crate::types::view_struct(t, d) => true,
+        Type::Array(e, _) | Type::Ptr(e, _) | Type::Slice(e, _) | Type::Dyn(e) => mentions_view_struct(e, d),
+        Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| mentions_view_struct(f, d)),
+        Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, a)| a.iter().any(|x| mentions_view_struct(x, d))),
+        _ => false,
+    }
+}
+
 /// A raw pointer (or raw slice) to a value holding a view struct, refused
 /// (milestone V-b, plan §37.2's rule 2, Vbf-10, Vbf-13).
 pub fn raw_view_struct(shown: &str, span: Span) -> Diag {
@@ -1767,7 +1780,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 continue;
             }
             // (Not after an error in a field's type: that one is told, NIT.)
-            if crate::types::view_targets(&Type::Struct(id), &d).is_empty() && !d.structs[id].fields.iter().any(|(_, t)| t.contains_error()) {
+            if crate::types::view_targets(&Type::Struct(id), &d).is_empty() && !d.structs[id].fields.iter().any(|(_, t)| t.contains_error() || mentions_view_struct(t, &d)) {
                 let mut del = unmark(m, &s.generics);
                 if s.generics.is_empty() {
                     del = Span { lo: s.name.span.hi, hi: del.hi };
@@ -1781,7 +1794,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
         for (id, e) in enum_decls.iter().enumerate() {
             let Some(m) = &e.views else { continue };
-            if crate::types::view_targets(&Type::Tagged(id), &d).is_empty() && !d.enums[id].variants.iter().any(|v| v.fields.iter().any(|t| t.contains_error())) {
+            if crate::types::view_targets(&Type::Tagged(id), &d).is_empty() && !d.enums[id].variants.iter().any(|v| v.fields.iter().any(|t| t.contains_error() || mentions_view_struct(t, &d))) {
                 let mut del = unmark(m, &e.generics);
                 if e.generics.is_empty() {
                     del = Span { lo: e.name.span.hi, hi: del.hi };

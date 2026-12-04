@@ -1,6 +1,6 @@
-// Milestone V-b1, fix Vbf-12 (the built core review's NIT 1): a marked struct
+// Milestone V-b1, fix Vbf-12 (the built core review's NIT 1): a struct
 // whose only view is in a field that can't be one (`[1]L`) gets the field's
-// error, not "holds no view".
+// error (the marked form: viewstructs_fix_array_field_marked.kl).
 
 struct L<'a> { src: str, pos: i64 }
 struct W2 { a: [1]L }
