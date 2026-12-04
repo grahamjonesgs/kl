@@ -568,7 +568,17 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                             // (the built review's tools NIT 2).
                             let td = &g.traits.defs[tid.0];
                             let mut args: Vec<String> = td.params.iter().map(|&p| g.params[p].name.clone()).collect();
-                            args.extend(td.assoc.iter().map(|a| format!("{} = ..", a.name)));
+                            // (The associated types a dyn type must bind: its own
+                            // and its supertraits', as `check_dyn` asks: the
+                            // verification's NIT 1.)
+                            let bare = crate::types::DynTrait { inst: crate::types::TraitInst { trait_: tid, args: td.params.iter().map(|&p| crate::types::Type::Param(p)).collect(), bindings: Vec::new() }, supers: Vec::new() };
+                            let mut bound: Vec<String> = Vec::new();
+                            for (_, n) in crate::dynobj::unbound(&bare, &d) {
+                                if !bound.contains(&n) {
+                                    bound.push(n);
+                                }
+                            }
+                            args.extend(bound.iter().map(|n| format!("{n} = ..")));
                             let form = if args.is_empty() { format!("dyn {name}") } else { format!("dyn {name}<{}>", args.join(", ")) };
                             let ms: Vec<String> = td.methods.iter().filter(|m| m.dispatch.slot()).map(|m| format!("`{}`", m.name)).collect();
                             let supers: Vec<String> = crate::dynobj::all_traits(tid, &d).into_iter().skip(1).filter(|s| g.traits.defs.get(s.0).is_some_and(|sd| sd.methods.iter().any(|m| m.dispatch.slot()))).map(|s| format!("`{}`'s", g.traits.name(s))).collect();

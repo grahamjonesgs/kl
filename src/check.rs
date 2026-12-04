@@ -133,6 +133,7 @@ impl<'a> FnChecker<'a> {
             implicit_note: None,
             implicit_targs: None,
             lost_at: None,
+            refused_ctx: 0,
             lazy_hint: None,
             self_ty: None,
             closures: Vec::new(),
@@ -1269,6 +1270,9 @@ struct FnChecker<'a> {
     /// a type was first lost (the innermost, for the error a reached
     /// instance gets; the third verification's NIT 1).
     lost_at: Option<Span>,
+    /// Inside an expression whose expected type was already refused
+    /// (`Type::Error`): a `null` in it adds no error (YN2, YD70's reach).
+    refused_ctx: u32,
     /// `trait_hint`'s trait when `Self` isn't known yet (`Trait.f(x)`).
     lazy_hint: Option<generic::LazyHint>,
     self_ty: Option<Type>,
@@ -4085,7 +4089,10 @@ impl FnChecker<'_> {
     /// completes (`f(return)`, `x + loop {}`), neither does the expression:
     /// its type becomes Never, and lowering stops after that operand.
     fn expr(&mut self, e: &ast::Expr, expected: Option<&Type>) -> hir::Expr {
+        let refused = matches!(expected, Some(Type::Error));
+        self.refused_ctx += u32::from(refused);
         let mut x = self.expr_inner(e, expected);
+        self.refused_ctx -= u32::from(refused);
         if self.lost_at.is_none() && x.ty.contains_error() {
             self.lost_at = Some(x.span);
         }
@@ -4883,6 +4890,9 @@ impl FnChecker<'_> {
                 // A type already refused (a `dyn Ord`, the built review's
                 // tools NIT 5): nothing more said.
                 Some(Type::Error) => err_expr(span),
+                // (Also `null` inside a value given that type:
+                // `d = Some(null)`.)
+                None if self.refused_ctx > 0 => err_expr(span),
                 _ => {
                     self.error(span, "can't tell which pointer or function type `null` is here; give the variable a type");
                     err_expr(span)

@@ -971,8 +971,20 @@ Graham may reorder):
   checked, native 101/101, bare metal 11/12 x2 (reaction, interactive),
   board-check --boot 19 PASS. **Y merged 2026-12-04** (e84591d). Main's
   cargo test release 195 + 9541, 0 failed; tests/ir.sums: the bless only
-  reorders 61 lines (none removed or added). For Graham: YD1–YD70 (YD33
-  and YD38 flagged).
+  reorders 61 lines (none removed or added). **The verification's four NITs fixed** (YN1–YN4, branch `ynits`, plan
+  §36.26; diagnostics and `klc doc` only, no IR change): klc doc's
+  trait-object line names the supertraits' associated types (`dyn
+  IndexMut<Idx, Output = ..>`, `dyn Src<Item = ..>`); `null` inside a value
+  given a refused type (`Some(null)`, a tuple) adds no error; the boxed
+  closure's help names its own `Fn`/`FnMut` signature; a moved `box dyn`
+  is `*w`, not `w[..]` (the cause was borrow.rs's path text of a `Deref`,
+  not `place_text`). Decided by Claude, for Graham to review: YN2 reaches
+  every expression checked with an error type expected (an unknown type
+  name too). **YN merged 2026-12-04** (02c5ca2): against main 30ad7b4,
+  1579 programs, 9546 builds, 0 newly refused, 0 IR differences,
+  diagnostics only in the four NITs' 6 programs; main's cargo test release
+  195 + 9544, 0 failed; no board run (no IR change). YD1–YD70 accepted by
+  Graham 2026-12-04.
 - Then the smaller items: `DoubleEndedIterator`, user blanket `impl`s, a
   growable `Vec` and `collect`, lazy loading of lib/iter.kl.
 
@@ -1418,7 +1430,9 @@ E's ED1–ED42 (ED26 his own), Y's YD1–YD70 (including the flagged YD33,
 Next, at his word ("start all parts of the next steps"): the board's
 klc, the extension and the guide page brought up to main; Y's
 verification NITs fixed; milestone V-b (the rest of V, plan §32's
-sketch) started with its design.
+sketch) started with its design. Done the same day: the board's /usr/bin/klc is
+main 30ad7b4's (cross-built; a `box dyn` and `collect` program builds
+and runs on the board), extension 0.13.0 installed, guide page v30.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge

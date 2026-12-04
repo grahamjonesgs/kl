@@ -1,0 +1,25 @@
+// A method call on a moved `box dyn` names the place `*w`, as for a `box S`
+// (milestone YN, the verification's NIT 4).
+
+trait Tr {
+    fn get(self) -> i64;
+}
+
+struct S {
+    n: i64,
+}
+
+impl Tr for S {
+    fn get(self) -> i64 {
+        self.n
+    }
+}
+
+fn main() {
+    let w: box dyn Tr = box S { n: 1 };
+    let x = w;
+    print(w.get());
+}
+
+// error: yn_moved_dyn.kl:21:11: error: `*w` is borrowed here, but `w` was moved
+// no-error: `w[..]`
