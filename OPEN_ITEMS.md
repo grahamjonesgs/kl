@@ -1349,6 +1349,21 @@ items) by the same route, merging each after the board tests.
   revised in their own round before Vb4 (BLOCKER 2's and MAJOR 4's
   rules). 82 probes with Rust twins (q32–q48 new). New decisions VB25–VB37,
   decided by Claude, for Graham to review (VB25's mark itself Graham's).
+  **Vb0c**: V-b1's verification's answers (plan §37.24: 3 BLOCKER, 2
+  MAJOR, 3 MINOR, 1 NIT, all answered), by Graham's ruling "converge by
+  simplifying" (soundness first, no new relaxations). The write rule's
+  third case is dropped: through a view of a view struct a view field
+  takes only a static value or a copy of the same field (VB45). `held_of`
+  is one rule (a view read out of a value holds that value's whole loan
+  set) and fails closed (VB38, VB39). Read-only is deep through view
+  structs, Rust's rule (VB40; Vb0b's `deep_writes` withdrawn, V-a's
+  instances keep main's `const`). Calls lend through `held_of` (VB41);
+  parts are composed at calls (VB42); no `*dyn` of a view struct in V-b1
+  (VB43); the kinds walk gets `for x in e`'s arm (VB44). New costs:
+  cross-field stores of held views (the lexer's peek, q49; q12b), trait
+  objects of view structs (q19), copies of `x` in `for x in &v`, coarse
+  `held_of`. 95 probes with Rust twins. New decisions VB38–VB45, decided
+  by Claude, for Graham to review.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit

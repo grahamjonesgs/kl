@@ -31095,7 +31095,9 @@ each such tests/fail change is listed in the status.
 This section is the design (Vb0), written before the build for an
 independent review, and revised after it (Vb0b: §37.23 answers each of
 the review's findings, and the body marks what the answers changed,
-*revised in Vb0b*); nothing here is built. *Revised in Vb0b*: by
+*revised in Vb0b*), and V-b1's part again after a verification (Vb0c:
+§37.24, *revised in Vb0c*, by the ruling "converge by simplifying");
+nothing here is built. *Revised in Vb0b*: by
 Graham's ruling a view struct is **marked on its declaration** (VB25,
 §37.3.2), not inferred from its stores; V-b1's core (held results, the
 write rule, drops, `for x in &v`) is revised for the review's BLOCKERs
@@ -31218,9 +31220,8 @@ each rule gains cases.
    closure-held values. For plain views the **rule is checked** (VB6,
    *revised in Vb0b*): through a view `p` of a view struct, a view field
    takes only a value that holds no loans (static), a copy or reslice of
-   what `p` holds at that field (`self.src = self.src[n..]`:
-   "self-derived"), or a view made deeper through a held view that is
-   deeply read-only. Places that aren't a view struct's view fields
+   what `p` holds at that same field (`self.src = self.src[n..]`:
+   "self-derived"; *revised in Vb0c*: nothing else). Places that aren't a view struct's view fields
    (`*q` of a `*str`, a `Person`'s `name`) keep main's static rule. A view
    value in a local may be reassigned whole (flow-sensitively) or by field
    (TH's element assignment, which adds loans).
@@ -31245,7 +31246,7 @@ each rule gains cases.
 | view values | generic instances holding view closures | + view structs and enums, marked `struct Lexer<'a>` | + instances holding plain views (`iter.Iter<T>`, `Map<Iter<T>, ..>`) | |
 | type arguments that may be views | closure-held | (unchanged: plain views keep U's refusal) | + plain views and values holding them, by the plain verdicts | |
 | associated types | never views | views in `impl`s on concrete heads, used by `for` and `next` | views anywhere, `I.Item` a view in templates | |
-| writes through a view of a view value | closure-held: the same type (VA19) | plain, through a view struct's view field: static, a copy of what that field holds, or a deeper view of a deeply read-only one, checked (VB6) | the same rule in templates (plain mode) | setters with lifetimes (q06) |
+| writes through a view of a view value | closure-held: the same type (VA19) | plain, through a view struct's view field: static, or a copy of what that same field holds, checked (VB6, VB29 as narrowed in Vb0c) | the same rule in templates (plain mode) | setters with lifetimes (q06) |
 | results | VA5 (held loans of sharing args) | + held results: a copy of the held loans, or a view made through them (VB5) | + projection results (VB15) | |
 | a closure capturing a view value | by copy; by view of a `var` holding a view instance (VA13) | + by view of a `var` holding a view struct | | by view of any `var` holding a view (JD6); closures returning views |
 | a view value that owns | generic instances | + view structs that own | | tuples, closures, `Option`s (the mixed rule) |
@@ -31386,15 +31387,18 @@ was for inferred view structs and is gone with them).
   p/w2.kl). So the new checks are **not** keyed on `holds_plain` but on
   `held_of` (§37.4.2): a view whose target is a view struct or enum. Main
   has none.
-- `deep_writes(t)` (*new in Vb0b*, the review's MAJOR 3): `t` can write,
-  through any chain of views, something it doesn't own: `view_writes(t)`,
-  or a view (`*const S`, `[]const S`) of a type whose fields (payloads)
-  `deep_writes`, through view structs, tuples, `Option`s and `Result`s.
-  `*const Inner` with `Inner<'a> { w: *[dyn]i64 }` deep-writes; `str`,
-  `[]const i64`, `*const Lexer` don't. *Deeply read-only* is its negation.
-  It replaces the shallow `view_writes` in the write rule's read-only
-  case (§37.5.2), TH's read-only apartness for view structs (§37.7.5),
-  `H_p`'s writability (§37.4.2), and (V-b2) the tier choice.
+- ~~`deep_writes(t)`~~ (*new in Vb0b*, the review's MAJOR 3;
+  **withdrawn in Vb0c**): Vb0b's predicate for "`t` can write, through
+  any chain of views, something it doesn't own". It judged by types what
+  loans decide (the verification's BLOCKER 1), and read literally it
+  reached V-a instances, whose `*const` must keep main's meaning (MINOR
+  2: m/g1.kl, q50). V-b1 replaces it by a typing rule scoped to view
+  structs: read-only is deep through a view struct (VB40, §37.4.5), so a
+  read-only type of a view struct, or of a view of one, writes nothing;
+  every use `deep_writes` had (the write rule's third case, now dropped;
+  TH's read-only apartness; `H_p`'s writability) is ordinary
+  writability. V-b2's tier choice will define its own, scoped the same
+  way (§37.8's note).
 - `drop_runs_code(t)` (*new in Vb0b*, the review's BLOCKER 3): `t`'s
   drop glue reaches an `impl Drop`, at any depth (fields, payloads,
   arrays, `Option`s, `Result`s, tuples, a `box`'s target).
@@ -31414,8 +31418,8 @@ rustc E0499) and `Ev::Made`; a field taken out of a value is `Ev::Part`;
 a field of a local assigned is `Ev::ElemAssign` (TH's check against
 everything it held, its taint); a parameter's and a call's result are
 `Ev::Valid`. Every one of those is already written for `tuple_like`
-types and takes view structs by VB2's `tuple_like` (fields by index, as
-V-a's instances). A field assigned **adds** its loans (a tuple element
+types and takes view structs by `tuple_like` (§37.3.4; fields by index,
+as V-a's instances; *wording revised in Vb0c*, NIT 1). A field assigned **adds** its loans (a tuple element
 assignment keeps the old ones: main refuses `t.0 = b[..]; drop(a)`, and
 q28's `r.s = b; drop(a)` is refused as rustc refuses it, E0505); a whole
 reassignment replaces them (main's tuple rule: `r = Rest { s: b };
@@ -31438,28 +31442,57 @@ holds plain views (`*S`/`*const S` of a view struct or enum, `self` and
 `var self` of one, and a `*dyn Tr`/`*const dyn Tr` whose associated
 bindings are views, V-b2), borrow.rs emits at the entry
 `Ev::ParamHeld(h, id)`, a loan `H_p` (site `u32::MAX - id` with a held
-bit, path `Held(p)`, writable if the target's fields `deep_writes`
-(*revised in Vb0b*, MAJOR 3: deeply, so a `*const Inner` holding a
-`*[dyn]i64` lends a writable held loan), `param: Some(id)` so that
-conflict checks skip it as they skip a
+bit, path `Held(p)`, writable exactly when `p` is (*revised in Vb0c*:
+through a read-only view of a view struct nothing it holds can be
+written, VB40, §37.4.5; Vb0b's `deep_writes` is withdrawn),
+`param: Some(id)` so that conflict checks skip it as they skip a
 parameter's loan, loans.rs:1361: the caller lent it) in a hidden variable
 `h`, and `Ev::Valid(h)` (its parts are apart: the caller's struct was
 made apart). `held_of[p] = h`.
 
-**`held_of` for every view of a view struct:**
+**`held_of` for every view of a view struct: one rule** (*revised in
+Vb0c*, the verification's BLOCKER 2; VB38). Vb0b gave `held_of` by a
+table of rows and let the write rule apply only where one was found, so
+every view the table missed was checked by nothing: a view of a view
+struct read out of a by-value parameter (x/v3_byvalue_param.kl), out of a
+local's field (v3b_local_field.kl), bound by address from an owning
+payload matched through a view (v3c_match_address.kl), or copied into a
+closure's environment; each a use after free (rustc E0597). The table is
+replaced by one rule. Every view `u` whose target is a view struct or
+enum gets `held_of[u]`, from where `u` came:
 
-| the view | its place loan | `held_of` |
-|---|---|---|
-| a parameter `p: *S` | `Param(p)` (main's) | `h` with `H_p` (above) |
-| `&lx`, `lx` a local (or a receiver's implicit `&lx`) | a loan of `lx`'s place | a copy of `lx`'s variable (VA32's arm, borrow.rs:1943, for `view_struct` too) |
-| `&(*v).f` (a view struct inside one reached through `v`) | a loan through `v` | `Part` of `held_of[v]` at `f` |
-| `&lx.f` (a view struct field of a local) | a loan of `lx.f` | `Part` of `lx`'s variable at `f` |
-| a call's result of type `*S` (one-input) | main's (through the argument) | `held_of` of the source argument |
-| a copy of a view (`let q = p`) | copied | copied (`held_of[q] = held_of[p]`) |
-| a view of a view struct read out of a held view field (`self.lx`, with `Parser<'a> { lx: *Lexer }`), or bound from one by a `match`/`if let` (an `Option<*Lexer>` payload) | the held loans at that field (`Part` of `held_of[self]` at `[lx]`, exact) | the same part of `held_of[self]` (*added in Vb0b*, MINOR 1) |
-| a call's result of type `Option<*S>` or a view struct holding a `*S` | main's | `held_of` of the source argument, at the part the body returned from (§37.4.3) |
+- **a view parameter** (`p: *S`, `p: *const S`, `self`, `var self`):
+  `h`, with `H_p` (above);
+- **taken or read out of a value `X` that a variable holds** (a local, a
+  temporary, a by-value parameter of any type, a closure's environment
+  after J's rewrite: `&lx`, `&lx.f`, `pr.lx`, `t.0`, an `Option`
+  payload, a `match` binding by copy or by address): **`X`'s variable**,
+  all of it, at the part of `u`'s path within `X` (TH's `Part`). It
+  holds every loan `X`'s views hold, so it covers what `u`'s target
+  holds; a by-value parameter's variable is its `Param` loan, which
+  stands for everything the argument holds (main's rule);
+- **taken or read out of a place reached through a view `w`** (`&(*w).f`,
+  `w.lx`, a `match *w` binding): `held_of[w]` at that path;
+- **a call's result**: the source argument's `held_of`, at the composed
+  part (§37.4.3);
+- **a copy of a view** (`let q = p`): `held_of[p]`.
 
-*Added in Vb0b* (MINOR 1): `Root::Held(p)` is one level. What a held
+This is coarse on purpose (the ruling: the simplest rule that covers
+every route): `X`'s whole loan set is a superset of what `u`'s target
+holds. Its only cost is precision, and the write rule's same-place case
+(§37.5.2) reads TH's parts, not the loans, so the lexer's
+`self.src[n..]` is still found at `[src]`.
+
+**Fail closed** (VB39). borrow.rs never falls back to "static" for a
+view of a view struct: a write to a view struct's view field, or a read
+of a plain view out of one, through a view whose `held_of` it can't find
+is an error ("klc can't tell what this `Lexer` holds here: copy the
+struct into a local first"); in a debug build it is reported as a klc bug
+too, and the test suite and the corpus expect none. So a route a later
+milestone adds without a `held_of` refuses programs, never accepts them.
+
+*Added in Vb0b* (MINOR 1; *revised in Vb0c*: now a case of the one rule
+above): `Root::Held(p)` is one level. What a held
 view of a view struct holds in turn (`self.lx.src`, the text the lexer
 views) and that struct's own storage (`self.lx.pos`) share `H_self`, told
 apart by TH's parts: reading `self.lx` is the part `[lx]`, and reading
@@ -31469,7 +31502,8 @@ part `[lx]`, exact). This is conservative for loans (one loan for both
 levels) and exact for the write rule's parts (§37.5.2), which is what
 its same-place condition and the self-referential refusal need.
 
-**Only views of view structs have `held_of`** (*revised in Vb0b*, the
+**Only views of view structs have `held_of`**, and every one has it
+(*revised in Vb0b*, the
 review's BLOCKER 2 and MAJOR 1). In V-b1 every view whose target holds a
 plain view is a view of a view struct or enum: `&` of a tuple, `Option`
 or `Result` holding a view, of a view, and of a `str` local stays
@@ -31552,6 +31586,19 @@ the lexer), so the caller's result lies within that part of
 `held_of[arg]`, and `self.src = self.skip_ws()` (a held-copy helper
 returning `self.src[k..]`) is a self-derived write at `[src]`.
 
+**Composing the part at the caller** (*added in Vb0c*, the verification's
+MINOR 3; VB42). The recorded part is a path within the callee's
+parameter's target (field indices of *its* struct). At the caller the
+result's part is the argument's own path within its `held_of` value
+followed by the callee's part: `self.lx.skip_ws()` with `skip_ws`'s part
+`[src]` (an index of `Lexer`) gives `[lx, src]` in `self`'s held value
+(indices of `Parser`, then of `Lexer`); `(&self.inner).get()` likewise.
+A path is never read without the struct it starts in, so `[0]` of
+`Lexer` is never taken for `[0]` of `Parser`. When the argument's path
+isn't known exactly (a join of two views, a `Part` that isn't exact),
+the result lies within the argument's part, not exactly, and the write
+rule's same-place case doesn't accept it there.
+
 - q02: `next_word` returns `Some(self.src[start..self.pos])`: held copy
   (a reslice); `a` and `b` are copies of `text`'s read-only loan;
   accepted, `ab cd` as Rust.
@@ -31596,6 +31643,20 @@ Unchanged rules, applied to view structs as to V-a instances:
   and reads through each read-only one (VA31's `LendHeld`, by
   `holds_view_instance` widened to `holds_view_struct`), so two
   arguments reading one `var` don't conflict.
+  *Revised in Vb0c* (the verification's MAJOR 1; VB41): for a view `u`
+  with `held_of`, `LendHeld` ranges over **`u`'s own loans and
+  `held_of[u]`'s**. VA31's code ranges over the argument variable's loans
+  only (loans.rs:732), which in V-a held the instance's loans (VA32), but
+  in V-b `H_p` lives in `held_of[p]`: in a callee `fn f(p: *H) { let s =
+  p.v[..]; p.grow(); .. }` (`grow(var self)` pushing through `self.v`),
+  `s` is a child of `H_p` and `p.grow()` lent only `Param(p)`, which
+  conflict checks skip (q61, rustc E0502). Lending through `held_of[p]`
+  writes through `H_p` and conflicts with `s`. The other answer the
+  verification offered, a deep write flag on held-child results, covers
+  results at a caller but not a callee's own `H_p` (q61 has no result),
+  so it would be a second rule beside this one; lending through
+  `held_of` covers both, since a result's `held_of` is its source
+  argument's (§37.4.2).
 - `lx.skip(lx.pos)`: the receiver `&lx` is reserved until the call
   (two-phase, §9.4), so reading `lx.pos` in an argument is fine (q30,
   rustc accepts); LH's rule holds (a reservation covers the new loan
@@ -31603,6 +31664,45 @@ Unchanged rules, applied to view structs as to V-a instances:
 - A view struct holding a view of a global owner is given to every call
   it is an argument of, so §9.4's global rule refuses it across a call,
   as for a view closure (§30.5.6) and a V-a instance (§32.8.1).
+
+#### 37.4.5 Read-only is deep through a view struct (VB40; *added in Vb0c*)
+
+Kl's `const` is shallow: through `p: *const H`, `p.v` is the field's
+value, a `*[dyn]i64` if that is the field's type, and a write through it
+type-checks (a `self` method may push through `self.v`; Rust refuses it,
+E0596, q60). Every read-only classification in V-b then
+under-approximated: `*const dyn Tr` of a view struct lent as a read while
+its `self` method pushed (x/v2_dyn_const.kl, q54), a `*const H`
+parameter's `self` call (x/v4_param_lendheld.kl, q58), J's kinds walk
+calling `|| h.grow()` `Fn`, TH's read-only apartness, and Vb0b's
+`deep_writes`, which judged by types while loans differ (the
+verification's BLOCKER 1). So V-b takes Rust's rule, **for view structs
+only**:
+
+> A field of a view struct or enum read through a read-only view of it
+> (`*const S`, a `self` receiver, a `*const S` read out of a read-only
+> part) has its read-only type: `*T` reads as `*const T`, `[]T` as
+> `[]const T`, a view struct `*S2` as `*const S2`, `*dyn Tr` as `*const
+> dyn Tr`, through tuples, `Option`s and `Result`s; an owned field
+> (`String`, `[dyn]T`) is read-only through a `*const` already (main).
+
+check.rs types `Field(Deref(p), k)` so (the `auto_deref` path,
+check.rs:1706) when `p`'s type is `*const S` of a view struct; nothing
+else changes, and no type main can form is a view struct, so main's
+programs are untouched (V-a's instances, tuples and closures keep
+main's shallow `const`: m/g1.kl, q50, must still compile). With it:
+
+- nothing a read-only view of a view struct reaches can be written, so
+  `H_p` is writable exactly when `p` is, and a read-only argument lends
+  reads only;
+- a `self` method of a view struct writes through no held view; to
+  advance or fill what it views it takes `var self`, which J's walk sees
+  as a write (so a closure calling it is `FnMut`) and which lends
+  writably;
+- `deep_writes` (Vb0b's VB32) is withdrawn from V-b1: every use it had
+  is now the ordinary writability of a type (§37.3.4).
+
+Cost: none against rustc (q60 is Rust's E0596).
 
 ### 37.5 Writes through a view: rule 3, checked (VB6)
 
@@ -31621,7 +31721,7 @@ do, as §32.5 and §32.13 promised: "no assignment, `take` or `swap`
 through a view to a place that holds a plain view, except a value made
 from what the same view holds".
 
-#### 37.5.2 The rule (*revised in Vb0b*)
+#### 37.5.2 The rule (*revised in Vb0b* and *Vb0c*)
 
 **Where it applies** (*revised in Vb0b*, the review's MAJOR 1). At an
 assignment (and `swap`, `take`; a compound assignment can't apply) whose
@@ -31634,9 +31734,13 @@ place's type holding a plain view, which caught main's own writes of
 `str`s through views (`*q = first(s)` with `q: *str`, `p.name = ..` with
 `p: *Person`, p/w2.kl and p/w1.kl, which main compiles and prints `wy`):
 those places have no `held_of` and keep own.rs's static rule exactly as on
-main (q37, q38).
+main (q37, q38). *Revised in Vb0c* (BLOCKER 2): every view of a view
+struct has `held_of` (§37.4.2's one rule), and one whose `held_of` borrow.rs
+can't find refuses the write (fail closed, VB39), so "has `held_of`" no
+longer leaves a view struct's field unchecked.
 
-The new value `w` must be one of:
+The new value `w` must be one of (*revised in Vb0c*: two cases, VB29
+narrowed):
 
 - **static**: a `str` own.rs counts static (`why` is `None`: a literal,
   a constant, a str read from a static struct or through a `*str`, a
@@ -31646,17 +31750,29 @@ The new value `w` must be one of:
   gives every call's view result a loan, even through an argument holding
   none, so "holds no loans" alone would refuse `self.s = first("lit")`
   (the review's MAJOR 1).
-- **a copy at that place**: every loan of `w` is a loan of the part of
-  `held_of[v]` at `path` itself (no `Borrow` made through it: a copy or a
-  reslice), and `w`'s views lie within that part (TH's parts,
-  `State::parts`: `self.src[n..]` lies within `[src]`; a held-copy
-  call's result within its recorded part, §37.4.3);
-- **a deeper view of a deeply read-only part** (*revised in Vb0b*, the
-  review's BLOCKER 1 and MAJOR 3): every loan of `w` descends from the
-  loans of a part of `held_of[v]` that is deeply read-only (no
-  `deep_writes`), and the place's type is deeply read-only too
-  (`self.a = self.inner.w[0..1]` with `inner: *const Inner<'a> { w:
-  []const i64 }`).
+- **a copy of the same field through the same view**: `w` is a copy or
+  a reslice of the value at that very place, read through `v` (or a copy
+  of `v`): every loan of `w` is a loan of the part of `held_of[v]` at
+  `path` itself (no `Borrow` made through it), and `w`'s views lie
+  within exactly that part (TH's parts, `State::parts`: `self.src[n..]`
+  lies within `[src]`; a held-copy call's result within its composed
+  part, §37.4.3).
+
+Vb0b's third case, a view made *through* a held view stored when the part
+it came from was "deeply read-only", is **dropped** (*Vb0c*, the
+verification's BLOCKER 1, by the ruling "soundness first"). It judged by
+types what is a property of loans: a `*const`-typed field may hold a copy
+of a writable loan (main's m/c1.kl, m/c3.kl: `let q: *const [dyn]i64 =
+p` keeps a copy of `p`'s writable loan), so the stored view's holder kept
+a copy while its field viewed something inside, and a write through
+another copy freed it (x/v1_const_copy.kl, v1b_cursor.kl); and a part
+could be an owner reached through a writable held view
+(`self.lx.src = self.lx.own[..]`, v1c_nested_own.kl: a self-referential
+lexer). With only copies at the same place, the holder's copy of the
+loan is exactly what the field views. The cost (§37.20): cross-field
+stores of held views, even read-only ones (q12b's `self.a = self.b`, the
+lexer's `self.peeked = self.next_token()`, q49), and every store of a
+view made through a held view (the read-only cursor, v1b).
 
 Anything else is refused (borrow.rs emits `Ev::HeldWrite { new, via,
 path, span }`; loans.rs `held_write` checks it):
@@ -31685,41 +31801,29 @@ Why each case is sound:
   apart from each other (TH's invariant). q05 (`self.s = self.s[n..]`),
   the lexer, and `iter.Iter`'s and `IterMut`'s `next` (`self.s =
   self.s[1..]`, §37.10.2) are this case.
-- *Deeper, deeply read-only*: Vb0 allowed any descendant of a held loan
-  "at that place", so the holder kept only a copy of the loan while its
-  field held a view made *through* it: x/h2.kl's tree cursor (`self.at =
-  &self.at.kids[0]`, then `r.kids.clear()` through another copy of the
-  cursor's loan: a use after free, rustc E0499) and x/h3.kl (`self.a =
-  self.inner.w[0..1]` through a `*const Inner` holding a `*[dyn]i64`, then
-  `i.w.push(..)`). Now a descendant is stored only when nothing can write
-  through the part it was made from: a deeply read-only loan conflicts
-  with every write of what it views by anyone else (a read loan does,
-  §9.4), and nobody writes through it; so what the descendant views can't
-  move or be freed while the holder's copy of the loan lives. Since every
-  view in a deeply read-only part is read-only, the stored view overlaps
-  only read-only views, which TH allows.
-
 So these are refused: q31 (another struct's views), q06 (`self.s = t`, a
 parameter's: rustc accepts with `t: &'a str`, a cost, §37.20), q12
 (`self.a = self.b` of two writable `[]i64` fields: rustc refuses too,
 "lifetime may not live long enough"), q13 (`self.v = self.buf[0..2]`, a
 loan of `self`'s own place, a self-referential struct: rustc refuses),
-q36 (x/h2.kl) and q39 (x/h3.kl). Accepted: q12b (`self.a = self.b`, both
-`[]const i64`: deeply read-only, `3 3` as rustc), q40 (`self.src =
-self.skip_ws()`, MINOR 8).
+q36 (x/h2.kl), q39 (x/h3.kl), and since Vb0c q51–q53 (the verification's
+v1, v1b, v1c), q12b (`self.a = self.b`, both `[]const i64`: rustc
+accepts, `3 3`, a cost) and q49 (the lexer's peek: rustc accepts, a
+cost). Accepted: q05, the lexer, q40 (`self.src = self.skip_ws()`, MINOR
+8), q30.
 
 #### 37.5.3 Whole writes, `swap`, `take`, `*str`
 
 - `*p = w` (a whole view struct through `p`): each of `w`'s view fields
-  must be static, a copy of a part of `held_of[p]`, or a deeper view of a
-  deeply read-only part (any parts: `w`'s own literal was checked apart,
-  `Ev::Elems`): `*self = Lexer { src: self.src[1..], pos: 0, line: 1 }`
-  is accepted.
+  must be static or a copy of the same field of `*p` read through `p`
+  (*revised in Vb0c*: the same field only, as §37.5.2): `*self = Lexer {
+  src: self.src[1..], pos: 0, line: 1 }` is accepted.
 - `swap(&a, &b)` of two local places (each `&` of a local or of a field
   path of one) exchanges their variables' loans flow-sensitively (borrow.rs
   emits the two `Copy`s, and TH's `ElemAssign` for field paths); `swap(p,
   q)` through views is two held writes, so it is accepted only within one
-  holder at one place or between read-only parts (VB8). Rust accepts
+  holder at one place (VB8; *revised in Vb0c*: no read-only exception, as
+  §37.5.2). Rust accepts
   `mem::swap(&mut a, &mut b)` of two `Rest<'a>`s through views (a cost).
 - `take(&p.f)` of a place holding plain views is refused ("`take` can't
   empty this `Rest`: a view has no zero value", Va-f4's message), except
@@ -31743,7 +31847,13 @@ self.skip_ws()`, MINOR 8).
 A closure that captures a `var` holding a view struct by view (§37.7.4)
 writes through `*self.x` after J's rewrite: the rule runs on the
 rewritten body (the review's MINOR 4 of V-a, §32.5), with `held_of` of
-the capture being the captured local's loans.
+the capture being the captured local's loans. *Revised in Vb0c*
+(BLOCKER 2): a closure's *copy* of a view of a view struct (`let p =
+&lx; let f = || { p.src = .. };`) is read out of the closure's
+environment after J's rewrite (`self.p`), so its `held_of` is the
+environment's variable at that part, by §37.4.2's one rule; the write
+`p.src = ..` is then checked (refused unless static or a copy of
+`p.src`).
 
 ### 37.6 What a view struct may and may not do
 
@@ -31755,7 +31865,7 @@ the capture being the captured local's loans.
 | be built from two views (`fn mk(a: str, b: str) -> Two`) | no: two view parameters | §9.5 (q27; rustc accepts with one `'a`: a cost since D) |
 | be stored: a `[dyn]`, an array, a `box`, a global, `alloc`, a field of a static struct, behind a `box dyn` | no | rule 2 (q07, q24, q18) |
 | be viewed (`&lx`, `var self`, `for t in &..`) | yes, carrying its held loans | §37.4.2 |
-| have a view field written through a view | static or self-derived only | §37.5 |
+| have a view field written through a view | static, or a copy or reslice of the same field read through the same view (*Vb0c*) | §37.5 |
 | have a field of a local assigned, be reassigned whole | yes (TH's element assignment; flow-sensitive whole) | §37.4.1 |
 | be `take`n, zeroed | no (but an `Option` field) | no zero value |
 | own (`struct Parser { src: str, out: String }`) | yes; moved, dropped as an owner | §37.7.2 |
@@ -31763,7 +31873,7 @@ the capture being the captured local's loans.
 | have an `impl Drop` | yes; its drop is a use of its views | §37.7.3 |
 | be captured by a closure | by copy (no owner), by view of a `var` | §37.7.4 |
 | be a type argument | V-b1: Option/Result/tuples only (built in); V-b2: a parameter that admits plain views | §37.8 |
-| be a `*dyn`/`*const dyn` | yes | §37.11 |
+| be a `*dyn`/`*const dyn` | no in V-b1 (*Vb0c*, VB43) | §37.11 |
 | be compared, printed, cloned | as its fields allow (derived `Debug`, `PartialEq` on `str` fields compare bytes; `Clone` of a view struct is a copy) | |
 
 ### 37.7 D's other rules, A's drops, own.rs, closures
@@ -31857,11 +31967,13 @@ argument (VB9: a template treats a carrier's drop as no use).
 #### 37.7.5 TH
 
 Covered by `tuple_like` (§37.4.1): literals checked apart, parts,
-element assignments, `Valid`. *Revised in Vb0b* (MAJOR 3): TH lets two
-read-only views overlap; for a view struct (or a view of one) "read-only"
-is deeply read-only (`!deep_writes`), so a `*const Inner<'a>` holding a
-`*[dyn]i64` is not a read-only element beside another view of the same
-`[dyn]`. The new facts V-b adds come only from
+element assignments, `Valid`. *Revised in Vb0b* (MAJOR 3) and *Vb0c*:
+TH lets two read-only views overlap; for a view struct (or a view of one)
+a read-only type is deeply read-only by VB40 (nothing can be written
+through a `*const Inner<'a>`, whatever loans it holds), so TH's type
+filter needs no change, and a writable loan copied into a read-only field
+is still a loan others' writes conflict with through its children, as on
+main (m/c1.kl). The new facts V-b adds come only from
 `Ev::ParamHeld`'s `Valid` (a parameter's held parts are apart, true by
 the caller's construction) and the held-write rule's guarantee that a
 write through a view keeps a struct's parts apart (§37.5.2). TH-f20's
@@ -32151,7 +32263,25 @@ writable, the binding is typed `*T` and the walk, which runs on the typed
 body, makes the loan read-only and the hover say `*const T`, as main
 makes a writable view given where a read-only one is expected a
 read-only loan, §9.4). Reads of `v` in such a body are then fine (q42:
-`first 3/2 9/2`, as rustc), and writes of `v` still refused. It lowers as `ForEach` with the binding
+`first 3/2 9/2`, as rustc), and writes of `v` still refused.
+
+*Revised in Vb0c* (the verification's MAJOR 2 and MINOR 1). The kinds
+walk is an exhaustive match whose defaults are reads; it has no case
+"unclassified", so the new loop gets **its own arm**: in `ForEachRef`,
+the iterated expression `e` has the context `Through` when the loop's
+lend is writable (decided by the same walk on the loop's own body, inner
+loops first) and `Read` otherwise. Without it, a closure whose body is
+`for y in p { y.push_str(..) }` over a captured `p` was walked as only
+reading `p`, called `Fn`, and lent read-only through `*const F` while it
+grew a String a child view was reading (x/v5_closure_forref.kl, q59;
+rustc E0525); with it the closure is `FnMut`. And the walk counts every
+copy of a writable view as a write through it (m/w2.kl: `let y = p` in a
+closure makes it `FnMut`), so `for x in &v { let y = x; .. v[0] .. }`,
+or `x` put into a tuple, an `Option`, a struct literal, or matched,
+makes the lend writable and the reads of `v` are refused again (rustc
+accepts them): a cost (§37.20), kept rather than relaxed this round.
+
+It lowers as `ForEach` with the binding
 a pointer (`H::ForEachRef`, lower.rs beside `ForEach`), so it is new IR
 only for programs main refuses. Every form main accepts keeps its
 meaning: `for x in xs[..]`, `for x in s` of a slice or `[dyn]` stays by
@@ -32294,9 +32424,20 @@ ID23's note says (§28.7.4).
   `extend(xs.iter().copied())`.
 - **Y**: a `box dyn` never holds a view (YD3), so `box Rest { s: a }` as
   `box dyn Show` is refused (q18; rustc accepts `Box<dyn Show + '_>`, a
-  cost) and so is `box dyn Iterator<Item = *const i64>` (r23). A `*dyn
-  Tr`/`*const dyn Tr` may be made from a view struct (YD33 extended:
-  `&lx` with its place and held loans, VA32), q19; a `*dyn` type may bind
+  cost) and so is `box dyn Iterator<Item = *const i64>` (r23).
+  *Revised in Vb0c* (the verification's BLOCKER 3; VB12 dropped from
+  V-b1, VB43): **no `*dyn` or `*const dyn` is made from a view struct in
+  V-b1** ("a `Rest` holds views: a trait object of it isn't supported
+  yet; call its methods directly"), q19 and q54 refused. A trait object
+  erases the type `LendHeld` and the held loans are keyed on, so
+  `d.grow()` through `*const dyn Tr` was a plain read while `grow`
+  pushed through a held view (x/v2_dyn_const.kl, rustc E0502); VB40 (deep
+  read-only) closes that one form, but `DynCall`'s lend through `*dyn`
+  would still need `held_of` across the coercion, which V-b1 doesn't
+  design. YD33 is unchanged for view closures and V-a instances. Vb0b's
+  text follows, for V-b2's round: a `*dyn Tr`/`*const dyn Tr` made from
+  a view struct (YD33 extended: `&lx` with its place and held loans,
+  VA32); a `*dyn` type may bind
   an associated type to a view (`*dyn Iterator<Item = *const i64>`, r24:
   main refuses with U's message), a parameter of such a type getting a
   held loan (§37.4.2), so `next` through it gives held loans only. A
@@ -32315,8 +32456,8 @@ ID23's note says (§28.7.4).
 - **Handlers**: nothing new: a view struct in an `every` handler lives in
   its locals; `for x in &LEDS` over a global array (no owner) is fine; a
   view of a global owner across a call is §9.4's refusal.
-- **Modules**: view structs across modules; the inference of §37.3.2 is
-  over the program's files.
+- **Modules**: view structs across modules, each marked where it is
+  declared (*wording revised in Vb0c*, NIT 1: nothing is inferred).
 - **C**: a view struct can't cross to C (`extern fn` parameters are
   checked as storable C types; unchanged).
 
@@ -32410,11 +32551,11 @@ patterns (whose IR the region doesn't change: `regions_change_no_ir`).
 | editors/vim, editors/vscode/syntaxes, editors/vscode/package.json, README.md | the mark highlighted; the version bump and changelog (*Vb0b*) | Vb3 |
 | src/own.rs | view-struct literals not storage; reads not static; the unmarked refusal's help (*Vb0b*: no inference) | Vb1 |
 | src/names.rs | `StructDef::views`/`EnumDef::views` from the mark; `no_view_in` accepts view fields in a marked struct, keeps main's error plus the help in an unmarked one; a marked struct holding no view; storage of a view struct refused as a view's | Vb1 |
-| src/types.rs | `view_targets`, `view_struct`, `tuple_like`, `owner_value`, `plain`, `holds_plain`, `deep_writes`, `drop_runs_code`, `reaches` (§37.3.4) | Vb1 |
-| src/check.rs | `&` of a view struct allowed, `&lx.src` refused (VB7); `for x in &v` (`ForEachRef`); `iter`/`iter_mut`/`bytes` calls (Vb4) | Vb1, Vb4 |
-| src/borrow.rs | `Ev::ParamHeld`, `held_of` for every view of a view struct (nested rows, *Vb0b*), reads through a view not static, held results (copy or child, *Vb0b*) and their fixpoint, `Ev::HeldWrite`, swaps of locals, `Drop` as a use through `drop_runs_code` (*Vb0b*), `ForEachRef` with the lend by use (*Vb0b*); plain mode (Vb4) | Vb1, Vb4 |
+| src/types.rs | `view_targets`, `view_struct`, `tuple_like`, `owner_value`, `plain`, `holds_plain`, `drop_runs_code` (`deep_writes` withdrawn, *Vb0c*), `reaches` (§37.3.4) | Vb1 |
+| src/check.rs | `&` of a view struct allowed, `&lx.src` refused (VB7); read-only is deep through a view struct (VB40, *Vb0c*); no `*dyn` of one (VB43, *Vb0c*); `for x in &v` (`ForEachRef`); `iter`/`iter_mut`/`bytes` calls (Vb4) | Vb1, Vb4 |
+| src/borrow.rs | `Ev::ParamHeld`, `held_of` for every view of a view struct by one rule, failing closed (*Vb0c*), `LendHeld` through `held_of` (*Vb0c*), parts composed at calls (*Vb0c*), reads through a view not static, held results (copy or child, *Vb0b*) and their fixpoint, `Ev::HeldWrite`, swaps of locals, `Drop` as a use through `drop_runs_code` (*Vb0b*), `ForEachRef` with the lend by use (*Vb0b*); plain mode (Vb4) | Vb1, Vb4 |
 | src/loans.rs | `Root::Held`; `held_write`; the held classes in `returned` | Vb1 |
-| src/check/closures.rs | VA13 extended to view structs; the kinds walk reused for `for x in &v`'s lend (*Vb0b*) | Vb1, Vb2 |
+| src/check/closures.rs | VA13 extended to view structs; the kinds walk reused for `for x in &v`'s lend (*Vb0b*), with its `ForEachRef` arm (*Vb0c*) | Vb1, Vb2 |
 | src/check/dyn_.rs, check/traits.rs | `*dyn` of a view struct; view bindings of `*dyn` types | Vb2, Vb5 |
 | src/names/traits.rs | associated types that are views; the `impl`'s held-only check (with borrow.rs) | Vb2 |
 | src/check/viewparams.rs | `Plain::Ro`, `Plain::W` verdicts, VA7 lifted for them, plain-mode runs, obligations, reasons; unit tests | Vb4 |
@@ -32453,14 +32594,14 @@ them), which is what main says of the program a user writes today.
 | q10b | reading `a[0]` while `c` is used after | REF | REF (loan) | E0502 |
 | q11 | `Two { a: &x, b: &x }` | REF | REF (TH: two views of `x`) | E0499 |
 | q12 | `self.a = self.b`, both `[]i64` | REF | REF (held write across writable parts) | REF (lifetime) |
-| q12b | the same, both `[]const i64` | REF | acc b1 `3 3` | same |
+| q12b | the same, both `[]const i64` | REF | REF (*Vb0c*: no cross-field store; Vb0b: acc) | `3 3` (cost) |
 | q13 | `self.v = self.buf[0..2]` (its own array) | REF | REF (held write: a loan of `self`'s place) | E0502, E0503 |
 | q14 | `Parser { src: str, out: String }` | REF | acc b1 `xx`, 0 leaks | same |
 | q15 | `Some(Parser { .. })` | REF | REF (mixed) | `xyzo` (cost) |
 | q16 | `fn tok(s: str) -> Option<Token>` | REF | acc b1 `a 1` | same (*Vb0b*: the Kl program prints `kind` too, NIT 3) |
 | q17 | `(0..2).for_each(\|_i\| lx.next_word() ..)` (`var lx`) | REF | acc b1 `2 c` (VA13 extended) | same |
 | q18 | `box Rest { .. }` as `box dyn Show` | REF | REF (YD3) | `one` (cost) |
-| q19 | `run(&r)` as `*const dyn Show` | REF | acc b1 `one` | same |
+| q19 | `run(&r)` as `*const dyn Show` | REF | REF (*Vb0c*: no trait object of a view struct in V-b1, VB43; Vb0b: acc) | `one` (cost) |
 | q20 | `id(Rest { s: a })`, `fn id<T>` | REF | REF in b1 (U); acc b2 `one` | same |
 | q21 | `enum Tok { Word(str), Num(i64) }` from a parameter | REF | acc b1 `he 7` | same |
 | q22 | `Guard` with `impl Drop`, `drop(a)` before its scope ends | REF | REF (the drop is a use) | E0505 |
@@ -32481,7 +32622,7 @@ them), which is what main says of the program a user writes today.
 | q36 | x/h2.kl: a cursor `self.at = &self.at.kids[0]`, then `r.kids.clear()` | REF | REF (held write: a deeper view of a writable part; Vb0: acc, a use after free) | E0499 |
 | q37 | p/w2.kl: `*q = first(s)` (`q: *str`), `p.name = first(s)` (`p: *Person`) | acc `wy` | acc `wy`, unchanged (no `held_of`: own.rs's rule; Vb0: REF, against the governing rule) | same |
 | q38 | p/w1.kl: `q[0] = ..` (`q: *[dyn]str`), `*q = t`, `p.name = ..` | acc `hwz` | acc, unchanged | same |
-| q39 | x/h3.kl: `self.a = self.inner.w[0..1]`, `inner: *const Inner<'a>` holding `*[dyn]i64` | REF | REF (`Inner` deep-writes, so `[inner]` isn't deeply read-only; Vb0: acc) | E0502 |
+| q39 | x/h3.kl: `self.a = self.inner.w[0..1]`, `inner: *const Inner<'a>` holding `*[dyn]i64` | REF | REF (a view made through a held view, *Vb0c*'s rule; Vb0: acc) | E0502 |
 | q40 | `self.src = self.skip_ws()` in a struct with two `str` fields | REF | acc b1 `hinm` (the result's part, MINOR 8) | same |
 | q41 | `Parser<'a> { lx: *Lexer, n }` calling `self.lx.next_word()` | REF | acc b1 `3` (nested `held_of`, MINOR 1) | same |
 | q42 | x/for_ref_reads.kl: `for x in &v` reading `v[0]`, `v.len` | REF | acc b1 `first 3/2 9/2` (the lend by use; Vb0: REF) | same |
@@ -32491,7 +32632,20 @@ them), which is what main says of the program a user writes today.
 | q46 | x/k_peek.kl: `Words.peekable().peek()` stored through `*q` | REF | REF (V-b2: `Peekable`'s `T` can't be a bare `str`, §37.8; Vb0: acc, a use after free) | E0597 |
 | q47 | a static `Info { name: str }` inside `Lexer<'a>`; `&lx.info.name` kept in a global `[dyn]str` | REF | acc b1 `text lexer` (MINOR 2's static field) | same |
 | q48 | `impl<'a> Rest<'a>` | REF (parse) | REF ("`'a` only marks the declaration", with a fix) | `x` (cost: spelling) |
-| r01 | `xs.iter().map(\|x\| *x * 2).sum()` | REF (no `iter`) | acc b2 `12` | same |
+| q49 | the lexer's peek: `self.peeked = self.next_token()` (`peeked: Option<str>`) | REF | REF (*Vb0c*: a held copy of `[src]` stored at `[peeked]`) | `aa` (cost) |
+| q50 | m/g1.kl: `(&it, s)` of a V-a instance holding `p` and `p[..]` | acc `1` | acc `1`, unchanged (VB40 is scoped to view structs) | same |
+| q51 | x/v1_const_copy.kl: `self.a = self.w[0..1]` with `w: *const [dyn]i64` holding a copy of `p`'s writable loan, then `p.push(..)` | REF | REF (no store of a view made through a held view; Vb0b: acc, a use after free) | E0502 |
+| q52 | x/v1b_cursor.kl: h2's cursor with `at: *const Node` | REF | REF (the same; Vb0b: acc, a use after free) | E0502 |
+| q53 | x/v1c_nested_own.kl: `self.lx.src = self.lx.own[..]` | REF | REF (the same; Vb0b: acc, a self-referential lexer) | REF (lifetime) |
+| q54 | x/v2_dyn_const.kl: `*const dyn Tr` of a view struct whose `self` method pushes | REF | REF (VB43, and VB40: `grow(self)` can't push; Vb0b: acc, a use after free) | E0502 |
+| q55 | x/v3_byvalue_param.kl: `p.lx.src = local[..]` with `p: Parser` by value | REF | REF (`held_of[p.lx]` is `p`'s variable, VB38; Vb0b: unchecked, a use after free) | E0597 |
+| q56 | x/v3b_local_field.kl: `pr.lx.src = t2[..]` with `pr` a local | REF | REF (VB38; Vb0b: unchecked) | E0597 |
+| q57 | x/v3c_match_address.kl: `q.src = local[..]`, `q` an owning payload bound by address through a view | REF | REF (VB38; Vb0b: unchecked) | E0597 |
+| q58 | x/v4_param_lendheld.kl: `p.grow()` with `p: *const H`, `grow(self)` pushing | REF | REF (VB40: `grow(self)` can't push through `self.v`) | E0502 |
+| q59 | x/v5_closure_forref.kl: a closure `for y in p { y.push_str(..) }` called through `*const F` | REF | REF (the walk's `ForEachRef` arm: `FnMut`, VB44) | E0525 |
+| q60 | a `self` method pushing through a held `*[dyn]i64` | REF | REF (VB40) | E0596 |
+| q61 | `fn f(p: *H) { let s = p.v[..]; p.grow(); .. }`, `grow(var self)` | REF | REF (VB41: the call lends through `held_of[p]`) | E0502 |
+| r01 | `xs.iter().map(\\|x\\| *x * 2).sum()` | REF (no `iter`) | acc b2 `12` | same |
 | r02 | `for s in &v` (`[dyn]String`) | REF | acc b1 `2 3` | same |
 | r03 | `for x in v.iter_mut() { *x += 10; }` | REF | acc b2 `11 12` | same |
 | r04 | two `it.next()` held at once | REF | acc b2 `5 6` | same |
@@ -32525,11 +32679,14 @@ them), which is what main says of the program a user writes today.
 | p38 | V-a's `One<T>` with `type Item = T` given a view closure | REF (VA7) | acc b2 `2` (plain verdict) | same |
 
 Every V-b acceptance is a rustc acceptance with the same output; every
-rustc refusal is a V-b refusal; V-b refuses alone q06, q07, q15, q18,
-q23, q24, q27, q43, q48, r06, r10, r13, r17, r19, r23 (the costs of
-§37.20). None is accepted by V-b alone. (*Revised in Vb0b*: q32–q48
+rustc refusal is a V-b refusal; V-b refuses alone q06, q07, q12b, q15,
+q18, q19, q23, q24, q27, q43, q48, q49, r06, r10, r13, r17, r19, r23 (the
+costs of §37.20; q12b, q19 and q49 since Vb0c). None is accepted by V-b alone. (*Revised in Vb0b*: q32–q48
 added; q34, q35, q36, q39 and q46 were Vb0's uses after free, q37, q38,
-q44 and q45 its governing-rule breaks, q42 its unlisted cost.) (The predictions are the design's, nothing is
+q44 and q45 its governing-rule breaks, q42 its unlisted cost. *Vb0c*:
+q49–q61 added; q51–q59 were Vb0b's uses after free, q50 a
+must-still-compile program; ~/.cache/kl-vb-tmp/probes/results.txt has
+main's and rustc's verdicts for all 95.) (The predictions are the design's, nothing is
 built; the build turns each row into a test and reruns the table.)
 
 ### 37.17 Tests, and a generated corpus
@@ -32547,7 +32704,9 @@ and their comments, and the grammars' tests their highlighting).
   _dyn (q19), _results (held-only and not, nested view structs), _for_ref
   (r02, `&a` of an array, `*const [dyn]T` parameters, `box []`), _static
   (q08 and every static-struct form, which must stay), _modules/;
-  *added in Vb0b*: _nested (q41), _static_inside (q47), _skip (q40),
+  *added in Vb0b*: _nested (q41), _static_inside (q47), _skip (q40, and
+  a nested helper `self.lx.skip_ws()`, *Vb0c*), q50 (m/g1.kl, a
+  must-still-compile program, *Vb0c*),
   _for_ref (q42 added), and the governing-rule programs q37, q38, q44,
   q45 (p/w1.kl, p/w2.kl, x/copied_names.kl, p/e3.kl, p/e4.kl) with IR
   recorded from main;
@@ -32561,7 +32720,11 @@ and their comments, and the grammars' tests their highlighting).
   _apart (q11), _storage (q07, q23, q24, q18), _mixed (q15), _drop
   (q22), _inputs (q27), _ref_field (`&lx.src`), _items (r15),
   *added in Vb0b*: _results (q35, h1b's elided form), _writes gains q36
-  and q39, _drop gains q34 and its `Option` and payload forms, _mark (q32,
+  and q39, *and in Vb0c* q12b, q49, q51–q53, q55–q57, the closure-copy
+  form of BLOCKER 2, and a write through a view whose `held_of` is
+  missing (a debug-build klc bug, a unit test); _calls (q58, q61);
+  _closures (q59, and a nested `for y in x` inside `for x in &vv`); _dyn
+  (q19, q54); _const (q60); _drop gains q34 and its `Option` and payload forms, _mark (q32,
   q33, q48, a lifetime in a field type or a signature, two lifetimes,
   `'static`), _mixed gains an iterator view struct in an `Option`
   (MINOR 3), borrowiters_peek (q46), borrowiters_mut (q43), the storing
@@ -32710,13 +32873,12 @@ committed tree at the end of each milestone, for the supervisor to run.
 4. **A read of a plain view through a view `v` of a view struct holds
    `held_of[v]`'s loans** (never static), and `held_of[v]` is carried by
    every holder of `v`'s target for as long as `v` may be used.
-5. **Through a view `v` with `held_of`, a view struct's view field takes
-   only a static value, a copy or reslice of the part of `held_of[v]` it
-   replaces, or a view made through a deeply read-only part (into a
-   deeply read-only field)** (VB6, *revised in Vb0b*), so a holder's copy
-   of a loan is never asked to cover a view made through a loan someone
-   else can write through, and a view struct's parts stay apart. Writes
-   through views without `held_of` are main's (own.rs).
+5. **Through a view `v` of a view struct, a view field takes only a
+   static value or a copy or reslice of the same field read through `v`**
+   (VB6, *revised in Vb0b* and *Vb0c*), so a holder's copy of a loan is
+   never asked to cover a view made through a loan, and a view struct's
+   parts stay apart. Writes through views that aren't views of view
+   structs are main's (own.rs).
 6. **A held result is given at the caller as what it is** (*revised in
    Vb0b*): a copy of the held loans only when every returned loan is
    `H_p` itself (a copy or reslice), otherwise a view made through them
@@ -32741,12 +32903,23 @@ committed tree at the end of each milestone, for the supervisor to run.
     is a child or a copy of the iterator's held loans, and a call's
     result lies within what its argument views): no must-apart fact
     relates two items or an item and its iterator.
-13. **"Read-only" for a view struct, or a view of one, is deep**
-    (`deep_writes`, *added in Vb0b*): in the write rule, TH's read-only
-    apartness, `H_p`'s writability and V-b2's tier choice.
+13. **Read-only is deep through a view struct** (*revised in Vb0c*,
+    VB40): a field of a view struct read through a read-only view of it
+    has its read-only type, so nothing a read-only view of a view struct
+    reaches can be written; `H_p` is writable exactly when `p` is. Only
+    view structs and enums: V-a instances, tuples and closures keep
+    main's shallow `const` (q50).
 14. **`for x in &v`'s lend is writable only if the walk finds a write
-    through `x` or a view derived from it** (*added in Vb0b*), and the
-    walk counts as a write anything it can't classify.
+    through `x` or a view derived from it** (*added in Vb0b*); *revised in
+    Vb0c*: the walk is check/closures.rs's, an exhaustive match whose
+    defaults are reads, so every HIR form V-b adds gets its own arm
+    (`ForEachRef`, §37.10.1); a copy of `x` counts as a write (the walk's
+    rule for copies of a writable view).
+15. **Every view of a view struct has `held_of`, by one rule, and one
+    whose `held_of` borrow.rs can't find refuses the write or read**
+    (*added in Vb0c*, VB38, VB39): nothing falls back to "static".
+16. **A call lends through a view's `held_of` as well as its own loans**
+    (*added in Vb0c*, VB41).
 
 ### 37.20 What V-b leaves for later (its costs)
 
@@ -32773,6 +32946,25 @@ guide gives:
   struct (q47).
 - **Two live items of one `iter_mut()`** (q43, *Vb0b*: BLOCKER 1's
   fix): `*a += *b`; Rust accepts.
+- **Cross-field stores of held views** (*Vb0c*, BLOCKER 1, the third
+  case dropped): `self.a = self.b` even when both are `[]const i64`
+  (q12b), the lexer's `self.peeked = self.next_token()` (q49), and every
+  store of a view made through a held view, read-only ones included (the
+  read-only cursor `self.at = &self.at.kids[0]` with `at: *const Node`,
+  q52; `self.a = self.inner.w[0..1]`). Way out: a local copy and a whole
+  reassignment where the struct is kept, or keep an index (`peeked_at`)
+  instead of the view.
+- **Trait objects of view structs** (*Vb0c*, BLOCKER 3, VB43): no `*dyn`
+  or `*const dyn` of one in V-b1 (q19, q54); call the methods directly,
+  or make the trait method generic over the struct.
+- **`self` methods can't write through held views** (*Vb0c*, VB40):
+  Rust's rule too (E0596, q60); write `var self`.
+- **Copies of `x` in `for x in &v`** (*Vb0c*, MINOR 1): `let y = x`, `x`
+  in a tuple, `Option`, literal or `match` make the loop's lend writable,
+  so reads of `v` in the body are refused again (rustc accepts).
+- **Coarse `held_of`** (*Vb0c*, VB38): a view of a view struct read out of
+  a value carries that value's whole loan set, so it keeps more alive than
+  Rust's lifetimes would (a field's view keeps its siblings' loans).
 - **A view struct whose drop glue reaches any `impl Drop`** (*Vb0b*:
   BLOCKER 3) keeps its loans to its drop, even when that `drop` can't
   read them (a `Guard` holding only a String).
@@ -32855,6 +33047,7 @@ guide gives:
 - **VB12. `*dyn` of a view struct and `*dyn Tr<Item = view>` allowed;
   `box dyn` still holds no view.** Why: YD33's reasoning (a view of a
   view value carries its loans); `box dyn` is an owner (YD3).
+  **Dropped from V-b1 in Vb0c** (VB43).
 - **VB13. A field assignment of a view-struct local adds its loans; a
   whole reassignment replaces them** (main's tuple rule, q28, q28b). Why:
   THD5's one-view model, as rustc refuses q28.
@@ -32949,13 +33142,16 @@ guide gives:
   own.rs's rule; a copy at the place keeps the holder's copy of the loan
   exact, as main's copies are; a descendant through a writable part was
   q36's and q39's use after free; through a deeply read-only part nothing
-  can write what it views while the holder's loan lives.
+  can write what it views while the holder's loan lives. **Narrowed in
+  Vb0c** (VB45): the third case is dropped; a copy must be of the same
+  field read through the same view.
 - **VB30. `for x in e` over a view of an array, `[dyn]` or `box []`
   lends `e` writably only if the body writes through `x` (or a view
   derived from it), by the kinds walk of check/closures.rs; otherwise
   read-only** (the review's MAJOR 7). Why: `&v` of a `var` is writable in
   Kl, which would refuse every read of `v` in the body (q42); Rust's `for
-  x in &v` reads `v` freely, and `v.iter()` does too.
+  x in &v` reads `v` freely, and `v.iter()` does too. *Revised in Vb0c*:
+  the walk needs its `ForEachRef` arm (VB44).
 - **VB31. `copied()` and `cloned()` are klc rules (as the number types'
   `Sum`), making `iter.Copied<I, T>`/`iter.Cloned<I, T>`, on the
   found-last list with `iter`, `iter_mut` and `bytes`** (MAJOR 2, MINOR
@@ -32966,6 +33162,8 @@ guide gives:
   (`deep_writes`)**: in the write rule, TH's read-only apartness, `H_p`'s
   writability and V-b2's tier choice (MAJOR 3). Why: `*const Inner` with
   `Inner<'a> { w: *[dyn]i64 }` can still grow the `[dyn]` (q39).
+  **Withdrawn in Vb0c**: replaced by VB40 (types, not loans, and scoped
+  to view structs).
 - **VB33. A value's drop is a use of its views when its drop glue reaches
   any `impl Drop` (`drop_runs_code`); no such type holding a plain view is
   a plain type argument** (BLOCKER 3). Why: Rust's drop check through
@@ -32981,7 +33179,8 @@ guide gives:
   by TH's parts; a held result records the part it came from** (MINOR 1,
   MINOR 8). Why: one root per parameter keeps loans.rs's paths as they
   are, and the parts are what the write rule's same-place condition reads
-  (q40, q41).
+  (q40, q41). *Revised in Vb0c*: the part is composed at the caller
+  (VB42).
 - **VB36. In V-b1 a view struct that implements `Iterator` is an owner
   for the mixed rule (ID38), so it can't go in an `Option` or tuple**
   (MINOR 3). Why: the mixed rule's machinery is built on `owns`; V-b2's
@@ -32989,6 +33188,67 @@ guide gives:
 - **VB37. An `impl`'s view associated type may be returned by a method
   whose result is static** (MINOR 5). Why: a static table's iterator
   (`Item = str` over `[4]str`) is Rust's `&'static str` iterator.
+
+*Added in Vb0c* (the verification's answers, §37.24; the ruling:
+"converge by simplifying", soundness first, no new relaxations):
+
+- **VB38. One rule for `held_of`: a view of a view struct taken or read
+  out of a value a variable holds (a local, a temporary, a by-value
+  parameter, a closure's environment, a `match` binding by copy or by
+  address) has that variable's whole loan set as its `held_of`, at the
+  part of its path; out of a place reached through a view `w`, `held_of[w]`
+  at that path; a view parameter, `H_p`; a call's result, its source
+  argument's; a copy, the copied one's.** (BLOCKER 2.) Why: the simplest
+  rule that covers every route the verification found and any it didn't;
+  the containing value's loans are a superset of what the view's target
+  holds, and the write rule reads TH's parts, not the loans, so only
+  precision is lost.
+- **VB39. Fail closed: a write to a view struct's view field, or a read
+  of a plain view out of one, through a view whose `held_of` borrow.rs
+  can't find, is refused (and a klc bug in debug builds); nothing falls
+  back to "static".** (BLOCKER 2.) Why: a missed route then refuses
+  programs instead of accepting a use after free.
+- **VB40. Read-only is deep through a view struct: a field of a view
+  struct or enum read through a read-only view of it has its read-only
+  type; only view structs and enums** (BLOCKER 3, MAJOR 1, MINOR 2).
+  Why: Rust's rule (E0596, q60); it makes every read-only classification
+  in V-b true by typing (a `*const` lend, `H_p`'s writability, TH's
+  read-only apartness, J's `Fn`), where Vb0b's `deep_writes` judged by
+  types what loans decide; scoped to view structs so that V-a's instances
+  keep main's `const` (m/g1.kl, q50).
+- **VB41. A call lends a view argument with `held_of` through its own
+  loans and `held_of`'s** (MAJOR 1). Why: `H_p` lives in `held_of[p]`,
+  not in `p`'s variable, so a `var self` call in a callee lent nothing
+  conflicting with a child of `H_p` (q61); a deep write flag on results
+  would cover a caller's result but not a callee's `H_p`.
+- **VB42. A held result's part is composed at the caller: the argument's
+  path, then the callee's part, each in its own struct's indices; an
+  inexact path makes the result lie within, not exactly at, the part**
+  (MINOR 3). Why: TH's parts are per-struct field indices; composing
+  keeps the write rule's same-place case from confusing `[0]` of one
+  struct with `[0]` of another.
+- **VB43. No `*dyn` or `*const dyn` of a view struct in V-b1** (VB12
+  dropped; BLOCKER 3). Why: a trait object erases the type that
+  `LendHeld` and `held_of` are keyed on, and carrying `held_of` across the
+  coercion and through `DynCall` is a design of its own; the simplest
+  sound choice is to refuse it and list the cost (q19, q54). V-b2's round
+  may bring it back with VB40 and VB41 in place.
+- **VB44. The kinds walk gets an arm for each HIR form V-b adds; in
+  `ForEachRef` the iterated expression is `Through` when the loop's lend
+  is writable, else `Read`; copies of `x` count as writes** (MAJOR 2,
+  MINOR 1). Why: the walk is an exhaustive match whose defaults are
+  reads, so a missing arm under-classifies (q59: an `Fn` closure that
+  grows a String); counting copies as writes is the walk's rule for every
+  writable view, sound, and its cost (reads of `v` refused again after
+  `let y = x`) is listed rather than relaxed.
+- **VB45. The write rule's third case (a view made through a deeply
+  read-only part) is dropped: through a view of a view struct, a view
+  field takes only a static value or a copy or reslice of the same field
+  read through the same view** (BLOCKER 1). Why: "deeply read-only" was a
+  property of types, and the soundness argument needed one of loans (a
+  `*const` field may hold a copy of a writable loan, m/c1.kl; an owner
+  reached through a writable view is no read-only part, v1c); the ruling
+  prefers dropping it. Costs: q12b, q49, the read-only cursor (§37.20).
 
 ### 37.22 Found in passing (main)
 
@@ -33182,6 +33442,101 @@ that would hurt most (storing view structs and collecting views, two view
 inputs, iterators in `Option`s, setters) stay in §37.20, `for x in &v`'s
 reads no longer among them.
 
-**Status**: Vb0b, the design revised after its review (§37.23), for
-the review of V-b1's revision; V-b2's sections wait for their own round.
+### 37.24 The verification's answers (Vb0c)
+
+An independent verification of Vb0b (bb6d76d), V-b1 only, is in
+~/.cache/kl-vb-review/verify.md, with its probes in
+~/.cache/kl-vb-review/verify/ (x/: findings with Rust twins; m/: main's
+behaviour): 3 BLOCKER, 2 MAJOR, 3 MINOR, 1 NIT. The supervisor
+reproduced m/c1.kl and m/c3.kl (main prints `2`: a `*const`-typed value
+can carry a copy of a writable loan) and m/g1.kl (main prints `1`, must
+stay accepted), and rustc's refusals of all ten twins, and ruled:
+**converge by simplifying**, soundness first, refuse when unsure, record
+what that costs against rustc, and add no relaxation this round. Every
+finding is answered below; none is rejected. The body says what each
+answer changed, marked *revised in Vb0c*. New decisions are VB38–VB45;
+VB12 is dropped from V-b1, VB32 withdrawn, VB29, VB30 and VB35 revised.
+The new probes are q49–q61 (nine are the verification's x/ files, read by
+gen.py; ~/.cache/kl-vb-tmp/probes/results.txt).
+
+- **BLOCKER 1. The write rule's third case judged by types what loans
+  decide: dropped (VB45).** A `*const`-typed field may hold a copy of a
+  writable loan (m/c1.kl), so a view made through it and stored kept only
+  a copy of the loan (x/v1_const_copy.kl, v1b_cursor.kl: uses after free,
+  rustc E0502), and a part could be an owner reached through a writable
+  held view (v1c_nested_own.kl: a self-referential lexer). Through a view
+  of a view struct a view field now takes only a static value or a copy
+  or reslice of the same field read through the same view; the holder's
+  copy of the loan is then exactly what the field views, main's own
+  copies' argument (p/f4.kl). q51–q53 refused. Costs: q12b, q49 (the
+  lexer's peek), the read-only cursor (§37.20). §37.5.2, invariant 5.
+- **BLOCKER 2. `held_of` wasn't defined for every view of a view struct,
+  and the write rule failed open: one rule, failing closed (VB38,
+  VB39).** A view of a view struct taken or read out of a value a
+  variable holds (a by-value parameter, a local's field, a `match`
+  binding by address, a closure's environment, a tuple or `Option`) has
+  that variable's whole loan set as its `held_of`, at its part; out of a
+  place reached through a view, that view's `held_of`; and a view whose
+  `held_of` borrow.rs can't find refuses the write or read (a klc bug in
+  debug builds). x/v3_byvalue_param.kl, v3b_local_field.kl,
+  v3c_match_address.kl (q55–q57) and the closure-copy form are refused.
+  §37.4.2, §37.5.2, §37.5.4, invariant 15.
+- **BLOCKER 3. `*const dyn Tr` of a view struct hid its writable held
+  loans: trait objects of view structs dropped from V-b1 (VB43), and
+  read-only made deep (VB40).** A trait object erases the type that
+  `LendHeld` and `held_of` are keyed on (x/v2_dyn_const.kl, q54, rustc
+  E0502); carrying `held_of` through the coercion and `DynCall` is left to
+  V-b2's round, and V-b1 refuses `*dyn`/`*const dyn` of a view struct (q19
+  is a cost now). Independently, a field of a view struct read through a
+  read-only view has its read-only type (Rust's rule, E0596, q60), so a
+  `self` method can't write through a held view, and a closure calling
+  one (`|| h.grow()`) is `Fn` only when `grow` really only reads. §37.4.5,
+  §37.11, invariant 13.
+- **MAJOR 1. `LendHeld` didn't see held loans kept in `held_of`: it now
+  lends through them (VB41).** A call given a view with `held_of` lends
+  through its own loans and `held_of[u]`'s, writing through the writable
+  ones for a writable parameter: q61 (`p.grow()` with `grow(var self)` in
+  a callee holding `s = p.v[..]`) is refused, as rustc refuses it; q58
+  (x/v4_param_lendheld.kl, `grow(self)`) is refused by VB40 before that.
+  The deep-write flag on results was the other choice; it covers a
+  caller's result but not a callee's `H_p`, so it would need this rule
+  beside it. §37.4.4, invariant 16.
+- **MAJOR 2. The kinds walk had no arm for `for x in e` over a view:
+  added (VB44).** In `ForEachRef` the iterated expression is `Through`
+  when the loop's lend is writable (the same walk on the loop's body,
+  inner loops first), else `Read`; so x/v5_closure_forref.kl's closure is
+  `FnMut` and its call through `*const F` refused (q59, rustc E0525).
+  Invariant 14 now says each HIR form V-b adds gets its own arm (the walk
+  has no "unclassified" default). A nested `for y in x` inside `for x in
+  &vv` is a test. §37.10.1.
+- **MINOR 1. Copies of `x` make the lend writable: listed as a cost
+  (VB44).** The walk's rule for copies of a writable view is kept, so
+  `let y = x`, `x` in a tuple, `Option`, literal or `match` refuse the
+  reads of `v` again; §37.20. Retyping `x` read-only for the walk would
+  be a relaxation, left for later.
+- **MINOR 2. `deep_writes` reached V-a instances: withdrawn, and its
+  replacement scoped (VB40).** Read-only is deep only through view
+  structs and enums; V-a's instances, tuples and closures keep main's
+  shallow `const`, so m/g1.kl (q50) compiles and prints `1`, in the
+  must-still-compile set. V-b2's tier choice will define its own
+  predicate, scoped the same way. §37.3.4.
+- **MINOR 3. A held result's part must be composed at the caller:
+  stated (VB42).** The argument's path, then the callee's part, each in
+  its own struct's field indices; an inexact path makes the result lie
+  within the part, not exactly at it. A nested helper
+  (`self.lx.skip_ws()`) is a test. §37.4.3.
+- **NIT 1. Stale wording: fixed.** §37.4.1 ("by `tuple_like`"), §37.6
+  (the write row, the `*dyn` row) and §37.11 (Modules: each view struct
+  is marked where it is declared).
+
+**What the verification found holding** (kept as is): VB28's results
+(h1 refused, recursion, `?`, held enums, static dispatch), reslices of a
+held `*[dyn]` as children, BLOCKER 2's V-b1 part (no route to a
+non-static `*str`), VB33's drops, the governing rule (q37, q38, q44, q45
+as on main; every `for` form V-b1 adds refused on main), the mark's
+lexing and parsing, MAJOR 5, and V-b1's independence from V-b2's
+sections.
+
+**Status**: Vb0c, V-b1's design revised after its verification (§37.24),
+for Graham and the supervisor; V-b2's sections wait for their own round.
 Nothing is built.
