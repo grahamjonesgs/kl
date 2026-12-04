@@ -34801,7 +34801,14 @@ swap programs: sw4, sw6, sp5, h1 refused (rustc too); sp1, sw5 and the new
 `swap(&h, &k)` then `(h.a, k.a)` and `swap(&h.a, &k.a)` then
 `(h.a, k.b)` accepted (rustc too; sw5 was refused before); sp4 (two parts
 of one local, then a view of one beside the other) refused where rustc
-accepts it (the union, conservative; Vbf-18 refused it too).
+accepts it: an accepted cost (the forget form; Vbf-18 refused it too).
+The forget form for two parts of one local is the sound one (the LT-S
+round-6 verifier): exchanging the two parts' records would leave a
+holder above one of them (`g.x` over `g.x.a`, swapped with `g.y`) with
+stale records (ns1), and a taint named at one part's path would follow
+the wrong part (tn1); forgetting reads the local, so a taint is reported
+at the swap. tests/fail/viewstructs_fix_swap_nested_parts.kl (ns1),
+_swap_parts_taint.kl (tn1), both refused by rustc too.
 tests/fail/viewstructs_fix_swap_whole_stale.kl, _swap_parts_copy.kl,
 _swap_parts_union.kl; tests/run/viewstructs_fix_swap_two_parts.kl,
 _swap_whole_exact.kl, _swap_cross_parts.kl, _swap_whole_stale2.kl.
@@ -34819,4 +34826,7 @@ follows exactly; each runs clean under `--checked --leak-check`. **A
 decision for Graham (VB75):** keep the exact exchange (more precise than
 rustc here, sound), or go back to each whole local getting both's loans
 with its records dropped (rustc's verdicts on these 25, but it refuses
-sw5 and `swap(&h, &k)` then `(h.a, k.a)`, which rustc accepts).
+sw5 and `swap(&h, &k)` then `(h.a, k.a)`, which rustc accepts). The
+exact exchange is what `let t = s; s = s2; s2 = t;` already gives (Kl
+copies a struct that owns nothing): pre-fix V-b1 and this klc accept the
+25 written that way, with the same output.

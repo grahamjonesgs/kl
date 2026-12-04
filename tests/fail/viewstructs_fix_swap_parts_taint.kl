@@ -1,0 +1,27 @@
+// Milestone V-b1, fix Vbf-20 (the LT-S round-6 verifier's tn1): `h.a = s`
+// gives `h` two views of `x` (TH's taint, reported where `h` is next
+// read); `swap(&h.a, &h.b)` reads `h`, so it is reported, and no later
+// `h.a = ..` can clear it while the conflicting value sits at `h.b`.
+// rustc refuses it too (E0505).
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S, r: *const i64 }
+fn f(h: H) -> i64 {
+    h.b.p.push(5); h.b.p.push(6); h.b.p.push(7); h.b.p.push(8); h.b.p.push(9);
+    *h.r
+}
+fn main() {
+    var x: [dyn]i64 = []; x.push(1);
+    var y: [dyn]i64 = []; y.push(2);
+    var w: [dyn]i64 = []; w.push(3);
+    var v: [dyn]i64 = []; v.push(4);
+    let s = S { p: &x };
+    let r: *const i64 = &s.p[0];
+    var h = H { a: S { p: &y }, b: S { p: &w }, r: r };
+    h.a = s;
+    swap(&h.a, &h.b);
+    h.a = S { p: &v };
+    print(f(h), "\n");
+}
+
+// error: this gives the tuple `h` two views of `x`, and one of them is writable
