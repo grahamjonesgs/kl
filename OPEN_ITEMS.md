@@ -1312,7 +1312,9 @@ E's ED1–ED42 (ED26 his own), Y's YD1–YD70 (including the flagged YD33,
 Next, at his word ("start all parts of the next steps"): the board's
 klc, the extension and the guide page brought up to main; Y's
 verification NITs fixed; milestone V-b (the rest of V, plan §32's
-sketch) started with its design.
+sketch) started with its design. Done the same day: the board's /usr/bin/klc is
+main 30ad7b4's (cross-built; a `box dyn` and `collect` program builds
+and runs on the board), extension 0.13.0 installed, guide page v30.
 
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
