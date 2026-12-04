@@ -1491,6 +1491,16 @@ items) by the same route, merging each after the board tests.
   stored (s4; write it in the store). Later fix: split tuple literals
   written in the store element by element, as view-struct literals are,
   and give each variant its own leaf.
+  **V-b1 merged** 2026-12-05 (main fast-forwarded to viewstructs
+  4c13fa7; tests/ir.sums blessed, additions only: 150 lines). The
+  final checks on bf36118 (Vbf-23; 4c13fa7 is docs only): `cargo test`
+  release and debug 202 unit + 10251 suite, 0 failed; vscode-test 82 + 13
+  + 53; cmp.py over main's tree (1598 programs, 10647 builds): 0 newly
+  refused, 0 IR differences, diagnostics only VB26's help line in 12
+  refused programs; the corpus (1200) as after Vbf-19. Vbf-23's
+  verification: 0 BLOCKER, 0 MAJOR. The board (4c13fa7's kits): Linux
+  1286/1286 normal and checked, the board's klc 101/101, bare metal 11/12
+  ×2 (reaction needs a person), board-check --boot 19 PASS.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
@@ -1513,6 +1523,20 @@ and runs on the board), extension 0.13.0 installed, guide page v30.
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
 (merging without Graham after the board tests, as in §1f).
+
+**Graham's decisions of 2026-12-04 (night)** ("Go with all your
+recommendations"): V-b1's VB1–VB75 accepted, VB75 as the exact exchange
+(Kl accepts 25 whole-local `swap` programs rustc refuses, all sound); V-b1's
+costs sp4, fg2, s4, s6, s7c, s7d accepted; LT's LD1–LD87 (plan §38.11,
+§38.23) and YN2 accepted; LT-S to be merged once its fix verification is
+clean (its costs LD78, LD80, LD81 and a closure capturing a `var` owner
+accepted); then LT1 (named lifetimes in concrete code), LT1+ decided
+after LT1 is built and measured; V-b2 and Vb1f-peek superseded by LT
+(LD28); LT's syntax kept (LD3, LD14, LD17, LD18). For the night, while he
+is away: LT1 may be merged without him if clean (final verification 0
+BLOCKER and 0 MAJOR, the governing rule, the board); if LT1's fourth
+fix round's verification still finds a BLOCKER, LT1 stops at a clean
+commit with its open holes recorded here.
 
 ## 2. Open: the language
 
