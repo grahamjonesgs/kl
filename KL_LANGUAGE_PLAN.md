@@ -41031,3 +41031,136 @@ routes it tried, and found LT1x ready to build.
 
 The size and the decisions are unchanged: ≈ +420 src, +170 unit tests,
 14 decisions (LD162's reason corrected).
+
+#### 38.28.15 What was built (LT1x1–LT1x3)
+
+*Built on branch `lt1x` from LT1x0c 0328bb4 (tag `LT1x-start`), in three
+commits, each one step of §38.28.7.*
+
+- **LT1x1 (LT1x-a): the summary, the merge and the gates, dead code alone.**
+  - borrow.rs: `Ev::Merge { lent }`, emitted in `call_shared` right after
+    the `Ev::Call` of a direct call (`H::Call`, its callee after
+    `vs_impl_fn`) of an xpart function; `lent` is the call's view
+    arguments and their held snapshots. `Cfg::local_var`. `Builder` takes
+    the xpart set (empty in pass 1 and in `held_classes`). `vs_impl_fn`
+    became a free function, which R2's walk uses too.
+  - `check_with` checks each function on its own (`check_one`), keeping
+    its diagnostics and drop plan apart. After pass 1, when any function's
+    flag is set (or mono's recheck inherits a set), R2's closure over
+    direct calls, R3's gates (`xpart_gates`) and pass 2 (the functions
+    calling an xpart function, built again with the merges, their
+    diagnostics and plans replaced) run. A debug assertion checks that
+    pass 2 finds no cross-part store pass 1 didn't (LD156).
+  - `check` keeps the program's xpart set in a thread-local
+    (`LAST_XPART`); `check_funcs` (mono) seeds its check with it and with
+    every instance whose template is in it (LD163).
+  - loans.rs: `Ev::Merge`'s transfer (`merge`): the lent closure Λ, the
+    marked locals, the variables whose loans meet Λ (in it, an ancestor
+    of one in it, or below one), each forgotten by `kill_holders(v, |_|
+    false)`; liveness and TH's reads take `lent`.
+  - hir.rs: `Program::is_trait_method` (an `impl`'s method, `Drop`'s, a
+    provided body, or an instance of one; `trait_decl` of the function or
+    its template, or `trait_method_of` its template).
+  - Checked alone by cmp.py (1): 12,435 builds of LT1's tree, all
+    identical (IR, diagnostics, runs).
+- **LT1x2 (LT1x-b): R1 and R6's notes.** `held_write` tries
+  `cross_part` only where Vbf-23 refuses; on acceptance it sets the
+  function's flag (`Loans::cross`). The tests are tried in the order that
+  picks the note by the real cause: (e) the plain function, (c) the
+  subset (a setter's or child's: LT1's notes, nothing added), (a) the via
+  (a view read from a held position gets its own note), (f)'s first half
+  (an owner target), (b) the origin, (d) the writable flag (a type
+  parameter gets its own note), (f)'s second half (the empty path).
+  LD155's assertion walks the destination's path in debug builds. The
+  verdict doesn't depend on the order.
+- **LT1x3 (LT1x-c): the tools and the guide.** The hover of an xpart
+  function (ide.rs `held_results`, every line for a span now shown by
+  lsp.rs) says it stores across its parameter's parts and what that
+  costs its callers; tests/lsp/xpart. The guide's chapter 6 ("Methods on
+  a view struct": the peek as a tested example, the refusals and their
+  ways out; "A lexer inside a parser"; Lifetimes' last paragraph) and
+  chapter 21's view-struct bullet.
+
+**Debug-only development aids**, to be deleted before the merge, as
+§38.28.6 (4) says of `KLC_XPART`: `KLC_XPART=1` prints each function pass
+2 rechecks, and `KLC_XPART_SEED=a,b` seeds xpart functions by name (the
+unit tests' hook, `borrow::TEST_XPART`, for a debug klc).
+
+**Decisions taken in the build** (decided by Claude, for Graham to
+review):
+
+- **LD164. R1 (b) also needs the value's origin path to stay in the
+  target's own parts.** The design (LD162, R1 (b)) said a value read
+  through a view the target holds (`self.x = self.sv.r1`, c11) has
+  LD108's fresh `Vid` as its origin. As built it doesn't: borrow.rs gives
+  it the via's own value at a path through the view field (`[sv, r1]` =
+  `[0, 0]`, exact), with no `Ev::Fresh`, so (b) as written accepted c11.
+  R1 (b) now also requires the origin's path to walk the target's type
+  by value only (a field of a tuple-like struct, a variant's value; never
+  through a view or an owner), and an inexact origin to end where every
+  view inside the part views what holds no views (a reslice of a `str`
+  part is still that part; what a `*S` part points to isn't). Else (b)'s
+  note ("read through a view `self` holds", or "from inside an owner")
+  is given. Why: it is LD162's intent, failing closed; the premise of
+  §38.28.3 (a permutation of `T`'s own parts) is exactly what the walk
+  checks. Cost: none beyond LD162's c11 (no win needs a value from
+  inside a held view or an owner); the three LT-S store-backs of an
+  owner's element (tests/fail/lts_storeback_owner.kl) keep their
+  refusal and get the owner wording.
+- **LD165. R6's order of tests.** (c)'s subset test comes before (a),
+  so a setter through a local view (`p.lx.src = local[..]`, q55) keeps
+  LT1's setter note only, and (f)'s owner half before (b), so `*all =
+  rev(all)` (c13) gets the owner note. Why: the note by the real cause
+  (the verification's NIT 2); the verdict is the conjunction either way.
+- **LD166. R3's messages and the hover's line** are as §38.28.2 sketched
+  them, with the callee named as messages name functions (`Lexer.peek`),
+  and one note for every gate: its callers can't see the store.
+
+**The checks** (on LT1x3 8b39171 unless said):
+
+- **The governing rule, cmp.py** (~/.cache/kl-lt1x-tmp/cmp):
+  - (1) LT1 26b34e0 against LT1x over LT1's tree (1,956 programs, 12,435
+    builds; three targets, plain, `-g` and `--checked`, x86 runs): LT1x-a
+    alone, every build identical. LT1x-b: 0 newly refused, 0 IR
+    differences, diagnostics differ in 31 tests/fail programs only:
+    q12b and q49 accepted, swap2 without its `r.a` error, 28 with one
+    note added (R6). The 11 "run output differs" are cmp.py's noise on
+    both sides (`tests/checked/paths.kl` prints addresses; ten programs
+    that need C files fail to link with both).
+  - (2) main 128c315 against LT1x over main's tree (1,598 programs, 10,647
+    builds): 0 newly refused, 0 IR differences; diagnostics differ in 8
+    programs, each LT1's own difference (LT1 and LT1x give the same text).
+  - (4) `KLC_XPART` over LT1's tree: pass 2 runs only for
+    viewstructs_writes_q12b, q49 and swap2.
+- **Corpora** (LT1 against LT1x, verdicts and diagnostics): the V-b1
+  corpus, lt-progs, the boundary corpus and the LT1 corpora (2,403
+  programs): no verdict changes, 5 boundary programs gain a note. The LT
+  and LT1 reviews' probes (611 programs): no verdict changes; the merge
+  probes m0–m2 are now refused by the merge, m3 by R3, k7 by liveness.
+- **LT1x's corpus** (~/.cache/kl-lt1x-tmp/corpus, gen.py and run.py, 388
+  programs with Rust twins, crossing tuple / nested / held-chain targets
+  with plain, `Option` and view enum parts, and the lexer in four
+  containers; `perm` and the peek against the `touch` controls; method,
+  free, generic and indirect callers; part assignment and tuple use
+  (m0), a push through the writable view, a freed source, loops):
+  - LT1x accepts 146, rustc 160, both 114 with equal output, and every
+    one clean under `--checked --leak-check`.
+  - Accepted where rustc refuses: 32, all `touch` controls (no xpart
+    function) of the m0 and loop shapes, LT1's Kl-only g01 kind (rustc's
+    E0502 on the reborrow); LT1 accepts each of them too. None calls
+    `perm` or the peek.
+  - Wins over LT1: 88; nothing LT1 accepts is refused.
+  - **The merge's cost**, measured with a klc whose merge is switched off:
+    it turns 32 programs from accepted to refused, all of them attacks
+    rustc refuses too, and **0 programs rustc accepts**. The 46 programs
+    rustc accepts and LT1x refuses are LT1's costs (views into tuples,
+    `v2` pushed while `o.s` views it) or R1 (d) (a lexer holding its own
+    writable view); six `tuse` programs (reading `w.lx.peeked` beside a
+    writable `w.out`) are refused the same with the merge off, and with
+    `left()` in place of the peek.
+- **Probes**: the 61 of §38.28.5, the reviews' r1/r2 and three more
+  (x01–x03) all give §38.28's verdicts. Each soundness probe is refused
+  at compile time, so its `--checked` run is never reached; with the
+  merge switched off, s01–s03, s10–s13 and s19 compile and their checked
+  runs panic (use after free), and s06 compiles (its run happens not to
+  free), so the merge is what refuses them.

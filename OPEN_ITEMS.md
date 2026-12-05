@@ -1872,6 +1872,29 @@ nothing written.
 - **Decisions** LD150–LD163 (14), decided by Claude, for Graham to
   review.
 
+**LT1x built** (2026-12-05, branch `lt1x`, plan §38.28.15: LT1x1 81de3f1
+the summary, the merge and the gates; LT1x2 3b5e8f1 R1 and its notes;
+LT1x3 8b39171 the hover and the guide). Not merged, not run on the board.
+- **Wins.** The peek, q12b, w06 and the other W probes, as tests/run
+  `lifetimes_xpart_*` (q12b and q49 moved from tests/fail); swap2 loses
+  its `r.a` error.
+- **The governing rule** (cmp.py): LT1 26b34e0 against LT1x over LT1's
+  tree, 12,435 builds, 0 newly refused, 0 IR differences; diagnostics
+  differ only in 31 tests/fail programs (28 gain R6's note, swap2 loses
+  `r.a`, q12b and q49 accepted). LT1x-a alone: all identical.
+- **Corpora.** The existing ones (2,203 programs) and the LT1/LT review
+  probes: no verdict changes. LT1x's own corpus
+  (~/.cache/kl-lt1x-tmp/corpus, 388 programs with Rust twins): nothing
+  accepted that rustc refuses but LT1's Kl-only g01 kind (32 `touch`
+  controls, all accepted by LT1 too); the merge refuses 32 attacks and
+  costs 0 programs rustc accepts (measured against a klc with the merge
+  off).
+- **Decisions** LD164–LD166 (LD164: R1 (b) checks that the origin's path
+  stays in the target's own parts, since c11's value isn't LD108-fresh as
+  the design assumed; fail closed), for Graham to review.
+- **Before the merge:** delete the debug-only `KLC_XPART` and
+  `KLC_XPART_SEED` aids (§38.28.6 (4)); merge main (LT1) into `lt1x`.
+
 ## 2. Open: the language
 
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by
