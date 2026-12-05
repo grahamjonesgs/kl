@@ -1842,6 +1842,32 @@ BLOCKER and 0 MAJOR, the governing rule, the board); if LT1's fourth
 fix round's verification still finds a BLOCKER, LT1 stops at a clean
 commit with its open holes recorded here.
 
+**LT-S's follow-ups built** (2026-12-05, branch `ltsfu` from `lt1`
+26b34e0, commits LTSfu1..; plan §38.31; not merged). The three items
+above: (1) writes through an element's held views in `for x in &ws` /
+`for x in a` (`x.w.push(1)`) are accepted. The cause was not the kinds
+walk, which already counts them, but the loop's own view, which reborrowed
+the owner's held loans: it is now made through the sequence's place loans
+only (LD300); every `iter_mut` twin accepted, the use-after-free attempts
+(growing the sequence, children of the held view across passes, `break`,
+`continue`, nested loops, closures, swaps, view enums, parameters,
+read-only owners) refused. Kl-only: a write through another copy of an
+element's held view while the loop reads (LD301, main's index-form
+judgement). (2) A `match`/`if let`/`while let`/`is_some` on an element or
+field reached through a read-only view copies into read-only bindings
+(LD302): `match b[0] { Some(W { w }) => .. }` and `b[0].is_some()`
+accepted (V-b1's `match b.o` forms too); binding a whole `W` by name stays
+refused (rustc's `&W` binding mode, left as a cost, with a help). (3)
+LD88's error quotes the loop as written and its help says `(*b).len`;
+main's loop note likewise (LD303). Checks (plan §38.31.5):
+- cmp.py against main 128c315 and against LT1: 0 newly refused, 0 IR
+  differences, and no diagnostics change outside the new tests (against
+  main, only LT1's own 21);
+- cargo test release and debug, 222 + 11,138 each;
+- lt-progs, the boundary corpus and the V-b1 corpus unchanged;
+- the review probes change only verify2's r05, r07, r07b, r08 and r08b,
+  now accepted, as rustc accepts them.
+
 ## 2. Open: the language
 
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by

@@ -40337,3 +40337,97 @@ Only refused programs' texts change.
   naming the pattern.
 - **LD303. Help texts quote code as written and parenthesize a
   non-postfix base** (item 3, and main's loop note with the same flaw).
+
+#### 38.31.5 What was built, and the checks
+
+**The commits** (branch `ltsfu`, from `lt1` 26b34e0):
+- LTSfu1, this section's rules, written before the code;
+- LTSfu2, the code and the unit tests (src/ltsfu_tests.rs, 8 tests):
+  - borrow.rs `H::ForEachRef` borrows through `place_var(sv0)` (LD300);
+  - `match_expr` and `place_value` give the read-only copy (`ro_scrut`,
+    LD302);
+  - check/option.rs gives `ro_pat` to `if let`, `while let` and `let`
+    patterns;
+  - check.rs `elem_view_refused` and its loop call, and loans.rs's loop
+    note, with names.rs `postfix_operand` (LD303);
+- LTSfu3, the tests and the guide (chapter 6's owners paragraph, chapter
+  21's view-struct and owner lists);
+- LTSfu4, this record and OPEN_ITEMS §1g.
+
+Size: src +309 / −20, 212 of it the unit tests; tests and the guide
++642 / −6.
+
+**The tests.**
+- tests/run, each against a Rust twin in ~/.cache/kl-ltsfu-tmp/twins
+  with the same output:
+  - lts_fu_for_held_local: the write forms, through `&ws`;
+  - lts_fu_for_held_param: a parameter, and nested `[dyn][dyn]W`;
+  - lts_fu_for_held_owners: `[2]W`, `box [dyn]W`, a marked struct's
+    field;
+  - lts_fu_for_held_enum: a view enum's payload, `break`/`continue`, a
+    closure, an `Option` field;
+  - lts_fu_ro_match: item 2's element forms;
+  - lts_fu_ro_match_vb1: V-b1's own forms;
+  - lts_fu_kl_only_copy: LD301, whose twin rustc refuses (E0502).
+- tests/fail, 31 programs, each refused:
+  - lts_fu_uaf_* (16), the use-after-free attempts through item 1's
+    freedom: growing the sequence directly, by a swap, through a copy of
+    a parameter, through a view another holder keeps; a child of the
+    held view across passes, past `break`, past `continue`, in a nested
+    loop, in a closure, under a view enum's binding, through another
+    copy; a swap of the held `[dyn]`; a direct write; a store of a child
+    into the element; a callee given both; a read-only owner; clearing
+    an inner owner;
+  - lts_fu_ro_* (13), item 2's: writes through the read-only bindings
+    of `match`, `if let`, `while let` and `let`, and q69's form; whole
+    bindings (by name, `@`, inside a struct pattern, inside a tuple); a
+    binding kept, returned, or given to a callee with a writable view;
+  - lts_fu_texts and lts_fu_texts_note (LD303).
+
+**The checks.** They were run on LTSfu3, whose klc is the final one.
+- **The governing rule** (cmp.py, ~/.cache/kl-ltsfu-tmp/cmp; plain, `-g`
+  and `--checked` builds, x86 runs):
+  - OLD = main 128c315 (klc-main128), over main's tree and its guide's
+    programs (1,927 programs, 12,264 builds): 0 newly refused, 0 IR
+    differences. Diagnostics differ in 21 refused programs, exactly LT1's
+    own list against main (none of this stream's). The 11 run-output
+    differences are the usual noise, in both compilers: paths.kl's
+    address, and programs whose C functions aren't linked.
+  - OLD = LT1 26b34e0 (klc-lt1), over this branch's tree and guide (1,994
+    programs, 12,591 builds): 0 newly refused, 0 IR differences.
+    Diagnostics differ only in this stream's new tests: the 7 run tests
+    (newly accepted) and 28 of the 31 fail tests. No other program's
+    texts change; LD303's loop note changes only where the sequence
+    is dereferenced.
+- **The suites**: `cargo test --release` 222 unit + 11,138 passed, and
+  debug 222 + 11,138 passed (the debug build's instance recheck
+  included). tests/ir.sums gets 21 lines, the 7 new run tests on three
+  targets; none was removed or changed. The bless also wrote 36 lines
+  for LT1's own run tests, which lt1 doesn't record; they are left to
+  LT1's merge.
+- **Unit tests**: src/ltsfu_tests.rs's 8 tests, in both builds.
+- **The corpora** (OLD klc-lt1): no verdict, output or first-error text
+  changed in any of them:
+  - lt-progs: 360 programs, 195 accepted by both;
+  - the boundary corpus: 101 programs, 30 accepted by both;
+  - the V-b1 corpus: 1,200 programs, 737 accepted by both.
+  Every program the corpora hold for these shapes was already a refusal
+  rustc agrees with, or not of the new shapes.
+- **The review probes** (LT-S's core, tools, verify and verify2; V-b1's
+  built reviews; LT's design rounds; LT1's built reviews: 1,488
+  programs). The only verdict changes are verify2's r05, r07, r07b, r08
+  and r08b, newly accepted; rustc accepts each twin. The diagnostics
+  change in LD88's seven loop texts (LD303), and in V-b1's ro13, which is
+  refused now at its write through a read-only binding rather than at
+  the copy.
+- **The new shapes**: each tests/run program's output equals its Rust
+  twin's (rustc 1.99.1), the Kl-only LD301 aside. Every tests/fail
+  program is refused, so no `--checked` run is reached. Twelve write
+  forms are refused against a coexisting read-only view of `ws` (VB30's
+  lend is writable), and accepted without one.
+
+**Left undone.**
+- Item 2's whole binding (`Some(x) => x.w[0]`): rustc's `&W` binding
+  mode, a binding mode Kl doesn't have (§38.31.2), so a cost, with a
+  help.
+- `let (a, n) = b[0]`, which copies into a hidden local: still refused.
