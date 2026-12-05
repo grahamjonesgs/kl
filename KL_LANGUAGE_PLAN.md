@@ -40439,7 +40439,8 @@ are these:
   still a superset, since a static value holds no loans;
 - a callee's stores through a lent view, which are Vbf-23's too
   (invariant 37);
-- `Ev::Merge` (LT1x), which drops every entry.
+- `Ev::Merge` (LT1x), which drops entries (*LT1b2-0c*: LT1x's final
+  merge forgets only the variables whose sets meet the lent closure Λ).
 
 LT1b-2 adds two writers. R1's seeding is exact: a parameter's leaf of
 lifetime `k` holds only views whose loans are `Held(p, k)`, by B3 below.
@@ -40535,7 +40536,7 @@ each stated for both orders.
 *Revised in LT1b2-0b* (§38.30.13). R1 (c) is LD267's (c′): the
 destination at or below one leaf, the value within that leaf's
 placeholder. A destination spanning both lifetimes is "not yet" (m01,
-m01b), and LD155's check becomes a release refusal. LT1b-2a adds (f), no
+m01b), and LD155's check becomes a release refusal. LT1b-2a adds (g), no
 cross-part store into a two-lifetime target (LD268). The R4 row's "not
 re-seeded" is replaced by LD270's re-seeding. The LD157 row's premise is
 LD267's. The X4 row reads "after its definition" (LD269). Each of these
@@ -40550,8 +40551,8 @@ rustc's `3 5`.
 
 #### 38.30.6 The probes (`results.txt`)
 
-*Revised in LT1b2-0b* (n5): 74 probes:
-- 18 wins, three of them with LT1x;
+*Revised in LT1b2-0b* (n5) *and LT1b2-0c* (w19): 75 probes:
+- 19 wins, four of them with LT1x;
 - 28 soundness probes, two of them Kl-only aliasing forms without a Rust
   twin;
 - 10 elision and naming probes;
@@ -40592,6 +40593,7 @@ form.
 | w16 two `'a` words held while pushing through `'o` | `ab cd 2` | `ab cd 2` | `ab cd 2` |
 | w17 w15 then a read after the merge | REF | `4 3` | REF; with LT1x `4 3` |
 | w18 (r1/m04) LT1x's peek inside q95's `Parser<'a, 'o>` | REF | `b 1` | REF (Vbf-23); with LT1x `b 1` (LD270, LD271) |
+| w19 (r2/v01, *LT1b2-0c*) `Two<'a, 'a>` inside a one-lifetime `O<'a>`, `p.t.x = p.t.y` | REF (Vbf-23) | `x y` | REF (Vbf-23); with LT1x `x y` (LT1x's (c): the root isn't split) |
 | s01 u04, `t.y` at `'a` | `y` | REF | REF (`Ev::Ret` per lifetime) |
 | s02 `t.x` at `'b` | REF | REF | REF (`Ev::Ret`) |
 | s03 `'b: 'a` routes both | REF | REF E0597 | REF (liveness) |
@@ -40615,10 +40617,10 @@ form.
 | s21 w05 with one lifetime | REF | REF E0597 | REF (one set, as LT1) |
 | s22 the `'b` part through a local view | REF | REF E0597 | REF (the snapshot's records) |
 | s24, s25 a copy of the writable view given as the read-only one (literal, assignment) | REF (TH) | no twin | REF (TH) |
-| s26 (r1/m01) a store into `x.p: (str<'a>, str<'b>)` from a swapped tuple, then a `'static` result | REF | REF | REF (Vbf-23); with LT1x REF "not yet" (LD267) |
-| s27 (r1/m01b) the same through a nested `Two<'b, 'a>` | REF | REF | the same |
+| s26 (r1/m01) a store into `x.p: (str<'a>, str<'b>)` from a swapped tuple, then a `'static` result | REF (Vbf-23 only: r1/m01_merged_lt1's form, *LT1b2-0c*) | REF | REF (Vbf-23); with LT1x REF "not yet" (LD267) |
+| s27 (r1/m01b) the same through a nested `Two<'b, 'a>` | REF (Vbf-23 only) | REF | the same |
 | s28 (r1/m03) `p.x = p.y` with no bound | REF | REF | REF (Vbf-23); with LT1x: LT1b-2a REF (LD268), LT1b-2b REF (c′) |
-| s29 (r1/m07) a view closure in a `T` field | REF | REF E0505 | REF (whole sets, LD273) |
+| s29 (r1/m07) a view closure in a `T` field | REF (`W<'a, T>`: E0505's shape) | REF E0505 | REF (whole sets, LD273) |
 | e01 `w04` elided | `xx` | REF E0106 | REF "name the lifetime" |
 | e02 E5 on a two-lifetime receiver | `x` | `x` | `x` |
 | e03 e02's result keeps the receiver borrowed | `x` | REF E0506 | REF |
@@ -40704,7 +40706,7 @@ isn't needed.
 | Step | What | Size (src) |
 |---|---|---|
 | **LT1b-2a**: the names (two lifetimes declared, used, elided; the checker reads them as one) | names/regions.rs: `decl` for two with x01–x03's errors and E7's (+55), the leaves (nested declarations, payloads, the "two in one place" refusal) (+60), `header` for two (+30), `trait_impl`'s associated types (+10), `Walk` for two-lifetime uses, `impl_lt` as a list (+45), `Split`/`ret_split` in `FnRegions` (+30), E2's guard, E5, LD136's help for two (+25), `describe` (+10); hir.rs `lt_leaves` (+25). The checker unchanged: two-lifetime values get LT1's one `Held(p, 0)` placeholder labelled with both lifetimes and are checked whole (LD113), which is sound and refuses u05 | **≈ +290** |
-| **LT1b-2b**: the checker | borrow.rs: `Root::Held(id, k)` (+10/−10), the split parameters' events (+15), `part_lt` and `Narrow` at the `Part` sites (+70), `call_shared`'s per-lifetime sources, `Ev::Static` per lifetime, split results' per-lifetime `call_result` and `Records` (+120), `held_text` by lifetime (+15). loans.rs: `Root` (+10), split `ParamHeld`/`Param` with flags and seeding (+60), `held_loans` as a set and `ret_class` (+15), `Narrow`'s and `Records`' transfers and their TH/liveness arms (+75), `returned_lt` per lifetime (+50), `static_arg`'s labels (+15). own.rs (+5). With LT1x, R1 (c) per lifetime (+5) | **≈ +465** |
+| **LT1b-2b**: the checker | borrow.rs: `Root::Held(id, k)` (+10/−10), the split parameters' events (+15), `part_lt` and `Part.narrow` at the `Part` sites (+70), `call_shared`'s per-lifetime sources, `Ev::Static` per lifetime, split results' per-lifetime `call_result` and `Records` (+120), `held_text` by lifetime (+15). loans.rs: `Root` (+10), split `ParamHeld`/`Param` with flags and seeding (+60), `held_loans` as a set and `ret_class` (+15), `Part.narrow`'s and `Records`' transfers and their TH/liveness arms (+75), `returned_lt` per lifetime (+50), `static_arg`'s labels (+15). With LT1x, (c′) and (g): LD267, LD268 (counted in the revision below) | **≈ +465** (*LT1b2-0b*: ≈ +570 with the revision below, own.rs +0) |
 | **LT1b-2c**: tools (LT3's for LT1b-2, small) | hover's `describe` for two (in LT1b-2a); `klc doc` for two-lifetime declarations (+15); LD139's help naming both of an `impl`'s lifetimes (+15); semantic tokens (none new); the guide's Lifetimes section gets two-lifetime structs, the leaves rule and what is "not yet" (guide +60 lines) | **≈ +30** |
 | unit tests (first, in each step) | src/lt1b2_tests.rs | **≈ +180** |
 | test programs | tests/run `lifetimes_two_*` (the W, E and K probes), tests/fail `lifetimes_two_*` (S, X and C, each with its message) | +1,200–1,600 lines |
@@ -41024,9 +41026,11 @@ the destination's, a proof no probe needs. It is unprobed and listed in
 
 **M1, LT1b-2a (LD268).** In LT1b-2a the checker has one placeholder per
 two-lifetime target, so (c′) can't be stated there. LT1b-2a changes LT1x's
-R1 by adding (f): **the via's target holds no two-lifetime declaration**.
+R1 by adding (g) (*LT1b2-0c*: LT1x 0328bb4 already has an (f)): **the
+via's target is not a two-lifetime declaration** (*LT1b2-0c*: keyed on
+the root, below).
 Otherwise the store is refused "not yet" with LD267's message. LT1b-2b
-replaces (f) with (c′). m03 (s28) is refused by every step. §38.30.7's
+replaces (g) with (c′); LT1x's own (f) is untouched. m03 (s28) is refused by every step. §38.30.7's
 cmp gains (1′): LT1b-2b against LT1b-2a over the new tests. No program
 LT1b-2a accepts may be refused by LT1b-2b but those listed.
 
@@ -41072,7 +41076,9 @@ whose callee stores within one of `inner`'s leaves, which lies within one
 of `t`'s.
 
 **m3, re-seeding after the merge (LD270).** LT1b-2 changes LT1x's R4:
-after `Ev::Merge` drops every entry, the entries of each split
+after `Ev::Merge` (*LT1b2-0c*, n-a: LT1x's final, precise merge, which
+forgets only the variables whose sets meet Λ; re-seeding restores only
+what it forgot) drops their entries, the entries of each split
 parameter's `ParamHeld` value (and a split by-value parameter's `Param`
 value) are seeded again as R1 seeds them at entry: each leaf of `k` gets
 `{Held(p, k)}`. Nothing else is re-seeded: locals, snapshots and
@@ -41181,7 +41187,7 @@ and which are predicted, and has the new rows.
   answer, and the held entries stay lifetime-uniform (m01, m01b).
   Cost: a whole two-lifetime part stored across parts.
 - **LD268. LT1b-2a refuses every cross-part store into a two-lifetime
-  target** (LT1x's R1 gains (f)). LT1b-2b replaces (f) with LD267. Why:
+  target** (LT1x's R1 gains (g)). LT1b-2b replaces (g) with LD267. Why:
   LT1b-2a's one placeholder can't tell the lifetimes apart, so LT1x's (c)
   would accept stores across them that rustc refuses (m03).
 - **LD269. Narrowing is a field of `Ev::Part`**, applied by the `Part`
@@ -41232,3 +41238,80 @@ gains LD268). **25 decisions** in all (LD250–LD274).
    two-lifetime programs, so LT1b-2b's corpus must add them: a peeking
    lexer inside a split struct, with snapshots of parts held across the
    call.
+
+#### 38.30.14 The verification's NITs (LT1b2-0c)
+
+The verification of LT1b2-0b (~/.cache/kl-lt1b2-review/verify1.md,
+probes r2/) found 0 BLOCKER, 0 MAJOR, 0 MINOR and 4 NIT, and judged
+LT1b-2 ready to build after LT1x. The four NITs are answered here, and
+marked *LT1b2-0c* where the text above changes.
+
+- **n-a, LD270 against LT1x's final merge.** LT1x 0328bb4's R4 is the
+  precise form: it forgets only the variables whose sets meet the lent
+  closure Λ. LD270 is restated as **"after `Ev::Merge`, re-seed each
+  split parameter's held entries that the merge forgot"**. A parameter
+  whose entries weren't forgotten keeps them, so the rule is the same
+  in effect, and its argument (§38.30.13) is unchanged.
+  - Λ is built from the call's lent views, including `held_lend`'s
+    snapshots. LD269 narrows these at their definition.
+  - A narrowed snapshot of a parameter's part (`&self.lx`:
+    `{place, Held(self, 0)}`) leaves out variables that hold only the
+    other lifetime's loans. The callee can't reach those parts: by
+    LD267, every store it makes lies within one leaf of the lent part.
+    So leaving them out of Λ is sound.
+  - §38.30.8's LT1b-2b row now names `Part.narrow`, not `Narrow`. Its
+    old "R1 (c) per lifetime (+5)" is counted in LT1b2-0b's revision
+    (LD267, LD268).
+- **n-b, the clause's name.** LT1x 0328bb4's R1 already has an (f) (the
+  target is a view struct or enum, and the destination path is
+  non-empty). LD268's clause is renamed **(g)**. LT1b-2b replaces (g),
+  never LT1x's (f).
+- **n-c, keyed on the root's declaration (LD267, LD269, LD273).** The
+  rules now look at the root declaration, not at any two-lifetime
+  declaration below it (r2/v01: `O<'a> { t: Two<'a, 'a>, n: i64 }`,
+  `p.t.x = p.t.y`).
+  - **The store test.** (c′) applies only when the via's target is
+    itself a **split** two-lifetime declaration, whose instance's type
+    arguments hold no view. Otherwise:
+    - a two-lifetime target kept whole by LD273 gets (g)'s refusal,
+      since its one placeholder can't tell the lifetimes apart;
+    - any other target, a one-lifetime declaration such as `O<'a>`
+      included, gets LT1x's (c) unchanged. Every position in it has the
+      target's one lifetime, nested `Two<'a, 'a>` included.
+
+    (g) in LT1b-2a is keyed the same way: it refuses only when the via's
+    target is a two-lifetime declaration.
+  - **The narrowing.** `part_lt` starts from the source variable's type.
+    It walks only through tuples, `Option`s, `Result`s and enum payloads
+    to the first split two-lifetime declaration. It never narrows below
+    a one-lifetime declaration, or below a two-lifetime instance kept
+    whole. So `o.t.x` of v01 isn't narrowed. The X4 restatement (LD269)
+    reads "the keep set is the union of every leaf of the part's
+    lifetimes in the split declaration at the root of the read" (the
+    root of the read: the source's type, or the first declaration
+    reached through by-value aggregates). LT1x's permutations inside a
+    one-lifetime `O` then never meet a narrowed set.
+  - **LD273's decision.** The callee and the caller both decide
+    split-ness from the **instance type**. `FnRegions`' `split` comes
+    from the template's signature, and an instance's recheck (mono's
+    `check_funcs`) and the caller's routing each read the instance's
+    type arguments. A position whose instance type holds a view is not
+    split on either side. Their placeholders and routing then agree: one
+    placeholder, with the whole set routed.
+  - **v01** is added to the probes as **w19**. LT1b-2 alone refuses it
+    (Vbf-23). With LT1x it is accepted with rustc's `x y`, by LT1x's (c)
+    in the one-lifetime `O`.
+- **n-d, the merged column.** `gen.py` now writes a hand-made
+  one-lifetime form (`NAME.one.kl`) where the automatic merge doesn't
+  compile, and `run.py` builds it with LT1:
+  - for s26 and s27, r1/m01_merged_lt1.kl's form (`P<'a>` holding two
+    tuples, or two `Two<'a>`, with `x: *P<'static>`), which LT1 refuses
+    only by Vbf-23. So the attack reaches LT1x's R1, which (c′) (and
+    LD267's spanning refusal) must refuse;
+  - for s29, the one-lifetime `W<'a, T>`, which LT1 refuses as rustc
+    does (E0505's shape).
+
+**Size and decisions.** The size is unchanged (≈ +900 src, +210 unit
+tests): the root test replaces "on the destination's path" in the same
+code. There is no new decision. LD267, LD268, LD269, LD270 and LD273 are
+restated as above, so there are **25 decisions** (LD250–LD274).

@@ -1866,7 +1866,7 @@ constructors and two-lifetime values read apart.
   `Vid`. Its merge forgets LT1b-2's records too.
 - **The governing rule** holds because every rule is keyed on a
   two-lifetime declaration, which main and LT1 refuse.
-- **Probes.** 74 with Rust twins (~/.cache/kl-lt1b2-tmp/probes; LT1b-2's
+- **Probes.** 74 (75 with LT1b2-0c's w19) with Rust twins (~/.cache/kl-lt1b2-tmp/probes; LT1b-2's
   verdicts are predicted, the others measured). One Kl-only acceptance
   is listed (k01: records follow a part assignment; NLL refuses and
   Polonius accepts). There are 14 refusals that rustc accepts: 8
@@ -1889,6 +1889,15 @@ constructors and two-lifetime values read apart.
   - The new costs: a constructor's writable flag (LD272) and
     `Two<'a, 'a>` stores (LD274).
   - Instances with view type arguments are kept whole (LD273).
+- **LT1b2-0c: the verification's NITs** (verify1: 0 BLOCKER, 0 MAJOR,
+  0 MINOR, 4 NIT; plan §38.30.14). LT1b-2 is ready to build after LT1x.
+  - LD270 re-seeds only what LT1x's precise merge forgot.
+  - LD268's clause is LT1x's R1 (g).
+  - (c′) and the narrowing are keyed on a split root declaration, decided
+    from the instance type on both sides; `O<'a> { t: Two<'a, 'a> }` is
+    a win with LT1x (w19).
+  - The merged column of s26, s27 and s29 now reaches the attack.
+  - There are 75 probes.
 
 ## 2. Open: the language
 
