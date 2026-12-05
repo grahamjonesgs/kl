@@ -1,0 +1,28 @@
+// Milestone LT1x (plan §38.28.5, probe s08): m0 through a `*dyn Perm` call
+// of an `impl` that stores across parts. LT1x refuses it; rustc refuses it
+// too (E0502).
+
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+trait Perm { fn perm(var self); }
+impl Perm for S { fn perm(var self) { self.r1 = self.r2; } }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    *t.1
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+
+    let w: *[dyn]i64 = &v2;
+    var s = S { r1: &v1, r2: w };
+    { let d: *dyn Perm = &s; d.perm(); }
+    var t = (s, &v3);
+    t.0.r2 = &v1;
+    t.1 = w;
+    let r: *const i64 = &t.0.r1[0];
+    print(f((t.1, r)), "\n");
+}
+
+// error: can't store `self.r2` in `self.r1`: through `self`, a `S` may only take views of what it holds
+// error: a store from one of a `S`'s parts into another isn't in Kl yet in a trait's method: its callers can't see it

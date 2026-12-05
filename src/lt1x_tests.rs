@@ -333,3 +333,153 @@ fn empty_xpart_same_graph() {
     }
     assert!(n > 20, "sampled {n}");
 }
+
+// ---- LT1x-b: R1, the cross-part store --------------------------------------
+
+const LEXER: &str = "struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+}
+";
+
+const S2: &str = "struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }\n";
+
+/// The message and notes of the one error, which must be the held write's.
+fn held_refusal(text: &str) -> String {
+    let e = refused(text);
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(e[0].contains("may only take views of what it holds"), "{e:?}");
+    e[0].clone()
+}
+
+/// R1 accepts the peek (w01) and q12b (w02), and their functions are xpart.
+#[test]
+fn r1_accepts() {
+    seed(&[]);
+    accepted(&format!("{LEXER}impl Lexer {{ fn peek(var self) -> Option<str> {{ if self.peeked.is_none() {{ self.peeked = self.next_word(); }} self.peeked }} }}
+fn main() {{ let t = format(\"ab\"); var lx = Lexer {{ src: t, pos: 0, peeked: None }}; print(lx.peek().unwrap(), lx.peek().unwrap(), \"\\n\"); }}
+"));
+    let x = xtrace();
+    assert!(x[0].1.iter().any(|n| n.ends_with("peek")) && x[0].1.contains("main"), "{x:?}");
+    assert!(!x[0].1.iter().any(|n| n.ends_with("next_word")), "{x:?}");
+    seed(&[]);
+    accepted("struct Two<'a> { a: []const i64, b: []const i64 }
+impl Two { fn same(var self) { self.a = self.b; } }
+fn main() { let x = [1, 2]; let y = [3, 4]; var t = Two { a: x[..], b: y[..] }; t.same(); print(t.a[0], \" \", t.b[0], \"\\n\"); }
+");
+}
+
+/// R1 (a): a copy of the parameter view is the same held value (w15).
+#[test]
+fn r1_param_copy() {
+    seed(&[]);
+    for body in ["let q = lx; q.peeked = q.next_word();", "let q = &*lx; q.peeked = q.next_word();"] {
+        accepted(&format!("{LEXER}fn prime(lx: *Lexer) {{ {body} }}
+fn main() {{ let t = format(\"ab\"); var lx = Lexer {{ src: t, pos: 0, peeked: None }}; prime(&lx); print(lx.peeked.unwrap(), \"\\n\"); }}
+"));
+    }
+}
+
+/// Each of R1's conditions false: refused, with its note (R6).
+#[test]
+fn r1_refusals() {
+    seed(&[]);
+    // (a) a local view (c01).
+    let e = held_refusal(&format!("{LEXER}fn main() {{ let t = format(\"ab\"); var lx = Lexer {{ src: t, pos: 0, peeked: None }}; let q = &lx; q.peeked = Some(q.src[0..1]); print(lx.peeked.unwrap(), \"\\n\"); }}\n"));
+    assert!(e.contains("through a local view (`q`), a part takes only its own views"), "{e}");
+    // (a) a view read from a held position (c10).
+    let e = held_refusal(&format!("{S2}struct O2<'a> {{ sv: *S, n: i64 }}
+impl O2 {{ fn m2(var self) {{ self.sv.r1 = self.sv.r2; }} }}
+fn main() {{ var v1: [dyn]i64 = []; v1.push(1); var v2: [dyn]i64 = []; v2.push(2); var s = S {{ r1: &v1, r2: &v2 }}; {{ var o = O2 {{ sv: &s, n: 0 }}; o.m2(); }} print(s.r1[0], \"\\n\"); }}
+"));
+    assert!(e.contains("`self.sv` is a view `self` holds: store through `sv`'s own parameter"), "{e}");
+    // (b) a value read through a view the target holds (c11, LD162, LD164).
+    let e = held_refusal(&format!("{S2}struct O<'a> {{ sv: *const S, x: *const [dyn]i64 }}
+impl O {{ fn m(var self) {{ self.x = self.sv.r1; }} }}
+fn main() {{ var v1: [dyn]i64 = []; v1.push(1); var v2: [dyn]i64 = []; v2.push(2); let s = S {{ r1: &v1, r2: &v2 }}; var o = O {{ sv: &s, x: &v2 }}; o.m(); print(o.x[0], \"\\n\"); }}
+"));
+    assert!(e.contains("`self.sv.r1` is read through a view `self` holds, not from `self`'s own parts"), "{e}");
+    // (c) a child stored across parts (c08): LT1's notes.
+    let e = held_refusal("struct S<'a> { p: *const i64, r2: *const [dyn]i64 }
+impl S { fn point(var self) { self.p = &self.r2[0]; } }
+fn main() { var v1: [dyn]i64 = []; v1.push(1); var v2: [dyn]i64 = []; v2.push(2); var s = S { p: &v1[0], r2: &v2 }; s.point(); print(*s.p, \"\\n\"); }
+");
+    assert!(!e.contains("part takes only") && !e.contains("isn't in Kl yet"), "LT1's notes only: {e}");
+    // (d) a target holding a writable view (c02).
+    let e = held_refusal("struct WLexer<'a> { src: str, pos: i64, peeked: Option<str>, out: *[dyn]i64 }
+impl WLexer {
+    fn next_word(var self) -> Option<str> { if self.pos >= self.src.len { return None; } let s = self.pos; self.pos += 1; self.out.push(s); Some(self.src[s..s + 1]) }
+    fn peek(var self) -> Option<str> { if self.peeked.is_none() { self.peeked = self.next_word(); } self.peeked }
+}
+fn main() { let t = format(\"ab\"); var v: [dyn]i64 = []; var lx = WLexer { src: t, pos: 0, peeked: None, out: &v }; print(lx.peek().unwrap(), \"\\n\"); }
+");
+    assert!(e.contains("`self.peeked` may take another part's view only while the `WLexer` holds no writable view, and `out` is one"), "{e}");
+    // (d) a type parameter (c12, LD161).
+    let e = held_refusal("struct Lexer<'a, T> { src: str, pos: i64, peeked: Option<str>, tag: T }
+impl<T> Lexer<T> {
+    fn next_word(var self) -> Option<str> { if self.pos >= self.src.len { return None; } let s = self.pos; self.pos += 1; Some(self.src[s..s + 1]) }
+    fn peek(var self) -> Option<str> { if self.peeked.is_none() { self.peeked = self.next_word(); } self.peeked }
+}
+fn main() { let t = format(\"ab\"); var lx = Lexer { src: t, pos: 0, peeked: None, tag: 7 }; print(lx.peek().unwrap(), \"\\n\"); }
+");
+    assert!(e.contains("`Lexer<T>`'s `T` may hold a writable view, as far as this generic `impl` knows"), "{e}");
+    // (e) an `impl`'s method (s08), a provided body (s21), a closure.
+    let e = held_refusal(&format!("{S2}trait Perm {{ fn perm(var self); }}
+impl Perm for S {{ fn perm(var self) {{ self.r1 = self.r2; }} }}
+fn main() {{ var v1: [dyn]i64 = []; v1.push(1); var s = S {{ r1: &v1, r2: &v1 }}; {{ let d: *dyn Perm = &s; d.perm(); }} }}
+"));
+    assert!(e.contains("isn't in Kl yet in a trait's method: its callers can't see it"), "{e}");
+    let e = held_refusal(&format!("{S2}trait Stepper {{ fn step(self, s: *S) {{ s.r1 = s.r2; }} }}
+struct U {{ n: i64 }}
+impl Stepper for U {{}}
+fn main() {{ var v1: [dyn]i64 = []; v1.push(1); var s = S {{ r1: &v1, r2: &v1 }}; let u = U {{ n: 0 }}; {{ let d: *const dyn Stepper = &u; d.step(&s); }} }}
+"));
+    assert!(e.contains("isn't in Kl yet in a trait's provided method"), "{e}");
+    let e = refused(&format!("{S2}fn main() {{ var v1: [dyn]i64 = []; v1.push(1); var s = S {{ r1: &v1, r2: &v1 }}; var c = |p: *S| {{ p.r1 = p.r2; }}; c(&s); }}\n"));
+    assert!(e.iter().any(|m| m.contains("isn't in Kl yet in a closure") || m.contains("may only take")), "{e:?}");
+    // (f) an owner target (c13), and a whole store through a view of a view
+    // struct (c14).
+    let e = held_refusal("struct Lexer<'a> { src: str, pos: i64 }
+fn rev(a: *const [dyn]Lexer) -> [dyn]Lexer { var out: [dyn]Lexer = []; var i = a.len; while i > 0 { i -= 1; out.push(a[i]); } out }
+fn flip(all: *[dyn]Lexer) { *all = rev(all); }
+fn main() { let t = format(\"ab\"); var all: [dyn]Lexer = []; all.push(Lexer { src: t[0..1], pos: 0 }); flip(&all); print(all[0].src, \"\\n\"); }
+");
+    assert!(e.contains("through a view of a `[dyn]Lexer`, only its elements' own views may be stored back"), "{e}");
+    let e = held_refusal(&format!("{S2}fn flip(s: *const S) -> S {{ S {{ r1: s.r2, r2: s.r1 }} }}
+impl S {{ fn rot(var self) {{ *self = flip(self); }} }}
+fn main() {{ var v1: [dyn]i64 = []; v1.push(1); var v2: [dyn]i64 = []; v2.push(2); var s = S {{ r1: &v1, r2: &v2 }}; s.rot(); print(s.r1[0], \"\\n\"); }}
+"));
+    assert!(e.contains("a whole store of a non-literal value through `self` isn't in Kl yet: assign its fields"), "{e}");
+    // (No xpart function in any of these.)
+    assert!(xtrace().iter().all(|(k, x)| k == "xpart" && x.is_empty()), "{:?}", xtrace());
+}
+
+/// Vbf-23's verdicts are unchanged: its store-back attacks in tests/fail
+/// stay refused, and g06's store-backs are accepted with no xpart function.
+#[test]
+fn vbf23_unchanged() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fail");
+    let mut n = 0;
+    for name in ["viewstructs_fix_inexact_permute", "viewstructs_fix_inexact_permute_callee", "viewstructs_fix_inexact_permute_tuple", "viewstructs_fix_inexact_one_view_moved", "viewstructs_fix_inexact_whole_write", "viewstructs_fix_inexact_method", "viewstructs_fix_inexact_view_local", "viewstructs_fix_inexact_some_match", "lts_storeback_owner"] {
+        let text = std::fs::read_to_string(dir.join(format!("{name}.kl"))).unwrap();
+        seed(&[]);
+        refused(&text);
+        n += 1;
+    }
+    assert_eq!(n, 9);
+    seed(&[]);
+    accepted("struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer {
+    fn rest(self) -> str { self.src[self.pos..] }
+    fn skip(var self) { self.src = self.src[1..]; }
+    fn keep(var self) { self.src = self.rest(); }
+}
+fn main() { let t = format(\"abc\"); var lx = Lexer { src: t, pos: 0 }; lx.skip(); lx.keep(); print(lx.src, \"\\n\"); }
+");
+    assert!(xtrace().iter().all(|(k, x)| k == "xpart" && x.is_empty()), "{:?}", xtrace());
+}

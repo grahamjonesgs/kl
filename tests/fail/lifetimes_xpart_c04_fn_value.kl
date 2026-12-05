@@ -1,0 +1,31 @@
+// Milestone LT1x (plan §38.28.5, probe c04): a function value of a function
+// that stores across parts. LT1x refuses it; rustc accepts it (`a`): a cost.
+
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+    fn next(var self) -> Option<str> {
+        if self.peeked.is_some() { return take(&self.peeked); }
+        self.next_word()
+    }
+}
+
+fn prime(lx: *Lexer) { lx.peeked = lx.next_word(); }
+fn main() {
+    let t = format("ab");
+    var lx = Lexer { src: t, pos: 0, peeked: None };
+    let f: fn(*Lexer) = prime;
+    f(&lx);
+    print(lx.peeked.unwrap(), "\n");
+}
+
+// error: `prime` stores into one of its parameter's parts from another, which a function type can't say: call it directly

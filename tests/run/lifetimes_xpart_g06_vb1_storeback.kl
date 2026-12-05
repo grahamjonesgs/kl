@@ -1,0 +1,20 @@
+// Milestone LT1x (plan §38.28.5, probe g06): V-b1's store-backs (`self.src =
+// self.src[1..]`, a held result stored back): Vbf-23 accepts first, nothing
+// is xpart. LT1x accepts it; rustc: `bc c`.
+
+struct Lx<'a> { src: str }
+impl Lx {
+    fn skip(var self) -> str { self.src[1..] }
+    fn adv(var self) { self.src = self.src[1..]; }
+    fn adv2(var self) { self.src = self.skip(); }
+}
+fn main() {
+    let t = format("abc");
+    var lx = Lx { src: t };
+    lx.adv();
+    print(lx.src, " ");
+    lx.adv2();
+    print(lx.src, "\n");
+}
+
+// out: bc c

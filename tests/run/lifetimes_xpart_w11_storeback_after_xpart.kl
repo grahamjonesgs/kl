@@ -1,0 +1,19 @@
+// Milestone LT1x (plan §38.28.5, probe w11): an O holding a writable view
+// calls the read-only S's cross-part `perm`, then stores `s.r2`'s old value
+// back (Vbf-23's exact store-back). LT1x accepts it; rustc: `2 2`.
+
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+impl S { fn perm(var self) { self.r1 = self.r2; } }
+struct O<'a> { s: S, w: *[dyn]i64 }
+impl O { fn m(var self) { let x = self.s.r2; self.s.perm(); self.s.r2 = x; self.w.push(7); } }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+
+    var o = O { s: S { r1: &v1, r2: &v2 }, w: &v3 };
+    o.m();
+    print(o.s.r1[0], " ", o.s.r2[0], "\n");
+}
+
+// out: 2 2

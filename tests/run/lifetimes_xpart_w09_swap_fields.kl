@@ -1,0 +1,15 @@
+// Milestone LT1x (plan §38.28.5, probe w09): `swap(&self.a, &self.b)` of two
+// read-only view-struct fields (both sides cross-part). LT1x accepts it;
+// rustc: `y x`.
+
+struct In<'a> { s: str }
+struct Two<'a> { a: In, b: In }
+impl Two { fn sw(var self) { swap(&self.a, &self.b); } }
+fn main() {
+    let t = format("xy");
+    var w = Two { a: In { s: t[0..1] }, b: In { s: t[1..2] } };
+    w.sw();
+    print(w.a.s, " ", w.b.s, "\n");
+}
+
+// out: y x

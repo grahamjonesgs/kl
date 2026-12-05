@@ -1,0 +1,16 @@
+// Milestone LT1x (plan §38.28.5, probe w03): w06: q12b over two `[dyn]`
+// locals. LT1x accepts it; rustc: `3 3`.
+
+struct P<'a> { a: []const i64, b: []const i64 }
+impl P {
+    fn same(var self) { self.a = self.b; }
+}
+fn main() {
+    var x: [dyn]i64 = []; x.push(1);
+    var y: [dyn]i64 = []; y.push(3);
+    var p = P { a: x[..], b: y[..] };
+    p.same();
+    print(p.a[0], " ", p.b[0], "\n");
+}
+
+// out: 3 3

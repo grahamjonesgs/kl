@@ -1,0 +1,35 @@
+// Milestone LT1x (plan §38.28.5, probe w14): the review's MAJOR 2 (c11): a
+// TH tuple that shares no loan with `lx.peek()`'s lent loans keeps its
+// records (LD150 as revised). LT1x accepts it; rustc: `a 1`.
+
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+}
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    *t.1
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v3: [dyn]i64 = []; v3.push(3);
+    let c: *const [dyn]i64 = &v1;
+    var t = (c, &v3);
+    let s = format("ab");
+    var lx = Lexer { src: s, pos: 0, peeked: None };
+    print(lx.peek().unwrap(), "\n");
+    let r: *const i64 = &t.0[0];
+    print(f((t.1, r)), "\n");
+}
+
+// out: a
+// out: 1

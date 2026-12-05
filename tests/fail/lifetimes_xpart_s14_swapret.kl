@@ -1,0 +1,20 @@
+// Milestone LT1x (plan §38.28.5, probe s14): a function returning a part
+// read before its own cross-part store (its class says "the part"), then the
+// old part's source freed. LT1x refuses it; rustc refuses it too (E0597).
+
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+impl S { fn swapret(var self) -> *const [dyn]i64 { let x = self.r1; self.r1 = self.r2; x } }
+fn main() {
+    var v2: [dyn]i64 = []; v2.push(2);
+    var s = S { r1: &v2, r2: &v2 };
+    var r: *const [dyn]i64 = &v2;
+    {
+        var v1: [dyn]i64 = []; v1.push(1);
+        s.r1 = &v1;
+        r = s.swapret();
+    }
+    let junk = format("XXXXXXXX");
+    print(r[0], junk, "\n");
+}
+
+// error: `v1` is dropped here, at the end of its block, while a view of it is in use

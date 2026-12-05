@@ -1,0 +1,16 @@
+// Milestone LT1x (plan §38.28.5, probe w02): q12b: `self.a = self.b` of two
+// `[]const i64` fields. LT1x accepts it; rustc: `3 3`.
+
+struct Two<'a> { a: []const i64, b: []const i64 }
+impl Two {
+    fn same(var self) { self.a = self.b; }
+}
+fn main() {
+    let x = [1, 2];
+    let y = [3, 4];
+    var t = Two { a: x[..], b: y[..] };
+    t.same();
+    print(t.a[0], " ", t.b[0], "\n");
+}
+
+// out: 3 3

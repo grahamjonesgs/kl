@@ -1,0 +1,15 @@
+// Milestone LT1x (plan §38.28.5, probe c08): `self.p = &self.r2[0]`: a view
+// made through a held view, stored at another part. LT1x refuses it; rustc
+// accepts it (`2`): a cost.
+
+struct S<'a> { p: *const i64, r2: *const [dyn]i64 }
+impl S { fn point(var self) { self.p = &self.r2[0]; } }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var s = S { p: &v1[0], r2: &v2 };
+    s.point();
+    print(*s.p, "\n");
+}
+
+// error: can't store this view in `self.p`: through `self`, a `S` may only take views of what it holds

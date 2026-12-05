@@ -129,6 +129,52 @@ fn base_exact(_p: &[u32], exact: bool) -> bool {
     exact
 }
 
+/// Does the path `p` from a value of type `t` stay in its own parts, by
+/// value (milestone LT1x, R1 (b), LD164): each step a field of a tuple-like
+/// struct or a variant's value, never through a view or an owner; and, for
+/// an inexact path (somewhere within the part), does every view inside the
+/// part view what holds no views (a reslice of one is still one of its own
+/// parts, a view read through one isn't)? Else whether it left them
+/// through an owner.
+fn own_part(t: &Type, p: &[u32], exact: bool, d: &crate::types::Defs, prog: &Program) -> Result<(), bool> {
+    // (Ok, or Err(whether an owner is where it fails).)
+    fn leaf_views(t: &Type, d: &crate::types::Defs, prog: &Program, depth: usize) -> Result<(), bool> {
+        use crate::types::{view_like, Type as T};
+        if depth > 8 {
+            return Err(false);
+        }
+        match t {
+            _ if !view_like(t, d) => Ok(()),
+            _ if crate::types::lts_owner(t, d) => Err(true),
+            T::Str => Ok(()),
+            T::Ptr(x, _) | T::Slice(x, _) if !view_like(x, d) => Ok(()),
+            T::Struct(sid) if crate::types::tuple_like(t, d) => prog.structs[*sid].fields.iter().try_for_each(|(_, f)| leaf_views(f, d, prog, depth + 1)),
+            T::Tagged(eid) => prog.enums[*eid].variants.iter().try_for_each(|v| v.fields.iter().try_for_each(|f| leaf_views(f, d, prog, depth + 1))),
+            _ => Err(false),
+        }
+    }
+    let mut t = t.clone();
+    let mut i = 0;
+    while i < p.len() {
+        let next = match &t {
+            Type::Struct(sid) if crate::types::tuple_like(&t, d) => {
+                let f = prog.structs[*sid].fields.get(p[i] as usize).map(|f| f.1.clone());
+                i += 1;
+                f
+            }
+            Type::Tagged(eid) if p[i] & crate::borrow::VARIANT != 0 && i + 1 < p.len() && !crate::types::lts_owner(&t, d) => {
+                let f = prog.enums[*eid].variants.get((p[i] & !crate::borrow::VARIANT) as usize).and_then(|v| v.fields.get(p[i + 1] as usize).cloned());
+                i += 2;
+                f
+            }
+            _ => None,
+        };
+        let Some(n) = next else { return Err(crate::types::lts_owner(&t, d)) };
+        t = n;
+    }
+    if exact { Ok(()) } else { leaf_views(&t, d, prog, 0) }
+}
+
 /// Is one path a prefix of the other?
 fn related(a: &[u32], b: &[u32]) -> bool {
     a.starts_with(b) || b.starts_with(a)
@@ -1191,7 +1237,13 @@ impl<'a> Loans<'a> {
         }
         // (Milestone LT1x, R1, LD158: tried only where Vbf-23 refuses; a
         // refusal keeps LT1's error and gains one note.)
-        let xnote: Option<String> = None;
+        let xnote = match self.cross_part(st, n, via, path, dest, src, holder, ty) {
+            Ok(()) => {
+                self.cross.set(true);
+                return None;
+            }
+            Err(note) => note,
+        };
         let what = match src {
             Some(t) => format!("`{t}`"),
             None => "this view".to_string(),
@@ -1217,6 +1269,138 @@ impl<'a> Loans<'a> {
             l,
             4,
         ))
+    }
+
+    /// R1 (milestone LT1x, plan §38.28.2, LD153–LD155, LD158): a store
+    /// Vbf-23 refused is a cross-part store, accepted, when (e) the function
+    /// is a plain one; (a) the via is a view parameter's held value itself
+    /// (or a copy of it); (b) the value lies in that same held value; (c)
+    /// its loans are among the via's; (d) the target holds no writable view;
+    /// and (f) the target is a view struct or enum, written below its top.
+    /// Then the store moves a read-only view the target held to another of
+    /// its parts (§38.28.3). Else the note for the refusal, by its real
+    /// cause (R6; None: LT1's notes say it).
+    #[allow(clippy::too_many_arguments)]
+    fn cross_part(&self, st: &State, n: Var, via: Var, path: &[u32], dest: &str, src: Option<&str>, holder: &str, ty: &str) -> Result<(), Option<String>> {
+        use crate::types::{has_param, holds_writable, view_struct, viewed_struct};
+        let d = self.prog.defs();
+        // (e) A plain function (LD152): not a closure's body, a trait's
+        // method (an `impl`'s, `Drop`'s, a provided body: decided on the
+        // program) or an `export fn`. Its callers can't see it.
+        let id = self.prog.funcs.iter().position(|g| std::ptr::eq(g, self.f));
+        let kind = match id {
+            None => Some("this function"),
+            Some(id) => {
+                let base = self.f.inst.as_ref().map_or(id, |(g, _)| *g);
+                if self.prog.closure_shown(id).is_some() {
+                    Some("a closure")
+                } else if crate::types::trait_method_of(base, &d).is_some() {
+                    Some("a trait's provided method")
+                } else if self.prog.is_trait_method(id) {
+                    Some("a trait's method")
+                } else if matches!(self.f.abi, crate::ast::FnAbi::Export(_)) {
+                    Some("an exported function")
+                } else {
+                    None
+                }
+            }
+        };
+        if let Some(k) = kind {
+            return Err(Some(format!("a store from one of a `{ty}`'s parts into another isn't in Kl yet in {k}: its callers can't see it")));
+        }
+        // (c) The value's loans are among the via's (its held set): a value
+        // from another parameter, a child made through what it holds or a
+        // view of the struct's own place isn't (a setter's or a child's:
+        // LT1's notes say it; told first, as the real cause, R6).
+        if !st.get(n).is_subset(st.get(via)) {
+            return Err(None);
+        }
+        // A value made fresh (LD108): a view read from a held position.
+        let fresh = |v: Vid| matches!(v, Vid::At(b, i) if matches!(self.cfg.blocks[b as usize].evs.get(i as usize), Some(Ev::Fresh(_))));
+        // (a) The via is a view parameter's held value itself, or a copy of
+        // it (LD153).
+        let base = self.whole_origin(st, via);
+        let param = match &base {
+            Some((vid, bp, true)) if bp.is_empty() => self.held_loans.borrow().iter().find(|(_, (_, hv))| hv == vid).map(|(p, (h, _))| (*p, *h)),
+            _ => None,
+        };
+        let Some((p, h)) = param else {
+            // (A view read from a held position: through what a parameter
+            // holds, or LD108's fresh value.)
+            let held_pos = base.as_ref().is_some_and(|(vid, _, _)| fresh(*vid) || self.held_loans.borrow().values().any(|(_, hv)| hv == vid));
+            if held_pos && let Some((root, field)) = holder.rsplit_once('.') {
+                return Err(Some(format!("`{holder}` is a view `{root}` holds: store through `{field}`'s own parameter, in a method of `{ty}`")));
+            }
+            let through = if holder.contains('.') { format!("through `{holder}`, which isn't the function's view parameter") } else { format!("through a local view (`{holder}`)") };
+            return Err(Some(format!("{through}, a part takes only its own views; store through the function's parameter, or call a method that does")));
+        };
+        debug_assert!(st.get(via).iter().all(|&l| l == h), "LT1x: a parameter's held value holds its H_p only");
+        // (f, its first half) The target is a view struct or enum: a whole
+        // store through a view of an owner fails closed (the review's NIT 1).
+        let Some(target) = viewed_struct(&self.f.locals[p].ty, &d) else { return Err(None) };
+        if !view_struct(&target, &d) {
+            return Err(Some(format!("through a view of a `{ty}`, only its elements' own views may be stored back: a whole store across them isn't in Kl yet")));
+        }
+        // (b) The value lies in that same held value, in its own parts
+        // (LD162, LD164: as built, a value read through a view the target
+        // holds gets the via's own value at a path through that view,
+        // `[sv, r1]`, or LD108's fresh one; the path must stay in the
+        // target's parts by value, and an inexact one end where no view of
+        // views lies). A value from where klc can't tell is a setter's.
+        let vid = base.as_ref().map(|b| b.0);
+        let what = src.map_or_else(|| "this view".to_string(), |t| format!("`{t}`"));
+        let through = |owner: bool| {
+            let how = if owner { format!("from inside an owner `{holder}` holds") } else { format!("through a view `{holder}` holds") };
+            Err(Some(format!("{what} is read {how}, not from `{holder}`'s own parts: storing it would need a setter's store effect")))
+        };
+        match st.origin.get(&n) {
+            Some((v, op, ex)) if Some(*v) == vid => {
+                if let Err(owner) = own_part(&target, op, *ex, &d, self.prog) {
+                    return through(owner);
+                }
+            }
+            Some((v, _, _)) if fresh(*v) => return through(false),
+            _ => return Err(None),
+        }
+        // (d) The target holds no writable view, by type (LD154, LD161).
+        if holds_writable(&target, &d) {
+            let fields: Vec<(String, crate::types::Type)> = match &target {
+                crate::types::Type::Struct(sid) => self.prog.structs[*sid].fields.clone(),
+                _ => Vec::new(),
+            };
+            if let Some((name, _)) = fields.iter().find(|(_, t)| holds_writable(t, &d) && !has_param(t, &d)) {
+                return Err(Some(format!("`{dest}` may take another part's view only while the `{ty}` holds no writable view, and `{name}` is one")));
+            }
+            let tp = fields.iter().find(|(_, t)| has_param(t, &d)).map_or_else(|| "type parameter".to_string(), |(_, t)| format!("`{}`", crate::types::type_name(t, d, crate::types::Form::Shown)));
+            return Err(Some(format!("`{ty}`'s {tp} may hold a writable view, as far as this generic `impl` knows")));
+        }
+        // (f, its second half) Written below its top: a whole store of a
+        // non-literal value fails closed (the verification's MINOR 1).
+        if path.is_empty() {
+            let fs: Vec<String> = match &target {
+                crate::types::Type::Struct(sid) => self.prog.structs[*sid].fields.iter().take(2).map(|(f, _)| format!("{holder}.{f} = ..")).collect(),
+                _ => Vec::new(),
+            };
+            let eg = if fs.is_empty() { String::new() } else { format!(" (`{}`)", fs.join("; ")) };
+            return Err(Some(format!("a whole store of a non-literal value through `{holder}` isn't in Kl yet: assign its fields{eg}")));
+        }
+        // (LD155: the destination is a held path of tuple-like view types
+        // below the view struct, every position of which is at its one
+        // lifetime.)
+        #[cfg(debug_assertions)]
+        {
+            let mut t = target.clone();
+            for &k in path {
+                let next = match &t {
+                    crate::types::Type::Struct(sid) if crate::types::tuple_like(&t, &d) && crate::types::view_like(&t, &d) => self.prog.structs[*sid].fields.get(k as usize).map(|f| f.1.clone()),
+                    _ => None,
+                };
+                let Some(n) = next else { panic!("LT1x, LD155: a cross-part store's path {path:?} leaves the tuple-like view types of `{ty}`") };
+                t = n;
+            }
+            assert!(crate::types::view_like(&t, &d), "LT1x, LD155: a cross-part store's destination in `{ty}` isn't view-like");
+        }
+        Ok(())
     }
 
     /// The view holders a value of type `ty` has (milestone TH): its own

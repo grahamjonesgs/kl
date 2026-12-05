@@ -1,0 +1,27 @@
+// Milestone LT1x (plan §38.28.5, probe c02): the peek in a lexer that also
+// holds a writable view (`out: *[dyn]i64`): the whole target's flag. LT1x
+// refuses it; rustc accepts it (`aa`): a cost.
+
+struct WLexer<'a> { src: str, pos: i64, peeked: Option<str>, out: *[dyn]i64 }
+impl WLexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        self.out.push(s);
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+}
+fn main() {
+    let t = format("ab");
+    var v: [dyn]i64 = [];
+    var lx = WLexer { src: t, pos: 0, peeked: None, out: &v };
+    print(lx.peek().unwrap(), lx.peek().unwrap(), "\n");
+}
+
+// error: can't store this view in `self.peeked`: through `self`, a `WLexer` may only take views of what it holds
+// error: `self.peeked` may take another part's view only while the `WLexer` holds no writable view, and `out` is one

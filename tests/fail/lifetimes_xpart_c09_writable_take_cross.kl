@@ -1,0 +1,15 @@
+// Milestone LT1x (plan §38.28.5, probe c09): l2: `self.o1 = take(&self.o2)`
+// of writable views. LT1x refuses it; rustc accepts it (`2`): a cost.
+
+struct T<'a> { o1: Option<*[dyn]i64>, o2: Option<*[dyn]i64> }
+impl T { fn mv(var self) { self.o1 = take(&self.o2); } }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var t = T { o1: Some(&v1), o2: Some(&v2) };
+    t.mv();
+    print(t.o1.unwrap()[0], "\n");
+}
+
+// error: can't store this view in `self.o1`: through `self`, a `T` may only take views of what it holds
+// error: `self.o1` may take another part's view only while the `T` holds no writable view, and `o1` is one
