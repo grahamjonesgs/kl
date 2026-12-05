@@ -1805,6 +1805,12 @@ items) by the same route, merging each after the board tests.
     shows lifetimes; LD139's help is code; the NITs. cmp.py against LT-S
     and against main 0 newly refused, 0 IR differences; corpora
     unchanged.
+  - LT1f-5 (the fix verification's 2 MINORs: j8's "name the lifetime",
+    a trait method's `box dyn + 'static`). Main 128c315 (V-b1, LT-S)
+    merged into lt1 (26b34e0); cmp.py against main 128c315's klc and
+    against klc-main 0 newly refused, 0 IR differences; cargo test release
+    and debug 214 + 11,030 each; ir.sums +36, none changed; board kits
+    built at de051ff for the supervisor to run (plan §38.27).
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
