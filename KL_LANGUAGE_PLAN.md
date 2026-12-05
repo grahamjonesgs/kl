@@ -40612,10 +40612,52 @@ of a view struct (u09) were refused already.
 - the unit tests `ro_array_and_box` and `ro_slice_binding`, the latter
   now with q01.
 
-**The checks on LTSfu7** (the final klc):
-- cmp.py against main 128c315 and against LT1: CMP_RESULTS;
-- cargo test release and debug: SUITE_RESULTS;
-- the corpora: CORPORA_RESULTS;
+**The checks on LTSfu7**, run after main's merge (main e76c487, LT1:
+merge commit 1c23589; only the plan and OPEN_ITEMS conflicted, both sides
+kept; tests/ir.sums holds every line of both sides). OLD is a klc built
+from main e76c487 throughout.
+- **cmp.py over main e76c487's tree and guide** (1,956 programs, 12,435
+  builds): 0 newly refused, 0 IR differences, **0 diagnostics
+  differences**. Run output differs only in the usual 11 rows: paths.kl's
+  address, and programs whose C functions aren't linked, in both
+  compilers.
+- **cmp.py over this branch's merged tree** (2,008 programs, 12,651
+  builds): 33 newly refused builds, which are exactly the 11 new
+  tests/fail programs of the hole on 3 builds each. Their IR "differs"
+  only because NEW refuses them. Every other diagnostics change (46
+  programs) is in this stream's own lts_fu tests. Each newly refused
+  program is the hole's own shape: under main's `--checked` it reads
+  freed memory, or it writes or gives out a writable view reached
+  through `&`, and rustc refuses each twin:
+
+  | program | probe | under main | rustc |
+  |---|---|---|---|
+  | lts_fu5_slice_binding_deref | k12 | use after free under `--checked` | E0596 |
+  | lts_fu5_slice_binding_elem | k13 | use after free | E0596 |
+  | lts_fu5_slice_binding_letelse | k14 | use after free | E0596 |
+  | lts_fu5_slice_binding_push | k01 | writes through `&`'s `&mut` | E0596 |
+  | lts_fu5_slice_binding_copyout | k02 | returns a `&mut` read through `&` | E0596 |
+  | lts_fu7_array_part | u01 | use after free | E0596 |
+  | lts_fu7_box_elem | u02 | use after free | E0596 |
+  | lts_fu7_box_plain_owner | u03 | use after free | E0596 |
+  | lts_fu7_box_field | u05 | use after free | E0596 |
+  | lts_fu7_array_copy_let | u06 | use after free | E0507 |
+  | lts_fu7_array_plain_owner | u07 | use after free | E0508 |
+- **The corpora** (OLD main e76c487): lt-progs 195 of 360 accepted by
+  both, the boundary corpus 30 of 101, the V-b1 corpus 737 of 1,200. No
+  verdict, output or first-error change.
+- **cargo test** on the merged head: release 224 unit + 11,182 passed,
+  debug 224 + 11,182 passed.
+- **tests/ir.sums**, re-blessed: +6 lines, for the two new run tests
+  (lts_fu7_closure_capture_read, lts_fu7_closure_in_loop). Every line of
+  both sides is present: main's 2,141 and this branch's 2,165, 2,171 in
+  all.
+- **The board kits**, built from 1c23589 (build only, not run). Its
+  sources are this record's commit's; only tests/ir.sums and this text
+  differ. tests/board.sh 1,422 programs (target/kl-board), `KL_CHECKED=1` 1,422
+  (target/kl-board-checked), tests/board-baremetal.sh 12 demos and its
+  `--checked` 12, tests/board-native.sh target/kl-native.tar.gz (6.3 MB,
+  KLC_BOARD_RUSTC as the brief says).
 - the probes: against LTSfu6's klc, over r1, r2 and the earlier review
   sets (1,612), only these changed:
   - q01 and q06 are accepted;

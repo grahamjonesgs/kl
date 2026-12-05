@@ -955,6 +955,12 @@ e91e28d8c8a7e3e6 x86_64-linux tests/run/lts_for_ref_none.kl
 9f6d90342826e847 x86_64-linux tests/run/lts_fu5_slice_binding_read.kl
 bf79a37921d84b19 klausscpu-linux tests/run/lts_fu5_slice_binding_read.kl
 b51d2bd198371daf klausscpu-none tests/run/lts_fu5_slice_binding_read.kl
+cfbea8f16853929c x86_64-linux tests/run/lts_fu7_closure_capture_read.kl
+af670c92bc0da462 klausscpu-linux tests/run/lts_fu7_closure_capture_read.kl
+0ca2baa3a12b0c6e klausscpu-none tests/run/lts_fu7_closure_capture_read.kl
+8d408130d1c42b8f x86_64-linux tests/run/lts_fu7_closure_in_loop.kl
+1fd75112f2c26d65 klausscpu-linux tests/run/lts_fu7_closure_in_loop.kl
+2cc902a918fceeaf klausscpu-none tests/run/lts_fu7_closure_in_loop.kl
 198cc1c045920ad9 x86_64-linux tests/run/lts_fu_for_held_enum.kl
 88fa09400273ce47 klausscpu-linux tests/run/lts_fu_for_held_enum.kl
 b98bcda4a783e24d klausscpu-none tests/run/lts_fu_for_held_enum.kl

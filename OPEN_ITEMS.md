@@ -1904,6 +1904,23 @@ main's loop note likewise (LD303). Checks (plan §38.31.5):
   against main 0 newly refused and 0 IR differences; against LT1, newly
   refused only the hole's 5 new fail tests; cargo test release and debug
   223 + 11,154 each; corpora unchanged.
+  **LTSfu7** (the verification of LTSfu5/6: 0 BLOCKER, 2 MAJOR; plan
+  §38.31.8).
+  - MAJOR 2, a regression: LTSfu5's `view_writes` arm refused sound
+    programs main accepts (q01, q06). It is dropped.
+  - MAJOR 1, the rest of main's hole: LD304 now covers `[N]` and `box` of
+    writable views read through a read-only view (`ro_type`, and `*e`).
+    u01–u03 and u05–u07 were uses after free in main 128c315.
+  - Merged main e76c487 (LT1) after it.
+  - Final checks with OLD = main e76c487:
+    - cmp.py over main's tree: 0 newly refused, 0 IR differences, 0
+      diagnostics differences;
+    - cmp.py over this tree: newly refused only the hole's 11 new fail
+      tests;
+    - corpora unchanged;
+    - cargo test 224 + 11,182 release and debug;
+    - tests/ir.sums +6;
+    - board kits built at 1c23589.
 
 ## 2. Open: the language
 
