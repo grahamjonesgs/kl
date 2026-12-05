@@ -1942,7 +1942,7 @@ tier W) to LT2w. Least certain: R9 and R7's own.rs audit.
   literal check and in-place walk, the held placeholder for non-struct
   targets, and ownfix before LT2b. Probes: 87. Next: LT2a.
 
-**LT2 built** (2026-12-05, branch `lt2`, plan §38.29.15, LD402–LD411):
+**LT2 built** (2026-12-05, branch `lt2`, plan §38.29.15, LD402–LD412):
 LT2a1 (call ids on `H::Call`/`H::DynCall`, the admission record, the
 audited set of 100 templates, the backstop after mono, admissions off),
 LT2b1 (admissions on; R5's children, R7, R9 literal only and in place with
@@ -1953,7 +1953,10 @@ The governing rule: cmp.py against main's klc and LT1's, 11,493 builds
 each, all identical. The 87 probes as designed (21 W with rustc's output,
 7 G, 34 S and 25 C refused); LT2's corpus of 216 with Rust twins: 0
 accepted that rustc refuses, 16 costs (LT2u, LT2x); the other corpora
-unchanged. ownfix isn't in main: LT2b's merge waits for it (LD242); its
+unchanged. cargo test release and debug 225 (1 ignored) + 11,393 passed
+with one `klc doc` check failing, fixed in LT2c5; vscode-test 85 + 13 +
+53; ir.sums +81. Board kits built at 614343e, not run. ownfix isn't in
+main: LT2b's merge waits for it (LD242); its
 m01 test is ignored until then. Next: the build reviews (§38.29.14's
 list), then the merge after ownfix.
 

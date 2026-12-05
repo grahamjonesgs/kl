@@ -41818,8 +41818,19 @@ merges (main and LT2 accept m01, a use after free that is ownfix's).
   ownfix); jlib.rs's 7 (`regions_change_no_ir` with the views region
   among every region) passed.
 - editors/vscode-test: 85 + 13 + 53 passed.
+- cargo test at 614343e: release 225 passed, 1 ignored (m01) + suite
+  11,393 passed, 1 failed; debug the same. The failure: `klc doc`'s check
+  that `Enumerate`'s comment shows once found it 0 times, its `iter` (a
+  field) now linked to the new built-in `iter()`; LT2c5 links the five
+  built-ins only in their call form (LD412), after which the doc unit
+  tests (31) and the check's 25 expectations pass on `klc doc --lib`.
+- tests/ir.sums: +81 lines (the 27 new tests/run programs on 3 targets),
+  none changed or removed.
+- Board kits (614343e, not run): target/kl-board and
+  target/kl-board-checked (1,458 lines of MANIFEST each), target/kl-board-
+  baremetal and -checked, target/kl-native.tar.gz.
 
-**Decisions** (decided by Claude, for Graham to review):
+**Decisions** (decided by Claude, for Graham to review; LD402–LD412):
 - **LD402. R9 covers `*const X` only where `X` is a plain view that isn't
   a held target.** A `*const S` of a view struct or a rule 1 owner is
   V-b1's and LT-S's held view, which concrete code (closure parameters
@@ -41861,6 +41872,10 @@ merges (main and LT2 accept m01, a use after free that is ownfix's).
   chain**, with mono's chain as notes. Why: B1's "at the user's call".
 - **LD410. The views region loads E's and J's regions.** Why: its `impl`s
   of `DoubleEndedIterator` (E's) and the adapters it is used with.
+- **LD412. `klc doc` links `iter`, `iter_mut`, `bytes`, `copied` and
+  `cloned` to the built-ins page only in their call form (`` `iter()` ``).**
+  Why: a bare `iter` is usually a field (lib/iter.kl's adapters'); the
+  language server's hover is by the built-in's use, unchanged.
 - **LD411. `iter()` judges its element by `targs_ok` (`targs_ok_at`)**, so
   a view element that isn't a plain view (a closure) meets U's rule as a
   call of `iter_of` would. Why: the built-in makes a call no `settle` sees.
