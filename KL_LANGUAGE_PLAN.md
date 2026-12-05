@@ -39351,6 +39351,35 @@ in 827214a already, uses after free that main and V-b1 refuse by type.
 - **LD93. A whole assignment to a local of a `holds_held` type writes its
   place**, as one to a view struct does (Vbf-7), whether or not it drops.
 
+**Round 2's verification** (~/.cache/kl-lts-review/verify2.md: 0 BLOCKER,
+1 MAJOR, 1 MINOR, 1 NIT; the five programs round 2 newly refuses are
+correct refusals, rustc refuses each). Decided (the coordinator, failing
+closed, no code change before the merge): accepted LT-S costs, with
+follow-ups.
+- **MAJOR 1** (since 827214a): a write through a view an element holds,
+  in a loop over views of the elements (`for x in &ws { x.w.push(1); }`,
+  `for x in a` with `a: *[dyn]W`), is refused ("cannot append to `v`
+  ..."); rustc accepts the `iter_mut` twin. The workaround is the index
+  form, `ws[i].w.push(..)`. Follow-up: count writes through the views an
+  element holds in `H::ForEachRef` (VB30's kinds walk).
+- **MINOR 1** (LD92): reading an `Option` element through a read-only
+  owner (`match b[0] { Some(x) => .. }`, `b[0].is_some()` with `b: *const
+  [dyn]Option<W>`) is refused, as V-b1 refuses `match b.o` through a
+  `*const H`.
+- **NIT 1** (follow-up): LD88's help for a dereferenced sequence should
+  say `(*b).len` / `(*b)[i]`, and its error writes `&p` for `for x in p`.
+
+**The checks on 94e9c43** (round 2's code): cmp.py against main (24ef121)
+over main's tree: 1,598 programs, 0 newly refused, 0 IR differences, the
+11 rows of run-output noise, diagnostics in the same 13 refused programs;
+against V-b1 (bf36118) over this tree: 1,927 programs, 0 newly refused, 0
+IR differences, diagnostics only in the lts_ tests and the programs listed
+in §38.23. `cargo test` release and debug: 206 + 10,867 passed each;
+tests/ir.sums: 15 lines added (the new run tests), none changed. The
+boundary corpus 101/101 as expected; lt-progs 195 accepted with rustc's
+output, 165 refused; the V-b1 corpus: both accept 694, Kl alone 43 (V-b1's
+43, nothing new).
+
 ### 38.25 LT0k: the LT1 recheck's answers
 
 The recheck of LT1 against LT-S as built (lifetimes 0b2a4cc;

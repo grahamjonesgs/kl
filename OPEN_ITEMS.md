@@ -1491,6 +1491,16 @@ items) by the same route, merging each after the board tests.
   stored (s4; write it in the store). Later fix: split tuple literals
   written in the store element by element, as view-struct literals are,
   and give each variant its own leaf.
+  **V-b1 merged** 2026-12-05 (main fast-forwarded to viewstructs
+  4c13fa7; tests/ir.sums blessed, additions only: 150 lines). The
+  final checks on bf36118 (Vbf-23; 4c13fa7 is docs only): `cargo test`
+  release and debug 202 unit + 10251 suite, 0 failed; vscode-test 82 + 13
+  + 53; cmp.py over main's tree (1598 programs, 10647 builds): 0 newly
+  refused, 0 IR differences, diagnostics only VB26's help line in 12
+  refused programs; the corpus (1200) as after Vbf-19. Vbf-23's
+  verification: 0 BLOCKER, 0 MAJOR. The board (4c13fa7's kits): Linux
+  1286/1286 normal and checked, the board's klc 101/101, bare metal 11/12
+  ×2 (reaction needs a person), board-check --boot 19 PASS.
 
 - **LT: named lifetimes** (plan §38; Graham, 2026-12-04, leaning to
   "Rust-style named lifetimes in function signatures and structs, with
@@ -1740,6 +1750,28 @@ items) by the same route, merging each after the board tests.
     lt-progs 195 accepted with rustc's output, 165 refused; V-b1 corpus
     nothing newly accepted that rustc refuses; compile time as V-b1's.
     Board kits built (52b1d66), for the supervisor to run.
+  - Built reviews' fixes LTSf-1..5 (round 1: LD88–LD91) and LTSf-6..9
+    (round 2: LD92 VB49 through read-only views of owners, LD93 whole
+    assignment of an owner writes its place; LD90's cost recorded): plan
+    §38.24. Round 2's verification clean for soundness. Accepted costs,
+    with follow-ups:
+    - writes through an element's views in `for x in &ws` / `for x in a`
+      (`x.w.push(1)`) are refused; use `ws[i].w.push(..)`. Follow-up:
+      count them in `H::ForEachRef`'s kinds walk;
+    - an `Option` element read through a read-only owner (`match b[0]`,
+      `b[0].is_some()`, `b: *const [dyn]Option<W>`) is refused, as V-b1's
+      `match b.o` through `*const H`;
+    - follow-up (NIT): LD88's help for a dereferenced sequence should say
+      `(*b).len` / `(*b)[i]`, and its error writes `&p` for `for x in p`.
+  **LT-S merged** 2026-12-05 (`lifetimes` 665944b into main, merge commit
+  ec4a014; Graham's approval of 2026-12-04 night, its fix verification
+  clean). Board on 665944b's kits: Linux 1378/1378 twice, bare metal 11/12
+  twice (`reaction` needs a button press, as always), board-check 19 PASS;
+  the native kit first failed 4 bare-metal builds with "No space left on
+  device" (the supervisor's leftover klc copies in the board's 60 MB
+  /tmp), rerun after the reboot: 101/101. The merged tree's sources are
+  665944b's exactly; tests/ir.sums re-blessed on the merge: 2105 lines,
+  every line of both sides kept, none changed or removed.
   **LT1 built, its first cut** (2026-12-05, branch `lt1`, tag
   `LT1-start`, commits LT1a, LT1b, LT1c; plan §38.26). Named lifetimes in
   the signatures of functions and inherent methods (`fn longest<'a>(x:
@@ -1795,6 +1827,20 @@ and runs on the board), extension 0.13.0 installed, guide page v30.
 Each by milestone I's route: the design, an independent design review,
 the build, core and tools reviews with verification, the board, the merge
 (merging without Graham after the board tests, as in §1f).
+
+**Graham's decisions of 2026-12-04 (night)** ("Go with all your
+recommendations"): V-b1's VB1–VB75 accepted, VB75 as the exact exchange
+(Kl accepts 25 whole-local `swap` programs rustc refuses, all sound); V-b1's
+costs sp4, fg2, s4, s6, s7c, s7d accepted; LT's LD1–LD87 (plan §38.11,
+§38.23) and YN2 accepted; LT-S to be merged once its fix verification is
+clean (its costs LD78, LD80, LD81 and a closure capturing a `var` owner
+accepted); then LT1 (named lifetimes in concrete code), LT1+ decided
+after LT1 is built and measured; V-b2 and Vb1f-peek superseded by LT
+(LD28); LT's syntax kept (LD3, LD14, LD17, LD18). For the night, while he
+is away: LT1 may be merged without him if clean (final verification 0
+BLOCKER and 0 MAJOR, the governing rule, the board); if LT1's fourth
+fix round's verification still finds a BLOCKER, LT1 stops at a clean
+commit with its open holes recorded here.
 
 ## 2. Open: the language
 
