@@ -242,7 +242,7 @@ fn direct_callees(prog: &Program, i: usize) -> BTreeSet<usize> {
     crate::own::walk_block(
         &prog.funcs[i].body,
         &mut |e| {
-            if let H::Call(g, targs, _) = &e.kind {
+            if let H::Call(g, targs, _, _) = &e.kind {
                 out.insert(prog.vs_impl_fn(*g, targs).unwrap_or(*g));
             }
         },
@@ -360,7 +360,7 @@ fn xpart_gates(prog: &Program, ids: &[usize], xpart: &Xpart) -> Vec<Diag> {
                     let name = prog.msg_name(*g);
                     out.push(Diag::error(e.span, format!("`{name}` can't be a function value: it {}, which a function type can't say; call it directly", xpart_what(prog, xpart, *g))).note(None, XPART_NOT_YET));
                 }
-                H::Call(g, targs, _) if kind.is_some() && xpart.contains_key(&prog.vs_impl_fn(*g, targs).unwrap_or(*g)) => {
+                H::Call(g, targs, _, _) if kind.is_some() && xpart.contains_key(&prog.vs_impl_fn(*g, targs).unwrap_or(*g)) => {
                     let g = prog.vs_impl_fn(*g, targs).unwrap_or(*g);
                     let name = prog.msg_name(g);
                     let who = kind.as_deref().unwrap_or_default();
