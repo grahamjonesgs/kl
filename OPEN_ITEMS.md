@@ -1842,6 +1842,36 @@ BLOCKER and 0 MAJOR, the governing rule, the board); if LT1's fourth
 fix round's verification still finds a BLOCKER, LT1 stops at a clean
 commit with its open holes recorded here.
 
+**LT1b-2 designed** (2026-12-05, branch `lt1b2`, plan §38.30; nothing
+built). LT1b-2 covers two lifetimes per declaration (`struct Two<'a, 'b>`,
+enums too). It wins u05/`w04`, q95 (tokens beside a writable `'o`),
+constructors and two-lifetime values read apart.
+- **Declarations.** A declaration's fields split into single-lifetime
+  leaves. A part with both lifetimes in one place (`*'p Lexer<'a>`,
+  `w21`), a third lifetime and a declaration bound are "not yet".
+- **The callee.** Per-lifetime placeholders `Root::Held(p, k)` with
+  disjoint roots and per-lifetime writable flags, seeded into TH's
+  records.
+- **Reading per lifetime.** `Ev::Narrow` intersects a part read's or a
+  call's set with the union of the records at its lifetime's leaves. It
+  applies to temporaries only, never to a holder.
+- **Calls.** They route per lifetime, and a two-lifetime result gets
+  records per lifetime (`Ev::Records`). `Ev::Ret` and LD31 are per
+  lifetime at split positions, and LT1's whole set (LD113) is kept
+  elsewhere.
+- **Stores.** `held_write` stays Vbf-23's.
+- **Elision.** Rust's answers: "name it" for `fn x_of(t: *const Two) ->
+  str`, and the receiver's own lifetime for E5.
+- **With LT1x.** Its R1 (c) is per lifetime (u11 refused), with one
+  `Vid`. Its merge forgets LT1b-2's records too.
+- **The governing rule** holds because every rule is keyed on a
+  two-lifetime declaration, which main and LT1 refuse.
+- **Probes.** 67 with Rust twins (~/.cache/kl-lt1b2-tmp/probes). One
+  Kl-only acceptance is listed (k01: records follow a part assignment;
+  NLL refuses and Polonius accepts), and there are 12 costs.
+- **Size and decisions.** ≈ +785 src and +180 unit tests in three steps
+  after LT1x, with 17 decisions (LD250–LD266).
+
 ## 2. Open: the language
 
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by
