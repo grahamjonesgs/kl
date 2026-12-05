@@ -1921,6 +1921,22 @@ main's loop note likewise (LD303). Checks (plan §38.31.5):
     - cargo test 224 + 11,182 release and debug;
     - tests/ir.sums +6;
     - board kits built at 1c23589.
+  **LTSfu9** (the re-verification: 0 BLOCKER, 2 MAJOR; plan §38.31.9–10).
+  - MAJOR 1, a regression: `&` through a read-only view is again a
+    `*const` of the declared type (LD305).
+  - MAJOR 2, the view-struct half of main's hole: `[N]` of view structs
+    keeps VB54 (LD306), and an owning scrutinee's view-struct part isn't
+    bound whole through a read-only view (LD307). x01, x02 and x10 were
+    uses after free in main e76c487 and a984fb6.
+  - Merged main a984fb6 (OWNFIX).
+  - Checks with OLD = main a984fb6:
+    - cmp.py over main's tree: 0 newly refused, 0 IR differences, 0
+      diagnostics differences;
+    - cmp.py over this tree: newly refused only the 21 hole tests;
+    - corpora unchanged;
+    - cargo test 226 + 11,268 release and debug;
+    - tests/ir.sums +3;
+    - board kits rebuilt (§38.31.10).
 
 **OWNFIX** (2026-12-05, branch `ownfix` from main 128c315, plan §38.33,
 LD350–LD353): LT2's design review found (BLOCKER 4) a use after free on

@@ -40748,6 +40748,46 @@ k.len`), is refused, as VB54 refuses its copy (rustc: E0507 without
 
 **The checks on LTSfu9:** §38.31.10.
 
+#### 38.31.10 The checks on LTSfu9, after main's merge (OWNFIX)
+
+Main moved to a984fb6 (OWNFIX), merged as ebe808c: only the plan and
+OPEN_ITEMS conflicted, and both sides are kept (§38.31 before §38.33).
+src/borrow.rs merged cleanly, and tests/ir.sums holds every line of both
+sides. OLD is a klc built from main a984fb6 throughout.
+- **cmp.py over main a984fb6's tree and guide** (1,981 programs, 12,534
+  builds): 0 newly refused, 0 IR differences, **0 diagnostics
+  differences**. Run output differs only in the usual 11 noise rows
+  (paths.kl's address, and programs whose C functions aren't linked).
+- **cmp.py over this branch's merged tree** (2,044 programs, 12,789
+  builds): 63 newly refused builds, exactly the 21 hole tests on 3 builds
+  each (lts_fu5_* 5, lts_fu7_* 6, lts_fu9_* 10). Each is in the tables of
+  §38.31.8 and §38.31.9: a `--checked` use after free under main, or a
+  write through or give-out of a writable view reached through `&`, and
+  rustc refuses each twin. Their IR "differs" only because NEW refuses
+  them. Diagnostics differ only in this stream's lts_fu tests (56
+  programs). Run output differs in the usual noise rows and in
+  examples/reaction.kl, a timing demo (the mock's clock), whose IR is
+  identical.
+- **The corpora** (OLD main a984fb6): lt-progs 195 of 360 accepted by
+  both, the boundary corpus 30 of 101, the V-b1 corpus 737 of 1,200. No
+  verdict, output or first-error change.
+- **The review probes**, against LTSfu8's klc (r1–r3 and every earlier
+  review set, 1,658 programs):
+  - r01–r03 and r05 are accepted (LD305);
+  - w06, x01–x05, x07–x10 and x12 are refused (LD306, LD307);
+  - x11 is refused at the binding, not at a later call;
+  - nothing else changed.
+
+  Against main a984fb6 over r1–r3, the only newly accepted programs are
+  LT-S follow-up shapes: j01, j02 and kocopy (LD301), k05, and i05b. Every
+  newly refused one is the hole's family: k, l, u, v, w and x.
+- **cargo test** on the merged head: release 226 unit + 11,268 passed,
+  debug 226 + 11,268 passed.
+- **tests/ir.sums**, re-blessed: +3 lines (lts_fu9_pass_addr). Every line
+  of both sides is present: main's 2,153 and this branch's 2,183, 2,186 in
+  all.
+- **The board kits**: KIT_RESULTS.
+
 ### 38.33 OWNFIX: trait results through associated types
 
 A use after free on main (128c315) and LT1, found by LT2's design review

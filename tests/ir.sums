@@ -961,6 +961,9 @@ af670c92bc0da462 klausscpu-linux tests/run/lts_fu7_closure_capture_read.kl
 8d408130d1c42b8f x86_64-linux tests/run/lts_fu7_closure_in_loop.kl
 1fd75112f2c26d65 klausscpu-linux tests/run/lts_fu7_closure_in_loop.kl
 2cc902a918fceeaf klausscpu-none tests/run/lts_fu7_closure_in_loop.kl
+5bedc8d92e0d4312 x86_64-linux tests/run/lts_fu9_pass_addr.kl
+76cfda53e74ba7c0 klausscpu-linux tests/run/lts_fu9_pass_addr.kl
+dd24090510bbbf70 klausscpu-none tests/run/lts_fu9_pass_addr.kl
 198cc1c045920ad9 x86_64-linux tests/run/lts_fu_for_held_enum.kl
 88fa09400273ce47 klausscpu-linux tests/run/lts_fu_for_held_enum.kl
 b98bcda4a783e24d klausscpu-none tests/run/lts_fu_for_held_enum.kl
