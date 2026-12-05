@@ -1,0 +1,25 @@
+// OWNFIX (plan §38.33, LD353): a program main accepts that the fix refuses
+// although it reads no freed memory: the trait call's `str` is judged as an
+// inherent method's returning `str` is on main (`w.get()`), refused in any
+// storage form, local or not, whatever the view struct holds. Kl-only:
+// rustc accepts the twin. From the independent review (probe p01_static_holder).
+// This case: the view struct holds only a literal (`W<'static>` in the twin), its result pushed into a global (rustc: `lit`).
+
+trait First {
+    type Out;
+    fn first(self) -> Self.Out;
+}
+struct W<'a> { s: str }
+impl First for W {
+    type Out = str;
+    fn first(self) -> str { self.s }
+}
+var keep: [dyn]str = [];
+fn main() {
+    let w = W { s: "lit" };
+    let x = w.first();
+    keep.push(x);
+    print(keep[0], "\n");
+}
+
+// error: ownfix_cost_static_holder.kl:21:15: error: can't store this str in a [dyn]str array: it views what `W.first` returns (it may view what an argument views) (through `x`), which may not live as long
