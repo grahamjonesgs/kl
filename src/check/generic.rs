@@ -297,6 +297,11 @@ impl FnChecker<'_> {
             let dest = Dest::Arg { func: func.map(|(f, _)| f.to_string()), param: func.and_then(|(_, ns)| ns.get(i).cloned()) };
             out.push(self.fit(x, &want, args[i].span, &dest));
         }
+        // R9 (milestone LT2, LD239): the closures an admitted call hands a
+        // view of a plain view.
+        if self.g.admitted.borrow().call(cid) && !self.r9_args(fid, params, &gens, &targs, args, &out, span) {
+            return None;
+        }
         Some((targs, out))
     }
 

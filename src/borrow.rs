@@ -881,6 +881,13 @@ struct Builder<'a> {
     vec_places: HashMap<LocalId, &'a hir::Expr>,
     moves: u32,
     errors: Vec<Diag>,
+    /// The call `call_shared` is about to route is an admitted call
+    /// (milestone LT2, R5: its result is a child of every view argument).
+    r5_next: bool,
+    /// An admitted closure's R9 parameters (milestone LT2, LD232), and
+    /// each one's held placeholder: what a read in place through it gives.
+    r9: Vec<LocalId>,
+    r9_held: HashMap<LocalId, Var>,
 }
 
 /// A view element of a tuple literal (milestone TH): its variable,
@@ -1391,7 +1398,16 @@ impl<'a> Builder<'a> {
             vec_places: HashMap::new(),
             moves: 0,
             errors: Vec::new(),
+            r5_next: false,
+            r9: Vec::new(),
+            r9_held: HashMap::new(),
         };
+        // An admitted closure's R9 parameters (milestone LT2, LD232).
+        if !prog.admitted.closures.is_empty()
+            && let Some(id) = prog.funcs.iter().position(|g| std::ptr::eq(g, f))
+        {
+            b.r9 = prog.admitted.r9(id).to_vec();
+        }
         let entry = b.new_block();
         b.exit = b.new_block();
         b.cur = Some(entry);
@@ -1415,6 +1431,13 @@ impl<'a> Builder<'a> {
         for &p in &f.params {
             if let Some(v) = b.local_var[p] {
                 b.emit(Ev::Param(v, p));
+                // R9 (milestone LT2, LD232): a view of a plain view, read only
+                // in place; what it views holds the caller's loans, `H_p`.
+                if b.r9.contains(&p) {
+                    let h = b.temp();
+                    b.emit(Ev::ParamHeld(h, p, None));
+                    b.r9_held.insert(p, h);
+                }
                 // A view parameter whose target is a view struct (milestone
                 // V-b, §37.4.2, VB46): its place is `Param(p)`; what the
                 // struct holds is `H_p`, which the parameter's own variable
@@ -2830,6 +2853,33 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// A read in place through R9 parameter `p` (`*x`, `**x`, `(*x).0`,
+    /// `x[i]`): the index expressions evaluated, the parameter read, and
+    /// a view value read so holds `p`'s placeholder (milestone LT2).
+    fn r9_read(&mut self, e: &'a hir::Expr, p: LocalId, is_view: bool) -> Option<Var> {
+        let mut x = e;
+        loop {
+            match &x.kind {
+                H::Index(b, i) => {
+                    self.expr(i, Mode::Value);
+                    x = b;
+                }
+                H::Field(b, _) | H::Deref(b) | H::Temp(b, _) | H::MoveOut(b) => x = b,
+                _ => break,
+            }
+        }
+        if let Some(v) = self.local_var[p] {
+            self.read(Place::View(v, Vec::new()), e.span, true);
+        }
+        if !is_view {
+            return None;
+        }
+        let h = self.r9_held[&p];
+        let t = self.temp();
+        self.emit(Ev::Copy { dst: t, srcs: vec![h] });
+        Some(t)
+    }
+
     /// A call's argument of a view type: a borrow made in it is reserved
     /// until the call.
     fn arg_view(&mut self, e: &'a hir::Expr) -> Var {
@@ -2968,6 +3018,13 @@ impl<'a> Builder<'a> {
         let reserved = std::mem::take(&mut self.reserve_next);
         let read_only = std::mem::take(&mut self.read_next);
         let is_view = self.view_like(&e.ty);
+        // A read in place through an R9 parameter (milestone LT2, LD232):
+        // its held placeholder.
+        if !self.r9_held.is_empty()
+            && let Some(p) = crate::check::plainargs::r9_root(e, &self.r9)
+        {
+            return self.r9_read(e, p, is_view);
+        }
         if is_place(e) {
             return self.place_value(e, mode);
         }
@@ -3656,18 +3713,20 @@ impl<'a> Builder<'a> {
             // A call through a trait object (milestone Y, plan §36.7.4): a
             // call of the trait's method, the receiver its first argument,
             // its result's sources the trait signature's (§36.8.5).
-            H::DynCall(f, _, args, _) => {
+            H::DynCall(f, _, args, cid) => {
                 let fd = &self.prog.funcs[*f];
                 let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
                 let sources = self.prog.sources_of(fd);
                 let name = self.prog.msg_name(*f);
+                self.r5_next = self.prog.admitted.call(*cid);
                 let r = self.call_shared(&params, &e.ty, args, &name, e.span, &sources, &[], None);
                 if fd.ret == Type::Never {
                     self.cur = None;
                 }
                 return r;
             }
-            H::Call(f, targs, args, _) => {
+            H::Call(f, targs, args, cid) => {
+                let r5 = self.prog.admitted.call(*cid);
                 // A trait method called with a view struct as `Self` (milestone
                 // V-b, Vbf-2): the `impl`'s own function, whose signature says
                 // what its result views (VB71) and whose held class is known
@@ -3693,6 +3752,7 @@ impl<'a> Builder<'a> {
                 // (milestone V-a, plan §32.6, VA5): the arguments sharing a
                 // type parameter with it.
                 let shared = if is_view && !self.view_like(&fd.ret) { shared_args(self.prog, &params, &fd.ret) } else { Vec::new() };
+                self.r5_next = r5;
                 let r = self.call_shared(&params, &e.ty, args, &name, e.span, &sources, &shared, Some(*f));
                 // A raw pointer it returns made from a view argument is an
                 // escape of what that views (milestone A, the review's m4).
@@ -4516,6 +4576,8 @@ impl<'a> Builder<'a> {
     /// V-a, plan §32.6, VA5).
     #[allow(clippy::too_many_arguments)]
     fn call_shared(&mut self, params: &[Type], ret: &Type, args: &'a [hir::Expr], name: &str, span: Span, sources: &[usize], shared: &[usize], callee: Option<usize>) -> Option<Var> {
+        // (Taken before the arguments, whose calls route their own.)
+        let r5 = std::mem::take(&mut self.r5_next);
         let mut views = Vec::new();
         let mut from = Vec::new();
         let mut held_from = Vec::new();
@@ -4624,6 +4686,25 @@ impl<'a> Builder<'a> {
         }
         if !self.view_like(ret) {
             return None;
+        }
+        // An admitted call (milestone LT2, R5, LD229): the result is a child
+        // of what every view argument holds (a view of a view struct's or
+        // view instance's held loans, or a value's own), never a copy: an
+        // item made through a held loan that copies a writable one must
+        // conflict with a write through that one (`s15`, `s16`).
+        if r5 {
+            // (A view of a value, `&it` for `var self`: what the value
+            // holds, its held set; the items never view its own fields
+            // (VB63). Any other view argument, a slice `rs[..]` or a value:
+            // its own set, which holds what its views view.)
+            let srcs: Vec<Var> = arg_vars
+                .iter()
+                .map(|&(i, v)| match &args[i].ty {
+                    Type::Ptr(_, View::Mut | View::Const) => held_lend.iter().find(|x| x.0 == v).map(|x| x.1).or_else(|| self.held_of.get(&v).copied()).unwrap_or(v),
+                    _ => v,
+                })
+                .collect();
+            return self.call_result(ret, span, name, srcs);
         }
         // A held result (milestone V-b, plan §37.4.3, VB28, VB42): a copy of
         // the argument's held loans at the callee's part, or a view made

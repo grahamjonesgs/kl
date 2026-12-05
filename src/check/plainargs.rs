@@ -28,7 +28,7 @@ use super::*;
 
 /// Whether admissions are made (LD217: LT2a's record and backstop are
 /// built with it off; LT2b turns it on with the rules that need it).
-pub(crate) const ENABLED: bool = false;
+pub(crate) const ENABLED: bool = true;
 
 /// The audited set (plan §38.29.12.1, completed in §38.29.13.2, LD222,
 /// LD245, LD400): each template by its identity (`identity`) and the type
@@ -135,7 +135,7 @@ pub(crate) const SET: &[(&str, &[&str])] = &[
     ("$prelude.DoubleEndedIterator for $iter.Rev::next_back", &["I"]),
     // The borrowing iterators (LT2c's `//# views` region).
     ("$iter.iter_of", &["T"]),
-    ("$iter.bytes_of", &[]),
+    ("$iter.Bytes::of", &[]),
     ("$prelude.Iterator for $iter.Iter::next", &["T"]),
     ("$prelude.DoubleEndedIterator for $iter.Iter::next_back", &["T"]),
     ("$prelude.Iterator for $iter.Bytes::next", &[]),
@@ -325,6 +325,140 @@ pub(crate) fn refusal(t: &Type, d: &crate::types::Defs) -> Option<&'static str> 
 /// whose type arguments `targs_ok` judges next): the callee's identity
 /// (its declaration's, and for a trait method the function `Self`'s
 /// `impl` gives, when known) and the call's id.
+/// Is `t` an R9 parameter's type (LD212, LD232): `*const X` with `X`
+/// holding a plain view, and `X` not a target V-b1's and LT-S's held
+/// machinery already follows (a view struct or a rule 1 owner, whose
+/// `*const X` is a held view in concrete code: LD402)?
+pub(crate) fn r9_type(t: &Type, d: &crate::types::Defs) -> bool {
+    use crate::types::View;
+    matches!(t, Type::Ptr(x, View::Const) if crate::types::view_like(x, d) && !crate::types::held_target(x, d))
+}
+
+/// The R9 parameter a place expression reads through (`*x`, `**x`,
+/// `(*x).0`, `x[i]` of a `*const str`): the local of `params` at its root.
+pub(crate) fn r9_root(e: &hir::Expr, params: &[hir::LocalId]) -> Option<hir::LocalId> {
+    match &e.kind {
+        H::Deref(x) => match &x.kind {
+            H::Local(id) if params.contains(id) => Some(*id),
+            _ => r9_root(x, params),
+        },
+        H::Field(b, _) | H::Index(b, _) => r9_root(b, params),
+        H::Temp(x, _) | H::MoveOut(x) => r9_root(x, params),
+        _ => None,
+    }
+}
+
+/// R9's in-place walk (plan §38.29.12.3, LD232, LD243): in an admitted
+/// closure's body, each R9 parameter is only read in place: `*x`, `**x`,
+/// a field or an element through it, and what those give. Any other use
+/// (the parameter as a value, an address of anything reached through it,
+/// a binding by address from it) is refused: a use the walk doesn't
+/// classify is refused, never read.
+pub(crate) fn r9_walk(prog: &hir::Program, diags: &mut Diags) {
+    let mut ids: Vec<(&usize, &Vec<hir::LocalId>)> = prog.admitted.closures.iter().collect();
+    ids.sort();
+    for (&fid, ps) in ids {
+        let f = &prog.funcs[fid];
+        let mut bad: Vec<(Span, String)> = Vec::new();
+        walk_r9(&f.body, ps, f, &mut bad);
+        bad.sort_by_key(|(s, _)| s.lo);
+        if let Some((span, name)) = bad.into_iter().next() {
+            diags.push(
+                Diag::error(span, format!("a view of a view can only be read here: write `*{name}`"))
+                    .note(None, format!("`{name}` views an item of klc's iterator that is itself a view (plan §38.29, R9): it may be read in place (`*{name}`, a field, an element), not passed on, kept, or borrowed from"))
+                    .help(format!("read what you need from `*{name}` here (`let v = *{name};`), or `.copied()` the items first")),
+            );
+        }
+    }
+}
+
+fn walk_r9(b: &hir::Block, ps: &[hir::LocalId], f: &hir::Func, bad: &mut Vec<(Span, String)>) {
+    for s in &b.stmts {
+        r9_stmt(s, ps, f, bad);
+    }
+    if let Some(t) = &b.tail {
+        r9_expr(t, ps, f, bad);
+    }
+}
+
+fn r9_stmt(s: &hir::Stmt, ps: &[hir::LocalId], f: &hir::Func, bad: &mut Vec<(Span, String)>) {
+    match s {
+        hir::Stmt::Let(_, x) | hir::Stmt::Expr(x) => r9_expr(x, ps, f, bad),
+        hir::Stmt::Assign(p, x, _) | hir::Stmt::CompoundAssign(_, p, x) => {
+            r9_expr(p, ps, f, bad);
+            r9_expr(x, ps, f, bad);
+        }
+        hir::Stmt::Defer(inner) => r9_stmt(inner, ps, f, bad),
+    }
+}
+
+/// A binding by address (or view) from a place through an R9 parameter.
+fn r9_pat_through(p: &hir::Pat, s: &hir::Expr, ps: &[hir::LocalId], f: &hir::Func, bad: &mut Vec<(Span, String)>) {
+    let Some(x) = r9_root(s, ps) else { return };
+    let mut addr = false;
+    pat_modes(p, &mut |m| addr |= !matches!(m, hir::BindMode::Value | hir::BindMode::Take));
+    if addr {
+        bad.push((s.span, f.locals[x].name.clone()));
+    }
+}
+
+fn pat_modes(p: &hir::Pat, out: &mut dyn FnMut(hir::BindMode)) {
+    use hir::Pat;
+    match p {
+        Pat::Bind(_, m) => out(*m),
+        Pat::At(_, m, q) => {
+            out(*m);
+            pat_modes(q, out);
+        }
+        Pat::Variant(_, qs) | Pat::Struct(qs) | Pat::Or(qs) => qs.iter().for_each(|q| pat_modes(q, out)),
+        _ => {}
+    }
+}
+
+fn r9_expr(e: &hir::Expr, ps: &[hir::LocalId], f: &hir::Func, bad: &mut Vec<(Span, String)>) {
+    // A read in place: what it gives is a value (a copy); its index
+    // expressions are walked.
+    if r9_root(e, ps).is_some() {
+        let mut x = e;
+        loop {
+            match &x.kind {
+                H::Index(b, i) => {
+                    r9_expr(i, ps, f, bad);
+                    x = b;
+                }
+                H::Field(b, _) | H::Deref(b) | H::Temp(b, _) | H::MoveOut(b) => x = b,
+                _ => return,
+            }
+        }
+    }
+    match &e.kind {
+        H::Local(id) if ps.contains(id) => bad.push((e.span, f.locals[*id].name.clone())),
+        // An address of a place reached through one (`&*x`, `&**x`,
+        // `&(*x).0`), or its elements bound by address in a `for`.
+        H::AddrOf(p) | H::ForEachRef(_, p, _, _) if r9_root(p, ps).is_some() => bad.push((e.span, f.locals[r9_root(p, ps).unwrap()].name.clone())),
+        H::Match(s, arms) => {
+            r9_expr(s, ps, f, bad);
+            for a in arms {
+                for p in &a.pats {
+                    r9_pat_through(p, s, ps, f, bad);
+                }
+                if let Some(g) = &a.guard {
+                    r9_expr(g, ps, f, bad);
+                }
+                r9_expr(&a.body, ps, f, bad);
+            }
+        }
+        _ => {
+            for k in crate::own::children(e) {
+                match k {
+                    crate::own::Child::E(x) => r9_expr(x, ps, f, bad),
+                    crate::own::Child::B(b) => walk_r9(b, ps, f, bad),
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct AdmitAt {
     pub ids: Vec<String>,
@@ -447,6 +581,51 @@ impl FnChecker<'_> {
                 true
             }
         }
+    }
+
+    /// R9 at an admitted call (plan §38.29.13.1, LD239): at each of the
+    /// set's positions that hands concrete code a view of an item, an `Fn`
+    /// argument whose parameter is an R9 type must be a closure literal
+    /// written here; it is recorded, and its body walked (`r9_walk`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn r9_args(&mut self, fid: usize, params: &[Type], gens: &[crate::types::ParamId], targs: &[Type], args: &[ast::Expr], vals: &[hir::Expr], span: Span) -> bool {
+        let d = self.g.defs();
+        let Some(id) = identity(&self.g.funcs[fid].key, &d) else { return true };
+        let shift = self.g.funcs[fid].params.len() - params.len();
+        let mut ok = true;
+        for k in R9_POSITIONS.iter().filter(|(p, _)| *p == id).map(|(_, k)| *k) {
+            let Some(i) = (k + 1).checked_sub(shift) else { continue };
+            let (Some(a), Some(x)) = (args.get(i), vals.get(i)) else { continue };
+            // The parameter types the bound gives, at this call.
+            let Type::Param(p) = &params[i] else { continue };
+            let Some((_, at)) = self.param_fn(*p) else { continue };
+            let at = self.subst_all(&at, gens, targs);
+            let Some(pts) = crate::types::fn_args(&at, &d) else { continue };
+            let r9: Vec<usize> = (0..pts.len()).filter(|&j| r9_type(&pts[j], &d)).collect();
+            if r9.is_empty() {
+                continue;
+            }
+            let literal = matches!(a.kind, ast::ExprKind::Closure(_));
+            let sid = match &x.ty {
+                Type::Struct(sid) if crate::types::is_closure(&x.ty, &d) => Some(sid),
+                _ => None,
+            };
+            match (literal, sid) {
+                (true, Some(sid)) => self.g.admitted.borrow_mut().closure_structs.push((*sid, r9)),
+                _ => {
+                    let m = id.rsplit("::").next().unwrap_or("filter").to_string();
+                    let shown = self.show(&pts[r9[0]]).to_string();
+                    self.diags.push(
+                        Diag::error(a.span, format!("not yet: give `{m}` a closure here, `|w| keep(*w)`"))
+                            .note(None, format!("`{m}` hands its function `{shown}`, a view of a view: only a closure written here is checked to read it in place (plan §38.29, R9)"))
+                            .help("write the closure at the call, or `.copied()` the items first"),
+                    );
+                    ok = false;
+                }
+            }
+        }
+        let _ = span;
+        ok
     }
 
     /// R3′ (LD240): an admitted call's result, after substitution, may

@@ -120,8 +120,11 @@ pub struct Admitted {
     pub calls: std::collections::HashSet<CallId>,
     /// The closure literals (their body functions) written at an admitted
     /// call whose parameters include R9's views of plain views, with those
-    /// parameters' indexes.
-    pub closures: std::collections::HashMap<FuncId, Vec<usize>>,
+    /// parameters' locals in the body.
+    pub closures: std::collections::HashMap<FuncId, Vec<LocalId>>,
+    /// While checking: those closures by their struct, with the indexes
+    /// of those parameters (made `closures` once bodies have their ids).
+    pub closure_structs: Vec<(crate::types::StructId, Vec<usize>)>,
     /// Debug builds: the calls whose plain view type arguments one of
     /// `targs_ok`'s exemptions took (the debug assertion's other half).
     pub exempt: std::collections::HashSet<CallId>,
@@ -130,6 +133,11 @@ pub struct Admitted {
 impl Admitted {
     pub fn call(&self, id: CallId) -> bool {
         id.is_some() && self.calls.contains(&id)
+    }
+
+    /// The R9 parameters of function `id` (an admitted closure's body).
+    pub fn r9(&self, id: FuncId) -> &[LocalId] {
+        self.closures.get(&id).map_or(&[], |v| &v[..])
     }
 }
 

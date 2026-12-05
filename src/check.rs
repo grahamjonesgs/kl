@@ -467,6 +467,18 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     if cfg!(debug_assertions) {
         plainargs::assert_recorded(&prog, diags);
     }
+    // R9's closures (milestone LT2, LD232): by their bodies, now numbered;
+    // each one's parameters read in place only.
+    for (sid, idx) in std::mem::take(&mut prog.admitted.closure_structs) {
+        let Some(c) = prog.structs.get(sid).and_then(|s| s.closure.as_deref()) else { continue };
+        let f = &prog.funcs[c.body];
+        let Some(off) = f.params.len().checked_sub(c.params.len()) else { continue };
+        let ls: Vec<usize> = idx.iter().filter_map(|j| f.params.get(off + j).copied()).collect();
+        prog.admitted.closures.insert(c.body, ls);
+    }
+    if !prog.admitted.closures.is_empty() {
+        plainargs::r9_walk(&prog, diags);
+    }
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);

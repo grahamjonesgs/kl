@@ -11,15 +11,15 @@ use crate::types::Type;
 
 pub fn check(prog: &Program, diags: &mut Diags) {
     // A C function (`extern fn`) has no body to check.
-    for f in prog.funcs.iter().filter(|f| !f.bodiless()) {
-        StaticStrs::new(prog, f).run(diags);
+    for (id, f) in prog.funcs.iter().enumerate().filter(|(_, f)| !f.bodiless()) {
+        StaticStrs::new(prog, f, id).run(diags);
     }
 }
 
 /// `check` of the functions `ids` only (milestone U: the instances).
 pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
     for &id in ids {
-        StaticStrs::new(prog, &prog.funcs[id]).run(diags);
+        StaticStrs::new(prog, &prog.funcs[id], id).run(diags);
     }
 }
 
@@ -38,6 +38,9 @@ struct StaticStrs<'a> {
     /// Locals a `match` binds to the whole value it matches (milestone Q:
     /// a str can be matched), with that value: as a `let`.
     whole: Vec<(usize, &'a hir::Expr)>,
+    /// Its R9 parameters, if it is an admitted closure's body (milestone
+    /// LT2, LD232): a str read through one is never static.
+    r9: &'a [usize],
 }
 
 /// Why a str value isn't static, for messages: what it views, and where
@@ -48,12 +51,12 @@ struct Why {
 }
 
 impl<'a> StaticStrs<'a> {
-    fn new(prog: &'a Program, f: &'a Func) -> Self {
+    fn new(prog: &'a Program, f: &'a Func, id: usize) -> Self {
         // (A `str<'static>` parameter is static, milestone LT1, LD32: its
         // callers give it only static text, LD31.)
         let regions = prog.regions_of(f);
         let dynamic = f.locals.iter().enumerate().map(|(id, l)| l.param && l.ty == Type::Str && !regions.zip(f.params.iter().position(|&p| p == id)).is_some_and(|(r, k)| r.all_static(k, false))).collect();
-        let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()], whole: Vec::new() };
+        let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()], whole: Vec::new(), r9: prog.admitted.r9(id) };
         // A str bound by a `match` (at any depth, milestone Q) is static
         // only when it was read from storage: a str field of a struct or
         // of the program's enum. Through an `Option`, `Result` or tuple (a
@@ -246,6 +249,13 @@ impl<'a> StaticStrs<'a> {
             };
             Some(Why { what, at: Some(l.span) })
         };
+        // A str read through an R9 parameter (milestone LT2, LD232): what
+        // an item of klc's iterator views, never static.
+        if !self.r9.is_empty()
+            && let Some(p) = crate::check::plainargs::r9_root(e, self.r9)
+        {
+            return Some(Why { what: format!("what `{}` views (an item of klc's iterator)", self.f.locals[p].name), at: Some(self.f.locals[p].span) });
+        }
         match &e.kind {
             _ if e.ty.is_flexible() => None,
             H::Local(id) if self.dynamic[*id] => local(*id),
@@ -281,6 +291,9 @@ impl<'a> StaticStrs<'a> {
             H::If(_, t, els) => t.tail.as_ref().and_then(|x| self.why(x)).or_else(|| els.as_ref().and_then(|x| self.why(x))),
             H::Match(_, arms) => arms.iter().find_map(|a| self.why(&a.body)),
             H::Unsize(x) => self.why(x),
+            // An admitted call's (milestone LT2, R7, LD231): a str in its
+            // result is never static.
+            H::Call(f, _, _, c) | H::DynCall(f, _, _, c) if self.prog.admitted.call(*c) => Some(Why { what: format!("what `{}` returns (a view through klc's library)", self.prog.msg_name(*f)), at: None }),
             H::Call(f, _, args, _) | H::DynCall(f, _, args, _) => {
                 let ps: Vec<Type> = self.prog.funcs[*f].params.iter().map(|&p| self.prog.funcs[*f].locals[p].ty.clone()).collect();
                 let views = self.prog.sources_of(&self.prog.funcs[*f]);
