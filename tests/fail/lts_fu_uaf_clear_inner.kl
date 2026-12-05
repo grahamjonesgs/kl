@@ -1,0 +1,14 @@
+// LT-S follow-ups (plan §38.31, LTSfu): clearing an owning element's inner `[dyn]` while looping over it (point 1).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+struct O<'a> { inner: [dyn]W }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var os: [dyn]O = [];
+    var a: [dyn]W = []; a.push(W { w: &v });
+    os.push(O { inner: a });
+    for x in &os { for y in &x.inner { y.w.push(1); x.inner.clear(); } }
+}
+
+// error: cannot lend a writable view of `os[..].inner` to this call while a view of `os[..].inner` is in use

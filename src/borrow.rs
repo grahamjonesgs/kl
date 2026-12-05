@@ -396,6 +396,9 @@ fn writable_vs(t: &Type, d: &crate::types::Defs) -> bool {
         _ if crate::types::view_struct(t, d) => crate::types::holds_writable(t, d),
         Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| writable_vs(f, d)),
         Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| writable_vs(a, d))),
+        // (A fixed array of them: LTSfu9, LD306, the re-verification's
+        // MAJOR 2.)
+        Type::Array(e, _) => writable_vs(e, d),
         _ => false,
     }
 }
@@ -832,6 +835,12 @@ struct Builder<'a> {
     reserve_next: bool,
     /// The next borrow is only read through (`==`, `print`): read-only.
     read_next: bool,
+    /// The next place read is a `match`'s scrutinee reached through a
+    /// read-only view (LTSfu, LD302): `Some(None)` when every binding is
+    /// read-only by type (the copy is accepted), `Some(Some(t))` when the
+    /// binding of type `t` would keep a writable view (VB54's refusal, a
+    /// pattern's help).
+    ro_scrut: Option<Option<Type>>,
     sites: HashMap<(u32, u32, u8), u32>,
     site_spans: Vec<Span>,
     loop_sites: BTreeSet<u32>,
@@ -1376,6 +1385,7 @@ impl<'a> Builder<'a> {
             guard_locals: Vec::new(),
             reserve_next: false,
             read_next: false,
+            ro_scrut: None,
             sites: HashMap::new(),
             site_spans: Vec::new(),
             loop_sites: BTreeSet::new(),
@@ -3958,7 +3968,12 @@ impl<'a> Builder<'a> {
                 let defer = self.defer();
                 let write = *w && matches!(seq.ty, Type::Ptr(_, View::Mut));
                 self.set_base(sv, sv0);
-                self.emit(Ev::Borrow { dst: sv, site, place: Place::View(sv0, Vec::new()), write, span: seq.span, reserved: false, defer, opaque: false });
+                // (Through `e`'s place loans only, LD85's form (LTSfu1,
+                // LD300): `e`'s own set also holds what its elements hold,
+                // which the loop doesn't view; a write through an element's
+                // held view (`x.w.push(1)`) is judged by those loans.)
+                let sp = self.place_var(sv0);
+                self.emit(Ev::Borrow { dst: sv, site, place: Place::View(sp, Vec::new()), write, span: seq.span, reserved: false, defer, opaque: false });
                 let (head, body, exit) = (self.new_block(), self.new_block(), self.new_block());
                 self.goto(head);
                 self.cur = Some(head);
@@ -4189,14 +4204,31 @@ impl<'a> Builder<'a> {
         // No value holding a view struct that holds a writable view is
         // copied out of a place reached through a read-only view of a view
         // struct (milestone V-b, plan §37.4.5, VB49, VB54: Rust's E0507).
-        if mode == Mode::Value && crate::check::ro_through_vs(e, &self.prog.defs()) && writable_vs(&e.ty, &self.prog.defs()) {
+        let ro_scrut = self.ro_scrut.take();
+        if mode == Mode::Value && !matches!(ro_scrut, Some(None)) && crate::check::ro_through_vs(e, &self.prog.defs()) && writable_vs(&e.ty, &self.prog.defs()) {
             // (A whole `*x`, also through a closure's rewrite: NIT.)
             let what = place_text(e, self.f, self.prog).map_or("this value".to_string(), |t| if matches!(strip(e).kind, H::Deref(_)) && !t.starts_with('*') { format!("`*{t}`") } else { format!("`{t}`") });
             let shown = self.prog_show(&e.ty);
+            // (A `match`'s scrutinee, LD302: only a binding that keeps a
+            // writable view needs the copy refused.)
+            let help = match ro_scrut {
+                Some(Some(t)) => {
+                    let shown = self.prog_show(&t);
+                    let pat = match &t {
+                        Type::Struct(id) if !self.prog.structs[*id].tuple => {
+                            let fs: Vec<&str> = self.prog.structs[*id].fields.iter().map(|(n, _)| n.as_str()).collect();
+                            format!(" (`{shown} {{ {} }}` in place of a name)", fs.join(", "))
+                        }
+                        _ => String::new(),
+                    };
+                    format!("bind the parts you read with patterns of their own{pat}: through a read-only view, a pattern binds them read-only, but a whole `{shown}` keeps its writable view")
+                }
+                _ => "take `var self` (a writable view), or copy only the fields you read".to_string(),
+            };
             self.errors.push(
                 Diag::error(e.span, format!("can't copy {what} out of a read-only view: it holds a writable view"))
                     .note(None, format!("a `{shown}` copied out would let what is only read here be written through the copy"))
-                    .help("take `var self` (a writable view), or copy only the fields you read"),
+                    .help(help),
             );
         }
         if self.view_like(&e.ty) {
@@ -4796,6 +4828,29 @@ impl<'a> Builder<'a> {
         // BLOCKER 1) is an owner too: a place is matched in place (its
         // loans read, not moved), a temporary is taken by the arms.
         let owning = self.view_like(&s.ty) && self.owner_type(&s.ty);
+        // An owning scrutinee reached through a read-only view is matched in
+        // place, but a binding by value of a view struct or enum holding a
+        // writable view would copy it out writable: VB54's refusal, with
+        // LD302's help (LTSfu9, LD307).
+        if owning && crate::check::ro_through_vs(s, &self.prog.defs()) {
+            let d = self.prog.defs();
+            if let Some(t) = arms.iter().flat_map(|a| &a.pats).flat_map(Pat::binds).map(|id| &self.f.locals[id].ty).find(|t| writable_vs(t, &d)).cloned() {
+                let what = place_text(s, self.f, self.prog).map_or("this value".to_string(), |t| if matches!(strip(s).kind, H::Deref(_)) && !t.starts_with('*') { format!("`*{t}`") } else { format!("`{t}`") });
+                let shown = self.prog_show(&t);
+                let pat = match &t {
+                    Type::Struct(id) if !self.prog.structs[*id].tuple => {
+                        let fs: Vec<&str> = self.prog.structs[*id].fields.iter().map(|(n, _)| n.as_str()).collect();
+                        format!(" (`{shown} {{ {} }}` in place of a name)", fs.join(", "))
+                    }
+                    _ => String::new(),
+                };
+                self.errors.push(
+                    Diag::error(s.span, format!("can't copy a part of {what} out of a read-only view: it binds {} whole, which holds a writable view", crate::names::a_type(&format!("`{shown}`"))))
+                        .note(None, format!("a `{shown}` copied out would let what is only read here be written through the copy"))
+                        .help(format!("bind the parts you read with patterns of their own{pat}: through a read-only view, a pattern binds them read-only, but a whole `{shown}` keeps its writable view")),
+                );
+            }
+        }
         // An owning part of an owning temporary view instance
         // (`mkwe(..).e`, the built verification's MAJOR 1): moved out of
         // the temporary (`place_value`'s part of a temporary), then matched
@@ -4812,7 +4867,19 @@ impl<'a> Builder<'a> {
                 None => self.static_var(),
             })
         } else if self.view_like(&s.ty) {
-            Some(self.view(s))
+            // A place reached through a read-only view (VB49, LD92) is copied
+            // only into the bindings (LTSfu, LD302): each has the read-only
+            // type (check.rs `ro_pat`), so the copy is accepted unless one
+            // still holds a writable view (a whole view struct or enum, or
+            // a tuple or `Option` around one: VB54).
+            let d = self.prog.defs();
+            if crate::check::ro_through_vs(s, &d) {
+                let bad = arms.iter().flat_map(|a| &a.pats).flat_map(Pat::binds).map(|id| &self.f.locals[id].ty).find(|t| view_writes(t, &d)).cloned();
+                self.ro_scrut = Some(bad);
+            }
+            let v = self.view(s);
+            self.ro_scrut = None;
+            Some(v)
         } else {
             None
         };

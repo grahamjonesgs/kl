@@ -1969,6 +1969,75 @@ a984fb6's klc: 11,604 builds identical; cargo test 229 + 11,488 (the one
 failure, `klc fmt` on seven new tests, fixed); vscode-test 85 + 13 + 53;
 corpora unchanged; kits rebuilt. Next: round 1's verification, then the
 merge (ownfix, LT2b's prerequisite, is in).
+**LT-S's follow-ups built** (2026-12-05, branch `ltsfu` from `lt1`
+26b34e0, commits LTSfu1..; plan §38.31; not merged). The three items
+above: (1) writes through an element's held views in `for x in &ws` /
+`for x in a` (`x.w.push(1)`) are accepted. The cause was not the kinds
+walk, which already counts them, but the loop's own view, which reborrowed
+the owner's held loans: it is now made through the sequence's place loans
+only (LD300); every `iter_mut` twin accepted, the use-after-free attempts
+(growing the sequence, children of the held view across passes, `break`,
+`continue`, nested loops, closures, swaps, view enums, parameters,
+read-only owners) refused. Kl-only: a write through another copy of an
+element's held view while the loop reads (LD301, main's index-form
+judgement). (2) A `match`/`if let`/`while let`/`is_some` on an element or
+field reached through a read-only view copies into read-only bindings
+(LD302): `match b[0] { Some(W { w }) => .. }` and `b[0].is_some()`
+accepted (V-b1's `match b.o` forms too); binding a whole `W` by name stays
+refused (rustc's `&W` binding mode, left as a cost, with a help). (3)
+LD88's error quotes the loop as written and its help says `(*b).len`;
+main's loop note likewise (LD303). Checks (plan §38.31.5):
+- cmp.py against main 128c315 and against LT1: 0 newly refused, 0 IR
+  differences, and no diagnostics change outside the new tests (against
+  main, only LT1's own 21);
+- cargo test release and debug, 222 + 11,138 each;
+- lt-progs, the boundary corpus and the V-b1 corpus unchanged;
+- the review probes change only verify2's r05, r07, r07b, r08 and r08b,
+  now accepted, as rustc accepts them.
+  **LTSfu5** (the independent review: 0 BLOCKER, 1 MAJOR, 1 MINOR, 2 NIT;
+  plan §38.31.6). MAJOR 1 was **a hole in main 128c315, fixed here**
+  (LD304). An owner of writable views bound through a read-only view
+  (`[]const *[dyn]i64`) wrote through its elements, a use after free
+  under `--checked`. A `[]const` of writable views is now read-only
+  through its elements, and `view_writes` counts it. LD301 was widened to
+  writes through any copy (j02), the fail tests were made to reach their
+  hazards, and LD88's help binds the loop's own name. Checks (§38.31.7):
+  against main 0 newly refused and 0 IR differences; against LT1, newly
+  refused only the hole's 5 new fail tests; cargo test release and debug
+  223 + 11,154 each; corpora unchanged.
+  **LTSfu7** (the verification of LTSfu5/6: 0 BLOCKER, 2 MAJOR; plan
+  §38.31.8).
+  - MAJOR 2, a regression: LTSfu5's `view_writes` arm refused sound
+    programs main accepts (q01, q06). It is dropped.
+  - MAJOR 1, the rest of main's hole: LD304 now covers `[N]` and `box` of
+    writable views read through a read-only view (`ro_type`, and `*e`).
+    u01–u03 and u05–u07 were uses after free in main 128c315.
+  - Merged main e76c487 (LT1) after it.
+  - Final checks with OLD = main e76c487:
+    - cmp.py over main's tree: 0 newly refused, 0 IR differences, 0
+      diagnostics differences;
+    - cmp.py over this tree: newly refused only the hole's 11 new fail
+      tests;
+    - corpora unchanged;
+    - cargo test 224 + 11,182 release and debug;
+    - tests/ir.sums +6;
+    - board kits built at 1c23589.
+  **LTSfu9** (the re-verification: 0 BLOCKER, 2 MAJOR; plan §38.31.9–10).
+  - MAJOR 1, a regression: `&` through a read-only view is again a
+    `*const` of the declared type (LD305).
+  - MAJOR 2, the view-struct half of main's hole: `[N]` of view structs
+    keeps VB54 (LD306), and an owning scrutinee's view-struct part isn't
+    bound whole through a read-only view (LD307). x01, x02 and x10 were
+    uses after free in main e76c487 and a984fb6.
+  - Merged main a984fb6 (OWNFIX).
+  - Checks with OLD = main a984fb6:
+    - cmp.py over main's tree: 0 newly refused, 0 IR differences, 0
+      diagnostics differences;
+    - cmp.py over this tree: newly refused only the 21 hole tests;
+    - corpora unchanged;
+    - cargo test 226 + 11,268 release and debug;
+    - tests/ir.sums +3;
+    - board kits rebuilt (§38.31.10).
 
 **OWNFIX** (2026-12-05, branch `ownfix` from main 128c315, plan §38.33,
 LD350–LD353): LT2's design review found (BLOCKER 4) a use after free on
@@ -1999,6 +2068,28 @@ manual programs), native 101/101, bare metal 11/12 plain and checked (the
 known `reaction` switch demo), board-check 19 PASS. Left: LD352 (the
 raw-pointer escape warning doesn't follow view structs) is a follow-up;
 LT2 must merge this main before its LT2b merges (LD242).
+
+**LT-S follow-ups merged 2026-12-05** (main fast-forwarded to ltsfu 0974736,
+plan §38.31, LD300–LD307). Three fix rounds; the final verification
+(~/.cache/kl-ltsfu-review/verify3.md) 0 BLOCKER, 0 MAJOR, 0 MINOR, 1 NIT
+(LD307's "a `In`" for "an": open, cosmetic). It closes main's second hole
+(LD304, LD306, LD307: writable views reached through a read-only view, by a
+binding, a `[N]`/`box` element or a view struct's copy or match part); the
+21 newly refused tests/fail programs are each justified in §38.31.8/§38.31.9
+(main's `--checked` use after free or write through a read-only view; rustc
+E0596/E0507/E0508). cmp.py against a klc of a984fb6 over its tree and guide:
+0 newly refused, 0 IR or diagnostics differences. Suites 226 + 11,268
+release and debug. Board (full run, kits from 8a6643c): Linux 1,432/1,434
+plain and checked, native 101/101, bare metal 11/12 ×2 (`reaction`),
+board-check 19 PASS.
+
+**Graham's decision of 2026-12-05 evening (board runs):** a Kl stream's
+merge needs a DELTA board run only (~/.cache/kl-board-delta.sh: the
+programs the stream adds or changes against main, Linux plain and checked;
+the native kit's delta plus a six-program smoke set when src/ or lib/
+changed; no bare metal or board-check, whose programs' IR cmp.py proves
+unchanged). A full run (kl-board-final.sh + board-check) on main after each
+batch of merges. Also: keep parallel agents to about two (his subscription).
 
 ## 2. Open: the language
 

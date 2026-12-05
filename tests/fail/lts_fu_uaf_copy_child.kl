@@ -1,0 +1,12 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a write through another copy of the held view while a view into it lives (LD301's limit, point 3).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var ws: [dyn]W = []; ws.push(W { w: &v });
+    let w2 = ws[0].w;
+    for x in &ws { let e = &x.w[0]; w2.push(1); print(*e, "\n"); }
+}
+
+// error: cannot append to `v` while a view of `v[..]` is in use

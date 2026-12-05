@@ -1,0 +1,12 @@
+// LT-S follow-ups (plan §38.31, LTSfu): growing a parameter's `[dyn]` through a copy of the parameter in the loop over it (point 1, Vbf-14).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn g(a: *[dyn]W) { let b = a; for x in a { x.w.push(1); b.push(W { w: x.w }); } }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var ws: [dyn]W = []; ws.push(W { w: &v });
+    g(&ws);
+}
+
+// error: cannot append to `*a` while a view of `*a` is in use

@@ -1,0 +1,12 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a write through an element's held view in a loop over a read-only owner (point 6, LD92).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn g(a: *const [dyn]W, b: *const [dyn]W) { for x in a { let e = &b[0].w[0]; x.w.push(1); print(*e, "\n"); } }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var ws: [dyn]W = []; ws.push(W { w: &v });
+    g(&ws, &ws);
+}
+
+// error: `push` changes the `[dyn]`, and `x.w` is read-only ([dyn]i64)

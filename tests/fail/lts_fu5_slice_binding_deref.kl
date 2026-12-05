@@ -1,0 +1,18 @@
+// LT-S follow-ups, LTSfu5 (plan §38.31.6, LD304; the built review's MAJOR 1, probe k12_uaf_slice_binding):
+// `match *b` binds an owner of writable views as `[]const *[dyn]i64`; a write through its element frees what `e` views (rustc E0596).
+// main 128c315 and LT1 accepted it; refused now, so no `--checked` run is reached.
+
+struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }
+fn h(b: *const W) {
+    let e = &b.vs[0][0];
+    match *b { W { vs, k } => { vs[0].clear(); var i = 0; while i < 1000 { vs[0].push(i + 100); i += 1; } } }
+    print(*e, "\n");
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var o: [dyn]*[dyn]i64 = []; o.push(&v);
+    var x = W { vs: o, k: 1 };
+    h(&x);
+}
+
+// error: `clear` changes the `[dyn]`, and `vs[0]` is read-only ([dyn]i64)

@@ -212,7 +212,10 @@ impl FnChecker<'_> {
         (self.programs_type(re) && plain(re)) || (self.programs_type(se) && (re.is_int() || matches!(re, Type::Bool | Type::F64 | Type::String)))
     }
 
-    fn scrutinee(&mut self, s: &hir::Expr, span: Span) -> (Option<View>, bool) {
+    /// (And whether `s` is a place reached through a read-only view, whose
+    /// bindings take the read-only type: VB49's `ro_pat`, as `match`'s,
+    /// LTSfu's LD302.)
+    fn scrutinee(&mut self, s: &hir::Expr, span: Span) -> (Option<View>, bool, bool) {
         let bind_view = if self.movable(s) { None } else { Some(if matches!(self.place_access(s), Access::Write) { View::Mut } else { View::Const }) };
         let sty = &s.ty;
         let matchable = matchable_type(sty);
@@ -225,15 +228,17 @@ impl FnChecker<'_> {
             };
             self.diags.push(d);
         }
-        (bind_view, matchable)
+        (bind_view, matchable, super::ro_through_vs(s, &self.g.defs()))
     }
 
     /// Check a pattern of `if let`, `while let` or let-else (`what`) in the
     /// current scope: it must be able to fail.
-    fn refutable_pattern(&mut self, p: &ast::Pattern, sty: &Type, matchable: bool, bind_view: Option<View>, what: &str) -> hir::Pat {
+    fn refutable_pattern(&mut self, p: &ast::Pattern, sty: &Type, matchable: bool, bind_view: Option<View>, ro: bool, what: &str) -> hir::Pat {
         let before = self.diags.list.len();
         self.bind_view = bind_view;
+        self.ro_pat = ro;
         let pat = self.pattern(p, sty, matchable, false);
+        self.ro_pat = false;
         self.bind_view = None;
         // (Since milestone Q, at any depth: `(a, b)` matches every pair.)
         let total = matches!(p.kind, ast::PatKind::Wild | ast::PatKind::Bind(_))
@@ -254,7 +259,7 @@ impl FnChecker<'_> {
     pub(super) fn if_let(&mut self, pat: &ast::Pattern, x: &ast::Expr, then: &ast::Block, els: Option<&ast::Expr>, expected: Option<&Type>, span: Span) -> hir::Expr {
         let mk = |kind, ty| hir::Expr { kind, ty, span };
         let s = self.expr(x, None);
-        let (bind_view, matchable) = self.scrutinee(&s, x.span);
+        let (bind_view, matchable, ro) = self.scrutinee(&s, x.span);
         // `if let Some(v) = o { None } else { Some(1) }`: the else branch
         // gives the type.
         let then_rank = if then.stmts.is_empty() { then.tail.as_deref().map_or(0, context_rank) } else { 0 };
@@ -264,7 +269,7 @@ impl FnChecker<'_> {
         };
         self.scopes.push(HashMap::new());
         let mark = crate::ide::mark();
-        let p = self.refutable_pattern(pat, &s.ty, matchable, bind_view, "if let");
+        let p = self.refutable_pattern(pat, &s.ty, matchable, bind_view, ro, "if let");
         let want = match &early_else {
             Some(e) if !e.ty.is_flexible() => Some(e.ty.clone()),
             _ => expected.cloned(),
@@ -328,10 +333,10 @@ impl FnChecker<'_> {
     pub(super) fn while_let(&mut self, label: &Option<ast::Ident>, pat: &ast::Pattern, x: &ast::Expr, body: &ast::Block, span: Span) -> hir::Expr {
         self.push_loop(label, "while", None);
         let s = self.expr(x, None);
-        let (bind_view, matchable) = self.scrutinee(&s, x.span);
+        let (bind_view, matchable, ro) = self.scrutinee(&s, x.span);
         self.scopes.push(HashMap::new());
         let mark = crate::ide::mark();
-        let p = self.refutable_pattern(pat, &s.ty, matchable, bind_view, "while let");
+        let p = self.refutable_pattern(pat, &s.ty, matchable, bind_view, ro, "while let");
         let b = self.unit_block(body);
         crate::ide::rescope(mark, pat.span.to(body.span), "while let");
         self.scopes.pop();
@@ -362,7 +367,7 @@ impl FnChecker<'_> {
             }
             None => self.expr(init, None),
         };
-        let (bind_view, matchable) = self.scrutinee(&s, init.span);
+        let (bind_view, matchable, ro) = self.scrutinee(&s, init.span);
         // The `else` block can't see the names, and mustn't finish.
         let els_x = match els {
             Some(els) => {
@@ -401,7 +406,7 @@ impl FnChecker<'_> {
         // No names: `match init { PATTERN => {}, _ => els }`.
         if names.is_empty() {
             self.scopes.push(HashMap::new());
-            let p = self.let_pattern(pat, &s.ty, matchable, bind_view, what);
+            let p = self.let_pattern(pat, &s.ty, matchable, bind_view, ro, what);
             self.scopes.pop();
             let unit = hir::Expr { kind: H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() }), ty: Type::Unit, span };
             let mut arms = vec![hir::Arm { pats: vec![p], guard: None, body: unit, drops: Vec::new(), rest: hir::Plan::None }];
@@ -434,7 +439,7 @@ impl FnChecker<'_> {
             let before = self.diags.list.len();
             let inner_mark = crate::ide::mark();
             // Report a bad pattern once (for the first name).
-            let p = self.let_pattern(&only, &scrut.ty, matchable, bind_view, if k == 0 { what } else { "" });
+            let p = self.let_pattern(&only, &scrut.ty, matchable, bind_view, ro, if k == 0 { what } else { "" });
             if k > 0 {
                 self.diags.list.truncate(before);
             }
@@ -477,12 +482,14 @@ impl FnChecker<'_> {
     /// The pattern of a let-else (`what` "let-else"), which must be able to
     /// fail, or of a `let` without `else` ("let"), which must match every
     /// value; "" checks neither (the same pattern was checked already).
-    fn let_pattern(&mut self, p: &ast::Pattern, sty: &Type, matchable: bool, bind_view: Option<View>, what: &str) -> hir::Pat {
+    fn let_pattern(&mut self, p: &ast::Pattern, sty: &Type, matchable: bool, bind_view: Option<View>, ro: bool, what: &str) -> hir::Pat {
         match what {
-            "let-else" => self.refutable_pattern(p, sty, matchable, bind_view, what),
+            "let-else" => self.refutable_pattern(p, sty, matchable, bind_view, ro, what),
             _ => {
                 self.bind_view = bind_view;
+                self.ro_pat = ro;
                 let pat = self.pattern(p, sty, matchable, false);
+                self.ro_pat = false;
                 self.bind_view = None;
                 if what == "let" && matchable && !sty.is_flexible() {
                     self.irrefutable_let(&pat, sty, p.span);
@@ -611,7 +618,7 @@ impl FnChecker<'_> {
                 }
             }
         }
-        let (bind_view, _) = self.scrutinee(&s, x.span);
+        let (bind_view, _, _) = self.scrutinee(&s, x.span);
         if bind_view.is_some() && crate::types::owns(&s.ty, &self.g.defs()) {
             self.diags.push(
                 Diag::error(span, format!("`?` takes the value out of {}, which owns memory and is reached through a view, an index or a global", self.show(&s.ty)))

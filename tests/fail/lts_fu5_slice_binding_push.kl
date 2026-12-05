@@ -1,0 +1,14 @@
+// LT-S follow-ups, LTSfu5 (plan §38.31.6, LD304; the built review's MAJOR 1, probe k01_owner_field):
+// a push through the binding's element out of a read-only owner (rustc E0596).
+// main 128c315 and LT1 accepted it; refused now, so no `--checked` run is reached.
+
+struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }
+fn g(b: *const [dyn]Option<W>) { match b[0] { Some(W { vs, k }) => vs[0].push(k), _ => {} } }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var o: [dyn]*[dyn]i64 = []; o.push(&v);
+    var ws: [dyn]Option<W> = []; ws.push(Some(W { vs: o, k: 1 }));
+    g(&ws);
+}
+
+// error: `push` changes the `[dyn]`, and `vs[0]` is read-only ([dyn]i64)

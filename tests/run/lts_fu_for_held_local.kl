@@ -1,0 +1,34 @@
+// LT-S follow-ups (plan §38.31, LTSfu): writes through an element's held views in `for x in &ws` (LD300; verify2's r07, r07b).
+// rustc accepts its twin (~/.cache/kl-ltsfu-tmp/twins/lts_fu_for_held_local.rs), with this output.
+
+struct W<'a> { w: *[dyn]i64, n: i64 }
+impl W {
+    fn add(var self, k: i64) { self.w.push(k); }
+}
+fn put(a: *[dyn]i64, k: i64) { a.push(k); }
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(7);
+    var u: [dyn]i64 = [];
+    u.push(8);
+    var ws: [dyn]W = [];
+    ws.push(W { w: &v, n: 0 });
+    ws.push(W { w: &u, n: 0 });
+    for x in &ws {
+        x.w.push(1);
+        x.w[0] += 1;
+        x.add(2);
+        put(x.w, 3);
+        let y = x.w;
+        y.push(4);
+        x.n = x.w.len;
+    }
+    for x in &ws { print(x.n, " ", x.w[0], " ", x.w[x.w.len - 1], "\n"); }
+    print(ws.len, "\n");
+    print(v.len, " ", u.len, "\n");
+}
+
+// out: 5 8 4
+// out: 5 9 4
+// out: 2
+// out: 5 5

@@ -1,0 +1,28 @@
+// LT-S follow-ups (plan §38.31, LTSfu): writes through held views of elements of a fixed array, a box and a marked struct's `[dyn]` field (LD300).
+// rustc accepts its twin (~/.cache/kl-ltsfu-tmp/twins/lts_fu_for_held_owners.rs), with this output.
+
+struct W<'a> { w: *[dyn]i64 }
+struct H<'a> { ws: [dyn]W, n: i64 }
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(7);
+    var u: [dyn]i64 = [];
+    u.push(8);
+    var t: [dyn]i64 = [];
+    var s: [dyn]i64 = [];
+    s.push(5);
+    var arr: [2]W = [W { w: &v }, W { w: &u }];
+    for x in &arr { x.w.push(1); }
+    var b: box [dyn]W = box [];
+    b.push(W { w: &t });
+    for x in &*b { x.w.push(2); }
+    var h = H { ws: [], n: 0 };
+    h.ws.push(W { w: &s });
+    for x in &h.ws {
+        x.w.push(3);
+        h.n += 1;
+    }
+    print(arr[1].w.len, " ", b[0].w[0], " ", h.ws[0].w.len, " ", h.n, "\n");
+}
+
+// out: 2 2 2 1

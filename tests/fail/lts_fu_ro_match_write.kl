@@ -1,0 +1,8 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a write through a binding of a `match` on a read-only owner's element (§38.31.2: read-only by type).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn g(b: *const [dyn]Option<W>) { match b[0] { Some(W { w }) => w.push(1), None => {} } }
+fn main() { var v: [dyn]i64 = []; v.push(7); var os: [dyn]Option<W> = []; os.push(Some(W { w: &v })); g(&os); }
+
+// error: `push` changes the `[dyn]`, and `w` is read-only ([dyn]i64)

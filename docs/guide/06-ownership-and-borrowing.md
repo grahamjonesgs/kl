@@ -1809,8 +1809,10 @@ needs a setter's store effects, which Kl doesn't have yet). `swap` of two local
 owners exchanges their values and loans; `take` of one, `swap` through a
 view of one, `pop`, `remove`, `swap_remove`, `extend`, `into_iter()` and
 `for x in words` by value are refused: loop over `&words` (each `w` is a
-view of an element, holding what the owner holds), and read an element
-before shortening the array with `truncate`. A view of an element is made
+view of an element, holding what the owner holds, so `for x in &ws {
+x.v.push(1); }` writes through the view each element holds, as
+`ws[i].v.push(1)` does), and read an element before shortening the array
+with `truncate`. A view of an element is made
 only of a view struct or an owner: over a `[dyn](str, i64)`, a
 `[dyn]Option<str>` or a `[dyn]*const T`, go through the indexes and copy
 each element (`for i in 0..v.len { let x = v[i]; .. }`; an element that
@@ -1818,7 +1820,9 @@ owns is matched in place, `match v[i] { .. }`, or read by its parts,
 `v[i].0`), and so over a slice of view structs too (`for i in 0..s.len
 { let w = &s[i]; .. }`). Through a read-only view of an owner (`*const
 [dyn]W`, `[]const W`), everything its elements reach is read-only, as
-through a `*const` of a view struct.
+through a `*const` of a view struct: a `match` binds an element's parts
+read-only (`match b[0] { Some(W { w }) => w.len, None => 0 }`), and
+refuses to bind a `W` that holds a writable view whole (`Some(x)`).
 
 A `*dyn Tr` or `*const dyn Tr` may view a view struct or enum (not a `box dyn`,
 which is `'static`): the object holds the struct's place and what it

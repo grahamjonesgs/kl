@@ -1,0 +1,14 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a binding returned out of a read-only owner keeps the owner's held loans.
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn g(b: *const [dyn]Option<W>) -> *const [dyn]i64 { match b[0] { Some(W { w }) => w, None => panic("none") } }
+fn main() {
+    var os: [dyn]Option<W> = [];
+    var v: [dyn]i64 = []; v.push(7); os.push(Some(W { w: &v }));
+    let r = g(&os);
+    v.clear();
+    print(r.len, "\n");
+}
+
+// error: cannot lend a writable view of `v` to this call while a view of `v` is in use

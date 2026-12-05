@@ -50,6 +50,8 @@ mod lts_tests;
 mod lt2_tests;
 #[cfg(test)]
 mod lifetimes_tests;
+#[cfg(test)]
+mod ltsfu_tests;
 
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};

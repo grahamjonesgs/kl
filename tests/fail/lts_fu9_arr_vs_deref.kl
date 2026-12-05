@@ -1,0 +1,20 @@
+// LT-S follow-ups, LTSfu9 (plan §38.31.9, LD306; the re-verification's MAJOR 2, probe x02_arr_vs_deref):
+// `let a = *b` with `b: *const [2]In`.
+// main e76c487 accepted it (its `--checked` run read freed memory); refused now, so no `--checked` run is
+// reached. rustc refuses its twin (~/.cache/kl-ltsfu-tmp/twins9/x02.rs: E0508).
+
+struct In<'a> { w: *[dyn]i64 }
+fn h(b: *const [2]In, c: *const [2]In) {
+    let e = &c[0].w[0];
+    let a = *b;
+    a[0].w.clear(); var i = 0; while i < 1000 { a[0].w.push(i + 100); i += 1; }
+    print(*e, "\n");
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var u: [dyn]i64 = []; u.push(8);
+    var x: [2]In = [In { w: &v }, In { w: &u }];
+    h(&x, &x);
+}
+
+// error: can't copy `*b` out of a read-only view: it holds a writable view

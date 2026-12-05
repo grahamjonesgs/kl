@@ -1,0 +1,18 @@
+// LT-S follow-ups, LTSfu7 (plan §38.31.8, LD304 for `[N]` and `box`; the verification's MAJOR 1,
+// probe u05_box_field_direct): `(*b.bx).clear()` of a `box *[dyn]i64` field through `*const V`.
+// main 128c315 accepted it, and its `--checked` run read freed memory; refused now, so no
+// `--checked` run is reached. rustc refuses its twin (E0596).
+
+struct V<'a> { bx: box *[dyn]i64 }
+fn g(b: *const V, c: *const V) {
+    let e = &(*c.bx)[0];
+    (*b.bx).clear(); var i = 0; while i < 1000 { (*b.bx).push(i + 100); i += 1; }
+    print(*e, "\n");
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var x = V { bx: box &v };
+    g(&x, &x);
+}
+
+// error: `clear` changes the `[dyn]`, and `(*b.bx)` is read-only ([dyn]i64)

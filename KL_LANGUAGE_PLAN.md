@@ -42003,6 +42003,697 @@ refused). One expectation followed ownfix's text (lt2_f_v10: `iter.Bytes.rest`).
 **Status**: built (LT2a, LT2b, LT2c), fix round 1 (LT2d); ownfix merged
 in, so LT2b's prerequisite (LD242) is met.
 
+### 38.31 LT-S's follow-ups (LTSfu)
+
+LT-S's fix verification (~/.cache/kl-lts-review/verify2.md, §38.24's
+"Round 2's verification") left three items, recorded in OPEN_ITEMS §1g
+as accepted costs with follow-ups. This section gives each its rule,
+written before the code, then what was built and checked. Branch
+`ltsfu`, from `lt1` 26b34e0; decisions LD300–LD319 (used: LD300–LD303).
+
+#### 38.31.1 Writes through an element's views in a `for` loop (item 1)
+
+**The finding** (verify2's MAJOR 1, probes r07, r07b, r08, r08b). `for x
+in &ws { x.w.push(1); }` with `ws: [dyn]W`, `W<'a> { w: *[dyn]i64 }`,
+and the same through a parameter (`fn g(a: *[dyn]W) { for x in a {
+x.w.push(3); } }`), are refused: "cannot append to `v` while a view of
+`v` is in use ... the `for` loop views it here". rustc accepts the
+`iter_mut` twins. The index forms (`ws[i].w.push(1)`, `let p = &ws[0];
+p.w.push(2)`, `a[0].w.push(3)`) are accepted.
+
+**The cause** is not the one the follow-up named. VB30's kinds walk
+(check/closures.rs `writes_through`) already counts a write through a
+view the element holds: `x.w.push(1)` gives `x.w` in a `Through`
+context, and a field's base takes it, so `x` is `WriteThrough` and the
+loop's lend is writable. Twelve forms were probed: a push, `[i] =`, `+=`,
+`clear`, `truncate`, a `var self` method, a call given `x.w`, a copy
+`let y = x.w`, a copy `let y = x`, a `match`/`if let` binding of a held
+`Option`, a closure, and a reslice. In each, a read-only view of `ws`
+live across the loop is refused against the loop's writable lend. The
+refusal came from the loop's own view, Vbf-14's reborrow (borrow.rs
+`H::ForEachRef`, site 6). It was an `Ev::Borrow` of `Place::View(sv0,
+[])`, made through **every** loan in the sequence view's set. For a rule
+4 target that set is the place loan **and the target's held set**
+(invariant 30: `&ws` is `Copy{d, held}`). So the loop made a child of
+each loan `ws` holds (`L_v`, `ws`'s loan of `v`), live through the loop.
+`x.w`'s value is the held snapshot `ht`, which holds `L_v` itself. A
+write through it was a write through a parent while its child lived.
+The index form never makes that child: `ws[i].w` reads `ws`'s variable
+at the leaf (`owner_place`), and `&ws[0]` copies the held set beside its
+place loan.
+
+**The rule (LD300).** The loop's own view is made through the sequence
+view's **place loans** only (VB62's `place_of`). This is LD85's form for
+a write to the owner: `Ev::Borrow { dst: sv, place:
+View(place_var(sv0), []), write: w }`. Everything else is unchanged:
+- the element view `x` is `Copy{bt, ht}`, with `bt` a borrow through
+  `sv` at the element (`x`'s place loans, `local_vs`'s `pl`);
+- `ht` is the held snapshot of `sv0` (`held_or_fail`, an inexact
+  `Part`: no record lies below a leaf, rule 3c), `x`'s held set;
+- `x` holds both (invariant 30 holds for every view a program has: `sv`
+  is the loop's own hold, not a value);
+- VB30's `w` decides whether the lend is writable.
+
+A sequence without a held set (every `for x in e` before LT-S, and any
+sequence whose view has no `place_of` entry, such as a call's result)
+has `place_var(sv0) == sv0`. Its loop is made exactly as before, so no
+program main compiles changes.
+
+**Which loans a write through `x`'s held views goes through.** `x.w`
+is read through `x`'s place loans (`bt`), and its value is `ht` at `.w`,
+inexact: the loans `ws` holds. A write through it goes through **those
+same loans**, the ones the index form's `ws[i].w.push(..)` writes
+through. No loan set and no per-path record changes. A write through a
+view changes none; a store of loans through `x` is V-b1's
+`Ev::HeldWrite`, static-only below a leaf (LD78), or VB45's for `*x =
+w`, keyed on `x`'s held snapshot, not on the loop's view.
+
+**Why it is sound (the argument to attack).**
+1. **The sequence stays held.** The loop's view still borrows the
+   sequence's place, through its place loans, and the borrow is
+   writable when the body writes through `x`. Every write to the
+   sequence conflicts with it as before: `ws.push`, `swap(&ws, ..)`,
+   `ws = ..` (LTSf-7's place write), a write through a copy of a
+   parameter `a` (Vbf-14's case: its copy holds `a`'s place loan), and a
+   write through a view of `ws` that another holder keeps (a loan of
+   `ws`'s place).
+2. **A held view never views the sequence or anything holding it.** A
+   loan is made before the holder that stores it is written. Storing a
+   loan of `u` (or of a part of `u`) into `u` writes `u` while that loan
+   lives, which main's write rule and rule 3's checks refuse (`ws.push(W
+   { w: &ws })`, `h.ws.push(W { w: &h })`). So the loans that elements
+   hold form no cycle, and a write through a held loan reaches places
+   apart from the sequence's buffer. If one did overlap the sequence, it
+   would conflict with the loop's place borrow, as any write does.
+3. **What a write through a held loan `L` invalidates is judged by `L`.**
+   Views into `L`'s place (`&x.w[0]`, `x.w[..]`, a binding of it) are
+   children of `L`, and a write through `L` conflicts with each live one,
+   in the same pass, across passes (a child kept in an outer variable),
+   across `break` and `continue`, in a nested loop or a closure. Copies
+   of `L` (`ws`'s element, `ht`, `h0`, a `let w2 = ws[0].w`) view the
+   owner `v`, whose header stays where it is. They stay valid, as in
+   main's index form (main accepts `w2.push(1); print(ws[i].w.len)`,
+   c1, and `let p = &ws[0]; w2.push(1); p.w.len`, c4). The held
+   snapshot `h0` is read on every pass, so `L` is live through the
+   loop, and a direct write to `v` there conflicts with `L`.
+4. **The per-iteration element can't outlive or alias what it writes.**
+   Anything that keeps `x` (a copy, a stored view, a closure) carries
+   `bt`, a child of the loop's view and so of the loan of the sequence's
+   place. A write to the sequence after the loop conflicts with it,
+   unchanged. `x`'s writes go through `ht`'s loans, which by 2 are of
+   places apart from the sequence; through `bt` it writes only its own
+   element.
+5. **The lend's kind is still VB30's.** A write through an element's
+   held view always makes `w` true (the twelve forms above, and the unit
+   test `held_writes_make_the_lend_writable`). So a read-only view of
+   `ws` can't live across a loop that writes through its elements'
+   views (Rust: `&ws` against `iter_mut`, E0502). A loop that only reads
+   keeps its read-only lend.
+6. **VB49 for owners (LTSf-6, LD92).** Through `*const [dyn]W`,
+   `[]const W`, a `*const [N]W` or `&ws` of a `let` local, `x` is
+   `*const W` and `x.w` has the read-only type. The write is refused by
+   type, as before; `ro_through_vs` isn't touched.
+7. **LTSf-7** (a whole assignment of a `holds_held` local writes its
+   place): unchanged. `ws = other` in the loop conflicts with the loop's
+   view, by 1.
+8. **V-b1's `held_write` and VB45's store-back**: unchanged, by the
+   paragraph above. `x.r = &x.w[0]` is refused ("through `x`, a `P` may
+   only take views of what it holds").
+9. **Parameters.** In `fn g(a: *[dyn]W)`, `a`'s place variable holds
+   the place placeholder and its held variable `H_a` (VB46). A caller
+   lends `ws`'s held set writably when `*[dyn]W` writes, and checks the
+   other arguments apart from it: `g(&ws, &v)`, with `ws` holding `&v`,
+   is refused as two views of `v` (`Ev::Args`). Inside `g`, `H_a` is
+   apart from the other parameters, as for `a[0].w.push(..)`.
+
+**What it accepts.** It accepts the twelve write forms above through
+`for x in &ws`, `for x in a` (a parameter), `for x in &arr` (`[N]W`),
+`for x in &*b` (`box [dyn]W`), `for x in &h.ws` (a marked struct's
+field), nested loops over `[dyn][dyn]W`, and view enums (`match *x {
+E.A(w) => w.push(1), .. }`), with `break` and `continue`. rustc accepts
+each `iter_mut` twin.
+
+Beyond the iter_mut twins, one family is Kl-only (LD301; *widened in
+LTSfu5*, the built review's MINOR 1). It is writes through **any copy**
+of an element's held view while other copies live. That includes the
+loop's own element view, interleaved with another copy's writes or
+before them:
+- c2, `let w2 = ws[0].w; for x in &ws { w2.push(1); print(x.w.len); }`:
+  rustc refuses the twin (`&mut *ws[0].w` borrows `ws` mutably, E0502);
+- the review's j01, `for x in &ws { x.w.push(1); } w2.push(2)`, and j02,
+  `for x in &ws { x.w.push(1); w2.push(2); x.w.push(3); }`: E0499.
+Main already accepts the same judgement by index (c1, c4), by Kl's copy
+semantics (§38.23's 43 Kl-only programs, V-b1's): writes through one
+copy of a writable view leave the other copies valid, by 3.
+
+**Not changed:**
+- by-value `for` over view-holding elements, a slice `[]W` included
+  (LD81; `for x in s` with `s: []W` isn't a view loop);
+- LD88's refusal of a view of a tuple, `Option` or plain-view element;
+- the loop over a call's result, which keeps the old form
+  (`place_var` falls back), failing closed.
+
+#### 38.31.2 An `Option` element read through a read-only owner (item 2)
+
+**The finding** (verify2's MINOR 1, probes r01, r05, r12, r14).
+`match b[0] { Some(x) => .. }` and `b[0].is_some()`, with `b: *const
+[dyn]Option<W>`, are refused: "can't copy `*b[..]` out of a read-only
+view: it holds a writable view". This is VB54 (V-b1, by type, at any
+depth) carried to owners by LD92. V-b1 refuses its own form, `match
+b.o` through `b: *const H`, the same way, and so does `match *p { W { w
+} => .. }` with `p: *const W` (probe o5, refused by main).
+
+**Is there a small sound rule?** VB54 refuses the copy because a view
+struct has no read-only form. A tuple or `Option` around one restores
+its writable view in the copy (q81, q82), and a `match` payload did the
+same (q69). But a `match` on a place (and `if let`, `while let`, and
+`is_some`/`is_none`/`is_ok`/`is_err`, which klc writes as a `match` with
+`_` patterns) copies its scrutinee only into its bindings, and check.rs
+already gives each binding VB49's read-only type when the scrutinee is
+reached through a read-only view (`ro_pat`). The copy itself is a
+temporary nothing else reaches. So the copy is harmless exactly when no
+binding's type, after the read-only type, still holds a writable view.
+That is the rule.
+
+**The rule (LD302).** For a `match` scrutinee that is a place reached
+through a read-only view (check.rs `ro_through_vs`: VB49, LD92):
+1. borrow.rs `match_expr` collects every arm's bindings. If none has a
+   type that writes (types.rs `view_writes`), the scrutinee is copied
+   without VB54's refusal;
+2. otherwise the refusal stays: a whole view struct or enum holding a
+   writable view (`Some(x)` with `x: W`), or a tuple or `Option` around
+   one (`x @ Some(_)`, `(x, n)`). It gets a pattern's help: "bind the
+   parts you read with patterns of their own (`W { w }` in place of a
+   name)";
+3. `if let`, `while let` and the `let` forms take `ro_pat` as `match`
+   does (check/option.rs `refutable_pattern`, `let_pattern`).
+
+The binding modes are unchanged: an owning part is still bound as a view
+(`*const T` through a read-only place, VB49's, read-only through it).
+
+**Why it is sound.** No binding can write: each one's type is read-only,
+or the copy is refused. (*Amended in LTSfu5*: this held only once LD304
+made a `[]const` of writable views read-only through its elements. An
+owner of plain writable views bound as a view through a read-only place
+was a `[]const *[dyn]i64`, and `view_writes` called it read-only while
+its elements wrote. That was a hole in main 128c315 already. Its elements
+are now read-only by type, §38.31.6 and §38.31.8. LD302's check never
+sees such a binding: it comes only from an owning scrutinee, matched in
+place.) Nothing else holds the copy (a scrutinee isn't
+a value a program has). The bindings take the scrutinee's loans: the
+held set at the leaf (inexact), or through a view of a view struct its
+held set at the part. So they keep those loans live for their uses, as
+reads. A write elsewhere to what they view conflicts as for any read
+view. A callee given the read-only owner and a writable view of what it
+holds is refused at the call (`Ev::Args`).
+
+**Point 3 changes no program main compiles.** Through a read-only view
+a plain view's place already has the read-only type, so `if let Some(p)
+= q.o` binds `p: *const ..` today (probe o7). A binding's type changes
+only where a view struct is destructured, and every such scrutinee was
+refused by VB54.
+
+**What it accepts.** `b[0].is_some()`, `match b[0] { Some(W { w }) =>
+w[0], None => 0 }`, `if let Some(W { w }) = b[0]`, `while let`, `match
+b[0].o { .. }` through an element, and V-b1's own `match b.o { Some(W {
+w }) => .. }`, `b.o.is_some()`, `match *p { W { w } => .. }`, `match
+b[0] { (W { w }, n) => .. }`. rustc accepts every twin (`match &b[0]`,
+default binding modes).
+
+**What it leaves (a cost).** Binding the whole view struct (`Some(x)
+=> x.w[0]`) stays refused. rustc binds `x: &W`. Kl's form of it would
+be a new binding mode, a non-owning view struct bound as a view
+(`*const W`) through a read-only place. That needs check.rs's `pattern`
+and borrow.rs's `bind` to place the binding through a view of an owner
+(`held_path_lts`), and lowering an address binding of a non-owning
+scrutinee. That is beyond a follow-up's size, so it is left, with the
+help above. `let (a, n) = b[0]` with several names copies into a hidden
+local (check/option.rs `let$`) and stays refused.
+
+q69 (`match *self { E.B(w) => w.push(9), .. }` through a read-only
+view) stays refused. Its error is now the read-only type's at `push`
+(E0596's), no longer the copy's (E0507's).
+
+#### 38.31.3 The texts (item 3)
+
+**LD303.** Code a message shows is valid code:
+- LD88's error quotes the loop as written, with its own name: `for y
+  in p`, `for x in &*b`, no longer always `for x in &..`;
+- its help indexes a base that isn't a postfix chain in parentheses:
+  `for i in 0..(*b).len { let x = (*b)[i]; .. }`. names.rs
+  `postfix_operand` keeps a name, a field chain, an index or a call as
+  it is and parenthesizes anything else;
+- main's loop note, which had the same flaw ("`for i in 0..*a.len`",
+  verify2's r08), now says `(*a).len`.
+
+Only refused programs' texts change.
+
+#### 38.31.4 Decisions (decided by Claude, for Graham to review)
+
+- **LD300. A `for` loop's own view is made through the sequence view's
+  place loans only** (LD85's form). Why: the held loans it also
+  reborrowed made writes through an element's held views conflict with
+  the loop itself (item 1). The sequence's own place stays held, and
+  writes through held loans are judged by those loans, as the index
+  form's are (§38.31.1's argument).
+- **LD301. Kl-only: writes through any copy of an element's held view,
+  the loop's element view's included, while other copies live** (c2, j01,
+  j02; *widened in LTSfu5*). Why: it is main's own judgement for the
+  index form (c1, c4, j01b), Kl's copy semantics. A write through one copy
+  of a loan leaves its copies valid, and conflicts with every child.
+  rustc refuses it (E0502, E0499).
+- **LD302. A `match` on a place reached through a read-only view copies
+  its scrutinee when every binding is read-only by type**; `if let`,
+  `while let` and `let` patterns take VB49's read-only binding types as
+  `match` does. Why: VB54's hazard is a writable view surviving in a
+  copy, and here the copy's only outlets are the bindings. Cost kept: a
+  whole view struct bound by name (rustc's `&W` binding), with a help
+  naming the pattern.
+- **LD303. Help texts quote code as written and parenthesize a
+  non-postfix base** (item 3, and main's loop note with the same flaw).
+  *LTSfu5* (the review's NIT 2): the help binds the loop's own name
+  (`for y in p` gives `let y = p[i]`), `x` for a slice or `_`.
+- **LD305. `&` of a place reached through a read-only view is a `*const`
+  of the place's declared type** (§38.31.9). Why: LD304's read-only types
+  for `[N]` and `box` leaked into the pointer's target, so `&b.vs` no
+  longer matched a `*const [2]*[dyn]i64` parameter (a regression against
+  main and rustc). Behind a `*const` everything is read-only all the way
+  down (LD92, `ro_through_vs`), so the declared type allows nothing more.
+  It is also main's typing exactly. The other option, accepting `*const
+  ro(U)` where `*const U` is expected, would add a coercion that main
+  doesn't have, and the pointer's type would differ from main's.
+- **LD306. A fixed array of view structs or enums holding writable views
+  is never copied out of a read-only view** (borrow.rs `writable_vs`
+  gains `[N]`, VB54). Why: a view struct has no read-only form, so
+  `ro_type` can't help. This was a use after free in main e76c487.
+- **LD307. An owning scrutinee matched in place through a read-only view
+  doesn't bind a view struct or enum holding a writable view whole**
+  (VB54's refusal, LD302's help). Why: the owning path skipped VB54, and
+  this was a use after free in main e76c487. §38.31.2 already claimed
+  the refusal.
+- **LD304. A `[]const`, a fixed array or a box of writable views,
+  read through a read-only view, is read-only through its elements**
+  (§38.31.6, §38.31.8: `ro_through_vs`'s `Index` arm over a `[]const`,
+  `ro_type` for `[N]` and `box`, and `ro_type` at an explicit `*`). Why:
+  it closes a use after free that main 128c315 accepts, by the simplest
+  rule. Rust's `&[&mut T]`, `&[&mut T; N]` and `&Box<&mut T>` write
+  nothing through their elements (E0596, E0507, E0508). Cost: main
+  programs that used such an element as a writable view are refused, as
+  rustc refuses them. (LTSfu5's second half, `view_writes` counting a
+  `[]const` of writable views as writing, was dropped in LTSfu7: it
+  refused sound programs main accepts, q01, q06.)
+
+#### 38.31.5 What was built, and the checks
+
+**The commits** (branch `ltsfu`, from `lt1` 26b34e0):
+- LTSfu1, this section's rules, written before the code;
+- LTSfu2, the code and the unit tests (src/ltsfu_tests.rs, 8 tests):
+  - borrow.rs `H::ForEachRef` borrows through `place_var(sv0)` (LD300);
+  - `match_expr` and `place_value` give the read-only copy (`ro_scrut`,
+    LD302);
+  - check/option.rs gives `ro_pat` to `if let`, `while let` and `let`
+    patterns;
+  - check.rs `elem_view_refused` and its loop call, and loans.rs's loop
+    note, with names.rs `postfix_operand` (LD303);
+- LTSfu3, the tests and the guide (chapter 6's owners paragraph, chapter
+  21's view-struct and owner lists);
+- LTSfu4, this record and OPEN_ITEMS §1g.
+
+Size: src +309 / −20, 212 of it the unit tests; tests and the guide
++642 / −6.
+
+**The tests.**
+- tests/run, each against a Rust twin in ~/.cache/kl-ltsfu-tmp/twins
+  with the same output:
+  - lts_fu_for_held_local: the write forms, through `&ws`;
+  - lts_fu_for_held_param: a parameter, and nested `[dyn][dyn]W`;
+  - lts_fu_for_held_owners: `[2]W`, `box [dyn]W`, a marked struct's
+    field;
+  - lts_fu_for_held_enum: a view enum's payload, `break`/`continue`, a
+    closure, an `Option` field;
+  - lts_fu_ro_match: item 2's element forms;
+  - lts_fu_ro_match_vb1: V-b1's own forms;
+  - lts_fu_kl_only_copy: LD301, whose twin rustc refuses (E0502).
+- tests/fail, 31 programs, each refused:
+  - lts_fu_uaf_* (16), the use-after-free attempts through item 1's
+    freedom: growing the sequence directly, by a swap, through a copy of
+    a parameter, through a view another holder keeps; a child of the
+    held view across passes, past `break`, past `continue`, in a nested
+    loop, in a closure, under a view enum's binding, through another
+    copy; a swap of the held `[dyn]`; a direct write; a store of a child
+    into the element; a callee given both; a read-only owner; clearing
+    an inner owner;
+  - lts_fu_ro_* (13), item 2's: writes through the read-only bindings
+    of `match`, `if let`, `while let` and `let`, and q69's form; whole
+    bindings (by name, `@`, inside a struct pattern, inside a tuple); a
+    binding kept, returned, or given to a callee with a writable view;
+  - lts_fu_texts and lts_fu_texts_note (LD303).
+
+**The checks.** They were run on LTSfu3, whose klc is the final one.
+- **The governing rule** (cmp.py, ~/.cache/kl-ltsfu-tmp/cmp; plain, `-g`
+  and `--checked` builds, x86 runs):
+  - OLD = main 128c315 (klc-main128), over main's tree and its guide's
+    programs (1,927 programs, 12,264 builds): 0 newly refused, 0 IR
+    differences. Diagnostics differ in 21 refused programs, exactly LT1's
+    own list against main (none of this stream's). The 11 run-output
+    differences are the usual noise, in both compilers: paths.kl's
+    address, and programs whose C functions aren't linked.
+  - OLD = LT1 26b34e0 (klc-lt1), over this branch's tree and guide (1,994
+    programs, 12,591 builds): 0 newly refused, 0 IR differences.
+    Diagnostics differ only in this stream's new tests: the 7 run tests
+    (newly accepted) and 28 of the 31 fail tests. No other program's
+    texts change; LD303's loop note changes only where the sequence
+    is dereferenced.
+- **The suites**: `cargo test --release` 222 unit + 11,138 passed, and
+  debug 222 + 11,138 passed (the debug build's instance recheck
+  included). tests/ir.sums gets 21 lines, the 7 new run tests on three
+  targets; none was removed or changed. The bless also wrote 36 lines
+  for LT1's own run tests, which lt1 doesn't record; they are left to
+  LT1's merge.
+- **Unit tests**: src/ltsfu_tests.rs's 8 tests, in both builds.
+- **The corpora** (OLD klc-lt1): no verdict, output or first-error text
+  changed in any of them:
+  - lt-progs: 360 programs, 195 accepted by both;
+  - the boundary corpus: 101 programs, 30 accepted by both;
+  - the V-b1 corpus: 1,200 programs, 737 accepted by both.
+  Every program the corpora hold for these shapes was already a refusal
+  rustc agrees with, or not of the new shapes.
+- **The review probes** (LT-S's core, tools, verify and verify2; V-b1's
+  built reviews; LT's design rounds; LT1's built reviews: 1,488
+  programs). The only verdict changes are verify2's r05, r07, r07b, r08
+  and r08b, newly accepted; rustc accepts each twin. The diagnostics
+  change in LD88's seven loop texts (LD303), and in V-b1's ro13, which is
+  refused now at its write through a read-only binding rather than at
+  the copy.
+- **The new shapes**: each tests/run program's output equals its Rust
+  twin's (rustc 1.99.1), the Kl-only LD301 aside. Every tests/fail
+  program is refused, so no `--checked` run is reached. Twelve write
+  forms are refused against a coexisting read-only view of `ws` (VB30's
+  lend is writable), and accepted without one.
+
+**Left undone.**
+- Item 2's whole binding (`Some(x) => x.w[0]`): rustc's `&W` binding
+  mode, a binding mode Kl doesn't have (§38.31.2), so a cost, with a
+  help.
+- `let (a, n) = b[0]`, which copies into a hidden local: still refused.
+
+#### 38.31.6 LTSfu5: the built review's fixes (a hole in main 128c315 fixed here)
+
+The independent review of 42216ac (~/.cache/kl-ltsfu-review/review.md:
+0 BLOCKER, 1 MAJOR, 1 MINOR, 2 NIT; probes r1/, Rust twins r1/rs/).
+
+**MAJOR 1, a hole in main 128c315 fixed here (LD304).** It is not
+ltsfu's, but it contradicted LD302's argument.
+- **The shape.** A pattern binding of an owner of plain writable views,
+  reached through a read-only view, is bound as a view (VB49's owning
+  part): `W<'a> { vs: [dyn]*[dyn]i64, .. }` matched through `b: *const
+  W` gives `vs: []const *[dyn]i64`.
+- **The hole.** check.rs `ro_through_vs`'s `Index` arm over a
+  `[]const` held only for a rule 4 target element. So `vs[0]` kept the
+  writable type, and `vs[0].clear()` then a thousand pushes freed what
+  `e = &b.vs[0][0]` viewed. main 128c315, LT1 and 42216ac all accepted it.
+  Their `--checked` runs panic: "use after free: the [dyn] array grew
+  and moved its elements" (k12 `match *b`, k13 `match b[0]` with
+  `h(&ws, &ws)`, k14 let-else).
+- **The rule (LD304).** Indexing a `[]const` whose element writes
+  (types.rs `view_writes`) gives the element's read-only type, as a
+  rule 4 target's element already had (LD92). (*LTSfu5 also made
+  `view_writes` count such a `[]const` as writing. LTSfu7 dropped that
+  half: a closure copying the binding to read it became a writer, q01.)*
+  Main programs that used such an element as a writable view are now
+  refused, as rustc refuses them (E0596).
+- **Why the rule is sound and small.** A `[]const T` with a writable
+  view `T` arises only here: slices of views can't be written as types
+  (m01–m04), and LD88 refuses reslicing an owner of plain views. Through
+  `[]const` nothing writes in Rust either (E0596). A write through the
+  same binding reached by a writable view (`b: *W`) stays accepted: its
+  binding is `[]*[dyn]i64`.
+- **The tests.**
+  - tests/fail lts_fu5_slice_binding_deref (k12), _elem (k13), _letelse
+    (k14), _push (k01), _copyout (k02): each refused, so no `--checked`
+    run is reached. rustc refuses each twin (E0596,
+    ~/.cache/kl-ltsfu-tmp/twins5).
+  - tests/run lts_fu5_slice_binding_read: reading through the binding,
+    with the twin's output.
+  - The unit test `ro_slice_binding`.
+
+**MINOR 1.** LD301 widened, as above; lts_fu_kl_only_copy gains j02's
+interleaved form.
+
+**NIT 1.**
+- tests/fail lts_fu_ro_kept_binding is the review's o01: it is refused
+  at the `drop(v)` it names.
+- lts_fu_uaf_direct_write's header says its refusal is against `ws`'s
+  held loan of `v`, before the child.
+
+**NIT 2.** LD88's help binds the loop's own name (LD303).
+
+**The checks on LTSfu5** are below (§38.31.7).
+
+#### 38.31.7 The checks on LTSfu5
+
+- **The governing rule** (cmp.py, the final klc):
+  - OLD = main 128c315, over main's tree and guide (1,927 programs,
+    12,264 builds): 0 newly refused, 0 IR differences. Diagnostics differ
+    in LT1's own 21 refused programs only, and the run outputs differ
+    only in the 11 noise rows. No program in main's tree has LD304's
+    shape.
+  - OLD = LT1 26b34e0, over this branch's tree and guide (2,000 programs,
+    12,615 builds): 15 newly refused builds, which are the 5 new
+    tests/fail programs lts_fu5_slice_binding_* on three builds each
+    (their IR "differs" because NEW refuses them). Each is the hole's
+    own shape:
+    - k12, k13 and k14 read freed memory under OLD's `--checked` ("use
+      after free: the [dyn] array grew and moved its elements");
+    - k01 and k02 write through, or give out, a writable view reached
+      through `&`;
+    - rustc refuses all five twins (E0596).
+
+    Otherwise, diagnostics differ only in this stream's own tests.
+- **The suites**:
+  - `cargo test --release`: 223 unit + 11,154 passed;
+  - debug: 223 + 11,154 passed;
+  - tests/ir.sums: +3 lines for lts_fu5_slice_binding_read, and the 3
+    lines of lts_fu_kl_only_copy re-blessed (that test gained j02's
+    loop). No other line changed.
+- **The corpora** (OLD klc-lt1): lt-progs, boundary and V-b1 unchanged
+  (195/360, 30/101 and 737/1,200 accepted; no verdict, output or
+  first-error change).
+- **The probes:**
+  - the earlier review probes (1,437, OLD = LTSfu4's klc): no verdict or
+    text changed;
+  - the review's r1 (127): k01, k02, k12, k13, k14, l01 and l02 are now
+    refused, at their write or return through the `[]const` binding
+    (l01 and l02 are the same family under LD302's copy); k08 is refused
+    there now, instead of at a later call; nothing else changed.
+
+#### 38.31.8 LTSfu7: the verification's fixes (LD304 for `[N]` and `box`)
+
+(*Corrected in LTSfu9*: this closed the plain-view half of main's hole,
+not all of it. The view-struct half, fixed arrays of view structs and an
+owning scrutinee's view-struct part, stayed open until §38.31.9. LTSfu7's
+`ro_type` arms also refused `&` of such a place passed to a `*const`
+parameter, a regression fixed there too.)
+
+The verification of LTSfu5/6 (~/.cache/kl-ltsfu-review/verify.md: 0
+BLOCKER, 2 MAJOR; probes r2/, twins r2/rs/).
+
+**MAJOR 2, a regression against main.** LTSfu5's `view_writes` arm
+(a `[]const` of plain writable views counts as writing) refused q01 and
+q06, which main 128c315 and rustc accept (q01 prints 9). Closures' kinds
+walk (check/closures.rs, `Ctx::Value if view_writes`) took the capture of
+the binding, copied as a value, for a write. **The arm is dropped.** It
+wasn't needed: the binding's elements are read-only by type
+(`ro_through_vs`), and LD302's check never meets such a binding. Tests:
+tests/run lts_fu7_closure_capture_read (q01, `9`) and
+lts_fu7_closure_in_loop (q06, `8`), each with its twin's output
+(~/.cache/kl-ltsfu-tmp/twins7).
+
+**MAJOR 1, more of main's hole: `[N]` and `box` of plain views.** check.rs
+`ro_type` had no case for `Type::Array` or a box. So these kept their
+writable views through a read-only view:
+- a `[2]*[dyn]i64` bound by value or copied out of a read-only view
+  (u01, u06), or read whole with `*b` (u07);
+- a `box *[dyn]i64` element or field, dereferenced (u02, u03, u05).
+
+main 128c315 accepts each, and each `--checked` run panics: "use after
+free: the [dyn] array grew and moved its elements". rustc refuses each
+twin (E0596, E0507, E0508).
+
+**The fix (LD304, widened):**
+- `ro_type` maps `[N]T` to `[N]ro(T)` and `box T` to `box ro(T)`;
+- an explicit `*e` whose place is reached through a read-only view
+  (`ro_through_vs`) takes the read-only type, as `Index` and `Field`
+  already do.
+
+Reads stay accepted (`let a = *b; a[1].len`, `(*b.bx).len`). A box
+reached through a writable view stays writable. A tuple (u08) and a box
+of a view struct (u09) were refused already.
+
+**Tests:**
+- tests/fail lts_fu7_array_part (u01), _box_elem (u02),
+  _box_plain_owner (u03), _box_field (u05), _array_copy_let (u06) and
+  _array_plain_owner (u07): each refused, so no `--checked` run is
+  reached; twins in ~/.cache/kl-ltsfu-tmp/twins7;
+- the unit tests `ro_array_and_box` and `ro_slice_binding`, the latter
+  now with q01.
+
+**The checks on LTSfu7**, run after main's merge (main e76c487, LT1:
+merge commit 1c23589; only the plan and OPEN_ITEMS conflicted, both sides
+kept; tests/ir.sums holds every line of both sides). OLD is a klc built
+from main e76c487 throughout.
+- **cmp.py over main e76c487's tree and guide** (1,956 programs, 12,435
+  builds): 0 newly refused, 0 IR differences, **0 diagnostics
+  differences**. Run output differs only in the usual 11 rows: paths.kl's
+  address, and programs whose C functions aren't linked, in both
+  compilers.
+- **cmp.py over this branch's merged tree** (2,008 programs, 12,651
+  builds): 33 newly refused builds, which are exactly the 11 new
+  tests/fail programs of the hole on 3 builds each. Their IR "differs"
+  only because NEW refuses them. Every other diagnostics change (46
+  programs) is in this stream's own lts_fu tests. Each newly refused
+  program is the hole's own shape: under main's `--checked` it reads
+  freed memory, or it writes or gives out a writable view reached
+  through `&`, and rustc refuses each twin:
+
+  | program | probe | under main | rustc |
+  |---|---|---|---|
+  | lts_fu5_slice_binding_deref | k12 | use after free under `--checked` | E0596 |
+  | lts_fu5_slice_binding_elem | k13 | use after free | E0596 |
+  | lts_fu5_slice_binding_letelse | k14 | use after free | E0596 |
+  | lts_fu5_slice_binding_push | k01 | writes through `&`'s `&mut` | E0596 |
+  | lts_fu5_slice_binding_copyout | k02 | returns a `&mut` read through `&` | E0596 |
+  | lts_fu7_array_part | u01 | use after free | E0596 |
+  | lts_fu7_box_elem | u02 | use after free | E0596 |
+  | lts_fu7_box_plain_owner | u03 | use after free | E0596 |
+  | lts_fu7_box_field | u05 | use after free | E0596 |
+  | lts_fu7_array_copy_let | u06 | use after free | E0507 |
+  | lts_fu7_array_plain_owner | u07 | use after free | E0508 |
+- **The corpora** (OLD main e76c487): lt-progs 195 of 360 accepted by
+  both, the boundary corpus 30 of 101, the V-b1 corpus 737 of 1,200. No
+  verdict, output or first-error change.
+- **cargo test** on the merged head: release 224 unit + 11,182 passed,
+  debug 224 + 11,182 passed.
+- **tests/ir.sums**, re-blessed: +6 lines, for the two new run tests
+  (lts_fu7_closure_capture_read, lts_fu7_closure_in_loop). Every line of
+  both sides is present: main's 2,141 and this branch's 2,165, 2,171 in
+  all.
+- **The board kits**, built from 1c23589 (build only, not run). Its
+  sources are this record's commit's; only tests/ir.sums and this text
+  differ. tests/board.sh 1,422 programs (target/kl-board), `KL_CHECKED=1` 1,422
+  (target/kl-board-checked), tests/board-baremetal.sh 12 demos and its
+  `--checked` 12, tests/board-native.sh target/kl-native.tar.gz (6.3 MB,
+  KLC_BOARD_RUSTC as the brief says).
+- the probes: against LTSfu6's klc, over r1, r2 and the earlier review
+  sets (1,612), only these changed:
+  - q01 and q06 are accepted;
+  - u01–u03, u05–u07, v05b and v06 are refused;
+  - b07 and f21 are refused at the read-only write, not before;
+  - ty's message names the read-only array type.
+
+#### 38.31.9 LTSfu9: the re-verification's fixes (LD305–LD307; the view-struct half of main's hole)
+
+The re-verification of LTSfu7 (~/.cache/kl-ltsfu-review/verify2.md: 0
+BLOCKER, 2 MAJOR; probes r3/, twins r3/rs/).
+
+**MAJOR 1 (a regression from LTSfu7).** `&` of a `[N]` or box place
+reached through a read-only view stopped matching a `*const` parameter
+of its declared type:
+- `tot(&b.vs)`, `tot(&*b)`, `n(&b.bx)` and `tot(&*b.bx)`, r01–r05, were
+  refused: "expected *const [2]*[dyn]i64, found *const [2]*const
+  [dyn]i64";
+- main and rustc accept them.
+
+**The fix (LD305).** At `&`, a read-only pointer to a place that
+`ro_through_vs` covers points at the place's declared type: check.rs
+`declared_type`, by a field's declared type, an element of its base's
+declared type, or a pointer's target. Reads through it are still
+read-only: `*p` and `(**p)` get the read-only type by LTSfu7's `Deref`
+arm (unit test `ro_addr_declared_type`). Test: tests/run
+lts_fu9_pass_addr (r01–r05), with its twin's output
+(~/.cache/kl-ltsfu-tmp/twins9).
+
+**MAJOR 2, the view-struct half of main's hole.** It was pre-existing in
+main 128c315 and e76c487, and LTSfu7's text called it closed by mistake.
+1. **Fixed arrays of view structs or enums** (LD306). borrow.rs
+   `writable_vs` had no `[N]` case, so VB54 let `let a = b.arr` (`[2]In`),
+   `let a = *b` and the like copy writable views out of a read-only view.
+   It gains `Type::Array(e, _) => writable_vs(e)`.
+2. **An owning scrutinee matched in place** (LD307). `match *b { W { i, k
+   } => .. }` with `W` owning (`k: [dyn]i64`) takes `match_expr`'s
+   owning path, which bound the view struct `i` by value with no VB54
+   check. Now, when `ro_through_vs(s)` holds, a binding that
+   `writable_vs` accepts is refused, with LD302's help ("bind the parts
+   you read with patterns of their own (`In { w }` in place of a
+   name)").
+
+Tests (unit test `ro_view_struct_arrays_and_owning_parts`):
+
+| tests/fail | probe | under main e76c487 | rustc's twin |
+|---|---|---|---|
+| lts_fu9_arr_vs_copy | x01 | `--checked`: use after free | E0507 |
+| lts_fu9_arr_vs_deref | x02 | `--checked`: use after free | E0508 |
+| lts_fu9_arr_vs_match | x03 | writes through the copy | E0507 |
+| lts_fu9_box_arr_vs | x04 | writes through the copy | E0507 |
+| lts_fu9_tuple_arr_vs | x05 | writes through the copy | E0507 |
+| lts_fu9_arr_enum | x07 | writes through the copy | E0507 |
+| lts_fu9_owning_part | x08 | writes through the copy | E0507 |
+| lts_fu9_owning_part_return | x09 | gives out a writable copy | E0507 |
+| lts_fu9_owning_part_uaf | x10 | `--checked`: use after free | E0596 |
+| lts_fu9_owning_iflet | x12 | writes through the copy | E0507 |
+
+The twins are in ~/.cache/kl-ltsfu-tmp/twins9. Reads, field patterns
+(`W { i: In { w }, .. }`) and the same forms through a writable view stay
+accepted. Binding such a part whole, even unused (`W { arr, i, k } =>
+k.len`), is refused, as VB54 refuses its copy (rustc: E0507 without
+`ref`).
+
+**The checks on LTSfu9:** §38.31.10.
+
+#### 38.31.10 The checks on LTSfu9, after main's merge (OWNFIX)
+
+Main moved to a984fb6 (OWNFIX), merged as ebe808c: only the plan and
+OPEN_ITEMS conflicted, and both sides are kept (§38.31 before §38.33).
+src/borrow.rs merged cleanly, and tests/ir.sums holds every line of both
+sides. OLD is a klc built from main a984fb6 throughout.
+- **cmp.py over main a984fb6's tree and guide** (1,981 programs, 12,534
+  builds): 0 newly refused, 0 IR differences, **0 diagnostics
+  differences**. Run output differs only in the usual 11 noise rows
+  (paths.kl's address, and programs whose C functions aren't linked).
+- **cmp.py over this branch's merged tree** (2,044 programs, 12,789
+  builds): 63 newly refused builds, exactly the 21 hole tests on 3 builds
+  each (lts_fu5_* 5, lts_fu7_* 6, lts_fu9_* 10). Each is in the tables of
+  §38.31.8 and §38.31.9: a `--checked` use after free under main, or a
+  write through or give-out of a writable view reached through `&`, and
+  rustc refuses each twin. Their IR "differs" only because NEW refuses
+  them. Diagnostics differ only in this stream's lts_fu tests (56
+  programs). Run output differs in the usual noise rows and in
+  examples/reaction.kl, a timing demo (the mock's clock), whose IR is
+  identical.
+- **The corpora** (OLD main a984fb6): lt-progs 195 of 360 accepted by
+  both, the boundary corpus 30 of 101, the V-b1 corpus 737 of 1,200. No
+  verdict, output or first-error change.
+- **The review probes**, against LTSfu8's klc (r1–r3 and every earlier
+  review set, 1,658 programs):
+  - r01–r03 and r05 are accepted (LD305);
+  - w06, x01–x05, x07–x10 and x12 are refused (LD306, LD307);
+  - x11 is refused at the binding, not at a later call;
+  - nothing else changed.
+
+  Against main a984fb6 over r1–r3, the only newly accepted programs are
+  LT-S follow-up shapes: j01, j02 and kocopy (LD301), k05, and i05b. Every
+  newly refused one is the hole's family: k, l, u, v, w and x.
+- **cargo test** on the merged head: release 226 unit + 11,268 passed,
+  debug 226 + 11,268 passed.
+- **tests/ir.sums**, re-blessed: +3 lines (lts_fu9_pass_addr). Every line
+  of both sides is present: main's 2,153 and this branch's 2,183, 2,186 in
+  all.
+- **The board kits**, built one at a time from the clean 8a6643c (build
+  only, not run; its tree is this record's but for this text):
+  - tests/board.sh: 1,432 programs (target/kl-board);
+  - `KL_CHECKED=1 tests/board.sh`: 1,432 (target/kl-board-checked);
+  - tests/board-baremetal.sh: 12 demos, and 12 with `KL_CHECKED=1`;
+  - tests/board-native.sh: target/kl-native.tar.gz (6.3 MB).
 
 ### 38.33 OWNFIX: trait results through associated types
 

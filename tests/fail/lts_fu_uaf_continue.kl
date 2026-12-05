@@ -1,0 +1,15 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a view into an element's held `[dyn]` kept past `continue`, then grown through another element's copy (point 3).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn main() {
+    var z: [dyn]i64 = []; z.push(0);
+    var v: [dyn]i64 = []; v.push(7);
+    var u: [dyn]i64 = []; u.push(8);
+    var ws: [dyn]W = []; ws.push(W { w: &v }); ws.push(W { w: &u });
+    var e: *const i64 = &z[0];
+    var k = 0;
+    for x in &ws { if k == 0 { e = &x.w[0]; k = 1; continue; } ws[0].w.push(1); print(*e, "\n"); }
+}
+
+// error: cannot append to `v` while a read-only view of `v[..]` is in use
