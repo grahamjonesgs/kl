@@ -271,7 +271,11 @@ fn xpart_gates(prog: &Program, ids: &[usize], xpart: &BTreeSet<usize>) -> Vec<Di
             let decl = f.trait_decl.or(prog.funcs[base].trait_decl);
             let t = decl.and_then(|g| crate::types::trait_method_of(g, &d)).map(|(t, _)| t);
             Some(match t {
-                Some(t) => format!("`{short}` is a `{}` method:", trait_name(t)),
+                Some(t) => {
+                    let n = trait_name(t);
+                    let a = if n.rsplit('.').next().unwrap_or(&n).starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
+                    format!("`{short}` is {a} `{n}` method:")
+                }
                 None => format!("`{short}` is a trait's method:"),
             })
         } else if matches!(f.abi, crate::ast::FnAbi::Export(_)) {
@@ -513,7 +517,6 @@ thread_local! {
 
 /// The xpart functions `check` found for the program it checked last
 /// (milestone LT1x: the editor's hover).
-#[allow(dead_code)] // (LT1x-c: the hover)
 pub fn last_xpart() -> BTreeSet<usize> {
     LAST_XPART.with(|c| c.borrow().clone()).unwrap_or_default()
 }

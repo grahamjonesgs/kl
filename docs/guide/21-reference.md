@@ -479,7 +479,14 @@ an error (Rust's E0392).
   hover says which).
 - Through a view, a view field takes only a static value or a copy of the
   same field resliced (`self.src = self.src[n..]`), field by field for a
-  whole write (`*self = Lexer { .. }`); a local's field takes any value
+  whole write (`*self = Lexer { .. }`); or, through a plain function's
+  own view parameter of a struct holding no writable view, what another
+  of its parts holds (`self.peeked = self.next_word()`, `self.a = self.b`,
+  `swap(&self.a, &self.b)`): such a function, and every function calling
+  it, stores across its parameter's parts, its callers forget what they
+  knew of the parts of what they lend it, and it is called only directly
+  from plain functions (not a closure, a trait's method, an `export fn`
+  or a function value); a local's field takes any value
   (its loans are added), and a whole local any (its loans replaced).
   `swap` of two locals exchanges their values and loans; of a part of a
   local, the part takes the other side's value, as an assignment to it

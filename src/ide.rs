@@ -185,6 +185,14 @@ pub fn held_results(prog: &crate::hir::Program) {
             };
             ix.held.push((fd.span, text));
         }
+        // (Milestone LT1x, plan §38.28: a function that stores across its
+        // parameter's parts, directly or through a call.)
+        for f in crate::borrow::last_xpart() {
+            let fd = &prog.funcs[f];
+            if fd.inst.is_none() {
+                ix.held.push((fd.span, "it stores into its parameter's parts from other parts, directly or through a call: callers forget what they knew of what they lend it, and it can't be a function value or be called from a closure, a trait's method or an `export fn`".to_string()));
+            }
+        }
     });
 }
 
