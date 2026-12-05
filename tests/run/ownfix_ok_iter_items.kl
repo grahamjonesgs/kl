@@ -1,0 +1,27 @@
+// OWNFIX (plan §38.33): what the fix keeps accepting: a view struct's own
+// trait `impl` returning `Self.Out = str` (its result views what the struct
+// holds, VB71). This case: a view-struct iterator's items (`Iterator.next`, `Item = str`) in a `for` and through `unwrap`. Output as the Rust twin's.
+
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        var e = s;
+        while e < self.src.len && self.src[e] != ' ' { e += 1; }
+        self.pos = e + 1;
+        Some(self.src[s..e])
+    }
+}
+fn main() {
+    let t = format("one two three");
+    var n = 0;
+    let ws = Words { src: t[..], pos: 0 };
+    for x in ws { print(x, ";"); n += 1; }
+    var w = Words { src: t[..], pos: 0 };
+    let a = w.next().unwrap();
+    print(" ", n, " ", a, "\n");
+}
+
+// out: one;two;three; 3 one

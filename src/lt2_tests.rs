@@ -280,10 +280,9 @@ fn r7_r9_static() {
     }
 }
 
-/// R7 on a `vs_self` trait call's `str` (rest.md m01): main's hole, which
-/// ownfix (plan §38.33) closes; LT2 assumes it (LD242).
+/// R7 on a `vs_self` trait call's `str` (rest.md m01): main's hole until
+/// ownfix (plan §38.33), merged; LT2 assumes it (LD242).
 #[test]
-#[ignore = "needs ownfix (plan §38.33), not in main yet"]
 fn r7_vs_self_m01() {
     let e = errors("trait First {
     type Out;
