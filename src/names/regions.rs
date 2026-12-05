@@ -245,7 +245,10 @@ impl DeclLts {
 
 /// Every lifetime written in `te` (but `'_`), with nothing decided.
 fn written(te: &TypeExpr, out: &mut Vec<Ident>) {
-    out.extend(te.lts.iter().filter(|l| l.name != "_").cloned());
+    // (A trait object's `+ 'static` is E8's default, as `of_fn` reads it:
+    // nothing written, LT1f-5.)
+    let object = matches!(te.kind, TypeExprKind::Object(_));
+    out.extend(te.lts.iter().filter(|l| l.name != "_" && !(object && l.name == "static")).cloned());
     let bound = |b: &ast::BoundRef, out: &mut Vec<Ident>| {
         for a in &b.args {
             written(a, out);

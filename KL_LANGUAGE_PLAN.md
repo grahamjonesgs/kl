@@ -40007,6 +40007,22 @@ held in all of the tools review's cmp.py runs).
   parameter isn't read (core NIT 2); §38.26's corpus claim corrected
   (core NIT 1).
 
+- **LT1f-5** (the fix verification's MINORs, ~/.cache/kl-lt1-built/
+  verify.md: 0 BLOCKER, 0 MAJOR, 2 MINOR).
+  - MINOR 1 (j8): a written signature whose projection result has two
+    candidate lifetimes lost its "name the lifetime" error to the
+    recompute's scratch diagnostics, and LT1f-2's skip left only
+    `Ev::Ret`'s broken text ("but its result lives for " and nothing).
+    The recompute now reports that error for a function the one-input
+    rule waits for (later_one_input).
+  - MINOR 2 (tb1, tb2, tb4): a trait method writing only a `box dyn`'s
+    `+ 'static` skipped both main's two-candidate error and "not yet",
+    since `writes_lifetimes` counted the bound and `of_fn` didn't. A trait
+    object's `+ 'static` (E8's default) is now nothing written everywhere,
+    so the method keeps main's error (LD131).
+  - Tests: tests/fail lifetimes_projection_name_it_j8,
+    lifetimes_trait_box_static_tb1, _tb2, _tb4.
+
 **Decision** (decided by Claude, for Graham to review):
 - **LD140. A lifetime bound `'x: 'static` is "not yet"**, and every
   `'static` test reads the outlives closure. Why: Rust's meaning (`'x`

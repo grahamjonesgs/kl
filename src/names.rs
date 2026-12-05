@@ -2144,7 +2144,16 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             && g.funcs[id].regions.is_some()
         {
             let (params, ret) = (g.funcs[id].params.clone(), g.funcs[id].ret.clone());
-            let rg = regions::of_fn(&g, &dl, f, id, &params, &ret, &mut Diags::default());
+            let mut scratch = Diags::default();
+            let rg = regions::of_fn(&g, &dl, f, id, &params, &ret, &mut scratch);
+            // (Its "name the lifetime" error, which the first pass couldn't
+            // see through a projection: a function the one-input rule waits
+            // for, LT1f-5.)
+            if later_one_input.iter().any(|x| x.0 == id) {
+                for d in scratch.list.into_iter().filter(|d| d.msg.contains("but its parameters have several lifetimes it could view")) {
+                    diags.push(d);
+                }
+            }
             g.funcs[id].regions = rg.map(std::rc::Rc::new);
         }
     }
