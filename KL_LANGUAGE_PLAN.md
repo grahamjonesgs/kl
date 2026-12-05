@@ -41149,6 +41149,11 @@ review):
   - (2) main 128c315 against LT1x over main's tree (1,598 programs, 10,647
     builds): 0 newly refused, 0 IR differences; diagnostics differ in 8
     programs, each LT1's own difference (LT1 and LT1x give the same text).
+  - After LT1's merge into main (e76c487, merged into `lt1x` as 18448b6;
+    only the plan and OPEN_ITEMS conflicted, both sides kept, ir.sums as
+    main's): OLD = a klc built from main e76c487 over main's tree, the
+    same result as (1): 12,435 builds, 0 newly refused, 0 IR differences,
+    the same 31 tests/fail programs' diagnostics.
   - (4) `KLC_XPART` over LT1's tree: pass 2 runs only for
     viewstructs_writes_q12b, q49 and swap2.
 - **Corpora** (LT1 against LT1x, verdicts and diagnostics): the V-b1
