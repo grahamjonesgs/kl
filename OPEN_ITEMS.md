@@ -1956,12 +1956,29 @@ accepted that rustc refuses, 16 costs (LT2u, LT2x); the other corpora
 unchanged. cargo test release and debug 225 (1 ignored) + 11,393 passed
 with one `klc doc` check failing, fixed in LT2c5; vscode-test 85 + 13 +
 53; ir.sums +81. Board kits built at 614343e, not run. ownfix isn't in
-main: LT2b's merge waits for it (LD242); its
+main: LT2b's merge waits for it (LD242). **Fix round 1** (LT2d1,
+bac3fc9; plan §38.29.15.1, LD413–LD415): the built reviews' BLOCKER (a
+program's generic `impl` for `iter.Iter<T>` got plain views judged by
+nothing; a use after free in release) closed by two nets: the `impl`'s
+parameters judged at every `vs_self` call, and such an `impl` refused at
+its declaration; an override admits only by its own identity; a trait
+object coercion of an adapter over `iter()` refused as LD241 says; LSP
+completion of the five built-ins; 30 more tests/fail. LT2b's merge still
+waits for ownfix (LD242); its
 m01 test is ignored until then. Next: the build reviews (§38.29.14's
 list), then the merge after ownfix.
 
 ## 2. Open: the language
 
+- **D19's debug recheck reports a false "klc bug" on `into_iter().collect()`
+  of strs** (main; found by LT2's build, its probe g02; the LT2 rest
+  review's M6): `let c: [dyn]str = ws.into_iter().collect();` of a static
+  `[dyn]str` is accepted by every release klc, and a debug klc reports
+  "klc bug: an instance ... fails a check its generic code passed: can't
+  store this str in a [dyn]str array" at lib/prelude.kl's `from_iter`
+  (`append(&v, x)`): the recheck reads `IntoIter<str>.next`'s
+  `Option<str>` payload as non-static. Debug builds only; LT1's and LT1x's
+  debug klcs say the same. g02 is kept out of tests/run until it is fixed.
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by
   milestone E's design review, m1; plan §35.17): **fixed** in milestone
   E's build (`conj_why`: the failing conjunction's members only;

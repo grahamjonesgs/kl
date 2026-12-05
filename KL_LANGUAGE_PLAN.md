@@ -40964,7 +40964,14 @@ So no LT2 rule may be keyed on type shape. Instead:
   (into the set), and `Bag<str>.put(..)` would be judged by U. It can't
   arise anyway: `Bag<str>` is a program's generic type with a PVA, which
   U refuses at its literal (x01, x02). For main's programs `vs_self`
-  `Self` types have storable arguments, so nothing changes.
+  `Self` types have storable arguments, so nothing changes. *(Corrected
+  in LT2d, §38.29.15: it can arise. LT2 makes `iter.Iter<Rest>` formable,
+  and a program's `impl<T> Tr for iter.Iter<T>` was reached through
+  `vs_self` with `T` judged by nothing, the built reviews' BLOCKER. As
+  built now, the `impl`'s parameters are judged for every resolved `impl`
+  (a plain view admitted only into a library `impl` of the set, U's
+  refusal elsewhere), and such a program `impl` is refused at its
+  declaration: LD413.)*
 
 R5, R7 and R9 below act only at admitted calls and closures, and the
 backstop only on admitted instances. g01–g05, g02's `sort` and the
@@ -41261,7 +41268,8 @@ hardest is listed in §38.29.14.
   core.md B8. A `fn` type carries no record.
 - **LD225. `vs_self` exempts `Self` only; an `impl`'s parameters bound by
   `Self`'s type are judged by `targs_ok`.** Why: rest.md B2. Main's
-  `vs_self` types have storable arguments, so it is unchanged.
+  `vs_self` types have storable arguments, so it is unchanged. *(As built
+  in LT2d, for every resolved `impl`, a program's included: LD413.)*
 - **LD226. The backstop after mono replaces LT2-0's R2 walk (LD204
   withdrawn).** An admitted instance outside the set with a view-like
   argument is an error. Why: it makes "the set reaches no sink"
@@ -41872,13 +41880,95 @@ merges (main and LT2 accept m01, a use after free that is ownfix's).
   chain**, with mono's chain as notes. Why: B1's "at the user's call".
 - **LD410. The views region loads E's and J's regions.** Why: its `impl`s
   of `DoubleEndedIterator` (E's) and the adapters it is used with.
+- **LD411. `iter()` judges its element by `targs_ok` (`targs_ok_at`)**, so
+  a view element that isn't a plain view (a closure) meets U's rule as a
+  call of `iter_of` would. Why: the built-in makes a call no `settle` sees.
 - **LD412. `klc doc` links `iter`, `iter_mut`, `bytes`, `copied` and
   `cloned` to the built-ins page only in their call form (`` `iter()` ``).**
   Why: a bare `iter` is usually a field (lib/iter.kl's adapters'); the
   language server's hover is by the built-in's use, unchanged.
-- **LD411. `iter()` judges its element by `targs_ok` (`targs_ok_at`)**, so
-  a view element that isn't a plain view (a closure) meets U's rule as a
-  call of `iter_of` would. Why: the built-in makes a call no `settle` sees.
 
-**Status**: built (LT2a, LT2b, LT2c); LT2b's merge into main waits for
-ownfix (LD242). Next: the build reviews (§38.29.14's list).
+**The set's required methods** (the rest review's NIT 4). `SET` also
+lists the declarations `Iterator::next`, `DoubleEndedIterator::next_back`,
+`FromIterator::from_iter`, `Sum::sum`, `Product::product`, `Ord::cmp`,
+`PartialOrd::partial_cmp` and `PartialEq::eq`. A call of one is admitted
+at the declaration; it runs the function `Self`'s `impl` gives, which is
+admitted itself only when it is a library `impl` of the set (LD414), or
+klc's built-in operation (numbers, `str`), or a program's concrete
+`impl` for a view struct (`vs_self`, concrete code). mono's backstop
+judges every instance reached.
+
+**Costs found by the built reviews** (added to §38.29.13.3's list):
+`for x in make().iter()` over a temporary (t01: the temporary is dropped
+at the statement's end; rustc keeps it for the loop), and a borrowing
+iterator in an `Option` (a08: "both an owner and a view").
+
+##### 38.29.15.1 Fix round 1 (LT2d)
+
+The built reviews (~/.cache/kl-lt2-review/built/core.md: 1 BLOCKER, 2
+MINOR, 3 NIT; built/rest.md: 1 BLOCKER, 7 MINOR, 9 NIT) found one
+BLOCKER, the same one: a program's generic `impl` on a library view
+struct got plain views judged by nothing. Answers (LT2d1, bac3fc9):
+- **BLOCKER** (core b03, v13; rest orphan4, orphan5, orphan9): two nets
+  (LD413).
+  - `targs_ok`'s `vs_self` branch judges the `impl`'s parameters, as
+    `Self`'s type binds them, for every resolved `impl`. `admit_ctx` gives
+    them with an optional identity: a plain view is admitted only into a
+    library `impl` of the set that lists the parameter, and meets U's
+    refusal anywhere else. A `Self` holding a plain view with no context
+    meets U's refusal too.
+  - A program's generic `impl` for one of klc's generic view structs
+    (`impl<T> Tr for iter.Iter<T>`, `iter.IterMut<T>`) is refused at its
+    declaration: "not yet: an `impl` of yours for klc's generic
+    `iter.Iter<T>`" (LT2u). Main has no such type.
+
+  Each net alone refuses all five probes and v01–v14 (checked with the
+  declaration net switched off).
+- **core MINOR 1** (h01): a call whose `Self`'s `impl` overrides the
+  declaration is admitted only when the overriding function is a library
+  `impl` of the set (LD414); a program's override admits nothing (U).
+- **core MINOR 2, rest M1** (o01, dyn_coerce): a coercion to a trait
+  object of a view instance whose selected `impl` has a plain view
+  argument meets U's refusal, as LD241 designed (LD415). Main's view
+  instances hold closure-held views only.
+- **rest M2**: the language server completes `iter` (sequences),
+  `iter_mut` (writable ones), `bytes` (`str`, String), `copied` and
+  `cloned` (iterators); lsp_tests `lt2_builtins_completion_hover`; the
+  guide's chapter 22 and editors/vscode/README.md.
+- **rest M4**: tests/fail/lt2_s14b (R5's form).
+- **rest M5**: tests/fail/lt2_f_r6a, lv1, im1, im2, cp1.
+- **rest M6**: OPEN_ITEMS §2's entry for g02's debug-recheck false "klc
+  bug" (main's).
+- **rest M7**: U's refusal of a type holding one of LT2's iterators gets a
+  note (LT2u) and a help that works (collect and pass `xs.into_iter()`,
+  or a function for the concrete `*iter.Iter<i64>`); the guide's row says
+  so.
+- **NITs**: the misplaced doc comment, the stale `bytes_of`, the warning
+  silencers, `admit_ctx`'s `Option`, the vacuous `admissions_off` test
+  (removed; `fix_round_1` added), jlib's `views_region` test, a doc test
+  of LD412, LD411/LD412's order, `SET`'s required methods (above), the
+  messages' internal names (`iter`, `iter_mut`, `bytes` for the
+  built-ins' functions; `iter.Iter` in "has no method"), the `box` text
+  for an adapter holding no closure, and t01/a08 among the costs.
+- **Tests added**: tests/fail/lt2_f_* (29: b01, b02, b03, b05, h01, o01,
+  v01–v14, orphan4, orphan5, orphan9, r6a, lv1, im1, im2, cp1,
+  dyn_coerce) and lt2_s14b.
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD413. A program's generic `impl` for klc's generic view structs is
+  refused at its declaration, and `vs_self` calls judge every resolved
+  `impl`'s parameters (U's refusal outside the set).** Why: the BLOCKER;
+  two nets, each sufficient, the declaration one main-neutral (main has
+  no library view struct). Cost: `impl<T> Tr for iter.Iter<T>` even for
+  storable `T` (Rust accepts it); a struct of the program holding the
+  iterator, or a function of the concrete iterator, is the way.
+- **LD414. When `Self`'s `impl` overrides the declaration, the call is
+  admitted only by the overriding function's identity in the set.** Why:
+  core MINOR 1: a program's override is a program template.
+- **LD415. A trait object coercion of a view instance whose selected
+  `impl` has a plain view argument meets U's refusal (LD241 as
+  designed).** Why: core MINOR 2, rest M1: its vtable's instances would
+  have no record and no backstop.
+
+**Status**: built (LT2a, LT2b, LT2c), fix round 1 (LT2d); LT2b's merge
+into main waits for ownfix (LD242).
