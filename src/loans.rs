@@ -112,6 +112,13 @@ struct State {
     vbid: BTreeMap<Var, Vid>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Unit tests (milestone LT1x): at each `Ev::Merge` the fixpoint or the
+    /// check steps over, the function's name and the locals it forgets.
+    pub static MERGE_TRACE: std::cell::RefCell<Vec<(String, BTreeSet<String>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// A view holder (`State::apart`): a variable, and the path of an element
 /// of its value (empty: all of it).
 type Holder = (Var, Vec<u32>);
@@ -419,6 +426,9 @@ pub struct Loans<'a> {
     /// The returned views, judged for the held results' fixpoint
     /// (`classify`): each return's class and part.
     rets: std::cell::RefCell<Vec<(crate::borrow::HeldClass, Option<(Vec<u32>, bool)>)>>,
+    /// Milestone LT1x (plan §38.28, R1): the check accepted a store across
+    /// a parameter's parts (`xpart_local`).
+    cross: std::cell::Cell<bool>,
 }
 
 impl<'a> Loans<'a> {
@@ -454,7 +464,13 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), rets: Default::default() }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), rets: Default::default(), cross: Default::default() }
+    }
+
+    /// Did the check accept a store across a parameter's parts (milestone
+    /// LT1x, R1, after `run`)?
+    pub fn cross(&self) -> bool {
+        self.cross.get()
     }
 
     /// The automatic drops that drop something (milestone A).
@@ -976,10 +992,63 @@ impl<'a> Loans<'a> {
             }
             Ev::ElemAssign { new, old, ty, at, others, leaves, write, span, name, .. } if check && *write => self.apart_elem_assign(st, b, i, *new, *old, ty, at, others, leaves, *span, name),
             Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
+            Ev::Merge { lent } => self.merge(st, lent),
             _ => {}
         }
         if let Some(out) = out {
             out.extend(errs);
+        }
+    }
+
+    /// After a call of an xpart function (milestone LT1x, plan §38.28, R4,
+    /// LD150): the callee may have moved read-only views between the parts
+    /// of anything it was lent, so every per-path record (`eloans`, TH's
+    /// facts) about that memory is forgotten. The lent closure Λ is the
+    /// lent variables' loans, closed through the locals its loans are
+    /// rooted at (each such local is marked, and its loans join Λ);
+    /// forgotten are the marked locals' records and those of every variable
+    /// holding a loan that meets Λ (in it, below one of it, or above one).
+    /// Loan sets, `taint`, `inh`, origins and values stay (§38.28.3 item 2:
+    /// the sets are unions no permutation inside a read-only target makes
+    /// stale), and so does every record of a variable that meets nothing.
+    fn merge(&self, st: &mut State, lent: &[Var]) {
+        let mut lam: BTreeSet<LoanId> = BTreeSet::new();
+        for &v in lent {
+            lam.extend(st.get(v).iter().copied());
+        }
+        let mut marked: BTreeSet<Var> = BTreeSet::new();
+        loop {
+            let mut more: BTreeSet<LoanId> = BTreeSet::new();
+            for &l in &lam {
+                if let Root::Local(id) = self.loans[l as usize].path.root
+                    && let Some(Some(v)) = self.cfg.local_var.get(id)
+                    && marked.insert(*v)
+                {
+                    more.extend(st.get(*v).iter().copied().filter(|x| !lam.contains(x)));
+                }
+            }
+            if more.is_empty() {
+                break;
+            }
+            lam.extend(more);
+        }
+        // (A loan meets Λ: it is in Λ, or an ancestor of one in Λ, or one of
+        // its own ancestors is in Λ.)
+        let mut above: BTreeSet<LoanId> = BTreeSet::new();
+        for &l in &lam {
+            above.extend(self.ancestors_of(l).iter().copied());
+        }
+        let meets = |l: LoanId| above.contains(&l) || self.ancestors_of(l).iter().any(|a| lam.contains(a));
+        let mut gone: BTreeSet<Var> = marked;
+        for (v, ls) in &st.vars {
+            if ls.iter().any(|&l| meets(l)) {
+                gone.insert(*v);
+            }
+        }
+        #[cfg(test)]
+        MERGE_TRACE.with(|t| t.borrow_mut().push((self.f.name.clone(), gone.iter().filter_map(|v| self.cfg.local_var.iter().position(|x| *x == Some(*v)).map(|id| self.f.locals[id].name.clone())).collect())));
+        for v in gone {
+            st.kill_holders(v, |_| false);
         }
     }
 
@@ -1120,6 +1189,9 @@ impl<'a> Loans<'a> {
                 return None;
             }
         }
+        // (Milestone LT1x, R1, LD158: tried only where Vbf-23 refuses; a
+        // refusal keeps LT1's error and gains one note.)
+        let xnote: Option<String> = None;
         let what = match src {
             Some(t) => format!("`{t}`"),
             None => "this view".to_string(),
@@ -1136,6 +1208,10 @@ impl<'a> Loans<'a> {
                 // (LD48, LD111: a signature that names the struct's
                 // lifetime doesn't make a setter.)
                 let d = if self.prog.regions_of(self.f).is_some() { d.note(None, "a lifetime in the signature doesn't change this: a setter (storing another value's views through a view) needs store effects, which Kl doesn't have yet") } else { d };
+                let d = match xnote {
+                    Some(x) => d.note(None, x),
+                    None => d,
+                };
                 d.help(format!("build a new `{ty}` where it is kept (`x = {ty} {{ .. }}`), or keep an index instead of the view"))
             },
             l,
@@ -2701,6 +2777,7 @@ fn th_vars(ev: &Ev) -> (Vec<Var>, Vec<Var>) {
         Ev::Part { dst, src, .. } => (vec![*src], vec![*dst]),
         Ev::ElemAssign { new, old, tuple, .. } => ([*old, *tuple].into_iter().chain(*new).collect(), Vec::new()),
         Ev::Apart(a, b, _) => (vec![*a, *b], Vec::new()),
+        Ev::Merge { lent } => (lent.clone(), Vec::new()),
         _ => (Vec::new(), Vec::new()),
     };
     let all = reads.iter().chain(&sets).copied().collect();
@@ -2814,6 +2891,10 @@ fn transfer(ev: &Ev, live: &mut BTreeSet<Var>, drops: &BTreeSet<u32>) {
         }
         Ev::Drop { id, held: Some(v), .. } if drops.contains(id) => {
             live.insert(*v);
+        }
+        // (Milestone LT1x: the merge reads what the call lent.)
+        Ev::Merge { lent } => {
+            live.extend(lent.iter().copied());
         }
         Ev::Read { place: Place::View(v, _), .. } | Ev::Write { place: Place::View(v, _), .. } | Ev::Move { place: Place::View(v, _), .. } => {
             live.insert(*v);

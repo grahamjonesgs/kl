@@ -65,9 +65,10 @@ pub fn check(prog: &Program, diags: &mut Diags) -> Vec<(usize, crate::drops::FnD
     let classes = held_classes(prog);
     #[cfg(debug_assertions)]
     elision_agrees(prog);
-    let plans = check_with(prog, &all, diags, &classes);
+    let (plans, xpart) = check_with(prog, &all, diags, &classes, &BTreeSet::new());
     view_items(prog, diags, &classes);
     LAST_CLASSES.with(|c| *c.borrow_mut() = Some(classes));
+    LAST_XPART.with(|c| *c.borrow_mut() = Some(xpart));
     plans
 }
 
@@ -118,30 +119,106 @@ pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) -> Vec<(usi
     // The held results' classes (milestone V-b, plan §37.4.3), before any
     // function is checked: its callers' checks use them.
     let classes = held_classes(prog);
-    check_with(prog, ids, diags, &classes)
+    // (Milestone LT1x, R5, LD163: the last whole-program check's xpart
+    // functions, and every instance whose template is one.)
+    let last = LAST_XPART.with(|c| c.borrow().clone()).unwrap_or_default();
+    let mut seed = last.clone();
+    for &i in ids {
+        if prog.funcs[i].inst.as_ref().is_some_and(|(t, _)| last.contains(t)) {
+            seed.insert(i);
+        }
+    }
+    check_with(prog, ids, diags, &classes, &seed).0
 }
 
-/// `check_funcs` with the held results' classes computed.
-fn check_with(prog: &Program, ids: &[usize], diags: &mut Diags, classes: &Classes) -> Vec<(usize, crate::drops::FnDrops)> {
+/// One function's check (`check_with`): its diagnostics, its drops'
+/// plan, and whether it stores across a parameter's parts (milestone
+/// LT1x, R1).
+fn check_one(prog: &Program, id: usize, classes: &Classes, xpart: &BTreeSet<usize>) -> (Vec<Diag>, crate::drops::FnDrops, bool) {
     let mut out: Vec<Diag> = Vec::new();
-    let mut plans = Vec::new();
+    let f = &prog.funcs[id];
+    let cfg = Builder::build(prog, f, classes, xpart);
+    out.extend(cfg.errors.iter().cloned());
+    Moves::new(prog, f, &cfg).run(&mut out);
+    // The drops (milestone A), before the loans: a drop that drops
+    // nothing calls no `Drop`.
+    let fd = crate::drops::analyse(prog, f, &cfg);
+    let mut loans = crate::loans::Loans::new(prog, f, &cfg).with_drops(fd.live());
+    loans.run(&mut out);
+    let cross = loans.cross();
+    escape_warnings(prog, f, &fd, &mut out);
+    // (U's warning for `free` of a box of a `T`, milestone U, D23: the
+    // only one left of D23's, AD19.)
+    overwrites(&cfg, &rpo(&cfg), &mut out);
+    (out, fd, cross)
+}
+
+/// `check_funcs` with the held results' classes computed; with the
+/// functions known to store across parts (milestone LT1x, R5: none for a
+/// whole program, the inherited ones for mono's recheck), and returning
+/// the xpart functions found.
+fn check_with(prog: &Program, ids: &[usize], diags: &mut Diags, classes: &Classes, seed: &BTreeSet<usize>) -> (Vec<(usize, crate::drops::FnDrops)>, BTreeSet<usize>) {
     // A C function (`extern fn`) has no body to check; calls of it are
     // checked as calls of a Kl function with its signature.
+    // (Milestone LT1x, R5, LD156: pass 1, with no xpart function.)
+    let none = BTreeSet::new();
+    let mut per: Vec<(usize, Vec<Diag>, crate::drops::FnDrops)> = Vec::new();
+    let mut local: BTreeSet<usize> = BTreeSet::new();
     for &id in ids.iter().filter(|&&i| !prog.funcs[i].bodiless()) {
-        let f = &prog.funcs[id];
-        let cfg = Builder::build(prog, f, classes);
-        out.extend(cfg.errors.iter().cloned());
-        Moves::new(prog, f, &cfg).run(&mut out);
-        // The drops (milestone A), before the loans: a drop that drops
-        // nothing calls no `Drop`.
-        let fd = crate::drops::analyse(prog, f, &cfg);
-        crate::loans::Loans::new(prog, f, &cfg).with_drops(fd.live()).run(&mut out);
-        escape_warnings(prog, f, &fd, &mut out);
-        // (U's warning for `free` of a box of a `T`, milestone U, D23: the
-        // only one left of D23's, AD19.)
-        overwrites(&cfg, &rpo(&cfg), &mut out);
+        let (ds, fd, cross) = check_one(prog, id, classes, &none);
+        if cross {
+            local.insert(id);
+        }
+        per.push((id, ds, fd));
+    }
+    #[cfg(test)]
+    local.extend(test_seed(prog));
+    // (DEV-ONLY, removed before LT1x's merge: seed by name in a debug build.)
+    #[cfg(debug_assertions)]
+    if let Ok(names) = std::env::var("KLC_XPART_SEED") {
+        let names: Vec<&str> = names.split(',').collect();
+        local.extend((0..prog.funcs.len()).filter(|&i| prog.funcs[i].inst.is_none() && names.iter().any(|n| prog.funcs[i].name == *n || prog.funcs[i].name.ends_with(&format!("::{n}")))));
+    }
+    let mut xpart: BTreeSet<usize> = seed.iter().copied().chain(local.iter().copied()).collect();
+    let mut gates = Vec::new();
+    if !xpart.is_empty() {
+        // R2: the least set closed under direct calls.
+        let calls: HashMap<usize, BTreeSet<usize>> = ids.iter().filter(|&&i| !prog.funcs[i].bodiless()).map(|&i| (i, direct_callees(prog, i))).collect();
+        loop {
+            let more: Vec<usize> = calls.iter().filter(|(i, cs)| !xpart.contains(i) && cs.iter().any(|g| xpart.contains(g))).map(|(i, _)| *i).collect();
+            if more.is_empty() {
+                break;
+            }
+            xpart.extend(more);
+        }
+        // R3: only direct calls in plain functions reach an xpart function.
+        gates = xpart_gates(prog, ids, &xpart);
+        // Pass 2: the functions calling an xpart function, again, with the
+        // merges; their diagnostics and drops' plans replace pass 1's.
+        for (id, ds, fd) in per.iter_mut() {
+            if calls.get(id).is_some_and(|cs| cs.iter().any(|g| xpart.contains(g))) {
+                let (ds2, fd2, cross2) = check_one(prog, *id, classes, &xpart);
+                // (LD156: a merge drops records only, which R1 doesn't read.)
+                debug_assert!(!cross2 || local.contains(id) || seed.contains(id), "LT1x: pass 2 found a cross-part store pass 1 didn't");
+                if cfg!(debug_assertions) && std::env::var_os("KLC_XPART").is_some() {
+                    eprintln!("KLC_XPART: pass 2 rechecks `{}`", prog.funcs[*id].name);
+                }
+                #[cfg(test)]
+                XPART_TRACE.with(|t| t.borrow_mut().push(("pass 2".to_string(), [prog.funcs[*id].name.clone()].into_iter().collect())));
+                *ds = ds2;
+                *fd = fd2;
+            }
+        }
+    }
+    #[cfg(test)]
+    XPART_TRACE.with(|t| t.borrow_mut().push(("xpart".to_string(), xpart.iter().map(|&i| prog.funcs[i].name.clone()).collect())));
+    let mut out: Vec<Diag> = Vec::new();
+    let mut plans = Vec::new();
+    for (id, ds, fd) in per {
+        out.extend(ds);
         plans.push((id, fd));
     }
+    out.extend(gates);
     // A deferred statement is in the graph once for each way out of its
     // block: report each problem once.
     let mut seen: Vec<(u32, String)> = Vec::new();
@@ -151,7 +228,117 @@ fn check_with(prog: &Program, ids: &[usize], diags: &mut Diags, classes: &Classe
             diags.push(d);
         }
     }
-    plans
+    (plans, xpart)
+}
+
+/// The functions function `i`'s body calls directly (milestone LT1x, R2):
+/// each `H::Call`'s callee, an `impl`'s own function where `vs_impl_fn`
+/// finds it.
+fn direct_callees(prog: &Program, i: usize) -> BTreeSet<usize> {
+    let mut out = BTreeSet::new();
+    crate::own::walk_block(
+        &prog.funcs[i].body,
+        &mut |e| {
+            if let H::Call(g, targs, _) = &e.kind {
+                out.insert(vs_impl_fn(prog, *g, targs).unwrap_or(*g));
+            }
+        },
+        &mut |_| {},
+    );
+    out
+}
+
+/// R3 (milestone LT1x, plan §38.28, LD152): an xpart function is reached
+/// only by a direct call in a plain function, whose caller can merge. Its
+/// value, and a call of it in a closure's body, a trait's method (an
+/// `impl`'s, `Drop`'s, a provided body) or an `export fn`, are errors:
+/// what calls those can't see what they call.
+fn xpart_gates(prog: &Program, ids: &[usize], xpart: &BTreeSet<usize>) -> Vec<Diag> {
+    let mut out = Vec::new();
+    let d = prog.defs();
+    let not_yet = "a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a closure's call, a drop or C) can't do that";
+    for &id in ids.iter().filter(|&&i| !prog.funcs[i].bodiless()) {
+        let f = &prog.funcs[id];
+        let full = prog.msg_name(id);
+        let short = full.rsplit(['.', ':']).next().unwrap_or(&full).to_string();
+        let trait_name = |t: TraitId| prog.traits.defs.get(t.0).map_or_else(|| "a trait".to_string(), |td| td.name.clone());
+        let base = f.inst.as_ref().map_or(id, |(g, _)| *g);
+        let kind: Option<String> = if prog.closure_shown(id).is_some() {
+            Some("a closure".to_string())
+        } else if let Some((t, _)) = crate::types::trait_method_of(base, &d) {
+            Some(format!("`{short}` is `{}`'s provided method:", trait_name(t)))
+        } else if prog.is_trait_method(id) {
+            let decl = f.trait_decl.or(prog.funcs[base].trait_decl);
+            let t = decl.and_then(|g| crate::types::trait_method_of(g, &d)).map(|(t, _)| t);
+            Some(match t {
+                Some(t) => format!("`{short}` is a `{}` method:", trait_name(t)),
+                None => format!("`{short}` is a trait's method:"),
+            })
+        } else if matches!(f.abi, crate::ast::FnAbi::Export(_)) {
+            Some(format!("`{short}` is an exported function:"))
+        } else {
+            None
+        };
+        crate::own::walk_block(
+            &f.body,
+            &mut |e| match &e.kind {
+                H::FuncRef(g, _) if xpart.contains(g) => {
+                    let name = prog.msg_name(*g);
+                    out.push(
+                        Diag::error(e.span, format!("`{name}` stores into one of its parameter's parts from another, which a function type can't say: call it directly"))
+                            .note(None, not_yet),
+                    );
+                }
+                H::Call(g, targs, _) if kind.is_some() && xpart.contains(&vs_impl_fn(prog, *g, targs).unwrap_or(*g)) => {
+                    let g = vs_impl_fn(prog, *g, targs).unwrap_or(*g);
+                    let name = prog.msg_name(g);
+                    let who = kind.as_deref().unwrap_or_default();
+                    let head = if who == "a closure" { format!("a closure can't call `{name}`") } else { format!("{who} it can't call `{name}`") };
+                    out.push(
+                        Diag::error(e.span, format!("{head}, which stores into one of its parameter's parts from another (not yet)"))
+                            .note(None, not_yet)
+                            .help("call it from a plain function (not a closure, a trait's method or an `export fn`)"),
+                    );
+                }
+                _ => {}
+            },
+            &mut |_| {},
+        );
+    }
+    out
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Unit tests (milestone LT1x-a): function names taken to store across
+    /// parts, as R1 would find (the seeding hook, plan §38.28.7).
+    pub static TEST_XPART: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Unit tests (milestone LT1x): each `check_with`'s xpart functions
+    /// (`("xpart", names)`), and each function pass 2 rechecks (`("pass
+    /// 2", name)`), in order.
+    pub static XPART_TRACE: std::cell::RefCell<Vec<(String, BTreeSet<String>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The seeded functions (by name, or an `impl`'s method by `::name`).
+#[cfg(test)]
+fn test_seed(prog: &Program) -> Vec<usize> {
+    TEST_XPART.with(|t| {
+        let t = t.borrow();
+        (0..prog.funcs.len()).filter(|&i| prog.funcs[i].inst.is_none() && t.iter().any(|n| prog.funcs[i].name == *n || prog.funcs[i].name.ends_with(&format!("::{n}")))).collect()
+    })
+}
+
+/// Unit tests (milestone LT1x, X6): function `f`'s graph built with these
+/// xpart functions, its events as text.
+#[cfg(test)]
+pub fn cfg_events(prog: &Program, f: usize, xpart: &BTreeSet<usize>) -> Vec<String> {
+    let classes = last_classes(prog);
+    let cfg = Builder::build(prog, &prog.funcs[f], &classes, xpart);
+    cfg.blocks.iter().flat_map(|b| b.evs.iter().map(|e| format!("{e:?}")).chain([format!("-> {:?}", b.succ)])).collect()
 }
 
 /// A held result's class (milestone V-b, plan §37.4.3, VB28), weakest
@@ -285,7 +472,7 @@ pub fn held_classes(prog: &Program) -> Classes {
     while let Some(i) = work.pop_front() {
         queued.remove(&i);
         let f = &prog.funcs[i];
-        let cfg = Builder::build(prog, f, &classes);
+        let cfg = Builder::build(prog, f, &classes, &BTreeSet::new());
         // (A signature routed by its lifetimes: its source's held loan.)
         let k = prog.regions_of(f).and_then(|_| prog.sources_of(f).first().map(|&k| f.params[k]));
         let (c, p) = crate::loans::Loans::new(prog, f, &cfg).classify(k);
@@ -316,6 +503,19 @@ thread_local! {
     /// (milestone V-b, Vbf-11): computed once a compile, for the editor's
     /// hover too.
     static LAST_CLASSES: std::cell::RefCell<Option<Classes>> = const { std::cell::RefCell::new(None) };
+}
+
+thread_local! {
+    /// The xpart functions of the last whole program `check` judged
+    /// (milestone LT1x, R5, LD163): mono's recheck inherits them.
+    static LAST_XPART: std::cell::RefCell<Option<BTreeSet<usize>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The xpart functions `check` found for the program it checked last
+/// (milestone LT1x: the editor's hover).
+#[allow(dead_code)] // (LT1x-c: the hover)
+pub fn last_xpart() -> BTreeSet<usize> {
+    LAST_XPART.with(|c| c.borrow().clone()).unwrap_or_default()
 }
 
 /// The classes `check` computed for the program it checked last (or a new
@@ -398,6 +598,24 @@ fn writable_vs(t: &Type, d: &crate::types::Defs) -> bool {
         Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| writable_vs(a, d))),
         _ => false,
     }
+}
+
+/// The `impl`'s function a call of trait method `f` reaches when its
+/// `Self` (`targs[0]`) is a concrete view struct, or a view of one, that
+/// has the method in its own `impl` (milestone V-b, Vbf-2).
+fn vs_impl_fn(prog: &Program, f: usize, targs: &[Type]) -> Option<usize> {
+    let d = prog.defs();
+    let st = targs.first()?;
+    let st = crate::types::viewed_struct(st, &d).unwrap_or_else(|| st.clone());
+    if !crate::types::view_struct(&st, &d) || crate::types::has_param(&st, &d) {
+        return None;
+    }
+    let (t, mi) = crate::types::trait_method_of(f, &d)?;
+    let h = crate::types::head_of(&st, &d)?;
+    let i = *prog.traits.table.get(&(t, h))?;
+    // (A method with type parameters of its own: its template, whose
+    // signature and held class stand for every instance, Vbf-15.)
+    prog.traits.impls[i].methods.get(mi).copied().flatten()
 }
 
 /// Fields' projections for a part's path of fields.
@@ -600,6 +818,14 @@ pub enum Ev {
     /// A call of a Kl function (by name), or of a C function ("the C
     /// function `f`"), which may call back into Kl.
     Call(Span, String),
+    /// After a call of a function that stores across its parameters'
+    /// parts (milestone LT1x, plan §38.28, R4, LD150): the callee may have
+    /// moved read-only views between the parts of what `lent` (the call's
+    /// view arguments and their held snapshots) reaches, so every record
+    /// (`eloans`, TH's facts) of what they reach is forgotten; loan sets,
+    /// taint and origins stay. Emitted only at a direct call of an xpart
+    /// function.
+    Merge { lent: Vec<Var> },
     /// A call's view arguments, each with whether its parameter is
     /// writable: two that view the same place, one of them writably, are
     /// an error (the callee takes its view parameters to be apart).
@@ -751,6 +977,9 @@ pub struct Cfg {
     /// The literals of view instances (milestone V-a), by span: their
     /// struct's name, for TH's messages.
     pub lit_names: HashMap<(u32, u32), String>,
+    /// Each local's variable (milestone LT1x, R4: `Ev::Merge`'s lent
+    /// closure follows a loan rooted at a local to what that local holds).
+    pub local_var: Vec<Option<Var>>,
 }
 
 /// What runs at a scope's exits (milestone A): its deferred statements
@@ -866,6 +1095,10 @@ struct Builder<'a> {
     any_vs: bool,
     /// The held results' classes (milestone V-b, §37.4.3).
     classes: &'a Classes,
+    /// The functions that store across their parameters' parts, directly
+    /// or through a call (milestone LT1x, R2): a call of one is followed
+    /// by `Ev::Merge`. Empty in pass 1 and for `held_classes`.
+    xpart: &'a BTreeSet<usize>,
     /// Each owning temporary's (or value in flight's) variable, by its
     /// root number (milestone V-b: its drop may use its views, VB56).
     temp_vars: HashMap<u32, Var>,
@@ -1345,7 +1578,7 @@ fn stmt_span(s: &Stmt) -> Span {
 }
 
 impl<'a> Builder<'a> {
-    fn build(prog: &'a Program, f: &'a Func, classes: &'a Classes) -> Cfg {
+    fn build(prog: &'a Program, f: &'a Func, classes: &'a Classes, xpart: &'a BTreeSet<usize>) -> Cfg {
         let mut b = Builder {
             prog,
             f,
@@ -1385,6 +1618,7 @@ impl<'a> Builder<'a> {
             lit_fields: HashMap::new(),
             any_vs: prog.structs.iter().any(|s| s.views) || prog.enums.iter().any(|e| e.views),
             classes,
+            xpart,
             temp_vars: HashMap::new(),
             capture_held: HashMap::new(),
             drop_held: None,
@@ -1520,6 +1754,7 @@ impl<'a> Builder<'a> {
             temp_locals: b.temp_locals,
             per_loan: b.per_loan,
             lit_names: b.lit_names,
+            local_var: b.local_var,
         }
     }
 
@@ -1627,18 +1862,7 @@ impl<'a> Builder<'a> {
     /// `Self` (`targs[0]`) is a concrete view struct, or a view of one, that
     /// has the method in its own `impl` (milestone V-b, Vbf-2).
     fn vs_impl_fn(&self, f: usize, targs: &[Type]) -> Option<usize> {
-        let d = self.prog.defs();
-        let st = targs.first()?;
-        let st = crate::types::viewed_struct(st, &d).unwrap_or_else(|| st.clone());
-        if !crate::types::view_struct(&st, &d) || crate::types::has_param(&st, &d) {
-            return None;
-        }
-        let (t, mi) = crate::types::trait_method_of(f, &d)?;
-        let h = crate::types::head_of(&st, &d)?;
-        let i = *self.prog.traits.table.get(&(t, h))?;
-        // (A method with type parameters of its own: its template, whose
-        // signature and held class stand for every instance, Vbf-15.)
-        self.prog.traits.impls[i].methods.get(mi).copied().flatten()
+        vs_impl_fn(self.prog, f, targs)
     }
 
     /// Is `t` a view of a view struct (milestone V-b)?
@@ -4619,6 +4843,13 @@ impl<'a> Builder<'a> {
             }
         }
         self.emit(Ev::Call(span, name.to_string()));
+        // (Milestone LT1x, R4: the callee may have moved views between the
+        // parts of what it was lent; its caller forgets its records of them.)
+        if callee.is_some_and(|g| self.xpart.contains(&g)) {
+            let mut lent = views.clone();
+            lent.extend(held_lend.iter().map(|x| x.1));
+            self.emit(Ev::Merge { lent });
+        }
         for &v in &views {
             self.emit(Ev::Use(v, span));
         }

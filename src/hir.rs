@@ -303,6 +303,16 @@ impl Program {
         self.funcs[base].name.contains('#') || crate::types::trait_method_of(base, &self.defs()).is_some()
     }
 
+    /// Is `f` a trait's method (milestone LT1x, plan §38.28 R1 (e), R3,
+    /// LD152): an `impl`'s (`Drop`'s included), or a trait's provided body,
+    /// or an instance of one? Decided on the program, not on the `Func`: a
+    /// provided body is the trait declaration's own function, whose
+    /// `trait_decl` is None, as are its instances' (the review's MAJOR 1).
+    pub fn is_trait_method(&self, f: FuncId) -> bool {
+        let base = self.funcs[f].inst.as_ref().map_or(f, |(g, _)| *g);
+        self.funcs[f].trait_decl.is_some() || self.funcs[base].trait_decl.is_some() || crate::types::trait_method_of(base, &self.defs()).is_some()
+    }
+
     /// The name of function `f` in a message: `fn_shown`'s for a trait's
     /// or a trait `impl`'s method (milestone W's review, core m-6), else
     /// its name as before W (`names::shown`).
