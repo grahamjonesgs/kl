@@ -1815,11 +1815,16 @@ main and LT1: own.rs judged a view struct's own trait `impl`'s call by the
 trait's declaration (`-> Self.Out`, no source), so its `str` result was
 static and could be stored in a global, field, element or `[dyn]str`.
 The class, probed by route (~/.cache/kl-ownfix-tmp/probes, 71 probes, with
-Rust twins): only that `H::Call` arm, thirteen routes, all fixed (own.rs
+Rust twins; 36 more by the independent review): only that `H::Call` arm
+(view structs' and view enums' `impl`s), every route found fixed (own.rs
 now takes the `impl`'s own function, as borrow.rs did since Vbf-2; fail
 closed where a declaration can't vouch). cmp.py against main 128c315: 0
 newly refused, 0 IR or diagnostics differences; the three corpora
-unchanged. Costs: two sound Kl-only refusals (LD353). For Graham to
+unchanged. Cost (LD353): such a result is never static, as main's
+inherent `w.get()`, so every storage of it is refused, local or not,
+whatever the struct holds; sound Kl-only refusals (rustc accepts e.g. the
+local array and `W<'static>` twins). Review: 0 BLOCKER, 0 MAJOR, 2 MINOR,
+2 NIT, all fixed in OWNFIX3. For Graham to
 review: LD350–LD353; merge before LT2 builds on it.
 
 ## 2. Open: the language
@@ -2033,16 +2038,19 @@ review: LD350–LD353; merge before LT2 builds on it.
   struct `W`, then `let x = w.first(); keep.push(x);` into a global
   `[dyn]str`: own.rs judged the call by the trait's declaration (`->
   Self.Out`, no source), so the `str` counted as static; main printed freed
-  memory, `--checked` panicked, rustc E0597. Thirteen routes of the class
-  (a global, a field, an element, an enum value, `var self`, through
-  `*const W`, a template's body, a parameter, a method's own type
-  parameter, an overriding provided method), each accepted. **Fixed** (fix
+  memory, `--checked` panicked, rustc E0597. Seventeen tested routes of
+  the class (a global, a field, an element, an enum value, `var self`,
+  through `*const W`, a template's body, a parameter, a method's own type
+  parameter, an overriding provided method; and, from the independent
+  review, a view enum's `impl`, an LT-S owner's element, an owning view
+  struct by value, an `impl` written `-> Self.Out`), each accepted. **Fixed** (fix
   OWNFIX, branch `ownfix`, plan §38.33): own.rs takes the `impl`'s own
   function, as borrow.rs already did (Vbf-2, LD350), and fails closed where
-  a declaration can't vouch (LD351). Costs (LD353, sound programs now
-  refused, Kl-only): the result pushed into a local `[dyn]str` (as
-  `v.push(w.s)` already is), and an `impl` returning only literals whose
-  result is stored (rustc refuses the `Out = &'a str` twin). Left (LD352):
+  a declaration can't vouch (LD351). Cost (LD353, sound programs now
+  refused, Kl-only): the result is judged as main judges the inherent
+  `w.get()`, never static, so every storage of it is refused, local or
+  not (a local array, struct, enum or `[dyn]str`), whatever the struct
+  holds (also `W { s: "lit" }`, whose `W<'static>` twin rustc accepts). Left (LD352):
   the raw-pointer escape warning doesn't follow view structs (warning
   only). Decided by Claude, for Graham to review: LD350–LD353.
 - **Capturing closures**: an open question since the plan (§8): who frees
