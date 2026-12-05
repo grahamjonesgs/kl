@@ -1968,6 +1968,28 @@ known `reaction` switch demo), board-check 19 PASS. Left: LD352 (the
 raw-pointer escape warning doesn't follow view structs) is a follow-up;
 LT2 must merge this main before its LT2b merges (LD242).
 
+**LT-S follow-ups merged 2026-12-05** (main fast-forwarded to ltsfu 0974736,
+plan §38.31, LD300–LD307). Three fix rounds; the final verification
+(~/.cache/kl-ltsfu-review/verify3.md) 0 BLOCKER, 0 MAJOR, 0 MINOR, 1 NIT
+(LD307's "a `In`" for "an": open, cosmetic). It closes main's second hole
+(LD304, LD306, LD307: writable views reached through a read-only view, by a
+binding, a `[N]`/`box` element or a view struct's copy or match part); the
+21 newly refused tests/fail programs are each justified in §38.31.8/§38.31.9
+(main's `--checked` use after free or write through a read-only view; rustc
+E0596/E0507/E0508). cmp.py against a klc of a984fb6 over its tree and guide:
+0 newly refused, 0 IR or diagnostics differences. Suites 226 + 11,268
+release and debug. Board (full run, kits from 8a6643c): Linux 1,432/1,434
+plain and checked, native 101/101, bare metal 11/12 ×2 (`reaction`),
+board-check 19 PASS.
+
+**Graham's decision of 2026-12-05 evening (board runs):** a Kl stream's
+merge needs a DELTA board run only (~/.cache/kl-board-delta.sh: the
+programs the stream adds or changes against main, Linux plain and checked;
+the native kit's delta plus a six-program smoke set when src/ or lib/
+changed; no bare metal or board-check, whose programs' IR cmp.py proves
+unchanged). A full run (kl-board-final.sh + board-check) on main after each
+batch of merges. Also: keep parallel agents to about two (his subscription).
+
 ## 2. Open: the language
 
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by
