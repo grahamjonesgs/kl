@@ -40117,7 +40117,7 @@ every `'name` as a label; the help "name the lifetime" as text; the guide's
 definition, references or semantic tokens for lifetimes, no quick fix.
 
 **What LT3a built.**
-- **The language server** (src/lsp_lifetimes.rs, new, ≈ 620 lines;
+- **The language server** (src/lsp_lifetimes.rs, new, ≈ 780 lines;
   lsp.rs, lsp_rename.rs, lsp_fix.rs hooks):
   - Every quoted name of the document is a label or a lifetime (LD320),
     each lifetime bound by its declaration (LD321).
@@ -40237,6 +40237,29 @@ definition, references or semantic tokens for lifetimes, no quick fix.
   a chapter after 6). Why: a new chapter file would renumber 16 chapters
   and every cross-reference for one section's worth of LT1 content; the
   section has what §38.7.3 lists that LT1 takes.
+
+**Checks** (lt3a after merging main a984fb6: LT1 and OWNFIX):
+- The governing rule, cmp.py (~/.cache/kl-lt3a-tmp/cmp, 6 threads):
+  - OLD = klc built from main a984fb6, NEW = lt3a, over lt3a's tree (main's
+    tree with LT3a's tests) and the guide's 370 programs: 1,996 programs,
+    11,676 builds, all identical (IR, diagnostics); 0 newly refused; run
+    output differs only in paths.kl's address and escape_fixes (unlinked
+    C, both compilers), as in every run.
+  - Before OWNFIX's merge: OLD = main e76c487 (≡ klc-lt1, the same
+    compiler source) over that tree, 11,577 builds identical; OLD = main
+    128c315 over its own tree (maintree128, 11,352 builds): 0 newly
+    refused, 0 IR differences, diagnostics differing in the same 23
+    programs as LT1's own run against 128c315 (LT1's, none LT3a's).
+- cargo test debug 221 + 11,128 passed; release 221 + 11,128 passed
+  (each suite's `klc fmt --check` of every .kl file and guide fence, and
+  tests/ir.sums unchanged: LT3a adds no tests/run program).
+- editors/vscode-test 95 + 13 + 58 passed (LT1: 85 + 13 + 53).
+- The rename property test (rename_keeps_the_program, rename_to_other_
+  names) renames every lifetime of its four lifetime programs too, each
+  compiling to the same IR, renamed back to the same text.
+- Existing expectations changed by LD322 (the hover shows a view result's
+  lifetimes): tests/lsp's `c.str` hover (`unsafe fn c.str<'a>(p: *'a const
+  u8) -> str<'a>`) and lsp_tests' hover_lifetimes (letters, not `'1`).
 
 **Left for LT3 after LT1x, LT1b-2, LT1+ and LT2.**
 - Two lifetimes per declaration (LT1b-2): hover, rename and doc of a
