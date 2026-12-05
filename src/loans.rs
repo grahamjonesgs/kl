@@ -2594,7 +2594,8 @@ impl<'a> Loans<'a> {
                 seq.proj.pop();
             }
             let sname = path_text(self.prog, self.f, &seq);
-            return d.note(None, format!("to change `{sname}` in the loop, go through its indexes instead (`for i in 0..{sname}.len`)"));
+            let base = crate::names::postfix_operand(&sname);
+            return d.note(None, format!("to change `{sname}` in the loop, go through its indexes instead (`for i in 0..{base}.len`)"));
         }
         let grows = matches!(acc, Acc::Write(Doing::Append | Doing::Free | Doing::Move | Doing::Assign | Doing::Change)) && ln.path.proj.len() > path.proj.len() && ln.path.proj[path.proj.len()..].contains(&Proj::Deref);
         let help = if acc == Acc::Write(Doing::Remake) {

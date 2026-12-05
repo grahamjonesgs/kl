@@ -143,6 +143,25 @@ pub fn shown_msg(key: &str) -> String {
     shown(key).replace("$iter.", "iter.").replace("$ops.", "ops.").replace("$num.", "num.").replace("$slice.", "slice.")
 }
 
+/// The source text `e` as the operand of a postfix (`e.len`, `e[i]`) in a
+/// message's code (LTSfu, LD303): a name, a parenthesized expression, a
+/// field chain, an index or a call stays as it is; anything else (`*b`,
+/// `a + 1`) is parenthesized, since `*b.len` is `*(b.len)`.
+pub fn postfix_operand(e: &str) -> String {
+    let mut depth = 0i32;
+    let simple = e.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '(')
+        && e.chars().all(|c| {
+            let top = depth == 0;
+            match c {
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
+                _ => {}
+            }
+            !top || c.is_alphanumeric() || matches!(c, '_' | '.' | '(' | '[')
+        });
+    if simple { e.to_string() } else { format!("({e})") }
+}
+
 impl FnSig {
     /// An `extern fn`: a C function.
     pub fn is_extern(&self) -> bool {

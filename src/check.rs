@@ -5906,6 +5906,9 @@ impl FnChecker<'_> {
         if !crate::types::lts_elem(elem, &d) || crate::types::held_target(elem, &d) {
             return false;
         }
+        // (The help's code indexes `v`: `*b` is written `(*b)`, LTSfu's
+        // LD303.)
+        let v = &crate::names::postfix_operand(v);
         let shown = self.show(elem).to_string();
         self.diags.push(
             Diag::error(span, format!("{what}, and an element `{shown}` holds views: a view of it is a view of a view"))
@@ -8232,8 +8235,12 @@ impl FnChecker<'_> {
                     // (Milestone LT-S, rule 4, LTSf-1: an element holding
                     // views that isn't a view struct or an owner keeps main's
                     // refusal of a view of it, as `&v[i]` does.)
-                    let text = self.g.text_of(seq.span).map(|t| t.trim_start_matches('&').to_string()).unwrap_or_else(|| "v".into());
-                    if self.elem_view_refused(&elem, seq.span, &format!("`for x in &{text}` would give a view of each element"), &text) {
+                    // (The sequence as written, and its base for the help's
+                    // indexes: LTSfu's LD303.)
+                    let written = self.g.text_of(seq.span).unwrap_or_else(|| "&v".into());
+                    let text = written.strip_prefix('&').map_or(written.as_str(), str::trim_start).to_string();
+                    let name = var.as_ref().map_or("x", |v| v.name.as_str());
+                    if self.elem_view_refused(&elem, seq.span, &format!("`for {name} in {written}` would give a view of each element"), &text) {
                         return err_expr(span);
                     }
                     let xty = Type::Ptr(Box::new(elem), *vk);
