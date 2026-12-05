@@ -31,11 +31,11 @@ fn errors(text: &str) -> Vec<String> {
     compile(text).diags.list.iter().filter(|d| !d.warning).map(|d| d.msg.clone()).collect()
 }
 
-/// A program that loads every region of klc's library (J's and E's: its
-/// text names `map` and `collect`).
+/// A program that loads every region of klc's library (J's, E's and the
+/// views region: its text names `map`, `collect` and `. iter (`).
 const ALL: &str = "fn main() {
     let v: [dyn]i64 = (0..3).map(|x| x).collect();
-    let n = v.len;
+    let n = v.iter().count();
     print(n, \"\\n\");
 }
 ";
@@ -51,7 +51,7 @@ fn set_funcs(p: &Program) -> Vec<(usize, String)> {
 
 /// The set's identities that LT2c's views region adds (absent before it).
 fn views_region(id: &str) -> bool {
-    ["$iter.Iter", "$iter.Bytes", "$iter.Copied", "$iter.Cloned", "$iter.iter_of", "$iter.bytes_of", "$iter.sum_ref_of", "$iter.product_ref_of"].iter().any(|k| id.contains(k))
+    ["$iter.Iter", "$iter.Bytes", "$iter.Copied", "$iter.Cloned", "$iter.iter_of", "$iter.sum_ref_of", "$iter.product_ref_of"].iter().any(|k| id.contains(k))
 }
 
 /// Each identity in the set names a function of klc's library, once, and
@@ -225,7 +225,7 @@ fn main() {
     assert_eq!(id_inst.len(), 2);
 }
 
-/// Admissions off (LT2a, LD217): every plain view type argument is still
+/// With admissions off (LT2a, LD217), every plain view type argument is
 /// U's refusal, the set's calls included.
 #[test]
 fn admissions_off() {
@@ -244,4 +244,153 @@ fn main() {
 }
 ");
     assert!(e.iter().any(|m| m.contains("holds a view, and a type parameter stands for a type that can be stored")), "{e:?}");
+}
+
+const WORDS: &str = "struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+var g: [dyn]str = [];
+";
+
+/// `WORDS` and a function `f` with `body`, the text `t` it views freed at
+/// its end.
+fn words(body: &str) -> String {
+    format!("{WORDS}fn f() {{\n    let t = format(\"ab cd\");\n    {body}\n}}\nfn main() {{ f(); }}\n")
+}
+
+/// The record (LD221, LD238): a call of the set with a plain view is
+/// admitted, by its id; a program's own template isn't (U's refusal), nor
+/// a call main compiles (`IntoIter<str>`, a range's `map`).
+#[test]
+fn record() {
+    if !pa::ENABLED {
+        return;
+    }
+    let p = ok(&words("let n = Words { src: t[..], pos: 0 }.filter(|w| w.len > 1).count(); print(n);"));
+    assert!(!p.admitted.calls.is_empty());
+    let p = ok("fn main() { var v: [dyn]str = []; v.push(\"a\"); let n = v.into_iter().map(|s| s.len).count(); print(n); }");
+    assert!(p.admitted.calls.is_empty(), "main's IntoIter<str> is no admission");
+    let e = errors("fn id<T>(x: T) -> T { x }\nfn main() { let t = format(\"ab\"); let s = id(t[..]); print(s); }");
+    assert!(e.iter().any(|m| m.contains("`str` is a view, and a type parameter stands for a type that can be stored")), "{e:?}");
+}
+
+/// R7 (LD231): a `str` an admitted call returns is never static; R9
+/// (LD232): one read through a closure's view of a view isn't either.
+#[test]
+fn r7_r9_static() {
+    if !pa::ENABLED {
+        return;
+    }
+    for body in [
+        "let w = Ord.max(t[0..2], t[3..5]); g.push(w);",
+        "let w = Words { src: t[..], pos: 0 }.last().unwrap(); g.push(w);",
+        "Words { src: t[..], pos: 0 }.inspect(|w| g.push(*w)).count();",
+        "let n = Words { src: t[..], pos: 0 }.filter(|w| { g.push(*w); true }).count(); print(n);",
+        "let n = Words { src: t[..], pos: 0 }.take_while(|w| { let s = (*w)[0..1]; g.push(s); true }).count(); print(n);",
+    ] {
+        let e = errors(&words(body));
+        assert!(e.iter().any(|m| m.starts_with("can't store this str in a [dyn]str array")), "{body}: {e:?}");
+    }
+}
+
+/// R7 on a `vs_self` trait call's `str` (rest.md m01): main's hole, which
+/// ownfix (plan §38.33) closes; LT2 assumes it (LD242).
+#[test]
+#[ignore = "needs ownfix (plan §38.33), not in main yet"]
+fn r7_vs_self_m01() {
+    let e = errors("trait First {
+    type Out;
+    fn first(self) -> Self.Out;
+}
+struct W<'a> { s: str }
+impl First for W {
+    type Out = str;
+    fn first(self) -> str { self.s }
+}
+var keep: [dyn]str = [];
+fn stash() {
+    let t = format(\"hello\");
+    let w = W { s: t[..] };
+    let x = w.first();
+    keep.push(x);
+}
+fn main() { stash(); }
+");
+    assert!(e.iter().any(|m| m.starts_with("can't store this str")), "{e:?}");
+}
+
+/// R9's literal-only rule (LD239) and in-place walk (LD232, LD243): every
+/// use but a read in place is refused.
+#[test]
+fn r9_walk() {
+    if !pa::ENABLED {
+        return;
+    }
+    let refused = |body: &str, want: &str| {
+        let e = errors(&words(body));
+        assert!(e.iter().any(|m| m.contains(want)), "{body}: {e:?}");
+    };
+    let view = "a view of a view can only be read here";
+    refused("let n = Words { src: t[..], pos: 0 }.filter(|w| { let p = w; p.len > 1 }).count(); print(n);", view);
+    refused("let n = Words { src: t[..], pos: 0 }.filter(|w| { let p = &*w; p.len > 1 }).count(); print(n);", view);
+    refused("let k = |w: *const str| w.len > 1; let n = Words { src: t[..], pos: 0 }.filter(k).count(); print(n);", "give `filter` a closure here");
+    refused("let n = Words { src: t[..], pos: 0 }.find(|w| { let c = || w.len; c() > 1 }); print(n.is_some());", view);
+    for ok_body in [
+        "let n = Words { src: t[..], pos: 0 }.filter(|w| w.len > 1 && (*w)[0] == 'a').count(); print(n);",
+        "let n = Words { src: t[..], pos: 0 }.filter(|w| { let s = *w; s.len > 1 }).count(); print(n);",
+        "let n = Words { src: t[..], pos: 0 }.max_by(|a, b| { let x = a.len; let y = b.len; x.cmp(&y) }); print(n.is_some());",
+    ] {
+        let e = errors(&words(ok_body));
+        assert!(e.is_empty(), "{ok_body}: {e:?}");
+    }
+}
+
+/// R5 (LD229): an admitted call's result is a child of what its view
+/// arguments hold, so a write or a free of that source is refused while
+/// it lives; two read-only items coexist.
+#[test]
+fn r5_children() {
+    if !pa::ENABLED {
+        return;
+    }
+    let refused = |body: &str| {
+        let e = errors(&format!("fn main() {{\n    {body}\n}}\n"));
+        assert!(e.iter().any(|m| m.contains("while a read-only view of")), "{body}: {e:?}");
+    };
+    refused("var v: [dyn]i64 = []; v.push(1); var it = v.iter().map(|x| *x); v.push(2); print(it.next().unwrap());");
+    refused("var v: [dyn]i64 = []; v.push(1); let w: [dyn]*const i64 = v.iter().collect(); v.push(2); print(*w[0]);");
+    refused("var v: [dyn]str = []; v.push(\"a\"); let p: []str = v[..]; var it = p.iter().skip(0); let x = it.next().unwrap(); p[0] = \"b\"; print(*x);");
+    let e = errors("fn main() { var v: [dyn]i64 = []; v.push(1); v.push(2); var it = v.iter(); let a = it.next().unwrap(); let b = it.next().unwrap(); print(*a + *b); }");
+    assert!(e.is_empty(), "{e:?}");
+}
+
+/// The views region changes nothing for a program that names a views
+/// name for its own method (plan §38.29.12.6, rest.md NIT 2): the IR is
+/// the same with the region loaded and blanked.
+#[test]
+fn views_region_changes_nothing() {
+    use crate::target::{Mmio, Target};
+    let none = |_: &std::path::Path| None;
+    let files = Files { library: &crate::driver::library, read: &none, context: &[] };
+    for text in [
+        "struct S { v: [dyn]i64 }\nimpl S { fn iter(self) -> i64 { self.v.len } }\nfn main() { var s = S { v: [] }; s.v.push(2); print(s.iter(), \"\\n\"); }\n",
+        "trait Tr { fn copied(self) -> i64; }\nimpl Tr for i64 { fn copied(self) -> i64 { *self + 1 } }\nfn main() { let x: i64 = 4; print(x.copied(), \"\\n\"); }\n",
+    ] {
+        let mut d = crate::diag::Diags::default();
+        assert!(crate::jlib::tokens_names(&crate::lexer::lex(text, 0, &mut d)).v, "{text} names a views name");
+        let ll = |all: bool| {
+            let go = || crate::driver::compile_text("t.kl".into(), text.to_string(), Target::X86_64Linux, Mmio::Mock, false, None, false, &files).map(|c| c.ll);
+            if all { crate::jlib::with_all(go) } else { crate::jlib::with_none(go) }
+        };
+        let (a, b) = (ll(true), ll(false));
+        assert!(a.is_ok() && a == b, "{text}: the IR differs with the views region");
+    }
 }

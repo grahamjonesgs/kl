@@ -907,7 +907,15 @@ pub fn lang_op(prog: &mut Program, t: TraitId, targs: &[Type], mut args: Vec<Exp
     }
     if l.sum == Some(t) || l.product == Some(t) {
         let it = args.pop().unwrap();
-        let f = if l.sum == Some(t) { l.sum_of } else { l.product_of }.expect("lib/iter.kl's loops");
+        // (Over views of the numbers: the `_ref_of` loops, milestone LT2.)
+        let by_ref = matches!(targs.get(1), Some(Type::Ptr(..)));
+        let f = match (l.sum == Some(t), by_ref) {
+            (true, false) => l.sum_of,
+            (false, false) => l.product_of,
+            (true, true) => l.sum_ref_of,
+            (false, true) => l.product_ref_of,
+        }
+        .expect("lib/iter.kl's loops");
         let unit = u64::from(l.product == Some(t));
         // (An f64 sum starts from -0.0, as Rust's: the sum of nothing, or
         // of -0.0s, is -0.0.)

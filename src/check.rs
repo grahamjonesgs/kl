@@ -6342,6 +6342,12 @@ impl FnChecker<'_> {
                 Ok(x) => return x,
                 Err(b) => b,
             };
+            // Milestone LT2's (plan §38.29.4): `iter`, `iter_mut`, `bytes`,
+            // `copied`, `cloned`, after every other method.
+            let b = match self.views_method(b, base.span, name, args, span) {
+                Ok(x) => return x,
+                Err(b) => b,
+            };
             let b = match self.not_double_ended(b, name, args, span) {
                 Ok(x) => return x,
                 Err(b) => b,

@@ -67,6 +67,14 @@ pub const E_SCAN: [&str; 20] = [
     "collect", "partition", "unzip", "from_iter", "FromIterator", "next_back", "rev", "nth_back", "rfind", "rfold", "DoubleEndedIterator", "Rev", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "extend", "extend_from_slice",
 ];
 
+/// Milestone LT2's library (plan §38.29.4): the borrowing iterators'
+/// built-in methods, whose `. NAME (` loads lib/iter.kl's `//# views`
+/// region (and E's and J's: its `impl`s use E's `DoubleEndedIterator`).
+pub const V_METHODS: [&str; 5] = ["iter", "iter_mut", "bytes", "copied", "cloned"];
+
+/// The views region's types, which load it when named after `iter .`.
+pub const V_TYPES: [&str; 5] = ["Iter", "IterMut", "Bytes", "Copied", "Cloned"];
+
 /// Is `m` one of J's `Iterator` methods?
 /// The index of the argument (after the receiver) that is the function,
 /// of one of `Iterator`'s methods that take one.
@@ -166,25 +174,29 @@ pub fn off() -> bool {
     std::env::var_os("KLC_NO_J_LIBS").is_some() || NONE.with(std::cell::Cell::get)
 }
 
-/// The regions' markers: J's, E's, and their end.
+/// The regions' markers: J's, E's, LT2's views region, and their end.
 const START: &str = "//# closures";
 const START_E: &str = "//# collect";
+const START_V: &str = "//# views";
 const END: &str = "//# end";
 
-/// Which region sets a program loads (plan §35.8): J's, E's (E's names
-/// load J's too).
+/// Which region sets a program loads (plan §35.8, §38.29.4): J's, E's
+/// (E's names load J's too), LT2's views region (its names load E's and
+/// J's too).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Want {
     pub j: bool,
     pub e: bool,
+    pub v: bool,
 }
 
 impl Want {
     /// Everything (the language server, `klc doc`).
-    pub const ALL: Want = Want { j: true, e: true };
+    pub const ALL: Want = Want { j: true, e: true, v: true };
 
-    /// What a program whose files name `named` loads: J's for J's or E's
-    /// names, E's for E's; nothing under `KLC_NO_J_LIBS=1`; everything
+    /// What a program whose files name `named` loads: J's for J's, E's or
+    /// the views region's names, E's for E's or the views region's, the
+    /// views region for its; nothing under `KLC_NO_J_LIBS=1`; everything
     /// under `with_all`.
     pub fn of(named: Want) -> Want {
         if off() {
@@ -193,34 +205,29 @@ impl Want {
         if all() {
             return Want::ALL;
         }
-        Want { j: named.j || named.e, e: named.e }
+        Want { j: named.j || named.e || named.v, e: named.e || named.v, v: named.v }
     }
 
     #[cfg(test)]
     pub fn any(self) -> bool {
-        self.j || self.e
+        self.j || self.e || self.v
     }
 }
 
+/// A region's set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    J,
+    E,
+    V,
+}
+
 /// The next region of `text` from byte `at`: its start, its end (after
-/// `//# end`) and whether it is E's.
-fn next_region(text: &str, at: usize) -> Option<(usize, usize, bool)> {
-    let j = text[at..].find(START).map(|i| (at + i, false));
-    let e = text[at..].find(START_E).map(|i| (at + i, true));
-    let (lo, is_e) = match (j, e) {
-        (Some(a), Some(b)) => {
-            if a.0 < b.0 {
-                a
-            } else {
-                b
-            }
-        }
-        (Some(a), None) => a,
-        (None, Some(b)) => b,
-        (None, None) => return None,
-    };
+/// `//# end`) and its set.
+fn next_region(text: &str, at: usize) -> Option<(usize, usize, Kind)> {
+    let (lo, kind) = [(START, Kind::J), (START_E, Kind::E), (START_V, Kind::V)].iter().filter_map(|(m, k)| text[at..].find(m).map(|i| (at + i, *k))).min_by_key(|(i, _)| *i)?;
     let hi = text[lo..].find(END).map_or(text.len(), |j| lo + j + END.len());
-    Some((lo, hi, is_e))
+    Some((lo, hi, kind))
 }
 
 /// `text` with the regions `keep` doesn't keep blanked (spaces, the line
@@ -228,9 +235,9 @@ fn next_region(text: &str, at: usize) -> Option<(usize, usize, bool)> {
 pub fn blank(text: &str, keep: Want) -> String {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
-    while let Some((lo, hi, is_e)) = next_region(text, at) {
+    while let Some((lo, hi, kind)) = next_region(text, at) {
         out.push_str(&text[at..lo]);
-        if (is_e && keep.e) || (!is_e && keep.j) {
+        if (kind == Kind::E && keep.e) || (kind == Kind::J && keep.j) || (kind == Kind::V && keep.v) {
             out.push_str(&text[lo..hi]);
         } else {
             for c in text[lo..hi].chars() {
@@ -316,7 +323,15 @@ pub fn tokens_names(toks: &[crate::lexer::Token]) -> Want {
         if !w.e && e_scan_name(s) && !(s == "rev" && loop_rev(toks, i)) {
             w.e = true;
         }
-        if w.j && w.e {
+        // LT2's (plan §38.29.4): `. iter (`, ..., and the types after
+        // `iter .`.
+        if !w.v
+            && ((V_METHODS.contains(&s.as_str()) && i > 0 && matches!(toks[i - 1].tok, crate::lexer::Tok::Dot) && matches!(toks.get(i + 1).map(|t| &t.tok), Some(crate::lexer::Tok::LParen)))
+                || (V_TYPES.contains(&s.as_str()) && i > 1 && matches!(toks[i - 1].tok, crate::lexer::Tok::Dot) && matches!(&toks[i - 2].tok, crate::lexer::Tok::Ident(m) if m == "iter")))
+        {
+            w.v = true;
+        }
+        if w.j && w.e && w.v {
             break;
         }
     }
@@ -428,7 +443,7 @@ mod tests {
     #[test]
     fn blank_keeps_offsets() {
         let t = "a\n//# closures\nfn map() {}\n//# end\nb\n//# collect\nfn pop() {}\n//# end\nc\n";
-        for keep in [Want::default(), Want { j: true, e: false }, Want::ALL] {
+        for keep in [Want::default(), Want { j: true, e: false, v: false }, Want::ALL] {
             let b = blank(t, keep);
             assert_eq!(b.len(), t.len());
             assert_eq!(b.lines().count(), t.lines().count());
@@ -478,8 +493,8 @@ mod tests {
     fn regions_of(t: &str, e: bool) -> String {
         let mut out = String::new();
         let mut at = 0;
-        while let Some((lo, hi, is_e)) = next_region(t, at) {
-            if is_e == e {
+        while let Some((lo, hi, kind)) = next_region(t, at) {
+            if kind == if e { Kind::E } else { Kind::J } {
                 out.push_str(&t[lo..hi]);
                 out.push('\n');
             }
@@ -542,7 +557,7 @@ mod tests {
         }
         // Outside E's regions, none of E's items.
         for t in [prelude, iter, slice] {
-            let out = blank(t, Want { j: true, e: false });
+            let out = blank(t, Want { j: true, e: false, v: false });
             for n in ["FromIterator", "DoubleEndedIterator", "struct Rev", "fn collect", "fn pop", "fn collect_option"] {
                 assert!(!out.contains(n), "`{n}` outside E's regions");
             }
