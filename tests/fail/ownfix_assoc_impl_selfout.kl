@@ -1,0 +1,31 @@
+// OWNFIX (plan §38.33, LD350): a view struct's (or view enum's) own trait
+// `impl` returning `Self.Out = str`; own.rs read the call's `str` as static
+// (the trait's declaration gives no source) and accepted storing it: a use
+// after free (`--checked` panics), rustc E0597. Now the `impl`'s own
+// signature, as borrow.rs takes it (Vbf-2). From the independent review
+// (~/.cache/kl-ownfix-review, probe p25_impl_ret_selfout).
+// This case: the `impl` writes its result as `-> Self.Out`.
+
+trait First {
+    type Out;
+    fn first(self) -> Self.Out;
+}
+struct W<'a> { s: str }
+impl First for W {
+    type Out = str;
+    fn first(self) -> Self.Out { self.s }
+}
+var keep: [dyn]str = [];
+fn stash() {
+    let t = format("hello");
+    let w = W { s: t[..] };
+    let x = w.first();
+    keep.push(x);
+}
+fn main() {
+    stash();
+    let junk = format("XXXXX");
+    print(keep[0], " ", junk, "\n");
+}
+
+// error: ownfix_assoc_impl_selfout.kl:23:15: error: can't store this str in a [dyn]str array: it views what `W.first` returns (it may view what an argument views) (through `x`), which may not live as long

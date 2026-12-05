@@ -1,0 +1,34 @@
+// OWNFIX (plan §38.33): a program main accepts that the fix refuses although
+// it reads no freed memory.
+// COST (LD353): the `impl` returns only a literal, but its signature says the result views `self` (VB71, as an inherent method's does, which main refuses here too); rustc refuses its twin (`Out = &'a str`).
+
+trait First {
+    type Out;
+    fn first(self) -> Self.Out;
+}
+struct W<'a> { s: str }
+impl First for W {
+    type Out = str;
+    fn first(self) -> str { self.s }
+}
+impl W {
+    fn dummy(self) {}
+}
+trait Lit {
+    type Out;
+    fn lit(self) -> Self.Out;
+}
+impl Lit for W {
+    type Out = str;
+    fn lit(self) -> str { "lit" }
+}
+var keep: [dyn]str = [];
+fn main() {
+    let t = format("hello");
+    let w = W { s: t[..] };
+    let x = w.lit();
+    keep.push(x);
+    print(keep[0], "\n");
+}
+
+// error: ownfix_cost_static_impl.kl:30:15: error: can't store this str in a [dyn]str array: it views what `W.lit` returns (it may view what an argument views) (through `x`), which may not live as long

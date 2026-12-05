@@ -1922,6 +1922,36 @@ main's loop note likewise (LD303). Checks (plan §38.31.5):
     - tests/ir.sums +6;
     - board kits built at 1c23589.
 
+**OWNFIX** (2026-12-05, branch `ownfix` from main 128c315, plan §38.33,
+LD350–LD353): LT2's design review found (BLOCKER 4) a use after free on
+main and LT1: own.rs judged a view struct's own trait `impl`'s call by the
+trait's declaration (`-> Self.Out`, no source), so its `str` result was
+static and could be stored in a global, field, element or `[dyn]str`.
+The class, probed by route (~/.cache/kl-ownfix-tmp/probes, 71 probes, with
+Rust twins; 36 more by the independent review): only that `H::Call` arm
+(view structs' and view enums' `impl`s), every route found fixed (own.rs
+now takes the `impl`'s own function, as borrow.rs did since Vbf-2; fail
+closed where a declaration can't vouch). cmp.py against main 128c315: 0
+newly refused, 0 IR or diagnostics differences; the three corpora
+unchanged. Cost (LD353): such a result is never static, as main's
+inherent `w.get()`, so every storage of it is refused, local or not,
+whatever the struct holds; sound Kl-only refusals (rustc accepts e.g. the
+local array and `W<'static>` twins). Review: 0 BLOCKER, 0 MAJOR, 2 MINOR,
+2 NIT, all fixed in OWNFIX3. For Graham to
+review: LD350–LD353; merge before LT2 builds on it.
+
+**OWNFIX merged 2026-12-05** (main fast-forwarded to 7c27f2d, which merged
+main e76c487 into OWNFIX3 6d4abfb). Merged head: cargo test release and
+debug 214 unit + 11,095 suite, 0 failed; tests/ir.sums 2,152 lines (OWNFIX
++12, none changed); cmp.py against a klc of e76c487 over its tree and the
+guide (1,956 programs, 12,435 builds): 0 newly refused, 0 IR or diagnostics
+differences (11 run-output noise rows: paths.kl, link failures in both).
+Board (kits from 7c27f2d): Linux 1,410/1,412 plain and checked (the two
+manual programs), native 101/101, bare metal 11/12 plain and checked (the
+known `reaction` switch demo), board-check 19 PASS. Left: LD352 (the
+raw-pointer escape warning doesn't follow view structs) is a follow-up;
+LT2 must merge this main before its LT2b merges (LD242).
+
 ## 2. Open: the language
 
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by
@@ -2126,6 +2156,28 @@ main's loop note likewise (LD303). Checks (plan §38.31.5):
   to review: OP-D2, OP-D3; OP-D1 (refused exactly where the method call
   is, also where the body would be sound and rustc accepts the twin,
   p5/p8) accepted by Graham, 2026-12-02.
+- **A view struct's trait result through an associated type was read as
+  static** (a use after free on main 128c315 and LT1; found by LT2's design
+  review, ~/.cache/kl-lt2-review/rest.md, BLOCKER 4, `m01`): `impl First
+  for W { type Out = str; fn first(self) -> str { self.s } }` on a view
+  struct `W`, then `let x = w.first(); keep.push(x);` into a global
+  `[dyn]str`: own.rs judged the call by the trait's declaration (`->
+  Self.Out`, no source), so the `str` counted as static; main printed freed
+  memory, `--checked` panicked, rustc E0597. Seventeen tested routes of
+  the class (a global, a field, an element, an enum value, `var self`,
+  through `*const W`, a template's body, a parameter, a method's own type
+  parameter, an overriding provided method; and, from the independent
+  review, a view enum's `impl`, an LT-S owner's element, an owning view
+  struct by value, an `impl` written `-> Self.Out`), each accepted. **Fixed** (fix
+  OWNFIX, branch `ownfix`, plan §38.33): own.rs takes the `impl`'s own
+  function, as borrow.rs already did (Vbf-2, LD350), and fails closed where
+  a declaration can't vouch (LD351). Cost (LD353, sound programs now
+  refused, Kl-only): the result is judged as main judges the inherent
+  `w.get()`, never static, so every storage of it is refused, local or
+  not (a local array, struct, enum or `[dyn]str`), whatever the struct
+  holds (also `W { s: "lit" }`, whose `W<'static>` twin rustc accepts). Left (LD352):
+  the raw-pointer escape warning doesn't follow view structs (warning
+  only). Decided by Claude, for Graham to review: LD350–LD353.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.
