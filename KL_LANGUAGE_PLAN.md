@@ -41303,6 +41303,16 @@ NIT. Commits LT1x8 onwards.
 - The corpora (V-b1, lt-progs, boundary, the LT1 corpora and LT1x's):
   against LT1, the only verdict changes are LT1x's corpus's 88 wins, as
   before the fix.
+- `cargo test` on 6f7bd2c (after main a984fb6's merge): release 228 unit
+  + 11,425 suite, debug 228 + 11,425, 0 failed; tests/ir.sums unchanged
+  by the fix (no new tests/run program); editors/vscode-test 85 + 13 +
+  53 passed.
+- Board kits rebuilt at 6f7bd2c (not run): target/kl-board and
+  -checked (1,460 entries each), target/kl-board-baremetal and -checked,
+  target/kl-native.tar.gz.
+- Size against main (src, without the unit tests): borrow.rs +320/−25,
+  loans.rs +294/−4, hir.rs +10, ide.rs +10, lsp.rs +2/−4, main.rs +2;
+  src/lt1x_tests.rs +529.
 
 **Decisions** (decided by Claude, for Graham to review):
 

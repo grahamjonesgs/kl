@@ -1930,6 +1930,10 @@ LT1x3 8b39171 the hover and the guide). Not merged, not run on the board.
   R6's (d) note first; messages and hover name what a function does
   (stores, or calls the function that stores); the local-lexer cost
   class listed (§38.28.11); stronger unit tests; the debug aids deleted.
+  Main a984fb6 (OWNFIX) merged (bf6dd1b). cmp.py against a984fb6 and
+  against LT1: 0 newly refused, 0 IR differences, the same 31 tests/fail
+  programs' diagnostics. `cargo test` 228 + 11,425 release and debug;
+  vscode-test 85 + 13 + 53; board kits rebuilt at 6f7bd2c (not run).
 
 **OWNFIX** (2026-12-05, branch `ownfix` from main 128c315, plan §38.33,
 LD350–LD353): LT2's design review found (BLOCKER 4) a use after free on
