@@ -953,11 +953,6 @@ thread_local! {
 fn view_writes_in(t: &Type, d: &Defs) -> bool {
     match t {
         Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut) => true,
-        // A read-only slice of plain writable views (LTSfu, LD304): counted
-        // as writing, failing closed, though its elements now read as
-        // read-only (check.rs `ro_through_vs`). A slice of rule 4 targets
-        // keeps LD92's judgement (read-only through, not writing).
-        Type::Slice(e, View::Const) if !held_target(e, d) && view_writes(e, d) => true,
         // A rule 1 owner (milestone LT-S): as its elements.
         _ if lts_owner(t, d) => view_writes(owner_elem(t).unwrap(), d),
         // A view instance of an enum (milestone V-a).

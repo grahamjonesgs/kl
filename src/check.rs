@@ -4111,6 +4111,16 @@ impl FnChecker<'_> {
             Type::Ptr(e, View::Mut) => Type::Ptr(e.clone(), View::Const),
             Type::Slice(e, View::Mut) => Type::Slice(e.clone(), View::Const),
             Type::DynPtr(dt, View::Mut) => Type::DynPtr(dt.clone(), View::Const),
+            // (A fixed array and a box of writable views too: LTSfu7, LD304,
+            // the verification's MAJOR 1; Rust's E0508 and E0596.)
+            Type::Array(e, n) => {
+                let r = self.ro_type(e);
+                if r == **e { t.clone() } else { Type::Array(Box::new(r), *n) }
+            }
+            Type::Ptr(e, View::Own) => {
+                let r = self.ro_type(e);
+                if r == **e { t.clone() } else { Type::Ptr(Box::new(r), View::Own) }
+            }
             Type::Struct(id) if self.g.structs[*id].tuple => {
                 let fs: Vec<Type> = self.g.structs[*id].fields.iter().map(|(_, f)| self.ro_type(f)).collect();
                 if fs.iter().zip(&self.g.structs[*id].fields).all(|(a, (_, b))| a == b) {
@@ -5183,7 +5193,17 @@ impl FnChecker<'_> {
                     Type::Ptr(_, View::Raw) if !self.raw_needs_unsafe(span, "dereference a raw pointer") => err_expr(span),
                     Type::Ptr(t, _) => {
                         let t = (**t).clone();
-                        mk(H::Deref(Box::new(p)), t)
+                        let x = mk(H::Deref(Box::new(p)), t);
+                        // (A whole value read through a read-only view of a
+                        // rule 1 owner or a box in one has its read-only
+                        // type: `*b` of a `*const [2]*[dyn]i64`, LTSfu7,
+                        // LD304.)
+                        if ro_through_vs(&x, &self.g.defs()) {
+                            let rt = self.ro_type(&x.ty);
+                            hir::Expr { ty: rt, ..x }
+                        } else {
+                            x
+                        }
                     }
                     Type::Never => p,
                     Type::Error => err_expr(span),

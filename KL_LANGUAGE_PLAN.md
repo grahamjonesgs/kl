@@ -40275,8 +40275,10 @@ or the copy is refused. (*Amended in LTSfu5*: this held only once LD304
 made a `[]const` of writable views read-only through its elements. An
 owner of plain writable views bound as a view through a read-only place
 was a `[]const *[dyn]i64`, and `view_writes` called it read-only while
-its elements wrote. That was a hole in main 128c315 already, and it now
-fails closed both ways: §38.31.6.) Nothing else holds the copy (a scrutinee isn't
+its elements wrote. That was a hole in main 128c315 already. Its elements
+are now read-only by type, §38.31.6 and §38.31.8. LD302's check never
+sees such a binding: it comes only from an owning scrutinee, matched in
+place.) Nothing else holds the copy (a scrutinee isn't
 a value a program has). The bindings take the scrutinee's loans: the
 held set at the leaf (inexact), or through a view of a view struct its
 held set at the part. So they keep those loans live for their uses, as
@@ -40350,11 +40352,17 @@ Only refused programs' texts change.
   non-postfix base** (item 3, and main's loop note with the same flaw).
   *LTSfu5* (the review's NIT 2): the help binds the loop's own name
   (`for y in p` gives `let y = p[i]`), `x` for a slice or `_`.
-- **LD304. A `[]const` of writable views is read-only through its
-  elements, and `view_writes` counts it as writing** (§38.31.6). Why: it
-  closes a use after free that main 128c315 accepts, by the simplest
-  rule. Rust's `&[&mut T]` writes nothing through its elements (E0596).
-  The second half keeps LD302's check a real one.
+- **LD304. A `[]const`, a fixed array or a box of writable views,
+  read through a read-only view, is read-only through its elements**
+  (§38.31.6, §38.31.8: `ro_through_vs`'s `Index` arm over a `[]const`,
+  `ro_type` for `[N]` and `box`, and `ro_type` at an explicit `*`). Why:
+  it closes a use after free that main 128c315 accepts, by the simplest
+  rule. Rust's `&[&mut T]`, `&[&mut T; N]` and `&Box<&mut T>` write
+  nothing through their elements (E0596, E0507, E0508). Cost: main
+  programs that used such an element as a writable view are refused, as
+  rustc refuses them. (LTSfu5's second half, `view_writes` counting a
+  `[]const` of writable views as writing, was dropped in LTSfu7: it
+  refused sound programs main accepts, q01, q06.)
 
 #### 38.31.5 What was built, and the checks
 
@@ -40470,10 +40478,11 @@ ltsfu's, but it contradicted LD302's argument.
   `h(&ws, &ws)`, k14 let-else).
 - **The rule (LD304).** Indexing a `[]const` whose element writes
   (types.rs `view_writes`) gives the element's read-only type, as a
-  rule 4 target's element already had (LD92). And `view_writes` counts
-  a `[]const` of plain writable views as writing (a `[]const` of rule 4
-  targets keeps LD92's judgement), so LD302's check counts such a
-  binding even if its elements were ever made writable again.
+  rule 4 target's element already had (LD92). (*LTSfu5 also made
+  `view_writes` count such a `[]const` as writing. LTSfu7 dropped that
+  half: a closure copying the binding to read it became a writer, q01.)*
+  Main programs that used such an element as a writable view are now
+  refused, as rustc refuses them (E0596).
 - **Why the rule is sound and small.** A `[]const T` with a writable
   view `T` arises only here: slices of views can't be written as types
   (m01–m04), and LD88 refuses reslicing an owner of plain views. Through
@@ -40538,4 +40547,60 @@ interleaved form.
     refused, at their write or return through the `[]const` binding
     (l01 and l02 are the same family under LD302's copy); k08 is refused
     there now, instead of at a later call; nothing else changed.
+
+#### 38.31.8 LTSfu7: the verification's fixes (LD304 for `[N]` and `box`)
+
+The verification of LTSfu5/6 (~/.cache/kl-ltsfu-review/verify.md: 0
+BLOCKER, 2 MAJOR; probes r2/, twins r2/rs/).
+
+**MAJOR 2, a regression against main.** LTSfu5's `view_writes` arm
+(a `[]const` of plain writable views counts as writing) refused q01 and
+q06, which main 128c315 and rustc accept (q01 prints 9). Closures' kinds
+walk (check/closures.rs, `Ctx::Value if view_writes`) took the capture of
+the binding, copied as a value, for a write. **The arm is dropped.** It
+wasn't needed: the binding's elements are read-only by type
+(`ro_through_vs`), and LD302's check never meets such a binding. Tests:
+tests/run lts_fu7_closure_capture_read (q01, `9`) and
+lts_fu7_closure_in_loop (q06, `8`), each with its twin's output
+(~/.cache/kl-ltsfu-tmp/twins7).
+
+**MAJOR 1, the rest of main's hole: `[N]` and `box`.** check.rs
+`ro_type` had no case for `Type::Array` or a box. So these kept their
+writable views through a read-only view:
+- a `[2]*[dyn]i64` bound by value or copied out of a read-only view
+  (u01, u06), or read whole with `*b` (u07);
+- a `box *[dyn]i64` element or field, dereferenced (u02, u03, u05).
+
+main 128c315 accepts each, and each `--checked` run panics: "use after
+free: the [dyn] array grew and moved its elements". rustc refuses each
+twin (E0596, E0507, E0508).
+
+**The fix (LD304, widened):**
+- `ro_type` maps `[N]T` to `[N]ro(T)` and `box T` to `box ro(T)`;
+- an explicit `*e` whose place is reached through a read-only view
+  (`ro_through_vs`) takes the read-only type, as `Index` and `Field`
+  already do.
+
+Reads stay accepted (`let a = *b; a[1].len`, `(*b.bx).len`). A box
+reached through a writable view stays writable. A tuple (u08) and a box
+of a view struct (u09) were refused already.
+
+**Tests:**
+- tests/fail lts_fu7_array_part (u01), _box_elem (u02),
+  _box_plain_owner (u03), _box_field (u05), _array_copy_let (u06) and
+  _array_plain_owner (u07): each refused, so no `--checked` run is
+  reached; twins in ~/.cache/kl-ltsfu-tmp/twins7;
+- the unit tests `ro_array_and_box` and `ro_slice_binding`, the latter
+  now with q01.
+
+**The checks on LTSfu7** (the final klc):
+- cmp.py against main 128c315 and against LT1: CMP_RESULTS;
+- cargo test release and debug: SUITE_RESULTS;
+- the corpora: CORPORA_RESULTS;
+- the probes: against LTSfu6's klc, over r1, r2 and the earlier review
+  sets (1,612), only these changed:
+  - q01 and q06 are accepted;
+  - u01–u03, u05–u07, v05b and v06 are refused;
+  - b07 and f21 are refused at the read-only write, not before;
+  - ty's message names the read-only array type.
 

@@ -213,7 +213,8 @@ fn texts() {
 
 /// LD304 (LTSfu5, the built review's MAJOR 1, a hole in main 128c315): an
 /// owner of writable views bound through a read-only place is a `[]const`
-/// slice whose elements are read-only; `view_writes` counts such a slice.
+/// slice whose elements are read-only; `view_writes` keeps main's verdict on
+/// it (LTSfu7: counting it made a reading closure write, q01).
 #[test]
 fn ro_slice_binding() {
     let ws = "struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }\n";
@@ -228,6 +229,25 @@ fn ro_slice_binding() {
     let p = compile(&format!("{ws}fn main() {{}}\n")).prog.expect("compiles");
     let d = p.defs();
     let plain = crate::types::Type::Ptr(Box::new(crate::types::Type::Dyn(Box::new(crate::types::Type::Int(crate::types::IntTy::I64)))), crate::types::View::Mut);
-    assert!(crate::types::view_writes(&crate::types::Type::Slice(Box::new(plain.clone()), crate::types::View::Const), &d));
+    assert!(!crate::types::view_writes(&crate::types::Type::Slice(Box::new(plain.clone()), crate::types::View::Const), &d));
+    // q01: a closure copying the binding and only reading, beside a
+    // read-only view of the same place (main accepts it).
+    accepted("q01", &format!("{ws}fn h(b: *const W) -> i64 {{ match *b {{ W {{ vs, k }} => {{ let c = || {{ let s = vs; s[0].len }}; let r = &b.vs[0][0]; c() + *r + k }} }} }}\nfn main() {{}}\n"));
     assert!(!crate::types::view_writes(&crate::types::Type::Slice(Box::new(crate::types::Type::Int(crate::types::IntTy::I64)), crate::types::View::Const), &d));
+}
+
+/// LD304 for `[N]` and `box` (LTSfu7, the verification's MAJOR 1): a fixed
+/// array or a box of writable views read through a read-only view has the
+/// read-only type, by a binding, a copy, `*b` or a box's deref.
+#[test]
+fn ro_array_and_box() {
+    let ro = "is read-only ([dyn]i64)";
+    refused("array part", "struct W<'a> { vs: [2]*[dyn]i64, k: [dyn]i64 }\nfn h(b: *const W) { match *b { W { vs, k } => vs[1].push(1) } }\nfn main() {}\n", ro);
+    refused("array copy", "struct W<'a> { vs: [2]*[dyn]i64 }\nfn h(b: *const W) { let a = b.vs; a[1].clear(); }\nfn main() {}\n", ro);
+    refused("array deref", "fn h(b: *const [2]*[dyn]i64) { let a = *b; a[1].clear(); }\nfn main() {}\n", ro);
+    refused("box field", "struct V<'a> { bx: box *[dyn]i64 }\nfn g(b: *const V) { (*b.bx).clear(); }\nfn main() {}\n", ro);
+    refused("box elem", "fn g(b: *const [dyn]box *[dyn]i64) { (*b[0]).clear(); }\nfn main() {}\n", ro);
+    accepted("array read", "fn h(b: *const [2]*[dyn]i64) -> i64 { let a = *b; a[1].len + (*b)[0][0] }\nfn main() {}\n");
+    accepted("box read", "struct V<'a> { bx: box *[dyn]i64 }\nfn g(b: *const V) -> i64 { (*b.bx).len }\nfn main() {}\n");
+    accepted("writable", "struct V<'a> { bx: box *[dyn]i64 }\nfn g(b: *V) { (*b.bx).clear(); }\nfn main() {}\n");
 }
