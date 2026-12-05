@@ -1866,11 +1866,29 @@ constructors and two-lifetime values read apart.
   `Vid`. Its merge forgets LT1b-2's records too.
 - **The governing rule** holds because every rule is keyed on a
   two-lifetime declaration, which main and LT1 refuse.
-- **Probes.** 67 with Rust twins (~/.cache/kl-lt1b2-tmp/probes). One
-  Kl-only acceptance is listed (k01: records follow a part assignment;
-  NLL refuses and Polonius accepts), and there are 12 costs.
-- **Size and decisions.** ≈ +785 src and +180 unit tests in three steps
-  after LT1x, with 17 decisions (LD250–LD266).
+- **Probes.** 74 with Rust twins (~/.cache/kl-lt1b2-tmp/probes; LT1b-2's
+  verdicts are predicted, the others measured). One Kl-only acceptance
+  is listed (k01: records follow a part assignment; NLL refuses and
+  Polonius accepts). There are 14 refusals that rustc accepts: 8
+  costs, 5 syntax limits and e06.
+- **Size and decisions.** ≈ +900 src and +210 unit tests in three steps
+  after LT1x, with 25 decisions (LD250–LD274).
+- **LT1b2-0b: the design review's answers** (review1: 1 BLOCKER, 1
+  MAJOR, 4 MINOR, 5 NIT; plan §38.30.13).
+  - With LT1x, a cross-part store into a two-lifetime target must lie at
+    or below one single-lifetime leaf. A destination spanning both
+    lifetimes is "not yet" (LD267). LT1b-2 makes LT1x's LD155 a release
+    refusal and restates LD157.
+  - LT1b-2a refuses every cross-part store into a two-lifetime target
+    (LD268).
+  - Narrowing is done by the `Part` that defines a variable, never after
+    it, and reads TH's redirected source (LD269).
+  - LT1x's merge re-seeds split parameters' entries (LD270), and a call's
+    arguments are narrowed at the call (LD271), so LT1x's peek inside
+    q95's parser is accepted.
+  - The new costs: a constructor's writable flag (LD272) and
+    `Two<'a, 'a>` stores (LD274).
+  - Instances with view type arguments are kept whole (LD273).
 
 ## 2. Open: the language
 
