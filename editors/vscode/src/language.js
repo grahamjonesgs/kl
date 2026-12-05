@@ -12,6 +12,9 @@ const util = require('./util');
 const MAX_RESTARTS = 5;          // automatic restarts ...
 const RESTART_WINDOW_MS = 180000; // ... within this long
 const KLC_POLL_MS = 2000;        // how often to look for a rebuilt klc
+// Semantic tokens (0.15.0): klc lsp's legend, lifetimes and loop labels.
+const TOKEN_TYPES = ['lifetime', 'label'];
+const TOKEN_MODIFIERS = ['declaration', 'defaultLibrary'];
 
 function isKl(doc) {
   return doc.languageId === 'kl' && (doc.uri.scheme === 'file' || doc.uri.scheme === 'untitled');
@@ -232,6 +235,7 @@ class KlLanguageClient {
           rename: { prepareSupport: true },
           signatureHelp: { signatureInformation: { documentationFormat: ['markdown', 'plaintext'], parameterInformation: { labelOffsetSupport: true } }, contextSupport: true },
           codeAction: { codeActionLiteralSupport: { codeActionKind: { valueSet: ['quickfix'] } }, isPreferredSupport: true },
+          semanticTokens: { requests: { full: true }, tokenTypes: TOKEN_TYPES, tokenModifiers: TOKEN_MODIFIERS, formats: ['relative'] },
         },
       },
       initializationOptions: { target: this.target() },
@@ -243,6 +247,9 @@ class KlLanguageClient {
       this.running = true;
       this.log('server initialized' + (this.serverInfo ? ` (${this.serverInfo.name} ${this.serverInfo.version || ''})` : ''));
       for (const doc of vscode.workspace.textDocuments) this.didOpen(doc);
+      // The semantic tokens asked for before the server ran are null:
+      // ask again.
+      if (this.tokensChanged) this.tokensChanged.fire();
     }, (e) => {
       this.log('initialize failed: ' + e.message);
     });
@@ -484,6 +491,7 @@ class KlLanguageClient {
   // Register the sync listeners and the language features.
   register() {
     const subs = this.context.subscriptions;
+    this.tokensChanged = vscode.EventEmitter ? new vscode.EventEmitter() : null;
     const sel = [{ language: 'kl', scheme: 'file' }, { language: 'kl', scheme: 'untitled' }];
     const docPos = (doc, pos) => ({ textDocument: { uri: doc.uri.toString() }, position: fromPosition(pos) });
     subs.push(
@@ -611,6 +619,18 @@ class KlLanguageClient {
           });
         },
       }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }));
+    // Semantic tokens (0.15.0): lifetimes and loop labels told apart by
+    // klc, over the grammar's guess.
+    if (vscode.languages.registerDocumentSemanticTokensProvider && vscode.SemanticTokensLegend) {
+      subs.push(vscode.languages.registerDocumentSemanticTokensProvider(sel, {
+        onDidChangeSemanticTokens: this.tokensChanged ? this.tokensChanged.event : undefined,
+        provideDocumentSemanticTokens: async (doc, token) => {
+          const r = await this.send('textDocument/semanticTokens/full', { textDocument: { uri: doc.uri.toString() } }, token);
+          if (!r || !Array.isArray(r.data)) return undefined;
+          return new vscode.SemanticTokens(new Uint32Array(r.data));
+        },
+      }, new vscode.SemanticTokensLegend(TOKEN_TYPES, TOKEN_MODIFIERS)));
+    }
   }
 
   async format(doc, method, extra, options, token) {
@@ -622,4 +642,4 @@ class KlLanguageClient {
   }
 }
 
-module.exports = { KlLanguageClient };
+module.exports = { KlLanguageClient, TOKEN_TYPES, TOKEN_MODIFIERS };
