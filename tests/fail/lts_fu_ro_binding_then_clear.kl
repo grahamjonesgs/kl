@@ -1,0 +1,12 @@
+// LT-S follow-ups (plan §38.31, LTSfu): clearing what a read-only binding views while a view into it lives.
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var os: [dyn]Option<W> = []; os.push(Some(W { w: &v }));
+    let b: *const [dyn]Option<W> = &os;
+    match b[0] { Some(W { w }) => { let e = &w[0]; os[0] = None; v.clear(); print(*e, "\n"); }, None => {} }
+}
+
+// error: cannot lend a writable view of `v` to this call while a read-only view of `v[..]` is in use

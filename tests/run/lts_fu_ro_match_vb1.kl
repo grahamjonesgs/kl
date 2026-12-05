@@ -1,0 +1,41 @@
+// LT-S follow-ups (plan §38.31, LTSfu): V-b1's own forms of LD302: a `match` through a read-only view of a view struct or enum, every binding read-only (verify2's r15 with a field pattern).
+// rustc accepts its twin (~/.cache/kl-ltsfu-tmp/twins/lts_fu_ro_match_vb1.rs), with this output.
+
+struct W<'a> { w: *[dyn]i64 }
+struct H<'a> { o: Option<W>, n: i64 }
+enum E<'a> { A(W), B(i64) }
+fn has(b: *const H) -> bool { b.o.is_some() }
+fn read(b: *const H) -> i64 {
+    match b.o {
+        Some(W { w }) => w[0] + b.n,
+        None => b.n,
+    }
+}
+fn deref(p: *const W) -> i64 {
+    match *p {
+        W { w } => w.len,
+    }
+}
+fn of_enum(e: *const E) -> i64 {
+    if let E.A(W { w }) = *e { w[w.len - 1] } else { 0 }
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(7);
+    v.push(8);
+    let h = H { o: Some(W { w: &v }), n: 1 };
+    print(has(&h), " ", read(&h), "\n");
+    var u: [dyn]i64 = [];
+    u.push(5);
+    let w = W { w: &u };
+    print(deref(&w), "\n");
+    var t: [dyn]i64 = [];
+    t.push(2);
+    t.push(4);
+    let e = E.A(W { w: &t });
+    print(of_enum(&e), "\n");
+}
+
+// out: true 8
+// out: 1
+// out: 4

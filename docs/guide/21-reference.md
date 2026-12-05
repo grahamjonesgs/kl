@@ -492,7 +492,10 @@ an error (Rust's E0392).
 - Read-only is deep through a view struct: through a read-only view of
   one, every place reached is read-only (a `*[dyn]i64` field reads as a
   `*const [dyn]i64`), and no value holding a view struct that holds a
-  writable view is copied out (Rust's E0596, E0507).
+  writable view is copied out (Rust's E0596, E0507). A `match`, `if let`
+  or `while let` there binds the parts read-only (`match b.o { Some(W { w
+  }) => .. }`, `b.o.is_some()`); a view struct bound whole by name is such
+  a copy, refused.
 - Its drop is a use of its views, and writes through its writable ones,
   when its drop glue reaches a `Drop` of the program's at any depth.
 - An `impl` of a trait for a view struct may make an associated type a
@@ -501,7 +504,9 @@ an error (Rust's E0392).
   `next` and `for` (`for w in &words`).
 - `for x in e` with `e` a view of an array, a `[dyn]T` or a `box []T` (`&v`,
   a `*const [dyn]T` parameter) gives a view of each element; the loop's
-  view of `e` is writable only if the body writes through `x` (chapter 12).
+  view of `e` is writable only if the body writes through `x` (chapter 12),
+  as it does when it writes through a view an element holds (`for x in
+  &ws { x.w.push(1); }`).
 
 ## Owners holding views
 
@@ -534,7 +539,9 @@ itself, with the loans of all it holds.
   is a view struct or enum or an owner; a tuple, `Option` or plain view
   element is copied out by index (one that owns is matched in place). Read-
   only is deep through a read-only view of one (`*const [dyn]W`, `[]const
-  W`): a writable view an element holds reads as a read-only one.
+  W`): a writable view an element holds reads as a read-only one, and a
+  `match` on an element binds its parts read-only (`match b[0] { Some(W {
+  w }) => .. }`, `b[0].is_some()`).
 - A function may return a view it reads out of one (`fn get(xs: *const
   [dyn](str, i64)) -> str { xs[0].0 }`), by the one-input rule.
 - Its drop is a use of its views when its elements' drops run a `Drop` of

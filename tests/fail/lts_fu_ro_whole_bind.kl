@@ -1,0 +1,8 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a whole view struct bound out of a read-only owner's element keeps VB54's refusal (LD302's cost).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn g(b: *const [dyn]Option<W>) { match b[0] { Some(x) => x.w.push(1), None => {} } }
+fn main() { var v: [dyn]i64 = []; v.push(7); var os: [dyn]Option<W> = []; os.push(Some(W { w: &v })); g(&os); }
+
+// error: can't copy `*b[..]` out of a read-only view: it holds a writable view

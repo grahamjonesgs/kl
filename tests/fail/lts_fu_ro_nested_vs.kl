@@ -1,0 +1,9 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a view struct bound whole inside a struct pattern out of a read-only owner (VB54).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+struct O<'a> { i: W, n: i64 }
+fn g(b: *const [dyn]Option<O>) { match b[0] { Some(O { i, n }) => i.w.push(n), None => {} } }
+fn main() { var v: [dyn]i64 = []; v.push(7); var os: [dyn]Option<O> = []; os.push(Some(O { i: W { w: &v }, n: 1 })); g(&os); }
+
+// error: can't copy `*b[..]` out of a read-only view: it holds a writable view

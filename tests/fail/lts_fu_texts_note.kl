@@ -1,0 +1,11 @@
+// LT-S follow-ups (plan §38.31.3, LTSfu, LD303): main's loop note gives
+// valid code for a dereferenced sequence (verify2's r08: it said `for i in
+// 0..*a.len`).
+
+fn grow(p: *[dyn]i64) {
+    for y in p { p.push(*y); }
+}
+fn main() {}
+
+// error: cannot append to `*p` while a read-only view of `*p` is in use
+// error: to change `*p` in the loop, go through its indexes instead (`for i in 0..(*p).len`)

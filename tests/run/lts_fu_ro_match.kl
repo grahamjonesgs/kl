@@ -1,0 +1,65 @@
+// LT-S follow-ups (plan §38.31, LTSfu): an `Option` element read through a read-only owner, every binding read-only (LD302; verify2's r01, r05, r12, r14 with field patterns).
+// rustc accepts its twin (~/.cache/kl-ltsfu-tmp/twins/lts_fu_ro_match.rs), with this output.
+
+struct W<'a> { w: *[dyn]i64 }
+struct H<'a> { o: Option<W>, n: i64 }
+fn first(b: *const [dyn]Option<W>) -> i64 {
+    match b[0] {
+        Some(W { w }) => w[0],
+        None => -1,
+    }
+}
+fn count(b: *const [dyn]Option<W>) -> i64 {
+    var n = 0;
+    for i in 0..b.len {
+        if b[i].is_some() { n += 1; }
+        if let Some(W { w }) = b[i] { n += w.len * 10; }
+    }
+    n
+}
+fn last(b: *const [dyn]Option<W>) -> *const [dyn]i64 {
+    match b[b.len - 1] {
+        Some(W { w }) => w,
+        None => panic("none"),
+    }
+}
+fn field(b: *const [dyn]H) -> i64 {
+    match b[0].o {
+        Some(W { w }) => w[0] + b[0].n,
+        None => b[0].n,
+    }
+}
+fn pair(b: *const [dyn](W, i64)) -> i64 {
+    match b[0] {
+        (W { w }, n) => w[0] * n,
+    }
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(7);
+    var u: [dyn]i64 = [];
+    u.push(8);
+    u.push(9);
+    var os: [dyn]Option<W> = [];
+    os.push(Some(W { w: &v }));
+    os.push(None);
+    os.push(Some(W { w: &u }));
+    let p: *const [dyn]Option<W> = &os;
+    var k = 0;
+    while let Some(W { w }) = p[k] {
+        k += w.len;
+    }
+    print(first(&os), " ", count(&os), " ", last(&os)[1], " ", k, "\n");
+    var t: [dyn]i64 = [];
+    t.push(3);
+    var hs: [dyn]H = [];
+    hs.push(H { o: Some(W { w: &t }), n: 4 });
+    var s: [dyn]i64 = [];
+    s.push(6);
+    var ps: [dyn](W, i64) = [];
+    ps.push((W { w: &s }, 2));
+    print(field(&hs), " ", pair(&ps), "\n");
+}
+
+// out: 7 32 9 1
+// out: 7 12
