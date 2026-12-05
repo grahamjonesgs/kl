@@ -762,4 +762,24 @@ fn lifetimes() {
     is("fn q< 'a,'b:'a ,T >(x: * 'a  const i64, w: str< 'b >) {}\n", "fn q<'a, 'b: 'a, T>(x: *'a const i64, w: str<'b>) {}\n");
     // A loop label beside a lifetime of the same name.
     kept("fn f<'a>(x: str<'a>) -> str<'a> {\n    'a: loop {\n        break 'a;\n    }\n    x\n}\n");
+    // LT3a (plan §38.32): every position LT1 parses, written loosely.
+    is("struct L< 'a >{ s:str< 'a > }\n", "struct L<'a> { s: str<'a> }\n");
+    is("enum Tok<'a>{ W(str<'a>), N(i64) }\n", "enum Tok<'a> { W(str<'a>), N(i64) }\n");
+    is("impl< 'a >Show for L< 'a >{ fn show(self) -> i64 { 1 } }\n", "impl<'a> Show for L<'a> { fn show(self) -> i64 { 1 } }\n");
+    is("impl<'a>L<'a>{ fn get(self)->str<'a>{ self.s } }\n", "impl<'a> L<'a> { fn get(self) -> str<'a> { self.s } }\n");
+    is(
+        "fn f< 'a:'b+'c ,'b,'c, T:'a+Ord >(x:*'a const T, y:[] 'b const i64, z:[]'c i64, w:* 'a i64)->Option<str<'a>>{ None }\n",
+        "fn f<'a: 'b + 'c, 'b, 'c, T: 'a + Ord>(x: *'a const T, y: []'b const i64, z: []'c i64, w: *'a i64) -> Option<str<'a>> { None }\n",
+    );
+    is(
+        "fn g(l:*const L<'_>, s:str<'_>, b:box dyn Show+'static, p:*'a dyn Show, t:(str<'a>,str<'b>))->i64{ 0 }\n",
+        "fn g(l: *const L<'_>, s: str<'_>, b: box dyn Show + 'static, p: *'a dyn Show, t: (str<'a>, str<'b>)) -> i64 { 0 }\n",
+    );
+    // Labels on loops and blocks, `break`/`continue` with one, a character.
+    is(
+        "fn h() { 'outer:for i in 0..3 { 'inner : loop { break 'outer; } continue 'outer; } let c='a'; let v = 'b: { break 'b 5; }; }\n",
+        "fn h() { 'outer: for i in 0..3 { 'inner: loop { break 'outer; } continue 'outer; } let c = 'a'; let v = 'b: { break 'b 5; }; }\n",
+    );
+    // A signature over several lines keeps its lifetimes tight.
+    kept("fn long<'a, 'b: 'a>(\n    first: *'a const i64,\n    second: []'b const str,\n) -> Option<*'a const i64> {\n    None\n}\n");
 }
