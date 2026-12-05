@@ -41970,8 +41970,38 @@ struct got plain views judged by nothing. Answers (LT2d1, bac3fc9):
   designed).** Why: core MINOR 2, rest M1: its vtable's instances would
   have no record and no backstop.
 
-**Status**: built (LT2a, LT2b, LT2c), fix round 1 (LT2d); LT2b's merge
-into main waits for ownfix (LD242).
+**Main merged** (a984fb6: OWNFIX, merge 6500f98): own.rs's call arm is
+LT2's admitted-call arm first, then ownfix's `why_call` arms with the
+four-field patterns; tests/ir.sums the union; `r7_vs_self_m01` runs (m01
+refused). One expectation followed ownfix's text (lt2_f_v10: `iter.Bytes.rest`).
+
+**Checks after round 1** (at 6500f98 + LT2d3/LT2d4):
+- cmp.py, OLD = klc built from main a984fb6 (no `iter()`, ownfix's m01
+  refusal: checked), NEW = LT2's head, over a984fb6's tree and e76c487's
+  guide re-extracted (the rest reviewer's extraction; a984fb6 changed no
+  doc): 1,984 programs, 11,604 builds, all identical; 0 newly refused, 0
+  IR, 0 diagnostics differences; run output only paths.kl and
+  escape_fixes, as always. Before the merge, against e76c487's klc: 1,959
+  programs, 11,505 builds, all identical.
+- cargo test release and debug: 229 unit tests passed (r7_vs_self_m01
+  included, none ignored) + suite 11,488 passed, 1 failed: `klc fmt`'s
+  check of seven of the reviewers' probes added unformatted, fixed in
+  LT2d4 (`klc fmt --check` passes on every tests/run/lt2_* and
+  tests/fail/lt2_*; the suites weren't run again for it).
+- tests/ir.sums: the union with main's; +81 lines against a984fb6, none
+  changed or removed.
+- editors/vscode-test: 85 + 13 + 53 passed.
+- The probes: the 87 design probes as before (21 W with rustc's output,
+  7 G), every one of both reviewers' probes refused where rustc refuses
+  (m01 now too, by ownfix); the reviewers' probes with a twin: none
+  accepted that rustc refuses.
+- LT2's corpus: 120 / 80 / 16 costs, 0 accepted that rustc refuses. The
+  V-b1 corpus, lt-progs and the boundary corpus (1,661): 0 verdict changes
+  against a984fb6's klc.
+- Board kits rebuilt from the final head (not run).
+
+**Status**: built (LT2a, LT2b, LT2c), fix round 1 (LT2d); ownfix merged
+in, so LT2b's prerequisite (LD242) is met.
 
 
 ### 38.33 OWNFIX: trait results through associated types

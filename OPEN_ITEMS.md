@@ -1963,10 +1963,12 @@ nothing; a use after free in release) closed by two nets: the `impl`'s
 parameters judged at every `vs_self` call, and such an `impl` refused at
 its declaration; an override admits only by its own identity; a trait
 object coercion of an adapter over `iter()` refused as LD241 says; LSP
-completion of the five built-ins; 30 more tests/fail. LT2b's merge still
-waits for ownfix (LD242); its
-m01 test is ignored until then. Next: the build reviews (§38.29.14's
-list), then the merge after ownfix.
+completion of the five built-ins; 30 more tests/fail. Main a984fb6
+(OWNFIX) merged in (6500f98); m01's test runs. cmp.py against
+a984fb6's klc: 11,604 builds identical; cargo test 229 + 11,488 (the one
+failure, `klc fmt` on seven new tests, fixed); vscode-test 85 + 13 + 53;
+corpora unchanged; kits rebuilt. Next: round 1's verification, then the
+merge (ownfix, LT2b's prerequisite, is in).
 
 **OWNFIX** (2026-12-05, branch `ownfix` from main 128c315, plan §38.33,
 LD350–LD353): LT2's design review found (BLOCKER 4) a use after free on
