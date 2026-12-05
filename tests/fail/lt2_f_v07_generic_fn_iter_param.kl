@@ -11,6 +11,4 @@ fn main() {
     let junk = format("XXXXXXXXXXXXXXXXXXXXXXX");
     print(keep[0].s, " ", junk, "\n");
 }
-
-
 // error: lt2_f_v07_generic_fn_iter_param.kl:6:5: error: `Rest` holds a view, and a type parameter stands for a type that can be stored

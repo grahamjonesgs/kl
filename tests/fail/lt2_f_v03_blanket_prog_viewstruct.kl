@@ -14,6 +14,4 @@ fn main() {
     let junk = format("XXXXXXXXXXXXXXXXXXXXXXX");
     print(keep[0].s, " ", junk, "\n");
 }
-
-
 // error: lt2_f_v03_blanket_prog_viewstruct.kl:5:24: error: `Keep` can't be implemented for an `S`: an `impl` for a type parameter would be for every type (a blanket `impl`), which Kl doesn't have
