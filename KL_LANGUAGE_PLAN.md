@@ -40786,7 +40786,12 @@ sides. OLD is a klc built from main a984fb6 throughout.
 - **tests/ir.sums**, re-blessed: +3 lines (lts_fu9_pass_addr). Every line
   of both sides is present: main's 2,153 and this branch's 2,183, 2,186 in
   all.
-- **The board kits**: KIT_RESULTS.
+- **The board kits**, built one at a time from the clean 8a6643c (build
+  only, not run; its tree is this record's but for this text):
+  - tests/board.sh: 1,432 programs (target/kl-board);
+  - `KL_CHECKED=1 tests/board.sh`: 1,432 (target/kl-board-checked);
+  - tests/board-baremetal.sh: 12 demos, and 12 with `KL_CHECKED=1`;
+  - tests/board-native.sh: target/kl-native.tar.gz (6.3 MB).
 
 ### 38.33 OWNFIX: trait results through associated types
 
