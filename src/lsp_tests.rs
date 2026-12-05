@@ -219,13 +219,13 @@ fn targets(h: &mut Harness, uri: &str) -> Vec<(usize, String)> {
                     out.push((t.span.lo as usize, t.name));
                 }
             }
-            // Labels.
+            // Labels and lifetimes (milestone LT3a).
             let text = a.text();
             for (i, _) in text.match_indices('\'') {
                 if let Ok(Some(t)) = rename::target_at(a, i + 1)
-                    && let rename::What::Label { decl, .. } = t.what
+                    && let rename::What::Label { decl, .. } | rename::What::Lifetime { decl } = t.what
                 {
-                    let key = format!("label {decl:?}");
+                    let key = format!("quoted {decl:?}");
                     if !seen.contains(&key) {
                         seen.push(key);
                         out.push((t.span.lo as usize, t.name));
@@ -449,6 +449,12 @@ fn rename_sample() -> Vec<PathBuf> {
         "tests/run/const_lengths.kl",
         "tests/run/const_views.kl",
         "tests/run/handler_struct.kl",
+        // Lifetimes (milestone LT3a): a function's, an `impl`'s, a struct's
+        // named in an `impl` that declares none, labels beside them.
+        "tests/run/lifetimes_impl.kl",
+        "tests/run/lifetimes_label_namespace.kl",
+        "tests/run/lifetimes_outlives.kl",
+        "tests/run/lifetimes_receiver_e5.kl",
     ];
     if all {
         for dir in ["tests/run", "tests/hw", "examples"] {
@@ -2145,16 +2151,191 @@ fn dyn_quick_fixes() {
     }
 }
 
-/// Milestone LT1 (plan §38.7.4): hover on a function shows its lifetimes,
-/// written and elided (numbered), and the result's.
+/// Milestone LT1 (plan §38.7.4), LT3a (§38.32): hover on a function shows
+/// its signature with every lifetime, the elided ones named as Kl would
+/// write them, and the line on its lifetimes.
 #[test]
 fn hover_lifetimes() {
-    let text = "struct L<'a> { s: str }\n\nfn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> {\n    x\n}\n\nfn src(p: *const L) -> str {\n    p.s\n}\n\nfn main() {\n    let l = L { s: \"x\" };\n    print(longest(src(&l), \"y\"));\n}\n";
+    let text = "struct L<'a> { s: str }\n\nfn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> {\n    x\n}\n\nfn src(p: *const L) -> str {\n    p.s\n}\n\nfn main() {\n    let l = L { s: \"x\" };\n    print(longest(src(&l), \"y\"));\n    print(first(\"a,b\", \",\"), two(&l, 1));\n}\n\nfn first<'a>(x: str<'a>, sep: str) -> str<'a> {\n    x\n}\n\nfn two<T>(l: *const L, t: T) -> Option<str> {\n    Some(l.s)\n}\n";
     let mut h = Harness::new(Target::X86_64Linux);
     h.open(FIX_MAIN, text);
-    let hover = |h: &mut Harness, line: usize, col: usize| h.request("textDocument/hover", at(FIX_MAIN, (line, col))).unwrap().to_string();
+    let hover = |h: &mut Harness, line: usize, col: usize| h.request("textDocument/hover", at(FIX_MAIN, (line, col))).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
     let a = hover(&mut h, 12, 10);
+    assert!(a.contains("fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a>"), "{a}");
     assert!(a.contains("lifetimes: `x`: 'a; `y`: 'a; the result: 'a"), "{a}");
+    assert!(!a.contains("elided"), "{a}");
+    // Held elision: the parameter's two elided lifetimes named, the result `'_`.
     let b = hover(&mut h, 12, 19);
-    assert!(b.contains("`p`: '1, what it holds '2; the result: `p`'s (held elision, E6)"), "{b}");
+    assert!(b.contains("fn src<'a, 'b>(p: *'a const L<'b>) -> str<'_>"), "{b}");
+    assert!(b.contains("`p`: 'a, what it holds 'b; the result: what `p` holds, or `p` itself"), "{b}");
+    assert!(b.contains("elided lifetimes, named here: `'a`, `'b`"), "{b}");
+    // An elided lifetime beside a named one gets a name the function doesn't use.
+    let c = hover(&mut h, 13, 11);
+    assert!(c.contains("fn first<'a, 'b>(x: str<'a>, sep: str<'b>) -> str<'a>"), "{c}");
+    // A generic function: lifetimes before its type parameters; the
+    // result's elided lifetime is the one candidate's.
+    let d = hover(&mut h, 13, 30);
+    assert!(d.contains("fn two<'a, 'b, T>(l: *'a const L<'b>, t: T) -> Option<str<'_>>"), "{d}");
+}
+
+/// LT3a: an `impl`'s lifetime and a method's own in the hover; `Self`.
+#[test]
+fn hover_lifetimes_methods() {
+    let text = "struct Lexer<'a> { src: str, pos: i64 }\n\nimpl<'a> Lexer<'a> {\n    fn new(src: str<'a>) -> Self {\n        Lexer { src: src, pos: 0 }\n    }\n\n    fn pick(self, other: str) -> str<'a> {\n        self.src\n    }\n}\n\nfn main() {\n    let t = format(\"x y\");\n    let lx = Lexer.new(t[..]);\n    print(lx.pick(\"z\"), \"\\n\");\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let hover = |h: &mut Harness, line: usize, col: usize| h.request("textDocument/hover", at(FIX_MAIN, (line, col))).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
+    let a = hover(&mut h, 14, 20);
+    assert!(a.contains("fn Lexer.new(src: str<'a>) -> Lexer<'a>"), "{a}");
+    let b = hover(&mut h, 15, 14);
+    // The receiver's own elided lifetime is `'b` (in the line), so `other` gets `'c`.
+    assert!(b.contains("fn Lexer.pick<'c>(self, other: str<'c>) -> str<'a>"), "{b}");
+    assert!(b.contains("`self`: 'b, what it holds 'a; `other`: 'c; the result: 'a"), "{b}");
+}
+
+/// LT3a (plan §38.32): hover, definition and references on a lifetime,
+/// within its binder; a label of the same name apart.
+#[test]
+fn lifetime_hover_definition_references() {
+    let text = "struct L<'a> { s: str<'a> }\n\nimpl L {\n    fn get(self) -> str<'a> {\n        self.s\n    }\n}\n\nfn either<'a, 'b: 'a>(x: str<'a>, y: str<'b>) -> str<'a> {\n    'a: loop {\n        break 'a;\n    }\n    if x.len > y.len { x } else { y }\n}\n\nfn keep(s: str<'static>) -> i64 {\n    s.len\n}\n\nfn main() {\n    let l = L { s: \"x\" };\n    print(either(l.get(), \"y\"), keep(\"z\"), \"\\n\");\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let pos = |needle: &str, k: usize, delta: usize| {
+        let off = text.match_indices(needle).nth(k).unwrap_or_else(|| panic!("{needle}")).0 + delta;
+        lc(text, off)
+    };
+    let hover = |h: &mut Harness, p: (usize, usize)| h.request("textDocument/hover", at(FIX_MAIN, p)).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
+    // The struct's lifetime, in its declaration and in `impl L` (which writes none).
+    let a = hover(&mut h, pos("str<'a> }", 0, 5));
+    assert!(a.contains("`L`'s lifetime, declared by `struct L<'a>`"), "{a}");
+    let b = hover(&mut h, pos("str<'a> {", 0, 5));
+    assert!(b.contains("This `impl` of `L` writes no lifetime"), "{b}");
+    // A function's, with its bound.
+    let c = hover(&mut h, pos("'b: 'a>", 0, 1));
+    assert!(c.contains("'b: 'a") && c.contains("a lifetime of `fn either<'a, 'b: 'a>`: it outlives `'a`"), "{c}");
+    let st = hover(&mut h, pos("'static", 0, 2));
+    assert!(st.contains("lives as long as the program"), "{st}");
+    // Definition: the use in `impl L` goes to the struct's declaration.
+    let d = h.request("textDocument/definition", at(FIX_MAIN, pos("str<'a> {", 0, 5))).unwrap();
+    assert_eq!(d.get("range").get("start").get("character").num(), Some(9.0), "{d}");
+    assert_eq!(d.get("range").get("start").get("line").num(), Some(0.0), "{d}");
+    // A label's definition is its loop's label.
+    let e = h.request("textDocument/definition", at(FIX_MAIN, pos("break 'a", 0, 7))).unwrap();
+    assert_eq!(e.get("range").get("start").get("line").num(), Some(9.0), "{e}");
+    // References: `either`'s `'a` (its declaration, the bound, `x`'s, the
+    // result's), not the label's, not the struct's.
+    let r = h.request("textDocument/references", obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("position", { let p = pos("either<'a", 0, 8); obj(vec![("line", n(p.0 as f64)), ("character", n(p.1 as f64))]) }), ("context", obj(vec![("includeDeclaration", Json::Bool(true))]))])).unwrap();
+    let lines: Vec<f64> = r.arr().iter().map(|l| l.get("range").get("start").get("line").num().unwrap()).collect();
+    assert_eq!(lines, vec![8.0; 4], "{r}");
+    let r = h.request("textDocument/references", obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("position", { let p = pos("L<'a>", 0, 3); obj(vec![("line", n(p.0 as f64)), ("character", n(p.1 as f64))]) }), ("context", obj(vec![("includeDeclaration", Json::Bool(true))]))])).unwrap();
+    let lines: Vec<f64> = r.arr().iter().map(|l| l.get("range").get("start").get("line").num().unwrap()).collect();
+    assert_eq!(lines, vec![0.0, 0.0, 3.0], "{r}");
+}
+
+/// LT3a (plan §38.32): rename of a lifetime, within its binder; refused
+/// for `'static`, `'_`, a clash, and an undeclared one.
+#[test]
+fn rename_lifetimes() {
+    let text = "struct L<'a> { s: str<'a> }\n\nimpl L {\n    fn get(self) -> str<'a> {\n        self.s\n    }\n}\n\nfn either<'a, 'b: 'a>(x: str<'a>, y: str<'b>) -> str<'a> {\n    'a: loop {\n        break 'a;\n    }\n    if x.len > y.len { x } else { y }\n}\n\nfn keep(s: str<'static>) -> i64 {\n    s.len\n}\n\nfn main() {\n    let l = L { s: \"x\" };\n    let t: str<'_> = l.get();\n    print(either(t, \"y\"), keep(\"z\"), \"\\n\");\n}\n";
+    let path = std::env::temp_dir().join(format!("kl-lt3a-rename-{}.kl", std::process::id()));
+    std::fs::write(&path, text).unwrap();
+    let uri = path_to_uri(&path.to_string_lossy());
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(&uri, text);
+    let pos = |needle: &str, k: usize, delta: usize| lc(text, text.match_indices(needle).nth(k).unwrap_or_else(|| panic!("{needle}")).0 + delta);
+    let rename = |h: &mut Harness, p: (usize, usize), new: &str| -> Result<String, String> {
+        let e = h.request("textDocument/rename", rename_params(&uri, p, new))?;
+        let mut texts = HashMap::new();
+        apply(&e, &mut texts);
+        Ok(texts.into_values().next().unwrap_or_default())
+    };
+    // `either`'s `'a`: five places, not the label, not the struct's.
+    let t = rename(&mut h, pos("either<'a", 0, 8), "'x").unwrap();
+    assert!(t.contains("fn either<'x, 'b: 'x>(x: str<'x>, y: str<'b>) -> str<'x> {\n    'a: loop {\n        break 'a;"), "{t}");
+    assert!(t.contains("struct L<'a> { s: str<'a> }") && t.contains("fn get(self) -> str<'a>"), "{t}");
+    // The new name may be given without its quote.
+    let t = rename(&mut h, pos("'b: 'a", 0, 1), "long").unwrap();
+    assert!(t.contains("fn either<'a, 'long: 'a>(x: str<'a>, y: str<'long>)"), "{t}");
+    // The struct's: its declaration, its field and `impl L` (which names it).
+    let t = rename(&mut h, pos("L<'a>", 0, 3), "src").unwrap();
+    assert!(t.contains("struct L<'src> { s: str<'src> }") && t.contains("fn get(self) -> str<'src>"), "{t}");
+    assert!(t.contains("fn either<'a, 'b: 'a>"), "{t}");
+    // Refused: a clash, `'static`, `'_`, a name that isn't one.
+    let e = rename(&mut h, pos("either<'a", 0, 8), "b").unwrap_err();
+    assert!(e.contains("can't rename `'a` to `'b`"), "{e}");
+    let e = rename(&mut h, pos("either<'a", 0, 8), "static").unwrap_err();
+    assert!(e.contains("`'static` is Kl's own lifetime"), "{e}");
+    let e = rename(&mut h, pos("either<'a", 0, 8), "9x").unwrap_err();
+    assert!(e.contains("isn't a lifetime"), "{e}");
+    let e = h.request("textDocument/prepareRename", at(&uri, pos("'static", 0, 2))).unwrap_err();
+    assert!(e.contains("`'static` is Kl's own lifetime"), "{e}");
+    let e = h.request("textDocument/prepareRename", at(&uri, pos("'_>", 0, 1))).unwrap_err();
+    assert!(e.contains("`'_` is an elided lifetime"), "{e}");
+    // prepareRename gives the name without its quote.
+    let p = h.request("textDocument/prepareRename", at(&uri, pos("either<'a", 0, 8))).unwrap();
+    assert_eq!(p.get("placeholder").str(), Some("a"), "{p}");
+    // The label is renamed as a label: the lifetime of the same name stays.
+    let t = rename(&mut h, pos("break 'a", 0, 7), "out").unwrap();
+    assert!(t.contains("'out: loop {\n        break 'out;") && t.contains("fn either<'a, 'b: 'a>"), "{t}");
+    let _ = std::fs::remove_file(&path);
+}
+
+/// LT3a: the `impl`'s lifetime renamed in its header and its methods; a
+/// method's own lifetime can't take the `impl`'s name.
+#[test]
+fn rename_impl_lifetime() {
+    let text = "struct Lexer<'a> { src: str, pos: i64 }\n\nimpl<'a> Lexer<'a> {\n    fn new(src: str<'a>) -> Lexer<'a> {\n        Lexer { src: src, pos: 0 }\n    }\n\n    fn rest(self) -> str<'a> {\n        self.src[self.pos..]\n    }\n}\n\nfn pair<'p>(x: str<'p>, l: *const Lexer) -> str<'p> {\n    x\n}\n\nfn main() {\n    let t = format(\"one\");\n    let lx = Lexer.new(t[..]);\n    print(pair(lx.rest(), &lx), \"\\n\");\n}\n";
+    let path = std::env::temp_dir().join(format!("kl-lt3a-rename-impl-{}.kl", std::process::id()));
+    std::fs::write(&path, text).unwrap();
+    let uri = path_to_uri(&path.to_string_lossy());
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(&uri, text);
+    assert!(h.diagnostics(&uri).is_empty(), "{:?}", h.diagnostics(&uri));
+    let pos = |needle: &str, k: usize, delta: usize| lc(text, text.match_indices(needle).nth(k).unwrap_or_else(|| panic!("{needle}")).0 + delta);
+    let rename = |h: &mut Harness, p: (usize, usize), new: &str| -> Result<String, String> {
+        let e = h.request("textDocument/rename", rename_params(&uri, p, new))?;
+        let mut texts = HashMap::new();
+        apply(&e, &mut texts);
+        Ok(texts.into_values().next().unwrap_or_default())
+    };
+    let t = rename(&mut h, pos("impl<'a>", 0, 6), "t").unwrap();
+    assert!(t.contains("impl<'t> Lexer<'t> {\n    fn new(src: str<'t>) -> Lexer<'t>") && t.contains("fn rest(self) -> str<'t>"), "{t}");
+    assert!(t.contains("struct Lexer<'a>"), "{t}");
+    // `'p` to `'a` is fine (no `'a` around `pair`); the struct's `'a` to
+    // `'p` too (`pair` isn't in its scope).
+    assert!(rename(&mut h, pos("pair<'p>", 0, 6), "a").is_ok());
+    assert!(rename(&mut h, pos("Lexer<'a> {", 0, 7), "p").is_ok());
+    let _ = std::fs::remove_file(&path);
+}
+
+/// LT3a (plan §38.32): semantic tokens tell lifetimes from labels; the
+/// legend is in the capabilities.
+#[test]
+fn semantic_tokens_lifetimes_and_labels() {
+    let mut h = Harness::new(Target::X86_64Linux);
+    let init = h.request("initialize", obj(vec![("capabilities", obj(Vec::new()))])).unwrap();
+    let legend = init.get("capabilities").get("semanticTokensProvider").get("legend");
+    assert_eq!(legend.get("tokenTypes").to_string(), "[\"lifetime\",\"label\"]");
+    assert_eq!(legend.get("tokenModifiers").to_string(), "[\"declaration\",\"defaultLibrary\"]");
+    let text = "fn f<'a>(x: str<'a>, c: u8) -> str<'a> {\n    'a: loop {\n        break 'a;\n    }\n    let d = 'a';\n    x\n}\n\nfn g(s: str<'static>) {}\n\nfn main() {\n    print(f(\"x\", 1));\n}\n";
+    h.open(FIX_MAIN, text);
+    let r = h.request("textDocument/semanticTokens/full", obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))]))])).unwrap();
+    let data: Vec<u32> = r.get("data").arr().iter().map(|x| x.num().unwrap() as u32).collect();
+    // `'a` declared (0,5), `'a` (0,16), `'a` (0,35), the label declared
+    // (1,4), the label (2,14), `'static` (8,12); `'a'` is a character.
+    assert_eq!(data, vec![0, 5, 2, 0, 1, 0, 11, 2, 0, 0, 0, 19, 2, 0, 0, 1, 4, 2, 1, 1, 1, 14, 2, 1, 0, 6, 12, 7, 0, 2], "{r}");
+}
+
+/// LT3a (plan §38.32): the quick fix "name the lifetime" (E2's help)
+/// writes `'a` on the parameters the result may view and on the result.
+#[test]
+fn quick_fix_name_the_lifetime() {
+    let t = fix1("fn bigger(a: *const i64, b: *const i64) -> *const i64 {\n    if *a > *b { a } else { b }\n}\n\nfn main() {\n    let x = 1;\n    let y = 2;\n    print(*bigger(&x, &y));\n}\n", "callers couldn't tell", "name the lifetime");
+    assert!(t.starts_with("fn bigger<'a>(a: *'a const i64, b: *'a const i64) -> *'a const i64 {"), "{t}");
+    // A view struct, a `str`, a generic function, a parameter the result
+    // can't view (left alone).
+    let t = fix1("struct L<'a> { s: str }\n\nfn pick<T>(l: *const L, s: str, n: *i64, t: T) -> Option<str> {\n    if *n > 0 { Some(l.s) } else { Some(s) }\n}\n\nfn main() {\n    var n = 1;\n    let l = L { s: \"a\" };\n    print(pick(&l, \"b\", &n, 1).unwrap());\n}\n", "callers couldn't tell", "name the lifetime");
+    assert!(t.contains("fn pick<'a, T>(l: *'a const L<'a>, s: str<'a>, n: *i64, t: T) -> Option<str<'a>> {"), "{t}");
 }

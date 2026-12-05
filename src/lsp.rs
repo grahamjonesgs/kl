@@ -60,6 +60,8 @@ use crate::types::{Type, TypeDisplay, View};
 
 #[path = "lsp_fix.rs"]
 mod fix;
+#[path = "lsp_lifetimes.rs"]
+mod lifetimes;
 #[path = "lsp_rename.rs"]
 mod rename;
 #[path = "lsp_sig.rs"]
@@ -573,6 +575,11 @@ impl Server {
             "textDocument/formatting" => Some(self.formatting(p, false)),
             "textDocument/rangeFormatting" => Some(self.formatting(p, true)),
             "workspace/symbol" => Some(self.workspace_symbols(p)),
+            // Lifetimes and labels (milestone LT3a).
+            "textDocument/semanticTokens/full" => {
+                let uri = p.get("textDocument").get("uri").str().unwrap_or("").to_string();
+                Some(self.with_analysis(&uri, |a, _| lifetimes::semantic_tokens(a)).unwrap_or(Json::Null))
+            }
             "textDocument/documentSymbol" => {
                 let uri = p.get("textDocument").get("uri").str().unwrap_or("").to_string();
                 Some(self.with_analysis(&uri, |a, _| symbols(a)).unwrap_or(Json::Arr(Vec::new())))
@@ -602,6 +609,14 @@ impl Server {
             ("renameProvider", obj(vec![("prepareProvider", Json::Bool(true))])),
             ("signatureHelpProvider", obj(vec![("triggerCharacters", Json::Arr(vec![s("("), s(",")])), ("retriggerCharacters", Json::Arr(vec![s(")")]))])),
             ("codeActionProvider", obj(vec![("codeActionKinds", Json::Arr(vec![s("quickfix")]))])),
+            // Lifetimes and labels (milestone LT3a).
+            (
+                "semanticTokensProvider",
+                obj(vec![
+                    ("legend", obj(vec![("tokenTypes", Json::Arr(lifetimes::TOKEN_TYPES.iter().map(|x| s(*x)).collect())), ("tokenModifiers", Json::Arr(lifetimes::TOKEN_MODIFIERS.iter().map(|x| s(*x)).collect()))])),
+                    ("full", Json::Bool(true)),
+                ]),
+            ),
         ]);
         obj(vec![("capabilities", caps), ("serverInfo", obj(vec![("name", s("klc")), ("version", s(env!("CARGO_PKG_VERSION")))]))])
     }
@@ -847,6 +862,10 @@ impl Server {
         // An operation running the program's implementation (milestone W's
         // review): `==`, `<`, `print`, `drop`...
         let op = traits::op_at(a, off);
+        // A lifetime (milestone LT3a): its binder and bounds.
+        if let Some((span, text)) = lifetimes::hover(a, off) {
+            return obj(vec![("contents", obj(vec![("kind", s("markdown")), ("value", s(text))])), ("range", range(a, span))]);
+        }
         let (span, text) = if let Some((span, answers)) = op {
             (span, traits::op_hover(a, span, &answers))
         } else if let Some((span, def)) = def_at(a, off) {
@@ -918,6 +937,10 @@ impl Server {
     }
 
     fn definition(a: &Analysis, _uri: &str, off: usize, _: &Target) -> Json {
+        // A lifetime's declaration, a label's loop (milestone LT3a).
+        if let Some(j) = lifetimes::definition(a, off) {
+            return j;
+        }
         // An operation: the implementation it runs (milestone W's review).
         if let Some((_, answers)) = traits::op_at(a, off) {
             let spans = traits::op_targets(a, &answers);
@@ -985,6 +1008,10 @@ impl Server {
     }
 
     fn references(a: &Analysis, _uri: &str, off: usize, _: &Target) -> Json {
+        // A lifetime's, within its binder; a label's (milestone LT3a).
+        if let Some(j) = lifetimes::references(a, off) {
+            return j;
+        }
         // On an operator (`==`) that runs the program's function: that
         // function's (milestone W's review).
         let op_fn = || traits::op_at(a, off).and_then(|(_, ans)| ans.iter().find_map(|(_, f)| *f)).map(|f| (Span::new(0, 0), Def::Func(f)));
@@ -1281,13 +1308,14 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 Some((_, t)) => format!("{what}\n\n{t}"),
                 None => what,
             };
-            // Its lifetimes, the elided ones too (milestone LT1, §38.7.4).
-            let names: Vec<String> = f.params.iter().map(|(n, _)| n.clone()).collect();
-            let what = match f.regions.as_deref().and_then(|r| r.describe(&names)) {
-                Some(t) => format!("{what}\n\n{t}"),
-                None => what,
+            // Its lifetimes, the elided ones named as Kl would write them
+            // (milestone LT1, §38.7.4; LT3a).
+            let (sig, what) = match lifetimes::signature(a, f) {
+                Some((sig, t)) if !t.is_empty() => (sig, format!("{what}\n\n{t}")),
+                Some((sig, _)) => (sig, what),
+                None => (signature(a, f), what),
             };
-            with_doc(md_code(&signature(a, f)) + &what, &doc_comment(a, f.span))
+            with_doc(md_code(&sig) + &what, &doc_comment(a, f.span))
         }
         Def::Struct(id) => {
             let st = &ix.structs[*id];
