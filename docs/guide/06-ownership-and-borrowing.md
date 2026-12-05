@@ -1761,9 +1761,10 @@ aaab
 
 `self.a = self.b` of two read-only fields, `swap(&self.a, &self.b)` and
 `self.o1 = take(&self.o2)` of `Option`s are such stores too. A function
-that makes one, or calls one that does, **stores across its parameter's
-parts** (the editor's hover says so), and its callers forget what they
-knew of the parts of whatever they lend it: a tuple holding the lexer
+that makes one **stores across its parameter's parts**; one that calls
+such a function (directly or further down) counts as making it too (the
+editor's hover says which). Their callers forget what they knew of the
+parts of whatever they lend them: a tuple holding the lexer
 beside a writable view, read apart after the call, is then judged by all
 the loans it holds (`t.0` and `t.1` as one). Where the store isn't
 allowed, the error says why:
@@ -1775,9 +1776,10 @@ allowed, the error says why:
   which may be one): keep the writable view in an outer struct, beside
   the lexer;
 - in a closure's body, a trait's method (`impl Iterator`'s `next`, a
-  `Drop`, a provided body) or an `export fn`, or as a function value:
-  their callers can't see the store, so it isn't allowed there yet (nor a
-  call of a function that makes one);
+  `Drop`, a provided body) or an `export fn`, or as a function value (a
+  local's, a global's or a constant's): their callers can't see the
+  store, so it isn't allowed there yet, nor a call of a function that
+  makes one, even one that peeks only a lexer of its own;
 - a value read through a view the struct holds (`self.x =
   self.sv.r1`), a view made through what a part holds (`self.p =
   &self.r2[0]`), and a whole store of a non-literal value (`*self =
@@ -2005,8 +2007,9 @@ kept in storage (`*str<'a>`); each is refused as "not yet". A signature
 also doesn't make a setter: `fn set(var self, t: str<'a>) { self.s = t }`
 stays refused (a store of another value's views; one from another of the
 struct's own parts is the peek's, above). A function with a
-`'static` parameter can't be a function value (`fn(str)` can't say
-`'static`): call it, or wrap it in a closure.
+`'static` parameter can't be a function value, nor a global's or a
+constant's (`fn(str)` can't say `'static`): call it, or wrap it in a
+closure.
 
 ## Linked structures: indexes, then `unsafe`
 

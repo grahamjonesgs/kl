@@ -40934,6 +40934,18 @@ c01–c06 and c08–c13:
   view struct, `*self = flip(self)` (c14, R1 f, failing closed). The
   upgrade, narrowing (f) to "the target is a view struct or view enum",
   is to be taken only with its own review.
+- *Fix round 1* (the built review's MINOR 4): R2 is plain reachability
+  (LD151), so a function that peeks **only a lexer of its own** (or calls
+  one that does) is xpart too, and R3 refuses it in a closure, a trait's
+  `impl` or as a function value: a tokenizer used from `.map(|l|
+  count(l))`, a handler table of `fn()`, an `impl Count for Text` whose
+  method builds and peeks a lexer (tests/fail
+  lifetimes_xpart_r_closure_local_peek, _r_fnvalue_noparam,
+  _r_trait_local_peek; rustc accepts each). LT1 refuses every such
+  program at the peek itself. The upgrade, for its own review: an R2 edge
+  f→g only where the call can lend g memory reachable from f's parameters
+  or captures (a call lending only f's own locals can't permute anything
+  f's callers have records of).
 
 *LT1x0b*: the review's c11 is now accepted, as w14.
 
@@ -41100,10 +41112,11 @@ commits, each one step of §38.28.7.*
   ways out; "A lexer inside a parser"; Lifetimes' last paragraph) and
   chapter 21's view-struct bullet.
 
-**Debug-only development aids**, to be deleted before the merge, as
-§38.28.6 (4) says of `KLC_XPART`: `KLC_XPART=1` prints each function pass
-2 rechecks, and `KLC_XPART_SEED=a,b` seeds xpart functions by name (the
-unit tests' hook, `borrow::TEST_XPART`, for a debug klc).
+**Debug-only development aids** (`KLC_XPART=1`, printing each function
+pass 2 rechecks, and `KLC_XPART_SEED`, seeding xpart functions by name in
+a debug klc) were used while building and deleted in fix round 1, as
+§38.28.6 (4) says. The unit tests' hooks (`borrow::TEST_XPART`,
+`XPART_TRACE`, `loans::MERGE_TRACE`, `cfg_events`) are `#[cfg(test)]`.
 
 **Decisions taken in the build** (decided by Claude, for Graham to
 review):
@@ -41195,3 +41208,100 @@ review):
   merge switched off, s01–s03, s10–s13 and s19 compile and their checked
   runs panic (use after free), and s06 compiles (its run happens not to
   free), so the merge is what refuses them.
+
+#### 38.28.16 Fix round 1: the built reviews' findings
+
+The two reviews of LT1x as built (~/.cache/kl-lt1x-review/built/core.md
+and rest.md, probes in built/core/ and built/rest/) found 1 BLOCKER of
+LT1x's, 1 BLOCKER of main's with the same root, 0 MAJOR, 6 MINOR and 8
+NIT. Commits LT1x8 onwards.
+
+- **B1 (LT1x's): R3's function-value gate saw only bodies.** `xpart_gates`
+  walked the functions' bodies, so `permf` written in a global's
+  initializer (`var G: fn(*S) = permf`), an associated constant (a trait's
+  default or an `impl`'s), an inherent `pub let` or a global array of
+  function values was never refused; `G(&s)` is an indirect call, which
+  merges nothing: m2's use after free (core/p06–p09; LT1 refuses each,
+  at the store). **Fix:** `held_exprs` walks every expression the program
+  holds outside bodies (each non-extern global's initializer and each
+  associated constant's value, with all their subexpressions; closures'
+  and handlers' bodies are functions), and `held_value_gates`, run once by
+  `check` after R2, refuses a function value of an xpart function there:
+  "`permf` can't be a global's or a constant's value: it stores into one
+  of its parameter's parts from another, which a function type can't say"
+  (LD167). tests/fail lifetimes_xpart_r_global_fnptr, _r_assoc_const_fnptr,
+  _r_inherent_const_fnptr, _r_global_array_fnptr; unit test `gates`.
+- **B0 (main's, LD36): the `'static`-parameter gate had the same blind
+  spot.** `var F: fn(str) = keep` with `keep(x: str<'static>)` stored a
+  view of a local `String` in a global (core/p10; main e76c487 accepts
+  it, and its checked run uses freed memory). **Fix:** the same
+  `held_value_gates` refuses such a value outside bodies with LD36's
+  text, "... which a function type can't say: it can't be a global's or a
+  constant's value"; in bodies, `Builder`'s LD36 arm is unchanged
+  (LD168). tests/fail lifetimes_fn_value_static_global.
+- **MINOR 1 / NIT n1:** the debug aids are deleted (above).
+- **MINOR 2: R6's note order.** (d)'s note now comes first whenever the
+  target holds a writable view, read from the store's own type
+  (`Ev::HeldWrite`'s new `target`), so a local view or a held position
+  into such a target is told why no method could make the store either
+  (LD169). tests/fail lifetimes_xpart_r_note_writable_local.
+- **MINOR 3 and core m1: what a function does, in the messages and the
+  hover.** R2 keeps, for each function xpart by a call, the callee it
+  reaches xpart code through (`Xpart = BTreeMap<FuncId, Option<FuncId>>`),
+  and `xpart_what` names the end of the chain: "`run` can't be a function
+  value: it calls `Lexer.peek`, which stores into one of its parameter's
+  parts from another"; "a closure can't call `count`, which calls
+  `Lexer.peek`, …"; the hover says "it calls `Lexer.peek`, which …" (and
+  "it stores into one of its parameter's parts from another" only of a
+  function that does). The function-value message now leads with what is
+  refused ("`prime` can't be a function value: it …"). After B1, "it is
+  called only directly … nor as a function value" is true. The guide's
+  chapter 6 and 21 say the same, and that a global's or a constant's
+  function value is refused too.
+- **MINOR 4:** the local-lexer cost class is listed in §38.28.11, with
+  three tests/fail costs.
+- **MINOR 5: the unit tests.** R1 (e)'s closure note checked exactly
+  (and tests/fail lifetimes_xpart_r_closure_store); the empty trace no
+  longer passes `merge_forgets_lent_tuple`; `merge_survives_join` has its
+  unseeded control; `merge_keeps_origins_and_sets` names `O::m`; a new
+  `merge_keeps_taint` (the taint's own error, before and across a merge
+  that forgets the tuple's records); `vbf23_unchanged` checks the
+  held-write message; `empty_xpart_same_graph`'s comment says what it
+  compares (an unused member against none; the empty set against LT1 is
+  cmp.py's). That `vbid` and `held_of` survive is checked by acceptance:
+  the store-back after a merge (`merge_keeps_origins_and_sets`) and the
+  tests/run programs that use a view of a view struct after an xpart call
+  (w06, w07, w11).
+- **NITs:** N2 OPEN_ITEMS updated; N3 (d)'s note says "and `a` holds one"
+  where the field holds a writable view inside it; N7 (a)'s note for a
+  view of a part says so ("through `q`, a view of one of a parameter's
+  parts"); N4 R3's note no longer lists "a closure's call" (a local
+  closure called directly is an `H::Call`, whose caller merges); N6 LD155's
+  walk doesn't check "a field of the target's lifetime", trivially true
+  with one lifetime per declaration: LT1b-2 must add it (§38.28.9); N5 the
+  size, ≈ +600 src lines against §38.28.7's +420 (within its +350 to
+  +650), and ≈ +560 unit-test lines against +170 (the programs written
+  inline). N1 (regions.rs's release warning) predates LT1x and is left.
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **LD167. A function value of an xpart function is refused wherever the
+  program holds an expression,** not only in bodies: globals' initializers
+  and associated constants' values. Why: a call through any function
+  value is indirect and merges nothing (X2). Cost: none beyond c04's
+  class (LT1 refuses each such program at the store).
+- **LD168. LD36's gate is extended the same way (a hole fix of main's).**
+  It newly refuses programs main accepts: those that write a function
+  with a `'static` parameter as a global's or a constant's value. Why: such
+  a program is unsound (core/p10's checked run reads freed memory), and
+  the 2026-12-04 ruling allows a fail-closed hole fix; cmp.py shows that
+  no program of main's tree or the guide is newly refused by it (the
+  checks below). The body form keeps `Builder`'s arm and its text, so
+  main's diagnostics there don't change.
+- **LD169. (d)'s note comes first** when the target holds a writable view
+  (it supersedes LD165's order for that case). Why: every other note's
+  advice (store through the parameter, in a method of the struct) is
+  refused by (d) too. Only notes on refused programs change.
+- **LD170. The messages name what the function does** (stores, or calls
+  the function that stores), by a witness callee R2 records. Why: a
+  function xpart by R2 alone may have no parameter (the review's MINOR 3).

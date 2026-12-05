@@ -482,11 +482,11 @@ an error (Rust's E0392).
   whole write (`*self = Lexer { .. }`); or, through a plain function's
   own view parameter of a struct holding no writable view, what another
   of its parts holds (`self.peeked = self.next_word()`, `self.a = self.b`,
-  `swap(&self.a, &self.b)`): such a function, and every function calling
-  it, stores across its parameter's parts, its callers forget what they
-  knew of the parts of what they lend it, and it is called only directly
-  from plain functions (not a closure, a trait's method, an `export fn`
-  or a function value); a local's field takes any value
+  `swap(&self.a, &self.b)`): its callers, and the callers of every
+  function calling it, forget what they knew of the parts of what they
+  lend it, and each of these is called only directly from plain
+  functions (not a closure, a trait's method or an `export fn`, and not
+  as a function value, a global's or a constant's); a local's field takes any value
   (its loans are added), and a whole local any (its loans replaced).
   `swap` of two locals exchanges their values and loans; of a part of a
   local, the part takes the other side's value, as an assignment to it
@@ -579,7 +579,7 @@ impl<'a> Lexer<'a> { .. }   impl Lexer { .. }        both name the struct's 'a i
 - A `'static` position takes only static values: a `str` own.rs proves
   static, any other view holding no loan; for `*const L<'static>`, what
   the argument's struct holds. A function with a `'static` parameter
-  can't become a function value.
+  can't become a function value (in a body, a global or a constant).
 - Not yet: two lifetimes in one struct or enum, lifetimes in a trait's
   methods, an `impl`'s trait or associated values (but the self type's),
   a global's type, a field (`'static`), a trait object's bound (`+ 'a`),

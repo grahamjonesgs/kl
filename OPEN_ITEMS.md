@@ -1918,8 +1918,18 @@ LT1x3 8b39171 the hover and the guide). Not merged, not run on the board.
 - **Decisions** LD164–LD166 (LD164: R1 (b) checks that the origin's path
   stays in the target's own parts, since c11's value isn't LD108-fresh as
   the design assumed; fail closed), for Graham to review.
-- **Before the merge:** delete the debug-only `KLC_XPART` and
-  `KLC_XPART_SEED` aids (§38.28.6 (4)); merge main (LT1) into `lt1x`.
+- Main (e76c487, LT1) merged into `lt1x` (18448b6): cmp.py against it
+  as against LT1; `cargo test` 227 + 11,350 release and debug; ir.sums
+  +75 lines, none changed.
+- **Fix round 1** (plan §38.28.16, LT1x8 onwards, LD167–LD170): the built
+  reviews' B1 (a function value of an xpart function in a global's
+  initializer or an associated constant wasn't refused: a use after free;
+  now refused wherever the program holds an expression) and B0 (main's
+  LD36 gate had the same hole; the same walk closes it, a hole fix that
+  newly refuses only such programs: none in main's tree or the guide);
+  R6's (d) note first; messages and hover name what a function does
+  (stores, or calls the function that stores); the local-lexer cost
+  class listed (§38.28.11); stronger unit tests; the debug aids deleted.
 
 ## 2. Open: the language
 
