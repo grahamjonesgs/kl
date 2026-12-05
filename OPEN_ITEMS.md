@@ -1881,7 +1881,27 @@ tier W) to LT2w. Least certain: R9 and R7's own.rs audit.
   - **Least certain:** the record's completeness, the audit, R9's
     in-place walk.
 
-  Next: the reviews' verification.
+  **Revised in LT2-0d** (plan §38.29.13, LD238–LD249) after the
+  verifications (core: 1 BLOCKER, 1 MAJOR; rest: 1 MAJOR, 5 MINOR):
+  - **Pre-typed closures** (core V1): R9 now requires a closure literal
+    at the set's positions that hand a view of an item to a closure; a
+    closure variable, fn item or function value is "not yet".
+  - **`collect` into `Option`/`Result`** (core V2, rest MAJOR 1): R3′
+    now walks every admitted call's whole normalized result.
+  - **`iter()`, coercions, ownfix** (core V3, V4): `iter()` applies the
+    slice check itself; a `dyn` coercion is not an admission; LT2b
+    merges after ownfix.
+  - **The record** (rest's g08, NIT 1): made only after every exemption,
+    and keyed by a call id.
+  - **R9 addresses** (rest MINOR 1): `&*x` is refused.
+  - **`IntoIter` and the flag** (rest MINOR 2): `IntoIter` beside a set
+    iterator is "not yet"; the admitted flag is set on every reach.
+  - **The binding privilege** (rest MINOR 3): klc's library files.
+  - **`max`/`min`** (rest MINOR 4): they join the set.
+  - **`copied()` over view structs** (rest MINOR 5): argued both ways.
+
+  Probes: 84 (19 wins, 33 soundness, 25 costs, 7 governing). Size
+  ≈ +2,060. Next: LT2a.
 
 ## 2. Open: the language
 

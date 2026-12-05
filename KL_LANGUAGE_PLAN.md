@@ -40100,7 +40100,8 @@ library templates, and each admission is recorded by the checker; a
 program's own templates and generic types keep U's refusal ("not yet",
 LT2u). §38.29.12 is the design now; it supersedes §38.29.1–§38.29.10
 wherever they differ, and those are kept as LT2-0's text, for the
-record. Decisions LD220–LD237.
+record. Decisions LD220–LD237. *Revised in LT2-0d*: §38.29.13 answers
+the two verifications and amends §38.29.12 (LD238–LD249).
 
 The probes are in ~/.cache/kl-lt2-tmp/probes (gen.py writes NAME.kl,
 the program as a user writes it under LT2, which adds no syntax, and its
@@ -41309,6 +41310,268 @@ LD200, LD202, LD211, LD214–LD217 and LD219 stand.
    form instead, R7 is unaffected, but `Words`' items through concrete
    `next` calls become non-static, as they should.
 
-**Status**: designed (LT2-0, revised in LT2-0c after the two design
-reviews), not built. Next: the reviews' verification of this section,
-then LT2a.
+**Status** (LT2-0c): see §38.29.13's.
+
+#### 38.29.13 LT2-0d: the verifications' answers
+
+The verifications of LT2-0c are in ~/.cache/kl-lt2-review:
+- verify-core.md (probes core2/): 1 BLOCKER, 1 MAJOR, 2 MINOR, 2 NIT.
+  It confirms core.md's B1–B8 closed.
+- verify-rest.md (probes rest2/): 0 BLOCKER, 1 MAJOR, 5 MINOR, 3 NIT.
+  It confirms rest.md's B1–B3 and MAJOR 1 closed, and LD228's argument
+  checked (m11–m16).
+
+The answers follow the coordinator's rulings, as LD238–LD249, and they
+amend §38.29.12.
+
+| Finding | Answer |
+|---|---|
+| core V1 (BLOCKER): a pre-typed closure or fn item given to `filter` etc. gets a non-static `*const str` | **R9 literal only** (LD239): at each of the set's positions listed below, the `Fn` argument must be a closure literal written at the call; anything else is "not yet" (`s30`) |
+| core V2, rest MAJOR 1: `collect::<Option<[dyn]str>>()` / `Result` | **R3′ on the whole result** (LD240): walk every admitted call's normalized result type (`s31`, `s32`) |
+| core V3: `iter()` and `dyn` coercions | **`iter()` applies the slice check itself; a coercion isn't an admission** (LD241) |
+| core V4, rest NIT 3: ownfix | **LT2b merges after ownfix** (LD242), a prerequisite in §38.29.12.7 |
+| core V5, rest NIT 2: the table | **completed** below |
+| core V6, rest NIT 1: span keys | **records keyed by a call id** (LD249) |
+| rest B1's g08 | **the record is made at `targs_ok`'s final fallthrough only** (LD238); g08 is the governing probe `g09` |
+| rest MINOR 1: `&*x` | **R9 refuses any address through its parameter** (LD243, `s33`) |
+| rest MINOR 2: `IntoIter`/`BoxIter` from an admitted instance; flag on reach | **"not yet", with its own text, and the flag set on every reach** (LD244, `c17`) |
+| rest MINOR 3: `sum_ref_of` against R8 | **the binding privilege is klc's library files'** (LD248) |
+| rest MINOR 4: costs c05–c11 | **`max`/`min` join the set with the `Ord` argument** (LD245, `w25`). R6 counts no type parameter (LD247, `w26`). c06, c07, c08, c09 and c11 are listed costs. |
+| rest MINOR 5: `copied()` over view-struct items | **argued both ways** (LD246): `s34` refused (sound), `c13` refused (a cost) |
+
+##### 38.29.13.1 The rules, amended
+
+- **The record** (LD238, LD249).
+  - **Where it is made.** `targs_ok` records an admission only at its
+    final fallthrough. That is the point where `type_arg_ok` would
+    report U's refusal, after `vs_self`, `rule_template`, J's
+    `pending_arg`, V-a's `view_pending` and `slice_str` have each
+    declined. So g08's `any(&f)` with `F = *const {closure}` (J's) makes
+    no record.
+  - **How it is keyed.** A record is keyed by a **call id**, not a span.
+    The checker gives every call node it makes a `CallId`: a new field
+    `call: Option<CallId>` on `hir::Expr`, set for `H::Call` and
+    `H::DynCall`. mono's clones keep it, so an instance's calls keep
+    their template's ids. `Program.admitted` is a set of call ids, plus
+    the closure literals of R9.
+  - **The flag.** mono sets the admitted flag on an instance at every
+    reach from an admitted instance, not only when it makes the
+    instance. The flag is propagated to a fixpoint, since an instance
+    may first be made on main's path (`IntoIter<str>.next`).
+- **The admission sites** (LD241). The sites are those of §38.29.12.1,
+  and nothing else:
+  - **A coercion is not an admission.** check/dyn_.rs's LD63
+    `targs_ok` on a selected generic `impl` keeps U's refusal for a PVA
+    (`&v.iter().copied()` as a `*dyn Iterator<Item = i64>` is refused).
+  - **`iter()` checks its receiver.** The built-in runs the slice check
+    concrete code runs ("this slice would view each element, and an
+    element `X` holds views: a view of it is a view of a view"). It
+    admits `T` only when `T` is one of: view-free; a `str` with an E3′
+    receiver (`[dyn]str`, `[N]str`, a `[]const str`); or a held target
+    (`[dyn]Rest`, LD86). `[dyn](str, i64).iter()` and
+    `[dyn]Option<Rest>.iter()` are refused.
+- **R3′ on the whole result** (LD240, replacing LD227's list).
+  - At every admitted call, the result type is walked after
+    substitution and normalization, with projections resolved and klc's
+    `FromIterator` rules unfolded as `from_iter_rule` does.
+  - The walk goes through `Option`, `Result`, tuples and the library's
+    instances. Each `[dyn]X`, `[N]X`, `box X` or `box []X` it reaches
+    must have `X` view-free or `lts_elem`.
+  - `Iter<T>`'s whole-target rule (with LD241's check) stays as it was.
+  - So `Option<[dyn]str>` and `Result<[dyn]str, E>` are refused, while
+    `Option<[dyn]*const i64>` is a tracked view.
+- **R9** (LD239, LD243).
+  - **Literal only.** The set hands concrete code a view of an item
+    (`pred(&x)`, `f(&x)`) at these positions:
+    - `Filter.next` and `next_back`; `TakeWhile.next`; `SkipWhile.next`;
+      `Inspect.next` and `next_back`;
+    - `find`, `rfind`, `partition`;
+    - `max_by_key`, `min_by_key`, `max_by`, `min_by`;
+    - the provided methods that build these (`filter`, `take_while`,
+      `skip_while`, `inspect`).
+
+    At each, when the substituted parameter type is `*const X` with `X`
+    holding a plain view, the `Fn` argument must be a closure literal
+    written at the admitted call. Only such a literal is checked under
+    R9. A closure variable, a fn item or a function value there is
+    refused: "not yet: give `filter` a closure here, `|w| keep(*w)`".
+  - **Why only these.** The re-audit found no other position.
+    - `map`, `filter_map`, `map_while`, `flat_map`, `scan`, `for_each`,
+      `fold`, `reduce`, `any`, `all`, `find_map` and `position` pass the
+      item by value. A by-value `str` parameter is never static
+      (own.rs), and a `*const i64` one is a plain view parameter.
+    - `PartialOrd`'s `lt(self, other: *const Self)` under `max`/`min`
+      reaches either the built-in `str` order or a program's concrete
+      `partial_cmp` of a view struct, whose `*const Rest` is V-b1's held
+      view.
+  - **No address.** R9's refusals include `&*x`, `&**x` and any address
+    of a place reached through `x` (x08's `keep(&*w)`).
+- **R6 counts no type parameter** (LD247). `drop_runs_code` returns true
+  for a `Type::Param`. R6 judges an admission inside a template with the
+  template's own type parameters counted as having no drop code. Such a
+  parameter can never stand for a plain view (LD220), so its drop reads
+  none. So `v.iter().filter(|x| **x == k)` inside `fn f<T>` is a win
+  (`w26`, rest2's c10).
+- **`IntoIter` and `BoxIter`** (LD244). They are not added to the set.
+  `next` audits trivially, but `next_back` calls `set_dyn_len`'s raw
+  length write, which doesn't. The backstop's library branch is a
+  user-facing "not yet: `chain` can't take `into_iter()` beside a
+  borrowing iterator (`IntoIter<str>`): collect one side first", not a
+  klc bug (`c17`, rest2's c09).
+- **The binding privilege** (LD248). A view in a bound's binding is
+  allowed in klc's library files: the built-in modules' positions,
+  located as `jlib::regions` locates them. It isn't tied to the views
+  region, so `sum_ref_of` and `product_ref_of` check outside every
+  region. Programs keep main's refusal.
+- **`max`/`min` in the set** (LD245). Iterator's `max` and `min` join
+  the set, with `Ord.max`, `Ord.min` and `Ord.clamp`, `PartialOrd`'s
+  provided `lt`, `le`, `gt`, `ge`, and `PartialEq`'s `ne`. The argument:
+  - **Which items pass the bound.** `Self.Item: Ord` admits a plain-view
+    item only where Kl orders one: `str` (built-in byte order), or a
+    program's view struct with its own concrete `Ord`/`PartialOrd`
+    `impl`s. No `*const T` or slice is ordered (VB19), and those are
+    concrete code.
+  - **What the bodies do.** They only compare, with results `bool` or
+    `Ordering`, never a view. They drop the item not returned (R6
+    refuses drop code) and return one of the items they were given (R5
+    routes children).
+  - **What the audit finds.** No sink, no store, no constructor.
+
+  So `v.iter().copied().max()` is a win (`w25`), and `v.iter().max()`
+  (view items) stays VB19's refusal.
+- **`copied()`/`cloned()` over view-struct items** (LD246). The two
+  cases:
+  - **`rs.iter().copied()` over a `[dyn]Rest`** gives items that are
+    copies of `Rest`s, which view `t`. R5 makes `it.next()`'s result a
+    child of the receiver's set.
+  - **What that set holds.** By LT-S's invariant 30, `rs[..]`'s variable
+    (a slice of view structs, a rule 4 target, LD86) holds `rs`'s held
+    set. `Iter<Rest>` and `Copied<..>` hold that variable. So the item is
+    a child of `t`'s loans: `t = ..` while the item lives is refused
+    (`s34`, rest2's x06; rustc E0506).
+  - **The cost.** It is also a child of `rs`'s place loan, so `drop(rs)`
+    while the copied item lives is refused (`c13`, rest2's x06b). rustc
+    accepts that.
+  - **How a later step could lift it.** It would need `Copied.next`'s
+    result typed as V-b1's held copy of the element's held set (the
+    `Copy` class, without the place loan), routed by R5 for `Copied` and
+    `Cloned` only. It isn't designed here. Fail-closed is LT2's choice.
+- **ownfix is a prerequisite** (LD242). LT2b (R7) merges only after
+  ownfix (§38.33) has merged into main, and LT2b's R7 unit tests include
+  m01's shape. LT2a and LT2c don't depend on it.
+
+##### 38.29.13.2 The audit table, completed (V5, NIT 2)
+
+These amend §38.29.12.1's table:
+- **Iterator's provided methods in the set** are those listed there,
+  plus `flat_map`, `scan` (`St` and `B` not admitted), `max`, `min`
+  (LD245), and the `Ord`/`PartialOrd`/`PartialEq` provided methods
+  above.
+- **The `DoubleEndedIterator` `impl`s in the set** are `Rev`'s,
+  `Peekable`'s (`next_back`), `Map`'s, `Filter`'s, `FilterMap`'s,
+  `Inspect`'s and `Chain`'s (E's region), and `Iter`'s and `Bytes`'s.
+  Each calls `next_back` on its own `iter`, `take`s its own `peeked`, or
+  calls its closure as the `next` above does.
+- **Closures defined inside the set's templates** (`collect_option`'s
+  and `collect_result`'s `map_while` closures) are in the set for the
+  backstop. Their bodies match the item and write a captured
+  `failed`/`err` of their template: no sink, and a `Result`'s error `E`
+  is a storable type argument (an `E` holding a plain view would be a
+  PVA in `collect_result`'s `E`, which isn't admitted).
+- **The `FlatMap` audit.** `cur: Option<U>` holds the closure's result,
+  which LD17 keeps view-free.
+- **A unit test.** It lists the set's functions, matches them against
+  this table, and fails on a `box`, raw form, `unsafe`, `alloc` or
+  global in their bodies.
+
+##### 38.29.13.3 The verdicts, again
+
+The probes are ~/.cache/kl-lt2-tmp/probes, 84 programs. There are 14
+more than LT2-0c's, copied from core2/ and rest2/ and renamed:
+- **G:** `g09` (rest2 g08).
+- **S:** `s30` (core2 v02), `s31` (core2 v01), `s32` (rest2 x07), `s33`
+  (rest2 x08), `s34` (rest2 x06).
+- **W:** `w25` (c05), `w26` (c10).
+- **C:** `c13` (x06b), `c14` (c06), `c15` (c07), `c16` (c08), `c17`
+  (c09), `c18` (c11).
+
+| Category | Today (main, LT1) | LT2 | rustc | Count |
+|---|---|---|---|---|
+| W | refused | accepted, rustc's output | accepts | 19 |
+| S | refused | refused | refuses | 33 |
+| C | refused | refused | accepts | 25 |
+| G | accepted | accepted, the same output | accepts | 7 |
+
+The costs added to §38.29.12.5's list:
+- **A pre-typed closure, fn item or function value** at R9's positions
+  (LD239).
+- **Program `Sum`/`Product`/`FromIterator` `impl`s** for the set's
+  consumers: a program's generic `sum<I>` reached by the backstop (`c14`,
+  LT2u).
+- **`extend` and the other `[dyn]` methods** given a set iterator
+  (`c15`).
+- **`collect` of static strs into `[dyn]str`** (`c16`). R3′ refuses
+  every bare `str` element, static or not, until LT2x.
+- **`IntoIter`/`BoxIter` beside a set iterator** (`c17`).
+- **`iter_mut()` over view structs or strs** (`c18`): `IterMut`'s `T`
+  admits no PVA.
+- **A copied view-struct item outliving its owner** (`c13`).
+- **A coercion of a set iterator to `*dyn Iterator`** (LD241).
+
+**Size.** About +170, so the total is **≈ +2,060** (+170 library Kl):
+- LT2a: +900 (the call id +60, R3′'s walk +20, `iter()`'s check +20);
+- LT2b: +560 (R9's literal check +30, the address refusals +10, R6's
+  parameters +10);
+- LT2c: +600 (the binding privilege, the `Ord` entries).
+
+##### 38.29.13.4 Decisions (decided by Claude, for Graham to review)
+
+- **LD238. A record is made only at `targs_ok`'s final fallthrough,
+  after every existing exemption.** Why: rest2's g08. "Only where U would
+  have refused" must be literal.
+- **LD239. At the set's positions that hand concrete code a view of an
+  item, an `Fn` argument whose parameter is `*const X` (`X` holding a
+  plain view) must be a closure literal at the admitted call.** Why:
+  core V1. Only a literal is checked under R9, and a pre-typed closure or
+  fn item reads `*w` as E3′ static.
+- **LD240. R3′ walks every admitted call's whole normalized result
+  (replacing LD227's list).** Why: core V2 and rest MAJOR 1. klc's
+  `FromIterator` rules wrap `[dyn]X` in `Option`/`Result`.
+- **LD241. `iter()` applies the slice check itself; a `dyn` coercion's
+  selected `impl` is not an admission site.** Why: core V3. The built-in
+  forms no slice expression, and a coercion makes a vtable instance with
+  no record.
+- **LD242. LT2b merges after ownfix (§38.33).** Why: R7 assumes ownfix's
+  `vs_self` judgement (core V4, rest NIT 3).
+- **LD243. R9 refuses any address through its parameter (`&*x`,
+  `&**x`).** Why: rest MINOR 1. `&*w` is a `*const str` equal to `w`.
+- **LD244. `IntoIter`/`BoxIter` reached from an admitted instance are a
+  user-facing "not yet", and the admitted flag is set on every reach, to
+  a fixpoint.** Why: rest MINOR 2. `next_back`'s raw length write
+  doesn't audit trivially, and instances are made once per key.
+- **LD245. Iterator's `max`/`min` and the `Ord`/`PartialOrd`/`PartialEq`
+  provided methods join the set.** Why: rest MINOR 4's c05. The `Ord`
+  bound admits only ordered items, and the bodies compare, drop and
+  return given items.
+- **LD246. `copied()`/`cloned()` over view-struct items route by R5's
+  children; x06b's cost stays until a held-copy route for `Copied`/
+  `Cloned`.** Why: rest MINOR 5. Fail-closed keeps x06 refused.
+- **LD247. R6 counts a template's own type parameters as having no drop
+  code.** Why: rest2's c10. A template's parameter can't stand for a
+  plain view (LD220).
+- **LD248. The binding privilege (R8) is klc's library files', not the
+  views region's.** Why: rest MINOR 3. `sum_ref_of` lives outside every
+  region.
+- **LD249. Records are keyed by a call id on `hir::Expr`.** Why: core V6
+  and rest NIT 1. A span collides with `for`'s implicit `next`, and can
+  be zero-width.
+
+The least-certain parts are §38.29.12.10's. Item 1 (the record) is now
+also about the call id's survival through mono's clones and every
+`H::Call` the checker makes outside `call_with_type_args`. Item 3 now
+covers R9's literal-only check at the provided methods, which must see
+the argument's syntax at the admitted call.
+
+**Status**: designed (LT2-0, revised in LT2-0c and LT2-0d after the
+design reviews and their verifications), not built. Next: LT2a, with
+LT2b after ownfix.
