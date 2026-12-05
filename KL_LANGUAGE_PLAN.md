@@ -39272,3 +39272,7 @@ The corpora (~/.cache/kl-ownfix-tmp/corpora/run.py, main 128c315 against
 OWNFIX1): lt-progs 360 (195 accepted by both), boundary 101 (30), the
 V-b1 corpus 1,200 (737): no verdict changes, no output or first-error
 differences.
+`cargo test` on 3dbeb9e, release and debug: 206 + 10,926 passed each;
+tests/ir.sums: 12 lines added (the four new run tests), none changed (a
+full `KL_BLESS_IR=1` run rewrote it byte for byte). The five board kits
+built from the clean 3dbeb9e (not run).
