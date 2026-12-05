@@ -1809,6 +1809,19 @@ BLOCKER and 0 MAJOR, the governing rule, the board); if LT1's fourth
 fix round's verification still finds a BLOCKER, LT1 stops at a clean
 commit with its open holes recorded here.
 
+**OWNFIX** (2026-12-05, branch `ownfix` from main 128c315, plan §38.33,
+LD350–LD353): LT2's design review found (BLOCKER 4) a use after free on
+main and LT1: own.rs judged a view struct's own trait `impl`'s call by the
+trait's declaration (`-> Self.Out`, no source), so its `str` result was
+static and could be stored in a global, field, element or `[dyn]str`.
+The class, probed by route (~/.cache/kl-ownfix-tmp/probes, 71 probes, with
+Rust twins): only that `H::Call` arm, thirteen routes, all fixed (own.rs
+now takes the `impl`'s own function, as borrow.rs did since Vbf-2; fail
+closed where a declaration can't vouch). cmp.py against main 128c315: 0
+newly refused, 0 IR or diagnostics differences; the three corpora
+unchanged. Costs: two sound Kl-only refusals (LD353). For Graham to
+review: LD350–LD353; merge before LT2 builds on it.
+
 ## 2. Open: the language
 
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by
@@ -2013,6 +2026,25 @@ commit with its open holes recorded here.
   to review: OP-D2, OP-D3; OP-D1 (refused exactly where the method call
   is, also where the body would be sound and rustc accepts the twin,
   p5/p8) accepted by Graham, 2026-12-02.
+- **A view struct's trait result through an associated type was read as
+  static** (a use after free on main 128c315 and LT1; found by LT2's design
+  review, ~/.cache/kl-lt2-review/rest.md, BLOCKER 4, `m01`): `impl First
+  for W { type Out = str; fn first(self) -> str { self.s } }` on a view
+  struct `W`, then `let x = w.first(); keep.push(x);` into a global
+  `[dyn]str`: own.rs judged the call by the trait's declaration (`->
+  Self.Out`, no source), so the `str` counted as static; main printed freed
+  memory, `--checked` panicked, rustc E0597. Thirteen routes of the class
+  (a global, a field, an element, an enum value, `var self`, through
+  `*const W`, a template's body, a parameter, a method's own type
+  parameter, an overriding provided method), each accepted. **Fixed** (fix
+  OWNFIX, branch `ownfix`, plan §38.33): own.rs takes the `impl`'s own
+  function, as borrow.rs already did (Vbf-2, LD350), and fails closed where
+  a declaration can't vouch (LD351). Costs (LD353, sound programs now
+  refused, Kl-only): the result pushed into a local `[dyn]str` (as
+  `v.push(w.s)` already is), and an `impl` returning only literals whose
+  result is stored (rustc refuses the `Out = &'a str` twin). Left (LD352):
+  the raw-pointer escape warning doesn't follow view structs (warning
+  only). Decided by Claude, for Graham to review: LD350–LD353.
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.

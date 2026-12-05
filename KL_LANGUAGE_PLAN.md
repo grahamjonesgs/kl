@@ -39155,3 +39155,120 @@ boundary corpus 101/101 as expected; lt-progs 195 accepted with rustc's
 output, 165 refused; the V-b1 corpus: both accept 694, Kl alone 43 (V-b1's
 43, nothing new).
 
+
+### 38.33 OWNFIX: trait results through associated types
+
+A use after free on main (128c315) and LT1, found by LT2's design review
+(~/.cache/kl-lt2-review/rest.md, BLOCKER 4, `m01`): a view struct `W<'a>
+{ s: str }` implementing a program trait `First { type Out; fn
+first(self) -> Self.Out; }` with `type Out = str` (V-b1's VB15/VB70), and
+`let x = w.first(); keep.push(x);` with `keep` a global `[dyn]str`. The
+program printed freed memory; `--checked` panicked "use after free";
+rustc refuses its twin (E0597).
+
+**Why.** Vbf-2 made borrow.rs take such a call as the `impl`'s own
+function (`vs_impl_fn`), whose signature (`fn first(self) -> str`) says
+the result views what `self` views (VB71). own.rs, the static-string rule
+(milestone D), still judged the call by the trait's declaration: its
+result `Self.Out` is no view, so `sources_of` found no source, and the
+`str` was read as static, so storing it anywhere was accepted. borrow.rs
+doesn't judge stores into globals, fields or `[dyn]str` (own.rs does), so
+nothing refused it.
+
+**The class** (~/.cache/kl-ownfix-tmp/probes: each route with a Rust
+twin, run.sh, results.txt). Every route by which a call's `str` result
+can be judged from a trait's declaration rather than the selected `impl`:
+
+| route | probes | main 128c315 | OWNFIX |
+|---|---|---|---|
+| a view struct's own `impl`, `Self.Out = str`, by value / `var self` / through `*const W`, stored by `push`, `=` to a global, an element or a field, a struct literal, an enum value, through `if` | a01, a02, a08, a09, a10, a13, a19, a22 | **accepted, use after free** | refused |
+| the same in a template's body, beside an instance call (mono's recheck), with the view struct a parameter, a method with its own type parameter, an overriding provided method | a25, a26, a27, c04, e05 | **accepted, use after free** | refused |
+| `Option<Self.Out>`, a tuple `Self.Out`, a view struct `Self.Out` | a03, a07, a24 | refused (an `Option`'s, a tuple's or a view struct's `str` is never static) | same |
+| `Iterator.next` of a view-struct iterator (`unwrap`, `for`, `while let`, `unwrap_or`, `?`) | g01–g05 | refused (through the `Option`) | same |
+| a trait declaring `-> str` itself | a04 | refused (`Self` counts as a view input) | same |
+| `*const dyn`, `box dyn`, `*dyn Iterator<Item = str>` of a view struct | d01–d04 | refused (the declaration's `str` has a source; a `box` can't hold a view; `str` isn't a type argument) | same |
+| provided methods not overridden (the program's, `Iterator.last`, `nth`), qualified calls, function values | e01–e03, a12, k05 | refused (U: a view struct isn't a type argument) | same |
+| operators (`+`, unary `-`, `[]`) through `ops` traits | f01–f03 | refused (OP: U's check) | same |
+| templates given a view struct, a generic view struct's `impl` with `Out = str` | c01, c02 | refused (U; `has_param`) | same |
+| `Self` or a trait parameter a view (`impl .. for str`, `*const String`; `Conv<str>`, `Into<str>`), `Ord.max` of `str`, `id(t[..])` | b01–b08, a05, a06 | refused (a view can't be `Self` or a type argument) | same |
+| an associated `str` on a plain struct's `impl` | a15–a18 | refused (VB15: only on a view struct's own `impl`) | same |
+| borrow.rs's loans (drop the text, use the result) | k01–k04 | refused (Vbf-2) | same |
+
+So the class on main is exactly own.rs's `H::Call` arm for a concrete
+call of a view struct's own trait `impl` (VB70) whose declared result is
+a view only through an associated type: thirteen probes, all uses after
+free. borrow.rs's routing (Vbf-2) was right; its `roots_of` (the raw
+pointer escape warning, milestone A) still takes the declaration's
+sources (LD352).
+
+**The fix** (OWNFIX1). hir.rs `Program::vs_impl_fn` (moved from
+borrow.rs, which now calls it): own.rs's `why_call` takes the `impl`'s
+function, as borrow.rs does, and judges its result by the `impl`'s own
+signature through `sources_of` (VB71), as main's rule for a concrete
+method of a view struct returning a view (`impl W { fn get(self) -> str
+}`): "it views what `W.first` returns (it may view what an argument
+views)". Failing closed (LD351): `Program::unvouched_result`.
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD350. own.rs takes a concrete trait call on a view struct (VB70) as
+  the `impl`'s own function**, its `str` result judged by that function's
+  signature (VB71), exactly as borrow.rs takes it (Vbf-2), through one
+  shared helper (`Program::vs_impl_fn`). Why: the declaration's
+  `Self.Out` can't say what the result views; the `impl`'s `str` says it
+  views `self`, which a concrete method returning a view already says on
+  main; the two checkers agree on one callee.
+- **LD351. Fail closed: a trait method call (a declaration, a provided
+  method or an `impl`'s function) whose declared result isn't a view but
+  whose result at the call is, with no source found, given an argument
+  that is or holds a view, returns a `str` that is not static** ("it may
+  view what an argument views"). Why: the one-input rule's source can't
+  be read from such a declaration, and every argument holding a view may
+  be it. No route on main reaches it after LD350 (U and VB15 refuse the
+  others, the table above); it covers the routes LT2 opens (LD214's
+  generic view structs' own `impl`s, view type arguments; BLOCKER 2's
+  x01/x02 need LT2's admissions and are LT2's). Checked alone: with
+  LD350's routing disabled, a01, c04 and e05 are still refused by it. A
+  call given no view keeps main's rule (static: the one-input rule).
+- **LD352. borrow.rs's `roots_of` (the escape warning for raw pointers)
+  is left as it is.** It reads a trait call's sources from the
+  declaration, but the warning doesn't follow view structs at all on main
+  (`keep_ptr(&w.s[0] as *raw u8)` and the inherent `&w.get()[0]` warn
+  for neither), so routing the call changes no diagnostic; warning only
+  (raw pointers are unchecked by design). Follow-up with the warning's
+  view-struct reach.
+- **LD353. The costs: programs main accepts that LD350 refuses though they
+  read no freed memory** (this fix's stated exception to the governing
+  rule, both Kl-only refusals of the kinds main already makes):
+  - the result stored in a *local* `[dyn]str` (`v.push(w.first())`,
+    tests/fail/ownfix_cost_local_dyn): milestone D's rule, a `[dyn]str`
+    holds static strs only, refuses `v.push(w.s)` there on main too;
+    rustc accepts (its `Vec<&'a str>`);
+  - an `impl` returning only literals (`fn lit(self) -> str { "lit" }`),
+    its result stored in a global (tests/fail/ownfix_cost_static_impl):
+    the signature says the result views `self` (VB71), as main says for
+    the inherent `impl W { fn lit(self) -> str }` and as borrow.rs already
+    took it (a `drop` of the text before using the result was refused);
+    rustc refuses the twin `type Out = &'a str` and accepts only `&'static
+    str`, which Kl can't write yet.
+
+**Tests.** tests/fail/ownfix_assoc_{str, varself, global, field,
+viewrecv, if, index, enum, with_instance, in_template, param_recv,
+method_tparam, override} (the thirteen uses after free; each was accepted
+and its `--checked` run panicked, now refused at compile time), and
+ownfix_cost_{local_dyn, static_impl} (LD353); tests/run/ownfix_ok_{local_use,
+static_text, iter_items, with_instance} (kept, with the Rust twins'
+output).
+
+**The checks.** cmp.py (OLD = main 128c315's klc, NEW = OWNFIX1) over
+main's tree and the guide's extracted programs: 1,932 programs, 11,352
+builds, every one identical (IR byte for byte, diagnostics text for
+text): **0 newly refused, 0 IR differences, 0 diagnostics differences**;
+999 runs, the two rows of run-output noise every comparison has
+(tests/checked/paths.kl's addresses, tests/lsp/escape_fixes.kl unlinked
+for both). No program of main's tree is in the hole's class, so the
+exception (LD353) reaches only programs written for it: the probes'
+fifteen (thirteen uses after free, two costs).
+The corpora (~/.cache/kl-ownfix-tmp/corpora/run.py, main 128c315 against
+OWNFIX1): lt-progs 360 (195 accepted by both), boundary 101 (30), the
+V-b1 corpus 1,200 (737): no verdict changes, no output or first-error
+differences.

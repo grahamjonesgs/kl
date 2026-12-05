@@ -268,11 +268,8 @@ impl<'a> StaticStrs<'a> {
             H::If(_, t, els) => t.tail.as_ref().and_then(|x| self.why(x)).or_else(|| els.as_ref().and_then(|x| self.why(x))),
             H::Match(_, arms) => arms.iter().find_map(|a| self.why(&a.body)),
             H::Unsize(x) => self.why(x),
-            H::Call(f, _, args) | H::DynCall(f, _, args) => {
-                let ps: Vec<Type> = self.prog.funcs[*f].params.iter().map(|&p| self.prog.funcs[*f].locals[p].ty.clone()).collect();
-                let views = self.prog.sources_of(&self.prog.funcs[*f]);
-                self.why_result(&ps, &views, args, &self.prog.msg_name(*f))
-            }
+            H::Call(f, targs, args) => self.why_call(*f, targs, args, &e.ty),
+            H::DynCall(f, _, args) => self.why_call(*f, &[], args, &e.ty),
             H::CallIndirect(fv, args) => match &fv.ty {
                 Type::Fn(ps, _) => {
                     // (An `Option` or `Result` of views counts, milestone O.)
@@ -294,6 +291,27 @@ impl<'a> StaticStrs<'a> {
             }),
             _ => None,
         }
+    }
+
+    /// Why the str a call of `f` (type arguments `targs`) returns isn't
+    /// static.
+    fn why_call(&self, f: usize, targs: &[Type], args: &[hir::Expr], ty: &Type) -> Option<Why> {
+        // A trait method called with a view struct as `Self` (VB70): the
+        // `impl`'s own function, whose signature says what its result views
+        // (VB71), as borrow.rs takes it (Vbf-2). The trait's declaration
+        // (`fn first(self) -> Self.Out`) gives no source, and its `str`
+        // result was read as static: a use after free (OWNFIX, LD350).
+        let f = self.prog.vs_impl_fn(f, targs).unwrap_or(f);
+        let fd = &self.prog.funcs[f];
+        // (Fail closed, LD351: a result that is a view only through the
+        // declaration's associated type, `Self` or type parameter, given a
+        // view, may view what that views.)
+        if self.prog.unvouched_result(f, ty, args) {
+            return Some(Why { what: format!("what `{}` returns (it may view what an argument views)", self.prog.msg_name(f)), at: None });
+        }
+        let ps: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
+        let views = self.prog.sources_of(fd);
+        self.why_result(&ps, &views, args, &self.prog.msg_name(f))
     }
 
     /// Why the str a call returns isn't static: a function with one view
