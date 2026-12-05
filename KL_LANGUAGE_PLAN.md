@@ -40212,10 +40212,15 @@ field), nested loops over `[dyn][dyn]W`, and view enums (`match *x {
 E.A(w) => w.push(1), .. }`), with `break` and `continue`. rustc accepts
 each `iter_mut` twin.
 
-Beyond the index form, one shape is Kl-only (LD301): a write through
-**another copy** of an element's held view while the loop only reads
-(`let w2 = ws[0].w; for x in &ws { w2.push(1); print(x.w.len); }`, c2).
-rustc refuses the twin (`&mut *ws[0].w` borrows `ws` mutably, E0502).
+Beyond the iter_mut twins, one family is Kl-only (LD301; *widened in
+LTSfu5*, the built review's MINOR 1). It is writes through **any copy**
+of an element's held view while other copies live. That includes the
+loop's own element view, interleaved with another copy's writes or
+before them:
+- c2, `let w2 = ws[0].w; for x in &ws { w2.push(1); print(x.w.len); }`:
+  rustc refuses the twin (`&mut *ws[0].w` borrows `ws` mutably, E0502);
+- the review's j01, `for x in &ws { x.w.push(1); } w2.push(2)`, and j02,
+  `for x in &ws { x.w.push(1); w2.push(2); x.w.push(3); }`: E0499.
 Main already accepts the same judgement by index (c1, c4), by Kl's copy
 semantics (§38.23's 43 Kl-only programs, V-b1's): writes through one
 copy of a writable view leave the other copies valid, by 3.
@@ -40266,7 +40271,12 @@ The binding modes are unchanged: an owning part is still bound as a view
 (`*const T` through a read-only place, VB49's, read-only through it).
 
 **Why it is sound.** No binding can write: each one's type is read-only,
-or the copy is refused. Nothing else holds the copy (a scrutinee isn't
+or the copy is refused. (*Amended in LTSfu5*: this held only once LD304
+made a `[]const` of writable views read-only through its elements. An
+owner of plain writable views bound as a view through a read-only place
+was a `[]const *[dyn]i64`, and `view_writes` called it read-only while
+its elements wrote. That was a hole in main 128c315 already, and it now
+fails closed both ways: §38.31.6.) Nothing else holds the copy (a scrutinee isn't
 a value a program has). The bindings take the scrutinee's loans: the
 held set at the leaf (inexact), or through a view of a view struct its
 held set at the part. So they keep those loans live for their uses, as
@@ -40323,11 +40333,12 @@ Only refused programs' texts change.
   the loop itself (item 1). The sequence's own place stays held, and
   writes through held loans are judged by those loans, as the index
   form's are (§38.31.1's argument).
-- **LD301. Kl-only: a write through another copy of an element's held
-  view while the loop reads (c2).** Why: it is main's own judgement for
-  the index form (c1, c4), Kl's copy semantics. A write through one copy
+- **LD301. Kl-only: writes through any copy of an element's held view,
+  the loop's element view's included, while other copies live** (c2, j01,
+  j02; *widened in LTSfu5*). Why: it is main's own judgement for the
+  index form (c1, c4, j01b), Kl's copy semantics. A write through one copy
   of a loan leaves its copies valid, and conflicts with every child.
-  rustc refuses it (E0502).
+  rustc refuses it (E0502, E0499).
 - **LD302. A `match` on a place reached through a read-only view copies
   its scrutinee when every binding is read-only by type**; `if let`,
   `while let` and `let` patterns take VB49's read-only binding types as
@@ -40337,6 +40348,13 @@ Only refused programs' texts change.
   naming the pattern.
 - **LD303. Help texts quote code as written and parenthesize a
   non-postfix base** (item 3, and main's loop note with the same flaw).
+  *LTSfu5* (the review's NIT 2): the help binds the loop's own name
+  (`for y in p` gives `let y = p[i]`), `x` for a slice or `_`.
+- **LD304. A `[]const` of writable views is read-only through its
+  elements, and `view_writes` counts it as writing** (§38.31.6). Why: it
+  closes a use after free that main 128c315 accepts, by the simplest
+  rule. Rust's `&[&mut T]` writes nothing through its elements (E0596).
+  The second half keeps LD302's check a real one.
 
 #### 38.31.5 What was built, and the checks
 
@@ -40431,3 +40449,56 @@ Size: src +309 / −20, 212 of it the unit tests; tests and the guide
   mode, a binding mode Kl doesn't have (§38.31.2), so a cost, with a
   help.
 - `let (a, n) = b[0]`, which copies into a hidden local: still refused.
+
+#### 38.31.6 LTSfu5: the built review's fixes (a hole in main 128c315 fixed here)
+
+The independent review of 42216ac (~/.cache/kl-ltsfu-review/review.md:
+0 BLOCKER, 1 MAJOR, 1 MINOR, 2 NIT; probes r1/, Rust twins r1/rs/).
+
+**MAJOR 1, a hole in main 128c315 fixed here (LD304).** It is not
+ltsfu's, but it contradicted LD302's argument.
+- **The shape.** A pattern binding of an owner of plain writable views,
+  reached through a read-only view, is bound as a view (VB49's owning
+  part): `W<'a> { vs: [dyn]*[dyn]i64, .. }` matched through `b: *const
+  W` gives `vs: []const *[dyn]i64`.
+- **The hole.** check.rs `ro_through_vs`'s `Index` arm over a
+  `[]const` held only for a rule 4 target element. So `vs[0]` kept the
+  writable type, and `vs[0].clear()` then a thousand pushes freed what
+  `e = &b.vs[0][0]` viewed. main 128c315, LT1 and 42216ac all accepted it.
+  Their `--checked` runs panic: "use after free: the [dyn] array grew
+  and moved its elements" (k12 `match *b`, k13 `match b[0]` with
+  `h(&ws, &ws)`, k14 let-else).
+- **The rule (LD304).** Indexing a `[]const` whose element writes
+  (types.rs `view_writes`) gives the element's read-only type, as a
+  rule 4 target's element already had (LD92). And `view_writes` counts
+  a `[]const` of plain writable views as writing (a `[]const` of rule 4
+  targets keeps LD92's judgement), so LD302's check counts such a
+  binding even if its elements were ever made writable again.
+- **Why the rule is sound and small.** A `[]const T` with a writable
+  view `T` arises only here: slices of views can't be written as types
+  (m01–m04), and LD88 refuses reslicing an owner of plain views. Through
+  `[]const` nothing writes in Rust either (E0596). A write through the
+  same binding reached by a writable view (`b: *W`) stays accepted: its
+  binding is `[]*[dyn]i64`.
+- **The tests.**
+  - tests/fail lts_fu5_slice_binding_deref (k12), _elem (k13), _letelse
+    (k14), _push (k01), _copyout (k02): each refused, so no `--checked`
+    run is reached. rustc refuses each twin (E0596,
+    ~/.cache/kl-ltsfu-tmp/twins5).
+  - tests/run lts_fu5_slice_binding_read: reading through the binding,
+    with the twin's output.
+  - The unit test `ro_slice_binding`.
+
+**MINOR 1.** LD301 widened, as above; lts_fu_kl_only_copy gains j02's
+interleaved form.
+
+**NIT 1.**
+- tests/fail lts_fu_ro_kept_binding is the review's o01: it is refused
+  at the `drop(v)` it names.
+- lts_fu_uaf_direct_write's header says its refusal is against `ws`'s
+  held loan of `v`, before the child.
+
+**NIT 2.** LD88's help binds the loop's own name (LD303).
+
+**The checks on LTSfu5** are below (§38.31.7).
+

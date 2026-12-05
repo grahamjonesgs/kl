@@ -14,7 +14,7 @@ fn boxed() {
 fn main() {}
 
 // error: `for y in p` would give a view of each element
-// error: go through the indexes and copy each element: `for i in 0..p.len { let x = p[i]; .. }`
+// error: go through the indexes and copy each element: `for i in 0..p.len { let y = p[i]; .. }`
 // error: `for x in &*b` would give a view of each element
 // error: `for i in 0..(*b).len { let x = (*b)[i]; .. }`
 // no-error: `for x in &p`

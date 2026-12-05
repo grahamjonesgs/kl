@@ -1,5 +1,7 @@
 // LT-S follow-ups (plan §38.31, LTSfu): a direct write to what the elements hold, in the loop (point 3).
-// Refused (no `--checked` run is reached); a use after free if it were accepted.
+// Refused (no `--checked` run is reached); a use after free if it were accepted. The refusal is
+// against `ws`'s held loan of `v` (live through the loop by its held snapshot), before the child `e`
+// matters: the loop would be refused without `e` too (the built review's NIT 1).
 
 struct W<'a> { w: *[dyn]i64 }
 fn main() {

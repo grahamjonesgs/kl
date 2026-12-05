@@ -2179,7 +2179,10 @@ pub fn ro_through_vs(p: &hir::Expr, d: &crate::types::Defs) -> bool {
         H::Deref(x) if matches!(x.ty, Type::Ptr(_, View::Own)) && crate::types::lts_owner(&x.ty, d) => ro_through_vs(x, d),
         H::Deref(_) => false,
         H::Index(b, _) if crate::types::lts_owner(&b.ty, d) => ro_through_vs(b, d),
-        H::Index(b, _) => matches!(&b.ty, Type::Slice(t, View::Const) if crate::types::held_target(t, d)),
+        // (And a `[]const` of writable views, which a pattern binds out of
+        // an owner of them through a read-only place: its elements are
+        // read-only too, LTSfu's LD304, Rust's E0596 for `&[&mut T]`.)
+        H::Index(b, _) => matches!(&b.ty, Type::Slice(t, View::Const) if crate::types::held_target(t, d) || crate::types::view_writes(t, d)),
         H::Field(b, _) => ro_through_vs(b, d),
         H::Temp(x, _) | H::MoveOut(x) => ro_through_vs(x, d),
         _ => false,
@@ -4787,7 +4790,7 @@ impl FnChecker<'_> {
                 // views that aren't view structs or owners keeps main's
                 // refusal.)
                 if let Type::Slice(t, View::Mut | View::Const) = &ty
-                    && self.elem_view_refused(t, span, "this slice would view each element", &self.g.text_of(base.span).unwrap_or_else(|| "v".into()))
+                    && self.elem_view_refused(t, span, "this slice would view each element", &self.g.text_of(base.span).unwrap_or_else(|| "v".into()), "x")
                 {
                     return err_expr(span);
                 }
@@ -5901,7 +5904,7 @@ impl FnChecker<'_> {
     /// views but is neither a view struct or enum nor a rule 1 owner (a tuple
     /// or `Option` of views, a plain view, a `*dyn`), as main refuses a view
     /// of one (`&v[i]`, VB7).
-    fn elem_view_refused(&mut self, elem: &Type, span: Span, what: &str, v: &str) -> bool {
+    fn elem_view_refused(&mut self, elem: &Type, span: Span, what: &str, v: &str, x: &str) -> bool {
         let d = self.g.defs();
         if !crate::types::lts_elem(elem, &d) || crate::types::held_target(elem, &d) {
             return false;
@@ -5917,7 +5920,7 @@ impl FnChecker<'_> {
                     // (An element that owns can't be copied out: LTSf-9.)
                     format!("go through the indexes, and match each element in place or read its parts: `for i in 0..{v}.len {{ match {v}[i] {{ .. }} }}`")
                 } else {
-                    format!("go through the indexes and copy each element: `for i in 0..{v}.len {{ let x = {v}[i]; .. }}`")
+                    format!("go through the indexes and copy each element: `for i in 0..{v}.len {{ let {x} = {v}[i]; .. }}`")
                 }),
         );
         true
@@ -8239,8 +8242,8 @@ impl FnChecker<'_> {
                     // indexes: LTSfu's LD303.)
                     let written = self.g.text_of(seq.span).unwrap_or_else(|| "&v".into());
                     let text = written.strip_prefix('&').map_or(written.as_str(), str::trim_start).to_string();
-                    let name = var.as_ref().map_or("x", |v| v.name.as_str());
-                    if self.elem_view_refused(&elem, seq.span, &format!("`for {name} in {written}` would give a view of each element"), &text) {
+                    let name = var.as_ref().map(|v| v.name.as_str()).filter(|n| *n != "_").unwrap_or("x");
+                    if self.elem_view_refused(&elem, seq.span, &format!("`for {name} in {written}` would give a view of each element"), &text, name) {
                         return err_expr(span);
                     }
                     let xty = Type::Ptr(Box::new(elem), *vk);

@@ -205,8 +205,29 @@ fn texts() {
     let e = errors("fn main() {\n    let src = format(\"abc\");\n    var b: box [2](str, i64) = box [(src[..], 1), (src[1..], 2)];\n    for x in &*b { print(x.1); }\n}\n");
     assert!(e.iter().any(|m| m.contains("`for x in &*b` would give a view of each element") && m.contains("`for i in 0..(*b).len { let x = (*b)[i]; .. }`")), "{e:?}");
     let e = errors("fn g(p: *[dyn](str, i64)) { for y in p { print(y.1); } }\nfn main() {}\n");
-    assert!(e.iter().any(|m| m.contains("`for y in p` would give a view of each element") && m.contains("`for i in 0..p.len { let x = p[i]; .. }`")), "{e:?}");
+    assert!(e.iter().any(|m| m.contains("`for y in p` would give a view of each element") && m.contains("`for i in 0..p.len { let y = p[i]; .. }`")), "{e:?}");
     // Main's loop note.
     let e = errors("fn h(p: *[dyn]i64) { for y in p { p.push(1); } }\nfn main() {}\n");
     assert!(e.iter().any(|m| m.contains("`for i in 0..(*p).len`")), "{e:?}");
+}
+
+/// LD304 (LTSfu5, the built review's MAJOR 1, a hole in main 128c315): an
+/// owner of writable views bound through a read-only place is a `[]const`
+/// slice whose elements are read-only; `view_writes` counts such a slice.
+#[test]
+fn ro_slice_binding() {
+    let ws = "struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }\n";
+    let ro = "is read-only ([dyn]i64)";
+    refused("deref", &format!("{ws}fn h(b: *const W) {{ match *b {{ W {{ vs, k }} => vs[0].clear() }} }}\nfn main() {{}}\n"), ro);
+    refused("elem", &format!("{ws}fn h(b: *const [dyn]Option<W>) {{ match b[0] {{ Some(W {{ vs, k }}) => vs[0].push(k), None => {{}} }} }}\nfn main() {{}}\n"), ro);
+    refused("let-else", &format!("{ws}fn h(b: *const [dyn]Option<W>) {{ let Some(W {{ vs, k }}) = b[0] else {{ return; }}; vs[0].clear(); }}\nfn main() {{}}\n"), ro);
+    refused("copy out", &format!("{ws}fn h(b: *const [dyn]Option<W>) -> *[dyn]i64 {{ match b[0] {{ Some(W {{ vs, k }}) => vs[0], None => panic(\"x\") }} }}\nfn main() {{}}\n"), "returns a writable pointer");
+    accepted("read", &format!("{ws}fn h(b: *const W) -> i64 {{ match *b {{ W {{ vs, k }} => vs[0].len + vs[0][0] + k }} }}\nfn main() {{}}\n"));
+    // Through a writable view the binding stays writable.
+    accepted("writable", &format!("{ws}fn h(b: *W) {{ match *b {{ W {{ vs, k }} => vs[0].push(k) }} }}\nfn main() {{}}\n"));
+    let p = compile(&format!("{ws}fn main() {{}}\n")).prog.expect("compiles");
+    let d = p.defs();
+    let plain = crate::types::Type::Ptr(Box::new(crate::types::Type::Dyn(Box::new(crate::types::Type::Int(crate::types::IntTy::I64)))), crate::types::View::Mut);
+    assert!(crate::types::view_writes(&crate::types::Type::Slice(Box::new(plain.clone()), crate::types::View::Const), &d));
+    assert!(!crate::types::view_writes(&crate::types::Type::Slice(Box::new(crate::types::Type::Int(crate::types::IntTy::I64)), crate::types::View::Const), &d));
 }

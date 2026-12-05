@@ -1,9 +1,11 @@
-// LT-S follow-ups (plan §38.31, LTSfu, LD301): Kl-only. A write through
-// another copy of an element's held view while the loop only reads (c2),
-// the judgement main makes for the index form (c1): writes through one copy
-// of a writable view leave its copies valid. rustc refuses the twin
-// (~/.cache/kl-ltsfu-tmp/twins/lts_fu_kl_only_copy.rs: E0502, `&mut
-// *ws[0].w` holds `ws` mutably).
+// LT-S follow-ups (plan §38.31, LTSfu, LD301 as widened in LTSfu5): Kl-only.
+// Writes through any copy of an element's held view, the loop's own element
+// view's included, while other copies live: through another copy while the
+// loop only reads (c2), and interleaved with the loop's own writes (the
+// review's j02). It is the judgement main makes for the index form (c1):
+// writes through one copy of a writable view leave its copies valid. rustc
+// refuses the twins (~/.cache/kl-ltsfu-tmp/twins/lts_fu_kl_only_copy.rs,
+// E0502; ~/.cache/kl-ltsfu-review/r1/rs/j02.rs, E0499).
 
 struct W<'a> { w: *[dyn]i64 }
 fn main() {
@@ -20,7 +22,14 @@ fn main() {
         w2.push(2);
         print(x.w.len, " ", x.w[2], "\n");
     }
+    for x in &ws {
+        x.w.push(3);
+        w2.push(4);
+        x.w.push(5);
+    }
+    print(v.len, " ", v[v.len - 1], "\n");
 }
 
 // out: 2
 // out: 3 2
+// out: 6 5
