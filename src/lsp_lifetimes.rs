@@ -534,6 +534,17 @@ fn elided_of(r: &FnRegions, ls: &[u32]) -> Option<u32> {
 pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, String)> {
     let r = f.regions.as_deref()?;
     let fd = fn_decl(a, f.span)?;
+    // A result that views nothing: the lifetimes say nothing to a caller,
+    // so the signature is shown as written (LD322), the line kept.
+    let view_ret = match &r.ret {
+        Ret::E6Pending(_) => true,
+        Ret::Labels(l) => !l.is_empty(),
+        Ret::NotView => false,
+    };
+    if !view_ret {
+        let names: Vec<String> = f.params.iter().map(|(n, _)| n.clone()).collect();
+        return Some((super::signature(a, f), line(r, &fresh_names(r), &names, false)));
+    }
     let defs = a.index.defs();
     let fresh = fresh_names(r);
     let recv = fd.method.as_ref().and_then(|m| m.recv.map(|x| x.0)).or(f.recv);
@@ -654,7 +665,7 @@ pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, St
     let test = if f.test { "test " } else { "" };
     let sig = format!("{public}{uns}{abi}{test}fn {}{gens}({}){ret}", f.name, ps.join(", "));
     let names: Vec<String> = f.params.iter().map(|(n, _)| n.clone()).collect();
-    Some((sig, line(r, &fresh, &names)))
+    Some((sig, line(r, &fresh, &names, true)))
 }
 
 /// A generics list's entries (split at its top-level commas).
@@ -683,7 +694,7 @@ fn split_top(s: &str) -> Vec<String> {
 
 /// The hover's line: each parameter's lifetimes and the result's, the
 /// relations between named ones, and which are elided.
-fn line(r: &FnRegions, fresh: &[Option<String>], names: &[String]) -> String {
+fn line(r: &FnRegions, fresh: &[Option<String>], names: &[String], list_elided: bool) -> String {
     let set = |ls: &[u32]| ls.iter().map(|&l| format!("'{}", shown(r, fresh, l))).collect::<Vec<_>>().join(" + ");
     let mut ps = Vec::new();
     for (k, n) in names.iter().enumerate() {
@@ -711,7 +722,7 @@ fn line(r: &FnRegions, fresh: &[Option<String>], names: &[String]) -> String {
     let rel = if rel.is_empty() { String::new() } else { format!(" (where {})", rel.join(", ")) };
     let mut out = if ps.is_empty() && ret.is_empty() { String::new() } else { format!("lifetimes: {}{ret}{rel}", ps.join("; ")) };
     let all_elided: Vec<String> = (0..r.names.len()).filter(|&l| fresh.get(l).is_some_and(|x| x.is_some())).map(|l| format!("`'{}`", shown(r, fresh, l as u32))).collect();
-    if !all_elided.is_empty() {
+    if list_elided && !all_elided.is_empty() {
         out = format!("{out}\n\nelided lifetimes, named here: {}", all_elided.join(", "));
     }
     out

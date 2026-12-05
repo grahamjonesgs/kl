@@ -40189,7 +40189,9 @@ definition, references or semantic tokens for lifetimes, no quick fix.
   is shown as written (`var self`), its lifetimes in the line; a result
   whose lifetime only the receiver has (E5, or held elision on `self`) is
   left as Kl writes it (`fn index_mut(var self, i: i64) -> *i64`), since
-  `self` can't carry a written lifetime. LT1's
+  `self` can't carry a written lifetime. A function whose result views
+  nothing is shown as written (`fn scale(p: *const Point, k: i32) ->
+  i32`): its parameters' lifetimes say nothing to a caller. LT1's
   `FnRegions::describe` (hover only) became the server's `line` and is
   gone from regions.rs (dead code removed, no behaviour).
 - **LD323. A lifetime's rename is refused when another declaration of the
