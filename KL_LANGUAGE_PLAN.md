@@ -40100,7 +40100,7 @@ designed apart (§38.30) and built after LT1x; §38.28.9 says where it
 extends these rules.
 
 This round's probes are in ~/.cache/kl-lt1x-tmp/probes (`gen.py` writes
-53 programs with Rust twins; `run.py` builds each `--checked` with main's
+53 programs with Rust twins, 60 since LT1x0b; `run.py` builds each `--checked` with main's
 klc 128c315 and LT1's 26b34e0, runs it, and runs rustc 2021; every
 compile and run under `timeout` and `ulimit -v 4000000`, the binaries
 deleted; `results.txt`). For each soundness probe `run.py` also builds a
@@ -40127,7 +40127,8 @@ part itself, and it isn't one leaf from within the part. LT1x accepts it
 as a **cross-part store**: a value from one part of a parameter's held
 value, stored at another part, in a target that holds no writable view.
 Every caller of `peek`, and transitively every caller of those, then
-**forgets** what it knew per path about the values it holds (the merge).
+**forgets** what it knew per path about the values the call reaches
+through what it lends (the merge; *LT1x0b*: only those, LD150).
 `peek`, and every function that calls it directly or indirectly, is
 **xpart**.
 
@@ -40152,18 +40153,28 @@ accepted, `static_only` (LT-S's LD78) refuses, and Vbf-23's identity test
 place) accepts. Only where Vbf-23 refuses is the cross-part case tried.
 It accepts the store when all of these hold:
 
-- (a) **The via is a parameter's held value itself.** `whole_origin(via)`
-  is `(vid, [], true)`, where `vid` is the `Vid` that the function's own
-  `Ev::ParamHeld(_, p, None)` minted. That `Vid` is `held_loans[p].1`, so
-  no new bookkeeping is needed. So a store through `self` or a free
-  function's `lx: *Lexer` qualifies. These don't: a local view (`let q =
-  &lx; q.peeked = ..`, c01), a view of a part (`let q = &self.lx`), a view
-  read from a held position (`self.sv.r1 = self.sv.r2` gets LD108's
-  `Fresh`, c10), and a closure's captured view (`ParamHeld(_, _,
-  Some(k))`).
+- (a) **The via is a parameter's held value itself.** The test is that
+  `whole_origin(via)` is `(vid, [], true)`. Here `vid` is the `Vid` that
+  the function's own `Ev::ParamHeld(_, p, None)` minted, which is
+  `held_loans[p].1`, so no new bookkeeping is needed.
+  - These qualify: a store through `self`, or through a free function's
+    `lx: *Lexer`. So does a store through a **copy** of the parameter
+    view: `let q = lx;`, since a one-source `Copy` keeps `vbid` (loans.rs
+    :785–790), and `let q = &*self;`, since no `Part` is emitted for an
+    empty path. A copy is the same value, so this is sound (w15, and a
+    unit test pins it).
+  - These don't (*LT1x0b*, NIT 3): a view of a local of this function
+    (`let q = &lx; q.peeked = ..` in `main`, c01); a view of a part (`let
+    q = &self.lx`, whose origin has a path); a view read from a held
+    position (`self.sv.r1 = self.sv.r2` gets LD108's `Fresh`, c10); and a
+    closure's captured view (`ParamHeld(_, _, Some(k))`).
 - (b) **The value is from the same held value.** `origin(new)` is `Some((vid,
   _, _))` with the same `vid`, at any path and of any exactness. An
-  unknown origin refuses, as in Vbf-23.
+  unknown origin refuses, as in Vbf-23. *LT1x0b* (MINOR 1): so does a
+  value read through a view the target holds (`self.x = self.sv.r1`,
+  c11). Its origin is LD108's fresh `Vid`. Its loans aren't the target's
+  own: what `s.r1` holds isn't in `o`'s set in the caller, so accepting it
+  would be a flow, which is LT1+'s (LD162).
 - (c) **The value's loans are a subset of the via's held set** (`nl ⊆
   st.get(via)`, which is `{H_p}`). So a value with a view of another
   parameter (a setter, LT1+'s), of the struct's own place (`&self.pos`'s
@@ -40172,14 +40183,34 @@ It accepts the store when all of these hold:
 - (d) **The target holds no writable view**:
   `!holds_writable(viewed_struct(p's type))`, the whole target's flag
   (LD104's, kept: LD154).
-- (e) **The function is a plain function.** It is not a closure body
-  (`prog.closure_shown(f)` is None), not a trait's method (an `impl`'s,
-  `trait_decl.is_some()`, `Drop` included, or a trait's default body),
-  and not an `export fn` (LD152).
+- (e) **The function is a plain function** (LD152). It is not:
+  - a closure body (`prog.closure_shown(f)` is None);
+  - a trait's method;
+  - an `export fn`.
 
-The destination is a held path (`held_path`). With one lifetime per
-declaration, every position a held path reaches is at the target's
-lifetime (LD155). So (c) is "a subset of the held set at `'k`" for the
+  *LT1x0b* (MAJOR 1): "a trait's method" is decided on the `Program`, not
+  on the `Func`. `is_trait_method(prog, f)` is `f.trait_decl.is_some() ||
+  types::trait_method_of(base(f), defs).is_some()`, where `base(f)` is the
+  template of an instance (`f.inst`'s `FuncId`) or `f` itself. That
+  covers an `impl`'s method (`trait_decl`, check.rs:259), `Drop`, and a
+  trait's **provided body**. A provided body is the trait declaration's
+  own function, a template over `Self` (types.rs:1731), whose
+  `trait_decl` is None and whose instances copy that None; only
+  `trait_method_of` (types.rs:428) sees it. A `Func`-only helper would
+  let s20 and s21 through.
+- (f) *LT1x0b* (NIT 1). **The target is a view struct or view enum, and
+  the destination path is non-empty**: `view_struct(viewed_struct(p's
+  type))`, not a rule 1 owner or a slice of one. So `*all = rev(all)`
+  through `all: *[dyn]Lexer` (c13) is refused as in LT1. Its destination
+  is the whole owner, reached through `held_path`'s `Deref` case
+  (borrow.rs:334, `viewed_struct`'s owner arm, types.rs:713), and it is
+  no part of a view struct. It is probably sound, but LD155's argument
+  covers only tuple-like paths below a view struct, so it fails
+  closed.
+
+The destination is a held path (`held_path`) of length at least one
+below a view struct or enum (f). With one lifetime per declaration,
+every such position is at the target's lifetime (LD155). So (c) is "a subset of the held set at `'k`" for the
 one `'k` there is. When the case accepts, `Loans` records that the
 function stores across parts (a flag set in the check pass, read by
 `check_with`).
@@ -40198,36 +40229,77 @@ summary, a walk over the bodies (no `Cfg`) reports:
 - an `H::FuncRef(g)` with g xpart: "`prime` stores into one of its
   parameter's parts from another, which a function type can't say: call
   it directly" (beside LD36's gate; c04, s07);
-- an `H::Call(g, ..)` with g xpart inside a closure body, a trait's
-  method (`Drop` included) or an `export fn`: "`next` is an `Iterator`
-  method: it can't call `peek`, which stores into one of a `Lexer`'s
-  parts from another (not yet)" (c03, c05, s04, s09);
-- R1's (e) refusals give their own note at the store (s08).
+- an `H::Call(g, ..)` with g xpart inside any of these, as
+  `is_trait_method(prog, f)` decides (R1 e): a closure body; a trait's
+  method, meaning an `impl`'s, `Drop`'s or a trait's **provided body**
+  (*LT1x0b*, MAJOR 1); or an `export fn`. The message is "`next` is an
+  `Iterator` method: it can't call `peek`, which stores into one of a
+  `Lexer`'s parts from another (not yet)", or "`step` is `Stepper`'s
+  provided method: …" (c03, c05, s04, s09, s20);
+- R1's (e) refusals give their own note at the store (s08, s21: the
+  store in a provided body).
 
 Every call the caller can't see the callee of then never reaches xpart
-code: a `dyn` call, a template's call through a bound, a function value,
-a closure's call, drop glue and a C callback.
+code: a `dyn` call (to an `impl`'s method or to a provided body), a
+template's call through a bound, a function value, a closure's call,
+drop glue and a C callback.
 
-**R4. The merge** (LD150). At every direct call of an xpart function,
-borrow.rs emits `Ev::Merge` right after its `Ev::Call` (in `call_shared`,
-the one place a known callee is called). This is before the arguments'
-`Ev::Use`s and before the result is formed. In loans.rs, `Ev::Merge`
-clears `State::eloans` and `State::apart`, every variable's. Loan sets,
-`taint`, `inh`, `vids`, `vbid`, `origin`, `reserved`, `held` and
-`held_of` are unchanged. It reads and sets no variable, so liveness,
-`th_vars` and `th_dead` (:2685, :2734, :2793) need a no-op arm only.
-There is no merge after a function's own cross-part store (LD157), and
-none at a drop (no `Drop` is xpart, R3).
+**R4. The merge** (LD150; *revised in LT1x0b*, MAJOR 2: the precise
+form). At every direct call of an xpart function, borrow.rs emits
+`Ev::Merge { lent }` right after its `Ev::Call` (in `call_shared`, the
+one place a known callee is called). This is before the arguments'
+`Ev::Use`s and before the result is formed. `lent` lists the call's view
+arguments' variables (`arg_vars`) and their held snapshots (`held_lend`'s
+`h`). The `Cfg` also carries borrow.rs's `local_var` (each local's
+variable), which loans.rs doesn't have today. In loans.rs, `Ev::Merge`:
+
+1. **The lent closure Λ.** Start from the union of `lent`'s whole sets.
+   Then, until nothing changes: for each loan in Λ whose path is rooted
+   at a local `l` (`Root::Local(l)`) with a variable `v = local_var[l]`,
+   mark `v` and add `st.get(v)` to Λ. This is how m2 reaches `s`: `o.m2()`
+   lends `&o`, a loan of `o`, so `o`'s set `{&s}` joins Λ, and `&s`
+   (rooted at `s`) marks `s` and adds `s`'s set.
+2. **What is forgotten.** Every marked variable's per-path records, and
+   every variable whose whole set holds a loan that **meets** Λ: the
+   loan is in Λ, or one of its ancestors is (`ancestors_of`), or it is an
+   ancestor of a loan in Λ. Forgetting a variable means dropping its
+   `eloans` and every fact naming any of its holders. That is
+   `kill_holders(v, |_| false)` without touching `taint` or `inh`.
+3. **What stays.** Loan sets, `taint`, `inh`, `vids`, `vbid`, `origin`,
+   `reserved`, `held` and `held_of` are unchanged for every variable, and
+   so are every record of a variable whose set doesn't meet Λ (w14: an
+   unrelated tuple in `main` keeps `t.0` apart from `t.1` across
+   `lx.peek()`).
+
+`Ev::Merge` sets no variable. Its reads are `lent`, which are used at the
+call anyway, so liveness, `th_vars` and `th_dead` (:2685, :2734, :2793)
+need an arm that reads `lent`. There is no merge after a function's own
+cross-part store (LD157), and none at a drop (no `Drop` is xpart, R3).
+The fallback, if a review breaks §38.28.3 item 3's argument for the
+precise form, is LT1x0's whole forget: every variable's records, w14's
+class becoming a cost.
 
 **R5. Two passes** (LD156). `check_with` checks every function as LT1
 does, with `xpart` empty: pass 1. If any function's flag is set, it
 computes `xpart` (R2) and runs R3's walk. It then builds and checks
 again only the functions that directly call an xpart function, now with
-`Ev::Merge`, and replaces their pass-1 diagnostics: pass 2. A program
-with no cross-part store never reaches pass 2, so it costs one flag per
-function. `check_funcs` (mono's recheck of instances) takes `xpart` from
-the last whole-program `check` (a thread-local, as `LAST_CLASSES` is) and
-adds its own pass 1's flags. `held_classes` builds its `Cfg`s with an
+`Ev::Merge`: pass 2. For each one, pass 2 replaces both its pass-1
+diagnostics and its `(id, FnDrops)` plan (*LT1x0b*, NIT 4).
+`check_with` pushes one plan per check, and check.rs:466–482 feeds them
+to `drops::apply`. `Ev::Merge` is no drop event, so the plans come out
+equal, but one source is kept. A program with no cross-part store never
+reaches pass 2, so it costs one flag per function.
+
+`check_funcs` (mono's recheck of instances and of their callers,
+mono.rs:212–230) computes `xpart` (*LT1x0b*, NIT 4) as the union of:
+- the last whole-program `check`'s `xpart` (a thread-local, as
+  `LAST_CLASSES` is);
+- every instance in `ids` whose template (`f.inst`'s `FuncId`) is in it:
+  **an instance is xpart if its template is**;
+- its own pass 1's flags.
+
+It then closes that union under R2's edges among `ids`. So an instance
+call gets its merge in the recheck, as it did in the template's check. `held_classes` builds its `Cfg`s with an
 empty `xpart`. Its classes don't read the records (`ret_class` reads loan
 sets and `origin` only), so the merge can't change them.
 
@@ -40240,9 +40312,12 @@ first condition that failed:
 |---|---|
 | (a) a local view | "through a local view (`q`), a part takes only its own views; store through the function's parameter, or call a method that does" |
 | (a) a view read from a held position | "`self.sv` is a view `self` holds: store through `sv`'s own parameter, in a method of `S`" |
+| (b) *LT1x0b*, MINOR 1 | "`self.sv.r1` is read through a view `self` holds, not from `self`'s own parts: storing it would need a setter's store effect" (c11) |
 | (c) | LT1's own notes (a setter, a child) |
 | (d) | "`self.peeked` may take another part's view only while the `WLexer` holds no writable view, and `out` is one" |
-| (e) | "not yet in a closure / a trait's method / an exported function: its callers can't see it" |
+| (d) for a type parameter (*LT1x0b*, MINOR 2) | "`Lexer<T>`'s `T` may hold a writable view, as far as this generic `impl` knows" (c12) |
+| (e) | "not yet in a closure / a trait's method / a trait's provided method / an exported function: its callers can't see it" |
+| (f) *LT1x0b*, NIT 1 | "through a view of a `[dyn]Lexer`, only its elements' own views may be stored back: a whole store across them isn't in Kl yet" (c13) |
 
 The help is LT1's. The texts of accepted programs don't change. Refused
 programs only gain a note.
@@ -40290,15 +40365,65 @@ So nothing in the callee goes stale.
   holder of the union lives (s05, s17: LT1 refuses their store-back
   variants too).
 
-**3. Only the per-path records go stale, and the merge drops them all.**
+**3. Only the per-path records go stale, and the merge drops them** (*LT1x0b*: those of
+every variable that meets the lent closure).
 - `eloans` and TH's facts say which loans sit at which path, and which
   holders are apart. A permutation inside `T` breaks exactly these. In
   m0, `t.0.r1`'s record says `v1` after `perm` put `w`'s copy there.
 - The records that go stale may be the local's own (m0), a snapshot of
   it (`held_of` of a view of it), or a local reached only through
-  another's held loans (m2). A caller can't tell which variables describe
-  `T`'s memory, since a snapshot is linked to its local by nothing.
-- So R4 drops every record of every variable. `own_at` then falls back to
+  another's held loans (m2).
+- *LT1x0b* (MAJOR 2): **which variables these are.** R4's precise form
+  forgets exactly the variables whose records can describe memory the
+  call may permute. The argument has three steps.
+  - (i) **What the callee can write.** It can write only memory reached
+    from its arguments by a chain of writable loans: an argument's own
+    loan or its held snapshot's loans, the place that loan views, the
+    loans held there, and so on. Globals hold no views (rule 2). A
+    callee's closures, `dyn` calls and drops never reach xpart code (R3),
+    so they add no route. So every target `T` that a cross-part store in
+    the callee (or in its callees) permutes is the place of a loan in the
+    lent closure Λ, or lies inside one.
+    - If that loan is rooted at a local `l` of the caller, step 1 of R4
+      marks `l`'s variable and adds `l`'s set to Λ, so the next loan on
+      the chain is in Λ as well.
+    - If it is rooted at the caller's own parameter or held placeholder
+      (`Root::Param`, `Root::Held`), the memory is the caller's caller's.
+      That function merges at its own call (R2). Here the only records
+      about it are `Ev::ParamHeld`'s facts and the snapshots taken from
+      `H`, whose sets are `{H_p}`, which is in Λ.
+    - If it is a temporary's (`Root::Temp`), the temporary's records are
+      on the variable that holds its value, whose set equals the lent
+      snapshot's.
+  - (ii) **Who holds a record about `T`'s memory.** There are two kinds.
+    - `T`'s root local's variable, which (i) marks.
+    - A variable that stands for that memory rather than for a value it
+      copied: a `held_of` snapshot of a live view of `T`, or a `Part` of
+      one (`Part` narrows records, never the whole set). A live view of
+      `T` across a call that lends `T` writably is refused (a write
+      through a loan while another view is live), unless the call goes
+      through that view. In that case the snapshot, or a `Part` of it,
+      is in `lent` itself. Either way its whole set holds the loans `T`
+      held when it was taken. While the view lives, `T`'s local can't be
+      assigned except through it, and every store through it is held
+      (Vbf-23 or R1), keeping `T`'s loans. So those loans are still in
+      `T`'s local's set, which is in Λ, and the snapshot's set meets Λ.
+    - If `T` held no loan then, `T` holds none now, and every record of
+      it is vacuous: an empty set and facts that need a loan to conflict.
+  - (iii) **Everything else is a value.** A copy read out of `T` before
+    the call (`let x = t.0`) has its own records, describing its own
+    value, and the call doesn't change that value. A fact between a
+    forgotten holder and a kept one is dropped with the forgotten one
+    (`kill_holders` removes both directions). So every fact that survives
+    relates two holders that describe no memory the call can write.
+
+  So a record that can go stale is always on a forgotten variable. m0:
+  `t` is marked through `&t.0`. m1: `o` through `&o`. m2: `s` through
+  `o`'s set `{&s}`. s13 and s19: `o` through `p`'s argument `&o`. s10:
+  `s` through `&s`; the swap that follows then moves record-less values.
+  w14: `t = (c, &v3)` meets nothing that `&lx` and `lx`'s set `{&s}`
+  hold, so it keeps its facts.
+- So R4 drops the records of every variable that meets Λ. `own_at` then falls back to
   the whole set (:1486). `children` finds no family and doesn't split.
   `holders_apart` falls back to loans. An `ElemAssign` with no record
   starts its family from the whole old set (`known == 0`, :1440). The
@@ -40339,7 +40464,8 @@ s02), at `o.m2()` for `s` reached through `o.sv` (m2, s03), and at `g(&o,
 - It merged at every call, which refuses LT-S programs (a6–a11, LT0l's B1).
 - Its fact intersection needed TH's joins re-proved (§38.25.6, item 1).
 
-The forget form needs no fact to survive, so it rests on item 2 alone.
+The forget form needs no fact to survive, so it rests on item 2 and on
+item 3's choice of variables (*LT1x0b*).
 The summary keys it to the calls that can permute, so a6–a11 (no xpart
 function) are untouched.
 
@@ -40347,8 +40473,8 @@ function) are untouched.
 
 | Case | LT1x | Why | Probe (LT1's store-back variant) |
 |---|---|---|---|
-| **m1**: a read-only `S` nested in `O`, which holds a writable view; `O.m` calls `self.s.perm()` | refused | `perm` is xpart by R1; `m` calls it, so `m` is xpart (R2); `main`'s `o.m()` merges and `o`'s records are gone, so `o.w = w` meets `w`'s copy in `o.s`'s whole set and taints `o`, and `f((o.w, r))` fires the taint | s02 (acc `1`: the attack is reached) |
-| **m2**: `s` lent only through `o.sv = &s`; `O2.m2` calls `self.sv.perm()` | refused | `m2` is xpart. `main`'s `o.m2()` merges **every** variable's records, `s`'s included, so `var t = (s, &v3)` takes `s`'s whole set as `t.0`'s record | s03 (acc `1`) |
+| **m1**: a read-only `S` nested in `O`, which holds a writable view; `O.m` calls `self.s.perm()` | refused | `perm` is xpart by R1; `m` calls it, so `m` is xpart (R2); `main`'s `o.m()` merges (`o` is marked through `&o`, *LT1x0b*) and `o`'s records are gone, so `o.w = w` meets `w`'s copy in `o.s`'s whole set and taints `o`, and `f((o.w, r))` fires the taint | s02 (acc `1`: the attack is reached) |
+| **m2**: `s` lent only through `o.sv = &s`; `O2.m2` calls `self.sv.perm()` | refused | `m2` is xpart. `main`'s `o.m2()` merges: `&o` marks `o`, and `o`'s set `{&s}` marks `s` (R4 step 1, *LT1x0b*), so `var t = (s, &v3)` takes `s`'s whole set as `t.0`'s record | s03 (acc `1`) |
 | **m3**: `O2`'s `Drop` calls the cross-part `perm` | refused at the `drop` | R3: a trait's method (`Drop` included) can't call an xpart function, so drops never need a merge | s04 (acc `1`) |
 | **m0**: one writable loan, a read-only copy in `t.0.r2` | refused | the merge at `t.0.perm()` | s01 (acc `1`) |
 | **a6**: k7's shape with `touch` | accepted, `1 1` (LT1's; Kl-only as on LT1: rustc refuses the reborrow) | `touch` isn't xpart, so no merge | g01 |
@@ -40369,7 +40495,9 @@ and its cost is c02.
 #### 38.28.5 The probes (`results.txt`)
 
 53 probes: 12 wins, 10 costs, 19 soundness probes, 12 governing
-controls. "main" is klc 128c315, "LT1" is 26b34e0, "LT1x" is this
+controls. *LT1x0b* adds 7: the review's s20, c11, c13, c14 and n01 (here
+s20, w14, c11, c12, c13), s21 and w15. That makes 60: 14 wins, 13 costs,
+21 soundness probes, 12 controls. "main" is klc 128c315, "LT1" is 26b34e0, "LT1x" is this
 design's expected verdict.
 
 | Probe | main | LT1 | rustc | LT1x |
@@ -40396,6 +40524,13 @@ design's expected verdict.
 | c08 a child stored across parts, `self.p = &self.r2[0]` | REF | REF | `2` | REF (S1's subset) |
 | c09 l2, a writable `take` across parts | REF | REF | `2` | REF (LD105, kept) |
 | c10 inline through a view field, `self.sv.r1 = self.sv.r2` | REF | REF | `2` | REF (LD153; `self.sv.perm()` is accepted) |
+| w14 (*LT1x0b*; the review's c11) an unrelated TH tuple in `main` across `lx.peek()` | REF | REF | `a\|1` | `a\|1` (R4's lent closure doesn't meet `t`) |
+| w15 (*LT1x0b*) `let q = lx; q.peeked = q.next_word();` in a free function | REF | REF | `a a` | the same (R1 a: a copy of the parameter view) |
+| c11 (*LT1x0b*; the review's c13) `self.x = self.sv.r1` | REF | REF | `1` | REF (R1 b, LD162) |
+| c12 (*LT1x0b*; the review's c14) the peek in `Lexer<'a, T>` | REF | REF | `aa` | REF (R1 d, LD161) |
+| c13 (*LT1x0b*; the review's n01) `*all = rev(all)` through `*[dyn]Lexer` | REF | REF | `ba` | REF (R1 f) |
+| s20 (*LT1x0b*; the review's MAJOR 1) m0 through a `dyn` call of a provided body that calls `perm` | REF | REF | REF | REF (R3 on a provided body) |
+| s21 (*LT1x0b*) the cross-part store itself in a provided body, reached by `dyn` | REF | REF | REF | REF (R1 e) |
 | s01–s04 m0–m3 | REF | REF | REF (E0502) | REF (R4, R4, R4, R3) |
 | s05 `perm`, then the source freed | REF | REF | REF (E0597) | REF (liveness of the union) |
 | s06 m0 in a loop | REF | REF | REF | REF (R4) |
@@ -40422,7 +40557,7 @@ design's expected verdict.
 | g12 a static value stored across parts (`self.r = self.u.name`) | acc | acc | acc | LT1's (Vbf-23's first test: no loans) |
 
 Every soundness probe whose store-back variant compiles on LT1 (s01–s04,
-s06–s13, s19: `acc 1`) reaches its attack. LT1x refuses each by R3 or
+s06–s13, s19, s20, s21: `acc 1`) reaches its attack. LT1x refuses each by R3 or
 R4, and so does rustc. s05, s14, s16, s17 and s18 are refused by LT1's
 liveness or Vbf-23 even in that variant, so LT1x refuses them for LT1's
 reason. **No probe is accepted by LT1x and refused by rustc** outside
@@ -40448,15 +40583,25 @@ common brief says):
 - (1) OLDKLC is LT1 (26b34e0, `klc-lt1`), NEWKLC is LT1x, over LT1's tree
   (`git archive 26b34e0`, with guide_extracted). Expected: 0 newly
   refused, 0 IR differences, diagnostics equal in every program both
-  build. A diagnostic may differ only in a refused program, and only by
-  R6's note.
+  build. *Revised in LT1x0b* (NIT 2), worded as (3): only programs whose
+  sole refusal on LT1 was a cross-part store, or that contain one, change.
+  In LT1's tree those are three tests/fail programs (§38.28.7's
+  LT1x-b row): `viewstructs_writes_q12b.kl` and
+  `viewstructs_writes_q49.kl` become accepted, and
+  `viewstructs_writes_swap2.kl` loses its `r.a` error. The other 40
+  tests/fail programs with a held-write error keep their verdicts and
+  their error lines, and some gain R6's note. (1)'s output must list
+  exactly these.
 - (2) OLDKLC is main's 128c315 over ~/.cache/kl-vb-tmp/cmp/maintree.
   Expected: LT1's own differences only (§38.27's 20 refused programs).
-- (3) The corpora (lt-progs 360, boundary 101, the V-b1 corpus 1,200, the
-  LT1 corpus 200/532) and the review probes LT1 kept (recheck/p, verify/p
+- (3) The corpora (lt-progs 360, boundary 101, the V-b1 corpus 1,210, the
+  LT1 corpus 532) and the review probes LT1 kept (recheck/p, verify/p
   with p/gov, verify2/p, lt0k/p, the built reviews' probes): no verdict or
   output changes, except the programs whose only refusal was a cross-part
-  store. Each of those is listed with its rustc verdict.
+  store. Each of those is listed with its rustc verdict. *LT1x0b*:
+  §38.28.12 item 5's query found none in the corpora. All 81 corpus
+  programs that LT1 refuses only by held writes are setters or go
+  through a local view, so (3) expects no change at all.
 - (4) While LT1x-b is under review, a debug-build trace (`KLC_XPART=1`
   prints each function pass 2 rechecks) is run over (1)'s tree. It must
   print nothing but the new tests. It is deleted before the merge, as
@@ -40471,31 +40616,44 @@ Each step merges on its own and is sound alone.
 
 | Step | What | Size (src) |
 |---|---|---|
-| **LT1x-a**: the summary, the merge, the gates (dead code alone) | borrow.rs: `Ev::Merge` (+6), `Builder`'s `xpart` set and its plumbing through `build`, `check_with`, `held_classes` (+20), the emission after `Ev::Call` in `call_shared` (+8), R2's closure over `H::Call` (with `vs_impl_fn`) (+40), R5's two passes in `check_with` (+35), the thread-local summary for `check_funcs` (+15), R3's walk and messages (+60); loans.rs: `Ev::Merge`'s transfer and the no-op arms (+15), the `cross` flag and its accessor (+10); hir.rs: `Func::is_trait_method` (+10) | **≈ +220** |
-| **LT1x-b**: R1 | loans.rs: the cross-part branch in `held_write` (+45), R6's notes (+40), LD155's debug assertion (+15) | **≈ +100** |
+| **LT1x-a**: the summary, the merge, the gates (dead code alone) | borrow.rs: `Ev::Merge` (+6), `Builder`'s `xpart` set and its plumbing through `build`, `check_with`, `held_classes` (+20), the emission after `Ev::Call` in `call_shared` (+8), R2's closure over `H::Call` (with `vs_impl_fn`) (+40), R5's two passes in `check_with`, replacing diagnostics and plans (+40), the thread-local summary and the instances' inheritance for `check_funcs` (+20), R3's walk and messages (+60), `Ev::Merge { lent }` and `Cfg::local_var` (+12); loans.rs: `Ev::Merge`'s transfer, the lent closure and the selective forget (*LT1x0b*, +45), the `cross` flag and its accessor (+10); hir.rs/types.rs: `is_trait_method(prog, f)` on the `Program` (+12) | **≈ +270** (*LT1x0b*; LT1x0: +220) |
+| **LT1x-b**: R1 | loans.rs: the cross-part branch in `held_write`, (a)–(f) (+55), R6's notes (+50), LD155's debug assertion (+15). Tests: tests/fail `viewstructs_writes_q12b.kl` and `viewstructs_writes_q49.kl` move to tests/run as `lifetimes_xpart_q12b.kl` (`3 3`) and `lifetimes_xpart_q49.kl` (`aa`), and `viewstructs_writes_swap2.kl` drops its `r.a` expectation (both `HeldWrite`s of `fields`' read-only `swap(&r.a, &r.b)` are R1's; `sw`'s `swap(p, q)` keeps its two errors under (b) and (f)) (*LT1x0b*, NIT 2) | **≈ +120** (*LT1x0b*; LT1x0: +100) |
 | **LT1x-c**: tools and the guide (LT3's tools for LT1x, small) | ide.rs hover: "stores into its parameter's parts from other parts (callers forget what they knew of what they lend)" on an xpart function (+30); the message table; the guide's Lifetimes section gets the peek and what it costs (c01–c05) (the guide +60 lines) | **≈ +30** |
-| unit tests (first, in each step) | src/lt1x_tests.rs | **≈ +150** |
+| unit tests (first, in each step) | src/lt1x_tests.rs | **≈ +170** (*LT1x0b*; LT1x0: +150) |
 | test programs | tests/run `lifetimes_peek*`, `lifetimes_xpart_*` (the W probes), tests/fail `lifetimes_xpart_*` (the S and C probes, each with its message) | +1,000–1,400 lines |
 
-**Total ≈ +350 src, +150 unit tests** (LT0l's estimate: ≈ +350). A fair
-range is +300 to +550. LT1x-a carries the most plumbing (the `Builder`
+**Total ≈ +420 src, +170 unit tests** (*LT1x0b*: the precise merge +45,
+the `Program`-level trait test, (f), the notes and the passes' details
++25; LT1x0 said ≈ +350, as did LT0l). A fair range is +350 to +650. LT1x-a carries the most plumbing (the `Builder`
 parameter reaches `held_classes`' and mono's call sites).
 
 **Unit tests first:**
 - LT1x-a, with a test hook that seeds `xpart_local`:
   - the closure, through recursion, a template and `vs_impl_fn`;
-  - `Ev::Merge` clears `eloans` and `apart` and keeps sets, `taint`,
-    `origin`, `vbid` and `held_of`;
-  - a join of a merged and an unmerged path keeps no record;
-  - R3's four refusals;
+  - `Ev::Merge` forgets the records of the lent closure's variables
+    and keeps the sets, `taint`, `origin`, `vbid` and `held_of` of
+    every variable;
+  - *LT1x0b*: the lent closure reaches `s` through `o`'s `{&s}` (m2);
+    an unrelated tuple keeps its facts (w14); c06's `t` is forgotten;
+  - a join of a merged and an unmerged path keeps no forgotten record;
+  - R3's refusals: a function value, a closure body, an `impl`'s method,
+    `Drop`, a trait's **provided body** reached by a `dyn` call (s20,
+    *LT1x0b*), and an `export fn`;
+  - `is_trait_method(prog, f)` is true for an instance of a provided body
+    (*LT1x0b*);
+  - `check_funcs`: an instance of an xpart template is xpart, and its
+    callers among `ids` merge (*LT1x0b*);
   - with an empty `xpart`, a `Cfg` is identical, event for event, to one
     built with no `xpart` parameter (over every tests/run program in the
     unit test's sample);
   - pass 2 runs only when the summary is non-empty.
 - LT1x-b:
   - R1's accept (w01, w02);
-  - each condition (a)–(e) false, refused with its note (c01, c10, c08,
-    c02, s08, a closure);
+  - each condition (a)–(f) false, refused with its note: (a) c01, c10;
+    (b) c11; (c) c08; (d) c02, c12; (e) s08, s21 (a provided body), a
+    closure; (f) c13;
+  - *LT1x0b* (NIT 3): a copy of the parameter view (`let q = lx;` and
+    `let q = &*self;`) is accepted (w15);
   - Vbf-23's verdicts unchanged on Vbf-23's eight tests/fail programs and
     g06.
 
@@ -40514,22 +40672,28 @@ output and is clean under `--checked --leak-check`.
 
 #### 38.28.8 Invariants for a reviewer to attack
 
-Numbered X1–X6 here, so that parallel streams' numbers don't collide;
+Numbered X1–X7 here (*LT1x0b*: X7 added), so that parallel streams' numbers don't collide;
 they join §38.10's list when merged.
 
 - **X1. A cross-part store is accepted only by R1** (restates invariant
   33's cross-part clause). The via is exactly a parameter's
-  `ParamHeld(_, p, None)` value; the value's origin is in that `Vid`; its
-  loans are a subset of the held set; the target holds no writable view;
-  and the function is not a closure body, a trait's method or an
-  `export fn`. R1 is tried only after Vbf-23 refuses.
+  `ParamHeld(_, p, None)` value, or a copy of it; the value's origin is
+  in that `Vid`; its loans are a subset of the held set; the target is a
+  view struct or enum holding no writable view; the destination path is
+  non-empty; and the function is not a closure body, a trait's method
+  (an `impl`'s, `Drop`'s or a provided body, decided on the `Program`) or
+  an `export fn`. R1 is tried only after Vbf-23 refuses.
 - **X2. Every call of an xpart function is a direct call in a plain
   function**, so its caller can emit `Ev::Merge`. No function value,
   `dyn` call, template call through a bound, closure call, drop glue or C
-  callback reaches one (R3).
-- **X3. After every call of an xpart function, the caller holds no
-  per-path record** (restates invariant 35): `eloans` and `apart` are
-  empty after `Ev::Merge`, and a join keeps nothing a merged path lacks.
+  callback reaches one (R3). *LT1x0b* (MAJOR 1): that includes a `dyn`
+  call or a template's call that resolves to a trait's **provided
+  body**, which `is_trait_method(prog, f)` sees and a `Func`-only test
+  doesn't (s20, s21).
+- **X3. After every call of an xpart function, no variable whose whole
+  set meets the call's lent closure Λ, and no local Λ marks, holds a
+  per-path record** (restates invariant 35; *revised in LT1x0b*). A join
+  keeps nothing that a merged path lacks.
 - **X4. Whole loan sets are unions that no permutation inside a read-only
   target can make stale** (§38.28.3 item 2). A reviewer should look for
   any event that narrows a variable's whole set from its records, or any
@@ -40541,6 +40705,12 @@ they join §38.10's list when merged.
   to *narrow* loans or to accept a writable value.
 - **X6. The governing invariant**: with `xpart` empty, the `Cfg` and every
   loans.rs event are LT1's (§38.28.6).
+- **X7. A per-path record about memory a call can write is held only by
+  that memory's root local, or by a variable whose whole set holds a
+  loan the memory holds** (*LT1x0b*, §38.28.3 item 3 (ii)). A reviewer
+  should look for a variable that carries such a record with a set
+  disjoint from Λ: a snapshot whose set was narrowed, or a temporary's
+  record not on the variable holding its value.
 
 #### 38.28.9 Where LT1b-2 (§38.30) and the LT-S follow-ups meet these rules
 
@@ -40554,7 +40724,8 @@ they join §38.10's list when merged.
     lifetime's flag needs §38.28.3's item 1 extended to writable holders
     of another lifetime inside the target, which is LT1b-3's question
     (q97).
-  - The merge needs nothing per lifetime: it forgets every record.
+  - The merge needs nothing per lifetime: it forgets every record of the
+    lent closure's variables, whatever their lifetime.
   - LD155's debug assertion then checks the lifetime at the destination,
     and E3′'s positions stay outside held paths.
 - **LT-S's follow-ups** (branch `ltsfu`, writes through loop elements in
@@ -40564,43 +40735,65 @@ they join §38.10's list when merged.
   `static_only` (LD78), and R1 is tried after `static_only`. ltsfu's
   changes reach R1 only if they make a loop element's held value a
   `ParamHeld` `Vid`, which they shouldn't. If ltsfu lets an owner path
-  through a view take non-static values, R1 must still not apply there:
-  owners are leaves, and LD155 holds only for tuple-like paths.
+  through a view take non-static values, R1 still doesn't apply there:
+  R1 (f) needs a view-struct target and a non-empty tuple-like path
+  (*LT1x0b*, NIT 1). The LT1x0 text said "owners are `static_only`".
+  That was wrong for a whole store through a view of an owner (`*all =
+  rev(all)`, c13), which reaches `held_write` with `static_only: false`.
+  (f) now refuses it.
 
 #### 38.28.10 Decisions (decided by Claude, for Graham to review)
 
-- **LD150. The merge is the forget form.** After every direct call of an
-  xpart function, the caller drops every variable's per-path records
-  (`eloans` and TH's facts). Loan sets, `taint`, `origin`, `vbid`, `vids`
-  and `held_of` are kept. Why: the caller can't tell which variables
-  describe the permuted memory (snapshots aren't linked to their locals,
-  and m2's `s` is reached through held loans). Dropping every record is
-  sound by §38.28.3 item 2 alone, needs no loan-to-variable map and no
-  transitive walk, and keeps no fact whose survival would need proof
-  (LD106's intersection). Cost: c06 (a tuple holding a read-only struct
-  beside a writable view, read apart after the call; rustc `2`), and, in
-  an xpart caller, `ParamHeld`'s `valid` facts. View-struct locals keep
-  no records today (g09's view-struct form is refused by LT1 too), so the
-  cost is TH's tuples only. The precise upgrade, if a program needs it,
-  is LD106's union per lent place, keyed on the same summary.
+- **LD150. The merge is the forget form, over the call's lent closure**
+  (*revised in LT1x0b*, MAJOR 2, the coordinator's ruling: the precise
+  form).
+  - **The rule.** After every direct call of an xpart function, the
+    caller drops the per-path records (`eloans` and TH's facts) of every
+    local that the closure Λ marks, and of every variable whose whole set
+    holds a loan meeting Λ (R4). Λ is the arguments' and their held
+    snapshots' sets, closed through the locals that its loans are rooted
+    at. Loan sets, `taint`, `origin`, `vbid`, `vids` and `held_of` are
+    kept.
+  - **Why.** A record that can go stale is on such a variable (§38.28.3
+    item 3, X7). Dropping it falls back to the whole sets of item 2, and
+    no fact needs proof to survive (LD106's intersection doesn't come
+    back).
+  - **What LT1x0's whole forget cost.** It also forgot unrelated
+    variables in every transitive caller (the review's c11, now w14: a TH
+    tuple in `main` across `lx.peek()`).
+  - **Cost now.** c06 remains: a tuple whose read-only struct is itself
+    lent, read apart from its writable sibling after the call (rustc
+    `2`). In an xpart caller, so do `ParamHeld`'s `valid` facts when `H`
+    is lent.
+  - **Fallback.** If §38.28.3 item 3's argument breaks, LT1x0's whole
+    forget, with w14's class listed as a cost.
 - **LD151. The summary is reachability over direct calls.**
   `xpart_local` is "the check accepted a store by R1". `xpart` is its
   closure under `H::Call` (after `vs_impl_fn`). Why: with LD152, a direct
   call is the only edge, so the least fixpoint over calls and drops is
   plain reachability, and drops aren't edges.
 - **LD152. Only direct calls reach xpart code.** In a trait's method
-  (`Drop` included), a closure body and an `export fn`, R1 doesn't apply
+  (an `impl`'s, `Drop`'s or a trait's **provided body**, decided on the
+  `Program` by `is_trait_method(prog, f) = f.trait_decl.is_some() ||
+  trait_method_of(base(f)).is_some()`: *LT1x0b*, MAJOR 1), a closure
+  body and an `export fn`, R1 doesn't apply
   and a call of an xpart function is refused "not yet". An xpart
   function can't be a value. Why: each of those calls is bodiless to its
   caller (`dyn`, a template's bound, drop glue, a closure's trait call,
   C). Merging at all of them would refuse a8 and a11 (LT0l's B1), and
-  refusing xpart code there needs no merge. Costs: c03 (a lexer as an
-  `Iterator` that peeks), c04, c05; m3 is refused at its `drop` (rustc
-  refuses m3 too).
+  refusing xpart code there needs no merge. A provided body is reached by
+  `dyn` calls and templates exactly as an `impl`'s method is (s20, s21).
+  Costs: c03 (a lexer as an `Iterator` that peeks), c04, c05, and a
+  provided method that peeks; m3 is refused at its `drop` (rustc refuses
+  m3 too).
 - **LD153. R1 is LD104 on `held_write` as built, with the via exactly a
   parameter's held value.** The value's origin is in the same `Vid`, its
   loans are a subset of the held set, the target holds no writable view,
-  and the function is plain. Why: the identity test is what keeps VB45
+  and the function is plain. "Exactly" means the via's `whole_origin` is
+  the `ParamHeld` `Vid` at the empty path, so a copy of the parameter
+  view (`let q = lx`, `let q = &*self`) is the same value and qualifies
+  (w15), while a view of a local or of a part doesn't (*LT1x0b*, NIT 3).
+  Why: the identity test is what keeps VB45
   sound (Vbf-21..23), and a via that is the `ParamHeld` value itself is
   the one case whose records the callee doesn't keep (`H` has facts
   only, all vacuous in a read-only target). Costs: c01 (a local view), a
@@ -40615,13 +40808,20 @@ they join §38.10's list when merged.
   lifetime per declaration.** No held path reaches a `'static` position:
   `held_path` walks only tuple-like, view-like bases, so E3′'s unmarked
   struct fields are own.rs's (s15, n1: refused by own.rs, as on LT1; q1,
-  g07: no `HeldWrite` at all), and owners are `static_only` (LD78). A
-  debug assertion checks the destination's type walk. Why: LT0m's worry
-  (q1, n1) is answered by where held paths go, so LT1x doesn't need
-  LT1b-2.
+  g07: no `HeldWrite` at all). Stores inside an owner are `static_only`
+  (LD78). *LT1x0b* (NIT 1): a whole store through a view of an owner
+  (`*all = ..`, c13) isn't `static_only`, so R1 (f) refuses it: the
+  target must be a view struct or enum, and the destination path
+  non-empty. The debug assertion then checks that the type walk from the
+  target along the path passes only tuple-like, view-like types and ends
+  at a field of the target's lifetime. Why: LT0m's worry (q1, n1) is
+  answered by where held paths go, so LT1x doesn't need LT1b-2.
 - **LD156. Two passes.** Pass 2 runs only when the summary is non-empty,
-  and rechecks only the functions that call an xpart function.
-  `check_funcs` uses the last whole-program summary plus its own pass 1.
+  and rechecks only the functions that call an xpart function. It
+  replaces their diagnostics and their drop plans (*LT1x0b*, NIT 4).
+  `check_funcs` uses the last whole-program summary, makes an instance
+  xpart if its template is, adds its own pass 1, and closes over its
+  `ids`' calls.
   Why: the governing rule holds by construction (no event is added to
   any program LT1 compiles), with no compile-time cost for them. Merges
   only drop records, which R1's verdict doesn't read, so pass 2's flags
@@ -40642,18 +40842,48 @@ they join §38.10's list when merged.
   LT1x-a alone is dead code (nothing sets the flag), sound and
   governing-equal by construction, and testable with the seeding hook.
 
-**11 decisions** (LD150–LD160).
+*Added in LT1x0b:*
+
+- **LD161. R1 (d) reads a type parameter as possibly holding a writable
+  view** (`holds_writable`'s `Type::Param(_) => true`, types.rs:735, kept),
+  so the peek in a generic `Lexer<'a, T>` is refused (c12, the review's
+  MINOR 2). Why: the template's check decides. Reading `T` as read-only
+  needs every type argument a struct can take to hold no writable view.
+  U refuses view-like type arguments today, but its tiers (VB15's
+  `vs_self`, J's call-only, V-a's `view_pending`) and LT2's coming change
+  to them (§38.29) make that more than a simple, clearly sound rule.
+  Cost: c12. **For LT2's design:** if LT2 admits only read-only views as
+  struct type arguments, (d) may then read `T` as holding no writable
+  view, and c12 is won.
+- **LD162. A value read through a view the target holds stays refused
+  across parts** (c11, the review's MINOR 1: `self.x = self.sv.r1`). Why:
+  the value's loans are what `S` holds, which the caller's set for `o`
+  doesn't hold. Storing it into `o` is a flow, LT1+'s store effect, and
+  not a permutation. R6 gives it a note.
+- **LD163. R5's details** (the review's NIT 4). Pass 2 replaces the
+  rechecked functions' drop plans with their diagnostics, and an instance
+  is xpart if its template is. Why: one source for the plans
+  `drops::apply` reads, and mono's recheck (invariant 9's safety net)
+  then sees the merges that the template's check made.
+
+**14 decisions** (LD150–LD163; LT1x0 had 11).
 
 #### 38.28.11 What LT1x refuses that rustc accepts
 
-c01–c06 and c08–c10:
-- a cross-part store through a local view, a part's view or a held view
-  field;
+c01–c06 and c08–c13:
+- a cross-part store through a view of a local, a part's view or a held
+  view field;
 - one in a target with a writable view;
-- xpart code in a trait's method, a closure or a function value;
-- the forget form's precision (c06);
+- xpart code in a trait's method (a provided body included), a closure
+  or a function value;
+- the forget form's precision for a lent tuple (c06);
 - a child stored across parts;
-- a writable `take` across parts.
+- a writable `take` across parts;
+- *LT1x0b*: a value read through a held view field (c11, LD162);
+- the peek in a generic view struct (c12, LD161);
+- a whole store through a view of an owner (c13, R1 f).
+
+*LT1x0b*: the review's c11 is now accepted, as w14.
 
 c07 is LT1b-2's. LT1+'s setters stay as they were.
 
@@ -40682,13 +40912,73 @@ c07 is LT1b-2's. LT1+'s setters stay as they were.
    One missed route is K2 again.
 3. **X5, exact origins after a permutation.** I found three consumers
    (`held_write`, `ret_class`, `Part`). If a fourth reads an exact origin
-   to narrow loans, it is unsound after an xpart call.
+   to narrow loans, it is unsound after an xpart call. (The review found
+   the same three, at loans.rs :611, :1101/:1119 and :1034.)
 4. **The size of LT1x-a's plumbing.** `Builder::build` gains a
    parameter at every call site, and mono's `check_funcs` needs the
-   thread-local summary. +220 is the estimate. The plumbing could be
+   thread-local summary. +270 is the estimate (*LT1x0b*; LT1x0: +220). The plumbing could be
    +100 more if `Builder` is built in more places than I found
    (`check_with`, `held_classes`, and through them mono).
-5. **c06's cost in real programs.** The forget form costs only TH's
-   tuples, and I found no corpus program that peeks a lexer held in a
-   tuple beside a writable view. If LT1x's corpus finds them, LD106's
-   per-place union (keyed on the summary) is the upgrade.
+5. **The merge's cost in real programs** (*redone in LT1x0b*, MAJOR 2).
+   LT1x0's query ("a lexer held in a tuple beside a writable view") was
+   the wrong one. The whole forget reached every tuple of every
+   transitive caller. The query that measures the merge asks which
+   functions call an xpart function and then read a forgotten record.
+   - **Against the corpora today**
+     (~/.cache/kl-lt1x-tmp/corpusq/q.py, `q.json`; LT1 26b34e0, `build
+     --emit-ll`; 2,203 programs: the V-b1 corpus 1,210, lt-progs 360,
+     boundary 101, the LT1 corpus 532): LT1 accepts 1,220.
+     - 81 are refused only by held writes (39 V-b1 corpus, 39 lt-progs,
+       3 boundary, 0 LT1 corpus).
+     - Every one of the 78 V-b1 corpus and lt-progs programs is a setter
+       (`self.f = t`, `t` another parameter: R1 (c)).
+     - The 3 boundary ones store through a view of a local (`ph.a = ..`:
+       R1 (a)).
+     - So **no corpus program becomes xpart**, and the existing corpora
+       can't measure the merge's cost at all.
+   - **The measurement plan.** LT1x's corpus gate (§38.28.7), with
+     LT1x-b:
+     - count the functions that call an xpart function;
+     - among them, those that read, after the call, a record the merge
+       forgot (an `Elems`, `Args` or `ElemAssign` check, or a fact,
+       naming a variable R4 forgot);
+     - and of those, how many LT1x refuses while rustc accepts.
+
+     The corpus crosses a lexer-holding tuple, a parser with a writable
+     output, and an unrelated tuple, each in an xpart caller. If the
+     count of refusals rustc accepts is more than c06's class, the
+     upgrade is LD106's per-place union inside Λ.
+6. **The precise merge's choice of variables** (*LT1x0b*, X7, §38.28.3
+   item 3 (ii)). Its weakest step is that a snapshot standing for `T`'s
+   memory always has a set holding `T`'s loans. I argued it from "a live
+   view of `T` blocks a writable lend of `T` unless the call is made
+   through it". A reviewer should try a snapshot that outlives its view's
+   last use but is still read through, or a temporary's records. If one
+   breaks it, LD150's fallback (the whole forget) is one line.
+
+#### 38.28.13 LT1x0b: the review's answers
+
+The independent review of LT1x0 (~/.cache/kl-lt1x-review/review1.md,
+probes in r1/) found 0 BLOCKER, 2 MAJOR, 2 MINOR and 4 NIT. It found the
+forget form monotone, X4 and X5 as stated, the routes into xpart code
+covered except provided bodies, the governing rule holding, and the sizes
+honest. Each finding is answered in the text above, marked *LT1x0b*. The
+review's probes are in this round's set (`gen.py`), and `run.py`'s
+store-back variants show s20 and s21 reach their attack on LT1 (`acc 1`).
+
+| Finding | Answer | Where |
+|---|---|---|
+| **MAJOR 1**: a trait's provided body escapes R1 (e) and R3 (s20: m0 through a `dyn` call of a provided `step` that calls `perm`) | Fixed as proposed: `is_trait_method(prog, f) = f.trait_decl.is_some() \|\| trait_method_of(base(f)).is_some()`, decided on the `Program`, used by R1 (e) and R3; provided bodies named in R3, X1, X2, LD152 and the unit tests; s20 and s21 (the store itself in a provided body) added | R1 (e), R3, X1, X2, LD152, §38.28.7 |
+| **MAJOR 2**: the whole forget drops unrelated variables' records in every transitive caller (c11) | The coordinator's preferred precise form. `Ev::Merge { lent }` forgets only the locals that the lent closure Λ marks and the variables whose sets meet Λ. The argument is that the callee writes only memory reached from what it was lent, and every record about that memory is on such a variable (X7). c11 is accepted (w14). c06 stays a cost. The whole forget is the stated fallback. §38.28.12 item 5's query was redone over 2,203 corpus programs: no program becomes xpart (all 81 held-write-only refusals are setters or go through a view of a local), so the measurement is LT1x's corpus gate, as planned there | R4, §38.28.3 item 3, X3, X7, LD150, §38.28.12 items 5–6 |
+| **MINOR 1**: `self.x = self.sv.r1` (c13) refused, unlisted, no note | Kept refused. The value's loans are what `S` holds, which the caller's `o` doesn't hold, so storing it is a flow (LT1+). Listed as c11, with R6's (b) note | R1 (b), R6, LD162, §38.28.11 |
+| **MINOR 2**: the peek in a generic `Lexer<'a, T>` (c14) refused by (d), unlisted | Kept refused. Reading `T` as read-only would rest on U's tiers and LT2's coming change, which is not a simple rule. Listed as c12, with R6's note, and LT2 is told the condition that would win it | R1 (d), R6, LD161, §38.28.11 |
+| **NIT 1**: LD155's "owners are `static_only`" is false for `*all = rev(all)` (n01) | Fails closed: new R1 (f), a view-struct or view-enum target and a non-empty path. n01 is c13, a cost. LD155's assertion is restated for the paths (f) admits | R1 (f), LD155, §38.28.9 |
+| **NIT 2**: gate (1)'s wording; tests/fail programs whose verdicts change | (1) is worded as (3). LT1x-b's row lists `viewstructs_writes_q12b.kl` and `viewstructs_writes_q49.kl`, both moving to tests/run, and `viewstructs_writes_swap2.kl`, which loses `r.a`. The other 40 held-write tests/fail programs keep their verdicts | §38.28.6 (1), §38.28.7 |
+| **NIT 3**: R1 (a)'s prose against its test (a copy of the parameter view passes) | The wording now says "a view of a local of this function, or of a part" is refused, and that a copy of the parameter view (`let q = lx`, `let q = &*self`) is the same value and accepted. w15 and a unit test pin it | R1 (a), LD153, §38.28.7 |
+| **NIT 4**: pass 2's drop plans; mono's instances | Pass 2 replaces the plans with the diagnostics. `check_funcs` makes an instance xpart if its template is, and closes over its `ids`' calls | R5, LD156, LD163 |
+
+**What changed in size and decisions.**
+- **Size.** ≈ +420 src (LT1x-a +270, LT1x-b +120, LT1x-c +30) and +170
+  unit tests, against LT1x0's +350 and +150. The range is +350 to +650.
+- **Decisions.** 14: LD150, LD152, LD153, LD155 and LD156 revised, and
+  LD161–LD163 new.

@@ -1842,33 +1842,32 @@ BLOCKER and 0 MAJOR, the governing rule, the board); if LT1's fourth
 fix round's verification still finds a BLOCKER, LT1 stops at a clean
 commit with its open holes recorded here.
 
-**LT1x designed** (2026-12-05, branch `lt1x`, plan §38.28; nothing built).
-LT1x covers cross-part stores and the merge. It wins the lexer's peek,
-q12b and `w06` with nothing written.
+**LT1x designed** (2026-12-05, branch `lt1x`, plan §38.28; nothing built;
+revised in LT1x0b after its review, §38.28.13). LT1x covers cross-part
+stores and the merge. It wins the lexer's peek, q12b and `w06` with
+nothing written.
 - **Cross-part stores.** `held_write` accepts a store that Vbf-23 refuses
-  when the via is a parameter's own held value, the value comes from the
-  same held value with loans in its held set, the target holds no
-  writable view, and the function is plain: not a closure, a trait's
-  method or an `export fn`.
-- **The `xpart` summary.** It is reachability over direct calls from the
-  functions that make such a store.
-- **The merge.** It is the forget form: after a call of an xpart
-  function, every per-path record (`eloans`, TH's facts) is dropped.
-- **What reaches an xpart function.** Only direct calls: a function value,
-  a closure call or a trait's method (`Drop` included) that would reach
-  one is refused "not yet".
-- **Answers.** The verification's m1–m3 are refused, and a6/a7/a8/a10/a11
-  keep LT1's verdicts. One lifetime per declaration is kept, so LT1b-2
-  isn't needed. §38.28.9 says where LT1b-2 extends the rules.
-- **The governing rule** holds by construction: in a program LT1 compiles,
-  nothing sets the summary, so no event changes. cmp.py checks it
-  against LT1 and against main.
-- **Probes.** 53 with Rust twins (~/.cache/kl-lt1x-tmp/probes): none
-  accepted that rustc refuses, and 10 costs.
-- **Size.** ≈ +350 src and +150 unit tests, in three steps: LT1x-a (the
-  summary, the merge, the gates), LT1x-b (the store rule), LT1x-c (tools
-  and the guide).
-- **Decisions** LD150–LD160 (11), decided by Claude, for Graham to
+  when all of these hold: the via is a parameter's own held value (or a
+  copy of it); the value comes from the same held value, with loans in
+  its held set; the target is a view struct or enum holding no writable
+  view; the path is non-empty; and the function is plain (not a closure,
+  a trait's method or provided body, or an `export fn`).
+- **The `xpart` summary.** It is reachability over direct calls.
+- **The merge.** After a call of an xpart function, the caller forgets
+  the per-path records of the variables that the call's lent closure
+  reaches, and only those.
+- **What reaches an xpart function.** Only direct calls: function values,
+  closures and trait methods (provided bodies included) that would reach
+  one are refused "not yet".
+- **Answers.** The verification's m1–m3 are refused, and
+  a6/a7/a8/a10/a11 keep LT1's verdicts.
+- **The governing rule** holds by construction: nothing sets the summary
+  in a program LT1 compiles.
+- **Probes.** 60 with Rust twins: none accepted that rustc refuses, and
+  13 costs. No corpus program becomes xpart.
+- **Size.** ≈ +420 src and +170 unit tests, in three steps (LT1x-a, LT1x-b,
+  LT1x-c).
+- **Decisions** LD150–LD163 (14), decided by Claude, for Graham to
   review.
 
 ## 2. Open: the language
