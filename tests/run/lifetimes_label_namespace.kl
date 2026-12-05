@@ -1,0 +1,26 @@
+// Milestone LT1 (plan §38.3.2, LD4, u15): labels and lifetimes are
+// separate namespaces; `'_` in a body means nothing (LD112); `T: 'a` is
+// parsed and ignored (LD115).
+
+fn f<'a>(x: str<'a>) -> str<'a> {
+    var n = 0;
+    'a: loop {
+        n += 1;
+        if n > 2 {
+            break 'a;
+        }
+    }
+    x
+}
+
+fn g<'a, T: 'a>(x: str<'a>, t: T) -> str<'a> {
+    x
+}
+
+fn main() {
+    let t = format("x");
+    let s: str<'_> = f(t[..]);
+    print(s, g(s, 5), "\n");
+}
+
+// out: xx

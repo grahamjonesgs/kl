@@ -554,7 +554,7 @@ impl<'a> Loans<'a> {
     /// is `H_p` itself), held child (each descends from it), or place; the
     /// part, the common start of where the returned views lie in what `p`
     /// holds (None: it returns no view, ⊤). No errors are reported.
-    pub fn classify(&mut self) -> (crate::borrow::HeldClass, Option<(Vec<u32>, bool)>) {
+    pub fn classify(&mut self, src: Option<usize>) -> (crate::borrow::HeldClass, Option<(Vec<u32>, bool)>) {
         use crate::borrow::HeldClass;
         let states = self.fixpoint();
         for (b, st) in states.iter().enumerate() {
@@ -562,7 +562,7 @@ impl<'a> Loans<'a> {
             let mut st = st.clone();
             for i in 0..self.cfg.blocks[b].evs.len() {
                 if let Ev::Ret(v, _) = &self.cfg.blocks[b].evs[i] {
-                    let r = self.ret_class(&st, *v);
+                    let r = self.ret_class(&st, *v, src);
                     self.rets.borrow_mut().push(r);
                 }
                 self.step(&mut st, b, i, None);
@@ -585,14 +585,18 @@ impl<'a> Loans<'a> {
     }
 
     /// One returned view's class and part (`classify`).
-    fn ret_class(&self, st: &State, v: Var) -> (crate::borrow::HeldClass, Option<(Vec<u32>, bool)>) {
+    fn ret_class(&self, st: &State, v: Var, src: Option<usize>) -> (crate::borrow::HeldClass, Option<(Vec<u32>, bool)>) {
         use crate::borrow::HeldClass;
         let ls = st.get(v);
         if ls.is_empty() {
             return (HeldClass::Copy, None);
         }
         let held = self.held_loans.borrow();
-        let Some(&(h, hv)) = held.values().next() else { return (HeldClass::Place, Some((Vec::new(), false))) };
+        let entry = match src {
+            Some(p) => held.get(&p),
+            None => held.values().next(),
+        };
+        let Some(&(h, hv)) = entry else { return (HeldClass::Place, Some((Vec::new(), false))) };
         let mut class = HeldClass::Copy;
         for &l in ls {
             if l == h {
@@ -958,6 +962,7 @@ impl<'a> Loans<'a> {
             }
             Ev::Drop { id, span, call: Some(name), .. } if check && self.live_drops.contains(id) => self.across_call(st, b, i, *span, name, &mut errs),
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
+            Ev::Static(v, span, head) if check => self.static_arg(st, *v, *span, head, &mut errs),
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
             Ev::Captures(caps, span) if check => self.apart_captures(st, caps, *span, &mut errs),
             Ev::Elems(elems, span) if check => self.apart_elems(st, elems, *span, &mut errs),
@@ -1087,8 +1092,8 @@ impl<'a> Loans<'a> {
             let l = nl.iter().next().copied().unwrap_or(0);
             return Some((
                 Diag::error(span, format!("can't store {what} in `{dest}` through `{holder}`: through a view, a `{ty}` may only take static values"))
-                    .note(None, format!("the views `{dest}` holds are what whoever lent `{holder}` knows of; a view stored through `{holder}` would outlive what it views without them knowing (storing through a view needs named lifetimes, which Kl doesn't have yet)"))
-                    .help("store into the owner where it is a local variable; through a view, store only static values (a view from elsewhere needs named lifetimes, which Kl doesn't have yet)"),
+                    .note(None, format!("the views `{dest}` holds are what whoever lent `{holder}` knows of; a view stored through `{holder}` would outlive what it views without them knowing (a setter through a view needs store effects, which Kl doesn't have yet)"))
+                    .help("store into the owner where it is a local variable; through a view, store only static values (a view from elsewhere needs a setter's store effects, which Kl doesn't have yet)"),
                 l,
                 4,
             ));
@@ -1126,9 +1131,13 @@ impl<'a> Loans<'a> {
         };
         let l = nl.iter().next().copied().unwrap_or(0);
         Some((
-            Diag::error(span, format!("can't store {what} in `{dest}`: through `{holder}`, a `{ty}` may only take views of what it holds"))
-                .note(None, note)
-                .help(format!("build a new `{ty}` where it is kept (`x = {ty} {{ .. }}`), or keep an index instead of the view")),
+            {
+                let d = Diag::error(span, format!("can't store {what} in `{dest}`: through `{holder}`, a `{ty}` may only take views of what it holds")).note(None, note);
+                // (LD48, LD111: a signature that names the struct's
+                // lifetime doesn't make a setter.)
+                let d = if self.prog.regions_of(self.f).is_some() { d.note(None, "a lifetime in the signature doesn't change this: a setter (storing another value's views through a view) needs store effects, which Kl doesn't have yet") } else { d };
+                d.help(format!("build a new `{ty}` where it is kept (`x = {ty} {{ .. }}`), or keep an index instead of the view"))
+            },
             l,
             4,
         ))
@@ -1816,9 +1825,108 @@ impl<'a> Loans<'a> {
         }
     }
 
+    /// LD31 (milestone LT1, plan §38.5.1): a value given at a `'static`
+    /// position holds no loan but a copy of a `'static` placeholder (a
+    /// view made through one, a child, is no copy: it views a part the
+    /// caller may change).
+    fn static_arg(&self, st: &State, v: Var, span: Span, head: &str, errs: &mut Vec<Found>) {
+        let regions = self.prog.regions_of(self.f);
+        for &l in st.get(v) {
+            let ln = &self.loans[l as usize];
+            let ok = match (ln.param, &ln.path.root) {
+                (Some(p), Root::Param(_) | Root::Held(_)) if ln.path.proj.is_empty() => {
+                    let held = matches!(ln.path.root, Root::Held(_));
+                    regions.zip(self.f.params.iter().position(|&q| q == p)).is_some_and(|(r, k)| r.all_static(k, held))
+                }
+                _ => false,
+            };
+            if ok {
+                continue;
+            }
+            let what = path_text(self.prog, self.f, &ln.path);
+            let site = self.site_span(l);
+            let d = Diag::error(span, format!("{head}, but this holds a view of `{what}`, which may not live that long"));
+            let d = if site == span || site.hi <= site.lo { d } else { d.note(Some(site), "the view is taken here") };
+            let d = d.note(None, "a `'static` position takes only views of what lives as long as the program (string literals, constants, a `'static` parameter's views)");
+            errs.push((d, l, 5));
+            return;
+        }
+    }
+
+    /// `Ev::Ret` by labels (milestone LT1, plan §38.5.1, LD113): in a
+    /// function routed by its lifetimes, every loan a returned view holds
+    /// is made through a parameter's placeholder whose lifetimes all
+    /// outlive the result's (the caller routes it by them), or none.
+    fn returned_lt(&self, r: &crate::names::regions::FnRegions, st: &State, v: Var, span: Span, errs: &mut Vec<Found>) {
+        let fname = &match self.prog.funcs.iter().position(|g| std::ptr::eq(g, self.f)) {
+            Some(id) => self.prog.msg_name(id),
+            None => crate::names::shown(&self.f.name),
+        };
+        let k_of = |p: usize| self.f.params.iter().position(|&q| q == p);
+        for &l in st.get(v) {
+            let mut anc = BTreeSet::new();
+            self.ancestors(l, &mut anc);
+            let mut wrong: Option<(usize, bool)> = None;
+            let ok = anc.iter().any(|&a| {
+                let la = &self.loans[a as usize];
+                match (la.param.and_then(k_of), &la.path.root) {
+                    (Some(k), Root::Param(_) | Root::Held(_)) => {
+                        let held = matches!(la.path.root, Root::Held(_));
+                        let ok = r.lives_for_ret(k, held);
+                        if !ok {
+                            wrong = Some((k, held));
+                        }
+                        ok
+                    }
+                    _ => false,
+                }
+            });
+            if ok {
+                continue;
+            }
+            let ln = &self.loans[l as usize];
+            let site = self.site_span(l);
+            let d = match wrong {
+                Some((k, held)) => {
+                    let p = &self.f.locals[self.f.params[k]].name;
+                    let what = if held { format!("what `{p}` holds") } else { format!("what `{p}` views") };
+                    let lts = r.labels_shown(k, held);
+                    if let crate::names::regions::Ret::E6Pending(q) = r.ret {
+                        let qn = &self.f.locals[self.f.params[q]].name;
+                        Diag::error(span, format!("`{fname}` returns a view of {what}, but its result's elided lifetime is `{qn}`'s"))
+                            .note(None, format!("with no lifetime written in the result, it views what `{qn}` views or holds (the receiver's, when there are several candidates)"))
+                            .help(format!("name the lifetime the result lives for, on `{p}` and the result: `fn f<'b>(.., {p}: ..<'b>) -> ..<'b>`"))
+                    } else {
+                    Diag::error(span, format!("`{fname}` returns a view of {what}, which lives for {lts}, but its result lives for {}", r.ret_shown()))
+                        .note(None, "the caller takes the result to view only what the parameters of the result's lifetime view (or what outlives it)")
+                        .help(format!("give `{p}` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)"))
+                    }
+                }
+                None => {
+                    let (what, gone) = match ln.path.root {
+                        Root::Local(id) if self.f.locals[id].param => (format!("`{}`, a parameter passed by value (the function's own copy)", self.f.locals[id].name), true),
+                        Root::Local(id) => (format!("`{}`, a local variable", self.f.locals[id].name), true),
+                        Root::Temp(_) => ("a temporary value".to_string(), true),
+                        Root::Global(g) => (format!("the top-level variable `{}`", crate::names::shown(&self.prog.globals[g].name)), false),
+                        Root::Param(id) => (format!("what `{}` views", self.f.locals[id].name), false),
+                        Root::Held(id) => (format!("what `{}` holds", self.f.locals[id].name), false),
+                    };
+                    let msg = if gone { format!("`{fname}` returns a view of {what}, which is gone when `{fname}` returns") } else { format!("`{fname}` returns a view of {what}, but its result lives for {}", r.ret_shown()) };
+                    Diag::error(span, msg).note(None, "a returned view must view what a parameter of the result's lifetime views; return a value instead (a copy, an owner, or an index)")
+                }
+            };
+            let d = if site == span || site.hi <= site.lo { d } else { d.note(Some(site), "the view is taken here") };
+            errs.push((d, l, 5));
+            return;
+        }
+    }
+
     /// The one-input rule in the body: a returned view must view what
     /// the view parameter views (or be static).
     fn returned(&self, st: &State, v: Var, span: Span, errs: &mut Vec<Found>) {
+        if let Some(r) = self.prog.regions_of(self.f) {
+            return self.returned_lt(r, st, v, span, errs);
+        }
         // An instance's are its template's (invariant 9).
         let views: Vec<usize> = self.prog.sources_of(self.f).into_iter().map(|i| self.f.params[i]).collect();
         if views.len() > 1 {
@@ -2245,7 +2353,7 @@ impl<'a> Loans<'a> {
                 Vec::new()
             }
             Ev::Borrow { place, span, .. } | Ev::Read { place, span, .. } | Ev::Write { place, span, .. } | Ev::Move { place, span, .. } => view(place).map(|v| (v, Some(*span))).into_iter().collect(),
-            Ev::Use(v, span) | Ev::Ret(v, span) | Ev::Activate(v, span, _) => vec![(*v, Some(*span))],
+            Ev::Use(v, span) | Ev::Ret(v, span) | Ev::Static(v, span, _) | Ev::Activate(v, span, _) => vec![(*v, Some(*span))],
             Ev::Args(args, span) => args.iter().map(|(v, _)| (*v, Some(*span))).collect(),
             Ev::Captures(caps, span) => caps.iter().map(|c| (c.0, Some(*span))).collect(),
             Ev::Elems(elems, _) => elems.iter().map(|e| (e.var, Some(e.span))).collect(),
@@ -2584,7 +2692,7 @@ fn th_vars(ev: &Ev) -> (Vec<Var>, Vec<Var>) {
         Ev::Copy { dst, srcs } => (srcs.clone(), vec![*dst]),
         Ev::Clear(v) | Ev::Param(v, _) | Ev::ParamPart(v, _, _) | Ev::ParamHeld(v, _, _) | Ev::Valid { dst: v, .. } => (Vec::new(), vec![*v]),
         Ev::HeldWrite { new, via, .. } => ([*via].into_iter().chain(*new).collect(), Vec::new()),
-        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) => (vec![*v], Vec::new()),
+        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) | Ev::Static(v, _, _) => (vec![*v], Vec::new()),
         Ev::Read { place, .. } | Ev::Write { place, .. } | Ev::Move { place, .. } => (view(place), Vec::new()),
         Ev::Args(args, _) => (args.iter().map(|a| a.0).collect(), Vec::new()),
         Ev::Captures(caps, _) => (caps.iter().map(|c| c.0).collect(), Vec::new()),
@@ -2697,7 +2805,7 @@ fn transfer(ev: &Ev, live: &mut BTreeSet<Var>, drops: &BTreeSet<u32>) {
         Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::ParamHeld(dst, _, _) => {
             live.remove(dst);
         }
-        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) => {
+        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) | Ev::Static(v, _, _) => {
             live.insert(*v);
         }
         Ev::HeldWrite { new, via, .. } => {

@@ -63,6 +63,8 @@ use crate::types::{owns, view_like, view_writes, Type, View};
 pub fn check(prog: &Program, diags: &mut Diags) -> Vec<(usize, crate::drops::FnDrops)> {
     let all: Vec<usize> = (0..prog.funcs.len()).collect();
     let classes = held_classes(prog);
+    #[cfg(debug_assertions)]
+    elision_agrees(prog);
     let plans = check_with(prog, &all, diags, &classes);
     view_items(prog, diags, &classes);
     LAST_CLASSES.with(|c| *c.borrow_mut() = Some(classes));
@@ -171,13 +173,40 @@ pub enum HeldClass {
 /// target and whose result is a view.
 pub type Classes = HashMap<usize, (HeldClass, Option<(Vec<u32>, bool)>)>;
 
+/// LD103 (milestone LT1, plan §38.25.4): for every signature with no
+/// written lifetime, the elided routing `Regions` gives equals main's,
+/// V-b1's and LT-S's: `sources_of`, and E6-pending exactly where
+/// `held_classes` judges the function. A debug build's assertion.
+#[cfg(debug_assertions)]
+fn elision_agrees(prog: &Program) {
+    use crate::names::regions::Ret;
+    let d = prog.defs();
+    for f in &prog.funcs {
+        let Some(r) = f.regions.as_deref() else { continue };
+        if r.by_regions || r.trait_fn || f.inst.is_some() || f.trait_decl.is_some() || r.ret == Ret::NotView {
+            continue;
+        }
+        let srcs = prog.sources_of(f);
+        assert_eq!(r.sources(), srcs, "LD103: `{}`'s elided routing differs from sources_of ({:?})", f.name, r);
+        let held = matches!(srcs[..], [k] if crate::types::viewed_struct(&f.locals[f.params[k]].ty, &d).is_some());
+        assert_eq!(matches!(r.ret, Ret::E6Pending(_)), held, "LD103: `{}`'s E6-pending differs from held_classes' candidates", f.name);
+    }
+}
+
 /// The functions `held_classes` judges: (function, its view parameter).
 fn held_candidates(prog: &Program) -> Vec<usize> {
     let d = prog.defs();
     (0..prog.funcs.len())
         .filter(|&i| {
             let f = &prog.funcs[i];
-            !f.bodiless() && view_like(&f.ret, &d) && matches!(prog.sources_of(f)[..], [k] if crate::types::viewed_struct(&f.locals[f.params[k]].ty, &d).is_some())
+            // (A signature routed by its lifetimes, milestone LT1, LD102:
+            // its E6-pending result, or one routed from one parameter's
+            // held lifetimes only, LD20.)
+            let one = match prog.regions_of(f) {
+                Some(r) => matches!(r.sources()[..], [k] if r.held_only(k)),
+                None => true,
+            };
+            !f.bodiless() && view_like(&f.ret, &d) && one && matches!(prog.sources_of(f)[..], [k] if crate::types::viewed_struct(&f.locals[f.params[k]].ty, &d).is_some())
         })
         .collect()
 }
@@ -257,7 +286,9 @@ pub fn held_classes(prog: &Program) -> Classes {
         queued.remove(&i);
         let f = &prog.funcs[i];
         let cfg = Builder::build(prog, f, &classes);
-        let (c, p) = crate::loans::Loans::new(prog, f, &cfg).classify();
+        // (A signature routed by its lifetimes: its source's held loan.)
+        let k = prog.regions_of(f).and_then(|_| prog.sources_of(f).first().map(|&k| f.params[k]));
+        let (c, p) = crate::loans::Loans::new(prog, f, &cfg).classify(k);
         let old = classes[&i].clone();
         let class = old.0.min(c);
         let part = match (&old.1, p) {
@@ -635,6 +666,10 @@ pub enum Ev {
     Apart(Var, Var, Span),
     /// The view in `Var` is returned.
     Ret(Var, Span),
+    /// The view in `Var` goes to a `'static` position of a callee's
+    /// signature (milestone LT1, LD31): it must hold no loan, but copies
+    /// of a `'static` placeholder. The message's head.
+    Static(Var, Span, String),
     /// `take` left the zero value, which owns nothing, at the place this
     /// key names (`place_key`): until a write or a call, assigning to it
     /// drops nothing (milestone U's drop warning, the review's m1).
@@ -2387,7 +2422,7 @@ impl<'a> Builder<'a> {
                 let ty = crate::types::viewed_struct(&w.ty, &d).map_or_else(String::new, |t| crate::jlib::shown_j(&self.prog_show(&t)));
                 self.errors.push(
                     Diag::error(x.span, format!("`swap` through `{holder}`, a view of a view-holding `{ty}`, would move its views between holders"))
-                        .note(None, "whoever lent the view knows only the views it lent; a swap through it would give them views they don't know of (that needs named lifetimes, which Kl doesn't have yet)")
+                        .note(None, "whoever lent the view knows only the views it lent; a swap through it would give them views they don't know of (that needs a setter's store effects, which Kl doesn't have yet)")
                         .help("swap where the owner is a local, or assign through the view only static values"),
                 );
                 return;
@@ -2922,6 +2957,17 @@ impl<'a> Builder<'a> {
         // evaluate the parts, and a view-typed result of theirs (a str
         // literal, null) views nothing: static.
         let _done: Option<()> = match &e.kind {
+            // A function with a `'static` position as a value (milestone LT1,
+            // LD36): its `fn` type can't say it, and an indirect call
+            // wouldn't check it.
+            H::FuncRef(g, _) if self.prog.regions_of(&self.prog.funcs[*g]).is_some_and(|r| r.any_static()) => {
+                let name = self.prog.msg_name(*g);
+                self.errors.push(
+                    Diag::error(e.span, format!("`{name}` has a `'static` parameter, which a function type can't say: call it directly, or wrap it in a closure"))
+                        .note(None, "a function value's type (`fn(str)`) has no lifetimes, so a call through it couldn't check that the argument lives as long as the program"),
+                );
+                None
+            }
             H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::IrqDisable | H::RegRead(_) | H::LayoutOf(..) | H::AssocConst(..) => None,
             H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_) => unreachable!("places are handled above"),
             // A view of a view instance (milestone V-a, plan §32.8.1, VA6):
@@ -4458,6 +4504,7 @@ impl<'a> Builder<'a> {
         let mut args_w = Vec::new();
         let mut owned: Vec<&'a hir::Expr> = Vec::new();
         let mut held_lend: Vec<(Var, Var)> = Vec::new();
+        let mut arg_vars: Vec<(usize, Var)> = Vec::new();
         for (i, a) in args.iter().enumerate() {
             // An argument beyond the parameters (a C variadic function's,
             // milestone Q2) is one of its own type.
@@ -4468,7 +4515,13 @@ impl<'a> Builder<'a> {
                 Some(t) if self.view_like(t) => {
                     let v = self.arg_view(a);
                     views.push(v);
-                    if sources.contains(&i) {
+                    arg_vars.push((i, v));
+                    // (A result a signature routes from this argument's held
+                    // lifetimes only, beside other sources: a view made
+                    // through what it holds, not through it. Milestone LT1,
+                    // LD20, m1.)
+                    let held_src = sources.len() > 1 && sources.contains(&i) && self.vs(&a.ty) && callee.and_then(|f| self.prog.regions_of(&self.prog.funcs[f])).is_some_and(|r| r.held_only(i));
+                    if sources.contains(&i) && !held_src {
                         from.push(v);
                     }
                     // A view of a view struct (milestone V-b, VB41): the call
@@ -4477,6 +4530,9 @@ impl<'a> Builder<'a> {
                     if self.vs(&a.ty) {
                         let h = self.held_or_fail(v, a.span, &a.ty);
                         held_lend.push((v, h));
+                        if held_src {
+                            from.push(h);
+                        }
                         self.per_loan.insert(v);
                     } else if crate::types::holds_held(&a.ty, &self.prog.defs()) {
                         self.per_loan.insert(v);
@@ -4526,6 +4582,22 @@ impl<'a> Builder<'a> {
             }
             if let Some(&(_, h)) = held_lend.iter().find(|x| x.0 == v) {
                 self.write(Place::View(h, Vec::new()), span, WriteKind::LendHeld);
+            }
+        }
+        // A callee's `'static` positions (milestone LT1, LD31): its own
+        // value's (a `str`'s is own.rs's judgement), or what its target
+        // holds (LD113: the held set, not the place loan).
+        if let Some(r) = callee.and_then(|f| self.prog.regions_of(&self.prog.funcs[f])) {
+            for &(i, v) in &arg_vars {
+                let pname = callee.and_then(|f| self.prog.funcs[f].params.get(i).map(|&p| self.prog.funcs[f].locals[p].name.clone())).unwrap_or_default();
+                if r.static_own(i) && params.get(i).is_some_and(|t| *t != Type::Str) {
+                    self.emit(Ev::Static(v, args[i].span, format!("`{name}`'s parameter `{pname}` is `'static`")));
+                }
+                if r.static_held(i)
+                    && let Some(&(_, h)) = held_lend.iter().find(|x| x.0 == v)
+                {
+                    self.emit(Ev::Static(h, args[i].span, format!("what `{name}`'s parameter `{pname}` holds is `'static`")));
+                }
             }
         }
         self.emit(Ev::Call(span, name.to_string()));

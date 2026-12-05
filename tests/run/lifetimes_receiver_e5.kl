@@ -1,0 +1,24 @@
+// Milestone LT1 (plan §38.4.1, E5): a method with the receiver and
+// another view parameter that the result could view returns a view of
+// the receiver (Rust's rule 3), where main refused the signature.
+
+struct Doc<'a> { title: str }
+
+impl Doc {
+    fn label(self, prefix: str) -> str {
+        if prefix.len > 10 { "" } else { self.title }
+    }
+}
+
+fn main() {
+    let t = format("Title");
+    let d = Doc { title: t[..] };
+    var r = "";
+    {
+        let p = format("p");
+        r = d.label(p[..]);
+    }
+    print(r, "\n");
+}
+
+// out: Title

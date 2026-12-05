@@ -6,8 +6,8 @@ display, two RGB LEDs and a UART. Its syntax is close to Rust's, and so is
 its memory model, simpler: there is no garbage collector, each piece of heap
 memory has one owner, and the owner gives the memory back automatically where
 its scope ends (RAII), with `free`, `drop` and `defer` for releasing it
-earlier. The compiler checks ownership as Rust does, with no lifetimes to
-write: the pointers and slices that borrow memory can't outlive it or watch it
+earlier. The compiler checks ownership as Rust does, with lifetimes to write
+only where a signature needs them: the pointers and slices that borrow memory can't outlive it or watch it
 change (chapter 6).
 
 The compiler is `klc`. It is written in Rust, turns Kl into LLVM IR, and

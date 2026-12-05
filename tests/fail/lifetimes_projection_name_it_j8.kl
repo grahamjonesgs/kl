@@ -1,0 +1,19 @@
+// Milestone LT1, fix LT1f-5 (the fix verification's MINOR 1, probe j8): a
+// written signature whose projection result has two candidate lifetimes
+// gets "name the lifetime" once the traits are known.
+
+trait Get { type Out; fn get(self) -> *const Self.Out; }
+struct B { v: i64 }
+impl Get for B { type Out = i64; fn get(self) -> *const i64 { &self.v } }
+struct C { v: [dyn]i64 }
+impl Get for C { type Out = i64; fn get(self) -> *const i64 { &self.v[0] } }
+fn pick<'a, T: Get>(t: *const T, u: *const T, n: str<'a>) -> *const T.Out { t.get() }
+fn main() {
+    var z = 0;
+    var r: *const i64 = &z;
+    { var y = C { v: [] }; y.v.push(8); r = pick(&y, &y, "n"); }
+    var w = C { v: [] }; w.v.push(99);
+    print(*r, "\n");
+}
+
+// error: `pick` returns a view, but its parameters have several lifetimes it could view: name the lifetime the result lives for

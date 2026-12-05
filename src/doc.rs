@@ -1475,6 +1475,33 @@ impl Set {
         out
     }
 
+    /// A function's generics with its lifetimes first (milestone LT1):
+    /// `<'a, 'b: 'a, T: Ord>`.
+    fn lifetime_generics_pieces(&self, lts: &[ast::LifetimeParam], list: &[ast::GenericParam]) -> Vec<Piece> {
+        if lts.is_empty() {
+            return self.generics_pieces(list);
+        }
+        let mut out = vec![piece("<", "", None)];
+        for (k, l) in lts.iter().enumerate() {
+            if k > 0 {
+                out.push(piece(", ", "", None));
+            }
+            out.push(piece(&format!("'{}", l.name.name), "kw", None));
+            for (j, b) in l.bounds.iter().enumerate() {
+                out.push(piece(if j == 0 { ": " } else { " + " }, "", None));
+                out.push(piece(&format!("'{}", b.name), "kw", None));
+            }
+        }
+        let rest = self.generics_pieces(list);
+        if rest.len() > 2 {
+            out.push(piece(", ", "", None));
+            out.extend(rest[1..].iter().cloned());
+        } else {
+            out.push(piece(">", "", None));
+        }
+        out
+    }
+
     /// A type parameter list as written, `<T: PartialOrd + Copy, U>`, each
     /// bound linked: to the program's trait (milestone W's review), or to
     /// the built-ins page (milestone U); nothing for none.
@@ -1553,11 +1580,13 @@ impl Set {
             }
             TypeExprKind::Slice(el, kw) => {
                 out.push(piece("[]", "", builtin_link("[]T")));
+                lifetime_pieces(t, out);
                 view_kw(*kw, out);
                 self.ty_pieces(src, el, self_ty, out);
             }
             TypeExprKind::Ptr(el, kw) => {
                 out.push(piece("*", "", builtin_link("*T")));
+                lifetime_pieces(t, out);
                 view_kw(*kw, out);
                 self.ty_pieces(src, el, self_ty, out);
             }
@@ -1608,6 +1637,11 @@ impl Set {
                 let link = builtin_link(&id.name).or_else(|| self.lookup(&self.mods.key(&id.name, id.span.lo)));
                 out.push(piece(&id.name, "type", link));
                 out.push(piece("<", "", None));
+                // (Its lifetimes first, milestone LT1.)
+                for l in &t.lts {
+                    out.push(piece(&format!("'{}", l.name), "kw", None));
+                    out.push(piece(", ", "", None));
+                }
                 for (k, a) in args.iter().enumerate() {
                     if k > 0 {
                         out.push(piece(", ", "", None));
@@ -1623,6 +1657,10 @@ impl Set {
                 out.push(piece("dyn", "kw", None));
                 out.push(piece(" ", "", None));
                 self.bound_pieces(src, b, out);
+                for l in &t.lts {
+                    out.push(piece(" + ", "", None));
+                    out.push(piece(&format!("'{}", l.name), "kw", None));
+                }
             }
         }
     }
@@ -1641,8 +1679,9 @@ impl Set {
         words.push("fn");
         let mut head = kw_pieces(f.public, &words);
         head.push(piece(name, "fn", None));
-        // Its type parameters and their bounds (milestone U).
-        head.extend(self.generics_pieces(&f.generics));
+        // Its lifetimes (milestone LT1), type parameters and their bounds
+        // (milestone U).
+        head.extend(self.lifetime_generics_pieces(&f.lifetimes, &f.generics));
         let recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
         let mut params: Vec<Vec<Piece>> = Vec::new();
         for (k, p) in f.params.iter().enumerate() {
@@ -1776,6 +1815,14 @@ impl Set {
             last.text = ",".into();
         }
         out
+    }
+}
+
+/// A view's lifetime as written, `'a ` after `*` or `[]` (milestone LT1).
+fn lifetime_pieces(t: &TypeExpr, out: &mut Vec<Piece>) {
+    for l in &t.lts {
+        out.push(piece(&format!("'{}", l.name), "kw", None));
+        out.push(piece(" ", "", None));
     }
 }
 

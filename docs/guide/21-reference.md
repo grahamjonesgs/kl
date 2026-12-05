@@ -107,8 +107,10 @@ n=2 3 0 0 true 200
   `1.` (a method or range may follow); `t.0.1` is two tuple fields.
 - **Characters**: `'A'` is a `u8`. **Strings**: `"text"`, which may span lines.
   Escapes `\n \t \r \0 \\ \' \" \xNN`.
-- **Labels**: `'outer`, a quote and a name with no closing quote (`'a'` is a
-  character, `'a` a label).
+- **Labels and lifetimes**: `'outer`, a quote and a name with no closing
+  quote (`'a'` is a character, `'a` a label or a lifetime, by where it is
+  written: the two never meet, so a loop of a function with `'a` may be
+  labelled `'a`).
 - **Keywords**: `fn let var if else while loop for in break continue return
   struct enum match as true false defer null const box unsafe` (`unsafe
   fn` too).
@@ -320,6 +322,7 @@ unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its b
 impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
 fn name<T: B + B, U>(...) { }             struct Name<T, U> { }   enum Name<T>[: int] { }   (generics: below)
 struct Name<'a> { f: str, v: []const T }  enum Name<'a> { W(str) }   (a view struct or enum: chapter 6; below)
+fn name<'a, 'b: 'a>(x: str<'a>, p: *'b const T) -> str<'a> { }   (named lifetimes: chapter 6; below)
 impl<T: B, U> Name<T, U> { ... }          (an `impl` of a generic type, for all of it)
 trait Name [: B + B] { fn ...; fn ... { } }   impl Trait for Type { fn ... }   #[derive(PartialOrd, Ord)]   (traits: below)
 test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 15)
@@ -373,13 +376,17 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
 ## Generics
 
 ```text
-generics   = "<" gparam { "," gparam } [ "," ] ">"
-gparam     = NAME [ ":" BOUND { "+" BOUND } ]
+generics   = "<" { lparam "," } gparam { "," gparam } [ "," ] ">"  |  "<" lparam { "," lparam } [ "," ] ">"
+lparam     = LIFETIME [ ":" LIFETIME { "+" LIFETIME } ]          (lifetimes first; milestone LT1)
+gparam     = NAME [ ":" ( BOUND | LIFETIME ) { "+" ( BOUND | LIFETIME ) } ]   (`T: 'a` is ignored)
 fn_decl    = ... "fn" NAME [ generics ] "(" ...
 struct     = "struct" NAME [ marked ] "{" ...
 enum       = "enum" NAME [ marked ] [ ":" TYPE ] "{" ...
 marked     = generics | "<" LIFETIME { "," gparam } [ "," ] ">"     (the view mark: one lifetime, first; milestone V-b)
-impl       = "impl" [ generics ] NAME [ "<" NAME { "," NAME } ">" ] "{" ... "}"
+impl       = "impl" [ generics ] NAME [ "<" ( LIFETIME | NAME ) { "," NAME } ">" ] "{" ... "}"
+type      += "*" LIFETIME [ "const" ] TYPE  |  "[]" LIFETIME [ "const" ] TYPE  |  "str" "<" LIFETIME ">"
+           | NAME "<" LIFETIME { "," TYPE } ">"  |  "dyn" BOUND "+" LIFETIME      (outside a cast; milestone LT1)
+LIFETIME   = "'" NAME  |  "'static"  |  "'_"
 postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
 ```
 
@@ -447,9 +454,10 @@ A struct or enum marked with one lifetime first in its declaration's
 generics (`struct Lexer<'a> { src: str, pos: i64 }`, `struct Window<'a, T>
 { data: []const T }`, `enum Tok<'a> { Word(str), Num(i64) }`; any name but
 `'static`) is a **view struct** (chapter 6). Its uses never repeat the
-mark (`Lexer`, `impl Lexer`, `*const Lexer`); a lifetime anywhere else is
-an error with a fix deleting it, as are two lifetimes and a marked struct
-holding no view (Rust's E0392).
+mark (`Lexer`, `impl Lexer`, `*const Lexer`), or name its lifetime
+(`Lexer<'a>`, `impl<'a> Lexer<'a>`, named lifetimes below); two
+lifetimes are refused "not yet", and a marked struct holding no view is
+an error (Rust's E0392).
 
 - Its `str` fields may hold any str, and its fields may be any view
   (`[]const T`, `[]T`, `*T`, `*const T`, `*dyn Tr`, an `Option` or tuple
@@ -533,6 +541,48 @@ itself, with the loans of all it holds.
   the program's.
 - A `*dyn Tr` or `*const dyn Tr` of a view struct or enum holds its place
   and what it holds; a call through it returns a view of all of that.
+
+## Named lifetimes
+
+Milestone LT1 (chapter 6, Lifetimes). In a function's or an inherent
+method's signature:
+
+```text
+fn f<'a, 'b: 'a>(x: str<'a>, y: str<'b>) -> str<'a>   'a declared first; 'b outlives 'a
+*'a T   *'a const T   []'a T   []'a const T   str<'a>   Lexer<'a>
+'static                                              lives as long as the program
+'_                                                   elided here (in a body: nothing)
+impl<'a> Lexer<'a> { .. }   impl Lexer { .. }        both name the struct's 'a inside
+```
+
+- A result's lifetime names what it views: the caller keeps borrowed the
+  arguments at the positions whose lifetime outlives it (`'a`, a `'b:
+  'a`, `'static`, and the implied `'a: 'p` of `*'p const L<'a>`), and the
+  body may return only views of those (a view made through one too), or
+  static ones. Where one position of a parameter carries several
+  lifetimes (a tuple `(str<'a>, str<'b>)`), all of them must outlive it.
+- Unwritten lifetimes keep the meaning the rules above give: each
+  parameter has one lifetime for its own value and one for what the
+  struct it views holds; the result takes the one candidate parameter's
+  (the one-input rule), a view struct's held lifetime when the body
+  returns what it holds (held elision), the receiver's when the receiver
+  and another parameter are candidates, or `'static` with none. A `str`
+  behind a view or in an array's, slice's or `[dyn]`'s element is
+  `'static`.
+- A `'static` position takes only static values: a `str` own.rs proves
+  static, any other view holding no loan; for `*const L<'static>`, what
+  the argument's struct holds. A function with a `'static` parameter
+  can't become a function value.
+- Not yet: two lifetimes in one struct or enum, lifetimes in a trait's
+  methods, an `impl`'s trait or associated values (but the self type's),
+  a global's type, a field (`'static`), a trait object's bound (`+ 'a`),
+  a `str` kept in storage (`*str<'a>`, `[dyn]str<'a>`), a `fn` type, a
+  `where` clause, a bound (but `T: 'a`, ignored). A lifetime in a body's
+  type is refused (`'_` means nothing there). A lifetime on `box` or
+  `*raw` is an error.
+- Where Kl differs from Rust: a signature never makes a setter (storing
+  another value's views through a view is refused as before); `Self` in
+  `impl<'a> Lexer<'a>` is `Lexer` with its lifetime elided.
 
 ## Traits
 
@@ -1869,9 +1919,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   the element just given the view and those apart from both. Like `Option`, a function with no view
   parameter can't return one holding a str. `(*T, i64)` doesn't convert to
   `(*const T, i64)`: only the outermost `*` or `[]` converts.
-- **Views can't be stored** (no lifetime annotations): a pointer, slice or
-  non-static str can't be a field, an element or a global, and a function
-  returns a view only of what its one view parameter views. Store an index or
+- **Views can't be stored** (outside view structs and owners of them): a
+  pointer, slice or non-static str can't be a field, an element or a
+  global, and a function returns a view only of what its one view
+  parameter views, or of the parameters its result's lifetime names. Store an index or
   an owner, or use a raw pointer in `unsafe` code (chapter 6). A struct
   marked `struct Lexer<'a>` holds views, and is a view itself.
 - **View structs** (milestone V-b1, chapter 6; Rust accepts each): none
@@ -1889,9 +1940,7 @@ error: mismatched types: expected [3]i64, found [2]i64
   writable view (`out: *[dyn]Entry`) can't be given one of its own tokens
   in a `var self` call (own the output instead); a drop that runs a
   `Drop` keeps all the struct's views to its scope's end; a copy of `x` in
-  `for x in &v` makes the loop's view writable; a lifetime in a use or an
-  `impl` header (`impl<'a> Lexer<'a>`) is refused, with a fix deleting it;
-  a view struct can't be advanced in place inside a tuple or `Option`.
+  `for x in &v` makes the loop's view writable; a view struct can't be advanced in place inside a tuple or `Option`.
 - **Owners holding views** (milestone LT-S, chapter 6; Rust accepts
   each): a store through a view of the owner (`v.push(s)` with `v:
   *[dyn]S`) takes only static values; `take` of one, `swap` through a view

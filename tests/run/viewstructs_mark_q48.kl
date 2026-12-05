@@ -1,0 +1,9 @@
+// Milestone V-b1 (plan §37.16, probe q48): `impl<'a> Rest<'a>`.
+// V-b: REF ("`'a` only marks the declaration", with a fix); rustc: `x`.
+// Milestone LT1 (LD6): accepted, as rustc accepts it.
+
+struct Rest<'a> { s: str }
+impl<'a> Rest<'a> { fn get(self) -> str { self.s } }
+fn main() { let a = format("x"); let r = Rest { s: a }; print(r.get(), "\n"); }
+
+// out: x

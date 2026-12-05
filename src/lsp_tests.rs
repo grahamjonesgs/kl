@@ -2144,3 +2144,17 @@ fn dyn_quick_fixes() {
         assert!(h.diagnostics(FIX_MAIN).is_empty(), "{t}");
     }
 }
+
+/// Milestone LT1 (plan §38.7.4): hover on a function shows its lifetimes,
+/// written and elided (numbered), and the result's.
+#[test]
+fn hover_lifetimes() {
+    let text = "struct L<'a> { s: str }\n\nfn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> {\n    x\n}\n\nfn src(p: *const L) -> str {\n    p.s\n}\n\nfn main() {\n    let l = L { s: \"x\" };\n    print(longest(src(&l), \"y\"));\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    let hover = |h: &mut Harness, line: usize, col: usize| h.request("textDocument/hover", at(FIX_MAIN, (line, col))).unwrap().to_string();
+    let a = hover(&mut h, 12, 10);
+    assert!(a.contains("lifetimes: `x`: 'a; `y`: 'a; the result: 'a"), "{a}");
+    let b = hover(&mut h, 12, 19);
+    assert!(b.contains("`p`: '1, what it holds '2; the result: `p`'s (held elision, E6)"), "{b}");
+}

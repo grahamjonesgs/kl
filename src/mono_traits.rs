@@ -459,7 +459,7 @@ impl Mono {
             inst: Some((decl, targs.clone())),
             sym,
             trait_decl: None,
-            param_drops: Vec::new(),
+            param_drops: Vec::new(), regions: None,
         };
         let id = prog.funcs.len();
         prog.funcs.push(f);

@@ -1772,6 +1772,51 @@ items) by the same route, merging each after the board tests.
   /tmp), rerun after the reboot: 101/101. The merged tree's sources are
   665944b's exactly; tests/ir.sums re-blessed on the merge: 2105 lines,
   every line of both sides kept, none changed or removed.
+  **LT1 built, its first cut** (2026-12-05, branch `lt1`, tag
+  `LT1-start`, commits LT1a, LT1b, LT1c; plan §38.26). Named lifetimes in
+  the signatures of functions and inherent methods (`fn longest<'a>(x:
+  str<'a>, y: str<'a>) -> str<'a>`, named results, `'static`, `impl<'a>
+  Lexer<'a>`, E5), one lifetime per struct or enum; hover shows them, the
+  guide has a Lifetimes section (chapter 6) and the grammar (chapter 21).
+  Not built: LT1b-2 (two lifetimes per declaration), LT1x, LT1+, LT2,
+  LT3; each refused "not yet".
+  - Decisions of the build (decided by Claude, for Graham to review),
+    LD130–LD139: a written non-`'static` lifetime on a `str` in storage
+    "not yet" (LD130); no written lifetime in a trait's methods, E5 for
+    inherent methods only (LD131); fields take only their declaration's
+    lifetime, globals, `where`, bounds, `fn` types, `+ 'a` "not yet"
+    (LD132); named held results judged by `held_classes` (LD133); LD31
+    accepts copies of a `'static` placeholder only (LD134); LD36 is "no
+    written `'static` in a function value" (LD135); `Self` under a
+    written header is elided (LD136); LD32 for `str<'static>` parameters
+    only (LD137); regions computed again after the traits' view targets
+    (LD138); the one-input error's help (LD139).
+  - Checks (plan §38.26): cmp.py against LT-S (klc-ltsf2) 0 newly
+    refused, 0 IR differences (q48 newly accepted, rustc too); the
+    review probes keep LT-S's verdicts; lt-progs, boundary and V-b1
+    corpora no verdict changed; the LT1 corpus (200 + 532 programs with
+    Rust twins) 0 refused that rustc accepts, 0 accepted that rustc
+    refuses but Kl-only judgements the elided forms already make.
+  - **LT1's built reviews** (core: 1 BLOCKER, 2 NIT; tools: 1 MAJOR, 3
+    MINOR, 7 NIT) and **the fixes LT1f-1..4** (plan §38.27): a declared
+    `'a: 'static` laundered a view (use after free) and is now "not yet",
+    every `'static` test reading the outlives closure (LD140); projection
+    results under a trait bound routed by their lifetimes; `klc doc`
+    shows lifetimes; LD139's help is code; the NITs. cmp.py against LT-S
+    and against main 0 newly refused, 0 IR differences; corpora
+    unchanged.
+  - LT1f-5 (the fix verification's 2 MINORs: j8's "name the lifetime",
+    a trait method's `box dyn + 'static`). Main 128c315 (V-b1, LT-S)
+    merged into lt1 (26b34e0); cmp.py against main 128c315's klc and
+    against klc-main 0 newly refused, 0 IR differences; cargo test release
+    and debug 214 + 11,030 each; ir.sums +36, none changed; board kits
+    built at de051ff for the supervisor to run (plan §38.27).
+  **LT1 merged** 2026-12-05 (main fast-forwarded to `lt1` 9dbf12d, code
+  de051ff; Graham's night ruling: merge if clean). Board on de051ff's
+  kits: Linux 1402/1402 plain and checked, native 101/101, bare metal
+  11/12 twice (`reaction` needs a button press, as always), board-check
+  19 PASS. Final verification 0 BLOCKER / 0 MAJOR; cmp.py against main
+  128c315 and pre-V-b1 main: 0 newly refused, 0 IR differences.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
@@ -1808,6 +1853,20 @@ is away: LT1 may be merged without him if clean (final verification 0
 BLOCKER and 0 MAJOR, the governing rule, the board); if LT1's fourth
 fix round's verification still finds a BLOCKER, LT1 stops at a clean
 commit with its open holes recorded here.
+
+**Graham's decisions of 2026-12-05:** after LT1, in order: LT1x (cross-part
+stores and the merge: the peek, q12b, w06), then LT2 (read-only views
+through generic code), with LT3's tools after each; LT1+ NOT in scope
+(held until real code needs the setters). Same merge rules for LT1x, LT2
+and LT3 as for LT1 (merge and push without him if clean; stop after a
+fourth fix round that still finds a BLOCKER). Until 20:00 as many agents
+in parallel as useful, after that 2–3 at a time. Extra streams approved:
+LT2's design at once, LT3a (LT1's tools), LT-S's follow-ups, LT1b-2 (two
+lifetimes per declaration). Plan sections and decision ranges: LT1x §38.28
+LD150–LD199; LT2 §38.29 LD200–LD249 and LD400–LD449; LT1b-2 §38.30
+LD250–LD299; LT-S follow-ups §38.31 LD300–LD319; LT3a §38.32 LD320–LD349;
+OWNFIX §38.33 LD350–LD369 (a use after free in main found by LT2's design
+review, fixed fail-closed under the 2026-12-04 ruling for such holes).
 
 **OWNFIX** (2026-12-05, branch `ownfix` from main 128c315, plan §38.33,
 LD350–LD353): LT2's design review found (BLOCKER 4) a use after free on

@@ -49,7 +49,10 @@ struct Why {
 
 impl<'a> StaticStrs<'a> {
     fn new(prog: &'a Program, f: &'a Func) -> Self {
-        let dynamic = f.locals.iter().map(|l| l.param && l.ty == Type::Str).collect();
+        // (A `str<'static>` parameter is static, milestone LT1, LD32: its
+        // callers give it only static text, LD31.)
+        let regions = prog.regions_of(f);
+        let dynamic = f.locals.iter().enumerate().map(|(id, l)| l.param && l.ty == Type::Str && !regions.zip(f.params.iter().position(|&p| p == id)).is_some_and(|(r, k)| r.all_static(k, false))).collect();
         let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()], whole: Vec::new() };
         // A str bound by a `match` (at any depth, milestone Q) is static
         // only when it was read from storage: a str field of a struct or
@@ -195,6 +198,16 @@ impl<'a> StaticStrs<'a> {
                 let def = &defs.enums[*eid];
                 for x in xs.iter().filter(|x| x.ty == Type::Str) {
                     out.push((x, format!("a value of `{}.{}`", def.name, def.variants[*vi].name)));
+                }
+            }
+            // A `str` given at a `'static` position of a signature
+            // (milestone LT1, LD31): own.rs's judgement.
+            H::Call(f, _, args) if let Some(r) = self.prog.regions_of(&self.prog.funcs[*f]) => {
+                let fd = &self.prog.funcs[*f];
+                for (k, x) in args.iter().enumerate() {
+                    if x.ty == Type::Str && r.static_own(k) && fd.params.get(k).is_some_and(|&p| fd.locals[p].ty == Type::Str) {
+                        out.push((x, format!("`{}`'s `'static` parameter `{}`", self.prog.msg_name(*f), fd.locals[fd.params[k]].name)));
+                    }
                 }
             }
             H::Append(p, xs) if matches!(&p.ty, Type::Ptr(t, _) if matches!(&**t, Type::Dyn(e) if **e == Type::Str)) => {

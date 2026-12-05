@@ -1,0 +1,13 @@
+// Milestone LT1, fix LT1f-2 (the built tools review's MAJOR, probes m1, m2):
+// a written signature whose result is a projection under a program's
+// trait bound is routed by its lifetimes once the traits are known. rustc
+// accepts the twins.
+
+trait Get { type Out; fn get(self) -> *const Self.Out; }
+struct B { v: i64 }
+impl Get for B { type Out = i64; fn get(self) -> *const i64 { &self.v } }
+fn pick<'a, T: Get>(t: *'a const T, u: *'a const T) -> *'a const T { if true { t } else { u } }
+fn pick2<'a, T: Get>(t: *'a const T, u: *const T) -> *'a const T.Out { u.get(); t.get() }
+fn main() { let x = B { v: 1 }; let y = B { v: 2 }; print(pick(&x, &y).v, *pick2(&x, &y), "\n"); }
+
+// out: 11

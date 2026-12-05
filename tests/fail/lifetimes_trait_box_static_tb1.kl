@@ -1,0 +1,22 @@
+// Milestone LT1, fix LT1f-5 (the fix verification's MINOR 2, probe tb1): a
+// trait method writing only a `box dyn`'s `+ 'static` (E8's default)
+// keeps main's two-candidate error (LD131).
+
+trait Show { fn show(self) -> i64; }
+struct N { n: i64 }
+impl Show for N { fn show(self) -> i64 { self.n } }
+trait Get { fn pick(self, x: str, b: box dyn Show + 'static) -> str; }
+struct H { s: String }
+impl Get for H { fn pick(self, x: str, b: box dyn Show + 'static) -> str { x } }
+fn main() {
+    let h = H { s: format("held") };
+    var r = "";
+    {
+        let t = format("secret");
+        r = h.pick(t[..], box N { n: 1 });
+    }
+    let u = format("XXXXXX");
+    print(r, u, "\n");
+}
+
+// error: `Get.pick` returns a view (str), but has 2 view parameters it could view (`self`, `x`)

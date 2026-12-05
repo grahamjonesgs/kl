@@ -1281,6 +1281,12 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 Some((_, t)) => format!("{what}\n\n{t}"),
                 None => what,
             };
+            // Its lifetimes, the elided ones too (milestone LT1, §38.7.4).
+            let names: Vec<String> = f.params.iter().map(|(n, _)| n.clone()).collect();
+            let what = match f.regions.as_deref().and_then(|r| r.describe(&names)) {
+                Some(t) => format!("{what}\n\n{t}"),
+                None => what,
+            };
             with_doc(md_code(&signature(a, f)) + &what, &doc_comment(a, f.span))
         }
         Def::Struct(id) => {

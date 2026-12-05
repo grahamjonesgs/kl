@@ -313,6 +313,7 @@ pub(super) fn trait_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDec
     g.traits.defs[tid.0].methods.push(TraitMethod { name: name.clone(), func: id, provided, recv: md.recv.is_some(), dispatch: crate::types::Dispatch::Unknown });
     g.func_ids.insert(key.clone(), id);
     g.funcs.push(FnSig {
+                regions: None,
         key,
         params: Vec::new(),
         param_names: f.params.iter().map(|p| p.name.name.clone()).collect(),
@@ -360,6 +361,7 @@ pub(super) fn impl_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDecl
     generics.extend(declare_params(g, &f.generics, ParamOf::Func(id), None, diags));
     g.func_ids.insert(key.clone(), id);
     g.funcs.push(FnSig {
+                regions: None,
         key,
         params: Vec::new(),
         param_names: f.params.iter().map(|p| p.name.name.clone()).collect(),
@@ -1146,9 +1148,17 @@ pub(super) fn view_targets(g: &mut Globals, module: &ast::Module, diags: &mut Di
         let Some(ast::TraitPart::Decl { .. }) = f.method.as_ref().and_then(|m| m.trait_.as_ref()) else { continue };
         let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
         let Some(rt) = &f.ret else { continue };
+        // (One that writes a lifetime is "not yet" already: milestone LT1.)
+        if super::regions::writes_lifetimes(f) {
+            continue;
+        }
         let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
         let (params, ret) = (g.funcs[id].params.clone(), g.funcs[id].ret.clone());
+        // (A trait's method takes no lifetime yet, milestone LT1: no help
+        // naming one.)
+        super::NO_LT_HELP.with(|c| c.set(true));
         g.one_input(&params, &ret, rt.span, &format!("`{}`", shown(&f.name.name)), Some(&names), true, diags);
+        super::NO_LT_HELP.with(|c| c.set(false));
     }
 }
 

@@ -1,0 +1,22 @@
+// Milestone LT1 (plan §38.25.1, M1, m1): a written lifetime inside LT-S's
+// rule 1 owners, two inputs: the result views the text the elements
+// hold, not the arrays, so an array may grow while it lives.
+
+struct L<'a> { s: str }
+
+fn pick<'a>(v: *const [dyn]L<'a>, w: *const [dyn]L<'a>) -> str<'a> {
+    if v.len > 0 { v[0].s } else { w[0].s }
+}
+
+fn main() {
+    let t = format("hello");
+    var v: [dyn]L = [];
+    v.push(L { s: t[..] });
+    var w: [dyn]L = [];
+    w.push(L { s: t[1..] });
+    let a = pick(&v, &w);
+    v.push(L { s: t[2..] });
+    print(a, " ", v.len, "\n");
+}
+
+// out: hello 2

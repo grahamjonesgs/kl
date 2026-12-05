@@ -1,0 +1,19 @@
+// Milestone LT1 (plan §38.5.3, LD33, u02): the result routes both
+// arguments' loans, so the shorter-lived text can't go while it lives.
+// rustc refuses the twin (E0597).
+
+fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> {
+    if x.len >= y.len { x } else { y }
+}
+
+fn main() {
+    let t1 = format("long text");
+    var r = "";
+    {
+        let t2 = format("short");
+        r = longest(t1[..], t2[..]);
+    }
+    print(r, "\n");
+}
+
+// error: `t2` is dropped here, at the end of its block, while a view of it is in use

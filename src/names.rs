@@ -18,6 +18,7 @@ use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, 
 
 mod dyntrait;
 mod traits;
+pub mod regions;
 pub use traits::{head_args, impl_method_wheres, MAX_PROJ_DEPTH, impl_rules, impl_method_types, inst_decl_in, into_fixes, method_decl_in, missing_methods, MethodParts, TraitFn};
 #[cfg(test)]
 pub use traits::builtin_methods;
@@ -105,6 +106,9 @@ pub struct FnSig {
     pub local_assumptions: Vec<(Type, crate::types::TraitInst)>,
     /// A trait function's receiver (milestone W).
     pub recv: Option<ast::Recv>,
+    /// Its lifetimes (milestone LT1, plan §38.5.1): None for a function
+    /// with no view parameter or result, or not yet resolved.
+    pub regions: Option<std::rc::Rc<regions::FnRegions>>,
 }
 
 /// A struct or an enum, which may have methods (milestone R).
@@ -503,7 +507,7 @@ impl Globals {
                 }
                 spans.reverse();
                 let base_hi = spans.first().map_or(te.span.hi, |s| s.lo.saturating_sub(1).max(te.span.lo));
-                let base_te = TypeExpr { kind: TypeExprKind::Name(base.clone()), span: Span { lo: te.span.lo, hi: base_hi } };
+                let base_te = TypeExpr { lts: Vec::new(), kind: TypeExprKind::Name(base.clone()), span: Span { lo: te.span.lo, hi: base_hi } };
                 let mut t = self.resolve_in(&base_te, sc, diags);
                 for (name, span) in names.iter().zip(spans) {
                     if t.contains_error() {
@@ -1156,6 +1160,12 @@ pub fn mark_help(d: Diag, kw: &str, name: &crate::ast::Ident, generics: &[crate:
     d.help(format!("to hold views, mark the {kw}: `{kw} {}{marked} {{ .. }}`", name.name)).fix(format!("mark `{}` as holding views", name.name), vec![fix])
 }
 
+thread_local! {
+    /// `one_input` of a trait's method (milestone LT1): no help naming a
+    /// lifetime, which a trait's method can't take yet.
+    pub static NO_LT_HELP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub const VIEW_STORAGE_NOTE: &str = "views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)";
 
 impl Globals {
@@ -1168,6 +1178,42 @@ impl Globals {
     /// returned view could view something in what it views (a `*i64`
     /// out-parameter can't be what a `str` result views). A function type
     /// counts every view parameter (its structs may not be laid out yet).
+    /// `t` as Kl writes it with `'a` at each view position (milestone LT1,
+    /// LD139's help): `*'a const i64`, `str<'a>`, `Option<*'a T>`, `L<'a>`;
+    /// a `str` in storage (behind a view, an element) stays static.
+    pub fn lt_text(&self, t: &Type, storage: bool) -> String {
+        let d = self.defs();
+        let elem = |e: &Type| if **&e == Type::Str { "str".to_string() } else { self.lt_text(e, true) };
+        match t {
+            Type::Str if storage => "str".to_string(),
+            Type::Str => "str<'a>".to_string(),
+            Type::Ptr(e, v @ (View::Mut | View::Const)) => format!("*'a {}{}", if *v == View::Const { "const " } else { "" }, elem(e)),
+            Type::Slice(e, v @ (View::Mut | View::Const)) => format!("[]'a {}{}", if *v == View::Const { "const " } else { "" }, elem(e)),
+            Type::Dyn(e) => format!("[dyn]{}", elem(e)),
+            Type::Array(e, n) => format!("[{n}]{}", elem(e)),
+            Type::Struct(id) if d.structs[*id].tuple => {
+                let fs: Vec<String> = d.structs[*id].fields.iter().map(|(_, f)| self.lt_text(f, false)).collect();
+                if fs.len() == 1 { format!("({},)", fs[0]) } else { format!("({})", fs.join(", ")) }
+            }
+            Type::Tagged(id) if d.enums[*id].generic.is_some() => {
+                let (b, args) = d.enums[*id].generic.as_ref().unwrap();
+                let name = match b {
+                    crate::types::Builtin::Option => "Option",
+                    crate::types::Builtin::Result => "Result",
+                };
+                format!("{name}<{}>", args.iter().map(|a| self.lt_text(a, false)).collect::<Vec<_>>().join(", "))
+            }
+            _ if crate::types::view_struct(t, &d) => {
+                let shown = self.show(t).to_string();
+                match shown.find('<') {
+                    Some(k) => format!("{}<'a, {}", &shown[..k], &shown[k + 1..]),
+                    None => format!("{shown}<'a>"),
+                }
+            }
+            _ => self.show(t).to_string(),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn one_input(&self, params: &[Type], ret: &Type, span: Span, what: &str, names: Option<&[String]>, refined: bool, diags: &mut Diags) {
         let defs = self.defs();
@@ -1200,7 +1246,22 @@ impl Globals {
         } else {
             "return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left"
         };
-        diags.push(Diag::error(span, msg).note(None, rule).note(None, fix));
+        let mut d = Diag::error(span, msg).note(None, rule).note(None, fix);
+        // (Milestone LT1: a function's own result may name its lifetime.)
+        if views.len() > 1 && refined && !NO_LT_HELP.with(|c| c.get()) {
+            let f = what.trim_matches('`');
+            let f = f.rsplit(['.', ':']).next().unwrap_or(f);
+            // (Every view position of a parameter the result may view, and of
+            // the result, gets `'a`; LT1f-3.)
+            let ps: Vec<String> = match names {
+                Some(ns) => (0..params.len().min(ns.len())).map(|i| if views.contains(&i) { format!("{}: {}", ns[i], self.lt_text(&params[i], false)) } else { format!("{}: {}", ns[i], self.show(&params[i])) }).collect(),
+                None => Vec::new(),
+            };
+            let generic = params.iter().chain([ret]).any(|t| crate::types::has_param(t, &self.defs()));
+            let gens = if generic { "<'a, ..>" } else { "<'a>" };
+            d = d.help(format!("or name the lifetime the result lives for, on the result and on the parameters it may view: `fn {f}{gens}({}) -> {}`", ps.join(", "), self.lt_text(ret, false)));
+        }
+        diags.push(d);
     }
 
     /// Report a view type `t` (written at `span`) in a storage position
@@ -1618,6 +1679,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             let generics = declare_params(&mut g, &f.generics, ParamOf::Func(id), None, diags);
             g.func_ids.insert(n.clone(), id);
             g.funcs.push(FnSig {
+                regions: None,
                 key: n.clone(),
                 params: Vec::new(),
                 param_names: f.params.iter().map(|p| p.name.name.clone()).collect(),
@@ -1986,7 +2048,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // headers are known.
     dyntrait::dyn_later(&mut g, diags);
 
-    // 4. Function signatures (of the functions step 1b registered).
+    // 4. Function signatures (of the functions step 1b registered), with
+    //    their lifetimes (milestone LT1): the declarations' and headers'
+    //    first.
+    let dl = regions::DeclLts::new(&g, module);
+    regions::check_items(&g, &dl, module, diags);
     let mut later_one_input: Vec<(usize, Span, Vec<String>)> = Vec::new();
     for item in &module.items {
         if let Item::Fn(f) = item {
@@ -2035,8 +2101,15 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             // A function whose type parameters have a program's trait as a
             // bound, also once they are known (they may reach more).
             let user_bounds = gens.iter().any(|&p| g.params[p].bounds.iter().any(|t| !t.prelude()));
+            // Its regions (milestone LT1): a signature routed by them is
+            // checked by them, not by the one-input rule (but main's E4
+            // error for a view with no view parameter at all).
+            let rg = regions::of_fn(&g, &dl, f, id, &params, &ret, diags);
+            let by_regions = rg.as_ref().is_some_and(|r| r.by_regions) && !crate::types::view_sources(&params, &ret, &defs).is_some_and(|v| v.is_empty());
+            g.funcs[id].regions = rg.map(std::rc::Rc::new);
             if let Some(rt) = &f.ret
                 && !static_view
+                && !by_regions
                 && g.funcs[id].trait_fn.is_none()
             {
                 let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
@@ -2061,10 +2134,38 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // (milestone W, plan §25.10); the `impl`s' methods against their
     // traits'.
     traits::view_targets(&mut g, module, diags);
+    // (The functions' regions again, now that the traits' view targets
+    // are known, which E2's candidates reach through: milestone LT1. Their
+    // errors were reported above.)
+    for item in &module.items {
+        if let Item::Fn(f) = item
+            && let Some(&id) = g.func_ids.get(&f.name.name)
+            && g.funcs[id].span == f.name.span
+            && g.funcs[id].regions.is_some()
+        {
+            let (params, ret) = (g.funcs[id].params.clone(), g.funcs[id].ret.clone());
+            let mut scratch = Diags::default();
+            let rg = regions::of_fn(&g, &dl, f, id, &params, &ret, &mut scratch);
+            // (Its "name the lifetime" error, which the first pass couldn't
+            // see through a projection: a function the one-input rule waits
+            // for, LT1f-5.)
+            if later_one_input.iter().any(|x| x.0 == id) {
+                for d in scratch.list.into_iter().filter(|d| d.msg.contains("but its parameters have several lifetimes it could view")) {
+                    diags.push(d);
+                }
+            }
+            g.funcs[id].regions = rg.map(std::rc::Rc::new);
+        }
+    }
     // Which trait methods a trait object can call (milestone Y).
     dyntrait::dispatch(&mut g);
     for (id, at, names) in later_one_input {
         let (params, ret, key) = (g.funcs[id].params.clone(), g.funcs[id].ret.clone(), g.funcs[id].key.clone());
+        // (A signature routed by its lifetimes, now that its view sources
+        // are known: no one-input rule, but main's E4. LT1f-2.)
+        if g.funcs[id].regions.as_ref().is_some_and(|r| r.by_regions) && !crate::types::view_sources(&params, &ret, &g.defs()).is_some_and(|v| v.is_empty()) {
+            continue;
+        }
         g.one_input(&params, &ret, at, &format!("`{}`", shown(&key)), Some(&names), true, diags);
     }
     traits::impl_signatures(&g, diags);
@@ -2751,6 +2852,7 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
     g.func_ids.insert(key.clone(), id);
     g.methods.insert((owner, name.clone()), id);
     g.funcs.push(FnSig {
+                regions: None,
         key,
         params: Vec::new(),
         param_names: f.params.iter().map(|p| p.name.name.clone()).collect(),

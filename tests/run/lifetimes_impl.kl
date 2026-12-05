@@ -1,0 +1,40 @@
+// Milestone LT1 (plan §38.25, LT1b-1): an `impl`'s lifetime, written
+// (`impl<'a> Lexer<'a>`) or bound by the declaration (LD6), named in its
+// methods: `new` ties the lexer to its text, `word` returns what the
+// lexer holds, so two words are held while it advances.
+
+struct Lexer<'a> { src: str, pos: i64 }
+
+impl<'a> Lexer<'a> {
+    fn new(src: str<'a>) -> Lexer<'a> {
+        Lexer { src: src, pos: 0 }
+    }
+
+    fn word(var self) -> str<'a> {
+        let s = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' {
+            self.pos += 1;
+        }
+        let w = self.src[s..self.pos];
+        if self.pos < self.src.len {
+            self.pos += 1;
+        }
+        w
+    }
+}
+
+impl Lexer {
+    fn rest(self) -> str<'a> {
+        self.src[self.pos..]
+    }
+}
+
+fn main() {
+    let t = format("one two three");
+    var lx = Lexer.new(t[..]);
+    let a = lx.word();
+    let b = lx.word();
+    print(a, "+", b, "+", lx.rest(), "\n");
+}
+
+// out: one+two+three

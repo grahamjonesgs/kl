@@ -80,6 +80,10 @@ struct ImplCtx {
     ty: Ident,
     generics: Vec<GenericParam>,
     args: Vec<Ident>,
+    /// The `impl`'s lifetimes and its type's lifetime arguments (milestone
+    /// LT1).
+    lifetimes: Vec<LifetimeParam>,
+    arg_lts: Vec<Ident>,
     /// A `trait`'s or a trait's `impl`'s (milestone W): the type the
     /// receiver stands for as written (`Self` in a trait, the `impl`'s
     /// type), and what the functions are to the trait.
@@ -107,10 +111,10 @@ impl ImplCtx {
             return h.clone();
         }
         if self.args.is_empty() {
-            return TypeExpr { kind: TypeExprKind::Name(self.ty.name.clone()), span: self.ty.span };
+            return TypeExpr { lts: self.arg_lts.clone(), kind: TypeExprKind::Name(self.ty.name.clone()), span: self.ty.span };
         }
-        let args = self.args.iter().map(|a| TypeExpr { kind: TypeExprKind::Name(a.name.clone()), span: a.span }).collect();
-        TypeExpr { kind: TypeExprKind::Generic(self.ty.clone(), args), span: self.ty.span }
+        let args = self.args.iter().map(|a| TypeExpr { lts: Vec::new(), kind: TypeExprKind::Name(a.name.clone()), span: a.span }).collect();
+        TypeExpr { lts: self.arg_lts.clone(), kind: TypeExprKind::Generic(self.ty.clone(), args), span: self.ty.span }
     }
 
     /// Is `t` the block's type, as `self: Self` writes it?
@@ -140,7 +144,7 @@ pub const MAX_NESTING: u32 = 512;
 pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<Role>) {
     let roles = vec![Role::None; tokens.len()];
     let move_decl = move_scan(&tokens);
-    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, roles, intrinsic_next: false, depth: 0, too_deep: false, bound_subject: None, move_decl, move_names: Vec::new() };
+    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, body_depth: 0, bound_lts: Vec::new(), roles, intrinsic_next: false, depth: 0, too_deep: false, bound_subject: None, move_decl, move_names: Vec::new() };
     let mut m = p.module();
     m.move_names = std::mem::take(&mut p.move_names);
     (m, p.roles)
@@ -181,6 +185,12 @@ struct Parser<'a> {
     /// type without parameters takes no `<` type arguments there (milestone
     /// U; before, only `Option` and `Result` took them).
     in_cast: bool,
+    /// Inside a function's body (milestone LT1, LD112): a lifetime written
+    /// in a type there is refused, but `'_`.
+    body_depth: u32,
+    /// The lifetimes named by `T: 'a` bounds since the last check
+    /// (milestone LT1, LT1f-4).
+    bound_lts: Vec<Ident>,
     /// Each token's role, for the formatter.
     roles: Vec<Role>,
     /// The next function has `#[intrinsic]` (milestone H): it may end in
@@ -844,7 +854,9 @@ impl Parser<'_> {
         };
         self.expect(&Tok::Fn, "`fn`")?;
         let name = self.ident("a function name")?;
-        let generics = if self.at(&Tok::Lt) { self.generic_params()? } else { Vec::new() };
+        let mut lifetimes = Vec::new();
+        self.bound_lts.clear();
+        let generics = if self.at(&Tok::Lt) { self.generic_params(&mut lifetimes)? } else { Vec::new() };
         if let (Some(at), FnAbi::Extern(_) | FnAbi::Export(_)) = (unsafe_, abi) {
             let why = if matches!(abi, FnAbi::Extern(_)) {
                 "every call of an `extern fn` needs `unsafe` already"
@@ -887,6 +899,18 @@ impl Parser<'_> {
         self.expect(&Tok::RParen, "`)` or `,`")?;
         let ret = if self.eat(&Tok::Arrow) { Some(self.type_expr()?) } else { None };
         let wheres = self.where_clause()?;
+        // (The lifetimes `T: 'a` names are declared: the function's or its
+        // `impl`'s. In an `impl` that writes none, its type's declared
+        // names are bound (LD6), which the parser doesn't know. LT1f-4.)
+        let named = std::mem::take(&mut self.bound_lts);
+        if of.is_none_or(|c| !c.lifetimes.is_empty()) {
+            for l in named {
+                let known = l.name == "static" || l.name == "_" || lifetimes.iter().any(|x| x.name.name == l.name) || of.is_some_and(|c| c.lifetimes.iter().any(|x| x.name.name == l.name));
+                if !known {
+                    self.diags.push(crate::diag::Diag::error(l.span, format!("`'{}` isn't declared: add it to the function's generics, `fn {}<'{}>`", l.name, name.name, l.name)));
+                }
+            }
+        }
         let body = match abi {
             FnAbi::Extern(at) => {
                 if self.at(&Tok::LBrace) {
@@ -911,8 +935,8 @@ impl Parser<'_> {
             // A trait's required method (milestone W).
             _ if self.at(&Tok::Semi) && matches!(of.and_then(|c| c.trait_.as_ref()), Some(TraitPart::Decl { .. })) => {
                 let at = self.bump().span;
-                let mut f = FnDecl { name, public: false, generics, abi, unsafe_, params, variadic, ret, wheres, body: Block { stmts: Vec::new(), tail: None, span: at }, method: None, test: None, attrs: Vec::new() };
-                f.method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone(), trait_: Some(TraitPart::Decl { provided: false }), wheres: c.wheres.clone() });
+                let mut f = FnDecl { name, public: false, generics, lifetimes, abi, unsafe_, params, variadic, ret, wheres, body: Block { stmts: Vec::new(), tail: None, span: at }, method: None, test: None, attrs: Vec::new() };
+                f.method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone(), lifetimes: c.lifetimes.clone(), trait_: Some(TraitPart::Decl { provided: false }), wheres: c.wheres.clone() });
                 return Ok(f);
             }
             _ if self.at(&Tok::Semi) => {
@@ -922,10 +946,15 @@ impl Parser<'_> {
                 );
                 return Err(());
             }
-            _ => self.block()?,
+            _ => {
+                self.body_depth += 1;
+                let b = self.block();
+                self.body_depth -= 1;
+                b?
+            }
         };
-        let method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone(), trait_: c.trait_.clone(), wheres: c.wheres.clone() });
-        Ok(FnDecl { name, public: false, generics, abi, unsafe_, params, variadic, ret, wheres, body, method, test: None, attrs: Vec::new() })
+        let method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone(), lifetimes: c.lifetimes.clone(), trait_: c.trait_.clone(), wheres: c.wheres.clone() });
+        Ok(FnDecl { name, public: false, generics, lifetimes, abi, unsafe_, params, variadic, ret, wheres, body, method, test: None, attrs: Vec::new() })
     }
 
     /// The `...` of a variadic `extern fn` (milestone Q2), next: last, and
@@ -1002,7 +1031,7 @@ impl Parser<'_> {
             let ty = written.unwrap_or(TypeExpr { span, ..own_ty() });
             return Ok((Some(Param { name: me, ty }), None));
         }
-        let named = |kind| TypeExpr { kind, span: me.span };
+        let named = |kind| TypeExpr { lts: Vec::new(), kind, span: me.span };
         let own = || Box::new(own_ty());
         let is_self = |t: &TypeExpr| of.is_self(t);
         let r = match (&var, &written) {
@@ -1041,16 +1070,17 @@ impl Parser<'_> {
     }
 
     /// A list of type parameters, `<T, U: Ord + Copy>` (`<` is next;
-    /// milestone U).
-    fn generic_params(&mut self) -> PResult<Vec<GenericParam>> {
-        self.generic_params_marked(None, "")
+    /// milestone U), and the lifetimes before them (milestone LT1, plan
+    /// §38.3: `fn f<'a, 'b: 'a, T>`, `impl<'a>`).
+    fn generic_params(&mut self, lts: &mut Vec<LifetimeParam>) -> PResult<Vec<GenericParam>> {
+        self.generic_params_marked(None, "", lts)
     }
 
     /// `generic_params`, and for a struct's or enum's declaration
     /// (`mark` given) its view mark, a lifetime first in the list (milestone
     /// V-b, plan §37.3.2, VB25: `struct Lexer<'a>`, `struct Window<'a, T>`).
-    /// A lifetime anywhere else is an error with a fix deleting it.
-    fn generic_params_marked(&mut self, mut mark: Option<&mut Option<Ident>>, kind: &str) -> PResult<Vec<GenericParam>> {
+    /// Every lifetime goes in `lts` (milestone LT1), the mark first.
+    fn generic_params_marked(&mut self, mut mark: Option<&mut Option<Ident>>, _kind: &str, lts: &mut Vec<LifetimeParam>) -> PResult<Vec<GenericParam>> {
         use crate::diag::Diag;
         self.mark(Role::AngleOpen);
         let open = self.bump().span;
@@ -1062,8 +1092,10 @@ impl Parser<'_> {
                 if first && l != "static" {
                     self.bump();
                     if let Some(m) = mark.as_deref_mut() {
-                        *m = Some(Ident { name: l, span });
+                        *m = Some(Ident { name: l.clone(), span });
                     }
+                    let bounds = self.lifetime_bounds();
+                    lts.push(LifetimeParam { name: Ident { name: l, span }, bounds });
                     if !self.eat(&Tok::Comma) {
                         break;
                     }
@@ -1071,37 +1103,47 @@ impl Parser<'_> {
                 }
                 // The text to delete: the lifetime and its comma.
                 let after = *self.peek_at(1) == Tok::Comma;
-                let alone = out.is_empty() && mark.as_ref().is_none_or(|m| m.is_none()) && matches!(self.peek_at(1), Tok::Gt);
-                let del = if alone {
-                    open.to(self.peek_span_at(1))
-                } else if after {
+                let del = if after {
                     Span { lo: span.lo, hi: self.peek_span_at(2).lo }
                 } else {
-                    let prev = out.last().map(|g: &GenericParam| g.span.hi).or_else(|| mark.as_ref().and_then(|m| m.as_ref().map(|i| i.span.hi))).unwrap_or(span.lo);
+                    let prev = out.last().map(|g: &GenericParam| g.span.hi).or_else(|| lts.last().map(|g| g.name.span.hi)).unwrap_or(span.lo);
                     Span { lo: prev, hi: span.hi }
                 };
-                let d = match &mark {
-                    Some(_) if l == "static" => Diag::error(span, "`'static` doesn't mark a struct: a struct that holds views is marked with one lifetime, `<'a>`")
+                let err = match &mark {
+                    Some(_) if l == "static" => Some(Diag::error(span, "`'static` doesn't mark a struct: a struct that holds views is marked with one lifetime, `<'a>`")
                         .note(None, "the mark says that the struct's `str` fields (and its view fields) may view what it doesn't own; a struct of static strs needs no mark")
-                        .fix("use `'a`", vec![(span, "'a".to_string())]),
-                    Some(Some(m)) => Diag::error(span, format!("one `'{}` marks {kind} that holds views; Kl doesn't tell them apart", m.name))
-                        .note(None, "Kl checks views without lifetimes: the one mark says that the struct holds views")
-                        .fix("delete the lifetime", vec![(del, String::new())]),
+                        .fix("use `'a`", vec![(span, "'a".to_string())])),
                     // (Vbf-5: moved, not deleted: the struct still holds views.)
-                    Some(None) => Diag::error(span, format!("the mark `'{l}` comes first, before the type parameters"))
-                        .fix("move the mark first", vec![(Span { lo: open.hi, hi: open.hi }, format!("'{l}, ")), (del, String::new())]),
-                    None => Diag::error(span, format!("`'{l}` only marks the declaration of a struct or enum that holds views (`struct Lexer<'a>`): Kl checks views without lifetimes"))
-                        .fix("delete the lifetime", vec![(del, String::new())]),
+                    Some(None) => Some(Diag::error(span, format!("the mark `'{l}` comes first, before the type parameters"))
+                        .fix("move the mark first", vec![(Span { lo: open.hi, hi: open.hi }, format!("'{l}, ")), (del, String::new())])),
+                    _ if l == "static" => Some(Diag::error(span, "`'static` is no lifetime parameter: it is always there, and needs no declaring").fix("delete it", vec![(del, String::new())])),
+                    _ if l == "_" => Some(Diag::error(span, "`'_` can't be declared: name the lifetime (`'a`)").fix("name it `'a`", vec![(span, "'a".to_string())])),
+                    _ if !out.is_empty() => Some(Diag::error(span, format!("lifetimes come before type parameters: move `'{l}` first"))
+                        .fix("move it first", vec![(Span { lo: open.hi, hi: open.hi }, format!("'{l}, ")), (del, String::new())])),
+                    _ => None,
                 };
-                self.diags.push(d);
+                // (Out of order in a function's or `impl`'s list: reported,
+                // and kept, so its uses aren't "undeclared", LT1f-4.)
+                let keep = mark.is_none() && !out.is_empty() && l != "static" && l != "_" && !lts.iter().any(|x| x.name.name == l);
                 self.bump();
+                let bounds = self.lifetime_bounds();
+                match err {
+                    Some(d) => {
+                        self.diags.push(d);
+                        if keep {
+                            lts.push(LifetimeParam { name: Ident { name: l, span }, bounds });
+                        }
+                    }
+                    None if lts.iter().any(|x| x.name.name == l) => self.diags.push(Diag::error(span, format!("`'{l}` is declared twice")).help("give each lifetime its own name")),
+                    None => lts.push(LifetimeParam { name: Ident { name: l, span }, bounds }),
+                }
                 if !self.eat(&Tok::Comma) {
                     break;
                 }
                 continue;
             }
             if self.at_close_angle() {
-                if out.is_empty() && mark.as_ref().is_none_or(|m| m.is_none()) {
+                if out.is_empty() && lts.is_empty() && mark.as_ref().is_none_or(|m| m.is_none()) {
                     self.diags.push(Diag::error(open.to(self.span()), "`<>` declares no type parameters").help("leave out `<>`, or name the parameters: `<T>`"));
                 }
                 break;
@@ -1126,8 +1168,18 @@ impl Parser<'_> {
             self.bound_subject = Some(name.name.clone());
             if self.eat(&Tok::Colon) {
                 loop {
-                    if self.at(&Tok::Question) || matches!(self.peek(), Tok::Label(_)) {
-                        self.diags.push(no_sized_or_lifetime(self.span()));
+                    // `T: 'a` (milestone LT1, LD115): parsed and ignored,
+                    // a template's `T` holding no loans (its name checked).
+                    if let Tok::Label(l) = self.peek().clone() {
+                        let span = self.bump().span;
+                        self.bound_lts.push(Ident { name: l, span });
+                        if !self.eat(&Tok::Plus) {
+                            break;
+                        }
+                        continue;
+                    }
+                    if self.at(&Tok::Question) {
+                        self.diags.push(no_sized_or_lifetime(self.span(), matches!(self.peek(), Tok::Label(_))));
                         return Err(());
                     }
                     let b = self.bound_ref("a bound (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug` or `Display`)")?;
@@ -1158,15 +1210,34 @@ impl Parser<'_> {
         Ok(out)
     }
 
+    /// The bounds after a lifetime parameter, `'b: 'a + 'c` (milestone LT1).
+    fn lifetime_bounds(&mut self) -> Vec<Ident> {
+        let mut out = Vec::new();
+        if *self.peek() == Tok::Colon && matches!(self.peek_at(1), Tok::Label(_)) {
+            self.bump();
+            while let Tok::Label(b) = self.peek().clone() {
+                let span = self.bump().span;
+                out.push(Ident { name: b, span });
+                if !(*self.peek() == Tok::Plus && matches!(self.peek_at(1), Tok::Label(_))) {
+                    break;
+                }
+                self.bump();
+            }
+        }
+        out
+    }
+
     /// `impl Type { fn ... }` (`impl` is next): each function becomes an
     /// item of its own, a method or associated function of `Type`
     /// (milestone R). `Self` inside stands for `Type`.
     fn impl_decl(&mut self, items: &mut Vec<Item>, broken: &mut Vec<String>) {
         use crate::diag::Diag;
         let start = self.bump().span; // `impl`
-        // `impl<T: Ord> Stack<T>` (milestone U).
+        // `impl<T: Ord> Stack<T>` (milestone U), `impl<'a> Lexer<'a>`
+        // (milestone LT1).
+        let mut lifetimes = Vec::new();
         let generics = if self.at(&Tok::Lt) {
-            match self.generic_params() {
+            match self.generic_params(&mut lifetimes) {
                 Ok(g) => g,
                 Err(()) => {
                     self.sync_item();
@@ -1179,7 +1250,7 @@ impl Parser<'_> {
         // `impl Trait for Type`, `impl m.Trait for Type` (milestone W) and
         // `impl Trait<A> for Type` (milestone I).
         if self.trait_impl_next() {
-            self.trait_impl(start, generics, items, broken);
+            self.trait_impl(start, generics, lifetimes, items, broken);
             return;
         }
         let Ok(ty) = self.ident("a type name") else {
@@ -1187,32 +1258,23 @@ impl Parser<'_> {
             return;
         };
         let mut args = Vec::new();
+        let mut arg_lts: Vec<Ident> = Vec::new();
         if self.at(&Tok::Lt) {
             self.mark(Role::AngleOpen);
-            let open = self.bump().span;
+            self.bump();
             loop {
                 match self.peek().clone() {
                     Tok::Ident(_) => {
                         let a = self.ident("a type parameter").expect("at a name");
                         args.push(a)
                     },
-                    // A lifetime (milestone V-b, VB25): only a struct's or
-                    // enum's declaration is marked.
+                    // A lifetime argument (milestone LT1): `impl<'a> Lexer<'a>`.
                     Tok::Label(l) => {
-                        let span = self.span();
-                        let del = match (args.last(), self.peek_at(1)) {
-                            (None, Tok::Gt) => open.to(self.peek_span_at(1)),
-                            (_, Tok::Comma) => Span { lo: span.lo, hi: self.peek_span_at(2).lo },
-                            (Some(a), _) => Span { lo: a.span.hi, hi: span.hi },
-                            (None, _) => span,
-                        };
-                        let write = if args.is_empty() && matches!(self.peek_at(1), Tok::Gt) { format!("; write `{}`", ty.name) } else { String::new() };
-                        self.diags.push(
-                            Diag::error(span, format!("`'{l}` only marks the declaration: Kl checks views without lifetimes{write}"))
-                                .note(None, "a struct or enum that holds views is marked once, where it is declared (`struct Lexer<'a> { .. }`); its uses, `impl`s and signatures name it without the lifetime")
-                                .fix("delete the lifetime", vec![(del, String::new())]),
-                        );
-                        self.bump();
+                        let span = self.bump().span;
+                        if let Some(a) = args.last() {
+                            self.diags.push(Diag::error(span, format!("lifetimes come before type arguments: move `'{l}` before `{}`", a.name)));
+                        }
+                        arg_lts.push(Ident { name: l, span });
                     }
                     _ => {
                         self.diags.push(
@@ -1232,7 +1294,7 @@ impl Parser<'_> {
                 return;
             }
         }
-        let header = ImplHeader { ty: ty.clone(), generics: generics.clone(), args: args.clone() };
+        let header = ImplHeader { ty: ty.clone(), generics: generics.clone(), args: args.clone(), lifetimes: lifetimes.clone(), arg_lts: arg_lts.clone() };
         self.impls.push(header);
         if self.at(&Tok::Dot) && matches!(self.peek_at(1), Tok::Ident(_)) {
             self.bump();
@@ -1256,7 +1318,7 @@ impl Parser<'_> {
             return;
         }
         let subst = generics.is_empty() && args.is_empty();
-        let ctx = ImplCtx { ty: ty.clone(), generics, args, head: None, trait_: None, subst, wheres };
+        let ctx = ImplCtx { ty: ty.clone(), generics, args, lifetimes, arg_lts, head: None, trait_: None, subst, wheres };
         // `Self` is the type, everywhere in the block; in a generic `impl`
         // (milestone U), the resolver gives `Self` the type with the
         // `impl`'s parameters, so the name stays.
@@ -1396,14 +1458,14 @@ impl Parser<'_> {
                 }
             }
             let close = self.expect(&Tok::RParen, "`)` or `,`")?;
-            let args = if tys.is_empty() { TypeExpr { kind: TypeExprKind::Unit, span: open.to(close) } } else { TypeExpr { kind: TypeExprKind::Tuple(tys), span: open.to(close) } };
+            let args = if tys.is_empty() { TypeExpr { lts: Vec::new(), kind: TypeExprKind::Unit, span: open.to(close) } } else { TypeExpr { lts: Vec::new(), kind: TypeExprKind::Tuple(tys), span: open.to(close) } };
             let out_name = Ident { name: "Output".into(), span: open.to(close) };
             let (out, end) = if self.eat(&Tok::Arrow) {
                 let t = self.type_expr()?;
                 let end = t.span;
                 (t, end)
             } else {
-                (TypeExpr { kind: TypeExprKind::Unit, span: close }, close)
+                (TypeExpr { lts: Vec::new(), kind: TypeExprKind::Unit, span: close }, close)
             };
             b.args.push(args);
             b.bindings.push((out_name, out));
@@ -1500,8 +1562,17 @@ impl Parser<'_> {
             let mut bounds = Vec::new();
             let mut span = ty.span;
             loop {
-                if self.at(&Tok::Question) || matches!(self.peek(), Tok::Label(_)) {
-                    self.diags.push(no_sized_or_lifetime(self.span()));
+                // `where T: 'a` (milestone LT1, LD115): parsed and ignored.
+                if let Tok::Label(l) = self.peek().clone() {
+                    let span = self.bump().span;
+                    self.bound_lts.push(Ident { name: l, span });
+                    if !self.eat(&Tok::Plus) {
+                        break;
+                    }
+                    continue;
+                }
+                if self.at(&Tok::Question) {
+                    self.diags.push(no_sized_or_lifetime(self.span(), matches!(self.peek(), Tok::Label(_))));
                     return Err(());
                 }
                 let b = self.bound_ref("a bound")?;
@@ -1511,7 +1582,9 @@ impl Parser<'_> {
                     break;
                 }
             }
-            out.push(WherePred { ty, bounds, span });
+            if !bounds.is_empty() {
+                out.push(WherePred { ty, bounds, span });
+            }
             if !self.eat(&Tok::Comma) {
                 break;
             }
@@ -1649,7 +1722,7 @@ impl Parser<'_> {
         if self.eat(&Tok::Colon) {
             loop {
                 if self.at(&Tok::Question) || matches!(self.peek(), Tok::Label(_)) {
-                    self.diags.push(no_sized_or_lifetime(self.span()));
+                    self.diags.push(no_sized_or_lifetime(self.span(), matches!(self.peek(), Tok::Label(_))));
                     broken.push(name.name.clone());
                     self.sync_item();
                     return;
@@ -1682,7 +1755,9 @@ impl Parser<'_> {
             // types may name them.
             generics: params.iter().map(|p| GenericParam { name: p.name.clone(), bounds: Vec::new(), span: p.name.span }).collect(),
             args: Vec::new(),
-            head: Some(TypeExpr { kind: TypeExprKind::Name("Self".into()), span: name.span }),
+            lifetimes: Vec::new(),
+            arg_lts: Vec::new(),
+            head: Some(TypeExpr { lts: Vec::new(), kind: TypeExprKind::Name("Self".into()), span: name.span }),
             trait_: Some(TraitPart::Decl { provided: true }),
             subst: false,
             wheres: Vec::new(),
@@ -1776,7 +1851,7 @@ impl Parser<'_> {
         if self.eat(&Tok::Colon) {
             loop {
                 if self.at(&Tok::Question) || matches!(self.peek(), Tok::Label(_)) {
-                    self.diags.push(no_sized_or_lifetime(self.span()));
+                    self.diags.push(no_sized_or_lifetime(self.span(), matches!(self.peek(), Tok::Label(_))));
                     return Err(());
                 }
                 bounds.push(self.bound_ref("a bound")?);
@@ -1801,7 +1876,7 @@ impl Parser<'_> {
     /// T = v; }` (milestone W, I), after `impl` and its parameters
     /// (`start` is the word `impl`): each function an item of its own, and
     /// the `impl` itself.
-    fn trait_impl(&mut self, start: Span, generics: Vec<GenericParam>, items: &mut Vec<Item>, broken: &mut Vec<String>) {
+    fn trait_impl(&mut self, start: Span, generics: Vec<GenericParam>, lifetimes: Vec<LifetimeParam>, items: &mut Vec<Item>, broken: &mut Vec<String>) {
         use crate::diag::Diag;
         let Ok(mut trait_) = self.bound_ref("a trait's name") else {
             self.sync_item();
@@ -1855,7 +1930,7 @@ impl Parser<'_> {
             TypeExprKind::Generic(n, _) => n.clone(),
             _ => Ident { name: "Self".into(), span: head.span },
         };
-        let ctx = ImplCtx { ty: tyname, generics: generics.clone(), args: Vec::new(), head: Some(head.clone()), trait_: Some(TraitPart::Impl { id }), subst: subst_name.is_some(), wheres: Vec::new() };
+        let ctx = ImplCtx { ty: tyname, generics: generics.clone(), args: Vec::new(), lifetimes: lifetimes.clone(), arg_lts: head.lts.clone(), head: Some(head.clone()), trait_: Some(TraitPart::Impl { id }), subst: subst_name.is_some(), wheres: Vec::new() };
         if let Some(n) = &subst_name {
             let mut depth = 0usize;
             let mut after_dot = false;
@@ -1960,7 +2035,7 @@ impl Parser<'_> {
         }
         let end = self.span();
         let _ = self.expect(&Tok::RBrace, "`}`");
-        items.push(Item::Impl(ImplDecl { id, generics, trait_, head, methods, assoc, consts, wheres, span: start.to(end) }));
+        items.push(Item::Impl(ImplDecl { id, generics, lifetimes, trait_, head, methods, assoc, consts, wheres, span: start.to(end) }));
     }
 
     /// Skip to after the next `;` at this level (or to a `}`).
@@ -2010,7 +2085,8 @@ impl Parser<'_> {
         };
         let name = self.ident(if union.is_some() { "a union name" } else { "a struct name" })?;
         let mut views = None;
-        let generics = if self.at(&Tok::Lt) { self.generic_params_marked(Some(&mut views), if union.is_some() { "a union" } else { "a struct" })? } else { Vec::new() };
+        let mut lifetimes = Vec::new();
+        let generics = if self.at(&Tok::Lt) { self.generic_params_marked(Some(&mut views), if union.is_some() { "a union" } else { "a struct" }, &mut lifetimes)? } else { Vec::new() };
         self.where_refused("a struct")?;
         self.expect(&Tok::LBrace, "`{`")?;
         let mut fields = Vec::new();
@@ -2031,14 +2107,15 @@ impl Parser<'_> {
             }
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
-        Ok(StructDecl { name, public: false, generics, views, fields, attrs: Vec::new(), union })
+        Ok(StructDecl { name, public: false, generics, views, lifetimes, fields, attrs: Vec::new(), union })
     }
 
     fn enum_decl(&mut self) -> PResult<EnumDecl> {
         self.expect(&Tok::Enum, "`enum`")?;
         let name = self.ident("an enum name")?;
         let mut views = None;
-        let generics = if self.at(&Tok::Lt) { self.generic_params_marked(Some(&mut views), "an enum")? } else { Vec::new() };
+        let mut lifetimes = Vec::new();
+        let generics = if self.at(&Tok::Lt) { self.generic_params_marked(Some(&mut views), "an enum", &mut lifetimes)? } else { Vec::new() };
         let tag = if self.eat(&Tok::Colon) { Some(self.type_expr()?) } else { None };
         self.expect(&Tok::LBrace, "`{`")?;
         let mut variants = Vec::new();
@@ -2086,7 +2163,7 @@ impl Parser<'_> {
             }
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
-        Ok(EnumDecl { name, public: false, generics, views, tag, variants, attrs: Vec::new() })
+        Ok(EnumDecl { name, public: false, generics, views, lifetimes, tag, variants, attrs: Vec::new() })
     }
 
     /// An integer literal (an address, offset or bit number) and its span.
@@ -2261,7 +2338,7 @@ impl Parser<'_> {
                 } else {
                     None
                 };
-                Ok(TypeExpr { kind: TypeExprKind::Fn(params, ret), span: start.to(end) })
+                Ok(TypeExpr { lts: Vec::new(), kind: TypeExprKind::Fn(params, ret), span: start.to(end) })
             }
             // `dyn Trait` (milestone Y, plan §36.3): a trait object's trait,
             // where `dyn` is followed by a name other than `where` (a type
@@ -2282,7 +2359,18 @@ impl Parser<'_> {
                     );
                     return Err(());
                 }
-                Ok(TypeExpr { kind: TypeExprKind::Object(Box::new(b)), span })
+                // `dyn Tr + 'a` (milestone LT1, plan §38.3.2): the object's
+                // bound, casts included (no program main compiles adds a
+                // labelled block to a trait object).
+                let mut lts = Vec::new();
+                let mut span = span;
+                if self.at(&Tok::Plus) && matches!(self.peek_at(1), Tok::Label(_)) {
+                    self.bump();
+                    let at = self.span();
+                    self.view_lifetime(&mut lts);
+                    span = span.to(at);
+                }
+                Ok(TypeExpr { lts, kind: TypeExprKind::Object(Box::new(b)), span })
             }
             // `impl Trait` (milestone W): not in Kl.
             Tok::Ident(k) if k == "impl" && matches!(self.peek_at(1), Tok::Ident(_)) => {
@@ -2306,28 +2394,19 @@ impl Parser<'_> {
                 // (milestone U). A `<<` outside a cast opens two (milestone
                 // I: `Option<<T as Iterator>.Item>`).
                 if (self.at(&Tok::Lt) || (self.at(&Tok::Shl) && !self.in_cast)) && (!self.in_cast || !plain_builtin_type(&id.name)) {
-                    let open = self.open_angle();
+                    let _open = self.open_angle();
                     let mut args: Vec<TypeExpr> = Vec::new();
-                    let mut lifetimes = false;
+                    let mut lts: Vec<Ident> = Vec::new();
                     loop {
-                        // A lifetime in a use (milestone V-b, VB25): only a
-                        // declaration is marked (`Lexer<'a>` is `Lexer`).
+                        // A lifetime argument (milestone LT1, plan §38.3.2):
+                        // `Lexer<'a>`, `str<'a>`, `Two<'a, T>`; before the
+                        // type arguments.
                         if let Tok::Label(l) = self.peek().clone() {
-                            let span = self.span();
-                            let del = match (args.last(), self.peek_at(1)) {
-                                (None, Tok::Gt) => open.to(self.peek_span_at(1)),
-                                (_, Tok::Comma) => Span { lo: span.lo, hi: self.peek_span_at(2).lo },
-                                (Some(a), _) => Span { lo: a.span.hi, hi: span.hi },
-                                (None, _) => span,
-                            };
-                            let write = if args.is_empty() && matches!(self.peek_at(1), Tok::Gt) { format!("; write `{}`", id.name) } else { String::new() };
-                            self.diags.push(
-                                crate::diag::Diag::error(span, format!("`'{l}` only marks the declaration: Kl checks views without lifetimes{write}"))
-                                    .note(None, "a struct or enum that holds views is marked once, where it is declared (`struct Lexer<'a> { .. }`); its uses, `impl`s and signatures name it without the lifetime")
-                                    .fix("delete the lifetime", vec![(del, String::new())]),
-                            );
-                            lifetimes = true;
-                            self.bump();
+                            if let Some(a) = args.last() {
+                                let at = self.span();
+                                self.diags.push(crate::diag::Diag::error(at, format!("lifetimes come before type arguments: move `'{l}` before `{}`", type_text(a))));
+                            }
+                            self.view_lifetime(&mut lts);
                             if !self.eat(&Tok::Comma) || self.at_close_angle() {
                                 break;
                             }
@@ -2339,31 +2418,45 @@ impl Parser<'_> {
                         }
                     }
                     let end = self.close_angle()?;
-                    if lifetimes && args.is_empty() {
-                        return Ok(TypeExpr { kind: TypeExprKind::Name(id.name), span: id.span.to(end) });
+                    if args.is_empty() {
+                        return Ok(TypeExpr { lts, kind: TypeExprKind::Name(id.name), span: id.span.to(end) });
                     }
-                    return Ok(TypeExpr { kind: TypeExprKind::Generic(id.clone(), args), span: id.span.to(end) });
+                    return Ok(TypeExpr { lts, kind: TypeExprKind::Generic(id.clone(), args), span: id.span.to(end) });
                 }
-                Ok(TypeExpr { kind: TypeExprKind::Name(id.name), span: id.span })
+                Ok(TypeExpr { lts: Vec::new(), kind: TypeExprKind::Name(id.name), span: id.span })
             }
             // `<T as Trait>.Name` (milestone I): the qualified form.
             Tok::Lt | Tok::Shl if !self.in_cast || self.at(&Tok::Lt) => {
                 let (ty, b, names, end) = self.qualified()?;
-                Ok(TypeExpr { kind: TypeExprKind::Qualified(Box::new(ty), Box::new(b), names), span: start.to(end) })
+                Ok(TypeExpr { lts: Vec::new(), kind: TypeExprKind::Qualified(Box::new(ty), Box::new(b), names), span: start.to(end) })
             }
             Tok::Star => {
                 self.mark(Role::TypeStar);
                 self.bump();
+                // `*'a T`, `*'a const T` (milestone LT1, plan §38.3.1).
+                let mut lts = Vec::new();
+                self.view_lifetime(&mut lts);
                 let kw = self.view_kw();
+                if kw == ViewKw::Raw {
+                    self.view_lifetime(&mut lts);
+                }
                 let elem = self.type_expr()?;
                 let span = start.to(elem.span);
-                Ok(TypeExpr { kind: TypeExprKind::Ptr(Box::new(elem), kw), span })
+                Ok(TypeExpr { lts, kind: TypeExprKind::Ptr(Box::new(elem), kw), span })
             }
             Tok::Box => {
                 self.bump();
+                // (Milestone LT1, §38.3.3: an owner has no lifetime.)
+                if let Tok::Label(l) = self.peek().clone() {
+                    let at = self.bump().span;
+                    self.diags.push(
+                        crate::diag::Diag::error(at, format!("a `box` owns what it points at: it has no lifetime (`'{l}`)"))
+                            .fix("delete the lifetime", vec![(Span { lo: at.lo, hi: self.span().lo }, String::new())]),
+                    );
+                }
                 let inner = self.type_expr()?;
                 let span = start.to(inner.span);
-                Ok(TypeExpr { kind: TypeExprKind::Box(Box::new(inner)), span })
+                Ok(TypeExpr { lts: Vec::new(), kind: TypeExprKind::Box(Box::new(inner)), span })
             }
             Tok::LBracket => {
                 self.bump();
@@ -2373,29 +2466,35 @@ impl Parser<'_> {
                     self.expect(&Tok::RBracket, "`]`")?;
                     let elem = self.type_expr()?;
                     let span = start.to(elem.span);
-                    return Ok(TypeExpr { kind: TypeExprKind::Dyn(Box::new(elem)), span });
+                    return Ok(TypeExpr { lts: Vec::new(), kind: TypeExprKind::Dyn(Box::new(elem)), span });
                 }
                 if self.at(&Tok::RBracket) {
                     self.mark(Role::TypeClose);
                 }
                 if self.eat(&Tok::RBracket) {
+                    // `[]'a T` (milestone LT1).
+                    let mut lts = Vec::new();
+                    self.view_lifetime(&mut lts);
                     let kw = self.view_kw();
+                    if kw == ViewKw::Raw {
+                        self.view_lifetime(&mut lts);
+                    }
                     let elem = self.type_expr()?;
                     let span = start.to(elem.span);
-                    return Ok(TypeExpr { kind: TypeExprKind::Slice(Box::new(elem), kw), span });
+                    return Ok(TypeExpr { lts, kind: TypeExprKind::Slice(Box::new(elem), kw), span });
                 }
                 let n = self.length()?;
                 self.mark(Role::TypeClose);
                 self.expect(&Tok::RBracket, "`]`")?;
                 let elem = self.type_expr()?;
                 let span = start.to(elem.span);
-                Ok(TypeExpr { kind: TypeExprKind::Array(Box::new(n), Box::new(elem)), span })
+                Ok(TypeExpr { lts: Vec::new(), kind: TypeExprKind::Array(Box::new(n), Box::new(elem)), span })
             }
             // `()`, the unit type, and `!` (milestone S).
             Tok::LParen if *self.peek_at(1) == Tok::RParen => {
                 self.bump();
                 let end = self.bump().span;
-                Ok(TypeExpr { kind: TypeExprKind::Unit, span: start.to(end) })
+                Ok(TypeExpr { lts: Vec::new(), kind: TypeExprKind::Unit, span: start.to(end) })
             }
             // `(A, B)` or `(A,)`, a tuple (milestone Q); `(A)` is A.
             Tok::LParen => {
@@ -2415,11 +2514,11 @@ impl Parser<'_> {
                     t.span = start.to(end);
                     return Ok(t);
                 }
-                Ok(TypeExpr { kind: TypeExprKind::Tuple(elems), span: start.to(end) })
+                Ok(TypeExpr { lts: Vec::new(), kind: TypeExprKind::Tuple(elems), span: start.to(end) })
             }
             Tok::Bang => {
                 self.bump();
-                Ok(TypeExpr { kind: TypeExprKind::Never, span: start })
+                Ok(TypeExpr { lts: Vec::new(), kind: TypeExprKind::Never, span: start })
             }
             Tok::Const => {
                 self.diags.push(
@@ -2511,11 +2610,30 @@ impl Parser<'_> {
 
     /// `const` or `raw` after `*` or `[]` (`raw` is a word only there,
     /// before a type).
+    /// A lifetime written in a type, if one is next (milestone LT1): kept
+    /// in `lts`; in a body refused (LD112: lifetimes are inferred there),
+    /// but `'_`, which means nothing there.
+    fn view_lifetime(&mut self, lts: &mut Vec<Ident>) {
+        let Tok::Label(l) = self.peek().clone() else { return };
+        let span = self.bump().span;
+        if self.body_depth > 0 {
+            if l != "_" {
+                self.diags.push(
+                    crate::diag::Diag::error(span, format!("lifetimes are inferred in a body: delete `'{l}`"))
+                        .note(None, "a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives")
+                        .fix("delete the lifetime", vec![(span, String::new())]),
+                );
+            }
+            return;
+        }
+        lts.push(Ident { name: l, span });
+    }
+
     fn view_kw(&mut self) -> ViewKw {
         if self.eat(&Tok::Const) {
             return ViewKw::Const;
         }
-        if matches!(self.peek(), Tok::Ident(r) if r == "raw") && self.starts_type(1) {
+        if matches!(self.peek(), Tok::Ident(r) if r == "raw") && (self.starts_type(1) || matches!(self.peek_at(1), Tok::Label(_))) {
             self.mark(Role::Word);
             self.bump();
             return ViewKw::Raw;
@@ -3898,11 +4016,16 @@ pub fn type_text(t: &TypeExpr) -> String {
         ViewKw::Const => "const ",
         ViewKw::Raw => "raw ",
     };
+    // Its lifetimes (milestone LT1): `'a ` after a sigil, first among
+    // arguments.
+    let lt = |sep: &str| t.lts.iter().map(|l| format!("'{}{sep}", l.name)).collect::<String>();
+    let lts: Vec<String> = t.lts.iter().map(|l| format!("'{}", l.name)).collect();
     match &t.kind {
+        TypeExprKind::Name(n) if !lts.is_empty() => format!("{n}<{}>", lts.join(", ")),
         TypeExprKind::Name(n) => n.clone(),
-        TypeExprKind::Generic(n, args) => format!("{}<{}>", n.name, args.iter().map(type_text).collect::<Vec<_>>().join(", ")),
-        TypeExprKind::Slice(e, k) => format!("[]{}{}", kw(k), type_text(e)),
-        TypeExprKind::Ptr(e, k) => format!("*{}{}", kw(k), type_text(e)),
+        TypeExprKind::Generic(n, args) => format!("{}<{}>", n.name, lts.iter().cloned().chain(args.iter().map(type_text)).collect::<Vec<_>>().join(", ")),
+        TypeExprKind::Slice(e, k) => format!("[]{}{}{}", lt(" "), kw(k), type_text(e)),
+        TypeExprKind::Ptr(e, k) => format!("*{}{}{}", lt(" "), kw(k), type_text(e)),
         TypeExprKind::Box(e) => format!("box {}", type_text(e)),
         TypeExprKind::Dyn(e) => format!("[dyn]{}", type_text(e)),
         TypeExprKind::Array(_, e) => format!("[_]{}", type_text(e)),
@@ -3921,6 +4044,7 @@ pub fn type_text(t: &TypeExpr) -> String {
             let ns: Vec<&str> = names.iter().map(|n| n.name.as_str()).collect();
             format!("<{} as {}>.{}", type_text(t), bound_text(b), ns.join("."))
         }
+        TypeExprKind::Object(b) if !lts.is_empty() => format!("dyn {} + {}", bound_text(b), lts.join(" + ")),
         TypeExprKind::Object(b) => format!("dyn {}", bound_text(b)),
     }
 }
@@ -3946,9 +4070,12 @@ pub fn bound_text(b: &BoundRef) -> String {
 }
 
 /// `?Sized` or a lifetime as a bound (milestone W).
-fn no_sized_or_lifetime(at: Span) -> crate::diag::Diag {
-    crate::diag::Diag::error(at, "Kl has no `?Sized` or lifetime bounds: a bound is a trait")
-        .note(None, "every Kl type has a size, and views are second-class instead of carrying lifetimes")
+fn no_sized_or_lifetime(at: Span, lifetime: bool) -> crate::diag::Diag {
+    if lifetime {
+        return crate::diag::Diag::error(at, "a trait or an associated type takes no lifetime bound: a bound is a trait").note(None, "Kl's traits have no lifetimes (plan §38, LD18)");
+    }
+    crate::diag::Diag::error(at, "Kl has no `?Sized` bound: a bound is a trait")
+        .note(None, "every Kl type has a size")
 }
 
 fn plain_builtin_type(n: &str) -> bool {

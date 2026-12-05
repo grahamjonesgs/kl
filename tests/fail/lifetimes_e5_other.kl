@@ -1,0 +1,17 @@
+// Milestone LT1 (plan §38.4.1, E5, u09): the receiver's elided result
+// can't return the other parameter. rustc refuses the twin.
+
+struct L<'a> { s: str }
+
+impl L {
+    fn label(self, s: str) -> str {
+        s
+    }
+}
+
+fn main() {
+    let l = L { s: "a" };
+    print(l.label("b"), "\n");
+}
+
+// error: `L.label` returns a view of what `s` views, but its result's elided lifetime is `self`'s
