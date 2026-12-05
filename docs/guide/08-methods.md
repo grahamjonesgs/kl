@@ -460,7 +460,13 @@ fn main() {
 
 `first` views `xs`'s element, not `c`: what a method returns views what
 the struct holds when its body says so (chapter 6, "Methods on a view
-struct").
+struct"). That is held elision: no lifetime is written, and the result
+lives as long as the text, not as long as the borrow of `c`. A method may
+also name the struct's lifetime, in `impl Cursor` or in `impl<'a>
+Cursor<'a>` (Rust's header): `fn rest(self) -> []'a const i64` says what the
+elided form already means. To return a view of another parameter than the
+receiver, name a lifetime for it (chapter 6, Lifetimes). A trait's
+methods take no lifetime yet.
 
 ## Methods from traits
 

@@ -377,7 +377,7 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
 
 ```text
 generics   = "<" { lparam "," } gparam { "," gparam } [ "," ] ">"  |  "<" lparam { "," lparam } [ "," ] ">"
-lparam     = LIFETIME [ ":" LIFETIME { "+" LIFETIME } ]          (lifetimes first; milestone LT1)
+lparam     = LIFETIME [ ":" LIFETIME { "+" LIFETIME } ]          (lifetimes first)
 gparam     = NAME [ ":" ( BOUND | LIFETIME ) { "+" ( BOUND | LIFETIME ) } ]   (`T: 'a` is ignored)
 fn_decl    = ... "fn" NAME [ generics ] "(" ...
 struct     = "struct" NAME [ marked ] "{" ...
@@ -385,7 +385,7 @@ enum       = "enum" NAME [ marked ] [ ":" TYPE ] "{" ...
 marked     = generics | "<" LIFETIME { "," gparam } [ "," ] ">"     (the view mark: one lifetime, first; milestone V-b)
 impl       = "impl" [ generics ] NAME [ "<" ( LIFETIME | NAME ) { "," NAME } ">" ] "{" ... "}"
 type      += "*" LIFETIME [ "const" ] TYPE  |  "[]" LIFETIME [ "const" ] TYPE  |  "str" "<" LIFETIME ">"
-           | NAME "<" LIFETIME { "," TYPE } ">"  |  "dyn" BOUND "+" LIFETIME      (outside a cast; milestone LT1)
+           | NAME "<" LIFETIME { "," TYPE } ">"  |  "dyn" BOUND "+" "'static"      (outside a cast; another `+ 'a` is "not yet")
 LIFETIME   = "'" NAME  |  "'static"  |  "'_"
 postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
 ```
@@ -544,8 +544,7 @@ itself, with the loans of all it holds.
 
 ## Named lifetimes
 
-Milestone LT1 (chapter 6, Lifetimes). In a function's or an inherent
-method's signature:
+Chapter 6, Lifetimes. In a function's or an inherent method's signature:
 
 ```text
 fn f<'a, 'b: 'a>(x: str<'a>, y: str<'b>) -> str<'a>   'a declared first; 'b outlives 'a
@@ -1687,6 +1686,11 @@ error: mismatched types: expected [3]i64, found [2]i64
   time); a module's files sit next to each other (no directories of
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
   private fields.
+- **Lifetimes** (chapter 6): one lifetime per struct or enum, none in a
+  trait's methods, a global's type, a `where` clause or a `fn` type, no
+  `+ 'a` on a trait object (`+ 'static` only), no written lifetime on a
+  `str` kept in storage (`*str<'a>`), no bound `'x: 'static`, and a
+  signature never makes a setter (the list under Named lifetimes).
 - **Generics and traits** (chapters 10, 11 and 12): no default type
   arguments on structs, enums or functions, const generics, generic
   constants or `str` type arguments; a generic body can't `free` a `T` (it can `drop` one); klc's

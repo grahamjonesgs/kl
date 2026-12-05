@@ -3176,6 +3176,24 @@ verdicts), tests/lsp/viewstructs, tests/debug/viewstructs,
 src/viewstructs_tests.rs; a generated corpus against rustc (plan §37.28).
 Borrowing iterators in generic code (`xs.iter()`, V-b2) are not yet.
 
+### Named lifetimes (LT1)
+
+Plan §38: a function's or inherent method's signature may name lifetimes,
+as Rust does: `fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a>`,
+`*'a T`, `*'a const T`, `[]'a T`, `[]'a const T`, `str<'a>`, `Lexer<'a>`,
+`'static` and `'_`, with `'b: 'a` bounds (`T: 'a` is read and ignored). A
+result of lifetime `'a` keeps borrowed the arguments of lifetime `'a`,
+and the body may return only views of those. A struct or enum has one
+lifetime, nameable in its fields and in `impl<'a> Lexer<'a>` (or `impl
+Lexer`, which binds it). Unwritten lifetimes follow Rust's elision as Kl
+reads it: one candidate parameter, the receiver of a method among
+several, a view struct's held lifetime when the body returns only what it
+holds, `'static` with none. Two lifetimes in a struct, lifetimes in a
+trait's methods, `+ 'a` on a trait object, `*str<'a>`, a global's type and
+a setter that stores through a signature are "not yet". The guide's
+chapter 6 (Lifetimes) and 21; tests/run/lifetimes_*.kl and
+tests/fail/lifetimes_*.kl.
+
 ### Not yet
 
 Interrupts under Linux are limited to `every`
