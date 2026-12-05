@@ -1842,6 +1842,27 @@ BLOCKER and 0 MAJOR, the governing rule, the board); if LT1's fourth
 fix round's verification still finds a BLOCKER, LT1 stops at a clean
 commit with its open holes recorded here.
 
+**LT2 designed** (2026-12-05, branch `lt2`, plan §38.29, LD200–LD219;
+not built). Read-only plain views through generic code and the borrowing
+iterators: `str`, `*const T`, read-only view structs and rule 1 owners
+as type arguments; `xs.iter()` with `map`/`filter`/`sum`/`collect` into
+`[dyn]*const T`, `bytes()`, `copied()`, `cloned()`, `Sum<*const N>`;
+`iter_mut()` in concrete code only. Templates aren't checked again; the
+boundary is: R1 read-only only, R2 `'static` sinks (`box dyn`, raw
+pointers, written `T: 'static`) on the instances after mono, R3 nothing
+hidden in a result type (a str at a storage context only static in,
+static out), R4 no store effect (LT1+'s), R5 results as children of the
+arguments' held sets through bounds (VA5's copy was a use after free:
+s15, s16), R6 V-a's VA8, R7 own.rs never reads a plain view argument's
+str as static (s07–s09), R9 `filter`'s `*const *const T` closure
+parameter a held view. Probes ~/.cache/kl-lt2-tmp/probes: 22 wins, 25
+soundness refusals, 12 costs, 6 governing, each with its Rust twin; no
+existing corpus has generic code (boundary: 1 win). ≈ +2,350 in three
+steps LT2a, LT2b, LT2c. Moved out: type-invisible holders (`box dyn +
+'a`, non-static `[dyn]str`, LD25/LD49) to LT2x, writable views (V-b2's
+tier W) to LT2w. Least certain: R9 and R7's own.rs audit. Next: its
+design review.
+
 ## 2. Open: the language
 
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by
