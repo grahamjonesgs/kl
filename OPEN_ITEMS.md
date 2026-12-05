@@ -1765,6 +1765,14 @@ items) by the same route, merging each after the board tests.
     corpora no verdict changed; the LT1 corpus (200 + 532 programs with
     Rust twins) 0 refused that rustc accepts, 0 accepted that rustc
     refuses but Kl-only judgements the elided forms already make.
+  - **LT1's built reviews** (core: 1 BLOCKER, 2 NIT; tools: 1 MAJOR, 3
+    MINOR, 7 NIT) and **the fixes LT1f-1..4** (plan §38.27): a declared
+    `'a: 'static` laundered a view (use after free) and is now "not yet",
+    every `'static` test reading the outlives closure (LD140); projection
+    results under a trait bound routed by their lifetimes; `klc doc`
+    shows lifetimes; LD139's help is code; the NITs. cmp.py against LT-S
+    and against main 0 newly refused, 0 IR differences; corpora
+    unchanged.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit

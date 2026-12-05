@@ -24,7 +24,7 @@ fn main() {
 }
 
 // error: `'b` is a second lifetime: a struct or enum with two lifetimes isn't in Kl yet
-// error: `'b` isn't declared: add it to the function's generics, `fn f<'b>`
+// error: `'b` isn't declared: add it to the function's generics, `fn undeclared<'b>`
 // error: a raw pointer has no lifetime (`'a`)
 // error: `P` takes no lifetime: it holds no views
 // error: lifetimes are inferred in a body: delete `'a`

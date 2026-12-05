@@ -39941,7 +39941,13 @@ ide/lsp +9; unit tests +170: the first cut is ≈ +1,520 / −120 against
   it lives, held elision's result (`fn get(self) -> str` views what `h`
   holds, §38.4.3) with `h.n = 3` or `drop(h)` of a value that owns
   nothing (E5's `label(self, p: str) -> str` rests on the same held
-  elision). Each such program's elided form is accepted by LT-S too.
+  elision). *Corrected in LT1f-4* (the core review's NIT 1): 14 of the 22
+  have an elided form LT-S accepts with the same output; the other 8
+  (E5's `label`, `two<'a, 'b: 'a>`, `ptr_mut_two`, `ptr_pick_x`) have two
+  view parameters, so their elided form is refused, and they rest on the
+  judgements LT-S makes on the one-input forms (a drop or write of a
+  holder that owns nothing while a held result lives, p162/p165; a view of
+  a plain local's slot after its block, p322).
 - Tests: cargo test debug 214 + 10,991 passed; release 214 + 10,990 and
   methods_decl (E5 made its `pick` no error; expectation updated, then
   passed in the debug run); editors/vscode-test 85 + 13 + 53.
@@ -39954,3 +39960,79 @@ ide/lsp +9; unit tests +170: the first cut is ≈ +1,520 / −120 against
   LT1a, which adds no event: the profile is the same dataflow with
   `BTreeSet::insert` outlined from `Loans::fixpoint`, a code-layout
   change rather than new work (names/regions.rs doesn't appear in it).
+
+### 38.27 The built reviews' fixes (LT1f-1..LT1f-4)
+
+The built reviews of lt1 a348890 (~/.cache/kl-lt1-built/core.md: 1
+BLOCKER, 2 NIT; tools.md: 1 MAJOR, 3 MINOR, 7 NIT; the governing rule
+held in all of the tools review's cmp.py runs).
+
+- **LT1f-1** (BLOCKER). A declared `'a: 'static` laundered a view:
+  `fn f<'a: 'static>(x: str<'a>) -> str<'static> { x }` was accepted, a
+  use after free under `--checked` (s15, s01, s11, s13, s14, s16, t08;
+  rustc E0597). `Ev::Ret` and the routing read the outlives closure, but
+  LD31, LD32 and LD36 read the literal `'static` label. Fixed both ways:
+  the bound is refused "not yet" with a fix writing `'static` (LD140),
+  and `static_own`/`static_held`/`all_static` (LD31, LD32 in own.rs,
+  `static_arg`, LD36's `any_static`) read the closure, so a lifetime
+  implied to outlive `'static` (`*'static const L<'a>`) is `'static`
+  everywhere (s17 is now accepted, as rustc accepts it). Tests:
+  tests/fail lifetimes_static_bound_s15, _t08 (with s13's and s16's
+  forms); tests/run lifetimes_static_implied.
+- **LT1f-2** (MAJOR). A written signature whose result is a projection
+  under a program's trait bound (`fn pick2<'a, T: Get>(t: *'a const T, u:
+  *const T) -> *'a const T.Out`) got E2's "callers couldn't tell": the
+  first pass saw no view source, and later_one_input ignored the
+  recomputed regions. That loop skips a function routed by its regions
+  (but main's E4). Tests: tests/run lifetimes_projection (m2),
+  lifetimes_projection_m1 (m1).
+- **LT1f-3** (MINORs). `klc doc` shows a function's lifetimes with their
+  bounds, `*'a`, `[]'a`, a generic type's lifetimes and `+ 'a`. LD139's
+  help writes `'a` at every view position (`Option<*'a const i64>`,
+  `(str<'a>, str<'a>)`, `Two<'a>`, `[dyn]S<'a>`), keeps the other
+  parameters, and shows `<'a, ..>` for a generic function. Two candidate
+  lifetimes under an `impl` with a lifetime suggest that lifetime and
+  `-> Lexer<'a>` (LD136's `Self`).
+- **LT1f-4** (NITs). "isn't declared" names the function; a receiver's
+  undeclared lifetime is reported once (the header's); an out-of-order
+  lifetime is kept after its error; `T: 'a`'s name is checked (but in an
+  `impl` that writes none, LD6); `?Sized` and a trait's lifetime bound get
+  texts of their own; "isn't used by the impl's type" says to delete a
+  lifetime the type can't take; `impl<T, 'a> W<T, 'a>` gets the order
+  error; a trait method that writes lifetimes gets only its "not yet";
+  hover lists the relations between named lifetimes and says "(elided
+  ones numbered)" only when some are; no internal milestone name in a
+  message; the guide's one-input section points at Lifetimes, and its
+  Lifetimes section says that a `'static` inside an `Option` or tuple
+  parameter isn't read (core NIT 2); §38.26's corpus claim corrected
+  (core NIT 1).
+
+**Decision** (decided by Claude, for Graham to review):
+- **LD140. A lifetime bound `'x: 'static` is "not yet"**, and every
+  `'static` test reads the outlives closure. Why: Rust's meaning (`'x`
+  is `'static`) would make the bound a second spelling of `'static`;
+  refusing it keeps one, and reading the closure closes the implied form.
+
+**Checks** (klc at the fix commits; OLD klc-ltsf2 = LT-S 94e9c43, and
+klc-main = main before V-b1):
+- cmp.py OLD klc-ltsf2 over LT1-start's tree and guide (11,340 builds): 0
+  newly refused, 0 IR differences; q48 newly accepted; diagnostics
+  differ in the same 20 refused programs as LT1b's run.
+- cmp.py OLD klc-main over ~/.cache/kl-vb-tmp/cmp/maintree (10,647
+  builds): 0 newly refused, 0 IR differences; diagnostics differ in 20
+  refused programs (11 of them V-b1's and LT-S's texts, 9 LT1's: the
+  help, methods_decl's E5, traits_syntax); the 11 run-output differences
+  are paths.kl's address and programs whose C functions aren't linked,
+  with both compilers.
+- Corpora: lt-progs 360, boundary 101, V-b1 corpus 1,200: no verdict
+  changed, outputs equal. The LT1 corpus: 200 programs (532 in the full
+  product): rustc accepts and LT1 refuses 0; both accept 82 (230), the
+  outputs and `--checked --leak-check` builds equal, 0 leaks; LT1 accepts
+  and rustc refuses 8 (22), the Kl-only judgements above.
+- Tests: cargo test release 214 + 11,025 passed, 1 failed
+  (lifetimes_syntax's expectation still said `fn f<'b>`; fixed, then the
+  release suite's 133 lifetime programs passed); debug 214 + 11,026
+  passed; editors/vscode-test 85 + 13 + 53.
+- The review probes: core/p's s01, s11, s13–s16 and t08 refused at the
+  bound, s17 accepted, every other probe's verdict unchanged; tools/p's
+  m1, m2 and h2 accepted, the others with the texts above.
