@@ -41778,7 +41778,46 @@ merges (main and LT2 accept m01, a use after free that is ownfix's).
   and mono_traits.rs `Sum<*const N>`, `Product<*const N>` (LD215). Doc
   entries for the five; the guide (chapters 10, 12, 21).
 
-**Checks** (filled from the runs, §38.29.15's record in OPEN_ITEMS §1g).
+**Checks** (at 805947a, klc built from it):
+- **The governing rule.** cmp.py over main e76c487's tree and LT1's guide
+  programs (1,957 programs, 11,493 builds: plain, `-g`, `--checked`, each
+  target), OLD = klc built from main e76c487: 11,493 identical, 0 newly
+  refused, 0 IR differences, 0 diagnostics differences; run output
+  differs only in paths.kl's address and escape_fixes (unlinked C, both
+  compilers), as every earlier run. The same against LT1's klc (26b34e0):
+  11,493 identical. (The first run found 104 programs' IR changed:
+  `sum_ref_of` placed before J's region had moved lib/iter.kl's later
+  lines, and so its bounds checks' locations; LT2c3 moved it to the
+  file's end.) LT2a alone, OLD = LT1's klc over 26b34e0's tree: 11,493
+  identical.
+- **The probes** (~/.cache/kl-lt2-tmp/probes, 87): the 21 W accepted with
+  rustc's output, the 7 G accepted with the same output, the 34 S and 25
+  C refused (c13 refused as designed; c17 by R3′, LD407). Against LT1's
+  klc the only verdict changes in the probes and the reviewers' (core,
+  core2, core3, rest, rest2: 79) are the W probes and the reviewers' wins
+  (rest2 c05, c10, l01, core3 n1), each newly accepted with rustc's
+  output; none newly refused. Of the reviewers' probes with a Rust twin,
+  the only one LT2 accepts and rustc refuses is rest m01 (main's, ownfix's).
+  As tests: tests/run/lt2_* (27: g02 left out, as main's debug recheck reports a false "klc bug" on its `into_iter().collect()` of strs, in main and LT1 alike) and tests/fail/lt2_* (59).
+- **LT2's corpus** (LD218, ~/.cache/kl-lt2-tmp/corpus: gen.py, 216
+  programs with Rust twins: 6 sources (a `[dyn]i64`, an array, a static
+  `[dyn]str`, a `Words` view struct iterator, a `[dyn]Rest`, `bytes()`) ×
+  9 shapes (`next`, `filter`, `skip`, `last`, `max_by_key`, `collect`,
+  `zip`, `count`, a program's `first_of<I: Iterator>`) × 4 follow-ups
+  (none, a read, a write, a free of the source while the result lives)):
+  120 accepted by both with the same output, 80 refused by both, 16
+  costs (12 a program's template, LT2u; 2 `collect` of `Words`' strs into
+  a `[dyn]str`, LT2x; 2 `bytes()` into a program's template), 0 accepted
+  that rustc refuses.
+- **The other corpora**: the V-b1 corpus (1,200), lt-progs (360) and the
+  boundary corpus (101): 0 verdict changes against LT1's klc.
+- **Compile time** (`--emit-ll`, x86_64, ms, main / LT2; the machine
+  loaded, load average 12–20): big201 18,574 / 18,842; big202 6,170 /
+  6,128; big203 best of three interleaved 51,897 / 50,576.
+- **Unit tests**: src/lt2_tests.rs 10 passed, 1 ignored (m01, until
+  ownfix); jlib.rs's 7 (`regions_change_no_ir` with the views region
+  among every region) passed.
+- editors/vscode-test: 85 + 13 + 53 passed.
 
 **Decisions** (decided by Claude, for Graham to review):
 - **LD402. R9 covers `*const X` only where `X` is a plain view that isn't
