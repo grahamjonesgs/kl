@@ -40351,6 +40351,22 @@ cmp.py runs, rename never changed a program's meaning in about 45 tries).
   refuses it ("isn't declared"), so its `'a` is the undeclared one, not
   the struct's.
 
+**Checks** (lt3a 15bc9d6, on main a984fb6):
+- cmp.py, OLD = ~/.cache/kl-ownfix-tmp/klc-ownfix (main a984fb6), NEW =
+  lt3a 15bc9d6: over main's tree and its guide (the review's extractor,
+  354 programs): 1,980 programs, 11,580 builds, all identical, 0 newly
+  refused; over lt3a's tree and its guide (the suite's extraction, 374
+  programs): 2,000 programs, 11,700 builds, all identical, 0 newly
+  refused. Run output differs only in paths.kl's address and in programs
+  that don't link with either compiler (escape_fixes; chapter 16's C
+  programs, which the review's extractor runs without their C files).
+- cargo test debug 222 + 11,146 passed; release 222 + 11,146 passed;
+  tests/ir.sums unchanged.
+- editors/vscode-test 95 + 13 + 58 passed.
+- Board kits built from 15bc9d6 (not run): target/kl-board and
+  target/kl-board-checked (1,412 programs each), target/kl-board-baremetal
+  and -checked (12 demos each), target/kl-native.tar.gz.
+
 ### 38.33 OWNFIX: trait results through associated types
 
 A use after free on main (128c315) and LT1, found by LT2's design review

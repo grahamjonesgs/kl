@@ -1879,7 +1879,13 @@ the lifetime the result lives for"; `klc doc` shows `T: 'a` and an
 the TextMate and Vim grammars tell labels from lifetimes; extension
 0.15.0; the guide's chapter 6 Lifetimes section, chapters 5, 8, 11, 21,
 22 and the README brought up to LT1. Tools only: cmp.py 0 differences.
-Left for LT3 after LT1x, LT1b-2, LT1+ and LT2: §38.32's list.
+Left for LT3 after LT1x, LT1b-2, LT1+ and LT2: §38.32's list. Its review
+(0 BLOCKER, 3 MAJOR, 5 MINOR, 5 NIT) fixed in LT3a2 (§38.32.1, LD330–LD334:
+the hover keeps `where`, shows a trait's methods and non-view results as
+written, another module's functions by their types; the guide's `'static`
+view structs and `where` clauses corrected; "name the lifetime" offers
+`*const Lexer<'a>` first); cmp.py against main a984fb6 0 differences, both
+suites and vscode-test pass, board kits built (not run).
 
 **OWNFIX** (2026-12-05, branch `ownfix` from main 128c315, plan §38.33,
 LD350–LD353): LT2's design review found (BLOCKER 4) a use after free on
