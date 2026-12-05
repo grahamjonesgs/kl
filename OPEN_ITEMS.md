@@ -1805,6 +1805,18 @@ items) by the same route, merging each after the board tests.
     shows lifetimes; LD139's help is code; the NITs. cmp.py against LT-S
     and against main 0 newly refused, 0 IR differences; corpora
     unchanged.
+  - LT1f-5 (the fix verification's 2 MINORs: j8's "name the lifetime",
+    a trait method's `box dyn + 'static`). Main 128c315 (V-b1, LT-S)
+    merged into lt1 (26b34e0); cmp.py against main 128c315's klc and
+    against klc-main 0 newly refused, 0 IR differences; cargo test release
+    and debug 214 + 11,030 each; ir.sums +36, none changed; board kits
+    built at de051ff for the supervisor to run (plan §38.27).
+  **LT1 merged** 2026-12-05 (main fast-forwarded to `lt1` 9dbf12d, code
+  de051ff; Graham's night ruling: merge if clean). Board on de051ff's
+  kits: Linux 1402/1402 plain and checked, native 101/101, bare metal
+  11/12 twice (`reaction` needs a button press, as always), board-check
+  19 PASS. Final verification 0 BLOCKER / 0 MAJOR; cmp.py against main
+  128c315 and pre-V-b1 main: 0 newly refused, 0 IR differences.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
@@ -1841,6 +1853,20 @@ is away: LT1 may be merged without him if clean (final verification 0
 BLOCKER and 0 MAJOR, the governing rule, the board); if LT1's fourth
 fix round's verification still finds a BLOCKER, LT1 stops at a clean
 commit with its open holes recorded here.
+
+**Graham's decisions of 2026-12-05:** after LT1, in order: LT1x (cross-part
+stores and the merge: the peek, q12b, w06), then LT2 (read-only views
+through generic code), with LT3's tools after each; LT1+ NOT in scope
+(held until real code needs the setters). Same merge rules for LT1x, LT2
+and LT3 as for LT1 (merge and push without him if clean; stop after a
+fourth fix round that still finds a BLOCKER). Until 20:00 as many agents
+in parallel as useful, after that 2–3 at a time. Extra streams approved:
+LT2's design at once, LT3a (LT1's tools), LT-S's follow-ups, LT1b-2 (two
+lifetimes per declaration). Plan sections and decision ranges: LT1x §38.28
+LD150–LD199; LT2 §38.29 LD200–LD249 and LD400–LD449; LT1b-2 §38.30
+LD250–LD299; LT-S follow-ups §38.31 LD300–LD319; LT3a §38.32 LD320–LD349;
+OWNFIX §38.33 LD350–LD369 (a use after free in main found by LT2's design
+review, fixed fail-closed under the 2026-12-04 ruling for such holes).
 
 **LT-S's follow-ups built** (2026-12-05, branch `ltsfu` from `lt1`
 26b34e0, commits LTSfu1..; plan §38.31; not merged). The three items

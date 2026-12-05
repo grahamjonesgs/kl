@@ -40082,6 +40082,25 @@ klc-main = main before V-b1):
   bound, s17 accepted, every other probe's verdict unchanged; tools/p's
   m1, m2 and h2 accepted, the others with the texts above.
 
+**After main's merge** (main 128c315: V-b1 and LT-S; merge commit
+26b34e0, only the plan and OPEN_ITEMS conflicted, both sides kept;
+tests/ir.sums merged as main's):
+- cmp.py OLD = klc built from main 128c315, NEW = lt1's head, over main's
+  tree and lt1's guide (11,352 builds): 0 newly refused, 0 IR
+  differences; run output differs only in paths.kl's address and
+  escape_fixes (unlinked C, both compilers); diagnostics differ in 23
+  programs: the same 20 refused ones, q48 and the guide's two new
+  Lifetimes programs newly accepted.
+- cmp.py OLD = klc-main (before V-b1) over ~/.cache/kl-vb-tmp/cmp/maintree
+  (10,647 builds): 0 newly refused, 0 IR differences; diagnostics differ
+  in the same 20 refused programs as LT1f's run.
+- cargo test release 214 + 11,030 passed; debug 214 + 11,030 passed.
+- tests/ir.sums: +36 lines (the 12 new tests/run programs on 3 targets),
+  none changed or removed (2,141 lines).
+- Board kits built at de051ff (not run): target/kl-board and
+  target/kl-board-checked (1,402 programs each), target/kl-board-
+  baremetal and -checked (12 demos each), target/kl-native.tar.gz.
+
 ### 38.31 LT-S's follow-ups (LTSfu)
 
 LT-S's fix verification (~/.cache/kl-lts-review/verify2.md, §38.24's
