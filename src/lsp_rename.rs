@@ -1459,13 +1459,15 @@ impl Server {
         }
         let what = match &t.what {
             What::Def(d) => words(&doc, d),
-            What::Label { .. } | What::Lifetime { .. } => format!("the label `'{}`", t.name),
+            What::Label { .. } => format!("the label `'{}`", t.name),
+            // (A lifetime was renamed above, by `rename_lifetime`.)
+            What::Lifetime { .. } => format!("the lifetime `'{}`", t.name),
         };
         let rename = format!("renaming {what} to `{shown_new}`");
         let mut all: Vec<Edit> = Vec::new();
         for &a in &analyses {
             let spans = match &t.what {
-                    What::Lifetime { .. } => Vec::new(),
+                What::Lifetime { .. } => Vec::new(),
                 What::Label { decl, lp } => {
                     let ls = labels(a);
                     if let Some(o) = ls.iter().find(|l| l.decl != *decl && l.name == new && (contains(*lp, l.lp.lo as usize) || contains(l.lp, lp.lo as usize))) {

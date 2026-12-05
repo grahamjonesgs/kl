@@ -570,13 +570,16 @@ impl<'a> Lexer<'a> { .. }   impl Lexer { .. }        both name the struct's 'a i
   `'static`.
 - A `'static` position takes only static values: a `str` own.rs proves
   static, any other view holding no loan; for `*const L<'static>`, what
-  the argument's struct holds. A function with a `'static` parameter
+  the argument's struct holds (the body may return it as a `str<'static>`,
+  but keeps it only as a parameter's). A function with a `'static` parameter
   can't become a function value.
 - Not yet: two lifetimes in one struct or enum, lifetimes in a trait's
   methods, an `impl`'s trait or associated values (but the self type's),
   a global's type, a field (`'static`), a trait object's bound (`+ 'a`),
   a `str` kept in storage (`*str<'a>`, `[dyn]str<'a>`), a `fn` type, a
-  `where` clause, a bound (but `T: 'a`, ignored). A lifetime in a body's
+  `where` clause's type or a bound's arguments (but `T: 'a` and `where T:
+  'a`, read and ignored). `where 'a: 'b` is a parse error: a bound between
+  lifetimes goes in the generics. A lifetime in a body's
   type is refused (`'_` means nothing there). A lifetime on `box` or
   `*raw` is an error.
 - Where Kl differs from Rust: a signature never makes a setter (storing
@@ -1687,7 +1690,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
   private fields.
 - **Lifetimes** (chapter 6): one lifetime per struct or enum, none in a
-  trait's methods, a global's type, a `where` clause or a `fn` type, no
+  trait's methods, a global's type, a `fn` type or a `where` clause's type
+  (`where T: 'a` is read and ignored; `'a: 'b` goes in the generics), no
   `+ 'a` on a trait object (`+ 'static` only), no written lifetime on a
   `str` kept in storage (`*str<'a>`), no bound `'x: 'static`, and a
   signature never makes a setter (the list under Named lifetimes).

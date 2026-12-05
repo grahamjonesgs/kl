@@ -2337,5 +2337,52 @@ fn quick_fix_name_the_lifetime() {
     // A view struct, a `str`, a generic function, a parameter the result
     // can't view (left alone).
     let t = fix1("struct L<'a> { s: str }\n\nfn pick<T>(l: *const L, s: str, n: *i64, t: T) -> Option<str> {\n    if *n > 0 { Some(l.s) } else { Some(s) }\n}\n\nfn main() {\n    var n = 1;\n    let l = L { s: \"a\" };\n    print(pick(&l, \"b\", &n, 1).unwrap());\n}\n", "callers couldn't tell", "name the lifetime");
-    assert!(t.contains("fn pick<'a, T>(l: *'a const L<'a>, s: str<'a>, n: *i64, t: T) -> Option<str<'a>> {"), "{t}");
+    assert!(t.contains("fn pick<'a, T>(l: *const L<'a>, s: str<'a>, n: *i64, t: T) -> Option<str<'a>> {"), "{t}");
+    // LT3a2 (m5): the held form first (the struct may change while the
+    // result lives, as the guide's `src_of`); LD139's form second.
+    let prog = "struct Lexer<'a> { src: str, pos: i64 }\n\nfn pick(lx: *const Lexer, y: str) -> str {\n    lx.src\n}\n\nfn main() {\n    var l = Lexer { src: \"ab\", pos: 0 };\n    let r = pick(&l, \"c\");\n    l.pos = 1;\n    print(r, l.pos);\n}\n";
+    let t = fix1(prog, "callers couldn't tell", "on what the view structs hold");
+    assert!(t.contains("fn pick<'a>(lx: *const Lexer<'a>, y: str<'a>) -> str<'a> {"), "{t}");
+    let both = quick_fix(&[(FIX_MAIN, &prog.replace("    l.pos = 1;\n", ""))], FIX_MAIN, "callers couldn't tell", "on the views of the structs too", Target::X86_64Linux).remove(0).1;
+    assert!(both.contains("fn pick<'a>(lx: *'a const Lexer<'a>, y: str<'a>) -> str<'a> {"), "{both}");
+}
+
+/// LT3a2 (M1, m1, m2, m3, m4, n1): the hover keeps a `where` clause and
+/// inline bounds; a trait's methods and a function whose result views
+/// nothing are shown as written (their written lifetimes kept); the line
+/// says `'_` only where it is written; a trait `impl`'s lifetime can't be
+/// named by its methods; `impl Lexer<'a>` without `impl<'a>` binds nothing.
+#[test]
+fn hover_lifetimes_review() {
+    let text = "struct Lexer<'a> { src: str, pos: i64 }\n\ntrait Named {\n    fn name(self) -> str;\n    fn first(x: str) -> str;\n}\n\nimpl<'a> Named for Lexer<'a> {\n    fn name(self) -> str { self.src }\n    fn first(x: str) -> str { x }\n}\n\nimpl Lexer {\n    fn word(var self) -> str { self.src }\n}\n\nfn big<T>(xs: []const T) -> *const T where T: Ord {\n    &xs[0]\n}\n\nfn big2<T: Ord>(xs: []const T) -> *const T {\n    &xs[0]\n}\n\nvar KEPT: [dyn]str = [];\n\nfn keep(name: str<'static>) {\n    KEPT.push(name);\n}\n\nfn both<'a>(x: str<'a>, y: *'a const i64) -> i64 {\n    *y\n}\n\nfn main() {\n    var l = Lexer { src: \"a\", pos: 0 };\n    let xs = [1, 2];\n    print(*big(xs[..]), *big2(xs[..]));\n    print(l.name(), l.word());\n    print(both(\"c\", &xs[0]));\n    keep(\"d\");\n    KEPT = [];\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let pos = |needle: &str, delta: usize| lc(text, text.find(needle).unwrap_or_else(|| panic!("{needle}")) + delta);
+    let hover = |h: &mut Harness, p: (usize, usize)| h.request("textDocument/hover", at(FIX_MAIN, p)).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
+    let w = hover(&mut h, pos("*big(", 2));
+    assert!(w.contains("fn big<'a, T>(xs: []'a const T) -> *'a const T where T: Ord"), "{w}");
+    let b = hover(&mut h, pos("*big2(", 2));
+    assert!(b.contains("fn big2<'a, T: Ord>(xs: []'a const T) -> *'a const T"), "{b}");
+    // A trait's methods: as written, nothing added.
+    let n = hover(&mut h, pos("l.name()", 3));
+    assert!(n.contains("name(self) -> str") && !n.contains("name<'"), "{n}");
+    let f = hover(&mut h, pos("first(x: str) -> str { x }", 1));
+    assert!(f.contains("first(x: str) -> str") && !f.contains("first<'"), "{f}");
+    // Held elision on the receiver: nothing written, none said.
+    let wd = hover(&mut h, pos("l.word()", 3));
+    assert!(wd.contains("fn Lexer.word(var self) -> str\n") && wd.contains("as its body decides (held elision)") && !wd.contains("written `'_`"), "{wd}");
+    // No view result: as written, lifetimes kept.
+    let k = hover(&mut h, pos("keep(\"d\")", 1));
+    assert!(k.contains("fn keep(name: str<'static>)") && k.contains("lifetimes: `name`: 'static"), "{k}");
+    let bo = hover(&mut h, pos("both(\"c\"", 1));
+    assert!(bo.contains("fn both<'a>(x: str<'a>, y: *'a const i64) -> i64"), "{bo}");
+    // A trait `impl`'s lifetime.
+    let ti = hover(&mut h, pos("impl<'a> Named", 5));
+    assert!(ti.contains("its methods can't name it yet"), "{ti}");
+    // `impl Lexer<'a>` (refused: `'a` isn't declared) binds nothing.
+    let bad = "struct Lexer<'a> { src: str }\n\nimpl Lexer<'a> {\n    fn get(self) -> str<'a> { self.src }\n}\n\nfn main() {}\n";
+    h.change(FIX_MAIN, bad);
+    let u = hover(&mut h, lc(bad, bad.find("Lexer<'a> {\n    fn").unwrap() + 7));
+    assert!(u.contains("isn't declared here"), "{u}");
 }

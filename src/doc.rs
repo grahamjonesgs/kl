@@ -1484,7 +1484,7 @@ impl Set {
     /// `<'a, 'b: 'a, T: 'a + Ord>` (a type parameter's lifetime bounds read
     /// from the source: the syntax tree doesn't keep them, LD115; LT3a).
     fn lifetime_generics_pieces(&self, src: &Source, lts: &[ast::LifetimeParam], list: &[ast::GenericParam]) -> Vec<Piece> {
-        let tlts: Vec<Vec<String>> = list.iter().map(|g| type_param_lifetimes(src, g)).collect();
+        let tlts: Vec<Vec<(u32, String)>> = list.iter().map(|g| type_param_lifetimes(src, g)).collect();
         if lts.is_empty() && tlts.iter().all(|l| l.is_empty()) {
             return self.generics_pieces(list);
         }
@@ -1504,15 +1504,19 @@ impl Set {
                 out.push(piece(", ", "", None));
             }
             out.push(piece(&gp.name.name, "type", None));
+            // The lifetimes and the traits in the order written (LT3a2 n2).
+            let mut bs: Vec<(u32, Option<&String>, Option<&ast::BoundRef>)> = tlts[k].iter().map(|(at, l)| (*at, Some(l), None)).collect();
+            bs.extend(gp.bounds.iter().map(|b| (b.span.lo, None, Some(b))));
+            bs.sort_by_key(|x| x.0);
             let mut first = true;
-            for l in &tlts[k] {
+            for (_, l, b) in bs {
                 out.push(piece(if std::mem::take(&mut first) { ": " } else { " + " }, "", None));
-                out.push(piece(&format!("'{l}"), "kw", None));
-            }
-            for b in &gp.bounds {
-                out.push(piece(if std::mem::take(&mut first) { ": " } else { " + " }, "", None));
-                let link = self.program_trait(&b.name.name, b.span.lo).or_else(|| builtin_link(&b.name.name));
-                out.push(piece(&crate::modules::shown_key(&crate::parser::bound_text(b)), "type", link));
+                if let Some(l) = l {
+                    out.push(piece(&format!("'{l}"), "kw", None));
+                } else if let Some(b) = b {
+                    let link = self.program_trait(&b.name.name, b.span.lo).or_else(|| builtin_link(&b.name.name));
+                    out.push(piece(&crate::modules::shown_key(&crate::parser::bound_text(b)), "type", link));
+                }
             }
         }
         out.push(piece(">", "", None));
@@ -1836,9 +1840,9 @@ impl Set {
 }
 
 /// The lifetimes a type parameter's bounds name as written (`T: 'a + Ord`
-/// gives `a`), read from the source after its name up to the next `,` or
+/// gives `a`, with its position), read from the source after its name up to the next `,` or
 /// `>` at its depth (milestone LT3a).
-fn type_param_lifetimes(src: &Source, gp: &ast::GenericParam) -> Vec<String> {
+fn type_param_lifetimes(src: &Source, gp: &ast::GenericParam) -> Vec<(u32, String)> {
     let f = src.file(gp.name.span.lo);
     let from = (gp.name.span.hi as usize).saturating_sub(f.base).min(f.text.len());
     let mut d = crate::diag::Diags::default();
@@ -1857,7 +1861,7 @@ fn type_param_lifetimes(src: &Source, gp: &ast::GenericParam) -> Vec<String> {
             Tok::Gt if depth == 0 => break,
             Tok::Gt | Tok::RParen | Tok::RBracket => depth -= 1,
             Tok::Comma if depth == 0 => break,
-            Tok::Label(l) if depth == 0 => out.push(l.clone()),
+            Tok::Label(l) if depth == 0 => out.push(((f.base + from) as u32 + t.span.lo, l.clone())),
             Tok::LBrace | Tok::Semi | Tok::Eof => break,
             _ => {}
         }

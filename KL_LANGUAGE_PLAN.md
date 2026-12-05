@@ -40279,6 +40279,78 @@ definition, references or semantic tokens for lifetimes, no quick fix.
   lifetimes) once its help names the candidates.
 
 
+#### 38.32.1 LT3a2: the review's fixes
+
+The review of lt3a c5364cd (~/.cache/kl-lt3a-review/review.md: 0
+BLOCKER, 3 MAJOR, 5 MINOR, 5 NIT; the governing rule held in its own
+cmp.py runs, rename never changed a program's meaning in about 45 tries).
+
+- **M1.** The hover's signature dropped a `where` clause (`fn big<'a,
+  T>(xs: []'a const T) -> *'a const T` lost `where T: Ord`, so the pasted
+  signature failed). The clause is now kept as written (LD330); tests:
+  lsp_tests hover_lifetimes_review (a `where` clause and an inline bound).
+- **M2.** Chapter 6 said a written `'static` on a view struct's lifetime
+  is "read" as on a `str` parameter, as if the body could keep what the
+  struct holds; it can't (`KEPT.push(l.src)` is refused). The text now
+  says what holds, with two tested programs: callers must pass a struct
+  holding static text, and the result may be `str<'static>`, outliving
+  the struct.
+- **M3.** Chapter 6's "Not yet" list and chapter 21 said a lifetime in a
+  `where` clause is refused; `where T: 'a` is read and ignored (as `T:
+  'a`), only a lifetime in a `where` clause's type or a bound's arguments
+  is "not yet", and `where 'a: 'b` is a parse error. Corrected, with a
+  tested program of each.
+- **m1.** A trait's methods (declaration and `impl`) were hovered with
+  lifetimes Kl refuses there: now as written (LD332).
+- **m2.** The line said "written `'_` above" where nothing is written
+  (held elision on the receiver): it says so only where `'_` is written.
+- **m3.** A function whose result views nothing lost its written
+  lifetimes in the hover (`fn keep(name: str)`): now as written, `fn
+  keep(name: str<'static>)` (LD332).
+- **m4.** The hover on a trait `impl`'s lifetime said its methods may name
+  it: it now says its associated types may, its methods not yet.
+- **m5.** The quick fix wrote `*'a const Lexer<'a>`, which keeps the
+  struct borrowed while the result lives: it now offers `*const
+  Lexer<'a>` first (LD333).
+- **NITs.** n1 (`impl Lexer<'a>` without `impl<'a>`, refused by the
+  compiler, was bound to the struct's lifetime) fixed (LD334); n2 (`klc
+  doc` reordered `T: Ord + 'a`) fixed, bounds in the order written; n4
+  (the rename's dead `What::Lifetime` arms) cleaned. Recorded, not
+  changed: n2's second half (`klc doc` doesn't show a `where` clause's
+  `T: 'a`: the tree drops it, and reading it from the source as for the
+  generics is a later tool step), n3 (the grammars work a line at a time:
+  a label split from its loop over two lines is coloured as a lifetime;
+  VS Code's semantic tokens correct it, Vim can't), n5 (every request
+  re-lexes the document for its lifetimes; fine at today's sizes, a
+  per-analysis cache if it shows).
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD330. The hover's signature keeps the `where` clause as written**,
+  after the result. Why: LD322's promise (a signature one could paste).
+- **LD331. A function of another module is hovered by its types, as
+  before LT3a** (`unsafe fn c.str(p: *const u8) -> str`), its lifetimes in
+  the line only. Why: its written text names its module's types without
+  the module (`*const Rect` for `shapes.Rect`), so it couldn't be pasted
+  where it is hovered; the type-shown signature can. (tests/lsp's `c.str`
+  expectation is back to LT1's.)
+- **LD332. Elided lifetimes are named only for a result that views
+  something and outside a trait's methods; otherwise the signature is
+  shown as written, its written lifetimes kept** (or by its types when it
+  writes none, as before). Why: a trait's methods take no lifetime yet
+  (LD131), and a result that views nothing gains nothing from names.
+- **LD333. "Name the lifetime" offers, for a candidate that is a view of
+  a view struct, the held form first (`*const Lexer<'a>`, the struct free
+  to change while the result lives, as the guide's `src_of`) and LD139's
+  form second (`*'a const Lexer<'a>`)**; LD139's help text, the
+  compiler's, is unchanged. Why: the held form is the one callers can
+  use while advancing the struct, and both are checked by the compiler;
+  changing the help would change diagnostics in refused programs, which
+  the governing rule records but this tools step needn't touch.
+- **LD334. An `impl` whose header writes a lifetime argument without
+  declaring one (`impl Lexer<'a>`) binds nothing.** Why: the compiler
+  refuses it ("isn't declared"), so its `'a` is the undeclared one, not
+  the struct's.
+
 ### 38.33 OWNFIX: trait results through associated types
 
 A use after free on main (128c315) and LT1, found by LT2's design review

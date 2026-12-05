@@ -844,6 +844,10 @@ fn lifetimes_as_written() {
     assert!(rest.contains("pub fn rest(self) -> str<'a>") && !rest.contains("impl"), "{rest}");
     let f = flat(plain(section(m, "fn.longest")));
     assert!(f.contains("pub fn longest<'a, 'b: 'a, T: 'a + Copy>(") && f.contains("x: str<'a>,") && f.contains("p: *'a const i64,") && f.contains("q: []'a const T,") && f.contains("l: *const Lexer<'_>,") && f.contains(") -> str<'a>"), "{f}");
+    // LT3a2 (n2): a type parameter's bounds in the order written.
+    let site2 = site_of(&[("main.kl", "/// Ordered.\npub fn ord<'b, T: Copy + 'b>(x: *'b const T) -> *'b const T { x }\n\nfn main() {}\n")], false);
+    let o = flat(plain(section(page(&site2, "main.html"), "fn.ord")));
+    assert!(o.contains("pub fn ord<'b, T: Copy + 'b>(x: *'b const T) -> *'b const T"), "{o}");
     let k = flat(plain(section(m, "fn.keep")));
     assert!(k.contains("pub fn keep(s: str<'static>, b: box dyn Show + 'static)"), "{k}");
 }

@@ -47,8 +47,9 @@ pub(super) struct Quote {
 pub(super) enum Owner {
     /// A function, by its header as written (`fn longest<'a>`).
     Fn(String),
-    /// An `impl` block (`impl<'a> Lexer<'a>`, `impl<'a> Show for Rest<'a>`).
-    Impl(String),
+    /// An `impl` block (`impl<'a> Lexer<'a>`, `impl<'a> Show for Rest<'a>`),
+    /// and whether it is a trait's.
+    Impl(String, bool),
     /// A struct or enum (`struct Lexer<'a>`), and its type's name.
     Decl(String, String),
 }
@@ -154,9 +155,14 @@ pub(super) fn of(a: &Analysis) -> Lifetimes {
         add(lps, item, Owner::Decl(format!("{kw} {}", header_text(text, &toks, i)), name.name.clone()), &mut binders);
     }
     // An `impl` block: its own lifetimes, or its type's (LD6).
-    let impl_block = |start: usize, lps: &[ast::LifetimeParam], ty: &str, binders: &mut Vec<Binder>| {
+    // (`writes`: its header writes a lifetime argument, `impl Lexer<'a>`:
+    // that one isn't the declaration's, LT3a2 n1.)
+    let impl_block = |start: usize, lps: &[ast::LifetimeParam], ty: &str, trait_: bool, writes: bool, binders: &mut Vec<Binder>| {
         let item = Span { lo: toks[start].span.lo, hi: item_end(&toks, start) };
         if binders.iter().any(|b| b.item == item) {
+            return;
+        }
+        if lps.is_empty() && writes {
             return;
         }
         if lps.is_empty() {
@@ -167,7 +173,7 @@ pub(super) fn of(a: &Analysis) -> Lifetimes {
                 binders[b].scope.push(item);
             }
         } else {
-            add(lps, item, Owner::Impl(header_text(text, &toks, start)), binders);
+            add(lps, item, Owner::Impl(header_text(text, &toks, start), trait_), binders);
         }
     };
     for h in &a.module.impls {
@@ -176,7 +182,7 @@ pub(super) fn of(a: &Analysis) -> Lifetimes {
         }
         let Some(i) = at(h.ty.span.lo) else { continue };
         let Some(start) = toks[..i].iter().rposition(|t| matches!(&t.tok, Tok::Ident(k) if k == "impl")) else { continue };
-        impl_block(start, &h.lifetimes, &h.ty.name, &mut binders);
+        impl_block(start, &h.lifetimes, &h.ty.name, false, h.arg_lts.iter().any(|l| l.name != "_"), &mut binders);
     }
     for it in &a.module.items {
         let Item::Impl(im) = it else { continue };
@@ -189,7 +195,7 @@ pub(super) fn of(a: &Analysis) -> Lifetimes {
             ast::TypeExprKind::Generic(n, _) => n.name.clone(),
             _ => String::new(),
         };
-        impl_block(start, &im.lifetimes, &ty, &mut binders);
+        impl_block(start, &im.lifetimes, &ty, true, im.head.lts.iter().any(|l| l.name != "_"), &mut binders);
     }
     for it in &a.module.items {
         let Item::Fn(f) = it else { continue };
@@ -262,7 +268,9 @@ fn binder_text(b: &Binder, pos: u32) -> String {
     };
     let what = match &b.owner {
         Owner::Fn(h) => format!("a lifetime of `{h}`{outlives}\n\nA result of lifetime `'{n}` views what the parameters of lifetime `'{n}` view, and each caller keeps those arguments borrowed while it uses the result", n = b.name),
-        Owner::Impl(h) => format!("the lifetime of `{h}`{outlives}: its methods may name it on their parameters and results (the lifetime of what the type holds)"),
+        Owner::Impl(h, false) => format!("the lifetime of `{h}`{outlives}: its methods may name it on their parameters and results (the lifetime of what the type holds)"),
+        // (A trait's `impl`: its methods can't name it yet, LT3a2 m4.)
+        Owner::Impl(h, true) => format!("the lifetime of `{h}`{outlives}: the lifetime of what the type holds, which its associated types may name; its methods can't name it yet (a trait's methods take no lifetime)"),
         Owner::Decl(h, ty) => {
             let here = if b.item.lo <= pos && pos < b.item.hi { String::new() } else { format!("\n\nThis `impl` of `{ty}` writes no lifetime, so its methods name the declaration's") };
             format!("`{ty}`'s lifetime, declared by `{h}`: every view a `{ty}` holds lives for it{here}")
@@ -534,16 +542,23 @@ fn elided_of(r: &FnRegions, ls: &[u32]) -> Option<u32> {
 pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, String)> {
     let r = f.regions.as_deref()?;
     let fd = fn_decl(a, f.span)?;
-    // A result that views nothing: the lifetimes say nothing to a caller,
-    // so the signature is shown as written (LD322), the line kept.
+    let names: Vec<String> = f.params.iter().map(|(n, _)| n.clone()).collect();
+    // Elided lifetimes are named only for a result that views something
+    // (else they say nothing to a caller) and outside a trait's methods
+    // (where Kl takes no written lifetime yet: LT3a2, m1). A signature
+    // that names none then is shown as written (with the lifetimes it
+    // writes, m3); one of another module by its types (LD331: written
+    // text there would lack the module's names).
     let view_ret = match &r.ret {
         Ret::E6Pending(_) => true,
         Ret::Labels(l) => !l.is_empty(),
         Ret::NotView => false,
     };
-    if !view_ret {
-        let names: Vec<String> = f.params.iter().map(|(n, _)| n.clone()).collect();
-        return Some((super::signature(a, f), line(r, &fresh_names(r), &names, false)));
+    let trait_fn = f.trait_fn.is_some() || fd.method.as_ref().is_some_and(|m| m.trait_.is_some());
+    let fill_ok = view_ret && !trait_fn;
+    let own_module = a.module.mods.at(fd.name.span.lo) == 0;
+    if !own_module || (!fill_ok && !crate::names::regions::writes_lifetimes(fd)) {
+        return Some((super::signature(a, f), line(r, &fresh_names(r), &names, false, false)));
     }
     let defs = a.index.defs();
     let fresh = fresh_names(r);
@@ -560,7 +575,7 @@ pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, St
         let pt = f.params.get(k).map(|x| &x.1);
         let top_held = pt.is_some_and(|t| crate::types::viewed_struct(t, &defs).is_some()) && matches!(p.ty.kind, ast::TypeExprKind::Ptr(..) | ast::TypeExprKind::Slice(..));
         let mut edits = Vec::new();
-        for pos in positions(a, &p.ty, top_held) {
+        for pos in positions(a, &p.ty, top_held).into_iter().filter(|_| fill_ok) {
             if pos.written.is_some() {
                 continue;
             }
@@ -578,6 +593,7 @@ pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, St
         ps.push("...".into());
     }
     // The result: its elided positions get the lifetime elision gave it.
+    let mut e6_written = false;
     let ret = match &fd.ret {
         Some(rt) => {
             let poss = positions(a, rt, false);
@@ -597,10 +613,12 @@ pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, St
             // receiver) can't be written on `self`: the result is left as
             // Kl writes it, the line says whose it is.
             let fill = match (fill, &r.ret) {
+                _ if !fill_ok => None,
                 (_, Ret::E6Pending(0)) if recv.is_some() => None,
                 (Some((_, Some(l))), _) if fresh.get(l as usize).is_some_and(|f| f.is_some()) && !used_fresh.contains(&l) => None,
                 (f, _) => f,
             };
+            e6_written = fill.as_ref().is_some_and(|(x, _)| x == "_");
             let mut edits = Vec::new();
             if let Some((x, l)) = &fill {
                 for pos in poss.iter().filter(|p| p.written.is_none()) {
@@ -640,6 +658,24 @@ pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, St
             }
         }
     }
+    // Its `where` clause as written (LT3a2, M1): from `where` to the body.
+    let mut wheres = String::new();
+    let mut depth = 0i32;
+    let mut from: Option<u32> = None;
+    for t in &toks {
+        match &t.tok {
+            Tok::LParen | Tok::LBracket => depth += 1,
+            Tok::RParen | Tok::RBracket => depth -= 1,
+            Tok::Ident(w) if w == "where" && depth == 0 && from.is_none() => from = Some(t.span.lo),
+            Tok::LBrace | Tok::Semi | Tok::Eof if depth == 0 => {
+                if let Some(lo) = from {
+                    wheres = format!(" {}", collapse(src_text(a, Span { lo, hi: t.span.lo })).trim_end_matches(','));
+                }
+                break;
+            }
+            _ => {}
+        }
+    }
     used_fresh.sort();
     let added: Vec<String> = used_fresh.iter().map(|&l| format!("'{}", shown(r, &fresh, l))).collect();
     if !added.is_empty() {
@@ -663,9 +699,8 @@ pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, St
     let uns = if f.unsafe_ { "unsafe " } else { "" };
     let public = if f.method.as_ref().is_some_and(|m| m.public) { "pub " } else { "" };
     let test = if f.test { "test " } else { "" };
-    let sig = format!("{public}{uns}{abi}{test}fn {}{gens}({}){ret}", f.name, ps.join(", "));
-    let names: Vec<String> = f.params.iter().map(|(n, _)| n.clone()).collect();
-    Some((sig, line(r, &fresh, &names, true)))
+    let sig = format!("{public}{uns}{abi}{test}fn {}{gens}({}){ret}{wheres}", f.name, ps.join(", "));
+    Some((sig, line(r, &fresh, &names, fill_ok, e6_written)))
 }
 
 /// A generics list's entries (split at its top-level commas).
@@ -694,7 +729,7 @@ fn split_top(s: &str) -> Vec<String> {
 
 /// The hover's line: each parameter's lifetimes and the result's, the
 /// relations between named ones, and which are elided.
-fn line(r: &FnRegions, fresh: &[Option<String>], names: &[String], list_elided: bool) -> String {
+fn line(r: &FnRegions, fresh: &[Option<String>], names: &[String], list_elided: bool, e6_written: bool) -> String {
     let set = |ls: &[u32]| ls.iter().map(|&l| format!("'{}", shown(r, fresh, l))).collect::<Vec<_>>().join(" + ");
     let mut ps = Vec::new();
     for (k, n) in names.iter().enumerate() {
@@ -707,7 +742,11 @@ fn line(r: &FnRegions, fresh: &[Option<String>], names: &[String], list_elided: 
     }
     let ret = match &r.ret {
         Ret::Labels(l) if !l.is_empty() => format!("; the result: {}", set(l)),
-        Ret::E6Pending(k) => format!("; the result: what `{}` holds, or `{}` itself, as its body decides (held elision; written `'_` above)", names.get(*k).map_or("", |s| s.as_str()), names.get(*k).map_or("", |s| s.as_str())),
+        Ret::E6Pending(k) => {
+            let n = names.get(*k).map_or("", |s| s.as_str());
+            let how = if e6_written { "held elision; written `'_` above" } else { "held elision" };
+            format!("; the result: what `{n}` holds, or `{n}` itself, as its body decides ({how})")
+        }
         _ => String::new(),
     };
     let named = |l: usize| l != STATIC as usize && fresh.get(l).is_none_or(|x| x.is_none());
@@ -733,7 +772,11 @@ fn line(r: &FnRegions, fresh: &[Option<String>], names: &[String], list_elided: 
 /// The quick fix of the one-input error that names the parameters it could
 /// view (E2's help, LD139): declare `'a` and write it at every view
 /// position of those parameters and of the result.
-pub(super) fn name_it_fix(a: &Analysis, d: &crate::diag::Diag) -> Option<(String, Vec<(Span, String)>)> {
+pub(super) fn name_it_fix(a: &Analysis, d: &crate::diag::Diag) -> Vec<(String, Vec<(Span, String)>)> {
+    name_it_fixes(a, d).unwrap_or_default()
+}
+
+fn name_it_fixes(a: &Analysis, d: &crate::diag::Diag) -> Option<Vec<(String, Vec<(Span, String)>)>> {
     if !d.helps.iter().any(|h| h.starts_with("or name the lifetime the result lives for")) || !a.in_main(d.span.lo) {
         return None;
     }
@@ -749,7 +792,8 @@ pub(super) fn name_it_fix(a: &Analysis, d: &crate::diag::Diag) -> Option<(String
     let lts = of(a);
     let around: Vec<&str> = lts.binders.iter().filter(|b| b.scope.iter().any(|s| s.lo <= fd.name.span.lo && fd.name.span.lo < s.hi)).map(|b| b.name.as_str()).collect();
     let name = (b'a'..=b'z').map(|c| (c as char).to_string()).find(|n| !around.contains(&n.as_str()))?;
-    let mut edits = Vec::new();
+    // Each candidate's positions, and whether it is a view of a view struct.
+    let mut params: Vec<(Vec<Pos>, bool)> = Vec::new();
     let recv = fd.method.as_ref().and_then(|m| m.recv);
     for (k, p) in fd.params.iter().enumerate() {
         if !cands.contains(&p.name.name.as_str()) {
@@ -761,19 +805,36 @@ pub(super) fn name_it_fix(a: &Analysis, d: &crate::diag::Diag) -> Option<(String
         }
         let pt = sig.params.get(k).map(|x| &x.1)?;
         let top_held = crate::types::viewed_struct(pt, &defs).is_some() && matches!(p.ty.kind, ast::TypeExprKind::Ptr(..) | ast::TypeExprKind::Slice(..));
-        edits.extend(positions(a, &p.ty, top_held).iter().filter(|x| x.written.is_none()).map(|x| x.edit(&name)));
+        params.push((positions(a, &p.ty, top_held).into_iter().filter(|x| x.written.is_none()).collect(), top_held));
     }
     let rt = fd.ret.as_ref()?;
     let rets: Vec<(Span, String)> = positions(a, rt, false).iter().filter(|x| x.written.is_none()).map(|x| x.edit(&name)).collect();
-    if rets.is_empty() || edits.is_empty() {
+    if rets.is_empty() || params.iter().all(|(ps, _)| ps.is_empty()) {
         return None;
     }
-    edits.extend(rets);
     let decl = match (fd.lifetimes.first(), fd.generics.first()) {
         (Some(l), _) => (Span { lo: l.name.span.lo, hi: l.name.span.lo }, format!("'{name}, ")),
         (None, Some(g)) => (Span { lo: g.span.lo, hi: g.span.lo }, format!("'{name}, ")),
         (None, None) => (Span { lo: fd.name.span.hi, hi: fd.name.span.hi }, format!("<'{name}>")),
     };
-    edits.push(decl);
-    Some((format!("name the lifetime the result lives for (`'{name}`)"), edits))
+    // The edits: `held_only` writes a view of a view struct's lifetime on
+    // what it holds only (`*const Lexer<'a>`, LT3a2 m5), else on every
+    // view position (LD139's help, `*'a const Lexer<'a>`).
+    let edits = |held_only: bool| -> Vec<(Span, String)> {
+        let mut out: Vec<(Span, String)> = params.iter().flat_map(|(ps, th)| ps.iter().filter(move |x| !(held_only && *th) || x.held).map(|x| x.edit(&name))).collect();
+        out.extend(rets.iter().cloned());
+        out.push(decl.clone());
+        out
+    };
+    let title = format!("name the lifetime the result lives for (`'{name}`)");
+    let mut out = Vec::new();
+    if params.iter().any(|(_, th)| *th) {
+        // The held form first: it lets the struct change while the result
+        // lives, as `src_of` in the guide does.
+        out.push((format!("{title}, on what the view structs hold"), edits(true)));
+        out.push((format!("{title}, on the views of the structs too"), edits(false)));
+    } else {
+        out.push((title, edits(false)));
+    }
+    Some(out)
 }

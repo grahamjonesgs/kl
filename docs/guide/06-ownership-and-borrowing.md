@@ -2036,12 +2036,55 @@ fn main() {
 error: can't store this str in `keep`'s `'static` parameter `name`: it views a String's bytes, which may not live as long
 ```
 
-A written `'static` is read on a whole `str` parameter, or on a view
-struct's lifetime (`*const Lexer<'static>`); inside an `Option` or a
-tuple parameter (`Option<str<'static>>`) the body still treats the text
-as a parameter's, which may not live as long. A function with a `'static`
-parameter can't be a function value (`fn(str)` can't say `'static`): call
-it, or wrap it in a closure.
+A written `'static` is read on a whole `str` parameter, which the body
+may keep, as above. On a view struct's lifetime (`*const Lexer<'static>`)
+it binds the callers, who must pass a struct holding only static text, and
+lets the result be `'static`: it outlives the struct.
+
+```kl
+struct Lexer<'a> { src: str, pos: i64 }
+
+fn source(l: *const Lexer<'static>) -> str<'static> {
+    l.src
+}
+
+fn main() {
+    var s = "";
+    {
+        let l = Lexer { src: "static text", pos: 0 };
+        s = source(&l);                    // `l` may go: `s` views static text
+    }
+    print(s, "\n");
+}
+```
+```text output
+static text
+```
+
+```kl fail
+struct Lexer<'a> { src: str, pos: i64 }
+
+fn source(l: *const Lexer<'static>) -> str<'static> {
+    l.src
+}
+
+fn main() {
+    let t = format("not static");
+    let l = Lexer { src: t[..], pos: 0 };
+    print(source(&l), "\n");
+}
+```
+```text error
+error: what `source`'s parameter `l` holds is `'static`, but this holds a view of `t[..]`, which may not live that long
+```
+
+The body itself still treats what the struct holds as a parameter's, as
+it does the text in an `Option` or a tuple parameter
+(`Option<str<'static>>`): `KEPT.push(l.src)` is refused ("it views the
+text `l` holds, which may not live as long"); return it as a `str<'static>`
+and let the caller keep it. A function with a `'static` parameter can't
+be a function value (`fn(str)` can't say `'static`): call it, or wrap it
+in a closure.
 
 ### What an unwritten lifetime means
 
@@ -2212,15 +2255,47 @@ fn main() {}
 error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
 ```
 
-- A lifetime in a global's type, in a `where` clause or a `fn` type, and
-  `'static` in a struct's field; a bound `'x: 'static` (write `'static`
-  instead).
+- A lifetime in a global's type, in a `fn` type, in a `where` clause's
+  type or a bound's arguments (`where *'a const T: Copy`), and `'static` in
+  a struct's field; a bound `'x: 'static` (write `'static` instead).
 - A signature that stores one argument's views into another through a
   view: `fn set(var self, t: str<'a>) { self.s = t }` stays refused (a
   view field takes only a static str or a copy of what that same field
   holds, above).
 
 Some forms are errors outright: a lifetime on a `box` or a raw pointer.
+
+A `where` clause takes a type parameter's lifetime bound as the generics
+do: `where T: 'a` is read and ignored, as `T: 'a` is (its lifetime must be
+declared):
+
+```kl
+fn first<'a, T>(xs: []'a const T) -> *'a const T where T: 'a + Ord {
+    &xs[0]
+}
+
+fn main() {
+    let xs = [3, 1];
+    print(*first(xs[..]), "\n");
+}
+```
+```text output
+3
+```
+
+A bound between lifetimes is written in the generics (`fn pick<'a, 'b:
+'a>`), not in a `where` clause, where the parser expects a type:
+
+```kl fail
+fn pick<'a, 'b>(x: str<'a>, y: str<'b>) -> str<'a> where 'b: 'a {
+    y
+}
+
+fn main() {}
+```
+```text error
+error: expected a type, found label `'b`
+```
 
 ## Linked structures: indexes, then `unsafe`
 

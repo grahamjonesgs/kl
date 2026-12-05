@@ -129,7 +129,7 @@ fn offers(a: &Analysis, d: &crate::diag::Diag) -> Vec<Offer> {
         }
     }
     // "name the lifetime the result lives for" (milestone LT3a, E2's help).
-    if let Some((title, edits)) = super::lifetimes::name_it_fix(a, d) {
+    for (title, edits) in super::lifetimes::name_it_fix(a, d) {
         out.push(Offer { title, edits });
     }
     out
