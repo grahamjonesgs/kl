@@ -41283,6 +41283,20 @@ NIT. Commits LT1x8 onwards.
   +650), and ≈ +560 unit-test lines against +170 (the programs written
   inline). N1 (regions.rs's release warning) predates LT1x and is left.
 
+**The checks** (on LT1x8 ebdd8a1, klc ~/.cache/kl-lt1x-tmp/klc-lt1x-f1):
+- cmp.py, OLD = klc built from main e76c487, over main's tree and guide
+  (1,956 programs, 12,435 builds): **0 newly refused** (so LD168 refuses
+  nothing there), 0 IR differences; diagnostics differ in the same 31
+  programs as before the fix: q12b and q49 accepted, swap2 without
+  `r.a`, and 28 with one note added, now 27 (d) notes (every one of
+  their targets holds a writable view: LD169) and 1 (e) note. The 11 run
+  output differences are the usual noise (paths.kl's addresses; ten
+  programs needing C, unlinked with both).
+- cmp.py, OLD = klc-lt1 26b34e0, over LT1's tree: the same.
+- The corpora (V-b1, lt-progs, boundary, the LT1 corpora and LT1x's):
+  against LT1, the only verdict changes are LT1x's corpus's 88 wins, as
+  before the fix.
+
 **Decisions** (decided by Claude, for Graham to review):
 
 - **LD167. A function value of an xpart function is refused wherever the
