@@ -40081,3 +40081,259 @@ klc-main = main before V-b1):
 - The review probes: core/p's s01, s11, s13–s16 and t08 refused at the
   bound, s17 accepted, every other probe's verdict unchanged; tools/p's
   m1, m2 and h2 accepted, the others with the texts above.
+
+### 38.31 LT-S's follow-ups (LTSfu)
+
+LT-S's fix verification (~/.cache/kl-lts-review/verify2.md, §38.24's
+"Round 2's verification") left three items, recorded in OPEN_ITEMS §1g
+as accepted costs with follow-ups. This section gives each its rule,
+written before the code, then what was built and checked. Branch
+`ltsfu`, from `lt1` 26b34e0; decisions LD300–LD319 (used: LD300–LD303).
+
+#### 38.31.1 Writes through an element's views in a `for` loop (item 1)
+
+**The finding** (verify2's MAJOR 1, probes r07, r07b, r08, r08b). `for x
+in &ws { x.w.push(1); }` with `ws: [dyn]W`, `W<'a> { w: *[dyn]i64 }`,
+and the same through a parameter (`fn g(a: *[dyn]W) { for x in a {
+x.w.push(3); } }`), are refused: "cannot append to `v` while a view of
+`v` is in use ... the `for` loop views it here". rustc accepts the
+`iter_mut` twins. The index forms (`ws[i].w.push(1)`, `let p = &ws[0];
+p.w.push(2)`, `a[0].w.push(3)`) are accepted.
+
+**The cause** is not the one the follow-up named. VB30's kinds walk
+(check/closures.rs `writes_through`) already counts a write through a
+view the element holds: `x.w.push(1)` gives `x.w` in a `Through`
+context, and a field's base takes it, so `x` is `WriteThrough` and the
+loop's lend is writable. Twelve forms were probed: a push, `[i] =`, `+=`,
+`clear`, `truncate`, a `var self` method, a call given `x.w`, a copy
+`let y = x.w`, a copy `let y = x`, a `match`/`if let` binding of a held
+`Option`, a closure, and a reslice. In each, a read-only view of `ws`
+live across the loop is refused against the loop's writable lend. The
+refusal came from the loop's own view, Vbf-14's reborrow (borrow.rs
+`H::ForEachRef`, site 6). It was an `Ev::Borrow` of `Place::View(sv0,
+[])`, made through **every** loan in the sequence view's set. For a rule
+4 target that set is the place loan **and the target's held set**
+(invariant 30: `&ws` is `Copy{d, held}`). So the loop made a child of
+each loan `ws` holds (`L_v`, `ws`'s loan of `v`), live through the loop.
+`x.w`'s value is the held snapshot `ht`, which holds `L_v` itself. A
+write through it was a write through a parent while its child lived.
+The index form never makes that child: `ws[i].w` reads `ws`'s variable
+at the leaf (`owner_place`), and `&ws[0]` copies the held set beside its
+place loan.
+
+**The rule (LD300).** The loop's own view is made through the sequence
+view's **place loans** only (VB62's `place_of`). This is LD85's form for
+a write to the owner: `Ev::Borrow { dst: sv, place:
+View(place_var(sv0), []), write: w }`. Everything else is unchanged:
+- the element view `x` is `Copy{bt, ht}`, with `bt` a borrow through
+  `sv` at the element (`x`'s place loans, `local_vs`'s `pl`);
+- `ht` is the held snapshot of `sv0` (`held_or_fail`, an inexact
+  `Part`: no record lies below a leaf, rule 3c), `x`'s held set;
+- `x` holds both (invariant 30 holds for every view a program has: `sv`
+  is the loop's own hold, not a value);
+- VB30's `w` decides whether the lend is writable.
+
+A sequence without a held set (every `for x in e` before LT-S, and any
+sequence whose view has no `place_of` entry, such as a call's result)
+has `place_var(sv0) == sv0`. Its loop is made exactly as before, so no
+program main compiles changes.
+
+**Which loans a write through `x`'s held views goes through.** `x.w`
+is read through `x`'s place loans (`bt`), and its value is `ht` at `.w`,
+inexact: the loans `ws` holds. A write through it goes through **those
+same loans**, the ones the index form's `ws[i].w.push(..)` writes
+through. No loan set and no per-path record changes. A write through a
+view changes none; a store of loans through `x` is V-b1's
+`Ev::HeldWrite`, static-only below a leaf (LD78), or VB45's for `*x =
+w`, keyed on `x`'s held snapshot, not on the loop's view.
+
+**Why it is sound (the argument to attack).**
+1. **The sequence stays held.** The loop's view still borrows the
+   sequence's place, through its place loans, and the borrow is
+   writable when the body writes through `x`. Every write to the
+   sequence conflicts with it as before: `ws.push`, `swap(&ws, ..)`,
+   `ws = ..` (LTSf-7's place write), a write through a copy of a
+   parameter `a` (Vbf-14's case: its copy holds `a`'s place loan), and a
+   write through a view of `ws` that another holder keeps (a loan of
+   `ws`'s place).
+2. **A held view never views the sequence or anything holding it.** A
+   loan is made before the holder that stores it is written. Storing a
+   loan of `u` (or of a part of `u`) into `u` writes `u` while that loan
+   lives, which main's write rule and rule 3's checks refuse (`ws.push(W
+   { w: &ws })`, `h.ws.push(W { w: &h })`). So the loans that elements
+   hold form no cycle, and a write through a held loan reaches places
+   apart from the sequence's buffer. If one did overlap the sequence, it
+   would conflict with the loop's place borrow, as any write does.
+3. **What a write through a held loan `L` invalidates is judged by `L`.**
+   Views into `L`'s place (`&x.w[0]`, `x.w[..]`, a binding of it) are
+   children of `L`, and a write through `L` conflicts with each live one,
+   in the same pass, across passes (a child kept in an outer variable),
+   across `break` and `continue`, in a nested loop or a closure. Copies
+   of `L` (`ws`'s element, `ht`, `h0`, a `let w2 = ws[0].w`) view the
+   owner `v`, whose header stays where it is. They stay valid, as in
+   main's index form (main accepts `w2.push(1); print(ws[i].w.len)`,
+   c1, and `let p = &ws[0]; w2.push(1); p.w.len`, c4). The held
+   snapshot `h0` is read on every pass, so `L` is live through the
+   loop, and a direct write to `v` there conflicts with `L`.
+4. **The per-iteration element can't outlive or alias what it writes.**
+   Anything that keeps `x` (a copy, a stored view, a closure) carries
+   `bt`, a child of the loop's view and so of the loan of the sequence's
+   place. A write to the sequence after the loop conflicts with it,
+   unchanged. `x`'s writes go through `ht`'s loans, which by 2 are of
+   places apart from the sequence; through `bt` it writes only its own
+   element.
+5. **The lend's kind is still VB30's.** A write through an element's
+   held view always makes `w` true (the twelve forms above, and the unit
+   test `held_writes_make_the_lend_writable`). So a read-only view of
+   `ws` can't live across a loop that writes through its elements'
+   views (Rust: `&ws` against `iter_mut`, E0502). A loop that only reads
+   keeps its read-only lend.
+6. **VB49 for owners (LTSf-6, LD92).** Through `*const [dyn]W`,
+   `[]const W`, a `*const [N]W` or `&ws` of a `let` local, `x` is
+   `*const W` and `x.w` has the read-only type. The write is refused by
+   type, as before; `ro_through_vs` isn't touched.
+7. **LTSf-7** (a whole assignment of a `holds_held` local writes its
+   place): unchanged. `ws = other` in the loop conflicts with the loop's
+   view, by 1.
+8. **V-b1's `held_write` and VB45's store-back**: unchanged, by the
+   paragraph above. `x.r = &x.w[0]` is refused ("through `x`, a `P` may
+   only take views of what it holds").
+9. **Parameters.** In `fn g(a: *[dyn]W)`, `a`'s place variable holds
+   the place placeholder and its held variable `H_a` (VB46). A caller
+   lends `ws`'s held set writably when `*[dyn]W` writes, and checks the
+   other arguments apart from it: `g(&ws, &v)`, with `ws` holding `&v`,
+   is refused as two views of `v` (`Ev::Args`). Inside `g`, `H_a` is
+   apart from the other parameters, as for `a[0].w.push(..)`.
+
+**What it accepts.** It accepts the twelve write forms above through
+`for x in &ws`, `for x in a` (a parameter), `for x in &arr` (`[N]W`),
+`for x in &*b` (`box [dyn]W`), `for x in &h.ws` (a marked struct's
+field), nested loops over `[dyn][dyn]W`, and view enums (`match *x {
+E.A(w) => w.push(1), .. }`), with `break` and `continue`. rustc accepts
+each `iter_mut` twin.
+
+Beyond the index form, one shape is Kl-only (LD301): a write through
+**another copy** of an element's held view while the loop only reads
+(`let w2 = ws[0].w; for x in &ws { w2.push(1); print(x.w.len); }`, c2).
+rustc refuses the twin (`&mut *ws[0].w` borrows `ws` mutably, E0502).
+Main already accepts the same judgement by index (c1, c4), by Kl's copy
+semantics (§38.23's 43 Kl-only programs, V-b1's): writes through one
+copy of a writable view leave the other copies valid, by 3.
+
+**Not changed:**
+- by-value `for` over view-holding elements, a slice `[]W` included
+  (LD81; `for x in s` with `s: []W` isn't a view loop);
+- LD88's refusal of a view of a tuple, `Option` or plain-view element;
+- the loop over a call's result, which keeps the old form
+  (`place_var` falls back), failing closed.
+
+#### 38.31.2 An `Option` element read through a read-only owner (item 2)
+
+**The finding** (verify2's MINOR 1, probes r01, r05, r12, r14).
+`match b[0] { Some(x) => .. }` and `b[0].is_some()`, with `b: *const
+[dyn]Option<W>`, are refused: "can't copy `*b[..]` out of a read-only
+view: it holds a writable view". This is VB54 (V-b1, by type, at any
+depth) carried to owners by LD92. V-b1 refuses its own form, `match
+b.o` through `b: *const H`, the same way, and so does `match *p { W { w
+} => .. }` with `p: *const W` (probe o5, refused by main).
+
+**Is there a small sound rule?** VB54 refuses the copy because a view
+struct has no read-only form. A tuple or `Option` around one restores
+its writable view in the copy (q81, q82), and a `match` payload did the
+same (q69). But a `match` on a place (and `if let`, `while let`, and
+`is_some`/`is_none`/`is_ok`/`is_err`, which klc writes as a `match` with
+`_` patterns) copies its scrutinee only into its bindings, and check.rs
+already gives each binding VB49's read-only type when the scrutinee is
+reached through a read-only view (`ro_pat`). The copy itself is a
+temporary nothing else reaches. So the copy is harmless exactly when no
+binding's type, after the read-only type, still holds a writable view.
+That is the rule.
+
+**The rule (LD302).** For a `match` scrutinee that is a place reached
+through a read-only view (check.rs `ro_through_vs`: VB49, LD92):
+1. borrow.rs `match_expr` collects every arm's bindings. If none has a
+   type that writes (types.rs `view_writes`), the scrutinee is copied
+   without VB54's refusal;
+2. otherwise the refusal stays: a whole view struct or enum holding a
+   writable view (`Some(x)` with `x: W`), or a tuple or `Option` around
+   one (`x @ Some(_)`, `(x, n)`). It gets a pattern's help: "bind the
+   parts you read with patterns of their own (`W { w }` in place of a
+   name)";
+3. `if let`, `while let` and the `let` forms take `ro_pat` as `match`
+   does (check/option.rs `refutable_pattern`, `let_pattern`).
+
+The binding modes are unchanged: an owning part is still bound as a view
+(`*const T` through a read-only place, VB49's, read-only through it).
+
+**Why it is sound.** No binding can write: each one's type is read-only,
+or the copy is refused. Nothing else holds the copy (a scrutinee isn't
+a value a program has). The bindings take the scrutinee's loans: the
+held set at the leaf (inexact), or through a view of a view struct its
+held set at the part. So they keep those loans live for their uses, as
+reads. A write elsewhere to what they view conflicts as for any read
+view. A callee given the read-only owner and a writable view of what it
+holds is refused at the call (`Ev::Args`).
+
+**Point 3 changes no program main compiles.** Through a read-only view
+a plain view's place already has the read-only type, so `if let Some(p)
+= q.o` binds `p: *const ..` today (probe o7). A binding's type changes
+only where a view struct is destructured, and every such scrutinee was
+refused by VB54.
+
+**What it accepts.** `b[0].is_some()`, `match b[0] { Some(W { w }) =>
+w[0], None => 0 }`, `if let Some(W { w }) = b[0]`, `while let`, `match
+b[0].o { .. }` through an element, and V-b1's own `match b.o { Some(W {
+w }) => .. }`, `b.o.is_some()`, `match *p { W { w } => .. }`, `match
+b[0] { (W { w }, n) => .. }`. rustc accepts every twin (`match &b[0]`,
+default binding modes).
+
+**What it leaves (a cost).** Binding the whole view struct (`Some(x)
+=> x.w[0]`) stays refused. rustc binds `x: &W`. Kl's form of it would
+be a new binding mode, a non-owning view struct bound as a view
+(`*const W`) through a read-only place. That needs check.rs's `pattern`
+and borrow.rs's `bind` to place the binding through a view of an owner
+(`held_path_lts`), and lowering an address binding of a non-owning
+scrutinee. That is beyond a follow-up's size, so it is left, with the
+help above. `let (a, n) = b[0]` with several names copies into a hidden
+local (check/option.rs `let$`) and stays refused.
+
+q69 (`match *self { E.B(w) => w.push(9), .. }` through a read-only
+view) stays refused. Its error is now the read-only type's at `push`
+(E0596's), no longer the copy's (E0507's).
+
+#### 38.31.3 The texts (item 3)
+
+**LD303.** Code a message shows is valid code:
+- LD88's error quotes the loop as written, with its own name: `for y
+  in p`, `for x in &*b`, no longer always `for x in &..`;
+- its help indexes a base that isn't a postfix chain in parentheses:
+  `for i in 0..(*b).len { let x = (*b)[i]; .. }`. names.rs
+  `postfix_operand` keeps a name, a field chain, an index or a call as
+  it is and parenthesizes anything else;
+- main's loop note, which had the same flaw ("`for i in 0..*a.len`",
+  verify2's r08), now says `(*a).len`.
+
+Only refused programs' texts change.
+
+#### 38.31.4 Decisions (decided by Claude, for Graham to review)
+
+- **LD300. A `for` loop's own view is made through the sequence view's
+  place loans only** (LD85's form). Why: the held loans it also
+  reborrowed made writes through an element's held views conflict with
+  the loop itself (item 1). The sequence's own place stays held, and
+  writes through held loans are judged by those loans, as the index
+  form's are (§38.31.1's argument).
+- **LD301. Kl-only: a write through another copy of an element's held
+  view while the loop reads (c2).** Why: it is main's own judgement for
+  the index form (c1, c4), Kl's copy semantics. A write through one copy
+  of a loan leaves its copies valid, and conflicts with every child.
+  rustc refuses it (E0502).
+- **LD302. A `match` on a place reached through a read-only view copies
+  its scrutinee when every binding is read-only by type**; `if let`,
+  `while let` and `let` patterns take VB49's read-only binding types as
+  `match` does. Why: VB54's hazard is a writable view surviving in a
+  copy, and here the copy's only outlets are the bindings. Cost kept: a
+  whole view struct bound by name (rustc's `&W` binding), with a help
+  naming the pattern.
+- **LD303. Help texts quote code as written and parenthesize a
+  non-postfix base** (item 3, and main's loop note with the same flaw).
