@@ -1886,6 +1886,18 @@ local array and `W<'static>` twins). Review: 0 BLOCKER, 0 MAJOR, 2 MINOR,
 2 NIT, all fixed in OWNFIX3. For Graham to
 review: LD350–LD353; merge before LT2 builds on it.
 
+**OWNFIX merged 2026-12-05** (main fast-forwarded to 7c27f2d, which merged
+main e76c487 into OWNFIX3 6d4abfb). Merged head: cargo test release and
+debug 214 unit + 11,095 suite, 0 failed; tests/ir.sums 2,152 lines (OWNFIX
++12, none changed); cmp.py against a klc of e76c487 over its tree and the
+guide (1,956 programs, 12,435 builds): 0 newly refused, 0 IR or diagnostics
+differences (11 run-output noise rows: paths.kl, link failures in both).
+Board (kits from 7c27f2d): Linux 1,410/1,412 plain and checked (the two
+manual programs), native 101/101, bare metal 11/12 plain and checked (the
+known `reaction` switch demo), board-check 19 PASS. Left: LD352 (the
+raw-pointer escape warning doesn't follow view structs) is a follow-up;
+LT2 must merge this main before its LT2b merges (LD242).
+
 ## 2. Open: the language
 
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by
