@@ -208,26 +208,6 @@ fn product_of<S: ops.Mul<Output = S> + Copy, I: Iterator<Item = S>>(it: I, one: 
     p
 }
 
-// The same over views of numbers (milestone LT2, plan §38.29.4, LD215,
-// LD233): `v.iter().sum()`, Rust's `impl Sum<&i64> for i64`. Outside the
-// regions, as `sum_of` is: a program's own iterator of `*const i64` sums
-// with them too.
-fn sum_ref_of<S: ops.Add<Output = S> + Copy, I: Iterator<Item = *const S>>(it: I, zero: S) -> S {
-    var s = zero;
-    for x in it {
-        s = s + *x;
-    }
-    s
-}
-
-fn product_ref_of<S: ops.Mul<Output = S> + Copy, I: Iterator<Item = *const S>>(it: I, one: S) -> S {
-    var p = one;
-    for x in it {
-        p = p * *x;
-    }
-    p
-}
-
 //# closures
 // Milestone J's adapters (plan §30.6.2): each keeps its function, so it
 // takes a closure that holds no view. A struct parameter that no field
@@ -779,3 +759,23 @@ impl Bytes {
     }
 }
 //# end
+
+// The same over views of numbers (milestone LT2, plan §38.29.4, LD215,
+// LD233): `v.iter().sum()`, Rust's `impl Sum<&i64> for i64`. Outside the
+// regions, as `sum_of` is: a program's own iterator of `*const i64` sums
+// with them too.
+fn sum_ref_of<S: ops.Add<Output = S> + Copy, I: Iterator<Item = *const S>>(it: I, zero: S) -> S {
+    var s = zero;
+    for x in it {
+        s = s + *x;
+    }
+    s
+}
+
+fn product_ref_of<S: ops.Mul<Output = S> + Copy, I: Iterator<Item = *const S>>(it: I, one: S) -> S {
+    var p = one;
+    for x in it {
+        p = p * *x;
+    }
+    p
+}

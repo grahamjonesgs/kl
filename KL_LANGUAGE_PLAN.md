@@ -41702,4 +41702,129 @@ steps; every LT2a and LT2b review brief names these):
 
 **Status**: designed (LT2-0, revised in LT2-0c, LT2-0d and LT2-0e after
 the design reviews and their verifications); the final verification
-judged it ready to build. Not built. Next: LT2a, with LT2b after ownfix.
+judged it ready to build. Built: §38.29.15.
+
+#### 38.29.15 LT2 as built (LT2a, LT2b, LT2c)
+
+Built on `lt2` from a4bc99a (main 128c315 + LT1), main (e76c487, LT1
+merged) merged in before the final checks. Commits: LT2a1 (bbe344c), LT2b1
+(6083fa2), LT2c1 (fc46412), the merge (9f3e89d), LT2c2 (ad1b1ac), and this
+record. ownfix (§38.33) isn't in main: LT2b was built anyway (LD242); its
+R7 test of m01's shape is in src/lt2_tests.rs, `#[ignore]`d until ownfix
+merges (main and LT2 accept m01, a use after free that is ownfix's).
+
+**What was built, by step.**
+- **LT2a** (admissions off, governing-equal: cmp.py OLD = LT1's klc,
+  11,493 builds identical, 0 refused, 0 IR, 0 diagnostics differences).
+  - The call id (LD249, LD403): `H::Call(f, targs, args, CallId)` and
+    `H::DynCall(.., CallId)`. Every construction site gives one: the
+    checker a fresh one (`Globals::call_id`; `take_call` hands the id
+    `generic_args` used to its caller's `H::Call`), klc's later passes
+    `CallId::NONE` (mono's dispatch: the admitted flag covers it). mono's
+    clones and `resolve_trait_call` keep it.
+  - check/plainargs.rs: the set (`SET`, 100 templates by identity:
+    `$prelude.Iterator::map`, `$prelude.Iterator for $iter.Map::next`,
+    ...), each with its admitting parameters; `is_pva`; R1's
+    `pva_writable` (`holds_writable` plus view instances' fields, enum
+    instances' payloads, any `*dyn`/`*const dyn`; a closure is V-a's);
+    R6's `drop_code` (a type parameter counts as none, LD247); R3′'s
+    `hidden_owner` (the whole result through `Option`, `Result`, tuples
+    and the library's instances, not into a closure: LD240, LD401).
+  - The admission: `targs_ok`'s final fallthrough only (LD238), with the
+    call's context (`admit_next` set by `generic_args`, taken by `infer`
+    so that no call nested in the arguments sees it, given to `settle`;
+    `implicit_call_ok`'s operators, LD400; `unzip`'s and the built-ins'
+    `targs_ok_at`). `vs_self` exempts `Self` only; the resolved `impl`
+    function's parameters as `Self`'s type binds them are judged (LD225:
+    `Iter<str>.next()` admits `T = str`).
+  - mono.rs: every `instance` reach is an edge; the admitted instances
+    are those an admitted call reaches, to a fixpoint (LD244); the
+    backstop (LD226) refuses an admitted instance with a plain view for a
+    parameter its template doesn't admit, reported at the program's call
+    that started the chain ("not yet: `Money.sum<..>` would get a plain
+    view ... through klc's library", c14; `IntoIter`/`BoxIter` with their
+    own text; a klc bug for another library template). The debug recheck
+    skips admitted instances with a plain view and their callers (LD203).
+  - The debug assertion (NIT 2): every call of the set given a plain view
+    for a parameter it admits is recorded or was taken by an exemption.
+- **LT2b** (`plainargs::ENABLED`).
+  - R5 (borrow.rs `call_shared`, LD229 as LD405 refines it): an admitted
+    call's result is a child of each view argument's set: a view of a
+    value (`&it` for `var self`) gives its held set, any other view
+    argument (a slice `rs[..]`, a value) its own set.
+  - R7 (own.rs, LD231): a `str` an admitted call returns is never static.
+  - R9 (LD232, LD239, LD243, LD402): at the set's positions
+    (`R9_POSITIONS`), an `Fn` argument whose parameter is `*const X`, `X` a
+    plain view that isn't a held target, must be a closure literal; it is
+    recorded (`Program.admitted.closures`, by body), and walked
+    (`r9_walk`): the parameter only as the root of a read in place (`*x`,
+    `**x`, a field, an element); the parameter itself, any address through
+    it, a `for` by address over it, a binding by address from it are
+    refused. borrow.rs gives it a `ParamHeld` placeholder and a read in
+    place through it that placeholder; own.rs reads no `str` through it
+    as static.
+- **LT2c**: lib/iter.kl's `//# views` region (`Iter`, `IterMut`,
+  `Bytes`, `Copied`, `Cloned`, `iter_of`, `iter_mut_of`, `Bytes.of`), and
+  `sum_ref_of`/`product_ref_of` outside every region (LD233). jlib.rs:
+  the region's scan (`. iter (`, `. iter_mut (`, `. bytes (`, `. copied
+  (`, `. cloned (`, and its types after `iter .`), which loads E's and J's
+  too (LD410). check/iter_for.rs `views_method`, after every other method:
+  `iter()` with LD241's check (a plain view element only a `str` or a held
+  target) and `targs_ok_at` (U's rule for any other view element);
+  `iter_mut()` admitting no plain view element; `bytes()`; `copied()` and
+  `cloned()` on `*const T` items (LD234), R1 and R6 on the iterator and
+  `T`. The binding privilege in klc's library files (LD248); VB63 lifted
+  for the library's generic view structs' own `impl`s (LD214); gtraits.rs
+  and mono_traits.rs `Sum<*const N>`, `Product<*const N>` (LD215). Doc
+  entries for the five; the guide (chapters 10, 12, 21).
+
+**Checks** (filled from the runs, §38.29.15's record in OPEN_ITEMS §1g).
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD402. R9 covers `*const X` only where `X` is a plain view that isn't
+  a held target.** A `*const S` of a view struct or a rule 1 owner is
+  V-b1's and LT-S's held view, which concrete code (closure parameters
+  included) already follows with `ParamHeld`. Why: the hazards R9 answers
+  are E3′'s static `*const str` and the untracked `*const *const i64`;
+  neither is a held target, and refusing `|r| r.show()` over view-struct
+  items would be a cost for no reason.
+- **LD403. The call id is a field of `H::Call`/`H::DynCall`, not of every
+  `hir::Expr`.** Why: every construction site must then say which id it
+  gives (the compiler finds a missed one, NIT 2), and a non-call carries
+  none.
+- **LD404. U's refusal keeps its text for a program's template** (not
+  "not yet: a plain view through a program's template"). Why: the
+  narrowed scope's refusal is U's, unchanged, so main's refused programs'
+  diagnostics stay main's; the backstop and the built-ins say "not yet"
+  where LT2 itself refuses.
+- **LD405. R5's source per argument: a view of a value gives its held
+  set, a slice or a value its own set.** Why: the design's "held set (or
+  own set)" read as held-only let `drop(rs)` while `rs.iter()` lived (an
+  `Iter<Rest>` holding only `rs`'s elements' loans); its own set holds
+  the slice's place loan too. Items of `it.next()` stay children of what
+  `it` holds, never of `&it`, so two items coexist (`w15`). c13 stays a
+  cost, as designed.
+- **LD406. `bytes()` calls an associated function, `Bytes.of`, and the
+  types made when a region's `impl` signatures are compared are the
+  region's (`Enums::j_ctx`).** Why: a non-generic free function and a
+  concrete `Option<u8>` were lowered for every program loading the views
+  region, so a program naming its own `.bytes(` changed IR
+  (`views_region_changes_nothing` found it).
+- **LD407. R3′'s walk enters the library's instances' fields**, so
+  `chain` with an `IntoIter<str>` is refused at the call by R3′ (c17)
+  before the backstop would. Why: an `IntoIter<str>` field is a
+  `[dyn]str`; the verdict is the designed one, the text R3′'s.
+- **LD408. The admitted flag's edges are every `Mono::instance` reach,
+  with the reaching expression's admission** (dispatch, helper `impl`s,
+  drops, vtables included). Why: over-flagging only adds backstop checks,
+  and only programs with an admission have edges.
+- **LD409. The backstop reports at the program's call that began the
+  chain**, with mono's chain as notes. Why: B1's "at the user's call".
+- **LD410. The views region loads E's and J's regions.** Why: its `impl`s
+  of `DoubleEndedIterator` (E's) and the adapters it is used with.
+- **LD411. `iter()` judges its element by `targs_ok` (`targs_ok_at`)**, so
+  a view element that isn't a plain view (a closure) meets U's rule as a
+  call of `iter_of` would. Why: the built-in makes a call no `settle` sees.
+
+**Status**: built (LT2a, LT2b, LT2c); LT2b's merge into main waits for
+ownfix (LD242). Next: the build reviews (§38.29.14's list).
