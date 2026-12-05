@@ -2091,6 +2091,23 @@ changed; no bare metal or board-check, whose programs' IR cmp.py proves
 unchanged). A full run (kl-board-final.sh + board-check) on main after each
 batch of merges. Also: keep parallel agents to about two (his subscription).
 
+**LT2 merged 2026-12-06** (main fast-forwarded to lt2 616adca, which merged
+main a42f6c0 into LT2d5 b6dd838; plan §38.29, LD200–LD249, LD400–LD415).
+Built reviews (~/.cache/kl-lt2-review/built/): 1 BLOCKER (a program's own
+generic `impl` on `iter.Iter<T>` got plain views judged by nothing: a use
+after free in release), closed in LT2d by two nets (LD413); verification
+(built/verify1.md) 0 BLOCKER, 0 MAJOR, 1 MINOR, 1 NIT, both open as
+follow-ups: LD415's refusal of a trait-object coercion reuses U's message
+(says "a type parameter …", and its second help can't apply there; give it
+its own text, check/dyn_.rs); the help for an adapter type suggests
+`*iter.Iter<i64>`, which the program can't write for `Copied`. Merged
+tree: cmp.py against a klc of a42f6c0 over its tree and guide (2,044
+programs, 12,789 builds) all identical; cargo test 241 + 11,662 release and
+debug; tests/ir.sums the union (+81 lines). Board (delta, kits from
+b6dd838): Linux 54/54 plain and checked (LT2's 27 new programs), native
+7/7 (smoke). Open: g02's debug-recheck false "klc bug" (§2); LT2u (a
+program's own templates with plain views) is "not yet".
+
 ## 2. Open: the language
 
 - **D19's debug recheck reports a false "klc bug" on `into_iter().collect()`
