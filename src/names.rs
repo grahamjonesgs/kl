@@ -962,13 +962,40 @@ impl Globals {
                 } else {
                     "pass a view of the parameter instead (`*const T`, `[]const T`), or an owner"
                 };
-                Diag::error(span, format!("{what}, and a type parameter stands for a type that can be stored"))
-                    .note(None, "a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries")
-                    .help(help)
+                let d = Diag::error(span, format!("{what}, and a type parameter stands for a type that can be stored"))
+                    .note(None, "a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries");
+                // One of klc's borrowing iterators (milestone LT2, LT2u): no
+                // program main compiles or refuses has one.
+                if self.holds_views_iter(t, 0) {
+                    d.note(None, "klc's borrowing iterators (`iter()`, `bytes()`, `copied()`) reach klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.29, LT2u)")
+                        .help("collect the values and pass an owning iterator (`let xs: [dyn]i64 = v.iter().copied().collect();` then `f(xs.into_iter())`), or write the function for the concrete type (`fn f(it: *iter.Iter<i64>)`)")
+                } else {
+                    d.help(help)
+                }
             }
         };
         diags.push(d);
         false
+    }
+
+    /// Does `t` hold an instance of one of LT2's library types (`Iter`,
+    /// `IterMut`, `Bytes`, `Copied`, `Cloned`), at any depth of type
+    /// arguments?
+    fn holds_views_iter(&self, t: &Type, depth: usize) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        match t {
+            Type::Struct(id) => {
+                let s = &self.structs[*id];
+                let tm = s.inst.as_ref().map_or(*id, |(tm, _)| *tm);
+                let name = &self.structs[tm].name;
+                (name.strip_prefix("$iter.").is_some_and(|n| crate::jlib::V_TYPES.contains(&n))) || s.inst.as_ref().is_some_and(|(_, args)| args.iter().any(|a| self.holds_views_iter(a, depth + 1)))
+            }
+            Type::Tagged(id) => self.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| self.holds_views_iter(a, depth + 1))),
+            Type::Ptr(e, _) | Type::Slice(e, _) | Type::Dyn(e) | Type::Array(e, _) => self.holds_views_iter(e, depth + 1),
+            _ => false,
+        }
     }
 
     /// The type `Option<T>` or `Result<T, E>` (written at `span`), made

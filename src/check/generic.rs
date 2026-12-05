@@ -299,7 +299,7 @@ impl FnChecker<'_> {
         }
         // R9 (milestone LT2, LD239): the closures an admitted call hands a
         // view of a plain view.
-        if self.g.admitted.borrow().call(cid) && !self.r9_args(fid, params, &gens, &targs, args, &out, span) {
+        if self.g.admitted.borrow().call(cid) && !self.r9_args(fid, params, &gens, &targs, args, &out) {
             return None;
         }
         Some((targs, out))
@@ -692,7 +692,6 @@ impl FnChecker<'_> {
         // plain view (milestone LT2, check/plainargs.rs): only at the final
         // fallthrough, where U would refuse it (LD238).
         let at = self.admit_live.take().and_then(|(f, c, all)| self.admit_ctx_for(f, c, all.as_deref().unwrap_or(targs)));
-        let d = self.g.defs();
         let exempt = |c: &Self, t: &Type| {
             if cfg!(debug_assertions)
                 && let Some(at) = &at
@@ -701,16 +700,25 @@ impl FnChecker<'_> {
                 c.g.admitted.borrow_mut().exempt.insert(at.call);
             }
         };
-        let _ = &d;
         for (p, t) in gens.iter().zip(targs) {
             // (Milestone V-b: a view struct's own `impl`'s method, VB15.)
             if self.vs_self == Some(*p) && crate::types::view_struct(t, &self.g.defs()) {
                 // `Self` only: the `impl`'s own parameters, as `Self`'s type
-                // binds them, are judged as any call's (LD225).
-                if let Some(at) = &at
-                    && !at.impl_args.is_empty()
-                {
-                    ok &= self.admit_impl_args(at, span);
+                // binds them, are judged as any call's (LD225, LD413): a
+                // plain view among them is admitted into a library `impl` of
+                // the set, and meets U's refusal anywhere else (a program's
+                // `impl<T> Tr for iter.Iter<T>`). Main's view structs have
+                // storable arguments: nothing here for them.
+                let pvas: Vec<Type> = crate::types::generic_parts(t, &self.g.defs()).map(|(_, _, a)| a).unwrap_or_default().into_iter().filter(|a| super::plainargs::is_pva(a, &self.g.defs())).collect();
+                if !pvas.is_empty() {
+                    match &at {
+                        Some(at) if !at.impl_args.is_empty() => ok &= self.admit_impl_args(at, span),
+                        _ => {
+                            for a in &pvas {
+                                ok &= self.g.type_arg_ok(a, span, self.diags);
+                            }
+                        }
+                    }
                 }
                 exempt(self, t);
                 continue;
@@ -778,7 +786,7 @@ impl FnChecker<'_> {
             },
             None => (None, None),
         };
-        let mut at = self.admit_ctx(fid, st, resolved)?;
+        let mut at = self.admit_ctx(fid, st, resolved);
         at.call = cid;
         Some(at)
     }

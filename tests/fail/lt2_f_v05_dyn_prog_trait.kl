@@ -1,0 +1,16 @@
+use iter;
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.n } }
+var sinks: [dyn]i64 = [];
+trait Go { fn go(var self); }
+impl<T: Copy + Show> Go for iter.Iter<T> { fn go(var self) { sinks.push((*self.next().unwrap()).show()); } }
+fn run(g: *dyn Go) { g.go(); }
+fn main() {
+    let t = format("hello"); var rs: [dyn]Rest = []; rs.push(Rest { s: t[..], n: 1 });
+    var it = rs.iter();
+    run(&it);
+    print(sinks[0], "\n");
+}
+
+// error: lt2_f_v05_dyn_prog_trait.kl:7:1: error: not yet: an `impl` of yours for klc's generic `iter.Iter<T>`

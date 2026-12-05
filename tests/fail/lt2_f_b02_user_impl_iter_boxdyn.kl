@@ -1,0 +1,29 @@
+// A program's generic impl for klc's Iter<T> boxes T as `dyn`: with
+// Self = Iter<Rest>, T = Rest (a plain view) reaches a program's template,
+// and the `box dyn Show` it returns is an owner the caller tracks no view in.
+use iter;
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { print(self.s, "\n"); self.n } }
+trait Sink { fn sink(var self) -> box dyn Show; }
+impl<T: Show + Copy> Sink for iter.Iter<T> {
+    fn sink(var self) -> box dyn Show {
+        let x = self.next().unwrap();
+        box *x
+    }
+}
+fn stash() -> box dyn Show {
+    let t = format("hello");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 });
+    var it = rs.iter();
+    it.sink()
+}
+fn main() {
+    let b = stash();
+    let junk = format("XXXXXXXXXXXXXXXXXXXXXXXX");
+    let n = b.show();
+    print(n, " ", junk, "\n");
+}
+
+// error: lt2_f_b02_user_impl_iter_boxdyn.kl:9:1: error: not yet: an `impl` of yours for klc's generic `iter.Iter<T>`

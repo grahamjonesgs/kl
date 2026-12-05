@@ -564,6 +564,39 @@ mod tests {
         }
     }
 
+    /// LT2's views region (plan §38.29.4, LD410): it defines each of its
+    /// types and the built-ins' functions, nothing outside it does, and
+    /// its names load it (and E's and J's).
+    #[test]
+    fn views_region() {
+        let iter = crate::driver::ITER_KL;
+        let mut v = String::new();
+        let mut at = 0;
+        while let Some((lo, hi, kind)) = next_region(iter, at) {
+            if kind == Kind::V {
+                v.push_str(&iter[lo..hi]);
+            }
+            at = hi;
+        }
+        for t in V_TYPES {
+            assert!(v.contains(&format!("pub struct {t}<")), "the views region defines `{t}`");
+        }
+        for f in ["fn iter_of<", "fn iter_mut_of<", "fn of("] {
+            assert!(v.contains(f), "the views region defines `{f}`");
+        }
+        let out = blank(iter, Want { j: true, e: true, v: false });
+        for t in V_TYPES {
+            assert!(!out.contains(&format!("pub struct {t}<")), "`{t}` outside the views region");
+        }
+        // (`sum_ref_of` is outside every region, LD233.)
+        assert!(out.contains("fn sum_ref_of<") && out.contains("fn product_ref_of<"));
+        for (t, yes) in [("fn main() { let n = v.iter().count(); }", true), ("fn main() { let x = s . bytes ( ); }", true), ("use iter;\nfn f(i: iter.Copied<A, B>) {}", true), ("fn main() { let iter = 3; let copied = iter; }", false)] {
+            let w = Want::of(names(t));
+            assert_eq!(w.v, yes, "{t}");
+            assert!(!yes || (w.e && w.j), "{t}: the views region loads E's and J's");
+        }
+    }
+
     /// `collect`'s body is `B.from_iter(self)`, judged at each call (plan
     /// §35.7.1, ED25): a change to it must change that judgement too.
     #[test]

@@ -1,0 +1,9 @@
+use iter;
+// a program's impl for klc's non-generic Bytes: concrete code (no type params)
+var keep: [dyn]str = [];
+trait Peek { fn rest(self) -> str; }
+impl Peek for iter.Bytes { fn rest(self) -> str { self.s } }
+fn fill() { let t = format("hello"); let b = t.bytes(); keep.push(b.rest()); }
+fn main() { fill(); let junk = format("XXXXXXXXXXXXXXXXXXXXX"); print(keep[0], junk, "\n"); }
+
+// error: lt2_f_v10_bytes_prog_impl.kl:6:67: error: can't store this str in a [dyn]str array: it views what `Peek.rest` returns (it may view what an argument views), which may not live as long

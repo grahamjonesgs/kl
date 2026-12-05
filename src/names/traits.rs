@@ -766,6 +766,24 @@ pub(super) fn impl_heads(g: &mut Globals, module: &ast::Module, diags: &mut Diag
             continue;
         }
         g.traits.impls[idx].head = head;
+        // A program's generic `impl` for one of klc's generic view structs
+        // (`impl<T> Tr for iter.Iter<T>`, milestone LT2, LD413): not yet.
+        // Its `T` could be a plain view (`iter()` over `[dyn]Rest`), which a
+        // program's template doesn't take (LT2u); main has no such type.
+        if let Head::Struct(sid) = head
+            && !g.traits.impls[idx].library
+            && !params.is_empty()
+            && g.structs[sid].views
+            && g.mods.list.get(g.mods.at(g.struct_spans[sid].lo)).is_some_and(|m| m.builtin)
+        {
+            diags.push(
+                Diag::error(impl_word(i.span), format!("not yet: an `impl` of yours for klc's generic `{}`", crate::names::shown_msg(&shown)))
+                    .note(None, "its type parameter may be a view (`iter()` over view structs gives `Iter<Rest>`), and a program's generic code doesn't take views yet (plan §38.29, LT2u)")
+                    .help("write a function for the concrete iterator (`fn take_two(it: *iter.Iter<i64>)`), or implement the trait for a struct of yours"),
+            );
+            g.traits.impls[idx].trait_ = TraitId(usize::MAX);
+            continue;
+        }
         // A generic trait's `impl` (milestone I): its orphan rule, table and
         // overlap once its arguments are known (`impl_args`).
         if g.traits.defs[tid.0].generic() {

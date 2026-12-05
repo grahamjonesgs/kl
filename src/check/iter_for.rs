@@ -265,7 +265,7 @@ impl FnChecker<'_> {
     /// `[]T`, `[]const T` or `box []T` (or a view of one), lib/iter.kl's
     /// `iter_of(xs)` with `xs` lent read-only; `xs.iter_mut()` likewise,
     /// `iter_mut_of`, lent writably; `s.bytes()` on a `str` or `String`,
-    /// `bytes_of`; `it.copied()` and `it.cloned()` on an iterator of
+    /// `Bytes.of`; `it.copied()` and `it.cloned()` on an iterator of
     /// `*const T`, `Copied { iter: it }` / `Cloned`. Err(b) for anything
     /// else, or when the views region isn't loaded.
     pub(super) fn views_method(&mut self, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], span: Span) -> Result<hir::Expr, hir::Expr> {
@@ -297,10 +297,9 @@ impl FnChecker<'_> {
             let n = args.len();
             return fail(self, Diag::error(span, format!("`{m}` takes no arguments, but {n} {} given", if n == 1 { "was" } else { "were" })));
         }
-        let deref_all = |c: &Self, mut x: hir::Expr| {
+        let deref_all = |mut x: hir::Expr| {
             while let Type::Ptr(t, View::Mut | View::Const) = &x.ty {
                 let t = (**t).clone();
-                let _ = c;
                 x = hir::Expr { kind: H::Deref(Box::new(x)), ty: t, span: bspan };
             }
             x
@@ -344,7 +343,7 @@ impl FnChecker<'_> {
                     );
                 }
                 let want = Type::Slice(Box::new(elem.clone()), if writable { View::Mut } else { View::Const });
-                let recv = deref_all(self, b);
+                let recv = deref_all(b);
                 // (An array: a slice of all of it, as `a[..]`.)
                 let arg = if matches!(recv.ty, Type::Array(..)) {
                     if writable && !matches!(self.place_access(&recv), Access::Write) {
@@ -377,7 +376,7 @@ impl FnChecker<'_> {
                 }
                 let Some(fid) = fn_of(self, "Bytes::of") else { return Err(b) };
                 crate::ide::use_(name.span, crate::ide::Def::Builtin("bytes"));
-                let recv = deref_all(self, b);
+                let recv = deref_all(b);
                 let arg = self.fit(recv, &Type::Str, bspan, &Dest::Arg { func: Some("bytes".into()), param: Some("self".into()) });
                 if arg.ty.contains_error() {
                     return Ok(err_expr(span));

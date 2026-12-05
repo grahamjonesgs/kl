@@ -225,27 +225,6 @@ fn main() {
     assert_eq!(id_inst.len(), 2);
 }
 
-/// With admissions off (LT2a, LD217), every plain view type argument is
-/// U's refusal, the set's calls included.
-#[test]
-fn admissions_off() {
-    if pa::ENABLED {
-        return;
-    }
-    let e = errors("struct Words<'a> { src: str, pos: i64 }
-impl Iterator for Words {
-    type Item = str;
-    fn next(var self) -> Option<str> { None }
-}
-fn main() {
-    let t = format(\"a b\");
-    let n = Words { src: t[..], pos: 0 }.count();
-    print(n, \"\\n\");
-}
-");
-    assert!(e.iter().any(|m| m.contains("holds a view, and a type parameter stands for a type that can be stored")), "{e:?}");
-}
-
 const WORDS: &str = "struct Words<'a> { src: str, pos: i64 }
 impl Iterator for Words {
     type Item = str;
@@ -393,4 +372,18 @@ fn views_region_changes_nothing() {
         let (a, b) = (ll(true), ll(false));
         assert!(a.is_ok() && a == b, "{text}: the IR differs with the views region");
     }
+}
+
+/// LT2's fix round 1 (LD413–LD415): a program's generic `impl` for klc's
+/// `iter.Iter<T>` is refused at its declaration, a program's override of a
+/// provided method is no admission, and a coercion of an adapter over
+/// `iter()` to a trait object is U's refusal.
+#[test]
+fn fix_round_1() {
+    let e = errors("use iter;\ntrait Put { fn put(var self) -> i64; }\nimpl<T: Copy> Put for iter.Iter<T> {\n    fn put(var self) -> i64 { 1 }\n}\nfn main() {}\n");
+    assert!(e.iter().any(|m| m.starts_with("not yet: an `impl` of yours for klc's generic `iter.Iter<T>`")), "{e:?}");
+    let e = errors("struct Cnt { n: i64 }\nimpl Iterator for Cnt {\n    type Item = i64;\n    fn next(var self) -> Option<i64> { None }\n    fn zip<U: Iterator>(self: Self, other: U) -> iter.Zip<Self, U> { iter.Zip { a: self, b: other } }\n}\nfn main() { var v: [dyn]i64 = []; v.push(1); let n = Cnt { n: 0 }.zip(v.iter()).count(); print(n); }\n");
+    assert!(e.iter().any(|m| m.contains("`iter.Iter<i64>` holds a view")), "{e:?}");
+    let e = errors("fn total(it: *dyn Iterator<Item = i64>) -> i64 { var s = 0; for x in it { s += x; } s }\nfn main() { var v: [dyn]i64 = []; v.push(1); var it = v.iter().copied(); print(total(&it)); }\n");
+    assert!(e.iter().any(|m| m.contains("`iter.Iter<i64>` holds a view")), "{e:?}");
 }

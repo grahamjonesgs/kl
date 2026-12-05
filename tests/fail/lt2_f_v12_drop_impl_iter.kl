@@ -1,0 +1,11 @@
+use iter;
+// a program's Drop impl for klc's Iter<T>
+struct Rest<'a> { s: str, n: i64 }
+impl<T> Drop for iter.Iter<T> { fn drop(var self) { print("drop\n"); } }
+fn main() {
+    let t = format("hello"); var rs: [dyn]Rest = []; rs.push(Rest { s: t[..], n: 1 });
+    let it = rs.iter();
+    print(it.count(), "\n");
+}
+
+// error: lt2_f_v12_drop_impl_iter.kl:4:1: error: not yet: an `impl` of yours for klc's generic `iter.Iter<T>`

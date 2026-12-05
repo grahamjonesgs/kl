@@ -1,0 +1,16 @@
+use iter;
+struct Rest<'a> { s: str, n: i64 }
+fn put<T: Copy>(it: iter.Iter<T>, out: *[dyn]T) { var i = it; out.push(*i.next().unwrap()); }
+fn fill(keep: *[dyn]Rest) {
+    let t = format("hello"); var rs: [dyn]Rest = []; rs.push(Rest { s: t[..], n: 1 });
+    put(rs.iter(), keep);
+}
+fn main() {
+    var keep: [dyn]Rest = [];
+    fill(&keep);
+    let junk = format("XXXXXXXXXXXXXXXXXXXXXXX");
+    print(keep[0].s, " ", junk, "\n");
+}
+
+
+// error: lt2_f_v07_generic_fn_iter_param.kl:6:5: error: `Rest` holds a view, and a type parameter stands for a type that can be stored

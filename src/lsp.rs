@@ -2248,6 +2248,27 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
     if has(&out, "next") && has(&out, "partition") && !has(&out, "unzip") {
         out.push(item("unzip", kind::CI_METHOD, crate::doc_builtins::lsp("unzip").map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc("unzip")));
     }
+    // LT2's built-in methods (plan §38.29.4), after a program's own:
+    // `iter` on what lends a slice, `iter_mut` on a writable one, `bytes`
+    // on a str or String, `copied`/`cloned` on an iterator.
+    let mut lt2 = |o: &mut Vec<Json>, m: &str| {
+        if !o.iter().any(|j| j.get("label").str() == Some(m)) {
+            o.push(item(m, kind::CI_METHOD, crate::doc_builtins::lsp(m).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(m)));
+        }
+    };
+    if matches!(t, Type::Array(..) | Type::Slice(..) | Type::Dyn(_)) {
+        lt2(&mut out, "iter");
+        if !read_only && !matches!(t, Type::Slice(_, View::Const)) {
+            lt2(&mut out, "iter_mut");
+        }
+    }
+    if matches!(t, Type::Str | Type::String) {
+        lt2(&mut out, "bytes");
+    }
+    if has(&out, "next") && has(&out, "partition") {
+        lt2(&mut out, "copied");
+        lt2(&mut out, "cloned");
+    }
     // The growable vector's methods (milestone E, plan §35.9): on a
     // writable `[dyn]T`, after a program's own; `String` has none.
     if !read_only && matches!(t, Type::Dyn(_)) {

@@ -228,10 +228,7 @@ pub(crate) fn pva_writable(t: &Type, d: &crate::types::Defs) -> bool {
                 // through that one (a read of the `*T` it holds).
                 crate::types::view_like(e, d) && go(e, d, depth + 1)
             }
-            Type::Struct(id) if crate::types::is_closure(t, d) => {
-                let _ = id;
-                false
-            }
+            Type::Struct(_) if crate::types::is_closure(t, d) => false,
             Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
             Type::Tagged(id) => match &d.enums[*id].generic {
                 Some((_, args)) => args.iter().any(|a| go(a, d, depth + 1)),
@@ -321,10 +318,6 @@ pub(crate) fn refusal(t: &Type, d: &crate::types::Defs) -> Option<&'static str> 
     None
 }
 
-/// Where a call would admit a plain view (the checker sets it for the call
-/// whose type arguments `targs_ok` judges next): the callee's identity
-/// (its declaration's, and for a trait method the function `Self`'s
-/// `impl` gives, when known) and the call's id.
 /// Is `t` an R9 parameter's type (LD212, LD232): `*const X` with `X`
 /// holding a plain view, and `X` not a target V-b1's and LT-S's held
 /// machinery already follows (a view struct or a rule 1 owner, whose
@@ -459,13 +452,18 @@ fn r9_expr(e: &hir::Expr, ps: &[hir::LocalId], f: &hir::Func, bad: &mut Vec<(Spa
     }
 }
 
+/// Where a call would admit a plain view (the checker sets it for the call
+/// whose type arguments `targs_ok` judges next): the identities admitting
+/// there (the declaration's, and the function `Self`'s `impl` gives when it
+/// is a library one of the set; none for a program's override, LD414), the
+/// call's id, and the `impl`'s parameters as `Self`'s type binds them.
 #[derive(Clone, Debug)]
 pub(crate) struct AdmitAt {
     pub ids: Vec<String>,
     pub call: hir::CallId,
     /// The resolved `impl` function's own parameters, as `Self`'s type
     /// binds them (LD225): (its identity, name, type argument).
-    pub impl_args: Vec<(String, String, Type)>,
+    pub impl_args: Vec<(Option<String>, String, Type)>,
 }
 
 impl FnChecker<'_> {
@@ -473,36 +471,38 @@ impl FnChecker<'_> {
     /// a function) whose `Self`, if a trait method, is `st`: set before
     /// the call's arguments are inferred, taken by `infer` and given back
     /// to `settle` (so no call nested in the arguments sees it).
-    pub(super) fn admit_ctx(&self, fid: usize, st: Option<&Type>, resolved: Option<usize>) -> Option<AdmitAt> {
+    pub(super) fn admit_ctx(&self, fid: usize, st: Option<&Type>, resolved: Option<usize>) -> AdmitAt {
         let d = self.g.defs();
-        let mut ids = Vec::new();
-        if let Some(id) = identity(&self.g.funcs[fid].key, &d) {
-            ids.push(id);
-        }
-        if let Some(r) = resolved.filter(|r| *r != fid)
-            && let Some(id) = identity(&self.g.funcs[r].key, &d)
-        {
-            ids.push(id);
-        }
+        // The identity admitting: the function that runs, when `Self`'s
+        // `impl` gives one other than the declaration (an override of a
+        // provided method is judged as itself: a program's is no admission,
+        // LD414); else the declaration's.
+        let over = resolved.filter(|r| *r != fid);
+        let ids: Vec<String> = match over {
+            Some(r) => identity(&self.g.funcs[r].key, &d).filter(|id| admits(id).is_some()).into_iter().flat_map(|rid| identity(&self.g.funcs[fid].key, &d).into_iter().chain([rid])).collect(),
+            None => identity(&self.g.funcs[fid].key, &d).into_iter().collect(),
+        };
         // The resolved `impl` function's parameters as `Self` binds them:
-        // `impl<T> Iterator for Iter<T>` at `Iter<str>` gives `T = str`.
+        // `impl<T> Iterator for Iter<T>` at `Iter<str>` gives `T = str`;
+        // a program's `impl`'s too, with no identity (LD413: each plain
+        // view among them meets U's refusal).
         let mut impl_args = Vec::new();
-        if let (Some(st), Some(r)) = (st, resolved.filter(|r| *r != fid))
-            && let Some(rid) = identity(&self.g.funcs[r].key, &d)
+        if let (Some(st), Some(r)) = (st, over)
             && let Some((_, _, args)) = crate::types::generic_parts(st, &d)
         {
+            let rid = identity(&self.g.funcs[r].key, &d);
             let k = self.g.funcs[r].impl_generics;
             let ps = &self.g.funcs[r].generics[..k];
-            // Only where the `impl`'s type is its head over its parameters
-            // in order (`Iter<T>`, `Copied<I, T>`): else nothing is bound
-            // here, and U's refusal stands (fail closed).
-            if ps.len() == args.len() && self.impl_over_params(r, ps) {
-                for (p, a) in ps.iter().zip(args) {
-                    impl_args.push((rid.clone(), self.g.params[*p].name.clone(), a));
-                }
+            // Bound by name only where the `impl`'s type is its head over
+            // its parameters in order (`Iter<T>`, `Copied<I, T>`); else each
+            // argument with no name, which no identity admits.
+            let named = ps.len() == args.len() && self.impl_over_params(r, ps);
+            for (i, a) in args.into_iter().enumerate() {
+                let name = if named { self.g.params[ps[i]].name.clone() } else { String::new() };
+                impl_args.push((rid.clone(), name, a));
             }
         }
-        Some(AdmitAt { ids, call: hir::CallId::NONE, impl_args })
+        AdmitAt { ids, call: hir::CallId::NONE, impl_args }
     }
 
     /// Is function `r`'s `impl` for its head over exactly the parameters
@@ -545,7 +545,7 @@ impl FnChecker<'_> {
             if !is_pva(&a, &d) {
                 continue;
             }
-            let listed = ENABLED && at.call.is_some() && admits(&rid).is_some_and(|ps| ps.contains(&name.as_str()));
+            let listed = ENABLED && at.call.is_some() && rid.as_deref().and_then(admits).is_some_and(|ps| ps.contains(&name.as_str()));
             if !listed {
                 ok &= self.g.type_arg_ok(&a, span, self.diags);
                 continue;
@@ -587,8 +587,7 @@ impl FnChecker<'_> {
     /// set's positions that hands concrete code a view of an item, an `Fn`
     /// argument whose parameter is an R9 type must be a closure literal
     /// written here; it is recorded, and its body walked (`r9_walk`).
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn r9_args(&mut self, fid: usize, params: &[Type], gens: &[crate::types::ParamId], targs: &[Type], args: &[ast::Expr], vals: &[hir::Expr], span: Span) -> bool {
+    pub(super) fn r9_args(&mut self, fid: usize, params: &[Type], gens: &[crate::types::ParamId], targs: &[Type], args: &[ast::Expr], vals: &[hir::Expr]) -> bool {
         let d = self.g.defs();
         let Some(id) = identity(&self.g.funcs[fid].key, &d) else { return true };
         let shift = self.g.funcs[fid].params.len() - params.len();
@@ -624,7 +623,6 @@ impl FnChecker<'_> {
                 }
             }
         }
-        let _ = span;
         ok
     }
 

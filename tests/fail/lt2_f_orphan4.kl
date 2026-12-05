@@ -1,0 +1,13 @@
+use iter;
+trait Stash { fn stash(var self) -> i64; }
+impl<T> Stash for iter.Iter<T> {
+    fn stash(var self) -> i64 { 7 }
+}
+fn main() {
+    var v: [dyn]str = [];
+    v.push("a");
+    var it = v.iter();
+    print(it.stash(), "\n");
+}
+
+// error: lt2_f_orphan4.kl:3:1: error: not yet: an `impl` of yours for klc's generic `iter.Iter<T>`

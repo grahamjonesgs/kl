@@ -362,6 +362,13 @@ impl Program {
         if let Some(c) = self.closure_shown(f) {
             return c;
         }
+        // LT2's built-in methods' functions (milestone LT2): the method.
+        match self.funcs[f].name.as_str() {
+            "$iter.iter_of" => return "iter".into(),
+            "$iter.iter_mut_of" => return "iter_mut".into(),
+            "$iter.Bytes::of" => return "bytes".into(),
+            _ => {}
+        }
         if self.is_trait_fn(f) { self.fn_shown(f) } else { crate::names::shown(&self.funcs[f].name) }
     }
 

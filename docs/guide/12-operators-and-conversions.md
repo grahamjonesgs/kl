@@ -1457,7 +1457,8 @@ What isn't taken yet, with Rust's form beside it:
 
 | Not yet | Why | Instead |
 |---|---|---|
-| a function of yours generic over the iterator (`fn count_all<I: Iterator>(it: I)` given `v.iter()`), or any of your own generic code given a view | klc checks its own library's templates for views by reading them; yours can store, box or keep a view, which the check of its body can't see yet | write the function for the concrete type, or give it `v.iter().copied()` |
+| a function of yours generic over the iterator (`fn count_all<I: Iterator>(it: I)` given `v.iter()` or `v.iter().copied()`), an `impl` of yours for `iter.Iter<T>`, or any of your own generic code given a view | klc checks its own library's templates for views by reading them; yours can store, box or keep a view, which the check of its body can't see yet | write the function for the concrete iterator (`fn f(it: *iter.Iter<i64>)`), or collect the values and pass an owning iterator (`count_all(xs.into_iter())`) |
+| `for x in make().iter()` over a temporary, an iterator in an `Option` or a `[dyn]` | a borrowing iterator lives where views live (chapter 6), and a temporary is dropped at the end of its statement | put the sequence in a variable first |
 | `peek` over views, `max`/`min` of views (`v.iter().max()`) | a view of a view isn't followed yet; views aren't `Ord` | `copied()` first: `v.iter().copied().max()` |
 | `filter` given a closure variable or a function, where the item is itself a view | only a closure written at the call is checked to read `**x` in place | write the closure at the call |
 | `collect` of strs into a `[dyn]str` | a `[dyn]str` holds static strs only (chapter 6) | collect Strings (`.map(\|s\| format(s))`), or indexes |

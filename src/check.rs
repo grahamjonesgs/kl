@@ -6534,14 +6534,19 @@ impl FnChecker<'_> {
                     None => {
                         let names: Vec<_> = def.fields.iter().map(|(n, _)| n.as_str()).collect();
                         let methods = self.method_names(Owner::Struct(*id), true);
+                        // (LT2's library types as they are written, `iter.Iter<i64>`.)
+                        let dn = match def.name.strip_prefix("$iter.") {
+                            Some(rest) if crate::jlib::V_TYPES.iter().any(|t| rest == *t || rest.starts_with(&format!("{t}<"))) => format!("iter.{rest}"),
+                            _ => def.name.clone(),
+                        };
                         let (msg, note) = if call {
                             let mut note = format!("its fields are: {}", names.join(", "));
                             if !methods.is_empty() {
                                 note = format!("its methods are: {}; {note}", methods.join(", "));
                             }
-                            (format!("struct `{}` has no method `{}`", def.name, field.name), note)
+                            (format!("struct `{dn}` has no method `{}`", field.name), note)
                         } else {
-                            (format!("struct `{}` has no field `{}`", def.name, field.name), format!("its fields are: {}", names.join(", ")))
+                            (format!("struct `{dn}` has no field `{}`", field.name), format!("its fields are: {}", names.join(", ")))
                         };
                         let seen = self.visible_method_names(Owner::Struct(*id), true, field.span);
                         let cands: Vec<&str> = if call { seen.iter().map(String::as_str).collect() } else { names.clone() };
