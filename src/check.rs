@@ -4142,6 +4142,29 @@ impl FnChecker<'_> {
         }
     }
 
+    /// The declared type of the place `p`, without the read-only type that
+    /// reading it through a read-only view gave it (LTSfu9, LD305): a
+    /// field's declared type, an element of its base's declared type, a
+    /// pointer's target. Main's own read-only types (views, tuples and
+    /// generic enums of them) are kept as reading gives them.
+    fn declared_type(&self, p: &hir::Expr) -> Type {
+        let d = self.g.defs();
+        match &p.kind {
+            H::Field(b, i) => match &b.ty {
+                Type::Struct(id) if !self.g.structs[*id].tuple => self.g.structs[*id].fields.get(*i).map_or_else(|| p.ty.clone(), |f| f.1.clone()),
+                _ => p.ty.clone(),
+            },
+            H::Index(b, _) if matches!(b.ty, Type::Array(..)) => self.declared_type(b).elem().unwrap_or_else(|| p.ty.clone()),
+            H::Index(b, _) if crate::types::lts_owner(&b.ty, &d) => b.ty.elem().unwrap_or_else(|| p.ty.clone()),
+            H::Deref(x) => match self.declared_type(x) {
+                Type::Ptr(t, _) => *t,
+                _ => p.ty.clone(),
+            },
+            H::Temp(x, _) | H::MoveOut(x) => self.declared_type(x),
+            _ => p.ty.clone(),
+        }
+    }
+
     fn movable(&self, e: &hir::Expr) -> bool {
         match &e.kind {
             H::Field(b, _) => self.movable(b),
@@ -5177,7 +5200,13 @@ impl FnChecker<'_> {
                         if view == View::Mut && through_raw(&p) && !self.no_raw_view_warning && !cast_back {
                             self.raw_view_warning(span, &p.ty);
                         }
-                        let ty = Type::Ptr(Box::new(p.ty.clone()), view);
+                        // (A `*const` to a place reached through a read-only
+                        // view points at its declared type: everything behind
+                        // the `*const` is read-only all the way down, and a
+                        // copy through it takes the read-only type again;
+                        // LTSfu9, LD305.)
+                        let target = if view == View::Const && ro_through_vs(&p, &self.g.defs()) { self.declared_type(&p) } else { p.ty.clone() };
+                        let ty = Type::Ptr(Box::new(target), view);
                         mk(H::AddrOf(Box::new(p)), ty)
                     }
                     _ => {

@@ -40371,6 +40371,24 @@ Only refused programs' texts change.
   non-postfix base** (item 3, and main's loop note with the same flaw).
   *LTSfu5* (the review's NIT 2): the help binds the loop's own name
   (`for y in p` gives `let y = p[i]`), `x` for a slice or `_`.
+- **LD305. `&` of a place reached through a read-only view is a `*const`
+  of the place's declared type** (§38.31.9). Why: LD304's read-only types
+  for `[N]` and `box` leaked into the pointer's target, so `&b.vs` no
+  longer matched a `*const [2]*[dyn]i64` parameter (a regression against
+  main and rustc). Behind a `*const` everything is read-only all the way
+  down (LD92, `ro_through_vs`), so the declared type allows nothing more.
+  It is also main's typing exactly. The other option, accepting `*const
+  ro(U)` where `*const U` is expected, would add a coercion that main
+  doesn't have, and the pointer's type would differ from main's.
+- **LD306. A fixed array of view structs or enums holding writable views
+  is never copied out of a read-only view** (borrow.rs `writable_vs`
+  gains `[N]`, VB54). Why: a view struct has no read-only form, so
+  `ro_type` can't help. This was a use after free in main e76c487.
+- **LD307. An owning scrutinee matched in place through a read-only view
+  doesn't bind a view struct or enum holding a writable view whole**
+  (VB54's refusal, LD302's help). Why: the owning path skipped VB54, and
+  this was a use after free in main e76c487. §38.31.2 already claimed
+  the refusal.
 - **LD304. A `[]const`, a fixed array or a box of writable views,
   read through a read-only view, is read-only through its elements**
   (§38.31.6, §38.31.8: `ro_through_vs`'s `Index` arm over a `[]const`,
@@ -40569,6 +40587,12 @@ interleaved form.
 
 #### 38.31.8 LTSfu7: the verification's fixes (LD304 for `[N]` and `box`)
 
+(*Corrected in LTSfu9*: this closed the plain-view half of main's hole,
+not all of it. The view-struct half, fixed arrays of view structs and an
+owning scrutinee's view-struct part, stayed open until §38.31.9. LTSfu7's
+`ro_type` arms also refused `&` of such a place passed to a `*const`
+parameter, a regression fixed there too.)
+
 The verification of LTSfu5/6 (~/.cache/kl-ltsfu-review/verify.md: 0
 BLOCKER, 2 MAJOR; probes r2/, twins r2/rs/).
 
@@ -40583,7 +40607,7 @@ tests/run lts_fu7_closure_capture_read (q01, `9`) and
 lts_fu7_closure_in_loop (q06, `8`), each with its twin's output
 (~/.cache/kl-ltsfu-tmp/twins7).
 
-**MAJOR 1, the rest of main's hole: `[N]` and `box`.** check.rs
+**MAJOR 1, more of main's hole: `[N]` and `box` of plain views.** check.rs
 `ro_type` had no case for `Type::Array` or a box. So these kept their
 writable views through a read-only view:
 - a `[2]*[dyn]i64` bound by value or copied out of a read-only view
@@ -40664,4 +40688,63 @@ from main e76c487 throughout.
   - u01–u03, u05–u07, v05b and v06 are refused;
   - b07 and f21 are refused at the read-only write, not before;
   - ty's message names the read-only array type.
+
+#### 38.31.9 LTSfu9: the re-verification's fixes (LD305–LD307; the view-struct half of main's hole)
+
+The re-verification of LTSfu7 (~/.cache/kl-ltsfu-review/verify2.md: 0
+BLOCKER, 2 MAJOR; probes r3/, twins r3/rs/).
+
+**MAJOR 1 (a regression from LTSfu7).** `&` of a `[N]` or box place
+reached through a read-only view stopped matching a `*const` parameter
+of its declared type:
+- `tot(&b.vs)`, `tot(&*b)`, `n(&b.bx)` and `tot(&*b.bx)`, r01–r05, were
+  refused: "expected *const [2]*[dyn]i64, found *const [2]*const
+  [dyn]i64";
+- main and rustc accept them.
+
+**The fix (LD305).** At `&`, a read-only pointer to a place that
+`ro_through_vs` covers points at the place's declared type: check.rs
+`declared_type`, by a field's declared type, an element of its base's
+declared type, or a pointer's target. Reads through it are still
+read-only: `*p` and `(**p)` get the read-only type by LTSfu7's `Deref`
+arm (unit test `ro_addr_declared_type`). Test: tests/run
+lts_fu9_pass_addr (r01–r05), with its twin's output
+(~/.cache/kl-ltsfu-tmp/twins9).
+
+**MAJOR 2, the view-struct half of main's hole.** It was pre-existing in
+main 128c315 and e76c487, and LTSfu7's text called it closed by mistake.
+1. **Fixed arrays of view structs or enums** (LD306). borrow.rs
+   `writable_vs` had no `[N]` case, so VB54 let `let a = b.arr` (`[2]In`),
+   `let a = *b` and the like copy writable views out of a read-only view.
+   It gains `Type::Array(e, _) => writable_vs(e)`.
+2. **An owning scrutinee matched in place** (LD307). `match *b { W { i, k
+   } => .. }` with `W` owning (`k: [dyn]i64`) takes `match_expr`'s
+   owning path, which bound the view struct `i` by value with no VB54
+   check. Now, when `ro_through_vs(s)` holds, a binding that
+   `writable_vs` accepts is refused, with LD302's help ("bind the parts
+   you read with patterns of their own (`In { w }` in place of a
+   name)").
+
+Tests (unit test `ro_view_struct_arrays_and_owning_parts`):
+
+| tests/fail | probe | under main e76c487 | rustc's twin |
+|---|---|---|---|
+| lts_fu9_arr_vs_copy | x01 | `--checked`: use after free | E0507 |
+| lts_fu9_arr_vs_deref | x02 | `--checked`: use after free | E0508 |
+| lts_fu9_arr_vs_match | x03 | writes through the copy | E0507 |
+| lts_fu9_box_arr_vs | x04 | writes through the copy | E0507 |
+| lts_fu9_tuple_arr_vs | x05 | writes through the copy | E0507 |
+| lts_fu9_arr_enum | x07 | writes through the copy | E0507 |
+| lts_fu9_owning_part | x08 | writes through the copy | E0507 |
+| lts_fu9_owning_part_return | x09 | gives out a writable copy | E0507 |
+| lts_fu9_owning_part_uaf | x10 | `--checked`: use after free | E0596 |
+| lts_fu9_owning_iflet | x12 | writes through the copy | E0507 |
+
+The twins are in ~/.cache/kl-ltsfu-tmp/twins9. Reads, field patterns
+(`W { i: In { w }, .. }`) and the same forms through a writable view stay
+accepted. Binding such a part whole, even unused (`W { arr, i, k } =>
+k.len`), is refused, as VB54 refuses its copy (rustc: E0507 without
+`ref`).
+
+**The checks on LTSfu9:** §38.31.10.
 

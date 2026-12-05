@@ -1,0 +1,46 @@
+// LT-S follow-ups, LTSfu9 (plan §38.31.9, LD305; the re-verification's
+// MAJOR 1, probes r01-r05): `&` of a `[N]` or box place reached through a
+// read-only view is a `*const` of its declared type, so it matches a
+// `*const` parameter, as on main. rustc accepts its twin
+// (~/.cache/kl-ltsfu-tmp/twins9/lts_fu9_pass_addr.rs), with this output.
+
+struct W<'a> { vs: [2]*[dyn]i64 }
+struct V<'a> { bx: box *[dyn]i64 }
+struct B<'a> { bx: box [2]*[dyn]i64 }
+fn tot(a: *const [2]*[dyn]i64) -> i64 { a[0].len + a[1].len }
+fn h(b: *const W) -> i64 { tot(&b.vs) }
+fn k(b: *const [2]*[dyn]i64) -> i64 { tot(&*b) }
+fn n(p: *const box *[dyn]i64) -> i64 { (**p).len }
+fn g(b: *const V) -> i64 { n(&b.bx) }
+fn m(p: *const [dyn]i64) -> i64 { p.len }
+fn g4(b: *const V) -> i64 { m(*b.bx) }
+fn h5(b: *const B) -> i64 { tot(&*b.bx) }
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(7);
+    var u: [dyn]i64 = [];
+    let x = W { vs: [&v, &u] };
+    print(h(&x), "\n");
+    var p: [dyn]i64 = [];
+    p.push(1);
+    var q: [dyn]i64 = [];
+    let y: [2]*[dyn]i64 = [&p, &q];
+    print(k(&y), "\n");
+    var t: [dyn]i64 = [];
+    t.push(1);
+    t.push(2);
+    let z = V { bx: box &t };
+    print(g(&z), " ", g4(&z), "\n");
+    var r: [dyn]i64 = [];
+    r.push(3);
+    var s: [dyn]i64 = [];
+    s.push(4);
+    s.push(5);
+    let c = B { bx: box [&r, &s] };
+    print(h5(&c), "\n");
+}
+
+// out: 1
+// out: 1
+// out: 2 2
+// out: 3

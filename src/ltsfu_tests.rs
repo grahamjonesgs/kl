@@ -251,3 +251,34 @@ fn ro_array_and_box() {
     accepted("box read", "struct V<'a> { bx: box *[dyn]i64 }\nfn g(b: *const V) -> i64 { (*b.bx).len }\nfn main() {}\n");
     accepted("writable", "struct V<'a> { bx: box *[dyn]i64 }\nfn g(b: *V) { (*b.bx).clear(); }\nfn main() {}\n");
 }
+
+/// LD305 (LTSfu9, the re-verification's MAJOR 1): `&` of a `[N]` or box
+/// place reached through a read-only view is a `*const` of its declared
+/// type (main's), and reading through it stays read-only.
+#[test]
+fn ro_addr_declared_type() {
+    accepted("arr", "struct W<'a> { vs: [2]*[dyn]i64 }\nfn tot(a: *const [2]*[dyn]i64) -> i64 { a[0].len + a[1].len }\nfn h(b: *const W) -> i64 { tot(&b.vs) }\nfn main() {}\n");
+    accepted("deref", "fn tot(a: *const [2]*[dyn]i64) -> i64 { a[0].len }\nfn h(b: *const [2]*[dyn]i64) -> i64 { tot(&*b) }\nfn main() {}\n");
+    accepted("box", "struct V<'a> { bx: box *[dyn]i64 }\nfn n(p: *const box *[dyn]i64) -> i64 { (**p).len }\nfn g(b: *const V) -> i64 { n(&b.bx) }\nfn main() {}\n");
+    accepted("box arr", "struct W<'a> { bx: box [2]*[dyn]i64 }\nfn tot(a: *const [2]*[dyn]i64) -> i64 { a[0].len }\nfn h(b: *const W) -> i64 { tot(&*b.bx) }\nfn main() {}\n");
+    let ro = "is read-only ([dyn]i64)";
+    refused("through the pointer", "struct W<'a> { vs: [2]*[dyn]i64 }\nfn h(b: *const W) { let p = &b.vs; let a = *p; a[0].push(1); }\nfn main() {}\n", ro);
+    refused("box through the pointer", "struct V<'a> { bx: box *[dyn]i64 }\nfn g(b: *const V) { let p = &b.bx; (**p).push(1); }\nfn main() {}\n", ro);
+}
+
+/// LD306, LD307 (LTSfu9, the re-verification's MAJOR 2): a fixed array of
+/// view structs or enums holding writable views isn't copied out of a
+/// read-only view, and an owning scrutinee matched in place there doesn't
+/// bind such a value whole.
+#[test]
+fn ro_view_struct_arrays_and_owning_parts() {
+    let ins = "struct In<'a> { w: *[dyn]i64 }\n";
+    let copy = "out of a read-only view: it holds a writable view";
+    refused("arr copy", &format!("{ins}struct W<'a> {{ arr: [2]In }}\nfn h(b: *const W) {{ let a = b.arr; a[0].w.push(1); }}\nfn main() {{}}\n"), copy);
+    refused("arr deref", &format!("{ins}fn h(b: *const [2]In) {{ let a = *b; a[0].w.push(1); }}\nfn main() {{}}\n"), copy);
+    refused("owning part", &format!("{ins}struct W<'a> {{ i: In, k: [dyn]i64 }}\nfn h(b: *const W) {{ match *b {{ W {{ i, k }} => i.w.push(1) }} }}\nfn main() {{}}\n"), "bind the parts you read with patterns of their own (`In { w }` in place of a name)");
+    refused("owning arr part", &format!("{ins}struct W<'a> {{ arr: [2]In, k: [dyn]i64 }}\nfn h(b: *const W) {{ match *b {{ W {{ arr, k }} => arr[0].w.push(1) }} }}\nfn main() {{}}\n"), "it binds a `[2]In` whole");
+    // Reads and field patterns stay accepted; so does a writable view.
+    accepted("read", &format!("{ins}struct W<'a> {{ arr: [2]In, i: In, k: [dyn]i64 }}\nfn h(b: *const W) -> i64 {{ let n = b.arr[0].w.len; match *b {{ W {{ arr: _, i: In {{ w }}, k }} => n + w.len + k.len }} }}\nfn main() {{}}\n"));
+    accepted("writable", &format!("{ins}struct W<'a> {{ i: In, k: [dyn]i64 }}\nfn h(b: *W) {{ match *b {{ W {{ i, k }} => i.w.push(1) }} }}\nfn main() {{}}\n"));
+}

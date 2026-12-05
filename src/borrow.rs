@@ -396,6 +396,9 @@ fn writable_vs(t: &Type, d: &crate::types::Defs) -> bool {
         _ if crate::types::view_struct(t, d) => crate::types::holds_writable(t, d),
         Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| writable_vs(f, d)),
         Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| writable_vs(a, d))),
+        // (A fixed array of them: LTSfu9, LD306, the re-verification's
+        // MAJOR 2.)
+        Type::Array(e, _) => writable_vs(e, d),
         _ => false,
     }
 }
@@ -4762,6 +4765,29 @@ impl<'a> Builder<'a> {
         // BLOCKER 1) is an owner too: a place is matched in place (its
         // loans read, not moved), a temporary is taken by the arms.
         let owning = self.view_like(&s.ty) && self.owner_type(&s.ty);
+        // An owning scrutinee reached through a read-only view is matched in
+        // place, but a binding by value of a view struct or enum holding a
+        // writable view would copy it out writable: VB54's refusal, with
+        // LD302's help (LTSfu9, LD307).
+        if owning && crate::check::ro_through_vs(s, &self.prog.defs()) {
+            let d = self.prog.defs();
+            if let Some(t) = arms.iter().flat_map(|a| &a.pats).flat_map(Pat::binds).map(|id| &self.f.locals[id].ty).find(|t| writable_vs(t, &d)).cloned() {
+                let what = place_text(s, self.f, self.prog).map_or("this value".to_string(), |t| if matches!(strip(s).kind, H::Deref(_)) && !t.starts_with('*') { format!("`*{t}`") } else { format!("`{t}`") });
+                let shown = self.prog_show(&t);
+                let pat = match &t {
+                    Type::Struct(id) if !self.prog.structs[*id].tuple => {
+                        let fs: Vec<&str> = self.prog.structs[*id].fields.iter().map(|(n, _)| n.as_str()).collect();
+                        format!(" (`{shown} {{ {} }}` in place of a name)", fs.join(", "))
+                    }
+                    _ => String::new(),
+                };
+                self.errors.push(
+                    Diag::error(s.span, format!("can't copy a part of {what} out of a read-only view: it binds {} whole, which holds a writable view", crate::names::a_type(&format!("`{shown}`"))))
+                        .note(None, format!("a `{shown}` copied out would let what is only read here be written through the copy"))
+                        .help(format!("bind the parts you read with patterns of their own{pat}: through a read-only view, a pattern binds them read-only, but a whole `{shown}` keeps its writable view")),
+                );
+            }
+        }
         // An owning part of an owning temporary view instance
         // (`mkwe(..).e`, the built verification's MAJOR 1): moved out of
         // the temporary (`place_value`'s part of a temporary), then matched
