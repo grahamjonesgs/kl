@@ -110,7 +110,7 @@ fn main() {{
     seed(&["touch"]);
     let _ = errors(&prog);
     let x = xtrace();
-    assert!(x.iter().any(|(k, s)| k == "xpart" && s.contains("touch") && s.iter().any(|n| n.ends_with("m2"))), "m2 is xpart: {x:?}");
+    assert!(x.iter().any(|(k, s)| k == "xpart" && s.iter().any(|n| n.ends_with("touch")) && s.iter().any(|n| n.ends_with("m2"))), "m2 is xpart: {x:?}");
     let g = forgotten("main");
     assert!(!g.is_empty() && g.iter().all(|g| g.contains("o") && g.contains("s")), "{g:?}");
 }
@@ -237,11 +237,15 @@ fn main() {
         assert!(first.contains(n), "{n} is xpart: {first:?}");
     }
     assert!(!first.contains("other"), "{first:?}");
-    // (Mono's recheck: the instance of `gen` is xpart as its template is,
-    // and `main`, calling it, merges again: LD163.)
-    let mono = x.iter().filter(|(k, _)| k == "xpart").nth(1).map(|x| x.1.clone()).unwrap_or_default();
-    assert!(mono.iter().any(|n| n.starts_with("gen") && n != "gen") || mono.contains("main"), "mono's recheck inherits: {x:?}");
-    assert!(x.iter().filter(|(k, s)| k == "pass 2" && s.contains("main")).count() >= 2, "main merges in the check and in mono's recheck: {x:?}");
+    // (Mono's recheck, debug builds only: it inherits the program's xpart
+    // set, its instance of `gen` is xpart as the template is, and `main`,
+    // calling it, merges again: LD163.)
+    if cfg!(debug_assertions) {
+        let xs: Vec<&BTreeSet<String>> = x.iter().filter(|(k, _)| k == "xpart").map(|x| &x.1).collect();
+        assert_eq!(xs.len(), 2, "the check and mono's recheck: {x:?}");
+        assert!(xs[1].contains("main") && xs[1].contains("gen"), "mono's recheck inherits: {x:?}");
+        assert!(x.iter().filter(|(k, s)| k == "pass 2" && s.contains("main")).count() >= 2, "main merges in the check and in mono's recheck: {x:?}");
+    }
 }
 
 /// R3: an xpart function's value, and its call in a closure's body, an
@@ -272,7 +276,7 @@ impl S { fn perm2(var self) { } }
     let e = refused(&format!("{head}trait Stepper {{ fn step(self, s: *S) {{ s.perm2(); }} }}\nstruct U {{ n: i64 }}\nimpl Stepper for U {{}}\nfn main() {{\n{main_s}    let u = U {{ n: 0 }};\n    {{ let d: *const dyn Stepper = &u; d.step(&s); }}\n}}\n"));
     assert!(e.iter().any(|m| m.contains("is `Stepper`'s provided method: it can't call")), "{e:?}");
     // An `export fn`.
-    let e = refused(&format!("{head}export fn ex(s: *S) {{ s.perm2(); }}\nfn main() {{\n{main_s}    ex(&s);\n}}\n"));
+    let e = refused(&format!("{head}export fn ex() -> i64 {{\n{main_s}    s.perm2();\n    s.r1[0]\n}}\nfn main() {{ print(ex(), \"\\n\"); }}\n"));
     assert!(e.iter().any(|m| m.contains("is an exported function: it can't call")), "{e:?}");
 }
 
@@ -365,8 +369,9 @@ fn r1_accepts() {
 fn main() {{ let t = format(\"ab\"); var lx = Lexer {{ src: t, pos: 0, peeked: None }}; print(lx.peek().unwrap(), lx.peek().unwrap(), \"\\n\"); }}
 "));
     let x = xtrace();
-    assert!(x[0].1.iter().any(|n| n.ends_with("peek")) && x[0].1.contains("main"), "{x:?}");
-    assert!(!x[0].1.iter().any(|n| n.ends_with("next_word")), "{x:?}");
+    let first = &x.iter().find(|(k, _)| k == "xpart").expect("an xpart set").1;
+    assert!(first.iter().any(|n| n.ends_with("peek")) && first.contains("main"), "{x:?}");
+    assert!(!first.iter().any(|n| n.ends_with("next_word")), "{x:?}");
     seed(&[]);
     accepted("struct Two<'a> { a: []const i64, b: []const i64 }
 impl Two { fn same(var self) { self.a = self.b; } }
