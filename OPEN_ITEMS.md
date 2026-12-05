@@ -1843,7 +1843,8 @@ fix round's verification still finds a BLOCKER, LT1 stops at a clean
 commit with its open holes recorded here.
 
 **LT1x designed** (2026-12-05, branch `lt1x`, plan §38.28; nothing built;
-revised in LT1x0b after its review, §38.28.13). LT1x covers cross-part
+revised in LT1x0b after its review, §38.28.13, and in LT1x0c after the
+verification, §38.28.14: ready to build). LT1x covers cross-part
 stores and the merge. It wins the lexer's peek, q12b and `w06` with
 nothing written.
 - **Cross-part stores.** `held_write` accepts a store that Vbf-23 refuses
@@ -1863,8 +1864,9 @@ nothing written.
   a6/a7/a8/a10/a11 keep LT1's verdicts.
 - **The governing rule** holds by construction: nothing sets the summary
   in a program LT1 compiles.
-- **Probes.** 60 with Rust twins: none accepted that rustc refuses, and
-  13 costs. No corpus program becomes xpart.
+- **Probes.** 61 with Rust twins: none accepted that rustc refuses, and
+  14 costs (LT1x0c added c14, a whole store through `self`). No corpus
+  program becomes xpart.
 - **Size.** ≈ +420 src and +170 unit tests, in three steps (LT1x-a, LT1x-b,
   LT1x-c).
 - **Decisions** LD150–LD163 (14), decided by Claude, for Graham to

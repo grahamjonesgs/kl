@@ -40172,9 +40172,9 @@ It accepts the store when all of these hold:
   _, _))` with the same `vid`, at any path and of any exactness. An
   unknown origin refuses, as in Vbf-23. *LT1x0b* (MINOR 1): so does a
   value read through a view the target holds (`self.x = self.sv.r1`,
-  c11). Its origin is LD108's fresh `Vid`. Its loans aren't the target's
-  own: what `s.r1` holds isn't in `o`'s set in the caller, so accepting it
-  would be a flow, which is LT1+'s (LD162).
+  c11). Its origin is LD108's fresh `Vid`, not `self`'s, so it isn't a
+  value of `T`'s own parts, and §38.28.3's premise (a permutation of
+  `T`'s parts) doesn't cover it (LD162, *corrected in LT1x0c*).
 - (c) **The value's loans are a subset of the via's held set** (`nl ⊆
   st.get(via)`, which is `{H_p}`). So a value with a view of another
   parameter (a setter, LT1+'s), of the struct's own place (`&self.pos`'s
@@ -40207,6 +40207,16 @@ It accepts the store when all of these hold:
   no part of a view struct. It is probably sound, but LD155's argument
   covers only tuple-like paths below a view struct, so it fails
   closed.
+
+  *LT1x0c* (the verification's MINOR 1). The "non-empty path" half also
+  refuses a whole store of a non-literal value through a view of a
+  **view struct**: `*self = flip(self)` (c14; rustc accepts, `2 1`).
+  A literal (`*self = S { .. }`) isn't affected: `held_writes` splits it
+  into per-field writes at non-empty paths. (f) stays as written, failing
+  closed. c14 is a cost with its own note (R6). The upgrade is to narrow
+  (f) to "the target is a view struct or view enum", allowing the empty
+  path below a view struct and extending LD155's assertion to that path.
+  It is to be taken only with its own review.
 
 The destination is a held path (`held_path`) of length at least one
 below a view struct or enum (f). With one lifetime per declaration,
@@ -40305,8 +40315,16 @@ sets and `origin` only), so the merge can't change them.
 
 **R6. Messages** (LD158). Where Vbf-23 refuses and R1 fails, the error
 line is LT1's ("can't store `self.b` in `self.a`: through `self`, a `Two`
-may only take views of what it holds"). One note is added, naming the
-first condition that failed:
+may only take views of what it holds"). One note is added. *LT1x0c* (the verification's NIT 2): the note is
+chosen by the **real cause**, not by the first condition that failed.
+- (b)'s note is given only when the value's origin is LD108's fresh `Vid`
+  of a view read from a held position (`self.sv.r1`).
+- A value from another parameter (swap2's `swap(p, q)`, where `p`'s
+  `HeldWrite` takes `q`'s held value) gets (c)'s setter note, as does a
+  value with an unknown origin.
+- The verdict is the same either way.
+
+The notes:
 
 | failed | note |
 |---|---|
@@ -40317,7 +40335,8 @@ first condition that failed:
 | (d) | "`self.peeked` may take another part's view only while the `WLexer` holds no writable view, and `out` is one" |
 | (d) for a type parameter (*LT1x0b*, MINOR 2) | "`Lexer<T>`'s `T` may hold a writable view, as far as this generic `impl` knows" (c12) |
 | (e) | "not yet in a closure / a trait's method / a trait's provided method / an exported function: its callers can't see it" |
-| (f) *LT1x0b*, NIT 1 | "through a view of a `[dyn]Lexer`, only its elements' own views may be stored back: a whole store across them isn't in Kl yet" (c13) |
+| (f) for an owner target, *LT1x0b*, NIT 1 | "through a view of a `[dyn]Lexer`, only its elements' own views may be stored back: a whole store across them isn't in Kl yet" (c13) |
+| (f) for a view-struct target at the empty path, *LT1x0c* | "a whole store of a non-literal value through `self` isn't in Kl yet: assign its fields (`self.r1 = ..; self.r2 = ..`)" (c14) |
 
 The help is LT1's. The texts of accepted programs don't change. Refused
 programs only gain a note.
@@ -40529,6 +40548,7 @@ design's expected verdict.
 | c11 (*LT1x0b*; the review's c13) `self.x = self.sv.r1` | REF | REF | `1` | REF (R1 b, LD162) |
 | c12 (*LT1x0b*; the review's c14) the peek in `Lexer<'a, T>` | REF | REF | `aa` | REF (R1 d, LD161) |
 | c13 (*LT1x0b*; the review's n01) `*all = rev(all)` through `*[dyn]Lexer` | REF | REF | `ba` | REF (R1 f) |
+| c14 (*LT1x0c*; the verification's MINOR 1) `*self = flip(self)` through a view of a view struct | REF | REF | `2 1` | REF (R1 f, failing closed; its own note) |
 | s20 (*LT1x0b*; the review's MAJOR 1) m0 through a `dyn` call of a provided body that calls `perm` | REF | REF | REF | REF (R3 on a provided body) |
 | s21 (*LT1x0b*) the cross-part store itself in a provided body, reached by `dyn` | REF | REF | REF | REF (R1 e) |
 | s01–s04 m0–m3 | REF | REF | REF (E0502) | REF (R4, R4, R4, R3) |
@@ -40856,17 +40876,26 @@ they join §38.10's list when merged.
   struct type arguments, (d) may then read `T` as holding no writable
   view, and c12 is won.
 - **LD162. A value read through a view the target holds stays refused
-  across parts** (c11, the review's MINOR 1: `self.x = self.sv.r1`). Why:
-  the value's loans are what `S` holds, which the caller's set for `o`
-  doesn't hold. Storing it into `o` is a flow, LT1+'s store effect, and
-  not a permutation. R6 gives it a note.
+  across parts** (c11, the review's MINOR 1: `self.x = self.sv.r1`).
+  *Reason corrected in LT1x0c* (the verification's NIT 1).
+  - The old reason was wrong. What `s.r1` holds **is** in `o`'s set: a
+    view of a view struct carries the struct's held loans (`Copy{t, [d,
+    held]}`), and the verification's n02 shows LT1 refusing `v1.push(9)`
+    while `o` lives.
+  - Why it stays refused: in the callee, the value's origin is LD108's
+    fresh `Vid`, not `self`'s held value. So it isn't a value of `T`'s
+    own parts, and §38.28.3's premise (a permutation of `T`'s parts)
+    doesn't cover it. Accepting it needs that premise extended to what
+    `T`'s held views hold, which LT1x doesn't need. It fails closed.
+  - R6 gives it a note.
 - **LD163. R5's details** (the review's NIT 4). Pass 2 replaces the
   rechecked functions' drop plans with their diagnostics, and an instance
   is xpart if its template is. Why: one source for the plans
   `drops::apply` reads, and mono's recheck (invariant 9's safety net)
   then sees the merges that the template's check made.
 
-**14 decisions** (LD150–LD163; LT1x0 had 11).
+**14 decisions** (LD150–LD163; LT1x0 had 11). *LT1x0c* corrects LD162's
+reason and adds none.
 
 #### 38.28.11 What LT1x refuses that rustc accepts
 
@@ -40881,7 +40910,11 @@ c01–c06 and c08–c13:
 - a writable `take` across parts;
 - *LT1x0b*: a value read through a held view field (c11, LD162);
 - the peek in a generic view struct (c12, LD161);
-- a whole store through a view of an owner (c13, R1 f).
+- a whole store through a view of an owner (c13, R1 f);
+- *LT1x0c*: a whole store of a non-literal value through a view of a
+  view struct, `*self = flip(self)` (c14, R1 f, failing closed). The
+  upgrade, narrowing (f) to "the target is a view struct or view enum",
+  is to be taken only with its own review.
 
 *LT1x0b*: the review's c11 is now accepted, as w14.
 
@@ -40982,3 +41015,19 @@ store-back variants show s20 and s21 reach their attack on LT1 (`acc 1`).
   unit tests, against LT1x0's +350 and +150. The range is +350 to +650.
 - **Decisions.** 14: LD150, LD152, LD153, LD155 and LD156 revised, and
   LD161–LD163 new.
+
+#### 38.28.14 LT1x0c: the verification's answers
+
+The verification of LT1x0b (~/.cache/kl-lt1x-review/verify1.md, probes
+in r2/) found 0 BLOCKER, 0 MAJOR, 1 MINOR and 2 NIT. It closed all eight
+of review1's findings, found no hole in the precise merge across the
+routes it tried, and found LT1x ready to build.
+
+| Finding | Answer |
+|---|---|
+| **MINOR 1**: R1 (f)'s non-empty path also refuses `*self = flip(self)` through a view of a view struct (c14; rustc `2 1`), unlisted and with the owner's note | (f) is kept, failing closed. c14 is listed as a cost in §38.28.11, with its own R6 note for a view-struct target ("assign its fields"). The upgrade, narrowing (f) to "the target is a view struct or view enum", is recorded and is to be taken only with its own review. c14 is added to the probes (61: 14 costs) |
+| **NIT 1**: LD162's reason is wrong (what `s.r1` holds is in `o`'s set, n02) | Corrected in R1 (b) and LD162. The refusal stands, because the value's origin is LD108's fresh `Vid`, not `T`'s own parts, so §38.28.3's premise doesn't cover it |
+| **NIT 2**: R6 gives (b)'s note to setters (swap2's `swap(p, q)`) | R6 chooses the note by the real cause. (b)'s note goes only to a fresh held-position read, and a value from another parameter or an unknown origin gets (c)'s setter note. The verdict is unchanged |
+
+The size and the decisions are unchanged: ≈ +420 src, +170 unit tests,
+14 decisions (LD162's reason corrected).
