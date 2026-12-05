@@ -40081,3 +40081,156 @@ klc-main = main before V-b1):
 - The review probes: core/p's s01, s11, s13–s16 and t08 refused at the
   bound, s17 accepted, every other probe's verdict unchanged; tools/p's
   m1, m2 and h2 accepted, the others with the texts above.
+
+### 38.32 LT3a: LT1's tools and guide (as built)
+
+LT3 (§38.9) for LT1's lifetimes only: one lifetime per declaration,
+lifetimes in the signatures of functions and inherent methods, `'static`,
+`'_`, `impl<'a> Lexer<'a>` and `impl Lexer` naming the declared one. No
+checker change: the governing rule's cmp.py shows 0 differences (below).
+Branch `lt3a`, commits "LT3a1: ...".
+
+**What LT1 had** (LT1c's essentials, §38.26, and LT1f-3): hover on a
+function with a line of its lifetimes (elided ones numbered `'1`); `klc
+fmt` keeping `*'a T` tight (one test); `klc doc` writing a function's
+lifetimes, `*'a`, `[]'a`, a type's `<'a>`, `+ 'a`; the grammars colouring
+every `'name` as a label; the help "name the lifetime" as text; the guide's
+"Lifetimes" section of chapter 6 and chapter 21's grammar. No rename,
+definition, references or semantic tokens for lifetimes, no quick fix.
+
+**What LT3a built.**
+- **The language server** (src/lsp_lifetimes.rs, new, ≈ 620 lines;
+  lsp.rs, lsp_rename.rs, lsp_fix.rs hooks):
+  - Every quoted name of the document is a label or a lifetime (LD320),
+    each lifetime bound by its declaration (LD321).
+  - Hover on a function: its signature with every lifetime written, the
+    elided ones named as Kl would write them (`fn src<'a, 'b>(p: *'a
+    const L<'b>) -> str<'_>`), and the line on them with the elided ones
+    listed (LD322). On a lifetime: what declares it (`fn longest<'a>`,
+    `impl<'a> Lexer<'a>`, `struct Lexer<'a>`, also from an `impl Lexer`
+    naming it), its bounds; on `'static` and `'_` what they mean.
+  - Go to definition of a lifetime (its declaration) and of a label (its
+    loop's label); find references within the binder (every `'static`
+    for `'static`), labels' through the rename's label walk (LD324).
+  - Rename of a lifetime (LD323): refused for `'static`, `'_`, an
+    undeclared one, a new name `'static`/`'_`/not a lifetime, and a clash;
+    checked after the edit by `verify` and by every lifetime's binder
+    being the same.
+  - Semantic tokens (`textDocument/semanticTokens/full`): lifetimes and
+    labels, with `declaration` and `defaultLibrary` (`'static`)
+    modifiers (LD325).
+  - The quick fix "name the lifetime the result lives for" on the
+    one-input error that carries LD139's help (LD326).
+- **`klc fmt`**: nothing to change; LT1c's spacing holds in every
+  position LT1 parses (struct, enum, trait `impl` and inherent `impl`
+  headers, `'b: 'a + 'c`, `T: 'a + Ord`, `*'a`, `[]'a const`, `<'_>`,
+  `+ 'static`, tuples, labels on loops and blocks, a signature over
+  several lines): fmt_tests `lifetimes` gains them; the suite's
+  repository check (every .kl file and guide fence formatted) covers
+  idempotence.
+- **`klc doc`**: a type parameter's `T: 'a` (LD328), and a method of an
+  `impl` that declares lifetimes under its block's header (`impl<'a>
+  Lexer<'a>`); doc_tests `lifetimes_as_written` checks every form.
+- **Editors** (LD327): the TextMate grammar has three rules for quotes (a
+  label after `break`/`continue`, a label before `: loop`/`: while`/`:
+  for`/`: {`, a lifetime otherwise: `storage.modifier.lifetime.kl`,
+  §38.7.4's scope); the Vim syntax likewise (`klLifetime`). The extension
+  0.15.0: semantic tokens through the client (its legend klc's, the
+  `lifetime` type contributed with scopes matching the grammar's), a quote
+  no longer auto-closed, the changelog. vscode-test: test-pure checks the
+  grammar by a small TextMate scanner over the quote rules (labels,
+  lifetimes, characters, `'b: 'a`), the contributions and the client's
+  legend; e2e checks semantic tokens, the hover, a rename and the quick
+  fix through the real `klc lsp`.
+- **The guide**: chapter 6's Lifetimes section made the account of what
+  LT1 takes (LD329), chapters 5, 8, 11 and 21 brought up to it, the
+  README's summary; chapter 22 documents the tools above. Every example a
+  tested program.
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD320. A quoted name is a label after `break` or `continue`, or before
+  `:` and `loop`, `while`, `for` or `{`; anywhere else a lifetime.** Why:
+  the parser's own rule (`block_like`, `opt_label`); labels and lifetimes
+  are separate namespaces (LD4), so a label `'a` beside a lifetime `'a`
+  is two names. The server, the TextMate grammar and Vim decide alike.
+- **LD321. A lifetime is bound by the innermost declaration of its name
+  whose item holds it: the function's `<'a>`, the `impl` block's
+  `impl<'a>`, or a struct's or enum's `<'a>`, whose scope is its
+  declaration and every `impl` of the type that declares no lifetime
+  (LD6, LD44).** Why: names/regions.rs's environment (the `impl`'s, then
+  the function's; an `impl` writing none binds the declared name). An
+  undeclared lifetime is bound by nothing: it has no definition, its
+  references are itself, it can't be renamed.
+- **LD322. The hover's signature writes every lifetime; an elided one is
+  named with the first letters the function doesn't use, declared after
+  the written ones; a result under held elision (E6) is written `'_`.**
+  Why: "as Kl would write them" means a signature one could paste, and
+  `'1` isn't writable; E6's answer depends on the body (`held_classes`),
+  and `'_` there is what Kl reads as the same elision (checked: the
+  pasted signature compiles and behaves as the elided one). The receiver
+  is shown as written (`var self`), its lifetimes in the line; a result
+  whose lifetime only the receiver has (E5, or held elision on `self`) is
+  left as Kl writes it (`fn index_mut(var self, i: i64) -> *i64`), since
+  `self` can't carry a written lifetime. LT1's
+  `FnRegions::describe` (hover only) became the server's `line` and is
+  gone from regions.rs (dead code removed, no behaviour).
+- **LD323. A lifetime's rename is refused when another declaration of the
+  new name has a scope that meets the renamed one's, or the new name is
+  written anywhere in the renamed one's scope** (an undeclared use too),
+  and after the edit every lifetime must be bound by the same declaration
+  as before, beside `verify`'s checks. Why: fail closed: a lifetime that
+  starts meaning another would change what the checker routes, and the
+  checker's index has no record of lifetimes for `verify` to compare. Cost:
+  renaming a struct's `'a` to `'b` is refused when a method of an `impl`
+  naming it declares its own `'b`, even if that method never uses `'a`
+  (Rust would allow it there).
+- **LD324. References of `'static` are every `'static` written in the
+  document; of `'_` only itself.** Why: `'static` is one lifetime
+  everywhere; each `'_` is its own elided one.
+- **LD325. Semantic tokens cover only lifetimes and labels** (types
+  `lifetime`, `label`; modifiers `declaration`, `defaultLibrary`), the
+  rest staying the grammar's. Why: §38.7.4 asks lifetime vs label, which
+  the grammar now also tells; the tokens add what only the server knows
+  (where a lifetime is declared), and themes that colour the TextMate
+  scopes colour the tokens the same (`semanticTokenScopes`).
+- **LD326. "Name the lifetime" is offered for the one-input error with
+  LD139's help only** (a function or method writing no lifetime, not a
+  trait's method, LD131), never when a receiver is among the candidates
+  (its type isn't written: E5 decides those), and not for a signature
+  that writes lifetimes (which lifetime to write is the writer's choice:
+  regions.rs's help names one). It declares the first of `'a`, `'b`, ...
+  no lifetime around the function has, and writes it at every view
+  position of the candidates and of the result that has none, the
+  positions regions.rs walks (a `str` kept in storage stays static), as
+  LD139's help writes them. The program may still be refused after it,
+  by the body (`Ev::Ret`), which is what the fix can't decide.
+- **LD327. The grammars: a label rule before and after the lifetime rule;
+  VS Code no longer auto-closes `'`.** Why: §38.7.4's lifetime scope;
+  typing `<'a` gave `<'a'`.
+- **LD328. `klc doc` reads a type parameter's lifetime bounds from the
+  source** (the syntax tree drops them, LD115), and shows an `impl`'s
+  header above a method when the `impl` declares lifetimes (as for a
+  bounded `impl`); an `impl Lexer` that names the declared lifetime gets
+  none (rustdoc's choice: as written). Why: tools only; the parser keeps
+  LT1's tree.
+- **LD329. "Lifetimes" stays a section of chapter 6** (§38.7.3 asked for
+  a chapter after 6). Why: a new chapter file would renumber 16 chapters
+  and every cross-reference for one section's worth of LT1 content; the
+  section has what §38.7.3 lists that LT1 takes.
+
+**Left for LT3 after LT1x, LT1b-2, LT1+ and LT2.**
+- Two lifetimes per declaration (LT1b-2): hover, rename and doc of a
+  struct's second lifetime; the hover's held part per lifetime; the quick
+  fix choosing which.
+- LT1x: the messages of cross-part stores and the peek, their quick fixes
+  if mechanical ("give `t` the struct's lifetime", §38.7.4).
+- LT1+: "a setter names the struct's lifetime": its quick fix and guide
+  section (setters, the store effect).
+- LT2: trait methods with lifetimes (LD131 lifted: hover, rename across
+  the trait and its `impl`s), `+ 'a` objects (E8's defaults shown in the
+  hover), `T: 'a`'s meaning (the "needs `'static`" verdict in the hover),
+  the quick fixes "declare `'b: 'a`", "add `+ '_`", "write `'static`";
+  the guide's chapters 11 and 12 (iterators of views, `box dyn Fn + 'a`)
+  and §38.7.3's "views stored in owners".
+- The quick fix on regions.rs's E2 error (a signature that writes
+  lifetimes) once its help names the candidates.

@@ -1842,6 +1842,20 @@ BLOCKER and 0 MAJOR, the governing rule, the board); if LT1's fourth
 fix round's verification still finds a BLOCKER, LT1 stops at a clean
 commit with its open holes recorded here.
 
+**LT3a, LT1's tools and guide (2026-12-05, branch `lt3a`, plan §38.32,
+LD320–LD329):** the language server knows each `'name` as a label or a
+lifetime bound by its declaration (a function's, an `impl`'s, a struct's
+with the `impl`s naming it): hover (a function's signature with every
+lifetime, the elided ones named; a lifetime's binder and bounds), go to
+definition, references and rename of lifetimes (and of labels' definition
+and references), semantic tokens (lifetime, label), the quick fix "name
+the lifetime the result lives for"; `klc doc` shows `T: 'a` and an
+`impl<'a>` header above its methods; `klc fmt` tests for every position;
+the TextMate and Vim grammars tell labels from lifetimes; extension
+0.15.0; the guide's chapter 6 Lifetimes section, chapters 5, 8, 11, 21,
+22 and the README brought up to LT1. Tools only: cmp.py 0 differences.
+Left for LT3 after LT1x, LT1b-2, LT1+ and LT2: §38.32's list.
+
 ## 2. Open: the language
 
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by
