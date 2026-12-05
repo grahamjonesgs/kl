@@ -41182,6 +41182,13 @@ review):
     writable view); six `tuse` programs (reading `w.lx.peeked` beside a
     writable `w.out`) are refused the same with the merge off, and with
     `left()` in place of the peek.
+- **Tests** (on 99172a5, after the merge): `cargo test` release 227 unit
+  + 11,350 suite, debug 227 + 11,350, 0 failed; tests/ir.sums +75 lines
+  (the 25 new tests/run programs on three targets), none changed or
+  removed; editors/vscode-test 85 + 13 + 53 passed.
+- **Board kits** built at d6046e1 (src as now; not run): target/kl-board
+  and target/kl-board-checked, target/kl-board-baremetal and -checked,
+  target/kl-native.tar.gz.
 - **Probes**: the 61 of §38.28.5, the reviews' r1/r2 and three more
   (x01–x03) all give §38.28's verdicts. Each soundness probe is refused
   at compile time, so its `--checked` run is never reached; with the
