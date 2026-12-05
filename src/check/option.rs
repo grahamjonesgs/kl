@@ -645,7 +645,7 @@ impl FnChecker<'_> {
                         if let Some(f) = self.g.traits.lang.from {
                             self.trait_edges(f, Some(0), &re, span);
                         }
-                        hir::Expr { kind: H::Call(fid, targs, vec![ev]), ty: re, span }
+                        hir::Expr { kind: H::Call(fid, targs, vec![ev], self.take_call()), ty: re, span }
                     }
                     None => ev,
                 };

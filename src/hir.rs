@@ -85,9 +85,52 @@ pub struct Program {
     /// The spans of the calls `c[i]` makes, which the program doesn't
     /// write (the loans' messages, plan §29).
     pub index_calls: std::collections::HashSet<(u32, u32)>,
+    /// The admissions of plain view type arguments into klc's audited
+    /// library templates (milestone LT2, plan §38.29.12.2, LD221): the
+    /// calls the checker admitted one at, and the closure literals whose
+    /// parameters are R9's views of plain views.
+    pub admitted: Admitted,
     /// The vtables (milestone Y, plan §36.6.2, §36.9): one per (concrete
     /// type, dyn type) a coercion makes, in the order mono.rs made them.
     pub vtables: Vec<Vtable>,
+}
+
+/// A call's id (milestone LT2, plan §38.29.13.1, LD249): the checker gives
+/// every `H::Call` and `H::DynCall` it makes a new one; mono's clones keep
+/// it, so an instance's calls have their template's ids. `CallId::NONE` on
+/// the calls klc makes after checking (mono's dispatch, the entry
+/// wrappers), which the admitted instances' flag covers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CallId(pub u32);
+
+impl CallId {
+    pub const NONE: CallId = CallId(0);
+
+    pub fn is_some(self) -> bool {
+        self.0 != 0
+    }
+}
+
+/// What the checker admitted (milestone LT2, plan §38.29.12.2, LD221,
+/// LD238): every LT2 rule keys on these records, never on a type's shape.
+#[derive(Clone, Debug, Default)]
+pub struct Admitted {
+    /// The calls at which a plain view type argument was admitted into the
+    /// audited set (check/plainargs.rs).
+    pub calls: std::collections::HashSet<CallId>,
+    /// The closure literals (their body functions) written at an admitted
+    /// call whose parameters include R9's views of plain views, with those
+    /// parameters' indexes.
+    pub closures: std::collections::HashMap<FuncId, Vec<usize>>,
+    /// Debug builds: the calls whose plain view type arguments one of
+    /// `targs_ok`'s exemptions took (the debug assertion's other half).
+    pub exempt: std::collections::HashSet<CallId>,
+}
+
+impl Admitted {
+    pub fn call(&self, id: CallId) -> bool {
+        id.is_some() && self.calls.contains(&id)
+    }
 }
 
 /// A vtable (milestone Y, plan §36.6.2): for the concrete type behind a
@@ -962,8 +1005,9 @@ pub enum ExprKind {
     /// none reaches lowering.
     AssocConst(crate::types::TraitId, Vec<Type>, usize),
     /// A direct call of a top-level function, with its type arguments
-    /// (milestone U; empty for a non-generic function).
-    Call(FuncId, Vec<Type>, Vec<Expr>),
+    /// (milestone U; empty for a non-generic function), and its call id
+    /// (milestone LT2, LD249: set by the checker, kept by mono's clones).
+    Call(FuncId, Vec<Type>, Vec<Expr>, CallId),
     /// A top-level function as a value (`ty` is its `Type::Fn`), with its
     /// type arguments (milestone U).
     FuncRef(FuncId, Vec<Type>),
@@ -1046,8 +1090,8 @@ pub enum ExprKind {
     /// read, as a trait call's through a bound), its slot in the dyn
     /// type's vtables, and the arguments, the receiver first (the trait
     /// object: a view of it for a `self` or `var self` method, the `box
-    /// dyn` moved for a `self: Self` one).
-    DynCall(FuncId, usize, Vec<Expr>),
+    /// dyn` moved for a `self: Self` one), and its call id (milestone LT2).
+    DynCall(FuncId, usize, Vec<Expr>, CallId),
     /// `a < b` (`<=`, `>`, `>=`) on two sequences of one integer element
     /// type (milestone Q): str, String, slices, arrays and `[dyn]` arrays,
     /// in lexicographic order (element by element, then the length; bytes
@@ -1205,7 +1249,7 @@ pub fn retype(f: &mut Func, map: &[(crate::types::ParamId, Type)], d: &Defs) {
         e.ty = subst(&e.ty, map, *d);
         match &mut e.kind {
             ExprKind::If(_, b, _) | ExprKind::While(_, b) | ExprKind::Loop(b) | ExprKind::Block(b) | ExprKind::ForRange(_, _, _, _, b) | ExprKind::ForEach(_, _, b) | ExprKind::ForEachRef(_, _, b, _) => b.ty = subst(&b.ty, map, *d),
-            ExprKind::Call(_, ts, _) | ExprKind::FuncRef(_, ts) | ExprKind::AssocConst(_, ts, _) => {
+            ExprKind::Call(_, ts, _, _) | ExprKind::FuncRef(_, ts) | ExprKind::AssocConst(_, ts, _) => {
                 for t in ts.iter_mut() {
                     *t = subst(t, map, *d);
                 }

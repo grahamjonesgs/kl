@@ -47,12 +47,18 @@ impl FnChecker<'_> {
         };
         let gens = self.g.funcs[fid].generics.clone();
         let targs = vec![a, bt, b.ty.clone()];
-        if !self.targs_ok(&gens, &targs, span) {
+        // (`unzip_of` is in LT2's audited set: its id first.)
+        let ok = self.targs_ok_at(fid, &gens, &targs, span);
+        let cid = self.take_call();
+        if !ok {
             return Ok(err_expr(span));
         }
         let ret = self.subst_all(&self.g.funcs[fid].ret.clone(), &gens, &targs);
+        if !self.admitted_result_ok(cid, &ret, "`unzip`", span) {
+            return Ok(err_expr(span));
+        }
         self.call_edges(fid, &targs, span);
-        Ok(hir::Expr { kind: H::Call(fid, targs, vec![b]), ty: ret, span })
+        Ok(hir::Expr { kind: H::Call(fid, targs, vec![b], cid), ty: ret, span })
     }
 
     /// `it.collect()` where nothing says what it builds (plan §35.3.2):

@@ -1,0 +1,513 @@
+//! Milestone LT2 (plan §38.29.12–§38.29.14): read-only plain views as type
+//! arguments, admitted only into a fixed, audited set of klc's library
+//! templates, each admission recorded.
+//!
+//! A *plain view argument* (a PVA, LD201) is a type argument that is
+//! view-like (types.rs `view_like`) and not only closure-held (types.rs
+//! `closure_held`): one U refuses ("`str` is a view, and a type parameter
+//! stands for a type that can be stored"). LT2 admits one only
+//!
+//! - at a call of a template in `SET`, for a parameter the set lists for
+//!   it, at `targs_ok`'s final fallthrough (after every exemption U already
+//!   has, LD238), or at one of the built-in methods `iter()`, `iter_mut()`,
+//!   `bytes()`, `copied()`, `cloned()` (LD223);
+//! - when it holds no writable view (R1, `pva_writable`) and runs no drop
+//!   code (R6, `drop_code`, a template's own parameters counting as none,
+//!   LD247);
+//!
+//! and walks the admitted call's result (R3′, `hidden_owner`): no `[dyn]X`
+//! it reaches may hold a view `X` that isn't LT-S's rule 1 element.
+//!
+//! Each admission is recorded by the call's id (`Program::admitted`,
+//! LD221, LD249); every LT2 rule (R5's children in borrow.rs, R7's and R9's
+//! readings in own.rs, R9's in-place walk, mono.rs's backstop) keys on the
+//! record, never on a type's shape, so no program main (or LT1) compiles
+//! is checked, routed or lowered differently (§38.29.12.6).
+
+use super::*;
+
+/// Whether admissions are made (LD217: LT2a's record and backstop are
+/// built with it off; LT2b turns it on with the rules that need it).
+pub(crate) const ENABLED: bool = false;
+
+/// The audited set (plan §38.29.12.1, completed in §38.29.13.2, LD222,
+/// LD245, LD400): each template by its identity (`identity`) and the type
+/// parameters that may take a plain view. Adding one is a plan change with
+/// its audit row. `check_audit` (a unit test) reads each one's body for
+/// sinks.
+pub(crate) const SET: &[(&str, &[&str])] = &[
+    // Iterator's required method and its provided ones (lib/prelude.kl).
+    ("$prelude.Iterator::next", &["Self"]),
+    ("$prelude.Iterator::count", &["Self"]),
+    ("$prelude.Iterator::last", &["Self"]),
+    ("$prelude.Iterator::nth", &["Self"]),
+    ("$prelude.Iterator::sum", &["Self"]),
+    ("$prelude.Iterator::product", &["Self"]),
+    ("$prelude.Iterator::max", &["Self"]),
+    ("$prelude.Iterator::min", &["Self"]),
+    ("$prelude.Iterator::enumerate", &["Self"]),
+    ("$prelude.Iterator::zip", &["Self", "U"]),
+    ("$prelude.Iterator::chain", &["Self", "U"]),
+    ("$prelude.Iterator::take", &["Self"]),
+    ("$prelude.Iterator::skip", &["Self"]),
+    ("$prelude.Iterator::step_by", &["Self"]),
+    ("$prelude.Iterator::peekable", &["Self"]),
+    ("$prelude.Iterator::map", &["Self"]),
+    ("$prelude.Iterator::filter", &["Self"]),
+    ("$prelude.Iterator::filter_map", &["Self"]),
+    ("$prelude.Iterator::take_while", &["Self"]),
+    ("$prelude.Iterator::skip_while", &["Self"]),
+    ("$prelude.Iterator::map_while", &["Self"]),
+    ("$prelude.Iterator::inspect", &["Self"]),
+    ("$prelude.Iterator::flat_map", &["Self"]),
+    ("$prelude.Iterator::scan", &["Self"]),
+    ("$prelude.Iterator::for_each", &["Self"]),
+    ("$prelude.Iterator::fold", &["Self"]),
+    ("$prelude.Iterator::reduce", &["Self"]),
+    ("$prelude.Iterator::any", &["Self"]),
+    ("$prelude.Iterator::all", &["Self"]),
+    ("$prelude.Iterator::find", &["Self"]),
+    ("$prelude.Iterator::find_map", &["Self"]),
+    ("$prelude.Iterator::position", &["Self"]),
+    ("$prelude.Iterator::max_by_key", &["Self"]),
+    ("$prelude.Iterator::min_by_key", &["Self"]),
+    ("$prelude.Iterator::max_by", &["Self"]),
+    ("$prelude.Iterator::min_by", &["Self"]),
+    ("$prelude.Iterator::collect", &["Self", "B"]),
+    ("$prelude.Iterator::partition", &["Self"]),
+    // DoubleEndedIterator's (E's region).
+    ("$prelude.DoubleEndedIterator::next_back", &["Self"]),
+    ("$prelude.DoubleEndedIterator::rev", &["Self"]),
+    ("$prelude.DoubleEndedIterator::nth_back", &["Self"]),
+    ("$prelude.DoubleEndedIterator::rfind", &["Self"]),
+    ("$prelude.DoubleEndedIterator::rfold", &["Self"]),
+    // `FromIterator` and klc's rules' functions (E's).
+    ("$prelude.FromIterator::from_iter", &["Self", "A", "I"]),
+    ("$prelude.FromIterator for [dyn]::from_iter", &["T", "I"]),
+    ("$prelude.FromIterator for String::from_iter", &["I"]),
+    ("$iter.collect_option", &["A", "V", "I"]),
+    ("$iter.collect_result", &["A", "E", "V", "I"]),
+    ("$iter.unzip_of", &["A", "B", "I"]),
+    // `Sum`/`Product` and klc's number types' functions (LD233, LD215).
+    ("$iter.Sum::sum", &["A", "I"]),
+    ("$iter.Product::product", &["A", "I"]),
+    ("$iter.sum_of", &["I"]),
+    ("$iter.product_of", &["I"]),
+    ("$iter.sum_ref_of", &["I"]),
+    ("$iter.product_ref_of", &["I"]),
+    // The comparisons' provided methods (LD245, LD400).
+    ("$prelude.Ord::cmp", &["Self"]),
+    ("$prelude.Ord::max", &["Self"]),
+    ("$prelude.Ord::min", &["Self"]),
+    ("$prelude.Ord::clamp", &["Self"]),
+    ("$prelude.PartialOrd::partial_cmp", &["Self"]),
+    ("$prelude.PartialOrd::lt", &["Self"]),
+    ("$prelude.PartialOrd::le", &["Self"]),
+    ("$prelude.PartialOrd::gt", &["Self"]),
+    ("$prelude.PartialOrd::ge", &["Self"]),
+    ("$prelude.PartialEq::eq", &["Self"]),
+    ("$prelude.PartialEq::ne", &["Self"]),
+    // The adapters' `impl`s (lib/iter.kl): `next`, and `next_back` where
+    // E's region gives one.
+    ("$prelude.Iterator for $iter.Enumerate::next", &["I"]),
+    ("$prelude.Iterator for $iter.Zip::next", &["A", "B"]),
+    ("$prelude.Iterator for $iter.Chain::next", &["A", "B"]),
+    ("$prelude.DoubleEndedIterator for $iter.Chain::next_back", &["A", "B"]),
+    ("$prelude.Iterator for $iter.Take::next", &["I"]),
+    ("$prelude.Iterator for $iter.Skip::next", &["I"]),
+    ("$prelude.Iterator for $iter.StepBy::next", &["I"]),
+    ("$prelude.Iterator for $iter.Peekable::next", &["I", "T"]),
+    ("$prelude.DoubleEndedIterator for $iter.Peekable::next_back", &["I", "T"]),
+    ("$prelude.Iterator for $iter.Map::next", &["I"]),
+    ("$prelude.DoubleEndedIterator for $iter.Map::next_back", &["I"]),
+    ("$prelude.Iterator for $iter.Filter::next", &["I"]),
+    ("$prelude.DoubleEndedIterator for $iter.Filter::next_back", &["I"]),
+    ("$prelude.Iterator for $iter.FilterMap::next", &["I"]),
+    ("$prelude.DoubleEndedIterator for $iter.FilterMap::next_back", &["I"]),
+    ("$prelude.Iterator for $iter.TakeWhile::next", &["I"]),
+    ("$prelude.Iterator for $iter.SkipWhile::next", &["I"]),
+    ("$prelude.Iterator for $iter.MapWhile::next", &["I"]),
+    ("$prelude.Iterator for $iter.Inspect::next", &["I"]),
+    ("$prelude.DoubleEndedIterator for $iter.Inspect::next_back", &["I"]),
+    ("$prelude.Iterator for $iter.FlatMap::next", &["I"]),
+    ("$prelude.Iterator for $iter.Scan::next", &["I"]),
+    ("$prelude.Iterator for $iter.Rev::next", &["I"]),
+    ("$prelude.DoubleEndedIterator for $iter.Rev::next_back", &["I"]),
+    // The borrowing iterators (LT2c's `//# views` region).
+    ("$iter.iter_of", &["T"]),
+    ("$iter.bytes_of", &[]),
+    ("$prelude.Iterator for $iter.Iter::next", &["T"]),
+    ("$prelude.DoubleEndedIterator for $iter.Iter::next_back", &["T"]),
+    ("$prelude.Iterator for $iter.Bytes::next", &[]),
+    ("$prelude.DoubleEndedIterator for $iter.Bytes::next_back", &[]),
+    ("$prelude.Iterator for $iter.Copied::next", &["I", "T"]),
+    ("$prelude.DoubleEndedIterator for $iter.Copied::next_back", &["I", "T"]),
+    ("$prelude.Iterator for $iter.Cloned::next", &["I", "T"]),
+    ("$prelude.DoubleEndedIterator for $iter.Cloned::next_back", &["I", "T"]),
+];
+
+/// The set's positions that hand concrete code a view of an item (plan
+/// §38.29.13.1, LD239): each method and the index of its `Fn` argument
+/// (after the receiver), which must be a closure literal at the admitted
+/// call when its parameter is a view of a plain view.
+pub(crate) const R9_POSITIONS: &[(&str, usize)] = &[
+    ("$prelude.Iterator::filter", 0),
+    ("$prelude.Iterator::take_while", 0),
+    ("$prelude.Iterator::skip_while", 0),
+    ("$prelude.Iterator::inspect", 0),
+    ("$prelude.Iterator::find", 0),
+    ("$prelude.Iterator::partition", 0),
+    ("$prelude.Iterator::max_by_key", 0),
+    ("$prelude.Iterator::min_by_key", 0),
+    ("$prelude.Iterator::max_by", 0),
+    ("$prelude.Iterator::min_by", 0),
+    ("$prelude.DoubleEndedIterator::rfind", 0),
+];
+
+/// A function's identity for the set: its key (`$prelude.Iterator::map`,
+/// `$iter.sum_of`), or for a function of one of klc's libraries' trait
+/// `impl`s, the trait, the type's head and the method (`$prelude.Iterator
+/// for $iter.Map::next`); a closure's body is its enclosing function's.
+/// None for a function of a program's `impl`.
+pub(crate) fn identity(key: &str, d: &crate::types::Defs) -> Option<String> {
+    use crate::types::Head;
+    let key = match key.find(".{closure#") {
+        Some(i) => &key[..i],
+        None => key,
+    };
+    let Some(rest) = key.strip_prefix("impl#") else { return Some(key.to_string()) };
+    let (n, m) = rest.split_once("::")?;
+    let n: u32 = n.parse().ok()?;
+    let im = d.traits.impls.iter().find(|im| im.key == n && !im.derived)?;
+    if !im.library {
+        return None;
+    }
+    let head = match &im.head {
+        Head::Struct(id) => d.structs[*id].name.clone(),
+        Head::Enum(id) => d.enums[*id].name.clone(),
+        Head::Dyn => "[dyn]".to_string(),
+        Head::String => "String".to_string(),
+        _ => return None,
+    };
+    Some(format!("{} for {head}::{m}", d.traits.defs.get(im.trait_.0)?.name))
+}
+
+/// The parameters of the set's template `id` (an identity) that admit a
+/// plain view; None for a template not in the set.
+pub(crate) fn admits(id: &str) -> Option<&'static [&'static str]> {
+    SET.iter().find(|(k, _)| *k == id).map(|(_, ps)| *ps)
+}
+
+/// Is `t` a plain view argument (LD201): view-like, not only closure-held?
+pub(crate) fn is_pva(t: &Type, d: &crate::types::Defs) -> bool {
+    crate::types::view_like(t, d) && !crate::types::closure_held(t, d)
+}
+
+/// R1 (LD202): does a plain view argument hold a writable view at any
+/// depth: `holds_writable`'s (owners' elements, view structs' fields,
+/// tuples, `Option`s, `Result`s, a type parameter), and a view instance's
+/// fields, a program's generic enum instance's payloads, and any trait
+/// object view (`*const dyn` too: its content can't be judged from its
+/// type, LD37). A closure is V-a's: its captures are judged by V-a's
+/// verdict (LD27), not here. `holds_writable` itself is unchanged for its
+/// callers.
+pub(crate) fn pva_writable(t: &Type, d: &crate::types::Defs) -> bool {
+    fn go(t: &Type, d: &crate::types::Defs, depth: usize) -> bool {
+        use crate::types::View;
+        if depth > 16 {
+            return true;
+        }
+        match t {
+            Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) => true,
+            Type::DynPtr(_, View::Mut | View::Const) => true,
+            Type::Param(_) => true,
+            _ if crate::types::lts_owner(t, d) => go(crate::types::owner_elem(t).unwrap(), d, depth + 1),
+            Type::Ptr(e, View::Const) | Type::Slice(e, View::Const) => {
+                // What a read-only view views is read only through it; a
+                // view of a value holding a writable view could write
+                // through that one (a read of the `*T` it holds).
+                crate::types::view_like(e, d) && go(e, d, depth + 1)
+            }
+            Type::Struct(id) if crate::types::is_closure(t, d) => {
+                let _ = id;
+                false
+            }
+            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
+            Type::Tagged(id) => match &d.enums[*id].generic {
+                Some((_, args)) => args.iter().any(|a| go(a, d, depth + 1)),
+                None => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, depth + 1))),
+            },
+            _ => false,
+        }
+    }
+    crate::types::holds_writable(t, d) || go(t, d, 0)
+}
+
+/// R6 (LD230, LD247): does a plain view argument's drop glue run code?
+/// `drop_runs_code`, but a type parameter (of the template the admission
+/// is in) counts as none: it can never stand for a plain view (LD220).
+pub(crate) fn drop_code(t: &Type, d: &crate::types::Defs) -> bool {
+    fn go(t: &Type, d: &crate::types::Defs, seen: &mut Vec<Type>) -> bool {
+        use crate::types::View;
+        if seen.contains(t) || seen.len() > 64 {
+            return false;
+        }
+        match t {
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if crate::types::has_drop(t, d) => true,
+            Type::DynPtr(_, View::Own) => true,
+            Type::Param(_) => false,
+            Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, View::Own) | Type::Slice(e, View::Own) => {
+                seen.push(t.clone());
+                go(e, d, seen)
+            }
+            Type::Struct(id) => {
+                seen.push(t.clone());
+                d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen))
+            }
+            Type::Tagged(id) => {
+                seen.push(t.clone());
+                d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, seen)))
+            }
+            _ => false,
+        }
+    }
+    if d.traits.impls.is_empty() {
+        return false;
+    }
+    go(t, d, &mut Vec::new())
+}
+
+/// R3′ (LD240, LD401): the first owner in an admitted call's result type
+/// (through `Option`s, `Result`s, tuples and the library's instances, not
+/// into a closure's captures) whose element holds a view that isn't LT-S's
+/// rule 1 element: a `[dyn]str` (static storage to the caller's own.rs),
+/// a `[dyn]` of a library view instance. None when there is none.
+pub(crate) fn hidden_owner(t: &Type, d: &crate::types::Defs) -> Option<Type> {
+    fn go(t: &Type, d: &crate::types::Defs, depth: usize) -> Option<Type> {
+        if depth > 16 {
+            return Some(t.clone());
+        }
+        if let Some(e) = crate::types::owner_elem(t) {
+            if crate::types::view_like(e, d) && !crate::types::lts_elem(e, d) {
+                return Some(t.clone());
+            }
+            return None;
+        }
+        match t {
+            Type::Tagged(id) => match &d.enums[*id].generic {
+                Some((_, args)) => args.iter().find_map(|a| go(a, d, depth + 1)),
+                // A library enum instance's payloads (none has one today).
+                None if d.enums[*id].inst.is_some() => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).find_map(|f| go(f, d, depth + 1)),
+                None => None,
+            },
+            // (A closure's captures: LD401.)
+            Type::Struct(_) if crate::types::is_closure(t, d) => None,
+            Type::Struct(id) if d.structs[*id].tuple || d.structs[*id].inst.is_some() => d.structs[*id].fields.iter().find_map(|(_, f)| go(f, d, depth + 1)),
+            _ => None,
+        }
+    }
+    go(t, d, 0)
+}
+
+/// Why a plain view argument can't be admitted where it would be (R1, R6),
+/// or None.
+pub(crate) fn refusal(t: &Type, d: &crate::types::Defs) -> Option<&'static str> {
+    if pva_writable(t, d) {
+        return Some("writable");
+    }
+    if drop_code(t, d) {
+        return Some("drop");
+    }
+    None
+}
+
+/// Where a call would admit a plain view (the checker sets it for the call
+/// whose type arguments `targs_ok` judges next): the callee's identity
+/// (its declaration's, and for a trait method the function `Self`'s
+/// `impl` gives, when known) and the call's id.
+#[derive(Clone, Debug)]
+pub(crate) struct AdmitAt {
+    pub ids: Vec<String>,
+    pub call: hir::CallId,
+    /// The resolved `impl` function's own parameters, as `Self`'s type
+    /// binds them (LD225): (its identity, name, type argument).
+    pub impl_args: Vec<(String, String, Type)>,
+}
+
+impl FnChecker<'_> {
+    /// The admission context of a call of function `fid` (a declaration or
+    /// a function) whose `Self`, if a trait method, is `st`: set before
+    /// the call's arguments are inferred, taken by `infer` and given back
+    /// to `settle` (so no call nested in the arguments sees it).
+    pub(super) fn admit_ctx(&self, fid: usize, st: Option<&Type>, resolved: Option<usize>) -> Option<AdmitAt> {
+        let d = self.g.defs();
+        let mut ids = Vec::new();
+        if let Some(id) = identity(&self.g.funcs[fid].key, &d) {
+            ids.push(id);
+        }
+        if let Some(r) = resolved.filter(|r| *r != fid)
+            && let Some(id) = identity(&self.g.funcs[r].key, &d)
+        {
+            ids.push(id);
+        }
+        // The resolved `impl` function's parameters as `Self` binds them:
+        // `impl<T> Iterator for Iter<T>` at `Iter<str>` gives `T = str`.
+        let mut impl_args = Vec::new();
+        if let (Some(st), Some(r)) = (st, resolved.filter(|r| *r != fid))
+            && let Some(rid) = identity(&self.g.funcs[r].key, &d)
+            && let Some((_, _, args)) = crate::types::generic_parts(st, &d)
+        {
+            let k = self.g.funcs[r].impl_generics;
+            let ps = &self.g.funcs[r].generics[..k];
+            // Only where the `impl`'s type is its head over its parameters
+            // in order (`Iter<T>`, `Copied<I, T>`): else nothing is bound
+            // here, and U's refusal stands (fail closed).
+            if ps.len() == args.len() && self.impl_over_params(r, ps) {
+                for (p, a) in ps.iter().zip(args) {
+                    impl_args.push((rid.clone(), self.g.params[*p].name.clone(), a));
+                }
+            }
+        }
+        Some(AdmitAt { ids, call: hir::CallId::NONE, impl_args })
+    }
+
+    /// Is function `r`'s `impl` for its head over exactly the parameters
+    /// `ps`, in order?
+    fn impl_over_params(&self, r: usize, ps: &[crate::types::ParamId]) -> bool {
+        let Some(crate::names::TraitFn::Impl(i, _)) = self.g.funcs[r].trait_fn else { return false };
+        let Some(im) = self.g.traits.impls.get(i) else { return false };
+        let d = self.g.defs();
+        match crate::types::generic_parts(&im.ty, &d) {
+            Some((_, _, args)) => args.len() == ps.len() && args.iter().zip(ps).all(|(a, p)| *a == Type::Param(*p)),
+            None => false,
+        }
+    }
+
+    /// May the plain view argument `t` for the callee's parameter `p` be
+    /// admitted at the call `targs_ok` is judging (its context `at`)? None
+    /// when the call can't admit it (U's refusal follows); Some(Ok) when it
+    /// is admitted (recorded); Some(Err) when R1 or R6 refuses it (reported
+    /// here).
+    pub(super) fn admit_param(&mut self, at: &AdmitAt, p: crate::types::ParamId, t: &Type, span: Span) -> Option<bool> {
+        let d = self.g.defs();
+        if !ENABLED || !at.call.is_some() || !is_pva(t, &d) {
+            return None;
+        }
+        let name = &self.g.params[p].name;
+        let listed = at.ids.iter().any(|id| admits(id).is_some_and(|ps| ps.contains(&name.as_str())));
+        if !listed {
+            return None;
+        }
+        Some(self.admit_checked(at, t, span))
+    }
+
+    /// The `impl` parameters `Self`'s type binds at a call `vs_self`
+    /// exempts (LD225): each plain view among them must be admitted into
+    /// the set as the resolved function's parameter; reported if not.
+    pub(super) fn admit_impl_args(&mut self, at: &AdmitAt, span: Span) -> bool {
+        let d = self.g.defs();
+        let mut ok = true;
+        for (rid, name, a) in at.impl_args.clone() {
+            if !is_pva(&a, &d) {
+                continue;
+            }
+            let listed = ENABLED && at.call.is_some() && admits(&rid).is_some_and(|ps| ps.contains(&name.as_str()));
+            if !listed {
+                ok &= self.g.type_arg_ok(&a, span, self.diags);
+                continue;
+            }
+            ok &= self.admit_checked(at, &a, span);
+        }
+        ok
+    }
+
+    /// R1 and R6 on an admissible plain view; recorded when they pass.
+    fn admit_checked(&mut self, at: &AdmitAt, t: &Type, span: Span) -> bool {
+        let d = self.g.defs();
+        let shown = self.show(t).to_string();
+        match refusal(t, &d) {
+            Some("writable") => {
+                self.diags.push(
+                    Diag::error(span, format!("`{shown}` holds a writable view: it can't be a type argument yet"))
+                        .note(None, "klc's iterators and adapters take read-only views only (plan §38.29, R1): a writable view through generic code is a later step (LT2w)")
+                        .help("use the view in concrete code here (`for x in v.iter_mut()`), or copy the values out"),
+                );
+                false
+            }
+            Some(_) => {
+                self.diags.push(
+                    Diag::error(span, format!("`{shown}` holds a view and runs drop code: it can't go through an adapter yet"))
+                        .note(None, "a value with a `Drop` (or holding one) that holds views is followed by its drops in concrete code only (plan §38.29, R6)")
+                        .help("loop over it in concrete code (`while let Some(x) = it.next()`)"),
+                );
+                false
+            }
+            None => {
+                self.g.admitted.borrow_mut().calls.insert(at.call);
+                true
+            }
+        }
+    }
+
+    /// R3′ (LD240): an admitted call's result, after substitution, may
+    /// hide no view in an owner (reported at `span`; `what` names the
+    /// callee).
+    pub(super) fn admitted_result_ok(&mut self, call: hir::CallId, ret: &Type, what: &str, span: Span) -> bool {
+        if !self.g.admitted.borrow().call(call) {
+            return true;
+        }
+        let d = self.g.defs();
+        let Some(o) = hidden_owner(ret, &d) else { return true };
+        let shown = self.show(&o).to_string();
+        self.diags.push(
+            Diag::error(span, format!("{what} would put views in `{shown}`, whose elements klc reads as static or untracked"))
+                .note(None, "an owner keeps views only as LT-S's tracked elements (`[dyn]*const i64`, `[dyn]S` of a view struct); a `[dyn]str`'s strs are static storage to the rest of the program")
+                .help("collect `String`s (`.map(|s| format(s))`), or keep indexes"),
+        );
+        false
+    }
+}
+
+/// The debug assertion (plan §38.29.14, NIT 2): a call of a template of
+/// the set given a plain view for a parameter the set admits there has its
+/// id in `Program::admitted` (or was taken by one of U's exemptions).
+/// Reported as a klc bug.
+pub(crate) fn assert_recorded(prog: &hir::Program, diags: &mut Diags) {
+    let d = prog.defs();
+    for f in &prog.funcs {
+        crate::own::walk_block(&f.body, &mut |e| {
+            let H::Call(g, targs, _, cid) = &e.kind else { return };
+            if targs.is_empty() || prog.admitted.call(*cid) || prog.admitted.exempt.contains(cid) {
+                return;
+            }
+            let Some(ps) = identity(&prog.funcs[*g].name, &d).as_deref().and_then(admits) else { return };
+            let tps = &prog.funcs[*g].tparams;
+            if tps.iter().zip(targs).any(|(q, a)| is_pva(a, &d) && ps.contains(&prog.params[*q].name.as_str())) {
+                diags.push(Diag::error(e.span, format!("klc bug: a call of `{}` with a plain view type argument wasn't recorded (plan §38.29.14)", crate::names::shown_msg(&prog.funcs[*g].name))));
+            }
+        }, &mut |_| {});
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every identity in the set is unique, and the R9 positions are in it.
+    #[test]
+    fn set_table() {
+        let mut seen = std::collections::HashSet::new();
+        for (k, _) in SET {
+            assert!(seen.insert(*k), "{k} twice");
+        }
+        for (k, _) in R9_POSITIONS {
+            assert!(admits(k).is_some(), "{k} isn't in the set");
+        }
+        // Excluded on purpose (plan §38.29.12.1, LD236, LD244).
+        for k in ["$iter.Peekable::peek", "$prelude.Iterator for $iter.IntoIter::next", "$prelude.Iterator for $iter.BoxIter::next", "$iter.set_dyn_len", "$iter.set_box_len", "$prelude.Iterator for $iter.IterMut::next"] {
+            assert!(admits(k).is_none(), "{k} is in the set");
+        }
+        assert_eq!(admits("$prelude.Iterator::map"), Some(&["Self"][..]));
+        assert_eq!(admits("$prelude.Iterator for $iter.Scan::next"), Some(&["I"][..]));
+    }
+}

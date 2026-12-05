@@ -542,7 +542,7 @@ impl FnChecker<'_> {
         };
         let mut vals = vec![recv];
         vals.extend(rest);
-        hir::Expr { kind: H::DynCall(m.func, slot, vals), ty: ret, span }
+        hir::Expr { kind: H::DynCall(m.func, slot, vals, self.g.call_id()), ty: ret, span }
     }
 
     /// The receiver of a call through a trait object (plan §36.8.2): a

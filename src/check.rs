@@ -32,6 +32,7 @@ mod coverage;
 mod float;
 mod generic;
 mod iter_for;
+pub(crate) mod plainargs;
 pub use float::{F64_CONSTS, F64_INT_CONSTS};
 pub(crate) use callonly::{Obligation, Verdicts};
 pub(crate) use viewparams::{mixed_in, rule_instance_why, rule_use, ViewObligation, ViewVerdicts};
@@ -152,6 +153,9 @@ impl<'a> FnChecker<'a> {
             fixed_params: Vec::new(),
             closure_param: false,
             stmt_errs: 0,
+            admit_next: None,
+            admit_live: None,
+            last_call: hir::CallId::NONE,
         }
     }
 }
@@ -454,8 +458,15 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let own_wheres = std::mem::take(&mut g.own_list);
     let proj_stops = g.proj_stop_texts();
     let index_calls = g.index_calls.take().into_iter().collect();
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, verdicts, view_verdicts, vtables: Vec::new() };
+    let admitted = g.admitted.take();
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new() };
     name_dyn_enums(&mut prog);
+    // Debug builds (milestone LT2, plan §38.29.14 NIT 2): every call of the
+    // audited set given a plain view for a parameter it admits was
+    // admitted (recorded) or taken by one of U's exemptions.
+    if cfg!(debug_assertions) {
+        plainargs::assert_recorded(&prog, diags);
+    }
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
@@ -573,7 +584,7 @@ fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags:
             crate::own::walk_block(&prog.funcs[f].body, &mut |e| {
                 match &e.kind {
                     H::Call(g, ..) | H::FuncRef(g, _) => todo.push(*g),
-                    H::DynCall(_, slot, args) => todo.extend(dyn_targets(&prog.vtables, &args[0].ty, *slot)),
+                    H::DynCall(_, slot, args, _) => todo.extend(dyn_targets(&prog.vtables, &args[0].ty, *slot)),
                     H::Print(xs, _) => xs.iter().for_each(|x| todo.extend(print_targets(&prog.vtables, &x.ty, &d))),
                     H::Drop(x) if generic && !reported && crate::types::owns_heap(&x.ty, &d) => {
                         reported = true;
@@ -679,7 +690,7 @@ fn handler_auto_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], d
                 if let H::Call(g, ..) | H::FuncRef(g, _) = &e.kind {
                     todo.push((*g, by.clone()));
                 }
-                if let H::DynCall(_, slot, args) = &e.kind {
+                if let H::DynCall(_, slot, args, _) = &e.kind {
                     for g in dyn_targets(&prog.vtables, &args[0].ty, *slot) {
                         todo.push((g, by.clone()));
                     }
@@ -1339,6 +1350,16 @@ struct FnChecker<'a> {
     /// The errors reported before the statement being checked (a closure
     /// whose types an earlier error left unknown adds none, milestone J).
     stmt_errs: usize,
+    /// The call whose arguments are about to be inferred (milestone LT2,
+    /// check/plainargs.rs): its callee and id, taken by `infer`.
+    admit_next: Option<(usize, hir::CallId)>,
+    /// The call whose type arguments `targs_ok` judges now: its callee, id
+    /// and all its type arguments (`implicit_call_ok` judges one at a
+    /// time). Only a call with one can admit a plain view (LD223).
+    admit_live: Option<(usize, hir::CallId, Option<Vec<Type>>)>,
+    /// The id `generic_args` gave the call it checked last (its caller's
+    /// `H::Call` takes it: `take_call`).
+    last_call: hir::CallId,
 }
 
 /// A diagnostic's notes, each maybe pointing somewhere.
@@ -1717,7 +1738,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
         H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => never(l) || never(r),
-        H::Call(_, _, args) | H::DynCall(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().any(never),
+        H::Call(_, _, args, _) | H::DynCall(_, _, args, _) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().any(never),
         H::CallIndirect(f, args) => never(f) || args.iter().any(never),
         H::Match(x, _) => never(x),
         H::StructLit(fields) => fields.iter().any(|(_, x)| never(x)),
@@ -2075,7 +2096,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
             let Type::Struct(sid) = ety else { unreachable!("os.Error is a struct") };
             let mid = g.methods[&(Owner::Struct(sid), "message".to_string())];
             let recv = ex(H::AddrOf(Box::new(ex(H::Local(e), ety.clone()))), Type::Ptr(Box::new(ety.clone()), View::Const));
-            ex(H::Call(mid, Vec::new(), vec![recv]), Type::Str)
+            ex(H::Call(mid, Vec::new(), vec![recv], hir::CallId::NONE), Type::Str)
         }
         _ => ex(H::Local(e), ety.clone()),
     };
@@ -2090,7 +2111,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Int(0), i32t.clone()), drops: Vec::new(), rest: hir::Plan::None },
         hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: err_body, drops: Vec::new(), rest: hir::Plan::None },
     ];
-    let m = ex(H::Match(Box::new(ex(H::Call(main_id, Vec::new(), Vec::new()), rty)), arms), i32t.clone());
+    let m = ex(H::Match(Box::new(ex(H::Call(main_id, Vec::new(), Vec::new(), hir::CallId::NONE), rty)), arms), i32t.clone());
     hir::Func {
         name: "main$".into(),
         params: Vec::new(),
@@ -2137,7 +2158,7 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
         hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() }), Type::Unit), drops: Vec::new(), rest: hir::Plan::None },
         hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: fail, drops: Vec::new(), rest: hir::Plan::None },
     ];
-    let m = ex(H::Match(Box::new(ex(H::Call(id, Vec::new(), Vec::new()), rty)), arms), Type::Unit);
+    let m = ex(H::Match(Box::new(ex(H::Call(id, Vec::new(), Vec::new(), hir::CallId::NONE), rty)), arms), Type::Unit);
     hir::Func {
         name: format!("test${}", test.name),
         params: Vec::new(),
@@ -3217,7 +3238,7 @@ impl FnChecker<'_> {
                 Some((n, _)) => (format!("the field `{n}` is a read-only {kind}"), Vec::new(), None),
                 None => (format!("this {kind} is read-only"), Vec::new(), None),
             },
-            H::Call(f, _, _) => (format!("`{}` returns a read-only {kind}", self.g.func_name(*f)), Vec::new(), None),
+            H::Call(f, _, _, _) => (format!("`{}` returns a read-only {kind}", self.g.func_name(*f)), Vec::new(), None),
             _ => (format!("this {kind} is read-only"), Vec::new(), None),
         }
     }
@@ -6806,7 +6827,7 @@ impl FnChecker<'_> {
             self.call_edges(fid, &targs, span);
             crate::ide::inst(name.span, &self.g.funcs[fid].generics, &targs);
             let ty = self.subst_all(&ret, &self.g.funcs[fid].generics.clone(), &targs);
-            return hir::Expr { kind: H::Call(fid, targs, vals), ty, span };
+            return hir::Expr { kind: H::Call(fid, targs, vals, self.take_call()), ty, span };
         }
         if let A::TypeArgs(..) = &base.kind {
             let tn = self.g.owner_name(o).to_string();
@@ -6821,7 +6842,7 @@ impl FnChecker<'_> {
                 if self.opts.linux_mmio {
                     self.g.linux_calls.borrow_mut().push((self.func_id, fid, name.span));
                 }
-                hir::Expr { kind: H::Call(fid, Vec::new(), vals), ty: ret, span }
+                hir::Expr { kind: H::Call(fid, Vec::new(), vals, self.g.call_id()), ty: ret, span }
             }
             None => err_expr(span),
         }
@@ -6902,7 +6923,7 @@ impl FnChecker<'_> {
         }
         let mut vals = vec![recv];
         vals.extend(rest);
-        let call = hir::Expr { kind: H::Call(fid, targs, vals), ty: ret.clone(), span };
+        let call = hir::Expr { kind: H::Call(fid, targs, vals, self.take_call()), ty: ret.clone(), span };
         match temp {
             // A temporary receiver lives in a hidden local for the call:
             // `{ let tmp = r; T.f(&tmp, args) }`.
@@ -7369,7 +7390,7 @@ impl FnChecker<'_> {
                 if self.opts.linux_mmio {
                     self.g.linux_calls.borrow_mut().push((self.func_id, id, name_span));
                 }
-                hir::Expr { kind: H::Call(id, Vec::new(), vals), ty: ret, span }
+                hir::Expr { kind: H::Call(id, Vec::new(), vals, self.g.call_id()), ty: ret, span }
             }
             None => err_expr(span),
         }
@@ -8446,7 +8467,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(l);
             go(r);
         }
-        H::Call(_, _, args) | H::DynCall(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().for_each(go),
+        H::Call(_, _, args, _) | H::DynCall(_, _, args, _) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().for_each(go),
         H::CallIndirect(f, args) => {
             go(f);
             args.iter().for_each(go);
@@ -9590,7 +9611,7 @@ impl Facts<'_> {
                     self.call(f);
                 }
             }
-            H::Call(f, targs, args) => {
+            H::Call(f, targs, args, _) => {
                 self.call(*f);
                 self.trait_call(*f, targs);
                 args.iter().for_each(|a| self.expr(a));
@@ -9640,7 +9661,7 @@ impl Facts<'_> {
             // A call through a trait object: its slot functions are walked
             // per instance after monomorphization (plan §36.8.8), as a call
             // through a bound is.
-            H::DynCall(_, slot, args) => {
+            H::DynCall(_, slot, args, _) => {
                 for f in dyn_targets(self.vtables, &args[0].ty, *slot) {
                     self.call(f);
                 }

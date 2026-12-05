@@ -141,7 +141,7 @@ impl Mono {
     /// here: templates are never walked, only their instances.
     pub(super) fn resolve_trait_call(&mut self, prog: &mut Program, e: &mut Expr, at: By, diags: &mut Diags) {
         let (g, targs) = match &e.kind {
-            H::Call(g, targs, _) | H::FuncRef(g, targs) if !targs.is_empty() => (*g, targs.clone()),
+            H::Call(g, targs, _, _) | H::FuncRef(g, targs) if !targs.is_empty() => (*g, targs.clone()),
             _ => return,
         };
         let Some((t, mi)) = crate::types::trait_method_of(g, &prog.defs()) else { return };
@@ -153,7 +153,7 @@ impl Mono {
         // view; the arguments spread.
         if let Some(k) = prog.traits.lang.fn_kind(t) {
             let (ty, span) = (e.ty.clone(), e.span);
-            if let H::Call(_, _, args) = &mut e.kind {
+            if let H::Call(_, _, args, _) = &mut e.kind {
                 let mut args = std::mem::take(args);
                 let tuple = args.pop().unwrap();
                 let recv = args.pop().unwrap();
@@ -181,7 +181,7 @@ impl Mono {
             let target = if l.into == Some(t) { l.from } else { l.try_from };
             if let Some(tf) = target {
                 let f = prog.traits.defs[tf.0].methods[0].func;
-                if let H::Call(g2, ts, _) | H::FuncRef(g2, ts) = &mut e.kind {
+                if let H::Call(g2, ts, _, _) | H::FuncRef(g2, ts) = &mut e.kind {
                     *g2 = f;
                     *ts = vec![targs[1].clone(), targs[0].clone()];
                 }
@@ -200,7 +200,7 @@ impl Mono {
                 let shown = crate::types::type_name(&targs[0], d, Form::Shown);
                 let m = &prog.traits.defs[t.0].methods[mi].name;
                 diags.push(Diag::error(e.span, format!("klc bug: `{}.{m}` would run on {}, whose type arguments don't meet its `impl`'s bounds", prog.traits.name(t), crate::names::a_code(&shown))));
-                if let H::Call(_, ts, _) | H::FuncRef(_, ts) = &mut e.kind {
+                if let H::Call(_, ts, _, _) | H::FuncRef(_, ts) = &mut e.kind {
                     ts.clear();
                 }
                 return;
@@ -208,7 +208,7 @@ impl Mono {
         }
         match resolve_method(prog, t, mi, &targs) {
             Resolved::Func(f, args) => match &mut e.kind {
-                H::Call(g, ts, _) | H::FuncRef(g, ts) => {
+                H::Call(g, ts, _, _) | H::FuncRef(g, ts) => {
                     *g = f;
                     *ts = args;
                 }
@@ -218,7 +218,7 @@ impl Mono {
                 let name = prog.traits.defs[t.0].methods[mi].name.clone();
                 match std::mem::replace(&mut e.kind, H::Bool(false)) {
                     // One of I's traits (milestone I): klc's operation.
-                    H::Call(_, _, args) if prog.traits.lang.is_lang(t) => {
+                    H::Call(_, _, args, _) if prog.traits.lang.is_lang(t) => {
                         // Milestone E's rules (the built review's MAJOR 1):
                         // every instance of `collect_option`/
                         // `collect_result` gives its `V`'s `from_iter` a view
@@ -240,7 +240,7 @@ impl Mono {
                         };
                         *e = lang_op(prog, t, &targs, args, e.ty.clone(), e.span, locals);
                     }
-                    H::Call(_, _, args) => *e = builtin_op(prog, t, &name, &targs[0], args, e.ty.clone(), e.span),
+                    H::Call(_, _, args, _) => *e = builtin_op(prog, t, &name, &targs[0], args, e.ty.clone(), e.span),
                     H::FuncRef(..) => {
                         let f = self.builtin_fn(prog, g, t, &name, targs.clone());
                         e.kind = H::FuncRef(f, Vec::new());
@@ -294,7 +294,7 @@ impl Mono {
             if !captures {
                 // No receiver: a place needn't be evaluated; anything else
                 // runs first.
-                let call = ex(H::Call(inst, Vec::new(), args), ty.clone());
+                let call = ex(H::Call(inst, Vec::new(), args, crate::hir::CallId::NONE), ty.clone());
                 let pure = |x: &Expr| matches!(x.kind, H::Local(_) | H::Global(_)) || matches!(&x.kind, H::AddrOf(p) if matches!(p.kind, H::Local(_) | H::Global(_) | H::Field(..)));
                 if pure(&recv) {
                     return call;
@@ -324,7 +324,7 @@ impl Mono {
                     let addr = ex(H::AddrOf(Box::new(ex(H::Local(cl), st.clone()))), Type::Ptr(Box::new(st.clone()), v));
                     let mut all = vec![addr];
                     all.extend(args);
-                    let call = ex(H::Call(inst, Vec::new(), all), ty.clone());
+                    let call = ex(H::Call(inst, Vec::new(), all, crate::hir::CallId::NONE), ty.clone());
                     let owns = crate::types::owns(st, &prog.defs());
                     let mut stmts = vec![crate::hir::Stmt::Let(cl, recv), crate::hir::Stmt::Let(res, call)];
                     if owns {
@@ -339,7 +339,7 @@ impl Mono {
             };
             let mut all = vec![r];
             all.extend(args);
-            return ex(H::Call(inst, Vec::new(), all), ty);
+            return ex(H::Call(inst, Vec::new(), all, crate::hir::CallId::NONE), ty);
         }
         match st {
             Type::Fn(..) => {
@@ -369,7 +369,7 @@ impl Mono {
                 let decl = slots[slot].decl;
                 let mut all = vec![obj];
                 all.extend(args);
-                let call = ex(H::DynCall(decl, slot, all), ty);
+                let call = ex(H::DynCall(decl, slot, all, crate::hir::CallId::NONE), ty);
                 self.dyn_nodes(prog, &call, at, diags);
                 call
             }
@@ -400,7 +400,7 @@ impl Mono {
         let inst = crate::types::TraitInst { trait_: t, args: targs.get(1..1 + np)?.to_vec(), bindings: Vec::new() };
         let slots = crate::dynobj::slots(dt, &d);
         let slot = slots.iter().position(|s| s.inst.same_trait(&inst) && s.mi == mi)?;
-        let H::Call(_, _, args) = &mut e.kind else { return None };
+        let H::Call(_, _, args, _) = &mut e.kind else { return None };
         let mut args = std::mem::take(args);
         let (span, ty) = (e.span, e.ty.clone());
         let recv = args.remove(0);
@@ -418,7 +418,7 @@ impl Mono {
         };
         let mut all = vec![obj];
         all.extend(args);
-        let call = Expr { kind: H::DynCall(slots[slot].decl, slot, all), ty, span };
+        let call = Expr { kind: H::DynCall(slots[slot].decl, slot, all, crate::hir::CallId::NONE), ty, span };
         self.dyn_nodes(prog, &call, at, diags);
         Some(call)
     }
@@ -898,7 +898,7 @@ pub fn lang_op(prog: &mut Program, t: TraitId, targs: &[Type], mut args: Vec<Exp
             crate::types::Builtin::Option => (l.collect_option, vec![a, v, targs[2].clone()]),
             crate::types::Builtin::Result => (l.collect_result, vec![a, sargs[1].clone(), v, targs[2].clone()]),
         };
-        return ex(H::Call(f.expect("lib/iter.kl's collectors"), ts, vec![it]), st);
+        return ex(H::Call(f.expect("lib/iter.kl's collectors"), ts, vec![it], crate::hir::CallId::NONE), st);
     }
     // Milestone E (plan §35.5.3): a range's `next_back`.
     if l.double_ended == Some(t) {
@@ -912,7 +912,7 @@ pub fn lang_op(prog: &mut Program, t: TraitId, targs: &[Type], mut args: Vec<Exp
         // (An f64 sum starts from -0.0, as Rust's: the sum of nothing, or
         // of -0.0s, is -0.0.)
         let start = if st == Type::F64 { ex(H::Float(if unit == 1 { 1f64.to_bits() } else { (-0f64).to_bits() }), st.clone()) } else { ex(H::Int(unit), st.clone()) };
-        return ex(H::Call(f, vec![st.clone(), targs[2].clone()], vec![it, start]), st);
+        return ex(H::Call(f, vec![st.clone(), targs[2].clone()], vec![it, start], crate::hir::CallId::NONE), st);
     }
     unreachable!("no built-in implementation of {t:?} for {targs:?}")
 }

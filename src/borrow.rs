@@ -234,7 +234,7 @@ pub fn held_classes(prog: &Program) -> Classes {
         crate::own::walk_block(
             &prog.funcs[i].body,
             &mut |e| {
-                if let H::Call(g, _, _) | H::DynCall(g, _, _) | H::FuncRef(g, _) = &e.kind {
+                if let H::Call(g, _, _, _) | H::DynCall(g, _, _, _) | H::FuncRef(g, _) = &e.kind {
                     if is_cand.contains(g) {
                         out.insert(*g);
                     }
@@ -1050,7 +1050,7 @@ fn roots_of(prog: &Program, x: &hir::Expr, calls: bool, base: &dyn Fn(LocalId, b
                 go(&a.body, out);
             }
         }
-        H::Call(g, _, args) | H::DynCall(g, _, args) if calls && view_like(&x.ty, &d) => {
+        H::Call(g, _, args, _) | H::DynCall(g, _, args, _) if calls && view_like(&x.ty, &d) => {
             for k in prog.sources_of(&prog.funcs[*g]) {
                 if let Some(a) = args.get(k) {
                     go(a, out);
@@ -1130,7 +1130,7 @@ fn raw_sources_in(prog: &Program, f: usize, visiting: &mut Vec<usize>) -> Vec<us
     }, &mut |_| {});
     for x in made {
         match &x.kind {
-            H::Call(g, _, args) => {
+            H::Call(g, _, args, _) => {
                 let calls = !prog.funcs[*g].is_extern();
                 for k in raw_sources_in(prog, *g, visiting) {
                     if let Some(a) = args.get(k) {
@@ -3656,7 +3656,7 @@ impl<'a> Builder<'a> {
             // A call through a trait object (milestone Y, plan §36.7.4): a
             // call of the trait's method, the receiver its first argument,
             // its result's sources the trait signature's (§36.8.5).
-            H::DynCall(f, _, args) => {
+            H::DynCall(f, _, args, _) => {
                 let fd = &self.prog.funcs[*f];
                 let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
                 let sources = self.prog.sources_of(fd);
@@ -3667,7 +3667,7 @@ impl<'a> Builder<'a> {
                 }
                 return r;
             }
-            H::Call(f, targs, args) => {
+            H::Call(f, targs, args, _) => {
                 // A trait method called with a view struct as `Self` (milestone
                 // V-b, Vbf-2): the `impl`'s own function, whose signature says
                 // what its result views (VB71) and whose held class is known

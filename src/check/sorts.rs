@@ -112,6 +112,6 @@ impl FnChecker<'_> {
         crate::ide::inst(name.span, &gens, &targs);
         let mut vals = vec![recv];
         vals.extend(rest);
-        Ok(hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span })
+        Ok(hir::Expr { kind: H::Call(fid, targs, vals, self.take_call()), ty: ret, span })
     }
 }

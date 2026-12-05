@@ -267,6 +267,11 @@ pub struct Globals {
     /// The spans of the calls `c[i]` makes (`ops.Index.index`, later
     /// `index_mut`): calls the program doesn't write (plan §29).
     pub index_calls: RefCell<Vec<(u32, u32)>>,
+    /// The last call id given (milestone LT2, LD249: `call_id`).
+    pub call_ids: std::cell::Cell<u32>,
+    /// The admissions of plain view type arguments made so far (milestone
+    /// LT2, check/plainargs.rs), moved into `Program::admitted`.
+    pub admitted: RefCell<crate::hir::Admitted>,
     /// Where projections stopped (`make_projs`): (root parameter, the
     /// last one made, the limit that applied).
     pub proj_stops: Vec<(ParamId, ParamId, usize)>,
@@ -992,6 +997,14 @@ impl Globals {
         Type::Tagged(id)
     }
 
+    /// A new call id (milestone LT2, plan §38.29.13.1, LD249): one for each
+    /// `H::Call` and `H::DynCall` the checker makes.
+    pub fn call_id(&self) -> crate::hir::CallId {
+        let n = self.call_ids.get() + 1;
+        self.call_ids.set(n);
+        crate::hir::CallId(n)
+    }
+
     /// Is `span` in one of milestone J's library regions (plan §30.7)?
     pub fn in_j_region(&self, span: Span) -> bool {
         self.mods.j_regions.iter().any(|&(lo, hi)| lo <= span.lo && span.lo < hi)
@@ -1538,6 +1551,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         where_spans: Vec::new(),
         own_list: Vec::new(),
         index_calls: RefCell::new(Vec::new()),
+        call_ids: std::cell::Cell::new(0),
+        admitted: RefCell::new(Default::default()),
         proj_stops: Vec::new(),
         names_cache: RefCell::new(HashMap::new()),
         params: Vec::new(),
