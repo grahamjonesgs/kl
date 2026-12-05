@@ -1,0 +1,23 @@
+// OWNFIX (plan §38.33): what the fix keeps accepting: a view struct's own
+// trait `impl` returning `Self.Out = str` (its result views what the struct
+// holds, VB71). This case: n01 in a function that also calls a generic function (mono's recheck agrees). Output as the Rust twin's.
+
+trait First {
+    type Out;
+    fn first(self) -> Self.Out;
+}
+struct W<'a> { s: str }
+impl First for W {
+    type Out = str;
+    fn first(self) -> str { self.s }
+}
+fn id<T>(x: T) -> T { x }
+fn main() {
+    let t = format("hello");
+    let w = W { s: t[..] };
+    let x = w.first();
+    let n = id(5);
+    print(x, " ", n, "\n");
+}
+
+// out: hello 5

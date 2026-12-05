@@ -351,6 +351,42 @@ impl Program {
         Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits }
     }
 
+    /// The `impl`'s function a call of trait method `f` reaches when its
+    /// `Self` (`targs[0]`) is a concrete view struct, or a view of one, that
+    /// has the method in its own `impl` (milestone V-b, Vbf-2: borrow.rs's;
+    /// own.rs's too since OWNFIX, LD350).
+    pub fn vs_impl_fn(&self, f: FuncId, targs: &[crate::types::Type]) -> Option<FuncId> {
+        let d = self.defs();
+        let st = targs.first()?;
+        let st = crate::types::viewed_struct(st, &d).unwrap_or_else(|| st.clone());
+        if !crate::types::view_struct(&st, &d) || crate::types::has_param(&st, &d) {
+            return None;
+        }
+        let (t, mi) = crate::types::trait_method_of(f, &d)?;
+        let h = crate::types::head_of(&st, &d)?;
+        let i = *self.traits.table.get(&(t, h))?;
+        // (A method with type parameters of its own: its template, whose
+        // signature and held class stand for every instance, Vbf-15.)
+        self.traits.impls[i].methods.get(mi).copied().flatten()
+    }
+
+    /// Can't the callee `f`'s declaration vouch for what a view result of
+    /// its call (type `ty`, arguments `args`) views (own.rs, OWNFIX,
+    /// LD351)? So when `f` is a trait's method (its declaration or a
+    /// provided one) or an `impl`'s, its declared result isn't a view but
+    /// the call's is (a view only through an associated type, `Self` or a
+    /// type parameter: `Self.Out = str`), `sources_of` finds nothing, and
+    /// an argument is or holds a view: the result may view what it views.
+    pub fn unvouched_result(&self, f: FuncId, ty: &crate::types::Type, args: &[Expr]) -> bool {
+        let d = self.defs();
+        let fd = &self.funcs[f];
+        crate::types::view_like(ty, &d)
+            && !crate::types::view_like(&fd.ret, &d)
+            && self.sources_of(fd).is_empty()
+            && (fd.trait_decl.is_some() || crate::types::trait_method_of(f, &d).is_some())
+            && args.iter().any(|a| crate::types::view_like(&a.ty, &d) || crate::types::holds_held(&a.ty, &d))
+    }
+
     /// The view sources of `f`'s calls (plan §9.5's one-input rule): the
     /// parameters its result may view. For an instance they are its
     /// template's (plan §23.14, invariant 9), computed from the template's

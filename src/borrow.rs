@@ -243,7 +243,7 @@ fn direct_callees(prog: &Program, i: usize) -> BTreeSet<usize> {
         &prog.funcs[i].body,
         &mut |e| {
             if let H::Call(g, targs, _) = &e.kind {
-                out.insert(vs_impl_fn(prog, *g, targs).unwrap_or(*g));
+                out.insert(prog.vs_impl_fn(*g, targs).unwrap_or(*g));
             }
         },
         &mut |_| {},
@@ -360,8 +360,8 @@ fn xpart_gates(prog: &Program, ids: &[usize], xpart: &Xpart) -> Vec<Diag> {
                     let name = prog.msg_name(*g);
                     out.push(Diag::error(e.span, format!("`{name}` can't be a function value: it {}, which a function type can't say; call it directly", xpart_what(prog, xpart, *g))).note(None, XPART_NOT_YET));
                 }
-                H::Call(g, targs, _) if kind.is_some() && xpart.contains_key(&vs_impl_fn(prog, *g, targs).unwrap_or(*g)) => {
-                    let g = vs_impl_fn(prog, *g, targs).unwrap_or(*g);
+                H::Call(g, targs, _) if kind.is_some() && xpart.contains_key(&prog.vs_impl_fn(*g, targs).unwrap_or(*g)) => {
+                    let g = prog.vs_impl_fn(*g, targs).unwrap_or(*g);
                     let name = prog.msg_name(g);
                     let who = kind.as_deref().unwrap_or_default();
                     let head = if who == "a closure" { format!("a closure can't call `{name}`") } else { format!("{who} it can't call `{name}`") };
@@ -668,24 +668,6 @@ fn writable_vs(t: &Type, d: &crate::types::Defs) -> bool {
         Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| writable_vs(a, d))),
         _ => false,
     }
-}
-
-/// The `impl`'s function a call of trait method `f` reaches when its
-/// `Self` (`targs[0]`) is a concrete view struct, or a view of one, that
-/// has the method in its own `impl` (milestone V-b, Vbf-2).
-fn vs_impl_fn(prog: &Program, f: usize, targs: &[Type]) -> Option<usize> {
-    let d = prog.defs();
-    let st = targs.first()?;
-    let st = crate::types::viewed_struct(st, &d).unwrap_or_else(|| st.clone());
-    if !crate::types::view_struct(&st, &d) || crate::types::has_param(&st, &d) {
-        return None;
-    }
-    let (t, mi) = crate::types::trait_method_of(f, &d)?;
-    let h = crate::types::head_of(&st, &d)?;
-    let i = *prog.traits.table.get(&(t, h))?;
-    // (A method with type parameters of its own: its template, whose
-    // signature and held class stand for every instance, Vbf-15.)
-    prog.traits.impls[i].methods.get(mi).copied().flatten()
 }
 
 /// Fields' projections for a part's path of fields.
@@ -1927,13 +1909,6 @@ impl<'a> Builder<'a> {
         steps.reverse();
         let n = steps.iter().take_while(|s| s.1).count();
         (steps[..n].iter().map(|s| s.0).collect(), n == steps.len())
-    }
-
-    /// The `impl`'s function a call of trait method `f` reaches when its
-    /// `Self` (`targs[0]`) is a concrete view struct, or a view of one, that
-    /// has the method in its own `impl` (milestone V-b, Vbf-2).
-    fn vs_impl_fn(&self, f: usize, targs: &[Type]) -> Option<usize> {
-        vs_impl_fn(self.prog, f, targs)
     }
 
     /// Is `t` a view of a view struct (milestone V-b)?
@@ -3968,7 +3943,7 @@ impl<'a> Builder<'a> {
                 // what its result views (VB71) and whose held class is known
                 // (the trait's declaration would give no source: a use after
                 // free).
-                let f = &self.vs_impl_fn(*f, targs).unwrap_or(*f);
+                let f = &self.prog.vs_impl_fn(*f, targs).unwrap_or(*f);
                 let fd = &self.prog.funcs[*f];
                 let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
                 // The callee's own signature, never its parameters with the
