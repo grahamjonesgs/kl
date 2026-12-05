@@ -1763,6 +1763,15 @@ items) by the same route, merging each after the board tests.
       `match b.o` through `*const H`;
     - follow-up (NIT): LD88's help for a dereferenced sequence should say
       `(*b).len` / `(*b)[i]`, and its error writes `&p` for `for x in p`.
+  **LT-S merged** 2026-12-05 (`lifetimes` 665944b into main, merge commit
+  ec4a014; Graham's approval of 2026-12-04 night, its fix verification
+  clean). Board on 665944b's kits: Linux 1378/1378 twice, bare metal 11/12
+  twice (`reaction` needs a button press, as always), board-check 19 PASS;
+  the native kit first failed 4 bare-metal builds with "No space left on
+  device" (the supervisor's leftover klc copies in the board's 60 MB
+  /tmp), rerun after the reboot: 101/101. The merged tree's sources are
+  665944b's exactly; tests/ir.sums re-blessed on the merge: 2105 lines,
+  every line of both sides kept, none changed or removed.
 
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
