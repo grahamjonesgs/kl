@@ -919,6 +919,9 @@ f6296685473fa4c3 klausscpu-none tests/run/lts_fix_l04_ret_ptr_elem.kl
 e91e28d8c8a7e3e6 x86_64-linux tests/run/lts_for_ref_none.kl
 092b51db0f5726cc klausscpu-linux tests/run/lts_for_ref_none.kl
 3cbf1e2b728eb6e4 klausscpu-none tests/run/lts_for_ref_none.kl
+9f6d90342826e847 x86_64-linux tests/run/lts_fu5_slice_binding_read.kl
+bf79a37921d84b19 klausscpu-linux tests/run/lts_fu5_slice_binding_read.kl
+b51d2bd198371daf klausscpu-none tests/run/lts_fu5_slice_binding_read.kl
 198cc1c045920ad9 x86_64-linux tests/run/lts_fu_for_held_enum.kl
 88fa09400273ce47 klausscpu-linux tests/run/lts_fu_for_held_enum.kl
 b98bcda4a783e24d klausscpu-none tests/run/lts_fu_for_held_enum.kl
@@ -931,9 +934,9 @@ d3e3cf0aaf3234d2 klausscpu-none tests/run/lts_fu_for_held_local.kl
 e9cd7c745e0b131b x86_64-linux tests/run/lts_fu_for_held_param.kl
 e2c4487135805e05 klausscpu-linux tests/run/lts_fu_for_held_param.kl
 ddde4fc2fb8437f3 klausscpu-none tests/run/lts_fu_for_held_param.kl
-4ca4e41aa21804ac x86_64-linux tests/run/lts_fu_kl_only_copy.kl
-7019c3dc35b494e6 klausscpu-linux tests/run/lts_fu_kl_only_copy.kl
-da1fdb8a3a5093c6 klausscpu-none tests/run/lts_fu_kl_only_copy.kl
+148e5c0eef0e5274 x86_64-linux tests/run/lts_fu_kl_only_copy.kl
+3cdf6ebb40ca758e klausscpu-linux tests/run/lts_fu_kl_only_copy.kl
+609364d6c1987ebe klausscpu-none tests/run/lts_fu_kl_only_copy.kl
 e66a9da077d0c739 x86_64-linux tests/run/lts_fu_ro_match.kl
 d8c37e38adc45613 klausscpu-linux tests/run/lts_fu_ro_match.kl
 106de1377b14dfcd klausscpu-none tests/run/lts_fu_ro_match.kl

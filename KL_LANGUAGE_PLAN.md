@@ -40502,3 +40502,40 @@ interleaved form.
 
 **The checks on LTSfu5** are below (§38.31.7).
 
+#### 38.31.7 The checks on LTSfu5
+
+- **The governing rule** (cmp.py, the final klc):
+  - OLD = main 128c315, over main's tree and guide (1,927 programs,
+    12,264 builds): 0 newly refused, 0 IR differences. Diagnostics differ
+    in LT1's own 21 refused programs only, and the run outputs differ
+    only in the 11 noise rows. No program in main's tree has LD304's
+    shape.
+  - OLD = LT1 26b34e0, over this branch's tree and guide (2,000 programs,
+    12,615 builds): 15 newly refused builds, which are the 5 new
+    tests/fail programs lts_fu5_slice_binding_* on three builds each
+    (their IR "differs" because NEW refuses them). Each is the hole's
+    own shape:
+    - k12, k13 and k14 read freed memory under OLD's `--checked` ("use
+      after free: the [dyn] array grew and moved its elements");
+    - k01 and k02 write through, or give out, a writable view reached
+      through `&`;
+    - rustc refuses all five twins (E0596).
+
+    Otherwise, diagnostics differ only in this stream's own tests.
+- **The suites**:
+  - `cargo test --release`: 223 unit + 11,154 passed;
+  - debug: 223 + 11,154 passed;
+  - tests/ir.sums: +3 lines for lts_fu5_slice_binding_read, and the 3
+    lines of lts_fu_kl_only_copy re-blessed (that test gained j02's
+    loop). No other line changed.
+- **The corpora** (OLD klc-lt1): lt-progs, boundary and V-b1 unchanged
+  (195/360, 30/101 and 737/1,200 accepted; no verdict, output or
+  first-error change).
+- **The probes:**
+  - the earlier review probes (1,437, OLD = LTSfu4's klc): no verdict or
+    text changed;
+  - the review's r1 (127): k01, k02, k12, k13, k14, l01 and l02 are now
+    refused, at their write or return through the `[]const` binding
+    (l01 and l02 are the same family under LD302's copy); k08 is refused
+    there now, instead of at a later call; nothing else changed.
+

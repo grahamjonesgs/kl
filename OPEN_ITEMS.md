@@ -1867,6 +1867,17 @@ main's loop note likewise (LD303). Checks (plan §38.31.5):
 - lt-progs, the boundary corpus and the V-b1 corpus unchanged;
 - the review probes change only verify2's r05, r07, r07b, r08 and r08b,
   now accepted, as rustc accepts them.
+  **LTSfu5** (the independent review: 0 BLOCKER, 1 MAJOR, 1 MINOR, 2 NIT;
+  plan §38.31.6). MAJOR 1 was **a hole in main 128c315, fixed here**
+  (LD304). An owner of writable views bound through a read-only view
+  (`[]const *[dyn]i64`) wrote through its elements, a use after free
+  under `--checked`. A `[]const` of writable views is now read-only
+  through its elements, and `view_writes` counts it. LD301 was widened to
+  writes through any copy (j02), the fail tests were made to reach their
+  hazards, and LD88's help binds the loop's own name. Checks (§38.31.7):
+  against main 0 newly refused and 0 IR differences; against LT1, newly
+  refused only the hole's 5 new fail tests; cargo test release and debug
+  223 + 11,154 each; corpora unchanged.
 
 ## 2. Open: the language
 
