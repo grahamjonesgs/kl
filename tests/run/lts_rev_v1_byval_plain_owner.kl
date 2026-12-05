@@ -1,0 +1,20 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_rev_v1_byval_plain_owner`.
+// consumed once by holds_held (LD65)
+// rustc: acc 1 1.
+
+// Vbf-1's double drop, for an owner of plain views: call_shared consumes a
+// by-value view argument only when `view_instance || holds_view_struct`
+// (borrow.rs:3886), and the table's `holds_view_struct` arm is false for
+// `[dyn]*[dyn]i64`. The boundary corpus's b_byval_writable_apart_none is
+// this shape and is expected to be accepted.
+fn n(vs: [dyn]*[dyn]i64) -> i64 { vs.len }
+fn mk(p: *[dyn]i64) -> [dyn]*[dyn]i64 { var v: [dyn]*[dyn]i64 = []; v.push(p); v }
+fn main() {
+    var a: [dyn]i64 = [];
+    a.push(1);
+    var vs: [dyn]*[dyn]i64 = [];
+    vs.push(&a);
+    print(n(vs), " ", n(mk(&a)), "\n");   // each `[dyn]` dropped by `n` and again by the caller
+}
+
+// out: 1 1

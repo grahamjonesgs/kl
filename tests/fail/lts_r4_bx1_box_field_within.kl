@@ -1,0 +1,20 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r4_bx1_box_field_within`.
+// rule 3 (LD69): apart against what the leaf held
+// rustc: REF error[E0505].
+
+// Rule 3's bullets (and LD64) check a store into an owner "apart against
+// the root's other parts". A `box S` (or a `[dyn]S`) local is one leaf, so
+// it has none; the check "within an owner against what it held" is only in
+// the paragraph kept for the record. Built to the bullets, b.r = &b.p[0]
+// is accepted, and a by-value callee (one placeholder) sees b.p and b.r apart.
+struct S<'a> { p: *[dyn]i64, r: *const i64 }
+fn f(b: box S) -> i64 { b.p.push(5); b.p.push(6); b.p.push(7); b.p.push(8); *b.r }
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var z: [dyn]i64 = []; z.push(9);
+    var b = box S { p: &a, r: &z[0] };
+    b.r = &b.p[0];                 // rule 3: joined to b; b has no other parts
+    print(f(b), "\n");
+}
+
+// error: this would give `b` two views of `a`, and one of them is writable

@@ -1,0 +1,34 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r7_lf1_inleaf_swap_newfacts`.
+// LD77: the in-leaf flag takes the leaf row's fact rule
+// rustc: REF error[E0382] error[E0596].
+
+// LT-S form only (no klc compiles owners of view structs today).
+// Case (iii) with a side inside a leaf: V-b1's ElemAssign maps the NEW
+// value's facts onto the element's path (`newf`, loans.rs:1300ff). With
+// the in-leaf flag as row (iii) states it ("union and an unconditional
+// check"), x's fact (x, y) becomes ((v, L), y): "all of v is apart from
+// y". But v[1] holds y's value. A copy of v[1] then inherits (e, y), and
+// the tuple (e, y) is judged apart by the fact (apart_elems reads facts
+// before loans): e.p and y.p are one writable view of b.
+struct S<'a> { p: *[dyn]i64 }
+fn f(t: (S, S)) -> i64 {
+    let r: *const i64 = &t.1.p[0];
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    *r
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var c: [dyn]i64 = []; c.push(3);
+    let pr = (S { p: &a }, S { p: &b });
+    var x = pr.0;            // fact (x, (pr,[1]))
+    let y = pr.1;            // fact (x, y), derived
+    var v: [dyn]S = [];
+    v.push(S { p: &c });
+    v.push(y);               // leaf store: y apart from rec_old(v) = {Lc}
+    swap(&v[0], &x);         // (iii): x apart from rec_old(v) = {Lb, Lc}: ok; newf (xa, y) -> ((v, L), y)
+    let e = v[1];            // e = y's value; derives (e, y) from ((v, L), y)
+    print(f((e, y)), "\n");  // apart by the fact: accepted; use after free
+}
+
+// error: cannot append to `t[..]` while a read-only view of `t[..][..]` is in use

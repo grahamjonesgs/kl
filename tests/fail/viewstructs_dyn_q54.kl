@@ -1,6 +1,7 @@
 // Milestone V-b1 (plan §37.16, probe q54): x/v2_dyn_const.kl: `*const dyn Tr` of a view struct whose `self` method pushes.
 // V-b: REF (VB43, and VB40: `grow(self)` can't push; Vb0b: acc, a use after free); rustc: E0502.
 
+// LT-S (plan §38.5.11, rule 7): VB43 is lifted; VB40 refuses it still.
 // BLOCKER B: a `*const dyn` of a view struct hides its writable held loan.
 // A `self` method may write through a held writable view (H_self writable by
 // deep_writes, §37.4.2); a call through `*const dyn Tr` lends by type (a read).
@@ -18,4 +19,3 @@ fn main() {
 }
 
 // error: `push` changes the `[dyn]`, and `self.v` is read-only ([dyn]i64)
-// error: a `H` holds views: a trait object of it isn't supported yet; call its methods directly

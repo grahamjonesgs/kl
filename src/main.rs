@@ -44,6 +44,8 @@ mod testrun;
 mod types;
 #[cfg(test)]
 mod viewstructs_tests;
+#[cfg(test)]
+mod lts_tests;
 
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};

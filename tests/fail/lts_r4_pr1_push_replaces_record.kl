@@ -1,0 +1,26 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r4_pr1_push_replaces_record`.
+// rule 3c (LD68): a store inside a leaf unions the record
+// rustc: REF error[E0502] error[E0596].
+
+// Rule 3 names TH's Ev::ElemAssign for a store into an owner at path P of a
+// local (h.v.push(p)). Its transfer sets the element's own loans to the new
+// value's alone (loans.rs:1351, eloans.insert((t, at), l)): right for a
+// tuple's part, which the store replaces, wrong for an owner, whose other
+// elements stay. After the second push (h,[v]) says Lb only, so the part
+// assignment h.r = r (a child of La) is judged apart from h.v.
+struct H<'a> { v: [dyn]*[dyn]i64, r: *const i64 }
+fn f(h: H) -> i64 { h.v[0].push(5); h.v[0].push(6); h.v[0].push(7); h.v[0].push(8); *h.r }   // parts apart (t1, t3)
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var z: [dyn]i64 = []; z.push(9);
+    let p = &a;
+    let r: *const i64 = &p[0];     // a child of La
+    var h = H { v: [], r: &z[0] };
+    h.v.push(p);                   // rule 3: apart from h.r (z); (h,[v]) = {La}
+    h.v.push(&b);                  // apart from h.r; ElemAssign: (h,[v]) = {Lb}, La dropped from the record
+    h.r = r;                       // TH's part assignment: r against (h,[v]) = {Lb}: apart
+    print(f(h), "\n");             // f grows `a` through h.v[0], then reads its old buffer through h.r
+}
+
+// error: this gives the tuple `h` two views of `a`, and one of them is writable

@@ -1,0 +1,16 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_dyn_ptrs_none`.
+// a `[dyn]` of plain views (`[dyn]*T`, rule 1); `ps.len` reads it after the free
+// rustc: acc 9 1.
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn main() {
+    let src = format("hello src");
+    var ps: [dyn]*const String = [];
+    ps.push(&src);
+    let k = ps[0].len;
+    print(k, " ", ps.len, "\n");
+}
+
+// out: 9 1

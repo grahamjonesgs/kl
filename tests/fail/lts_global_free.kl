@@ -1,0 +1,16 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_global_free`.
+// rule 2 for globals: a global's type can't be view-like
+// rustc: REF error[E0505] error[E0597].
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+var G: [dyn]S = [];
+fn main() {
+    let src = format("hello src");
+    G.push(S { f: src[..], n: 0 });
+    drop(src);
+    print(G[0].f, "\n");
+}
+
+// error: the top-level variable `G` can't be a `[dyn]S`: it holds views, so it lives only where views live

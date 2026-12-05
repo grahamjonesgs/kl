@@ -1,0 +1,14 @@
+// Milestone LT-S (plan §38.5.11), the design probes (plan §38.8): `s17_two_writable_push`.
+// TH's apartness for every aggregate holding views (a `[dyn]` too, LD13)
+// rustc: REF.
+
+fn main() {
+    var x = 1;
+    var v: [dyn]*i64 = [];
+    v.push(&x);
+    v.push(&x);
+    *v[0] = 2;
+    print(*v[1], "\n");
+}
+
+// error: cannot take a writable view of `x` while a view of `x` is in use

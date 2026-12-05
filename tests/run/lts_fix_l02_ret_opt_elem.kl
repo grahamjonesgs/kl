@@ -1,0 +1,12 @@
+// Milestone LT-S, fix LTSf-3 (the built core review's MAJOR, probe `l02_ret_opt_elem`): accepted, as rustc
+// accepts its twin.
+
+fn get(xs: *const [dyn]Option<str>) -> str { match xs[0] { Some(s) => s, None => "" } }
+fn main() {
+    let src = format("hello");
+    var xs: [dyn]Option<str> = [];
+    xs.push(Some(src[..]));
+    print(get(&xs), "\n");
+}
+
+// out: hello

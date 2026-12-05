@@ -2172,7 +2172,13 @@ pub fn through_vs(p: &hir::Expr, d: &crate::types::Defs) -> bool {
 /// by any path, is read-only?
 pub fn ro_through_vs(p: &hir::Expr, d: &crate::types::Defs) -> bool {
     match &p.kind {
-        H::Deref(x) => matches!(&x.ty, Type::Ptr(t, View::Const) if crate::types::view_struct(t, d)),
+        // (And a read-only view of a rule 1 owner, `*const [dyn]W`, and what
+        // its elements, boxes and slices reach: milestone LT-S, LTSf-6.)
+        H::Deref(x) if matches!(&x.ty, Type::Ptr(t, View::Const) if crate::types::view_struct(t, d) || crate::types::lts_owner(t, d)) => true,
+        H::Deref(x) if matches!(x.ty, Type::Ptr(_, View::Own)) && crate::types::lts_owner(&x.ty, d) => ro_through_vs(x, d),
+        H::Deref(_) => false,
+        H::Index(b, _) if crate::types::lts_owner(&b.ty, d) => ro_through_vs(b, d),
+        H::Index(b, _) => matches!(&b.ty, Type::Slice(t, View::Const) if crate::types::held_target(t, d)),
         H::Field(b, _) => ro_through_vs(b, d),
         H::Temp(x, _) | H::MoveOut(x) => ro_through_vs(x, d),
         _ => false,
@@ -3624,6 +3630,23 @@ impl FnChecker<'_> {
                     );
                     return err_expr(span);
                 }
+                // (Milestone LT-S, rule 3b, LD59: an owner holding views, or a
+                // value holding one, would take its views where klc can't
+                // follow them.)
+                if name == "take" && crate::types::view_like(&t, &d) && !held_option && crate::types::holds_held(&t, &d) {
+                    let what = ps.first().and_then(|p| match &p.kind {
+                        H::AddrOf(x) => self.place_words(x),
+                        _ => None,
+                    });
+                    let w = what.clone().map_or("its".to_string(), |w| format!("`{w}`'s"));
+                    let fix = what.map_or("move it, or `clear()` it".to_string(), |w| format!("move `{w}` (`let old = {w};`), or `{w}.clear()` it"));
+                    self.diags.push(
+                        Diag::error(span, format!("`take` would move {w} views out where klc can't follow them"))
+                            .note(None, "`take` leaves the empty value behind and gives the old one out; the views it holds would leave the place klc follows them in (that needs named lifetimes, which Kl doesn't have yet)")
+                            .help(fix),
+                    );
+                    return err_expr(span);
+                }
                 if name == "take" && crate::types::view_like(&t, &d) && !held_option {
                     let shown = self.show(&t);
                     self.diags.push(
@@ -4509,7 +4532,7 @@ impl FnChecker<'_> {
                     self.error(span, "array elements must have a value");
                     return err_expr(span);
                 }
-                if !self.g.no_view_in(&elem_ty, span, "an array's elements", self.diags) {
+                if !self.g.no_view_in_owner(&elem_ty, span, "an array's elements", self.diags) {
                     return err_expr(span);
                 }
                 let n = out.len() as u64;
@@ -4537,7 +4560,7 @@ impl FnChecker<'_> {
                     self.error(v.span, "array elements must have a value");
                     return err_expr(span);
                 }
-                if !self.g.no_view_in(&t, span, "an array's elements", self.diags) {
+                if !self.g.no_view_in_owner(&t, span, "an array's elements", self.diags) {
                     return err_expr(span);
                 }
                 if crate::types::owns(&t, &self.g.defs()) && !empty_value(&x, &self.g.defs()) {
@@ -4682,7 +4705,17 @@ impl FnChecker<'_> {
                 let i = self.expr(idx, None);
                 self.require_int(&i, idx.span, "an index");
                 match b.ty.elem() {
-                    Some(t) => mk(H::Index(Box::new(b), Box::new(i)), t),
+                    // (Read-only is deep through a read-only view of a rule 1
+                    // owner too: milestone LT-S, LTSf-6, VB49.)
+                    Some(t) => {
+                        let x = mk(H::Index(Box::new(b), Box::new(i)), t);
+                        if ro_through_vs(&x, &self.g.defs()) {
+                            let rt = self.ro_type(&x.ty);
+                            hir::Expr { ty: rt, ..x }
+                        } else {
+                            x
+                        }
+                    }
                     None if b.ty == Type::Never => b,
                     None => {
                         if !b.ty.is_flexible() {
@@ -4749,6 +4782,14 @@ impl FnChecker<'_> {
                         Type::Error
                     }
                 };
+                // (Milestone LT-S, rule 4, LTSf-1: a slice of elements holding
+                // views that aren't view structs or owners keeps main's
+                // refusal.)
+                if let Type::Slice(t, View::Mut | View::Const) = &ty
+                    && self.elem_view_refused(t, span, "this slice would view each element", &self.g.text_of(base.span).unwrap_or_else(|| "v".into()))
+                {
+                    return err_expr(span);
+                }
                 mk(H::Slice(Box::new(b), lo, hi, *inclusive), ty)
             }
             A::If(cond, then, els) => {
@@ -5097,13 +5138,15 @@ impl FnChecker<'_> {
                     // §32.3, VA6.)
                     // (A view closure viewed as a trait object, the operand of
                     // the unsizing coercion: milestone Y, YD33.)
-                    // (A view struct may be viewed: milestone V-b, plan §37.4.2.)
-                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) && !crate::types::view_struct(t, &self.g.defs()) && !(matches!(expected, Some(Type::DynPtr(_, View::Mut | View::Const))) && crate::types::is_closure(t, &self.g.defs()) && !crate::types::has_param(t, &self.g.defs())) => {
+                    // (A view struct may be viewed: milestone V-b, plan §37.4.2;
+                    // so may a rule 1 owner: milestone LT-S, rule 4.)
+                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) && !crate::types::view_struct(t, &self.g.defs()) && !crate::types::lts_owner(t, &self.g.defs()) && !(matches!(expected, Some(Type::DynPtr(_, View::Mut | View::Const))) && crate::types::is_closure(t, &self.g.defs()) && !crate::types::has_param(t, &self.g.defs())) => {
                         let closure = crate::types::is_closure(t, &self.g.defs());
+                        let owning = crate::types::owning_view_value(t, &self.g.defs()) && !crate::types::view_struct(t, &self.g.defs());
                         let t = self.show(t);
                         // A view closure (milestone J, plan §30.5.4): given
                         // by copy.
-                        let help = if closure { "pass the closure itself: it is `Copy`, and a copy shares its views" } else { "copy it instead (it is a value), or match it and take what you need" };
+                        let help = if closure { "pass the closure itself: it is `Copy`, and a copy shares its views" } else if owning { "it owns: move it, or match it in place and take what you need" } else { "copy it instead (it is a value), or match it and take what you need" };
                         self.diags.push(Diag::error(x.span, format!("can't take a pointer to {t}: it holds a view, so it is a view itself")).note(None, crate::names::VIEW_STORAGE_NOTE).help(help));
                         err_expr(span)
                     }
@@ -5160,6 +5203,22 @@ impl FnChecker<'_> {
                     self.require_int(&v, n.span, "a length");
                     Box::new(v)
                 });
+                // A view has no zero value (milestone LT-S, LD61): zeroed
+                // memory would hold null views.
+                let zero_view = match (&t, &n) {
+                    (Type::Slice(e, View::Mut), Some(_)) => crate::types::lts_elem(e, &self.g.defs()),
+                    (t, None) if !matches!(t, Type::Slice(..)) => crate::types::lts_elem(t, &self.g.defs()),
+                    _ => false,
+                };
+                if zero_view {
+                    let shown = self.show(&t);
+                    self.diags.push(
+                        Diag::error(te.span, format!("`alloc` can't make {}: a view has no zero value", crate::names::a_code(&shown.to_string())))
+                            .note(None, "`alloc` gives zeroed memory, and a view (a `str`, a `*T`, a slice) or a value holding one has no zero value that views anything")
+                            .help(format!("make a `{shown}` value first, then box it (`box x`)")),
+                    );
+                    return err_expr(span);
+                }
                 match (&t, &n) {
                     (Type::Slice(_, v @ (View::Const | View::Raw)), _) => {
                         let w = if *v == View::Const { "const" } else { "raw" };
@@ -5836,12 +5895,36 @@ impl FnChecker<'_> {
         }
     }
 
+    /// A view of an element of type `elem` of a rule 1 owner (milestone
+    /// LT-S, rule 4, LTSf-1): refused (reported, true) when the element holds
+    /// views but is neither a view struct or enum nor a rule 1 owner (a tuple
+    /// or `Option` of views, a plain view, a `*dyn`), as main refuses a view
+    /// of one (`&v[i]`, VB7).
+    fn elem_view_refused(&mut self, elem: &Type, span: Span, what: &str, v: &str) -> bool {
+        let d = self.g.defs();
+        if !crate::types::lts_elem(elem, &d) || crate::types::held_target(elem, &d) {
+            return false;
+        }
+        let shown = self.show(elem).to_string();
+        self.diags.push(
+            Diag::error(span, format!("{what}, and an element `{shown}` holds views: a view of it is a view of a view"))
+                .note(None, "a view of an owner's element follows what the owner holds only for view structs and owners; a tuple, an `Option` or a plain view in it is read by copying it out")
+.help(if crate::types::owns(elem, &d) {
+                    // (An element that owns can't be copied out: LTSf-9.)
+                    format!("go through the indexes, and match each element in place or read its parts: `for i in 0..{v}.len {{ match {v}[i] {{ .. }} }}`")
+                } else {
+                    format!("go through the indexes and copy each element: `for i in 0..{v}.len {{ let x = {v}[i]; .. }}`")
+                }),
+        );
+        true
+    }
+
     fn cast(&mut self, x: &ast::Expr, te: &ast::TypeExpr, span: Span) -> hir::Expr {
         let target = self.resolve_type(te);
         // No raw pointer to a view struct (milestone V-b, plan §37.2's rule
         // 2, Vbf-10): its views would outlive their loans unchecked.
         if let Type::Ptr(t, View::Raw) | Type::Slice(t, View::Raw) = &target
-            && crate::types::holds_view_struct(t, &self.g.defs())
+            && crate::types::holds_held(t, &self.g.defs())
         {
             let shown = self.show(t).to_string();
             self.diags.push(crate::names::raw_view_struct(&shown, te.span));
@@ -8145,6 +8228,13 @@ impl FnChecker<'_> {
                     && matches!(**t, Type::Array(..) | Type::Dyn(_) | Type::Slice(_, View::Own))
                 {
                     let elem = t.elem().unwrap();
+                    // (Milestone LT-S, rule 4, LTSf-1: an element holding
+                    // views that isn't a view struct or an owner keeps main's
+                    // refusal of a view of it, as `&v[i]` does.)
+                    let text = self.g.text_of(seq.span).map(|t| t.trim_start_matches('&').to_string()).unwrap_or_else(|| "v".into());
+                    if self.elem_view_refused(&elem, seq.span, &format!("`for x in &{text}` would give a view of each element"), &text) {
+                        return err_expr(span);
+                    }
                     let xty = Type::Ptr(Box::new(elem), *vk);
                     let Some(var) = var else {
                         self.diags.push(
@@ -8209,6 +8299,31 @@ impl FnChecker<'_> {
                         Type::Error
                     }
                 };
+                // Elements holding views, by value (milestone LT-S, rule 8,
+                // LD58): klc doesn't follow their views out of the owner;
+                // `for x in &all` does.
+                if crate::types::lts_elem(&elem, &self.g.defs()) {
+                    let t = self.show(&elem).to_string();
+                    let text = self.g.text_of(seq.span).unwrap_or_else(|| "xs".into());
+                    self.diags.push(
+                        Diag::error(seq.span, format!("`for` can't give the elements by value here: they hold views (`{t}`)"))
+                            .note(None, "klc follows the views an owner holds only where the owner is; a copy taken out by a loop would carry them where it can't")
+                            .help(if matches!(s.ty, Type::Slice(..)) {
+                                // (A slice is a view: `&` of it is refused; LT-S has
+                                // no `for` over a slice of view structs yet, a cost.)
+                                let base = text.strip_suffix("[..]").unwrap_or(&text);
+                                format!("go through the indexes: `for i in 0..{base}.len {{ let x = &{base}[i]; .. }}`")
+                            } else {
+                                format!("loop over views of the elements: `for x in &{text}`")
+                            }),
+                    );
+                    if !matches!(s.ty, Type::Slice(..))
+                        && let Some(d) = self.diags.list.last_mut()
+                    {
+                        *d = d.clone().fix("loop over `&`", vec![(Span { lo: seq.span.lo, hi: seq.span.lo }, "&".into())]);
+                    }
+                    return err_expr(span);
+                }
                 if crate::types::owns(&elem, &self.g.defs()) {
                     let t = self.show(&elem);
                     let what = match &var {

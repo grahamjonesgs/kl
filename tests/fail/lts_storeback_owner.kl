@@ -1,0 +1,20 @@
+// Milestone LT-S (plan §38.5.11, rule 3; V-b1's Vbf-23): a store-back through a view into
+// a view struct's part of a value read inside an owner (`ph.v[0]`, an inexact origin at
+// the leaf) is refused, whole, rearranged or a field.
+struct K<'a> { y: *[dyn]i64, z: *[dyn]i64 }
+struct H<'a> { a: K, v: [dyn]K }
+fn f(ph: *H) {
+    ph.a = ph.v[0];
+}
+fn g(ph: *H) {
+    let k = ph.v[0];
+    ph.a = K { y: k.z, z: k.y };
+}
+fn h2(ph: *H) {
+    ph.a.y = ph.v[0].z;
+}
+fn main() {}
+
+// error: can't store `ph.v[..]` in `ph.a`
+// error: can't store `ph.v[..].z` in `ph.a.y`
+// error: this tuple holds two views that may view one place

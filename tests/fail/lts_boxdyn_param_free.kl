@@ -1,0 +1,20 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_boxdyn_param_free`.
+// YD3/YD30 at the coercion
+// rustc: REF error[E0505] error[E0597].
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+struct H { b: box dyn Show }
+fn put(h: *H, x: box dyn Show) { h.b = x; }
+struct Z {}
+impl Show for Z { fn show(self) -> i64 { 0 } }
+fn main() {
+    let src = format("hello src");
+    var h = H { b: box Z {} };
+    put(&h, box S { f: src[..], n: 0 });
+    drop(src);
+    print(h.b.show(), "\n");
+}
+
+// error: a `box dyn Show` can't hold an `S`: it is or holds a view

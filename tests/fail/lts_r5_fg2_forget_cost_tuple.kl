@@ -1,0 +1,26 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r5_fg2_forget_cost_tuple`.
+// LD72's forget form: the cost (facts of a by-value parameter's parts dropped)
+// rustc: acc 4.
+
+// LT0g: the forget form's cost. In a callee, a by-value `G`'s parts share one
+// placeholder loan and are apart only by TH's facts (`Ev::Valid`); a swap of
+// two parts with different parents drops those facts, so a tuple of `g.x` and
+// `g.y` is refused, though they don't alias (rustc: `4`; fg2b, no swap: accepted).
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S }
+struct G<'a> { x: H, y: S }
+fn h2(x: H, y: S) -> i64 { x.a.p[0] + y.p[0] }
+fn k(g0: G) -> i64 {
+    var g = g0;
+    swap(&g.x.a, &g.y);
+    let t = (g.x, g.y);
+    t.0.a.p[0] + t.1.p[0]
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var c: [dyn]i64 = []; c.push(3);
+    print(k(G { x: H { a: S { p: &a }, b: S { p: &b } }, y: S { p: &c } }), "\n");
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

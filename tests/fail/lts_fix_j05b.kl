@@ -1,0 +1,14 @@
+// Milestone LT-S, fix LTSf-1 (the built core review's BLOCKER 1, probe `j05b`): a view of an
+// owner's element; main and V-b1 refuse it by type; rustc refuses it too.
+
+fn main() {
+    var src = format("hello");
+    var xs: [dyn](str, i64) = [];
+    xs.push((src[..], 1));
+    var keep = "k";
+    for x in &xs { keep = x.0; }
+    drop(src);
+    print(keep, "\n");
+}
+
+// error: would give a view of each element, and an element `(str, i64)` holds views: a view of it is a view of a view

@@ -1,0 +1,29 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r5_ns1_swap_nested_parts`.
+// LD75: forget_facts
+// rustc: REF error[E0499].
+
+// Rule 3c, "swap of two tuple-like parts P1, P2 of one local (neither below
+// the other, neither in a leaf)": records of P1 and P2 exchanged, "holders
+// above unchanged". Here P1 = g.x.a ([0,0]) and P2 = g.y ([1]): the holder
+// g.x ([0]) is above P1 only, so its record ({La, Lb}) and its facts
+// ((cc, g.x), then (r, g.x)) go stale: after the swap g.x holds the
+// writable view of `c`.
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S }
+struct G<'a> { x: H, y: S }
+fn f(t: (H, *const i64)) -> i64 {
+    t.0.a.p.push(5); t.0.a.p.push(6); t.0.a.p.push(7); t.0.a.p.push(8); t.0.a.p.push(9);
+    *t.1
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var c: [dyn]i64 = []; c.push(3);
+    var g = G { x: H { a: S { p: &a }, b: S { p: &b } }, y: S { p: &c } };
+    let cc = g.y;                  // a copy of the writable view of `c`; fact (cc, g.x)
+    swap(&g.x.a, &g.y);            // g.x = H { S c, S b }: rec(g,[0]) and (cc, g.x) unchanged
+    let r: *const i64 = &cc.p[0];  // a child of Lc; fact (r, g.x) derived from (cc, g.x)
+    print(f((g.x, r)), "\n");      // (g.x, r) "apart" by the stale fact: grows `c`, reads its old buffer
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

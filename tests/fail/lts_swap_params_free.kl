@@ -1,0 +1,19 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_swap_params_free`.
+// rule 3b (LD59): `swap` through views of view-holding owners is refused in LT-S (a flow: LT1+)
+// rustc: REF error[E0505].
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn sw(a: *[dyn]S, b: *[dyn]S) { swap(a, b); }
+fn main() {
+    let src = format("hello src");
+    var all: [dyn]S = [];
+    all.push(S { f: src[..], n: 0 });
+    var other: [dyn]S = [];
+    sw(&all, &other);
+    drop(src);
+    print(other[0].f, "\n");
+}
+
+// error: `swap` through `a`, a view of a view-holding `[dyn]S`, would move its views between holders

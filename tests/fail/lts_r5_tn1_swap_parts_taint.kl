@@ -1,0 +1,35 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r5_tn1_swap_parts_taint`.
+// LD72: every swap is a use of its local: the taint fires
+// rustc: REF error[E0505].
+
+// Rule 3c, "swap of two tuple-like parts P1, P2 of one local": facts renamed
+// P1<->P2, no check, and nothing said of the taint, which stays. TH's taint
+// names its element assignment, whose path `at` is fixed ([0] here): after
+// the swap the conflicting value sits at [1], but the taint is still judged
+// at [0] by the (renamed) facts, so the next element assignment at [0]
+// clears it, and `h` holds two conflicting parts with no taint.
+// (klc-vb1 refuses the swap by its pre-Vbf-8 write of what h.a views;
+// klc-new by Vbf-18's ElemAssign, which reads `h` and fires the taint. LT-S's
+// rule 3c has neither: the swap writes the place loans only (Vbf-8) and
+// exchanges records with no read of `h`.)
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S, r: *const i64 }
+fn f(h: H) -> i64 {         // h.b and h.r are taken apart (an S field and a plain view)
+    h.b.p.push(5); h.b.p.push(6); h.b.p.push(7); h.b.p.push(8); h.b.p.push(9);
+    *h.r
+}
+fn main() {
+    var x: [dyn]i64 = []; x.push(1);
+    var y: [dyn]i64 = []; y.push(2);
+    var w: [dyn]i64 = []; w.push(3);
+    var v: [dyn]i64 = []; v.push(4);
+    let s = S { p: &x };
+    let r: *const i64 = &s.p[0];             // a child of Lx
+    var h = H { a: S { p: &y }, b: S { p: &w }, r: r };
+    h.a = s;                // TH: h.a (Lx) and h.r (into x): taint at [0]; facts ([0],[1]), ([1],[2])
+    swap(&h.a, &h.b);       // LT-S: facts renamed to ([1],[0]), ([0],[2]); taint (at [0]) kept, not read
+    h.a = S { p: &v };      // apart from [1] and [2]: the taint at [0] is "cleared"
+    print(f(h), "\n");      // h.b = S x and h.r into x: f grows x, then reads freed memory
+}
+
+// error: this gives the tuple `h` two views of `x`, and one of them is writable

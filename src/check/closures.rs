@@ -1053,7 +1053,13 @@ impl FnChecker<'_> {
                 self.diags.push(
                     Diag::error(used, format!("the closure would need a view of `{name}`, which is itself a view (a `var` of type `{}`)", self.show(&ty)))
                         .note(Some(decl), format!("`{name}` is declared here"))
-                        .help(format!("make it a `let` (closures copy views): `let {name} = {name};` before the closure, or write `move`")),
+                        // (An owner holding views can't be moved in either, the mixed
+                        // rule for closures: milestone LT-S, LTSf-5.)
+                        .help(if crate::types::owning_view_value(&ty, &d) && !crate::types::view_struct(&ty, &d) {
+                            format!("make it a `let`: `let {name} = {name};` before the closure (a closure views a `let` owner)")
+                        } else {
+                            format!("make it a `let` (closures copy views): `let {name} = {name};` before the closure, or write `move`")
+                        }),
                 );
                 bad = true;
                 continue;

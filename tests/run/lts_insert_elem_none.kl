@@ -1,0 +1,16 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_insert_elem_none`.
+// rule 8 (LD66): `insert` works (JD36's exemption extended)
+// rustc: acc hello src.
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn main() {
+    let src = format("hello src");
+    var all: [dyn]S = [];
+    all.push(S { f: "lit", n: 1 });
+    all.insert(0, S { f: src[..], n: 0 });
+    print(all[0].f, "\n");
+}
+
+// out: hello src

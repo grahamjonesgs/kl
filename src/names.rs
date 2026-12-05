@@ -634,7 +634,7 @@ impl Globals {
                 }
                 let len = self.array_len(n, diags);
                 let elem = self.resolve_in(elem_te, sci, diags);
-                self.no_view_in(&elem, elem_te.span, "an array's elements", diags);
+                self.no_view_in_owner(&elem, elem_te.span, "an array's elements", diags);
                 match len {
                     Some(len) => Type::Array(Box::new(elem), len),
                     None => Type::Error,
@@ -658,8 +658,12 @@ impl Globals {
             TypeExprKind::Slice(elem, k) => {
                 let e = self.resolve_in(elem, sci, diags);
                 if *k != ViewKw::Raw {
-                    self.no_view_in(&e, elem.span, "a slice's elements", diags);
-                } else if crate::types::holds_view_struct(&e, &self.defs()) {
+                    // A slice of view structs or of rule 1 owners (milestone
+                    // LT-S, rule 4: `[]S`, `[]const [dyn]S`).
+                    if !crate::types::held_target(&e, &self.defs()) {
+                        self.no_view_in(&e, elem.span, "a slice's elements", diags);
+                    }
+                } else if crate::types::holds_held(&e, &self.defs()) {
                     diags.push(raw_view_struct(&self.show(&e).to_string(), elem.span));
                     return Type::Error;
                 } else {
@@ -678,9 +682,12 @@ impl Globals {
                 // A view of a view struct (milestone V-b, plan §37.4.2:
                 // `p: *const Lexer`, `var self`).
                 if *k != ViewKw::Raw && crate::types::view_struct(&e, &self.defs()) {
+                } else if *k != ViewKw::Raw && crate::types::lts_owner(&e, &self.defs()) {
+                    // A view of a rule 1 owner (milestone LT-S, rule 4:
+                    // `p: *[dyn]S`).
                 } else if *k != ViewKw::Raw {
                     self.no_view_in(&e, elem.span, "what a pointer points to", diags);
-                } else if crate::types::holds_view_struct(&e, &self.defs()) {
+                } else if crate::types::holds_held(&e, &self.defs()) {
                     // (Milestone V-b, Vbf-13: no raw pointer to a view
                     // struct, rule 2.)
                     diags.push(raw_view_struct(&self.show(&e).to_string(), elem.span));
@@ -702,7 +709,7 @@ impl Globals {
                 },
                 TypeExprKind::Slice(elem, ViewKw::Plain) => {
                     let e = self.resolve_in(elem, sci, diags);
-                    self.no_view_in(&e, elem.span, "a `box []T`'s elements", diags);
+                    self.no_view_in_owner(&e, elem.span, "a `box []T`'s elements", diags);
                     Type::Slice(Box::new(e), View::Own)
                 }
                 TypeExprKind::Slice(_, kw) => {
@@ -715,13 +722,13 @@ impl Globals {
                 }
                 _ => {
                     let e = self.resolve_in(inner, Scope { behind_ptr: false, ..sc }, diags);
-                    self.no_view_in(&e, inner.span, "what a `box` holds", diags);
+                    self.no_view_in_owner(&e, inner.span, "what a `box` holds", diags);
                     Type::Ptr(Box::new(e), View::Own)
                 }
             },
             TypeExprKind::Dyn(elem) => {
                 let e = self.resolve_in(elem, sci, diags);
-                self.no_view_in(&e, elem.span, "a [dyn] array's elements", diags);
+                self.no_view_in_owner(&e, elem.span, "a [dyn] array's elements", diags);
                 Type::Dyn(Box::new(e))
             }
             TypeExprKind::Fn(params, ret) => {
@@ -939,6 +946,10 @@ impl Globals {
                     // A trait object view (milestone Y, YD47): a closure
                     // copying it may be given where the view can't.
                     "a `*dyn` is a plain view: wrap it in a closure (`|x| d(x)`), or take the trait object as a parameter of its own (`*const dyn ..`)"
+                } else if crate::types::lts_owner(t, &self.defs()) {
+                    // (An owner holding views, milestone LT-S: an owner already,
+                    // and a view of it is view-like too.)
+                    "write the function for this type, or keep its elements in an owner that holds no views (indexes, Strings)"
                 } else {
                     "pass a view of the parameter instead (`*const T`, `[]const T`), or an owner"
                 };
@@ -1001,6 +1012,12 @@ impl Globals {
         let owner = args.iter().find(|t| crate::types::owns(t, &defs));
         let viewer = args.iter().find(|t| crate::types::view_like(t, &defs));
         let (Some(o), Some(v)) = (owner, viewer) else { return false };
+        // An owning view value (milestone LT-S, rule 6: an owning view
+        // struct, a rule 1 owner): the aggregate holding it is one too, moved
+        // and dropped as an owner, its loans followed as a view's.
+        if args.iter().any(|t| crate::types::owning_view_value(t, &defs)) && !args.iter().any(|t| crate::types::view_instance(t, &defs)) {
+            return false;
+        }
         // A view instance that is an owner itself (an iterator adapter
         // holding a view closure, milestone V-a; the built tools review's
         // MINOR 2): said once, as V-a's mixed rule says it.
@@ -1176,11 +1193,14 @@ impl Globals {
                 format!("{what} returns a view ({r}), but has {n} view parameters it could view{list}: callers couldn't tell which one the result views")
             }
         };
-        diags.push(
-            Diag::error(span, msg)
-                .note(None, rule)
-                .note(None, "return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left"),
-        );
+        // (An owner holding views is a view, milestone LT-S: the owners named
+        // below would be one too.)
+        let fix = if crate::types::lts_owner(ret, &defs) || (crate::types::owning_view_value(ret, &defs) && !crate::types::view_struct(ret, &defs)) {
+            "return an index (or several), an owner holding no views (a String, a `[dyn]` of indexes), or split the function so that one view parameter is left"
+        } else {
+            "return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left"
+        };
+        diags.push(Diag::error(span, msg).note(None, rule).note(None, fix));
     }
 
     /// Report a view type `t` (written at `span`) in a storage position
@@ -1193,7 +1213,14 @@ impl Globals {
         if !crate::types::view_like(t, &self.defs()) || *t == Type::Str {
             return true;
         }
-        let d = if t.is_view() {
+        let d = if crate::types::owning_view_value(t, &self.defs()) && !crate::types::view_struct(t, &self.defs()) {
+            // An owner holding views (milestone LT-S, rule 2): it lives
+            // where views live, in locals, parameters, results and marked
+            // structs' fields.
+            Diag::error(span, format!("{what} can't be {}: it holds views, so it lives only where views live", crate::names::a_code(&self.show(t).to_string())))
+                .note(None, "an owner holding views is a view itself: it lives only in parameters, local variables, temporaries and marked structs' fields, so the compiler can check that none outlives what it views")
+                .help("keep it in a local variable (or a marked struct's field), or store owners (a String) or indexes instead of the views")
+        } else if t.is_view() {
             Diag::error(span, format!("{what} can't be a view ({})", self.show(t))).note(None, VIEW_STORAGE_NOTE)
         } else if crate::types::view_struct(t, &self.defs()) {
             // A view struct (milestone V-b, plan §37.3.3): a view wherever
@@ -1226,6 +1253,17 @@ impl Globals {
     /// it: a file os.kl of the program's own is another module.
     pub fn os_module(&self) -> Option<usize> {
         self.mods.list.iter().position(|m| m.builtin && m.name == "os")
+    }
+
+    /// `no_view_in` for an owner's element type (milestone LT-S, rule 1,
+    /// plan §38.5.11): an owner may hold views (`[dyn]S`, `[2]S`, `box S`,
+    /// `[dyn]*[dyn]i64`), but no view closure or V-a view instance (LD62),
+    /// and a bare `str` is static storage, as on main.
+    pub fn no_view_in_owner(&self, t: &Type, span: Span, what: &str, diags: &mut Diags) -> bool {
+        if crate::types::lts_elem(t, &self.defs()) {
+            return self.valueless(t, span, what, diags);
+        }
+        self.no_view_in(t, span, what, diags)
     }
 
     /// Report `()` or `!` (milestone S) where a value is kept or passed

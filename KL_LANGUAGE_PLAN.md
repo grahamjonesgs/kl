@@ -34976,3 +34976,4182 @@ V-b refuses alone 234; V-b accepts alone 43); the store-back measurement
 unchanged (56 programs); cargo test, release and debug: 202 unit tests
 and 10251 suite tests passed; editors/vscode-test 82, 13 and 53 passed;
 the five board kits built from the clean tree.
+
+## 38. Milestone LT: named lifetimes
+
+The brief (~/.cache/kl-brief-lt-design.md; Graham, 2026-12-04): V-b1
+showed what views in structs cost without lifetimes (six design rounds,
+about 1,800 lines of held-loan inference in borrow.rs and loans.rs, the
+lexer's peek and cross-field stores refused, V-b2's `xs.iter()` through
+generic code undesigned, and 199 programs of the V-b1 corpus that rustc
+accepts refused). Graham leans to **"Rust-style named lifetimes in
+function signatures and structs, with Rust's elision rules, so most code
+writes none."** This section designs that option (LT) and keeps two
+baselines for an honest comparison: **B1**, no lifetimes, V-b2 as
+§37.8–§37.10 plan it; **B2**, a middle path, lifetimes only where a
+signature returns or a struct stores a view, views still second-class in
+containers and generic code by V-b2's verdicts (§38.6.1 defines it
+exactly: LT1 alone with V-b2).
+
+This is the design (LT0), written before any build, for the independent
+design review; nothing here is built, and §37 is untouched (V-b1 merges
+into main meanwhile; branch `lifetimes` is rebased on it). Every open
+choice is a decision **LD1, LD2, ...** (§38.11; "LD" so as not to clash
+with the steps LT1–LT3), decided by Claude, for Graham to review. The
+probes are in ~/.cache/kl-lt-tmp/probes (gen.py writes each probe's LT
+form NAME.lt.kl, its form today NAME.kl and its Rust twin NAME.rs; run.py
+builds NAME.kl with main's klc and V-b1's, NAME.rs with rustc, beside
+LT's expected verdict; results.txt). The corpus classification is
+~/.cache/kl-lt-tmp/corpus/classify.py (classify.out, and lt-progs/: the
+Kl forms LT would compile, for LT's build to run).
+
+**The governing rule** (as every milestone's): no program main compiles
+(main after V-b1's merge: so also no program V-b1 compiles) is refused or
+changes behaviour, diagnostics or IR, written with no lifetime but V-b1's
+declaration mark. §38.4.5 proves it from the design; §38.9 checks it.
+
+**The recommendation up front** (§38.13, *revised in LT0b* after the
+design review, §38.14): build LT in five steps that merge one after the
+other (LD41): **LT-S** (views stored in owners and trait objects in
+concrete code; no new syntax), **LT1** (named lifetimes in signatures and
+declarations, Kl's elision, the checker in concrete code, with no flow of
+new loans into a viewed place), **LT1+** (the flows: setters' store
+effects, stores through pointers to locals, `&` of view-holding places),
+**LT2** (read-only plain views through generic code, the borrowing
+iterators) and **LT3** (tools, the guide's chapter). LT accepts all 199
+of the V-b1 corpus's refusals: 165 by LT-S with no lifetime written, the
+34 setters by LT1+ with one. It also wins the peek, `xs.iter()` through
+generic code and 21 of §37.20's 31 costs. B1 accepts none of the 199 by
+its design (40 more are only sketched), and B2 accepts 34. The honest
+size (§38.5.9) is about +9,300 lines, 4.4 times V-b1's, not LT0's
++5,900. *LT0c*: LT-S is confined by type (§38.5.11), and the size is
+≈ +10,300, 4.9 times V-b1. On the regenerated V-b1 corpus LT accepts all
+234 of its refusals (LT-S 195, LT1+ 39). LT replaces V-b2's design for read-only views, and Vb1f-peek.
+V-b1's held-loan code stays, as the one-lifetime case of LT's checker
+and as one elision rule; LT1+ links its held sets.
+
+### 38.1 What LT adds, in one program
+
+```kl
+/// A lexer over text it doesn't own; `'a` is the text's lifetime.
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }   // fields elide to `'a`
+
+impl Lexer {                                       // `'a` is in scope (LD6)
+    fn new(src: str<'a>) -> Lexer<'a> { Lexer { src: src, pos: 0, peeked: None } }
+
+    fn next_word(var self) -> Option<str> {        // elided: `Option<str<'a>>` (E6)
+        if self.peeked.is_some() { return take(&self.peeked); }
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }   // V-b1: refused (q49)
+        self.peeked
+    }
+
+    fn reset(var self, text: str<'a>) { self.src = text; self.pos = 0; }   // V-b1: refused (q06)
+}
+
+fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> { if x.len >= y.len { x } else { y } }
+
+fn main() {
+    let text = format("let x = 42");
+    var lx = Lexer.new(text);
+    var words: [dyn]str = [];                      // main: static strs only
+    while let Some(w) = lx.peek() { lx.next_word(); words.push(w); }
+    let other = format("print");
+    lx.reset(other);                               // `lx` now holds `other`'s loans too
+    print(longest(words[0], lx.next_word().unwrap()), " ", words.len, "\n");   // print 4
+
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(9);
+    let total: i64 = v.iter().map(|x| *x * 2).sum();                 // LT2's library
+    let shown: box dyn Fn() -> i64 + '_ = box || total + lx.pos;    // LT2: `+ '_`
+    print(total, " ", shown(), "\n");              // 24 29
+}
+```
+
+Written today, V-b1 refuses `peek` (a cross-field store), `reset` (a
+setter), `longest` (two view inputs), `[dyn]str` of non-static text,
+`iter()` (no such method) and the boxed closure (a box holding a view):
+six refusals, each a §37.20 cost or a rule 2 refusal. LT accepts the
+program as written; the lifetimes it names are `'a` on `new`'s and
+`reset`'s parameters (the struct's, so the caller knows where the text
+goes), `longest`'s, and `'_` on the boxed closure. Everything else is
+elided or inferred.
+
+### 38.2 The model (Q1)
+
+#### 38.2.1 What a lifetime is, in Kl's terms
+
+Kl's checker already has Rust's newer model (Polonius's "origins") without
+the names. D (§9.4) gives every view a **set of loans** (borrow.rs's
+forward dataflow: the loans each view variable may hold), and a loan is
+live where a live variable holds it (the backward liveness): a loan
+lives exactly as long as some view that may carry it may still be used.
+A loan in Kl is "a borrow of a place made at a site", with parents for
+views made through views (§9.4), placeholder roots for what parameters
+point at (`Root::Param`), and since V-b1 for what a parameter's view
+struct holds (`Root::Held`, §37.4.2).
+
+**LT's lifetime is a name for such a set** (LD1): `'a` in a signature
+stands for "the loans the caller's arguments carry at this position";
+`str<'a>` is a str whose loans are among `'a`'s. Inside a body nothing is
+named and nothing changes: the loan sets the dataflow computes *are*
+the inferred lifetimes (Kl's counterpart of NLL's regions: it never
+needed region variables because it tracks the loans themselves). So LT adds no region
+inference. What it adds is at the boundaries:
+
+- **A label on each root loan.** Each placeholder loan a function starts
+  with (`Root::Param(p)` for what view parameter `p` points at; `Root::Held`
+  for what it holds) gets the lifetime of its position in the signature,
+  written or elided. Two parameters of one lifetime keep their own
+  placeholder loans (so they stay apart, §9.4), with the same label.
+- **An outlives relation** among a function's lifetimes: declared (`'a:
+  'b`, `T: 'a`), implied by well-formedness (`*'p S<'a>` implies `'a:
+  'p`), and `'static` outlives everything. It is a small reflexive,
+  transitive relation per function, computed once (loans.rs).
+- **Three checks that use it.** A returned view's loans must be labelled
+  with lifetimes that outlive the result's, or made through such loans
+  (`Ev::Ret`, generalizing §9.5's "made through the counted parameter's
+  loan"); a view stored through a
+  view into a part of lifetime `'a` must have loans labelled with
+  lifetimes that outlive `'a` (the store rule, §38.5.4, generalizing
+  V-b1's VB45); and nothing labelled with a function's own lifetimes
+  outlives the function (a local's loan has no label: `s01`).
+- **At each call, the signature routes loans.** The result carries, at
+  each lifetime position, the loans of the arguments at the same lifetime
+  (generalizing §9.5's "the result carries that argument's loans"); and
+  where a writable view's target and another argument share a lifetime,
+  the other argument's loans flow into the target's holder (**the store
+  effect**, §38.5.3): the caller-side half of Rust's invariance, which
+  §37.20 named as the missing piece for setters ("an effect on the
+  caller").
+
+`Root::Held` is already V-b1's placeholder for a struct's lifetime: `H_p`
+is "the loans of `'a`" for `p: *Lexer<'a>`. LT generalizes it to one
+placeholder per lifetime parameter of the target (`Root::Held(p, k)`,
+LD19), which for every V-b1 program (one lifetime) is V-b1's `H_p`.
+
+#### 38.2.2 Where views may live: first-class with LT-S (LD2)
+
+Today's rule 2 (§9.2, §32.2) keeps views out of owners, arrays, `[dyn]`,
+boxes, globals and trait objects because nothing could say how long a
+stored view may be used. A lifetime says it, so **with LT2 a view may be
+stored in any value**, and that value is then a view value whose loan set
+is its stored views' (one variable, as a tuple is today, THD5; *LT0b*:
+this is LT-S's, before any lifetime is written, LD41): `[dyn]S`,
+`[4]str`, `box S`, `Option<S>` of an owning `S`, `(owner, view)`, `box
+dyn Tr + 'a`. Globals hold only `'static` values (no loans), so a global
+`[dyn]str` keeps main's static meaning exactly. LT1 alone keeps rule 2
+(its views are second-class as V-b1's), which is what makes B2 a
+baseline. *Revised in LT0c* (BLOCKER 1, LD45). LT-S stores only
+**type-visible** views: an owner or aggregate whose element type is
+view-like (`[dyn]S`, `box S`, `[4]*const i64`, `Option<S>` of an owning
+`S`). Its exceptions are a bare `str` element (`[dyn]str`, `[4]str` keep
+main's static storage, E3) and a `box dyn` (`'static`, YD3). A non-static
+`[dyn]str` and a body's non-`'static` `box dyn` hold loans that `Type`
+can't show, so they wait for LT2 and its value-based checks (LD49).
+§38.5.11 gives LT-S's rules exactly.
+
+Which values may be views stays the same question as V's rule 1, now
+answered by types with lifetimes: a type is view-like when it has a view
+position (a `*`, `[]`, `str`, `*dyn` or a lifetime argument) whose
+lifetime isn't `'static`. Main's static structs (`Person { name: str }`)
+have only `'static` positions (E3), so they stay plain storable data.
+
+#### 38.2.3 What LT lifts and what it keeps
+
+| Rule today | LT | Step |
+|---|---|---|
+| §9.5 one-input rule | becomes elision (E2, E4): the same answer where main had one; two view inputs need a name (`longest<'a>`) | LT1 |
+| §9.2 rule 2 (views second-class) | lifted for every place but globals (`'static` only) | LT2 |
+| §9.2 static `str` in storage | kept, as elision: a `str` in a storage position is `str<'static>` unless a lifetime is written (E3) | LT1 |
+| `&` of a `str` local, of a view-holding `Option`/tuple/field (main, VB7, VB50, VB55) | lifted: `*'p str<'s>`; the target's lifetime is the local's loans | LT1 |
+| V-b1's mark (VB25: `'a` on the declaration only) | becomes the struct's first lifetime parameter; uses may write it (`Lexer<'a>`), and more lifetimes may be declared | LT1 |
+| V-b1's write rule (VB45: static, or a copy of the same field) | the store rule: outlives, plus apartness for writable views (§38.5.4) | LT1 |
+| V-b1's held results (VB5, VB28, VB48) | kept: the copy/child class at the caller (LD20), and the held elision rule (E6) | LT1 |
+| V-b1's fail-closed `held_of` (VB39) | kept for elided signatures; a named result's held set comes from the signature | LT1 |
+| TH (tuples' views apart) | extended to every aggregate holding views (`[dyn]`, arrays, boxes) | LT2 |
+| the mixed rule (VA9, VA29) | lifted: an owner may hold views | LT2 |
+| YD3 (a trait object holds no view) | the default of an elided object lifetime in a declaration (`box dyn Tr` is `+ 'static`); `+ 'a` lifts it | LT2 |
+| VB43 (no `*dyn` of a view struct) | lifted (`*'p dyn Tr` is `+ 'p`) | LT2 |
+| U's refusal of view type arguments; V-a's closure-held tier (VA2) | read-only plain views admitted where the parameter needs no `'static` (LD14–LD16); writable ones keep U's refusal; V-a's verdict kept for closure-held arguments (LD27) | LT2 |
+| VA7, VB63 (associated types never views, but in a view struct's own `impl`) | lifted: an associated type's value may mention the `impl`'s lifetimes | LT2 |
+| a view of a global is never static (§9.5) | kept (LD10) | – |
+| statics, `every` and `interrupt` handlers | nothing new: a handler's locals are a body's, globals hold `'static` | – |
+| §9.4's loans, two-phase borrows, LH, TH's parts, A's drops, J's capture rules, CC | unchanged | – |
+| Kl's read-only coercion is a copy of the loan (m/c1, `g14`) | kept (LD21); so a view made through a held view isn't the held lifetime (`c01`, a cost) | – |
+| closures returning views (J) | kept out (LD17) | – |
+
+*Revised in LT0b* (LD41): the rows marked LT2 for storage (rule 2, the
+mixed rule, TH extended, VB43, a body's `box dyn` bound) are LT-S's; `&`
+of a `str` local and of view-holding places (VB7, VB50, VB55), and the
+store rule's flows, are LT1+'s; generic code and associated types stay
+LT2's.
+
+#### 38.2.4 The one place Kl's views differ from Rust's references
+
+A Kl `*T` is not Rust's `&mut T`. It is copied freely, and two copies of
+one writable loan may both be used (main's p/f4, m/c1: `let q: *const
+[dyn]i64 = p; p.push(5); print(q.len)` compiles, probe `g14`; rustc
+refuses its twin, E0502). D stays sound because a write through one copy
+conflicts with every view *made through* the loan (a child), so what a
+view can be invalidated through is always a child relation, never an
+aliasing one. Two consequences shape LT:
+
+- **A read-only type doesn't mean a read-only loan.** Rust may treat a
+  reborrow through `&'a T` as living for all of `'a`, because nothing
+  writes through `'a` meanwhile. Kl can't: the `*const` may carry a copy
+  of a writable loan. So a view made through a held view is a child of
+  the held loan, never "`'a`" itself, and storing it back into the struct
+  (`self.at = &self.at.kids[0]`, `c01`) stays refused; `s27` is the use
+  after free that accepting it would allow (rustc refuses that twin too,
+  E0502). A copy or a reslice of a held view *is* `'a` (V-b1's held
+  copy), which covers the lexer, the peek and slice iterators.
+- **A call's result may be a child of a writable loan**, valid only until
+  the next write through it (V-b1's held child, kept: LD20). Concrete
+  code sees that write; a generic template doesn't, and a template's
+  copy of a writable view would make two aliasing views a tuple takes to
+  be apart (§37.8.1's `dup`, `s16`). So **writable plain views don't
+  pass through generic code in LT** (LD14, §38.5.8): Rust's `&mut T` is
+  unique and `!Copy`, Kl's `*T` is neither.
+
+### 38.3 Syntax (Q2)
+
+#### 38.3.1 Where a lifetime is written (LD3)
+
+| Kl | Rust | Meaning |
+|---|---|---|
+| `*'a T`, `*'a const T` | `&'a mut T`, `&'a T` | a view of a `T` whose loans are `'a`'s |
+| `[]'a T`, `[]'a const T` | `&'a mut [T]`, `&'a [T]` | a slice |
+| `str<'a>` | `&'a str` | a str (a view without a sigil takes the lifetime as an argument, as a struct does) |
+| `*'p dyn Tr + 'a`, `*'p const dyn Tr` | `&'p mut (dyn Tr + 'a)`, `&'p dyn Tr` | a trait object view; `+ 'a` bounds what the object holds |
+| `box dyn Tr + 'a` | `Box<dyn Tr + 'a>` | an owned trait object that may hold views of `'a` |
+| `struct Lexer<'a> { .. }`, `struct Two<'a, 'b, T> { .. }`, `enum Tok<'a> { .. }` | the same | a declaration's lifetime parameters, first in its generics |
+| `Lexer<'a>`, `Two<'a, 'b, i64>`, `Lexer<'_>`, `Lexer` | the same (`Lexer` is Rust 2018's elided path) | a use |
+| `fn f<'a, 'b: 'a, T: 'a>(..)`, `where T: 'a` | the same | a function's lifetimes, outlives bounds |
+| `impl<'a> Lexer<'a> { .. }`, `impl Lexer { .. }` | `impl<'a> Lexer<'a>`, `impl Lexer<'_>` | an `impl`'s; the second binds the declaration's names (LD6) |
+| `impl<'a> Iterator for Words<'a> { type Item = str<'a>; .. }` | the same | an associated type naming the `impl`'s lifetime |
+| `'static`, `'_` | the same | the lifetime with no loans; "elided here" (LD24) |
+| `I: Iterator<Item = *'x const i64>` | the same | a lifetime in a bound's binding |
+
+Not in LT: lifetime parameters on traits (LD18), `for<'a>` (LD17),
+lifetimes on `fn` types (`fn(str) -> str` elides as a signature, main's
+one-input rule for `fn` types), lifetimes in casts other than a trait
+object's `+ 'a`, `'a` on raw pointers (`*raw T` has none), and on
+owners (`box T`, `[dyn]T`, String own; `box S<'a>` names the struct's).
+
+Why `*'a T` and `str<'a>`: Kl's `*` is Rust's `&`, so the lifetime goes
+where a Rust reader looks for it, right after the sigil, before `const`
+as before `mut`. `str` has no sigil; `str<'a>` reads as the lifetime
+argument `Lexer<'a>` already is (a prefix `'a str` would be a second
+form, and `str'a` none Rust has).
+
+#### 38.3.2 The parse, against main's grammar
+
+Kl's lexer already makes a **label token** of `'` and a name not followed
+by `'` (`'a`, `'_`, `'static`, `'outer`), and a char of `'x'`
+(lexer.rs `label`, `char_lit`), so LT adds no token. The label token
+appears today in: loop and block labels (`'outer: loop`, `'b: { .. }`),
+`break 'b` / `continue 'b`, an expression start (`starts_expr`: a
+labelled block as an operand, `y as i64 + 'b: { break 'b 5; }`, which
+main compiles: probe `g08`), and V-b1's declaration mark. LT reads it as
+a lifetime only in these new positions, each a parse error on main and
+on V-b1 (but the mark):
+
+| Position | Main | V-b1 | LT |
+|---|---|---|---|
+| a declaration's generics, first | "expected a type parameter's name, found label" | the mark | the first lifetime parameter |
+| a declaration's generics, later (`<'a, 'b>`, `<'a, T>`) | the same error | "one `'a` marks a struct" / ok after the mark | more lifetime parameters; one after a type parameter is an error (`x02`) |
+| a type's arguments (`Lexer<'a>`), an `impl` header, a function's generics | the same error | "`'a` only marks the declaration" with a fix | lifetimes |
+| after `*` or `[]` in a type (`*'a T`) | "expected a type" | the same | a view's lifetime |
+| after `str<` in a type | "expected a type" (`str` takes no arguments) | the same | `str`'s lifetime |
+| after `:` in a bound (`T: 'a`, `'a: 'b`) | `no_sized_or_lifetime` ("bounds can't be lifetimes") | the same | an outlives bound |
+| after `+` following a `dyn` trait in a type | outside a cast: a syntax error; inside a cast `+` is the operator | the same | the object's bound |
+
+The cast case is the one real ambiguity: `e as box dyn Tr + 'a: { .. }`
+is on main `(e as box dyn Tr) + 'a: { .. }`, a labelled block added to a
+trait object. It never type-checks on main (no `impl` can name a `dyn`
+type, §36.3.1, so no `+` exists for one), so LT takes `+ 'a` after a
+`dyn` trait as the bound everywhere, casts included, and no program main
+compiles reads differently. After any other cast type (`y as i64 + 'b:
+{..}`, `g08`) `+` stays the operator. (The probes' own lifetime stripper
+first deleted `+ 'b` from `g08`'s cast; the rule is stated on the `dyn`
+type, not on the token, for that reason.)
+
+Labels and lifetimes are **separate namespaces** (LD4): a label is
+declared by `'x:` before a loop or block and used by `break`/`continue`;
+a lifetime is declared in generics and used in types. A function with a
+lifetime `'a` may have a loop labelled `'a` (`x01`); they never
+meet in one position, and the tools tell them apart by position
+(§38.7.4). (rustc accepts the same program; the twin renames the label
+only for clarity.)
+
+`klc fmt` (Z): no space after `'` names; `*'a T` and `[]'a const T` with
+one space after the lifetime; `str<'a>` without spaces; `+ 'a` with
+spaces; generics `<'a, 'b, T>`. The formatter's token spacing already
+fits all but `*'a T` (a label followed by a type name: one space), a rule
+of two lines (src/fmt.rs) with tests.
+
+#### 38.3.3 Errors at the syntax and names level
+
+Each with a fix where one is obvious (the quick fixes, §38.7.4):
+
+- an undeclared lifetime (`x03`): "`'b` isn't declared: add it to the
+  function's generics, `fn f<'b>`" (E0261);
+- a declared lifetime unused by a struct or enum (`x04`): V-b1's E0392,
+  "`S` declares `'a` but holds no view: remove `'a`";
+- a lifetime after a type parameter (`x02`): "lifetimes come before type
+  parameters: `struct W<'a, T>`";
+- a lifetime on an owner or a raw pointer (`box 'a T`, `*raw 'a T`): "a
+  `box` owns what it points at: it has no lifetime";
+- a wrong count of lifetime arguments (`Two<'a>` of `Two<'a, 'b>`):
+  "`Two` takes 2 lifetimes (`'a`, `'b`): write both, or none to elide
+  them";
+- `'_` where elision has no answer (a struct field of a two-lifetime
+  struct, a global): "`'_` can't be elided here: name the lifetime";
+- a lifetime on a trait (`trait Tr<'a>`): "a trait has no lifetime
+  parameters in Kl: give the method its own (`fn get<'a>(..)`), or use
+  an associated type" (LD18);
+- a method's lifetime that shadows its `impl`'s, whether implicit (LD6)
+  or written: "`'a` is already `Lexer`'s lifetime here: name it
+  differently" (Rust's E0496, LD44; *added in LT0c*, NIT 1);
+- a trait `impl` header (or `impl Drop`) that names `'static`, repeats a
+  lifetime or bounds one (`impl Show for Rest<'static>`, `impl<'a> Flip
+  for Two<'a, 'a>`): "a trait `impl` is for every `Rest`: put the
+  constraint on the method" (LD50; *added in LT0c*, BLOCKER 4).
+
+### 38.4 Elision (Q3)
+
+#### 38.4.1 The rules
+
+Rust's three rules, mapped onto Kl's signatures, with the cases Kl needs
+so that every signature main and V-b1 accept keeps its meaning. A
+**view position** is a `*`, `[]`, `str`, `*dyn` or a lifetime argument of
+a struct or enum in a type; it is **elided** when no lifetime is written
+there (or `'_` is). A **storage position** is one that isn't the
+parameter's or result's own value: behind a view (`*str`'s `str`), an
+element of an array, `[dyn]` or `box []`, what a `box` holds, a field of
+a struct declared without lifetimes, a global's type, a bound's binding.
+
+- **E1 (inputs; Rust's rule 1).** Each elided view position in a
+  parameter's type gets a fresh lifetime of its own, but E3's.
+- **E2 (one candidate; Rust's rule 2, counted by reach).** The output's
+  **candidates** are the input lifetimes at positions whose targets can
+  hold what the output's views point at (main's `reaches`, types.rs, the
+  filter §9.5's review added: `fn first_byte(s: str, at: *i64) -> str`
+  has one candidate, `s`; names.rs `view_sources`). An input lifetime
+  counts whether it is elided (fresh), written, or bound by the `impl`
+  header (LD6); a by-value `self: Self` of a view struct has the
+  `impl`'s lifetime (LD38). With exactly one candidate lifetime, every
+  elided output lifetime is it. Two positions of one written lifetime
+  count once, as Rust counts lifetimes. *Revised in LT0b* (MAJOR 1): LT0
+  counted only fresh lifetimes. Then V-b1's `fn adv(self: Self) -> Self`
+  (`m1`, which V-b1 accepts) and `fn new(src: str<'a>) -> Lexer` found no
+  candidate and got `'static`. *Revised in LT0c* (MINOR 1, LD54):
+  candidates are counted **per parameter**, as main's `view_sources`
+  does: a parameter is a candidate if any of its lifetimes reaches the
+  output. With one candidate parameter, its lifetime is the answer, or E6
+  chooses between the parameter's own lifetime and its struct's (`fn
+  src_of(p: *const Lexer) -> str`, `g13`: `p` is one candidate with two
+  lifetimes, and E6 gives the struct's). A single parameter with several
+  lifetimes that reach the output and no E6 answer (a two-lifetime
+  struct) is an error with a "name it" help.
+- **E3 (static storage; Kl's, LD8).** An elided `str` in a storage
+  position is `str<'static>`: main's "a `str` in storage is static"
+  (§9.2), so `fn keep(q: *str)` is `fn keep(q: *'1 str<'static>)` and
+  `*q` may go into a global (`g05`, p/n3); `struct Person { name: str }`
+  is `str<'static>` (`g01`); `I: Iterator<Item = str>` binds a static
+  str (main's only meaning). Rust gives these fresh lifetimes; Kl can't
+  without changing what main's programs mean. Any other view in a
+  storage position is refused on main, so for it Kl is free: fresh, as
+  Rust, except in a struct's fields (E7) and a bound's binding (LD12:
+  named, Rust's E0637). *Revised in LT0b* (MAJOR 2, LD39): E3 wins over
+  E7 inside a field's storage positions. A marked struct's `[dyn]str` or
+  `[N]str` field is `[dyn]str<'static>`, which keeps V-b1's `h1` (its
+  elements go into a global) and its refusal `h2` (a pushed view of the
+  text). To hold views there, write `[dyn]str<'a>`; own.rs then reads the
+  elements as non-static (LD32).
+- **E4 (no candidate; Kl's).** With no candidate, every elided output
+  lifetime is `'static`: a `str` result must then be static, main's
+  "a function with no view parameters may return only a static str";
+  any other view result with no candidate keeps main's error ("returns a
+  view (`*const i64`), but has no view parameter for it to view", `c03`)
+  and main's help ("return a value, or take the storage as a view
+  parameter"; *LT0b*, NIT 1: "name a lifetime" can't help there). Rust
+  says E0106; main has the meaning (`g04`, `g10`). On a trait's
+  declaration, a by-value `self: Self` has no lifetime (`Self` is
+  abstract), so main's E4 stays (`a3c`, `a3d`).
+- **E5 (the receiver; Rust's rule 3).** With several candidates and one
+  of them the receiver (`self`, `var self` of a view), every elided
+  output lifetime is the receiver's: `fn label(self, s: str) -> str` on
+  a `Lexer` returns views of `self` (`s21`: returning `s` is then an
+  error, as rustc's). Main and V-b1 refuse every such signature (two
+  candidates), so E5 only accepts.
+- **E6 (held elision; V-b1's, LD9).** When E2 or E5 picks the lifetime of
+  a view `p` of a view struct or enum `S<'a>` (the receiver, or the one
+  parameter `p: *S`), the elided output lifetimes are **`'a`, the
+  struct's**, if V-b1's held class says the body returns only views of
+  what `S` holds (held copy or held child, §37.4.3), and `p`'s own
+  otherwise (the place class). This is V-b1's VB5 restated: `fn
+  next_word(var self) -> Option<str>` is `-> Option<str<'a>>` (`g06`,
+  two tokens held while the lexer advances), `fn pos_ref(self) -> *const
+  i64 { &self.pos }` is `-> *'self const i64` (`g07`). Rust's rule 3
+  always gives `'self` (its twin of `g06`, elided, is E0499); Kl's is
+  never stricter, since `'a` outlives `'self` and a held result carries
+  fewer loans (§38.4.3). *Revised in LT0b* (BLOCKER 4, LD35): E6 applies
+  to **inherent methods only**. A trait `impl`'s method takes the trait
+  method's Regions (§38.5.10).
+- **E7 (declarations; Rust 2018 and V-b1).** In a struct or enum with
+  exactly one lifetime parameter, an elided view position in a field is
+  that lifetime, but for E3's storage positions inside the field (LD39)
+  (`struct Lexer<'a> { src: str }` is `src: str<'a>`, and
+  `lx: Lexer` in another such struct is `Lexer<'a>`); with none, an
+  elided `str` is `'static` (E3) and any other view is main's refusal
+  with V-b1's help ("to hold views, declare a lifetime: `struct
+  Window<'a>`"); with two or more, an elided field position is an error
+  ("`Two` has two lifetimes: say which `x` lives for"). An `impl` header
+  that writes none (`impl Lexer`, `impl Show for Rest`) binds the
+  declaration's lifetime names for its items (LD6): the receiver's target
+  is `Lexer<'a>`, and `'a` may be written in its methods; but the bare
+  name `Lexer` and `Self` in a method's other parameters and result are
+  elided positions as anywhere else (so V-b1's `fn new(s: str) -> Lexer`
+  and `-> Self` keep E2's meaning, the result viewing `s`; Rust's `Self`
+  in `impl<'a> Lexer<'a>` is `Lexer<'a>`, and so is Kl's under a written
+  header). An elided view
+  position in an associated type's value is the self type's lifetime
+  when it has one (V-b1's VB63 `type Item = str` in `impl Iterator for
+  Words`), `'static` otherwise (E3).
+- **E8 (trait objects; Rust's RFC 599/1156, LD11).** In a signature, a
+  declaration or a global, `box dyn Tr` is `box dyn Tr + 'static` (YD3,
+  exactly), and `*'p dyn Tr` / `*'p const dyn Tr` is `+ 'p`. In a body
+  (a `let` type, a cast) the bound is inferred (`w24`: rustc accepts
+  `let f: Box<dyn FnMut(i64)> = Box::new(|x| total += x)`; `+ '_`, `w13`,
+  says the same). *Revised in LT0c* (BLOCKER 1, LD45): in LT-S and LT1 a
+  body's `box dyn` is `'static` too (YD3). The inferred bound comes with
+  LT2, whose value-based checks (LD49) keep such a box from leaving the
+  body through a type argument or a `'static` position.
+- **E9 (`fn` types and `Fn` bounds).** `fn(str) -> str` and `F: Fn(str)
+  -> str` elide as a signature does, per call (Rust's implicit
+  higher-ranked lifetimes): main's one-input rule for `fn` types,
+  unchanged. No `for<'a>` is written (LD17). *Added in LT0b* (BLOCKER
+  5, LD36): a function becomes a value only where its `fn` type's
+  elision covers its own Regions (§38.5.10).
+
+Anything else (several candidates and no receiver) keeps the one-input
+rule's error, with a help that writes the lifetimes: "`longest` returns a
+view, but has 2 view parameters it could view (`x`, `y`): name the
+lifetime the result lives for: `fn longest<'a>(x: str<'a>, y: str<'a>)
+-> str<'a>`" (and its quick fix).
+
+`'_` means "elided here" in every position (LD24): in an input a fresh
+lifetime, in an output E2–E6's choice, in a body inferred.
+
+#### 38.4.2 Kl's signatures, case by case
+
+| Signature as written | Elided to | Source of the rule |
+|---|---|---|
+| `fn len(s: str) -> i64` | `fn len<'1>(s: str<'1>) -> i64` | E1 |
+| `fn first(s: str) -> str` | `-> str<'1>` | E2 (= §9.5) |
+| `fn first_byte(s: str, at: *i64) -> str` | `fn f<'1, '2>(s: str<'1>, at: *'2 i64) -> str<'1>` | E2 by reach (= §9.5's filter; Rust: E0106, `g02`) |
+| `fn pick() -> str` | `-> str<'static>` | E4 (Rust: E0106, `g04`) |
+| `fn keep(q: *str)` | `q: *'1 str<'static>` | E3 (Rust: `&'1 mut &'2 str`, `g05`) |
+| `fn first(xs: []const str) -> str` | `xs: []'1 const str<'static>`, `-> str<'1>`: to borrow.rs a child of `xs`'s loans; to own.rs static when the argument's elements are (`g11`, §38.4.4; *LT0b*, NIT 2) | E3, E2 |
+| `fn name(p: *const Person) -> str` | `-> str<'static>` (no candidate: `Person`'s `str` is static) | E3, E4 (`g10`) |
+| `fn greet(self, other: str) -> str` on `Person` | `-> str<'other>` (`self` can't hold a non-static str: no candidate) | E2 before E5 (Rust's rule 3 refuses, `g03`) |
+| `fn label(self, s: str) -> str` on `Lexer` | `-> str<'self>` | E5 (`s21`) |
+| `fn next_word(var self) -> Option<str>` on `Lexer<'a>` | `-> Option<str<'a>>` (held) | E6 (`g06`) |
+| `fn pos_ref(self) -> *const i64` returning `&self.pos` | `-> *'self const i64` (place) | E6 (`g07`) |
+| `fn src_of(p: *const Lexer) -> str` | `fn f<'1, '2>(p: *'1 const Lexer<'2>) -> str<'2>` (held) | E1, E6 (`g13`) |
+| `fn new(s: str) -> Lexer` | `-> Lexer<'1>` | E2 |
+| `fn new(src: str<'a>) -> Lexer` in `impl Lexer` | `-> Lexer<'a>` (the one candidate is written) | E2 with LD38 |
+| `fn adv(self: Self) -> Self` in `impl Lexer` | `-> Lexer<'a>` (a by-value `Self` has the `impl`'s `'a`) | E2 with LD38 (`m1`, V-b1's) |
+| `impl Get for P { fn get(self, x: str) -> str { .. } }` | the trait's `-> str<'self>` (E5 on the declaration) | LD35 (`a3`, `g1`) |
+| `struct L<'a> { src: str, words: [dyn]str }` | `words: [dyn]str<'static>` | E3 over E7, LD39 (`h1`, `h2`) |
+| `fn lx_of(p: Parser) -> *Lexer` | `fn f<'1>(p: Parser<'1>) -> *'1 Lexer<'1>` | E1, E2 (V-b1's fail-closed case, §37.20, gets a held set) |
+| `fn set(var self, t: str)` on `Rest<'a>` | `t: str<'1>`: a fresh lifetime, so `self.s = t` fails the store rule | E1 (write `t: str<'a>`, `w01`) |
+| `struct Lexer<'a> { src: str, lx2: Lexer }` | `src: str<'a>`, `lx2: Lexer<'a>` | E7 |
+| `impl Iterator for Words { type Item = str; }` | `impl<'a> Iterator for Words<'a> { type Item = str<'a>; }` | E7 (VB63) |
+| `fn boxed(r: Rest) -> box dyn Show` | `-> box dyn Show + 'static` | E8 (YD3; `s07`) |
+| `fn each(f: fn(str) -> str)` | `fn(str) -> str` for every lifetime | E9 |
+
+#### 38.4.3 Why E6 (held elision) and not Rust's rule 3
+
+V-b1's programs return held views with elided signatures (the lexer's
+`next_word`, every V-b1 test of a held result), and the governing rule
+covers them (V-b1 is on main when LT is built). Rust's rule 3 would give
+those results the receiver's lifetime and refuse `let a = lx.next();
+let b = lx.next(); use(a)` (`g06`'s elided twin: E0499). So E6 keeps
+V-b1's answer: the class (§37.4.3, `held_classes`) is computed as now,
+and E6 reads it. Three properties make it acceptable as an elision rule:
+
+- **It is never stricter than Rust's rule 3.** `'a` outlives `'self`
+  (the implied bound of `*'self S<'a>`), and a held result carries a copy
+  or child of the held loans only, a subset of what a `'self` result
+  carries (the place loan and, by VA32, copies of the held loans). So
+  every caller rule 3 accepts, E6 accepts.
+- **The signature can say it.** Writing `-> Option<str<'a>>` (in `impl
+  Lexer`, or `impl<'a> Lexer<'a>`, `g06b`) checks the body against it,
+  as Rust does; the hover shows the elided `'a` (§38.7.4).
+- **It stays inside the struct's methods and its callees** (VB48's
+  fixpoint, unchanged): only functions with a view parameter of a
+  declared view struct and a view result are candidates.
+
+The alternative, Rust's rule 3 and V-b1's programs rewritten to name
+`'a`, would remove `held_classes`' class half (about 120 lines) and break
+the governing rule for V-b1's tests and guide chapters; it is LD9's
+rejected option.
+
+#### 38.4.4 Elision and own.rs's static `str`s (*revised in LT0b*, BLOCKER 1, MAJOR 2)
+
+main decides a `str`'s staticness in own.rs, apart from borrow.rs's
+loans. Its rules (§9.2) are per `str` local, "a `str` read from storage
+is static", and "a call's `str` result is static when the function has
+no view parameter, or one `str` parameter given a static str". That is
+sound on main only because main can't make a pointer to a `str` that
+isn't static. LT changes this in three places:
+
+- LT1+ can make such a pointer (`&x` of a `str` local, `&lx.src`).
+- LT-S and LT2 put non-static strs in `[dyn]str` locals.
+- Named lifetimes make results static or not by routing.
+
+LT0 kept own.rs's judgement "where main had one" and checked nothing at
+`'static` positions, so a1, a1c, a1d and e1 stored freed text in a
+global (the design review's BLOCKER 1). LT0b states own.rs's judgement
+on positions (LD32) and checks `'static` positions at every call (LD31,
+§38.5.1):
+
+- **A `str` read from a place is static only when the place's position
+  is `'static`.** The position is `'static` by Regions (an E3 position,
+  a written `'static`, a static struct's field, a field of an `impl
+  Rest<'static>`'s receiver), or the place is a local own.rs keeps
+  static (below). These reads are not static:
+  - a read through a view of a view struct's field (V-b1's rule, `a1d`);
+  - a read of a field or element whose written lifetime isn't `'static`
+    (`[dyn]str<'a>`, LD39);
+  - a read of a local whose address LT lets be taken (`*p` with `p =
+    &x`, `a1c`).
+
+  On main every storage position is E3's `'static`, so for main's
+  programs this is main's rule (`a1e`'s `Person { name: *p }` with `p:
+  *const str` stays accepted).
+- **A call's `str` result is static** when the result's lifetime is
+  `'static`, or when every argument set the result's lifetime routes from
+  is static (LD33's routing; in LT2, type parameters included, so
+  `id(t[..])` isn't static). main's two cases are this rule's cases (no
+  view parameter: nothing routes; one `str` parameter given a static
+  str). `g11`'s `first(v[..])` stays static to own.rs because its
+  argument's elements are `str<'static>`, while borrow.rs gives the
+  result a child of `v`'s loan (§38.4.2 shows both).
+- **A `str`, `[N]str` or `[dyn]str` local is static** (in LT-S and LT1
+  always, as on main: a non-static store into one is main's refusal,
+  LD45; from LT2 on, by this rule) when own.rs proves
+  every direct store into it static, **and** nothing else can store into
+  it. Something else can when its address is taken by one of LT's new
+  forms: `&x` of a `str` local, or `&x`, `&x[i]` or `&x.f` given where
+  the target position isn't `'static` (a written `<'a>` parameter, a
+  store effect's holder, S1's local case). This is LD25, revised: LT0
+  keyed it on own.rs's direct stores only, which a flow through `&ws`
+  passes by. Otherwise the local is a view value holding the loans of
+  what is stored, and its reads aren't static. Main's locals keep their
+  judgement: main takes no such address (it refuses `&x` of a `str`
+  local, and every `*[dyn]str` parameter's element is E3's `'static`).
+- **A store into a global, a `shared` variable or a static struct's
+  field**: a `str` is judged by own.rs, as on main; any other view (LT-S,
+  LT2) must have an empty borrow.rs set (§38.5.6). So each kind of value
+  has one judge, own.rs for `str`s and borrow.rs for the rest, and they
+  never judge the same value. own.rs's static `str`s may carry child
+  loans of static storage in borrow.rs (`g11`); those are harmless.
+- *Revised in LT0c* (BLOCKER 2, LD47): "one judge per kind" asked own.rs
+  a points-to question for reads through a body-local view (`p[0]` with
+  `let p = &ws`, `*q`, a call result). Only borrow.rs's place loans
+  answer it. So a `str` going to a `'static` sink (a global, a `shared`
+  variable, a static field, an LD31 position) must pass **own.rs's
+  judgement and borrow.rs's roots** together: its set may hold no loan
+  whose root is a non-static local (own.rs's LD25 judgement) or a
+  non-`'static` placeholder. Loans rooted at a static local, at
+  `'static` storage or at a `'static` placeholder are allowed. So main's
+  `v1` and `v7` (`let q = &ws[1]; keep(q)`, `let r = first(&ws);
+  keep(r)`, `G.push(p[1])`, all rooted at the static local `ws`), and
+  `g11` and V-b1's `h1`, keep their verdicts, while `s3` (`ws` holding
+  `t`) and LT1+'s `let p = &x; let q = p; G.push(*q)` are refused. This
+  conjunction is needed only where a non-static `str` can sit behind a
+  body-local view: LT1+ (`&x` of a `str` local) and LT2 (LD25's
+  non-static locals). In LT-S and LT1 every `str` behind a view is
+  static (no LD25 there, LD45), and own.rs alone stays right.
+
+#### 38.4.5 The governing rule, proved from the design
+
+Claim: every program P that main (V-b1 merged) compiles is accepted by
+LT with the same IR, output and diagnostics. P contains no lifetime but
+V-b1's declaration marks.
+
+1. **Parsing.** LT's new syntax (§38.3.2's table) is, in each position, a
+   parse error on main and on V-b1 except the first lifetime of a
+   declaration, which LT parses as V-b1 does and records as the
+   declaration's one lifetime parameter. The label token's existing uses
+   (labels, `break`, a labelled block as an operand, `g08`) keep their
+   parse, the cast case included (§38.3.2). So P's AST is V-b1's, plus a
+   name for each mark.
+2. **Elision gives P's signatures their old meaning.** Each rule is
+   defined from the rule main or V-b1 already applies: E2 is `view_sources`
+   (§9.5's sources with the reach filter), E4 main's static result, E3
+   main's static storage (own.rs keeps deciding it, §38.4.4), E6 V-b1's
+   held classes (`held_classes`, unchanged), E7 V-b1's mark (one lifetime
+   per struct, its fields' views of it) and VB63, E8 YD3 (the declaration
+   default is `'static`, the body default inferred only accepts more),
+   E9 main's `fn`-type rule. E5 applies only where main and V-b1 have two
+   candidates, which they refuse. So the loans each call result carries
+   (the arguments at the result's lifetime) are exactly the arguments
+   §9.5 and V-b1 name, with V-b1's copy/child class (LD20).
+3. **The checker emits nothing new for P.** Every new event or check
+   is keyed on something P can't have: a written lifetime (`'a` beyond
+   the mark, `'static`, `'_`, `+ 'a`); a lifetime shared by a writable
+   view's target and another argument (the store effect: a P signature's
+   elided lifetimes are all distinct by E1, and its struct lifetimes are
+   V-b1's single `'a`, which no two parameters share unless written; a
+   type parameter so shared has, in P, an argument holding no loans, or
+   a closure-held one, which keeps V-a's VA19/VA26 rules and gets no
+   effect, §38.5.3); a
+   type with two or more lifetime parameters (per-lifetime sets); a view
+   stored in an owner, a trait object, a type argument or an associated
+   type (rule 2, U, VA7, YD3: P has none, each was refused); a pointer to
+   a view-holding local (main and V-b1 refuse it); or a store through a
+   view that V-b1's VB45 refuses (the store rule accepts a superset of
+   VB45's two cases: static is `'static`, a copy of the same field is a
+   copy of `'a`; its apartness half S2 is exactly VB45's same-part
+   condition for writable views, which P met). Each such site is, in P,
+   either absent or one V-b1 refused, so P's events, verdicts and
+   messages are V-b1's.
+4. **Lifetimes are erased before monomorphization.** They never enter
+   `Type` (types.rs) or the typed tree's types: check.rs resolves a
+   written lifetime into a side table (`Regions`: for each signature and
+   declaration, the lifetime at each view position, and the outlives
+   pairs) that only borrow.rs, loans.rs, own.rs and the tools read. mono.rs,
+   lower.rs, drops.rs, hoist.rs and the DWARF writer see the same `Type`s
+   and HIR as V-b1's (LD26), so the IR of every program, P's and LT's, is
+   a function of what it was before; an LT program's IR is that of the
+   same program with its lifetimes deleted (which may not compile, but
+   lowers the same). No new HIR node is added by LT1; LT2 adds none
+   either (its library is Kl code).
+5. **Diagnostics of P are unchanged**: LT adds no warning for an elided
+   lifetime and no note to an accepted program. Refused programs' messages
+   change where LT adds a help ("name the lifetime the result lives for")
+   or replaces a refusal it lifts; each such tests/fail change is listed
+   in the status, as V-b1's VB26 help lines were.
+6. **LT0b's rules add nothing for P** (*added in LT0b*). Each rule below
+   either changes nothing for P or acts only where P has nothing to act
+   on:
+   - LD31's `'static` checks: every argument P gives at an E3 or E4
+     position is static to own.rs, since main can make no other `str`
+     there.
+   - LD32's reading by positions: every storage position P has is E3's
+     `'static`, or a view struct's field, which is already non-static in
+     V-b1.
+   - LD33's routing by the outlives closure: P declares no bound. Its one
+     implied bound (`*'p S<'a>`: `'a: 'p`) routes a view struct's held set
+     into a `'p` result, which V-b1's call result already carried (VA32's
+     copy in `&lx`).
+   - LD34's links: P has no flow.
+   - LD35's trait Regions: main's `sources_of` rule already applies.
+     V-b1's VB63 results are E7's `'a`, and V-b1-after-fixes' concrete
+     trait calls keep the `impl`'s held class (LD52, *corrected in
+     LT0c*, MAJOR 1: LT0b said Vbf-2's results were all E7's `'a`, true
+     only through `type Item`; `e1` and `e1b` showed it).
+   - LD36's function values: P's items have no written lifetime and no
+     effect, and their E6 results are covered.
+   - LD37's `holds_writable`: P has no plain type argument.
+   - LD38's candidates: they include V-b1's by-value `Self` (`m1`).
+   - LD39's E3 over E7: this is V-b1's own reading of a marked struct's
+     `[dyn]str` field (`h1`, `h2`).
+
+   §38.8's review probes record each of these against main's klc, V-b1's
+   klc, and V-b1's klc after its fixes.
+
+The proof's weak point is item 3's "keyed on something P can't have";
+§38.9's comparison (cmp.py over every program in the repository and the
+guide, and the V-a, E, Y and V-b1 corpora) is its check, and invariant 1
+(§38.10) is the reviewer's target.
+
+### 38.5 The checker (Q4)
+
+LT is checked by D's checker: borrow.rs builds the events, loans.rs runs
+the dataflow and the conflicts, own.rs decides moves and static `str`s.
+No second checker, no region variables, no constraint solver. What
+follows is what each piece gains, and what of V-b1's it replaces.
+
+#### 38.5.1 Labels and the outlives relation (LT1)
+
+- **The side table.** check.rs/names.rs resolve every written lifetime
+  and apply E1–E9 once per signature and declaration, giving `Regions`:
+  for a function, the lifetime of each view position in each parameter
+  and the result (a path in the type: parameter, then `Deref`, field,
+  element, payload steps; the same paths loans.rs's `Proj` uses) and the
+  declared outlives pairs; for a struct or enum, its lifetime parameters
+  and the lifetime of each field's view positions in terms of them.
+  `hir::Func` gets a `regions` field beside `sig`; `Type` is untouched
+  (LD26).
+- **Labels.** `Ev::Param` and `Ev::ParamHeld` (borrow.rs) take the label
+  of their position: `Root::Param(p)` is labelled with the lifetime of
+  `p`'s own view, `Root::Held(p, k)` with the target's `k`-th lifetime.
+  (A type parameter's values get no placeholder: a template is checked
+  as now, §38.5.8.)
+- **Outlives** (*revised in LT0b*, BLOCKER 2, LD33). loans.rs computes,
+  per function, the reflexive and transitive closure of:
+  - declared bounds (`'b: 'a`);
+  - implied bounds: `*'p X` implies every lifetime in `X` outlives `'p`,
+    and a struct's field types give theirs, so `struct Iter<'a, T> { s:
+    []const T }` implies `T: 'a`;
+  - equal lifetimes: two positions of one lifetime, or `impl<'a> Two<'a,
+    'a>`'s two arguments, outlive each other;
+  - `'static: 'x` for every `'x`;
+  - for type parameters, `T: 'x` declared or implied.
+
+  The checks (`Ev::Ret`, S1) and the caller's routing (results and
+  effects, §38.5.3) all use this one relation, so the caller never hears
+  less than the callee may do. LT0 routed by a shared name only: `a2`,
+  `a2b`, `j1`, `j2` and `e2b` were uses after free. A loan **lives for** `'x` when it is a
+  placeholder labelled `'y` with `'y: 'x`, a copy of one, or `'static`
+  (no loan at all: a static `str`, a view made from a raw pointer in
+  `unsafe`). A view **made through** such a placeholder (a child:
+  `&self.v[0]`) may be *returned* at `'x`, since the caller then makes
+  its result a child of the arguments' loans (LD20, V-b1's held child),
+  but never *stored* at `'x` (S1, §38.2.4): the caller's holder carries
+  only the parent loans, and a child it can't see would conflict with
+  nothing (`s27`).
+- **`'static` positions are checked at the caller** (*added in LT0b*,
+  BLOCKER 1, LD31).
+  - *Where:* at every call (functions, methods and their receivers,
+    operators, built-ins such as `push` on a `[dyn]str`, and indirect
+    calls by the `fn` type's Regions, LD36), and at every literal of a
+    declaration.
+  - *Which positions:* those the callee's Regions label `'static`: a
+    written `'static`, E3, E4 in a binding, or an `impl` header's
+    written argument (`impl Rest<'static>`, `e1`).
+  - *The rule:* the argument at such a position must be static there.
+    For a `str` that is own.rs's judgement (§38.4.4); for any other view
+    it is an empty set. The message: "`x` holds a view of `t`, but
+    `keep` keeps `*q` for `'static`. A `str` behind a view in a signature
+    is `'static` (E3): write `fn keep<'a>(q: *str<'a>)` to take any".
+  - *Why:* without it, E3's elision (`a1`) and an `impl` for `'static`
+    (`e1`) were promises nobody checked.
+
+#### 38.5.2 Per-lifetime loan sets (LT1, LD19)
+
+Today a value has one variable (its loan set), and a view of a view
+struct has two: its own variable and `held_of` (§37.4.2), V-b1's
+hidden-variable machinery with snapshots, joins and the fail-closed
+rule. LT generalizes that pair to **one set per lifetime of the value's
+type**: a value of a type with lifetimes `L1..Lk` (in a canonical order:
+the view's own, then its target's parameters) has `k` sets, the first
+being its variable. For `k ≤ 2` with the second a view struct's single
+lifetime, this is exactly V-b1's variable and `held_of`; LT adds the
+sets only for types with more lifetimes (`Two<'a, 'b>`, `*'p
+Parser<'q, 'a>`), so V-b1's programs see V-b1's variables.
+
+Reading a field or payload of lifetime `Li` through a value (`t.x` with
+`x: str<'a>`) takes a copy of the value's `Li` set at the field's part
+(TH's parts); a literal puts each field's loans in the set of its
+lifetime; a call's argument contributes, at each lifetime of the
+parameter's type, the matching set. This is what lets `w04` keep `b`
+apart from a `Two`'s `'a` result, and `w21`'s parser hand out tokens
+that view only the text (`'a`) while the lexer (`'p`) is read; it also
+answers §37.20's "a parser holding a view of its lexer" and the "token
+given to a `var self` method of a struct holding a writable view" (q95,
+q97) when the writable output gets a lifetime of its own (`Parser<'a,
+'o> { lx: Lexer<'a>, out: *'o [dyn]Entry }`).
+
+#### 38.5.3 Calls: results and the store effect (LT1, LD20, LD22)
+
+**Results** (*revised in LT0b*, BLOCKER 2, MAJOR 3). The result's set at
+lifetime `'x` is made through:
+- every argument set at a position `'y` with `'y: 'x` in the callee's
+  outlives closure (§38.5.1: declared, implied, equal);
+- the whole set of every argument whose type mentions a type parameter
+  `T` with `T: 'x` (LT2, `j1`).
+
+The result is a copy when the callee's body class for `'x` is held copy
+(V-b1's VB28, `held_classes`), and a child otherwise (main's rule). **A
+call with no body** gets a child at every result lifetime (LD40, MAJOR
+3). That covers a bound's method in a template, a `*dyn` or `box dyn`
+call, and a function value. A copy is right only where a body shows it,
+and a copy of a writable held loan would coexist with the next writable
+lend. `'static` result positions get no loan. Two-phase borrows, LH's
+rule, `Ev::Args` and `Ev::Valid` are unchanged.
+
+**The store effect** (`Ev::Flow`; LT1+ only; *revised in LT0b*,
+BLOCKERs 2 and 3, LD22, LD33, LD34).
+
+*What flows.* Take every invariant position of lifetime `'a` that a
+writable view parameter `p` reaches by writable steps (`p: *'_
+Rest<'a>`'s `'a`; or `'a` reached through `r: *'h Rest<'a>` from `p:
+*'_ Holder<'h, 'a>`). The call flows into that position's **holder**:
+- every argument set at a position `'y` with `'y: 'a`, including the
+  other positions of `p`'s own argument (so `Two<'a, 'a>`'s two sets
+  join, `e2b`, `e2`);
+- the whole set of every argument of a type parameter `T` with `T: 'a`
+  (`j2`).
+
+*Where it flows.* The holder is found by following the path's views
+through their place loans (VB62's `place_of`) to its **roots**,
+transitively. For `'a` under `p` and `h.r`, the place loans of `&h`
+give `h`, and those of `h`'s `'h` set give `r` (`f3`). Then:
+- each root that is a local of this function gets the flow. So does
+  every **held set linked to it** (LD34, §38.5.5): the views of that
+  place formed before the flow, their copies, and the writing view
+  itself (`f1`, `f2`).
+- each root that is a parameter's target (`Root::Param`/`Root::Held` of
+  the caller) is an **outlives check** in the caller instead: the
+  flowed loans must live for that target's lifetime (§38.5.1). A join of
+  a local root and a parameter root does both.
+- a root the function can't name (a temporary, a global holding an
+  owner, a part lost in a join) refuses the call: "klc can't tell where
+  `b`'s views would be kept: keep the struct in a local". This fails
+  closed, as VB39 does.
+
+A swap through two views of one lifetime (`w20`, VB8's cost) is two such
+flows, resolved by place loans as Vbf-8's `swap` is. The effect is
+emitted only for plain views. A closure-held argument keeps V-a's rules
+(VA19, VA26), so main's V-a programs get no new event. An argument whose
+set is empty (static, or a non-view type argument) gets no event either.
+
+#### 38.5.4 The store rule (LT1, LD30; replaces VB45)
+
+At an assignment, `swap` or `take` whose place is reached through a view
+`u` and lies at a view position of lifetime `'a` (the place's lifetime
+by `Regions`: `self.s` of `var self: *'_ Rest<'a>`, `*q` of `q: *'_
+str<'s>`), the new value `w` must satisfy:
+
+- **S1 (outlives).** Every loan of `w` lives for `'a` (§38.5.1): it is
+  static, or a copy of a placeholder labelled `'y` with `'y: 'a`. The
+  one exception is LT1+'s local store effect, used when **every root**
+  of `u`'s place loans is a local of this function (§38.5.3's roots):
+  then `w` may hold anything, and its loans flow into those locals' `'a`
+  sets and into the held sets linked to them (LD34). In `s25` and `f1`,
+  `*q = t[..]` reaches `s` and `q`'s own held set, so `let y = *q` copies
+  `t`'s loan and `print(y)` after `t` dies is refused (E0597, E0505). A
+  root that is a parameter's target needs the outlives check instead;
+  an unknown root refuses (*revised in LT0b*, BLOCKER 3: LT0 said "a
+  local", and flowed into that local's set only). A loan **made
+  through** a placeholder (a child: `&self.v[0]`, `&self.at.kids[0]`)
+  never lives for `'a` (§38.2.4; `c01`). LT1 alone has no local case:
+  there S1 is copies and statics only, so no flow exists (LD41).
+  *Revised in LT0c* (BLOCKER 3, LD48): in LT1, S1's copy case accepts
+  only a copy (or reslice) of **the target position's own placeholder**:
+  the same `Root::Held(u, k)` (or `Root::Param(u)`) through the same view
+  path, at any part. "A copy of any placeholder `'y: 'a`" would accept
+  the setter `self.s = t` with `t: str<'a>`, which is a flow into the
+  caller's struct, and in LT1 nothing at the caller routes it (`s03` was
+  a use after free in LT1). So in LT1 these are refused with "this
+  stores `t`'s views into what `self` holds: a setter needs LT1+'s store
+  effects": a store from another parameter, from another position of
+  the same parameter (`e2b`'s `p.x = p.y` across two lifetimes), and
+  from a `'b: 'a` parameter (`a2`). The peek, q12b and `w06` (same
+  placeholder, other parts) are unchanged. LT1+ restores "any
+  placeholder `'y: 'a`" together with the store effect that routes it.
+- **S2 (apart, for writable views).** If `w` holds a writable view, it
+  must not alias another part of what `u` reaches: `w` comes from
+  outside `u` (a parameter other than `u`, or a fresh borrow, both apart
+  from `u` by `Ev::Args` and §9.4), or lies within the same part (V-b1's
+  `State::origin`: a reslice of the same field, VB66). `self.a =
+  self.b` of two `[]i64` fields is refused (`s24`; rustc refuses it as a
+  move out of `&mut`, E0507), of two `[]const i64` accepted (`w06`).
+  *Added in LT0b* (MINOR 1, LD42): two moves leave no alias, so they are
+  apart. One is a value moved out of its part by `take` (`self.a =
+  take(&self.b)`, `l2`; *LT0c*, NIT 2: Kl has no `replace`). The other is the two sides of a
+  `swap` of two parts (`swap(&self.a, &self.b)`, `l1`). rustc accepts
+  both; LT0's S2 refused them while §38.7.2's message suggested them.
+
+S1 is V-b1's VB45 generalized: VB45's "static" is S1's static case,
+"a copy of the same field through the same view" is a copy of `'a`'s
+placeholder (or a reslice), and VB45's refusals that rustc also refuses
+stay refused by S1 (`s18`: a local's view; `s04`: `'b` not known to
+outlive `'a`) or by S2 (`s24`). What it accepts beyond VB45: a copy of
+another field's held view (the peek `w05`, q12b `w06`, q97's section),
+a parameter's view of the struct's lifetime (`w01`, `w20`), and anything
+through a pointer to a local (`s25`'s form without the block). VB45's
+`Ev::HeldWrite` stays as the event; loans.rs's `held_write` becomes the
+two checks above.
+
+Through a read-only view nothing is written (VB40/VB49's deep read-only
+rule for view structs stays as is, and extends to every view of a
+view-holding place: `*'p const str<'a>` writes nothing).
+
+#### 38.5.5 Views of view-holding places (LT1)
+
+main refuses `&` of a `str` local, of a tuple, `Option` or `Result`
+holding a view, and V-b1 of a view struct's `str` field (VB7) and of a
+view-holding `Option` field except as `take`'s argument (VB50, VB55),
+all because such a pointer was read as static (§9.2, invariant 11 of
+§37.19). LT lifts each: `&s` is `*'p str<'s>`, whose `'s` set is `s`'s
+loans (the local's, a snapshot as VB47's), and a read of `*q` carries
+it; a store through it is S1/S2 (§38.5.4). So V-b1's `held_of` is
+extended from views of view structs to **every view whose target holds
+views**, with the same rules (one hidden set per view local, joined by
+the dataflow, a snapshot at each formation, the view's own loans where
+unknown: VB47, VB53, VB58). Main's `*str` values (to static storage)
+get a `'static` set, which needs no variable, so main's programs get no
+hidden variable (§38.4.5, item 3). `take(&lx.peeked)` on a local (`w08`),
+`t.0.next_token()` on a tuple holding a lexer, and `if let Some(lx) =
+&opt` (§37.20's "a view struct inside a tuple or `Option` can't be
+advanced in place") follow.
+
+*Revised in LT0c* (MAJOR 2, LD53): the registry below is replaced. The
+copies of a view's held loans aren't all in hidden held sets: a
+closure's environment (`f1`), a trait object's set (`f2`) and an
+owner's union copy them into ordinary variables, which the registry
+missed. So the link is stated **on loans**, in loans.rs's dataflow. At
+a flow into place `X`, the flowed loans join every variable whose set
+holds, at that point, a loan of a place overlapping `X` or a copy of
+one. A view of `X` held anywhere (a hidden set, a closure, an object,
+an owner) then carries `X`'s new loans. It is a monotone, conditional
+transfer (a `Flow` event's gen set depends on the variable's current
+set), so the dataflow stays a fixpoint over a finite lattice, and it
+needs no origins and no per-site bookkeeping. Main's and V-b1's programs
+have no flow, so no transfer. The registry text follows for the record.
+
+**Linked held sets** (*added in LT0b*, BLOCKER 3, LD34; LT1+; superseded
+by LD53). V-b1's
+held sets are snapshots, taken where a view is formed (VB47). That is
+right only while a target's loans can't change as long as a view of it
+lives, which VB45 guaranteed. LT1+'s flows (S1's local case and the
+store effect) put new loans into a target through a live view, so LT0b
+links the snapshots:
+- every hidden held set records the places it snapshotted, its
+  **origins**: a local, or a part of one. A copy of a view inherits its
+  origins, and a held set made from a held set inherits that one's.
+- a flow into a place also flows into every held set with that place
+  among its origins.
+
+These are `Copy` edges added at the flow, and the dataflow does the
+rest: a held set formed after the flow takes the new loans at formation,
+as now. A value copy (`let c = lx`) is not linked, since it holds the old
+value. Where a flow's root or a held set's origin is unknown, the use
+fails closed (VB39). The registry touches each of `held_of`'s insertion
+sites (about 25 in borrow.rs) and is the largest part of LT1+ (§38.5.9).
+Main's and V-b1's programs have no flow, so they get no edge.
+
+#### 38.5.6 Owners holding views (LT-S, LD2, LD13, LD23)
+
+*Revised in LT0c*: LT-S's exact rules are §38.5.11. A `[4]str` of
+non-static text and a closure moving an owning view value are LT2's
+(LD45, LD49); what follows applies to them from LT2 on.
+
+With rule 2 lifted, an owner may hold views: a `box S`, a `[dyn]S`, a
+`[4]str` of non-static text, an `Option<S>` or tuple of an owning view
+struct (the mixed rule, VA9/VA29, lifted), a closure moving an owning
+view value. Such a value is a view value as a tuple is today: one
+variable, the union of what it holds, plus V-b1's owner handling for
+owning view structs (`owner_value`: moved and dropped as an owner; Va-f1
+to Va-f5's audited sites). What LT2 adds:
+
+- **Apartness** (LD13, TH extended): a `[dyn]`/array/box literal's
+  elements are checked apart (`Ev::Elems`), and a push, insert or
+  element store into a local's `[dyn]` is TH's `Ev::ElemAssign` against
+  what it held: `v.push(&x); v.push(&x)` of a writable view is refused
+  (`s17`, rustc E0499). Elements of one array are one path `v[_]`
+  (§9.4), so no element is ever taken apart from another; only the
+  stored *views* must be.
+- **Moves carry loans.** A move of an owner holding views copies its
+  variable into the destination (`let b = box s;`, `all.push(s)`), so
+  `drop(src)` while `all` is used is refused (`s05`, `s06`; the 118
+  corpus programs of §38.6.2).
+- **Drops are uses where code runs** (V-b1's VB33/VB56/VB60/VB61 rule,
+  keyed on a view value whose drop glue reaches an `impl Drop`, now any
+  owner holding one): `[dyn]G` with `G`'s `Drop` reading its view is a
+  use at the `[dyn]`'s drop (`s14`, rustc E0505); a `box dyn Tr + 'a`'s
+  drop is always one (its glue is unknown).
+- **Globals** hold `'static` only. A `str` stored into a global, a
+  `shared` variable or a static struct's field is judged by own.rs,
+  revised by LD32 (`s09`, `s15`). Any other view stored there must have
+  an empty borrow.rs set (*revised in LT0b*, BLOCKER 1). LT0 applied the
+  borrow.rs rule to `str`s too, which would have refused `g11` and
+  V-b1's `h1`: their `str`s are own.rs-static but carry child loans of
+  static storage.
+- The mixed rule's own machinery (check/viewparams.rs `mixed_in`, about
+  200 lines, and its borrow.rs owner cases) is replaced by the general
+  owner-with-loans handling; VA29's assertion becomes "a type both owning
+  and view-like is a view value".
+
+#### 38.5.7 Trait objects (LT2, LD11)
+
+`box dyn Tr + 'a` and `*'p dyn Tr + 'a`: the coercion copies the
+concrete value's sets into the object's (*revised in LT0d*, LD57: into
+the object's **own, ordinary** set, never a hidden `held_of`, which only
+`*S`-typed values carry; so LD53's reading, a trait object's set is an
+ordinary variable, is the rule), a call
+through the object lends them as a call on the concrete value would
+(VA31's `LendHeld` per loan; the deep read-only rule makes a `*const
+dyn` call lend reads only), and a drop is a use (§38.5.6). E8 gives the
+defaults: YD3 (`box dyn Tr` holds nothing but `'static`) is exactly the
+declaration default, so Y's programs keep every meaning; `+ 'a` lifts
+it (`w12`, `w13`, `s08`, `s13`), and a body's inferred bound lifts it
+locally (`w24`). YD33 (a `*dyn FnMut` of a view closure) is the `+ 'p`
+default. The handlers' rules (Y: no heap in a handler) are unchanged.
+
+#### 38.5.8 Generic code (LT2, LD14, LD15, LD16, LD27)
+
+Rust checks a generic body once with `T` abstract, and needs `T: 'a`
+only where the body puts a `T` under a `'a`. Kl checks a template once
+too (U), today with `T` a storable non-view; V-a admits closure-held
+views by an inferred verdict, and V-b2 planned a second checker mode
+(§37.8.3, "plain mode") to admit plain views. LT2 admits **read-only**
+plain views **without checking the template differently**, by rules at
+the template's edges, keeps U's refusal for writable ones (LD14), and
+keeps V-a's verdict for closure-held arguments as it is (LD27):
+
+1. **`T: 'static` is inferred, `T: 'a` may be written** (LD15). A type
+   parameter needs `'static` when its values reach, in the template or a
+   callee, a `'static` place: a `box dyn Tr` without `+ 'a` (E8), a
+   global, a `'static` bound of a callee. check/viewparams.rs's existing
+   walk and fixpoint (V-a's `Model`, which already follows every value of
+   a parameter through bodies and callees) computes it as one more
+   verdict, "needs `'static`", much simpler than rules 1' and 2' (one
+   question: does a value reach a `'static` sink). An argument with loans
+   for such a parameter is refused at the instance (`s11`: "`T` must be
+   `'static` here: `keep` puts it in a `box dyn Show`"; rustc refuses
+   the template itself, E0310, which Kl can't without refusing main's
+   templates: main never needed the bound). Implied bounds from
+   well-formedness give the rest (`struct Iter<'a, T> { s: []const T }`
+   implies `T: 'a`).
+2. **Only read-only plain views pass** (LD14): a type argument holding a
+   plain view must hold no writable view at any depth. The test is
+   types.rs `holds_writable`, *extended in LT0b* (BLOCKER 6, LD37). It
+   now looks inside arrays, `[dyn]`, `box T`, `box []T`, tuples,
+   `Option`s, `Result`s, enums and generic instances' fields. It is true
+   for any `*dyn`, and for a `box dyn` whose bound isn't `'static`,
+   since an object's content can't be judged from its type. So no `*T`,
+   `[]T` or `*dyn` passes, nor anything holding one. LT0 named V-b1's
+   test, which has no arm for owners, so `n1`, `i1` and `i2` came back
+   as `s16` and `s30`. A writable one keeps U's refusal ("`*i64`
+   is a writable view: it can't be a type argument yet"; `s16`'s `dup`,
+   `s28`). Why: in Kl a call's view result may be a **child** of a
+   writable held loan (V-b1's held child, VB28, kept by LD20), valid only
+   until the next write through the parent; concrete code sees that
+   write (the next `var self` call lends the held loan writably), a
+   template doesn't (its `I.Item` values have no loans in main's check).
+   So a template holding two items of one iterator whose `next` pushes
+   into a held `*[dyn]i64` and returns `&self.v[last]` would read freed
+   memory, with nothing refused. Rust can't write that iterator safely
+   (an item `&'a mut` can't be reborrowed out of `&mut self`); Kl can,
+   because its writable views are copies, not unique. Read-only items
+   can't be invalidated inside the template: the template writes
+   nothing through a read-only `T`, a `next` of a read-only iterator
+   writes only its own fields (its held loan is read-only, VB52), and
+   any other argument viewing the same place writably is refused by
+   `Ev::Args` at the call (even a copy of a writable loan, §9.4).
+   Admitting writable plain views needs the template checked with its
+   values as views (V-b2's plain mode, tier W only): a later step.
+   LT0b also considered the review's narrower root fix: in a trait
+   `impl`, refusing a result made through a writable held loan. It isn't
+   needed. With the extended test no type argument can hold a writable
+   loan. Concrete callers see the next write (V-b1, Vbf-2), and so do
+   `*dyn` calls from concrete code, since each call lends the object
+   writably (`b4`). And V-b1's trait `impl`s keep their held children
+   (LD37).
+3. **Results and stores by type parameter** (LD16). A call's result
+   carries, at each type parameter `T` in its type, the sets of the
+   arguments whose types mention `T` (directly or through a bound's
+   binding, `I: Iterator<Item = T>`), as children: V-a's VA5, for plain
+   views. At a result lifetime `'x`, it also carries every argument of a
+   type parameter with `T: 'x` (LD33, `j1`). A result whose type is a
+   bare type parameter `T` is a **copy** of the `T` positions' sets (LD43,
+   MINOR 2): a template can't make a view through a `T`, only return one
+   it was given, so `self.s = id(self.s)` is S1's copy case. The store
+   effect (§38.5.3) applies to type parameters by the same closure:
+   `put<T>(v: *[dyn]T, x: T)` adds `x`'s loans to `v`'s holder (`s12`),
+   and so does `put<'a, T: Show + 'a>(h: *Holder<'a>, x: T)` (`j2`).
+   *Revised in LT0c* (BLOCKER 5, LD51): **bounds are a channel**. In a
+   template's signature, a type parameter `C` mentions every type
+   parameter its bounds mention, transitively: a generic trait's
+   arguments (`C: Sink<T>`), bindings, supertraits. LT2 takes the simple
+   sound form. A writable view whose target holds an opaque type
+   parameter is a holder for every argument whose type holds a type
+   parameter, and a result holding a type parameter takes every such
+   argument's set. So `feed<C: Sink<T>, T>(c: *C, x: T)` flows `x` into
+   `c`'s holder (`g1`), and `get<C: Src<T>, T>(c: *const C) -> T` gives
+   a child of `c`'s set (`g2`). Main's programs have empty sets there,
+   so nothing changes for them. *And* (LD55, MINOR 2): such a store
+   effect is a flow into a viewed place, which needs LT1+'s machinery.
+   If LT2 is built without LT1+, a generic call with a store effect
+   whose flowed argument holds loans is refused ("this call would store
+   `x`'s views through `v`, which needs LT1+").
+5. **The value-based test** (*added in LT0c*, MAJOR 3, LD49). Rule 2's
+   `holds_writable` reads `Type`, which can't show the loans of a `box
+   dyn` with an inferred bound or of a non-static `[dyn]str`/`[N]str`
+   (LD26). Both arrive in LT2. So at each call, in borrow.rs, a type
+   argument (or an argument at an E8/E3 `'static` position, LD31) of
+   such a type is judged by its **value**. If its set is empty it is the
+   plain data main knows (`v2`, `v3`: `id(ws)`, `id(x)` of static ones
+   stay accepted). Otherwise it is a plain view, writable if it is a
+   `box dyn` (its content is unknown). `s1`, `s2` and `s5` are refused
+   there. `holds_writable` stays the test for the type-visible cases.
+4. **No apartness is needed**: every plain view a template holds is
+   read-only (rule 2), and read-only views may overlap (TH), so a generic
+   result's parts are not taken apart unless their types hold no plain
+   view (closure-held parts keep V-a's rules).
+
+Why this is enough (the argument the review must attack, §38.12): a
+template can reach a read-only plain view inside a `T` only by moving it,
+copying it (read-only views are `Copy`), passing it to a callee (checked
+at that callee's signature with the same rules), storing it in its own
+locals and owners (which die or are returned: rule 3), storing it
+through a view parameter (rule 3's effect), or putting it in a trait
+object (rule 1). It can't take a view out of a `T`, write one into it or
+make one through it, because it doesn't know `T` is a view; and nothing
+it can do invalidates a read-only view (rule 2). Everything else the
+template does is checked by main's D on its own places, which `T`'s
+loans never overlap (they are the caller's, and the caller's arguments
+were apart), and its bounds, which LD51 now routes (the channel LT0b
+missed: `g1`, `g2`). The cases V-b2's review found are each covered: `dup`
+(rule 2), `set<T>` (rule 3), BLOCKER 2's `*P` of a bare view (the
+template is checked once, so main's static reading of `*str` never
+applies inside it; D19's debug recheck skips instances with plain
+arguments, as VA30 does), MAJOR 3's tier choice (one tier: read-only,
+judged deep by `holds_writable`), MAJOR 4's `I: Iterator<Item = str>`
+(E3: a `'static` str, so a template that stores it is right to; a
+non-static item needs `Item = str<'x>`, LD12), and BLOCKER 1's
+projection results (rule 3: a child of the iterator argument's loans).
+
+**Associated types** (VA7, VB63 lifted): an `impl`'s associated type may
+be a view of the `impl`'s lifetimes (`impl<'a, T> Iterator for Iter<'a,
+T> { type Item = *'a const T; }`; E7 elides it for a one-lifetime self
+type). An `impl` whose associated type names a lifetime its self type
+doesn't have is Rust's E0207. So a projection's loans are always among
+`Self`'s, and rule 3 covers projection results.
+
+**J, V-a, E, Y.** J's call-only parameters are unchanged (they take
+views already). V-a's verdict, VA19/VA26 and CC's receiver mode stay for
+closure-held arguments; an argument holding both a closure-held view and
+a plain one (`Map<Iter<'a, T>, {closure}>`) takes LT2's rules for its
+plain part and V-a's for the closure, both of which must hold. E's
+`[dyn]T` methods and `collect` need nothing: `collect` into `[dyn]*const
+i64` stores views in an owner (§38.5.6). Y's trait objects: §38.5.7.
+
+**The library** (LT2's last part, V-b2's §37.10.2 rewritten on LT):
+`iter.Iter<'a, T> { s: []const T }`, `IterMut<'a, T>`, `Bytes<'a>`,
+`Copied<I>`, `Cloned<I>` in lib/iter.kl's views region, each `impl` as
+§37.10.2 has it with the lifetimes written; `iter()`, `iter_mut()`,
+`bytes()` as built-in methods found last (§37.10.4's rules, which keep
+main's resolution); `Sum`/`Product` over `*const N`. `w16`, `s23`.
+`iter_mut()` works in concrete code (`for x in v.iter_mut()`, `it.next()`)
+but not through generic adapters (`v.iter_mut().map(..)`: rule 2).
+§37.10.4's region loading is kept as designed.
+
+#### 38.5.9 What changes, file by file, with an estimate (*redone in LT0b*, MAJOR 4)
+
+LT0 estimated +5,900 / −930 and said V-b1's held code would "stay almost
+whole". The design review (MAJOR 4) showed that the estimate counted
+none of the six rules its BLOCKERs need. It also showed that LT1+'s
+flows turn `held_of`'s snapshots (a `HashMap<Var, Var>` filled at about
+25 sites in borrow.rs) into linked sets, which is a rework, not a
+keeping. Redone by the five steps of LD41, with the six rules in:
+
+| Step | What, by file | Added | Removed |
+|---|---|---|---|
+| **LT-S**: views stored in owners and trait objects in concrete code; no new syntax (*LT0c*: confined by type, §38.5.11) | types.rs +80; names.rs/check.rs +200 (rule 2 lifted for view-like owners in locals, parameters, results, marked fields; ED13's list); check/dyn_.rs +100 (VB43, YD30 in bodies); borrow.rs +860 (held machinery widened +350, owners with loans +250, element assignment +150, drops +80, `*dyn` sets +30); loans.rs +150; own.rs +60; messages +120; tests +350; *LT0d*: +430 (rule 7's set, rule 3's siblings, rule 3b, the audit list's arms, mono_dyn.rs, the refusals, tests) | ≈ +1,920; *LT0d*: **≈ +2,350**; *LT0e*: **≈ +2,520**; *LT0f*: **≈ +2,710**; *LT0g*: **≈ +2,740**; *LT0h*: **≈ +2,700**; *LT0i*: **≈ +2,740** | ≈ −250 (`mixed_in`'s aggregate cases, VB43) |
+| **LT1**: named lifetimes, elision, the checker without flows | parser.rs/ast.rs +300; names.rs +480 (`Regions`, E1–E9 with LD38 and LD39, well-formedness, LD44); types.rs +180; hir.rs +60; check.rs +160; names/traits.rs +320 (LD35: trait Regions, the compare rule); check.rs +120 (LD36's function values); borrow.rs +700 (labels, per-lifetime sets for types of two or more lifetimes with their snapshots, results routed by the outlives closure, S1 copies only, S2 with LD42); loans.rs +450 (the closure, `Ev::Ret` by labels, S1/S2, LD31's `'static` checks, messages); own.rs +120 (LD32: results by routing, written positions); tests +350 | ≈ +3,240; *LT0c*: +260 (LD48's same-placeholder S1 +60, LD50's header rule +80, LD52's concrete routing +40, LD54 +40, LD45's refusal of written non-`'static` lifetimes inside owners +40) = **≈ +3,500** | ≈ −300 (V-b1's lifetime refusals in the parser, `one_input`, VB45's narrow cases) |
+| **LT1+**: the flows | borrow.rs +950 (store effects with roots followed through place loans, S1's local case, the linked held sets over `held_of`'s ~25 sites, fail-closed paths); loans.rs +200; check.rs +150 (`&` of view-holding places: VB7, VB50, VB55, `&x` of a `str` local); own.rs +150 (LD32's address-taken locals, LD25's pre-pass); tests +250 | ≈ +1,700; *LT0c*: the registry (−600) becomes LD53's loan-keyed transfer (+300), LD47's roots query (+200) = **≈ +1,600** | ≈ −200 |
+| **LT2**: read-only plain views through generic code, the library | check/ops.rs, generic.rs, traits.rs +300 (plain type arguments, associated types with lifetimes, E0207); viewparams.rs +250 (the "needs `'static`" verdict); types.rs +80 (LD37's `holds_writable`); borrow.rs +250 (routing by type parameter, LD43, coercions); loans.rs +80; check.rs +150 (`iter`, `iter_mut`, `bytes`); tests +300; lib/iter.kl +250 (Kl) | ≈ +1,410; *LT0c*: LD49's value test +150, LD51's bound channel +100, LD55's refusal without LT1+ +50, the type-invisible holders moved from LT-S (LD25's locals, a body's and `+ 'a` `box dyn`, LD31 for them) +340 = **≈ +2,050** (+250 Kl) | ≈ −90 |
+| **LT3**: tools and the guide | ide.rs, lsp.rs, lsp_rename.rs, doc.rs, fmt.rs, editors, quick fixes; tests +300 | ≈ +1,200 | |
+| **Total** | | **≈ +9,300** (+250 Kl); *LT0c*: **≈ +10,300**; *LT0d*: **≈ +10,700**; *LT0e*: **≈ +10,870**; *LT0f*: **≈ +11,060**; *LT0g*: **≈ +11,090**; *LT0h*: **≈ +11,050**; *LT0i*: **≈ +11,090** | **≈ −870**; *LT0c*: ≈ −840 |
+
+That is **4.4 times V-b1** (+2,100) and 1.6 times LT0's figure. LT0 was
+low by about 3,400 lines:
+- the six rules: about +2,100 (LD31's checks and LD32's own.rs +600,
+  LD33's routing +250, LD34's links +800, LD35 +320, LD36 +120, LD37
+  +80);
+- the held sets' rework that LT0 counted as staying: about +500;
+- LT-S's owner audit (Vbf-1's lesson): about +300;
+- tests: about +500.
+
+The least estimable numbers are LT1's borrow.rs (+700) and LT1+'s
+(+950), and LT1+'s are the likeliest to grow in review. **By reach per
+line:**
+
+| Built | Lines (≈) | Corpus 199 | §37.20's 31 costs |
+|---|---|---|---|
+| LT-S | +1,920 (*LT0d*: +2,350) | 165 | 3 |
+| LT-S + LT1 | +5,420 | 165 | 12 |
+| LT-S + LT1 + LT1+ | +7,020 | 199 | 18 |
+| + LT2 (the full LT, without LT3) | +9,070 | 199 | 21, and `xs.iter()` |
+| B1: Vb1f-peek + V-b2 (both tiers) + tools | +3,000 | 0 (40 sketched) | 0 as designed (3 more with Vb1f-peek and V-b2) |
+| B2: LT1 + LT1+ + V-b2 | +7,600 | 34 | 15 |
+
+(*LT0c* numbers. With LT3 the total is **≈ +10,300 / −840, 4.9 times
+V-b1**, as the second verification put it, MINOR 2.)
+
+**The 165 programs LT-S wins need no lifetime syntax at all**. Storage
+in a body is inferred, and its boundaries are §9.5's and V-b1's rules
+plus E3/E8's defaults. So the "smaller LT1" the coordinator asked about
+(explicit lifetimes in signatures plus elision, no store effects through
+views, fail-closed elsewhere: LD41's LT1) wins **none** of the 199 on its
+own. The corpus's 199 split into 165 by storage (LT-S) and 34 setters,
+which need flows (LT1+). What LT1 buys is the signature-level costs: the
+peek, two inputs, `longest`, two-lifetime structs, q41's parser,
+`impl<'a>`. Its soundness surface is labels, the outlives closure,
+`'static` checks, `impl` conformance and function values: BLOCKERs 1
+(partly), 2 (results only), 4 and 5. LT1+ carries BLOCKER 3 and the rest
+of 1 and 2.
+
+#### 38.5.10 Trait `impl`s and function values (*added in LT0b*)
+
+**Trait `impl`s** (LD35, BLOCKER 4). A call through a bound (a
+template), a call through `*dyn` or `box dyn`, and a concrete call of a
+trait method (Vbf-2: the `impl`'s function, to the loans) must all see
+one signature. So an `impl` method's Regions are the trait method's,
+with `Self` and the associated types substituted. This is main's
+`sources_of` rule (hir.rs), generalized:
+- its elided positions take the trait's elision: E2–E5 on the
+  declaration. E6 never applies to a trait method; it is for inherent
+  methods.
+- a written lifetime in an `impl` method must match the trait's up to
+  renaming (Rust's compare-impl, E0195). Kl doesn't allow Rust's "at
+  least as general" (LD35).
+- an associated type's value fixes the lifetimes the trait's signatures
+  give it. `type Item = *'a const T` makes `next`'s `Option<Self.Item>`
+  an `'a` result, and the body's returns are checked at `'a`.
+
+`g1` (the trait gives E5, `self`'s lifetime, and the `impl` returns `x`)
+and `g2` (a written `'y` against the trait's `'x`) are refused, as rustc
+refuses them.
+
+*Revised in LT0c* (MAJOR 1, LD52). The `impl` body is checked against
+the trait's Regions, but a **concrete** call of a trait `impl` method
+routes by that `impl`'s own held class when it is held, as Vbf-2 does:
+a copy (or child) of the held loans. Templates and `dyn` calls keep the
+trait's Regions. The concrete routing is never more than the trait's
+`'self` result would carry (§38.4.3's argument: the held loans are a
+subset of what a `'self` result carries). So V-b1-after-fixes' `e1`
+and `e1b` (`trait Next { fn nx(var self) -> str; }`, `let a = lx.nx();
+let b = lx.nx();`, `ab`) stay accepted. rustc refuses their twin
+(E0499), as Kl's E6 is meant to differ (`g06`).
+
+*Added in LT0c* (BLOCKER 4, LD50). `impl` selection goes by `Type`,
+which has no lifetimes (LD26), so a trait `impl` applies to every
+instance of its type, and `dyn` coercions and template instantiations
+never check its header. So a **trait `impl`'s header** (and an `impl
+Drop`'s, as main already says of `impl Drop for Bag<i64>`, `v9`) may
+name only distinct lifetime parameters of its own: no `'static`, no
+repeated lifetime, no outlives bound. Constraints go on the methods,
+whose Regions every call kind sees. `h1` (`impl Show for Rest<'static>`
+reached through `*const dyn Show`) and `h2` (`impl<'a> Flip for Two<'a,
+'a>` through `*dyn Flip`) are refused at the `impl`. Inherent `impl`s
+keep header constraints: only concrete calls reach them (LD36 stops
+their methods becoming values), and LD31/LD33 check those calls (`e1`
+of §38.14). main's and V-b1's programs are unchanged: their `impl`s
+already take the trait's sources (`a3d`: the trait's E4 binds `R.nm`),
+and V-b1's trait `impl`s of view structs (VB63, Vbf-2) return held
+views at the self type's `'a`, which is E7's `Item` lifetime. A trait
+method returning a view directly keeps its concrete callers' held class
+by LD52, below.
+
+**Function values** (LD36, BLOCKER 5). A `Type::Fn` has no lifetimes,
+and an indirect call routes every view argument into the result
+(borrow.rs's indirect call, main's conservative rule) with no store
+effect. So a function or method may become a value (`let f = set;`, an
+argument for an `Fn` bound, a field of `fn` type) only if its `fn`
+type's E9 elision **covers** it:
+- its result routing is a subset of the `fn` type's. An E6 held result,
+  a child of the held loans, is inside a child of the whole argument, so
+  it is allowed;
+- it has no store effect: no lifetime or type parameter shared between a
+  writable target and another parameter;
+- its `'static` positions are `'static` in the `fn` type too. E3's are,
+  since the `fn` type elides `fn(*str)` the same way.
+
+Otherwise: "`set` relates its parameters' lifetimes, which a function
+type can't say: call it directly, or wrap it in a closure" (`a5`, `a5e`;
+rustc says E0308 for `a5`). A closure wrapper is then a body like any
+other, checked by S1. Indirect calls check the `fn` type's `'static`
+positions (LD31). Main's items have no written lifetime and no effect,
+so every coercion main accepts is still accepted (`a4`, `a5d`, `a5f`).
+
+#### 38.5.11 LT-S, exactly: views stored in owners, confined by type (*added in LT0c*)
+
+The second verification's BLOCKER 1 found that LT-S, as LT0b put it,
+made values hold loans that `Type` can't show. A body's `box dyn` with
+an inferred bound and a non-static `[dyn]str` are, under LD26, the same
+`Type` as main's plain data. So every type-keyed gate main has (U's
+refusal of view type arguments, §9.5 for results, E8's `'static`
+parameters, rule 2 at globals) let them through (`s1`, `s2`, `s5`).
+LT-S's writes through a view of a view-holding owner were also LT1+'s
+flows, unrouted (`s4`). LT-S is now **confined by type**, so that main's
+own gates are its boundary checks and nothing new decides a value's
+fate outside its body. These are its rules, complete (LD45, LD46;
+*revised in LT0d* after the third verification, §38.16: rules 1, 3, 4,
+7 and 8 changed, rule 3b and the audit list added; *revised in LT0e*
+after the LT-S recheck, §38.17: rules 3, 3b, 7 and 8 and the audit list
+changed; *revised in LT0f* after the fifth round, §38.18: rule 3c, the
+per-path records, added; rules 3, 3b and 7 and the audit list changed;
+*revised in LT0g* after the sixth round, §38.19: rule 3c's swap rows
+replaced by the simplest sound form, the leaf row's check made
+unconditional, `holds_held`'s exclusions stated; *revised in LT0h*
+after the seventh round, §38.20: rule 3c's swaps are V-b1's committed
+code (f9fb776) exactly, extended to owner paths, and its list of records
+is complete; *revised in LT0i* after the eighth round, §38.21: a part's
+`Vid` (Vbf-21), the in-leaf flag's facts, the owner-aware place walk):
+
+1. **What is a view** (types.rs `view_targets`, `view_like`). An owner or
+   aggregate is view-like when it holds a view-like element: `[dyn]T`,
+   `[N]T`, `box T`, `box []T`, and `Option`s, `Result`s and tuples of
+   these, with `T` a view struct or enum, a `*T`, a slice, a `*dyn`, a
+   tuple or `Option` of views, or another such owner. *LT0d* (LD62): `T`
+   is never a view closure or a V-a view instance, or anything holding
+   one. An owner of those stays refused, as on main, so VA26's loans by
+   closure type never meet an owner. `alloc(T)` and `alloc([]T, n)` of a
+   view-like `T` are refused with `take`'s message, "a view has no zero
+   value" (LD61, MINOR 4: zeroed memory would hold null views). A `box
+   S` is made by `box e` only, and a `box []S` doesn't arise in LT-S
+   (`alloc([]S, n)` is its only maker). There are **two exceptions,
+   unchanged from main**. A bare `str` element stays static
+   storage (E3: `[dyn]str`, `[4]str`, a static struct's field). And a
+   `box dyn Tr` stays `'static` (YD3, YD30 at every coercion, bodies
+   included: no inferred bound in LT-S). Main refuses every other view
+   in an owner (`[dyn](str, i64)`, `[dyn]Option<str>`, `box (str, i64)`
+   are "it holds a view" on main), so no type of a program main
+   compiles changes its view-ness.
+2. **Boundaries are main's gates, by type.** Because these values are
+   view-like by type, main's rules apply unchanged:
+   - U (and V-a's closure-held tier) refuses them as type arguments;
+   - §9.5's one-input rule governs returning them, with V-b1's held
+     classes for views of them;
+   - rule 2 keeps them out of globals, `shared` variables, unmarked
+     structs' fields, `box dyn` and raw pointers (Vbf-10);
+   - a parameter of such a type is a view parameter (`Ev::Args`, two
+     phases, the views-of-globals rule, Vbf-1's consume when it owns).
+3. **Stores of loans into a view-holding owner** (*restated in LT0e*,
+   BLOCKER 4, LD64: over places, not methods). A store's **place** may
+   be a path from a local root through fields, elements (`Index`) and
+   box derefs of rule 1's owners: `all[0].f = x`, `b.f = x` with `b:
+   box S`, `*b = s`, `arr[0].0 = x`, `all[i] = s`. The store itself may
+   be an assignment, `push`/`insert`/`append` (with `&all` the call's
+   own immediate argument), or `swap` (rule 3b). Every such store:
+   - joins the new value's loans to the root local's variable;
+   - checks them apart against the root's other parts (LD58);
+   - checks them apart against **everything the leaf at `P` held**:
+     the owner the store lands in, read from its record, which rule 3c
+     keeps whole (*added in LT0f*, MAJOR 2, LD69). A `box S` or a
+     `[dyn]S` is one leaf, and a by-value callee sees one placeholder
+     for all its views, so `b.r = &b.p[0]` is refused (`bx1`), and so is
+     `all[0].r = &all[0].p[0]`;
+   - updates the per-path records as rule 3c says;
+   - is refused by main's write rule while any view of the local lives.
+
+   Several values stored at once (`append(&all, x, y)`, an array
+   literal) are also checked apart from each other (NIT 3). A method
+   receiver that writes (`all[0].adv()`) stores no new loans in LT-S,
+   since a callee's stores are VB45's (rule 3's last sentence). V-b1's
+   general `Stmt::Assign` arm (borrow.rs:2023) writes such a place but
+   never joins the value's loans, which was right while no owner held a
+   view. LT-S routes these places to the join (the audit list's
+   `Stmt::Assign` row; `as1`, `as2`). The earlier wording is kept for
+   the record: element assignment on a local, `all.push(s)`, `append(&all, s)`,
+   `all[i] = s`, `insert`, with `&all` the call's own immediate
+   argument. TH's `Ev::ElemAssign` checks the new views apart (LD13,
+   `s17`), and main's write rule refuses the assignment while any view
+   of the local lives (`b_elem_view_push`). *Revised in LT0d* (BLOCKER 2,
+   LD58): when the owner sits at path `P` inside a local `u` (a marked
+   struct's `[dyn]` field, `h.v.push(p)`), the new views are checked
+   apart against **all of `u`'s set except `P`'s own path**, as TH's part
+   assignment is (borrow.rs `sibling_paths`, loans.rs
+   `apart_elem_assign`). A by-value callee takes `u`'s parts apart
+   (main's t1, t3), so a view whose child already sits in a sibling part
+   is refused where it is stored (`t5`, `b_elem_sibling`). Within the
+   owner its elements are one path, and the old check against what it
+   held stays. Through any view variable or
+   parameter, only V-b1's VB45 applies, widened to element paths: a
+   static value, or a copy or reslice of the same part. So LT-S has
+   **no flow**: no held set goes stale (`s4`, `b_append_via_copy`,
+   `b_push_param`; a setter is LT1+'s).
+3b. **`swap` and `take`** (*added in LT0d*, BLOCKER 3, LD59).
+   - `swap(&a, &b)` of two view-holding places, each a path of a local
+     reached with no view variable: both places are written (through
+     their place loans, Vbf-8), and each gets both sets (VB74 widened).
+     So `swap(&all, &other); drop(src); other[0]` is refused (`q1`,
+     `b_swap_locals`). *Revised in LT0e* (BLOCKER 2): when a side is a
+     part at path `P` of a local `u` (`&h.v`, `&all[0]`), the other
+     side's value is checked as an element store there. It is checked
+     apart against all of `u`'s set but `P`'s path, and within an owner
+     against what it held (LD58, TH's `Ev::ElemAssign` with
+     `sibling_paths`). A swap of two whole locals, or of two parts of
+     one local, permutes values that are already apart, so it needs no
+     **apartness check**. *Revised in LT0f* (BLOCKER 1, LD67): it does
+     need its **per-path records** exchanged. They are what the apartness
+     checks read (loans.rs `eloans`, `apart`, `taint`), and V-b1's
+     `swap_views` joins the sets but leaves the records in place
+     (loans.rs:1151 keeps a variable's records across a self-including
+     `Copy`). Rule 3c's table gives each form's update. This refuses
+     `q4`, `q5`, and V-b1's own `h1`. Vbf-8 opened
+     `h1`, a use after free in V-b1 after its fixes; it is reported to
+     V-b1's build as Vbf-18, the same check on both sides of a swap of a
+     part.
+   - The swap code is keyed on `holds_held` (LD65, the audit list), true
+     for every rule 1 owner. So owners of plain views (`[dyn]*[dyn]i64`)
+     exchange their sets too (`q6`).
+   - `swap` with a side reached through a view variable or a parameter
+     is refused in LT-S: "`swap` through a view of a view-holding
+     `[dyn]S` moves its views between holders: that needs LT1+" (`q2`,
+     `b_swap_params`, a cost).
+   - `take` of a view-holding owner, or of a value holding one, is
+     refused in LT-S: "`take` would move `all`'s views out where klc
+     can't follow them: move `all`, or `clear()` it" (`q3`,
+     `b_take_owner`, a cost). V-b1's own exception, `take(&self.peeked)`
+     of an `Option` field through a view of a view struct (VB50/VB55),
+     is unchanged.
+
+   `holds_view_struct` gains rule 1's owners (the audit list below), so
+   V-b1's `swap_views` and `take` code no longer skips them. (*LT0e*,
+   LD65: through `holds_held`, not `holds_view_struct`.)
+3c. **The per-path records** (*added in LT0f*, BLOCKERs 1 and 2, LD67,
+   LD68). Beside each variable's loan set, loans.rs keeps per-path
+   records that TH's apartness checks read:
+   - `eloans`: the loans of each holder, a variable or a path in it;
+   - `apart`: facts that two holders don't conflict;
+   - `taint`: element assignments that may have left two aliasing
+     views;
+   - *added in LT0h* (NIT 3): `vids`, each variable's **value identity**
+     (LH5's, and VB45's base). They are **V-b1's, unchanged**: a
+     single-source `Copy` passes the `Vid` on, and a multi-source `Copy`
+     or a join gives a fresh one. *Restated in LT0j* (MAJOR 1, LD76) as
+     **Vbf-21 as built** (kl-vb 36f0346):
+     - **`partial`**: `Ev::Part` marks its destination partial, a
+       single-source `Copy` passes the mark on, any other definition
+       clears it, and joins take the union;
+     - **`whole_origin(v)`** is `origin(v)`; else None if `v` is
+       partial; else `(vids[v], [], exact)`. `Part` and VB45 use only
+       `whole_origin`;
+     - **VB45** needs the via base's `whole_origin` known and exact, and
+       the stored value's `origin` (of any exactness) within the base's
+       path plus the field's;
+     - LT-S's owner paths (rule 3c's snapshots, the in-leaf `Part` with
+       `exact: false`, VB45 widened to element paths) use the same three
+       predicates and add no `Vid` fallback.
+
+     LT0i's "a part's `Copy` takes a fresh `Vid`" and "VB45 fails closed
+     wherever the stored value's `origin` isn't exact" were not what
+     Vbf-21 built. They would refuse main's two-phase `t.0.push(t.0.len)`
+     (`g1`) and V-b1's `ph.a = (ph.a[1..], 0).0` (`g3`);
+   - `origin`, where a variable's views lie: a `Vid` and a path. VB45's
+     `held_write` accepts a store-back only when the stored value's
+     `origin` is the target's own `Vid` at the same path;
+   - `inh`, for messages: whether a variable may hold a view copied out
+     of a tuple.
+
+   All six follow loans.rs's events, so each row below says which events
+   it emits. Each record must over-approximate its holder's loans after
+   every event, and a fact must hold on every path. LT-S's stores and
+   exchanges update them as follows. A **leaf** is a holder whose path
+   ends at an owner (a `[dyn]`, an array, a `box`): its elements are one
+   path, and **no record is kept below a leaf**. A **tuple-like path**
+   passes only fields of tuples, view structs, `Option`s and `Result`s.
+
+   | Form | The target path's record | Facts and taint | The other side |
+   |---|---|---|---|
+   | whole assignment `u = w` (main) | `u`'s records := `w`'s | `u`'s facts and taint := `w`'s | – |
+   | part assignment at a tuple-like path `u.P = w` (TH, a whole leaf `h.v = w` included) | rec(`P`) := rec(`w`), with `w`'s records shifted under `P` (TH's replacement) | facts (`P`, q) kept where `w` is apart from q, which LD58 checks; holders above `P` get the union; taint as TH | – |
+   | **a store inside a leaf `L`** (the path passes an `Index` or a box deref: `push`, `insert`, `append`, `h.v[i] = w`, `h.v[0].f = w`, `b.f = w`, `*b = w`, `all[0].f = w`) | rec(`L`) := rec_old(`L`) ∪ loans(`w`) (**union, never a replacement**) | `w` is checked apart against three things: `L`'s siblings (LD58), rec_old(`L`) (rule 3, LD69), and the other values stored with it. These checks are **unconditional** (*LT0g*, MINOR 1, LD73): TH's `write` gate, which looks only at siblings (`writes_besides`), doesn't apply inside a leaf (`lw1`). A conflict is **refused where the store is made**, never deferred as TH's `elem_diags` taint is (*LT0g*, NIT 2), since a union can't become apart again. Facts (`L`, q) are kept only where they held and `w` is apart from q, and holders above `L` get the union | – |
+   | an owner literal (`[a, b]`, `box e`, an array repeat) | rec := the union of the elements (one leaf) | elements checked apart from each other (`Ev::Elems`) | – |
+   | **swaps, all of them** (*replaced in LT0h*, BLOCKER 1, MAJOR 1, LD75): **V-b1's committed `swap_views` (kl-vb f9fb776, borrow.rs:2215) exactly**, keyed on `holds_held` (LD65) and extended to owner paths. For cases (ii)–(iv) (*LT0i*, NIT 1: case (i) returns before), each side's old value is first taken as a **snapshot**: a single-source `Copy` of its local, plus an `Ev::Part` at its path for a part (marked `partial` by LD76, *LT0j*; `exact: false` for a part inside a leaf, *LT0i*, NIT 3). That is a read, so the local's taint fires. The gate is V-b1's `holds_view_struct(ta) || held` with `holds_view_struct` replaced by `holds_held` and `|| held` kept (*LT0i*, NIT 2) | (per the three cases below) | (per case) | (per case) |
+   | (i) `swap` of two places of **one** local `u`, whatever the places: siblings, parts with different parents, places inside one or two leaves, a place in a leaf and a part | **`forget_facts(u)`** (borrow.rs:2310): `Copy{t, [u, s0]}; Copy{u, [t]}` with `s0` a static variable. `u` keeps its loan set (the union it already is) and **loses every per-path record**: `eloans`, all facts naming any of `u`'s holders (below the sides too), and `origin` matches, through a **fresh `Vid`** | the `Copy`s read `u`, so its taint fires; no apartness check | (symmetric) |
+   | (ii) `swap` of two **whole** locals `a`, `b` | each takes the other's snapshot by a **single-source** `Copy{a, [snapshot of b]}`: its loans and records **exactly**, with `vids`, `origin` and `inh` following the value (V-b1's VB74 as revised in f9fb776, "a whole local takes the other side's value exactly"; *LT0h*, NIT 1: if Graham takes VB75's union instead, each gets both, which is also sound and accepts fewer) | facts and taint follow the `Copy`; both taints fired at the snapshots | (symmetric) |
+   | (iii) `swap` of a part of `u` (tuple-like, or inside a leaf) with a whole local `x` or with a part of another local | the part side: `old = Copy{u}`, `Copy{u, [u, snapshot of x]}` (a multi-source `Copy`, so `u` gets a fresh `Vid` and keeps its records), and TH's `Ev::ElemAssign` at the path, with its sibling check (Vbf-18). For a path inside a leaf, the `ElemAssign` carries the in-leaf flag, which replaces three parts of it (*LT0i*, MAJOR 1, LD77): **the record** is a union (LD68); **the check** is unconditional and refused where made (LD73); **the facts** follow the leaf row's rule, not TH's `newf` mapping. The new value's facts are not mapped at or below `L`. A fact (`L`, q) survives only where it held before and the new value is apart from q, and the prefix facts ("what holds the element") are computed from those (`lf1`). One in-leaf `ElemAssign` code path serves `push`, `h.v[i] = w` and the swap | as that `ElemAssign`, with the in-leaf flag's facts | the whole side `x`: the single-source `Copy` of the part's snapshot, so its records are the part's (case ii) |
+   | (iv) a side reached through a view of a **view struct** (V-b1's VB8) | V-b1's `Ev::HeldWrite` (VB45): accepted only within one holder at one place | – | – |
+   | `swap` through a view; `take` | refused (rule 3b) | – | – |
+   | a store through a view variable or parameter | only VB45's (static, or a copy of the same part): the union is rec_old, so unchanged | unchanged | – |
+   | `truncate`, `clear`, a writing method receiver | unchanged (the records stay over-approximations; a callee's stores are VB45's) | unchanged | – |
+
+   Why the swaps are V-b1's (*LT0h*, LD75). Two rounds running found a
+   use after free in LT-S's own exact-exchange rows. LT0f's parts with
+   different parents left holders above one side stale (`ns1`). LT0g's
+   sibling rename kept the local's `Vid`, so a copy taken before the
+   swap could store back through VB45 (`og3`), and LT0g's forget row
+   missed facts below a side (`sf1`). V-b1's committed code has none of
+   these holes: `forget_facts` drops all of the local's records and gives
+   it a fresh `Vid`, and the whole-local copy moves everything with the
+   value. LT-S therefore adopts it exactly, changing only:
+   - the gate, keyed on `holds_held` so that owners are swapped (`||
+     held` kept);
+   - the in-leaf flag of (iii)'s `ElemAssign`, with the leaf row's facts
+     (LD77);
+   - *added in LT0i* (NIT 1): **the owner-aware place walk**.
+     `swap_side`, `tuple_root`, `elem_path` and `held_path` follow fields,
+     `Index` and box derefs, but **each `Index` or `Deref` step tests its
+     base's type**. An owner base continues to the local that holds it.
+     A view base goes to `held_path`, never to the local that holds the
+     view. That gives row (iv), V-b1's `HeldWrite`, when no rule 1 owner
+     lies on the path below the view (`w4`: `swap(&pw.s, &x)`, accepted by
+     V-b1, must stay accepted). It gives rule 3b's refusal when an owner
+     does (`w.all[0]` with `all: *[dyn]S`, an LT-S-only form, since V-b1
+     refuses `*[dyn]S` fields: no cost against V-b1; rustc accepts it, a
+     known cost) (*LT0j*, NIT 1). Unit tests: `w4` (accept) and
+     `swap(&w.all[0], &x)` (refuse).
+
+   What this refuses beyond LT0f/LT0g is the same as V-b1 after its
+   fixes refuses, so it is **no new cost against V-b1**: `sp4` (rustc
+   `2`) and `fg2` (rustc `4`) are listed costs against rustc. `sp1`, `sw5`,
+   `ns1ok`, `twoleaves_swap` and `gr1` stay accepted. `og3`, `sf1`,
+   `ns1`, `ns2`, `tn1`, `sp5`, `sw6`, `sw8` and `sp6` are refused (klc-vbfix
+   gives the same verdicts on every V-b1 form). The LT0g text follows for
+   the record.
+
+   Why each form is right (*revised in LT0g*; *superseded in LT0h*):
+   - **The exact exchanges are only (a) and (b)**: two whole locals, and
+     two siblings with no owner on either path. There, every holder
+     other than the two sides holds the same values after the swap.
+     Every other same-local swap uses the forget form. Its unions only
+     grow, and its dropped facts fall back to loans, so it is sound
+     wherever the holders between the common prefix and a side change
+     (`ns1`, `ns2`). That is why LT0f's exact exchange for parts with
+     different parents was wrong. The simplest sound option was taken
+     even at a cost: inside a callee, where a by-value parameter's parts
+     share one placeholder loan and are apart only by TH's facts, a
+     non-sibling swap followed by a tuple of the swapped parts' holders
+     is refused (`fg2`, rustc `4`; without the swap, `fg2b`, accepted).
+   - **Every swap is a use of its local**: it fires TH's taint, as any
+     read does. A taint names the event's fixed path, so a swap that
+     moved a tainted value elsewhere and then let a later assignment
+     clear the taint at the old path would hide the conflict (`tn1`).
+     The cost is nothing for untainted locals (`sp1`, `sp4`, `sw5`).
+   - The cases kept from LT0f: `sp1` and `sp4` (rustc: `2 1`, `2`) stay
+     accepted, and `sw5` (rustc `3`, refused by V-b1 today) becomes
+     accepted, while `sw6`, `sw8`, `sp5`, `sp6` and `sp3`'s TH alias are
+     refused (`h.b`'s record after the swap is the old `h.a`'s, which `c`
+     copies).
+   - **The leaf stores are unions**, because an owner keeps its other
+     elements (`pr1`: two pushes, then a sibling store, is refused).
+   - **Only a whole-leaf store replaces** (`h.v = w`).
+
+   *Corrected in LT0g* (NIT 1). LT0f said LT-S "matches" V-b1's Vbf-19
+   and Vbf-20. It doesn't. V-b1's uncommitted Vbf-19/20 **forgets** the
+   local's facts and records, through copies that read the local. That
+   is sound on `ns1` and `tn1`, refuses `sp4`, and fires the taint. LT-S
+   **replaces** that code: it uses the exact exchange for (a) and (b),
+   where it is sound, and the same forget form for every other swap.
+   V-b1 should keep its forget form. It should adopt the exchange, if at
+   all, only in LT-S's two cases and together with the taint firing.
+4. **Views of view-holding targets** get V-b1's held machinery, widened
+   from views of view structs: `Ev::ParamHeld`, `held_of`'s snapshots,
+   `LendHeld` and VB39's fail closed. Because of rules 3 and 3b, those
+   snapshots never go stale. *LT0d* (MINOR 1): the targets are exactly
+   these:
+   - view structs and enums (V-b1's);
+   - rule 1's owners (`[dyn]S`, `[N]S`, `box S`, `[dyn]*T`, and owners
+     of those);
+   - slices of either (`[]S`, `[]const S`).
+
+   That gives `&all`, `p: *[dyn]S`, `*const [2]S`, `all[..]`, `for x in
+   &all` and `&b` of a `box S`. V-a's instances keep VA31/VA32, view
+   closures keep J's rules, and tuples and `Option`s of views keep main's
+   refusals and VB50/VB55, so main's `&it` of an adapter and `&c` of a
+   closure don't change. borrow.rs's `vs()` (1491) and types.rs
+   `viewed_struct` (603) are widened to these targets and no other.
+5. **own.rs** never reads a `str` inside a view-like owner as static, as
+   it doesn't inside a view struct (§37.7.1). `[dyn]str` and `[N]str`
+   keep main's judgement exactly (no LD25 in LT-S).
+6. **Moves and drops.** An owner holding views moves with its loans
+   (Vbf-1's consume path, V-a's VA8 `owner_value` sites). Its drop is a
+   use and a `LendHeld` when its glue reaches an `impl Drop` (VB56,
+   Vbf-1b; `s14`). The mixed rule is lifted for `Option`s, `Result`s and
+   tuples (`w14`, `w15`), **kept for closures** (moving an owning view
+   value into a closure stays refused: `b_closure_move`, a cost until
+   LT2).
+7. **`*dyn` and `*const dyn` of a view struct or view enum only**
+   (*revised in LT0e*, BLOCKER 1, LD63). A rule 1 owner or a slice of
+   one keeps YD33's refusal. Such an owner can implement a trait only
+   through a generic `impl` (`impl<T: ..> Tr for [dyn]T`, `[2]T`, `box
+   T`), and the coercion would bind its `T` to a view-like type with no
+   U check (`g1`). The template was checked with `T` a storable
+   non-view, and a release klc never rechecks the instance. So **at
+   every `*dyn` or `box dyn` coercion, each selected `impl`'s type
+   arguments must pass U as a direct call's do**. *Revised in LT0f*
+   (MAJOR 1, LD70; NIT 1). The check is generic.rs's `targs_ok` on that
+   `impl`'s generics, with its tiers: VB15's `vs_self`, E's
+   `rule_template`, J's call-only `pending_arg` and V-a's
+   `view_pending`. It is not names.rs's `type_arg_ok`, which is plain U
+   and would refuse main's `dy3` (`*dyn Iterator` of a `Map` over a view
+   closure, YD33's own case). "Each" means the dyn type's trait and
+   every supertrait in `dt.supers`, each through its own `impl`.
+   That also stops a generic body from boxing a view-like `T` into a
+   `box dyn`, which would hit mono_dyn.rs's invariant 3 as a "klc bug"
+   in place of a diagnostic. Main's programs never bind a view-like
+   type there, so the governing rule holds. No corpus program coerces
+   an owner: the 48 `dyn` programs are view structs. (VB43 lifted for
+   view structs and enums; *revised in LT0d*, BLOCKER 1, LD57.) The
+   object's **own, ordinary set** is the place loan together with the
+   target's held set, copied at the coercion. This is V-b1's form for a
+   `*S` parameter (VB46: "the parameter's own variable holds `H_p`")
+   and YD33's for a `*dyn FnMut` of a view closure (VA32's copy). The
+   object has no `held_of`, so every consumer reads its visible set:
+   - a dyn call has no body (LD40), so its view result is a child of
+     every loan the object holds, the held ones included (`n1`, `n2`,
+     `b_dyn_view_result`);
+   - a function given the object (`fn name(d: *const dyn Show) -> str`)
+     routes its result from the argument's whole set (§9.5);
+   - a function returning one (`fn as_show(p: *const S) -> *const dyn
+     Show`) coerces `p`, whose own set holds `H_p` (`n3`);
+   - a `[dyn]*const dyn Show` holds its objects' whole sets (`n4`,
+     `b_dyn_in_vec`).
+
+   A call through the object lends that set per loan (VA31's
+   `LendHeld`; reads only through a `*const dyn`, VB40 in the `impl`).
+   LD52's "dyn calls keep the trait's Regions" means, in LT-S (no
+   Regions), exactly this: bodiless, a child of every loan. The cost is
+   precision only: a dyn result keeps the place loan too, as Rust's
+   elided `&self` result does. LT0c's "held set copied" into a hidden
+   `held_of` was wrong, since only `*S` types carry one. The
+   alternative, keeping VB43 in LT-S (48 of the regenerated corpus's
+   programs become costs), is LD57's fallback if LT-S's build review
+   doubts this form (`w11`, `b_dyn_param`, the `dyn` corpus programs).
+8. **The vector's methods** (E's dyn_methods; LD56, *cited in LT0d*,
+   NIT 1; *revised in LT0e*, MINOR 1, LD66, by the code's own paths).
+   dyn_methods.rs's `str_ok` (JD36's exemption) is extended to rule 1's
+   element types for `truncate`, `clear` and `insert` (`rotate_in`
+   only swaps). `pop`, `remove`, `swap_remove`, `extend` and
+   `extend_from_slice` (and sorts.rs's `sort*` and `retain`, which U
+   refuses since JD36 exempts `str` only: a cost, *LT0f*, NIT 3) are
+   refused **explicitly** for a view-holding
+   `[dyn]`. `remove` and `swap_remove` call `targs_ok(&[], ..)`, so U
+   never sees their element type; the other three would reach U. The
+   rule as LT0d wrote it (`b_insert_elem`, `b_remove_elem`): `push`, `insert`, `truncate`, `clear` and `reserve` work on a
+   view-holding `[dyn]`, as ED13 lets them work on `[dyn]str` (klc's
+   helpers only swap and drop, JD36). `pop`, `remove`, `swap_remove` and
+   `extend` give an element out of, or take an iterator into, a
+   template, and U refuses them until LT2. *LT0d* (MAJOR 1, LD58): so
+   are `into_iter()` and `for x in all` by value. check/iter_for.rs
+   builds `IntoIter<T>` there with no U gate, and its drop wouldn't be a
+   use of a `Drop` element's views (`i1`, `b_into_iter`). `for x in
+   &all` (rule 4) stays.
+
+**The audit list** (*added in LT0d*, MAJOR 1, LD60). Every type
+predicate that LT-S's new shapes reach, with its new arm. "Owners"
+means `Array(e, _)`, `Dyn(e)`, `Ptr(e, Own)` and `Slice(e, Own)`. The
+build's first commit makes each arm and a unit test of its verdict on
+`[dyn]S`, `[2]S`, `box S`, `[dyn]*[dyn]i64`, `[dyn][dyn]S`, `Option<S>`
+of an owning `S` and `(S, i64)` of one:
+
+| Predicate (file:line on V-b1 after its fixes) | Its default today | LT-S's arm |
+|---|---|---|
+| `view_targets` (types.rs:523), so `view_like` (786) | `_ => []` for owners | owners: `view_targets(e)` unless `e` is a bare `str` (rule 1) |
+| `holds_view_struct` (584) | tuples, `Option`, `Result` only | *LT0e* (BLOCKER 3, LD65): **unchanged** for V-b1's own sites. The five sites LT-S reaches key on a new `holds_held(t)` = `view_struct(t)` or a rule 1 owner or a tuple/`Option`/`Result` holding either. A rule 1 owner is an owner whose element is view-like, **excluding a bare `str` element and `box dyn`**: `[dyn]str`, `[N]str` and `box dyn Tr` are main's static storage and give **false** (*LT0g*, MINOR 3, LD74; main's `gr1` keeps compiling through the raw cast, `swap_views` and the consume). The sites are `swap_views` (borrow.rs:2223), call_shared's consume (:3886, Vbf-1), `view_read` (:3728, Vbf-16), `drop_uses` (:1748) and per-loan lending (:3870), plus check.rs's `take` refusal (rule 3b). LT0d's "owners: `go(e)`" was false for owners of plain views: `q6` was a use after free, and `v1`/`b_byval_writable_apart` would be dropped twice. Unit tests: true for `[dyn]*[dyn]i64`, `[dyn]*const dyn Tr`, `[dyn](str, i64)` and `[dyn]S`; false for `[dyn]str`, `[2]str` and `box dyn Tr` (LT0g); each site's verdict |
+| `viewed_struct` (603) and borrow.rs `vs` (1491) | `*S` only | rule 4's targets: `*`/`[]` of a view struct or of a rule 1 owner |
+| `holds_writable` (615) | false for owners | owners: `go(e)`, but a bare type parameter under an owner stays false (*LT0e*, NIT 2: U keeps a template's `[dyn]T` a non-view; V-b1's `hw2` pinned in the governing check); `box dyn` stays false (`'static` in LT-S) |
+| `view_writes` (813) | false for owners | owners: `view_writes(e)` (`u1`, `b_byval_writable`: `Ev::Args` then keeps the pair apart) |
+| `closure_held`'s `plain` (764) | false for owners, so `closure_held([dyn]S)` is true | owners: `plain(e)`. An owner of plain views is plain, so U refuses it, not V-a's call-only tier |
+| `owner_value` (694) | `owns && (!view_like || instance || view struct)` | add "or a rule 1 owner, or a tuple/`Option`/`Result` holding an owning view value" (moves, drops: borrow.rs `owner_type`, 1870) |
+| `holds_view_instance` (732), `held_closures` (702) | no owner arms | unchanged: rule 1 (LD62) keeps closures and V-a instances out of owners, so "no" is right; a debug assertion says so |
+| `drop_runs_code` (636), `owns`, `owns_heap`, `drop_part` | already descend owners | unchanged |
+| `tuple_like` (756), borrow.rs `leaf_paths`/`sibling_paths` (1111/1143) | an owner is one leaf | unchanged; rule 3's sibling check uses `sibling_paths` of the root local |
+| borrow.rs `writable_vs` (316) | tuples, `Option`, `Result` | unchanged: owners move, never copy out of a read-only view |
+| check/ops.rs `storable_arg` (U), `clonable` | by `view_like` | unchanged, now refusing rule 1's types as type arguments and `clone` (`Why::View`) |
+| check/closures.rs capture modes (by `view_like`) | a view-like `let` is copied | an owning view value isn't captured: the mixed rule for closures refuses it (rule 6; `b_closure_move`) |
+| hoist.rs `e_ty_view` (311) | by `view_like` | unchanged (temporaries of rule 1's types lent as views) |
+| mono_dyn.rs `no_view_boxed` (53), invariant 3 | "klc bug" for any view-like `box` | relaxed for `box e` of rule 1's types; kept for every `box dyn` coercion (MINOR 2) |
+| names.rs `no_view_in` (1189) | refuses every view in storage | allows rule 1 in locals, parameters, results and marked structs' fields; refuses globals, `shared`, unmarked fields, raw pointers, `box dyn` |
+| own.rs `why`, `str_binds` (314) | static unless a view struct | not static inside any view-like owner (rule 5) |
+| check.rs `&` (VB7, `in_view_tuple`), `take` (3613), `swap` (3564), `alloc` (5166) | refuse views | `&` of rule 4's targets allowed (`&all[0].f` stays VB7's refusal); `take`/`swap` by rule 3b; `alloc` by LD61 |
+| check/iter_for.rs (216) | `IntoIter<T>` unguarded | refused for rule 1's types (rule 8) |
+| check/dyn_.rs (VB43) | refused | rule 7: lifted for view structs and enums only; at every `*dyn`/`box dyn` coercion, `targs_ok` with its tiers on each selected `impl`'s arguments (LD63, as revised by LD70) |
+| loans.rs `parts_step` (`Ev::Copy` keep at :1151, `Ev::ElemAssign`'s replacement at :1351), `kill_holders`, `derive` | records kept across a self-including `Copy`; ElemAssign replaces the record at the path | rule 3c (LD68, LD73, *LT0h* LD75): swaps are V-b1's `swap_views` and `forget_facts` (borrow.rs:2215, :2310) exactly, keyed on `holds_held`, with no new loans.rs event; every swap fires the local's taint by its snapshot `Copy`s; a store inside a leaf unions the record, keeps facts only where re-proven, and checks unconditionally, refused where made; no record below a leaf. Unit tests: `pr1` (two pushes, then a sibling store); each swap form (`sw6`, `sp1`, `sp4`, `sp5`, `ns1` "nested parts, then a copy's child", `tn1`, the two-leaves form, `fg2`); `lw1` |
+| borrow.rs `elem_path` (1097) and `swap_side`'s `elem_path(p, root)?` (2306) | close on an `Index` (fail closed to `HeldUnknown`) | stop at the first owner: a path inside a leaf is the leaf's path plus "inside" (rule 3c's rows; *LT0g*, NIT 2) |
+| names.rs raw-pointer gates (:662, :683) and check.rs's raw cast (:5844) (Vbf-10/13) | refuse `holds_view_struct` only | key on `holds_held` (*LT0f*, MINOR 1, LD71): no `*raw` to or from a rule 1 owner (`*raw [dyn]S`, `&all as *raw [dyn]S`), as Vbf-10 refuses one for a view struct |
+| borrow.rs:2046 (`Stmt::Assign`, Vbf-7's write of a view-struct local) | `holds_view_struct` | unchanged: an owner takes the `owner_local` branch first, which writes the place (*LT0f*, MINOR 2) |
+| borrow.rs:3116 (Vbf-2's fail closed: `holds_view_struct || vs` on the arguments) | false for owners | keyed on `holds_held` too, though unreachable today (an owner has no trait `impl`, and U refuses templates) (*LT0f*, MINOR 2) |
+| check/dyn_methods.rs (`str_ok`, `indexed_dyn_method`) | JD36 for `str` only; `remove`/`swap_remove` call `targs_ok(&[], ..)` | rule 8 (LD66): `str_ok` extended to rule 1's elements for `truncate`/`clear`/`insert`; `pop`/`remove`/`swap_remove`/`extend`/`extend_from_slice` refused explicitly |
+| borrow.rs `Stmt::Assign`'s general arm (2023), `tuple_root`, `held_path` | an element or box deref is no local root; no `Index` arm | rule 3 (LD64): a path through fields, `Index` and box derefs of rule 1 owners is rooted at its local, joins the value's loans and checks it apart; through a view, `held_path` gains `Index` and box deref arms so VB45 judges it |
+| borrow.rs formation sites of views of rule 4 targets (`&`, :2601; VB46, :1270; `ForEachRef`; `&all[i]`; `all[..]`; `&*b`, `&b.f` of a `box S`) | `&*b` of a local's box reaches `HeldUnknown` | each puts the target's held set in the view's own set (invariant 30, MINOR 2); `&*b`/`&b.f` are rooted at the local through the box deref |
+
+
+**The boundary table** (each a gate that exists, and the probes that
+check it):
+
+| Where an LT-S value might go | LT-S's rule | The gate | Probes |
+|---|---|---|---|
+| a type argument | refused (view-like by type) | main's U, unchanged | `b_template_id`, `s1`/`s5`'s shapes |
+| a function's result | §9.5 (one input), V-b1's held classes | main's `one_input`, V-b1's | `b_ret_dyn`, `b_ret_box`, `b_option_ret`, `b_two_inputs`, `b_pass_ref_held` |
+| a parameter by value | a view argument | main's calls, Vbf-1 | `b_option_ret` |
+| a parameter by view | held machinery (rule 4) | V-b1's, widened | `b_pass_ref_held`, `b_for_ref`, `b_field_of_marked` |
+| a store through a view | VB45 only (rule 3) | V-b1's held write, widened | `s4`, `b_append_via_copy`, `b_push_param`, `b_push_static_param` |
+| a store into a local | element assignment, apart from the whole root local (rule 3, LD58) | TH, main's write rule | `s17`, `b_elem_view_push`, `t5`, `b_elem_sibling` |
+| `swap`, `take` (*LT0d*) | rule 3b: locals exchange both sets, a part's side checked apart (*LT0e*); through views and `take` refused | V-b1's `swap_views`, keyed on `holds_held` | `q1`–`q6`, `h1`, `b_swap_locals`, `b_swap_params`, `b_take_owner` |
+| a field or deref store into an owner (*LT0e*) | rule 3 over places: joined to the root, checked apart | `Stmt::Assign`, widened | `as1`, `as2` |
+| a by-value owner of plain views (*LT0e*) | consumed once | call_shared, `holds_held` | `v1`, `b_byval_writable_apart` |
+| by-value iteration (*LT0d*) | refused (rule 8) | check/iter_for.rs | `i1`, `b_into_iter` |
+| a dyn call's result (*LT0d*) | a child of the object's whole set (rule 7) | `call_result` | `n1`–`n4`, `b_dyn_view_result`, `b_dyn_in_vec` |
+| `alloc` (*LT0d*) | refused for view-like types (LD61) | check.rs `alloc` | (no Rust twin) |
+| a global, `shared`, an unmarked field, a raw pointer | refused by type | rule 2, Vbf-10 | `b_global` |
+| a `box dyn` | refused at the coercion | YD3/YD30 | `b_boxdyn_local`, `b_boxdyn_param`, `s2`, `s5` |
+| a `*dyn` | of a view struct or enum only: a view whose own set is the place loan and the struct's set (rule 7; *LT0e*, NIT 1: no `held_of`); owners keep YD33's refusal; U on the `impl`'s arguments | Y's YD33 path, check/dyn_.rs | `w11`, `b_dyn_param`, `g1` |
+| a closure by move | refused | the mixed rule for closures | `b_closure_move` |
+| a drop | a use where code runs | VB56, Vbf-1b | `s14` |
+| `[dyn]str`, `[N]str`, `box dyn` holding loans | can't exist in LT-S | own.rs, YD3 | `s1`, `s3`, `s5` |
+
+**Its price** (§38.5.9): ≈ +1,920 / −250; *revised in LT0d* (MINOR 2) to
+**≈ +2,350 / −250**; *revised in LT0e* to **≈ +2,520 / −250**; *revised
+in LT0f* to **≈ +2,710 / −250**; *revised in LT0g* to **≈ +2,740 / −250**; *revised in LT0h* to **≈ +2,700 / −250**; *revised in LT0i* to **≈ +2,740 / −250**
+(the in-leaf facts rule +20, the owner-aware walk's type tests +10,
+tests +10; Vbf-21 is V-b1's)
+(the swaps reuse V-b1's code, so the rename and exchange code goes, −40)
+(the forget form reuses V-b1's forget code, and the taint firing, the
+unconditional leaf check and the exclusions are +30 with tests). LT0f adds rule 3c's exchanges (+60)
+and leaf unions (+50), `targs_ok` at coercions (+10 over LT0e's U), the
+raw-pointer gates (+20), and tests (+50). LT0e adds
+U at coercions (+20), the part swap's check (+30), `holds_held` at six
+sites (+40), rule 3 over places through `Stmt::Assign`, `tuple_root` and
+`held_path` (+50), the dyn_methods row (+20), and tests (+10 beyond the
+corpus's). The additions are rule 7's visible set (+60), rule
+3's sibling check (+40), rule 3b (+80), the audit list's arms and unit
+tests (+120), mono_dyn.rs invariant 3 (+20), the `alloc`/`into_iter`
+refusals (+40), and tests (+100). The LT0c breakdown follows.
+- the boundary part, ≈ +250: gate messages, VB45 widened to element
+  paths, YD30 in bodies, rule 8;
+- `view_targets` through owners: +80;
+- the held machinery widened: +350;
+- owners with loans and the mixed rule for aggregates: +250, −200
+  (`mixed_in`'s aggregate cases);
+- element assignment: +150;
+- drops: +80;
+- `*dyn` sets: +100;
+- loans.rs: +150;
+- own.rs: +60;
+- tests: +350 (lt-progs' 258 and the boundary corpus's 34 among them);
+- the rest in names.rs/check.rs relaxations.
+
+The rest of the boundary work is main's and V-b1's existing gates,
+reached because `view_like` now sees through owners.
+
+**Its acceptance** (§38.9):
+- the governing check: no type of main's or V-b1's programs changes
+  view-ness (rule 1);
+- lt-progs, regenerated in LT0c from the V-b1 corpus as Vbf left it
+  (1,200 programs, §38.6.2): LT-S's 195 accepted with rustc's outputs,
+  and its 97 soundness programs refused;
+- the boundary corpus (*LT0i*: 97 programs, with `vj1`, `vj2`, `lf1` and
+  `og3d` added as `b_r7_*`): it agrees with rustc on 84, accepts nothing
+  rustc refuses but the Kl-only `og3b`, and refuses 12 that rustc
+  accepts. It refuses two that V-b1 after f9fb776 accepts, `vj1` and
+  `vj2`, both uses after free that Vbf-21 closes in V-b1. The LT0h text: the boundary corpus (*LT0h*: 93 programs, the seventh round's `og3`,
+  `og3b`, `og3c`, `sf1` and `sf1b` added as `b_r6_*`; "today" is now V-b1
+  after its fixes at f9fb776, `klc-vbfix`). LT-S agrees with rustc on
+  80 and accepts nothing rustc refuses but `og3b`, a sound store-back
+  that only Kl's copy semantics accepts (as `g14`). It refuses 12 that
+  rustc accepts, LT0g's 11 and `sp4`, and nothing that V-b1 after its
+  fixes accepts. The LT0g text: the boundary corpus (*LT0g*: 88 programs, the sixth round's `ns1`,
+  `ns2`, `ns1ok`, `tn1`, `lw1`, the two-leaves swap with and without a
+  free, `gr1` and `fg2` added as `b_r5_*`): agree with rustc on 77,
+  accept nothing rustc refuses, and refuse 11 that rustc accepts (LT0f's
+  10 and `fg2`, the forget form's cost). The LT0f text: the boundary corpus (*LT0f*: 79 programs, the fifth round's `sw5`,
+  `sw6`, `sw8`, `sp1`, `sp4`, `sp5`, `sp6`, `pr1`, `bx1` and `dy3` added
+  as `b_r4_*`): agree with rustc on 69, accept nothing rustc refuses,
+  refuse the same 10 costs. The LT0e text: the boundary corpus (~/.cache/kl-lt-tmp/corpus/boundary; *LT0e*: 69
+  programs, the recheck's eight probes `b_rev_*` and `remove`/`insert`
+  added): agree with rustc on 59, accept nothing rustc refuses, refuse
+  10 that rustc accepts (LT0d's 9 and `remove`). The LT0d text: 57
+  programs with Rust twins, the third verification's shapes added. LT-S's
+  verdicts by these rules agree with rustc on 48, accept nothing rustc
+  refuses, and refuse 9 that rustc accepts: `swap` through views and
+  `take` (rule 3b), by-value iteration (twice, rule 8), plus the 5
+  listed below. LT0c's 34 rows came out as before.
+  These are costs: a template (U), a body's `box dyn` (LT2), a setter
+  through a parameter (LT1+), two inputs (LT1), a closure moving an
+  owner (LT2);
+- probes `w09`–`w11`, `w14`, `w15` accepted; `s05`, `s06`, `s14`,
+  `s17`, `s22` and the verification's `s1`–`s5` refused.
+
+**What LT-S doesn't have** (each waits for the step that can check it):
+- a non-static `[dyn]str`/`[N]str` (`w18`) and a non-`'static` `box
+  dyn`, inferred in a body or written `+ 'a` (`w12`, `w13`, `w24`): LT2,
+  with LD49's value-based test;
+- setters and stores through views: LT1+;
+- two inputs: LT1;
+- views through generic code: LT2.
+
+### 38.6 What it wins, measured (Q5)
+
+#### 38.6.1 The baselines, exactly
+
+- **B1**: no lifetimes. V-b1 as built, then Vb1f-peek (§37.20's first
+  cost, the second verification's proposal) and V-b2 as §37.8–§37.10 plan
+  it (plain verdicts, plain mode, the library), each still to be designed
+  in its own rounds (§37.8 lists two BLOCKERs and two MAJORs open).
+- **B2**: LT1 alone (lifetimes in signatures and declarations, Kl's
+  elision, the store rule and effect, per-lifetime sets, views of
+  view-holding places), with rule 2 kept (no views in owners, globals or
+  trait objects) and generic code by V-b2's plain verdicts as B1. "Where a
+  signature returns or a struct stores a view" is exactly LT1's reach:
+  a setter's parameter names the stored lifetime, a result the returned
+  one.
+- **LT**: LT1 + LT2 + LT3. *Revised in LT0b* (LD41): LT-S + LT1 + LT1+
+  + LT2 + LT3. B2 is then LT1 + LT1+ with V-b2 for generic code, and the
+  steps' own reach is in §38.5.9's second table.
+
+#### 38.6.2 The V-b1 corpus (classify.py, classify.out)
+
+The 1000 programs of ~/.cache/kl-vb-tmp/corpus (§37.29): both accept
+394, both refuse 407, V-b1 refuses alone 199, V-b1 accepts alone 0. Each
+of the 199 is refused for its operation's reason (199 of 199 messages
+match the operation), so the classification is by operation:
+
+| Operation (V-b1's message) | Programs | LT | lifetimes written | B1 | B2 |
+|---|---|---|---|---|---|
+| `storedyn`: a `[dyn]` of view structs ("a [dyn] array's elements can't be a view") | 43 | LT-S | none | no | no |
+| `storebox`: `box s` ("a `box` can't hold an `S`") | 41 | LT-S | none | no | no |
+| `dyn`: `let d: *const dyn Show = &s` (VB43) | 40 | LT-S | none (E8: `+ 'p`) | sketched only (§37.11) | sketched only |
+| `foreign`: a setter `fn set(var self, t: F) { self.f = t; }` (VB45) | 34 | LT1+ | one (`t: F<'a>`) | no | yes |
+| `option`: `Some(s)` of an owning `S` (the mixed rule) | 22 | LT-S | none | no | no |
+| `tuple`: `(s, 1)` of an owning `S` (the mixed rule) | 19 | LT-S | none | no | no |
+| **Total** | **199** | **199** | **165 none, 34 one** | **0 (40 sketched)** | **34 (40 sketched)** |
+
+lt-progs/ holds the 199 in LT's form (the 34 setters' parameter
+rewritten, `t: str<'a>`, `t: []'a const i64`, `t: *'a [dyn]i64`, `t:
+Inner<'a>`, ...; the 165 unchanged) for LT's build to run against their
+Rust twins.
+
+*Added in LT0c.* The V-b1 corpus was regenerated during Vbf (1,200
+programs with the `byvalue`, `retvalue` and `traititem` operations;
+~/.cache/kl-vb-tmp/corpus/corpus-vbf1.out). V-b1 after its fixes refuses
+alone 234, all in the same six kinds (`storedyn` 49, `dyn` 48,
+`storebox` 46, `foreign` 39, `option` 26, `tuple` 26). LT accepts all
+234: LT-S 195 with nothing written, LT1+ the 39 setters. Of the 449
+both refuse, 126 are refused for a reason LT lifts (LT-S 97, LT1+ 29).
+classify.py and lt-progs (360 files) are regenerated from it. The 18
+programs V-b1 accepts alone are Kl's struct copies against Rust's
+E0382 (V-b1's matter, not LT's). The 1,000-program numbers of this
+section (199, 165, 34, 118) are LT0's measurement, kept as written.
+
+**The soundness half.** Of the 407 both refuse, 289 are refused by V-b1
+for a reason LT keeps (a loan conflict or a move); **118 are refused by
+V-b1 for a reason LT lifts** (the same six operations, with a follow-up
+that writes, frees or reads the source while the stored view lives:
+rustc E0502 45, E0499 28, E0505 26, E0506 19). LT must refuse each by its
+new loan rules (moves carrying loans, the store effect, the object's
+sets). They are in lt-progs/ too, and are the build's first soundness
+check (§38.9): LT-S must refuse the 93 of them whose operation it lifts,
+and LT1+ the 25 setters'.
+
+#### 38.6.3 The peek, cross-field stores, and `iter()`
+
+| Form | Probe | LT | B1 | B2 |
+|---|---|---|---|---|
+| the lexer's peek, `self.peeked = self.next_word()` | q49, `w05` | yes, nothing written (S1: a held copy of `'a`) | Vb1f-peek, a special rule still to be designed and attacked | yes |
+| `self.a = self.b`, both `[]const i64` | q12b, `w06` | yes | Vb1f-peek | yes |
+| "current section" (`self.section = name.text`) | q97 | yes | Vb1f-peek's proposed extension | yes |
+| a view made through a held view stored back (`self.at = &self.at.kids[0]`) | q52, `c01` | no (§38.2.4) | no | no |
+| `xs.iter().map(\|x\| *x * 2).sum()` | r01–r05, `w16` | yes, nothing written | V-b2: plain verdicts + plain mode + library | V-b2's |
+| a program's own borrowing iterator to generic code | `w17` | yes, `'x` in the bound's binding | V-b2 | V-b2's |
+| `collect` of view items into `[dyn]*const i64` | r06 | yes | no (rule 2) | no |
+| `iter_mut().peekable()`, `v.iter_mut().map(..)` | r13 | no (writable plain views through generic code: a later plain mode, LD14) | no (`Ro`-only) | no |
+| two live items of one `iter_mut()` | q43, r19 | no (one path `v[_]`, §9.4) | no | no |
+
+#### 38.6.4 §37.20's costs
+
+| §37.20's cost | LT | written | B1 | B2 |
+|---|---|---|---|---|
+| stored view structs (`[dyn]`, global, `box dyn`; q07, q24, q18, r23) | yes, but globals (`'static`) | `box dyn + 'a` in signatures | no | no |
+| setters through a view (q06, r10) | yes | `t: str<'a>` | no | yes |
+| swaps of view structs through views (VB8) | yes | one lifetime | no | yes |
+| two view inputs (q27) | yes | `<'a>` | no | yes |
+| mixed: an owning view struct in an `Option`/tuple; iterators as owners (q15, MINOR 3) | yes | | iterators only, if V-b2's round changes "owns" | as B1 |
+| the mark's spelling (q48: `Lexer<'a>`, `impl<'a> Lexer<'a>` refused) | yes | | no | yes |
+| two live items of one `iter_mut()` (q43) | no | | no | no |
+| the peek (q49) | yes | | Vb1f-peek | yes |
+| cross-field stores of held views (q12b, q49 yes; q52 no) | 2 of 3 | | Vb1f-peek: 2 of 3 | 2 of 3 |
+| trait objects of view structs (q19, q54) | yes | | sketched | sketched |
+| `self` methods can't write through held views (q60) | not a cost (Rust's E0596) | | | |
+| copies of `x` in `for x in &v` make the lend writable | no (J's walk) | | no | no |
+| coarse `held_of` (`g(p, p.src)` with a writable `H_p`) | with two lifetimes | `<'a, 'o>` | no | with two lifetimes |
+| a parser holding a view of its lexer (q41, `w21`) | yes | `Parser<'p, 'a>` | no | yes |
+| a closure capturing a view struct lends read-only held loans as writes | no (J's call rule) | | no | no |
+| `take(&lx.peeked)` on a local | yes | | no | yes |
+| `held_of` of a call result used directly (`lx_of(pr).src`) | yes (the signature gives it) | | no | yes |
+| a token passed to a `var self` method of a struct holding a writable view (q95, q97) | with two lifetimes | `<'a, 'o>` | per-part `H_p`, to be designed | with two lifetimes |
+| a program's own trait's provided methods on a view struct | yes | | V-b2 | V-b2 |
+| a view struct inside a tuple or `Option` advanced in place | yes | | no | yes |
+| a view struct whose drop glue reaches any `impl Drop` keeps its loans | no (Rust's drop check, no `may_dangle`) | | no | no |
+| by-value trait accessors on view structs (`fn nm(self: Self) -> str`) | through an associated type | `type Out = str<'a>` | no | no |
+| a deeper view stored through a writable part (q36) | no (Rust needs `unsafe` too) | | no | no |
+| `&lx.src` (VB7) | yes | `*str<'a>` in a parameter (E3) | no | yes |
+| `collect` of view items (r06) | yes | | no | no |
+| writable views through `Ro`-only templates (r13) | no (LD14) | | no | no |
+| items of `iter_mut()` side by side (r19) | no | | no | no |
+| no `Ord` for views (r17) | no (VB19's choice, not lifetimes) | | no | no |
+| per-field precision of a copy out of a view struct | with several lifetimes | | no | with several lifetimes |
+| `IntoIterator`, `chars()` | no (VB16, VB17) | | no | no |
+| copying a view struct holding a writable view out of a read-only view | not a cost (E0507) | | | |
+| closures capturing a `var` holding a plain view (JD6) | yes (LT1's `&` of view-holding locals; capture by view) | | no | yes |
+| closures returning views; per-field captures | no (LD17) | | no | no |
+
+Of the 33 rows, 2 aren't costs against rustc (q60's E0596, E0507's
+copy). Of the other 31, **LT wins 21**, 9 of them by writing a lifetime
+(setters, swaps, two inputs, `&lx.src` in a parameter, a by-value
+accessor's associated type, and 4 only with two or more named
+lifetimes: the parser over its lexer, a token beside a writable output,
+coarse `held_of`, per-field precision); **B2 wins 15** (LT1's rows);
+**B1 wins none by the design as it stands**: 2 more need Vb1f-peek, 1
+V-b2, 1 is sketched for V-b2's round. LT leaves 10: two live `iter_mut()`
+items (q43, r19: Kl's element paths), writable views through generic
+code (r13, LD14), the `for x in &v` copy, J's
+closure call rule, the drop check without `may_dangle`, q36's deeper
+view, `Ord` of views, `IntoIterator`/`chars()`, and closures returning
+views (with per-field captures). By step (*LT0b*, LD41):
+- LT-S wins 3 rows: stored view structs, the mixed rule, trait objects.
+- LT1 wins 9: two inputs, the mark's spelling, the peek, cross-field
+  read-only stores, coarse `held_of` and per-field precision (with two
+  lifetimes), q41's parser, a token beside a writable output, a call
+  result's held set.
+- LT1+ wins 6: setters, swaps through views, `take` on a local, a view
+  struct advanced in a tuple or `Option`, `&lx.src`, closures capturing
+  a `var` view.
+- LT2 wins 3: provided methods, by-value accessors through an associated
+  type, `collect`.
+
+### 38.7 What it costs (Q6)
+
+#### 38.7.1 The checker
+
+LT adds concepts on top of D's, none instead of them: labels on root
+loans, the outlives relation, per-lifetime sets (for types with two or
+more lifetimes), the store effect, the store rule's two cases, and (LT2)
+owners with loans, apartness of pushes, the "needs `'static`" verdict
+and the generic caller rules. V-b1's held machinery stays (as LT's
+one-lifetime case and as E6), and so do V-a's verdicts (for
+closure-held arguments). So a Kl programmer meets lifetimes only at
+signatures and declarations, but the checker's reader meets both
+systems: that is the price of the governing rule (LD9, LD27), and §38.13
+weighs it.
+
+Reviews (*revised in LT0b*, MAJOR 4). LT0 said LT1 was about V-b1's
+size with a smaller soundness surface and would need one or two design
+rounds. The first review found six BLOCKERs, four of them in LT1's
+part. Budget each step like V-b1:
+- LT1+ (flows and linked held sets): several rounds. It changes what
+  V-b1's snapshots mean, the assumption V-b1's own six rounds were
+  spent on.
+- LT1: two to four rounds.
+- LT-S: two or three rounds (owners with loans: V-a's VA8 and Vbf-1's
+  ground).
+- LT2's generic argument: two to four rounds.
+
+#### 38.7.2 Error messages (aim: rustc's clarity)
+
+Each names the lifetimes as written, or the elided one as the hover
+shows it, and points at both ends (where the view comes from, where it
+must live).
+
+```text error
+error: `t` may not live as long as `'a`, the lifetime of what `p` holds
+ --> main.kl:2:48
+  |
+2 | fn shrink<'a, 'b>(p: *Rest<'a>, t: str<'b>) { p.s = t; }
+  |                                                ^^^^^^^ `p.s` keeps views for `'a`; `t` is only known to live for `'b`
+note: a struct written through a view keeps the lifetime it was made with: whoever lent `p` still holds it as `Rest<'a>`
+help: give `t` the struct's lifetime, `t: str<'a>`, or declare `'b: 'a`
+```
+
+```text error
+error: cannot drop `b` while a view of it is in use
+ --> main.kl:8:10
+  |
+7 |     let l = longest(a[..], b[..]);
+  |                            ---- `b` is viewed here, and `longest`'s result keeps the view (both arguments are `'a`)
+8 |     drop(b);
+  |          ^ `b` is dropped here
+9 |     print(l, "\n");
+  |           - the result is used here
+```
+
+```text error
+error: `label` returns `s`, but its result's lifetime is `self`'s
+ --> main.kl:3:37
+  |
+3 |     fn label(self, s: str) -> str { s }
+  |                                     ^ `s` lives for its own lifetime
+note: with two view parameters, an elided result views the receiver (as in Rust)
+help: name the lifetime: `fn label<'b>(self, s: str<'b>) -> str<'b>`
+```
+
+```text error
+error: `T` must live for `'static` here, but `Rest` holds a view of `t`
+ --> main.kl:7:18
+  |
+7 |     let b = keep(Rest { s: t[..] });
+  |                  ^^^^^^^^^^^^^^^ this `Rest` views `t`
+note: `keep` puts its `x: T` in a `box dyn Show`, which is `+ 'static` (line 4)
+help: write `fn keep<'a, T: Show + 'a>(x: T) -> box dyn Show + 'a`
+```
+
+```text error
+error: `longest` returns a view, but has 2 view parameters it could view (`x`, `y`)
+ --> main.kl:1:4
+  |
+1 | fn longest(x: str, y: str) -> str {
+  |    ^^^^^^^
+help: name the lifetime the result lives for: `fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a>`
+```
+
+```text error
+error: `self.b` can't be stored in `self.a`: both are writable views `self` holds
+ --> main.kl:3:33
+  |
+3 |     fn same(var self) { self.a = self.b; }
+  |                                  ^^^^^^ a writable view of another part of `self`
+note: a struct's writable views stay apart (two of them viewing one place would let a write through one free what the other views)
+help: move it out with `take` or `swap`, or make the fields read-only (`[]const i64`)
+```
+
+The one-input rule's message keeps its text and gains the help (a
+tests/fail diagnostics change, listed in the status).
+
+#### 38.7.3 The guide
+
+- Chapter 6 (ownership and borrowing): "the one-input rule" becomes
+  "lifetimes and elision"; views stored in owners (LT2), the store
+  effect ("a setter names the struct's lifetime"), `'static`; the
+  second-class section shrinks to globals.
+- Chapter 5 (structs) and 8 (methods of view structs): `struct
+  Lexer<'a>` as a lifetime parameter, `impl<'a> Lexer<'a>`, held
+  elision ("a method's elided result views what the struct holds when it
+  returns only that"), setters.
+- Chapter 11 (closures) and the trait-object chapter: `box dyn Fn + 'a`,
+  E8's defaults.
+- Chapter 12 (iterators): `iter()`, `iter_mut()`, `bytes()`, items that
+  are views.
+- Chapter 15 and 21 (types, grammar, errors, known limitations).
+- A new chapter, "Lifetimes" (after 6): what a lifetime is in Kl's terms
+  (the loans a view carries), E1–E9 with the table of §38.4.2, when to
+  write one, the messages.
+- README: the language summary.
+
+#### 38.7.4 Tooling (LT3)
+
+- **Hover**: a signature with its elided lifetimes shown (`fn
+  next_word(var self) -> Option<str<'a>>`, "elided: views what `lx`
+  holds" as V-b1's hover says now); on a lifetime, its binder and
+  bounds; on a local, its type as written (lifetimes are inferred there).
+- **Rename** of `'a` (lsp_rename.rs; *LT0c*, NIT 1: renaming a
+  declaration's lifetime also renames its uses in `impl Lexer` bodies
+  that bind it implicitly, LD44): within its binder's scope (the
+  struct, the `impl` with its items, the function); a label of the same
+  name is never touched (labels are found by position: after `break`,
+  `continue`, or before `:` at a loop or block).
+- **Definition** of `'a`; **semantic tokens**: lifetime vs label.
+- **Quick fixes**: "name the lifetime the result lives for" (inserts
+  `<'a>` and the annotations on the candidates and the result), "give
+  `t` the struct's lifetime", "declare `'b: 'a`", "add `+ '_`", "write
+  `'static`", V-b1's mark fixes (adding `<'a>` to an unmarked struct).
+- **klc doc**: signatures and declarations as written (rustdoc's
+  choice), the "view struct" badge kept; a declared lifetime is listed
+  with its bounds.
+- **klc fmt**: §38.3.2's spacing; `src/fmt_tests.rs` gains the forms.
+- **Editors**: the TextMate and Vim grammars already colour `'a` (the
+  label rule); a lifetime scope in type positions
+  (`storage.modifier.lifetime.kl`) for themes that tell them apart, and
+  the VS Code extension's version and changelog.
+- **kl_lldb.py and DWARF**: nothing (types are lifetime-free).
+
+#### 38.7.5 Compile time
+
+Main's programs: E1–E9 run once per signature and declaration
+(names.rs; linear in the signature's size), and borrow.rs emits no new
+event (§38.4.5, item 3), so the cost is the signatures' pass: expected
+well under 1% (the V-b1 build measured +0.1 s on big201's 17.3 s with
+far more new code on its path). V-b1's programs: the same as V-b1 (E6
+reads `held_classes`, already computed). LT programs: the store effect
+adds a `Copy` per call with a shared lifetime, per-lifetime sets add one
+dataflow variable per extra lifetime per value, and LT2's "needs
+`'static`" verdict rides V-a's walk (about 10 ms per program that has
+generic code, V-a's figure). To measure in the build: the cmp corpus OLD
+vs NEW, u3_calc and the 145 KB lexer program of §37.29, and an LT corpus
+program with two-lifetime structs.
+
+### 38.8 The probes (Q7)
+
+~/.cache/kl-lt-tmp/probes: 76 programs, each with its form under LT
+(NAME.lt.kl), today's form (NAME.kl: lifetimes deleted, V-b1's mark
+kept; the same file when nothing is written) and its Rust twin (NAME.rs);
+gen.py, run.py, results.txt (today's verdicts from main's klc and V-b1's,
+rustc's, LT's expected one). By category:
+
+| Category | Probes | LT (designed) | rustc | today (V-b1) |
+|---|---|---|---|---|
+| G: the governing rule | 15 | 14 accept, 1 refuses (`g07`), each as V-b1 (and main where it parses) | 9 accept, 6 refuse (`g02`, `g03`, `g04`, `g06`, `g14` are Kl's elision and copies beyond Rust; `g07` both refuse) | 14 accept, 1 refuses |
+| W: wins | 25 | accept (13 with a lifetime written, 12 without) | accept, same output | 24 refuse; `w22` stripped of `impl<'a>` is V-b1's own form |
+| S: soundness | 29 | refuse (8 with a lifetime written, 21 without) | refuse | 27 refuse (most by a rule LT lifts); `s10` and `s20` stripped of their lifetimes are other, correct programs |
+| C: costs kept | 3 | refuse | accept | refuse |
+| X: syntax | 4 | 1 accepts (`x01`, labels beside lifetimes), 3 refuse | the same | `x01` and `x03` stripped accept |
+
+LT agrees with rustc on every probe but eight: five governing probes
+Kl accepts and rustc doesn't (`g02` the reach filter, `g03` a receiver
+that can't hold the result, `g04` a no-input `'static`, `g06` held
+elision, `g14` copies of writable views: Kl's meanings, kept), and the
+three costs (`c01` a view made through a held view, `c02` closures
+returning views, `c03` a view of a global as `'static`).
+
+*Added in LT0b.* results.txt now has a third column of today's
+verdicts, `vb1f`: V-b1 after its fixes Vbf-1 to Vbf-12. That klc is
+~/.cache/kl-lt-tmp/klc-vb1f, built from f12c834's tree, and its
+verdicts equal V-b1's on all 76 probes. The design review's 54 probes
+are in ~/.cache/kl-lt-tmp/probes/review:
+- run_review.sh runs them with main's klc, V-b1's, V-b1 after the fixes,
+  and rustc (today.txt);
+- expect.tsv gives LT0b's verdict for each, and summarize.py joins the
+  two into results.txt.
+
+LT0b agrees with rustc on all 22 of them that have a twin. The 12
+governing ones (`a1e`, `a3b`, `a3c`, `a4`, `a5d`, `a5f`, `d2`, `g3`,
+`h1`, `h3`, `m1`, `n2`) are accepted by main, V-b1 and V-b1 after the
+fixes, and LT0b keeps them. Of the 54, only `b4c` differs between V-b1
+and its fixed build: Vbf-2's use after free, refused since that fix. The
+probes are each LT0b rule's evidence (§38.14).
+
+*Added in LT0c.* The second verification's 25 probes are in
+~/.cache/kl-lt-tmp/probes/verify (run_verify.sh, today.txt,
+expect.tsv, results.txt). LT0c's verdicts agree with rustc on 11 of
+the 12 that have a twin. The twelfth is `e1`, where Kl's held elision
+accepts what rustc refuses (E0499), as `g06` does. The 8 governing
+ones (`e1`, `e1b`, `v1`, `v2`, `v3`, `v5`, `v7`, and `d1` refused) keep
+main's and V-b1-after-fixes' verdicts. In gen.py the probes whose values
+hold loans their types can't show (`w12`, `w13`, `w18`, `w24`, `s08`,
+`s13`) moved to LT2 (LD45).
+
+The soundness probes, one per new freedom: returned views (`s01` a
+local, `s02` `longest` with a dropped input, `s20` the wrong one of two
+lifetimes, `s21` the receiver rule), stored views (`s03` the setter's
+effect, `s04` invariance in the callee, `s18` a local into a parameter's
+target, `s24` writable fields aliased, `s25` through a pointer to a
+local), owners (`s05` `[dyn]`, `s06` `box`, `s17` two writable pushes,
+`s22` an `Option` mix, `s14` a `[dyn]`'s drop reading freed text), trait
+objects (`s07` the `'static` default, `s08` `+ 'a` then a drop, `s13` a
+boxed closure, `s26` a declaration's default), generic code (`s11` an
+inferred `'static`, `s12` the effect through `T`, `s16` `dup` of a
+writable view, `s23` `iter()` then a push, `s28` two copies through a
+generic literal, `s30` an iterator whose items are children of a
+writable view, held twice by a template: LD14's reason), statics and globals (`s09`, `s10` a `'static`
+coercion, `s15` a view of a global owner), and Kl's copies (`s19` a held
+child, `s27` the cursor's use after free). Interrupt handlers add no
+form of their own: a handler's body is a function's, its globals
+`'static` (`s15` is the global case; LT has no handler-specific rule).
+
+### 38.9 Steps, the split, the checks, the board
+
+*Revised in LT0c* (MINOR 2, LD55): the steps' **dependencies**, so
+each merge point is sound on its own:
+- **LT-S** stands alone: confined by type (§38.5.11), no flow, no
+  syntax. Its first commit is §38.5.11's audit list, with a unit test
+  per predicate (LD60).
+- **LT1** stands alone with LD48: no store that LT1+ would have to
+  route, and LD50's header rule.
+- **LT1+** needs LT1.
+- **LT2** needs LT1 (LD31's `'static` checks, `Ev::Ret` at `'static`
+  results). Without LT1+ it refuses a generic call with a loan-carrying
+  store effect (LD55).
+- **LT3** follows each.
+
+The corpus gains the **boundary corpus**
+(~/.cache/kl-lt-tmp/corpus/boundary: gen.py, run.sh, expect.tsv,
+results.txt, MINOR 3). It has 17 shapes that pass a view-holding owner
+or a `*dyn` of a view struct across a call by value or by view, a
+return, a template, a global, a `box dyn`, a store through a parameter
+or a second view, a closure by move, and a marked struct's field. Each
+shape has a follow-up of none or `drop(src)`, and each program has its
+Rust twin. LT-S's verdicts agree with rustc on 29 of the 34, accept
+none that rustc refuses, and refuse 5 that rustc accepts (the costs of
+§38.5.11). LT1's, LT1+'s and LT2's build each extend it with their own
+boundaries (named results, setters through views and pointers, generic
+bounds, `+ 'a` objects), seeded by the verification's probes.
+
+*Revised in LT0b* (LD41, MAJOR 3, MAJOR 4). The steps are now five,
+merged in order: **LT-S, LT1, LT1+, LT2, LT3**. §38.5.9 gives their
+sizes and reach. Each starts from main after V-b1 **and its fixes
+Vbf-1 to Vbf-12** have merged (LD40); §38.8's probes were rerun against
+that V-b1. Each goes by milestone I's route. In order:
+- **LT-S**: §38.5.6 and §38.5.7 in concrete code, with LD31/LD32 for
+  `[dyn]str` locals. Rule 2 and the mixed rule are lifted, VB43 too.
+  Wins 165 of the 199.
+- **LT1**: §38.3, §38.4, §38.5.1, §38.5.2, results by §38.5.3, S1
+  without its local case, S2, §38.5.10. Wins the peek, two inputs,
+  `longest`, two-lifetime structs and `impl<'a>`.
+- **LT1+**: the store effect, S1's local case, §38.5.5's views of
+  view-holding places and linked held sets. Wins the 34 setters and
+  `&lx.src`.
+- **LT2**: §38.5.8 and the library.
+- **LT3**.
+
+The rest of this section is LT0's three-milestone text, kept for the
+record. Its LT1 is now LT1 + LT1+, and its LT2 is now LT-S + LT2.
+
+**Three milestones, merged in order** (LD29, superseded by LD41), each
+by milestone I's route (design rounds, the build, core and tools
+reviews with a verification, the board, the merge):
+
+- **LT1, lifetimes in concrete code** (branch `lifetimes`, after V-b1's
+  merge): LT1a the syntax, `Regions`, E1–E9 and the declarations'
+  checks, with borrow.rs still V-b1's (every LT-only program refused by a
+  "not yet" error, every main and V-b1 program unchanged: the governing
+  check passes with 0 differences before any checking rule changes);
+  LT1b the checker (labels, outlives, per-lifetime sets, results by
+  lifetime, the store effect and rule, views of view-holding places);
+  LT1c LT1's tools and docs. Wins: the 34 setters, the peek, q12b, q97,
+  two inputs, `longest`, swaps, `&lx.src`, `take` on a local, two-lifetime
+  parsers. Supersedes Vb1f-peek (LD28).
+- **LT2, views stored and passed** (branch `lifetimes2`): LT2a owners with
+  loans (rule 2 and the mixed rule lifted, apartness of pushes, drops,
+  globals `'static`); LT2b trait objects (`+ 'a`, E8, VB43 lifted); LT2c
+  generic code (the "needs `'static`" verdict, read-only plain type
+  arguments only, results and effects by type parameter,
+  associated types with lifetimes); LT2d the library (`iter`,
+  `iter_mut`, `bytes`, `copied`, `cloned`, `Sum`/`Product`). Wins: the
+  other 165 corpus refusals, `xs.iter()` through generic code, `collect`
+  of views, boxed closures that view. Supersedes V-b2 (LD28).
+- **LT3, the tools and the guide**: hover, rename, definition, semantic
+  tokens, quick fixes, `klc doc`, `klc fmt`, the grammars and the
+  extension, the "Lifetimes" chapter and the chapters of §38.7.3.
+
+**Why the cut there**: LT1 changes only concrete code's checking and adds
+no storage place, so its soundness argument is D's with labels (S1, S2,
+the effect), reviewable alone, and it already answers the lexer's costs
+users meet first. LT2 is where Kl's views stop being second-class and
+generic code takes plain views: the argument of §38.5.8 is the riskiest
+part and deserves its own rounds, as V-a's did. B2 is LT1 alone; if LT2's
+rounds don't converge, LT1 stands on its own.
+
+**The governing-rule check** (each step; ~/.cache/kl-closures-tmp/cmp/
+cmp.py, OLD = main's klc after V-b1's merge, NEW = the step's): main's
+tree with tests/checked, tests/doc, tests/lsp, tests/shim and the
+guide's extracted programs, plain, `-g` and `--checked`, each target its
+`// targets:`; IR byte for byte, diagnostics text for text, run output.
+Expected: 0 newly refused, 0 IR differences, 0 output differences;
+diagnostics changed only in refused programs, each listed (the one-input
+rule's new help; V-b1's "`'a` only marks the declaration" refusals,
+which LT accepts or replaces; VB45's message, now the store rule's).
+Also rerun: V-a's (1090), E's (1089), Y's (945 + 75) and V-b1's corpora
+(1000), every one identical for OLD's accepted programs. tests/ir.sums
+only added to.
+
+**The corpora.**
+- The V-b1 corpus in LT's form (~/.cache/kl-lt-tmp/corpus/lt-progs, 317
+  programs): LT1 must accept the 34 setters with rustc's output and
+  refuse the 25 setter programs of the 118 (the `foreign` rows), the
+  rest keep V-b1's verdicts; LT2 must accept all 199 (outputs equal, the
+  same under `--checked --leak-check`, no leaks) and refuse all 118.
+- A new LT corpus (gen.py in ~/.cache/kl-lt-tmp/corpus, written with the
+  build, about 1,500 programs with Rust twins): the product of a lifetime
+  shape (one or two lifetimes, named or elided; a struct, a function, an
+  `impl`; held or place results), a use (store through a view, setter,
+  swap, owner holding views, trait object with or without `+ 'a`, generic
+  `T` with or without a `'static` sink, a two-lifetime struct read), and
+  a follow-up (none, read, write, free, drop in a block, `drop` of the
+  holder). Target: 0 accepted by LT alone but the listed Kl-only kinds
+  (§38.8's `g02`–`g14` shapes); refused by LT alone only in §38.6.4's
+  nine kinds; every accepted program's output equal to its twin's.
+- The probes (§38.8) become tests: tests/run/lifetimes_*.kl for each
+  probe LT accepts (with the twin's output), tests/fail/lifetimes_*.kl
+  for each it refuses.
+
+**The board**: no runtime change and no IR change for existing programs;
+LT2's library region is new code only for programs naming it. Kits at
+the end of each milestone (tests/board.sh normal and `KL_CHECKED=1`, bare
+metal and its checked form, board-native, board-check --boot), for the
+supervisor to run; nothing for the board in the design.
+
+### 38.10 Invariants for a reviewer to attack
+
+1. **The governing rule** (§38.4.5): a program with no lifetime but
+   V-b1's marks reaches no new parse, no new elision answer and no new
+   checker event; each LT path is keyed on a written lifetime, a lifetime
+   two parameters share by writing it, a type with two or more lifetimes,
+   or a site main or V-b1 refuses.
+2. **Lifetimes never enter `Type` or the typed tree's types**; mono.rs,
+   lower.rs, drops.rs, hoist.rs and DWARF see V-b1's input, so IR is a
+   function of the lifetime-free program.
+3. **E1–E9 reproduce §9.5, §9.2's static `str`s and V-b1's held classes**
+   on every signature main or V-b1 accepts; they differ from Rust's
+   rules only by E2's reach filter, E3, E4, E6 and E7, each of which
+   accepts where Rust refuses but for E3, which keeps main's meaning
+   (`w07`).
+4. **Every placeholder loan carries one label**, and a returned view is
+   accepted only if each of its loans is static, or a copy of or a view
+   made through a placeholder whose label outlives the result position's
+   lifetime (§38.5.1); the caller gets a child unless every returned loan
+   is a copy (LD20). A view made through a placeholder is never stored
+   at a lifetime of the signature (S1).
+5. **The store rule**: through a view, a view position of lifetime `'a`
+   takes only a value whose loans live for `'a` (S1), or, at a local of
+   this function, any value whose loans then flow into that local's `'a`
+   set; and a writable view only from outside the holder or within the
+   same part (S2).
+6. **The store effect is complete** (*revised in LT0b*): at a call,
+   every argument set the callee's **outlives closure** routes into an
+   invariant position under a writable view reaches the position's
+   holder. That covers a lifetime `'y: 'a`, an equal lifetime, another
+   position of the same argument, and LT2's `T: 'a`. The holder means
+   every root of the position's path (place loans followed through each
+   view level) and every held set linked to those roots. It is checked
+   against the caller's placeholder where a root is a parameter's
+   target; a root it can't follow refuses.
+7. **Per-lifetime sets cover what they stand for**: each of a value's
+   sets holds every loan of the views at that lifetime's positions, at
+   every program point (V-b1's VB47/VB53/VB58 rules, per set); a read at
+   a position of lifetime `Li` copies set `Li`. *Revised in LT0b*: a
+   held set of a view covers its target's **current** loans, because a
+   flow into a place reaches every held set whose origins include it
+   (LD34). A value copy covers the loans it was made with.
+8. **Kl's read-only coercion stays a copy** (LD21), and no rule treats a
+   view made through a held read-only view as the held lifetime.
+9. **Every aggregate holding views holds them apart** (TH, LT2's pushes
+   and element stores included).
+10. **An owner holding views carries their loans through every move**,
+    and its drop is a use and a `LendHeld` of them exactly when its drop
+    glue reaches an `impl Drop` or is unknown (`box dyn`).
+11. **`box dyn Tr` written without `+ 'a` outside a body holds no loans**
+    (YD3), and a coercion to `+ 'a` copies every set of the concrete
+    value into the object's.
+12. **A type parameter that reaches a `'static` sink** (in its template
+    or any callee, through closures and coercions) gets no argument with
+    loans; **no type argument holds a writable plain view** at any depth
+    (*revised in LT0b*: through arrays, `[dyn]`, boxes, tuples,
+    `Option`s, `Result`s, enums and generic instances, and no `*dyn` or
+    non-`'static` `box dyn` at all, LD37)
+    (`holds_writable`), so nothing a template does can invalidate a view
+    a `T` holds, and a template's copies of a `T` alias only read-only
+    views.
+13. **Globals and `shared` variables hold `'static` values only**, and a
+    view of a global is never `'static`.
+14. **own.rs's static judgement is main's wherever main had one**; a
+    `[dyn]str` or `[N]str` local holds loans only from LT2 on, and then
+    only when own.rs would have refused a direct store into it, its
+    address is taken by one of LT's new forms, or a flow reaches it
+    (LD25 as revised in LT0b); a `str` reaching a `'static` sink passes
+    own.rs and borrow.rs's roots (LD47).
+15. **E6 gives `'a` exactly when `held_classes` gives held copy or held
+    child**, and LD20's copy/child at the caller is the callee's class
+    for that result lifetime, for named and elided signatures alike.
+16. **Labels and lifetimes never share a position**: a label token is a
+    lifetime only in a type, a generics list, a bound or after `+`
+    following a `dyn` trait.
+17. **`'static` positions hold static values** (*added in LT0b*, LD31):
+    at every call kind and literal, an argument at a position the
+    callee's Regions label `'static` (written, E3, E4, an `impl`
+    header's) is own.rs-static if a `str`, and has an empty set
+    otherwise.
+18. **own.rs reads a `str` as static only from a `'static` position or a
+    static local** (LD32); a local whose address LT lets be taken, or
+    that a flow reaches, is not static, and a call's `str` result is
+    static only when everything its lifetime routes from is.
+19. **An `impl` method's Regions are its trait method's** (LD35), so a
+    call through a bound, through `dyn` and a concrete call all route
+    the same loans; a written lifetime matches the trait's.
+20. **A function value's `fn` type covers its item** (LD36): its routing
+    is a superset of the item's, it keeps the item's `'static` positions,
+    and the item has no store effect.
+21. **One outlives closure per function** (LD33: declared, implied,
+    equal, `T: 'x`, `'static`) decides `Ev::Ret`, S1, result routing and
+    the store effect alike.
+22. **In LT-S every value holding loans is view-like by its type**
+    (*added in LT0c*, LD45): `[dyn]str`, `[N]str` and `box dyn` hold
+    none, so main's type-keyed gates are LT-S's complete boundary.
+23. **In LT-S no loan enters a viewed place** (LD46): stores of loans
+    into a view-holding owner are element assignments on a local (no
+    other view of it live); through a view only VB45's.
+24. **In LT1 a store through a view copies only the target position's
+    own placeholder** (LD48); every store from another parameter or
+    position is LT1+'s.
+25. **A trait `impl`'s header constrains no lifetime** (LD50), so every
+    `dyn` coercion and instantiation is as valid as the `impl` says.
+26. **A flow reaches every variable holding a loan of an overlapping
+    place** (LD53), wherever the copy was made (closure, object, owner,
+    held set).
+27. **A template's type parameters are related through their bounds**
+    (LD51): routing takes every argument whose type holds a type
+    parameter.
+28. **The audit list is complete** (*added in LT0d*, LD60): every type
+    predicate that LT-S's shapes reach has an arm for owners, or keeps
+    its default for a stated reason; the build's unit tests fix each
+    verdict.
+29. **A `*dyn` holds its loans in its own set** (LD57); nothing reads a
+    hidden `held_of` for a value that isn't a `*`/`[]` of a rule 4
+    target.
+30. **Every view of a rule 4 target holds the target's held set in its
+    own set** (*added in LT0e*, MINOR 2), at every formation site: `&`,
+    VB46's parameters, `ForEachRef`, `&all[i]`, `all[..]`, `&*b` and
+    `&b.f` of a `box S`, and **every view made from one** (*LT0f*, NIT
+    2): a copy, a reborrow or reslice through it (`&p[i]`, `p[a..b]`,
+    `&*p` with `p: *[dyn]S` or `[]S`), a closure's capture of it, and a
+    call's view result. Rule 7's coercion copies the view's own set, so
+    it is complete only if this holds. Each formation site gets an
+    `n1`-shaped test.
+31. **Every per-path record over-approximates its holder after every
+    LT-S store and exchange** (*added in LT0f*, LD67, LD68; *revised in
+    LT0g*, LD72):
+    - *revised in LT0h* (LD75): swaps are V-b1's: two places of one
+      local forget all of its records and give it a fresh `Vid`
+      (`forget_facts`); two whole locals take each other's value exactly
+      by single-source `Copy`s, with `vids`, `origin` and `inh`; a part
+      with another local is TH's `ElemAssign` (in-leaf flag for owners)
+      plus a single-source `Copy` on the whole side;
+    - every swap fires its local's taint (its snapshots are reads);
+    - a store inside a leaf unions, and is checked unconditionally where
+      made; only a whole-leaf store replaces;
+    - no record lies below a leaf;
+    - a fact survives a store only where it is re-proven;
+    - `vids`, `origin`, `partial` and `inh` follow the events as V-b1's
+      Vbf-21 built them (*revised in LT0j*, LD76):
+      - `vids` are V-b1's: a single-source `Copy` passes the `Vid` on,
+        and a multi-source `Copy` or a join gives a fresh one;
+      - `partial` is set by `Part`, passed on by a single-source `Copy`,
+        cleared by any other definition, and unioned at joins;
+      - `Part` and VB45 read only `whole_origin` (`origin`; else None for
+        a partial value; else the whole `Vid`);
+      - VB45 needs the via base's `whole_origin` known and exact, and the
+        stored value's `origin` (of any exactness) within the base's path
+        plus the field's;
+    - an in-leaf `ElemAssign` adds no fact at or below its leaf, and
+      keeps a leaf fact only where it is re-proven (LD77).
+
+### 38.11 Decisions (decided by Claude, for Graham to review)
+
+- **LD1. A lifetime is a name for a set of loans** (Polonius's origins):
+  bodies are inferred by borrow.rs's dataflow as now, signatures label
+  placeholder loans, and three checks use an outlives relation. Why:
+  Kl's checker already computes the sets; naming them at the boundaries
+  is all Rust's system adds, so no region solver is needed.
+- **LD2. Views become first-class with LT2** (rule 2 kept only for
+  globals, which hold `'static`). Why: a lifetime says how long a stored
+  view may be used, which is what rule 2 lacked; 165 of the corpus's 199
+  refusals are rule 2 or the mixed rule. *Revised in LT0b* (LD41): in
+  LT-S, before any lifetime is written. Inside a body the lifetime is
+  inferred, and the boundaries keep §9.5's and V-b1's rules with E3/E8's
+  defaults; so this lift turns out not to need named lifetimes.
+- **LD3. `*'a T`, `*'a const T`, `[]'a T`, `[]'a const T`, `str<'a>`,
+  `*'p dyn Tr + 'a`, `box dyn Tr + 'a`.** Why: the lifetime where a Rust
+  reader looks (after the sigil that is Kl's `&`); `str` has no sigil and
+  takes it as an argument, as a struct does.
+- **LD4. Labels and lifetimes are separate namespaces.** Why: they never
+  meet in one position; a `'a:` loop inside `fn f<'a>` is harmless
+  (rustc accepts it too).
+- **LD5. V-b1's mark is the struct's first lifetime parameter**; more may
+  be declared (`Two<'a, 'b>`), lifetimes before type parameters; uses
+  may write them (`Lexer<'a>`) or not (elided). Why: Graham's VB25
+  spelling becomes Rust's meaning, and no V-b1 program changes.
+- **LD6. `impl Lexer` binds the declaration's lifetime names** for the
+  receiver and in written lifetimes, while the bare name and `Self` in
+  other signature positions stay elided; `impl<'a> Lexer<'a>` is also
+  accepted. Why: V-b1's `impl Lexer` must keep working, and a setter
+  needs a way to name `'a` without rewriting the header (`w01`); Rust
+  2018 has `impl Lexer<'_>`, whose lifetime can't be named.
+- **LD7. Struct-field elision**: with one lifetime parameter, an elided
+  field view takes it; with none, `str` is `'static` and other views
+  keep main's refusal; with two or more, an elided field is an error.
+  Why: V-b1's marked structs elide every field (Rust requires the names
+  there); unmarked ones keep main's static meaning.
+- **LD8. An elided `str` in a storage position is `'static`** (E3), not
+  fresh. Why: main's programs read `*q` of a `*str`, `xs[0]` of a
+  `[]const str` and a static struct's field as static (p/n3, `g05`,
+  `g10`); a fresh lifetime would refuse them. The cost: `fn bump(p:
+  *str)` taking `&lx.src` must write `p: *str<'a>` where Rust elides it
+  (`w07`).
+- **LD9. Output elision: E2 by reach before E5, E4 `'static`, and E6 held
+  elision** for views of view structs. Why: each is the rule main or
+  V-b1 applies; E6 keeps V-b1's elided held results, never stricter than
+  Rust's rule 3 (§38.4.3). The rejected alternative (Rust's rule 3, V-b1
+  programs rewritten) would save about 120 lines of `held_classes` and
+  break the governing rule. *Revised in LT0b* (BLOCKER 4, MAJOR 1): E6
+  for inherent methods only (LD35), and E2's candidates as LD38.
+- **LD10. A view of a global is never `'static`** (main's §9.5 kept).
+  Why: globals holding owners can be emptied by any function (`take(&G)`);
+  Rust's `&'static` of an immutable static has no Kl counterpart worth
+  the rule (`c03`, a cost).
+- **LD11** (*revised in LT0c*: a body's inferred bound, and every
+  non-`'static` object, from LT2 on, LD45/LD49). **Trait objects' lifetime defaults are Rust's** (RFC 599/1156):
+  `box dyn Tr` is `+ 'static` in signatures, declarations and globals,
+  `*'p dyn Tr` is `+ 'p`, a body's is inferred. Why: YD3 is exactly the
+  declaration default, so Y's programs keep their meaning; the body
+  default is what rustc does (`w24`).
+- **LD12. A lifetime elided in a bound's binding**: `str` is `'static`
+  (main's `Iterator<Item = str>`), any other view is an error asking for
+  a name (Rust's E0637). Why: main's only meaning, and no guess where
+  main had none (`w17`).
+- **LD13. TH's apartness for every aggregate holding views** (`[dyn]`,
+  arrays, boxes, `Option`s with owners). Why: TH's argument (one view,
+  parts apart) is what makes an aggregate one loan set; pushes are its
+  element assignments (`s17`).
+- **LD14. Only read-only plain views pass through generic code in LT2**;
+  a writable one (`*i64`, `iter_mut()`'s `IterMut`, a view struct
+  holding one) keeps U's refusal. Why: in Kl a call result may be a
+  child of a writable held loan, invalidated by the next write through
+  it, which a template can't see (§38.5.8, rule 2); and a template's
+  copy of a writable view would break TH's apartness (`dup`, `s16`).
+  Admitting them needs V-b2's plain mode (tier W only), a later step.
+  *Revised in LT0b*: the test is LD37's.
+- **LD15. `T: 'static` is inferred from template bodies, not written**;
+  `T: 'a` may be written; implied bounds come from well-formedness. Why:
+  main's templates that box a `T` as `box dyn Tr` never wrote a bound,
+  and must still compile; the instance is refused instead (`s11`; rustc
+  refuses the template).
+- **LD16. Generic code takes read-only plain views without a second
+  check of the template**: results and store effects by type parameter,
+  LD14, LD15. Why: parametricity (§38.5.8): a template can't take a view
+  out of a `T`, write one in or make one through it, and can't
+  invalidate a read-only one; for those, V-b2's plain mode was the price
+  of having no lifetimes to say what crosses the boundary.
+- **LD17. Closures returning views stay out**; `fn` types and `Fn`
+  bounds elide as signatures (implicit higher-ranked), and no `for<'a>`
+  is written. Why: J's closure model has no place for a returned view's
+  loans, and Rust's own closures need a helper for it (`c02`).
+- **LD18. No lifetime parameters on traits**; methods may have their
+  own, `impl`s and associated types may name the `impl`'s. Why: covers
+  every probe and corpus form; a trait's lifetime parameter adds variance
+  questions for little (by-value accessors go through an associated
+  type).
+- **LD19. Per-lifetime loan sets** for values of types with two or more
+  lifetimes; one set, or V-b1's pair, otherwise. Why: two-lifetime
+  structs are useless without it (`w04`, `w21`); V-b1's programs keep
+  their variables.
+- **LD20. A call's result is a copy or a child of the arguments at its
+  lifetime by the callee's body**, for named and elided signatures alike
+  (V-b1's classes). Why: Kl's copies of writable loans may coexist, a
+  child is what conflicts with a write through the parent (VB28); the
+  signature can't say which. *Revised in LT0b* (MAJOR 3, LD40): a call
+  with no body (a bound's method, a `dyn` call, a function value) is a
+  child at every result lifetime.
+- **LD21. Kl's read-only coercion stays a copy of the loan**, so a view
+  made through a held view is never the held lifetime. Why: main's
+  programs write through `p` while `let q: *const _ = p` lives (`g14`);
+  `c01` (q52) stays a cost, `s27` is the use after free it prevents.
+- **LD22. The store effect**: where a writable view's target and another
+  argument share a lifetime (or type parameter), that argument's loans
+  flow into the holder at the call, or are checked against the caller's
+  placeholder. Why: it is Rust's invariance stated on loans, the missing
+  caller-side half §37.20 named for setters. *Revised in LT0b* (BLOCKERs
+  2, 3): routed by the outlives closure, not a shared name (LD33), into
+  every root and linked held set (LD34); LT1+ only (LD41).
+- **LD23. The mixed rule is lifted** in LT2: an owner may hold views.
+  Why: 41 of the corpus's refusals; V-b1 already handles owning view
+  structs, and an owner holding views is the same value.
+- **LD24. `'_` means "elided here" everywhere.** Why: one meaning; in an
+  output it is E2–E6's answer, as Rust's is its rules' answer.
+- **LD25** (*revised in LT0c*: from LT2 on; LT-S and LT1 keep main's
+  judgement, LD45). **A `[dyn]str` or `[N]str` local is static unless own.rs would
+  refuse one of its stores** (then, with LT2, it holds loans). Why: a
+  local main accepts must keep every meaning (no new loans on it); one
+  main refuses becomes Rust's `Vec<&str>`. *Revised in LT0b* (BLOCKER 1):
+  and unless its address is taken by one of LT's new forms or a flow
+  reaches it (§38.4.4); own.rs's direct stores alone miss stores through
+  `&ws`.
+- **LD26. Lifetimes live in side tables (`Regions`), never in `Type`.**
+  Why: mono and codegen can't change, and type equality, symbols and
+  layouts need no erasure pass.
+- **LD27. V-a's verdict stays for closure-held arguments.** Why: the
+  governing rule for V-a's programs is then by construction; merging it
+  into LT2's rules (they overlap) is a later cleanup, not LT.
+- **LD28. V-b2 (§37.8–§37.10) and Vb1f-peek are superseded**: not
+  designed further, not built, but for V-b2's plain mode in its tier W,
+  which a later step may build to let writable plain views through
+  generic code (LD14). Why: LT1 covers the peek by S1, LT2 the borrowing
+  iterators over read-only views by LD16 and the library; V-b2's open
+  BLOCKERs and MAJORs dissolve for read-only views (§38.5.8).
+- **LD29** (*superseded in LT0b by LD41*). **Three milestones, LT1, LT2, LT3, merged in order.** Why: LT1's
+  argument is small and its wins are the ones users meet first; LT2's
+  generic argument needs its own rounds; B2 = LT1 is a fallback that
+  stands alone.
+- **LD30. The store rule (S1 outlives, S2 apartness for writable views)
+  replaces VB45.** Why: VB45's two cases are S1's special cases; S2 is
+  VB45's same-part condition, kept for writable views only, where Rust
+  refuses too (`s24`).
+
+*Added in LT0b (the design review's answers, §38.14):*
+
+- **LD31. `'static` positions are checked at the caller**: at every
+  call kind and every literal, an argument at a position the callee's
+  Regions label `'static` must be static there (own.rs for a `str`, an
+  empty set otherwise). Why: LT's checker has no subtyping, so every
+  promise a signature makes (E3, a written `'static`, `impl Rest<'static>`)
+  needs a caller-side check; without it `a1` and `e1` are uses after
+  free.
+- **LD32. own.rs reads by positions**: a `str` read from a place is
+  static only when the place's position is `'static` or the place is a
+  static local; a call's `str` result only when everything its lifetime
+  routes from is static. Why: main's "read from storage is static" was
+  right only because main had no pointer to a non-static `str`; on
+  main's programs the two readings agree (every storage position is E3's
+  `'static`).
+- **LD33. One outlives closure routes everything**: results and effects
+  get every argument set at `'y` with `'y: 'x` (declared, implied, equal)
+  and every argument of `T` with `T: 'x`. Why: the callee's checks accept
+  by that closure, so the caller must route by it (`a2`, `a2b`, `j1`,
+  `j2`, `e2b`).
+- **LD34** (*superseded in LT0c by LD53*). **Held sets are linked to their origins**: a flow into a place
+  reaches every held set that snapshotted it; roots are followed through
+  place loans; an unknown root or origin fails closed. Why: flows change
+  a viewed place's loans, which V-b1's snapshots assumed couldn't happen
+  (`f1`–`f3`). Rejected: killing stale held sets (fail closed on use),
+  simpler but refusing `f2`-like programs rustc accepts while the source
+  lives.
+- **LD35** (*revised in LT0c* by LD52: concrete calls route by the
+  `impl`'s held class). **An `impl` method's Regions are its trait method's**; written
+  lifetimes must match up to renaming; E6 is for inherent methods. Why:
+  templates and `dyn` calls see the trait's signature, concrete calls
+  (Vbf-2) the `impl`'s, and they must agree (`g1`, `g2`). Rust's "at
+  least as general" is refused for simplicity (a cost: an `impl` more
+  general than its trait must restate the trait's lifetimes).
+- **LD36. A function value's `fn` type must cover its item**: routing
+  a superset, `'static` positions kept, no store effect; otherwise "call
+  it directly, or wrap it in a closure". Why: a `fn` type carries no
+  lifetimes (LD26), so an indirect call can't make an effect or check a
+  written `'static` (`a5`, `a5e`); main's items always pass.
+- **LD37. `holds_writable` looks inside owners, and a non-`'static`
+  object counts as writable.** Why: LT-S lets owners hold views, so
+  V-b1's test missed `n1`, `i1`, `i2`. The review's narrower rule (no
+  result made through a writable held loan in a trait `impl`) isn't
+  needed once no type argument holds one, and would refuse V-b1's own
+  trait `impl`s' concrete uses.
+- **LD38. E2's candidates are all input lifetimes**: elided, written,
+  `impl`-bound, and a by-value `Self`'s. Why: V-b1's `m1` and `fn
+  new(src: str<'a>) -> Lexer`; Rust's rule 2 counts all input lifetimes.
+- **LD39. E3 wins inside a field's storage positions**: a marked
+  struct's `[dyn]str` is `[dyn]str<'static>`; write `[dyn]str<'a>` for
+  views. Why: V-b1's reading (`h1`, `h2`); the other reading is a use
+  after free through a global.
+- **LD40. LT builds on V-b1 with Vbf-1 to Vbf-12** (§38.14, MAJOR 3), and
+  a call with no body routes children. Why: LT's E7 `Item` lifetime and
+  concrete trait calls assume Vbf-2's `impl` resolution, LT-S's owners
+  Vbf-1's consume path and Vbf-1b's drops, S1's local case Vbf-7's whole
+  writes, the swap flows Vbf-8's place-only swap.
+- **LD41** (*revised in LT0c*: with LD55's dependencies). **Five steps: LT-S, LT1, LT1+, LT2, LT3** (replaces LD29). Why:
+  the 165 storage programs need no lifetime syntax and are the cheapest
+  win (+1,750); named lifetimes without flows (LT1) are Graham's
+  preference with half the review's BLOCKERs; the flows (LT1+) carry the
+  other half and win the 34 setters, so they get their own rounds and
+  Graham's go-ahead after LT1 is measured.
+- **LD42** (*revised in LT0c*: Kl has no `replace`). **S2 exempts moves**: a value moved out by `take`, and
+  the two sides of a `swap` of two parts, are apart. Why: no alias
+  remains (`l1`, `l2`; rustc accepts both).
+- **LD43. A result typed by a bare type parameter is a copy** of the `T`
+  positions' sets. Why: parametricity: a template can only return a `T`
+  it was given; makes `self.s = id(self.s)` S1's copy case (MINOR 2).
+- **LD44. An `impl`'s lifetimes, implicit (LD6) or written, can't be
+  shadowed by a method's** (Rust's E0496); LT3's rename of a
+  declaration's lifetime renames its uses in `impl` bodies too. Why: LD6's
+  implicit names need a stated scope (MINOR 3).
+
+*Added in LT0c (the second verification's answers, §38.15):*
+
+- **LD45. LT-S stores only type-visible views**. A view-holding owner is
+  view-like by its type; a bare `str` element stays static storage and a
+  `box dyn` stays `'static` (also in bodies). LT-S and LT1 refuse a
+  written non-`'static` lifetime inside an owner (`[dyn]str<'a>`, `box
+  dyn Tr + 'a`): "needs LT2". Why: under LD26, a value whose loans its
+  type can't show passes every type-keyed gate main has (`s1`, `s2`,
+  `s5`). Keeping LT-S's values type-visible makes main's gates its
+  boundary, which costs none of the 165.
+- **LD46. LT-S has no flow**: loans enter a view-holding owner only by
+  element assignment on a local; through a view only VB45's stores. Why:
+  a store through a view of an owner is a flow, and flows need LT1+'s
+  machinery (`s4`); the corpus's 165 need none.
+- **LD47. A `str` going to a `'static` sink passes own.rs and borrow.rs's
+  roots**: no loan rooted at a non-static local or a non-`'static`
+  placeholder. Why: own.rs can't tell what a body-local view points at
+  (`s3`); main's `v1`, `v7`, `g11` root at static locals and pass.
+- **LD48. In LT1, S1 copies only the target position's own
+  placeholder**. Every other store into a held part is "a setter needs
+  LT1+". Why: "any placeholder `'y: 'a`" accepts setters whose caller
+  side only LT1+ routes (`s03` in LT1).
+- **LD49. A type argument or `'static`-position argument of a `box dyn`,
+  `[dyn]str` or `[N]str` type is judged by its value at the call** (LT2):
+  an empty set is plain data, otherwise a plain view, writable if a `box
+  dyn`. Why: `Type` can't show their bounds (LD26); main's `v2`, `v3`
+  (empty sets) keep their verdicts.
+- **LD50. A trait `impl`'s header (and `impl Drop`'s) names only
+  distinct lifetime parameters**: no `'static`, repeat or bound;
+  inherent `impl`s may. Why: selection by lifetime-free `Type` makes a
+  trait `impl` hold for every instance, and `dyn`/template calls never
+  check its header (`h1`, `h2`); main's `impl Drop for Bag<i64>` rule
+  (`v9`), extended.
+- **LD51. Bounds are a channel**: a template's type parameter mentions
+  every type parameter its bounds mention, transitively; LT2 routes
+  conservatively (a writable view holding an opaque type parameter is a
+  holder for every argument holding one; a result holding one takes all
+  of them). Why: `C: Sink<T>` relates `C` and `T` in no type (`g1`,
+  `g2`).
+- **LD52. A concrete call of a trait `impl` method routes by the `impl`'s
+  held class** (Vbf-2); templates and `dyn` by the trait's Regions. Why:
+  the governing rule against V-b1 after its fixes (`e1`, `e1b`); never
+  more than the trait's `'self` result carries.
+- **LD53. LD34's links are on loans**: at a flow into `X`, every
+  variable holding a loan of a place overlapping `X` (or a copy) gains
+  the flowed loans (a conditional transfer in loans.rs). Why: closures,
+  objects and owners copy held loans into ordinary variables (`f1`,
+  `f2`); the loan-keyed form needs no registry and is smaller.
+- **LD54. E2 counts candidate parameters**, as `view_sources` does; E6
+  chooses within one. Why: V-b1's `src_of(p: *const Lexer)` has one
+  parameter with two lifetimes (`g13`).
+- **LD55. The steps' dependencies** (§38.9): LT-S and LT1 stand alone;
+  LT2 needs LT1, and without LT1+ refuses generic calls whose store
+  effect carries loans. Why: each merge point must be sound if the next
+  step is never built.
+- **LD56. ED13's method list extends to view-holding `[dyn]`s in
+  LT-S** (`push`, `insert`, `truncate`, `clear`, `reserve`); `pop`,
+  `remove`, `swap_remove`, `extend` wait for LT2. Why: the first group
+  are klc's helpers that only swap and drop (JD36); the second pass an
+  element through a template, which U refuses for view-like types.
+
+*Added in LT0d (the third verification's answers, §38.16):*
+
+- **LD57. In LT-S a `*dyn` of a view struct (or of a rule 4 target)
+  holds the place loan and the target's held set in its own, ordinary
+  set**; a dyn call's result is a child of all of it. Why: `held_of` is
+  carried only by `*S`-typed values, so LT0c's rule 7 lost the loans
+  through results, parameters, returns and `[dyn]`s (`n1`–`n4`). The
+  visible set is V-b1's VB46 form and YD33's existing coercion arm,
+  about 60 lines, and every consumer then sees it. The fallback, if the
+  build's review doubts it, is keeping VB43 in LT-S (48 of the
+  regenerated corpus's programs become costs).
+- **LD58. Rule 3's element store is checked apart against the root
+  local's other parts; and by-value iteration of a rule 1 owner
+  (`into_iter()`, `for x in all`) is refused in LT-S.** Why: a by-value
+  callee takes the parts apart (`t5`); `IntoIter<T>` has no U gate and
+  its drop isn't a use (`i1`).
+- **LD59. Rule 3b: `swap` of two local view-holding places gives each
+  both sets; `swap` through a view and `take` of such a value are
+  refused in LT-S.** Why: both move loans between holders, LD46's "no
+  flow" didn't cover them, and V-b1's code skipped these types (`q1`–`q3`).
+  The refusals are LT1+'s flows, left to LT1+.
+- **LD60. The audit list** (§38.5.11) names every type predicate with
+  its LT-S arm, and is the build's first commit. Why: default arms
+  misclassified LT-S's shapes: `view_writes` (`u1`), `holds_view_struct`
+  (`i1`, rule 3b), `closure_held` (U bypassed).
+- **LD61. `alloc` of a view-like type is refused** ("a view has no zero
+  value"). Why: zeroed memory holds null views, `take`'s own reason
+  (MINOR 4).
+- **LD62. Rule 1's owners hold no view closure or V-a instance.** Why:
+  keeps VA26's loans-by-type and `held_closures`/`holds_view_instance`
+  out of LT-S, so their defaults stay right.
+
+*Added in LT0e (the LT-S recheck's answers, §38.17):*
+
+- **LD63. Rule 7 is for view structs and enums only. At every `*dyn`
+  and `box dyn` coercion, the selected `impl`'s type arguments pass
+  U.** Why: an owner reaches a trait only through a generic `impl`,
+  which a coercion would instantiate with a view-like `T` behind U's
+  back (`g1`). View structs' `impl`s are concrete (or VB15's).
+- **LD64. Rule 3 is stated over places.** Any store into a path through
+  rule 1 owners (assignment, push/insert/append, `swap`) joins the
+  value's loans to the root local and checks them apart against the
+  root's other parts and each other. Why: V-b1's general assignment arm
+  doesn't join loans (`as1`, `as2`).
+- **LD65. `holds_held` keys LT-S's six borrow.rs and check.rs sites**,
+  true for every rule 1 owner; `holds_view_struct` keeps V-b1's
+  meaning. Why: an owner of plain views isn't a view struct, so `swap`
+  missed it (`q6`) and Vbf-1's consume would drop it twice (`v1`);
+  keeping V-b1's predicate untouched keeps its own sites' verdicts.
+- **LD66. dyn_methods.rs gets its own row**: JD36's `str_ok` is
+  extended for `truncate`/`clear`/`insert`, and the five element-giving
+  methods are refused explicitly. Why: `remove`/`swap_remove` bypass U
+  (`targs_ok(&[])`), and `insert`/`truncate`/`clear` would have been
+  refused by U against LD56.
+
+LD58 is extended to rule 3b's part swaps, and LD59 is revised.
+
+*Added in LT0f (the fifth round's answers, §38.18):*
+
+- **LD67** (*narrowed in LT0g by LD72; superseded in LT0h by LD75*). **Swaps exchange the per-path records** (rule 3c). For two whole
+  locals and for two tuple-like parts of one local, records, facts and
+  taint are renamed between the two, exactly. A swap touching a leaf
+  sets the records to unions. Why: the apartness checks read the
+  records, which V-b1's `swap_views` left stale (`sw6`, `sw8`, `sp5`,
+  `sp6`). The exchange is exact, so `sp1` and `sp4` stay accepted and
+  `sw5` is won back; dropping the records would have refused `sp4`.
+  (*Corrected in LT0g*: this said "V-b1 gets the same as Vbf-19 and
+  Vbf-20". V-b1's uncommitted Vbf-19/20 forget instead, and LT-S replaces
+  that code, LD72.)
+- **LD68. A store inside a leaf unions the leaf's record**; only a
+  whole-leaf store replaces, and no record lies below a leaf. Why: TH's
+  `ElemAssign` replaces, which is right for a tuple's part and wrong for
+  an owner's element (`pr1`).
+- **LD69. Rule 3's store is checked apart against everything the leaf
+  held.** Why: a `box S` or `[dyn]S` is one leaf whose by-value callee
+  sees one placeholder (`bx1`).
+- **LD70. LD63's U is `targs_ok` with its tiers, on each selected
+  `impl`.** Why: plain `type_arg_ok` refuses main's `dy3` (YD33's case).
+- **LD71. The raw-pointer gates key on `holds_held`.** Why: Vbf-10's
+  refusal, for owners too (MINOR 1).
+
+*Added in LT0g (the sixth round's answers, §38.19):*
+
+- **LD72** (*its swap rows superseded in LT0h by LD75; "every swap is a
+  use" kept*). **Exact exchange only for (a) two whole locals and (b) two
+  sibling parts with one parent and no owner on either path. Every
+  other same-local swap takes the forget form**: the union at both
+  sides and at every holder between the common prefix and each side;
+  facts naming them dropped; a leaf's sub-records dropped. **Every swap
+  is a use of its local** and fires its taint. Why: two rounds in a row
+  found the holes in exact-exchange rows (`ns1`, `ns2`, `tn1`), so the
+  simplest sound option was taken. Its cost is fact-dependent precision
+  after a non-sibling swap (`fg2`, a listed cost). `sp1`, `sp4` and
+  `sw5` stay accepted.
+- **LD73. LD69's check inside a leaf is unconditional and refused where
+  made.** Why: TH's `write` gate looks only at siblings (`lw1`), and a
+  union never becomes apart again.
+- **LD74. `holds_held` excludes `[dyn]str`, `[N]str` and `box dyn`.** Why:
+  they are main's static storage; LD71's raw gates, `swap_views` and the
+  consume would otherwise refuse main's `gr1`.
+
+*Added in LT0h (the seventh round's answers, §38.20):*
+
+- **LD75. LT-S's swaps are V-b1's committed `swap_views` and
+  `forget_facts` (kl-vb f9fb776) exactly**, keyed on `holds_held` and
+  extended to owner paths (case iii's in-leaf `ElemAssign`):
+  - two places of one local: `forget_facts`, so all its records go and
+    it gets a fresh `Vid`;
+  - two whole locals: single-source `Copy`s of snapshots, exactly;
+  - a part with another local: TH's `ElemAssign` and a single-source
+    `Copy`.
+
+  Why: LT-S's own exchange rows had a use after free in each of the last
+  two rounds (`ns1`, `og3`, `sf1`). V-b1's code has none and is already
+  built and tested, and taking it costs nothing against V-b1 (`sp4` and
+  `fg2` are refused by both).
+
+*Added in LT0i (the eighth round's answers, §38.21):*
+
+- **LD76** (*restated in LT0j*). **LT-S takes V-b1's Vbf-21 as built
+  (kl-vb 36f0346)**:
+  - `vids` are unchanged;
+  - `partial` marks values that may be a part (set by `Part`, passed on
+    by a single-source `Copy`, cleared by any other definition, unioned
+    at joins);
+  - `whole_origin` is `origin`, else None for a partial value, else the
+    whole `Vid`, and `Part` and VB45 read only it;
+  - VB45 needs the via base's `whole_origin` known and exact, and the
+    stored value's `origin` of any exactness within the base's path plus
+    the field's;
+  - LT-S's owner paths use the same predicates, with no `Vid` fallback.
+
+  Why: after a join dropped a part's `origin`, its `Vid` stood in for
+  the whole value, so VB45 took a cross-part store for a store-back
+  (`vj1`, `vj2`). LT0i's wording (a fresh `Vid` per part copy; an exact
+  stored `origin`) was a different rule that would break main's `g1` and
+  `g2` (LH5's two-phase reads by `Vid`) and V-b1's `g3`. V-b1's sound
+  store-backs (`og3b`, `g3`, `ph.a = ph.a[1..]`) keep their verdicts.
+- **LD77. The in-leaf flag carries the leaf row's fact rule**: no new
+  value's facts are mapped at or below the leaf, and a leaf fact survives
+  only where it is re-proven. Why: TH's `newf` mapping is right only for
+  a store that replaces the path (`lf1`).
+
+**Graham's decisions of 2026-12-04** ("Go with all your recommendations"):
+- LD1–LD87 are approved, LT-S's costs included: LD78 (static-only stores
+  through a view of an owner), LD80 (`[x; n]` of a writable view), LD81
+  (no by-value `for` over view-holding elements) and a closure capturing a
+  `var` owner of views.
+- LT-S is to be merged into main once its fix verification is clean.
+- LT1 comes next; LT1+ is decided after LT1 is built and measured.
+- LD28 stands: V-b2 and Vb1f-peek are superseded by LT.
+- The syntax is kept (LD3, LD14, LD17, LD18).
+
+### 38.12 The least-certain parts (*rewritten in LT0b*)
+
+*Revised in LT0d*: LT-S's least-certain parts are now three. (i) Rule
+7's visible set (LD57) is the one LT-S rule that trades a refusal
+(VB43) for an argument; its fallback is stated. (ii) The audit list's
+completeness: it came from a grep of types.rs, borrow.rs, own.rs,
+check/*.rs, names.rs, hoist.rs and mono_dyn.rs for functions over
+`Type`, and a predicate added later on V-b1's line could miss it. (iii)
+The lifted mixed rule for aggregates.
+
+*Revised in LT0c*: LT-S's own least-certain part comes first. It is
+the widening of V-b1's held machinery from views of view structs to
+views of any view-holding owner (§38.5.11 rule 4), and the lifted mixed
+rule for aggregates. Both are audits of existing sites (every
+`view_struct`, `viewed_struct`, `owner_value` and `mixed_in` test), as
+Vbf-1's was; the boundary itself is main's gates. Item 1 below is now
+LD53's loan-keyed transfer: its termination and precision, not a
+registry's completeness.
+
+1. **LT1+'s linked held sets** (LD34): that the origins registry is
+   complete over `held_of`'s ~25 insertion sites, joins and loops, and
+   that every gap fails closed (VB39) rather than leaving a stale set.
+   This is where V-b1's six rounds went, and LT1+ changes its premise.
+2. **LD16/LD37's generic argument**: read-only plain views through
+   templates with no template check. The extended test closes the
+   owners the review found; a reviewer should look for a read-only `T`
+   whose views a template can still invalidate (a callee given a `*T`, a
+   drop, a closure the `T` holds, a `*const` carrying a copy of a
+   writable loan).
+3. **Two judges of "static"** (LD32): own.rs for `str`s, borrow.rs's sets
+   for the rest, kept apart by kind. LD31's checks at every call kind
+   (operators, built-ins, receivers, indirect calls, literals) are a long
+   list; a missed kind is a hole.
+4. **The estimate** (§38.5.9): LT1's borrow.rs (+700) and LT1+'s (+950)
+   rest on how much of V-b1's held code the per-lifetime and linked sets
+   rewrite. It could be more.
+5. **Lifting the mixed rule** (LT-S, LD23): VA29's machinery is built on
+   "owns" meaning "moves and may need a drop"; Vbf-1 showed how easy a
+   missed consume site is.
+6. **LD35's strict matching**: refuses `impl`s Rust accepts as more
+   general than their trait; how often that matters is unmeasured.
+7. **E6 kept** (inherent methods only now): a body edit can change a
+   caller's verdict, as in V-b1.
+
+### 38.13 Recommendation (*rewritten in LT0b*)
+
+*Revised in LT0d*: LT-S's rules gained rule 3b, the sibling check, rule
+7's visible set, the by-value iteration and `alloc` refusals, and the
+audit list. Its size is ≈ +2,350, and the total ≈ +10,700 (5.1 times
+V-b1).
+
+*Revised in LT0c*: LT-S is now confined by type (§38.5.11) and stands
+alone; its size is ≈ +1,920, and the total ≈ +10,300 (4.9 times V-b1).
+The order and the rest of the recommendation stand.
+
+**Build LT in five steps, LT-S first, and decide LT1+ after LT1 is
+built.**
+- **LT-S** (≈ +1,750, no new syntax) wins 165 of the V-b1 corpus's 199.
+  Those programs store views in owners and trait objects inside bodies,
+  which needs no lifetime written.
+- **LT1** (≈ +3,240) gives Graham's named lifetimes with Kl's elision and
+  no flows. It wins the signature-level costs: the peek and q12b with
+  nothing written, two inputs, `longest`, two-lifetime structs, q41's
+  parser, `impl<'a> L<'a>`. Its soundness rests on rules stated on
+  loans: labels, one outlives closure, `'static` checks, `impl`
+  conformance, function values. That is the review's BLOCKERs 4 and 5,
+  and BLOCKERs 1 and 2 in part.
+- **LT1+** (≈ +1,700) adds the flows: the 34 setters, swaps, `&lx.src`,
+  `take` on a local. It carries BLOCKER 3 and the rest of 1 and 2, and
+  should go only after LT1 is measured and its own design rounds
+  converge.
+- **LT2** (≈ +1,410 and 250 lines of Kl) gives `xs.iter()` through
+  generic code for read-only views.
+- **LT3** (≈ +1,200).
+
+In all, about +9,300 / −870 lines, 4.4 times V-b1. That is far more
+than LT0 said, and the honest comparison is no longer "LT versus B1":
+- Lifting storage (LT-S) is what wins most of the 199. It would serve B1
+  equally (B1 + LT-S ≈ +4,750 for 165).
+- What lifetimes themselves buy is the 34 setters (LT1 + LT1+, ≈
+  +4,940), 15 of §37.20's costs without B1's special rules (Vb1f-peek),
+  and a simpler generic story for read-only views (LT2, ≈ +1,400, in
+  place of V-b2's two-tier plain mode, ≈ +2,500, with BLOCKERs open).
+
+The full LT wins 199 of 199 and 21 of the 31 costs; B2 wins 34 and 15;
+B1 wins 0 by its design. **V-b1's held-loan code stays and is
+reworked** in LT1+ (linked held sets), not kept whole. **Vb1f-peek and
+V-b2 are not built**: LT1 covers the peek, and LT2 covers read-only
+borrowing iterators. Writable views through generic code (V-b2's tier
+W) stay a later step.
+
+### 38.14 The design review's answers (LT0b)
+
+The independent design review of LT0 (9b6304e;
+~/.cache/kl-lt-review/design-review.md) found 6 BLOCKER, 4 MAJOR, 3
+MINOR and 2 NIT. Its probes are in ~/.cache/kl-lt-review/design/p.
+rustc refuses every BLOCKER twin, and the coordinator checked `a1`,
+`a2`, `f1`, `g1`, `a5`, `n1`, `i1` and `j1`. The probes were copied to
+~/.cache/kl-lt-tmp/probes/review and rerun with main's klc, V-b1's klc,
+V-b1's klc after Vbf-1 to Vbf-12, and rustc (today.txt); results.txt
+gives LT0b's verdict beside them (§38.8). Every finding is answered by
+a rule in §38's text, marked *revised in LT0b* or *added in LT0b*, and
+by the decisions LD31–LD44. The review's verdict on the direction
+(labels on loan sets, no solver, LD26's erasure, the parse) stands. Each
+answer below changes §38 itself; this section only lists them.
+
+**BLOCKER 1: `'static` positions were never enforced** (`a1`, `a1c`,
+`a1d`, `e1`). Answered by three rules:
+- LD31 (§38.5.1): every call kind (receivers, operators, built-ins,
+  indirect calls) and every literal checks that an argument at a
+  `'static` position is static. A `'static` position is a written
+  `'static`, E3, E4 in a binding, or an `impl` header's argument.
+- LD32 (§38.4.4): own.rs reads a `str` as static only from a `'static`
+  position or a static local, and a call's `str` result is static only
+  by routing. So `*p` of `p = &x` (`a1c`) and of `&lx.src` (`a1d`) isn't
+  static, and `a1e` (main's `*p` of `p: *const str`) still is.
+- LD25, revised: a local is static only if nothing but own.rs's direct
+  stores reaches it.
+
+§38.5.6 gives the two judges, own.rs for `str`s and borrow.rs's empty
+set for other views, one per kind, so `g11` and V-b1's `h1` aren't
+contradicted. `a1`, `a1b`, `a1c`, `a1d` and `e1` are refused.
+
+**BLOCKER 2: loans flowed by shared names, not by the outlives relation**
+(`a2`, `a2b`, `j1`, `j2`, `e2b`, `e2`). Answered by LD33 (§38.5.1,
+§38.5.3, §38.5.8): one outlives closure per function, covering declared,
+implied and equal lifetimes, `T: 'x` and `'static`. It decides `Ev::Ret`,
+S1, result routing and the store effect alike. Results get every
+argument set at `'y: 'x` and every `T: 'x` argument. Effects flow every
+such set into the holder, including other positions of the same
+argument. Invariants 6 and 21. §38.7.2's two helps (`'b: 'a`, `T: Show +
+'a`) are now `a2` and `j1`, refused at the call: they are tests of the
+routing.
+
+**BLOCKER 3: a flow updated one set while Kl keeps snapshots and
+holders** (`f1`, `f2`, `f3`). Answered by LD34 (§38.5.3, §38.5.4,
+§38.5.5):
+- the effect follows the path's place loans to its roots, transitively
+  (`f3`: `&h`, then `h`'s `'h` set, gives `r`);
+- S1's local case requires every root to be a local;
+- each held set records the places it snapshotted (its origins, which
+  copies inherit), and a flow into a place also reaches every held set
+  whose origins include it (`f1`'s `q`, `f2`'s `h`);
+- unknown roots or origins fail closed (VB39).
+
+Invariant 7 revised. The flows are now their own step, LT1+, so that LT1
+has none (LD41); §38.5.9 counts the rework (+800).
+
+**BLOCKER 4: trait `impl` methods weren't held to the trait's
+signature** (`g1`, `g2`, `a3`). Answered by LD35 (§38.5.10, E6):
+- an `impl` method's Regions are the trait method's with `Self` and the
+  associated types substituted (main's `sources_of`, generalized);
+- written lifetimes must match the trait's up to renaming (E0195);
+- E6 is for inherent methods only;
+- a call with no body is a child at every result lifetime (LD40).
+
+`a3b`, `a3c`, `a3d` and `g3` keep main's and V-b1's verdicts. Invariant
+19. A `*dyn Get` form is the same signature: `dyn` calls use the trait's
+Regions.
+
+**BLOCKER 5: function values erased the lifetimes their calls depend
+on** (`a5`, `a5e`). Answered by LD36 (§38.5.10, E9). A function becomes
+a value (or meets an `Fn` bound) only if its `fn` type's elision covers
+it: the routing is a superset, the `'static` positions are kept, and it
+has no store effect. Otherwise: "call it directly, or wrap it in a
+closure". Indirect calls check the `fn` type's `'static` positions
+(LD31). `a4`, `a5d` and `a5f` (main's) are kept. Invariant 20.
+
+**BLOCKER 6: `holds_writable` couldn't see through owners or trait
+objects** (`n1`, `i1`, `i2`). Answered by LD37 (§38.5.8 rule 2):
+- the test looks inside arrays, `[dyn]`, boxes, tuples, `Option`s,
+  `Result`s, enums and generic instances;
+- any `*dyn`, and any `box dyn` with a non-`'static` bound, counts as
+  writable.
+
+The review's second fix (no result made through a writable held loan in
+a trait `impl`) was weighed and not taken. Once no type argument can
+hold a writable loan it adds nothing for templates. Concrete and `dyn`
+callers already see the next write (`b4`, and `b4c` since Vbf-2). And it
+would refuse V-b1's trait `impl`s for concrete use. Invariant 12
+revised.
+
+**MAJOR 1: E2's fresh-only candidates broke `m1` and named inputs.**
+Answered by LD38 (E2). Candidates are all input lifetimes: elided,
+written, `impl`-bound, or a by-value `Self`'s. Two positions of one
+lifetime count once. E4's `'static` is kept only where no candidate
+reaches the result, main's g10 and g04. Where the reviewer proposed "no
+view parameter at all", that would have refused main's `g10`. On a
+trait's declaration a by-value `Self` has no lifetime (main's `a3c`).
+`m1` is accepted. §38.4.2 has the rows.
+
+**MAJOR 2: E3 against E7 for a marked struct's `[dyn]str` field.**
+Answered by LD39 (E3, E7): E3 wins in a field's storage positions, so
+`[dyn]str` there is `[dyn]str<'static>`. With a written `[dyn]str<'a>`,
+own.rs reads the elements as non-static (LD32). `h1` and `h3` are
+accepted and `h2` refused, as in V-b1; together `h1` and `h2` can't
+become a use after free.
+
+**MAJOR 3: LT relied on V-b1 paths the open Vbf holes showed wrong, and
+had no class for bodiless calls.** Answered by LD40 (§38.9): LT builds
+on V-b1 with its fixes Vbf-1 to Vbf-12 (d3b2794..f12c834, recorded on
+`viewstructs` in fddad70's §37.30). What LT assumes of each fix:
+- **Vbf-1/1b**: an owning view struct given by value is consumed, and
+  its drop uses its loans only where it drops something. LT-S's owners
+  holding views take the same consume path at every site Vbf-1's audit
+  listed, and the drop rule (§38.5.6) is Vbf-1b's.
+- **Vbf-2**: a concrete trait call on a view struct is the `impl`'s
+  function to the loans, and fails closed without sources. LD35 keeps
+  it and adds the trait's Regions, so concrete, generic and `dyn` calls
+  route alike.
+- **Vbf-7**: a whole assignment of a view-struct local writes its place.
+  S1's local case and the linked sets assume it: a whole replacement
+  isn't a flow, and it conflicts with live views as rustc's E0506 does.
+- **Vbf-8**: `swap` resolves through place loans. `w20`'s two flows use
+  it.
+- **Vbf-3/11** (`held_classes` by a worklist, once a compile): E6 and
+  LD20 read it.
+- **Vbf-9** (`type Item = Token`): E7's `Item` lifetime covers it.
+- **Vbf-10**: no raw pointer to a view struct. LT keeps it for every
+  view-holding type.
+
+A call with no body is a child at every routed result lifetime (LD20
+revised). §38.8's 76 probes were rerun with V-b1 after its fixes:
+identical verdicts. Of the review's probes only `b4c` changed (refused
+since Vbf-2).
+
+**MAJOR 4: the size and risk estimates weren't credible.** Redone
+(§38.5.9, §38.7.1, §38.13): **≈ +9,300 / −870 lines, 4.4 times
+V-b1**. LT0 said +5,900; it was low by about 3,400: the six rules
+(+2,100), the held sets' rework (+500), LT-S's owner audit (+300) and
+tests (+500). The steps are now five (LD41): LT-S +1,750, LT1 +3,240,
+LT1+ +1,700, LT2 +1,410 (and 250 of Kl), LT3 +1,200. Each is budgeted
+like V-b1, with several design rounds for LT1+.
+
+On the smaller LT1 the coordinator asked about: explicit lifetimes in
+signatures plus elision, with no store effects through views and
+fail-closed elsewhere. That is LD41's LT1, and it **wins none of the
+199** on its own:
+- the 165 are storage in bodies, which needs no lifetime syntax at all
+  (LT-S, ≈ +1,750, the cheapest win);
+- the 34 are setters, which need flows (LT1+).
+
+LT1 buys the signature-level costs (9 of §37.20's rows, the peek among
+them) with half the BLOCKERs' surface. So "most of the 199 cheaply" is
+LT-S, with or without lifetimes, and §38.13 says so. B1 + LT-S would
+reach 165 for ≈ +4,750.
+
+**MINOR 1: S2 refused `take`/`swap` between fields that its own message
+suggested** (`l1`, `l2`). Answered by LD42 (S2): a value moved out by
+`take`/`replace`, and the two sides of a `swap` of two parts, are
+apart. `l1` and `l2` are accepted (`l1` needs `&self.a`, so LT1+).
+
+**MINOR 2: generic pass-through results were children.** Answered by
+LD43 (§38.5.8 rule 3): a result typed by a bare type parameter is a copy
+of the `T` positions' sets, so `self.s = id(self.s)` is S1's copy case.
+
+**MINOR 3: LD6's implicit names had no stated scope.** Answered by LD44:
+a method can't shadow an `impl`'s lifetime, implicit or written
+(E0496). LT3's rename of a declaration's lifetime renames its uses in
+`impl` bodies.
+
+**NIT 1: E4's "name a lifetime" help.** Main's help is kept ("return a
+value, or take the storage as a view parameter"; E4).
+
+**NIT 2: §38.4.2's `g11` row.** The row now shows both judgements
+(borrow.rs's `'1`, own.rs's static).
+
+**New decisions** LD31–LD44, decided by Claude, for Graham to review
+(§38.11). Revised: LD2, LD9, LD14, LD20, LD22, LD25. Superseded: LD29 by
+LD41.
+
+**For the next round**: §38.12's list, LT1+'s linked held sets first.
+Then the long list of call kinds LD31 must cover, and the generic
+argument (LD16, LD37).
+
+### 38.15 The second verification's answers (LT0c)
+
+The verification of LT0b (45be77a; ~/.cache/kl-lt-review/verify.md;
+probes in ~/.cache/kl-lt-review/verify/p) found 5 BLOCKER, 3 MAJOR, 3
+MINOR and 2 NIT. It confirmed that LT0b closed g1/g2, a5/a5e, n1/i1, m1,
+h1/h2 and l1/l2. Its 25 probes were rerun in
+~/.cache/kl-lt-tmp/probes/verify (main's klc, V-b1's, V-b1 after its
+fixes, rustc). LT0c's verdicts agree with rustc on 11 of the 12 that
+have a twin; the twelfth, `e1`, is Kl's held elision, kept by design.
+Every finding is answered by rules in §38's text, marked *revised* or
+*added in LT0c*, and decisions LD45–LD56. Priority went to LT-S, the
+step that may be built first.
+
+**BLOCKER 1: LT-S wasn't separable** (`s1`, `s2`, `s4`, `s5`). Values
+holding loans that `Type` can't show (a body's `box dyn`, a non-static
+`[dyn]str`) slipped past every type-keyed gate, and stores through a
+view of an owner were unrouted flows. Answered by §38.5.11, a complete
+list of LT-S's rules (LD45, LD46). LT-S stores only **type-visible**
+views: `view_like` sees through owners, while `[dyn]str`/`[N]str` stay
+static storage and `box dyn` stays `'static`, in bodies too. So main's
+own gates are LT-S's boundary:
+- U refuses them as type arguments;
+- §9.5 and V-b1's held classes govern results;
+- rule 2 keeps them out of globals, `box dyn` and raw pointers;
+- a parameter of such a type is a view parameter.
+
+LT-S has **no flow**: loans enter an owner only by element assignment
+on a local, and through a view only VB45's stores happen. The
+reviewer's value-based confinement at calls isn't needed in LT-S,
+since no LT-S value holds loans its type hides. It is needed from LT2
+on, where such values arrive (LD49). §38.5.11's boundary table names
+each gate and its probes.
+
+The price is ≈ +1,920 / −250 for LT-S, of which ≈ +250 is the boundary
+part (the gates are main's). The new **boundary corpus**
+(~/.cache/kl-lt-tmp/corpus/boundary, 34 programs with Rust twins)
+crosses calls, returns, templates, globals, `box dyn`, stores through
+parameters and second views, closures and marked fields. LT-S's
+verdicts agree with rustc on 29, accept nothing rustc refuses, and
+refuse 5 that rustc accepts, each a listed cost. It costs none of the
+corpus's LT-S programs. `w12`, `w13`, `w18` and `w24` (`+ 'a` and body
+`box dyn`s, a non-static `[dyn]str`) move to LT2.
+
+**BLOCKER 2: own.rs alone can't judge a `str` read through a body-local
+view** (`s3`; main's `v7`). Answered by LD47 (§38.4.4, invariant 14). A
+`str` going to a `'static` sink passes own.rs **and** borrow.rs's
+roots: no loan rooted at a non-static local or a non-`'static`
+placeholder. Main's `v1`, `v7` and `g11` root at the static local `ws`
+and keep their verdicts; `s3` is refused. The conjunction is needed
+only from LT1+ and LT2 on. In LT-S and LT1 every `str` behind a view is
+static (no LD25 there), so own.rs alone stays right, and LT-S needs no
+points-to query. Priced in LT1+ (+200).
+
+**BLOCKER 3: LT1 alone accepted setters** (`s03`, `e2b`, `a2`, `w20` in
+LT1). Answered by LD48 (§38.5.4): in LT1, S1 accepts only a copy of the
+target position's **own** placeholder (the same `Root::Held(u, k)` or
+`Root::Param(u)` through the same path), and statics. Every other store
+is refused with "a setter needs LT1+'s store effects". The peek, q12b
+and `w06` are unchanged. Invariant 24.
+
+**BLOCKER 4: a trait `impl`'s header escaped through `dyn` and
+templates** (`h1`, `h2`). Answered by LD50 (§38.5.10, §38.3.3). A trait
+`impl`'s header, and `impl Drop`'s, names only distinct lifetime
+parameters of its own: no `'static`, no repeat, no bound. Constraints
+go on methods. This is main's `impl Drop for Bag<i64>` rule (`v9`)
+extended to lifetimes. Inherent `impl`s may keep header constraints,
+since only concrete calls reach them and LD31/LD33 check those calls.
+Invariant 25.
+
+**BLOCKER 5: generic routing missed bounds** (`g1`, `g2`). Answered by
+LD51 (§38.5.8 rule 3). A template's type parameter mentions every type
+parameter its bounds mention, transitively. LT2 routes conservatively:
+a writable view holding an opaque type parameter is a holder for every
+argument holding one, and a result holding one takes all such
+arguments' sets. Main's programs have empty sets there. The "why this
+is enough" paragraph names bounds as a channel. Invariant 27.
+
+**MAJOR 1: LD35 broke the governing rule against V-b1 after its fixes**
+(`e1`, `e1b`). Answered by LD52 (§38.5.10, §38.4.5 item 6). A concrete
+call of a trait `impl` method routes by the `impl`'s held class, as
+Vbf-2 does; templates and `dyn` calls keep the trait's Regions. That is
+never more than the trait's `'self` result carries. `e1` and `e1b` stay
+accepted (`ab`). Item 6's claim is corrected.
+
+**MAJOR 2: LD34's registry missed copies outside hidden held sets**
+(`f1`: a closure; `f2`: a trait object). Answered by LD53 (§38.5.5,
+invariant 26). The link is on loans. At a flow into `X`, every variable
+holding a loan of a place overlapping `X`, or a copy of one, gains the
+flowed loans. This is a monotone, conditional transfer in loans.rs, with
+no registry. It is smaller (LT1+ ≈ +1,600, down from +1,700) and covers
+closures, objects, owners and per-lifetime sets alike.
+
+**MAJOR 3: LD37's `box dyn` half couldn't be decided on `Type`** (`i2`
+against main's `v3`). Answered by LD49 (§38.5.8 rule 5). In LT2, a type
+argument or `'static`-position argument of a `box dyn`, `[dyn]str` or
+`[N]str` type is judged by its value at the call, in borrow.rs. An
+empty set is plain data (`v2`, `v3` keep their verdicts); otherwise it
+is a plain view, writable if a `box dyn`. LT-S and LT1 have no such
+value (LD45), so the test is LT2's only.
+
+**MINOR 1: E2's lifetime count made `src_of` ambiguous** (`g13`).
+Answered by LD54 (E2). Candidates are counted per parameter, as
+`view_sources` does, and E6 chooses within one; a parameter with
+several reaching lifetimes and no E6 answer is "name it".
+
+**MINOR 2: unstated dependencies and estimate omissions.** Answered by
+LD55 (§38.9):
+- LT-S and LT1 stand alone (§38.5.11; LD48);
+- LT2 needs LT1, and without LT1+ refuses a generic call whose store
+  effect carries loans.
+
+The estimate is now **≈ +10,300 / −840, 4.9 times V-b1**:
+
+| Step | LT0b | LT0c |
+|---|---|---|
+| LT-S | +1,750 | +1,920 |
+| LT1 | +3,240 | +3,500 |
+| LT1+ | +1,700 | +1,600 |
+| LT2 | +1,410 | +2,050 |
+| LT3 | +1,200 | +1,200 |
+
+The reach-per-line table is revised accordingly.
+
+**MINOR 3: the corpus didn't cross boundaries.** Answered by the
+boundary corpus (§38.9, §38.5.11), 17 shapes × 2 follow-ups with Rust
+twins. LT1's, LT1+'s and LT2's builds extend it with their own
+boundaries.
+
+**NIT 1: LD44 and LD25's revision weren't in the rule text.** LD44 is
+now in §38.3.3's errors and §38.7.4's rename; invariant 14 has LD25's
+revised form and LD47.
+
+**NIT 2: `replace`.** Kl has none; S2's exemption is `take` and `swap`
+only (LD42 revised).
+
+**The corpus moved underneath.** The V-b1 corpus was regenerated during
+Vbf (1,200 programs). V-b1 after its fixes refuses alone 234, in the
+same six kinds. LT accepts all 234 (LT-S 195, LT1+ 39) and must refuse
+126 lifted ones (LT-S 97, LT1+ 29). lt-progs is regenerated (§38.6.2).
+
+**New decisions** LD45–LD56, decided by Claude, for Graham to review.
+Revised: LD11, LD25, LD35, LD41, LD42. Superseded: LD34 by LD53.
+
+**Is LT-S ready to build?** The design's view: yes, as its own
+milestone with V-b1's route. Its rules are now a closed list, and its
+boundaries are gates main already has, reached because `view_like` sees
+through owners. Every value LT-S makes that holds loans shows them in
+its type, and LT-S makes no flow. What remains uncertain is
+implementation, not design: widening V-b1's held machinery from views
+of view structs to views of view-holding owners, and lifting the mixed
+rule for aggregates. Both are audits of known sites (`view_struct`,
+`viewed_struct`, `owner_value`, `mixed_in`), the kind Vbf-1 showed can
+miss one. The build's first commit should be that audit list. Its
+acceptance tests are §38.5.11's: the governing check, lt-progs' 195 and
+97, the boundary corpus's 34, and the probes. A narrow verification of
+§38.5.11 alone (a few hours, no other section) before the build would
+be cheap insurance, but the design doesn't require it.
+
+### 38.16 The third verification's answers (LT0d)
+
+The third verification (d1913c5; ~/.cache/kl-lt-review/verify2.md;
+probes in ~/.cache/kl-lt-review/verify2/p) focused on LT-S. It found
+3 BLOCKER, 1 MAJOR, 4 MINOR and 1 NIT, all in LT-S. It confirmed the
+second verification's answers, except LD52 in LT-S and LD53 against
+rule 7. Its probes were rerun in ~/.cache/kl-lt-tmp/probes/verify2 (main's
+klc, V-b1's, V-b1 after its fixes, rustc; expect.tsv, results.txt).
+LT0d's verdicts agree with rustc on all 11 probes with a twin. Every
+`.kl`-only probe keeps V-b1-after-fixes' verdict, except `d3` (an
+`Option<G>` of a dropping view struct), which LT-S's lifted mixed rule
+turns into rule 6's drop-as-use refusal. Every finding is answered in
+§38.5.11's rules. They are marked *revised* or *added in LT0d*, with
+decisions LD57–LD62.
+
+**BLOCKER 1: rule 7's `*dyn` kept the struct's loans in a hidden
+`held_of` that only `*S` values carry** (`n1`–`n4`). Answered by LD57
+(rule 7, §38.5.7). The object's own, ordinary set is the place loan
+together with the target's held set: V-b1's VB46 form for a `*S`
+parameter, and YD33's coercion arm. A dyn call is bodiless, so its
+result is a child of every loan of the object. Parameters, returns and
+`[dyn]`s of objects carry the whole set.
+
+The coordinator preferred keeping VB43 unless this fix was clearly
+small and complete. I judge it both: about 60 lines, on an arm that
+exists, with no consumer left that reads a hidden set. VB43 is the
+stated fallback (48 corpus programs become costs). LD53 and §38.5.7 now
+agree. LD52's "trait's Regions" for dyn calls means, in LT-S,
+"bodiless: a child of every loan". `n1`–`n4` are refused, and the new
+boundary rows `b_dyn_view_result` and `b_dyn_in_vec` agree with rustc.
+
+**BLOCKER 2: rule 3's apartness was checked only against the owner's
+own contents** (`t5`). Answered by LD58 (rule 3). An element store into
+an owner at path `P` of local `u` is checked apart against all of `u`'s
+set but `P`'s path, as TH's part assignment is. `t5` and `b_elem_sibling`
+are refused.
+
+**BLOCKER 3: `swap` and `take` moved loans that the rules didn't
+cover** (`q1`–`q3`). Answered by LD59, a new rule 3b:
+- `swap` of two local view-holding places writes both, and each gets
+  both sets;
+- `swap` through a view, and `take` of a view-holding value, are refused
+  in LT-S (they are LT1+'s flows);
+- `holds_view_struct` gains owners, so V-b1's `swap_views` and `take`
+  code no longer skip them.
+
+`q1`–`q3` are refused, and `b_swap_locals` (both verdicts),
+`b_swap_params` and `b_take_owner` (listed costs) agree with the design.
+
+**MAJOR 1: the audit list missed the predicates with default arms**
+(`u1`, `i1`, `closure_held`). Answered by LD60 (§38.5.11's audit
+table). Every type predicate that LT-S's shapes reach is listed with
+its file, its default and its LT-S arm:
+- `view_targets`/`view_like`, `holds_view_struct`,
+  `viewed_struct`/`vs`, `holds_writable`, `view_writes` (`u1`'s
+  `Ev::Args`), `closure_held`'s `plain` (U, not V-a's tier) and
+  `owner_value` change;
+- `holds_view_instance` and `held_closures` keep their defaults, because
+  LD62 keeps closures and V-a instances out of owners;
+- `drop_runs_code`, `owns`, `tuple_like`, `sibling_paths`, `writable_vs`,
+  `storable_arg`, `clonable`, `e_ty_view` and the capture modes are
+  unchanged, each with its reason;
+- `no_view_boxed`, `no_view_in`, own.rs's `why`, check.rs's `&`, `take`,
+  `swap` and `alloc`, iter_for.rs and dyn_.rs get their rules.
+
+`i1` is answered by rule 8: by-value iteration of an owner is refused
+in LT-S (LD58). The build's first commit is this list with a unit test
+per predicate.
+
+**MINOR 1: rule 4 said "any view-holding target".** Its targets are
+listed: view structs, rule 1's owners, and slices of either. V-a
+instances, view closures, and tuples or `Option`s of views keep their
+rules, so main's diagnostics don't change.
+
+**MINOR 2: the price left out work.** LT-S is repriced at ≈ +2,350 /
+−250, including mono_dyn.rs's invariant 3 (relaxed for `box e` of rule
+1's types, kept for `box dyn`). The total is ≈ +10,700, 5.1 times
+V-b1.
+
+**MINOR 3: the corpora missed shapes.** The boundary corpus now has 57
+programs with Rust twins. The added shapes are:
+- `*const dyn` results through a function and through a `[dyn]`;
+- `swap` of locals, `swap` through parameters, `take`, by-value `for`;
+- `[2]S` through a parameter, `[]const S`, `[dyn]*const String`,
+  `[dyn][dyn]S`;
+- a by-value owner of writable views, aliasing and apart;
+- `t5`'s sibling store.
+
+LT-S's verdicts agree with rustc on 48, accept nothing rustc refuses,
+and refuse 9 that rustc accepts, each a listed cost:
+- a template;
+- a body's `box dyn`;
+- a setter through a parameter;
+- two inputs;
+- a closure moving an owner;
+- by-value iteration (twice);
+- `swap` through views;
+- `take`.
+
+`box []S` has no maker in LT-S (`alloc` is refused).
+
+**MINOR 4: `alloc` made zero views.** `alloc(T)` and `alloc([]T, n)` of
+a view-like `T` are refused with "a view has no zero value" (LD61).
+
+**NIT 1:** rule 8 cites LD56.
+
+**Is LT-S ready to build?** The verifier asked for five fixes and then
+"a narrow recheck of §38.5.11 alone". All five are in:
+- rule 7's set;
+- rule 3's sibling check;
+- rule 3b;
+- the audit list;
+- the probes in the corpus.
+
+The boundary corpus finds nothing LT-S accepts that rustc refuses. My
+judgement is that LT-S is ready to build **after** that narrow recheck
+of §38.5.11, which the verifier says is enough. Its new parts are
+small, but each round so far has found a hole in the newest text.
+Building could start in parallel with the parts the recheck can't
+change: the audit list's predicate arms and their unit tests, and the
+test programs (lt-progs' 195 and 97, the boundary corpus's 57). The
+checker's rules (3, 3b, 4, 7) should wait for the recheck.
+
+### 38.17 The LT-S recheck's answers (LT0e)
+
+The narrow recheck of §38.5.11 (519d014; ~/.cache/kl-lt-review/verify3.md;
+probes in ~/.cache/kl-lt-review/verify3/p) found 4 BLOCKER, 0 MAJOR, 2
+MINOR and 3 NIT. It confirmed LT0d's closures in the shapes the third
+verification named. For view structs and enums it found LD57's visible
+set sound, and VB43 not safer there. Its 59 probes were rerun in
+~/.cache/kl-lt-tmp/probes/verify3 with main's klc, V-b1's, and V-b1 after
+its fixes (f12c834's build), plus rustc. LT0e's verdicts agree with
+rustc on all 14 that have a twin. Every governing probe keeps V-b1
+after-fixes' verdict, but `h1`, which is V-b1's own hole. Every finding
+is answered in §38.5.11's rules (marked *revised in LT0e*) and LD63–LD66.
+
+**BLOCKER 1: rule 7 admitted `*dyn` of owners through generic `impl`s
+with no U** (`g1`). Answered by LD63 (rule 7, the dyn_.rs row):
+- rule 7 is for view structs and view enums only, and rule 1's owners
+  and their slices keep YD33's refusal;
+- at every `*dyn` and `box dyn` coercion, the selected `impl`'s type
+  arguments must pass U (`type_arg_ok`), as a direct call's do. That
+  also closes the `box dyn` variant, which would reach mono_dyn.rs's
+  invariant 3 as a "klc bug".
+
+No corpus program coerces an owner. `g1` and `b_rev_g1` are refused.
+
+**BLOCKER 2: rule 3b's swap of a part skipped LD58's sibling check**
+(`q4`, `q5`, and V-b1's `h1`). Answered in rule 3b. A side that is a
+part of a local is checked as an element store there: apart against the
+root's other parts, and within an owner against what it held. Swaps of
+whole locals, or of two parts of one local, need no check. `h1` is a
+use after free in V-b1 after its fixes, opened by Vbf-8; the
+coordinator has sent it to V-b1's build as Vbf-18, the same check on
+both sides of a part swap. LT-S's rule matches it.
+
+**BLOCKER 3: the `holds_view_struct` arm was false for owners of plain
+views** (`q6`, `v1`). Answered by LD65 (the audit table's
+`holds_view_struct` row). V-b1's predicate keeps its meaning for its own
+sites. LT-S's sites key on a new `holds_held`: true for a view struct or
+enum, for every rule 1 owner whatever its element, and for a
+tuple/`Option`/`Result` holding either. The sites:
+- `swap_views` (borrow.rs:2223);
+- call_shared's consume (:3886, Vbf-1);
+- `view_read` (:3728);
+- `drop_uses` (:1748);
+- per-loan lending (:3870);
+- check.rs's `take` refusal.
+
+Unit tests cover `[dyn]*[dyn]i64`, `[dyn]*const dyn Tr`, `[dyn](str,
+i64)` and `[dyn]S` at each site. `q6` is refused, and `v1` and
+`b_byval_writable_apart` are consumed once.
+
+**BLOCKER 4: rule 3 omitted field and deref stores into owners** (`as1`,
+`as2`). Answered by LD64. Rule 3 is now stated over places: any store
+whose place is a path from a local through fields, elements and box
+derefs of rule 1 owners does three things:
+- joins the value's loans to the root local;
+- checks them apart against the root's other parts, and against each
+  other when several are stored at once (NIT 3);
+- obeys main's write rule.
+
+This covers assignment, push/insert/append and `swap`. The audit table
+gains `Stmt::Assign`'s general arm, `tuple_root` and `held_path` (with
+`Index` and box-deref arms, so VB45 judges stores through views).
+
+**MINOR 1: check/dyn_methods.rs was missing.** Answered by LD66 (rule 8,
+a dyn_methods row):
+- JD36's `str_ok` is extended to rule 1's element types for `truncate`,
+  `clear` and `insert`;
+- `pop`, `remove`, `swap_remove`, `extend` and `extend_from_slice` are
+  refused explicitly, since `remove` and `swap_remove` bypass U.
+
+The corpus gains `b_insert_elem` and `b_remove_elem`.
+
+**MINOR 2: rule 7's unstated invariant.** It is now invariant 30: every
+view of a rule 4 target holds the target's held set in its own set, at
+every formation site. The sites are `&`, VB46's parameters,
+`ForEachRef`, `&all[i]`, `all[..]`, and `&*b`/`&b.f` of a `box S`
+(rooted at the local through the box deref, not `HeldUnknown`). Each
+site gets an `n1`-shaped test, and the audit table has the row.
+
+**NIT 1:** the boundary table's `*dyn` row no longer names `held_of`.
+**NIT 2:** `holds_writable` keeps a bare type parameter under an owner
+false, and V-b1's `hw2` is pinned in the governing check. **NIT 3:**
+rule 3 checks values stored together apart from each other.
+
+**The boundary corpus** has 69 programs with Rust twins, after adding
+the eight probes (`b_rev_g1`, `h1`, `q4`, `q5`, `q6`, `v1`, `as1`,
+`as2`) and `remove`/`insert`. LT-S agrees with rustc on 59, accepts
+nothing rustc refuses, and refuses 10 that rustc accepts, each a listed
+cost: LT0d's 9 and `remove`.
+
+**Price:** LT-S ≈ +2,520 / −250 (+170 for LT0e); the total ≈ +10,870.
+
+**Is LT-S ready to build?** The four BLOCKERs were each a missed case in
+text written the round before: a widening too wide, a check not
+repeated, an arm too narrow, a list of methods where a rule over places
+belonged. LT0e answers them with rules over the code's own paths, and
+the boundary corpus covers every shape the recheck found. The verifier
+asked for a recheck of rules 3, 3b and 7 and the audit table with these
+probes. I recommend that recheck before the checker's rules are built.
+Meanwhile the audit list's predicate arms and unit tests, `holds_held`,
+and the test programs can be built now: they don't depend on the
+recheck's outcome.
+
+### 38.18 The fifth round's answers (LT0f)
+
+The fifth round's recheck of LT-S (2bd42ca; ~/.cache/kl-lt-review/verify4.md;
+probes in ~/.cache/kl-lt-review/verify4/p) found 2 BLOCKER, 2 MAJOR, 2
+MINOR and 3 NIT, and confirmed that all of the previous round's findings
+were closed. Its 30 probes were rerun in ~/.cache/kl-lt-tmp/probes/verify4
+(main's klc, V-b1's, V-b1 after its fixes at f12c834, rustc; `dy3` given a
+Rust twin). LT0f's verdicts agree with rustc on all 13 that have a twin.
+Both BLOCKERs were about how rules 3 and 3b update loans.rs's
+**per-path records** (`eloans`, `apart`, `taint`), not the loan sets.
+So LT0f writes every update down in one table: rule 3c, which gives
+each store and exchange form LT-S allows, what happens to the target's
+record, to the facts and taint, and to the other side.
+
+**BLOCKER 1: swaps left the records stale** (`sw6`, `sw8`, `sp5`,
+`sp6`). Answered by LD67, rule 3c's swap rows.
+- **Two whole locals, or two tuple-like parts of one local:** their
+  records, facts and taints are exchanged exactly, and no apartness check
+  is needed. The exchange is exact rather than dropped, because dropping
+  would refuse `sp4`, which rustc and V-b1 accept. So `sp1` and `sp4` stay
+  accepted, `sw5` (refused by V-b1 today, accepted by rustc) becomes
+  accepted, and `sw6`, `sw8`, `sp5`, `sp6` and `sp3`'s TH alias are
+  refused.
+- **A swap touching a leaf:** it sets the records to unions.
+- **A swap with another local:** the part side is a store, checked as
+  Vbf-18 does, and the other side takes the part's old records.
+
+LT-S's rule matches the V-b1 fixes the coordinator sent: Vbf-19 for
+`sw6`'s exchange, and Vbf-20 for `sp1` (the exchange in place of
+Vbf-18's check for two parts of one local).
+
+**BLOCKER 2: a store into an owner replaced the record** (`pr1`).
+Answered by LD68, rule 3c's leaf row. A store inside a leaf (any path
+through an `Index` or a box deref) sets the leaf's record to old ∪ new.
+It keeps a fact about the leaf only where the fact held before and is
+re-proven for the new value. Only a whole-leaf store (`h.v = w`)
+replaces, and no record is kept below a leaf. Invariant 31 states it,
+and the audit table's new loans.rs row has its unit tests.
+
+**MAJOR 1: LD63 named plain U** (`dy3`). Answered by LD70 (rule 7, the
+dyn_.rs row). A coercion checks each selected `impl`'s arguments (the
+trait and every supertrait) with generic.rs's `targs_ok`, using its tiers
+as a direct call does. Main's `dy3` keeps compiling and is now in the
+corpus.
+
+**MAJOR 2: "against what the owner held" wasn't a rule.** Answered by
+LD69, a new bullet in rule 3's list. A store into a leaf is checked
+apart against everything the leaf held, read from its record, which
+rule 3c keeps whole. `bx1` and the `[dyn]S` form are refused.
+
+**MINOR 1: the raw-pointer gates.** Answered by LD71: names.rs:662 and
+:683, and check.rs:5844, key on `holds_held`, so no `*raw` goes to or
+from a rule 1 owner, as Vbf-10 refuses one for a view struct.
+
+**MINOR 2: the rest of `holds_view_struct`'s sites.** The audit table
+gains borrow.rs:2046 (unchanged: owners take `owner_local` first) and
+:3116 (keyed on `holds_held` too, though unreachable today).
+
+**NIT 1:** "each selected `impl`", supertraits included. **NIT 2:**
+invariant 30 now covers every view made from one: reborrows, reslices,
+captures and view results. **NIT 3:** rule 8 notes that sorts.rs's
+`sort*`/`retain` are refused by U (a cost). The audit table's borrow.rs
+lines are dcd68fa's; after Vbf-18 (113d55c), `view_read` is at :3756,
+lending at :3898 and the consume at :3914. In the corpus, `b_rev_h1` is
+refused by V-b1 after Vbf-18 too.
+
+**The boundary corpus** now has 79 programs with Rust twins: LT0e's 69
+plus `sw5`, `sw6`, `sw8`, `sp1`, `sp4`, `sp5`, `sp6`, `pr1`, `bx1` and
+`dy3`. LT-S agrees with rustc on 69, accepts nothing rustc refuses, and
+refuses the same 10 listed costs.
+
+**Price:** LT-S ≈ +2,710 / −250 (+190 for LT0f); the total ≈ +11,060.
+
+**Is LT-S ready to build?** The holes have moved from the rules to the
+transfer functions the rules drive. LT0f states those transfer functions
+completely in one table (rule 3c), and the corpus checks each row. I
+judge LT-S ready to build. The checker's rules 3, 3b, 3c and 7 should be
+built behind the audit table's unit tests for rule 3c (each swap form,
+two pushes then a sibling store), so that a transfer-function slip shows
+up as a failing unit test before any corpus run. If the coordinator wants
+one more narrow pass, it should look only at rule 3c's table against
+loans.rs's `parts_step`.
+
+### 38.19 The sixth round's answers (LT0g)
+
+The sixth round's recheck of rule 3c (817d88b; ~/.cache/kl-lt-review/verify5.md;
+probes in ~/.cache/kl-lt-review/verify5/p) found 2 BLOCKER, 0 MAJOR, 3
+MINOR and 3 NIT, and confirmed all of the fifth round's findings closed.
+Its probes, with the ones LT0g adds (`ns1ok`, the two-leaves swap with
+and without a free, `fg2`/`fg2b`, and Rust twins for `gr1` and the
+rest), are in ~/.cache/kl-lt-tmp/probes/verify5. That directory has
+today.txt (main's klc, V-b1's, V-b1 after its fixes at f12c834, and
+rustc), expect.tsv and results.txt. LT0g agrees with rustc on 8 of the
+9 probes with a twin. The ninth is `fg2`, the forget form's listed
+cost.
+
+Both BLOCKERs were in rule 3c's exact-exchange swap rows, which is the
+second round running in which a hole was found there. As the coordinator
+directed, LT0g takes **the simplest sound option, even at a cost in
+accepted programs** (LD72):
+- exact exchange only for (a) two whole locals and (b) two sibling
+  parts with one parent and no owner on either path;
+- V-b1's **forget form** for every other same-local swap;
+- every swap fires its local's taint.
+
+**BLOCKER 1: holders above one side went stale** (`ns1`, `ns2`).
+Answered by LD72's forget form. Let `C` be the two paths' common prefix.
+Both sides, and every holder strictly between `C` and either side, take
+the union of both sides' records. Every fact naming any of them is
+dropped, and a side's or leaf's sub-records are dropped. The
+place-in-a-leaf-with-a-part row is now this form too. `ns1` and `ns2`
+are refused. The sound variant `ns1ok` is accepted (rustc `3 1 2`).
+
+**BLOCKER 2: the taint stayed at the old path** (`tn1`). Answered by
+LD72: every swap is a use of its local and fires TH's taint, as V-b1's
+copy-based code does. `tn1` is refused. `tn1b`, the same steps without
+the swap, stays accepted (governing, `1`).
+
+**MINOR 1: LD69 sat behind TH's `write` gate** (`lw1`). Answered by LD73:
+inside a leaf the check is unconditional and refused where the store is
+made (NIT 2's point too).
+
+**MINOR 2: no row for two leaves.** Answered: the forget form covers it.
+`twoleaves_swap` is accepted (rustc `bb aa`), and its variant with a
+free is refused.
+
+**MINOR 3: `holds_held` read literally took in `[dyn]str`.** Answered
+by LD74: it excludes `[dyn]str`, `[N]str` and `box dyn`, with `false`
+unit tests. Main's `gr1` stays accepted (`2`, `c b 1`), and is in the
+corpus as a governing row.
+
+**NIT 1:** the "matches V-b1" claims (rule 3c, LD67) are corrected.
+V-b1's uncommitted Vbf-19/20 forget the records. LT-S replaces that code
+with exact exchange in (a) and (b), and keeps the forget form elsewhere.
+V-b1 should keep its forget form. **NIT 2:** the audit table names
+`elem_path` (1097) and `swap_side` (2306), which stop at the first
+owner. **NIT 3:** `origin`, `vids` and `inh` follow the `Copy` events;
+the whole-local exchange is three single-source `Copy`s.
+
+**What the simplest option costs.** I constructed the shape where the
+forget form loses precision, `fg2`. Inside a callee, a by-value
+parameter's parts share one placeholder loan and are apart only by TH's
+facts. After a non-sibling swap, a tuple of `g.x` and `g.y` is refused;
+rustc accepts it (`4`), and without the swap (`fg2b`) LT-S and V-b1
+accept it. A call `h2(g.x, g.y)` of the same parts is refused by V-b1
+today even without a swap (`Ev::Args` doesn't read TH's facts), so that
+form is no new cost. sp4 is a sibling swap, case (b), and stays
+accepted. Of the corpus's rustc-accepted programs, only `fg2` is newly
+refused.
+
+**The boundary corpus** has 88 programs: LT0f's 79 plus `ns1`, `ns2`,
+`ns1ok`, `tn1`, `lw1`, the two-leaves swap with and without a free,
+`gr1` and `fg2`. LT-S agrees with rustc on 77, accepts nothing rustc
+refuses, and refuses 11 that rustc accepts: LT0f's 10 and `fg2`.
+
+**Price:** LT-S ≈ +2,740 / −250 (+30); the total ≈ +11,090.
+
+**Is LT-S ready to build?** Yes, in my judgement. Rule 3c's exact
+exchange now covers only the two forms where no other holder changes.
+Every other swap uses V-b1's forget form, which the verifier found sound
+on its probes. Every swap is a use. The leaf check is unconditional. The
+build should start with rule 3c's unit tests (the loans.rs audit row
+lists them, each probe shape among them). The verifier suggested a check
+of the two revised rows against `ns1`, `ns2` and `tn1`. That check can
+run alongside the build of the audit list's predicates, which doesn't
+depend on it.
+
+### 38.20 The seventh round's answers (LT0h)
+
+The seventh round's recheck of rule 3c (0df6fc7; ~/.cache/kl-lt-review/verify6.md;
+probes in ~/.cache/kl-lt-review/verify6/p) found 1 BLOCKER, 1 MAJOR and
+3 NIT, and confirmed all of the sixth round's findings closed. To end the
+swap loop the coordinator decided that LT-S adopts V-b1's committed swap
+handling exactly, extended only to owner paths. LT0h does that (LD75).
+
+**V-b1's committed code** (kl-vb f9fb776, "Vbf-19, Vbf-20: swap exchanges
+values with their records", borrow.rs; 152c2cb changes no source). This
+is what LT-S now does (rule 3c's swap rows):
+- `swap_views` (borrow.rs:2215) is gated on the target being view-like
+  and holding a view struct or being reached through a held view. LT-S
+  gates on `holds_held`.
+- **Two places of one local.** `forget_facts(u)` (borrow.rs:2310) emits
+  `Copy{t, [u, s0]}; Copy{u, [t]}`. `u` keeps its loans, loses every
+  per-path record and fact, gets a fresh `Vid`, and its taint fires by
+  the read. LT-S applies this to every pair of places of one local:
+  siblings, different parents, leaves, places through owners.
+- **Otherwise,** each side's old value is first taken as a snapshot (a
+  single-source `Copy`, plus `Ev::Part` for a part), and then:
+  - a whole local takes the other's snapshot by a single-source `Copy`,
+    exactly, with its records, `vids`, `origin` and `inh`;
+  - a part takes it by `old = Copy{u}`, `Copy{u, [u, other]}` and TH's
+    `Ev::ElemAssign` with its sibling check. LT-S adds the in-leaf flag
+    for owner paths (LD68, LD73).
+- **Through a view of a view struct,** `Ev::HeldWrite` (VB45). LT-S
+  refuses this side for rule 1 owners (rule 3b).
+
+Row (a), LT0g's whole-local exchange, was exactly this, so it is kept as
+case (ii). Row (b), the sibling exchange, is dropped.
+
+**BLOCKER 1: row (b) kept the local's value identity, so `origin` let a
+pre-swap copy store back** (`og3`). Answered by LD75. A swap of two
+places of one local is `forget_facts`, which gives the local a fresh
+`Vid`, so VB45 refuses `ph.b = a` ("may only take views of what it
+holds"), as klc-vbfix does. `og3b` (no swap, a sound store-back) stays
+accepted, as Kl's copy semantics allow and rustc doesn't (as `g14`).
+`og3c` is VB45's refusal.
+
+**MAJOR 1: the forget row missed facts below a side** (`sf1`). Answered
+by LD75. `forget_facts` drops every fact of the local, below the sides
+too. `sf1` is refused, and `sf1b` (no swap) stays accepted (`2`).
+
+**NIT 1:** case (ii) cites VB74 as revised in f9fb776 ("a whole local
+takes the other side's value exactly"). If Graham takes VB75's union,
+each side gets both, which is also sound.
+
+**NIT 2: the stale V-b1 claims.** The "today" column of the probes and
+the corpus is now `klc-vbfix`. That is ~/.cache/kl-vb-tmp/klc-new
+(17:02), byte-identical to kl-vb's target/release/klc, built from
+f9fb776's tree; 152c2cb changes no source. §38.19's claims are corrected:
+- Vbf-19/20 are committed;
+- V-b1 after its fixes refuses `fg2`, `sp4`, `ns1`, `tn1`, `sp5`, `sw6`
+  and `h1`, and accepts `sw5`, `ns1ok`, `sp1`, `dy3`, `gr1` and
+  `b_option_ret_none`;
+- so `fg2` is no new cost against V-b1.
+
+The old `klc-vb1f` (f12c834) is kept only for the earlier rounds' records.
+
+**NIT 3:** rule 3c's preamble names all six records (`eloans`, `apart`,
+`taint`, `vids`, `origin`, `inh`) and which events change them.
+Invariant 31 states the `Copy` rule: a single-source `Copy` passes them
+on, while a multi-source `Copy` or a join refreshes `vids`.
+
+**What adopting V-b1's code refuses**, against rustc: `sp4` (`2`) and `fg2`
+(`4`). Both are refused by V-b1 after its fixes too, so they are no new
+cost against V-b1. `sp1`, `sw5`, `ns1ok`, `twoleaves_swap` and `gr1` stay
+accepted.
+
+**The probes** (~/.cache/kl-lt-tmp/probes/verify6; run_verify6.sh,
+today.txt with main's klc, V-b1's, klc-vbfix and rustc, expect.tsv,
+results.txt): LT0h agrees with rustc on 4 of the 5 that have a twin.
+The fifth is `og3b`, Kl-only by copy semantics. LT-S's verdict equals
+klc-vbfix's on every V-b1 form, as LD75 intends. In the earlier sets,
+`sp4`'s expectation changed to REF (verify4 and verify5).
+
+**The boundary corpus** has 93 programs: LT0g's 88 plus `og3`, `og3b`,
+`og3c`, `sf1` and `sf1b`, run against klc-vbfix. LT-S agrees with rustc
+on 80. It accepts nothing rustc refuses but `og3b`, which is sound and
+Kl-only (shown separately). It refuses 12 that rustc accepts (LT0g's 11
+and `sp4`), and **nothing that V-b1 after its fixes accepts**.
+
+**Price:** LT-S ≈ +2,700 / −250 (−40: the swaps reuse V-b1's code); the
+total ≈ +11,050.
+
+**Is LT-S ready to build?** Yes, in my judgement. Its swaps are now V-b1's
+built, tested and reviewed code, keyed on a wider predicate, so the loop
+that found holes in LT-S's own exchange rows is closed. The remaining
+LT-S-specific parts of rule 3c (the in-leaf union, LD68; the
+unconditional leaf check, LD73) have survived two rounds unchanged. The
+build starts with the audit list's predicates and rule 3c's unit tests.
+
+### 38.21 The eighth round's answers (LT0i)
+
+The eighth round (20b305f; ~/.cache/kl-lt-review/verify7.md; probes in
+~/.cache/kl-lt-review/verify7/p, rerun in ~/.cache/kl-lt-tmp/probes/verify7
+with an `og3d` twin added) found 1 BLOCKER (V-b1's, inherited through
+LD75), 1 MAJOR and 3 NIT. It confirmed that rule 3c describes f9fb776's
+swap code faithfully and that `og3` and `sf1` are refused. LT0i's
+verdicts agree with rustc on all 8 probes that have a twin.
+
+**BLOCKER 1: a part's `Copy` kept the whole value's `Vid`** (`vj1`,
+`vj2`). After a join dropped `origin`, VB45 accepted a part-to-part
+store-back. This is a use after free in V-b1 after f9fb776, and the
+coordinator has sent it to V-b1's build as **Vbf-21**. Answered by LD76,
+stated as the rule in rule 3c's records list and invariant 31, whatever
+form V-b1's build gives it:
+- a part's `Copy` (`Copy` plus `Part`, a swap's part snapshot included)
+  takes a fresh `Vid`;
+- VB45's store-back fails closed wherever `origin` isn't exact.
+
+`vj1` and `vj2` are refused. The sound store-backs `og3b` and `ph.a =
+ph.a[1..]` keep their verdicts. Until Vbf-21 lands, these are the only
+boundary-corpus programs V-b1 accepts and LT-S refuses.
+
+**MAJOR 1: the in-leaf flag kept TH's fact mapping** (`lf1`). Answered by
+LD77 in row (iii). The in-leaf flag replaces the record (union), the check
+(unconditional, refused where made) and the facts. For the facts it uses
+the leaf row's rule: nothing is mapped at or below the leaf, and a leaf
+fact survives only where it is re-proven. One in-leaf `ElemAssign` code
+path serves `push`, `h.v[i] = w` and the swap. Unit tests: `lf1`, and the
+same with a view-struct field inside the element.
+
+**NIT 1:** LD75 now names the third change, the owner-aware place walk.
+Each `Index`/`Deref` step tests its base's type. An owner base continues
+to its local, and a view base goes to `held_path` and rule 3b. There is
+a unit test for a field `all: *[dyn]S`. The snapshot sentence covers
+cases (ii)–(iv) only. **NIT 2:** the gate is V-b1's `holds_view_struct(ta)
+|| held`, with `holds_held` in place of `holds_view_struct` and `|| held`
+kept. **NIT 3:** an in-leaf snapshot's `Part` is `exact: false`.
+
+**The boundary corpus** has 97 programs (LT0h's 93 plus `vj1`, `vj2`,
+`lf1` and `og3d`). It agrees with rustc on 84, accepts nothing rustc
+refuses but the Kl-only `og3b`, and has 12 listed costs. It refuses two
+programs that V-b1 after f9fb776 accepts (`vj1`, `vj2`, Vbf-21's).
+
+**Price:** LT-S ≈ +2,740 / −250 (+40); the total ≈ +11,090.
+
+**Is LT-S ready to build?** Yes, once Vbf-21 is in V-b1 (LT-S builds on
+V-b1, LD40). The swap code is V-b1's, its `Vid` rule is V-b1's next fix,
+and LT-S's own additions are now stated in full: the gate, the in-leaf
+flag with the leaf row's records, check and facts, and the owner-aware
+place walk.
+
+### 38.22 The ninth round's answers (LT0j)
+
+The ninth round (7a1a3d1; ~/.cache/kl-lt-review/verify8.md; probes in
+~/.cache/kl-lt-review/verify8/p) found 0 BLOCKER, 1 MAJOR and 1 NIT. It
+confirmed that Vbf-21 has landed in V-b1 (kl-vb 36f0346; klc-vbf2 refuses
+`vj1` and `vj2` and keeps `og3b` and `sf1b`), and that LD77 and the
+owner-aware walk are sound. LT0j changes text only. The design is
+unchanged, and so are the price and every expected verdict but those
+listed here.
+
+**MAJOR 1: LD76 stated a rule Vbf-21 didn't build.** LT0i said a part's
+`Copy` takes a fresh `Vid` and VB45 needs the stored value's `origin`
+exact. Taken literally, those would refuse main's two-phase
+`t.0.push(t.0.len)` (`g1`), its view-struct form (`g2`), and V-b1's
+`ph.a = (ph.a[1..], 0).0` (`g3`). LD76, rule 3c's `vids` bullet (with
+the swap row's snapshot phrase) and invariant 31 are restated as Vbf-21
+as built:
+- `vids` are unchanged;
+- `partial` is set by `Part`, passed on by a single-source `Copy`,
+  cleared by any other definition, and unioned at joins;
+- `whole_origin` is `origin`, else None for a partial value, else the
+  whole `Vid`;
+- `Part` and VB45 read only `whole_origin`;
+- VB45 needs the via base's `whole_origin` exact, and the stored value's
+  `origin` of any exactness within the base's path plus the field's;
+- LT-S's owner paths use the same predicates.
+
+**NIT 1: the walk's wording.** A view base goes to `held_path`: row (iv)
+when no rule 1 owner lies below the view on the path (`w4`, must
+accept), and rule 3b's refusal when one does (`w.all[0]`, LT-S-only).
+
+**The boundary corpus** gains `g1`, `g2`, `g3` and `w4` as must-accept
+programs (`b_r8_*`, each with a Rust twin). `g1`–`g3` agree with rustc
+(`3 2`, `3 2`, `2 2`). `w4`'s nearest Rust twin is refused (a copy of a
+`&mut` field can't be made), so it is listed as Kl-only beside `og3b`;
+V-b1 accepts it (`1`, `12`). The corpus has 101 programs: 87 agree with
+rustc, none is accepted where rustc refuses but the two Kl-only rows, and
+12 are costs. Its "today" column is still klc-vbfix (f9fb776, before
+Vbf-21), which is why `vj1` and `vj2` show as accepted by V-b1 there.
+
+### 38.23 What was built (LT-S)
+
+LT-S (§38.5.11) was built on branch `lifetimes` after merging
+`viewstructs` (V-b1 with Vbf-1..Vbf-21) into it (tag `LTS-start`);
+`viewstructs` was merged again for Vbf-22 (V-b's own value identities)
+and Vbf-23 (VB45's store-back takes an inexact origin only for one view
+leaf), whose rules LT-S takes as built. With Vbf-23, the third
+verification's d1–d11 are refused, and so are their owner forms
+(tests/fail/lts_storeback_owner.kl: `ph.a = ph.v[0]`, a rearranged copy,
+`ph.a.y = ph.v[0].z`). LT1, LT1+, LT2 and LT3 are not built: no new syntax, no named
+lifetimes. It is **not merged into main** (Graham's ruling: LT is merged
+only with him).
+
+**The commits.**
+- LTS1, the audit list's predicates (LD60), with unit tests
+  (src/lts_tests.rs): types.rs `owner_elem`, `lts_elem`, `lts_owner`,
+  `holds_held`, `held_target`, `owning_view_value`, and the owners' arms in
+  `view_targets`, `viewed_struct`, `holds_writable`, `view_writes`,
+  `closure_held`, `owner_value`.
+- LTS2, the type gates: rule 1 (names.rs `no_view_in_owner`; array
+  literals, `box e`, `&` of an owner), rule 2 (globals, `shared`, unmarked
+  fields, raw pointers by `holds_held` (LD71), `box dyn`), LD61's `alloc`,
+  rule 6's mixed rule (names.rs `mixed`, viewparams.rs `mixed_in`), rule
+  7 (check/dyn_.rs: VB43 lifted for view structs and enums, `targs_ok` on
+  the selected `impl`'s arguments), rule 8 (check/dyn_methods.rs, JD36's
+  exemption in generic.rs `targs_ok`, by-value `for` and `into_iter()`),
+  rule 3b's `take`, mono_dyn.rs invariant 3 for `box e`.
+- LTS3, rules 3, 3b, 3c and 4 in borrow.rs and loans.rs: the owner-aware
+  place walk (`owner_place` for a local's places, `held_path_lts` through
+  a view of a rule 4 target), the in-leaf `Ev::ElemAssign` (`in_leaf`),
+  owner literals, the stores, the swaps, the formation sites of views of
+  rule 4 targets (invariant 30), `holds_held` at the six sites.
+- LTS4, fixes the corpora and the debug build's instance recheck found
+  (below).
+- LTS5, the tests, the guide and this record.
+
+**Decisions of the build** (decided by Claude, for Graham to review):
+
+- **LD78. Through a view, a store into a rule 1 owner takes only static
+  values.** Rule 3 said "only V-b1's VB45, widened to element paths: a
+  static value, or a copy or reslice of the same part". Below a leaf there
+  is no record (LD68), so a copy of "the same part" can't be told from a
+  copy of another element's part; accepting any copy of the leaf's views
+  would let `p[0].a = p[0].b` make two writable views of one element
+  alias, which a callee given `&p[0]` takes to be apart. VB45's store-back
+  is also being rebuilt in V-b1 (Vbf-22), so LT-S keeps the static case
+  only and fails closed on every other store through a view of an owner
+  (`v.push(s)`, `p[0].f = t`; `*p = w` goes through VB45 as Vbf-23 built
+  it). Corpus
+  cost: none (the boundary corpus's `b_push_param` and `b_append_via_copy`
+  were already refusals). `Ev::HeldWrite` carries `static_only`.
+- **LD79. The mixed rule is lifted exactly where an aggregate holds an
+  owning view value** (an owning view struct or enum, a rule 1 owner, or
+  an aggregate of one): `(S, i64)`, `Option<S>` with an owning `S`,
+  `([dyn]S, i64)`. `(String, str)` stays main's refusal. `owner_value`
+  counts such an aggregate an owner, so it moves and drops as one.
+- **LD80. `[x; n]` (n > 1) of a value holding a writable view is
+  refused**: each copy would hold the same writable view, as `push` of
+  two such views is (s17); Rust's `&mut` isn't `Copy`.
+- **LD81. By-value `for` over elements holding views is refused for every
+  sequence** (a `[dyn]`, an array, a `box []`, a slice), not only rule 8's
+  `for x in all`: main's `for` over a fixed array or a slice gives each
+  element a variable with no loans (static, as a `str` in storage is),
+  which would lose an element's views.
+- **LD82. Raw places carry no loans in LT-S's paths**: two raw places
+  swapped (`swap(&p[i], &p[j])` with `p: []raw T`) and a view of a raw
+  place. lib/slice.kl's `swap_at`, reached by `insert`'s `rotate_in`
+  instantiated for a rule 1 element (JD36's exemption), permutes one
+  leaf's elements; a program can't make a raw pointer to a value holding
+  views (LD71). Found by the debug build's instance recheck.
+- **LD83. `.len` and `.cap` of an owner holding views read it** (as
+  Vbf-16's `view_read`): main's path moved a view-like local that owns.
+- **LD84. A view struct holding itself through an owner** (`struct L<'a>
+  { s: str, next: Option<box L> }`) is followed once by `view_targets` and
+  `view_writes` (what the inner one views or writes is the outer one's);
+  `lts_elem` of a declared (non-instance) view struct is true without
+  looking for closures, whose types can't be written in its fields.
+- **LD85. A write through a view of a rule 1 owner (`append`, `push`)
+  goes through the view's place loans only** (VB62's `place_of`): the
+  view's own set also holds the owner's held set (invariant 30), which a
+  write to the owner's elements doesn't write.
+- **LD86. A slice of view structs or of rule 1 owners (`[]S`) has
+  `box []S` as its viewed type** for the held machinery: one holder, whose
+  parts TH's facts never split (`valid` gives none).
+- **LD87. An owner literal (`[a, b]`, `[x; n]`, `box e`) of one view is a
+  value of its own** (Vbf-22's `Ev::Fresh`), never its element's.
+
+**What it accepts now** (the checks below): views in `[dyn]`s, arrays and
+boxes (`[dyn]S`, `[2]S`, `box S`, `[dyn]*const T`, `[dyn][dyn]S`), an
+owning view struct in an `Option` or tuple, a `*dyn`/`*const dyn` of a
+view struct, views of all of these passed to functions and looped over.
+
+**Its costs**, against rustc (each also refused by V-b1): a store through
+a view of an owner (LD78; setters are LT1+'s), `take` of an owner and
+`swap` through a view of one, `pop`/`remove`/`swap_remove`/`extend`/
+`into_iter()`/by-value `for`, an owner as a type argument, a `box dyn`
+holding views, a closure capturing or moving an owner of views (J's rule
+for a view-like `var`), two view inputs for one result, `fg2` and `sp4`
+(V-b1's forget form).
+
+**The checks** (on 38dbb08, `viewstructs` at bf36118 merged):
+- The governing rule, ~/.cache/kl-vb-tmp/cmp/cmp.py: OLD = main's klc
+  (24ef121) over main's tree and the guide's programs (1,598 programs,
+  10,647 builds): 0 newly refused, 0 IR differences, the run outputs the
+  same (11 rows of noise both ways: an address in tests/checked/paths.kl,
+  ten programs that need their C files), diagnostics changed in 13
+  refused programs: V-b1's 12 and tests/fail/dyn_tuple_names.kl (`[2](*const
+  dyn Tr, i64)` is now a type, its other errors stay). OLD = V-b1's klc
+  (viewstructs bf36118) over this tree (1,896 programs, 12,141 builds): 0
+  newly refused, 0 IR differences; the diagnostics change only in the new
+  lts_ tests, in main's view_storage, option_one_input, tuple_errors and
+  dyn_tuple_names (rule 1's lifted refusals, LD61's message for `alloc`),
+  in V-b1's q18, q54 and array_field (VB43 lifted, an owner's message),
+  and in the five V-b1 refusals now accepted (q07, q15, q19, mixed_iter,
+  array_field_marked, moved to tests/run) and the guide's new example.
+- The suites: `cargo test` release 206 + 10,786 passed, debug 206 +
+  10,786 passed; editors/vscode-test 53 passed. tests/ir.sums: lines added
+  only.
+- The boundary corpus (101 programs): LT-S's verdict is expect.tsv's on
+  each; agrees with rustc on 87, accepts none rustc refuses but the two
+  Kl-only rows (`og3b`, `w4`), and its 12 refusals of programs rustc
+  accepts are the listed costs.
+- lt-progs (360): LT-S's 195 accepted with rustc's output (also `--checked
+  --leak-check`, no leaks), the 97 soundness programs and the 68 `foreign`
+  (LT1+) refused.
+- The V-b1 corpus (1,200): both accept 694 (V-b1: 499), V-b refuses alone
+  39 (the setters, LT1+), Kl accepts alone 43, exactly V-b1's 43 (Kl's
+  copy semantics): nothing rustc refuses is newly accepted.
+- The review probes (~/.cache/kl-lt-review/*/p, 277): no verdict changes
+  from V-b1's but LT-S's acceptances (gr1, gv1–gv5, gv9, gv13, v1); the
+  three rustc refuses that LT-S accepts (verify's e1, g1, g2) V-b1
+  accepts too. §38.8's probes: each LT-S verdict as stated.
+- Compile time (`--emit-ll`, x86_64, best of 3, ms, main / V-b1 / LT-S):
+  big201 16,391 / 17,031 / 17,241; big202 5,393 / 5,675 / 5,668; big203
+  42,329 / 43,663 / 43,630; viewadapters_library 34 / 29 / 33;
+  closures_iter 28 / 28 / 31; u3_calc 12 / 19 / 20; u4b_ini 18 / 27 / 23;
+  the 145 KB view-struct program 22 (refused) / 90 / 90.
+- Size (against V-b1's head): src +1,109 / −53 (unit tests 174 of it),
+  tests +2,614 / −17, the guide +135 / −11; §38.5.11's estimate was +2,740
+  / −250 with tests. Smaller than estimated: the swaps are V-b1's code,
+  the in-leaf flag reuses TH's `ElemAssign`, and the held machinery needed
+  only its formation sites.
+- V-b1's third and fourth verification probes
+  (~/.cache/kl-vb-built-review/verify3/p, verify4/p, 51 programs): LT-S's
+  verdict is V-b1's (bf36118) on each, d1–d11 refused.
+- The board kits, built from the committed tree at 52b1d66 (not run):
+  tests/board.sh 1,368 programs (target/kl-board), `KL_CHECKED=1` 1,368
+  (target/kl-board-checked), bare metal 12 demos and their `--checked`
+  forms, board-native's target/kl-native.tar.gz. `viewstructs`' head
+  4c13fa7 (Vbf-23's record, docs only) was merged after them.
+
+**Graham's decisions of 2026-12-04**: LD1–LD87 approved, LT-S's costs
+included (LD78, LD80, LD81, the closure capturing a `var` owner); LT-S
+is merged into main once its fix verification is clean; LT1 next, LT1+
+decided after LT1 is built and measured; LD28 (V-b2 and Vb1f-peek
+superseded by LT); the syntax kept (LD3, LD14, LD17, LD18). §38.11 has
+the record.
+
+**Status**: LT-S built on `lifetimes`, its built reviews' fixes LTSf-1..5
+done (§38.24); merged into main after the fix verification (Graham,
+2026-12-04).
+
+
+### 38.24 The built reviews' fixes (LTSf-1..LTSf-5)
+
+The built reviews (~/.cache/kl-lts-review/core.md: 2 BLOCKER, 1 MAJOR,
+1 MINOR, 1 NIT; tools.md: 3 MINOR, 4 NIT; the governing rule and every
+corpus claim reproduced). Both BLOCKERs were uses after free, refused by
+main and V-b1 by type.
+
+- **LTSf-1** (BLOCKER 1). `for x in &v` and `v[..]` made views of an
+  owner's elements with no held set where the element is a tuple,
+  `Option` or plain view (`[dyn](str, i64)`, `[dyn]*const T`,
+  `[dyn]Option<str>`, `[dyn]*const dyn Tr`, fixed arrays of these): reads
+  through them gave loan-free views, stores went unjudged. Fixed as rule 4
+  states it (decision LD88 below): check.rs `elem_view_refused` refuses
+  both forms, as `&v[i]` of such an element already is (VB7). Tests:
+  tests/fail/lts_fix_j05b, _k08, _k11, _k12, _w01, _w02.
+- **LTSf-2** (BLOCKER 2). `arr[..]` of a fixed array of view structs took
+  main's `Type::Array` arm first and never LT-S's. LT-S's arm now comes
+  first, with `Proj::Index` for an array (LD89). Tests: lts_fix_s03 and
+  _s03c (fail), lts_fix_s03d_arr_slice_call (run, `hello`).
+- **LTSf-3** (MAJOR). A view read out of an owner of tuples, `Option`s or
+  plain views couldn't be returned ("no view parameter"): types.rs
+  `reaches` now looks through the views a rule 1 owner's elements are or
+  hold, as the view struct arm does (LD90). Tests: lts_fix_l01, _l02, _l04
+  (run); the held result's loans are followed (a `drop` of the text, a
+  push to the viewed vector and a shorter-lived owner are refused).
+- **LTSf-4** (MINOR). Two read-only views of a struct holding a writable
+  view couldn't both be stored in a `[dyn]*const R` or `[dyn]*const dyn
+  Tr`: the in-leaf check skips the leaf's own record when the leaf's
+  element type holds no writable view (LD91); siblings are checked as
+  before, and `lw1` stays refused. Test: lts_fix_i13_ro_views_push (run,
+  `23`).
+- **LTSf-5** (MINORs 1–3, NITs 1–3, core NIT 1). Help and note texts that
+  suggested refused code or stated old limits, each changed only where
+  LT-S's own types reach it: the by-value `for` help gives the indexed form
+  for a slice; `pop`/`remove`/`extend` helps for owning elements; the
+  static-only store's help; the closure capture of a `var` owner (no
+  `move`); `&` of an owning `Option<S>`; `box dyn` of a view struct (YD3's
+  `'static`); `*dyn` of an owner (rule 7's view structs and enums); U's and
+  §9.5's helps for an owner of views; the global/field note; the `alloc`
+  help; `into_iter`'s receiver name. The guide: chapter 21's costs (no
+  `for` over a slice of view structs; element views only of view structs
+  and owners; a closure capturing a `var` owner), `box []T`, view enums
+  behind `*dyn`; chapter 6 likewise; the message table's `move` fix.
+  NIT 4 (an implicit drop's use has no "used here" note) is V-b1's, left.
+
+**Decisions of the fix round** (decided by Claude, for Graham to review):
+- **LD88. A view of an owner's element is made only of a view struct or
+  enum or a rule 1 owner** (`for x in &v`, `v[..]`, as `&v[i]`): rule 4's
+  own list, keeping main's refusal of a view of a tuple, `Option` or
+  plain view. Cost: such elements are copied out by index (`let x =
+  v[i]`); rustc accepts the loops.
+- **LD89. A slice of a fixed array of rule 4 targets is LT-S's view**,
+  holding the array's held set.
+- **LD90. `reaches` follows a rule 1 owner's element views**, so a view
+  read out of one may be returned under the one-input rule. Its cost
+  (*LTSf-8*): an owner of views now counts as a view input for any result
+  its elements' views could reach, so `fn pick(xs: *const [dyn](str,
+  i64), s: str) -> str`, which 827214a accepted with the result tied to
+  `s`, has two candidate inputs and is refused, as V-b1 refuses the view
+  struct form (rustc accepts only the annotated twin: LT1's).
+- **LD91. The in-leaf check (LD73) skips the leaf's own record when its
+  element type holds no writable view**: through such elements nothing
+  writes (read-only to the end, VB49), so overlapping views in them don't
+  conflict; the siblings and `Ev::Elems` are checked as before.
+
+**Round 2** (the fix verification, ~/.cache/kl-lts-review/verify.md: 2
+BLOCKER, 2 MINOR, 2 NIT; every round-1 finding closed). Both BLOCKERs were
+in 827214a already, uses after free that main and V-b1 refuse by type.
+- **LTSf-6** (BLOCKER A). Through a read-only view of a rule 1 owner
+  (`*const [dyn]W`, `[]const W`, `*const [N]T`, `*const box W`), an
+  element's writable view stayed writable: a callee given `&ws` twice
+  wrote through one while it read through the other. VB49 is extended
+  (LD92): check.rs `ro_through_vs` follows `Index` of an owner, a box deref,
+  a `*const` of a rule 1 owner and a read-only slice of rule 4 targets, and
+  an element read so has `ro_type`. LD91's premise ("read-only to the
+  end") holds now; f13 is refused. Tests: tests/fail/lts_fix2_f13, f23,
+  f26–f29, f31, f32, f34, f35.
+- **LTSf-7** (BLOCKER B). A whole assignment to an owner of views that
+  doesn't drop (`[N]S`, `[N](str, i64)`, `[1]*const T`, a tuple holding
+  one) skipped the write check, so a view of the old value read the new
+  one's views (LD93): the whole-local arm writes the place for every
+  `holds_held` type, as Vbf-7 does for a view struct. Tests:
+  lts_fix2_s18, s18d, s18e, s18g, s18h, s18l, s18n, s18o.
+- **LTSf-8** (MINOR 1): LD90's cost recorded above.
+- **LTSf-9** (MINOR 2, NITs): LD88's help names the program's array and,
+  for an element that owns, says to match it in place (`match v[i]`); the
+  guide likewise; `extend`/`extend_from_slice` helps without a literal
+  `xs` (an index loop for a slice); the §9.5 note's owner wording is
+  printed only for LT-S's types (a rule 1 owner, or an aggregate holding an
+  owning view value; not V-b1's owning view struct).
+
+**Decisions of round 2** (decided by Claude, for Graham to review):
+- **LD92. VB49 covers LT-S's rule 4 targets**: every place reached through
+  a read-only view of a rule 1 owner, or a read-only slice of view structs
+  or owners, by elements, fields and box derefs, is read-only, and a value
+  read there has the read-only type (rustc's E0596, E0507).
+- **LD93. A whole assignment to a local of a `holds_held` type writes its
+  place**, as one to a view struct does (Vbf-7), whether or not it drops.
+
+**Round 2's verification** (~/.cache/kl-lts-review/verify2.md: 0 BLOCKER,
+1 MAJOR, 1 MINOR, 1 NIT; the five programs round 2 newly refuses are
+correct refusals, rustc refuses each). Decided (the coordinator, failing
+closed, no code change before the merge): accepted LT-S costs, with
+follow-ups.
+- **MAJOR 1** (since 827214a): a write through a view an element holds,
+  in a loop over views of the elements (`for x in &ws { x.w.push(1); }`,
+  `for x in a` with `a: *[dyn]W`), is refused ("cannot append to `v`
+  ..."); rustc accepts the `iter_mut` twin. The workaround is the index
+  form, `ws[i].w.push(..)`. Follow-up: count writes through the views an
+  element holds in `H::ForEachRef` (VB30's kinds walk).
+- **MINOR 1** (LD92): reading an `Option` element through a read-only
+  owner (`match b[0] { Some(x) => .. }`, `b[0].is_some()` with `b: *const
+  [dyn]Option<W>`) is refused, as V-b1 refuses `match b.o` through a
+  `*const H`.
+- **NIT 1** (follow-up): LD88's help for a dereferenced sequence should
+  say `(*b).len` / `(*b)[i]`, and its error writes `&p` for `for x in p`.
+
+**The checks on 94e9c43** (round 2's code): cmp.py against main (24ef121)
+over main's tree: 1,598 programs, 0 newly refused, 0 IR differences, the
+11 rows of run-output noise, diagnostics in the same 13 refused programs;
+against V-b1 (bf36118) over this tree: 1,927 programs, 0 newly refused, 0
+IR differences, diagnostics only in the lts_ tests and the programs listed
+in §38.23. `cargo test` release and debug: 206 + 10,867 passed each;
+tests/ir.sums: 15 lines added (the new run tests), none changed. The
+boundary corpus 101/101 as expected; lt-progs 195 accepted with rustc's
+output, 165 refused; the V-b1 corpus: both accept 694, Kl alone 43 (V-b1's
+43, nothing new).
+

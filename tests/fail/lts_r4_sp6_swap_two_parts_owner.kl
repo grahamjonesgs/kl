@@ -1,0 +1,26 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r4_sp6_swap_two_parts_owner`.
+// rule 3c with an owner field
+// rustc: REF error[E0499].
+
+// LT-S's form of sp5 (V-b1 before its fixes, which had no check for two
+// parts of one local, accepts sp5 and reads freed memory). Rule 3b: "a swap
+// ... of two parts of one local permutes values that are already apart, so
+// it needs no check". The records at h's paths [v] and [w] aren't swapped.
+struct H<'a> { v: [dyn]*[dyn]i64, w: [dyn]*[dyn]i64 }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    *t.1
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var h = H { v: [], w: [] };
+    h.v.push(&a);                 // (h,[v]) holds La
+    h.w.push(&b);                 // (h,[w]) holds Lb
+    let c = h.v[0];               // views `a`, writable
+    swap(&h.v, &h.w);             // no check, records not swapped: h.w views `a`, (h,[w]) says Lb
+    let r: *const i64 = &h.w[0][0];   // a child of (h,[w])'s Lb by the records; really of `a`
+    print(f((c, r)), "\n");       // own(c) = {La}, own(r) = child of Lb: "apart"
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

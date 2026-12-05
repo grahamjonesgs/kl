@@ -1,0 +1,27 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r5_lw1_leaf_store_ro`.
+// LD73: LD69's check is unconditional inside a leaf
+// rustc: REF error[E0502] error[E0505].
+
+// LD69 inside a field's leaf, with a read-only value. If rule 3c's leaf row is
+// built on TH's Ev::ElemAssign as the audit row says, its check runs only when
+// `write` = view_writes(p.ty) || writes_besides(root, at) holds (loans.rs:1086,
+// `if check && *write`). Here p.ty is *const i64 and at = [0] (h.v), whose only
+// sibling `n` holds no view, so `write` is false and the check against
+// rec_old(h.v) never runs. bx1 (at = [], a box root) is refused only because
+// writes_besides fails closed on an empty path.
+struct S2<'a> { p: *[dyn]i64, r: *const i64 }
+struct H<'a> { v: [dyn]S2, n: i64 }
+fn f(h: H) -> i64 {                     // one placeholder for all of h.v's views
+    h.v[0].p.push(5); h.v[0].p.push(6); h.v[0].p.push(7); h.v[0].p.push(8);
+    *h.v[0].r
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var z: [dyn]i64 = []; z.push(9);
+    var h = H { v: [], n: 0 };
+    h.v.push(S2 { p: &a, r: &z[0] });
+    h.v[0].r = &h.v[0].p[0];             // LD69 must refuse: a child of La, which h.v holds writably
+    print(f(h), "\n");
+}
+
+// error: this would give `h` two views of `a`, and one of them is writable

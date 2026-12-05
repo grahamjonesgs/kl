@@ -204,6 +204,21 @@ impl FnChecker<'_> {
             _ => return Err(b),
         };
         let Some(tmpl) = tmpl else { return Err(b) };
+        // Elements holding views (milestone LT-S, rule 8, LD58): `IntoIter<T>`
+        // would carry them where klc doesn't follow them, and its drop isn't
+        // a use of them.
+        if crate::types::lts_elem(&elem, &self.g.defs()) {
+            let shown = self.show(&elem).to_string();
+            self.diags.push(
+                Diag::error(name.span, format!("`into_iter` can't give out elements that hold views ({})", crate::names::a_code(&shown)))
+                    .note(None, "klc follows the views an owner holds only where the owner is, not through the library's iterator")
+                    .help(format!("loop over views of the elements: `for x in &{}`", self.g.text_of(bspan).unwrap_or_else(|| "v".into()))),
+            );
+            for a in args {
+                self.expr(a, None);
+            }
+            return Ok(err_expr(span));
+        }
         if !args.is_empty() {
             self.diags.push(Diag::error(span, format!("`into_iter` takes no arguments, but {} {} given", args.len(), if args.len() == 1 { "was" } else { "were" })));
             for a in args {

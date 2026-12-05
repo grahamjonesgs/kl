@@ -1,0 +1,15 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r8_g1_twophase_tuplepart`.
+// must accept: main's two-phase `t.0.push(t.0.len)` (LD76 as built keeps `vids`)
+// rustc: acc 3 2.
+
+// main form: a reserved (two-phase) write through a tuple's part, whose
+// argument reads the same part again. The receiver and the argument are
+// each a one-source Copy of `t` plus Ev::Part; LH5 matches them by Vid.
+fn main() {
+    var a: [dyn]i64 = []; a.push(1); a.push(2);
+    let t = (&a, 5);
+    t.0.push(t.0.len);
+    print(a.len, " ", a[2], "\n");
+}
+
+// out: 3 2

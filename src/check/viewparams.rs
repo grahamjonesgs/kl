@@ -1509,7 +1509,10 @@ pub(crate) fn mixed_in(d: &crate::types::Defs, f: &hir::Func, call_only: &dyn Fn
             Type::Tagged(id) => d.enums[*id].generic.is_some(),
             _ => false,
         };
-        if container && crate::types::owns(t, d) {
+        // (Milestone LT-S, rule 6: lifted for a tuple, `Option` or `Result`
+        // holding an owning view value; kept for closures.)
+        let lifted = !matches!(t, Type::Struct(id) if d.structs[*id].closure.is_some() || d.structs[*id].inst.as_ref().is_some_and(|(tm, _)| d.structs[*tm].closure.is_some())) && crate::types::owning_view_value(t, d);
+        if container && crate::types::owns(t, d) && !lifted {
             return Some(t.clone());
         }
         match t {

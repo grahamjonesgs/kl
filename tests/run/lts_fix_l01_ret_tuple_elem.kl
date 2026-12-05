@@ -1,0 +1,12 @@
+// Milestone LT-S, fix LTSf-3 (the built core review's MAJOR, probe `l01_ret_tuple_elem`): accepted, as rustc
+// accepts its twin.
+
+fn get(xs: *const [dyn](str, i64)) -> str { xs[0].0 }
+fn main() {
+    let src = format("hello");
+    var xs: [dyn](str, i64) = [];
+    xs.push((src[..], 1));
+    print(get(&xs), "\n");
+}
+
+// out: hello

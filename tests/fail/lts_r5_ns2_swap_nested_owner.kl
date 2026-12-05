@@ -1,0 +1,31 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r5_ns2_swap_nested_owner`.
+// LD72: the forget form
+// rustc: REF error[E0499].
+
+// LT-S's form of ns1 (no compiler: the verdict is by reading rule 3c).
+// Rule 3c's "swap of two tuple-like parts P1, P2 of one local (neither below
+// the other, neither in a leaf)" exchanges rec(P1), rec(P2) and says "holders
+// above unchanged". P1 = g.x.a ([0,0]) and P2 = g.y ([1]) are whole leaves;
+// g.x ([0]) is above P1 only. Its record is the union of the leaf stores
+// into g.x.a and g.x.b ({La, Lb}); after the swap g.x.a holds `c`'s view.
+struct H<'a> { a: [dyn]*[dyn]i64, b: [dyn]*[dyn]i64 }
+struct G<'a> { x: H, y: [dyn]*[dyn]i64 }
+fn f(t: (H, *const i64)) -> i64 {
+    t.0.a[0].push(5); t.0.a[0].push(6); t.0.a[0].push(7); t.0.a[0].push(8); t.0.a[0].push(9);
+    *t.1
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var c: [dyn]i64 = []; c.push(3);
+    var g = G { x: H { a: [], b: [] }, y: [] };
+    g.x.a.push(&a);                // rule 3c leaf row: rec(g,[0,0]) = {La}; rec(g,[0]) gets La
+    g.x.b.push(&b);                // rec(g,[0,1]) = {Lb}; rec(g,[0]) = {La, Lb}
+    g.y.push(&c);                  // rec(g,[1]) = {Lc}
+    let cc = g.y[0];               // a copy of the writable view of `c`
+    swap(&g.x.a, &g.y);            // rec([0,0]) <-> rec([1]); rec(g,[0]) stays {La, Lb}
+    let r: *const i64 = &cc[0];    // a child of Lc
+    print(f((g.x, r)), "\n");      // own(g.x) = {La, Lb}: "apart" from r; f grows `c`, reads freed memory
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

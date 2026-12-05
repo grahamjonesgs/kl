@@ -1,0 +1,23 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r8_w4_swap_via_view_storeback`.
+// must accept: row (iv), V-b1's HeldWrite store-back (Kl-only: rustc's nearest twin is refused, a reborrow's lifetime)
+// rustc: REF error[E0499].
+
+// V-b1 form, rule 3c case (iv): through a view of a view struct, a swap
+// of a part with a copy of that same part (VB45's store-back).
+struct S<'a> { p: *[dyn]i64 }
+struct W<'a> { s: S, t: S }
+fn g(pw: *W) {
+    var x = pw.s;
+    swap(&pw.s, &x);
+    print(x.p[0], "\n");
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var w = W { s: S { p: &a }, t: S { p: &b } };
+    g(&w);
+    print(w.s.p[0], w.t.p[0], "\n");
+}
+
+// out: 1
+// out: 12

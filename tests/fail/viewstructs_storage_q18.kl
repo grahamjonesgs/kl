@@ -10,4 +10,4 @@ fn main() {
     b.show();
 }
 
-// error: a `box` can't hold a `Rest`: it is or holds a view
+// error: a `box dyn Show` can't hold a `Rest`: it is or holds a view

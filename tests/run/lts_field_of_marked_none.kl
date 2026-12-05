@@ -1,0 +1,18 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_field_of_marked_none`.
+// a marked struct's field may be a view-holding owner (E7)
+// rustc: acc 1 hello src.
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+struct Doc<'a> { items: [dyn]S }
+fn count(d: *const Doc) -> i64 { d.items.len }
+fn main() {
+    let src = format("hello src");
+    var d = Doc { items: [] };
+    d.items.push(S { f: src[..], n: 0 });
+    let k = count(&d);
+    print(k, " ", d.items[0].f, "\n");
+}
+
+// out: 1 hello src

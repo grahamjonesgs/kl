@@ -1,0 +1,19 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r5_twoleaves_swap_free`.
+// LD72: the forget form unions the leaves' records
+// rustc: REF error[E0505].
+
+// LT0g (MINOR 2): the same, then `b` freed while `h.v[0]` views it: refused.
+struct S<'a> { f: str, n: i64 }
+struct H<'a> { v: [dyn]S, w: [dyn]S }
+fn main() {
+    let a = format("aa");
+    let b = format("bb");
+    var h = H { v: [], w: [] };
+    h.v.push(S { f: a[..], n: 0 });
+    h.w.push(S { f: b[..], n: 1 });
+    swap(&h.v[0], &h.w[0]);
+    drop(b);
+    print(h.v[0].f, "\n");
+}
+
+// error: cannot move `b` while a read-only view of `b[..]` is in use

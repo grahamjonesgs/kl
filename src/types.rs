@@ -521,7 +521,113 @@ pub fn moves_for_drop(t: &Type, d: &Defs) -> Option<String> {
 /// an `Option` or `Result` holding views (milestone O), which is a view
 /// too. Empty for every other type (views can't be stored elsewhere).
 pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
+    // (A view struct that holds itself through an owner, `struct List<'a>
+    // { s: str, next: Option<box List> }` (milestone LT-S): what the inner
+    // one views is what the outer one does, so it adds nothing.)
+    let vs = matches!(t, Type::Struct(_) | Type::Tagged(_)) && view_struct(t, d);
+    if vs && VT_STACK.with(|st| st.borrow().contains(t)) {
+        return Vec::new();
+    }
+    if vs {
+        VT_STACK.with(|st| st.borrow_mut().push(t.clone()));
+    }
+    let out = view_targets_in(t, d);
+    if vs {
+        VT_STACK.with(|st| st.borrow_mut().pop());
+    }
+    out
+}
+
+thread_local! {
+    static VT_STACK: std::cell::RefCell<Vec<Type>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Is `t` an owner type of LT-S's rule 1 (plan §38.5.11): `[dyn]T`,
+/// `[N]T`, `box T` or `box []T`; with its element type.
+pub fn owner_elem(t: &Type) -> Option<&Type> {
     match t {
+        Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, View::Own) | Type::Slice(e, View::Own) => Some(e),
+        _ => None,
+    }
+}
+
+/// May a rule 1 owner (milestone LT-S, plan §38.5.11, LD45, LD62) hold
+/// elements of type `e` as views: is `e` view-like, not a bare `str`
+/// (static storage, E3), and holding no view closure or V-a view instance?
+pub fn lts_elem(e: &Type, d: &Defs) -> bool {
+    if *e == Type::Str || !view_like(e, d) {
+        return false;
+    }
+    // (A view struct or enum that isn't an instance holds no closure, whose
+    // types have no names to write in its fields.)
+    if view_struct(e, d) && view_inst_args(e, d).is_none() && !matches!(e, Type::Struct(id) if d.structs[*id].inst.is_some()) && !matches!(e, Type::Tagged(id) | Type::Enum(id) if d.enums[*id].inst.is_some()) {
+        return true;
+    }
+    let mut cs = Vec::new();
+    held_closures(e, d, &mut cs);
+    cs.is_empty() && !holds_view_instance(e, d)
+}
+
+/// Is `t` a rule 1 owner (milestone LT-S, plan §38.5.11): an owner whose
+/// elements are views (`[dyn]S`, `[2]S`, `box S`, `[dyn]*[dyn]i64`,
+/// `[dyn][dyn]S`)? Never `[dyn]str`, `[N]str` or `box dyn Tr` (LD74).
+pub fn lts_owner(t: &Type, d: &Defs) -> bool {
+    owner_elem(t).is_some_and(|e| lts_elem(e, d))
+}
+
+/// Does a value of type `t` hold what LT-S's swaps, consumes and drops
+/// follow (milestone LT-S, plan §38.5.11's audit list, LD65): a view
+/// struct or enum, a rule 1 owner, or a tuple, `Option` or `Result`
+/// holding one? (`holds_view_struct` keeps V-b1's meaning for V-b1's own
+/// sites.)
+pub fn holds_held(t: &Type, d: &Defs) -> bool {
+    fn go(t: &Type, d: &Defs, depth: usize) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        if view_struct(t, d) || lts_owner(t, d) {
+            return true;
+        }
+        match t {
+            Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
+            Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d, depth + 1))),
+            _ => false,
+        }
+    }
+    go(t, d, 0)
+}
+
+/// Is `t` a target of LT-S's held machinery (rule 4, plan §38.5.11): a
+/// view struct or enum, or a rule 1 owner?
+pub fn held_target(t: &Type, d: &Defs) -> bool {
+    view_struct(t, d) || lts_owner(t, d)
+}
+
+/// Is a value of type `t` an owning view value (milestone LT-S, rule 6):
+/// an owning view struct or enum, a rule 1 owner, or a tuple, `Option` or
+/// `Result` holding one (where the mixed rule is lifted)?
+pub fn owning_view_value(t: &Type, d: &Defs) -> bool {
+    fn go(t: &Type, d: &Defs, depth: usize) -> bool {
+        if depth > 16 || !owns(t, d) {
+            return false;
+        }
+        if lts_owner(t, d) || view_struct(t, d) {
+            return true;
+        }
+        match t {
+            Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
+            Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d, depth + 1))),
+            _ => false,
+        }
+    }
+    go(t, d, 0)
+}
+
+fn view_targets_in(t: &Type, d: &Defs) -> Vec<Type> {
+    match t {
+        // A rule 1 owner (milestone LT-S, plan §38.5.11): what its
+        // elements view.
+        _ if owner_elem(t).is_some_and(|e| lts_elem(e, d)) => view_targets(owner_elem(t).unwrap(), d),
         Type::Ptr(e, View::Mut | View::Const) | Type::Slice(e, View::Mut | View::Const) => vec![(**e).clone()],
         // A view struct or enum (milestone V-b, plan §37.3.4): the view
         // targets of its fields (payloads), each once; its `str` fields
@@ -603,6 +709,12 @@ pub fn holds_view_struct(t: &Type, d: &Defs) -> bool {
 pub fn viewed_struct(t: &Type, d: &Defs) -> Option<Type> {
     match t {
         Type::Ptr(e, View::Mut | View::Const) if view_struct(e, d) => Some((**e).clone()),
+        // LT-S's rule 4 targets (plan §38.5.11): a view of a rule 1 owner
+        // (`*[dyn]S`, `*const [2]S`, `*box S`), or a slice of view structs
+        // or of rule 1 owners (`[]S`, `[]const S`), whose elements are one
+        // holder: the type is a `box []` of them.
+        Type::Ptr(e, View::Mut | View::Const) if lts_owner(e, d) => Some((**e).clone()),
+        Type::Slice(e, View::Mut | View::Const) if held_target(e, d) => Some(Type::Slice(e.clone(), View::Own)),
         _ => None,
     }
 }
@@ -620,6 +732,10 @@ pub fn holds_writable(t: &Type, d: &Defs) -> bool {
         match t {
             Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut) => true,
             Type::Param(_) => true,
+            // A rule 1 owner (milestone LT-S): its elements'; a bare type
+            // parameter under an owner isn't (U keeps a template's `[dyn]T`
+            // a non-view), nor a `box dyn` (`'static` in LT-S).
+            _ if lts_owner(t, d) => go(owner_elem(t).unwrap(), d, depth + 1),
             Type::Struct(id) if d.structs[*id].tuple || view_struct(t, d) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
             Type::Tagged(id) if view_struct(t, d) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, depth + 1))),
             Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d, depth + 1))),
@@ -692,7 +808,7 @@ pub fn view_instance(t: &Type, d: &Defs) -> bool {
 /// iterator adapter owning an `IntoIter` is both, moved, consumed and
 /// dropped as an owner, its loans tracked as a view's)?
 pub fn owner_value(t: &Type, d: &Defs) -> bool {
-    owns(t, d) && (!view_like(t, d) || view_instance(t, d) || view_struct(t, d))
+    owns(t, d) && (!view_like(t, d) || view_instance(t, d) || view_struct(t, d) || owning_view_value(t, d))
 }
 
 /// The view closure types (their template structs) a value of type `t`
@@ -767,6 +883,9 @@ pub fn closure_held(t: &Type, d: &Defs) -> bool {
             // A trait object view is a plain view (milestone Y, YD47): its
             // type names no one evaluation, as a closure's does.
             Type::Ptr(_, View::Mut | View::Const) | Type::Slice(_, View::Mut | View::Const) | Type::Str | Type::DynPtr(_, View::Mut | View::Const) => true,
+            // A rule 1 owner (milestone LT-S): as its elements (an owner of
+            // plain views is plain, so U refuses it).
+            _ if lts_owner(t, d) => plain(owner_elem(t).unwrap(), d),
             Type::Struct(id) if d.structs[*id].closure.is_some() || d.structs[*id].inst.as_ref().is_some_and(|(tm, _)| d.structs[*tm].closure.is_some()) => false,
             Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| view_like(f, d) && plain(f, d)),
             Type::Tagged(id) => match &d.enums[*id].generic {
@@ -811,8 +930,31 @@ pub fn holds_formatter(t: &Type, d: &Defs) -> bool {
 /// Does a value of type `t` hold a writable view (`*T`, `[]T`), itself
 /// or in an `Option` or `Result`?
 pub fn view_writes(t: &Type, d: &Defs) -> bool {
+    // (A view struct holding itself through an owner, milestone LT-S: the
+    // inner one writes where the outer one does.)
+    let vs = matches!(t, Type::Struct(_) | Type::Tagged(_)) && view_struct(t, d);
+    if vs && VW_STACK.with(|st| st.borrow().contains(t)) {
+        return false;
+    }
+    if vs {
+        VW_STACK.with(|st| st.borrow_mut().push(t.clone()));
+    }
+    let out = view_writes_in(t, d);
+    if vs {
+        VW_STACK.with(|st| st.borrow_mut().pop());
+    }
+    out
+}
+
+thread_local! {
+    static VW_STACK: std::cell::RefCell<Vec<Type>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn view_writes_in(t: &Type, d: &Defs) -> bool {
     match t {
         Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut) => true,
+        // A rule 1 owner (milestone LT-S): as its elements.
+        _ if lts_owner(t, d) => view_writes(owner_elem(t).unwrap(), d),
         // A view instance of an enum (milestone V-a).
         Type::Tagged(id) if view_instance(t, d) || view_struct(t, d) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| view_writes(f, d))),
         Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| view_writes(a, d))),
@@ -875,6 +1017,11 @@ fn reaches(from: &Type, to: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
                 }
             })
         }),
+        // A rule 1 owner (milestone LT-S, LTSf-3) reaches through the views
+        // its elements are or hold, as a view struct's fields do.
+        Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, View::Own) | Type::Slice(e, View::Own) if lts_elem(e, d) => {
+            reaches(e, to, d, seen) || view_targets(e, d).iter().any(|x| x.erase_const() == to.erase_const() || reaches(x, to, d, seen))
+        }
         Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, View::Own) | Type::Slice(e, View::Own) => reaches(e, to, d, seen),
         Type::String => reaches(&Type::Int(IntTy::U8), to, d, seen),
         // A view struct (milestone V-b, plan §37.3.4) reaches through its

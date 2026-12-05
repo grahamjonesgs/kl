@@ -1502,6 +1502,268 @@ items) by the same route, merging each after the board tests.
   1286/1286 normal and checked, the board's klc 101/101, bare metal 11/12
   ×2 (reaction needs a person), board-check --boot 19 PASS.
 
+- **LT: named lifetimes** (plan §38; Graham, 2026-12-04, leaning to
+  "Rust-style named lifetimes in function signatures and structs, with
+  Rust's elision rules, so most code writes none"; branch `lifetimes`,
+  from `viewstructs` 38b3139, to be rebased on main after V-b1's merge).
+  **LT0**: the design, for the independent design review; nothing built.
+  A lifetime is a name for a set of loans (Polonius's origins): bodies
+  stay inferred by borrow.rs's dataflow, signatures label the placeholder
+  loans (`Root::Param`, V-b1's `Root::Held` per lifetime), and an
+  outlives relation drives three checks: returns, the store rule (S1
+  outlives, S2 writable views apart; replaces VB45) and, at calls, the
+  **store effect** (a setter's argument flows into the holder: Rust's
+  invariance on loans). Syntax `*'a T`, `*'a const T`, `[]'a T`,
+  `str<'a>`, `box dyn Tr + 'a`, `struct Two<'a, 'b>`, `fn f<'a, T: 'a>`,
+  `impl<'a> L<'a>` or `impl L` (the declaration's names in scope); labels
+  and lifetimes separate. Kl's elision E1–E9: Rust's three rules, counted
+  by §9.5's reach filter, with main's and V-b1's meanings kept (a `str`
+  in storage is `'static`, no input gives `'static`, V-b1's held results
+  as "held elision", struct fields take the struct's one lifetime, YD3 as
+  `box dyn`'s declaration default). Lifetimes live in side tables, never
+  in `Type`, so mono and codegen can't change; the governing rule is
+  proved from the design (§38.4.5). Three milestones: **LT1** (signatures,
+  declarations, elision, the checker in concrete code), **LT2** (views in
+  owners, `[dyn]`, boxes and trait objects with the mixed rule lifted;
+  read-only plain views through generic code with an inferred `T:
+  'static`; `iter()`/`iter_mut()`/`bytes()`), **LT3** (tools, a
+  "Lifetimes" chapter). Measured: of the V-b1 corpus's 199 programs
+  rustc accepts and V-b1 refuses, LT accepts all 199 (165 with no
+  lifetime written, 34 setters with one), B1 (V-b2 as planned) none by
+  its design (40 sketched), B2 (LT1 alone) 34; the 118 both refuse for a
+  reason LT lifts are LT's soundness checks (~/.cache/kl-lt-tmp/corpus).
+  The peek and q12b with nothing written (B1 needs Vb1f-peek);
+  `xs.iter().map(..).sum()` with nothing written; 21 of §37.20's 31
+  costs (B2 15, B1 0). 76 probes with Rust twins (~/.cache/kl-lt-tmp/
+  probes), LT's verdict differing from rustc's only in Kl's kept
+  meanings (5) and costs (3: a view made through a held view, closures
+  returning views, a view of a global as `'static`). Found while
+  designing: an iterator whose `next` returns a child of a writable held
+  view would be read after free by a template holding two items, so
+  only read-only plain views pass through generic code in LT2 (LD14;
+  V-b2's plain mode tier W stays a later step). Estimate +5,900/−930
+  lines (LT1 ≈ V-b1, LT2 ≈ V-a, LT3 a tools step); V-b1's held-loan code
+  stays (as the one-lifetime case and E6). **Recommended** over B1 and
+  B2; Vb1f-peek and V-b2 not to be built. Decisions LD1–LD30, decided
+  by Claude, for Graham to review (plan §38.11); least-certain parts in
+  §38.12 (LD16's generic argument first).
+  **LT0b**: the design review's answers (plan §38.14).
+  - The review: 6 BLOCKER, 4 MAJOR, 3 MINOR, 2 NIT, all answered by
+    rules in §38's text. Its probes are rerun in
+    ~/.cache/kl-lt-tmp/probes/review; LT0b agrees with rustc on all 22
+    of them that have a twin, and keeps every main and V-b1 verdict.
+  - The BLOCKERs' rules:
+    - `'static` positions are checked at every call kind and literal,
+      and own.rs reads a `str` as static by the position it comes from
+      (LD31, LD32, LD25 revised);
+    - results and store effects are routed by one outlives closure:
+      declared, implied, equal and `T: 'x` (LD33);
+    - a flow reaches the roots through place loans and every held set
+      that snapshotted them, and fails closed otherwise (LD34);
+    - `impl` methods take their trait's Regions, and E6 applies to
+      inherent methods only (LD35);
+    - a function value needs its `fn` type to cover it (LD36);
+    - `holds_writable` looks inside owners, and a non-`'static` object
+      counts as writable (LD37).
+  - The MAJORs: E2's candidates are all input lifetimes, so V-b1's `m1`
+    is kept (LD38); E3 wins in a marked struct's `[dyn]str` field
+    (LD39); LT builds on V-b1 with Vbf-1 to Vbf-12, and a call with no
+    body routes children (LD40).
+  - The estimate redone: about +9,300 / −870 lines, 4.4 times V-b1 (LT0
+    said +5,900).
+  - The steps are now five (LD41), each with its size and reach:
+    - **LT-S**: views stored in owners and trait objects in bodies, no
+      new syntax; ≈ +1,750, wins 165 of the 199;
+    - **LT1**: named lifetimes without flows; ≈ +3,240, wins none of the
+      199 but 9 of §37.20's costs, the peek among them;
+    - **LT1+**: the flows; ≈ +1,700, wins the 34 setters;
+    - **LT2**: read-only generic code and `iter()`; ≈ +1,410;
+    - **LT3**: the tools; ≈ +1,200.
+  - Recommended: LT-S first, then LT1, and LT1+ only after LT1 is
+    measured.
+  - New decisions LD31–LD44, decided by Claude, for Graham to review.
+  **LT0c**: the second verification's answers (plan §38.15).
+  - The verification: 5 BLOCKER, 3 MAJOR, 3 MINOR, 2 NIT, all answered
+    by rules in §38. It confirmed LT0b's closures of g1/g2, a5/a5e,
+    n1/i1, m1, h1/h2 and l1/l2.
+  - **LT-S is now confined by type** (§38.5.11, LD45/LD46):
+    - it stores only views its types show (`view_like` through owners);
+      `[dyn]str`/`[N]str` stay static and `box dyn` stays `'static`,
+      bodies included;
+    - so main's own gates (U, §9.5, rule 2, view parameters) are its
+      boundary;
+    - it has no flow: loans enter an owner only by element assignment
+      on a local, and through views only VB45's stores happen.
+
+    A 34-program boundary corpus with Rust twins agrees with rustc on
+    29 and has 5 listed costs (~/.cache/kl-lt-tmp/corpus/boundary).
+    Size ≈ +1,920 / −250.
+  - The other rules:
+    - a `str` reaching a `'static` sink passes own.rs and borrow.rs's
+      roots (LD47);
+    - LT1's S1 copies only the target's own placeholder, so setters wait
+      for LT1+ (LD48);
+    - a value-based type-argument test for `box dyn`/`[dyn]str` in LT2
+      (LD49);
+    - trait `impl` headers constrain no lifetime (LD50);
+    - bounds are a routing channel (LD51);
+    - concrete trait-impl calls keep V-b1-after-fixes' held class
+      (LD52);
+    - flows are linked on loans (LD53);
+    - E2 counts parameters (LD54);
+    - the steps' dependencies (LD55);
+    - ED13's methods on view-holding `[dyn]`s (LD56).
+  - Total ≈ +10,300 / −840 (4.9 times V-b1).
+  - The V-b1 corpus was regenerated by Vbf (1,200 programs): LT accepts
+    all 234 V-b1 refusals (LT-S 195, LT1+ 39); lt-progs regenerated.
+  - Judgement: LT-S is ready to build as its own milestone. The first
+    commit is the audit of V-b1's held/owner sites; a narrow
+    verification of §38.5.11 first would be cheap insurance.
+  - New decisions LD45–LD56, decided by Claude, for Graham to review.
+  **LT0d**: the third verification's answers (plan §38.16; it found 3
+  BLOCKER, 1 MAJOR, 4 MINOR and 1 NIT, all in LT-S). The fixes:
+  - a `*dyn` of a view struct holds the place loan and the struct's
+    loans in its own set, so dyn results are children of all of them
+    (LD57; VB43 is the fallback);
+  - element stores are checked apart against the whole root local
+    (LD58);
+  - `swap` of locals exchanges both sets, while `swap` through views and
+    `take` are refused in LT-S (LD59, rule 3b);
+  - a complete audit list of type predicates with their LT-S arms,
+    which becomes the build's first commit (LD60);
+  - `alloc` of view-like types is refused (LD61);
+  - owners never hold view closures or V-a instances (LD62);
+  - by-value iteration of owners is refused (rule 8).
+
+  The boundary corpus has 57 programs: 48 agree with rustc, 0 are
+  accepted where rustc refuses, and 9 are listed costs. LT-S is
+  ≈ +2,350; the total ≈ +10,700. Judgement: LT-S is ready to build
+  after a narrow recheck of §38.5.11. The audit list and the tests can
+  start first.
+  **LT0e**: the LT-S recheck's answers (plan §38.17: 4 BLOCKER, 2
+  MINOR, 3 NIT).
+  - Rule 7 (`*dyn`) is for view structs and enums only, with U applied
+    to a coercion's `impl` arguments (LD63).
+  - Rule 3b checks a part swap apart against the root local's other
+    parts. V-b1's own `h1` hole has gone to V-b1 as Vbf-18.
+  - A new `holds_held` (true for every rule 1 owner) keys LT-S's six
+    sites, while V-b1's `holds_view_struct` keeps its meaning (LD65).
+  - Rule 3 is stated over places reached through owners (LD64).
+  - dyn_methods.rs gets its own row (LD66).
+  - New invariant 30: every view of a rule 4 target carries its held
+    set.
+
+  The boundary corpus has 69 programs: 59 agree with rustc, none is
+  accepted where rustc refuses, and 10 are listed costs. LT-S ≈ +2,520.
+  Recommended: recheck rules 3, 3b and 7 and the audit table before
+  building the checker rules; the predicates, `holds_held` and the tests
+  can start now.
+  **LT0f**: the fifth round's answers (plan §38.18: 2 BLOCKER, 2
+  MAJOR, 2 MINOR, 3 NIT).
+  - New rule 3c is one table of how every LT-S store and exchange
+    updates loans.rs's per-path records (LD67, LD68):
+    - swaps of two whole locals, or of two tuple-like parts of one
+      local, exchange the records exactly (the V-b1 forms are Vbf-19
+      for `sw6` and Vbf-20 for `sp1`);
+    - a store inside a leaf unions the record; only a whole-leaf store
+      replaces it.
+  - Rule 3 checks a store apart against everything the leaf held
+    (LD69).
+  - LD63's check is `targs_ok` with its tiers, on each selected `impl`
+    (LD70), so `dy3` keeps compiling.
+  - The raw-pointer gates key on `holds_held` (LD71).
+
+  The boundary corpus has 79 programs: 69 agree with rustc, none is
+  accepted where rustc refuses, and 10 are listed costs. LT-S ≈ +2,710.
+  Judgement: LT-S is ready to build, with rule 3c's unit tests first.
+  **LT0g**: the sixth round's answers (plan §38.19: 2 BLOCKER, 3 MINOR,
+  3 NIT), taking the simplest sound option for swaps.
+  - Swaps (LD72):
+    - exact exchange of records only for two whole locals and for two
+      sibling parts with no owner on either path;
+    - every other same-local swap uses V-b1's forget form (union at both
+      sides and every holder between, facts dropped);
+    - every swap fires its local's taint.
+  - Leaf stores are checked unconditionally, refused where made (LD73).
+  - `holds_held` excludes `[dyn]str`, `[N]str` and `box dyn` (LD74; main's
+    `gr1` kept).
+  - The "matches V-b1" claim is corrected: LT-S replaces V-b1's
+    forget-only Vbf-19/20 in the two exact cases.
+
+  The cost: `fg2`, a non-sibling swap inside a callee, then a tuple of
+  the parts. The boundary corpus has 88 programs: 77 agree with rustc,
+  none is accepted where rustc refuses, and 11 are listed costs. LT-S
+  ≈ +2,740. Judgement: ready to build, with rule 3c's unit tests first.
+  **LT0h**: the seventh round's answers (plan §38.20: 1 BLOCKER, 1
+  MAJOR, 3 NIT).
+  - LT-S adopts V-b1's committed swap code exactly (kl-vb f9fb776:
+    `swap_views`, `forget_facts`), extended to owner paths (LD75):
+    - two places of one local forget all its records, with a fresh
+      `Vid`, which closes `og3` and `sf1`;
+    - two whole locals copy each other exactly;
+    - a part with another local is TH's `ElemAssign` (in-leaf for
+      owners).
+  - Rule 3c names all six per-path records.
+  - The "today" column is now V-b1 after its fixes (klc-vbfix).
+
+  The boundary corpus has 93 programs: 80 agree with rustc, none is
+  accepted where rustc refuses but the Kl-only `og3b`, 12 are costs (with
+  `sp4`), and none is accepted by V-b1 after its fixes and refused by
+  LT-S. LT-S ≈ +2,700. Judgement: ready to build.
+  **LT0i**: the eighth round's answers (plan §38.21: 1 BLOCKER from
+  V-b1, 1 MAJOR, 3 NIT).
+  - A part's `Copy` takes a fresh `Vid`, and VB45 fails closed without
+    an exact `origin` (LD76, citing V-b1's Vbf-21; closes `vj1`, `vj2`).
+  - The in-leaf flag takes the leaf row's fact rule (LD77; closes
+    `lf1`).
+  - LD75 names the owner-aware place walk as its third change; the gate
+    keeps `|| held`; an in-leaf `Part` is `exact: false`.
+
+  The boundary corpus has 97 programs: 84 agree with rustc, none is
+  accepted where rustc refuses but the Kl-only `og3b`, and 12 are
+  costs. LT-S ≈ +2,740. Ready to build once Vbf-21 lands in V-b1.
+  **Graham, 2026-12-04** ("Go with all your recommendations"): LD1–LD87
+  approved, LT-S's costs included (LD78, LD80, LD81, the closure
+  capturing a `var` owner); LT-S merges into main once its fix
+  verification is clean; LT1 next, LT1+ decided after LT1 is built and
+  measured; LD28 (V-b2 and Vb1f-peek superseded by LT); the syntax kept
+  (LD3, LD14, LD17, LD18).
+  **LT-S built** (2026-12-04, branch `lifetimes`, tag `LTS-start`,
+  commits LTS1–LTS5; plan §38.23; NOT merged into main: Graham's ruling).
+  Views stored in owners, confined by type, as §38.5.11 says: `[dyn]S`,
+  `[2]S`, `box S`, `[dyn]*const T`, an owning view struct in an `Option`
+  or tuple, `*dyn` of a view struct; no syntax, no named lifetimes.
+  - Decisions of the build (decided by Claude, for Graham to review),
+    LD78–LD87: a store through a view of an owner takes only static values
+    (LD78, fail closed; VB45 isn't judged below a leaf); the mixed rule
+    lifted exactly for aggregates holding an owning view value (LD79);
+    `[x; n]` of a writable view refused (LD80); by-value `for` over any
+    sequence of view-holding elements refused (LD81); raw places carry no
+    loans (LD82, lib/slice.kl's `swap_at` under `insert`); `.len` reads an
+    owner (LD83); a view struct holding itself through `box` (LD84);
+    appends write through place loans (LD85); a slice of view structs is
+    one holder (LD86); owner literals are values of their own (LD87).
+  - Checks (plan §38.23): cmp.py against main 0 newly refused / 0 IR
+    differences, against V-b1 (bf36118) the same; cargo test release and
+    debug 206 + 10,786 passed each, vscode-test 53; boundary corpus 101/101
+    as expected (0 accepted where rustc refuses but the Kl-only og3b, w4);
+    lt-progs 195 accepted with rustc's output, 165 refused; V-b1 corpus
+    nothing newly accepted that rustc refuses; compile time as V-b1's.
+    Board kits built (52b1d66), for the supervisor to run.
+  - Built reviews' fixes LTSf-1..5 (round 1: LD88–LD91) and LTSf-6..9
+    (round 2: LD92 VB49 through read-only views of owners, LD93 whole
+    assignment of an owner writes its place; LD90's cost recorded): plan
+    §38.24. Round 2's verification clean for soundness. Accepted costs,
+    with follow-ups:
+    - writes through an element's views in `for x in &ws` / `for x in a`
+      (`x.w.push(1)`) are refused; use `ws[i].w.push(..)`. Follow-up:
+      count them in `H::ForEachRef`'s kinds walk;
+    - an `Option` element read through a read-only owner (`match b[0]`,
+      `b[0].is_some()`, `b: *const [dyn]Option<W>`) is refused, as V-b1's
+      `match b.o` through `*const H`;
+    - follow-up (NIT): LD88's help for a dereferenced sequence should say
+      `(*b).len` / `(*b)[i]`, and its error writes `&p` for `for x in p`.
+
 **Graham's decisions of 2026-12-02 (day):** CC as its own fix; VA26 "loans
 by type" (his choice, after VA19 was broken); OP-D1 accepted (an implicit
 trait call is refused exactly where its explicit form is; the sound forms

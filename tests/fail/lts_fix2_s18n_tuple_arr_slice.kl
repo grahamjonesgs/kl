@@ -1,0 +1,14 @@
+// Milestone LT-S, fix LTSf-7 (the fix verification's BLOCKER B, probe `s18n_tuple_arr_slice`): a use after free
+// klc-lts accepted; main and V-b1 refuse it by type, rustc refuses its twin.
+
+struct S<'a> { f: str }
+fn main() {
+    var src = format("hello");
+    var t = ([S { f: "a" }], 1);
+    let sl = t.0[..];
+    t = ([S { f: src[..] }], 2);
+    drop(src);
+    print(sl[0].f, "\n");
+}
+
+// error: cannot assign to `t` while a view of `t.0[..]` is in use

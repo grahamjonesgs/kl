@@ -1,3 +1,5 @@
+// Milestone LT-S (plan §38.5.11, rule 1): `[1]L` of a view struct is a rule 1 owner, a
+// marked struct's field. (V-b1 refused the field.)
 // Milestone V-b1, fix Vbf-17 (core NIT 1's marked form): a marked struct whose
 // only view is in a field the storage rules refuse (`[1]L`) gets that
 // field's error, not E0392's "holds no view".
@@ -5,5 +7,3 @@
 struct L<'a> { src: str, pos: i64 }
 struct W2<'a> { a: [1]L }
 fn main() {}
-
-// error: an array's elements can't be a view (L)

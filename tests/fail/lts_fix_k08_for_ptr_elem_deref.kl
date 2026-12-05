@@ -1,0 +1,15 @@
+// Milestone LT-S, fix LTSf-1 (the built core review's BLOCKER 1, probe `k08_for_ptr_elem_deref`): a view of an
+// owner's element; main and V-b1 refuse it by type; rustc refuses it too.
+
+fn main() {
+    var v: [dyn]i64 = []; v.push(5); v.push(6);
+    var xs: [dyn]*const [dyn]i64 = [];
+    xs.push(&v);
+    var z: [dyn]i64 = []; z.push(1);
+    var keep: *const [dyn]i64 = &z;
+    for x in &xs { keep = *x; }
+    drop(v);
+    print(keep[1], "\n");
+}
+
+// error: would give a view of each element, and an element `*const [dyn]i64` holds views: a view of it is a view of a view

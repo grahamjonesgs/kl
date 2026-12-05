@@ -1,0 +1,14 @@
+// Milestone LT-S, fix LTSf-2 (the built core review's BLOCKER 2, probe `s03c`): a view of an
+// owner's element; main and V-b1 refuse it by type; rustc refuses it too.
+
+struct S<'a> { w: *[dyn]i64 }
+fn main() {
+    var v: [dyn]i64 = []; v.push(5);
+    var arr = [S { w: &v }];
+    let sl = arr[..];
+    let r: *const i64 = &v[0];
+    sl[0].w.push(6); sl[0].w.push(7); sl[0].w.push(8); sl[0].w.push(9); sl[0].w.push(10);
+    print(*r, "\n");
+}
+
+// error: cannot use `v[..]` while a writable view of `v` is in use

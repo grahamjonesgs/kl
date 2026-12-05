@@ -1,0 +1,12 @@
+// Milestone LT-S, fix LTSf-3 (the built core review's MAJOR, probe `l04_ret_ptr_elem`): accepted, as rustc
+// accepts its twin.
+
+fn get(xs: *const [dyn]*const [dyn]i64) -> *const [dyn]i64 { xs[0] }
+fn main() {
+    var v: [dyn]i64 = []; v.push(4);
+    var xs: [dyn]*const [dyn]i64 = [];
+    xs.push(&v);
+    print(get(&xs)[0], "\n");
+}
+
+// out: 4

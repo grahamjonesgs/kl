@@ -310,6 +310,53 @@ fn held_path<'e>(e: &'e hir::Expr, d: &crate::types::Defs) -> Option<(&'e hir::E
     }
 }
 
+/// A place reached through a view of a rule 4 target with a rule 1 owner
+/// on the way (milestone LT-S, rule 4, LD64: `p[0].f` with `p: *[dyn]S`,
+/// `w.all[0]`, `v[i]` with `v: []S`): the view, the fields' path to the
+/// first owner (the leaf), the place's projections from the view's target
+/// down to inside that leaf, and whether a field of an element is below
+/// the leaf (`sub`). None where no owner is on the way (V-b1's
+/// `held_path`) or the place isn't reached so.
+#[allow(clippy::type_complexity)]
+fn held_path_lts<'e>(e: &'e hir::Expr, d: &crate::types::Defs) -> Option<(&'e hir::Expr, Vec<u32>, Vec<Proj>, bool)> {
+    // (From the place to the view: a field, or an owner's step with its
+    // projection; the first owner's is the leaf.)
+    let mut steps: Vec<Result<u32, Option<Proj>>> = Vec::new();
+    let mut x = e;
+    let base = loop {
+        match &x.kind {
+            H::Field(b, k) if crate::types::tuple_like(&b.ty, d) && view_like(&b.ty, d) => {
+                steps.push(Ok(*k as u32));
+                x = b;
+            }
+            H::Index(b, _) if crate::types::lts_owner(&b.ty, d) => {
+                steps.push(Err(Some(if matches!(b.ty, Type::Array(..)) { Proj::Index } else { Proj::Deref })));
+                x = b;
+            }
+            H::Deref(b) if matches!(b.ty, Type::Ptr(_, View::Own)) && crate::types::lts_owner(&b.ty, d) => {
+                steps.push(Err(Some(Proj::Deref)));
+                x = b;
+            }
+            // A slice of view structs or owners, indexed: its elements.
+            H::Index(b, _) if matches!(b.ty, Type::Slice(_, View::Mut | View::Const)) && crate::types::viewed_struct(&b.ty, d).is_some() => {
+                steps.push(Err(None));
+                break b;
+            }
+            H::Deref(b) if crate::types::viewed_struct(&b.ty, d).is_some() => break b,
+            _ => return None,
+        }
+    };
+    steps.reverse();
+    let first = steps.iter().position(|s| s.is_err())?;
+    let path: Vec<u32> = steps[..first].iter().map(|s| *s.as_ref().unwrap()).collect();
+    let mut projs = field_projs(&path);
+    if let Err(Some(pr)) = steps[first] {
+        projs.push(pr);
+    }
+    let sub = steps[first..].iter().any(|s| s.is_ok());
+    Some((&**base, path, projs, sub))
+}
+
 /// Does a value of type `t` hold, at any depth through tuples, `Option`s
 /// and `Result`s, a view struct or enum holding a writable view (milestone
 /// V-b, VB54)?
@@ -500,7 +547,10 @@ pub enum Ev {
     /// static or a copy of what `via` (the view's `held_of`) holds at
     /// `path`. `dest`: the place, `src`: the new value's text, `holder`:
     /// the view's name, `ty`: the struct's name, for messages.
-    HeldWrite { new: Option<Var>, via: Var, path: Vec<u32>, span: Span, dest: String, src: Option<String>, holder: String, ty: String, leaf: Option<Vec<u32>> },
+    /// `static_only` (milestone LT-S, rule 3): a store inside a rule 1
+    /// owner reached through a view, which takes only static values (no
+    /// flow in LT-S, LD46; VB45's store-back isn't judged below a leaf).
+    HeldWrite { new: Option<Var>, via: Var, path: Vec<u32>, span: Span, dest: String, src: Option<String>, holder: String, ty: String, static_only: bool, leaf: Option<Vec<u32>> },
     /// A use of a view of a view struct that needs its `held_of`, which
     /// borrow.rs couldn't find (milestone V-b, VB39): an error, failing
     /// closed. (Never made by a program the tests have: a klc bug in a
@@ -570,7 +620,13 @@ pub enum Ev {
     /// `leaves`: the paths of the tuple's views (its elements that aren't
     /// tuples), by which an element is apart from another when no fact says
     /// so of the two whole. `ty`: the tuple's type.
-    ElemAssign { new: Option<Var>, old: Var, tuple: Var, ty: Type, at: Vec<u32>, others: Vec<Vec<u32>>, leaves: Vec<Vec<u32>>, write: bool, span: Span, name: String },
+    /// `in_leaf` (milestone LT-S, rule 3c, LD68, LD73, LD77): the value is
+    /// stored inside the owner (the leaf) at `at` (`push`, `all[i] = w`,
+    /// `b.f = w`): the leaf's record is the union of the old one and the
+    /// new value's, it is checked apart from the leaf and its siblings
+    /// unconditionally and refused where made, and no fact of the new
+    /// value is mapped at or below the leaf.
+    ElemAssign { new: Option<Var>, old: Var, tuple: Var, ty: Type, at: Vec<u32>, others: Vec<Vec<u32>>, leaves: Vec<Vec<u32>>, write: bool, span: Span, name: String, in_leaf: bool },
     /// `swap`'s two places (milestone I, the second verification's
     /// BLOCKER 1): refused if they overlap and one is a view a call made
     /// (`index_mut`'s, a method's): two writable views of one owner, as
@@ -784,6 +840,10 @@ struct Builder<'a> {
     /// The loans the next `Ev::Drop` uses and lends if it drops (milestone
     /// V-b, `drop_uses`).
     drop_held: Option<Var>,
+    /// The place each hidden `vec$` local (`insert`'s receiver, check/
+    /// dyn_methods.rs) views (milestone LT-S, rule 3: `insert` stores into
+    /// it as `push` does).
+    vec_places: HashMap<LocalId, &'a hir::Expr>,
     moves: u32,
     errors: Vec<Diag>,
 }
@@ -1293,6 +1353,7 @@ impl<'a> Builder<'a> {
             temp_vars: HashMap::new(),
             capture_held: HashMap::new(),
             drop_held: None,
+            vec_places: HashMap::new(),
             moves: 0,
             errors: Vec::new(),
         };
@@ -1813,7 +1874,7 @@ impl<'a> Builder<'a> {
     /// failing closed.)
     fn drop_uses(&mut self, ty: &Type, v: Option<Var>, span: Span, direct: bool) {
         let d = self.prog.defs();
-        if self.cur.is_none() || !crate::types::holds_view_struct(ty, &d) || !crate::types::drop_runs_code(ty, &d) {
+        if self.cur.is_none() || !crate::types::holds_held(ty, &d) || !crate::types::drop_runs_code(ty, &d) {
             return;
         }
         let v = match v {
@@ -2064,6 +2125,11 @@ impl<'a> Builder<'a> {
                 // write it (Rust's two-phase borrow; the E verification's
                 // MAJOR 2, check/dyn_methods.rs).
                 self.reserve_next = self.f.locals[*id].name == "vec$" && matches!(x.kind, H::AddrOf(_));
+                if self.f.locals[*id].name == "vec$"
+                    && let H::AddrOf(t) = &strip(x).kind
+                {
+                    self.vec_places.insert(*id, t);
+                }
                 let v = self.expr(x, Mode::Value);
                 self.reserve_next = false;
                 self.consume(x);
@@ -2111,9 +2177,11 @@ impl<'a> Builder<'a> {
                         let held = self.drop_held.take();
                         self.emit(Ev::Drop { id: did, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call, after: None, held });
                         self.emit(Ev::Init(pl));
-                    } else if self.cur.is_some() && crate::types::holds_view_struct(&p.ty, &self.prog.defs()) {
+                    } else if self.cur.is_some() && crate::types::holds_held(&p.ty, &self.prog.defs()) {
                         // A view struct's place is written (milestone V-b,
-                        // Vbf-7): a live `&lx` would read what it held.
+                        // Vbf-7): a live `&lx` would read what it held. (And a
+                        // rule 1 owner's that doesn't drop, `[2]S`, or a tuple
+                        // holding one: milestone LT-S, LTSf-7.)
                         let pl = Place::Path(Path { root: Root::Local(id), proj: Vec::new() });
                         self.write(pl, p.span, WriteKind::Assign);
                     }
@@ -2188,7 +2256,7 @@ impl<'a> Builder<'a> {
                     // elements and the new view: loans.rs.
                     let name = self.f.locals[id].name.clone();
                     let ty = root.ty.clone();
-                    self.emit(Ev::ElemAssign { new: v, old, tuple: lv, ty, at, others, leaves, write, span: x.span, name });
+                    self.emit(Ev::ElemAssign { new: v, old, tuple: lv, ty, at, others, leaves, write, span: x.span, name, in_leaf: false });
                     self.emit(Ev::Init(pl));
                     return;
                 }
@@ -2197,6 +2265,10 @@ impl<'a> Builder<'a> {
                 // a view field written is the held write's (VB6).
                 let d = self.prog.defs();
                 let held = held_path(p, &d).filter(|_| self.view_like(&p.ty));
+                // (Milestone LT-S, rule 3: inside a rule 1 owner reached
+                // through a view, a static value only.)
+                let lts_held = if held.is_none() && self.view_like(&p.ty) { held_path_lts(p, &d) } else { None };
+                let mut lts_via: Option<(Var, &'a hir::Expr)> = None;
                 let (pl, hw) = match held {
                     Some((xs, path)) => {
                         let xv = self.view(xs);
@@ -2204,7 +2276,16 @@ impl<'a> Builder<'a> {
                         let h = self.held_or_fail(xv, p.span, &xs.ty);
                         (pl, Some((h, path, xs)))
                     }
-                    None => (self.place(p), None),
+                    None => match lts_held {
+                        Some((xs, _, projs, _)) => {
+                            let xv = self.view(xs);
+                            let pl = Place::View(self.place_var(xv), projs);
+                            let h = self.held_or_fail(xv, p.span, &xs.ty);
+                            lts_via = Some((h, xs));
+                            (pl, None)
+                        }
+                        None => (self.place(p), None),
+                    },
                 };
                 // The value was in flight while the place was worked out
                 // (milestone A: dropped at an exit there).
@@ -2213,6 +2294,22 @@ impl<'a> Builder<'a> {
                 self.write(pl.clone(), p.span, WriteKind::Assign);
                 if let Some((h, path, xs)) = &hw {
                     self.held_writes(v, *h, path.clone(), p, x, xs);
+                }
+                if let (Some((h, xs)), Some(v)) = (lts_via, v) {
+                    let dest = place_text(p, self.f, self.prog).unwrap_or_else(|| "this place".to_string());
+                    let holder = place_text(xs, self.f, self.prog).unwrap_or_else(|| "the view".to_string());
+                    let ty = crate::types::viewed_struct(&xs.ty, &d).map_or_else(String::new, |t| crate::jlib::shown_j(&self.prog_show(&t)));
+                    self.emit(Ev::HeldWrite { new: Some(v), via: h, path: Vec::new(), span: x.span, dest, src: place_text(strip(x), self.f, self.prog), holder, ty, static_only: true, leaf: None });
+                }
+                // A store inside a rule 1 owner a local holds (milestone
+                // LT-S, rule 3, LD64: `all[0].f = w`, `b.f = w`, `all[i] = s`).
+                if hw.is_none()
+                    && lts_via.is_none()
+                    && let Some(v) = v
+                    && let Some(op) = owner_place(p, &d)
+                {
+                    let ty = op.root.ty.clone();
+                    self.leaf_store(op.id, &ty, op.at, v, x.span);
                 }
                 if let Some(v) = v {
                     self.emit(Ev::Use(v, x.span));
@@ -2286,22 +2383,51 @@ impl<'a> Builder<'a> {
         if !self.view_like(ta) {
             return;
         }
+        // Two places of raw memory (milestone LT-S: lib/slice.kl's
+        // `swap_at`, JD36's helpers, instantiated for rule 1's elements by
+        // `insert`'s `rotate_in`): elements permuted within one leaf, which
+        // no record tells apart. (A program can't make a raw pointer to a
+        // value holding views: LD71.)
+        if [a, b].iter().all(|x| matches!(&strip(x).kind, H::AddrOf(p) if through_raw_place(p))) {
+            return;
+        }
+        // A side reached through a view with a rule 1 owner below it
+        // (milestone LT-S, rule 3b, LD59: `swap(&p[0], &x)`, `p: *[dyn]S`):
+        // a flow between holders, LT1+'s.
+        for x in [a, b] {
+            let through = match &strip(x).kind {
+                H::AddrOf(p) => held_path_lts(p, &d).map(|h| h.0).or_else(|| held_path(p, &d).map(|h| h.0).filter(|w| crate::types::viewed_struct(&w.ty, &d).is_some_and(|t| !crate::types::view_struct(&t, &d)))),
+                _ if crate::types::viewed_struct(&x.ty, &d).is_some_and(|t| !crate::types::view_struct(&t, &d)) => Some(x),
+                _ => None,
+            };
+            if let Some(w) = through {
+                let holder = place_text(w, self.f, self.prog).unwrap_or_else(|| "the view".to_string());
+                let ty = crate::types::viewed_struct(&w.ty, &d).map_or_else(String::new, |t| crate::jlib::shown_j(&self.prog_show(&t)));
+                self.errors.push(
+                    Diag::error(x.span, format!("`swap` through `{holder}`, a view of a view-holding `{ty}`, would move its views between holders"))
+                        .note(None, "whoever lent the view knows only the views it lent; a swap through it would give them views they don't know of (that needs named lifetimes, which Kl doesn't have yet)")
+                        .help("swap where the owner is a local, or assign through the view only static values"),
+                );
+                return;
+            }
+        }
         let (sa, sb) = (self.swap_side(a), self.swap_side(b));
         let held = matches!(sa, Some(Err(_))) || matches!(sb, Some(Err(_)));
-        if !crate::types::holds_view_struct(ta, &d) && !held {
+        if !crate::types::holds_held(ta, &d) && !held {
             return;
         }
         // The value each side had (before the swap's writes).
         #[allow(clippy::type_complexity)]
-        let val = |me: &mut Self, s: &Option<Result<(Var, Option<(Type, Vec<u32>, String)>), (&'a hir::Expr, Vec<u32>)>>, v: Var| -> Var {
+        let val = |me: &mut Self, s: &Option<Result<(Var, Option<(Type, Vec<u32>, String, bool)>), (&'a hir::Expr, Vec<u32>)>>, v: Var| -> Var {
             match s {
                 // A whole local's value, or its part's (Vbf-19, Vbf-20: a copy
                 // of what it was, with its records, as a read of it).
                 Some(Ok((lv, at))) => {
                     let t = me.temp();
                     me.emit(Ev::Copy { dst: t, srcs: vec![*lv] });
-                    if let Some((_, at, _)) = at {
-                        me.emit(Ev::Part { dst: t, src: *lv, path: at.clone(), exact: true });
+                    // (Inside a leaf, milestone LT-S: inexact, LT0i's NIT 3.)
+                    if let Some((_, at, _, in_leaf)) = at {
+                        me.emit(Ev::Part { dst: t, src: *lv, path: at.clone(), exact: !*in_leaf });
                     }
                     t
                 }
@@ -2341,7 +2467,7 @@ impl<'a> Builder<'a> {
                 // A part of a local (Vbf-18): as an assignment to that
                 // element (TH's), the new view checked apart from the
                 // local's other parts.
-                Some(Ok((lv, Some((rty, at, name))))) => {
+                Some(Ok((lv, Some((rty, at, name, in_leaf))))) => {
                     let lv = *lv;
                     let old = self.temp();
                     self.emit(Ev::Copy { dst: old, srcs: vec![lv] });
@@ -2349,11 +2475,11 @@ impl<'a> Builder<'a> {
                         Type::Ptr(t, _) => (**t).clone(),
                         t => t.clone(),
                     };
-                    let write = view_writes(&pty, &d) || writes_besides(rty, at, &d);
+                    let write = *in_leaf || view_writes(&pty, &d) || writes_besides(rty, at, &d);
                     let others = sibling_paths(rty, at, &d);
                     let leaves = leaf_paths(rty, &d);
                     self.emit(Ev::Copy { dst: lv, srcs: vec![lv, other] });
-                    self.emit(Ev::ElemAssign { new: Some(other), old, tuple: lv, ty: rty.clone(), at: at.clone(), others, leaves, write, span: dest.span, name: name.clone() });
+                    self.emit(Ev::ElemAssign { new: Some(other), old, tuple: lv, ty: rty.clone(), at: at.clone(), others, leaves, write, span: dest.span, name: name.clone(), in_leaf: *in_leaf });
                 }
                 Some(Err((w, path))) => {
                     let wv = self.view(w);
@@ -2369,7 +2495,7 @@ impl<'a> Builder<'a> {
                         t => t.clone(),
                     };
                     let leaf = single_leaf(&pty, &d);
-                    self.emit(Ev::HeldWrite { new: Some(other), via: h, path: path.clone(), span: dest.span, dest: dest_text, src: None, holder, ty, leaf });
+                    self.emit(Ev::HeldWrite { new: Some(other), via: h, path: path.clone(), span: dest.span, dest: dest_text, src: None, holder, ty, leaf, static_only: false });
                 }
                 None => {}
             }
@@ -2396,12 +2522,18 @@ impl<'a> Builder<'a> {
     /// view struct it is reached through and the part's path; None for
     /// anything else.
     #[allow(clippy::type_complexity)]
-    fn swap_side(&self, x: &'a hir::Expr) -> Option<Result<(Var, Option<(Type, Vec<u32>, String)>), (&'a hir::Expr, Vec<u32>)>> {
+    fn swap_side(&self, x: &'a hir::Expr) -> Option<Result<(Var, Option<(Type, Vec<u32>, String, bool)>), (&'a hir::Expr, Vec<u32>)>> {
         let d = self.prog.defs();
         match &strip(x).kind {
             H::AddrOf(p) => {
                 if let Some((w, path)) = held_path(p, &d) {
                     return Some(Err((w, path)));
+                }
+                // Inside a rule 1 owner a local holds (milestone LT-S, rule
+                // 3c's case iii with the in-leaf flag).
+                if let Some(op) = owner_place(p, &d) {
+                    let lv = self.local_var[op.id]?;
+                    return Some(Ok((lv, Some((op.root.ty.clone(), op.at, self.f.locals[op.id].name.clone(), true)))));
                 }
                 let root = tuple_root(p, &d).unwrap_or(p);
                 match &strip(root).kind {
@@ -2412,7 +2544,7 @@ impl<'a> Builder<'a> {
                         }
                         // (A part not reached by a chain of elements: closed.)
                         let at = elem_path(p, root)?;
-                        Some(Ok((lv, Some((root.ty.clone(), at, self.f.locals[*id].name.clone())))))
+                        Some(Ok((lv, Some((root.ty.clone(), at, self.f.locals[*id].name.clone(), false)))))
                     }
                     _ => None,
                 }
@@ -2441,8 +2573,159 @@ impl<'a> Builder<'a> {
             let leaf = type_at(&p.ty, &sub, &d).and_then(|t| single_leaf(&t, &d));
             let mut at = path.clone();
             at.extend(sub);
-            self.emit(Ev::HeldWrite { new: nv, via: h, path: at, span: x.span, dest: dest.clone(), src: src.clone(), holder: holder.clone(), ty: ty.clone(), leaf });
+            self.emit(Ev::HeldWrite { new: nv, via: h, path: at, span: x.span, dest: dest.clone(), src: src.clone(), holder: holder.clone(), ty: ty.clone(), leaf, static_only: false });
         }
+    }
+
+    /// The place of the rule 1 owner `b` and a snapshot of what it holds
+    /// (milestone LT-S, rule 4, invariant 30), for a view made of it: a
+    /// local's (at its leaf's path), or through a view of a rule 4 target.
+    fn owner_view_held(&mut self, b: &'a hir::Expr) -> Option<(Place, Var)> {
+        let d = self.prog.defs();
+        let snap = |me: &mut Self, src: Var, path: Option<(Vec<u32>, bool)>| -> Var {
+            let t = me.temp();
+            me.emit(Ev::Copy { dst: t, srcs: vec![src] });
+            if let Some((path, exact)) = path {
+                me.emit(Ev::Part { dst: t, src, path, exact });
+            }
+            t
+        };
+        if let Some((w, path, projs, _)) = held_path_lts(b, &d) {
+            let wv = self.view(w);
+            let p = Place::View(self.place_var(wv), projs);
+            let h = self.held_or_fail(wv, b.span, &w.ty);
+            let t = snap(self, h, Some((path, false)));
+            return Some((p, t));
+        }
+        if let Some((w, path)) = held_path(b, &d) {
+            let wv = self.view(w);
+            let p = Place::View(self.place_var(wv), field_projs(&path));
+            let h = self.held_or_fail(wv, b.span, &w.ty);
+            let t = snap(self, h, (!path.is_empty()).then_some((path, true)));
+            return Some((p, t));
+        }
+        if let H::Deref(w) = &strip(b).kind
+            && self.vs(&w.ty)
+        {
+            let wv = self.view(w);
+            let p = Place::View(self.place_var(wv), Vec::new());
+            let h = self.held_or_fail(wv, b.span, &w.ty);
+            return Some((p, h));
+        }
+        if let Some(op) = owner_place(b, &d)
+            && let Some(lv) = self.local_var[op.id]
+        {
+            let p = self.place(b);
+            let t = snap(self, lv, Some((op.at, false)));
+            return Some((p, t));
+        }
+        if let H::Local(id) = strip(b).kind
+            && let Some(lv) = self.local_var[id]
+        {
+            let p = self.place(b);
+            let t = snap(self, lv, None);
+            return Some((p, t));
+        }
+        if let Some(root) = tuple_root(b, &d)
+            && let H::Local(id) = strip(root).kind
+            && let Some(lv) = self.local_var[id]
+            && let Some(path) = elem_path(b, root)
+        {
+            let p = self.place(b);
+            let t = snap(self, lv, Some((path, true)));
+            return Some((p, t));
+        }
+        None
+    }
+
+    /// `append` (`push`, `insert`) of `vals` (their variables) to the rule 1
+    /// owner `p` views (milestone LT-S, rule 3): into a local's place, each
+    /// a store inside that leaf (and checked apart from each other); through
+    /// a view, only static values (VB45's, as V-b1 will build it).
+    fn owner_append(&mut self, p: &'a hir::Expr, pv: Var, vals: &[(Option<Var>, &'a hir::Expr)], span: Span) {
+        let d = self.prog.defs();
+        let target: Option<&'a hir::Expr> = match &strip(p).kind {
+            H::AddrOf(t) => Some(&**t),
+            H::Local(id) => self.vec_places.get(id).copied(),
+            _ => None,
+        };
+        let leaf = target.and_then(|t| self.store_leaf(t));
+        let views: Vec<(Var, &'a hir::Expr)> = vals.iter().filter_map(|(v, x)| v.map(|v| (v, *x))).collect();
+        if views.len() > 1 {
+            let et = match &p.ty {
+                Type::Ptr(t, _) => t.elem().unwrap_or(Type::Error),
+                _ => Type::Error,
+            };
+            let elems: Vec<Elem> = views.iter().map(|(v, x)| Elem { var: *v, ty: et.clone(), write: view_writes(&et, &d), span: x.span, name: None }).collect();
+            self.emit(Ev::Elems(elems, span));
+        }
+        match leaf {
+            Some((id, root_ty, at)) => {
+                for (v, x) in views {
+                    self.leaf_store(id, &root_ty, at.clone(), v, x.span);
+                }
+            }
+            None => {
+                // Through a view (a parameter, a view variable): no flow in
+                // LT-S (LD46); a static value only.
+                // (The view it is reached through, for messages.)
+                let mut w = target.unwrap_or(p);
+                while let H::Deref(b) | H::Index(b, _) | H::Field(b, _) = &strip(w).kind {
+                    if b.ty.is_view() {
+                        w = b;
+                        break;
+                    }
+                    w = b;
+                }
+                let holder = place_text(strip(w), self.f, self.prog).unwrap_or_else(|| "the view".to_string());
+                let what = target.and_then(|t| place_text(t, self.f, self.prog)).unwrap_or_else(|| format!("*{holder}"));
+                let h = self.held_of.get(&pv).copied().unwrap_or(pv);
+                let ty = match &p.ty {
+                    Type::Ptr(t, _) => crate::jlib::shown_j(&self.prog_show(t)),
+                    t => self.prog_show(t),
+                };
+                for (v, x) in views {
+                    self.emit(Ev::HeldWrite { new: Some(v), via: h, path: Vec::new(), span: x.span, dest: what.clone(), src: place_text(strip(x), self.f, self.prog), holder: holder.clone(), ty: ty.clone(), static_only: true, leaf: None });
+                }
+            }
+        }
+    }
+
+    /// The local, its type and the tuple-like path of the leaf a store
+    /// into the rule 1 owner place `t` goes inside (milestone LT-S, rule 3):
+    /// `all`, `h.v`, `nest[0]` (inside `nest`, whose leaf it is).
+    fn store_leaf(&self, t: &'a hir::Expr) -> Option<(LocalId, Type, Vec<u32>)> {
+        let d = self.prog.defs();
+        if let Some(op) = owner_place(t, &d) {
+            return self.local_var[op.id].map(|_| (op.id, op.root.ty.clone(), op.at));
+        }
+        let t = strip(t);
+        if let H::Local(id) = t.kind {
+            return self.local_var[id].map(|_| (id, t.ty.clone(), Vec::new()));
+        }
+        let root = tuple_root(t, &d)?;
+        let H::Local(id) = strip(root).kind else { return None };
+        let at = elem_path(t, root)?;
+        self.local_var[id].map(|_| (id, root.ty.clone(), at))
+    }
+
+    /// The value `v` stored inside the leaf at `at` of local `id` (of type
+    /// `root_ty`) (milestone LT-S, rule 3, rule 3c): joined to the local's
+    /// loans, the leaf's record a union, checked apart from the leaf and its
+    /// siblings where it is made (an in-leaf `Ev::ElemAssign`).
+    fn leaf_store(&mut self, id: LocalId, root_ty: &Type, at: Vec<u32>, v: Var, span: Span) {
+        let Some(lv) = self.local_var[id] else { return };
+        if self.cur.is_none() {
+            return;
+        }
+        let d = self.prog.defs();
+        let old = self.temp();
+        self.emit(Ev::Copy { dst: old, srcs: vec![lv] });
+        self.emit(Ev::Copy { dst: lv, srcs: vec![lv, v] });
+        let others = sibling_paths(root_ty, &at, &d);
+        let leaves = leaf_paths(root_ty, &d);
+        let name = self.f.locals[id].name.clone();
+        self.emit(Ev::ElemAssign { new: Some(v), old, tuple: lv, ty: root_ty.clone(), at, others, leaves, write: true, span, name, in_leaf: true });
     }
 
     // ---- places ------------------------------------------------------------
@@ -2668,10 +2951,34 @@ impl<'a> Builder<'a> {
             // place's loan, and what the struct holds: through a view `w`,
             // `held_of[w]` at the part; of a local (or a part of one), a
             // snapshot of its loans; of a temporary, the temporary's.
-            H::AddrOf(x) if crate::types::view_struct(&x.ty, &self.prog.defs()) => {
+            // (And a view of LT-S's rule 4 targets, a rule 1 owner or a
+            // view struct inside one: `&all`, `&all[0]`, `&*b`: invariant 30.)
+            H::AddrOf(x) if crate::types::held_target(&x.ty, &self.prog.defs()) => {
                 let ty = if read_only { Type::Str } else { e.ty.clone() };
                 let d = self.prog.defs();
-                let (p, held) = if let Some((w, path)) = held_path(x, &d) {
+                let (p, held) = if crate::types::lts_elem(&x.ty, &d) && through_raw_place(x) {
+                    // (Raw memory, untracked: lib/slice.kl's helpers for
+                    // rule 1's elements, milestone LT-S.)
+                    let p = self.place(x);
+                    let h = self.static_var();
+                    (p, h)
+                } else if let Some((w, path, projs, _)) = held_path_lts(x, &d) {
+                    let wv = self.view(w);
+                    let p = Place::View(self.place_var(wv), projs);
+                    let h = self.held_or_fail(wv, x.span, &w.ty);
+                    let ht = self.temp();
+                    self.emit(Ev::Copy { dst: ht, srcs: vec![h] });
+                    self.emit(Ev::Part { dst: ht, src: h, path, exact: false });
+                    (p, ht)
+                } else if let Some(op) = owner_place(x, &d)
+                    && let Some(lv) = self.local_var[op.id]
+                {
+                    let p = self.place(x);
+                    let ht = self.temp();
+                    self.emit(Ev::Copy { dst: ht, srcs: vec![lv] });
+                    self.emit(Ev::Part { dst: ht, src: lv, path: op.at, exact: false });
+                    (p, ht)
+                } else if let Some((w, path)) = held_path(x, &d) {
                     let wv = self.view(w);
                     let p = Place::View(self.place_var(wv), field_projs(&path));
                     let h = self.held_or_fail(wv, x.span, &w.ty);
@@ -2790,7 +3097,9 @@ impl<'a> Builder<'a> {
             }
             H::Slice(b, lo, hi, _) => {
                 let p = match &b.ty {
-                    Type::Array(..) => Some(self.place_or_temp(b).with(Proj::Index)),
+                    // (A slice of a fixed array of view structs or owners goes
+                    // to LT-S's arm below first: LTSf-2.)
+                    Type::Array(..) if !self.vs(&e.ty) => Some(self.place_or_temp(b).with(Proj::Index)),
                     // A raw slice, or a raw pointer sliced (`p[a..n]`):
                     // untracked.
                     Type::Slice(_, View::Raw) | Type::Ptr(_, View::Raw) => {
@@ -2805,6 +3114,37 @@ impl<'a> Builder<'a> {
                         self.consume(b);
                         return None;
                     }
+                    // A slice of a rule 1 owner (milestone LT-S, rule 4,
+                    // invariant 30: `all[..]`): a view holding what the owner
+                    // holds.
+                    t if (t.is_owner() || matches!(t, Type::Array(..))) && self.vs(&e.ty) => {
+                        let proj = if matches!(t, Type::Array(..)) { Proj::Index } else { Proj::Deref };
+                        let (p, held) = match self.owner_view_held(b) {
+                            Some((p, h)) => (p, h),
+                            None => {
+                                let p = self.place_or_temp(b);
+                                let shown = self.prog_show(&b.ty);
+                                self.emit(Ev::HeldUnknown(b.span, shown));
+                                let h = self.static_var();
+                                (p, h)
+                            }
+                        };
+                        let impure = [lo, hi].into_iter().flatten().any(|x| !matches!(x.kind, H::Int(_) | H::Local(_)));
+                        let p = p.with(proj);
+                        let g = if impure { self.hold(&p, b.span) } else { None };
+                        for x in [lo, hi].into_iter().flatten() {
+                            self.expr(x, Mode::Value);
+                        }
+                        self.release(g, b.span);
+                        let ty = if read_only { Type::Str } else { e.ty.clone() };
+                        let d = self.borrow(p, &ty, e.span, reserved);
+                        let t = self.temp();
+                        self.set_base(t, d);
+                        self.emit(Ev::Copy { dst: t, srcs: vec![d, held] });
+                        self.held_of.insert(t, held);
+                        self.place_of.insert(t, d);
+                        return Some(t);
+                    }
                     t if t.is_owner() => Some(self.place_or_temp(b).with(Proj::Deref)),
                     _ => {
                         // A slice of a view views what it views. The base
@@ -2817,6 +3157,14 @@ impl<'a> Builder<'a> {
                         let d = self.temp();
                         self.set_base(d, v);
                         self.emit(Ev::Copy { dst: d, srcs: vec![v] });
+                        // (A reslice of a view of a rule 4 target holds what
+                        // it held: milestone LT-S, invariant 30.)
+                        if self.vs(&e.ty) {
+                            let h = self.held_or_fail(v, b.span, &b.ty);
+                            self.held_of.insert(d, h);
+                            let pv = self.place_var(v);
+                            self.place_of.insert(d, pv);
+                        }
                         return Some(d);
                     }
                 };
@@ -2893,6 +3241,58 @@ impl<'a> Builder<'a> {
                 }
                 None
             }
+            // An owner literal holding views (milestone LT-S, rule 3c): its
+            // elements' loans, checked apart from each other (`Ev::Elems`);
+            // the elements are one leaf. `box e` of one: `e`'s loans.
+            H::ArrayLit(xs) if is_view => {
+                let d = self.prog.defs();
+                let et = e.ty.elem().unwrap_or(Type::Error);
+                let mut elems: Vec<Elem> = Vec::new();
+                for x in xs {
+                    if let Some(v) = self.expr(x, Mode::Value) {
+                        let name = match &strip(x).kind {
+                            H::Local(id) => Some(self.f.locals[*id].name.clone()),
+                            _ => None,
+                        };
+                        elems.push(Elem { var: v, ty: et.clone(), write: view_writes(&et, &d), span: x.span, name });
+                    }
+                }
+                for x in xs {
+                    self.consume(x);
+                }
+                if elems.len() > 1 {
+                    self.emit(Ev::Elems(elems.clone(), e.span));
+                }
+                let dst = self.temp();
+                self.emit(Ev::Copy { dst, srcs: elems.iter().map(|el| el.var).collect() });
+                // (A value of its own, never an element's: Vbf-22's.)
+                self.fresh(dst);
+                return Some(dst);
+            }
+            H::ArrayRepeat(x, n) if is_view => {
+                let v = self.expr(x, Mode::Value);
+                self.consume(x);
+                if *n > 1 && view_writes(&x.ty, &self.prog.defs()) {
+                    let shown = self.prog_show(&x.ty);
+                    self.errors.push(
+                        Diag::error(e.span, format!("`[x; n]` can't repeat this `{shown}`: each copy would hold the same writable view"))
+                            .note(None, "the views an owner holds must not overlap where one of them is writable, as Rust's `&mut` isn't `Copy`")
+                            .help("make each element with its own view, or hold read-only views (`*const T`)"),
+                    );
+                }
+                let dst = self.temp();
+                self.emit(Ev::Copy { dst, srcs: v.into_iter().collect() });
+                self.fresh(dst);
+                return Some(dst);
+            }
+            H::BoxNew(x) if is_view => {
+                let v = self.expr(x, Mode::Value);
+                self.consume(x);
+                let dst = self.temp();
+                self.emit(Ev::Copy { dst, srcs: v.into_iter().collect() });
+                self.fresh(dst);
+                return Some(dst);
+            }
             // `box e` (milestone Y): `e` moves into the new box.
             H::BoxNew(x) => {
                 self.expr(x, Mode::Value);
@@ -2968,7 +3368,10 @@ impl<'a> Builder<'a> {
                 self.expr(n, Mode::Value);
                 self.consume(n);
                 self.emit(Ev::Activate(pv, e.span, false));
-                self.write(Place::View(pv, Vec::new()), e.span, WriteKind::Append);
+                // (Through its place loans only, for a view of a rule 1 owner:
+                // milestone LT-S, as VB62's.)
+                let pp = self.place_var(pv);
+                self.write(Place::View(pp, Vec::new()), e.span, WriteKind::Append);
                 self.emit(Ev::Use(pv, e.span));
                 None
             }
@@ -2976,13 +3379,15 @@ impl<'a> Builder<'a> {
                 let pv = self.arg_view(p);
                 let to_string = matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String);
                 let mut lent = Vec::new();
+                let mut stored: Vec<(Option<Var>, &'a hir::Expr)> = Vec::new();
                 for v in vals {
                     if to_string {
                         if let Some(l) = self.lend_read(v) {
                             lent.push(l);
                         }
                     } else {
-                        self.expr(v, Mode::Value);
+                        let x = self.expr(v, Mode::Value);
+                        stored.push((x, v));
                     }
                 }
                 if !to_string {
@@ -2991,8 +3396,16 @@ impl<'a> Builder<'a> {
                     }
                 }
                 self.emit(Ev::Activate(pv, e.span, false));
-                self.write(Place::View(pv, Vec::new()), e.span, WriteKind::Append);
+                // (Through its place loans only, for a view of a rule 1 owner:
+                // milestone LT-S, as VB62's.)
+                let pp = self.place_var(pv);
+                self.write(Place::View(pp, Vec::new()), e.span, WriteKind::Append);
                 self.emit(Ev::Use(pv, e.span));
+                // Values holding views stored in a rule 1 owner (milestone
+                // LT-S, rule 3).
+                if !to_string && matches!(&p.ty, Type::Ptr(t, _) if crate::types::lts_owner(t, &self.prog.defs())) {
+                    self.owner_append(p, pv, &stored, e.span);
+                }
                 for l in lent {
                     self.emit(Ev::Use(l, e.span));
                 }
@@ -3223,7 +3636,7 @@ impl<'a> Builder<'a> {
                 // (Fail closed, Vbf-2: a view result of a call given a view
                 // of a view struct, or one by value, with no source found,
                 // views what every such argument views.)
-                if is_view && sources.is_empty() && !self.view_like(&fd.ret) && args.iter().any(|a| crate::types::holds_view_struct(&a.ty, &self.prog.defs()) || self.vs(&a.ty)) {
+                if is_view && sources.is_empty() && !self.view_like(&fd.ret) && args.iter().any(|a| crate::types::holds_held(&a.ty, &self.prog.defs()) || self.vs(&a.ty)) {
                     sources = (0..args.len()).filter(|&i| self.view_like(&args[i].ty)).collect();
                 }
                 // A C function is checked as a Kl call of its signature:
@@ -3314,6 +3727,11 @@ impl<'a> Builder<'a> {
                 if is_place(x) && !matches!(&x.kind, H::Local(id) if self.local_var[*id].is_some()) {
                     let p = self.place(x);
                     self.read(p, x.span, false);
+                } else if self.view_like(&x.ty) {
+                    // (An owner holding views is read, not moved: milestone
+                    // LT-S, as `view_read`'s Vbf-16.)
+                    let v = self.view_read(x);
+                    self.emit(Ev::Use(v, x.span));
                 } else if let Some(v) = self.expr(x, Mode::Value) {
                     self.emit(Ev::Use(v, x.span));
                 }
@@ -3466,6 +3884,26 @@ impl<'a> Builder<'a> {
                     _ => Proj::Deref,
                 };
                 match self.local_var[*id] {
+                    // A view of each element of a rule 1 owner (milestone LT-S,
+                    // rule 4, invariant 30): what the owner holds, inexact.
+                    Some(lv) if self.local_vs[*id].is_some() => {
+                        let write = *w && matches!(seq.ty, Type::Ptr(_, View::Mut));
+                        let h0 = self.held_or_fail(sv0, seq.span, &seq.ty);
+                        let ht = self.temp();
+                        self.emit(Ev::Copy { dst: ht, srcs: vec![h0] });
+                        self.emit(Ev::Part { dst: ht, src: h0, path: Vec::new(), exact: false });
+                        let site = self.site(seq.span, 5);
+                        let defer = self.defer();
+                        let bt = self.temp();
+                        self.set_base(bt, sv);
+                        self.emit(Ev::Borrow { dst: bt, site, place: Place::View(sv, vec![proj]), write, span: seq.span, reserved: false, defer, opaque: false });
+                        self.set_base(lv, sv);
+                        self.emit(Ev::Copy { dst: lv, srcs: vec![bt, ht] });
+                        if let Some((h, pl)) = self.local_vs[*id] {
+                            self.emit(Ev::Copy { dst: h, srcs: vec![ht] });
+                            self.emit(Ev::Copy { dst: pl, srcs: vec![bt] });
+                        }
+                    }
                     Some(lv) => {
                         let write = *w && matches!(seq.ty, Type::Ptr(_, View::Mut));
                         let site = self.site(seq.span, 5);
@@ -3757,6 +4195,55 @@ impl<'a> Builder<'a> {
                 }
                 return Some(t);
             }
+            // A view inside a rule 1 owner (milestone LT-S, rule 1, rule 3c):
+            // a local's (`all[0].f`, `b.f` of a `box S`): the place is read,
+            // and the value is the local's loans at the leaf, inexact (no
+            // record lies below a leaf); through a view of a rule 4 target
+            // (`p[0].f`): the view's held loans at the leaf.
+            if let Some(op) = owner_place(e, &d)
+                && let Some(lv) = self.local_var[op.id]
+            {
+                let p = self.place(e);
+                let t = self.temp();
+                self.set_base(t, lv);
+                self.emit(Ev::Copy { dst: t, srcs: vec![lv] });
+                self.emit(Ev::Part { dst: t, src: lv, path: op.at.clone(), exact: false });
+                if self.vs(&e.ty) {
+                    let ht = self.temp();
+                    self.emit(Ev::Copy { dst: ht, srcs: vec![lv] });
+                    self.emit(Ev::Part { dst: ht, src: lv, path: op.at, exact: false });
+                    self.held_of.insert(t, ht);
+                }
+                if mode == Mode::Value && self.owner_type(&e.ty) {
+                    let before = self.moves;
+                    self.mov(p, e, false);
+                    if self.moves != before {
+                        self.in_flight(e);
+                    }
+                } else {
+                    self.read(p, e.span, true);
+                }
+                return Some(t);
+            }
+            if !(mode == Mode::Value && self.owner_type(&e.ty))
+                && let Some((x, path, projs, _)) = held_path_lts(e, &d)
+            {
+                let xv = self.view(x);
+                let pl = Place::View(self.place_var(xv), projs);
+                self.read(pl, e.span, true);
+                let h = self.held_or_fail(xv, e.span, &x.ty);
+                let t = self.temp();
+                self.set_base(t, h);
+                self.emit(Ev::Copy { dst: t, srcs: vec![h] });
+                self.emit(Ev::Part { dst: t, src: h, path: path.clone(), exact: false });
+                if self.vs(&e.ty) {
+                    let ht = self.temp();
+                    self.emit(Ev::Copy { dst: ht, srcs: vec![h] });
+                    self.emit(Ev::Part { dst: ht, src: h, path, exact: false });
+                    self.held_of.insert(t, ht);
+                }
+                return Some(t);
+            }
             // A view a tuple holds (milestone Q): the tuple's loans (its
             // value now, as for a variable), and that part of its value
             // (milestone TH).
@@ -3867,7 +4354,7 @@ impl<'a> Builder<'a> {
     /// owning view struct (or V-a instance) isn't moved (milestone V-b,
     /// Vbf-16).
     fn view_read(&mut self, e: &'a hir::Expr) -> Var {
-        if is_place(e) && self.owner_type(&e.ty) && crate::types::holds_view_struct(&e.ty, &self.prog.defs()) {
+        if is_place(e) && self.owner_type(&e.ty) && crate::types::holds_held(&e.ty, &self.prog.defs()) {
             return match self.expr(e, Mode::Read) {
                 Some(v) => v,
                 None => self.static_var(),
@@ -4009,7 +4496,7 @@ impl<'a> Builder<'a> {
                         let h = self.held_or_fail(v, a.span, &a.ty);
                         held_lend.push((v, h));
                         self.per_loan.insert(v);
-                    } else if crate::types::holds_view_struct(&a.ty, &self.prog.defs()) {
+                    } else if crate::types::holds_held(&a.ty, &self.prog.defs()) {
                         self.per_loan.insert(v);
                     }
                     if shared.contains(&i) {
@@ -4025,7 +4512,7 @@ impl<'a> Builder<'a> {
                     // A view instance that owns is also consumed (milestone
                     // V-a, plan §32.8.2), and so is a view struct that owns
                     // (milestone V-b, Vbf-1: it was dropped twice).
-                    if (crate::types::view_instance(&a.ty, &self.prog.defs()) || crate::types::holds_view_struct(&a.ty, &self.prog.defs())) && self.owner_type(&a.ty) {
+                    if (crate::types::view_instance(&a.ty, &self.prog.defs()) || crate::types::holds_held(&a.ty, &self.prog.defs())) && self.owner_type(&a.ty) {
                         owned.push(a);
                     }
                 }
@@ -4664,6 +5151,57 @@ fn tuple_root<'e>(e: &'e hir::Expr, d: &crate::types::Defs) -> Option<&'e hir::E
         None if view_like(&b.ty, d) => Some(b),
         None => None,
     }
+}
+
+/// Is the place `e` reached through a raw pointer or raw slice (memory the
+/// checker doesn't follow)?
+fn through_raw_place(e: &hir::Expr) -> bool {
+    match &strip(e).kind {
+        H::Index(b, _) | H::Deref(b) if b.ty.is_raw() => true,
+        H::Field(b, _) | H::Index(b, _) | H::Deref(b) => through_raw_place(b),
+        _ => false,
+    }
+}
+
+/// A place inside a rule 1 owner held by a local (milestone LT-S, rule 3,
+/// rule 3c's owner-aware place walk, LD64): reached from the local `id`
+/// (the expression `root`) through fields of tuple-like values and `Index`
+/// and box derefs of rule 1 owners, with no view on the way; `at`, the
+/// tuple-like path to the first owner (the leaf the place is inside).
+struct OwnerPlace<'e> {
+    id: LocalId,
+    root: &'e hir::Expr,
+    at: Vec<u32>,
+}
+
+/// `e` as an `OwnerPlace`, if it is a place inside a rule 1 owner a local
+/// holds (an `Index` or box deref of one on its path).
+fn owner_place<'e>(e: &'e hir::Expr, d: &crate::types::Defs) -> Option<OwnerPlace<'e>> {
+    // (Each step, from the place to the root: a field, or "inside".)
+    let mut steps: Vec<Option<u32>> = Vec::new();
+    let mut x = strip(e);
+    let (id, root) = loop {
+        match &x.kind {
+            H::Local(id) => break (*id, x),
+            H::Field(b, k) if crate::types::tuple_like(&b.ty, d) && view_like(&b.ty, d) => {
+                steps.push(Some(*k as u32));
+                x = strip(b);
+            }
+            H::Index(b, _) if crate::types::lts_owner(&b.ty, d) => {
+                steps.push(None);
+                x = strip(b);
+            }
+            H::Deref(b) if matches!(b.ty, Type::Ptr(_, View::Own)) && crate::types::lts_owner(&b.ty, d) => {
+                steps.push(None);
+                x = strip(b);
+            }
+            _ => return None,
+        }
+    };
+    steps.reverse();
+    let first = steps.iter().position(|s| s.is_none())?;
+    let at: Vec<u32> = steps[..first].iter().map(|s| s.unwrap()).collect();
+    Some(OwnerPlace { id, root, at })
 }
 
 /// The type parameters `t` mentions outside projections (milestone V-a),

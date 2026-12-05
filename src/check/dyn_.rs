@@ -46,7 +46,9 @@ impl FnChecker<'_> {
                 );
                 return err_expr(span);
             }
-        } else if crate::types::view_like(&t, &d) {
+        } else if crate::types::view_like(&t, &d) && !crate::types::lts_elem(&t, &d) {
+            // (A `box S` of a view struct, or of another value LT-S's rule 1
+            // lets an owner hold, holds views: milestone LT-S.)
             self.box_holds_view(&v, x.span, "a `box`");
             return err_expr(span);
         }
@@ -84,6 +86,11 @@ impl FnChecker<'_> {
             let views = if names.is_empty() { String::new() } else { format!(" {}", names.join(", ")) };
             Diag::error(span, format!("{what} keeps this {shown}, and it holds a closure that views{views}: `move` the closure"))
                 .note(None, "a `box` is an owner and may go anywhere an owner goes; an adapter holding a view closure can't outlive what it views")
+        } else if what.starts_with("a `box dyn") && crate::types::lts_elem(&v.ty, &d) {
+            // (Milestone LT-S: a `box S` holds views; a `box dyn` is `'static`,
+            // YD3, LTSf-5.)
+            Diag::error(span, format!("{what} can't hold {}: it is or holds a view", crate::names::a_code(&shown)))
+                .note(None, "a `box dyn Tr` is `'static`: it may go anywhere an owner goes, so it holds no views; a `box` of the value itself, or a `*dyn Tr` view of it, may")
         } else {
             Diag::error(span, format!("{what} can't hold {}: it is or holds a view", crate::names::a_code(&shown))).note(None, "a `box` is an owner, and a view lives only in parameters, locals and temporaries")
         };
@@ -251,8 +258,13 @@ impl FnChecker<'_> {
                 return err_expr(span);
             }
             let closure = crate::types::is_closure(&s, &d) || crate::types::view_instance(&s, &d);
-            // A view struct (milestone V-b, plan §37.11, VB43): not in V-b1.
-            if crate::types::view_struct(&s, &d) {
+            // A view struct (milestone V-b, plan §37.11, VB43): not in V-b1;
+            // in LT-S (rule 7, LD57, LD63), a `*dyn` or `*const dyn` of a
+            // view struct or enum (not of its own `impl`'s type parameter):
+            // a view whose own set is the place's loan and what the struct
+            // holds (borrow.rs).
+            let lts = crate::types::view_struct(&s, &d) && !crate::types::has_param(&s, &d);
+            if crate::types::view_struct(&s, &d) && !lts {
                 let shown = self.show(&s).to_string();
                 self.diags.push(
                     Diag::error(span, format!("a `{shown}` holds views: a trait object of it isn't supported yet; call its methods directly"))
@@ -261,8 +273,25 @@ impl FnChecker<'_> {
                 );
                 return err_expr(span);
             }
-            if !closure || crate::types::has_param(&s, &d) {
-                self.diags.push(Diag::error(span, format!("a `{shown_want}` can't view {}: it is or holds a view", crate::names::a_code(&self.show(&s)))).note(None, "a trait object views a value that holds no view, a closure, or an adapter holding one"));
+            // (LD63, LD70: each selected `impl`'s type arguments pass U, with
+            // `targs_ok`'s tiers, as a direct call's would: a generic `impl`
+            // was checked with storable arguments.)
+            if lts {
+                for inst in std::iter::once(&dt.inst).chain(dt.supers.iter()) {
+                    if let Some((_, map)) = crate::gtraits::impl_for_inst(&s, inst, &d) {
+                        let gens: Vec<crate::types::ParamId> = map.iter().map(|(p, _)| *p).collect();
+                        let targs: Vec<Type> = map.iter().map(|(_, t)| t.clone()).collect();
+                        if !gens.is_empty() && !self.targs_ok(&gens, &targs, span) {
+                            return err_expr(span);
+                        }
+                    }
+                }
+            }
+            if !lts && (!closure || crate::types::has_param(&s, &d)) {
+                // (An owner holding views, milestone LT-S: rule 7 admits view
+                // structs and enums only, LTSf-5.)
+                let note = if crate::types::lts_owner(&s, &d) { "a trait object views a value that holds no view, a closure, an adapter holding one, or a view struct or enum; not an owner of views" } else { "a trait object views a value that holds no view, a closure, or an adapter holding one" };
+                self.diags.push(Diag::error(span, format!("a `{shown_want}` can't view {}: it is or holds a view", crate::names::a_code(&self.show(&s)))).note(None, note));
                 return err_expr(span);
             }
         }

@@ -1,0 +1,13 @@
+// Milestone LT-S, fix LTSf-7 (the fix verification's BLOCKER B, probe `s18h_tuple_arr`): a use after free
+// klc-lts accepted; main and V-b1 refuse it by type, rustc refuses its twin.
+
+fn main() {
+    var src = format("hello");
+    var arr = [("a", 1), ("b", 2)];
+    let p = &arr;
+    arr = [(src[..], 1), (src[1..], 2)];
+    drop(src);
+    print(p[0].0, "\n");
+}
+
+// error: cannot assign to `arr` while a view of `arr` is in use

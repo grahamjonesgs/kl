@@ -39,6 +39,7 @@ fn main() {
     let c = clone(o);
 }
 
+// (Milestone LT-S, rule 1: arrays and `[dyn]`s of `Option`s of views are views themselves, accepted.)
 // error: option_one_input.kl:7:15: error: the field `S.o` can't be an Option<*const i64>: it holds a view, so it is a view itself
 // error: option_one_input.kl:8:16: error: a value of `E.Holds` can't be an Option<str>: it holds a view, so it is a view itself
 // error: option_one_input.kl:9:5: error: the top-level variable `G` can't be an Option<str>: it holds a view, so it is a view itself
@@ -46,10 +47,7 @@ fn main() {
 // error: option_one_input.kl:15:48: error: `two_inputs` returns a view (Option<*const i64>), but has 2 view parameters it could view (`a`, `b`): callers couldn't tell which one the result views
 // error: option_one_input.kl:19:65: error: `two_options` returns a view (Option<*const i64>), but has 2 view parameters it could view (`a`, `b`): callers couldn't tell which one the result views
 // error: option_one_input.kl:23:25: error: `result_err_view` returns a view (Result<i64, *const i64>), but has no view parameter for it to view
-// error: option_one_input.kl:32:17: error: an array's elements can't be an Option<*const i64>: it holds a view, so it is a view itself
-// error: option_one_input.kl:32:38: error: an array's elements can't be an Option<*const i64>: it holds a view, so it is a view itself
-// error: option_one_input.kl:33:17: error: a [dyn] array's elements can't be an Option<str>: it holds a view, so it is a view itself
-// error: option_one_input.kl:34:19: error: what a `box` holds can't be an Option<*i64>: it holds a view, so it is a view itself
+// error: option_one_input.kl:34:19: error: `alloc` can't make an `Option<*i64>`: a view has no zero value
 // error: option_one_input.kl:35:13: error: what a pointer points to can't be an Option<str>: it holds a view, so it is a view itself
 // error: option_one_input.kl:38:14: error: can't take a pointer to Option<*i64>: it holds a view, so it is a view itself
 // error: option_one_input.kl:39:19: error: `clone` copies an owner, and an Option<*i64> is a view: assignment already copies it

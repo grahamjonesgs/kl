@@ -1,0 +1,18 @@
+// Milestone LT-S (plan §38.5.11, rule 1): a view struct holding itself
+// through an owner (`Option<box L>`): its predicates (`view_targets`,
+// `view_writes`) see the inner one as the outer, and terminate.
+struct L<'a> { s: str, next: Option<box L> }
+fn len(l: *const L) -> i64 {
+    match l.next {
+        Some(_) => 2,
+        None => 1,
+    }
+}
+fn main() {
+    let t = format("abc");
+    let a = L { s: t[1..], next: None };
+    let b = L { s: t[..1], next: Some(box a) };
+    print(len(&b), " ", b.s, "\n");
+}
+
+// out: 2 a

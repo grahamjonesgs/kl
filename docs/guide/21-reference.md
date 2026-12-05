@@ -458,10 +458,11 @@ holding no view (Rust's E0392).
   fields are static, and a view field is refused, with a help and a fix
   that mark it.
 - It is a view: it lives in locals, parameters, temporaries and other view
-  values, never in an array, a `[dyn]`, a `box`, a global, an unmarked
-  struct, a `box dyn` or (in this version) a `*dyn`; it may own (a String
-  field), and is then moved and dropped as an owner, but not put in an
-  `Option`, tuple or closure by value (every `Iterator` owns).
+  values (an array, a `[dyn]`, a `box`, an `Option` or tuple holding it are
+  views too, below), never in a global, an unmarked struct or a `box dyn`;
+  a `*dyn`/`*const dyn` may view it. It may own (a String field), and is
+  then moved and dropped as an owner (also in an `Option` or tuple), but
+  not moved into a closure (every `Iterator` owns).
 - A view of one (`&lx`, `self`, `var self`, `p: *const Lexer`) carries the
   loans of the struct's place and of what it holds. Reading a view field
   through it gives what the struct holds; a function's view result views
@@ -493,6 +494,45 @@ holding no view (Rust's E0392).
 - `for x in e` with `e` a view of an array, a `[dyn]T` or a `box []T` (`&v`,
   a `*const [dyn]T` parameter) gives a view of each element; the loop's
   view of `e` is writable only if the body writes through `x` (chapter 12).
+
+## Owners holding views
+
+Milestone LT-S (chapter 6): an owner whose elements are views is a view
+itself, with the loans of all it holds.
+
+- The owners: `[dyn]T`, `[N]T`, `box T`, `box []T` (a type that can be
+  written but not yet made: `alloc` makes no views) with `T` a view struct
+  or enum, a `*T`, a slice, a `*dyn`, a tuple or `Option` of views, or
+  another such owner; never a view closure or iterator adapter holding
+  one. `[dyn]str`, `[N]str` and `box dyn Tr` stay static storage, as
+  before. `alloc` of a view is refused (a view has no zero value).
+- They live in locals, parameters, results and marked structs' fields;
+  not in a global, a `shared` variable, an unmarked struct's field, a raw
+  pointer or a `box dyn`; they aren't type arguments (so no generic
+  function or `Iterator` method takes one), and a function returning one
+  follows the one-input rule.
+- Stores: into a local's owner (`push`, `insert`, `append`, `v[i] = x`,
+  `v[i].f = x`, `b.f = x`), each value's loans are added, and it must not
+  overlap what the owner holds (or the local's other parts), one of the two
+  writable; through a view, only static values. `swap` of two local
+  owners exchanges values and loans; `take`, and `swap` through a view of
+  an owner, are refused. Of the `[dyn]` methods, `push`, `insert`,
+  `truncate`, `clear` and `reserve` work; `pop`, `remove`, `swap_remove`,
+  `extend` and `extend_from_slice` are refused, as are `into_iter()` and
+  `for x in v` by value (`for x in &v` gives a view of each element).
+- A view of one (`&v`, `v[..]`, `&v[i]`, `&*b`, `p: *const [dyn]S`, `for x
+  in &v`) carries the loans of its place and of what it holds. A view of an
+  element (`for x in &v`, `v[..]`, `&v[i]`) is made only where the element
+  is a view struct or enum or an owner; a tuple, `Option` or plain view
+  element is copied out by index (one that owns is matched in place). Read-
+  only is deep through a read-only view of one (`*const [dyn]W`, `[]const
+  W`): a writable view an element holds reads as a read-only one.
+- A function may return a view it reads out of one (`fn get(xs: *const
+  [dyn](str, i64)) -> str { xs[0].0 }`), by the one-input rule.
+- Its drop is a use of its views when its elements' drops run a `Drop` of
+  the program's.
+- A `*dyn Tr` or `*const dyn Tr` of a view struct or enum holds its place
+  and what it holds; a call through it returns a view of all of that.
 
 ## Traits
 
@@ -1493,7 +1533,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | ``mismatched types: expected {closure@...}, found {closure@...}`` | each closure has its own type: use a `fn` type when neither captures |
 | ``... keeps its `F`, so the closure given for it can't hold a view`` | `move` (or `let x = x;` first) so the closure copies what it reads; a closure that writes a `var` goes to a function that only calls it, or a loop |
 | ``this closure would hold a view of `n` and own `s` ...`` | `move`, or take what it needs from `s` first: a closure, like a tuple, holds views or owners, not both |
-| ``the closure would need a view of `cur`, which is itself a view`` | make it a `let`, or write `move` |
+| ``the closure would need a view of `cur`, which is itself a view`` | make it a `let`, or write `move` (not for an owner holding views, which can't be moved in: make it a `let`) |
 | ``can't work out the closure's return type`` | write it: `\|x\| -> Option<i64> { ... }` |
 | ``cannot use `n` while a writable view of `n` is in use`` (a closure) | a closure that views `n` borrows it until its last call: call it first, or read `n` into a local first |
 | `the field `S.o` can't be an Option<*const T>: it holds a view` | an `Option` of a view is a view: store an index or an owner |
@@ -1835,15 +1875,14 @@ error: mismatched types: expected [3]i64, found [2]i64
   an owner, or use a raw pointer in `unsafe` code (chapter 6). A struct
   marked `struct Lexer<'a>` holds views, and is a view itself.
 - **View structs** (milestone V-b1, chapter 6; Rust accepts each): none
-  is stored (a `[dyn]`, a `box`, a global, a `box dyn`); no `*dyn` of
-  one; none is a type argument (so no `Option`'s or `Iterator`'s provided
+  is stored in a global or a `box dyn` (a `[dyn]`, an array and a `box`
+  of them are views, milestone LT-S); none is a type argument (so no `Option`'s or `Iterator`'s provided
   methods but `next` on one, and no generic function takes one); a
   setter through a view (`self.s = t` with `t` from outside) and a store
   across fields (`self.peeked = self.next_token()`, `self.a = self.b`) are
   refused: rebuild the struct where it is kept, or keep an index (the
   copy-peek, `var c = *self; c.next_token()`, peeks a lexer of `str`s);
-  `swap` through views; two view parameters for one result; a view struct
-  that owns (every `Iterator` does) in an `Option` or tuple; `take` of a
+  `swap` through views; two view parameters for one result; `take` of a
   local's `Option` field (`take(&lx.peeked)`: take it in a `var self`
   method); `&lx.src`; a parser holding a view of its lexer keeps the lexer
   borrowed by every token (hold the lexer by value); a struct holding a
@@ -1853,6 +1892,20 @@ error: mismatched types: expected [3]i64, found [2]i64
   `for x in &v` makes the loop's view writable; a lifetime in a use or an
   `impl` header (`impl<'a> Lexer<'a>`) is refused, with a fix deleting it;
   a view struct can't be advanced in place inside a tuple or `Option`.
+- **Owners holding views** (milestone LT-S, chapter 6; Rust accepts
+  each): a store through a view of the owner (`v.push(s)` with `v:
+  *[dyn]S`) takes only static values; `take` of one, `swap` through a view
+  of one; `pop`, `remove`, `swap_remove`, `extend`, `into_iter()` and `for
+  x in v` by value, and any `for` loop over a slice of view structs (go
+  through the indexes); a view of an element that is a tuple, `Option` or
+  plain view (`for x in &v` over a `[dyn](str, i64)`: copy each by index);
+  one as a type argument (a template, `Iterator`'s methods, sorting); a
+  `box dyn` holding views; a closure moving one in, or capturing a `var`
+  one;
+  two view parameters for one result; a `[dyn]str` of non-static text. A
+  local's owner is one holder: a value stored in it is checked against all
+  it holds (not element by element), and after a `swap` of two places of
+  one local, its parts may each view what either viewed.
 - **The ownership rules are coarse in places**: the elements of one array are
   one place (`swap(&xs[i], &xs[j])` is an error: use a temporary), a view of
   a global owner can't be held across any call, `for` can't bind owning

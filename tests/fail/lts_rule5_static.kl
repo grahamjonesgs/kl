@@ -1,0 +1,21 @@
+// Milestone LT-S (plan §38.5.11, rule 5): own.rs never reads a `str`
+// inside a view-like owner (`[dyn](str, i64)`, `[dyn]Option<str>`) as
+// static: storing one in a static struct's field is refused.
+struct P { name: str }
+fn main() {
+    let src = format("abc");
+    var all: [dyn](str, i64) = [];
+    all.push((src[..], 1));
+    var p = P { name: "x" };
+    p.name = all[0].0;
+    var o: [dyn]Option<str> = [];
+    o.push(Some(src[1..]));
+    match o[0] {
+        Some(s) => p.name = s,
+        None => {}
+    }
+    print(p.name, "\n");
+}
+
+// error: can't store this str in the field `P.name`: it views the str a (str, i64) holds
+// error: it views the str an Option<str> holds

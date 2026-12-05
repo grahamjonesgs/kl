@@ -1,0 +1,13 @@
+// Milestone LT-S (plan §38.5.11), the design probes (plan §38.8): `s06_box_dangle`.
+// 
+// rustc: REF.
+
+struct S<'a> { f: str, n: i64 }
+fn main() {
+    var src = format("hello world src");
+    let b = box S { f: src[..], n: 0 };
+    drop(src);
+    print(b.f, "\n");
+}
+
+// error: cannot move `src` while a read-only view of `src[..]` is in use

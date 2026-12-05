@@ -1,0 +1,22 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_rev_as1_elem_field_store`.
+// rule 3 over places (LD64)
+// rustc: REF error[E0505].
+
+// Rule 3 names `all.push(s)`, `append`, `all[i] = s`, `insert` as the only
+// stores into a view-holding owner. `all[0].f = x` (and `*b = s`, `b.f = x`
+// of a `box S`, `arr[0].0 = x` of a `[2](str, i64)`) is none of them. In
+// borrow.rs it reaches the general place assignment (tuple_root gives the
+// element, not a local; held_path gives None), which writes the place and
+// uses the value but never joins its loans to `all`'s variable.
+struct S<'a> { f: str, n: i64 }
+fn main() {
+    let a = format("aaaa");
+    var all: [dyn]S = [];
+    all.push(S { f: a[..], n: 0 });
+    let src = format("hello src");
+    all[0].f = src[..];          // `src`'s loan goes nowhere
+    drop(src);                   // `all` holds only `a`'s loan
+    print(all[0].f, "\n");       // reads freed text
+}
+
+// error: cannot move `src` while a read-only view of `src[..]` is in use

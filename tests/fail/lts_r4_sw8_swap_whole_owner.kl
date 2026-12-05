@@ -1,0 +1,28 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r4_sw8_swap_whole_owner`.
+// rule 3c: the same with an owner field
+// rustc: REF error[E0499].
+
+// LT-S's form of sw6 (V-b1 after its fixes accepts sw6 and reads freed memory).
+// Rule 3b: "A swap of two whole locals ... permutes values that are already
+// apart, so it needs no check". Ev::Copy { dst: k, srcs: [k, h] } keeps k's
+// per-element records (loans.rs:1151, `srcs.contains(dst) => {}`), so k.v's
+// own loans still say `x` after k takes h's views of `a`.
+struct H<'a> { v: [dyn]*[dyn]i64, n: i64 }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    *t.1
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var x: [dyn]i64 = []; x.push(3);
+    var h = H { v: [], n: 0 };
+    h.v.push(&a);                 // rule 3: (h,[v]) holds La
+    var k = H { v: [], n: 0 };
+    k.v.push(&x);                 // (k,[v]) holds Lx
+    let c = h.v[0];               // a copy of the writable view of `a`
+    swap(&h, &k);                 // rule 3b: two whole locals, no check; k.v now views `a`
+    let r: *const i64 = &c[0];    // a child of La
+    print(f((k.v[0], r)), "\n");  // own(k.v[0]) = (k,[v])'s stale {Lx}: "apart" from r
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

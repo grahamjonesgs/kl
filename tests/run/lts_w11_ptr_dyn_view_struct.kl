@@ -1,0 +1,15 @@
+// Milestone LT-S (plan §38.5.11), the design probes (plan §38.8): `w11_ptr_dyn_view_struct`.
+// the corpus's `dyn` (40), VB43 lifted: `*'p const dyn Show` defaults to `+ 'p` (E8)
+// rustc: acc 5 hello.
+
+struct Rest<'a> { s: str }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len } }
+fn main() {
+    let t = format("hello");
+    let r = Rest { s: t[..] };
+    let d: *const dyn Show = &r;
+    print(d.show(), " ", r.s, "\n");
+}
+
+// out: 5 hello

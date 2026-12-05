@@ -1,0 +1,13 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r4_dy3_dyn_map_noescape`.
+// governing: LD63's U is `targs_ok` with its tiers (LD70)
+// rustc: acc 60.
+
+fn total(d: *dyn Iterator<Item = i64>) -> i64 { var s = 0; loop { match d.next() { Some(x) => s = s + x, None => break } } s }
+fn main() {
+    let k = 10;
+    let pk = &k;
+    var it = (0..4).map(|i| i * *pk);
+    print(total(&it), "\n");
+}
+
+// out: 60

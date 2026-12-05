@@ -1,0 +1,21 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_byval_writable_apart_none`.
+// a by-value owner of writable views, apart from the other argument
+// rustc: acc 7.
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn f(vs: [dyn]*[dyn]i64, r: *const i64) -> i64 { vs[0].push(5); *r }
+fn main() {
+    let src = format("hello src");
+    var a: [dyn]i64 = [];
+    a.push(1);
+    var b: [dyn]i64 = [];
+    b.push(7);
+    let r: *const i64 = &b[0];
+    var vs: [dyn]*[dyn]i64 = [];
+    vs.push(&a);
+    print(f(vs, r), "\n");
+}
+
+// out: 7

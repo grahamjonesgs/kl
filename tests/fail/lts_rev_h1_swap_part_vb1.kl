@@ -1,0 +1,21 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_rev_h1_swap_part_vb1`.
+// rule 3b's part swap checked apart (LD58 on swap; V-b1's Vbf-18)
+// rustc: REF error[E0502].
+
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { s: S, r: *const i64 }
+fn f(h: H) -> i64 { h.s.p.push(5); h.s.p.push(6); h.s.p.push(7); h.s.p.push(8); h.s.p.push(9); *h.r }
+fn main() {
+    var a: [dyn]i64 = [];
+    a.push(1);
+    var b: [dyn]i64 = [];
+    b.push(2);
+    let p = &a;
+    let r: *const i64 = &p[0];
+    var h = H { s: S { p: &b }, r: r };
+    var x = S { p: p };
+    swap(&h.s, &x);
+    print(f(h), "\n");
+}
+
+// error: this gives the tuple `h` two views of `a`, and one of them is writable

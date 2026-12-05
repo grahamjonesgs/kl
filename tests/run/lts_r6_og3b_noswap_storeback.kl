@@ -1,0 +1,23 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r6_og3b_noswap_storeback`.
+// governing: VB45's store-back of the same part (Kl-only: Kl copies writable views, as g14)
+// rustc: REF error[E0499] error[E0505].
+
+// og3 without the swap: the VB45 store-back of the same part, sound (prints 1).
+struct S<'a> { p: *[dyn]i64 }
+struct H<'a> { a: S, b: S, n: i64 }
+fn f(t: (S, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    *t.1
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(2);
+    var h = H { a: S { p: &v }, b: S { p: &w }, n: 0 };
+    let a = h.b;
+    let ph = &h;
+    ph.b = a;
+    let r: *const i64 = &h.a.p[0];
+    print(f((h.b, r)), "\n");
+}
+
+// out: 1

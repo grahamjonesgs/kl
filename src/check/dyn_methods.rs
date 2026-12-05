@@ -96,6 +96,34 @@ impl FnChecker<'_> {
             );
             return fail(self);
         }
+        // A `[dyn]` holding views (milestone LT-S, rule 8, LD56, LD66): what
+        // gives an element out of klc's library, or takes elements in
+        // through a template, waits for LT2.
+        if crate::types::lts_elem(&elem, &self.g.defs()) && matches!(m, "pop" | "remove" | "swap_remove" | "extend_from_slice" | "extend") {
+            let es = self.show(&elem).to_string();
+            let v = self.g.text_of(bspan).unwrap_or_else(|| "v".into());
+            // (An element that owns can't be copied out: read it through a
+            // view, done with before the `truncate`; LTSf-5.)
+            let owning = crate::types::owns(&elem, &self.g.defs());
+            let help = match m {
+                "pop" if owning => format!("use the last one through a view first (`let x = &{v}[{v}.len - 1];`), then shorten it: `{v}.truncate({v}.len - 1);`"),
+                "pop" => format!("read the last one first, then shorten it: `let x = {v}[{v}.len - 1]; {v}.truncate({v}.len - 1);`"),
+                "extend" | "extend_from_slice" if owning => format!("build each new element and `push` it into `{v}`"),
+                "extend" => format!("`push` each element into `{v}` where it is made"),
+                "extend_from_slice" => {
+                    let a = args.first().and_then(|a| self.g.text_of(a.span)).unwrap_or_else(|| "xs".into());
+                    format!("`push` each, by index: `for i in 0..{a}.len {{ {v}.push({a}[i]); }}`")
+                }
+                _ if owning => format!("use it through a view first (`&{v}[i]`), then rebuild `{v}` with `push`, or `truncate` it"),
+                _ => format!("read it first (`{v}[i]`), then rebuild `{v}` with `push`, or `truncate` it"),
+            };
+            self.diags.push(
+                Diag::error(name.span, format!("`{m}` can't move elements of a `[dyn]{es}`: they hold views"))
+                    .note(None, "klc's library moves elements as a type parameter, which a value holding views can't be yet: klc couldn't follow their views through it")
+                    .help(help),
+            );
+            return fail(self);
+        }
         // The receiver: the `[dyn]` itself, writable (`retain`'s rule).
         let place = matches!(x.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_));
         let access = if place { self.place_access(&x) } else { Access::Temp };
@@ -149,7 +177,7 @@ impl FnChecker<'_> {
         };
         // (`T = str` for `truncate` and `rotate_in`: JD36's exemption.)
         let str_ok = |c: &mut Self, targs: &[Type]| -> bool {
-            let saved = std::mem::replace(&mut c.slice_str, (elem == Type::Str).then_some(gens[0]));
+            let saved = std::mem::replace(&mut c.slice_str, (elem == Type::Str || crate::types::lts_elem(&elem, &c.g.defs())).then_some(gens[0]));
             let ok = c.targs_ok(&gens, targs, span);
             c.slice_str = saved;
             ok

@@ -1,0 +1,13 @@
+// Milestone LT-S (plan §38.5.11), the design probes (plan §38.8): `w15_tuple_owning`.
+// the corpus's `tuple` (19)
+// rustc: acc hello world src1.
+
+struct S<'a> { f: str, own: String }
+fn main() {
+    var src = format("hello world src");
+    let s = S { f: src[..], own: format("o") };
+    let t = (s, 1);
+    print(t.0.f, t.1, "\n");
+}
+
+// out: hello world src1

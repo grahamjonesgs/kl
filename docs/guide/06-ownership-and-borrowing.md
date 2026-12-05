@@ -1671,9 +1671,9 @@ unmarked struct inside it (`info: Info` with `struct Info { name: str }`).
 A view struct is a view itself, one with the loans of all it holds, as a
 tuple is. So it lives where views live: in locals, parameters and
 temporaries, and in other view structs, tuples, `Option`s and `Result`s
-there, never in an array, a `[dyn]`, a `box`, a global or a field of an
-unmarked struct; and while it may be used, the text it views can't
-change, move or be freed. Keep indexes into the text, or a String, where
+there, and in owners that are views themselves (below: a `[dyn]`, an
+array, a `box`), never in a global or a field of an unmarked struct; and
+while it may be used, the text it views can't change, move or be freed. Keep indexes into the text, or a String, where
 a value must be stored.
 
 ### Methods on a view struct
@@ -1731,6 +1731,97 @@ A view struct whose drop runs a `Drop` of the program's (its own, or a
 field's at any depth) uses what it views when it is dropped, so the text
 must last to its scope's end (Rust's drop check). Without one, its drop
 uses nothing: the text may change after its last use.
+
+### Views kept in owners
+
+An owner may hold views (milestone LT-S): a `[dyn]` of view structs, a
+fixed array or a `box` of one, a `[dyn]` of views (`[dyn]*const T`,
+`[dyn]*[dyn]i64`), an `Option` or tuple holding an owning view struct.
+Such an owner is a view too, with the loans of everything it holds, so it
+lives where views live (locals, parameters, results, marked structs'
+fields; never a global, an unmarked struct's field, a raw pointer or a
+`box dyn`), and while it may be used, what it views can't change, move or
+be freed:
+
+```kl
+struct Word<'a> { text: str, at: i64 }
+
+fn longest(ws: *const [dyn]Word) -> str {
+    var best = ws[0].text;
+    for w in ws {
+        if w.text.len > best.len {
+            best = w.text;
+        }
+    }
+    best
+}
+
+fn main() {
+    let src = format("the quick brown fox");
+    var words: [dyn]Word = [];
+    var start = 0;
+    for i in 0..src.len + 1 {
+        if i == src.len || src[i] == ' ' {
+            words.push(Word { text: src[start..i], at: start });
+            start = i + 1;
+        }
+    }
+    let l = longest(&words);
+    print(words.len, " words, the longest: ", l, "\n");
+    for w in &words {
+        print(w.at, ":", w.text, "\n");
+    }
+}
+```
+```text output
+4 words, the longest: quick
+0:the
+4:quick
+10:brown
+16:fox
+```
+
+```kl fail
+struct Word<'a> { text: str, at: i64 }
+
+fn main() {
+    var src = format("one two");
+    var words: [dyn]Word = [];
+    words.push(Word { text: src[0..3], at: 0 });
+    append(&src, " three");
+    print(words[0].text, "\n");
+}
+```
+```text error
+error: cannot append to `src` while a read-only view of `src[..]` is in use
+```
+
+Values go in where the owner is a local: `push`, `insert`, `append`,
+`words[i] = w`, `words[0].text = t`, `b.f = t` for a `b: box S`; each
+adds the value's loans to the local's. The views an owner holds are one
+holder, so a value given it must not overlap what it already holds where
+one of the two is writable (`ps.push(&x); ps.push(&x)` with `ps:
+[dyn]*i64` is refused: two writable views of `x`, Rust's E0499). Through
+a view of the owner (`w: *[dyn]Word`) only static values go in: whoever
+lent the view knows only the loans it carried (storing through a view
+needs named lifetimes, which Kl doesn't have yet). `swap` of two local
+owners exchanges their values and loans; `take` of one, `swap` through a
+view of one, `pop`, `remove`, `swap_remove`, `extend`, `into_iter()` and
+`for x in words` by value are refused: loop over `&words` (each `w` is a
+view of an element, holding what the owner holds), and read an element
+before shortening the array with `truncate`. A view of an element is made
+only of a view struct or an owner: over a `[dyn](str, i64)`, a
+`[dyn]Option<str>` or a `[dyn]*const T`, go through the indexes and copy
+each element (`for i in 0..v.len { let x = v[i]; .. }`; an element that
+owns is matched in place, `match v[i] { .. }`, or read by its parts,
+`v[i].0`), and so over a slice of view structs too (`for i in 0..s.len
+{ let w = &s[i]; .. }`). Through a read-only view of an owner (`*const
+[dyn]W`, `[]const W`), everything its elements reach is read-only, as
+through a `*const` of a view struct.
+
+A `*dyn Tr` or `*const dyn Tr` may view a view struct or enum (not a `box dyn`,
+which is `'static`): the object holds the struct's place and what it
+holds, and what a call through it returns views all of that.
 
 ### A lexer inside a parser
 

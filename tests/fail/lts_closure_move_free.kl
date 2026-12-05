@@ -1,0 +1,17 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_closure_move_free`.
+// a closure moving an owning view value: the mixed rule kept for closures in LT-S
+// rustc: REF error[E0505].
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn main() {
+    let src = format("hello src");
+    var all: [dyn]S = [];
+    all.push(S { f: src[..], n: 0 });
+    let c = move || all.len;
+    drop(src);
+    print(c(), "\n");
+}
+
+// error: this closure would hold a view of `all` and own `all`, and a closure, like a tuple, can't hold both

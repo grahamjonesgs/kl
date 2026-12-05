@@ -1,0 +1,19 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r5_gr1_raw_dynstr_main`.
+// governing: `holds_held` excludes `[dyn]str` (LD74)
+// rustc: acc 2.
+
+// Governing check for LD71 and LD65: main's [dyn]str (E3: static elements)
+// through a raw pointer, swapped, given by value. holds_held must be false
+// for it ("a rule 1 owner" excludes a bare `str` element).
+fn eat(v: [dyn]str) -> i64 { v.len }
+fn main() {
+    var v: [dyn]str = []; v.push("a"); v.push("b");
+    var w: [dyn]str = []; w.push("c");
+    let p = &v as *raw [dyn]str;
+    unsafe { print((*p).len, "\n"); }
+    swap(&v, &w);
+    print(v[0], " ", w[1], " ", eat(v), "\n");
+}
+
+// out: 2
+// out: c b 1

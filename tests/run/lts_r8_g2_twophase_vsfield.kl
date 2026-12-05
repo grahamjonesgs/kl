@@ -1,0 +1,14 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r8_g2_twophase_vsfield`.
+// must accept: the same through a view struct's field (V-b1)
+// rustc: acc 3 2.
+
+// V-b1 form: the same through a view struct's field.
+struct S<'a> { p: *[dyn]i64 }
+fn main() {
+    var a: [dyn]i64 = []; a.push(1); a.push(2);
+    let s = S { p: &a };
+    s.p.push(s.p.len);
+    print(a.len, " ", a[2], "\n");
+}
+
+// out: 3 2

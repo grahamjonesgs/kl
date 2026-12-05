@@ -1,0 +1,32 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_rev_g1_generic_impl_alias`.
+// rule 7 for view structs and enums only; U on a coercion's impl arguments (LD63)
+// rustc: REF error[E0277].
+
+// LT-S's form: rule 7 allows `*dyn Tr` of `[dyn]S` (a rule 4 target); the
+// only impl is generic (`impl<T: Gr + Copy> Tr for [dyn]T`), checked once
+// with T a storable non-view; the coercion instantiates it with T = S.
+struct S<'a> { p: *[dyn]i64 }
+trait Gr { fn grow(var self); fn first(self) -> *const i64; }
+impl Gr for S {
+    fn grow(var self) { self.p.push(5); self.p.push(6); self.p.push(7); self.p.push(8); }
+    fn first(self) -> *const i64 { &self.p[0] }
+}
+trait Tr { fn go(var self) -> i64; }
+impl<T: Gr + Copy> Tr for [dyn]T {
+    fn go(var self) -> i64 {
+        let b = self[0];          // a copy of all[0]: views v
+        let r = b.first();        // a view into v's buffer, a child of `b` (T abstract)
+        self[0].grow();           // all[0] views v as b does: pushes, v's buffer moves
+        *r                        // reads the freed buffer
+    }
+}
+fn run(d: *dyn Tr) -> i64 { d.go() }
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    var all: [dyn]S = [];
+    all.push(S { p: &v });
+    print(run(&all), "\n");       // rule 7: `&all` to `*dyn Tr`; no U at the coercion
+}
+
+// error: a `*dyn Tr` can't view a `[dyn]S`: it is or holds a view

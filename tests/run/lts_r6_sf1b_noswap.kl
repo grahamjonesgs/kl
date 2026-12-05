@@ -1,0 +1,25 @@
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_r6_sf1b_noswap`.
+// governing: no swap
+// rustc: acc 2.
+
+// sf1 without the swap: sound (r views a2, c2 grows c1), prints 2.
+struct S2<'a> { p: *[dyn]i64, k: i64 }
+struct H<'a> { a: S2, b: S2 }
+struct G<'a> { x: H, y: S2 }
+fn f(t: (S2, *const i64)) -> i64 {
+    t.0.p.push(5); t.0.p.push(6); t.0.p.push(7); t.0.p.push(8); t.0.p.push(9);
+    *t.1
+}
+fn main() {
+    var a1: [dyn]i64 = []; a1.push(1);
+    var a2: [dyn]i64 = []; a2.push(2);
+    var b1: [dyn]i64 = []; b1.push(3);
+    var c1: [dyn]i64 = []; c1.push(4);
+    var g = G { x: H { a: S2 { p: &a1, k: 0 }, b: S2 { p: &b1, k: 0 } }, y: S2 { p: &c1, k: 0 } };
+    g.x.a.p = &a2;
+    let c2 = g.y;
+    let r: *const i64 = &g.x.a.p[0];
+    print(f((c2, r)), "\n");
+}
+
+// out: 2
