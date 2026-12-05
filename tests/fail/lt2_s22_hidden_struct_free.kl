@@ -1,0 +1,10 @@
+struct Bag<T> { items: [dyn]T }
+fn bag<T>(x: T) -> Bag<T> { var v: [dyn]T = []; v.push(x); Bag { items: v } }
+fn main() {
+    let s = format("hello");
+    let b = bag(s[0..2]);
+    drop(s);
+    print(b.items[0], "\n");
+}
+
+// error: lt2_s22_hidden_struct_free.kl:5:13: error: `str` is a view, and a type parameter stands for a type that can be stored

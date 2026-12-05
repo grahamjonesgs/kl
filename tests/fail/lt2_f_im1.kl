@@ -1,0 +1,7 @@
+fn main() {
+    let a = [1, 2];
+    for x in a.iter_mut() { *x += 1; }
+    print(a[0], "\n");
+}
+
+// error: lt2_f_im1.kl:3:14: error: `iter_mut` needs a writable array, and this one ([2]i64) is read-only

@@ -1,0 +1,20 @@
+// LT-S follow-ups (plan §38.31.3, LTSfu, LD303; verify2's NIT 1, probes
+// m10, n01, k06): code in the messages is valid code. LD88's error quotes
+// the loop as written, and its help parenthesizes a dereferenced base;
+// main's loop note likewise.
+
+fn tuples(p: *[dyn](str, i64)) {
+    for y in p { print(y.1); }
+}
+fn boxed() {
+    let src = format("abc");
+    var b: box [2](str, i64) = box [(src[..], 1), (src[1..], 2)];
+    for x in &*b { print(x.1); }
+}
+fn main() {}
+
+// error: `for y in p` would give a view of each element
+// error: go through the indexes and copy each element: `for i in 0..p.len { let y = p[i]; .. }`
+// error: `for x in &*b` would give a view of each element
+// error: `for i in 0..(*b).len { let x = (*b)[i]; .. }`
+// no-error: `for x in &p`

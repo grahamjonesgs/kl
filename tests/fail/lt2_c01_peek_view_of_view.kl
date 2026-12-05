@@ -1,0 +1,9 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    var pk = v.iter().peekable();
+    let a = **pk.peek().unwrap();
+    print(a, "\n");
+}
+
+// error: lt2_c01_peek_view_of_view.kl:5:15: error: `iter.Iter<i64>` holds a view, and a type parameter stands for a type that can be stored

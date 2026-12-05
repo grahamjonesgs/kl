@@ -1,0 +1,23 @@
+// NIT (cost, not soundness): R3' (LD240) walks "Option, Result, tuples and the
+// library's instances" of an admitted call's result. Map<Words, C, i64>'s field f
+// is a closure owning a [dyn]str of static strs; if the walk descends into
+// closure captures it reaches [dyn]str and refuses (X = str). Concrete code
+// only lets a closure own static strs (LTSf-5 refuses owners of views), so
+// the walk can stop at closures.
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos; self.pos = self.src.len;
+        Some(self.src[s..self.pos])
+    }
+}
+fn main() {
+    var names: [dyn]str = []; names.push("a");
+    let t = format("hello");
+    let n: i64 = Words { src: t[..], pos: 0 }.map(move |w| names.len + w.len).sum();
+    print(n, "\n");
+}
+
+// out: 6

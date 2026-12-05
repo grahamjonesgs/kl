@@ -1,0 +1,16 @@
+// the hole with T = str is harmless (E3' statics); with a view struct item, a
+// str through T's own trait method inside the program's template
+use iter;
+struct Rest<'a> { s: str, n: i64 }
+trait Named { fn name(self) -> str; }
+impl Named for Rest { fn name(self) -> str { self.s } }
+trait Put { fn put(var self, out: *[dyn]str); }
+impl<T: Copy + Named> Put for iter.Iter<T> { fn put(var self, out: *[dyn]str) { out.push((*self.next().unwrap()).name()); } }
+fn fill(keep: *[dyn]str) {
+    let t = format("hello"); var rs: [dyn]Rest = []; rs.push(Rest { s: t[..], n: 1 });
+    var it = rs.iter();
+    it.put(keep);
+}
+fn main() { var keep: [dyn]str = []; fill(&keep); let junk = format("XXXXXXXXXXXXXXXXXXXX"); print(keep[0], junk, "\n"); }
+
+// error: lt2_f_v14_str_iter_ownrs.kl:8:1: error: not yet: an `impl` of yours for klc's generic `iter.Iter<T>`

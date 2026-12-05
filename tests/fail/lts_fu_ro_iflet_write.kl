@@ -1,0 +1,8 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a write through an `if let` binding on a read-only owner's element (LD302's point 3).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn g(b: *const [dyn]Option<W>) { if let Some(W { w }) = b[0] { w.clear(); } }
+fn main() { var v: [dyn]i64 = []; v.push(7); var os: [dyn]Option<W> = []; os.push(Some(W { w: &v })); g(&os); }
+
+// error: `clear` changes the `[dyn]`, and `w` is read-only ([dyn]i64)

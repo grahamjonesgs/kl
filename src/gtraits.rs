@@ -352,7 +352,10 @@ pub fn builtin_holds(ty: &Type, inst: &TraitInst, d: &Defs) -> bool {
         return crate::types::range_of(ty, d).is_some();
     }
     if l.sum == Some(t) || l.product == Some(t) {
-        return (ty.is_int() || *ty == Type::F64) && rhs.is_none_or(|a| a == ty);
+        // (And of views of them, milestone LT2, LD215: Rust's `impl
+        // Sum<&i64> for i64`; reached only from an admitted `sum`, as no
+        // program can write the bound.)
+        return (ty.is_int() || *ty == Type::F64) && rhs.is_none_or(|a| a == ty || matches!(a, Type::Ptr(x, crate::types::View::Const) if **x == *ty));
     }
     // Milestone E (plan §35.5.3): the ranges of integers go backwards too.
     if l.double_ended == Some(t) {

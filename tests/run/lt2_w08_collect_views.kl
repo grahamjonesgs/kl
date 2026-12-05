@@ -1,0 +1,8 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let big: [dyn]*const i64 = v.iter().filter(|x| **x > 3).collect();
+    print(big.len, " ", *big[1], "\n");
+}
+
+// out: 2 7

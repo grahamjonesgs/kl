@@ -1,0 +1,18 @@
+// LT-S follow-ups, LTSfu7 (plan §38.31.8, LD304 for `[N]` and `box`; the verification's MAJOR 1,
+// probe u03_box_plain_owner): `(*b[0]).clear()` through `*const [dyn]box *[dyn]i64`.
+// main 128c315 accepted it, and its `--checked` run read freed memory; refused now, so no
+// `--checked` run is reached. rustc refuses its twin (E0596).
+
+fn g(b: *const [dyn]box *[dyn]i64, c: *const [dyn]box *[dyn]i64) {
+    let e = &(*c[0])[0];
+    (*b[0]).clear(); var i = 0; while i < 1000 { (*b[0]).push(i + 100); i += 1; }
+    print(*e, "\n");
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var o: [dyn]box *[dyn]i64 = [];
+    o.push(box &v);
+    g(&o, &o);
+}
+
+// error: `clear` changes the `[dyn]`, and `(*b[0])` is read-only ([dyn]i64)

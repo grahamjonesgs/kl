@@ -1,0 +1,33 @@
+// LT-S follow-ups, LTSfu7 (plan §38.31.8; the verification's MAJOR 2, probe
+// q06): the same closure inside `for x in b`, beside `&b[0].vs[0][0]`. main
+// 128c315 accepts it. rustc accepts its twin
+// (~/.cache/kl-ltsfu-tmp/twins7/lts_fu7_closure_in_loop.rs), with this output.
+
+struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }
+fn h(b: *const [dyn]W) -> i64 {
+    var n = 0;
+    for x in b {
+        match *x {
+            W { vs, k } => {
+                let c = || {
+                    let s = vs;
+                    s[0].len
+                };
+                let r = &b[0].vs[0][0];
+                n += c() + *r;
+            }
+        }
+    }
+    n
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(7);
+    var o: [dyn]*[dyn]i64 = [];
+    o.push(&v);
+    var ws: [dyn]W = [];
+    ws.push(W { vs: o, k: 1 });
+    print(h(&ws), "\n");
+}
+
+// out: 8

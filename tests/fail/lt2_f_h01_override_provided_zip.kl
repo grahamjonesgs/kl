@@ -1,0 +1,20 @@
+// A program's Iterator impl overrides the provided `zip` (in klc's audited
+// set by its declaration's identity): is the program's body admitted a plain
+// view for U at `c.zip(v.iter())`?
+use iter;
+struct Cnt { n: i64 }
+impl Iterator for Cnt {
+    type Item = i64;
+    fn next(var self) -> Option<i64> { if self.n < 3 { self.n += 1; Some(self.n) } else { None } }
+    fn zip<U: Iterator>(self: Self, other: U) -> iter.Zip<Self, U> {
+        iter.Zip { a: self, b: other }
+    }
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1); v.push(2);
+    var z = (Cnt { n: 0 }).zip(v.iter());
+    let (a, b) = z.next().unwrap();
+    print(a, *b, "\n");
+}
+
+// error: lt2_f_h01_override_provided_zip.kl:15:13: error: `iter.Iter<i64>` holds a view, and a type parameter stands for a type that can be stored

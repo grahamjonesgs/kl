@@ -1,0 +1,7 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    print(*v.iter().max().unwrap(), "\n");
+}
+
+// error: lt2_c09_max_refs.kl:4:12: error: `*const i64` isn't `Ord`, which `Iterator.max` needs (its `where`)

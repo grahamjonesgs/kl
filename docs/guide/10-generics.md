@@ -350,7 +350,9 @@ use `String`, or write the function for `str`
 ```
 
 Views *of* a parameter are fine, as `find`'s `[]const T` and `*const T`
-above.
+above. klc's own iterators and adapters take views (`v.iter().map(..)`,
+chapter 12): klc reads their bodies, which store no view; a function of
+yours doesn't yet.
 
 Without `Copy`, a `T` is treated as an owner (chapter 6): using it by
 value moves it, a moved `T` can't be used again, and it can't be moved

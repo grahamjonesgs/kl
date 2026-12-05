@@ -40,7 +40,7 @@ impl Mono {
                 }
                 self.vtable(prog, s, dt, at, e.span, diags);
             }
-            H::DynCall(_, slot, args) => {
+            H::DynCall(_, slot, args, _) => {
                 let Some(Type::DynPtr(dt, _)) = args.first().map(|r| &r.ty) else {
                     diags.push(Diag::error(e.span, "klc bug: a call through something other than a trait object"));
                     return;

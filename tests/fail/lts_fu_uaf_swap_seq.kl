@@ -1,0 +1,12 @@
+// LT-S follow-ups (plan §38.31, LTSfu): swapping the iterated `[dyn]` away inside the loop (point 1).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var ws: [dyn]W = []; ws.push(W { w: &v });
+    var other: [dyn]W = [];
+    for x in &ws { x.w.push(1); swap(&ws, &other); print(x.w.len, "\n"); }
+}
+
+// error: cannot change `ws` while a view of `ws` is in use

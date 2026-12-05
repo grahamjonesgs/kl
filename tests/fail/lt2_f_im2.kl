@@ -1,0 +1,6 @@
+fn f(p: []const i64) {
+    for x in p.iter_mut() { *x += 1; }
+}
+fn main() { let a = [1]; f(a[..]); }
+
+// error: lt2_f_im2.kl:2:14: error: `iter_mut` needs a writable sequence, and this is a read-only slice ([]const i64)

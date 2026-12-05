@@ -1,0 +1,9 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let x = v.iter().next().unwrap();
+    drop(v);
+    print(*x, "\n");
+}
+
+// error: lt2_s14_item_outlives_source.kl:4:13: error: the method `Iterator.next` takes `var self`, which needs a place to change, and this iter.Iter<i64> is a temporary value

@@ -1,0 +1,29 @@
+// R9 variant: the parameter isn't used as a value, but `&*w` (a reborrow, which
+// main allows for any *const str: m17) is a *const str equal to w, passed to a
+// concrete `*const str` parameter that E3' reads as static. The in-place walk must
+// refuse `&*x` (and `&**x`), not classify the `*x` inside it as a read.
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+var g: [dyn]str = [];
+fn keep(p: *const str) { g.push(*p); }
+fn stash() {
+    let t = format("let xx = 1");
+    let n = Words { src: t[..], pos: 0 }.filter(|w| { keep(&*w); w.len > 1 }).count();
+    print(n, "\n");
+}
+fn main() {
+    stash();
+    let junk = format("XXXXXXXXXX");
+    print(g[0], " ", junk, "\n");
+}
+
+// error: lt2_s33_r9_reborrow.kl:20:60: error: a view of a view can only be read here: write `*w`

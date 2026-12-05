@@ -766,6 +766,24 @@ pub(super) fn impl_heads(g: &mut Globals, module: &ast::Module, diags: &mut Diag
             continue;
         }
         g.traits.impls[idx].head = head;
+        // A program's generic `impl` for one of klc's generic view structs
+        // (`impl<T> Tr for iter.Iter<T>`, milestone LT2, LD413): not yet.
+        // Its `T` could be a plain view (`iter()` over `[dyn]Rest`), which a
+        // program's template doesn't take (LT2u); main has no such type.
+        if let Head::Struct(sid) = head
+            && !g.traits.impls[idx].library
+            && !params.is_empty()
+            && g.structs[sid].views
+            && g.mods.list.get(g.mods.at(g.struct_spans[sid].lo)).is_some_and(|m| m.builtin)
+        {
+            diags.push(
+                Diag::error(impl_word(i.span), format!("not yet: an `impl` of yours for klc's generic `{}`", crate::names::shown_msg(&shown)))
+                    .note(None, "its type parameter may be a view (`iter()` over view structs gives `Iter<Rest>`), and a program's generic code doesn't take views yet (plan §38.29, LT2u)")
+                    .help("write a function for the concrete iterator (`fn take_two(it: *iter.Iter<i64>)`), or implement the trait for a struct of yours"),
+            );
+            g.traits.impls[idx].trait_ = TraitId(usize::MAX);
+            continue;
+        }
         // A generic trait's `impl` (milestone I): its orphan rule, table and
         // overlap once its arguments are known (`impl_args`).
         if g.traits.defs[tid.0].generic() {
@@ -1043,8 +1061,16 @@ pub(super) fn impl_signatures(g: &Globals, diags: &mut Diags) {
                 map.extend(td.params.iter().copied().zip(im.trait_args.iter().cloned()));
                 map.extend(theirs.iter().zip(mine).map(|(a, b)| (*a, Type::Param(*b))));
                 let d = g.defs();
+                // (An `impl` of a library region: the types made here are the
+                // region's, `Enums::j_ctx`, as its own code's are: LT2's
+                // `Bytes`'s `Option<u8>`, which a program that loads the
+                // region and never uses `Bytes` doesn't lower.)
+                let j = g.in_j_region(im.span) && !g.enums.j_ctx.replace(true);
                 let want_params: Vec<Type> = decl.params.iter().map(|t| crate::types::subst(t, &map, d)).collect();
                 let want_ret = crate::types::subst(&decl.ret, &map, d);
+                if j {
+                    g.enums.j_ctx.set(false);
+                }
                 if want_params.iter().chain([&want_ret]).chain(f.params.iter()).chain([&f.ret]).any(Type::contains_error) {
                     continue;
                 }
@@ -1697,7 +1723,11 @@ impl Globals {
             if t.contains_error() {
                 return None;
             }
-            if !self.type_arg_ok(&t, te.span, diags) {
+            // A view in a binding: klc's library files only (milestone LT2,
+            // plan §38.29.13.1, LD248: `Copied`'s `I: Iterator<Item =
+            // *const T>`, `sum_ref_of`'s); a program's stays refused (LD211).
+            let library_view = crate::types::view_like(&t, &self.defs()) && self.mods.list.get(self.mods.at(te.span.lo)).is_some_and(|m| m.builtin);
+            if !library_view && !self.type_arg_ok(&t, te.span, diags) {
                 return None;
             }
             let Some((decl, a)) = crate::gtraits::assoc_named(&inst, &name.name, self_ty, &self.defs()) else {
@@ -2674,7 +2704,12 @@ fn impl_assoc(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
                     // (In V-b1 only on a view struct's own `impl`: no
                     // template can be given a view struct, so none sees a
                     // projection that is a view, VB63.)
-                    let view_item = crate::types::view_struct(&ty, &d) && crate::types::view_like(&t, &d) && !crate::types::closure_held(&t, &d) && !crate::types::has_param(&t, &d) && !crate::types::has_param(&ty, &d);
+                    // (And a generic view struct's own `impl` in klc's
+                    // library: `impl<T> Iterator for Iter<T> { type Item =
+                    // *const T; }`, milestone LT2, LD214; a program's keeps
+                    // VB63.)
+                    let library = g.traits.impls[idx].library;
+                    let view_item = crate::types::view_struct(&ty, &d) && crate::types::view_like(&t, &d) && !crate::types::closure_held(&t, &d) && ((!crate::types::has_param(&t, &d) && !crate::types::has_param(&ty, &d)) || library);
                     if !view_item && crate::check::ops::storable_arg(&t, &g.defs()).is_err() {
                         diags.push(Diag::error(te.span, format!("`{}` can't be {}: an associated type's value is stored, as a type argument is", n.name, crate::names::a_type(&format!("`{}`", g.show(&t))))).note(None, "it may not be a view (or hold one), `()` or `!`"));
                         continue;
@@ -2825,6 +2860,8 @@ pub fn lang_traits(g: &Globals) -> crate::types::LangTraits {
     l.product = t("$iter.Product");
     l.sum_of = g.func_ids.get("$iter.sum_of").copied();
     l.product_of = g.func_ids.get("$iter.product_of").copied();
+    l.sum_ref_of = g.func_ids.get("$iter.sum_ref_of").copied();
+    l.product_ref_of = g.func_ids.get("$iter.product_ref_of").copied();
     l.into_iter = g.struct_ids.get("$iter.IntoIter").copied();
     l.box_iter = g.struct_ids.get("$iter.BoxIter").copied();
     l.fn_once = t(&format!("{p}.FnOnce"));

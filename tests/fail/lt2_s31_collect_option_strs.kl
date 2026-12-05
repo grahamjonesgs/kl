@@ -1,0 +1,25 @@
+// R3' names from_iter's [dyn]T, unzip_of's and partition's results. Here the
+// user's admitted call is `collect` with B = Option<[dyn]str>: klc's Option
+// rule (gtraits.rs from_iter_rule) sends it to collect_option<A = str,
+// V = [dyn]str, I = OptWords>, whose inner `V.from_iter(..)` builds the
+// [dyn]str. B isn't `[dyn]X`, and Option<[dyn]str> isn't view-like
+// (view_targets([dyn]str) is empty): no variable at the caller, and v[0]
+// (H::Index of a [dyn]str) is static. Result<[dyn]str, E> is the same.
+struct OptWords<'a> { src: str, pos: i64 }
+impl Iterator for OptWords {
+    type Item = Option<str>;
+    fn next(var self) -> Option<Option<str>> {
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        self.pos = self.src.len;
+        Some(Some(self.src[start..self.pos]))
+    }
+}
+fn main() {
+    let t = format("hello");
+    let r: Option<[dyn]str> = OptWords { src: t[..], pos: 0 }.collect();
+    drop(t);
+    match r { Some(v) => print(v[0], "\n"), None => {} }
+}
+
+// error: lt2_s31_collect_option_strs.kl:20:31: error: the method `Iterator.collect` would put views in `[dyn]str`, whose elements klc reads as static or untracked

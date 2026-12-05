@@ -1,0 +1,12 @@
+trait Sink<T> { fn put(var self, x: T); }
+struct Keep<T> { n: i64, t: Option<T> }
+impl<T> Sink<T> for Keep<T> { fn put(var self, x: T) { self.n += 1; } }
+fn feed<C: Sink<T>, T>(c: *C, x: T) { c.put(x); }
+fn main() {
+    var k: Keep<str> = Keep { n: 0, t: None };
+    let s = format("hello");
+    feed(&k, s[0..2]);
+    print(k.n, "\n");
+}
+
+// error: lt2_c10_feed_bound_channel.kl:6:17: error: `str` is a view, and a type parameter stands for a type that can be stored

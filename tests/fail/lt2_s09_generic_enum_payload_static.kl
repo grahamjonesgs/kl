@@ -1,0 +1,12 @@
+enum E<T> { A(T), N }
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let s = format("hello");
+        let e = E.A(s[0..2]);
+        match e { E.A(x) => g.push(x), E.N => {} }
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2_s09_generic_enum_payload_static.kl:6:17: error: `str` is a view, and a type parameter stands for a type that can be stored

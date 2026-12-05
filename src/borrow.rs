@@ -492,7 +492,7 @@ pub fn held_classes(prog: &Program) -> Classes {
         crate::own::walk_block(
             &prog.funcs[i].body,
             &mut |e| {
-                if let H::Call(g, _, _) | H::DynCall(g, _, _) | H::FuncRef(g, _) = &e.kind {
+                if let H::Call(g, _, _, _) | H::DynCall(g, _, _, _) | H::FuncRef(g, _) = &e.kind {
                     if is_cand.contains(g) {
                         out.insert(*g);
                     }
@@ -666,6 +666,9 @@ fn writable_vs(t: &Type, d: &crate::types::Defs) -> bool {
         _ if crate::types::view_struct(t, d) => crate::types::holds_writable(t, d),
         Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| writable_vs(f, d)),
         Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| writable_vs(a, d))),
+        // (A fixed array of them: LTSfu9, LD306, the re-verification's
+        // MAJOR 2.)
+        Type::Array(e, _) => writable_vs(e, d),
         _ => false,
     }
 }
@@ -1114,6 +1117,12 @@ struct Builder<'a> {
     reserve_next: bool,
     /// The next borrow is only read through (`==`, `print`): read-only.
     read_next: bool,
+    /// The next place read is a `match`'s scrutinee reached through a
+    /// read-only view (LTSfu, LD302): `Some(None)` when every binding is
+    /// read-only by type (the copy is accepted), `Some(Some(t))` when the
+    /// binding of type `t` would keep a writable view (VB54's refusal, a
+    /// pattern's help).
+    ro_scrut: Option<Option<Type>>,
     sites: HashMap<(u32, u32, u8), u32>,
     site_spans: Vec<Span>,
     loop_sites: BTreeSet<u32>,
@@ -1167,6 +1176,13 @@ struct Builder<'a> {
     vec_places: HashMap<LocalId, &'a hir::Expr>,
     moves: u32,
     errors: Vec<Diag>,
+    /// The call `call_shared` is about to route is an admitted call
+    /// (milestone LT2, R5: its result is a child of every view argument).
+    r5_next: bool,
+    /// An admitted closure's R9 parameters (milestone LT2, LD232), and
+    /// each one's held placeholder: what a read in place through it gives.
+    r9: Vec<LocalId>,
+    r9_held: HashMap<LocalId, Var>,
 }
 
 /// A view element of a tuple literal (milestone TH): its variable,
@@ -1336,7 +1352,7 @@ fn roots_of(prog: &Program, x: &hir::Expr, calls: bool, base: &dyn Fn(LocalId, b
                 go(&a.body, out);
             }
         }
-        H::Call(g, _, args) | H::DynCall(g, _, args) if calls && view_like(&x.ty, &d) => {
+        H::Call(g, _, args, _) | H::DynCall(g, _, args, _) if calls && view_like(&x.ty, &d) => {
             for k in prog.sources_of(&prog.funcs[*g]) {
                 if let Some(a) = args.get(k) {
                     go(a, out);
@@ -1416,7 +1432,7 @@ fn raw_sources_in(prog: &Program, f: usize, visiting: &mut Vec<usize>) -> Vec<us
     }, &mut |_| {});
     for x in made {
         match &x.kind {
-            H::Call(g, _, args) => {
+            H::Call(g, _, args, _) => {
                 let calls = !prog.funcs[*g].is_extern();
                 for k in raw_sources_in(prog, *g, visiting) {
                     if let Some(a) = args.get(k) {
@@ -1655,6 +1671,7 @@ impl<'a> Builder<'a> {
             guard_locals: Vec::new(),
             reserve_next: false,
             read_next: false,
+            ro_scrut: None,
             sites: HashMap::new(),
             site_spans: Vec::new(),
             loop_sites: BTreeSet::new(),
@@ -1678,7 +1695,16 @@ impl<'a> Builder<'a> {
             vec_places: HashMap::new(),
             moves: 0,
             errors: Vec::new(),
+            r5_next: false,
+            r9: Vec::new(),
+            r9_held: HashMap::new(),
         };
+        // An admitted closure's R9 parameters (milestone LT2, LD232).
+        if !prog.admitted.closures.is_empty()
+            && let Some(id) = prog.funcs.iter().position(|g| std::ptr::eq(g, f))
+        {
+            b.r9 = prog.admitted.r9(id).to_vec();
+        }
         let entry = b.new_block();
         b.exit = b.new_block();
         b.cur = Some(entry);
@@ -1702,6 +1728,13 @@ impl<'a> Builder<'a> {
         for &p in &f.params {
             if let Some(v) = b.local_var[p] {
                 b.emit(Ev::Param(v, p));
+                // R9 (milestone LT2, LD232): a view of a plain view, read only
+                // in place; what it views holds the caller's loans, `H_p`.
+                if b.r9.contains(&p) {
+                    let h = b.temp();
+                    b.emit(Ev::ParamHeld(h, p, None));
+                    b.r9_held.insert(p, h);
+                }
                 // A view parameter whose target is a view struct (milestone
                 // V-b, §37.4.2, VB46): its place is `Param(p)`; what the
                 // struct holds is `H_p`, which the parameter's own variable
@@ -3100,6 +3133,33 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// A read in place through R9 parameter `p` (`*x`, `**x`, `(*x).0`,
+    /// `x[i]`): the index expressions evaluated, the parameter read, and
+    /// a view value read so holds `p`'s placeholder (milestone LT2).
+    fn r9_read(&mut self, e: &'a hir::Expr, p: LocalId, is_view: bool) -> Option<Var> {
+        let mut x = e;
+        loop {
+            match &x.kind {
+                H::Index(b, i) => {
+                    self.expr(i, Mode::Value);
+                    x = b;
+                }
+                H::Field(b, _) | H::Deref(b) | H::Temp(b, _) | H::MoveOut(b) => x = b,
+                _ => break,
+            }
+        }
+        if let Some(v) = self.local_var[p] {
+            self.read(Place::View(v, Vec::new()), e.span, true);
+        }
+        if !is_view {
+            return None;
+        }
+        let h = self.r9_held[&p];
+        let t = self.temp();
+        self.emit(Ev::Copy { dst: t, srcs: vec![h] });
+        Some(t)
+    }
+
     /// A call's argument of a view type: a borrow made in it is reserved
     /// until the call.
     fn arg_view(&mut self, e: &'a hir::Expr) -> Var {
@@ -3238,6 +3298,13 @@ impl<'a> Builder<'a> {
         let reserved = std::mem::take(&mut self.reserve_next);
         let read_only = std::mem::take(&mut self.read_next);
         let is_view = self.view_like(&e.ty);
+        // A read in place through an R9 parameter (milestone LT2, LD232):
+        // its held placeholder.
+        if !self.r9_held.is_empty()
+            && let Some(p) = crate::check::plainargs::r9_root(e, &self.r9)
+        {
+            return self.r9_read(e, p, is_view);
+        }
         if is_place(e) {
             return self.place_value(e, mode);
         }
@@ -3926,18 +3993,20 @@ impl<'a> Builder<'a> {
             // A call through a trait object (milestone Y, plan §36.7.4): a
             // call of the trait's method, the receiver its first argument,
             // its result's sources the trait signature's (§36.8.5).
-            H::DynCall(f, _, args) => {
+            H::DynCall(f, _, args, cid) => {
                 let fd = &self.prog.funcs[*f];
                 let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
                 let sources = self.prog.sources_of(fd);
                 let name = self.prog.msg_name(*f);
+                self.r5_next = self.prog.admitted.call(*cid);
                 let r = self.call_shared(&params, &e.ty, args, &name, e.span, &sources, &[], None);
                 if fd.ret == Type::Never {
                     self.cur = None;
                 }
                 return r;
             }
-            H::Call(f, targs, args) => {
+            H::Call(f, targs, args, cid) => {
+                let r5 = self.prog.admitted.call(*cid);
                 // A trait method called with a view struct as `Self` (milestone
                 // V-b, Vbf-2): the `impl`'s own function, whose signature says
                 // what its result views (VB71) and whose held class is known
@@ -3963,6 +4032,7 @@ impl<'a> Builder<'a> {
                 // (milestone V-a, plan §32.6, VA5): the arguments sharing a
                 // type parameter with it.
                 let shared = if is_view && !self.view_like(&fd.ret) { shared_args(self.prog, &params, &fd.ret) } else { Vec::new() };
+                self.r5_next = r5;
                 let r = self.call_shared(&params, &e.ty, args, &name, e.span, &sources, &shared, Some(*f));
                 // A raw pointer it returns made from a view argument is an
                 // escape of what that views (milestone A, the review's m4).
@@ -4186,7 +4256,12 @@ impl<'a> Builder<'a> {
                 let defer = self.defer();
                 let write = *w && matches!(seq.ty, Type::Ptr(_, View::Mut));
                 self.set_base(sv, sv0);
-                self.emit(Ev::Borrow { dst: sv, site, place: Place::View(sv0, Vec::new()), write, span: seq.span, reserved: false, defer, opaque: false });
+                // (Through `e`'s place loans only, LD85's form (LTSfu1,
+                // LD300): `e`'s own set also holds what its elements hold,
+                // which the loop doesn't view; a write through an element's
+                // held view (`x.w.push(1)`) is judged by those loans.)
+                let sp = self.place_var(sv0);
+                self.emit(Ev::Borrow { dst: sv, site, place: Place::View(sp, Vec::new()), write, span: seq.span, reserved: false, defer, opaque: false });
                 let (head, body, exit) = (self.new_block(), self.new_block(), self.new_block());
                 self.goto(head);
                 self.cur = Some(head);
@@ -4417,14 +4492,31 @@ impl<'a> Builder<'a> {
         // No value holding a view struct that holds a writable view is
         // copied out of a place reached through a read-only view of a view
         // struct (milestone V-b, plan §37.4.5, VB49, VB54: Rust's E0507).
-        if mode == Mode::Value && crate::check::ro_through_vs(e, &self.prog.defs()) && writable_vs(&e.ty, &self.prog.defs()) {
+        let ro_scrut = self.ro_scrut.take();
+        if mode == Mode::Value && !matches!(ro_scrut, Some(None)) && crate::check::ro_through_vs(e, &self.prog.defs()) && writable_vs(&e.ty, &self.prog.defs()) {
             // (A whole `*x`, also through a closure's rewrite: NIT.)
             let what = place_text(e, self.f, self.prog).map_or("this value".to_string(), |t| if matches!(strip(e).kind, H::Deref(_)) && !t.starts_with('*') { format!("`*{t}`") } else { format!("`{t}`") });
             let shown = self.prog_show(&e.ty);
+            // (A `match`'s scrutinee, LD302: only a binding that keeps a
+            // writable view needs the copy refused.)
+            let help = match ro_scrut {
+                Some(Some(t)) => {
+                    let shown = self.prog_show(&t);
+                    let pat = match &t {
+                        Type::Struct(id) if !self.prog.structs[*id].tuple => {
+                            let fs: Vec<&str> = self.prog.structs[*id].fields.iter().map(|(n, _)| n.as_str()).collect();
+                            format!(" (`{shown} {{ {} }}` in place of a name)", fs.join(", "))
+                        }
+                        _ => String::new(),
+                    };
+                    format!("bind the parts you read with patterns of their own{pat}: through a read-only view, a pattern binds them read-only, but a whole `{shown}` keeps its writable view")
+                }
+                _ => "take `var self` (a writable view), or copy only the fields you read".to_string(),
+            };
             self.errors.push(
                 Diag::error(e.span, format!("can't copy {what} out of a read-only view: it holds a writable view"))
                     .note(None, format!("a `{shown}` copied out would let what is only read here be written through the copy"))
-                    .help("take `var self` (a writable view), or copy only the fields you read"),
+                    .help(help),
             );
         }
         if self.view_like(&e.ty) {
@@ -4786,6 +4878,8 @@ impl<'a> Builder<'a> {
     /// V-a, plan §32.6, VA5).
     #[allow(clippy::too_many_arguments)]
     fn call_shared(&mut self, params: &[Type], ret: &Type, args: &'a [hir::Expr], name: &str, span: Span, sources: &[usize], shared: &[usize], callee: Option<usize>) -> Option<Var> {
+        // (Taken before the arguments, whose calls route their own.)
+        let r5 = std::mem::take(&mut self.r5_next);
         let mut views = Vec::new();
         let mut from = Vec::new();
         let mut held_from = Vec::new();
@@ -4902,6 +4996,25 @@ impl<'a> Builder<'a> {
         if !self.view_like(ret) {
             return None;
         }
+        // An admitted call (milestone LT2, R5, LD229): the result is a child
+        // of what every view argument holds (a view of a view struct's or
+        // view instance's held loans, or a value's own), never a copy: an
+        // item made through a held loan that copies a writable one must
+        // conflict with a write through that one (`s15`, `s16`).
+        if r5 {
+            // (A view of a value, `&it` for `var self`: what the value
+            // holds, its held set; the items never view its own fields
+            // (VB63). Any other view argument, a slice `rs[..]` or a value:
+            // its own set, which holds what its views view.)
+            let srcs: Vec<Var> = arg_vars
+                .iter()
+                .map(|&(i, v)| match &args[i].ty {
+                    Type::Ptr(_, View::Mut | View::Const) => held_lend.iter().find(|x| x.0 == v).map(|x| x.1).or_else(|| self.held_of.get(&v).copied()).unwrap_or(v),
+                    _ => v,
+                })
+                .collect();
+            return self.call_result(ret, span, name, srcs);
+        }
         // A held result (milestone V-b, plan §37.4.3, VB28, VB42): a copy of
         // the argument's held loans at the callee's part, or a view made
         // through them; a result that is itself a view of a view struct
@@ -5010,6 +5123,29 @@ impl<'a> Builder<'a> {
         // BLOCKER 1) is an owner too: a place is matched in place (its
         // loans read, not moved), a temporary is taken by the arms.
         let owning = self.view_like(&s.ty) && self.owner_type(&s.ty);
+        // An owning scrutinee reached through a read-only view is matched in
+        // place, but a binding by value of a view struct or enum holding a
+        // writable view would copy it out writable: VB54's refusal, with
+        // LD302's help (LTSfu9, LD307).
+        if owning && crate::check::ro_through_vs(s, &self.prog.defs()) {
+            let d = self.prog.defs();
+            if let Some(t) = arms.iter().flat_map(|a| &a.pats).flat_map(Pat::binds).map(|id| &self.f.locals[id].ty).find(|t| writable_vs(t, &d)).cloned() {
+                let what = place_text(s, self.f, self.prog).map_or("this value".to_string(), |t| if matches!(strip(s).kind, H::Deref(_)) && !t.starts_with('*') { format!("`*{t}`") } else { format!("`{t}`") });
+                let shown = self.prog_show(&t);
+                let pat = match &t {
+                    Type::Struct(id) if !self.prog.structs[*id].tuple => {
+                        let fs: Vec<&str> = self.prog.structs[*id].fields.iter().map(|(n, _)| n.as_str()).collect();
+                        format!(" (`{shown} {{ {} }}` in place of a name)", fs.join(", "))
+                    }
+                    _ => String::new(),
+                };
+                self.errors.push(
+                    Diag::error(s.span, format!("can't copy a part of {what} out of a read-only view: it binds {} whole, which holds a writable view", crate::names::a_type(&format!("`{shown}`"))))
+                        .note(None, format!("a `{shown}` copied out would let what is only read here be written through the copy"))
+                        .help(format!("bind the parts you read with patterns of their own{pat}: through a read-only view, a pattern binds them read-only, but a whole `{shown}` keeps its writable view")),
+                );
+            }
+        }
         // An owning part of an owning temporary view instance
         // (`mkwe(..).e`, the built verification's MAJOR 1): moved out of
         // the temporary (`place_value`'s part of a temporary), then matched
@@ -5026,7 +5162,19 @@ impl<'a> Builder<'a> {
                 None => self.static_var(),
             })
         } else if self.view_like(&s.ty) {
-            Some(self.view(s))
+            // A place reached through a read-only view (VB49, LD92) is copied
+            // only into the bindings (LTSfu, LD302): each has the read-only
+            // type (check.rs `ro_pat`), so the copy is accepted unless one
+            // still holds a writable view (a whole view struct or enum, or
+            // a tuple or `Option` around one: VB54).
+            let d = self.prog.defs();
+            if crate::check::ro_through_vs(s, &d) {
+                let bad = arms.iter().flat_map(|a| &a.pats).flat_map(Pat::binds).map(|id| &self.f.locals[id].ty).find(|t| view_writes(t, &d)).cloned();
+                self.ro_scrut = Some(bad);
+            }
+            let v = self.view(s);
+            self.ro_scrut = None;
+            Some(v)
         } else {
             None
         };

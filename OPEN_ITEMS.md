@@ -1934,6 +1934,176 @@ LT1x3 8b39171 the hover and the guide). Not merged, not run on the board.
   against LT1: 0 newly refused, 0 IR differences, the same 31 tests/fail
   programs' diagnostics. `cargo test` 228 + 11,425 release and debug;
   vscode-test 85 + 13 + 53; board kits rebuilt at 6f7bd2c (not run).
+**LT2 designed** (2026-12-05, branch `lt2`, plan §38.29, LD200–LD219;
+not built). Read-only plain views through generic code and the borrowing
+iterators: `str`, `*const T`, read-only view structs and rule 1 owners
+as type arguments; `xs.iter()` with `map`/`filter`/`sum`/`collect` into
+`[dyn]*const T`, `bytes()`, `copied()`, `cloned()`, `Sum<*const N>`;
+`iter_mut()` in concrete code only. Templates aren't checked again; the
+boundary is: R1 read-only only, R2 `'static` sinks (`box dyn`, raw
+pointers, written `T: 'static`) on the instances after mono, R3 nothing
+hidden in a result type (a str at a storage context only static in,
+static out), R4 no store effect (LT1+'s), R5 results as children of the
+arguments' held sets through bounds (VA5's copy was a use after free:
+s15, s16), R6 V-a's VA8, R7 own.rs never reads a plain view argument's
+str as static (s07–s09), R9 `filter`'s `*const *const T` closure
+parameter a held view. Probes ~/.cache/kl-lt2-tmp/probes: 22 wins, 25
+soundness refusals, 12 costs, 6 governing, each with its Rust twin; no
+existing corpus has generic code (boundary: 1 win). ≈ +2,350 in three
+steps LT2a, LT2b, LT2c. Moved out: type-invisible holders (`box dyn +
+'a`, non-static `[dyn]str`, LD25/LD49) to LT2x, writable views (V-b2's
+tier W) to LT2w. Least certain: R9 and R7's own.rs audit.
+  **Revised in LT2-0c** (plan §38.29.12, LD220–LD237) after two design
+  reviews (core: 9 BLOCKER, 1 MINOR; rest: 4 BLOCKER, 1 MAJOR, 3 MINOR,
+  2 NIT) and the coordinator's ruling. The scope is narrowed: plain
+  views are admitted only into an audited set of klc's library templates
+  (`iter`/`bytes`/`copied`/`cloned`, the adapters, the consumers,
+  `collect`/`partition`/`unzip`, `Sum`/`Product`). Each admission is
+  recorded, and every rule keys on the record. Program templates and
+  generic types keep U's refusal, "not yet" (LT2u).
+  - **The scope removes** core B1–B8's program-template cases, rest B2
+    and B8.
+  - **Answered by rules:** core03 (R3′ on the normalized result), B9 and
+    rest B3 (R9 in place only), rest B1 (the record, and a backstop after
+    mono), MAJOR 1 (`Fn`-bounded parameters aren't a store channel).
+  - **rest B4** (m01, a `vs_self` trait `str` read as static) is main's
+    hole, fixed on `ownfix` (§38.33). LT2 assumes that fix.
+  - **Probes:** 70 (17 wins, 28 soundness, 19 costs, 6 governing).
+  - **Size:** ≈ +1,890.
+  - **Least certain:** the record's completeness, the audit, R9's
+    in-place walk.
+
+  **Revised in LT2-0d** (plan §38.29.13, LD238–LD249) after the
+  verifications (core: 1 BLOCKER, 1 MAJOR; rest: 1 MAJOR, 5 MINOR):
+  - **Pre-typed closures** (core V1): R9 now requires a closure literal
+    at the set's positions that hand a view of an item to a closure; a
+    closure variable, fn item or function value is "not yet".
+  - **`collect` into `Option`/`Result`** (core V2, rest MAJOR 1): R3′
+    now walks every admitted call's whole normalized result.
+  - **`iter()`, coercions, ownfix** (core V3, V4): `iter()` applies the
+    slice check itself; a `dyn` coercion is not an admission; LT2b
+    merges after ownfix.
+  - **The record** (rest's g08, NIT 1): made only after every exemption,
+    and keyed by a call id.
+  - **R9 addresses** (rest MINOR 1): `&*x` is refused.
+  - **`IntoIter` and the flag** (rest MINOR 2): `IntoIter` beside a set
+    iterator is "not yet"; the admitted flag is set on every reach.
+  - **The binding privilege** (rest MINOR 3): klc's library files.
+  - **`max`/`min`** (rest MINOR 4): they join the set.
+  - **`copied()` over view structs** (rest MINOR 5): argued both ways.
+
+  Probes: 84 (19 wins, 33 soundness, 25 costs, 7 governing). Size
+  ≈ +2,060.
+  **LT2-0e** (plan §38.29.14, LD400–LD401): the final verification (0
+  BLOCKER, 0 MAJOR, 0 MINOR, 3 NIT) judged LT2 ready to build. Its NITs
+  are fixed:
+  - R3′ stops at closure captures;
+  - `collect_result`'s `E` sentence is corrected;
+  - call ids are listed on every call the checker builds, with a debug
+    assertion;
+  - `Ord.max`/`clamp` on view structs are admissions (`!=` already
+    compiles today).
+
+  It also lists what the build reviews must attack: call ids, R9's
+  literal check and in-place walk, the held placeholder for non-struct
+  targets, and ownfix before LT2b. Probes: 87. Next: LT2a.
+
+**LT2 built** (2026-12-05, branch `lt2`, plan §38.29.15, LD402–LD412):
+LT2a1 (call ids on `H::Call`/`H::DynCall`, the admission record, the
+audited set of 100 templates, the backstop after mono, admissions off),
+LT2b1 (admissions on; R5's children, R7, R9 literal only and in place with
+a held placeholder), LT2c1–c3 (lib/iter.kl's `//# views` region: `iter()`,
+`iter_mut()`, `bytes()`, `copied()`, `cloned()`, `Sum`/`Product` over
+`*const N`; the probes as tests; the guide), main e76c487 (LT1) merged.
+The governing rule: cmp.py against main's klc and LT1's, 11,493 builds
+each, all identical. The 87 probes as designed (21 W with rustc's output,
+7 G, 34 S and 25 C refused); LT2's corpus of 216 with Rust twins: 0
+accepted that rustc refuses, 16 costs (LT2u, LT2x); the other corpora
+unchanged. cargo test release and debug 225 (1 ignored) + 11,393 passed
+with one `klc doc` check failing, fixed in LT2c5; vscode-test 85 + 13 +
+53; ir.sums +81. Board kits built at 614343e, not run. ownfix isn't in
+main: LT2b's merge waits for it (LD242). **Fix round 1** (LT2d1,
+bac3fc9; plan §38.29.15.1, LD413–LD415): the built reviews' BLOCKER (a
+program's generic `impl` for `iter.Iter<T>` got plain views judged by
+nothing; a use after free in release) closed by two nets: the `impl`'s
+parameters judged at every `vs_self` call, and such an `impl` refused at
+its declaration; an override admits only by its own identity; a trait
+object coercion of an adapter over `iter()` refused as LD241 says; LSP
+completion of the five built-ins; 30 more tests/fail. Main a984fb6
+(OWNFIX) merged in (6500f98); m01's test runs. cmp.py against
+a984fb6's klc: 11,604 builds identical; cargo test 229 + 11,488 (the one
+failure, `klc fmt` on seven new tests, fixed); vscode-test 85 + 13 + 53;
+corpora unchanged; kits rebuilt. Next: round 1's verification, then the
+merge (ownfix, LT2b's prerequisite, is in).
+**LT-S's follow-ups built** (2026-12-05, branch `ltsfu` from `lt1`
+26b34e0, commits LTSfu1..; plan §38.31; not merged). The three items
+above: (1) writes through an element's held views in `for x in &ws` /
+`for x in a` (`x.w.push(1)`) are accepted. The cause was not the kinds
+walk, which already counts them, but the loop's own view, which reborrowed
+the owner's held loans: it is now made through the sequence's place loans
+only (LD300); every `iter_mut` twin accepted, the use-after-free attempts
+(growing the sequence, children of the held view across passes, `break`,
+`continue`, nested loops, closures, swaps, view enums, parameters,
+read-only owners) refused. Kl-only: a write through another copy of an
+element's held view while the loop reads (LD301, main's index-form
+judgement). (2) A `match`/`if let`/`while let`/`is_some` on an element or
+field reached through a read-only view copies into read-only bindings
+(LD302): `match b[0] { Some(W { w }) => .. }` and `b[0].is_some()`
+accepted (V-b1's `match b.o` forms too); binding a whole `W` by name stays
+refused (rustc's `&W` binding mode, left as a cost, with a help). (3)
+LD88's error quotes the loop as written and its help says `(*b).len`;
+main's loop note likewise (LD303). Checks (plan §38.31.5):
+- cmp.py against main 128c315 and against LT1: 0 newly refused, 0 IR
+  differences, and no diagnostics change outside the new tests (against
+  main, only LT1's own 21);
+- cargo test release and debug, 222 + 11,138 each;
+- lt-progs, the boundary corpus and the V-b1 corpus unchanged;
+- the review probes change only verify2's r05, r07, r07b, r08 and r08b,
+  now accepted, as rustc accepts them.
+  **LTSfu5** (the independent review: 0 BLOCKER, 1 MAJOR, 1 MINOR, 2 NIT;
+  plan §38.31.6). MAJOR 1 was **a hole in main 128c315, fixed here**
+  (LD304). An owner of writable views bound through a read-only view
+  (`[]const *[dyn]i64`) wrote through its elements, a use after free
+  under `--checked`. A `[]const` of writable views is now read-only
+  through its elements, and `view_writes` counts it. LD301 was widened to
+  writes through any copy (j02), the fail tests were made to reach their
+  hazards, and LD88's help binds the loop's own name. Checks (§38.31.7):
+  against main 0 newly refused and 0 IR differences; against LT1, newly
+  refused only the hole's 5 new fail tests; cargo test release and debug
+  223 + 11,154 each; corpora unchanged.
+  **LTSfu7** (the verification of LTSfu5/6: 0 BLOCKER, 2 MAJOR; plan
+  §38.31.8).
+  - MAJOR 2, a regression: LTSfu5's `view_writes` arm refused sound
+    programs main accepts (q01, q06). It is dropped.
+  - MAJOR 1, the rest of main's hole: LD304 now covers `[N]` and `box` of
+    writable views read through a read-only view (`ro_type`, and `*e`).
+    u01–u03 and u05–u07 were uses after free in main 128c315.
+  - Merged main e76c487 (LT1) after it.
+  - Final checks with OLD = main e76c487:
+    - cmp.py over main's tree: 0 newly refused, 0 IR differences, 0
+      diagnostics differences;
+    - cmp.py over this tree: newly refused only the hole's 11 new fail
+      tests;
+    - corpora unchanged;
+    - cargo test 224 + 11,182 release and debug;
+    - tests/ir.sums +6;
+    - board kits built at 1c23589.
+  **LTSfu9** (the re-verification: 0 BLOCKER, 2 MAJOR; plan §38.31.9–10).
+  - MAJOR 1, a regression: `&` through a read-only view is again a
+    `*const` of the declared type (LD305).
+  - MAJOR 2, the view-struct half of main's hole: `[N]` of view structs
+    keeps VB54 (LD306), and an owning scrutinee's view-struct part isn't
+    bound whole through a read-only view (LD307). x01, x02 and x10 were
+    uses after free in main e76c487 and a984fb6.
+  - Merged main a984fb6 (OWNFIX).
+  - Checks with OLD = main a984fb6:
+    - cmp.py over main's tree: 0 newly refused, 0 IR differences, 0
+      diagnostics differences;
+    - cmp.py over this tree: newly refused only the 21 hole tests;
+    - corpora unchanged;
+    - cargo test 226 + 11,268 release and debug;
+    - tests/ir.sums +3;
+    - board kits rebuilt (§38.31.10).
 
 **OWNFIX** (2026-12-05, branch `ownfix` from main 128c315, plan §38.33,
 LD350–LD353): LT2's design review found (BLOCKER 4) a use after free on
@@ -1965,8 +2135,39 @@ known `reaction` switch demo), board-check 19 PASS. Left: LD352 (the
 raw-pointer escape warning doesn't follow view structs) is a follow-up;
 LT2 must merge this main before its LT2b merges (LD242).
 
+**LT-S follow-ups merged 2026-12-05** (main fast-forwarded to ltsfu 0974736,
+plan §38.31, LD300–LD307). Three fix rounds; the final verification
+(~/.cache/kl-ltsfu-review/verify3.md) 0 BLOCKER, 0 MAJOR, 0 MINOR, 1 NIT
+(LD307's "a `In`" for "an": open, cosmetic). It closes main's second hole
+(LD304, LD306, LD307: writable views reached through a read-only view, by a
+binding, a `[N]`/`box` element or a view struct's copy or match part); the
+21 newly refused tests/fail programs are each justified in §38.31.8/§38.31.9
+(main's `--checked` use after free or write through a read-only view; rustc
+E0596/E0507/E0508). cmp.py against a klc of a984fb6 over its tree and guide:
+0 newly refused, 0 IR or diagnostics differences. Suites 226 + 11,268
+release and debug. Board (full run, kits from 8a6643c): Linux 1,432/1,434
+plain and checked, native 101/101, bare metal 11/12 ×2 (`reaction`),
+board-check 19 PASS.
+
+**Graham's decision of 2026-12-05 evening (board runs):** a Kl stream's
+merge needs a DELTA board run only (~/.cache/kl-board-delta.sh: the
+programs the stream adds or changes against main, Linux plain and checked;
+the native kit's delta plus a six-program smoke set when src/ or lib/
+changed; no bare metal or board-check, whose programs' IR cmp.py proves
+unchanged). A full run (kl-board-final.sh + board-check) on main after each
+batch of merges. Also: keep parallel agents to about two (his subscription).
+
 ## 2. Open: the language
 
+- **D19's debug recheck reports a false "klc bug" on `into_iter().collect()`
+  of strs** (main; found by LT2's build, its probe g02; the LT2 rest
+  review's M6): `let c: [dyn]str = ws.into_iter().collect();` of a static
+  `[dyn]str` is accepted by every release klc, and a debug klc reports
+  "klc bug: an instance ... fails a check its generic code passed: can't
+  store this str in a [dyn]str array" at lib/prelude.kl's `from_iter`
+  (`append(&v, x)`): the recheck reads `IntoIter<str>.next`'s
+  `Option<str>` payload as non-static. Debug builds only; LT1's and LT1x's
+  debug klcs say the same. g02 is kept out of tests/run until it is fixed.
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by
   milestone E's design review, m1; plan §35.17): **fixed** in milestone
   E's build (`conj_why`: the failing conjunction's members only;

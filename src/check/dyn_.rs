@@ -81,7 +81,9 @@ impl FnChecker<'_> {
             Diag::error(span, format!("{what} keeps this closure, and it {views}: `move` it, or keep the state in the closure"))
                 .note(None, "a `box` is an owner and may go anywhere an owner goes; a closure that views a variable can't outlive it")
                 .help(format!("a `move` closure keeps its own copies; or pass the closure to a generic `F: {bound}`, or as a `*dyn {bound}` view"))
-        } else if crate::types::view_instance(&v.ty, &d) {
+        } else if crate::types::view_instance(&v.ty, &d) && { let mut cs = Vec::new(); crate::types::held_closures(&v.ty, &d, &mut cs); !cs.is_empty() } {
+            // (One holding no closure, an adapter over `iter()`, milestone
+            // LT2: the plain text below.)
             let names = self.viewed_names(&v.ty);
             let views = if names.is_empty() { String::new() } else { format!(" {}", names.join(", ")) };
             Diag::error(span, format!("{what} keeps this {shown}, and it holds a closure that views{views}: `move` the closure"))
@@ -283,6 +285,22 @@ impl FnChecker<'_> {
                         let targs: Vec<Type> = map.iter().map(|(_, t)| t.clone()).collect();
                         if !gens.is_empty() && !self.targs_ok(&gens, &targs, span) {
                             return err_expr(span);
+                        }
+                    }
+                }
+            }
+            // (A view instance's selected `impl` given a plain view, as an
+            // adapter over `iter()`: U's refusal, milestone LT2, LD241,
+            // LD415. A coercion is no admission: its vtable's instances would
+            // have no record. Main's view instances hold closure-held views
+            // only, whose arguments aren't plain views.)
+            if !lts && closure {
+                for inst in std::iter::once(&dt.inst).chain(dt.supers.iter()) {
+                    if let Some((_, map)) = crate::gtraits::impl_for_inst(&s, inst, &d) {
+                        for (_, t) in &map {
+                            if super::plainargs::is_pva(t, &d) && !self.g.type_arg_ok(t, span, self.diags) {
+                                return err_expr(span);
+                            }
                         }
                     }
                 }
@@ -542,7 +560,7 @@ impl FnChecker<'_> {
         };
         let mut vals = vec![recv];
         vals.extend(rest);
-        hir::Expr { kind: H::DynCall(m.func, slot, vals), ty: ret, span }
+        hir::Expr { kind: H::DynCall(m.func, slot, vals, self.g.call_id()), ty: ret, span }
     }
 
     /// The receiver of a call through a trait object (plan §36.8.2): a

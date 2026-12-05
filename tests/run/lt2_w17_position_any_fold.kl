@@ -1,0 +1,10 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let p = v.iter().position(|x| *x == 4).unwrap();
+    let a = v.iter().any(|x| *x > 5);
+    let f = v.iter().fold(0, |acc, x| acc + *x);
+    print(p, " ", a, " ", f, "\n");
+}
+
+// out: 1 true 14

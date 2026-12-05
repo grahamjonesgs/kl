@@ -1,0 +1,22 @@
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let t = format("let x = 1");
+        let it = Words { src: t[..], pos: 0 }.skip(1);
+        for w in it { g.push(w); }
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2_s19_for_over_instance_static.kl:17:30: error: can't store this str in a [dyn]str array: it views the str an Option<str> holds (through `w`), which may not live as long

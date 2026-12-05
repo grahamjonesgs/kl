@@ -1,0 +1,9 @@
+// a set iterator coerced to a trait object (LD241: not an admission)
+fn total(it: *dyn Iterator<Item = i64>) -> i64 { var s = 0; while let Some(x) = it.next() { s += x; } s }
+fn main() {
+    var v: [dyn]i64 = []; v.push(3); v.push(4);
+    var c = v.iter().copied();
+    print(total(&c), "\n");
+}
+
+// error: lt2_f_o01_dyn_coerce.kl:6:17: error: `iter.Iter<i64>` holds a view, and a type parameter stands for a type that can be stored

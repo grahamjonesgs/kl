@@ -1,0 +1,10 @@
+// Cost: lib/slice.kl's extend isn't in the set: v.extend(w.iter().copied()) is refused.
+fn main() {
+    var v: [dyn]i64 = [];
+    var w: [dyn]i64 = [];
+    w.push(1); w.push(2);
+    v.extend(w.iter().copied());
+    print(v.len, "\n");
+}
+
+// error: lt2_c15_extend_copied.kl:6:5: error: `iter.Copied<iter.Iter<i64>, i64>` holds a view, and a type parameter stands for a type that can be stored

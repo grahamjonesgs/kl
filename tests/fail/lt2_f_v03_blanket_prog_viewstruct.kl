@@ -1,0 +1,17 @@
+// main's shape? a program's blanket impl over every Copy type, called on a
+// program view struct (vs_self exempts Self whatever impl resolves)
+struct Rest<'a> { s: str, n: i64 }
+trait Keep { fn keep(self, out: *[dyn]Self); }
+impl<S: Copy> Keep for S { fn keep(self, out: *[dyn]S) { out.push(self); } }
+fn fill(keep: *[dyn]Rest) {
+    let t = format("hello");
+    let r = Rest { s: t[..], n: 1 };
+    r.keep(keep);
+}
+fn main() {
+    var keep: [dyn]Rest = [];
+    fill(&keep);
+    let junk = format("XXXXXXXXXXXXXXXXXXXXXXX");
+    print(keep[0].s, " ", junk, "\n");
+}
+// error: lt2_f_v03_blanket_prog_viewstruct.kl:5:24: error: `Keep` can't be implemented for an `S`: an `impl` for a type parameter would be for every type (a blanket `impl`), which Kl doesn't have

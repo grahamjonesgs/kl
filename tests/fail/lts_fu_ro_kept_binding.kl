@@ -1,0 +1,18 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a binding kept past a drop of what
+// it views (the built review's NIT 1: its form o01, so the refusal is at the
+// `drop`). Refused (no `--checked` run is reached); a use after free if it
+// were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn main() {
+    var z: [dyn]i64 = []; z.push(1);
+    var v: [dyn]i64 = []; v.push(7);
+    var os: [dyn]Option<W> = []; os.push(Some(W { w: &v }));
+    let b: *const [dyn]Option<W> = &os;
+    var keep: *const [dyn]i64 = &z;
+    match b[0] { Some(W { w }) => keep = w, None => {} }
+    drop(v);
+    print(keep.len, "\n");
+}
+
+// error: cannot move `v` while a view of `v` is in use

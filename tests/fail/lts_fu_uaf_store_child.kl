@@ -1,0 +1,12 @@
+// LT-S follow-ups (plan §38.31, LTSfu): storing a view into an element's held `[dyn]` in the element, then growing it (point 8, LD78).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct P<'a> { w: *[dyn]i64, r: *const i64 }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var z: [dyn]i64 = []; z.push(0);
+    var ps: [dyn]P = []; ps.push(P { w: &v, r: &z[0] });
+    for x in &ps { x.r = &x.w[0]; x.w.push(1); print(*x.r, "\n"); }
+}
+
+// error: can't store this view in `x.r`: through `x`, a `P` may only take views of what it holds

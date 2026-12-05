@@ -571,7 +571,7 @@ impl FnChecker<'_> {
         }
         let mut vals = vec![recv];
         vals.extend(rest);
-        let call = hir::Expr { kind: H::Call(fid, targs, vals), ty: ret.clone(), span };
+        let call = hir::Expr { kind: H::Call(fid, targs, vals, self.take_call()), ty: ret.clone(), span };
         match temp {
             Some((id, init)) => {
                 let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, init)], tail: Some(Box::new(call)), ty: ret.clone(), end: Default::default(), drops: Vec::new() };
@@ -781,7 +781,7 @@ impl FnChecker<'_> {
         self.call_edges(fid, &targs, span);
         self.trait_edges(t, Some(mi), &targs[0], span);
         crate::ide::inst(name.span, &gens, &targs);
-        hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span }
+        hir::Expr { kind: H::Call(fid, targs, vals, self.take_call()), ty: ret, span }
     }
 
     /// The method `name` of trait `t`, reported if it has none.
@@ -852,7 +852,7 @@ impl FnChecker<'_> {
         if np > 0 {
             crate::ide::use_(name.span, crate::ide::Def::Func(self.resolved_fn_args(t, mi, &targs[0], &targs[1..1 + np])));
         }
-        Some(hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span })
+        Some(hir::Expr { kind: H::Call(fid, targs, vals, self.take_call()), ty: ret, span })
     }
 
     /// The trait method `m` that `Type.m` names where `Type` names a
@@ -1114,7 +1114,7 @@ impl FnChecker<'_> {
         self.call_edges(fid, &targs, span);
         self.trait_edges(t, Some(mi), &targs[0], span);
         crate::ide::inst(name.span, &gens, &targs);
-        Some(hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span })
+        Some(hir::Expr { kind: H::Call(fid, targs, vals, self.take_call()), ty: ret, span })
     }
 
     /// `Trait.m` or `Type.m` as a function value (plan §25.2): `Self` from
@@ -1560,7 +1560,7 @@ impl FnChecker<'_> {
     pub(super) fn formatter_value(&mut self, x: &hir::Expr) -> bool {
         let defs = self.g.defs();
         let targ = match &x.kind {
-            H::Call(_, targs, _) | H::FuncRef(_, targs) => targs.iter().find(|t| crate::types::holds_formatter(t, &defs)).cloned(),
+            H::Call(_, targs, _, _) | H::FuncRef(_, targs) => targs.iter().find(|t| crate::types::holds_formatter(t, &defs)).cloned(),
             _ => None,
         };
         let d = if let Some(t) = targ {
@@ -2027,7 +2027,7 @@ impl FnChecker<'_> {
         self.call_edges(fid, &targs, span);
         self.trait_edges(inst.trait_, Some(mi), &targs[0], span);
         crate::ide::inst(last.span, &gens, &targs);
-        hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span }
+        hir::Expr { kind: H::Call(fid, targs, vals, self.take_call()), ty: ret, span }
     }
 }
 
@@ -2091,7 +2091,7 @@ impl FnChecker<'_> {
                 H::Unary(..) | H::Binary(..) | H::Cast(_) | H::StructLit(_) | H::ArrayLit(_) | H::ArrayRepeat(..) | H::Variant(..) | H::Field(..) => None,
                 H::Global(k) if !self.g.globals[*k].mutable => None,
                 H::Global(k) => Some(format!("`{}` is a `var`", self.g.globals[*k].name)),
-                H::Call(f, ts, _) => Some(match crate::types::trait_method_of(*f, &self.g.defs()) {
+                H::Call(f, ts, _, _) => Some(match crate::types::trait_method_of(*f, &self.g.defs()) {
                     Some((t, _)) => format!("a constant can't call {}'s `{}`: write its value", ts.first().map_or("a type".to_string(), |s| format!("`{}`", self.show(s))), self.g.trait_name(t)),
                     None => format!("a constant can't call `{}`: write its value", crate::names::shown_msg(&self.g.funcs.get(*f).map_or(String::new(), |s| s.key.clone()))),
                 }),

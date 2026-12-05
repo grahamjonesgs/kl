@@ -1,0 +1,11 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a view enum's payload grown while a view into it lives (point 3).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+enum E<'a> { A(*[dyn]i64), B(i64) }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var es: [dyn]E = []; es.push(E.A(&v));
+    for x in &es { match *x { E.A(w) => { let e = &w[0]; w.push(1); print(*e, "\n"); }, E.B(_) => {} } }
+}
+
+// error: cannot append to `v` while a view of `v[..]` is in use

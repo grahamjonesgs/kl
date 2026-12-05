@@ -1,0 +1,11 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a nested loop over the same `[dyn]` growing what the outer element views (point 3).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var ws: [dyn]W = []; ws.push(W { w: &v });
+    for x in &ws { let e = &x.w[0]; for y in &ws { y.w.push(1); } print(*e, "\n"); }
+}
+
+// error: cannot take a writable view of `ws` while a view of `ws` is in use

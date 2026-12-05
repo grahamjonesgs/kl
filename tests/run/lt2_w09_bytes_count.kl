@@ -1,0 +1,7 @@
+fn main() {
+    let s = format("a bc d");
+    let n = s.bytes().filter(|b| *b == ' ').count();
+    print(n, "\n");
+}
+
+// out: 2

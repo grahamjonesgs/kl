@@ -1,0 +1,15 @@
+use iter;
+struct Rest<'a> { s: str, n: i64 }
+// a program's blanket impl over every Iterator, called on klc's Iter<Rest>:
+// its I = Iter<Rest> is bound by Self, the impl's type a bare parameter
+trait Grab { fn grab(var self, out: *[dyn]Self); }
+impl<I: Iterator + Copy> Grab for I { fn grab(var self, out: *[dyn]I) { out.push(*self); } }
+fn fill(keep: *[dyn]Rest) {
+    let t = format("hello"); var rs: [dyn]Rest = []; rs.push(Rest { s: t[..], n: 1 });
+    var it = rs.iter();
+    var its: [dyn]iter.Iter<Rest> = [];
+    it.grab(&its);
+}
+fn main() { var keep: [dyn]Rest = []; fill(&keep); }
+
+// error: lt2_f_v04_blanket_iterator.kl:6:35: error: `Grab` can't be implemented for an `I`: an `impl` for a type parameter would be for every type (a blanket `impl`), which Kl doesn't have

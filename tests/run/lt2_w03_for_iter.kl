@@ -1,0 +1,9 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    var n = 0;
+    for x in v.iter() { n += *x; }
+    print(n, "\n");
+}
+
+// out: 14

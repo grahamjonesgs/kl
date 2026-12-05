@@ -1,0 +1,17 @@
+use iter;
+struct Rest<'a> { s: str, n: i64 }
+trait Put { type It; fn put(var self, out: *[dyn]Self.It); }
+impl<I: Iterator, T: Copy> Put for iter.Copied<I, T> { type It = I.Item; fn put(var self, out: *[dyn]I.Item) {} }
+fn fill(keep: *[dyn]Rest) {
+    let t = format("hello"); var rs: [dyn]Rest = []; rs.push(Rest { s: t[..], n: 1 });
+    var c = rs.iter().copied();
+    var k2: [dyn]*const Rest = [];
+    c.put(&k2);
+}
+fn main() {
+    var keep: [dyn]Rest = [];
+    fill(&keep);
+    let junk = format("XXXXXXXXXXXXXXXXXXXXXXX");
+    print(keep[0].s, " ", junk, "\n");
+}
+// error: lt2_f_v08_copied_prog_impl.kl:9:5: error: `iter.Copied<iter.Iter<Rest>, Rest>` holds a view, and a type parameter stands for a type that can be stored

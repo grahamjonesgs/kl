@@ -1,0 +1,19 @@
+// LT-S follow-ups, LTSfu7 (plan §38.31.8, LD304 for `[N]` and `box`; the verification's MAJOR 1,
+// probe u07_array_plain_owner): `let a = *b` with `b: *const [2]*[dyn]i64`.
+// main 128c315 accepted it, and its `--checked` run read freed memory; refused now, so no
+// `--checked` run is reached. rustc refuses its twin (E0508).
+
+fn h(b: *const [2]*[dyn]i64, c: *const [2]*[dyn]i64) {
+    let e = &c[1][0];
+    let a = *b;
+    a[1].clear(); var i = 0; while i < 1000 { a[1].push(i + 100); i += 1; }
+    print(*e, "\n");
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var u: [dyn]i64 = []; u.push(8);
+    var x: [2]*[dyn]i64 = [&u, &v];
+    h(&x, &x);
+}
+
+// error: `clear` changes the `[dyn]`, and `a[1]` is read-only ([dyn]i64)

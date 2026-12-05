@@ -1,0 +1,23 @@
+use iter;
+struct Rest<'a> { s: str, n: i64 }
+trait Stash { type Out; fn stash(var self, out: *[dyn]Self.Out); }
+impl<T: Copy> Stash for iter.Iter<T> {
+    type Out = T;
+    fn stash(var self, out: *[dyn]T) {
+        out.push(*self.next().unwrap());
+    }
+}
+fn main() {
+    var keep: [dyn]Rest = [];
+    let t = format("hello world");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 });
+    var it = rs.iter();
+    it.stash(&keep);
+    drop(rs);
+    drop(t);
+    let junk = format("XXXXXXXXXXXXXXXXXXXXXXX");
+    print(keep[0].s, " ", junk, "\n");
+}
+
+// error: lt2_f_orphan9.kl:4:1: error: not yet: an `impl` of yours for klc's generic `iter.Iter<T>`
