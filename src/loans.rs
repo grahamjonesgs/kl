@@ -919,8 +919,8 @@ impl<'a> Loans<'a> {
                     self.held_loans.borrow_mut().insert(*id, (l, Vid::At(b as u32, i as u32)));
                 }
             }
-            Ev::HeldWrite { new, via, path, span, dest, src, holder, ty, leaf, static_only } if check => {
-                if let Some(e) = self.held_write(st, *new, *via, path, leaf.as_deref(), *span, dest, src.as_deref(), holder, ty, *static_only) {
+            Ev::HeldWrite { new, via, path, span, dest, src, holder, ty, leaf, static_only, target } if check => {
+                if let Some(e) = self.held_write(st, *new, *via, path, leaf.as_deref(), *span, dest, src.as_deref(), holder, ty, *static_only, target.as_ref()) {
                     errs.push(e);
                 }
             }
@@ -1191,7 +1191,7 @@ impl<'a> Loans<'a> {
     /// `held_of`) holds at `path`: each of its loans one of `via`'s, and
     /// its views within that part.
     #[allow(clippy::too_many_arguments)]
-    fn held_write(&self, st: &State, new: Option<Var>, via: Var, path: &[u32], leaf: Option<&[u32]>, span: Span, dest: &str, src: Option<&str>, holder: &str, ty: &str, static_only: bool) -> Option<Found> {
+    fn held_write(&self, st: &State, new: Option<Var>, via: Var, path: &[u32], leaf: Option<&[u32]>, span: Span, dest: &str, src: Option<&str>, holder: &str, ty: &str, static_only: bool, target: Option<&Type>) -> Option<Found> {
         let n = new?;
         let nl = st.get(n);
         if nl.is_empty() {
@@ -1237,7 +1237,7 @@ impl<'a> Loans<'a> {
         }
         // (Milestone LT1x, R1, LD158: tried only where Vbf-23 refuses; a
         // refusal keeps LT1's error and gains one note.)
-        let xnote = match self.cross_part(st, n, via, path, dest, src, holder, ty) {
+        let xnote = match self.cross_part(st, n, via, path, dest, src, holder, ty, target) {
             Ok(()) => {
                 self.cross.set(true);
                 return None;
@@ -1281,9 +1281,26 @@ impl<'a> Loans<'a> {
     /// its parts (§38.28.3). Else the note for the refusal, by its real
     /// cause (R6; None: LT1's notes say it).
     #[allow(clippy::too_many_arguments)]
-    fn cross_part(&self, st: &State, n: Var, via: Var, path: &[u32], dest: &str, src: Option<&str>, holder: &str, ty: &str) -> Result<(), Option<String>> {
+    fn cross_part(&self, st: &State, n: Var, via: Var, path: &[u32], dest: &str, src: Option<&str>, holder: &str, ty: &str, target_ev: Option<&Type>) -> Result<(), Option<String>> {
         use crate::types::{has_param, holds_writable, view_struct, viewed_struct};
         let d = self.prog.defs();
+        // (d)'s note (LD154, LD161): the field holding a writable view, or
+        // the type parameter that may.
+        let writable_note = |target: &Type| -> String {
+            let fields: Vec<(String, crate::types::Type)> = match target {
+                crate::types::Type::Struct(sid) => self.prog.structs[*sid].fields.clone(),
+                _ => Vec::new(),
+            };
+            if let Some((name, t)) = fields.iter().find(|(_, t)| holds_writable(t, &d) && !has_param(t, &d)) {
+                let is = if matches!(t, Type::Ptr(_, crate::types::View::Mut) | Type::Slice(_, crate::types::View::Mut)) { "is one" } else { "holds one" };
+                return format!("`{dest}` may take another part's view only while the `{ty}` holds no writable view, and `{name}` {is}");
+            }
+            if fields.is_empty() {
+                return format!("`{dest}` may take another part's view only while the `{ty}` holds no writable view, and it holds one");
+            }
+            let tp = fields.iter().find(|(_, t)| has_param(t, &d)).map_or_else(|| "type parameter".to_string(), |(_, t)| format!("`{}`", crate::types::type_name(t, d, crate::types::Form::Shown)));
+            format!("`{ty}`'s {tp} may hold a writable view, as far as this generic `impl` knows")
+        };
         // (e) A plain function (LD152): not a closure's body, a trait's
         // method (an `impl`'s, `Drop`'s, a provided body: decided on the
         // program) or an `export fn`. Its callers can't see it.
@@ -1315,6 +1332,14 @@ impl<'a> Loans<'a> {
         if !st.get(n).is_subset(st.get(via)) {
             return Err(None);
         }
+        // (d) first among the notes (the fix round's MINOR 2): with a
+        // writable view in the target, no other way to write the store can
+        // work.
+        if let Some(t) = target_ev
+            && holds_writable(t, &d)
+        {
+            return Err(Some(writable_note(t)));
+        }
         // A value made fresh (LD108): a view read from a held position.
         let fresh = |v: Vid| matches!(v, Vid::At(b, i) if matches!(self.cfg.blocks[b as usize].evs.get(i as usize), Some(Ev::Fresh(_))));
         // (a) The via is a view parameter's held value itself, or a copy of
@@ -1331,13 +1356,21 @@ impl<'a> Loans<'a> {
             if held_pos && let Some((root, field)) = holder.rsplit_once('.') {
                 return Err(Some(format!("`{holder}` is a view `{root}` holds: store through `{field}`'s own parameter, in a method of `{ty}`")));
             }
-            let through = if holder.contains('.') { format!("through `{holder}`, which isn't the function's view parameter") } else { format!("through a local view (`{holder}`)") };
+            let of_part = base.as_ref().is_some_and(|(vid, bp, _)| !bp.is_empty() && self.held_loans.borrow().values().any(|(_, hv)| hv == vid));
+            let through = if holder.contains('.') {
+                format!("through `{holder}`, which isn't the function's view parameter")
+            } else if of_part {
+                format!("through `{holder}`, a view of one of a parameter's parts")
+            } else {
+                format!("through a local view (`{holder}`)")
+            };
             return Err(Some(format!("{through}, a part takes only its own views; store through the function's parameter, or call a method that does")));
         };
         debug_assert!(st.get(via).iter().all(|&l| l == h), "LT1x: a parameter's held value holds its H_p only");
         // (f, its first half) The target is a view struct or enum: a whole
         // store through a view of an owner fails closed (the review's NIT 1).
         let Some(target) = viewed_struct(&self.f.locals[p].ty, &d) else { return Err(None) };
+        debug_assert!(target_ev.is_none_or(|t| *t == target), "LT1x: the store's target is its parameter's");
         if !view_struct(&target, &d) {
             return Err(Some(format!("through a view of a `{ty}`, only its elements' own views may be stored back: a whole store across them isn't in Kl yet")));
         }
@@ -1364,15 +1397,7 @@ impl<'a> Loans<'a> {
         }
         // (d) The target holds no writable view, by type (LD154, LD161).
         if holds_writable(&target, &d) {
-            let fields: Vec<(String, crate::types::Type)> = match &target {
-                crate::types::Type::Struct(sid) => self.prog.structs[*sid].fields.clone(),
-                _ => Vec::new(),
-            };
-            if let Some((name, _)) = fields.iter().find(|(_, t)| holds_writable(t, &d) && !has_param(t, &d)) {
-                return Err(Some(format!("`{dest}` may take another part's view only while the `{ty}` holds no writable view, and `{name}` is one")));
-            }
-            let tp = fields.iter().find(|(_, t)| has_param(t, &d)).map_or_else(|| "type parameter".to_string(), |(_, t)| format!("`{}`", crate::types::type_name(t, d, crate::types::Form::Shown)));
-            return Err(Some(format!("`{ty}`'s {tp} may hold a writable view, as far as this generic `impl` knows")));
+            return Err(Some(writable_note(&target)));
         }
         // (f, its second half) Written below its top: a whole store of a
         // non-literal value fails closed (the verification's MINOR 1).

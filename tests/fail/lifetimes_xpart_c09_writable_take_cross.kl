@@ -12,4 +12,4 @@ fn main() {
 }
 
 // error: can't store this view in `self.o1`: through `self`, a `T` may only take views of what it holds
-// error: `self.o1` may take another part's view only while the `T` holds no writable view, and `o1` is one
+// error: `self.o1` may take another part's view only while the `T` holds no writable view, and `o1` holds one

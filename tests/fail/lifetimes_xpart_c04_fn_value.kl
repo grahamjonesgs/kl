@@ -28,4 +28,4 @@ fn main() {
     print(lx.peeked.unwrap(), "\n");
 }
 
-// error: `prime` stores into one of its parameter's parts from another, which a function type can't say: call it directly
+// error: `prime` can't be a function value: it stores into one of its parameter's parts from another, which a function type can't say; call it directly

@@ -81,7 +81,7 @@ fn main() {{
     refused(&prog);
     let tr = xtrace();
     assert!(tr.iter().any(|(k, x)| k == "pass 2" && x.contains("main")), "{tr:?}");
-    assert!(forgotten("main").iter().all(|g| g.contains("t")), "{:?}", forgotten("main"));
+    assert!(!forgotten("main").is_empty() && forgotten("main").iter().all(|g| g.contains("t")), "{:?}", forgotten("main"));
 }
 
 /// m2 (s03's shape): `s` is lent only through `o`'s held view; the lent
@@ -162,7 +162,7 @@ fn main() {
 ";
     seed(&["touch"]);
     accepted(prog);
-    assert!(!forgotten("m").is_empty() || forgotten("O::m").len() + forgotten("impl#0::m").len() > 0 || crate::loans::MERGE_TRACE.with(|t| t.borrow().iter().any(|(n, _)| n.ends_with("m"))), "a merge in `m`");
+    assert!(!forgotten("O::m").is_empty(), "a merge in `O::m`: {:?}", crate::loans::MERGE_TRACE.with(|t| t.borrow().clone()));
     let sets = format!(
         "{S_TOUCH}
 fn main() {{
@@ -201,6 +201,9 @@ fn main() {{
 "
         )
     };
+    // (Unseeded, the call is no merge: accepted.)
+    seed(&[]);
+    accepted(&body("print(t.0.touch(), \"\\n\");"));
     seed(&["touch"]);
     accepted(&body("i += 0;"));
     refused(&body("print(t.0.touch(), \"\\n\");"));
@@ -254,7 +257,7 @@ fn main() {
 #[test]
 fn gates() {
     let head = "struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
-impl S { fn perm2(var self) { } }
+impl S { fn perm2(var self) { self.r1 = self.r2; } }
 ";
     let main_s = "    var v1: [dyn]i64 = []; v1.push(1);\n    var s = S { r1: &v1, r2: &v1 };\n";
     seed(&["perm2"]);
@@ -262,7 +265,12 @@ impl S { fn perm2(var self) { } }
     accepted(&format!("{head}fn g(s: *S) {{ s.perm2(); }}\nfn main() {{\n{main_s}    g(&s);\n}}\n"));
     // A function value.
     let e = refused(&format!("{head}fn g(s: *S) {{ s.perm2(); }}\nfn main() {{\n{main_s}    let h: fn(*S) = g;\n    h(&s);\n}}\n"));
-    assert!(e.iter().any(|m| m.contains("`g` stores into one of its parameter's parts from another, which a function type can't say")), "{e:?}");
+    assert!(e.iter().any(|m| m.contains("`g` can't be a function value: it calls `S.perm2`, which stores into one of its parameter's parts from another, which a function type can't say")), "{e:?}");
+    // A global's value and a constant's (the fix round's B1).
+    let e = refused(&format!("{head}fn g(s: *S) {{ s.perm2(); }}\nvar G: fn(*S) = g;\nfn main() {{\n{main_s}    G(&s);\n}}\n"));
+    assert!(e.iter().any(|m| m.contains("`g` can't be a global's or a constant's value: it calls `S.perm2`")), "{e:?}");
+    let e = refused(&format!("{head}trait HasF {{ let F: fn(*S); }}\nstruct K {{ n: i64 }}\nimpl HasF for K {{ let F: fn(*S) = S.perm2; }}\nfn main() {{\n{main_s}    let h = K.F;\n    h(&s);\n}}\n"));
+    assert!(e.iter().any(|m| m.contains("can't be a global's or a constant's value: it stores into one of its parameter's parts")), "{e:?}");
     // A closure's body.
     let e = refused(&format!("{head}fn main() {{\n{main_s}    var c = || s.perm2();\n    c();\n}}\n"));
     assert!(e.iter().any(|m| m.contains("a closure can't call `S.perm2`") || m.contains("a closure can't call")), "{e:?}");
@@ -325,7 +333,9 @@ fn empty_xpart_same_graph() {
         seed(&[]);
         let f = compile(&text);
         let Some(prog) = f.prog else { continue };
-        // (A set of functions nothing calls: `main`.)
+        // (A set of functions nothing calls, `main`, against the empty set:
+        // a merge is emitted only at a call of a member. That the graph
+        // under the empty set is LT1's is cmp.py's to show, X6.)
         let never: BTreeSet<usize> = [prog.main].into_iter().collect();
         for i in 0..prog.funcs.len() {
             if prog.funcs[i].bodiless() {
@@ -446,7 +456,7 @@ fn main() {{ var v1: [dyn]i64 = []; v1.push(1); var s = S {{ r1: &v1, r2: &v1 }}
 "));
     assert!(e.contains("isn't in Kl yet in a trait's provided method"), "{e}");
     let e = refused(&format!("{S2}fn main() {{ var v1: [dyn]i64 = []; v1.push(1); var s = S {{ r1: &v1, r2: &v1 }}; var c = |p: *S| {{ p.r1 = p.r2; }}; c(&s); }}\n"));
-    assert!(e.iter().any(|m| m.contains("isn't in Kl yet in a closure") || m.contains("may only take")), "{e:?}");
+    assert!(e.iter().any(|m| m.contains("a store from one of a `S`'s parts into another isn't in Kl yet in a closure: its callers can't see it")), "{e:?}");
     // (f) an owner target (c13), and a whole store through a view of a view
     // struct (c14).
     let e = held_refusal("struct Lexer<'a> { src: str, pos: i64 }
@@ -473,7 +483,8 @@ fn vbf23_unchanged() {
     for name in ["viewstructs_fix_inexact_permute", "viewstructs_fix_inexact_permute_callee", "viewstructs_fix_inexact_permute_tuple", "viewstructs_fix_inexact_one_view_moved", "viewstructs_fix_inexact_whole_write", "viewstructs_fix_inexact_method", "viewstructs_fix_inexact_view_local", "viewstructs_fix_inexact_some_match", "lts_storeback_owner"] {
         let text = std::fs::read_to_string(dir.join(format!("{name}.kl"))).unwrap();
         seed(&[]);
-        refused(&text);
+        let e = refused(&text);
+        assert!(e.iter().any(|m| m.contains("may only take views of what it holds") || m.contains("may only take static values")), "{name}: Vbf-23's refusal: {e:?}");
         n += 1;
     }
     assert_eq!(n, 9);
@@ -487,4 +498,32 @@ impl Lexer {
 fn main() { let t = format(\"abc\"); var lx = Lexer { src: t, pos: 0 }; lx.skip(); lx.keep(); print(lx.src, \"\\n\"); }
 ");
     assert!(xtrace().iter().all(|(k, x)| k == "xpart" && x.is_empty()), "{:?}", xtrace());
+}
+
+/// The merge keeps TH's taint (§38.28.3 item 3): an element assignment
+/// that leaves a tuple holding two views of one place, one writable, is an
+/// error where the tuple is used, also across a merge that forgets the
+/// tuple's records.
+#[test]
+fn merge_keeps_taint() {
+    let prog = format!(
+        "{S_TOUCH}
+fn g(t: (S, *[dyn]i64, *[dyn]i64)) -> i64 {{ t.1.push(1); t.2[0] }}
+fn main() {{
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+    var t = (S {{ r1: &v1, r2: &v1 }}, &v2, &v3);
+    t.1 = t.2;
+    print(t.0.touch(), \"\\n\");
+    print(g(t), \"\\n\");
+}}
+"
+    );
+    for s in [&[][..], &["touch"][..]] {
+        seed(s);
+        let e = refused(&prog);
+        assert!(e.iter().any(|m| m.contains("and the tuple is used here, while it may hold both")), "{s:?}: the taint's error: {e:?}");
+    }
+    assert!(!forgotten("main").is_empty() && forgotten("main").iter().all(|g| g.contains("t")), "the merge forgot `t`'s records: {:?}", forgotten("main"));
 }

@@ -1799,11 +1799,11 @@ fn xpart(s: &mut Session) -> Result<(), String> {
     open(s, &uri, &text);
     let d = s.latest_diagnostics(&uri)?;
     has("diagnostics of a program with a cross-part store", &d, &[r#""diagnostics":[]"#])?;
-    let line = "it stores into its parameter's parts from other parts, directly or through a call: callers forget what they knew of what they lend it";
+    let tail = "its callers forget what they knew of what they lend it, and it is called only directly from plain functions";
     let h = s.request(5400, "textDocument/hover", &at(&uri, pos(&text, "lx.peek().unwrap(), \"\\n\"", 0, 3)))?;
-    has("hover on a cross-part method", &h, &[line])?;
+    has("hover on a cross-part method", &h, &["it stores into one of its parameter's parts from another: ", tail])?;
     let h = s.request(5401, "textDocument/hover", &at(&uri, pos(&text, "first(&lx)", 0, 0)))?;
-    has("hover on a function calling one", &h, &[line])?;
+    has("hover on a function calling one", &h, &["it calls `Lexer.peek`, which stores into one of its parameter's parts from another: ", tail])?;
     let h = s.request(5402, "textDocument/hover", &at(&uri, pos(&text, "self.next_word()", 0, 5)))?;
     if h.contains("it stores into its parameter's parts") {
         return Err(format!("hover on `next_word` says it stores across parts: {h}"));
