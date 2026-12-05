@@ -1860,8 +1860,28 @@ soundness refusals, 12 costs, 6 governing, each with its Rust twin; no
 existing corpus has generic code (boundary: 1 win). ≈ +2,350 in three
 steps LT2a, LT2b, LT2c. Moved out: type-invisible holders (`box dyn +
 'a`, non-static `[dyn]str`, LD25/LD49) to LT2x, writable views (V-b2's
-tier W) to LT2w. Least certain: R9 and R7's own.rs audit. Next: its
-design review.
+tier W) to LT2w. Least certain: R9 and R7's own.rs audit.
+  **Revised in LT2-0c** (plan §38.29.12, LD220–LD237) after two design
+  reviews (core: 9 BLOCKER, 1 MINOR; rest: 4 BLOCKER, 1 MAJOR, 3 MINOR,
+  2 NIT) and the coordinator's ruling. The scope is narrowed: plain
+  views are admitted only into an audited set of klc's library templates
+  (`iter`/`bytes`/`copied`/`cloned`, the adapters, the consumers,
+  `collect`/`partition`/`unzip`, `Sum`/`Product`). Each admission is
+  recorded, and every rule keys on the record. Program templates and
+  generic types keep U's refusal, "not yet" (LT2u).
+  - **The scope removes** core B1–B8's program-template cases, rest B2
+    and B8.
+  - **Answered by rules:** core03 (R3′ on the normalized result), B9 and
+    rest B3 (R9 in place only), rest B1 (the record, and a backstop after
+    mono), MAJOR 1 (`Fn`-bounded parameters aren't a store channel).
+  - **rest B4** (m01, a `vs_self` trait `str` read as static) is main's
+    hole, fixed on `ownfix` (§38.33). LT2 assumes that fix.
+  - **Probes:** 70 (17 wins, 28 soundness, 19 costs, 6 governing).
+  - **Size:** ≈ +1,890.
+  - **Least certain:** the record's completeness, the audit, R9's
+    in-place walk.
+
+  Next: the reviews' verification.
 
 ## 2. Open: the language
 

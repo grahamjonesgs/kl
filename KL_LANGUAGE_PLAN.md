@@ -40092,6 +40092,16 @@ LD27, LD37, LD43, LD49, LD51, LD55) against what is built: LT-S (§38.23,
 It writes no compiler source and changes no other stream's section.
 Decisions are LD200–LD219, decided by Claude, for Graham to review.
 
+*Revised in LT2-0c* (the two design reviews: ~/.cache/kl-lt2-review/
+core.md, 9 BLOCKER and 1 MINOR; rest.md, 4 BLOCKER, 1 MAJOR, 3 MINOR, 2
+NIT; and the coordinator's rulings). **The scope is narrowed**: a plain
+view type argument is admitted only into a fixed, audited set of klc's
+library templates, and each admission is recorded by the checker; a
+program's own templates and generic types keep U's refusal ("not yet",
+LT2u). §38.29.12 is the design now; it supersedes §38.29.1–§38.29.10
+wherever they differ, and those are kept as LT2-0's text, for the
+record. Decisions LD220–LD237.
+
 The probes are in ~/.cache/kl-lt2-tmp/probes (gen.py writes NAME.kl,
 the program as a user writes it under LT2, which adds no syntax, and its
 Rust twin NAME.rs; run.py builds NAME.kl with main's klc 128c315 and
@@ -40803,5 +40813,502 @@ W only (§37.8.3), ≈ +1,500 by V-b2's estimate.
 - **LT1+** lifts R4 (store effects by type parameter) and LD43's copy;
   **LT2x** lifts R3a for owners of strs and the `box dyn` sink by value.
 
-**Status**: designed (LT2-0), not built. Next: the independent design
-review of this section, then LT2a.
+#### 38.29.12 LT2-0c: the reviews' answers, the narrowed design
+
+Thirteen BLOCKERs in one round showed that the boundary between any
+program template and a plain view is too wide to argue. Most of them are
+one hole seen from several sides: a program's template, checked once
+with `T` opaque, can make, store, box or hide a view in ways that the
+caller's type-keyed checkers don't see. Examples: a trait-bound
+constructor (core B4, B5), `[dyn]T` boxed as `dyn` (B7), a `T` nested in
+an owner (B2, B3), a projection in storage (B1), a function value (B8),
+and a `Wrap<D>` drop (B6). The coordinator's ruling is to narrow rather
+than add finer rules. This section does that.
+
+##### 38.29.12.1 The scope (LD220, LD222, LD223)
+
+**A plain view type argument is admitted only into the audited set
+below, at a call, and the admission is recorded (LD221).** The
+definition of a plain view argument (PVA) is §38.29.2's: a type
+argument that is view-like and not only closure-held, which U would
+refuse. Everything else stays U's refusal, its text now "not yet: a
+plain view through a program's template". That covers:
+- a program's generic function, method or `impl`;
+- a program's generic struct or enum given a plain view (`Pair<str>`,
+  `Bag<str>`, `Hold<str>`);
+- a function value of any template with a PVA;
+- a written type with a PVA argument (names.rs:897), including the
+  library's own: `iter.Iter<str>` written in a signature;
+- a bound's arguments and bindings, a trait parameter's default, a
+  `dyn` trait's arguments (names/traits.rs:1663, 1700, 1966,
+  names/dyntrait.rs:56).
+
+Those wait for **LT2u**, which needs its own design. The answers below
+to core.md's B1–B9 (on program templates) are its starting list.
+
+**The admission sites** (rest.md MINOR 2) are:
+- check/generic.rs `targs_ok`, at a call whose callee is in the set;
+- check/generic.rs:252's explicit type arguments, at such a call
+  (`it.collect.<[dyn]*const i64>()`);
+- the built-in methods `iter()`, `iter_mut()`, `bytes()`, `copied()`
+  and `cloned()` (§38.29.4), which make the library's types directly.
+
+**The audited set** (LD222). For each item: the parameters that may
+take a PVA, and the audit of its body (lib/prelude.kl, lib/iter.kl as
+at lt2).
+
+| Template (file) | Parameters admitting a PVA | What the body does with their values | Result at the caller |
+|---|---|---|---|
+| `iter_of`, `bytes_of` (iter.kl views) | `T` | puts the slice (str) in the struct | `Iter<T>`: `T` only as the whole target of `[]const` (static in, static out: R3′) |
+| `impl<T> Iterator`/`DoubleEndedIterator for Iter<T>`; `for Bytes` | `T` | `&self.s[0]` (a held child), reslices its own field | `Option<*const T>`, carrying |
+| `impl<T> … for IterMut<T>` | none (`IterMut` holds a writable view: R1); `T` storable only | – | concrete code only |
+| `Copied<I, T>`, `Cloned<I, T>` and their `impl`s | `I`; `T` (`*x`, `clone(*x)`) | `self.iter.next()`, copies/clones the item | `Option<T>`, carrying |
+| Iterator's provided `count`, `last`, `nth`, `sum`, `product`, `enumerate`, `zip`, `chain`, `take`, `skip`, `step_by`, `peekable`, `map`, `filter`, `filter_map`, `take_while`, `skip_while`, `map_while`, `inspect`, `for_each`, `fold`, `reduce`, `any`, `all`, `find`, `find_map`, `position`, `max_by_key`, `min_by_key`, `max_by`, `min_by`, `collect`, `partition`; DoubleEndedIterator's `rev`, `nth_back`, `rfind`, `rfold` (prelude.kl) | `Self` (and `U` of `zip`/`chain`) | move `self` into an adapter or a local `var it`, call `next`/`next_back`, call the closure, `append` to a local `[dyn]` (`partition`) | the adapter (a library instance holding `Self` at a carrying field), `Option<Self.Item>`, `([dyn]Self.Item, [dyn]Self.Item)` (R3′), or no view |
+| the adapters' `impl`s: `Enumerate`, `Zip`, `Chain`, `Take`, `Skip`, `StepBy`, `Peekable` (`next`, `next_back` only), `Map`, `Filter`, `FilterMap`, `TakeWhile`, `SkipWhile`, `MapWhile`, `Inspect`, `FlatMap`, `Scan`, `Rev` (iter.kl) | `I`, `A`, `B` (iterators); `Peekable`'s `T` | `self.iter.next()`, `take(&self.peeked)`/`take(&self.cur)` within its own fields, the closure called with the item or `&x` | `Option<item>`, carrying |
+| `FromIterator<T> for [dyn]T` and `for String`, `collect_option`, `collect_result`, `unzip_of` | `I`; `T`, `A`, `B` | `for x in it { append(&v, x) }` into its own local | `[dyn]T`, `([dyn]A, [dyn]B)`: R3′ |
+| `sum_of`, `product_of`, `sum_ref_of`, `product_ref_of` (iter.kl, outside every region: LD233) | `I` | `for x in it { s = s + x }` / `+ *x` | a number |
+
+What the audit found, for every template in the set:
+- **No sink.** No `box`, `box dyn`, raw form, `alloc`, `unsafe`, global
+  or `shared`. `set_dyn_len` and `set_box_len` are reached only by
+  `IntoIter`/`BoxIter`'s `next_back`, which are not in the set.
+- **No store effect** through a writable parameter other than `var
+  self` into its own fields. The other parameters are by value, or are
+  `Fn`-bounded closures (LD228).
+- **No bound with a constructor from another view.** The bounds are
+  `Iterator`, `DoubleEndedIterator`, `FromIterator` (only the set's
+  `impl`s can take a view item: an `impl` header can't write one,
+  LD211, and a program's generic `impl` is refused by the backstop,
+  LD226), `Sum`/`Product` (the same), `Copy`/`Clone` (`clone(self)`,
+  one input), `Fn*` (closures, concrete code, LD17), and `ops.Add`/
+  `ops.Mul` (number types).
+- **No field of a bare type parameter that can hold a `str`.** Every
+  field is an iterator (`iter: I`), a closure, an `Option` of an item
+  (`peeked`, `cur`), a slice (`Iter.s`) or a counter. So own.rs's field
+  arm (LT2-0's R7) isn't needed.
+
+Excluded from the set, with their costs:
+- `Peekable.peek` and `next_if` (a view of a view; the `next_if`
+  bound);
+- `max`/`min` (VB19);
+- `Scan`'s state `St` and `fold`'s/`map`'s `B` as PVAs. A closure would
+  have to return a view (LD17), or `*St` would be a writable view of a
+  view;
+- lib/slice.kl's functions beyond J-b's and LT-S's existing exemptions,
+  which are unchanged: `sort_by_key`, `retain` and `sort_by` on a
+  `[dyn]*const T` are refused, as today.
+
+Adding a template to the set is a plan change with its audit row.
+
+##### 38.29.12.2 Admissions are recorded; every rule keys on them (LD221, LD225, LD226)
+
+rest.md B1 showed that main already compiles instances whose type
+arguments are view-like and not closure-held. Each is reached without
+`targs_ok` refusing it:
+- J-b's and LT-S's `slice_str`: `sort<str>`, `truncate<*const i64>`,
+  `rotate_in<*const i64>`, and so `set_len` and `swap_at` (g01, g02);
+- VB15/VB70's `vs_self`: `Iterator.next<Words>`;
+- `IntoIter<str>`, built by `into_iter_call` with no `targs_ok`;
+- projections normalized at mono: `boxed<str>` under `total<I>` (g03);
+  `Mine<IntoIter<str>, str>` (g05);
+- `filter`'s `*const str` closure parameter over a static `IntoIter<str>`
+  (g04), and `sort_by`'s comparator over `[dyn]str`.
+
+So no LT2 rule may be keyed on type shape. Instead:
+- **The record.** `hir::Program.admitted` is a side table of the call
+  sites the checker admitted a PVA at. It is keyed by the call's span,
+  as `index_calls` is, and also holds the closures whose expected type
+  came from such a call (R9's hint). It is filled only at the admission
+  sites above, where main reports U's refusal, and nowhere else.
+- **Mono's propagation.** mono.rs marks an instance *admitted* when an
+  admitted call made it, or when a call or trait dispatch inside an
+  admitted instance made it. The flag is a field of the instance,
+  beside `inst`.
+- **The backstop** (LD226, replacing LT2-0's R2 walk). After
+  `instantiate`, beside VA29's pass: an admitted instance whose template
+  isn't in the set, and has a type argument that is view-like and not
+  closure-held, is an error. It is "not yet: `Clone for Pair<T>` would
+  get a view (`T = S`)" for a program's template reached through a
+  bound, such as rest.md's x05 shape or a program's
+  `impl<A> FromIterator<A> for Mine<A>`. For a library template it is a
+  klc bug. This is what makes the audit's "the bodies reach no sink"
+  exhaustive: a template in the set can reach other code only through
+  its bounds, and those reach either concrete `impl`s, which have no
+  type parameter, or templates, which the backstop checks.
+- **`vs_self`** (LD225, rest.md B2). The exemption at check/generic.rs:
+  668 and check/traits.rs:546 takes only `Self`. An `impl`'s own
+  parameters, as `Self`'s type binds them, go through `targs_ok` like
+  any call's. So `Iter<str>.next()` is an admission of `Iter`'s `T`
+  (into the set), and `Bag<str>.put(..)` would be judged by U. It can't
+  arise anyway: `Bag<str>` is a program's generic type with a PVA, which
+  U refuses at its literal (x01, x02). For main's programs `vs_self`
+  `Self` types have storable arguments, so nothing changes.
+
+R5, R7 and R9 below act only at admitted calls and closures, and the
+backstop only on admitted instances. g01–g05, g02's `sort` and the
+`sort_by` comparator are never admitted, so they keep main's path (now
+G probes: §38.29.12.5).
+
+##### 38.29.12.3 The rules that remain
+
+- **R1, read-only** (LD202, unchanged). `pva_writable` at every
+  admission. `IterMut<i64>` can't enter an adapter (`c02`).
+- **R3′, the set's results** (LD227, replacing R3).
+  - The results with a storage context are `from_iter`'s `[dyn]T`,
+    `unzip_of`'s `([dyn]A, [dyn]B)`, `partition`'s
+    `([dyn]Self.Item, [dyn]Self.Item)`, and `iter_of`'s `Iter<T>`.
+  - For the first three, the element type after substitution and
+    normalization, projections resolved (core.md B1's fix), must be
+    view-free or `lts_elem`. A rule 1 element makes the result a tracked
+    owner (`[dyn]*const i64`, `w08`).
+  - A bare `str` or a library view instance is refused: "`collect`
+    would put views of `t` in a `[dyn]str`, whose strs klc reads as
+    static" (`c03`, `s28`, core03).
+  - For `iter_of` (`Iter<T>`): its only parameter is `s: []const T`, so
+    every `T` it holds came from the whole target of the receiver's
+    slice. That is core.md B2's narrowed "static in". The receiver's
+    slice is formed by concrete code, which refuses a slice of a rule 1
+    owner of plain views ("a view of it is a view of a view", m02). So
+    `T` is one of three things:
+    - view-free;
+    - an E3′ static `str` (a `[dyn]str` or `[N]str` receiver, `w20`);
+    - a held target (`[dyn]Rest`, LD86, `w24`).
+
+    All three are tracked.
+- **R4 is an audit fact** (LD228, MAJOR 1). The set has no store effect
+  but through `Fn`-bounded parameters (`any`, `all`, `find`,
+  `find_map`, `position`, `rfind`, `partition`'s and `filter`'s closures
+  over a `var` receiver). Those can't deliver a PVA's view into a
+  writable one:
+  - a closure can't return a view (LD17);
+  - a closure can't capture a view-holding `var` to push into: "the
+    closure would need a view of `out`", rest.md m08, `s26`;
+  - through a view, an owner of views takes only static values (LD78,
+    m09);
+  - a function value given for `F` routes nothing into the receiver
+    (LD36).
+
+  So `w17` (`position`, `any`) is a win. A program's template with a
+  store effect is out of scope (core.md B5 is LT2u's).
+- **R5, children of every view-holding argument** (LD229, revising
+  LD208; core.md B4's fix). At an admitted call, the result's variable
+  is a child of the held set (or own set) of every argument that holds
+  a view, not only of those sharing a type parameter. In the set those
+  arguments are `self`, `other` (`zip`, `chain`) and the closures, so
+  this costs nothing. VA5's copy stays for calls that aren't admitted.
+  `s15` and `s16` stay refused, and `s03`, `s13` and `s14` as before.
+- **R6, no drop code in a PVA** (LD230, revising LD209; core.md B6). An
+  admission is refused when the PVA's drop glue runs code
+  (`drop_runs_code`), whatever the parameter. The set's adapter
+  instances (`Map<I, ..>`, `Peekable<I, T>`) aren't `holds_held`, so
+  borrow.rs's `drop_uses` wouldn't make their drop a use of a `D<'a>`
+  inside. Cost: an iterator or item with a `Drop` view struct through an
+  adapter (concrete `for` over it works).
+- **R7, admitted calls' strs are non-static** (LD231). own.rs's `H::Call`
+  arm: a `str` anywhere in an admitted call's result is non-static. The
+  implicit `next` of a `for` over an admitted iterator is an admitted
+  call (it is a call into the set with a PVA argument). `s19`. The field
+  and payload arms aren't needed (the audit). rest.md B4/m01 (a `vs_self`
+  trait call's `str` read by the declaration's `sources_of`) is a hole
+  in main today. The ownfix branch fixes it (§38.33, LD350–LD369), and
+  LT2 assumes that fix and doesn't design it. With it, a `vs_self` call
+  on a program's view struct is judged by its `impl`'s function.
+- **R8, bindings** (LD211, unchanged), and LD211's header rule.
+- **R9, a view of a plain view, in place only** (LD232, revising LD212;
+  core.md B9, rest.md B3). The parameter arises only at a closure whose
+  hint came from an admitted call (rest.md g04's `*const str` over a
+  static `IntoIter<str>` isn't admitted, and keeps main's reading).
+  - **Allowed:** reading it in place: `*x` and `**x`, a field `x.f`, a
+    reading method call on `*x` (`w.len`, `(*x).show()`), and a
+    comparison or arithmetic on what those give.
+  - **Refused:** the parameter itself as a value: `let y = x`, an
+    argument, a return, an aggregate, a coercion, a capture, `&x`. The
+    text is "a view of a view can only be read here: write `*x`".
+  - **The check:** a walk of the closure's typed body over every use of
+    the parameter, as check/closures.rs's kinds walk does for captures.
+  - **The judges:** borrow.rs gives it V-b1's held placeholder
+    (`Ev::ParamHeld`), so `*x` is a held copy. own.rs's `why` gains an
+    `H::Deref` arm: a `*x` of an R9 parameter is non-static.
+  - Every other `*const str` in Kl still views E3′ storage (m10's
+    `keep(p: *const str)` stays static), because no R9 parameter can
+    reach it. `s17`, `s27` and core11 are refused, and `w05`, `w08`
+    and `w22` are kept.
+- **R2 is gone, and so is LD205.** No sink is reachable, by the audit
+  and the backstop. LT1's parse-and-ignore of `T: 'static` stands:
+  no PVA reaches a program's template.
+
+##### 38.29.12.4 Each finding's answer
+
+| Finding | Answer |
+|---|---|
+| core B1, a projection at a storage position | user templates (core02): removed by scope; the library's `collect`/`partition` (core03): R3′ on the normalized result |
+| core B2, static-in through `[dyn](T, i64)` | removed by scope; the set's only static-in is `iter_of`'s whole-target `[]const T` |
+| core B3, `[dyn]Wrap<T>` | removed by scope (no program generic type takes a PVA); the set's `[dyn]X` results need `lts_elem(X)` (R3′) |
+| core B4, a trait-bound constructor from another view | removed by scope; the set's bounds have no such constructor (the audit), and R5 routes from every view argument anyway |
+| core B5, an out-parameter store through `T.parse` | removed by scope; the set has no writable parameter but `var self` (the audit) |
+| core B6, `Wrap<D>`'s drop glue | removed by scope for program types; for the library's adapters, R6 refuses a PVA with drop code |
+| core B7, `box dyn` of `[dyn]T` | removed by scope; the set has no sink, and the backstop stops a program's template reached through a bound |
+| core B8, function values | removed by scope: only calls admit (LD224) |
+| core B9, R9 laundered | R9 in place only (LD232) |
+| core m1, the probes | the shapes are in the probes now (§38.29.12.5); LD218's product gains them for LT2u |
+| rest B1, keyed on type shape | admissions recorded, every rule keyed on records (LD221), the backstop on admitted instances (LD226); g01–g05 untouched |
+| rest B2, `vs_self` | `vs_self` exempts `Self` only (LD225); a program's generic view struct with a PVA can't be formed |
+| rest B3, R9's `*const str` | R9 in place only (LD232) |
+| rest B4, m01 in main | ownfix's (§38.33); LT2 assumes it |
+| rest MAJOR 1, R4 and `any`/`position` | R4 is an audit fact; `Fn`-bounded parameters can't deliver a view (LD228, `s26`) |
+| rest MINOR 1, `sum_ref_of` in a region | outside every region, beside `sum_of` (LD233) |
+| rest MINOR 2, the `type_arg_ok` sites | named (§38.29.12.1); the rest keep U's refusal, listed as costs |
+| rest MINOR 3, costs missing | listed below |
+| rest NIT 1, `copied()` on `*T` | `*const T` items only (LD234) |
+| rest NIT 2, sizes | the record's plumbing counted; `held_from` is a local of `call_shared`; `views_region_changes_nothing` covers programs naming `iter` but none of E's names |
+
+##### 38.29.12.5 The verdicts, re-derived
+
+The probes are ~/.cache/kl-lt2-tmp/probes, 70 programs: LT2-0's 65
+re-categorized for the scope, plus `w23` (rest.md l01), `w24`, `s26`
+(MAJOR 1's premise), `s27` (rest.md x03) and `s28` (core03's
+`partition`). results.txt has today = main and LT1, rustc, and LT2's
+expected verdict.
+
+| Category | Today | LT2 | rustc | Count |
+|---|---|---|---|---|
+| W | refused | accepted, rustc's output | accepts | 17 |
+| S | refused | refused | refuses | 28 |
+| C | refused | refused | accepts | 19 |
+| G | accepted | accepted, same output | accepts | 6 |
+
+- **Wins (17):**
+  - `w01`–`w09`;
+  - `w15`–`w17`, `w19`, `w20`, `w22`;
+  - `w23`, a program's own view iterator summed;
+  - `w24`, `iter()` over `[dyn]Rest`.
+- **Soundness (28):** 18 refused by the scope:
+  - `s01`, `s02`, `s04`–`s10`, `s12`;
+  - `s18`, `s20`, `s20b`;
+  - `s21`–`s25`.
+
+  Ten refused by a rule: `s03`, `s13`–`s17`, `s19`, `s26`, `s27`, `s28`.
+- **Costs (19):**
+  - **LT2-0's 12:** `c01` peek, `c02` `iter_mut` through `map`, `c03`
+    `collect` of strs, `c04`, `c05`, `c06` `box dyn + 'a`, `c07`, `c08`,
+    `c09` `max`, `c10`, `c11` binding, `c12`.
+  - **7 former wins now LT2u's:** `w10` `largest`, `w11` `id`, `w12` a
+    program's template given `iter()`, `w13` a view struct to a
+    template, `w14` `id` of `[dyn]S`, `w18` `Pair<str>`, `w21`.
+- **Governing (6),** as before.
+
+**The reviewers' probes** (~/.cache/kl-lt2-review/core, rest), with
+their recorded verdicts:
+- **core01–core11** (rustc refuses each): LT2 refuses all 11.
+  - core01, 02 and 04–10 by the scope;
+  - core03 by R3′;
+  - core11 by R9.
+- **rest x01, x02, x05** (rustc refuses): refused by the scope (`Bag<str>`,
+  `Hold<str>`, `Pair<S>` at their literals). x03: refused by R9.
+- **rest g01–g05, the `sort_by` comparator, m06, m10, i02, i03**: main
+  accepts. LT2 accepts with main's checks and IR: never admitted.
+- **rest g06, g07** (a default `A = str`, `T: Conv<str>`): main refuses,
+  LT2 refuses (U's sites kept, costs).
+- **rest m01**: main accepts, a use after free. Refused once ownfix
+  lands. That change is a governing-rule exception that belongs to
+  ownfix, not LT2.
+- **rest l01**: a win (`w23`).
+- **rest c01–c04** (rustc accepts): costs. LT2 refuses each:
+  - c01 `pop` of a rule 1 owner (LT-S);
+  - c02 `sort_by_key` on `[dyn]*const i64` (not in the set);
+  - c03 `for x in &r` over `[dyn]*const i64` (LT-S);
+  - c04 `map` to a view (LD17).
+- **rest m02–m05, m07, m08, m09, i01, i04, i05**: main refuses. LT2
+  refuses the same (m07 by the scope: `It<S>` is a program's generic
+  type; i01 by VB63 for programs, LD214 lifting it for the library's
+  `impl`s only).
+
+The costs against rustc, in full (rest.md MINOR 3 included):
+- **A program's template or generic type given a plain view (LT2u).**
+  This includes `fn f<T>(v: []const T)` called with a view `T`, while
+  `v.iter()` inside a template with `T` opaque works.
+- **A function value of a template with a PVA.**
+- **Written types, bound arguments, defaults and `dyn` arguments with a
+  PVA.**
+- **Closures returning views (LD17).** `map(|p| p.name)`, `map(|x| x)`,
+  `filter_map(|x| Some(x))` and `flat_map` over views are refused.
+- **A collected `[dyn]*const i64` is usable by index only.** `iter()`,
+  `for x in &r`, `into_iter`, `sort_by_key`, `retain`, `pop` and
+  `remove` are all refused.
+- **`peek`, `next_if`, `max`/`min`, and `scan`/`fold` with a view
+  state.**
+- **`collect`/`partition`/`unzip` into `[dyn]str` of non-static strs
+  (LT2x).**
+- **`iter_mut()` through adapters (LT2w).**
+- **A `Drop` view struct through an adapter (R6).**
+- **`zip` of an owning and a borrowing iterator, if VA29 refuses it
+  (LD216).**
+
+The corpora are as LT2-0 said: none of them has generic code.
+
+##### 38.29.12.6 The governing rule, again
+
+**The argument** (two lines). An LT2 rule acts only on a recorded
+admission. The checker records one only where U would have refused a
+type argument with "is a view, and a type parameter stands for a type
+that can be stored", or at a built-in method main doesn't have. So no
+program main or LT1 compiles has a record, and its checking, routing,
+own.rs judgements, instances and IR are main's.
+
+That includes the plain-view instances main already makes: `slice_str`,
+`vs_self`, `IntoIter<str>`, projections normalized at mono, and
+`*const str` closure parameters. The shared code LT2 touches is touched
+only behind a record:
+- `call_shared`'s routing;
+- own.rs's call arm and its new `Deref` arm, which acts on R9's
+  parameters only;
+- `targs_ok`'s `vs_self` exemption (LD225), which changes only for a
+  `Self` whose arguments hold a PVA, which main can't form;
+- gtraits.rs's `Sum<*const N>` (a bound `Sum<*const i64>` can't be
+  written; `l.sum` is reached with a view `rhs` only from an admitted
+  `sum`).
+
+`sum_ref_of` and `product_ref_of` are added outside every region.
+Neither is `pub`, and an unreached function isn't lowered
+(`mono::reached`), so programs' IR doesn't change. The check is
+§38.29.5's cmp.py run, plus jlib.rs's `views_region_changes_nothing`
+over programs that name `iter` but none of E's names (rest.md NIT 2).
+
+##### 38.29.12.7 Steps and sizes
+
+| Step | What, by file | Added (≈) |
+|---|---|---|
+| **LT2a**: the admission, the record, the backstop | check/plainargs.rs (new): the set, with each template's admitting parameters, keyed by the library's definitions (+130); `targs_ok`, generic.rs:252, the built-ins' records, LD224, LD225 (+110); hir.rs `Program.admitted`, mono.rs's admitted flag and the backstop (+140); R1's `pva_writable` (+40), R3′ (+70), R6 (+20); messages (+70); unit tests first (+220) | **+800** |
+| **LT2b**: the loans and the static judgements | borrow.rs `call_shared`'s children at admitted calls (+90); R9: the in-place walk (check/closures.rs, +120), the held placeholder (borrow.rs, +80), own.rs's `Deref` arm and R7's call arm (+60); unit tests (+160); test programs from the probes (+500 Kl, not counted) | **+510** |
+| **LT2c**: the library | as §38.29.7 (+580; VB63 lifted for the library's own `impl`s only; `sum_ref_of` outside the regions) | **+580** (+170 Kl) |
+| **Total** | | **≈ +1,890** (+170 library Kl) |
+
+LT2-0's total was ≈ +2,350. LT2-0c drops R2's walk (−190), R3's
+contexts (−200), R4 (−60) and R7's field arms (−70). It adds the record
+and the backstop (+250), R9's in-place walk (+120), and the set's table
+(+130). LT-S and LT1 were built at roughly half and two thirds of their
+estimates (rest.md NIT 2), so this is an upper figure.
+
+##### 38.29.12.8 Invariants for a reviewer to attack (replacing §38.29.8)
+
+1. **A record exists only where U would have refused, or at a new
+   built-in.** Attack: an admission site that records a program main
+   compiles (`slice_str`, `vs_self`, `into_iter_call` and projections
+   mustn't record).
+2. **Only the set's templates are instantiated with a PVA from a
+   record** (the backstop). Attack: a path from an admitted instance to
+   a program's template that mono doesn't mark: a vtable (the set has no
+   coercion), `H::Clone`'s dispatch, an operator's `impl`, `Drop` glue.
+3. **The audit's four facts hold for each template in the set.** No
+   sink, no store but `var self`'s own fields and `Fn` parameters, no
+   constructor bound, no `str`-holding bare-`T` field. Attack a template
+   in the table.
+4. **Every view a PVA call's result holds is a child of a view argument's
+   set** (R5), and own.rs calls none of its strs static (R7). Attack:
+   the implicit calls (`for`, `?`) and `vs_self` calls on `Iter<T>`.
+5. **R9's parameter is never a value.** Attack: a use the in-place walk
+   doesn't classify. It must refuse, not default to a read.
+6. **R3′**: no `[dyn]X` result of the set holds a view `X` that the
+   caller's `view_targets` doesn't see.
+
+##### 38.29.12.9 Decisions (decided by Claude, for Graham to review)
+
+- **LD220. Plain views are admitted only into the audited set of klc's
+  library templates. A program's templates, generic types and function
+  values keep U's refusal, "not yet" (LT2u).** Why: the coordinator's
+  ruling. Thirteen BLOCKERs said a program template's freedom (bounds,
+  sinks, owners, function values) can't be argued at its edges. The
+  set's bodies can be read, and they are what `xs.iter()` needs.
+  LD200's deferrals stand.
+- **LD221. Admissions are recorded (`Program.admitted`, mono's flag),
+  and every LT2 rule keys on the record.** Why: main already makes
+  view-like instances (rest.md B1), so type shape can't tell LT2's from
+  main's.
+- **LD222. The set is §38.29.12.1's table, each item audited, and
+  admitting only the parameters listed.** Why: a fixed list makes the
+  argument a reading of named bodies. Additions are plan changes.
+- **LD223. The admission sites are calls into the set (`targs_ok`,
+  explicit type arguments) and the five built-ins. Written types,
+  bounds, defaults and `dyn` arguments keep U's gate.** Why: rest.md
+  MINOR 2. Each kept gate is a cost, not a hole.
+- **LD224. A function value of a template with a PVA is refused.** Why:
+  core.md B8. A `fn` type carries no record.
+- **LD225. `vs_self` exempts `Self` only; an `impl`'s parameters bound by
+  `Self`'s type are judged by `targs_ok`.** Why: rest.md B2. Main's
+  `vs_self` types have storable arguments, so it is unchanged.
+- **LD226. The backstop after mono replaces LT2-0's R2 walk (LD204
+  withdrawn).** An admitted instance outside the set with a view-like
+  argument is an error. Why: it makes "the set reaches no sink"
+  checkable, and catches a program's generic `impl` reached through a
+  bound (x05's shape).
+- **LD227. R3′: the set's `[dyn]X` results need `X` view-free or
+  `lts_elem`, on the normalized type; `iter_of`'s static-in rests on its
+  one whole-target parameter.** Why: core.md B1–B3, narrowed to four
+  results.
+- **LD228. R4 is an audit fact; `Fn`-bounded parameters aren't a store
+  channel.** Why: rest.md MAJOR 1. A closure can't return a view (LD17)
+  or push one into a capture (m08) or through a view (LD78, m09).
+- **LD229. R5 routes an admitted call's result as children of every
+  view-holding argument (revising LD208).** Why: core.md B4's fail-closed
+  form. It costs nothing in the set.
+- **LD230. R6 refuses any PVA with drop code (revising LD209).** Why:
+  core.md B6. The adapters aren't drop holders.
+- **LD231. R7 acts on admitted calls only, with no field or payload
+  arms. LT2 assumes ownfix (§38.33) for `vs_self` trait results.** Why:
+  the audit finds no `str` field to guard. m01 is main's hole and
+  ownfix's fix.
+- **LD232. R9's parameter is read in place only (revising LD212).**
+  Why: core.md B9 and rest.md B3. A `*const str` that escapes as a value
+  would break E3′'s "a `*const str` views static storage" for every
+  concrete callee.
+- **LD233. `sum_ref_of` and `product_ref_of` live outside every region,
+  beside `sum_of`.** Why: rest.md MINOR 1 (l01 names no region name).
+- **LD234. `copied()` and `cloned()` take `*const T` items only.** Why:
+  rest.md NIT 1. `Copied`'s binding is `*const T`, and an `IterMut` is
+  R1's refusal.
+- **LD235. LD205 is withdrawn: `T: 'static` stays LT1's (parsed,
+  ignored).** Why: no PVA reaches a program's template, and the set
+  writes none.
+- **LD236. `peekable()` and `Peekable.next` are in the set, but `peek`
+  and `next_if` aren't.** Why: `peek`'s view of a view has no
+  placeholder at the caller, and `next_if`'s bound is a store channel.
+- **LD237. LT2u (program templates) is a later step, with core.md
+  B1–B9 as its first probes.** Its likely rules are: the sink test on
+  template types (core.md B7's fix), routing from every view argument
+  (B4), stores by any other view argument (B5), drop code (B6), and
+  function values (B8). Why: the coordinator's ruling. Its argument
+  needs its own rounds, as V-a's did.
+
+Superseded or revised: LD201 (the sites: LD223), LD203 (the recheck
+part stands; "templates are not checked again" now holds for the set by
+audit), LD204 (LD226), LD205 (LD235), LD206 (LD227), LD207 (LD228),
+LD208 (LD229), LD209 (LD230), LD210 (LD231), LD212 (LD232), LD213 (with
+LD234, LD236), LD218 (its product gains the reviews' shapes, for LT2u).
+LD200, LD202, LD211, LD214–LD217 and LD219 stand.
+
+##### 38.29.12.10 The least-certain parts
+
+1. **The record's completeness and its exclusiveness.** The record must
+   be made at every admission (a missed one leaves R5, R7 and R9 off: a
+   use after free), and only there (an extra one changes a program main
+   compiles). Implicit calls (`for`'s `next`, fix OP's operators) and
+   `vs_self` calls on `Iter<T>` are where to look.
+2. **The audit itself.** The set is about 60 functions. The table's
+   four facts were checked by reading lib/prelude.kl and lib/iter.kl at
+   lt2 and grepping for sinks. A later library edit must keep them, and
+   a unit test lists the set's functions and fails on a `box`, raw form
+   or `unsafe` in their bodies.
+3. **R9's in-place walk.** The new walk must refuse every use it doesn't
+   classify. The held placeholder for a non-struct target is new to
+   borrow.rs, as LT2-0 said.
+4. **R6 and VA29 on the set's instances.** The costs (a `Drop` view
+   struct through an adapter, `zip` of an owning and a borrowing
+   iterator) are unmeasured.
+5. **ownfix's form.** LT2 assumes a `vs_self` trait call's `str` result
+   is judged by the `impl`'s function. If ownfix chooses the fail-closed
+   form instead, R7 is unaffected, but `Words`' items through concrete
+   `next` calls become non-static, as they should.
+
+**Status**: designed (LT2-0, revised in LT2-0c after the two design
+reviews), not built. Next: the reviews' verification of this section,
+then LT2a.
