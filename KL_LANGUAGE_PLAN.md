@@ -41293,6 +41293,13 @@ NIT. Commits LT1x8 onwards.
   output differences are the usual noise (paths.kl's addresses; ten
   programs needing C, unlinked with both).
 - cmp.py, OLD = klc-lt1 26b34e0, over LT1's tree: the same.
+- **After main's second merge** (main a984fb6, OWNFIX; merged as bf6dd1b:
+  the plan's §38.28/§38.33 and OPEN_ITEMS kept both, ir.sums the union,
+  borrow.rs taking main's `Program::vs_impl_fn` in place of LT1x's free
+  function): cmp.py OLD = klc built from a984fb6 over its tree and guide
+  (1,981 programs, 12,534 builds): 0 newly refused, 0 IR differences,
+  diagnostics in the same 31 programs; OLD = klc-lt1 over LT1's tree: the
+  same.
 - The corpora (V-b1, lt-progs, boundary, the LT1 corpora and LT1x's):
   against LT1, the only verdict changes are LT1x's corpus's 88 wins, as
   before the fix.
