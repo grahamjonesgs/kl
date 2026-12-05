@@ -40102,6 +40102,8 @@ LT2u). §38.29.12 is the design now; it supersedes §38.29.1–§38.29.10
 wherever they differ, and those are kept as LT2-0's text, for the
 record. Decisions LD220–LD237. *Revised in LT2-0d*: §38.29.13 answers
 the two verifications and amends §38.29.12 (LD238–LD249).
+*LT2-0e*: §38.29.14 fixes the final verification's three NITs (LD400,
+LD401) and lists what the build reviews must attack.
 
 The probes are in ~/.cache/kl-lt2-tmp/probes (gen.py writes NAME.kl,
 the program as a user writes it under LT2, which adds no syntax, and its
@@ -41190,6 +41192,10 @@ and the backstop (+250), R9's in-place walk (+120), and the set's table
 (+130). LT-S and LT1 were built at roughly half and two thirds of their
 estimates (rest.md NIT 2), so this is an upper figure.
 
+*LT2-0e*: LT2b merges after ownfix (LD242); LT2a's step includes the
+call-id debug assertion; what each step's build review must attack
+hardest is listed in §38.29.14.
+
 ##### 38.29.12.8 Invariants for a reviewer to attack (replacing §38.29.8)
 
 1. **A record exists only where U would have refused, or at a new
@@ -41572,6 +41578,109 @@ also about the call id's survival through mono's clones and every
 covers R9's literal-only check at the provided methods, which must see
 the argument's syntax at the admitted call.
 
-**Status**: designed (LT2-0, revised in LT2-0c and LT2-0d after the
-design reviews and their verifications), not built. Next: LT2a, with
-LT2b after ownfix.
+**Status** (LT2-0d): see §38.29.14's.
+
+#### 38.29.14 LT2-0e: the final verification's NITs, and what the build reviews must attack
+
+The final soundness verification of LT2-0d is
+~/.cache/kl-lt2-review/verify-core2.md (probes core3/). It found 0
+BLOCKER, 0 MAJOR, 0 MINOR and 3 NIT, and judged LT2 ready to build.
+These answers amend §38.29.12 and §38.29.13. The decisions are numbered
+from LT2's build range, LD400–LD449.
+
+- **NIT 1: R3′ stops at closures** (LD401).
+  - **The rule.** LD240's walk of an admitted call's result doesn't
+    descend into a closure's captures (a closure struct's fields).
+  - **Why.** Concrete code lets a closure own only static strs or
+    view-free owners: LTSf-5 refuses moving an owner of views into a
+    closure, and own.rs judges a moved `[dyn]str`. So a `[dyn]str` there
+    hides nothing.
+  - **The probe.** `w28` (core3's n1) is `Words { .. }.map(move |w|
+    names.len + w.len).sum()`, with `names` a static `[dyn]str`. It is a
+    win: rustc prints `6`.
+  - **`collect_result`'s `E`, corrected** (§38.29.13.2's sentence was
+    wrong). An `E` holding a plain view *is* admitted, through
+    `collect_result`'s inner calls (an `Item = Result<A, str>` gives
+    `E = str`). That is sound:
+    - the user's result `Result<V, str>` is a child of `self` (R5) and
+      its strs are non-static (R7);
+    - the library closure's `err = Some(e)` writes a local of its own
+      instance.
+- **NIT 2: every call the checker builds gets a call id** (LD249,
+  completed). A missing id on a view-returning call turns R5 and R7 off.
+  - **Where ids go.** The checker sets the id on every `H::Call` and
+    `H::DynCall` it makes, not only in `call_with_type_args`:
+    - check/traits.rs `trait_call_on`, which includes `for`'s implicit
+      `next` (check/iter_for.rs `iterator_loop`) and the receiver calls of
+      `count`, `sum`, `collect`, ...;
+    - the call J builds under `j_temp` (traits.rs:537, the hidden `var`
+      receiver of `any`/`find`/`position`/...);
+    - check/user_ops.rs's operator calls (`H::Call(ops.., [L, R], ..)`:
+      `==`, `!=`, `<`, `[]`, `?`'s `From`), checked by `implicit_call_ok`;
+    - E's rule calls (`from_iter_rule`'s `collect_option`/
+      `collect_result`, `unzip_of`) and gtraits.rs's `Sum`/`Product`
+      dispatch, which mono_traits.rs makes inside admitted instances (the
+      flag covers those);
+    - the built-ins `iter()`, `iter_mut()`, `bytes()`, `copied()`,
+      `cloned()`.
+  - **The debug assertion, in LT2a's build step.** After checking, every
+    `H::Call` whose type arguments, or whose `impl`'s parameters as
+    `Self`'s type binds them, hold a plain view argument has an id in
+    `Program.admitted`, or was taken by one of `targs_ok`'s exemptions
+    (recorded as such in debug builds). A miss is a klc bug. It runs over
+    tests/run, tests/fail, the probes and LT2's corpus.
+- **NIT 3: operators into the set's provided methods** (LD400).
+  - **What's new.** `Ord.max(a, b)`, `Ord.min` and `Ord.clamp(a, lo, hi)`
+    on a program's view struct (with its own `PartialEq`/`Eq`/
+    `PartialOrd`/`Ord` `impl`s) are admissions into the set (LD245), so
+    they are wins. Their results are one of the given items, routed by
+    R5 as children of every argument.
+  - **A correction.** `a != b` on such a struct already compiles on main
+    and LT1 (checked: `true ab`), so it is main's path and makes no
+    record (LD238). The verification took it to be refused today; it is
+    not a new win.
+  - **The probes.**
+    - `w27`: `a != b`, `Ord.max` and `Ord.clamp` on `Rest`, printing the
+      chosen item's `s`. rustc prints `true cd cd`.
+    - `s35`: `Ord.max(a, b)`'s result used after `drop(t)`. rustc refuses
+      with E0505. LT2 refuses it by R5.
+
+The probes now number 87 (results.txt):
+
+| Category | Count |
+|---|---|
+| W | 21 |
+| S | 34 |
+| C | 25 |
+| G | 7 |
+
+**What the build reviews must attack hardest** (added to §38.29.12.7's
+steps; every LT2a and LT2b review brief names these):
+1. **The call ids' completeness** (NIT 2's list and its debug assertion).
+   Look for any call the checker makes without an id, and any clone
+   that drops one.
+2. **R9's literal-only check** (LD239) at every position in
+   §38.29.13.1's list, and **its in-place walk** (LD232, LD243). Any use
+   the walk doesn't classify must be refused, never read.
+3. **The held placeholder for non-struct targets** (R9's
+   `*const *const i64` and `*const str` parameters). It is new to
+   borrow.rs, which has made one only for views of view structs and
+   rule 4 targets.
+4. **ownfix before LT2b** (LD242). LT2b's merge waits for ownfix's merge
+   into main, and LT2b's R7 tests include m01's shape.
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD400. A call of the set's provided `Ord`/`PartialOrd`/`PartialEq`
+  methods through an operator or `Ord.max`-style call is an admission
+  like any other, where U would refuse it.** `!=` on a view struct
+  compiles today and stays main's path. Why: LD245 put these methods in
+  the set, and the record must follow the same rule (LD238) whatever
+  syntax makes the call.
+- **LD401. R3′'s walk stops at closure captures.** Why: a closure can
+  own only static strs or view-free owners (LTSf-5, own.rs), so a
+  `[dyn]str` it holds hides no view (`w28`), and walking it would be a
+  needless cost.
+
+**Status**: designed (LT2-0, revised in LT2-0c, LT2-0d and LT2-0e after
+the design reviews and their verifications); the final verification
+judged it ready to build. Not built. Next: LT2a, with LT2b after ownfix.

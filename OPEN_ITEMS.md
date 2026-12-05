@@ -1901,7 +1901,20 @@ tier W) to LT2w. Least certain: R9 and R7's own.rs audit.
   - **`copied()` over view structs** (rest MINOR 5): argued both ways.
 
   Probes: 84 (19 wins, 33 soundness, 25 costs, 7 governing). Size
-  ≈ +2,060. Next: LT2a.
+  ≈ +2,060.
+  **LT2-0e** (plan §38.29.14, LD400–LD401): the final verification (0
+  BLOCKER, 0 MAJOR, 0 MINOR, 3 NIT) judged LT2 ready to build. Its NITs
+  are fixed:
+  - R3′ stops at closure captures;
+  - `collect_result`'s `E` sentence is corrected;
+  - call ids are listed on every call the checker builds, with a debug
+    assertion;
+  - `Ord.max`/`clamp` on view structs are admissions (`!=` already
+    compiles today).
+
+  It also lists what the build reviews must attack: call ids, R9's
+  literal check and in-place walk, the held placeholder for non-struct
+  targets, and ownfix before LT2b. Probes: 87. Next: LT2a.
 
 ## 2. Open: the language
 
