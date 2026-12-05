@@ -1720,8 +1720,13 @@ error: mismatched types: expected [3]i64, found [2]i64
   `t.add(x)` is); user slicing through
   `Index` (`g[a..b]`) isn't there; `3.into()` is an `i64`. **Views in
   generic code** (milestone V-a, chapters 6, 10, 12): only views held
-  inside closures pass through type arguments (no `pair(s, n)` of a `str`,
-  no `slice.Iter`); an adapter or struct holding a view closure can't be
+  inside closures pass through a program's type arguments (no `pair(s, n)`
+  of a `str`); read-only plain views pass only into klc's own iterators
+  and adapters (milestone LT2, chapter 12: `xs.iter()`, `bytes()`,
+  `copied()`), not into a program's generic code (LT2u), not as a
+  writable view through an adapter (`v.iter_mut().map(..)`, LT2w), not
+  into a `[dyn]str` (`collect` of strs, LT2x), and `peek` and `max` of
+  views stay refused; an adapter or struct holding a view closure can't be
   stored (a `[dyn]`, a `box`, an array, a global, a struct with a `Drop`),
   and one that owns can't be put in a tuple, `Option` or `Result` or moved
   into a closure (the mixed rule; Rust accepts both); an iterator's items

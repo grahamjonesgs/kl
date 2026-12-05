@@ -1,0 +1,13 @@
+fn f(p: []String) {
+    var pk = p.iter().peekable();
+    let x = pk.next().unwrap();
+    p[0] = format("zz");
+    print(*x, "\n");
+}
+fn main() {
+    var v: [dyn]String = [];
+    v.push(format("a"));
+    f(v[..]);
+}
+
+// error: lt2_s16_peekable_next_child.kl:4:5: error: cannot assign to `p[..]` while a read-only view of `p[..]` is in use

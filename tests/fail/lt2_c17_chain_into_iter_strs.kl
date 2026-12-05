@@ -1,0 +1,17 @@
+// An admitted Chain instance whose second half is E's IntoIter<str> (static strs,
+// main's own form): Chain.next calls IntoIter<str>.next, a library template outside
+// the set with a view-like argument (str), so the backstop fires, as a "klc bug".
+fn main() {
+    var a: [dyn]str = [];
+    a.push("x");
+    var b: [dyn]str = [];
+    b.push("yy");
+    var n = 0;
+    for w in a.iter().copied().chain(b.into_iter()) { n += w.len; }
+    var c: [dyn]str = [];
+    c.push("zzz");
+    for w in a.iter().copied().chain(c.into_iter()).rev() { n += w.len; }
+    print(n, "\n");
+}
+
+// error: lt2_c17_chain_into_iter_strs.kl:10:14: error: the method `Iterator.chain` would put views in `[dyn]str`, whose elements klc reads as static or untracked

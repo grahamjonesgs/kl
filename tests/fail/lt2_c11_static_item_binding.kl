@@ -1,0 +1,10 @@
+var KEPT: [dyn]str = [];
+fn keep<I: Iterator<Item = str>>(it: I) { for w in it { KEPT.push(w); } }
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("a");
+    keep(ws.into_iter());
+    print(KEPT[0], "\n");
+}
+
+// error: lt2_c11_static_item_binding.kl:2:28: error: `str` is a view, and a type parameter stands for a type that can be stored

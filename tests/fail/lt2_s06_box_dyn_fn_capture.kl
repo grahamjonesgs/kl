@@ -1,0 +1,9 @@
+fn later<T: Copy + Display>(x: T) -> box dyn Fn() { box move || print(x, "\n") }
+fn main() {
+    let s = format("hi");
+    let f = later(s[..]);
+    drop(s);
+    f();
+}
+
+// error: lt2_s06_box_dyn_fn_capture.kl:4:13: error: `str` is a view, and a type parameter stands for a type that can be stored

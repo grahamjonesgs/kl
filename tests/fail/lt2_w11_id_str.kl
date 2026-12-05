@@ -1,0 +1,8 @@
+fn id<T>(x: T) -> T { x }
+fn main() {
+    let s = format("hello");
+    let t = id(s[0..2]);
+    print(t, "\n");
+}
+
+// error: lt2_w11_id_str.kl:4:13: error: `str` is a view, and a type parameter stands for a type that can be stored

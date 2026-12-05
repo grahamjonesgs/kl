@@ -1,0 +1,12 @@
+struct Wrap<T> { v: T }
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let s = format("hello");
+        let w = Wrap { v: s[0..2] };
+        g.push(w.v);
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2_s08_generic_field_stored_static.kl:6:17: error: `str` is a view, and a type parameter stands for a type that can be stored

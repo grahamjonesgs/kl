@@ -659,9 +659,10 @@ a bb
 1 2 3 
 ```
 
-In this version such an iterator is used by `next` and `for` only: the
-provided methods (`filter`, `count`, ...) are generic code, which doesn't
-take a view struct yet (chapter 21's known limitations).
+Its provided methods (`count`, `filter`, `map`, ...) work too: they are
+klc's library code, which takes views (the next sections). A function of
+your own that is generic over an iterator doesn't take one yet (chapter
+21's known limitations).
 
 ### Methods that take a function
 
@@ -982,11 +983,11 @@ fn main() {
 
 Built-in sequences (arrays, slices, `[dyn]`, `box []`, strings) aren't
 iterators: `for x in xs` is chapter 3's loop over them, by value, and
-generic code over them takes a slice. An iterator gives values, never
-views, since a struct can't hold a view (chapter 6): there is no `xs.iter()`
-over borrowed elements. A collection of yours is looped over by index, or
-consumed by an iterator it gives that owns it (a `drain()` returning a
-struct of yours).
+generic code over them takes a slice. `xs.iter()` gives views of their
+elements (the section below), and `into_iter()` takes a `[dyn]` and gives
+its elements by value. A collection of yours is looped over by index, or
+by an iterator it gives: one that owns it (a `drain()` returning a
+struct of yours), or a view struct that views it.
 
 In handlers, the iterator methods are checked at each instance, as the
 operators are: `(0..4).enumerate()` or a counter of yours in an `every`
@@ -1412,6 +1413,58 @@ The one difference left is when a side that is used up is dropped: Rust
 drops it at its first `None`, Kl with the chain. Only an iterator with a
 `Drop` shows it.
 
+### Borrowing iterators: `iter()`, `iter_mut()`, `bytes()`, `copied()`
+
+`xs.iter()` gives a view of each element of an array, a slice, a `[dyn]`
+or a `box []`, front to back, as Rust's does: each item is a `*const T`,
+and the sequence is lent read-only while the iterator and its items live.
+It reaches every adapter and consumer of klc's library: `map`, `filter`
+(whose closure gets a view of the item, `**x`), `zip`, `rev`, `skip`,
+`enumerate`, `fold`, `sum` (of `*const i64`, as Rust's `Sum<&i64>`),
+`max_by_key`, `collect` into a `[dyn]*const T`, ... `copied()` and
+`cloned()` turn the views into values. `s.bytes()` gives the bytes of a
+`str` or a String. `iter_mut()` gives writable views, in a `for` loop or by
+`next`:
+
+```kl
+fn main() {
+    var v: [dyn]i64 = [];
+    append(&v, 3, 1, 4, 1, 5);
+    let doubled: i64 = v.iter().map(|x| *x * 2).sum();
+    let big = v.iter().filter(|x| **x > 2).count();
+    let top = v.iter().copied().max().unwrap();
+    let w = [10, 20, 30];
+    let dot: i64 = v.iter().zip(w.iter()).map(|p| *p.0 * *p.1).sum();
+    let views: [dyn]*const i64 = v.iter().filter(|x| **x % 2 == 1).collect();
+    print(doubled, " ", big, " ", top, " ", dot, " ", views.len, "\n");
+    for x in v.iter_mut() {
+        *x += 1;
+    }
+    let s = format("a bb ccc");
+    print(v[0], " ", s.bytes().filter(|b| *b == ' ').count(), "\n");
+}
+```
+```text output
+28 3 5 170 4
+4 2
+```
+
+The items are views of `v`, so `v` can't be changed or freed while the
+iterator or an item (or `views`) is in use: `v.push(9)` there is refused,
+as Rust refuses it.
+
+What isn't taken yet, with Rust's form beside it:
+
+| Not yet | Why | Instead |
+|---|---|---|
+| a function of yours generic over the iterator (`fn count_all<I: Iterator>(it: I)` given `v.iter()`), or any of your own generic code given a view | klc checks its own library's templates for views by reading them; yours can store, box or keep a view, which the check of its body can't see yet | write the function for the concrete type, or give it `v.iter().copied()` |
+| `peek` over views, `max`/`min` of views (`v.iter().max()`) | a view of a view isn't followed yet; views aren't `Ord` | `copied()` first: `v.iter().copied().max()` |
+| `filter` given a closure variable or a function, where the item is itself a view | only a closure written at the call is checked to read `**x` in place | write the closure at the call |
+| `collect` of strs into a `[dyn]str` | a `[dyn]str` holds static strs only (chapter 6) | collect Strings (`.map(\|s\| format(s))`), or indexes |
+| `iter_mut()` through an adapter (`v.iter_mut().map(..)`), or over elements that hold views | a writable view through generic code isn't followed yet | a `for` loop over `v.iter_mut()`, or indexes |
+| `extend` with `v.iter().copied()` | `extend` isn't one of the library's templates that take views | `for x in v.iter() { w.push(*x); }` |
+| an iterator of views coerced to `*dyn Iterator` | a trait object's type can't say what it views | use it where it is made |
+
 ### Returning an adapter chain: `box dyn Iterator`
 
 An adapter chain holding a closure has a type no program can write (the
@@ -1488,7 +1541,7 @@ fn main() {
   called where Rust would report the call ambiguous: `Iterator`'s methods
   that take a function are found after every trait's (E's `collect`,
   `rev` and the vector's methods too). No `cycle`, `fuse`, `by_ref` (`for x
-  in &it` is it) or `iter()` over borrowed elements; no `IntoIterator` (`for
+  in &it` is it); `iter()` reaches klc's adapters only (above); no `IntoIterator` (`for
   x in coll` takes an iterator, a range or a built-in sequence). Counts and
   indexes are `i64`, and `take(n)`, `skip(n)` with `n <= 0` take or skip
   nothing where Rust's `usize` can't be negative. An iterator is never

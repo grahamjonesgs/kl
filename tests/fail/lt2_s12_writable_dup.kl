@@ -1,0 +1,9 @@
+fn dup<T: Copy>(x: T) -> (T, T) { (x, x) }
+fn main() {
+    var n = 1;
+    let p = dup(&n);
+    *p.0 = 5;
+    print(*p.1, "\n");
+}
+
+// error: lt2_s12_writable_dup.kl:4:13: error: `*i64` is a view, and a type parameter stands for a type that can be stored

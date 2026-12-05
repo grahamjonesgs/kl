@@ -1,0 +1,8 @@
+fn one<T>(x: T) -> [dyn]T { var v: [dyn]T = []; v.push(x); v }
+fn main() {
+    let s = format("hello");
+    let v = one(s[0..2]);
+    print(v[0], "\n");
+}
+
+// error: lt2_c04_one_no_free.kl:4:13: error: `str` is a view, and a type parameter stands for a type that can be stored

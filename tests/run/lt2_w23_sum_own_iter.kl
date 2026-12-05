@@ -1,0 +1,21 @@
+struct Cur<'a> { s: []const i64 }
+impl Iterator for Cur {
+    type Item = *const i64;
+    fn next(var self) -> Option<*const i64> {
+        if self.s.len == 0 { return None; }
+        let x = &self.s[0];
+        self.s = self.s[1..];
+        Some(x)
+    }
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4);
+    var t = 0;
+    let c = Cur { s: v[..] };
+    for x in c { t += *x; }
+    let s: i64 = Cur { s: v[..] }.sum();
+    print(t, " ", s, "\n");
+}
+
+// out: 7 7

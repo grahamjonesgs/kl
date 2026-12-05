@@ -615,7 +615,18 @@ impl Mono {
             let shown = crate::types::type_name(a, d, Form::Shown);
             let what = prog.funcs[id].sym.as_ref().map_or_else(|| crate::names::shown_msg(&prog.funcs[*g].name), |s| s.1.clone());
             let qn = &prog.params[*q].name;
-            let span = self.made_by.get(&id).map_or(prog.funcs[id].span, |(_, s)| *s);
+            // (At the program's call that made the chain: the first maker
+            // that isn't an instance, plan §38.29.3's B1.)
+            let mut span = self.made_by.get(&id).map_or(prog.funcs[id].span, |(_, s)| *s);
+            let mut at = id;
+            for _ in 0..64 {
+                let Some(&(By::Func(by), s)) = self.made_by.get(&at) else { break };
+                span = s;
+                if prog.funcs[by].inst.is_none() {
+                    break;
+                }
+                at = by;
+            }
             let lib = prog.funcs[*g].name.starts_with('$') || prog.funcs[*g].name.starts_with("impl#") && ident.is_some();
             let owning = ["$iter.IntoIter", "$iter.BoxIter"].iter().any(|k| ident.as_deref().is_some_and(|i| i.contains(&format!("for {k}::"))));
             let diag = if owning {

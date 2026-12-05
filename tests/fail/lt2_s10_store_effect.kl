@@ -1,0 +1,11 @@
+fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
+fn main() {
+    var ws: [dyn]str = [];
+    {
+        let s = format("hello");
+        put(&ws, s[0..2]);
+    }
+    print(ws[0], "\n");
+}
+
+// error: lt2_s10_store_effect.kl:6:9: error: `str` is a view, and a type parameter stands for a type that can be stored

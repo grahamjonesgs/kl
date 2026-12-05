@@ -1,0 +1,19 @@
+use cmp;
+struct Rest<'a> { s: str, n: i64 }
+impl PartialEq for Rest { fn eq(self, other: *const Rest) -> bool { self.n == other.n } }
+impl Eq for Rest {}
+impl PartialOrd for Rest { fn partial_cmp(self, other: *const Rest) -> Option<cmp.Ordering> { Some(self.cmp(other)) } }
+impl Ord for Rest {
+    fn cmp(self, other: *const Rest) -> cmp.Ordering {
+        if self.n < other.n { cmp.Ordering.Less } else if self.n > other.n { cmp.Ordering.Greater } else { cmp.Ordering.Equal }
+    }
+}
+fn main() {
+    let t = format("abcd");
+    let ne = Rest { s: t[0..2], n: 1 } != Rest { s: t[2..4], n: 2 };
+    let m = Ord.max(Rest { s: t[0..2], n: 1 }, Rest { s: t[2..4], n: 2 });
+    let c = Ord.clamp(Rest { s: t[0..2], n: 1 }, Rest { s: t[2..4], n: 2 }, Rest { s: t[2..4], n: 2 });
+    print(ne, " ", m.s, " ", c.s, "\n");
+}
+
+// out: true cd cd
