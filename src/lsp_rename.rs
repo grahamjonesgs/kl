@@ -1176,11 +1176,13 @@ pub(super) fn verify(a: &Analysis, edits: &[Edit], target: Target_, rename: &str
     verify_with(a, edits, target, rename).map(|_| ())
 }
 
-/// The program of analysis `a` analysed again with `edits` made, and the
-/// map of positions to the new analysis (None when no edit is in `a`'s
-/// files). Shared by rename and LT3b's quick fixes (milestone LT3b,
-/// LD458).
-fn reanalyze(a: &Analysis, edits: &[Edit], target: Target_, rename: &str) -> Result<Option<(Analysis, Mapper)>, String> {
+/// The texts of analysis `a`'s files with `edits` made, and the open
+/// documents to analyse them with (None when no edit is in `a`'s files).
+/// Shared by rename and LT3b's quick fixes (milestone LT3b, LD458); the
+/// caller analyses them in its own frame (a frame more under the analysis
+/// pushed a deep program's, tests/run/gtraits_adapter_chain20.kl's in a
+/// debug build, past a test thread's stack).
+fn edited(a: &Analysis, edits: &[Edit]) -> Result<Option<(Vec<String>, Vec<OpenDoc>)>, String> {
     let n = a.src.files.len();
     let paths: Vec<Option<PathBuf>> = (0..n).map(|k| file_path(a, k)).collect();
     let mine: Vec<&Edit> = edits.iter().filter(|e| paths.iter().any(|p| p.as_ref() == Some(&e.path))).collect();
@@ -1212,17 +1214,24 @@ fn reanalyze(a: &Analysis, edits: &[Edit], target: Target_, rename: &str) -> Res
             None => open.push(OpenDoc { path: p.clone(), uri: path_to_uri(&p.to_string_lossy()), text: Rc::new(texts[k].clone()) }),
         }
     }
-    let b = analyze(&a.uri, &texts[0], target, &open, &probe_context(a), a.program.clone());
+    Ok(Some((texts, open)))
+}
+
+/// The map of positions from analysis `a` to `b`, its program analysed
+/// again with `edits` made; an error when the program's modules changed.
+fn mapper_to(a: &Analysis, b: &Analysis, edits: &[Edit], rename: &str) -> Result<Mapper, String> {
+    let n = a.src.files.len();
     if b.src.files.len() != n || b.src.files.iter().zip(&a.src.files).any(|(x, y)| x.path != y.path) {
         return Err(format!("{rename}: the program's modules would change"));
     }
+    let paths: Vec<Option<PathBuf>> = (0..n).map(|k| file_path(a, k)).collect();
     let mut mapper = Mapper { files: Vec::new() };
     for (k, path) in paths.iter().enumerate() {
-        let mut es: Shifts = mine.iter().filter(|e| path.as_ref() == Some(&e.path)).map(|e| (e.lo, e.hi, e.text.len())).collect();
+        let mut es: Shifts = edits.iter().filter(|e| path.as_ref() == Some(&e.path)).map(|e| (e.lo, e.hi, e.text.len())).collect();
         es.sort();
         mapper.files.push((a.src.files[k].base, b.src.files[k].base, es));
     }
-    Ok(Some((b, mapper)))
+    Ok(mapper)
 }
 
 /// Can a quick fix of LT3b (milestone LT3b, plan §38.34.11, LD458, LD459)
@@ -1239,7 +1248,9 @@ pub(super) fn fix_checks(a: &Analysis, edits: &[(Span, String)], fixed: &crate::
         let (Some(lo), Some(hi)) = ((sp.lo as usize).checked_sub(f.base), (sp.hi as usize).checked_sub(f.base)) else { return false };
         es.push(Edit { path, lo, hi, text: text.clone(), label: None });
     }
-    let Ok(Some((b, mapper))) = reanalyze(a, &es, target, "the fix") else { return false };
+    let Ok(Some((texts, open))) = edited(a, &es) else { return false };
+    let b = analyze(&a.uri, &texts[0], target, &open, &probe_context(a), a.program.clone());
+    let Ok(mapper) = mapper_to(a, &b, &es, "the fix") else { return false };
     let norm = |m: &str| -> String {
         let mut out = String::new();
         let mut rest = m;
@@ -1261,7 +1272,9 @@ pub(super) fn fix_checks(a: &Analysis, edits: &[(Span, String)], fixed: &crate::
 /// `verify`, giving the new analysis and the map of positions to it (None
 /// when no edit is in `a`'s files).
 fn verify_with(a: &Analysis, edits: &[Edit], target: Target_, rename: &str) -> Result<Option<(Analysis, Mapper)>, String> {
-    let Some((b, mapper)) = reanalyze(a, edits, target, rename)? else { return Ok(None) };
+    let Some((texts, open)) = edited(a, edits)? else { return Ok(None) };
+    let b = analyze(&a.uri, &texts[0], target, &open, &probe_context(a), a.program.clone());
+    let mapper = mapper_to(a, &b, edits, rename)?;
     let paths: Vec<Option<PathBuf>> = (0..a.src.files.len()).map(|k| file_path(a, k)).collect();
     let mine: Vec<&Edit> = edits.iter().filter(|e| paths.iter().any(|p| p.as_ref() == Some(&e.path))).collect();
     // No new errors.

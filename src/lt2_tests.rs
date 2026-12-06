@@ -319,7 +319,7 @@ fn r9_walk() {
     let view = "a view of a view can only be read here";
     refused("let n = Words { src: t[..], pos: 0 }.filter(|w| { let p = w; p.len > 1 }).count(); print(n);", view);
     refused("let n = Words { src: t[..], pos: 0 }.filter(|w| { let p = &*w; p.len > 1 }).count(); print(n);", view);
-    refused("let k = |w: *const str| w.len > 1; let n = Words { src: t[..], pos: 0 }.filter(k).count(); print(n);", "give `filter` a closure here");
+    refused("let k = |w: *const str| w.len > 1; let n = Words { src: t[..], pos: 0 }.filter(k).count(); print(n);", "give `filter` a closure written here, not `k`");
     refused("let n = Words { src: t[..], pos: 0 }.find(|w| { let c = || w.len; c() > 1 }); print(n.is_some());", view);
     for ok_body in [
         "let n = Words { src: t[..], pos: 0 }.filter(|w| w.len > 1 && (*w)[0] == 'a').count(); print(n);",
@@ -383,6 +383,7 @@ fn fix_round_1() {
     assert!(e.iter().any(|m| m.starts_with("not yet: an `impl` of yours for klc's generic `iter.Iter<T>`")), "{e:?}");
     let e = errors("struct Cnt { n: i64 }\nimpl Iterator for Cnt {\n    type Item = i64;\n    fn next(var self) -> Option<i64> { None }\n    fn zip<U: Iterator>(self: Self, other: U) -> iter.Zip<Self, U> { iter.Zip { a: self, b: other } }\n}\nfn main() { var v: [dyn]i64 = []; v.push(1); let n = Cnt { n: 0 }.zip(v.iter()).count(); print(n); }\n");
     assert!(e.iter().any(|m| m.contains("`iter.Iter<i64>` holds a view")), "{e:?}");
+    // (LD415's own text since LT3b, LD462.)
     let e = errors("fn total(it: *dyn Iterator<Item = i64>) -> i64 { var s = 0; for x in it { s += x; } s }\nfn main() { var v: [dyn]i64 = []; v.push(1); var it = v.iter().copied(); print(total(&it)); }\n");
-    assert!(e.iter().any(|m| m.contains("`iter.Iter<i64>` holds a view")), "{e:?}");
+    assert!(e.iter().any(|m| m.contains("not yet: a trait object of `iter.Copied<iter.Iter<i64>, i64>`: it holds klc's borrowing iterator `iter.Iter<i64>`")), "{e:?}");
 }
