@@ -2560,6 +2560,8 @@ provenance note) and the guide's "Setters" and "Pointers to views".
   own.rs (LD543); lts_append_via_copy_none Kl-only by its own class (m27,
   LD541); lts_fu_uaf_store_child added (36 tests/fail programs); LD536's
   step 3 a debug check. Corpus 146; size ≈ +2,075 src, +440 unit (1.48×).
+- **LT1p-0d** (round 2: BLOCKER B): only F8 views mix in a local, a join or
+  a writable F8 result (LD544); V14 by induction. Corpus 150.
 
 ## 2. Open: the language
 

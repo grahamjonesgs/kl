@@ -46963,7 +46963,7 @@ since LT3b-2 only c01, c15, h01 (MINOR 2) and o01, lt2_f_dyn_coerce (the
 unit tests + 12,549 suite programs passed each; vscode-test 95 + 13 + 61;
 tests/ir.sums unchanged since LT3b-3 (+21 against main, none removed).
 
-### 38.35 LT1+: the flows (LT1p-0, the design; LT1p-0b, LT1p-0c, the answers)
+### 38.35 LT1+: the flows (LT1p-0, the design; LT1p-0b–0d, the answers)
 
 LT1+ lets a value's views be stored through a view where another value's
 views were, and makes every caller follow them:
@@ -46972,7 +46972,7 @@ views were, and makes every caller follow them:
 - `&` of view-holding places (VB7, VB50, VB55, `&x` of a `str` local);
 - the linked held sets (LD34, LD53).
 
-Built on main 835d094; branch `lt1p`; decisions LD500–LD543. Probes:
+Built on main 835d094; branch `lt1p`; decisions LD500–LD544. Probes:
 ~/.cache/kl-lt1p-tmp/probes (`gen.py`, `run.py`, `results.txt`: main's
 klc-main-6626 and rustc 1.99.1). The V-b1 corpus's setters:
 ~/.cache/kl-lt1p-tmp/corpus. Main's behaviour the argument leans on:
@@ -47137,8 +47137,11 @@ take the context of the expression they give their value to
 (`keep_static({ q })` is judged by the call, `let r = if c { q } else
 { p }` by the `let`). Anywhere else it refuses: "a view of `x` (a `str`
 variable) can go only to a function that names its lifetime (`p:
-*str<'a>`)". That covers a
-closure's capture (b01), an indirect or `dyn` call (b02, b03, b08), a
+*str<'a>`)". **Only F8 views mix** (LD544): a local, or a join (`if`,
+`match`, a block with `break`s), that is given an F8 view may be given
+only F8 views, and a result at a writable F8 position must be one; a view
+of static storage given there refuses with LD542's text (v05–v08). That
+covers a closure's capture (b01), an indirect or `dyn` call (b02, b03, b08), a
 tuple, `Option`, variant or struct literal (b04–b06), a direct call at a
 `'static` position (s12), a global, and a cast to a raw pointer (MINOR 5).
 
@@ -47230,18 +47233,23 @@ LD532, LD536, LD542.
   direct call (V5).
 - **V14.** No static-storage place is ever a flow's destination, and every
   `str` own.rs reads from storage was stored there by a store own.rs
-  checked (LD542, LD543).
+  checked (LD542–LD544). By induction on the walk: a value is F8 only if
+  every source of it is (an A-form, a writable F8 parameter, a writable F8
+  result, an F8 local or join, LD544); an A-form's target is never storage
+  (F8); a writable F8 parameter's argument is F8 (LD542); a writable F8
+  result is F8 (LD544). So every F8 view views a non-storage place, and
+  LD543's skipped stores never reach storage.
 
 #### 38.35.3 The corpus
 
-146 programs: the V-b1 corpus's 68 setters and 78 probes.
+150 programs: the V-b1 corpus's 68 setters and 82 probes.
 
 | Group | rustc | main | LT1+ |
 |---|---|---|---|
 | 39 setters (12 field kinds, follow-ups none/read/reuse) | acc | ref | **acc** (F1, F4) |
 | 29 setters (follow-ups write 12, free 9, read 8) | E0502 17, E0499 5, E0505 5, E0506 2 | ref | **ref** by the union (old ∪ new loans) |
 | W, 24: w01–w17, w19–w24 (w18 is now s23) | acc | ref (g: acc) | **acc** |
-| S, 37: s01–s23 (s23 was w18), b01–b08, k02, s24_raw_setter{,2}, v01–v03 | ref (k02, s07, s08, s24: no twin) | ref | **ref** |
+| S, 41: s01–s23 (s23 was w18), b01–b08, k02, s24_raw_setter{,2}, v01–v03, v05–v08 | ref (k02, s07, s08, s24: no twin) | ref | **ref** |
 | C, 9: c01–c04, c06, c08–c11 | acc | ref | ref (LD508, LD511, LD516, LD513, LD512, LD510, LD542) |
 | G, 7: g01–g07 | (g03 E0597) | g07 ref, else acc | main's verdict |
 | K, 1: k01 | E0621/E0507 | ref | **acc**, Kl-only (LD536) |
@@ -47458,6 +47466,10 @@ it reconciles if the verification changes them.
 - **LD543.** **A store through an F8 view or F8 parameter isn't storage** to
   own.rs; F1/F2 judge it. Why: w09–w11 and s19 store non-static text there;
   LD542 keeps storage out of those places.
+- **LD544.** **Only F8 views mix** (BLOCKER B): a local or join given an F8
+  view takes only F8 views; a result at a writable F8 position must be an
+  F8 view. Why: LD542 and LD543 trust the walk's classification, which is
+  flow-insensitive (v05–v08); rustc refuses each by invariance.
 - **LD540.** `Λw` and F1 (a) resolve a loan made through a view (a child,
   `&q.inner`) to its parent's root, as LT1x's Λ does, and read a split
   local's records (MINOR 4). Why: a part's view formed through `q` must be
@@ -47505,3 +47517,9 @@ BLOCKER, 3 MINOR). v01–v03 and c11 are in the corpus.
 | MINOR A, lts_fu_uaf_store_child | added (36): the error moves to the push; LD511 states the local child case | §38.35.4, LD511 |
 | MINOR B, step 3 unwitnessed | a debug-build check, `Ev::Args` the guarantee (m33) | F2, V6, LD536 |
 | MINOR C, the walk's wording | transparent contexts and auto-deref receivers named | F8 |
+
+#### 38.35.13 LT1p-0d: round 2's answer
+
+| Finding | Answer | Where |
+|---|---|---|
+| BLOCKER B, a storage view counted as F8 (a mixed local, a join, a result; v05–v08) | only F8 views mix; a writable F8 result must be F8; V14 by induction; v05–v08 refused tests | F8, V14, LD544 |
