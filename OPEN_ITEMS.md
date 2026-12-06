@@ -2518,6 +2518,14 @@ can see if there is a budget issue in 24 hours of working"):**
    sizes, steps, decisions in a line or two).
 Agent spend to be reviewed with Graham after 24 hours (2026-12-07
 evening). Branches: lt2u from lt1p 576aa18, lt2w from lt2x d9d2516.
+Fix rounds sped up too (Graham, 2026-12-06: "Can we speed up the fix
+rounds?"; the supervisor's four changes): fast checks inside a round
+(the findings' probes, the area's tests, release suite) and the full
+checks once before the final verification; a round verified by the
+finding's own reviewer, resumed; a round's verification on the
+BLOCKER/MAJOR fixes' diff; the builder carries on meanwhile. The final
+verification before a merge stays a fresh agent, and the merge rule (0
+BLOCKER, 0 MAJOR, the governing rule, the board) is unchanged.
 
 ## 2. Open: the language
 
