@@ -1,0 +1,14 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s15): an enum's 'b payload
+// returned at 'a. The design expects: REF (Ev::Ret per lifetime).
+
+enum Tok<'a, 'b> { A(str<'a>), B(str<'b>) }
+fn text_a<'a, 'b>(t: Tok<'a, 'b>) -> str<'a> {
+    match t { Tok.A(s) => s, Tok.B(s) => s }
+}
+fn main() {
+    var q = "";
+    { let s2 = format("y"); q = text_a(Tok.B(s2[..])); }
+    print(q, "\n");
+}
+
+// error: `text_a` returns a view of `*t`, which lives for `'b`, but its result lives for `'a`

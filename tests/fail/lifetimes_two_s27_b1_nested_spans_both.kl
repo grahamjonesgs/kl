@@ -1,0 +1,21 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s27 (with LT1x)): review B1
+// (m01b): the same through a nested Two<'b, 'a>. The design expects: REF
+// not yet: the destination spans both lifetimes (LD267).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+struct P<'a, 'b> { i: Two<'a, 'b>, j: Two<'b, 'a> }
+fn f<'b>(p: *P<'static, 'b>) -> str<'static> {
+    p.i = p.j;
+    p.i.x
+}
+fn main() {
+    var r = "";
+    {
+        let s2 = format("y");
+        var v = P { i: Two { x: "a", y: s2[..] }, j: Two { x: s2[..], y: "b" } };
+        r = f(&v);
+    }
+    print(r, "\n");
+}
+
+// error: can't store `p.j` in `p.i`: through `p`, a `P` may only take views of what it holds

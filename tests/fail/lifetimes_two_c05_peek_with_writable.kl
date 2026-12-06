@@ -1,0 +1,24 @@
+// Milestone LT1b-2 (plan §38.30.6, probe c05 (with LT1x)): the peek in a
+// two-lifetime struct whose other lifetime is writable (q97's shape). The
+// design expects: REF (LT1x's R1 (d): the whole target's writable flag,
+// LD154).
+
+struct Lx<'a, 'o> { src: str<'a>, pos: i64, peeked: Option<str<'a>>, out: *'o [dyn]i64 }
+impl<'a, 'o> Lx<'a, 'o> {
+    fn next_word(var self) -> Option<str<'a>> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos; self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str<'a>> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+}
+fn main() {
+    let t = format("ab"); var o: [dyn]i64 = [];
+    var lx = Lx { src: t[..], pos: 0, peeked: None, out: &o };
+    print(lx.peek().unwrap(), lx.peek().unwrap(), "\n");
+}
+
+// error: can't store this view in `self.peeked`: through `self`, a `Lx` may only take views of what it holds

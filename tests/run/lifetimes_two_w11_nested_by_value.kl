@@ -1,0 +1,15 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w11): a one-lifetime struct by
+// value inside a two-lifetime one (a leaf of one lifetime). Rust's twin
+// prints `in`.
+
+struct In<'a> { s: str }
+struct Out<'a, 'b> { i: In<'a>, t: str<'b> }
+fn s_of<'a, 'b>(o: *const Out<'a, 'b>) -> str<'a> { o.i.s }
+fn main() {
+    let s1 = format("in");
+    var r = "";
+    { let s2 = format("t"); let o = Out { i: In { s: s1[..] }, t: s2[..] }; r = s_of(&o); }
+    print(r, "\n");
+}
+
+// out: in

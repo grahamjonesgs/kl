@@ -1,0 +1,27 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w16): two 'a words held while
+// the struct pushes through its 'o view, then the output read. Rust's
+// twin prints `ab cd 2`.
+
+struct P<'a, 'o> { src: str<'a>, pos: i64, out: *'o [dyn]i64 }
+impl<'a, 'o> P<'a, 'o> {
+    fn word(var self) -> str<'a> {
+        let s = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        let w = self.src[s..self.pos];
+        if self.pos < self.src.len { self.pos += 1; }
+        w
+    }
+    fn emit(var self, n: i64) { self.out.push(n); }
+}
+fn main() {
+    let t = format("ab cd");
+    var o: [dyn]i64 = [];
+    var p = P { src: t[..], pos: 0, out: &o };
+    let a = p.word();
+    p.emit(a.len);
+    let b = p.word();
+    p.emit(b.len);
+    print(a, " ", b, " ", o.len, "\n");
+}
+
+// out: ab cd 2

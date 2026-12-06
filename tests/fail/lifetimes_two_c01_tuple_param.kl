@@ -1,0 +1,10 @@
+// Milestone LT1b-2 (plan §38.30.6, probe c01): a tuple of two lifetimes:
+// one value, one set (LT1's whole-set rule; LT1b-2 splits declarations
+// only). The design expects: REF `f` returns a view of what `t` views,
+// which lives for `'a` and `'b`, but its result lives for `'a` (LD113,
+// LT1's).
+
+fn f<'a, 'b>(t: (str<'a>, str<'b>)) -> str<'a> { t.0 }
+fn main() { let a = format("x"); var r = ""; { let b = format("y"); r = f((a[..], b[..])); } print(r, "\n"); }
+
+// error: `f` returns a view of what `t` views, which lives for `'a` and `'b`, but its result lives for `'a`

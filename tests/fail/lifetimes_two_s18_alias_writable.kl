@@ -1,0 +1,11 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s18): two lifetimes' writable
+// views of one place: the caller's TH guarantee the per-lifetime
+// placeholders rest on. The design expects: REF cannot take a writable
+// view of `x` while a view of `x` is in use (main's loans, at the
+// caller).
+
+struct WW<'a, 'b> { p: *'a i64, q: *'b i64 }
+fn f<'a, 'b>(w: *WW<'a, 'b>) -> i64 { *w.p = 1; *w.q = 2; *w.p }
+fn main() { var x = 0; var w = WW { p: &x, q: &x }; print(f(&w), "\n"); }
+
+// error: cannot take a writable view of `x` while a view of `x` is in use

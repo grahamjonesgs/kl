@@ -1,6 +1,6 @@
-// Milestone LT1x (plan §38.28.5, probe c07): q12b in a struct of two
-// lifetimes (`P<'a, 'b>`): LT1b-2 is not in scope. LT1x refuses it; rustc
-// accepts it (`3 5`): a cost.
+// Milestone LT1b-2 (plan §38.30.6, probe w15 (with LT1x)): LT1x's c07
+// (q12b in P<'a, 'b>): a store within one lifetime. Rust's twin prints `3
+// 5`.
 
 struct P<'a, 'b> { a: []'a const i64, b: []'a const i64, c: []'b const i64 }
 impl<'a, 'b> P<'a, 'b> { fn same(var self) { self.a = self.b; } }
@@ -11,4 +11,4 @@ fn main() {
     print(p.a[0], " ", p.c[0], "\n");
 }
 
-// error: `'b` is a second lifetime: a struct or enum with two lifetimes isn't in Kl yet
+// out: 3 5

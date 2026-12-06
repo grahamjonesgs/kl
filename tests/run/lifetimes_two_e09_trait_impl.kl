@@ -1,0 +1,10 @@
+// Milestone LT1b-2 (plan §38.30.6, probe e09): a trait `impl` for a
+// two-lifetime struct (the trait's routing, LD131). Rust's twin prints
+// `2`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+trait Size { fn size(self) -> i64; }
+impl Size for Two { fn size(self) -> i64 { self.x.len + self.y.len } }
+fn main() { let t = Two { x: "x", y: "y" }; print(t.size(), "\n"); }
+
+// out: 2

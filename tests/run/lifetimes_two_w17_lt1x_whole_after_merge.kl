@@ -1,0 +1,25 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w17 (with LT1x)): with LT1x:
+// after a call that permutes 'a, `p.a` read is the whole set (the merge
+// forgot the records); nothing outlives `y` here, so rustc and LT1b-2
+// with LT1x accept. Rust's twin prints `4 3`.
+
+struct P<'a, 'b> { a: []'a const i64, b: []'a const i64, c: []'b const i64 }
+impl<'a, 'b> P<'a, 'b> { fn same(var self) { self.a = self.b; } }
+fn main() {
+    let x = [1, 2]; let z = [5];
+    var r = 0;
+    {
+        let y = [3, 4];
+        var p = P { a: x[..], b: y[..], c: z[..] };
+        p.same();
+        p.b = x[..];
+        let a = p.a;
+        p.a = x[..];
+        r = a[0];
+        let q = a;
+        print(q[1], " ");
+    }
+    print(r, "\n");
+}
+
+// out: 4 3

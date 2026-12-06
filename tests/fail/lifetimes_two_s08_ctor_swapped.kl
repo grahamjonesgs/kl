@@ -1,0 +1,14 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s08): a constructor that crosses
+// its parameters' lifetimes. The design expects: REF (Ev::Ret per
+// lifetime: `y`, of `b, at the result's `a).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> { Two { x: y, y: x } }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let t = mk(s1[..], s2[..]); r = t.x; }
+    print(r, "\n");
+}
+
+// error: `mk` returns a view of what `y` views, which lives for `'b`, but its result lives for `'a`

@@ -1,0 +1,21 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s26 (with LT1x)): review B1
+// (m01): a cross-part store whose destination spans both lifetimes, then
+// a 'static result. The design expects: REF not yet: the destination
+// `x.p` holds views of both lifetimes (LD267).
+
+struct P<'a, 'b> { p: (str<'a>, str<'b>), q: (str<'b>, str<'a>) }
+fn f<'b>(x: *P<'static, 'b>) -> str<'static> {
+    x.p = x.q;
+    x.p.0
+}
+fn main() {
+    var r = "";
+    {
+        let s2 = format("y");
+        var v = P { p: ("a", s2[..]), q: (s2[..], "b") };
+        r = f(&v);
+    }
+    print(r, "\n");
+}
+
+// error: can't store `x.q` in `x.p`: through `x`, a `P` may only take views of what it holds

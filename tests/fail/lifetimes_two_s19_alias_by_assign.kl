@@ -1,0 +1,15 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s19): a read-only 'a view made
+// to alias the writable 'b view by a part assignment, then a callee
+// writes one and reads the other. The design expects: REF cannot use `x`
+// while a writable view of `x` is in use (main's loans, at the caller).
+
+struct RW<'a, 'b> { r: *'a const i64, w: *'b i64 }
+fn f<'a, 'b>(s: *RW<'a, 'b>) -> i64 { let v = s.r; *s.w = 5; *v }
+fn main() {
+    var x = 1; var y = 2;
+    var s = RW { r: &y, w: &x };
+    s.r = &x;
+    print(f(&s), "\n");
+}
+
+// error: cannot use `x` while a writable view of `x` is in use

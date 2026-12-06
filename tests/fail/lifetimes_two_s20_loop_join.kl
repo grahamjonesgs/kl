@@ -1,0 +1,20 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s20): a part assignment in a
+// loop: the record after the loop is the join's union. The design
+// expects: REF `s2` dropped while a view of it is in use (the join keeps
+// the union).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    {
+        let s2 = format("y");
+        var t = Two { x: s1[..], y: s2[..] };
+        var i = 0;
+        while i < 2 { if i == 1 { t.x = t.y; } i += 1; }
+        r = t.x;
+    }
+    print(r, "\n");
+}
+
+// error: `s2` is dropped here, at the end of its block, while a view of it is in use

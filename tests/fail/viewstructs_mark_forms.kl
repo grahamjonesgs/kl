@@ -2,7 +2,8 @@
 // a struct's or enum's declaration: two lifetimes, `'static` and a
 // lifetime after a type parameter are refused. (Milestone LT1: the
 // lifetime may be named in a field's type, a signature and a function's
-// generics; a second one is "not yet".)
+// generics; a second one is "not yet". Milestone LT1b-2: two are taken,
+// each view position of a field written with one of them.)
 
 struct Two<'a, 'b> {
     s: str,
@@ -32,6 +33,6 @@ fn get<'a>(lx: *const Lexer<'a>) -> str {
 fn main() {
 }
 
-// error: `'b` is a second lifetime: a struct or enum with two lifetimes isn't in Kl yet
+// error: `Two` has two lifetimes: say which `s` lives for
 // error: `'static` doesn't mark a struct
 // error: the mark `'a` comes first, before the type parameters

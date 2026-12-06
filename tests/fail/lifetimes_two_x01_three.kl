@@ -1,0 +1,8 @@
+// Milestone LT1b-2 (plan §38.30.6, probe x01): three lifetimes. The
+// design expects: REF `'c` is a third lifetime: a struct or enum with
+// more than two lifetimes isn't in Kl yet.
+
+struct T3<'a, 'b, 'c> { x: str<'a>, y: str<'b>, z: str<'c> }
+fn main() { let t = T3 { x: "x", y: "y", z: "z" }; print(t.z, "\n"); }
+
+// error: `'c` is a third lifetime: a struct or enum with more than two lifetimes isn't in Kl yet

@@ -1,0 +1,8 @@
+// Milestone LT1b-2 (plan §38.30.6, probe e05): one candidate: both of the
+// result's elided lifetimes are its (E2). Rust's twin prints `x lit`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn mk(x: str) -> Two { Two { x: x, y: "lit" } }
+fn main() { let a = format("x"); let t = mk(a[..]); print(t.x, " ", t.y, "\n"); }
+
+// out: x lit

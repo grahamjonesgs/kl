@@ -1,0 +1,20 @@
+// Milestone LT1b-2 (plan §38.30.6, probe c07): review m4 (m05): a
+// constructor's read-only 'a part holds a writable loan (LT1's cost too).
+// The design expects: REF cannot use `t` while a writable view of `t[..]`
+// is in use (LD272: the result's writable flag).
+
+struct P<'a, 'o> { src: str<'a>, out: *'o [dyn]i64 }
+fn mk<'a, 'o>(s: str<'a>, o: *'o [dyn]i64) -> P<'a, 'o> { P { src: s, out: o } }
+impl<'a, 'o> P<'a, 'o> { fn emit(var self, n: i64) { self.out.push(n); } }
+fn main() {
+    let t = format("ab");
+    var o: [dyn]i64 = [];
+    {
+        var p = mk(t[..], &o);
+        print(t, "\n");
+        p.emit(1);
+    }
+    print(o.len, "\n");
+}
+
+// error: cannot use `t` while a writable view of `t[..]` is in use

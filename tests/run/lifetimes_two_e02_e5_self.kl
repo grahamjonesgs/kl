@@ -1,0 +1,9 @@
+// Milestone LT1b-2 (plan §38.30.6, probe e02): E5 on a two-lifetime
+// receiver: the receiver's own lifetime (Rust's rule 3). Rust's twin
+// prints `x`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl Two { fn first(self) -> str { self.x } }
+fn main() { let a = format("x"); let b = format("y"); let t = Two { x: a[..], y: b[..] }; print(t.first(), "\n"); }
+
+// out: x

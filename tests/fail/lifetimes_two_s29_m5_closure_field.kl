@@ -1,0 +1,17 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s29): review m5 (m07): a view
+// closure in a T field of a two-lifetime declaration: no records, whole
+// sets. The design expects: REF `s2` moved while a view of it is in use
+// (whole sets: LD273).
+
+struct W<'a, 'b, T> { t: T, x: str<'a>, y: str<'b> }
+fn wrap<'a, 'b, T>(t: T, x: str<'a>, y: str<'b>) -> W<'a, 'b, T> { W { t: t, x: x, y: y } }
+fn main() {
+    let s1 = format("x");
+    let s2 = format("y");
+    let w = wrap(|| print(s2, "\n"), s1[..], "");
+    let c = w.t;
+    drop(s2);
+    c();
+}
+
+// error: cannot move `s2` while a read-only view of `s2` is in use

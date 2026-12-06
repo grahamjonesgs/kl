@@ -1,0 +1,9 @@
+// Milestone LT1b-2 (plan §38.30.6, probe c02): a two-lifetime struct
+// inside an `Option` result (split only at the top). The design expects:
+// REF (LD113: an `Option<Two>` result is checked whole).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Option<Two<'a, 'b>> { Some(Two { x: x, y: y }) }
+fn main() { let a = format("x"); let b = format("y"); let t = mk(a[..], b[..]).unwrap(); print(t.x, "\n"); }
+
+// error: `mk` returns a view of what `x` views, which lives for `'a`, but its result lives for `'a` and `'b`

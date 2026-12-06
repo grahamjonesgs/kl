@@ -1,0 +1,13 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w12): `Two<'static, 'b>`: LD31
+// at the caller reads the 'static lifetime's set only. Rust's twin prints
+// `lit`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn keep<'b>(t: *const Two<'static, 'b>) -> str<'static> { t.x }
+fn main() {
+    var r = "";
+    { let s2 = format("y"); let t = Two { x: "lit", y: s2[..] }; r = keep(&t); }
+    print(r, "\n");
+}
+
+// out: lit

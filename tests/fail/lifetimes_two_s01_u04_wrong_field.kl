@@ -1,0 +1,10 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s01): u04: the 'b field returned
+// at 'a. The design expects: REF `gx` returns a view of what `t` holds,
+// which lives for `'b`, but its result lives for `'a` (Ev::Ret per
+// lifetime).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> { t.y }
+fn main() { let s = format("y"); let t = Two { x: "x", y: s[..] }; print(gx(&t), "\n"); }
+
+// error: `gx` returns a view of `t.y`, which lives for `'b`, but its result lives for `'a`

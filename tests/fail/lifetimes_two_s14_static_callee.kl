@@ -1,0 +1,9 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s14): a two-lifetime part
+// returned as 'static. The design expects: REF (Ev::Ret: `a isn't
+// `static).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn f<'a, 'b>(t: *const Two<'a, 'b>) -> str<'static> { t.x }
+fn main() { let s = format("x"); let t = Two { x: s[..], y: "y" }; print(f(&t), "\n"); }
+
+// error: `f` returns a view of `t.x`, which lives for `'a`, but its result lives for `'static`

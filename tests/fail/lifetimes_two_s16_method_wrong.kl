@@ -1,0 +1,13 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s16): a method returning its 'b
+// field at 'a. The design expects: REF (Ev::Ret per lifetime).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'a, 'b> Two<'a, 'b> { fn gx(self) -> str<'a> { self.y } }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let t = Two { x: s1[..], y: s2[..] }; r = t.gx(); }
+    print(r, "\n");
+}
+
+// error: `Two.gx` returns a view of `self.y`, which lives for `'b`, but its result lives for `'a`

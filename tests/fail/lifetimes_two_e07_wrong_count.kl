@@ -1,0 +1,9 @@
+// Milestone LT1b-2 (plan §38.30.6, probe e07): one lifetime written for
+// two (rustc E0107). The design expects: REF `Two` takes 2 lifetimes
+// (`'a`, `'b`): write both, or none to elide them.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn gx<'a>(t: *const Two<'a>) -> str<'a> { t.x }
+fn main() { let t = Two { x: "x", y: "y" }; print(gx(&t), "\n"); }
+
+// error: `Two` takes 2 lifetimes (`'a`, `'b`): write both, or none to elide them

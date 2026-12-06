@@ -1,0 +1,16 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s28 (with LT1x)): review M1
+// (m03): a store across lifetimes; LT1b-2a refuses it with LT1x too
+// (LD268). The design expects: REF (LT1b-2a: LD268's not yet; LT1b-2b: R1
+// (c) per lifetime).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn f<'a, 'b>(p: *Two<'a, 'b>) { p.x = p.y; }
+fn main() {
+    let s1 = format("x");
+    let s2 = format("y");
+    var t = Two { x: s1[..], y: s2[..] };
+    f(&t);
+    print(t.x, "\n");
+}
+
+// error: can't store `p.y` in `p.x`: through `p`, a `Two` may only take views of what it holds

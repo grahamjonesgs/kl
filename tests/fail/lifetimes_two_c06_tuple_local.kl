@@ -1,0 +1,13 @@
+// Milestone LT1b-2 (plan §38.30.6, probe c06): w05 with a tuple: main's
+// precision, unchanged (the governing rule; a later extension). The
+// design expects: REF `b` dropped while a view of it is in use (TH: one
+// set per value, main's).
+
+fn main() {
+    let a = format("xx");
+    var r = "";
+    { let b = format("yy"); let t = (a[..], b[..]); r = t.0; }
+    print(r, "\n");
+}
+
+// error: `b` is dropped here, at the end of its block, while a view of it is in use

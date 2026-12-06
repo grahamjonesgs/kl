@@ -1,0 +1,17 @@
+// Milestone LT1b-2 (plan §38.30.6, probe x03): w21: a view of a view
+// struct with another lifetime in one field (LT1b-3, the full split). The
+// design expects: REF `lx` holds views of two lifetimes in one place
+// (`*'p Lexer<'a>`): not yet.
+
+struct Lexer<'a> { src: str, pos: i64 }
+struct Parser<'p, 'a> { lx: *'p Lexer<'a>, n: i64 }
+fn src_of<'p, 'a>(p: *const Parser<'p, 'a>) -> str<'a> { p.lx.src }
+fn main() {
+    let t = format("ab");
+    var r = "";
+    var lx = Lexer { src: t[..], pos: 0 };
+    { let p = Parser { lx: &lx, n: 0 }; r = src_of(&p); }
+    print(r, "\n");
+}
+
+// error: `lx` holds views of two lifetimes in one place (`*'p Lexer<'a>`): Kl doesn't take that yet

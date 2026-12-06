@@ -1,0 +1,20 @@
+// Milestone LT1b-2 (plan §38.30.6, probe k01): Kl-only: the records
+// follow the part assignment (flow-sensitive, as Kl's whole locals
+// already are: main accepts `v = s2[..]; v = s1[..]; r = v`); rustc's NLL
+// keeps one region per field type (Polonius accepts). rustc refuses it:
+// Kl-only (plan §38.30.6).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    {
+        let s2 = format("y");
+        var t = Two { x: s2[..], y: "" };
+        t.x = s1[..];
+        r = t.x;
+    }
+    print(r, "\n");
+}
+
+// out: x

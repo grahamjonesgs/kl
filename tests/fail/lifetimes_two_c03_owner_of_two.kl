@@ -1,0 +1,9 @@
+// Milestone LT1b-2 (plan §38.30.6, probe c03): a `[dyn]` of two-lifetime
+// structs (an owner is one holder, LT-S). The design expects: REF (LD113:
+// what `v` holds is one held set).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn first<'a, 'b>(v: *const [dyn]Two<'a, 'b>) -> str<'a> { v[0].x }
+fn main() { var v: [dyn]Two = []; v.push(Two { x: "x", y: "y" }); print(first(&v), "\n"); }
+
+// error: `first` returns a view of what `v` holds, which lives for `'a` and `'b`, but its result lives for `'a`

@@ -1,0 +1,15 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s05 (with LT1x)): u11 in a
+// target with no writable view: the shape LT1x's cross-part case would
+// reach (its (c) must be per lifetime). The design expects: REF (R1 (c)
+// per lifetime).
+
+struct P<'a, 'b> { a: []'a const i64, c: []'b const i64 }
+fn f<'a, 'b: 'a>(p: *P<'a, 'b>) { p.a = p.c; }
+fn main() {
+    let x = [1, 2];
+    var p = P { a: x[..], c: x[..] };
+    { let z = [5]; p.c = z[..]; f(&p); p.c = x[..]; }
+    print(p.a[0], "\n");
+}
+
+// error: can't store `p.c` in `p.a`: through `p`, a `P` may only take views of what it holds

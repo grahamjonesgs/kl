@@ -1,0 +1,8 @@
+// Milestone LT1b-2 (plan §38.30.6, probe x02): a bound in the declaration
+// (LD132, kept). The design expects: REF `'a` as a declaration's bound:
+// Kl doesn't take a lifetime there yet.
+
+struct Two<'a, 'b: 'a> { x: str<'a>, y: str<'b> }
+fn main() { let t = Two { x: "x", y: "y" }; print(t.y, "\n"); }
+
+// error: `'a` as a declaration's bound: Kl doesn't take a lifetime there yet

@@ -1,0 +1,17 @@
+// Milestone LT1b-2 (plan §38.30.6, probe x05): an `Iterator` over a
+// two-lifetime struct (associated types and trait methods route as the
+// trait: not yet). The design expects: REF `'a` in an associated type of
+// a two-lifetime type: not yet.
+
+struct Words<'a, 'b> { src: str<'a>, pos: i64, sep: str<'b> }
+impl<'a, 'b> Iterator for Words<'a, 'b> {
+    type Item = str<'a>;
+    fn next(var self) -> Option<str<'a>> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos; self.pos = self.src.len;
+        Some(self.src[s..])
+    }
+}
+fn main() { let t = format("ab"); var w = Words { src: t[..], pos: 0, sep: " " }; print(w.next().unwrap(), "\n"); }
+
+// error: `'a` in a trait's method: Kl doesn't take a lifetime there yet

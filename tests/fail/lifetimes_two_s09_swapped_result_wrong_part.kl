@@ -1,0 +1,15 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s09): w14's result read at the
+// part that holds the 'b text (the call-result records map lifetimes, not
+// field names). The design expects: REF `s2` dropped while a view of it
+// is in use.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'b, 'a> { Two { x: t.y, y: t.x } }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let u = sw(Two { x: s1[..], y: s2[..] }); r = u.x; }
+    print(r, "\n");
+}
+
+// error: `s2` is dropped here, at the end of its block, while a view of it is in use

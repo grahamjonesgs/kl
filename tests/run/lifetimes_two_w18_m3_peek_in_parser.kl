@@ -1,0 +1,34 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w18 (with LT1x)): review m3
+// (m04): LT1x's peek inside q95's Parser<'a, 'o>: re-seeding after the
+// merge (LD270) and arguments narrowed at the call (LD271). Rust's twin
+// prints `b 1`.
+
+struct Lexer<'a> { src: str<'a>, pos: i64, peeked: Option<str<'a>> }
+impl<'a> Lexer<'a> {
+    fn next_word(var self) -> Option<str<'a>> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str<'a>> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+}
+struct Parser<'a, 'o> { lx: Lexer<'a>, out: *'o [dyn]i64 }
+impl<'a, 'o> Parser<'a, 'o> {
+    fn word(var self) -> Option<str<'a>> {
+        if self.lx.peek().is_some() { self.out.push(1); }
+        self.lx.next_word()
+    }
+}
+fn main() {
+    let t = format("ab");
+    var o: [dyn]i64 = [];
+    var p = Parser { lx: Lexer { src: t[..], pos: 0, peeked: None }, out: &o };
+    let w = p.word();
+    print(w.unwrap(), " ", o.len, "\n");
+}
+
+// out: b 1

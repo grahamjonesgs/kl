@@ -1,0 +1,10 @@
+// Milestone LT1b-2 (plan §38.30.6, probe c04): a view of a two-lifetime
+// struct returned (LT1's whole-set rule refuses the one-lifetime form
+// too). The design expects: REF `id` returns a view of what `p` views,
+// which lives for `'r`, but its result lives for `'r`, `'a` and `'b`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn id<'r, 'a, 'b>(p: *'r const Two<'a, 'b>) -> *'r const Two<'a, 'b> { p }
+fn main() { let t = Two { x: "x", y: "y" }; let q = id(&t); print(q.x, "\n"); }
+
+// error: `id` returns a view of what `p` views, which lives for `'r`, but its result lives for `'r` and `'a` and `'b`

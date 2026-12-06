@@ -1,0 +1,14 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s12): a `Drop` that reads the 'b
+// part runs after the 'b text is gone. The design expects: REF `s2`
+// dropped while a view of it is in use (the drop uses the whole set).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl Drop for Two { fn drop(var self) { print(self.y.len, "\n"); } }
+fn main() {
+    let s1 = format("x");
+    var t = Two { x: s1[..], y: "" };
+    { let s2 = format("y"); t.y = s2[..]; }
+    print(t.x, "\n");
+}
+
+// error: `s2` is dropped here, at the end of its block, while a view of it is in use

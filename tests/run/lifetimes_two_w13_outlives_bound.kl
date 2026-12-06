@@ -1,0 +1,13 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w13): `'b: 'a` declared: the 'b
+// field returned at 'a (the outlives closure). Rust's twin prints `y`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn gy<'a, 'b: 'a>(t: *const Two<'a, 'b>) -> str<'a> { t.y }
+fn main() {
+    let s1 = format("x");
+    let s2 = format("y");
+    let t = Two { x: s1[..], y: s2[..] };
+    print(gy(&t), "\n");
+}
+
+// out: y

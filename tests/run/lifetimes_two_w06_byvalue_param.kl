@@ -1,0 +1,13 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w06): a by-value parameter of a
+// two-lifetime struct, its 'a field returned. Rust's twin prints `x`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn gx<'a, 'b>(t: Two<'a, 'b>) -> str<'a> { t.x }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let t = Two { x: s1[..], y: s2[..] }; r = gx(t); }
+    print(r, "\n");
+}
+
+// out: x

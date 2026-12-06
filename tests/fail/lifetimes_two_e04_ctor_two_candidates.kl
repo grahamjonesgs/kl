@@ -1,0 +1,10 @@
+// Milestone LT1b-2 (plan §38.30.6, probe e04): an elided constructor of
+// two inputs (main's two-candidate error; rustc E0106). The design
+// expects: REF `mk` returns a view, but has 2 view parameters it could
+// view (`x`, `y`): name the lifetime.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn mk(x: str, y: str) -> Two { Two { x: x, y: y } }
+fn main() { let a = format("x"); let b = format("y"); let t = mk(a[..], b[..]); print(t.x, "\n"); }
+
+// error: `mk` returns a view (Two), but has 2 view parameters it could view (`x`, `y`): callers couldn't tell which one the result views

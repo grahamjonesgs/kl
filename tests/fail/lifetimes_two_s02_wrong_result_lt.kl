@@ -1,0 +1,14 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s02): a function relating 'a and
+// 'b wrongly: the 'a field returned at 'b, the 'a text gone. The design
+// expects: REF (Ev::Ret per lifetime).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn gy<'a, 'b>(t: *const Two<'a, 'b>) -> str<'b> { t.x }
+fn main() {
+    let s2 = format("y");
+    var r = "";
+    { let s1 = format("x"); let t = Two { x: s1[..], y: s2[..] }; r = gy(&t); }
+    print(r, "\n");
+}
+
+// error: `gy` returns a view of `t.x`, which lives for `'a`, but its result lives for `'b`

@@ -235,3 +235,208 @@ fn main() {}
     }
     assert_eq!(regions(&p, "lit").ret, Ret::Labels(vec![STATIC]));
 }
+
+// ---- LT1b-2b: the checker ---------------------------------------------------
+
+fn accepted(text: &str) {
+    let e = errors(text);
+    assert!(e.is_empty(), "{e:?}");
+}
+
+fn refused(text: &str) -> Vec<String> {
+    let e = errors(text);
+    assert!(!e.is_empty(), "accepted");
+    e
+}
+
+/// The events of function `name`'s graph, as text.
+fn events(p: &crate::hir::Program, name: &str) -> Vec<String> {
+    let i = p.funcs.iter().position(|f| f.name == name || f.name.ends_with(&format!(".{name}"))).unwrap_or_else(|| panic!("no {name}"));
+    crate::borrow::cfg_events(p, i, &std::collections::BTreeSet::new())
+}
+
+const TWO: &str = "struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\n";
+
+#[test]
+fn narrowing_reads_one_lifetimes_records() {
+    // w05: a local's `'a` part outlives the `'b` text (an intersection with
+    // the literal's records).
+    accepted(&format!("{TWO}fn main() {{
+    let s1 = format(\"x\");
+    var r = \"\";
+    {{ let s2 = format(\"y\"); let t = Two {{ x: s1[..], y: s2[..] }}; r = t.x; }}
+    print(r, \"\\n\");
+}}
+"));
+    // The `'b` part read keeps `s2` (refused).
+    refused(&format!("{TWO}fn main() {{
+    let s1 = format(\"x\");
+    var r = \"\";
+    {{ let s2 = format(\"y\"); let t = Two {{ x: s1[..], y: s2[..] }}; r = t.y; }}
+    print(r, \"\\n\");
+}}
+"));
+    // The narrowing is the defining `Part`'s own field.
+    let p = ok(&format!("{TWO}fn f(t: Two) -> i64 {{ let r = t.x; r.len }}\nfn main() {{ print(f(Two {{ x: \"a\", y: \"b\" }}), \"\\n\"); }}\n"));
+    let ev = events(&p, "f");
+    assert!(ev.iter().any(|e| e.starts_with("Part") && e.contains("narrow: Some([[0]])")), "{ev:?}");
+    // No record (a parameter of a `(Two, i64)`, LT1's whole): no narrowing
+    // to find; a tuple isn't split.
+    let p = ok(&format!("{TWO}fn f(t: (Two, i64)) -> i64 {{ let r = t.0.x; r.len }}\nfn main() {{ print(f((Two {{ x: \"a\", y: \"b\" }}, 1)), \"\\n\"); }}\n"));
+    assert!(events(&p, "f").iter().any(|e| e.contains("narrow: Some([[0, 0]])")));
+}
+
+#[test]
+fn split_parameters_placeholders_and_records() {
+    // w10 (q95): the `'a` tokens' placeholder is read-only, `'o`'s writable;
+    // the call passes `Ev::Args`.
+    accepted("struct Token<'a> { text: str, at: i64 }
+struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer {
+    fn next(var self) -> Token {
+        let start = self.pos;
+        self.pos = self.src.len;
+        Token { text: self.src[start..self.pos], at: start }
+    }
+}
+struct Parser<'a, 'o> { lx: Lexer<'a>, out: *'o [dyn]i64 }
+impl<'a, 'o> Parser<'a, 'o> {
+    fn add(var self, k: Token<'a>, v: Token<'a>) { self.out.push(k.at); self.out.push(v.text.len); }
+    fn run(var self) { let k = self.lx.next(); let v = self.lx.next(); self.add(k, v); }
+}
+fn main() {
+    let text = format(\"key value\");
+    var out: [dyn]i64 = [];
+    var p = Parser { lx: Lexer { src: text[..], pos: 0 }, out: &out };
+    p.run();
+    print(out[0], \"\\n\");
+}
+");
+    // A split view parameter's `ParamHeld` and a by-value one's `Param`.
+    let p = ok(&format!("{TWO}fn v<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {{ t.x }}\nfn b<'a, 'b>(t: Two<'a, 'b>) -> str<'b> {{ t.y }}\nfn main() {{}}\n"));
+    assert!(events(&p, "v").iter().any(|e| e.starts_with("ParamHeld")));
+    assert!(events(&p, "b").iter().any(|e| e.starts_with("Param(")));
+}
+
+#[test]
+fn returned_per_lifetime() {
+    // u05 accepted, u04 refused, by the part's lifetime.
+    ok(&format!("{TWO}fn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {{ t.x }}\nfn main() {{}}\n"));
+    let e = refused(&format!("{TWO}fn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {{ t.y }}\nfn main() {{}}\n"));
+    assert_eq!(e, vec!["`gx` returns a view of `t.y`, which lives for `'b`, but its result lives for `'a`"]);
+    // `'b: 'a`: the `'b` part at `'a`.
+    ok(&format!("{TWO}fn gy<'a, 'b: 'a>(t: *const Two<'a, 'b>) -> str<'a> {{ t.y }}\nfn main() {{}}\n"));
+    // s08: a constructor crossing lifetimes, per the result's lifetime.
+    let e = refused(&format!("{TWO}fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> {{ Two {{ x: y, y: x }} }}\nfn main() {{}}\n"));
+    assert!(e[0].starts_with("`mk` returns a view of what `y` views, which lives for `'b`, but its result lives for `'a`"), "{e:?}");
+    // s10: a body swapping the parts.
+    refused(&format!("{TWO}fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'a, 'b> {{ Two {{ x: t.y, y: t.x }} }}\nfn main() {{}}\n"));
+    // w14: swapped lifetimes, swapped parts.
+    ok(&format!("{TWO}fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'b, 'a> {{ Two {{ x: t.y, y: t.x }} }}\nfn main() {{}}\n"));
+}
+
+#[test]
+fn call_results_records() {
+    // w07: a constructor's result's parts carry their own lifetimes.
+    let src = format!("{TWO}fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> {{ Two {{ x: x, y: y }} }}
+fn main() {{
+    let s1 = format(\"x\");
+    var r = \"\";
+    {{ let s2 = format(\"y\"); let t = mk(s1[..], s2[..]); r = t.x; print(t.y, \" \"); }}
+    print(r, \"\\n\");
+}}
+");
+    accepted(&src);
+    let p = ok(&src);
+    assert!(events(&p, "main").iter().any(|e| e.starts_with("Records")));
+    // s09: the result's `'b` part read past its text.
+    refused(&src.replace("r = t.x;", "r = t.y;"));
+}
+
+#[test]
+fn join_keeps_a_union() {
+    // s20: a part assigned on one path of a loop; the join's records are
+    // the union.
+    refused(&format!("{TWO}fn main() {{
+    let s1 = format(\"x\");
+    var r = \"\";
+    {{
+        let s2 = format(\"y\");
+        var t = Two {{ x: s1[..], y: s2[..] }};
+        var i = 0;
+        while i < 2 {{ r = t.x; if i == 0 {{ t.x = s2[..]; }} i += 1; }}
+    }}
+    print(r, \"\\n\");
+}}
+"));
+}
+
+#[test]
+fn static_per_lifetime() {
+    // w12 accepted, s13 refused: LD31 reads the `'static` lifetime's set.
+    let f = |a: &str| format!("{TWO}fn keep<'b>(t: *const Two<'static, 'b>) -> str<'static> {{ t.x }}
+fn main() {{
+    let s1 = format(\"x\");
+    var r = \"\";
+    {{ let s2 = format(\"y\"); let t = Two {{ x: {a}, y: s2[..] }}; r = keep(&t); }}
+    print(r, \"\\n\");
+}}
+");
+    accepted(&f("\"lit\""));
+    let e = refused(&f("s1[..]"));
+    assert!(e[0].starts_with("what `keep`'s parameter `t` holds in `t.x` is `'static`"), "{e:?}");
+}
+
+#[test]
+fn cross_part_stores_per_lifetime() {
+    // w15 (LT1x's c07): a store within `'a` (c′).
+    accepted("struct P<'a, 'b> { a: []'a const i64, b: []'a const i64, c: []'b const i64 }
+impl<'a, 'b> P<'a, 'b> { fn same(var self) { self.a = self.b; } }
+fn main() { let x = [1]; let y = [2]; let z = [3]; var p = P { a: x[..], b: y[..], c: z[..] }; p.same(); print(p.a[0], \"\\n\"); }
+");
+    // s05: across lifetimes, refused.
+    let e = errors("struct P<'a, 'b> { a: []'a const i64, b: []'a const i64, c: []'b const i64 }
+impl<'a, 'b> P<'a, 'b> { fn cross(var self) { self.a = self.c; } }
+fn main() {}
+");
+    assert_eq!(e.len(), 1);
+    // s26: a destination spanning both lifetimes, refused "not yet".
+    let f = compile("struct P<'a, 'b> { p: (str<'a>, str<'b>), q: (str<'a>, str<'b>) }
+fn f<'a, 'b>(x: *P<'a, 'b>) { x.p = x.q; }
+fn main() {}
+");
+    let d = f.diags.list.iter().find(|d| !d.warning).unwrap();
+    assert!(d.notes.iter().any(|n| n.1.contains("holds views of both of `P`'s lifetimes")), "{:?}", d.notes);
+}
+
+#[test]
+fn no_lt1b2_events_without_two_lifetimes() {
+    // §38.30.7 (3), B6: over LT1's, LT1x's and V-b1's run tests, no split
+    // placeholder's narrowing and no records.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/run");
+    let mut names: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "kl")).collect();
+    names.sort();
+    let mut n = 0;
+    for p in names.iter().filter(|p| {
+        let s = p.file_name().unwrap().to_string_lossy();
+        (s.starts_with("viewstructs") || s.starts_with("lifetimes") || s.starts_with("lts")) && !s.starts_with("lifetimes_two")
+    }) {
+        let text = std::fs::read_to_string(p).unwrap();
+        if text.contains("// c:") || text.contains("import ") {
+            continue;
+        }
+        let f = compile(&text);
+        let Some(prog) = f.prog else { continue };
+        assert!(prog.lt_leaves.is_empty());
+        for i in 0..prog.funcs.len() {
+            if prog.funcs[i].bodiless() {
+                continue;
+            }
+            for e in crate::borrow::cfg_events(&prog, i, &std::collections::BTreeSet::new()) {
+                assert!(!e.contains("narrow: Some") && !e.starts_with("Records"), "{}: {}: {e}", p.display(), prog.funcs[i].name);
+            }
+        }
+        n += 1;
+    }
+    assert!(n > 40, "sampled {n}");
+}

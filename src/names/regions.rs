@@ -80,6 +80,17 @@ impl FnRegions {
         ls.iter().any(|&y| self.ret_labels().iter().any(|&x| x != STATIC && self.outlives(y, x)))
     }
 
+    /// Does a lifetime of `ls` reach the result lifetime `x` (milestone
+    /// LT1b-2's per-lifetime routing, LD256: `'y: 'x`, `x` not `'static`)?
+    pub fn reaches_label(&self, ls: &[u32], x: u32) -> bool {
+        x != STATIC && ls.iter().any(|&y| self.outlives(y, x))
+    }
+
+    /// The result's lifetimes (milestone LT1b-2).
+    pub fn ret_lts(&self) -> &[u32] {
+        self.ret_labels()
+    }
+
     /// Does the result route from parameter `k` (own or held)?
     pub fn routes(&self, k: usize) -> bool {
         match &self.ret {
@@ -107,7 +118,10 @@ impl FnRegions {
 
     /// May a loan of parameter `k`'s placeholder (its own, or its held
     /// one) be returned: every lifetime of it outlives every lifetime of
-    /// the result (LD113's whole-set rule; `Ev::Ret` by labels)?
+    /// the result (LD113's whole-set rule; `Ev::Ret` by labels)? (The
+    /// checker's is per placeholder since milestone LT1b-2, loans.rs
+    /// `returned_by`; the unit tests ask it.)
+    #[cfg(test)]
     pub fn lives_for_ret(&self, k: usize, held: bool) -> bool {
         match &self.ret {
             Ret::E6Pending(p) => *p == k,
@@ -182,20 +196,6 @@ impl FnRegions {
 
     pub fn show(&self, l: u32) -> String {
         format!("'{}", self.names[l as usize])
-    }
-
-    /// The result's lifetimes, shown (for messages).
-    pub fn ret_shown(&self) -> String {
-        if let Ret::E6Pending(_) = self.ret {
-            return "its view parameter's (elided)".to_string();
-        }
-        self.ret_labels().iter().map(|&l| format!("`{}`", self.show(l))).collect::<Vec<_>>().join(" and ")
-    }
-
-    /// The lifetimes of parameter `k`'s placeholder, shown.
-    pub fn labels_shown(&self, k: usize, held: bool) -> String {
-        let ls = if held { &self.held[k] } else { &self.own[k] };
-        ls.iter().map(|&l| format!("`{}`", self.show(l))).collect::<Vec<_>>().join(" and ")
     }
 }
 

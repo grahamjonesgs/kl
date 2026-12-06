@@ -1,0 +1,13 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w05): a local's 'a part read
+// out, used after the 'b text is gone (read per lifetime). Rust's twin
+// prints `x`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let t = Two { x: s1[..], y: s2[..] }; r = t.x; }
+    print(r, "\n");
+}
+
+// out: x

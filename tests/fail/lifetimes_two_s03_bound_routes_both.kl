@@ -1,0 +1,15 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s03): `'b: 'a`: the 'a result
+// carries the 'b set at the caller (LD33's routing), so the 'b text can't
+// go first. The design expects: REF `s2` dropped while a view of it is in
+// use (the result at `a routes `b too).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn gy<'a, 'b: 'a>(t: *const Two<'a, 'b>) -> str<'a> { t.y }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let t = Two { x: s1[..], y: s2[..] }; r = gy(&t); }
+    print(r, "\n");
+}
+
+// error: `s2` is dropped here, at the end of its block, while a view of it is in use

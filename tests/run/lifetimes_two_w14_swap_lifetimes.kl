@@ -1,0 +1,14 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w14): a result whose lifetimes
+// are the argument's swapped: each part of the result read per its own
+// lifetime. Rust's twin prints `x`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'b, 'a> { Two { x: t.y, y: t.x } }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let u = sw(Two { x: s1[..], y: s2[..] }); r = u.y; }
+    print(r, "\n");
+}
+
+// out: x

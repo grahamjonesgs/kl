@@ -1,0 +1,14 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w07): a constructor: the
+// result's parts carry their own lifetimes (call-result records). Rust's
+// twin prints `y x`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> { Two { x: x, y: y } }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let t = mk(s1[..], s2[..]); r = t.x; print(t.y, " "); }
+    print(r, "\n");
+}
+
+// out: y x

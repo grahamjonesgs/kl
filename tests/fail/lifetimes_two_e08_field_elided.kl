@@ -1,0 +1,8 @@
+// Milestone LT1b-2 (plan §38.30.6, probe e08): E7 with two lifetimes: an
+// elided field position (rustc E0106). The design expects: REF `Two` has
+// two lifetimes: say which `y` lives for.
+
+struct Two<'a, 'b> { x: str<'a>, y: str }
+fn main() { let t = Two { x: "x", y: "y" }; print(t.y, "\n"); }
+
+// error: `Two` has two lifetimes: say which `y` lives for

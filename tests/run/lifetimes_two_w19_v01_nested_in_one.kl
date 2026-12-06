@@ -1,0 +1,17 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w19 (with LT1x)): verification
+// n-c (r2/v01): Two<'a, 'a> inside a one-lifetime O<'a>: keyed on the
+// root, LT1x's (c) and no narrowing. Rust's twin prints `x y`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+struct O<'a> { t: Two<'a, 'a>, n: i64 }
+fn f<'a>(p: *O<'a>) { p.t.x = p.t.y; }
+fn main() {
+    let s1 = format("x");
+    let s2 = format("y");
+    var o = O { t: Two { x: s1[..], y: s2[..] }, n: 0 };
+    let a = o.t.x;
+    f(&o);
+    print(a, " ", o.t.x, "\n");
+}
+
+// out: x y

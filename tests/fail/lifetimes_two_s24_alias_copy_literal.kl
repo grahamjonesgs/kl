@@ -1,0 +1,17 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s24): a copy of the writable 'b
+// view given as the read-only 'a view: TH refuses the literal, so the
+// callee's per-lifetime placeholders never alias. The design expects: REF
+// this tuple holds two views of `x`, and one of them is writable (TH at
+// the literal).
+
+struct RW<'a, 'b> { r: *'a const i64, w: *'b i64 }
+fn f<'a, 'b>(s: *RW<'a, 'b>) -> i64 { let v = s.r; *s.w = 5; *v }
+fn main() {
+    var x = 1;
+    let w: *i64 = &x;
+    let r: *const i64 = w;
+    var s = RW { r: r, w: w };
+    print(f(&s), "\n");
+}
+
+// error: this tuple holds two views of `x`, and one of them is writable

@@ -1,0 +1,19 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s06): swaps across the two parts
+// of a local, then the 'a part (now the 'b text) read past its text. The
+// design expects: REF `s2` dropped while a view of it is in use (records
+// follow the part assignments).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    {
+        let s2 = format("y");
+        var t = Two { x: s1[..], y: s2[..] };
+        let k = t.x; t.x = t.y; t.y = k;
+        r = t.x;
+    }
+    print(r, "\n");
+}
+
+// error: `s2` is dropped here, at the end of its block, while a view of it is in use

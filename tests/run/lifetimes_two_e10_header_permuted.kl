@@ -1,0 +1,14 @@
+// Milestone LT1b-2 (plan §38.30.6, probe e10): an `impl` header naming
+// the lifetimes in another order (bound by position). Rust's twin prints
+// `y`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'p, 'q> Two<'q, 'p> { fn gy(self) -> str<'p> { self.y } }
+fn main() {
+    let s2 = format("y");
+    var r = "";
+    { let s1 = format("x"); let t = Two { x: s1[..], y: s2[..] }; r = t.gy(); }
+    print(r, "\n");
+}
+
+// out: y

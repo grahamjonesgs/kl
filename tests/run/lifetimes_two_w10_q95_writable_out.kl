@@ -1,0 +1,32 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w10): q95 (§37.20's cost):
+// tokens of the read-only 'a passed to a `var self` method while 'o is
+// writable (per-lifetime writable flags). Rust's twin prints `0 5`.
+
+struct Token<'a> { text: str, at: i64 }
+struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer {
+    fn next(var self) -> Token {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Token { text: self.src[start..self.pos], at: start }
+    }
+}
+struct Parser<'a, 'o> { lx: Lexer<'a>, out: *'o [dyn]i64 }
+impl<'a, 'o> Parser<'a, 'o> {
+    fn add(var self, k: Token<'a>, v: Token<'a>) { self.out.push(k.at); self.out.push(v.text.len); }
+    fn run(var self) {
+        let k = self.lx.next();
+        let v = self.lx.next();
+        self.add(k, v);
+    }
+}
+fn main() {
+    let text = format("key value");
+    var out: [dyn]i64 = [];
+    var p = Parser { lx: Lexer { src: text[..], pos: 0 }, out: &out };
+    p.run();
+    print(out[0], " ", out[1], "\n");
+}
+
+// out: 0 5

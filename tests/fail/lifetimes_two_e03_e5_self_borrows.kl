@@ -1,0 +1,16 @@
+// Milestone LT1b-2 (plan §38.30.6, probe e03): e02's result keeps the
+// receiver borrowed, as rustc's rule 3 does (E0506). The design expects:
+// REF cannot write `t.y` while a view of `t` is in use (the result is the
+// receiver's).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl Two { fn first(self) -> str { self.x } }
+fn main() {
+    let a = format("x"); let b = format("y");
+    var t = Two { x: a[..], y: b[..] };
+    let r = t.first();
+    t.y = "";
+    print(r, "\n");
+}
+
+// error: cannot assign to `t.y` while a read-only view of `t` is in use

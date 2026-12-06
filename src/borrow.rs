@@ -916,11 +916,22 @@ pub enum Ev {
     /// `dst` (a call's result, just made) is a tuple value of type `ty`
     /// (milestone TH, §31.3): its elements are apart (the callee made it).
     Valid { dst: Var, ty: Type },
+    /// `dst` (a call's result of a split two-lifetime type `ty`, just made
+    /// of `per`'s loans) holds at the leaves of each lifetime `k` the
+    /// loans of `per[k]`, what the call routed to it (milestone LT1b-2,
+    /// plan §38.30.3 R3, LD257): its records, as a parameter's are seeded.
+    Records { dst: Var, ty: Type, per: [Var; 2] },
     /// `dst` (just given the loans of `src`) is the part of `src`'s value
     /// at `path` (milestone TH, plan §31): an element of a tuple (`t.0`,
     /// a pattern's `(x, _)`), a variant's value; `exact` unless the path
     /// stops short of it (through what a view or an owner holds).
-    Part { dst: Var, src: Var, path: Vec<u32>, exact: bool },
+    /// `narrow` (milestone LT1b-2, plan §38.30.3 R2, LD253, LD269): the
+    /// part is of a split two-lifetime value, of one of its lifetimes:
+    /// `dst`'s loans are kept only where the records (`eloans`) of the
+    /// variable TH's transfer reads hold them, at these paths (each
+    /// path's longest recorded prefix, or all of that variable's loans).
+    /// Only the `Part` that defines `dst` narrows it, never later.
+    Part { dst: Var, src: Var, path: Vec<u32>, exact: bool, narrow: Option<Vec<Vec<u32>>> },
     /// A value given to the element at `at` of a tuple holding views (`t.0
     /// = v`, milestone TH): `new` (None: it holds no view), checked against
     /// `old`, the tuple's value before; `write` when the element or another
@@ -1960,6 +1971,90 @@ impl<'a> Builder<'a> {
     /// The held loans of the view of a view struct in `v` (milestone V-b,
     /// plan §37.4.2), a snapshot; failing closed (VB39) where borrow.rs
     /// can't find them: an error, and the view's own loans.
+    /// Milestone LT1b-2 (plan §38.30.3 R2, LD253, LD269, LD273): the
+    /// narrowing of a part read at `path` of a value of type `ty`: walking
+    /// through tuples, `Option`s and `Result`s to the first split
+    /// two-lifetime declaration (the read's root: never below a
+    /// one-lifetime declaration or a two-lifetime instance kept whole),
+    /// the lifetimes of its leaves at, under or around the rest of the
+    /// path; when that is one lifetime, the paths of all its leaves there.
+    /// None otherwise: a part of both lifetimes, or of none.
+    fn narrow_of(&self, ty: Option<&Type>, path: &[u32]) -> Option<Vec<Vec<u32>>> {
+        if self.prog.lt_leaves.is_empty() {
+            return None;
+        }
+        let d = self.prog.defs();
+        let mut t = ty?.clone();
+        let mut i = 0;
+        let leaves = loop {
+            if let Some(l) = self.prog.split_leaves(&t) {
+                break l;
+            }
+            t = match &t {
+                Type::Struct(sid) if d.structs[*sid].tuple => {
+                    let k = *path.get(i)?;
+                    i += 1;
+                    d.structs[*sid].fields.get(k as usize)?.1.clone()
+                }
+                Type::Tagged(eid) if d.enums[*eid].generic.is_some() => {
+                    let v = *path.get(i)?;
+                    let k = *path.get(i + 1)?;
+                    if v & VARIANT == 0 {
+                        return None;
+                    }
+                    i += 2;
+                    d.enums[*eid].variants.get((v & !VARIANT) as usize)?.fields.get(k as usize)?.clone()
+                }
+                _ => return None,
+            };
+        };
+        let (base, rest) = path.split_at(i);
+        let lts: BTreeSet<u8> = leaves.iter().filter(|(p, _)| p.starts_with(rest) || rest.starts_with(p)).map(|x| x.1).collect();
+        let [k] = lts.into_iter().collect::<Vec<u8>>()[..] else { return None };
+        Some(leaves.iter().filter(|x| x.1 == k).map(|(p, _)| base.iter().chain(p).copied().collect()).collect())
+    }
+
+    /// Milestone LT1b-2 (R3, LD256): what the split value `base` (of the
+    /// declaration type `ty`) holds at the lifetimes `lts`: `base` itself
+    /// for both, a variable narrowed to the records of their leaves
+    /// (`Ev::Part`'s narrowing, defined here) for one, none for none.
+    fn narrow_to(&mut self, base: Var, ty: &Type, lts: &BTreeSet<u8>) -> Var {
+        if lts.len() >= 2 {
+            return base;
+        }
+        let Some(leaves) = self.prog.split_leaves(ty) else { return base };
+        if lts.is_empty() {
+            return self.static_var();
+        }
+        let paths: Vec<Vec<u32>> = leaves.iter().filter(|x| lts.contains(&x.1)).map(|x| x.0.clone()).collect();
+        let n = self.temp();
+        self.set_base(n, base);
+        self.emit(Ev::Copy { dst: n, srcs: vec![base] });
+        self.emit(Ev::Part { dst: n, src: base, path: Vec::new(), exact: true, narrow: Some(paths) });
+        n
+    }
+
+    /// The parts of lifetime `k` of a split declaration `ty`, for
+    /// messages (milestone LT1b-2): `t.x`, `t.{x, z}`.
+    fn lt_parts(&self, ty: &Type, k: u8, name: &str) -> String {
+        let mut fs: Vec<String> = Vec::new();
+        if let (Some(leaves), Type::Struct(sid)) = (self.prog.split_leaves(ty), ty) {
+            for (p, j) in leaves {
+                if *j == k
+                    && let Some((n, _)) = p.first().and_then(|x| self.prog.structs[*sid].fields.get(*x as usize))
+                    && !fs.contains(n)
+                {
+                    fs.push(n.clone());
+                }
+            }
+        }
+        match &fs[..] {
+            [one] => format!("`{name}.{one}`"),
+            [] => format!("`{name}`"),
+            many => format!("`{name}.{{{}}}`", many.join(", ")),
+        }
+    }
+
     /// `Ev::Fresh(v)`, in a program with a view struct (Vbf-22).
     fn fresh(&mut self, v: Var) {
         if self.any_vs {
@@ -2674,7 +2769,7 @@ impl<'a> Builder<'a> {
                             let t = self.temp();
                             self.emit(Ev::Copy { dst: t, srcs: vec![*h] });
                             if !path.is_empty() {
-                                self.emit(Ev::Part { dst: t, src: *h, path: path.clone(), exact: true });
+                                self.emit(Ev::Part { dst: t, src: *h, path: path.clone(), exact: true, narrow: None });
                             }
                             Some(t)
                         }
@@ -2767,7 +2862,7 @@ impl<'a> Builder<'a> {
                     me.emit(Ev::Copy { dst: t, srcs: vec![*lv] });
                     // (Inside a leaf, milestone LT-S: inexact, LT0i's NIT 3.)
                     if let Some((_, at, _, in_leaf)) = at {
-                        me.emit(Ev::Part { dst: t, src: *lv, path: at.clone(), exact: !*in_leaf });
+                        me.emit(Ev::Part { dst: t, src: *lv, path: at.clone(), exact: !*in_leaf, narrow: None });
                     }
                     t
                 }
@@ -2777,7 +2872,7 @@ impl<'a> Builder<'a> {
                     let t = me.temp();
                     me.emit(Ev::Copy { dst: t, srcs: vec![h] });
                     if !path.is_empty() {
-                        me.emit(Ev::Part { dst: t, src: h, path: path.clone(), exact: true });
+                        me.emit(Ev::Part { dst: t, src: h, path: path.clone(), exact: true, narrow: None });
                     }
                     t
                 }
@@ -2926,7 +3021,7 @@ impl<'a> Builder<'a> {
             let t = me.temp();
             me.emit(Ev::Copy { dst: t, srcs: vec![src] });
             if let Some((path, exact)) = path {
-                me.emit(Ev::Part { dst: t, src, path, exact });
+                me.emit(Ev::Part { dst: t, src, path, exact, narrow: None });
             }
             t
         };
@@ -3353,7 +3448,7 @@ impl<'a> Builder<'a> {
                     let h = self.held_or_fail(wv, x.span, &w.ty);
                     let ht = self.temp();
                     self.emit(Ev::Copy { dst: ht, srcs: vec![h] });
-                    self.emit(Ev::Part { dst: ht, src: h, path, exact: false });
+                    self.emit(Ev::Part { dst: ht, src: h, path, exact: false, narrow: None });
                     (p, ht)
                 } else if let Some(op) = owner_place(x, &d)
                     && let Some(lv) = self.local_var[op.id]
@@ -3361,7 +3456,7 @@ impl<'a> Builder<'a> {
                     let p = self.place(x);
                     let ht = self.temp();
                     self.emit(Ev::Copy { dst: ht, srcs: vec![lv] });
-                    self.emit(Ev::Part { dst: ht, src: lv, path: op.at, exact: false });
+                    self.emit(Ev::Part { dst: ht, src: lv, path: op.at, exact: false, narrow: None });
                     (p, ht)
                 } else if let Some((w, path)) = held_path(x, &d) {
                     let wv = self.view(w);
@@ -3370,7 +3465,8 @@ impl<'a> Builder<'a> {
                     let ht = self.temp();
                     self.emit(Ev::Copy { dst: ht, srcs: vec![h] });
                     if !path.is_empty() {
-                        self.emit(Ev::Part { dst: ht, src: h, path, exact: true });
+                        let narrow = self.narrow_of(crate::types::viewed_struct(&w.ty, &d).as_ref(), &path);
+                        self.emit(Ev::Part { dst: ht, src: h, path, exact: true, narrow });
                     }
                     (p, ht)
                 } else if let Some(root) = tuple_root(x, &d).filter(|r| !is_place(r))
@@ -3382,7 +3478,8 @@ impl<'a> Builder<'a> {
                     self.write(p.clone(), root.span, WriteKind::Remake);
                     let ht = self.temp();
                     self.emit(Ev::Copy { dst: ht, srcs: vec![v] });
-                    self.emit(Ev::Part { dst: ht, src: v, path, exact: true });
+                    let narrow = self.narrow_of(Some(&root.ty), &path);
+                    self.emit(Ev::Part { dst: ht, src: v, path, exact: true, narrow });
                     (p, ht)
                 } else if is_place(x) {
                     let root = tuple_root(x, &d).unwrap_or(x);
@@ -3398,7 +3495,8 @@ impl<'a> Builder<'a> {
                             if let Some(path) = elem_path(x, root).filter(|p| !p.is_empty()) {
                                 let h2 = self.temp();
                                 self.emit(Ev::Copy { dst: h2, srcs: vec![ht] });
-                                self.emit(Ev::Part { dst: h2, src: ht, path, exact: true });
+                                let narrow = self.narrow_of(Some(&root.ty), &path);
+                                self.emit(Ev::Part { dst: h2, src: ht, path, exact: true, narrow });
                                 let d = self.borrow(p, &ty, e.span, reserved);
                                 let t = self.temp();
                                 self.set_base(t, d);
@@ -3902,6 +4000,16 @@ impl<'a> Builder<'a> {
                     let ft = self.prog.enums[*eid].variants.get(*vi).and_then(|var| var.fields.get(k)).unwrap_or(&x.ty);
                     fields.push((vec![VARIANT | *vi as u32, k as u32], v, !view_writes(ft, &d)));
                 }
+                // (Milestone LT1b-2: a split two-lifetime enum's other
+                // variants' values hold nothing, so that a read of one
+                // lifetime finds their records, R2.)
+                if let Some(leaves) = self.prog.split_leaves(&e.ty) {
+                    for (p, _) in leaves {
+                        if p.len() >= 2 && p[0] != VARIANT | *vi as u32 && !fields.iter().any(|f| f.0[..] == p[..2]) {
+                            fields.push((p[..2].to_vec(), None, true));
+                        }
+                    }
+                }
                 // (A view instance's variant may own: milestone V-a.)
                 for x in xs {
                     self.consume(x);
@@ -4284,7 +4392,7 @@ impl<'a> Builder<'a> {
                         let h0 = self.held_or_fail(sv0, seq.span, &seq.ty);
                         let ht = self.temp();
                         self.emit(Ev::Copy { dst: ht, srcs: vec![h0] });
-                        self.emit(Ev::Part { dst: ht, src: h0, path: Vec::new(), exact: false });
+                        self.emit(Ev::Part { dst: ht, src: h0, path: Vec::new(), exact: false, narrow: None });
                         let site = self.site(seq.span, 5);
                         let defer = self.defer();
                         let bt = self.temp();
@@ -4384,7 +4492,7 @@ impl<'a> Builder<'a> {
                     self.set_base(t, h);
                     self.emit(Ev::Copy { dst: t, srcs: vec![h] });
                     if !path.is_empty() {
-                        self.emit(Ev::Part { dst: t, src: h, path, exact: true });
+                        self.emit(Ev::Part { dst: t, src: h, path, exact: true, narrow: None });
                     }
                     return Some(t);
                 }
@@ -4560,7 +4668,7 @@ impl<'a> Builder<'a> {
                 self.emit(Ev::Copy { dst: t, srcs: vec![v] });
                 if !std::ptr::eq(cap, e) {
                     let (path, exact) = self.tuple_path(e, cap);
-                    self.emit(Ev::Part { dst: t, src: v, path, exact });
+                    self.emit(Ev::Part { dst: t, src: v, path, exact, narrow: None });
                 } else if let H::Field(b, k) = &e.kind
                     && let H::Local(r) = b.kind
                     && let Some(&(h, pl)) = self.capture_held.get(&(r, *k))
@@ -4589,8 +4697,10 @@ impl<'a> Builder<'a> {
                 let t = self.temp();
                 self.set_base(t, h);
                 self.emit(Ev::Copy { dst: t, srcs: vec![h] });
+                // (Milestone LT1b-2, R2: of one lifetime of a split value.)
+                let narrow = self.narrow_of(crate::types::viewed_struct(&x.ty, &d).as_ref(), &path);
                 if !path.is_empty() {
-                    self.emit(Ev::Part { dst: t, src: h, path: path.clone(), exact: true });
+                    self.emit(Ev::Part { dst: t, src: h, path: path.clone(), exact: true, narrow: narrow.clone() });
                 }
                 // A view of a view struct read out (`self.lx` of a `*Lexer`
                 // field): its held loans are what this one's struct holds,
@@ -4599,7 +4709,7 @@ impl<'a> Builder<'a> {
                     let ht = self.temp();
                     self.emit(Ev::Copy { dst: ht, srcs: vec![h] });
                     if !path.is_empty() {
-                        self.emit(Ev::Part { dst: ht, src: h, path, exact: true });
+                        self.emit(Ev::Part { dst: ht, src: h, path, exact: true, narrow });
                     }
                     self.held_of.insert(t, ht);
                 }
@@ -4617,11 +4727,11 @@ impl<'a> Builder<'a> {
                 let t = self.temp();
                 self.set_base(t, lv);
                 self.emit(Ev::Copy { dst: t, srcs: vec![lv] });
-                self.emit(Ev::Part { dst: t, src: lv, path: op.at.clone(), exact: false });
+                self.emit(Ev::Part { dst: t, src: lv, path: op.at.clone(), exact: false, narrow: None });
                 if self.vs(&e.ty) {
                     let ht = self.temp();
                     self.emit(Ev::Copy { dst: ht, srcs: vec![lv] });
-                    self.emit(Ev::Part { dst: ht, src: lv, path: op.at, exact: false });
+                    self.emit(Ev::Part { dst: ht, src: lv, path: op.at, exact: false, narrow: None });
                     self.held_of.insert(t, ht);
                 }
                 if mode == Mode::Value && self.owner_type(&e.ty) {
@@ -4645,11 +4755,11 @@ impl<'a> Builder<'a> {
                 let t = self.temp();
                 self.set_base(t, h);
                 self.emit(Ev::Copy { dst: t, srcs: vec![h] });
-                self.emit(Ev::Part { dst: t, src: h, path: path.clone(), exact: false });
+                self.emit(Ev::Part { dst: t, src: h, path: path.clone(), exact: false, narrow: None });
                 if self.vs(&e.ty) {
                     let ht = self.temp();
                     self.emit(Ev::Copy { dst: ht, srcs: vec![h] });
-                    self.emit(Ev::Part { dst: ht, src: h, path, exact: false });
+                    self.emit(Ev::Part { dst: ht, src: h, path, exact: false, narrow: None });
                     self.held_of.insert(t, ht);
                 }
                 return Some(t);
@@ -4674,7 +4784,8 @@ impl<'a> Builder<'a> {
                     let t = self.temp();
                     self.set_base(t, v);
                     self.emit(Ev::Copy { dst: t, srcs: vec![v] });
-                    self.emit(Ev::Part { dst: t, src: v, path: path.clone(), exact: true });
+                    let narrow = self.narrow_of(Some(&root.ty), &path);
+                    self.emit(Ev::Part { dst: t, src: v, path: path.clone(), exact: true, narrow });
                     let pl = Place::Path(Path { root: Root::Temp(site), proj: path.iter().map(|k| Proj::Field(*k)).collect() });
                     let before = self.moves;
                     self.mov(pl, e, false);
@@ -4695,14 +4806,15 @@ impl<'a> Builder<'a> {
                 // (A chain of elements, by `tuple_root`; were it not, a part
                 // somewhere in the tuple, not exact: closed.)
                 let (path, exact) = elem_path(e, root).map_or((Vec::new(), false), |p| (p, true));
-                self.emit(Ev::Part { dst: t, src: v, path: path.clone(), exact });
+                let narrow = self.narrow_of(Some(&root.ty), &path);
+                self.emit(Ev::Part { dst: t, src: v, path: path.clone(), exact, narrow: narrow.clone() });
                 // A view of a view struct taken out of a value (milestone
                 // V-b, VB38, VB47): its held loans are a snapshot of the
                 // value's, at the part.
                 if self.vs(&e.ty) {
                     let ht = self.temp();
                     self.emit(Ev::Copy { dst: ht, srcs: vec![v] });
-                    self.emit(Ev::Part { dst: ht, src: v, path, exact });
+                    self.emit(Ev::Part { dst: ht, src: v, path, exact, narrow });
                     self.held_of.insert(t, ht);
                 }
                 // A part of a view instance that owns moves out of it
@@ -4948,6 +5060,56 @@ impl<'a> Builder<'a> {
         for a in owned {
             self.consume(a);
         }
+        // Milestone LT1b-2 (plan §38.30.3 R3, LD256, LD271): the split
+        // arguments (a split parameter of the instance's type, LD273), each
+        // with what it holds (a view's held snapshot, a value's own loans);
+        // what a non-split result routes from each, narrowed to the
+        // lifetimes that reach it (`swap`: the source `from` takes in its
+        // place). Made before the call: they read the records there.
+        let lt_r = callee.and_then(|f| self.prog.regions_of(&self.prog.funcs[f])).filter(|r| r.split.iter().any(|s| s.is_some()) || r.ret_split.is_some());
+        let mut splits: Vec<(usize, Var, Var, crate::names::regions::Split, Type)> = Vec::new();
+        let mut swap: HashMap<Var, Var> = HashMap::new();
+        if let Some(r) = lt_r {
+            for &(i, v) in &arg_vars {
+                let Some(sp) = r.split.get(i).cloned().flatten() else { continue };
+                let Some((held, dt, _)) = params.get(i).and_then(|t| self.prog.split_ty(t)) else { continue };
+                if held != sp.held {
+                    continue;
+                }
+                let base = if held {
+                    match held_lend.iter().find(|x| x.0 == v) {
+                        Some(x) => x.1,
+                        None => continue,
+                    }
+                } else {
+                    v
+                };
+                splits.push((i, v, base, sp, dt));
+            }
+            let split_ret = r.ret_split.is_some() && self.prog.split_leaves(ret).is_some();
+            if !split_ret {
+                let rl = r.ret_lts().to_vec();
+                for (i, v, base, sp, dt) in splits.clone() {
+                    let reach: BTreeSet<u8> = (0..2u8).filter(|&j| rl.iter().any(|&x| r.reaches_label(&[sp.lts[j as usize]], x))).collect();
+                    if reach.len() != 1 {
+                        continue;
+                    }
+                    let n = self.narrow_to(base, &dt, &reach);
+                    swap.insert(base, n);
+                    // (A view whose own lifetime routes too: its place and
+                    // the narrowed held set.)
+                    if sp.held && from.contains(&v) {
+                        let w = self.temp();
+                        let pl = self.place_var(v);
+                        self.emit(Ev::Copy { dst: w, srcs: vec![pl, n] });
+                        swap.insert(v, w);
+                    } else if !sp.held {
+                        swap.insert(v, n);
+                    }
+                    let _ = i;
+                }
+            }
+        }
         for &v in &views {
             self.emit(Ev::Activate(v, span, false));
         }
@@ -4974,6 +5136,22 @@ impl<'a> Builder<'a> {
         if let Some(r) = callee.and_then(|f| self.prog.regions_of(&self.prog.funcs[f])) {
             for &(i, v) in &arg_vars {
                 let pname = callee.and_then(|f| self.prog.funcs[f].params.get(i).map(|&p| self.prog.funcs[f].locals[p].name.clone())).unwrap_or_default();
+                // (Milestone LT1b-2, LD31 per lifetime: a split argument's
+                // narrowed set of each `'static` lifetime only.)
+                if let Some((_, _, base, sp, dt)) = splits.iter().find(|x| x.0 == i).cloned() {
+                    // (A view's own lifetime, LT1's: its value.)
+                    if sp.held && r.static_own(i) {
+                        self.emit(Ev::Static(v, args[i].span, format!("`{name}`'s parameter `{pname}` is `'static`")));
+                    }
+                    for j in 0..2u8 {
+                        if r.outlives(sp.lts[j as usize], crate::names::regions::STATIC) {
+                            let n = self.narrow_to(base, &dt, &[j].into_iter().collect());
+                            let part = self.lt_parts(&dt, j, &pname);
+                            self.emit(Ev::Static(n, args[i].span, format!("what `{name}`'s parameter `{pname}` holds in {part} is `'static`")));
+                        }
+                    }
+                    continue;
+                }
                 if r.static_own(i) && params.get(i).is_some_and(|t| *t != Type::Str) {
                     self.emit(Ev::Static(v, args[i].span, format!("`{name}`'s parameter `{pname}` is `'static`")));
                 }
@@ -5026,6 +5204,9 @@ impl<'a> Builder<'a> {
             && let [v] = from[..]
             && let Some(&(_, h)) = held_lend.iter().find(|x| x.0 == v)
         {
+            // (Milestone LT1b-2, R3: a split argument's held set narrowed to
+            // the lifetimes reaching the result.)
+            let h = swap.get(&h).copied().unwrap_or(h);
             let r = match class {
                 // ⊤: no return seen yet (or none: the callee never returns a
                 // view), the identity of the fixpoint's join (VB48).
@@ -5036,7 +5217,7 @@ impl<'a> Builder<'a> {
                     self.emit(Ev::Copy { dst: r, srcs: vec![h] });
                     // (Vbf-22: a part, or somewhere within, not all of it.)
                     if let Some((path, exact)) = part.filter(|p| !p.0.is_empty() || !p.1) {
-                        self.emit(Ev::Part { dst: r, src: h, path, exact });
+                        self.emit(Ev::Part { dst: r, src: h, path, exact, narrow: None });
                     }
                     Some(r)
                 }
@@ -5053,6 +5234,41 @@ impl<'a> Builder<'a> {
                 return Some(r);
             }
         }
+        // A split result (milestone LT1b-2, R3, LD257): made per declared
+        // lifetime `j` from what reaches its label (each split argument
+        // narrowed to the lifetimes that do), with its records.
+        if let Some(r) = lt_r
+            && let Some((_, rl)) = r.ret_split
+            && self.prog.split_leaves(ret).is_some()
+        {
+            let mut per = [0; 2];
+            for (j, pj) in per.iter_mut().enumerate() {
+                let mut fj = Vec::new();
+                for &(i, v) in &arg_vars {
+                    if let Some((_, _, base, sp, dt)) = splits.iter().find(|x| x.0 == i).cloned() {
+                        let reach: BTreeSet<u8> = (0..2u8).filter(|&k| r.reaches_label(&[sp.lts[k as usize]], rl[j])).collect();
+                        if sp.held && r.reaches_label(&r.own[i], rl[j]) {
+                            fj.push(self.place_var(v));
+                        }
+                        if !reach.is_empty() {
+                            fj.push(self.narrow_to(base, &dt, &reach));
+                        }
+                    } else if r.reaches_label(&r.own[i], rl[j]) || r.reaches_label(&r.held[i], rl[j]) {
+                        fj.push(v);
+                    }
+                }
+                *pj = match self.call_result(ret, span, name, fj) {
+                    Some(x) => x,
+                    None => self.static_var(),
+                };
+            }
+            let d = self.temp();
+            self.emit(Ev::Copy { dst: d, srcs: per.to_vec() });
+            self.emit(Ev::Valid { dst: d, ty: ret.clone() });
+            self.emit(Ev::Records { dst: d, ty: ret.clone(), per });
+            return Some(d);
+        }
+        let from: Vec<Var> = from.iter().map(|v| swap.get(v).copied().unwrap_or(*v)).collect();
         if self.vs(ret) {
             let r = self.call_result(ret, span, name, from.clone());
             if let (Some(r), [v]) = (r, &from[..])
@@ -5449,7 +5665,8 @@ impl<'a> Builder<'a> {
                         let (path, exact) = proj_path(&projs);
                         let ht = self.temp();
                         self.emit(Ev::Copy { dst: ht, srcs: vec![sv] });
-                        self.emit(Ev::Part { dst: ht, src: sv, path, exact });
+                        let narrow = self.narrow_of(Some(&s.ty), &path);
+                        self.emit(Ev::Part { dst: ht, src: sv, path, exact, narrow });
                         let span = self.f.locals[id].span;
                         let bt = match &pp {
                             Some(pl) => {
@@ -5477,7 +5694,8 @@ impl<'a> Builder<'a> {
                         // The part of the matched value it is (milestone TH).
                         if !projs.is_empty() {
                             let (path, exact) = proj_path(&projs);
-                            self.emit(Ev::Part { dst: lv, src: sv, path, exact });
+                            let narrow = self.narrow_of(Some(&s.ty), &path);
+                            self.emit(Ev::Part { dst: lv, src: sv, path, exact, narrow });
                         }
                         // A view of a view struct bound by copy (milestone
                         // V-b, VB38): what the matched value holds there.
@@ -5485,7 +5703,8 @@ impl<'a> Builder<'a> {
                             self.emit(Ev::Copy { dst: h, srcs: vec![sv] });
                             if !projs.is_empty() {
                                 let (path, exact) = proj_path(&projs);
-                                self.emit(Ev::Part { dst: h, src: sv, path, exact });
+                                let narrow = self.narrow_of(Some(&s.ty), &path);
+                                self.emit(Ev::Part { dst: h, src: sv, path, exact, narrow });
                             } else {
                                 self.fresh(h);
                             }

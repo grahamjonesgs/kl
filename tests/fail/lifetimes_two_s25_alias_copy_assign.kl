@@ -1,0 +1,15 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s25): s24 by a part assignment.
+// The design expects: REF this gives the tuple `s` two views of `x`, and
+// one of them is writable (TH at the part assignment).
+
+struct RW<'a, 'b> { r: *'a const i64, w: *'b i64 }
+fn f<'a, 'b>(s: *RW<'a, 'b>) -> i64 { let v = s.r; *s.w = 5; *v }
+fn main() {
+    var x = 1; var y = 2;
+    let w: *i64 = &x;
+    var s = RW { r: &y, w: w };
+    s.r = w;
+    print(f(&s), "\n");
+}
+
+// error: this gives the tuple `s` two views of `x`, and one of them is writable

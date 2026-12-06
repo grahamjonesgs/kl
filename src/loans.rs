@@ -467,8 +467,13 @@ pub struct Loans<'a> {
     /// a copy of a wide tuple per element read).
     th_direct: HashMap<(usize, usize), Var>,
     /// Milestone V-b (plan §37.4.3): each view parameter's held loan
-    /// `H_p` and the value its `Ev::ParamHeld` makes.
-    held_loans: std::cell::RefCell<HashMap<usize, (LoanId, Vid)>>,
+    /// `H_p` and the value its `Ev::ParamHeld` makes. (Milestone LT1b-2,
+    /// R1: a split parameter's two, one per lifetime.)
+    held_loans: std::cell::RefCell<HashMap<usize, (BTreeSet<LoanId>, Vid)>>,
+    /// Milestone LT1b-2 (R1, LD270): each split parameter's variable whose
+    /// records are seeded (its `ParamHeld` value, or a by-value one's
+    /// `Param` value), with the declaration's type and the placeholders.
+    seeded: std::cell::RefCell<BTreeMap<Var, (Type, [LoanId; 2])>>,
     /// The returned views, judged for the held results' fixpoint
     /// (`classify`): each return's class and part.
     rets: std::cell::RefCell<Vec<(crate::borrow::HeldClass, Option<(Vec<u32>, bool)>)>>,
@@ -510,7 +515,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), rets: Default::default(), cross: Default::default() }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default() }
     }
 
     /// Did the check accept a store across a parameter's parts (milestone
@@ -658,13 +663,14 @@ impl<'a> Loans<'a> {
             Some(p) => held.get(&p),
             None => held.values().next(),
         };
-        let Some(&(h, hv)) = entry else { return (HeldClass::Place, Some((Vec::new(), false))) };
+        let Some((h, hv)) = entry else { return (HeldClass::Place, Some((Vec::new(), false))) };
+        let hv = *hv;
         let mut class = HeldClass::Copy;
         for &l in ls {
-            if l == h {
+            if h.contains(&l) {
                 continue;
             }
-            if self.ancestors_of(l).contains(&h) {
+            if self.ancestors_of(l).iter().any(|a| h.contains(a)) {
                 class = class.min(HeldClass::Child);
             } else {
                 return (HeldClass::Place, Some((Vec::new(), false)));
@@ -780,6 +786,71 @@ impl<'a> Loans<'a> {
         id
     }
 
+    /// A split parameter's placeholders (milestone LT1b-2, plan §38.30.3
+    /// R1, LD252): `Root::Held(id, k)` for each lifetime `k`, disjoint
+    /// roots, each writable where `writes` says a leaf of its lifetime
+    /// holds a writable view. (The first is V-b1's site.)
+    fn split_loans(&mut self, id: usize, target: &Type, leaves: &[(Vec<u32>, u8)], writes: &dyn Fn(&Type) -> bool) -> [LoanId; 2] {
+        let mut out = [0; 2];
+        for (k, l) in out.iter_mut().enumerate() {
+            let write = leaves.iter().any(|(p, j)| *j as usize == k && self.type_at(target, p).is_some_and(|t| writes(&t)));
+            let site = if k == 0 { u32::MAX - id as u32 } else { u32::MAX - 500_000 - id as u32 };
+            *l = self.loan(site, Path { root: Root::Held(id, k as u8), proj: Vec::new() }, false, write, &BTreeSet::new(), Some(id));
+        }
+        out
+    }
+
+    /// A split value's records (milestone LT1b-2, R1's seeding, LD257's
+    /// `Ev::Records`, LD273): each leaf of lifetime `k` (a path of
+    /// `leaves` in a value of type `ty`) holds `per[k]`; each part above a
+    /// leaf the union of its children's; each other view holder of such a
+    /// part an empty entry (it holds no view: every view is in a leaf), so
+    /// that the family is complete.
+    fn seed(&self, st: &mut State, dst: Var, ty: &Type, leaves: &[(Vec<u32>, u8)], per: [&BTreeSet<LoanId>; 2]) {
+        let d = self.prog.defs();
+        let mut entries: BTreeMap<Vec<u32>, BTreeSet<LoanId>> = BTreeMap::new();
+        entries.insert(Vec::new(), BTreeSet::new());
+        for (p, k) in leaves {
+            for n in 0..=p.len() {
+                // (A variant's first step isn't a holder: `[VARIANT | v, k]`.)
+                if n > 0 && p[n - 1] & crate::borrow::VARIANT != 0 {
+                    continue;
+                }
+                entries.entry(p[..n].to_vec()).or_default().extend(per[*k as usize].iter().copied());
+            }
+        }
+        let nodes: Vec<Vec<u32>> = entries.keys().cloned().collect();
+        for q in nodes {
+            if leaves.iter().any(|(p, _)| *p == q) {
+                continue;
+            }
+            if let Some(t @ Type::Struct(sid)) = self.type_at(ty, &q)
+                && crate::types::tuple_like(&t, &d)
+            {
+                for (c, (_, ft)) in self.prog.structs[sid].fields.iter().enumerate() {
+                    let cp: Vec<u32> = q.iter().copied().chain([c as u32]).collect();
+                    if crate::types::view_like(ft, &d) && !entries.contains_key(&cp) {
+                        entries.insert(cp, BTreeSet::new());
+                    }
+                }
+            }
+        }
+        for (q, ls) in entries {
+            st.eloans.insert((dst, q), ls);
+        }
+    }
+
+    /// The records of `s` at the path `q` (milestone LT1b-2, R2): the
+    /// entry at its longest prefix that has one, or all of `s`'s loans.
+    fn rec(&self, st: &State, s: Var, q: &[u32]) -> BTreeSet<LoanId> {
+        for n in (0..=q.len()).rev() {
+            if let Some(e) = st.eloans.get(&(s, q[..n].to_vec())) {
+                return e.clone();
+            }
+        }
+        st.get(s).clone()
+    }
+
     /// The paths a place covers: each with the loans it goes through (none
     /// for a path from a variable), whether it is cut short.
     fn resolve(&self, st: &State, place: &Place) -> Vec<(Path, bool, Option<LoanId>)> {
@@ -857,6 +928,29 @@ impl<'a> Loans<'a> {
             _ => {}
         }
         self.parts_step(st, b, i);
+        // Milestone LT1b-2 (plan §38.30.3 R2, LD269): a part read of a split
+        // value, of one lifetime: its loans narrowed to the records of that
+        // lifetime's leaves in what TH's transfer read (after its redirect),
+        // its own entries with them.
+        if let Ev::Part { dst, src, narrow: Some(paths), .. } = ev {
+            let s = *self.th_direct.get(&(b, i)).unwrap_or(src);
+            let mut keep: BTreeSet<LoanId> = BTreeSet::new();
+            for q in paths {
+                keep.extend(self.rec(st, s, q));
+            }
+            let new: BTreeSet<LoanId> = st.get(*dst).intersection(&keep).copied().collect();
+            st.set(*dst, new.clone());
+            for (_, ls) in st.eloans.range_mut((*dst, Vec::new())..).take_while(|(h, _)| h.0 == *dst) {
+                ls.retain(|l| new.contains(l));
+            }
+        }
+        // (A call's result of a split type: its records per lifetime, R3.)
+        if let Ev::Records { dst, ty, per } = ev
+            && let Some(leaves) = self.prog.split_leaves(ty)
+        {
+            let (a, c) = (st.get(per[0]).clone(), st.get(per[1]).clone());
+            self.seed(st, *dst, ty, leaves, [&a, &c]);
+        }
         let check = out.is_some();
         let mut errs: Vec<Found> = Vec::new();
         match ev {
@@ -908,15 +1002,31 @@ impl<'a> Loans<'a> {
                     },
                 };
                 let write = matches!(pt, crate::types::Type::Ptr(_, crate::types::View::Mut)) && crate::types::viewed_struct(&pt, &d).is_some_and(|t| crate::types::holds_writable(&t, &d));
-                let proj = field.map(|k| vec![Proj::Field(k)]).unwrap_or_default();
-                let site = match field {
-                    None => u32::MAX - *id as u32,
-                    Some(k) => u32::MAX - 1_000_000 - (*id as u32) * 1024 - *k,
-                };
-                let l = self.loan(site, Path { root: Root::Held(*id, 0), proj }, false, write, &BTreeSet::new(), Some(*id));
-                st.set(*dst, [l].into_iter().collect());
-                if field.is_none() {
-                    self.held_loans.borrow_mut().insert(*id, (l, Vid::At(b as u32, i as u32)));
+                // (Milestone LT1b-2, R1, LD252: a split view parameter's
+                // placeholders, one per lifetime, each writable where its
+                // lifetime's leaves hold a writable view; its records
+                // seeded.)
+                let prog = self.prog;
+                if field.is_none()
+                    && let Some((true, target, leaves)) = prog.split_ty(&pt)
+                {
+                    let mutv = matches!(pt, crate::types::Type::Ptr(_, crate::types::View::Mut));
+                    let ls = self.split_loans(*id, &target, leaves, &|t| mutv && crate::types::holds_writable(t, &d));
+                    st.set(*dst, ls.iter().copied().collect());
+                    self.held_loans.borrow_mut().insert(*id, (ls.iter().copied().collect(), Vid::At(b as u32, i as u32)));
+                    self.seeded.borrow_mut().insert(*dst, (target.clone(), ls));
+                    self.seed(st, *dst, &target, leaves, [&[ls[0]].into_iter().collect(), &[ls[1]].into_iter().collect()]);
+                } else {
+                    let proj = field.map(|k| vec![Proj::Field(k)]).unwrap_or_default();
+                    let site = match field {
+                        None => u32::MAX - *id as u32,
+                        Some(k) => u32::MAX - 1_000_000 - (*id as u32) * 1024 - *k,
+                    };
+                    let l = self.loan(site, Path { root: Root::Held(*id, 0), proj }, false, write, &BTreeSet::new(), Some(*id));
+                    st.set(*dst, [l].into_iter().collect());
+                    if field.is_none() {
+                        self.held_loans.borrow_mut().insert(*id, ([l].into_iter().collect(), Vid::At(b as u32, i as u32)));
+                    }
                 }
             }
             Ev::HeldWrite { new, via, path, span, dest, src, holder, ty, leaf, static_only, target } if check => {
@@ -931,6 +1041,18 @@ impl<'a> Loans<'a> {
                     d = d.note(None, "(a klc bug in this debug build: every view of a view struct should have its held loans, plan §37.4.2)");
                 }
                 errs.push((d, 0, 4));
+            }
+            // (Milestone LT1b-2, R1: a split by-value parameter's
+            // placeholders, one per lifetime, in place of its own loan:
+            // what a by-value struct holds is what its views view.)
+            Ev::Param(dst, id) if self.prog.split_ty(&self.f.locals[*id].ty).is_some_and(|x| !x.0) => {
+                let d = self.prog.defs();
+                let prog = self.prog;
+                let (_, target, leaves) = prog.split_ty(&self.f.locals[*id].ty).unwrap();
+                let ls = self.split_loans(*id, &target, leaves, &|t| crate::types::view_writes(t, &d));
+                st.set(*dst, ls.iter().copied().collect());
+                self.seeded.borrow_mut().insert(*dst, (target.clone(), ls));
+                self.seed(st, *dst, &target, leaves, [&[ls[0]].into_iter().collect(), &[ls[1]].into_iter().collect()]);
             }
             Ev::Param(dst, id) => {
                 let write = crate::types::view_writes(&self.f.locals[*id].ty, &self.prog.defs());
@@ -1095,6 +1217,13 @@ impl<'a> Loans<'a> {
         MERGE_TRACE.with(|t| t.borrow_mut().push((self.f.name.clone(), gone.iter().filter_map(|v| self.cfg.local_var.iter().position(|x| *x == Some(*v)).map(|id| self.f.locals[id].name.clone())).collect())));
         for v in gone {
             st.kill_holders(v, |_| false);
+            // (Milestone LT1b-2, LD270: a split parameter's records, true
+            // after any call by LD267's argument, are seeded again.)
+            if let Some((ty, ls)) = self.seeded.borrow().get(&v)
+                && let Some(leaves) = self.prog.split_leaves(ty)
+            {
+                self.seed(st, v, ty, leaves, [&[ls[0]].into_iter().collect(), &[ls[1]].into_iter().collect()]);
+            }
         }
     }
 
@@ -1145,7 +1274,7 @@ impl<'a> Loans<'a> {
                     }
                 }
             }
-            Ev::Part { dst, src, path, exact } => {
+            Ev::Part { dst, src, path, exact, .. } => {
                 let base = self.whole_origin(st, *src);
                 match base {
                     Some((vid, mut p, ex)) => {
@@ -1346,7 +1475,7 @@ impl<'a> Loans<'a> {
         // it (LD153).
         let base = self.whole_origin(st, via);
         let param = match &base {
-            Some((vid, bp, true)) if bp.is_empty() => self.held_loans.borrow().iter().find(|(_, (_, hv))| hv == vid).map(|(p, (h, _))| (*p, *h)),
+            Some((vid, bp, true)) if bp.is_empty() => self.held_loans.borrow().iter().find(|(_, (_, hv))| hv == vid).map(|(p, (h, _))| (*p, h.clone())),
             _ => None,
         };
         let Some((p, h)) = param else {
@@ -1366,7 +1495,7 @@ impl<'a> Loans<'a> {
             };
             return Err(Some(format!("{through}, a part takes only its own views; store through the function's parameter, or call a method that does")));
         };
-        debug_assert!(st.get(via).iter().all(|&l| l == h), "LT1x: a parameter's held value holds its H_p only");
+        debug_assert!(st.get(via).iter().all(|l| h.contains(l)), "LT1x: a parameter's held value holds its H_p only");
         // (f, its first half) The target is a view struct or enum: a whole
         // store through a view of an owner fails closed (the review's NIT 1).
         let Some(target) = viewed_struct(&self.f.locals[p].ty, &d) else { return Err(None) };
@@ -1374,10 +1503,24 @@ impl<'a> Loans<'a> {
         if !view_struct(&target, &d) {
             return Err(Some(format!("through a view of a `{ty}`, only its elements' own views may be stored back: a whole store across them isn't in Kl yet")));
         }
-        // (g) (milestone LT1b-2a, LD268): the target isn't a declaration
-        // with two lifetimes, whose one placeholder can't tell them apart.
+        // Milestone LT1b-2 (plan §38.30.13, LD267, LD268): into a target of
+        // two lifetimes. One kept whole (LD273: its type arguments hold a
+        // view) has one placeholder, which can't tell them apart: (g),
+        // "not yet". A split one: (c′), the destination at or below one
+        // leaf of lifetime `k` (LT1x's LD155, a refusal in every build
+        // here), and the value within that lifetime's placeholder.
         if self.prog.two_lts(&target).is_some() {
-            return Err(Some(format!("`{ty}` has two lifetimes: a store from one of its parts into another isn't in Kl yet")));
+            let Some(leaves) = self.prog.split_leaves(&target) else {
+                return Err(Some(format!("`{ty}` has two lifetimes: a store from one of its parts into another isn't in Kl yet")));
+            };
+            let Some(&(_, k)) = leaves.iter().find(|(lp, _)| path.starts_with(lp)) else {
+                return Err(Some(format!("`{dest}` holds views of both of `{ty}`'s lifetimes: a store across its parts there isn't in Kl yet (a view of one lifetime stored where the other is expected is a setter, which needs store effects)")));
+            };
+            let hk: Vec<LoanId> = h.iter().copied().filter(|&l| matches!(self.loans[l as usize].path.root, Root::Held(_, j) if j == k)).collect();
+            if !st.get(n).iter().all(|l| hk.contains(l)) {
+                let what = src.map_or_else(|| "this view".to_string(), |t| format!("`{t}`"));
+                return Err(Some(format!("{what} may hold views of the other of `{ty}`'s lifetimes than `{dest}`'s: a store across its lifetimes is a setter, which needs store effects (Kl doesn't have them yet)")));
+            }
         }
         // (b) The value lies in that same held value, in its own parts
         // (LD162, LD164: as built, a value read through a view the target
@@ -1565,7 +1708,7 @@ impl<'a> Loans<'a> {
                 }
             }
             Ev::Valid { dst, ty } => self.valid(st, *dst, ty),
-            Ev::Part { dst, src, path, exact } => {
+            Ev::Part { dst, src, path, exact, .. } => {
                 let src = self.th_direct.get(&(b, i)).unwrap_or(src);
                 // (Its Copy set `dst` as a copy of `src`: it is the part.)
                 self.kill_var(st, *dst);
@@ -2115,19 +2258,40 @@ impl<'a> Loans<'a> {
         }
     }
 
+    /// The lifetimes of a parameter's placeholder loan `la` (milestone
+    /// LT1, plan §38.5.1; LT1b-2, R4): its parameter's index, whether it
+    /// is a held one, and its labels: the parameter's own or held set
+    /// (LT1's), or, for a split parameter's `Held(p, k)`, the one label
+    /// of its lifetime `k`. None for any other loan.
+    fn placeholder(&self, r: &crate::names::regions::FnRegions, la: &Loan) -> Option<(usize, bool, Vec<u32>)> {
+        let k = la.param.and_then(|p| self.f.params.iter().position(|&q| q == p))?;
+        match la.path.root {
+            Root::Param(_) => Some((k, false, r.own.get(k)?.clone())),
+            Root::Held(p, j) => {
+                let split = self.prog.split_ty(&self.f.locals[p].ty);
+                match (split, r.split.get(k).and_then(|s| s.as_ref())) {
+                    (Some((h, ..)), Some(s)) if s.held == h => Some((k, true, vec![s.lts[j as usize]])),
+                    // (A by-value parameter split by its type but not by
+                    // its signature: its own lifetimes, whole.)
+                    (Some((false, ..)), _) => Some((k, true, r.own.get(k)?.clone())),
+                    _ => Some((k, true, r.held.get(k)?.clone())),
+                }
+            }
+            _ => None,
+        }
+    }
+
     /// LD31 (milestone LT1, plan §38.5.1): a value given at a `'static`
     /// position holds no loan but a copy of a `'static` placeholder (a
     /// view made through one, a child, is no copy: it views a part the
-    /// caller may change).
+    /// caller may change). (Milestone LT1b-2: a split placeholder is
+    /// static when its one label outlives `'static`.)
     fn static_arg(&self, st: &State, v: Var, span: Span, head: &str, errs: &mut Vec<Found>) {
         let regions = self.prog.regions_of(self.f);
         for &l in st.get(v) {
             let ln = &self.loans[l as usize];
             let ok = match (ln.param, &ln.path.root) {
-                (Some(p), Root::Param(_) | Root::Held(..)) if ln.path.proj.is_empty() => {
-                    let held = matches!(ln.path.root, Root::Held(..));
-                    regions.zip(self.f.params.iter().position(|&q| q == p)).is_some_and(|(r, k)| r.all_static(k, held))
-                }
+                (Some(_), Root::Param(_) | Root::Held(..)) if ln.path.proj.is_empty() => regions.and_then(|r| self.placeholder(r, ln)).is_some_and(|(_, _, ls)| !ls.is_empty() && ls.iter().all(|&x| regions.unwrap().outlives(x, crate::names::regions::STATIC))),
                 _ => false,
             };
             if ok {
@@ -2147,28 +2311,67 @@ impl<'a> Loans<'a> {
     /// function routed by its lifetimes, every loan a returned view holds
     /// is made through a parameter's placeholder whose lifetimes all
     /// outlive the result's (the caller routes it by them), or none.
+    /// Milestone LT1b-2 (R4, LD258, LD273): a split result's, per
+    /// lifetime: the loans its leaves of lifetime `j` hold (by its
+    /// records) against that lifetime's label, and any loan in no leaf's
+    /// record against every label.
     fn returned_lt(&self, r: &crate::names::regions::FnRegions, st: &State, v: Var, span: Span, errs: &mut Vec<Found>) {
+        use crate::names::regions::Ret;
+        let all: Vec<u32> = match &r.ret {
+            Ret::Labels(l) => l.clone(),
+            _ => Vec::new(),
+        };
+        if let Some((_, rl)) = r.ret_split
+            && let Ret::Labels(_) = r.ret
+            && let Some(leaves) = self.prog.split_leaves(&self.f.ret)
+        {
+            let mut seen: BTreeSet<LoanId> = BTreeSet::new();
+            for j in 0..2u8 {
+                let mut set: BTreeSet<LoanId> = BTreeSet::new();
+                for (p, _) in leaves.iter().filter(|x| x.1 == j) {
+                    set.extend(self.rec(st, v, p));
+                }
+                let set: BTreeSet<LoanId> = set.intersection(st.get(v)).copied().collect();
+                seen.extend(set.iter().copied());
+                if self.returned_by(r, &set, &[rl[j as usize]], span, errs) {
+                    return;
+                }
+            }
+            let rest: BTreeSet<LoanId> = st.get(v).difference(&seen).copied().collect();
+            self.returned_by(r, &rest, &all, span, errs);
+            return;
+        }
+        self.returned_by(r, st.get(v), &all, span, errs);
+    }
+
+    /// `returned_lt`'s check of the loans `ls` at the result's lifetimes
+    /// `rl`; whether it told an error.
+    fn returned_by(&self, r: &crate::names::regions::FnRegions, ls: &BTreeSet<LoanId>, rl: &[u32], span: Span, errs: &mut Vec<Found>) -> bool {
+        use crate::names::regions::Ret;
         let fname = &match self.prog.funcs.iter().position(|g| std::ptr::eq(g, self.f)) {
             Some(id) => self.prog.msg_name(id),
             None => crate::names::shown(&self.f.name),
         };
-        let k_of = |p: usize| self.f.params.iter().position(|&q| q == p);
-        for &l in st.get(v) {
+        let shown = |ls: &[u32]| ls.iter().map(|&l| format!("`{}`", r.show(l))).collect::<Vec<_>>().join(" and ");
+        for &l in ls {
             let mut anc = BTreeSet::new();
             self.ancestors(l, &mut anc);
-            let mut wrong: Option<(usize, bool)> = None;
+            let mut wrong: Option<(usize, bool, Vec<u32>, LoanId)> = None;
             let ok = anc.iter().any(|&a| {
                 let la = &self.loans[a as usize];
-                match (la.param.and_then(k_of), &la.path.root) {
-                    (Some(k), Root::Param(_) | Root::Held(..)) => {
-                        let held = matches!(la.path.root, Root::Held(..));
-                        let ok = r.lives_for_ret(k, held);
+                match self.placeholder(r, la) {
+                    Some((k, held, labels)) => {
+                        let ok = match &r.ret {
+                            Ret::E6Pending(p) => *p == k,
+                            Ret::Labels(_) => !labels.is_empty() && labels.iter().all(|&y| rl.iter().all(|&x| r.outlives(y, x))),
+                            Ret::NotView => false,
+                        };
                         if !ok {
-                            wrong = Some((k, held));
+                            wrong = Some((k, held, labels, a));
                         }
                         ok
                     }
-                    _ => false,
+                    None => false,
                 }
             });
             if ok {
@@ -2177,19 +2380,24 @@ impl<'a> Loans<'a> {
             let ln = &self.loans[l as usize];
             let site = self.site_span(l);
             let d = match wrong {
-                Some((k, held)) => {
+                Some((k, held, labels, a)) => {
                     let p = &self.f.locals[self.f.params[k]].name;
-                    let what = if held { format!("what `{p}` holds") } else { format!("what `{p}` views") };
-                    let lts = r.labels_shown(k, held);
-                    if let crate::names::regions::Ret::E6Pending(q) = r.ret {
+                    // (A split parameter's lifetime: its parts, `t.y`.)
+                    let what = match self.loans[a as usize].path.root {
+                        Root::Held(id, _) if held && self.prog.split_ty(&self.f.locals[id].ty).is_some() && r.split.get(k).is_some_and(|s| s.is_some()) => format!("`{}`", path_text(self.prog, self.f, &self.loans[a as usize].path)),
+                        _ if held => format!("what `{p}` holds"),
+                        _ => format!("what `{p}` views"),
+                    };
+                    let lts = shown(&labels);
+                    if let Ret::E6Pending(q) = r.ret {
                         let qn = &self.f.locals[self.f.params[q]].name;
                         Diag::error(span, format!("`{fname}` returns a view of {what}, but its result's elided lifetime is `{qn}`'s"))
                             .note(None, format!("with no lifetime written in the result, it views what `{qn}` views or holds (the receiver's, when there are several candidates)"))
                             .help(format!("name the lifetime the result lives for, on `{p}` and the result: `fn f<'b>(.., {p}: ..<'b>) -> ..<'b>`"))
                     } else {
-                    Diag::error(span, format!("`{fname}` returns a view of {what}, which lives for {lts}, but its result lives for {}", r.ret_shown()))
-                        .note(None, "the caller takes the result to view only what the parameters of the result's lifetime view (or what outlives it)")
-                        .help(format!("give `{p}` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)"))
+                        Diag::error(span, format!("`{fname}` returns a view of {what}, which lives for {lts}, but its result lives for {}", shown(rl)))
+                            .note(None, "the caller takes the result to view only what the parameters of the result's lifetime view (or what outlives it)")
+                            .help(format!("give `{p}` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)"))
                     }
                 }
                 None => {
@@ -2201,14 +2409,15 @@ impl<'a> Loans<'a> {
                         Root::Param(id) => (format!("what `{}` views", self.f.locals[id].name), false),
                         Root::Held(id, _) => (format!("what `{}` holds", self.f.locals[id].name), false),
                     };
-                    let msg = if gone { format!("`{fname}` returns a view of {what}, which is gone when `{fname}` returns") } else { format!("`{fname}` returns a view of {what}, but its result lives for {}", r.ret_shown()) };
+                    let msg = if gone { format!("`{fname}` returns a view of {what}, which is gone when `{fname}` returns") } else { format!("`{fname}` returns a view of {what}, but its result lives for {}", shown(rl)) };
                     Diag::error(span, msg).note(None, "a returned view must view what a parameter of the result's lifetime views; return a value instead (a copy, an owner, or an index)")
                 }
             };
             let d = if site == span || site.hi <= site.lo { d } else { d.note(Some(site), "the view is taken here") };
             errs.push((d, l, 5));
-            return;
+            return true;
         }
+        false
     }
 
     /// The one-input rule in the body: a returned view must view what
@@ -2993,6 +3202,7 @@ fn th_vars(ev: &Ev) -> (Vec<Var>, Vec<Var>) {
         Ev::ElemAssign { new, old, tuple, .. } => ([*old, *tuple].into_iter().chain(*new).collect(), Vec::new()),
         Ev::Apart(a, b, _) => (vec![*a, *b], Vec::new()),
         Ev::Merge { lent } => (lent.clone(), Vec::new()),
+        Ev::Records { dst, per, .. } => (per.to_vec(), vec![*dst]),
         _ => (Vec::new(), Vec::new()),
     };
     let all = reads.iter().chain(&sets).copied().collect();
@@ -3110,6 +3320,10 @@ fn transfer(ev: &Ev, live: &mut BTreeSet<Var>, drops: &BTreeSet<u32>) {
         // (Milestone LT1x: the merge reads what the call lent.)
         Ev::Merge { lent } => {
             live.extend(lent.iter().copied());
+        }
+        // (Milestone LT1b-2: a result's records read what was routed.)
+        Ev::Records { per, .. } => {
+            live.extend(per.iter().copied());
         }
         Ev::Read { place: Place::View(v, _), .. } | Ev::Write { place: Place::View(v, _), .. } | Ev::Move { place: Place::View(v, _), .. } => {
             live.insert(*v);

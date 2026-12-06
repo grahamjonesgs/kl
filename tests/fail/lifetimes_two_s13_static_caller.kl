@@ -1,0 +1,14 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s13): LD31 per lifetime: a
+// non-static 'a part given at a 'static lifetime. The design expects: REF
+// what `keep`'s parameter `t` holds is `'static`, but this holds a view
+// of `s1`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn keep<'b>(t: *const Two<'static, 'b>) -> str<'static> { t.x }
+fn main() {
+    var r = "";
+    { let s1 = format("x"); let t = Two { x: s1[..], y: "y" }; r = keep(&t); }
+    print(r, "\n");
+}
+
+// error: what `keep`'s parameter `t` holds in `t.x` is `'static`, but this holds a view of `s1[..]`, which may not live that long

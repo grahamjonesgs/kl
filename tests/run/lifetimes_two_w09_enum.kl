@@ -1,0 +1,16 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w09): a two-lifetime enum: the
+// 'a payload returned, the 'b payload's text gone. Rust's twin prints `x
+// -`.
+
+enum Tok<'a, 'b> { A(str<'a>), B(str<'b>) }
+fn text_a<'a, 'b>(t: Tok<'a, 'b>) -> str<'a> {
+    match t { Tok.A(s) => s, Tok.B(_) => "-" }
+}
+fn main() {
+    let s1 = format("x");
+    var r = ""; var q = "";
+    { let s2 = format("y"); r = text_a(Tok.A(s1[..])); q = text_a(Tok.B(s2[..])); }
+    print(r, " ", q, "\n");
+}
+
+// out: x -

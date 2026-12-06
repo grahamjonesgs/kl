@@ -1,0 +1,9 @@
+// Milestone LT1b-2 (plan §38.30.6, probe x04): an inherent `impl` for
+// equal lifetimes. The design expects: REF `'a` twice in an `impl`'s
+// type: Kl doesn't take a lifetime there yet.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'a> Two<'a, 'a> { fn both(self) -> str<'a> { self.y } }
+fn main() { let t = Two { x: "x", y: "y" }; print(t.both(), "\n"); }
+
+// error: `'a` twice in an `impl`'s type: Kl doesn't take a lifetime there yet

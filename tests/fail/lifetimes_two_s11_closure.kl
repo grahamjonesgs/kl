@@ -1,0 +1,14 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s11): a closure capturing a
+// two-lifetime local whose 'b text is gone. The design expects: REF `s2`
+// dropped while a view of it is in use (a capture holds the whole set).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn main() {
+    let s1 = format("x");
+    var t = Two { x: s1[..], y: "" };
+    { let s2 = format("y"); t.y = s2[..]; }
+    let c = || t.x.len;
+    print(c(), "\n");
+}
+
+// error: `s2` is dropped here, at the end of its block, while a view of it is in use

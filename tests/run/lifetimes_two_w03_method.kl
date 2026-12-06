@@ -1,0 +1,15 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w03): a method under `impl<'a,
+// 'b> Two<'a, 'b>` returning the 'a field. Rust's twin prints `x`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'a, 'b> Two<'a, 'b> {
+    fn gx(self) -> str<'a> { self.x }
+}
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let t = Two { x: s1[..], y: s2[..] }; r = t.gx(); }
+    print(r, "\n");
+}
+
+// out: x

@@ -1,0 +1,15 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s04 (with LT1x)): u11: a view
+// stored under 'a from 'b inside a callee, then the 'b text freed and the
+// 'a field read. The design expects: REF (LT1x's R1 (c) per lifetime:
+// {H(p,'b)} isn't within {H(p,'a)}).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn f<'a, 'b: 'a>(p: *Two<'a, 'b>) { p.x = p.y; }
+fn main() {
+    let s1 = format("x");
+    var t = Two { x: s1[..], y: "" };
+    { let s2 = format("y"); t.y = s2[..]; f(&t); t.y = ""; }
+    print(t.x, "\n");
+}
+
+// error: can't store `p.y` in `p.x`: through `p`, a `Two` may only take views of what it holds

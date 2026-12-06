@@ -1,0 +1,13 @@
+// Milestone LT1b-2 (plan §38.30.6, probe e06): LD136's `Self` (its
+// lifetimes elided) with two lifetimes: a cost rustc doesn't have (`Self`
+// is `Two<'a, 'b>`). The design expects: REF `new` returns a view, but
+// has 2 view parameters it could view: the `impl`'s lifetimes are `a and
+// `b: write them on the result, `-> Two<'a, 'b>`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'a, 'b> Two<'a, 'b> {
+    fn new(x: str<'a>, y: str<'b>) -> Self { Two { x: x, y: y } }
+}
+fn main() { let a = format("x"); let b = format("y"); let t = Two.new(a[..], b[..]); print(t.x, "\n"); }
+
+// error: `Two.new` returns a view, but its parameters have several lifetimes it could view: name the lifetime the result lives for

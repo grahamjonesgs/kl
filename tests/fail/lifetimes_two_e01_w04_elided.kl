@@ -1,0 +1,10 @@
+// Milestone LT1b-2 (plan §38.30.6, probe e01): w04's elided form: one
+// candidate with three lifetimes, no E6 answer (rustc E0106). The design
+// expects: REF `x_of` returns a view, but its parameters have several
+// lifetimes it could view: name the lifetime the result lives for.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn x_of(t: *const Two) -> str { t.x }
+fn main() { let a = format("xx"); let b = format("yy"); let t = Two { x: a[..], y: b[..] }; print(x_of(&t), "\n"); }
+
+// error: `x_of` returns a view, but its parameters have several lifetimes it could view: name the lifetime the result lives for

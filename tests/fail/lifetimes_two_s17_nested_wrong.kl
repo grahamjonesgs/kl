@@ -1,0 +1,15 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s17): a nested one-lifetime
+// struct's view returned at the other lifetime. The design expects: REF
+// (Ev::Ret per lifetime).
+
+struct In<'a> { s: str }
+struct Out<'a, 'b> { i: In<'b>, t: str<'a> }
+fn s_of<'a, 'b>(o: *const Out<'a, 'b>) -> str<'a> { o.i.s }
+fn main() {
+    let s1 = format("t");
+    var r = "";
+    { let s2 = format("in"); let o = Out { i: In { s: s2[..] }, t: s1[..] }; r = s_of(&o); }
+    print(r, "\n");
+}
+
+// error: `s_of` returns a view of `o.i`, which lives for `'b`, but its result lives for `'a`

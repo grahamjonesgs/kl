@@ -1,0 +1,17 @@
+// Milestone LT1b-2 (plan §38.30.6, probe w02): w04 as written with
+// lifetimes (LT's design probe). Rust's twin prints `xx`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn x_of<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> { t.x }
+fn main() {
+    let a = format("xx");
+    var r = "";
+    {
+        let b = format("yy");
+        let t = Two { x: a[..], y: b[..] };
+        r = x_of(&t);
+    }
+    print(r, "\n");
+}
+
+// out: xx

@@ -1,0 +1,14 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s21): w05 with one lifetime:
+// still one set (narrowing is keyed on a two-lifetime declaration). The
+// design expects: REF `s2` dropped while a view of it is in use (one
+// lifetime: one set, as LT1).
+
+struct One<'a> { x: str, y: str }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let t = One { x: s1[..], y: s2[..] }; r = t.x; }
+    print(r, "\n");
+}
+
+// error: `s2` is dropped here, at the end of its block, while a view of it is in use

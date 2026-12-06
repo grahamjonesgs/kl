@@ -1,0 +1,14 @@
+// Milestone LT1b-2 (plan §38.30.6, probe s10): a body that swaps the
+// parts of a by-value parameter without saying so in its result. The
+// design expects: REF (Ev::Ret per lifetime).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'a, 'b> { Two { x: t.y, y: t.x } }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let u = sw(Two { x: s1[..], y: s2[..] }); r = u.x; }
+    print(r, "\n");
+}
+
+// error: `sw` returns a view of `t.y`, which lives for `'b`, but its result lives for `'a`
