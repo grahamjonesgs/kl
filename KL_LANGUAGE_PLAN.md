@@ -47485,3 +47485,74 @@ review1's findings closed.
   one judge per kind (LD32). Costs r04b's Kl-only win.
 - **LD588. T1 marks the innermost HIR function.** Why: walking each body
   after conversion gives it directly; nothing depends on it.
+
+#### 38.36.14 What was built (LT2x-1 – LT2x-3)
+
+*Built on `lt2x` from LT2x-0c (458b619); main merged in (docs only).*
+LT2x-0's five build steps went in as one code commit, LT2x-1, because
+own.rs and borrow.rs call each other's new parts. The step's
+governing-equality check (cmp.py) was made on it. LT2x-2 is the tests and
+LT2x-3 the docs.
+
+**What differs from the design:**
+- **W7 for closures.** A `box dyn F`'s call is the `Fn`-family trait call
+  with the receiver `&h` (or `h`, moved, for `FnOnce`). It takes W8's set
+  (LD589).
+- **Boxing a view closure.** `box_new` lets a view closure through where a
+  `box dyn` is expected. X2 then judges it at the coercion, and where it
+  refuses, it gives main's text at the closure (LD590).
+- **r05 is a win** (`loop { break box Rest {..} }` into a body's `box
+  dyn`): the coercion is of the whole loop's value (LD591). The corpus is
+  now A 29, S 40, M 2, C 26, K 1, G 12.
+- **The checks.** X7's coverage walk is a debug-build check of every
+  holder-typed node. The activity-completeness assertion holds by
+  construction: `active_fn` is the triggers' definition, per HIR function
+  (LD592).
+- **`free(h)` is W11** (LD593).
+- **LT3b's QF1 on a `collect` into `[dyn]str`** has no error left to fix.
+  Its tests and the e2e test use `partition` instead (LD594).
+- **LD572 is moot.** Main refuses every lifetime written in a body ("delete
+  `'static`") (LD595).
+- **c08 keeps main's mark error.** LD571's text change was left out
+  (LD596).
+- **Compile time.** own.rs's X4 walks run only in functions with a str
+  holder. borrow.rs asks own.rs only when the program has an LT2x form or
+  a str holder (LD597).
+
+**Diagnostics that changed** (cmp.py, 13 programs, all of which main
+refuses):
+- **Accepted now**, moved to tests/run with rustc's output:
+  - `+ 'a`, YD30 at a body: lt2_c06_box_dyn_lt, lts_boxdyn_local_none,
+    viewstructs_storage_q18;
+  - R3′: lt2_c03_collect_strs, lt2_c16_collect_static_strs;
+  - own.rs's store into a local: dyn_str_insert_fail,
+    ownfix_cost_local_dyn, ownfix_cost_local_lit (two of OWNFIX's Kl-only
+    costs won).
+- **Refused by another rule:**
+  - lts_boxdyn_local_free and lt2_s19_for_over_instance_static now fail
+    on D's loan conflict;
+  - dyn_closures, static_str and lifetimes_not_yet lose the line LT2x
+    takes.
+
+**Decisions LD589–LD597** (decided by Claude, for Graham to review):
+- **LD589.** W7 includes a `box dyn F`'s `Fn`-family call. Why: that is
+  how a boxed closure is called; it uses rule 7's object set, as W8 does.
+- **LD590.** A view closure's `box` is judged at the coercion. Why:
+  `box_new` doesn't know the destination; main's text is kept where it
+  refuses.
+- **LD591.** A `loop`'s value coerced into a body's `box dyn` is W1. Why:
+  the coercion is outside the loop, and the loop's result carries the
+  boxed value's set.
+- **LD592.** The coverage walk runs in debug builds, and activity
+  completeness holds by construction. Why: every holder-typed node passes
+  `expr` or `place`.
+- **LD593.** `free(h)` is W11. Why: it frees the box (it is shallow), as
+  `drop` drops it.
+- **LD594.** LT3b's QF1 stays for `partition` only. Why: X10 lifts R3′
+  for `collect`.
+- **LD595.** LD572 is subsumed by main's rule for lifetimes written in
+  a body.
+- **LD596.** c08 keeps main's text. Why: a refused program, and the change
+  is cosmetic.
+- **LD597.** The LT2x walks are gated on program-level flags. Why: compile
+  time, measured below.
