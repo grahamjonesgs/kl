@@ -710,7 +710,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let mut sig: Vec<Piece> = s.attrs.iter().map(|a| piece(&format!("{}\n", crate::attrs::shown(a)), "kw", None)).collect();
                 sig.extend(kw_pieces(s.public, &[if s.union.is_some() { "union" } else { "struct" }]));
                 sig.push(piece(&name, "dev", None));
-                sig.extend(set.marked_generics_pieces(&s.views, &s.generics));
+                sig.extend(set.marked_generics_pieces(&s.views, &s.lifetimes, &s.generics));
                 let mut members = Vec::new();
                 if s.fields.is_empty() {
                     sig.push(piece(" {}", "", None));
@@ -771,7 +771,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let mut sig: Vec<Piece> = e.attrs.iter().map(|a| piece(&format!("{}\n", crate::attrs::shown(a)), "kw", None)).collect();
                 sig.extend(kw_pieces(e.public, &["enum"]));
                 sig.push(piece(&name, "dev", None));
-                sig.extend(set.marked_generics_pieces(&e.views, &e.generics));
+                sig.extend(set.marked_generics_pieces(&e.views, &e.lifetimes, &e.generics));
                 if let Some(t) = &e.tag {
                     sig.push(piece(": ", "", None));
                     set.ty_pieces(src, t, None, &mut sig);
@@ -1472,9 +1472,15 @@ impl Set {
 
     /// A struct's or enum's generics with its view mark (milestone V-b,
     /// VB25): `<'a>`, `<'a, T>`.
-    fn marked_generics_pieces(&self, mark: &Option<ast::Ident>, list: &[ast::GenericParam]) -> Vec<Piece> {
+    /// (Milestone LT1b-2: a declaration of two lifetimes shows both,
+    /// `struct Two<'a, 'b>`.)
+    fn marked_generics_pieces(&self, mark: &Option<ast::Ident>, lts: &[ast::LifetimeParam], list: &[ast::GenericParam]) -> Vec<Piece> {
         let Some(m) = mark else { return self.generics_pieces(list) };
         let mut out = vec![piece("<", "", None), piece(&format!("'{}", m.name), "kw", None)];
+        if lts.len() == 2 {
+            out.push(piece(", ", "", None));
+            out.push(piece(&format!("'{}", lts[1].name.name), "kw", None));
+        }
         let rest = self.generics_pieces(list);
         if rest.len() > 2 {
             out.push(piece(", ", "", None));

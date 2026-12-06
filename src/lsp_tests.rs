@@ -2444,3 +2444,31 @@ fn hover_lifetimes_with_lt1x_lt2() {
     let i = hover(&mut h, pos("xs.iter()", 4));
     assert!(i.contains("xs.iter() -> iter.Iter<T>"), "{i}");
 }
+
+/// Milestone LT1b-2c (plan §38.30.17): the hover with two lifetimes per
+/// declaration: a split parameter's lifetimes by index, an elided pair
+/// named, a result of the one candidate's, the line's note, and the
+/// lifetime hover in a two-lifetime declaration.
+#[test]
+fn hover_two_lifetimes() {
+    let text = "struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\n\nfn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {\n    t.x\n}\n\nfn mk(x: str) -> Two {\n    Two { x: x, y: \"lit\" }\n}\n\nfn pick<'a>(t: *const Two, s: str<'a>) -> str<'a> {\n    s\n}\n\nimpl Two {\n    fn gy(self) -> str<'b> {\n        self.y\n    }\n}\n\nfn main() {\n    let t = mk(\"a\");\n    print(gx(&t), pick(&t, \"b\"), t.gy(), \"\\n\");\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let pos = |needle: &str, delta: usize| lc(text, text.find(needle).unwrap_or_else(|| panic!("{needle}")) + delta);
+    let hover = |h: &mut Harness, p: (usize, usize)| h.request("textDocument/hover", at(FIX_MAIN, p)).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
+    let g = hover(&mut h, pos("gx(&t)", 1));
+    assert!(g.contains("fn gx<'a, 'b, 'c>(t: *'c const Two<'a, 'b>) -> str<'a>"), "{g}");
+    assert!(g.contains("`t`: 'c, what it holds 'a + 'b (each part read at its own lifetime); the result: 'a"), "{g}");
+    let m = hover(&mut h, pos("mk(\"a\")", 1));
+    assert!(m.contains("fn mk<'a>(x: str<'a>) -> Two<'a, 'a>"), "{m}");
+    let p = hover(&mut h, pos("pick(&t", 1));
+    assert!(p.contains("fn pick<'a, 'b, 'c, 'd>(t: *'b const Two<'c, 'd>, s: str<'a>) -> str<'a>"), "{p}");
+    let y = hover(&mut h, pos("t.gy()", 3));
+    assert!(y.contains("-> str<'b>"), "{y}");
+    // A lifetime of the declaration: its binder; `impl Two` names both.
+    let b = hover(&mut h, pos("str<'b> }", 5));
+    assert!(b.contains("one of `Two`'s two lifetimes, declared by `struct Two<'a, 'b>`: the views its fields write with `'b` live for it"), "{b}");
+    let c = hover(&mut h, pos("str<'b> {\n        self.y", 5));
+    assert!(c.contains("struct Two<'a, 'b>") && c.contains("This `impl` of `Two` writes no lifetime"), "{c}");
+}

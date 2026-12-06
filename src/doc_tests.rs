@@ -862,3 +862,19 @@ fn lt2_builtin_links_call_form() {
     assert!(s.contains("href=\"builtins.html#fn.iter\"") && s.contains("href=\"builtins.html#fn.bytes\""), "{s}");
     assert_eq!(s.matches("builtins.html#fn.iter\"").count(), 1, "{s}");
 }
+
+/// Milestone LT1b-2c (plan §38.30.17): a declaration of two lifetimes
+/// shows both, its fields with theirs, and its `impl`'s methods theirs.
+#[test]
+fn two_lifetimes_as_written() {
+    let prog = "/// Two views.\npub struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\n\n/// Tokens.\npub enum Tok<'a, 'b> { A(str<'a>), B(str<'b>) }\n\nimpl<'a, 'b> Two<'a, 'b> {\n    /// The y.\n    pub fn gy(self) -> str<'b> { self.y }\n}\n\nfn main() {}\n";
+    let site = site_of(&[("main.kl", prog)], false);
+    let m = page(&site, "main.html");
+    let flat = |s: String| s.replace("&#39;", "'").split_whitespace().collect::<Vec<_>>().join(" ");
+    let t = flat(plain(section(m, "struct.Two")));
+    assert!(t.contains("pub struct Two<'a, 'b> {") && t.contains("x: str<'a>") && t.contains("y: str<'b>"), "{t}");
+    let e = flat(plain(section(m, "enum.Tok")));
+    assert!(e.contains("pub enum Tok<'a, 'b>"), "{e}");
+    let g = flat(plain(section(m, "method.Two.gy")));
+    assert!(g.contains("impl<'a, 'b> Two<'a, 'b> pub fn gy(self) -> str<'b>"), "{g}");
+}

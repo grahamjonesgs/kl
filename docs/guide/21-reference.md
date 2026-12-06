@@ -382,7 +382,7 @@ gparam     = NAME [ ":" ( BOUND | LIFETIME ) { "+" ( BOUND | LIFETIME ) } ]   (`
 fn_decl    = ... "fn" NAME [ generics ] "(" ...
 struct     = "struct" NAME [ marked ] "{" ...
 enum       = "enum" NAME [ marked ] [ ":" TYPE ] "{" ...
-marked     = generics | "<" LIFETIME { "," gparam } [ "," ] ">"     (the view mark: one lifetime, first; milestone V-b)
+marked     = generics | "<" LIFETIME [ "," LIFETIME ] { "," gparam } [ "," ] ">"     (the view mark: one lifetime, or two, first; milestones V-b, LT1b-2)
 impl       = "impl" [ generics ] NAME [ "<" ( LIFETIME | NAME ) { "," NAME } ">" ] "{" ... "}"
 type      += "*" LIFETIME [ "const" ] TYPE  |  "[]" LIFETIME [ "const" ] TYPE  |  "str" "<" LIFETIME ">"
            | NAME "<" LIFETIME { "," TYPE } ">"  |  "dyn" BOUND "+" "'static"      (outside a cast; another `+ 'a` is "not yet")
@@ -588,7 +588,13 @@ impl<'a> Lexer<'a> { .. }   impl Lexer { .. }        both name the struct's 'a i
   but keeps it only as a parameter's). A function with a `'static`
   parameter can't become a function value (in a body, a global or a
   constant).
-- Not yet: two lifetimes in one struct or enum, lifetimes in a trait's
+- Two lifetimes per struct or enum (`struct Two<'a, 'b>`): each view a
+  field holds written with one of them, each part of one lifetime or split
+  by value; a part read, a constructor's result and a getter's are read
+  at their own lifetime. A trait's method on one routes whole.
+- Not yet: three lifetimes in one struct or enum, two in one place
+  (`*'p Lexer<'a>`, an owner or `Option` of a two-lifetime struct), a
+  bound between a declaration's lifetimes, lifetimes in a trait's
   methods, an `impl`'s trait or associated values (but the self type's),
   a global's type, a field (`'static`), a trait object's bound (`+ 'a`),
   a `str` kept in storage (`*str<'a>`, `[dyn]str<'a>`), a `fn` type, a
@@ -1704,7 +1710,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   time); a module's files sit next to each other (no directories of
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
   private fields.
-- **Lifetimes** (chapter 6): one lifetime per struct or enum, none in a
+- **Lifetimes** (chapter 6): one or two lifetimes per struct or enum
+  (not two in one place), none in a
   trait's methods, a global's type, a `fn` type or a `where` clause's type
   (`where T: 'a` is read and ignored; `'a: 'b` goes in the generics), no
   `+ 'a` on a trait object (`+ 'static` only), no written lifetime on a

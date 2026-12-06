@@ -2014,7 +2014,8 @@ fallback
 
 ### Lifetimes of view structs
 
-A view struct has one lifetime, `'a`, declared after its name. Its fields
+A view struct has one lifetime, `'a`, declared after its name (or two:
+"Two lifetimes", below). Its fields
 may name it (`str<'a>`), and a use of the struct may name it too:
 `Lexer<'a>`. A function that names the struct's lifetime in its result
 returns what the lexer holds, not the lexer itself, so the lexer may
@@ -2154,6 +2155,101 @@ and let the caller keep it. A function with a `'static` parameter can't
 be a function value, nor a global's or a constant's (`fn(str)` can't say
 `'static`): call it, or wrap it in a closure.
 
+### Two lifetimes
+
+A struct or enum may declare two lifetimes, for views that live for
+different times: a parser's input text and the output it writes to, a
+record's name and its data. Each view a field holds is written with one
+of them. A function or method that reads one part names the lifetime it
+returns, and what it returns may outlive the other part's text:
+
+```kl
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+
+fn first<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {
+    t.x
+}
+
+fn main() {
+    let long = format("kept");
+    var r = "";
+    {
+        let short = format("gone");
+        let t = Two { x: long[..], y: short[..] };
+        r = first(&t);                      // `r` views `long` only
+        print(t.y, " ");
+    }
+    print(r, "\n");                         // `short` is gone; `r` is fine
+}
+```
+```text output
+gone kept
+```
+
+A local's part is read the same way (`r = t.x` above views `long` only),
+and so is a part of a constructor's or a method's result (`fn mk<'a,
+'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b>`, `fn flip(self) -> Two<'b,
+'a>`). Each lifetime is checked apart: a function can't return the `'b`
+part where it promised `'a`, unless it declares `'b: 'a`:
+
+```kl fail
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+
+fn first<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {
+    t.y
+}
+
+fn main() {
+    let t = Two { x: "x", y: "y" };
+    print(first(&t), "\n");
+}
+```
+```text error
+error: `first` returns a view of `t.y`, which lives for `'b`, but its result lives for `'a`
+```
+
+The message names every part of the lifetime (`t.{y, z}` when two fields
+are `'b`): a lifetime covers all of them.
+
+A use writes both lifetimes, or none (`Two`, `*const Two`: each gets one of
+its own); `impl<'a, 'b> Two<'a, 'b>` and `impl Two` name them for the
+methods, and `impl<'p, 'q> Two<'q, 'p>` binds them by position. With
+nothing written, a function returning a view of a two-lifetime struct must
+say which one (`fn x_of(t: *const Two) -> str` is refused: write `fn
+x_of<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a>`). A method returning a
+view with nothing written returns the receiver's own, as in Rust, so the
+receiver stays borrowed while the result is in use. A trait's method (an
+`impl Show for Two`) takes no lifetime: its result views all the receiver
+holds, of both lifetimes.
+
+What a local holds follows what is stored in it, part by part. After `let
+tmp = v.x; v.x = v.y; v.y = tmp;`, `v.y` holds what `v.x` held, and a read
+of `v.y` holds only that. Rust gives each field one lifetime for good and
+refuses such a swap; Kl accepts it. The same swap in a struct of one
+lifetime, or in a tuple, is refused by Kl too: those are read whole, all
+their views at once.
+
+Each part of such a struct holds views of one lifetime, or is split by
+value into parts that do (fields, tuple elements, a nested struct's or
+enum's parts); each lifetime is written on some view. These aren't in Kl
+yet, and are refused where they are written:
+- a third lifetime, or a bound between the two (`struct P<'a, 'b: 'a>`);
+- a part holding both lifetimes in one place: a view of a struct with
+  another lifetime (`lx: *'p Lexer<'a>`), an owner or `Option` of a
+  two-lifetime struct; so a parser keeping its nodes in an arena, `arena:
+  *'b [dyn]Node<'a>`, waits for a later version;
+- `impl<'a> Two<'a, 'a>`, and a lifetime in an associated type of a
+  two-lifetime struct's trait `impl`;
+- `-> Self` in an `impl<'a, 'b>` whose parameters have both: write `->
+  Two<'a, 'b>`.
+
+A two-lifetime struct inside a tuple, an `Option` or an owner given to a
+function, and a view of one returned (`-> *const Two<'a, 'b>`), are
+checked whole: what is read out of them lives only as long as both
+lifetimes. Through a view (`var self`), a part may take another part's
+view of the same lifetime (`self.a = self.b`), never one of the other
+lifetime.
+
 ### What an unwritten lifetime means
 
 Where no lifetime is written (or `'_` is), the compiler gives one. Each
@@ -2282,19 +2378,19 @@ error: `'a` isn't declared: add it to the function's generics, `fn pick<'a>`
 
 ### Not yet
 
-This version takes one lifetime per struct or enum, and the forms below
-are refused with a message that says they aren't there yet. Each is a
-known limitation, not a rule.
+This version takes one or two lifetimes per struct or enum, and the forms
+below are refused with a message that says they aren't there yet. Each is
+a known limitation, not a rule.
 
-- Two lifetimes in a struct or enum:
+- Three lifetimes in a struct or enum, and two in one place (above):
 
 ```kl fail
-struct Two<'a, 'b> { x: str, y: str }
+struct Three<'a, 'b, 'c> { x: str<'a>, y: str<'b>, z: str<'c> }
 
 fn main() {}
 ```
 ```text error
-error: `'b` is a second lifetime: a struct or enum with two lifetimes isn't in Kl yet
+error: `'c` is a third lifetime: a struct or enum with more than two lifetimes isn't in Kl yet
 ```
 
 - Lifetimes in a trait's methods, and `+ 'a` on a trait object (a `box dyn

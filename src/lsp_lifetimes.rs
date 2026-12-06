@@ -166,11 +166,17 @@ pub(super) fn of(a: &Analysis) -> Lifetimes {
             return;
         }
         if lps.is_empty() {
-            if let Some(&(_, b)) = decls.iter().find(|(n, _)| n == ty)
-                && binders[b].name != "_"
-                && !binders[b].scope.contains(&item)
-            {
-                binders[b].scope.push(item);
+            // (Milestone LT1b-2: every lifetime the declaration declares.)
+            if let Some(&(_, first)) = decls.iter().find(|(n, _)| n == ty) {
+                let owner = binders[first].owner.clone();
+                for b in first..binders.len() {
+                    if binders[b].owner != owner || binders[b].item != binders[first].item {
+                        break;
+                    }
+                    if binders[b].name != "_" && !binders[b].scope.contains(&item) {
+                        binders[b].scope.push(item);
+                    }
+                }
             }
         } else {
             add(lps, item, Owner::Impl(header_text(text, &toks, start), trait_), binders);
@@ -273,7 +279,12 @@ fn binder_text(b: &Binder, pos: u32) -> String {
         Owner::Impl(h, true) => format!("the lifetime of `{h}`{outlives}: the lifetime of what the type holds, which its associated types may name; its methods can't name it yet (a trait's methods take no lifetime)"),
         Owner::Decl(h, ty) => {
             let here = if b.item.lo <= pos && pos < b.item.hi { String::new() } else { format!("\n\nThis `impl` of `{ty}` writes no lifetime, so its methods name the declaration's") };
-            format!("`{ty}`'s lifetime, declared by `{h}`: every view a `{ty}` holds lives for it{here}")
+            // (Milestone LT1b-2: one of two, the views written with it.)
+            if h.contains(&format!("<'{}, '", b.name)) || h.contains(&format!(", '{}>", b.name)) || h.contains(&format!(", '{},", b.name)) {
+                format!("one of `{ty}`'s two lifetimes, declared by `{h}`: the views its fields write with `'{}` live for it{here}", b.name)
+            } else {
+                format!("`{ty}`'s lifetime, declared by `{h}`: every view a `{ty}` holds lives for it{here}")
+            }
         }
     };
     format!("{}\n\n{what}", md_code(&code))
@@ -353,11 +364,25 @@ pub(super) struct Pos {
     pub span: Span,
     pub pre: String,
     pub post: String,
+    /// Milestone LT1b-2: a two-lifetime declaration's lifetime here, by
+    /// its declared index; or both of them at one place (`pair`: `Two`
+    /// written with none, `<'a, 'b>` inserted).
+    pub slot: Option<usize>,
+    pub pair: bool,
 }
 
 impl Pos {
     pub fn edit(&self, lt: &str) -> (Span, String) {
-        (self.span, format!("{}'{lt}{}", self.pre, self.post))
+        self.edit2(lt, lt)
+    }
+
+    /// The edit with a pair's two lifetimes (one place's: `lt` alone).
+    pub fn edit2(&self, lt: &str, second: &str) -> (Span, String) {
+        if self.pair {
+            (self.span, format!("{}'{lt}, '{second}{}", self.pre, self.post))
+        } else {
+            (self.span, format!("{}'{lt}{}", self.pre, self.post))
+        }
     }
 }
 
@@ -416,8 +441,23 @@ fn written(te: &ast::TypeExpr) -> Option<ast::Ident> {
 /// replaced, else `pre 'x post` is inserted at `at`.
 fn pos_at(te: &ast::TypeExpr, held: bool, at: u32, pre: &str, post: &str) -> Pos {
     match te.lts.first() {
-        Some(l) if l.name == "_" => Pos { written: None, held, span: l.span, pre: String::new(), post: String::new() },
-        _ => Pos { written: written(te), held, span: Span { lo: at, hi: at }, pre: pre.into(), post: post.into() },
+        Some(l) if l.name == "_" => Pos { written: None, held, span: l.span, pre: String::new(), post: String::new(), slot: None, pair: false },
+        _ => Pos { written: written(te), held, span: Span { lo: at, hi: at }, pre: pre.into(), post: post.into(), slot: None, pair: false },
+    }
+}
+
+/// Milestone LT1b-2: the positions of a two-lifetime declaration's use at
+/// `te`: both written (or `'_`), one each; none written, one pair
+/// inserted at `at` (`pre`, `post` around it).
+fn pos_two(te: &ast::TypeExpr, held: bool, at: u32, pre: &str, post: &str, out: &mut Vec<Pos>) {
+    if te.lts.len() == 2 {
+        for (j, l) in te.lts.iter().enumerate() {
+            let written = (l.name != "_").then(|| l.clone());
+            let span = if written.is_some() { Span { lo: l.span.hi, hi: l.span.hi } } else { l.span };
+            out.push(Pos { written, held, span, pre: String::new(), post: String::new(), slot: Some(j), pair: false });
+        }
+    } else if te.lts.is_empty() {
+        out.push(Pos { written: None, held, span: Span { lo: at, hi: at }, pre: pre.into(), post: post.into(), slot: None, pair: true });
     }
 }
 
@@ -454,16 +494,30 @@ fn walk(a: &Analysis, te: &ast::TypeExpr, held: bool, top_held: bool, out: &mut 
                 out.push(pos_at(te, held, te.span.hi, "", ""));
             }
         }
+        // (Milestone LT1b-2: both lifetimes of a two-lifetime one; `Self`
+        // stays as written.)
+        K::Name(_) if declared_lts(a, te.span) == 2 => {
+            if text != "Self" {
+                pos_two(te, held, te.span.hi, "<", ">", out);
+            }
+        }
         K::Name(n) => {
             if declared_lts(a, te.span) == 1 {
                 if text == "Self" {
                     // `Self` has its lifetime elided (LD136): write the type.
-                    out.push(Pos { written: None, held, span: te.span, pre: format!("{n}<"), post: ">".into() });
+                    out.push(Pos { written: None, held, span: te.span, pre: format!("{n}<"), post: ">".into(), slot: None, pair: false });
                 } else if te.lts.is_empty() {
                     out.push(pos_at(te, held, te.span.hi, "<", ">"));
                 } else {
                     out.push(pos_at(te, held, te.span.hi, "", ""));
                 }
+            }
+        }
+        K::Generic(id, args) if declared_lts(a, id.span) == 2 => {
+            let open = text.find('<').map_or(id.span.hi, |i| te.span.lo + i as u32 + 1);
+            pos_two(te, held, open, "", ", ", out);
+            for x in args {
+                walk(a, x, held, false, out);
             }
         }
         K::Generic(id, args) => {
@@ -577,6 +631,22 @@ pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, St
         let mut edits = Vec::new();
         for pos in positions(a, &p.ty, top_held).into_iter().filter(|_| fill_ok) {
             if pos.written.is_some() {
+                continue;
+            }
+            // (Milestone LT1b-2: a split parameter's declared lifetimes by
+            // index, its E1′ pair.)
+            let split = r.split.get(k).and_then(|x| x.as_ref());
+            if let Some(sp) = split
+                && (pos.pair || pos.slot.is_some())
+            {
+                let ls: Vec<u32> = if pos.pair { sp.lts.to_vec() } else { vec![sp.lts[pos.slot.unwrap_or(0)]] };
+                let names: Vec<String> = ls.iter().map(|&l| shown(r, &fresh, l)).collect();
+                edits.push(pos.edit2(&names[0], names.last().unwrap()));
+                for l in ls {
+                    if fresh.get(l as usize).is_some_and(|f| f.is_some()) && !used_fresh.contains(&l) {
+                        used_fresh.push(l);
+                    }
+                }
                 continue;
             }
             let set = if pos.held { r.held.get(k) } else { r.own.get(k) };
@@ -753,10 +823,13 @@ fn line(r: &FnRegions, fresh: &[Option<String>], names: &[String], shown_elided:
     let mut ps = Vec::new();
     for (k, n) in names.iter().enumerate() {
         let (o, h) = (r.own.get(k).map_or(&[][..], |v| &v[..]), r.held.get(k).map_or(&[][..], |v| &v[..]));
+        // (Milestone LT1b-2: a split parameter's parts are read each at
+        // its own lifetime.)
+        let apart = if r.split.get(k).is_some_and(|x| x.is_some()) { " (each part read at its own lifetime)" } else { "" };
         match (o.is_empty(), h.is_empty()) {
             (true, true) => {}
-            (false, true) => ps.push(format!("`{n}`: {}", set(o))),
-            (_, false) => ps.push(format!("`{n}`: {}, what it holds {}", set(o), set(h))),
+            (false, true) => ps.push(format!("`{n}`: {}{apart}", set(o))),
+            (_, false) => ps.push(format!("`{n}`: {}, what it holds {}{apart}", set(o), set(h))),
         }
     }
     let ret = match &r.ret {
