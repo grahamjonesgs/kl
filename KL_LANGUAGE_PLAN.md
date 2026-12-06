@@ -47550,8 +47550,8 @@ BLOCKER, 3 MINOR). v01–v03 and c11 are in the corpus.
 *LT2u-0b* answers the design review (§38.37.10) after merging LT1+'s
 settled design (lt1p 2b67077, LD532–LD545), redoes §38.37.8, and adds
 LT2u-e, LT2w-u (§38.37.11). *LT2u-0c* answers the verification
-(§38.37.12), and *LT2u-0d* its second round (§38.37.13). Where a later
-section amends a rule, the later wins.
+(§38.37.12), *LT2u-0d* its second round (§38.37.13) and *LT2u-0e* its
+third (§38.37.14). Where a later section amends a rule, the later wins.
 
 LT2 admitted a plain view type argument (a PVA, §38.29.2: view-like, not
 closure-held only) only into klc's audited library set (LD220). LT2u
@@ -47573,11 +47573,11 @@ hand-made instances of the review's programs, the premises below, are in
   once, before mono, against the instance's signature, which is the
   template's with each type parameter given a lifetime label of its own
   (`'T`). They are never checked again.
-- **Corpus** (*LT2u-0d*): 119 programs. LT2u: 27 wins, 51 soundness (all
-  refused), 19 costs, 12 governing; LT2u-e: 5 wins, 4 soundness, 1 cost.
+- **Corpus** (*LT2u-0e*): 125 programs. LT2u: 28 wins, 55 soundness (all
+  refused), 20 costs, 12 governing; LT2u-e: 5 wins, 4 soundness, 1 cost.
   Main refuses every non-governing one. No Kl-only class (LD642).
-- **Size** (*LT2u-0d*): **≈ +3,950** (≈ +3,360 src, ≈ +590 unit tests),
-  range +3,350 to +4,600; LT2u-e ≈ +810 more (+650 to +1,050), shelvable
+- **Size** (*LT2u-0e*): **≈ +4,160** (≈ +3,530 src, ≈ +630 unit tests),
+  range +3,550 to +4,800; LT2u-e ≈ +810 more (+650 to +1,050), shelvable
   alone (§38.37.10.4, §38.37.12).
 - **Closures returning views are not LT2u's** (LD615).
 - **Dependencies on LT1+'s settled design**: §38.37.8.
@@ -48291,7 +48291,10 @@ Build order: LT2u-a after LT1+ merges into main; LT2u-e last, after LT2w-a
   refused or a cost; it includes the `box` gate and refuses closures
   returning a PVA-made view.** Why: MAJOR 1 and BLOCKER 3. Gates keyed on
   calls and names escape a classification by kind.
-- **LD632. Typing-time decisions stay the template's** (lifetime
+- **LD632** (*amended in LT2u-0e*: a typing-time decision of the template
+  stands only where its row in §38.37.14's list proves it is the concrete
+  decision or a stricter one; every decision that can form a view of a
+  plain view is judged by G2e instead). **Typing-time decisions stay the template's** (lifetime
   extension, `static_str`, capture modes). Why: each takes the
   conservative branch with `T` opaque; the cost is listed.
 - **LD633. No F8 form or position arises by substitution** (all of A1–A5,
@@ -48462,7 +48465,8 @@ replay). So **LT2u ≈ +3,870** (range +3,300 to +4,500), **LT2u-e ≈ +810**.
 
 **Decisions** (decided by Claude, for Graham to review):
 - **LD648** (*revised in LT2u-0d*: G8's arm 2 runs LT2's whole check-time
-  admission, R9's literal gate included, §38.37.13). **G8 replays LT2's R9 on a set call's closure in an admitted
+  admission, R9's literal gate included, §38.37.13; *and in LT2u-0e*: it
+  runs `targs_ok`'s fallthrough in order, U's exemptions first). **G8 replays LT2's R9 on a set call's closure in an admitted
   instance, and a pointer to a PVA's item at its parameter isn't E3′.**
   Why: BLOCKER V1. R9 was a check-time record, so its closures in
   instances escaped it.
@@ -48549,3 +48553,124 @@ runs by the same function as at check time, on the instance's types:
 **Size:** +80 src (the per-instance record and the HIR literal test) and
 +20 unit tests in LT2u-a. **LT2u ≈ +3,950** (range +3,350 to +4,600).
 LT2u-e is unchanged at ≈ +810: W4's gate reuses this.
+
+#### 38.37.14 LT2u-0e: round 3's answers (the template's typing-time decisions)
+
+Round 3 (verify1.md, appended): 1 BLOCKER, 1 NIT; round 2 closed, the
+completeness claims matched against main's code.
+- **The BLOCKER (R3-1, v06).** A binding by view, chosen while `T` is
+  opaque, makes a `*const str` of non-static text in `peek<str>`, and G3's
+  E3′ reading calls it static.
+- **The root, common to rounds 1–3:** a decision made for the template,
+  with `T` opaque, that concrete code would make or check differently,
+  and that the instance check trusted.
+- **This round closes the class:** not by patching the decisions one by
+  one, but by judging every view the decisions can form (G2e), with each
+  decision listed as a row.
+
+**G2e. Views of plain views, by origin** (LD632 amended). A **PVA-made
+view** in an admitted instance is a `*`, `*const`, `[]`, `[]const` or `*dyn`
+type whose pointee, in the template, mentions a type parameter (or a
+projection of one) whose argument holds a plain view. G2a already refuses
+one whose pointee isn't a bare `str` or a held target (names.rs's "a view
+of a view", LD633's F8 positions). For the rest, every expression and
+every pattern binding whose type holds a PVA-made view, while none of its
+operands does, must be formed at one of these origins:
+- **O1**, a parameter of the instance (formed by its caller, under these
+  rules or concrete code's);
+- **O2**, a call's result: an admitted instance's (by induction), a set
+  call's (LT2's R3′: items view E3′ storage or held targets), or a
+  concrete function's;
+- **O3**, an element view of an owner or slice whose element is a bare
+  `str` at E3′ or a held target: `&xs[i]`, `xs[a..b]`, `for x in &xs`, or a
+  binding by view whose place is such an element. These are replayed
+  through check.rs:6008 and iter_for.rs:340. own.rs keeps every E3′
+  element static at every store (premise m01, m09, m23, m24: a `[N]str`
+  element of a view struct or a local);
+- **O4**, a copy, move, field or payload read by value, or a coercion
+  (`*T` to `*const T`, `*[N]T` to `[]T`) of a value already formed at
+  O1–O6;
+- **O5**, an R9 parameter (LD648);
+- **O6**, `&` or a `var self` auto-ref of a place whose own type is a held
+  target (a view struct, a marked instance, a rule 1 owner): main's form
+  (w21, u_w17).
+
+Anything else is refused with main's text for `&` of such a place
+(check.rs:5178, :5211, :5229):
+- a binding by view or by address into an `Option`, `Result` or tuple
+  payload, or into a field that isn't E3′;
+- `&` of a `T` place (LD633);
+- a capture by view;
+- any form not listed.
+
+The walk is exhaustive over `ExprKind` and `BindMode`, with no wildcard
+arm.
+
+*Argument.* Main's "a `*const str` points at static storage" holds
+because concrete code forms one only from E3′ storage. O1–O6 are exactly
+concrete code's formations, or LT2's audited ones. A view formed
+elsewhere is refused, so the E3′ reading G3, own.rs and borrow.rs apply to
+it is true wherever it is read. Held targets carry V-b1's held sets, and
+O6 and O3 are the forms where main gives them one.
+
+**Invariant V14** (for a reviewer, against the table below). Inside an
+admitted instance, every view whose pointee holds a PVA-made plain view is
+formed at O1–O6, by a row that is replayed, or the formation is refused.
+No other typing-time decision can form one.
+
+**The list: every typing-time decision with `T` opaque** (rows of G2b′'s
+table). For each: **G2e** (judged by origin, so the template's choice
+doesn't stand), **R** (replayed), or **S** (stands, with why it is the
+concrete decision or a stricter one):
+
+| # | Decision (where) | Row | Why |
+|---|---|---|---|
+| D1 | Binding modes, by value, take, view or address: `match`, `if let`, `let`, `for` and closure-parameter patterns (check.rs's pattern typing near :8100; mono's `check_modes`) | G2e | v06, u_s10, u_s11: by view is the *less* restricted reading once `T` is a plain view |
+| D2 | Auto-ref of receivers (`var self`, view receivers) | G2e | O6 for held targets (u_w17), else refused |
+| D3 | Auto-deref of receivers | S | a read, O4; concrete code reads the same |
+| D4 | Method resolution through bounds | S | mono dispatches to the instance's `impl`, with LD35's regions; G8 routes by callee |
+| D5 | Coercions: `*T` to `*const T`, unsizing; to `*dyn`/`box dyn` | G2e (O4); R (dyn_.rs rows, LD415) | |
+| D6 | Capture modes (closures.rs:1045, :1071) | refused | LD619: any capture of a place whose type holds a PVA-made view |
+| D7 | Lifetime extension (check.rs:3376) | S | the template extends nothing, so a temporary drops earlier. That tree is one concrete code writes with an explicit `let`, and borrow.rs reads the drop (cost only) |
+| D8 | `static_str` (check.rs:3379) | S | non-static is the stricter reading |
+| D9 | Operator desugaring | S, G2e | `==`, `<` and arithmetic on plain-view values are reads (`H::Equal`, `H::Order`), forming no view. A user `impl`'s operator is G1-refused at concrete sites (LD646) and a G8 call inside instances; any view of an operand it forms is an `H::AddrOf`, judged by G2e |
+| D10 | `?` | R | by value; option.rs:624 |
+| D11 | `for` desugaring: by value (`next`, G8 arm 2) or by view (`ForEachRef`) | G2e | by view is D1's, with O3 (u_s12's `for x in &self.arr` over `[1]str`: own.rs refuses the literal, m23) |
+| D12 | Moves and the drop plan: `MoveOut` and `take` of a `T` place, with its zero value | R, refused | `take`: check.rs:3673. A `MoveOut` whose type holds a PVA-made view is refused (no zero value; unprobed cost) |
+| D13 | `Retype` (VB49's read-only retyping) | R | `holds_writable` on the instance's type |
+| D14 | Explicit `&` of a `T` place (A1–A5) | G2e | LD633 refuses; O3 and O6 allow |
+| D15 | Copy or move of a `T` (moved, as `T` isn't `Copy`) | S | a move is stricter than a copy: a later use is refused, a cost only |
+| D16 | Closure parameter types from a bound's hint | R | R9 (O5) or by value |
+
+**NIT R3-2** (LD648 amended). G8's arm 2 runs `targs_ok`'s fallthrough in
+order: U's exemptions first (generic.rs:700–720: `vs_self`, the `exempt`
+set, LD238), then the admission. An exempt call is not admitted, so the
+R9 literal gate can't refuse it.
+
+**LT2u-e** (E6). The same rows judge writable views, with `*` and `[]` as
+pointees' views.
+- `*T` bound by view at `T = *i64` gives `**i64`, which G2a refuses (a
+  view of a view; LT2w's A6 is concrete only).
+- A binding by address into a non-E3′ place holding a writable plain view
+  is D1, refused.
+- A `var self` auto-ref of a marked instance holding one (`Wrap<*i64>`) is
+  O6, as V-b1 takes a view struct holding a writable view.
+
+**Corpus.** New probes:
+- v06 and my own u_s10 (`if let`), u_s11 (`let` destructuring) and u_s12
+  (`for` by view over `[1]T`): S, rustc E0597;
+- u_w17 (an auto-ref `var self` on `C<str>`): W;
+- u_c18 (v06's sound form): C, rustc accepts.
+
+Each has a governing twin at `i64`, accepted by main (~/.cache/kl-lt2u-tmp/
+r3). That makes 125 programs: LT2u 28 W, 55 S, 20 C, 12 G; LT2u-e 5 W, 4
+S, 1 C.
+
+**Costs added (rustc accepts):**
+- a binding by view into an `Option`, `Result` or tuple payload or a
+  non-E3′ field of a plain view, as in a generic `peek` (u_c18);
+- `MoveOut` of a plain view through the template's drop plan.
+
+**Size:** G2e's walk and origins, +170 src and +40 unit tests in LT2u-a.
+**LT2u ≈ +4,160** (range +3,550 to +4,800). **LT2u-e ≈ +830** (+20, its
+writable rows).

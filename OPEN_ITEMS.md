@@ -2661,6 +2661,14 @@ outside LT2's audited set).
   included. v03 and v05 are refused; forwarding a closure to `filter` is
   a cost. Every LT2 rule it relies on is listed as replayed whole. 119
   programs; ≈ +3,950.
+- **LT2u-0e** (round 3, the last design round, §38.37.14): the class of
+  "a typing-time decision made with `T` opaque" is closed by G2e. Every
+  view of a plain view formed in an instance must come from a listed
+  origin (a parameter, a call's result, an element of E3′ storage or a
+  held target, a copy, an R9 parameter, or `&` of a held target), or it
+  is refused. Each typing-time decision is listed as a row (D1–D16).
+  v06 and three more shapes are refused. 125 programs; ≈ +4,160, LT2u-e
+  ≈ +830.
 
 ## 2. Open: the language
 
