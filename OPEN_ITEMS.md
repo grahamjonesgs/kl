@@ -2505,6 +2505,43 @@ answers:
 Plan sections and decisions: LT1+ §38.35 LD500–LD549; LT2x §38.36
 LD550–LD599; LT2u §38.37 LD600–LD649; LT2w §38.38 LD650–LD699.
 
+**LT1+ designed** (LT1p-0, 2026-12-06, branch `lt1p`; plan §38.35,
+LD500–LD531, decided by Claude for Graham to review; not reviewed yet).
+The flows, in four steps: **LT1p-a** store effects (F1: a store into what
+a parameter points to may take any parameter's views whose lifetime
+outlives the place's; F2: one `Ev::Flow` joins the stored loans into
+every variable that may read the place, snapshots included, and forgets
+their records; F3: a function flows when a store or a callee's flow
+reaches its own parameter, a fixpoint over passes, no syntax; F4: its
+callers route it by its signature, as Rust's invariance; F5: a flow into
+the caller's parameter is the caller's, checked by S1; F6: no function
+value, trait method or closure flows into a parameter); **LT1p-b** stores,
+pushes, swaps and `take` through views of owners (LD78, LD59 lifted);
+**LT1p-c** `&` of places holding `str`s or read-only views (`&x` of a
+`str` local, VB7, VB50/55, tuples and `Option`s), their types in
+signatures (`*str<'a>`), V-b1's hidden held sets widened per program,
+own.rs failing closed on reads through them; **LT1p-d** tools (hover of a
+function's store effect, the quick fix `t: str<'a>`, `klc doc`, a
+provenance note) and the guide's "Setters" and "Pointers to views".
+- **Corpus** (~/.cache/kl-lt1p-tmp): the V-b1 corpus's 68 setters (39
+  accepted as rustc does, 29 refused as rustc does, by the flow's union)
+  and 62 probes (25 wins, 22 soundness, 8 costs, 7 governing); no new
+  Kl-only program (g03's class is main's, LD528). c11, c10, c01, u11's
+  safe form, the swaps and `&lx.src` are won; c08, c09, c12–c14, R5's
+  children and writable views behind views stay refused.
+- **Governing rule:** F1 runs only where Vbf-23 and LT1x's R1 refuse, the
+  `&` forms and signatures are main's refusals, `held_view` and own.rs's
+  marks need them; LT1x's merge is unchanged for xpart callees. About 35
+  tests/fail programs change (9 move to tests/run; §38.35.3.2).
+- **Size** ≈ +1,860 src and +400 unit tests (≈ +2,260), 1.33 times the
+  plan's ≈ +1,700; range 1.1× to 1.65×.
+- **Least certain:** the widened held sets over ~50 borrow.rs sites; the
+  depth claim for flows through held views (w18, c10, c11); `Ev::Flow`'s
+  set `U`; F3's passes with mono; own.rs's read shapes.
+- **Left for LT2u:** R4 (`put<T>`), LD43's copy, `Peekable.peek`/`next_if`;
+  writable views behind views wait for LT2w; trait methods that flow, a
+  later step.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

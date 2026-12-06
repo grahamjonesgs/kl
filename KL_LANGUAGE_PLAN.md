@@ -46962,3 +46962,942 @@ since LT3b-2 only c01, c15, h01 (MINOR 2) and o01, lt2_f_dyn_coerce (the
 `c.sum()` example) changed again. `cargo test` release and debug: 304
 unit tests + 12,549 suite programs passed each; vscode-test 95 + 13 + 61;
 tests/ir.sums unchanged since LT3b-3 (+21 against main, none removed).
+
+### 38.35 LT1+: the flows (LT1p-0, the design)
+
+LT1+ is the step §38.5's recommendation left after LT1 was measured: a
+value's views may now be stored where another value's views were, through
+a view, and the caller follows them. Its four parts are those §38.5.3–
+§38.5.5 name:
+- **store effects** (setters: `self.f = t` with `t: str<'a>`), followed by
+  every caller;
+- **stores through pointers to locals** (S1's local case: `let q = &lx;
+  q.peeked = ..`);
+- **`&` of view-holding places** (VB7, VB50, VB55, `&x` of a `str` local);
+- **linked held sets** (LD34, restated on loans by LD53), so that every
+  variable that may read the place a flow writes carries the flowed loans.
+
+This is the design, written before any build, for the design review. It
+is built on main 835d094 (= 6626328's code), branch `lt1p`. Decisions are
+LD500–LD531. The probes are in ~/.cache/kl-lt1p-tmp/probes (`gen.py`
+writes each `NAME.kl`, its LT1+ form, and its Rust twin `NAME.rs`;
+`run.py` builds each with main's klc and rustc 1.99.1, beside LT1+'s
+expected verdict; `results.txt`). The V-b1 corpus's setters are rerun in
+~/.cache/kl-lt1p-tmp/corpus (`run.py`, `rust.py`, `results.txt`,
+`rust-today.txt`). Three probes of main's own behaviour that the
+argument leans on are in ~/.cache/kl-lt1p-tmp/scratch (`depth_literal.kl`,
+`args_held.kl`, `addr_str_local.kl`).
+
+**Up front.**
+- **Size: ≈ +2,260 lines** (≈ +1,860 src, ≈ +400 unit tests), against the
+  plan's ≈ +1,700 (§38.5.9, tests included). That is about **1.3 times**
+  the estimate, under the 2× line. The range is +1,900 to +2,800 (1.1× to
+  1.65×); the widened held sets (§38.35.2, F8) are the least estimable
+  part.
+- **The corpus** (§38.35.1): 130 programs. LT1+ accepts 64 that rustc
+  accepts (the V-b1 corpus's 39 setters and 25 wins), refuses 51 that
+  rustc refuses (29 + 22), keeps 8 costs and 7 governing programs, and
+  accepts **no new Kl-only program**. One Kl-only class is inherited from
+  main and kept (g03, LD528).
+- **The rules in one line each** (§38.35.2): a store into what a
+  parameter points to may take any parameter's views whose lifetime
+  outlives the place's (F1); every such store and every call of a function
+  that makes one is an `Ev::Flow` that joins the stored loans into every
+  variable that may read the place and forgets their records (F2); a
+  function **flows** when its body, or a callee through its parameter,
+  makes one (F3, inferred, no syntax); its callers route the flow by its
+  signature, as Rust's invariance does (F4); a flow into the caller's own
+  parameter is the caller's flow, checked by S1 (F5); function values,
+  trait methods and closures never flow into a parameter (F6); views of
+  owners take flows too (F7); `&` of a `str` local, of a view struct's
+  `str` or `Option` field and of a tuple, `Option` or `Result` holding
+  read-only views makes a view with a held set (F8); own.rs reads every
+  `str` behind such a view as non-static (F9).
+- **The governing rule** (§38.35.3): no program main compiles changes. A
+  flow needs a store that both Vbf-23 and LT1x's R1 refuse, or a `&` form
+  main refuses, or a lifetime main refuses in a signature; main's
+  programs have none. The tests/fail programs whose diagnostics change
+  are listed (§38.35.3.2).
+- **For LT2u** (§38.35.8): R4 (`put<T>` through a program's template),
+  LD43's copy, and `Peekable.peek`/`next_if`. LT1+ gives LT2u the event,
+  the summary and the routing by labels; LT2u adds the routing by type
+  parameter (`T: 'a`, LD33's second bullet).
+
+#### 38.35.1 The corpus
+
+Every program the deferred items name, with its Rust twin and rustc's
+verdict. "main" is klc-main-6626 (main's code); every one of these is
+refused there, but the governing programs.
+
+**The V-b1 corpus's setters** (§38.6.2's `foreign` operation; LT's form in
+~/.cache/kl-lt-tmp/corpus/lt-progs writes `t: F<'a>`). 68 programs over
+the twelve field kinds (`str`, `[]const`, `[]`, `*`, `*const`,
+`Option<str>`, `*[dyn]`, `*String`, a view struct, a view enum, a view of
+a view struct, a view struct with `Drop`) and five follow-ups (none, read,
+write, free, reuse; with and without an owned field):
+
+| | rustc today | main | LT1+ |
+|---|---|---|---|
+| 39 | accepts | refuses (the setter: "may only take views of what it holds") | **accepts**: F1 at the store, F4 at `s.set(..)` |
+| 29 | refuses (E0502 17, E0499 5, E0505 5, E0506 2; follow-ups: write 12, free 9, read 8) | refuses (the same) | **refuses**, by the flow's union: the old loans stay in `s` (rustc's invariance), the new ones join it |
+
+rustc 1.99.1 gives exactly results.json's verdicts on all 68
+(`rust-today.txt`). The 29 are refused by the loans, not at the store:
+each follow-up writes, reads or frees a source while `s`'s set (old ∪
+new) is live. So the error moves from the setter's body to the use
+(§38.35.3.2).
+
+**The probes** (`results.txt`; W = LT1+ accepts, rustc accepts; S =
+rustc refuses, LT1+ must refuse; C = a cost; G = governing):
+
+| Probe | What | rustc | LT1+ | By |
+|---|---|---|---|---|
+| w01 | the setter `self.f = t`, `t: str<'a>` | acc | acc | F1, F4 |
+| w02 | §38.1's `reset(var self, text: str<'a>)` | acc | acc | F1, F4 |
+| w03 | a free function's setter `put(p: *S<'a>, t: str<'a>)` | acc | acc | F1, F4 |
+| w04 | `relay(p, t) { p.set(t) }`: a flow into the caller's parameter | acc | acc | F5 (relay flows) |
+| w05 | LT1x's c11, `self.x = self.sv.r1` | acc | acc | F1 (a self-flow) |
+| w06 | u11 without the block (`p.x = p.y`, `'b: 'a`) | acc | acc | F1 across lifetimes |
+| w07 | `swap(&p.s, &q.s)` of two `*Rest<'a>` | acc | acc | F7, F8 |
+| w07b | LT0's w20, `swap(p, q)` | acc | acc | F7 |
+| w08 | LT1x's c01, `let q = &lx; q.peeked = Some(q.src[0..1])` | acc | acc | F1's local case |
+| w09 | `&s` of a `str` local, `*q = t[..]` | acc | acc | F8, local case |
+| w10 | `bump(p: *str<'a>)` on `&x` | acc | acc | F8 (a signature), F4 |
+| w11 | LT0's w07, `bump(&lx.src)` (VB7) | acc | acc | F8 |
+| w12 | a writable setter `t: *'a [dyn]i64`, then a push through it | acc | acc | F1 (S2′) |
+| w13 | `add(all: *[dyn]L<'a>, l: L<'a>) { all.push(l) }` | acc | acc | F7 (LD78 lifted) |
+| w14 | `all[0].s = t` through `all: *[dyn]L<'a>` | acc | acc | F7 |
+| w15 | `fill(o: *Option<str<'a>>, t)` on `&lx.peeked` (VB50) | acc | acc | F8 |
+| w16 | a setter on a struct whose `Drop` reads its view | acc | acc | F4; the drop is a use |
+| w17 | `p.inner.set(t)` on a local's part | acc | acc | F2 at a path |
+| w18 | `self.sv.r1 = t` through a writable held view | acc | acc | F2 through `o`'s set to `s` |
+| w19 | `let q = &s; q.set(t); q.f` (the writing view's own held set) | acc | acc | F2's link |
+| w20 | `&o` of an `Option<str>` local, `*q = Some(..)` | acc | acc | F8 |
+| w21 | `&t.0` of a tuple's `str` | acc | acc | F8, TH's records forgotten |
+| w22 | `swap(&p.r, &q.r)` of `*const [dyn]i64` fields | acc | acc | F7, F8 |
+| w23 | a setter in a loop | acc | acc | the fixpoint |
+| w24 | a recursive setter | acc | acc | F3's passes |
+| s01 | LT0's s03: the new text dies, `s` used | E0597 | ref | F2's union, liveness |
+| s02 | v1045: the old text dies after the setter | E0505 | ref | the union keeps the old loan |
+| s03 | `t: str` elided | E0621 | ref | F1 (b): help `t: str<'a>` |
+| s04 | u11 | E0597 | ref | F2 into `t`'s `'a` part |
+| s05 | `p.f = buf[..]`, `buf` the callee's | E0597 | ref | F1 (b) |
+| s06 | `p.set(buf[..])`, `buf` the caller's | E0597 | ref | F5's S1 |
+| s07 | a copy `q2` of the writing view, read after | (no twin) | ref | F2's link: `q2` holds `&s`'s loan |
+| s08 | a closure holding `q`, called after | (no twin) | ref | F2's link: the closure's set |
+| s09 | LT0's s25, `*q = t[..]` then `t` dies | E0597 | ref | local case |
+| s10 | `&x`, `*q = t[..]`, `G = x` | E0597 | ref | F9: `x` is address-taken |
+| s11 | `G = *q`, `q = &x` | E0597 | ref | F9 |
+| s12 | `keep(p: *str)` (E3: `'static`) given `&x` | E0597 | ref | LD31 on the held set |
+| s13 | `self.a = t; self.b = t` of a writable `t` | E0499 | ref | F1 (c), S2′ |
+| s14 | the swap, then what `y` held dies | E0597 | ref | F7, F2 |
+| s15 | a push through a view, then the text dies | E0597 | ref | F7 |
+| s16 | w18, then `v2` dies | E0597 | ref | F2 through `o` |
+| s17 | `q` is `&s1` or `&s2`, `q.set(b)` | E0597 | ref | both roots gain |
+| s18 | w12, then `b.push` while `&w.out[0]` lives | E0499 | ref | a child of the copied loan |
+| s19 | `put(&lx.src, u[..])`, then `u` dies | E0597 | ref | F8, F2 |
+| s20 | `q.r = &q.k` (a view of the holder itself), then `s.k = 5` | E0506 | ref | the self-loan stays in `s` |
+| s21 | `relay(p: *S<'a>, u: str<'b>) { p.set(u) }` | lifetime error | ref | F5's S1 (`'b` vs `'a`) |
+| s22 | `set2(t, u)` stores only `t`, `u`'s text dies | E0597 | ref | F4 routes by the signature |
+| c01 | c11's store in a trait `impl`'s method | acc | ref | F6 (LT1x's (e)) |
+| c02 | a setter as a function value | acc | ref | F6 (LD167's rule) |
+| c03 | a closure calling `q.set(..)` on a capture | acc | ref | F6 |
+| c04 | `self.p = &self.r2[0]` (LT1x's c08) | acc | ref | LD21, kept |
+| c06 | `&p` of a writable view local | acc | ref | F8's scope (LD516) |
+| c08 | `*self = flip(self)` (LT1x's c14) | acc | ref | LT1x's (f), kept |
+| c09 | `self.o1 = take(&self.o2)`, writable (LT1x's c09) | acc | ref | LD105, kept |
+| c10 | u11's store in a `Two` holding a writable view | acc | ref | F1 (d) for self-flows |
+| g01 | V-b1's store-back `self.src = self.src[1..]` | acc | acc | unchanged |
+| g02 | `self.f = "lit"` | acc | acc | unchanged |
+| g03 | `same(var self, t: str<'a>)`, stores nothing, `b` dies | E0597 | **acc** (main's) | not flowing: no event |
+| g04 | main's v1, `let q = &ws[1]; keep(q)` | acc | acc | no held mode |
+| g05 | the peek (LT1x) | acc | acc | the merge, unchanged |
+| g06 | `take(&self.peeked)` | acc | acc | unchanged |
+| g07 | a setter on a temporary | acc | ref (main's own) | `var self` needs a place |
+
+**What the plan's deferred items become.**
+
+| Item | Where | LT1+ |
+|---|---|---|
+| the 34 (now 39) setters | §38.6.2 | accepted (w01–w03, the corpus) |
+| LD32, address-taken locals | §38.4.4 | F9 (s10–s12) |
+| LD25's pre-pass | §38.4.4 | F9's pre-pass |
+| LD47, the roots query | §38.4.4 | F9 + LD31 on held sets; the query itself is F2's write closure |
+| LD53, the loan-keyed transfer | §38.5.5 | F2, corrected (LD504: snapshots and the write closure) |
+| VB7, VB50, VB55 | §38.5.5 | F8 (w11, w15, w20) |
+| `&x` of a `str` local | §38.5.5 | F8 (w09, w10) |
+| `&lx.src` | §38.5.5 | F8 (w11, s19) |
+| c11 | §38.28.11 | accepted (w05) |
+| c10 (`self.sv.r1 = self.sv.r2`) | §38.28.11 | accepted (a self-flow through a held view: F1 (a)) |
+| c01 (a local view) | §38.28.11 | accepted (w08) |
+| c08, c09, c12, c13, c14 | §38.28.11 | kept refused (LD21, LD105, LD161, (f)) |
+| R6's note | §38.28.2, LT3b M9 | kept refused: an R5 result is a child (LD21, LD208); its note is restated (LD527) |
+| S1's store-back (LD43's copy) | §38.29.3 R5 | LT2u (a template's result) |
+| the swaps still refused | LD59, §38.5.11 rule 3b | F7 (w07, w07b, w22; `lts_swap_params_none`) |
+| u11 | §38.30 | refused as rustc does (s04); its safe form accepted (w06) |
+| §38.30's R1 (c) | §38.30.3 | F1 (b) at the destination's lifetime, by the outlives closure |
+| a caller's value stale | §38.30.10 | F2's forget |
+| R4 (`put<T>`) | §38.29.3 | LT2u (§38.35.8) |
+| `Peekable.peek`, results holding a view of a plain view | §38.29.1 | LT2u for the library; F8 for concrete code |
+
+**Kl-only.** None new. LT1+ routes a flowing call by its signature
+(F4), exactly as Rust's invariance does at the call. Its callee checks
+(F1) are Rust's S1 on placeholders. Its local case is Rust's `*q = ..`
+through a `&mut`. Where LT1+ is more precise than rustc, the program is
+already accepted by main: g03's class, a function that names `'a` but
+stores nothing, which isn't flowing, so its callers get no event (LD528).
+
+#### 38.35.2 The rules
+
+The functions cited are main 835d094's: loans.rs `held_write` (:1352),
+`cross_part` (:1463), `whole_origin` (:1339), `Ev::Merge`'s transfer
+(`merge`, :1192); borrow.rs `check_with` (:165), `xpart_gates` (:330),
+`call_shared_inner` (:5033, its `Ev::Merge` at :5230), `swap_views`
+(:2844), `held_writes` (:3026), the `Ev` enum (:841); check.rs's
+`A::AddrOf` (:5132) and `take` (:3670); names/regions.rs `static_pos`
+(:1015); own.rs `StaticStrs`.
+
+**Two words.** A **flow** is a store, through a view, of a value whose
+loans aren't already those of the place it goes to: what Vbf-23 and
+LT1x's R1 refuse and F1 accepts. A function **flows** when it makes a
+flow, or calls a flowing function, into what one of its parameters
+reaches (F3).
+
+**F1. The flow case of `held_write`** (LD503, LD509–LD511). Tried in
+`held_write` only where Vbf-23's identity test and LT1x's R1 both refuse,
+after `static_only` is answered by F7. The store is through a view `u`
+(its variable and its held set `via`), at a position of lifetime `'k`
+(`lt_leaves` at the held path; the only lifetime of a one-lifetime
+target), of a value `w` with loans `nl`. It is accepted when all of these
+hold:
+- (a) **The roots are known.** Every loan of `u`'s own set is rooted at a
+  local of this function (`Root::Local`), at one of its parameters'
+  targets (`Root::Param`, `Root::Held`), or is a copy of one. A loan
+  rooted at a temporary, a global, or an empty set (a view made from a
+  raw pointer in `unsafe`) refuses: "klc can't tell where `t`'s views
+  would be kept" (LD507). `u` may be the parameter view, a copy, a local
+  view (`let q = &lx`, c01), a view read from a held position
+  (`self.sv`, c10), or a view of a part.
+- (b) **The value lives for `'k` where a parameter's target is written.**
+  If any root of (a) is a parameter's, every loan of `nl` is a **copy**
+  of a placeholder labelled `'y` (`Root::Param(q)`, `Root::Held(q, j)`)
+  with `'y: 'k` in the function's outlives closure (§38.5.1, LD33), at any
+  part (a reslice keeps a `str`'s loans: a copy). A child (a view made
+  through a placeholder: `&self.r2[0]`, R5's results) never lives for
+  `'k` (LD21, LD511). A loan of a local of this function never does.
+  - If every root is a local, any loan is allowed: the locals' sets take
+    it (F2), which is S1's local case of §38.5.4.
+- (c) **S2′, writable values are apart** (LD509). If the stored type holds
+  a writable view (`holds_writable`), or `nl` holds a writable loan, then
+  `nl` meets neither `via`'s set nor any loan of a place overlapping a
+  root of (a). A value from another parameter passes (`Ev::Args` kept
+  them apart at the call); a copy of the target's own writable view
+  (q12, s18's `self.a = self.b`, the `viewstructs_fix_*` programs) and the
+  same writable value stored twice (s13: the first store put `Param(t)`
+  in `via`, F2) don't.
+- (d) **A self-flow keeps LT1x's (d)** (LD510). If every loan of `nl` is
+  a copy of `u`'s own placeholders (any lifetime of the same parameter, or
+  `via`'s own loans for a local view), the target holds no writable view
+  (`holds_writable(target)`, LD154). This is c11 (w05), c10, u11's form
+  (w06) and LT1x's (b)-refusals with an inexact or fresh origin. c10's
+  two-lifetime store with a writable view (probe c10) stays refused. A
+  value from another parameter needs no (d).
+- (e) **Only a plain function flows into a parameter** (LD508). If any root
+  of (a) is a parameter's or a capture's, the function is LT1x's plain
+  function (R1 (e): not a closure body, a trait's method, a provided body
+  or an `export fn`). A local-only flow is allowed in any function.
+- (f) **LT1x's (f) for the whole store** (LD513). A view struct or enum
+  target takes a flow below its top. A whole store `*p = w` is a flow
+  only where the target is not a view struct or enum (a `*str<'a>`, a
+  `*Option<str<'a>>`, a tuple; F8), or is a rule 1 owner reached by F7.
+  `*self = flip(self)` stays refused (c08).
+
+When F1 accepts, `held_write`'s transfer is F2's at the store (LD505). The
+accepting branch records the parameter roots it saw, for F3.
+
+Messages. Where F1 refuses, the error line is LT1's. The note is F1's
+first failing condition, in this order (c) before (b) before (d), as
+LT1x's R6 orders by the real cause:
+- (b), a parameter with an elided lifetime: "`t`'s lifetime isn't
+  `'a`: a setter's value must live as long as what `self` holds" and the
+  help "name it: `t: str<'a>`" (T3's quick fix);
+- (b), a local: "`buf` is `put`'s local: it dies when `put` returns, and
+  `p` outlives it";
+- (b), a child: "a view made through what `self` holds (`&self.r2[0]`)
+  isn't one `self` holds: it can't be stored back (a cost, LD21)";
+- (b), an R5 result: LT3b's M9 note with "not in Kl yet" replaced by
+  "a view made through `self`'s, which can't be stored back" (LD527);
+- (c): "`self.b` is a writable view `self` already holds: two parts would
+  view one place";
+- (d): LT1x's (d) note;
+- (e): LT1x's (e) note with "a store into what `p` points to";
+- (a): LD507's.
+
+**F2. `Ev::Flow` and its transfer** (LD504, LD505, LD520, LD521). One
+event, emitted at an F1 store (right after its `HeldWrite`) and at every
+direct call of a flowing function (in `call_shared_inner`, where LT1x
+emits `Ev::Merge`; a flowing callee's `Ev::Flow` replaces the merge):
+
+```
+Ev::Flow { lent: Vec<Var>, from: Vec<Var>, held: Vec<(Var, Var)>,
+           span: Span, dest: FlowDest }
+```
+
+- `lent`: the views the callee (or the store) writes through: a store's
+  `u`; a call's writable view arguments and their held snapshots, as the
+  merge's `lent`;
+- `from`: the sources (a store's `w`; a call's F4 sources);
+- `held`: every pair (view, held snapshot) of `held_of` at the event, and
+  the function's `ParamHeld` variables with their parameters' views;
+- `dest`: the lifetime labels the write may reach, for F5.
+
+In loans.rs, at `Ev::Flow`:
+1. **The flowed loans** `F = ∪ st.get(from)`.
+2. **The write closure** `Λw`. Start from the **writable** loans of
+   `lent`'s sets (a read-only loan can't be written through, LT1x's
+   §38.28.3 (i)). For a loan rooted at a local `l` at path `P` whose type
+   at `P` can hold views (`view_like`, `holds_held`, `str`), mark `(l, P)`
+   and add the writable loans of `l`'s variable (`local_var`). Repeat
+   until nothing changes. A loan rooted at a parameter's target or held
+   placeholder is a **parameter root** (F5). A loan rooted at a
+   temporary or a global is an **unknown root** (LD507).
+3. **Who takes F** (the set `U`):
+   - the variable of every marked local;
+   - every variable whose set holds a loan of a place overlapping a
+     marked `(l, P)`, or rooted at a parameter root: the views of the
+     place (the writing view, its copies, a part's view), a closure that
+     captured one, a `*dyn` object made from one (LD57), an owner holding
+     one;
+   - the held snapshot of every view in `U` (`held`'s pairs), and for a
+     parameter root the parameter's `ParamHeld` variable.
+
+   Each takes `st[v] ∪= F`. This is LD53 restated: LD53 keyed on "a loan
+   of a place overlapping X", which misses the hidden held snapshots
+   (they hold copies of X's contents, not loans of X: s07). `held`'s pairs
+   add them.
+4. **What is forgotten.** The records (`eloans`, TH's facts) of every
+   variable in `U` and every variable LT1x's merge forgets for `lent`
+   (its closure Λ over all loans). `vids`, `origin`, `taint` and `inh`
+   stay, as in the merge. A split two-lifetime local (LT1b-2) is re-seeded
+   from its whole set, as LD270 re-seeds a parameter (LD521).
+5. **Parameter roots and unknown roots** are F5's.
+
+The transfer is monotone: `U` and `Λw` grow with the sets, each step only
+adds loans or drops records, and a dropped record stays dropped past joins
+(LT1x §38.28.3 item 3). At a store, whether `held_write` takes F1's branch
+depends on `origin` and the sets. An origin that loses exactness, or a set
+that grows, can only move a store from Vbf-23 or R1 to F1, never back, so
+the transfer stays monotone across iterations (LD505; V9).
+
+Liveness: `Ev::Flow` reads `lent` and `from`; it sets no variable (its
+unions are not definitions: a variable in `U` keeps its old loans), so
+`th_vars`, `th_dead` and the live-variable pass get an arm reading
+`lent` and `from`, as `Ev::Merge` has.
+
+**F3. The summary: which functions flow** (LD506, LD522). A function
+flows when one of its `Ev::Flow` events (at a store or a call) has a
+parameter root in `Λw`. That is known only after its check, so
+`check_with`'s passes are LT1x's R5 extended to a fixpoint:
+- pass 1: every function, no function flowing (no call gets `Ev::Flow`);
+  each F1 store with a parameter root marks its function;
+- pass n+1: the functions that directly call a function marked in pass n
+  (after `vs_impl_fn`), again, with `Ev::Flow` at those calls; a call's
+  flow with a parameter root marks the caller;
+- until a pass marks nothing new. Each pass replaces its functions'
+  diagnostics and drop plans (LT1x's NIT 4).
+
+The marks only grow, and there are finitely many functions, so this ends.
+Pass n reaches the n-th caller up a chain of flows; a recursive function
+(w24) is marked in pass 1 by its own store and rechecked once with its own
+call's flow. A program with no flow stops after pass 1 at the cost of one
+flag per function. LT1x's `xpart` is kept as it is: a call of a function
+that is xpart and not flowing gets `Ev::Merge` exactly as on main
+(LD520). mono's `check_funcs` takes the union of the last whole-program
+check's flowing set, every instance whose template flows, and its own
+passes (LT1x's LD163 rule).
+
+The rejected alternative is LT1x's plain reachability (a caller of a
+flowing function flows), one pass. It marks a function that calls a
+setter only on its own local, so its callers get signature-routed flows
+it never makes. That is sound but a cost on every program built from
+setters; the fixpoint costs a pass per level of setter chain.
+
+**F4. Routing at a call: by the signature** (LD502). At a direct call of a
+flowing function `g`:
+- **Destinations.** Every parameter of `g` whose type reaches a view
+  position through a **writable** step: a writable view parameter (`var
+  self` included), and a by-value parameter holding a writable view (`o:
+  O<'a>` with `sv: *S`). The positions it reaches after its first
+  writable step, through writable steps, are the destinations. Each has
+  a lifetime label `'k` (`Regions`).
+- **Sources for `'k`.** What LT1's routing gives a result of lifetime
+  `'k` (`call_shared_inner`'s `from`, held sources and LT1b-2's
+  narrowing): every argument set at a position `'y` with `'y: 'k` in
+  `g`'s outlives closure, the destination's own argument included.
+- **One `Ev::Flow` per destination lifetime**, with `lent` the
+  destination arguments (and their held snapshots) and `from` the
+  sources for `'k`.
+
+So the caller assumes `g` may store anything its signature lets it, which
+is Rust's invariance at the call (rustc refuses s22, whose `u` is never
+stored, and so does LT1+). The body decides only *whether* `g` flows
+(F3), which keeps main's programs out (g03). LD22 and LD33 are this rule
+(§38.5.3); LD34's registry is replaced by F2 (LD53).
+
+Why the signature, not the body's exact sources (the alternative): the
+exact form needs a per-parameter summary of which placeholders reach
+which parameter, composed through every call. It accepts programs rustc
+refuses (s22) for a precision no probe needs, and its argument is a new
+one. The signature form's argument is LT1's results argument (V4).
+
+**F5. Parameter roots, unknown roots and composition** (LD506, LD507).
+At an `Ev::Flow`, for each parameter root `r` in `Λw` (a loan rooted at
+`Root::Param(r)` or `Root::Held(r, j)` of this function):
+- **S1 at the caller.** Every loan of `F` is a copy of a placeholder of
+  this function labelled `'y` with `'y: 'k'` for every lifetime `'k'` of
+  the positions under `r` that the loan's path reaches (`lt_leaves` at the
+  path; all of `r`'s target's lifetimes where the path ends above a
+  split, failing closed). A loan of this function's local refuses (s06):
+  "this call stores `buf`'s views into what `p` points to, which outlives
+  `buf`". A placeholder of another lifetime refuses (s21) with the help
+  "name it: `u: str<'a>`".
+- **Plain functions only.** F1 (e): a parameter root in a closure body, a
+  trait's method, a provided body or an `export fn` refuses (c03).
+- **The mark.** The function flows (F3).
+
+An unknown root refuses: a global's (`Root::Global`, which holds
+`'static` only: unless `F` is empty), a temporary's (unreachable today:
+`var self` and `&` need a place, g07), and an empty set where `F` isn't
+(a view made from a raw pointer): "klc can't tell where `t`'s views would
+be kept". Every such refusal is fail-closed.
+
+**F6. Only direct calls reach a flowing function** (LD508). LT1x's R3,
+for the flowing set:
+- an `H::FuncRef(g)` of a flowing `g` refuses (c02): "`put` stores into
+  what its parameter points to, which a function type can't say: call it
+  directly" (LD167's gate, extended; also in a global's or constant's
+  value, `held_value_gates`);
+- a trait's method, a provided body, a closure body or an `export fn`
+  never flows into a parameter (F1 (e), F5). So a `dyn` call, a
+  template's call through a bound, drop glue and a C callback never reach
+  a flow into the caller's memory, and need no event. A local flow inside
+  them is theirs.
+
+**F7. Stores through views of owners; swaps and `take` through views**
+(LD514, LD515).
+- **LD78 lifted.** `held_write`'s `static_only` branch (a store inside a
+  rule 1 owner reached through a view: `all[0].s = t`, w14) is F1 with the
+  owner's leaf as the destination: the in-leaf record rule of LT-S (LD68,
+  LD73) at the leaf, (c) against everything the leaf held. A push,
+  insert or element store through a view of a view-holding `[dyn]`
+  (`all.push(l)`, w13; LT-S's `b_push_param`, `b_append_via_copy`) is
+  `held_write` on the leaf with the pushed value, which today is
+  `static_only`'s refusal.
+- **Swaps through views** (LD59's refusal, borrow.rs:2860). `swap(a, b)`
+  with a side reached through a view (`swap(&p.s, &q.s)`, `swap(p, q)`,
+  `swap(&p[0], &x)`) is two `held_write`s, as `swap_views` emits them
+  (:2533), each judged by Vbf-23, R1, then F1. w07 and w22 pass (b) by
+  `'a: 'a` and (c) for read-only views; s14's free is refused by F2.
+  LT1x's in-target swap (w09 there) is unchanged.
+- **`take` through a view or of a local owner** (LD59's other refusal,
+  check.rs:3691). `take(&p.f)` and `take(&all)` of a view-holding value:
+  the result is a copy of the place's set (a read of the held part, LD108's
+  `Fresh`), and the place gets the empty value, a static store. Through a
+  view that store is Vbf-23's static case, so no flow. VB50/VB55's `take`
+  of an `Option` field is the same rule, so it is unchanged.
+
+**F8. `&` of view-holding places** (LD516–LD518). check.rs's `A::AddrOf`
+refusals are lifted for these places, each giving a view whose target
+holds views:
+- A1, `&x` of a `str` local (view_storage, generics_messages; w09, w10);
+- A2, `&e.f` of a view struct's `str` field, `e` a local or reached
+  through a view (VB7; viewstructs_ref_field; w11);
+- A3, `&e.f` of a view struct's `Option`, tuple or `Result` field holding
+  read-only views or `str`s, beyond `take`'s argument (VB50, VB55;
+  viewstructs_take_field; w15);
+- A4, `&x`, `&x.k` of a local tuple, `Option` or `Result` holding
+  read-only views or `str`s (tuple_views, option_one_input, the take
+  programs q79/q80; w20, w21);
+- A5, `&x`, `&e.f` of a read-only view (`*const T`, `[]const T`, a read-only
+  view struct's view field: w22).
+
+Not lifted (LD516): a place holding a **writable** view (`&p` of a `*T`
+local, `*Option<*T>`, c06; main's "a pointer to a view"), and a closure or
+view instance (V-a's rules). A view of a writable view needs LD14's
+answer for children of a writable held loan through a second level; it is
+left with LT2w's.
+
+**Types.** The same positions in signatures (parameters and results, not
+fields): `*str<'a>`, `*const str<'a>`, `*Option<str<'a>>`, `*(str<'a>,
+i64)`, `*'p const []'a const i64`. names/regions.rs's "on a `str` kept in
+storage" and names.rs's "what a pointer points to can't be ..: it holds a
+view" are lifted there for read-only holdings (LD518). In a field or an
+element (`[]'a const str<'b>`, lifetimes_two_storage), E3′'s `'static` and
+the "not yet" stay. Elided, the pointee's lifetime is E3's `'static`, as
+today (LD8): `fn keep(p: *str)` takes only static text (s12, by LD31 on
+the held set).
+
+**The held set** (LD517). Each such view gets V-b1's `held_of` (a hidden
+variable, a snapshot of the place's set at formation: the local's
+variable, or its record at the path, VB47), and every rule V-b1 applies to
+a view of a view struct applies to it: reads through it carry the held
+set (`*q`, `q.f`, `(*q).unwrap()`), copies share it, a call routes it by
+`Regions` (`Root::Held(p, 0)` for a `*str<'a>` parameter), a store
+through it is F1, a `HeldUnknown` fails closed. The type predicate
+borrow.rs keys these rules on (`vs`, :1987: 15 calls, beside 14
+`held_of.insert` and 23 `held_of.get`/`held_or_fail` sites) becomes `held_view`
+(a view of a view struct, or of one of A1–A5's targets) **in a program
+that has an A-form or a signature of F8's**; in any other program it is
+`vs`, so main's programs keep every event (LD517, V8). In that mode,
+every `*str`-like view gets a held set where it is formed: `&ws[1]` of a
+static `[dyn]str` gets its (empty) element set; a read from an E3
+`'static` position gets an empty set.
+
+**F9. own.rs's pre-pass** (LD519; LD25's pre-pass, LD32, LD47). A
+function is **marked** when its body has an A-form or calls a function
+whose signature has one of F8's positions, or its own signature has one.
+In a marked function:
+- a `str` local whose address A1 takes is dynamic (s10);
+- a `str` read through a view of a non-parameter (`*q`, a field, a
+  payload through `*Option<str>`, a match on `*q`) is dynamic (s11);
+- a call's `str` result routed from a view argument is dynamic.
+
+In every function, a `str` read through a parameter whose pointee
+position isn't `'static` (`*p` with `p: *str<'a>`) is dynamic (LD32 by
+positions; only F8's signatures have one). LD31's check on held sets
+(`static_held`) covers a `*str` given to a `'static` position (s12).
+own.rs's judgement for an unmarked function, and for every function of a
+program main compiles, is unchanged: on main, every `str` behind a view
+is static storage.
+
+LD47's conjunction ("own.rs and borrow.rs's roots") is met without a new
+query: in a marked function own.rs fails closed on every read through a
+local view, and borrow.rs's sets go to `'static` positions only through
+LD31's checks.
+
+**F10. Messages** (LD523–LD527). The texts that say Kl has no store effect
+are replaced, since it now has them:
+- loans.rs `held_write`'s `static_only` note and help (:1368, :1369):
+  gone where F7 accepts; where it refuses, F1's note;
+- `held_write`'s "a lifetime in the signature doesn't change this" note
+  (:1441): replaced by F1 (b)'s note;
+- `cross_part`'s three "needs store effects" notes (:1567, :1572, :1585):
+  F1's notes where F1 refuses;
+- borrow.rs's swap note (:2872), check.rs's `take` note (:3691): gone
+  (F7);
+- the "not yet" of F8's types: gone where lifted.
+
+New texts: F1's notes, F5's ("this call stores `t`'s views into what
+`p` points to"), F6's, LD507's, and T6's provenance note on a conflict
+whose loan came in by a flow: "`b`'s view went into `s` here: `s.set(..)`
+stores its argument".
+
+#### 38.35.3 The governing rule
+
+No program main compiles is newly refused, or changes its IR,
+diagnostics or behaviour. LT1+ changes only diagnostics of refused
+programs (§38.35.3.2).
+
+##### 38.35.3.1 How each gate keeps main's programs on main's paths
+
+- **F1** is tried only where Vbf-23 and LT1x's R1 refuse. A program main
+  compiles has no such store, so no store takes F1, no store emits
+  `Ev::Flow`, and no function flows.
+- **F3–F6**: with no flowing function, no call gets `Ev::Flow`; LT1x's
+  `Ev::Merge` is emitted exactly where main emits it (LD520); F6's gates
+  fire only for flowing functions. Pass 1 is main's whole check.
+- **F7**: LD78's, LD59's swap and `take` refusals are main's refusals; a
+  program main compiles has none of those stores.
+- **F8**: each form is a refusal in main (`A::AddrOf`, names.rs,
+  regions.rs). A program main compiles has none, so `held_view` is `vs`
+  in it (LD517), and its events are main's.
+- **F9**: marking needs an F8 form; main's programs aren't marked, and the
+  rule for parameters needs an F8 signature.
+- **F10**: texts of refused programs only.
+- **IR**: borrow.rs, loans.rs and own.rs emit no code. check.rs's lifted
+  forms make IR only in new programs. tests/ir.sums only gains lines.
+
+The proof's weak point is F8's `held_view` gate: it is keyed per program,
+on the forms, and every one of borrow.rs's `vs` and `held_of` sites
+(about 50) must take it (V8). The check is cmp.py over main's tree and
+guide, as in every LT step, with OLD = klc-main-6626 and a maintree from
+835d094.
+
+##### 38.35.3.2 The refused programs whose diagnostics change
+
+By the rules, and to be confirmed by cmp.py at each build step (the
+build's status lists the final set):
+- **Move to tests/run** (refused on main, accepted by LT1+, rustc
+  accepts): lifetimes_setter, lifetimes_two_c08_n1_same_lifetime,
+  lifetimes_xpart_c01_local_view, lifetimes_xpart_c10_through_view_field,
+  lifetimes_xpart_c11_value_via_view_field, lts_push_param_none,
+  lts_append_via_copy_none, lts_swap_params_none, lts_take_owner_none.
+- **Stay refused, the error moves from the store to the use** (the flow
+  is accepted; the loans refuse later): lifetimes_two_s04_u11_cross_store,
+  lifetimes_two_s05_cross_store_ro, viewstructs_heldof_q56,
+  lts_push_param_free, lts_append_via_copy_free, lts_swap_params_free,
+  lts_take_owner_free.
+- **Stay refused with a new note** (F10): the other held-write
+  programs whose note says "store effects" (lt3b_m9_* six,
+  viewstructs_writes_q06, q06b, q31, viewstructs_heldof_closure,
+  lifetimes_two_s28_m1_step2a_cross, lifetimes_two_s26/s27).
+- **An error line lifted, others kept** (multi-error programs): view_storage
+  (`&name`; `&pa` stays), generics_messages (`f(&v)`), tuple_views,
+  option_one_input (`*Option<str>`; `&o` of `Option<*i64>` stays),
+  viewstructs_ref_field, viewstructs_take_field, viewstructs_take_q79,
+  viewstructs_take_q80, lifetimes_syntax (`stored<'a>(q: *str<'a>)`).
+- **Unchanged**: every other tests/fail program, and the soundness ones of
+  the held-write list (the `viewstructs_fix_*`, `lts_r6_*`, `lts_r7_*`
+  programs: writable duplicates, refused by F1 (c); q12, q13, q36, q39,
+  q51, q52, q53, q71, q97, swap2: (b), (c) or (d)).
+
+About 35 programs. The tests/fail edits move with them, each reviewed
+against rustc's verdict (the twin in tests/fail's comment, as LT1x's
+programs have).
+
+#### 38.35.4 Why it is sound: invariants for a reviewer to attack
+
+The premise is main's: a variable's loan set is an over-approximation of
+the loans of the views its value may reach (directly, or through views it
+holds), and a conflict is checked on sets and on per-path records (TH).
+LT1x's §38.28.3 showed that its cross-part stores keep every whole set
+true and make only records stale. LT1+ adds new loans to a place, so it
+must also keep the sets true.
+
+- **V1. Sets cover flows** (F2). After an `Ev::Flow`, every variable that
+  may reach the written place holds `F`. The written place is reached
+  from `lent` by a chain of writable loans (the callee writes nothing
+  else: LT1x's (i)); `Λw` follows exactly those chains through locals,
+  marking each view-holding place on them. A variable that may read the
+  place either is the place's local (marked), or holds a loan of it (a
+  view, a closure, an object, an owner: in `U` by its loan), or is the
+  hidden snapshot of such a view (in `U` by `held`). A live view of the
+  place not formed through `lent`'s loans would conflict with the call's
+  writable lend (LT1x's (ii)), so it isn't live. A value copied out
+  before (`let c = s`) isn't reached and isn't changed, rightly.
+- **V2. Records are forgotten where sets change** (F2 step 4). Every
+  variable in `U` loses its records and facts, so no per-path record
+  describes a place's old contents; checks fall back to the whole sets of
+  V1 (LT1x's item 3, unchanged).
+- **V3. A callee stores only what its callers route** (F1 (b), F4). Into a
+  parameter's target at lifetime `'k`, a flow stores only copies of
+  placeholders labelled `'y: 'k`, never a child and never a local's. The
+  caller routes, for `'k`, every argument set at a position `'y: 'k`
+  (F4), which by LT1's routing invariant (results: §38.5.3, LD33) holds
+  every view the callee can copy from that placeholder, at any depth (one
+  placeholder per lifetime shares its deeper levels, V-b1's premise; the
+  probe scratch/depth_literal.kl: `O { sv: &s }`'s set carries `s`'s). So `F` ⊇ what was stored.
+- **V4. Composition** (F5). A flow into a function's own parameter is
+  checked by V3's rule against its own placeholders, and marks it; its
+  callers then route it (F3's passes). By induction on the call depth,
+  every flow into memory a caller can name is routed by that caller.
+- **V5. Only direct calls** (F6). A flowing function is reached only by a
+  direct call: no function value, no `dyn` or template call (trait
+  methods never flow into a parameter), no closure call, no drop glue.
+  So every caller that can observe a flow gets its `Ev::Flow`.
+- **V6. Apartness** (F1 (c)). No flow puts a writable view at a part of a
+  target that already holds it, or puts one writable value at two parts.
+  At a call, `Ev::Args` made the arguments apart, including held writable
+  loans (scratch/args_held.kl: `h(&s, &v)` with `s` holding `&v` is refused). After
+  a flow the records are gone (V2), so a later part's apartness is decided
+  by whole sets, which now overlap where they should.
+- **V7. Self-flows are LT1x's** (F1 (d)). A store of the target's own
+  views (any lifetime) needs no writable view in the target, so §38.28.3's
+  item 1 holds as LT1x proved it; the only new thing is a fresh or inexact
+  origin, which V2's forget covers (the caller's records), and V1's union
+  is a no-op on the sets.
+- **V8. The gates** (§38.35.3.1). `Ev::Flow` exists only at an F1 store
+  and at a call of a flowing function; `held_view` differs from `vs` only
+  in a program with an F8 form; own.rs's marks need an F8 form. Main's
+  programs have none of these. Every `vs` site is on F8's audit list (the
+  build's first commit, as LD60's).
+- **V9. Monotone** (F2). Each transfer only adds loans or drops records;
+  F1's branch is taken more, not less, as origins lose exactness and sets
+  grow. The dataflow's fixpoint exists, and F3's passes end.
+- **V10. Unknown roots fail closed** (F5, LD507).
+- **V11. Static strs** (F9). A `str` behind any view F8 lets be formed is
+  dynamic to own.rs wherever it may reach a `'static` sink by a read; at a
+  `'static` parameter position, LD31 checks the held set. An unmarked
+  function can see a non-static `str` behind a view only through a
+  parameter of F8's types, whose reads are dynamic by position.
+- **V12. Kept refusals stay refused**: LD21 (children), LD105 (a writable
+  `take` across parts), LT1x's (f) (a whole store), (d) for self-flows, R5
+  results, writable views behind views (LD516).
+
+What to attack first: V1's claim that `Λw` and `held` reach every
+variable that may read the place (a view formed through a call result, a
+part's `Part`, a view of a view of the place, an owner's element view);
+V3's "one placeholder shares its deeper levels" for the deep holder (w18,
+c10, c11); and V8's per-program gate.
+
+#### 38.35.5 Files and sizes
+
+| Step | What, by file | src | unit tests |
+|---|---|---|---|
+| **LT1p-a**: store effects | loans.rs: F1 in `held_write` (+150 with its notes), `Ev::Flow`'s transfer (`Λw`, `U`, the forget reusing the merge's, parameter and unknown roots, the S1 at the caller) (+200), the liveness and TH arms (+30); borrow.rs: `Ev::Flow` and its emission at stores and calls (+60), F4's routing by labels per destination lifetime, reusing LT1's sources (+200), F3's passes to a fixpoint on LT1x's R5 (+80), F6's gates on LT1x's R3 (+60), the `Cfg` additions (`held` pairs, `ParamHeld` variables, view-holding flags) (+40); mono.rs's `check_funcs` (+30); F10's texts (+50) | **≈ +900** | +200 |
+| **LT1p-b**: owners, swaps, `take` | loans.rs's `static_only` branch as F1 at the leaf (+40); borrow.rs's swap refusal into `held_write`s (+60); check.rs's `take` (+40); messages (+20); `holds_held` audit rows (+40) | **≈ +200** | +50 |
+| **LT1p-c**: `&` of view-holding places | check.rs's A1–A5 (+120); names.rs and names/regions.rs's types in signatures (+80); borrow.rs's `held_view` mode and its formation sites (+250, the least certain number: up to +500); own.rs's F9 (+120); messages (+20) | **≈ +580** | +100 |
+| **LT1p-d**: tools and guide | §38.35.6: hover lines, the quick fix, `klc doc`, the provenance note (ide.rs, lsp.rs, lsp_lifetimes.rs, lsp_fix.rs, doc.rs, loans.rs) | **≈ +280** | +50 |
+| **Total** | | **≈ +1,860 src** | **≈ +400** |
+
+**≈ +2,260 in all, 1.33 times the plan's ≈ +1,700** (which counted +250
+of tests). The differences: F3's fixpoint (+80) and F4's per-lifetime
+routing (+200) were LT0b's "store effects with roots", counted inside
+borrow.rs's +950; F7 (+200) wasn't counted (LT-S's refusals were moved
+to LT1+ after §38.5.9 was written); the tools (+280) are LT3's share,
+built here as LT1x and LT1b-2 did; the registry the plan feared (−600,
+then +300 for LD53) is F2's ~100 lines over the merge's closure. Test
+programs (tests/run, tests/fail, the guide's) are counted apart: about
+70 programs, +2,500 lines.
+
+#### 38.35.6 The tools (LT3's share, LT1p-d)
+
+- **T1. Hover on a flowing function** (its name at a call or its
+  definition): a line "stores into what `self` points to: a caller's
+  `s` takes the views of `t` (`'a`)" (from F3's set and F4's routing, one
+  line per destination lifetime). Not shown for a function that isn't
+  flowing, so main's hovers don't change.
+- **T2. Hover on F8's views**: `&x` shows `*str` with "a view of `x`; what
+  it holds is what `x` views", as LT3a's hover shows a view of a view
+  struct.
+- **T3. The quick fix "name the lifetime"** at F1 (b)'s and F5's
+  refusal of a parameter whose lifetime is elided: `t: str` → `t:
+  str<'a>`, where `'a` is the target's lifetime in scope (LD6's `impl`
+  binding, or the function's own); for a free function without it, the
+  generics too (`fn put<'a>(p: *S<'a>, t: str<'a>)`). Offered only when
+  the edited program checks with no new error (LT3b's rule, rename's
+  re-analysis).
+- **T4. `klc doc`**: a flowing function's entry gets "Stores: `t` into
+  `*self`".
+- **T5. Semantic tokens and `klc fmt`**: nothing new (F8's types are LT1's
+  syntax).
+- **T6. The provenance note** (F10): loans.rs keeps, per variable, the
+  first `Ev::Flow` span that added each loan (a side map, read only by
+  messages), and a conflict on such a loan gets "`b`'s view went into `s`
+  here".
+
+lsp tests: T1–T3 and T6 (hover text, the fix's edit, the diagnostics'
+notes); vscode-test unchanged unless the fix's e2e is added.
+
+#### 38.35.7 The tests
+
+- **Unit tests first** (src/lt1p_tests.rs, ~45): F1's conditions one by
+  one, each with an accept and a refuse; `Ev::Flow`'s `Λw`, `U` and forget
+  on `cfg_events` text; F3's passes (a trace "flowing" as LT1x's
+  `XPART_TRACE`, pinning w04's two passes and w24's one); F4's sources
+  per lifetime (a split `Two`); F5's S1; F6's gates; F8's forms and their
+  held sets; F9's marks; the governing gates (no `Ev::Flow`, no
+  `held_view`, no mark in a program without the forms: one test per gate
+  over a main-shaped program).
+- **tests/run**: the 25 W probes as `lt1p_w*.kl` with their outputs, the
+  9 moved tests/fail programs, and 10 of the V-b1 corpus's setters (one
+  per field kind).
+- **tests/fail**: the 22 S probes and the 8 costs as `lt1p_s*`/`lt1p_c*`
+  with their errors, the edits of §38.35.3.2.
+- **The corpus**: the 68 setters through the built klc (39 accepted with
+  rustc's output, 29 refused), and the 131-program table above, at each
+  step.
+- **The guide**: chapter 6's "Lifetimes" section gets "Setters" (w01, the
+  `t: str<'a>` rule, s01's error) and "Pointers to views" (w09, w11,
+  s12), each example compiled by tests/guide.
+- **The checks**: cmp.py (OLD klc-main-6626 over a 835d094 maintree and
+  its guide) at each step, cargo test release and debug, vscode-test,
+  tests/ir.sums only gaining, the delta board run.
+
+#### 38.35.8 What waits for LT2u, and why
+
+- **R4, store effects by type parameter** (`put<T>(v: *[dyn]T, x: T)`
+  with a view `x`; LD207's refusal). A program's template with a plain
+  view is refused before R4 is reached (LT2's "not yet: a plain view
+  through a program's template", §38.29.12.1); that refusal is LT2u's to
+  lift. LT1+ gives it the machinery: F3's summary on instances, `Ev::Flow`
+  and F4's routing by labels. LT2u adds F4's second source, every argument
+  of a type parameter `T` with `T: 'k` (LD33's second bullet), and
+  LD207's refusal then becomes F4 at the instance. The concrete form (w13,
+  `add(all: *[dyn]L<'a>, l: L<'a>)`) is LT1+'s.
+- **LD43's copy** (a bare `T` result is a copy, for S1's store-back
+  through `id(self.s)`): a template's result, LT2's R5, so LT2u's.
+- **`Peekable.peek` and `next_if`**: a library template's result holding a
+  view of a plain view (`Option<*const T>` with `T = str`), excluded from
+  LT2's audited set (R3b, R9). F8 makes such a result in concrete code (a
+  program's own non-generic peek returning `Option<*const str<'a>>`);
+  admitting the library's needs an audit row and R3b's shapes through a
+  template, which are LT2's rules. LT2u owns the audited set's next
+  additions.
+- **Writable views behind views** (`**T`, `*Option<*T>`, c06) wait for
+  LT2w's answer on children of writable held loans (LD516).
+- **Trait methods that flow into a parameter** (c01; a setter through a
+  trait needs a trait lifetime parameter, which LD18 excludes) are a later
+  step of their own, not LT2u's.
+
+#### 38.35.9 Build steps
+
+Each step merges on its own and is sound alone; each has cmp.py's zero
+gate and its own review.
+1. **LT1p-a, store effects** (F1–F6, F10's texts for them). The audit list
+   first: every `held_write` caller, every `Ev::Merge` site, every
+   `vs_impl_fn` call site that F3's call graph must see. Wins w01–w06,
+   w08, w12, w16–w19, w23, w24 and the 39 setters; refuses s01–s08,
+   s13, s16–s18, s21, s22. Size ≈ +900, unit +200.
+2. **LT1p-b, owners, swaps, `take`** (F7). Wins w07b, w13, w14 and the
+   four `lts_*_none`; refuses s14, s15. ≈ +200, +50.
+3. **LT1p-c, `&` of view-holding places** (F8, F9). The `vs` audit list
+   first (LD517). Wins w07, w09–w11, w15, w20–w22; refuses s09–s12, s19,
+   s20. ≈ +580, +100.
+4. **LT1p-d, tools and guide** (§38.35.6, §38.35.7's guide). ≈ +280, +50.
+
+#### 38.35.10 Decisions (decided by Claude, for Graham to review)
+
+- **LD500. LT1+'s scope**: store effects (setters), S1's local case,
+  stores, swaps and `take` through views of owners and view-holding
+  places, `&` of places holding `str`s or read-only views, and the linked
+  held sets; not LT2u's items (§38.35.8) or writable views behind views.
+  Why: §38.5's LT1+ and every item the plan deferred to it, less what
+  needs templates or a second writable level.
+- **LD501. A store effect is inferred, with no syntax.** A function flows
+  when its body (or a callee, through its parameter) stores into what a
+  parameter reaches; nothing in the signature marks it. Why: Rust has no
+  syntax for it either (its signature's invariance is the effect), and
+  Graham's rule is inference where Rust has none. What a flow may store
+  is said by Rust's spelling (`t: str<'a>`).
+- **LD502. Callers route a flowing call by its signature** (F4; LD22 and
+  LD33 as LT0b wrote them). Why: it is Rust's invariance at the call, its
+  argument is LT1's for results, and the body only gates it (LD501), so
+  main's programs see no event. Rejected: the body's exact sources (more
+  precise than rustc, s22; a new argument).
+- **LD503. F1, the flow case, comes after Vbf-23 and LT1x's R1 in
+  `held_write`.** Why: every store either accepts as before or takes F1,
+  so the governing rule holds by construction, and LT1x's summary stays
+  as built.
+- **LD504. One event, `Ev::Flow`: union into `U`, forget `U`'s and the
+  merge's records.** `U` adds `held` pairs to LD53's "a loan of a place
+  overlapping X", and follows writable loans only (`Λw`). Why: LD53 as
+  written misses hidden snapshots (s07); following read-only loans would
+  join `F` into places the callee can't write (`O { sv: *const S }`).
+- **LD505. A store's flow is applied where it is made** (in the callee's
+  own body too). Why: the callee's later reads through `self` must see
+  `t`'s loans (w19's callee side, s13's second store); LD157 (no merge
+  after LT1x's own store) is about self-permutations and stays for them.
+- **LD506. F3's summary is a fixpoint over passes; a function flows only
+  where a flow reaches its own parameter.** Why: plain reachability
+  (LT1x's R2) would mark every caller of a setter, even on its own local,
+  and route flows it never makes. Fallback, if the passes are attacked:
+  LT1x's reachability, with that cost.
+- **LD507. Unknown roots refuse**: a temporary's, a global's (unless the
+  value is static), an empty set's (a raw view). Why: fail closed (VB39);
+  no program in the corpus has one, and `var self`/`&` of a temporary are
+  already refused (g07).
+- **LD508. Only plain functions flow into a parameter; function values of
+  flowing functions are refused.** Why: LT1x's R3 for the same reason (a
+  caller that can't see the callee can't route it). Cost: c01–c03 (rustc
+  accepts them).
+- **LD509. S2′: a writable value is stored only from outside the target.**
+  Why: Vbf-23's S2 generalized to flows; two holders of one writable view
+  in one target are what TH's apartness forbids (s13, the
+  `viewstructs_fix_*` programs).
+- **LD510. A self-flow keeps LT1x's (d)**: no writable view in the target.
+  A value from another parameter needs none. Why: LT1x proved its item 1
+  only without one (LD154); a setter of a struct that also holds a
+  writable view (a parser with an output) is common, and its value is
+  apart by `Ev::Args`. Cost: c10.
+- **LD511. LD21 stays: a child never flows** (c04, R5's results). Why: the
+  caller's flow is a copy of the arguments' loans; a child it can't see
+  would conflict with nothing (s27). Routing children as children is a
+  later upgrade with its own argument.
+- **LD512. LD105 stays** (c09). Why: copies of writable views make "moves
+  leave no alias" false in Kl.
+- **LD513. LT1x's (f) stays for view-struct targets** (c08, c14). F8's
+  targets (`*str<'a>`, a tuple) take a whole store. Why: (f)'s upgrade was
+  left to its own review (LT1x0c).
+- **LD514. LD78 is lifted: a store or push through a view of a rule 1
+  owner is F1 at the leaf.** Why: LT-S refused it only because it was a
+  flow (§38.5.11 rule 3); its leaf rule (LD68, LD73) is the record F2
+  forgets.
+- **LD515. LD59's swap and `take` refusals are lifted** (F7): a swap
+  through a view is two stores; `take` is a read and a static store. Why:
+  LD59 left them to LT1+ as flows.
+- **LD516. `&` is lifted for places holding `str`s or read-only views
+  (A1–A5), not writable views or closures.** Why: a view of a writable
+  view makes children of a writable held loan through a second level,
+  LD14's open question; closures keep V-a's rules. Cost: c06.
+- **LD517. F8's views use V-b1's hidden held sets, with `vs` widened to
+  `held_view` only in a program with an F8 form or signature.** Why: the
+  hidden form keeps reads precise (a `str` read through `&x` isn't tied to
+  `x`'s place loan); the per-program key keeps main's events. Fallback:
+  LD57's visible set (place loan and held loans in one set), smaller and
+  less precise.
+- **LD518. F8's types are written in Rust's spelling, in signatures only**
+  (`*str<'a>`, `*Option<str<'a>>`); elided, the pointee is `'static`
+  (LD8). Fields keep E3′ and "not yet". Why: Graham's rule; a field of a
+  view of a view (`struct H<'a> { p: *str<'a> }`) needs own.rs's field
+  rules, which F9 doesn't change.
+- **LD519. own.rs's pre-pass marks functions with F8's forms and reads
+  every `str` through a non-parameter view there as dynamic.** Why: LD47's
+  roots query asked own.rs a points-to question only borrow.rs could
+  answer; failing closed in marked functions answers it without the
+  query. Cost: a marked function's `G = *q` of a static element view.
+- **LD520. LT1x's `Ev::Merge` stays for xpart functions that don't flow**;
+  `Ev::Flow` replaces it for flowing ones. Why: the governing rule for
+  main's xpart programs (the peek, g05).
+- **LD521. A flow re-seeds a split two-lifetime local from its whole set
+  after forgetting** (LD270's rule for parameters). Why: the narrowing
+  falls back to the whole set; that is sound and costs only precision
+  after a flow.
+- **LD522. mono's recheck: an instance flows if its template does**
+  (LD163's rule). Why: the same as xpart's.
+- **LD523. F10's texts replace "Kl doesn't have store effects yet"
+  everywhere.** Why: it is no longer true.
+- **LD524. The help and quick fix "name the lifetime" for a setter's
+  parameter** (T3). Why: the most common refusal left (s03,
+  viewstructs_writes_q06), and rustc's E0621 help says the same.
+- **LD525. Hover and `klc doc` say a function's store effect** (T1, T4).
+  Why: the effect has no syntax (LD501), so the tools must show it.
+- **LD526. The guide's "Setters" and "Pointers to views"** in chapter 6's
+  "Lifetimes" section (LD329's place). Why: the two forms users meet.
+- **LD527. R6's note for R5 results is restated, the refusal kept.** Why:
+  R5's results are children (LD208), which LD511 keeps out.
+- **LD528. Kl-only: none new; g03's class is main's and is kept.** A
+  function that names `'a` but stores nothing isn't flowing, so its
+  callers get no event, and a source may die while the struct lives
+  (rustc refuses, E0597). Why: changing it would refuse programs main
+  compiles (the governing rule); it is memory-safe since nothing was
+  stored (V3).
+- **LD529. R4, LD43's copy and `Peekable.peek`/`next_if` are LT2u's**
+  (§38.35.8). Why: each is a template's rule; LT1+ is concrete code.
+- **LD530. Four build steps: LT1p-a (store effects), LT1p-b (owners,
+  swaps, `take`), LT1p-c (`&` of view-holding places), LT1p-d (tools and
+  guide)**, each merged after its own review. Why: LT1p-a carries the
+  argument (V1–V7) and the setters; LT1p-c carries the governing-rule risk
+  (V8); each is sound alone.
+- **LD531. The fallbacks are named**: LD506's reachability, LD517's
+  visible set, and for F7's `take` the LT-S refusal. Why: a review that
+  breaks one has a smaller sound form to fall back to.
+
+#### 38.35.11 The least-certain parts
+
+1. **F8's `held_view` mode** (LD517, V8): about 50 borrow.rs sites key on
+   `vs` or `held_of`, and each must take the widened predicate, with the
+   formation sites giving every `*str`-like view a held set. Its size
+   (+250) could double, and a missed site is a `HeldUnknown` (fail
+   closed in debug, a klc bug) or, worse, a held set missing a flow.
+   The audit list is the first commit of LT1p-c.
+2. **V3's depth claim** for the deep holder (w18, s16) and the self-flows
+   through a held view (c10, c11): that an argument's set already carries
+   what its held views' targets hold, at every depth, so F4's sources
+   cover a value read through a held view. scratch/depth_literal.kl shows it
+   for a literal; a view struct whose `&s` came by a part assignment, a call
+   result or a swap must be attacked. If it fails, F4's sources take
+   LT1x's lent closure Λ over the source arguments too (a superset).
+3. **F2's `U`** (V1): that every variable able to read the written place
+   holds a loan of it, or is a listed snapshot. A view made through a
+   call result from the place, an owner's element view and a `Part` of a
+   snapshot are the cases to attack.
+4. **F3's passes with mono** (LD506, LD522): a template's instance
+   flowing only through an instance's own call, and the recheck's union.
+5. **F9's completeness**: own.rs's shapes of a read through a view (a
+   payload of `*Option<str>`, a `match` on `*q`, `(*q).unwrap()`, a
+   method's result) in a marked function.
+6. **Precision after a flow** (V2): records forgotten for every variable
+   in `U` may refuse programs rustc accepts that use TH's facts after a
+   setter (a tuple holding the struct and a writable view). No probe has
+   one; the corpus run will show.
