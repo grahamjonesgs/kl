@@ -2489,6 +2489,22 @@ LD350–LD353, LD400–LD415, LD450–LD479 (plan §38.11 has the record). The
 planned LT work is done; LT1+ stays held, and the later work §38.34 lists
 (g01, c04–c06's costs, LT2u/LT2x/LT2w) is not started.
 
+**Chosen next (Graham, 2026-12-06: "Let's get them all done";
+unattended):** LT1+, LT2u, LT2x and LT2w, each through design, review,
+build, reviews, verification, board and merge, as before. Graham's
+answers:
+- **Two streams** at about two agents: LT1+ then LT2u (LT2u's store
+  effects need LT1+'s machinery); LT2x then LT2w.
+- **Kl-only acceptances allowed where proven memory-safe**, each
+  recorded as a decision for Graham to review (as LD279, LD301).
+- **Shelve and go on** if a design comes out at more than about twice
+  its estimate, or after 4 fix rounds that still find a BLOCKER: record
+  the state, leave the branch unmerged, start the next step.
+- **Syntax: Rust's where it exists**; where Rust has none, the smallest
+  addition, or inference with no syntax, each recorded for review.
+Plan sections and decisions: LT1+ §38.35 LD500–LD549; LT2x §38.36
+LD550–LD599; LT2u §38.37 LD600–LD649; LT2w §38.38 LD650–LD699.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
