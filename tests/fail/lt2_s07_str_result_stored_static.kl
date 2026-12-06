@@ -1,0 +1,11 @@
+fn id<T>(x: T) -> T { x }
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let s = format("hello");
+        g.push(id(s[0..2]));
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2_s07_str_result_stored_static.kl:6:16: error: `str` is a view, and a type parameter stands for a type that can be stored

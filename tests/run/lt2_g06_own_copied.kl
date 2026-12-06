@@ -1,0 +1,11 @@
+use iter;
+trait Cop { fn copied(self) -> i64; }
+impl<I: Iterator> Cop for iter.Take<I> { fn copied(self) -> i64 { 300 } }
+struct Ten { n: i64 }
+impl Iterator for Ten { type Item = i64; fn next(var self) -> Option<i64> { self.n += 1; if self.n > 10 { None } else { Some(self.n) } } }
+fn main() {
+    let t = Ten { n: 0 }.take(7);
+    print(t.copied(), " ", Ten { n: 0 }.take(7).count(), "\n");
+}
+
+// out: 300 7

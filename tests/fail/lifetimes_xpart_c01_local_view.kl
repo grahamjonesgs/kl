@@ -1,0 +1,32 @@
+// Milestone LT1x (plan §38.28.5, probe c01): a cross-part store through a
+// local view (`let q = &lx; q.peeked = Some(q.src)`). LT1x refuses it; rustc
+// accepts it (`a`): a cost.
+
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+    fn next(var self) -> Option<str> {
+        if self.peeked.is_some() { return take(&self.peeked); }
+        self.next_word()
+    }
+}
+
+fn main() {
+    let t = format("ab");
+    var lx = Lexer { src: t, pos: 0, peeked: None };
+    let q = &lx;
+    q.peeked = Some(q.src[0..1]);
+    print(lx.peeked.unwrap(), "\n");
+}
+
+// error: can't store this view in `q.peeked`: through `q`, a `Lexer` may only take views of what it holds
+// error: through a local view (`q`), a part takes only its own views; store through the function's parameter, or call a method that does

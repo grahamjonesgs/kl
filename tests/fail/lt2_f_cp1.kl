@@ -1,0 +1,8 @@
+fn main() {
+    var v: [dyn]String = [];
+    v.push(format("a"));
+    let n = v.iter().copied().count();
+    print(n, "\n");
+}
+
+// error: lt2_f_cp1.kl:4:22: error: `copied` needs items whose values are `Copy`, and `String` isn't

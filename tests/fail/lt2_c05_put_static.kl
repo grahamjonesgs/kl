@@ -1,0 +1,8 @@
+fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
+fn main() {
+    var ws: [dyn]str = [];
+    put(&ws, "lit");
+    print(ws[0], "\n");
+}
+
+// error: lt2_c05_put_static.kl:4:5: error: `str` is a view, and a type parameter stands for a type that can be stored

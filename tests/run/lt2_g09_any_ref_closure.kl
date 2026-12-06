@@ -1,0 +1,17 @@
+// main: a set template (`any`, `fold`, `for_each`) given F = *const {closure}, a plain
+// view by type that J's pending_arg admits (call-only). Must not be recorded, and an
+// LT2 twin (v.iter().any(&f)) must not trip the backstop on the closure's dispatch.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1); v.push(4);
+    let lim = 2;
+    let f = |x: i64| x > lim;
+    let a = v.into_iter().any(&f);
+    var w: [dyn]i64 = [];
+    w.push(3);
+    let g = |acc: i64, x: i64| acc + x;
+    let s = w.into_iter().fold(10, &g);
+    print(a, " ", s, "\n");
+}
+
+// out: true 13

@@ -1,0 +1,19 @@
+// Milestone LT1x's fix round 1 (MINOR 2, LD169): a store across parts
+// through a local view into a struct holding a writable view gets (d)'s
+// note, not (a)'s: a method of the struct couldn't make it either.
+
+struct W<'a> { a: *const [dyn]i64, b: *const [dyn]i64, out: *[dyn]i64 }
+
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var o: [dyn]i64 = [];
+    var w = W { a: &v1, b: &v2, out: &o };
+    let q = &w;
+    q.a = q.b;
+    print(w.a[0], "\n");
+}
+
+// error: can't store `q.b` in `q.a`: through `q`, a `W` may only take views of what it holds
+// error: `q.a` may take another part's view only while the `W` holds no writable view, and `out` is one
+// no-error: a part takes only its own views

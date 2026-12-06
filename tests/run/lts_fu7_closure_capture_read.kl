@@ -1,0 +1,31 @@
+// LT-S follow-ups, LTSfu7 (plan §38.31.8; the verification's MAJOR 2, probe
+// q01): a closure that copies a `[]const` binding of an owner of writable
+// views and only reads it, beside a read-only view of the same place. main
+// 128c315 accepts it; LTSfu5's `view_writes` arm refused it, and is gone.
+// rustc accepts its twin
+// (~/.cache/kl-ltsfu-tmp/twins7/lts_fu7_closure_capture_read.rs), with this
+// output.
+
+struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }
+fn h(b: *const W) -> i64 {
+    match *b {
+        W { vs, k } => {
+            let c = || {
+                let s = vs;
+                s[0].len
+            };
+            let r = &b.vs[0][0];
+            c() + *r + k
+        }
+    }
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(7);
+    var o: [dyn]*[dyn]i64 = [];
+    o.push(&v);
+    var x = W { vs: o, k: 1 };
+    print(h(&x), "\n");
+}
+
+// out: 9

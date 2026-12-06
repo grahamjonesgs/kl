@@ -1,0 +1,11 @@
+struct D<'a> { s: str }
+impl Drop for D { fn drop(var self) { print("drop ", self.s, "\n"); } }
+fn main() {
+    let t = format("hello");
+    var ds: [dyn]D = [];
+    ds.push(D { s: t[..] });
+    let n = ds.iter().count();
+    print(n, "\n");
+}
+
+// error: lt2_f_r6a.kl:7:13: error: `D` holds a view and runs drop code: it can't go through an adapter yet

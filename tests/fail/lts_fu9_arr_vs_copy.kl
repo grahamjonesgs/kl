@@ -1,0 +1,21 @@
+// LT-S follow-ups, LTSfu9 (plan §38.31.9, LD306; the re-verification's MAJOR 2, probe x01_arr_vs_uaf):
+// `let a = b.arr` copies a `[2]In` (a view struct holding a writable view) out of `*const W`.
+// main e76c487 accepted it (its `--checked` run read freed memory); refused now, so no `--checked` run is
+// reached. rustc refuses its twin (~/.cache/kl-ltsfu-tmp/twins9/x01.rs: E0507).
+
+struct In<'a> { w: *[dyn]i64 }
+struct W<'a> { arr: [2]In }
+fn h(b: *const W, c: *const W) {
+    let e = &c.arr[0].w[0];
+    let a = b.arr;
+    a[0].w.clear(); var i = 0; while i < 1000 { a[0].w.push(i + 100); i += 1; }
+    print(*e, "\n");
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var u: [dyn]i64 = []; u.push(8);
+    var x = W { arr: [In { w: &v }, In { w: &u }] };
+    h(&x, &x);
+}
+
+// error: can't copy `b.arr` out of a read-only view: it holds a writable view

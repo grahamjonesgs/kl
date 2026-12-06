@@ -1,0 +1,26 @@
+// Milestone LT1x (plan §38.28.5, probe s11): m0 over `Option` fields:
+// `self.o1 = self.o2` of `Option<*const [dyn]i64>`. LT1x refuses it; rustc
+// refuses it too (E0502).
+
+struct E<'a> { o1: Option<*const [dyn]i64>, o2: Option<*const [dyn]i64> }
+impl E { fn perm(var self) { self.o1 = self.o2; } }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    *t.1
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+
+    let w: *[dyn]i64 = &v2;
+    var t = (E { o1: Some(&v1), o2: Some(w) }, &v3);
+    t.0.perm();
+    t.0.o2 = None;
+    t.1 = w;
+    let r: *const i64 = &t.0.o1.unwrap()[0];
+    print(f((t.1, r)), "\n");
+}
+
+// error: this gives the tuple `t` two views of `v2`, and one of them is writable
+// error: this tuple holds two views that may view one place, and one of them is writable

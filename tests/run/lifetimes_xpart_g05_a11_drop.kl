@@ -1,0 +1,29 @@
+// Milestone LT1x (plan §38.28.5, probe g05): a11: a Drop that runs code but
+// stores across no parts: no merge. LT1x accepts it; no Rust twin.
+
+// control on LT-S (sound there): O2's Drop reaches s through o.sv. With a cross-part `perm`
+// in place of `touch`, s.r1 would secretly hold w's copy after o's drop; LD106 names calls only.
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+impl S { fn touch(var self) -> i64 { self.r1[0] } }
+struct O2<'a> { sv: *S, n: i64 }
+impl Drop for O2 { fn drop(var self) { print(self.sv.touch(), " dropped\n"); } }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    *t.1
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+    let w: *[dyn]i64 = &v2;
+    var s = S { r1: &v1, r2: w };
+    { var o = O2 { sv: &s, n: 7 }; o.n = 1; }
+    var t = (s, &v3);
+    t.0.r2 = &v1;
+    t.1 = w;
+    let r: *const i64 = &t.0.r1[0];
+    print(f((t.1, r)), "\n");
+}
+
+// out: 1 dropped
+// out: 1

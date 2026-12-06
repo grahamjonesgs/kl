@@ -1,0 +1,14 @@
+// LT-S follow-ups (plan §38.31, LTSfu): growing the iterated `[dyn]` through a view of it another holder keeps (§38.31.1, point 1).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+struct H<'a> { all: *[dyn]W }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var ws: [dyn]W = []; ws.push(W { w: &v });
+    var h = H { all: &ws };
+    for x in &ws { h.all.push(W { w: x.w }); x.w.push(1); }
+    print(ws.len, "\n");
+}
+
+// error: cannot take a writable view of `ws` while a view of `ws` is in use

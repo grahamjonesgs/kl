@@ -1,0 +1,12 @@
+// LT-S follow-ups (plan §38.31, LTSfu): swapping an element's held `[dyn]` while a view into it lives (point 3).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var t: [dyn]i64 = []; t.push(1);
+    var ws: [dyn]W = []; ws.push(W { w: &v });
+    for x in &ws { let e = &x.w[0]; swap(x.w, &t); drop(t); print(*e, "\n"); }
+}
+
+// error: cannot change `v` while a view of `v[..]` is in use

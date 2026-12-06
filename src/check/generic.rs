@@ -273,7 +273,21 @@ impl FnChecker<'_> {
             self.args(params, args, what, Some(decl), span, func);
             return None;
         }
-        let (targs, xs) = self.infer(&gens, params, ret, args, known, expected, what, span)?;
+        // (Its id, given now: a plain view argument admitted at this call
+        // is recorded by it, milestone LT2.)
+        let cid = self.g.call_id();
+        self.admit_next = Some((fid, cid));
+        let r = self.infer(&gens, params, ret, args, known, expected, what, span);
+        self.admit_next = None;
+        self.last_call = cid;
+        let (targs, xs) = r?;
+        // R3′ (milestone LT2, LD240): an admitted call's whole result.
+        if self.g.admitted.borrow().call(cid) {
+            let rt = self.subst_all(ret, &gens, &targs);
+            if !self.admitted_result_ok(cid, &rt, &crate::jlib::shown_j(what), span) {
+                return None;
+            }
+        }
         if !self.check_bounds(fid, &targs, span) {
             return None;
         }
@@ -282,6 +296,11 @@ impl FnChecker<'_> {
             let want = self.subst_all(&params[i], &gens, &targs);
             let dest = Dest::Arg { func: func.map(|(f, _)| f.to_string()), param: func.and_then(|(_, ns)| ns.get(i).cloned()) };
             out.push(self.fit(x, &want, args[i].span, &dest));
+        }
+        // R9 (milestone LT2, LD239): the closures an admitted call hands a
+        // view of a plain view.
+        if self.g.admitted.borrow().call(cid) && !self.r9_args(fid, params, &gens, &targs, args, &out) {
+            return None;
         }
         Some((targs, out))
     }
@@ -295,6 +314,9 @@ impl FnChecker<'_> {
     /// far. The arguments checked, not yet fitted. None after an error.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn infer(&mut self, gens: &[ParamId], params: &[Type], ret: &Type, args: &[ast::Expr], known: TArgs, expected: Option<&Type>, what: &str, span: Span) -> Option<(Vec<Type>, Vec<hir::Expr>)> {
+        // (This call's admission context: no call nested in its arguments
+        // sees it; `settle` does, milestone LT2.)
+        let admit = self.admit_next.take();
         let mut map = known;
         // A generic trait's candidates (milestone I): this call's only.
         let mut hint = self.trait_hint.take();
@@ -528,7 +550,10 @@ impl FnChecker<'_> {
                 }
             }
         }
-        let targs = self.settle(gens, map, what, span)?;
+        self.admit_live = admit.map(|(f, c)| (f, c, None));
+        let targs = self.settle(gens, map, what, span);
+        self.admit_live = None;
+        let targs = targs?;
         Some((targs, xs.into_iter().map(Option::unwrap).collect()))
     }
 
@@ -663,9 +688,39 @@ impl FnChecker<'_> {
     /// `[]`, `?`'s `From`: fix OP, plan §34, `implicit_call_ok`).
     pub(super) fn targs_ok(&mut self, gens: &[ParamId], targs: &[Type], span: Span) -> bool {
         let mut ok = true;
+        // The call these type arguments are given at, if it may admit a
+        // plain view (milestone LT2, check/plainargs.rs): only at the final
+        // fallthrough, where U would refuse it (LD238).
+        let at = self.admit_live.take().and_then(|(f, c, all)| self.admit_ctx_for(f, c, all.as_deref().unwrap_or(targs)));
+        let exempt = |c: &Self, t: &Type| {
+            if cfg!(debug_assertions)
+                && let Some(at) = &at
+                && super::plainargs::is_pva(t, &c.g.defs())
+            {
+                c.g.admitted.borrow_mut().exempt.insert(at.call);
+            }
+        };
         for (p, t) in gens.iter().zip(targs) {
             // (Milestone V-b: a view struct's own `impl`'s method, VB15.)
             if self.vs_self == Some(*p) && crate::types::view_struct(t, &self.g.defs()) {
+                // `Self` only: the `impl`'s own parameters, as `Self`'s type
+                // binds them, are judged as any call's (LD225, LD413): a
+                // plain view among them is admitted into a library `impl` of
+                // the set, and meets U's refusal anywhere else (a program's
+                // `impl<T> Tr for iter.Iter<T>`). Main's view structs have
+                // storable arguments: nothing here for them.
+                let pvas: Vec<Type> = crate::types::generic_parts(t, &self.g.defs()).map(|(_, _, a)| a).unwrap_or_default().into_iter().filter(|a| super::plainargs::is_pva(a, &self.g.defs())).collect();
+                if !pvas.is_empty() {
+                    match &at {
+                        Some(at) if !at.impl_args.is_empty() => ok &= self.admit_impl_args(at, span),
+                        _ => {
+                            for a in &pvas {
+                                ok &= self.g.type_arg_ok(a, span, self.diags);
+                            }
+                        }
+                    }
+                }
+                exempt(self, t);
                 continue;
             }
             // (Milestone E's rules' functions: plan §35.3.4, ED25.)
@@ -679,6 +734,7 @@ impl FnChecker<'_> {
                 // (Also V-a's, should the parameter not be call-only: plan
                 // §32.4, VA1.)
                 self.view_pending_j(*p, t, gens, targs, span);
+                exempt(self, t);
                 continue;
             }
             // A closure-held view (milestone V-a, plan §32.4.2): accepted if
@@ -691,11 +747,55 @@ impl FnChecker<'_> {
             // (And view-holding elements, milestone LT-S, rule 8, LD66:
             // `truncate`, `clear` and `insert` on a rule 1 `[dyn]`.)
             if (*t == Type::Str || crate::types::lts_elem(t, &self.g.defs())) && self.slice_str == Some(*p) {
+                exempt(self, t);
+                continue;
+            }
+            // A plain view admitted into klc's audited set (milestone LT2).
+            if let Some(at) = &at
+                && let Some(r) = self.admit_param(at, *p, t, span)
+            {
+                ok &= r;
                 continue;
             }
             ok &= self.g.type_arg_ok(t, span, self.diags);
         }
         ok
+    }
+
+    /// `targs_ok` for a call of `fid` the caller builds next (its
+    /// `H::Call` takes the id: `take_call`), milestone LT2: an exemption
+    /// that takes a plain view is recorded by it (the debug assertion).
+    pub(super) fn targs_ok_at(&mut self, fid: usize, gens: &[ParamId], targs: &[Type], span: Span) -> bool {
+        let cid = self.g.call_id();
+        self.admit_live = Some((fid, cid, None));
+        let ok = self.targs_ok(gens, targs, span);
+        self.admit_live = None;
+        self.last_call = cid;
+        ok
+    }
+
+    /// The admission context of the call of `fid` with id `cid` and type
+    /// arguments `all` (milestone LT2): a trait method's `Self` is
+    /// `all[0]`, and the function its `impl` gives is resolved from it.
+    fn admit_ctx_for(&self, fid: usize, cid: hir::CallId, all: &[Type]) -> Option<super::plainargs::AdmitAt> {
+        let d = self.g.defs();
+        let (st, resolved) = match crate::types::trait_method_of(fid, &d) {
+            Some((t, mi)) => match all.first() {
+                Some(st) if !crate::types::has_param(st, &d) && !st.contains_error() => (Some(st), Some(self.resolved_fn(t, mi, st))),
+                st => (st, None),
+            },
+            None => (None, None),
+        };
+        let mut at = self.admit_ctx(fid, st, resolved);
+        at.call = cid;
+        Some(at)
+    }
+
+    /// The id for the `H::Call` of the call `generic_args` checked last
+    /// (milestone LT2), or a new one.
+    pub(super) fn take_call(&mut self) -> hir::CallId {
+        let c = std::mem::take(&mut self.last_call);
+        if c.is_some() { c } else { self.g.call_id() }
     }
 
     /// Do the type arguments `targs` of function `fid` have the bounds its
@@ -1157,7 +1257,7 @@ impl FnChecker<'_> {
         self.call_edges(id, &targs, span);
         let ty = self.subst_all(&ret, &self.g.funcs[id].generics.clone(), &targs);
         crate::ide::inst(name_span, &self.g.funcs[id].generics, &targs);
-        hir::Expr { kind: H::Call(id, targs, vals), ty, span }
+        hir::Expr { kind: H::Call(id, targs, vals, self.take_call()), ty, span }
     }
 
     /// The generic function `id` as a value (`max`, `max.<i64>`): its type

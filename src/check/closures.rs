@@ -325,11 +325,11 @@ impl Walk<'_> {
             // A view closure that writes through its views, called by copy
             // (plan §30.4.4): the call writes through the copy (the caller
             // is `FnMut` too, JD42).
-            Call(_, _, xs) if xs.first().is_some_and(|r| crate::types::closure_sig(&r.ty, self.d).is_some_and(|(k, _, _)| k != FnKind::Fn) && crate::types::view_like(&r.ty, self.d)) => {
+            Call(_, _, xs, _) if xs.first().is_some_and(|r| crate::types::closure_sig(&r.ty, self.d).is_some_and(|(k, _, _)| k != FnKind::Fn) && crate::types::view_like(&r.ty, self.d)) => {
                 self.expr(&xs[0], Ctx::Through);
                 xs[1..].iter().for_each(|x| self.expr(x, Ctx::Value));
             }
-            Call(_, _, xs) | DynCall(_, _, xs) => xs.iter().for_each(|x| self.expr(x, Self::given(x))),
+            Call(_, _, xs, _) | DynCall(_, _, xs, _) => xs.iter().for_each(|x| self.expr(x, Self::given(x))),
             ArrayLit(xs) | Variant(_, _, xs) | FloatOp(_, xs) => xs.iter().for_each(|x| self.expr(x, Ctx::Value)),
             CallIndirect(c, xs) => {
                 self.expr(c, Ctx::Read);
@@ -1175,7 +1175,7 @@ impl FnChecker<'_> {
                 &mut |e| {
                     add(&e.ty);
                     match &e.kind {
-                        H::Call(_, ts, _) | H::FuncRef(_, ts) | H::AssocConst(_, ts, _) => ts.iter().for_each(&mut add),
+                        H::Call(_, ts, _, _) | H::FuncRef(_, ts) | H::AssocConst(_, ts, _) => ts.iter().for_each(&mut add),
                         H::LayoutOf(_, t, _) => add(t),
                         _ => {}
                     }
@@ -1349,7 +1349,7 @@ pub(super) fn renumber(g: &mut crate::names::Globals, funcs: &mut Vec<(usize, hi
         }
     };
     let fix_expr = |e: &mut hir::Expr| {
-        if let H::Call(f, _, _) | H::FuncRef(f, _) = &mut e.kind {
+        if let H::Call(f, _, _, _) | H::FuncRef(f, _) = &mut e.kind {
             fix(f);
         }
     };
@@ -1575,7 +1575,7 @@ impl FnChecker<'_> {
         let Some(vals) = self.call_args(&ps, args, what, span) else { return err_expr(span) };
         let mut all: Vec<hir::Expr> = recv.into_iter().collect();
         all.extend(vals);
-        let call = hir::Expr { kind: H::Call(body, cargs, all), ty: ret.clone(), span };
+        let call = hir::Expr { kind: H::Call(body, cargs, all, self.g.call_id()), ty: ret.clone(), span };
         wrap_temp(temp, call)
     }
 
@@ -1594,7 +1594,7 @@ impl FnChecker<'_> {
             all.push(hir::Expr { ty: want, ..f });
         }
         all.extend(vals);
-        hir::Expr { kind: H::Call(body, cargs, all), ty: ret, span }
+        hir::Expr { kind: H::Call(body, cargs, all, self.g.call_id()), ty: ret, span }
     }
 
     /// A call of a value of a type parameter with an `Fn`-family bound of
@@ -1628,7 +1628,7 @@ impl FnChecker<'_> {
         } else {
             hir::Expr { kind: H::StructLit(vals.into_iter().enumerate().collect()), ty: a.clone(), span }
         };
-        hir::Expr { kind: H::Call(decl, vec![st, a], vec![recv, tuple]), ty: ret, span }
+        hir::Expr { kind: H::Call(decl, vec![st, a], vec![recv, tuple], self.g.call_id()), ty: ret, span }
     }
 }
 

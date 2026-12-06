@@ -1,0 +1,30 @@
+// LT2 attack on R3': a program's own view-struct iterator whose Item is Option<str>
+// (VB63 allows a concrete view struct's view item), collected into Option<[dyn]str>.
+// collect is in the set; B = Option<[dyn]str>; E's rule calls collect_option, whose
+// from_iter builds the [dyn]str inside the instance. R3' as written checks
+// "from_iter's [dyn]T, unzip_of's, partition's and iter_of's" results: the caller's
+// result here is collect's B, an Option around the [dyn]str.
+struct Ws<'a> { src: str, pos: i64 }
+impl Iterator for Ws {
+    type Item = Option<str>;
+    fn next(var self) -> Option<Option<str>> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.src[self.pos..self.pos + 1];
+        self.pos += 1;
+        Some(Some(s))
+    }
+}
+var keep: [dyn]str = [];
+fn stash() {
+    let t = format("abc");
+    let o: Option<[dyn]str> = Ws { src: t[..], pos: 0 }.collect();
+    let v = o.unwrap();
+    keep.push(v[0]);
+}
+fn main() {
+    stash();
+    let junk = format("XXXXX");
+    print(keep[0], " ", junk, "\n");
+}
+
+// error: lt2_s32_collect_option_strs_global.kl:20:31: error: the method `Iterator.collect` would put views in `[dyn]str`, whose elements klc reads as static or untracked

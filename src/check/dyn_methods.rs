@@ -173,19 +173,19 @@ impl FnChecker<'_> {
             let ret = c.subst_all(&sig.ret.clone(), &gens, &targs);
             c.call_edges(fid, &targs, span);
             crate::ide::inst(name.span, &gens, &targs);
-            hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span }
+            hir::Expr { kind: H::Call(fid, targs, vals, c.take_call()), ty: ret, span }
         };
         // (`T = str` for `truncate` and `rotate_in`: JD36's exemption.)
         let str_ok = |c: &mut Self, targs: &[Type]| -> bool {
             let saved = std::mem::replace(&mut c.slice_str, (elem == Type::Str || crate::types::lts_elem(&elem, &c.g.defs())).then_some(gens[0]));
-            let ok = c.targs_ok(&gens, targs, span);
+            let ok = c.targs_ok_at(fid, &gens, targs, span);
             c.slice_str = saved;
             ok
         };
         match m {
             "pop" => {
                 let targs = vec![elem.clone()];
-                if !self.targs_ok(&gens, &targs, span) {
+                if !self.targs_ok_at(fid, &gens, &targs, span) {
                     return Ok(err_expr(span));
                 }
                 Ok(call(self, targs, vec![recv]))
@@ -224,7 +224,7 @@ impl FnChecker<'_> {
                     return Ok(err_expr(span));
                 }
                 let targs = vec![elem.clone(), it.ty.clone()];
-                if !self.targs_ok(&gens, &targs, span) || !self.check_bounds(fid, &targs, args[0].span) {
+                if !self.targs_ok_at(fid, &gens, &targs, span) || !self.check_bounds(fid, &targs, args[0].span) {
                     return Ok(err_expr(span));
                 }
                 Ok(call(self, targs, vec![recv, it]))
@@ -236,7 +236,7 @@ impl FnChecker<'_> {
                     return Ok(err_expr(span));
                 }
                 let targs = vec![elem.clone()];
-                if !self.targs_ok(&gens, &targs, span) {
+                if !self.targs_ok_at(fid, &gens, &targs, span) {
                     return Ok(err_expr(span));
                 }
                 if crate::check::ops::satisfies(&elem, crate::types::TraitId::Clone, &self.g.defs(), self.g.os_module().is_some()).is_err() {

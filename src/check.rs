@@ -32,6 +32,7 @@ mod coverage;
 mod float;
 mod generic;
 mod iter_for;
+pub(crate) mod plainargs;
 pub use float::{F64_CONSTS, F64_INT_CONSTS};
 pub(crate) use callonly::{Obligation, Verdicts};
 pub(crate) use viewparams::{mixed_in, rule_instance_why, rule_use, ViewObligation, ViewVerdicts};
@@ -152,6 +153,9 @@ impl<'a> FnChecker<'a> {
             fixed_params: Vec::new(),
             closure_param: false,
             stmt_errs: 0,
+            admit_next: None,
+            admit_live: None,
+            last_call: hir::CallId::NONE,
         }
     }
 }
@@ -454,8 +458,27 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let own_wheres = std::mem::take(&mut g.own_list);
     let proj_stops = g.proj_stop_texts();
     let index_calls = g.index_calls.take().into_iter().collect();
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, verdicts, view_verdicts, vtables: Vec::new() };
+    let admitted = g.admitted.take();
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new() };
     name_dyn_enums(&mut prog);
+    // Debug builds (milestone LT2, plan §38.29.14 NIT 2): every call of the
+    // audited set given a plain view for a parameter it admits was
+    // admitted (recorded) or taken by one of U's exemptions.
+    if cfg!(debug_assertions) {
+        plainargs::assert_recorded(&prog, diags);
+    }
+    // R9's closures (milestone LT2, LD232): by their bodies, now numbered;
+    // each one's parameters read in place only.
+    for (sid, idx) in std::mem::take(&mut prog.admitted.closure_structs) {
+        let Some(c) = prog.structs.get(sid).and_then(|s| s.closure.as_deref()) else { continue };
+        let f = &prog.funcs[c.body];
+        let Some(off) = f.params.len().checked_sub(c.params.len()) else { continue };
+        let ls: Vec<usize> = idx.iter().filter_map(|j| f.params.get(off + j).copied()).collect();
+        prog.admitted.closures.insert(c.body, ls);
+    }
+    if !prog.admitted.closures.is_empty() {
+        plainargs::r9_walk(&prog, diags);
+    }
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
@@ -573,7 +596,7 @@ fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags:
             crate::own::walk_block(&prog.funcs[f].body, &mut |e| {
                 match &e.kind {
                     H::Call(g, ..) | H::FuncRef(g, _) => todo.push(*g),
-                    H::DynCall(_, slot, args) => todo.extend(dyn_targets(&prog.vtables, &args[0].ty, *slot)),
+                    H::DynCall(_, slot, args, _) => todo.extend(dyn_targets(&prog.vtables, &args[0].ty, *slot)),
                     H::Print(xs, _) => xs.iter().for_each(|x| todo.extend(print_targets(&prog.vtables, &x.ty, &d))),
                     H::Drop(x) if generic && !reported && crate::types::owns_heap(&x.ty, &d) => {
                         reported = true;
@@ -679,7 +702,7 @@ fn handler_auto_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], d
                 if let H::Call(g, ..) | H::FuncRef(g, _) = &e.kind {
                     todo.push((*g, by.clone()));
                 }
-                if let H::DynCall(_, slot, args) = &e.kind {
+                if let H::DynCall(_, slot, args, _) = &e.kind {
                     for g in dyn_targets(&prog.vtables, &args[0].ty, *slot) {
                         todo.push((g, by.clone()));
                     }
@@ -1339,6 +1362,16 @@ struct FnChecker<'a> {
     /// The errors reported before the statement being checked (a closure
     /// whose types an earlier error left unknown adds none, milestone J).
     stmt_errs: usize,
+    /// The call whose arguments are about to be inferred (milestone LT2,
+    /// check/plainargs.rs): its callee and id, taken by `infer`.
+    admit_next: Option<(usize, hir::CallId)>,
+    /// The call whose type arguments `targs_ok` judges now: its callee, id
+    /// and all its type arguments (`implicit_call_ok` judges one at a
+    /// time). Only a call with one can admit a plain view (LD223).
+    admit_live: Option<(usize, hir::CallId, Option<Vec<Type>>)>,
+    /// The id `generic_args` gave the call it checked last (its caller's
+    /// `H::Call` takes it: `take_call`).
+    last_call: hir::CallId,
 }
 
 /// A diagnostic's notes, each maybe pointing somewhere.
@@ -1717,7 +1750,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
         H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => never(l) || never(r),
-        H::Call(_, _, args) | H::DynCall(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().any(never),
+        H::Call(_, _, args, _) | H::DynCall(_, _, args, _) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().any(never),
         H::CallIndirect(f, args) => never(f) || args.iter().any(never),
         H::Match(x, _) => never(x),
         H::StructLit(fields) => fields.iter().any(|(_, x)| never(x)),
@@ -2075,7 +2108,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
             let Type::Struct(sid) = ety else { unreachable!("os.Error is a struct") };
             let mid = g.methods[&(Owner::Struct(sid), "message".to_string())];
             let recv = ex(H::AddrOf(Box::new(ex(H::Local(e), ety.clone()))), Type::Ptr(Box::new(ety.clone()), View::Const));
-            ex(H::Call(mid, Vec::new(), vec![recv]), Type::Str)
+            ex(H::Call(mid, Vec::new(), vec![recv], hir::CallId::NONE), Type::Str)
         }
         _ => ex(H::Local(e), ety.clone()),
     };
@@ -2090,7 +2123,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Int(0), i32t.clone()), drops: Vec::new(), rest: hir::Plan::None },
         hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: err_body, drops: Vec::new(), rest: hir::Plan::None },
     ];
-    let m = ex(H::Match(Box::new(ex(H::Call(main_id, Vec::new(), Vec::new()), rty)), arms), i32t.clone());
+    let m = ex(H::Match(Box::new(ex(H::Call(main_id, Vec::new(), Vec::new(), hir::CallId::NONE), rty)), arms), i32t.clone());
     hir::Func {
         name: "main$".into(),
         params: Vec::new(),
@@ -2137,7 +2170,7 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
         hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() }), Type::Unit), drops: Vec::new(), rest: hir::Plan::None },
         hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: fail, drops: Vec::new(), rest: hir::Plan::None },
     ];
-    let m = ex(H::Match(Box::new(ex(H::Call(id, Vec::new(), Vec::new()), rty)), arms), Type::Unit);
+    let m = ex(H::Match(Box::new(ex(H::Call(id, Vec::new(), Vec::new(), hir::CallId::NONE), rty)), arms), Type::Unit);
     hir::Func {
         name: format!("test${}", test.name),
         params: Vec::new(),
@@ -2179,7 +2212,10 @@ pub fn ro_through_vs(p: &hir::Expr, d: &crate::types::Defs) -> bool {
         H::Deref(x) if matches!(x.ty, Type::Ptr(_, View::Own)) && crate::types::lts_owner(&x.ty, d) => ro_through_vs(x, d),
         H::Deref(_) => false,
         H::Index(b, _) if crate::types::lts_owner(&b.ty, d) => ro_through_vs(b, d),
-        H::Index(b, _) => matches!(&b.ty, Type::Slice(t, View::Const) if crate::types::held_target(t, d)),
+        // (And a `[]const` of writable views, which a pattern binds out of
+        // an owner of them through a read-only place: its elements are
+        // read-only too, LTSfu's LD304, Rust's E0596 for `&[&mut T]`.)
+        H::Index(b, _) => matches!(&b.ty, Type::Slice(t, View::Const) if crate::types::held_target(t, d) || crate::types::view_writes(t, d)),
         H::Field(b, _) => ro_through_vs(b, d),
         H::Temp(x, _) | H::MoveOut(x) => ro_through_vs(x, d),
         _ => false,
@@ -3217,7 +3253,7 @@ impl FnChecker<'_> {
                 Some((n, _)) => (format!("the field `{n}` is a read-only {kind}"), Vec::new(), None),
                 None => (format!("this {kind} is read-only"), Vec::new(), None),
             },
-            H::Call(f, _, _) => (format!("`{}` returns a read-only {kind}", self.g.func_name(*f)), Vec::new(), None),
+            H::Call(f, _, _, _) => (format!("`{}` returns a read-only {kind}", self.g.func_name(*f)), Vec::new(), None),
             _ => (format!("this {kind} is read-only"), Vec::new(), None),
         }
     }
@@ -4108,6 +4144,16 @@ impl FnChecker<'_> {
             Type::Ptr(e, View::Mut) => Type::Ptr(e.clone(), View::Const),
             Type::Slice(e, View::Mut) => Type::Slice(e.clone(), View::Const),
             Type::DynPtr(dt, View::Mut) => Type::DynPtr(dt.clone(), View::Const),
+            // (A fixed array and a box of writable views too: LTSfu7, LD304,
+            // the verification's MAJOR 1; Rust's E0508 and E0596.)
+            Type::Array(e, n) => {
+                let r = self.ro_type(e);
+                if r == **e { t.clone() } else { Type::Array(Box::new(r), *n) }
+            }
+            Type::Ptr(e, View::Own) => {
+                let r = self.ro_type(e);
+                if r == **e { t.clone() } else { Type::Ptr(Box::new(r), View::Own) }
+            }
             Type::Struct(id) if self.g.structs[*id].tuple => {
                 let fs: Vec<Type> = self.g.structs[*id].fields.iter().map(|(_, f)| self.ro_type(f)).collect();
                 if fs.iter().zip(&self.g.structs[*id].fields).all(|(a, (_, b))| a == b) {
@@ -4126,6 +4172,29 @@ impl FnChecker<'_> {
                 None => t.clone(),
             },
             _ => t.clone(),
+        }
+    }
+
+    /// The declared type of the place `p`, without the read-only type that
+    /// reading it through a read-only view gave it (LTSfu9, LD305): a
+    /// field's declared type, an element of its base's declared type, a
+    /// pointer's target. Main's own read-only types (views, tuples and
+    /// generic enums of them) are kept as reading gives them.
+    fn declared_type(&self, p: &hir::Expr) -> Type {
+        let d = self.g.defs();
+        match &p.kind {
+            H::Field(b, i) => match &b.ty {
+                Type::Struct(id) if !self.g.structs[*id].tuple => self.g.structs[*id].fields.get(*i).map_or_else(|| p.ty.clone(), |f| f.1.clone()),
+                _ => p.ty.clone(),
+            },
+            H::Index(b, _) if matches!(b.ty, Type::Array(..)) => self.declared_type(b).elem().unwrap_or_else(|| p.ty.clone()),
+            H::Index(b, _) if crate::types::lts_owner(&b.ty, &d) => b.ty.elem().unwrap_or_else(|| p.ty.clone()),
+            H::Deref(x) => match self.declared_type(x) {
+                Type::Ptr(t, _) => *t,
+                _ => p.ty.clone(),
+            },
+            H::Temp(x, _) | H::MoveOut(x) => self.declared_type(x),
+            _ => p.ty.clone(),
         }
     }
 
@@ -4787,7 +4856,7 @@ impl FnChecker<'_> {
                 // views that aren't view structs or owners keeps main's
                 // refusal.)
                 if let Type::Slice(t, View::Mut | View::Const) = &ty
-                    && self.elem_view_refused(t, span, "this slice would view each element", &self.g.text_of(base.span).unwrap_or_else(|| "v".into()))
+                    && self.elem_view_refused(t, span, "this slice would view each element", &self.g.text_of(base.span).unwrap_or_else(|| "v".into()), "x")
                 {
                     return err_expr(span);
                 }
@@ -5164,7 +5233,13 @@ impl FnChecker<'_> {
                         if view == View::Mut && through_raw(&p) && !self.no_raw_view_warning && !cast_back {
                             self.raw_view_warning(span, &p.ty);
                         }
-                        let ty = Type::Ptr(Box::new(p.ty.clone()), view);
+                        // (A `*const` to a place reached through a read-only
+                        // view points at its declared type: everything behind
+                        // the `*const` is read-only all the way down, and a
+                        // copy through it takes the read-only type again;
+                        // LTSfu9, LD305.)
+                        let target = if view == View::Const && ro_through_vs(&p, &self.g.defs()) { self.declared_type(&p) } else { p.ty.clone() };
+                        let ty = Type::Ptr(Box::new(target), view);
                         mk(H::AddrOf(Box::new(p)), ty)
                     }
                     _ => {
@@ -5180,7 +5255,17 @@ impl FnChecker<'_> {
                     Type::Ptr(_, View::Raw) if !self.raw_needs_unsafe(span, "dereference a raw pointer") => err_expr(span),
                     Type::Ptr(t, _) => {
                         let t = (**t).clone();
-                        mk(H::Deref(Box::new(p)), t)
+                        let x = mk(H::Deref(Box::new(p)), t);
+                        // (A whole value read through a read-only view of a
+                        // rule 1 owner or a box in one has its read-only
+                        // type: `*b` of a `*const [2]*[dyn]i64`, LTSfu7,
+                        // LD304.)
+                        if ro_through_vs(&x, &self.g.defs()) {
+                            let rt = self.ro_type(&x.ty);
+                            hir::Expr { ty: rt, ..x }
+                        } else {
+                            x
+                        }
                     }
                     Type::Never => p,
                     Type::Error => err_expr(span),
@@ -5901,11 +5986,14 @@ impl FnChecker<'_> {
     /// views but is neither a view struct or enum nor a rule 1 owner (a tuple
     /// or `Option` of views, a plain view, a `*dyn`), as main refuses a view
     /// of one (`&v[i]`, VB7).
-    fn elem_view_refused(&mut self, elem: &Type, span: Span, what: &str, v: &str) -> bool {
+    fn elem_view_refused(&mut self, elem: &Type, span: Span, what: &str, v: &str, x: &str) -> bool {
         let d = self.g.defs();
         if !crate::types::lts_elem(elem, &d) || crate::types::held_target(elem, &d) {
             return false;
         }
+        // (The help's code indexes `v`: `*b` is written `(*b)`, LTSfu's
+        // LD303.)
+        let v = &crate::names::postfix_operand(v);
         let shown = self.show(elem).to_string();
         self.diags.push(
             Diag::error(span, format!("{what}, and an element `{shown}` holds views: a view of it is a view of a view"))
@@ -5914,7 +6002,7 @@ impl FnChecker<'_> {
                     // (An element that owns can't be copied out: LTSf-9.)
                     format!("go through the indexes, and match each element in place or read its parts: `for i in 0..{v}.len {{ match {v}[i] {{ .. }} }}`")
                 } else {
-                    format!("go through the indexes and copy each element: `for i in 0..{v}.len {{ let x = {v}[i]; .. }}`")
+                    format!("go through the indexes and copy each element: `for i in 0..{v}.len {{ let {x} = {v}[i]; .. }}`")
                 }),
         );
         true
@@ -6309,6 +6397,12 @@ impl FnChecker<'_> {
                 Ok(x) => return x,
                 Err(b) => b,
             };
+            // Milestone LT2's (plan §38.29.4): `iter`, `iter_mut`, `bytes`,
+            // `copied`, `cloned`, after every other method.
+            let b = match self.views_method(b, base.span, name, args, span) {
+                Ok(x) => return x,
+                Err(b) => b,
+            };
             let b = match self.not_double_ended(b, name, args, span) {
                 Ok(x) => return x,
                 Err(b) => b,
@@ -6495,14 +6589,19 @@ impl FnChecker<'_> {
                     None => {
                         let names: Vec<_> = def.fields.iter().map(|(n, _)| n.as_str()).collect();
                         let methods = self.method_names(Owner::Struct(*id), true);
+                        // (LT2's library types as they are written, `iter.Iter<i64>`.)
+                        let dn = match def.name.strip_prefix("$iter.") {
+                            Some(rest) if crate::jlib::V_TYPES.iter().any(|t| rest == *t || rest.starts_with(&format!("{t}<"))) => format!("iter.{rest}"),
+                            _ => def.name.clone(),
+                        };
                         let (msg, note) = if call {
                             let mut note = format!("its fields are: {}", names.join(", "));
                             if !methods.is_empty() {
                                 note = format!("its methods are: {}; {note}", methods.join(", "));
                             }
-                            (format!("struct `{}` has no method `{}`", def.name, field.name), note)
+                            (format!("struct `{dn}` has no method `{}`", field.name), note)
                         } else {
-                            (format!("struct `{}` has no field `{}`", def.name, field.name), format!("its fields are: {}", names.join(", ")))
+                            (format!("struct `{dn}` has no field `{}`", field.name), format!("its fields are: {}", names.join(", ")))
                         };
                         let seen = self.visible_method_names(Owner::Struct(*id), true, field.span);
                         let cands: Vec<&str> = if call { seen.iter().map(String::as_str).collect() } else { names.clone() };
@@ -6806,7 +6905,7 @@ impl FnChecker<'_> {
             self.call_edges(fid, &targs, span);
             crate::ide::inst(name.span, &self.g.funcs[fid].generics, &targs);
             let ty = self.subst_all(&ret, &self.g.funcs[fid].generics.clone(), &targs);
-            return hir::Expr { kind: H::Call(fid, targs, vals), ty, span };
+            return hir::Expr { kind: H::Call(fid, targs, vals, self.take_call()), ty, span };
         }
         if let A::TypeArgs(..) = &base.kind {
             let tn = self.g.owner_name(o).to_string();
@@ -6821,7 +6920,7 @@ impl FnChecker<'_> {
                 if self.opts.linux_mmio {
                     self.g.linux_calls.borrow_mut().push((self.func_id, fid, name.span));
                 }
-                hir::Expr { kind: H::Call(fid, Vec::new(), vals), ty: ret, span }
+                hir::Expr { kind: H::Call(fid, Vec::new(), vals, self.g.call_id()), ty: ret, span }
             }
             None => err_expr(span),
         }
@@ -6902,7 +7001,7 @@ impl FnChecker<'_> {
         }
         let mut vals = vec![recv];
         vals.extend(rest);
-        let call = hir::Expr { kind: H::Call(fid, targs, vals), ty: ret.clone(), span };
+        let call = hir::Expr { kind: H::Call(fid, targs, vals, self.take_call()), ty: ret.clone(), span };
         match temp {
             // A temporary receiver lives in a hidden local for the call:
             // `{ let tmp = r; T.f(&tmp, args) }`.
@@ -7369,7 +7468,7 @@ impl FnChecker<'_> {
                 if self.opts.linux_mmio {
                     self.g.linux_calls.borrow_mut().push((self.func_id, id, name_span));
                 }
-                hir::Expr { kind: H::Call(id, Vec::new(), vals), ty: ret, span }
+                hir::Expr { kind: H::Call(id, Vec::new(), vals, self.g.call_id()), ty: ret, span }
             }
             None => err_expr(span),
         }
@@ -8232,8 +8331,12 @@ impl FnChecker<'_> {
                     // (Milestone LT-S, rule 4, LTSf-1: an element holding
                     // views that isn't a view struct or an owner keeps main's
                     // refusal of a view of it, as `&v[i]` does.)
-                    let text = self.g.text_of(seq.span).map(|t| t.trim_start_matches('&').to_string()).unwrap_or_else(|| "v".into());
-                    if self.elem_view_refused(&elem, seq.span, &format!("`for x in &{text}` would give a view of each element"), &text) {
+                    // (The sequence as written, and its base for the help's
+                    // indexes: LTSfu's LD303.)
+                    let written = self.g.text_of(seq.span).unwrap_or_else(|| "&v".into());
+                    let text = written.strip_prefix('&').map_or(written.as_str(), str::trim_start).to_string();
+                    let name = var.as_ref().map(|v| v.name.as_str()).filter(|n| *n != "_").unwrap_or("x");
+                    if self.elem_view_refused(&elem, seq.span, &format!("`for {name} in {written}` would give a view of each element"), &text, name) {
                         return err_expr(span);
                     }
                     let xty = Type::Ptr(Box::new(elem), *vk);
@@ -8446,7 +8549,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(l);
             go(r);
         }
-        H::Call(_, _, args) | H::DynCall(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().for_each(go),
+        H::Call(_, _, args, _) | H::DynCall(_, _, args, _) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().for_each(go),
         H::CallIndirect(f, args) => {
             go(f);
             args.iter().for_each(go);
@@ -9590,7 +9693,7 @@ impl Facts<'_> {
                     self.call(f);
                 }
             }
-            H::Call(f, targs, args) => {
+            H::Call(f, targs, args, _) => {
                 self.call(*f);
                 self.trait_call(*f, targs);
                 args.iter().for_each(|a| self.expr(a));
@@ -9640,7 +9743,7 @@ impl Facts<'_> {
             // A call through a trait object: its slot functions are walked
             // per instance after monomorphization (plan §36.8.8), as a call
             // through a bound is.
-            H::DynCall(_, slot, args) => {
+            H::DynCall(_, slot, args, _) => {
                 for f in dyn_targets(self.vtables, &args[0].ty, *slot) {
                     self.call(f);
                 }

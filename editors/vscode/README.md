@@ -96,7 +96,9 @@ no npm, no build step.
   type. The language server's hover and go to definition on a `for`'s `in`
   over an iterator show the `next` it calls, `Item = ` is completed inside
   `Iterator<`, and `into_iter()` has a hover (the guide's chapters 12 and
-  22).
+  22). The borrowing iterators' built-in methods (milestone LT2: `iter()`,
+  `iter_mut()`, `bytes()`, `copied()`, `cloned()`) are completed where they
+  apply and have hovers.
 - **Closures** (0.11.0): `move` before a closure's `|` and the prelude's
   `Fn`, `FnMut` and `FnOnce` are highlighted. The language server's hover
   on a closure shows its type, its kind and how it captures each variable

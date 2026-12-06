@@ -36039,6 +36039,8 @@ reach (main's refusal of `&` of a view, §38.5.5).
 
 **The merge** (LD106, K2; *moved to LT1x in LT0l*, LD117: as stated it
 refuses LT-S programs and misses three permutation routes, §38.25.7.
+*LT1x0*: replaced by §38.28's forget form keyed on the `xpart` summary,
+LD150–LD152.
 Without the cross-part case, rule 3c's row stays true and LT1 needs no
 merge). Rule 3c's row "a writing method receiver:
 unchanged (a callee's stores are VB45's)" no longer holds once S1 has a
@@ -39451,7 +39453,9 @@ binaries deleted). They found three more things, answered below as K1–K3:
 #### 38.25.2 Why S1's cross-part case is sound (the argument to attack)
 
 *LT0l*: this argument and the merge are LT1x's (LD117). The verification
-found the following, so they stay here as LT1x's starting point:
+found the following, so they stay here as LT1x's starting point
+(*LT1x0*: answered in §38.28, which replaces the merge with the forget
+form, LD150):
 - The "caller's facts" item's premise is false after a join. What keeps
   the merge sound is its fact intersection, so the argument must be
   stated on facts being true on every path.
@@ -39526,7 +39530,7 @@ lifetime the step doesn't handle yet is refused with "not yet".
 | **LT1c**: tools and docs | `klc fmt`'s `*'a T` spacing; hover showing elided lifetimes (E1′–E7, E6's resolved answer); semantic tokens for lifetimes; the quick fix "name the lifetime" (E2's help); the guide's "Lifetimes" section for LT1 (signatures, elision, the peek, what waits for LT1+); the message table | **≈ +400** (and the guide) |
 | unit tests (each step's) | | ≈ +250 |
 | **Total** | LT1 through LT1c | **≈ +3,600 src**; *LT0l*: **≈ +3,500** (LT1a +1,190, LT1b-1 +1,120, LT1b-2 +550, LT1c +400, unit tests +240) |
-| *LT1x* (*LT0l*, out of LT1's scope) | S1's cross-part case, the `xpart` callee summary (a least fixpoint over calls and drops), the merge keyed on every writable loan the call carries, and LD36's gate for `xpart` functions | ≈ +350 (not counted above) |
+| *LT1x* (*LT0l*, out of LT1's scope) | S1's cross-part case, the `xpart` callee summary (a least fixpoint over calls and drops), the merge keyed on every writable loan the call carries, and LD36's gate for `xpart` functions | ≈ +350 (not counted above); *LT1x0*: designed in §38.28, ≈ +350 src and +150 unit tests |
 | test programs | tests/run and tests/fail `lifetimes_*`, the recheck's and this round's probes, the boundary corpus's LT1 rows | +2,000–3,000 lines |
 
 The first cut (LT1a + LT1b-1, with their unit tests) is **≈ +2,550**;
@@ -39698,7 +39702,8 @@ order gains LT1x out of scope: **22 decisions** in all.
 34. **No `Vid` names two values** (LD108 with Vbf-22): every LT1 site
     that makes a held set not its source's emits `Fresh`.
 35. (*LT1x's, LT0l*: restated as "under any place a writable loan of
-    the call reaches, through held loans and drops included".) **The
+    the call reaches, through held loans and drops included"; *LT1x0*:
+    restated as X3, §38.28.8: no per-path record survives the call.) **The
     caller's records over-approximate after every call** (LD106):
     a holder under a writably lent place whose target holds no writable
     view carries the union of its lifetime's holders' records, and the
@@ -39778,7 +39783,7 @@ LT1):
 All of these were V-b1's and LT-S's refusals, so the governing rule is
 untouched. They wait for LT1x. LT1x is built only if Graham asks for it,
 after LT1 is built and measured, with its own design review of the
-summary.
+summary. (*Graham asked on 2026-12-05. The design is §38.28.*)
 
 **The first cut** (LT1a + LT1b-1 with unit tests) is **≈ +2,450 src**:
 LT1a +1,190, LT1b-1 +1,120 (the cross-part branch −30 and the merge −80
@@ -40100,6 +40105,3830 @@ tests/ir.sums merged as main's):
 - Board kits built at de051ff (not run): target/kl-board and
   target/kl-board-checked (1,402 programs each), target/kl-board-
   baremetal and -checked (12 demos each), target/kl-native.tar.gz.
+### 38.28 LT1x: cross-part stores and the merge
+
+*LT1x0: the design, on branch `lt1x` (from `lt1` 26b34e0); nothing built.*
+Graham (2026-12-05): build LT1x next, then LT2, with LT3's tools after
+each; LT1+ is not in scope. LT1x wins **the lexer's peek, q12b and
+`w06`**, V-b1's oldest costs (§37.20: q49, q12b), with nothing written.
+It starts where LD117 left it (§38.25.2, §38.25.7): S1's cross-part case
+(LD104) and the merge (LD106), with the verification's m1–m3 and the
+controls a6–a11. It keeps LT1's one lifetime per declaration. LT1b-2 is
+designed apart (§38.30) and built after LT1x; §38.28.9 says where it
+extends these rules.
+
+This round's probes are in ~/.cache/kl-lt1x-tmp/probes (`gen.py` writes
+53 programs with Rust twins, 60 since LT1x0b; `run.py` builds each `--checked` with main's
+klc 128c315 and LT1's 26b34e0, runs it, and runs rustc 2021; every
+compile and run under `timeout` and `ulimit -v 4000000`, the binaries
+deleted; `results.txt`). For each soundness probe `run.py` also builds a
+**store-back variant** with LT1: each cross-part store `x.a = x.b` made
+`x.a = x.a`, which Vbf-23 accepts. Where that variant compiles, the probe
+reaches its attack, and only LT1x's new rules can refuse it.
+
+#### 38.28.1 What LT1x adds, in one program
+
+```
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> { .. Some(self.src[s..s + 1]) }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }   // LT1: refused (Vbf-23)
+        self.peeked
+    }
+}
+```
+
+The store puts a held copy of `src` (an inexact origin at `[0]` of
+`self`'s held value) at `[2]`. Vbf-23 refuses it: the origin isn't the
+part itself, and it isn't one leaf from within the part. LT1x accepts it
+as a **cross-part store**: a value from one part of a parameter's held
+value, stored at another part, in a target that holds no writable view.
+Every caller of `peek`, and transitively every caller of those, then
+**forgets** what it knew per path about the values the call reaches
+through what it lends (the merge; *LT1x0b*: only those, LD150).
+`peek`, and every function that calls it directly or indirectly, is
+**xpart**.
+
+#### 38.28.2 The rules
+
+The functions cited are lt1x's (26b34e0): loans.rs `held_write` (:1079),
+`whole_origin` (:1066), `held_loans` (:418, set by `Ev::ParamHeld` at
+:839), `parts_step` (`Ev::ParamHeld`'s `valid` facts, :1256),
+`State::join` (:142), `own_at` (:1486), `Ev::ElemAssign`'s transfer
+(:1376), `classify`/`ret_class` (:557, :588). From borrow.rs: `check`
+(:63), `check_with` (:125), `held_classes` (:220), `held_path` (:332),
+`held_path_lts` (:352), `Ev::HeldWrite` (:584), `call_shared` (:4518, its
+`Ev::Call` at :4621), `H::Call` (:3670, `vs_impl_fn` :1629), `H::DynCall`
+(:3658), LD36's `H::FuncRef` gate (:2981), `held_writes` (:2597),
+`swap_views` (:2415, its `HeldWrite` at :2533), `drop_call` (:1937). From
+mono.rs: its recheck of instances, `check_funcs` (:230).
+
+**R1. The cross-part case** (LD153, LD154, LD155, LD158). In
+`held_write`, the order of tests is unchanged: a value with no loans is
+accepted, `static_only` (LT-S's LD78) refuses, and Vbf-23's identity test
+(an exact origin at the part, or one view leaf from within the leaf's
+place) accepts. Only where Vbf-23 refuses is the cross-part case tried.
+It accepts the store when all of these hold:
+
+- (a) **The via is a parameter's held value itself.** The test is that
+  `whole_origin(via)` is `(vid, [], true)`. Here `vid` is the `Vid` that
+  the function's own `Ev::ParamHeld(_, p, None)` minted, which is
+  `held_loans[p].1`, so no new bookkeeping is needed.
+  - These qualify: a store through `self`, or through a free function's
+    `lx: *Lexer`. So does a store through a **copy** of the parameter
+    view: `let q = lx;`, since a one-source `Copy` keeps `vbid` (loans.rs
+    :785–790), and `let q = &*self;`, since no `Part` is emitted for an
+    empty path. A copy is the same value, so this is sound (w15, and a
+    unit test pins it).
+  - These don't (*LT1x0b*, NIT 3): a view of a local of this function
+    (`let q = &lx; q.peeked = ..` in `main`, c01); a view of a part (`let
+    q = &self.lx`, whose origin has a path); a view read from a held
+    position (`self.sv.r1 = self.sv.r2` gets LD108's `Fresh`, c10); and a
+    closure's captured view (`ParamHeld(_, _, Some(k))`).
+- (b) **The value is from the same held value.** `origin(new)` is `Some((vid,
+  _, _))` with the same `vid`, at any path and of any exactness. An
+  unknown origin refuses, as in Vbf-23. *LT1x0b* (MINOR 1): so does a
+  value read through a view the target holds (`self.x = self.sv.r1`,
+  c11). Its origin is LD108's fresh `Vid`, not `self`'s, so it isn't a
+  value of `T`'s own parts, and §38.28.3's premise (a permutation of
+  `T`'s parts) doesn't cover it (LD162, *corrected in LT1x0c*).
+- (c) **The value's loans are a subset of the via's held set** (`nl ⊆
+  st.get(via)`, which is `{H_p}`). So a value with a view of another
+  parameter (a setter, LT1+'s), of the struct's own place (`&self.pos`'s
+  `Root::Param` loan) or made through the placeholder (a child: `self.p =
+  &self.r2[0]`, c08, §38.2.4's c01) is refused.
+- (d) **The target holds no writable view**:
+  `!holds_writable(viewed_struct(p's type))`, the whole target's flag
+  (LD104's, kept: LD154).
+- (e) **The function is a plain function** (LD152). It is not:
+  - a closure body (`prog.closure_shown(f)` is None);
+  - a trait's method;
+  - an `export fn`.
+
+  *LT1x0b* (MAJOR 1): "a trait's method" is decided on the `Program`, not
+  on the `Func`. `is_trait_method(prog, f)` is `f.trait_decl.is_some() ||
+  types::trait_method_of(base(f), defs).is_some()`, where `base(f)` is the
+  template of an instance (`f.inst`'s `FuncId`) or `f` itself. That
+  covers an `impl`'s method (`trait_decl`, check.rs:259), `Drop`, and a
+  trait's **provided body**. A provided body is the trait declaration's
+  own function, a template over `Self` (types.rs:1731), whose
+  `trait_decl` is None and whose instances copy that None; only
+  `trait_method_of` (types.rs:428) sees it. A `Func`-only helper would
+  let s20 and s21 through.
+- (f) *LT1x0b* (NIT 1). **The target is a view struct or view enum, and
+  the destination path is non-empty**: `view_struct(viewed_struct(p's
+  type))`, not a rule 1 owner or a slice of one. So `*all = rev(all)`
+  through `all: *[dyn]Lexer` (c13) is refused as in LT1. Its destination
+  is the whole owner, reached through `held_path`'s `Deref` case
+  (borrow.rs:334, `viewed_struct`'s owner arm, types.rs:713), and it is
+  no part of a view struct. It is probably sound, but LD155's argument
+  covers only tuple-like paths below a view struct, so it fails
+  closed.
+
+  *LT1x0c* (the verification's MINOR 1). The "non-empty path" half also
+  refuses a whole store of a non-literal value through a view of a
+  **view struct**: `*self = flip(self)` (c14; rustc accepts, `2 1`).
+  A literal (`*self = S { .. }`) isn't affected: `held_writes` splits it
+  into per-field writes at non-empty paths. (f) stays as written, failing
+  closed. c14 is a cost with its own note (R6). The upgrade is to narrow
+  (f) to "the target is a view struct or view enum", allowing the empty
+  path below a view struct and extending LD155's assertion to that path.
+  It is to be taken only with its own review.
+
+The destination is a held path (`held_path`) of length at least one
+below a view struct or enum (f). With one lifetime per declaration,
+every such position is at the target's lifetime (LD155). So (c) is "a subset of the held set at `'k`" for the
+one `'k` there is. When the case accepts, `Loans` records that the
+function stores across parts (a flag set in the check pass, read by
+`check_with`).
+
+**R2. The summary** (LD151). `xpart_local(f)` holds when f's check
+accepted at least one store by R1. `xpart` is the least set that
+contains `xpart_local` and is closed under direct calls: if f contains
+`H::Call(g, ..)`, with `g` after `vs_impl_fn`, and g is in `xpart`, then
+f is in `xpart`. This is reachability on the reverse call graph, cycles
+included (w13). Nothing else is an edge, because R3 makes every other
+route to an xpart function an error.
+
+**R3. Only direct calls reach an xpart function** (LD152). After the
+summary, a walk over the bodies (no `Cfg`) reports:
+
+- an `H::FuncRef(g)` with g xpart: "`prime` stores into one of its
+  parameter's parts from another, which a function type can't say: call
+  it directly" (beside LD36's gate; c04, s07);
+- an `H::Call(g, ..)` with g xpart inside any of these, as
+  `is_trait_method(prog, f)` decides (R1 e): a closure body; a trait's
+  method, meaning an `impl`'s, `Drop`'s or a trait's **provided body**
+  (*LT1x0b*, MAJOR 1); or an `export fn`. The message is "`next` is an
+  `Iterator` method: it can't call `peek`, which stores into one of a
+  `Lexer`'s parts from another (not yet)", or "`step` is `Stepper`'s
+  provided method: …" (c03, c05, s04, s09, s20);
+- R1's (e) refusals give their own note at the store (s08, s21: the
+  store in a provided body).
+
+Every call the caller can't see the callee of then never reaches xpart
+code: a `dyn` call (to an `impl`'s method or to a provided body), a
+template's call through a bound, a function value, a closure's call,
+drop glue and a C callback.
+
+**R4. The merge** (LD150; *revised in LT1x0b*, MAJOR 2: the precise
+form). At every direct call of an xpart function, borrow.rs emits
+`Ev::Merge { lent }` right after its `Ev::Call` (in `call_shared`, the
+one place a known callee is called). This is before the arguments'
+`Ev::Use`s and before the result is formed. `lent` lists the call's view
+arguments' variables (`arg_vars`) and their held snapshots (`held_lend`'s
+`h`). The `Cfg` also carries borrow.rs's `local_var` (each local's
+variable), which loans.rs doesn't have today. In loans.rs, `Ev::Merge`:
+
+1. **The lent closure Λ.** Start from the union of `lent`'s whole sets.
+   Then, until nothing changes: for each loan in Λ whose path is rooted
+   at a local `l` (`Root::Local(l)`) with a variable `v = local_var[l]`,
+   mark `v` and add `st.get(v)` to Λ. This is how m2 reaches `s`: `o.m2()`
+   lends `&o`, a loan of `o`, so `o`'s set `{&s}` joins Λ, and `&s`
+   (rooted at `s`) marks `s` and adds `s`'s set.
+2. **What is forgotten.** Every marked variable's per-path records, and
+   every variable whose whole set holds a loan that **meets** Λ: the
+   loan is in Λ, or one of its ancestors is (`ancestors_of`), or it is an
+   ancestor of a loan in Λ. Forgetting a variable means dropping its
+   `eloans` and every fact naming any of its holders. That is
+   `kill_holders(v, |_| false)` without touching `taint` or `inh`.
+3. **What stays.** Loan sets, `taint`, `inh`, `vids`, `vbid`, `origin`,
+   `reserved`, `held` and `held_of` are unchanged for every variable, and
+   so are every record of a variable whose set doesn't meet Λ (w14: an
+   unrelated tuple in `main` keeps `t.0` apart from `t.1` across
+   `lx.peek()`).
+
+`Ev::Merge` sets no variable. Its reads are `lent`, which are used at the
+call anyway, so liveness, `th_vars` and `th_dead` (:2685, :2734, :2793)
+need an arm that reads `lent`. There is no merge after a function's own
+cross-part store (LD157), and none at a drop (no `Drop` is xpart, R3).
+The fallback, if a review breaks §38.28.3 item 3's argument for the
+precise form, is LT1x0's whole forget: every variable's records, w14's
+class becoming a cost.
+
+**R5. Two passes** (LD156). `check_with` checks every function as LT1
+does, with `xpart` empty: pass 1. If any function's flag is set, it
+computes `xpart` (R2) and runs R3's walk. It then builds and checks
+again only the functions that directly call an xpart function, now with
+`Ev::Merge`: pass 2. For each one, pass 2 replaces both its pass-1
+diagnostics and its `(id, FnDrops)` plan (*LT1x0b*, NIT 4).
+`check_with` pushes one plan per check, and check.rs:466–482 feeds them
+to `drops::apply`. `Ev::Merge` is no drop event, so the plans come out
+equal, but one source is kept. A program with no cross-part store never
+reaches pass 2, so it costs one flag per function.
+
+`check_funcs` (mono's recheck of instances and of their callers,
+mono.rs:212–230) computes `xpart` (*LT1x0b*, NIT 4) as the union of:
+- the last whole-program `check`'s `xpart` (a thread-local, as
+  `LAST_CLASSES` is);
+- every instance in `ids` whose template (`f.inst`'s `FuncId`) is in it:
+  **an instance is xpart if its template is**;
+- its own pass 1's flags.
+
+It then closes that union under R2's edges among `ids`. So an instance
+call gets its merge in the recheck, as it did in the template's check. `held_classes` builds its `Cfg`s with an
+empty `xpart`. Its classes don't read the records (`ret_class` reads loan
+sets and `origin` only), so the merge can't change them.
+
+**R6. Messages** (LD158). Where Vbf-23 refuses and R1 fails, the error
+line is LT1's ("can't store `self.b` in `self.a`: through `self`, a `Two`
+may only take views of what it holds"). One note is added. *LT1x0c* (the verification's NIT 2): the note is
+chosen by the **real cause**, not by the first condition that failed.
+- (b)'s note is given only when the value's origin is LD108's fresh `Vid`
+  of a view read from a held position (`self.sv.r1`).
+- A value from another parameter (swap2's `swap(p, q)`, where `p`'s
+  `HeldWrite` takes `q`'s held value) gets (c)'s setter note, as does a
+  value with an unknown origin.
+- The verdict is the same either way.
+
+The notes:
+
+| failed | note |
+|---|---|
+| (a) a local view | "through a local view (`q`), a part takes only its own views; store through the function's parameter, or call a method that does" |
+| (a) a view read from a held position | "`self.sv` is a view `self` holds: store through `sv`'s own parameter, in a method of `S`" |
+| (b) *LT1x0b*, MINOR 1 | "`self.sv.r1` is read through a view `self` holds, not from `self`'s own parts: storing it would need a setter's store effect" (c11) |
+| (c) | LT1's own notes (a setter, a child) |
+| (d) | "`self.peeked` may take another part's view only while the `WLexer` holds no writable view, and `out` is one" |
+| (d) for a type parameter (*LT1x0b*, MINOR 2) | "`Lexer<T>`'s `T` may hold a writable view, as far as this generic `impl` knows" (c12) |
+| (e) | "not yet in a closure / a trait's method / a trait's provided method / an exported function: its callers can't see it" |
+| (f) for an owner target, *LT1x0b*, NIT 1 | "through a view of a `[dyn]Lexer`, only its elements' own views may be stored back: a whole store across them isn't in Kl yet" (c13) |
+| (f) for a view-struct target at the empty path, *LT1x0c* | "a whole store of a non-literal value through `self` isn't in Kl yet: assign its fields (`self.r1 = ..; self.r2 = ..`)" (c14) |
+
+The help is LT1's. The texts of accepted programs don't change. Refused
+programs only gain a note.
+
+#### 38.28.3 Why it is sound (the argument to attack)
+
+The **premise** is R1. A cross-part store writes, into a part `x` of a
+parameter's target `T`, a value `w` whose loans are `T`'s held loans and
+whose origin is in `T`'s held value. `T` holds no writable view by type.
+Through a read-only type nothing is written (VB40/VB49). So every
+cross-part store moves a **read-only view** that `T` held at the call
+(or a reslice of one, which keeps its loans) to another holder **inside
+`T`**. A store-back (Vbf-23) is the special case where the value goes
+back to its own part. A writable part of anything is never the
+destination of a cross-part store, and never its source, since the
+types match (`x` and `w` have one type, and `T` has no writable view).
+Values can still hold copies of writable loans (m/c1: a `*const` field
+holding a copy of `w`'s loan). Those copies are moved, never created.
+
+**1. The callee's own records stay true (LD157).**
+- `Ev::ParamHeld`'s facts say that all of `T`'s parts are pairwise apart
+  (`valid`).
+- A fact between two read-only holders is vacuous, since TH's conflict
+  needs a writable side, and `T` has only read-only holders.
+- A fact between a holder of `T` and a holder outside `T` (another
+  parameter's part, or a local) was true at entry. It stays true for any
+  value from `T`'s entry multiset, since the caller made all of `T`'s
+  parts apart from everything else it passed (`Ev::Args`, rule 3c).
+- A callee's local copies are values that don't change.
+- `H` has no `eloans` (`valid` adds facts only).
+
+So nothing in the callee goes stale.
+
+**2. The caller's loan sets stay over-approximations.**
+- Every whole set is a union. A part assignment is `Copy{lv, [lv, new]}`
+  (borrow.rs :2290) and never shrinks the set. A `Part` doesn't narrow
+  its variable's set, only its `eloans`. `ElemAssign`'s root record is a
+  union.
+- After the call, `T` holds a rearrangement of the read-only values it
+  held at the call (or reslices of them). So every set that held `T`'s
+  loans at the call still holds every loan `T` holds after it: the
+  local's own set, a view's `held_of` snapshot, an object's visible set,
+  a closure's capture.
+- Liveness reads whole sets, so a free of a source stays refused while a
+  holder of the union lives (s05, s17: LT1 refuses their store-back
+  variants too).
+
+**3. Only the per-path records go stale, and the merge drops them** (*LT1x0b*: those of
+every variable that meets the lent closure).
+- `eloans` and TH's facts say which loans sit at which path, and which
+  holders are apart. A permutation inside `T` breaks exactly these. In
+  m0, `t.0.r1`'s record says `v1` after `perm` put `w`'s copy there.
+- The records that go stale may be the local's own (m0), a snapshot of
+  it (`held_of` of a view of it), or a local reached only through
+  another's held loans (m2).
+- *LT1x0b* (MAJOR 2): **which variables these are.** R4's precise form
+  forgets exactly the variables whose records can describe memory the
+  call may permute. The argument has three steps.
+  - (i) **What the callee can write.** It can write only memory reached
+    from its arguments by a chain of writable loans: an argument's own
+    loan or its held snapshot's loans, the place that loan views, the
+    loans held there, and so on. Globals hold no views (rule 2). A
+    callee's closures, `dyn` calls and drops never reach xpart code (R3),
+    so they add no route. So every target `T` that a cross-part store in
+    the callee (or in its callees) permutes is the place of a loan in the
+    lent closure Λ, or lies inside one.
+    - If that loan is rooted at a local `l` of the caller, step 1 of R4
+      marks `l`'s variable and adds `l`'s set to Λ, so the next loan on
+      the chain is in Λ as well.
+    - If it is rooted at the caller's own parameter or held placeholder
+      (`Root::Param`, `Root::Held`), the memory is the caller's caller's.
+      That function merges at its own call (R2). Here the only records
+      about it are `Ev::ParamHeld`'s facts and the snapshots taken from
+      `H`, whose sets are `{H_p}`, which is in Λ.
+    - If it is a temporary's (`Root::Temp`), the temporary's records are
+      on the variable that holds its value, whose set equals the lent
+      snapshot's.
+  - (ii) **Who holds a record about `T`'s memory.** There are two kinds.
+    - `T`'s root local's variable, which (i) marks.
+    - A variable that stands for that memory rather than for a value it
+      copied: a `held_of` snapshot of a live view of `T`, or a `Part` of
+      one (`Part` narrows records, never the whole set). A live view of
+      `T` across a call that lends `T` writably is refused (a write
+      through a loan while another view is live), unless the call goes
+      through that view. In that case the snapshot, or a `Part` of it,
+      is in `lent` itself. Either way its whole set holds the loans `T`
+      held when it was taken. While the view lives, `T`'s local can't be
+      assigned except through it, and every store through it is held
+      (Vbf-23 or R1), keeping `T`'s loans. So those loans are still in
+      `T`'s local's set, which is in Λ, and the snapshot's set meets Λ.
+    - If `T` held no loan then, `T` holds none now, and every record of
+      it is vacuous: an empty set and facts that need a loan to conflict.
+  - (iii) **Everything else is a value.** A copy read out of `T` before
+    the call (`let x = t.0`) has its own records, describing its own
+    value, and the call doesn't change that value. A fact between a
+    forgotten holder and a kept one is dropped with the forgotten one
+    (`kill_holders` removes both directions). So every fact that survives
+    relates two holders that describe no memory the call can write.
+
+  So a record that can go stale is always on a forgotten variable. m0:
+  `t` is marked through `&t.0`. m1: `o` through `&o`. m2: `s` through
+  `o`'s set `{&s}`. s13 and s19: `o` through `p`'s argument `&o`. s10:
+  `s` through `&s`; the swap that follows then moves record-less values.
+  w14: `t = (c, &v3)` meets nothing that `&lx` and `lx`'s set `{&s}`
+  hold, so it keeps its facts.
+- So R4 drops the records of every variable that meets Λ. `own_at` then falls back to
+  the whole set (:1486). `children` finds no family and doesn't split.
+  `holders_apart` falls back to loans. An `ElemAssign` with no record
+  starts its family from the whole old set (`known == 0`, :1440). The
+  join keeps a record only where both paths have it (`eloans.retain`) and
+  a fact only where both paths have it or a variable holds no loans
+  (:142). So a dropped record stays dropped past joins and loops (s06).
+- With records gone, every check falls back to the over-approximating
+  whole sets of item 2, which is the over-approximation rule 3c rests on
+  (invariant 31). Taint is kept: it only refuses.
+
+**4. Exact origins.**
+- An exact origin `(vid, P, true)` names the value a part held when it
+  was read. After a cross-part store or an xpart call, that value may sit
+  elsewhere in `T`, or nowhere.
+- `origin` has three consumers: Vbf-23's store-back, `ret_class` (a held
+  result's part) and `Part`. Each one, given such an origin, either
+  stores a read-only value from `T`'s multiset back into `T`, or gives a
+  result the via's **whole** held set as its loan set (`call_shared`'s
+  `Copy{r, [h]}`, then `Part` for the records only, which the merge
+  dropped).
+- Neither can duplicate a writable view, which is what Vbf-23 guards
+  against (d1, d10): the region holds none.
+- A writable part's origin can't go stale, since no cross-part store
+  writes it (the premise).
+- s14 (`swapret` returns the old `r1` while its class says "the part
+  `[0]`") is refused, as rustc refuses it, because the result's loans are
+  `s`'s whole set.
+
+**5. Transitivity.** A callee of a callee permutes `T` too, and R2 puts
+every direct caller up the chain in `xpart`. So the merge runs at each
+level: in `O.m` after `self.s.perm()` and in `main` after `o.m()` (m1,
+s02), at `o.m2()` for `s` reached through `o.sv` (m2, s03), and at `g(&o,
+1)` in a template (s19). R3 leaves no other route.
+
+**6. What LD106 got wrong, and why this doesn't need it.**
+- LD106 merged only the places a call lends, which misses m2 (a place lent
+  through held loans) and every snapshot.
+- It merged at every call, which refuses LT-S programs (a6–a11, LT0l's B1).
+- Its fact intersection needed TH's joins re-proved (§38.25.6, item 1).
+
+The forget form needs no fact to survive, so it rests on item 2 and on
+item 3's choice of variables (*LT1x0b*).
+The summary keys it to the calls that can permute, so a6–a11 (no xpart
+function) are untouched.
+
+#### 38.28.4 The verification's cases, answered
+
+| Case | LT1x | Why | Probe (LT1's store-back variant) |
+|---|---|---|---|
+| **m1**: a read-only `S` nested in `O`, which holds a writable view; `O.m` calls `self.s.perm()` | refused | `perm` is xpart by R1; `m` calls it, so `m` is xpart (R2); `main`'s `o.m()` merges (`o` is marked through `&o`, *LT1x0b*) and `o`'s records are gone, so `o.w = w` meets `w`'s copy in `o.s`'s whole set and taints `o`, and `f((o.w, r))` fires the taint | s02 (acc `1`: the attack is reached) |
+| **m2**: `s` lent only through `o.sv = &s`; `O2.m2` calls `self.sv.perm()` | refused | `m2` is xpart. `main`'s `o.m2()` merges: `&o` marks `o`, and `o`'s set `{&s}` marks `s` (R4 step 1, *LT1x0b*), so `var t = (s, &v3)` takes `s`'s whole set as `t.0`'s record | s03 (acc `1`) |
+| **m3**: `O2`'s `Drop` calls the cross-part `perm` | refused at the `drop` | R3: a trait's method (`Drop` included) can't call an xpart function, so drops never need a merge | s04 (acc `1`) |
+| **m0**: one writable loan, a read-only copy in `t.0.r2` | refused | the merge at `t.0.perm()` | s01 (acc `1`) |
+| **a6**: k7's shape with `touch` | accepted, `1 1` (LT1's; Kl-only as on LT1: rustc refuses the reborrow) | `touch` isn't xpart, so no merge | g01 |
+| **a7**: the nested control | accepted, `1 1` | no xpart function | g02 |
+| **a8**: a function value of `touch` | accepted, `1 1` | `touch` isn't xpart; the bodiless call doesn't merge, and needs none, since R3 keeps xpart functions out of values | g03 |
+| **a10**: the held-chain control | accepted, `1 1` | no xpart function | g04 |
+| **a11**: a `Drop` running non-xpart code | accepted, `1 dropped 1` | no merge at drops (R3) | g05 |
+| **the peek** (q49, w05) | accepted, `aa` (rustc `aa`) | R1: via `self`'s `ParamHeld` value, origin in it, loans `{H_self}`, `Lexer` holds no writable view | w01; w04 (a loop with peek/next), w06 (through a parser), w07 (a parser with a writable output beside the lexer), w10 (a free function) |
+| **q12b** | accepted, `3 3` (rustc `3 3`) | R1 | w02 |
+| **w06** | accepted, `3 3` (rustc `3 3`) | R1 | w03 |
+
+Invariant 33's cross-part clause is R1 (X1 below). Invariant 35 is
+restated as X3, since no record survives. LT0l's least-certain item 1
+(the merge's argument resting on TH's joins) is gone, since the forget
+form keeps no fact. Item 5 (the whole target's flag) is kept as LD154,
+and its cost is c02.
+
+#### 38.28.5 The probes (`results.txt`)
+
+53 probes: 12 wins, 10 costs, 19 soundness probes, 12 governing
+controls. *LT1x0b* adds 7: the review's s20, c11, c13, c14 and n01 (here
+s20, w14, c11, c12, c13), s21 and w15. That makes 60: 14 wins, 13 costs,
+21 soundness probes, 12 controls. "main" is klc 128c315, "LT1" is 26b34e0, "LT1x" is this
+design's expected verdict.
+
+| Probe | main | LT1 | rustc | LT1x |
+|---|---|---|---|---|
+| w01 the peek | REF | REF (Vbf-23) | `aa` | `aa` |
+| w02 q12b | REF | REF | `3 3` | `3 3` |
+| w03 w06 | REF | REF | `3 3` | `3 3` |
+| w04 a peek/next loop (`take(&self.peeked)` in `next`) | REF | REF | `a b c \|3` | the same |
+| w05 a read-only `self.o1 = take(&self.o2)` | REF | REF | `y none` | the same |
+| w06 `Parser { lx: Lexer, n }` calling `self.lx.peek()` | REF | REF | `ab\|2` | the same |
+| w07 `Parser { lx: Lexer, out: *[dyn]i64 }`, the lexer's peek, the parser's pushes | REF | REF | `1 1 1\|3` | the same |
+| w08 a view enum field, `self.cur = self.nxt` | REF | REF | `y y` | the same |
+| w09 `swap(&self.a, &self.b)` of read-only view-struct fields (both `HeldWrite`s of `swap_views`' case iv are cross-part) | REF | REF | `y x` | the same |
+| w10 a free function's `lx.peeked = lx.next_word()` | REF | REF | `a a` | the same |
+| w11 `O { s: S, w }`: `let x = self.s.r2; self.s.perm(); self.s.r2 = x;` (a Vbf-23 store-back after an xpart call) | REF | REF | `2 2` | the same |
+| w13 recursion, with the store at the bottom | REF | REF | `2 2` | the same |
+| c01 through a local view `q = &lx` | REF | REF | `a` | REF (LD153) |
+| c02 the peek in a lexer with a writable field | REF | REF | `aa` | REF (LD154) |
+| c03 `impl Iterator for Lexer` whose `next` peeks | REF | REF | `ab` | REF (LD152) |
+| c04 a function value of `prime` | REF | REF | `a` | REF (LD152) |
+| c05 a closure calling `lx.peek()` | REF | REF | `true` | REF (LD152) |
+| c06 `t = (S, &v3)`: `t.0.perm()`, then `f((t.1, &t.0.r1[0]))` | REF | REF | `2` | REF (LD150: the forget form) |
+| c07 q12b in `P<'a, 'b>` | REF | REF ("not yet") | `3 5` | REF (LT1b-2's) |
+| c08 a child stored across parts, `self.p = &self.r2[0]` | REF | REF | `2` | REF (S1's subset) |
+| c09 l2, a writable `take` across parts | REF | REF | `2` | REF (LD105, kept) |
+| c10 inline through a view field, `self.sv.r1 = self.sv.r2` | REF | REF | `2` | REF (LD153; `self.sv.perm()` is accepted) |
+| w14 (*LT1x0b*; the review's c11) an unrelated TH tuple in `main` across `lx.peek()` | REF | REF | `a\|1` | `a\|1` (R4's lent closure doesn't meet `t`) |
+| w15 (*LT1x0b*) `let q = lx; q.peeked = q.next_word();` in a free function | REF | REF | `a a` | the same (R1 a: a copy of the parameter view) |
+| c11 (*LT1x0b*; the review's c13) `self.x = self.sv.r1` | REF | REF | `1` | REF (R1 b, LD162) |
+| c12 (*LT1x0b*; the review's c14) the peek in `Lexer<'a, T>` | REF | REF | `aa` | REF (R1 d, LD161) |
+| c13 (*LT1x0b*; the review's n01) `*all = rev(all)` through `*[dyn]Lexer` | REF | REF | `ba` | REF (R1 f) |
+| c14 (*LT1x0c*; the verification's MINOR 1) `*self = flip(self)` through a view of a view struct | REF | REF | `2 1` | REF (R1 f, failing closed; its own note) |
+| s20 (*LT1x0b*; the review's MAJOR 1) m0 through a `dyn` call of a provided body that calls `perm` | REF | REF | REF | REF (R3 on a provided body) |
+| s21 (*LT1x0b*) the cross-part store itself in a provided body, reached by `dyn` | REF | REF | REF | REF (R1 e) |
+| s01–s04 m0–m3 | REF | REF | REF (E0502) | REF (R4, R4, R4, R3) |
+| s05 `perm`, then the source freed | REF | REF | REF (E0597) | REF (liveness of the union) |
+| s06 m0 in a loop | REF | REF | REF | REF (R4) |
+| s07 m0 through a function value | REF | REF | REF | REF (R3) |
+| s08 m0 through `*dyn Perm` | REF | REF | REF | REF (R1 e) |
+| s09 m0 through a closure given `&s` | REF | REF | REF | REF (R3) |
+| s10 m0, then `swap` of two whole `S` locals | REF | REF | REF | REF (R4; case ii moves the already empty records) |
+| s11 m0 over `Option` fields | REF | REF | REF | REF (R4) |
+| s12 m0 over view enum fields | REF | REF | REF | REF (R4) |
+| s13 m1 through a free function `g(p: *O)` | REF | REF | REF | REF (R4) |
+| s14 `swapret`, then the old part's source freed | REF | REF | REF (E0597) | REF (the whole held set, §38.28.3 item 4) |
+| s15 n1, a store into an unmarked struct's field | REF | REF (own.rs) | REF | REF (own.rs, unchanged) |
+| s16 `perm`, then `&t.0.r1[0]` beside `w.push` | REF | REF | REF | REF (liveness, as LT1's g08) |
+| s17 the peek, then the text freed | REF | REF | REF (E0597) | REF (liveness) |
+| s18 `self.a = self.b` of writable fields | REF | REF | REF | REF (Vbf-23; R1 d) |
+| s19 m1 through a template's call | REF | REF | REF | REF (R4; mono's recheck uses the summary) |
+| g01–g05 a6, a7, a8, a10, a11 | acc | acc | (a6 REF; the others have no twin) | LT1's |
+| g06 V-b1's store-backs (`self.src = self.src[1..]`, a held result stored back) | acc | acc | acc | LT1's (no xpart) |
+| g07 LT0m's q1 | acc | acc | acc | LT1's |
+| g08 s16's control (`touch`) | REF | REF | REF | LT1's |
+| g09 c06's control (`touch`) | acc `1\|1` | acc | acc | LT1's |
+| g10 K3's k8 with writable views | REF | REF | REF | LT1's (R1 d) |
+| g11 VB50/VB55's `take(&self.peeked)` | acc | acc | acc | LT1's |
+| g12 a static value stored across parts (`self.r = self.u.name`) | acc | acc | acc | LT1's (Vbf-23's first test: no loans) |
+
+Every soundness probe whose store-back variant compiles on LT1 (s01–s04,
+s06–s13, s19, s20, s21: `acc 1`) reaches its attack. LT1x refuses each by R3 or
+R4, and so does rustc. s05, s14, s16, s17 and s18 are refused by LT1's
+liveness or Vbf-23 even in that variant, so LT1x refuses them for LT1's
+reason. **No probe is accepted by LT1x and refused by rustc** outside
+the G controls. Those are LT1's Kl-only judgements (a6's reborrow, m/c1).
+LT1x adds **no Kl-only acceptance**.
+
+#### 38.28.6 The governing rule
+
+**The argument.**
+- R1 is tried only where Vbf-23 refuses. In a program LT1 compiles, no
+  `held_write` refuses, so R1 is never reached, no flag is set, `xpart` is
+  empty, pass 2 and R3's walk never run, and no `Ev::Merge` is emitted.
+  The `Cfg`, every event, the dataflow, the diagnostics (warnings
+  included), `drops::analyse`'s plans and the IR are therefore LT1's
+  exactly.
+- A program main compiles is one LT1 compiles (§38.26/§38.27's cmp.py:
+  0 newly refused), so the rule holds against main too.
+- Refused programs may change: some become accepted (the wins), and
+  others gain R6's note.
+
+**How cmp.py checks it** (a copy in ~/.cache/kl-lt1x-tmp/cmp/, as the
+common brief says):
+- (1) OLDKLC is LT1 (26b34e0, `klc-lt1`), NEWKLC is LT1x, over LT1's tree
+  (`git archive 26b34e0`, with guide_extracted). Expected: 0 newly
+  refused, 0 IR differences, diagnostics equal in every program both
+  build. *Revised in LT1x0b* (NIT 2), worded as (3): only programs whose
+  sole refusal on LT1 was a cross-part store, or that contain one, change.
+  In LT1's tree those are three tests/fail programs (§38.28.7's
+  LT1x-b row): `viewstructs_writes_q12b.kl` and
+  `viewstructs_writes_q49.kl` become accepted, and
+  `viewstructs_writes_swap2.kl` loses its `r.a` error. The other 40
+  tests/fail programs with a held-write error keep their verdicts and
+  their error lines, and some gain R6's note. (1)'s output must list
+  exactly these.
+- (2) OLDKLC is main's 128c315 over ~/.cache/kl-vb-tmp/cmp/maintree.
+  Expected: LT1's own differences only (§38.27's 20 refused programs).
+- (3) The corpora (lt-progs 360, boundary 101, the V-b1 corpus 1,210, the
+  LT1 corpus 532) and the review probes LT1 kept (recheck/p, verify/p
+  with p/gov, verify2/p, lt0k/p, the built reviews' probes): no verdict or
+  output changes, except the programs whose only refusal was a cross-part
+  store. Each of those is listed with its rustc verdict. *LT1x0b*:
+  §38.28.12 item 5's query found none in the corpora. All 81 corpus
+  programs that LT1 refuses only by held writes are setters or go
+  through a local view, so (3) expects no change at all.
+- (4) While LT1x-b is under review, a debug-build trace (`KLC_XPART=1`
+  prints each function pass 2 rechecks) is run over (1)'s tree. It must
+  print nothing but the new tests. It is deleted before the merge, as
+  LD103's checks were kept to debug builds.
+
+LT1x-a alone (R2–R5 with no R1) is checked by (1) and is trivially equal:
+nothing sets the flag.
+
+#### 38.28.7 Build steps, with sizes
+
+Each step merges on its own and is sound alone.
+
+| Step | What | Size (src) |
+|---|---|---|
+| **LT1x-a**: the summary, the merge, the gates (dead code alone) | borrow.rs: `Ev::Merge` (+6), `Builder`'s `xpart` set and its plumbing through `build`, `check_with`, `held_classes` (+20), the emission after `Ev::Call` in `call_shared` (+8), R2's closure over `H::Call` (with `vs_impl_fn`) (+40), R5's two passes in `check_with`, replacing diagnostics and plans (+40), the thread-local summary and the instances' inheritance for `check_funcs` (+20), R3's walk and messages (+60), `Ev::Merge { lent }` and `Cfg::local_var` (+12); loans.rs: `Ev::Merge`'s transfer, the lent closure and the selective forget (*LT1x0b*, +45), the `cross` flag and its accessor (+10); hir.rs/types.rs: `is_trait_method(prog, f)` on the `Program` (+12) | **≈ +270** (*LT1x0b*; LT1x0: +220) |
+| **LT1x-b**: R1 | loans.rs: the cross-part branch in `held_write`, (a)–(f) (+55), R6's notes (+50), LD155's debug assertion (+15). Tests: tests/fail `viewstructs_writes_q12b.kl` and `viewstructs_writes_q49.kl` move to tests/run as `lifetimes_xpart_q12b.kl` (`3 3`) and `lifetimes_xpart_q49.kl` (`aa`), and `viewstructs_writes_swap2.kl` drops its `r.a` expectation (both `HeldWrite`s of `fields`' read-only `swap(&r.a, &r.b)` are R1's; `sw`'s `swap(p, q)` keeps its two errors under (b) and (f)) (*LT1x0b*, NIT 2) | **≈ +120** (*LT1x0b*; LT1x0: +100) |
+| **LT1x-c**: tools and the guide (LT3's tools for LT1x, small) | ide.rs hover: "stores into its parameter's parts from other parts (callers forget what they knew of what they lend)" on an xpart function (+30); the message table; the guide's Lifetimes section gets the peek and what it costs (c01–c05) (the guide +60 lines) | **≈ +30** |
+| unit tests (first, in each step) | src/lt1x_tests.rs | **≈ +170** (*LT1x0b*; LT1x0: +150) |
+| test programs | tests/run `lifetimes_peek*`, `lifetimes_xpart_*` (the W probes), tests/fail `lifetimes_xpart_*` (the S and C probes, each with its message) | +1,000–1,400 lines |
+
+**Total ≈ +420 src, +170 unit tests** (*LT1x0b*: the precise merge +45,
+the `Program`-level trait test, (f), the notes and the passes' details
++25; LT1x0 said ≈ +350, as did LT0l). A fair range is +350 to +650. LT1x-a carries the most plumbing (the `Builder`
+parameter reaches `held_classes`' and mono's call sites).
+
+**Unit tests first:**
+- LT1x-a, with a test hook that seeds `xpart_local`:
+  - the closure, through recursion, a template and `vs_impl_fn`;
+  - `Ev::Merge` forgets the records of the lent closure's variables
+    and keeps the sets, `taint`, `origin`, `vbid` and `held_of` of
+    every variable;
+  - *LT1x0b*: the lent closure reaches `s` through `o`'s `{&s}` (m2);
+    an unrelated tuple keeps its facts (w14); c06's `t` is forgotten;
+  - a join of a merged and an unmerged path keeps no forgotten record;
+  - R3's refusals: a function value, a closure body, an `impl`'s method,
+    `Drop`, a trait's **provided body** reached by a `dyn` call (s20,
+    *LT1x0b*), and an `export fn`;
+  - `is_trait_method(prog, f)` is true for an instance of a provided body
+    (*LT1x0b*);
+  - `check_funcs`: an instance of an xpart template is xpart, and its
+    callers among `ids` merge (*LT1x0b*);
+  - with an empty `xpart`, a `Cfg` is identical, event for event, to one
+    built with no `xpart` parameter (over every tests/run program in the
+    unit test's sample);
+  - pass 2 runs only when the summary is non-empty.
+- LT1x-b:
+  - R1's accept (w01, w02);
+  - each condition (a)–(f) false, refused with its note: (a) c01, c10;
+    (b) c11; (c) c08; (d) c02, c12; (e) s08, s21 (a provided body), a
+    closure; (f) c13;
+  - *LT1x0b* (NIT 3): a copy of the parameter view (`let q = lx;` and
+    `let q = &*self;`) is accepted (w15);
+  - Vbf-23's verdicts unchanged on Vbf-23's eight tests/fail programs and
+    g06.
+
+**The new corpus** (LT0l's item 1 asked for it): gen.py in
+~/.cache/kl-lt1x-tmp/corpus, written with LT1x-b, crossing each of these:
+- a target (tuple, view struct, nested, held chain, `Option` fields, view
+  enum fields);
+- a callee (`perm`, `touch`, the peek; a method, a free function, a
+  template);
+- a caller's follow-up (a part assignment, a tuple, a push through the
+  writable view, a free of a source, a loop).
+
+Each has a Rust twin. The gate: no program rustc refuses is accepted but
+LT1's Kl-only forms (each listed), and every accepted one gives rustc's
+output and is clean under `--checked --leak-check`.
+
+#### 38.28.8 Invariants for a reviewer to attack
+
+Numbered X1–X7 here (*LT1x0b*: X7 added), so that parallel streams' numbers don't collide;
+they join §38.10's list when merged.
+
+- **X1. A cross-part store is accepted only by R1** (restates invariant
+  33's cross-part clause). The via is exactly a parameter's
+  `ParamHeld(_, p, None)` value, or a copy of it; the value's origin is
+  in that `Vid`; its loans are a subset of the held set; the target is a
+  view struct or enum holding no writable view; the destination path is
+  non-empty; and the function is not a closure body, a trait's method
+  (an `impl`'s, `Drop`'s or a provided body, decided on the `Program`) or
+  an `export fn`. R1 is tried only after Vbf-23 refuses.
+- **X2. Every call of an xpart function is a direct call in a plain
+  function**, so its caller can emit `Ev::Merge`. No function value,
+  `dyn` call, template call through a bound, closure call, drop glue or C
+  callback reaches one (R3). *LT1x0b* (MAJOR 1): that includes a `dyn`
+  call or a template's call that resolves to a trait's **provided
+  body**, which `is_trait_method(prog, f)` sees and a `Func`-only test
+  doesn't (s20, s21).
+- **X3. After every call of an xpart function, no variable whose whole
+  set meets the call's lent closure Λ, and no local Λ marks, holds a
+  per-path record** (restates invariant 35; *revised in LT1x0b*). A join
+  keeps nothing that a merged path lacks.
+- **X4. Whole loan sets are unions that no permutation inside a read-only
+  target can make stale** (§38.28.3 item 2). A reviewer should look for
+  any event that narrows a variable's whole set from its records, or any
+  value a cross-part store writes whose loans aren't in the target's held
+  set at the call.
+- **X5. An exact origin may name a value that now sits elsewhere in the
+  same read-only target**, and every consumer of `origin` is sound for
+  that (§38.28.3 item 4). Look for a consumer that uses an exact origin
+  to *narrow* loans or to accept a writable value.
+- **X6. The governing invariant**: with `xpart` empty, the `Cfg` and every
+  loans.rs event are LT1's (§38.28.6).
+- **X7. A per-path record about memory a call can write is held only by
+  that memory's root local, or by a variable whose whole set holds a
+  loan the memory holds** (*LT1x0b*, §38.28.3 item 3 (ii)). A reviewer
+  should look for a variable that carries such a record with a set
+  disjoint from Λ: a snapshot whose set was narrowed, or a temporary's
+  record not on the variable holding its value.
+
+#### 38.28.9 Where LT1b-2 (§38.30) and the LT-S follow-ups meet these rules
+
+- **LT1b-2** (two lifetimes per declaration, built after LT1x).
+  - R1's (c) becomes "a subset of the via's held set **at the
+    destination's lifetime**": the `Root::Held(p, k)` placeholders of
+    LD107, each with its own `Vid`. The value's origin must be in the
+    same lifetime's held value, since a store across lifetimes is a
+    setter, which is LT1+'s.
+  - R1's (d) stays the whole target's flag (LD154). Narrowing it to the
+    lifetime's flag needs §38.28.3's item 1 extended to writable holders
+    of another lifetime inside the target, which is LT1b-3's question
+    (q97).
+  - The merge needs nothing per lifetime: it forgets every record of the
+    lent closure's variables, whatever their lifetime.
+  - LD155's debug assertion then checks the lifetime at the destination,
+    and E3′'s positions stay outside held paths.
+- **LT-S's follow-ups** (branch `ltsfu`, writes through loop elements in
+  `H::ForEachRef`). A loop element's view (`for x in &all { x.a = x.b
+  }`) has a held snapshot that is no parameter's `ParamHeld` value, so R1
+  (a) refuses it. A store into an element through a view keeps
+  `static_only` (LD78), and R1 is tried after `static_only`. ltsfu's
+  changes reach R1 only if they make a loop element's held value a
+  `ParamHeld` `Vid`, which they shouldn't. If ltsfu lets an owner path
+  through a view take non-static values, R1 still doesn't apply there:
+  R1 (f) needs a view-struct target and a non-empty tuple-like path
+  (*LT1x0b*, NIT 1). The LT1x0 text said "owners are `static_only`".
+  That was wrong for a whole store through a view of an owner (`*all =
+  rev(all)`, c13), which reaches `held_write` with `static_only: false`.
+  (f) now refuses it.
+
+#### 38.28.10 Decisions (decided by Claude, for Graham to review)
+
+- **LD150. The merge is the forget form, over the call's lent closure**
+  (*revised in LT1x0b*, MAJOR 2, the coordinator's ruling: the precise
+  form).
+  - **The rule.** After every direct call of an xpart function, the
+    caller drops the per-path records (`eloans` and TH's facts) of every
+    local that the closure Λ marks, and of every variable whose whole set
+    holds a loan meeting Λ (R4). Λ is the arguments' and their held
+    snapshots' sets, closed through the locals that its loans are rooted
+    at. Loan sets, `taint`, `origin`, `vbid`, `vids` and `held_of` are
+    kept.
+  - **Why.** A record that can go stale is on such a variable (§38.28.3
+    item 3, X7). Dropping it falls back to the whole sets of item 2, and
+    no fact needs proof to survive (LD106's intersection doesn't come
+    back).
+  - **What LT1x0's whole forget cost.** It also forgot unrelated
+    variables in every transitive caller (the review's c11, now w14: a TH
+    tuple in `main` across `lx.peek()`).
+  - **Cost now.** c06 remains: a tuple whose read-only struct is itself
+    lent, read apart from its writable sibling after the call (rustc
+    `2`). In an xpart caller, so do `ParamHeld`'s `valid` facts when `H`
+    is lent.
+  - **Fallback.** If §38.28.3 item 3's argument breaks, LT1x0's whole
+    forget, with w14's class listed as a cost.
+- **LD151. The summary is reachability over direct calls.**
+  `xpart_local` is "the check accepted a store by R1". `xpart` is its
+  closure under `H::Call` (after `vs_impl_fn`). Why: with LD152, a direct
+  call is the only edge, so the least fixpoint over calls and drops is
+  plain reachability, and drops aren't edges.
+- **LD152. Only direct calls reach xpart code.** In a trait's method
+  (an `impl`'s, `Drop`'s or a trait's **provided body**, decided on the
+  `Program` by `is_trait_method(prog, f) = f.trait_decl.is_some() ||
+  trait_method_of(base(f)).is_some()`: *LT1x0b*, MAJOR 1), a closure
+  body and an `export fn`, R1 doesn't apply
+  and a call of an xpart function is refused "not yet". An xpart
+  function can't be a value. Why: each of those calls is bodiless to its
+  caller (`dyn`, a template's bound, drop glue, a closure's trait call,
+  C). Merging at all of them would refuse a8 and a11 (LT0l's B1), and
+  refusing xpart code there needs no merge. A provided body is reached by
+  `dyn` calls and templates exactly as an `impl`'s method is (s20, s21).
+  Costs: c03 (a lexer as an `Iterator` that peeks), c04, c05, and a
+  provided method that peeks; m3 is refused at its `drop` (rustc refuses
+  m3 too).
+- **LD153. R1 is LD104 on `held_write` as built, with the via exactly a
+  parameter's held value.** The value's origin is in the same `Vid`, its
+  loans are a subset of the held set, the target holds no writable view,
+  and the function is plain. "Exactly" means the via's `whole_origin` is
+  the `ParamHeld` `Vid` at the empty path, so a copy of the parameter
+  view (`let q = lx`, `let q = &*self`) is the same value and qualifies
+  (w15), while a view of a local or of a part doesn't (*LT1x0b*, NIT 3).
+  Why: the identity test is what keeps VB45
+  sound (Vbf-21..23), and a via that is the `ParamHeld` value itself is
+  the one case whose records the callee doesn't keep (`H` has facts
+  only, all vacuous in a read-only target). Costs: c01 (a local view), a
+  view of a part (`let q = &self.lx`), c10 (a view field written inline;
+  `self.sv.perm()` works), c08 (a child, S1's subset).
+- **LD154. The whole target's writable flag** (LD104's, kept). Why:
+  §38.28.3 item 1 needs every holder of the target read-only. Cost: c02
+  (the peek in a lexer that also holds a writable view). The workaround
+  is the w07 form: keep the writable view in an outer struct, beside the
+  lexer.
+- **LD155. "A subset at `'k`" is a subset of the held set, with one
+  lifetime per declaration.** No held path reaches a `'static` position:
+  `held_path` walks only tuple-like, view-like bases, so E3′'s unmarked
+  struct fields are own.rs's (s15, n1: refused by own.rs, as on LT1; q1,
+  g07: no `HeldWrite` at all). Stores inside an owner are `static_only`
+  (LD78). *LT1x0b* (NIT 1): a whole store through a view of an owner
+  (`*all = ..`, c13) isn't `static_only`, so R1 (f) refuses it: the
+  target must be a view struct or enum, and the destination path
+  non-empty. The debug assertion then checks that the type walk from the
+  target along the path passes only tuple-like, view-like types and ends
+  at a field of the target's lifetime. Why: LT0m's worry (q1, n1) is
+  answered by where held paths go, so LT1x doesn't need LT1b-2.
+- **LD156. Two passes.** Pass 2 runs only when the summary is non-empty,
+  and rechecks only the functions that call an xpart function. It
+  replaces their diagnostics and their drop plans (*LT1x0b*, NIT 4).
+  `check_funcs` uses the last whole-program summary, makes an instance
+  xpart if its template is, adds its own pass 1, and closes over its
+  `ids`' calls.
+  Why: the governing rule holds by construction (no event is added to
+  any program LT1 compiles), with no compile-time cost for them. Merges
+  only drop records, which R1's verdict doesn't read, so pass 2's flags
+  are a subset of pass 1's, and the summary never has to grow.
+- **LD157. No merge after a function's own cross-part store.** Why:
+  §38.28.3 item 1. `H` holds facts only, and they are vacuous among
+  read-only holders and true against everything outside the target.
+- **LD158. R1 comes last in `held_write`, and a refusal gains one note.**
+  Why: every store LT1 judges is judged by the same tests in the same
+  order, so the texts of accepted programs can't change. A refused
+  program's note names what to change (R6).
+- **LD159. LD105 stays.** A read-only `take` across parts is R1 (w05). A
+  writable one stays refused (c09, `l2`). Why: R1's premise is read-only
+  values, and K3 still holds for writable ones.
+- **LD160. Three steps: LT1x-a (the summary, the merge, the gates), LT1x-b
+  (R1), LT1x-c (tools and the guide)**, each merged after its own review.
+  Why: R1 without R4 is K2's use after free, so the merge goes first.
+  LT1x-a alone is dead code (nothing sets the flag), sound and
+  governing-equal by construction, and testable with the seeding hook.
+
+*Added in LT1x0b:*
+
+- **LD161. R1 (d) reads a type parameter as possibly holding a writable
+  view** (`holds_writable`'s `Type::Param(_) => true`, types.rs:735, kept),
+  so the peek in a generic `Lexer<'a, T>` is refused (c12, the review's
+  MINOR 2). Why: the template's check decides. Reading `T` as read-only
+  needs every type argument a struct can take to hold no writable view.
+  U refuses view-like type arguments today, but its tiers (VB15's
+  `vs_self`, J's call-only, V-a's `view_pending`) and LT2's coming change
+  to them (§38.29) make that more than a simple, clearly sound rule.
+  Cost: c12. **For LT2's design:** if LT2 admits only read-only views as
+  struct type arguments, (d) may then read `T` as holding no writable
+  view, and c12 is won.
+- **LD162. A value read through a view the target holds stays refused
+  across parts** (c11, the review's MINOR 1: `self.x = self.sv.r1`).
+  *Reason corrected in LT1x0c* (the verification's NIT 1).
+  - The old reason was wrong. What `s.r1` holds **is** in `o`'s set: a
+    view of a view struct carries the struct's held loans (`Copy{t, [d,
+    held]}`), and the verification's n02 shows LT1 refusing `v1.push(9)`
+    while `o` lives.
+  - Why it stays refused: in the callee, the value's origin is LD108's
+    fresh `Vid`, not `self`'s held value. So it isn't a value of `T`'s
+    own parts, and §38.28.3's premise (a permutation of `T`'s parts)
+    doesn't cover it. Accepting it needs that premise extended to what
+    `T`'s held views hold, which LT1x doesn't need. It fails closed.
+  - R6 gives it a note.
+- **LD163. R5's details** (the review's NIT 4). Pass 2 replaces the
+  rechecked functions' drop plans with their diagnostics, and an instance
+  is xpart if its template is. Why: one source for the plans
+  `drops::apply` reads, and mono's recheck (invariant 9's safety net)
+  then sees the merges that the template's check made.
+
+**14 decisions** (LD150–LD163; LT1x0 had 11). *LT1x0c* corrects LD162's
+reason and adds none.
+
+#### 38.28.11 What LT1x refuses that rustc accepts
+
+c01–c06 and c08–c13:
+- a cross-part store through a view of a local, a part's view or a held
+  view field;
+- one in a target with a writable view;
+- xpart code in a trait's method (a provided body included), a closure
+  or a function value;
+- the forget form's precision for a lent tuple (c06);
+- a child stored across parts;
+- a writable `take` across parts;
+- *LT1x0b*: a value read through a held view field (c11, LD162);
+- the peek in a generic view struct (c12, LD161);
+- a whole store through a view of an owner (c13, R1 f);
+- *LT1x0c*: a whole store of a non-literal value through a view of a
+  view struct, `*self = flip(self)` (c14, R1 f, failing closed). The
+  upgrade, narrowing (f) to "the target is a view struct or view enum",
+  is to be taken only with its own review.
+- *Fix round 1* (the built review's MINOR 4): R2 is plain reachability
+  (LD151), so a function that peeks **only a lexer of its own** (or calls
+  one that does) is xpart too, and R3 refuses it in a closure, a trait's
+  `impl` or as a function value: a tokenizer used from `.map(|l|
+  count(l))`, a handler table of `fn()`, an `impl Count for Text` whose
+  method builds and peeks a lexer (tests/fail
+  lifetimes_xpart_r_closure_local_peek, _r_fnvalue_noparam,
+  _r_trait_local_peek; rustc accepts each). LT1 refuses every such
+  program at the peek itself. The upgrade, for its own review: an R2 edge
+  f→g only where the call can lend g memory reachable from f's parameters
+  or captures (a call lending only f's own locals can't permute anything
+  f's callers have records of).
+
+*LT1x0b*: the review's c11 is now accepted, as w14.
+
+c07 is LT1b-2's. LT1+'s setters stay as they were.
+
+#### 38.28.12 The least-certain parts
+
+1. **§38.28.3 item 2 and X4**, that whole sets never depend on records.
+   I checked these sites:
+   - the part assignment (`Copy{lv, [lv, new]}`, borrow.rs :2289);
+   - `Part`, which changes records only;
+   - `ElemAssign`'s root record, a union;
+   - a `Borrow`'s parents, which `resolve` (loans.rs :723) takes from the
+     whole set.
+
+   Records are read only by `own`/`own_at` (the `Args`/`Elems`/`ElemAssign`
+   checks), `children`, the element-pair check (:1614) and TH's facts
+   (`derive`). That is exactly where m0's stale record acts: `t.1 = w`
+   passes its sibling check on `t.0`'s stale record, and the fact it adds
+   makes `(t.1, &t.0.r1[0])` apart. A reviewer should look for a site
+   outside this list that reads `eloans` or `apart`. `held_of` snapshots
+   taken *before* the call and read through after it are the likeliest
+   place.
+2. **R3's completeness**: that every route to a function other than
+   `H::Call` is covered: `H::FuncRef` (function values, and their uses in
+   generic instances), method values, `defer`, a trait's default
+   methods, `vs_impl_fn`'s resolution, and `export fn`s called from C.
+   One missed route is K2 again.
+3. **X5, exact origins after a permutation.** I found three consumers
+   (`held_write`, `ret_class`, `Part`). If a fourth reads an exact origin
+   to narrow loans, it is unsound after an xpart call. (The review found
+   the same three, at loans.rs :611, :1101/:1119 and :1034.)
+4. **The size of LT1x-a's plumbing.** `Builder::build` gains a
+   parameter at every call site, and mono's `check_funcs` needs the
+   thread-local summary. +270 is the estimate (*LT1x0b*; LT1x0: +220). The plumbing could be
+   +100 more if `Builder` is built in more places than I found
+   (`check_with`, `held_classes`, and through them mono).
+5. **The merge's cost in real programs** (*redone in LT1x0b*, MAJOR 2).
+   LT1x0's query ("a lexer held in a tuple beside a writable view") was
+   the wrong one. The whole forget reached every tuple of every
+   transitive caller. The query that measures the merge asks which
+   functions call an xpart function and then read a forgotten record.
+   - **Against the corpora today**
+     (~/.cache/kl-lt1x-tmp/corpusq/q.py, `q.json`; LT1 26b34e0, `build
+     --emit-ll`; 2,203 programs: the V-b1 corpus 1,210, lt-progs 360,
+     boundary 101, the LT1 corpus 532): LT1 accepts 1,220.
+     - 81 are refused only by held writes (39 V-b1 corpus, 39 lt-progs,
+       3 boundary, 0 LT1 corpus).
+     - Every one of the 78 V-b1 corpus and lt-progs programs is a setter
+       (`self.f = t`, `t` another parameter: R1 (c)).
+     - The 3 boundary ones store through a view of a local (`ph.a = ..`:
+       R1 (a)).
+     - So **no corpus program becomes xpart**, and the existing corpora
+       can't measure the merge's cost at all.
+   - **The measurement plan.** LT1x's corpus gate (§38.28.7), with
+     LT1x-b:
+     - count the functions that call an xpart function;
+     - among them, those that read, after the call, a record the merge
+       forgot (an `Elems`, `Args` or `ElemAssign` check, or a fact,
+       naming a variable R4 forgot);
+     - and of those, how many LT1x refuses while rustc accepts.
+
+     The corpus crosses a lexer-holding tuple, a parser with a writable
+     output, and an unrelated tuple, each in an xpart caller. If the
+     count of refusals rustc accepts is more than c06's class, the
+     upgrade is LD106's per-place union inside Λ.
+6. **The precise merge's choice of variables** (*LT1x0b*, X7, §38.28.3
+   item 3 (ii)). Its weakest step is that a snapshot standing for `T`'s
+   memory always has a set holding `T`'s loans. I argued it from "a live
+   view of `T` blocks a writable lend of `T` unless the call is made
+   through it". A reviewer should try a snapshot that outlives its view's
+   last use but is still read through, or a temporary's records. If one
+   breaks it, LD150's fallback (the whole forget) is one line.
+
+#### 38.28.13 LT1x0b: the review's answers
+
+The independent review of LT1x0 (~/.cache/kl-lt1x-review/review1.md,
+probes in r1/) found 0 BLOCKER, 2 MAJOR, 2 MINOR and 4 NIT. It found the
+forget form monotone, X4 and X5 as stated, the routes into xpart code
+covered except provided bodies, the governing rule holding, and the sizes
+honest. Each finding is answered in the text above, marked *LT1x0b*. The
+review's probes are in this round's set (`gen.py`), and `run.py`'s
+store-back variants show s20 and s21 reach their attack on LT1 (`acc 1`).
+
+| Finding | Answer | Where |
+|---|---|---|
+| **MAJOR 1**: a trait's provided body escapes R1 (e) and R3 (s20: m0 through a `dyn` call of a provided `step` that calls `perm`) | Fixed as proposed: `is_trait_method(prog, f) = f.trait_decl.is_some() \|\| trait_method_of(base(f)).is_some()`, decided on the `Program`, used by R1 (e) and R3; provided bodies named in R3, X1, X2, LD152 and the unit tests; s20 and s21 (the store itself in a provided body) added | R1 (e), R3, X1, X2, LD152, §38.28.7 |
+| **MAJOR 2**: the whole forget drops unrelated variables' records in every transitive caller (c11) | The coordinator's preferred precise form. `Ev::Merge { lent }` forgets only the locals that the lent closure Λ marks and the variables whose sets meet Λ. The argument is that the callee writes only memory reached from what it was lent, and every record about that memory is on such a variable (X7). c11 is accepted (w14). c06 stays a cost. The whole forget is the stated fallback. §38.28.12 item 5's query was redone over 2,203 corpus programs: no program becomes xpart (all 81 held-write-only refusals are setters or go through a view of a local), so the measurement is LT1x's corpus gate, as planned there | R4, §38.28.3 item 3, X3, X7, LD150, §38.28.12 items 5–6 |
+| **MINOR 1**: `self.x = self.sv.r1` (c13) refused, unlisted, no note | Kept refused. The value's loans are what `S` holds, which the caller's `o` doesn't hold, so storing it is a flow (LT1+). Listed as c11, with R6's (b) note | R1 (b), R6, LD162, §38.28.11 |
+| **MINOR 2**: the peek in a generic `Lexer<'a, T>` (c14) refused by (d), unlisted | Kept refused. Reading `T` as read-only would rest on U's tiers and LT2's coming change, which is not a simple rule. Listed as c12, with R6's note, and LT2 is told the condition that would win it | R1 (d), R6, LD161, §38.28.11 |
+| **NIT 1**: LD155's "owners are `static_only`" is false for `*all = rev(all)` (n01) | Fails closed: new R1 (f), a view-struct or view-enum target and a non-empty path. n01 is c13, a cost. LD155's assertion is restated for the paths (f) admits | R1 (f), LD155, §38.28.9 |
+| **NIT 2**: gate (1)'s wording; tests/fail programs whose verdicts change | (1) is worded as (3). LT1x-b's row lists `viewstructs_writes_q12b.kl` and `viewstructs_writes_q49.kl`, both moving to tests/run, and `viewstructs_writes_swap2.kl`, which loses `r.a`. The other 40 held-write tests/fail programs keep their verdicts | §38.28.6 (1), §38.28.7 |
+| **NIT 3**: R1 (a)'s prose against its test (a copy of the parameter view passes) | The wording now says "a view of a local of this function, or of a part" is refused, and that a copy of the parameter view (`let q = lx`, `let q = &*self`) is the same value and accepted. w15 and a unit test pin it | R1 (a), LD153, §38.28.7 |
+| **NIT 4**: pass 2's drop plans; mono's instances | Pass 2 replaces the plans with the diagnostics. `check_funcs` makes an instance xpart if its template is, and closes over its `ids`' calls | R5, LD156, LD163 |
+
+**What changed in size and decisions.**
+- **Size.** ≈ +420 src (LT1x-a +270, LT1x-b +120, LT1x-c +30) and +170
+  unit tests, against LT1x0's +350 and +150. The range is +350 to +650.
+- **Decisions.** 14: LD150, LD152, LD153, LD155 and LD156 revised, and
+  LD161–LD163 new.
+
+#### 38.28.14 LT1x0c: the verification's answers
+
+The verification of LT1x0b (~/.cache/kl-lt1x-review/verify1.md, probes
+in r2/) found 0 BLOCKER, 0 MAJOR, 1 MINOR and 2 NIT. It closed all eight
+of review1's findings, found no hole in the precise merge across the
+routes it tried, and found LT1x ready to build.
+
+| Finding | Answer |
+|---|---|
+| **MINOR 1**: R1 (f)'s non-empty path also refuses `*self = flip(self)` through a view of a view struct (c14; rustc `2 1`), unlisted and with the owner's note | (f) is kept, failing closed. c14 is listed as a cost in §38.28.11, with its own R6 note for a view-struct target ("assign its fields"). The upgrade, narrowing (f) to "the target is a view struct or view enum", is recorded and is to be taken only with its own review. c14 is added to the probes (61: 14 costs) |
+| **NIT 1**: LD162's reason is wrong (what `s.r1` holds is in `o`'s set, n02) | Corrected in R1 (b) and LD162. The refusal stands, because the value's origin is LD108's fresh `Vid`, not `T`'s own parts, so §38.28.3's premise doesn't cover it |
+| **NIT 2**: R6 gives (b)'s note to setters (swap2's `swap(p, q)`) | R6 chooses the note by the real cause. (b)'s note goes only to a fresh held-position read, and a value from another parameter or an unknown origin gets (c)'s setter note. The verdict is unchanged |
+
+The size and the decisions are unchanged: ≈ +420 src, +170 unit tests,
+14 decisions (LD162's reason corrected).
+
+#### 38.28.15 What was built (LT1x1–LT1x3)
+
+*Built on branch `lt1x` from LT1x0c 0328bb4 (tag `LT1x-start`), in three
+commits, each one step of §38.28.7.*
+
+- **LT1x1 (LT1x-a): the summary, the merge and the gates, dead code alone.**
+  - borrow.rs: `Ev::Merge { lent }`, emitted in `call_shared` right after
+    the `Ev::Call` of a direct call (`H::Call`, its callee after
+    `vs_impl_fn`) of an xpart function; `lent` is the call's view
+    arguments and their held snapshots. `Cfg::local_var`. `Builder` takes
+    the xpart set (empty in pass 1 and in `held_classes`). `vs_impl_fn`
+    became a free function, which R2's walk uses too.
+  - `check_with` checks each function on its own (`check_one`), keeping
+    its diagnostics and drop plan apart. After pass 1, when any function's
+    flag is set (or mono's recheck inherits a set), R2's closure over
+    direct calls, R3's gates (`xpart_gates`) and pass 2 (the functions
+    calling an xpart function, built again with the merges, their
+    diagnostics and plans replaced) run. A debug assertion checks that
+    pass 2 finds no cross-part store pass 1 didn't (LD156).
+  - `check` keeps the program's xpart set in a thread-local
+    (`LAST_XPART`); `check_funcs` (mono) seeds its check with it and with
+    every instance whose template is in it (LD163).
+  - loans.rs: `Ev::Merge`'s transfer (`merge`): the lent closure Λ, the
+    marked locals, the variables whose loans meet Λ (in it, an ancestor
+    of one in it, or below one), each forgotten by `kill_holders(v, |_|
+    false)`; liveness and TH's reads take `lent`.
+  - hir.rs: `Program::is_trait_method` (an `impl`'s method, `Drop`'s, a
+    provided body, or an instance of one; `trait_decl` of the function or
+    its template, or `trait_method_of` its template).
+  - Checked alone by cmp.py (1): 12,435 builds of LT1's tree, all
+    identical (IR, diagnostics, runs).
+- **LT1x2 (LT1x-b): R1 and R6's notes.** `held_write` tries
+  `cross_part` only where Vbf-23 refuses; on acceptance it sets the
+  function's flag (`Loans::cross`). The tests are tried in the order that
+  picks the note by the real cause: (e) the plain function, (c) the
+  subset (a setter's or child's: LT1's notes, nothing added), (a) the via
+  (a view read from a held position gets its own note), (f)'s first half
+  (an owner target), (b) the origin, (d) the writable flag (a type
+  parameter gets its own note), (f)'s second half (the empty path).
+  LD155's assertion walks the destination's path in debug builds. The
+  verdict doesn't depend on the order.
+- **LT1x3 (LT1x-c): the tools and the guide.** The hover of an xpart
+  function (ide.rs `held_results`, every line for a span now shown by
+  lsp.rs) says it stores across its parameter's parts and what that
+  costs its callers; tests/lsp/xpart. The guide's chapter 6 ("Methods on
+  a view struct": the peek as a tested example, the refusals and their
+  ways out; "A lexer inside a parser"; Lifetimes' last paragraph) and
+  chapter 21's view-struct bullet.
+
+**Debug-only development aids** (`KLC_XPART=1`, printing each function
+pass 2 rechecks, and `KLC_XPART_SEED`, seeding xpart functions by name in
+a debug klc) were used while building and deleted in fix round 1, as
+§38.28.6 (4) says. The unit tests' hooks (`borrow::TEST_XPART`,
+`XPART_TRACE`, `loans::MERGE_TRACE`, `cfg_events`) are `#[cfg(test)]`.
+
+**Decisions taken in the build** (decided by Claude, for Graham to
+review):
+
+- **LD164. R1 (b) also needs the value's origin path to stay in the
+  target's own parts.** The design (LD162, R1 (b)) said a value read
+  through a view the target holds (`self.x = self.sv.r1`, c11) has
+  LD108's fresh `Vid` as its origin. As built it doesn't: borrow.rs gives
+  it the via's own value at a path through the view field (`[sv, r1]` =
+  `[0, 0]`, exact), with no `Ev::Fresh`, so (b) as written accepted c11.
+  R1 (b) now also requires the origin's path to walk the target's type
+  by value only (a field of a tuple-like struct, a variant's value; never
+  through a view or an owner), and an inexact origin to end where every
+  view inside the part views what holds no views (a reslice of a `str`
+  part is still that part; what a `*S` part points to isn't). Else (b)'s
+  note ("read through a view `self` holds", or "from inside an owner")
+  is given. Why: it is LD162's intent, failing closed; the premise of
+  §38.28.3 (a permutation of `T`'s own parts) is exactly what the walk
+  checks. Cost: none beyond LD162's c11 (no win needs a value from
+  inside a held view or an owner); the three LT-S store-backs of an
+  owner's element (tests/fail/lts_storeback_owner.kl) keep their
+  refusal and get the owner wording.
+- **LD165. R6's order of tests.** (c)'s subset test comes before (a),
+  so a setter through a local view (`p.lx.src = local[..]`, q55) keeps
+  LT1's setter note only, and (f)'s owner half before (b), so `*all =
+  rev(all)` (c13) gets the owner note. Why: the note by the real cause
+  (the verification's NIT 2); the verdict is the conjunction either way.
+- **LD166. R3's messages and the hover's line** are as §38.28.2 sketched
+  them, with the callee named as messages name functions (`Lexer.peek`),
+  and one note for every gate: its callers can't see the store.
+
+**The checks** (on LT1x3 8b39171 unless said):
+
+- **The governing rule, cmp.py** (~/.cache/kl-lt1x-tmp/cmp):
+  - (1) LT1 26b34e0 against LT1x over LT1's tree (1,956 programs, 12,435
+    builds; three targets, plain, `-g` and `--checked`, x86 runs): LT1x-a
+    alone, every build identical. LT1x-b: 0 newly refused, 0 IR
+    differences, diagnostics differ in 31 tests/fail programs only:
+    q12b and q49 accepted, swap2 without its `r.a` error, 28 with one
+    note added (R6). The 11 "run output differs" are cmp.py's noise on
+    both sides (`tests/checked/paths.kl` prints addresses; ten programs
+    that need C files fail to link with both).
+  - (2) main 128c315 against LT1x over main's tree (1,598 programs, 10,647
+    builds): 0 newly refused, 0 IR differences; diagnostics differ in 8
+    programs, each LT1's own difference (LT1 and LT1x give the same text).
+  - After LT1's merge into main (e76c487, merged into `lt1x` as 18448b6;
+    only the plan and OPEN_ITEMS conflicted, both sides kept, ir.sums as
+    main's): OLD = a klc built from main e76c487 over main's tree, the
+    same result as (1): 12,435 builds, 0 newly refused, 0 IR differences,
+    the same 31 tests/fail programs' diagnostics.
+  - (4) `KLC_XPART` over LT1's tree: pass 2 runs only for
+    viewstructs_writes_q12b, q49 and swap2.
+- **Corpora** (LT1 against LT1x, verdicts and diagnostics): the V-b1
+  corpus, lt-progs, the boundary corpus and the LT1 corpora (2,403
+  programs): no verdict changes, 5 boundary programs gain a note. The LT
+  and LT1 reviews' probes (611 programs): no verdict changes; the merge
+  probes m0–m2 are now refused by the merge, m3 by R3, k7 by liveness.
+- **LT1x's corpus** (~/.cache/kl-lt1x-tmp/corpus, gen.py and run.py, 388
+  programs with Rust twins, crossing tuple / nested / held-chain targets
+  with plain, `Option` and view enum parts, and the lexer in four
+  containers; `perm` and the peek against the `touch` controls; method,
+  free, generic and indirect callers; part assignment and tuple use
+  (m0), a push through the writable view, a freed source, loops):
+  - LT1x accepts 146, rustc 160, both 114 with equal output, and every
+    one clean under `--checked --leak-check`.
+  - Accepted where rustc refuses: 32, all `touch` controls (no xpart
+    function) of the m0 and loop shapes, LT1's Kl-only g01 kind (rustc's
+    E0502 on the reborrow); LT1 accepts each of them too. None calls
+    `perm` or the peek.
+  - Wins over LT1: 88; nothing LT1 accepts is refused.
+  - **The merge's cost**, measured with a klc whose merge is switched off:
+    it turns 32 programs from accepted to refused, all of them attacks
+    rustc refuses too, and **0 programs rustc accepts**. The 46 programs
+    rustc accepts and LT1x refuses are LT1's costs (views into tuples,
+    `v2` pushed while `o.s` views it) or R1 (d) (a lexer holding its own
+    writable view); six `tuse` programs (reading `w.lx.peeked` beside a
+    writable `w.out`) are refused the same with the merge off, and with
+    `left()` in place of the peek.
+- **Tests** (on 99172a5, after the merge): `cargo test` release 227 unit
+  + 11,350 suite, debug 227 + 11,350, 0 failed; tests/ir.sums +75 lines
+  (the 25 new tests/run programs on three targets), none changed or
+  removed; editors/vscode-test 85 + 13 + 53 passed.
+- **Board kits** built at d6046e1 (src as now; not run): target/kl-board
+  and target/kl-board-checked, target/kl-board-baremetal and -checked,
+  target/kl-native.tar.gz.
+- **Probes**: the 61 of §38.28.5, the reviews' r1/r2 and three more
+  (x01–x03) all give §38.28's verdicts. Each soundness probe is refused
+  at compile time, so its `--checked` run is never reached; with the
+  merge switched off, s01–s03, s10–s13 and s19 compile and their checked
+  runs panic (use after free), and s06 compiles (its run happens not to
+  free), so the merge is what refuses them.
+
+#### 38.28.16 Fix round 1: the built reviews' findings
+
+The two reviews of LT1x as built (~/.cache/kl-lt1x-review/built/core.md
+and rest.md, probes in built/core/ and built/rest/) found 1 BLOCKER of
+LT1x's, 1 BLOCKER of main's with the same root, 0 MAJOR, 6 MINOR and 8
+NIT. Commits LT1x8 onwards.
+
+- **B1 (LT1x's): R3's function-value gate saw only bodies.** `xpart_gates`
+  walked the functions' bodies, so `permf` written in a global's
+  initializer (`var G: fn(*S) = permf`), an associated constant (a trait's
+  default or an `impl`'s), an inherent `pub let` or a global array of
+  function values was never refused; `G(&s)` is an indirect call, which
+  merges nothing: m2's use after free (core/p06–p09; LT1 refuses each,
+  at the store). **Fix:** `held_exprs` walks every expression the program
+  holds outside bodies (each non-extern global's initializer and each
+  associated constant's value, with all their subexpressions; closures'
+  and handlers' bodies are functions), and `held_value_gates`, run once by
+  `check` after R2, refuses a function value of an xpart function there:
+  "`permf` can't be a global's or a constant's value: it stores into one
+  of its parameter's parts from another, which a function type can't say"
+  (LD167). tests/fail lifetimes_xpart_r_global_fnptr, _r_assoc_const_fnptr,
+  _r_inherent_const_fnptr, _r_global_array_fnptr; unit test `gates`.
+- **B0 (main's, LD36): the `'static`-parameter gate had the same blind
+  spot.** `var F: fn(str) = keep` with `keep(x: str<'static>)` stored a
+  view of a local `String` in a global (core/p10; main e76c487 accepts
+  it, and its checked run uses freed memory). **Fix:** the same
+  `held_value_gates` refuses such a value outside bodies with LD36's
+  text, "... which a function type can't say: it can't be a global's or a
+  constant's value"; in bodies, `Builder`'s LD36 arm is unchanged
+  (LD168). tests/fail lifetimes_fn_value_static_global.
+- **MINOR 1 / NIT n1:** the debug aids are deleted (above).
+- **MINOR 2: R6's note order.** (d)'s note now comes first whenever the
+  target holds a writable view, read from the store's own type
+  (`Ev::HeldWrite`'s new `target`), so a local view or a held position
+  into such a target is told why no method could make the store either
+  (LD169). tests/fail lifetimes_xpart_r_note_writable_local.
+- **MINOR 3 and core m1: what a function does, in the messages and the
+  hover.** R2 keeps, for each function xpart by a call, the callee it
+  reaches xpart code through (`Xpart = BTreeMap<FuncId, Option<FuncId>>`),
+  and `xpart_what` names the end of the chain: "`run` can't be a function
+  value: it calls `Lexer.peek`, which stores into one of its parameter's
+  parts from another"; "a closure can't call `count`, which calls
+  `Lexer.peek`, …"; the hover says "it calls `Lexer.peek`, which …" (and
+  "it stores into one of its parameter's parts from another" only of a
+  function that does). The function-value message now leads with what is
+  refused ("`prime` can't be a function value: it …"). After B1, "it is
+  called only directly … nor as a function value" is true. The guide's
+  chapter 6 and 21 say the same, and that a global's or a constant's
+  function value is refused too.
+- **MINOR 4:** the local-lexer cost class is listed in §38.28.11, with
+  three tests/fail costs.
+- **MINOR 5: the unit tests.** R1 (e)'s closure note checked exactly
+  (and tests/fail lifetimes_xpart_r_closure_store); the empty trace no
+  longer passes `merge_forgets_lent_tuple`; `merge_survives_join` has its
+  unseeded control; `merge_keeps_origins_and_sets` names `O::m`; a new
+  `merge_keeps_taint` (the taint's own error, before and across a merge
+  that forgets the tuple's records); `vbf23_unchanged` checks the
+  held-write message; `empty_xpart_same_graph`'s comment says what it
+  compares (an unused member against none; the empty set against LT1 is
+  cmp.py's). That `vbid` and `held_of` survive is checked by acceptance:
+  the store-back after a merge (`merge_keeps_origins_and_sets`) and the
+  tests/run programs that use a view of a view struct after an xpart call
+  (w06, w07, w11).
+- **NITs:** N2 OPEN_ITEMS updated; N3 (d)'s note says "and `a` holds one"
+  where the field holds a writable view inside it; N7 (a)'s note for a
+  view of a part says so ("through `q`, a view of one of a parameter's
+  parts"); N4 R3's note no longer lists "a closure's call" (a local
+  closure called directly is an `H::Call`, whose caller merges); N6 LD155's
+  walk doesn't check "a field of the target's lifetime", trivially true
+  with one lifetime per declaration: LT1b-2 must add it (§38.28.9); N5 the
+  size, ≈ +600 src lines against §38.28.7's +420 (within its +350 to
+  +650), and ≈ +560 unit-test lines against +170 (the programs written
+  inline). N1 (regions.rs's release warning) predates LT1x and is left.
+
+**The checks** (on LT1x8 ebdd8a1, klc ~/.cache/kl-lt1x-tmp/klc-lt1x-f1):
+- cmp.py, OLD = klc built from main e76c487, over main's tree and guide
+  (1,956 programs, 12,435 builds): **0 newly refused** (so LD168 refuses
+  nothing there), 0 IR differences; diagnostics differ in the same 31
+  programs as before the fix: q12b and q49 accepted, swap2 without
+  `r.a`, and 28 with one note added, now 27 (d) notes (every one of
+  their targets holds a writable view: LD169) and 1 (e) note. The 11 run
+  output differences are the usual noise (paths.kl's addresses; ten
+  programs needing C, unlinked with both).
+- cmp.py, OLD = klc-lt1 26b34e0, over LT1's tree: the same.
+- **After main's second merge** (main a984fb6, OWNFIX; merged as bf6dd1b:
+  the plan's §38.28/§38.33 and OPEN_ITEMS kept both, ir.sums the union,
+  borrow.rs taking main's `Program::vs_impl_fn` in place of LT1x's free
+  function): cmp.py OLD = klc built from a984fb6 over its tree and guide
+  (1,981 programs, 12,534 builds): 0 newly refused, 0 IR differences,
+  diagnostics in the same 31 programs; OLD = klc-lt1 over LT1's tree: the
+  same.
+- The corpora (V-b1, lt-progs, boundary, the LT1 corpora and LT1x's):
+  against LT1, the only verdict changes are LT1x's corpus's 88 wins, as
+  before the fix.
+- `cargo test` on 6f7bd2c (after main a984fb6's merge): release 228 unit
+  + 11,425 suite, debug 228 + 11,425, 0 failed; tests/ir.sums unchanged
+  by the fix (no new tests/run program); editors/vscode-test 85 + 13 +
+  53 passed.
+- Board kits rebuilt at 6f7bd2c (not run): target/kl-board and
+  -checked (1,460 entries each), target/kl-board-baremetal and -checked,
+  target/kl-native.tar.gz.
+- Size against main (src, without the unit tests): borrow.rs +320/−25,
+  loans.rs +294/−4, hir.rs +10, ide.rs +10, lsp.rs +2/−4, main.rs +2;
+  src/lt1x_tests.rs +529.
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **LD167. A function value of an xpart function is refused wherever the
+  program holds an expression,** not only in bodies: globals' initializers
+  and associated constants' values. Why: a call through any function
+  value is indirect and merges nothing (X2). Cost: none beyond c04's
+  class (LT1 refuses each such program at the store).
+- **LD168. LD36's gate is extended the same way (a hole fix of main's).**
+  It newly refuses programs main accepts: those that write a function
+  with a `'static` parameter as a global's or a constant's value. Why: such
+  a program is unsound (core/p10's checked run reads freed memory), and
+  the 2026-12-04 ruling allows a fail-closed hole fix; cmp.py shows that
+  no program of main's tree or the guide is newly refused by it (the
+  checks below). The body form keeps `Builder`'s arm and its text, so
+  main's diagnostics there don't change.
+- **LD169. (d)'s note comes first** when the target holds a writable view
+  (it supersedes LD165's order for that case). Why: every other note's
+  advice (store through the parameter, in a method of the struct) is
+  refused by (d) too. Only notes on refused programs change.
+- **LD170. The messages name what the function does** (stores, or calls
+  the function that stores), by a witness callee R2 records. Why: a
+  function xpart by R2 alone may have no parameter (the review's MINOR 3).
+### 38.29 LT2: views through generic code (LT2-0, the design)
+
+The brief (~/.cache/kl-brief-lt2-design.md; Graham's order of
+2026-12-05: LT1, LT1x, then LT2, "read-only views through generic code,
+such as `xs.iter()`"). This section re-scopes §38.5.8's plan (LD14–LD16,
+LD27, LD37, LD43, LD49, LD51, LD55) against what is built: LT-S (§38.23,
+§38.24) and LT1 (§38.26, §38.27) at lt1 26b34e0. Nothing here is built.
+It writes no compiler source and changes no other stream's section.
+Decisions are LD200–LD219, decided by Claude, for Graham to review.
+
+*Revised in LT2-0c* (the two design reviews: ~/.cache/kl-lt2-review/
+core.md, 9 BLOCKER and 1 MINOR; rest.md, 4 BLOCKER, 1 MAJOR, 3 MINOR, 2
+NIT; and the coordinator's rulings). **The scope is narrowed**: a plain
+view type argument is admitted only into a fixed, audited set of klc's
+library templates, and each admission is recorded by the checker; a
+program's own templates and generic types keep U's refusal ("not yet",
+LT2u). §38.29.12 is the design now; it supersedes §38.29.1–§38.29.10
+wherever they differ, and those are kept as LT2-0's text, for the
+record. Decisions LD220–LD237. *Revised in LT2-0d*: §38.29.13 answers
+the two verifications and amends §38.29.12 (LD238–LD249).
+*LT2-0e*: §38.29.14 fixes the final verification's three NITs (LD400,
+LD401) and lists what the build reviews must attack.
+
+The probes are in ~/.cache/kl-lt2-tmp/probes (gen.py writes NAME.kl,
+the program as a user writes it under LT2, which adds no syntax, and its
+Rust twin NAME.rs; run.py builds NAME.kl with main's klc 128c315 and
+LT1's 26b34e0, NAME.rs with rustc, beside LT2's expected verdict;
+results.txt). Probe names below are theirs (`w01`, `s15`, ...).
+
+**What changed since §38.5.8 was written.** LT-S built LT0's "LT2a"
+(owners holding views, the mixed rule lifted, apartness of pushes,
+drops as uses, VB43 lifted), confined by type (LD45): so a rule 1 owner
+(`[dyn]*const i64`, `[dyn]S`) is a view value whose loans its type
+shows, and a bare `str` in storage is still static (E3′, LD101). LT1
+built labels, `'static` checks (LD31) and routing by written lifetimes,
+but parses and ignores `T: 'a` (LD115), and refuses lifetimes in bounds,
+`where`, trait methods and `+ 'a` (LD131, LD132). LT0's "LT2b"
+(trait objects `+ 'a`) and LD25/LD49's value-based `[dyn]str` both need
+loans that `Type` can't show; they are not needed for `xs.iter()` and
+are moved out (LD200). Four holes that §38.5.8's rules didn't reach were
+found while writing this design, each with its probe: own.rs judges a
+generic call's `str` result by `sources_of`, which is empty for `fn
+id<T>(x: T) -> T` (`s07`); own.rs reads a `str` field of a generic
+struct as static (`s08`, `s09`); VA5's routing makes a result a **copy**
+of the sharing arguments' loans, which lets a write through a writable
+slice free what an item views (`s15`, `s16`); and `filter`'s closure
+takes `*const Self.Item`, a view of a view, which no concrete code had
+before (`w05`, `s17`). R5, R7 and R9 below answer them.
+
+#### 38.29.1 Scope (LD200)
+
+| LT2 takes | Probes |
+|---|---|
+| read-only plain views as type arguments: `str`, `*const T`, `[]const T`, a view struct or enum holding only read-only views, a rule 1 owner of such (`[dyn]S`), a program's generic struct holding them (`Pair<str>`), tuples, `Option`s and `Result`s of these | `w10`–`w14`, `w18`, `w21`, `w22` |
+| `T: 'static` written, checked (by type); the 'static sinks of a template (a `box dyn`, a raw pointer) refused at the instances | `s04`–`s06`, `s24`, `s25` |
+| results by type parameter, as children of the arguments' loans, through bounds (LD51) | `s01`–`s03`, `s14`–`s16` |
+| associated types that are views in a generic view struct's own `impl` (`impl<T> Iterator for Iter<T> { type Item = *const T; }`) | `w01`–`w03` |
+| the library: `iter()`, `iter_mut()` (concrete code only), `bytes()`, `copied()`, `cloned()`, `Sum`/`Product` over `*const N`, `collect` of view items into a rule 1 owner | `w01`–`w09`, `w15`–`w17`, `w19`, `w20` |
+| a closure parameter `*const X` from a bound (`filter`, `find`, `position`'s cousins) where `X` holds a plain view | `w05`, `w08`, `w22`, `s17` |
+
+| Waits | Why | Step |
+|---|---|---|
+| writable plain views through generic code (`v.iter_mut().map(..)`, `id(&mut n)`) | a call's result may be a child of a writable held loan, invalidated by a write the template can't see (§38.5.8 rule 2); needs V-b2's plain mode, tier W (LD28) | LT2w |
+| type-invisible holders: `box dyn Tr + 'a` (in bodies and signatures), a non-static `[dyn]str`/`[N]str`, `collect` of non-static strs, LD25, LD49's value test | their loans aren't in `Type` (LD26): every type-keyed gate main has would have to become value-keyed; none is needed for `iter()` | LT2x |
+| store effects by type parameter (`put<T>(v: *[dyn]T, x: T)` with a view `x`) | a flow into a viewed place: LT1+'s machinery (LD55) | LT1+ |
+| lifetimes in bounds' bindings (`I: Iterator<Item = *'a const T>`) in programs | LT1's LD132 ("not yet"); main refuses a view in a binding (`c11`), and LT2 keeps that (LD211) | with LT1's bounds |
+| a view written as a generic trait's argument in an `impl` header (`impl ops.Index<str> for Keyed`) | the `impl` would be concrete code routed by the trait's signature; LD35's compare isn't built (LD131) | with LD35 |
+| `Peekable.peek` and any result holding a view of a plain view (`Option<*const *const i64>`) | untracked outside a closure parameter (R3b, R9) | LT1+ (VB7's `&` of view-holding places) |
+| `max`/`min` over view items | VB19: no view has `Ord`; `copied().max()` works | – |
+
+So LT2 is §38.5.8 without LD49 and LD25, with LT0's "LT2b" moved to
+LT2x, and with R5's children, R7, R9 and the post-mono sink check (R2)
+added. Every refusal it keeps is fail-closed and listed as a cost
+(§38.29.6).
+
+#### 38.29.2 The model: plain view arguments, at the boundary only
+
+**A plain view argument** (a PVA, LD201) is a type argument `A` that is
+view-like (types.rs `view_like`) and not closure-held only (types.rs
+`closure_held`), at a call or a type that U's `targs_ok`
+(check/generic.rs) or `type_arg_ok` (names.rs) judges and none of U's
+existing exemptions takes (VB15's `vs_self`, E's `rule_template`, J's
+call-only `pending_arg`, V-a's `view_pending`, J-b's `slice_str`). A
+type argument holding both a closure-held view and a plain one
+(`Map<Iter<i64>, {closure capturing a view}, i64>`) must pass V-a's
+verdict for its closures (LD27) and LT2's rules for the rest. Main
+refuses every PVA (check/ops.rs `storable_arg`: "`str` is a view, and a
+type parameter stands for a type that can be stored"); this is what
+makes the governing rule hold by construction (§38.29.5).
+
+**Templates are not checked again** (LD16, LD203). borrow.rs and own.rs
+check a template once with its type parameters opaque (non-views), as
+today, and never check an instance (mono.rs `recheck`, D19's debug
+recheck, skips PVA instances and their callers as VA30 does for V-a's).
+So inside a template a `T` is plain data: it may be stored in the
+template's `[dyn]T`, boxed as `box T`, put in `M<T>`, passed on. That is
+sound because the template can't tell `T` is a view (parametricity): it
+can move, copy, drop, store and pass a `T`, but not take a view out of
+one, write one into it or make one through it; and a read-only view
+can't be invalidated by anything the template does (R1). The views a
+`T` holds are the caller's, live and apart from the other arguments for
+the whole call (`Ev::Args`, `Ev::Activate`, `Ev::Use` at the call in
+borrow.rs `call_shared`).
+
+**What must be checked is the boundary**, where a PVA's views cross
+between a template and code that reads types concretely:
+
+- **B1, calls** whose type arguments (as typed in the calling body)
+  hold a PVA: direct calls, method calls (an `impl`'s parameters from
+  `Self`'s type), trait calls through `Self` (`it.count()`), implicit
+  calls (`for`'s `next`, check/iter_for.rs `iterator_loop`; operators,
+  `[]`, `?`'s `From`: fix OP's `implicit_call_ok`), and a `dyn`
+  coercion's selected generic `impl` (check/dyn_.rs, LD63's `targs_ok`).
+- **B2, types** written or inferred with a PVA argument: `let p:
+  Pair<str>`, a struct literal `Wrap { v: s[0..2] }`, a signature
+  `fn f(p: Pair<str>) -> str`.
+- **B3, closure parameters** whose expected type comes from a bound
+  over a PVA (`P: FnMut(*const Self.Item) -> bool` with `Self` a PVA).
+- **B4, the instances' sinks**: a `'static` place an instance reaches
+  that its template didn't see as one (a `box dyn` of a `T`, a raw
+  pointer to a `T`). These are the only boundary inside templates, and
+  only mono sees them (R2).
+
+**Where a PVA's loans go** (the argument a reviewer should attack). At
+B1 the caller's borrow.rs gives every view argument a variable as today
+(`arg_view`); the call lends them (read-only, R1) for its duration; the
+result, if it is view-like at the caller, gets a variable whose loans
+are **children** of every argument the result shares a type parameter
+with, through bounds (R5). So a PVA's loans leave the template only in
+the result, as children, or not at all: a store through a writable
+parameter is refused (R4), a `'static` sink is refused (R2), and a type
+that would hold them where the caller's checkers read "static" or "no
+view" is refused (R3, R6, R7). Inside the template they live in the
+template's locals, which die with the call, or in the result. Concrete
+code called from a template sees a PVA's views only as its own typed
+parameters (a closure, R9; a concrete trait `impl` for a view struct,
+checked by V-b1 and LT-S as it is; built-in operations, which read).
+
+**Contexts** (LD206). An occurrence of a type parameter `P` in a type is
+at a **carrying** context when the path from the root crosses only
+tuples, `Option`/`Result` payloads, fields of a generic struct or enum
+whose declared type is (a carrying context of) the parameter, and fields
+of a view struct; a PVA there is a view the caller's checkers track
+(borrow.rs's `tuple_like`, V-a's view instances, VA3). It is at a
+**storage** context when it is the whole element of `[dyn]`, `[N]`,
+`box`, `box []`, or the whole target of `*`, `*const`, `[]`, `[]const`
+(E3′'s written positions, LD101). E3′ is about written `str`s: a field
+whose declared type is a type parameter is a carrying context, never a
+static one (LD210).
+
+#### 38.29.3 The rules, on the code as it is
+
+**R1, read-only only** (LD14, LD202). A PVA must hold no writable view at
+any depth: types.rs `holds_writable`, as LT-S built it (owners' arms; a
+type parameter counts), with three more arms §38.5.8 (LD37) asked for
+and LT-S didn't need, in a new function `pva_writable` that calls it, so
+that `holds_writable`'s own callers (VB49's retyping, V-b1's held
+writes) see no change: a view instance's fields (a generic struct
+instance, `Wrap<*i64>`, types.rs `view_instance`), a program's generic
+enum instance's payloads (only `Option`/`Result`'s `generic` arm exists
+today), and any `*dyn`, `*const dyn` included (LD37: a trait object's
+content can't be judged from its type). Else U's refusal stays, its
+text now "`*i64` is a writable view: it can't be a type argument yet"
+(`s12`, `c12`, `c02`; tests/fail/viewadapters_plain's `&n`, dyn_generic's
+`*const dyn Shape`). Why sound: a template given read-only views writes
+nothing through them; a `next` of a read-only iterator writes only its
+own fields (its held loan is read-only, VB52); any other argument
+viewing the same place writably is refused by `Ev::Args` at the call,
+even a copy of a writable loan (`s23`, §9.4). A read-only `T` can still
+own (a rule 1 owner, an iterator that owns by ID38): it is moved into
+the callee (`call_shared`'s `owned`) and dropped or returned there.
+
+**R2, 'static sinks, after mono** (LD15 revised, LD204, LD205). LT0 put
+"needs `'static`" in viewparams.rs's fixpoint as one more verdict. LT2
+checks it on the instances instead, in mono.rs after `instantiate` and
+beside VA29's `mixed_in` pass: for each instance whose type arguments
+hold a PVA (and each instance reached from one), its body is walked for
+- a coercion to a `box dyn` (borrow.rs's and check/dyn_.rs's `H::Unsize`
+  to `DynPtr(_, Own)`, a closure to `box dyn Fn..` included) whose
+  source holds a view (`view_like`), as LT-S's rule 2 refuses in
+  concrete code (`s04`, `s05`, `s06`);
+- a raw pointer to a value holding a view (`*raw X`/`[]raw X` formed by
+  a cast or `alloc` with `holds_held(X) || view_like(X)`), as LT-S's
+  LD71 refuses in concrete code (`s25`); lib/iter.kl's `set_dyn_len`,
+  `set_box_len` and lib/slice.kl's `swap_at` are exempt (they write a
+  length word or permute one leaf's elements: LD82's argument), by a
+  list in mono.rs with a unit test that the list's functions have no
+  other raw form;
+- a written `T: 'static` (or `where T: 'static`) of the instance's
+  template with a PVA argument for `T`.
+
+The error is reported at the user's call (B1) with mono's chain of
+instances ("in `keep<Rest>`, made for these type arguments", V-a's
+note): "`T` must be `'static` here: `keep` puts it in a `box dyn
+Show`, and `Rest` holds a view". Why after mono: the instance sees
+through trait `impl` selection (`s05`'s sink is in `impl<T> Boxit for
+Wrap<T>`, reached by `b.boxit()` in a template that names no `box dyn`),
+closures and callees, with LT-S's predicates as they are; a pre-mono
+verdict would need V-a's whole `Model` plus `impl` selection by
+unification (viewparams.rs `head_impl`) for one boolean. A written `T:
+'static` is also checked at B1 directly (check/generic.rs
+`check_bounds`), so a direct call gets its error before mono. LT1
+parses `T: 'a` and ignores it (LD115); LT2 keeps `T: 'static` as a flag
+on the parameter (parser.rs's two `T: 'a` sites, ast.rs `GenericParam`)
+and keeps ignoring other `T: 'a`, which is sound: R5 routes every
+sharing argument, whatever outlives bound was written. By type: a static
+literal for a `T: 'static` is refused too (`c07`, a cost; LD49's value
+test is LT2x's).
+
+**R3, nothing hidden at the boundary** (LD206). At B1, the callee's
+result type with the call's type arguments substituted, and at B2, the
+type formed (for a struct or enum, its declared fields), must keep every
+PVA visible:
+- (a) a PVA that is a bare `str` (or `[N]str`) at a storage context is
+  static storage (E3′). It is accepted only when no parameter of the
+  callee (for a type, no field) mentions that type parameter at a
+  carrying context, directly or through a bound (LD51's channel): the
+  strs it can hold then came from storage contexts of the arguments,
+  which the caller's own.rs already judged static ("static in, static
+  out"). So `iter_of<T>(s: []const T) -> Iter<T>` with `T = str` is
+  accepted (`w20`, `Iter<str>` over a static `[dyn]str`), and `fn
+  one<T>(x: T) -> [dyn]T` with `T = str` is refused (`s21`, `c04`: the
+  caller would hold a `[dyn]str` of non-static text that own.rs reads as
+  static), as is `Bag<str>` (`s22`: `Bag<T> { items: [dyn]T }` isn't view-
+  like, so it would be plain data holding views), `Peekable.peek` over
+  strs and `M<T> { a: T, b: [dyn]T }` of a str.
+- (b) a PVA that isn't a bare `str` at an owner's storage context is
+  accepted when it is LT-S's rule 1 element (types.rs `lts_elem`: the
+  owner is then view-like and tracked, `[dyn]*const i64`, `w08`); behind
+  a view only when it is a held target (types.rs `held_target`: a view
+  struct or a rule 1 owner, whose views V-b1's and LT-S's held machinery
+  track, `*const Iter<i64>`). Any other (`*const *const i64`, `[]const
+  str<non-static>`) is refused: `Option<*const *const i64>` from `peek`
+  (`c01`) and `fn first<T>(xs: []const T) -> *const T` with `T = *const
+  i64` (a cost; Rust's `&&i64`).
+- (c) a PVA under a raw pointer or in a `fn` type of the result is
+  refused (a raw pointer is R2's sink; a function value's indirect call
+  routes all view arguments, LD36, but its type would carry no loans).
+
+Parameters need no check: the caller's arguments are its own values,
+already judged by its checkers, and the callee can't change their types.
+Inside templates R3 isn't applied (a template's `[dyn]T` local of strs is
+the template's business, by parametricity).
+
+**R4, no store effect** (LD16 rule 3, LD55, LD207). A PVA for `P` is
+refused at a call where the callee has a writable view parameter (a `var
+self` included) whose target's type mentions `P` (or a type parameter
+whose bounds mention `P`, transitively: LD51's channel) and another
+parameter mentions `P` (likewise): "`put` would store `x`'s view through
+`v`: that needs LT1+" (`s10`, `c05`, `c08`, `c10`). By type, not by value
+(LD55's value test would accept `c05`'s static `"lit"`; main refuses it
+anyway). The library's adapters have none (`next`, `nth`, `peek` take
+only `var self`; `zip`, `chain`, `map`, `fold`, `collect`, `sum` take
+`self` by value), so no win needs one. `Peekable.next_if`'s closure
+bound mentions `T`: refused by the channel, a cost.
+
+**R5, results are children, routed through bounds** (LD16, LD43
+deferred, LD51, LD208). borrow.rs `call_shared` routes a result that is
+a view only through its type arguments by VA5: `shared_args` (the
+arguments whose template types share a type parameter with the result
+type) and an `Ev::Copy` of their held sets into the result (the
+`held_from` branch). At a call with a PVA (B1) that becomes:
+- **shared through bounds**: a parameter shares with the result when
+  the type parameters its type mentions and those the result mentions
+  meet after closing both sets under "`Q`'s bounds (arguments and
+  bindings) mention `P`" and its converse. So `collect<B:
+  FromIterator<Self.Item>>(self: Self) -> B` routes from `self` (`s03`),
+  `from_iter<I: Iterator<Item = T>>(it: I) -> [dyn]T` from `it`,
+  `Peekable<I, T>.next(var self) -> Option<T>` from `self`, and `sum`'s
+  `S` from `self` (no view: no routing);
+- **children, not copies**: the result's variable is `call_result`'s
+  borrow of each shared argument's held set (`held_of`, or the argument's
+  own variable), as for a `sources` argument. Why: an item is a view
+  made through what the iterator holds, and the held loan may be a copy
+  of a writable loan (`p.iter()` on a writable slice `p` copies `p`'s
+  loan, §38.2.4). A copy wouldn't conflict with a write through `p`;
+  a child does. `s15` (`p[0] = format(..)` frees the String an item of
+  `p.iter()` views) and `s16` (the same through `Peekable.next`, whose
+  `T` is bound by `I: Iterator<Item = T>`) are uses after free with
+  VA5's copy; rustc refuses both (E0506). LD43's copy for a bare `T`
+  result (needed by S1's store-back, LT1+'s) is deferred: children are
+  never less sound, and no probe pays for them;
+- the result's own `sources` (`sources_of`, by LT1's regions where
+  lifetimes are written) are kept as today; `Ev::Valid` is kept (TH's
+  facts matter for writable parts, and a PVA's parts are read-only;
+  `Ev::Args` made the writable arguments apart from them).
+
+VA5's copy stays for calls without a PVA (V-a's closure-held views,
+LD27), so no program main compiles is routed differently. Two items of
+one `iter()` coexist (`w15`: read-only children), an item outlives
+nothing it views (`s14`), the iterator holds `v` read-only while it may
+be used (`s13`).
+
+**R6, no PVA in a type with its own `Drop`** (LD209). V-a's VA8: a PVA
+for a type parameter of a struct or enum that has an `impl Drop` is
+refused (`s20b`); a `Drop` `impl` can't bound its parameters (`v9`), so
+it can't read a `T`'s views, but its glue drops the `T`, whose own drop
+may (a view struct's, VB33), and the caller would see a drop of a type
+V-b1's drop-as-use rule wasn't built for. A PVA that is itself a view
+struct with a `Drop` (`D<'a>`) is fine: the caller's result holding it
+(`(D, i64)`) is a view value whose drop is a use (VB33, LT-S), so
+`drop(s)` before it is refused (`s20`).
+
+**R7, own.rs never calls a PVA's str static** (LD210). own.rs
+`StaticStrs::why` decides whether a `str` value is static. Three of its
+arms assume U's "a type argument is never a view":
+- `H::Call`/`H::DynCall` judge a result by `sources_of`, empty for `fn
+  id<T>(x: T) -> T`, so `id(s[0..2])` would be static and could be
+  pushed into a static `[dyn]str` (`s07`, rustc E0597). At a call with a
+  PVA, a `str` in the result is static only when every shared argument
+  (R5's set) is a static `str` by own.rs; anything else isn't
+  (fail-closed: a `[]const str` argument isn't a `str`, so `w10`'s
+  result is non-static, a cost only for a program that stores it).
+  The implicit `next` of a `for` is such a call (`s19`).
+- `H::Field` of a struct whose declared field type is a type parameter
+  with a PVA argument (`w.v` of `Wrap<str>`, `s08`): not static. Today
+  only view structs, tuples and closures are exempt.
+- a `match` binding of a payload of a program's generic enum whose
+  declared payload type is a type parameter with a PVA argument (`s09`):
+  not static. (`StaticStrs::new`'s rule "static only when read from
+  storage: a str field of a struct or of the program's enum".)
+And own.rs's static parameters (LD32) are unchanged. The audit of
+own.rs's `why` and `new` is LT2b's first commit, with a unit test per
+arm, in the style of LT-S's audit list (LD60).
+
+**R8, bindings** (LD211, LD12 dropped). Main refuses a view in a bound's
+binding (`I: Iterator<Item = str>`: "`str` is a view, and a type
+parameter stands for a type that can be stored", `c11`), and LT2 keeps
+that for programs. So LD12's "`Item = str` is `'static`" isn't needed:
+no template can store an `I.Item` it reads as a static str (`s18`). A
+binding to a type parameter (`I: Iterator<Item = T>`) is R5's channel.
+klc's library may write view bindings in its `//# views` region only
+(`Copied<I, T>`'s `I: Iterator<Item = *const T>`), trusted as J-b's
+library functions are (JD36). Likewise an `impl` header keeps U's gate
+on a trait's type arguments (names/traits.rs, `impl ops.Index<str> for
+Keyed` stays refused, tests/fail/gtraits_ops_fail), so every `impl` a PVA
+reaches as a trait's argument (`B: FromIterator<*const i64>`) is generic
+in that argument: a template, not concrete code routed by the trait's
+signature (LD35's compare isn't built, LD131).
+
+**R9, a view of a plain view, as a closure parameter only** (LD212).
+Prelude's `filter`, `take_while`, `skip_while`, `inspect`, `find`,
+`rfind`, `partition`, `max_by_key`, `min_by_key`, `max_by`, `min_by` take
+closures of `*const Self.Item`. With `Self.Item` a plain view the
+closure's parameter is `*const *const i64` or `*const str`, which no
+concrete code has had: names.rs refuses `*const *const i64` as a
+written type ("what a pointer points to can't be a view"), and a
+written `*const str` is static storage. So a closure parameter whose
+expected type (check/generic.rs `closure_hint_for`, from the bound,
+after substitution) is `*const X` with `X` holding a plain view is a
+**held view**: borrow.rs gives it a place loan and a held placeholder
+(`Root::Held`, V-b1's `Ev::ParamHeld`, as for a `*const S` of a view
+struct), so a read `*x` is a held copy; and own.rs reads a `str` through
+it as non-static. A closure can't return a view (LD17) or store a
+non-static one into a capture (LD78), so nothing read through it
+escapes the call. Without R9, `s17` stores a view of `Words`' text into
+a static `[dyn]str` through `filter`'s closure (rustc E0597). Every
+other `*const X` with `X` a plain view stays refused (R3b): `peek`'s
+result (`c01`).
+
+#### 38.29.4 The library (LT2c, LD213–LD215)
+
+§37.10.2 and §37.10.4's design, on LT-S and LT1 and R1–R9, in a new
+`//# views` region of lib/iter.kl (beside `//# closures` and `//#
+collect`), with jlib.rs's scan (`. iter (`, `. iter_mut (`, `. bytes (`,
+`. copied (`, `. cloned (`, and `Iter`, `IterMut`, `Bytes`, `Copied`,
+`Cloned` after `iter .`), `Want::of` giving V ⇒ E ⇒ J:
+
+```kl
+/// `xs.iter()`: views of a slice's elements, front to back (Rust's `slice::Iter`).
+pub struct Iter<'a, T> { s: []const T }
+impl<T> Iterator for Iter<T> {
+    type Item = *const T;
+    fn next(var self) -> Option<*const T> {
+        if self.s.len == 0 { return None; }
+        let x = &self.s[0];          // a held child: made through `s`
+        self.s = self.s[1..];        // a reslice of the same part (VB45, Vbf-23)
+        Some(x)
+    }
+}
+impl<T> DoubleEndedIterator for Iter<T> { /* next_back, the same from the end */ }
+pub struct IterMut<'a, T> { s: []T }              // Item = *T; concrete code only (R1)
+pub struct Bytes<'a> { s: str, i: i64 }            // Item = u8
+pub struct Copied<I, T> { iter: I }                // where I: Iterator<Item = *const T>, T: Copy
+pub struct Cloned<I, T> { iter: I }                // where I: Iterator<Item = *const T>, T: Clone
+fn iter_of<T>(s: []const T) -> Iter<T> { Iter { s: s } }
+fn iter_mut_of<T>(s: []T) -> IterMut<T> { IterMut { s: s } }
+fn bytes_of(s: str) -> Bytes { Bytes { s: s, i: 0 } }
+fn sum_ref_of<S: ops.Add<Output = S> + Copy, I: Iterator<Item = *const S>>(it: I, zero: S) -> S { .. }
+fn product_ref_of<S: ops.Mul<Output = S> + Copy, I: Iterator<Item = *const S>>(it: I, one: S) -> S { .. }
+```
+
+- **`iter()`, `iter_mut()`, `bytes()`** are built-in methods found
+  **last** (check/iter_for.rs beside `into_iter_call`, after every trait
+  method): `iter()` on `[]T`, `[]const T`, an array place, `[dyn]T`, `box
+  []T` lends the receiver read-only and calls `iter_of`; `iter_mut()` on
+  a writable one calls `iter_mut_of`; `bytes()` on `str` and String. A
+  program's own `iter` (an inherent method, `g04`; a trait method on
+  `[dyn]T`, `g05`) is found first, as main finds it.
+- **`copied()`, `cloned()`** are klc rules in check/traits.rs
+  `candidates`' last pass (beside E's `e_method`): on a receiver whose
+  `Item` is `*const T` or `*T` with `T: Copy` (`Clone`), `Copied { iter:
+  self }` typed `Copied<Self, T>`. A program's own `copied` is found first
+  (`g06`, §37.10.4's q44).
+- **`Sum`/`Product` over `*const N`** (LD215): gtraits.rs's rule for the
+  number types (`l.sum`, `l.product`: `rhs` none or the type) also holds
+  for `rhs = *const N`, and mono_traits.rs's dispatch calls
+  `sum_ref_of`/`product_ref_of` (`w02`). `max`/`min` over view items
+  stay refused (VB19; `c09`).
+- **`collect`** needs nothing new: `impl<T> FromIterator<T> for [dyn]T`
+  with `T = *const i64` gives a rule 1 owner (R3b), routed from `self`
+  (R5's channel; `w08`, `s03`). `collect::<[dyn]str>()` of non-static
+  strs is R3a's refusal (`c03`, LT2x).
+- **VB63 lifted for generic view structs' own `impl`s** (LD214):
+  names/traits.rs's `view_item` requires `!has_param` of the value and
+  the self type; LT2 drops that for a view struct's own `impl` (`impl<T>
+  Iterator for Iter<T>`), keeping borrow.rs's `view_items` (every method
+  returning the item is held-only), now judged on the template's held
+  classes (`held_classes` runs on templates already). Unmarked `impl`s
+  keep VB63's refusal (`impl Iterator for Names { type Item = *const
+  i64; }` could give a storable `Self` a view item).
+- **Concrete code uses V-b1's machinery**: `for x in v.iter()` (`w03`),
+  `it.next()` (`w15`) and `for x in v.iter_mut()` (`w19`) call the
+  `impl`'s functions with `T = i64` (no PVA): `vs_impl_fn` (Vbf-2),
+  `held_classes`' Child, `LendHeld` per call. Two live items of one
+  `iter_mut()` stay refused (q43, the element path `v[_]`).
+
+#### 38.29.5 Mono, IR and the governing rule
+
+**Lifetimes are erased before mono, as they always were**: `Type` has
+none (LD26), regions live in `hir::Func.regions` (LT1), and mono.rs
+makes instances from `Type`s only, keyed by `Type`s (LD115). LT2 adds
+no `Type` variant and no instance key. A PVA instance is new IR
+(`map<Iter<i64>, ..>`), made only for programs that main refuses.
+
+**The argument** (two lines): every LT2 rule is gated on a plain view
+argument, which `storable_arg` refuses in every program main (and LT1)
+compiles, or on the `//# views` region and its names, which no such
+program loads; so their checking, routing, own.rs judgements, instances
+and IR are main's. The exceptions are spelled out: `T: 'static`, which
+LT1 accepts and ignores, is now checked, but only against PVAs; the
+library's methods are found last; jlib.rs's `regions_change_no_ir` and
+the new `views_region_changes_nothing` unit test cover the loading.
+
+**The check** (LT2's build, each step): cmp.py (~/.cache/kl-vb-tmp/cmp/
+cmp.py, copied into ~/.cache/kl-lt2-tmp/cmp/ with its own maintree), OLD
+= LT1's klc (or main's, once LT1 has merged), NEW = the step's, over the
+tree, tests/checked, the guide's programs, plain, `-g`, `--checked`:
+expected 0 newly refused, 0 IR differences, 0 output differences;
+diagnostics changed only in refused programs: tests/fail's generics_infer
+(`id("text")`, `id(&n)` of a `let` (a `*const i64`) and `id(s)` of an
+`Option<str>` lose their errors; the file stays refused by its others),
+generics_decl, gtraits_ops_fail (`impl ops.Index<str>` keeps U's text:
+LD211's header rule), viewadapters_plain (`wrap(t)` accepted, the two
+writable ones with R1's text), dyn_generic,
+vareview_esc_t05, viewstructs_storage_q20 and lts_template_id_none
+(both newly accepted, rustc accepts, moved to tests/run),
+lts_template_id_free (refused at the free, R5). Also: no verdict change
+in V-a's (1,090), E's (1,089), Y's (945 + 75), the V-b1 corpus (1,200),
+lt-progs (360) and the LT1 corpus (200, 532), none of which has a PVA;
+the boundary corpus: `b_template_id_none` newly accepted (rustc
+accepts), `b_template_id_free` refused (rustc E0505); a debug assertion
+(as LD103): at every call without a PVA, R5's routing is VA5's.
+
+#### 38.29.6 What it wins and costs: the probes and the corpora
+
+The probes (~/.cache/kl-lt2-tmp/probes, 65 programs with Rust twins;
+today = main 128c315 and LT1 26b34e0, which agree on all but `s24` and
+`c07`, where LT1 accepts `T: 'static` and then refuses the `str`):
+
+| Category | Today | LT2 (designed) | rustc | Count |
+|---|---|---|---|---|
+| W, wins | refused | accepted, rustc's output | accepts | 22 |
+| S, soundness | refused | refused | refuses (E0505, E0506, E0502, E0597, E0310, E0277) | 25 |
+| C, costs | refused | refused | accepts | 12 |
+| G, governing | accepted | accepted, the same output | accepts | 6 |
+
+- **Wins** (22): `xs.iter()` through `map`, `sum`, `filter` (with view
+  items, R9), `copied`, `enumerate`, `zip`, `rev`, `skip`, `take`,
+  `chain`, `last`, `position`, `any`, `fold`, `collect` into
+  `[dyn]*const i64`, a program's template (`count_all(v.iter())`), two
+  live items; `bytes()`; `iter_mut()` in concrete code; `Iter<str>` over
+  static storage; `id` of a non-static str; `largest` of strs; a view
+  struct and a rule 1 owner of view structs as type arguments; a
+  program's `Pair<str>`; a `*const dyn` of a template's local; V-b1's
+  `Words` through `filter`.
+- **Soundness** (25): views into generic containers then freed (`s01`,
+  `s02`), `collect` then a push (`s03`), the three `'static` sinks and
+  `T: 'static` (`s04`–`s06`, `s24`, `s25`), own.rs's three static
+  readings (`s07`–`s09`), store effects (`s10`), a writable `dup`
+  (`s12`), the iterator's loans (`s13`, `s14`), copy against child
+  (`s15`, `s16`), `filter`'s closure parameter (`s17`), the binding
+  (`s18`), `for` over an instance (`s19`), drop glue (`s20`, `s20b`),
+  hidden holders (`s21`, `s22`), `Ev::Args` (`s23`).
+- **Costs** (12): `peek` (`c01`), writable views through generic code
+  (`c02`, `c12`), `collect` of non-static strs (`c03`), a `[dyn]T`
+  result of a str (`c04`), store effects by type (`c05`, `c08`, `c10`),
+  `box dyn + 'a` (`c06`), `T: 'static` by type (`c07`), `max` of views
+  (`c09`), a view in a binding (`c11`).
+- **Governing** (6): `id` of an `i64`, `into_iter().collect()` of static
+  strs, V-a's closure-held `map`, a program's own `iter()` (inherent,
+  and a trait's on `[dyn]T`), a program's own `copied()`.
+
+**The corpora.** None of the V-b1 corpus (1,200 programs), lt-progs
+(360) or the LT1 corpus (200; 532 in its product) has a generic function
+or `impl`: LT2 wins **none** of their refusals (the 39 V-b1 setters are
+LT1+'s, as before). The boundary corpus (101) has one LT2 shape: LT2
+accepts `b_template_id_none` (rustc accepts, `w14` is its probe) and
+refuses `b_template_id_free` (rustc E0505); `b_boxdyn_*` stay refused
+(LT2x). In tests/fail, viewstructs_storage_q20 and lts_template_id_none
+become accepted. Of §37.20's costs (§38.6.4) LT2 wins the 3 rows LT0
+gave it: a program's trait's provided methods on a view struct (`w22`'s
+`count`, `filter`), by-value accessors through an associated type (a
+template returning `T.Out` is R5's child), and `collect` of view items
+(r06, `w08`); and `xs.iter()` (r01–r05). It leaves writable views
+through generic code (r13) to LT2w. **The build's corpus** (LD218): an
+LT2 corpus generated with the build (gen.py in ~/.cache/kl-lt2-tmp/
+corpus), the product of a generic shape (`id`, a generic struct, an
+enum, `collect`, an adapter chain, a trait call through a bound, a `dyn`
+coercion of a generic `impl`), a PVA kind (`str`, `*const i64`, a slice,
+a view struct, a rule 1 owner, a tuple of these, a writable one) and a
+follow-up (none, read, write of the source, free, push, store into a
+static `[dyn]str`), each with its Rust twin; target: rustc accepts and
+LT2 refuses only in this section's cost kinds, LT2 accepts and rustc
+refuses none.
+
+#### 38.29.7 Build steps, with sizes
+
+Each step by milestone I's route (the build, core and tools reviews,
+the verification, the board kits, the merge), unit tests first, merged
+in order; each step sound alone, with every LT2 refusal it doesn't yet
+lift kept as U's.
+
+| Step | What, by file | Added (≈) |
+|---|---|---|
+| **LT2a**: the admission and the boundary types | check/plainargs.rs, new: the PVA test, R1's `pva_writable`, R3's contexts (carrying, storage, static-in/static-out through LD51's channel), R4's store-effect test, R6 (+430); check/generic.rs `targs_ok`/`check_bounds`, names.rs `type_arg_ok`, check/dyn_.rs's selected `impl` (+90); types.rs `pva_writable`'s three arms, `plain_view_arg` (+60); messages (+80); unit tests first, src/lt2_tests.rs (+220) | **+880** |
+| **LT2b**: the loans and the static judgements | borrow.rs `call_shared`: PVA calls, `shared_args` through bounds, children (+130); borrow.rs and check/closures.rs: R9's held closure parameters (+170); own.rs R7's three arms and R9 (+130); mono.rs: R2's sink walk, its exempt list, its errors through mono's chain, `recheck`'s VA30 skip widened (+190); parser.rs/ast.rs/names: `T: 'static` kept as a flag, checked at B1 (+50); unit tests (+220); tests/run and tests/fail from the probes (+450 lines of Kl, not counted) | **+890** |
+| **LT2c**: the library | lib/iter.kl `//# views` (+170 Kl); check/iter_for.rs `iter`/`iter_mut`/`bytes` (+120); check/traits.rs `copied`/`cloned` rules (+80); gtraits.rs and mono_traits.rs `Sum`/`Product` over `*const N` (+60); names/traits.rs VB63 lifted for generic view structs and the library's bindings (+60); jlib.rs the region and its scan (+70); doc/hover entries (+40); unit tests (+150); tests (+300 Kl, not counted) | **+580** (+170 Kl) |
+| **Total** | | **≈ +2,350** (+170 lines of library Kl, ~+750 of test programs) |
+
+Against LT0's estimates (§38.5.9): LT0 said ≈ +1,410 (+250 Kl), LT0c ≈
++2,050. This design drops LT0c's type-invisible holders (−340, to LT2x)
+and LD49's value test (−150), and adds what LT0 missed: R7 (+130), R9
+(+170), R5's children and channel (+130 where LT0 counted +250 for
+routing), R2 after mono (+190 where LT0 counted +250 in viewparams.rs),
+R3's contexts (LT0 had no R3: +200), and unit tests at LT-S's and LT1's
+measured ratio (+590). The likeliest to grow: R9 (a new kind of held
+placeholder) and R7's audit.
+
+**Later steps** (not designed here): **LT2x**, type-invisible holders
+(LD25, LD49, `box dyn Tr + 'a`, E8 in bodies, `collect::<[dyn]str>`
+of views): LT0c's +340 and +150, more with the value-keyed gates;
+**LT2w**, writable views through generic code: V-b2's plain mode, tier
+W only (§37.8.3), ≈ +1,500 by V-b2's estimate.
+
+#### 38.29.8 Invariants for a reviewer to attack
+
+1. **No PVA in a program main compiles** (§38.29.5): every rule's gate is
+   `plain_view_arg` or the views region. A rule reached without it (a
+   shared helper changed for everyone: `shared_args`, own.rs's `why`,
+   `holds_writable`, which R1 therefore wraps rather than changes)
+   breaks the governing rule. own.rs's R7 arms test a type argument's
+   plainness, so main's instances (storable arguments) take main's
+   path.
+2. **A template sees no view** (LD203): every operation a template does
+   on a `T` is one it may do on plain data. Attack: a built-in
+   operation that inspects its operand's type at mono (`size_of`, a
+   `match` on a `str` pattern through `T: PartialEq`, `print` through
+   `Display`): each reads; `unsafe` raw casts are R2's.
+3. **Every PVA's loans that leave a template are in the result, as
+   children of the shared arguments' sets** (R5). Attack: a channel R5's
+   closure misses (a trait's own parameter, a `dyn` call of a generic
+   `impl`, a function value of an instance, `?`'s `From`); an implicit
+   call not routed through `call_shared`.
+4. **No 'static place receives a PVA in any instance** (R2). Attack: a
+   `box dyn` made by a form the walk misses (`Option<box dyn>`'s `Some`
+   coercion, a `box dyn` field of a literal, a coercion in a closure
+   body instantiated with the instance), a raw form outside the list.
+5. **The caller's checkers never read a PVA as static or as no view**
+   (R3, R7, R9). Attack: a context R3 calls carrying that a checker
+   reads as storage (a view struct's field written `[]const T`: R3
+   takes it as storage, so a `str` there must be static in, static
+   out), an own.rs arm not in R7's audit.
+6. **No PVA holds a writable view** (R1), so TH's apartness of a
+   result's parts is never relied on for one.
+7. **No store effect with a PVA** (R4), through any channel, so no
+   viewed place gains loans (LT1+'s premise kept).
+8. **Instances with PVAs are never checked as hand-written code** (D19's
+   recheck skips them): their correctness is this argument, not a
+   recheck. Attack the argument, not the recheck.
+
+#### 38.29.9 Decisions (decided by Claude, for Graham to review)
+
+- **LD200. LT2 is read-only plain views through generic code plus the
+  library; type-invisible holders (`box dyn Tr + 'a`, non-static
+  `[dyn]str`, LD25, LD49) move to LT2x, writable views to LT2w.** Why:
+  `xs.iter()` and its adapters need neither; both need value-keyed gates
+  that LT-S chose not to build (LD45), and they are the riskiest part of
+  LT0's LT2.
+- **LD201. A plain view argument is a view-like, not only closure-held,
+  type argument U's exemptions don't take; a mixed one meets V-a's
+  verdict and LT2's rules.** Why: V-a's programs keep their path (LD27),
+  and every new acceptance is a type main refuses.
+- **LD202. R1 is `holds_writable` plus view instances' fields, program
+  enums' payloads and `*const dyn`, in a new `pva_writable`.** Why:
+  LD37's list (without them `Wrap<*i64>` would pass as read-only), and
+  `holds_writable`'s existing callers must not change (the governing
+  rule).
+- **LD203. Templates are not checked again, and PVA instances aren't
+  rechecked** (LD16 kept; D19's recheck skips them as VA30). Why:
+  parametricity; a recheck would read an instance's `*const str` as
+  static (§37.8's BLOCKER 2).
+- **LD204. The `'static` sinks are checked on the instances after mono**
+  (replacing LD15's verdict in viewparams.rs). Why: exact through `impl`
+  selection and closures (`s05`), reuses LT-S's concrete predicates, and
+  VA29's `mixed_in` is the precedent; cost: the error is reported after
+  borrow checking, at the call with an instance chain.
+- **LD205. A written `T: 'static` is checked, by type** (LT1 ignores it).
+  Why: rustc refuses `s24`, and accepting it would be Kl-only for no
+  reason; a static literal is refused too (`c07`), LD49's value test
+  being LT2x's.
+- **LD206. R3: carrying and storage contexts; a bare `str` at storage
+  only static in, static out; any other view at storage only as a rule 1
+  element or behind a view only as a held target.** Why: the caller's
+  own.rs and borrow.rs read types, and these are exactly the types they
+  track (E3′, LT-S's rule 1, V-b1's held targets).
+- **LD207. R4: store effects refused by type, through LD51's channel.**
+  Why: LT1+ isn't built (LD55); by value would accept only programs main
+  refuses anyway (`c05`).
+- **LD208. R5: a PVA call's result is a child of every shared argument's
+  held set, shared through bounds; LD43's copy is deferred.** Why: VA5's
+  copy is a use after free with plain views (`s15`, `s16`); LD43's copy
+  is for LT1+'s store-backs.
+- **LD209. R6: V-a's VA8 for PVAs (no PVA for a parameter of a type with
+  its own `Drop`).** Why: V-b1's drop-as-use wasn't built for a view
+  instance with its own glue; fail closed (`s20b`).
+- **LD210. R7: own.rs reads no PVA's `str` as static (call results,
+  fields and payloads of a type parameter's declared type); E3′'s
+  static positions are the written ones.** Why: `s07`–`s09`, `s19`, each
+  a use after free otherwise.
+- **LD211. A view in a bound's binding stays refused in programs (main's
+  refusal); LD12 is not needed; klc's views region may write one; an
+  `impl` header's trait arguments keep U's gate.** Why: no template then
+  reads an item as a static str (`s18`); the library's `Copied` needs
+  `Item = *const T`; a concrete `impl Tr<str>` would be routed by the
+  trait's signature, which LD35's compare (not built) must first make
+  agree with the `impl`'s.
+- **LD212. R9: a closure parameter `*const X` from a bound, `X` holding a
+  plain view, is a held view; no other view of a plain view.** Why:
+  `filter` over `iter()` is the commonest adapter (`w05`, `w08`), and
+  `s17` shows own.rs would read it as static; `peek`'s result has no
+  such placeholder at the caller (`c01`).
+- **LD213. The library is §37.10.2's (`iter.Iter`, `IterMut`, `Bytes`,
+  `Copied`, `Cloned`) with §37.10.4's loading and its "found last"
+  rule; `iter_mut()` works in concrete code only.** Why: the governing
+  rule for programs with their own `iter`/`copied` (`g04`–`g06`), and
+  R1 for `IterMut`.
+- **LD214. VB63 is lifted for a generic view struct's own `impl`;
+  unmarked `impl`s keep it.** Why: `Iter<T>`'s `type Item = *const T`;
+  an unmarked `Self` is storable, and its view item could reach a
+  storing template.
+- **LD215. `Sum<*const N>` and `Product<*const N>` for the number types,
+  klc's rules; no `Ord` for views.** Why: Rust's `impl Sum<&i64>`
+  (`w02`); VB19 stands.
+- **LD216. VA29's mixed rule still runs on PVA instances.** Why: fail
+  closed where an instance's aggregate holds an owner and a plain view
+  that LT-S's lifted rule (LD79) doesn't take; the cost is measured by
+  the build's corpus (`zip` of an owning and a borrowing iterator is the
+  case to look at).
+- **LD217. LT2's steps are LT2a, LT2b, LT2c, merged in order, on LT1 as
+  built.** Why: each is sound alone (LT2a admits PVAs only where R2, R5,
+  R7 and R9 aren't needed: it may ship with the admission switched off
+  until LT2b, as V-a's `ENABLED` was); LT2 uses LT1's regions only for
+  routing by written lifetimes, and none of LT1x, LT1b-2 or LT1+.
+- **LD218. The build generates an LT2 corpus with Rust twins**
+  (§38.29.6). Why: no existing corpus has generic code.
+- **LD219. The new refusals' texts name the rule and the template**:
+  "`T` must be `'static` here: `keep` puts it in a `box dyn Show`, and
+  `Rest` holds a view"; "`one` returns `[dyn]T`, a `[dyn]str` here, whose
+  strs klc reads as static: give it `String`s, or return the `str`";
+  "`put` would store `x`'s view through `v`: not yet". Why: rustc's
+  E0310/E0597 point at the template; Kl's point at the call, so they say
+  what the template does.
+
+#### 38.29.10 The least-certain parts
+
+1. **R9's held closure parameters.** A `*const *const i64` value is new
+   to concrete code; borrow.rs's held placeholder has so far been made
+   only for views of view structs and rule 4 targets (V-b1, LT-S). If a
+   review finds a read through it that isn't a held copy (a reborrow
+   `&**x`, a match on `*x`, a call given `*x`), the fallback is to refuse
+   the closure-taking adapters over view items (`w05`, `w08`'s `filter`,
+   `w22`), with `copied()` as the help: a real cost (Rust's `filter(|x|
+   **x > 3)` is everywhere).
+2. **R7's audit.** own.rs's E3 readings were written when no type
+   argument could be a view; three arms are found (`s07`–`s09`), and the
+   audit must find the rest (patterns binding by value through `Option`
+   of a generic struct, `if let`, `while let`, closures copying a field).
+   A missed arm is a use after free that every compiler before LT2
+   refuses at the type argument.
+3. **R2's completeness after mono**: the forms of a `box dyn` coercion
+   and of a raw pointer in an instance's tree, and the exempt list.
+4. **R5's channel**: closing over bounds both ways is coarse; it should
+   route too much rather than too little, but a channel outside bounds
+   (an `impl`'s `where` on the struct's parameters, a trait's own
+   parameters in `Self`'s `impl`) needs its probe at the build.
+5. **V-a's view instance machinery with plain views**: `tuple_like`,
+   per-loan lending (VA31) and the mixed rule (VA29) were built and
+   reviewed for closure-held views; LT2 is their first plain user
+   (`Map<Iter<i64>, F, i64>`, `Pair<str>`).
+6. **The cost of children over copies** (R5) and of R3's static-in,
+   static-out: unmeasured beyond the probes until the build's corpus.
+
+#### 38.29.11 Interactions with the other streams
+
+- **LT1x** (cross-part stores, the merge after a call: §38.28): concrete
+  code's store rule. LT2 doesn't use it; lib's `IterMut.next` stores a
+  reslice of its own field (VB45's same-part copy, Vbf-23), which LT1x
+  keeps. LD106's merge after a call applies to a PVA call's writable
+  view arguments as to any call's (none in the library's adapters: only
+  `var self`).
+- **LT1b-2** (two lifetimes per declaration: §38.30): R5's held set of a
+  view struct argument is the union of its per-lifetime held sets (fail
+  closed) until LT2 is revisited; R3's held targets are the same types.
+- **LT-S follow-ups** (§38.31): writes through elements' views in `for x
+  in &ws` are concrete code; no interaction. LD78's static-only stores
+  are what makes R9's closures unable to store a held read.
+- **LT3a** (LT1's tools: §38.32): hover of a PVA instance shows its type
+  arguments (`Iter<i64>`); `klc doc` of the views region; the new texts
+  (LD219) get quick fixes only where one is obvious (`String` for
+  `str`). LT2's own tools are LT3's.
+- **LT1+** lifts R4 (store effects by type parameter) and LD43's copy;
+  **LT2x** lifts R3a for owners of strs and the `box dyn` sink by value.
+
+#### 38.29.12 LT2-0c: the reviews' answers, the narrowed design
+
+Thirteen BLOCKERs in one round showed that the boundary between any
+program template and a plain view is too wide to argue. Most of them are
+one hole seen from several sides: a program's template, checked once
+with `T` opaque, can make, store, box or hide a view in ways that the
+caller's type-keyed checkers don't see. Examples: a trait-bound
+constructor (core B4, B5), `[dyn]T` boxed as `dyn` (B7), a `T` nested in
+an owner (B2, B3), a projection in storage (B1), a function value (B8),
+and a `Wrap<D>` drop (B6). The coordinator's ruling is to narrow rather
+than add finer rules. This section does that.
+
+##### 38.29.12.1 The scope (LD220, LD222, LD223)
+
+**A plain view type argument is admitted only into the audited set
+below, at a call, and the admission is recorded (LD221).** The
+definition of a plain view argument (PVA) is §38.29.2's: a type
+argument that is view-like and not only closure-held, which U would
+refuse. Everything else stays U's refusal, its text now "not yet: a
+plain view through a program's template". That covers:
+- a program's generic function, method or `impl`;
+- a program's generic struct or enum given a plain view (`Pair<str>`,
+  `Bag<str>`, `Hold<str>`);
+- a function value of any template with a PVA;
+- a written type with a PVA argument (names.rs:897), including the
+  library's own: `iter.Iter<str>` written in a signature;
+- a bound's arguments and bindings, a trait parameter's default, a
+  `dyn` trait's arguments (names/traits.rs:1663, 1700, 1966,
+  names/dyntrait.rs:56).
+
+Those wait for **LT2u**, which needs its own design. The answers below
+to core.md's B1–B9 (on program templates) are its starting list.
+
+**The admission sites** (rest.md MINOR 2) are:
+- check/generic.rs `targs_ok`, at a call whose callee is in the set;
+- check/generic.rs:252's explicit type arguments, at such a call
+  (`it.collect.<[dyn]*const i64>()`);
+- the built-in methods `iter()`, `iter_mut()`, `bytes()`, `copied()`
+  and `cloned()` (§38.29.4), which make the library's types directly.
+
+**The audited set** (LD222). For each item: the parameters that may
+take a PVA, and the audit of its body (lib/prelude.kl, lib/iter.kl as
+at lt2).
+
+| Template (file) | Parameters admitting a PVA | What the body does with their values | Result at the caller |
+|---|---|---|---|
+| `iter_of`, `bytes_of` (iter.kl views) | `T` | puts the slice (str) in the struct | `Iter<T>`: `T` only as the whole target of `[]const` (static in, static out: R3′) |
+| `impl<T> Iterator`/`DoubleEndedIterator for Iter<T>`; `for Bytes` | `T` | `&self.s[0]` (a held child), reslices its own field | `Option<*const T>`, carrying |
+| `impl<T> … for IterMut<T>` | none (`IterMut` holds a writable view: R1); `T` storable only | – | concrete code only |
+| `Copied<I, T>`, `Cloned<I, T>` and their `impl`s | `I`; `T` (`*x`, `clone(*x)`) | `self.iter.next()`, copies/clones the item | `Option<T>`, carrying |
+| Iterator's provided `count`, `last`, `nth`, `sum`, `product`, `enumerate`, `zip`, `chain`, `take`, `skip`, `step_by`, `peekable`, `map`, `filter`, `filter_map`, `take_while`, `skip_while`, `map_while`, `inspect`, `for_each`, `fold`, `reduce`, `any`, `all`, `find`, `find_map`, `position`, `max_by_key`, `min_by_key`, `max_by`, `min_by`, `collect`, `partition`; DoubleEndedIterator's `rev`, `nth_back`, `rfind`, `rfold` (prelude.kl) | `Self` (and `U` of `zip`/`chain`) | move `self` into an adapter or a local `var it`, call `next`/`next_back`, call the closure, `append` to a local `[dyn]` (`partition`) | the adapter (a library instance holding `Self` at a carrying field), `Option<Self.Item>`, `([dyn]Self.Item, [dyn]Self.Item)` (R3′), or no view |
+| the adapters' `impl`s: `Enumerate`, `Zip`, `Chain`, `Take`, `Skip`, `StepBy`, `Peekable` (`next`, `next_back` only), `Map`, `Filter`, `FilterMap`, `TakeWhile`, `SkipWhile`, `MapWhile`, `Inspect`, `FlatMap`, `Scan`, `Rev` (iter.kl) | `I`, `A`, `B` (iterators); `Peekable`'s `T` | `self.iter.next()`, `take(&self.peeked)`/`take(&self.cur)` within its own fields, the closure called with the item or `&x` | `Option<item>`, carrying |
+| `FromIterator<T> for [dyn]T` and `for String`, `collect_option`, `collect_result`, `unzip_of` | `I`; `T`, `A`, `B` | `for x in it { append(&v, x) }` into its own local | `[dyn]T`, `([dyn]A, [dyn]B)`: R3′ |
+| `sum_of`, `product_of`, `sum_ref_of`, `product_ref_of` (iter.kl, outside every region: LD233) | `I` | `for x in it { s = s + x }` / `+ *x` | a number |
+
+What the audit found, for every template in the set:
+- **No sink.** No `box`, `box dyn`, raw form, `alloc`, `unsafe`, global
+  or `shared`. `set_dyn_len` and `set_box_len` are reached only by
+  `IntoIter`/`BoxIter`'s `next_back`, which are not in the set.
+- **No store effect** through a writable parameter other than `var
+  self` into its own fields. The other parameters are by value, or are
+  `Fn`-bounded closures (LD228).
+- **No bound with a constructor from another view.** The bounds are
+  `Iterator`, `DoubleEndedIterator`, `FromIterator` (only the set's
+  `impl`s can take a view item: an `impl` header can't write one,
+  LD211, and a program's generic `impl` is refused by the backstop,
+  LD226), `Sum`/`Product` (the same), `Copy`/`Clone` (`clone(self)`,
+  one input), `Fn*` (closures, concrete code, LD17), and `ops.Add`/
+  `ops.Mul` (number types).
+- **No field of a bare type parameter that can hold a `str`.** Every
+  field is an iterator (`iter: I`), a closure, an `Option` of an item
+  (`peeked`, `cur`), a slice (`Iter.s`) or a counter. So own.rs's field
+  arm (LT2-0's R7) isn't needed.
+
+Excluded from the set, with their costs:
+- `Peekable.peek` and `next_if` (a view of a view; the `next_if`
+  bound);
+- `max`/`min` (VB19);
+- `Scan`'s state `St` and `fold`'s/`map`'s `B` as PVAs. A closure would
+  have to return a view (LD17), or `*St` would be a writable view of a
+  view;
+- lib/slice.kl's functions beyond J-b's and LT-S's existing exemptions,
+  which are unchanged: `sort_by_key`, `retain` and `sort_by` on a
+  `[dyn]*const T` are refused, as today.
+
+Adding a template to the set is a plan change with its audit row.
+
+##### 38.29.12.2 Admissions are recorded; every rule keys on them (LD221, LD225, LD226)
+
+rest.md B1 showed that main already compiles instances whose type
+arguments are view-like and not closure-held. Each is reached without
+`targs_ok` refusing it:
+- J-b's and LT-S's `slice_str`: `sort<str>`, `truncate<*const i64>`,
+  `rotate_in<*const i64>`, and so `set_len` and `swap_at` (g01, g02);
+- VB15/VB70's `vs_self`: `Iterator.next<Words>`;
+- `IntoIter<str>`, built by `into_iter_call` with no `targs_ok`;
+- projections normalized at mono: `boxed<str>` under `total<I>` (g03);
+  `Mine<IntoIter<str>, str>` (g05);
+- `filter`'s `*const str` closure parameter over a static `IntoIter<str>`
+  (g04), and `sort_by`'s comparator over `[dyn]str`.
+
+So no LT2 rule may be keyed on type shape. Instead:
+- **The record.** `hir::Program.admitted` is a side table of the call
+  sites the checker admitted a PVA at. It is keyed by the call's span,
+  as `index_calls` is, and also holds the closures whose expected type
+  came from such a call (R9's hint). It is filled only at the admission
+  sites above, where main reports U's refusal, and nowhere else.
+- **Mono's propagation.** mono.rs marks an instance *admitted* when an
+  admitted call made it, or when a call or trait dispatch inside an
+  admitted instance made it. The flag is a field of the instance,
+  beside `inst`.
+- **The backstop** (LD226, replacing LT2-0's R2 walk). After
+  `instantiate`, beside VA29's pass: an admitted instance whose template
+  isn't in the set, and has a type argument that is view-like and not
+  closure-held, is an error. It is "not yet: `Clone for Pair<T>` would
+  get a view (`T = S`)" for a program's template reached through a
+  bound, such as rest.md's x05 shape or a program's
+  `impl<A> FromIterator<A> for Mine<A>`. For a library template it is a
+  klc bug. This is what makes the audit's "the bodies reach no sink"
+  exhaustive: a template in the set can reach other code only through
+  its bounds, and those reach either concrete `impl`s, which have no
+  type parameter, or templates, which the backstop checks.
+- **`vs_self`** (LD225, rest.md B2). The exemption at check/generic.rs:
+  668 and check/traits.rs:546 takes only `Self`. An `impl`'s own
+  parameters, as `Self`'s type binds them, go through `targs_ok` like
+  any call's. So `Iter<str>.next()` is an admission of `Iter`'s `T`
+  (into the set), and `Bag<str>.put(..)` would be judged by U. It can't
+  arise anyway: `Bag<str>` is a program's generic type with a PVA, which
+  U refuses at its literal (x01, x02). For main's programs `vs_self`
+  `Self` types have storable arguments, so nothing changes. *(Corrected
+  in LT2d, §38.29.15: it can arise. LT2 makes `iter.Iter<Rest>` formable,
+  and a program's `impl<T> Tr for iter.Iter<T>` was reached through
+  `vs_self` with `T` judged by nothing, the built reviews' BLOCKER. As
+  built now, the `impl`'s parameters are judged for every resolved `impl`
+  (a plain view admitted only into a library `impl` of the set, U's
+  refusal elsewhere), and such a program `impl` is refused at its
+  declaration: LD413.)*
+
+R5, R7 and R9 below act only at admitted calls and closures, and the
+backstop only on admitted instances. g01–g05, g02's `sort` and the
+`sort_by` comparator are never admitted, so they keep main's path (now
+G probes: §38.29.12.5).
+
+##### 38.29.12.3 The rules that remain
+
+- **R1, read-only** (LD202, unchanged). `pva_writable` at every
+  admission. `IterMut<i64>` can't enter an adapter (`c02`).
+- **R3′, the set's results** (LD227, replacing R3).
+  - The results with a storage context are `from_iter`'s `[dyn]T`,
+    `unzip_of`'s `([dyn]A, [dyn]B)`, `partition`'s
+    `([dyn]Self.Item, [dyn]Self.Item)`, and `iter_of`'s `Iter<T>`.
+  - For the first three, the element type after substitution and
+    normalization, projections resolved (core.md B1's fix), must be
+    view-free or `lts_elem`. A rule 1 element makes the result a tracked
+    owner (`[dyn]*const i64`, `w08`).
+  - A bare `str` or a library view instance is refused: "`collect`
+    would put views of `t` in a `[dyn]str`, whose strs klc reads as
+    static" (`c03`, `s28`, core03).
+  - For `iter_of` (`Iter<T>`): its only parameter is `s: []const T`, so
+    every `T` it holds came from the whole target of the receiver's
+    slice. That is core.md B2's narrowed "static in". The receiver's
+    slice is formed by concrete code, which refuses a slice of a rule 1
+    owner of plain views ("a view of it is a view of a view", m02). So
+    `T` is one of three things:
+    - view-free;
+    - an E3′ static `str` (a `[dyn]str` or `[N]str` receiver, `w20`);
+    - a held target (`[dyn]Rest`, LD86, `w24`).
+
+    All three are tracked.
+- **R4 is an audit fact** (LD228, MAJOR 1). The set has no store effect
+  but through `Fn`-bounded parameters (`any`, `all`, `find`,
+  `find_map`, `position`, `rfind`, `partition`'s and `filter`'s closures
+  over a `var` receiver). Those can't deliver a PVA's view into a
+  writable one:
+  - a closure can't return a view (LD17);
+  - a closure can't capture a view-holding `var` to push into: "the
+    closure would need a view of `out`", rest.md m08, `s26`;
+  - through a view, an owner of views takes only static values (LD78,
+    m09);
+  - a function value given for `F` routes nothing into the receiver
+    (LD36).
+
+  So `w17` (`position`, `any`) is a win. A program's template with a
+  store effect is out of scope (core.md B5 is LT2u's).
+- **R5, children of every view-holding argument** (LD229, revising
+  LD208; core.md B4's fix). At an admitted call, the result's variable
+  is a child of the held set (or own set) of every argument that holds
+  a view, not only of those sharing a type parameter. In the set those
+  arguments are `self`, `other` (`zip`, `chain`) and the closures, so
+  this costs nothing. VA5's copy stays for calls that aren't admitted.
+  `s15` and `s16` stay refused, and `s03`, `s13` and `s14` as before.
+- **R6, no drop code in a PVA** (LD230, revising LD209; core.md B6). An
+  admission is refused when the PVA's drop glue runs code
+  (`drop_runs_code`), whatever the parameter. The set's adapter
+  instances (`Map<I, ..>`, `Peekable<I, T>`) aren't `holds_held`, so
+  borrow.rs's `drop_uses` wouldn't make their drop a use of a `D<'a>`
+  inside. Cost: an iterator or item with a `Drop` view struct through an
+  adapter (concrete `for` over it works).
+- **R7, admitted calls' strs are non-static** (LD231). own.rs's `H::Call`
+  arm: a `str` anywhere in an admitted call's result is non-static. The
+  implicit `next` of a `for` over an admitted iterator is an admitted
+  call (it is a call into the set with a PVA argument). `s19`. The field
+  and payload arms aren't needed (the audit). rest.md B4/m01 (a `vs_self`
+  trait call's `str` read by the declaration's `sources_of`) is a hole
+  in main today. The ownfix branch fixes it (§38.33, LD350–LD369), and
+  LT2 assumes that fix and doesn't design it. With it, a `vs_self` call
+  on a program's view struct is judged by its `impl`'s function.
+- **R8, bindings** (LD211, unchanged), and LD211's header rule.
+- **R9, a view of a plain view, in place only** (LD232, revising LD212;
+  core.md B9, rest.md B3). The parameter arises only at a closure whose
+  hint came from an admitted call (rest.md g04's `*const str` over a
+  static `IntoIter<str>` isn't admitted, and keeps main's reading).
+  - **Allowed:** reading it in place: `*x` and `**x`, a field `x.f`, a
+    reading method call on `*x` (`w.len`, `(*x).show()`), and a
+    comparison or arithmetic on what those give.
+  - **Refused:** the parameter itself as a value: `let y = x`, an
+    argument, a return, an aggregate, a coercion, a capture, `&x`. The
+    text is "a view of a view can only be read here: write `*x`".
+  - **The check:** a walk of the closure's typed body over every use of
+    the parameter, as check/closures.rs's kinds walk does for captures.
+  - **The judges:** borrow.rs gives it V-b1's held placeholder
+    (`Ev::ParamHeld`), so `*x` is a held copy. own.rs's `why` gains an
+    `H::Deref` arm: a `*x` of an R9 parameter is non-static.
+  - Every other `*const str` in Kl still views E3′ storage (m10's
+    `keep(p: *const str)` stays static), because no R9 parameter can
+    reach it. `s17`, `s27` and core11 are refused, and `w05`, `w08`
+    and `w22` are kept.
+- **R2 is gone, and so is LD205.** No sink is reachable, by the audit
+  and the backstop. LT1's parse-and-ignore of `T: 'static` stands:
+  no PVA reaches a program's template.
+
+##### 38.29.12.4 Each finding's answer
+
+| Finding | Answer |
+|---|---|
+| core B1, a projection at a storage position | user templates (core02): removed by scope; the library's `collect`/`partition` (core03): R3′ on the normalized result |
+| core B2, static-in through `[dyn](T, i64)` | removed by scope; the set's only static-in is `iter_of`'s whole-target `[]const T` |
+| core B3, `[dyn]Wrap<T>` | removed by scope (no program generic type takes a PVA); the set's `[dyn]X` results need `lts_elem(X)` (R3′) |
+| core B4, a trait-bound constructor from another view | removed by scope; the set's bounds have no such constructor (the audit), and R5 routes from every view argument anyway |
+| core B5, an out-parameter store through `T.parse` | removed by scope; the set has no writable parameter but `var self` (the audit) |
+| core B6, `Wrap<D>`'s drop glue | removed by scope for program types; for the library's adapters, R6 refuses a PVA with drop code |
+| core B7, `box dyn` of `[dyn]T` | removed by scope; the set has no sink, and the backstop stops a program's template reached through a bound |
+| core B8, function values | removed by scope: only calls admit (LD224) |
+| core B9, R9 laundered | R9 in place only (LD232) |
+| core m1, the probes | the shapes are in the probes now (§38.29.12.5); LD218's product gains them for LT2u |
+| rest B1, keyed on type shape | admissions recorded, every rule keyed on records (LD221), the backstop on admitted instances (LD226); g01–g05 untouched |
+| rest B2, `vs_self` | `vs_self` exempts `Self` only (LD225); a program's generic view struct with a PVA can't be formed |
+| rest B3, R9's `*const str` | R9 in place only (LD232) |
+| rest B4, m01 in main | ownfix's (§38.33); LT2 assumes it |
+| rest MAJOR 1, R4 and `any`/`position` | R4 is an audit fact; `Fn`-bounded parameters can't deliver a view (LD228, `s26`) |
+| rest MINOR 1, `sum_ref_of` in a region | outside every region, beside `sum_of` (LD233) |
+| rest MINOR 2, the `type_arg_ok` sites | named (§38.29.12.1); the rest keep U's refusal, listed as costs |
+| rest MINOR 3, costs missing | listed below |
+| rest NIT 1, `copied()` on `*T` | `*const T` items only (LD234) |
+| rest NIT 2, sizes | the record's plumbing counted; `held_from` is a local of `call_shared`; `views_region_changes_nothing` covers programs naming `iter` but none of E's names |
+
+##### 38.29.12.5 The verdicts, re-derived
+
+The probes are ~/.cache/kl-lt2-tmp/probes, 70 programs: LT2-0's 65
+re-categorized for the scope, plus `w23` (rest.md l01), `w24`, `s26`
+(MAJOR 1's premise), `s27` (rest.md x03) and `s28` (core03's
+`partition`). results.txt has today = main and LT1, rustc, and LT2's
+expected verdict.
+
+| Category | Today | LT2 | rustc | Count |
+|---|---|---|---|---|
+| W | refused | accepted, rustc's output | accepts | 17 |
+| S | refused | refused | refuses | 28 |
+| C | refused | refused | accepts | 19 |
+| G | accepted | accepted, same output | accepts | 6 |
+
+- **Wins (17):**
+  - `w01`–`w09`;
+  - `w15`–`w17`, `w19`, `w20`, `w22`;
+  - `w23`, a program's own view iterator summed;
+  - `w24`, `iter()` over `[dyn]Rest`.
+- **Soundness (28):** 18 refused by the scope:
+  - `s01`, `s02`, `s04`–`s10`, `s12`;
+  - `s18`, `s20`, `s20b`;
+  - `s21`–`s25`.
+
+  Ten refused by a rule: `s03`, `s13`–`s17`, `s19`, `s26`, `s27`, `s28`.
+- **Costs (19):**
+  - **LT2-0's 12:** `c01` peek, `c02` `iter_mut` through `map`, `c03`
+    `collect` of strs, `c04`, `c05`, `c06` `box dyn + 'a`, `c07`, `c08`,
+    `c09` `max`, `c10`, `c11` binding, `c12`.
+  - **7 former wins now LT2u's:** `w10` `largest`, `w11` `id`, `w12` a
+    program's template given `iter()`, `w13` a view struct to a
+    template, `w14` `id` of `[dyn]S`, `w18` `Pair<str>`, `w21`.
+- **Governing (6),** as before.
+
+**The reviewers' probes** (~/.cache/kl-lt2-review/core, rest), with
+their recorded verdicts:
+- **core01–core11** (rustc refuses each): LT2 refuses all 11.
+  - core01, 02 and 04–10 by the scope;
+  - core03 by R3′;
+  - core11 by R9.
+- **rest x01, x02, x05** (rustc refuses): refused by the scope (`Bag<str>`,
+  `Hold<str>`, `Pair<S>` at their literals). x03: refused by R9.
+- **rest g01–g05, the `sort_by` comparator, m06, m10, i02, i03**: main
+  accepts. LT2 accepts with main's checks and IR: never admitted.
+- **rest g06, g07** (a default `A = str`, `T: Conv<str>`): main refuses,
+  LT2 refuses (U's sites kept, costs).
+- **rest m01**: main accepts, a use after free. Refused once ownfix
+  lands. That change is a governing-rule exception that belongs to
+  ownfix, not LT2.
+- **rest l01**: a win (`w23`).
+- **rest c01–c04** (rustc accepts): costs. LT2 refuses each:
+  - c01 `pop` of a rule 1 owner (LT-S);
+  - c02 `sort_by_key` on `[dyn]*const i64` (not in the set);
+  - c03 `for x in &r` over `[dyn]*const i64` (LT-S);
+  - c04 `map` to a view (LD17).
+- **rest m02–m05, m07, m08, m09, i01, i04, i05**: main refuses. LT2
+  refuses the same (m07 by the scope: `It<S>` is a program's generic
+  type; i01 by VB63 for programs, LD214 lifting it for the library's
+  `impl`s only).
+
+The costs against rustc, in full (rest.md MINOR 3 included):
+- **A program's template or generic type given a plain view (LT2u).**
+  This includes `fn f<T>(v: []const T)` called with a view `T`, while
+  `v.iter()` inside a template with `T` opaque works.
+- **A function value of a template with a PVA.**
+- **Written types, bound arguments, defaults and `dyn` arguments with a
+  PVA.**
+- **Closures returning views (LD17).** `map(|p| p.name)`, `map(|x| x)`,
+  `filter_map(|x| Some(x))` and `flat_map` over views are refused.
+- **A collected `[dyn]*const i64` is usable by index only.** `iter()`,
+  `for x in &r`, `into_iter`, `sort_by_key`, `retain`, `pop` and
+  `remove` are all refused.
+- **`peek`, `next_if`, `max`/`min`, and `scan`/`fold` with a view
+  state.**
+- **`collect`/`partition`/`unzip` into `[dyn]str` of non-static strs
+  (LT2x).**
+- **`iter_mut()` through adapters (LT2w).**
+- **A `Drop` view struct through an adapter (R6).**
+- **`zip` of an owning and a borrowing iterator, if VA29 refuses it
+  (LD216).**
+
+The corpora are as LT2-0 said: none of them has generic code.
+
+##### 38.29.12.6 The governing rule, again
+
+**The argument** (two lines). An LT2 rule acts only on a recorded
+admission. The checker records one only where U would have refused a
+type argument with "is a view, and a type parameter stands for a type
+that can be stored", or at a built-in method main doesn't have. So no
+program main or LT1 compiles has a record, and its checking, routing,
+own.rs judgements, instances and IR are main's.
+
+That includes the plain-view instances main already makes: `slice_str`,
+`vs_self`, `IntoIter<str>`, projections normalized at mono, and
+`*const str` closure parameters. The shared code LT2 touches is touched
+only behind a record:
+- `call_shared`'s routing;
+- own.rs's call arm and its new `Deref` arm, which acts on R9's
+  parameters only;
+- `targs_ok`'s `vs_self` exemption (LD225), which changes only for a
+  `Self` whose arguments hold a PVA, which main can't form;
+- gtraits.rs's `Sum<*const N>` (a bound `Sum<*const i64>` can't be
+  written; `l.sum` is reached with a view `rhs` only from an admitted
+  `sum`).
+
+`sum_ref_of` and `product_ref_of` are added outside every region.
+Neither is `pub`, and an unreached function isn't lowered
+(`mono::reached`), so programs' IR doesn't change. The check is
+§38.29.5's cmp.py run, plus jlib.rs's `views_region_changes_nothing`
+over programs that name `iter` but none of E's names (rest.md NIT 2).
+
+##### 38.29.12.7 Steps and sizes
+
+| Step | What, by file | Added (≈) |
+|---|---|---|
+| **LT2a**: the admission, the record, the backstop | check/plainargs.rs (new): the set, with each template's admitting parameters, keyed by the library's definitions (+130); `targs_ok`, generic.rs:252, the built-ins' records, LD224, LD225 (+110); hir.rs `Program.admitted`, mono.rs's admitted flag and the backstop (+140); R1's `pva_writable` (+40), R3′ (+70), R6 (+20); messages (+70); unit tests first (+220) | **+800** |
+| **LT2b**: the loans and the static judgements | borrow.rs `call_shared`'s children at admitted calls (+90); R9: the in-place walk (check/closures.rs, +120), the held placeholder (borrow.rs, +80), own.rs's `Deref` arm and R7's call arm (+60); unit tests (+160); test programs from the probes (+500 Kl, not counted) | **+510** |
+| **LT2c**: the library | as §38.29.7 (+580; VB63 lifted for the library's own `impl`s only; `sum_ref_of` outside the regions) | **+580** (+170 Kl) |
+| **Total** | | **≈ +1,890** (+170 library Kl) |
+
+LT2-0's total was ≈ +2,350. LT2-0c drops R2's walk (−190), R3's
+contexts (−200), R4 (−60) and R7's field arms (−70). It adds the record
+and the backstop (+250), R9's in-place walk (+120), and the set's table
+(+130). LT-S and LT1 were built at roughly half and two thirds of their
+estimates (rest.md NIT 2), so this is an upper figure.
+
+*LT2-0e*: LT2b merges after ownfix (LD242); LT2a's step includes the
+call-id debug assertion; what each step's build review must attack
+hardest is listed in §38.29.14.
+
+##### 38.29.12.8 Invariants for a reviewer to attack (replacing §38.29.8)
+
+1. **A record exists only where U would have refused, or at a new
+   built-in.** Attack: an admission site that records a program main
+   compiles (`slice_str`, `vs_self`, `into_iter_call` and projections
+   mustn't record).
+2. **Only the set's templates are instantiated with a PVA from a
+   record** (the backstop). Attack: a path from an admitted instance to
+   a program's template that mono doesn't mark: a vtable (the set has no
+   coercion), `H::Clone`'s dispatch, an operator's `impl`, `Drop` glue.
+3. **The audit's four facts hold for each template in the set.** No
+   sink, no store but `var self`'s own fields and `Fn` parameters, no
+   constructor bound, no `str`-holding bare-`T` field. Attack a template
+   in the table.
+4. **Every view a PVA call's result holds is a child of a view argument's
+   set** (R5), and own.rs calls none of its strs static (R7). Attack:
+   the implicit calls (`for`, `?`) and `vs_self` calls on `Iter<T>`.
+5. **R9's parameter is never a value.** Attack: a use the in-place walk
+   doesn't classify. It must refuse, not default to a read.
+6. **R3′**: no `[dyn]X` result of the set holds a view `X` that the
+   caller's `view_targets` doesn't see.
+
+##### 38.29.12.9 Decisions (decided by Claude, for Graham to review)
+
+- **LD220. Plain views are admitted only into the audited set of klc's
+  library templates. A program's templates, generic types and function
+  values keep U's refusal, "not yet" (LT2u).** Why: the coordinator's
+  ruling. Thirteen BLOCKERs said a program template's freedom (bounds,
+  sinks, owners, function values) can't be argued at its edges. The
+  set's bodies can be read, and they are what `xs.iter()` needs.
+  LD200's deferrals stand.
+- **LD221. Admissions are recorded (`Program.admitted`, mono's flag),
+  and every LT2 rule keys on the record.** Why: main already makes
+  view-like instances (rest.md B1), so type shape can't tell LT2's from
+  main's.
+- **LD222. The set is §38.29.12.1's table, each item audited, and
+  admitting only the parameters listed.** Why: a fixed list makes the
+  argument a reading of named bodies. Additions are plan changes.
+- **LD223. The admission sites are calls into the set (`targs_ok`,
+  explicit type arguments) and the five built-ins. Written types,
+  bounds, defaults and `dyn` arguments keep U's gate.** Why: rest.md
+  MINOR 2. Each kept gate is a cost, not a hole.
+- **LD224. A function value of a template with a PVA is refused.** Why:
+  core.md B8. A `fn` type carries no record.
+- **LD225. `vs_self` exempts `Self` only; an `impl`'s parameters bound by
+  `Self`'s type are judged by `targs_ok`.** Why: rest.md B2. Main's
+  `vs_self` types have storable arguments, so it is unchanged. *(As built
+  in LT2d, for every resolved `impl`, a program's included: LD413.)*
+- **LD226. The backstop after mono replaces LT2-0's R2 walk (LD204
+  withdrawn).** An admitted instance outside the set with a view-like
+  argument is an error. Why: it makes "the set reaches no sink"
+  checkable, and catches a program's generic `impl` reached through a
+  bound (x05's shape).
+- **LD227. R3′: the set's `[dyn]X` results need `X` view-free or
+  `lts_elem`, on the normalized type; `iter_of`'s static-in rests on its
+  one whole-target parameter.** Why: core.md B1–B3, narrowed to four
+  results.
+- **LD228. R4 is an audit fact; `Fn`-bounded parameters aren't a store
+  channel.** Why: rest.md MAJOR 1. A closure can't return a view (LD17)
+  or push one into a capture (m08) or through a view (LD78, m09).
+- **LD229. R5 routes an admitted call's result as children of every
+  view-holding argument (revising LD208).** Why: core.md B4's fail-closed
+  form. It costs nothing in the set.
+- **LD230. R6 refuses any PVA with drop code (revising LD209).** Why:
+  core.md B6. The adapters aren't drop holders.
+- **LD231. R7 acts on admitted calls only, with no field or payload
+  arms. LT2 assumes ownfix (§38.33) for `vs_self` trait results.** Why:
+  the audit finds no `str` field to guard. m01 is main's hole and
+  ownfix's fix.
+- **LD232. R9's parameter is read in place only (revising LD212).**
+  Why: core.md B9 and rest.md B3. A `*const str` that escapes as a value
+  would break E3′'s "a `*const str` views static storage" for every
+  concrete callee.
+- **LD233. `sum_ref_of` and `product_ref_of` live outside every region,
+  beside `sum_of`.** Why: rest.md MINOR 1 (l01 names no region name).
+- **LD234. `copied()` and `cloned()` take `*const T` items only.** Why:
+  rest.md NIT 1. `Copied`'s binding is `*const T`, and an `IterMut` is
+  R1's refusal.
+- **LD235. LD205 is withdrawn: `T: 'static` stays LT1's (parsed,
+  ignored).** Why: no PVA reaches a program's template, and the set
+  writes none.
+- **LD236. `peekable()` and `Peekable.next` are in the set, but `peek`
+  and `next_if` aren't.** Why: `peek`'s view of a view has no
+  placeholder at the caller, and `next_if`'s bound is a store channel.
+- **LD237. LT2u (program templates) is a later step, with core.md
+  B1–B9 as its first probes.** Its likely rules are: the sink test on
+  template types (core.md B7's fix), routing from every view argument
+  (B4), stores by any other view argument (B5), drop code (B6), and
+  function values (B8). Why: the coordinator's ruling. Its argument
+  needs its own rounds, as V-a's did.
+
+Superseded or revised: LD201 (the sites: LD223), LD203 (the recheck
+part stands; "templates are not checked again" now holds for the set by
+audit), LD204 (LD226), LD205 (LD235), LD206 (LD227), LD207 (LD228),
+LD208 (LD229), LD209 (LD230), LD210 (LD231), LD212 (LD232), LD213 (with
+LD234, LD236), LD218 (its product gains the reviews' shapes, for LT2u).
+LD200, LD202, LD211, LD214–LD217 and LD219 stand.
+
+##### 38.29.12.10 The least-certain parts
+
+1. **The record's completeness and its exclusiveness.** The record must
+   be made at every admission (a missed one leaves R5, R7 and R9 off: a
+   use after free), and only there (an extra one changes a program main
+   compiles). Implicit calls (`for`'s `next`, fix OP's operators) and
+   `vs_self` calls on `Iter<T>` are where to look.
+2. **The audit itself.** The set is about 60 functions. The table's
+   four facts were checked by reading lib/prelude.kl and lib/iter.kl at
+   lt2 and grepping for sinks. A later library edit must keep them, and
+   a unit test lists the set's functions and fails on a `box`, raw form
+   or `unsafe` in their bodies.
+3. **R9's in-place walk.** The new walk must refuse every use it doesn't
+   classify. The held placeholder for a non-struct target is new to
+   borrow.rs, as LT2-0 said.
+4. **R6 and VA29 on the set's instances.** The costs (a `Drop` view
+   struct through an adapter, `zip` of an owning and a borrowing
+   iterator) are unmeasured.
+5. **ownfix's form.** LT2 assumes a `vs_self` trait call's `str` result
+   is judged by the `impl`'s function. If ownfix chooses the fail-closed
+   form instead, R7 is unaffected, but `Words`' items through concrete
+   `next` calls become non-static, as they should.
+
+**Status** (LT2-0c): see §38.29.13's.
+
+#### 38.29.13 LT2-0d: the verifications' answers
+
+The verifications of LT2-0c are in ~/.cache/kl-lt2-review:
+- verify-core.md (probes core2/): 1 BLOCKER, 1 MAJOR, 2 MINOR, 2 NIT.
+  It confirms core.md's B1–B8 closed.
+- verify-rest.md (probes rest2/): 0 BLOCKER, 1 MAJOR, 5 MINOR, 3 NIT.
+  It confirms rest.md's B1–B3 and MAJOR 1 closed, and LD228's argument
+  checked (m11–m16).
+
+The answers follow the coordinator's rulings, as LD238–LD249, and they
+amend §38.29.12.
+
+| Finding | Answer |
+|---|---|
+| core V1 (BLOCKER): a pre-typed closure or fn item given to `filter` etc. gets a non-static `*const str` | **R9 literal only** (LD239): at each of the set's positions listed below, the `Fn` argument must be a closure literal written at the call; anything else is "not yet" (`s30`) |
+| core V2, rest MAJOR 1: `collect::<Option<[dyn]str>>()` / `Result` | **R3′ on the whole result** (LD240): walk every admitted call's normalized result type (`s31`, `s32`) |
+| core V3: `iter()` and `dyn` coercions | **`iter()` applies the slice check itself; a coercion isn't an admission** (LD241) |
+| core V4, rest NIT 3: ownfix | **LT2b merges after ownfix** (LD242), a prerequisite in §38.29.12.7 |
+| core V5, rest NIT 2: the table | **completed** below |
+| core V6, rest NIT 1: span keys | **records keyed by a call id** (LD249) |
+| rest B1's g08 | **the record is made at `targs_ok`'s final fallthrough only** (LD238); g08 is the governing probe `g09` |
+| rest MINOR 1: `&*x` | **R9 refuses any address through its parameter** (LD243, `s33`) |
+| rest MINOR 2: `IntoIter`/`BoxIter` from an admitted instance; flag on reach | **"not yet", with its own text, and the flag set on every reach** (LD244, `c17`) |
+| rest MINOR 3: `sum_ref_of` against R8 | **the binding privilege is klc's library files'** (LD248) |
+| rest MINOR 4: costs c05–c11 | **`max`/`min` join the set with the `Ord` argument** (LD245, `w25`). R6 counts no type parameter (LD247, `w26`). c06, c07, c08, c09 and c11 are listed costs. |
+| rest MINOR 5: `copied()` over view-struct items | **argued both ways** (LD246): `s34` refused (sound), `c13` refused (a cost) |
+
+##### 38.29.13.1 The rules, amended
+
+- **The record** (LD238, LD249).
+  - **Where it is made.** `targs_ok` records an admission only at its
+    final fallthrough. That is the point where `type_arg_ok` would
+    report U's refusal, after `vs_self`, `rule_template`, J's
+    `pending_arg`, V-a's `view_pending` and `slice_str` have each
+    declined. So g08's `any(&f)` with `F = *const {closure}` (J's) makes
+    no record.
+  - **How it is keyed.** A record is keyed by a **call id**, not a span.
+    The checker gives every call node it makes a `CallId`: a new field
+    `call: Option<CallId>` on `hir::Expr`, set for `H::Call` and
+    `H::DynCall`. mono's clones keep it, so an instance's calls keep
+    their template's ids. `Program.admitted` is a set of call ids, plus
+    the closure literals of R9.
+  - **The flag.** mono sets the admitted flag on an instance at every
+    reach from an admitted instance, not only when it makes the
+    instance. The flag is propagated to a fixpoint, since an instance
+    may first be made on main's path (`IntoIter<str>.next`).
+- **The admission sites** (LD241). The sites are those of §38.29.12.1,
+  and nothing else:
+  - **A coercion is not an admission.** check/dyn_.rs's LD63
+    `targs_ok` on a selected generic `impl` keeps U's refusal for a PVA
+    (`&v.iter().copied()` as a `*dyn Iterator<Item = i64>` is refused).
+  - **`iter()` checks its receiver.** The built-in runs the slice check
+    concrete code runs ("this slice would view each element, and an
+    element `X` holds views: a view of it is a view of a view"). It
+    admits `T` only when `T` is one of: view-free; a `str` with an E3′
+    receiver (`[dyn]str`, `[N]str`, a `[]const str`); or a held target
+    (`[dyn]Rest`, LD86). `[dyn](str, i64).iter()` and
+    `[dyn]Option<Rest>.iter()` are refused.
+- **R3′ on the whole result** (LD240, replacing LD227's list).
+  - At every admitted call, the result type is walked after
+    substitution and normalization, with projections resolved and klc's
+    `FromIterator` rules unfolded as `from_iter_rule` does.
+  - The walk goes through `Option`, `Result`, tuples and the library's
+    instances. Each `[dyn]X`, `[N]X`, `box X` or `box []X` it reaches
+    must have `X` view-free or `lts_elem`.
+  - `Iter<T>`'s whole-target rule (with LD241's check) stays as it was.
+  - So `Option<[dyn]str>` and `Result<[dyn]str, E>` are refused, while
+    `Option<[dyn]*const i64>` is a tracked view.
+- **R9** (LD239, LD243).
+  - **Literal only.** The set hands concrete code a view of an item
+    (`pred(&x)`, `f(&x)`) at these positions:
+    - `Filter.next` and `next_back`; `TakeWhile.next`; `SkipWhile.next`;
+      `Inspect.next` and `next_back`;
+    - `find`, `rfind`, `partition`;
+    - `max_by_key`, `min_by_key`, `max_by`, `min_by`;
+    - the provided methods that build these (`filter`, `take_while`,
+      `skip_while`, `inspect`).
+
+    At each, when the substituted parameter type is `*const X` with `X`
+    holding a plain view, the `Fn` argument must be a closure literal
+    written at the admitted call. Only such a literal is checked under
+    R9. A closure variable, a fn item or a function value there is
+    refused: "not yet: give `filter` a closure here, `|w| keep(*w)`".
+  - **Why only these.** The re-audit found no other position.
+    - `map`, `filter_map`, `map_while`, `flat_map`, `scan`, `for_each`,
+      `fold`, `reduce`, `any`, `all`, `find_map` and `position` pass the
+      item by value. A by-value `str` parameter is never static
+      (own.rs), and a `*const i64` one is a plain view parameter.
+    - `PartialOrd`'s `lt(self, other: *const Self)` under `max`/`min`
+      reaches either the built-in `str` order or a program's concrete
+      `partial_cmp` of a view struct, whose `*const Rest` is V-b1's held
+      view.
+  - **No address.** R9's refusals include `&*x`, `&**x` and any address
+    of a place reached through `x` (x08's `keep(&*w)`).
+- **R6 counts no type parameter** (LD247). `drop_runs_code` returns true
+  for a `Type::Param`. R6 judges an admission inside a template with the
+  template's own type parameters counted as having no drop code. Such a
+  parameter can never stand for a plain view (LD220), so its drop reads
+  none. So `v.iter().filter(|x| **x == k)` inside `fn f<T>` is a win
+  (`w26`, rest2's c10).
+- **`IntoIter` and `BoxIter`** (LD244). They are not added to the set.
+  `next` audits trivially, but `next_back` calls `set_dyn_len`'s raw
+  length write, which doesn't. The backstop's library branch is a
+  user-facing "not yet: `chain` can't take `into_iter()` beside a
+  borrowing iterator (`IntoIter<str>`): collect one side first", not a
+  klc bug (`c17`, rest2's c09).
+- **The binding privilege** (LD248). A view in a bound's binding is
+  allowed in klc's library files: the built-in modules' positions,
+  located as `jlib::regions` locates them. It isn't tied to the views
+  region, so `sum_ref_of` and `product_ref_of` check outside every
+  region. Programs keep main's refusal.
+- **`max`/`min` in the set** (LD245). Iterator's `max` and `min` join
+  the set, with `Ord.max`, `Ord.min` and `Ord.clamp`, `PartialOrd`'s
+  provided `lt`, `le`, `gt`, `ge`, and `PartialEq`'s `ne`. The argument:
+  - **Which items pass the bound.** `Self.Item: Ord` admits a plain-view
+    item only where Kl orders one: `str` (built-in byte order), or a
+    program's view struct with its own concrete `Ord`/`PartialOrd`
+    `impl`s. No `*const T` or slice is ordered (VB19), and those are
+    concrete code.
+  - **What the bodies do.** They only compare, with results `bool` or
+    `Ordering`, never a view. They drop the item not returned (R6
+    refuses drop code) and return one of the items they were given (R5
+    routes children).
+  - **What the audit finds.** No sink, no store, no constructor.
+
+  So `v.iter().copied().max()` is a win (`w25`), and `v.iter().max()`
+  (view items) stays VB19's refusal.
+- **`copied()`/`cloned()` over view-struct items** (LD246). The two
+  cases:
+  - **`rs.iter().copied()` over a `[dyn]Rest`** gives items that are
+    copies of `Rest`s, which view `t`. R5 makes `it.next()`'s result a
+    child of the receiver's set.
+  - **What that set holds.** By LT-S's invariant 30, `rs[..]`'s variable
+    (a slice of view structs, a rule 4 target, LD86) holds `rs`'s held
+    set. `Iter<Rest>` and `Copied<..>` hold that variable. So the item is
+    a child of `t`'s loans: `t = ..` while the item lives is refused
+    (`s34`, rest2's x06; rustc E0506).
+  - **The cost.** It is also a child of `rs`'s place loan, so `drop(rs)`
+    while the copied item lives is refused (`c13`, rest2's x06b). rustc
+    accepts that.
+  - **How a later step could lift it.** It would need `Copied.next`'s
+    result typed as V-b1's held copy of the element's held set (the
+    `Copy` class, without the place loan), routed by R5 for `Copied` and
+    `Cloned` only. It isn't designed here. Fail-closed is LT2's choice.
+- **ownfix is a prerequisite** (LD242). LT2b (R7) merges only after
+  ownfix (§38.33) has merged into main, and LT2b's R7 unit tests include
+  m01's shape. LT2a and LT2c don't depend on it.
+
+##### 38.29.13.2 The audit table, completed (V5, NIT 2)
+
+These amend §38.29.12.1's table:
+- **Iterator's provided methods in the set** are those listed there,
+  plus `flat_map`, `scan` (`St` and `B` not admitted), `max`, `min`
+  (LD245), and the `Ord`/`PartialOrd`/`PartialEq` provided methods
+  above.
+- **The `DoubleEndedIterator` `impl`s in the set** are `Rev`'s,
+  `Peekable`'s (`next_back`), `Map`'s, `Filter`'s, `FilterMap`'s,
+  `Inspect`'s and `Chain`'s (E's region), and `Iter`'s and `Bytes`'s.
+  Each calls `next_back` on its own `iter`, `take`s its own `peeked`, or
+  calls its closure as the `next` above does.
+- **Closures defined inside the set's templates** (`collect_option`'s
+  and `collect_result`'s `map_while` closures) are in the set for the
+  backstop. Their bodies match the item and write a captured
+  `failed`/`err` of their template: no sink, and a `Result`'s error `E`
+  is a storable type argument (an `E` holding a plain view would be a
+  PVA in `collect_result`'s `E`, which isn't admitted).
+- **The `FlatMap` audit.** `cur: Option<U>` holds the closure's result,
+  which LD17 keeps view-free.
+- **A unit test.** It lists the set's functions, matches them against
+  this table, and fails on a `box`, raw form, `unsafe`, `alloc` or
+  global in their bodies.
+
+##### 38.29.13.3 The verdicts, again
+
+The probes are ~/.cache/kl-lt2-tmp/probes, 84 programs. There are 14
+more than LT2-0c's, copied from core2/ and rest2/ and renamed:
+- **G:** `g09` (rest2 g08).
+- **S:** `s30` (core2 v02), `s31` (core2 v01), `s32` (rest2 x07), `s33`
+  (rest2 x08), `s34` (rest2 x06).
+- **W:** `w25` (c05), `w26` (c10).
+- **C:** `c13` (x06b), `c14` (c06), `c15` (c07), `c16` (c08), `c17`
+  (c09), `c18` (c11).
+
+| Category | Today (main, LT1) | LT2 | rustc | Count |
+|---|---|---|---|---|
+| W | refused | accepted, rustc's output | accepts | 19 |
+| S | refused | refused | refuses | 33 |
+| C | refused | refused | accepts | 25 |
+| G | accepted | accepted, the same output | accepts | 7 |
+
+The costs added to §38.29.12.5's list:
+- **A pre-typed closure, fn item or function value** at R9's positions
+  (LD239).
+- **Program `Sum`/`Product`/`FromIterator` `impl`s** for the set's
+  consumers: a program's generic `sum<I>` reached by the backstop (`c14`,
+  LT2u).
+- **`extend` and the other `[dyn]` methods** given a set iterator
+  (`c15`).
+- **`collect` of static strs into `[dyn]str`** (`c16`). R3′ refuses
+  every bare `str` element, static or not, until LT2x.
+- **`IntoIter`/`BoxIter` beside a set iterator** (`c17`).
+- **`iter_mut()` over view structs or strs** (`c18`): `IterMut`'s `T`
+  admits no PVA.
+- **A copied view-struct item outliving its owner** (`c13`).
+- **A coercion of a set iterator to `*dyn Iterator`** (LD241).
+
+**Size.** About +170, so the total is **≈ +2,060** (+170 library Kl):
+- LT2a: +900 (the call id +60, R3′'s walk +20, `iter()`'s check +20);
+- LT2b: +560 (R9's literal check +30, the address refusals +10, R6's
+  parameters +10);
+- LT2c: +600 (the binding privilege, the `Ord` entries).
+
+##### 38.29.13.4 Decisions (decided by Claude, for Graham to review)
+
+- **LD238. A record is made only at `targs_ok`'s final fallthrough,
+  after every existing exemption.** Why: rest2's g08. "Only where U would
+  have refused" must be literal.
+- **LD239. At the set's positions that hand concrete code a view of an
+  item, an `Fn` argument whose parameter is `*const X` (`X` holding a
+  plain view) must be a closure literal at the admitted call.** Why:
+  core V1. Only a literal is checked under R9, and a pre-typed closure or
+  fn item reads `*w` as E3′ static.
+- **LD240. R3′ walks every admitted call's whole normalized result
+  (replacing LD227's list).** Why: core V2 and rest MAJOR 1. klc's
+  `FromIterator` rules wrap `[dyn]X` in `Option`/`Result`.
+- **LD241. `iter()` applies the slice check itself; a `dyn` coercion's
+  selected `impl` is not an admission site.** Why: core V3. The built-in
+  forms no slice expression, and a coercion makes a vtable instance with
+  no record.
+- **LD242. LT2b merges after ownfix (§38.33).** Why: R7 assumes ownfix's
+  `vs_self` judgement (core V4, rest NIT 3).
+- **LD243. R9 refuses any address through its parameter (`&*x`,
+  `&**x`).** Why: rest MINOR 1. `&*w` is a `*const str` equal to `w`.
+- **LD244. `IntoIter`/`BoxIter` reached from an admitted instance are a
+  user-facing "not yet", and the admitted flag is set on every reach, to
+  a fixpoint.** Why: rest MINOR 2. `next_back`'s raw length write
+  doesn't audit trivially, and instances are made once per key.
+- **LD245. Iterator's `max`/`min` and the `Ord`/`PartialOrd`/`PartialEq`
+  provided methods join the set.** Why: rest MINOR 4's c05. The `Ord`
+  bound admits only ordered items, and the bodies compare, drop and
+  return given items.
+- **LD246. `copied()`/`cloned()` over view-struct items route by R5's
+  children; x06b's cost stays until a held-copy route for `Copied`/
+  `Cloned`.** Why: rest MINOR 5. Fail-closed keeps x06 refused.
+- **LD247. R6 counts a template's own type parameters as having no drop
+  code.** Why: rest2's c10. A template's parameter can't stand for a
+  plain view (LD220).
+- **LD248. The binding privilege (R8) is klc's library files', not the
+  views region's.** Why: rest MINOR 3. `sum_ref_of` lives outside every
+  region.
+- **LD249. Records are keyed by a call id on `hir::Expr`.** Why: core V6
+  and rest NIT 1. A span collides with `for`'s implicit `next`, and can
+  be zero-width.
+
+The least-certain parts are §38.29.12.10's. Item 1 (the record) is now
+also about the call id's survival through mono's clones and every
+`H::Call` the checker makes outside `call_with_type_args`. Item 3 now
+covers R9's literal-only check at the provided methods, which must see
+the argument's syntax at the admitted call.
+
+**Status** (LT2-0d): see §38.29.14's.
+
+#### 38.29.14 LT2-0e: the final verification's NITs, and what the build reviews must attack
+
+The final soundness verification of LT2-0d is
+~/.cache/kl-lt2-review/verify-core2.md (probes core3/). It found 0
+BLOCKER, 0 MAJOR, 0 MINOR and 3 NIT, and judged LT2 ready to build.
+These answers amend §38.29.12 and §38.29.13. The decisions are numbered
+from LT2's build range, LD400–LD449.
+
+- **NIT 1: R3′ stops at closures** (LD401).
+  - **The rule.** LD240's walk of an admitted call's result doesn't
+    descend into a closure's captures (a closure struct's fields).
+  - **Why.** Concrete code lets a closure own only static strs or
+    view-free owners: LTSf-5 refuses moving an owner of views into a
+    closure, and own.rs judges a moved `[dyn]str`. So a `[dyn]str` there
+    hides nothing.
+  - **The probe.** `w28` (core3's n1) is `Words { .. }.map(move |w|
+    names.len + w.len).sum()`, with `names` a static `[dyn]str`. It is a
+    win: rustc prints `6`.
+  - **`collect_result`'s `E`, corrected** (§38.29.13.2's sentence was
+    wrong). An `E` holding a plain view *is* admitted, through
+    `collect_result`'s inner calls (an `Item = Result<A, str>` gives
+    `E = str`). That is sound:
+    - the user's result `Result<V, str>` is a child of `self` (R5) and
+      its strs are non-static (R7);
+    - the library closure's `err = Some(e)` writes a local of its own
+      instance.
+- **NIT 2: every call the checker builds gets a call id** (LD249,
+  completed). A missing id on a view-returning call turns R5 and R7 off.
+  - **Where ids go.** The checker sets the id on every `H::Call` and
+    `H::DynCall` it makes, not only in `call_with_type_args`:
+    - check/traits.rs `trait_call_on`, which includes `for`'s implicit
+      `next` (check/iter_for.rs `iterator_loop`) and the receiver calls of
+      `count`, `sum`, `collect`, ...;
+    - the call J builds under `j_temp` (traits.rs:537, the hidden `var`
+      receiver of `any`/`find`/`position`/...);
+    - check/user_ops.rs's operator calls (`H::Call(ops.., [L, R], ..)`:
+      `==`, `!=`, `<`, `[]`, `?`'s `From`), checked by `implicit_call_ok`;
+    - E's rule calls (`from_iter_rule`'s `collect_option`/
+      `collect_result`, `unzip_of`) and gtraits.rs's `Sum`/`Product`
+      dispatch, which mono_traits.rs makes inside admitted instances (the
+      flag covers those);
+    - the built-ins `iter()`, `iter_mut()`, `bytes()`, `copied()`,
+      `cloned()`.
+  - **The debug assertion, in LT2a's build step.** After checking, every
+    `H::Call` whose type arguments, or whose `impl`'s parameters as
+    `Self`'s type binds them, hold a plain view argument has an id in
+    `Program.admitted`, or was taken by one of `targs_ok`'s exemptions
+    (recorded as such in debug builds). A miss is a klc bug. It runs over
+    tests/run, tests/fail, the probes and LT2's corpus.
+- **NIT 3: operators into the set's provided methods** (LD400).
+  - **What's new.** `Ord.max(a, b)`, `Ord.min` and `Ord.clamp(a, lo, hi)`
+    on a program's view struct (with its own `PartialEq`/`Eq`/
+    `PartialOrd`/`Ord` `impl`s) are admissions into the set (LD245), so
+    they are wins. Their results are one of the given items, routed by
+    R5 as children of every argument.
+  - **A correction.** `a != b` on such a struct already compiles on main
+    and LT1 (checked: `true ab`), so it is main's path and makes no
+    record (LD238). The verification took it to be refused today; it is
+    not a new win.
+  - **The probes.**
+    - `w27`: `a != b`, `Ord.max` and `Ord.clamp` on `Rest`, printing the
+      chosen item's `s`. rustc prints `true cd cd`.
+    - `s35`: `Ord.max(a, b)`'s result used after `drop(t)`. rustc refuses
+      with E0505. LT2 refuses it by R5.
+
+The probes now number 87 (results.txt):
+
+| Category | Count |
+|---|---|
+| W | 21 |
+| S | 34 |
+| C | 25 |
+| G | 7 |
+
+**What the build reviews must attack hardest** (added to §38.29.12.7's
+steps; every LT2a and LT2b review brief names these):
+1. **The call ids' completeness** (NIT 2's list and its debug assertion).
+   Look for any call the checker makes without an id, and any clone
+   that drops one.
+2. **R9's literal-only check** (LD239) at every position in
+   §38.29.13.1's list, and **its in-place walk** (LD232, LD243). Any use
+   the walk doesn't classify must be refused, never read.
+3. **The held placeholder for non-struct targets** (R9's
+   `*const *const i64` and `*const str` parameters). It is new to
+   borrow.rs, which has made one only for views of view structs and
+   rule 4 targets.
+4. **ownfix before LT2b** (LD242). LT2b's merge waits for ownfix's merge
+   into main, and LT2b's R7 tests include m01's shape.
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD400. A call of the set's provided `Ord`/`PartialOrd`/`PartialEq`
+  methods through an operator or `Ord.max`-style call is an admission
+  like any other, where U would refuse it.** `!=` on a view struct
+  compiles today and stays main's path. Why: LD245 put these methods in
+  the set, and the record must follow the same rule (LD238) whatever
+  syntax makes the call.
+- **LD401. R3′'s walk stops at closure captures.** Why: a closure can
+  own only static strs or view-free owners (LTSf-5, own.rs), so a
+  `[dyn]str` it holds hides no view (`w28`), and walking it would be a
+  needless cost.
+
+**Status**: designed (LT2-0, revised in LT2-0c, LT2-0d and LT2-0e after
+the design reviews and their verifications); the final verification
+judged it ready to build. Built: §38.29.15.
+
+#### 38.29.15 LT2 as built (LT2a, LT2b, LT2c)
+
+Built on `lt2` from a4bc99a (main 128c315 + LT1), main (e76c487, LT1
+merged) merged in before the final checks. Commits: LT2a1 (bbe344c), LT2b1
+(6083fa2), LT2c1 (fc46412), the merge (9f3e89d), LT2c2 (ad1b1ac), and this
+record. ownfix (§38.33) isn't in main: LT2b was built anyway (LD242); its
+R7 test of m01's shape is in src/lt2_tests.rs, `#[ignore]`d until ownfix
+merges (main and LT2 accept m01, a use after free that is ownfix's).
+
+**What was built, by step.**
+- **LT2a** (admissions off, governing-equal: cmp.py OLD = LT1's klc,
+  11,493 builds identical, 0 refused, 0 IR, 0 diagnostics differences).
+  - The call id (LD249, LD403): `H::Call(f, targs, args, CallId)` and
+    `H::DynCall(.., CallId)`. Every construction site gives one: the
+    checker a fresh one (`Globals::call_id`; `take_call` hands the id
+    `generic_args` used to its caller's `H::Call`), klc's later passes
+    `CallId::NONE` (mono's dispatch: the admitted flag covers it). mono's
+    clones and `resolve_trait_call` keep it.
+  - check/plainargs.rs: the set (`SET`, 100 templates by identity:
+    `$prelude.Iterator::map`, `$prelude.Iterator for $iter.Map::next`,
+    ...), each with its admitting parameters; `is_pva`; R1's
+    `pva_writable` (`holds_writable` plus view instances' fields, enum
+    instances' payloads, any `*dyn`/`*const dyn`; a closure is V-a's);
+    R6's `drop_code` (a type parameter counts as none, LD247); R3′'s
+    `hidden_owner` (the whole result through `Option`, `Result`, tuples
+    and the library's instances, not into a closure: LD240, LD401).
+  - The admission: `targs_ok`'s final fallthrough only (LD238), with the
+    call's context (`admit_next` set by `generic_args`, taken by `infer`
+    so that no call nested in the arguments sees it, given to `settle`;
+    `implicit_call_ok`'s operators, LD400; `unzip`'s and the built-ins'
+    `targs_ok_at`). `vs_self` exempts `Self` only; the resolved `impl`
+    function's parameters as `Self`'s type binds them are judged (LD225:
+    `Iter<str>.next()` admits `T = str`).
+  - mono.rs: every `instance` reach is an edge; the admitted instances
+    are those an admitted call reaches, to a fixpoint (LD244); the
+    backstop (LD226) refuses an admitted instance with a plain view for a
+    parameter its template doesn't admit, reported at the program's call
+    that started the chain ("not yet: `Money.sum<..>` would get a plain
+    view ... through klc's library", c14; `IntoIter`/`BoxIter` with their
+    own text; a klc bug for another library template). The debug recheck
+    skips admitted instances with a plain view and their callers (LD203).
+  - The debug assertion (NIT 2): every call of the set given a plain view
+    for a parameter it admits is recorded or was taken by an exemption.
+- **LT2b** (`plainargs::ENABLED`).
+  - R5 (borrow.rs `call_shared`, LD229 as LD405 refines it): an admitted
+    call's result is a child of each view argument's set: a view of a
+    value (`&it` for `var self`) gives its held set, any other view
+    argument (a slice `rs[..]`, a value) its own set.
+  - R7 (own.rs, LD231): a `str` an admitted call returns is never static.
+  - R9 (LD232, LD239, LD243, LD402): at the set's positions
+    (`R9_POSITIONS`), an `Fn` argument whose parameter is `*const X`, `X` a
+    plain view that isn't a held target, must be a closure literal; it is
+    recorded (`Program.admitted.closures`, by body), and walked
+    (`r9_walk`): the parameter only as the root of a read in place (`*x`,
+    `**x`, a field, an element); the parameter itself, any address through
+    it, a `for` by address over it, a binding by address from it are
+    refused. borrow.rs gives it a `ParamHeld` placeholder and a read in
+    place through it that placeholder; own.rs reads no `str` through it
+    as static.
+- **LT2c**: lib/iter.kl's `//# views` region (`Iter`, `IterMut`,
+  `Bytes`, `Copied`, `Cloned`, `iter_of`, `iter_mut_of`, `Bytes.of`), and
+  `sum_ref_of`/`product_ref_of` outside every region (LD233). jlib.rs:
+  the region's scan (`. iter (`, `. iter_mut (`, `. bytes (`, `. copied
+  (`, `. cloned (`, and its types after `iter .`), which loads E's and J's
+  too (LD410). check/iter_for.rs `views_method`, after every other method:
+  `iter()` with LD241's check (a plain view element only a `str` or a held
+  target) and `targs_ok_at` (U's rule for any other view element);
+  `iter_mut()` admitting no plain view element; `bytes()`; `copied()` and
+  `cloned()` on `*const T` items (LD234), R1 and R6 on the iterator and
+  `T`. The binding privilege in klc's library files (LD248); VB63 lifted
+  for the library's generic view structs' own `impl`s (LD214); gtraits.rs
+  and mono_traits.rs `Sum<*const N>`, `Product<*const N>` (LD215). Doc
+  entries for the five; the guide (chapters 10, 12, 21).
+
+**Checks** (at 805947a, klc built from it):
+- **The governing rule.** cmp.py over main e76c487's tree and LT1's guide
+  programs (1,957 programs, 11,493 builds: plain, `-g`, `--checked`, each
+  target), OLD = klc built from main e76c487: 11,493 identical, 0 newly
+  refused, 0 IR differences, 0 diagnostics differences; run output
+  differs only in paths.kl's address and escape_fixes (unlinked C, both
+  compilers), as every earlier run. The same against LT1's klc (26b34e0):
+  11,493 identical. (The first run found 104 programs' IR changed:
+  `sum_ref_of` placed before J's region had moved lib/iter.kl's later
+  lines, and so its bounds checks' locations; LT2c3 moved it to the
+  file's end.) LT2a alone, OLD = LT1's klc over 26b34e0's tree: 11,493
+  identical.
+- **The probes** (~/.cache/kl-lt2-tmp/probes, 87): the 21 W accepted with
+  rustc's output, the 7 G accepted with the same output, the 34 S and 25
+  C refused (c13 refused as designed; c17 by R3′, LD407). Against LT1's
+  klc the only verdict changes in the probes and the reviewers' (core,
+  core2, core3, rest, rest2: 79) are the W probes and the reviewers' wins
+  (rest2 c05, c10, l01, core3 n1), each newly accepted with rustc's
+  output; none newly refused. Of the reviewers' probes with a Rust twin,
+  the only one LT2 accepts and rustc refuses is rest m01 (main's, ownfix's).
+  As tests: tests/run/lt2_* (27: g02 left out, as main's debug recheck reports a false "klc bug" on its `into_iter().collect()` of strs, in main and LT1 alike) and tests/fail/lt2_* (59).
+- **LT2's corpus** (LD218, ~/.cache/kl-lt2-tmp/corpus: gen.py, 216
+  programs with Rust twins: 6 sources (a `[dyn]i64`, an array, a static
+  `[dyn]str`, a `Words` view struct iterator, a `[dyn]Rest`, `bytes()`) ×
+  9 shapes (`next`, `filter`, `skip`, `last`, `max_by_key`, `collect`,
+  `zip`, `count`, a program's `first_of<I: Iterator>`) × 4 follow-ups
+  (none, a read, a write, a free of the source while the result lives)):
+  120 accepted by both with the same output, 80 refused by both, 16
+  costs (12 a program's template, LT2u; 2 `collect` of `Words`' strs into
+  a `[dyn]str`, LT2x; 2 `bytes()` into a program's template), 0 accepted
+  that rustc refuses.
+- **The other corpora**: the V-b1 corpus (1,200), lt-progs (360) and the
+  boundary corpus (101): 0 verdict changes against LT1's klc.
+- **Compile time** (`--emit-ll`, x86_64, ms, main / LT2; the machine
+  loaded, load average 12–20): big201 18,574 / 18,842; big202 6,170 /
+  6,128; big203 best of three interleaved 51,897 / 50,576.
+- **Unit tests**: src/lt2_tests.rs 10 passed, 1 ignored (m01, until
+  ownfix); jlib.rs's 7 (`regions_change_no_ir` with the views region
+  among every region) passed.
+- editors/vscode-test: 85 + 13 + 53 passed.
+- cargo test at 614343e: release 225 passed, 1 ignored (m01) + suite
+  11,393 passed, 1 failed; debug the same. The failure: `klc doc`'s check
+  that `Enumerate`'s comment shows once found it 0 times, its `iter` (a
+  field) now linked to the new built-in `iter()`; LT2c5 links the five
+  built-ins only in their call form (LD412), after which the doc unit
+  tests (31) and the check's 25 expectations pass on `klc doc --lib`.
+- tests/ir.sums: +81 lines (the 27 new tests/run programs on 3 targets),
+  none changed or removed.
+- Board kits (614343e, not run): target/kl-board and
+  target/kl-board-checked (1,458 lines of MANIFEST each), target/kl-board-
+  baremetal and -checked, target/kl-native.tar.gz.
+
+**Decisions** (decided by Claude, for Graham to review; LD402–LD412):
+- **LD402. R9 covers `*const X` only where `X` is a plain view that isn't
+  a held target.** A `*const S` of a view struct or a rule 1 owner is
+  V-b1's and LT-S's held view, which concrete code (closure parameters
+  included) already follows with `ParamHeld`. Why: the hazards R9 answers
+  are E3′'s static `*const str` and the untracked `*const *const i64`;
+  neither is a held target, and refusing `|r| r.show()` over view-struct
+  items would be a cost for no reason.
+- **LD403. The call id is a field of `H::Call`/`H::DynCall`, not of every
+  `hir::Expr`.** Why: every construction site must then say which id it
+  gives (the compiler finds a missed one, NIT 2), and a non-call carries
+  none.
+- **LD404. U's refusal keeps its text for a program's template** (not
+  "not yet: a plain view through a program's template"). Why: the
+  narrowed scope's refusal is U's, unchanged, so main's refused programs'
+  diagnostics stay main's; the backstop and the built-ins say "not yet"
+  where LT2 itself refuses.
+- **LD405. R5's source per argument: a view of a value gives its held
+  set, a slice or a value its own set.** Why: the design's "held set (or
+  own set)" read as held-only let `drop(rs)` while `rs.iter()` lived (an
+  `Iter<Rest>` holding only `rs`'s elements' loans); its own set holds
+  the slice's place loan too. Items of `it.next()` stay children of what
+  `it` holds, never of `&it`, so two items coexist (`w15`). c13 stays a
+  cost, as designed.
+- **LD406. `bytes()` calls an associated function, `Bytes.of`, and the
+  types made when a region's `impl` signatures are compared are the
+  region's (`Enums::j_ctx`).** Why: a non-generic free function and a
+  concrete `Option<u8>` were lowered for every program loading the views
+  region, so a program naming its own `.bytes(` changed IR
+  (`views_region_changes_nothing` found it).
+- **LD407. R3′'s walk enters the library's instances' fields**, so
+  `chain` with an `IntoIter<str>` is refused at the call by R3′ (c17)
+  before the backstop would. Why: an `IntoIter<str>` field is a
+  `[dyn]str`; the verdict is the designed one, the text R3′'s.
+- **LD408. The admitted flag's edges are every `Mono::instance` reach,
+  with the reaching expression's admission** (dispatch, helper `impl`s,
+  drops, vtables included). Why: over-flagging only adds backstop checks,
+  and only programs with an admission have edges.
+- **LD409. The backstop reports at the program's call that began the
+  chain**, with mono's chain as notes. Why: B1's "at the user's call".
+- **LD410. The views region loads E's and J's regions.** Why: its `impl`s
+  of `DoubleEndedIterator` (E's) and the adapters it is used with.
+- **LD411. `iter()` judges its element by `targs_ok` (`targs_ok_at`)**, so
+  a view element that isn't a plain view (a closure) meets U's rule as a
+  call of `iter_of` would. Why: the built-in makes a call no `settle` sees.
+- **LD412. `klc doc` links `iter`, `iter_mut`, `bytes`, `copied` and
+  `cloned` to the built-ins page only in their call form (`` `iter()` ``).**
+  Why: a bare `iter` is usually a field (lib/iter.kl's adapters'); the
+  language server's hover is by the built-in's use, unchanged.
+
+**The set's required methods** (the rest review's NIT 4). `SET` also
+lists the declarations `Iterator::next`, `DoubleEndedIterator::next_back`,
+`FromIterator::from_iter`, `Sum::sum`, `Product::product`, `Ord::cmp`,
+`PartialOrd::partial_cmp` and `PartialEq::eq`. A call of one is admitted
+at the declaration; it runs the function `Self`'s `impl` gives, which is
+admitted itself only when it is a library `impl` of the set (LD414), or
+klc's built-in operation (numbers, `str`), or a program's concrete
+`impl` for a view struct (`vs_self`, concrete code). mono's backstop
+judges every instance reached.
+
+**Costs found by the built reviews** (added to §38.29.13.3's list):
+`for x in make().iter()` over a temporary (t01: the temporary is dropped
+at the statement's end; rustc keeps it for the loop), and a borrowing
+iterator in an `Option` (a08: "both an owner and a view").
+
+##### 38.29.15.1 Fix round 1 (LT2d)
+
+The built reviews (~/.cache/kl-lt2-review/built/core.md: 1 BLOCKER, 2
+MINOR, 3 NIT; built/rest.md: 1 BLOCKER, 7 MINOR, 9 NIT) found one
+BLOCKER, the same one: a program's generic `impl` on a library view
+struct got plain views judged by nothing. Answers (LT2d1, bac3fc9):
+- **BLOCKER** (core b03, v13; rest orphan4, orphan5, orphan9): two nets
+  (LD413).
+  - `targs_ok`'s `vs_self` branch judges the `impl`'s parameters, as
+    `Self`'s type binds them, for every resolved `impl`. `admit_ctx` gives
+    them with an optional identity: a plain view is admitted only into a
+    library `impl` of the set that lists the parameter, and meets U's
+    refusal anywhere else. A `Self` holding a plain view with no context
+    meets U's refusal too.
+  - A program's generic `impl` for one of klc's generic view structs
+    (`impl<T> Tr for iter.Iter<T>`, `iter.IterMut<T>`) is refused at its
+    declaration: "not yet: an `impl` of yours for klc's generic
+    `iter.Iter<T>`" (LT2u). Main has no such type.
+
+  Each net alone refuses all five probes and v01–v14 (checked with the
+  declaration net switched off).
+- **core MINOR 1** (h01): a call whose `Self`'s `impl` overrides the
+  declaration is admitted only when the overriding function is a library
+  `impl` of the set (LD414); a program's override admits nothing (U).
+- **core MINOR 2, rest M1** (o01, dyn_coerce): a coercion to a trait
+  object of a view instance whose selected `impl` has a plain view
+  argument meets U's refusal, as LD241 designed (LD415). Main's view
+  instances hold closure-held views only.
+- **rest M2**: the language server completes `iter` (sequences),
+  `iter_mut` (writable ones), `bytes` (`str`, String), `copied` and
+  `cloned` (iterators); lsp_tests `lt2_builtins_completion_hover`; the
+  guide's chapter 22 and editors/vscode/README.md.
+- **rest M4**: tests/fail/lt2_s14b (R5's form).
+- **rest M5**: tests/fail/lt2_f_r6a, lv1, im1, im2, cp1.
+- **rest M6**: OPEN_ITEMS §2's entry for g02's debug-recheck false "klc
+  bug" (main's).
+- **rest M7**: U's refusal of a type holding one of LT2's iterators gets a
+  note (LT2u) and a help that works (collect and pass `xs.into_iter()`,
+  or a function for the concrete `*iter.Iter<i64>`); the guide's row says
+  so.
+- **NITs**: the misplaced doc comment, the stale `bytes_of`, the warning
+  silencers, `admit_ctx`'s `Option`, the vacuous `admissions_off` test
+  (removed; `fix_round_1` added), jlib's `views_region` test, a doc test
+  of LD412, LD411/LD412's order, `SET`'s required methods (above), the
+  messages' internal names (`iter`, `iter_mut`, `bytes` for the
+  built-ins' functions; `iter.Iter` in "has no method"), the `box` text
+  for an adapter holding no closure, and t01/a08 among the costs.
+- **Tests added**: tests/fail/lt2_f_* (29: b01, b02, b03, b05, h01, o01,
+  v01–v14, orphan4, orphan5, orphan9, r6a, lv1, im1, im2, cp1,
+  dyn_coerce) and lt2_s14b.
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD413. A program's generic `impl` for klc's generic view structs is
+  refused at its declaration, and `vs_self` calls judge every resolved
+  `impl`'s parameters (U's refusal outside the set).** Why: the BLOCKER;
+  two nets, each sufficient, the declaration one main-neutral (main has
+  no library view struct). Cost: `impl<T> Tr for iter.Iter<T>` even for
+  storable `T` (Rust accepts it); a struct of the program holding the
+  iterator, or a function of the concrete iterator, is the way.
+- **LD414. When `Self`'s `impl` overrides the declaration, the call is
+  admitted only by the overriding function's identity in the set.** Why:
+  core MINOR 1: a program's override is a program template.
+- **LD415. A trait object coercion of a view instance whose selected
+  `impl` has a plain view argument meets U's refusal (LD241 as
+  designed).** Why: core MINOR 2, rest M1: its vtable's instances would
+  have no record and no backstop.
+
+**Main merged** (a984fb6: OWNFIX, merge 6500f98): own.rs's call arm is
+LT2's admitted-call arm first, then ownfix's `why_call` arms with the
+four-field patterns; tests/ir.sums the union; `r7_vs_self_m01` runs (m01
+refused). One expectation followed ownfix's text (lt2_f_v10: `iter.Bytes.rest`).
+
+**Checks after round 1** (at 6500f98 + LT2d3/LT2d4):
+- cmp.py, OLD = klc built from main a984fb6 (no `iter()`, ownfix's m01
+  refusal: checked), NEW = LT2's head, over a984fb6's tree and e76c487's
+  guide re-extracted (the rest reviewer's extraction; a984fb6 changed no
+  doc): 1,984 programs, 11,604 builds, all identical; 0 newly refused, 0
+  IR, 0 diagnostics differences; run output only paths.kl and
+  escape_fixes, as always. Before the merge, against e76c487's klc: 1,959
+  programs, 11,505 builds, all identical.
+- cargo test release and debug: 229 unit tests passed (r7_vs_self_m01
+  included, none ignored) + suite 11,488 passed, 1 failed: `klc fmt`'s
+  check of seven of the reviewers' probes added unformatted, fixed in
+  LT2d4 (`klc fmt --check` passes on every tests/run/lt2_* and
+  tests/fail/lt2_*; the suites weren't run again for it).
+- tests/ir.sums: the union with main's; +81 lines against a984fb6, none
+  changed or removed.
+- editors/vscode-test: 85 + 13 + 53 passed.
+- The probes: the 87 design probes as before (21 W with rustc's output,
+  7 G), every one of both reviewers' probes refused where rustc refuses
+  (m01 now too, by ownfix); the reviewers' probes with a twin: none
+  accepted that rustc refuses.
+- LT2's corpus: 120 / 80 / 16 costs, 0 accepted that rustc refuses. The
+  V-b1 corpus, lt-progs and the boundary corpus (1,661): 0 verdict changes
+  against a984fb6's klc.
+- Board kits rebuilt from the final head (not run).
+
+**Status**: built (LT2a, LT2b, LT2c), fix round 1 (LT2d); ownfix merged
+in, so LT2b's prerequisite (LD242) is met.
+
+### 38.31 LT-S's follow-ups (LTSfu)
+
+LT-S's fix verification (~/.cache/kl-lts-review/verify2.md, §38.24's
+"Round 2's verification") left three items, recorded in OPEN_ITEMS §1g
+as accepted costs with follow-ups. This section gives each its rule,
+written before the code, then what was built and checked. Branch
+`ltsfu`, from `lt1` 26b34e0; decisions LD300–LD319 (used: LD300–LD303).
+
+#### 38.31.1 Writes through an element's views in a `for` loop (item 1)
+
+**The finding** (verify2's MAJOR 1, probes r07, r07b, r08, r08b). `for x
+in &ws { x.w.push(1); }` with `ws: [dyn]W`, `W<'a> { w: *[dyn]i64 }`,
+and the same through a parameter (`fn g(a: *[dyn]W) { for x in a {
+x.w.push(3); } }`), are refused: "cannot append to `v` while a view of
+`v` is in use ... the `for` loop views it here". rustc accepts the
+`iter_mut` twins. The index forms (`ws[i].w.push(1)`, `let p = &ws[0];
+p.w.push(2)`, `a[0].w.push(3)`) are accepted.
+
+**The cause** is not the one the follow-up named. VB30's kinds walk
+(check/closures.rs `writes_through`) already counts a write through a
+view the element holds: `x.w.push(1)` gives `x.w` in a `Through`
+context, and a field's base takes it, so `x` is `WriteThrough` and the
+loop's lend is writable. Twelve forms were probed: a push, `[i] =`, `+=`,
+`clear`, `truncate`, a `var self` method, a call given `x.w`, a copy
+`let y = x.w`, a copy `let y = x`, a `match`/`if let` binding of a held
+`Option`, a closure, and a reslice. In each, a read-only view of `ws`
+live across the loop is refused against the loop's writable lend. The
+refusal came from the loop's own view, Vbf-14's reborrow (borrow.rs
+`H::ForEachRef`, site 6). It was an `Ev::Borrow` of `Place::View(sv0,
+[])`, made through **every** loan in the sequence view's set. For a rule
+4 target that set is the place loan **and the target's held set**
+(invariant 30: `&ws` is `Copy{d, held}`). So the loop made a child of
+each loan `ws` holds (`L_v`, `ws`'s loan of `v`), live through the loop.
+`x.w`'s value is the held snapshot `ht`, which holds `L_v` itself. A
+write through it was a write through a parent while its child lived.
+The index form never makes that child: `ws[i].w` reads `ws`'s variable
+at the leaf (`owner_place`), and `&ws[0]` copies the held set beside its
+place loan.
+
+**The rule (LD300).** The loop's own view is made through the sequence
+view's **place loans** only (VB62's `place_of`). This is LD85's form for
+a write to the owner: `Ev::Borrow { dst: sv, place:
+View(place_var(sv0), []), write: w }`. Everything else is unchanged:
+- the element view `x` is `Copy{bt, ht}`, with `bt` a borrow through
+  `sv` at the element (`x`'s place loans, `local_vs`'s `pl`);
+- `ht` is the held snapshot of `sv0` (`held_or_fail`, an inexact
+  `Part`: no record lies below a leaf, rule 3c), `x`'s held set;
+- `x` holds both (invariant 30 holds for every view a program has: `sv`
+  is the loop's own hold, not a value);
+- VB30's `w` decides whether the lend is writable.
+
+A sequence without a held set (every `for x in e` before LT-S, and any
+sequence whose view has no `place_of` entry, such as a call's result)
+has `place_var(sv0) == sv0`. Its loop is made exactly as before, so no
+program main compiles changes.
+
+**Which loans a write through `x`'s held views goes through.** `x.w`
+is read through `x`'s place loans (`bt`), and its value is `ht` at `.w`,
+inexact: the loans `ws` holds. A write through it goes through **those
+same loans**, the ones the index form's `ws[i].w.push(..)` writes
+through. No loan set and no per-path record changes. A write through a
+view changes none; a store of loans through `x` is V-b1's
+`Ev::HeldWrite`, static-only below a leaf (LD78), or VB45's for `*x =
+w`, keyed on `x`'s held snapshot, not on the loop's view.
+
+**Why it is sound (the argument to attack).**
+1. **The sequence stays held.** The loop's view still borrows the
+   sequence's place, through its place loans, and the borrow is
+   writable when the body writes through `x`. Every write to the
+   sequence conflicts with it as before: `ws.push`, `swap(&ws, ..)`,
+   `ws = ..` (LTSf-7's place write), a write through a copy of a
+   parameter `a` (Vbf-14's case: its copy holds `a`'s place loan), and a
+   write through a view of `ws` that another holder keeps (a loan of
+   `ws`'s place).
+2. **A held view never views the sequence or anything holding it.** A
+   loan is made before the holder that stores it is written. Storing a
+   loan of `u` (or of a part of `u`) into `u` writes `u` while that loan
+   lives, which main's write rule and rule 3's checks refuse (`ws.push(W
+   { w: &ws })`, `h.ws.push(W { w: &h })`). So the loans that elements
+   hold form no cycle, and a write through a held loan reaches places
+   apart from the sequence's buffer. If one did overlap the sequence, it
+   would conflict with the loop's place borrow, as any write does.
+3. **What a write through a held loan `L` invalidates is judged by `L`.**
+   Views into `L`'s place (`&x.w[0]`, `x.w[..]`, a binding of it) are
+   children of `L`, and a write through `L` conflicts with each live one,
+   in the same pass, across passes (a child kept in an outer variable),
+   across `break` and `continue`, in a nested loop or a closure. Copies
+   of `L` (`ws`'s element, `ht`, `h0`, a `let w2 = ws[0].w`) view the
+   owner `v`, whose header stays where it is. They stay valid, as in
+   main's index form (main accepts `w2.push(1); print(ws[i].w.len)`,
+   c1, and `let p = &ws[0]; w2.push(1); p.w.len`, c4). The held
+   snapshot `h0` is read on every pass, so `L` is live through the
+   loop, and a direct write to `v` there conflicts with `L`.
+4. **The per-iteration element can't outlive or alias what it writes.**
+   Anything that keeps `x` (a copy, a stored view, a closure) carries
+   `bt`, a child of the loop's view and so of the loan of the sequence's
+   place. A write to the sequence after the loop conflicts with it,
+   unchanged. `x`'s writes go through `ht`'s loans, which by 2 are of
+   places apart from the sequence; through `bt` it writes only its own
+   element.
+5. **The lend's kind is still VB30's.** A write through an element's
+   held view always makes `w` true (the twelve forms above, and the unit
+   test `held_writes_make_the_lend_writable`). So a read-only view of
+   `ws` can't live across a loop that writes through its elements'
+   views (Rust: `&ws` against `iter_mut`, E0502). A loop that only reads
+   keeps its read-only lend.
+6. **VB49 for owners (LTSf-6, LD92).** Through `*const [dyn]W`,
+   `[]const W`, a `*const [N]W` or `&ws` of a `let` local, `x` is
+   `*const W` and `x.w` has the read-only type. The write is refused by
+   type, as before; `ro_through_vs` isn't touched.
+7. **LTSf-7** (a whole assignment of a `holds_held` local writes its
+   place): unchanged. `ws = other` in the loop conflicts with the loop's
+   view, by 1.
+8. **V-b1's `held_write` and VB45's store-back**: unchanged, by the
+   paragraph above. `x.r = &x.w[0]` is refused ("through `x`, a `P` may
+   only take views of what it holds").
+9. **Parameters.** In `fn g(a: *[dyn]W)`, `a`'s place variable holds
+   the place placeholder and its held variable `H_a` (VB46). A caller
+   lends `ws`'s held set writably when `*[dyn]W` writes, and checks the
+   other arguments apart from it: `g(&ws, &v)`, with `ws` holding `&v`,
+   is refused as two views of `v` (`Ev::Args`). Inside `g`, `H_a` is
+   apart from the other parameters, as for `a[0].w.push(..)`.
+
+**What it accepts.** It accepts the twelve write forms above through
+`for x in &ws`, `for x in a` (a parameter), `for x in &arr` (`[N]W`),
+`for x in &*b` (`box [dyn]W`), `for x in &h.ws` (a marked struct's
+field), nested loops over `[dyn][dyn]W`, and view enums (`match *x {
+E.A(w) => w.push(1), .. }`), with `break` and `continue`. rustc accepts
+each `iter_mut` twin.
+
+Beyond the iter_mut twins, one family is Kl-only (LD301; *widened in
+LTSfu5*, the built review's MINOR 1). It is writes through **any copy**
+of an element's held view while other copies live. That includes the
+loop's own element view, interleaved with another copy's writes or
+before them:
+- c2, `let w2 = ws[0].w; for x in &ws { w2.push(1); print(x.w.len); }`:
+  rustc refuses the twin (`&mut *ws[0].w` borrows `ws` mutably, E0502);
+- the review's j01, `for x in &ws { x.w.push(1); } w2.push(2)`, and j02,
+  `for x in &ws { x.w.push(1); w2.push(2); x.w.push(3); }`: E0499.
+Main already accepts the same judgement by index (c1, c4), by Kl's copy
+semantics (§38.23's 43 Kl-only programs, V-b1's): writes through one
+copy of a writable view leave the other copies valid, by 3.
+
+**Not changed:**
+- by-value `for` over view-holding elements, a slice `[]W` included
+  (LD81; `for x in s` with `s: []W` isn't a view loop);
+- LD88's refusal of a view of a tuple, `Option` or plain-view element;
+- the loop over a call's result, which keeps the old form
+  (`place_var` falls back), failing closed.
+
+#### 38.31.2 An `Option` element read through a read-only owner (item 2)
+
+**The finding** (verify2's MINOR 1, probes r01, r05, r12, r14).
+`match b[0] { Some(x) => .. }` and `b[0].is_some()`, with `b: *const
+[dyn]Option<W>`, are refused: "can't copy `*b[..]` out of a read-only
+view: it holds a writable view". This is VB54 (V-b1, by type, at any
+depth) carried to owners by LD92. V-b1 refuses its own form, `match
+b.o` through `b: *const H`, the same way, and so does `match *p { W { w
+} => .. }` with `p: *const W` (probe o5, refused by main).
+
+**Is there a small sound rule?** VB54 refuses the copy because a view
+struct has no read-only form. A tuple or `Option` around one restores
+its writable view in the copy (q81, q82), and a `match` payload did the
+same (q69). But a `match` on a place (and `if let`, `while let`, and
+`is_some`/`is_none`/`is_ok`/`is_err`, which klc writes as a `match` with
+`_` patterns) copies its scrutinee only into its bindings, and check.rs
+already gives each binding VB49's read-only type when the scrutinee is
+reached through a read-only view (`ro_pat`). The copy itself is a
+temporary nothing else reaches. So the copy is harmless exactly when no
+binding's type, after the read-only type, still holds a writable view.
+That is the rule.
+
+**The rule (LD302).** For a `match` scrutinee that is a place reached
+through a read-only view (check.rs `ro_through_vs`: VB49, LD92):
+1. borrow.rs `match_expr` collects every arm's bindings. If none has a
+   type that writes (types.rs `view_writes`), the scrutinee is copied
+   without VB54's refusal;
+2. otherwise the refusal stays: a whole view struct or enum holding a
+   writable view (`Some(x)` with `x: W`), or a tuple or `Option` around
+   one (`x @ Some(_)`, `(x, n)`). It gets a pattern's help: "bind the
+   parts you read with patterns of their own (`W { w }` in place of a
+   name)";
+3. `if let`, `while let` and the `let` forms take `ro_pat` as `match`
+   does (check/option.rs `refutable_pattern`, `let_pattern`).
+
+The binding modes are unchanged: an owning part is still bound as a view
+(`*const T` through a read-only place, VB49's, read-only through it).
+
+**Why it is sound.** No binding can write: each one's type is read-only,
+or the copy is refused. (*Amended in LTSfu5*: this held only once LD304
+made a `[]const` of writable views read-only through its elements. An
+owner of plain writable views bound as a view through a read-only place
+was a `[]const *[dyn]i64`, and `view_writes` called it read-only while
+its elements wrote. That was a hole in main 128c315 already. Its elements
+are now read-only by type, §38.31.6 and §38.31.8. LD302's check never
+sees such a binding: it comes only from an owning scrutinee, matched in
+place.) Nothing else holds the copy (a scrutinee isn't
+a value a program has). The bindings take the scrutinee's loans: the
+held set at the leaf (inexact), or through a view of a view struct its
+held set at the part. So they keep those loans live for their uses, as
+reads. A write elsewhere to what they view conflicts as for any read
+view. A callee given the read-only owner and a writable view of what it
+holds is refused at the call (`Ev::Args`).
+
+**Point 3 changes no program main compiles.** Through a read-only view
+a plain view's place already has the read-only type, so `if let Some(p)
+= q.o` binds `p: *const ..` today (probe o7). A binding's type changes
+only where a view struct is destructured, and every such scrutinee was
+refused by VB54.
+
+**What it accepts.** `b[0].is_some()`, `match b[0] { Some(W { w }) =>
+w[0], None => 0 }`, `if let Some(W { w }) = b[0]`, `while let`, `match
+b[0].o { .. }` through an element, and V-b1's own `match b.o { Some(W {
+w }) => .. }`, `b.o.is_some()`, `match *p { W { w } => .. }`, `match
+b[0] { (W { w }, n) => .. }`. rustc accepts every twin (`match &b[0]`,
+default binding modes).
+
+**What it leaves (a cost).** Binding the whole view struct (`Some(x)
+=> x.w[0]`) stays refused. rustc binds `x: &W`. Kl's form of it would
+be a new binding mode, a non-owning view struct bound as a view
+(`*const W`) through a read-only place. That needs check.rs's `pattern`
+and borrow.rs's `bind` to place the binding through a view of an owner
+(`held_path_lts`), and lowering an address binding of a non-owning
+scrutinee. That is beyond a follow-up's size, so it is left, with the
+help above. `let (a, n) = b[0]` with several names copies into a hidden
+local (check/option.rs `let$`) and stays refused.
+
+q69 (`match *self { E.B(w) => w.push(9), .. }` through a read-only
+view) stays refused. Its error is now the read-only type's at `push`
+(E0596's), no longer the copy's (E0507's).
+
+#### 38.31.3 The texts (item 3)
+
+**LD303.** Code a message shows is valid code:
+- LD88's error quotes the loop as written, with its own name: `for y
+  in p`, `for x in &*b`, no longer always `for x in &..`;
+- its help indexes a base that isn't a postfix chain in parentheses:
+  `for i in 0..(*b).len { let x = (*b)[i]; .. }`. names.rs
+  `postfix_operand` keeps a name, a field chain, an index or a call as
+  it is and parenthesizes anything else;
+- main's loop note, which had the same flaw ("`for i in 0..*a.len`",
+  verify2's r08), now says `(*a).len`.
+
+Only refused programs' texts change.
+
+#### 38.31.4 Decisions (decided by Claude, for Graham to review)
+
+- **LD300. A `for` loop's own view is made through the sequence view's
+  place loans only** (LD85's form). Why: the held loans it also
+  reborrowed made writes through an element's held views conflict with
+  the loop itself (item 1). The sequence's own place stays held, and
+  writes through held loans are judged by those loans, as the index
+  form's are (§38.31.1's argument).
+- **LD301. Kl-only: writes through any copy of an element's held view,
+  the loop's element view's included, while other copies live** (c2, j01,
+  j02; *widened in LTSfu5*). Why: it is main's own judgement for the
+  index form (c1, c4, j01b), Kl's copy semantics. A write through one copy
+  of a loan leaves its copies valid, and conflicts with every child.
+  rustc refuses it (E0502, E0499).
+- **LD302. A `match` on a place reached through a read-only view copies
+  its scrutinee when every binding is read-only by type**; `if let`,
+  `while let` and `let` patterns take VB49's read-only binding types as
+  `match` does. Why: VB54's hazard is a writable view surviving in a
+  copy, and here the copy's only outlets are the bindings. Cost kept: a
+  whole view struct bound by name (rustc's `&W` binding), with a help
+  naming the pattern.
+- **LD303. Help texts quote code as written and parenthesize a
+  non-postfix base** (item 3, and main's loop note with the same flaw).
+  *LTSfu5* (the review's NIT 2): the help binds the loop's own name
+  (`for y in p` gives `let y = p[i]`), `x` for a slice or `_`.
+- **LD305. `&` of a place reached through a read-only view is a `*const`
+  of the place's declared type** (§38.31.9). Why: LD304's read-only types
+  for `[N]` and `box` leaked into the pointer's target, so `&b.vs` no
+  longer matched a `*const [2]*[dyn]i64` parameter (a regression against
+  main and rustc). Behind a `*const` everything is read-only all the way
+  down (LD92, `ro_through_vs`), so the declared type allows nothing more.
+  It is also main's typing exactly. The other option, accepting `*const
+  ro(U)` where `*const U` is expected, would add a coercion that main
+  doesn't have, and the pointer's type would differ from main's.
+- **LD306. A fixed array of view structs or enums holding writable views
+  is never copied out of a read-only view** (borrow.rs `writable_vs`
+  gains `[N]`, VB54). Why: a view struct has no read-only form, so
+  `ro_type` can't help. This was a use after free in main e76c487.
+- **LD307. An owning scrutinee matched in place through a read-only view
+  doesn't bind a view struct or enum holding a writable view whole**
+  (VB54's refusal, LD302's help). Why: the owning path skipped VB54, and
+  this was a use after free in main e76c487. §38.31.2 already claimed
+  the refusal.
+- **LD304. A `[]const`, a fixed array or a box of writable views,
+  read through a read-only view, is read-only through its elements**
+  (§38.31.6, §38.31.8: `ro_through_vs`'s `Index` arm over a `[]const`,
+  `ro_type` for `[N]` and `box`, and `ro_type` at an explicit `*`). Why:
+  it closes a use after free that main 128c315 accepts, by the simplest
+  rule. Rust's `&[&mut T]`, `&[&mut T; N]` and `&Box<&mut T>` write
+  nothing through their elements (E0596, E0507, E0508). Cost: main
+  programs that used such an element as a writable view are refused, as
+  rustc refuses them. (LTSfu5's second half, `view_writes` counting a
+  `[]const` of writable views as writing, was dropped in LTSfu7: it
+  refused sound programs main accepts, q01, q06.)
+
+#### 38.31.5 What was built, and the checks
+
+**The commits** (branch `ltsfu`, from `lt1` 26b34e0):
+- LTSfu1, this section's rules, written before the code;
+- LTSfu2, the code and the unit tests (src/ltsfu_tests.rs, 8 tests):
+  - borrow.rs `H::ForEachRef` borrows through `place_var(sv0)` (LD300);
+  - `match_expr` and `place_value` give the read-only copy (`ro_scrut`,
+    LD302);
+  - check/option.rs gives `ro_pat` to `if let`, `while let` and `let`
+    patterns;
+  - check.rs `elem_view_refused` and its loop call, and loans.rs's loop
+    note, with names.rs `postfix_operand` (LD303);
+- LTSfu3, the tests and the guide (chapter 6's owners paragraph, chapter
+  21's view-struct and owner lists);
+- LTSfu4, this record and OPEN_ITEMS §1g.
+
+Size: src +309 / −20, 212 of it the unit tests; tests and the guide
++642 / −6.
+
+**The tests.**
+- tests/run, each against a Rust twin in ~/.cache/kl-ltsfu-tmp/twins
+  with the same output:
+  - lts_fu_for_held_local: the write forms, through `&ws`;
+  - lts_fu_for_held_param: a parameter, and nested `[dyn][dyn]W`;
+  - lts_fu_for_held_owners: `[2]W`, `box [dyn]W`, a marked struct's
+    field;
+  - lts_fu_for_held_enum: a view enum's payload, `break`/`continue`, a
+    closure, an `Option` field;
+  - lts_fu_ro_match: item 2's element forms;
+  - lts_fu_ro_match_vb1: V-b1's own forms;
+  - lts_fu_kl_only_copy: LD301, whose twin rustc refuses (E0502).
+- tests/fail, 31 programs, each refused:
+  - lts_fu_uaf_* (16), the use-after-free attempts through item 1's
+    freedom: growing the sequence directly, by a swap, through a copy of
+    a parameter, through a view another holder keeps; a child of the
+    held view across passes, past `break`, past `continue`, in a nested
+    loop, in a closure, under a view enum's binding, through another
+    copy; a swap of the held `[dyn]`; a direct write; a store of a child
+    into the element; a callee given both; a read-only owner; clearing
+    an inner owner;
+  - lts_fu_ro_* (13), item 2's: writes through the read-only bindings
+    of `match`, `if let`, `while let` and `let`, and q69's form; whole
+    bindings (by name, `@`, inside a struct pattern, inside a tuple); a
+    binding kept, returned, or given to a callee with a writable view;
+  - lts_fu_texts and lts_fu_texts_note (LD303).
+
+**The checks.** They were run on LTSfu3, whose klc is the final one.
+- **The governing rule** (cmp.py, ~/.cache/kl-ltsfu-tmp/cmp; plain, `-g`
+  and `--checked` builds, x86 runs):
+  - OLD = main 128c315 (klc-main128), over main's tree and its guide's
+    programs (1,927 programs, 12,264 builds): 0 newly refused, 0 IR
+    differences. Diagnostics differ in 21 refused programs, exactly LT1's
+    own list against main (none of this stream's). The 11 run-output
+    differences are the usual noise, in both compilers: paths.kl's
+    address, and programs whose C functions aren't linked.
+  - OLD = LT1 26b34e0 (klc-lt1), over this branch's tree and guide (1,994
+    programs, 12,591 builds): 0 newly refused, 0 IR differences.
+    Diagnostics differ only in this stream's new tests: the 7 run tests
+    (newly accepted) and 28 of the 31 fail tests. No other program's
+    texts change; LD303's loop note changes only where the sequence
+    is dereferenced.
+- **The suites**: `cargo test --release` 222 unit + 11,138 passed, and
+  debug 222 + 11,138 passed (the debug build's instance recheck
+  included). tests/ir.sums gets 21 lines, the 7 new run tests on three
+  targets; none was removed or changed. The bless also wrote 36 lines
+  for LT1's own run tests, which lt1 doesn't record; they are left to
+  LT1's merge.
+- **Unit tests**: src/ltsfu_tests.rs's 8 tests, in both builds.
+- **The corpora** (OLD klc-lt1): no verdict, output or first-error text
+  changed in any of them:
+  - lt-progs: 360 programs, 195 accepted by both;
+  - the boundary corpus: 101 programs, 30 accepted by both;
+  - the V-b1 corpus: 1,200 programs, 737 accepted by both.
+  Every program the corpora hold for these shapes was already a refusal
+  rustc agrees with, or not of the new shapes.
+- **The review probes** (LT-S's core, tools, verify and verify2; V-b1's
+  built reviews; LT's design rounds; LT1's built reviews: 1,488
+  programs). The only verdict changes are verify2's r05, r07, r07b, r08
+  and r08b, newly accepted; rustc accepts each twin. The diagnostics
+  change in LD88's seven loop texts (LD303), and in V-b1's ro13, which is
+  refused now at its write through a read-only binding rather than at
+  the copy.
+- **The new shapes**: each tests/run program's output equals its Rust
+  twin's (rustc 1.99.1), the Kl-only LD301 aside. Every tests/fail
+  program is refused, so no `--checked` run is reached. Twelve write
+  forms are refused against a coexisting read-only view of `ws` (VB30's
+  lend is writable), and accepted without one.
+
+**Left undone.**
+- Item 2's whole binding (`Some(x) => x.w[0]`): rustc's `&W` binding
+  mode, a binding mode Kl doesn't have (§38.31.2), so a cost, with a
+  help.
+- `let (a, n) = b[0]`, which copies into a hidden local: still refused.
+
+#### 38.31.6 LTSfu5: the built review's fixes (a hole in main 128c315 fixed here)
+
+The independent review of 42216ac (~/.cache/kl-ltsfu-review/review.md:
+0 BLOCKER, 1 MAJOR, 1 MINOR, 2 NIT; probes r1/, Rust twins r1/rs/).
+
+**MAJOR 1, a hole in main 128c315 fixed here (LD304).** It is not
+ltsfu's, but it contradicted LD302's argument.
+- **The shape.** A pattern binding of an owner of plain writable views,
+  reached through a read-only view, is bound as a view (VB49's owning
+  part): `W<'a> { vs: [dyn]*[dyn]i64, .. }` matched through `b: *const
+  W` gives `vs: []const *[dyn]i64`.
+- **The hole.** check.rs `ro_through_vs`'s `Index` arm over a
+  `[]const` held only for a rule 4 target element. So `vs[0]` kept the
+  writable type, and `vs[0].clear()` then a thousand pushes freed what
+  `e = &b.vs[0][0]` viewed. main 128c315, LT1 and 42216ac all accepted it.
+  Their `--checked` runs panic: "use after free: the [dyn] array grew
+  and moved its elements" (k12 `match *b`, k13 `match b[0]` with
+  `h(&ws, &ws)`, k14 let-else).
+- **The rule (LD304).** Indexing a `[]const` whose element writes
+  (types.rs `view_writes`) gives the element's read-only type, as a
+  rule 4 target's element already had (LD92). (*LTSfu5 also made
+  `view_writes` count such a `[]const` as writing. LTSfu7 dropped that
+  half: a closure copying the binding to read it became a writer, q01.)*
+  Main programs that used such an element as a writable view are now
+  refused, as rustc refuses them (E0596).
+- **Why the rule is sound and small.** A `[]const T` with a writable
+  view `T` arises only here: slices of views can't be written as types
+  (m01–m04), and LD88 refuses reslicing an owner of plain views. Through
+  `[]const` nothing writes in Rust either (E0596). A write through the
+  same binding reached by a writable view (`b: *W`) stays accepted: its
+  binding is `[]*[dyn]i64`.
+- **The tests.**
+  - tests/fail lts_fu5_slice_binding_deref (k12), _elem (k13), _letelse
+    (k14), _push (k01), _copyout (k02): each refused, so no `--checked`
+    run is reached. rustc refuses each twin (E0596,
+    ~/.cache/kl-ltsfu-tmp/twins5).
+  - tests/run lts_fu5_slice_binding_read: reading through the binding,
+    with the twin's output.
+  - The unit test `ro_slice_binding`.
+
+**MINOR 1.** LD301 widened, as above; lts_fu_kl_only_copy gains j02's
+interleaved form.
+
+**NIT 1.**
+- tests/fail lts_fu_ro_kept_binding is the review's o01: it is refused
+  at the `drop(v)` it names.
+- lts_fu_uaf_direct_write's header says its refusal is against `ws`'s
+  held loan of `v`, before the child.
+
+**NIT 2.** LD88's help binds the loop's own name (LD303).
+
+**The checks on LTSfu5** are below (§38.31.7).
+
+#### 38.31.7 The checks on LTSfu5
+
+- **The governing rule** (cmp.py, the final klc):
+  - OLD = main 128c315, over main's tree and guide (1,927 programs,
+    12,264 builds): 0 newly refused, 0 IR differences. Diagnostics differ
+    in LT1's own 21 refused programs only, and the run outputs differ
+    only in the 11 noise rows. No program in main's tree has LD304's
+    shape.
+  - OLD = LT1 26b34e0, over this branch's tree and guide (2,000 programs,
+    12,615 builds): 15 newly refused builds, which are the 5 new
+    tests/fail programs lts_fu5_slice_binding_* on three builds each
+    (their IR "differs" because NEW refuses them). Each is the hole's
+    own shape:
+    - k12, k13 and k14 read freed memory under OLD's `--checked` ("use
+      after free: the [dyn] array grew and moved its elements");
+    - k01 and k02 write through, or give out, a writable view reached
+      through `&`;
+    - rustc refuses all five twins (E0596).
+
+    Otherwise, diagnostics differ only in this stream's own tests.
+- **The suites**:
+  - `cargo test --release`: 223 unit + 11,154 passed;
+  - debug: 223 + 11,154 passed;
+  - tests/ir.sums: +3 lines for lts_fu5_slice_binding_read, and the 3
+    lines of lts_fu_kl_only_copy re-blessed (that test gained j02's
+    loop). No other line changed.
+- **The corpora** (OLD klc-lt1): lt-progs, boundary and V-b1 unchanged
+  (195/360, 30/101 and 737/1,200 accepted; no verdict, output or
+  first-error change).
+- **The probes:**
+  - the earlier review probes (1,437, OLD = LTSfu4's klc): no verdict or
+    text changed;
+  - the review's r1 (127): k01, k02, k12, k13, k14, l01 and l02 are now
+    refused, at their write or return through the `[]const` binding
+    (l01 and l02 are the same family under LD302's copy); k08 is refused
+    there now, instead of at a later call; nothing else changed.
+
+#### 38.31.8 LTSfu7: the verification's fixes (LD304 for `[N]` and `box`)
+
+(*Corrected in LTSfu9*: this closed the plain-view half of main's hole,
+not all of it. The view-struct half, fixed arrays of view structs and an
+owning scrutinee's view-struct part, stayed open until §38.31.9. LTSfu7's
+`ro_type` arms also refused `&` of such a place passed to a `*const`
+parameter, a regression fixed there too.)
+
+The verification of LTSfu5/6 (~/.cache/kl-ltsfu-review/verify.md: 0
+BLOCKER, 2 MAJOR; probes r2/, twins r2/rs/).
+
+**MAJOR 2, a regression against main.** LTSfu5's `view_writes` arm
+(a `[]const` of plain writable views counts as writing) refused q01 and
+q06, which main 128c315 and rustc accept (q01 prints 9). Closures' kinds
+walk (check/closures.rs, `Ctx::Value if view_writes`) took the capture of
+the binding, copied as a value, for a write. **The arm is dropped.** It
+wasn't needed: the binding's elements are read-only by type
+(`ro_through_vs`), and LD302's check never meets such a binding. Tests:
+tests/run lts_fu7_closure_capture_read (q01, `9`) and
+lts_fu7_closure_in_loop (q06, `8`), each with its twin's output
+(~/.cache/kl-ltsfu-tmp/twins7).
+
+**MAJOR 1, more of main's hole: `[N]` and `box` of plain views.** check.rs
+`ro_type` had no case for `Type::Array` or a box. So these kept their
+writable views through a read-only view:
+- a `[2]*[dyn]i64` bound by value or copied out of a read-only view
+  (u01, u06), or read whole with `*b` (u07);
+- a `box *[dyn]i64` element or field, dereferenced (u02, u03, u05).
+
+main 128c315 accepts each, and each `--checked` run panics: "use after
+free: the [dyn] array grew and moved its elements". rustc refuses each
+twin (E0596, E0507, E0508).
+
+**The fix (LD304, widened):**
+- `ro_type` maps `[N]T` to `[N]ro(T)` and `box T` to `box ro(T)`;
+- an explicit `*e` whose place is reached through a read-only view
+  (`ro_through_vs`) takes the read-only type, as `Index` and `Field`
+  already do.
+
+Reads stay accepted (`let a = *b; a[1].len`, `(*b.bx).len`). A box
+reached through a writable view stays writable. A tuple (u08) and a box
+of a view struct (u09) were refused already.
+
+**Tests:**
+- tests/fail lts_fu7_array_part (u01), _box_elem (u02),
+  _box_plain_owner (u03), _box_field (u05), _array_copy_let (u06) and
+  _array_plain_owner (u07): each refused, so no `--checked` run is
+  reached; twins in ~/.cache/kl-ltsfu-tmp/twins7;
+- the unit tests `ro_array_and_box` and `ro_slice_binding`, the latter
+  now with q01.
+
+**The checks on LTSfu7**, run after main's merge (main e76c487, LT1:
+merge commit 1c23589; only the plan and OPEN_ITEMS conflicted, both sides
+kept; tests/ir.sums holds every line of both sides). OLD is a klc built
+from main e76c487 throughout.
+- **cmp.py over main e76c487's tree and guide** (1,956 programs, 12,435
+  builds): 0 newly refused, 0 IR differences, **0 diagnostics
+  differences**. Run output differs only in the usual 11 rows: paths.kl's
+  address, and programs whose C functions aren't linked, in both
+  compilers.
+- **cmp.py over this branch's merged tree** (2,008 programs, 12,651
+  builds): 33 newly refused builds, which are exactly the 11 new
+  tests/fail programs of the hole on 3 builds each. Their IR "differs"
+  only because NEW refuses them. Every other diagnostics change (46
+  programs) is in this stream's own lts_fu tests. Each newly refused
+  program is the hole's own shape: under main's `--checked` it reads
+  freed memory, or it writes or gives out a writable view reached
+  through `&`, and rustc refuses each twin:
+
+  | program | probe | under main | rustc |
+  |---|---|---|---|
+  | lts_fu5_slice_binding_deref | k12 | use after free under `--checked` | E0596 |
+  | lts_fu5_slice_binding_elem | k13 | use after free | E0596 |
+  | lts_fu5_slice_binding_letelse | k14 | use after free | E0596 |
+  | lts_fu5_slice_binding_push | k01 | writes through `&`'s `&mut` | E0596 |
+  | lts_fu5_slice_binding_copyout | k02 | returns a `&mut` read through `&` | E0596 |
+  | lts_fu7_array_part | u01 | use after free | E0596 |
+  | lts_fu7_box_elem | u02 | use after free | E0596 |
+  | lts_fu7_box_plain_owner | u03 | use after free | E0596 |
+  | lts_fu7_box_field | u05 | use after free | E0596 |
+  | lts_fu7_array_copy_let | u06 | use after free | E0507 |
+  | lts_fu7_array_plain_owner | u07 | use after free | E0508 |
+- **The corpora** (OLD main e76c487): lt-progs 195 of 360 accepted by
+  both, the boundary corpus 30 of 101, the V-b1 corpus 737 of 1,200. No
+  verdict, output or first-error change.
+- **cargo test** on the merged head: release 224 unit + 11,182 passed,
+  debug 224 + 11,182 passed.
+- **tests/ir.sums**, re-blessed: +6 lines, for the two new run tests
+  (lts_fu7_closure_capture_read, lts_fu7_closure_in_loop). Every line of
+  both sides is present: main's 2,141 and this branch's 2,165, 2,171 in
+  all.
+- **The board kits**, built from 1c23589 (build only, not run). Its
+  sources are this record's commit's; only tests/ir.sums and this text
+  differ. tests/board.sh 1,422 programs (target/kl-board), `KL_CHECKED=1` 1,422
+  (target/kl-board-checked), tests/board-baremetal.sh 12 demos and its
+  `--checked` 12, tests/board-native.sh target/kl-native.tar.gz (6.3 MB,
+  KLC_BOARD_RUSTC as the brief says).
+- the probes: against LTSfu6's klc, over r1, r2 and the earlier review
+  sets (1,612), only these changed:
+  - q01 and q06 are accepted;
+  - u01–u03, u05–u07, v05b and v06 are refused;
+  - b07 and f21 are refused at the read-only write, not before;
+  - ty's message names the read-only array type.
+
+#### 38.31.9 LTSfu9: the re-verification's fixes (LD305–LD307; the view-struct half of main's hole)
+
+The re-verification of LTSfu7 (~/.cache/kl-ltsfu-review/verify2.md: 0
+BLOCKER, 2 MAJOR; probes r3/, twins r3/rs/).
+
+**MAJOR 1 (a regression from LTSfu7).** `&` of a `[N]` or box place
+reached through a read-only view stopped matching a `*const` parameter
+of its declared type:
+- `tot(&b.vs)`, `tot(&*b)`, `n(&b.bx)` and `tot(&*b.bx)`, r01–r05, were
+  refused: "expected *const [2]*[dyn]i64, found *const [2]*const
+  [dyn]i64";
+- main and rustc accept them.
+
+**The fix (LD305).** At `&`, a read-only pointer to a place that
+`ro_through_vs` covers points at the place's declared type: check.rs
+`declared_type`, by a field's declared type, an element of its base's
+declared type, or a pointer's target. Reads through it are still
+read-only: `*p` and `(**p)` get the read-only type by LTSfu7's `Deref`
+arm (unit test `ro_addr_declared_type`). Test: tests/run
+lts_fu9_pass_addr (r01–r05), with its twin's output
+(~/.cache/kl-ltsfu-tmp/twins9).
+
+**MAJOR 2, the view-struct half of main's hole.** It was pre-existing in
+main 128c315 and e76c487, and LTSfu7's text called it closed by mistake.
+1. **Fixed arrays of view structs or enums** (LD306). borrow.rs
+   `writable_vs` had no `[N]` case, so VB54 let `let a = b.arr` (`[2]In`),
+   `let a = *b` and the like copy writable views out of a read-only view.
+   It gains `Type::Array(e, _) => writable_vs(e)`.
+2. **An owning scrutinee matched in place** (LD307). `match *b { W { i, k
+   } => .. }` with `W` owning (`k: [dyn]i64`) takes `match_expr`'s
+   owning path, which bound the view struct `i` by value with no VB54
+   check. Now, when `ro_through_vs(s)` holds, a binding that
+   `writable_vs` accepts is refused, with LD302's help ("bind the parts
+   you read with patterns of their own (`In { w }` in place of a
+   name)").
+
+Tests (unit test `ro_view_struct_arrays_and_owning_parts`):
+
+| tests/fail | probe | under main e76c487 | rustc's twin |
+|---|---|---|---|
+| lts_fu9_arr_vs_copy | x01 | `--checked`: use after free | E0507 |
+| lts_fu9_arr_vs_deref | x02 | `--checked`: use after free | E0508 |
+| lts_fu9_arr_vs_match | x03 | writes through the copy | E0507 |
+| lts_fu9_box_arr_vs | x04 | writes through the copy | E0507 |
+| lts_fu9_tuple_arr_vs | x05 | writes through the copy | E0507 |
+| lts_fu9_arr_enum | x07 | writes through the copy | E0507 |
+| lts_fu9_owning_part | x08 | writes through the copy | E0507 |
+| lts_fu9_owning_part_return | x09 | gives out a writable copy | E0507 |
+| lts_fu9_owning_part_uaf | x10 | `--checked`: use after free | E0596 |
+| lts_fu9_owning_iflet | x12 | writes through the copy | E0507 |
+
+The twins are in ~/.cache/kl-ltsfu-tmp/twins9. Reads, field patterns
+(`W { i: In { w }, .. }`) and the same forms through a writable view stay
+accepted. Binding such a part whole, even unused (`W { arr, i, k } =>
+k.len`), is refused, as VB54 refuses its copy (rustc: E0507 without
+`ref`).
+
+**The checks on LTSfu9:** §38.31.10.
+
+#### 38.31.10 The checks on LTSfu9, after main's merge (OWNFIX)
+
+Main moved to a984fb6 (OWNFIX), merged as ebe808c: only the plan and
+OPEN_ITEMS conflicted, and both sides are kept (§38.31 before §38.33).
+src/borrow.rs merged cleanly, and tests/ir.sums holds every line of both
+sides. OLD is a klc built from main a984fb6 throughout.
+- **cmp.py over main a984fb6's tree and guide** (1,981 programs, 12,534
+  builds): 0 newly refused, 0 IR differences, **0 diagnostics
+  differences**. Run output differs only in the usual 11 noise rows
+  (paths.kl's address, and programs whose C functions aren't linked).
+- **cmp.py over this branch's merged tree** (2,044 programs, 12,789
+  builds): 63 newly refused builds, exactly the 21 hole tests on 3 builds
+  each (lts_fu5_* 5, lts_fu7_* 6, lts_fu9_* 10). Each is in the tables of
+  §38.31.8 and §38.31.9: a `--checked` use after free under main, or a
+  write through or give-out of a writable view reached through `&`, and
+  rustc refuses each twin. Their IR "differs" only because NEW refuses
+  them. Diagnostics differ only in this stream's lts_fu tests (56
+  programs). Run output differs in the usual noise rows and in
+  examples/reaction.kl, a timing demo (the mock's clock), whose IR is
+  identical.
+- **The corpora** (OLD main a984fb6): lt-progs 195 of 360 accepted by
+  both, the boundary corpus 30 of 101, the V-b1 corpus 737 of 1,200. No
+  verdict, output or first-error change.
+- **The review probes**, against LTSfu8's klc (r1–r3 and every earlier
+  review set, 1,658 programs):
+  - r01–r03 and r05 are accepted (LD305);
+  - w06, x01–x05, x07–x10 and x12 are refused (LD306, LD307);
+  - x11 is refused at the binding, not at a later call;
+  - nothing else changed.
+
+  Against main a984fb6 over r1–r3, the only newly accepted programs are
+  LT-S follow-up shapes: j01, j02 and kocopy (LD301), k05, and i05b. Every
+  newly refused one is the hole's family: k, l, u, v, w and x.
+- **cargo test** on the merged head: release 226 unit + 11,268 passed,
+  debug 226 + 11,268 passed.
+- **tests/ir.sums**, re-blessed: +3 lines (lts_fu9_pass_addr). Every line
+  of both sides is present: main's 2,153 and this branch's 2,183, 2,186 in
+  all.
+- **The board kits**, built one at a time from the clean 8a6643c (build
+  only, not run; its tree is this record's but for this text):
+  - tests/board.sh: 1,432 programs (target/kl-board);
+  - `KL_CHECKED=1 tests/board.sh`: 1,432 (target/kl-board-checked);
+  - tests/board-baremetal.sh: 12 demos, and 12 with `KL_CHECKED=1`;
+  - tests/board-native.sh: target/kl-native.tar.gz (6.3 MB).
+
 ### 38.32 LT3a: LT1's tools and guide (as built)
 
 LT3 (§38.9) for LT1's lifetimes only: one lifetime per declaration,

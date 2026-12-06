@@ -1,0 +1,9 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let w = [1, 2, 3];
+    let d: i64 = v.iter().zip(w.iter()).map(|p| *p.0 * *p.1).sum();
+    print(d, "\n");
+}
+
+// out: 32

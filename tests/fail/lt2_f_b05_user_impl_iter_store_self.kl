@@ -1,0 +1,20 @@
+// A program's generic impl for klc's Iter<T> (T = i64: no plain view)
+// stores a shorter-lived slice into the Iter's own field.
+use iter;
+trait Reset { type E; fn reset(var self, o: []const Self.E); }
+impl<T> Reset for iter.Iter<T> {
+    type E = T;
+    fn reset(var self, o: []const T) { self.s = o; }
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1); v.push(2);
+    var it = v.iter();
+    {
+        var w: [dyn]i64 = []; w.push(7); w.push(8);
+        it.reset(w[..]);
+    }
+    var junk: [dyn]i64 = []; junk.push(99); junk.push(98);
+    print(*it.next().unwrap(), "\n");
+}
+
+// error: lt2_f_b05_user_impl_iter_store_self.kl:5:1: error: not yet: an `impl` of yours for klc's generic `iter.Iter<T>`

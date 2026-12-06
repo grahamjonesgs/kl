@@ -1,0 +1,17 @@
+// Milestone LT1x (plan §38.28.5, probe g10): K3's k8: `let m = p.o2; p.mv();
+// p.o2 = m;` with writable views (no cross-part case: the target holds
+// writable views). LT1x refuses it; rustc refuses it too (E0507).
+
+struct O<'a> { o1: *[dyn]i64, o2: *[dyn]i64 }
+impl O { fn mv(var self) { self.o1 = self.o2; } }
+fn f(p: *O) { let m = p.o2; p.mv(); p.o2 = m; }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var o = O { o1: &v1, o2: &v2 };
+    f(&o);
+    print(o.o1[0], "\n");
+}
+
+// error: can't store `self.o2` in `self.o1`: through `self`, a `O` may only take views of what it holds
+// error: `self.o1` may take another part's view only while the `O` holds no writable view, and `o1` is one

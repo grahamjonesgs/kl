@@ -609,3 +609,173 @@ fn set_box_len<T>(b: *box []T, n: i64) {
     }
 }
 //# end
+
+//# views
+// Milestone LT2 (plan §38.29.4): the borrowing iterators, which klc's
+// built-in methods make (`xs.iter()`, `xs.iter_mut()`, `s.bytes()`,
+// `it.copied()`, `it.cloned()`). klc loads this region only for a program
+// whose files name one of them (`. iter (`, or a type after `iter .`), and
+// then E's and J's too.
+
+/// Views of a slice's elements, front to back: `xs.iter()` (Rust's
+/// `slice::Iter`). It holds the slice; each item views one element.
+pub struct Iter<'a, T> { s: []const T }
+
+impl<T> Iterator for Iter<T> {
+    type Item = *const T;
+    fn next(var self) -> Option<*const T> {
+        if self.s.len == 0 {
+            return None;
+        }
+        let x = &self.s[0];
+        self.s = self.s[1..];
+        Some(x)
+    }
+}
+
+impl<T> DoubleEndedIterator for Iter<T> {
+    fn next_back(var self) -> Option<*const T> {
+        let n = self.s.len;
+        if n == 0 {
+            return None;
+        }
+        let x = &self.s[n - 1];
+        self.s = self.s[..n - 1];
+        Some(x)
+    }
+}
+
+/// Writable views of a slice's elements, front to back: `xs.iter_mut()`
+/// (Rust's `slice::IterMut`), in a `for` loop or with `next` (not through
+/// an adapter yet: plan §38.29, LT2w).
+pub struct IterMut<'a, T> { s: []T }
+
+impl<T> Iterator for IterMut<T> {
+    type Item = *T;
+    fn next(var self) -> Option<*T> {
+        if self.s.len == 0 {
+            return None;
+        }
+        let x = &self.s[0];
+        self.s = self.s[1..];
+        Some(x)
+    }
+}
+
+/// The bytes of a str, front to back: `s.bytes()`.
+pub struct Bytes<'a> { s: str }
+
+impl Iterator for Bytes {
+    type Item = u8;
+    fn next(var self) -> Option<u8> {
+        if self.s.len == 0 {
+            return None;
+        }
+        let b = self.s[0];
+        self.s = self.s[1..];
+        Some(b)
+    }
+}
+
+impl DoubleEndedIterator for Bytes {
+    fn next_back(var self) -> Option<u8> {
+        let n = self.s.len;
+        if n == 0 {
+            return None;
+        }
+        let b = self.s[n - 1];
+        self.s = self.s[..n - 1];
+        Some(b)
+    }
+}
+
+/// The values `iter`'s items view, copied: `it.copied()`.
+pub struct Copied<I, T> { iter: I }
+
+impl<I, T> Iterator for Copied<I, T>
+where
+    I: Iterator<Item = *const T>,
+    T: Copy,
+{
+    type Item = T;
+    fn next(var self) -> Option<T> {
+        let x = self.iter.next()?;
+        Some(*x)
+    }
+}
+
+impl<I, T> DoubleEndedIterator for Copied<I, T>
+where
+    I: DoubleEndedIterator<Item = *const T>,
+    T: Copy,
+{
+    fn next_back(var self) -> Option<T> {
+        let x = self.iter.next_back()?;
+        Some(*x)
+    }
+}
+
+/// Clones of the values `iter`'s items view: `it.cloned()`.
+pub struct Cloned<I, T> { iter: I }
+
+impl<I, T> Iterator for Cloned<I, T>
+where
+    I: Iterator<Item = *const T>,
+    T: Clone,
+{
+    type Item = T;
+    fn next(var self) -> Option<T> {
+        let x = self.iter.next()?;
+        Some(clone(*x))
+    }
+}
+
+impl<I, T> DoubleEndedIterator for Cloned<I, T>
+where
+    I: DoubleEndedIterator<Item = *const T>,
+    T: Clone,
+{
+    fn next_back(var self) -> Option<T> {
+        let x = self.iter.next_back()?;
+        Some(clone(*x))
+    }
+}
+
+// The built-in methods' functions: `xs.iter()` is `iter_of(xs)` with `xs`
+// lent read-only, `xs.iter_mut()` `iter_mut_of(xs)` lent writably,
+// `s.bytes()` `Bytes.of(s)` (an associated function: lowered only where a
+// program calls it, as a generic function is only where instantiated).
+fn iter_of<T>(s: []const T) -> Iter<T> {
+    Iter { s: s }
+}
+
+fn iter_mut_of<T>(s: []T) -> IterMut<T> {
+    IterMut { s: s }
+}
+
+impl Bytes {
+    fn of(s: str) -> Bytes {
+        Bytes { s: s }
+    }
+}
+//# end
+
+// The same over views of numbers (milestone LT2, plan §38.29.4, LD215,
+// LD233): `v.iter().sum()`, Rust's `impl Sum<&i64> for i64`. Outside the
+// regions, as `sum_of` is: a program's own iterator of `*const i64` sums
+// with them too.
+fn sum_ref_of<S: ops.Add<Output = S> + Copy, I: Iterator<Item = *const S>>(it: I, zero: S) -> S {
+    var s = zero;
+    for x in it {
+        s = s + *x;
+    }
+    s
+}
+
+fn product_ref_of<S: ops.Mul<Output = S> + Copy, I: Iterator<Item = *const S>>(it: I, one: S) -> S {
+    var p = one;
+    for x in it {
+        p = p * *x;
+    }
+    p
+}

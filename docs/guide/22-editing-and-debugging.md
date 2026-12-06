@@ -173,7 +173,10 @@ one target and wrong for another.
   `enumerate`, ... shows `Iterator`'s method, and on `into_iter()` what it
   makes. A range completes `Iterator`'s methods after its own, and a
   `[dyn]T` or `box []T` that `into_iter()` can take (not through a view or
-  as an element) completes `into_iter`. In a `for` header,
+  as an element) completes `into_iter`; a sequence completes `iter` (and
+  `iter_mut` where it is writable), a `str` or String `bytes`, an
+  iterator `copied` and `cloned`, each with a hover (chapter 12's
+  borrowing iterators). In a `for` header,
   `for x in it.take(3).` completes and `it.take(` gets signature help. A
   `for` over an owned array by value (`for s in words` with Strings) has
   the quick fix `.into_iter()`.

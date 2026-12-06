@@ -1,0 +1,17 @@
+use iter;
+struct Rest<'a> { s: str, n: i64 }
+// a program trait's default method (Self opaque) on Iter<Rest>
+trait Stash { type Out; fn stash(var self, out: *[dyn]Self.Out); fn go(var self, out: *[dyn]Self.Out) { self.stash(out); } }
+impl<T: Copy> Stash for iter.Iter<T> { type Out = T; fn stash(var self, out: *[dyn]T) { out.push(*self.next().unwrap()); } }
+fn fill(keep: *[dyn]Rest) {
+    let t = format("hello"); var rs: [dyn]Rest = []; rs.push(Rest { s: t[..], n: 1 });
+    var it = rs.iter();
+    it.go(keep);
+}
+fn main() {
+    var keep: [dyn]Rest = [];
+    fill(&keep);
+    let junk = format("XXXXXXXXXXXXXXXXXXXXXXX");
+    print(keep[0].s, " ", junk, "\n");
+}
+// error: lt2_f_v01_default_method.kl:5:1: error: not yet: an `impl` of yours for klc's generic `iter.Iter<T>`

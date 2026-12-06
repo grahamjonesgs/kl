@@ -1,0 +1,22 @@
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let t = format("let x = 1");
+        let n = Words { src: t[..], pos: 0 }.filter(|w| { g.push(*w); true }).count();
+        print(n, "\n");
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2_s17_closure_param_stored.kl:16:66: error: can't store this str in a [dyn]str array: it views what `w` views (an item of klc's iterator), which may not live as long

@@ -479,7 +479,14 @@ an error (Rust's E0392).
   hover says which).
 - Through a view, a view field takes only a static value or a copy of the
   same field resliced (`self.src = self.src[n..]`), field by field for a
-  whole write (`*self = Lexer { .. }`); a local's field takes any value
+  whole write (`*self = Lexer { .. }`); or, through a plain function's
+  own view parameter of a struct holding no writable view, what another
+  of its parts holds (`self.peeked = self.next_word()`, `self.a = self.b`,
+  `swap(&self.a, &self.b)`): its callers, and the callers of every
+  function calling it, forget what they knew of the parts of what they
+  lend it, and each of these is called only directly from plain
+  functions (not a closure, a trait's method or an `export fn`, and not
+  as a function value, a global's or a constant's); a local's field takes any value
   (its loans are added), and a whole local any (its loans replaced).
   `swap` of two locals exchanges their values and loans; of a part of a
   local, the part takes the other side's value, as an assignment to it
@@ -492,7 +499,10 @@ an error (Rust's E0392).
 - Read-only is deep through a view struct: through a read-only view of
   one, every place reached is read-only (a `*[dyn]i64` field reads as a
   `*const [dyn]i64`), and no value holding a view struct that holds a
-  writable view is copied out (Rust's E0596, E0507).
+  writable view is copied out (Rust's E0596, E0507). A `match`, `if let`
+  or `while let` there binds the parts read-only (`match b.o { Some(W { w
+  }) => .. }`, `b.o.is_some()`); a view struct bound whole by name is such
+  a copy, refused.
 - Its drop is a use of its views, and writes through its writable ones,
   when its drop glue reaches a `Drop` of the program's at any depth.
 - An `impl` of a trait for a view struct may make an associated type a
@@ -501,7 +511,9 @@ an error (Rust's E0392).
   `next` and `for` (`for w in &words`).
 - `for x in e` with `e` a view of an array, a `[dyn]T` or a `box []T` (`&v`,
   a `*const [dyn]T` parameter) gives a view of each element; the loop's
-  view of `e` is writable only if the body writes through `x` (chapter 12).
+  view of `e` is writable only if the body writes through `x` (chapter 12),
+  as it does when it writes through a view an element holds (`for x in
+  &ws { x.w.push(1); }`).
 
 ## Owners holding views
 
@@ -534,7 +546,9 @@ itself, with the loans of all it holds.
   is a view struct or enum or an owner; a tuple, `Option` or plain view
   element is copied out by index (one that owns is matched in place). Read-
   only is deep through a read-only view of one (`*const [dyn]W`, `[]const
-  W`): a writable view an element holds reads as a read-only one.
+  W`): a writable view an element holds reads as a read-only one, and a
+  `match` on an element binds its parts read-only (`match b[0] { Some(W {
+  w }) => .. }`, `b[0].is_some()`).
 - A function may return a view it reads out of one (`fn get(xs: *const
   [dyn](str, i64)) -> str { xs[0].0 }`), by the one-input rule.
 - Its drop is a use of its views when its elements' drops run a `Drop` of
@@ -571,8 +585,9 @@ impl<'a> Lexer<'a> { .. }   impl Lexer { .. }        both name the struct's 'a i
 - A `'static` position takes only static values: a `str` own.rs proves
   static, any other view holding no loan; for `*const L<'static>`, what
   the argument's struct holds (the body may return it as a `str<'static>`,
-  but keeps it only as a parameter's). A function with a `'static` parameter
-  can't become a function value.
+  but keeps it only as a parameter's). A function with a `'static`
+  parameter can't become a function value (in a body, a global or a
+  constant).
 - Not yet: two lifetimes in one struct or enum, lifetimes in a trait's
   methods, an `impl`'s trait or associated values (but the self type's),
   a global's type, a field (`'static`), a trait object's bound (`+ 'a`),
@@ -1728,8 +1743,13 @@ error: mismatched types: expected [3]i64, found [2]i64
   `t.add(x)` is); user slicing through
   `Index` (`g[a..b]`) isn't there; `3.into()` is an `i64`. **Views in
   generic code** (milestone V-a, chapters 6, 10, 12): only views held
-  inside closures pass through type arguments (no `pair(s, n)` of a `str`,
-  no `slice.Iter`); an adapter or struct holding a view closure can't be
+  inside closures pass through a program's type arguments (no `pair(s, n)`
+  of a `str`); read-only plain views pass only into klc's own iterators
+  and adapters (milestone LT2, chapter 12: `xs.iter()`, `bytes()`,
+  `copied()`), not into a program's generic code (LT2u), not as a
+  writable view through an adapter (`v.iter_mut().map(..)`, LT2w), not
+  into a `[dyn]str` (`collect` of strs, LT2x), and `peek` and `max` of
+  views stay refused; an adapter or struct holding a view closure can't be
   stored (a `[dyn]`, a `box`, an array, a global, a struct with a `Drop`),
   and one that owns can't be put in a tuple, `Option` or `Result` or moved
   into a closure (the mixed rule; Rust accepts both); an iterator's items

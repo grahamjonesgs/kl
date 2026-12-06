@@ -1,0 +1,8 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a callee given a read-only owner and a writable view of what it holds.
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn g(b: *const [dyn]Option<W>, v: *[dyn]i64) { match b[0] { Some(W { w }) if v.len > 0 => { let e = &w[0]; v.clear(); print(*e, "\n"); }, _ => {} } }
+fn main() { var v: [dyn]i64 = []; v.push(7); var os: [dyn]Option<W> = []; os.push(Some(W { w: &v })); g(&os, &v); }
+
+// error: this call gets two views of `v`, and may write through one of them

@@ -1,0 +1,10 @@
+struct D<'a> { s: str }
+impl Drop for D { fn drop(var self) { print(self.s, "\n"); } }
+fn mk<T>(x: T) -> (T, i64) { (x, 1) }
+fn main() {
+    let s = format("hello");
+    let g = mk(D { s: s[0..2] });
+    drop(s);
+}
+
+// error: lt2_s20_drop_glue.kl:6:13: error: `D` holds a view, and a type parameter stands for a type that can be stored

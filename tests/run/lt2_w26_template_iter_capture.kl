@@ -1,0 +1,16 @@
+// Cost (R6 in a template): `v.iter()` inside a template "works", but a closure that
+// captures a T by value makes Filter<Iter<T>, C> hold a T field, and drop_runs_code
+// is true for any type parameter, so the `for`'s next (an admission of the Filter
+// instance) is refused by R6 in the template.
+fn count_eq<T: PartialEq + Copy>(v: []const T, k: T) -> i64 {
+    var n = 0;
+    for x in v.iter().filter(|x| **x == k) { n += 1; }
+    n
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(3);
+    print(count_eq(v[..], 3), "\n");
+}
+
+// out: 2

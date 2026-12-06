@@ -1,0 +1,8 @@
+fn main() {
+    var v: [dyn](str, i64) = [];
+    v.push(("a", 1));
+    let n = v.iter().count();
+    print(n, "\n");
+}
+
+// error: lt2_f_lv1.kl:4:15: error: `iter()` would view each element, and an element `(str, i64)` holds views: a view of it is a view of a view

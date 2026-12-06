@@ -1,0 +1,9 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    for p in v.iter().enumerate() {
+        if *p.1 == 4 { print(p.0, " ", *p.1, "\n"); }
+    }
+}
+
+// out: 1 4

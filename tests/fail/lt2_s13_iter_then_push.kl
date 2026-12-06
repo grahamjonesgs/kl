@@ -1,0 +1,9 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    var it = v.iter();
+    v.push(9);
+    print(*it.next().unwrap(), "\n");
+}
+
+// error: lt2_s13_iter_then_push.kl:5:5: error: cannot append to `v` while a read-only view of `v[..]` is in use

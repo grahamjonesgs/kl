@@ -1,0 +1,11 @@
+// LT-S follow-ups, LTSfu9 (plan §38.31.9, LD306; the re-verification's MAJOR 2, probe x07_arr_enum):
+// `let a = b.arr` with a `[2]E` of a view enum.
+// main e76c487 accepted it (it wrote through the copy); refused now, so no `--checked` run is
+// reached. rustc refuses its twin (~/.cache/kl-ltsfu-tmp/twins9/x07.rs: E0507).
+
+enum E<'a> { A(*[dyn]i64), B(i64) }
+struct W<'a> { arr: [2]E }
+fn h(b: *const W) { let a = b.arr; match a[0] { E.A(w) => w.push(1), E.B(_) => {} } }
+fn main() {}
+
+// error: can't copy `b.arr` out of a read-only view: it holds a writable view

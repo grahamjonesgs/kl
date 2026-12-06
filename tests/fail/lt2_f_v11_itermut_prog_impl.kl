@@ -1,0 +1,13 @@
+use iter;
+// a program's generic impl for klc's IterMut<T> copying out its writable slice
+trait Dup { type E; fn dup(var self) -> iter.IterMut<Self.E>; }
+impl<T> Dup for iter.IterMut<T> { type E = T; fn dup(var self) -> iter.IterMut<T> { iter.IterMut { s: self.s } } }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var a = v.iter_mut();
+    var b = a.dup();
+    let x = a.next().unwrap(); let y = b.next().unwrap();
+    *x = 5; print(*y, "\n");
+}
+
+// error: lt2_f_v11_itermut_prog_impl.kl:4:1: error: not yet: an `impl` of yours for klc's generic `iter.IterMut<T>`

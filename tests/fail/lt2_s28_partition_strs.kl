@@ -1,0 +1,19 @@
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn main() {
+    let t = format("let x = 1");
+    let (a, b) = Words { src: t[..], pos: 0 }.partition(|w| w.len > 1);
+    drop(t);
+    print(a[0], b[0], "\n");
+}
+
+// error: lt2_s28_partition_strs.kl:14:18: error: the method `Iterator.partition` would put views in `[dyn]str`, whose elements klc reads as static or untracked

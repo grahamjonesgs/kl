@@ -1,0 +1,9 @@
+fn both<T: Copy>(a: T, b: *i64) -> T { *b = 9; a }
+fn main() {
+    var n = 1;
+    let p: *const i64 = &n;
+    let q = both(p, &n);
+    print(*q, "\n");
+}
+
+// error: lt2_s23_args_apart.kl:5:13: error: `*const i64` is a view, and a type parameter stands for a type that can be stored

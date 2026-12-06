@@ -1,0 +1,9 @@
+struct Coll { v: [dyn]i64 }
+impl Coll { fn iter(self) -> i64 { self.v.len + 5 } }
+fn main() {
+    var c = Coll { v: [] };
+    c.v.push(1); c.v.push(2);
+    print(c.iter(), "\n");
+}
+
+// out: 7

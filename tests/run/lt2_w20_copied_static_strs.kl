@@ -1,0 +1,8 @@
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("a"); ws.push("b");
+    for w in ws.iter().copied() { print(w, " "); }
+    print("\n");
+}
+
+// out: a b 

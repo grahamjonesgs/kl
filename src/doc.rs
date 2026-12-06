@@ -1458,6 +1458,11 @@ impl Set {
                 return Some(l.clone());
             }
         }
+        // (LT2's built-in methods by their call form only, `iter()`: a
+        // bare `iter` is usually a field, as `Enumerate`'s.)
+        if crate::jlib::V_METHODS.contains(&t) && !text.trim().ends_with("()") {
+            return None;
+        }
         builtin_link(t).or_else(|| builtin_link(text.trim()))
     }
 

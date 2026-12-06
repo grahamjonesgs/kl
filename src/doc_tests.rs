@@ -851,3 +851,14 @@ fn lifetimes_as_written() {
     let k = flat(plain(section(m, "fn.keep")));
     assert!(k.contains("pub fn keep(s: str<'static>, b: box dyn Show + 'static)"), "{k}");
 }
+
+/// LT2's built-in methods are linked by their call form only (LD412): a
+/// bare `iter` is usually a field, as lib/iter.kl's adapters' are.
+#[test]
+fn lt2_builtin_links_call_form() {
+    let site = site_of(&[("main.kl", "/// Uses `iter()` and `bytes()`; its field `iter` is a name.\npub struct S { iter: i64 }\nfn main() {}\n")], false);
+    let main = page(&site, "main.html");
+    let s = section(main, "struct.S");
+    assert!(s.contains("href=\"builtins.html#fn.iter\"") && s.contains("href=\"builtins.html#fn.bytes\""), "{s}");
+    assert_eq!(s.matches("builtins.html#fn.iter\"").count(), 1, "{s}");
+}

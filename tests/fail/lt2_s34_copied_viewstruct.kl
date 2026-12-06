@@ -1,0 +1,15 @@
+// To check at LT2's build: copied() over view-struct items. The item is a copy of
+// a Rest, which views `t`, not `rs`. R5 makes it a child of the iterator's set,
+// which is made from rs[..]: does that set carry Rest's held loans (on t)?
+struct Rest<'a> { s: str, n: i64 }
+fn main() {
+    var t = format("hello");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 });
+    var it = rs.iter().copied();
+    let r = it.next().unwrap();
+    t = format("XXXXXXXXXXXX");
+    print(r.s, "\n");
+}
+
+// error: lt2_s34_copied_viewstruct.kl:11:5: error: cannot assign to `t` while a read-only view of `t[..]` is in use

@@ -1,0 +1,15 @@
+// Cost: concrete iter_mut() over view-struct (or str) elements: IterMut's T admits
+// no PVA (table: "T storable only"), so `for r in rs.iter_mut()` is refused.
+struct Rest<'a> { s: str, n: i64 }
+fn main() {
+    let t = format("hello");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 });
+    for r in rs.iter_mut() { r.n += 1; }
+    var ws: [dyn]str = [];
+    ws.push("a");
+    for w in ws.iter_mut() { *w = "b"; }
+    print(rs[0].n, ws[0], "\n");
+}
+
+// error: lt2_c18_iter_mut_viewstructs.kl:8:17: error: not yet: `iter_mut()` over elements that hold views (`Rest`)

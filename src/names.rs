@@ -143,6 +143,25 @@ pub fn shown_msg(key: &str) -> String {
     shown(key).replace("$iter.", "iter.").replace("$ops.", "ops.").replace("$num.", "num.").replace("$slice.", "slice.")
 }
 
+/// The source text `e` as the operand of a postfix (`e.len`, `e[i]`) in a
+/// message's code (LTSfu, LD303): a name, a parenthesized expression, a
+/// field chain, an index or a call stays as it is; anything else (`*b`,
+/// `a + 1`) is parenthesized, since `*b.len` is `*(b.len)`.
+pub fn postfix_operand(e: &str) -> String {
+    let mut depth = 0i32;
+    let simple = e.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '(')
+        && e.chars().all(|c| {
+            let top = depth == 0;
+            match c {
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
+                _ => {}
+            }
+            !top || c.is_alphanumeric() || matches!(c, '_' | '.' | '(' | '[')
+        });
+    if simple { e.to_string() } else { format!("({e})") }
+}
+
 impl FnSig {
     /// An `extern fn`: a C function.
     pub fn is_extern(&self) -> bool {
@@ -267,6 +286,11 @@ pub struct Globals {
     /// The spans of the calls `c[i]` makes (`ops.Index.index`, later
     /// `index_mut`): calls the program doesn't write (plan §29).
     pub index_calls: RefCell<Vec<(u32, u32)>>,
+    /// The last call id given (milestone LT2, LD249: `call_id`).
+    pub call_ids: std::cell::Cell<u32>,
+    /// The admissions of plain view type arguments made so far (milestone
+    /// LT2, check/plainargs.rs), moved into `Program::admitted`.
+    pub admitted: RefCell<crate::hir::Admitted>,
     /// Where projections stopped (`make_projs`): (root parameter, the
     /// last one made, the limit that applied).
     pub proj_stops: Vec<(ParamId, ParamId, usize)>,
@@ -957,13 +981,40 @@ impl Globals {
                 } else {
                     "pass a view of the parameter instead (`*const T`, `[]const T`), or an owner"
                 };
-                Diag::error(span, format!("{what}, and a type parameter stands for a type that can be stored"))
-                    .note(None, "a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries")
-                    .help(help)
+                let d = Diag::error(span, format!("{what}, and a type parameter stands for a type that can be stored"))
+                    .note(None, "a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries");
+                // One of klc's borrowing iterators (milestone LT2, LT2u): no
+                // program main compiles or refuses has one.
+                if self.holds_views_iter(t, 0) {
+                    d.note(None, "klc's borrowing iterators (`iter()`, `bytes()`, `copied()`) reach klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.29, LT2u)")
+                        .help("collect the values and pass an owning iterator (`let xs: [dyn]i64 = v.iter().copied().collect();` then `f(xs.into_iter())`), or write the function for the concrete type (`fn f(it: *iter.Iter<i64>)`)")
+                } else {
+                    d.help(help)
+                }
             }
         };
         diags.push(d);
         false
+    }
+
+    /// Does `t` hold an instance of one of LT2's library types (`Iter`,
+    /// `IterMut`, `Bytes`, `Copied`, `Cloned`), at any depth of type
+    /// arguments?
+    fn holds_views_iter(&self, t: &Type, depth: usize) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        match t {
+            Type::Struct(id) => {
+                let s = &self.structs[*id];
+                let tm = s.inst.as_ref().map_or(*id, |(tm, _)| *tm);
+                let name = &self.structs[tm].name;
+                (name.strip_prefix("$iter.").is_some_and(|n| crate::jlib::V_TYPES.contains(&n))) || s.inst.as_ref().is_some_and(|(_, args)| args.iter().any(|a| self.holds_views_iter(a, depth + 1)))
+            }
+            Type::Tagged(id) => self.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| self.holds_views_iter(a, depth + 1))),
+            Type::Ptr(e, _) | Type::Slice(e, _) | Type::Dyn(e) | Type::Array(e, _) => self.holds_views_iter(e, depth + 1),
+            _ => false,
+        }
     }
 
     /// The type `Option<T>` or `Result<T, E>` (written at `span`), made
@@ -990,6 +1041,14 @@ impl Globals {
             self.enums.j_ctx.set(false);
         }
         Type::Tagged(id)
+    }
+
+    /// A new call id (milestone LT2, plan §38.29.13.1, LD249): one for each
+    /// `H::Call` and `H::DynCall` the checker makes.
+    pub fn call_id(&self) -> crate::hir::CallId {
+        let n = self.call_ids.get() + 1;
+        self.call_ids.set(n);
+        crate::hir::CallId(n)
     }
 
     /// Is `span` in one of milestone J's library regions (plan §30.7)?
@@ -1538,6 +1597,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         where_spans: Vec::new(),
         own_list: Vec::new(),
         index_calls: RefCell::new(Vec::new()),
+        call_ids: std::cell::Cell::new(0),
+        admitted: RefCell::new(Default::default()),
         proj_stops: Vec::new(),
         names_cache: RefCell::new(HashMap::new()),
         params: Vec::new(),

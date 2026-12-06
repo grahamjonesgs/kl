@@ -1,0 +1,10 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    var it = v.iter();
+    let a = it.next().unwrap();
+    let b = it.next().unwrap();
+    print(*a + *b, "\n");
+}
+
+// out: 7

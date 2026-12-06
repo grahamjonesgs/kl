@@ -1,0 +1,19 @@
+// Milestone LT1x (plan §38.28.5, probe s05): `perm` copies `r2`'s short-
+// lived view into `r1`; `r2` is overwritten and the text freed; `r1` read
+// after. LT1x refuses it; rustc refuses it too (E0597).
+
+struct P<'a> { r1: str, r2: str }
+impl P { fn perm(var self) { self.r1 = self.r2; } }
+fn main() {
+    var s = P { r1: "lit", r2: "lit" };
+    {
+        let t = format("freed");
+        s.r2 = t[..];
+        s.perm();
+        s.r2 = "x";
+    }
+    let junk = format("XXXXX");
+    print(s.r1, junk, "\n");
+}
+
+// error: `t` is dropped here, at the end of its block, while a view of it is in use

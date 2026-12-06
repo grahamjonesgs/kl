@@ -555,6 +555,7 @@ impl Loader<'_> {
             let w = crate::jlib::tokens_names(&tokens);
             self.named.j |= w.j;
             self.named.e |= w.e;
+            self.named.v |= w.v;
         }
         let parsed = parser::parse(tokens, self.diags);
         let id = self.infos.len();

@@ -1,0 +1,14 @@
+// The legitimate twin: the cloned item outlives rs (the owner), not t: Rust accepts.
+struct Rest<'a> { s: str, n: i64 }
+fn main() {
+    let t = format("hello");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 });
+    var it = rs.iter().copied();
+    let r = it.next().unwrap();
+    drop(it);
+    drop(rs);
+    print(r.s, "\n");
+}
+
+// error: lt2_c13_copied_viewstruct_drop_owner.kl:10:10: error: cannot move `rs` while a read-only view of `rs[..]` is in use

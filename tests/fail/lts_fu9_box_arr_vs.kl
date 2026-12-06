@@ -1,0 +1,11 @@
+// LT-S follow-ups, LTSfu9 (plan §38.31.9, LD306; the re-verification's MAJOR 2, probe x04_box_arr_vs):
+// `let a = *b.bx` with a `box [2]In` field.
+// main e76c487 accepted it (it wrote through the copy); refused now, so no `--checked` run is
+// reached. rustc refuses its twin (~/.cache/kl-ltsfu-tmp/twins9/x04.rs: E0507).
+
+struct In<'a> { w: *[dyn]i64 }
+struct W<'a> { bx: box [2]In }
+fn h(b: *const W) { let a = *b.bx; a[0].w.push(1); }
+fn main() {}
+
+// error: can't copy `*b.bx` out of a read-only view: it holds a writable view

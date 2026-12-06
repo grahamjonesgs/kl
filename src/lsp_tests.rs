@@ -2386,3 +2386,42 @@ fn hover_lifetimes_review() {
     let u = hover(&mut h, lc(bad, bad.find("Lexer<'a> {\n    fn").unwrap() + 7));
     assert!(u.contains("isn't declared here"), "{u}");
 }
+
+/// Milestone LT2's built-in methods (plan §38.29.4): completed after a
+/// type's own (`iter` on what lends a slice, `iter_mut` on a writable one,
+/// `bytes` on a str or String, `copied` and `cloned` on an iterator), and
+/// a hover on each that shows its entry.
+#[test]
+fn lt2_builtins_completion_hover() {
+    let labels = |h: &mut Harness, text: &str, needle: &str, delta: usize| -> Vec<String> {
+        h.change(FIX_MAIN, text);
+        h.request("textDocument/completion", at(FIX_MAIN, pos_of(text, needle, 0, delta))).unwrap().arr().iter().filter_map(|x| x.get("label").str().map(str::to_string)).collect()
+    };
+    let mut h = Harness::new(Target::X86_64Linux);
+    let base = "fn f(w: [dyn]i64, p: *const [dyn]i64, s: str, t: String) -> i64 {\n    HERE\n    0\n}\nfn main() {}\n";
+    h.open(FIX_MAIN, base);
+    for (here, needle, delta, want, not) in [
+        ("let i = w.ite", "w.ite", 5, &["iter", "iter_mut", "into_iter"][..], &[][..]),
+        ("let i = p.ite", "p.ite", 5, &["iter"], &["iter_mut"]),
+        ("let i = s.by", "s.by", 4, &["bytes"], &["iter"]),
+        ("let i = t.by", "t.by", 4, &["bytes"], &[]),
+        ("let i = w.iter().co", "iter().co", 9, &["copied", "cloned", "count"], &[]),
+    ] {
+        let text = base.replace("HERE", here);
+        let l = labels(&mut h, &text, needle, delta);
+        for w in want {
+            assert!(l.contains(&w.to_string()), "`{here}`: no {w} in {l:?}");
+        }
+        for w in not {
+            assert!(!l.contains(&w.to_string()), "`{here}`: {w} in {l:?}");
+        }
+    }
+    let prog = "fn main() {\n    var v: [dyn]i64 = [];\n    v.push(3);\n    let n = v.iter().copied().count();\n    let s = format(\"a b\");\n    let k = s.bytes().count();\n    print(n + k, \"\\n\");\n}\n";
+    h.change(FIX_MAIN, prog);
+    let d = h.diagnostics(FIX_MAIN);
+    assert!(d.is_empty(), "{d:?}");
+    for (needle, delta, want) in [("iter()", 1, "xs.iter()"), ("copied()", 1, "it.copied()"), ("bytes()", 1, "s.bytes()")] {
+        let t = h.request("textDocument/hover", at(FIX_MAIN, pos_of(prog, needle, 0, delta))).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
+        assert!(t.contains(want), "hover on `{needle}`: {t}");
+    }
+}

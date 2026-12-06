@@ -1,0 +1,31 @@
+// Milestone LT1x (plan §38.28.5, probe g04): a10: the held-chain control: no
+// merge. LT1x accepts it; no Rust twin.
+
+// control on LT-S (sound there): s is lent writably only through o's held view (o.sv = &s).
+// With `touch` replaced by a cross-part `perm` (self.r1 = self.r2), s.r1 would secretly hold
+// w's copy after o.m2(); a merge keyed on the places the call lends (o) never reaches s.
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+impl S { fn touch(var self) -> i64 { self.r1[0] } }
+struct O2<'a> { sv: *S, n: i64 }
+impl O2 { fn m2(var self) -> i64 { self.sv.touch() } }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    *t.1
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+    let w: *[dyn]i64 = &v2;
+    var s = S { r1: &v1, r2: w };
+    var o = O2 { sv: &s, n: 0 };
+    print(o.m2(), "\n");
+    var t = (s, &v3);
+    t.0.r2 = &v1;
+    t.1 = w;
+    let r: *const i64 = &t.0.r1[0];
+    print(f((t.1, r)), "\n");
+}
+
+// out: 1
+// out: 1
