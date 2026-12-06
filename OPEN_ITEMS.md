@@ -2372,6 +2372,37 @@ the impl's `'a` (main's LD139 text); `Split::decl` kept unused; the
 arena parser form `*'b [dyn]Node<'a>` not yet (§38.30.11). Next: LT3
 tools for LT1x and LT2 (not designed); LT1+ held (Graham 2026-12-05).
 
+**LT3b-0: LT3b designed** (2026-12-06, branch `lt3b` from main b0f1516,
+plan §38.34, LD450–LD475; nothing built). LT2's tools and the batch's text
+follow-ups; nothing newly accepted or refused, no IR change.
+- **Inventory** (`klc lsp` driven over stdio on LT2's programs,
+  ~/.cache/kl-lt3b-tmp/lspdrive.py): hover, completion, references and
+  rename work; missing or wrong: an adapter's hover "a view: it holds "
+  with nothing after it, the built-ins' hover without the instance
+  (`iter.Iter<T>`, not `<i64>`), `$iter.Iter` in hovers and in `klc doc`
+  of a program, a type's arguments not shown, the stale "can't hold a
+  view" lines (prelude `map`, the view closure's hover), R9's parameters
+  unexplained, go to definition of the five built-ins, no quick fix on
+  R3′'s `[dyn]str` or on `w.len` through two views, the built-ins page
+  unlinked to the iterator types; and R9's message's fixed `|w| keep(*w)`.
+- **Tools (LT3b-a):** the above (H1–H7, QF1 "collect `String`s", QF2
+  `(*w).len`, `klc doc` links and names, library comments rewritten
+  within their lines since lib lines are in the IR).
+- **Messages (LT3b-b):** LD415's own text; LT2u's help with the program's
+  iterator type (and the declaration net's for `IterMut`); a note and a
+  "two lifetimes" help for conflicts through a part of a one-lifetime view
+  struct (the "wrong loan" of d04c/d09c is V-b1's, main 128c315's);
+  `xpart_what` to the chain's end; "this closure"; "an `In`"; LD139's help
+  with a lifetime the `impl` doesn't declare; R9's text; R6's note for
+  stores of LT2 results; g02's recheck-only fix if it is one (else left in
+  §2); the interaction's swap tests. Exactly 15 tests/fail programs'
+  diagnostics change (7 error lines, 8 helps or notes, §38.34.5).
+- **Left:** g01 (LT1x's R3 cost made common by LT2), c04–c06 as costs,
+  completion details with `Self.Item`, `into_iter()`'s definition.
+- **Size** ≈ +500 src (+330 tools, +170 messages), ≈ +380 tests, 24 new
+  test programs. Least certain: M3's provenance walk (no note when it
+  can't tell), g02 not reproduced here, M9's marks of R5's children.
+
 ## 2. Open: the language
 
 - **D19's debug recheck reports a false "klc bug" on `into_iter().collect()`

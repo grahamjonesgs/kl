@@ -46095,3 +46095,483 @@ differences.
 tests/ir.sums: 12 lines added (the four new run tests), none changed (a
 full `KL_BLESS_IR=1` run rewrote it byte for byte). The five board kits
 built from the clean 3dbeb9e (not run).
+
+### 38.34 LT3b: LT2's tools and the follow-ups
+
+LT3 (§38.9) for LT2's constructs, and the LT batch's message follow-ups
+(OPEN_ITEMS §1g, §2) that change no program's acceptance or IR. Branch
+`lt3b` from main b0f1516 (LT1, OWNFIX, the LT-S follow-ups, LT2, LT1x,
+LT3a, LT1b-2). Decisions LD450–LD475, decided by Claude, for Graham to
+review. Design only (LT3b-0); probes and scripts in ~/.cache/kl-lt3b-tmp/
+(`lspdrive.py` drives `klc lsp` over stdio; `probes/` with
+`baseline-b0f.txt`, main b0f1516's diagnostics for each).
+
+LT1's tools were LT3a (§38.32); LT1x's were built inside LT1x (LT1x-c: the
+hover's xpart line); LT1b-2's inside LT1b-2 (LT1b-2c). LT2's own were left
+to LT3 (§38.29.11): the hover of a library iterator instance with its
+type arguments, `klc doc` of the views region, quick fixes for LT2's
+texts where one is obvious.
+
+#### 38.34.1 The inventory: what works on main b0f1516
+
+Driven with `lspdrive.py` (initialize, didOpen, then hover, completion,
+signatureHelp, definition, references, prepareRename/rename,
+semanticTokens, codeAction) over tests/run/lt2_w01, w05, w08, chapter
+12's borrowing-iterator programs and five probe programs
+(~/.cache/kl-lt3b-tmp/inv/{a,b,c,e,f,g}.kl): `iter()` over `[]const
+i64`, `[dyn]str` and `[dyn]Tok`; `map`/`filter`/`fold`/`sum`/`collect`
+with closures; `copied()`, `cloned()`, `bytes()`, `iter_mut()`; `zip` of
+two borrowing iterators; locals of `iter.Iter<i64>`, `iter.Bytes`,
+`iter.IterMut<i64>` written as types; a function of `iter.Iter<i64>`.
+
+| tool | works | missing or wrong |
+|---|---|---|
+| hover: locals | `var it: iter.Iter<i64>` with V-b's "a view struct: it holds the loans of what its views view"; adapters' full types (`iter.Map<iter.Iter<str>, {closure@a.kl:13:27}, i64>`); items `x: *const i64` | **W1** an adapter or `zip` over a borrowing iterator: "a view: it holds " with nothing after it (`view_instance_text` lists only closures, and these hold none) |
+| hover: the built-ins | `iter`, `iter_mut`, `bytes`, `copied`, `cloned` each with its text (LT2d) | **W2** the signature is the generic one (`xs.iter() -> iter.Iter<T>`, `it.copied() -> iter.Copied<I, T>`), never the instance (`iter.Iter<i64>`) |
+| hover: a type name | `iter.Iter<i64>` in a type shows the declaration, its doc, "a view struct (`<'a>`)" | **W3** its name is klc's internal key, `struct $iter.Iter<'a, T>` (every library struct: `$iter.Peekable`, `$iter.Bytes`); **W4** the use's arguments aren't shown (`T = i64`) |
+| hover: adapters and consumers | `map`, `filter`, `fold`, `sum`, `collect`, `zip`, `max`: the trait's method, the `impl` answering it, `Self = iter.Iter<i64>, B = i64, F = {closure@..}`; `collect`'s "built by klc's `impl FromIterator<T> for [dyn]T`"; `next` with its lifetimes line; a `for`'s `in` | **W5** `map`'s doc comment says "it keeps `f`, so `f` can't hold a view", untrue since V-a (the line above it in the same hover says it may) |
+| hover: closures | type and kind (`Fn(*const *const str) -> bool`), captures | **W6** "a view closure: it can be given only to a function that only calls it" is untrue since V-a (`map` keeps one); **W7** nothing says a `filter` closure's `*const *const str` parameter is R9's (read in place only) |
+| completion | the five built-ins (LT2d), adapters and consumers after `v.iter().`, fields | detail lines show `Option<Self.Item>` unsubstituted (I-b's; left, §38.34.8) |
+| signature help | inside `map(`, `fold(` with the item type filled in (`f: FnMut(*const str) -> B`) | **W2** again inside `v.iter(` (`iter() -> iter.Iter<T>`); **W5**'s doc text |
+| go to definition | `map`, `collect` (prelude), `next` and `iter.Iter` (lib/iter.kl) | **W8** `iter()`, `iter_mut()`, `bytes()`, `copied()`, `cloned()` go nowhere (J-b's `sort` opens lib/slice.kl's helper) |
+| references, rename | closure parameters, iterator locals; references of `iter` list every call; rename of a built-in refused ("built into Kl") | nothing |
+| semantic tokens | lifetimes and labels only (LD325) | nothing for LT2 |
+| quick fixes | none on LT2's texts | **W9** R3′'s "the method `Iterator.collect` would put views in `[dyn]str`" says "collect `String`s (`.map(\|s\| format(s))`)": a mechanical edit (checked: c03, c16, s28 compile and run with it); **W10** "type `*const str` has no field `len`" at `\|w\| w.len` in `filter` over `iter()` of `[dyn]str` (and `t.n` over `[dyn]Tok`): field access derefs one view, a `filter` closure gets two; `(*w).len` is the edit |
+| `klc doc --lib` | the views region's `Iter`, `IterMut`, `Bytes`, `Copied`, `Cloned` with doc, fields, `impl`s, "view struct" tags; the built-ins page's five entries; LD412's call-form links | **W11** the built-ins' signatures don't link `iter.Iter` etc. to their struct; **W12** lib/iter.kl's module doc doesn't name the borrowing iterators |
+| `klc doc FILE.kl` | a function of `iter.Bytes` | **W13** a function of `iter.Iter<i64>` shows `$iter.Iter<i64>` (the `Generic` arm of `ty_pieces` prints the key, not the written name) |
+| the guide | chapter 12's borrowing iterators, chapter 22's Iteration bullet (completion, hover of the five) | what LT3b adds (§38.34.6) |
+
+The R9 message (plan §38.29, R9) also has a wrong text, found here:
+**W14** "not yet: give `filter` a closure here, `|w| keep(*w)`" is a
+fixed string from a probe: for `filter(p)` it names `keep`, which the
+program may not have, and `keep(*w)` passes a `str` where the probe's
+`keep` takes `*const str`.
+
+#### 38.34.2 The follow-ups, and which are LT3b's
+
+| item (OPEN_ITEMS §1g) | LT3b? | why |
+|---|---|---|
+| LT2: LD415's refusal reuses U's text ("a type parameter stands for ...") at a trait-object coercion (verify1 MINOR 1) | **yes, M1** | text only, check/dyn_.rs |
+| LT2: the LT2u help names `*iter.Iter<i64>` and `[dyn]i64` for any refused type (verify1 NIT 1) | **yes, M2** | text only, names.rs |
+| LT2: conflict messages name the wrong loan (interaction d04c, d09c) | **yes, M3** | a note and a help; the cause is V-b1's one held set per struct (main 128c315 already says "cannot append to `v1`" for `o.w.push(3)`, `o.w = &v2`: probe m3_l7), not LT2 |
+| LT1x: `xpart_what` stops after 9 witnesses and names the wrong function (verify1 m1) | **yes, M4** | text only, borrow.rs |
+| LT1x: a closure named `{closure@…}` in the global-value error (verify1 n1) | **yes, M5** | text only |
+| LT1x × LT2: tests for swaps of library-iterator parts (f02, f04 to tests/run; d07 to tests/fail), the plan's sentence on read-only parts | **yes, T1** | tests and text |
+| LT1x × LT2: R6's note for stores of LT2 results (c01, c02, c04–c06); c05 listed as a cost | **yes, M9** | a note on an existing error |
+| LT1b-2: LD139's help suggests `fn g<'a>` inside `impl<'a, 'b>`, shadowing the `impl`'s `'a` (main's text; also inside a one-lifetime `impl<'a>`, probe m7_m10) | **yes, M7** | text only, names.rs |
+| LTSfu: "a `In`" (LD307's text) | **yes, M6** | text only |
+| §2: g02's debug-only false "klc bug" (D19's recheck on `into_iter().collect()` of strs) | **yes, G, if** the fix is recheck-only (LD472) | debug builds only; release unchanged |
+| W14 (above): R9's fixed example text | **yes, M8** | text only (found here) |
+| LT2's declaration net names `*iter.Iter<i64>` for an `impl` for `iter.IterMut<T>` | **yes, in M2** | the same class as verify1's NIT 1 (found here) |
+| LT1x × LT2 MINOR: g01, a `map` closure calling a function that peeks a lexer of its own, refused by R3 | **no** (later) | lifting it newly accepts programs; listed as a cost of LT1x made common by LT2 (§38.34.8) |
+| LT2u, LT2x, LT2w, LT1+ | **no** | new acceptance |
+| LD352 (OWNFIX: the raw-pointer escape warning doesn't follow view structs) | **no** | a warning's verdict, not a text |
+| LT3a's open quick-fix order (a body returning a view of the struct itself) | **no** | the fix can't know the body's answer without checking both forms; left |
+| c17's help ("collect `String`s" at `chain` of an `IntoIter<str>`) | **no** (later) | right only for `collect`/`partition`; harmless, and not listed |
+
+#### 38.34.3 The design: the language server and `klc doc` (LT3b-a, tools only)
+
+A new src/lsp_iter.rs (≈ +230, LT2's tools, as LT3a's lsp_lifetimes.rs),
+with hooks in lsp.rs, lsp_fix.rs and lsp_sig.rs.
+
+- **H1. The built-ins' instance (W2; LD451).** The hover and signature
+  help of `iter`, `iter_mut`, `bytes`, `copied` and `cloned` at a call
+  write the call's result as checked: `xs.iter() -> iter.Iter<i64>`,
+  `it.copied() -> iter.Copied<iter.Iter<i64>, i64>`, `s.bytes() ->
+  iter.Bytes` (the type `ide::expr` recorded at the call's span, through
+  `show`). Then a line with the generic form and the element: "`T = i64`
+  (the element; generic form `xs.iter() -> iter.Iter<T>`)". Completion's
+  detail and the built-ins page keep the generic form (there is no call
+  yet). lsp.rs `builtin_hover`'s caller (+10), lsp_sig.rs (+10),
+  lsp_iter.rs `builtin_instance` (+35).
+- **H2. A generic type's arguments at a use (W4; LD452).** Hover on the
+  name of a generic struct or enum written with arguments (`iter.Iter<i64>`,
+  `Pair<i64, str>`, the program's too) adds the use's arguments, as a
+  method's hover adds `Self = ...`: a code block `T = i64`. names.rs records
+  each resolved generic type use with `ide::inst(name_span, params, args)`
+  where it builds the instance (+4: `ide::inst` is a no-op unless the
+  language server records, so compiling is untouched); lsp.rs's
+  `Def::Struct`/`Def::Enum` arms look it up (+15).
+- **H3. Library names as written (W3, W13; LD453).** The struct and enum
+  hovers print `crate::names::shown_msg(&st.name)` (`iter.Iter`), as
+  messages do; doc.rs `ty_pieces`'s `Generic` arm prints the written head
+  (`span_text(src, id.span)`, as the `Name` arm does), falling back to
+  `shown_msg(&id.name)` (+6 in lsp.rs, +4 in doc.rs).
+- **H4. What an adapter over a borrowing iterator holds (W1; LD454).**
+  `view_instance_text` also lists the instances of klc's view structs that
+  the type holds through its type arguments (`iter.Iter<str>`,
+  `iter.Bytes`, ... at any depth, the walk of names.rs
+  `holds_views_iter`, made `pub(crate)`), each as "`iter.Iter<str>` (klc's
+  borrowing iterator: it holds the loans of the sequence it iterates)",
+  before the closures: "a view: it holds `iter.Iter<str>` (...) and
+  `{closure@..}`, which views `k` (read-only)". If the list is still empty
+  (no case known), "a view: its type arguments hold views". (+25)
+- **H5. The view closure's line (W6; LD455).** "a view closure: it lives
+  where views live; a function may call it, and klc's adapters (or generic
+  code that only moves it on) may keep it, becoming views themselves" (V-a,
+  plan §32). (+2)
+- **H6. R9's parameters (W7; LD456).** check.rs, where R9's closures are
+  numbered (`prog.admitted.closures`), records for each R9 parameter an
+  `ide::note(local span, ..)`: "a view of an item that is itself a view
+  (plan §38.29, R9): read it in place here (`*w`, a field, an element); it
+  can't be passed on, kept or borrowed from". The parameter's hover shows
+  it (the `notes` lookup the hover already makes at a declaration's span;
+  if it keys by the hovered name's span, by the local's declaration span
+  too). (+15 check.rs, +5 lsp.rs)
+- **H7. Go to definition of the five (W8; LD457).** `Def::Builtin("iter")`
+  opens lib/iter.kl's `iter_of`, `"iter_mut"` `iter_mut_of`, `"bytes"`
+  `Bytes.of`, `"copied"` `struct Copied`, `"cloned"` `struct Cloned`, found
+  by key in the index (`$iter.iter_of`, `$iter.Bytes::of`, `$iter.Copied`)
+  in a program that loads the views region (any program naming one of
+  them); else nothing, as now. As J-b's `sort` (lib/slice.kl). (+25)
+- **QF1. "collect `String`s" (W9; LD458).** On R3′'s error whose head is
+  "the method `Iterator.collect` (or `Iterator.partition`) would put views
+  in `[dyn]str`", in the document, when the call at the diagnostic's span
+  is a method call `recv.collect(..)`/`recv.partition(..)` and its items
+  are `str`: for `collect`, the `let` annotation or the turbofish
+  (`collect.<..>`) is written and is exactly `[dyn]str` (then `FromIterator<T>
+  for [dyn]T` says the items are `str`); for `partition`, always (its result
+  is `([dyn]Self.Item, [dyn]Self.Item)`, which the error names as
+  `[dyn]str`). The edits: insert `.map(|s| format(s))` before the method's
+  `.`, and replace each `[dyn]str` written in that annotation or turbofish
+  with `[dyn]String`. Title "collect `String`s (`.map(|s| format(s))`)".
+  Not offered for `chain` (c17: the view is an `IntoIter<str>`'s), `unzip`,
+  `Option<[dyn]str>` (s31: the items are `Option<str>`), or an unwritten
+  target. The program may still be refused after it (a use of the
+  elements as `str` storage elsewhere), as LD326's fix may. Checked by hand
+  on c03, c16 and s28 (probes qf1_*: they compile and print the twin's
+  output). (+70)
+- **QF2. `(*w).f` (W10; LD459).** On main's "type *const str has no field
+  `len`" (the form "type {T} has no field `{f}`", `T` a view `*const X` or
+  `*X`), in the document, when the field access's receiver (the
+  AST's `Field(recv, f)` at the diagnostic's span) has the checked type
+  `*V1 *V2 X` (a view of a view: `ide::expr` at the receiver's span) and
+  `X` has the field `f` (a struct's field, or `len` of a `str`, a slice,
+  a `[dyn]`): replace the receiver's text `w` by `(*w)`. Title "read
+  through both views: `(*w).len`". (+40)
+- **No quick fix for LT2's other texts (LD460):** R1's "holds a writable
+  view", R6's "runs drop code", R9's (M8 below), the backstop, LT2u's
+  (several fixes, none mechanical), the declaration net, `iter_mut()` over
+  views ("loop over the indexes": rewriting a loop isn't one edit), U's
+  `str` refusal ("use `String`": which declaration changes isn't known at
+  the call).
+- **D1. The built-ins page links the iterator types (W11; LD461).**
+  doc_builtins.rs: the five entries' signatures link `iter.Iter`,
+  `iter.IterMut`, `iter.Bytes`, `iter.Copied`, `iter.Cloned` to
+  `iter.html#struct.X` (the page `klc doc --lib` writes; for `klc doc
+  FILE.kl`, when the views region's types are on the iter page it writes).
+  (+15)
+- **D2. Library comments, in place (W5, W12; LD461).** lib/iter.kl's module
+  doc (lines 1–8) is rewritten in the same eight lines to name the
+  borrowing iterators (`Iter`, `IterMut`, `Bytes`, `Copied`, `Cloned`,
+  which `xs.iter()`, `xs.iter_mut()`, `s.bytes()`, `it.copied()`,
+  `it.cloned()` make); lib/prelude.kl line 289's "it keeps `f`, so `f`
+  can't hold a view" becomes, on the same line, "it keeps `f` (a closure
+  holding views makes it a view)". Every line of klc's libraries keeps its
+  number: lib lines are in the IR (debug locations, bounds checks'
+  messages; LT2c3's 104 changed programs), so a comment edit may change
+  only the text of lines.
+
+#### 38.34.4 The design: the messages (LT3b-b)
+
+Each fix changes the text of a diagnostic that is already given, under the
+same condition: no `Diag::error` is added or removed, no rule's condition
+changes, the checker's verdicts and the IR are untouched. The tests/fail
+expectations (`// error:` lines) change only where the error line's text
+changes; notes and helps only show in cmp.py's diagnostics column.
+
+- **M1. LD415's own text (LD462).** check/dyn_.rs, the LD415 loop: where
+  `type_arg_ok` is called now, the same condition (`is_pva(t)` and `t` not
+  storable) pushes its own error instead, with the same `err_expr`:
+  - error: "not yet: a trait object of `{s}`: it holds klc's borrowing
+    iterator `{t}`" (`s` the coerced type, `t` the `impl`'s argument; when
+    `s == t`, "not yet: a trait object of klc's borrowing iterator `{t}`");
+  - note: "a call through a trait object runs an `impl` klc can't follow
+    for the views it carries: klc's borrowing iterators reach klc's
+    adapters and consumers only by direct calls (plan §38.29, LD241)";
+  - help: "call its methods directly (`c.next()`, `c.sum()`), or write the
+    function for the concrete type (`fn f(it: *{t})`)", and for an adapter
+    (`s != t`) "…for the iterator underneath (`fn f(it: *{t})`, given
+    `&v.iter()`), applying the adapter inside".
+  Probes x01–x09 (LT2 verify1), x08's two errors each. (+20)
+- **M2. LT2u's help names the program's own iterator (LD463).** names.rs
+  `type_arg_ok`, the `holds_views_iter` branch: the help names the
+  borrowing iterator found in `t` (`B`), not a fixed `*iter.Iter<i64>`,
+  and drops the fixed `[dyn]i64` example: for `t` a borrowing iterator,
+  "write the function for the concrete type (`fn f(it: *B)`), or collect
+  the values and pass an owning iterator (`f(xs.into_iter())`)"; for an
+  adapter over one, "write the function for the iterator underneath (`fn
+  f(it: *B)`, given `&v.iter()`) and apply the adapter inside, or collect
+  the values and pass an owning iterator (`f(xs.into_iter())`)". The
+  walk returns the iterator it finds (+15). And the declaration net's help
+  (names/traits.rs) names the `impl`'s own struct: `*iter.IterMut<i64>`
+  for `impl<T> .. for iter.IterMut<T>` (+3).
+- **M3. Conflicts through a part of a one-lifetime view struct (LD465).**
+  A view struct of one lifetime has one held set (V-b1): a view read from
+  its part `o.w` may view anything `o` holds, so `o.w.push(3)` with `o = O
+  { r: &v1, w: &v2 }` is refused as "cannot append to `v1`" (main
+  128c315's own message; rustc accepts it; m3_l7). The message is true of
+  klc's model and reads as wrong. loans.rs `report` gains, when it can tell:
+  - (access side) the place is `Place::View(v, _)`, its resolved loans
+    have two or more roots, and `v`'s value was read from a part of a
+    local or parameter whose type is a one-lifetime view struct or enum
+    (or a view of one; LT1b-2's split declarations excluded): a note at
+    the access, "`v1` is one of the places this view may view: it is read
+    from a part of `o`, and a `O` keeps the views of all its parts in one
+    lifetime";
+  - (loan side) the conflicting loan's site made loans of two or more
+    roots, through such a part (d09c, m3_l4: the view taken at
+    `o.w.iter_mut()` "of `v1[..]`"): a note at the site, "the view taken
+    here may view `v1`: it is made through a part of `o`, ...";
+  - in both, the help "give `O` a lifetime for each part it keeps apart
+    (`struct O<'a, 'b>`, chapter 6's Two lifetimes), so each part's views
+    are followed apart" when `O` has two view fields or more and is a
+    program's declaration (probes m3_l7b and m3_d09b: the program so
+    changed compiles and runs as rustc's twin). How the part is found: from
+    the view variable along `cfg.bases` (and the `Ev::Copy` source) to a
+    variable whose type is such a struct, read at a non-empty path; for the
+    loan side the same from the variable the site's loans were made through.
+    When the walk can't tell, no note (the message is main's). (+45)
+- **M4. `xpart_what` follows the chain to its end (LD466).** borrow.rs
+  `xpart_what`: the `chain.len() > 8` stop goes; the `contains` guard
+  stays (the chain is acyclic: each function's witness was in `xpart`
+  before it; mono's recheck seeds witnesses with the template's). (−1)
+- **M5. A closure in the global-value gates (LD467).** borrow.rs
+  `held_value_gates`: for a closure's body (`prog.closure_shown(g)`), "this
+  closure can't be a global's or a constant's value: it calls `permf`,
+  ..." (both the `'static` and the xpart arm). (+4)
+- **M6. "an `In`" (LD468).** borrow.rs's LD307 arm:
+  `crate::names::a_code(&shown)` for `a_type(&format!("`{shown}`"))`. (±0)
+- **M7. LD139's help declares a lifetime nothing around it declares
+  (LD469).** names.rs `one_input`: the help's lifetime is the first of
+  `'a`, `'b`, ... that the enclosing `impl` (and the function) doesn't
+  declare, as LT3a's quick fix chooses (LD326): `fn g<'c>(o: *'c const
+  Two<'c, 'c>, ..)` in `impl<'a, 'b> Two<'a, 'b>`, `fn g<'b>` in `impl<'a>
+  L<'a>` (probes m7_m08c and m7_m10c compile; main's `fn g<'a>` is refused
+  there: "`'a` is already the `impl`'s lifetime"). `one_input`'s callers
+  pass the `impl`'s declared lifetimes (or `lt_text` takes the name). (+15)
+- **M8. R9's text names what was given (LD470).** plainargs.rs `r9_args`:
+  "not yet: give `filter` a closure written here, not `{a}`" (`a` the
+  argument as written when it is a name, else "a function value"); help
+  "write the closure at the call, reading the item in place there (`|w| ..
+  *w ..`), or `.copied()` the items first"; the note unchanged. (+5)
+- **M9. R6's note for a store of a value klc's library made (LD471).**
+  loans.rs `held_write`, where `cross_part` returns `Err(None)` at (c) (the
+  value's loans aren't among the via's): when the value's loans, or their
+  ancestors, include a child that R5 made at an admitted call (borrow.rs
+  `call_shared`'s R5 branch marks those loans; the call's name from
+  `cfg.call_sites`), the note "`{src}` is made by `{callee}` from what
+  `self` holds: klc's library's iterators and their items are new views of
+  their arguments (plan §38.29, R5), not `self`'s own, so storing one in a
+  part is a setter's store, which needs store effects (LT1+)". c01, c02,
+  c04, c05, c06 gain it; c05 (a parser's `peeked = next token`) is listed
+  among LT2's costs (rustc accepts c04–c06). (+30)
+- **G. g02's false "klc bug" (LD472).** mono.rs `recheck` runs own.rs on
+  `from_iter<str, IntoIter<str>>`'s instance, where `x` comes from
+  `IntoIter<str>.next(var self) -> Option<str>`: own.rs reads a `str` a call
+  with a view argument returns as possibly viewing it, so `append(&v, x)`
+  fails; the template passed (its `T` is moved only). The values of klc's
+  owning iterators (`IntoIter<T>`, `BoxIter<T>`, their `next` and
+  `next_back`) are elements of the `[dyn]T` or `box []T` the program gave by
+  value, static for `T = str` by E3′. The fix: own.rs takes a mode, and in
+  the recheck's mode (only) reads such a call's `str` payload as static.
+  Release builds never run the recheck (`cfg!(debug_assertions)`), so the
+  release klc is unchanged; the debug klc then compiles g02 as the release
+  one does, and g02 joins tests/run (both suites run it). First step: run a
+  debug klc on g02 to confirm the failing instance is `from_iter`'s and the
+  read is `next`'s payload; if the failure is elsewhere, or the fix would
+  touch release code paths, G is left out and stays in §2 (LD472). (+30)
+- **T1. Tests from the interaction check (LD473).** tests/run
+  `lt3b_swap_iter_parts` (f02, `2 1`) and `lt3b_swap_bytes_parts` (f04,
+  `99 97`); tests/fail `lt3b_swap_iter_attack` (d07). The plan's sentence
+  (§38.28's R1 (d), added here): klc's library iterator types are
+  read-only parts exactly when `holds_writable` says so (`IterMut` is
+  writable: f01, m01, m03 refused).
+
+#### 38.34.5 The governing rule
+
+LT3b-a changes the language server, `klc doc` and comment lines of
+lib/iter.kl and lib/prelude.kl. The compiler's checker, mono and lowering
+are untouched; names.rs's `ide::inst` call is a no-op when the language
+server isn't recording; library lines keep their numbers. cmp.py (OLD =
+~/.cache/kl-batch-tmp/klc-main-b0f) over main b0f1516's tree and guide:
+every build identical (IR, diagnostics), 0 newly refused.
+
+LT3b-b changes diagnostics text and the debug-only recheck. No rule's
+condition changes; M1 replaces one diagnostic by another under the same
+condition and returns the same error expression; M3 and M9 add notes and a
+help to errors already given. The IR is the same for every program
+(only refused programs' texts change; G runs only in debug builds and adds
+no IR). Exactly these tests/fail programs' diagnostics change (from the
+1,008 programs' diagnostics with klc-main-b0f,
+~/.cache/kl-lt3b-tmp/failout):
+- **error lines (their `// error:` expectations updated):**
+  lts_fu9_owning_part, lts_fu9_owning_part_return, lts_fu9_owning_iflet,
+  lts_fu9_owning_part_uaf (M6: "an `In`"; lts_fu9_arr_vs_match's "a `[2]In`"
+  is unchanged); lt2_s30_pretyped_pred (M8); lt2_f_o01_dyn_coerce,
+  lt2_f_dyn_coerce (M1);
+- **helps and notes only:** lt2_c01_peek_view_of_view,
+  lt2_f_h01_override_provided_zip, lt2_w12_count_generic,
+  lt2_f_v08_copied_prog_impl, lt2_f_v09_ufcs_type_path (its second error),
+  lt2_c15_extend_copied (M2); lt2_f_v11_itermut_prog_impl (M2's
+  declaration net); lifetimes_xpart_s18_writable_via_ro_copy (M3, predicted:
+  the only tests/fail conflict through a part of a one-lifetime struct
+  holding two owners' views, by a scan of every conflict's access and
+  "taken here" site);
+- M4, M5, M7 and M9 change no existing tests/fail program (no chain over 9,
+  no closure as a global's value, no LD139 help inside an `impl` that
+  declares a lifetime, no store of an LT2 result into a part); each gets new
+  tests (§38.34.7).
+Any other change cmp.py shows is a finding: stop and report it. The guide's
+programs: none of the changed texts appears in docs/guide (grep); cmp.py
+over the guide checks it.
+
+Nothing is newly accepted or refused: the corpora (LT2's 216, LT1x's 388,
+LT1b-2's 212, the V-b1 1,200, lt-progs 360, boundary 101) keep their
+verdicts (run.py against klc-main-b0f).
+
+#### 38.34.6 The guide and the editors (LT3b-c)
+
+- Chapter 22, "Iteration": the built-ins' hover with the instance
+  (`xs.iter() -> iter.Iter<i64>`), a type's arguments on hover, an
+  adapter's "a view: it holds `iter.Iter<str>`", R9's parameter line, go
+  to definition of the five; "Renaming, signature help and quick fixes":
+  "collect `String`s" and `(*w).len`. Chapter 12's borrowing-iterators
+  section: its sentence on `filter` ("whose closure gets a view of the
+  item, `**x`") adds a field read through both views (`(*w).len`, the quick
+  fix's form), and the "Not yet" table's `collect` and `*dyn Iterator` rows
+  name the quick fix and M1's way out.
+- editors/vscode/README.md's feature list; the extension's code doesn't
+  change (every feature is the server's): version 0.15.0 kept (LD474).
+- editors/vscode-test e2e (through the real `klc lsp`): the hover of
+  `v.iter()` (`iter.Iter<i64>`), the quick fix "collect `String`s" applied
+  and the diagnostics gone, `(*w).len` likewise.
+
+#### 38.34.7 Build steps, sizes and tests
+
+| step | what | size |
+|---|---|---|
+| **LT3b-a** (tools) | src/lsp_iter.rs (new: H1, H4, H7, QF1, QF2, helpers) ≈ +230; lsp.rs hooks H2, H3, H5, H6 ≈ +40; lsp_fix.rs +8; lsp_sig.rs +10; names.rs `ide::inst` +4; check.rs R9 notes +15; doc.rs +4; doc_builtins.rs +15; lib/iter.kl, lib/prelude.kl comment lines (0 net) | ≈ +330 src |
+| | tests: lsp_tests `lt3b_*` (each of H1–H7, QF1 on c03/c16/s28 applied and rechecked without the error, QF1 not offered on c17/s31/an unwritten target, QF2 on `w.len` and `t.n`, H3 on `$`-free names, H2 on a program's generic struct); doc_tests (W11's links, W13's written name, the lib comment line counts unchanged against main's); a unit test that lib/iter.kl's and lib/prelude.kl's line count and every non-comment line are main's | ≈ +260 tests |
+| **LT3b-b** (messages) | dyn_.rs M1 +20; names.rs M2 +15, M7 +15; names/traits.rs +3; loans.rs M3 +45, M9 +20; borrow.rs M4, M5, M6, M9's marks ≈ +15; plainargs.rs M8 +5; own.rs, mono.rs G +30 | ≈ +170 src |
+| | tests: tests/fail `lt3b_*`: m3_l7, d04c, d09c, m3_l4 (M3's notes), x01, x08 (M1), z01 (M2's adapter case), chain12 (M4), var_closure (M5), m08, m10 (M7), c01, c02, c04, c05, c06 (M9), d07 (T1); tests/run `lt3b_*`: f02, f04 (T1), m3_l7b, m3_d09b (M3's help, rustc's output), m7_m08c, m7_m10c (M7's form compiles), g02 (G); unit tests in lt2_tests/lt1x_tests checking each note's and help's full text (tests/fail match error lines only); the expectations of the seven tests/fail programs above | ≈ +120 unit, 24 programs (17 fail, 7 run) |
+| **LT3b-c** (docs) | chapter 22, chapter 12, editors/vscode/README.md, vscode-test e2e (+40), OPEN_ITEMS | docs |
+
+Order: a, then b, each with its own cmp.py run; a's must show no
+difference at all, b's only the programs §38.34.5 lists (and the new
+tests). `cargo test` release and debug after each (the debug suite runs
+g02). ir.sums: + the new tests/run programs, none changed.
+
+#### 38.34.8 Later (not LT3b)
+
+- g01 (interaction MINOR 1): a closure given to `map` that calls a
+  function peeking only a lexer of its own is refused by LT1x's R3. The
+  fix (keep callees whose parameters hold no writable view out of the
+  caller-visible xpart set, §38.28.3 (i)) newly accepts programs: its own
+  design and review. Listed as a cost of LT1x made common by LT2 (rustc
+  prints 6, probes/g01.rs).
+- c05 (a parser's `peeked = it.next()` through an iterator over a part)
+  and c04, c06: costs of LT2 with R1 (rustc accepts); M9 explains them.
+- Completion details with `Self.Item` substituted (`Option<*const i64>`):
+  I-b's, every iterator's; small, but not LT2's.
+- Go to definition of `into_iter()` and `push` (I's and the vector's),
+  which go nowhere today, as H7 does for LT2's.
+- c17's help at `chain` of an `IntoIter<str>`.
+- LT2u, LT2x, LT2w, LT1+ (new acceptance).
+
+#### 38.34.9 Decisions (decided by Claude, for Graham to review)
+
+- **LD450. LT3b is LT2's tools and the batch's text follow-ups; nothing
+  newly accepted or refused, no IR change.** Why: Graham's order puts LT3's
+  tools after each stream; the follow-ups that change acceptance (g01,
+  LT2u/x/w, LT1+) need their own design and review.
+- **LD451. The built-ins' hover and signature help show the call's
+  instance type, then the generic form.** Why: the instance is what the
+  program has; the generic form says what the built-in takes.
+- **LD452. Any generic type named with arguments shows them on hover, the
+  program's too.** Why: one rule for every generic type; it needs the use's
+  arguments recorded, which costs nothing when not recording.
+- **LD453. klc's library types are shown as written (`iter.Iter`) in hovers
+  and `klc doc`.** Why: `$iter` is klc's key, never writable (messages
+  already use `shown_msg`).
+- **LD454. An adapter's hover names the borrowing iterators it holds, then
+  its closures.** Why: those are what make it a view; the empty line was a
+  bug.
+- **LD455. The view closure's line says where it may go since V-a.** Why:
+  the old line is false for `map`, `filter` and generic code that only
+  moves it on.
+- **LD456. R9's parameter has a hover line from the admission record.**
+  Why: R9's rule is invisible in the code; the parameter is where it bites.
+- **LD457. Go to definition of the five built-ins opens their library code
+  (`iter_of`, `iter_mut_of`, `Bytes.of`, `Copied`, `Cloned`).** Why: J-b's
+  `sort` does so; the struct for the adapters, which have no function.
+- **LD458. "collect `String`s" only for `collect` into a written `[dyn]str`
+  and for `partition`.** Why: only there the items are known to be `str`
+  from the text; `chain`, `unzip` and `Option` targets need other edits.
+- **LD459. `(*w).f` for a field read through a view of a view.** Why: field
+  access derefs one view; `filter`'s closure gets two; the edit is the one
+  the guide's examples write.
+- **LD460. No quick fix for LT2's other texts.** Why: each has several
+  fixes and none is one edit (§38.34.3).
+- **LD461. `klc doc` links the built-ins' iterator types; library comments
+  change only within their lines.** Why: lib lines are in the IR (LT2c3).
+- **LD462. LD415 gets its own text (not U's).** Why: verify1 MINOR 1;
+  nothing there is a type parameter of the program's.
+- **LD463. LT2u's help names the program's own iterator type and the
+  adapter case; the declaration net's names the `impl`'s struct.** Why:
+  verify1 NIT 1; `*iter.Iter<i64>` is wrong for `Iter<Rest>`, `Copied` and
+  `IterMut`.
+- **LD464. The fixed example `[dyn]i64` collect is dropped from the help.**
+  Why: for `str` items it suggests what R3′ refuses; the guide's table
+  already words it without types.
+- **LD465. A conflict through a part of a one-lifetime view struct gets a
+  note and a help naming two lifetimes; the head stays.** Why: the head is
+  true of the checker (the struct has one held set) and changing it would
+  need the checker to know which part views what, which it doesn't; the
+  help is LT1b-2's way out, checked on m3_l7b and m3_d09b.
+- **LD466. `xpart_what` follows the witnesses to the end.** Why: verify1 m1;
+  the chain is acyclic.
+- **LD467. A closure is "this closure" in the global-value gates.** Why:
+  verify1 n1.
+- **LD468. LD307's article by `a_code`.** Why: verify3's NIT.
+- **LD469. LD139's help names a lifetime the `impl` doesn't declare.** Why:
+  `fn g<'a>` inside `impl<'a ..>` is refused (Rust's E0496); LT3a's quick
+  fix already chooses so.
+- **LD470. R9's message names the argument given, and no example
+  function.** Why: W14; the fixed text named `keep`.
+- **LD471. R6 gets a note for a store of a value klc's library made.** Why:
+  the interaction's NIT 2; the real cause is R5's child, which LT1's
+  generic note doesn't say.
+- **LD472. g02 is fixed only in the recheck, else left.** Why: the brief's
+  bound: no release change; the recheck is a debug-only differential check
+  whose own.rs reading of `IntoIter<str>.next` is stricter than release
+  code's facts (the elements are static by E3′).
+- **LD473. The interaction's swap tests join the suites, with the
+  read-only-parts sentence.** Why: its NIT 1.
+- **LD474. The extension's version stays 0.15.0.** Why: no extension code
+  changes; its README's feature list is documentation.
+- **LD475. c04–c06 and g01 are listed as costs, not changed.** Why: lifting
+  them is new acceptance (LT1+, LT1x's R3 narrowing).
+
+#### 38.34.10 The least-certain parts
+
+1. **M3's provenance walk.** Whether `cfg.bases` and the copy sources
+   reach the struct variable for both the access and the loan's site in
+   every shape (a `for` over `o.w.iter_mut()`, `&o.w[0]`, `o.w.push`,
+   after a merge). Fail-safe: no note when the walk can't tell, so the
+   cost is a missing note, never a wrong one; the exact list of changed
+   programs comes from the build's cmp.py, and anything beyond s18 must be
+   of the class.
+2. **G.** Not reproduced: no debug klc of b0f1516 here and cargo isn't run
+   in design. The failing instance and read are taken from OPEN_ITEMS §2's
+   report; if they differ, G is left (LD472).
+3. **M9's marks.** R5's children must be marked where `call_shared` makes
+   them, and found through ancestors for an item's field (c04) and a
+   `collect` result (c06).
+4. **H6's hover key.** Whether the hover's `notes` lookup keys a closure
+   parameter's declaration or its uses; the builder checks both.
+5. **D2.** A comment rewrite must keep every line; a unit test compares
+   the code lines with main's, and cmp.py's IR column proves it.
+6. **QF1's annotation test.** A `let` whose pattern is a tuple, or a
+   target given by a function's parameter, gets no fix (by design); the
+   tests must show it isn't offered there rather than offered wrongly.
