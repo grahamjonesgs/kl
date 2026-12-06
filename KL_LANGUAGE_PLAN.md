@@ -44196,6 +44196,35 @@ cmp.py runs, rename never changed a program's meaning in about 45 tries).
   target/kl-board-checked (1,412 programs each), target/kl-board-baremetal
   and -checked (12 demos each), target/kl-native.tar.gz.
 
+**After main's merge** (main 9806873: OWNFIX, the LT-S follow-ups, LT2 and
+LT1x; merge commit ea79197). Conflicts and how they were resolved: the
+plan (§38.28–§38.31 and §38.32 kept, in order); chapter 6 (LT1x's peek
+and its texts kept; the Lifetimes section's "not yet" setter line and its
+function-value sentence take LT1x's forms: a store from another of the
+struct's own parts is the peek's, and a `'static` function is no
+global's or constant's value either); chapter 21 (both sides' sentences);
+doc_tests (both tests); lsp.rs (LT1x's hover lines on a function folded
+in, then LT3a's signature with its lifetimes); tests/ir.sums is main's
+(LT3a adds none). Then LT3a3 (8f8299e): the hover's `where` without its
+comments, and the line lists only the elided lifetimes the signature
+shows by name (the review's verification NITs); lsp_tests
+hover_lifetimes_with_lt1x_lt2 checks the hover on the peek (LT1x's line
+beside the lifetimes) and on a function iterating with `iter()` (LT2).
+Recorded, not changed: when a body returns a view of the struct itself,
+the quick fix's held form (offered first) is refused by the body and the
+second form is the one that compiles.
+- cmp.py OLD = ~/.cache/kl-batch-tmp/klc-lt1xm (main 9806873's compiler),
+  NEW = lt3a 8f8299e, over `git archive 9806873` and its guide (extracted
+  by ~/.cache/kl-batch-tmp/extract.py): 2,235 programs, 13,692 builds, all
+  identical, 0 newly refused; run output differs only in paths.kl's
+  address and programs that don't link with either compiler
+  (escape_fixes, chapter 16's C programs run without their C files).
+- cargo test debug 264 + 12,043 passed; release 264 + 12,043 passed
+  (every guide program of the merged chapters with its output or error).
+- editors/vscode-test 95 + 13 + 58 passed.
+- No board kits rebuilt: src changed beyond the merge only in the
+  language server (lsp_lifetimes.rs, lsp_tests.rs).
+
 ### 38.33 OWNFIX: trait results through associated types
 
 A use after free on main (128c315) and LT1, found by LT2's design review

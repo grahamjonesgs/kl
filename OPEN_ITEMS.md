@@ -1885,7 +1885,10 @@ the hover keeps `where`, shows a trait's methods and non-view results as
 written, another module's functions by their types; the guide's `'static`
 view structs and `where` clauses corrected; "name the lifetime" offers
 `*const Lexer<'a>` first); cmp.py against main a984fb6 0 differences, both
-suites and vscode-test pass, board kits built (not run).
+suites and vscode-test pass, board kits built (not run). Main 9806873
+(OWNFIX, LT-S follow-ups, LT2, LT1x) merged in (ea79197; §38.32's record),
+the tools checked on the peek and `iter()`, LT3a3's two hover NITs; cmp.py
+against 9806873 0 differences (13,692 builds), both suites 264 + 12,043.
 
 **LT1x designed** (2026-12-05, branch `lt1x`, plan §38.28; nothing built;
 revised in LT1x0b after its review, §38.28.13, and in LT1x0c after the
