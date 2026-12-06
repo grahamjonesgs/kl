@@ -2449,6 +2449,31 @@ follow-ups; nothing newly accepted or refused, no IR change.
     runs da7b8a1's; LT3b-6 changes messages of refused programs and the
     language server only).
 
+**LT3b merged 2026-12-06** (main fast-forwards to lt3b 8713c93; plan
+§38.34, LD450–LD479, decided by Claude for Graham to review). LT2's tools
+(hover of instance types and library declarations as written, go to
+definition of `iter()`/`bytes()`/`copied()`/`cloned()`/`iter_mut()`, the
+quick fixes "collect `String`s" and `(*w).f`, offered only when the edited
+program checks with no new error, `klc doc` without `$iter`) and the LT
+batch's message follow-ups (LD415's own text, LT2u's helps naming only
+signatures Kl takes, `xpart_what` to the chain's end, "this closure", the
+articles, LD139's fresh lifetime, R9's text, the R6 note, the one-lifetime
+struct note with a two-lifetime help); g02's debug-only false "klc bug"
+fixed in the debug recheck only. Reviews (~/.cache/kl-lt3b-review/): the
+design 0/2/6/7, answered (LT3b-0b) and verified 0/0/1/7; built 0/0/2/12,
+answered in LT3b-6; LT3b-8 (supervisor's read of LT3b-6): dyn_.rs's LD415
+branch never returns an error expression without a message. Merged tree
+= 8713c93: cmp.py against main b0f1516's klc over its tree and guide
+(2,334 programs, 14,289 builds): 0 newly refused, 0 IR differences,
+diagnostics only in the 22 programs §38.34.5 lists; cargo test 304 +
+12,549 release and debug (a06cdb6; LT3b-8's one line: its unit, lt3b_ and
+lt2_f_ tests and cmp again); vscode-test 95 + 13 + 61. Board (delta, kits
+from 9180931): Linux 14/14 plain and checked (its 7 new programs), native
+7/7 (smoke). Open: NIT 7 (an access through a named copy of a part gets
+only the loan-side note), `klc doc --lib`'s impl anchors from byte
+offsets; later work as §38.34 lists (g01, c04–c06's costs, LT2u/LT2x/LT2w,
+LT1+). Next: the full board run on main (LT1b-2 and LT3b had deltas).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
