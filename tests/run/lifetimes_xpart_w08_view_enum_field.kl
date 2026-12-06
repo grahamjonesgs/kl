@@ -1,0 +1,15 @@
+// Milestone LT1x (plan §38.28.5, probe w08): a cross-part store of a view
+// enum field (`self.cur = self.nxt`). LT1x accepts it; rustc: `y y`.
+
+enum Tok<'a> { Word(str), End }
+struct S<'a> { cur: Tok, nxt: Tok }
+impl S { fn adv(var self) { self.cur = self.nxt; } }
+fn show(t: Tok) -> str { match t { Tok.Word(w) => w, Tok.End => "end" } }
+fn main() {
+    let s = format("xy");
+    var st = S { cur: Tok.Word(s[0..1]), nxt: Tok.Word(s[1..2]) };
+    st.adv();
+    print(show(st.cur), " ", show(st.nxt), "\n");
+}
+
+// out: y y

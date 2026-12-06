@@ -1868,6 +1868,72 @@ LD250–LD299; LT-S follow-ups §38.31 LD300–LD319; LT3a §38.32 LD320–LD349
 OWNFIX §38.33 LD350–LD369 (a use after free in main found by LT2's design
 review, fixed fail-closed under the 2026-12-04 ruling for such holes).
 
+**LT1x designed** (2026-12-05, branch `lt1x`, plan §38.28; nothing built;
+revised in LT1x0b after its review, §38.28.13, and in LT1x0c after the
+verification, §38.28.14: ready to build). LT1x covers cross-part
+stores and the merge. It wins the lexer's peek, q12b and `w06` with
+nothing written.
+- **Cross-part stores.** `held_write` accepts a store that Vbf-23 refuses
+  when all of these hold: the via is a parameter's own held value (or a
+  copy of it); the value comes from the same held value, with loans in
+  its held set; the target is a view struct or enum holding no writable
+  view; the path is non-empty; and the function is plain (not a closure,
+  a trait's method or provided body, or an `export fn`).
+- **The `xpart` summary.** It is reachability over direct calls.
+- **The merge.** After a call of an xpart function, the caller forgets
+  the per-path records of the variables that the call's lent closure
+  reaches, and only those.
+- **What reaches an xpart function.** Only direct calls: function values,
+  closures and trait methods (provided bodies included) that would reach
+  one are refused "not yet".
+- **Answers.** The verification's m1–m3 are refused, and
+  a6/a7/a8/a10/a11 keep LT1's verdicts.
+- **The governing rule** holds by construction: nothing sets the summary
+  in a program LT1 compiles.
+- **Probes.** 61 with Rust twins: none accepted that rustc refuses, and
+  14 costs (LT1x0c added c14, a whole store through `self`). No corpus
+  program becomes xpart.
+- **Size.** ≈ +420 src and +170 unit tests, in three steps (LT1x-a, LT1x-b,
+  LT1x-c).
+- **Decisions** LD150–LD163 (14), decided by Claude, for Graham to
+  review.
+
+**LT1x built** (2026-12-05, branch `lt1x`, plan §38.28.15: LT1x1 81de3f1
+the summary, the merge and the gates; LT1x2 3b5e8f1 R1 and its notes;
+LT1x3 8b39171 the hover and the guide). Not merged, not run on the board.
+- **Wins.** The peek, q12b, w06 and the other W probes, as tests/run
+  `lifetimes_xpart_*` (q12b and q49 moved from tests/fail); swap2 loses
+  its `r.a` error.
+- **The governing rule** (cmp.py): LT1 26b34e0 against LT1x over LT1's
+  tree, 12,435 builds, 0 newly refused, 0 IR differences; diagnostics
+  differ only in 31 tests/fail programs (28 gain R6's note, swap2 loses
+  `r.a`, q12b and q49 accepted). LT1x-a alone: all identical.
+- **Corpora.** The existing ones (2,203 programs) and the LT1/LT review
+  probes: no verdict changes. LT1x's own corpus
+  (~/.cache/kl-lt1x-tmp/corpus, 388 programs with Rust twins): nothing
+  accepted that rustc refuses but LT1's Kl-only g01 kind (32 `touch`
+  controls, all accepted by LT1 too); the merge refuses 32 attacks and
+  costs 0 programs rustc accepts (measured against a klc with the merge
+  off).
+- **Decisions** LD164–LD166 (LD164: R1 (b) checks that the origin's path
+  stays in the target's own parts, since c11's value isn't LD108-fresh as
+  the design assumed; fail closed), for Graham to review.
+- Main (e76c487, LT1) merged into `lt1x` (18448b6): cmp.py against it
+  as against LT1; `cargo test` 227 + 11,350 release and debug; ir.sums
+  +75 lines, none changed.
+- **Fix round 1** (plan §38.28.16, LT1x8 onwards, LD167–LD170): the built
+  reviews' B1 (a function value of an xpart function in a global's
+  initializer or an associated constant wasn't refused: a use after free;
+  now refused wherever the program holds an expression) and B0 (main's
+  LD36 gate had the same hole; the same walk closes it, a hole fix that
+  newly refuses only such programs: none in main's tree or the guide);
+  R6's (d) note first; messages and hover name what a function does
+  (stores, or calls the function that stores); the local-lexer cost
+  class listed (§38.28.11); stronger unit tests; the debug aids deleted.
+  Main a984fb6 (OWNFIX) merged (bf6dd1b). cmp.py against a984fb6 and
+  against LT1: 0 newly refused, 0 IR differences, the same 31 tests/fail
+  programs' diagnostics. `cargo test` 228 + 11,425 release and debug;
+  vscode-test 85 + 13 + 53; board kits rebuilt at 6f7bd2c (not run).
 **LT2 designed** (2026-12-05, branch `lt2`, plan §38.29, LD200–LD219;
 not built). Read-only plain views through generic code and the borrowing
 iterators: `str`, `*const T`, read-only view structs and rule 1 owners

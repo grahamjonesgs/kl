@@ -1,0 +1,21 @@
+// Milestone LT1x (plan §38.28.5, probe g11): V-b1's VB50/VB55
+// `take(&self.peeked)` with a store-back peek: nothing cross-part. LT1x
+// accepts it; rustc: `a b`.
+
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn fill(var self) { if self.peeked.is_none() { self.peeked = None; } }
+    fn next(var self) -> str {
+        if self.peeked.is_some() { return take(&self.peeked).unwrap(); }
+        let s = self.pos; self.pos += 1;
+        self.src[s..s + 1]
+    }
+}
+fn main() {
+    let t = format("ab");
+    var lx = Lexer { src: t, pos: 0, peeked: None };
+    lx.fill();
+    print(lx.next(), " ", lx.next(), "\n");
+}
+
+// out: a b

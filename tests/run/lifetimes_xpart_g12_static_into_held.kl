@@ -1,0 +1,15 @@
+// Milestone LT1x (plan §38.28.5, probe g12): a cross-part store from an E3'
+// static position (an unmarked struct's field) into a held one. LT1x accepts
+// it; rustc: `lit lit`.
+
+struct U { name: str }
+struct S<'a> { u: U, r: str }
+impl S { fn put(var self) { self.r = self.u.name; } }
+fn main() {
+    let t = format("text");
+    var s = S { u: U { name: "lit" }, r: t[..] };
+    s.put();
+    print(s.r, " ", s.u.name, "\n");
+}
+
+// out: lit lit

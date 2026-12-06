@@ -1277,10 +1277,8 @@ fn describe(a: &Analysis, def: &Def) -> String {
             // What it does with its closures (milestone J, plan §30.9).
             let what = what + &closure_params(a, *id, &f.generics);
             // What its result views (milestone V-b, plan §37.14).
-            let what = match ix.held.iter().find(|(sp, _)| *sp == f.span) {
-                Some((_, t)) => format!("{what}\n\n{t}"),
-                None => what,
-            };
+            // (And whether it stores across its parameter's parts, LT1x.)
+            let what = ix.held.iter().filter(|(sp, _)| *sp == f.span).fold(what, |w, (_, t)| format!("{w}\n\n{t}"));
             // Its lifetimes, the elided ones too (milestone LT1, §38.7.4).
             let names: Vec<String> = f.params.iter().map(|(n, _)| n.clone()).collect();
             let what = match f.regions.as_deref().and_then(|r| r.describe(&names)) {

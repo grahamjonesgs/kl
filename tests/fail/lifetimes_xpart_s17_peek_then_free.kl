@@ -1,0 +1,35 @@
+// Milestone LT1x (plan §38.28.5, probe s17): the peek copies a view of the
+// text into `peeked`; the text is freed and the peeked word printed. LT1x
+// refuses it; rustc refuses it too (E0597).
+
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+    fn next(var self) -> Option<str> {
+        if self.peeked.is_some() { return take(&self.peeked); }
+        self.next_word()
+    }
+}
+
+fn main() {
+    var lx = Lexer { src: "", pos: 0, peeked: None };
+    {
+        let t = format("ab");
+        lx = Lexer { src: t, pos: 0, peeked: None };
+        lx.peek();
+        lx.src = "";
+    }
+    let junk = format("XX");
+    print(lx.peeked.unwrap(), junk, "\n");
+}
+
+// error: `t` is dropped here, at the end of its block, while a view of it is in use

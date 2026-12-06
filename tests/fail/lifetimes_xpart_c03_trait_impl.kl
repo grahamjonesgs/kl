@@ -1,0 +1,36 @@
+// Milestone LT1x (plan §38.28.5, probe c03): `impl Iterator for Lexer` whose
+// `next` calls the peek. LT1x refuses it; rustc accepts it (`ab`): a cost.
+
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+    fn next_tok(var self) -> Option<str> {
+        if self.peeked.is_some() { return take(&self.peeked); }
+        self.next_word()
+    }
+}
+
+impl Iterator for Lexer {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        let p = self.peek();
+        self.next_tok()
+    }
+}
+fn main() {
+    let t = format("ab");
+    var lx = Lexer { src: t, pos: 0, peeked: None };
+    for w in lx { print(w); }
+    print("\n");
+}
+
+// error: `next` is an `Iterator` method: it can't call `Lexer.peek`, which stores into one of its parameter's parts from another (not yet)

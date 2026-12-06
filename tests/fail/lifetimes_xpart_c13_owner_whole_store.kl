@@ -1,0 +1,23 @@
+// Milestone LT1x (plan §38.28.5, probe c13): the review's NIT 1 (n01): `*all
+// = rev(all)` through `all: *[dyn]Lexer`. LT1x refuses it; rustc accepts it
+// (`ba`): a cost.
+
+struct Lexer<'a> { src: str, pos: i64 }
+fn rev(a: *const [dyn]Lexer) -> [dyn]Lexer {
+    var out: [dyn]Lexer = [];
+    var i = a.len;
+    while i > 0 { i -= 1; out.push(a[i]); }
+    out
+}
+fn flip(all: *[dyn]Lexer) { *all = rev(all); }
+fn main() {
+    let t = format("ab");
+    var all: [dyn]Lexer = [];
+    all.push(Lexer { src: t[0..1], pos: 0 });
+    all.push(Lexer { src: t[1..2], pos: 1 });
+    flip(&all);
+    print(all[0].src, all[1].src, "\n");
+}
+
+// error: can't store this view in `*all`: through `all`, a `[dyn]Lexer` may only take views of what it holds
+// error: through a view of a `[dyn]Lexer`, only its elements' own views may be stored back: a whole store across them isn't in Kl yet

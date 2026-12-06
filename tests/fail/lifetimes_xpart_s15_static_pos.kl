@@ -1,0 +1,20 @@
+// Milestone LT1x (plan §38.28.5, probe s15): n1: a cross-part store into an
+// E3' static position (an unmarked struct's field), then the text freed.
+// LT1x refuses it; rustc refuses it too ().
+
+struct U { name: str }
+struct S<'a> { u: U, r: str }
+impl S { fn leak(var self) { self.u.name = self.r; } }
+var G: str = "";
+fn main() {
+    {
+        let t = format("freed");
+        var s = S { u: U { name: "lit" }, r: t[..] };
+        s.leak();
+        G = s.u.name;
+    }
+    let junk = format("XXXXX");
+    print(G, junk, "\n");
+}
+
+// error: can't store this str in the field `U.name`: it views the text `self` holds, which may not live as long

@@ -1,0 +1,37 @@
+// Milestone LT1x (plan §38.28, LT1x-c): the hover on a function that stores
+// across its parameter's parts (the peek), and on one that does through a
+// call.
+
+struct Lexer<'a> {
+    src: str,
+    pos: i64,
+    peeked: Option<str>,
+}
+
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len {
+            return None;
+        }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() {
+            self.peeked = self.next_word();
+        }
+        self.peeked
+    }
+}
+
+fn first(lx: *Lexer) -> str {
+    lx.peek().unwrap()
+}
+
+fn main() {
+    let t = format("ab");
+    var lx = Lexer { src: t, pos: 0, peeked: None };
+    print(first(&lx), lx.peek().unwrap(), "\n");
+}

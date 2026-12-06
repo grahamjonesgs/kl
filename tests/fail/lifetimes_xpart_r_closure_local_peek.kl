@@ -1,0 +1,21 @@
+// Milestone LT1x's fix round 1 (MINOR 4: a listed cost, §38.28.11): a
+// function that peeks a local lexer is xpart by R2, so a closure can't call
+// it (rustc accepts such a program: a cost).
+
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+}
+fn count(s: str) -> i64 { var lx = Lexer { src: s, pos: 0, peeked: None }; var n = 0; while lx.peek().is_some() { lx.peeked = None; n += 1; } n }
+fn main() { let t = format("abc"); let c = |x: str| count(x); print(c(t[..]), "\n"); }
+
+// error: a closure can't call `count`, which calls `Lexer.peek`, which stores into one of its parameter's parts from another (not yet)

@@ -1,0 +1,15 @@
+// Milestone LT1x (plan §38.28, R3, LD152): an `export fn` can't call a
+// function that stores across its parameter's parts: C, calling it, can't
+// merge.
+
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+impl S { fn perm(var self) { self.r1 = self.r2; } }
+export fn ex() -> i64 {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var s = S { r1: &v1, r2: &v1 };
+    s.perm();
+    s.r1[0]
+}
+fn main() { print(ex(), "\n"); }
+
+// error: `ex` is an exported function: it can't call `S.perm`, which stores into one of its parameter's parts from another (not yet)

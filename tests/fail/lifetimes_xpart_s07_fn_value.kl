@@ -1,0 +1,28 @@
+// Milestone LT1x (plan §38.28.5, probe s07): m0 through a function value of
+// the cross-part function. LT1x refuses it; rustc refuses it too (E0502).
+
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+impl S { fn perm(var self) { self.r1 = self.r2; } }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    *t.1
+}
+
+fn permf(s: *S) { s.r1 = s.r2; }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+
+    let w: *[dyn]i64 = &v2;
+    var s = S { r1: &v1, r2: w };
+    let fv: fn(*S) = permf;
+    fv(&s);
+    var t = (s, &v3);
+    t.0.r2 = &v1;
+    t.1 = w;
+    let r: *const i64 = &t.0.r1[0];
+    print(f((t.1, r)), "\n");
+}
+
+// error: `permf` can't be a function value: it stores into one of its parameter's parts from another, which a function type can't say; call it directly

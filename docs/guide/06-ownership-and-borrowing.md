@@ -1722,6 +1722,69 @@ A local view struct is assigned whole instead (`r = Rest { s: b[..] }`),
 which replaces its loans; assigning one of its fields (`r.s = b[..]`) adds
 the new value's to its old ones, as for a tuple.
 
+One store more is allowed: a part may take what **another of its parts**
+holds, through the function's own view parameter, when the struct holds
+no writable view. That is the lexer's peek, which keeps the next word in
+a field of its own:
+
+```kl
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+
+    fn next(var self) -> Option<str> {
+        if self.peeked.is_some() { return take(&self.peeked); }
+        self.next_word()
+    }
+}
+
+fn main() {
+    let t = format("abc");
+    var lx = Lexer { src: t, pos: 0, peeked: None };
+    print(lx.peek().unwrap(), lx.peek().unwrap(), lx.next().unwrap(), lx.next().unwrap(), "\n");
+}
+```
+```text output
+aaab
+```
+
+`self.a = self.b` of two read-only fields, `swap(&self.a, &self.b)` and
+`self.o1 = take(&self.o2)` of `Option`s are such stores too. A function
+that makes one **stores across its parameter's parts**; one that calls
+such a function (directly or further down) counts as making it too (the
+editor's hover says which). Their callers forget what they knew of the
+parts of whatever they lend them: a tuple holding the lexer
+beside a writable view, read apart after the call, is then judged by all
+the loans it holds (`t.0` and `t.1` as one). Where the store isn't
+allowed, the error says why:
+
+- through a view of a local (`let q = &lx; q.peeked = ..`), of a part
+  (`let q = &self.lx`), or a view the struct holds (`self.sv.r1 =
+  self.sv.r2`): call a method of the struct that does it instead;
+- in a struct that also holds a writable view (or a type parameter,
+  which may be one): keep the writable view in an outer struct, beside
+  the lexer;
+- in a closure's body, a trait's method (`impl Iterator`'s `next`, a
+  `Drop`, a provided body) or an `export fn`, or as a function value (a
+  local's, a global's or a constant's): their callers can't see the
+  store, so it isn't allowed there yet, nor a call of a function that
+  makes one, even one that peeks only a lexer of its own;
+- a value read through a view the struct holds (`self.x =
+  self.sv.r1`), a view made through what a part holds (`self.p =
+  &self.r2[0]`), and a whole store of a non-literal value (`*self =
+  flip(self)`: assign the fields instead).
+
 A view of a view struct may be read but not written through when it is
 read-only, at any depth: through a `*const Lexer` (or `self`), a field
 that is a `*[dyn]i64` reads as a `*const [dyn]i64`, and a copy of a view
@@ -1837,9 +1900,10 @@ then each token also keeps the lexer borrowed, so the lexer itself can't
 be read while one is used. Peeking at the next token without consuming
 it is a copy of the lexer, advanced: `fn peek(self) -> Option<Token> {
 var c = *self; c.next_token() }` (a struct of `str`s may be copied out of
-`*self`). Storing a token in the lexer's own field (`self.peeked =
-self.next_token()`) is refused in this version (a cost, chapter 21): keep
-the copy-peek, or an index.
+`*self`), or a token kept in the lexer's own field (`self.peeked =
+self.next_token()`, the peek above) when the lexer holds no writable view.
+The parser may hold a writable view (an output array) beside the lexer:
+`self.lx.peek()` stores across the lexer's parts, not the parser's.
 
 ## Lifetimes
 
@@ -1945,9 +2009,11 @@ This version takes one lifetime per struct or enum, and none in a trait's
 methods, a global's type, a trait object's bound (`+ 'a`) or a `str`
 kept in storage (`*str<'a>`); each is refused as "not yet". A signature
 also doesn't make a setter: `fn set(var self, t: str<'a>) { self.s = t }`
-stays refused, as do the stores across fields above. A function with a
-`'static` parameter can't be a function value (`fn(str)` can't say
-`'static`): call it, or wrap it in a closure.
+stays refused (a store of another value's views; one from another of the
+struct's own parts is the peek's, above). A function with a
+`'static` parameter can't be a function value, nor a global's or a
+constant's (`fn(str)` can't say `'static`): call it, or wrap it in a
+closure.
 
 ## Linked structures: indexes, then `unsafe`
 

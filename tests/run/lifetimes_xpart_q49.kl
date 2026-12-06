@@ -1,0 +1,29 @@
+// Milestone LT1x (plan §38.28.5, probe w01): the lexer's peek (q49, w05):
+// `self.peeked = self.next_word()`, a held copy of `src` stored at `peeked`.
+// LT1x accepts it; rustc: `aa`.
+
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+    fn next(var self) -> Option<str> {
+        if self.peeked.is_some() { return take(&self.peeked); }
+        self.next_word()
+    }
+}
+
+fn main() {
+    let t = format("ab");
+    var lx = Lexer { src: t, pos: 0, peeked: None };
+    print(lx.peek().unwrap(), lx.peek().unwrap(), "\n");
+}
+
+// out: aa

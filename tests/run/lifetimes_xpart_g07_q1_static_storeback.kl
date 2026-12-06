@@ -1,0 +1,21 @@
+// Milestone LT1x (plan §38.28.5, probe g07): LT0m's q1: an exact store-back
+// at an E3' static position (no held path: own.rs's). LT1x accepts it;
+// rustc: `ittext`.
+
+// LT-S: an exact store-back through a view into an E3' 'static position (an unmarked struct's
+// str field inside a view struct). The copy carries the held set's loans in borrow.rs, so
+// "a subset of the held set AT 'static" (empty) would refuse what Vbf-23 accepts.
+struct U { name: str }
+struct S<'a> { u: U, r: str }
+impl S {
+    fn back(var self) { let c = self.u.name; self.u.name = c; }
+    fn trim(var self) { self.u.name = self.u.name[1..]; }
+}
+fn main() {
+    let t = format("text");
+    var s = S { u: U { name: "lit" }, r: t[..] };
+    s.back(); s.trim();
+    print(s.u.name, s.r, "\n");
+}
+
+// out: ittext

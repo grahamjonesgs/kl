@@ -1,5 +1,9 @@
 // Milestone V-b1 (plan §37.5.3, VB8): `swap` through views of view
 // structs is two held writes (rustc accepts: a cost, §37.20).
+// Milestone LT1x (plan §38.28.7): `fields`' `swap(&r.a, &r.b)` of a
+// read-only `Two`'s parts is two cross-part stores (R1), accepted; `sw`'s
+// `swap(p, q)` stays refused (a setter: each takes the other parameter's
+// held value).
 
 struct Rest<'a> {
     s: str,
@@ -31,4 +35,4 @@ fn main() {
 
 // error: can't store this view in `*p`: through `p`, a `Rest` may only take views of what it holds
 // error: can't store this view in `*q`: through `q`, a `Rest` may only take views of what it holds
-// error: can't store this view in `r.a`: through `r`, a `Two` may only take views of what it holds
+// no-error: in `r.a`

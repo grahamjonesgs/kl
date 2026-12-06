@@ -1,0 +1,16 @@
+// Milestone LT1x's fix round 1 (MINOR 5): a store across parts in a
+// closure's body gets R1 (e)'s note.
+
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var s = S { r1: &v1, r2: &v2 };
+    var c = |p: *S| { p.r1 = p.r2; };
+    c(&s);
+    print(s.r1[0], "\n");
+}
+
+// error: can't store `p.r2` in `p.r1`
+// error: a store from one of a `S`'s parts into another isn't in Kl yet in a closure: its callers can't see it

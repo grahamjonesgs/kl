@@ -1,0 +1,16 @@
+// Milestone LT1x's fix round 1 (B0, LD168; a hole of main's LD36 gate):
+// a function with a `'static` parameter can't be a global's value either:
+// `F(t[..])` would keep a view of `t` past its drop.
+
+var G: [dyn]str = [];
+fn keep(x: str<'static>) { G.push(x); }
+var F: fn(str) = keep;
+fn main() {
+    {
+        let t = format("abc");
+        F(t[..]);
+    }
+    print(G[0], "\n");
+}
+
+// error: `keep` has a `'static` parameter, which a function type can't say: it can't be a global's or a constant's value
