@@ -1419,7 +1419,8 @@ drops it at its first `None`, Kl with the chain. Only an iterator with a
 or a `box []`, front to back, as Rust's does: each item is a `*const T`,
 and the sequence is lent read-only while the iterator and its items live.
 It reaches every adapter and consumer of klc's library: `map`, `filter`
-(whose closure gets a view of the item, `**x`), `zip`, `rev`, `skip`,
+(whose closure gets a view of the item, `**x`, and reads a field through
+both views, `(*w).len`), `zip`, `rev`, `skip`,
 `enumerate`, `fold`, `sum` (of `*const i64`, as Rust's `Sum<&i64>`),
 `max_by_key`, `collect` into a `[dyn]*const T`, ... `copied()` and
 `cloned()` turn the views into values. `s.bytes()` gives the bytes of a
@@ -1457,14 +1458,14 @@ What isn't taken yet, with Rust's form beside it:
 
 | Not yet | Why | Instead |
 |---|---|---|
-| a function of yours generic over the iterator (`fn count_all<I: Iterator>(it: I)` given `v.iter()` or `v.iter().copied()`), an `impl` of yours for `iter.Iter<T>`, or any of your own generic code given a view | klc checks its own library's templates for views by reading them; yours can store, box or keep a view, which the check of its body can't see yet | write the function for the concrete iterator (`fn f(it: *iter.Iter<i64>)`), or collect the values and pass an owning iterator (`count_all(xs.into_iter())`) |
+| a function of yours generic over the iterator (`fn count_all<I: Iterator>(it: I)` given `v.iter()` or `v.iter().copied()`), an `impl` of yours for `iter.Iter<T>`, or any of your own generic code given a view | klc checks its own library's templates for views by reading them; yours can store, box or keep a view, which the check of its body can't see yet | write the function for the sequence (`fn f(xs: []const Tok)`, with `xs.iter()` inside), or for the concrete iterator when its element can be a type argument (`fn f(it: *iter.Iter<i64>)`), or collect the values and pass an owning iterator (`count_all(xs.into_iter())`) |
 | `for x in make().iter()` over a temporary, an iterator in an `Option` or a `[dyn]` | a borrowing iterator lives where views live (chapter 6), and a temporary is dropped at the end of its statement | put the sequence in a variable first |
 | `peek` over views, `max`/`min` of views (`v.iter().max()`) | a view of a view isn't followed yet; views aren't `Ord` | `copied()` first: `v.iter().copied().max()` |
 | `filter` given a closure variable or a function, where the item is itself a view | only a closure written at the call is checked to read `**x` in place | write the closure at the call |
-| `collect` of strs into a `[dyn]str` | a `[dyn]str` holds static strs only (chapter 6) | collect Strings (`.map(\|s\| format(s))`), or indexes |
+| `collect` of strs into a `[dyn]str` | a `[dyn]str` holds static strs only (chapter 6) | collect Strings (`.map(\|s\| format(s))`: the editor's quick fix writes it, chapter 22), or indexes |
 | `iter_mut()` through an adapter (`v.iter_mut().map(..)`), or over elements that hold views | a writable view through generic code isn't followed yet | a `for` loop over `v.iter_mut()`, or indexes |
 | `extend` with `v.iter().copied()` | `extend` isn't one of the library's templates that take views | `for x in v.iter() { w.push(*x); }` |
-| an iterator of views coerced to `*dyn Iterator` | a trait object's type can't say what it views | use it where it is made |
+| an iterator of views coerced to `*dyn Iterator` | a trait object's type can't say what it views | use it where it is made, or write the function for the sequence (`fn f(xs: []const i64)`) |
 
 ### Returning an adapter chain: `box dyn Iterator`
 

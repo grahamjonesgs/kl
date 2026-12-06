@@ -176,7 +176,17 @@ one target and wrong for another.
   as an element) completes `into_iter`; a sequence completes `iter` (and
   `iter_mut` where it is writable), a `str` or String `bytes`, an
   iterator `copied` and `cloned`, each with a hover (chapter 12's
-  borrowing iterators). In a `for` header,
+  borrowing iterators) that shows what the call makes, `xs.iter() ->
+  iter.Iter<i64>`, before the general form; go to definition opens the
+  code in klc's lib/iter.kl that makes it. A type written with arguments
+  shows them on hover (`T = i64` on `iter.Iter<i64>`), a library type as
+  its file declares it (`struct Iter<'a, T>`, in klc's library `iter`),
+  and a local holding an adapter over one of them the iterator it holds
+  (`iter.Iter<str>`: the sequence can't change while it is used); a type a
+  program can't write yet (`iter.Copied<iter.Iter<i64>, i64>`) is said so.
+  The parameter of a `filter` closure over views of views (`|w|` over
+  `ws.iter()` of strs) says it may only be read in place there (chapter
+  12). In a `for` header,
   `for x in it.take(3).` completes and `it.take(` gets signature help. A
   `for` over an owned array by value (`for s in words` with Strings) has
   the quick fix `.into_iter()`.
@@ -328,6 +338,8 @@ it (Ctrl+. on the problem), and the fix is a precise edit:
 | `` `buf` is dropped here, freeing the memory a raw pointer was made from `` (chapter 6) | ``insert `forget(buf);` `` (the memory must stay alive: something keeps the pointer) or ``insert `drop(buf);` `` (nothing does), before the closing brace, the `return`, `break` or `continue`; offered only where `buf` surely holds a value there, no `defer` reads it, its name is the variable's and the program still compiles with it: not at the end of a block that gives a value (an `if` or `match` as a function's last expression), not before a `return` or `break` whose value reads `buf` (or a view), nor before an assignment |
 | `free` of a `box T` in generic code, which frees the box and not the `T` in it (chapter 10) | ``use `drop` ``, or add the bound `T: Copy` |
 | a function returning a view with two view parameters it could view ("callers couldn't tell which one the result views", chapter 6) | name the lifetime the result lives for: `fn bigger<'a>(a: *'a const i64, b: *'a const i64) -> *'a const i64` (`'a` declared, and written at every view position of those parameters and of the result) |
+| `collect` (or `partition`) of strs into a `[dyn]str` ("would put views in `[dyn]str`", chapter 12) | collect `String`s: `.map(\|s\| format(s))` before `.collect()`, and `[dyn]String` for the written `[dyn]str`; offered only for a `collect` whose target is written (`let ws: [dyn]str =`, `collect.<[dyn]str>()`) or a `partition`, and only when the program has no new error with it (not when the vector is later given strs or passed as a `[dyn]str`) |
+| a field read through a view of a view (`\|w\| w.len` in a `filter` over `ws.iter()`: "type *const str has no field `len`") | read through both views: `(*w).len` (a struct's field and a tuple's `.0` too), when the program then has no new error |
 
 "Did you mean" suggests only what fits there: a value where a value is
 needed (not a module or `print`), a constant in a constant's value, a

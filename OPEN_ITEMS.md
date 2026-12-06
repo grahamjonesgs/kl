@@ -2415,6 +2415,29 @@ follow-ups; nothing newly accepted or refused, no IR change.
   "has no method" without `$iter.` (rev_fail). M3 counts a named struct
   variable only (s16, g08 unchanged) and its help names two lifetimes. The
   changed tests/fail programs: 20 (8 error lines, 12 helps or notes).
+- **LT3b built** (2026-12-06, plan §38.34.12, LD477–LD479; LT3b-1 347a2a0
+  tools, LT3b-2 c30f176 messages, LT3b-3 767920f tests, LT3b-4 9180931 the
+  suites' findings, LT3b-5 docs; the design
+  verification's MINOR and 7 NITs folded in). The tools: the built-ins'
+  instance in hover and signature help, a type's arguments, library
+  declarations as written, adapters' held iterators and the "can't write it
+  yet" line, R9's parameter line, go to definition of the five, the quick
+  fixes "collect `String`s" and `(*w).len` offered only when the edited
+  program checks, `klc doc`'s written names and links. The messages: M1–M10
+  as designed (M9's marks also take klc's lib/iter.kl results, LD477), and
+  G: the debug recheck runs g02 (`2 a`), release unchanged.
+  - cmp.py, OLD = klc-main-b0f over b0f1516's tree and guide (2,334
+    programs, 14,289 builds): LT3b-1 all identical; LT3b-2 0 newly refused,
+    0 IR differences, diagnostics in exactly the 22 listed programs (66
+    builds).
+  - cargo test release 302 + 12,548 passed, debug 302 + 12,548 passed (on
+    LT3b-4); vscode-test 95 + 13 + 61;
+    tests/ir.sums +21 lines (7 new tests/run programs), none changed.
+  - Board kits from 9180931 (not run): target/kl-board and
+    target/kl-board-checked (1,616 MANIFEST lines each), target/kl-native.tar.gz.
+  - Size ≈ +753 src (estimate ≈ +555: the shared help rule and M3's two
+    sides), tests +393 lines and 25 programs. Open: none new; the readable
+    private `s` (§2) stays.
 
 ## 2. Open: the language
 
@@ -2434,7 +2457,9 @@ follow-ups; nothing newly accepted or refused, no IR change.
   store this str in a [dyn]str array" at lib/prelude.kl's `from_iter`
   (`append(&v, x)`): the recheck reads `IntoIter<str>.next`'s
   `Option<str>` payload as non-static. Debug builds only; LT1's and LT1x's
-  debug klcs say the same. g02 is kept out of tests/run until it is fixed.
+  debug klcs say the same. **Fixed** in LT3b (plan §38.34.12, G, LD472):
+  the recheck reads klc's owning iterators' strs as static, release
+  unchanged; g02 is tests/run/lt3b_g02_into_iter_strs.
 - **V-a's "keeps it" note can name an unrelated `impl`** (found by
   milestone E's design review, m1; plan §35.17): **fixed** in milestone
   E's build (`conj_why`: the failing conjunction's members only;

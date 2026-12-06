@@ -98,7 +98,12 @@ no npm, no build step.
   `Iterator<`, and `into_iter()` has a hover (the guide's chapters 12 and
   22). The borrowing iterators' built-in methods (milestone LT2: `iter()`,
   `iter_mut()`, `bytes()`, `copied()`, `cloned()`) are completed where they
-  apply and have hovers.
+  apply and have hovers that show what the call makes (`xs.iter() ->
+  iter.Iter<i64>`), and go to definition opens klc's code for them; a
+  type's arguments, an adapter's held iterator and a `filter` closure's
+  read-in-place parameter have hovers; quick fixes write "collect
+  `String`s" and `(*w).len` where the program then compiles (milestone
+  LT3b; the server's, any extension version).
 - **Closures** (0.11.0): `move` before a closure's `|` and the prelude's
   `Fn`, `FnMut` and `FnOnce` are highlighted. The language server's hover
   on a closure shows its type, its kind and how it captures each variable

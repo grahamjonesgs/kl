@@ -1755,9 +1755,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   and adapters (milestone LT2, chapter 12: `xs.iter()`, `bytes()`,
   `copied()`), not into a program's generic code (LT2u), not as a
   writable view through an adapter (`v.iter_mut().map(..)`, LT2w), not
-  into a `[dyn]str` (`collect` of strs, LT2x), and `peek` and `max` of
-  views stay refused; an adapter or struct holding a view closure can't be
-  stored (a `[dyn]`, a `box`, an array, a global, a struct with a `Drop`),
+  into a `[dyn]str` (`collect` of strs, LT2x), not through a trait object
+  ("not yet: a trait object of klc's borrowing iterator"), and `peek` and
+  `max` of views stay refused; an adapter or struct holding a view
+  closure can't be stored (a `[dyn]`, a `box`, an array, a global, a struct with a `Drop`),
   and one that owns can't be put in a tuple, `Option` or `Result` or moved
   into a closure (the mixed rule; Rust accepts both); an iterator's items
   can't be views (`type Item = T` makes `T` refuse views); a template's own

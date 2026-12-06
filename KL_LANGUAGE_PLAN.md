@@ -46685,8 +46685,9 @@ change only where §38.34.5 says.
 out") and :4646's ("a `Option<W>` copied out") use `a_code` too: the four
 fu9 programs (already listed) and lts_fu_ro_at_bind, lts_fu_ro_whole_bind,
 lts_fu_ro_nested_vs, viewstructs_const_q82 (notes only, added to
-§38.34.5). R6's "a `O` may only take views" (65 programs) is a letter's
-name, read "a O", and stays.
+§38.34.5). R6's "a `O` may only take views" stays: `a_code` would say "an
+`O`", but that head is in 65 tests/fail programs' error lines, a cost out
+of proportion to a NIT (*LT3b-1*, the verification's MINOR).
 
 **MINOR 5a: doc_builtins.rs:863.** `bound.Iterator`'s text "(which keep
 it, so it can't hold a view)" becomes "(which keep it: one holding views
@@ -46703,10 +46704,12 @@ same `dn` serves "has no field". (−3)
 - The struct variable is a named local or parameter whose own type is the
   one-lifetime view struct (or a view of one), found as the root of the
   view variable's `cfg.bases` chain; a tuple's element (`t.0.r1`) doesn't
-  count. In s16 and g08 the loans of `v2` at `&t.0.r1[0]` are a real alias
-  that `t.0.perm()` made (`r1 = r2`), which two lifetimes wouldn't undo, so
-  the note's explanation would mislead there. s16 and g08 don't change; s18
-  stays the predicted one.
+  count. In s16 the loans of `v2` at `&t.0.r1[0]` are a real alias that
+  `t.0.perm()` made (`r1 = r2`), which two lifetimes wouldn't undo; in g08
+  (s16's control, with `touch`, no alias) it is `S`'s one lifetime that
+  makes the `v2` loan, and rustc's `S<'a>` twin refuses it too (the
+  verification's NIT 7). Either way a tuple's element doesn't count: s16
+  and g08 don't change; s18 stays the predicted one.
 - The help names two lifetimes, the read part apart: "give `O` two
   lifetimes, `w`'s apart from the others' (`struct O<'a, 'b>`, `w: *'b
   [dyn]i64`, and `'a` written on every other view field), so `w`'s views are
@@ -46753,3 +46756,144 @@ test. Changed tests/fail programs: 20 (§38.34.5).
 position and message: an edit that moves an existing error (a later line's
 error shifted by the inserted text) must still match it; `Mapper` maps
 positions through the edits, as for rename.
+
+#### 38.34.12 LT3b as built (LT3b-1 – LT3b-4)
+
+Built on `lt3b` from 49a8dfe (main b0f1516 + the design), folding in the
+design verification's items (~/.cache/kl-lt3b-review/verify1.md: 0
+BLOCKER, 0 MAJOR, 1 MINOR, 7 NIT). Commits: LT3b-1 347a2a0 (tools), LT3b-2
+c30f176 (messages), LT3b-3 767920f (tests, ir.sums), LT3b-4 9180931 (the
+suites' findings), LT3b-5 (docs, this record).
+
+**What was built, by step.**
+- **LT3b-1, the tools** (cmp.py: every build identical).
+  - src/lsp_iter.rs (new): H1 `builtin_instance`/`builtin_result` (hover
+    and signature help: `xs.iter() -> iter.Iter<i64>`, "`T = i64`, the
+    element", then "generic form:" and the built-in's text); `unwritable`
+    and its line "klc's type: a program can't write it yet (plan §38.29,
+    LT2u)" (klc's lib/*.kl generic structs only, never `Option`/`Result`:
+    the verification's NIT 2); H4 `held_iterators`; H7 `definition`; QF1
+    `collect_strings`, QF2 `deref_twice` (a tuple's `.0` too), `fixes`.
+  - lsp_rename.rs: `verify_with`'s re-analysis split into `edited` (the
+    texts) and `mapper_to`, each caller analysing in its own frame
+    (LT3b-4: a frame more under the analysis overflowed a debug test
+    thread's stack on tests/run/gtraits_adapter_chain20.kl in
+    fuzz_every_position); `fix_checks` offers a fix only when every error
+    of the edited program
+    is an old one (mapped position, message with `{closure@..}` read as
+    `{closure}`: the verification's NIT 5) and the fixed one is gone.
+  - lsp.rs: H2 (the existing `insts` lookup, now fed by names.rs's
+    `ide::inst` at a generic type's use), H3 (a library struct's
+    declaration as its file writes it, `struct Iter<'a, T>`, and "in klc's
+    library `iter` (lib/iter.kl): named `iter.Iter` with `use iter;`"), H4
+    in `view_instance_text` (with "while it may be used, the sequence it
+    iterates can't be changed or freed", NIT 7 of the review), H5, H6 (a
+    note at R9's parameter's declaration, check.rs, shown at its uses too),
+    H7, the unwritable line on locals; lsp_fix.rs: the target passed to the
+    fixes; lsp_sig.rs: H1.
+  - doc.rs: a generic type as written (`iter.Iter<i64>`); doc_html.rs: the
+    built-ins' signatures link the iterator types to `iter.html#struct.X`
+    when the site's iter page has the item; doc_builtins.rs's
+    `bound.Iterator` text (V-a); lib/iter.kl lines 1–8 and lib/prelude.kl
+    line 289 rewritten in place (781 and 660 lines kept; doc_tests
+    `lt3b_library_lines_kept`).
+  - types.rs: `borrowing_iters`, `borrowing_elem`, `iter_fn_help` (used by
+    LT3b-2), `template_name`. The unused `mut` LT3a recorded (lsp.rs) gone.
+- **LT3b-2, the messages** (cmp.py: diagnostics in exactly the 22).
+  - M1 dyn_.rs (the head names the borrowing iterator the coerced value
+    holds: `iter.Bytes` under `iter.Enumerate<iter.Bytes>`), M2 names.rs
+    and names/traits.rs, both helps from `types::iter_fn_help` (the
+    sequence always; `*B` only for `B` itself with a storable element or
+    `iter.Bytes`; `iter_mut()` over elements holding views, unreachable
+    behind LT2w, gets "looping over its indexes": the verification's NIT 3;
+    a `zip` names each sequence: NIT 4).
+  - M3 loans.rs `struct_part`, `struct_part_note` (one note per conflict:
+    the access's side first, else the loan's at its site; LD478), M4, M5,
+    M6 (head and both notes) borrow.rs, M7 names.rs (`LT_TAKEN`,
+    `rename_lifetime`) and regions.rs `around`, M8 plainargs.rs, M10
+    check.rs.
+  - M9: borrow.rs `r5_sites` (a side set, `call_shared` sets `r5_mark`
+    after its arguments and `call_result` adds its sites next to
+    `call_sites`; no new variable, site or event) and loans.rs's note
+    (LD477).
+  - G: own.rs `recheck_funcs` (`StaticStrs::with_mode`), used only by
+    mono.rs's debug recheck: a `match` on a call of `IntoIter`'s or
+    `BoxIter`'s `next`/`next_back` (known by its receiver's type: an
+    `impl`'s functions are keyed `impl#N::next`) binds static strs. The
+    debug klc built from LT3b-2 runs g02 (`2 a`, as release); release
+    builds never run the recheck. G is in.
+- **LT3b-3, the tests.** tests/run lt3b_* (7) and tests/fail lt3b_* (18,
+  M9's absent note as `// no-error:`); src/lt3b_tests.rs (10 unit tests,
+  each changed text in full, every suggested signature compiled); lsp_tests
+  `lt3b_*` (6) and doc_tests `lt3b_*` (2); vscode-test e2e (3 checks);
+  tests/ir.sums +21 lines (the 7 programs on three targets), none changed.
+- **LT3b-4, the suites' findings.** The re-analysis structure above, and
+  lt2_tests' r9_walk and fix_round_1 expecting M8's and M1's texts (unit
+  tests the 22-program list doesn't cover: they check messages in
+  memory).
+- **LT3b-5, the docs.** The guide's chapter 22 (Iteration, the quick-fix
+  table), chapter 12 (`(*w).len`, the "Not yet" table's ways out), chapter
+  21 (LD415's text); editors/vscode/README.md; this record; OPEN_ITEMS.
+
+**The checks.**
+- cmp.py (~/.cache/kl-lt3b-tmp/cmp, OLD = klc-main-b0f, the tree `git
+  archive b0f1516` with its guide extracted): LT3b-1, 2,334 programs,
+  14,289 builds, all identical (0 newly refused, 0 IR, 0 diagnostics);
+  LT3b-2, 0 newly refused, 0 IR differences, diagnostics different in 66
+  builds of exactly the 22 programs of §38.34.5 (with the verification's
+  q66 and q68). Run output differs only in paths.kl's address and the
+  programs that link C neither compiler has (escape_fixes, chapter 16's).
+- The tests/fail outputs with klc-main-b0f and LT3b-2's klc
+  (~/.cache/kl-lt3b-tmp/failout, failout-b): the same 22 differ.
+- editors/vscode-test: 95 + 13 + 61 passed (LT3a: 95 + 13 + 58).
+- Board kits from 9180931 (not run; bare metal not needed: the tools and
+  messages don't reach it): target/kl-board and target/kl-board-checked
+  (1,616 MANIFEST lines each), target/kl-native.tar.gz.
+- `cargo test` on LT3b-4, release and debug: 302 unit tests + 12,548
+  suite programs passed each (the first runs found LT3b-4's two items).
+
+**Lines per file** (src/ and lib/ against 49a8dfe; the estimate in
+brackets, from §38.34.7 and §38.34.11): lsp_iter.rs +247, lsp.rs +40,
+lsp_rename.rs +57, lsp_fix.rs +5, lsp_sig.rs +5, names.rs +3 (tools)
+[≈ +375 together with the doc lines below]; doc.rs +4, doc_html.rs +17,
+doc_builtins.rs ±0, lib ±0; types.rs +107 (helps' rule, shared) [not
+estimated apart]; loans.rs +117 [M3 +45, M9 +20], borrow.rs +32, own.rs
++36 [G +30], names.rs +40 [M2, M7 +30], regions.rs +12, dyn_.rs +15
+[+20], plainargs.rs +7, check.rs +6, names/traits.rs ±0, mono.rs ±0
+[≈ +180 for the messages]. Src ≈ +753 against the revised estimate ≈
++555: types.rs's shared help rule and M3's two sides were larger than
+designed. Tests: lsp_tests +151, doc_tests +32, lt3b_tests.rs +184, e2e
++26, 25 programs.
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD477. M9's side set also takes the results of klc's lib/iter.kl
+  functions (`iter()`, `bytes()`, an iterator's `next`), not only admitted
+  calls'; the note's condition is that each parent of such a loan is one of
+  the via's loans or made through one.** Why: `iter()` over storable
+  elements and `bytes()` aren't admissions (no plain view type argument),
+  yet c01 and c02 are the interaction's cases; their results are children
+  of their arguments as R5's are. The parent rule fails closed: the
+  review's m9 (`other.iter()`) gets no note (tests/fail
+  lt3b_m9_other_param).
+- **LD478. M3 adds one note per conflict, the access's side first (a
+  place read through a part that may view two places or more), else the
+  loan's at its site; the help only for a program's declaration with two
+  view fields or more, naming the part read when the span's text has it
+  (`o.w`).** Why: one explanation is enough; the access's is what the head
+  names; the field name comes from the text since the checker's variables
+  don't keep it (a missing name gives the help without it).
+- **LD479. QF1's and QF2's check is a re-analysis per code-action request
+  that meets their errors, as rename's; G is keyed on the receiver's type,
+  `IntoIter`/`BoxIter`.** Why: the review's MAJOR 1 asks for a checked
+  fix, and the cost is only paid where those errors are; an `impl`'s
+  function names are `impl#N::next`, so the name alone can't tell an owning
+  iterator's `next`.
+
+**The verification's items** (verify1): MINOR (q66, q68 listed, R6's reason
+a cost) and NITs 1–7: a6 isn't among the offer tests (main gives no R3′
+there); `unwritable` covers klc's lib/*.kl structs only; `iter_mut()` over
+view elements guarded; `zip` names both sequences; `fix_checks` reads
+closures' names as `{closure}`, its cost a re-analysis per request with
+such an error; H2's lookup takes the first entry at a span (a type's
+entries at one span are its one resolution, so repeats are equal); g08's
+reason corrected (§38.34.11).
