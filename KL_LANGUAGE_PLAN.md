@@ -43810,8 +43810,12 @@ LT1b-2b is built). k01 is the Kl-only judgement LT1b-2 adds:
 follow the part assignment, as Kl's loan sets already follow a whole
 local's (main accepts `v = s2[..]; v = s1[..]; r = v`, and so does
 rustc). rustc's NLL gives `t.x` one region for the field's type and
-refuses (E0597). Polonius accepts. It is sound by P1: the entry at `[x]`
-after the assignment is `s1`'s loan.
+refuses (E0597). *(Corrected in LT1b2-8: Polonius refuses it too. The
+built review ran k01's twin under nightly `-Zpolonius`, `=legacy` and
+`=next`: all refuse it with E0597, since a field's type has one origin
+and an assignment doesn't kill the loans stored in it. No Rust checker
+accepts k01; see LD279.)* It is sound by P1: the entry at `[x]` after the
+assignment is `s1`'s loan.
 
 #### 38.30.7 The governing rule
 
@@ -44075,6 +44079,10 @@ LD253, LD255, LD261, LD262 and LD263 (§38.30.13): **25 decisions**.
 - the peek beside a writable lifetime (c05: Vbf-23, and with LT1x its
   R1 (d));
 - reading a tuple apart (c06, main's).
+- *(Named in LT1b2-8, the built review's N9.)* The usual Rust arena
+  parser, `struct Parser<'a, 'b> { src: str<'a>, arena: *'b [dyn]Node<'a>
+  }` (a writable view of an owner of `'a` views), is x03's class: two
+  lifetimes in one place, LT1b-3's.
 
 *Added in LT1b2-0b*:
 - a constructor's read-only part holding a writable loan (c07, LD272);
@@ -44602,11 +44610,16 @@ review):
 - **LD276. Split-ness of a placeholder is decided from the type**
   (`Program::split_ty`, in every function, LD265) **and its labels from
   `FnRegions::split`**. A parameter split by its type but not by its
-  signature (a `Self`- or projection-typed one, for which `split_at`
-  finds no written use) gets the two placeholders labelled with LT1's
-  whole set (its held set; a by-value one its own set). Why: fail closed
-  where the signature gives no per-lifetime labels; the caller then
-  routes it whole too.
+  signature (a projection-typed one, for which `split_at` finds no
+  written use) gets the two placeholders labelled with LT1's whole set
+  (its held set; a by-value one its own set). Why: fail closed where the
+  signature gives no per-lifetime labels; the caller then routes it whole
+  too. *(Corrected in LT1b2-8, the built review's note: a `Self`
+  parameter isn't such a one. A non-generic `impl`'s `Self` is written
+  as the type's name, `Two`, so it is split by its signature with E1′'s
+  fresh labels (`'2`, `'3`), not the `impl`'s: `fn f(t: *const Self) ->
+  str<'a>` returning `t.x` is refused, "which lives for `'2`". That
+  fails closed too, and is LD136's cost.)*
 - **LD277. The narrowing sites built** are the ones §38.30.3 R2 lists
   (a local's part, a part through a view, `&` of a part, a pattern's
   payload, a call's routed temporaries) and a temporary's part
@@ -44619,18 +44632,50 @@ review):
   of the `'b` part at `'a` whose `'a` text was then freed
   (`two_view_bounded_afree`, rustc E0597): Kl-only precision the design
   doesn't have, so it was taken out (the corpus found it).
-- **LD279. The corpus's six part-swap programs** (`{two, nest,
-  tup}_{local, ctor}_wrong_swap`: `let tmp = v.x; v.x = v.y; v.y = tmp;
-  r = v.y` with `v.y`'s old text freed) **are accepted, Kl-only, k01's
-  class** (§38.30.12 item 5): the records follow the part assignments, so
-  `v.y` holds `s1`'s view after the swap; rustc gives each field one
-  region and refuses (E0597). Sound by B1 (TH's `ElemAssign` entries).
-  Listed, not fixed.
+- **LD279. Kl-only: a local's records follow its part and whole
+  assignments in flow order, so a read of one lifetime holds only what
+  is stored there** (k01's class, §38.30.12 item 5). *(Restated in
+  LT1b2-8 by the supervisor's decision on the built reviews.)*
+  - The class: part assignments (k01), part swaps (the corpus's six
+    `{two, nest, tup}_{local, ctor}_wrong_swap`: `let tmp = v.x; v.x =
+    v.y; v.y = tmp; r = v.y`, with `v.y`'s old text freed), whole
+    assignments from calls that permute lifetimes (`t = sw(t)`), enum
+    flips and part replacements, and a callee's own locals re-assigned
+    across lifetimes. The core review generated 1,370 accepted programs
+    and ran each clean under `--checked --leak-check`; rustc refuses 381
+    of their twins (E0597, "lifetime may not live long enough"), each of
+    this class.
+  - No Rust checker accepts the class: rustc's types fix one lifetime
+    per part (a field's type has one region, NLL; one origin, Polonius,
+    which refuses k01 too).
+  - The asymmetry: the same code with a one-lifetime struct or a tuple
+    (`d01_swap_one_lt`, `d02_tuple_swap`) is refused by Kl too, since a
+    one-lifetime value is read whole (one set per value). Changing
+    `One<'a>` to `Two<'a, 'b>` makes the swap compile.
+  - The principle between LD278 and LD279: precision drawn from a
+    **callee's body** is removed (LD278: the held-class part is the
+    callee's fixpoint, so callers would depend on a body, not a
+    signature); precision from the **caller's own** records is kept
+    (LD279: the function's own assignments, which it reads).
+  - Why kept: each acceptance is sound by B1 (TH's `ElemAssign`, `Made`
+    and `Records` entries, checked at run time by the review), and Kl's
+    whole locals already follow assignments (main accepts `v = s2[..];
+    v = s1[..]; r = v`). Graham may prefer refusing the class for
+    consistency with one lifetime; that would mean narrowing only by the
+    declared lifetime, never by the records. tests/run
+    `lifetimes_two_kl_only_swap` and `lifetimes_two_kl_only_sw` (and k01)
+    are the class, each commented that rustc refuses it.
 - **LD280. A nested two-lifetime declaration in a declaration's field**
   is written with both lifetimes, or, in a one-lifetime declaration,
   with none (E7 gives both the one lifetime); one of two is an error in
-  any declaration. A two-lifetime declaration's associated type's
-  elided view is refused as a written lifetime is (x05's rule).
+  any declaration. Why: in a two-lifetime declaration each view position
+  is written (D1), and a count error is Rust's E0107; in a one-lifetime
+  declaration E7 already gives every elided position the one lifetime,
+  and `Two<'a, 'a>` is what it means.
+- **LD280b. A two-lifetime declaration's associated type's elided view
+  is refused as a written lifetime is** (x05's rule, LD260). Why: VB63's
+  "the self type's lifetime" has no single answer with two, and an elided
+  one would have to choose.
 - **LD281. Each of a declaration's two lifetimes is written on a view a
   field holds**: `struct P<'a, 'b> { x: str<'a> }` is refused ("`P`
   doesn't use `'b`: write it on a view a field holds, or remove it"), as
@@ -44694,6 +44739,99 @@ review):
   the guide's Lifetimes section on two-lifetime structs, drafted in
   ~/.cache/kl-lt1b2-tmp/guide-two.md with its two examples checked). It
   is to be built on LT3a's tools once LT3a is merged into main.
+
+#### 38.30.16 Fix round 1: the built reviews' findings (LT1b2-8)
+
+The two reviews of LT1b-2a/b as built (f78faf3): core
+(~/.cache/kl-lt1b2-review/built/core.md, 0 BLOCKER, 0 MAJOR, 0 MINOR,
+3 NIT; 126 hand probes and 4,000 generated ones, nothing unsafe
+accepted) and the rest (rest.md, 0 BLOCKER, 0 MAJOR, 6 MINOR, 9 NIT).
+The supervisor's decisions are in ~/.cache/kl-brief-lt1b2-fix1.md. One
+commit, LT1b2-8 (889438a), and the record (LT1b2-9).
+
+| Finding | Answer |
+|---|---|
+| rest MINOR 1: a split result made from one split view argument (`dup`, `flip`, `same`) was read whole, V-b1's held class copying the receiver's set with no records | the split-result branch runs first, also for one view argument; its per-lifetime sources are narrowed before `Ev::Call` (LD282, and LD271's order as written). tests/run `lifetimes_two_dup_method`, `lifetimes_two_flip_method` |
+| rest MINOR 2: a trait method returning a view of a two-lifetime receiver was refused by E2, with a help it couldn't follow and the name `impl#81.get` | a trait method routes as the trait (LD131): no "name it" for a split candidate, its result views the whole held set (LD283). The `impl`'s "`-> Two<'a, 'b>`" help is given only where the result is the `impl`'s own type; else the help names one of its lifetimes. tests/run `lifetimes_two_trait_view` |
+| rest MINOR 3, N8: building quadratic in the two-lifetime declarations (`decl` cloned every declaration's leaves per field to place an error) | `DeclLts::new` finds each part's "two in one place" error once, beside the leaves (`split_errs`); `decl` looks it up. 3,200 declarations: 8.6 s → 1.8 s (one-lifetime form 1.1 s); a 320-deep nest 13.6 s → 4.0 s (3.8 s) |
+| rest MINOR 4, core n3: LD279 rested on "Polonius accepts k01", which is false | corrected in §38.30.6 and OPEN_ITEMS; LD279 restated as the class, with its asymmetry and the principle against LD278 (above). tests/run `lifetimes_two_kl_only_swap`, `lifetimes_two_kl_only_sw` |
+| rest MINOR 5: count errors told twice (`impl<'a> Two<'a>`), or after a spurious elision error (`-> Two<'a>`) | the receiver's count is `header`'s alone; a wrong count takes the lifetimes written and elides none. tests/fail `lifetimes_two_count_once` (with a `no-error:` line) |
+| rest MINOR 6: weak tests | x05 pins LD260's error; `refused()` takes a message; `split_seed` (a `#[cfg(test)]` hook) checks the two loans, their flags (`[false, true]` for `*P<'a, 'o>`, none through `*const`) and the seeded family; the tuple comment fixed; `lives_for` is the checker's (loans.rs `returned_by`) and LT1's `lives_for_ret` asks it; tests for MINOR 1, 2, 5 and core NIT 1 |
+| core n1: a lifetime written only on E3′'s static `str` or in a fn type in a two-lifetime declaration | refused "not yet", as in a signature (LD130); LD281's use count reads view positions only (LD284). tests/fail `lifetimes_two_storage` |
+| core n2: `take(&self.pa)` not narrowed, refused naming `self.pb` | `take`'s part read through a view is a narrowing site (LD285); accepted (rustc too) |
+| rest N1: the "one lifetime per struct" note on two-lifetime refusals | `not_yet2`, with "one or two lifetimes", in the two-lifetime contexts (a declaration's bound, `'static` in a field, the repeat in a header, an associated type). main's one-lifetime texts are unchanged (the governing rule); V-b1's "`'static` doesn't mark a struct …" text stays main's |
+| rest N2: `impl<'a> L<'a, 'a>` for a one-lifetime `L` gained an error | the repeat check runs for a two-lifetime type only; that program's diagnostics are main's again |
+| rest N3: dead code | `let _ = i;`, `let _ = j;`, `ret_lts` gone; `pos`'s slot is `Option<usize>` and calls `new_lt`. `Split::decl` and `ret_split`'s key are kept for 2c's tools |
+| rest N4, N5: part texts | one helper (`parts_text`); several parts are "one of `t.{j, k}`" |
+| rest N6: `struct P<'a, 'b> { n: i64 }` named only `'a`; `P<'_, 'b>` | "`P` declares `<'a, 'b>` but holds no view: remove both" (no fix); LD281 skips `'_` |
+| rest N7: the record | the count below; LD280 has its why, and its second half is LD280b |
+| rest N9: the arena parser | named in §38.30.11 |
+| core notes: LD276's text (`Self`), LD271's order | LD276 corrected; LD271 now as built (LD282) |
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **LD282. A split result is made per lifetime also where V-b1's held
+  class would copy what one split view argument holds; its per-lifetime
+  sources are defined before `Ev::Call`.** Why: the class's copy may
+  permute the receiver's parts (`flip` is a `Copy` class with an inexact
+  part), so its records can't be kept, and with none every part read was
+  whole. Per lifetime is B5's argument, the one every other split result
+  rests on: the callee's `Ev::Ret` per lifetime makes each leaf hold only
+  views of placeholders outliving its label, and the caller's `R_j` is
+  what reaches that label. The result's loans are children of the routed
+  sets, not copies, which conflicts at least as much. Defining the
+  sources before the call is LD271's text, which the first build missed
+  (it was only coarser).
+- **LD283. A trait method of a two-lifetime receiver routes as the
+  trait** (LD131): E2's "name it" isn't told for a split candidate of a
+  trait method, and the result views all the receiver holds (LT1's whole
+  set, LD113). Why: a trait method can't write a lifetime (LD35), so the
+  error had no fix; the whole set only refuses more than per-lifetime
+  routing, and rustc's `fn get(&self) -> &str` ties the result to the
+  receiver anyway.
+- **LD284. In a two-lifetime declaration, a lifetime written on E3′'s
+  static `str` or in a function type is "not yet"** (LD130's, as in a
+  signature), and LD281 counts a lifetime used only at a view position.
+  Why: no view of that lifetime can be there, so the declaration would
+  have a lifetime without leaves, which LD281 exists to refuse. The
+  one-lifetime form (`struct P<'a> { s: []const str<'a> }`) keeps main's
+  acceptance (the governing rule).
+- **LD285. `take(&p.f)` through a view of a split value is a narrowing
+  site** (R2's "a part through a view"). Why: it reads the part's value
+  as `p.f` does; unnarrowed, `fn tk(var self) -> Option<str<'a>> {
+  take(&self.pa) }` was refused naming the other lifetime's part.
+- **LD286. Two-lifetime messages have their own texts** (`not_yet2`'s
+  note, "declares `<'a, 'b>` but holds no view: remove both", "one of
+  `t.{j, k}`"), keyed on two lifetimes, so no message of a program main
+  compiles or refuses changes. Why: the governing rule; the one-lifetime
+  texts are main's.
+
+**38 decisions** in all: LD250–LD286 and LD280b.
+
+**The checks** (on LT1b2-8 889438a):
+
+- **The governing rule, cmp.py** (OLD = klc-lt1xm, main 9806873's
+  compiler; the same tree): 2,235 programs, 13,692 builds, 0 newly
+  refused, 0 IR differences; diagnostics differ in the same three
+  programs as before (§38.30.15).
+- **Corpora**: the boundary corpus, lt-progs, the V-b1 corpus and LT1x's
+  corpus, every program identical against OLD. LT1b-2's corpus (212):
+  unchanged (28 accepted by both with rustc's output, 178 refused by
+  both, 0 costs, LD279's six).
+- **The core review's generated programs** (4,000, gen/p and gen/p_ef),
+  rerun with LT1b2-8 (~/.cache/kl-lt1b2-tmp/gen/rerun.py): 1,571
+  accepted, each clean under `--checked --leak-check` but the review's
+  two generator programs that `unwrap` a `None` (no memory error). 40
+  turn from refused to accepted, all by LD282: rustc accepts 24 of their
+  twins (outputs equal), and 14 are LD279's class (part swaps, `t =
+  sw(t)`, a callee's re-assigned local; rustc E0597 or "lifetime may not
+  live long enough"); the other two are the generator programs.
+- **Probes**: all 75 give §38.30.6's verdicts; the reviews' MINOR 1 and
+  2 probes (rest/p c10, c02, c02v1–v4, e01) are accepted with rustc's
+  outputs, and their attacks (the dangling part read) refused.
+- **Tests**: `cargo test` release 272 unit + 12,371 suite passed, debug
+  272 + 12,371; tests/ir.sums +18 lines (six new tests/run programs), none
+  changed or removed.
 
 ### 38.31 LT-S's follow-ups (LTSfu)
 

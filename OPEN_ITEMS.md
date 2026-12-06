@@ -2226,8 +2226,8 @@ constructors and two-lifetime values read apart.
   two-lifetime declaration, which main and LT1 refuse.
 - **Probes.** 74 (75 with LT1b2-0c's w19) with Rust twins (~/.cache/kl-lt1b2-tmp/probes; LT1b-2's
   verdicts are predicted, the others measured). One Kl-only acceptance
-  is listed (k01: records follow a part assignment; NLL refuses and
-  Polonius accepts). There are 14 refusals that rustc accepts: 8
+  is listed (k01: records follow a part assignment; NLL and Polonius
+  both refuse it, corrected in LT1b2-8). There are 14 refusals that rustc accepts: 8
   costs, 5 syntax limits and e06.
 - **Size and decisions.** ≈ +900 src and +210 unit tests in three steps
   after LT1x, with 25 decisions (LD250–LD274).
@@ -2278,6 +2278,15 @@ constructors and two-lifetime values read apart.
   - Size ≈ +975 src net (estimate ≈ +900), +445 unit tests.
   - cargo test release 269 + 12,303 passed, debug 269 + 12,303; five board
     kits built from d24813e (not run).
+- **LT1b-2 fix round 1** (LT1b2-8, plan §38.30.16; the built reviews:
+  core 0/0/0/3, rest 0/0/6/9): a split result from one split view
+  argument made per lifetime (MINOR 1, LD282); trait methods of a
+  two-lifetime receiver routed whole (MINOR 2, LD283); the quadratic
+  declaration walk gone (MINOR 3); count errors once (MINOR 5); stronger
+  tests (MINOR 6); LD279 restated as the class, with the Polonius claim
+  corrected (MINOR 4); every NIT (LD284–LD286). cmp: 0 newly refused, 0
+  IR differences; the four older corpora identical; release 272 + 12,371,
+  debug 272 + 12,371. 38 decisions (LD250–LD286, LD280b).
 
 ## 2. Open: the language
 
