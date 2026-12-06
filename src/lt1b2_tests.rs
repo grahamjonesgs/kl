@@ -524,3 +524,28 @@ fn counts_and_storage_lifetimes_told_once() {
     let e = errors("struct P<'a, 'b> { n: i64 }\nfn main() {}\n");
     assert_eq!(e, vec!["`P` declares `<'a, 'b>` but holds no view: remove both"]);
 }
+
+#[test]
+fn verify1_items() {
+    // MINOR 1 (LD289): a split result from a non-split view struct
+    // argument goes to V-b1's held class first, as before LD282.
+    accepted("struct Q<'a> { w: *[dyn]i64, r: []const i64 }
+struct P<'a, 'b> { w: *'a [dyn]i64, r: []'b const i64 }
+fn repack<'a>(q: *Q<'a>) -> P<'a, 'a> { P { w: q.w, r: q.r } }
+fn use_it<'a, 'b>(p: *P<'a, 'b>) -> i64 { p.w.push(3); p.r[0] }
+fn main() {
+    var v1: [dyn]i64 = [];
+    var v2: [dyn]i64 = [];
+    v2.push(7);
+    var q = Q { w: &v1, r: v2[..] };
+    var p = repack(&q);
+    print(use_it(&p), \" \", v1.len, \"\\n\");
+}
+");
+    // NIT 1 (LD290): a declared `'_`.
+    let e = errors("struct P<'_, 'b> { x: str<'b> }\nfn main() {}\n");
+    assert_eq!(e, vec!["`'_` can't be declared: name `P`'s lifetime (`'a`, `'b`)"]);
+    // NIT 3 (LD291): two candidates, one error.
+    let e = errors(&format!("{TWO}impl<'a, 'b> Two<'a, 'b> {{ fn g(o: *const Two, p: *const Two) -> Two {{ *o }} }}\nfn main() {{}}\n"));
+    assert_eq!(e.len(), 1, "{e:?}");
+}

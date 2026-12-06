@@ -2026,6 +2026,23 @@ impl<'a> Builder<'a> {
         Some(leaves.iter().filter(|x| x.1 == k).map(|(p, _)| base.iter().chain(p).copied().collect()).collect())
     }
 
+    /// Milestone LT1b-2 (R3, LD257): a split result made per declared
+    /// lifetime from `pf[j]`, what reaches its label, with its records.
+    fn split_result(&mut self, ret: &Type, span: Span, name: &str, pf: [Vec<Var>; 2]) -> Var {
+        let mut per = [0; 2];
+        for (pj, fj) in per.iter_mut().zip(pf) {
+            *pj = match self.call_result(ret, span, name, fj) {
+                Some(x) => x,
+                None => self.static_var(),
+            };
+        }
+        let d = self.temp();
+        self.emit(Ev::Copy { dst: d, srcs: per.to_vec() });
+        self.emit(Ev::Valid { dst: d, ty: ret.clone() });
+        self.emit(Ev::Records { dst: d, ty: ret.clone(), per });
+        d
+    }
+
     /// Milestone LT1b-2 (R3, LD256): what the split value `base` (of the
     /// declaration type `ty`) holds at the lifetimes `lts`: `base` itself
     /// for both, a variable narrowed to the records of their leaves
@@ -5222,19 +5239,17 @@ impl<'a> Builder<'a> {
         // records. Also where the held class would copy what one split view
         // argument holds (LD282: the class's copy may permute the parts,
         // `flip`; per lifetime, each part is what reaches its label).
-        if let Some(pf) = per_from {
-            let mut per = [0; 2];
-            for (pj, fj) in per.iter_mut().zip(pf) {
-                *pj = match self.call_result(ret, span, name, fj) {
-                    Some(x) => x,
-                    None => self.static_var(),
-                };
-            }
-            let d = self.temp();
-            self.emit(Ev::Copy { dst: d, srcs: per.to_vec() });
-            self.emit(Ev::Valid { dst: d, ty: ret.clone() });
-            self.emit(Ev::Records { dst: d, ty: ret.clone(), per });
-            return Some(d);
+        // (Verify1 MINOR 1, LD289: first only where the held class's one
+        // view argument is a split one; a non-split view struct's goes to
+        // the held class, as before LD282, and the per-lifetime result
+        // after it.)
+        let class_case = callee.is_some_and(|f| self.classes.contains_key(&f)) && matches!(from[..], [v] if held_lend.iter().any(|x| x.0 == v));
+        let split_src = matches!(from[..], [v] if splits.iter().any(|x| x.1 == v));
+        let early = !class_case || split_src;
+        if early
+            && let Some(pf) = per_from.take()
+        {
+            return Some(self.split_result(ret, span, name, pf));
         }
         // A held result (milestone V-b, plan §37.4.3, VB28, VB42): a copy of
         // the argument's held loans at the callee's part, or a view made
@@ -5274,6 +5289,9 @@ impl<'a> Builder<'a> {
                 }
                 return Some(r);
             }
+        }
+        if let Some(pf) = per_from {
+            return Some(self.split_result(ret, span, name, pf));
         }
         let from: Vec<Var> = from.iter().map(|v| swap.get(v).copied().unwrap_or(*v)).collect();
         if self.vs(ret) {

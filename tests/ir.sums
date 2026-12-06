@@ -919,6 +919,12 @@ fc964e086ff02be3 klausscpu-none tests/run/lifetimes_two_flip_method.kl
 7d97b263c13e48ea x86_64-linux tests/run/lifetimes_two_k01_field_reassigned.kl
 4c05feb76d1c63d4 klausscpu-linux tests/run/lifetimes_two_k01_field_reassigned.kl
 b07ebaa214213668 klausscpu-none tests/run/lifetimes_two_k01_field_reassigned.kl
+9316733daf2d2754 x86_64-linux tests/run/lifetimes_two_kl_only_callee_locals.kl
+c6d3b090e499224e klausscpu-linux tests/run/lifetimes_two_kl_only_callee_locals.kl
+9b23d4d6119863ae klausscpu-none tests/run/lifetimes_two_kl_only_callee_locals.kl
+93e8fabdef63244d x86_64-linux tests/run/lifetimes_two_kl_only_enum_flip.kl
+3a2b0def395b0c43 klausscpu-linux tests/run/lifetimes_two_kl_only_enum_flip.kl
+cb1258934209d619 klausscpu-none tests/run/lifetimes_two_kl_only_enum_flip.kl
 f27a97b32f890260 x86_64-linux tests/run/lifetimes_two_kl_only_sw.kl
 ec9b9899aa27b932 klausscpu-linux tests/run/lifetimes_two_kl_only_sw.kl
 5ee5d4b66ea2d112 klausscpu-none tests/run/lifetimes_two_kl_only_sw.kl

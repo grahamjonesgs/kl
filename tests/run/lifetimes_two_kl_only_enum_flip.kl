@@ -1,0 +1,42 @@
+// Milestone LT1b-2 (plan §38.30.15, LD279; the built core review's c0489):
+// Kl-only, rustc refuses its twin (E0597). An enum part of a struct
+// replaced, an enum flipped across its lifetimes in a loop: the records
+// follow each assignment, so the read holds only what is stored at its
+// lifetime.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> { Two { x: x, y: y } }
+fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'b, 'a> { Two { x: t.y, y: t.x } }
+fn cp<'a, 'b>(t: *const Two<'a, 'b>) -> Two<'a, 'b> { *t }
+fn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> { t.x }
+fn gy<'a, 'b>(t: *const Two<'a, 'b>) -> str<'b> { t.y }
+fn vx<'a, 'b>(t: Two<'a, 'b>) -> str<'a> { t.x }
+fn mix<'a, 'b>(t: *const Two<'a, 'b>, u: *const Two<'b, 'a>) -> Two<'a, 'b> { Two { x: u.y, y: t.y } }
+fn both<'a, 'b: 'a>(t: *const Two<'a, 'b>) -> Two<'a, 'a> { Two { x: t.y, y: t.x } }
+impl<'a, 'b> Two<'a, 'b> {
+    fn getx(self) -> str<'a> { self.x }
+    fn gety(self) -> str<'b> { self.y }
+    fn same(var self) { self.x = self.x; }
+}
+enum Tok<'a, 'b> { A(str<'a>), B(str<'b>), C(str<'a>, str<'b>) }
+fn ta<'a, 'b>(t: Tok<'a, 'b>) -> str<'a> { match t { Tok.A(s) => s, Tok.B(_) => "-", Tok.C(s, _) => s } }
+fn tb<'a, 'b>(t: *const Tok<'a, 'b>) -> str<'b> { match *t { Tok.A(_) => "-", Tok.B(s) => s, Tok.C(_, s) => s } }
+fn flip<'a, 'b>(t: Tok<'a, 'b>) -> Tok<'b, 'a> { match t { Tok.A(s) => Tok.B(s), Tok.B(s) => Tok.A(s), Tok.C(p, q) => Tok.C(q, p) } }
+struct S<'a, 'b> { k: Tok<'b, 'a>, z: str<'a> }
+fn run(n: i64) {
+    let s1 = format("a");
+    var r = "";
+    {
+        let s2 = format("b");
+        var e = Tok.C("lit", "lit");
+        var s = S { k: Tok.B(s2[..]), z: "lit" };
+        s.k = Tok.B(s1[..]); if n == 0 { e = Tok.B(s1[..]); } var i = 0; while i < n + 1 { e = flip(e); i += 1; } s.k = Tok.A("lit");
+        r = match s.k { Tok.A(q) => "-", Tok.B(q) => q, Tok.C(_, q) => q };
+    }
+    print(r, "\n");
+}
+fn main() { run(0); run(1); run(2); }
+
+// out: -
+// out: -
+// out: -

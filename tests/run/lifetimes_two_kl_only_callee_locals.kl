@@ -1,0 +1,42 @@
+// Milestone LT1b-2 (plan §38.30.15, LD279; the built core review's b0758):
+// Kl-only, rustc refuses its twin ("lifetime may not live long enough"). A
+// callee's own local re-assigned across lifetimes, its returned part right
+// on every path: the callee's records follow its assignments.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> { Two { x: x, y: y } }
+fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'b, 'a> { Two { x: t.y, y: t.x } }
+fn cp<'a, 'b>(t: *const Two<'a, 'b>) -> Two<'a, 'b> { *t }
+fn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> { t.x }
+fn gy<'a, 'b>(t: *const Two<'a, 'b>) -> str<'b> { t.y }
+fn vx<'a, 'b>(t: Two<'a, 'b>) -> str<'a> { t.x }
+fn mix<'a, 'b>(t: *const Two<'a, 'b>, u: *const Two<'b, 'a>) -> Two<'a, 'b> { Two { x: u.y, y: t.y } }
+fn both<'a, 'b: 'a>(t: *const Two<'a, 'b>) -> Two<'a, 'a> { Two { x: t.y, y: t.x } }
+impl<'a, 'b> Two<'a, 'b> {
+    fn getx(self) -> str<'a> { self.x }
+    fn gety(self) -> str<'b> { self.y }
+    fn same(var self) { self.x = self.x; }
+}
+fn f<'a, 'b>(t: *const Two<'a, 'b>, u: Two<'a, 'b>, z: str<'a>, n: i64) -> str<'b> {
+    var w = *t;
+    var v = u;
+    w.x = w.y; w = Two { x: u.y, y: z }; if n == 1 { w = Two { x: w.y, y: w.x }; } else { w.y = v.y; }
+    gy(&w)
+}
+fn run(n: i64) {
+    let s1 = format("a");
+    var r = "";
+    {
+        let s2 = format("b");
+        let t = Two { x: "lit", y: s1[..] };
+        let u = Two { x: "lit", y: "lit" };
+        let z = "lit";
+        r = f(&t, u, z, n);
+    }
+    print(r, "\n");
+}
+fn main() { run(0); run(1); run(2); }
+
+// out: lit
+// out: lit
+// out: lit

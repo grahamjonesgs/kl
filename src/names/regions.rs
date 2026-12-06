@@ -662,6 +662,13 @@ fn decl<'t>(g: &Globals, dl: &DeclLts, key: Option<DeclKey>, ty: &str, lts: &[as
     }
     let one = lts.first().map(|l| l.name.name.as_str());
     let two = lts.len() == 2;
+    // (Verify1 NIT 1, LD290: a declared `'_` in a two-lifetime declaration
+    // names nothing a field could write; rustc's E0637.)
+    if two {
+        for l in lts.iter().filter(|l| l.name.name == "_") {
+            diags.push(Diag::error(l.name.span, format!("`'_` can't be declared: name `{}`'s lifetime (`'a`, `'b`)", shown(ty))).note(None, "`'_` is an elided lifetime in a use; a struct's or enum's lifetimes are declared by name (Rust's E0637)"));
+        }
+    }
     let names: Vec<&str> = lts.iter().take(2).map(|l| l.name.name.as_str()).collect();
     let fields: Vec<(String, &TypeExpr)> = fields.collect();
     // (Milestone LT1b-2, LD281: each of two lifetimes is written in a
@@ -1376,7 +1383,10 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
     // named even with nothing written, LD259.)
     // (Not a trait's method, which routes as the trait, LD131: its result
     // views the whole of what the receiver holds, LT1's, LD283.)
-    let split_cand = name_it && !trait_fn && crate::types::view_sources(params, ret, &defs).unwrap_or_default().iter().any(|&k| split.get(k).is_some_and(|s| s.is_some()));
+    // (With several candidates, the one-input rule tells it: verify1
+    // NIT 3, one error at the span.)
+    let cands = crate::types::view_sources(params, ret, &defs).unwrap_or_default();
+    let split_cand = name_it && !trait_fn && cands.len() == 1 && cands.iter().any(|&k| split.get(k).is_some_and(|s| s.is_some()));
     if name_it {
         ret_r = Ret::NotView;
         if by_regions || split_cand {
