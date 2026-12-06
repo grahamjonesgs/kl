@@ -47550,7 +47550,8 @@ BLOCKER, 3 MINOR). v01–v03 and c11 are in the corpus.
 *LT2u-0b* answers the design review (§38.37.10) after merging LT1+'s
 settled design (lt1p 2b67077, LD532–LD545), redoes §38.37.8, and adds
 LT2u-e, LT2w-u (§38.37.11). *LT2u-0c* answers the verification
-(§38.37.12). Where §38.37.10 or §38.37.12 amends a rule, the later wins.
+(§38.37.12), and *LT2u-0d* its second round (§38.37.13). Where a later
+section amends a rule, the later wins.
 
 LT2 admitted a plain view type argument (a PVA, §38.29.2: view-like, not
 closure-held only) only into klc's audited library set (LD220). LT2u
@@ -47572,11 +47573,11 @@ hand-made instances of the review's programs, the premises below, are in
   once, before mono, against the instance's signature, which is the
   template's with each type parameter given a lifetime label of its own
   (`'T`). They are never checked again.
-- **Corpus** (*LT2u-0c*): 116 programs. LT2u: 27 wins, 49 soundness (all
-  refused), 18 costs, 12 governing; LT2u-e: 5 wins, 4 soundness, 1 cost.
+- **Corpus** (*LT2u-0d*): 119 programs. LT2u: 27 wins, 51 soundness (all
+  refused), 19 costs, 12 governing; LT2u-e: 5 wins, 4 soundness, 1 cost.
   Main refuses every non-governing one. No Kl-only class (LD642).
-- **Size** (*LT2u-0c*): **≈ +3,870** (≈ +3,300 src, ≈ +570 unit tests),
-  range +3,300 to +4,500; LT2u-e ≈ +810 more (+650 to +1,050), shelvable
+- **Size** (*LT2u-0d*): **≈ +3,950** (≈ +3,360 src, ≈ +590 unit tests),
+  range +3,350 to +4,600; LT2u-e ≈ +810 more (+650 to +1,050), shelvable
   alone (§38.37.10.4, §38.37.12).
 - **Closures returning views are not LT2u's** (LD615).
 - **Dependencies on LT1+'s settled design**: §38.37.8.
@@ -48460,7 +48461,8 @@ LD641 at set calls +10), with +20 unit tests. LT2u-e: +60 (W3/W4's
 replay). So **LT2u ≈ +3,870** (range +3,300 to +4,500), **LT2u-e ≈ +810**.
 
 **Decisions** (decided by Claude, for Graham to review):
-- **LD648. G8 replays LT2's R9 on a set call's closure in an admitted
+- **LD648** (*revised in LT2u-0d*: G8's arm 2 runs LT2's whole check-time
+  admission, R9's literal gate included, §38.37.13). **G8 replays LT2's R9 on a set call's closure in an admitted
   instance, and a pointer to a PVA's item at its parameter isn't E3′.**
   Why: BLOCKER V1. R9 was a check-time record, so its closures in
   instances escaped it.
@@ -48473,3 +48475,77 @@ replay). So **LT2u ≈ +3,870** (range +3,300 to +4,500), **LT2u-e ≈ +810**.
   (v02). Why: MINOR V3; the same argument.
 - **LD645** (*revised*): E6 includes W3 and W4 at G8's set calls; E2 is
   `'Tᵢ: 'T` only. Why: MAJOR V2.
+
+#### 38.37.13 LT2u-0d: round 2's answers
+
+Round 2 (verify1.md, appended): 1 BLOCKER, 1 MINOR; V1–V4 closed for
+closures written in the instance. v03 and v05 (S) and u_c17 (C) are in the
+corpus: 119 programs, LT2u 27 W, 51 S, 19 C, 12 G; LT2u-e 5 W, 4 S, 1 C.
+
+| Finding | Answer |
+|---|---|
+| BLOCKER R2-1, LD648 replays R9's record but not its literal gate (v03, v05) | G8's arm 2 runs LT2's whole check-time admission on the instance call, `r9_args` included. At an R9 position the argument must be a closure literal written at that call in the instance's body; a parameter, a local or a function value is refused with main's text (LD648 revised). LT2u-e's E6 does the same for LT2w-a's W4 |
+| MINOR R2-2, plainargs.rs:625 not in G2b′'s table | added, with every other set-admission `Diag` site (below) |
+
+**G8's arm 2, whole** (LD648 revised). A call inside an admitted instance
+whose callee is a template of LT2's set runs the same functions LT2 runs
+at a check-time call, refactored to take HIR and the instance's types.
+- **The record.** It is made per instance (the instance's `FuncId` with
+  the call's id) in `Program.admitted`, so every rule keyed on the record
+  acts on it.
+- **The literal test on HIR.** The argument expression must be the
+  closure's struct literal (`H::StructLit` of a closure struct), made at
+  that call.
+- **Why it catches v03 and v05.** With `T` opaque, a template's
+  `it.filter(f)` was never an admission, so the template check passed it.
+  The instance refuses it.
+- **Cost** (u_c17; rustc accepts): forwarding a closure or function value
+  at a plain-view item to `filter`, `take_while`, `skip_while`, `find`,
+  `rfind`, `position`, `max_by`, `min_by`, `max_by_key` or `min_by_key`.
+  Main has the same cost at a concrete call (v04).
+
+**G2b′'s rows added** (R, at G8's set calls):
+- plainargs.rs:566 and :574 (R1, R6);
+- plainargs.rs **:625** (R9's literal gate);
+- plainargs.rs:646 (R3′);
+- iter_for.rs:334 and :340 (`iter()`'s slice check, LD241);
+- iter_for.rs:328 (`iter_mut`);
+- iter_for.rs:412 (`copied` and `cloned`).
+
+**Completeness: every LT2 rule G8's arm 2 relies on, replayed whole.** Each
+runs by the same function as at check time, on the instance's types:
+- **The admission** (`admit_ctx`, `admit_param`, `admit_impl_args`): the
+  callee's identity, an override judged as itself (LD414), only the set's
+  listed parameters. `peek`, `next_if` and `map`'s `B` stay out (LD236).
+  An unlisted plain view falls to arm 3 (G3 and G2).
+- **R1 and R6** (`admit_checked`: `refusal`, `pva_writable`, `drop_code`
+  with LD247): on every plain view the call admits, `impl` arguments
+  included.
+- **R3′** (`admitted_result_ok`, `hidden_owner` with LD401 and LD407): on
+  the instance call's normalized result, at direct calls, implicit calls
+  (user_ops.rs:127) and `unzip` (collect.rs:57).
+- **R5** (borrow.rs's `r5` branch and `r5_next`, LD229, LD405, LD246): keyed
+  on the record, so the instance's record gives the whole rule. For flat
+  classes, LD641's copies replace it.
+- **R7** (own.rs's admitted-call arm, :330): keyed on the record, so whole.
+- **R9**, all four parts: `r9_args` (the record and the literal gate
+  :625); `r9_walk` (LD232, LD243, LD402) on the closure body's instance;
+  borrow.rs's held placeholder; own.rs's `Deref` arm.
+- **The built-ins' checks**, for `iter_of`, `iter_mut_of`, `Bytes.of`,
+  `Copied` and `Cloned` reached in an instance:
+  - `iter()`'s slice check (LD241);
+  - iter_for.rs:328;
+  - `copied`/`cloned`'s `*const T` items (LD234);
+  - R1 and R6 on the iterator and the values (:404–:412).
+- **LD31.** The set's signatures have no `'static` position (the audit),
+  so it is a no-op there. At arms 1 and 3 it is main's `Ev::Static` and
+  own.rs's `'static`-argument arm, on the callee's regions.
+- **LD413 and LD415** are not per call. LD413 is the declaration net: no
+  program `impl` for klc's heads exists to be reached. LD415 is G2b′'s
+  dyn_.rs:286/:304 and :319 rows, at the coercion.
+- **The debug assertion** (`assert_recorded`) and **LD617's klc-bug
+  backstop** cover the instance records too.
+
+**Size:** +80 src (the per-instance record and the HIR literal test) and
++20 unit tests in LT2u-a. **LT2u ≈ +3,950** (range +3,350 to +4,600).
+LT2u-e is unchanged at ≈ +810: W4's gate reuses this.

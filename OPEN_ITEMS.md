@@ -2656,6 +2656,11 @@ outside LT2's audited set).
   - LT2u-e replays W3/W4, and E2 is `'Tᵢ: 'T` only.
 
   116 programs. Size ≈ +3,870, LT2u-e ≈ +810.
+- **LT2u-0d** (round 2, §38.37.13): G8 runs LT2's whole check-time
+  admission at set calls inside instances, R9's literal-closure gate
+  included. v03 and v05 are refused; forwarding a closure to `filter` is
+  a cost. Every LT2 rule it relies on is listed as replayed whole. 119
+  programs; ≈ +3,950.
 
 ## 2. Open: the language
 
