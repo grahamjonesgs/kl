@@ -2373,7 +2373,7 @@ arena parser form `*'b [dyn]Node<'a>` not yet (§38.30.11). Next: LT3
 tools for LT1x and LT2 (not designed); LT1+ held (Graham 2026-12-05).
 
 **LT3b-0: LT3b designed** (2026-12-06, branch `lt3b` from main b0f1516,
-plan §38.34, LD450–LD475; nothing built). LT2's tools and the batch's text
+plan §38.34, LD450–LD476; nothing built). LT2's tools and the batch's text
 follow-ups; nothing newly accepted or refused, no IR change.
 - **Inventory** (`klc lsp` driven over stdio on LT2's programs,
   ~/.cache/kl-lt3b-tmp/lspdrive.py): hover, completion, references and
@@ -2402,9 +2402,30 @@ follow-ups; nothing newly accepted or refused, no IR change.
 - **Size** ≈ +500 src (+330 tools, +170 messages), ≈ +380 tests, 24 new
   test programs. Least certain: M3's provenance walk (no note when it
   can't tell), g02 not reproduced here, M9's marks of R5's children.
+- **LT3b-0b** (plan §38.34.11; the design review: 0 BLOCKER, 2 MAJOR, 6
+  MINOR, 7 NIT, ~/.cache/kl-lt3b-review/review1.md). QF1 and QF2 are
+  offered only when the edited program checks with no new error
+  (rename's re-analysis, shared). M1's and M2's helps suggest only
+  signatures Kl takes: the sequence (`fn f(xs: []const Rest)`), and `fn
+  f(it: *iter.Iter<i64>)` only for a storable element; each form compiled
+  in a probe. M9's note only for a child of what the holder holds, its
+  marks a side set of sites. Hovers mark types a program can't write yet,
+  and show library declarations as their file writes them.
+  `doc_builtins`'s `Iterator` text corrected; M6's notes too; M10 (LD476):
+  "has no method" without `$iter.` (rev_fail). M3 counts a named struct
+  variable only (s16, g08 unchanged) and its help names two lifetimes. The
+  changed tests/fail programs: 20 (8 error lines, 12 helps or notes).
 
 ## 2. Open: the language
 
+- **klc's borrowing iterators' private field is readable** (found by
+  LT3b's design review, NIT 2, ~/.cache/kl-lt3b-review/tools/s1.kl): a
+  program can read `it.s` of an `iter.Iter<T>` and `"ab".bytes().s` (it
+  compiles and prints `1ab`), and completion after `v.iter().` offers `s`.
+  Kl has no private fields for klc's library types; making `s` unreadable
+  would refuse programs main accepts, so LT3b leaves it (and the
+  completion, which shows what a program may write). For a later step with
+  library field privacy.
 - **D19's debug recheck reports a false "klc bug" on `into_iter().collect()`
   of strs** (main; found by LT2's build, its probe g02; the LT2 rest
   review's M6): `let c: [dyn]str = ws.into_iter().collect();` of a static

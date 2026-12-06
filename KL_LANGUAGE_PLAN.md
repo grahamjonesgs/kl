@@ -46101,8 +46101,8 @@ built from the clean 3dbeb9e (not run).
 LT3 (§38.9) for LT2's constructs, and the LT batch's message follow-ups
 (OPEN_ITEMS §1g, §2) that change no program's acceptance or IR. Branch
 `lt3b` from main b0f1516 (LT1, OWNFIX, the LT-S follow-ups, LT2, LT1x,
-LT3a, LT1b-2). Decisions LD450–LD475, decided by Claude, for Graham to
-review. Design only (LT3b-0); probes and scripts in ~/.cache/kl-lt3b-tmp/
+LT3a, LT1b-2). Decisions LD450–LD476 (LD476 from LT3b-0b, §38.34.11),
+decided by Claude, for Graham to review. Design only (LT3b-0); probes and scripts in ~/.cache/kl-lt3b-tmp/
 (`lspdrive.py` drives `klc lsp` over stdio; `probes/` with
 `baseline-b0f.txt`, main b0f1516's diagnostics for each).
 
@@ -46404,24 +46404,29 @@ help to errors already given. The IR is the same for every program
 (only refused programs' texts change; G runs only in debug builds and adds
 no IR). Exactly these tests/fail programs' diagnostics change (from the
 1,008 programs' diagnostics with klc-main-b0f,
-~/.cache/kl-lt3b-tmp/failout):
-- **error lines (their `// error:` expectations updated):**
+~/.cache/kl-lt3b-tmp/failout, and the 30 directory programs, the review's
+~/.cache/kl-lt3b-review/dirout; *LT3b-0b*: 20 programs, was 15):
+- **error lines (their `// error:` expectations updated), 8:**
   lts_fu9_owning_part, lts_fu9_owning_part_return, lts_fu9_owning_iflet,
-  lts_fu9_owning_part_uaf (M6: "an `In`"; lts_fu9_arr_vs_match's "a `[2]In`"
-  is unchanged); lt2_s30_pretyped_pred (M8); lt2_f_o01_dyn_coerce,
-  lt2_f_dyn_coerce (M1);
-- **helps and notes only:** lt2_c01_peek_view_of_view,
+  lts_fu9_owning_part_uaf (M6: "an `In`", head and note; lts_fu9_arr_vs_match's
+  "a `[2]In`" is unchanged); lt2_s30_pretyped_pred (M8); lt2_f_o01_dyn_coerce,
+  lt2_f_dyn_coerce (M1); rev_fail (M10, *LT3b-0b*: `$iter.IntoIter<i64>`
+  becomes `iter.IntoIter<i64>` in its line-62 expectation);
+- **helps and notes only, 12:** lt2_c01_peek_view_of_view,
   lt2_f_h01_override_provided_zip, lt2_w12_count_generic,
   lt2_f_v08_copied_prog_impl, lt2_f_v09_ufcs_type_path (its second error),
   lt2_c15_extend_copied (M2); lt2_f_v11_itermut_prog_impl (M2's
   declaration net); lifetimes_xpart_s18_writable_via_ro_copy (M3, predicted:
-  the only tests/fail conflict through a part of a one-lifetime struct
-  holding two owners' views, by a scan of every conflict's access and
-  "taken here" site);
+  the only tests/fail conflict through a part of a named one-lifetime struct
+  variable holding two owners' views, by a scan of every conflict's access
+  and "taken here" site; a tuple's element doesn't count, so s16 and g08
+  don't change, §38.34.11 MINOR 6); lts_fu_ro_at_bind, lts_fu_ro_whole_bind,
+  lts_fu_ro_nested_vs, viewstructs_const_q82 (M6's note at borrow.rs:4646,
+  "an `Option<W>` copied out", *LT3b-0b*);
 - M4, M5, M7 and M9 change no existing tests/fail program (no chain over 9,
   no closure as a global's value, no LD139 help inside an `impl` that
-  declares a lifetime, no store of an LT2 result into a part); each gets new
-  tests (§38.34.7).
+  declares a lifetime, no store of an LT2 result into a part: the review
+  checked the 65 R6 programs); each gets new tests (§38.34.7).
 Any other change cmp.py shows is a finding: stop and report it. The guide's
 programs: none of the changed texts appears in docs/guide (grep); cmp.py
 over the guide checks it.
@@ -46491,9 +46496,11 @@ g02). ir.sums: + the new tests/run programs, none changed.
 - **LD452. Any generic type named with arguments shows them on hover, the
   program's too.** Why: one rule for every generic type; it needs the use's
   arguments recorded, which costs nothing when not recording.
-- **LD453. klc's library types are shown as written (`iter.Iter`) in hovers
-  and `klc doc`.** Why: `$iter` is klc's key, never writable (messages
-  already use `shown_msg`).
+- **LD453. klc's library types are shown as written: in a type, `iter.Iter`
+  (hovers, `klc doc`, "has no method"); a declaration as lib/iter.kl writes
+  it (`struct Iter<'a, T>`) with a line naming its module (*LT3b-0b*, MINOR
+  3).** Why: `$iter` is klc's key, never writable (messages already use
+  `shown_msg`), and `struct iter.Iter<'a, T>` isn't a declaration.
 - **LD454. An adapter's hover names the borrowing iterators it holds, then
   its closures.** Why: those are what make it a view; the empty line was a
   bug.
@@ -46506,21 +46513,31 @@ g02). ir.sums: + the new tests/run programs, none changed.
   (`iter_of`, `iter_mut_of`, `Bytes.of`, `Copied`, `Cloned`).** Why: J-b's
   `sort` does so; the struct for the adapters, which have no function.
 - **LD458. "collect `String`s" only for `collect` into a written `[dyn]str`
-  and for `partition`.** Why: only there the items are known to be `str`
-  from the text; `chain`, `unzip` and `Option` targets need other edits.
-- **LD459. `(*w).f` for a field read through a view of a view.** Why: field
-  access derefs one view; `filter`'s closure gets two; the edit is the one
-  the guide's examples write.
+  and for `partition`, and only when the edited program checks with no
+  error but those it had, less R3′'s (*LT3b-0b*, MAJOR 1).** Why: only
+  there the items are known to be `str` from the text; `chain`, `unzip`
+  and `Option` targets need other edits; and a later `ws.push("cc")`, a
+  `*const [dyn]str` argument or a `[dyn]str` result is refused after it
+  (the review's a1, a3, a7), so the fix is verified before it is offered,
+  as rename is (`verify_with`).
+- **LD459. `(*w).f` for a field read through a view of a view (a tuple's
+  `.0` too), verified as LD458's.** Why: field access derefs one view;
+  `filter`'s closure gets two; the edit is the one the guide's examples
+  write; the verification is the same helper, so it costs nothing more.
 - **LD460. No quick fix for LT2's other texts.** Why: each has several
   fixes and none is one edit (§38.34.3).
 - **LD461. `klc doc` links the built-ins' iterator types; library comments
   change only within their lines.** Why: lib lines are in the IR (LT2c3).
 - **LD462. LD415 gets its own text (not U's).** Why: verify1 MINOR 1;
   nothing there is a type parameter of the program's.
-- **LD463. LT2u's help names the program's own iterator type and the
-  adapter case; the declaration net's names the `impl`'s struct.** Why:
-  verify1 NIT 1; `*iter.Iter<i64>` is wrong for `Iter<Rest>`, `Copied` and
-  `IterMut`.
+- **LD463. LT2u's and LD415's helps suggest only signatures Kl takes: the
+  sequence the iterator came from (`fn f(xs: []const Rest)`, `xs.iter()`
+  inside; `[]T` for `iter_mut`; `str` for `bytes`), and `fn f(it: *B)` only
+  when `B` is the iterator itself and its element can be a type argument
+  (*LT3b-0b*, MAJOR 2); the declaration net's names the `impl`'s struct.**
+  Why: verify1 NIT 1; `*iter.Iter<str>`, `<Rest>` and `<Tok>` are refused
+  (U), and an adapter can't be named; every suggested form is in a
+  compiled probe (~/.cache/kl-lt3b-tmp/sig/s1.kl prints `9 1 9 1 2 1 1`).
 - **LD464. The fixed example `[dyn]i64` collect is dropped from the help.**
   Why: for `str` items it suggests what R3′ refuses; the guide's table
   already words it without types.
@@ -46536,12 +46553,21 @@ g02). ir.sums: + the new tests/run programs, none changed.
 - **LD468. LD307's article by `a_code`.** Why: verify3's NIT.
 - **LD469. LD139's help names a lifetime the `impl` doesn't declare.** Why:
   `fn g<'a>` inside `impl<'a ..>` is refused (Rust's E0496); LT3a's quick
-  fix already chooses so.
+  fix (LD326) already chooses so. (regions.rs's E2 help, for a signature
+  that writes lifetimes, suggests the `impl`'s own lifetime instead: E2's
+  case uses written lifetimes, M7's declares a new one; both compile, and
+  M7 agrees with the quick fix it sits beside; NIT 5.) The help keeps its
+  prefix "or name the lifetime the result lives for", which LT3a's quick
+  fix keys on.
 - **LD470. R9's message names the argument given, and no example
   function.** Why: W14; the fixed text named `keep`.
-- **LD471. R6 gets a note for a store of a value klc's library made.** Why:
-  the interaction's NIT 2; the real cause is R5's child, which LT1's
-  generic note doesn't say.
+- **LD471. R6 gets a note for a store of a value klc's library made from
+  what the holder holds; R5's results are known by a side set of their
+  sites, nothing else changing (*LT3b-0b*, MINORs 1, 2).** Why: the
+  interaction's NIT 2; the real cause is R5's child, which LT1's generic
+  note doesn't say; a child of another parameter (the review's m9) gets no
+  note (fail closed); a new variable, site or event would renumber loans
+  and could change which loan a message names.
 - **LD472. g02 is fixed only in the recheck, else left.** Why: the brief's
   bound: no release change; the recheck is a debug-only differential check
   whose own.rs reading of `IntoIter<str>.next` is stricter than release
@@ -46575,3 +46601,155 @@ g02). ir.sums: + the new tests/run programs, none changed.
 6. **QF1's annotation test.** A `let` whose pattern is a tuple, or a
    target given by a function's parameter, gets no fix (by design); the
    tests must show it isn't offered there rather than offered wrongly.
+
+#### 38.34.11 LT3b-0b: the review's answers
+
+The design review (~/.cache/kl-lt3b-review/review1.md: 0 BLOCKER, 2 MAJOR,
+6 MINOR, 7 NIT; its probes in ~/.cache/kl-lt3b-review/{qf,tools}/) found
+the governing rule's argument sound (the four changes that touch the
+checker's internals, the library comment rewrites, the list of programs,
+which it completed with the 30 directory programs). Each finding's answer
+follows. Where it differs, this section replaces §38.34.3–§38.34.7.
+
+**MAJOR 1: QF1 made refused programs.** "collect `String`s" is offered
+only when the edited document checks with no error that the original
+didn't have, and without R3′'s error at the call (LD458). lsp_rename.rs's
+`verify_with` is split: its re-analysis and position map become
+`reanalyze(a, edits) -> Result<(Analysis, Mapper), String>` (+10), used by
+rename as before. lsp_iter.rs `fix_checks(a, edits, fixed: &Diag)` (+20)
+re-analyses, maps every error of the new analysis back, and accepts when
+each is one of the old ones (same mapped position, same message) and
+`fixed` is not among them. The cost is one re-analysis per code-action
+request whose range holds R3′'s error (the rename does the same per
+request). QF2 goes through the same check (LD459). Tests: offered on c03,
+c16, s28 and the review's a2, a4 (turbofish), a5, a6; not offered on a1
+(a later `ws.push("cc")`), a3 (`&ws` to `*const [dyn]str`), a7 (returned as
+`[dyn]str`).
+
+**MAJOR 2: helps that suggest signatures Kl refuses.** M1's and M2's helps
+name a signature only where Kl takes it (LD463). With `B` the borrowing
+iterator found in the refused type, and `X` its element:
+- the sequence form, always: `fn f(xs: []const X)` with `xs.iter()` inside
+  for `Iter<X>`; `fn f(xs: []X)` with `xs.iter_mut()` for `IterMut<X>`;
+  `fn f(s: str)` with `s.bytes()` for `Bytes`;
+- `fn f(it: *B)` too, only when the refused type is `B` itself (not an
+  adapter over it) and `X` passes `storable_arg` (`Iter<i64>`), or `B` is
+  `Bytes`;
+- "collect the values and pass an owning iterator (`f(xs.into_iter())`)"
+  only when `X` passes `storable_arg` (for `str` items it would meet R3′).
+For example, v09's (`iter.Iter<Rest>`): "write the function for the
+sequence (`fn f(xs: []const Rest)`, with `xs.iter()` inside)"; w12's
+(`iter.Iter<i64>`): "write the function for the concrete type (`fn f(it:
+*iter.Iter<i64>)`) or the sequence (`fn f(xs: []const i64)`, with
+`xs.iter()` inside), or collect the values and pass an owning iterator
+(`f(xs.into_iter())`)". M1 for a `*dyn Iterator<Item = *const str>` of
+`ws.iter()`: "call its methods directly, or write the function for the
+sequence (`fn f(xs: []const str)`, with `xs.iter()` inside)". Every form
+is in ~/.cache/kl-lt3b-tmp/sig/s1.kl (`*iter.Iter<i64>`, `*iter.Bytes`,
+`[]const i64`, `[]const str`, `[]const Rest`, `[]const Tok`, `[]i64` with
+`iter_mut`, `str` with `bytes`), which compiles and prints `9 1 9 1 2 1 1`.
+The build's unit tests (lt2_tests) compile each suggested signature in a
+small program, one per case, so a later change of the help can't name one
+that Kl refuses.
+
+**MINOR 1: M9's note when the value isn't from `self`'s holdings.** The
+note is given only when an R5 child among the value's loans or their
+ancestors has all its parents among the via's held loans (`st.get(via)`):
+made by the library from what the holder holds. Otherwise no note, as
+main (the review's m9: `self.it = other.iter()`, a unit test that the note
+is absent).
+
+**MINOR 2: M9's marks.** A side set, `r5_sites: HashSet<u32>` on the
+builder (moved into `Cfg` with `call_sites`), filled in `call_result` next
+to each `call_sites.insert(site, ..)` when the R5 branch called it (the
+branch passes a flag; `call_result` makes the same sites, temporaries and
+events either way). Read only by `held_write`'s note. No new variable,
+site, loan or event, so the loan numbering, which loan a message names and
+the `(span.lo, msg)` dedupe are main's; cmp.py's diagnostics column must
+change only where §38.34.5 says.
+
+**MINOR 3: hover texts that aren't Kl.** (LD453.)
+- A type a program can't write (a library generic type whose argument fails
+  `storable_arg`: `iter.Iter<str>`, `iter.Copied<iter.Iter<i64>, i64>`,
+  `iter.Cloned<..>`, `iter.Zip<..>` of borrowing iterators) gets, where
+  H1, H4 or a local's hover shows it, the line "klc's type: a program
+  can't write it yet (plan §38.29, LT2u)". A closure's `{closure@..}` is
+  already plainly not code. Helper `unwritable(t, defs)` in lsp_iter.rs
+  (+15).
+- A library struct's or enum's hover shows its declaration as its file
+  writes it (`struct Iter<'a, T> { s: []const T, }`) and the line "in klc's
+  library `iter` (lib/iter.kl): named `iter.Iter<..>` with `use iter;`"
+  (+8).
+
+**MINOR 4: M6's note, and :4646.** borrow.rs:5387's note ("a `In` copied
+out") and :4646's ("a `Option<W>` copied out") use `a_code` too: the four
+fu9 programs (already listed) and lts_fu_ro_at_bind, lts_fu_ro_whole_bind,
+lts_fu_ro_nested_vs, viewstructs_const_q82 (notes only, added to
+§38.34.5). R6's "a `O` may only take views" (65 programs) is a letter's
+name, read "a O", and stays.
+
+**MINOR 5a: doc_builtins.rs:863.** `bound.Iterator`'s text "(which keep
+it, so it can't hold a view)" becomes "(which keep it: one holding views
+makes the adapter a view, V-a)", in LT3b-a with D2 (the built-ins page and
+the hover of `Iterator`; no diagnostic).
+
+**MINOR 5b: `$iter.` in "has no method".** **M10** (LT3b-b, LD476):
+check.rs:6594's `dn` is `crate::names::shown_msg(&def.name)` for every
+struct (LT2d's `V_TYPES` special case goes): `struct iter.IntoIter<i64> has
+no method rposition` in rev_fail (its expectation updated; §38.34.5). The
+same `dn` serves "has no field". (−3)
+
+**MINOR 6: M3's tuple elements and its help.**
+- The struct variable is a named local or parameter whose own type is the
+  one-lifetime view struct (or a view of one), found as the root of the
+  view variable's `cfg.bases` chain; a tuple's element (`t.0.r1`) doesn't
+  count. In s16 and g08 the loans of `v2` at `&t.0.r1[0]` are a real alias
+  that `t.0.perm()` made (`r1 = r2`), which two lifetimes wouldn't undo, so
+  the note's explanation would mislead there. s16 and g08 don't change; s18
+  stays the predicted one.
+- The help names two lifetimes, the read part apart: "give `O` two
+  lifetimes, `w`'s apart from the others' (`struct O<'a, 'b>`, `w: *'b
+  [dyn]i64`, and `'a` written on every other view field), so `w`'s views are
+  followed apart". Kl takes two at most (the review's t3), and a two-lifetime
+  declaration writes a lifetime on every view field ("say which `r` lives
+  for"). Probes: m3_l7b and ~/.cache/kl-lt3b-tmp/sig/h3.kl (three view
+  fields, two of them `'a`: compiles, prints `1 52`).
+
+**NITs.**
+1. QF2 covers a tuple's element: "type *const (i64, i64) has no field `0`"
+   gets `(*x).0` (the review's b1: compiles).
+2. `iter.Iter`'s and `iter.Bytes`'s field `s` is readable by a program and
+   offered by completion: recorded in OPEN_ITEMS §2, not changed here
+   (hiding the field refuses programs; hiding it from completion alone
+   would hide a field the program may use).
+3. M8's `(true, None)` arm (a closure literal whose type isn't a closure
+   struct) names the argument "this closure" ("not yet: give `filter` a
+   closure written here, not this closure"), never "a function value".
+4. Unit tests come first in each step (§38.34.7's order: unit tests, then
+   lsp_tests, then tests/run and tests/fail, then vscode-test), and they
+   include: M9's absent note (m9); QF1 not offered (a1, a3, a7); M1 and M2
+   with view elements (v08's and v09's full help, `ws.iter()` as `dyn`)
+   with each suggested signature compiled; H2 on `iter.Iter<i64>` showing
+   `T = i64` only (no lifetime); H1's and H4's "can't write it yet" line.
+5. LD469 says how M7 relates to regions.rs's E2 help.
+6. H2's lookup takes the last `ide::inst` entry at the name's span; if two
+   entries there differ, it shows none.
+7. H4's line for a borrowing iterator adds what it means: "while it may be
+   used, the sequence it iterates can't be changed or freed".
+
+**New decision** (decided by Claude, for Graham to review):
+- **LD476. "has no method" and "has no field" name every library struct as
+  written (`iter.IntoIter<i64>`).** Why: the review's MINOR 5b; LT2d did it
+  for LT2's five types only; one more tests/fail error line (rev_fail).
+
+**Sizes, revised.** LT3b-a ≈ +375 src (QF verification +30, MINOR 3 +23,
+NIT 1 +5, doc_builtins text ±0); LT3b-b ≈ +180 (M10 −3, M2/M1's forms +10,
+M9's side set and condition +5). Tests ≈ +450 (the review's cases above).
+New test programs: 24 as before, with the review's qf/a1–a7 in lsp_tests
+(not tests/fail: they compile or fail by design) and tools/m9 as a unit
+test. Changed tests/fail programs: 20 (§38.34.5).
+
+**Least certain, added.** 7. `fix_checks`'s comparison of errors by mapped
+position and message: an edit that moves an existing error (a later line's
+error shifted by the inserted text) must still match it; `Mapper` maps
+positions through the edits, as for rename.
