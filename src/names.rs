@@ -992,8 +992,11 @@ impl Globals {
                 // One of klc's borrowing iterators (milestone LT2, LT2u): no
                 // program main compiles or refuses has one.
                 if self.holds_views_iter(t, 0) {
-                    d.note(None, "klc's borrowing iterators (`iter()`, `bytes()`, `copied()`) reach klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.29, LT2u)")
-                        .help("collect the values and pass an owning iterator (`let xs: [dyn]i64 = v.iter().copied().collect();` then `f(xs.into_iter())`), or write the function for the concrete type (`fn f(it: *iter.Iter<i64>)`)")
+                    // (Milestone LT3b, M2, LD463: only signatures Kl takes.)
+                    let defs = self.defs();
+                    let storable = |x: &Type| storable_arg(x, &defs).is_ok();
+                    let h = crate::types::iter_fn_help(t, &defs, &storable).unwrap_or_else(|| "collect the values and pass an owning iterator (`f(xs.into_iter())`)".to_string());
+                    d.note(None, "klc's borrowing iterators (`iter()`, `bytes()`, `copied()`) reach klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.29, LT2u)").help(h)
                 } else {
                     d.help(help)
                 }
@@ -1229,6 +1232,9 @@ thread_local! {
     /// `one_input` of a trait's method (milestone LT1): no help naming a
     /// lifetime, which a trait's method can't take yet.
     pub static NO_LT_HELP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The lifetimes declared around the function whose one-input rule is
+    /// checked (milestone LT3b, M7, LD469): LD139's help declares another.
+    pub static LT_TAKEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub const VIEW_STORAGE_NOTE: &str = "views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)";
@@ -1332,7 +1338,15 @@ impl Globals {
             };
             let generic = params.iter().chain([ret]).any(|t| crate::types::has_param(t, &self.defs()));
             let gens = if generic { "<'a, ..>" } else { "<'a>" };
-            d = d.help(format!("or name the lifetime the result lives for, on the result and on the parameters it may view: `fn {f}{gens}({}) -> {}`", ps.join(", "), self.lt_text(ret, false)));
+            let help = format!("`fn {f}{gens}({}) -> {}`", ps.join(", "), self.lt_text(ret, false));
+            // A lifetime nothing around declares (milestone LT3b, M7,
+            // LD469): not the `impl`'s `'a` (Rust's E0496).
+            let taken = LT_TAKEN.with(|c| c.borrow().clone());
+            let help = match (b'a'..=b'z').map(|c| (c as char).to_string()).find(|n| !taken.contains(n)) {
+                Some(n) if n != "a" => rename_lifetime(&help, "a", &n),
+                _ => help,
+            };
+            d = d.help(format!("or name the lifetime the result lives for, on the result and on the parameters it may view: {help}"));
         }
         diags.push(d);
     }
@@ -1455,6 +1469,27 @@ pub fn a_code(t: &str) -> String {
         _ => a_type(t).starts_with("an "),
     };
     format!("{} `{t}`", if an { "an" } else { "a" })
+}
+
+/// Text `s` with each lifetime `'from` written `'to` (milestone LT3b,
+/// M7): not inside a longer name (`'ab`).
+fn rename_lifetime(s: &str, from: &str, to: &str) -> String {
+    let pat = format!("'{from}");
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find(&pat) {
+        let after = &rest[i + pat.len()..];
+        out.push_str(&rest[..i]);
+        if after.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+            out.push_str(&pat);
+        } else {
+            out.push('\'');
+            out.push_str(to);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Is every view a value of type `t` holds a `str` (so that, from a
@@ -2137,7 +2172,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     let dl = regions::DeclLts::new(&g, module);
     regions::check_items(&g, &dl, module, diags);
     g.lt_leaves = dl.leaves.clone();
-    let mut later_one_input: Vec<(usize, Span, Vec<String>)> = Vec::new();
+    let mut later_one_input: Vec<(usize, Span, Vec<String>, Vec<String>)> = Vec::new();
     for item in &module.items {
         if let Item::Fn(f) = item {
             let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
@@ -2197,10 +2232,13 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 && g.funcs[id].trait_fn.is_none()
             {
                 let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
+                let taken = regions::around(&g, &dl, f);
                 if user_bounds {
-                    later_one_input.push((id, rt.span, names));
+                    later_one_input.push((id, rt.span, names, taken));
                 } else {
+                    LT_TAKEN.with(|c| *c.borrow_mut() = taken);
                     g.one_input(&params, &ret, rt.span, &format!("`{}`", shown(&f.name.name)), Some(&names), true, diags);
+                    LT_TAKEN.with(|c| c.borrow_mut().clear());
                 }
             }
             if matches!(f.abi, ast::FnAbi::Extern(_) | ast::FnAbi::Export(_)) {
@@ -2243,14 +2281,16 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     }
     // Which trait methods a trait object can call (milestone Y).
     dyntrait::dispatch(&mut g);
-    for (id, at, names) in later_one_input {
+    for (id, at, names, taken) in later_one_input {
         let (params, ret, key) = (g.funcs[id].params.clone(), g.funcs[id].ret.clone(), g.funcs[id].key.clone());
         // (A signature routed by its lifetimes, now that its view sources
         // are known: no one-input rule, but main's E4. LT1f-2.)
         if g.funcs[id].regions.as_ref().is_some_and(|r| r.by_regions) && !crate::types::view_sources(&params, &ret, &g.defs()).is_some_and(|v| v.is_empty()) {
             continue;
         }
+        LT_TAKEN.with(|c| *c.borrow_mut() = taken);
         g.one_input(&params, &ret, at, &format!("`{}`", shown(&key)), Some(&names), true, diags);
+        LT_TAKEN.with(|c| c.borrow_mut().clear());
     }
     traits::impl_signatures(&g, diags);
     traits::impl_clashes(&g, diags);

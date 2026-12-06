@@ -6,4 +6,4 @@ fn main() {
     print(d.next().unwrap(), "\n");
 }
 
-// error: lt2_f_dyn_coerce.kl:5:40: error: `iter.Iter<i64>` holds a view, and a type parameter stands for a type that can be stored
+// error: lt2_f_dyn_coerce.kl:5:40: error: not yet: a trait object of `iter.Copied<iter.Iter<i64>, i64>`: it holds klc's borrowing iterator `iter.Iter<i64>`

@@ -16,11 +16,33 @@ pub fn check(prog: &Program, diags: &mut Diags) {
     }
 }
 
-/// `check` of the functions `ids` only (milestone U: the instances).
-pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
+/// `check` of the functions `ids` only (milestone U: the instances), for
+/// mono.rs's debug recheck (milestone LT3b, G, LD472): a `str` that klc's
+/// owning iterators give (`IntoIter<str>`'s and `BoxIter<str>`'s `next`
+/// and `next_back`) is static, an element of the `[dyn]str` or `box
+/// []str` the program gave by value (E3′). Release builds never run it.
+pub fn recheck_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
     for &id in ids {
-        StaticStrs::new(prog, &prog.funcs[id], id).run(diags);
+        StaticStrs::with_mode(prog, &prog.funcs[id], id, true).run(diags);
     }
+}
+
+/// Is function `f` (an instance) `next` or `next_back` of klc's owning
+/// iterators (milestone LT3b, G)?
+fn owning_iter_next(prog: &Program, f: usize) -> bool {
+    let fd = &prog.funcs[f];
+    // (By its name and its receiver's type: an `impl`'s functions are
+    // keyed `impl#N::next`.)
+    if !(fd.name.ends_with("::next") || fd.name.ends_with("::next_back")) {
+        return false;
+    }
+    let Some(recv) = fd.params.first().and_then(|&p| fd.locals.get(p)) else { return false };
+    let d = prog.defs();
+    let target = match &recv.ty {
+        Type::Ptr(x, _) => (**x).clone(),
+        t => t.clone(),
+    };
+    crate::types::template_name(&target, &d).is_some_and(|n| n == "$iter.IntoIter" || n == "$iter.BoxIter")
 }
 
 // ---- static strings --------------------------------------------------------
@@ -41,6 +63,8 @@ struct StaticStrs<'a> {
     /// Its R9 parameters, if it is an admitted closure's body (milestone
     /// LT2, LD232): a str read through one is never static.
     r9: &'a [usize],
+    /// mono.rs's debug recheck (milestone LT3b, G): `recheck_funcs`.
+    recheck: bool,
 }
 
 /// Why a str value isn't static, for messages: what it views, and where
@@ -52,11 +76,16 @@ struct Why {
 
 impl<'a> StaticStrs<'a> {
     fn new(prog: &'a Program, f: &'a Func, id: usize) -> Self {
+        Self::with_mode(prog, f, id, false)
+    }
+
+    /// `recheck`: mono.rs's debug recheck (milestone LT3b, G).
+    fn with_mode(prog: &'a Program, f: &'a Func, id: usize, recheck: bool) -> Self {
         // (A `str<'static>` parameter is static, milestone LT1, LD32: its
         // callers give it only static text, LD31.)
         let regions = prog.regions_of(f);
         let dynamic = f.locals.iter().enumerate().map(|(id, l)| l.param && l.ty == Type::Str && !regions.zip(f.params.iter().position(|&p| p == id)).is_some_and(|(r, k)| r.all_static(k, false))).collect();
-        let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()], whole: Vec::new(), r9: prog.admitted.r9(id) };
+        let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()], whole: Vec::new(), r9: prog.admitted.r9(id), recheck };
         // A str bound by a `match` (at any depth, milestone Q) is static
         // only when it was read from storage: a str field of a struct or
         // of the program's enum. Through an `Option`, `Result` or tuple (a
@@ -68,6 +97,11 @@ impl<'a> StaticStrs<'a> {
             &f.body,
             &mut |e| {
                 if let H::Match(s, arms) = &e.kind {
+                    // (The debug recheck: what klc's owning iterators give
+                    // is static, LT3b's G.)
+                    if recheck && matches!(&s.kind, H::Call(g, ..) if owning_iter_next(prog, *g)) {
+                        return;
+                    }
                     for a in arms {
                         for p in &a.pats {
                             let mut out = Vec::new();
@@ -294,6 +328,8 @@ impl<'a> StaticStrs<'a> {
             // An admitted call's (milestone LT2, R7, LD231): a str in its
             // result is never static.
             H::Call(f, _, _, c) | H::DynCall(f, _, _, c) if self.prog.admitted.call(*c) => Some(Why { what: format!("what `{}` returns (a view through klc's library)", self.prog.msg_name(*f)), at: None }),
+            // (The debug recheck: klc's owning iterators' strs, LT3b's G.)
+            H::Call(f, _, _, _) if self.recheck && owning_iter_next(self.prog, *f) => None,
             H::Call(f, targs, args, _) => self.why_call(*f, targs, args, &e.ty),
             H::DynCall(f, _, args, _) => self.why_call(*f, &[], args, &e.ty),
             H::CallIndirect(fv, args) => match &fv.ty {

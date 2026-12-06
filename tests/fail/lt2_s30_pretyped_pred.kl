@@ -30,4 +30,4 @@ fn main() {
     print(g[0], G[0], "\n");
 }
 
-// error: lt2_s30_pretyped_pred.kl:26:53: error: not yet: give `filter` a closure here, `|w| keep(*w)`
+// error: lt2_s30_pretyped_pred.kl:26:53: error: not yet: give `filter` a closure written here, not `p`

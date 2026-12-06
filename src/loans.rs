@@ -1406,6 +1406,27 @@ impl<'a> Loans<'a> {
             Some(t) => format!("`{t}`"),
             None => "this view".to_string(),
         };
+        // R6's note for a value klc's library made from what the holder
+        // holds (milestone LT3b, M9, LD471): an admitted call's result (R5's
+        // child, by `r5_sites`), among the value's loans or their
+        // ancestors, whose parents are all the via's. Else none (fail
+        // closed: a child of another parameter's loans, the review's m9).
+        let xnote = xnote.or_else(|| {
+            let via_loans = st.get(via);
+            let mut seen: BTreeSet<LoanId> = BTreeSet::new();
+            for &l in st.get(n) {
+                seen.extend(self.ancestors_of(l).iter().copied());
+            }
+            let m = seen.into_iter().find(|&m| {
+                let ln = &self.loans[m as usize];
+                // (Each parent one of the via's loans, or made through one:
+                // a read of `self.src` is a view of what `self` holds.)
+                self.cfg.r5_sites.contains(&ln.site) && !ln.parents.is_empty() && ln.parents.iter().all(|p| via_loans.contains(p) || self.ancestors_of(*p).iter().any(|q| via_loans.contains(q)))
+            })?;
+            let callee = self.cfg.call_sites.get(&self.loans[m as usize].site).map(|(c, _)| crate::jlib::shown_j(c))?;
+            let callee = callee.rsplit(['.', ':']).next().unwrap_or(&callee).to_string();
+            Some(format!("{what} is made by `{callee}` from what `{holder}` holds: klc's library's iterators and their items are new views of their arguments (plan §38.29, R5), not `{holder}`'s own, so storing one in a part is a setter's store, which needs store effects (not in Kl yet)"))
+        });
         let note = if subset {
             format!("`{dest}` may take only static text or a copy of what it holds itself (`{dest}[n..]`): a view of another of the `{ty}`'s parts, or one made through what it holds, would let two of its views overlap, or a view outlive what it views")
         } else {
@@ -2185,9 +2206,105 @@ impl<'a> Loans<'a> {
             };
             self.conflict_at(st, b, i, &live, &path, approx, &exempt, &through, &reader, &own, acc, span, errs);
             if !errs.is_empty() {
+                // A note on a conflict through a part of a one-lifetime
+                // view struct (milestone LT3b, M3, LD465).
+                if let Some(last) = errs.last_mut() {
+                    let (l, diag) = (last.1, &mut last.0);
+                    self.struct_part_note(st, place, l, diag);
+                }
                 return;
             }
         }
+    }
+
+    /// The local or parameter of a one-lifetime view struct (or a view of
+    /// one) that view variable `v` was read from a part of (milestone
+    /// LT3b, M3, LD465): along `v`'s copies and bases, through temporaries
+    /// only, to a named variable of such a type. Not `v` itself, and not a
+    /// tuple's element (a tuple isn't such a type: plan §38.34.11).
+    fn struct_part(&self, v: Var) -> Option<usize> {
+        let chain = self.chain(v);
+        let (k, l) = chain.iter().enumerate().find_map(|(k, w)| self.cfg.local_var.iter().position(|x| *x == Some(*w)).map(|l| (k, l)))?;
+        if k == 0 {
+            return None;
+        }
+        let d = self.prog.defs();
+        let ty = &self.f.locals[l].ty;
+        let target = match ty {
+            Type::Ptr(x, crate::types::View::Mut | crate::types::View::Const) => (**x).clone(),
+            t => t.clone(),
+        };
+        let Type::Struct(sid) = target else { return None };
+        let views = self.prog.structs[sid].fields.iter().filter(|(_, f)| crate::types::view_like(f, &d)).count();
+        (crate::types::view_struct(&target, &d) && self.prog.two_lts(&target).is_none() && views >= 2).then_some(l)
+    }
+
+    /// M3's note and help (LD465) for conflict `diag` with loan `l`, made
+    /// at `place`: the access through a part of a one-lifetime view
+    /// struct that may view two places or more, else the loan taken so.
+    /// None when the walk can't tell (the message stays main's).
+    fn struct_part_note(&self, st: &State, place: &Place, l: LoanId, diag: &mut Diag) {
+        let roots = |ls: &mut dyn Iterator<Item = &Path>| -> usize {
+            let mut rs: Vec<Root> = Vec::new();
+            for p in ls {
+                if !rs.contains(&p.root) {
+                    rs.push(p.root);
+                }
+            }
+            rs.len()
+        };
+        let ln = &self.loans[l as usize];
+        let root_text = path_text(self.prog, self.f, &Path { root: ln.path.root, proj: Vec::new() });
+        // The access's side: the place's view, and its several roots.
+        let access = match place {
+            Place::View(v, _) if roots(&mut self.resolve(st, place).iter().map(|x| &x.0)) >= 2 => self.struct_part(*v).map(|o| (o, diag.span, true)),
+            _ => None,
+        };
+        // The loan's side: the view the loan was made through.
+        let loan = || {
+            let site = ln.site;
+            if roots(&mut self.loans.iter().filter(|x| x.site == site).map(|x| &x.path)) < 2 {
+                return None;
+            }
+            self.cfg.blocks.iter().flat_map(|b| &b.evs).find_map(|ev| match ev {
+                Ev::Borrow { site: s, place: Place::View(v0, _), .. } if *s == site => self.struct_part(*v0).map(|o| (o, self.site_span(l), false)),
+                _ => None,
+            })
+        };
+        let Some((o, at, is_access)) = access.or_else(loan) else { return };
+        let oname = self.f.locals[o].name.clone();
+        let target = match &self.f.locals[o].ty {
+            Type::Ptr(x, _) => (**x).clone(),
+            t => t.clone(),
+        };
+        let Type::Struct(sid) = target else { return };
+        let sname = crate::names::shown_msg(&self.prog.structs[sid].name);
+        let a_o = crate::names::a_code(&sname);
+        let note = if is_access {
+            format!("`{root_text}` is one of the places this view may view: it is read from a part of `{oname}`, and {a_o} keeps the views of all its parts in one lifetime")
+        } else {
+            format!("the view taken here may view `{root_text}`: it is made through a part of `{oname}`, and {a_o} keeps the views of all its parts in one lifetime")
+        };
+        diag.notes.push((if is_access { None } else { Some(at) }, note));
+        // The help: a program's declaration, the part named from the text
+        // (`o.w`) where it is there.
+        if sname.starts_with('$') || self.prog.structs[sid].name.contains('$') {
+            return;
+        }
+        // The span's text (`Program::texts`, by base position).
+        let file = self.prog.texts.iter().rev().find(|(base, _)| *base <= at.lo as usize).and_then(|(base, text)| text.get(at.lo as usize - base..(at.hi as usize).saturating_sub(*base)));
+        let field = file.and_then(|text| {
+            let pat = format!("{oname}.");
+            let i = text.find(&pat)?;
+            let rest = &text[i + pat.len()..];
+            let n: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+            self.prog.structs[sid].fields.iter().any(|(f, _)| *f == n).then_some(n)
+        });
+        let help = match field {
+            Some(w) => format!("give `{sname}` two lifetimes, `{w}`'s apart from the others' (`struct {sname}<'a, 'b>`, `{w}` written with `'b` and every other view field with `'a`), so its views are followed apart"),
+            None => format!("give `{sname}` two lifetimes, the part this view is read from apart from the others' (`struct {sname}<'a, 'b>`), so its views are followed apart"),
+        };
+        diag.helps.push(help);
     }
 
     /// A view variable and the variables it was made from, through views

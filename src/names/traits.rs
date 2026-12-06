@@ -779,7 +779,7 @@ pub(super) fn impl_heads(g: &mut Globals, module: &ast::Module, diags: &mut Diag
             diags.push(
                 Diag::error(impl_word(i.span), format!("not yet: an `impl` of yours for klc's generic `{}`", crate::names::shown_msg(&shown)))
                     .note(None, "its type parameter may be a view (`iter()` over view structs gives `Iter<Rest>`), and a program's generic code doesn't take views yet (plan §38.29, LT2u)")
-                    .help("write a function for the concrete iterator (`fn take_two(it: *iter.Iter<i64>)`), or implement the trait for a struct of yours"),
+                    .help(format!("write a function for the concrete iterator (`fn take_two(it: *{}<i64>)`), or implement the trait for a struct of yours", crate::names::shown_msg(&g.structs[sid].name))),
             );
             g.traits.impls[idx].trait_ = TraitId(usize::MAX);
             continue;

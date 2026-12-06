@@ -8,4 +8,4 @@ struct W<'a> { i: In, k: [dyn]i64 }
 fn h(b: *const W) -> In { match *b { W { i, k } => i } }
 fn main() {}
 
-// error: can't copy a part of `*b` out of a read-only view: it binds a `In` whole, which holds a writable view
+// error: can't copy a part of `*b` out of a read-only view: it binds an `In` whole, which holds a writable view

@@ -6598,11 +6598,9 @@ impl FnChecker<'_> {
                     None => {
                         let names: Vec<_> = def.fields.iter().map(|(n, _)| n.as_str()).collect();
                         let methods = self.method_names(Owner::Struct(*id), true);
-                        // (LT2's library types as they are written, `iter.Iter<i64>`.)
-                        let dn = match def.name.strip_prefix("$iter.") {
-                            Some(rest) if crate::jlib::V_TYPES.iter().any(|t| rest == *t || rest.starts_with(&format!("{t}<"))) => format!("iter.{rest}"),
-                            _ => def.name.clone(),
-                        };
+                        // (klc's library types as they are written,
+                        // `iter.IntoIter<i64>`: milestone LT3b, M10, LD476.)
+                        let dn = crate::names::shown_msg(&def.name);
                         let (msg, note) = if call {
                             let mut note = format!("its fields are: {}", names.join(", "));
                             if !methods.is_empty() {

@@ -614,10 +614,17 @@ impl FnChecker<'_> {
                 _ => {
                     let m = id.rsplit("::").next().unwrap_or("filter").to_string();
                     let shown = self.show(&pts[r9[0]]).to_string();
+                    // What was given, by its name (milestone LT3b, M8,
+                    // LD470; not a fixed example's).
+                    let given = match &a.kind {
+                        ast::ExprKind::Closure(_) => "this closure".to_string(),
+                        ast::ExprKind::Name(n) => format!("`{n}`"),
+                        _ => "a function value".to_string(),
+                    };
                     self.diags.push(
-                        Diag::error(a.span, format!("not yet: give `{m}` a closure here, `|w| keep(*w)`"))
+                        Diag::error(a.span, format!("not yet: give `{m}` a closure written here, not {given}"))
                             .note(None, format!("`{m}` hands its function `{shown}`, a view of a view: only a closure written here is checked to read it in place (plan §38.29, R9)"))
-                            .help("write the closure at the call, or `.copied()` the items first"),
+                            .help("write the closure at the call, reading the item in place there (`|w| .. *w ..`), or `.copied()` the items first"),
                     );
                     ok = false;
                 }

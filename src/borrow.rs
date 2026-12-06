@@ -53,7 +53,7 @@
 // an operand is its own view; a loan the variable gets afterwards (from a
 // later operand) is not the operand's (loans.rs `conflicts`).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::diag::{Diag, Diags, Span};
 use crate::types::TraitId;
@@ -264,7 +264,9 @@ pub fn xpart_what(prog: &Program, xpart: &Xpart, g: usize) -> String {
     let mut chain: Vec<usize> = Vec::new();
     let mut at = g;
     while let Some(Some(w)) = xpart.get(&at) {
-        if chain.contains(w) || chain.len() > 8 {
+        // (To the chain's end, milestone LT3b, M4, LD466: it is acyclic,
+        // each witness was in `xpart` before its caller; the guard stays.)
+        if chain.contains(w) {
             break;
         }
         chain.push(*w);
@@ -298,15 +300,16 @@ fn held_value_gates(prog: &Program, xpart: &Xpart, diags: &mut Diags) {
     let mut out: Vec<Diag> = Vec::new();
     held_exprs(prog, &mut |e| {
         if let H::FuncRef(g, _) = &e.kind {
-            let name = prog.msg_name(*g);
+            // (A closure is "this closure", milestone LT3b, M5, LD467.)
+            let name = if prog.closure_shown(*g).is_some() { "this closure".to_string() } else { format!("`{}`", prog.msg_name(*g)) };
             if prog.regions_of(&prog.funcs[*g]).is_some_and(|r| r.any_static()) {
                 out.push(
-                    Diag::error(e.span, format!("`{name}` has a `'static` parameter, which a function type can't say: it can't be a global's or a constant's value"))
+                    Diag::error(e.span, format!("{name} has a `'static` parameter, which a function type can't say: it can't be a global's or a constant's value"))
                         .note(None, "a function value's type (`fn(str)`) has no lifetimes, so a call through it couldn't check that the argument lives as long as the program"),
                 );
             }
             if xpart.contains_key(g) {
-                out.push(Diag::error(e.span, format!("`{name}` can't be a global's or a constant's value: it {}, which a function type can't say", xpart_what(prog, xpart, *g))).note(None, XPART_NOT_YET));
+                out.push(Diag::error(e.span, format!("{name} can't be a global's or a constant's value: it {}, which a function type can't say", xpart_what(prog, xpart, *g))).note(None, XPART_NOT_YET));
             }
         }
     });
@@ -1038,6 +1041,10 @@ pub struct Cfg {
     /// whether the program doesn't write the call (`c[i]`'s `index`/
     /// `index_mut`).
     pub call_sites: HashMap<u32, (String, bool)>,
+    /// The sites of the results of admitted calls (milestone LT2, R5),
+    /// a side set beside `call_sites` (milestone LT3b, M9, LD471): only
+    /// R6's note reads it.
+    pub r5_sites: HashSet<u32>,
     /// For each temporary view variable made from another view (`&p.f`,
     /// `s[1..]`, a call's result): that view.
     pub bases: Vec<Option<Var>>,
@@ -1153,6 +1160,10 @@ struct Builder<'a> {
     loop_sites: BTreeSet<u32>,
     match_sites: BTreeSet<u32>,
     call_sites: HashMap<u32, (String, bool)>,
+    r5_sites: HashSet<u32>,
+    /// `call_result` is making an admitted call's result (milestone LT3b,
+    /// M9): its sites go into `r5_sites` too.
+    r5_mark: bool,
     bases: Vec<Option<Var>>,
     /// A view closure's receiver's captures' variables (milestone J).
     capture_vars: HashMap<(LocalId, usize), Var>,
@@ -1702,6 +1713,8 @@ impl<'a> Builder<'a> {
             loop_sites: BTreeSet::new(),
             match_sites: BTreeSet::new(),
             call_sites: HashMap::new(),
+            r5_sites: HashSet::new(),
+            r5_mark: false,
             bases: Vec::new(),
             capture_vars: HashMap::new(),
             held_of: HashMap::new(),
@@ -1858,6 +1871,7 @@ impl<'a> Builder<'a> {
             loop_sites: b.loop_sites,
             match_sites: b.match_sites,
             call_sites: b.call_sites,
+            r5_sites: b.r5_sites,
             bases,
             temps: b.temps,
             move_sites: b.move_sites,
@@ -4643,7 +4657,7 @@ impl<'a> Builder<'a> {
             };
             self.errors.push(
                 Diag::error(e.span, format!("can't copy {what} out of a read-only view: it holds a writable view"))
-                    .note(None, format!("a `{shown}` copied out would let what is only read here be written through the copy"))
+                    .note(None, format!("{} copied out would let what is only read here be written through the copy", crate::names::a_code(&shown)))
                     .help(help),
             );
         }
@@ -5010,6 +5024,13 @@ impl<'a> Builder<'a> {
     /// V-a, plan §32.6, VA5).
     #[allow(clippy::too_many_arguments)]
     fn call_shared(&mut self, params: &[Type], ret: &Type, args: &'a [hir::Expr], name: &str, span: Span, sources: &[usize], shared: &[usize], callee: Option<usize>) -> Option<Var> {
+        let r = self.call_shared_inner(params, ret, args, name, span, sources, shared, callee);
+        self.r5_mark = false;
+        r
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn call_shared_inner(&mut self, params: &[Type], ret: &Type, args: &'a [hir::Expr], name: &str, span: Span, sources: &[usize], shared: &[usize], callee: Option<usize>) -> Option<Var> {
         // (Taken before the arguments, whose calls route their own.)
         let r5 = std::mem::take(&mut self.r5_next);
         let mut views = Vec::new();
@@ -5214,6 +5235,11 @@ impl<'a> Builder<'a> {
         if !self.view_like(ret) {
             return None;
         }
+        // Its result's sites into `r5_sites` (milestone LT3b, M9, LD471,
+        // LD477): an admitted call's, or one of klc's lib/iter.kl
+        // functions' (`iter()`, `bytes()`, an iterator's `next`). Only R6's
+        // note reads them.
+        self.r5_mark = r5 || callee.is_some_and(|g| self.prog.funcs[g].name.contains("$iter."));
         // An admitted call (milestone LT2, R5, LD229): the result is a child
         // of what every view argument holds (a view of a view struct's or
         // view instance's held loans, or a value's own), never a copy: an
@@ -5335,6 +5361,9 @@ impl<'a> Builder<'a> {
         if let [v] = from[..] {
             let site = self.site(span, 3);
             self.call_sites.insert(site, (name.to_string(), hidden));
+            if self.r5_mark {
+                self.r5_sites.insert(site);
+            }
             let defer = self.defer();
             let d = self.temp();
             self.set_base(d, v);
@@ -5347,6 +5376,9 @@ impl<'a> Builder<'a> {
         for v in from {
             let site = self.site(span, 3);
             self.call_sites.insert(site, (name.to_string(), hidden));
+            if self.r5_mark {
+                self.r5_sites.insert(site);
+            }
             let defer = self.defer();
             let t = self.temp();
             self.emit(Ev::Borrow { dst: t, site, place: Place::View(v, Vec::new()), write, span, reserved: false, defer, opaque: true });
@@ -5383,8 +5415,8 @@ impl<'a> Builder<'a> {
                     _ => String::new(),
                 };
                 self.errors.push(
-                    Diag::error(s.span, format!("can't copy a part of {what} out of a read-only view: it binds {} whole, which holds a writable view", crate::names::a_type(&format!("`{shown}`"))))
-                        .note(None, format!("a `{shown}` copied out would let what is only read here be written through the copy"))
+                    Diag::error(s.span, format!("can't copy a part of {what} out of a read-only view: it binds {} whole, which holds a writable view", crate::names::a_code(&shown)))
+                        .note(None, format!("{} copied out would let what is only read here be written through the copy", crate::names::a_code(&shown)))
                         .help(format!("bind the parts you read with patterns of their own{pat}: through a read-only view, a pattern binds them read-only, but a whole `{shown}` keeps its writable view")),
                 );
             }

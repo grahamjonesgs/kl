@@ -240,7 +240,7 @@ fn recheck(prog: &Program, first: FuncId, admitted: &std::collections::HashSet<F
         .collect();
     let all: Vec<FuncId> = callers.iter().chain(&ids).copied().filter(|i| !va_ids.contains(i)).collect();
     let mut inner = Diags::default();
-    crate::own::check_funcs(prog, &all, &mut inner);
+    crate::own::recheck_funcs(prog, &all, &mut inner);
     let _ = crate::borrow::check_funcs(prog, &all, &mut inner);
     let d = prog.defs();
     for &id in &ids {

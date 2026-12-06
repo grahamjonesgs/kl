@@ -8,4 +8,4 @@ struct W<'a> { i: In, k: [dyn]i64 }
 fn h(b: *const [dyn]Option<W>) { if let Some(W { i, k }) = b[0] { i.w.push(1); } }
 fn main() {}
 
-// error: can't copy a part of `*b[..]` out of a read-only view: it binds a `In` whole, which holds a writable view
+// error: can't copy a part of `*b[..]` out of a read-only view: it binds an `In` whole, which holds a writable view

@@ -59,6 +59,6 @@ fn main() {
 // error: = help: collect it first (`let v: [dyn]T = ...collect();`), then `v.into_iter().rev()`
 // error: rev_fail.kl:31:29: error: `Down` has no method `rev`: it isn't `DoubleEndedIterator`
 // error: = help: give it one: `impl DoubleEndedIterator for Down { fn next_back(var self) -> Option<..> { ... } }`
-// error: rev_fail.kl:33:27: error: struct `$iter.IntoIter<i64>` has no method `rposition`
+// error: rev_fail.kl:33:27: error: struct `iter.IntoIter<i64>` has no method `rposition`
 // error: = note: its fields are: v, i
 // error: = note: `rposition`: it goes backwards counting from the front, which needs the iterator's length (`ExactSizeIterator`), which Kl doesn't have yet: `rev()` then `position`, and count from the back

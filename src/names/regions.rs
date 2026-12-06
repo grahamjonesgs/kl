@@ -1201,6 +1201,18 @@ fn refuse_all_into(te: &TypeExpr, what: &str, out: &mut Vec<Diag>) {
     }
 }
 
+/// The lifetimes declared around function `f` and by it (milestone LT3b,
+/// M7, LD469): its `impl`'s (the header's, or its type's declared ones)
+/// and its own, which LD139's help must not declare again.
+pub fn around(g: &Globals, dl: &DeclLts, f: &ast::FnDecl) -> Vec<String> {
+    let mut out: Vec<String> = f.lifetimes.iter().map(|l| l.name.name.clone()).collect();
+    if let Some(m) = &f.method {
+        out.extend(m.lifetimes.iter().map(|l| l.name.name.clone()));
+        out.extend(dl.of(g, &m.ty.name, m.ty.span).cloned().unwrap_or_default());
+    }
+    out
+}
+
 /// Function `id`'s regions (E1′–E9), with the names-level errors of its
 /// written lifetimes. None for a function no lifetime routing applies to
 /// (no view parameter or result).
