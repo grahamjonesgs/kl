@@ -1,3 +1,4 @@
+// Milestone LT1+ (plan §38.35): accepted by LT1+ (it was refused before; rustc accepts it).
 // Milestone LT1x (plan §38.28.5, probe c01): a cross-part store through a
 // local view (`let q = &lx; q.peeked = Some(q.src)`). LT1x refuses it; rustc
 // accepts it (`a`): a cost.
@@ -28,5 +29,4 @@ fn main() {
     print(lx.peeked.unwrap(), "\n");
 }
 
-// error: can't store this view in `q.peeked`: through `q`, a `Lexer` may only take views of what it holds
-// error: through a local view (`q`), a part takes only its own views; store through the function's parameter, or call a method that does
+// out: a

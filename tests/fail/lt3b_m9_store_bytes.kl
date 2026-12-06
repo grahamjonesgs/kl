@@ -13,4 +13,4 @@ fn main() {
 }
 
 // error: lt3b_m9_store_bytes.kl:5:35: error: can't store this view in `self.b`: through `self`, a `Lx` may only take views of what it holds
-// error: = note: this view is made by `bytes` from what `self` holds: klc's library's iterators and their items are new views of their arguments (plan §38.29, R5), not `self`'s own, so storing one in a part is a setter's store, which needs store effects (not in Kl yet)
+// error: = note: this view is made by `bytes` from what `self` holds: klc's library's iterators and their items are new views of their arguments (plan §38.29, R5), not `self`'s own, so it is a view made through what `self` holds, which a setter can't store back

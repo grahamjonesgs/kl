@@ -1,3 +1,4 @@
+// Milestone LT1+ (plan §38.35): accepted by LT1+ (it was refused before; rustc accepts it).
 // Milestone LT-S (plan §38.5.11), the boundary corpus: `b_take_owner_none`.
 // rule 3b (LD59): `take` of a view-holding owner is refused in LT-S
 // rustc: acc hello src.
@@ -13,4 +14,4 @@ fn main() {
     print(x[0].f, "\n");
 }
 
-// error: `take` would move `all`'s views out where klc can't follow them
+// out: hello src

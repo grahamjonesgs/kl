@@ -1,0 +1,11 @@
+// Milestone LT1+ (plan §38.35), probe s03_elided_param: a setter whose parameter doesn't name the struct's lifetime (rustc E0621).
+struct S<'a> { f: str, n: i64 }
+impl S { fn set(var self, t: str) { self.f = t; } }
+fn main() {
+    let a = format("one");
+    var s = S { f: a[..], n: 0 };
+    s.set("two");
+    print(s.f, "\n");
+}
+
+// error: can't store `t` in `self.f`: through `self`, a `S` may only take views of what it holds

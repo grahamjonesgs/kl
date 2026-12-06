@@ -1,0 +1,20 @@
+// Milestone LT1+ (plan §38.35): probe w08_c01_local_view (rustc accepts it).
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+}
+
+fn main() {
+    let t = format("ab");
+    var lx = Lexer { src: t[..], pos: 0, peeked: None };
+    let q = &lx;
+    q.peeked = Some(q.src[0..1]);
+    print(lx.peeked.unwrap(), "\n");
+}
+
+// out: a

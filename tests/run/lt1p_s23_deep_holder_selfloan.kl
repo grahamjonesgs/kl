@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35): Kl-only (LD547): the holder keeps a loan of itself, which only refuses; rustc's one-lifetime twin refuses (E0502).
+struct S<'a> { r1: *const [dyn]i64, k: i64 }
+struct O<'a> { sv: *S, n: i64 }
+impl O { fn m2(var self, t: *'a const [dyn]i64) { self.sv.r1 = t; } }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(7);
+    var s = S { r1: &v1, k: 0 };
+    { var o = O { sv: &s, n: 0 }; o.m2(&v2); }
+    print(s.r1[0], "\n");
+}
+
+// out: 7

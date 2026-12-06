@@ -16,4 +16,5 @@ fn main() {
     print(lx.src, "\n");
 }
 
-// error: can't store this view in `pr.lx.src`: through `pr.lx`, a `Lexer` may only take views of what it holds
+// Milestone LT1+ (plan §38.35): the store is a flow now, so the error is at the use.
+// error: `t2` is dropped here, at the end of its block, while a view of it is in use

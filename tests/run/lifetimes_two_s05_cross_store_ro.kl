@@ -1,3 +1,4 @@
+// Milestone LT1+ (plan §38.35): accepted: Kl-only by main's class, a block's array lives to the function's end (LD546); rustc refuses (E0597).
 // Milestone LT1b-2 (plan §38.30.6, probe s05 (with LT1x)): u11 in a
 // target with no writable view: the shape LT1x's cross-part case would
 // reach (its (c) must be per lifetime). The design expects: REF (R1 (c)
@@ -12,4 +13,4 @@ fn main() {
     print(p.a[0], "\n");
 }
 
-// error: can't store `p.c` in `p.a`: through `p`, a `P` may only take views of what it holds
+// out: 5

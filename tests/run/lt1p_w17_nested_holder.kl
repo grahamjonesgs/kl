@@ -1,0 +1,16 @@
+// Milestone LT1+ (plan §38.35): probe w17_nested_holder (rustc accepts it).
+struct S<'a> { f: str, n: i64 }
+impl S {
+    fn set(var self, t: str<'a>) { self.f = t; }
+}
+
+struct P<'a> { inner: S, k: i64 }
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var p = P { inner: S { f: a[..], n: 0 }, k: 1 };
+    p.inner.set(b[..]);
+    print(p.inner.f, "\n");
+}
+
+// out: two

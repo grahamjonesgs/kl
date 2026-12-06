@@ -117,6 +117,10 @@ thread_local! {
     /// Unit tests (milestone LT1x): at each `Ev::Merge` the fixpoint or the
     /// check steps over, the function's name and the locals it forgets.
     pub static MERGE_TRACE: std::cell::RefCell<Vec<(String, BTreeSet<String>)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Unit tests (milestone LT1+): at each applied `Ev::Flow`, the
+    /// function's name, the locals `Λw` marked and its parameter roots.
+    #[allow(clippy::type_complexity)]
+    pub static FLOW_TRACE: std::cell::RefCell<Vec<(String, BTreeSet<String>, BTreeSet<String>)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// A view holder (`State::apart`): a variable, and the path of an element
@@ -480,6 +484,9 @@ pub struct Loans<'a> {
     /// Milestone LT1x (plan §38.28, R1): the check accepted a store across
     /// a parameter's parts (`xpart_local`).
     cross: std::cell::Cell<bool>,
+    /// Milestone LT1+ (plan §38.35 F3): a flow reached what a parameter
+    /// points to (the function flows).
+    flows: std::cell::Cell<bool>,
 }
 
 impl<'a> Loans<'a> {
@@ -515,7 +522,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default() }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default(), flows: Default::default() }
     }
 
     /// Unit tests (milestone LT1b-2, R1): parameter `p`'s split
@@ -551,6 +558,12 @@ impl<'a> Loans<'a> {
     /// LT1x, R1, after `run`)?
     pub fn cross(&self) -> bool {
         self.cross.get()
+    }
+
+    /// Did a flow reach what a parameter points to (milestone LT1+, F3,
+    /// after `run`)?
+    pub fn flows(&self) -> bool {
+        self.flows.get()
     }
 
     /// The automatic drops that drop something (milestone A).
@@ -1058,8 +1071,8 @@ impl<'a> Loans<'a> {
                     }
                 }
             }
-            Ev::HeldWrite { new, via, path, span, dest, src, holder, ty, leaf, static_only, target } if check => {
-                if let Some(e) = self.held_write(st, *new, *via, path, leaf.as_deref(), *span, dest, src.as_deref(), holder, ty, *static_only, target.as_ref()) {
+            Ev::HeldWrite { new, via, path, span, dest, src, holder, ty, leaf, static_only, target, view } if check => {
+                if let Some(e) = self.held_write(st, *new, *via, path, leaf.as_deref(), *span, dest, src.as_deref(), holder, ty, *static_only, target.as_ref(), *view) {
                     errs.push(e);
                 }
             }
@@ -1190,6 +1203,13 @@ impl<'a> Loans<'a> {
             Ev::ElemAssign { new, old, ty, at, others, leaves, write, span, name, .. } if check && *write => self.apart_elem_assign(st, b, i, *new, *old, ty, at, others, leaves, *span, name),
             Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
             Ev::Merge { lent } => self.merge(st, lent),
+            // (Milestone LT1+, F2: a store's flow only where F1 made it one.)
+            Ev::Flow { lent, from, held, span, store, callee } => {
+                let apply = !*store || (i > 0 && self.store_is_flow(st, &cfg.blocks[b].evs[i - 1]));
+                if apply && let Some(e) = self.flow(st, lent, from, held, *span, *store, callee.as_deref(), check) {
+                    errs.push(e);
+                }
+            }
             _ => {}
         }
         if let Some(out) = out {
@@ -1254,6 +1274,149 @@ impl<'a> Loans<'a> {
                 self.seed(st, v, ty, leaves, [&[ls[0]].into_iter().collect(), &[ls[1]].into_iter().collect()]);
             }
         }
+    }
+
+    /// `Ev::Flow`'s transfer (milestone LT1+, plan §38.35 F2, F5): the
+    /// write closure `Λw` from `lent`'s writable loans (each local place
+    /// that can hold views, and the writable loans that local holds; the
+    /// parameters' targets; unknown roots), then `F` (what `from` holds)
+    /// joins every variable that may read a marked place (its local, a
+    /// variable holding a loan of it or of a parameter root, and `held`'s
+    /// snapshots of those), whose records are forgotten with the merge's.
+    /// A parameter root is F5's: at a call, `F` must live for what that
+    /// parameter points to, and the function flows; an unknown root
+    /// refuses a non-empty `F`.
+    #[allow(clippy::too_many_arguments)]
+    fn flow(&self, st: &mut State, lent: &[Var], from: &[Var], held: &[(Var, Var)], span: Span, store: bool, callee: Option<&str>, check: bool) -> Option<Found> {
+        let d = self.prog.defs();
+        let mut f_loans: BTreeSet<LoanId> = BTreeSet::new();
+        for &v in from {
+            f_loans.extend(st.get(v).iter().copied());
+        }
+        // Λw
+        let mut todo: Vec<LoanId> = Vec::new();
+        for &v in lent {
+            todo.extend(st.get(v).iter().copied().filter(|&l| self.loans[l as usize].write));
+        }
+        let mut seen: BTreeSet<LoanId> = BTreeSet::new();
+        let mut marked: Vec<Path> = Vec::new();
+        let mut marked_vars: BTreeSet<Var> = BTreeSet::new();
+        let mut params: BTreeSet<usize> = BTreeSet::new();
+        let mut unknown = false;
+        while let Some(l) = todo.pop() {
+            if !seen.insert(l) {
+                continue;
+            }
+            let path = self.loans[l as usize].path.clone();
+            let holds = |t: &Type| crate::types::view_like(t, &d) || crate::types::holds_held(t, &d) || *t == Type::Str;
+            match path.root {
+                Root::Local(id) => {
+                    if !holds(&crate::borrow::path_ty(self.prog, self.f, &path)) {
+                        continue;
+                    }
+                    marked.push(path.clone());
+                    if let Some(Some(v)) = self.cfg.local_var.get(id)
+                        && marked_vars.insert(*v)
+                    {
+                        todo.extend(st.get(*v).iter().copied().filter(|&m| self.loans[m as usize].write));
+                    }
+                }
+                Root::Param(q) | Root::Held(q, _) => {
+                    params.insert(q);
+                }
+                Root::Temp(_) | Root::Global(_) => {
+                    if holds(&crate::borrow::path_ty(self.prog, self.f, &path)) {
+                        unknown = true;
+                    }
+                }
+            }
+        }
+        // U
+        let mut u: BTreeSet<Var> = marked_vars.clone();
+        for (v, ls) in &st.vars {
+            if ls.iter().any(|&m| {
+                let p = &self.loans[m as usize].path;
+                marked.iter().any(|x| overlap(x, true, p, false)) || matches!(p.root, Root::Param(q) | Root::Held(q, _) if params.contains(&q))
+            }) {
+                u.insert(*v);
+            }
+        }
+        for (v, h) in held {
+            if u.contains(v) {
+                u.insert(*h);
+            }
+        }
+        #[cfg(test)]
+        FLOW_TRACE.with(|t| t.borrow_mut().push((self.f.name.clone(), marked_vars.iter().filter_map(|v| self.cfg.local_var.iter().position(|x| *x == Some(*v)).map(|id| self.f.locals[id].name.clone())).collect(), params.iter().map(|&q| self.f.locals[q].name.clone()).collect())));
+        if !f_loans.is_empty() {
+            for &v in &u {
+                let mut s2 = st.get(v).clone();
+                s2.extend(f_loans.iter().copied());
+                st.set(v, s2);
+            }
+        }
+        self.merge(st, lent);
+        for v in u {
+            st.kill_holders(v, |_| false);
+            if let Some((ty, ls)) = self.seeded.borrow().get(&v)
+                && let Some(leaves) = self.prog.split_leaves(ty)
+            {
+                self.seed(st, v, ty, leaves, [&[ls[0]].into_iter().collect(), &[ls[1]].into_iter().collect()]);
+            }
+        }
+        if !params.is_empty() {
+            self.flows.set(true);
+        }
+        if !check || store {
+            return None;
+        }
+        let what = callee.map_or_else(|| "this call".to_string(), |c| format!("`{c}`"));
+        if unknown && !f_loans.is_empty() {
+            let l = f_loans.iter().next().copied().unwrap_or(0);
+            return Some((
+                Diag::error(span, format!("{what} stores views where klc can't tell where they would be kept"))
+                    .note(None, "a store effect (plan §38.35, F5) goes into what the call's writable view points to; here that is a temporary or a global, which klc doesn't follow")
+                    .help("keep the struct in a local variable"),
+                l,
+                4,
+            ));
+        }
+        if params.is_empty() {
+            return None;
+        }
+        if !self.plain_fn() {
+            let l = f_loans.iter().next().copied().unwrap_or(0);
+            return Some((
+                Diag::error(span, format!("{what} stores views into what this function's parameter points to, which its callers can't see here"))
+                    .note(None, "only a plain function may store into its parameters' targets (not a closure, a trait's method or an exported function): its direct callers follow the store (plan §38.35, F5)"),
+                l,
+                4,
+            ));
+        }
+        for &m in &f_loans {
+            let ok = params.iter().all(|&q| match (self.placeholder_labels(m), self.target_labels(q, &[])) {
+                (Some(ls), Some(dest)) => self.outlive_all(&ls, &dest),
+                _ => false,
+            });
+            if !ok {
+                let ln = &self.loans[m as usize];
+                let pname = params.iter().next().map_or_else(String::new, |&q| self.f.locals[q].name.clone());
+                let (src, tail) = match ln.path.root {
+                    Root::Local(id) => (format!("a view of `{}` (a local of this function)", self.f.locals[id].name), ""),
+                    Root::Param(q) | Root::Held(q, _) if !ln.parents.is_empty() || !ln.path.proj.is_empty() => (format!("a view made through `{}`", self.f.locals[q].name), ""),
+                    Root::Param(q) | Root::Held(q, _) => (format!("`{}`'s views", self.f.locals[q].name), ", which they aren't known to outlive"),
+                    _ => ("a view klc can't follow".to_string(), ""),
+                };
+                return Some((
+                    Diag::error(span, format!("{what} stores {src} into what `{pname}` points to{tail}"))
+                        .note(None, format!("what `{pname}` points to outlives this function, so a view stored there must live as long: a copy of a parameter's view whose lifetime outlives it (plan §38.35, F5)"))
+                        .help(format!("name the lifetime: give the parameter the lifetime of what `{pname}` holds")),
+                    m,
+                    4,
+                ));
+            }
+        }
+        None
     }
 
     /// Where the views of the variable set at event `i` of block `b` lie
@@ -1349,7 +1512,7 @@ impl<'a> Loans<'a> {
     /// `held_of`) holds at `path`: each of its loans one of `via`'s, and
     /// its views within that part.
     #[allow(clippy::too_many_arguments)]
-    fn held_write(&self, st: &State, new: Option<Var>, via: Var, path: &[u32], leaf: Option<&[u32]>, span: Span, dest: &str, src: Option<&str>, holder: &str, ty: &str, static_only: bool, target: Option<&Type>) -> Option<Found> {
+    fn held_write(&self, st: &State, new: Option<Var>, via: Var, path: &[u32], leaf: Option<&[u32]>, span: Span, dest: &str, src: Option<&str>, holder: &str, ty: &str, static_only: bool, target: Option<&Type>, view: Option<Var>) -> Option<Found> {
         let n = new?;
         let nl = st.get(n);
         if nl.is_empty() {
@@ -1358,6 +1521,11 @@ impl<'a> Loans<'a> {
         // (Milestone LT-S, rule 3, LD46: through a view, an owner takes only
         // static values.)
         if static_only {
+            // (Milestone LT1+, F7, LD514: through a view of an owner, a flow
+            // F1 accepts.)
+            if self.flow_case(st, n, via, view, path, target) {
+                return None;
+            }
             let what = match src {
                 Some(t) => format!("`{t}`"),
                 None => "this view".to_string(),
@@ -1365,33 +1533,15 @@ impl<'a> Loans<'a> {
             let l = nl.iter().next().copied().unwrap_or(0);
             return Some((
                 Diag::error(span, format!("can't store {what} in `{dest}` through `{holder}`: through a view, a `{ty}` may only take static values"))
-                    .note(None, format!("the views `{dest}` holds are what whoever lent `{holder}` knows of; a view stored through `{holder}` would outlive what it views without them knowing (a setter through a view needs store effects, which Kl doesn't have yet)"))
-                    .help("store into the owner where it is a local variable; through a view, store only static values (a view from elsewhere needs a setter's store effects, which Kl doesn't have yet)"),
+                    .note(None, format!("the views `{dest}` holds are what whoever lent `{holder}` knows of; a view stored through `{holder}` would outlive what it views without them knowing (a setter's value must live as long as what it is stored in: name its lifetime as the owner's, `x: S<'a>`)"))
+                    .help("store into the owner where it is a local variable; through a view, store only static values (a view from elsewhere: name its lifetime as the owner's, `x: S<'a>`)"),
                 l,
                 4,
             ));
         }
-        let base = self.whole_origin(st, via);
         let subset = nl.is_subset(st.get(via));
-        if let (Some((vid, bp, true)), true) = (&base, subset) {
-            let mut want = bp.clone();
-            want.extend_from_slice(path);
-            // (Vbf-23: the part itself, exactly; or, for a value of one view,
-            // from within that view's own place. A value from somewhere
-            // within the part, of two views or more, may put one where
-            // another was: its holder's parts read since would be stale.)
-            let ok = |(v, p, ex): &(Vid, Vec<u32>, bool)| {
-                v == vid
-                    && ((*ex && *p == want)
-                        || leaf.is_some_and(|r| {
-                            let mut w = want.clone();
-                            w.extend_from_slice(r);
-                            p.starts_with(&w)
-                        }))
-            };
-            if st.origin.get(&n).is_some_and(ok) {
-                return None;
-            }
+        if self.store_back(st, n, via, path, leaf) {
+            return None;
         }
         // (Milestone LT1x, R1, LD158: tried only where Vbf-23 refuses; a
         // refusal keeps LT1's error and gains one note.)
@@ -1402,6 +1552,11 @@ impl<'a> Loans<'a> {
             }
             Err(note) => note,
         };
+        // (Milestone LT1+, F1: tried only where Vbf-23 and R1 refuse; a
+        // refusal keeps main's texts, LD535.)
+        if self.flow_case(st, n, via, view, path, target) {
+            return None;
+        }
         let what = match src {
             Some(t) => format!("`{t}`"),
             None => "this view".to_string(),
@@ -1425,7 +1580,7 @@ impl<'a> Loans<'a> {
             })?;
             let callee = self.cfg.call_sites.get(&self.loans[m as usize].site).map(|(c, _)| crate::jlib::shown_j(c))?;
             let callee = callee.rsplit(['.', ':']).next().unwrap_or(&callee).to_string();
-            Some(format!("{what} is made by `{callee}` from what `{holder}` holds: klc's library's iterators and their items are new views of their arguments (plan §38.29, R5), not `{holder}`'s own, so storing one in a part is a setter's store, which needs store effects (not in Kl yet)"))
+            Some(format!("{what} is made by `{callee}` from what `{holder}` holds: klc's library's iterators and their items are new views of their arguments (plan §38.29, R5), not `{holder}`'s own, so it is a view made through what `{holder}` holds, which a setter can't store back"))
         });
         let note = if subset {
             format!("`{dest}` may take only static text or a copy of what it holds itself (`{dest}[n..]`): a view of another of the `{ty}`'s parts, or one made through what it holds, would let two of its views overlap, or a view outlive what it views")
@@ -1438,7 +1593,7 @@ impl<'a> Loans<'a> {
                 let d = Diag::error(span, format!("can't store {what} in `{dest}`: through `{holder}`, a `{ty}` may only take views of what it holds")).note(None, note);
                 // (LD48, LD111: a signature that names the struct's
                 // lifetime doesn't make a setter.)
-                let d = if self.prog.regions_of(self.f).is_some() { d.note(None, "a lifetime in the signature doesn't change this: a setter (storing another value's views through a view) needs store effects, which Kl doesn't have yet") } else { d };
+                let d = if self.prog.regions_of(self.f).is_some() { d.note(None, "a setter's value must live as long as what it is stored in: a parameter's own view (not one made through it, or a local's) whose lifetime outlives the place's, named in the signature (`t: str<'a>`)") } else { d };
                 let d = match xnote {
                     Some(x) => d.note(None, x),
                     None => d,
@@ -1448,6 +1603,205 @@ impl<'a> Loans<'a> {
             l,
             4,
         ))
+    }
+
+    /// Vbf-23's identity test (milestone V-b): the value is the part's own
+    /// (an exact origin at it), or, for a value of one view, from within
+    /// that view's own place; its loans `via`'s.
+    fn store_back(&self, st: &State, n: Var, via: Var, path: &[u32], leaf: Option<&[u32]>) -> bool {
+        let base = self.whole_origin(st, via);
+        let subset = st.get(n).is_subset(st.get(via));
+        if let (Some((vid, bp, true)), true) = (&base, subset) {
+            let mut want = bp.clone();
+            want.extend_from_slice(path);
+            // (Vbf-23: the part itself, exactly; or, for a value of one view,
+            // from within that view's own place. A value from somewhere
+            // within the part, of two views or more, may put one where
+            // another was: its holder's parts read since would be stale.)
+            let ok = |(v, p, ex): &(Vid, Vec<u32>, bool)| {
+                v == vid
+                    && ((*ex && *p == want)
+                        || leaf.is_some_and(|r| {
+                            let mut w = want.clone();
+                            w.extend_from_slice(r);
+                            p.starts_with(&w)
+                        }))
+            };
+            return st.origin.get(&n).is_some_and(ok);
+        }
+        false
+    }
+
+    /// Is the `HeldWrite` event `ev` a flow (milestone LT1+, F1): a store
+    /// with loans that Vbf-23 and LT1x's R1 refuse and F1 accepts? (The
+    /// `Ev::Flow` after it applies only then.)
+    fn store_is_flow(&self, st: &State, ev: &Ev) -> bool {
+        let Ev::HeldWrite { new: Some(n), via, path, dest, src, holder, ty, leaf, static_only, target, view, .. } = ev else { return false };
+        if st.get(*n).is_empty() {
+            return false;
+        }
+        if *static_only {
+            return self.flow_case(st, *n, *via, *view, path, target.as_ref());
+        }
+        if self.store_back(st, *n, *via, path, leaf.as_deref()) {
+            return false;
+        }
+        if self.cross_part(st, *n, *via, path, dest, src.as_deref(), holder, ty, target.as_ref()).is_ok() {
+            return false;
+        }
+        self.flow_case(st, *n, *via, *view, path, target.as_ref())
+    }
+
+    /// The function's own `Regions` (milestone LT1+): its template's for an
+    /// instance, routed by regions or not (F1's labels).
+    fn raw_regions(&self) -> Option<&crate::names::regions::FnRegions> {
+        let t = self.f.inst.as_ref().map_or(self.f, |(g, _)| &self.prog.funcs[*g]);
+        t.regions.as_deref()
+    }
+
+    /// The lifetimes a placeholder loan is labelled with (milestone LT1+,
+    /// F1 (b), F5): a parameter's own, its held ones, or a split one's
+    /// lifetime. None: not a placeholder (a child, a local's).
+    fn placeholder_labels(&self, l: LoanId) -> Option<Vec<u32>> {
+        let ln = &self.loans[l as usize];
+        if !ln.path.proj.is_empty() || !ln.parents.is_empty() || ln.param.is_none() {
+            return None;
+        }
+        let r = self.raw_regions()?;
+        match ln.path.root {
+            Root::Param(q) => r.own.get(self.param_index(q)?).cloned(),
+            Root::Held(q, k) => {
+                let i = self.param_index(q)?;
+                match r.split.get(i).cloned().flatten() {
+                    Some(sp) => Some(vec![sp.lts[k as usize]]),
+                    None => r.held.get(i).cloned(),
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The index among the parameters of the local `q`.
+    fn param_index(&self, q: usize) -> Option<usize> {
+        self.f.params.iter().position(|&p| p == q)
+    }
+
+    /// The lifetimes of what parameter `q`'s view points to (milestone
+    /// LT1+, F1 (b), F5): its held labels, or, for a split target, the
+    /// lifetime of the leaf `path` lies in (all where it lies above one).
+    fn target_labels(&self, q: usize, path: &[u32]) -> Option<Vec<u32>> {
+        let r = self.raw_regions()?;
+        let i = self.param_index(q)?;
+        if let Some(sp) = r.split.get(i).cloned().flatten()
+            && let Some(t) = crate::types::viewed_struct(&self.f.locals[q].ty, &self.prog.defs())
+            && let Some(leaves) = self.prog.split_leaves(&t)
+            && let Some((_, k)) = leaves.iter().find(|(lp, _)| path.starts_with(lp))
+        {
+            return Some(vec![sp.lts[*k as usize]]);
+        }
+        r.held.get(i).cloned()
+    }
+
+    /// May loans labelled `ls` be stored where `dest` is (each outlives each,
+    /// fail closed: none known refuses)?
+    fn outlive_all(&self, ls: &[u32], dest: &[u32]) -> bool {
+        let Some(r) = self.raw_regions() else { return false };
+        !ls.is_empty() && !dest.is_empty() && ls.iter().all(|&y| dest.iter().all(|&x| r.outlives(y, x)))
+    }
+
+    /// Is this function a plain one (LT1x's R1 (e), milestone LT1+ F1 (e)):
+    /// not a closure's body, a trait's method or provided body, or an
+    /// `export fn`?
+    fn plain_fn(&self) -> bool {
+        let Some(id) = self.prog.funcs.iter().position(|g| std::ptr::eq(g, self.f)) else { return false };
+        let base = self.f.inst.as_ref().map_or(id, |(g, _)| *g);
+        let d = self.prog.defs();
+        self.prog.closure_shown(id).is_none() && crate::types::trait_method_of(base, &d).is_none() && !self.prog.is_trait_method(id) && !matches!(self.f.abi, crate::ast::FnAbi::Export(_))
+    }
+
+    /// The roots of a view's loans (milestone LT1+, F1 (a), F2): the
+    /// locals (with the path) and the parameters (with their place path
+    /// below the target) its loans are of; None if one is of a temporary,
+    /// a global or nothing is known (fail closed, LD507).
+    #[allow(clippy::type_complexity)]
+    fn view_roots(&self, st: &State, view: Var) -> Option<(Vec<(usize, Vec<Proj>)>, Vec<(usize, Vec<u32>)>)> {
+        let ls = st.get(view);
+        if ls.is_empty() {
+            return None;
+        }
+        let (mut locals, mut params) = (Vec::new(), Vec::new());
+        for &l in ls {
+            let ln = &self.loans[l as usize];
+            match ln.path.root {
+                Root::Local(id) => locals.push((id, ln.path.proj.clone())),
+                Root::Param(q) | Root::Held(q, _) => {
+                    let fp: Vec<u32> = ln.path.proj.iter().filter_map(|p| if let Proj::Field(k) = p { Some(*k) } else { None }).collect();
+                    params.push((q, fp));
+                }
+                Root::Temp(_) | Root::Global(_) => return None,
+            }
+        }
+        Some((locals, params))
+    }
+
+    /// F1 (milestone LT1+, plan §38.35): a store Vbf-23 and R1 refuse is a
+    /// flow, accepted, when (a) the writing view's roots are known; (b)
+    /// where one is a parameter's, every loan of the value is a copy of a
+    /// placeholder whose lifetimes outlive the place's; (c) a writable value
+    /// is from outside the target; (d) a self-flow's target holds no
+    /// writable view; (e) a parameter root needs a plain function; (f) a
+    /// whole store of a view struct isn't a self-flow.
+    fn flow_case(&self, st: &State, n: Var, via: Var, view: Option<Var>, path: &[u32], target: Option<&Type>) -> bool {
+        use crate::types::{holds_writable, view_struct};
+        let d = self.prog.defs();
+        let Some(view) = view else { return false };
+        let Some((locals, params)) = self.view_roots(st, view) else { return false };
+        let nl = st.get(n);
+        // (b)
+        if !params.is_empty() {
+            for (q, _) in &params {
+                let Some(dest) = self.target_labels(*q, path) else { return false };
+                for &m in nl {
+                    match self.placeholder_labels(m) {
+                        Some(ls) if self.outlive_all(&ls, &dest) => {}
+                        _ => return false,
+                    }
+                }
+            }
+            // (e)
+            if !self.plain_fn() {
+                return false;
+            }
+        }
+        // The target's own loans: the held set and the view's place loans.
+        let mut own: BTreeSet<LoanId> = st.get(via).clone();
+        own.extend(st.get(view).iter().copied());
+        for (id, _) in &locals {
+            if let Some(Some(v)) = self.cfg.local_var.get(*id) {
+                own.extend(st.get(*v).iter().copied());
+            }
+        }
+        let self_flow = nl.is_subset(&own);
+        // (c)
+        if nl.iter().any(|&l| self.loans[l as usize].write) {
+            let mut near: BTreeSet<LoanId> = BTreeSet::new();
+            for &l in &own {
+                near.extend(self.ancestors_of(l).iter().copied());
+            }
+            if nl.iter().any(|l| near.contains(l) || self.ancestors_of(*l).iter().any(|a| own.contains(a))) {
+                return false;
+            }
+        }
+        // (d)
+        if self_flow && target.is_some_and(|t| holds_writable(t, &d)) {
+            return false;
+        }
+        // (f) A whole store of the target's own views (LT1x's (f): a view
+        // struct's, `*self = flip(self)`; an owner's, `*all = rev(all)`).
+        if self_flow && path.is_empty() && target.is_none_or(|t| view_struct(t, &d) || !crate::types::view_like(t, &d) || crate::types::holds_held(t, &d)) {
+            return false;
+        }
+        true
     }
 
     /// R1 (milestone LT1x, plan §38.28.2, LD153–LD155, LD158): a store
@@ -1564,12 +1918,12 @@ impl<'a> Loans<'a> {
                 return Err(Some(format!("`{ty}` has two lifetimes: a store from one of its parts into another isn't in Kl yet")));
             };
             let Some(&(_, k)) = leaves.iter().find(|(lp, _)| path.starts_with(lp)) else {
-                return Err(Some(format!("`{dest}` holds views of both of `{ty}`'s lifetimes: a store across its parts there isn't in Kl yet (a view of one lifetime stored where the other is expected is a setter, which needs store effects)")));
+                return Err(Some(format!("`{dest}` holds views of both of `{ty}`'s lifetimes: a store across its parts there isn't in Kl yet (a view of one lifetime stored where the other is expected must outlive it: `'b: 'a`)")));
             };
             let hk: Vec<LoanId> = h.iter().copied().filter(|&l| matches!(self.loans[l as usize].path.root, Root::Held(_, j) if j == k)).collect();
             if !st.get(n).iter().all(|l| hk.contains(l)) {
                 let what = src.map_or_else(|| "this view".to_string(), |t| format!("`{t}`"));
-                return Err(Some(format!("{what} may hold views of the other of `{ty}`'s lifetimes than `{dest}`'s: a store across its lifetimes is a setter, which needs store effects (Kl doesn't have them yet)")));
+                return Err(Some(format!("{what} may hold views of the other of `{ty}`'s lifetimes than `{dest}`'s: a store across its lifetimes needs the value's to outlive the destination's (`'b: 'a`)")));
             }
         }
         // (b) The value lies in that same held value, in its own parts
@@ -1582,7 +1936,7 @@ impl<'a> Loans<'a> {
         let what = src.map_or_else(|| "this view".to_string(), |t| format!("`{t}`"));
         let through = |owner: bool| {
             let how = if owner { format!("from inside an owner `{holder}` holds") } else { format!("through a view `{holder}` holds") };
-            Err(Some(format!("{what} is read {how}, not from `{holder}`'s own parts: storing it would need a setter's store effect")))
+            Err(Some(format!("{what} is read {how}, not from `{holder}`'s own parts: storing it is a setter's store, whose value must live as long as the place and be no part of a writable target's own")))
         };
         match st.origin.get(&n) {
             Some((v, op, ex)) if Some(*v) == vid => {
@@ -3349,6 +3703,7 @@ fn th_vars(ev: &Ev) -> (Vec<Var>, Vec<Var>) {
         Ev::ElemAssign { new, old, tuple, .. } => ([*old, *tuple].into_iter().chain(*new).collect(), Vec::new()),
         Ev::Apart(a, b, _) => (vec![*a, *b], Vec::new()),
         Ev::Merge { lent } => (lent.clone(), Vec::new()),
+        Ev::Flow { lent, from, .. } => (lent.iter().chain(from).copied().collect(), Vec::new()),
         Ev::Records { dst, per, .. } => (per.to_vec(), vec![*dst]),
         _ => (Vec::new(), Vec::new()),
     };
@@ -3467,6 +3822,10 @@ fn transfer(ev: &Ev, live: &mut BTreeSet<Var>, drops: &BTreeSet<u32>) {
         // (Milestone LT1x: the merge reads what the call lent.)
         Ev::Merge { lent } => {
             live.extend(lent.iter().copied());
+        }
+        // (Milestone LT1+: a flow reads what it lends and flows.)
+        Ev::Flow { lent, from, .. } => {
+            live.extend(lent.iter().chain(from).copied());
         }
         // (Milestone LT1b-2: a result's records read what was routed.)
         Ev::Records { per, .. } => {

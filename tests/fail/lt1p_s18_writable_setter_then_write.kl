@@ -1,0 +1,14 @@
+// Milestone LT1+ (plan §38.35), probe s18_writable_setter_then_write: a writable setter, then a push while an element view lives (rustc E0499).
+struct W<'a> { out: *[dyn]i64, n: i64 }
+impl W { fn set(var self, t: *'a [dyn]i64) { self.out = t; } }
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var w = W { out: &a, n: 0 };
+    w.set(&b);
+    let e = &w.out[0];
+    b.push(3);
+    print(*e, "\n");
+}
+
+// error: cannot append to `b` while a view of `b[..]` is in use

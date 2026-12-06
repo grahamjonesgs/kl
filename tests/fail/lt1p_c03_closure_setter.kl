@@ -1,0 +1,17 @@
+// Milestone LT1+ (plan §38.35), probe c03_closure_setter: a cost: a closure calling a setter on a capture (F5; rustc accepts).
+struct S<'a> { f: str, n: i64 }
+impl S {
+    fn set(var self, t: str<'a>) { self.f = t; }
+}
+
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var s = S { f: a[..], n: 0 };
+    let q = &s;
+    let c = || q.set(b[..]);
+    c();
+    print(s.f, "\n");
+}
+
+// error: `S.set` stores views into what this function's parameter points to, which its callers can't see here

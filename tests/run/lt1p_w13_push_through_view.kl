@@ -1,0 +1,12 @@
+// Milestone LT1+ (plan §38.35): probe w13_push_through_view (rustc accepts it).
+struct L<'a> { s: str }
+fn add<'a>(all: *[dyn]L<'a>, l: L<'a>) { all.push(l); }
+fn main() {
+    let t = format("ab");
+    var all: [dyn]L = [];
+    add(&all, L { s: t[0..1] });
+    add(&all, L { s: t[1..2] });
+    print(all.len, "\n");
+}
+
+// out: 2

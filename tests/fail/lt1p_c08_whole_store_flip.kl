@@ -1,0 +1,12 @@
+// Milestone LT1+ (plan §38.35), probe c08_whole_store_flip: a cost: a whole store of the target's own views (F1 (f); rustc accepts).
+struct S<'a> { r1: *const i64, r2: *const i64 }
+fn flip<'a>(s: *const S<'a>) -> S<'a> { S { r1: s.r2, r2: s.r1 } }
+impl S { fn swapit(var self) { *self = flip(self); } }
+fn main() {
+    let x = 1; let y = 2;
+    var s = S { r1: &x, r2: &y };
+    s.swapit();
+    print(*s.r1, " ", *s.r2, "\n");
+}
+
+// error: can't store this view in `*self`: through `self`, a `S` may only take views of what it holds

@@ -1,0 +1,15 @@
+// Milestone LT1+ (plan §38.35), probe k02_writable_copy_two_parts: one writable view at two parts of one holder (Ev::Args, LD536).
+struct W<'a> { out: *[dyn]i64, n: i64 }
+struct H<'a> { a: W, b: W }
+fn mv<'a>(p: *W<'a>, q: *W<'a>) { p.out = q.out; }
+fn g(h: *H) { let e = &h.a.out[0]; h.b.out.push(9); print(*e, "\n"); }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var h = H { a: W { out: &v1, n: 0 }, b: W { out: &v2, n: 0 } };
+    mv(&h.a, &h.b);
+    g(&h);
+}
+
+// error: cannot append to `h.{a, b}` while a view of `h.{a, b}` is in use
+// error: this call gets two views of `v1`, and may write through one of them

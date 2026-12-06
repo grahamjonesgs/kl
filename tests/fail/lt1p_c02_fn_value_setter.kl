@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35), probe c02_fn_value_setter: a cost: a setter as a function value (F6; rustc accepts).
+struct S<'a> { f: str, n: i64 }
+fn put<'a>(p: *S<'a>, t: str<'a>) { p.f = t; }
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var s = S { f: a[..], n: 0 };
+    let g: fn(*S, str) = put;
+    g(&s, b[..]);
+    print(s.f, "\n");
+}
+
+// error: `put` can't be a function value: it stores views into what its parameter points to, which a function type can't say; call it directly

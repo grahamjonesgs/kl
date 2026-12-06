@@ -1,0 +1,24 @@
+// Milestone LT1+ (plan §38.35), probe b07_funcref_after_fixpoint: a function value of a function that flows from pass 2 (F6 after the fixpoint, LD533; rustc E0597).
+// LT1+ form. `set` flows (pass 1), `relay` flows only through its call of `set` (marked in
+// pass 2). `same` holds `relay` as a function value but calls nothing that flows directly, so
+// F3's passes never recheck it (they recheck direct callers of newly marked functions only):
+// if F6's FuncRef gate runs inside `same`'s check, it ran in pass 1, when `relay` wasn't
+// flowing. `same` isn't flowing (no Ev::Flow at an indirect call), so `main` gets no event
+// (g03's class, LD528): `b` dies while `s.f` views it.
+struct S<'a> { f: str, n: i64 }
+impl S { fn set(var self, t: str<'a>) { self.f = t; } }
+fn relay<'a>(p: *S<'a>, t: str<'a>) { p.set(t); }
+impl S {
+    fn same(var self, t: str<'a>) {
+        let k = relay;
+        k(self, t);
+    }
+}
+fn main() {
+    let a = format("one");
+    var s = S { f: a[..], n: 0 };
+    { let b = format("two"); s.same(b[..]); }
+    print(s.f, "\n");
+}
+
+// error: `relay` can't be a function value: it stores views into what its parameter points to, which a function type can't say; call it directly
