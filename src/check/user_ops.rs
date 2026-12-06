@@ -124,6 +124,12 @@ impl FnChecker<'_> {
         let ret = self.g.funcs[fid].ret.clone();
         let params = self.g.funcs[fid].params.clone();
         let ty = self.subst_all(&ret, &gens, &all);
+        // (R3′ on an admitted call's result, milestone LT2.)
+        let cid = self.take_call();
+        if !self.admitted_result_ok(cid, &ty, &format!("`{sym}`"), span) {
+            return Some(err_expr(span));
+        }
+        self.last_call = cid;
         // Each value fitted to its parameter's type.
         let mut out = Vec::new();
         for (i, x) in vals.into_iter().enumerate() {
@@ -135,7 +141,7 @@ impl FnChecker<'_> {
         self.trait_edges(t, Some(mi), &self_ty, span);
         let np = self.g.traits.defs[t.0].params.len();
         crate::ide::use_(op_span, crate::ide::Def::Func(self.resolved_fn_args(t, mi, &self_ty, &all[1..1 + np])));
-        Some(hir::Expr { kind: H::Call(fid, all, out), ty, span })
+        Some(hir::Expr { kind: H::Call(fid, all, out, self.take_call()), ty, span })
     }
 
     /// An implicit trait call's type arguments `targs` for function `fid`
@@ -147,6 +153,9 @@ impl FnChecker<'_> {
         let gens = self.g.funcs[fid].generics.clone();
         let mut ok = true;
         self.implicit_targs = Some((gens.clone(), targs.to_vec()));
+        // (The call's id, for its `H::Call`: a plain view admitted here is
+        // recorded by it, milestone LT2, LD400.)
+        let cid = self.g.call_id();
         for (p, t) in gens.iter().zip(targs) {
             let at = self.diags.list.len();
             let shown = crate::modules::shown_key(&crate::names::shown_msg(&self.g.funcs[fid].key)).into_owned();
@@ -154,7 +163,9 @@ impl FnChecker<'_> {
             let note = format!("`{sym}` here is the call `{shown}`, whose `{pn}` is this type: an implicit call is checked as the method call it stands for");
             // (V-a's obligation, if one is made, carries the note.)
             self.implicit_note = Some(note.clone());
+            self.admit_live = Some((fid, cid, Some(targs.to_vec())));
             ok &= self.targs_ok(std::slice::from_ref(p), std::slice::from_ref(t), span);
+            self.admit_live = None;
             self.implicit_note = None;
             if self.diags.list.len() > at {
                 let help = format!("hold an owner, not a view, in it (a `move` closure, a value): the method call `{shown}` refuses it too, until views in structs (milestone V)");
@@ -165,6 +176,7 @@ impl FnChecker<'_> {
             }
         }
         self.implicit_targs = None;
+        self.last_call = cid;
         ok
     }
 
@@ -535,8 +547,8 @@ impl FnChecker<'_> {
         let ixm_fn = self.g.traits.defs[ixm.0].methods[0].func;
         fn is_ix(x: &hir::Expr, ix_fn: usize) -> u8 {
             match &x.kind {
-                H::Call(f, _, _) if *f == ix_fn => 1,
-                H::Block(b) if b.tail.as_ref().is_some_and(|t| matches!(&t.kind, H::Call(f, _, _) if *f == ix_fn)) => 2,
+                H::Call(f, _, _, _) if *f == ix_fn => 1,
+                H::Block(b) if b.tail.as_ref().is_some_and(|t| matches!(&t.kind, H::Call(f, _, _, _) if *f == ix_fn)) => 2,
                 _ => 0,
             }
         }
@@ -560,7 +572,7 @@ impl FnChecker<'_> {
         }
         let os = self.g.os_module().is_some();
         let Some(call) = find(&mut p, ix_fn) else { return p };
-        let H::Call(f, targs, args) = &mut call.kind else { return p };
+        let H::Call(f, targs, args, _) = &mut call.kind else { return p };
         let (st, it) = (targs[0].clone(), targs[1].clone());
         let span = call.span;
         if crate::gtraits::satisfies_inst(&st, &TraitInst { trait_: ixm, args: vec![it.clone()], bindings: Vec::new() }, &self.g.defs(), os).is_err() {
@@ -629,7 +641,7 @@ impl FnChecker<'_> {
         let ix_fn = self.g.traits.defs[ix.0].methods[0].func;
         let mut via_index = false;
         crate::own::walk_expr(x, &mut |e| {
-            if matches!(&e.kind, H::Call(f, _, _) if *f == ix_fn) {
+            if matches!(&e.kind, H::Call(f, _, _, _) if *f == ix_fn) {
                 via_index = true;
             }
         }, &mut |_| {});

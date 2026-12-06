@@ -1,0 +1,27 @@
+// Milestone LT1x (plan §38.28, R5, LD163): a generic function that stores
+// across its parameter's parts (the peek's store, primed): its template is
+// xpart, and so is each instance (mono's recheck inherits it). rustc:
+// `a781`.
+
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+}
+fn prime<T>(lx: *Lexer, tag: T) -> T {
+    if lx.peeked.is_none() { lx.peeked = lx.next_word(); }
+    tag
+}
+fn main() {
+    let t = format("abc");
+    var lx = Lexer { src: t, pos: 0, peeked: None };
+    let n = prime(&lx, 7);
+    let m = prime(&lx, 8);
+    print(lx.peeked.unwrap(), n, m, lx.pos, "\n");
+}
+
+// out: a781

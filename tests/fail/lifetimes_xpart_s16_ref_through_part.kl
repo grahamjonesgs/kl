@@ -1,0 +1,25 @@
+// Milestone LT1x (plan §38.28.5, probe s16): the simplest stale-record
+// attack: after `perm`, a view through `t.0.r1` (secretly `w`'s) and a push
+// through `w`. LT1x refuses it; rustc refuses it too (E0502).
+
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+impl S { fn perm(var self) { self.r1 = self.r2; } }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    *t.1
+}
+
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+
+    let w: *[dyn]i64 = &v2;
+    var t = (S { r1: &v1, r2: w }, &v3);
+    t.0.perm();
+    let r: *const i64 = &t.0.r1[0];
+    w.push(5); w.push(6); w.push(7); w.push(8); w.push(9);
+    print(*r, "\n");
+}
+
+// error: cannot append to `v2` while a read-only view of `v2[..]` is in use

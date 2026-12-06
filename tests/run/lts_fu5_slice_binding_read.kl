@@ -1,0 +1,44 @@
+// LT-S follow-ups, LTSfu5 (plan §38.31.6, LD304): an owner of writable views
+// bound through a read-only view (`[]const *[dyn]i64`) is read through its
+// elements, which have the read-only type; a write through it is refused
+// (tests/fail/lts_fu5_slice_binding_*). rustc accepts its twin
+// (~/.cache/kl-ltsfu-tmp/twins5/lts_fu5_slice_binding_read.rs), with this
+// output.
+
+struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }
+fn total(b: *const W) -> i64 {
+    match *b {
+        W { vs, k } => {
+            var n = k;
+            for i in 0..vs.len { n += vs[i].len * 10 + vs[i][0]; }
+            n
+        }
+    }
+}
+fn first(b: *const [dyn]Option<W>) -> i64 {
+    let Some(W { vs, k }) = b[0] else { return -1; };
+    let r: *const [dyn]i64 = vs[0];
+    r[r.len - 1] + k
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(7);
+    var u: [dyn]i64 = [];
+    u.push(8);
+    u.push(9);
+    var o: [dyn]*[dyn]i64 = [];
+    o.push(&v);
+    o.push(&u);
+    let x = W { vs: o, k: 1 };
+    print(total(&x), "\n");
+    var p: [dyn]*[dyn]i64 = [];
+    var t: [dyn]i64 = [];
+    t.push(4);
+    p.push(&t);
+    var ws: [dyn]Option<W> = [];
+    ws.push(Some(W { vs: p, k: 2 }));
+    print(first(&ws), "\n");
+}
+
+// out: 46
+// out: 6

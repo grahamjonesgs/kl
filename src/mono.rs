@@ -64,7 +64,7 @@ pub fn reached(prog: &Program, test: bool) -> Vec<bool> {
 
 /// The function `e` calls or refers to, if any.
 fn called(e: &hir::Expr, out: &mut Vec<usize>) {
-    if let H::Call(f, _, _) | H::FuncRef(f, _) = &e.kind {
+    if let H::Call(f, _, _, _) | H::FuncRef(f, _) = &e.kind {
         out.push(*f);
     }
 }
@@ -143,7 +143,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     let first = prog.funcs.len();
-    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), rec: HashMap::new(), dense: HashMap::new(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false, too_deep: Default::default(), dyn_state: Default::default() };
+    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new(), rec: HashMap::new(), dense: HashMap::new(), under: Default::default(), cost: 0, sizes: HashMap::new(), stopped: false, too_deep: Default::default(), dyn_state: Default::default(), reach: Vec::new(), cur_admitted: false };
     // The top-level variables' values first (a function's name is a
     // constant, `let F: fn(i64, i64) -> i64 = max;`): their instances are
     // made by the variable (the review's M1).
@@ -165,6 +165,13 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
             m.drop_impls(prog, &t, span, By::Func(id), diags);
         }
     }
+    // The admitted instances (milestone LT2, LD221, LD244): made or reached
+    // by an admitted call, or from an admitted instance, to a fixpoint; the
+    // backstop on them (LD226).
+    let admitted = m.admitted_instances(prog);
+    if !admitted.is_empty() && !diags.has_errors() {
+        m.backstop(prog, &admitted, diags);
+    }
     // The mixed rule on the instances' types (milestone V-a, VA29).
     if !diags.has_errors() {
         let d = prog.defs();
@@ -177,7 +184,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     if cfg!(debug_assertions) && !diags.has_errors() {
-        recheck(prog, first, diags);
+        recheck(prog, first, &admitted, diags);
         traits::recheck_drops(prog, diags);
     }
 }
@@ -189,7 +196,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
 /// lowering can take: no type parameter left, a binding by address only
 /// into a pointer to the value's type, `==`/`<` of scalars normalized. Any
 /// failure is a klc bug, reported as an internal error.
-fn recheck(prog: &Program, first: FuncId, diags: &mut Diags) {
+fn recheck(prog: &Program, first: FuncId, admitted: &std::collections::HashSet<FuncId>, diags: &mut Diags) {
     let ids: Vec<FuncId> = (first..prog.funcs.len()).collect();
     // V-a's instances (a closure-held view given for a parameter that
     // isn't J's call-only one, milestone V-a, VA17 as built, VA30): their
@@ -197,8 +204,15 @@ fn recheck(prog: &Program, first: FuncId, diags: &mut Diags) {
     // written by hand; own.rs and borrow.rs aren't run again on them or on
     // the functions calling them (their shape checks below still are).
     let d = prog.defs();
+    // (And LT2's admitted instances with a plain view argument, and the
+    // functions calling them, plan §38.29.2, LD203: their correctness is
+    // §38.29.12's argument, not a recheck, which would read a `*const str`
+    // of theirs as static.)
     let va = |id: FuncId| {
         let Some((t, targs)) = &prog.funcs[id].inst else { return false };
+        if admitted.contains(&id) && targs.iter().any(|a| crate::check::plainargs::is_pva(a, &d)) {
+            return true;
+        }
         prog.funcs[*t].tparams.iter().zip(targs).any(|(q, a)| {
             let call_only = matches!(prog.params[*q].of, crate::types::ParamOf::Func(ff) if prog.verdicts.is_call_only(ff, *q));
             crate::types::holds_view_instance(a, &d) || (crate::types::closure_held(a, &d) && !(call_only && crate::types::is_closure(a, &d)))
@@ -253,7 +267,7 @@ fn recheck(prog: &Program, first: FuncId, diags: &mut Diags) {
                 H::Equal(_, a, _) if scalar(&a.ty) && crate::types::user_impl_of(&a.ty, crate::types::TraitId::PartialEq, &d).is_none() => bad.push((e.span, "an `H::Equal` of scalars".into())),
                 H::Order(_, a, _) if a.ty.is_int() || a.ty == Type::F64 => bad.push((e.span, "an `H::Order` of scalars".into())),
                 H::LayoutOf(..) => bad.push((e.span, "an `H::LayoutOf` left".into())),
-                H::Call(_, ts, _) | H::FuncRef(_, ts) if !ts.is_empty() => bad.push((e.span, "a call with type arguments left".into())),
+                H::Call(_, ts, _, _) | H::FuncRef(_, ts) if !ts.is_empty() => bad.push((e.span, "a call with type arguments left".into())),
                 H::Match(s, arms) => {
                     for a in arms {
                         for p in &a.pats {
@@ -369,6 +383,12 @@ struct Mono {
     too_deep: std::collections::HashSet<u32>,
     /// The vtables made and the slots called (milestone Y).
     dyn_state: dynobjs::DynState,
+    /// Each instance made or reached (milestone LT2): by which function
+    /// (None: a top-level variable's value), and whether by an admitted
+    /// call (`Program::admitted`).
+    reach: Vec<(Option<FuncId>, FuncId, bool)>,
+    /// The expression `calls_in` is at is an admitted call.
+    cur_admitted: bool,
 }
 
 /// What made an instance: a function's body or a top-level variable's
@@ -385,12 +405,15 @@ impl Mono {
     fn calls_in(&mut self, prog: &mut Program, walk: &mut dyn FnMut(&mut dyn FnMut(&mut Expr)), at: By, diags: &mut Diags) {
         let mut f = |e: &mut Expr, prog: &mut Program, diags: &mut Diags| {
             let span = e.span;
+            // (An admitted call, milestone LT2: what it makes or reaches is
+            // admitted.)
+            self.cur_admitted = matches!(&e.kind, H::Call(.., c) | H::DynCall(.., c) if prog.admitted.call(*c));
             // An associated constant (milestone I): its value.
             traits::resolve_assoc_const(prog, e, diags);
             // A trait's method (milestone W): resolved for its `Self`.
             self.resolve_trait_call(prog, e, at, diags);
             match &mut e.kind {
-                H::Call(g, targs, _) | H::FuncRef(g, targs) if !targs.is_empty() => {
+                H::Call(g, targs, _, _) | H::FuncRef(g, targs) if !targs.is_empty() => {
                     let ts = std::mem::take(targs);
                     if let Some(id) = self.instance(prog, *g, ts, at, span, diags) {
                         *g = id;
@@ -402,6 +425,7 @@ impl Mono {
             self.helper_impls(prog, e, at, diags);
             // Trait objects (milestone Y): vtables and their slots.
             self.dyn_nodes(prog, e, at, diags);
+            self.cur_admitted = false;
         };
         walk(&mut |e| f(e, prog, diags));
     }
@@ -409,6 +433,23 @@ impl Mono {
     /// The instance of function `g` for `targs`, made (and queued) when
     /// new; None after an error (reported).
     fn instance(&mut self, prog: &mut Program, g: FuncId, targs: Vec<Type>, at: By, span: Span, diags: &mut Diags) -> Option<FuncId> {
+        let r = self.instance_made(prog, g, targs, at, span, diags);
+        // (Every reach, made now or before: the admitted flag's edges,
+        // milestone LT2, LD244.)
+        if let Some(id) = r
+            && !prog.admitted.calls.is_empty()
+        {
+            let by = match at {
+                By::Func(f) => Some(f),
+                By::Global(_) => None,
+            };
+            self.reach.push((by, id, self.cur_admitted));
+        }
+        r
+    }
+
+    /// `instance`'s work: the instance found or made.
+    fn instance_made(&mut self, prog: &mut Program, g: FuncId, targs: Vec<Type>, at: By, span: Span, diags: &mut Diags) -> Option<FuncId> {
         if let Some(&id) = self.insts.get(&(g, targs.clone())) {
             return Some(id);
         }
@@ -528,6 +569,80 @@ impl Mono {
             diags.push(self.chain(prog, id, e));
         }
         Some(id)
+    }
+
+    /// The admitted instances (milestone LT2, plan §38.29.13.1, LD244):
+    /// those an admitted call made or reached, and those an admitted
+    /// instance made or reached, to a fixpoint.
+    fn admitted_instances(&self, prog: &Program) -> std::collections::HashSet<FuncId> {
+        let mut set: std::collections::HashSet<FuncId> = std::collections::HashSet::new();
+        if prog.admitted.calls.is_empty() {
+            return set;
+        }
+        for &(_, to, adm) in &self.reach {
+            if adm {
+                set.insert(to);
+            }
+        }
+        loop {
+            let n = set.len();
+            for &(by, to, _) in &self.reach {
+                if by.is_some_and(|f| set.contains(&f)) {
+                    set.insert(to);
+                }
+            }
+            if set.len() == n {
+                return set;
+            }
+        }
+    }
+
+    /// The backstop (milestone LT2, plan §38.29.12.2, LD226, LD244): an
+    /// admitted instance with a plain view type argument for a parameter
+    /// its template doesn't admit (a template outside klc's audited set: a
+    /// program's, reached through a bound) is refused here.
+    fn backstop(&self, prog: &Program, admitted: &std::collections::HashSet<FuncId>, diags: &mut Diags) {
+        use crate::check::plainargs as pa;
+        let d = prog.defs();
+        let mut ids: Vec<FuncId> = admitted.iter().copied().collect();
+        ids.sort_unstable();
+        for id in ids {
+            let Some((g, targs)) = &prog.funcs[id].inst else { continue };
+            let ident = pa::identity(&prog.funcs[*g].name, &d);
+            let ok = ident.as_deref().and_then(pa::admits).unwrap_or(&[]);
+            let tps = &prog.funcs[*g].tparams;
+            let Some((q, a)) = tps.iter().zip(targs).find(|(q, a)| pa::is_pva(a, &d) && !ok.contains(&prog.params[**q].name.as_str())) else { continue };
+            let shown = crate::types::type_name(a, d, Form::Shown);
+            let what = prog.funcs[id].sym.as_ref().map_or_else(|| crate::names::shown_msg(&prog.funcs[*g].name), |s| s.1.clone());
+            let qn = &prog.params[*q].name;
+            // (At the program's call that made the chain: the first maker
+            // that isn't an instance, plan §38.29.3's B1.)
+            let mut span = self.made_by.get(&id).map_or(prog.funcs[id].span, |(_, s)| *s);
+            let mut at = id;
+            for _ in 0..64 {
+                let Some(&(By::Func(by), s)) = self.made_by.get(&at) else { break };
+                span = s;
+                if prog.funcs[by].inst.is_none() {
+                    break;
+                }
+                at = by;
+            }
+            let lib = prog.funcs[*g].name.starts_with('$') || prog.funcs[*g].name.starts_with("impl#") && ident.is_some();
+            let owning = ["$iter.IntoIter", "$iter.BoxIter"].iter().any(|k| ident.as_deref().is_some_and(|i| i.contains(&format!("for {k}::"))));
+            let diag = if owning {
+                Diag::error(span, format!("not yet: `{what}` would give a plain view (`{qn} = {shown}`) beside a borrowing iterator"))
+                    .note(None, "an owning iterator (`into_iter()`) isn't in the set of klc's templates that take views (plan §38.29.13, LD244)")
+                    .help("collect one side first, or loop over the two in concrete code")
+            } else if lib {
+                Diag::error(span, format!("klc bug: `{what}` would get a plain view (`{qn} = {shown}`), and it isn't in LT2's audited set"))
+            } else {
+                Diag::error(span, format!("not yet: `{what}` would get a plain view (`{qn} = {shown}`) through klc's library"))
+                    .note(None, "a program's generic code takes no views yet (plan §38.29.12, LT2u): klc's iterators reach it here through a bound")
+                    .help("write it for the concrete type, or give it owned values (`.copied()`, `String`s)")
+            };
+            diags.push(self.chain(prog, id, diag));
+            return;
+        }
     }
 
     /// Notes on `d` naming the chain of calls that made instance `id`
@@ -784,7 +899,7 @@ pub(super) fn subst_expr(e: &mut Expr, map: &[(ParamId, Type)], d: &Defs, errors
         }
     }
     match &mut e.kind {
-        H::Call(_, targs, _) | H::FuncRef(_, targs) => {
+        H::Call(_, targs, _, _) | H::FuncRef(_, targs) => {
             for t in targs.iter_mut() {
                 *t = crate::types::subst(t, map, *d);
             }
@@ -908,7 +1023,7 @@ pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
         | H::BoxNew(x)
         | H::Unsize(x)
         | H::RegCompound(_, _, x) => walk_expr_mut(x, f),
-        H::DynCall(_, _, xs) => {
+        H::DynCall(_, _, xs, _) => {
             for x in xs {
                 walk_expr_mut(x, f);
             }
@@ -927,7 +1042,7 @@ pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
             walk_expr_mut(n, f);
         }
         H::StructLit(fs) => fs.iter_mut().for_each(|(_, x)| walk_expr_mut(x, f)),
-        H::ArrayLit(xs) | H::Call(_, _, xs) | H::Variant(_, _, xs) | H::Print(xs, _) | H::FloatOp(_, xs) => xs.iter_mut().for_each(|x| walk_expr_mut(x, f)),
+        H::ArrayLit(xs) | H::Call(_, _, xs, _) | H::Variant(_, _, xs) | H::Print(xs, _) | H::FloatOp(_, xs) => xs.iter_mut().for_each(|x| walk_expr_mut(x, f)),
         H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Order(_, a, b) | H::Cmp(_, a, b) | H::Swap(a, b) => {
             walk_expr_mut(a, f);
             walk_expr_mut(b, f);

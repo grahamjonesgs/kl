@@ -1,0 +1,10 @@
+struct Pair<T> { a: T, b: T }
+fn mk<T>(a: T, b: T) -> Pair<T> { Pair { a: a, b: b } }
+fn main() {
+    let s = format("abcd");
+    let p = mk(s[0..2], s[2..4]);
+    drop(s);
+    print(p.a, "\n");
+}
+
+// error: lt2_s01_pair_then_free.kl:5:13: error: `str` is a view, and a type parameter stands for a type that can be stored

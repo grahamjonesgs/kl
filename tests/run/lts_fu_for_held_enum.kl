@@ -1,0 +1,41 @@
+// LT-S follow-ups (plan §38.31, LTSfu): writes through a view enum's payload, a closure's capture and an `Option` field held by the elements, with `break` and `continue` (LD300).
+// rustc accepts its twin (~/.cache/kl-ltsfu-tmp/twins/lts_fu_for_held_enum.rs), with this output.
+
+enum E<'a> { A(*[dyn]i64), B(i64) }
+struct W<'a> { o: Option<*[dyn]i64>, k: i64 }
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(7);
+    var u: [dyn]i64 = [];
+    var es: [dyn]E = [];
+    es.push(E.B(2));
+    es.push(E.A(&v));
+    es.push(E.B(3));
+    var seen = 0;
+    for x in &es {
+        match *x {
+            E.A(w) => w.push(1),
+            E.B(n) => {
+                seen += n;
+                if n == 3 { break; }
+                continue;
+            }
+        }
+        seen += 10;
+    }
+    var ws: [dyn]W = [];
+    ws.push(W { o: Some(&u), k: 4 });
+    ws.push(W { o: None, k: 5 });
+    for x in &ws {
+        if let Some(w) = x.o {
+            var add = |k: i64| w.push(k);
+            add(x.k);
+            add(x.k + 1);
+        }
+    }
+    print(seen, " ", es.len, " ", ws.len, "\n");
+    print(v.len, " ", u.len, " ", u[1], "\n");
+}
+
+// out: 15 3 2
+// out: 2 2 5

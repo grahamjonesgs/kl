@@ -1,0 +1,9 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let w = [10];
+    let t: i64 = v.iter().rev().skip(1).take(1).chain(w.iter()).sum();
+    print(t + *v.iter().last().unwrap() - 4, "\n");
+}
+
+// out: 17

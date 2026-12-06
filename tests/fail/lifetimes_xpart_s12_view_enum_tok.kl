@@ -1,0 +1,28 @@
+// Milestone LT1x (plan §38.28.5, probe s12): m0 over view enum fields
+// (`Tok.Ro(*const [dyn]i64)`). LT1x refuses it; rustc refuses it too
+// (E0502).
+
+enum Tok<'a> { Ro(*const [dyn]i64), Ro2(*const [dyn]i64) }
+struct S<'a> { a: Tok, b: Tok }
+impl S { fn perm(var self) { self.a = self.b; } }
+fn first(t: Tok) -> *const i64 { match t { Tok.Ro(v) => &v[0], Tok.Ro2(v) => &v[0] } }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    *t.1
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+
+    let w: *[dyn]i64 = &v2;
+    var t = (S { a: Tok.Ro(&v1), b: Tok.Ro(w) }, &v3);
+    t.0.perm();
+    t.0.b = Tok.Ro2(&v1);
+    t.1 = w;
+    let r: *const i64 = first(t.0.a);
+    print(f((t.1, r)), "\n");
+}
+
+// error: this gives the tuple `t` two views of `v2`, and one of them is writable
+// error: this tuple holds two views that may view one place, and one of them is writable

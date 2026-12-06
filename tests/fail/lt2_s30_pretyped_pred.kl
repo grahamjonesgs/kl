@@ -1,0 +1,33 @@
+// R9 marks only a closure "whose expected type came from an admitted
+// call". A closure typed before the call (or a fn item) with a written
+// `*const str` parameter is concrete code under E3': own.rs reads `*w`
+// as static (m10's rule), and main accepts both below for static items.
+// Filter<Words, P>::next (a set body) calls `self.pred(&x)` with x a
+// non-static str of t: the set's body hands concrete code a `*const str`
+// that isn't E3' storage. The audit's "no static reading" misses it.
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+var G: [dyn]str = [];
+fn keep(w: *const str) -> bool { G.push(*w); true }
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let t = format("let x = 1");
+        let p = |w: *const str| { g.push(*w); true };
+        let n = Words { src: t[..], pos: 0 }.filter(p).count();
+        let m = Words { src: t[..], pos: 0 }.filter(keep).count();
+        print(n + m, "\n");
+    }
+    print(g[0], G[0], "\n");
+}
+
+// error: lt2_s30_pretyped_pred.kl:26:53: error: not yet: give `filter` a closure here, `|w| keep(*w)`

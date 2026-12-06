@@ -1,0 +1,14 @@
+// the base hole through a view of the iterator as receiver
+use iter;
+struct Rest<'a> { s: str, n: i64 }
+trait Put { type It; fn put(var self, out: *[dyn]Self.It); }
+impl<T: Copy> Put for iter.Iter<T> { type It = T; fn put(var self, out: *[dyn]T) { out.push(*self.next().unwrap()); } }
+fn fill(keep: *[dyn]Rest) {
+    let t = format("hello"); var rs: [dyn]Rest = []; rs.push(Rest { s: t[..], n: 1 });
+    var it = rs.iter();
+    let p = &it;
+    p.put(keep);
+}
+fn main() { var keep: [dyn]Rest = []; fill(&keep); let junk = format("XXXXXXXXXXXXXXXXXXXX"); print(keep[0].s, junk, "\n"); }
+
+// error: lt2_f_v13_recv_through_ptr.kl:5:1: error: not yet: an `impl` of yours for klc's generic `iter.Iter<T>`

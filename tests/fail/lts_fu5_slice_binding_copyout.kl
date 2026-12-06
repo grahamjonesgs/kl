@@ -1,0 +1,15 @@
+// LT-S follow-ups, LTSfu5 (plan §38.31.6, LD304; the built review's MAJOR 1, probe k02_owner_field_copyout):
+// the binding's element copied out as a writable view and returned (rustc E0596/E0507).
+// main 128c315 and LT1 accepted it; refused now, so no `--checked` run is reached.
+
+struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }
+fn g(b: *const [dyn]Option<W>) -> *[dyn]i64 { match b[0] { Some(W { vs, k }) => vs[0], _ => panic("x") } }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var o: [dyn]*[dyn]i64 = []; o.push(&v);
+    var ws: [dyn]Option<W> = []; ws.push(Some(W { vs: o, k: 1 }));
+    let w = g(&ws);
+    w.push(1);
+}
+
+// error: this pointer is read-only, but `g` returns a writable pointer: expected *[dyn]i64, found *const [dyn]i64

@@ -1,0 +1,34 @@
+// Milestone LT1x (plan §38.28.5, probe w04): a parser loop: peek, then next
+// (take of `peeked`), counting words. LT1x accepts it; rustc: `a b c |3`.
+
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+    fn next(var self) -> Option<str> {
+        if self.peeked.is_some() { return take(&self.peeked); }
+        self.next_word()
+    }
+}
+
+fn main() {
+    let t = format("abc");
+    var lx = Lexer { src: t, pos: 0, peeked: None };
+    var n = 0;
+    while lx.peek().is_some() {
+        let w = lx.next().unwrap();
+        print(w, " ");
+        n += 1;
+    }
+    print("|", n, "\n");
+}
+
+// out: a b c |3

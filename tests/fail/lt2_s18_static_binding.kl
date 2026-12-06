@@ -1,0 +1,22 @@
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+var KEPT: [dyn]str = [];
+fn keep<I: Iterator<Item = str>>(it: I) { for w in it { KEPT.push(w); } }
+fn main() {
+    {
+        let t = format("let x");
+        keep(Words { src: t[..], pos: 0 });
+    }
+    print(KEPT[0], "\n");
+}
+
+// error: lt2_s18_static_binding.kl:13:28: error: `str` is a view, and a type parameter stands for a type that can be stored

@@ -1,0 +1,16 @@
+// LT-S follow-ups, LTSfu5 (plan §38.31.6, LD304; the built review's MAJOR 1, probe k13_uaf_slice_binding_opt):
+// `match b[0]` through a read-only owner, the same binding: a use after free under `--checked` (rustc E0596).
+// main 128c315 and LT1 accepted it; refused now, so no `--checked` run is reached.
+
+struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }
+fn h(b: *const [dyn]Option<W>, c: *const [dyn]Option<W>) {
+    match c[0] { Some(W { vs, k }) => { let e = &vs[0][0]; match b[0] { Some(W { vs, k }) => { vs[0].clear(); var i = 0; while i < 1000 { vs[0].push(i + 100); i += 1; } }, None => {} } print(*e, "\n"); }, None => {} }
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var o: [dyn]*[dyn]i64 = []; o.push(&v);
+    var ws: [dyn]Option<W> = []; ws.push(Some(W { vs: o, k: 1 }));
+    h(&ws, &ws);
+}
+
+// error: `clear` changes the `[dyn]`, and `vs[0]` is read-only ([dyn]i64)

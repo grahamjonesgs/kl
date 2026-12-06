@@ -1,0 +1,9 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let big: [dyn]*const i64 = v.iter().collect();
+    v.push(9);
+    print(*big[0], "\n");
+}
+
+// error: lt2_s03_collect_then_push.kl:5:5: error: cannot append to `v` while a read-only view of `v[..]` is in use

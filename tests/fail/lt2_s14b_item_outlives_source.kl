@@ -1,0 +1,11 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    var it = v.iter();
+    let x = it.next().unwrap();
+    drop(it);
+    drop(v);
+    print(*x, "\n");
+}
+
+// error: lt2_s14b_item_outlives_source.kl:7:10: error: cannot move `v` while a read-only view of `v[..]` is in use

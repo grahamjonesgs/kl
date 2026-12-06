@@ -1,0 +1,4 @@
+fn id<T>(x: T) -> T { x }
+fn main() { print(id(3), "\n"); }
+
+// out: 3

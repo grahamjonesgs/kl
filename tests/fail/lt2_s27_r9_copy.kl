@@ -1,0 +1,23 @@
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+var g: [dyn]str = [];
+fn keep(p: *const str) { g.push(*p); }
+fn main() {
+    {
+        let t = format("let xx = 1");
+        let n = Words { src: t[..], pos: 0 }.filter(|w| { let p = w; keep(p); w.len > 1 }).count();
+        print(n, "\n");
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2_s27_r9_copy.kl:17:67: error: a view of a view can only be read here: write `*w`

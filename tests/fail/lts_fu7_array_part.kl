@@ -1,0 +1,19 @@
+// LT-S follow-ups, LTSfu7 (plan §38.31.8, LD304 for `[N]` and `box`; the verification's MAJOR 1,
+// probe u01_array_part_uaf): a `[2]*[dyn]i64` part bound by value through `*const W`.
+// main 128c315 accepted it, and its `--checked` run read freed memory; refused now, so no
+// `--checked` run is reached. rustc refuses its twin (E0596).
+
+struct W<'a> { vs: [2]*[dyn]i64, k: [dyn]i64 }
+fn h(b: *const W, c: *const W) {
+    let e = &c.vs[1][0];
+    match *b { W { vs, k } => { vs[1].clear(); var i = 0; while i < 1000 { vs[1].push(i + 100); i += 1; } } }
+    print(*e, "\n");
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var u: [dyn]i64 = []; u.push(8);
+    var x = W { vs: [&u, &v], k: [] };
+    h(&x, &x);
+}
+
+// error: `clear` changes the `[dyn]`, and `vs[1]` is read-only ([dyn]i64)

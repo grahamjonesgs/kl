@@ -257,3 +257,164 @@ impl FnChecker<'_> {
         Some(format!("Kl's `Iterator` has: {}", ms.join(", ")))
     }
 }
+
+impl FnChecker<'_> {
+    /// Milestone LT2's built-in methods (plan §38.29.4, LD213, LD241,
+    /// LD234), found after every other method (a program's own `iter`,
+    /// `copied`, ... keep their calls): `xs.iter()` on a `[dyn]T`, `[N]T`,
+    /// `[]T`, `[]const T` or `box []T` (or a view of one), lib/iter.kl's
+    /// `iter_of(xs)` with `xs` lent read-only; `xs.iter_mut()` likewise,
+    /// `iter_mut_of`, lent writably; `s.bytes()` on a `str` or `String`,
+    /// `Bytes.of`; `it.copied()` and `it.cloned()` on an iterator of
+    /// `*const T`, `Copied { iter: it }` / `Cloned`. Err(b) for anything
+    /// else, or when the views region isn't loaded.
+    pub(super) fn views_method(&mut self, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], span: Span) -> Result<hir::Expr, hir::Expr> {
+        let m = name.name.as_str();
+        if !crate::jlib::V_METHODS.contains(&m) || b.ty.contains_error() || b.ty.is_flexible() {
+            return Err(b);
+        }
+        let fn_of = |c: &Self, n: &str| c.g.func_ids.get(&format!("$iter.{n}")).copied();
+        let tmpl_of = |c: &Self, n: &str| c.g.struct_ids.get(&format!("$iter.{n}")).copied();
+        // (The region not loaded: nothing here.)
+        let Some(iter_of) = fn_of(self, "iter_of") else { return Err(b) };
+        let d = self.g.defs();
+        // What a view of the receiver reaches (`v.iter()` on a `*[dyn]T`).
+        let container = |t: &Type| -> Option<Type> {
+            let mut t = t.clone();
+            while let Type::Ptr(x, View::Mut | View::Const) = &t {
+                t = (**x).clone();
+            }
+            Some(t)
+        };
+        let fail = |c: &mut Self, d: Diag| {
+            c.diags.push(d);
+            for a in args {
+                c.expr(a, None);
+            }
+            Ok(err_expr(span))
+        };
+        if !args.is_empty() {
+            let n = args.len();
+            return fail(self, Diag::error(span, format!("`{m}` takes no arguments, but {n} {} given", if n == 1 { "was" } else { "were" })));
+        }
+        let deref_all = |mut x: hir::Expr| {
+            while let Type::Ptr(t, View::Mut | View::Const) = &x.ty {
+                let t = (**t).clone();
+                x = hir::Expr { kind: H::Deref(Box::new(x)), ty: t, span: bspan };
+            }
+            x
+        };
+        match m {
+            "iter" | "iter_mut" => {
+                let Some(ct) = container(&b.ty) else { return Err(b) };
+                let elem = match &ct {
+                    Type::Dyn(e) | Type::Array(e, _) | Type::Slice(e, View::Mut | View::Const | View::Own) => (**e).clone(),
+                    _ => return Err(b),
+                };
+                let writable = m == "iter_mut";
+                let fid = if writable { fn_of(self, "iter_mut_of") } else { Some(iter_of) };
+                let Some(fid) = fid else { return Err(b) };
+                crate::ide::use_(name.span, crate::ide::Def::Builtin(if writable { "iter_mut" } else { "iter" }));
+                let is_pva = super::plainargs::is_pva(&elem, &d);
+                if writable && matches!(ct, Type::Slice(_, View::Const)) {
+                    let shown = self.show(&b.ty).to_string();
+                    return fail(self, Diag::error(bspan, format!("`iter_mut` needs a writable sequence, and this is a read-only slice ({shown})")).help("use `iter()`, or take a writable view where it comes from"));
+                }
+                // `iter_mut()`: `IterMut`'s `T` admits no plain view (c18).
+                if writable && is_pva {
+                    let shown = self.show(&elem).to_string();
+                    return fail(
+                        self,
+                        Diag::error(name.span, format!("not yet: `iter_mut()` over elements that hold views (`{shown}`)"))
+                            .note(None, "a writable view of an element that is itself a view would let a write replace what other views see (plan §38.29, LT2w)")
+                            .help("loop over the indexes: `for i in 0..v.len { ... v[i] ... }`"),
+                    );
+                }
+                // `iter()`'s slice check (LD241): an element that holds views
+                // is admitted only as concrete code's slice of it would be:
+                // a `str` of static storage, or a held target.
+                if is_pva && !(elem == Type::Str || crate::types::held_target(&elem, &d)) {
+                    let shown = self.show(&elem).to_string();
+                    return fail(
+                        self,
+                        Diag::error(name.span, format!("`iter()` would view each element, and an element `{shown}` holds views: a view of it is a view of a view"))
+                            .note(None, "klc follows views of views only where they are a view struct's or an owner's of view structs (plan §38.29, LD241)")
+                            .help("loop over the indexes (`for i in 0..v.len`), or keep the elements in a view struct"),
+                    );
+                }
+                let want = Type::Slice(Box::new(elem.clone()), if writable { View::Mut } else { View::Const });
+                let recv = deref_all(b);
+                // (An array: a slice of all of it, as `a[..]`.)
+                let arg = if matches!(recv.ty, Type::Array(..)) {
+                    if writable && !matches!(self.place_access(&recv), Access::Write) {
+                        let shown = self.show(&recv.ty).to_string();
+                        return fail(self, Diag::error(bspan, format!("`iter_mut` needs a writable array, and this one ({shown}) is read-only")).help("declare it with `var`"));
+                    }
+                    hir::Expr { kind: H::Slice(Box::new(recv), None, None, false), ty: want.clone(), span: bspan }
+                } else {
+                    self.fit(recv, &want, bspan, &Dest::Arg { func: Some(m.to_string()), param: Some("self".into()) })
+                };
+                if arg.ty.contains_error() {
+                    return Ok(err_expr(span));
+                }
+                let gens = self.g.funcs[fid].generics.clone();
+                let targs = vec![elem.clone()];
+                // (A plain view element: an admission into the set, LD223;
+                // any other view element meets U's rule.)
+                if !self.targs_ok_at(fid, &gens, &targs, span) {
+                    return Ok(err_expr(span));
+                }
+                let cid = self.take_call();
+                let ret = self.subst_all(&self.g.funcs[fid].ret.clone(), &gens, &targs);
+                self.call_edges(fid, &targs, span);
+                Ok(hir::Expr { kind: H::Call(fid, targs, vec![arg], cid), ty: ret, span })
+            }
+            "bytes" => {
+                let Some(ct) = container(&b.ty) else { return Err(b) };
+                if !matches!(ct, Type::Str | Type::String) {
+                    return Err(b);
+                }
+                let Some(fid) = fn_of(self, "Bytes::of") else { return Err(b) };
+                crate::ide::use_(name.span, crate::ide::Def::Builtin("bytes"));
+                let recv = deref_all(b);
+                let arg = self.fit(recv, &Type::Str, bspan, &Dest::Arg { func: Some("bytes".into()), param: Some("self".into()) });
+                if arg.ty.contains_error() {
+                    return Ok(err_expr(span));
+                }
+                let ret = self.g.funcs[fid].ret.clone();
+                Ok(hir::Expr { kind: H::Call(fid, Vec::new(), vec![arg], self.g.call_id()), ty: ret, span })
+            }
+            _ => {
+                // `copied()`/`cloned()` (LD234): an iterator of `*const T`.
+                let Some(it) = self.g.traits.lang.iterator else { return Err(b) };
+                if !self.has_trait(&b.ty, it, true) {
+                    return Err(b);
+                }
+                let item = crate::gtraits::project(&b.ty, &crate::types::TraitInst::bare(it), 0, d).unwrap_or(Type::Error);
+                let Type::Ptr(t, View::Const) = &item else { return Err(b) };
+                let t = (**t).clone();
+                let (tn, bound) = if m == "copied" { ("Copied", crate::types::TraitId::Copy) } else { ("Cloned", crate::types::TraitId::Clone) };
+                let Some(tmpl) = tmpl_of(self, tn) else { return Err(b) };
+                crate::ide::use_(name.span, crate::ide::Def::Builtin(if m == "copied" { "copied" } else { "cloned" }));
+                if crate::check::ops::satisfies(&t, bound, &d, self.g.os_module().is_some()).is_err() {
+                    let shown = self.show(&t).to_string();
+                    let bn = if m == "copied" { "Copy" } else { "Clone" };
+                    return fail(self, Diag::error(name.span, format!("`{m}` needs items whose values are `{bn}`, and `{shown}` isn't")).help(if m == "copied" { "use `cloned()` for a `Clone` type" } else { "copy what you need out of each item in a `map`" }));
+                }
+                // The iterator and the values: each a plain view admitted
+                // (R1, R6), as at a call into the set (LD223).
+                for x in [&b.ty, &t] {
+                    if super::plainargs::is_pva(x, &d)
+                        && let Some(why) = super::plainargs::refusal(x, &d)
+                    {
+                        let shown = self.show(x).to_string();
+                        let msg = if why == "writable" { format!("`{shown}` holds a writable view: it can't be a type argument yet") } else { format!("`{shown}` holds a view and runs drop code: it can't go through an adapter yet") };
+                        return fail(self, Diag::error(name.span, msg).note(None, "klc's iterators and adapters take read-only views without drop code only (plan §38.29, R1, R6)"));
+                    }
+                }
+                let id = crate::types::struct_instance(tmpl, vec![b.ty.clone(), t], self.g.defs());
+                Ok(hir::Expr { kind: H::StructLit(vec![(0, b)]), ty: Type::Struct(id), span })
+            }
+        }
+    }
+}

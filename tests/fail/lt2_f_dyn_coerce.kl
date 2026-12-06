@@ -1,0 +1,9 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    append(&v, 3, 1, 4);
+    var it = v.iter().copied();
+    let d: *dyn Iterator<Item = i64> = &it;
+    print(d.next().unwrap(), "\n");
+}
+
+// error: lt2_f_dyn_coerce.kl:5:40: error: `iter.Iter<i64>` holds a view, and a type parameter stands for a type that can be stored

@@ -85,9 +85,60 @@ pub struct Program {
     /// The spans of the calls `c[i]` makes, which the program doesn't
     /// write (the loans' messages, plan §29).
     pub index_calls: std::collections::HashSet<(u32, u32)>,
+    /// The admissions of plain view type arguments into klc's audited
+    /// library templates (milestone LT2, plan §38.29.12.2, LD221): the
+    /// calls the checker admitted one at, and the closure literals whose
+    /// parameters are R9's views of plain views.
+    pub admitted: Admitted,
     /// The vtables (milestone Y, plan §36.6.2, §36.9): one per (concrete
     /// type, dyn type) a coercion makes, in the order mono.rs made them.
     pub vtables: Vec<Vtable>,
+}
+
+/// A call's id (milestone LT2, plan §38.29.13.1, LD249): the checker gives
+/// every `H::Call` and `H::DynCall` it makes a new one; mono's clones keep
+/// it, so an instance's calls have their template's ids. `CallId::NONE` on
+/// the calls klc makes after checking (mono's dispatch, the entry
+/// wrappers), which the admitted instances' flag covers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CallId(pub u32);
+
+impl CallId {
+    pub const NONE: CallId = CallId(0);
+
+    pub fn is_some(self) -> bool {
+        self.0 != 0
+    }
+}
+
+/// What the checker admitted (milestone LT2, plan §38.29.12.2, LD221,
+/// LD238): every LT2 rule keys on these records, never on a type's shape.
+#[derive(Clone, Debug, Default)]
+pub struct Admitted {
+    /// The calls at which a plain view type argument was admitted into the
+    /// audited set (check/plainargs.rs).
+    pub calls: std::collections::HashSet<CallId>,
+    /// The closure literals (their body functions) written at an admitted
+    /// call whose parameters include R9's views of plain views, with those
+    /// parameters' locals in the body.
+    pub closures: std::collections::HashMap<FuncId, Vec<LocalId>>,
+    /// While checking: those closures by their struct, with the indexes
+    /// of those parameters (made `closures` once bodies have their ids).
+    pub closure_structs: Vec<(crate::types::StructId, Vec<usize>)>,
+    /// Debug builds: the calls whose plain view type arguments one of
+    /// `targs_ok`'s exemptions took (the debug assertion's other half).
+    pub exempt: std::collections::HashSet<CallId>,
+}
+
+impl Admitted {
+    pub fn call(&self, id: CallId) -> bool {
+        id.is_some() && self.calls.contains(&id)
+    }
+
+    /// The R9 parameters of function `id` (an admitted closure's body).
+    pub fn r9(&self, id: FuncId) -> &[LocalId] {
+        self.closures.get(&id).map_or(&[], |v| &v[..])
+    }
 }
 
 /// A vtable (milestone Y, plan §36.6.2): for the concrete type behind a
@@ -303,6 +354,16 @@ impl Program {
         self.funcs[base].name.contains('#') || crate::types::trait_method_of(base, &self.defs()).is_some()
     }
 
+    /// Is `f` a trait's method (milestone LT1x, plan §38.28 R1 (e), R3,
+    /// LD152): an `impl`'s (`Drop`'s included), or a trait's provided body,
+    /// or an instance of one? Decided on the program, not on the `Func`: a
+    /// provided body is the trait declaration's own function, whose
+    /// `trait_decl` is None, as are its instances' (the review's MAJOR 1).
+    pub fn is_trait_method(&self, f: FuncId) -> bool {
+        let base = self.funcs[f].inst.as_ref().map_or(f, |(g, _)| *g);
+        self.funcs[f].trait_decl.is_some() || self.funcs[base].trait_decl.is_some() || crate::types::trait_method_of(base, &self.defs()).is_some()
+    }
+
     /// The name of function `f` in a message: `fn_shown`'s for a trait's
     /// or a trait `impl`'s method (milestone W's review, core m-6), else
     /// its name as before W (`names::shown`).
@@ -310,6 +371,13 @@ impl Program {
         // A closure's body (milestone J): the closure, as messages show it.
         if let Some(c) = self.closure_shown(f) {
             return c;
+        }
+        // LT2's built-in methods' functions (milestone LT2): the method.
+        match self.funcs[f].name.as_str() {
+            "$iter.iter_of" => return "iter".into(),
+            "$iter.iter_mut_of" => return "iter_mut".into(),
+            "$iter.Bytes::of" => return "bytes".into(),
+            _ => {}
         }
         if self.is_trait_fn(f) { self.fn_shown(f) } else { crate::names::shown(&self.funcs[f].name) }
     }
@@ -339,6 +407,42 @@ impl Program {
 
     pub fn defs(&self) -> Defs<'_> {
         Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits }
+    }
+
+    /// The `impl`'s function a call of trait method `f` reaches when its
+    /// `Self` (`targs[0]`) is a concrete view struct, or a view of one, that
+    /// has the method in its own `impl` (milestone V-b, Vbf-2: borrow.rs's;
+    /// own.rs's too since OWNFIX, LD350).
+    pub fn vs_impl_fn(&self, f: FuncId, targs: &[crate::types::Type]) -> Option<FuncId> {
+        let d = self.defs();
+        let st = targs.first()?;
+        let st = crate::types::viewed_struct(st, &d).unwrap_or_else(|| st.clone());
+        if !crate::types::view_struct(&st, &d) || crate::types::has_param(&st, &d) {
+            return None;
+        }
+        let (t, mi) = crate::types::trait_method_of(f, &d)?;
+        let h = crate::types::head_of(&st, &d)?;
+        let i = *self.traits.table.get(&(t, h))?;
+        // (A method with type parameters of its own: its template, whose
+        // signature and held class stand for every instance, Vbf-15.)
+        self.traits.impls[i].methods.get(mi).copied().flatten()
+    }
+
+    /// Can't the callee `f`'s declaration vouch for what a view result of
+    /// its call (type `ty`, arguments `args`) views (own.rs, OWNFIX,
+    /// LD351)? So when `f` is a trait's method (its declaration or a
+    /// provided one) or an `impl`'s, its declared result isn't a view but
+    /// the call's is (a view only through an associated type, `Self` or a
+    /// type parameter: `Self.Out = str`), `sources_of` finds nothing, and
+    /// an argument is or holds a view: the result may view what it views.
+    pub fn unvouched_result(&self, f: FuncId, ty: &crate::types::Type, args: &[Expr]) -> bool {
+        let d = self.defs();
+        let fd = &self.funcs[f];
+        crate::types::view_like(ty, &d)
+            && !crate::types::view_like(&fd.ret, &d)
+            && self.sources_of(fd).is_empty()
+            && (fd.trait_decl.is_some() || crate::types::trait_method_of(f, &d).is_some())
+            && args.iter().any(|a| crate::types::view_like(&a.ty, &d) || crate::types::holds_held(&a.ty, &d))
     }
 
     /// The view sources of `f`'s calls (plan §9.5's one-input rule): the
@@ -962,8 +1066,9 @@ pub enum ExprKind {
     /// none reaches lowering.
     AssocConst(crate::types::TraitId, Vec<Type>, usize),
     /// A direct call of a top-level function, with its type arguments
-    /// (milestone U; empty for a non-generic function).
-    Call(FuncId, Vec<Type>, Vec<Expr>),
+    /// (milestone U; empty for a non-generic function), and its call id
+    /// (milestone LT2, LD249: set by the checker, kept by mono's clones).
+    Call(FuncId, Vec<Type>, Vec<Expr>, CallId),
     /// A top-level function as a value (`ty` is its `Type::Fn`), with its
     /// type arguments (milestone U).
     FuncRef(FuncId, Vec<Type>),
@@ -1046,8 +1151,8 @@ pub enum ExprKind {
     /// read, as a trait call's through a bound), its slot in the dyn
     /// type's vtables, and the arguments, the receiver first (the trait
     /// object: a view of it for a `self` or `var self` method, the `box
-    /// dyn` moved for a `self: Self` one).
-    DynCall(FuncId, usize, Vec<Expr>),
+    /// dyn` moved for a `self: Self` one), and its call id (milestone LT2).
+    DynCall(FuncId, usize, Vec<Expr>, CallId),
     /// `a < b` (`<=`, `>`, `>=`) on two sequences of one integer element
     /// type (milestone Q): str, String, slices, arrays and `[dyn]` arrays,
     /// in lexicographic order (element by element, then the length; bytes
@@ -1205,7 +1310,7 @@ pub fn retype(f: &mut Func, map: &[(crate::types::ParamId, Type)], d: &Defs) {
         e.ty = subst(&e.ty, map, *d);
         match &mut e.kind {
             ExprKind::If(_, b, _) | ExprKind::While(_, b) | ExprKind::Loop(b) | ExprKind::Block(b) | ExprKind::ForRange(_, _, _, _, b) | ExprKind::ForEach(_, _, b) | ExprKind::ForEachRef(_, _, b, _) => b.ty = subst(&b.ty, map, *d),
-            ExprKind::Call(_, ts, _) | ExprKind::FuncRef(_, ts) | ExprKind::AssocConst(_, ts, _) => {
+            ExprKind::Call(_, ts, _, _) | ExprKind::FuncRef(_, ts) | ExprKind::AssocConst(_, ts, _) => {
                 for t in ts.iter_mut() {
                     *t = subst(t, map, *d);
                 }

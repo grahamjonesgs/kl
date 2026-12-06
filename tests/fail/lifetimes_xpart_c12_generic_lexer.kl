@@ -1,0 +1,24 @@
+// Milestone LT1x (plan §38.28.5, probe c12): the review's MINOR 2 (c14): the
+// peek in `Lexer<'a, T>`. LT1x refuses it; rustc accepts it (`aa`): a cost.
+
+struct Lexer<'a, T> { src: str, pos: i64, peeked: Option<str>, tag: T }
+impl<T> Lexer<T> {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+}
+fn main() {
+    let t = format("ab");
+    var lx = Lexer { src: t, pos: 0, peeked: None, tag: 7 };
+    print(lx.peek().unwrap(), lx.peek().unwrap(), "\n");
+}
+
+// error: can't store this view in `self.peeked`: through `self`, a `Lexer<T>` may only take views of what it holds
+// error: `Lexer<T>`'s `T` may hold a writable view, as far as this generic `impl` knows

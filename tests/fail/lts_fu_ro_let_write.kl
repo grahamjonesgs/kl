@@ -1,0 +1,8 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a write through a `let` pattern's binding out of a read-only owner's element (LD302's point 3).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn g(b: *const [dyn](W, i64)) { let (W { w }, n) = b[0]; w.push(n); }
+fn main() { var v: [dyn]i64 = []; v.push(7); var os: [dyn](W, i64) = []; os.push((W { w: &v }, 1)); g(&os); }
+
+// error: `push` changes the `[dyn]`, and `w` is read-only ([dyn]i64)

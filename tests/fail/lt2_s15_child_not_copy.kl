@@ -1,0 +1,13 @@
+fn f(p: []String) {
+    var it = p.iter();
+    let x = it.next().unwrap();
+    p[0] = format("zz");
+    print(*x, "\n");
+}
+fn main() {
+    var v: [dyn]String = [];
+    v.push(format("a"));
+    f(v[..]);
+}
+
+// error: lt2_s15_child_not_copy.kl:4:5: error: cannot assign to `p[..]` while a read-only view of `p[..]` is in use

@@ -1,0 +1,17 @@
+// Milestone LT1x (plan §38.28.5, probe w13): a recursive function that
+// stores across parts at the bottom (the summary through a cycle). LT1x
+// accepts it; rustc: `2 2`.
+
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+fn rec(s: *S, n: i64) { if n > 0 { rec(s, n - 1); } else { s.r1 = s.r2; } }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+
+    var s = S { r1: &v1, r2: &v2 };
+    rec(&s, 3);
+    print(s.r1[0], " ", s.r2[0], "\n");
+}
+
+// out: 2 2

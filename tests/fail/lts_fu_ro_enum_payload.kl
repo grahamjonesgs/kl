@@ -1,0 +1,8 @@
+// LT-S follow-ups (plan §38.31, LTSfu): q69's form: a write through a view enum's payload bound through a read-only view (now refused by the read-only type).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+enum E<'a> { A(*[dyn]i64), B(i64) }
+fn g(p: *const E) { match *p { E.A(w) => w.push(9), E.B(_) => {} } }
+fn main() { var v: [dyn]i64 = []; v.push(7); let e = E.A(&v); g(&e); }
+
+// error: `push` changes the `[dyn]`, and `w` is read-only ([dyn]i64)

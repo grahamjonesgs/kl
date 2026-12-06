@@ -1,0 +1,12 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a callee given the owner and a writable view of what it holds (point 9).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn g(a: *[dyn]W, v: *[dyn]i64) { for x in a { let e = &x.w[0]; v.push(1); print(*e, "\n"); } }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var ws: [dyn]W = []; ws.push(W { w: &v });
+    g(&ws, &v);
+}
+
+// error: this call gets two views of `v`, and may write through one of them

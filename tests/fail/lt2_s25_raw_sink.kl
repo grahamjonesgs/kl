@@ -1,0 +1,10 @@
+fn addr<T>(x: *const T) -> *raw T { x as *raw T }
+fn main() {
+    let s = format("hello");
+    let r = Rec { t: s[..] };
+    let p = addr(&r);
+    print(1, "\n");
+}
+struct Rec<'a> { t: str }
+
+// error: lt2_s25_raw_sink.kl:5:13: error: `Rec` holds a view, and a type parameter stands for a type that can be stored

@@ -396,6 +396,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     collect(s)?;
     viewadapters(s)?;
     viewstructs(s)?;
+    xpart(s)?;
     traits_review_c::traits_review_c(s)?;
     gtraits(s)?;
     fixes_x(s)?;
@@ -1784,6 +1785,29 @@ fn viewadapters(s: &mut Session) -> Result<(), String> {
     has("hover on a local holding a `Button` of a closure", &h, &["which views `sum` (writable)"])?;
     let h = s.request(5205, "textDocument/hover", &at(&uri, pos(&text, "let r = &b", 0, 4)))?;
     has("hover on a view of a view instance", &h, &["a view of a view that holds `{closure@main.kl:33:32}`, which views `sum` (writable)", "it holds the loans of the place it views and of what that holds"])?;
+    Ok(())
+}
+
+/// Cross-part stores (milestone LT1x, plan §38.28, LT1x-c): the hover on a
+/// function that stores across its parameter's parts (`peek`) and on one
+/// that does through a call (`first`), and none on one that doesn't
+/// (`next_word`).
+fn xpart(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/xpart");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with a cross-part store", &d, &[r#""diagnostics":[]"#])?;
+    let tail = "its callers forget what they knew of what they lend it, and it is called only directly from plain functions";
+    let h = s.request(5400, "textDocument/hover", &at(&uri, pos(&text, "lx.peek().unwrap(), \"\\n\"", 0, 3)))?;
+    has("hover on a cross-part method", &h, &["it stores into one of its parameter's parts from another: ", tail])?;
+    let h = s.request(5401, "textDocument/hover", &at(&uri, pos(&text, "first(&lx)", 0, 0)))?;
+    has("hover on a function calling one", &h, &["it calls `Lexer.peek`, which stores into one of its parameter's parts from another: ", tail])?;
+    let h = s.request(5402, "textDocument/hover", &at(&uri, pos(&text, "self.next_word()", 0, 5)))?;
+    if h.contains("it stores into its parameter's parts") {
+        return Err(format!("hover on `next_word` says it stores across parts: {h}"));
+    }
     Ok(())
 }
 

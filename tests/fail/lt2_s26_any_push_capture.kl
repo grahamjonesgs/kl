@@ -1,0 +1,9 @@
+fn main() {
+    var out: [dyn]*const i64 = [];
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let b = v.iter().any(|x| { out.push(x); false });
+    print(b, "\n");
+}
+
+// error: lt2_s26_any_push_capture.kl:5:32: error: the closure would need a view of `out`, which is itself a view (a `var` of type `[dyn]*const i64`)

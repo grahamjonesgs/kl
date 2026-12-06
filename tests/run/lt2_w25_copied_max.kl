@@ -1,0 +1,10 @@
+// Cost: max/min aren't in the set, so even copied().max() (value items) is refused.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(9); v.push(4);
+    let m = v.iter().copied().max().unwrap();
+    let n = v.iter().copied().min().unwrap();
+    print(m, " ", n, "\n");
+}
+
+// out: 9 3

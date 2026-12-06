@@ -1,0 +1,8 @@
+// LT-S follow-ups (plan §38.31, LTSfu): a view struct bound whole out of a tuple element of a read-only owner (VB54).
+// Refused (no `--checked` run is reached); a use after free if it were accepted.
+
+struct W<'a> { w: *[dyn]i64 }
+fn g(b: *const [dyn](W, i64)) { match b[0] { (x, n) => x.w.push(n) } }
+fn main() { var v: [dyn]i64 = []; v.push(7); var os: [dyn](W, i64) = []; os.push((W { w: &v }, 1)); g(&os); }
+
+// error: can't copy `*b[..]` out of a read-only view: it holds a writable view

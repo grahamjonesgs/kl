@@ -1,0 +1,9 @@
+trait Total { fn iter(self) -> i64; }
+impl<T> Total for [dyn]T { fn iter(self) -> i64 { self.len + 10 } }
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(5); v.push(7);
+    print(v.iter(), "\n");
+}
+
+// out: 12

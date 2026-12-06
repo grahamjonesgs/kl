@@ -1,0 +1,15 @@
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+struct Wrap<T> { v: T }
+trait Boxit { fn boxit(self) -> box dyn Show; }
+impl<T: Show + Copy> Boxit for Wrap<T> { fn boxit(self) -> box dyn Show { box self.v } }
+fn go<B: Boxit>(b: B) -> box dyn Show { b.boxit() }
+fn main() {
+    let t = format("abcd");
+    let b = go(Wrap { v: Rest { s: t[..], n: 1 } });
+    drop(t);
+    print(b.show(), "\n");
+}
+
+// error: lt2_s05_box_dyn_sink_via_impl.kl:10:16: error: `Rest` holds a view, and a type parameter stands for a type that can be stored

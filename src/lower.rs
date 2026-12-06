@@ -3228,7 +3228,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// S), rather than an expression whose operand diverges?
     fn never_returns(&self, e: &hir::Expr) -> bool {
         match &e.kind {
-            H::Call(id, _, _) => self.m.prog.funcs[*id].ret == Type::Never,
+            H::Call(id, _, _, _) => self.m.prog.funcs[*id].ret == Type::Never,
             H::CallIndirect(f, _) => matches!(&f.ty, Type::Fn(_, r) if **r == Type::Never),
             _ => false,
         }
@@ -3413,7 +3413,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             // A call of a `-> !` function (milestone S): made, then
             // nothing after it runs.
             match &e.kind {
-                H::Call(id, _, args) if self.m.prog.funcs[*id].is_extern() => {
+                H::Call(id, _, args, _) if self.m.prog.funcs[*id].is_extern() => {
                     self.c_call(*id, args, &e.ty);
                     // C's word that it never returns isn't checked: one
                     // that does stops here, not in whatever follows.
@@ -3425,7 +3425,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     }
                     Val::None
                 }
-                H::Call(id, _, args) => {
+                H::Call(id, _, args, _) => {
                     let name = format!("@{}", func_sym(&self.m.prog.funcs[*id]));
                     self.call(false, &name, args, &e.ty, e.span)
                 }
@@ -3465,7 +3465,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             // Trait objects (milestone Y).
             H::BoxNew(x) => self.box_new(x, &e.ty, e.span),
             H::Unsize(x) => self.unsize(x, &e.ty),
-            H::DynCall(_, slot, args) => self.dyn_call(*slot, args, &e.ty, e.span),
+            H::DynCall(_, slot, args, _) => self.dyn_call(*slot, args, &e.ty, e.span),
             H::Int(v) => Val::S(const_int(e.ty.int().map_or(64, IntTy::bits), *v)),
             H::LayoutOf(op, t, k) => unreachable!("monomorphization makes `{}` of {t:?} ({k:?}) a constant", op.name()),
             H::AssocConst(t, ts, k) => unreachable!("monomorphization makes the constant {k} of {t:?} for {ts:?} its value"),
@@ -3572,9 +3572,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 };
                 Val::S(self.cast(v, &from, &e.ty))
             }
-            H::Call(id, _, args) if self.m.prog.funcs[*id].is_extern() => self.c_call(*id, args, &e.ty),
-            H::Call(id, _, args) if self.m.prog.funcs[*id].is_intrinsic() => self.intrinsic(*id, args),
-            H::Call(id, targs, args) => {
+            H::Call(id, _, args, _) if self.m.prog.funcs[*id].is_extern() => self.c_call(*id, args, &e.ty),
+            H::Call(id, _, args, _) if self.m.prog.funcs[*id].is_intrinsic() => self.intrinsic(*id, args),
+            H::Call(id, targs, args, _) => {
                 // Monomorphization leaves no type arguments (milestone U).
                 assert!(targs.is_empty(), "a generic call reached lowering");
                 let name = format!("@{}", func_sym(&self.m.prog.funcs[*id]));
@@ -4494,7 +4494,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Append(p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
             H::Reserve(p, n) => vec![&**p, &**n],
             H::Binary(_, l, r) | H::Index(l, r) => vec![l, r],
-            H::Call(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().collect(),
+            H::Call(_, _, args, _) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().collect(),
             H::CallIndirect(f, args) => std::iter::once(&**f).chain(args.iter()).collect(),
             H::Match(x, _) => vec![x],
             H::StructLit(fields) => fields.iter().map(|(_, x)| x).collect(),

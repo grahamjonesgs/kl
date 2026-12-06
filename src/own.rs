@@ -11,15 +11,15 @@ use crate::types::Type;
 
 pub fn check(prog: &Program, diags: &mut Diags) {
     // A C function (`extern fn`) has no body to check.
-    for f in prog.funcs.iter().filter(|f| !f.bodiless()) {
-        StaticStrs::new(prog, f).run(diags);
+    for (id, f) in prog.funcs.iter().enumerate().filter(|(_, f)| !f.bodiless()) {
+        StaticStrs::new(prog, f, id).run(diags);
     }
 }
 
 /// `check` of the functions `ids` only (milestone U: the instances).
 pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
     for &id in ids {
-        StaticStrs::new(prog, &prog.funcs[id]).run(diags);
+        StaticStrs::new(prog, &prog.funcs[id], id).run(diags);
     }
 }
 
@@ -38,6 +38,9 @@ struct StaticStrs<'a> {
     /// Locals a `match` binds to the whole value it matches (milestone Q:
     /// a str can be matched), with that value: as a `let`.
     whole: Vec<(usize, &'a hir::Expr)>,
+    /// Its R9 parameters, if it is an admitted closure's body (milestone
+    /// LT2, LD232): a str read through one is never static.
+    r9: &'a [usize],
 }
 
 /// Why a str value isn't static, for messages: what it views, and where
@@ -48,12 +51,12 @@ struct Why {
 }
 
 impl<'a> StaticStrs<'a> {
-    fn new(prog: &'a Program, f: &'a Func) -> Self {
+    fn new(prog: &'a Program, f: &'a Func, id: usize) -> Self {
         // (A `str<'static>` parameter is static, milestone LT1, LD32: its
         // callers give it only static text, LD31.)
         let regions = prog.regions_of(f);
         let dynamic = f.locals.iter().enumerate().map(|(id, l)| l.param && l.ty == Type::Str && !regions.zip(f.params.iter().position(|&p| p == id)).is_some_and(|(r, k)| r.all_static(k, false))).collect();
-        let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()], whole: Vec::new() };
+        let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()], whole: Vec::new(), r9: prog.admitted.r9(id) };
         // A str bound by a `match` (at any depth, milestone Q) is static
         // only when it was read from storage: a str field of a struct or
         // of the program's enum. Through an `Option`, `Result` or tuple (a
@@ -202,7 +205,7 @@ impl<'a> StaticStrs<'a> {
             }
             // A `str` given at a `'static` position of a signature
             // (milestone LT1, LD31): own.rs's judgement.
-            H::Call(f, _, args) if let Some(r) = self.prog.regions_of(&self.prog.funcs[*f]) => {
+            H::Call(f, _, args, _) if let Some(r) = self.prog.regions_of(&self.prog.funcs[*f]) => {
                 let fd = &self.prog.funcs[*f];
                 for (k, x) in args.iter().enumerate() {
                     if x.ty == Type::Str && r.static_own(k) && fd.params.get(k).is_some_and(|&p| fd.locals[p].ty == Type::Str) {
@@ -246,6 +249,13 @@ impl<'a> StaticStrs<'a> {
             };
             Some(Why { what, at: Some(l.span) })
         };
+        // A str read through an R9 parameter (milestone LT2, LD232): what
+        // an item of klc's iterator views, never static.
+        if !self.r9.is_empty()
+            && let Some(p) = crate::check::plainargs::r9_root(e, self.r9)
+        {
+            return Some(Why { what: format!("what `{}` views (an item of klc's iterator)", self.f.locals[p].name), at: Some(self.f.locals[p].span) });
+        }
         match &e.kind {
             _ if e.ty.is_flexible() => None,
             H::Local(id) if self.dynamic[*id] => local(*id),
@@ -281,11 +291,11 @@ impl<'a> StaticStrs<'a> {
             H::If(_, t, els) => t.tail.as_ref().and_then(|x| self.why(x)).or_else(|| els.as_ref().and_then(|x| self.why(x))),
             H::Match(_, arms) => arms.iter().find_map(|a| self.why(&a.body)),
             H::Unsize(x) => self.why(x),
-            H::Call(f, _, args) | H::DynCall(f, _, args) => {
-                let ps: Vec<Type> = self.prog.funcs[*f].params.iter().map(|&p| self.prog.funcs[*f].locals[p].ty.clone()).collect();
-                let views = self.prog.sources_of(&self.prog.funcs[*f]);
-                self.why_result(&ps, &views, args, &self.prog.msg_name(*f))
-            }
+            // An admitted call's (milestone LT2, R7, LD231): a str in its
+            // result is never static.
+            H::Call(f, _, _, c) | H::DynCall(f, _, _, c) if self.prog.admitted.call(*c) => Some(Why { what: format!("what `{}` returns (a view through klc's library)", self.prog.msg_name(*f)), at: None }),
+            H::Call(f, targs, args, _) => self.why_call(*f, targs, args, &e.ty),
+            H::DynCall(f, _, args, _) => self.why_call(*f, &[], args, &e.ty),
             H::CallIndirect(fv, args) => match &fv.ty {
                 Type::Fn(ps, _) => {
                     // (An `Option` or `Result` of views counts, milestone O.)
@@ -307,6 +317,27 @@ impl<'a> StaticStrs<'a> {
             }),
             _ => None,
         }
+    }
+
+    /// Why the str a call of `f` (type arguments `targs`) returns isn't
+    /// static.
+    fn why_call(&self, f: usize, targs: &[Type], args: &[hir::Expr], ty: &Type) -> Option<Why> {
+        // A trait method called with a view struct as `Self` (VB70): the
+        // `impl`'s own function, whose signature says what its result views
+        // (VB71), as borrow.rs takes it (Vbf-2). The trait's declaration
+        // (`fn first(self) -> Self.Out`) gives no source, and its `str`
+        // result was read as static: a use after free (OWNFIX, LD350).
+        let f = self.prog.vs_impl_fn(f, targs).unwrap_or(f);
+        let fd = &self.prog.funcs[f];
+        // (Fail closed, LD351: a result that is a view only through the
+        // declaration's associated type, `Self` or type parameter, given a
+        // view, may view what that views.)
+        if self.prog.unvouched_result(f, ty, args) {
+            return Some(Why { what: format!("what `{}` returns (it may view what an argument views)", self.prog.msg_name(f)), at: None });
+        }
+        let ps: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
+        let views = self.prog.sources_of(fd);
+        self.why_result(&ps, &views, args, &self.prog.msg_name(f))
     }
 
     /// Why the str a call returns isn't static: a function with one view
@@ -459,12 +490,12 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         | H::BoxNew(x)
         | H::Unsize(x)
         | H::RegCompound(_, _, x) => vec![E(x)],
-        H::DynCall(_, _, xs) => xs.iter().map(E).collect(),
+        H::DynCall(_, _, xs, _) => xs.iter().map(E).collect(),
         H::Alloc(n) => n.iter().map(|x| E(x)).collect(),
         H::Append(p, xs) => std::iter::once(E(p)).chain(xs.iter().map(E)).collect(),
         H::Reserve(p, n) => vec![E(p), E(n)],
         H::StructLit(fs) => fs.iter().map(|(_, x)| E(x)).collect(),
-        H::ArrayLit(xs) | H::Call(_, _, xs) | H::Variant(_, _, xs) | H::Print(xs, _) | H::FloatOp(_, xs) => xs.iter().map(E).collect(),
+        H::ArrayLit(xs) | H::Call(_, _, xs, _) | H::Variant(_, _, xs) | H::Print(xs, _) | H::FloatOp(_, xs) => xs.iter().map(E).collect(),
         H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Order(_, a, b) | H::Cmp(_, a, b) | H::Swap(a, b) => vec![E(a), E(b)],
         H::Atomic(_, p, args, _) => std::iter::once(E(p)).chain(args.iter().map(E)).collect(),
         H::CallIndirect(f, xs) => std::iter::once(E(f)).chain(xs.iter().map(E)).collect(),

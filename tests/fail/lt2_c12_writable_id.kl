@@ -1,0 +1,8 @@
+fn id<T>(x: T) -> T { x }
+fn main() {
+    var n = 1;
+    let p = id(&n);
+    print(*p, "\n");
+}
+
+// error: lt2_c12_writable_id.kl:4:13: error: `*i64` is a view, and a type parameter stands for a type that can be stored

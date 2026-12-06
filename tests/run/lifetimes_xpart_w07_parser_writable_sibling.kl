@@ -1,0 +1,40 @@
+// Milestone LT1x (plan §38.28.5, probe w07): a parser with a writable output
+// beside the lexer: the peek is the lexer's (its target holds no writable
+// view); the parser only pushes lengths. LT1x accepts it; rustc: `1 1 1|3`.
+
+struct Lexer<'a> { src: str, pos: i64, peeked: Option<str> }
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len { return None; }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() { self.peeked = self.next_word(); }
+        self.peeked
+    }
+    fn next(var self) -> Option<str> {
+        if self.peeked.is_some() { return take(&self.peeked); }
+        self.next_word()
+    }
+}
+
+struct Parser<'a> { lx: Lexer, out: *[dyn]i64 }
+impl Parser {
+    fn run(var self) {
+        while self.lx.peek().is_some() {
+            let w = self.lx.next().unwrap();
+            self.out.push(w.len);
+        }
+    }
+}
+fn main() {
+    let t = format("abc");
+    var v: [dyn]i64 = [];
+    var p = Parser { lx: Lexer { src: t, pos: 0, peeked: None }, out: &v };
+    p.run();
+    print(v[0], " ", v[1], " ", v[2], "|", v.len, "\n");
+}
+
+// out: 1 1 1|3

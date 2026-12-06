@@ -1,0 +1,18 @@
+// Milestone LT1x (plan §38.28.5, probe c10): the cross-part store written
+// inline through a view field (`self.sv.r1 = self.sv.r2`); calling
+// `self.sv.perm()` is the accepted form. LT1x refuses it; rustc accepts it
+// (`2`): a cost.
+
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+struct O2<'a> { sv: *S, n: i64 }
+impl O2 { fn m2(var self) { self.sv.r1 = self.sv.r2; } }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var s = S { r1: &v1, r2: &v2 };
+    { var o = O2 { sv: &s, n: 0 }; o.m2(); }
+    print(s.r1[0], "\n");
+}
+
+// error: can't store `self.sv.r2` in `self.sv.r1`: through `self.sv`, a `S` may only take views of what it holds
+// error: `self.sv` is a view `self` holds: store through `sv`'s own parameter, in a method of `S`

@@ -1952,6 +1952,10 @@ pub struct LangTraits {
     /// types' built-in `Sum` and `Product` (plan §28.7.1).
     pub sum_of: Option<usize>,
     pub product_of: Option<usize>,
+    /// Their loops over views of numbers (milestone LT2, LD215, LD233):
+    /// `sum_ref_of` and `product_ref_of`.
+    pub sum_ref_of: Option<usize>,
+    pub product_ref_of: Option<usize>,
     /// lib/iter.kl's `IntoIter` and `BoxIter` (templates), which
     /// `into_iter()` on a `[dyn]T` and a `box []T` makes (plan §28.7.4).
     pub into_iter: Option<StructId>,

@@ -1,0 +1,31 @@
+// A program's generic impl of its own trait for klc's Iter<T>: the impl's T,
+// bound by Self = Iter<Rest>, is a plain view through a program's template.
+use iter;
+struct Rest<'a> { s: str, n: i64 }
+trait All { fn all(var self) -> [dyn]Self.It; type It; }
+impl<T: Copy> All for iter.Iter<T> {
+    type It = T;
+    fn all(var self) -> [dyn]T {
+        var out: [dyn]T = [];
+        while true {
+            match self.next() {
+                Some(x) => out.push(*x),
+                None => break,
+            }
+        }
+        out
+    }
+}
+fn main() {
+    var t = format("hello");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 });
+    var it = rs.iter();
+    let got = it.all();
+    drop(it);
+    drop(rs);
+    t = format("XXXXXXXXXXXXXXXXXXXXXX");
+    print(got[0].s, "\n");
+}
+
+// error: lt2_f_b01_user_impl_for_iter.kl:6:1: error: not yet: an `impl` of yours for klc's generic `iter.Iter<T>`

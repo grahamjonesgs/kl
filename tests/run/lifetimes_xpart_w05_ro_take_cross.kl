@@ -1,0 +1,16 @@
+// Milestone LT1x (plan §38.28.5, probe w05): a read-only `self.o1 =
+// take(&self.o2)` (LT0l: a loss of LT1, won by LT1x). LT1x accepts it;
+// rustc: `y none`.
+
+struct T<'a> { o1: Option<str>, o2: Option<str> }
+impl T {
+    fn mv(var self) { self.o1 = take(&self.o2); }
+}
+fn main() {
+    let s = format("xy");
+    var t = T { o1: Some(s[0..1]), o2: Some(s[1..2]) };
+    t.mv();
+    print(t.o1.unwrap(), " ", if t.o2.is_none() { "none" } else { "some" }, "\n");
+}
+
+// out: y none

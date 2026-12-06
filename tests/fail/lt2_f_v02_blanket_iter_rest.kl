@@ -1,0 +1,18 @@
+use iter;
+struct Rest<'a> { s: str, n: i64 }
+// a program's blanket impl over every Copy type, called on klc's Iter<Rest>
+trait Keep { fn keep(self, out: *[dyn]Self); }
+impl<S: Copy> Keep for S { fn keep(self, out: *[dyn]S) { out.push(self); } }
+fn fill(keep: *[dyn]Rest) {
+    let t = format("hello"); var rs: [dyn]Rest = []; rs.push(Rest { s: t[..], n: 1 });
+    var it = rs.iter();
+    let r = *it.next().unwrap();
+    r.keep(keep);
+}
+fn main() {
+    var keep: [dyn]Rest = [];
+    fill(&keep);
+    let junk = format("XXXXXXXXXXXXXXXXXXXXXXX");
+    print(keep[0].s, " ", junk, "\n");
+}
+// error: lt2_f_v02_blanket_iter_rest.kl:5:24: error: `Keep` can't be implemented for an `S`: an `impl` for a type parameter would be for every type (a blanket `impl`), which Kl doesn't have
