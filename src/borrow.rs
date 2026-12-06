@@ -1308,6 +1308,9 @@ struct Builder<'a> {
     place_ok: bool,
     hinfo: crate::own::HolderInfo,
     use_what: Option<String>,
+    /// Debug builds (milestone LT2x, X7's coverage walk, §38.36.6): the
+    /// holder-typed nodes `expr` or `place` reached, by address.
+    seen_holders: HashSet<usize>,
 }
 
 /// A view element of a tuple literal (milestone TH): its variable,
@@ -1832,6 +1835,7 @@ impl<'a> Builder<'a> {
             place_ok: false,
             hinfo: Default::default(),
             use_what: None,
+            seen_holders: HashSet::new(),
         };
         // Milestone LT2x (X5): is the function active? (Never one of a
         // program main compiles: each trigger is a form main refuses.)
@@ -1984,6 +1988,23 @@ impl<'a> Builder<'a> {
         if let (Some(v), true) = (v, b.view_like(&f.ret)) {
             let span = f.body.tail.as_ref().map_or(Span::default(), |t| t.span);
             b.emit(Ev::Ret(v, span));
+        }
+        // X7's coverage walk (debug builds, milestone LT2x): every holder-
+        // typed node of an active function was reached by `expr` (which
+        // confines it unless its parent permits) or by `place` (a borrow,
+        // the place rule; an element's store or read); else a form escaped
+        // the allow-list.
+        #[cfg(debug_assertions)]
+        if b.active {
+            let mut missed = Vec::new();
+            crate::own::walk_block(&f.body, &mut |e| {
+                if crate::types::holder_type(&e.ty) && !b.seen_holders.contains(&(e as *const hir::Expr as usize)) && !matches!(e.kind, H::Temp(..) | H::MoveOut(_)) {
+                    missed.push(e.span);
+                }
+            }, &mut |_| {});
+            for sp in missed {
+                b.errors.push(Diag::error(sp, "klc bug: a holder's use that X7 doesn't see (plan §38.36.6)"));
+            }
         }
         b.frames.clear();
         let exit = b.exit;
@@ -2763,6 +2784,10 @@ impl<'a> Builder<'a> {
                 }
                 // (Milestone LT2x: W1, a holder given to a local; else, for
                 // X7's message, where it goes.)
+                if cfg!(debug_assertions) && self.holder(&p.ty) {
+                    // (The assigned local itself: a W1 target, no use.)
+                    self.seen_holders.insert(p as *const hir::Expr as usize);
+                }
                 match &p.kind {
                     H::Local(id) => self.hold_ok = self.holder_local(*id),
                     H::Global(g) => self.use_what = Some(format!("it is stored in the top-level variable `{}`, which holds only `'static` values", crate::names::shown(&self.prog.globals[*g].name))),
@@ -3356,6 +3381,9 @@ impl<'a> Builder<'a> {
     /// The place a place expression names, evaluating what it needs (the
     /// views it goes through, its indexes).
     fn place(&mut self, e: &'a hir::Expr) -> Place {
+        if cfg!(debug_assertions) && self.active && crate::types::holder_type(&e.ty) {
+            self.seen_holders.insert(e as *const hir::Expr as usize);
+        }
         match &e.kind {
             H::Local(id) => Place::Path(Path { root: Root::Local(*id), proj: Vec::new() }),
             H::Global(g) => Place::Path(Path { root: Root::Global(*g), proj: Vec::new() }),
@@ -3667,6 +3695,9 @@ impl<'a> Builder<'a> {
         // `match` passes the permission to its tails (`trans_ok`).
         let ok = std::mem::take(&mut self.hold_ok);
         let hold = self.holder(&e.ty);
+        if cfg!(debug_assertions) && hold {
+            self.seen_holders.insert(e as *const hir::Expr as usize);
+        }
         let transparent = matches!(e.kind, H::Block(_) | H::If(..) | H::Match(..));
         if hold {
             self.trans_ok = ok;

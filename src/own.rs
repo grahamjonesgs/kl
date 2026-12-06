@@ -10,6 +10,7 @@ use crate::hir::{self, ExprKind as H, Func, Program, Stmt};
 use crate::types::Type;
 
 pub fn check(prog: &Program, diags: &mut Diags) {
+    HOLDERS.with(|h| h.borrow_mut().clear());
     // A C function (`extern fn`) has no body to check.
     for (id, f) in prog.funcs.iter().enumerate().filter(|(_, f)| !f.bodiless()) {
         StaticStrs::new(prog, f, id).run(diags);
@@ -29,11 +30,20 @@ pub struct HolderInfo {
     pub nonstatic: std::collections::HashSet<(u32, u32)>,
 }
 
+thread_local! {
+    /// What `run` worked out of each function's str holders, by the
+    /// function's address, for borrow.rs, which runs next on the same
+    /// program (milestone LT2x: no second fixpoint).
+    static HOLDERS: std::cell::RefCell<std::collections::HashMap<usize, HolderInfo>> = Default::default();
+}
+
 /// own.rs's judgement of function `id`'s str holders (borrow.rs asks it,
 /// milestone LT2x).
 pub fn holder_info(prog: &Program, f: &Func, id: &dyn Fn() -> usize, recheck: bool) -> HolderInfo {
-    let mut info = HolderInfo::default();
-    let d = prog.defs();
+    if let Some(i) = HOLDERS.with(|h| h.borrow_mut().remove(&(f as *const Func as usize))) {
+        return i;
+    }
+    let info = HolderInfo::default();
     // (Only a function with a str holder: most have none.)
     if !f.locals.iter().any(|l| crate::types::str_holder(&l.ty)) {
         let mut any = false;
@@ -44,19 +54,7 @@ pub fn holder_info(prog: &Program, f: &Func, id: &dyn Fn() -> usize, recheck: bo
     }
     let mut me = StaticStrs::with_mode(prog, f, id(), recheck);
     me.fixpoint();
-    info.dynamic = (0..f.locals.len()).filter(|&i| me.dynamic[i] && crate::types::str_holder(&f.locals[i].ty)).collect();
-    walk_block(&f.body, &mut |e| {
-        if crate::types::str_holder(&e.ty) && me.why_holder(e).is_some() {
-            info.dyn_exprs.insert((e.span.lo, e.span.hi));
-        }
-    }, &mut |_| {});
-    for (_, x) in me.holder_stores() {
-        if me.why(x).is_some() {
-            info.nonstatic.insert((x.span.lo, x.span.hi));
-        }
-    }
-    let _ = d;
-    info
+    me.info()
 }
 
 /// `check` of the functions `ids` only (milestone U: the instances), for
@@ -65,6 +63,9 @@ pub fn holder_info(prog: &Program, f: &Func, id: &dyn Fn() -> usize, recheck: bo
 /// and `next_back`) is static, an element of the `[dyn]str` or `box
 /// []str` the program gave by value (E3′). Release builds never run it.
 pub fn recheck_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
+    // (No entry of the whole program's check stays: mono.rs has made new
+    // functions since, at new addresses.)
+    HOLDERS.with(|h| h.borrow_mut().clear());
     for &id in ids {
         StaticStrs::with_mode(prog, &prog.funcs[id], id, true).run(diags);
     }
@@ -267,6 +268,23 @@ impl<'a> StaticStrs<'a> {
         any
     }
 
+    /// The holders' judgement once `fixpoint` has run (milestone LT2x).
+    fn info(&self) -> HolderInfo {
+        let f = self.f;
+        let mut info = HolderInfo { dynamic: (0..f.locals.len()).filter(|&i| self.dynamic[i] && crate::types::str_holder(&f.locals[i].ty)).collect(), ..Default::default() };
+        walk_block(&f.body, &mut |e| {
+            if crate::types::str_holder(&e.ty) && self.why_holder(e).is_some() {
+                info.dyn_exprs.insert((e.span.lo, e.span.hi));
+            }
+        }, &mut |_| {});
+        for (_, x) in self.holder_stores() {
+            if self.why(x).is_some() {
+                info.nonstatic.insert((x.span.lo, x.span.hi));
+            }
+        }
+        info
+    }
+
     fn fixpoint(&mut self) {
         let holders = self.has_holders();
         let stores = if holders { self.holder_stores() } else { Vec::new() };
@@ -348,8 +366,13 @@ impl<'a> StaticStrs<'a> {
     fn run(mut self, diags: &mut Diags) {
         self.fixpoint();
         // (Milestone LT2x, X4: stores into a holder local aren't errors,
-        // but raw-made text, LD587.)
-        let local_stores: std::collections::HashSet<usize> = (if self.has_holders() { self.holder_stores() } else { Vec::new() }).into_iter().map(|(_, x)| x as *const hir::Expr as usize).collect();
+        // but raw-made text, LD587; the judgement kept for borrow.rs.)
+        let holders = self.has_holders();
+        if holders {
+            let info = self.info();
+            HOLDERS.with(|h| h.borrow_mut().insert(self.f as *const Func as usize, info));
+        }
+        let local_stores: std::collections::HashSet<usize> = (if holders { self.holder_stores() } else { Vec::new() }).into_iter().map(|(_, x)| x as *const hir::Expr as usize).collect();
         let mut errs = Vec::new();
         walk_block(&self.f.body, &mut |e| self.stores_in(e, &mut errs), &mut |_| {});
         walk_block(&self.f.body, &mut |_| {}, &mut |s| {
