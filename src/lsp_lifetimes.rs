@@ -558,7 +558,7 @@ pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, St
     let fill_ok = view_ret && !trait_fn;
     let own_module = a.module.mods.at(fd.name.span.lo) == 0;
     if !own_module || (!fill_ok && !crate::names::regions::writes_lifetimes(fd)) {
-        return Some((super::signature(a, f), line(r, &fresh_names(r), &names, false, false)));
+        return Some((super::signature(a, f), line(r, &fresh_names(r), &names, &[], false)));
     }
     let defs = a.index.defs();
     let fresh = fresh_names(r);
@@ -669,7 +669,7 @@ pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, St
             Tok::Ident(w) if w == "where" && depth == 0 && from.is_none() => from = Some(t.span.lo),
             Tok::LBrace | Tok::Semi | Tok::Eof if depth == 0 => {
                 if let Some(lo) = from {
-                    wheres = format!(" {}", collapse(src_text(a, Span { lo, hi: t.span.lo })).trim_end_matches(','));
+                    wheres = format!(" {}", collapse(&without_comments(src_text(a, Span { lo, hi: t.span.lo }))).trim_end_matches(','));
                 }
                 break;
             }
@@ -700,7 +700,26 @@ pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, St
     let public = if f.method.as_ref().is_some_and(|m| m.public) { "pub " } else { "" };
     let test = if f.test { "test " } else { "" };
     let sig = format!("{public}{uns}{abi}{test}fn {}{gens}({}){ret}{wheres}", f.name, ps.join(", "));
-    Some((sig, line(r, &fresh, &names, fill_ok, e6_written)))
+    Some((sig, line(r, &fresh, &names, &used_fresh, e6_written)))
+}
+
+/// `s` without its comments (`//` to the line's end, `/* .. */`).
+fn without_comments(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while !rest.is_empty() {
+        if let Some(r) = rest.strip_prefix("//") {
+            rest = r.find('\n').map_or("", |i| &r[i..]);
+        } else if let Some(r) = rest.strip_prefix("/*") {
+            rest = r.find("*/").map_or("", |i| &r[i + 2..]);
+            out.push(' ');
+        } else {
+            let c = rest.chars().next().unwrap();
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
 }
 
 /// A generics list's entries (split at its top-level commas).
@@ -729,7 +748,7 @@ fn split_top(s: &str) -> Vec<String> {
 
 /// The hover's line: each parameter's lifetimes and the result's, the
 /// relations between named ones, and which are elided.
-fn line(r: &FnRegions, fresh: &[Option<String>], names: &[String], list_elided: bool, e6_written: bool) -> String {
+fn line(r: &FnRegions, fresh: &[Option<String>], names: &[String], shown_elided: &[u32], e6_written: bool) -> String {
     let set = |ls: &[u32]| ls.iter().map(|&l| format!("'{}", shown(r, fresh, l))).collect::<Vec<_>>().join(" + ");
     let mut ps = Vec::new();
     for (k, n) in names.iter().enumerate() {
@@ -760,8 +779,9 @@ fn line(r: &FnRegions, fresh: &[Option<String>], names: &[String], list_elided: 
     }
     let rel = if rel.is_empty() { String::new() } else { format!(" (where {})", rel.join(", ")) };
     let mut out = if ps.is_empty() && ret.is_empty() { String::new() } else { format!("lifetimes: {}{ret}{rel}", ps.join("; ")) };
-    let all_elided: Vec<String> = (0..r.names.len()).filter(|&l| fresh.get(l).is_some_and(|x| x.is_some())).map(|l| format!("`'{}`", shown(r, fresh, l as u32))).collect();
-    if list_elided && !all_elided.is_empty() {
+    // (The elided lifetimes the signature shows by name, LT3a3.)
+    let all_elided: Vec<String> = shown_elided.iter().map(|&l| format!("`'{}`", shown(r, fresh, l))).collect();
+    if !all_elided.is_empty() {
         out = format!("{out}\n\nelided lifetimes, named here: {}", all_elided.join(", "));
     }
     out
