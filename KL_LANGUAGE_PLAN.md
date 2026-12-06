@@ -46825,7 +46825,7 @@ suites' findings), LT3b-5 (docs, this record).
 - **LT3b-3, the tests.** tests/run lt3b_* (7) and tests/fail lt3b_* (18,
   M9's absent note as `// no-error:`); src/lt3b_tests.rs (10 unit tests,
   each changed text in full, every suggested signature compiled); lsp_tests
-  `lt3b_*` (6) and doc_tests `lt3b_*` (2); vscode-test e2e (3 checks);
+  `lt3b_*` (5; 6 with LT3b-6's) and doc_tests `lt3b_*` (2); vscode-test e2e (3 checks);
   tests/ir.sums +21 lines (the 7 programs on three targets), none changed.
 - **LT3b-4, the suites' findings.** The re-analysis structure above, and
   lt2_tests' r9_walk and fix_round_1 expecting M8's and M1's texts (unit
@@ -46897,3 +46897,55 @@ closures' names as `{closure}`, its cost a re-analysis per request with
 such an error; H2's lookup takes the first entry at a span (a type's
 entries at one span are its one resolution, so repeats are equal); g08's
 reason corrected (§38.34.11).
+
+#### 38.34.13 LT3b-6: the built review's findings
+
+The built review (~/.cache/kl-lt3b-review/built/review.md: 0 BLOCKER, 0
+MAJOR, 2 MINOR, 12 NIT) found the governing rule held on its own cmp.py
+run, the checker changes text-only, G debug-only, the tools working (8,800
+fuzzed requests on deep programs with the debug klc, no panic or stack
+problem), and no quick fix that made a refused program. LT3b-6 a06cdb6:
+- **MINOR 1.** M1's head fell back to the `impl`'s argument, so a program's
+  own view-struct iterator (`Words`, alone or under `map`, `enumerate`,
+  `take`) behind `*dyn Iterator` was called "klc's borrowing iterator".
+  When the coerced type holds none of klc's (`types::borrowing_iters` is
+  empty) dyn_.rs now calls `type_arg_ok` as main did: main's text, the same
+  one error (tests/fail lt3b_m1_own_iter_dyn, three errors identical to
+  main's; lt3b_tests `review_minors`).
+- **MINOR 2.** Where the refused type argument is given to klc's own
+  generic code (`peek`, `extend`, the prelude's `zip` a program overrides),
+  a function of the sequence would meet the same refusal inside: LT2u's
+  help is then "collect the values and pass an owning iterator
+  (`xs.into_iter()`)" only. `targs_ok` sets `Globals::lib_callee` from the
+  callee's module (a library one) for `type_arg_ok`'s help, and clears it
+  after. c01, c15 and h01 change their help again (all among the 22); the
+  form is compiled in `review_minors` (`v.into_iter().peekable()`,
+  `w.extend(u.into_iter())`).
+- **NITs fixed:** (1) H2 skips a parameter given a parameter of its name
+  (`A = A` in `impl<A, B> Pair<A, B>`); (2) `s.bytes() -> iter.Bytes` is
+  shown once, not again as its generic form; (3) H4 says "the sequences
+  they iterate" for two or more; (4) a `zip` of two equal sequences names
+  both (`types::borrowing_iters_all`); (5) QF2 on `String`'s `len`; (6)
+  QF1's `partition` retypes only the annotation of the `let` its call ends
+  (not another statement's on the line); (8) the extension's README says
+  "no new error"; (9) chapter 21 quotes both of M1's heads; (10) the
+  lsp_tests count; (12) M1's help writes `let t: i64 = c.sum();` (a bare
+  `c.sum()` can't infer `S`). Tests: lsp_tests `lt3b_review_nits`.
+- **NITs recorded, not changed:** (7) with `let ww = o.w; ww.push(4)` the
+  access through a named copy of a part gets no M3 note (`struct_part`
+  needs a temporary between the view and the struct's variable), and the
+  loan-side note explains the other view; true, and the help applied
+  compiles (the review's m3c2). (11) vscode-test's e2e checks the fixes'
+  edited text, not that the diagnostics are gone; lsp_tests' `fix1` checks
+  that for each fix. The observation (klc doc --lib's impl anchors move
+  with any comment edit of an earlier library file) is `klc doc`'s since
+  milestone G, not LT3b's.
+
+**Checks** (LT3b-6, OLD = klc-main-b0f over b0f1516's tree and guide):
+cmp.py: 2,334 programs, 14,289 builds, 0 newly refused, 0 IR
+differences, diagnostics different in 66 builds of the same 22 programs
+(the list of §38.34.5 unchanged). The tests/fail outputs: the same 22 programs differ from main;
+since LT3b-2 only c01, c15, h01 (MINOR 2) and o01, lt2_f_dyn_coerce (the
+`c.sum()` example) changed again. `cargo test` release and debug: 304
+unit tests + 12,549 suite programs passed each; vscode-test 95 + 13 + 61;
+tests/ir.sums unchanged since LT3b-3 (+21 against main, none removed).

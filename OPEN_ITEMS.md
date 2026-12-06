@@ -2438,6 +2438,16 @@ follow-ups; nothing newly accepted or refused, no IR change.
   - Size ≈ +753 src (estimate ≈ +555: the shared help rule and M3's two
     sides), tests +393 lines and 25 programs. Open: none new; the readable
     private `s` (§2) stays.
+  - **LT3b-6** (a06cdb6; plan §38.34.13; the built review: 0 BLOCKER, 0
+    MAJOR, 2 MINOR, 12 NIT): a program's own view-struct iterator behind
+    `*dyn Iterator` keeps main's text (MINOR 1, tests/fail
+    lt3b_m1_own_iter_dyn); LT2u's help at klc's own generic code offers
+    only collecting (MINOR 2: c01, c15, h01); NITs 1–6, 8–10, 12 fixed, 7
+    and 11 recorded. cmp.py: 0 newly refused, 0 IR differences, the same 22
+    programs; cargo test release and debug 304 + 12,549; vscode-test 95 +
+    13 + 61; ir.sums unchanged since LT3b-3. No new kits (the delta board
+    runs da7b8a1's; LT3b-6 changes messages of refused programs and the
+    language server only).
 
 ## 2. Open: the language
 
