@@ -202,7 +202,7 @@ fn f5_local_into_callers_param_refused() {
 
 #[test]
 fn f5_unrelated_lifetime_refused() {
-    refused_with(&format!("{S}fn relay<'a, 'b>(p: *S<'a>, u: str<'b>) {{ p.set(u); }}\nfn main() {{}}"), "isn't known to outlive");
+    refused_with(&format!("{S}fn relay<'a, 'b>(p: *S<'a>, u: str<'b>) {{ p.set(u); }}\nfn main() {{}}"), "aren't known to outlive");
 }
 
 #[test]

@@ -1204,9 +1204,9 @@ impl<'a> Loans<'a> {
             Ev::Apart(a, b, span) if check => self.apart_swap(st, *a, *b, *span, &mut errs),
             Ev::Merge { lent } => self.merge(st, lent),
             // (Milestone LT1+, F2: a store's flow only where F1 made it one.)
-            Ev::Flow { lent, from, held, span, store, callee } => {
+            Ev::Flow { lent, from, span, store, callee } => {
                 let apply = !*store || (i > 0 && self.store_is_flow(st, &cfg.blocks[b].evs[i - 1]));
-                if apply && let Some(e) = self.flow(st, lent, from, held, *span, *store, callee.as_deref(), check) {
+                if apply && let Some(e) = self.flow(st, lent, from, &cfg.held_pairs, *span, *store, callee.as_deref(), check) {
                     errs.push(e);
                 }
             }

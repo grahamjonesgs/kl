@@ -1866,10 +1866,11 @@ adds the value's loans to the local's. The views an owner holds are one
 holder, so a value given it must not overlap what it already holds where
 one of the two is writable (`ps.push(&x); ps.push(&x)` with `ps:
 [dyn]*i64` is refused: two writable views of `x`, Rust's E0499). Through
-a view of the owner (`w: *[dyn]Word`) only static values go in: whoever
-lent the view knows only the loans it carried (storing through a view
-needs a setter's store effects, which Kl doesn't have yet). `swap` of two local
-owners exchanges their values and loans; `take` of one, `swap` through a
+a view of the owner (`w: *[dyn]Word<'a>`) a value goes in when its lifetime
+outlives the owner's elements' (a setter, below: `fn add<'a>(w:
+*[dyn]Word<'a>, x: Word<'a>) { w.push(x); }`). `swap` of two local
+owners exchanges their values and loans; `take` of one gives its value
+and loans and leaves it empty; `swap` through a
 view of one, `pop`, `remove`, `swap_remove`, `extend`, `into_iter()` and
 `for x in words` by value are refused: loop over `&words` (each `w` is a
 view of an element, holding what the owner holds, so `for x in &ws {
@@ -2377,6 +2378,68 @@ fn main() {}
 error: `'a` isn't declared: add it to the function's generics, `fn pick<'a>`
 ```
 
+### Setters
+
+A method may store another value's views through `self` when the value's
+lifetime outlives what `self` holds: name it with the struct's lifetime,
+as Rust does.
+
+```kl
+struct Lexer<'a> { src: str, pos: i64 }
+
+impl Lexer {
+    fn reset(var self, text: str<'a>) { self.src = text; self.pos = 0; }
+}
+
+fn main() {
+    let a = format("first");
+    let b = format("second");
+    var lx = Lexer { src: a[..], pos: 0 };
+    lx.reset(b[..]);
+    print(lx.src, "\n");
+}
+```
+```text output
+second
+```
+
+The call keeps `lx` holding `b`'s view as well as `a`'s, so neither may
+change or go while `lx` is used:
+
+```kl fail
+struct Lexer<'a> { src: str, pos: i64 }
+
+impl Lexer {
+    fn reset(var self, text: str<'a>) { self.src = text; self.pos = 0; }
+}
+
+fn main() {
+    let a = format("first");
+    var lx = Lexer { src: a[..], pos: 0 };
+    {
+        let b = format("second");
+        lx.reset(b[..]);
+    }
+    print(lx.src, "\n");
+}
+```
+```text error
+error: `b` is dropped here, at the end of its block, while a view of it is in use
+```
+
+A parameter whose lifetime is elided (`text: str`) can't be stored there:
+its lifetime isn't known to outlive `'a`. The same holds for a free
+function (`fn put<'a>(l: *Lexer<'a>, t: str<'a>)`), for one storing a
+writable view (`t: *'a [dyn]i64`), for a store across a two-lifetime
+struct's lifetimes under a bound (`'b: 'a`), and for a push through a
+view of an owner (`w: *[dyn]Word<'a>`). Nothing marks such a function: the
+compiler finds the store, and a caller assumes the function may store
+any argument whose lifetime outlives the place, as Rust's signature says
+(hover shows it). Such a function is called only directly: not through a
+function value, and not from a closure or a trait's method on what they
+capture or receive. A store through a local view (`let q = &lx; q.src =
+t[..]`) is followed in the same function.
+
 ### Not yet
 
 This version takes one or two lifetimes per struct or enum, and the forms
@@ -2423,10 +2486,8 @@ error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
 - A lifetime in a global's type, in a `fn` type, in a `where` clause's
   type or a bound's arguments (`where *'a const T: Copy`), and `'static` in
   a struct's field; a bound `'x: 'static` (write `'static` instead).
-- A signature that stores one argument's views into another through a
-  view: `fn set(var self, t: str<'a>) { self.s = t }` stays refused (a
-  store of another value's views; one from another of the struct's own
-  parts is the peek's, above).
+- A store into a parameter's target in a trait's method, a closure or an
+  `export fn`, and a function value of a setter (below).
 
 Some forms are errors outright: a lifetime on a `box` or a raw pointer.
 

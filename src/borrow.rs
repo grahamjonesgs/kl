@@ -969,14 +969,14 @@ pub enum Ev {
     HeldWrite { new: Option<Var>, via: Var, path: Vec<u32>, span: Span, dest: String, src: Option<String>, holder: String, ty: String, static_only: bool, leaf: Option<Vec<u32>>, target: Option<Type>, view: Option<Var> },
     /// A flow (milestone LT1+, plan §38.35 F2): what `from` holds joins every
     /// variable that may read what `lent`'s writable loans reach (the write
-    /// closure `Λw`: marked locals, views of them, and `held`'s snapshots of
-    /// those), whose records are forgotten. `store`: right after an F1
+    /// closure `Λw`: marked locals, views of them, and `Cfg::held_pairs`'
+    /// snapshots of those), whose records are forgotten. `store`: right after an F1
     /// `HeldWrite`, applied only where that store is a flow (F1 accepts
     /// it); else at a direct call of a flowing function (F4), always.
     /// A parameter root of `Λw` is F5's: the flowed loans must live for
     /// what it points to (`dest`, the lifetimes there), and the function
     /// flows (F3).
-    Flow { lent: Vec<Var>, from: Vec<Var>, held: Vec<(Var, Var)>, span: Span, store: bool, callee: Option<String> },
+    Flow { lent: Vec<Var>, from: Vec<Var>, span: Span, store: bool, callee: Option<String> },
     /// A use of a view of a view struct that needs its `held_of`, which
     /// borrow.rs couldn't find (milestone V-b, VB39): an error, failing
     /// closed. (Never made by a program the tests have: a klc bug in a
@@ -1172,6 +1172,10 @@ pub struct Cfg {
     /// Each local's variable (milestone LT1x, R4: `Ev::Merge`'s lent
     /// closure follows a loan rooted at a local to what that local holds).
     pub local_var: Vec<Option<Var>>,
+    /// Each view and its hidden held snapshot (milestone LT1+, F2's link):
+    /// `held_of`'s pairs, the view locals' and the parameters'. Read only
+    /// by `Ev::Flow`.
+    pub held_pairs: Vec<(Var, Var)>,
 }
 
 /// What runs at a scope's exits (milestone A): its deferred statements
@@ -1305,6 +1309,8 @@ struct Builder<'a> {
     /// LT1+, plan §38.35 F3): a direct call of one is followed by
     /// `Ev::Flow`s routed by its signature (F4), in place of the merge.
     flowing: &'a BTreeSet<usize>,
+    /// Was an `Ev::Flow` emitted (milestone LT1+)?
+    any_flow: bool,
     /// Each owning temporary's (or value in flight's) variable, by its
     /// root number (milestone V-b: its drop may use its views, VB56).
     temp_vars: HashMap<u32, Var>,
@@ -1847,6 +1853,7 @@ impl<'a> Builder<'a> {
             classes,
             xpart,
             flowing,
+            any_flow: false,
             temp_vars: HashMap::new(),
             capture_held: HashMap::new(),
             drop_held: None,
@@ -1982,6 +1989,7 @@ impl<'a> Builder<'a> {
         b.frames.clear();
         let exit = b.exit;
         b.goto(exit);
+        let held_pairs = if b.any_flow { b.held_pairs() } else { Vec::new() };
         let mut bases = b.bases;
         bases.resize(b.vars.len(), None);
         Cfg {
@@ -2000,6 +2008,7 @@ impl<'a> Builder<'a> {
             per_loan: b.per_loan,
             lit_names: b.lit_names,
             local_var: b.local_var,
+            held_pairs,
         }
     }
 
@@ -2260,6 +2269,12 @@ impl<'a> Builder<'a> {
     /// known here (`held_of`'s, the view locals', the parameters'): each
     /// (view, snapshot) pair, for the link.
     fn emit_flow(&mut self, lent: Vec<Var>, from: Vec<Var>, span: Span, store: bool, callee: Option<String>) {
+        self.any_flow = true;
+        self.emit(Ev::Flow { lent, from, span, store, callee });
+    }
+
+    /// F2's link (milestone LT1+): each view and its held snapshot.
+    fn held_pairs(&self) -> Vec<(Var, Var)> {
         let mut held: Vec<(Var, Var)> = self.held_of.iter().map(|(v, h)| (*v, *h)).collect();
         for (id, x) in self.local_vs.iter().enumerate() {
             if let Some((h, pl)) = x {
@@ -2271,7 +2286,7 @@ impl<'a> Builder<'a> {
         }
         held.sort_unstable();
         held.dedup();
-        self.emit(Ev::Flow { lent, from, held, span, store, callee });
+        held
     }
 
     /// `Ev::Fresh(v)`, in a program with a view struct (Vbf-22).

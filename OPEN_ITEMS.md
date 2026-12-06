@@ -2562,6 +2562,19 @@ provenance note) and the guide's "Setters" and "Pointers to views".
   step 3 a debug check. Corpus 146; size ≈ +2,075 src, +440 unit (1.48×).
 - **LT1p-0d** (round 2: BLOCKER B): only F8 views mix in a local, a join or
   a writable F8 result (LD544); V14 by induction. Corpus 150.
+- **LT1p-0e** (round 3: BLOCKER C): writable F8 positions only at the top of
+  a parameter or result, a signature check (LD545).
+- **LT1+ built in part** (LT1p-1 cc18dcb, LT1p-2; plan §38.35.15, LD546–LD549):
+  F1–F7 (setters, local flows, owner stores and view-struct swaps through
+  views, `take` of locals), F10's texts, T1's hover, the guide's "Setters".
+  **Not built: LT1p-c** (F8 `&` of view-holding places, F9, LD532,
+  LD542–LD545) and T3, T4, T6 (LD548): main's refusals stand there. cmp.py
+  (OLD klc-main-6626, maintree main): 0 newly refused, 0 IR differences,
+  diagnostics in 27 tests/fail programs (§38.35.15's list). Corpora: the 68
+  setters 39/29 as rustc; 1,748 corpus programs, 41 newly accepted, all
+  rustc-accepted but b_append_via_copy_none (LD541's class). Kl-only:
+  k01 (LD536), lts_append_via_copy_none (LD541), s05 (LD546), s23 (LD547).
+  Compile time: instruction counts on big201–203 equal to main's (−0.02%).
 
 **The process sped up (Graham, 2026-12-06: "Let's do 1, 2, 3 and 4. We
 can see if there is a budget issue in 24 hours of working"):**
