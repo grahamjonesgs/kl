@@ -915,7 +915,10 @@ impl Server {
             if let Def::Builtin(b) = def
                 && let Some(inst) = iter::builtin_instance(a, span, b)
             {
-                t = format!("{inst}\n\n---\n\ngeneric form:\n\n{t}");
+                // (`s.bytes() -> iter.Bytes` is its own generic form: the
+                // built review's NIT 2.)
+                let same = crate::doc_builtins::lsp(b).is_some_and(|(sig, _)| inst.starts_with(&md_code(sig)));
+                t = if same { format!("{inst}\n\n{}", t.split_once("\n\n").map_or("", |x| x.1)) } else { format!("{inst}\n\n---\n\ngeneric form:\n\n{t}") };
             }
             // A use of a generic item: the type arguments it gives
             // (milestone U), `T = i64`.
@@ -925,7 +928,10 @@ impl Server {
                 // (A trait's parameter whose name a shown type has too, `T`
                 // of `Into<T>` beside a function's `T`, is `Into.T`: the
                 // verification's NIT 18.)
-                let shown: Vec<(usize, String, String)> = targs.iter().filter(|(p, ty)| *ty != Type::Param(*p)).map(|(p, ty)| (*p, a.index.params.get(*p).map_or("?".to_string(), |x| x.name.clone()), show(a, ty))).collect();
+                // (Nor a parameter of the same name, `A = A` in `impl<A>
+                // Pair<A>`: milestone LT3b, the built review's NIT 1.)
+                let same_name = |p: usize, ty: &Type| matches!(ty, Type::Param(q) if a.index.params.get(*q).map(|x| &x.name) == a.index.params.get(p).map(|x| &x.name));
+                let shown: Vec<(usize, String, String)> = targs.iter().filter(|(p, ty)| *ty != Type::Param(*p) && !same_name(*p, ty)).map(|(p, ty)| (*p, a.index.params.get(*p).map_or("?".to_string(), |x| x.name.clone()), show(a, ty))).collect();
                 let each: Vec<String> = shown
                     .iter()
                     .map(|(p, n, ty)| {
@@ -1589,11 +1595,13 @@ fn view_instance_text(a: &Analysis, t: &Type) -> Option<String> {
     // The borrowing iterators it holds (milestone LT3b, H4, LD454),
     // before its closures.
     let its = iter::held_iterators(a, t);
-    let held_its = !its.is_empty();
+    let held_its = crate::types::borrowing_iters_all(t, &a.index.defs()).len();
     let parts: Vec<String> = its.into_iter().chain(parts).collect();
     let mut out = if parts.is_empty() { "a view: its type arguments hold views".to_string() } else { format!("a view: it holds {}", parts.join("; ")) };
-    if held_its {
-        out.push_str("; while it may be used, the sequence it iterates can't be changed or freed");
+    match held_its {
+        0 => {}
+        1 => out.push_str("; while it may be used, the sequence it iterates can't be changed or freed"),
+        _ => out.push_str("; while it may be used, the sequences they iterate can't be changed or freed"),
     }
     if !viewed.is_empty() {
         let names: Vec<String> = viewed.iter().map(|n| format!("`{n}`")).collect();

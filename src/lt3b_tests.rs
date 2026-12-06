@@ -49,7 +49,7 @@ fn m1_trait_object_text() {
     has(x01, &[
         "error: not yet: a trait object of `iter.Copied<iter.Iter<i64>, i64>`: it holds klc's borrowing iterator `iter.Iter<i64>`",
         "a call through a trait object runs an `impl` klc can't follow for the views it carries",
-        "help: call its methods directly (`c.next()`, `c.sum()`), or write the function for the sequence (`fn f(xs: []const i64)`, with `xs.iter()` inside) and apply the adapters inside, or collect the values and pass an owning iterator (`f(xs.into_iter())`)",
+        "help: call its methods directly (`c.next()`, `let t: i64 = c.sum();`), or write the function for the sequence (`fn f(xs: []const i64)`, with `xs.iter()` inside) and apply the adapters inside, or collect the values and pass an owning iterator (`f(xs.into_iter())`)",
     ]);
     lacks(x01, &["a type parameter stands for"]);
     let bytes = "fn total(it: *dyn Iterator<Item = i64>) -> i64 { var s = 0; while let Some(x) = it.next() { s += x; } s }\nfn main() {\n    let t = format(\"abc\");\n    var m = t.bytes().map(|b| b as i64);\n    print(total(&m), \"\\n\");\n}\n";
@@ -181,4 +181,21 @@ fn m3_struct_parts() {
     has(l4, &["the view taken here may view `v1`: it is made through a part of `o`, and an `O` keeps the views of all its parts in one lifetime"]);
     let s16 = "struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }\nimpl S { fn perm(var self) { self.r1 = self.r2; } }\nfn main() {\n    var v1: [dyn]i64 = []; v1.push(1);\n    var v2: [dyn]i64 = []; v2.push(2);\n    let w: *[dyn]i64 = &v2;\n    var t = (S { r1: &v1, r2: w }, 0);\n    t.0.perm();\n    let r: *const i64 = &t.0.r1[0];\n    w.push(5);\n    print(*r, \"\\n\");\n}\n";
     lacks(s16, &["keeps the views of all its parts in one lifetime", "two lifetimes"]);
+}
+
+/// The built review's MINORs (LT3b-6): a program's own view-struct
+/// iterator behind `*dyn Iterator` keeps main's text (MINOR 1); LT2u's
+/// help at klc's own generic code offers only collecting (MINOR 2); a
+/// `zip` of two equal sequences names both (NIT 4).
+#[test]
+fn review_minors() {
+    let own = "struct Words<'a> { src: str, pos: i64 }\nimpl Iterator for Words {\n    type Item = i64;\n    fn next(var self) -> Option<i64> { if self.pos >= self.src.len { return None; } self.pos += 1; Some(self.pos) }\n}\nfn total(it: *dyn Iterator<Item = i64>) -> i64 { var s = 0; while let Some(x) = it.next() { s += x; } s }\nfn main() {\n    let t = format(\"abc\");\n    var m = Words { src: t[..], pos: 0 }.map(|x| x * 2);\n    print(total(&m), \"\\n\");\n}\n";
+    has(own, &["error: `Words` holds a view, and a type parameter stands for a type that can be stored"]);
+    lacks(own, &["klc's borrowing iterator"]);
+    let peek = "fn main() {\n    var v: [dyn]i64 = [];\n    v.push(3);\n    var pk = v.iter().peekable();\n    let a = **pk.peek().unwrap();\n    print(a, \"\\n\");\n}\n";
+    has(peek, &["help: collect the values and pass an owning iterator (`xs.into_iter()`)"]);
+    lacks(peek, &["write the function"]);
+    ok("fn main() {\n    var v: [dyn]i64 = [];\n    v.push(3);\n    var u: [dyn]i64 = [];\n    u.push(4);\n    var pk = v.into_iter().peekable();\n    let a = *pk.peek().unwrap();\n    var w: [dyn]i64 = [];\n    w.extend(u.into_iter());\n    print(a, w.len, \"\\n\");\n}\n");
+    let zip = "fn count_all<I: Iterator>(it: I) -> i64 { var n = 0; for x in it { n += 1; } n }\nfn main() {\n    var v: [dyn]i64 = []; v.push(1);\n    var w: [dyn]i64 = []; w.push(2);\n    print(count_all(v.iter().zip(w.iter())), \"\\n\");\n}\n";
+    has(zip, &["write the function for the sequences (`fn f(xs: []const i64)`, with `xs.iter()` inside; `fn f(xs: []const i64)`, with `xs.iter()` inside)"]);
 }

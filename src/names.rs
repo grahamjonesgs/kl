@@ -291,6 +291,11 @@ pub struct Globals {
     /// The admissions of plain view type arguments made so far (milestone
     /// LT2, check/plainargs.rs), moved into `Program::admitted`.
     pub admitted: RefCell<crate::hir::Admitted>,
+    /// The type arguments `type_arg_ok` judges are a call's of klc's own
+    /// generic code (milestone LT3b, the built review's MINOR 2): LT2u's
+    /// help then offers only collecting (a function of the sequence would
+    /// meet the same refusal inside).
+    pub lib_callee: std::cell::Cell<bool>,
     /// Milestone LT1b-2 (plan §38.30.3 D1): each two-lifetime
     /// declaration's leaves, moved into `Program::lt_leaves`.
     pub lt_leaves: HashMap<regions::DeclKey, Vec<(Vec<u32>, u8)>>,
@@ -995,7 +1000,8 @@ impl Globals {
                     // (Milestone LT3b, M2, LD463: only signatures Kl takes.)
                     let defs = self.defs();
                     let storable = |x: &Type| storable_arg(x, &defs).is_ok();
-                    let h = crate::types::iter_fn_help(t, &defs, &storable).unwrap_or_else(|| "collect the values and pass an owning iterator (`f(xs.into_iter())`)".to_string());
+                    let collect = "collect the values and pass an owning iterator (`xs.into_iter()`)";
+                    let h = if self.lib_callee.get() { collect.to_string() } else { crate::types::iter_fn_help(t, &defs, &storable).unwrap_or_else(|| collect.to_string()) };
                     d.note(None, "klc's borrowing iterators (`iter()`, `bytes()`, `copied()`) reach klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.29, LT2u)").help(h)
                 } else {
                     d.help(help)
@@ -1648,6 +1654,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         index_calls: RefCell::new(Vec::new()),
         call_ids: std::cell::Cell::new(0),
         admitted: RefCell::new(Default::default()),
+        lib_callee: std::cell::Cell::new(false),
         lt_leaves: HashMap::new(),
         proj_stops: Vec::new(),
         names_cache: RefCell::new(HashMap::new()),

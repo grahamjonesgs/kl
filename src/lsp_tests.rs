@@ -2665,3 +2665,24 @@ fn lt3b_deref_twice() {
     let t = fix1("fn main() {\n    var ps: [dyn](i64, i64) = [];\n    ps.push((1, 2));\n    let n = ps.iter().filter(|p| p.0 > 0).count();\n    print(n, \"\\n\");\n}\n", "has no field `0`", title);
     assert!(t.contains("filter(|p| (*p).0 > 0)"), "{t}");
 }
+
+/// The built review's NITs (LT3b-6): QF2 on a `String`'s `len`; QF1's
+/// `partition` retypes only its own `let`; H2 skips `A = A`; `bytes()`
+/// isn't shown twice; a `zip`'s two sequences in the plural.
+#[test]
+fn lt3b_review_nits() {
+    let t = fix1("fn main() {\n    var ws: [dyn]String = [];\n    ws.push(format(\"ab\"));\n    let n = ws.iter().filter(|w| w.len > 1).count();\n    print(n, \"\\n\");\n}\n", "has no field `len`", "read through both views");
+    assert!(t.contains("filter(|w| (*w).len > 1)"), "{t}");
+    let t = fix1("fn main() {\n    var v: [dyn]str = [];\n    v.push(\"a\");\n    v.push(\"bb\");\n    let p: [dyn]str = []; let (a, b) = v.iter().copied().partition(|w| w.len > 1);\n    print(a.len, b.len, p.len, \"\\n\");\n}\n", "would put views in `[dyn]str`", "collect `String`s");
+    assert!(t.contains("let p: [dyn]str = []; let (a, b) = v.iter().copied().map(|s| format(s)).partition("), "{t}");
+    let prog = "struct Pair<A, B> { a: A, b: B }\nimpl<A, B> Pair<A, B> {\n    fn mk(a: A, b: B) -> Pair<A, B> { Pair { a: a, b: b } }\n}\nfn main() {\n    var v: [dyn]i64 = [];\n    v.push(1);\n    var w: [dyn]i64 = [];\n    w.push(2);\n    let z = v.iter().zip(w.iter());\n    let p: Pair<i64, bool> = Pair.mk(1, true);\n    print(p.a, z.count(), \"ab\".bytes().count(), \"\\n\");\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, prog);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let t = hover_at(&mut h, prog, "Pair<A, B> {", 0);
+    assert!(!t.contains("A = A"), "{t}");
+    let t = hover_at(&mut h, prog, "bytes()", 1);
+    assert!(t.contains("s.bytes() -> iter.Bytes") && !t.contains("generic form"), "{t}");
+    let t = hover_at(&mut h, prog, "z = v", 0);
+    assert!(t.contains("the sequences they iterate can't be changed or freed"), "{t}");
+}

@@ -298,20 +298,26 @@ impl FnChecker<'_> {
                 for inst in std::iter::once(&dt.inst).chain(dt.supers.iter()) {
                     if let Some((_, map)) = crate::gtraits::impl_for_inst(&s, inst, &d) {
                         for (_, t) in &map {
+                            // (No borrowing iterator of klc's in it: a
+                            // program's own view-struct iterator, main's
+                            // text, the built review's MINOR 1.)
+                            if super::plainargs::is_pva(t, &d) && crate::types::borrowing_iters(&s, &d).is_empty() && !self.g.type_arg_ok(t, span, self.diags) {
+                                return err_expr(span);
+                            }
                             if super::plainargs::is_pva(t, &d) && crate::check::ops::storable_arg(t, &d).is_err() {
                                 // Its own text (milestone LT3b, M1, LD462):
                                 // nothing here is a type parameter of the
                                 // program's.
                                 // (Named by the borrowing iterator it holds,
                                 // `iter.Bytes` under `Enumerate<Bytes>`.)
-                                let b = crate::types::borrowing_iters(&s, &d).into_iter().next().unwrap_or_else(|| t.clone());
+                                let Some(b) = crate::types::borrowing_iters(&s, &d).into_iter().next() else { return err_expr(span) };
                                 let (ss, bs) = (self.show(&s).to_string(), self.show(&b).to_string());
                                 let head = if s == b { format!("not yet: a trait object of klc's borrowing iterator `{bs}`") } else { format!("not yet: a trait object of `{ss}`: it holds klc's borrowing iterator `{bs}`") };
                                 let storable = |x: &Type| crate::check::ops::storable_arg(x, &d).is_ok();
                                 let mut dg = Diag::error(span, head).note(None, "a call through a trait object runs an `impl` klc can't follow for the views it carries: klc's borrowing iterators reach klc's adapters and consumers only by direct calls (plan §38.29, LD241)");
                                 match crate::types::iter_fn_help(&s, &d, &storable) {
-                                    Some(h) => dg = dg.help(format!("call its methods directly (`c.next()`, `c.sum()`), or {h}")),
-                                    None => dg = dg.help("call its methods directly (`c.next()`, `c.sum()`)"),
+                                    Some(h) => dg = dg.help(format!("call its methods directly (`c.next()`, `let t: i64 = c.sum();`), or {h}")),
+                                    None => dg = dg.help("call its methods directly (`c.next()`, `let t: i64 = c.sum();`)"),
                                 }
                                 self.diags.push(dg);
                                 return err_expr(span);

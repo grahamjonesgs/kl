@@ -691,7 +691,13 @@ impl FnChecker<'_> {
         // The call these type arguments are given at, if it may admit a
         // plain view (milestone LT2, check/plainargs.rs): only at the final
         // fallthrough, where U would refuse it (LD238).
-        let at = self.admit_live.take().and_then(|(f, c, all)| self.admit_ctx_for(f, c, all.as_deref().unwrap_or(targs)));
+        let live = self.admit_live.take();
+        // (Klc's own generic code, LT3b: LT2u's help, collect only.)
+        self.g.lib_callee.set(live.as_ref().is_some_and(|(f, ..)| {
+            let at = self.g.funcs[*f].span.lo;
+            self.g.mods.list.get(self.g.mods.at(at)).is_some_and(|m| m.builtin)
+        }));
+        let at = live.and_then(|(f, c, all)| self.admit_ctx_for(f, c, all.as_deref().unwrap_or(targs)));
         let exempt = |c: &Self, t: &Type| {
             if cfg!(debug_assertions)
                 && let Some(at) = &at
@@ -759,6 +765,7 @@ impl FnChecker<'_> {
             }
             ok &= self.g.type_arg_ok(t, span, self.diags);
         }
+        self.g.lib_callee.set(false);
         ok
     }
 

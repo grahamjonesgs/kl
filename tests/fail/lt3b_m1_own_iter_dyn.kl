@@ -1,0 +1,22 @@
+// Milestone LT3b-6 (the built review's MINOR 1): a program's own view-struct
+// iterator (`Words`) behind `*dyn Iterator`, alone or in klc's adapters,
+// keeps main's text: it isn't one of klc's borrowing iterators.
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = i64;
+    fn next(var self) -> Option<i64> { if self.pos >= self.src.len { return None; } self.pos += 1; Some(self.pos) }
+}
+fn total(it: *dyn Iterator<Item = i64>) -> i64 { var s = 0; while let Some(x) = it.next() { s += x; } s }
+fn main() {
+    let t = format("abc");
+    var m = Words { src: t[..], pos: 0 }.map(|x| x * 2);
+    var e = Words { src: t[..], pos: 0 }.enumerate().map(|p| p.0);
+    var w = Words { src: t[..], pos: 0 };
+    var tk = Words { src: t[..], pos: 0 }.take(2);
+    print(total(&m), total(&e), total(&w), total(&tk), "\n");
+}
+
+// error: lt3b_m1_own_iter_dyn.kl:16:17: error: `Words` holds a view, and a type parameter stands for a type that can be stored
+// error: lt3b_m1_own_iter_dyn.kl:16:28: error: `iter.Enumerate<Words>` holds a view, and a type parameter stands for a type that can be stored
+// error: lt3b_m1_own_iter_dyn.kl:16:50: error: `Words` holds a view, and a type parameter stands for a type that can be stored
+// no-error: klc's borrowing iterator

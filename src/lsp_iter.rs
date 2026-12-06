@@ -180,8 +180,13 @@ fn collect_strings(a: &Analysis, d: &crate::diag::Diag) -> Option<(String, Vec<(
         let line_start = f.text[..lo].rfind('\n').map_or(0, |i| i + 1);
         let before = &f.text[line_start..lo];
         let body = before.trim_end().strip_suffix('=')?;
-        let ind = before.len() - before.trim_start().len();
-        let after_kw = before[ind..].strip_prefix("let ").or_else(|| before[ind..].strip_prefix("var "))?;
+        // (The last `let` or `var` before the call: not another statement's
+        // on the line, the built review's NIT 6.)
+        let ind = [before.rfind("let "), before.rfind("var ")].into_iter().flatten().max()?;
+        if !before[..ind].trim_end().is_empty() && !before[..ind].trim_end().ends_with(';') && !before[..ind].trim_end().ends_with('{') {
+            return None;
+        }
+        let after_kw = &before[ind + 4..];
         let colon = after_kw.find(':')?;
         let raw_lo = line_start + ind + 4 + colon + 1;
         let raw_hi = line_start + body.len();
@@ -229,7 +234,7 @@ fn deref_twice(a: &Analysis, d: &crate::diag::Diag) -> Option<(String, Vec<(Span
     let Type::Ptr(x, View::Const | View::Mut) = &**inner else { return None };
     let has = match &**x {
         Type::Struct(id) => a.index.structs.get(*id).is_some_and(|s| s.fields.iter().any(|(n, _)| n == field)),
-        Type::Str | Type::Slice(..) | Type::Dyn(_) => field == "len",
+        Type::Str | Type::String | Type::Slice(..) | Type::Dyn(_) => field == "len",
         _ => false,
     };
     if !has {

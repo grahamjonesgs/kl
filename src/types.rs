@@ -820,6 +820,19 @@ pub fn template_name<'d>(t: &Type, d: &'d Defs) -> Option<&'d str> {
 /// holds through type arguments (adapters, tuples, `Option`s, views), in
 /// order, each once.
 pub fn borrowing_iters(t: &Type, d: &Defs) -> Vec<Type> {
+    let mut out = borrowing_iters_all(t, d);
+    let mut seen: Vec<Type> = Vec::new();
+    out.retain(|x| {
+        let new = !seen.contains(x);
+        seen.push(x.clone());
+        new
+    });
+    out
+}
+
+/// `borrowing_iters` with repeats (a `zip` of two `iter.Iter<i64>`: two
+/// sequences, the built review's NIT 4).
+pub fn borrowing_iters_all(t: &Type, d: &Defs) -> Vec<Type> {
     fn walk(t: &Type, d: &Defs, depth: usize, out: &mut Vec<Type>) {
         if depth > 16 {
             return;
@@ -827,9 +840,7 @@ pub fn borrowing_iters(t: &Type, d: &Defs) -> Vec<Type> {
         match t {
             Type::Struct(id) => {
                 if template_name(t, d).is_some_and(|n| BORROWING_ITERS.contains(&n)) {
-                    if !out.contains(t) {
-                        out.push(t.clone());
-                    }
+                    out.push(t.clone());
                     return;
                 }
                 let Some(s) = d.structs.get(*id) else { return };
@@ -876,7 +887,7 @@ pub fn borrowing_elem(t: &Type, d: &Defs) -> Option<Type> {
 /// storable (or `iter.Bytes`); "collect" only for storable elements.
 /// `storable`: U's test (check/ops.rs `storable_arg`).
 pub fn iter_fn_help(t: &Type, d: &Defs, storable: &dyn Fn(&Type) -> bool) -> Option<String> {
-    let its = borrowing_iters(t, d);
+    let its = borrowing_iters_all(t, d);
     let first = its.first()?;
     let shown = |x: &Type| crate::modules::shown_key(&TypeDisplay { ty: x, defs: Defs { structs: d.structs, enums: d.enums, params: d.params, traits: d.traits } }.to_string()).into_owned();
     // The sequence form of one borrowing iterator. (`iter_mut()` over
