@@ -1867,6 +1867,28 @@ LD150–LD199; LT2 §38.29 LD200–LD249 and LD400–LD449; LT1b-2 §38.30
 LD250–LD299; LT-S follow-ups §38.31 LD300–LD319; LT3a §38.32 LD320–LD349;
 OWNFIX §38.33 LD350–LD369 (a use after free in main found by LT2's design
 review, fixed fail-closed under the 2026-12-04 ruling for such holes).
+**LT3a, LT1's tools and guide (2026-12-05, branch `lt3a`, plan §38.32,
+LD320–LD329):** the language server knows each `'name` as a label or a
+lifetime bound by its declaration (a function's, an `impl`'s, a struct's
+with the `impl`s naming it): hover (a function's signature with every
+lifetime, the elided ones named; a lifetime's binder and bounds), go to
+definition, references and rename of lifetimes (and of labels' definition
+and references), semantic tokens (lifetime, label), the quick fix "name
+the lifetime the result lives for"; `klc doc` shows `T: 'a` and an
+`impl<'a>` header above its methods; `klc fmt` tests for every position;
+the TextMate and Vim grammars tell labels from lifetimes; extension
+0.15.0; the guide's chapter 6 Lifetimes section, chapters 5, 8, 11, 21,
+22 and the README brought up to LT1. Tools only: cmp.py 0 differences.
+Left for LT3 after LT1x, LT1b-2, LT1+ and LT2: §38.32's list. Its review
+(0 BLOCKER, 3 MAJOR, 5 MINOR, 5 NIT) fixed in LT3a2 (§38.32.1, LD330–LD334:
+the hover keeps `where`, shows a trait's methods and non-view results as
+written, another module's functions by their types; the guide's `'static`
+view structs and `where` clauses corrected; "name the lifetime" offers
+`*const Lexer<'a>` first); cmp.py against main a984fb6 0 differences, both
+suites and vscode-test pass, board kits built (not run). Main 9806873
+(OWNFIX, LT-S follow-ups, LT2, LT1x) merged in (ea79197; §38.32's record),
+the tools checked on the peek and `iter()`, LT3a3's two hover NITs; cmp.py
+against 9806873 0 differences (13,692 builds), both suites 264 + 12,043.
 
 **LT1x designed** (2026-12-05, branch `lt1x`, plan §38.28; nothing built;
 revised in LT1x0b after its review, §38.28.13, and in LT1x0c after the
@@ -2199,6 +2221,26 @@ in the 31 tests/fail programs §38.28.6 allows (q12b, q49, swap2, 28 notes);
 cargo test 255 + 11,992 release and debug. Board (delta, kits from
 6f7bd2c): Linux 50/50 plain and checked (LT1x's 25 new programs), native
 7/7 (smoke). Next: LT1b-2's build (design final, §38.30).
+
+**LT3a merged 2026-12-06** (main fast-forwards to lt3a 3f53d1a: LT3a1–3
+plus the merge of main 9806873, ea79197; plan §38.32, LD320–LD334). The
+tools for LT1's lifetimes: src/lsp_lifetimes.rs, the hover's signature
+with lifetimes, rename of lifetimes, `klc doc`, the guide's Lifetimes
+section. Reviews: 3 MAJORs fixed (LD330–LD334); after the merge, LT3a3
+fixed two hover NITs (comments copied from `where`, and an elided lifetime
+the signature doesn't show), and added a hover test on LT1x's peek and
+LT2's `iter()`. Merged tree: cmp.py against klc-lt1xm (main 9806873) over
+its tree and guide (2,235 programs, 13,692 builds): 0 newly refused, 0 IR
+differences, 0 diagnostics differences; cargo test 264 + 12,043 release
+and debug; vscode-test 95 + 13 + 58. Open: the quick-fix order when a
+body returns a view of the struct itself; `let mut lt2` in lsp.rs warns
+`unused_mut` (LT2's code).
+**Board: the full run that ends this batch** (OWNFIX, LT-S follow-ups,
+LT2, LT1x, LT3a; Graham's 2026-12-05 rule), kits built from 3f53d1a =
+this main: Linux 1,536/1,538 plain and checked (the 2 manual programs),
+native 101/101, bare metal 11/12 plain and checked (the known `reaction`
+DIFF), board-check --boot 19 PASS, 0 FAIL. Next: LT1b-2 (2a/2b built and
+reviewed, 0 BLOCKER, 0 MAJOR; fix round 1 and LT1b-2c on LT3a's tools).
 
 **LT1b-2 designed** (2026-12-05, branch `lt1b2`, plan §38.30; nothing
 built). LT1b-2 covers two lifetimes per declaration (`struct Two<'a, 'b>`,

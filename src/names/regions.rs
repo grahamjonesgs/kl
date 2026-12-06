@@ -156,45 +156,6 @@ impl FnRegions {
         (0..self.own.len()).any(|k| self.static_own(k) || self.static_held(k))
     }
 
-    /// The hover's line (milestone LT1, §38.7.4): each parameter's
-    /// lifetimes and the result's, elided ones numbered (`'1`).
-    pub fn describe(&self, names: &[String]) -> Option<String> {
-        let set = |ls: &[u32]| ls.iter().map(|&l| self.show(l)).collect::<Vec<_>>().join(" + ");
-        let mut ps = Vec::new();
-        for (k, n) in names.iter().enumerate() {
-            let (o, h) = (self.own.get(k).map_or(&[][..], |v| &v[..]), self.held.get(k).map_or(&[][..], |v| &v[..]));
-            match (o.is_empty(), h.is_empty()) {
-                (true, true) => {}
-                (false, true) => ps.push(format!("`{n}`: {}", set(o))),
-                (_, false) => ps.push(format!("`{n}`: {}, what it holds {}", set(o), set(h))),
-            }
-        }
-        if ps.is_empty() {
-            return None;
-        }
-        let ret = match &self.ret {
-            Ret::NotView => String::new(),
-            Ret::Labels(l) if l.is_empty() => String::new(),
-            Ret::Labels(l) => format!("; the result: {}", set(l)),
-            Ret::E6Pending(k) => format!("; the result: `{}`'s (held elision, E6)", names.get(*k).map_or("", |s| s.as_str())),
-        };
-        // The relations between named lifetimes, declared or implied
-        // (`'b: 'a`), and whether any is elided (LT1f-4).
-        let named = |l: usize| l != STATIC as usize && !self.names[l].starts_with(|c: char| c.is_ascii_digit());
-        let mut rel = Vec::new();
-        for a in 0..self.names.len() {
-            for b in 0..self.names.len() {
-                if a != b && named(a) && named(b) && self.out[a][b] && !self.out[b][a] {
-                    rel.push(format!("{}: {}", self.show(a as u32), self.show(b as u32)));
-                }
-            }
-        }
-        let rel = if rel.is_empty() { String::new() } else { format!(" (where {})", rel.join(", ")) };
-        let elided = self.names.iter().any(|n| n.starts_with(|c: char| c.is_ascii_digit()));
-        let head = if elided { "lifetimes (elided ones numbered)" } else { "lifetimes" };
-        Some(format!("{head}: {}{ret}{rel}", ps.join("; ")))
-    }
-
     pub fn show(&self, l: u32) -> String {
         format!("'{}", self.names[l as usize])
     }

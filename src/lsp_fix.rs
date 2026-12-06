@@ -128,6 +128,10 @@ fn offers(a: &Analysis, d: &crate::diag::Diag) -> Vec<Offer> {
             out.push(Offer { title: format!("make `{name}` `pub`"), edits: vec![(Span { lo: at, hi: at }, "pub ".to_string())] });
         }
     }
+    // "name the lifetime the result lives for" (milestone LT3a, E2's help).
+    for (title, edits) in super::lifetimes::name_it_fix(a, d) {
+        out.push(Offer { title, edits });
+    }
     out
 }
 

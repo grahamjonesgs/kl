@@ -1089,7 +1089,11 @@ through a table at run time:
 where its scope ends (through its table: the concrete type's drop, then the
 block freed), and may be a field, an element of a `[dyn]` or an array, a
 global or a result. A `*dyn` is a view: it lives only in parameters, locals
-and temporaries, as every view.
+and temporaries, as every view. A `box dyn Shape` holds no view, which Rust
+spells `Box<dyn Shape + 'static>`: `box dyn Shape + 'static` may be written
+and means the same. A lifetime other than `'static` on a trait object
+(`+ 'a`), and a lifetime in a trait's methods, aren't there yet (chapter 6,
+Lifetimes).
 
 ```kl
 trait Shape {

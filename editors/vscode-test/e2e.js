@@ -55,6 +55,8 @@ const vscode = {
   ParameterInformation: class { constructor(label, doc) { this.label = label; this.documentation = doc; } },
   CodeAction: class { constructor(title, kind) { this.title = title; this.kind = kind; } },
   CodeActionKind: { QuickFix: 'quickfix' },
+  SemanticTokensLegend: class { constructor(t, m) { this.tokenTypes = t; this.tokenModifiers = m; } },
+  SemanticTokens: class { constructor(data) { this.data = data; } },
   SymbolKind: { Variable: 12 },
   StatusBarAlignment: { Left: 1 },
   ConfigurationTarget: { Global: 1, Workspace: 2 },
@@ -88,6 +90,7 @@ const vscode = {
     registerRenameProvider: (sel, p) => { providers.rename = p; return disposable; },
     registerSignatureHelpProvider: (sel, p, meta) => { providers.signature = p; providers.signatureMeta = meta; return disposable; },
     registerCodeActionsProvider: (sel, p, meta) => { providers.codeActions = p; providers.codeActionsMeta = meta; return disposable; },
+    registerDocumentSemanticTokensProvider: (sel, p, legend) => { providers.tokens = p; providers.tokensLegend = legend; return disposable; },
   },
   window: {
     activeTextEditor: undefined,
@@ -231,6 +234,33 @@ const acts = await providers.codeActions.provideCodeActions(dr, rd[0].range, { d
 const fixed = acts && acts[0] && applyEdits(renText, acts[0].edit.list);
 check('quick fixes: let to var', acts && acts.length === 1 && acts[0].title === 'declare `k` with `var`' && acts[0].kind === 'quickfix' && acts[0].isPreferred && acts[0].diagnostics.length === 1 && fixed.includes('    var k = 1;'), JSON.stringify(acts));
 for (const f of listeners.close || []) f(dr);
+
+// Lifetimes (milestone LT3a): semantic tokens with klc's legend, the
+// hover's signature with elided lifetimes named, rename of a lifetime
+// (not the label of the same name), the quick fix "name the lifetime".
+{
+  const ltPath = TMP + '/lifetimes.kl';
+  const ltText = "fn pick<'a>(x: str<'a>, c: u8) -> str<'a> {\n    'a: loop {\n        break 'a;\n    }\n    let d = 'a';\n    x\n}\n\nfn src(x: str, y: *const i64) -> str {\n    x\n}\n\nfn bigger(a: *const i64, b: *const i64) -> *const i64 {\n    a\n}\n\nfn main() {\n    let n = 1;\n    print(pick(\"x\", 1), src(\"y\", &n));\n}\n";
+  imports.gi.GLib.file_set_contents(ltPath, ltText);
+  const lt = doc(ltPath, ltText);
+  for (const f of listeners.open) f(lt);
+  check('semantic tokens: the legend is klc\'s', providers.tokens && JSON.stringify(providers.tokensLegend.tokenTypes) === '["lifetime","label"]' && JSON.stringify(providers.tokensLegend.tokenModifiers) === '["declaration","defaultLibrary"]', JSON.stringify(providers.tokensLegend));
+  const st = await providers.tokens.provideDocumentSemanticTokens(lt, tok);
+  const data = st && Array.from(st.data);
+  // `'a` declared, two uses, the label declared and used (a character isn't one).
+  check('semantic tokens: lifetimes and labels', data && JSON.stringify(data.slice(0, 25)) === JSON.stringify([0, 8, 2, 0, 1, 0, 11, 2, 0, 0, 0, 19, 2, 0, 0, 1, 4, 2, 1, 1, 1, 14, 2, 1, 0]) && data.length === 25, JSON.stringify(data));
+  const hv = await providers.hover.provideHover(lt, posOf(ltText, 'src("y"', 1), tok);
+  check('hover: elided lifetimes named', hv && hv.contents.value.includes("fn src<'a, 'b>(x: str<'a>, y: *'b const i64) -> str<'a>"), hv && JSON.stringify(hv.contents));
+  const lwe = await providers.rename.provideRenameEdits(lt, posOf(ltText, "pick<'a", 6), "'s", tok);
+  const lren = lwe && applyEdits(ltText, lwe.list);
+  check('rename: a lifetime, not the label', lren && lren.startsWith("fn pick<'s>(x: str<'s>, c: u8) -> str<'s> {\n    'a: loop {\n        break 'a;"), JSON.stringify(lwe));
+  await waitFor(() => (collections.kl.get(lt.uri) || []).length > 0, 10000, 'the lifetimes document diagnostics');
+  const ld = collections.kl.get(lt.uri);
+  const lacts = await providers.codeActions.provideCodeActions(lt, ld[0].range, { diagnostics: ld }, tok);
+  const lfixed = lacts && lacts[0] && applyEdits(ltText, lacts[0].edit.list);
+  check('quick fix: name the lifetime', lfixed && lfixed.includes("fn bigger<'a>(a: *'a const i64, b: *'a const i64) -> *'a const i64 {"), JSON.stringify(lacts));
+  for (const f of listeners.close || []) f(lt);
+}
 
 // Traits (milestone W): Go to Implementation (Ctrl+F12) from a trait to
 // its `impl`s, from a call to the `impl`'s method, from an `impl`'s method

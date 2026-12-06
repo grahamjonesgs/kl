@@ -216,6 +216,22 @@ one target and wrong for another.
   definition on a call through one show the trait's method. Quick fixes:
   `box ` before a value where a `box dyn` is expected, `drop(b)` for
   `free(b)` of a `box dyn`.
+- **Lifetimes** (chapter 6; extension 0.15.0): the editor tells a
+  lifetime (`*'a const T`, `str<'a>`, `'static`, `struct Lexer<'a>`) from
+  a loop's label (`'outer: for`, `break 'outer`) and colours them apart;
+  `'a'` stays a character. Hover on a function shows its signature with
+  every lifetime written, the elided ones named as you would write them:
+  `fn src(p: *const Lexer) -> str` shows as `fn src<'a, 'b>(p: *'a const
+  Lexer<'b>) -> str<'_>`, with the line "lifetimes: `p`: 'a, what it holds
+  'b; the result: what `p` holds, or `p` itself, as its body decides" (the
+  `'_` is held elision: the body decides) and the list of the elided ones.
+  Hover on a lifetime says what declares it (`fn longest<'a>`, `impl<'a>
+  Lexer<'a>`, or `struct Lexer<'a>`, also from an `impl Lexer` that names
+  it without declaring one) and what it outlives (`'b: 'a`); on `'static`
+  what it means. Go to definition on a lifetime opens its declaration, and
+  on a label its loop's label; find references lists the lifetime's
+  places within what declares it (a function's `'a` is not another
+  function's, nor a label `'a` in its body).
 - **Modules**: the server reads a module from its open editor if it has one
   (unsaved changes included), else from the disk. A problem in a module
   shows in the module's editor when it is open, else on the `use` line that
@@ -242,7 +258,8 @@ that takes a few milliseconds.
 **Rename** (F2, or right-click > Rename Symbol) renames what the name under
 the cursor refers to, everywhere the program uses it: a local or parameter,
 a function or method, a struct, enum, field or variant, a top-level
-variable or constant, a loop's label (`'outer`, with or without the quote).
+variable or constant, a loop's label (`'outer`, with or without the quote),
+a lifetime (`'a`, likewise).
 It knows what each name means, as go to definition does, so another
 variable that happens to have the same name is left alone, and so are
 strings and comments. A module's item is renamed in the module's file, in
@@ -253,7 +270,14 @@ an open file from its editor); VS Code leaves the files it changed
 unsaved, to look at before saving (Undo puts them back), and applies
 nothing if one of the open files changed while klc worked. Renaming a
 type keeps `Self`, which still means it. F2 works on a name in a `use
-shapes.{area}` list too.
+shapes.{area}` list too. A lifetime is renamed where it is declared and
+used: a function's in the function, an `impl`'s in its header and
+methods, a struct's or enum's in its declaration and in each `impl` of it
+that names it without declaring its own (`impl Lexer` with `-> str<'a>`);
+a label of the same name is left alone. `'static` and `'_` can't be
+renamed, nor can a lifetime that isn't declared, and the new name can't be
+`'static`, `'_`, or a lifetime already declared or written where the
+renamed one is (`'b` for `'a` in `fn f<'a, 'b>`).
 
 When a rename can't be done safely, nothing changes and the message says
 why. Some names can't be renamed at all: Kl's built-ins (`print`, `Some`),
@@ -303,6 +327,7 @@ it (Ctrl+. on the problem), and the fix is a precise edit:
 | another module's item that isn't `pub` | add `pub` in that module's file (not when it shows a type of its module that isn't `pub`) |
 | `` `buf` is dropped here, freeing the memory a raw pointer was made from `` (chapter 6) | ``insert `forget(buf);` `` (the memory must stay alive: something keeps the pointer) or ``insert `drop(buf);` `` (nothing does), before the closing brace, the `return`, `break` or `continue`; offered only where `buf` surely holds a value there, no `defer` reads it, its name is the variable's and the program still compiles with it: not at the end of a block that gives a value (an `if` or `match` as a function's last expression), not before a `return` or `break` whose value reads `buf` (or a view), nor before an assignment |
 | `free` of a `box T` in generic code, which frees the box and not the `T` in it (chapter 10) | ``use `drop` ``, or add the bound `T: Copy` |
+| a function returning a view with two view parameters it could view ("callers couldn't tell which one the result views", chapter 6) | name the lifetime the result lives for: `fn bigger<'a>(a: *'a const i64, b: *'a const i64) -> *'a const i64` (`'a` declared, and written at every view position of those parameters and of the result) |
 
 "Did you mean" suggests only what fits there: a value where a value is
 needed (not a module or `print`), a constant in a constant's value, a
@@ -396,7 +421,10 @@ fixes the layout and nothing else:
   colons and semicolons, inside braces (`Point { x: 1 }`, `{ return a }`,
   but `{}` and `use m.{a, b}`); none after a prefix `-`, `!`, `&` or `*`,
   inside `()` and `[]`, around `.`, `..` and `..=`, before `?`, or in types
-  (`*const u8`, `[]i64`, `Option<i64>`);
+  (`*const u8`, `[]i64`, `Option<i64>`); a lifetime is tight after its
+  quote and after `*`, `[]` or `<`, with one space after it in a view
+  (`*'a const u8`, `[]'b i64`, `str<'a>`, `<'a, 'b: 'a, T: 'a>`, `dyn Tr +
+  'static`);
 - **blank lines**: at most one in a row, none at the start or the end of a
   block or of the file;
 - **braces**: a `{` alone at the start of a line moves to the end of the
@@ -780,7 +808,9 @@ lldb prog -o 'platform select remote-linux' -o 'gdb-remote 192.168.68.59:1234' -
 
 ## Vim and other editors
 
-Vim keeps syntax highlighting only (`editors/vim`). Any editor with an LSP
+Vim keeps syntax highlighting only (`editors/vim`; a label after `break`
+or `continue` or before `: loop` is highlighted as a label, any other
+`'a` as a lifetime). Any editor with an LSP
 client can use `klc lsp` (stdin and stdout; the target goes in the
 initialization options as `{"target": "klausscpu-linux"}`), formatting,
 rename, signature help and quick fixes included: `editors/vim/README.md` has a configuration for Neovim's built-in

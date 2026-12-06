@@ -2,7 +2,7 @@
   "name": "kl-language",
   "displayName": "Kl language",
   "description": "Kl (KlaussCPU): highlighting, klc's language server (with rename, signature help and quick fixes) and formatter, build/run/test tasks and lldb-dap debugging on the PC, the emulator and the board",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "icon": "images/icon.png",
   "publisher": "local",
   "license": "UNLICENSED",
@@ -33,6 +33,18 @@
         "extensions": [".kl"],
         "icon": { "light": "./images/kl-file.png", "dark": "./images/kl-file.png" },
         "configuration": "./language-configuration.json"
+      }
+    ],
+    "semanticTokenTypes": [
+      { "id": "lifetime", "description": "A lifetime ('a, 'static), from klc's language server" }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "kl",
+        "scopes": {
+          "lifetime": ["storage.modifier.lifetime.kl"],
+          "label": ["entity.name.label.kl"]
+        }
       }
     ],
     "grammars": [

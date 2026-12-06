@@ -159,16 +159,61 @@ delete process.env.KL_INSTALL_JSON; process.env.PATH = '/fake/bin:/usr/bin';
   check('dot call: s.map_a.<String>(f)', word(dotCall, '.map_a.<String>(f)'), 'map_a');
   check('dot call: x.y(1)', word(dotCall, '.y(1)'), 'y');
   check('no dot call: x.y', word(dotCall, '.y + 1'), null);
-  // the view mark (milestone V-b): `'a` in a struct's generics is a label's
-  // token; a character literal isn't
-  const label = new RegExp(rules.find((r) => r.name === 'entity.name.label.kl').match);
-  check("mark: struct Lexer<'a>", (label.exec("struct Lexer<'a> {") || [])[0], "'a");
-  check("mark: struct Window<'a, T>", (label.exec("struct Window<'a, T> {") || [])[0], "'a");
-  check("no mark: a character 'a'", label.exec("let c = 'a';"), null);
-  // named lifetimes (milestone LT1): the same rule, in a signature's types
-  check("lifetime: *'a const T", (label.exec("fn f<'a>(x: *'a const i64)") || [])[0], "'a");
-  check("lifetime: str<'b>", (label.exec("y: str<'b>") || [])[0], "'b");
-  check("lifetime: 'static", (label.exec("x: str<'static>") || [])[0], "'static");
+  // Quotes (milestones V-b, LT1, LT3a): the `chars` and `labels` rules in
+  // the grammar's order, applied as TextMate does (at each position the
+  // earliest match, the first rule on a tie): each `'name` gets the scope
+  // of the capture or rule that covers it.
+  const repo = grammar.repository;
+  const quoteRules = [{ match: repo.chars.match, name: repo.chars.name }].concat(repo.labels.patterns);
+  const scopes = (line) => {
+    const out = [];
+    let at = 0;
+    while (at < line.length) {
+      let best = null;
+      for (const r of quoteRules) {
+        const re = new RegExp(r.match, 'g');
+        re.lastIndex = at;
+        const m = re.exec(line);
+        if (m && (!best || m.index < best.m.index)) best = { m, r };
+      }
+      if (!best) break;
+      const { m, r } = best;
+      if (r.captures) {
+        let from = m.index;
+        for (let k = 1; k < m.length; k++) {
+          if (m[k] === undefined) continue;
+          const i = line.indexOf(m[k], from);
+          if (r.captures[k] && m[k].startsWith("'")) out.push([m[k], r.captures[k].name]);
+          from = i + m[k].length;
+        }
+      } else {
+        out.push([m[0], r.name]);
+      }
+      at = m.index + Math.max(m[0].length, 1);
+    }
+    return out;
+  };
+  const LT = 'storage.modifier.lifetime.kl', LB = 'entity.name.label.kl', CH = 'constant.character.kl';
+  check("mark: struct Lexer<'a>", scopes("struct Lexer<'a> {"), [["'a", LT]]);
+  check("mark: struct Window<'a, T>", scopes("struct Window<'a, T> {"), [["'a", LT]]);
+  check("a character 'a'", scopes("let c = 'a';"), [["'a'", CH]]);
+  check("characters '\\'' and 'x'", scopes("let q = '\\''; let x = 'x';"), [["'\\''", CH], ["'x'", CH]]);
+  check("lifetimes: *'a const T, []'b T", scopes("fn f<'a, 'b: 'a>(x: *'a const i64, y: []'b i64)"), [["'a", LT], ["'b", LT], ["'a", LT], ["'a", LT], ["'b", LT]]);
+  check("lifetime: str<'b>, 'static, '_", scopes("y: str<'b>, z: str<'static>, w: L<'_>"), [["'b", LT], ["'static", LT], ["'_", LT]]);
+  check("lifetime: T: 'a + Ord, dyn Tr + 'static", scopes("fn g<'a, T: 'a + Ord>(b: box dyn Tr + 'static)"), [["'a", LT], ["'a", LT], ["'static", LT]]);
+  check("labels: 'outer: for, break 'outer", scopes("'outer: for i in xs { break 'outer; }"), [["'outer", LB], ["'outer", LB]]);
+  check("labels: continue 'a beside a lifetime 'a", scopes("fn f<'a>(x: str<'a>) { 'a: loop { continue 'a; } }"), [["'a", LT], ["'a", LT], ["'a", LB], ["'a", LB]]);
+  check("labels: a labelled block, 'b: {", scopes("let v = 'b: { break 'b 5; };"), [["'b", LB], ["'b", LB]]);
+  check("labels: while, a character beside", scopes("'w: while c != 'x' { break 'w; }"), [["'w", LB], ["'x'", CH], ["'w", LB]]);
+  check("no label: 'b: 'a is a bound", scopes("fn h<'b: 'a>()"), [["'b", LT], ["'a", LT]]);
+  check("break's keyword scope", (() => { const r = repo.labels.patterns[0]; return r.captures['1'].name; })(), 'keyword.control.kl');
+  check("the semantic token scopes match the grammar's", (() => {
+    const pkg = JSON.parse(readText(ARGV[0] + '/package.json'));
+    const sc = pkg.contributes.semanticTokenScopes[0].scopes;
+    return [sc.lifetime[0], sc.label[0], pkg.contributes.semanticTokenTypes[0].id];
+  })(), [LT, LB, 'lifetime']);
+  check("a quote isn't auto-closed (a lifetime's start)", JSON.parse(readText(ARGV[0] + '/language-configuration.json')).autoClosingPairs.some((p) => p.open === "'"), false);
+  check("the client's legend is klc's", (() => { const L = requireExt('src/language.js'); return [L.TOKEN_TYPES, L.TOKEN_MODIFIERS]; })(), [['lifetime', 'label'], ['declaration', 'defaultLibrary']]);
   // traits (milestone W): trait Name, and the prelude's trait names as types
   const traitRule = new RegExp(rules.find((r) => r.captures && r.captures['1'] && r.captures['1'].name === 'storage.type.trait.kl').match);
   const m1 = traitRule.exec('trait Shape: Display {');

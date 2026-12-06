@@ -92,9 +92,30 @@
       }
     },
     "labels": {
-      "comment": "a loop label, a view struct's mark (struct Lexer<'a>, milestone V-b), or a lifetime (*'a const T, str<'a>, 'static, milestone LT1): 'name not followed by a closing quote ('a' is a character)",
-      "name": "entity.name.label.kl",
-      "match": "'[A-Za-z_][A-Za-z0-9_]*\\b(?!')"
+      "comment": "a loop label or a lifetime: 'name not followed by a closing quote ('a' is a character, matched first). A label is after break or continue, or before `: loop`, `: while`, `: for` or `: {`; any other is a lifetime (*'a const T, str<'a>, 'static, a view struct's mark struct Lexer<'a>; milestones V-b, LT1, LT3a). Semantic tokens from klc's language server say the same.",
+      "patterns": [
+        {
+          "comment": "a label after break or continue",
+          "match": "\\b(break|continue)\\s+('[A-Za-z_][A-Za-z0-9_]*)\\b(?!')",
+          "captures": {
+            "1": { "name": "keyword.control.kl" },
+            "2": { "name": "entity.name.label.kl" }
+          }
+        },
+        {
+          "comment": "a loop's or block's label: 'outer: loop, 'found: {",
+          "match": "('[A-Za-z_][A-Za-z0-9_]*)\\s*(:)(?=\\s*(?:(?:loop|while|for)\\b|\\{))",
+          "captures": {
+            "1": { "name": "entity.name.label.kl" },
+            "2": { "name": "punctuation.separator.label.kl" }
+          }
+        },
+        {
+          "comment": "a lifetime",
+          "name": "storage.modifier.lifetime.kl",
+          "match": "'[A-Za-z_][A-Za-z0-9_]*\\b(?!')"
+        }
+      ]
     },
     "numbers": {
       "patterns": [

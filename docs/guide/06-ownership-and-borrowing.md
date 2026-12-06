@@ -1910,12 +1910,40 @@ The parser may hold a writable view (an output array) beside the lexer:
 Most functions need no lifetime written: the one-input rule above says
 what a result views, and a method of a view struct returns what the
 struct holds when its body does. Where a signature says more than the
-rule can, it names **lifetimes**, as Rust does: `'a` declared in the
-function's generics, then written after a view's sigil (`*'a T`, `*'a
-const T`, `[]'a const T`), as a `str`'s argument (`str<'a>`) or a view
-struct's (`Lexer<'a>`). A result of lifetime `'a` views what the
-parameters of lifetime `'a` view, so a function may return a view of one
-of two parameters:
+rule can, it names **lifetimes**, as Rust does.
+
+### What a lifetime is here
+
+A view carries **loans**: the borrows of what it views, which stay in
+force while the view is in use. A lifetime names a set of those loans in a
+signature. A parameter `x: str<'a>` says that what `x` views is borrowed
+for `'a`, and a result `-> str<'a>` says that the result keeps borrowed
+what the arguments of lifetime `'a` view, and nothing else. The caller
+works out the borrows from the signature alone, and the body is checked
+against it: the result may be made only from views of lifetime `'a` (or
+one that outlives it), or be static.
+
+### Where one is written
+
+A lifetime is declared in the generics of a function (`fn f<'a, 'b: 'a>`;
+lifetimes come first, before the type parameters; `'b: 'a` says `'b`
+outlives `'a`) or of a struct or enum (`struct Lexer<'a>`), and written
+at a view:
+
+```text
+*'a T    *'a const T    []'a T    []'a const T      after the sigil
+str<'a>    Lexer<'a>                                  as an argument
+'static                                               lives as long as the program
+'_                                                    the same as writing none
+```
+
+`T: 'a` among a function's bounds is read and ignored. A lifetime is
+written in the signatures of functions and of inherent methods, and in the
+fields and `impl` of the struct that declares it; in a body, lifetimes are
+worked out, and `'_` there means nothing.
+
+A result of lifetime `'a` may view what any parameter of lifetime `'a`
+views, so a function may return a view of one of two parameters:
 
 ```kl
 fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> {
@@ -1944,19 +1972,80 @@ alpha alpha
 ```
 
 Each caller keeps borrowed what the result's lifetime names: `longest`'s
-result keeps both arguments, `first`'s only the first. The body is
-checked against the signature: returning `sep` from `first` is an error
-("`first` returns a view of what `sep` views, which lives for `'1`, but
-its result lives for `'a`"). A lifetime written `'b: 'a` outlives `'a`,
-so a `'b` view may be returned at `'a`.
+result keeps both arguments, `first`'s only the first. As in Rust, the
+caller of `longest` can't use the result after either argument is gone:
 
-`'static` is the lifetime of what lives as long as the program (string
-literals, constants): a `str<'static>` parameter may be kept in a global,
-and its callers may give it only static text. A view struct's lifetime is
-named after its name: `fn src<'a>(lx: *const Lexer<'a>) -> str<'a>`
+```kl fail
+fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> {
+    if x.len >= y.len { x } else { y }
+}
+
+fn main() {
+    let a = format("aaa");
+    var r = "";
+    {
+        let b = format("b");
+        r = longest(a[..], b[..]);
+    }
+    print(r, "\n");
+}
+```
+```text error
+error: `b` is dropped here, at the end of its block, while a view of it is in use
+note: and used here, later
+```
+
+A lifetime written `'b: 'a` outlives `'a`, so a view of lifetime `'b` may
+be returned where `'a` is wanted:
+
+```kl
+fn first_or<'a, 'b: 'a>(x: str<'a>, y: str<'b>) -> str<'a> {
+    if x.len > 0 { x } else { y }
+}
+
+fn main() {
+    let a = format("");
+    print(first_or(a[..], "fallback"), "\n");
+}
+```
+```text output
+fallback
+```
+
+### Lifetimes of view structs
+
+A view struct has one lifetime, `'a`, declared after its name. Its fields
+may name it (`str<'a>`), and a use of the struct may name it too:
+`Lexer<'a>`. A function that names the struct's lifetime in its result
 returns what the lexer holds, not the lexer itself, so the lexer may
-advance while the result is used. In `impl Lexer` (or `impl<'a>
-Lexer<'a>`), its methods may name the struct's own `'a`:
+advance while the result is in use:
+
+```kl
+struct Lexer<'a> { src: str, pos: i64 }
+
+fn src_of<'a>(lx: *const Lexer<'a>, other: str) -> str<'a> {
+    lx.src
+}
+
+fn advance(lx: *Lexer) {
+    lx.pos += 1;
+}
+
+fn main() {
+    let text = format("abc");
+    var lx = Lexer { src: text[..], pos: 0 };
+    let other = format("zzz");
+    let s = src_of(&lx, other[..]);         // views `text`, not `lx`, not `other`
+    advance(&lx);
+    print(s, " ", lx.pos, "\n");
+}
+```
+```text output
+abc 1
+```
+
+In `impl Lexer` the struct's lifetime is bound already, and its methods may
+name it; `impl<'a> Lexer<'a>` says the same, as in Rust:
 
 ```kl
 struct Lexer<'a> { src: str, pos: i64 }
@@ -1995,25 +2084,286 @@ one+two
 constant
 ```
 
-A method whose receiver and another parameter could both be viewed by
-its result, `fn label(self, prefix: str) -> str`, returns a view of the
-receiver (Rust's third elision rule); name the lifetimes to say
-otherwise. Lifetimes are written in signatures only: in a body the
-compiler works them out, and `'_` there means nothing. A written
-`'static` is read on a whole `str` parameter (`x: str<'static>` may be
-kept in a global); inside an `Option` or a tuple parameter
-(`Option<str<'static>>`) the body still treats the text as a
-parameter's, which may not live as long.
+`'static` is the lifetime of what lives as long as the program (string
+literals, constants). A `str<'static>` parameter may be kept in a global,
+and its callers may pass only static text:
 
-This version takes one lifetime per struct or enum, and none in a trait's
-methods, a global's type, a trait object's bound (`+ 'a`) or a `str`
-kept in storage (`*str<'a>`); each is refused as "not yet". A signature
-also doesn't make a setter: `fn set(var self, t: str<'a>) { self.s = t }`
-stays refused (a store of another value's views; one from another of the
-struct's own parts is the peek's, above). A function with a
-`'static` parameter can't be a function value, nor a global's or a
-constant's (`fn(str)` can't say `'static`): call it, or wrap it in a
-closure.
+```kl fail
+var KEPT: [dyn]str = [];
+
+fn keep(name: str<'static>) {
+    KEPT.push(name);
+}
+
+fn main() {
+    let s = format("a");
+    keep(s[..]);
+}
+```
+```text error
+error: can't store this str in `keep`'s `'static` parameter `name`: it views a String's bytes, which may not live as long
+```
+
+A written `'static` is read on a whole `str` parameter, which the body
+may keep, as above. On a view struct's lifetime (`*const Lexer<'static>`)
+it binds the callers, who must pass a struct holding only static text, and
+lets the result be `'static`: it outlives the struct.
+
+```kl
+struct Lexer<'a> { src: str, pos: i64 }
+
+fn source(l: *const Lexer<'static>) -> str<'static> {
+    l.src
+}
+
+fn main() {
+    var s = "";
+    {
+        let l = Lexer { src: "static text", pos: 0 };
+        s = source(&l);                    // `l` may go: `s` views static text
+    }
+    print(s, "\n");
+}
+```
+```text output
+static text
+```
+
+```kl fail
+struct Lexer<'a> { src: str, pos: i64 }
+
+fn source(l: *const Lexer<'static>) -> str<'static> {
+    l.src
+}
+
+fn main() {
+    let t = format("not static");
+    let l = Lexer { src: t[..], pos: 0 };
+    print(source(&l), "\n");
+}
+```
+```text error
+error: what `source`'s parameter `l` holds is `'static`, but this holds a view of `t[..]`, which may not live that long
+```
+
+The body itself still treats what the struct holds as a parameter's, as
+it does the text in an `Option` or a tuple parameter
+(`Option<str<'static>>`): `KEPT.push(l.src)` is refused ("it views the
+text `l` holds, which may not live as long"); return it as a `str<'static>`
+and let the caller keep it. A function with a `'static` parameter can't
+be a function value, nor a global's or a constant's (`fn(str)` can't say
+`'static`): call it, or wrap it in a closure.
+
+### What an unwritten lifetime means
+
+Where no lifetime is written (or `'_` is), the compiler gives one. Each
+parameter has a lifetime for its own value, and, when it is a view of a
+view struct (`*const Lexer`), one more for what that struct holds. The
+result's lifetime is chosen like this:
+
+| the signature | the result's lifetime |
+| --- | --- |
+| one parameter could be viewed (the one-input rule) | that parameter's |
+| the same, and it is a view of a view struct whose held views the body returns | the struct's (what it holds), so the struct may change while the result lives |
+| several could be viewed, one of them `self` of a method | `self`'s (Rust's third elision rule) |
+| several could be viewed, none is the receiver | an error: name the lifetime |
+| none could be viewed | `'static` (a `str` result must then be static) |
+| a `str` behind a view, or in an array, a slice or a `[dyn]` | `'static` |
+| `box dyn Tr` | `'static`, which may be written: `box dyn Tr + 'static` |
+
+The first two rows are what a method of a view struct does without any
+lifetime written: it returns what the struct holds when its body returns
+only that, and views the struct otherwise. (Rust's elision always gives
+the receiver's lifetime, so its twin of the next example is refused: `a`
+would keep `lx` borrowed.)
+
+```kl
+struct Lexer<'a> { src: str, pos: i64 }
+
+impl Lexer {
+    fn new(src: str) -> Lexer { Lexer { src: src, pos: 0 } }
+
+    fn word(var self) -> str {
+        let s = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        let w = self.src[s..self.pos];
+        if self.pos < self.src.len { self.pos += 1; }
+        w
+    }
+}
+
+fn greeting() -> str { "hello" }
+
+fn tail(x: str<'_>) -> str<'_> { x[1..] }
+
+fn main() {
+    let text = format("one two three");
+    var lx = Lexer.new(text[..]);
+    let a = lx.word();
+    let b = lx.word();                      // `a` lives on: `word` returns what `src` holds
+    print(a, "+", b, " ", tail(a), " ", greeting(), "\n");
+}
+```
+```text output
+one+two ne hello
+```
+
+### When to write one
+
+- **Two parameters could be viewed** and the result views one of them, or
+  both (`longest`): name the lifetime on the result and on the parameters.
+  A method whose receiver is one of them needs none if the result views
+  the receiver's; to return a view of another parameter, name it:
+
+```kl fail
+struct Lexer<'a> { src: str, pos: i64 }
+
+impl Lexer {
+    fn pick(self, other: str) -> str { other }
+}
+
+fn main() {}
+```
+```text error
+error: `Lexer.pick` returns a view of what `other` views, but its result's elided lifetime is `self`'s
+help: name the lifetime the result lives for, on `other` and the result
+```
+
+- **A result held through a parameter that isn't the receiver**
+  (`src_of` above): name the struct's lifetime on the parameter and the
+  result, since another parameter could be viewed too.
+- **A `'static` parameter**, to keep it in a global (`keep` above).
+
+### The messages
+
+With two candidates and no lifetime written, the compiler asks for one,
+and shows the signature it would take:
+
+```kl fail
+fn pick(x: str, y: str) -> str {
+    x
+}
+
+fn main() {}
+```
+```text error
+error: `pick` returns a view (str), but has 2 view parameters it could view (`x`, `y`): callers couldn't tell which one the result views
+help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn pick<'a>(x: str<'a>, y: str<'a>) -> str<'a>`
+```
+
+Returning a view the signature doesn't allow is an error in the body, with
+the lifetimes as the compiler numbers the unwritten ones (`'1`, `'2`, by
+parameter):
+
+```kl fail
+fn pick<'a>(x: str<'a>, y: str) -> str<'a> {
+    y
+}
+
+fn main() {}
+```
+```text error
+error: `pick` returns a view of what `y` views, which lives for `'1`, but its result lives for `'a`
+help: give `y` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)
+```
+
+A lifetime a signature uses is declared in its generics:
+
+```kl fail
+fn pick(x: str<'a>) -> str<'a> {
+    x
+}
+
+fn main() {}
+```
+```text error
+error: `'a` isn't declared: add it to the function's generics, `fn pick<'a>`
+```
+
+### Not yet
+
+This version takes one lifetime per struct or enum, and the forms below
+are refused with a message that says they aren't there yet. Each is a
+known limitation, not a rule.
+
+- Two lifetimes in a struct or enum:
+
+```kl fail
+struct Two<'a, 'b> { x: str, y: str }
+
+fn main() {}
+```
+```text error
+error: `'b` is a second lifetime: a struct or enum with two lifetimes isn't in Kl yet
+```
+
+- Lifetimes in a trait's methods, and `+ 'a` on a trait object (a `box dyn
+  Tr` is `'static`, and `+ 'static` may be written):
+
+```kl fail
+trait Tr {
+    fn f<'a>(self, x: str<'a>) -> str<'a>;
+}
+
+fn main() {}
+```
+```text error
+error: `'a` on a trait's method: Kl doesn't take a lifetime there yet
+```
+
+- A written lifetime on a `str` kept in storage (`*str<'a>`, `[dyn]str<'a>`):
+  such a `str` is static.
+
+```kl fail
+fn f(x: *str<'a>) {}
+
+fn main() {}
+```
+```text error
+error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
+```
+
+- A lifetime in a global's type, in a `fn` type, in a `where` clause's
+  type or a bound's arguments (`where *'a const T: Copy`), and `'static` in
+  a struct's field; a bound `'x: 'static` (write `'static` instead).
+- A signature that stores one argument's views into another through a
+  view: `fn set(var self, t: str<'a>) { self.s = t }` stays refused (a
+  store of another value's views; one from another of the struct's own
+  parts is the peek's, above).
+
+Some forms are errors outright: a lifetime on a `box` or a raw pointer.
+
+A `where` clause takes a type parameter's lifetime bound as the generics
+do: `where T: 'a` is read and ignored, as `T: 'a` is (its lifetime must be
+declared):
+
+```kl
+fn first<'a, T>(xs: []'a const T) -> *'a const T where T: 'a + Ord {
+    &xs[0]
+}
+
+fn main() {
+    let xs = [3, 1];
+    print(*first(xs[..]), "\n");
+}
+```
+```text output
+3
+```
+
+A bound between lifetimes is written in the generics (`fn pick<'a, 'b:
+'a>`), not in a `where` clause, where the parser expects a type:
+
+```kl fail
+fn pick<'a, 'b>(x: str<'a>, y: str<'b>) -> str<'a> where 'b: 'a {
+    y
+}
+
+fn main() {}
+```
+```text error
+error: expected a type, found label `'b`
+```
 
 ## Linked structures: indexes, then `unsafe`
 

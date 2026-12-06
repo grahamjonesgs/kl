@@ -40,6 +40,9 @@ pub(super) enum What {
     /// A loop's label: the span of the label's declaration (`'outer`, the
     /// quote included) and of the whole loop.
     Label { decl: Span, lp: Span },
+    /// A lifetime (milestone LT3a): its declaration (`'a`, the quote
+    /// included).
+    Lifetime { decl: Span },
 }
 
 /// The name under the cursor, renamable.
@@ -375,6 +378,18 @@ fn label_expr(e: &ast::Expr, stack: &mut Vec<usize>, out: &mut Vec<LabelInfo>) {
     }
 }
 
+/// The declaration of the label written at `sp` (a `break`'s or
+/// `continue`'s, or the loop's own), for go to definition (milestone LT3a).
+pub(super) fn label_of(a: &Analysis, sp: Span) -> Option<Span> {
+    labels(a).into_iter().find(|l| l.uses.contains(&sp)).map(|l| l.decl)
+}
+
+/// Every place the label written at `sp` is written, for find references
+/// (milestone LT3a).
+pub(super) fn label_uses(a: &Analysis, sp: Span) -> Option<Vec<Span>> {
+    labels(a).into_iter().find(|l| l.uses.contains(&sp)).map(|l| l.uses)
+}
+
 /// A label's name, without its quote.
 fn label_name_span(a: &Analysis, sp: Span) -> Span {
     let quoted = a.text().as_bytes().get(sp.lo as usize) == Some(&b'\'');
@@ -386,6 +401,16 @@ fn label_name_span(a: &Analysis, sp: Span) -> Span {
 /// The renamable name at `off` in the document: Ok(None) where there is
 /// nothing to rename, Err(why) where there is a name that can't be.
 pub(super) fn target_at(a: &Analysis, off: usize) -> Result<Option<Target>, String> {
+    // A lifetime (milestone LT3a).
+    let lts = super::lifetimes::of(a);
+    if let Some(q) = lts.at(off).filter(|q| q.kind == super::lifetimes::Kind::Lifetime) {
+        return match (q.name.as_str(), q.binder) {
+            ("static", _) => Err("`'static` is Kl's own lifetime (of what lives as long as the program): it can't be renamed".into()),
+            ("_", _) => Err("`'_` is an elided lifetime: it names nothing to rename".into()),
+            (n, None) => Err(format!("`'{n}` isn't declared here, so klc can't tell which lifetime it is: declare it first")),
+            (n, Some(b)) => Ok(Some(Target { span: label_name_span(a, q.span), name: n.to_string(), what: What::Lifetime { decl: lts.binders[b].decl } })),
+        };
+    }
     for l in labels(a) {
         if let Some(u) = l.uses.iter().find(|u| contains(**u, off)) {
             let span = label_name_span(a, *u);
@@ -1148,11 +1173,17 @@ impl Mapper {
 /// Check the program of analysis `a` with `edits` made: no more errors,
 /// and every name refers to what it did. `rename`: for messages.
 pub(super) fn verify(a: &Analysis, edits: &[Edit], target: Target_, rename: &str) -> Result<(), String> {
+    verify_with(a, edits, target, rename).map(|_| ())
+}
+
+/// `verify`, giving the new analysis and the map of positions to it (None
+/// when no edit is in `a`'s files).
+fn verify_with(a: &Analysis, edits: &[Edit], target: Target_, rename: &str) -> Result<Option<(Analysis, Mapper)>, String> {
     let n = a.src.files.len();
     let paths: Vec<Option<PathBuf>> = (0..n).map(|k| file_path(a, k)).collect();
     let mine: Vec<&Edit> = edits.iter().filter(|e| paths.iter().any(|p| p.as_ref() == Some(&e.path))).collect();
     if mine.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     // The new texts.
     let mut texts: Vec<String> = Vec::new();
@@ -1250,7 +1281,7 @@ pub(super) fn verify(a: &Analysis, edits: &[Edit], target: Target_, rename: &str
             return Err(format!("{rename} would change what `{name}` at {} refers to (it is {was})", place(&b, *lo)));
         }
     }
-    Ok(())
+    Ok(Some((b, mapper)))
 }
 
 /// The target type's name in this module (crate::target::Target clashes
@@ -1372,8 +1403,11 @@ impl Server {
         let Some(doc) = self.fresh(&uri) else { return Err("the document isn't open".into()) };
         let off = doc.lines.offset(doc.text(), line, col);
         let Some(t) = target_at(&doc, off)? else { return Err("there is no name here to rename".into()) };
+        if let What::Lifetime { decl } = t.what {
+            return self.rename_lifetime(&doc, decl, &t.name, &new);
+        }
         let new = match &t.what {
-            What::Label { .. } => new.strip_prefix('\'').unwrap_or(&new).to_string(),
+            What::Label { .. } | What::Lifetime { .. } => new.strip_prefix('\'').unwrap_or(&new).to_string(),
             What::Def(_) => new,
         };
         let shown_new = if matches!(t.what, What::Label { .. }) { format!("'{new}") } else { new.clone() };
@@ -1391,7 +1425,7 @@ impl Server {
         // The programs to rename in: the document's, or those using the
         // module the definition is in.
         let (use_doc, others) = match &t.what {
-            What::Label { .. } | What::Def(Def::Local(_)) => (true, Vec::new()),
+            What::Label { .. } | What::Lifetime { .. } | What::Def(Def::Local(_)) => (true, Vec::new()),
             What::Def(def) => {
                 let decl = def_span(&doc, def).ok_or("klc can't find the declaration")?;
                 let k = doc.module.mods.at(decl.lo);
@@ -1426,11 +1460,14 @@ impl Server {
         let what = match &t.what {
             What::Def(d) => words(&doc, d),
             What::Label { .. } => format!("the label `'{}`", t.name),
+            // (A lifetime was renamed above, by `rename_lifetime`.)
+            What::Lifetime { .. } => format!("the lifetime `'{}`", t.name),
         };
         let rename = format!("renaming {what} to `{shown_new}`");
         let mut all: Vec<Edit> = Vec::new();
         for &a in &analyses {
             let spans = match &t.what {
+                What::Lifetime { .. } => Vec::new(),
                 What::Label { decl, lp } => {
                     let ls = labels(a);
                     if let Some(o) = ls.iter().find(|l| l.decl != *decl && l.name == new && (contains(*lp, l.lp.lo as usize) || contains(l.lp, lp.lo as usize))) {
@@ -1449,7 +1486,7 @@ impl Server {
             let def = match &t.what {
                 What::Def(def) if std::ptr::eq(a, &doc) => Some(def.clone()),
                 What::Def(def) => same_def(&doc, def, a),
-                What::Label { .. } => None,
+                What::Label { .. } | What::Lifetime { .. } => None,
             };
             for e in edits_of(a, def.as_ref(), &spans, &t.name, &new)? {
                 if !all.contains(&e) {
@@ -1465,6 +1502,12 @@ impl Server {
         for &a in &analyses {
             verify(a, &all, self.target, &rename)?;
         }
+        self.edits_json(all)
+    }
+
+    /// A rename's edits as a WorkspaceEdit: `changes` by URI, or
+    /// `documentChanges` with each open document's version.
+    fn edits_json(&mut self, mut all: Vec<Edit>) -> Result<Json, String> {
         // The edits by URI: an open document's, else the file's.
         let mut by_uri: Vec<(String, Vec<Json>)> = Vec::new();
         let open = self.open_docs();
@@ -1500,7 +1543,64 @@ impl Server {
         let changes = Json::Obj(by_uri.into_iter().map(|(u, v)| (u, Json::Arr(v))).collect());
         Ok(obj(vec![("changes", changes)]))
     }
+
+    /// Rename the lifetime declared at `decl` (milestone LT3a): every
+    /// quote it binds, in the document. Refused for `'static` and `'_` as
+    /// new names, a new name that isn't a lifetime's, one that clashes (a
+    /// lifetime of that name declared or written where the renamed one
+    /// is in scope), and then as `verify` refuses, or when a lifetime of
+    /// the edited text would be bound otherwise.
+    fn rename_lifetime(&mut self, doc: &Analysis, decl: Span, old: &str, new: &str) -> Result<Json, String> {
+        use super::lifetimes::{of, Kind};
+        let new = new.strip_prefix('\'').unwrap_or(new);
+        match new {
+            "static" => return Err("`'static` is Kl's own lifetime: pick another name".into()),
+            "_" => return Err("`'_` is the elided lifetime: pick a name".into()),
+            _ => {}
+        }
+        if !label_word(new) || !new.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
+            return Err(format!("`'{new}` isn't a lifetime: a lifetime is `'` and a name (letters, digits and `_`, not starting with a digit)"));
+        }
+        if new == old {
+            return self.edits_json(Vec::new());
+        }
+        if !parses(doc.text()) {
+            return Err("the document has a syntax error: fix it first, since what doesn't parse can't be searched for the lifetime".into());
+        }
+        let lts = of(doc);
+        let Some(b) = lts.binders.iter().position(|x| x.decl == decl) else { return Err("klc can't find the lifetime's declaration".into()) };
+        let binder = &lts.binders[b];
+        let meets = |s: &Span| binder.scope.iter().any(|x| x.lo < s.hi && s.lo < x.hi);
+        if let Some(o) = lts.binders.iter().enumerate().find(|(k, x)| *k != b && x.name == new && x.scope.iter().any(&meets)).map(|(_, x)| x) {
+            return Err(format!("can't rename `'{old}` to `'{new}`: `'{new}` is a lifetime declared at {}, which `'{old}`'s uses would then mean", place(doc, o.decl.lo)));
+        }
+        if let Some(q) = lts.quotes.iter().find(|q| q.kind == Kind::Lifetime && q.name == new && meets(&q.span)) {
+            return Err(format!("can't rename `'{old}` to `'{new}`: `'{new}` is written at {}, where `'{old}` is in scope", place(doc, q.span.lo)));
+        }
+        let path = file_path(doc, 0).ok_or("the document has no file")?;
+        let all: Vec<Edit> = lts.of_binder(b).map(|q| Edit { path: path.clone(), lo: q.span.lo as usize + 1, hi: q.span.hi as usize, text: new.to_string(), label: None }).collect();
+        let rename = format!("renaming the lifetime `'{old}` to `'{new}`");
+        if let Some((nb, mapper)) = verify_with(doc, &all, self.target, &rename)? {
+            // Every lifetime bound as before: the renamed ones by the renamed
+            // declaration, the others by theirs.
+            let nl = of(&nb);
+            let count = |l: &super::lifetimes::Lifetimes| l.quotes.iter().filter(|q| q.kind == Kind::Lifetime).count();
+            if count(&nl) != count(&lts) {
+                return Err(format!("{rename}: klc would see another number of lifetimes"));
+            }
+            for q in lts.quotes.iter().filter(|q| q.kind == Kind::Lifetime) {
+                let m = mapper.span(q.span);
+                let was = q.binder.map(|k| mapper.span(lts.binders[k].decl));
+                let now = nl.quotes.iter().find(|x| x.span == m && x.kind == Kind::Lifetime).map(|x| x.binder.map(|k| nl.binders[k].decl));
+                if now != Some(was) {
+                    return Err(format!("{rename} would change which lifetime `'{}` at {} is", q.name, place(doc, q.span.lo)));
+                }
+            }
+        }
+        self.edits_json(all)
+    }
 }
+
 
 /// How many `.kl` files of a directory the rename of a module's item
 /// analyses at most (`programs_using`).

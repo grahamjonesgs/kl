@@ -518,7 +518,8 @@ comparing them. The str views the same bytes, as the slice did: while
 it is in use they can't be written, freed or grown (chapter 6), and it is
 no static string, so, like a slice, it can't be kept in a field (but in a
 struct marked as holding views, `struct Lexer<'a> { src: str }`: a view
-struct, chapter 6).
+struct, chapter 6, where the lifetime `'a` is also written in signatures:
+`Lexer<'a>`).
 
 ```kl
 fn checksum(b: []const u8) -> u8 {

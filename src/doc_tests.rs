@@ -824,6 +824,34 @@ fn closures_library_pages() {
     assert!(plain(section(b, "fn.sort")).contains("Stable"));
 }
 
+/// Milestones LT1 (LT1f-3) and LT3a (plan §38.32): signatures and
+/// declarations with their lifetimes as written: a function's with its
+/// bounds and a type parameter's `T: 'a`, `*'a`, `[]'a`, `str<'a>`, a view
+/// struct's, `'_`, `'static`, a trait object's `+ 'static`; a method of
+/// `impl<'a> Lexer<'a>` under its block's header (an `impl` that writes
+/// none, under none).
+#[test]
+fn lifetimes_as_written() {
+    let prog = "/// A lexer.\npub struct Lexer<'a> { src: str, pos: i64 }\n\nimpl<'a> Lexer<'a> {\n    /// New.\n    pub fn new(src: str<'a>) -> Lexer<'a> { Lexer { src: src, pos: 0 } }\n}\n\nimpl Lexer {\n    /// Rest.\n    pub fn rest(self) -> str<'a> { self.src[self.pos..] }\n}\n\n/// Longest.\npub fn longest<'a, 'b: 'a, T: 'a + Copy>(x: str<'a>, y: str<'b>, p: *'a const i64, q: []'a const T, l: *const Lexer<'_>) -> str<'a> { x }\n\n/// Keeps.\npub fn keep(s: str<'static>, b: box dyn Show + 'static) {}\n\n/// Shows.\npub trait Show {\n    fn show(self) -> i64;\n}\n\nfn main() {}\n";
+    let site = site_of(&[("main.kl", prog)], false);
+    let m = page(&site, "main.html");
+    let flat = |s: String| s.replace("&#39;", "'").split_whitespace().collect::<Vec<_>>().join(" ");
+    let l = flat(plain(section(m, "struct.Lexer")));
+    assert!(l.contains("pub struct Lexer<'a> {"), "{l}");
+    let new = flat(plain(section(m, "method.Lexer.new")));
+    assert!(new.contains("impl<'a> Lexer<'a> pub fn new(src: str<'a>) -> Lexer<'a>"), "{new}");
+    let rest = flat(plain(section(m, "method.Lexer.rest")));
+    assert!(rest.contains("pub fn rest(self) -> str<'a>") && !rest.contains("impl"), "{rest}");
+    let f = flat(plain(section(m, "fn.longest")));
+    assert!(f.contains("pub fn longest<'a, 'b: 'a, T: 'a + Copy>(") && f.contains("x: str<'a>,") && f.contains("p: *'a const i64,") && f.contains("q: []'a const T,") && f.contains("l: *const Lexer<'_>,") && f.contains(") -> str<'a>"), "{f}");
+    // LT3a2 (n2): a type parameter's bounds in the order written.
+    let site2 = site_of(&[("main.kl", "/// Ordered.\npub fn ord<'b, T: Copy + 'b>(x: *'b const T) -> *'b const T { x }\n\nfn main() {}\n")], false);
+    let o = flat(plain(section(page(&site2, "main.html"), "fn.ord")));
+    assert!(o.contains("pub fn ord<'b, T: Copy + 'b>(x: *'b const T) -> *'b const T"), "{o}");
+    let k = flat(plain(section(m, "fn.keep")));
+    assert!(k.contains("pub fn keep(s: str<'static>, b: box dyn Show + 'static)"), "{k}");
+}
+
 /// LT2's built-in methods are linked by their call form only (LD412): a
 /// bare `iter` is usually a field, as lib/iter.kl's adapters' are.
 #[test]

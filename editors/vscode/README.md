@@ -132,6 +132,22 @@ no npm, no build step.
   holding one views; its quick fixes mark a struct whose field is a view
   and delete a lifetime written where only the declaration takes one
   (the guide's chapters 6 and 21).
+- **Lifetimes** (0.15.0): lifetimes (`*'a const T`, `str<'a>`,
+  `'static`) and loop labels (`'outer: loop`, `break 'outer`) are told
+  apart: by the grammar (a label is after `break` or `continue` or before
+  `: loop`, `: while`, `: for` or `: {`), and by the language server's
+  semantic tokens (`lifetime`, `label`). A quote is no longer closed as
+  you type it (`'a` is as often a lifetime as a character's start). The
+  language server's hover on a function shows its signature with every
+  lifetime, the elided ones named as you would write them (`fn src<'a,
+  'b>(p: *'a const Lexer<'b>) -> str<'_>`, `'_` for held elision); on a
+  lifetime, what declares it and its bounds. Go to definition, find
+  references and rename (F2) work on a lifetime within what declares it
+  (a function, an `impl`, a struct with the `impl`s that name its
+  lifetime) and on a label; rename refuses `'static`, `'_` and a name
+  already a lifetime there. The quick fix "name the lifetime the result
+  lives for" answers the error of a function returning a view of one of
+  several parameters (the guide's chapters 6 and 22).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

@@ -634,10 +634,15 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let mut sig = Vec::new();
                 // (Milestone I: or a `where` clause, the verification's
                 // MINOR 3.)
-                if md.generics.iter().any(|g| !g.bounds.is_empty()) || !md.wheres.is_empty() {
+                // (Milestone LT3a: or its own lifetimes, `impl<'a> Lexer<'a>`,
+                // which its signature names.)
+                if md.generics.iter().any(|g| !g.bounds.is_empty()) || !md.wheres.is_empty() || !md.lifetimes.is_empty() {
                     sig.push(piece("impl", "kw", None));
-                    sig.extend(set.generics_pieces(&md.generics));
-                    sig.push(piece(&format!(" {}<{}>", tyname, md.args.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")), "", None));
+                    sig.extend(set.lifetime_generics_pieces(src, &md.lifetimes, &md.generics));
+                    let arg_lts = module.impls.iter().find(|h| h.ty.span == md.ty.span).map(|h| h.arg_lts.iter().map(|l| format!("'{}", l.name)).collect::<Vec<_>>()).unwrap_or_default();
+                    let args: Vec<String> = arg_lts.into_iter().chain(md.args.iter().map(|a| a.name.clone())).collect();
+                    let args = if args.is_empty() { String::new() } else { format!("<{}>", args.join(", ")) };
+                    sig.push(piece(&format!(" {tyname}{args}"), "", None));
                     sig.extend(set.where_pieces(src, &md.wheres));
                     sig.push(piece("\n", "", None));
                 }
@@ -1481,9 +1486,11 @@ impl Set {
     }
 
     /// A function's generics with its lifetimes first (milestone LT1):
-    /// `<'a, 'b: 'a, T: Ord>`.
-    fn lifetime_generics_pieces(&self, lts: &[ast::LifetimeParam], list: &[ast::GenericParam]) -> Vec<Piece> {
-        if lts.is_empty() {
+    /// `<'a, 'b: 'a, T: 'a + Ord>` (a type parameter's lifetime bounds read
+    /// from the source: the syntax tree doesn't keep them, LD115; LT3a).
+    fn lifetime_generics_pieces(&self, src: &Source, lts: &[ast::LifetimeParam], list: &[ast::GenericParam]) -> Vec<Piece> {
+        let tlts: Vec<Vec<(u32, String)>> = list.iter().map(|g| type_param_lifetimes(src, g)).collect();
+        if lts.is_empty() && tlts.iter().all(|l| l.is_empty()) {
             return self.generics_pieces(list);
         }
         let mut out = vec![piece("<", "", None)];
@@ -1497,13 +1504,27 @@ impl Set {
                 out.push(piece(&format!("'{}", b.name), "kw", None));
             }
         }
-        let rest = self.generics_pieces(list);
-        if rest.len() > 2 {
-            out.push(piece(", ", "", None));
-            out.extend(rest[1..].iter().cloned());
-        } else {
-            out.push(piece(">", "", None));
+        for (k, gp) in list.iter().enumerate() {
+            if k > 0 || !lts.is_empty() {
+                out.push(piece(", ", "", None));
+            }
+            out.push(piece(&gp.name.name, "type", None));
+            // The lifetimes and the traits in the order written (LT3a2 n2).
+            let mut bs: Vec<(u32, Option<&String>, Option<&ast::BoundRef>)> = tlts[k].iter().map(|(at, l)| (*at, Some(l), None)).collect();
+            bs.extend(gp.bounds.iter().map(|b| (b.span.lo, None, Some(b))));
+            bs.sort_by_key(|x| x.0);
+            let mut first = true;
+            for (_, l, b) in bs {
+                out.push(piece(if std::mem::take(&mut first) { ": " } else { " + " }, "", None));
+                if let Some(l) = l {
+                    out.push(piece(&format!("'{l}"), "kw", None));
+                } else if let Some(b) = b {
+                    let link = self.program_trait(&b.name.name, b.span.lo).or_else(|| builtin_link(&b.name.name));
+                    out.push(piece(&crate::modules::shown_key(&crate::parser::bound_text(b)), "type", link));
+                }
+            }
         }
+        out.push(piece(">", "", None));
         out
     }
 
@@ -1686,7 +1707,7 @@ impl Set {
         head.push(piece(name, "fn", None));
         // Its lifetimes (milestone LT1), type parameters and their bounds
         // (milestone U).
-        head.extend(self.lifetime_generics_pieces(&f.lifetimes, &f.generics));
+        head.extend(self.lifetime_generics_pieces(src, &f.lifetimes, &f.generics));
         let recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
         let mut params: Vec<Vec<Piece>> = Vec::new();
         for (k, p) in f.params.iter().enumerate() {
@@ -1821,6 +1842,36 @@ impl Set {
         }
         out
     }
+}
+
+/// The lifetimes a type parameter's bounds name as written (`T: 'a + Ord`
+/// gives `a`, with its position), read from the source after its name up to the next `,` or
+/// `>` at its depth (milestone LT3a).
+fn type_param_lifetimes(src: &Source, gp: &ast::GenericParam) -> Vec<(u32, String)> {
+    let f = src.file(gp.name.span.lo);
+    let from = (gp.name.span.hi as usize).saturating_sub(f.base).min(f.text.len());
+    let mut d = crate::diag::Diags::default();
+    let toks = crate::lexer::lex(&f.text[from..], 0, &mut d);
+    if toks.first().map(|t| &t.tok) != Some(&crate::lexer::Tok::Colon) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    for t in &toks[1..] {
+        use crate::lexer::Tok;
+        match &t.tok {
+            Tok::Lt | Tok::LParen | Tok::LBracket => depth += 1,
+            Tok::Shr if depth <= 1 => break,
+            Tok::Shr => depth -= 2,
+            Tok::Gt if depth == 0 => break,
+            Tok::Gt | Tok::RParen | Tok::RBracket => depth -= 1,
+            Tok::Comma if depth == 0 => break,
+            Tok::Label(l) if depth == 0 => out.push(((f.base + from) as u32 + t.span.lo, l.clone())),
+            Tok::LBrace | Tok::Semi | Tok::Eof => break,
+            _ => {}
+        }
+    }
+    out
 }
 
 /// A view's lifetime as written, `'a ` after `*` or `[]` (milestone LT1).

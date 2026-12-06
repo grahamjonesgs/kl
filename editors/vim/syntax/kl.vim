@@ -22,10 +22,14 @@ syn match klEscapeBad contained "\\."
 syn match klEscape contained "\\\([nrt0\\'"]\|x\x\x\)"
 syn region klString start=+"+ end=+"+ contains=klEscape,klEscapeBad
 syn match klChar "'\(\\\([nrt0\\'"]\|x\x\x\)\|[^\\'\n]\)'" contains=klEscape
-" A loop label, a view struct's mark (`struct Lexer<'a>`, milestone V-b), or
-" a lifetime (`*'a const T`, `str<'a>`, `'static`, milestone LT1):
-" ' and a name not followed by a closing ' ('a' is a character)
-syn match klLabel "'\h\w*\>\('\)\@!"
+" A lifetime (`*'a const T`, `str<'a>`, `'static`, a view struct's mark
+" `struct Lexer<'a>`; milestones V-b, LT1): ' and a name not followed by a
+" closing ' ('a' is a character). A loop label (milestone LT3a tells them
+" apart): after `break` or `continue`, or before `: loop`, `: while`,
+" `: for` or `: {`.
+syn match klLifetime "'\h\w*\>\('\)\@!"
+syn match klLabel "\(\<\(break\|continue\)\s\+\)\@<='\h\w*\>\('\)\@!"
+syn match klLabel "'\h\w*\>\('\)\@!\ze\s*:\s*\(\<\(loop\|while\|for\)\>\|{\)"
 syn match klNumber "\<0[xX][0-9A-Fa-f_]\+\>"
 syn match klNumber "\<0[bB][01_]\+\>"
 syn match klNumber "\<0[oO][0-7_]\+\>"
@@ -163,6 +167,7 @@ hi def link klBlockComment  Comment
 hi def link klString        String
 hi def link klChar          Character
 hi def link klLabel         Label
+hi def link klLifetime      StorageClass
 hi def link klEscape        SpecialChar
 hi def link klEscapeBad     Error
 hi def link klNumber        Number

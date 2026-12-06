@@ -1212,7 +1212,7 @@ fn c_interop(s: &mut Session) -> Result<(), String> {
     let h = s.request(64, "textDocument/hover", &at(&uri, pos(text, "c.free", 0, 3)))?;
     has("hover on a library's C function", &h, &["extern fn c.free(p: *raw u8)", "C function `free`"])?;
     let h = s.request(67, "textDocument/hover", &at(&uri, pos(text, "c.str(c.ptr", 0, 3)))?;
-    has("hover on an unsafe fn", &h, &["unsafe fn c.str(p: *const u8) -> str"])?;
+    has("hover on an unsafe fn", &h, &["unsafe fn c.str(p: *const u8) -> str", "lifetimes: `p`: 'a; the result: 'a"])?;
     let d = s.request(65, "textDocument/definition", &at(&uri, pos(text, "c.str", 0, 3)))?;
     has("definition of a library's function", &d, &["klc/lib/", "/c.kl"])?;
     let typing = text.replace("    free(s);\n", "    free(s);\n    c.\n");
