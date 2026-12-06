@@ -1,0 +1,16 @@
+// Milestone LT2x (plan §38.36, corpus s12_static_type_arg; class S): a hidden box given to `fn keep_any<T: 'static>(x: T)`.
+// The rule: Confine (a type argument; LD49). rustc refuses (E0597).
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+var N: i64 = 0;
+fn keep_any<T: 'static>(x: T) { N += 1; }
+fn main() {
+    let t = format("abc");
+    let b: box dyn Show = box Rest { s: t[..], n: 1 };
+    keep_any(b);
+    print(N, "\n");
+}
+
+// error: `b` may hold views, and it is given to `keep_any` as a type argument, which stands for a type that can be stor

@@ -1,0 +1,11 @@
+// Milestone LT2x (plan §38.36, corpus a27_array_copy; class A): a hidden `[2]str` copied to another local; both read.
+// The rule: W1 (an array copies). rustc prints 'a a\n'.
+
+fn main() {
+    let t = format("ab");
+    let a: [2]str = [t[0..1], t[1..2]];
+    let c = a;
+    print(a[0], " ", c[0], "\n");
+}
+
+// out: a a

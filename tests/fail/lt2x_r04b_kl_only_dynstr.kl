@@ -1,0 +1,16 @@
+// Milestone LT2x (plan §38.36, corpus r04b_kl_only_dynstr; class S): `ws = []` then static strs only, then `G = ws` (rustc E0597).
+// The rule: X7: a dynamic `[dyn]str` local confines whatever its set (LT2x-0c, m4). rustc refuses (E0597).
+
+var G: [dyn]str = [];
+fn main() {
+    let t = format("abc");
+    var ws: [dyn]str = [];
+    ws.push(t[..]);
+    print(ws[0], " ");
+    ws = [];
+    ws.push("lit");
+    G = ws;
+    print(G[0], "\n");
+}
+
+// error: `ws` may hold views, and it is stored in the top-level variable `G`, which holds only `'static` values: it hol

@@ -1,3 +1,5 @@
+// Milestone LT2x (plan §38.36): refused before (the `// error:` this file
+// had in tests/fail), accepted now, as rustc accepts it.
 // Cost: R3' refuses any bare str element, even static ones: Rust accepts collecting
 // copies of &'static strs.
 fn main() {
@@ -7,4 +9,4 @@ fn main() {
     print(long[0], "\n");
 }
 
-// error: lt2_c16_collect_static_strs.kl:6:26: error: the method `Iterator.collect` would put views in `[dyn]str`, whose elements klc reads as static or untracked
+// out: bb

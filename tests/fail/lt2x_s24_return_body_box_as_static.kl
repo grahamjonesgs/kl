@@ -1,0 +1,16 @@
+// Milestone LT2x (plan §38.36, corpus s24_return_body_box_as_static; class S): a body's inferred box returned where the result is `box dyn Show`.
+// The rule: Confine (a return at a `'static` result). rustc refuses (a lifetime error).
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+fn mk(t: *const String) -> box dyn Show {
+    let b: box dyn Show = box Rest { s: t[..], n: 1 };
+    b
+}
+fn main() {
+    let t = format("abc");
+    print(mk(&t).show(), "\n");
+}
+
+// error: `b` may hold views, and it is used here in a way klc can't follow yet: it holds a view of `t[..]`

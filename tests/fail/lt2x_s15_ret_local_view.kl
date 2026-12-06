@@ -1,0 +1,15 @@
+// Milestone LT2x (plan §38.36, corpus s15_ret_local_view; class S): `+ 'a` result holding a view of the function's own String.
+// The rule: W10 (`Ev::Ret` by 'a). rustc refuses (E0515).
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+fn mk<'a>(x: str<'a>) -> box dyn Show + 'a {
+    let u = format("own");
+    box Rest { s: u[..], n: x.len }
+}
+fn main() {
+    print(mk("a").show(), "\n");
+}
+
+// error: `mk` returns a view of `u`, a local variable, which is gone when `mk` returns

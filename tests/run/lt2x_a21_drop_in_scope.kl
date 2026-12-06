@@ -1,0 +1,19 @@
+// Milestone LT2x (plan §38.36, corpus a21_drop_in_scope; class A): a `Drop` view struct in a hidden box, dropped before its text.
+// The rule: W11 (the drop is a use). rustc prints 'in\nbye one\nend\n'.
+
+struct Guard<'a> { s: str }
+impl Drop for Guard { fn drop(var self) { print("bye ", self.s, "\n"); } }
+trait Tag { fn tag(self) -> i64; }
+impl Tag for Guard { fn tag(self) -> i64 { 1 } }
+fn main() {
+    let a = format("one");
+    {
+        let g: box dyn Tag = box Guard { s: a[..] };
+        print("in\n");
+    }
+    print("end\n");
+}
+
+// out: in
+// out: bye one
+// out: end

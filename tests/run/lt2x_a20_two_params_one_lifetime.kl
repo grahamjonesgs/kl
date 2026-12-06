@@ -1,0 +1,17 @@
+// Milestone LT2x (plan §38.36, corpus a20_two_params_one_lifetime; class A): `fn pick<'a>(x: Rest<'a>, y: Rest<'a>, c: bool) -> box dyn Show + 'a`.
+// The rule: routing by 'a. rustc prints '2\n'.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+fn pick<'a>(x: Rest<'a>, y: Rest<'a>, c: bool) -> box dyn Show + 'a {
+    if c { box x } else { box y }
+}
+fn main() {
+    let t = format("a");
+    let u = format("bcd");
+    let b = pick(Rest { s: t[..], n: 1 }, Rest { s: u[..], n: 0 }, true);
+    print(b.show(), "\n");
+}
+
+// out: 2

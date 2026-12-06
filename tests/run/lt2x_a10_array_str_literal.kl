@@ -1,0 +1,10 @@
+// Milestone LT2x (plan §38.36, corpus a10_array_str_literal; class A): a `[2]str` local of non-static strs, by literal.
+// The rule: LD25 (literal), W2. rustc prints 'b a\n'.
+
+fn main() {
+    let t = format("a b");
+    let ws: [2]str = [t[0..1], t[2..3]];
+    print(ws[1], " ", ws[0], "\n");
+}
+
+// out: b a

@@ -1,3 +1,5 @@
+// Milestone LT2x (plan §38.36): refused before (the `// error:` this file
+// had in tests/fail), accepted now, as rustc accepts it.
 // OWNFIX (plan §38.33, LD353): a program main accepts that the fix refuses
 // although it reads no freed memory: the trait call's `str` is judged as an
 // inherent method's returning `str` is on main (`w.get()`), refused in any
@@ -22,4 +24,4 @@ fn main() {
     print(a[0], a[1], "\n");
 }
 
-// error: ownfix_cost_local_lit.kl:21:14: error: can't store this str in an array's element: it views what `W.first` returns (it may view what an argument views) (through `x`), which may not live as long
+// out: hellob

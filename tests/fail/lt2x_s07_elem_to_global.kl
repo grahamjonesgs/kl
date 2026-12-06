@@ -1,0 +1,13 @@
+// Milestone LT2x (plan §38.36, corpus s07_elem_to_global; class S): an element of a hidden `[dyn]str` pushed into a global `[dyn]str`.
+// The rule: own.rs (W2's read is non-static). rustc refuses (E0597).
+
+var G: [dyn]str = [];
+fn main() {
+    let t = format("ab");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    G.push(ws[0]);
+    print(G.len, "\n");
+}
+
+// error: can't store this str in a [dyn]str array: it views what `ws` holds, which may not live as long

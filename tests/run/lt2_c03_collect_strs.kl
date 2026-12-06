@@ -1,3 +1,5 @@
+// Milestone LT2x (plan §38.36): refused before (the `// error:` this file
+// had in tests/fail), accepted now, as rustc accepts it.
 struct Words<'a> { src: str, pos: i64 }
 impl Iterator for Words {
     type Item = str;
@@ -15,4 +17,4 @@ fn main() {
     print(ws.len, "\n");
 }
 
-// error: lt2_c03_collect_strs.kl:14:24: error: the method `Iterator.collect` would put views in `[dyn]str`, whose elements klc reads as static or untracked
+// out: 4

@@ -1,0 +1,11 @@
+// Milestone LT2x (plan §38.36, corpus a23_fnmut_to_param; class A): a hidden `box dyn FnMut` moved into `fn apply<'a>(f: box dyn FnMut(i64) + 'a)`.
+// The rule: W9 with a writable loan. rustc prints '3\n'.
+
+fn apply<'a>(f: box dyn FnMut(i64) + 'a) { var g = f; g(1); g(2); }
+fn main() {
+    var total = 0;
+    apply(box |x| total += x);
+    print(total, "\n");
+}
+
+// out: 3

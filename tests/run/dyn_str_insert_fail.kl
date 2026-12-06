@@ -1,3 +1,5 @@
+// Milestone LT2x (plan §38.36): refused before (the `// error:` this file
+// had in tests/fail), accepted now, as rustc accepts it.
 // Milestone E (the built core review's NIT 2): `insert` of a `str` that
 // views a String into a `[dyn]str` is refused as `push` is, the note at
 // the value.
@@ -7,6 +9,3 @@ fn main() {
     var v: [dyn]str = [];
     v.insert(0, s[0..1]);
 }
-
-// error: dyn_str_insert_fail.kl:8:5: error: can't store this str in a [dyn]str array: it views a String's bytes (through the value `insert` puts in), which may not live as long
-// error: dyn_str_insert_fail.kl:8:17: note: declared here

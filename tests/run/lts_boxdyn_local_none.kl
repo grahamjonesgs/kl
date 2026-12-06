@@ -1,3 +1,5 @@
+// Milestone LT2x (plan §38.36): refused before (the `// error:` this file
+// had in tests/fail), accepted now, as rustc accepts it.
 // Milestone LT-S (plan §38.5.11), the boundary corpus: `b_boxdyn_local_none`.
 // YD3/YD30: a `box dyn` holds no view in LT-S (a body's inferred bound is LT2's)
 // rustc: acc 9.
@@ -11,4 +13,4 @@ fn main() {
     print(b.show(), "\n");
 }
 
-// error: a `box dyn Show` can't hold an `S`: it is or holds a view
+// out: 9

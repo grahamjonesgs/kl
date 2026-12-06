@@ -1,0 +1,11 @@
+// Milestone LT2x (plan §38.36, corpus g08_closure_box_move; class G): a `move` closure boxed as `box dyn Fn` in a body and pushed into a global.
+// The rule: no holder (a `move` closure copies).
+
+var G: [dyn]box dyn Fn() -> i64 = [];
+fn main() {
+    let n = 3;
+    G.push(box move || n);
+    print(G.len + 2, "\n");
+}
+
+// out: 3

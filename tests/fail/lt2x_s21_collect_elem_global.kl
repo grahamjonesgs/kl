@@ -1,0 +1,22 @@
+// Milestone LT2x (plan §38.36, corpus s21_collect_elem_global; class S): an element of a collect's result, read in place, pushed into a global.
+// The rule: own.rs (an element of a non-static call result). rustc refuses (E0597).
+
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+var G: [dyn]str = [];
+fn main() {
+    let t = format("let x = 1");
+    G.push(Words { src: t[..], pos: 0 }.collect::<[dyn]str>()[0]);
+    print(G.len, "\n");
+}
+
+// error: Kl writes explicit type arguments after a `.`: `f.<T>(...)`, not `f::<T>(...)`

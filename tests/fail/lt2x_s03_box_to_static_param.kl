@@ -1,0 +1,16 @@
+// Milestone LT2x (plan §38.36, corpus s03_box_to_static_param; class S): a hidden box given to `fn keep(b: box dyn Show)`.
+// The rule: Confine (LD49: a `'static` position). rustc refuses (E0597).
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+var G: [dyn]box dyn Show = [];
+fn keep(b: box dyn Show) { G.push(b); }
+fn main() {
+    let t = format("abc");
+    let b: box dyn Show = box Rest { s: t[..], n: 1 };
+    keep(b);
+    print(G.len, "\n");
+}
+
+// error: `b` may hold views, and it is given to `keep`'s parameter `b`, which is `box dyn Show` (`'static`): a paramete

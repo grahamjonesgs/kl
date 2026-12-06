@@ -1,0 +1,21 @@
+// Milestone LT2x (plan §38.36, corpus a11_collect_words; class A): c03: `Words { .. }.collect()` into a `[dyn]str` of non-static strs.
+// The rule: R3′ lifted (LD-collect), R5, R7, LD25. rustc prints '4 x\n'.
+
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn main() {
+    let t = format("let x = 1");
+    let ws: [dyn]str = Words { src: t[..], pos: 0 }.collect();
+    print(ws.len, " ", ws[1], "\n");
+}
+
+// out: 4 x

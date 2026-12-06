@@ -1,3 +1,5 @@
+// Milestone LT2x (plan §38.36): refused before (the `// error:` this file
+// had in tests/fail), accepted now, as rustc accepts it.
 // OWNFIX (plan §38.33): a program main accepts that the fix refuses although
 // it reads no freed memory.
 // COST (LD353, Kl-only, sound): pushed into a LOCAL `[dyn]str`; main refuses `v.push(w.s)` there too (milestone D: a `[dyn]str` holds static strs only); rustc accepts.
@@ -19,4 +21,4 @@ fn main() {
     print(v[0], "\n");
 }
 
-// error: ownfix_cost_local_dyn.kl:18:12: error: can't store this str in a [dyn]str array: it views what `W.first` returns (it may view what an argument views), which may not live as long
+// out: hello

@@ -1,0 +1,11 @@
+// Milestone LT2x (plan §38.36, corpus g05_static_array_global; class G): a `[2]str` local of literals stored into a global.
+// The rule: LD25 static.
+
+var G: [2]str = ["", ""];
+fn main() {
+    let a: [2]str = ["x", "y"];
+    G = a;
+    print(G[0], "\n");
+}
+
+// out: x

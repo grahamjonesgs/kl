@@ -1,0 +1,12 @@
+// Milestone LT2x (plan §38.36, corpus r08_clone_print_holder; class C): `clone(ws)` of a hidden `[dyn]str`.
+// The rule: X7: `clone` is not on the allow-list. rustc prints '1 a\n'.
+
+fn main() {
+    let t = format("a b");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    let vs = clone(ws);
+    print(vs.len, " ", vs[0], "\n");
+}
+
+// error: `ws` may hold views, and it is used here in a way klc can't follow yet: it holds strs that aren't static

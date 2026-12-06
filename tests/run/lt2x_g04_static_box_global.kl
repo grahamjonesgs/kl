@@ -1,0 +1,15 @@
+// Milestone LT2x (plan §38.36, corpus g04_static_box_global; class G): a `box dyn` of a static struct, in a body, pushed into a global.
+// The rule: no holder: plain data.
+
+trait Show { fn show(self) -> i64; }
+struct P { n: i64 }
+impl Show for P { fn show(self) -> i64 { self.n } }
+var G: [dyn]box dyn Show = [];
+fn main() {
+    let b: box dyn Show = box P { n: 3 };
+    G.push(b);
+    let n = G.len + 2;
+    print(n, "\n");
+}
+
+// out: 3

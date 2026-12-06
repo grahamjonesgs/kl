@@ -1,3 +1,5 @@
+// Milestone LT2x (plan §38.36): refused before (the `// error:` this file
+// had in tests/fail), accepted now, as rustc accepts it.
 // Milestone V-b1 (plan §37.16, probe q18): `box Rest { .. }` as `box dyn Show`.
 // V-b: REF (YD3); rustc: `one` (cost).
 
@@ -10,4 +12,4 @@ fn main() {
     b.show();
 }
 
-// error: a `box dyn Show` can't hold a `Rest`: it is or holds a view
+// out: one

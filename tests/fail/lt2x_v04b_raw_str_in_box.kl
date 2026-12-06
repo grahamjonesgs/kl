@@ -1,0 +1,19 @@
+// Milestone LT2x (plan §38.36, corpus v04b_raw_str_in_box; class S): a raw-made str in a view struct boxed as `box dyn`, then into a global.
+// The rule: own.rs: a raw-made str into a view struct in an active function (m4).
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+var G: [dyn]box dyn Show = [];
+fn main() {
+    let t = format("abcdef");
+    unsafe {
+        let r = t[..] as []raw u8;
+        let s = r[0..3] as str;
+        let b: box dyn Show = box Rest { s: s, n: 0 };
+        G.push(b);
+    }
+    print(G.len, "\n");
+}
+
+// error: can't store this str in the field `Rest.s`: it views memory through a raw pointer (through `s`), which may not
