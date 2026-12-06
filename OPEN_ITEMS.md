@@ -2535,6 +2535,31 @@ signature's `+ 'a`, non-static `[dyn]str`/`[N]str` locals (LD25) and
   separately, and the unit tests (+250) were not in the +490. The cuts
   would turn wins into costs (a06, a11–a14, a24) to save under 200 lines.
 
+**LT2w-0, the design** (branch `lt2w` from lt2x d9d2516; plan §38.38,
+LD650–LD668, decided by Claude for Graham to review; nothing built).
+Writable views through generic code, in two steps:
+- **LT2w-a**: `iter_mut()` through klc's adapters. A writable plain view
+  is admitted into the audited set only when its writable views are
+  `iter_mut()`'s `IterMut`, reached through klc's instances (W1). It is
+  admitted only at the set's iterator parameters (`W_SET`, W5's audit),
+  never into an owner of a result (W3), and read-only through R9
+  closures (W4). `iter_mut()` also takes view-struct elements (W2,
+  LT2's c18).
+- **LT2w-b**, after LT1+ merges: `&` of places holding a writable view
+  (A6), by V-b1's rules through `**X` ≅ `*W`.
+- **Why no unseen write invalidates a child of a writable loan.** The
+  audited `next`s write only their own fields. Closures write only their
+  own item and keep no view. A program's `next` that writes through its
+  held loan (§38.5.8's hazard) is refused by W1. An audit replaces V-b2's
+  plain mode (LD651).
+- **The scope.** It is klc's set plus A6. A program's templates
+  (`id(&mut n)`) wait for LT2u's mechanism, as LT2w-u (LD650).
+- **The corpus** (~/.cache/kl-lt2w-tmp/probes, 76 with Rust twins): 28
+  accepted (LT2w-a), 6 accepted (LT2w-b), 20 refused by both, 16 costs,
+  6 governing, 0 Kl-only.
+- **The size**: ≈ +875 in all (checker +540, tools +15, unit tests +320)
+  against the plan's +1,500: 0.6×.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
