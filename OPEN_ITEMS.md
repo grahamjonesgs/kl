@@ -2505,6 +2505,28 @@ answers:
 Plan sections and decisions: LT1+ §38.35 LD500–LD549; LT2x §38.36
 LD550–LD599; LT2u §38.37 LD600–LD649; LT2w §38.38 LD650–LD699.
 
+**The process sped up (Graham, 2026-12-06: "Let's do 1, 2, 3 and 4. We
+can see if there is a budget issue in 24 hours of working"):**
+1. Each stream's next step is designed while the current one builds
+   (LT2u from LT1+'s design, LT2w from LT2x's): up to four agents.
+2. A design gets one review; a verification of the answers only after a
+   BLOCKER or a non-mechanical answer. The built reviews and their
+   verification are unchanged.
+3. The designer answers its review and builds its own design; the
+   reviewers stay independent.
+4. Short design write-ups (rules, invariants, corpus, governing list,
+   sizes, steps, decisions in a line or two).
+Agent spend to be reviewed with Graham after 24 hours (2026-12-07
+evening). Branches: lt2u from lt1p 576aa18, lt2w from lt2x d9d2516.
+Fix rounds sped up too (Graham, 2026-12-06: "Can we speed up the fix
+rounds?"; the supervisor's four changes): fast checks inside a round
+(the findings' probes, the area's tests, release suite) and the full
+checks once before the final verification; a round verified by the
+finding's own reviewer, resumed; a round's verification on the
+BLOCKER/MAJOR fixes' diff; the builder carries on meanwhile. The final
+verification before a merge stays a fresh agent, and the merge rule (0
+BLOCKER, 0 MAJOR, the governing rule, the board) is unchanged.
+
 **LT2x-0/0b, the design** (branch `lt2x` from main 835d094; plan §38.36,
 LD550–LD583, decided by Claude for Graham to review; nothing built).
 - **What it adds:** type-invisible holders, each confined to its function
