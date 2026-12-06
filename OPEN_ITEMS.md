@@ -2528,7 +2528,7 @@ verification before a merge stays a fresh agent, and the merge rule (0
 BLOCKER, 0 MAJOR, the governing rule, the board) is unchanged.
 
 **LT2x-0/0b, the design** (branch `lt2x` from main 835d094; plan §38.36,
-LD550–LD583, decided by Claude for Graham to review; nothing built).
+LD550–LD588, decided by Claude for Graham to review).
 - **What it adds:** type-invisible holders, each confined to its function
   by one value-keyed gate, `Ev::Confine`, with an opt-in allow-list
   (W1–W11):
@@ -2547,8 +2547,12 @@ LD550–LD583, decided by Claude for Graham to review; nothing built).
     T3 on the typed tree;
   - captured locals are `'static` destinations;
   - r04 and r04b are listed Kl-only (a per-point value test, LD567).
-- **The corpus** (~/.cache/kl-lt2x-tmp/probes, 105 programs): 28
-  accepted, 37 refused by both, 26 costs, 2 Kl-only, 12 governing pins.
+- **The verification** (~/.cache/kl-lt2x-review/verify1.md: 0/0/4/2) is
+  answered in LT2x-0c (§38.36.13, LD584–LD588): temporary holders, the two
+  audited library bodies, X4's exact destinations, raw strs fail closed
+  (r04b refused, so 1 Kl-only).
+- **The corpus** (~/.cache/kl-lt2x-tmp/probes, 110 programs): 28
+  accepted, 42 refused by both, 27 costs, 1 Kl-only, 12 governing pins.
 - **The supervisor's size ruling** (2026-12-06, under Graham's 2× rule;
   d9d2516): build, without LD575's cuts. The plan's +490 counted the
   checker only (LT0c's +340 and LD49's +150). Like for like, LT2x-0's

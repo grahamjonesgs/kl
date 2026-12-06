@@ -46963,7 +46963,7 @@ since LT3b-2 only c01, c15, h01 (MINOR 2) and o01, lt2_f_dyn_coerce (the
 unit tests + 12,549 suite programs passed each; vscode-test 95 + 13 + 61;
 tests/ir.sums unchanged since LT3b-3 (+21 against main, none removed).
 
-### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers)
+### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers; LT2x-0c, the verification's)
 
 *Design only, on `lt2x` from main 835d094. LT2x-0 (efa32b9) was
 reviewed once (~/.cache/kl-lt2x-review/review1.md: 2 BLOCKER, 2 MAJOR,
@@ -46971,7 +46971,7 @@ reviewed once (~/.cache/kl-lt2x-review/review1.md: 2 BLOCKER, 2 MAJOR,
 the short form, with the answers in it (§38.36.12 lists them).*
 Decisions are LD550–LD583, decided by Claude, for Graham to review. The
 corpus is in ~/.cache/kl-lt2x-tmp/probes:
-- `gen.py` writes 105 programs (NAME.kl, and its Rust twin NAME.rs) and
+- `gen.py` writes 110 programs (NAME.kl, and its Rust twin NAME.rs) and
   expect.tsv;
 - `run.py` runs main's klc (~/.cache/kl-batch-tmp/klc-main-6626, x86_64)
   and rustc 2021, under `timeout` and `ulimit -v 4000000`, deletes the
@@ -47071,7 +47071,13 @@ routes those soundly.
     it (:223, :228);
   - or from a dynamic holder given to it whole.
 
-  Main's store error goes only for these local destinations.
+  Main's store error goes only for these local destinations, exactly:
+  `H::Append(AddrOf(Local h))`, `h[i] = s` on a local `h`, and
+  `insert`'s `vec$` whose `Let` is `AddrOf(Local h)` (LD586). A store
+  through any other view keeps the error (v02).
+- **Raw strs, fail closed (LD587):** in an active function, a str own.rs
+  judges "memory through a raw pointer" keeps main's store error into a
+  holder, and into a view struct's or view enum's literal (v04b).
 - **Reads are non-static:** an `H::Index` read whose base is a dynamic
   holder (`why_holder`: a dynamic local, an admitted call (R7), a
   dynamic literal), and a W6 loop variable.
@@ -47111,7 +47117,8 @@ the set (W2, W6) or lends it (W7, W8).
 LD559, LD576, LD581).
 - **What emits `Ev::Confine`:** in an active function,
   - every evaluation of a holder-typed expression;
-  - **every place borrow whose root is a holder local** (BLOCKER 1).
+  - **every place borrow whose root is holder-typed, a local or a
+    temporary** (BLOCKER 1, LD584: v01).
     The check sits in borrow.rs's place-borrow path, not in `expr()`, so
     it covers `&h`, `&h[i]`, `h[a..b]`, by-view receivers, `swap`/`take`
     operands, `H::ForEachRef` and implicit lends.
@@ -47119,12 +47126,18 @@ LD559, LD576, LD581).
   - W1–W11 (§38.36.2's table, and W3 `h.len`, W5 `truncate`/`clear`/
     `reserve`, W11 drops);
   - for the place rule, only W3, W4's and W5's receivers, W6's own loop
-    view and W8.
+    view and W8. W4/W5 hand those views to klc's `truncate<str>` and
+    `rotate_in<str>` (JD36), whose bodies only move or drop elements
+    within the holder, return nothing and store nowhere else: the one
+    exception to gate 35 and invariant 7, pinned by a unit test of the two
+    bodies (LD585).
 - **The permission is opt-in.** It passes down only through block tails,
   `if`/`match` arms, `Unsize`, `Temp` and `MoveOut`. `break`, `clone`,
   `==`, `print` and every other parent confine (r05, r08).
 - **The check:** refused when the variable's set at that point may hold
-  a loan.
+  a loan, or (LD587) when it is a `[dyn]str`/`[N]str` own.rs judges
+  dynamic (a local, flow-insensitively, or a holder expression): strs
+  keep own.rs as their judge, so untracked (raw-made) text is caught.
 - **The messages** have one head ("`b` holds views of `t`") and a clause
   per use, naming the step that lifts it.
 
@@ -47149,9 +47162,11 @@ non-static holder in own.rs and R5's child of `self` in borrow.rs.
 reassignment (W1) the set holds only the new value's loans. The old
 value was dropped, which is a use (X8), or moved, and its set went with
 it. So a holder that once held a view and now holds none passes a
-`'static` position. That makes **two Kl-only programs**, r04 and r04b
-(rustc E0597: one type per variable). They are memory-safe: an empty
-set means the value views nothing. A flow-insensitive test wouldn't be
+`'static` position. That makes **one Kl-only program**, r04 (rustc
+E0597: one type per variable); r04b is refused since LT2x-0c (LD587),
+as rustc does. r04 is memory-safe: a `box dyn`'s set is its only
+judge, every str inside it was judged by own.rs where X2 coerced it
+(no raw str, LD587), and an empty set means the value views nothing. A flow-insensitive test wouldn't be
 simpler, because matching rustc also needs the taint carried through
 copies (`let c = b; keep(c)`), and it would win nothing.
 
@@ -47171,15 +47186,15 @@ copies (`let c = b; keep(c)`), and it would win nothing.
 8. A set over-approximates its current value's loans after every W-form,
    which is what makes the per-point test sound.
 
-#### 38.36.4 The corpus (`results.txt`, 105 programs)
+#### 38.36.4 The corpus (`results.txt`, 110 programs)
 
 | Class | n | main | LT2x | rustc | Programs |
 |---|---|---|---|---|---|
 | A | 28 | refuses | accepts, rustc's output | accepts | a01–a28, r06 |
-| S | 36 | refuses | refuses | refuses | s01–s27 (s04 is M), v1, v2, v3, v5, r01, r01b, r02, r02b, r03, r03b |
-| M | 1 | refuses | main's YD30 text | refuses | s04 |
-| C | 26 | refuses | refuses | accepts | c01–c19, r02c, r05, r07–r11 |
-| K | 2 | refuses | accepts | refuses | r04, r04b (LD567) |
+| S | 40 | refuses | refuses | refuses | s01–s27 (s04 is M), v1, v2, v3, v5, r01, r01b, r02, r02b, r03, r03b, r04b, v01, v02, v04b |
+| M | 2 | refuses | main's text | refuses | s04, v04 |
+| C | 27 | refuses | refuses | accepts | c01–c19, r02c, r05, r07–r11, v03 |
+| K | 1 | refuses | accepts | refuses | r04 (LD567) |
 | G | 12 | accepts | the same output | – | g01–g08, gv01–gv04 |
 
 The C rows (each with its reason in expect.tsv):
@@ -47363,8 +47378,8 @@ Tests come with each step:
   aggregates (c12).
 - **LD566. Invariant 3 skips recorded spans only.** Why: it stays the
   backstop.
-- **LD567 (revised in LT2x-0b). The value test is per point. r04 and
-  r04b are Kl-only.** Why: memory-safe, since a strong update leaves
+- **LD567 (revised in LT2x-0b and 0c). The value test is per point; r04
+  is Kl-only (r04b is refused by LD587).** Why: memory-safe, since a strong update leaves
   only the new value's loans and the old value was dropped (X8) or
   moved. Matching rustc would need taint through copies, and wins
   nothing.
@@ -47441,3 +47456,32 @@ Tests come with each step:
 | m10 size | +1,490 in all, 3.0×; checker +1,065, 2.2× (LD575) |
 | N11 corpus tags | renumbered to W1–W11 |
 | N12 `+ 'a` in a body | main's text kept (LD583); r07 is C |
+
+#### 38.36.13 LT2x-0c: the verification's answers
+
+~/.cache/kl-lt2x-review/verify1.md: 0 BLOCKER, 0 MAJOR, 4 MINOR, 2 NIT;
+review1's findings closed.
+
+| Finding | Answer |
+|---|---|
+| m1 temporary holders | the place rule names a holder-typed root, local or temporary (LD584); v01 is S |
+| m2 W4/W5 hand holder views to `truncate<str>`/`rotate_in<str>` | listed as the one exception, with the reason; a unit test of the two bodies (LD585) |
+| m3 X4's local destination | exactly `&h`, `h[i]` on a local, and `insert`'s `vec$` (LD586); v02 is S |
+| m4 untracked (raw-made) strs | fail closed: kept out of holders and view literals in active functions, and a dynamic str holder confines whatever its set (LD587). Cost: `unsafe` code storing raw-made strs in holders (rustc accepts with an unbounded lifetime); r04b now agrees with rustc, so K is 1 |
+| n1 a closure returning its own holder | v03 is C |
+| n2 T1 by span | T1 is found by walking each HIR function's own body, so it marks the innermost function; the enclosing one is active only by its own triggers, and either way activity only widens tracking in programs main refuses (LD588) |
+
+- **LD584. The place rule's root is any holder-typed expression.** Why:
+  a `collect` or block can give a temporary holder (v01).
+- **LD585. `truncate<str>` and `rotate_in<str>` may receive views of a
+  holder.** Why: audited bodies that only move or drop elements in place;
+  a unit test pins them.
+- **LD586. X4 lifts the store error only for `&h`, `h[i]` and `vec$`.**
+  Why: a store through another view is a flow (LT1+'s), unseen by
+  borrow.rs (v02).
+- **LD587. Raw-made strs never enter a holder in an active function, and
+  a dynamic str holder confines by own.rs's judgement too.** Why: borrow.rs
+  gives such strs no loan, so the value test alone would pass them (v04b);
+  one judge per kind (LD32). Costs r04b's Kl-only win.
+- **LD588. T1 marks the innermost HIR function.** Why: walking each body
+  after conversion gives it directly; nothing depends on it.
