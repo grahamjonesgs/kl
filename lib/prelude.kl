@@ -286,7 +286,7 @@ pub trait Iterator {
     // language server and `klc doc` always do.
 
     /// Its values, each given to `f`: `it.map(|x| x * 2)`. A lazy adapter:
-    /// it keeps `f`, so `f` can't hold a view.
+    /// it keeps `f` (a closure holding views makes the adapter a view).
     fn map<B, F: FnMut(Self.Item) -> B>(self: Self, f: F) -> iter.Map<Self, F, B> {
         iter.Map { iter: self, f: f }
     }

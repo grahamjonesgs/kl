@@ -878,3 +878,35 @@ fn two_lifetimes_as_written() {
     let g = flat(plain(section(m, "method.Two.gy")));
     assert!(g.contains("impl<'a, 'b> Two<'a, 'b> pub fn gy(self) -> str<'b>"), "{g}");
 }
+
+/// Milestone LT3b (plan §38.34, W13, D1): a program's signature naming a
+/// generic library type shows it as written (`iter.Iter<i64>`, never
+/// klc's key `$iter.Iter`), and the built-ins page links the borrowing
+/// iterators' types to their structs on the `iter` page (every link of
+/// the site is checked to reach its anchor by `site_of`).
+#[test]
+fn lt3b_iter_types_as_written_and_linked() {
+    let prog = "use iter;\n\n/// Counts.\npub fn count_big(it: iter.Iter<i64>) -> i64 {\n    var n = 0;\n    for x in it {\n        if *x > 3 { n += 1; }\n    }\n    n\n}\n\n/// Bytes.\npub fn spaces(s: str) -> iter.Bytes { s.bytes() }\n\nfn main() {}\n";
+    let site = site_of(&[("main.kl", prog)], false);
+    let m = page(&site, "main.html");
+    let f = section(m, "fn.count_big");
+    assert!(!f.contains("$iter") && plain(f).contains("iter.Iter<i64>"), "{f}");
+    let b = page(&site, "builtins.html");
+    for n in ["Iter", "IterMut", "Bytes", "Copied", "Cloned"] {
+        assert!(b.contains(&format!("<a href=\"iter.html#struct.{n}\">")), "no link to {n}");
+    }
+}
+
+/// Milestone LT3b (D2): klc's libraries' comments were rewritten within
+/// their lines; every line keeps its number (lib lines are in the IR:
+/// debug locations and bounds checks' messages), so the files keep their
+/// lengths, and no rewritten comment opens a region or a fence.
+#[test]
+fn lt3b_library_lines_kept() {
+    let iter = crate::driver::library("iter").expect("lib/iter.kl");
+    let prelude = crate::driver::PRELUDE_KL;
+    assert_eq!(iter.lines().count(), 781);
+    assert_eq!(prelude.lines().count(), 660);
+    assert!(iter.lines().take(8).all(|l| l.starts_with("//!") && !l.contains("```") && !l.starts_with("//#")));
+    assert!(iter.lines().nth(9).is_some_and(|l| l == "//! ```kl"));
+}

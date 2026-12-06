@@ -60,6 +60,8 @@ use crate::types::{Type, TypeDisplay, View};
 
 #[path = "lsp_fix.rs"]
 mod fix;
+#[path = "lsp_iter.rs"]
+mod iter;
 #[path = "lsp_lifetimes.rs"]
 mod lifetimes;
 #[path = "lsp_rename.rs"]
@@ -900,6 +902,21 @@ impl Server {
             if let Some((_, n)) = a.index.notes.iter().find(|(sp, _)| *sp == span) {
                 t = format!("{t}\n\n{n}");
             }
+            // R9's parameter (milestone LT3b, LD456): its line, at its
+            // uses too.
+            if let Def::Local(decl) = def
+                && decl != span
+                && let Some((_, n)) = a.index.notes.iter().find(|(sp, _)| *sp == decl)
+            {
+                t = format!("{t}\n\n{n}");
+            }
+            // A borrowing iterator's built-in method (milestone LT3b, H1,
+            // LD451): the call's instance first, then the generic form.
+            if let Def::Builtin(b) = def
+                && let Some(inst) = iter::builtin_instance(a, span, b)
+            {
+                t = format!("{inst}\n\n---\n\ngeneric form:\n\n{t}");
+            }
             // A use of a generic item: the type arguments it gives
             // (milestone U), `T = i64`.
             // (Not on `Self`, nor a parameter given itself: `T = T`.)
@@ -963,6 +980,13 @@ impl Server {
         // `sort` and `sort_unstable` call one function.)
         // `unzip` (milestone E): lib/iter.kl's `unzip_of` (the E tools
         // review's n5).
+        // LT2's built-in methods (milestone LT3b, H7, LD457): the library
+        // code that makes them.
+        if let Def::Builtin(b) = def
+            && let Some(sp) = iter::definition(a, b)
+        {
+            return location(a, sp);
+        }
         if let Def::Builtin("unzip") = def
             && let Some(sig) = a.index.funcs.iter().find(|x| x.name == "$iter.unzip_of" || x.name == "iter.unzip_of")
         {
@@ -1250,6 +1274,8 @@ fn describe(a: &Analysis, def: &Def) -> String {
                     None => what.to_string(),
                 },
             };
+            // A type a program can't write yet (milestone LT3b, LD453).
+            let what = if iter::unwritable(a, &l.ty) { format!("{what}\n\n{}", iter::UNWRITABLE) } else { what };
             // Where it is dropped (milestone A).
             match ix.drops.iter().find(|(d, _)| *d == l.decl) {
                 Some((_, t)) => format!("{}\n\n{what}\n\n{t}", md_code(&code)),
@@ -1343,7 +1369,13 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 _ => String::new(),
             };
             let word = if st.union { "union" } else { "struct" };
-            let code = md_code(&format!("{repr}{word} {}{} {{\n{}\n}}", st.name, marked_generics(a, &st.name, st.views, &st.params), fields.join("\n")));
+            // One of klc's libraries' (milestone LT3b, LD453): as its file
+            // writes it, and its module.
+            let (written, lib) = match st.name.strip_prefix('$').and_then(|r| r.split_once('.')) {
+                Some((m, n)) => (n.to_string(), format!("\n\nin klc's library `{m}` (lib/{m}.kl): named `{m}.{n}` with `use {m};`")),
+                None => (st.name.clone(), String::new()),
+            };
+            let code = format!("{}{lib}", md_code(&format!("{repr}{word} {written}{} {{\n{}\n}}", marked_generics(a, &st.name, st.views, &st.params), fields.join("\n"))));
             // What its `str` fields hold (milestone V-b, plan §37.14).
             let kind = view_struct_line(st.views, st.fields.iter().any(|(_, t)| *t == Type::Str), "struct", &two_lts(a, &st.name).map_or_else(|| mark_name(a, &st.name), |d| d.0.join(", '")));
             // A generic struct's size is its instances' (milestone U).
@@ -1554,7 +1586,15 @@ fn view_instance_text(a: &Analysis, t: &Type) -> Option<String> {
         }
         parts.push(if views.is_empty() { format!("`{}`", cl.shown) } else { format!("`{}`, which views {}", cl.shown, views.join(", ")) });
     }
-    let mut out = format!("a view: it holds {}", parts.join("; "));
+    // The borrowing iterators it holds (milestone LT3b, H4, LD454),
+    // before its closures.
+    let its = iter::held_iterators(a, t);
+    let held_its = !its.is_empty();
+    let parts: Vec<String> = its.into_iter().chain(parts).collect();
+    let mut out = if parts.is_empty() { "a view: its type arguments hold views".to_string() } else { format!("a view: it holds {}", parts.join("; ")) };
+    if held_its {
+        out.push_str("; while it may be used, the sequence it iterates can't be changed or freed");
+    }
     if !viewed.is_empty() {
         let names: Vec<String> = viewed.iter().map(|n| format!("`{n}`")).collect();
         out.push_str(&format!("; while it may be used, {} can't be changed but as its closures do", names.join(", ")));
@@ -1594,7 +1634,7 @@ fn closure_text(a: &Analysis, sid: usize) -> String {
         .collect();
     out.push_str(&if caps.is_empty() { "\n\ncaptures nothing: it is also a function value".to_string() } else { format!("\n\ncaptures {}", caps.join(", ")) });
     if crate::types::view_like(&t, &d) {
-        out.push_str("\n\na view closure: it can be given only to a function that only calls it");
+        out.push_str("\n\na view closure: it lives where views live; a function may call it, and klc's adapters (or generic code that only moves it on) may keep it, becoming views themselves");
     }
     out
 }
@@ -2303,7 +2343,7 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
     // LT2's built-in methods (plan §38.29.4), after a program's own:
     // `iter` on what lends a slice, `iter_mut` on a writable one, `bytes`
     // on a str or String, `copied`/`cloned` on an iterator.
-    let mut lt2 = |o: &mut Vec<Json>, m: &str| {
+    let lt2 = |o: &mut Vec<Json>, m: &str| {
         if !o.iter().any(|j| j.get("label").str() == Some(m)) {
             o.push(item(m, kind::CI_METHOD, crate::doc_builtins::lsp(m).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(m)));
         }

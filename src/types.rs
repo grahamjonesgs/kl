@@ -803,6 +803,113 @@ pub fn view_instance(t: &Type, d: &Defs) -> bool {
     view_inst_args(t, d).is_some() && view_like(t, d)
 }
 
+/// klc's borrowing iterators (milestone LT2): the templates of lib/iter.kl
+/// that `xs.iter()`, `xs.iter_mut()` and `s.bytes()` make.
+pub const BORROWING_ITERS: [&str; 3] = ["$iter.Iter", "$iter.IterMut", "$iter.Bytes"];
+
+/// The template name of struct type `t`, if it is a struct.
+pub fn template_name<'d>(t: &Type, d: &'d Defs) -> Option<&'d str> {
+    let Type::Struct(id) = t else { return None };
+    let s = d.structs.get(*id)?;
+    let tm = s.inst.as_ref().map_or(*id, |(tm, _)| *tm);
+    d.structs.get(tm).map(|x| x.name.as_str())
+}
+
+/// klc's borrowing iterators in `t` (milestone LT3b, plan §38.34): each
+/// instance of `iter.Iter`, `iter.IterMut` or `iter.Bytes` that `t` is or
+/// holds through type arguments (adapters, tuples, `Option`s, views), in
+/// order, each once.
+pub fn borrowing_iters(t: &Type, d: &Defs) -> Vec<Type> {
+    fn walk(t: &Type, d: &Defs, depth: usize, out: &mut Vec<Type>) {
+        if depth > 16 {
+            return;
+        }
+        match t {
+            Type::Struct(id) => {
+                if template_name(t, d).is_some_and(|n| BORROWING_ITERS.contains(&n)) {
+                    if !out.contains(t) {
+                        out.push(t.clone());
+                    }
+                    return;
+                }
+                let Some(s) = d.structs.get(*id) else { return };
+                if let Some((_, args)) = s.inst.as_ref() {
+                    for a in args {
+                        walk(a, d, depth + 1, out);
+                    }
+                } else if s.tuple {
+                    for (_, f) in &s.fields {
+                        walk(f, d, depth + 1, out);
+                    }
+                }
+            }
+            Type::Tagged(id) | Type::Enum(id) => {
+                if let Some((_, args)) = d.enums.get(*id).and_then(|e| e.generic.as_ref()) {
+                    for a in args {
+                        walk(a, d, depth + 1, out);
+                    }
+                }
+            }
+            Type::Ptr(e, _) | Type::Slice(e, _) | Type::Dyn(e) | Type::Array(e, _) => walk(e, d, depth + 1, out),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(t, d, 0, &mut out);
+    out
+}
+
+/// The element type of a borrowing iterator `iter.Iter<X>` or
+/// `iter.IterMut<X>` (None for `iter.Bytes`, or another type).
+pub fn borrowing_elem(t: &Type, d: &Defs) -> Option<Type> {
+    let Type::Struct(id) = t else { return None };
+    if !template_name(t, d).is_some_and(|n| n == "$iter.Iter" || n == "$iter.IterMut") {
+        return None;
+    }
+    d.structs.get(*id)?.inst.as_ref()?.1.first().cloned()
+}
+
+/// The help of LT2u's and LD415's refusals (milestone LT3b, plan
+/// §38.34.11, LD463): only signatures Kl takes for a function of the
+/// refused type `t`. The sequence each borrowing iterator came from,
+/// always; `*B` only for `t` a borrowing iterator itself whose element is
+/// storable (or `iter.Bytes`); "collect" only for storable elements.
+/// `storable`: U's test (check/ops.rs `storable_arg`).
+pub fn iter_fn_help(t: &Type, d: &Defs, storable: &dyn Fn(&Type) -> bool) -> Option<String> {
+    let its = borrowing_iters(t, d);
+    let first = its.first()?;
+    let shown = |x: &Type| crate::modules::shown_key(&TypeDisplay { ty: x, defs: Defs { structs: d.structs, enums: d.enums, params: d.params, traits: d.traits } }.to_string()).into_owned();
+    // The sequence form of one borrowing iterator. (`iter_mut()` over
+    // elements that hold views is refused before any of this, LT2w: its
+    // indexes then, the verification's NIT 3.)
+    let seq = |b: &Type| -> String {
+        match (template_name(b, d), borrowing_elem(b, d)) {
+            (Some("$iter.IterMut"), Some(x)) if storable(&x) => format!("`fn f(xs: []{})`, with `xs.iter_mut()` inside", shown(&x)),
+            (Some("$iter.IterMut"), Some(x)) => format!("`fn f(xs: []{})`, looping over its indexes", shown(&x)),
+            (_, Some(x)) => format!("`fn f(xs: []const {})`, with `xs.iter()` inside", shown(&x)),
+            _ => "`fn f(s: str)`, with `s.bytes()` inside".to_string(),
+        }
+    };
+    let alone = its.len() == 1 && first == t;
+    let mut out = if alone && borrowing_elem(first, d).is_none_or(|x| storable(&x)) {
+        format!("write the function for the concrete type (`fn f(it: *{})`) or for the sequence ({})", shown(first), seq(first))
+    } else if its.len() == 1 {
+        format!("write the function for the sequence ({})", seq(first))
+    } else {
+        // (A `zip` of two: each sequence a parameter, the verification's
+        // NIT 4.)
+        let all: Vec<String> = its.iter().map(seq).collect();
+        format!("write the function for the sequences ({})", all.join("; "))
+    };
+    if !alone {
+        out.push_str(" and apply the adapters inside");
+    }
+    if its.iter().all(|b| borrowing_elem(b, d).is_some_and(|x| storable(&x))) {
+        out.push_str(", or collect the values and pass an owning iterator (`f(xs.into_iter())`)");
+    }
+    Some(out)
+}
+
 /// Is a value of type `t` an owner to moves and drops: it owns, and isn't
 /// a view, or is a view instance (milestone V-a, plan §32.8.2, VA8: an
 /// iterator adapter owning an `IntoIter` is both, moved, consumed and

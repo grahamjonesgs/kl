@@ -2514,3 +2514,154 @@ fn two_lifetimes_tools() {
     assert!(t.contains("struct Two<'a, 'long> { x: str<'a>, y: str<'long> }") && t.contains("fn gy(self) -> str<'long>") && t.contains("fn p2<'b>(t: *const Two<'_, 'b>) -> str<'b>"), "{t}");
     let _ = std::fs::remove_file(&path);
 }
+
+// ---- milestone LT3b: LT2's tools (plan §38.34) -------------------------------------------
+
+/// The hover's text at the `delta`-th byte of the first `needle`.
+fn hover_at(h: &mut Harness, text: &str, needle: &str, delta: usize) -> String {
+    h.request("textDocument/hover", at(FIX_MAIN, pos_of(text, needle, 0, delta))).unwrap().get("contents").get("value").str().unwrap_or("").to_string()
+}
+
+const LT3B_PROG: &str = "use iter;
+
+struct Pair<T> { a: T, b: T }
+
+fn longest(ws: *const [dyn]str) -> i64 {
+    let m = ws.iter().map(|w| w.len);
+    m.max().unwrap_or(0)
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3);
+    v.push(4);
+    let k = 1;
+    let r = &k;
+    let t: i64 = v.iter().map(|x| *x + *r).sum();
+    let c = v.iter().copied();
+    let s = \"a b\";
+    let nb = s.bytes().count();
+    let it2: iter.Iter<i64> = v.iter();
+    var ws: [dyn]str = [];
+    ws.push(\"ab\");
+    let n = ws.iter().filter(|w| (*w).len > 1).count();
+    let z = v.iter().zip(ws.iter());
+    let p: Pair<i64> = Pair { a: 1, b: 2 };
+    print(t, c.count(), nb, it2.count(), n, z.count(), p.a, longest(&ws), \"\\n\");
+}
+";
+
+/// H1 (LD451): the built-in methods' hover and signature help show the
+/// call's instance, then the generic form; a type a program can't write
+/// yet is said so (LD453).
+#[test]
+fn lt3b_builtin_instance() {
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, LT3B_PROG);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let t = hover_at(&mut h, LT3B_PROG, "iter().map(|x|", 1);
+    assert!(t.contains("xs.iter() -> iter.Iter<i64>") && t.contains("`T = i64`, the element") && t.contains("generic form") && t.contains("xs.iter() -> iter.Iter<T>"), "{t}");
+    assert!(!t.contains("can't write it yet"), "{t}");
+    let t = hover_at(&mut h, LT3B_PROG, "copied()", 1);
+    assert!(t.contains("it.copied() -> iter.Copied<iter.Iter<i64>, i64>") && t.contains(super::iter::UNWRITABLE), "{t}");
+    let t = hover_at(&mut h, LT3B_PROG, "bytes()", 1);
+    assert!(t.contains("s.bytes() -> iter.Bytes") && !t.contains("the element"), "{t}");
+    let sig = h.request("textDocument/signatureHelp", at(FIX_MAIN, pos_of(LT3B_PROG, "iter();", 0, 5))).unwrap();
+    assert!(sig.to_string().contains("iter() -> iter.Iter<i64>"), "{sig}");
+}
+
+/// H2–H5 (LD452–LD455): a type's arguments at a use (no lifetime among
+/// them), a library declaration as its file writes it, an adapter's held
+/// iterator, the view closure's line.
+#[test]
+fn lt3b_types_and_adapters() {
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, LT3B_PROG);
+    let t = hover_at(&mut h, LT3B_PROG, "Iter<i64> =", 1);
+    assert!(t.contains("struct Iter<'a, T> {") && !t.contains("$iter") && t.contains("in klc's library `iter` (lib/iter.kl): named `iter.Iter`"), "{t}");
+    assert!(t.contains("T = i64") && !t.contains("'a = "), "{t}");
+    let t = hover_at(&mut h, LT3B_PROG, "Pair<i64> =", 1);
+    assert!(t.contains("T = i64"), "{t}");
+    let t = hover_at(&mut h, LT3B_PROG, "m = ws", 0);
+    assert!(t.contains("a view: it holds `iter.Iter<str>` (klc's borrowing iterator") && t.contains("the sequence it iterates can't be changed or freed") && t.contains(super::iter::UNWRITABLE), "{t}");
+    let t = hover_at(&mut h, LT3B_PROG, "z = v", 0);
+    assert!(t.contains("`iter.Iter<i64>`") && t.contains("`iter.Iter<str>`"), "{t}");
+    let t = hover_at(&mut h, LT3B_PROG, "it2:", 0);
+    assert!(!t.contains("can't write it yet"), "an `iter.Iter<i64>` can be written: {t}");
+    let t = hover_at(&mut h, LT3B_PROG, "|x| *x + *r", 0);
+    assert!(t.contains("klc's adapters (or generic code that only moves it on) may keep it") && !t.contains("only to a function that only calls it"), "{t}");
+}
+
+/// H6 (LD456): R9's parameter has its line, at its declaration and its
+/// uses; H7 (LD457): go to definition of the five built-ins opens
+/// lib/iter.kl's code.
+#[test]
+fn lt3b_r9_hover_and_definition() {
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, LT3B_PROG);
+    for (needle, delta) in [("|w| (*w)", 1), ("(*w).len", 2)] {
+        let t = hover_at(&mut h, LT3B_PROG, needle, delta);
+        assert!(t.contains("(plan §38.29, R9): read it in place here"), "{needle}: {t}");
+    }
+    let t = hover_at(&mut h, LT3B_PROG, "|w| w.len", 1);
+    assert!(!t.contains("R9"), "`map`'s `*const str` parameter isn't R9's: {t}");
+    let prog = "fn main() {\n    var v: [dyn]i64 = [];\n    v.push(1);\n    for x in v.iter_mut() { *x += 1; }\n    let a = v.iter().count();\n    let b = v.iter().copied().count();\n    let c = v.iter().cloned().count();\n    let d = \"ab\".bytes().count();\n    print(a + b + c + d, \"\\n\");\n}\n";
+    h.change(FIX_MAIN, prog);
+    for (needle, want) in [("iter_mut()", "fn iter_mut_of"), ("iter().count", "fn iter_of"), ("copied()", "pub struct Copied"), ("cloned()", "pub struct Cloned"), ("bytes()", "fn of(s: str)")] {
+        let loc = h.request("textDocument/definition", at(FIX_MAIN, pos_of(prog, needle, 0, 1))).unwrap();
+        let uri = loc.get("uri").str().unwrap_or_else(|| panic!("{needle}: {loc}"));
+        assert!(uri.ends_with("/iter.kl"), "{needle}: {loc}");
+        let text = std::fs::read_to_string(uri_to_path(uri)).unwrap();
+        let line = loc.get("range").get("start").get("line").num().unwrap() as usize;
+        assert!(text.lines().nth(line).is_some_and(|l| l.contains(want)), "{needle}: line {line} of iter.kl isn't `{want}`");
+    }
+}
+
+/// QF1 (LD458): "collect `String`s", applied: the error gone and none new
+/// (`fix1` checks it); not offered where the edited program would have a
+/// new error (the review's a1, a3, a7) or the items aren't known to be
+/// `str` (`chain`, an unwritten target).
+#[test]
+fn lt3b_collect_strings() {
+    let words = "struct Words<'a> { src: str, pos: i64 }\nimpl Iterator for Words {\n    type Item = str;\n    fn next(var self) -> Option<str> {\n        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }\n        if self.pos >= self.src.len { return None; }\n        let start = self.pos;\n        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }\n        Some(self.src[start..self.pos])\n    }\n}\n";
+    let title = "collect `String`s";
+    let c03 = format!("{words}fn main() {{\n    let t = format(\"let x = 1\");\n    let ws: [dyn]str = Words {{ src: t[..], pos: 0 }}.collect();\n    print(ws.len, \"\\n\");\n}}\n");
+    let t = fix1(&c03, "would put views in `[dyn]str`", title);
+    assert!(t.contains("let ws: [dyn]String = Words { src: t[..], pos: 0 }.map(|s| format(s)).collect();"), "{t}");
+    let c16 = "fn main() {\n    var ws: [dyn]str = [];\n    ws.push(\"a\");\n    ws.push(\"bb\");\n    let long: [dyn]str = ws.iter().copied().filter(|w| w.len > 1).collect();\n    print(long[0], \"\\n\");\n}\n";
+    let t = fix1(c16, "would put views in `[dyn]str`", title);
+    assert!(t.contains("let long: [dyn]String = ws.iter().copied().filter(|w| w.len > 1).map(|s| format(s)).collect();"), "{t}");
+    let tf = "fn main() {\n    var ws: [dyn]str = [];\n    ws.push(\"a\");\n    let n = ws.iter().copied().collect.<[dyn]str>().len;\n    print(n, \"\\n\");\n}\n";
+    let t = fix1(tf, "would put views in `[dyn]str`", title);
+    assert!(t.contains("ws.iter().copied().map(|s| format(s)).collect.<[dyn]String>().len"), "{t}");
+    let s28 = format!("{words}fn main() {{\n    let t = format(\"let x = 1\");\n    let (a, b) = Words {{ src: t[..], pos: 0 }}.partition(|w| w.len > 1);\n    print(a[0], b[0], \"\\n\");\n}}\n");
+    let t = fix1(&s28, "would put views in `[dyn]str`", title);
+    assert!(t.contains("Words { src: t[..], pos: 0 }.map(|s| format(s)).partition(|w| w.len > 1)"), "{t}");
+    // Not offered.
+    let a1 = "fn main() {\n    var v: [dyn]str = [];\n    v.push(\"a\");\n    var ws: [dyn]str = v.iter().copied().collect();\n    ws.push(\"cc\");\n    print(ws.len, \"\\n\");\n}\n";
+    let a3 = "fn total(xs: *const [dyn]str) -> i64 { xs.len }\nfn main() {\n    var v: [dyn]str = [];\n    v.push(\"a\");\n    let ws: [dyn]str = v.iter().copied().collect();\n    print(total(&ws), \"\\n\");\n}\n";
+    let a7 = "fn f(v: *const [dyn]str) -> [dyn]str {\n    let r: [dyn]str = v.iter().copied().collect();\n    r\n}\nfn main() {\n    var v: [dyn]str = [];\n    v.push(\"a\");\n    print(f(&v).len, \"\\n\");\n}\n";
+    // `chain` of an `IntoIter<str>` (c17): the view is the chain's own.
+    let chain = "fn main() {\n    var a: [dyn]str = [];\n    a.push(\"x\");\n    var b: [dyn]str = [];\n    b.push(\"yy\");\n    var n = 0;\n    for w in a.iter().copied().chain(b.into_iter()) { n += w.len; }\n    print(n, \"\\n\");\n}\n";
+    for prog in [a1, a3, a7, chain] {
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(FIX_MAIN, prog);
+        let d = h.diagnostics(FIX_MAIN).into_iter().find(|d| d.get("message").str().is_some_and(|m| m.contains("would put views in"))).unwrap_or_else(|| panic!("no R3′ error in\n{prog}"));
+        let params = obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()]))]))]);
+        let actions = h.request("textDocument/codeAction", params).unwrap();
+        assert!(!actions.to_string().contains(title), "offered in\n{prog}\n{actions}");
+    }
+}
+
+/// QF2 (LD459): `(*w).len` through a view of a view, a struct's field and a
+/// tuple's element too; checked as QF1.
+#[test]
+fn lt3b_deref_twice() {
+    let title = "read through both views";
+    let t = fix1("fn main() {\n    var ws: [dyn]str = [];\n    ws.push(\"ab\");\n    let n = ws.iter().filter(|w| w.len > 1).count();\n    print(n, \"\\n\");\n}\n", "has no field `len`", title);
+    assert!(t.contains("filter(|w| (*w).len > 1)"), "{t}");
+    let t = fix1("struct Tok<'a> { text: str, n: i64 }\nfn main() {\n    let s = format(\"x\");\n    var ts: [dyn]Tok = [];\n    ts.push(Tok { text: s[..], n: 1 });\n    let n = ts.iter().filter(|t| t.n > 0).count();\n    print(n, \"\\n\");\n}\n", "has no field `n`", title);
+    assert!(t.contains("filter(|t| (*t).n > 0)"), "{t}");
+    let t = fix1("fn main() {\n    var ps: [dyn](i64, i64) = [];\n    ps.push((1, 2));\n    let n = ps.iter().filter(|p| p.0 > 0).count();\n    print(n, \"\\n\");\n}\n", "has no field `0`", title);
+    assert!(t.contains("filter(|p| (*p).0 > 0)"), "{t}");
+}

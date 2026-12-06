@@ -86,7 +86,7 @@ fn module_exists(dir: Option<&Path>, m: &str) -> bool {
 }
 
 /// The fixes of diagnostic `d` of analysis `a`.
-fn offers(a: &Analysis, d: &crate::diag::Diag) -> Vec<Offer> {
+fn offers(a: &Analysis, d: &crate::diag::Diag, target: Target) -> Vec<Offer> {
     let mut out: Vec<Offer> = d.fixes.iter().map(|f| Offer { title: f.title.clone(), edits: f.edits.clone() }).collect();
     let (k, f) = file_of(a, d.span.lo);
     let rel = |pos: u32| (pos as usize).saturating_sub(f.base).min(f.text.len());
@@ -130,6 +130,10 @@ fn offers(a: &Analysis, d: &crate::diag::Diag) -> Vec<Offer> {
     }
     // "name the lifetime the result lives for" (milestone LT3a, E2's help).
     for (title, edits) in super::lifetimes::name_it_fix(a, d) {
+        out.push(Offer { title, edits });
+    }
+    // LT2's quick fixes (milestone LT3b): "collect `String`s", `(*w).len`.
+    for (title, edits) in super::iter::fixes(a, d, target) {
         out.push(Offer { title, edits });
     }
     out
@@ -202,7 +206,7 @@ fn text_edit(a: &Analysis, sp: Span, text: &str) -> (String, Json) {
 
 /// The quick fixes of analysis `a` for the diagnostics shown on `uri`
 /// whose range meets (start, end).
-fn actions_in(a: &Analysis, uri: &str, start: (f64, f64), end: (f64, f64), out: &mut Vec<Json>) {
+fn actions_in(a: &Analysis, uri: &str, start: (f64, f64), end: (f64, f64), target: Target, out: &mut Vec<Json>) {
     let mut sorted: Vec<&crate::diag::Diag> = a.diags.iter().collect();
     sorted.sort_by_key(|d| d.span.lo);
     for d in sorted {
@@ -215,7 +219,7 @@ fn actions_in(a: &Analysis, uri: &str, start: (f64, f64), end: (f64, f64), out: 
         if before(de, start) || before(end, ds) {
             continue;
         }
-        for o in offers(a, d) {
+        for o in offers(a, d, target) {
             // Never klc's library.
             if o.edits.is_empty() || o.edits.iter().any(|(sp, _)| a.module.mods.list.get(a.module.mods.at(sp.lo)).is_some_and(|m| m.builtin)) {
                 continue;
@@ -249,12 +253,13 @@ impl Server {
         let r = p.get("range");
         let (start, end) = (line_char(r.get("start")), line_char(r.get("end")));
         let mut out = Vec::new();
+        let target = self.target;
         let program = self.with_analysis(&uri, |a, u| {
-            actions_in(a, u, start, end, &mut out);
+            actions_in(a, u, start, end, target, &mut out);
             a.program.clone()
         });
         if let Some(Some(prog)) = program {
-            self.with_analysis(&prog, |a, _| actions_in(a, &uri, start, end, &mut out));
+            self.with_analysis(&prog, |a, _| actions_in(a, &uri, start, end, target, &mut out));
         }
         Json::Arr(out)
     }

@@ -1667,7 +1667,11 @@ impl Set {
                 // `Option<T>`, or a generic type of the program's
                 // (milestone U).
                 let link = builtin_link(&id.name).or_else(|| self.lookup(&self.mods.key(&id.name, id.span.lo)));
-                out.push(piece(&id.name, "type", link));
+                // As written (milestone LT3b, W13): `iter.Iter`, not klc's
+                // key `$iter.Iter`.
+                let written = span_text(src, id.span);
+                let shown = if written.is_empty() { crate::modules::shown_key(&id.name).into_owned() } else { written.to_string() };
+                out.push(piece(&shown, "type", link));
                 out.push(piece("<", "", None));
                 // (Its lifetimes first, milestone LT1.)
                 for l in &t.lts {

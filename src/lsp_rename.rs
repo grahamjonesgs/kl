@@ -1176,9 +1176,11 @@ pub(super) fn verify(a: &Analysis, edits: &[Edit], target: Target_, rename: &str
     verify_with(a, edits, target, rename).map(|_| ())
 }
 
-/// `verify`, giving the new analysis and the map of positions to it (None
-/// when no edit is in `a`'s files).
-fn verify_with(a: &Analysis, edits: &[Edit], target: Target_, rename: &str) -> Result<Option<(Analysis, Mapper)>, String> {
+/// The program of analysis `a` analysed again with `edits` made, and the
+/// map of positions to the new analysis (None when no edit is in `a`'s
+/// files). Shared by rename and LT3b's quick fixes (milestone LT3b,
+/// LD458).
+fn reanalyze(a: &Analysis, edits: &[Edit], target: Target_, rename: &str) -> Result<Option<(Analysis, Mapper)>, String> {
     let n = a.src.files.len();
     let paths: Vec<Option<PathBuf>> = (0..n).map(|k| file_path(a, k)).collect();
     let mine: Vec<&Edit> = edits.iter().filter(|e| paths.iter().any(|p| p.as_ref() == Some(&e.path))).collect();
@@ -1220,6 +1222,48 @@ fn verify_with(a: &Analysis, edits: &[Edit], target: Target_, rename: &str) -> R
         es.sort();
         mapper.files.push((a.src.files[k].base, b.src.files[k].base, es));
     }
+    Ok(Some((b, mapper)))
+}
+
+/// Can a quick fix of LT3b (milestone LT3b, plan §38.34.11, LD458, LD459)
+/// be offered: the program with `edits` (in `a`'s position space) checks
+/// with no error but those it had, less `fixed`? Messages are compared
+/// with each closure's `{closure@file:line:col}` read as `{closure}`, since
+/// an edit may move a closure (the verification's NIT 5); a message the
+/// edit changes otherwise withholds the fix (fail closed).
+pub(super) fn fix_checks(a: &Analysis, edits: &[(Span, String)], fixed: &crate::diag::Diag, target: Target_) -> bool {
+    let mut es = Vec::new();
+    for (sp, text) in edits {
+        let k = a.module.mods.at(sp.lo);
+        let (Some(path), Some(f)) = (file_path(a, k), a.src.files.get(k)) else { return false };
+        let (Some(lo), Some(hi)) = ((sp.lo as usize).checked_sub(f.base), (sp.hi as usize).checked_sub(f.base)) else { return false };
+        es.push(Edit { path, lo, hi, text: text.clone(), label: None });
+    }
+    let Ok(Some((b, mapper))) = reanalyze(a, &es, target, "the fix") else { return false };
+    let norm = |m: &str| -> String {
+        let mut out = String::new();
+        let mut rest = m;
+        while let Some(i) = rest.find("{closure@") {
+            out.push_str(&rest[..i]);
+            out.push_str("{closure}");
+            rest = rest[i..].find('}').map_or("", |j| &rest[i + j + 1..]);
+        }
+        out.push_str(rest);
+        out
+    };
+    let old: Vec<(u32, String)> = a.diags.iter().filter(|d| !d.warning && !(d.span == fixed.span && d.msg == fixed.msg)).map(|d| (mapper.map(d.span.lo), norm(&d.msg))).collect();
+    b.diags.iter().filter(|d| !d.warning).all(|d| {
+        let m = norm(&d.msg);
+        old.iter().any(|(p, om)| *p == d.span.lo && *om == m)
+    })
+}
+
+/// `verify`, giving the new analysis and the map of positions to it (None
+/// when no edit is in `a`'s files).
+fn verify_with(a: &Analysis, edits: &[Edit], target: Target_, rename: &str) -> Result<Option<(Analysis, Mapper)>, String> {
+    let Some((b, mapper)) = reanalyze(a, edits, target, rename)? else { return Ok(None) };
+    let paths: Vec<Option<PathBuf>> = (0..a.src.files.len()).map(|k| file_path(a, k)).collect();
+    let mine: Vec<&Edit> = edits.iter().filter(|e| paths.iter().any(|p| p.as_ref() == Some(&e.path))).collect();
     // No new errors.
     let errors = |x: &Analysis| x.diags.iter().filter(|d| !d.warning).count();
     if errors(&b) > errors(a) {

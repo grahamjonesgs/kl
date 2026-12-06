@@ -389,6 +389,23 @@ impl R<'_> {
         out
     }
 
+    /// The borrowing iterators' types in a built-in's signature, linked to
+    /// their structs on the `iter` page when the site has it (milestone
+    /// LT3b, D1, LD461): `xs.iter() -> iter.Iter<T>`.
+    fn iter_links(&self, sig: String) -> String {
+        let Some(page) = self.set.pages.iter().find(|p| p.file == "iter.html").filter(|_| !self.frag) else { return sig };
+        let mut out = sig;
+        for n in crate::jlib::V_TYPES {
+            let plain = format!("iter.<span class=\"tok-dev\">{n}</span>");
+            // (Only to an item the page has: a program's site has the
+            // views region's structs only when it names one.)
+            if out.contains(&plain) && page.items.iter().any(|it| it.id == format!("struct.{n}")) {
+                out = out.replace(&plain, &format!("<a href=\"iter.html#struct.{n}\">{plain}</a>"));
+            }
+        }
+        out
+    }
+
     /// The built-ins' content.
     fn builtins_body(&self, h: usize) -> String {
         let here = if self.frag { Here::Index } else { Here::Builtins };
@@ -404,7 +421,7 @@ impl R<'_> {
                 let name = b.names.first().copied().unwrap_or(b.sig.lines().next().unwrap_or(""));
                 let _ = write!(out, "<section class=\"item\" id=\"{}\">\n<div class=\"item-head\"><span class=\"kind\">{}</span>", escape(&id), builtin_kind(b.id));
                 let _ = write!(out, "<h{}><a href=\"#{}\">{}</a></h{}></div>\n", h + 2, escape(&id), escape(name), h + 2);
-                let _ = write!(out, "<pre class=\"sig\"><code>{}</code></pre>\n", markdown::highlight(b.sig));
+                let _ = write!(out, "<pre class=\"sig\"><code>{}</code></pre>\n", self.iter_links(markdown::highlight(b.sig)));
                 let _ = write!(out, "<div class=\"doc\">\n{}</div>\n", self.md(here, None, b.doc, h + 3));
                 out.push_str(&self.prelude_trait(here, b, h + 3));
                 out.push_str("</section>\n");

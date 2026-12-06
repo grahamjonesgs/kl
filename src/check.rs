@@ -475,6 +475,14 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         let f = &prog.funcs[c.body];
         let Some(off) = f.params.len().checked_sub(c.params.len()) else { continue };
         let ls: Vec<usize> = idx.iter().filter_map(|j| f.params.get(off + j).copied()).collect();
+        // Its hover line (milestone LT3b, H6, LD456).
+        if crate::ide::recording() {
+            for &l in &ls {
+                if let Some(x) = f.locals.get(l) {
+                    crate::ide::note(x.span, format!("`{}` is a view of an item that is itself a view (plan §38.29, R9): read it in place here (`*{}`, a field, an element); it can't be passed on, kept or borrowed from", x.name, x.name));
+                }
+            }
+        }
         prog.admitted.closures.insert(c.body, ls);
     }
     if !prog.admitted.closures.is_empty() {

@@ -1,11 +1,11 @@
 //! Iteration's library items (Rust's `std::iter`): the adapters the
-//! prelude's `Iterator` makes (`it.enumerate()`, `it.zip(other)`, ...),
-//! the consuming iterators of `[dyn]T` and `box []T` (`v.into_iter()`), the
-//! traits `sum` and `product` use, and `Rev`, which `rev()` makes.
-//!
+//! prelude's `Iterator` makes (`it.enumerate()`, `it.zip(other)`, ...), the
+//! consuming iterators of `[dyn]T` and `box []T` (`v.into_iter()`), the
+//! borrowing ones (`Iter`, `IterMut`, `Bytes`, `Copied`, `Cloned`: what
+//! `xs.iter()`, `xs.iter_mut()`, `s.bytes()`, `it.copied()`, `it.cloned()`
+//! make), the traits `sum` and `product` use, and `Rev`, which `rev()` makes.
 //! Every file's `Iterator` reaches these, with or without `use iter;`;
-//! naming them (`iter.Take<Fib>`, `impl iter.Sum for Money`) needs `use
-//! iter;`.
+//! naming them (`iter.Take<Fib>`, `impl iter.Sum for Money`) needs it.
 //!
 //! ```kl
 //! fn main() {

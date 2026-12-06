@@ -430,7 +430,12 @@ fn sigs_in(a: &Analysis, toks: &[Token], open: usize, end: usize) -> Option<Vec<
                 }
                 vec![func_sig(a, f, on_value && (f.method.as_ref().is_some_and(|m| m.recv.is_some()) || f.recv.is_some()), &map)]
             }
-            Def::Builtin(b) => builtin_sigs(b),
+            // A borrowing iterator's built-in method (milestone LT3b, H1):
+            // the call's instance.
+            Def::Builtin(b) => match super::iter::builtin_result(a, sp, b) {
+                Some(ty) => vec![build(&format!("{b}("), &[], &format!(") -> {}", show(a, &ty)), builtin_doc(b), None)],
+                None => builtin_sigs(b),
+            },
             Def::Variant(eid, i) => {
                 let e = a.index.enums.get(eid)?;
                 let v = e.variants.get(i)?;

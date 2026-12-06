@@ -938,6 +938,9 @@ impl Globals {
                 }
             }
         }
+        // The use's arguments, for the hover (milestone LT3b, H2, LD452):
+        // `T = i64` on `iter.Iter<i64>`.
+        crate::ide::inst(name.span, &params, &ts);
         let d = self.defs();
         match template {
             (false, id) => Type::Struct(crate::types::struct_instance(id, ts, d)),
