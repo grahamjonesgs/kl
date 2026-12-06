@@ -2174,6 +2174,32 @@ b6dd838): Linux 54/54 plain and checked (LT2's 27 new programs), native
 7/7 (smoke). Open: g02's debug-recheck false "klc bug" (§2); LT2u (a
 program's own templates with plain views) is "not yet".
 
+**LT1x merged 2026-12-06** (main merges lt1x 850f8f2: LT1x8–12's fix round,
+then main 616adca with LT2 merged in, and LT1x13, the call id's fourth
+field in R2's and R3's `H::Call` patterns; plan §38.28, LD150–LD170). It
+wins the lexer's peek, q12b and q49 (w06's shapes) with nothing written.
+Built reviews (~/.cache/kl-lt1x-review/built/): B1 (an xpart function
+stored in a global or constant escaped R3: use after free) and B0 (main's
+hole: LD36's `'static` gate had the same blind spot), both closed by
+`held_exprs` (LD167, LD168; B0 newly refuses nothing in main's tree or
+guide); verification (built/verify1.md) 0 BLOCKER, 0 MAJOR, 1 MINOR, 1 NIT,
+open: `xpart_what` stops after 9 witnesses and can name the wrong
+function in a long chain (borrow.rs:263; follow to `None`); a closure named
+`{closure@…}` in the global-value error. The LT1x × LT2 interaction check
+(~/.cache/kl-batch-tmp/interact/report.md) 0 BLOCKER, 0 MAJOR, 1 MINOR, 2
+NIT: the MINOR is LT1x's local-peek cost made common by LT2 (a `map` closure
+calling a function that peeks a lexer of its own is refused; fix by
+leaving callees whose parameters hold no writable view out of the
+caller-visible xpart set, or list g01 as a cost); the NITs are tests for
+swaps of library-iterator parts and an R6 note for stores of LT2 results;
+it also found an LT2-only message naming the wrong loan (d04c, d09c). Merged
+tree: cmp.py against a klc of 616adca over its tree and guide (2,161
+programs, 13,308 builds): 0 newly refused, 0 IR differences, diagnostics
+in the 31 tests/fail programs §38.28.6 allows (q12b, q49, swap2, 28 notes);
+cargo test 255 + 11,992 release and debug. Board (delta, kits from
+6f7bd2c): Linux 50/50 plain and checked (LT1x's 25 new programs), native
+7/7 (smoke). Next: LT1b-2's build (design final, §38.30).
+
 ## 2. Open: the language
 
 - **D19's debug recheck reports a false "klc bug" on `into_iter().collect()`
