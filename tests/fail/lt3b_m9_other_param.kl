@@ -1,0 +1,17 @@
+// Milestone LT3b (M9, LD471; the design review's m9): a child of another
+// parameter's loans gets no R6 note (fail closed).
+use iter;
+struct Lx<'a> { s: *const [dyn]i64, it: iter.Iter<i64> }
+impl Lx {
+    fn reset(var self, other: *const [dyn]i64) { self.it = other.iter(); }
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var w: [dyn]i64 = []; w.push(2);
+    var l = Lx { s: &v, it: v.iter() };
+    l.reset(&w);
+    print(l.it.count(), "\n");
+}
+
+// error: lt3b_m9_other_param.kl:6:60: error: can't store this view in `self.it`: through `self`, a `Lx` may only take views of what it holds
+// no-error: klc's library's iterators and their items

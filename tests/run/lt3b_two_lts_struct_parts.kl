@@ -1,0 +1,13 @@
+// Milestone LT3b (M3's help, LD465): lt3b_m3_struct_parts with `O` given two
+// lifetimes compiles and runs as rustc's twin (`1 2`).
+struct O<'a, 'b> { r: *'a const [dyn]i64, w: *'b [dyn]i64 }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var o = O { r: &v1, w: &v2 };
+    let p: *const i64 = &o.r[0];
+    o.w.push(3);
+    print(*p, " ", v2.len, "\n");
+}
+
+// out: 1 2

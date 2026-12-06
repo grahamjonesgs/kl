@@ -1,0 +1,14 @@
+// Milestone LT3b (plan §38.34, M1, LD462): a trait object of an adapter over
+// `bytes()` has LD415's own text, naming the borrowing iterator it holds, and a
+// help naming only signatures Kl takes (the sequence: `fn f(s: str)`).
+fn total(it: *dyn Iterator<Item = i64>) -> i64 { var s = 0; while let Some(x) = it.next() { s += x; } s }
+fn main() {
+    let t = format("abc");
+    var m = t.bytes().map(|b| b as i64);
+    var e = t.bytes().enumerate().map(|p| p.0);
+    print(total(&m), total(&e), "\n");
+}
+
+// error: lt3b_m1_coerce_bytes_map.kl:9:17: error: not yet: a trait object of `iter.Map<iter.Bytes, {closure@lt3b_m1_coerce_bytes_map.kl:7:27}, i64>`: it holds klc's borrowing iterator `iter.Bytes`
+// error: = note: a call through a trait object runs an `impl` klc can't follow for the views it carries: klc's borrowing iterators reach klc's adapters and consumers only by direct calls (plan §38.29, LD241)
+// error: = help: call its methods directly (`c.next()`, `c.sum()`), or write the function for the sequence (`fn f(s: str)`, with `s.bytes()` inside) and apply the adapters inside

@@ -1,0 +1,17 @@
+// Milestone LT3b (M3, LD465; d09c): the `iter_mut()` view taken through `o.w`
+// may view `v1` too (`O` keeps one lifetime): the note at the view, the help.
+// rustc accepts it; with `struct O<'a, 'b>` Kl does (lt3b_two_lts_iter_mut_part).
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+impl S { fn perm(var self) { self.r1 = self.r1; } }
+struct O<'a> { s: S, w: *[dyn]i64 }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2); v2.push(3);
+    var o = O { s: S { r1: &v1, r2: &v1 }, w: &v2 };
+    for x in o.w.iter_mut() { o.s.perm(); *x += 1; }
+    print(v2[0], " ", v2[1], "|", v1[0], "\n");
+}
+
+// error: lt3b_m3_iter_mut_part.kl:11:31: error: cannot use `v1` while a writable view of `v1[..]` is in use
+// error: note: the view taken here may view `v1`: it is made through a part of `o`, and an `O` keeps the views of all its parts in one lifetime
+// error: = help: give `O` two lifetimes, `w`'s apart from the others' (`struct O<'a, 'b>`, `w` written with `'b` and every other view field with `'a`), so its views are followed apart

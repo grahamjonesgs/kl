@@ -1,0 +1,16 @@
+// Milestone LT3b (M9, LD471; c02): `self.it = self.toks.iter()`.
+use iter;
+struct Lx<'a> { toks: []const i64, it: iter.Iter<i64> }
+impl Lx {
+    fn reset(var self) { self.it = self.toks.iter(); }
+}
+fn main() {
+    var v: [dyn]i64 = []; v.push(4); v.push(5);
+    var lx = Lx { toks: v[..], it: v.iter() };
+    lx.it.next();
+    lx.reset();
+    print(*lx.it.next().unwrap(), "\n");
+}
+
+// error: lt3b_m9_store_iter.kl:5:36: error: can't store this view in `self.it`: through `self`, a `Lx` may only take views of what it holds
+// error: = note: this view is made by `iter` from what `self` holds: klc's library's iterators and their items are new views of their arguments (plan §38.29, R5), not `self`'s own, so storing one in a part is a setter's store, which needs store effects (not in Kl yet)

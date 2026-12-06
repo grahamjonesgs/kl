@@ -1,0 +1,17 @@
+// Milestone LT3b (M9, LD471; c04): an item's field through `iter()`. rustc
+// accepts it (a cost).
+struct Tok<'a> { s: str }
+struct S<'a> { parts: []const Tok, cur: str }
+impl S {
+    fn first(var self) { var it = self.parts.iter(); self.cur = it.next().unwrap().s; }
+}
+fn main() {
+    let a = format("xy");
+    var ps: [dyn]Tok = []; ps.push(Tok { s: a[0..1] }); ps.push(Tok { s: a[1..2] });
+    var s = S { parts: ps[..], cur: a };
+    s.first();
+    print(s.cur, "\n");
+}
+
+// error: lt3b_m9_store_item_field.kl:6:65: error: can't store this view in `self.cur`: through `self`, a `S` may only take views of what it holds
+// error: = note: this view is made by `iter` from what `self` holds: klc's library's iterators and their items are new views of their arguments (plan §38.29, R5), not `self`'s own, so storing one in a part is a setter's store, which needs store effects (not in Kl yet)

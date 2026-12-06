@@ -1,0 +1,16 @@
+// Milestone LT3b (M3, LD465): `o.w.push(3)` with `o.w = &v2` is refused as
+// appending to `v1` (main 128c315's message, V-b1's one held set): the note
+// explains it, the help names two lifetimes (lt3b_two_lts_struct_parts runs).
+struct O<'a> { r: *const [dyn]i64, w: *[dyn]i64 }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var o = O { r: &v1, w: &v2 };
+    let p: *const i64 = &o.r[0];
+    o.w.push(3);
+    print(*p, "\n");
+}
+
+// error: lt3b_m3_struct_parts.kl:10:5: error: cannot append to `v1` while a read-only view of `v1[..]` is in use
+// error: = note: `v1` is one of the places this view may view: it is read from a part of `o`, and an `O` keeps the views of all its parts in one lifetime
+// error: = help: give `O` two lifetimes, `w`'s apart from the others' (`struct O<'a, 'b>`, `w` written with `'b` and every other view field with `'a`), so its views are followed apart

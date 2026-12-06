@@ -1,0 +1,7 @@
+// Milestone LT3b (M7, LD469): the form LD139's help now suggests inside
+// `impl<'a, 'b>` compiles.
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'a, 'b> Two<'a, 'b> { fn g<'c>(o: *'c const Two<'c, 'c>, p: *'c const Two<'c, 'c>) -> Two<'c, 'c> { *o } }
+fn main() { let t = Two { x: "a", y: "b" }; let u = Two.g(&t, &t); print(u.x, "\n"); }
+
+// out: a

@@ -1,0 +1,17 @@
+// Milestone LT3b (M9, LD471; the interaction check's c06): R6's note for a
+// value klc's library made from what `self` holds. rustc accepts it (a cost).
+struct Tok<'a> { s: str }
+struct P<'a> { toks: []const Tok, buf: [dyn]Tok }
+impl P {
+    fn fill(var self) { self.buf = self.toks.iter().copied().collect(); }
+}
+fn main() {
+    let a = format("xy");
+    var ts: [dyn]Tok = []; ts.push(Tok { s: a[0..1] }); ts.push(Tok { s: a[1..2] });
+    var p = P { toks: ts[..], buf: [] };
+    p.fill();
+    print(p.buf.len, p.buf[1].s, "\n");
+}
+
+// error: lt3b_m9_collect_into_part.kl:6:36: error: can't store this view in `self.buf`: through `self`, a `P` may only take views of what it holds
+// error: = note: this view is made by `iter` from what `self` holds: klc's library's iterators and their items are new views of their arguments (plan §38.29, R5), not `self`'s own, so storing one in a part is a setter's store, which needs store effects (not in Kl yet)

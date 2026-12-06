@@ -1,0 +1,11 @@
+// Milestone LT3b (G, LD472; LT2's probe g02): `collect` of an `IntoIter<str>`
+// of static strs into a `[dyn]str`: a debug klc's recheck no longer reports
+// a false "klc bug" (the owning iterators' strs are static there too).
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("a"); ws.push("b");
+    let c: [dyn]str = ws.into_iter().collect();
+    print(c.len, " ", c[0], "\n");
+}
+
+// out: 2 a

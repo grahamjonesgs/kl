@@ -1,0 +1,8 @@
+// Milestone LT3b (M7, LD469): LD139's help declares a lifetime the `impl`
+// doesn't (`fn g<'b>` inside `impl<'a> L<'a>`; `fn g<'a>` is refused there).
+struct L<'a> { x: str }
+impl<'a> L<'a> { fn g(o: *const L, p: *const L) -> L { *o } }
+fn main() {}
+
+// error: lt3b_m7_name_lifetime_one.kl:4:52: error: `L.g` returns a view (L), but has 2 view parameters it could view (`o`, `p`): callers couldn't tell which one the result views
+// error: = help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn g<'b>(o: *'b const L<'b>, p: *'b const L<'b>) -> L<'b>`

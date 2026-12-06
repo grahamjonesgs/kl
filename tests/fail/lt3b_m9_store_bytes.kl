@@ -1,0 +1,16 @@
+// Milestone LT3b (M9, LD471; c01): `self.b = self.src.bytes()`.
+use iter;
+struct Lx<'a> { src: str, b: iter.Bytes, peeked: Option<str> }
+impl Lx {
+    fn reset(var self) { self.b = self.src.bytes(); }
+}
+fn main() {
+    let t = format("abc");
+    var lx = Lx { src: t, b: t.bytes(), peeked: None };
+    lx.b.next();
+    lx.reset();
+    print(lx.b.next().unwrap(), "\n");
+}
+
+// error: lt3b_m9_store_bytes.kl:5:35: error: can't store this view in `self.b`: through `self`, a `Lx` may only take views of what it holds
+// error: = note: this view is made by `bytes` from what `self` holds: klc's library's iterators and their items are new views of their arguments (plan §38.29, R5), not `self`'s own, so storing one in a part is a setter's store, which needs store effects (not in Kl yet)

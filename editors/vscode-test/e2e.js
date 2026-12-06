@@ -262,6 +262,32 @@ for (const f of listeners.close || []) f(dr);
   for (const f of listeners.close || []) f(lt);
 }
 
+// LT2's tools (milestone LT3b): the hover of `v.iter()` shows the call's
+// instance; the quick fixes "collect `String`s" and `(*w).len`.
+{
+  const itPath = TMP + '/iters.kl';
+  const itText = "fn main() {\n    var v: [dyn]i64 = [];\n    v.push(3);\n    var ws: [dyn]str = [];\n    ws.push(\"ab\");\n    let long: [dyn]str = ws.iter().copied().collect();\n    let n = ws.iter().filter(|w| w.len > 1).count();\n    print(v.iter().count(), long.len, n, \"\\n\");\n}\n";
+  imports.gi.GLib.file_set_contents(itPath, itText);
+  const it = doc(itPath, itText);
+  for (const f of listeners.open) f(it);
+  const ih = await providers.hover.provideHover(it, posOf(itText, 'iter().count', 1), tok);
+  check('hover: the built-in\'s instance', ih && ih.contents.value.includes('xs.iter() -> iter.Iter<i64>'), ih && JSON.stringify(ih.contents));
+  await waitFor(() => (collections.kl.get(it.uri) || []).length > 1, 10000, 'the iterators document diagnostics');
+  const idg = collections.kl.get(it.uri);
+  const iacts = [];
+  for (const d of idg) {
+    const a = await providers.codeActions.provideCodeActions(it, d.range, { diagnostics: [d] }, tok);
+    for (const x of a || []) iacts.push(x);
+  }
+  const strs = iacts.find((x) => x.title.startsWith('collect `String`s'));
+  const sfixed = strs && applyEdits(itText, strs.edit.list);
+  check('quick fix: collect Strings', sfixed && sfixed.includes('let long: [dyn]String = ws.iter().copied().map(|s| format(s)).collect();'), JSON.stringify(iacts.map((x) => x.title)));
+  const der = iacts.find((x) => x.title.startsWith('read through both views'));
+  const dfixed = der && applyEdits(itText, der.edit.list);
+  check('quick fix: (*w).len', dfixed && dfixed.includes('filter(|w| (*w).len > 1)'), JSON.stringify(iacts.map((x) => x.title)));
+  for (const f of listeners.close || []) f(it);
+}
+
 // Traits (milestone W): Go to Implementation (Ctrl+F12) from a trait to
 // its `impl`s, from a call to the `impl`'s method, from an `impl`'s method
 // to the trait's declaration.

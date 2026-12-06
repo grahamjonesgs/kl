@@ -1,0 +1,22 @@
+// Milestone LT3b (M3, LD465; the interaction check's d04c): after an xpart call
+// `o.w` may view any of `o`'s places (a one-lifetime struct): the note says
+// why `v1` is named, and the help gives `O` two lifetimes.
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+impl S { fn perm(var self) { self.r1 = self.r1; } }
+struct O<'a> { s: S, w: *[dyn]i64 }
+impl O { fn m(var self) { self.s.perm(); } }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var o = O { s: S { r1: &v1, r2: &v1 }, w: &v2 };
+    var it = o.s.r1.iter();
+    o.m();
+    o.w.push(3);
+    print(*it.next().unwrap(), "\n");
+}
+
+// error: lt3b_m3_after_merge.kl:13:5: error: cannot lend a writable view of `v2` to this call while a read-only view of `v2[..]` is in use
+// error: note: the view taken here may view `v2`: it is made through a part of `o`, and an `O` keeps the views of all its parts in one lifetime
+// error: = help: give `O` two lifetimes, `s`'s apart from the others' (`struct O<'a, 'b>`, `s` written with `'b` and every other view field with `'a`), so its views are followed apart
+// error: = note: `v1` is one of the places this view may view: it is read from a part of `o`, and an `O` keeps the views of all its parts in one lifetime
+// error: = help: give `O` two lifetimes, `w`'s apart from the others' (`struct O<'a, 'b>`, `w` written with `'b` and every other view field with `'a`), so its views are followed apart

@@ -1,0 +1,14 @@
+// Milestone LT3b (M3's help): lt3b_m3_iter_mut_part with `O<'a, 'b>` (`3 4|1`,
+// as rustc's twin).
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+impl S { fn perm(var self) { self.r1 = self.r1; } }
+struct O<'a, 'b> { s: S<'a>, w: *'b [dyn]i64 }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2); v2.push(3);
+    var o = O { s: S { r1: &v1, r2: &v1 }, w: &v2 };
+    for x in o.w.iter_mut() { o.s.perm(); *x += 1; }
+    print(v2[0], " ", v2[1], "|", v1[0], "\n");
+}
+
+// out: 3 4|1

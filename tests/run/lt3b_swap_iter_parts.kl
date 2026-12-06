@@ -1,0 +1,18 @@
+// Milestone LT3b (T1; the interaction check's f02): a swap of two read-only
+// `iter.Iter<i64>` parts of a view struct (a cross-part store, LT1x's R1:
+// klc's library iterator types are read-only parts exactly when
+// `holds_writable` says so). rustc prints `2 1`.
+use iter;
+struct S<'a> { r1: iter.Iter<i64>, r2: iter.Iter<i64> }
+impl S { fn perm(var self) { swap(&self.r1, &self.r2); } }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var s = S { r1: v1.iter(), r2: v2.iter() };
+    s.perm();
+    let a = *s.r1.next().unwrap();
+    let b = *s.r2.next().unwrap();
+    print(a, " ", b, "\n");
+}
+
+// out: 2 1

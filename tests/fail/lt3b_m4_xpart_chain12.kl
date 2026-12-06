@@ -1,0 +1,20 @@
+// Milestone LT3b (M4, LD466; LT1x verify1 m1): `xpart_what` follows the
+// witnesses to the chain's end: `w0` stores, not `w3`.
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+fn w0(s: *S) { s.r1 = s.r2; }
+fn w1(s: *S) { w0(s); }
+fn w2(s: *S) { w1(s); }
+fn w3(s: *S) { w2(s); }
+fn w4(s: *S) { w3(s); }
+fn w5(s: *S) { w4(s); }
+fn w6(s: *S) { w5(s); }
+fn w7(s: *S) { w6(s); }
+fn w8(s: *S) { w7(s); }
+fn w9(s: *S) { w8(s); }
+fn w10(s: *S) { w9(s); }
+fn w11(s: *S) { w10(s); }
+fn w12(s: *S) { w11(s); }
+var G: fn(*S) = w12;
+fn main() {}
+
+// error: lt3b_m4_xpart_chain12.kl:17:17: error: `w12` can't be a global's or a constant's value: it calls `w0`, which stores into one of its parameter's parts from another, which a function type can't say

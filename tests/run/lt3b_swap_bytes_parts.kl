@@ -1,0 +1,14 @@
+// Milestone LT3b (T1; f04): a swap of two `iter.Bytes` parts. rustc's twin
+// prints `99 97`.
+use iter;
+struct S<'a> { r1: iter.Bytes, r2: iter.Bytes }
+impl S { fn perm(var self) { swap(&self.r1, &self.r2); } }
+fn main() {
+    let t1 = format("ab");
+    let t2 = format("cd");
+    var s = S { r1: t1.bytes(), r2: t2.bytes() };
+    s.perm();
+    print(s.r1.next().unwrap(), " ", s.r2.next().unwrap(), "\n");
+}
+
+// out: 99 97

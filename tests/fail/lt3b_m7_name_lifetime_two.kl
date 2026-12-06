@@ -1,0 +1,8 @@
+// Milestone LT3b (M7, LD469; LT1b-2 verify1 NIT 3): inside `impl<'a, 'b>`,
+// `fn g<'c>`.
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'a, 'b> Two<'a, 'b> { fn g(o: *const Two, p: *const Two) -> Two { *o } }
+fn main() {}
+
+// error: lt3b_m7_name_lifetime_two.kl:4:66: error: `Two.g` returns a view (Two), but has 2 view parameters it could view (`o`, `p`): callers couldn't tell which one the result views
+// error: = help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn g<'c>(o: *'c const Two<'c, 'c>, p: *'c const Two<'c, 'c>) -> Two<'c, 'c>`

@@ -1,0 +1,6 @@
+// Milestone LT3b (M7): inside `impl<'a> L<'a>`, `fn g<'b>` compiles.
+struct L<'a> { x: str }
+impl<'a> L<'a> { fn g<'b>(o: *'b const L<'b>, p: *'b const L<'b>) -> L<'b> { *o } }
+fn main() { let t = L { x: "a" }; let u = L.g(&t, &t); print(u.x, "\n"); }
+
+// out: a
