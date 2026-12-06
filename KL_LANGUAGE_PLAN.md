@@ -44733,7 +44733,7 @@ review):
 - **Board kits** built from d24813e (src as now; not run):
   target/kl-board, target/kl-board-checked, target/kl-board-baremetal,
   target/kl-board-baremetal-checked, target/kl-native.tar.gz.
-- **Not built: LT1b-2c** (`klc doc`'s two-lifetime declarations: it
+- **Not built then: LT1b-2c** (built in LT1b2-10, §38.30.17; `klc doc`'s two-lifetime declarations: it
   shows `struct Two<'a>`, the V-b1 mark only; the hover's line for two;
   the guide's Lifetimes section on two-lifetime structs, drafted in
   ~/.cache/kl-lt1b2-tmp/guide-two.md with its two examples checked). It
@@ -44831,6 +44831,115 @@ commit, LT1b2-8 (889438a), and the record (LT1b2-9).
 - **Tests**: `cargo test` release 272 unit + 12,371 suite passed, debug
   272 + 12,371; tests/ir.sums +18 lines (six new tests/run programs), none
   changed or removed.
+
+#### 38.30.17 LT1b-2c: the tools (LT1b2-10), on LT3a's
+
+*After merging main a5d82a5 (LT3a) into `lt1b2` (3ce1067: OPEN_ITEMS
+conflicted, both paragraphs kept; regions.rs merged cleanly, LT3a having
+moved `describe` into lsp_lifetimes.rs; tests/ir.sums as before, every
+line of main's and of LT1b2-start's kept).*
+
+- **The hover** (lsp_lifetimes.rs, LT3a's signature with every
+  lifetime):
+  - `walk` gives a two-lifetime declaration's use its two positions: both
+    written (or `'_`), one each by index; none written, one pair (`Pos`
+    gains `slot` and `pair`; `edit` writes a pair with one lifetime twice,
+    `edit2` with two).
+  - A split parameter's elided pair is named from `FnRegions::split`, by
+    index: `fn pick<'a>(t: *const Two, s: str<'a>) -> str<'a>` shows
+    `fn pick<'a, 'b, 'c, 'd>(t: *'b const Two<'c, 'd>, s: str<'a>) ->
+    str<'a>`; a result's elided pair takes the elision's answer twice
+    (`fn mk<'a>(x: str<'a>) -> Two<'a, 'a>`).
+  - The line notes a split parameter: "`t`: 'c, what it holds 'a + 'b
+    (each part read at its own lifetime)".
+  - A lifetime of a two-lifetime declaration is "one of `Two`'s two
+    lifetimes, declared by `struct Two<'a, 'b>`: the views its fields
+    write with `'b` live for it". `impl Two` (no lifetime written) now
+    adds itself to the scope of **every** lifetime the declaration
+    declares, not only the first, so hover, definition, references and
+    rename of `'b` in its methods find the declaration's (LD287).
+- **`klc doc`**: a declaration of two lifetimes shows both (`pub struct
+  Two<'a, 'b>`, `pub enum Tok<'a, 'b>`); its fields and methods show
+  theirs as written (LT3a's). No `Program` field was needed: doc.rs reads
+  the declaration's lifetimes from the syntax tree.
+- **The guide** (chapter 6, Lifetimes): a section "Two lifetimes" (a
+  tested example and a tested refusal; uses, `impl`s, elision with
+  nothing written; a trait's method on one routes whole (LD283); the
+  records following a local's assignments, Kl-only, and the asymmetry
+  with one lifetime and tuples (LD279); the per-lifetime message naming
+  all the lifetime's parts; the not-yets, the arena parser among them);
+  "Not yet" takes one or two lifetimes and shows the third's refusal;
+  chapter 21's view-struct grammar and its two "not yet" lists.
+- Tests: lsp_tests `hover_two_lifetimes`, doc_tests
+  `two_lifetimes_as_written`.
+
+**Decisions** (decided by Claude, for Graham to review):
+
+- **LD287. `impl Two` names every lifetime of a two-lifetime declaration
+  in the language server** (as the checker binds both, LD6, D2). Why:
+  LT3a added the `impl` only to the declaration's first binder, so `'b`
+  in its methods was "isn't declared here".
+- **LD288. The hover names a two-lifetime use's elided lifetimes by its
+  split labels; a use that isn't split** (inside a tuple, an `Option`)
+  **is named by its parameter's first elided lifetime, twice.** Why: an
+  unsplit use's two labels aren't kept apart in `FnRegions` (LT1's
+  whole set, LD258); the text is a display only, and such signatures
+  with a view result are refused by E2 anyway.
+
+**Verify1 of fix round 1** (~/.cache/kl-lt1b2-review/built/verify1.md:
+0 BLOCKER, 0 MAJOR, 1 MINOR, 3 NIT; every finding of the two built
+reviews closed), folded into LT1b2-11:
+
+- **LD289 (MINOR 1). LD282's early per-lifetime branch is taken only
+  where the held class's one view argument is a split one** (or where
+  no held class applies). A non-split view struct argument (`repack(q:
+  *Q<'a>) -> P<'a, 'a>`, r01, r02) goes to V-b1's held class first, as
+  before LD282, and the per-lifetime result after it, as in LT1b2-7. Why:
+  LD282's text ("one split view argument"); the early branch made both
+  parts children of the one whole view, with the result's writable flag
+  (LD272), refusing what f78faf3 accepted (`7 1`, clean).
+- **LD290 (NIT 1). A declared `'_` in a two-lifetime declaration is
+  refused**: "`'_` can't be declared: name `P`'s lifetime (`'a`, `'b`)"
+  (rustc's E0637). Why: it would be a lifetime without leaves (LD281,
+  LD284). The one-lifetime `struct P<'_>` keeps main's acceptance (the
+  governing rule).
+- **NIT 2**: tests/run `lifetimes_two_kl_only_enum_flip` (the core
+  review's c0489) and `lifetimes_two_kl_only_callee_locals` (b0758), each
+  commented as refused by rustc.
+- **LD291 (NIT 3). E2's "name it" for a split candidate is told only
+  where it is the one candidate**; with two candidates the one-input rule
+  tells (one error at the span, m08). Its help (`fn g<'a>(..)`) is main's
+  LD139 help, unchanged for the governing rule: in a method of an
+  `impl<'a, 'b>` its `'a` would shadow the `impl`'s (LD44's error), a
+  stated wart of the help's text.
+
+**43 decisions** in all: LD250–LD291 and LD280b.
+
+**The checks** (on LT1b2-11 2e442ff, after the merge of a5d82a5):
+
+- **cmp.py** (its own maintree: `git archive a5d82a5` and its guide's
+  extracted programs; OLD = lt3a 3f53d1a's release klc, main a5d82a5's
+  compiler source): 2,251 programs, 13,836 builds, 0 newly refused, 0 IR
+  differences; diagnostics differ in four programs, each refused for a
+  second lifetime: the three before and main's guide example of "Two
+  lifetimes in a struct or enum" (now E7's error; the guide's "Not yet"
+  shows a third lifetime instead). The 11 run-output differences are the
+  usual noise.
+- **Corpora** against OLD: boundary (101), lt-progs (360), the V-b1
+  corpus (1,200), LT1x's corpus (388): every program identical. LT1b-2's
+  corpus: unchanged (28 both, 178 refused by both, 0 costs, LD279's six).
+  The core review's 4,000 generated programs: as after LT1b2-8 (1,571
+  accepted, clean but the generator's two `unwrap`s; the same 40
+  changes against the review).
+- **Probes**: the 75 and the verify1 probes r01–r06, u01–u05, m08 as
+  stated above.
+- **Tests**: `cargo test` release 284 unit + 12,453 suite passed, debug
+  284 + 12,453; editors/vscode-test 95 + 13 + 58 passed; tests/ir.sums
+  +6 (the two Kl-only programs), none changed or removed against main
+  a5d82a5 or LT1b2-start.
+- **Board kits** built from 2e442ff (not run): target/kl-board,
+  target/kl-board-checked, target/kl-board-baremetal,
+  target/kl-board-baremetal-checked, target/kl-native.tar.gz.
 
 ### 38.31 LT-S's follow-ups (LTSfu)
 

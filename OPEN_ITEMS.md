@@ -2329,6 +2329,19 @@ constructors and two-lifetime values read apart.
   corrected (MINOR 4); every NIT (LD284–LD286). cmp: 0 newly refused, 0
   IR differences; the four older corpora identical; release 272 + 12,371,
   debug 272 + 12,371. 38 decisions (LD250–LD286, LD280b).
+- **LT1b-2c built** (LT1b2-10, plan §38.30.17; after merging main a5d82a5,
+  LT3a): the hover writes a two-lifetime declaration's lifetimes (a split
+  parameter's by index, an elided pair named), its line notes a split
+  parameter, `impl Two` names both lifetimes in the language server;
+  `klc doc` shows `struct Two<'a, 'b>`; the guide's Lifetimes section
+  "Two lifetimes" (tested examples; trait methods whole; the Kl-only
+  records and their asymmetry; the not-yets). Verify1 of fix round 1
+  (0/0/1/3) folded in (LT1b2-11): LD282's early branch only for split
+  arguments (LD289), a declared `'_` refused (LD290), the Kl-only enum
+  flip and callee-locals tests, one error for two candidates (LD291).
+  cmp against main a5d82a5: 0 newly refused, 0 IR differences; corpora
+  identical; release and debug 284 + 12,453; vscode-test 95 + 13 + 58;
+  kits from 2e442ff. 43 decisions (LD250–LD291, LD280b).
 
 ## 2. Open: the language
 
