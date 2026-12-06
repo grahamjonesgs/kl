@@ -38080,6 +38080,17 @@ LD58 is extended to rule 3b's part swaps, and LD59 is revised.
 - LD28 stands: V-b2 and Vb1f-peek are superseded by LT.
 - The syntax is kept (LD3, LD14, LD17, LD18).
 
+**Graham's decision of 2026-12-06** ("Accept all decisions"): every
+decision marked "decided by Claude, for Graham to review" in LT1x, LT2,
+LT1b-2, the LT-S follow-ups, LT3a, OWNFIX and LT3b is approved as it
+stands, 187 in all: LD150–LD170, LD200–LD249, LD250–LD291 and LD280b,
+LD300–LD307, LD320–LD334, LD350–LD353, LD400–LD415, LD450–LD479. That
+includes LD168 (the `'static` gate on function values in globals and
+constants, a hole fix that refuses programs main accepted), the Kl-only
+classes of LD279 and LD301, LT2's audited library set (LD220, LD237),
+LD235 (`T: 'static` parsed and ignored), LD250 (two lifetimes at most),
+LD329 ("Lifetimes" stays a section of chapter 6) and LD413.
+
 ### 38.12 The least-certain parts (*rewritten in LT0b*)
 
 *LT0k*, revised in *LT0l*: LT1's least-certain parts are §38.25.6's.

@@ -2474,6 +2474,21 @@ only the loan-side note), `klc doc --lib`'s impl anchors from byte
 offsets; later work as §38.34 lists (g01, c04–c06's costs, LT2u/LT2x/LT2w,
 LT1+). Next: the full board run on main (LT1b-2 and LT3b had deltas).
 
+**The full board run on main 6626328** (2026-12-06; kits from kl-lt3b
+8713c93, the same code): Linux 1614/1616 plain and checked (the 2 manual
+programs), native 101/101, bare metal 11/12 plain and checked (reaction
+needs a person), board-check --boot 19 PASS 0 FAIL
+(linux-ws/board-check/20261206-165414). /usr/bin/klc on the board updated
+to main 6626328's (tests/run/lifetimes_two_w03_method prints `x`).
+
+**Approved** (Graham, 2026-12-06: "Accept all decisions"): every decision
+marked "decided by Claude, for Graham to review" in LT1x, LT2, LT1b-2,
+the LT-S follow-ups, LT3a, OWNFIX and LT3b, 187 in all: LD150–LD170,
+LD200–LD249, LD250–LD291 and LD280b, LD300–LD307, LD320–LD334,
+LD350–LD353, LD400–LD415, LD450–LD479 (plan §38.11 has the record). The
+planned LT work is done; LT1+ stays held, and the later work §38.34 lists
+(g01, c04–c06's costs, LT2u/LT2x/LT2w) is not started.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
