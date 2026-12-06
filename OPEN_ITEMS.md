@@ -2348,6 +2348,30 @@ constructors and two-lifetime values read apart.
   "one of two" hover by the declaration's count; LD288 corrected, an
   unsplit pair named; lsp tests for LD287's references and rename.
 
+**LT1b-2 merged 2026-12-06** (main fast-forwards to lt1b2 539621d; plan
+§38.30, LD250–LD291 + LD280b, all decided by Claude for Graham to review).
+Two lifetimes per struct or enum declaration (`struct Two<'a, 'b>`), each
+part read at its own lifetime, with the tools (hover, rename, `klc doc`)
+and the guide's "Two lifetimes" section. Reviews
+(~/.cache/kl-lt1b2-review/built/): core 0/0/0/3 (126 hand probes and 4,000
+generated programs, nothing unsound), rest 0/0/6/9, verify1 0/0/1/3,
+verify2 0/0/2/4 (the checker sound; tools and guide fixed in LT1b2-13).
+Kl-only (rustc refuses, every one runs clean under `--checked
+--leak-check`): LD279's class, where a caller's own records follow its
+part assignments (part swaps, `t = sw(t)`, enum flips, a callee's own
+locals); one-lifetime structs and tuples are refused in the same code.
+Merged tree: cmp.py against main a5d82a5's klc over its tree and guide
+(2,251 programs, 13,836 builds): 0 newly refused, 0 IR differences,
+diagnostics only in the four programs refused for a second lifetime;
+cargo test 285 + 12,453 release and debug; vscode-test 95 + 13 + 58.
+Board (delta, kits from 2e442ff; LT1b2-13 changed only the language
+server and the guide): Linux 64/64 plain and checked (its 32 new
+programs), native 7/7 (smoke). Open: the "name the lifetime" help on a
+two-candidate method of `impl<'a, 'b>` suggests `fn g<'a>`, which shadows
+the impl's `'a` (main's LD139 text); `Split::decl` kept unused; the
+arena parser form `*'b [dyn]Node<'a>` not yet (§38.30.11). Next: LT3
+tools for LT1x and LT2 (not designed); LT1+ held (Graham 2026-12-05).
+
 ## 2. Open: the language
 
 - **D19's debug recheck reports a false "klc bug" on `into_iter().collect()`
