@@ -46963,914 +46963,481 @@ since LT3b-2 only c01, c15, h01 (MINOR 2) and o01, lt2_f_dyn_coerce (the
 unit tests + 12,549 suite programs passed each; vscode-test 95 + 13 + 61;
 tests/ir.sums unchanged since LT3b-3 (+21 against main, none removed).
 
-### 38.36 LT2x: type-invisible holders (LT2x-0, the design)
+### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers)
 
-*LT2x-0: the design, on branch `lt2x` (from main 835d094); nothing
-built.* The brief is ~/.cache/kl-brief-lt2x-design.md (Graham's order of
-2026-12-06: LT1+, LT2u, LT2x and LT2w, in two streams; this is stream 2's
-first step, LT2w follows it). Decisions are LD550–LD575, decided by
-Claude, for Graham to review. This section writes no compiler source and
-changes no other stream's section.
+*Design only, on `lt2x` from main 835d094. LT2x-0 (efa32b9) was
+reviewed once (~/.cache/kl-lt2x-review/review1.md: 2 BLOCKER, 2 MAJOR,
+6 MINOR, 2 NIT). This text is LT2x-0b: LT2x-0's section, tightened to
+the short form, with the answers in it (§38.36.12 lists them).*
+Decisions are LD550–LD583, decided by Claude, for Graham to review. The
+corpus is in ~/.cache/kl-lt2x-tmp/probes:
+- `gen.py` writes 105 programs (NAME.kl, and its Rust twin NAME.rs) and
+  expect.tsv;
+- `run.py` runs main's klc (~/.cache/kl-batch-tmp/klc-main-6626, x86_64)
+  and rustc 2021, under `timeout` and `ulimit -v 4000000`, deletes the
+  binaries, and writes `results.txt`.
 
-**The size, up front.** The honest size is **≈ +1,320 lines** of Rust
-(≈ +915 for the checker, ≈ +155 for the tools, which are LT3's share and
-built here, and ≈ +250 of unit tests), against the plan's "+340 (LT0c)
-+150 (LD49), more with the value-keyed gates" = +490. That is **2.7× in
-all**, over the 2× line; like for like (the checker alone, which is what
-+490 counted) it is **1.9×**. The extra is the value-keyed gate the
-estimate left open: one gate, not twenty (§38.36.3), about +200 with its
-messages. §38.36.8 gives each file. The supervisor decides whether to
-shelve (OPEN_ITEMS §1g: "more than about twice its estimate").
+**The size: ≈ +1,490 in all, 3.0× the plan's +490.** Like for like
+(the checker alone) it is **+1,065, 2.2×**. The supervisor's ruling
+stands: build. The growth over LT2x-0 (+150) is the review's soundness
+fixes, not new scope.
 
-The probes are in ~/.cache/kl-lt2x-tmp/probes. `gen.py` writes 85
-programs (NAME.kl as a user writes it under LT2x, NAME.rs its Rust twin)
-and expect.tsv (class, rule, LT2x's expected verdict). `run.py` builds
-each with main's klc (835d094's code: ~/.cache/kl-batch-tmp/klc-main-6626,
-x86_64) and runs it, compiles the twin with rustc 2021 and runs it, and
-writes `results.txt`. Every compile and run is under `timeout` and
-`ulimit -v 4000000`, and the binaries are deleted.
+#### 38.36.1 The model
 
-#### 38.36.1 What LT2x adds, in one program
+- **Holder types:** `box dyn Tr`, `[dyn]str` and `[N]str`. They are the
+  same `Type` as main's static data (LD26).
+- **A holder** is a value of a holder type whose borrow.rs set may hold a
+  loan. With an empty set it is main's plain data: LD49's value test.
+- **An active function** is an HIR function (closure bodies and
+  instances included), computed on the typed tree after check and after
+  closure conversion (LD577, LD578). It is active when it has:
+  - T1, a coercion X2 recorded, inside its body;
+  - T2, a written `+ 'a` in its signature;
+  - T3, a call (`H::Call`) of a T2 function;
+  - T4, a holder local or expression that own.rs judges dynamic.
 
-```
-struct Rest<'a> { s: str, n: i64 }
-trait Show { fn show(self) -> i64; }
-impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
-fn shower<'a>(r: Rest<'a>) -> box dyn Show + 'a { box r }   // main: "`'a` ... not yet"
-fn main() {
-    let t = format("hello");
-    let b = shower(Rest { s: t[..], n: 1 });
-    var ws: [dyn]str = [];
-    ws.push(t[0..1]);                     // main: "can't store this str in a [dyn]str array"
-    let f: box dyn Show = box Rest { s: ws[0], n: 0 };   // main: YD30
-    print(b.show(), " ", ws[0], " ", f.show(), "\n");    // rustc: 6 h 1
-}
-```
+  Each trigger is a form main refuses. So no function main compiles is
+  active, and borrow.rs is unchanged for main's programs.
+- **In an active function** borrow.rs treats a holder as an owning view
+  value: a rule 1 owner whose element it can't see. Its uses are
+  confined to the allow-list (X7).
+- **So a holder never leaves its function**, except at a written `+ 'a`,
+  where LT1's routing checks it, and every type-keyed gate in klc sees
+  only empty holders.
 
-Each of the three values holds views that its `Type` can't show (LD26):
-`box dyn Show` and `[dyn]str` are the same `Type` as main's plain data.
-Main keeps them static (E3, YD3, YD30); LT-S kept them static on purpose
-(LD45, §38.5.11: "confined by type"), and LT2 moved them here (LD200).
-LT2x lets them hold loans, and **confines each such value to the function
-it lives in**: there it may be moved to another local, read, written,
-called through, lent as a `*dyn`, dropped, and handed across a call only
-where a signature writes its lifetime (`+ 'a`). Every other use is
-refused while it holds a loan. So none of main's type-keyed gates ever
-meets one holding a loan, and none of them changes.
+#### 38.36.2 The rules, each with its soundness argument
 
-#### 38.36.2 The corpus (`results.txt`)
+**X1. E8, by position** (LD553, LD554, LD580, LD583). The object bound
+of a `box dyn Tr` is:
+- **Inferred:** in a body's `let`/`var` type, a cast, or a `for`/`match`
+  local, when it is unwritten or written `+ '_`.
+- **`'a`:** written `+ 'a` at the top level of a parameter's or result's
+  type, in a non-generic function or inherent method.
+- **`'static`:**
+  - every other unwritten bound: a signature, a declaration, a global, a
+    type argument, a closure's parameters and result;
+  - `+ '_` and `+ 'static` in any signature (main's meaning: g01, g02,
+    r10);
+  - `+ 'static` written in a body.
+- **Unchanged texts:**
+  - `+ 'a` in a body keeps main's "lifetimes are inferred in a body:
+    delete `'a`" (r07);
+  - nested positions, fields, trait methods and generic functions keep
+    "not yet" (c15, c08, c13, r09). c08's text replaces main's mark error.
 
-85 programs, each with a Rust twin except the governing probes:
+*Why it is sound:* positions only say where X2 may make a holder. Every
+`'static` position keeps main's check.
 
-| Class | What | Count | main | LT2x | rustc |
+**X2. The coercion** (check/dyn_.rs:239 `unsize`; LD555, LD556, LD579,
+LD582).
+- **What may be coerced:** at a non-`'static` X1 position, a value whose
+  pointee is:
+  - a view struct or view enum, not a generic `impl`'s parameter (rule
+    7's `lts`, and LD70's `targs_ok`). A `box S` local counts (r06);
+  - or a view closure (VA26).
+
+  Everything else keeps YD30, LD63 or LD241 (c16).
+- **How the position is found:** from `Dest`, which now carries ids:
+  - `Var(LocalId | Global)`;
+  - `Arg { func: Option<FuncId>, .. }`;
+  - `Return` of the frame being checked.
+
+  `Var` of a local captured from an enclosing frame (its id is below the
+  frame's start) is `'static` (r02b, r02c). A closure's `Return` is
+  `'static`. Every `Field`, `Elem`, global and `Other` destination is
+  `'static`.
+- **The record:** the span goes into `Program.holders.coercions`.
+
+*Why it is sound:* the coercion's value is tracked from here on (X6).
+YD30 stays wherever X6 and X7 wouldn't follow the value.
+
+**X3. Regions** (names/regions.rs; LD560, LD561).
+- A top-level `+ 'a` is one of a parameter's `own[k]` lifetimes, or
+  makes the result `Ret::Labels(['a])`. LT1's routing, `Ev::Ret` and LD31
+  then apply.
+- A function with such a position, taken as a value, is refused as
+  LD36 refuses a `'static` position (c10).
+
+*Why it is sound:* a `+ 'a` value is, to LT1, a view at `'a`, and LT1
+routes those soundly.
+
+**X4. own.rs, LD25 as built** (LD558).
+- **When a local becomes dynamic:** a `[dyn]str` or `[N]str` local
+  becomes dynamic in own.rs's fixpoint (:133) when it gets a non-static
+  str:
+  - by `append`, `push` or `insert` (:250);
+  - by `h[i] = s`;
+  - from an array literal or repeat that initialises or is assigned to
+    it (:223, :228);
+  - or from a dynamic holder given to it whole.
+
+  Main's store error goes only for these local destinations.
+- **Reads are non-static:** an `H::Index` read whose base is a dynamic
+  holder (`why_holder`: a dynamic local, an admitted call (R7), a
+  dynamic literal), and a W6 loop variable.
+- **Export:** own.rs exports each function's dynamic locals, and
+  `str_static(e)` for W4.
+
+*Why it is sound:* own.rs stays the only judge of strs (LD32). No str of
+a holder is ever read through a `*str` (X7, the place rule), so main's
+invariant at gate 35 holds.
+
+**X5. Active functions** (hir.rs `Program.holders`). The active set is
+computed after check, over every HIR function (LD577, LD578). Only in
+an active function does `carries(t) = view_like(t) || holder_type(t)`
+replace `view_like`, and only at X6's sites. A debug-build assertion
+checks that the set is complete: every function that has a recorded
+span, a call of a T2 function, or a node own.rs judges dynamic must be
+in it (r02, r03).
+
+**X6. Holders in borrow.rs.**
+
+| Form | What borrow.rs does |
+|---|---|
+| X2's coercion (`H::Unsize` :3816/:3822) | a `Copy` of the operand's variable, so VA26's closure loans come too |
+| W1: `let x = h`, `x = h` | the owner moves (`[N]str` copies); `x` gets a `Copy` |
+| W2: `h[i]` evaluated as a value (`place_value`, `Mode::Value`) | a `Copy` of `h`'s set: the str is a copy of a stored one, not a view of `h`'s buffer (a28) |
+| W4: `push`, `insert`, `append`, `h[i] = s` | `Copy{h, [h, s]}`, joined only when own.rs judges `s` non-static (LD557); no apartness check (strs are read-only views) |
+| W6: `for w in h` over `[dyn]str`/`[N]str` (`H::ForEach`) | `w` gets a `Copy` |
+| W7: `H::DynCall` through a box | lends the set per loan (VA31); a view result is a child of the place loan and the whole set (rule 7) |
+| W8: a box lent as `*dyn`/`*const dyn` | the view's set is the place loan and the box's set (rule 7's object set) |
+| W9, W10: an argument or result at `+ 'a` | LT1's routing and `Ev::Ret`; a parameter starts with `'a`'s placeholder |
+
+*Why it is sound:* each form keeps the set an over-approximation of the
+loans the current value may use. Every read of the content is a copy of
+the set (W2, W6) or lends it (W7, W8).
+
+**X7. Confinement** (borrow.rs, and loans.rs `Ev::Confine`; LD551,
+LD559, LD576, LD581).
+- **What emits `Ev::Confine`:** in an active function,
+  - every evaluation of a holder-typed expression;
+  - **every place borrow whose root is a holder local** (BLOCKER 1).
+    The check sits in borrow.rs's place-borrow path, not in `expr()`, so
+    it covers `&h`, `&h[i]`, `h[a..b]`, by-view receivers, `swap`/`take`
+    operands, `H::ForEachRef` and implicit lends.
+- **The exceptions are the W-forms:**
+  - W1–W11 (§38.36.2's table, and W3 `h.len`, W5 `truncate`/`clear`/
+    `reserve`, W11 drops);
+  - for the place rule, only W3, W4's and W5's receivers, W6's own loop
+    view and W8.
+- **The permission is opt-in.** It passes down only through block tails,
+  `if`/`match` arms, `Unsize`, `Temp` and `MoveOut`. `break`, `clone`,
+  `==`, `print` and every other parent confine (r05, r08).
+- **The check:** refused when the variable's set at that point may hold
+  a loan.
+- **The messages** have one head ("`b` holds views of `t`") and a clause
+  per use, naming the step that lifts it.
+
+*Why it is sound:* any form the build forgets confines. A `*str` into a
+holder never exists, so gate 35's invariant ("a `*str` points only at
+static storage") stays true (r01, r01b). A debug coverage walk checks
+that every holder-typed node, and every `Index` with a holder base (by
+its context: a value read, or a borrow), has a W-parent or an
+`Ev::Confine`.
+
+**X8. Drops** (borrow.rs:2339; LD564). A hidden box's drop is a use of
+its whole set (a21, s09). A `[dyn]str`'s or `[N]str`'s drop is no use.
+
+**X9. mono_dyn.rs invariant 3** (:31–:44; LD566). It skips recorded
+spans only.
+
+**X10. `collect`** (check/plainargs.rs:636; LD565, LD574). R3′ is
+lifted for a result that is exactly `[dyn]str`. That result is R7's
+non-static holder in own.rs and R5's child of `self` in borrow.rs.
+
+**The value test is made per point** (LD567, MAJOR 4). After a whole
+reassignment (W1) the set holds only the new value's loans. The old
+value was dropped, which is a use (X8), or moved, and its set went with
+it. So a holder that once held a view and now holds none passes a
+`'static` position. That makes **two Kl-only programs**, r04 and r04b
+(rustc E0597: one type per variable). They are memory-safe: an empty
+set means the value views nothing. A flow-insensitive test wouldn't be
+simpler, because matching rustc also needs the taint carried through
+copies (`let c = b; keep(c)`), and it would win nothing.
+
+#### 38.36.3 Invariants for a reviewer to attack
+
+1. T1–T4 are forms main refuses, and they are computed over every HIR
+   function after closure conversion.
+2. Every holder-typed evaluation and every place borrow rooted at a
+   holder local is a W-form or emits `Ev::Confine`.
+3. No `*str` points into a holder (gate 35).
+4. W4 joins exactly the strs own.rs judges non-static.
+5. W8 is the only view of a holder, and its set includes the holder's.
+6. X2's positions are X1's. A captured local, a closure's result and a
+   global are `'static`.
+7. No holder enters a template: a generic call's arguments confine, and
+   `+ 'a` in a generic signature stays "not yet".
+8. A set over-approximates its current value's loans after every W-form,
+   which is what makes the per-point test sound.
+
+#### 38.36.4 The corpus (`results.txt`, 105 programs)
+
+| Class | n | main | LT2x | rustc | Programs |
 |---|---|---|---|---|---|
-| A | accepted | 27 | refuses | accepts, rustc's output | accepts |
-| S | refused by both (soundness) | 30 | refuses | refuses | refuses |
-| M | refused by both, main's message kept | 1 | refuses | refuses (same text) | refuses |
-| C | costs | 19 | refuses | refuses (the reason given) | accepts |
-| K | Kl-only | 0 | | | |
-| G | governing: main accepts | 8 | accepts | accepts, same output | (no twin) |
+| A | 28 | refuses | accepts, rustc's output | accepts | a01–a28, r06 |
+| S | 36 | refuses | refuses | refuses | s01–s27 (s04 is M), v1, v2, v3, v5, r01, r01b, r02, r02b, r03, r03b |
+| M | 1 | refuses | main's YD30 text | refuses | s04 |
+| C | 26 | refuses | refuses | accepts | c01–c19, r02c, r05, r07–r11 |
+| K | 2 | refuses | accepts | refuses | r04, r04b (LD567) |
+| G | 12 | accepts | the same output | – | g01–g08, gv01–gv04 |
 
-**Every program the deferred items name.** `w12` (a03), `w13` (a02),
-`w18` (a09), `w24` (a01) of LT0's probes; LT2's `c03` (a11), `c06` (a04),
-`c16` (a12, LT2's cost won); the second verification's `s1`, `s2`, `s3`,
-`s5` (v1, v2, v3, v5, refused: §38.5.11's three type-keyed gates and
-LD47's body-local view); E8 in bodies (a01, a02, a04, a25), `+ 'a` in
-signatures (a03, a05, a18, a20, a23, a26), LD25 (a09, a10, a13–a15,
-a22, a27, a28), LD49's value test (a19), `collect` (a11, a12).
+The C rows (each with its reason in expect.tsv):
+- aggregates of holders: c01, c02, c15;
+- views of holders, LT1+'s: c03, c17; and klc's methods that would read
+  the strs as static: c04, c14, c18;
+- signatures: c05 and c06 (`[dyn]str<'a>`), c07 and r10 (`+ '_`), c08 (a
+  field), c13 (a trait method), r09 (a generic function), c10 (a function
+  value);
+- c11, generic code (LT2u's);
+- c09 and r02c, closures;
+- c12, `partition`;
+- c16, a rule 1 owner through a generic `impl`;
+- c19, `pop` (main's own rule);
+- r05, `break`; r07, `+ 'a` in a body; r08, `clone`;
+- r11, `dyn Iterator<Item = str>` (main's U).
 
-**Where the plan defers to LT2x** (`grep -n LT2x`, and the LT0c text
-before the name existed):
-- §38.2.2 and §38.5.6 (a non-static `[4]str`, a `box dyn Tr + 'a`);
-- E8 (§38.4.1: a body's inferred bound) and §38.4.4 (LD25's locals);
-- §38.5.7 (`+ 'a` objects) and §38.5.8 rule 5 (LD49);
-- §38.5.11's rule 1 exceptions and the boundary table's last two rows
-  (`b_boxdyn_*`, `s1`, `s3`, `s5`);
-- §38.29.1's table, §38.29.4 (`c03`), §38.29.6 (`b_boxdyn_*`),
-  §38.29.7's later steps, LD200, LD205 (`c07`), §38.29.11 (R3a and the
-  `box dyn` sink);
-- §38.29.12.5 (`collect`/`partition`/`unzip` into `[dyn]str`) and
-  §38.29.13 (`c16`);
-- §38.29.15 (the build corpus's 2 `collect` costs, p0128/p0129) and
-  §38.34.8.
+The deferred items are all in it: w12, w13, w18, w24, LT2's c03, c06 and
+c16, and the verification's s1, s2, s3 and s5 (v1, v2, v3, v5).
+- The boundary corpus's `b_boxdyn_local_none` and LT2's build corpus's
+  p0128/p0129 become wins.
+- The V-b1 corpus and lt-progs have no holder form.
 
-LT2's `c07` (`keep<T: 'static + Copy>("lit")`) is not LT2x's: LT2-0c
-dropped LD205 and R2, and main refuses it by U ("`str` is a view, and a
-type parameter stands for a type that can be stored"), which is LT2u's.
-`partition`/`unzip` stay R3′'s (c12).
+#### 38.36.5 The type-keyed gates (35)
 
-**A: accepted (27).** a01 a body's `box dyn FnMut` of a view closure,
-bound inferred (rustc `2`); a02 `+ '_` in a body (`5`); a03 `shower<'a>`
-(`6`); a04 `let b: box dyn Show = box Rest { s: t[..] }` (`5`); a05 a
-hidden box moved into `run<'a>(b: box dyn Show + 'a)` (`3`); a06 lent
-twice to `see(s: *const dyn Show)` (`4 4`); a07 moved to another local
-(`3`); a08 a `var` box reassigned from a static object to one holding a
-view (`7 4`); a09 w18's lexer words pushed and indexed (`3 b`); a10 a
-`[2]str` literal of non-static strs (`b a`); a11 `Words.collect()` into
-`[dyn]str` (`4 x`); a12 static strs collected (`bb`); a13 `for w in ws`
-(`a b`); a14 `for w in a` over a `[2]str` (`ab`); a15 `insert`,
-`truncate`, `clear` (`2 c 0`); a17 a dyn call returning a view (`hi`);
-a18 an inherent method `-> box dyn Show + 'a` (`4`); a19 the value test,
-`keep(mk(Rest { s: "lit" }))` into a global through a `'static`
-parameter (`4`); a20 two parameters at `'a` (`2`); a21 a `Drop` view
-struct in a hidden box, dropped before its text (`in`, `bye one`, `end`);
-a22 `ws[0] = t[2..3]` (`c`); a23 a hidden `box dyn FnMut` into `apply<'a>`
-(`3`); a24 lent to `call2(f: *dyn FnMut(i64))` (`3`); a25 `box r as box
-dyn Show` (`3`); a26 a `+ 'a` pass-through (`3`); a27 a `[2]str` copied
-(`a a`); a28 an element read out, then `ws.clear()` (`b`).
+**Changed (13):**
+- 9, `drop_uses` (X8);
+- 10, own.rs `stores_in`/`why` (X4);
+- 11, YD30 (X2);
+- 12, invariant 3 (X9);
+- 13, R3′ (X10);
+- 25, `Stmt::Assign` (W4);
+- 26, `place_value` (W2);
+- 27, `expr_kind`'s `is_view` (X5);
+- 28 and 29, `Ret::NotView` and the `Object` arm (X3);
+- 30, LD36 (X3);
+- 31, `Ev::Ret` (W10);
+- 33, the debug recheck (X5).
 
-**S: refused by both (30).** s01 the text reassigned while the box lives
-(E0506); s02 a hidden box into a global (E0597); s03 into `keep(b: box dyn
-Show)` (E0597); s05 `shower`'s text reassigned (E0506); s06 a `[dyn]str`'s
-text reassigned (E0506); s07 an element into a global `[dyn]str` (E0597);
-s08 a hidden `[dyn]str` to `count(ws: [dyn]str)`, whose strs are E3's
-`'static` (E0597); s09 a `Drop` box outlives its text (E0506); s10 a hidden
-box captured by a `move` closure boxed into a global (E0597); s11 into an
-unmarked struct's field, returned (lifetime error); s12 into `keep_any<T:
-'static>` (E0597); s13 `swap(&b, &g)` with a static box that then goes to
-a global (E0597); s14 a `[2]str` into a global (E0597); s15 a `+ 'a`
-result viewing the callee's own String (E0515); s16 a `+ 'a` result from
-the `'b` parameter (lifetime error); s17 a dyn call's view result past a
-write of the text (E0506); s18 a write of `total` between two calls of a
-boxed `FnMut` (E0506); s19 c03's collect, then its text reassigned
-(E0506); s20 a collect straight into a global (E0597); s21 an element of a
-collect's result, read in place, into a global (E0597); s22 a `+ 'a`
-parameter pushed into a global by the callee (lifetime error); s23 a `+
-'a` parameter passed on to a `'static` one (lifetime error); s24 a body's
-inferred box returned as `box dyn Show` (lifetime error); s25 `fn
-shower(r: Rest) -> box dyn Show` (Rust's default is `'static` too); s26 a
-read of `total` between calls of a boxed `FnMut` (E0502; main refuses the
-same read with an unboxed view closure); s27 two boxed `FnMut`s of one
-`var` (E0499); v1, v2, v3, v5 the verification's (E0505/E0597).
+**Behind X7, unchanged (22):**
+- 1, `no_view_in`, and 2, U (`storable_arg`, `targs_ok`);
+- 3, `one_input`, and 4, LD31's `static_own`;
+- 5, a global's store. Corrected (MINOR 9): borrow.rs has no
+  empty-set check there. Whole holders are X7's, and strs read out of one
+  are own.rs's (X4, with gate 35's invariant);
+- 6, raw pointers; 7, captures; 8, hoist.rs (its `lent$` locals are W1);
+- 14, `into_iter`; 15, `str_ok`; 16, sorts; 17, LT2's admissions;
+- 18, `&`/`take`/`swap`; 19, rule 4's targets; 20, `Ev::Args`;
+- 21, `owner_value` (right as it is); 22, `holds_writable`; 23, the
+  consume; 24, `swap_views`;
+- 32, E3 parameters; 34, LT1x and LT1b-2;
+- **35, check.rs:5183/:5199 "a `*str` points only at static storage"**
+  (BLOCKER 1). It is kept by X7's place rule, since check.rs can't see a
+  holder.
 
-**M (1).** s04: a view struct boxed at a result written `box dyn Show`.
-Main's YD30 text stays: "a `box dyn Show` can't hold a `Rest`: it is or
-holds a view" (s25 has the same text).
+The review's grep of `DynPtr(_, Own)`, `Dyn(Str)` and `Array(Str)`
+predicates found no other gate.
 
-**C: costs (19)**, each with the step or reason:
-- aggregates of holders (X7, not yet): c01 `[dyn]box dyn Show` of hidden
-  boxes, c02 `Option<box dyn Show>`, c15 `-> Option<box dyn Show + 'a>`;
-- views of holders, LT1+'s (`&` of a view-holding place): c03 `for w in
-  &ws`, c17 `let p = &b`; and klc's methods that would read a holder's strs
-  as static: c04 a slice `ws[..]` to `[]const str`, c14 `ws.sort()`, c18
-  `ws.iter()`;
-- signatures: c05 `[dyn]str<'a>` parameters and c06 `-> [dyn]str<'a>`
-  (Rust's `fn words(s: &str) -> Vec<&str>`; LT1's "`'a` on a `str` kept in
-  storage" stays), c07 `+ '_` in a parameter (LD554), c08 `+ 'a` on a
-  marked struct's field, c13 `+ 'a` in a trait method (LD131), c10 a
-  function with `+ 'a` as a value (LD561);
-- generic code, LT2u's: c11 `id(b)`;
-- closures: c09 a local `move` closure capturing a hidden box;
-- library forms: c12 `partition` into two `[dyn]str`s (R3′ kept for
-  tuples), c16 a rule 1 owner boxed through a generic `impl` (LD63's
-  reason), c19 `pop` of a `[dyn]str` (main refuses it for static strs
-  too: "`pop` can't give out an element of a `[dyn]str`").
+#### 38.36.6 The governing rule, program by program
 
-**K: none.** LT2x-0's first draft had two (k01: a read of `total`
-between calls of a boxed `FnMut`; k02: two boxed `FnMut`s), on the
-reading that Kl's writable views are copies. Main refuses both shapes
-with an unboxed view closure ("cannot use `total` while a writable view of
-`total` is in use"), so a box changes nothing: they are s26 and s27.
+- **regions.rs:** `+ 'a` becomes a position only where main said "not
+  yet". `'_` and `'static` keep main's meaning (g01, g02, g06, gv01).
+- **check.rs:** X2 accepts only where main reported YD30. `Dest` now
+  carries ids, but a name resolves to the same local or global as before
+  (gv03).
+- **own.rs:** only local destinations of main's store errors change.
+- **borrow.rs:** only active functions, and main has none (gv02, gv04:
+  `&ws[0]` of a static `[dyn]str` is no holder).
+- **mono_dyn.rs:** recorded spans only.
 
-**G: governing (8)**, main accepts each and LT2x keeps its verdict,
-output and messages: g01 `fn keep(b: box dyn Show + '_) { G.push(b) }`;
-g02 `-> box dyn Show + '_` from a parameter that holds a view; g03 a
-`[dyn]str` local given another static local's element, then into a global
-(`g11`'s shape); g04 a body's `box dyn` of a static struct into a global;
-g05 a `[2]str` of literals into a global; g06 `box dyn Show + 'static`
-written; g07 a `[dyn]str` parameter's element into a global (E3); g08 a
-`move` closure boxed in a body into a global.
+The diagnostics that change belong to programs main refuses:
+- YD30 at body positions: of the 59 tests/fail programs with YD30's
+  texts, only these;
+- own.rs's store errors into holder locals: of the 23 such programs, only
+  these;
+- lifetimes_not_yet.kl:11, whose error goes; the program stays refused
+  for its other three lines;
+- R3′ on `collect` into `[dyn]str`;
+- c08's text.
 
-#### 38.36.3 The type-keyed gates (counted first)
+The build lists each one with cmp.py. tests/ir.sums only gains lines.
 
-LT2-0 wrote that "every type-keyed gate main has would have to become
-value-keyed" for these holders. Counted on main 835d094, the gates a
-holder would meet, by type, are these 34. **None of them becomes
-value-keyed.** One new value-keyed gate (X7, `Ev::Confine`) sits at every
-use of a holder in its function, before any of them, and refuses the use
-when the holder may hold a loan. Each row says why that is enough, or
-what changes.
+#### 38.36.7 Files and sizes
 
-| # | Gate (file:line on main 835d094) | Keys on | What it does with a holder | LT2x |
-|---|---|---|---|---|
-| 1 | names.rs:1363 `no_view_in`, :1416 `no_view_in_owner` (rule 2) | `view_like` | lets `box dyn`, `[dyn]str` into globals, `shared`, fields, raw pointers, `box dyn` | unchanged: a store of a holder anywhere but a local is X7's (s02, s11, s14) |
-| 2 | check/ops.rs:525 `storable_arg` (U), names.rs:971 `type_arg_ok`, check/generic.rs:689 `targs_ok` | `view_like` | a holder is a storable type argument | unchanged: an argument to a generic call is X7's (s12, c11, v1, v5); a type written alone carries no value |
-| 3 | names.rs:1303 `one_input` (§9.5) | `view_like` of the result | a function returning `box dyn` or `[dyn]str` has no view result | unchanged: a holder is returned only at a written `+ 'a` (W10), else X7 (s24) |
-| 4 | regions.rs `static_own` (LD31) and borrow.rs:5214 | Regions' view positions | a default-bound `box dyn` parameter is no position | unchanged: an argument to it is X7's, the LD49 test (s03, s23, v2) |
-| 5 | borrow.rs's global stores (§38.5.6: a view stored in a global must have an empty set) | `view_like` | a holder isn't a view | unchanged: X7 first |
-| 6 | names.rs:662, :683, check.rs:5844 raw-pointer gates (Vbf-10/13, `holds_held`) | type | `&ws as *raw [dyn]str` | unchanged: `&h` is X7's |
-| 7 | check/closures.rs capture modes | `view_like` | a holder is captured by view (`&h`) or moved | unchanged: a capture is a closure literal's field, X7's (s10, c09) |
-| 8 | hoist.rs:311 `e_ty_view` | `view_like` | a holder temporary is an owner, dropped | unchanged (no IR change) |
-| 9 | borrow.rs:2339 `drop_uses` | `holds_held && drop_runs_code` | `box dyn` is excluded from `holds_held` (LD74) | **changed** (X8): a hidden box's drop is a use (a21, s09) |
-| 10 | own.rs:201 `stores_in`, `why` | `Type::Str`, storage | a non-static store into a holder local is an error | **changed** (X4, LD25) |
-| 11 | check/dyn_.rs:253 YD30 (`unsize`), :44 `box_new` | `view_like` of the boxed type | refuses every view-like value under `box dyn` | **changed** (X2): by position |
-| 12 | mono_dyn.rs:31–44 invariant 3 `no_view_boxed` | `view_like` | "klc bug" for any view-like `box dyn` | **changed** (X9): skips X2's recorded coercions |
-| 13 | check/plainargs.rs:277 `hidden_owner`, :636 R3′ | type | refuses a collected `[dyn]str` | **changed** (X10): lifted for an exact `[dyn]str` |
-| 14 | check/iter_for.rs:180 `into_iter_call` | `lts_elem` | `IntoIter<str>` of a holder | unchanged: `h.into_iter()` takes `h` as an argument, X7's |
-| 15 | check/dyn_methods.rs `str_ok` (JD36) | element type | `push`, `insert`, `truncate`, `clear` on `[dyn]str`; `pop`, `remove` refused | unchanged; W4/W5 allow the four, c19 keeps `pop` |
-| 16 | sorts.rs `sort*`, `retain`; J-b's `slice_str` | element type | `sort<str>` through `&ws` | unchanged: the receiver `&ws` is X7's (c14) |
-| 17 | LT2's admissions (`iter()`, `bytes()`, R3′'s "static in, static out") | type | `Iter<str>` over a `[dyn]str` | unchanged: `&ws` is X7's (c18) |
-| 18 | check.rs `&` (VB7), `take`, `swap`, `alloc` | `view_like` | `&ws`, `take(&b)`, `swap(&b, &g)` allowed | unchanged: each `&` of a holder is X7's (s13, c03, c17, v3) |
-| 19 | types.rs `held_target`, `viewed_struct` (rule 4) | type | `*[dyn]str` is no held target | unchanged: no view of a holder exists but W8's `*dyn` |
-| 20 | borrow.rs `Ev::Args` apartness | `view_writes` | | unchanged: W8's lends are `*dyn`, views by type |
-| 21 | types.rs:928 `owner_value`, borrow.rs:2463 `owner_type` | `owns` | `box dyn` and `[dyn]str` move and drop as owners; `[N]str` copies | unchanged: right for holders (W1) |
-| 22 | types.rs:727 `holds_writable` (LD37, LT2's R1) | type | `box dyn` false (`'static` in LT-S) | unchanged: no holder reaches a type argument (row 2). LT2w's (§38.36.12) |
-| 23 | borrow.rs `call_shared` consume (Vbf-1) | `holds_held` | | unchanged: a holder given by value at W9 moves (an owner) |
-| 24 | borrow.rs:2844 `swap_views`, check.rs `take` (rule 3b) | `holds_held` | | unchanged: `&h` is X7's |
-| 25 | borrow.rs `Stmt::Assign` (:2621), `tuple_root`, `held_path` | `holds_held` (rule 1 owners) | `ws[i] = s` writes no loans (`[dyn]str` is excluded from rule 1) | **changed** (X6): W4's join |
-| 26 | borrow.rs:4633 `place_value` on `Index` | `view_like` | `ws[i]` is a static str's read | **changed** (X6): W2's copy |
-| 27 | borrow.rs:3426 `expr_kind`'s `is_view`, the call sites :4163–:4201 | `view_like` | a holder value has no `Var` | **changed** (X5, X6): `carries` in active functions |
-| 28 | regions.rs `Ret::NotView`, `own[k]` | view positions | `box dyn Tr + 'a` is no position | **changed** (X3) |
-| 29 | regions.rs:1150 the `Object` arm | written bound | `'a` "not yet" | **changed** (X3): top-level parameter and result positions |
-| 30 | borrow.rs:3444 a function with a `'static` position as a value (LD36) | Regions | | **changed** (X3): an object position too (c10) |
-| 31 | borrow.rs `Ev::Ret` (:1860, :4465) | `view_like(ret)` | | **changed** (X6): W10 |
-| 32 | own.rs's `[dyn]str` parameter (E3) | type | static | unchanged (g07) |
-| 33 | mono.rs:243 the debug recheck (D19) | | rechecks instances | **changed** (X5): keyed by span, so an instance of an active template is active |
-| 34 | LT1x `xpart`, LT1b-2 splits, LT-S rule 3c records | view structs, rule 1 owners | | unchanged: no holder is a view struct's part (row 1) |
+| File | Lines |
+|---|---|
+| names/regions.rs: X1's positions, X3, LD36 | +70 |
+| check.rs, check/dyn_.rs: X2, and `Dest` with ids at 13 `Arg`, 7 `Return` and 6 `Var` sites (+30) | +110 |
+| check/plainargs.rs, check/generic.rs: X10 | +15 |
+| hir.rs: `Program.holders` | +40 |
+| own.rs: X4 | +120 |
+| borrow.rs: X5 (+30, and the activity pass after check, T3 included: +40); X6 (+270); X7 (+120, the place rule +40, messages +80); X8 (+20) | +600 |
+| loans.rs: `Ev::Confine` | +40 |
+| mono_dyn.rs, mono.rs | +30 |
+| the closure positions and the activity-completeness assertion | +40 |
+| **checker** | **≈ +1,065** |
+| ide.rs, lsp_*: hover lines; QF1 (`+ 'a` on a program's parameter), QF2 (`-> box dyn Tr + 'a`), QF3 (`'_` → `'a`), each offered only if the edit checks clean (LD458) | +155 |
+| src/lt2x_tests.rs | +270 |
+| **total** | **≈ +1,490** |
 
-So 13 gates change and 21 needn't, because X7 refuses the use that would
-reach them, or they already treat a holder as the owner it is. The
-plan's question ("every type-keyed gate ... value-keyed") is answered by
-LD551: confinement replaces that work.
+Not counted: tests/run, tests/fail and tests/lsp (≈ +1,000 lines of
+Kl), and guide chapter 11's "A `box dyn` that holds views" with chapters
+6 and 21's lists (≈ +120).
 
-#### 38.36.4 The model: holders, active functions, confinement
-
-- A **holder type** is `box dyn Tr` (`Type::DynPtr(_, Own)`), `[dyn]str`
-  or `[N]str`. Not `box str`, `box []str`, `box [N]str`, `[dyn][dyn]str`
-  or any aggregate of a holder type: those stay main's (static), and a
-  hidden holder can't enter them (X7).
-- A **holder** is a value of a holder type whose borrow.rs set may hold
-  a loan. A value of a holder type with an empty set is plain data, as on
-  main: that is LD49's value test (LD557).
-- An **active function** is one whose body or signature has one of
-  (LD552):
-  - T1, a coercion X2 records (a view-like value boxed into a `box dyn` at
-    a non-`'static` position);
-  - T2, a written non-`'static` object bound (`+ 'a`) in its signature;
-  - T3, a call of a function with T2;
-  - T4, a holder local or expression own.rs judges dynamic (X4), the
-    lifted `collect` included.
-
-  Each trigger is a form main refuses: YD30 (T1), regions.rs's "not yet"
-  (T2, and so T3), own.rs's store refusal or R3′ (T4). So **no function of
-  a program main compiles is active**, and borrow.rs runs on it exactly as
-  on main.
-- In an active function, borrow.rs treats a holder type as an **owning
-  view value**, a rule 1 owner whose element it doesn't see: it moves and
-  drops as an owner (row 21) and carries one set (X6). Its uses are
-  confined (X7).
-
-#### 38.36.5 The rules
-
-The rules are X1–X10. Each names the code it changes on main 835d094 and
-the probes that pin it.
-
-**X1. E8, by position** (LD553, LD554). The object bound of a `box dyn
-Tr` is, by where the type is written:
-- **in a body** (a `let`/`var` type, a cast, a local declared by `for` or
-  `match`), unwritten or `+ '_`: **inferred** (Rust's rule in
-  expressions; `w24`, `w13`);
-- **in a signature** (a parameter's or result's type) of a function or
-  an inherent method, at the top level, written `+ 'a` with `'a` a
-  declared lifetime that isn't `'static` and doesn't outlive it: **`'a`**;
-- **everywhere else**, unwritten, `+ '_` or `+ 'static`: **`'static`**.
-  That is signatures (unwritten: Rust's default too, s25; `+ '_`: main's
-  meaning, LD554), declarations, globals, type arguments (`[dyn]box dyn
-  Tr`, `Option<box dyn Tr>`), and a body type written `+ 'static`.
-
-  A written `+ 'a` anywhere else keeps LT1's "not yet": nested in a
-  signature's type (c15), on a field (c08: its text becomes "`'a` as a
-  trait object's bound in a field: Kl doesn't take a lifetime there yet",
-  in place of main's "`H` is marked `<'a>` but holds no view"), in a
-  trait's method (c13, LD131).
-
-  `*'p dyn Tr` keeps E8's `+ 'p` (YD33, main's).
-
-**X2. The coercion** (check/dyn_.rs `unsize` :239, `box_new` :12;
-LD555, LD556). A view-like value may be boxed into a `box dyn` only at a
-non-`'static` position of X1, and only when it is:
-- a view struct or view enum, not of a generic `impl`'s parameter (rule
-  7's `lts` condition, with LD63/LD70's `targs_ok` on each selected
-  `impl`'s arguments), or
-- a view closure (VA26's loans by type).
-
-Rule 1 owners, view instances and klc's adapters keep YD30/YD33/LD241's
-refusals (c16). The position comes from `Dest` (check.rs:1391):
-- `Dest::Var` of a local declared in the body, or a cast in a body:
-  inferred;
-- `Dest::Var` of a parameter: its written bound;
-- `Dest::Return`: the current function's written result bound (its
-  `FnRegions`);
-- `Dest::Arg { func, param }`: the callee parameter's written bound (the
-  callee's `FnRegions`);
-- `Dest::Field`, `Dest::Elem`, a global, `Dest::Other`: `'static`.
-
-A coercion through a block's tail, an `if` or a `match` takes its
-position from the whole (main's `to_dyn` already pushes it down). An
-accepted coercion's span is recorded in `Program.holders.coercions` (a
-new side table beside `admitted`). Everywhere else YD30 stays, with
-main's text (s04, s25).
-
-**X3. Regions** (names/regions.rs; LD560, LD561). A written `+ 'a` at
-the top level of a parameter's type is one of its own lifetimes
-(`own[k]`). At the result's top level, the result is `Ret::Labels(['a])`.
-LT1's routing, `Ev::Ret` by labels (LD113) and the outlives closure then
-apply to it as to a view position of `'a`. `+ '_` and `+ 'static` add no
-position, as on main (g01, g02, g06). A function with an object position,
-taken as a value, is refused as LD36 refuses one with a `'static`
-position: "`shower`'s result is `box dyn Show + 'a`, which a function type
-can't say: call it directly, or wrap it in a closure" (c10). T2 marks the
-function and T3 its callers.
-
-**X4. own.rs: LD25 as built** (own.rs; LD558).
-- **Dynamic holder locals.** `StaticStrs.dynamic` covers `[dyn]str` and
-  `[N]str` locals too. Such a local becomes dynamic in own.rs's fixpoint
-  (the existing loop at :133) when any of these is not static:
-  - a str stored into it: `append(&ws, s..)` and `push`/`insert` (the
-    `H::Append` arm :250 and the dyn methods), `ws[i] = s`, and the
-    elements of an array literal or repeat that initialises or is assigned
-    to it (:223, :228);
-  - a holder value given to it whole: `let`/assign from a dynamic local,
-    a lifted `collect` (R7), a dynamic literal.
-
-  In each case main reported "can't store this str in ..."; for a local
-  destination that error goes, and the local becomes dynamic instead. A
-  store into anything but a local keeps the error (s07, s21).
-- **Reads.** `why` gains a `why_holder(e)` for a holder-typed expression:
-  a dynamic local; an admitted call (R7); an array literal with a
-  non-static element; a block, `if` or `match` of those. Two arms use it:
-  - `H::Index(b, _)` of type `str` (an element read: W2) is non-static
-    when `why_holder(b)` is;
-  - a `for` loop's variable over a holder (W6) is dynamic when the holder
-    is.
-- **Export.** own.rs returns, per function, its dynamic holder locals,
-  and answers `str_static(e)` for borrow.rs's W4 joins (LD557).
-- **Nothing else changes.** Main's programs have no dynamic holder (every
-  store that would make one is an error on main), so every `why` answer
-  on them is main's (G probes).
-
-**X5. Active functions** (hir.rs `Program.holders`, borrow.rs; LD552).
-`holders.active` is the set of T1–T4 functions, filled by check.rs (T1),
-names (T2, T3) and own.rs (T4) before borrow.rs runs. It is keyed by
-function, and by span for instances (mono.rs's debug recheck, row 33). In
-an active function the checker's `carries(t)` is `view_like(t) ||
-holder_type(t)`. It replaces `self.view_like` at the sites X6 lists, and
-only there. Everywhere else borrow.rs keeps `view_like`, which X7 makes
-safe: a site that doesn't see a holder as a view is reached only through
-a use X7 confines.
-
-**X6. Holders in borrow.rs** (LD559). In an active function:
-- **Making one.** The coercion's result (`H::Unsize` of a recorded span)
-  is a `Copy` of the operand's variable, so its set is the operand's: a
-  view struct's set, or a view closure's with VA26's closure loans
-  (borrow.rs:3405); borrow.rs's `H::Unsize` arms are :3816 and :3822.
-- **Moving one** (W1). `let x = h`, `x = h`: the owner moves (or, for
-  `[N]str`, copies), and `x`'s variable is a `Copy` of `h`'s.
-- **Element reads** (W2). `h[i]` of a holder place gives a `str` whose
-  variable is a `Copy` of `h`'s. The str is a copy of a stored one, not a
-  view into `h`'s buffer, so a later `h.clear()` doesn't touch it (a28,
-  rustc agrees).
-- **Element stores** (W4). `h.push(s)`, `h.insert(i, s)`, `append(&h,
-  s..)`, `h[i] = s` into a holder local: `Copy{h, [h, s]}`, a union
-  (§38.5.11's leaf row), **when own.rs judges `s` non-static**. A static
-  str's loans (`g11`'s child loans of static storage) are dropped: its text
-  is static. No apartness check: strs are read-only views, which may
-  overlap (TH).
-- **Calls through a hidden box** (W7). `h.m(..)` lends `h`'s set per loan
-  (VA31's `LendHeld`; reads only through a `*const dyn` slot). A view
-  result is a child of `h`'s place loan and of its whole set: rule 7's
-  dyn result (LD40), with the receiver's set read from `h`.
-- **Lends** (W8). `h` lent as a `*dyn Tr` or `*const dyn Tr` (an argument,
-  or a `let` of that type; main's implicit lend, a06) is a view whose own
-  set is `h`'s place loan together with `h`'s set. That is rule 7's object
-  set (invariant 30), read from `h` in place of a struct's held set.
-- **Across calls** (W9, W10). An argument for a parameter at `+ 'a` moves
-  in, and the call routes by LT1. The result at `'a` is a child of every
-  argument whose lifetimes reach `'a` (LD33). In the callee the parameter
-  starts with `'a`'s placeholder. A return at a `+ 'a` result emits
-  `Ev::Ret` with the result's labels, so s15 and s16 are refused as LT1
-  refuses a `str<'a>` result.
-- **The loop** (W6). `for w in h` (`H::ForEach`, a view of `h` for the
-  loop, as main's) gives `w` a `Copy` of `h`'s set.
-
-**X7. Confinement** (borrow.rs, loans.rs `Ev::Confine`; LD551, LD559,
-LD568). In an active function, every evaluation of a holder-typed
-expression, every `&` of a holder place, and every method receiver
-formed from one emits `Ev::Confine { v, span, use }` **unless its parent
-is one of the allow-list's forms**:
-
-| | Form | Its rule |
-|---|---|---|
-| W1 | `let x = h`, `x = h` into a local whose bound isn't written `'static` | X6 move |
-| W2 | `h[i]`, reading a `str` | X6 read, X4 non-static |
-| W3 | `h.len` | a read of the header |
-| W4 | `h.push(s)`, `h.insert(i, s)`, `append(&h, s..)`, `h[i] = s` | X6 join |
-| W5 | `h.truncate(n)`, `h.clear()`, `h.reserve(n)` | removals: the set stays an over-approximation |
-| W6 | `for w in h` | X6 loop |
-| W7 | `h.m(..)` through a hidden box | X6 call |
-| W8 | `h` lent as `*dyn Tr` / `*const dyn Tr` | X6 lend |
-| W9 | an argument for a parameter written `box dyn Tr + 'a` | X6 routing |
-| W10 | `return h`, or the tail, where the result is written `+ 'a` | X6 `Ev::Ret` |
-| W11 | its drop: the scope's end, a reassignment, `drop(h)` | X8 |
-
-A block's tail, an `if`'s and a `match`'s arms, `H::Unsize`, `H::Temp`
-and `H::MoveOut` pass their parent's permission down. So the permission
-is **opt-in**: a parent the build doesn't list confines, which is fail
-closed.
-
-`Ev::Confine` is refused when `v`'s set at that point may hold a loan.
-So it is LD49's test, made at every use and not only at calls (a19
-passes: `mk(Rest { s: "lit" })`'s set is empty). The check sits in
-loans.rs beside the conflict checks; the event moves no loans.
-
-Its messages name the holder, what it views, and the use. They have one
-head and a help per use (LD568):
-- "`b` holds views of `t`, and klc can't follow them into a global: a
-  global holds only `'static` values" (s02, s14, s20);
-- "`keep`'s parameter is `box dyn Show` (`'static`), and `b` holds views
-  of `t`", with the help "write the lifetime: `fn keep<'a>(b: box dyn
-  Show + 'a)`" and QF1 (s03, s23, v2);
-- "... `mk` returns `box dyn Show` (`'static`) ...", with the help
-  "`-> box dyn Show + 'a`" and QF2 when one parameter could give `'a`
-  (s24);
-- "... a view of it needs LT1+ (a view of a value that holds views)"
-  (`&h`, `swap`, `take`: s13, c03, c17, v3);
-- "... `count`'s parameter keeps only static strs" (E3 positions: s08, c04);
-- "... a type parameter stands for a type that can be stored" (s12, c11,
-  v1, v5);
-- "... klc can't follow them into a `[dyn]box dyn Show`, an `Option`, a
-  tuple or a struct: not yet" (c01, c02, s11);
-- "... a closure can't capture it yet" (s10, c09);
-- "... klc's `sort`/`iter()` would see its strs as static" (c14, c18).
-
-**X8. Drops** (borrow.rs:2339 `drop_uses`; LD564). In an active function
-a holder `box dyn`'s drop is a use of its whole set: its glue is unknown,
-and a `Drop` inside may read what it views (a21 accepted, s09 refused, as
-rustc does). A `[dyn]str`'s or `[N]str`'s drop runs no code that reads its
-strs, so it is no use (Rust: `Vec<&str>` has no `Drop` that reads).
-
-**X9. mono_dyn.rs invariant 3** (:31–:44; LD566). `no_view_boxed` skips a
-coercion whose span X2 recorded. It stays a "klc bug" everywhere else, so
-a template can't reach a view-like `box dyn` unnoticed.
-
-**X10. `collect` into `[dyn]str`** (check/plainargs.rs:636
-`admitted_result_ok`, check/generic.rs:284; LD565). R3′ is lifted for an
-admitted call whose result type is exactly `[dyn]str` (`collect`,
-`from_iter`). Its result is R7's non-static str holder in own.rs (X4's
-`why_holder`) and R5's child of `self`'s set in borrow.rs. R3′ stays for
-every other owner of strs: `partition`'s and `unzip`'s tuples (c12), and
-a `[dyn]` of a library view instance. LT2's c16 cost is won (a12).
-
-#### 38.36.6 Why it is sound (the argument to attack)
-
-The claim: **a holder never leaves the active function it is in, except
-across a `+ 'a` signature position, which LT1's routing checks; inside
-the function, its set over-approximates the loans its content may use,
-and every use of its content is a use of that set.** So every type-keyed
-gate in klc meets only holders with empty sets, which are main's plain
-data, and borrow.rs's conflict checks see every loan a holder carries.
-
-1. **No function main compiles is active** (X5: each trigger is a form
-   main refuses). So the governing rule holds by construction, and holders
-   exist only in active functions.
-2. **Confinement is complete** (X7). Every use of a holder-typed value is
-   a W-form or emits `Ev::Confine`. Permission is opt-in: a parent the
-   build doesn't list confines. The forms that aren't ordinary evaluations
-   are covered:
-   - closure captures are a closure literal's fields (borrow.rs:3937);
-   - method receivers are `H::AddrOf` or the receiver argument;
-   - `swap`/`take` take `&`;
-   - `for w in &h` is `H::ForEachRef`, whose operand is `&h`;
-   - `match` scrutinees and `if let` are evaluations of `h`.
-
-   The build adds a debug-build coverage walk: in an active function,
-   every HIR node of a holder type must have a W-parent or a recorded
-   `Ev::Confine` (least-certain 1).
-3. **The set over-approximates** (X6):
-   - the coercion copies the operand's set, which main and LT-S already
-     make an over-approximation (view structs; view closures by VA26);
-   - moves and copies copy it;
-   - W4 joins every non-static str's loans. A str own.rs judges static
-     views static text, so leaving its loans out loses nothing: one judge
-     per kind, LD32;
-   - W5 only removes;
-   - W9/W10 route by LT1, which over-approximates for view positions, and
-     a `+ 'a` position is one;
-   - a parameter at `'a` starts with `'a`'s placeholder.
-4. **Every use of the content is a use of the set.**
-   - Reads give copies of the set: W2, W6.
-   - Calls lend it per loan, writably where the slot is a `*dyn`: W7, and
-     W8's view.
-   - Drops use it: X8.
-   - Its writes are W4's joins and W5's removals.
-   - A `var self` method called through the box stores only VB45's static
-     values or copies of the same part, so the content gains no loan that
-     isn't in the set.
-5. **No str read out of a holder is ever judged static.**
-   - W2's and W6's reads are non-static in own.rs (X4).
-   - No str is read through a view of a holder: the only view is W8's
-     `*dyn`, whose results are call results, routed by rule 7 and
-     non-static in own.rs (a view parameter).
-
-   So own.rs's `'static` sinks refuse them (s07, s21), and LD47's
-   conjunction (borrow.rs roots at `'static` sinks) is still not needed,
-   as in LT-S and LT1.
-6. **Across a call** a holder moves into a parameter at `'a` (W9) or
-   comes back from a result at `'a` (W10). LT1's rules for a view of `'a`
-   apply unchanged: the callee sees a placeholder, `Ev::Ret` checks the
-   labels, and the caller's result is a child of the arguments that reach
-   `'a`. A function value of such a function is refused (X3), so no
-   indirect call skips the routing.
-
-**Invariants for a reviewer to attack:**
-1. A function is active only by T1–T4, and each is a form main refuses.
-   Attack: a T that main accepts (`+ '_`: X1 keeps `'static`; a static
-   `box dyn` coercion: not T1).
-2. The allow-list is closed. A holder in any other parent emits
-   `Ev::Confine`. Attack: a HIR form that uses a value without evaluating
-   it (hoist.rs's lends, drops.rs's own walks, `defer`, `critical`,
-   `break` values, two-phase arguments).
-3. W4 joins exactly the strs own.rs judges non-static, and own.rs's
-   judgement of a str stored into a holder is the same expression's
-   judgement at the store. Attack: a str static to own.rs whose text
-   isn't static.
-4. W8 is the only view of a holder, and its set includes the holder's.
-   Attack: an implicit lend main makes of a `box dyn` that isn't a `*dyn`
-   coercion.
-5. X2's positions agree with X1's. Attack: a `Dest::Var` that is a
-   global, or a parameter written `+ '_`.
-6. X9 skips only recorded spans. An instance copied from a template
-   keeps the span, so it is skipped only when the template's coercion was
-   recorded.
-7. No holder enters a template: arguments of generic calls confine (row
-   2), so `holds_writable` (row 22) is never asked about one.
-
-#### 38.36.7 The governing rule
-
-The argument is invariant 1. Program by program:
-- **names/regions.rs** gives `+ 'a` a position only where main reported
-  "not yet". `+ '_` and `+ 'static` are main's (g01, g02, g06).
-- **check.rs** accepts a coercion only where main reported YD30. Its
-  text stays at every `'static` position (s04, s25, and every tests/fail
-  program with YD30's text at a field, element, global, argument or
-  result). R3′ is lifted only where main reported it.
-- **own.rs** makes a local dynamic only where main reported a store
-  error. Its other answers are main's.
-- **borrow.rs** changes only in active functions, and main has none.
-- **mono_dyn.rs** skips only recorded spans, and main has none.
-- **Hover and quick fixes** change only at the new forms (§38.36.10).
-
-**The diagnostics that change** are those of programs main refuses, at
-these forms:
-- YD30 at a body position (a `let`/`var` type, a cast), which now
-  accepts or confines;
-- "`'a` as a trait object's bound" at a top-level signature position;
-- own.rs's store error into a holder local;
-- R3′ on a `collect` into `[dyn]str`;
-- c08's mark error, which yields to the bound's "not yet".
-
-The build lists each tests/fail program whose expected errors change,
-program by program, with cmp.py's diagnostics list (§38.36.9). A grep of
-main's tests/fail finds:
-- **YD30's texts** in 59 programs (dyn_closures.kl, whose header already
-  says "accepts it with `+ '_`, a cost", and the `box dyn` view tests,
-  lts_*, viewstructs_*). Only those whose coercion is at a body position
-  change.
-- **own.rs's store texts** in 23 programs. Only those storing into a
-  `[dyn]str` or `[N]str` local change.
-- **"`'a` as a trait object's bound"** in lifetimes_not_yet.kl:11 (`fn
-  obj<'a>(b: box dyn Get + 'a) {}`). That error goes; the program stays
-  refused for its other three lines.
-
-No program main compiles changes verdict, IR, output or diagnostics.
-cmp.py checks this over main's tree and guide. tests/ir.sums only gains
-lines.
-
-#### 38.36.8 Files and sizes
-
-| File | What | Lines |
-|---|---|---|
-| names/regions.rs | the `Object` arm: top-level `+ 'a` positions (`own[k]`, `Ret::Labels`), nested "not yet" with its context, c08's text; LD36's object positions | +70 |
-| check/dyn_.rs, check.rs | X2: the position from `Dest` and the callee's or own `FnRegions`; the record; a body's written `+ 'static` keeps YD30 | +80 |
-| check/plainargs.rs, check/generic.rs | X10 | +15 |
-| hir.rs | `Program.holders` (coercions, active, own's dynamic locals by function) | +40 |
-| own.rs | X4: dynamic holder locals, `why_holder`, the `Index` and loop arms, local-destination stores, the export and `str_static` | +120 |
-| borrow.rs | X5 active functions and `carries` (+30); X6 making, moving, reads, joins, loops (+160); W7/W8 (+60); W9/W10 routing and `Ev::Ret` for object labels (+50); X7's permission flag, the opt-in parents, `&` and receivers (+120); X8 (+20); X7's messages (+80) | +520 |
-| loans.rs | `Ev::Confine` and its check | +40 |
-| mono_dyn.rs | X9 | +10 |
-| mono.rs | the debug recheck's active instances | +20 |
-| **checker** | | **≈ +915** |
-| ide.rs, lsp_lifetimes.rs, lsp_fix.rs | §38.36.10: hover lines (+45), QF1–QF3 with the clean-check guard (+110) | +155 |
-| src/lt2x_tests.rs | unit tests (§38.36.9) | +250 |
-| **total** | | **≈ +1,320** |
-| tests/run, tests/fail, tests/lsp (Kl, not counted) | the corpus's programs | ≈ +900 |
-| docs/guide (not counted) | chapter 11 "A `box dyn` that holds views", chapter 6's and 21's lists | ≈ +120 |
-
-**Against the estimate** (+340 + 150 = +490, "more with the value-keyed
-gates"). The checker is +915, 1.9×. Of it, X7 (the value-keyed gate) is
-about +200 with its messages, and X6's routing for object positions is
-about +110. LT0c's +340 counted none of the allow-list, and LD49's +150 is
-X7's check without the confinement. The tools (+155) are LT3's share,
-built here by the brief, and the unit tests (+250) follow LT-S's and LT2's
-measured ratio. **With them it is 2.7×: over the line.** The likeliest to
-grow:
-- X7's opt-in parents: borrow.rs has many evaluation sites, and each W
-  parent must pass the permission;
-- W7's dyn-call routing.
-
-The cheapest cuts, if the supervisor wants a smaller step:
-- W6 (loops: −30, a13/a14 become costs);
-- W8 (lends: −40, a06/a24 become costs);
-- X10 (`collect`: −15 here, −40 in tests);
-- the quick fixes (−110; the helps' texts stay).
-
-#### 38.36.9 Tests
-
-- **Unit tests first** (src/lt2x_tests.rs, the build's first commit, each
-  on a small program):
-  - X1's positions (body, signature, nested, field, trait method, `'_`,
-    `'static`);
-  - X3's `FnRegions` for `+ 'a` parameters and results;
-  - X4's dynamic locals and `why` answers, and own.rs on every G probe
-    unchanged;
-  - X5's active set: none in each G probe, the right ones in a01–a28;
-  - X7 per W-form (accept) and per confined use (refuse), its permission
-    through tails, `if` and `match`;
-  - X8's use;
-  - X9's skip;
-  - the coverage walk (§38.36.6, 2).
-- **tests/run**: the A probes as `lifetimes_holders_*` with rustc's
-  outputs (`// out:` lines), and the G probes as governing pins.
-- **tests/fail**: the S, M and C probes as `lifetimes_holders_*`, with
-  their texts. lifetimes_not_yet.kl loses its `+ 'a` line, which moves to
-  tests/run.
-- **tests/lsp**: the hover lines and QF1–QF3 (offered, applied, and not
-  offered where the edited program wouldn't check).
-- **The corpora**:
-  - the V-b1 corpus (1,200) and lt-progs (360) have no `box dyn` and no
-    `[dyn]str`/`[N]str` (grep), so no verdict changes;
-  - the boundary corpus (101): `b_boxdyn_local_none` becomes accepted
-    (rustc `9`, one of LT-S's 12 costs won), `b_boxdyn_local_free` is
-    refused by D in place of YD30, and `b_boxdyn_param_none`/`_free` keep
-    YD30's text (`put`'s parameter is `'static`);
-  - LT2's build corpus (~/.cache/kl-lt2-tmp/corpus, 216 programs):
-    `p0128_words_collect_none` and `p0129_words_collect_read` become
-    accepted (rustc `ab`, `8 ab`: the two LT2x costs of §38.29.15), and
-    `p0130`/`p0131` (`_write`, `_free`) are refused by D in place of R3′;
-  - this corpus: each class as expected;
-  - cmp.py over main's tree and guide.
-- **Board**: the delta rule (kl-board-delta.sh) over the new tests/run
-  programs.
-
-#### 38.36.10 The tools (LT3's share, built in this stream)
-
-- **Hover** (ide.rs, lsp_lifetimes.rs):
-  - a holder local, at its declaration or a use: "`b: box dyn Show`
-    holds views of `t` (its bound is inferred in this body: `+ '_`); it
-    stays in this function, its calls and `+ 'a` parameters";
-  - a dynamic `[dyn]str`: "`ws: [dyn]str` holds strs that view `t`: they
-    aren't static";
-  - a written `+ 'a` in a signature: LT3a's lifetime hover, and "the
-    object may hold views that live for `'a`";
-  - a signature's unwritten bound stays as today (no change for main's
-    programs).
-- **Quick fixes**, each offered only when the edited program checks with
-  no new error (LD458's guard):
-  - **QF1**, at X7's `'static`-parameter message, for a parameter of the
-    program's own function: "write `+ 'a` on `keep`'s parameter" (adds
-    `<'a>` and `+ 'a`);
-  - **QF2**, at YD30 on a result written `box dyn Tr` (`'static`) whose
-    function has one view parameter: "return `box dyn Show + 'a`" (adds
-    `<'a>`, gives the parameter `'a`, adds `+ 'a`). s25 becomes a03;
-  - **QF3**, at c07's message: "name the lifetime" (`'_` → `'a`, with
-    `<'a>`).
-- **The guide**:
-  - chapter 11 (traits) gets "A `box dyn` that holds views": E8 by
-    position, `+ 'a`, what stays in the function, and the costs;
-  - chapter 6's and chapter 21's "Not yet" and "Known limitations" lists
-    lose `box dyn + 'a` and non-static `[dyn]str` locals, and gain the
-    costs;
-  - the guide's programs join cmp.py's guide set as new programs.
-
-#### 38.36.11 Build steps
+#### 38.36.8 Build steps
 
 | Step | What | Lines |
 |---|---|---|
-| LT2x-1 | the unit-test skeleton with every predicate; `Program.holders`; X1 and X3 (positions, Regions, LD36); X9; X10's lift (still refused by borrow.rs's missing X7: so X7's skeleton too, confining everything, which is fail closed) | +330 |
-| LT2x-2 | X2 (the coercion by position) and X4 (own.rs LD25) | +215 |
-| LT2x-3 | X5, X6 and X7's allow-list (W1–W5, W9–W11) and X8; the coverage walk | +420 |
+| LT2x-1 | unit-test skeleton; `Program.holders`; `Dest` ids; X1, X3, X9, X10; X7 confining everything (fail closed) | +370 |
+| LT2x-2 | X2 (closure positions included), X4 | +235 |
+| LT2x-3 | X5 (the activity pass, T3, the completeness assertion), X6 W1–W5 and W9–W11, X7's allow-list and place rule, X8, the coverage walk | +490 |
 | LT2x-4 | W6, W7, W8 | +100 |
-| LT2x-5 | X7's messages; the tools; the guide | +255 |
-| then | reviews, fix rounds, cmp.py, suites, the delta board, merge | |
+| LT2x-5 | X7's messages, the tools, the guide | +295 |
 
-Each step leaves the tree passing cargo test, and cmp.py at each step
-shows no program main compiles changing.
+Tests come with each step:
+- **unit tests:** X1's positions, X3, X4, the active set (empty on each
+  G probe), X7 per form, the walks;
+- **tests/run:** A, K and G probes as `lifetimes_holders_*`;
+- **tests/fail:** S, M and C probes;
+- **tests/lsp:** hovers, QF1–QF3;
+- **checks:** cmp.py at each step, the corpora, and the delta board.
 
-#### 38.36.12 Where LT2x meets the other streams
+#### 38.36.9 The other streams
 
-**LT1+** (§38.35, being designed at the same time on lt1p). LT2x keeps
-out of LT1+'s scope. Where a holder meets a flow, X7 refuses it and its
-text names LT1+:
-- `&h` of a holder (a view of a view-holding place: c03, c17, v3);
-- `swap`/`take` of one (s13);
-- a store of a holder through a view (`*p = box r` with `p: *box dyn
-  Show`, which is `&h` first);
-- a setter that would store one.
+- **LT1+:**
+  - `&h`, `&h[i]`, `swap`/`take` of a holder, a store through a
+    `*box dyn` and a setter are confined, and their text names LT1+;
+  - LT2x adds no flow;
+  - a later step may allow `&h` with rule 4 widened by value.
+- **LT2w:**
+  - keep holders out of type arguments (LD37/LD49 call them writable, and
+    tier W admits at check time, before sets exist);
+  - `holds_writable(box dyn)` stays false;
+  - W8's `*dyn FnMut` of a boxed writing closure, passed to `F: FnMut`,
+    is tier W's;
+  - `carries()` must not leak into plain mode;
+  - `iter_mut()` over a holder stays refused.
+- **LT2u:** c11 keeps U with LT2u's text.
 
-When LT1+ builds `&` of view-holding places, a follow-up may allow `&h`
-with LT-S's rule 4 held machinery widened to holders by value; it is not
-designed here. LT2x adds no flow: a holder's set grows only by W4's joins
-on the holder local itself.
+#### 38.36.10 Decisions (decided by Claude, for Graham to review)
 
-**LT2w** (§38.38, after this step). What LT2x found that LT2w will need:
-1. **No holder reaches a type argument** (X7, row 2). LD37 said a `box
-   dyn` whose bound isn't `'static` is writable "since an object's
-   content can't be judged from its type", and LD49 said "writable if a
-   `box dyn`". LT2w's tier W admits writable plain views at check time,
-   before any set exists. So to take a hidden box (or W8's `*dyn` of one)
-   as a type argument it needs a borrow-time check of the admission, or
-   it must keep X7's refusal. Keeping the refusal is the safe default.
-2. **`holds_writable(box dyn)` is still false** (row 22, LT-S's
-   `'static`). If LT2w ever admits a `box dyn` type argument, that arm
-   must become value-keyed through X7's sets.
-3. **W8 makes writable views of objects whose content holds writable
-   loans** (a24: a `*dyn FnMut` of a boxed closure that writes `total`).
-   Passing such a view to `apply<F: FnMut(i64)>(f: F)` is LT2w's tier W
-   (a writable view through a bound). Today U refuses it.
-4. **`carries()`** is the one place where borrow.rs sees a holder as a
-   view. LT2w's plain mode for templates must not inherit it: holders
-   stay out of templates.
-5. `iter_mut()` over a hidden `[dyn]str` is both LT2w's and LT2x's, and
-   stays refused (`&h`).
-
-**LT2u** (§38.37): a program's own templates given a holder stay X7's
-refusal (c11), with LT2u's text.
-
-#### 38.36.13 Decisions (decided by Claude, for Graham to review)
-
-- **LD550. LT2x's scope:**
-  - a `box dyn` with an inferred bound in a body, and a written `+ 'a` at
-    the top level of a parameter's or result's type of a function or
-    inherent method;
-  - non-static `[dyn]str`/`[N]str` locals (LD25);
+- **LD550. Scope:**
+  - body-inferred and top-level `+ 'a` `box dyn`;
+  - non-static `[dyn]str`/`[N]str` locals;
   - `collect` into `[dyn]str`;
   - LD49 as the value test.
 
-  Out: holders in fields, aggregates and trait methods, `[dyn]str<'a>`
-  in signatures, function values, closures capturing holders, and views
-  of holders. Why: these are the plan's items (§38.29.1's row, §38.29.7).
-  Each item out is a listed cost that needs its own design.
-- **LD551. Confinement replaces value-keyed gates.** A holder is
-  confined to its function's locals and the allow-list (W1–W11); every
-  other use is an `Ev::Confine`, refused when the value may hold a loan.
-  Why:
-  - the 34 type-keyed gates (§38.36.3) are mostly check-time code in
-    check.rs and names.rs, run before any loan set exists, so making each
-    value-keyed means moving it into borrow.rs;
-  - one borrow-time gate with an opt-in allow-list covers all of them and
-    fails closed for any form the build forgets.
+  Everything else is a listed cost. Why: the plan's items.
+- **LD551. Confinement replaces value-keyed gates.** Why: one borrow-time
+  gate with an opt-in list covers 35 check-time gates and fails closed.
+- **LD552. borrow.rs changes only in active functions.** Why: each
+  trigger is a form main refuses, so the governing rule holds by
+  construction.
+- **LD553. E8 is Rust's default object lifetime, by position.** Why:
+  Graham's "Rust's spelling"; Rust infers in expressions.
+- **LD554. `+ '_` in a signature (a parameter or a result) is
+  `'static`.** Why: main accepts g01/g02 with that meaning. Costs c07
+  and r10, with QF3.
+- **LD555. X2 decides by position at check time, and keeps YD30's text
+  at every `'static` position.** Why: main's messages stay there.
+- **LD556 (restated as LD582).**
+- **LD557. The value test is `Ev::Confine`'s emptiness. W4 joins only
+  own.rs-non-static strs.** Why: one judge per kind (LD32); g11's child
+  loans are harmless.
+- **LD558. LD25: a holder local is dynamic iff own.rs finds a
+  non-static store into it.** LD25's "address taken" clause holds by
+  X7. Why: LD47 stays unneeded.
+- **LD559. The allow-list is W1–W11, with opt-in pass-through.** Why:
+  the A programs need exactly these, each has a rule, and an unlisted
+  form fails closed.
+- **LD560. `+ 'a` is a view position of `'a`, at the top level only.**
+  Why: LT1 applies unchanged; nested forms would be aggregates.
+- **LD561. A function with `+ 'a` can't be a value.** Why: LD36.
+- **LD562. W6 covers `for w in h` only; `for w in &h` is LT1+'s.** Why:
+  `H::ForEach` reads copies.
+- **LD563. W8: the lend's set is the place loan and the box's set.**
+  Why: rule 7's object set.
+- **LD564. A hidden box's drop is a use; a str array's isn't.** Why: the
+  box's glue is unknown, and strs run no code.
+- **LD565. R3′ is lifted for exactly `[dyn]str`.** Why: tuples would be
+  aggregates (c12).
+- **LD566. Invariant 3 skips recorded spans only.** Why: it stays the
+  backstop.
+- **LD567 (revised in LT2x-0b). The value test is per point. r04 and
+  r04b are Kl-only.** Why: memory-safe, since a strong update leaves
+  only the new value's loans and the old value was dropped (X8) or
+  moved. Matching rustc would need taint through copies, and wins
+  nothing.
+- **LD568. Confine's messages: one head and a clause per use, naming
+  LT1+, LT2u or "not yet".** Why: LT3b's practice.
+- **LD569. The tools: hovers at holders and written bounds; QF1–QF3,
+  each offered only if the edit checks clean.** Why: LD458; main's
+  hovers don't change.
+- **LD570. `pop`/`remove`/`swap_remove` stay refused for every
+  `[dyn]str`.** Why: main's JD36 rule, not LT2x's.
+- **LD571. `+ 'a` on a field stays "not yet".** Why: a holder in a
+  struct needs its own design.
+- **LD572. `+ 'static` written in a body keeps YD30.** Why: it is
+  written, and Rust agrees.
+- **LD573. `Program.holders`: coercions are keyed by span, activity by
+  HIR function, and instances inherit both.** Why: D19's recheck.
+- **LD574. A `collect` result is a holder at once (R7, R5), confined by
+  X7.** Why: s20 and s21 need no new rule.
+- **LD575 (revised). Build in the order LT2x-1…5, with no cuts; the
+  size is +1,490 (2.2× like for like).** Why: the supervisor's ruling;
+  the growth is soundness fixes.
+- **LD576 (BLOCKER 1).** W2 is a value read only. Every place borrow
+  rooted at a holder local confines, except W3/W4/W5's receivers, W6's
+  loop view and W8. Check.rs:5183/:5199 is gate 35. Why: main's
+  soundness rests on "a `*str` points only at static storage" (r01,
+  r01b).
+- **LD577 (BLOCKER 2).** Activity is per HIR function after closure
+  conversion. For X2, a captured local, a closure's result and a
+  closure's parameters are `'static`. An activity-completeness assertion
+  is added. Why: a closure body is a function of its own, and holders
+  cross into or out of it only through confined forms (r02, r02b; r02c
+  is a cost).
+- **LD578 (MAJOR 3). T3 is computed on the typed tree after check.**
+  Why: only check resolves method and path calls (r03, r03b).
+- **LD579 (MINOR 5). `Dest` carries `LocalId`/`Global` and `FuncId`;
+  the parameter row is deleted.** Why: names can't separate locals,
+  globals and captures, and parameters can't be assigned.
+- **LD580 (MINOR 6). `+ 'a` in a generic function's signature stays
+  "not yet".** Why: invariant 7 stays true (r09).
+- **LD581 (MINOR 7). W6 is `[dyn]str`/`[N]str` only and W7 is
+  `H::DynCall` only. `break`, `clone`, `==` and `print` confine.** Why:
+  fail closed; these are listed costs (r05, r08, r11).
+- **LD582 (MINOR 8, replacing LD556).** The coerced pointee is a view
+  struct or enum (not of a generic `impl`'s parameter), from a `box e`
+  or a `box S` local, or a view closure. Rule 1 owners, view instances
+  and adapters keep their refusals. Why: r06 is a win; c16 keeps LD63's
+  reason.
+- **LD583 (NIT 12). `+ 'a` in a body keeps main's "inferred in a body"
+  text.** Why: main's text, r07 is a cost.
 
-  Cost: every non-local use of a holder (the 19 C rows).
-- **LD552. Active functions.** borrow.rs tracks holders only in functions
-  with T1–T4. Why: each trigger is a form main refuses, so borrow.rs is
-  unchanged for every program main compiles (the governing rule by
-  construction, as LT2's admissions were).
-- **LD553. E8 is Rust's default object lifetime**, by position:
-  - inferred in a body (`let`/`var` types, casts, `for`/`match` locals);
-  - `'a` where a signature writes `+ 'a`;
-  - `'static` everywhere else (signatures unwritten, declarations,
-    globals, type arguments, a written `+ 'static`).
+#### 38.36.11 The least-certain parts
 
-  Why: Graham's "Rust's spelling where it exists". Rust's rule is "the
-  lifetime is inferred in expressions and is `'static` outside of
-  expressions" for a trait with no lifetime bound, and `Box<T>` adds
-  none. Nested in a type argument in a body, Rust infers too
-  (`Vec<Box<dyn Tr>>`); Kl keeps `'static` there (c01, a cost), since a
-  holder can't enter an aggregate (LD551).
-- **LD554. `+ '_` in a signature keeps main's meaning, `'static`; in a
-  body it is the inferred bound.** Why: main accepts `fn keep(b: box dyn
-  Show + '_) { G.push(b) }` (g01) and a `-> box dyn Show + '_` holding a
-  static value from a parameter that holds a view (g02). Rust's meaning
-  (a fresh input lifetime, an elided output) would newly refuse both, or
-  route loans that aren't there. Cost: c07, with QF3's "name the
-  lifetime". Kl differs from Rust here, and the guide says so.
-- **LD555. X2 decides the coercion by position, at check time, and keeps
-  YD30's text at every `'static` position.** Why:
-  - main's refused programs with a coercion at a field, element, global,
-    argument or result keep their messages (s04, s25);
-  - only the body positions and written `+ 'a` are new, and those are
-    exactly where Rust infers or takes the bound.
-- **LD556. Only view structs and enums (not a generic `impl`'s
-  parameter) and view closures may be boxed into a non-`'static` `box
-  dyn`.** Why:
-  - rule 7's `lts` condition, and LD63/LD70's `targs_ok` on the selected
-    `impl`, apply to `box dyn` as to `*dyn`;
-  - rule 1 owners implement traits only through generic `impl`s (c16);
-  - view instances keep LD241 (their vtables would be unrecorded
-    admissions).
-- **LD557. The value test is `Ev::Confine`'s emptiness. A `[dyn]str`'s
-  element store joins a str's loans only when own.rs judges it
-  non-static.** Why:
-  - LD49's own words ("an empty set is plain data");
-  - one judge per kind (LD32): own.rs decides strs, so `g11`'s child
-    loans of static storage never make a holder (g03 stays accepted
-    anywhere);
-  - a19 is won.
-- **LD558. LD25 as built: a `[dyn]str`/`[N]str` local is dynamic iff
-  own.rs finds a non-static store into it**, by the forms X4 lists.
-  LD25's second condition ("unless its address is taken by one of LT's
-  new forms") holds by construction, because X7 refuses `&h`. Why: no
-  str of a dynamic holder ever sits behind a body-local view, so LD47's
-  conjunction stays unbuilt, as in LT-S and LT1.
-- **LD559. The allow-list is W1–W11, and a parent passes its permission
-  only through block tails, `if`/`match` arms, `Unsize`, `Temp` and
-  `MoveOut`.** Why: these are the forms the corpus's A programs need, and
-  each has a rule in X6. `pop`/`remove` are main's refusals (c19).
-  `iter()`, slices and sorts would hand the strs to code that reads them
-  as static (c04, c14, c18).
-- **LD560. A `+ 'a` object bound is a view position of `'a`, at the top
-  level of a parameter's or result's type only.** Why:
-  - LT1's routing, `Ev::Ret` and LD31 then apply with no new rule;
-  - nested positions (`Option<box dyn Tr + 'a>`, c15) would put a holder
-    in an aggregate (LD551).
-- **LD561. A function with an object position is refused as a value.**
-  Why: LD36's reason. A `fn` type can't say `+ 'a`, and by E8 it would
-  read `'static` (c10).
-- **LD562. W6: `for w in h` gives `w` a copy of `h`'s set, non-static in
-  own.rs; `for w in &h` stays confined (LT1+'s).** Why: main's
-  `H::ForEach` over a `[dyn]` or array reads elements under a view of the
-  owner, as W2 does. `&h` would put a holder behind a view (LD558).
-- **LD563. W8: a hidden box lent as `*dyn`/`*const dyn` is a view whose
-  set is the box's place loan and its set.** Why:
-  - rule 7's object set (invariant 30), with the box's set in place of a
-    struct's held set;
-  - a callee can't store into the object beyond VB45's;
-  - Rust's `&dyn Tr` and `&mut dyn FnMut` are the usual ways to use a
-    boxed object (a06, a24).
-- **LD564. A hidden `box dyn`'s drop is a use of its whole set; a holder
-  `[dyn]str`'s or `[N]str`'s isn't.** Why: a `box dyn`'s glue is unknown
-  (§38.5.6, "a `box dyn Tr + 'a`'s drop is always one"; s09), and strs run
-  no code (Rust's `Vec<&str>` agrees).
-- **LD565. R3′ is lifted only for a result that is exactly `[dyn]str`.**
-  Why: a tuple of `[dyn]str`s would be an aggregate of holders (c12, a
-  cost), and a `[dyn]` of a library view instance keeps its reason.
-- **LD566. mono_dyn.rs's invariant 3 skips the recorded coercions only.**
-  Why: it stays the backstop for templates (§38.5.11's MINOR 2).
-- **LD567. No Kl-only acceptance.** Why: the two candidates (k01, k02)
-  are refused by main's own rule for unboxed view closures, so a box keeps
-  that rule (s26, s27).
-- **LD568. X7's messages: one head ("`b` holds views of `t`"), a clause
-  per use, the step that lifts it.** Why:
-  - LT3b's practice (a help names only what Kl takes);
-  - the steps named are LT1+ (`&h`, `swap`, `take`), LT2u (type
-    arguments) and "not yet" (aggregates, fields, captures).
-- **LD569. The tools are hover lines at holders and written bounds, and
-  QF1–QF3, each offered only when the edited program checks with no new
-  error.** Why: LD458's guard. A signature's unwritten bound keeps
-  today's hover, so main's programs' hovers don't change.
-- **LD570. `pop`, `remove` and `swap_remove` keep main's refusal for
-  every `[dyn]str`.** Why: main refuses them for static strs ("klc's
-  library moves elements as a type parameter"), and lifting that is
-  JD36's question, not LT2x's.
-- **LD571. `+ 'a` on a field, on a marked struct's field included, stays
-  "not yet", and its text replaces c08's mark error.** Why: a field would
-  make the struct a holder of a holder; that is rule 1 owners' machinery
-  for a value whose element isn't typed, and needs its own design.
-- **LD572. A body's `let b: box dyn Tr + 'static` keeps YD30.** Why: the
-  bound is written, and Rust refuses it too.
-- **LD573. `Program.holders` is keyed by span for coercions and by
-  function for activity, and instances inherit both.** Why: mono.rs's
-  debug recheck (D19) must see an active template's instances as active,
-  or its recheck would report false errors.
-- **LD574. X10's `collect` result is a holder from the call on: own.rs's
-  R7 and borrow.rs's R5 already make it one, and X7 confines it.** Why:
-  `G = it.collect()` (s20) and `.collect()[0]` into a global (s21) are
-  refused with no new rule.
-- **LD575. The build order is LT2x-1…5, and the shelve point is now.**
-  Why: the design is 2.7× the estimate in all (1.9× like for like). Per
-  OPEN_ITEMS §1g, the supervisor decides before LT2x-1 whether to shelve,
-  or to build with §38.36.8's cuts.
+1. **X7's completeness:** about 115 evaluation sites and the
+   place-borrow path. The coverage walk and the activity assertion are
+   the checks.
+2. **W7's routing** when the receiver is a box and not a `*dyn` (a17,
+   s17).
+3. **own.rs and borrow.rs agreeing at W4.**
+4. **The size**, 2.2× like for like.
 
-#### 38.36.14 The least-certain parts
+#### 38.36.12 LT2x-0b: the review's answers
 
-1. **X7's completeness.** borrow.rs's walk has many evaluation sites,
-   and the permission must be opt-in at each W parent and absent
-   everywhere else. The coverage walk (§38.36.6, 2) is the check. The
-   forms most likely to escape are hoist.rs's lends (`hoist_lends`, run
-   before borrow.rs), two-phase arguments, `defer`, and `break` values.
-2. **X2's position at check time.** `Dest::Arg` and `Dest::Return` need
-   the callee's or the function's `FnRegions` while the body is checked,
-   for methods and generic calls too. If that isn't available, the
-   fallback accepts the coercion at every position, refused later by X7
-   at the destination, which changes more of main-refused programs'
-   messages (the YD30 cases at signature positions).
-3. **W7's dyn-call routing.** A trait method returning a view through a
-   hidden box: the receiver is a `box dyn`, not a view, so borrow.rs's
-   rule 7 path (keyed on a `*dyn` receiver) must take the box's set. a17
-   and s17 pin it.
-4. **own.rs and borrow.rs agreeing at W4.** borrow.rs asks own.rs's
-   judgement of the stored expression. A disagreement would leave out a
-   loan (unsound) or keep a static one (a cost only). A debug assertion
-   compares own.rs's answer with a non-empty borrow.rs set where own.rs
-   says "static" and the str is a parameter or a String's slice.
-5. **The size** (§38.36.8): 2.7× in all, over the 2× line.
+| Finding | Answer |
+|---|---|
+| B1 `&h[i]` passes as W2; `*str` is static to main | X7's place rule, W2 as a value read only, gate 35 (LD576); r01 and r01b are S |
+| B2 closure bodies not active; a captured local inferred | activity per HIR function after conversion; captured locals and closure results are `'static` for X2; the completeness assertion (LD577); r02 and r02b are S, r02c is C |
+| M3 T3 in names.rs | T3 on the typed tree after check, over every function (LD578); r03 and r03b are S |
+| M4 a per-point test accepts what rustc refuses | kept per point; r04 and r04b are K, with the argument (LD567) |
+| m5 `Dest` carries names | ids; the parameter row deleted (LD579); gv03 is G |
+| m6 W9 against row 2 for a generic callee | `+ 'a` in a generic signature stays "not yet" (LD580); r09 is C |
+| m7 unlisted costs | r05, r08, r10 and r11 listed; W6/W7 clarified (LD581); `==`/`print` confine |
+| m8 `box S` then the coercion | accepted (LD582); r06 is A |
+| m9 inventory row 5 | corrected; gate 35 added (35 gates: 13 changed, 22 behind X7) |
+| m10 size | +1,490 in all, 3.0×; checker +1,065, 2.2× (LD575) |
+| N11 corpus tags | renumbered to W1–W11 |
+| N12 `+ 'a` in a body | main's text kept (LD583); r07 is C |

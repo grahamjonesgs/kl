@@ -2505,35 +2505,38 @@ answers:
 Plan sections and decisions: LT1+ §38.35 LD500–LD549; LT2x §38.36
 LD550–LD599; LT2u §38.37 LD600–LD649; LT2w §38.38 LD650–LD699.
 
-**LT2x-0, the design** (branch `lt2x` from main 835d094; plan §38.36,
-LD550–LD575, decided by Claude for Graham to review; nothing built). The
-type-invisible holders: `box dyn Tr` with a body's inferred bound or a
-signature's `+ 'a`, non-static `[dyn]str`/`[N]str` locals (LD25) and
-`collect` into `[dyn]str`.
-- **The model.** Each such value is confined to its function (LD551): it
-  may be moved to a local, read, written, called through, lent as a
-  `*dyn`, dropped, and passed or returned only at a written `+ 'a`
-  (W1–W11). Every other use is a new `Ev::Confine`, refused when the value
-  may hold a loan. That is LD49's value test (LD557).
-- **The gates.** Of the 34 type-keyed gates a holder meets (§38.36.3),
-  none becomes value-keyed: 13 change, and 21 are covered by the
-  confinement. borrow.rs changes only in functions with a form main
-  refuses (LD552), so the governing rule holds by construction.
-- **The syntax.** E8 is Rust's default object lifetime by position
-  (LD553). `+ '_` in a signature keeps main's `'static` (LD554, g01/g02).
-- **The corpus** (~/.cache/kl-lt2x-tmp/probes, 85 programs with Rust
-  twins): 27 accepted, 31 refused by both, 19 costs, 0 Kl-only, 8
-  governing pins.
-- **The size**: ≈ +1,320 in all (checker +915, tools +155, unit tests
-  +250) against the estimate's +490: **2.7× in all, 1.9× like for like.**
-  That is over the 2× line, so the supervisor decides whether to shelve
-  or build with §38.36.8's cuts (LD575).
-  **The supervisor's size ruling (2026-12-06, under Graham's 2× rule):**
-  build, without LD575's cuts. The plan's +490 counted the checker only
-  (LT0c's +340 and LD49's +150); like for like the design's checker is
-  +915, 1.9×. The tools (+155) are LT3's share, which the plan counts
-  separately, and the unit tests (+250) were not in the +490. The cuts
-  would turn wins into costs (a06, a11–a14, a24) to save under 200 lines.
+**LT2x-0/0b, the design** (branch `lt2x` from main 835d094; plan §38.36,
+LD550–LD583, decided by Claude for Graham to review; nothing built).
+- **What it adds:** type-invisible holders, each confined to its function
+  by one value-keyed gate, `Ev::Confine`, with an opt-in allow-list
+  (W1–W11):
+  - `box dyn Tr` with a body's inferred bound or a top-level `+ 'a`;
+  - non-static `[dyn]str`/`[N]str` locals (LD25);
+  - `collect` into `[dyn]str`.
+
+  Of 35 type-keyed gates, 13 change and 22 sit behind the confinement.
+  borrow.rs changes only in active functions, so the governing rule holds
+  by construction.
+- **The review** (~/.cache/kl-lt2x-review/review1.md: 2 BLOCKER, 2 MAJOR,
+  6 MINOR, 2 NIT) is answered in LT2x-0b (§38.36.12):
+  - views into a holder now confine at the place borrow, with check.rs's
+    "`*str` is static" as gate 35;
+  - activity is computed per HIR function after closure conversion, with
+    T3 on the typed tree;
+  - captured locals are `'static` destinations;
+  - r04 and r04b are listed Kl-only (a per-point value test, LD567).
+- **The corpus** (~/.cache/kl-lt2x-tmp/probes, 105 programs): 28
+  accepted, 37 refused by both, 26 costs, 2 Kl-only, 12 governing pins.
+- **The supervisor's size ruling** (2026-12-06, under Graham's 2× rule;
+  d9d2516): build, without LD575's cuts. The plan's +490 counted the
+  checker only (LT0c's +340 and LD49's +150). Like for like, LT2x-0's
+  checker was +915, 1.9×. The tools are LT3's share, and the unit tests
+  weren't in the +490.
+- **The ruling after the review (2026-12-06): still build, without cuts.** The
+  size after the review's fixes is ≈ +1,490 in all (3.0×). The checker is
+  +1,065 against the plan's +490: 2.2× like for like, up from 1.9×. The
+  growth is the review's soundness fixes, not new scope. A verification
+  of the answers runs before LT2x-1.
 
 ## 2. Open: the language
 
