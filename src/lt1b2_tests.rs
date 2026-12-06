@@ -90,6 +90,9 @@ fn declaration_refusals() {
     // A nested two-lifetime declaration takes both.
     let e = errors("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\nstruct O<'a, 'b> { t: Two<'a>, z: str<'b> }\nfn main() {}\n");
     assert_eq!(e, vec!["`Two` takes 2 lifetimes (`'a`, `'b`): write both"]);
+    // An unused one (rustc's E0392, LD281).
+    let e = errors("struct P<'a, 'b> { x: str<'a> }\nfn main() {}\n");
+    assert_eq!(e, vec!["`P` doesn't use `'b`: write it on a view a field holds, or remove it"]);
     // An undeclared one, and `'static`.
     let e = errors("struct Two<'a, 'b> { x: str<'a>, y: str<'c> }\nfn main() {}\n");
     assert_eq!(e, vec!["`'c` isn't declared: this declaration's lifetimes are `'a` and `'b`"]);

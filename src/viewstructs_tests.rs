@@ -73,9 +73,10 @@ fn the_marks_refusals() {
     assert_eq!(e[0].0, "`S` is marked `<'a>` but holds no view: remove `'a`");
     assert_eq!(e[0].1, vec!["struct S { n: i64 }\nfn main() {}\n".to_string()]);
     // (Milestone LT1: a second lifetime is "not yet"; a lifetime in a use
-    // names one, which must be declared.)
+    // names one, which must be declared. Milestone LT1b-2: two are taken,
+    // each view of a field written with one.)
     let e = errors("struct S<'a, 'b> { s: str }\nfn main() {}\n");
-    assert_eq!(e[0].0, "`'b` is a second lifetime: a struct or enum with two lifetimes isn't in Kl yet");
+    assert_eq!(e[0].0, "`S` has two lifetimes: say which `s` lives for");
     let e = errors("struct S<'static> { s: str }\nfn main() {}\n");
     assert!(e[0].0.starts_with("`'static` doesn't mark a struct"));
     let e = errors("struct S<T, 'a> { t: T, s: str }\nfn main() {}\n");

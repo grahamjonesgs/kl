@@ -1,0 +1,12 @@
+// Milestone LT1b-2 (plan §38.30.15, LD281): each of a declaration's two
+// lifetimes is written on a view it holds; rustc refuses an unused one
+// too (E0392), as V-b1 refuses a mark on a struct holding no view.
+
+struct P<'a, 'b> { x: str<'a> }
+
+fn main() {
+    let p = P { x: "x" };
+    print(p.x, "\n");
+}
+
+// error: `P` doesn't use `'b`: write it on a view a field holds, or remove it

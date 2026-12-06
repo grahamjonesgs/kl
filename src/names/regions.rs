@@ -672,6 +672,28 @@ fn decl<'t>(g: &Globals, dl: &DeclLts, ty: &str, lts: &[ast::LifetimeParam], fie
     let one = lts.first().map(|l| l.name.name.as_str());
     let two = lts.len() == 2;
     let names: Vec<&str> = lts.iter().take(2).map(|l| l.name.name.as_str()).collect();
+    let fields: Vec<(String, &TypeExpr)> = fields.collect();
+    // (Milestone LT1b-2, LD281: each of two lifetimes is written in a
+    // field, as V-b1's mark marks a struct holding a view; rustc's E0392.)
+    if two {
+        let mut used = Vec::new();
+        for (_, t) in &fields {
+            written(t, &mut used);
+        }
+        let uses = |n: &str| used.iter().any(|u| u.name == n);
+        // (An elided view is E7's error instead.)
+        let elided = fields.iter().any(|(_, t)| {
+            let mut ps = Vec::new();
+            dl.positions(g, t, &mut ps);
+            ps.iter().any(|(l, _)| l.is_none())
+        });
+        let foreign = used.iter().any(|u| !names.contains(&u.name.as_str()));
+        if !elided && !foreign && (uses(names[0]) || uses(names[1])) {
+            for l in lts.iter().take(2).filter(|l| !uses(&l.name.name)) {
+                diags.push(Diag::error(l.name.span, format!("`{}` doesn't use `'{}`: write it on a view a field holds, or remove it", shown(ty), l.name.name)).note(None, "each of a struct's or enum's two lifetimes is the lifetime of views it holds (Rust's E0392)"));
+            }
+        }
+    }
     for (fname, t) in fields {
         let mut ls = Vec::new();
         written(t, &mut ls);
