@@ -1,0 +1,22 @@
+// Milestone LT1b-2 (plan §38.30.15, LD279, the built review's n3): Kl-only,
+// rustc refuses it (E0597). A whole assignment from a call re-routes the
+// local's records: after `t = sw(sw(t))`, `t.x` views `s1` only.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'b, 'a> { Two { x: t.y, y: t.x } }
+fn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> { t.x }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    {
+        let s2 = format("y");
+        var t = Two { x: s1[..], y: s2[..] };
+        t = sw(t);
+        t = sw(t);
+        r = gx(&t);
+        print(t.y, " ");
+    }
+    print(r, "\n");
+}
+
+// out: y x

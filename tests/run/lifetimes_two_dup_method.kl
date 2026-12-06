@@ -1,0 +1,15 @@
+// Milestone LT1b-2 (plan §38.30.16, LD282, the built review's MINOR 1): a
+// split result made from one split view argument, a held copy of the
+// receiver, is made per lifetime: its 'a part outlives the 'b text. Rust's
+// twin prints `x`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'a, 'b> Two<'a, 'b> { fn dup(self) -> Two<'a, 'b> { *self } }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let t = Two { x: s1[..], y: s2[..] }; let f = t.dup(); r = f.x; }
+    print(r, "\n");
+}
+
+// out: x

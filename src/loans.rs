@@ -518,6 +518,35 @@ impl<'a> Loans<'a> {
         Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default() }
     }
 
+    /// Unit tests (milestone LT1b-2, R1): parameter `p`'s split
+    /// placeholders, right after its `Ev::ParamHeld` (or a by-value one's
+    /// `Ev::Param`): each loan's lifetime index and writable flag, and the
+    /// seeded records, each path with the lifetime indexes of its loans.
+    #[cfg(test)]
+    #[allow(clippy::type_complexity)]
+    pub fn split_seed(&mut self, p: usize) -> Option<(Vec<(u8, bool)>, Vec<(Vec<u32>, Vec<u8>)>)> {
+        let mut st = State::default();
+        for i in 0..self.cfg.blocks[0].evs.len() {
+            self.step(&mut st, 0, i, None);
+            let dst = match &self.cfg.blocks[0].evs[i] {
+                Ev::ParamHeld(d, q, None) | Ev::Param(d, q) if *q == p && self.prog.split_ty(&self.f.locals[p].ty).is_some() => *d,
+                _ => continue,
+            };
+            // (The view parameter's own `Param` comes first: its held value.)
+            if matches!(self.cfg.blocks[0].evs[i], Ev::Param(..)) && self.prog.split_ty(&self.f.locals[p].ty).is_some_and(|x| x.0) {
+                continue;
+            }
+            let idx = |l: &LoanId| match self.loans[*l as usize].path.root {
+                Root::Held(_, k) => k,
+                _ => u8::MAX,
+            };
+            let loans = st.get(dst).iter().map(|l| (idx(l), self.loans[*l as usize].write)).collect();
+            let recs = st.eloans.range((dst, Vec::new())..).take_while(|(h, _)| h.0 == dst).map(|(h, ls)| (h.1.clone(), ls.iter().map(idx).collect())).collect();
+            return Some((loans, recs));
+        }
+        None
+    }
+
     /// Did the check accept a store across a parameter's parts (milestone
     /// LT1x, R1, after `run`)?
     pub fn cross(&self) -> bool {
@@ -2361,11 +2390,7 @@ impl<'a> Loans<'a> {
                 let la = &self.loans[a as usize];
                 match self.placeholder(r, la) {
                     Some((k, held, labels)) => {
-                        let ok = match &r.ret {
-                            Ret::E6Pending(p) => *p == k,
-                            Ret::Labels(_) => !labels.is_empty() && labels.iter().all(|&y| rl.iter().all(|&x| r.outlives(y, x))),
-                            Ret::NotView => false,
-                        };
+                        let ok = r.lives_for(k, &labels, rl);
                         if !ok {
                             wrong = Some((k, held, labels, a));
                         }
@@ -2384,7 +2409,12 @@ impl<'a> Loans<'a> {
                     let p = &self.f.locals[self.f.params[k]].name;
                     // (A split parameter's lifetime: its parts, `t.y`.)
                     let what = match self.loans[a as usize].path.root {
-                        Root::Held(id, _) if held && self.prog.split_ty(&self.f.locals[id].ty).is_some() && r.split.get(k).is_some_and(|s| s.is_some()) => format!("`{}`", path_text(self.prog, self.f, &self.loans[a as usize].path)),
+                        Root::Held(id, _) if held && self.prog.split_ty(&self.f.locals[id].ty).is_some() && r.split.get(k).is_some_and(|s| s.is_some()) => {
+                            // (All the lifetime's parts: the placeholder stands
+                            // for them all, N5.)
+                            let t = path_text(self.prog, self.f, &self.loans[a as usize].path);
+                            if t.contains('{') { format!("one of `{t}`") } else { format!("`{t}`") }
+                        }
                         _ if held => format!("what `{p}` holds"),
                         _ => format!("what `{p}` views"),
                     };

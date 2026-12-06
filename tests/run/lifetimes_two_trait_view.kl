@@ -1,0 +1,11 @@
+// Milestone LT1b-2 (plan §38.30.16, LD283, the built review's MINOR 2): a
+// trait method returning a view of a two-lifetime receiver routes as the
+// trait does: its result views all the receiver holds (LT1's whole set).
+// Rust's twin prints `x`.
+
+trait Get { fn get(self) -> str; }
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl Get for Two { fn get(self) -> str { self.x } }
+fn main() { let s1 = format("x"); let s2 = format("y"); let t = Two { x: s1[..], y: s2[..] }; print(t.get(), "\n"); }
+
+// out: x

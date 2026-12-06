@@ -1,0 +1,22 @@
+// Milestone LT1b-2 (plan §38.30.16): a two-lifetime enum flipped twice by a
+// function swapping its lifetimes (LD275's records for the other variant).
+// Rust's twin prints `x`.
+
+enum Tok<'a, 'b> { A(str<'a>), B(str<'b>) }
+fn flip<'a, 'b>(t: Tok<'a, 'b>) -> Tok<'b, 'a> { match t { Tok.A(s) => Tok.B(s), Tok.B(s) => Tok.A(s) } }
+fn ta<'a, 'b>(t: Tok<'a, 'b>) -> str<'a> { match t { Tok.A(s) => s, Tok.B(_) => "-" } }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    {
+        let s2 = format("y");
+        var e = Tok.B(s2[..]);
+        e = Tok.A(s1[..]);
+        e = flip(e);
+        e = flip(e);
+        r = ta(e);
+    }
+    print(r, "\n");
+}
+
+// out: x

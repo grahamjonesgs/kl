@@ -412,6 +412,18 @@ pub fn cfg_events(prog: &Program, f: usize, xpart: &BTreeSet<usize>) -> Vec<Stri
     cfg.blocks.iter().flat_map(|b| b.evs.iter().map(|e| format!("{e:?}")).chain([format!("-> {:?}", b.succ)])).collect()
 }
 
+/// Unit tests (milestone LT1b-2, R1): function `f`'s parameter named `p`,
+/// split: its placeholders and seeded records (`Loans::split_seed`).
+#[cfg(test)]
+#[allow(clippy::type_complexity)]
+pub fn split_seed(prog: &Program, f: usize, p: &str) -> Option<(Vec<(u8, bool)>, Vec<(Vec<u32>, Vec<u8>)>)> {
+    let classes = last_classes(prog);
+    let func = &prog.funcs[f];
+    let cfg = Builder::build(prog, func, &classes, &BTreeSet::new());
+    let id = func.params.iter().copied().find(|&q| func.locals[q].name == p)?;
+    crate::loans::Loans::new(prog, func, &cfg).split_seed(id)
+}
+
 /// A held result's class (milestone V-b, plan §37.4.3, VB28), weakest
 /// first: what the caller gives the result of a function whose one view
 /// parameter's target is a view struct.
@@ -2038,11 +2050,7 @@ impl<'a> Builder<'a> {
     /// messages (milestone LT1b-2): `t.x`, `t.{x, z}`.
     fn lt_parts(&self, ty: &Type, k: u8, name: &str) -> String {
         let fs = self.prog.split_leaves(ty).map_or_else(Vec::new, |l| lt_part_names(self.prog, ty, l, k));
-        match &fs[..] {
-            [one] => format!("`{name}.{one}`"),
-            [] => format!("`{name}`"),
-            many => format!("`{name}.{{{}}}`", many.join(", ")),
-        }
+        format!("`{}`", parts_text(name, &fs))
     }
 
     /// `Ev::Fresh(v)`, in a program with a view struct (Vbf-22).
@@ -4482,7 +4490,10 @@ impl<'a> Builder<'a> {
                     self.set_base(t, h);
                     self.emit(Ev::Copy { dst: t, srcs: vec![h] });
                     if !path.is_empty() {
-                        self.emit(Ev::Part { dst: t, src: h, path, exact: true, narrow: None });
+                        // (Milestone LT1b-2, R2: a part read through a view,
+                        // of one lifetime of a split value.)
+                        let narrow = self.narrow_of(crate::types::viewed_struct(&w.ty, &d).as_ref(), &path);
+                        self.emit(Ev::Part { dst: t, src: h, path, exact: true, narrow });
                     }
                     return Some(t);
                 }
@@ -5059,6 +5070,8 @@ impl<'a> Builder<'a> {
         let lt_r = callee.and_then(|f| self.prog.regions_of(&self.prog.funcs[f])).filter(|r| r.split.iter().any(|s| s.is_some()) || r.ret_split.is_some());
         let mut splits: Vec<(usize, Var, Var, crate::names::regions::Split, Type)> = Vec::new();
         let mut swap: HashMap<Var, Var> = HashMap::new();
+        // (A split result's sources per declared lifetime, R3, LD257.)
+        let mut per_from: Option<[Vec<Var>; 2]> = None;
         if let Some(r) = lt_r {
             for &(i, v) in &arg_vars {
                 let Some(sp) = r.split.get(i).cloned().flatten() else { continue };
@@ -5076,10 +5089,29 @@ impl<'a> Builder<'a> {
                 };
                 splits.push((i, v, base, sp, dt));
             }
-            let split_ret = r.ret_split.is_some() && self.prog.split_leaves(ret).is_some();
-            if !split_ret {
-                let rl = r.ret_lts().to_vec();
-                for (i, v, base, sp, dt) in splits.clone() {
+            if let Some((_, rl)) = r.ret_split
+                && self.prog.split_leaves(ret).is_some()
+            {
+                let mut pf: [Vec<Var>; 2] = [Vec::new(), Vec::new()];
+                for (j, fj) in pf.iter_mut().enumerate() {
+                    for &(i, v) in &arg_vars {
+                        if let Some((_, _, base, sp, dt)) = splits.iter().find(|x| x.0 == i).cloned() {
+                            let reach: BTreeSet<u8> = (0..2u8).filter(|&k| r.reaches_label(&[sp.lts[k as usize]], rl[j])).collect();
+                            if sp.held && r.reaches_label(&r.own[i], rl[j]) {
+                                fj.push(self.place_var(v));
+                            }
+                            if !reach.is_empty() {
+                                fj.push(self.narrow_to(base, &dt, &reach));
+                            }
+                        } else if r.reaches_label(&r.own[i], rl[j]) || r.reaches_label(&r.held[i], rl[j]) {
+                            fj.push(v);
+                        }
+                    }
+                }
+                per_from = Some(pf);
+            } else {
+                let rl = r.ret_labels().to_vec();
+                for (_, v, base, sp, dt) in splits.clone() {
                     let reach: BTreeSet<u8> = (0..2u8).filter(|&j| rl.iter().any(|&x| r.reaches_label(&[sp.lts[j as usize]], x))).collect();
                     if reach.len() != 1 {
                         continue;
@@ -5096,7 +5128,6 @@ impl<'a> Builder<'a> {
                     } else if !sp.held {
                         swap.insert(v, n);
                     }
-                    let _ = i;
                 }
             }
         }
@@ -5185,6 +5216,26 @@ impl<'a> Builder<'a> {
                 .collect();
             return self.call_result(ret, span, name, srcs);
         }
+        // A split result (milestone LT1b-2, R3, LD257): made per declared
+        // lifetime `j` from what reaches its label (each split argument
+        // narrowed, before the call, to the lifetimes that do), with its
+        // records. Also where the held class would copy what one split view
+        // argument holds (LD282: the class's copy may permute the parts,
+        // `flip`; per lifetime, each part is what reaches its label).
+        if let Some(pf) = per_from {
+            let mut per = [0; 2];
+            for (pj, fj) in per.iter_mut().zip(pf) {
+                *pj = match self.call_result(ret, span, name, fj) {
+                    Some(x) => x,
+                    None => self.static_var(),
+                };
+            }
+            let d = self.temp();
+            self.emit(Ev::Copy { dst: d, srcs: per.to_vec() });
+            self.emit(Ev::Valid { dst: d, ty: ret.clone() });
+            self.emit(Ev::Records { dst: d, ty: ret.clone(), per });
+            return Some(d);
+        }
         // A held result (milestone V-b, plan §37.4.3, VB28, VB42): a copy of
         // the argument's held loans at the callee's part, or a view made
         // through them; a result that is itself a view of a view struct
@@ -5223,40 +5274,6 @@ impl<'a> Builder<'a> {
                 }
                 return Some(r);
             }
-        }
-        // A split result (milestone LT1b-2, R3, LD257): made per declared
-        // lifetime `j` from what reaches its label (each split argument
-        // narrowed to the lifetimes that do), with its records.
-        if let Some(r) = lt_r
-            && let Some((_, rl)) = r.ret_split
-            && self.prog.split_leaves(ret).is_some()
-        {
-            let mut per = [0; 2];
-            for (j, pj) in per.iter_mut().enumerate() {
-                let mut fj = Vec::new();
-                for &(i, v) in &arg_vars {
-                    if let Some((_, _, base, sp, dt)) = splits.iter().find(|x| x.0 == i).cloned() {
-                        let reach: BTreeSet<u8> = (0..2u8).filter(|&k| r.reaches_label(&[sp.lts[k as usize]], rl[j])).collect();
-                        if sp.held && r.reaches_label(&r.own[i], rl[j]) {
-                            fj.push(self.place_var(v));
-                        }
-                        if !reach.is_empty() {
-                            fj.push(self.narrow_to(base, &dt, &reach));
-                        }
-                    } else if r.reaches_label(&r.own[i], rl[j]) || r.reaches_label(&r.held[i], rl[j]) {
-                        fj.push(v);
-                    }
-                }
-                *pj = match self.call_result(ret, span, name, fj) {
-                    Some(x) => x,
-                    None => self.static_var(),
-                };
-            }
-            let d = self.temp();
-            self.emit(Ev::Copy { dst: d, srcs: per.to_vec() });
-            self.emit(Ev::Valid { dst: d, ty: ret.clone() });
-            self.emit(Ev::Records { dst: d, ty: ret.clone(), per });
-            return Some(d);
         }
         let from: Vec<Var> = from.iter().map(|v| swap.get(v).copied().unwrap_or(*v)).collect();
         if self.vs(ret) {
@@ -6472,7 +6489,7 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
 /// variant's values `A.0`.
 fn lt_part_names(prog: &Program, ty: &Type, leaves: &[(Vec<u32>, u8)], k: u8) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
-    for (p, j) in leaves.iter().filter(|x| x.1 == k) {
+    for (p, _) in leaves.iter().filter(|x| x.1 == k) {
         let n = match (ty, p.first()) {
             (Type::Struct(sid), Some(x)) => prog.structs[*sid].fields.get(*x as usize).map(|f| f.0.clone()),
             (Type::Tagged(eid), Some(x)) if x & VARIANT != 0 => prog.enums[*eid].variants.get((x & !VARIANT) as usize).map(|var| format!("{}.{}", var.name, p.get(1).copied().unwrap_or(0))),
@@ -6483,9 +6500,17 @@ fn lt_part_names(prog: &Program, ty: &Type, leaves: &[(Vec<u32>, u8)], k: u8) ->
         {
             v.push(n);
         }
-        let _ = j;
     }
     v
+}
+
+/// Parts of `name` as a message shows them: `t.x`, `t.{x, z}`, `*t`.
+fn parts_text(name: &str, parts: &[String]) -> String {
+    match parts {
+        [one] => format!("{name}.{one}"),
+        [] => format!("*{name}"),
+        many => format!("{name}.{{{}}}", many.join(", ")),
+    }
 }
 
 /// The text of `Root::Held(id)` (milestone V-b): the view fields of the
@@ -6499,12 +6524,7 @@ fn held_text(prog: &Program, f: &Func, id: LocalId, k: u8, proj: &[Proj]) -> Str
         && let Some((_, st, leaves)) = prog.split_ty(&f.locals[id].ty)
     {
         let name = &f.locals[id].name;
-        let fields = lt_part_names(prog, &st, leaves, k);
-        return match &fields[..] {
-            [one] => format!("{name}.{one}"),
-            [] => format!("*{name}"),
-            many => format!("{name}.{{{}}}", many.join(", ")),
-        };
+        return parts_text(name, &lt_part_names(prog, &st, leaves, k));
     }
     let (name, t) = match (proj.first(), &f.locals[id].ty) {
         (Some(Proj::Field(k)), Type::Struct(cid)) => match crate::types::closure_of(*cid, &d) {

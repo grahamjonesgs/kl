@@ -67,7 +67,7 @@ impl FnRegions {
     }
 
     /// The result's lifetimes (none for E6-pending or no view).
-    fn ret_labels(&self) -> &[u32] {
+    pub fn ret_labels(&self) -> &[u32] {
         match &self.ret {
             Ret::Labels(l) => l,
             _ => &[],
@@ -84,11 +84,6 @@ impl FnRegions {
     /// LT1b-2's per-lifetime routing, LD256: `'y: 'x`, `x` not `'static`)?
     pub fn reaches_label(&self, ls: &[u32], x: u32) -> bool {
         x != STATIC && ls.iter().any(|&y| self.outlives(y, x))
-    }
-
-    /// The result's lifetimes (milestone LT1b-2).
-    pub fn ret_lts(&self) -> &[u32] {
-        self.ret_labels()
     }
 
     /// Does the result route from parameter `k` (own or held)?
@@ -118,17 +113,23 @@ impl FnRegions {
 
     /// May a loan of parameter `k`'s placeholder (its own, or its held
     /// one) be returned: every lifetime of it outlives every lifetime of
-    /// the result (LD113's whole-set rule; `Ev::Ret` by labels)? (The
-    /// checker's is per placeholder since milestone LT1b-2, loans.rs
-    /// `returned_by`; the unit tests ask it.)
+    /// the result (LD113's whole-set rule; `Ev::Ret` by labels)? (The unit
+    /// tests' form of `lives_for`, which the checker asks per placeholder.)
     #[cfg(test)]
     pub fn lives_for_ret(&self, k: usize, held: bool) -> bool {
+        let ls = if held { &self.held[k] } else { &self.own[k] };
+        self.lives_for(k, ls, self.ret_labels())
+    }
+
+    /// May a loan of parameter `k`'s placeholder labelled `ls` (its own or
+    /// held set, or a split one's one lifetime, milestone LT1b-2) be
+    /// returned where the result's lifetimes are `rl` (all of them, or a
+    /// split result's one, R4): each of `ls` outlives each of `rl`; with
+    /// E6-pending, `k` is the candidate.
+    pub fn lives_for(&self, k: usize, ls: &[u32], rl: &[u32]) -> bool {
         match &self.ret {
             Ret::E6Pending(p) => *p == k,
-            Ret::Labels(rl) => {
-                let ls = if held { &self.held[k] } else { &self.own[k] };
-                !ls.is_empty() && ls.iter().all(|&y| rl.iter().all(|&x| self.outlives(y, x)))
-            }
+            Ret::Labels(_) => !ls.is_empty() && ls.iter().all(|&y| rl.iter().all(|&x| self.outlives(y, x))),
             Ret::NotView => false,
         }
     }
@@ -208,6 +209,13 @@ fn not_yet(span: Span, l: &str, what: &str) -> Diag {
         .note(None, "Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)")
 }
 
+/// `not_yet` where two lifetimes are declared (milestone LT1b-2): the
+/// note says Kl takes two.
+fn not_yet2(span: Span, l: &str, what: &str) -> Diag {
+    Diag::error(span, format!("`'{l}` {what}: Kl doesn't take a lifetime there yet"))
+        .note(None, "Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold")
+}
+
 /// A struct or enum declaration, by its id (its template's, for a generic
 /// one): milestone LT1b-2's key for a declaration's leaves.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
@@ -237,6 +245,9 @@ pub struct DeclLts {
     /// index. A declaration with a part of both lifetimes in one place
     /// (refused, D1) has none.
     pub leaves: HashMap<DeclKey, Vec<(Vec<u32>, u8)>>,
+    /// Each part (by its declaration and its index among the parts) that
+    /// holds both lifetimes in one place: where, and the type's text.
+    split_errs: HashMap<(DeclKey, usize), (Span, String)>,
 }
 
 /// A declaration's lifetimes and its parts' written types, by TH's paths
@@ -245,7 +256,7 @@ type Shape<'m> = (Vec<String>, Vec<(Vec<u32>, &'m TypeExpr)>);
 
 impl DeclLts {
     pub fn new(g: &Globals, module: &ast::Module) -> DeclLts {
-        let mut out = DeclLts { structs: HashMap::new(), enums: HashMap::new(), leaves: HashMap::new() };
+        let mut out = DeclLts { structs: HashMap::new(), enums: HashMap::new(), leaves: HashMap::new(), split_errs: HashMap::new() };
         let mut shapes: HashMap<DeclKey, Shape> = HashMap::new();
         for item in &module.items {
             match item {
@@ -274,6 +285,23 @@ impl DeclLts {
         keys.sort();
         for k in keys {
             out.leaves_of(g, &shapes, k, &mut memo);
+        }
+        // (Where a part of both lifetimes in one place isn't split, for
+        // `decl`'s error: each part of each two-lifetime declaration once;
+        // a nested declaration's own refusal is told at it.)
+        let mut keys: Vec<DeclKey> = shapes.iter().filter(|(_, s)| s.0.len() == 2).map(|(k, _)| *k).collect();
+        keys.sort();
+        for k in keys {
+            let (names, parts) = &shapes[&k];
+            let map = |n: &str| names.iter().position(|x| x == n).map(|i| i as u8);
+            for (idx, (_, te)) in parts.iter().enumerate() {
+                if let Err(at) = out.split_part(g, &shapes, &mut memo, te, Vec::new(), &map, &mut Vec::new()) {
+                    let inner_refused = out.decl_n(g, at).is_some_and(|(k, n)| n == 2 && memo.get(&k).is_none_or(|x| x.is_none()));
+                    if !inner_refused {
+                        out.split_errs.insert((k, idx), (at.span, crate::parser::type_text(at)));
+                    }
+                }
+            }
         }
         out.leaves = memo.into_iter().filter_map(|(k, v)| v.map(|v| (k, v))).collect();
         out
@@ -527,8 +555,8 @@ fn refuse_all(te: &TypeExpr, what: &str, diags: &mut Diags) {
 pub fn check_items(g: &Globals, dl: &DeclLts, module: &ast::Module, diags: &mut Diags) {
     for item in &module.items {
         match item {
-            Item::Struct(s) => decl(g, dl, &s.name.name, &s.lifetimes, s.fields.iter().map(|f| (f.name.name.clone(), &f.ty)), diags),
-            Item::Enum(e) => decl(g, dl, &e.name.name, &e.lifetimes, e.variants.iter().flat_map(|v| v.fields.iter().flatten().enumerate().map(move |(k, t)| (format!("{}.{k}", v.name.name), t))), diags),
+            Item::Struct(s) => decl(g, dl, dl.key_of(g, &s.name.name, s.name.span), &s.name.name, &s.lifetimes, s.fields.iter().map(|f| (f.name.name.clone(), &f.ty)), diags),
+            Item::Enum(e) => decl(g, dl, dl.key_of(g, &e.name.name, e.name.span), &e.name.name, &e.lifetimes, e.variants.iter().flat_map(|v| v.fields.iter().flatten().enumerate().map(move |(k, t)| (format!("{}.{k}", v.name.name), t))), diags),
             Item::Global(gd) => {
                 if let Some(t) = &gd.ty {
                     refuse_all(t, "in a top-level variable's type", diags);
@@ -615,8 +643,8 @@ fn header(lts: &[ast::LifetimeParam], args: &[Ident], decl: &[String], ty: &str,
             continue;
         }
         // (Milestone LT1b-2, LD260: each lifetime once.)
-        if a.name != "static" && args[..i].iter().any(|b| b.name == a.name) {
-            diags.push(not_yet(a.span, &a.name, "twice in an `impl`'s type").note(None, "an `impl` of a struct or enum with two lifetimes names each of them once (`impl<'a, 'b> Two<'a, 'b>`), or none (`impl Two`)"));
+        if decl_n == 2 && a.name != "static" && args[..i].iter().any(|b| b.name == a.name) {
+            diags.push(not_yet2(a.span, &a.name, "twice in an `impl`'s type").note(None, "an `impl` of a struct or enum with two lifetimes names each of them once (`impl<'a, 'b> Two<'a, 'b>`), or none (`impl Two`)"));
             continue;
         }
         if a.name == "static" {
@@ -657,7 +685,8 @@ fn header(lts: &[ast::LifetimeParam], args: &[Ident], decl: &[String], ty: &str,
 /// field written, its parts split into leaves of one lifetime; a third
 /// lifetime "not yet". `ty`: the declaration's name; `fields`: each
 /// field's name (a variant's value `A.0`) and type.
-fn decl<'t>(g: &Globals, dl: &DeclLts, ty: &str, lts: &[ast::LifetimeParam], fields: impl Iterator<Item = (String, &'t TypeExpr)>, diags: &mut Diags) {
+#[allow(clippy::too_many_arguments)]
+fn decl<'t>(g: &Globals, dl: &DeclLts, key: Option<DeclKey>, ty: &str, lts: &[ast::LifetimeParam], fields: impl Iterator<Item = (String, &'t TypeExpr)>, diags: &mut Diags) {
     for l in lts.iter().skip(2) {
         diags.push(
             Diag::error(l.name.span, format!("`'{}` is a third lifetime: a struct or enum with more than two lifetimes isn't in Kl yet", l.name.name))
@@ -666,7 +695,8 @@ fn decl<'t>(g: &Globals, dl: &DeclLts, ty: &str, lts: &[ast::LifetimeParam], fie
     }
     for l in lts {
         if let Some(b) = l.bounds.first() {
-            diags.push(not_yet(b.span, &b.name, "as a declaration's bound"));
+            let nyt = if lts.len() >= 2 { not_yet2 } else { not_yet };
+            diags.push(nyt(b.span, &b.name, "as a declaration's bound"));
         }
     }
     let one = lts.first().map(|l| l.name.name.as_str());
@@ -676,9 +706,22 @@ fn decl<'t>(g: &Globals, dl: &DeclLts, ty: &str, lts: &[ast::LifetimeParam], fie
     // (Milestone LT1b-2, LD281: each of two lifetimes is written in a
     // field, as V-b1's mark marks a struct holding a view; rustc's E0392.)
     if two {
-        let mut used = Vec::new();
+        // (Core NIT 1: a lifetime written where no view of it can be, on
+        // E3′'s static `str` or in a function type, is LD130's "not yet",
+        // as in a signature.)
+        let mut fixed = Vec::new();
         for (_, t) in &fields {
-            written(t, &mut used);
+            storage_written(t, false, &mut fixed);
+        }
+        for (l, fnty) in &fixed {
+            diags.push(not_yet2(l.span, &l.name, if *fnty { "in a function type" } else { "on a `str` kept in storage" }));
+        }
+        // (Used: written at a view position, `positions`.)
+        let mut used: Vec<Ident> = Vec::new();
+        for (_, t) in &fields {
+            let mut ps = Vec::new();
+            dl.positions(g, t, &mut ps);
+            used.extend(ps.into_iter().filter_map(|(l, _)| l.cloned()));
         }
         let uses = |n: &str| used.iter().any(|u| u.name == n);
         // (An elided view is E7's error instead.)
@@ -688,19 +731,19 @@ fn decl<'t>(g: &Globals, dl: &DeclLts, ty: &str, lts: &[ast::LifetimeParam], fie
             ps.iter().any(|(l, _)| l.is_none())
         });
         let foreign = used.iter().any(|u| !names.contains(&u.name.as_str()));
-        if !elided && !foreign && (uses(names[0]) || uses(names[1])) {
-            for l in lts.iter().take(2).filter(|l| !uses(&l.name.name)) {
+        if !elided && !foreign && fixed.is_empty() && (uses(names[0]) || uses(names[1])) {
+            for l in lts.iter().take(2).filter(|l| l.name.name != "_" && !uses(&l.name.name)) {
                 diags.push(Diag::error(l.name.span, format!("`{}` doesn't use `'{}`: write it on a view a field holds, or remove it", shown(ty), l.name.name)).note(None, "each of a struct's or enum's two lifetimes is the lifetime of views it holds (Rust's E0392)"));
             }
         }
     }
-    for (fname, t) in fields {
+    for (idx, (fname, t)) in fields.into_iter().enumerate() {
         let mut ls = Vec::new();
         written(t, &mut ls);
         let mut bad = false;
         for l in ls {
             if l.name == "static" {
-                diags.push(not_yet(l.span, "static", "in a field"));
+                diags.push(if two { not_yet2(l.span, "static", "in a field") } else { not_yet(l.span, "static", "in a field") });
                 bad = true;
             } else if Some(l.name.as_str()) == one && one != Some("_") && lts.len() == 1 {
                 if !CHECKER {
@@ -742,24 +785,36 @@ fn decl<'t>(g: &Globals, dl: &DeclLts, ty: &str, lts: &[ast::LifetimeParam], fie
             diags.push(d);
             continue;
         }
-        let map = |n: &str| names.iter().position(|x| *x == n).map(|i| i as u8);
-        let shapes = HashMap::new();
-        let mut memo: HashMap<DeclKey, Option<Vec<(Vec<u32>, u8)>>> = dl.leaves.iter().map(|(k, v)| (*k, Some(v.clone()))).collect();
-        // (A nested declaration's own refusal is told at it.)
-        for (k, n) in dl.structs.iter().map(|(k, v)| (DeclKey::Struct(*k), v.len())).chain(dl.enums.iter().map(|(k, v)| (DeclKey::Enum(*k), v.len()))) {
-            if n == 2 {
-                memo.entry(k).or_insert(None);
-            }
+        // (The part's split, found where the leaves were: `DeclLts::new`.)
+        if let Some((at, text)) = key.and_then(|k| dl.split_errs.get(&(k, idx))) {
+            diags.push(
+                Diag::error(*at, format!("`{fname}` holds views of two lifetimes in one place (`{text}`): Kl doesn't take that yet"))
+                    .note(None, "each part of a struct or enum with two lifetimes holds views of one of them, or is split by value into such parts (fields, tuple elements, a nested struct's or enum's parts); a view of a struct holding views, or an owner or `Option` of both, isn't split"),
+            );
         }
-        if let Err(at) = dl.split_part(g, &shapes, &mut memo, t, Vec::new(), &map, &mut Vec::new()) {
-            let inner_refused = dl.decl_n(g, at).is_some_and(|(k, n)| n == 2 && !dl.leaves.contains_key(&k));
-            if !inner_refused {
-                diags.push(
-                    Diag::error(at.span, format!("`{fname}` holds views of two lifetimes in one place (`{}`): Kl doesn't take that yet", crate::parser::type_text(at)))
-                        .note(None, "each part of a struct or enum with two lifetimes holds views of one of them, or is split by value into such parts (fields, tuple elements, a nested struct's or enum's parts); a view of a struct holding views, or an owner or `Option` of both, isn't split"),
-                );
-            }
+    }
+}
+
+/// The lifetimes written in a declaration's field type where no view of
+/// them can be (milestone LT1b-2, core NIT 1): on E3′'s static `str`
+/// (behind a view, an element) and in a function type (`true`).
+fn storage_written(te: &TypeExpr, storage: bool, out: &mut Vec<(Ident, bool)>) {
+    let bare = |e: &TypeExpr| matches!(&e.kind, TypeExprKind::Name(n) if n == "str");
+    match &te.kind {
+        TypeExprKind::Fn(..) => {
+            let mut ls = Vec::new();
+            written(te, &mut ls);
+            out.extend(ls.into_iter().map(|l| (l, true)));
         }
+        TypeExprKind::Name(_) if storage && bare(te) => out.extend(te.lts.iter().filter(|l| l.name != "_" && l.name != "static").map(|l| (l.clone(), false))),
+        TypeExprKind::Ptr(e, kw) | TypeExprKind::Slice(e, kw) if *kw != ast::ViewKw::Raw => storage_written(e, true, out),
+        TypeExprKind::Box(e) => match &e.kind {
+            TypeExprKind::Slice(x, _) => storage_written(x, true, out),
+            _ => storage_written(e, false, out),
+        },
+        TypeExprKind::Dyn(e) | TypeExprKind::Array(_, e) => storage_written(e, true, out),
+        TypeExprKind::Generic(_, args) | TypeExprKind::Tuple(args) => args.iter().for_each(|a| storage_written(a, false, out)),
+        _ => {}
     }
 }
 
@@ -826,7 +881,7 @@ fn trait_impl(g: &Globals, dl: &DeclLts, im: &ast::ImplDecl, diags: &mut Diags) 
             let mut ls = Vec::new();
             written(t, &mut ls);
             for l in &ls {
-                diags.push(not_yet(l.span, &l.name, "in an associated type of a type with two lifetimes"));
+                diags.push(not_yet2(l.span, &l.name, "in an associated type of a type with two lifetimes"));
             }
             let mut ps = Vec::new();
             dl.positions(g, t, &mut ps);
@@ -910,11 +965,12 @@ impl Walk<'_> {
 
     /// One view position: its written lifetime (or none), in `region`,
     /// inside the views `enclosing`. `slot`: a two-lifetime declaration's
-    /// lifetime by its index (milestone LT1b-2), or `Some(0)` for a
-    /// one-lifetime one's; `receiver_impl`: the receiver's type, whose
-    /// elided ones are the `impl`'s.
-    fn pos(&mut self, w: Option<&Ident>, region: Region, enclosing: &[u32], receiver_impl: bool, slot: Option<(usize, bool)>) -> Option<u32> {
-        let j = slot.map_or(0, |x| x.0);
+    /// lifetime by its index (milestone LT1b-2; elided, it takes E1′'s
+    /// fresh lifetime of that index), None anywhere else;
+    /// `receiver_impl`: the receiver's type, whose elided ones are the
+    /// `impl`'s (by `slot`'s index, the first for None).
+    fn pos(&mut self, w: Option<&Ident>, region: Region, enclosing: &[u32], receiver_impl: bool, slot: Option<usize>) -> Option<u32> {
+        let j = slot.unwrap_or(0);
         let l = match w.filter(|w| w.name != "_") {
             None if receiver_impl && self.impl_lt.len() > j => self.impl_lt[j],
             None => match region {
@@ -924,19 +980,17 @@ impl Walk<'_> {
                 }
                 Region::Own | Region::Held => {
                     // (E1′ with two: a declared lifetime's own fresh one.)
-                    let (cell, i) = match slot {
-                        Some((j, true)) => (&mut self.fresh2, j),
-                        _ => (&mut self.fresh, if region == Region::Own { 0 } else { 1 }),
+                    let (two, i) = match slot {
+                        Some(j) => (true, j),
+                        None => (false, if region == Region::Own { 0 } else { 1 }),
                     };
+                    let cell = if two { self.fresh2 } else { self.fresh };
                     match cell[i] {
                         Some(l) => l,
                         None => {
                             self.nfresh += 1;
-                            let n = self.nfresh.to_string();
-                            self.names.push(n);
-                            let l = (self.names.len() - 1) as u32;
-                            let cell = if matches!(slot, Some((_, true))) { &mut self.fresh2 } else { &mut self.fresh };
-                            cell[i] = Some(l);
+                            let l = self.new_lt(self.nfresh.to_string());
+                            if two { self.fresh2[i] = Some(l) } else { self.fresh[i] = Some(l) }
                             l
                         }
                     }
@@ -1090,16 +1144,26 @@ impl Walk<'_> {
                     }
                     // Milestone LT1b-2 (D2): both lifetimes, or none.
                     2 => {
-                        if te.lts.len() != 2 && !te.lts.is_empty() {
-                            let at = te.lts.first().map_or(te.span, |l| l.span);
-                            self.diags.push(Diag::error(at, format!("`{}` takes 2 lifetimes (`'{}`, `'{}`): write both, or none to elide them", shown(n), dl[0], dl[1])).note(None, "Rust's E0107"));
-                        }
                         let recv = self.receiver;
-                        let mut ls = [None, None];
-                        for (j, l) in ls.iter_mut().enumerate() {
-                            *l = self.pos(te.lts.get(j), region, enclosing, recv, Some((j, true)));
+                        if te.lts.len() != 2 && !te.lts.is_empty() {
+                            // (Told once: the receiver's type is the `impl`'s
+                            // header, which `header` checks. The ones written
+                            // are taken, none elided: no elision error after
+                            // the count's, MINOR 5.)
+                            if !recv {
+                                let at = te.lts.first().map_or(te.span, |l| l.span);
+                                self.diags.push(Diag::error(at, format!("`{}` takes 2 lifetimes (`'{}`, `'{}`): write both, or none to elide them", shown(n), dl[0], dl[1])).note(None, "Rust's E0107"));
+                            }
+                            for l in te.lts.iter().take(2) {
+                                self.pos(Some(l), region, enclosing, recv, None);
+                            }
+                        } else {
+                            let mut ls = [None, None];
+                            for (j, l) in ls.iter_mut().enumerate() {
+                                *l = self.pos(te.lts.get(j), region, enclosing, recv, Some(j));
+                            }
+                            self.seen2.push((te as *const TypeExpr as usize, ls));
                         }
-                        self.seen2.push((te as *const TypeExpr as usize, ls));
                     }
                     // (Refused at the declaration.)
                     _ => {}
@@ -1349,7 +1413,9 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
     }
     // (Milestone LT1b-2, E2: a split candidate's several lifetimes are
     // named even with nothing written, LD259.)
-    let split_cand = name_it && crate::types::view_sources(params, ret, &defs).unwrap_or_default().iter().any(|&k| split.get(k).is_some_and(|s| s.is_some()));
+    // (Not a trait's method, which routes as the trait, LD131: its result
+    // views the whole of what the receiver holds, LT1's, LD283.)
+    let split_cand = name_it && !trait_fn && crate::types::view_sources(params, ret, &defs).unwrap_or_default().iter().any(|&k| split.get(k).is_some_and(|s| s.is_some()));
     if name_it {
         ret_r = Ret::NotView;
         if by_regions || split_cand {
@@ -1359,11 +1425,23 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
             let with = |n: &str| g.lt_text(ret, false).replace("'a", &format!("'{n}"));
             // (LT1f-3: the `impl`'s lifetime when there is one, LD136's
             // `Self`; else one of the function's own; else a new one.)
+            // (Milestone LT1b-2: an `impl` of two lifetimes; its own type as
+            // the result, `Self`, takes both.)
+            let impl_key = f.method.as_ref().and_then(|m| dl.key_of(g, &m.ty.name, m.ty.span));
+            let ret_key = match ret {
+                Type::Struct(id) => Some(DeclKey::Struct(defs.structs[*id].inst.as_ref().map_or(*id, |x| x.0))),
+                Type::Tagged(id) | Type::Enum(id) => Some(DeclKey::Enum(defs.enums[*id].inst.as_ref().map_or(*id, |x| x.0))),
+                _ => None,
+            };
             let impl_two = (w.impl_lt.len() == 2).then(|| f.method.as_ref().map(|m| shown(&m.ty.name))).flatten();
             let help = match (w.impl_lt.first().copied(), f.lifetimes.first()) {
-                (Some(_), None) if impl_two.is_some() => {
+                (Some(_), None) if impl_two.is_some() && impl_key.is_some() && impl_key == ret_key => {
                     let (a, b) = (&w.names[w.impl_lt[0] as usize], &w.names[w.impl_lt[1] as usize]);
                     format!("the `impl`'s lifetimes are `'{a}` and `'{b}`: write them on the result, `-> {}<'{a}, '{b}>`, and on the parameters it views (`Self` has its lifetimes elided)", impl_two.unwrap())
+                }
+                (Some(_), None) if impl_two.is_some() => {
+                    let (a, b) = (&w.names[w.impl_lt[0] as usize], &w.names[w.impl_lt[1] as usize]);
+                    format!("the `impl`'s lifetimes are `'{a}` and `'{b}`: write the one the result lives for on it, `-> {}`, and on the parameters it views", with(a))
                 }
                 (Some(l), None) => {
                     let n = &w.names[l as usize];

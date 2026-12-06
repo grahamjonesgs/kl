@@ -1,0 +1,16 @@
+// Milestone LT1b-2 (plan §38.30.16, the built review's core NIT 1): in a
+// declaration of two lifetimes, a lifetime written where no view of it can
+// be, on a `str` kept in storage (E3′'s static `str`) or in a function
+// type, is "not yet", as in a signature (LD130).
+
+struct P<'a, 'b> { s: []'a const str<'b> }
+struct Q<'a, 'b> { x: str<'a>, f: fn(str<'b>) -> i64 }
+
+fn main() {
+    let a = ["x"];
+    let p = P { s: a[..] };
+    print(p.s[0], "\n");
+}
+
+// error: `'b` on a `str` kept in storage: Kl doesn't take a lifetime there yet
+// error: `'b` in a function type: Kl doesn't take a lifetime there yet

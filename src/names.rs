@@ -1958,11 +1958,15 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 if s.generics.is_empty() {
                     del = Span { lo: s.name.span.hi, hi: del.hi };
                 }
-                out.push(
+                // (Milestone LT1b-2: two lifetimes declared, both go.)
+                let d2 = if let [a, b] = &s.lifetimes[..] {
+                    Diag::error(m.span, format!("`{}` declares `<'{}, '{}>` but holds no view: remove both", s.name.name, a.name.name, b.name.name)).note(None, "a struct's lifetimes are those of the views it holds (its `str` fields, `[]const T`, `*T`, ...); this one has none")
+                } else {
                     Diag::error(m.span, format!("`{}` is marked `<'{}>` but holds no view: remove `'{}`", s.name.name, m.name, m.name))
                         .note(None, "the mark says that the struct's `str` fields (or its view fields: `[]const T`, `*T`, ...) may view what it doesn't own; this one has none")
-                        .fix("remove the mark", vec![(del, String::new())]),
-                );
+                        .fix("remove the mark", vec![(del, String::new())])
+                };
+                out.push(d2);
             }
         }
         for (id, e) in enum_decls.iter().enumerate() {
@@ -1972,11 +1976,14 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 if e.generics.is_empty() {
                     del = Span { lo: e.name.span.hi, hi: del.hi };
                 }
-                out.push(
+                let d2 = if let [a, b] = &e.lifetimes[..] {
+                    Diag::error(m.span, format!("`{}` declares `<'{}, '{}>` but holds no view: remove both", e.name.name, a.name.name, b.name.name)).note(None, "an enum's lifetimes are those of the views it holds (its `str` values, its view values); this one has none")
+                } else {
                     Diag::error(m.span, format!("`{}` is marked `<'{}>` but holds no view: remove `'{}`", e.name.name, m.name, m.name))
                         .note(None, "the mark says that the enum's `str` values (or its view values) may view what it doesn't own; this one has none")
-                        .fix("remove the mark", vec![(del, String::new())]),
-                );
+                        .fix("remove the mark", vec![(del, String::new())])
+                };
+                out.push(d2);
             }
         }
         for x in out {

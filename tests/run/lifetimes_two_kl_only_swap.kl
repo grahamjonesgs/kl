@@ -1,0 +1,21 @@
+// Milestone LT1b-2 (plan §38.30.15, LD279): Kl-only, rustc refuses it
+// (E0597). A local's records follow its part assignments in flow order, so
+// after the swap `v.y` holds `s1`'s view only and may outlive `s2`; rustc
+// gives each field's type one lifetime. The same swap in a one-lifetime
+// struct or a tuple is refused by Kl too (LD279's asymmetry).
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    {
+        let s2 = format("y");
+        var v = Two { x: s1[..], y: s2[..] };
+        let tmp = v.x; v.x = v.y; v.y = tmp; r = v.y;
+        print(v.y.len, " ");
+    }
+    print(r, "\n");
+}
+
+// out: 1 x

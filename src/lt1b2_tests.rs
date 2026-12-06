@@ -246,9 +246,10 @@ fn accepted(text: &str) {
     assert!(e.is_empty(), "{e:?}");
 }
 
-fn refused(text: &str) -> Vec<String> {
+/// Refused, with an error starting with `msg` among the errors.
+fn refused(text: &str, msg: &str) -> Vec<String> {
     let e = errors(text);
-    assert!(!e.is_empty(), "accepted");
+    assert!(e.iter().any(|m| m.starts_with(msg)), "no `{msg}` in {e:?}");
     e
 }
 
@@ -278,13 +279,15 @@ fn narrowing_reads_one_lifetimes_records() {
     {{ let s2 = format(\"y\"); let t = Two {{ x: s1[..], y: s2[..] }}; r = t.y; }}
     print(r, \"\\n\");
 }}
-"));
+"), "`s2` is dropped here");
     // The narrowing is the defining `Part`'s own field.
     let p = ok(&format!("{TWO}fn f(t: Two) -> i64 {{ let r = t.x; r.len }}\nfn main() {{ print(f(Two {{ x: \"a\", y: \"b\" }}), \"\\n\"); }}\n"));
     let ev = events(&p, "f");
     assert!(ev.iter().any(|e| e.starts_with("Part") && e.contains("narrow: Some([[0]])")), "{ev:?}");
-    // No record (a parameter of a `(Two, i64)`, LT1's whole): no narrowing
-    // to find; a tuple isn't split.
+    // A part read through a tuple parameter holding a `Two` is narrowed
+    // too (`narrow_of` walks through the tuple to the split `Two`); the
+    // tuple has no records of its own, so the narrowing finds the whole
+    // set (LT1's: the tuple parameter isn't split, LD258).
     let p = ok(&format!("{TWO}fn f(t: (Two, i64)) -> i64 {{ let r = t.0.x; r.len }}\nfn main() {{ print(f((Two {{ x: \"a\", y: \"b\" }}, 1)), \"\\n\"); }}\n"));
     assert!(events(&p, "f").iter().any(|e| e.contains("narrow: Some([[0, 0]])")));
 }
@@ -315,25 +318,41 @@ fn main() {
     print(out[0], \"\\n\");
 }
 ");
-    // A split view parameter's `ParamHeld` and a by-value one's `Param`.
-    let p = ok(&format!("{TWO}fn v<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {{ t.x }}\nfn b<'a, 'b>(t: Two<'a, 'b>) -> str<'b> {{ t.y }}\nfn main() {{}}\n"));
-    assert!(events(&p, "v").iter().any(|e| e.starts_with("ParamHeld")));
-    assert!(events(&p, "b").iter().any(|e| e.starts_with("Param(")));
+    // A split view parameter's `ParamHeld` and a by-value one's `Param`:
+    // two placeholders, `Held(t, 0)` and `Held(t, 1)`, each writable as its
+    // lifetime's leaves are, and the records seeded (a complete family).
+    let p = ok("struct Tok<'a> { s: str }
+struct P<'a, 'o> { lx: Tok<'a>, out: *'o [dyn]i64, w: (str<'a>, []'o i64), n: i64 }
+fn v<'a, 'o>(t: *P<'a, 'o>) -> str<'a> { t.lx.s }
+fn r<'a, 'o>(t: *const P<'a, 'o>) -> str<'a> { t.lx.s }
+fn b<'a, 'o>(t: P<'a, 'o>) -> str<'a> { t.lx.s }
+fn main() {}
+");
+    let fid = |n: &str| p.funcs.iter().position(|f| f.name == n).unwrap();
+    let (loans, recs) = crate::borrow::split_seed(&p, fid("v"), "t").unwrap();
+    assert_eq!(loans, vec![(0, false), (1, true)]);
+    assert_eq!(recs, vec![(vec![], vec![0, 1]), (vec![0], vec![0]), (vec![1], vec![1]), (vec![2], vec![0, 1]), (vec![2, 0], vec![0]), (vec![2, 1], vec![1])]);
+    // Through a read-only view, neither writes.
+    assert_eq!(crate::borrow::split_seed(&p, fid("r"), "t").unwrap().0, vec![(0, false), (1, false)]);
+    // By value: the same two, in place of its own loan.
+    let (loans, recs) = crate::borrow::split_seed(&p, fid("b"), "t").unwrap();
+    assert_eq!(loans, vec![(0, false), (1, true)]);
+    assert_eq!(recs.len(), 6);
 }
 
 #[test]
 fn returned_per_lifetime() {
     // u05 accepted, u04 refused, by the part's lifetime.
     ok(&format!("{TWO}fn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {{ t.x }}\nfn main() {{}}\n"));
-    let e = refused(&format!("{TWO}fn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {{ t.y }}\nfn main() {{}}\n"));
+    let e = refused(&format!("{TWO}fn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {{ t.y }}\nfn main() {{}}\n"), "`gx`");
     assert_eq!(e, vec!["`gx` returns a view of `t.y`, which lives for `'b`, but its result lives for `'a`"]);
     // `'b: 'a`: the `'b` part at `'a`.
     ok(&format!("{TWO}fn gy<'a, 'b: 'a>(t: *const Two<'a, 'b>) -> str<'a> {{ t.y }}\nfn main() {{}}\n"));
     // s08: a constructor crossing lifetimes, per the result's lifetime.
-    let e = refused(&format!("{TWO}fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> {{ Two {{ x: y, y: x }} }}\nfn main() {{}}\n"));
+    let e = refused(&format!("{TWO}fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> {{ Two {{ x: y, y: x }} }}\nfn main() {{}}\n"), "`mk`");
     assert!(e[0].starts_with("`mk` returns a view of what `y` views, which lives for `'b`, but its result lives for `'a`"), "{e:?}");
     // s10: a body swapping the parts.
-    refused(&format!("{TWO}fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'a, 'b> {{ Two {{ x: t.y, y: t.x }} }}\nfn main() {{}}\n"));
+    refused(&format!("{TWO}fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'a, 'b> {{ Two {{ x: t.y, y: t.x }} }}\nfn main() {{}}\n"), "`sw` returns a view of `t.y`, which lives for `'b`, but its result lives for `'a`");
     // w14: swapped lifetimes, swapped parts.
     ok(&format!("{TWO}fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'b, 'a> {{ Two {{ x: t.y, y: t.x }} }}\nfn main() {{}}\n"));
 }
@@ -353,7 +372,7 @@ fn main() {{
     let p = ok(&src);
     assert!(events(&p, "main").iter().any(|e| e.starts_with("Records")));
     // s09: the result's `'b` part read past its text.
-    refused(&src.replace("r = t.x;", "r = t.y;"));
+    refused(&src.replace("r = t.x;", "r = t.y;"), "`s2` is dropped here");
 }
 
 #[test]
@@ -371,7 +390,7 @@ fn join_keeps_a_union() {
     }}
     print(r, \"\\n\");
 }}
-"));
+"), "`s2` is dropped here");
 }
 
 #[test]
@@ -386,7 +405,7 @@ fn main() {{
 }}
 ");
     accepted(&f("\"lit\""));
-    let e = refused(&f("s1[..]"));
+    let e = refused(&f("s1[..]"), "what `keep`");
     assert!(e[0].starts_with("what `keep`'s parameter `t` holds in `t.x` is `'static`"), "{e:?}");
 }
 
@@ -402,7 +421,12 @@ fn main() { let x = [1]; let y = [2]; let z = [3]; var p = P { a: x[..], b: y[..
 impl<'a, 'b> P<'a, 'b> { fn cross(var self) { self.a = self.c; } }
 fn main() {}
 ");
-    assert_eq!(e.len(), 1);
+    assert_eq!(e, vec!["can't store `self.c` in `self.a`: through `self`, a `P` may only take views of what it holds"]);
+    let d = compile("struct P<'a, 'b> { a: []'a const i64, b: []'a const i64, c: []'b const i64 }
+impl<'a, 'b> P<'a, 'b> { fn cross(var self) { self.a = self.c; } }
+fn main() {}
+");
+    assert!(d.diags.list[0].notes.iter().any(|n| n.1.contains("may hold views of the other of `P`'s lifetimes than `self.a`'s")));
     // s26: a destination spanning both lifetimes, refused "not yet".
     let f = compile("struct P<'a, 'b> { p: (str<'a>, str<'b>), q: (str<'a>, str<'b>) }
 fn f<'a, 'b>(x: *P<'a, 'b>) { x.p = x.q; }
@@ -442,4 +466,61 @@ fn no_lt1b2_events_without_two_lifetimes() {
         n += 1;
     }
     assert!(n > 40, "sampled {n}");
+}
+
+#[test]
+fn split_result_from_one_view_argument() {
+    // Review MINOR 1 (LD282): a split result of a method on a view of the
+    // declaration is made per lifetime, also where the held class would
+    // copy (`dup`), or permute (`flip`), what the receiver holds.
+    let src = |read: &str| format!("{TWO}impl<'a, 'b> Two<'a, 'b> {{
+    fn flip(self) -> Two<'b, 'a> {{ Two {{ x: self.y, y: self.x }} }}
+    fn dup(self) -> Two<'a, 'b> {{ *self }}
+}}
+fn main() {{
+    let s1 = format(\"x\");
+    var r = \"\";
+    {{ let s2 = format(\"y\"); let t = Two {{ x: s1[..], y: s2[..] }}; {read} }}
+    print(r, \"\\n\");
+}}
+");
+    accepted(&src("let f = t.dup(); r = f.x;"));
+    accepted(&src("let f = t.flip(); r = f.y;"));
+    refused(&src("let f = t.flip(); r = f.x;"), "`s2` is dropped here");
+    refused(&src("let f = t.dup(); r = f.y;"), "`s2` is dropped here");
+}
+
+#[test]
+fn trait_methods_route_whole() {
+    // Review MINOR 2 (LD283): a trait method's result views all the
+    // receiver holds (LT1's whole set), no "name it" error.
+    let src = |part: &str| format!("trait Get {{ fn get(self) -> str; }}
+{TWO}impl Get for Two {{ fn get(self) -> str {{ self.{part} }} }}
+fn main() {{
+    let s1 = format(\"x\");
+    var r = \"\";
+    {{ let s2 = format(\"y\"); let t = Two {{ x: s1[..], y: s2[..] }}; r = t.get(); }}
+    print(r, \"\\n\");
+}}
+");
+    refused(&src("x"), "`s2` is dropped here");
+    let p = ok(&format!("trait Get {{ fn get(self) -> str; }}\n{TWO}impl Get for Two {{ fn get(self) -> str {{ self.x }} }}\nfn main() {{ let t = Two {{ x: \"x\", y: \"y\" }}; print(t.get(), \"\\n\"); }}\n"));
+    assert!(p.funcs.iter().any(|f| f.name.ends_with("get")));
+}
+
+#[test]
+fn counts_and_storage_lifetimes_told_once() {
+    // Review MINOR 5: one count error, no elision error after it.
+    let e = errors(&format!("{TWO}impl<'a> Two<'a> {{ fn f(self) -> i64 {{ 0 }} }}\nfn main() {{}}\n"));
+    assert_eq!(e, vec!["`Two` takes 2 lifetimes (`'a`, `'b`): write both, or none to elide them"]);
+    let e = errors(&format!("{TWO}fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a> {{ Two {{ x: x, y: y }} }}\nfn main() {{}}\n"));
+    assert_eq!(e, vec!["`Two` takes 2 lifetimes (`'a`, `'b`): write both, or none to elide them"]);
+    // Core NIT 1: a lifetime on E3′'s static `str` or in a function type.
+    let e = errors("struct P<'a, 'b> { s: []'a const str<'b> }\nfn main() {}\n");
+    assert_eq!(e, vec!["`'b` on a `str` kept in storage: Kl doesn't take a lifetime there yet"]);
+    let e = errors("struct P<'a, 'b> { x: str<'a>, f: fn(str<'b>) -> i64 }\nfn main() {}\n");
+    assert_eq!(e, vec!["`'b` in a function type: Kl doesn't take a lifetime there yet"]);
+    // Two lifetimes and no view: both go.
+    let e = errors("struct P<'a, 'b> { n: i64 }\nfn main() {}\n");
+    assert_eq!(e, vec!["`P` declares `<'a, 'b>` but holds no view: remove both"]);
 }

@@ -1,0 +1,18 @@
+// Milestone LT1b-2 (plan §38.30.16, the built review's MINOR 5): one of
+// two lifetimes written is one error, told once, with no elision error
+// after it.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+
+impl<'a> Two<'a> {
+    fn f(self) -> i64 { 0 }
+}
+
+fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a> {
+    Two { x: x, y: y }
+}
+
+fn main() {}
+
+// error: `Two` takes 2 lifetimes (`'a`, `'b`): write both, or none to elide them
+// no-error: returns a view, but its parameters have several lifetimes

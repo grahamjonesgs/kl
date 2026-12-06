@@ -1,0 +1,18 @@
+// Milestone LT1b-2 (plan §38.30.16, LD282, the built review's MINOR 1): a
+// method returning the receiver's parts with their lifetimes swapped; each
+// part of the result read per its own lifetime. Rust's twin prints `x` and
+// `y`.
+
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'a, 'b> Two<'a, 'b> {
+    fn flip(self) -> Two<'b, 'a> { Two { x: self.y, y: self.x } }
+}
+fn main() {
+    let s2 = format("y");
+    var r = "";
+    { let s1 = format("x"); let t = Two { x: s1[..], y: s2[..] }; let f = t.flip(); r = f.x; print(f.y, "\n"); }
+    print(r, "\n");
+}
+
+// out: x
+// out: y

@@ -15,3 +15,4 @@ impl<'a, 'b> Iterator for Words<'a, 'b> {
 fn main() { let t = format("ab"); var w = Words { src: t[..], pos: 0, sep: " " }; print(w.next().unwrap(), "\n"); }
 
 // error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
+// error: `'a` in an associated type of a type with two lifetimes: Kl doesn't take a lifetime there yet
