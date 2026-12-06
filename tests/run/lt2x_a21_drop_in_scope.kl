@@ -17,3 +17,4 @@ fn main() {
 // out: in
 // out: bye one
 // out: end
+// warning: can be all zero while it is live

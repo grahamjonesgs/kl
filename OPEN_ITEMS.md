@@ -2563,6 +2563,27 @@ LD550–LD588, decided by Claude for Graham to review).
   +1,065 against the plan's +490: 2.2× like for like, up from 1.9×. The
   growth is the review's soundness fixes, not new scope. A verification
   of the answers runs before LT2x-1.
+- **Built** (LT2x-1 – LT2x-4 on `lt2x`; plan §38.36.14, LD589–LD597):
+  - the checker is one commit (LT2x-1, own.rs and borrow.rs depend on each
+    other), then X7's debug coverage walk (LT2x-2), the tests (LT2x-3) and
+    the docs (LT2x-4);
+  - corpus: 110/110 as expected (A 29, S 40, M 2, C 26, K 1: r04, G 12);
+  - cmp.py over main's tree and guide (2,360 programs, 14,409 builds):
+    0 newly refused, 0 IR differences, diagnostics only in the 13
+    main-refused programs §38.36.14 lists (8 now accepted, moved to
+    tests/run);
+  - corpora: V-b1 1,200 and lt-progs 360 unchanged; boundary
+    `b_boxdyn_local_none`, LT2's probes c03/c06/c16 and its corpus
+    p0128/p0129 won, rustc agreeing; nothing newly accepted that rustc
+    refuses;
+  - compile time: big201–203 +0.01% instructions (wall time within the
+    machine's noise);
+  - vscode-test 95 + 13 + 61.
+  - cargo test: release 313 unit + 13,176 suite (the a21 test's expected
+    all-zero-drop warning added after the first run), debug 313 + 13,176;
+    tests/ir.sums +150 lines, none changed;
+  - kits from the final code: target/kl-board, target/kl-board-checked
+    (1,714 programs each), target/kl-native.tar.gz. The board isn't run.
 
 ## 2. Open: the language
 
