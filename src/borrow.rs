@@ -2037,17 +2037,7 @@ impl<'a> Builder<'a> {
     /// The parts of lifetime `k` of a split declaration `ty`, for
     /// messages (milestone LT1b-2): `t.x`, `t.{x, z}`.
     fn lt_parts(&self, ty: &Type, k: u8, name: &str) -> String {
-        let mut fs: Vec<String> = Vec::new();
-        if let (Some(leaves), Type::Struct(sid)) = (self.prog.split_leaves(ty), ty) {
-            for (p, j) in leaves {
-                if *j == k
-                    && let Some((n, _)) = p.first().and_then(|x| self.prog.structs[*sid].fields.get(*x as usize))
-                    && !fs.contains(n)
-                {
-                    fs.push(n.clone());
-                }
-            }
-        }
+        let fs = self.prog.split_leaves(ty).map_or_else(Vec::new, |l| lt_part_names(self.prog, ty, l, k));
         match &fs[..] {
             [one] => format!("`{name}.{one}`"),
             [] => format!("`{name}`"),
@@ -6477,6 +6467,27 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
     s
 }
 
+/// The top-level parts of a split declaration `ty` holding its leaves of
+/// lifetime `k` (milestone LT1b-2, for messages): fields by name, a
+/// variant's values `A.0`.
+fn lt_part_names(prog: &Program, ty: &Type, leaves: &[(Vec<u32>, u8)], k: u8) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for (p, j) in leaves.iter().filter(|x| x.1 == k) {
+        let n = match (ty, p.first()) {
+            (Type::Struct(sid), Some(x)) => prog.structs[*sid].fields.get(*x as usize).map(|f| f.0.clone()),
+            (Type::Tagged(eid), Some(x)) if x & VARIANT != 0 => prog.enums[*eid].variants.get((x & !VARIANT) as usize).map(|var| format!("{}.{}", var.name, p.get(1).copied().unwrap_or(0))),
+            _ => None,
+        };
+        if let Some(n) = n
+            && !v.contains(&n)
+        {
+            v.push(n);
+        }
+        let _ = j;
+    }
+    v
+}
+
 /// The text of `Root::Held(id)` (milestone V-b): the view fields of the
 /// view struct the view parameter (or a closure's capture, at `proj`'s
 /// field) points to, as source writes them: `self.src`, `p.{a, b}`.
@@ -6488,21 +6499,7 @@ fn held_text(prog: &Program, f: &Func, id: LocalId, k: u8, proj: &[Proj]) -> Str
         && let Some((_, st, leaves)) = prog.split_ty(&f.locals[id].ty)
     {
         let name = &f.locals[id].name;
-        let fields: Vec<String> = match &st {
-            Type::Struct(sid) => {
-                let mut v: Vec<String> = Vec::new();
-                for (p, j) in leaves {
-                    if *j == k
-                        && let Some((n, _)) = p.first().and_then(|x| prog.structs[*sid].fields.get(*x as usize))
-                        && !v.contains(n)
-                    {
-                        v.push(n.clone());
-                    }
-                }
-                v
-            }
-            _ => Vec::new(),
-        };
+        let fields = lt_part_names(prog, &st, leaves, k);
         return match &fields[..] {
             [one] => format!("{name}.{one}"),
             [] => format!("*{name}"),

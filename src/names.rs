@@ -1267,9 +1267,17 @@ impl Globals {
             }
             _ if crate::types::view_struct(t, &d) => {
                 let shown = self.show(t).to_string();
+                // (Milestone LT1b-2: a declaration of two lifetimes takes
+                // both, here the one named.)
+                let key = match t {
+                    Type::Struct(id) => Some(regions::DeclKey::Struct(d.structs[*id].inst.as_ref().map_or(*id, |x| x.0))),
+                    Type::Tagged(id) | Type::Enum(id) => Some(regions::DeclKey::Enum(d.enums[*id].inst.as_ref().map_or(*id, |x| x.0))),
+                    _ => None,
+                };
+                let lts = if key.is_some_and(|k| self.lt_leaves.contains_key(&k)) { "'a, 'a" } else { "'a" };
                 match shown.find('<') {
-                    Some(k) => format!("{}<'a, {}", &shown[..k], &shown[k + 1..]),
-                    None => format!("{shown}<'a>"),
+                    Some(k) => format!("{}<{lts}, {}", &shown[..k], &shown[k + 1..]),
+                    None => format!("{shown}<{lts}>"),
                 }
             }
             _ => self.show(t).to_string(),

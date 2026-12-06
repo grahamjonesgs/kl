@@ -11,4 +11,4 @@ fn main() {
     print(q, "\n");
 }
 
-// error: `text_a` returns a view of `*t`, which lives for `'b`, but its result lives for `'a`
+// error: `text_a` returns a view of `t.B.0`, which lives for `'b`, but its result lives for `'a`
