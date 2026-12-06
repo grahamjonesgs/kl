@@ -2528,6 +2528,12 @@ signature's `+ 'a`, non-static `[dyn]str`/`[N]str` locals (LD25) and
   +250) against the estimate's +490: **2.7× in all, 1.9× like for like.**
   That is over the 2× line, so the supervisor decides whether to shelve
   or build with §38.36.8's cuts (LD575).
+  **The supervisor's size ruling (2026-12-06, under Graham's 2× rule):**
+  build, without LD575's cuts. The plan's +490 counted the checker only
+  (LT0c's +340 and LD49's +150); like for like the design's checker is
+  +915, 1.9×. The tools (+155) are LT3's share, which the plan counts
+  separately, and the unit tests (+250) were not in the +490. The cuts
+  would turn wins into costs (a06, a11–a14, a24) to save under 200 lines.
 
 ## 2. Open: the language
 
