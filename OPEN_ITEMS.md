@@ -2559,6 +2559,23 @@ Writable views through generic code, in two steps:
   6 governing, 0 Kl-only.
 - **The size**: ≈ +875 in all (checker +540, tools +15, unit tests +320)
   against the plan's +1,500: 0.6×.
+- **LT2w-0b, the review's answers** (~/.cache/kl-lt2w-review/review1.md:
+  0 BLOCKER, 3 MAJOR, 8 MINOR, 5 NIT; plan §38.38.11, LD669–LD673, and
+  LD653, LD656, LD661, LD665, LD666, LD668 amended):
+  - `W_SET` is a table, with the `I` rows of `from_iter`, `Sum` and
+    `unzip_of`. r09 is a win, and a program's own `Sum` is a cost.
+  - a23 moves to C (main's R9). The m04 spelling is used everywhere.
+  - A6 refuses copying a writable view out (LD669, K = 0).
+  - `Peekable`'s `T` is W1's one item exception (LD670).
+  - A W argument holding a trait object is refused (LD671, replacing
+    LD666's fallback). Note 3 is LT2w-u's.
+  - W4's walk is defined exactly, with patterns (LD673).
+  - A6 views are F8 views under LD532, and `e` is a local view struct
+    (LD672).
+  - **The corpus**: 92 programs. A 29, B 6, S 23, B-S 6, C 22, G 6, K 0.
+  - **The size**: ≈ +1,075 (up to +1,285 with LT2w-b's F8 range). That
+    is 0.7–0.9× for the narrowed scope; LT2w-u adds +400–1,500.
+  - **More than mechanical**: LD669 and LD671.
 
 ## 2. Open: the language
 
