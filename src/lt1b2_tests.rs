@@ -1,0 +1,237 @@
+//! Unit tests of milestone LT1b-2 (plan §38.30): two lifetimes per
+//! declaration. LT1b-2a's names (the leaves, D1's refusals, `impl`
+//! headers, split positions, elision with two) and LT1b-2b's checker
+//! (per-lifetime placeholders, narrowing, call-result records, `Ev::Ret`
+//! per lifetime).
+
+use crate::driver::{front_end, Front};
+use crate::modules::Files;
+use crate::names::regions::{DeclKey, FnRegions, Ret, STATIC};
+use crate::target::{Mmio, Target};
+
+fn compile(text: &str) -> Front {
+    let none = |_: &std::path::Path| None;
+    let files = Files { library: &crate::driver::library, read: &none, context: &[] };
+    front_end("t.kl".into(), text.to_string(), Target::X86_64Linux, Mmio::Mock, &files, false)
+}
+
+fn ok(text: &str) -> crate::hir::Program {
+    let f = compile(text);
+    match f.prog {
+        Some(p) => p,
+        None => panic!("{}", f.diags.render_all(&f.src)),
+    }
+}
+
+fn errors(text: &str) -> Vec<String> {
+    compile(text).diags.list.iter().filter(|d| !d.warning).map(|d| d.msg.clone()).collect()
+}
+
+fn regions<'p>(p: &'p crate::hir::Program, name: &str) -> &'p FnRegions {
+    let f = p.funcs.iter().find(|f| f.name == name || f.name.ends_with(&format!("::{name}")) || f.name.ends_with(&format!(".{name}"))).unwrap_or_else(|| panic!("no {name}"));
+    f.regions.as_deref().unwrap_or_else(|| panic!("{name} has no regions"))
+}
+
+fn leaves(p: &crate::hir::Program, name: &str) -> Vec<(Vec<u32>, u8)> {
+    let k = match p.structs.iter().position(|s| s.name == name && s.inst.is_none()) {
+        Some(id) => DeclKey::Struct(id),
+        None => DeclKey::Enum(p.enums.iter().position(|e| e.name == name && e.inst.is_none()).unwrap_or_else(|| panic!("no {name}"))),
+    };
+    let mut v = p.lt_leaves.get(&k).cloned().unwrap_or_else(|| panic!("{name} has no leaves"));
+    v.sort();
+    v
+}
+
+const V: u32 = crate::borrow::VARIANT;
+
+#[test]
+fn leaves_of_two_lifetime_declarations() {
+    let p = ok("struct In<'a> { s: str }
+struct Two<'a, 'b> { x: str<'a>, y: str<'b>, n: i64 }
+struct Out<'a, 'b> { i: In<'a>, p: (str<'a>, str<'b>), t: Two<'b, 'a> }
+enum Tok<'a, 'b> { A(str<'a>), B(i64, str<'b>), C }
+struct W<'a, 'b, T> { f: T, x: *'a const i64, y: []'b i64 }
+struct Same<'a, 'b> { t: Two<'a, 'a>, z: str<'b> }
+fn main() {}
+");
+    assert_eq!(leaves(&p, "Two"), vec![(vec![0], 0), (vec![1], 1)]);
+    // Nested by value: a one-lifetime struct is a leaf, a tuple and a
+    // two-lifetime struct are split (`Two<'b, 'a>`'s lifetimes mapped).
+    assert_eq!(leaves(&p, "Out"), vec![(vec![0], 0), (vec![1, 0], 0), (vec![1, 1], 1), (vec![2, 0], 1), (vec![2, 1], 0)]);
+    // A variant's values, by TH's paths.
+    assert_eq!(leaves(&p, "Tok"), vec![(vec![V, 0], 0), (vec![V | 1, 1], 1)]);
+    // A `T` field holds no view (in an instance whose arguments hold none).
+    assert_eq!(leaves(&p, "W"), vec![(vec![1], 0), (vec![2], 1)]);
+    // `Two<'a, 'a>` is one leaf.
+    assert_eq!(leaves(&p, "Same"), vec![(vec![0], 0), (vec![1], 1)]);
+    // No one-lifetime declaration has leaves.
+    assert!(p.lt_leaves.len() == 5);
+}
+
+#[test]
+fn declaration_refusals() {
+    // x01: a third lifetime.
+    let e = errors("struct T3<'a, 'b, 'c> { x: str<'a>, y: str<'b>, z: str<'c> }\nfn main() {}\n");
+    assert!(e.iter().any(|m| m == "`'c` is a third lifetime: a struct or enum with more than two lifetimes isn't in Kl yet"), "{e:?}");
+    // x02: a bound.
+    let e = errors("struct Two<'a, 'b: 'a> { x: str<'a>, y: str<'b> }\nfn main() {}\n");
+    assert!(e.iter().any(|m| m.starts_with("`'a` as a declaration's bound")), "{e:?}");
+    // x03: two lifetimes in one place.
+    let e = errors("struct Lexer<'a> { src: str, pos: i64 }\nstruct Parser<'p, 'a> { lx: *'p Lexer<'a>, n: i64 }\nfn main() {}\n");
+    assert_eq!(e, vec!["`lx` holds views of two lifetimes in one place (`*'p Lexer<'a>`): Kl doesn't take that yet"]);
+    let e = errors("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\nstruct O<'a, 'b> { o: Option<Two<'a, 'b>> }\nfn main() {}\n");
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(e[0].starts_with("`o` holds views of two lifetimes in one place"), "{e:?}");
+    // e08: an elided field.
+    let e = errors("struct Two<'a, 'b> { x: str<'a>, y: str }\nfn main() {}\n");
+    assert_eq!(e, vec!["`Two` has two lifetimes: say which `y` lives for"]);
+    let d = &compile("struct Two<'a, 'b> { x: str<'a>, y: str }\nfn main() {}\n").diags.list[0];
+    assert_eq!(d.fixes.len(), 2);
+    // A nested two-lifetime declaration takes both.
+    let e = errors("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\nstruct O<'a, 'b> { t: Two<'a>, z: str<'b> }\nfn main() {}\n");
+    assert_eq!(e, vec!["`Two` takes 2 lifetimes (`'a`, `'b`): write both"]);
+    // An undeclared one, and `'static`.
+    let e = errors("struct Two<'a, 'b> { x: str<'a>, y: str<'c> }\nfn main() {}\n");
+    assert_eq!(e, vec!["`'c` isn't declared: this declaration's lifetimes are `'a` and `'b`"]);
+    let e = errors("struct Two<'a, 'b> { x: str<'a>, y: str<'static> }\nfn main() {}\n");
+    assert!(e.iter().all(|m| m.contains("Kl doesn't take a lifetime there yet")) && e.len() == 1, "{e:?}");
+}
+
+#[test]
+fn impl_headers_with_two() {
+    // e10: bound by position.
+    let p = ok("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'p, 'q> Two<'q, 'p> { fn gy(self) -> str<'p> { self.y } }
+impl Two { fn gx(self) -> str<'a> { self.x } }
+fn main() {}
+");
+    let r = regions(&p, "gy");
+    let s = r.split[0].as_ref().unwrap();
+    assert!(s.held);
+    assert_eq!(r.show(s.lts[1]), "'p");
+    assert_eq!(r.show(s.lts[0]), "'q");
+    let r = regions(&p, "gx");
+    let s = r.split[0].as_ref().unwrap();
+    assert_eq!((r.show(s.lts[0]), r.show(s.lts[1])), ("'a".to_string(), "'b".to_string()));
+    // x04: a repeated lifetime.
+    let e = errors("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\nimpl<'a> Two<'a, 'a> { fn both(self) -> str<'a> { self.y } }\nfn main() {}\n");
+    assert!(e.iter().any(|m| m == "`'a` twice in an `impl`'s type: Kl doesn't take a lifetime there yet"), "{e:?}");
+    // One of two.
+    let e = errors("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\nimpl<'a> Two<'a> { fn f(self) -> i64 { 0 } }\nfn main() {}\n");
+    assert!(e.iter().any(|m| m == "`Two` takes 2 lifetimes (`'a`, `'b`): write both, or none to elide them"), "{e:?}");
+    // e09: a trait `impl`.
+    ok("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+trait Size { fn size(self) -> i64; }
+impl Size for Two { fn size(self) -> i64 { self.x.len + self.y.len } }
+fn main() {}
+");
+    // x05: an associated type's lifetime.
+    let e = errors("struct W<'a, 'b> { src: str<'a>, sep: str<'b> }
+impl<'a, 'b> Iterator for W<'a, 'b> { type Item = i64; fn next(var self) -> Option<i64> { None } }
+struct V<'a, 'b> { src: str<'a>, sep: str<'b> }
+impl<'a, 'b> Iterator for V<'a, 'b> { type Item = str<'a>; fn next(var self) -> Option<str> { None } }
+fn main() {}
+");
+    assert!(e.iter().any(|m| m == "`'a` in an associated type of a type with two lifetimes: Kl doesn't take a lifetime there yet"), "{e:?}");
+}
+
+#[test]
+fn split_positions() {
+    let p = ok("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn v<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> { t.x }
+fn w<'a, 'b>(t: *Two<'a, 'b>) -> str<'a> { t.x }
+fn b<'a, 'b>(t: Two<'a, 'b>) -> str<'b> { t.y }
+fn tup<'a, 'b>(t: (Two<'a, 'b>, i64)) -> str<'a> { t.0.x }
+fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> { Two { x: x, y: y } }
+fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'b, 'a> { Two { x: t.y, y: t.x } }
+impl<'a, 'b> Two<'a, 'b> { fn gx(self) -> str<'a> { self.x } fn me(self: Self) -> str<'b> { self.y } }
+fn main() {}
+");
+    let r = regions(&p, "v");
+    let s = r.split[0].as_ref().unwrap();
+    assert!(s.held);
+    assert_eq!((r.show(s.lts[0]), r.show(s.lts[1])), ("'a".to_string(), "'b".to_string()));
+    assert_eq!(r.held[0].len(), 2);
+    assert!(regions(&p, "w").split[0].as_ref().unwrap().held);
+    let r = regions(&p, "b");
+    assert!(!r.split[0].as_ref().unwrap().held);
+    assert_eq!(r.own[0].len(), 2);
+    // A tuple holding one isn't split (LT1's whole set, LD258).
+    assert!(regions(&p, "tup").split[0].is_none());
+    let r = regions(&p, "mk");
+    assert!(r.split.iter().all(|s| s.is_none()));
+    let (_, ls) = r.ret_split.unwrap();
+    assert_eq!((r.show(ls[0]), r.show(ls[1])), ("'a".to_string(), "'b".to_string()));
+    let r = regions(&p, "sw");
+    let (_, ls) = r.ret_split.unwrap();
+    assert_eq!((r.show(ls[0]), r.show(ls[1])), ("'b".to_string(), "'a".to_string()));
+    // The receiver, by view and by value.
+    assert!(regions(&p, "gx").split[0].as_ref().is_some_and(|s| s.held));
+    assert!(regions(&p, "me").split[0].as_ref().is_some_and(|s| !s.held));
+}
+
+#[test]
+fn elision_with_two() {
+    // E1′: `*const Two` is `*'1 const Two<'2, '3>`.
+    let p = ok("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn n(t: *const Two) -> i64 { 0 }
+fn mk(x: str) -> Two { Two { x: x, y: \"lit\" } }
+impl Two { fn first(self) -> str { self.x } }
+fn main() {}
+");
+    let r = regions(&p, "n");
+    assert_eq!(r.own[0].len(), 1);
+    assert_eq!(r.held[0].len(), 2);
+    assert!(r.held[0].iter().all(|l| !r.own[0].contains(l)) && r.held[0][0] != r.held[0][1]);
+    // e05: one candidate gives both of the result's elided lifetimes.
+    let r = regions(&p, "mk");
+    let (_, ls) = r.ret_split.unwrap();
+    assert_eq!(ls[0], ls[1]);
+    assert_eq!(ls[0], r.own[0][0]);
+    // e02: E5, the receiver's own lifetime.
+    let r = regions(&p, "first");
+    assert!(r.by_regions);
+    assert_eq!(r.ret, Ret::Labels(vec![r.own[0][0]]));
+    // e01: a split candidate's several lifetimes are named.
+    let e = errors("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\nfn x_of(t: *const Two) -> str { t.x }\nfn main() {}\n");
+    assert_eq!(e, vec!["`x_of` returns a view, but its parameters have several lifetimes it could view: name the lifetime the result lives for"]);
+    // e04: two candidates, main's error.
+    let e = errors("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\nfn mk(x: str, y: str) -> Two { Two { x: x, y: y } }\nfn main() {}\n");
+    assert_eq!(e.len(), 1);
+    assert!(e[0].starts_with("`mk` returns a view (Two), but has 2 view parameters it could view (`x`, `y`)"), "{e:?}");
+    // e06: `-> Self` with the `impl`'s two lifetimes named in the help.
+    let f = compile("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\nimpl<'a, 'b> Two<'a, 'b> { fn new(x: str<'a>, y: str<'b>) -> Self { Two { x: x, y: y } } }\nfn main() {}\n");
+    let d = f.diags.list.iter().find(|d| !d.warning).unwrap();
+    assert!(d.msg.starts_with("`Two.new` returns a view, but its parameters have several lifetimes"), "{}", d.msg);
+    assert!(d.helps.iter().any(|h| h.contains("the `impl`'s lifetimes are `'a` and `'b`: write them on the result, `-> Two<'a, 'b>`")), "{:?}", d.helps);
+    // e07: one of two written in a signature.
+    let e = errors("struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\nfn gx<'a>(t: *const Two<'a>) -> str<'a> { t.x }\nfn main() {}\n");
+    assert!(e.iter().any(|m| m == "`Two` takes 2 lifetimes (`'a`, `'b`): write both, or none to elide them"), "{e:?}");
+}
+
+#[test]
+fn nothing_split_without_two_lifetimes() {
+    // LT1's samples (lifetimes_tests.rs): no split, no split result, no
+    // leaves.
+    let p = ok("struct L<'a> { s: str }
+fn len(s: str) -> i64 { s.len }
+fn first(s: str, at: *i64) -> str { s }
+fn pick(t: (str, str)) -> str { t.0 }
+fn src_of(p: *const L) -> str { p.s }
+fn keep(q: *str) -> i64 { 0 }
+fn lit() -> str { \"x\" }
+fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> { x }
+fn bound<'a, 'b: 'a>(x: str<'a>, y: str<'b>) -> str<'a> { y }
+fn held<'a>(p: *const L<'a>) -> str<'a> { p.s }
+fn mk<'a>(s: str<'a>) -> L<'a> { L { s: s } }
+impl<'a> L<'a> { fn get(self) -> str<'a> { self.s } }
+fn main() {}
+");
+    assert!(p.lt_leaves.is_empty());
+    for f in &p.funcs {
+        if let Some(r) = f.regions.as_deref() {
+            assert!(r.split.iter().all(|s| s.is_none()) && r.ret_split.is_none(), "{}", f.name);
+        }
+    }
+    assert_eq!(regions(&p, "lit").ret, Ret::Labels(vec![STATIC]));
+}

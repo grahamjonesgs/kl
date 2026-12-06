@@ -53,6 +53,8 @@ mod lifetimes_tests;
 #[cfg(test)]
 mod lt1x_tests;
 #[cfg(test)]
+mod lt1b2_tests;
+#[cfg(test)]
 mod ltsfu_tests;
 
 use std::path::PathBuf;

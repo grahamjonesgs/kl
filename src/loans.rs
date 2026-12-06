@@ -913,7 +913,7 @@ impl<'a> Loans<'a> {
                     None => u32::MAX - *id as u32,
                     Some(k) => u32::MAX - 1_000_000 - (*id as u32) * 1024 - *k,
                 };
-                let l = self.loan(site, Path { root: Root::Held(*id), proj }, false, write, &BTreeSet::new(), Some(*id));
+                let l = self.loan(site, Path { root: Root::Held(*id, 0), proj }, false, write, &BTreeSet::new(), Some(*id));
                 st.set(*dst, [l].into_iter().collect());
                 if field.is_none() {
                     self.held_loans.borrow_mut().insert(*id, (l, Vid::At(b as u32, i as u32)));
@@ -1373,6 +1373,11 @@ impl<'a> Loans<'a> {
         debug_assert!(target_ev.is_none_or(|t| *t == target), "LT1x: the store's target is its parameter's");
         if !view_struct(&target, &d) {
             return Err(Some(format!("through a view of a `{ty}`, only its elements' own views may be stored back: a whole store across them isn't in Kl yet")));
+        }
+        // (g) (milestone LT1b-2a, LD268): the target isn't a declaration
+        // with two lifetimes, whose one placeholder can't tell them apart.
+        if self.prog.two_lts(&target).is_some() {
+            return Err(Some(format!("`{ty}` has two lifetimes: a store from one of its parts into another isn't in Kl yet")));
         }
         // (b) The value lies in that same held value, in its own parts
         // (LD162, LD164: as built, a value read through a view the target
@@ -2119,8 +2124,8 @@ impl<'a> Loans<'a> {
         for &l in st.get(v) {
             let ln = &self.loans[l as usize];
             let ok = match (ln.param, &ln.path.root) {
-                (Some(p), Root::Param(_) | Root::Held(_)) if ln.path.proj.is_empty() => {
-                    let held = matches!(ln.path.root, Root::Held(_));
+                (Some(p), Root::Param(_) | Root::Held(..)) if ln.path.proj.is_empty() => {
+                    let held = matches!(ln.path.root, Root::Held(..));
                     regions.zip(self.f.params.iter().position(|&q| q == p)).is_some_and(|(r, k)| r.all_static(k, held))
                 }
                 _ => false,
@@ -2155,8 +2160,8 @@ impl<'a> Loans<'a> {
             let ok = anc.iter().any(|&a| {
                 let la = &self.loans[a as usize];
                 match (la.param.and_then(k_of), &la.path.root) {
-                    (Some(k), Root::Param(_) | Root::Held(_)) => {
-                        let held = matches!(la.path.root, Root::Held(_));
+                    (Some(k), Root::Param(_) | Root::Held(..)) => {
+                        let held = matches!(la.path.root, Root::Held(..));
                         let ok = r.lives_for_ret(k, held);
                         if !ok {
                             wrong = Some((k, held));
@@ -2194,7 +2199,7 @@ impl<'a> Loans<'a> {
                         Root::Temp(_) => ("a temporary value".to_string(), true),
                         Root::Global(g) => (format!("the top-level variable `{}`", crate::names::shown(&self.prog.globals[g].name)), false),
                         Root::Param(id) => (format!("what `{}` views", self.f.locals[id].name), false),
-                        Root::Held(id) => (format!("what `{}` holds", self.f.locals[id].name), false),
+                        Root::Held(id, _) => (format!("what `{}` holds", self.f.locals[id].name), false),
                     };
                     let msg = if gone { format!("`{fname}` returns a view of {what}, which is gone when `{fname}` returns") } else { format!("`{fname}` returns a view of {what}, but its result lives for {}", r.ret_shown()) };
                     Diag::error(span, msg).note(None, "a returned view must view what a parameter of the result's lifetime views; return a value instead (a copy, an owner, or an index)")
@@ -2236,7 +2241,7 @@ impl<'a> Loans<'a> {
                 Root::Temp(_) => ("a temporary value".to_string(), true),
                 Root::Global(g) => (format!("the top-level variable `{}`", crate::names::shown(&self.prog.globals[g].name)), false),
                 Root::Param(id) => (format!("what `{}` views", self.f.locals[id].name), false),
-                Root::Held(id) => (format!("what `{}` holds", self.f.locals[id].name), false),
+                Root::Held(id, _) => (format!("what `{}` holds", self.f.locals[id].name), false),
             };
             let msg = if gone {
                 format!("`{fname}` returns a view of {what}, which is gone when `{fname}` returns")

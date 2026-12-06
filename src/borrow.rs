@@ -696,8 +696,10 @@ pub enum Root {
     /// What the views held by what the view parameter points to view
     /// (milestone V-b, plan §37.4.2, VB4): a view of a view struct's
     /// `H_p`, one level (what a held view struct holds in turn shares it,
-    /// told apart by TH's parts).
-    Held(LocalId),
+    /// told apart by TH's parts). Milestone LT1b-2 (plan §38.30.3 R1,
+    /// LD252): a split parameter's has one per lifetime, by the
+    /// declaration's index, with disjoint roots; every other's is `0`.
+    Held(LocalId, u8),
 }
 
 /// A step from a place to a part of it.
@@ -6193,7 +6195,7 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
         },
         Root::Temp(_) => ("a temporary".to_string(), Type::Error),
         // (One level, milestone V-b: what it holds at any depth.)
-        Root::Held(id) => return held_text(prog, f, id, &p.proj),
+        Root::Held(id, k) => return held_text(prog, f, id, k, &p.proj),
     };
     let mut i = 0;
     // A closure's capture, in its body (milestone J, the review's N1):
@@ -6259,8 +6261,35 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
 /// The text of `Root::Held(id)` (milestone V-b): the view fields of the
 /// view struct the view parameter (or a closure's capture, at `proj`'s
 /// field) points to, as source writes them: `self.src`, `p.{a, b}`.
-fn held_text(prog: &Program, f: &Func, id: LocalId, proj: &[Proj]) -> String {
+fn held_text(prog: &Program, f: &Func, id: LocalId, k: u8, proj: &[Proj]) -> String {
     let d = prog.defs();
+    // (Milestone LT1b-2: a split parameter's lifetime `k`, by its leaves'
+    // fields: `t.x`, `self.{lx, toks}`.)
+    if proj.is_empty()
+        && let Some((_, st, leaves)) = prog.split_ty(&f.locals[id].ty)
+    {
+        let name = &f.locals[id].name;
+        let fields: Vec<String> = match &st {
+            Type::Struct(sid) => {
+                let mut v: Vec<String> = Vec::new();
+                for (p, j) in leaves {
+                    if *j == k
+                        && let Some((n, _)) = p.first().and_then(|x| prog.structs[*sid].fields.get(*x as usize))
+                        && !v.contains(n)
+                    {
+                        v.push(n.clone());
+                    }
+                }
+                v
+            }
+            _ => Vec::new(),
+        };
+        return match &fields[..] {
+            [one] => format!("{name}.{one}"),
+            [] => format!("*{name}"),
+            many => format!("{name}.{{{}}}", many.join(", ")),
+        };
+    }
     let (name, t) = match (proj.first(), &f.locals[id].ty) {
         (Some(Proj::Field(k)), Type::Struct(cid)) => match crate::types::closure_of(*cid, &d) {
             Some((c, _)) => (c.captures.get(*k as usize).map_or(f.locals[id].name.clone(), |x| x.name.clone()), prog.structs[*cid].fields.get(*k as usize).map(|x| x.1.clone())),
@@ -6290,7 +6319,7 @@ pub fn path_ty(prog: &Program, f: &Func, p: &Path) -> Type {
             t @ Type::Tagged(_) => param_target(prog, t),
             t => t.elem().unwrap_or(Type::Error),
         },
-        Root::Temp(_) | Root::Held(_) => Type::Error,
+        Root::Temp(_) | Root::Held(..) => Type::Error,
     };
     for &pr in &p.proj {
         ty = step_ty(&ty, pr, prog);

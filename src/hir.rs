@@ -93,6 +93,11 @@ pub struct Program {
     /// The vtables (milestone Y, plan §36.6.2, §36.9): one per (concrete
     /// type, dyn type) a coercion makes, in the order mono.rs made them.
     pub vtables: Vec<Vtable>,
+    /// Milestone LT1b-2 (plan §38.30.3 D1): each two-lifetime
+    /// declaration's leaves, keyed by its template's id: the maximal
+    /// by-value parts whose views all live for one of its lifetimes, by
+    /// TH's holder paths, each with that lifetime's index (0 or 1).
+    pub lt_leaves: std::collections::HashMap<crate::names::regions::DeclKey, Vec<(Vec<u32>, u8)>>,
 }
 
 /// A call's id (milestone LT2, plan §38.29.13.1, LD249): the checker gives
@@ -253,6 +258,44 @@ pub enum HandlerKind {
 }
 
 impl Program {
+    /// Milestone LT1b-2: the leaves of `t`'s declaration if it is one of
+    /// two lifetimes (an instance's are its template's).
+    pub fn two_lts(&self, t: &Type) -> Option<&Vec<(Vec<u32>, u8)>> {
+        use crate::names::regions::DeclKey;
+        let k = match t {
+            Type::Struct(id) => DeclKey::Struct(self.structs.get(*id)?.inst.as_ref().map_or(*id, |x| x.0)),
+            Type::Tagged(id) | Type::Enum(id) => DeclKey::Enum(self.enums.get(*id)?.inst.as_ref().map_or(*id, |x| x.0)),
+            _ => return None,
+        };
+        self.lt_leaves.get(&k)
+    }
+
+    /// Milestone LT1b-2 (plan §38.30.3 D3, LD273): the leaves of a split
+    /// value's type `t`, a two-lifetime declaration whose instance's type
+    /// arguments hold no view (any other is LT1's, whole).
+    pub fn split_leaves(&self, t: &Type) -> Option<&Vec<(Vec<u32>, u8)>> {
+        let d = self.defs();
+        let args = match t {
+            Type::Struct(id) => self.structs.get(*id)?.inst.as_ref().map(|x| &x.1),
+            Type::Tagged(id) | Type::Enum(id) => self.enums.get(*id)?.inst.as_ref().map(|x| &x.1),
+            _ => None,
+        };
+        if args.is_some_and(|a| a.iter().any(|x| crate::types::view_like(x, &d))) {
+            return None;
+        }
+        self.two_lts(t)
+    }
+
+    /// Milestone LT1b-2 (D3): a split position's type `t`, a split value by
+    /// value (`false`) or a `*`/`*const` view of one (`true`): with the
+    /// declaration's type and its leaves.
+    pub fn split_ty(&self, t: &Type) -> Option<(bool, Type, &Vec<(Vec<u32>, u8)>)> {
+        match t {
+            Type::Ptr(e, crate::types::View::Mut | crate::types::View::Const) => self.split_leaves(e).map(|l| (true, (**e).clone(), l)),
+            _ => self.split_leaves(t).map(|l| (false, t.clone(), l)),
+        }
+    }
+
     /// The timer's period in milliseconds for the `every` handlers, if the
     /// program has any: the one handler's period, or (milestone Q) the
     /// greatest common divisor of their periods, the tick from which a

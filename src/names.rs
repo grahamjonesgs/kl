@@ -291,6 +291,9 @@ pub struct Globals {
     /// The admissions of plain view type arguments made so far (milestone
     /// LT2, check/plainargs.rs), moved into `Program::admitted`.
     pub admitted: RefCell<crate::hir::Admitted>,
+    /// Milestone LT1b-2 (plan §38.30.3 D1): each two-lifetime
+    /// declaration's leaves, moved into `Program::lt_leaves`.
+    pub lt_leaves: HashMap<regions::DeclKey, Vec<(Vec<u32>, u8)>>,
     /// Where projections stopped (`make_projs`): (root parameter, the
     /// last one made, the limit that applied).
     pub proj_stops: Vec<(ParamId, ParamId, usize)>,
@@ -1599,6 +1602,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         index_calls: RefCell::new(Vec::new()),
         call_ids: std::cell::Cell::new(0),
         admitted: RefCell::new(Default::default()),
+        lt_leaves: HashMap::new(),
         proj_stops: Vec::new(),
         names_cache: RefCell::new(HashMap::new()),
         params: Vec::new(),
@@ -2114,6 +2118,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     //    first.
     let dl = regions::DeclLts::new(&g, module);
     regions::check_items(&g, &dl, module, diags);
+    g.lt_leaves = dl.leaves.clone();
     let mut later_one_input: Vec<(usize, Span, Vec<String>)> = Vec::new();
     for item in &module.items {
         if let Item::Fn(f) = item {
