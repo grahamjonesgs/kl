@@ -2552,6 +2552,14 @@ provenance note) and the guide's "Setters" and "Pointers to views".
   (MINOR 5, LD537). Corpus 142 (63 accepted as rustc, 63 refused as rustc,
   8 costs, 7 governing, 1 Kl-only). Size ≈ +2,010 src, +430 unit (≈ +2,440,
   1.44×). A verification runs before the build.
+- **LT1p-0c** (the verification, ~/.cache/kl-lt1p-review/verify1.md: review
+  1 closed; 1 BLOCKER, 3 MINOR; §38.35.12, LD541–LD543, LD511 and LD536
+  revised). No static-storage place takes a flow (a static view at a
+  writable F8 position refused, F8 swaps need F8 on both sides, own.rs's
+  `swap` arm; BLOCKER A, LD542); a store through an F8 view isn't storage to
+  own.rs (LD543); lts_append_via_copy_none Kl-only by its own class (m27,
+  LD541); lts_fu_uaf_store_child added (36 tests/fail programs); LD536's
+  step 3 a debug check. Corpus 146; size ≈ +2,075 src, +440 unit (1.48×).
 
 ## 2. Open: the language
 

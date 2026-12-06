@@ -46963,7 +46963,7 @@ since LT3b-2 only c01, c15, h01 (MINOR 2) and o01, lt2_f_dyn_coerce (the
 unit tests + 12,549 suite programs passed each; vscode-test 95 + 13 + 61;
 tests/ir.sums unchanged since LT3b-3 (+21 against main, none removed).
 
-### 38.35 LT1+: the flows (LT1p-0, the design; LT1p-0b, the review's answers)
+### 38.35 LT1+: the flows (LT1p-0, the design; LT1p-0b, LT1p-0c, the answers)
 
 LT1+ lets a value's views be stored through a view where another value's
 views were, and makes every caller follow them:
@@ -46972,7 +46972,7 @@ views were, and makes every caller follow them:
 - `&` of view-holding places (VB7, VB50, VB55, `&x` of a `str` local);
 - the linked held sets (LD34, LD53).
 
-Built on main 835d094; branch `lt1p`; decisions LD500–LD540. Probes:
+Built on main 835d094; branch `lt1p`; decisions LD500–LD543. Probes:
 ~/.cache/kl-lt1p-tmp/probes (`gen.py`, `run.py`, `results.txt`: main's
 klc-main-6626 and rustc 1.99.1). The V-b1 corpus's setters:
 ~/.cache/kl-lt1p-tmp/corpus. Main's behaviour the argument leans on:
@@ -46980,8 +46980,8 @@ klc-main-6626 and rustc 1.99.1). The V-b1 corpus's setters:
 (~/.cache/kl-lt1p-review/probes). Main over all 1,027 tests/fail programs:
 ~/.cache/kl-lt1p-tmp/failrun.
 
-**Size ≈ +2,440** (≈ +2,010 src, +430 unit tests): **1.44×** the plan's
-≈ +1,700; range 1.2×–1.75×.
+**Size ≈ +2,515** (≈ +2,075 src, +440 unit tests): **1.48×** the plan's
+≈ +1,700; range 1.25×–1.8×.
 
 #### 38.35.1 The rules, each with its argument
 
@@ -47026,9 +47026,11 @@ call of a flowing function (in place of LT1x's `Ev::Merge`, LD520):
    `(l, P)` that can hold views and is reached through a root (parents
    resolved, LD540), and add the writable loans of `l`'s variable; repeat.
    Parameter roots and unknown roots go to F5.
-3. **Apartness at the holder** (LD536): for writable loans in `F`, each
-   marked `(l, P)` checks `F` apart from `l`'s other parts (TH's
-   `apart_elem_assign` against the records, else against `l`'s whole set).
+3. **Apartness at the holder** (LD536, defense in depth): for writable
+   loans in `F`, each marked `(l, P)` must have `F` apart from `l`'s other
+   parts. `Ev::Args` already guarantees it (two parts of one holder carry
+   its whole held set: m33), so this is a debug-build check (a klc bug,
+   as `HeldUnknown`), with no program to witness it.
 4. `U` = the marked locals' variables, every variable holding a loan of a
    marked place or of a parameter root, the held snapshots of those
    (`held`'s pairs: `held_of` and `ParamHeld`). Each takes `st[v] ∪= F`.
@@ -47095,7 +47097,8 @@ direct caller and gets its event (V5).
 F1 at the owner's leaf with LT-S's in-leaf record (LD68, LD73): a push or
 element store through a view of a view-holding owner (w13, w14). A swap
 with a side through a view is two `held_write`s, each Vbf-23, R1, then F1
-(w07, w07b, w22); if either refuses, main's swap error stands. `take` of a
+(w07, w07b, w22); if either refuses, main's swap error stands. A swap
+with an F8 view on one side needs one on the other (LD542). `take` of a
 view-holding value (through a view or of a local) is a read of the place's
 set (`Fresh`) and a static store (lts_take_owner_none).
 
@@ -47120,14 +47123,21 @@ F8 form or position (LD517; library templates don't count).
 post-typing walk of the HIR (beside F6's) finds the F8 views of each
 function (flow-insensitively: F8 forms, F8 parameters, F8 call results,
 locals given one) and allows each only as:
-- the operand of `*`, a field, an index or a method through it;
+- the operand of `*`, a field, an index, or the receiver of a method
+  called by auto-dereference (the only method through such a view today:
+  `Option` has no `var self` method, m32, and F8's pointees have no user
+  `impl`; LT2u must keep this true);
 - the value of a `let` or an assignment to a local (which is then one);
 - an argument of a **direct** call at an F8 position, of `swap` or
   `take`;
 - the function's result at an F8 position.
 
-Anywhere else it refuses: "a view of `x` (a `str` variable) can go only
-to a function that names its lifetime (`p: *str<'a>`)". That covers a
+A block's tail, an `if` or `match` arm, a `break` value and a `return`
+take the context of the expression they give their value to
+(`keep_static({ q })` is judged by the call, `let r = if c { q } else
+{ p }` by the `let`). Anywhere else it refuses: "a view of `x` (a `str`
+variable) can go only to a function that names its lifetime (`p:
+*str<'a>`)". That covers a
 closure's capture (b01), an indirect or `dyn` call (b02, b03, b08), a
 tuple, `Option`, variant or struct literal (b04–b06), a direct call at a
 `'static` position (s12), a global, and a cast to a raw pointer (MINOR 5).
@@ -47147,7 +47157,27 @@ non-parameter view (`*q`, a field, a payload, a match on `*q`) is dynamic
 every function, a read through a parameter at an F8 position is dynamic.
 Everywhere else own.rs is unchanged.
 
+**Stores** (LD543): a `str` stored through an F8 view, or through a
+parameter at an F8 position (`*q = t[..]`, `*p = (*p)[1..]`, w09–w11, s19),
+is not storage: own.rs's `Stmt::Assign` check skips it, and F1/F2 judge
+it. **Swaps** (LD542): own.rs gets a `swap` arm: if one side is storage
+(own.rs's `place_name` places: an element of a `[dyn]str`, `[N]str` or
+`box []str`, a plain struct's or enum's `str` field, a global), the other
+side's `str` must be static.
+
+**No static-storage destination** (LD542, BLOCKER A). At a direct call, an
+argument at a **writable** F8 position must be an F8 view (LD532's walk
+classifies it); a view of static storage (`&ws[0]`, `&h.s`, `&G`) refuses
+there: "`ws[0]` is static storage: only static text is kept there, and
+`put` may store `'a` text through `a`" (v03). A read-only F8 position
+(`*const str<'a>`) takes it. A `swap` with an F8 view on one side needs an
+F8 view on the other (v01, v02). Cost: `bump(&ws[0])` of a static element
+(c11; rustc accepts it with `'a = 'static`).
+
 *Argument.* With LD532, an F8 view is read only in such functions (V11).
+With LD542, the place behind an F8 view or an F8 parameter is never
+storage, so the store rule above never lets a non-static `str` into a
+place own.rs reads as static (V14).
 
 **F10. Texts** (LD523, LD535). Every message of a store main refused and
 LT1+ still refuses is main's, but for these clauses, which become false
@@ -47156,7 +47186,7 @@ it is stored in: name the lifetime, `t: S<'a>`)": loans.rs :1368, :1369,
 :1441, :1567, :1572, :1585, LT3b's M9 note's "(not in Kl yet)" (:1428,
 "a view made through what `self` holds can't be stored back"), borrow.rs
 :2872, check.rs :3691. New texts only for new refusals: F5, F6, LD507,
-LD532, LD536.
+LD532, LD536, LD542.
 
 #### 38.35.2 Invariants for a reviewer to attack
 
@@ -47173,8 +47203,9 @@ LD532, LD536.
 - **V5.** A flowing function is reached only by direct calls (the gate
   reads F3's final set).
 - **V6.** No flow puts a writable view at a part of a holder that already
-  holds it: F1 (c) in the callee, F2 step 3 at each marked holder
-  (k02), `Ev::Args` across arguments. Copies of one writable view in two
+  holds it: F1 (c) in the callee, `Ev::Args` at the call (two parts of one
+  holder carry its whole held set, m33; k02, v04), F2 step 3 asserting it
+  in debug builds. Copies of one writable view in two
   **distinct** holders are main's (m02, m17; LD536).
 - **V7.** A self-flow at one lifetime moves the target's own read-only
   views: LT1x's item 1 holds; `F` adds nothing to the target's set. Through
@@ -47197,18 +47228,21 @@ LD532, LD536.
   are refused, LD71; a `str` stored through any pointer is own.rs's static
   check; an F8 view can't be cast, LD532), and every route to a store is a
   direct call (V5).
+- **V14.** No static-storage place is ever a flow's destination, and every
+  `str` own.rs reads from storage was stored there by a store own.rs
+  checked (LD542, LD543).
 
 #### 38.35.3 The corpus
 
-142 programs: the V-b1 corpus's 68 setters and 74 probes.
+146 programs: the V-b1 corpus's 68 setters and 78 probes.
 
 | Group | rustc | main | LT1+ |
 |---|---|---|---|
 | 39 setters (12 field kinds, follow-ups none/read/reuse) | acc | ref | **acc** (F1, F4) |
 | 29 setters (follow-ups write 12, free 9, read 8) | E0502 17, E0499 5, E0505 5, E0506 2 | ref | **ref** by the union (old ∪ new loans) |
 | W, 24: w01–w17, w19–w24 (w18 is now s23) | acc | ref (g: acc) | **acc** |
-| S, 34: s01–s23 (s23 was w18), b01–b08, k02, s24_raw_setter{,2} | ref (k02, s07, s08, s24: no twin) | ref | **ref** |
-| C, 8: c01–c04, c06, c08–c10 | acc | ref | ref (LD508, LD511, LD516, LD513, LD512, LD510) |
+| S, 37: s01–s23 (s23 was w18), b01–b08, k02, s24_raw_setter{,2}, v01–v03 | ref (k02, s07, s08, s24: no twin) | ref | **ref** |
+| C, 9: c01–c04, c06, c08–c11 | acc | ref | ref (LD508, LD511, LD516, LD513, LD512, LD510, LD542) |
 | G, 7: g01–g07 | (g03 E0597) | g07 ref, else acc | main's verdict |
 | K, 1: k01 | E0621/E0507 | ref | **acc**, Kl-only (LD536) |
 
@@ -47216,27 +47250,27 @@ rustc 1.99.1 confirms all 68 setter verdicts (`rust-today.txt`). The
 setters' field kinds hold no writable view of a view struct (`vsview` is
 `*'a const Inner<'a>`), so F4's self-loan (s23) touches none of the 39.
 
-Kl-only acceptances (LD536): k01, and in tests/fail
-lts_append_via_copy_none (a store through `p` while a read-only copy `q`
-of `p` lives; rustc E0502), both main's class of coexisting copies of a
-writable view (m02, m17, g14). g03's class is main's (LD528, V13).
+Kl-only acceptances: k01 (LD536: one writable view in two holders, main's
+m02, m17) and, in tests/fail, lts_append_via_copy_none (LD541: a read-only
+copy `q` of a writable `p` read after a store through `p`, main's m27;
+rustc E0502). g03's class is main's (LD528, V13).
 
 #### 38.35.4 The governing rule, program by program
 
 Main's programs: no change (V8); cmp.py at each step (OLD klc-main-6626,
 maintree 835d094 and its guide). tests/fail, from main's outputs
-(`failrun/`) and the rules; the other 992 programs keep main's
+(`failrun/`) and the rules; the other 991 programs keep main's
 diagnostics exactly:
 
 | Change | Programs |
 |---|---|
 | accepted, to tests/run (8) | lifetimes_setter, lifetimes_two_c08_n1_same_lifetime, lifetimes_xpart_c01_local_view, lifetimes_xpart_c11_value_via_view_field, lts_take_owner_none, lts_append_via_copy_none (Kl-only), viewstructs_take_field, viewstructs_ref_field |
-| still refused, the error moves to the use (8) | lifetimes_two_s04_u11_cross_store, lifetimes_two_s05_cross_store_ro, lifetimes_xpart_c10_through_view_field (the self-loan), viewstructs_heldof_q56, lts_append_via_copy_free, lts_take_owner_free, viewstructs_take_q79, viewstructs_take_q80 |
+| still refused, the error moves to the use (9) | lts_fu_uaf_store_child (to `x.w.push(1)`), lifetimes_two_s04_u11_cross_store, lifetimes_two_s05_cross_store_ro, lifetimes_xpart_c10_through_view_field (the self-loan), viewstructs_heldof_q56, lts_append_via_copy_free, lts_take_owner_free, viewstructs_take_q79, viewstructs_take_q80 |
 | error lines lifted, others kept (3) | tuple_views (:12, :13), view_storage (:22), lifetimes_syntax (:21) |
 | an error line's text (1) | generics_messages (:48, `f(&v)` to `*const T`: LD532's text) |
 | F10's clauses only (15) | lifetimes_two_c05_peek_with_writable, lifetimes_two_s26_b1_tuple_spans_both, lifetimes_two_s27_b1_nested_spans_both, lifetimes_two_s28_m1_step2a_cross, lt3b_m9_collect_into_part, lt3b_m9_store_bytes, lt3b_m9_store_item_field, lt3b_m9_store_iter, lt3b_m9_store_peeked, lts_fu_uaf_grow_via_holder, lts_fu_uaf_param_copy_grow, lts_push_param_free, lts_push_param_none, lts_swap_params_free, lts_swap_params_none |
 
-35 in all. lts_push_param_none and lts_swap_params_none stay refused:
+36 in all. lts_push_param_none and lts_swap_params_none stay refused:
 their elided parameters have distinct lifetimes (F1 (b); rustc refuses the
 faithful twins a02, a03). Every other held-write refusal keeps main's
 texts (LD535).
@@ -47245,14 +47279,15 @@ texts (LD535).
 
 | Step | What, by file | src | unit |
 |---|---|---|---|
-| LT1p-a: store effects | loans.rs: F1 (+110), `Ev::Flow` with `Λw`, `U`, the holder's apartness, F5 (+250), liveness arms (+30); borrow.rs: the event at stores and calls (+60), F4 (+200), F3's fixpoint (+80), F6's post-pass (+90), `Cfg` (+40); mono.rs (+30); F10 (+40) | ≈ +930 | +220 |
+| LT1p-a: store effects | loans.rs: F1 (+110), `Ev::Flow` with `Λw`, `U`, the holder's debug check, F5 (+215), liveness arms (+30); borrow.rs: the event at stores and calls (+60), F4 (+200), F3's fixpoint (+80), F6's post-pass (+90), `Cfg` (+40); mono.rs (+30); F10 (+40) | ≈ +895 | +220 |
 | LT1p-b: owners, swaps, `take` | loans.rs `static_only` (+40), borrow.rs swaps (+60), check.rs `take` (+40), audit rows (+40) | ≈ +180 | +50 |
-| LT1p-c: `&` of view-holding places | check.rs A1–A5 (+120), names.rs and regions.rs F8 positions (+80), borrow.rs `held_view` (+250, up to +500), LD532's walk (+100), own.rs F9 (+120) | ≈ +670 | +110 |
+| LT1p-c: `&` of view-holding places | check.rs A1–A5 (+120), names.rs and regions.rs F8 positions (+80), borrow.rs `held_view` (+250, up to +500), LD532's walk with LD542's call and swap checks (+150), own.rs F9 with its store rule and `swap` arm (+170) | ≈ +770 | +120 |
 | LT1p-d: tools | hover of a store effect, the quick fix `t: str<'a>` (on main's error), `klc doc`, the provenance note | ≈ +230 | +50 |
-| **Total** | | **≈ +2,010** | **≈ +430** |
+| **Total** | | **≈ +2,075** | **≈ +440** |
 
 Against LT1p-0: +100 (LD532), +60 (F6 post-pass), +50 (LD536), +20
-(LD540), −60 (F1's notes, LD535), −20 (tools' notes). Test programs
+(LD540), −60 (F1's notes, LD535), −20 (tools' notes); LT1p-0c: +100
+(LD542, LD543), −35 (LD536's step 3 as a debug check). Test programs
 (≈ 80, +2,800 lines) are apart.
 
 #### 38.35.6 Tests and tools
@@ -47336,7 +47371,9 @@ it reconciles if the verification changes them.
   apartness.
 - **LD510.** (d) for self-flows only. Why: LT1x proved item 1 without a
   writable view; setters are apart by `Ev::Args`. Cost c10.
-- **LD511.** LD21 stays: no child flows. Why: the caller routes copies.
+- **LD511** (*revised in LT1p-0c*). LD21 stays: no child flows into a
+  parameter's target. Why: the caller routes copies. A local holder takes a
+  child (F1 (b)), since its own set records it (lts_fu_uaf_store_child).
 - **LD512.** LD105 stays (c09). Why: Kl's copies of writable views.
 - **LD513.** (f) stays for self-flows (c08). Why: its upgrade has its own
   review.
@@ -47391,12 +47428,12 @@ it reconciles if the verification changes them.
 - **LD535.** F1 adds no notes: refusals of stores main refused keep main's
   texts but F10's clauses (MAJOR 2). Why: nothing changes where nothing is
   won; the list is 35 programs, computed from main's outputs.
-- **LD536.** **Kl-only: a writable view copied into a distinct holder** (k01;
-  lts_append_via_copy_none), with **apartness at each marked holder**
-  (F2 step 3: k02 refused) (MAJOR 3). Why: two holders sharing a writable
-  view is main's (m02, m17); TH's per-holder apartness, the only thing a
-  callee relies on, is checked where `F` lands; across holders `Ev::Args`
-  and the whole sets refuse passing both.
+- **LD536** (*revised in LT1p-0c*). **Kl-only: a writable view copied into
+  a distinct holder** (k01) (MAJOR 3). Why: two holders sharing a writable
+  view is main's (m02, m17); within one holder `Ev::Args` keeps the parts
+  apart (m33: k02 and v04 are refused on main), and across holders the
+  whole sets refuse passing both. F2 step 3 asserts it in debug builds
+  only (defense in depth, no witness).
 - **LD537.** Raw-pointer setters (MINOR 5): already refused by LD71 (a raw
   pointer to a view-holding place) and own.rs (a `str` stored through a
   pointer must be static); LD532 refuses an F8 view as a cast's operand
@@ -47407,6 +47444,20 @@ it reconciles if the verification changes them.
 - **LD539.** An F8 position is one whose pointee lifetime isn't `'static`,
   nested included; written types in a body keep main's refusal (MINOR 3).
   Why: an elided `*str` is main's (g04, m06).
+- **LD541.** **Kl-only: a read-only copy of a writable view read after a store
+  through the original** (lts_append_via_copy_none; rustc E0502). Why: main
+  accepts the shape with a static value (m27) and refuses it once a child of
+  the copy is live (m28): a write invalidates only children; LT1+ adds only
+  `F`'s loans, which reach `q` through `U` (V1).
+- **LD542.** **No static-storage place takes a flow** (BLOCKER A): a view of
+  static storage at a writable F8 position refuses; a `swap` with an F8 view
+  needs F8 views on both sides; own.rs's `swap` arm checks a storage side's
+  other side static. Why: own.rs reads those places as static (v01–v03).
+  Cost: c11. Rejected: `Ev::Static` on the flowed set, which needs own.rs to
+  agree per call.
+- **LD543.** **A store through an F8 view or F8 parameter isn't storage** to
+  own.rs; F1/F2 judge it. Why: w09–w11 and s19 store non-static text there;
+  LD542 keeps storage out of those places.
 - **LD540.** `Λw` and F1 (a) resolve a loan made through a view (a child,
   `&q.inner`) to its parent's root, as LT1x's Λ does, and read a split
   local's records (MINOR 4). Why: a part's view formed through `q` must be
@@ -47441,3 +47492,16 @@ the corpus.
 | MINOR 5, raw-pointer setters | refused today (LD71, own.rs); LD532 forbids the cast; V13 | LD537, LD528 |
 | NIT 1, counts, stale files | 142 programs; c05, c07, k01 (old) removed from probes/ | §38.35.3 |
 | NIT 2, length | rewritten, 940 → 480 lines | – |
+
+#### 38.35.12 LT1p-0c: the verification's answers
+
+Verification: ~/.cache/kl-lt1p-review/verify1.md (review 1 closed; 1 new
+BLOCKER, 3 MINOR). v01–v03 and c11 are in the corpus.
+
+| Finding | Answer | Where |
+|---|---|---|
+| BLOCKER A, static-storage `str` places as flow destinations (v01–v03) | no static-storage view at a writable F8 position; F8 swaps need F8 on both sides; own.rs's `swap` arm; F9's store rule stated; v01–v03 refused tests; cost c11, no win lost | F7, F9, V14, LD542, LD543 |
+| lts_append_via_copy_none's class | its own decision, citing m27/m28 | LD541 |
+| MINOR A, lts_fu_uaf_store_child | added (36): the error moves to the push; LD511 states the local child case | §38.35.4, LD511 |
+| MINOR B, step 3 unwitnessed | a debug-build check, `Ev::Args` the guarantee (m33) | F2, V6, LD536 |
+| MINOR C, the walk's wording | transparent contexts and auto-deref receivers named | F8 |
