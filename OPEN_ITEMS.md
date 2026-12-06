@@ -2541,6 +2541,49 @@ provenance note) and the guide's "Setters" and "Pointers to views".
 - **Left for LT2u:** R4 (`put<T>`), LD43's copy, `Peekable.peek`/`next_if`;
   writable views behind views wait for LT2w; trait methods that flow, a
   later step.
+- **LT1p-0b** (the design review, ~/.cache/kl-lt1p-review/review1.md: 2
+  BLOCKER, 3 MAJOR, 5 MINOR, 2 NIT; answered in §38.35.11, LD532–LD540, the
+  section rewritten to ~480 lines). F8 views stay on the direct-call path
+  (BLOCKER 1, LD532); F6's gates after F3's fixpoint (BLOCKER 2, LD533);
+  w18 and lifetimes_xpart_c10 stay refused, as rustc's faithful twin
+  (MAJOR 1, LD534); F1 adds no notes, 35 tests/fail programs change,
+  computed from main's outputs (MAJOR 2, LD535); k01 Kl-only with apartness
+  at each holder (MAJOR 3, LD536); raw-pointer setters already refused
+  (MINOR 5, LD537). Corpus 142 (63 accepted as rustc, 63 refused as rustc,
+  8 costs, 7 governing, 1 Kl-only). Size ≈ +2,010 src, +430 unit (≈ +2,440,
+  1.44×). A verification runs before the build.
+- **LT1p-0c** (the verification, ~/.cache/kl-lt1p-review/verify1.md: review
+  1 closed; 1 BLOCKER, 3 MINOR; §38.35.12, LD541–LD543, LD511 and LD536
+  revised). No static-storage place takes a flow (a static view at a
+  writable F8 position refused, F8 swaps need F8 on both sides, own.rs's
+  `swap` arm; BLOCKER A, LD542); a store through an F8 view isn't storage to
+  own.rs (LD543); lts_append_via_copy_none Kl-only by its own class (m27,
+  LD541); lts_fu_uaf_store_child added (36 tests/fail programs); LD536's
+  step 3 a debug check. Corpus 146; size ≈ +2,075 src, +440 unit (1.48×).
+- **LT1p-0d** (round 2: BLOCKER B): only F8 views mix in a local, a join or
+  a writable F8 result (LD544); V14 by induction. Corpus 150.
+
+**The process sped up (Graham, 2026-12-06: "Let's do 1, 2, 3 and 4. We
+can see if there is a budget issue in 24 hours of working"):**
+1. Each stream's next step is designed while the current one builds
+   (LT2u from LT1+'s design, LT2w from LT2x's): up to four agents.
+2. A design gets one review; a verification of the answers only after a
+   BLOCKER or a non-mechanical answer. The built reviews and their
+   verification are unchanged.
+3. The designer answers its review and builds its own design; the
+   reviewers stay independent.
+4. Short design write-ups (rules, invariants, corpus, governing list,
+   sizes, steps, decisions in a line or two).
+Agent spend to be reviewed with Graham after 24 hours (2026-12-07
+evening). Branches: lt2u from lt1p 576aa18, lt2w from lt2x d9d2516.
+Fix rounds sped up too (Graham, 2026-12-06: "Can we speed up the fix
+rounds?"; the supervisor's four changes): fast checks inside a round
+(the findings' probes, the area's tests, release suite) and the full
+checks once before the final verification; a round verified by the
+finding's own reviewer, resumed; a round's verification on the
+BLOCKER/MAJOR fixes' diff; the builder carries on meanwhile. The final
+verification before a merge stays a fresh agent, and the merge rule (0
+BLOCKER, 0 MAJOR, the governing rule, the board) is unchanged.
 
 **LT2u designed** (LT2u-0, 2026-12-06, branch `lt2u` from lt1p 576aa18;
 plan §38.37, LD600–LD627, decided by Claude for Graham to review; not
