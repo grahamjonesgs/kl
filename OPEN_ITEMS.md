@@ -2222,6 +2222,26 @@ cargo test 255 + 11,992 release and debug. Board (delta, kits from
 6f7bd2c): Linux 50/50 plain and checked (LT1x's 25 new programs), native
 7/7 (smoke). Next: LT1b-2's build (design final, §38.30).
 
+**LT3a merged 2026-12-06** (main fast-forwards to lt3a 3f53d1a: LT3a1–3
+plus the merge of main 9806873, ea79197; plan §38.32, LD320–LD334). The
+tools for LT1's lifetimes: src/lsp_lifetimes.rs, the hover's signature
+with lifetimes, rename of lifetimes, `klc doc`, the guide's Lifetimes
+section. Reviews: 3 MAJORs fixed (LD330–LD334); after the merge, LT3a3
+fixed two hover NITs (comments copied from `where`, and an elided lifetime
+the signature doesn't show), and added a hover test on LT1x's peek and
+LT2's `iter()`. Merged tree: cmp.py against klc-lt1xm (main 9806873) over
+its tree and guide (2,235 programs, 13,692 builds): 0 newly refused, 0 IR
+differences, 0 diagnostics differences; cargo test 264 + 12,043 release
+and debug; vscode-test 95 + 13 + 58. Open: the quick-fix order when a
+body returns a view of the struct itself; `let mut lt2` in lsp.rs warns
+`unused_mut` (LT2's code).
+**Board: the full run that ends this batch** (OWNFIX, LT-S follow-ups,
+LT2, LT1x, LT3a; Graham's 2026-12-05 rule), kits built from 3f53d1a =
+this main: Linux 1,536/1,538 plain and checked (the 2 manual programs),
+native 101/101, bare metal 11/12 plain and checked (the known `reaction`
+DIFF), board-check --boot 19 PASS, 0 FAIL. Next: LT1b-2 (2a/2b built and
+reviewed, 0 BLOCKER, 0 MAJOR; fix round 1 and LT1b-2c on LT3a's tools).
+
 ## 2. Open: the language
 
 - **D19's debug recheck reports a false "klc bug" on `into_iter().collect()`
