@@ -2224,10 +2224,10 @@ holds, of both lifetimes.
 
 What a local holds follows what is stored in it, part by part. After `let
 tmp = v.x; v.x = v.y; v.y = tmp;`, `v.y` holds what `v.x` held, and a read
-of `v.y` holds only that. Rust gives each field one lifetime for good and
-refuses such a swap; Kl accepts it. The same swap in a struct of one
-lifetime, or in a tuple, is refused by Kl too: those are read whole, all
-their views at once.
+of `v.y` holds only that. Rust gives each field one lifetime for good, so
+it refuses a read of `v.y` after `v.x`'s old text is gone; Kl accepts it.
+The same program with a struct of one lifetime, or a tuple, is refused by
+Kl too: those are read whole, all their views at once.
 
 Each part of such a struct holds views of one lifetime, or is split by
 value into parts that do (fields, tuple elements, a nested struct's or
@@ -2244,9 +2244,10 @@ yet, and are refused where they are written:
   Two<'a, 'b>`.
 
 A two-lifetime struct inside a tuple, an `Option` or an owner given to a
-function, and a view of one returned (`-> *const Two<'a, 'b>`), are
-checked whole: what is read out of them lives only as long as both
-lifetimes. Through a view (`var self`), a part may take another part's
+function is checked whole: what is read out of it lives only as long as
+both lifetimes. A function returning a view of one (`-> *'v const Two<'a,
+'b>`) isn't accepted yet, as with one lifetime: its result would have to
+live for `'v`, `'a` and `'b` at once. Through a view (`var self`), a part may take another part's
 view of the same lifetime (`self.a = self.b`), never one of the other
 lifetime.
 

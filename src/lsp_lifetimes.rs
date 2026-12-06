@@ -50,8 +50,9 @@ pub(super) enum Owner {
     /// An `impl` block (`impl<'a> Lexer<'a>`, `impl<'a> Show for Rest<'a>`),
     /// and whether it is a trait's.
     Impl(String, bool),
-    /// A struct or enum (`struct Lexer<'a>`), and its type's name.
-    Decl(String, String),
+    /// A struct or enum (`struct Lexer<'a>`), its type's name, and how
+    /// many lifetimes it declares (milestone LT1b-2: two).
+    Decl(String, String, usize),
 }
 
 /// A declared lifetime.
@@ -152,7 +153,7 @@ pub(super) fn of(a: &Analysis) -> Lifetimes {
         let Some(i) = at(name.span.lo) else { continue };
         let item = Span { lo: name.span.lo, hi: item_end(&toks, i) };
         decls.push((name.name.clone(), binders.len()));
-        add(lps, item, Owner::Decl(format!("{kw} {}", header_text(text, &toks, i)), name.name.clone()), &mut binders);
+        add(lps, item, Owner::Decl(format!("{kw} {}", header_text(text, &toks, i)), name.name.clone(), lps.len()), &mut binders);
     }
     // An `impl` block: its own lifetimes, or its type's (LD6).
     // (`writes`: its header writes a lifetime argument, `impl Lexer<'a>`:
@@ -277,10 +278,10 @@ fn binder_text(b: &Binder, pos: u32) -> String {
         Owner::Impl(h, false) => format!("the lifetime of `{h}`{outlives}: its methods may name it on their parameters and results (the lifetime of what the type holds)"),
         // (A trait's `impl`: its methods can't name it yet, LT3a2 m4.)
         Owner::Impl(h, true) => format!("the lifetime of `{h}`{outlives}: the lifetime of what the type holds, which its associated types may name; its methods can't name it yet (a trait's methods take no lifetime)"),
-        Owner::Decl(h, ty) => {
+        Owner::Decl(h, ty, n) => {
             let here = if b.item.lo <= pos && pos < b.item.hi { String::new() } else { format!("\n\nThis `impl` of `{ty}` writes no lifetime, so its methods name the declaration's") };
             // (Milestone LT1b-2: one of two, the views written with it.)
-            if h.contains(&format!("<'{}, '", b.name)) || h.contains(&format!(", '{}>", b.name)) || h.contains(&format!(", '{},", b.name)) {
+            if *n == 2 {
                 format!("one of `{ty}`'s two lifetimes, declared by `{h}`: the views its fields write with `'{}` live for it{here}", b.name)
             } else {
                 format!("`{ty}`'s lifetime, declared by `{h}`: every view a `{ty}` holds lives for it{here}")
@@ -584,11 +585,6 @@ fn shown(r: &FnRegions, fresh: &[Option<String>], l: u32) -> String {
     }
 }
 
-/// The elided lifetime of a set (one is made per parameter and part).
-fn elided_of(r: &FnRegions, ls: &[u32]) -> Option<u32> {
-    ls.iter().copied().find(|&l| r.names[l as usize].starts_with(|c: char| c.is_ascii_digit()))
-}
-
 /// The function `f`'s signature with every lifetime written, the elided
 /// ones named as Kl would write them (`fn src<'a, 'b>(p: *'a const
 /// Lexer<'b>) -> str<'b>`), and the hover's line on them. None for a
@@ -629,6 +625,9 @@ pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, St
         let pt = f.params.get(k).map(|x| &x.1);
         let top_held = pt.is_some_and(|t| crate::types::viewed_struct(t, &defs).is_some()) && matches!(p.ty.kind, ast::TypeExprKind::Ptr(..) | ast::TypeExprKind::Slice(..));
         let mut edits = Vec::new();
+        // (Own and held: the plain elided lifetime and a pair's two, as
+        // met, and how many of the set's elided ones are taken.)
+        let mut cursor: [([Option<u32>; 3], usize); 2] = [([None; 3], 0), ([None; 3], 0)];
         for pos in positions(a, &p.ty, top_held).into_iter().filter(|_| fill_ok) {
             if pos.written.is_some() {
                 continue;
@@ -650,7 +649,32 @@ pub(super) fn signature(a: &Analysis, f: &crate::ide::Sig) -> Option<(String, St
                 continue;
             }
             let set = if pos.held { r.held.get(k) } else { r.own.get(k) };
-            if let Some(l) = set.and_then(|s| elided_of(r, s)) {
+            // (Milestone LT1b-2, verify2 NIT 2: an unsplit two-lifetime
+            // use's elided lifetimes, in the order the elision made them:
+            // the parameter's one plain elided lifetime, and the pair's
+            // two, each made at its first position.)
+            let elided: Vec<u32> = set.map_or(Vec::new(), |s| s.iter().copied().filter(|&l| r.names[l as usize].starts_with(|c: char| c.is_ascii_digit())).collect());
+            let c = if pos.held { &mut cursor[1] } else { &mut cursor[0] };
+            let take = |slot: usize, c: &mut ([Option<u32>; 3], usize)| -> Option<u32> {
+                if c.0[slot].is_none() {
+                    c.0[slot] = elided.get(c.1).copied();
+                    c.1 += 1;
+                }
+                c.0[slot]
+            };
+            if pos.pair || pos.slot.is_some() {
+                let ls: Vec<u32> = if pos.pair { [take(1, c), take(2, c)].into_iter().flatten().collect() } else { take(1 + pos.slot.unwrap_or(0), c).into_iter().collect() };
+                if let (Some(&x), Some(&y)) = (ls.first(), ls.last()) {
+                    edits.push(pos.edit2(&shown(r, &fresh, x), &shown(r, &fresh, y)));
+                    for l in ls {
+                        if !used_fresh.contains(&l) {
+                            used_fresh.push(l);
+                        }
+                    }
+                }
+                continue;
+            }
+            if let Some(l) = take(0, c) {
                 edits.push(pos.edit(&shown(r, &fresh, l)));
                 if !used_fresh.contains(&l) {
                     used_fresh.push(l);

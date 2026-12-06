@@ -2472,3 +2472,45 @@ fn hover_two_lifetimes() {
     let c = hover(&mut h, pos("str<'b> {\n        self.y", 5));
     assert!(c.contains("struct Two<'a, 'b>") && c.contains("This `impl` of `Two` writes no lifetime"), "{c}");
 }
+
+/// Milestone LT1b-2c, verify2 (MINOR 1, NIT 1, NIT 2, NIT 4): the hover on
+/// a two-lifetime declaration's name, references and rename of `'b` in
+/// `impl Two` (LD287), written `'_` slots, an unspaced declaration, an
+/// unsplit pair.
+#[test]
+fn two_lifetimes_tools() {
+    let text = "struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\n\nenum Tok<'p,'q> { A(str<'p>), B(str<'q>) }\n\nimpl Two {\n    fn gy(self) -> str<'b> {\n        self.y\n    }\n}\n\nfn p2<'b>(t: *const Two<'_, 'b>) -> str<'b> {\n    t.y\n}\n\nfn k8<'r>(o: Option<Two>, s: str<'r>) -> str<'r> {\n    s\n}\n\nfn main() {\n    let t = Two { x: \"a\", y: \"b\" };\n    let k = Tok.A(\"p\");\n    print(t.gy(), p2(&t), k8(None, \"s\"), \"\\n\");\n}\n";
+    let path = std::env::temp_dir().join(format!("kl-lt1b2-tools-{}.kl", std::process::id()));
+    std::fs::write(&path, text).unwrap();
+    let uri = path_to_uri(&path.to_string_lossy());
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(&uri, text);
+    assert!(h.diagnostics(&uri).is_empty(), "{:?}", h.diagnostics(&uri));
+    let pos = |needle: &str, k: usize, delta: usize| lc(text, text.match_indices(needle).nth(k).unwrap_or_else(|| panic!("{needle}")).0 + delta);
+    let hover = |h: &mut Harness, p: (usize, usize)| h.request("textDocument/hover", at(&uri, p)).unwrap().get("contents").get("value").str().unwrap_or("").to_string();
+    // The declaration's name: both lifetimes, its fields as written.
+    let d = hover(&mut h, pos("Two { x: \"a\"", 0, 1));
+    assert!(d.contains("struct Two<'a, 'b> {\n    x: str<'a>,\n    y: str<'b>,\n}") && d.contains("(`<'a, 'b>`)"), "{d}");
+    let e = hover(&mut h, pos("Tok.A", 0, 1));
+    assert!(e.contains("enum Tok<'p, 'q>: i64 {\n    A(str<'p>) = 0,\n    B(str<'q>) = 1,\n}"), "{e}");
+    // Unspaced: still one of two.
+    let q = hover(&mut h, pos("str<'q>", 0, 5));
+    assert!(q.contains("one of `Tok`'s two lifetimes"), "{q}");
+    // A written `'_` slot, named by the split's index.
+    let p = hover(&mut h, pos("p2(&t)", 0, 1));
+    assert!(p.contains("fn p2<'b, 'a, 'c>(t: *'a const Two<'c, 'b>) -> str<'b>"), "{p}");
+    // An unsplit pair: its two elided lifetimes, as the line has them.
+    let k = hover(&mut h, pos("k8(None", 0, 1));
+    assert!(k.contains("fn k8<'r, 'a, 'b>(o: Option<Two<'a, 'b>>, s: str<'r>) -> str<'r>") && k.contains("`o`: 'a + 'b"), "{k}");
+    // References of `'b` in `impl Two`: the declaration's (three places).
+    let r = h.request("textDocument/references", obj(vec![("textDocument", obj(vec![("uri", s(&uri))])), ("position", { let p = pos("str<'b> {\n        self.y", 0, 5); obj(vec![("line", n(p.0 as f64)), ("character", n(p.1 as f64))]) }), ("context", obj(vec![("includeDeclaration", Json::Bool(true))]))])).unwrap();
+    let lines: Vec<f64> = r.arr().iter().map(|l| l.get("range").get("start").get("line").num().unwrap()).collect();
+    assert_eq!(lines, vec![0.0, 0.0, 5.0], "{r}");
+    // And its rename, `p2`'s own `'b` untouched.
+    let e = h.request("textDocument/rename", rename_params(&uri, pos("str<'b> {\n        self.y", 0, 5), "'long")).unwrap();
+    let mut texts = HashMap::new();
+    apply(&e, &mut texts);
+    let t = texts.into_values().next().unwrap_or_default();
+    assert!(t.contains("struct Two<'a, 'long> { x: str<'a>, y: str<'long> }") && t.contains("fn gy(self) -> str<'long>") && t.contains("fn p2<'b>(t: *const Two<'_, 'b>) -> str<'b>"), "{t}");
+    let _ = std::fs::remove_file(&path);
+}

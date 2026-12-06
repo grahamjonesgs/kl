@@ -2342,6 +2342,11 @@ constructors and two-lifetime values read apart.
   cmp against main a5d82a5: 0 newly refused, 0 IR differences; corpora
   identical; release and debug 284 + 12,453; vscode-test 95 + 13 + 58;
   kits from 2e442ff. 43 decisions (LD250–LD291, LD280b).
+- **Verify2** (0/0/2/4), LT1b2-13, tools and guide only: the hover on a
+  two-lifetime declaration's name shows both lifetimes and its fields as
+  written; the guide's view-result and swap sentences corrected; the
+  "one of two" hover by the declaration's count; LD288 corrected, an
+  unsplit pair named; lsp tests for LD287's references and rename.
 
 ## 2. Open: the language
 

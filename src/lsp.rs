@@ -1323,9 +1323,12 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 for (_, pt, w) in st.pads.iter().filter(|p| p.0 == k) {
                     fields.push(format!("    _: {} bits {w},", show(a, pt)));
                 }
+                // (Milestone LT1b-2: a two-lifetime declaration's fields as
+                // written, each view with its lifetime.)
+                let shown = two_lts(a, &st.name).and_then(|d| d.1.get(k).cloned()).unwrap_or_else(|| show(a, t));
                 match st.bit_width(k) {
-                    Some(w) => fields.push(format!("    {n}: {} bits {w},", show(a, t))),
-                    None => fields.push(format!("    {n}: {},", show(a, t))),
+                    Some(w) => fields.push(format!("    {n}: {shown} bits {w},")),
+                    None => fields.push(format!("    {n}: {shown},")),
                 }
             }
             for (_, pt, w) in st.pads.iter().filter(|p| p.0 >= st.fields.len()) {
@@ -1342,7 +1345,7 @@ fn describe(a: &Analysis, def: &Def) -> String {
             let word = if st.union { "union" } else { "struct" };
             let code = md_code(&format!("{repr}{word} {}{} {{\n{}\n}}", st.name, marked_generics(a, &st.name, st.views, &st.params), fields.join("\n")));
             // What its `str` fields hold (milestone V-b, plan §37.14).
-            let kind = view_struct_line(st.views, st.fields.iter().any(|(_, t)| *t == Type::Str), "struct", &mark_name(a, &st.name));
+            let kind = view_struct_line(st.views, st.fields.iter().any(|(_, t)| *t == Type::Str), "struct", &two_lts(a, &st.name).map_or_else(|| mark_name(a, &st.name), |d| d.0.join(", '")));
             // A generic struct's size is its instances' (milestone U).
             if !st.params.is_empty() {
                 return with_doc(format!("{code}\n\ngeneric: each use names its type arguments{kind}"), &doc);
@@ -1377,9 +1380,14 @@ fn describe(a: &Analysis, def: &Def) -> String {
         }
         Def::Enum(id) => {
             let e = &ix.enums[*id];
-            let vs: Vec<String> = e.variants.iter().map(|v| format!("    {},", variant_text(a, v))).collect();
+            let two = two_lts(a, &e.name);
+            let vs: Vec<String> = e.variants.iter().enumerate().map(|(i, v)| match two.as_ref().and_then(|d| d.1.get(i)).filter(|_| !v.fields.is_empty()) {
+                // (Milestone LT1b-2: its values as written.)
+                Some(fs) => format!("    {}({fs}) = {},", v.name, v.value),
+                None => format!("    {},", variant_text(a, v)),
+            }).collect();
             let doc = ix.enum_spans.get(*id).map_or(String::new(), |sp| doc_comment(a, *sp));
-            let kind = view_struct_line(e.views, e.variants.iter().any(|v| v.fields.contains(&Type::Str)), "enum", &mark_name(a, &e.name));
+            let kind = view_struct_line(e.views, e.variants.iter().any(|v| v.fields.contains(&Type::Str)), "enum", &two_lts(a, &e.name).map_or_else(|| mark_name(a, &e.name), |d| d.0.join(", '")));
             with_doc(md_code(&format!("enum {}{}: {} {{\n{}\n}}", e.name, marked_generics(a, &e.name, e.views, &e.params), e.tag.name(), vs.join("\n"))) + &kind, &doc)
         }
         // `Some(x)` in a pattern: a built-in enum's variant (milestone O).
@@ -1648,8 +1656,26 @@ fn marked_generics(a: &Analysis, name: &str, views: bool, ps: &[usize]) -> Strin
     if !views {
         return g;
     }
-    let m = mark_name(a, name);
+    // (Milestone LT1b-2: both of two lifetimes.)
+    let m = match two_lts(a, name) {
+        Some((ls, _)) => ls.join(", '"),
+        None => mark_name(a, name),
+    };
     if g.is_empty() { format!("<'{m}>") } else { format!("<'{m}, {}", &g[1..]) }
+}
+
+/// Milestone LT1b-2: the two lifetimes of the struct or enum `name` as its
+/// declaration in this document writes them, and its fields' types (an
+/// enum's variants' values, joined) as written. None for any other.
+fn two_lts(a: &Analysis, name: &str) -> Option<(Vec<String>, Vec<String>)> {
+    a.module.items.iter().find_map(|it| match it {
+        Item::Struct(s) if s.name.name == name && s.lifetimes.len() == 2 => Some((s.lifetimes.iter().map(|l| l.name.name.clone()).collect(), s.fields.iter().map(|f| crate::parser::type_text(&f.ty)).collect())),
+        Item::Enum(e) if e.name.name == name && e.lifetimes.len() == 2 => Some((
+            e.lifetimes.iter().map(|l| l.name.name.clone()).collect(),
+            e.variants.iter().map(|v| v.fields.as_ref().map_or(String::new(), |fs| fs.iter().map(crate::parser::type_text).collect::<Vec<_>>().join(", "))).collect(),
+        )),
+        _ => None,
+    })
 }
 
 /// The name of the view mark of the struct or enum `name` as its

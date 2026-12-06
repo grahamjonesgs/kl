@@ -44881,10 +44881,16 @@ line of main's and of LT1b2-start's kept).*
   in its methods was "isn't declared here".
 - **LD288. The hover names a two-lifetime use's elided lifetimes by its
   split labels; a use that isn't split** (inside a tuple, an `Option`)
-  **is named by its parameter's first elided lifetime, twice.** Why: an
-  unsplit use's two labels aren't kept apart in `FnRegions` (LT1's
-  whole set, LD258); the text is a display only, and such signatures
-  with a view result are refused by E2 anyway.
+  **by its parameter's elided lifetimes in the order the elision made
+  them.** *(Corrected in LT1b2-13, verify2 NIT 2: the first build named
+  an unsplit use's pair by one lifetime twice, and its reason, "such
+  signatures are refused by E2 anyway", was false: `fn k8<'r>(o:
+  Option<Two>, s: str<'r>) -> str<'r>` and `fn k2(o: (Two, i64)) -> str`
+  are accepted.)* Now `k8` shows `fn k8<'r, 'a, 'b>(o: Option<Two<'a,
+  'b>>, ..)`, as its line's "`o`: 'a + 'b" says. Why: the regions walk
+  gives a parameter one elided lifetime for its plain positions and one
+  per declared index for its two-lifetime ones, each made where first
+  met, so the hover reads them off the parameter's set in that order.
 
 **Verify1 of fix round 1** (~/.cache/kl-lt1b2-review/built/verify1.md:
 0 BLOCKER, 0 MAJOR, 1 MINOR, 3 NIT; every finding of the two built
@@ -44914,6 +44920,25 @@ reviews closed), folded into LT1b2-11:
   stated wart of the help's text.
 
 **43 decisions** in all: LD250–LD291 and LD280b.
+
+**Verify2** (~/.cache/kl-lt1b2-review/built/verify2.md: 0 BLOCKER, 0
+MAJOR, 2 MINOR, 4 NIT), LT1b2-13; the checker is unchanged:
+
+- **MINOR 1**: the hover on a two-lifetime struct's or enum's name shows
+  both lifetimes (`struct Two<'a, 'b> {`, "a view struct (`<'a, 'b>`)")
+  and its fields' or values' types as written (`x: str<'a>`, `A(str<'p>)
+  = 0`), as `klc doc` does (lsp.rs `two_lts`, from the syntax tree).
+- **MINOR 2**: the guide no longer says a function returning a view of a
+  two-lifetime struct (`-> *'v const Two<'a, 'b>`) is checked whole: it
+  isn't accepted yet, as with one lifetime (LT1's rule, c04).
+- **NIT 1**: whether a declaration's lifetime is one of two is its
+  declaration's count (`Owner::Decl` carries it), not a match on the
+  header's text: `struct Two<'a,'b>` unspaced is right.
+- **NIT 2**: LD288 corrected and the unsplit pair named (above).
+- **NIT 3**: the guide says rustc refuses the later read, not the swap.
+- **NIT 4**: lsp_tests `two_lifetimes_tools`: the name's hover (struct and
+  enum), an unspaced declaration, a written `'_` slot, an unsplit pair,
+  references and rename of `'b` in `impl Two` (LD287).
 
 **The checks** (on LT1b2-11 2e442ff, after the merge of a5d82a5):
 
