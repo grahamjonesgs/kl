@@ -141,7 +141,7 @@ fn split_positions() {
 fn v<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> { t.x }
 fn w<'a, 'b>(t: *Two<'a, 'b>) -> str<'a> { t.x }
 fn b<'a, 'b>(t: Two<'a, 'b>) -> str<'b> { t.y }
-fn tup<'a, 'b>(t: (Two<'a, 'b>, i64)) -> str<'a> { t.0.x }
+fn tup<'a, 'b>(t: (Two<'a, 'b>, i64)) -> i64 { t.1 }
 fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> { Two { x: x, y: y } }
 fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'b, 'a> { Two { x: t.y, y: t.x } }
 impl<'a, 'b> Two<'a, 'b> { fn gx(self) -> str<'a> { self.x } fn me(self: Self) -> str<'b> { self.y } }

@@ -699,7 +699,7 @@ fn decl<'t>(g: &Globals, dl: &DeclLts, ty: &str, lts: &[ast::LifetimeParam], fie
         // (Milestone LT1b-2: a nested two-lifetime declaration takes both
         // lifetimes, in any declaration.)
         bad |= nested_counts(g, dl, t, two, diags);
-        if !two || lts.len() > 2 {
+        if !two || lts.len() > 2 || bad {
             continue;
         }
         // E7 with two lifetimes: every view position written.
@@ -718,9 +718,6 @@ fn decl<'t>(g: &Globals, dl: &DeclLts, ty: &str, lts: &[ast::LifetimeParam], fie
                 }
             }
             diags.push(d);
-            continue;
-        }
-        if bad {
             continue;
         }
         let map = |n: &str| names.iter().position(|x| *x == n).map(|i| i as u8);
