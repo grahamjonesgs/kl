@@ -47901,3 +47901,517 @@ gate and its own review.
    in `U` may refuse programs rustc accepts that use TH's facts after a
    setter (a tuple holding the struct and a writable view). No probe has
    one; the corpus run will show.
+
+### 38.37 LT2u: a program's own generic code with plain views (LT2u-0, the design)
+
+LT2 admitted a plain view type argument (a PVA, §38.29.2: view-like, not
+closure-held only) only into klc's audited library set (LD220). LT2u
+admits PVAs into a program's templates, generic types, generic `impl`s
+and function values, and into klc's templates outside the set. This is
+the design, before any build, on branch `lt2u` from lt1p 576aa18 (LT1+'s
+design, unbuilt). Decisions are LD600–LD627. Probes are in
+~/.cache/kl-lt2u-tmp/probes (`new.py` and `gen.py` write each `NAME.kl`
+and its Rust twin `NAME.rs`; `run.py` builds both with klc-main-6626 and
+rustc 1.99.1, beside LT2u's expected verdict; `results.txt`). Concrete
+hand-made instances of the review's programs, the premises below, are in
+~/.cache/kl-lt2u-tmp/premise (`m01`–`m22`).
+
+**Up front.**
+- **The core answer: each PVA instance is checked, as concrete code**
+  (LD601). The template is checked once, as main checks it (`T` opaque),
+  and then each instance with a PVA is checked as if written by hand:
+  its types, its operations, own.rs and borrow.rs. Callers are checked
+  once, before mono, against the instance's signature, which is the
+  template's with each type parameter given a lifetime label of its own
+  (`'T`). They are never checked again.
+- **Corpus** (§38.37.1): 91 programs. 25 wins (rustc accepts), 38
+  soundness (rustc refuses; all refused: 33 by LT2u's rules, 5 by LT2's
+  as before), 16 costs,
+  12 governing. Main refuses all 79 non-governing ones. No new Kl-only
+  program is in the corpus; one Kl-only class is expected (LD622).
+- **Size: ≈ +2,700** (≈ +2,250 src, ≈ +450 unit tests); range +2,000 to
+  +3,600. There was no estimate; the instance walk (G2b) is the least
+  estimable part (§38.37.5).
+- **Closures returning views are not LT2u's** (LD615).
+- **Seven dependencies on LT1+**, each named (§38.37.8).
+
+#### 38.37.1 The corpus
+
+`main` = klc-main-6626. It refuses every W, S and C program, most with
+U's "`X` is a view, and a type parameter stands for a type that can be
+stored". rustc's verdicts are as the categories say, with no exception
+(`results.txt`).
+
+| Group | Programs | rustc | LT2u | By |
+|---|---|---|---|---|
+| core.md B1–B9 (core01–core11) | b01–b11 | ref 11 | ref 11 | b01, b02, b08, b09: G2c (own.rs, E3′ at the instance; premise m01, m02, m09, m21); b04, b05: G2d (`s`'s label isn't `'T`); b06: G2d (LT1x (f) / F1 (b) at the instance); b07, b10: G4 (premise m07, m10); b03: LT2's R3′; b11: LT2's R9 |
+| LT2's 18 "refused by scope" | l_s01, s02, s04–s10, s12, s18, s20, s20b, s21–s25 | ref 18 | ref 18 | s01, s02: G3; s04–s06: G2b (LT-S rule 2, a closure capture); s07: G7; s08, s09, s20, s20b: G4; s10, s21, s22: G2c (E3′); s24: G3 (`'T: 'static`); s25: G2b (LD71); s12: R1 (LT2w); s18: R8; s23: `Ev::Args` |
+| LT2's former wins | l_w10 `largest`, w11 `id`, w12 `count_all(v.iter())`, w13, w14, w18 `Pair<str>`, w21 | acc 7 | **acc 7** | G1–G4 |
+| LT2's costs now won | l_c07 (`T: 'static`, a literal), l_c08 (`swap` of `*T`), l_c10 (`Sink<T>`) | acc 3 | **acc 3** | c07: G3 (LD31 by loans); c08, c10: G5 + LT1+ (F4, F7) |
+| new wins | u_w01–w12, w14–w16 | acc 15 | **acc 15** | written `Pair<str>` (w01), a concrete signature `fn f(p: Pair<str>)` (w02), a generic method (w03), a generic enum (w04), two classes apart (w05), classes linked by a bound (w06), `T: 'a` (w07), R4's `put<T>` of a view struct (w08, LT1+), LD43's copy (w09), a function value (w10), `Wrap<D>` alive (w11), `[dyn]*const i64` in a template (w12), `iter.Iter<str>` written (w14), a program `impl<T: Display> Show for Wrap<T>` reached through a bound (w15), recursion (w16) |
+| new soundness | u_s01–s09 | ref 9 | ref 9 | s01: G2d (help `T: 'a`); s02, s03: G3; s04: G5's flow; s05: G5 by signature (Rust's invariance); s06: G6; s07: G2b; s08: G3; s09: G2c |
+| costs | l_c01 peek, c04, c05, c11, c12; r_c02 `sort_by_key`, r_c04 `map(\|p\| p.name)`, r_g06, r_g07; u_c01, c02, c04, c05, c08, c09, c13 | acc 14 (2 no twin) | ref 16 | §38.37.2's costs list |
+| governing | l_g01–g06, l_w01, l_w26, r_g04, r_g05, u_g01, u_g02 | acc | acc, unchanged | never admitted (§38.37.3) |
+
+**Costs (refused, rustc accepts):**
+- E3′, LT2x's: a non-static `str` into a template's `[dyn]T`
+  (l_c04, l_c05, u_c13).
+- `&x` of a `T` local with `T = str`, and `peek`'s `*const T`, until F8
+  by substitution is designed (LD612; u_c01, l_c01).
+- A closure in a template capturing a PVA value (u_c02, LD619).
+- A PVA beside a closure-held argument (u_c04, LD619).
+- A view as a trait's argument or default (u_c05, r_g06, r_g07, LD606).
+- A function value of a callee with an F4 destination (u_c08, F6).
+- A bound constructor from another view argument (u_c09): Rust needs a
+  trait lifetime (`Parse<'a>`), which Kl hasn't (LD18).
+- Writable PVAs (l_c12, LT2w).
+- A view in a binding (l_c11, LD211).
+- `sort_by_key` on `[dyn]*const i64`: slice.kl's raw forms, G2b (r_c02).
+- Closures returning views (r_c04, LD615).
+
+#### 38.37.2 The rules
+
+The functions cited are main 835d094's: check/generic.rs `targs_ok`,
+names.rs `type_arg_ok` (:897), check/plainargs.rs (`is_pva`, the set),
+mono.rs `instantiate`, `admitted_instances`, `backstop`, `recheck`
+(:199), names/regions.rs `FnRegions` (:37), types.rs `struct_instance`
+(:3430), `lts_elem` (:557), `view_struct` (:680).
+
+**G1. Admission** (LD600, LD606, LD607, LD618–LD620). Where main reports
+U's refusal for a read-only PVA (`pva_writable` false, LT2's R1), LT2u
+admits and records it (`Program.admitted`, a new kind `Own`, LD221's
+record):
+- calls of a program's generic function, generic method, or generic
+  `impl`'s method, with the `impl`'s parameters as `Self` binds them
+  (LD225); and explicit type arguments;
+- calls of klc's templates outside LT2's set (LD617);
+- function values (`H::FuncRef` with PVA arguments);
+- generic struct and enum literals and inferred types; written types
+  in signatures, `let`s and the fields of view structs (`Pair<str>`,
+  `iter.Iter<str>`);
+- a program's generic `impl` for klc's view structs (LD413 lifted).
+
+Kept refused: writable PVAs (LT2w); bound arguments, trait defaults and
+`dyn` arguments with a view (LD606); a call or type whose type arguments
+hold both a PVA and a closure-held view (LD619); `dyn` coercions of a
+view instance (LD415 kept); bindings (LD211). LT2's set keeps LT2's
+path: a call into the set is LT2's admission, as on main (LD617).
+
+Soundness: G1 only admits; every check is G2–G7's.
+
+**G2. The instance check** (LD601, LD602, LD609–LD611, LD621). mono's
+`admitted_instances` gains the `Own` records, reached as LT2's flag is,
+through calls, trait dispatch, drop glue and closure bodies. Every
+admitted instance outside LT2's set, with a PVA argument, is checked as
+concrete code, after `instantiate` (where LT2's backstop runs, which it
+replaces for these):
+- **(a) Types** (LD609). Every type in the instance (parameters, result,
+  locals, expressions, and the fields of the struct instances they
+  hold) is one concrete code may form: each view in it is reached by
+  `view_targets`, or is a bare `str` at an E3′ storage position. With G4
+  this refuses a view under a non-rule-1 owner, `*const *const i64`
+  (names.rs's rule), and a PVA in a raw pointer's or a `fn` type's
+  target. The error is names.rs's text, at the template's span.
+- **(b) Operations** (LD610). A walk of the instance's body, with an
+  exhaustive `match` over every `ExprKind` (68, no wildcard arm). A node
+  whose operand or result type holds a view takes check.rs's concrete
+  gate for that kind, factored from check.rs into a function of HIR and
+  types:
+  - `A::AddrOf`'s view rules (:5147–:5229);
+  - `take` (:3673–:3699) and `free` (:3573, :3871);
+  - LT-S rule 2 on `Unsize` to `box dyn`;
+  - LD71 on `Cast`, `Alloc` and `Free` to and from raw;
+  - the `for` gates (:8352, :8420);
+  - `Slice` of a rule 1 owner, "a view of a view" (:6008);
+  - check/dyn_.rs's coercion gates.
+
+  A closure made in the instance that captures a view is refused
+  (LD619). Device, atomic and register kinds holding a view are refused.
+  Kinds that only read, move or call (`Field`, `Index`, `Call`, `Match`,
+  `Print`, ...) are left to own.rs and borrow.rs, as in concrete code.
+- **(c) own.rs** on the instance (`recheck_funcs`), as concrete code:
+  E3′, static strs, LD31.
+- **(d) borrow.rs** on the instance (`check_funcs`) with its regions (G3),
+  and LT1+'s F1–F5 and F3's passes over the instance set (LD522).
+
+Errors are reported once per template span and instance, with V-a's
+chain note: "in `one<str>`, made for `T = str` here" (the user's call).
+The debug recheck (D19) keeps its differential role for every other
+instance.
+
+Soundness: an instance passing (a)–(d) is a function that concrete code
+could have written: (a) its types, (b) the gates check.rs would have
+applied, (c), (d) main's own judges, against the signature its callers
+use (G3). By main's premise, a concrete function checked against its
+signature, called by callers routed by that signature, is memory-safe.
+The premise programs show the concrete checks refuse the review's
+shapes: m01, m02, m09, m19, m21, m22 (own.rs), m07, m10, m12 (borrow.rs),
+m11 (check.rs's `&`), m13 (the label check) and m18 (names.rs).
+
+**G3. Regions of an instance: one label per class of type parameters**
+(LD603–LD605). For a call with an `Own` admission, the callee's
+`FnRegions` is the template's, plus:
+- **Classes.** Type parameters linked by a bound are one class: `B:
+  Mk<A>`, and `I: Iterator<Item = T>`. A projection `P.A` is in `P`'s
+  class.
+- **Labels.** Each class whose argument holds a PVA gets a lifetime
+  label `'T`. Each view leaf of a substituted PVA is labelled `'T` at
+  every depth (V-b1's "one placeholder per lifetime shares its deeper
+  levels"); a two-lifetime PVA collapses to one label. A bare `str` at
+  an E3′ storage position (the whole element of `[dyn]`, `[N]`, `box`,
+  or the whole target of `*`, `[]const`) is `'static`, as concrete code
+  reads it (`largest(xs: []const str)`, w10).
+- **Outlives.** A written `T: 'a` (Rust's spelling, LT1's parse) gives
+  `'T: 'a`; a written `T: 'static` gives `'T: 'static`.
+- `by_regions` is true.
+
+The caller's `call_shared` (results, `Ev::Static` by LD31) and the
+instance's check (G2d) use the same `FnRegions` value, made once per
+(template, type arguments). The result at a `'T` position routes from
+every argument position labelled `'y` with `'y: 'T`: that is, from the
+class's own arguments.
+
+Soundness: this is LT1's routing argument on a signature concrete code
+could write (`fn mk<'t>(a: str<'t>, b: str<'t>) -> Pair<'t>`). Concrete
+elision would refuse w18 (m16: two view parameters); the label is what
+makes it a signature. Merging linked classes only coarsens the caller's
+routing and loosens the body check by the same amount, so the two still
+agree. A view `T.parse(s)` builds from another parameter is labelled
+`s`'s, and returning it at `'T` fails G2d (b04, u_c09).
+
+**G4. Generic types holding a PVA are view structs** (LD608). A struct or
+enum instance (`struct_instance`, `enum_instance`) whose arguments hold
+a PVA, formed at a G1 site or by mono inside an admitted instance, is
+marked `views` (a view struct or enum, VB25), and V-b1's declaration
+checks run on its substituted fields (G2a). `lts_elem` takes marked
+instances, so `[dyn]Wrap<str>` is a rule 1 owner (b10).
+
+Soundness: the marked instance is the struct concrete code would declare
+(`struct Pair<'a> { a: str, b: str }`). Every V-b1 and LT-S rule then
+applies:
+- a `str` field may be non-static (own.rs, s08);
+- drop is a use where drop code runs (VB33, b07, s20b; premise m07);
+- held targets.
+
+Its E3′ fields (`Bag<str>.items: [dyn]str`) stay static, which G2c
+enforces at every instance that fills them (s22).
+
+**G5. Flows by signature** (LD613). At a call with an `Own` admission,
+the callee is treated as flowing into every F4 destination of its
+instance signature, whatever its body does. LT1+'s `Ev::Flow` is emitted
+per destination label, with the sources F4 gives for it. With class
+labels, a `[dyn]T` target labelled `'T` takes the class's arguments, so
+R4 (`put<T>(v: *[dyn]T, x: T)`) is F4 (w08, s04).
+
+The instance's own stores are LT1+'s F1, with F1 (b) and F5 on labels,
+class labels included (`T: 'k` is `'T: 'k`).
+
+Soundness: Rust's invariance (rustc refuses s05, whose body stores
+nothing, and so does LT2u). The caller never depends on the instance's
+body for a flow, so callers checked before mono need no recheck. That
+answers LT1+'s review MINOR 2 (b): "an instance flows iff its template
+does" stops holding, and nothing relies on it.
+
+**G6. Function values** (LD611, LD613). A function value of an admitted
+instance has the instance's concrete `fn` type. Indirect calls route by
+LD36 (every view argument into a view-like result), which is a superset
+of G3's routing. LD36's refusal of a function value with a `'static`
+position covers `T: 'static`. A value of an instance with an F4
+destination is refused (F6's rule, by signature, so it needs no fixpoint:
+u_c08).
+
+**G7. own.rs at the caller.** A `str` in the result of a call with an
+`Own` admission is static only when every argument the result routes
+from (G3) is a static `str` by own.rs. This is own.rs's concrete rule
+for a concrete callee, on the instance's routes (s07).
+
+**LD43's copy** (LD614). A result position labelled `'T` is a **copy** of
+the routed arguments' sets (LD43), not a child. G2d refuses an instance
+whose body returns a child at a `'T` position ("a `T` result must be one
+of the `T`s it was given"). This lets S1's store-back `self.s =
+id(self.s)` pass (w09). Soundness: a copy of the argument's loans is what
+the caller would hold after `let y = x`. A child, which could depend on
+a held writable copy (LT2's s15), is never returned there.
+
+#### 38.37.3 The governing rule
+
+No program main compiles changes:
+- **G1** admits only where main reports U's refusal, or LT2's "not yet:
+  a plain view through a program's template". Main's programs have no
+  `Own` record.
+- **G2–G7** act only on `Own` records and admitted instances, and **G4**
+  only on formations at G1 sites and in admitted instances.
+- `T: 'a` and `T: 'static` are read only in an `Own` call's regions
+  (u_g01). LT2's set and its records are unchanged (l_w01, l_w26).
+- The plain-view instances main makes without U are never admitted:
+  `slice_str`, `vs_self`, `IntoIter<str>`, and projections normalized at
+  mono (r_g05, r_g04, l_g02).
+- borrow.rs, own.rs and mono's checks emit no IR, so `tests/ir.sums`
+  only gains lines.
+
+The check is cmp.py (OLD = klc-main-6626, a maintree from 835d094 and its
+guide), as in every LT step.
+
+**Refused programs whose diagnostics change.** This is the list by the
+rules; cmp.py at each step confirms it.
+- **To tests/run** (rustc accepts): lt2_w10, w11, w12, w13, w14, w18,
+  w21, lt2_c07, lts_template_id_none, viewstructs_storage_q20,
+  lt2_f_v07_generic_fn_iter_param, lt2_f_b01_user_impl_for_iter; and
+  lt2_c08, lt2_c10 at LT2u-c.
+- **Refused, now at the instance or by G3–G5** (rustc refuses): lt2_s01,
+  s02, s04–s10, s20, s20b, s21, s22, s24, s25; lts_template_id_free;
+  lt2_c04 and c05 (E3′'s text).
+- **Refused, new text** (U's "not yet (LT2u)" goes):
+  - lt2_f_v08_copied_prog_impl and lt2_f_h01: from the backstop to G2;
+  - lt3b_m2_adapter_help: LD463's help, reworded (LD625);
+  - the multi-error files generics_infer, generics_decl and
+    viewadapters_plain: their PVA lines lifted, their writable ones get
+    R1's text;
+  - lt2_s23: from U to `Ev::Args`.
+- **Unchanged:**
+  - lt2_s12, c12, s18, c11, c01, c15 and dyn_generic;
+  - gtraits_ops_fail (LD211);
+  - lt3b_m1_own_iter_dyn (LD415);
+  - vareview_esc_t05 (V-a).
+
+About 45 programs.
+
+#### 38.37.4 Invariants for a reviewer to attack
+
+- **V1. No `Own` record in a program main compiles** (G1's sites are U's
+  refusals). Attack: an implicit site (`for`'s `next`, operators, `?`'s
+  `From`) recording where main didn't refuse.
+- **V2. Every admitted instance outside LT2's set is G2-checked.** Attack:
+  an instance reached without the flag: drop glue of a marked struct
+  (`impl<T> Drop for G<T>`), a vtable (LD415 keeps them out), a closure
+  body's instance, a default method of a program trait.
+- **V3. An instance is concrete code.** Attack: an `ExprKind` only
+  templates produce (`LayoutOf`, `AssocConst`, `Retype`, `MoveOut` after
+  substitution), and a check.rs gate not in G2b's list. The list is the
+  build's first commit (as LD60's).
+- **V4. Caller and instance use one `FnRegions`.** Attack: E6-pending
+  results, LT1b-2 splits, a `'T` that should be `'static` (E3′) or the
+  reverse.
+- **V5. Classes.** Attack: two parameters not linked by a bound whose
+  values still meet (a trait's associated constructor `B.from(a)` with
+  `From<A>` written as a supertrait).
+- **V6. LD43's copy:** no child at a `'T` result position.
+- **V7. Flows by signature:** every F4 destination of an `Own` call gets
+  `Ev::Flow`.
+- **V8. G4's marking** covers every formation that holds a PVA in an
+  admitted instance, including mono-time ones. An unmarked `Wrap<str>`
+  would be V-a's view instance, which `holds_held` misses (b07).
+- **V9. LD612:** no instance has a `*str`-like view of a non-`'static`
+  `str`: G2a/G2b refuse them, so LT1+'s F8/F9 modes are never entered
+  by substitution.
+
+#### 38.37.5 Files and sizes
+
+| Step | What, by file | src | unit tests |
+|---|---|---|---|
+| **LT2u-a**: the instance check and labels (functions only) | check/generic.rs and plainargs.rs: G1's call and function-value sites, the `Own` record (+180); names/regions.rs: classes, `'T` labels, `T: 'a` kept (parser.rs, ast.rs) (+240); borrow.rs `call_shared` and own.rs's call arm on instance regions (G3, G7) and LD43's copy (+200); mono.rs: the `Own` flag's reach, the instance pass, errors with chains (+180); check/instances.rs (new): G2a (+120) and G2b's exhaustive walk with the gates factored from check.rs, dyn_.rs and closures.rs (+450); G6 (+50); messages (+60) | **≈ +1,480** | +280 |
+| **LT2u-b**: generic types | types.rs: G4's mark, `lts_elem` (+80); names.rs `type_arg_ok` and V-b1's declaration checks on instances (+140); LD413 lifted (names/traits.rs) (+40); messages (+20) | **≈ +280** | +80 |
+| **LT2u-c**: flows by signature, after LT1+ merges | borrow.rs: G5's `Ev::Flow` at `Own` calls (+80); F1 (b) and F5 on class labels (+30) | **≈ +110** | +40 |
+| **LT2u-d**: tools and guide | §38.37.6 (ide.rs, lsp.rs, lsp_fix.rs, types.rs `iter_fn_help`, names.rs) | **≈ +380** | +50 |
+| **Total** | | **≈ +2,250** | **≈ +450** |
+
+Range: +2,000 to +3,600 in all. G2b is the uncertain line. Its gates
+are about 20 in check.rs plus dyn_.rs's and closures.rs's view gates.
+Factoring them could double it (+450 to +900). If a review breaks the
+walk, LD627's fallback is smaller. Test programs (tests/run, tests/fail,
+the guide's) are counted apart: about 90 programs, +2,000 lines of Kl.
+
+#### 38.37.6 Tests, tools and build steps
+
+- **Unit tests first** (src/lt2u_tests.rs): G1's sites, one accept and
+  one refuse each; G3's classes and labels on `FnRegions` text (w05, w06,
+  w07, w10's `'static`); G2a's types; G2b's walk, one test per gated
+  kind; G4's mark and `lts_elem`; G5's events; LD43's copy; the
+  governing gates (no `Own` record, no mark, no label in a main-shaped
+  program).
+- **tests/run**: the 25 W probes with rustc's output; **tests/fail**: the
+  38 S and 16 C probes, their twins' verdicts in the comment; the edits
+  of §38.37.3.
+- **The corpus**: LT2's LD218 product (shape × PVA kind × follow-up),
+  generated at LT2u-a with the review's shapes (projection results, a
+  trait constructor, `[dyn]Wrap<T>`, `box dyn` of `[dyn]T`, a function
+  value, a drop holder). Target: LT2u accepts no program rustc refuses,
+  and refuses only in this section's cost kinds.
+- **The checks**: cmp.py at each step, cargo test release and debug,
+  vscode-test, tests/ir.sums only gaining, the delta board run.
+
+**Tools (LT3's share, LT2u-d; LD625).**
+- **T1 hover** on an `Own` call or its template name: the instance's
+  signature with its labels. For example: "`mk<str>`: the result views
+  what `a` and `b` view (`'T`)".
+- **T2** errors inside an instance carry LSP related information at the
+  user's call (the chain note).
+- **T3 quick fix** "add `T: 'a`" at G2d's refusal of a `'T` value
+  returned or stored at `'a` (u_s01). It is offered only when the
+  re-analysis passes (LT3b's rule).
+- **T4** LD463's helps: `iter_fn_help` offers `fn f(it: *iter.Iter<X>)`
+  for any element. U's "not yet (LT2u)" texts in names.rs:997,
+  names/traits.rs:781, mono.rs:640 and lsp_iter.rs's `UNWRITABLE` are
+  replaced by the remaining refusals' own texts: R1's (LT2w), LD606's
+  and LD619's.
+- **The guide**: chapter 6's generics section gets "Views through your
+  own generic code" (w11, w18, w07's `T: 'a`, s02's error).
+
+**Build steps** (LD623), each merged on its own and sound alone:
+1. **LT2u-a.** It refuses, until its step lands, every instance type
+   holding a marked-to-be generic instance (G4's, LT2u-b) and every `Own`
+   call with an F4 destination (LT2u-c). Wins: w10–w14, w21, c07, u_w05,
+   w07, w09, w10, w12, w16. Refuses every S: those needing G4 or G5
+   by the two interim refusals.
+2. **LT2u-b.** Wins w18, u_w01–w04, w06, w11, w14, w15.
+3. **LT2u-c**, after LT1p-a and LT1p-b merge. Wins w08, c08, c10;
+   refuses s04, s05.
+4. **LT2u-d.**
+
+#### 38.37.7 Decisions (decided by Claude, for Graham to review)
+
+- **LD600. LT2u's scope** is G1's sites. Why: §38.29.12.1's list, less
+  writable PVAs (LT2w), type-invisible holders (LT2x) and LD606.
+- **LD601. Each PVA instance is checked as concrete code**, not the
+  template once for all views. Why: Kl's checkers are not polymorphic
+  over views. LT2-0's boundary rules drew 13 BLOCKERs, while a
+  per-instance check reuses main's whole concrete argument. Cost: errors
+  are reported at instantiation, and the per-instance check takes
+  compile time (measured on the corpus at LT2u-a).
+- **LD602. The template's once-check stays** (main's, `T` opaque). Why:
+  it keeps main's errors at the definition, and its drop plans and moves
+  are no looser than an instance's.
+- **LD603. One lifetime label per class of type parameters linked by
+  bounds; projections take their parameter's class; E3′ positions are
+  `'static`.** Why: Rust's "a type parameter carries its own lifetimes".
+  Concrete elision refuses two view parameters (m16). The classes stand
+  in for Rust's unification through `impl`s (w06). Fallback: one label
+  per function (coarser).
+- **LD604. `T: 'a` and `T: 'static` (Rust's spelling) are read for `Own`
+  calls** (`'T: 'a`; LD31 on loans, so a literal passes `T: 'static`,
+  c07). Why: LT1 parsed them for this; LD235 stays for LT2's set.
+- **LD605. Callers route by the instance's regions, made once before
+  mono, and are not rechecked.** Why: the caller needs only the
+  signature; it answers LT1+'s review MINOR 2 (b) without a recheck.
+- **LD606. Views as a trait's argument, a trait's default or a `dyn`
+  argument stay refused.** Why: these are `impl` headers with views
+  (LD211, LD35's compare unbuilt) and type-invisible holders (LT2x).
+  Cost: u_c05, r_g06, r_g07.
+- **LD607. Written types with a PVA are admitted** (signatures, `let`s,
+  view structs' fields). Why: G4 makes them concrete types, and w01,
+  w02, w14 need them.
+- **LD608. A generic struct or enum instance holding an admitted PVA is
+  a view struct or enum.** Why: it is the concrete declaration, so V-b1
+  and LT-S cover drops (b07), fields (s08) and owners (b10). LT2's
+  "view instance" reading missed drops.
+- **LD609. Every type in an instance must be one concrete code may
+  form.** Why: B3's and B7's holes were types the concrete predicates
+  misread; formable types are read rightly (m10).
+- **LD610. check.rs's view gates are replayed on instances by an
+  exhaustive walk; an unclassified kind refuses.** Why: the gates run
+  on the template, where `T` is opaque (m11's `&x`). Rust's exhaustive
+  `match` makes the list checkable.
+- **LD611. own.rs and borrow.rs check `Own` instances as user-facing
+  checks** (D19's recheck promoted for them). Why: it is concrete code's
+  argument; the debug-only recheck stays for the rest.
+- **LD612. No F8 form arises by substitution:** `&x` of a `T` local
+  holding a `str`, `*const T` of a plain view (`peek`). Why: LT1+'s F8
+  and F9 key on source forms per program, and its review's BLOCKER 1 is
+  open. Refusing these keeps instances out of those modes. Cost: u_c01
+  and l_c01, for a later step once LT1p-0b settles F8.
+- **LD613. An `Own` call flows by signature into every F4 destination,
+  and R4 becomes F4 with class labels.** Why: Rust's invariance (s05).
+  Callers then never depend on an instance's body.
+- **LD614. LD43's copy: a `'T` result is a copy; G2d refuses a child
+  there.** Why: S1's store-back (w09); a copy is the caller's own `let y
+  = x`.
+- **LD615. Closures returning views (LD17) are a later step, not
+  LT2u's.** Why: they are a rule on closure bodies, which are concrete
+  code checked before mono by V-a's machinery. They need a closure
+  result-routing (elision) rule and a re-audit of LT2's set for `map`'s,
+  `filter_map`'s and `fold`'s `B` as a PVA. LT2u's instance check
+  doesn't reach them, though G3's labels make the later step smaller.
+  Cost: r_c04.
+- **LD616. `Peekable.next_if` is checked as any library template
+  outside the set (G2), its closure parameter by LT2's R9 from an `Own`
+  call's hint. `peek` waits for LD612.** Why: `next_if`'s closure can't
+  deliver a view (LD228); `peek`'s result is an F8 form. (`next_if` is
+  probed at LT2u-a.)
+- **LD617. klc's templates outside LT2's set take G2; LT2's set keeps
+  LT2's path. The backstop stays only as a klc-bug assertion** (an
+  admitted instance in neither path). Why: one argument for all Kl code;
+  LT2's programs are compiled by main and must not change. Cost: r_c02
+  (slice.kl's raw forms).
+- **LD618. LD413 is lifted** (a program's `impl<T> Tr for iter.Iter<T>` is
+  G2-checked). **LD415 is kept.** Why: G2 checks the `impl`'s instances;
+  a vtable's routing is the trait's, which G3 doesn't give.
+- **LD619. A closure capturing a PVA value in an instance, and a PVA
+  beside a closure-held argument, are refused.** Why: V-a's verdicts are
+  computed before mono with `T` opaque (VA30). Cost: u_c02 and u_c04.
+- **LD620. Writable PVAs stay LT2w's, and type-invisible holders LT2x's.**
+  Why: the brief.
+- **LD621. Errors are reported once per template span and instance, with
+  the chain note.** Why: V-a's form; rustc reports at the definition,
+  which Kl can't (LD601).
+- **LD622. Kl-only: none in the corpus; one class is expected.** In it,
+  an instance calls a selected `impl` whose signature routes less than
+  its trait's, and the template is accepted for that instance while
+  rustc, which checks by the trait's signature, refuses it. Why it is
+  memory-safe: the `impl`'s body is checked against its own signature
+  (LT1), and the instance is concrete code calling it. It is probed at
+  LT2u-a.
+- **LD623. Four build steps:** LT2u-a (functions), LT2u-b (types),
+  LT2u-c (flows, after LT1+), LT2u-d (tools). Why: each is sound alone,
+  and the governing risk (V1, V8) lands in a and b.
+- **LD624. The LT1+ dependencies are named** (§38.37.8) and reconciled
+  after LT1+ merges. Why: the brief.
+- **LD625. Tools:** hover of an instance's labels, the chain as related
+  information, the quick fix `T: 'a`, and LD463's help reworded. Why: the
+  labels have no syntax at the call, so the tools show them.
+- **LD626. The guide's "Views through your own generic code".** Why: the
+  form users meet first (`id`, `Pair<str>`).
+- **LD627. Fallbacks:**
+  - G2b: refuse every gated kind on a PVA-made view;
+  - G3: one label per function;
+  - G4: refuse generic types with PVAs (the LT2u-a form).
+
+  Why: a review that breaks one has a smaller sound form.
+
+#### 38.37.8 Dependencies on LT1+ (to reconcile with LT1p-0b)
+
+1. **F1 (b) and F5 on any label** (its review's MINOR 2 (a)). G3 makes
+   `T: 'k` a label fact, `'T: 'k`. LT1+ must phrase them on labels, not
+   on written lifetimes.
+2. **F4's routing by signature** (§38.35.2). G5 needs it as designed. A
+   body-exact F4 would still need a by-signature form for `Own` calls.
+3. **F3 and mono** (MINOR 2 (b)). G5 doesn't use F3 for `Own` calls. The
+   instances' own inner calls use F3's passes at mono (LD522).
+4. **F6 after the fixpoint** (BLOCKER 2, MINOR 2 (e)). G6's own gate is by
+   signature and needs no fixpoint. A `FuncRef` of a flowing concrete
+   function inside an instance needs LT1p-0b's post-pass to cover
+   instances.
+5. **F8 and F9's per-program mode** (BLOCKER 1, MINOR 2 (c) (d)). LD612
+   adds no F8 form by substitution. In a program with source F8 forms,
+   own.rs's per-program reading (the review's fix 1) must also apply to
+   instance bodies, since G2c runs own.rs there. The per-program key
+   must be the user's source forms only.
+6. **F7** (LD78 and LD59 lifted) for w08 and c08, and MINOR 1's swaps.
+7. **LT1+'s probes rerun on instances**: LT1+'s w13 and s15 as
+   `put<T>`, at LT2u-c.
+
+#### 38.37.9 The least-certain parts
+
+1. **G2b's walk**: the gates' factoring out of check.rs, its size, and
+   its completeness (V3).
+2. **Drops in instances.** The template's drop plan is applied in the
+   tree before mono. borrow.rs on an instance must read those drops as
+   uses for a marked view struct (b07, s20b). The debug recheck already
+   runs borrow.rs on applied trees, but not with drop code that reads
+   views.
+3. **G4's marking** of mono-time formations (V8), and a `StructId`
+   shared with main's paths in a program that has both.
+4. **Labels with LT1b-2's splits and E6-pending results** (V4).
+5. **Compile time and error quality** at instantiation (LD621), measured
+   on the corpus.
+6. **LT1+'s answers** (§38.37.8), especially BLOCKER 1's mode on
+   instances.

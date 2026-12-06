@@ -2542,6 +2542,53 @@ provenance note) and the guide's "Setters" and "Pointers to views".
   writable views behind views wait for LT2w; trait methods that flow, a
   later step.
 
+**LT2u designed** (LT2u-0, 2026-12-06, branch `lt2u` from lt1p 576aa18;
+plan §38.37, LD600–LD627, decided by Claude for Graham to review; not
+reviewed yet). A program's own templates, generic types, generic `impl`s
+and function values take read-only plain views (and klc's templates
+outside LT2's audited set).
+- **The core answer:** each plain-view instance is checked as concrete
+  code. The template is still checked once, as on main. Then each
+  instance takes:
+  - G2a: its types must be ones concrete code may form;
+  - G2b: check.rs's view gates, replayed by an exhaustive walk;
+  - G2c, G2d: own.rs and borrow.rs.
+
+  Callers route by the instance's signature, made once before mono: the
+  template's, with one lifetime label per class of type parameters
+  linked by bounds (G3; `T: 'a` and `T: 'static` now read, Rust's
+  spelling). They are never rechecked.
+- **Other rules:** generic instances holding a plain view are view
+  structs (G4). A call flows by signature into every writable
+  destination (G5: R4 becomes LT1+'s F4). Function values are LD36 on
+  the instance (G6). A bare-`T` result is a copy (LD43).
+- **Corpus** (~/.cache/kl-lt2u-tmp/probes): 91 programs with Rust twins.
+  - 25 wins, among them LT2's seven former wins and `put<T>`;
+  - 38 soundness, all refused, the review's B1–B9 included;
+  - 16 costs;
+  - 12 governing.
+
+  There is no new Kl-only program; one class is expected (LD622).
+- **Costs:**
+  - E3′'s non-static `[dyn]str` (LT2x);
+  - `&x` of a `T` local holding a `str`, and `peek` (no F8 form by
+    substitution, LD612);
+  - closures capturing a plain-view value in a template;
+  - views as trait arguments;
+  - writable views (LT2w).
+
+  Closures returning views are a later step (LD615).
+- **Governing:** every rule keys on a new admission record made only
+  where main reports U's refusal. About 45 tests/fail programs change
+  (12 move to tests/run).
+- **Size** ≈ +2,250 src and +450 unit tests (≈ +2,700), range +2,000 to
+  +3,600; there was no estimate. Four steps: LT2u-a (functions), LT2u-b
+  (types), LT2u-c (flows, after LT1+), LT2u-d (tools).
+- **Least certain:** the walk's gates; drops in instances; the marking
+  of mono-time formations; labels with LT1b-2's splits.
+- **Seven dependencies on LT1+'s answers** (LT1p-0b: its review's
+  BLOCKERs 1 and 2 and MINOR 2) are named in §38.37.8.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
