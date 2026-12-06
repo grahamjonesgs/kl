@@ -47545,7 +47545,11 @@ BLOCKER, 3 MINOR). v01–v03 and c11 are in the corpus.
 | BLOCKER C, a writable F8 position nested in a by-value parameter or result (v10) | writable F8 positions only at the top, a signature check in names/regions.rs; v10 a refused test | F8, LD545 |
 | NIT, `loop`'s `break` values | named in the join rule | F8 |
 
-### 38.37 LT2u: a program's own generic code with plain views (LT2u-0, the design)
+### 38.37 LT2u: a program's own generic code with plain views (LT2u-0, the design; LT2u-0b, the answers)
+
+*LT2u-0b* answers the design review (§38.37.10) after merging LT1+'s
+settled design (lt1p 2b67077, LD532–LD545), redoes §38.37.8, and adds
+LT2u-e, LT2w-u (§38.37.11). Where §38.37.10 amends a rule, it wins.
 
 LT2 admitted a plain view type argument (a PVA, §38.29.2: view-like, not
 closure-held only) only into klc's audited library set (LD220). LT2u
@@ -47567,16 +47571,14 @@ hand-made instances of the review's programs, the premises below, are in
   once, before mono, against the instance's signature, which is the
   template's with each type parameter given a lifetime label of its own
   (`'T`). They are never checked again.
-- **Corpus** (§38.37.1): 91 programs. 25 wins (rustc accepts), 38
-  soundness (rustc refuses; all refused: 33 by LT2u's rules, 5 by LT2's
-  as before), 16 costs,
-  12 governing. Main refuses all 79 non-governing ones. No new Kl-only
-  program is in the corpus; one Kl-only class is expected (LD622).
-- **Size: ≈ +2,700** (≈ +2,250 src, ≈ +450 unit tests); range +2,000 to
-  +3,600. There was no estimate; the instance walk (G2b) is the least
-  estimable part (§38.37.5).
+- **Corpus** (*LT2u-0b*): 114 programs. LT2u: 26 wins, 48 soundness (all
+  refused), 18 costs, 12 governing; LT2u-e: 5 wins, 4 soundness, 1 cost.
+  Main refuses every non-governing one. No Kl-only class (LD642).
+- **Size** (*LT2u-0b*): **≈ +3,740** (≈ +3,190 src, ≈ +550 unit tests),
+  range +3,200 to +4,400; LT2u-e ≈ +750 more (+600 to +1,000), shelvable
+  alone (§38.37.10.4).
 - **Closures returning views are not LT2u's** (LD615).
-- **Seven dependencies on LT1+**, each named (§38.37.8).
+- **Dependencies on LT1+'s settled design**: §38.37.8.
 
 #### 38.37.1 The corpus
 
@@ -47858,8 +47860,8 @@ About 45 programs.
 | **LT2u-d**: tools and guide | §38.37.6 (ide.rs, lsp.rs, lsp_fix.rs, types.rs `iter_fn_help`, names.rs) | **≈ +380** | +50 |
 | **Total** | | **≈ +2,250** | **≈ +450** |
 
-Range: +2,000 to +3,600 in all. G2b is the uncertain line. Its gates
-are about 20 in check.rs plus dyn_.rs's and closures.rs's view gates.
+Range: +2,000 to +3,600 in all (*superseded by §38.37.10.4*). G2b is
+the uncertain line: about 35 gates (§38.37.10.1).
 Factoring them could double it (+450 to +900). If a review breaks the
 walk, LD627's fallback is smaller. Test programs (tests/run, tests/fail,
 the guide's) are counted apart: about 90 programs, +2,000 lines of Kl.
@@ -47957,7 +47959,7 @@ the guide's) are counted apart: about 90 programs, +2,000 lines of Kl.
 - **LD611. own.rs and borrow.rs check `Own` instances as user-facing
   checks** (D19's recheck promoted for them). Why: it is concrete code's
   argument; the debug-only recheck stays for the rest.
-- **LD612. No F8 form arises by substitution:** `&x` of a `T` local
+- **LD612** (*revised by LD633*). **No F8 form arises by substitution:** `&x` of a `T` local
   holding a `str`, `*const T` of a plain view (`peek`). Why: LT1+'s F8
   and F9 key on source forms per program, and its review's BLOCKER 1 is
   open. Refusing these keeps instances out of those modes. Cost: u_c01
@@ -47965,7 +47967,7 @@ the guide's) are counted apart: about 90 programs, +2,000 lines of Kl.
 - **LD613. An `Own` call flows by signature into every F4 destination,
   and R4 becomes F4 with class labels.** Why: Rust's invariance (s05).
   Callers then never depend on an instance's body.
-- **LD614. LD43's copy: a `'T` result is a copy; G2d refuses a child
+- **LD614** (*revised by LD641*). **LD43's copy: a `'T` result is a copy; G2d refuses a child
   there.** Why: S1's store-back (w09); a copy is the caller's own `let y
   = x`.
 - **LD615. Closures returning views (LD17) are a later step, not
@@ -47985,7 +47987,7 @@ the guide's) are counted apart: about 90 programs, +2,000 lines of Kl.
   admitted instance in neither path). Why: one argument for all Kl code;
   LT2's programs are compiled by main and must not change. Cost: r_c02
   (slice.kl's raw forms).
-- **LD618. LD413 is lifted** (a program's `impl<T> Tr for iter.Iter<T>` is
+- **LD618** (*withdrawn by LD637: LD413 is kept*). **LD413 is lifted** (a program's `impl<T> Tr for iter.Iter<T>` is
   G2-checked). **LD415 is kept.** Why: G2 checks the `impl`'s instances;
   a vtable's routing is the trait's, which G3 doesn't give.
 - **LD619. A closure capturing a PVA value in an instance, and a PVA
@@ -47996,7 +47998,7 @@ the guide's) are counted apart: about 90 programs, +2,000 lines of Kl.
 - **LD621. Errors are reported once per template span and instance, with
   the chain note.** Why: V-a's form; rustc reports at the definition,
   which Kl can't (LD601).
-- **LD622. Kl-only: none in the corpus; one class is expected.** In it,
+- **LD622** (*withdrawn by LD642*). **Kl-only: none in the corpus; one class is expected.** In it,
   an instance calls a selected `impl` whose signature routes less than
   its trait's, and the template is accepted for that instance while
   rustc, which checks by the trait's signature, refuses it. Why it is
@@ -48020,32 +48022,41 @@ the guide's) are counted apart: about 90 programs, +2,000 lines of Kl.
 
   Why: a review that breaks one has a smaller sound form.
 
-#### 38.37.8 Dependencies on LT1+ (to reconcile with LT1p-0b)
+#### 38.37.8 Dependencies on LT1+ (*redone in LT2u-0b*, against lt1p 2b67077)
 
-1. **F1 (b) and F5 on any label** (its review's MINOR 2 (a)). G3 makes
-   `T: 'k` a label fact, `'T: 'k`. LT1+ must phrase them on labels, not
-   on written lifetimes.
-2. **F4's routing by signature** (§38.35.2). G5 needs it as designed. A
-   body-exact F4 would still need a by-signature form for `Own` calls.
-3. **F3 and mono** (MINOR 2 (b)). G5 doesn't use F3 for `Own` calls. The
-   instances' own inner calls use F3's passes at mono (LD522).
-4. **F6 after the fixpoint** (BLOCKER 2, MINOR 2 (e)). G6's own gate is by
-   signature and needs no fixpoint. A `FuncRef` of a flowing concrete
-   function inside an instance needs LT1p-0b's post-pass to cover
-   instances.
-5. **F8 and F9's per-program mode** (BLOCKER 1, MINOR 2 (c) (d)). LD612
-   adds no F8 form by substitution. In a program with source F8 forms,
-   own.rs's per-program reading (the review's fix 1) must also apply to
-   instance bodies, since G2c runs own.rs there. The per-program key
-   must be the user's source forms only.
-6. **F7** (LD78 and LD59 lifted) for w08 and c08, and MINOR 1's swaps.
-7. **LT1+'s probes rerun on instances**: LT1+'s w13 and s15 as
-   `put<T>`, at LT2u-c.
+§38.35.8's hand-offs, each taken up:
+- **(a) `T: 'k` in F1 (b) and F5's S1.** LT2u's work, in LT2u-c: a class
+  label `'T` is a lifetime of the instance's `FnRegions`, and a parameter
+  whose template type mentions `T` has `'T` in its own or held set, so F1
+  (b) and F5 read `'T: 'k` from `out` as any label. LT2u-c adds the labels
+  to F1 (b)'s placeholder test and F5's S1 (+60).
+- **(b) A recheck of concrete callers.** None needed: every call of an
+  admitted instance, a concrete caller's (G5) or an instance's inner one
+  (G8, LD629), flows by signature. "An instance flows iff its template
+  does" (LD522) is relied on for no admitted instance.
+- **(c) The per-program key** (LD517) counts the user's source only. LT2u
+  adds no F8 form or position to any instance (LD633), so instances never
+  count.
+- **(d) F9 and LD532's walk over instance signatures.** Not needed: G2a
+  refuses an instance type with an F8 position, and G2b refuses A1–A5 on a
+  place whose type holds a PVA-made view (LD633). An F8 view never becomes
+  a PVA: LD532's walk refuses it as an argument of a template's parameter,
+  which is no F8 position.
+- **(e) F6's post-pass over instances** (LD533) carries G6 (LD630).
+
+Also:
+- **LD532's condition** "F8's pointees have no user `impl`": kept by LD634.
+- **LD542–LD545**: instances have no F8 position, so no static-storage
+  flow destination or writable F8 position arises by substitution.
+- **F4 by signature** (LD502) and **F7** (LD514, LD515, LD542) are used by
+  G5, w08 and c08, as designed.
+- **LD534** (a one-lifetime holder of a writable view): LT2u-e's E2.
 
 #### 38.37.9 The least-certain parts
 
-1. **G2b's walk**: the gates' factoring out of check.rs, its size, and
-   its completeness (V3).
+1. **G2b's walk** (*LT2u-0b*: the per-site table, ~35 gates, V11): the
+   gates' factoring out of typing-time code, its size, and its
+   completeness.
 2. **Drops in instances.** The template's drop plan is applied in the
    tree before mono. borrow.rs on an instance must read those drops as
    uses for a marked view struct (b07, s20b). The debug recheck already
@@ -48056,5 +48067,323 @@ the guide's) are counted apart: about 90 programs, +2,000 lines of Kl.
 4. **Labels with LT1b-2's splits and E6-pending results** (V4).
 5. **Compile time and error quality** at instantiation (LD621), measured
    on the corpus.
-6. **LT1+'s answers** (§38.37.8), especially BLOCKER 1's mode on
-   instances.
+6. **G8's routing** (V10): every inner call's callee classified, and
+   main's exemption instances kept on main's path.
+
+#### 38.37.10 LT2u-0b: the design review's answers
+
+Review: ~/.cache/kl-lt2u-review/review1.md (3 BLOCKER, 3 MAJOR, 5 MINOR, 2
+NIT). Its probes a01–a10 are in the corpus; MINOR 5's costs are u_c14,
+u_c15. Verdicts of all 114 programs on main and rustc:
+~/.cache/kl-lt2u-tmp/probes/results.txt (every W and C program rustc
+accepts, every S rustc refuses, main refuses all but G).
+
+| Finding | Answer | Where |
+|---|---|---|
+| BLOCKER 1, inner calls of an instance lose routing (a01, a01b, a02, a03, a06) | G8: every call inside an admitted instance is routed by its callee's G3 regions, as LT2's admitted call, or by a concrete callee's own; none applies → refuse | G8, LD628, LD629 |
+| BLOCKER 2, function values inside an instance (a06b) | G6 on every `FuncRef` in an admitted instance, in LD533's post-pass | G6′, LD630 |
+| BLOCKER 3, `box` of a non-static `str` (a09) | dyn_.rs:43's gate replayed (fail closed: a parameter's or call's `str` is never `static_str_value`) | the table, LD631 |
+| MAJOR 1, gates keyed on kinds | a per-site table (below); closures returning a PVA-made view refused (a05); typing-time decisions stated | the table, LD631, LD632 |
+| MAJOR 2, dependencies stale | §38.37.8 redone; A1–A5 and F8 positions by substitution refused; LD532's `impl` condition kept | §38.37.8, LD633, LD634 |
+| MAJOR 3, G1's sites | listed by line; LD415's, implicit calls and `insert` kept; LT2-reached program instances defined | G1′, LD635, LD636, LD646 |
+| MINOR 1, LD622 misstated | withdrawn: LD35 gives an `impl` its trait's regions; no witness | LD642 |
+| MINOR 2, `H<'a, T>` (a10) | a marked instance's lifetimes are its written ones and its classes' labels; two is LT1b-2's split | G4′, LD638 |
+| MINOR 3, a07 refused by LD614 | LD614 revised: copies for flat classes, children otherwise; a07 a win | LD641 |
+| MINOR 4, marking time, the debug recheck | marked under `admit_live` before any predicate; `Own` instances join `va` | LD639, LD640 |
+| MINOR 5, unlisted costs | listed, probed (u_c14, u_c15) | §38.37.10.3 |
+| NIT 1, statements and patterns | in the table | the table |
+| NIT 2, the count | ~35 sites; §38.37.9 item 1 | the table |
+
+Also from LT2w's design (§38.38.2 W1, its review's N14): LT2w-a's argument
+rests on LD413's net, so **LD413 is kept** (LD637; LD618 withdrawn).
+
+##### 38.37.10.1 The rules, amended
+
+**G1′. The sites** (LD635). Admit: names.rs:929 (written types);
+check/generic.rs:252 (explicit type arguments), :678 and :766 (`targs_ok`
+at a call, inferred), :724 (`Self`'s and an `impl`'s parameters, LD225),
+:778 (`targs_ok_at`). Keep U's refusal: names/traits.rs:1689 (a bound's
+arguments), :1730 (bindings, LD211), :1996 (trait defaults);
+names/dyntrait.rs:56 (`dyn` bindings, LT2x); plainargs.rs:550 (LT2's set's
+unlisted parameters); check/user_ops.rs:167 (implicit calls: operators,
+`[]`, `?`, LD646); dyn_methods.rs:282 (`insert`); dyn_.rs:286 and :304
+(LD415). Also refused (LD634): a call of a program `impl`'s method reached
+by auto-dereference through an F8 view, when `Self` holds an admitted PVA;
+and every program `impl` for klc's view structs (LD413 kept, LD637).
+
+**G2b′. The per-site table** (LD631, LD632). Every `Diag::error` in check.rs,
+check/*.rs and names/traits.rs whose condition reads view-ness, replayed
+(**R**: the same condition on the instance's types, the same text), or
+refused when its operand holds a PVA-made view (**X**), or a listed cost
+(**C**). The build's first commit is the line-by-line table; by group:
+
+| Site | Gate | |
+|---|---|---|
+| check.rs:3573, :3871; dyn_.rs:429 | `free` of a view | R |
+| check.rs:3673, :3690, :3699 | `take` of a view (slice.kl's `pop`/`remove` reach it: u_c14) | R, C |
+| check.rs:3712/:3723; traits.rs:1453, :1496 | `clone`, `drop`, `forget` of a view | R |
+| check.rs:5147–:5229 (five) | `&` of view-holding places: **main 835d094's text, all of A1–A5** (LD633); `&` of a held target stays allowed (w21) | X |
+| check.rs:5311 | `alloc` of a view | R |
+| check.rs:6008; iter_for.rs:340 | a view of a view (`[..]`, `iter()` of view-holding elements) | R |
+| check.rs:7177, :7189 | `var self` through a temporary or a read-only view | R |
+| check.rs:8111; mono's `check_modes` | binding a whole owning value through a view (NIT 1: pattern modes) | R |
+| check.rs:8352, :8420; iter_for.rs:67, :195, :213, :321 | `for` and `into_iter` over views (u_c15 is main's own) | R |
+| iter_for.rs:328 | `iter_mut()` over view-holding elements | R (LT2w) |
+| iter_for.rs:412 | LT2's admission tests (R1, R6) | R, at G8's set calls |
+| dyn_.rs:36, **:43** (BLOCKER 3), :94, :97 | `box` of a no-size value, of a non-static `str`, of a view | R |
+| dyn_.rs:75, :81, :89; closures.rs:1036, :1054, :1118, :1145 | closures holding or changing views | X (LD619) |
+| dyn_.rs:272, :335, :600, :625 | trait objects of views; moving out of a `box` view | R |
+| dyn_.rs:319 | a `dyn` call (LD415) | R |
+| **closures.rs:766; names/traits.rs:1794** | a closure returning a view (a05) | X, any closure whose result type holds a PVA-made view (LD615's boundary) |
+| closures.rs:1298, :1437–:1478 | function values of closures; calls through views of closures | R |
+| dyn_methods.rs:121 | moving elements out of a `[dyn]` of views | R, C |
+| option.rs:624 | `?` through a view | R |
+| callonly.rs:676, :777, :793 | V-a's closure-held keepers | R (no PVA beside them, LD619) |
+| names/traits.rs:2714 | an associated type's value | R |
+| check.rs:3376, :3379; closures.rs:1045, :1071 | typing-time decisions (lifetime extension, `static_str`, capture modes): **the template's stand** (LD632) | C |
+| `Stmt::Let`, `Assign`, `CompoundAssign`, `Defer` | no gate: own.rs's `Assign` storage check and borrow.rs judge them (NIT 1) | – |
+
+LD632: with `T` opaque, the typing-time decisions take the conservative
+branch (no extension, not a static `str`, by-copy captures refused by
+LD619). borrow.rs on the applied tree reads the un-extended temporary's
+drop as a drop, so a view of it used later is refused: a cost, never a
+hole. A unit test pins it, beside b07's (drops in instances, §38.37.9).
+
+**G6′. Every function value in an admitted instance** (LD630). LT1+'s F6
+post-pass (LD533) walks instances. It also runs G6 there: LD36's
+coverage (a `'static` position refuses) and the F4-destination refusal,
+on the referenced instance's G3 regions (a06b).
+
+**G8. Inner calls of an admitted instance** (LD628, LD629). While G2c and
+G2d check an admitted instance, each call (direct, trait dispatch through
+`vs_impl_fn`, operators, `for`'s `next`, `?`) is routed by its callee:
+- **an admitted instance** (any `FuncId` with an `Own` mark, made per
+  (template, type arguments)): its G3 `FnRegions`, in `sources_of`,
+  `regions_of`, own.rs's `why_call` and `'static`-argument arm, and
+  borrow.rs's `call_shared` (`Ev::Static`, LD31). It flows by signature
+  (G5): no F3 fixpoint is relied on (a02, a03, a06);
+- **a template of LT2's set**: LT2's admitted call: its admission tests
+  replayed on the instance's types (R1, R3′, R6, LD236), R5's child and
+  R7's non-static reading (a01, a01b);
+- **a concrete function**: its own regions, as main;
+- **anything else** (a mono-made instance that is neither, such as main's
+  exemption instances reached from an admitted one): refused, "klc can't
+  route this call in `one<str>`" (fail closed).
+
+Keyed on admitted instances, so main's exemption instances (`slice_str`,
+`vs_self`, `IntoIter<str>`, normalized projections) keep main's path in
+main's programs.
+
+*Argument.* Every call inside an instance is now routed as concrete code
+would route a call of a concrete function with the callee's (G3)
+signature, or as LT2's argument routes a set call. The callee is checked
+against the same regions (G2d). So G2's premise, "an instance is concrete
+code", holds for its calls too.
+
+**LT2-reached program instances** (LD636). A program instance reached
+only from LT2's set (a program `FromIterator`, `Iterator.next` or `Clone`
+`impl` that `collect` or an adapter calls) gets G3's regions from
+(template, type arguments), as an `Own` call would make them, and is
+G2-checked against them. LT2's caller routes the set call's result as R5's
+child of every view-holding argument, a superset. It is refused if its
+signature has an F4 destination other than a `var self` with no other
+view parameter (LT2's caller emits no `Ev::Flow`).
+
+**G4′. Marked instances' lifetimes** (LD638, LD639). A marked instance's
+lifetimes are its declaration's written ones plus the class labels of its
+PVA arguments, merged by class. One makes a one-lifetime view struct; two
+make an LT1b-2 two-lifetime declaration (D3), its fields split by the
+lifetime each is written with (`H<'a, str>`: `d` at `'a`, `x` at `'T`;
+a10). More than two are refused (LT1b-2's limit; a cost). The mark is set
+in `struct_instance`/`enum_instance` while `admit_live` is set, before any
+predicate (`view_like` for `extend_temps`, `lts_elem`) reads the type. A
+unit test checks that `let v = wrapall(..)` is view-like at its `let`.
+
+**LD614 revised** (LD641). A class is **flat** when each of its PVAs holds
+no held level: `str`, `*const X` or `[]const X` with `X` view-free,
+tuples, `Option`s and `Result`s of these. A `'T` result of a flat class
+is a copy (LD43's copy, w09). G2d refuses a child there. A `'T` result
+of any other class (a view struct, `iter.Iter<X>`, a rule 1 owner) is a
+child of the class's argument sets, as LT2's R5 (a07). *Argument.* Through
+a flat PVA no view can be made that isn't a copy of its loans or of a
+type outside the class. A child through a held level (s15's hazard) is
+possible only in a non-flat class, which gets children.
+
+**LD633, no F8 by substitution** (replacing LD612's scope). G2b refuses
+all of A1–A5 on a place whose type holds a PVA-made view, with main
+835d094's texts. G2a refuses any instance type with an F8 position: a
+view whose pointee holds a plain view labelled `'T` and isn't a held
+target (`*const Option<str<'T>>`, `*(str<'T>, i64)`). With LT1+, these
+are its forms; LT2u keeps instances out of LD532's walk and F9.
+
+**The debug recheck** (LD640). `Own` instances join mono.rs `recheck`'s
+`va` set: they and their non-generic callers are not differentially
+rechecked. G2 checks them, and G3 routes their callers.
+
+##### 38.37.10.2 Invariants added
+
+- **V10.** Every call and function value inside an admitted instance is
+  routed by G8 or G6′; the "anything else" arm refuses.
+- **V11.** G2b′'s table covers every view gate (attack: a gate decided
+  while typing, in names.rs, or in a library-only path).
+- **V12.** No instance has an F8 form or position (LD633).
+- **V13.** A flat class's PVAs have no held level (LD641's definition).
+
+##### 38.37.10.3 Corpus and costs, revised
+
+| | LT2u W | S | C | G | LT2u-e W | S | C |
+|---|---|---|---|---|---|---|---|
+| LT2u-0 | 25 | 38 | 16 | 12 | – | – | – |
+| + the review's a01–a10 | +1 (a07) | +10 | | | | | |
+| + MINOR 5 | | | +2 (u_c14, u_c15) | | | | |
+| + LT2u-e (§38.37.11) | | | | | 5 | 4 | 1 |
+| **LT2u-0b** | **26** | **48** | **18** | **12** | **5** | **4** | **1** |
+
+a01–a06b, a09 and a10 are refused by G8, G6′, the table's dyn_.rs:43 and
+G4′. a04 is refused by main's `impl` check (a04g). Costs added:
+- `pop`, `remove`, `swap_remove` at a view-struct `T` (u_c14);
+- a template's typing-time decisions (LD632);
+- a struct with more than two lifetimes after marking (LD638);
+- implicit calls of a program's generic `impl` (`==` on `Pair<str>`,
+  LD646);
+- a program `impl` for klc's view structs (LD413 kept);
+- an inner call to a mono-made instance that is neither admitted nor
+  LT2's (G8's last arm).
+
+u_c15 (`for` by value over `[dyn]T`) is main's own refusal of the
+template, for any `T`.
+
+##### 38.37.10.4 Sizes and steps, revised
+
+| Step | Change against §38.37.5 | src | unit tests |
+|---|---|---|---|
+| LT2u-a | G2b′'s table (+800 for +450; range +700 to +1,000), G8 (+300), G6′ (+50), LD636 (+40), LD641 (+40) | **≈ +2,260** | +380 |
+| LT2u-b | G4′'s two lifetimes (+80), the mark's time (+20) | **≈ +380** | +80 |
+| LT2u-c | (a)'s labels in F1 (b) and F5 (+60) | **≈ +170** | +40 |
+| LT2u-d | – | **≈ +380** | +50 |
+| **LT2u** | | **≈ +3,190** | **≈ +550** |
+| LT2u-e (LT2w-u, §38.37.11) | | **≈ +600** | **≈ +150** |
+
+**LT2u ≈ +3,740** (range +3,200 to +4,400), and **LT2u-e ≈ +750 more**
+(+600 to +1,000). LT2u had no estimate. The review's own figure is +3,300
+to +4,200.
+
+Build order: LT2u-a after LT1+ merges into main; LT2u-e last, after LT2w-a
+(its set) and LT2u-c.
+
+##### 38.37.10.5 Decisions (decided by Claude, for Graham to review)
+
+- **LD628. G8: inner calls of an admitted instance are routed by the
+  callee's G3 regions, as LT2's admitted call, or by a concrete callee's
+  own; otherwise refused.** Why: BLOCKER 1. `sources_of` reads a
+  template's signature, which has no source for `T`.
+- **LD629. Calls of admitted instances flow by signature everywhere; F3's
+  fixpoint isn't relied on for them.** Why: §38.35.8 (b). An inner call
+  flows by substitution, not by its template.
+- **LD630. G6 runs on every `FuncRef` in an admitted instance, in LD533's
+  post-pass.** Why: BLOCKER 2 (a06b).
+- **LD631. G2b is a per-site table of every view gate, each replayed,
+  refused or a cost; it includes the `box` gate and refuses closures
+  returning a PVA-made view.** Why: MAJOR 1 and BLOCKER 3. Gates keyed on
+  calls and names escape a classification by kind.
+- **LD632. Typing-time decisions stay the template's** (lifetime
+  extension, `static_str`, capture modes). Why: each takes the
+  conservative branch with `T` opaque; the cost is listed.
+- **LD633. No F8 form or position arises by substitution** (all of A1–A5,
+  and F8 positions in instance types). Why: MAJOR 2 (1) and (d). LD532's
+  walk and F9 run before mono, on the user's source.
+- **LD634. LD532's condition is kept: no program `impl`'s method is
+  admitted through an F8 view's auto-dereference with a PVA `Self`.** Why:
+  MAJOR 2 (3). Fail closed; the case is rare.
+- **LD635. G1's sites are the listed lines.** Why: MAJOR 3.
+- **LD636. A program instance reached only through LT2's set takes G3's
+  regions and is G2-checked; an F4 destination beyond a lone `var self`
+  refuses.** Why: MAJOR 3. LT2's caller routes children of every view
+  argument, a superset, and emits no flow.
+- **LD637. LD413 is kept** (LD618 withdrawn). Why: LT2w-a's W1 rests on
+  it (§38.38.2, N14); G2 doesn't need it lifted. Cost: `impl<T> Tr for
+  iter.Iter<T>`.
+- **LD638. A marked instance's lifetimes are its written ones plus its
+  classes' labels; two make LT1b-2's split; more refuse.** Why: MINOR 2
+  (a10); a merged single lifetime would refuse a10's sound twin.
+- **LD639. G4's mark is set when the instance is formed under
+  `admit_live`.** Why: MINOR 4. No predicate sees it unmarked.
+- **LD640. `Own` instances join the debug recheck's `va` set.** Why:
+  MINOR 4. Main's differential recheck would route by the template.
+- **LD641. LD614 revised: a flat class's `'T` result is a copy, any other
+  class's a child.** Why: MINOR 3 (a07, the common shape) and w09 both
+  win. s15's hazard needs a held level.
+- **LD642. LD622 is withdrawn: no Kl-only class.** Why: MINOR 1. LD35
+  gives an `impl` its trait's regions; no witness exists.
+- **LD643. MINOR 5's costs are listed and probed** (u_c14, u_c15).
+- **LD644. LT2w-u is LT2u-e, a separate last step, shelvable alone.** Why:
+  the coordinator's ruling; it needs G8 first.
+- **LD645. LT2u-e's rules are E1–E6** (§38.37.11).
+- **LD646. Implicit calls (user_ops.rs:167) and `insert` keep U's refusal
+  at G1's sites.** Inside instances they are G8's calls. Why: MAJOR 3; the
+  operators' G3 routing has no `H::Call` at the caller to hang it on.
+- **LD647. The sizes of §38.37.10.4.** Why: the review's figures, checked
+  against each added rule.
+
+#### 38.37.11 LT2u-e: LT2w-u, writable plain views through a program's templates
+
+A separate last build step (LD644), after LT2w-a (klc's set, W_SET) and
+LT2u-c. It can be shelved without touching LT2u: every rule below keys on
+a writable PVA, which LT2u refuses (R1).
+
+**E1. Admission.** R1 is lifted at G1′'s sites for a program's templates,
+generic types and function values. It stays for LT2's set, whose writable
+admissions are LT2w-a's (W1–W5), and for `box dyn` holders (LT2x).
+
+**E2. Two labels for a writable view of a held target** (`*Words`,
+`*[dyn]S`). The class gets an own label `'T` (the writable view) and a held
+label `'Tᵢ` (what its target holds), as `FnRegions`' own and held sets. A
+flat writable PVA (`*i64`) gets one. *Why:* with one label, every
+`f(&w)` is Rust's `&'a mut S<'a>` (LD534), and `w` would be unusable
+after (e_w05).
+
+**E3. Results.** A `'T` result of a writable class is a reborrow child of
+the argument, as concrete code routes `fn f(x: *i64) -> *i64`, never a
+copy (LD641 is read-only only). So the original's next use ends it (s15's
+reason; e_s01, e_s02).
+
+**E4. Apartness.** `Ev::Args` at an `Own` call covers writable PVA
+arguments, as at a concrete call (e_s03).
+
+**E5. Flows.** G5's F4 destinations include the writable steps inside a
+PVA. `x: T` at `T = *Words` is a destination, its target's positions
+labelled `'Tᵢ` (e_s04).
+
+**E6. Gates.** G2b′'s writable rows are replayed:
+- check.rs:7177, :7189;
+- `take` and `swap` through writable views (F7, LD542);
+- iter_for.rs:328;
+- closures.rs:1036, :1145;
+- LT1x's xpart and TH's apartness (borrow.rs, on the instance, as
+  concrete).
+
+*Argument.* G2's: the instance is concrete code. Concrete borrow.rs already
+judges writable views (TH, LT1x). E2 and E3 make the signature the one
+concrete code would write (`fn f<'p, 'a>(x: *'p Words<'a>)`, a child
+result).
+
+| Probe | rustc | LT2u-e |
+|---|---|---|
+| e_w01 `id(&n)`, e_w02 `count_all(v.iter_mut())`, e_w03 with `map`, e_w04 `Wrap<*i64>`, e_w05 `touch(&w)` then `w.pos` | acc 5 | acc 5 (e_w02, e_w03 with LT2w-a's set) |
+| e_s01 two children of `&n`, e_s02 a read while one lives, e_s03 `pick(&n, &n)`, e_s04 `put(&all, &n)` then a read | ref 4 (E0499, E0502) | ref 4 (E3, E3, E4, E5) |
+| e_c01 a `box dyn FnMut` capturing `total` | acc | ref (LT2x) |
+
+**Costs:**
+- `iter_mut()` over view-holding elements (iter_for.rs:328);
+- a writable PVA holding a `dyn`;
+- LT2u's costs.
+
+**Size ≈ +750** (src +600, unit tests +150; range +600 to +1,000):
+- E6's rows: +250;
+- E2's split labels: +150;
+- E3: +60;
+- E5: +80;
+- admission and texts: +60.
+
+**Least certain:** E2's held label with LT1b-2's splits (a writable view of
+a two-lifetime struct), and E6's xpart at instances.

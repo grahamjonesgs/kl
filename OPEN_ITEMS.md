@@ -2631,6 +2631,23 @@ outside LT2's audited set).
   of mono-time formations; labels with LT1b-2's splits.
 - **Seven dependencies on LT1+'s answers** (LT1p-0b: its review's
   BLOCKERs 1 and 2 and MINOR 2) are named in §38.37.8.
+- **LT2u-0b** (the review's answers, §38.37.10; LT1+'s settled design
+  merged in, §38.37.8 redone):
+  - G8: every call inside an instance is routed by its callee's G3
+    signature, as LT2's admitted call, or as a concrete callee; else
+    refused;
+  - G6 on every function value in an instance;
+  - G2b: a per-site table of ~35 view gates (`box` of a `str`, a closure
+    returning a view);
+  - no F8 form or position by substitution;
+  - G1's sites listed (implicit calls, LD415, `insert` kept);
+  - LD413 kept (LT2w-a relies on it);
+  - LD614: copies for flat classes, children otherwise.
+
+  Corpus: 114 programs (LT2u 26 W, 48 S, 18 C, 12 G; LT2u-e 5 W, 4 S,
+  1 C). Size ≈ +3,740 (+3,200 to +4,400), plus **LT2u-e (LT2w-u,
+  writable views through a program's templates)** ≈ +750, a separate
+  last step that can be shelved alone. Decisions LD628–LD647.
 
 ## 2. Open: the language
 
