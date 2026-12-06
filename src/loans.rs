@@ -1176,6 +1176,7 @@ impl<'a> Loans<'a> {
             Ev::Drop { id, span, call: Some(name), .. } if check && self.live_drops.contains(id) => self.across_call(st, b, i, *span, name, &mut errs),
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
             Ev::Static(v, span, head) if check => self.static_arg(st, *v, *span, head, &mut errs),
+            Ev::Confine(v, span, head) if check => self.confine(st, *v, *span, head, &mut errs),
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
             Ev::Captures(caps, span) if check => self.apart_captures(st, caps, *span, &mut errs),
             Ev::Elems(elems, span) if check => self.apart_elems(st, elems, *span, &mut errs),
@@ -2453,6 +2454,28 @@ impl<'a> Loans<'a> {
         }
     }
 
+    /// X7 (milestone LT2x, plan §38.36.2, LD557): a holder used outside the
+    /// allow-list must hold no loan, but copies of a `'static` placeholder.
+    fn confine(&self, st: &State, v: Var, span: Span, head: &str, errs: &mut Vec<Found>) {
+        let regions = self.prog.regions_of(self.f);
+        for &l in st.get(v) {
+            let ln = &self.loans[l as usize];
+            let ok = match (ln.param, &ln.path.root) {
+                (Some(_), Root::Param(_) | Root::Held(..)) if ln.path.proj.is_empty() => regions.and_then(|r| self.placeholder(r, ln)).is_some_and(|(_, _, ls)| !ls.is_empty() && ls.iter().all(|&x| regions.unwrap().outlives(x, crate::names::regions::STATIC))),
+                _ => false,
+            };
+            if ok {
+                continue;
+            }
+            let what = path_text(self.prog, self.f, &ln.path);
+            let site = self.site_span(l);
+            let d = crate::borrow::confine_diag_pub(span, head, Some(&what));
+            let d = if site == span || site.hi <= site.lo { d } else { d.note(Some(site), "the view is taken here") };
+            errs.push((d, l, 5));
+            return;
+        }
+    }
+
     /// `Ev::Ret` by labels (milestone LT1, plan §38.5.1, LD113): in a
     /// function routed by its lifetimes, every loan a returned view holds
     /// is made through a parameter's placeholder whose lifetimes all
@@ -2999,7 +3022,7 @@ impl<'a> Loans<'a> {
                 Vec::new()
             }
             Ev::Borrow { place, span, .. } | Ev::Read { place, span, .. } | Ev::Write { place, span, .. } | Ev::Move { place, span, .. } => view(place).map(|v| (v, Some(*span))).into_iter().collect(),
-            Ev::Use(v, span) | Ev::Ret(v, span) | Ev::Static(v, span, _) | Ev::Activate(v, span, _) => vec![(*v, Some(*span))],
+            Ev::Use(v, span) | Ev::Ret(v, span) | Ev::Static(v, span, _) | Ev::Confine(v, span, _) | Ev::Activate(v, span, _) => vec![(*v, Some(*span))],
             Ev::Args(args, span) => args.iter().map(|(v, _)| (*v, Some(*span))).collect(),
             Ev::Captures(caps, span) => caps.iter().map(|c| (c.0, Some(*span))).collect(),
             Ev::Elems(elems, _) => elems.iter().map(|e| (e.var, Some(e.span))).collect(),
@@ -3339,7 +3362,7 @@ fn th_vars(ev: &Ev) -> (Vec<Var>, Vec<Var>) {
         Ev::Copy { dst, srcs } => (srcs.clone(), vec![*dst]),
         Ev::Clear(v) | Ev::Param(v, _) | Ev::ParamPart(v, _, _) | Ev::ParamHeld(v, _, _) | Ev::Valid { dst: v, .. } => (Vec::new(), vec![*v]),
         Ev::HeldWrite { new, via, .. } => ([*via].into_iter().chain(*new).collect(), Vec::new()),
-        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) | Ev::Static(v, _, _) => (vec![*v], Vec::new()),
+        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) | Ev::Static(v, _, _) | Ev::Confine(v, _, _) => (vec![*v], Vec::new()),
         Ev::Read { place, .. } | Ev::Write { place, .. } | Ev::Move { place, .. } => (view(place), Vec::new()),
         Ev::Args(args, _) => (args.iter().map(|a| a.0).collect(), Vec::new()),
         Ev::Captures(caps, _) => (caps.iter().map(|c| c.0).collect(), Vec::new()),
@@ -3454,7 +3477,7 @@ fn transfer(ev: &Ev, live: &mut BTreeSet<Var>, drops: &BTreeSet<u32>) {
         Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::ParamHeld(dst, _, _) => {
             live.remove(dst);
         }
-        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) | Ev::Static(v, _, _) => {
+        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) | Ev::Static(v, _, _) | Ev::Confine(v, _, _) => {
             live.insert(*v);
         }
         Ev::HeldWrite { new, via, .. } => {

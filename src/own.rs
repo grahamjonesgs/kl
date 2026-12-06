@@ -16,6 +16,49 @@ pub fn check(prog: &Program, diags: &mut Diags) {
     }
 }
 
+/// What own.rs judges of a function's str holders (milestone LT2x, plan
+/// §38.36.2, X4, LD557, LD587): its `[dyn]str`/`[N]str` locals that may
+/// hold a str that isn't static; the spans of the holder-typed expressions
+/// it judges so (a dynamic local, a `collect`, a literal); and the spans of
+/// the strs stored into a holder local that aren't static (borrow.rs's W4
+/// joins only those).
+#[derive(Default, Debug)]
+pub struct HolderInfo {
+    pub dynamic: Vec<usize>,
+    pub dyn_exprs: std::collections::HashSet<(u32, u32)>,
+    pub nonstatic: std::collections::HashSet<(u32, u32)>,
+}
+
+/// own.rs's judgement of function `id`'s str holders (borrow.rs asks it,
+/// milestone LT2x).
+pub fn holder_info(prog: &Program, f: &Func, id: &dyn Fn() -> usize, recheck: bool) -> HolderInfo {
+    let mut info = HolderInfo::default();
+    let d = prog.defs();
+    // (Only a function with a str holder: most have none.)
+    if !f.locals.iter().any(|l| crate::types::str_holder(&l.ty)) {
+        let mut any = false;
+        walk_block(&f.body, &mut |e| any |= crate::types::str_holder(&e.ty), &mut |_| {});
+        if !any {
+            return info;
+        }
+    }
+    let mut me = StaticStrs::with_mode(prog, f, id(), recheck);
+    me.fixpoint();
+    info.dynamic = (0..f.locals.len()).filter(|&i| me.dynamic[i] && crate::types::str_holder(&f.locals[i].ty)).collect();
+    walk_block(&f.body, &mut |e| {
+        if crate::types::str_holder(&e.ty) && me.why_holder(e).is_some() {
+            info.dyn_exprs.insert((e.span.lo, e.span.hi));
+        }
+    }, &mut |_| {});
+    for (_, x) in me.holder_stores() {
+        if me.why(x).is_some() {
+            info.nonstatic.insert((x.span.lo, x.span.hi));
+        }
+    }
+    let _ = d;
+    info
+}
+
 /// `check` of the functions `ids` only (milestone U: the instances), for
 /// mono.rs's debug recheck (milestone LT3b, G, LD472): a `str` that klc's
 /// owning iterators give (`IntoIter<str>`'s and `BoxIter<str>`'s `next`
@@ -128,8 +171,106 @@ impl<'a> StaticStrs<'a> {
         me
     }
 
-    fn run(mut self, diags: &mut Diags) {
-        // The locals given a value that isn't static, until nothing changes.
+    /// The strs stored into a str holder local (milestone LT2x, X4, LD586):
+    /// exactly `append(&h, s..)` and `push`/`insert` (`insert`'s `vec$`
+    /// whose `let` is `&h`), `h[i] = s`, and the elements of an array
+    /// literal or repeat that a `let` or an assignment gives `h`. Each with
+    /// the holder local. A store through any other view keeps main's error.
+    fn holder_stores(&self) -> Vec<(usize, &'a hir::Expr)> {
+        let f = self.f;
+        let holder = |id: usize| crate::types::str_holder(&f.locals[id].ty);
+        let mut vecs: Vec<(usize, usize)> = Vec::new();
+        walk_block(&f.body, &mut |_| {}, &mut |s| {
+            if let Stmt::Let(v, x) = s
+                && f.locals[*v].name == "vec$"
+                && let H::AddrOf(t) = &crate::borrow::strip(x).kind
+                && let H::Local(h) = crate::borrow::strip(t).kind
+                && holder(h)
+            {
+                vecs.push((*v, h));
+            }
+        });
+        let out = std::cell::RefCell::new(Vec::new());
+        walk_block(&f.body, &mut |e| {
+            if let H::Append(p, xs) = &e.kind {
+                let h = match &crate::borrow::strip(p).kind {
+                    H::AddrOf(t) => match crate::borrow::strip(t).kind {
+                        H::Local(h) if holder(h) => Some(h),
+                        _ => None,
+                    },
+                    H::Local(v) => vecs.iter().find(|x| x.0 == *v).map(|x| x.1),
+                    _ => None,
+                };
+                if let Some(h) = h {
+                    out.borrow_mut().extend(xs.iter().filter(|x| x.ty == Type::Str).map(|x| (h, x)));
+                }
+            }
+        }, &mut |s| {
+            let (h, x) = match s {
+                Stmt::Let(h, x) if holder(*h) => (*h, x),
+                Stmt::Assign(p, x, _) => match &p.kind {
+                    H::Local(h) if holder(*h) => (*h, x),
+                    H::Index(b, _) if x.ty == Type::Str => {
+                        if let H::Local(h) = crate::borrow::strip(b).kind
+                            && holder(h)
+                        {
+                            out.borrow_mut().push((h, x));
+                        }
+                        return;
+                    }
+                    _ => return,
+                },
+                _ => return,
+            };
+            match &x.kind {
+                H::ArrayLit(xs) => out.borrow_mut().extend(xs.iter().filter(|x| x.ty == Type::Str).map(|x| (h, x))),
+                H::ArrayRepeat(y, _) if y.ty == Type::Str => out.borrow_mut().push((h, &**y)),
+                _ => {}
+            }
+        });
+        out.into_inner()
+    }
+
+    /// Is `w` text made from raw memory (milestone LT2x, LD587)? It never
+    /// enters a holder: borrow.rs gives it no loan.
+    fn raw(w: &Why) -> bool {
+        w.what.contains("memory through a raw pointer")
+    }
+
+    /// None if the str holder value `e` (`[dyn]str`, `[N]str`) holds only
+    /// static strs; else what one may view (milestone LT2x, X4).
+    fn why_holder(&self, e: &hir::Expr) -> Option<Why> {
+        match &e.kind {
+            H::Local(id) if self.dynamic[*id] => {
+                let l = &self.f.locals[*id];
+                Some(Why { what: format!("what `{}` holds", l.name), at: Some(l.span) })
+            }
+            H::Call(_, _, _, c) | H::DynCall(_, _, _, c) if self.prog.admitted.call(*c) => self.why(e).or(Some(Why { what: "what klc's library collects".into(), at: None })),
+            H::ArrayLit(xs) => xs.iter().find_map(|x| self.why(x)),
+            H::ArrayRepeat(x, _) => self.why(x),
+            H::Block(b) => b.tail.as_ref().and_then(|t| self.why_holder(t)),
+            H::If(_, t, els) => t.tail.as_ref().and_then(|x| self.why_holder(x)).or_else(|| els.as_ref().and_then(|x| self.why_holder(x))),
+            H::Match(_, arms) => arms.iter().find_map(|a| self.why_holder(&a.body)),
+            _ => None,
+        }
+    }
+
+    /// The locals given a value that isn't static, until nothing changes.
+    /// Has the function a str holder, a local or an expression (milestone
+    /// LT2x)? Most have none, and skip X4's walks.
+    fn has_holders(&self) -> bool {
+        if self.f.locals.iter().any(|l| crate::types::str_holder(&l.ty)) {
+            return true;
+        }
+        let mut any = false;
+        walk_block(&self.f.body, &mut |e| any |= crate::types::str_holder(&e.ty), &mut |_| {});
+        any
+    }
+
+    fn fixpoint(&mut self) {
+        let holders = self.has_holders();
+        let stores = if holders { self.holder_stores() } else { Vec::new() };
+        let holder = |f: &Func, id: usize| crate::types::str_holder(&f.locals[id].ty);
         loop {
             let mut sets: Vec<(usize, &hir::Expr)> = self.whole.clone();
             walk_block(&self.f.body, &mut |_| {}, &mut |s| {
@@ -142,6 +283,16 @@ impl<'a> StaticStrs<'a> {
                     sets.push((id, x));
                 }
             });
+            let mut loops: Vec<(usize, &hir::Expr)> = Vec::new();
+            if holders {
+                walk_block(&self.f.body, &mut |e| {
+                    if let H::ForEach(w, seq, _) = &e.kind
+                        && crate::types::str_holder(&seq.ty)
+                    {
+                        loops.push((*w, seq));
+                    }
+                }, &mut |_| {});
+            }
             let mut changed = false;
             for (id, x) in sets {
                 if self.f.locals[id].ty == Type::Str
@@ -154,11 +305,51 @@ impl<'a> StaticStrs<'a> {
                     self.whys[id] = Some(base);
                     changed = true;
                 }
+                // (Milestone LT2x, X4: a holder local given a dynamic holder.)
+                if holder(self.f, id)
+                    && !self.dynamic[id]
+                    && let Some(w) = self.why_holder(x)
+                {
+                    self.dynamic[id] = true;
+                    self.whys[id] = Some(w.what);
+                    changed = true;
+                }
+            }
+            // (Milestone LT2x, X4: a non-static str stored into a holder local
+            // makes it dynamic; text made from raw memory keeps the error.)
+            for &(h, x) in &stores {
+                if !self.dynamic[h]
+                    && let Some(w) = self.why(x)
+                    && !Self::raw(&w)
+                {
+                    self.dynamic[h] = true;
+                    let base = w.what.split(" (through").next().unwrap_or(&w.what).to_string();
+                    self.whys[h] = Some(base);
+                    changed = true;
+                }
+            }
+            // (A `for` loop's str over a dynamic holder, W6.)
+            for (w, seq) in loops {
+                if self.f.locals[w].ty == Type::Str
+                    && !self.dynamic[w]
+                    && let Some(why) = self.why_holder(seq)
+                {
+                    self.dynamic[w] = true;
+                    self.whys[w] = Some(why.what);
+                    changed = true;
+                }
             }
             if !changed {
                 break;
             }
         }
+    }
+
+    fn run(mut self, diags: &mut Diags) {
+        self.fixpoint();
+        // (Milestone LT2x, X4: stores into a holder local aren't errors,
+        // but raw-made text, LD587.)
+        let local_stores: std::collections::HashSet<usize> = (if self.has_holders() { self.holder_stores() } else { Vec::new() }).into_iter().map(|(_, x)| x as *const hir::Expr as usize).collect();
         let mut errs = Vec::new();
         walk_block(&self.f.body, &mut |e| self.stores_in(e, &mut errs), &mut |_| {});
         walk_block(&self.f.body, &mut |_| {}, &mut |s| {
@@ -174,9 +365,30 @@ impl<'a> StaticStrs<'a> {
                 errs.push((x, self.place_name(p)));
             }
         });
+        // (Milestone LT2x, LD587: in an active function, text made from raw
+        // memory never enters a view struct's or view enum's literal: a
+        // holder could keep it, and borrow.rs gives it no loan.)
+        if self.dynamic.iter().enumerate().any(|(i, &d)| d && crate::types::str_holder(&self.f.locals[i].ty)) || crate::borrow::active_basic(self.prog, self.f) {
+            let defs = self.prog.defs();
+            walk_block(&self.f.body, &mut |e| {
+                let fields: Vec<(&'a hir::Expr, String)> = match (&e.kind, &e.ty) {
+                    (H::StructLit(fs), Type::Struct(id)) if crate::types::view_struct(&e.ty, &defs) => fs.iter().filter(|(_, x)| x.ty == Type::Str).map(|(i, x)| (x, format!("the field `{}.{}`", defs.structs[*id].name, defs.structs[*id].fields[*i].0))).collect(),
+                    (H::Variant(eid, _, xs), _) if defs.enums[*eid].views => xs.iter().filter(|x| x.ty == Type::Str).map(|x| (x, format!("a value of `{}`", defs.enums[*eid].name))).collect(),
+                    _ => Vec::new(),
+                };
+                for (x, dest) in fields {
+                    if self.why(x).is_some_and(|w| Self::raw(&w)) {
+                        errs.push((x, dest));
+                    }
+                }
+            }, &mut |_| {});
+        }
         errs.sort_by_key(|(x, _)| x.span.lo);
         for (x, dest) in errs {
             if let Some(w) = self.why(x) {
+                if local_stores.contains(&(x as *const hir::Expr as usize)) && !Self::raw(&w) {
+                    continue;
+                }
                 let mut d = Diag::error(x.span, format!("can't store this str in {dest}: it views {}, which may not live as long", w.what));
                 if let Some(at) = w.at {
                     d = d.note(Some(at), "declared here");
@@ -293,6 +505,8 @@ impl<'a> StaticStrs<'a> {
         match &e.kind {
             _ if e.ty.is_flexible() => None,
             H::Local(id) if self.dynamic[*id] => local(*id),
+            // An element of a dynamic str holder (milestone LT2x, X4, W2).
+            H::Index(b, _) if crate::types::str_holder(&b.ty) && self.why_holder(b).is_some() => self.why_holder(b),
             H::Slice(b, ..) => match &b.ty {
                 Type::Str => self.why(b),
                 Type::String => Some(Why { what: "a String's bytes".into(), at: None }),

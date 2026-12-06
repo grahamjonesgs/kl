@@ -158,7 +158,7 @@ impl FnChecker<'_> {
                 return Ok(ex(H::Append(Box::new(recv), vec![v]), Type::Unit, span));
             }
             "reserve" => {
-                let n = self.expr_into(&args[0], &I64, &Dest::Arg { func: Some(format!("{shown}.reserve")), param: Some("additional".into()) });
+                let n = self.expr_into(&args[0], &I64, &Dest::Arg { func: Some(format!("{shown}.reserve")), param: Some("additional".into()), callee: None });
                 if n.ty.contains_error() {
                     return Ok(err_expr(span));
                 }
@@ -194,7 +194,7 @@ impl FnChecker<'_> {
                 let n = if m == "clear" {
                     ex(H::Int(0), I64, span)
                 } else {
-                    let n = self.expr_into(&args[0], &I64, &Dest::Arg { func: Some(format!("{shown}.truncate")), param: Some("len".into()) });
+                    let n = self.expr_into(&args[0], &I64, &Dest::Arg { func: Some(format!("{shown}.truncate")), param: Some("len".into()), callee: None });
                     if n.ty.contains_error() {
                         return Ok(err_expr(span));
                     }
@@ -231,7 +231,7 @@ impl FnChecker<'_> {
             }
             "extend_from_slice" => {
                 let want = Type::Slice(Box::new(elem.clone()), View::Const);
-                let xs = self.expr_into(&args[0], &want, &Dest::Arg { func: Some(format!("{shown}.extend_from_slice")), param: Some("other".into()) });
+                let xs = self.expr_into(&args[0], &want, &Dest::Arg { func: Some(format!("{shown}.extend_from_slice")), param: Some("other".into()), callee: None });
                 if xs.ty.contains_error() {
                     return Ok(err_expr(span));
                 }
@@ -273,7 +273,7 @@ impl FnChecker<'_> {
         let ex = |kind, ty: Type| hir::Expr { kind, ty, span };
         let pt = recv.ty.clone();
         let dt = Type::Dyn(Box::new(elem.clone()));
-        let i = self.expr_into(&args[0], &I64, &Dest::Arg { func: Some(format!("{shown}.{m}")), param: Some("index".into()) });
+        let i = self.expr_into(&args[0], &I64, &Dest::Arg { func: Some(format!("{shown}.{m}")), param: Some("index".into()), callee: None });
         let x = if m == "insert" { Some(self.expr_as(&args[1], elem)) } else { None };
         if i.ty.contains_error() || x.as_ref().is_some_and(|x| x.ty.contains_error()) {
             return Ok(err_expr(span));

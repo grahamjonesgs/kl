@@ -29,13 +29,16 @@ impl Mono {
             // (A `box S` of LT-S's rule 1 holds views: milestone LT-S; a
             // `box dyn` never does, below.)
             H::BoxNew(x) if crate::types::lts_elem(&x.ty, &prog.defs()) => {}
+            // (Milestone LT2x, X9, LD566: a box made for a coercion the
+            // checker recorded, a view closure's.)
+            H::BoxNew(_) if prog.admitted.boxed_views.contains(&(e.span.lo, e.span.hi)) => {}
             H::BoxNew(x) => self.no_view_boxed(prog, &x.ty, e.span, diags),
             H::Unsize(x) => {
                 let (Type::DynPtr(dt, v), Type::Ptr(s, _)) = (&e.ty, &x.ty) else {
                     diags.push(Diag::error(e.span, "klc bug: a trait object made from something other than a pointer"));
                     return;
                 };
-                if *v == crate::types::View::Own {
+                if *v == crate::types::View::Own && !prog.admitted.boxed_views.contains(&(x.span.lo, x.span.hi)) {
                     self.no_view_boxed(prog, s, e.span, diags);
                 }
                 self.vtable(prog, s, dt, at, e.span, diags);

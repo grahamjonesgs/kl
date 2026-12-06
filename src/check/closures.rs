@@ -38,6 +38,9 @@ pub(super) struct Frame {
     /// The loops outside it (their labels), which its body can't leave
     /// (plan §30.5.8, JD22).
     pub outer: Vec<Option<String>>,
+    /// Its first local: below it, a capture of an enclosing frame's
+    /// (milestone LT2x, LD577: a `'static` destination for X2).
+    pub start: usize,
 }
 
 /// A closure's result type as its `return`s and `?`s have told it so far
@@ -781,7 +784,7 @@ impl FnChecker<'_> {
         let saved_lost = self.lost_at;
         let start = self.locals.len();
         let key = "probe".to_string();
-        self.closures.push(Frame { count: 0, key: key.clone(), body: usize::MAX, infer: Some(Partial::Unknown), outer: Vec::new() });
+        self.closures.push(Frame { count: 0, key: key.clone(), body: usize::MAX, infer: Some(Partial::Unknown), outer: Vec::new(), start });
         // (Recorded for the language server only once: by the second pass.)
         let (ids, pre, body, _) = crate::ide::unrecorded(|| self.closure_body_in(c, params, None, start));
         let frame = self.closures.pop().unwrap();
@@ -894,8 +897,11 @@ impl FnChecker<'_> {
     /// The parameters' locals, the statements binding their patterns, the
     /// body, and the result type.
     fn closure_body(&mut self, c: &ast::Closure, params: &[Type], ret: Option<&Type>, key: &str, start: LocalId, expected: Option<&Type>, body_id: usize) -> (Vec<LocalId>, Vec<hir::Stmt>, hir::Expr, Type) {
-        self.closures.push(Frame { count: 0, key: key.to_string(), body: body_id, infer: None, outer: Vec::new() });
+        self.closures.push(Frame { count: 0, key: key.to_string(), body: body_id, infer: None, outer: Vec::new(), start });
+        // (Milestone LT2x, X2: a closure's result is `'static`.)
+        let saved = std::mem::replace(&mut self.outer_pos, false);
         let (ids, pre, body, ty) = self.closure_body_in(c, params, ret, start);
+        self.outer_pos = saved;
         self.closures.pop();
         // A body of type `!` takes the expected result, else `()` (JD24).
         let ty = match ty {
@@ -1652,7 +1658,7 @@ impl FnChecker<'_> {
     /// else as given (of those types exactly).
     fn call_args(&mut self, ps: &[Type], args: CallArgs, what: &str, span: Span) -> Option<Vec<hir::Expr>> {
         match args {
-            CallArgs::Ast(a) => self.args(ps, a, what, None, span, None),
+            CallArgs::Ast(a) => self.args(ps, a, what, None, span, None, None),
             CallArgs::Hir(v) => {
                 debug_assert_eq!(v.len(), ps.len());
                 Some(v)
