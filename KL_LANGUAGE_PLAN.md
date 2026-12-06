@@ -47549,7 +47549,8 @@ BLOCKER, 3 MINOR). v01–v03 and c11 are in the corpus.
 
 *LT2u-0b* answers the design review (§38.37.10) after merging LT1+'s
 settled design (lt1p 2b67077, LD532–LD545), redoes §38.37.8, and adds
-LT2u-e, LT2w-u (§38.37.11). Where §38.37.10 amends a rule, it wins.
+LT2u-e, LT2w-u (§38.37.11). *LT2u-0c* answers the verification
+(§38.37.12). Where §38.37.10 or §38.37.12 amends a rule, the later wins.
 
 LT2 admitted a plain view type argument (a PVA, §38.29.2: view-like, not
 closure-held only) only into klc's audited library set (LD220). LT2u
@@ -47571,12 +47572,12 @@ hand-made instances of the review's programs, the premises below, are in
   once, before mono, against the instance's signature, which is the
   template's with each type parameter given a lifetime label of its own
   (`'T`). They are never checked again.
-- **Corpus** (*LT2u-0b*): 114 programs. LT2u: 26 wins, 48 soundness (all
+- **Corpus** (*LT2u-0c*): 116 programs. LT2u: 27 wins, 49 soundness (all
   refused), 18 costs, 12 governing; LT2u-e: 5 wins, 4 soundness, 1 cost.
   Main refuses every non-governing one. No Kl-only class (LD642).
-- **Size** (*LT2u-0b*): **≈ +3,740** (≈ +3,190 src, ≈ +550 unit tests),
-  range +3,200 to +4,400; LT2u-e ≈ +750 more (+600 to +1,000), shelvable
-  alone (§38.37.10.4).
+- **Size** (*LT2u-0c*): **≈ +3,870** (≈ +3,300 src, ≈ +570 unit tests),
+  range +3,300 to +4,500; LT2u-e ≈ +810 more (+650 to +1,050), shelvable
+  alone (§38.37.10.4, §38.37.12).
 - **Closures returning views are not LT2u's** (LD615).
 - **Dependencies on LT1+'s settled design**: §38.37.8.
 
@@ -48226,7 +48227,10 @@ rechecked. G2 checks them, and G3 routes their callers.
   routed by G8 or G6′; the "anything else" arm refuses.
 - **V11.** G2b′'s table covers every view gate (attack: a gate decided
   while typing, in names.rs, or in a library-only path).
-- **V12.** No instance has an F8 form or position (LD633).
+- **V12** (*restated in LT2u-0c*). No instance has an F8 form or
+  position (LD633). The only views of non-static `str`s behind a pointer
+  in an instance are R9's closure parameters, read in place only and never
+  static to own.rs (LD648).
 - **V13.** A flat class's PVAs have no held level (LD641's definition).
 
 ##### 38.37.10.3 Corpus and costs, revised
@@ -48387,3 +48391,85 @@ result).
 
 **Least certain:** E2's held label with LT1b-2's splits (a writable view of
 a two-lifetime struct), and E6's xpart at instances.
+
+#### 38.37.12 LT2u-0c: the verification's answers
+
+Verification: ~/.cache/kl-lt2u-review/verify1.md (1 BLOCKER, 1 MAJOR, 2
+MINOR; review1's findings otherwise closed). v01 (S) and v02 (W) are in
+the corpus: 116 programs, LT2u 27 W, 49 S, 18 C, 12 G.
+
+| Finding | Answer | Where |
+|---|---|---|
+| BLOCKER V1, R9 not replayed at G8's set calls (v01) | G8's set arm replays R9 on the closure body's instance; a G2a row | LD648 |
+| MAJOR V2, LT2u-e: W3/W4, E2's direction | E6 replays W3/W4 at G8's set calls; E2: `'Tᵢ: 'T` only | LD645 revised |
+| MINOR V3, a flat class's set result (v02) | a copy, by LD641's argument | LD641 revised |
+| MINOR V4, the mark; `dyn` and closure calls | the mark is mono's flag; G8 classifies by callee, PVA-free callees as main | LD649 |
+
+**G8's set arm, with R9** (LD648). At an inner call of LT2's set in an
+admitted instance, every closure argument whose parameter's expected type
+is `*const X`, with `X` the item of a PVA (`*const Self.Item`, as
+check.rs:466–483 records at check time), gets R9's record on the closure
+body's instance. Then `r9_walk` (in place only), borrow.rs's held
+placeholder (`Ev::ParamHeld`) and own.rs's R9 `Deref` arm (non-static) run
+on that instance as on a check-time R9 closure. **G2a's row:** a `*const X`
+or `[]const X` whose `X` is a PVA's item, at such a parameter, is not an
+E3′ position: its `str`s are non-static. v01's `out.push(*w)` is then
+own.rs's refusal ("it views what `w` views"), as main's v01m. *Argument.*
+LT2's R9 argument, applied to the same closure at the instance:
+`*const Self.Item` never escapes and its reads are non-static.
+
+**G8's arms, by callee** (LD649). An instance is *admitted* when mono's
+flag marks it: made by an `Own` (or LT2) record, or reached from an
+admitted instance (LD244, LD408). A call inside an admitted instance is
+routed by its callee:
+1. a non-generic function, or an instance whose type arguments hold no
+   PVA (`max<i64>` inside `f<str>`): its own regions, as main;
+2. a template of LT2's set: LT2's admitted call (R1, R3′, R6, LD236, R5,
+   R7, and R9 above);
+3. any other instance whose type arguments hold a PVA: its G3 regions; it
+   is itself admitted, so G2-checked. A `FuncId` main also reaches
+   (`IntoIter<str>::next`) is case 3 in a program with an admission and
+   main's path in main's programs. It may be refused by its raw forms
+   (u_c15's class);
+4. `H::DynCall`: the trait's regions, as main (LD35). A `dyn` made from a
+   PVA-holding value is refused at its coercion (dyn_.rs's rows, LD415);
+5. a closure call: the closure body's instance, routed by its signature
+   as main routes a closure call. Its result can't hold a PVA-made view
+   (LD631), and its parameters are R9's (LD648) or by value;
+6. `H::CallIndirect` of a function value: LD36, the value checked by G6′.
+
+No "anything else" arm remains; an unclassified call is a klc-bug
+assertion.
+
+**LD641 at set calls** (V3). A set call whose view arguments are all of
+flat classes (`a.max(b)` at `T = str`) routes its result as copies of
+them. *Argument:* LD641's. Through a flat PVA, no view can be made that
+isn't a copy of its loans, so a set result at a flat class is a copy (v02,
+`min`, `clamp`). A set call with a non-flat argument (an iterator) keeps
+R5's child.
+
+**LT2u-e** (V2). E6 also replays LT2w-a's W3 (projections seen through at
+the call) and W4 (a writable R9 parameter used only as classified) at
+G8's set calls with a writable PVA, with LD648's R9 replay. E2: the held
+label outlives the own, `'Tᵢ: 'T`, and not the reverse (Rust's
+well-formedness), so E5's sources for `'Tᵢ` don't include `&w`'s own loan
+(LD534 avoided). A unit test pins e_w05's `FnRegions`.
+
+**Sizes.** LT2u-a: +130 (R9's replay at instances +80, G8's arms +40,
+LD641 at set calls +10), with +20 unit tests. LT2u-e: +60 (W3/W4's
+replay). So **LT2u ≈ +3,870** (range +3,300 to +4,500), **LT2u-e ≈ +810**.
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD648. G8 replays LT2's R9 on a set call's closure in an admitted
+  instance, and a pointer to a PVA's item at its parameter isn't E3′.**
+  Why: BLOCKER V1. R9 was a check-time record, so its closures in
+  instances escaped it.
+- **LD649. An admitted instance is one mono's flag marks. G8 routes a
+  call by its callee: PVA-free as main, LT2's set as LT2, a PVA instance
+  by G3, `dyn` by the trait, a closure by its body's instance, a function
+  value by LD36.** Why: MINOR V4. Every callee has one arm, and PVA-free
+  helpers keep main's routing.
+- **LD641** (*revised again*): a set call over flat classes routes copies
+  (v02). Why: MINOR V3; the same argument.
+- **LD645** (*revised*): E6 includes W3 and W4 at G8's set calls; E2 is
+  `'Tᵢ: 'T` only. Why: MAJOR V2.

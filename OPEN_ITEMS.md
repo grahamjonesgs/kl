@@ -2648,6 +2648,14 @@ outside LT2's audited set).
   1 C). Size ≈ +3,740 (+3,200 to +4,400), plus **LT2u-e (LT2w-u,
   writable views through a program's templates)** ≈ +750, a separate
   last step that can be shelved alone. Decisions LD628–LD647.
+- **LT2u-0c** (the verification's answers, §38.37.12):
+  - R9 is replayed on set calls' closures inside instances (v01, LD648);
+  - G8 routes each inner call by its callee: PVA-free callees as main,
+    `dyn` by the trait, closures by their body's instance (LD649);
+  - a flat class's set results are copies (v02);
+  - LT2u-e replays W3/W4, and E2 is `'Tᵢ: 'T` only.
+
+  116 programs. Size ≈ +3,870, LT2u-e ≈ +810.
 
 ## 2. Open: the language
 
