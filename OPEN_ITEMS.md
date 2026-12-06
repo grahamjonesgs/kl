@@ -2505,6 +2505,30 @@ answers:
 Plan sections and decisions: LT1+ §38.35 LD500–LD549; LT2x §38.36
 LD550–LD599; LT2u §38.37 LD600–LD649; LT2w §38.38 LD650–LD699.
 
+**LT2x-0, the design** (branch `lt2x` from main 835d094; plan §38.36,
+LD550–LD575, decided by Claude for Graham to review; nothing built). The
+type-invisible holders: `box dyn Tr` with a body's inferred bound or a
+signature's `+ 'a`, non-static `[dyn]str`/`[N]str` locals (LD25) and
+`collect` into `[dyn]str`.
+- **The model.** Each such value is confined to its function (LD551): it
+  may be moved to a local, read, written, called through, lent as a
+  `*dyn`, dropped, and passed or returned only at a written `+ 'a`
+  (W1–W11). Every other use is a new `Ev::Confine`, refused when the value
+  may hold a loan. That is LD49's value test (LD557).
+- **The gates.** Of the 34 type-keyed gates a holder meets (§38.36.3),
+  none becomes value-keyed: 13 change, and 21 are covered by the
+  confinement. borrow.rs changes only in functions with a form main
+  refuses (LD552), so the governing rule holds by construction.
+- **The syntax.** E8 is Rust's default object lifetime by position
+  (LD553). `+ '_` in a signature keeps main's `'static` (LD554, g01/g02).
+- **The corpus** (~/.cache/kl-lt2x-tmp/probes, 85 programs with Rust
+  twins): 27 accepted, 31 refused by both, 19 costs, 0 Kl-only, 8
+  governing pins.
+- **The size**: ≈ +1,320 in all (checker +915, tools +155, unit tests
+  +250) against the estimate's +490: **2.7× in all, 1.9× like for like.**
+  That is over the 2× line, so the supervisor decides whether to shelve
+  or build with §38.36.8's cuts (LD575).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
