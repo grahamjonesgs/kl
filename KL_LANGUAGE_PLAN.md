@@ -46911,7 +46911,9 @@ problem), and no quick fix that made a refused program. LT3b-6 a06cdb6:
   When the coerced type holds none of klc's (`types::borrowing_iters` is
   empty) dyn_.rs now calls `type_arg_ok` as main did: main's text, the same
   one error (tests/fail lt3b_m1_own_iter_dyn, three errors identical to
-  main's; lt3b_tests `review_minors`).
+  main's; lt3b_tests `review_minors`). The second branch still falls back to
+  the `impl`'s argument for its name (LT3b-8), so no path returns an
+  error expression without a message.
 - **MINOR 2.** Where the refused type argument is given to klc's own
   generic code (`peek`, `extend`, the prelude's `zip` a program overrides),
   a function of the sequence would meet the same refusal inside: LT2u's

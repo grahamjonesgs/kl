@@ -310,7 +310,9 @@ impl FnChecker<'_> {
                                 // program's.
                                 // (Named by the borrowing iterator it holds,
                                 // `iter.Bytes` under `Enumerate<Bytes>`.)
-                                let Some(b) = crate::types::borrowing_iters(&s, &d).into_iter().next() else { return err_expr(span) };
+                                // (Never silent: the first `if` takes a type
+                                // holding none of klc's; this one names `t`.)
+                                let b = crate::types::borrowing_iters(&s, &d).into_iter().next().unwrap_or_else(|| t.clone());
                                 let (ss, bs) = (self.show(&s).to_string(), self.show(&b).to_string());
                                 let head = if s == b { format!("not yet: a trait object of klc's borrowing iterator `{bs}`") } else { format!("not yet: a trait object of `{ss}`: it holds klc's borrowing iterator `{bs}`") };
                                 let storable = |x: &Type| crate::check::ops::storable_arg(x, &d).is_ok();
