@@ -2541,6 +2541,17 @@ provenance note) and the guide's "Setters" and "Pointers to views".
 - **Left for LT2u:** R4 (`put<T>`), LD43's copy, `Peekable.peek`/`next_if`;
   writable views behind views wait for LT2w; trait methods that flow, a
   later step.
+- **LT1p-0b** (the design review, ~/.cache/kl-lt1p-review/review1.md: 2
+  BLOCKER, 3 MAJOR, 5 MINOR, 2 NIT; answered in §38.35.11, LD532–LD540, the
+  section rewritten to ~480 lines). F8 views stay on the direct-call path
+  (BLOCKER 1, LD532); F6's gates after F3's fixpoint (BLOCKER 2, LD533);
+  w18 and lifetimes_xpart_c10 stay refused, as rustc's faithful twin
+  (MAJOR 1, LD534); F1 adds no notes, 35 tests/fail programs change,
+  computed from main's outputs (MAJOR 2, LD535); k01 Kl-only with apartness
+  at each holder (MAJOR 3, LD536); raw-pointer setters already refused
+  (MINOR 5, LD537). Corpus 142 (63 accepted as rustc, 63 refused as rustc,
+  8 costs, 7 governing, 1 Kl-only). Size ≈ +2,010 src, +430 unit (≈ +2,440,
+  1.44×). A verification runs before the build.
 
 ## 2. Open: the language
 
