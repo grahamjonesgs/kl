@@ -2256,6 +2256,28 @@ constructors and two-lifetime values read apart.
     a win with LT1x (w19).
   - The merged column of s26, s27 and s29 now reaches the attack.
   - There are 75 probes.
+- **LT1b-2 built** (2026-12-06, branch `lt1b2`, plan §38.30.15; after
+  merging main 9806873): LT1b2-1 (LT1b-2a, the names), LT1b2-2 (LT1b-2b,
+  the checker, with LT1x's (c′), (g) and re-seeding), LT1b2-3 (ir.sums),
+  LT1b2-4 (messages), LT1b2-5/6 (a doubled error, an unused lifetime
+  refused). LT1b-2c (`klc doc`'s two-lifetime declarations, the hover,
+  the guide's Lifetimes section) waits for LT3a's merge.
+  - Every probe gives §38.30.6's "with LT1x" verdict; tests/run and
+    tests/fail `lifetimes_two_*` (24 + 48). LT1x's c07 is accepted.
+  - The governing rule: cmp.py against main's klc, 0 newly refused, 0 IR
+    differences, diagnostics only in the three programs refused for a
+    second lifetime; the four older corpora identical.
+  - LT1b-2's corpus (212 with Rust twins): 0 refused that rustc accepts;
+    6 accepted that rustc refuses, k01's class (part swaps, LD279).
+  - Decisions LD275–LD281, for Graham to review: a split enum's literal
+    records its other variants empty, split-ness by type with LT1's
+    labels where the signature gives none, the narrowing sites, no
+    narrowing of the held-class part (it accepted what rustc refuses),
+    the swaps Kl-only, nested declarations' lifetimes in fields, an
+    unused declared lifetime refused (rustc's E0392, as V-b1's mark).
+  - Size ≈ +975 src net (estimate ≈ +900), +445 unit tests.
+  - cargo test release 269 + 12,303 passed, debug 269 + 12,303; five board
+    kits built from d24813e (not run).
 
 ## 2. Open: the language
 

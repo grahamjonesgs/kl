@@ -44472,6 +44472,229 @@ tests): the root test replaces "on the destination's path" in the same
 code. There is no new decision. LD267, LD268, LD269, LD270 and LD273 are
 restated as above, so there are **25 decisions** (LD250–LD274).
 
+#### 38.30.15 What was built (LT1b2-1 – LT1b2-6)
+
+*Built on branch `lt1b2` from LT1b2-0c 3b73410 (tag `LT1b2-start`), after
+merging main 9806873 (LT1, OWNFIX, the LT-S follow-ups, LT2, LT1x) as a
+merge commit (f4e2790: only the plan and OPEN_ITEMS conflicted, both
+sides kept; tests/ir.sums as main's, the branch had changed none). One
+commit per step of §38.30.8; LT1b-2c waits for LT3a (below).*
+
+- **LT1b2-1 (LT1b-2a): the names**, the checker reading two lifetimes as
+  one.
+  - names/regions.rs:
+    - `DeclLts` keeps each declaration's lifetimes and computes every
+      two-lifetime declaration's **leaves** (§38.30.2): `positions` finds a
+      written type's view positions as `Walk::walk` does (a view's, a
+      `str`'s but E3′'s static ones, a declaration's declared ones),
+      `lts_in` their lifetimes, and `split_part` splits a part of both
+      lifetimes through tuples and nested two-lifetime declarations by
+      value (their leaves mapped, memoized), refusing anything else.
+    - `decl` (D1): a third lifetime, E7 with two (every view position of
+      a field written, with a fix per name for a lone one), an undeclared
+      or `'static` lifetime, a nested two-lifetime declaration written
+      with one lifetime (`nested_counts`, in any declaration), and "two
+      lifetimes in one place" (x03, its text by `parser::type_text`).
+    - `header` (D2): two lifetimes, a repeated one "not yet" (x04), one
+      of two "write both, or none". `trait_impl`: a two-lifetime type's
+      associated types take no lifetime, written or elided (x05).
+    - `Walk`: `impl_lt` is a list; the `dl.len()` match gains 2 (both or
+      none, e07; E1′'s fresh pair `fresh2`, by declared index); every
+      two-lifetime use it walks is recorded (`seen2`). The receiver's type
+      carries the header's arguments (parser's `own_type`), so `impl<'p,
+      'q> Two<'q, 'p>` binds by position (e10); `impl Two` binds the
+      declaration's names by index.
+    - `FnRegions` gains `split` and `ret_split` (`split_at`: the written
+      type's two-lifetime use, by value or under a `*`/`*const`, whose
+      resolved type is that declaration; a `Self` or a projection isn't
+      split), and `reaches_label` / `ret_lts` for the per-lifetime routing.
+    - E2's "name it" also for a split candidate (e01), E5 (e02, e03),
+      LD136's help naming both of an `impl`'s lifetimes (e06).
+  - names.rs: `Globals::lt_leaves`; hir.rs: `Program::lt_leaves`,
+    `two_lts`, `split_leaves` (LD273: an instance whose type arguments
+    hold a view has none) and `split_ty`.
+  - loans.rs: LT1x's R1 gains (g) (LD268). `Root::Held` carries a
+    lifetime index, 0 everywhere in this step.
+- **LT1b2-2 (LT1b-2b): the checker.**
+  - borrow.rs:
+    - `Ev::Part` gains `narrow` (LD269), set by `narrow_of` (§38.30.13's
+      `part_lt`: through tuples, `Option`s and `Result`s to the first
+      split declaration, the lifetimes of its leaves at, under or around
+      the rest of the path, one or none) at the read of a local's part
+      (`tuple_root`, a temporary's part too), the read through a view
+      (`held_path`), `&` of a part (through a view, of a local, of a
+      temporary) and a pattern's bindings (the binding's variable and its
+      `local_vs` held variable).
+    - `call_shared` (R3): the split arguments of the instance's types
+      (LD273), what a non-split result routes from each narrowed by
+      `narrow_to` to the lifetimes that reach it (`Copy { place_of(v), n
+      }` where the view's own lifetime routes too); V-b1's held-class
+      branch takes the narrowed held set; a split result made per
+      declared lifetime (`call_result` per lifetime, then `Copy`, `Valid`
+      and `Ev::Records`); LD31 per lifetime (each `'static` lifetime's
+      narrowed set), the view's own `'static` lifetime as LT1's. All
+      defined before `Ev::Call` (LD271).
+    - A split enum's variant literal records its other variants' values
+      empty (LD275).
+    - `held_text` and `lt_parts` name a lifetime's parts (`t.y`,
+      `self.{lx, toks}`, `t.B.0`).
+  - loans.rs:
+    - `split_loans`: a split parameter's `Root::Held(p, 0)` and `(p, 1)`,
+      each writable when its lifetime's leaves hold a writable view
+      (`holds_writable` under a `*` view, `view_writes` by value); for a
+      split `ParamHeld` and in place of a split by-value `Param`'s loan.
+      `seed` gives their records (each leaf its placeholder, the parts
+      above the union, the other view holders of those parts empty: a
+      complete family). `held_loans` holds a set; `ret_class` reads it.
+    - `Ev::Part`'s narrowing (after TH's transfer, from the variable it
+      read after `th_direct`'s redirect; `rec`: the longest recorded
+      prefix, or the whole set) and `Ev::Records`' seeding; liveness and
+      TH's reads take `Records`' sources.
+    - `returned_lt` per lifetime (`placeholder`: a split parameter's
+      `Held(p, k)` labelled with its one lifetime, R4; a split result's
+      leaves of each lifetime against that lifetime's label, the loans
+      in no leaf's record against every label), `static_arg` by the same
+      labels.
+    - `cross_part`: (c′) for a split target (the destination at or below
+      one leaf, the value within that lifetime's placeholder; a
+      destination over both lifetimes refused in every build, LD155's
+      release refusal), (g) for a two-lifetime target kept whole (LD267,
+      LD268). `merge` re-seeds a split parameter's records it forgot
+      (LD270).
+  - The probes as tests: tests/run `lifetimes_two_*` (24: the W, accepted
+    E and K probes; each output Rust's twin's, k01's Kl's) and tests/fail
+    `lifetimes_two_*` (47: S, X, C and the refused E probes, each with
+    its message). LT1x's tests/fail `lifetimes_xpart_c07_two_lifetimes`
+    is accepted now (`3 5`, rustc's) and became tests/run
+    `lifetimes_two_w15_c07_q12b`; `lifetimes_syntax` and
+    `viewstructs_mark_forms` expect E7's error for their two-lifetime
+    struct of elided fields in place of "a second lifetime".
+- **LT1b2-3**: tests/ir.sums, +72 lines (the 24 new programs on three
+  targets), every line of main's and of LT1b2-start's kept.
+- **LT1b2-4**: LD139's help writes both lifetimes of a two-lifetime
+  declaration (`-> Two<'a, 'a>`, e04); a split enum's parts are named by
+  variant (`t.B.0`).
+- **LT1b2-5, LT1b2-6**: a field whose nested two-lifetime declaration
+  takes one lifetime gets that error alone (not E7 too); an unused one
+  of two declared lifetimes is refused (LD281; tests/fail
+  `lifetimes_two_unused`); viewstructs_tests' mark test expects E7.
+
+**Sizes** (src, added − removed, against §38.30.8's ≈ +900 and +210 unit
+tests): names/regions.rs +508 −57, borrow.rs +276 −31, loans.rs +263 −44,
+hir.rs +43, names.rs +15 −2, check.rs +2 −1, main.rs +2: ≈ +1,110 −135,
+net ≈ +975; unit tests (src/lt1b2_tests.rs) +445. Test programs: 72 files,
+≈ +1,065 lines. The overrun is regions.rs's (the leaves walk, D1's errors
+and the split positions, ≈ +450 net against ≈ +300): D1's checks needed a
+view-position walk of their own (`Walk` works on signatures, with
+regions, not on fields).
+
+**Decisions taken in the build** (decided by Claude, for Graham to
+review):
+
+- **LD275. A split two-lifetime enum's variant literal records its other
+  variants' values as holding nothing** (`Ev::Made`'s fields gain empty
+  ones). Why: without it, a read of one lifetime of `E.B(s2[..])` finds no
+  record at `A`'s value and takes the whole set (w09's `q`, refused). The
+  entries are exact (the other variants' values hold no view); a join
+  keeps an entry only where both paths have it, as a union, so a value
+  that may be either variant still falls back. Keyed on a split
+  two-lifetime enum, so no other program's events change.
+- **LD276. Split-ness of a placeholder is decided from the type**
+  (`Program::split_ty`, in every function, LD265) **and its labels from
+  `FnRegions::split`**. A parameter split by its type but not by its
+  signature (a `Self`- or projection-typed one, for which `split_at`
+  finds no written use) gets the two placeholders labelled with LT1's
+  whole set (its held set; a by-value one its own set). Why: fail closed
+  where the signature gives no per-lifetime labels; the caller then
+  routes it whole too.
+- **LD277. The narrowing sites built** are the ones §38.30.3 R2 lists
+  (a local's part, a part through a view, `&` of a part, a pattern's
+  payload, a call's routed temporaries) and a temporary's part
+  (`mk(..).x`). The `Part`s inside rule 1 owners (`held_path_lts`,
+  `owner_place`), `swap_views`' and the held-class copy's part aren't
+  narrowed: they keep LT1's whole sets, which only refuses (P6).
+- **LD278. The held-class branch's part isn't narrowed by its own
+  lifetime** (only by the routing, R3). A build that narrowed `Part {
+  r, h, part }` by the part's lifetime accepted, with `'b: 'a`, a getter
+  of the `'b` part at `'a` whose `'a` text was then freed
+  (`two_view_bounded_afree`, rustc E0597): Kl-only precision the design
+  doesn't have, so it was taken out (the corpus found it).
+- **LD279. The corpus's six part-swap programs** (`{two, nest,
+  tup}_{local, ctor}_wrong_swap`: `let tmp = v.x; v.x = v.y; v.y = tmp;
+  r = v.y` with `v.y`'s old text freed) **are accepted, Kl-only, k01's
+  class** (§38.30.12 item 5): the records follow the part assignments, so
+  `v.y` holds `s1`'s view after the swap; rustc gives each field one
+  region and refuses (E0597). Sound by B1 (TH's `ElemAssign` entries).
+  Listed, not fixed.
+- **LD280. A nested two-lifetime declaration in a declaration's field**
+  is written with both lifetimes, or, in a one-lifetime declaration,
+  with none (E7 gives both the one lifetime); one of two is an error in
+  any declaration. A two-lifetime declaration's associated type's
+  elided view is refused as a written lifetime is (x05's rule).
+- **LD281. Each of a declaration's two lifetimes is written on a view a
+  field holds**: `struct P<'a, 'b> { x: str<'a> }` is refused ("`P`
+  doesn't use `'b`: write it on a view a field holds, or remove it"), as
+  V-b1 refuses its mark on a struct holding no view (`struct S<'a> { n:
+  i64 }`) and rustc refuses both (E0392). Told only where no field has
+  an elided view (E7's error) or an undeclared lifetime. Why: a lifetime
+  with no leaves would get a placeholder that never holds a view; the
+  same answer as the one-lifetime rule, and Rust's.
+
+**The checks** (on LT1b2-6 unless said):
+
+- **The governing rule, cmp.py** (~/.cache/kl-lt1b2-tmp/cmp, its own
+  maintree: main 9806873 and its guide's extracted programs; OLD =
+  ~/.cache/kl-batch-tmp/klc-lt1xm, the identical compiler source):
+  - LT1b-2a (5b6e578): 2,235 programs, 13,692 builds, 0 newly refused,
+    0 IR differences; diagnostics differ in three tests/fail programs,
+    each refused for a second lifetime (lifetimes_syntax,
+    viewstructs_mark_forms: E7's error; lifetimes_xpart_c07: refused by
+    (g), LD268). The 11 "run output differs" are cmp.py's noise on both
+    sides (paths.kl prints addresses; ten programs needing C files fail
+    to link with both).
+  - LT1b-2b (743a7d6, the same tree): 0 newly refused, 0 IR
+    differences; diagnostics differ in the same three, c07 now accepted
+    (`3 5`).
+  - (3) A temporary `KLC_LT1B2` count (deleted): over main's tree and the
+    branch's (4,107 programs), the functions with a split placeholder, a
+    narrowing or `Ev::Records` are in the 54 new `lifetimes_two_*`
+    programs and main's c07 only.
+- **Corpora** (OLD against LT1b-2b): the boundary corpus (101), lt-progs
+  (360), the V-b1 corpus (1,200) and LT1x's corpus (388): every program
+  identical (diagnostics, IR, status) and every accepted one runs alike.
+  None of them has a two-lifetime declaration.
+- **LT1b-2's corpus** (~/.cache/kl-lt1b2-tmp/corpus, gen.py and run.py,
+  212 programs with Rust twins: a struct, a nested struct by value, a
+  tuple field and an enum, crossed with a view parameter, a by-value
+  parameter, a method, a local read and a constructor's result, the
+  right, wrong and `'b: 'a`-bounded lifetime, and the `'b` text freed,
+  the `'a` text freed, a part assigned, a swap, a loop): both accept 28
+  with the same output, each clean under `--checked --leak-check`; both
+  refuse 178; Kl refuses none rustc accepts; Kl accepts 6 rustc refuses,
+  LD279's swaps.
+- **The probes** (~/.cache/kl-lt1b2-tmp/probes, 75, and the reviews' r1
+  and r2): every verdict is §38.30.6's "with LT1x" one (the W probes'
+  outputs rustc's), in release and debug builds; m04 (`b 1`), v01 (`x
+  y`) and m01's one-lifetime form are accepted, the other review probes
+  refused. Each soundness probe is refused at compile time, so its
+  `--checked` run is never reached.
+- **Tests** (LT1b2-6 d24813e): `cargo test` release 269 unit + 12,303
+  suite passed, debug 269 + 12,303; tests/ir.sums +72 lines, none changed or
+  removed (against main's and LT1b2-start's). LT1b2-5 and LT1b2-6 came
+  from the release run on LT1b2-4: a unit test's tuple parameter that
+  returned a view, a field told both E7 and the count error, and
+  viewstructs_tests' mark test expecting "a second lifetime".
+- **cmp.py on LT1b2-6**: as LT1b-2b's (0 newly refused, 0 IR
+  differences, the same three diagnostics).
+- **Board kits** built from d24813e (src as now; not run):
+  target/kl-board, target/kl-board-checked, target/kl-board-baremetal,
+  target/kl-board-baremetal-checked, target/kl-native.tar.gz.
+- **Not built: LT1b-2c** (`klc doc`'s two-lifetime declarations: it
+  shows `struct Two<'a>`, the V-b1 mark only; the hover's line for two;
+  the guide's Lifetimes section on two-lifetime structs, drafted in
+  ~/.cache/kl-lt1b2-tmp/guide-two.md with its two examples checked). It
+  is to be built on LT3a's tools once LT3a is merged into main.
+
 ### 38.31 LT-S's follow-ups (LTSfu)
 
 LT-S's fix verification (~/.cache/kl-lts-review/verify2.md, §38.24's
