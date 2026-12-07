@@ -1,0 +1,8 @@
+// Milestone LT2u (plan §38.37.16): the built review's probe v2g_eq_unchecked (no Rust twin); B1: an `==` instance is G2-checked (G2e).
+// V2/V3: is the `eq` instance reached by `==` G2-checked? Its body takes
+// `&` of a `T` place (A1; LD633 refuses it in an admitted instance).
+struct Pair<T> { a: T, b: T }
+impl<T: PartialEq> PartialEq for Pair<T> { fn eq(self, o: *const Pair<T>) -> bool { let r: *const T = &self.a; *r == o.a } }
+fn main() { let s = format("hello"); let p = Pair { a: s[0..2], b: s[1..3] }; let q = Pair { a: s[0..2], b: s[1..3] }; print(p == q, "\n"); }
+
+// error: can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)

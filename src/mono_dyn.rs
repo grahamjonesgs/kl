@@ -72,8 +72,7 @@ impl Mono {
             // (In an instance of a program's template given a plain view,
             // milestone LT2u: G2e's refusal, not a klc bug.)
             if let By::Func(f) = at
-                && prog.admitted.any()
-                && prog.funcs[f].inst.as_ref().is_some_and(|(g, ts)| !prog.funcs[*g].name.starts_with('$') && ts.iter().any(|a| crate::check::plainargs::is_pva(a, &d)))
+                && prog.funcs[f].inst.as_ref().is_some_and(|(g, ts)| !crate::lt2u::lib_template(prog, *g) && ts.iter().any(|a| crate::check::plainargs::is_pva(a, &d)))
             {
                 diags.push(Diag::error(span, format!("a `box` can't keep {}: it is or holds a view (plan §38.37, dyn_.rs's gate)", crate::names::a_code(&crate::types::type_name(t, d, Form::Shown).to_string()))));
                 return;

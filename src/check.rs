@@ -159,7 +159,7 @@ impl<'a> FnChecker<'a> {
             dyn_cast: false,
             outer_pos: false,
             admit_live: None,
-            form_live: false,
+            form_live: None,
             last_call: hir::CallId::NONE,
         }
     }
@@ -1402,8 +1402,9 @@ struct FnChecker<'a> {
     /// A literal of a program's generic struct, or a variant of its generic
     /// enum, is inferring its type arguments (milestone LT2u, G1's type
     /// sites): a read-only plain view among them is admitted, its instance
-    /// marked (G4).
-    form_live: bool,
+    /// marked (G4). The literal's type's parameters: only `targs_ok` for
+    /// those is its (not a call's or a coercion's inside its fields).
+    form_live: Option<Vec<crate::types::ParamId>>,
     /// The id `generic_args` gave the call it checked last (its caller's
     /// `H::Call` takes it: `take_call`).
     last_call: hir::CallId,
@@ -5655,9 +5656,13 @@ impl FnChecker<'_> {
             }
             let vals: Vec<ast::Expr> = ks.iter().map(|&k| fields[k].1.clone()).collect();
             let what = format!("`{}`", self.g.structs[id].name);
-            self.form_live = !self.g.structs[id].name.starts_with('$');
+            // (G1's type site, LT2u: the literal's own type arguments only,
+            // by its parameters; saved and restored around an inner one,
+            // MAJOR 1 of the built review.)
+            let live = (!self.g.structs[id].name.starts_with('$')).then(|| tps.clone());
+            let saved = std::mem::replace(&mut self.form_live, live);
             let r = self.infer(&tps, &tys, &Type::Struct(id), &vals, known, expected, &what, span);
-            self.form_live = false;
+            self.form_live = saved;
             let Some((targs, xs)) = r else {
                 return err_expr(span);
             };
@@ -7621,9 +7626,10 @@ impl FnChecker<'_> {
             };
             let known: Vec<Option<Type>> = written.map_or_else(|| vec![None; tps.len()], |ts| ts.into_iter().map(Some).collect());
             let args = args.unwrap_or(&[]);
-            self.form_live = !self.g.enums[eid].name.starts_with('$');
+            let live = (!self.g.enums[eid].name.starts_with('$')).then(|| tps.clone());
+            let saved = std::mem::replace(&mut self.form_live, live);
             let r = self.infer(&tps, &fields, &ty, args, known, expected, &what, span);
-            self.form_live = false;
+            self.form_live = saved;
             let Some((targs, xs)) = r else { return err_expr(span) };
             let inst = crate::types::enum_instance(eid, targs.clone(), self.g.defs());
             // (G4, milestone LT2u.)

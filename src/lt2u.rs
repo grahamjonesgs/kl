@@ -12,6 +12,42 @@ use crate::hir::{Block, Expr, ExprKind as H, FuncId, Pat, Program};
 use crate::names::regions::{FnRegions, Ret, STATIC};
 use crate::types::{self, Defs, ParamId, Type, View};
 
+/// Is `g` one of klc's library templates (its module's `$` name, or a
+/// function of one of klc's trait `impl`s)? The one test for "klc's
+/// library" (the built review's MINOR 5): mono's admission and backstop and
+/// the debug assertions use it.
+pub fn lib_template(prog: &Program, g: FuncId) -> bool {
+    let n = &prog.funcs[g].name;
+    n.starts_with('$') || n.starts_with("impl#") && crate::check::plainargs::identity(n, &prog.defs()).is_some()
+}
+
+/// A read-only plain view argument: G1's admission and G4's mark take only
+/// these (a writable one is U's, or LT2w's).
+pub fn ro_pva(a: &Type, d: &Defs) -> bool {
+    crate::check::plainargs::is_pva(a, d) && !crate::check::plainargs::pva_writable(a, d) && !types::closure_held(a, d)
+}
+
+/// Does `t` hold, at any depth through type arguments, elements and views,
+/// an instance LT2u marked (G4)? Such a type exists only by LT2u's
+/// admissions (B1 of the built review: klc's instances of it are LT2u's).
+pub fn holds_marked(t: &Type, d: &Defs, depth: usize) -> bool {
+    if depth > 16 {
+        return false;
+    }
+    match t {
+        Type::Struct(id) => d.structs.get(*id).is_some_and(|s| {
+            d.structs.lt2u_marked(*id) || s.tuple && s.fields.iter().any(|(_, f)| holds_marked(f, d, depth + 1)) || s.inst.as_ref().is_some_and(|(_, a)| a.iter().any(|x| holds_marked(x, d, depth + 1)))
+        }),
+        Type::Tagged(id) | Type::Enum(id) => d.enums.get(*id).is_some_and(|e| {
+            d.enums.lt2u_marked(*id) || e.generic.as_ref().is_some_and(|(_, a)| a.iter().any(|x| holds_marked(x, d, depth + 1))) || e.inst.as_ref().is_some_and(|(_, a)| a.iter().any(|x| holds_marked(x, d, depth + 1)))
+        }),
+        Type::Ptr(e, _) | Type::Slice(e, _) | Type::Array(e, _) | Type::Dyn(e) => holds_marked(e, d, depth + 1),
+        Type::DynPtr(..) => false,
+        Type::Fn(ps, r) => ps.iter().any(|x| holds_marked(x, d, depth + 1)) || holds_marked(r, d, depth + 1),
+        _ => false,
+    }
+}
+
 /// The class of each of template `g`'s type parameters (by index in its
 /// `tparams`): parameters linked by a bound (`B: Mk<A>`, `I: Iterator<Item
 /// = T>`) share one (LD603), a projection is its owner's.
@@ -355,7 +391,7 @@ pub fn mark(t: &Type, d: &Defs, depth: usize) {
     if depth > 16 {
         return;
     }
-    let pva = |a: &Type| crate::check::plainargs::is_pva(a, d) && !crate::check::plainargs::pva_writable(a, d) && !types::closure_held(a, d);
+    let pva = |a: &Type| ro_pva(a, d);
     match t {
         Type::Struct(id) => {
             let Some(s) = d.structs.get(*id) else { return };
@@ -367,6 +403,12 @@ pub fn mark(t: &Type, d: &Defs, depth: usize) {
                 let prog_tm = d.structs.get(tm).is_some_and(|x| !x.name.starts_with('$') && x.closure.is_none());
                 if prog_tm && s.closure.is_none() && args.iter().any(pva) && !d.structs.is_views(*id) {
                     d.structs.mark_views(*id);
+                    // (What it holds by value is formed with it: its fields'
+                    // instances marked too, B2 of the built review. Once per
+                    // instance: a recursive type ends here.)
+                    for (_, f) in s.fields.clone() {
+                        mark(&f, d, 0);
+                    }
                 }
                 for a in &args {
                     mark(a, d, depth + 1);
@@ -383,6 +425,12 @@ pub fn mark(t: &Type, d: &Defs, depth: usize) {
                 let prog_tm = d.enums.get(tm).is_some_and(|x| !x.name.starts_with('$'));
                 if prog_tm && args.iter().any(pva) && !d.enums.is_views(*id) {
                     d.enums.mark_views(*id);
+                    // (Its payloads' instances too, B2.)
+                    for v in e.variants.clone() {
+                        for f in &v.fields {
+                            mark(f, d, 0);
+                        }
+                    }
                 }
                 for a in &args {
                     mark(a, d, depth + 1);
@@ -438,6 +486,34 @@ pub fn holds_unmarked_instance(t: &Type, d: &Defs, depth: usize) -> Option<Type>
         Type::Ptr(e, _) | Type::Slice(e, _) | Type::Array(e, _) | Type::Dyn(e) => holds_unmarked_instance(e, d, depth + 1),
         _ => None,
     }
+}
+
+/// Each local pattern `p` binds.
+fn pat_locals(p: &Pat, f: &mut dyn FnMut(usize)) {
+    match p {
+        Pat::Bind(l, _) => f(*l),
+        Pat::At(l, _, q) => {
+            f(*l);
+            pat_locals(q, f);
+        }
+        Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => {
+            for q in ps {
+                pat_locals(q, f);
+            }
+        }
+        Pat::Wild | Pat::Int(_) | Pat::Bool(_) | Pat::Str(_) | Pat::Range(..) => {}
+    }
+}
+
+/// Is `x` (an instance `holds_unmarked_instance` found) given a read-only
+/// plain view (what G4 marks; a writable one is U's or J's)?
+fn unmarked_ro(x: &Type, d: &Defs) -> bool {
+    let args = match x {
+        Type::Struct(id) => d.structs.get(*id).and_then(|s| s.inst.as_ref()).map(|(_, a)| a.clone()),
+        Type::Tagged(id) | Type::Enum(id) => d.enums.get(*id).and_then(|e| e.inst.as_ref()).map(|(_, a)| a.clone()),
+        _ => None,
+    };
+    args.is_some_and(|a| a.iter().any(|y| ro_pva(y, d)))
 }
 
 /// Does a view of type `t` point at what holds a view (a `str` or a
@@ -520,7 +596,9 @@ impl<'p> Shapes<'p> {
     }
 
     fn refuse(&mut self, at: Span, what: String) {
-        if !self.bad.iter().any(|(s, _)| *s == at) {
+        // (Once per place, and each reason once per instance: a type's
+        // reason would be told at every expression of it.)
+        if !self.bad.iter().any(|(s, w)| *s == at || *w == what) {
             self.bad.push((at, what));
         }
     }
@@ -826,7 +904,13 @@ pub fn check_instances(prog: &mut Program, ids: &[FuncId], lt2_reached: &std::co
         assert_routed(prog, ids, diags);
     }
     if !errs.is_empty() {
+        // (A template's place told once, whichever of its instances found it.)
+        let mut told: Vec<(Span, String)> = Vec::new();
         for (id, s, w) in errs {
+            if told.contains(&(s, w.clone())) {
+                continue;
+            }
+            told.push((s, w.clone()));
             diags.push(chain(prog, id, Diag::error(s, w)));
         }
         return;
@@ -857,6 +941,38 @@ pub fn check_instances(prog: &mut Program, ids: &[FuncId], lt2_reached: &std::co
 /// exemptions'). Reported as a klc bug.
 pub fn assert_own_recorded(prog: &Program, diags: &mut Diags) {
     let d = prog.defs();
+    // (LD639, B2 of the built review: what concrete code takes out of a
+    // type LT2u marked, by a field, an element, a pointer or a pattern, and
+    // what a generic literal or an `Own` call forms, holds no unmarked
+    // instance given a read-only plain view; own.rs and borrow.rs run next.
+    // A type main forms through a projection, `Mine<I, I.Item>` at `I =
+    // IntoIter<str>`, holds only static strs and isn't LT2u's: not judged.)
+    for f in prog.funcs.iter().filter(|f| f.tparams.is_empty()) {
+        let mut told = false;
+        let mut check = |t: &Type, at: Span| {
+            if !told && let Some(x) = holds_unmarked_instance(t, &d, 0).filter(|x| unmarked_ro(x, &d)) {
+                told = true;
+                diags.push(Diag::error(at, format!("klc bug: `{}` holds a plain view and isn't marked a view struct (plan §38.37, G4, LD639)", types::type_name(&x, d, types::Form::Shown))));
+            }
+        };
+        crate::own::walk_block(
+            &f.body,
+            &mut |e| match &e.kind {
+                H::Field(b, _) | H::Index(b, _) | H::Deref(b) | H::MoveOut(b) if holds_marked(&b.ty, &d, 0) => check(&e.ty, e.span),
+                H::StructLit(_) | H::Variant(..) => check(&e.ty, e.span),
+                H::Call(.., c) if prog.admitted.own(*c) => check(&e.ty, e.span),
+                H::Match(x, arms) if holds_marked(&x.ty, &d, 0) => {
+                    for a in arms {
+                        for p in &a.pats {
+                            pat_locals(p, &mut |l| check(&f.locals[l].ty, f.locals[l].span));
+                        }
+                    }
+                }
+                _ => {}
+            },
+            &mut |_| {},
+        );
+    }
     for f in &prog.funcs {
         crate::own::walk_block(
             &f.body,
@@ -866,11 +982,11 @@ pub fn assert_own_recorded(prog: &Program, diags: &mut Diags) {
                     H::FuncRef(g, targs) => (*g, targs, prog.admitted.own_values.contains(&(*g, targs.clone()))),
                     _ => return,
                 };
-                let lib = prog.funcs[g].name.starts_with('$') || prog.funcs[g].name.starts_with("impl#") && crate::check::plainargs::identity(&prog.funcs[g].name, &d).is_some();
+                let lib = lib_template(prog, g);
                 if ok || lib || targs.is_empty() || targs.iter().any(|a| types::has_param(a, &d)) {
                     return;
                 }
-                if targs.iter().any(|a| crate::check::plainargs::is_pva(a, &d) && !crate::check::plainargs::pva_writable(a, &d) && !types::closure_held(a, &d)) {
+                if targs.iter().any(|a| ro_pva(a, &d)) {
                     diags.push(Diag::error(e.span, format!("klc bug: a call or value of `{}` with a plain view type argument has no record (plan §38.37, G1)", prog.msg_name(g))));
                 }
             },
@@ -894,7 +1010,7 @@ fn assert_routed(prog: &Program, ids: &[FuncId], diags: &mut Diags) {
                 if !targs.iter().any(|a| crate::check::plainargs::is_pva(a, &d)) {
                     return;
                 }
-                let lib = prog.funcs[*tm].name.starts_with('$') || prog.funcs[*tm].name.starts_with("impl#") && crate::check::plainargs::identity(&prog.funcs[*tm].name, &d).is_some();
+                let lib = lib_template(prog, *tm);
                 if !(prog.own_instances.contains(g) || prog.admitted.call(*c) || lib) {
                     diags.push(Diag::error(e.span, format!("klc bug: a call of `{}` inside `{}` is routed by none of G8's arms (plan §38.37, LD649)", prog.msg_name(*g), prog.msg_name(id))));
                 }

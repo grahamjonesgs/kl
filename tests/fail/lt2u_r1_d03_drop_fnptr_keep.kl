@@ -1,0 +1,18 @@
+// Milestone LT2u (plan §38.37.16): the built review's probe d03_drop_fnptr_keep (rustc refuses it); B1: drop glue reaches an instance; G2a refuses the fn type.
+// V2 + LD633 + G2a: a drop-glue instance (unchecked) hands `&self.v`, a
+// `*const str` to non-static text, to a concrete function, which reads
+// `*p` as static (E3') and keeps it in a global.
+var KEPT: [dyn]str = [];
+fn keep(p: *const str) { append(&KEPT, *p); }
+struct Wrap<T> { v: T, f: fn(*const T) }
+impl<T> Drop for Wrap<T> { fn drop(var self) { let g = self.f; g(&self.v); } }
+fn main() {
+    {
+        let s = format("hello");
+        let w = Wrap { v: s[0..2], f: keep };
+    }
+    let junk = format("XXXXX");
+    print(KEPT[0], " ", junk, "\n");
+}
+
+// error: can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)

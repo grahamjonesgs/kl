@@ -2848,6 +2848,11 @@ impl Enums {
         self.lt2u_views.borrow_mut().insert(i);
     }
 
+    /// Did LT2u mark instance `i` (G4), rather than its declaration?
+    pub fn lt2u_marked(&self, i: usize) -> bool {
+        self.lt2u_views.borrow().contains(&i)
+    }
+
     pub fn get(&self, i: usize) -> Option<&EnumDef> {
         self.seg.get(i)
     }
@@ -2992,6 +2997,11 @@ impl Structs {
     /// Mark instance `i` a view struct (milestone LT2u, G4).
     pub fn mark_views(&self, i: usize) {
         self.lt2u_views.borrow_mut().insert(i);
+    }
+
+    /// Did LT2u mark instance `i` (G4), rather than its declaration?
+    pub fn lt2u_marked(&self, i: usize) -> bool {
+        self.lt2u_views.borrow().contains(&i)
     }
 
     pub fn get(&self, i: usize) -> Option<&StructDef> {

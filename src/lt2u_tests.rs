@@ -188,3 +188,61 @@ fn marked_drop_is_use() {
     let e = errors("struct D<'a> { s: str }\nimpl Drop for D { fn drop(var self) { print(self.s, \"\\n\"); } }\nstruct Wrap<T> { v: T }\nfn wrap<T>(x: T) -> Wrap<T> { Wrap { v: x } }\nfn main() { let s = format(\"hello\"); let w = wrap(D { s: s[0..2] }); drop(s); }");
     assert!(e.iter().any(|m| m.contains("cannot move `s`")), "{e:?}");
 }
+
+/// B1 of the built review: an instance of a program's template given a
+/// plain view is G2-checked however mono reaches it: drop glue, the
+/// lowering's `==`, `print` and `format` (v2o, v2g, v2h, v2q); with an
+/// `i64`, nothing is.
+#[test]
+fn every_route_checked() {
+    let w = "struct Wrap<T> { v: T }\n";
+    let bodies = [
+        "impl<T> Drop for Wrap<T> { fn drop(var self) { let r: *const T = &self.v; } }\nfn main() { let s = format(\"hello\"); let w = Wrap { v: s[0..2] }; print(w.v, \"\\n\"); }",
+        "impl<T> PartialEq for Wrap<T> { fn eq(self, o: *const Wrap<T>) -> bool { let r: *const T = &self.v; true } }\nfn main() { let s = format(\"hello\"); let w = Wrap { v: s[0..2] }; print(w == w, \"\\n\"); }",
+        "impl<T> Display for Wrap<T> { fn fmt(self, f: *Formatter) { let r: *const T = &self.v; } }\nfn main() { let s = format(\"hello\"); let w = Wrap { v: s[0..2] }; print(w, \"\\n\"); }",
+        "impl<T> Display for Wrap<T> { fn fmt(self, f: *Formatter) { let r: *const T = &self.v; } }\nfn main() { let s = format(\"hello\"); let w = Wrap { v: s[0..2] }; let t = format(w); print(t, \"\\n\"); }",
+    ];
+    for b in bodies {
+        let e = errors(&format!("{w}{b}"));
+        assert!(e.iter().any(|m| m.contains("G2e")), "{b}: {e:?}");
+        // (Governing: the same at `i64`, no instance checked.)
+        let p = ok(&format!("{w}{}", b.replace("let s = format(\"hello\"); ", "").replace("s[0..2]", "5")));
+        assert!(p.own_instances.is_empty(), "{b}");
+    }
+}
+
+/// B1: a program's template a main-shaped program reaches with an owning
+/// iterator of `str`s (r_g05: `mk<I: Iterator>` at `I = IntoIter<str>`)
+/// isn't LT2u's: no instance checked, nothing refused by the default.
+#[test]
+fn main_routes_kept() {
+    let p = ok("struct Mine<I, T> { it: I, last: T }\nfn mk<I: Iterator>(it: I) -> Mine<I, I.Item> { var it = it; let x = it.next().unwrap(); Mine { it: it, last: x } }\nvar keep: [dyn]str = [];\nfn main() { var v: [dyn]str = []; v.push(\"a\"); let m = mk(v.into_iter()); keep.push(m.last); print(keep[0], \"\\n\"); }");
+    assert!(p.own_instances.is_empty() && p.admitted.own.is_empty());
+}
+
+/// MAJOR 1: G1's type site covers the literal's own type arguments only: a
+/// `dyn` coercion in a field keeps LD415's refusal (k02); a nested literal
+/// is accepted, both instances marked (w07).
+#[test]
+fn literal_site_scope() {
+    let e = errors("struct Wrap<T> { v: T }\ntrait Show { fn show(self) -> i64; }\nimpl<T: Display> Show for Wrap<T> { fn show(self) -> i64 { 1 } }\nstruct H<X> { d: X }\nfn main() { let s = format(\"hello\"); let w = Wrap { v: s[0..2] }; let h = H { d: (&w as *const dyn Show).show() }; print(h.d, \"\\n\"); }");
+    assert!(e.iter().any(|m| m.contains("`str` is a view")), "{e:?}");
+    let p = ok("struct Wrap<T> { v: T }\nfn main() { let s = format(\"hello\"); let w = Wrap { v: Wrap { v: s[0..2] } }; print(w.v.v, \"\\n\"); }");
+    let marked: Vec<String> = (0..p.structs.len()).filter(|&i| p.structs.lt2u_marked(i)).map(|i| p.structs[i].name.clone()).collect();
+    assert_eq!(marked.len(), 2, "{marked:?}");
+}
+
+/// B2: marking an instance marks the instances its fields and payloads
+/// hold (`Outer<D>`'s `Wrap<D>`), so one taken out of it is a view struct
+/// whose drop is a use (m01, m04).
+#[test]
+fn field_instances_marked() {
+    let pre = "#[allow(all_zero_drop)]\nstruct D<'a> { s: str }\nimpl Drop for D { fn drop(var self) { print(self.s, \"\\n\"); } }\nstruct Wrap<T> { v: T }\n";
+    let e = errors(&format!("{pre}struct Outer<T> {{ w: Wrap<T> }}\nfn mk<T>(x: T) -> Outer<T> {{ let w = Wrap {{ v: x }}; Outer {{ w: w }} }}\nfn main() {{ let s = format(\"hello\"); let o = mk(D {{ s: s[0..2] }}); let w = o.w; drop(s); }}"));
+    assert!(e.iter().any(|m| m.contains("cannot move `s`")), "{e:?}");
+    let e = errors(&format!("{pre}enum E<T> {{ No, Yes(Wrap<T>) }}\nfn mk<T>(x: T) -> E<T> {{ E.Yes(Wrap {{ v: x }}) }}\nfn main() {{ let s = format(\"hello\"); let o = mk(D {{ s: s[0..2] }}); match o {{ E.Yes(w) => {{ drop(s); }} E.No => {{}} }} }}"));
+    assert!(e.iter().any(|m| m.contains("cannot move `s`")), "{e:?}");
+    let p = ok(&format!("{pre}struct Outer<T> {{ w: Wrap<T> }}\nfn mk<T>(x: T) -> Outer<T> {{ Outer {{ w: Wrap {{ v: x }} }} }}\nfn main() {{ let s = format(\"hello\"); let o = mk(D {{ s: s[0..2] }}); print(o.w.v.s, \"\\n\"); }}"));
+    let marked: Vec<String> = (0..p.structs.len()).filter(|&i| p.structs.lt2u_marked(i)).map(|i| p.structs[i].name.clone()).collect();
+    assert!(marked.iter().any(|n| n.starts_with("Wrap<")) && marked.iter().any(|n| n.starts_with("Outer<")), "{marked:?}");
+}

@@ -1,0 +1,21 @@
+// Milestone LT2u (plan §38.37.16): the built review's probe m01_unmarked_field_instance (rustc refuses it); B2: a marked instance's field instance is marked.
+// V8: Outer<D> is marked at the Own call (its arguments), but its field's
+// type Wrap<D> isn't (mark doesn't recurse into a marked instance's
+// fields). Moved out, `w` is V-a's view instance: its drop (D's, reading
+// the view) isn't a use, so `drop(s)` passes (b07's hole, one level down).
+#[allow(all_zero_drop)]
+struct D<'a> { s: str }
+impl Drop for D { fn drop(var self) { print(self.s, "\n"); } }
+struct Wrap<T> { v: T }
+struct Outer<T> { w: Wrap<T> }
+fn mk<T>(x: T) -> Outer<T> { let w = Wrap { v: x }; Outer { w: w } }
+fn main() {
+    let s = format("hello");
+    let o = mk(D { s: s[0..2] });
+    let w = o.w;
+    drop(s);
+    let junk = format("XXXXXXXX");
+    print(junk, "\n");
+}
+
+// error: cannot move `s` while a read-only view of `s[..]` is in use

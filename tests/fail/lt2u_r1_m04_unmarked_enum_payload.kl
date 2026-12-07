@@ -1,0 +1,18 @@
+// Milestone LT2u (plan §38.37.16): the built review's probe m04_unmarked_enum_payload (no Rust twin); B2: a marked enum instance's payload instance is marked.
+// V8: a generic enum's payload type Wrap<D> unmarked.
+#[allow(all_zero_drop)]
+struct D<'a> { s: str }
+impl Drop for D { fn drop(var self) { print(self.s, "\n"); } }
+struct Wrap<T> { v: T }
+enum E<T> { No, Yes(Wrap<T>) }
+fn mk<T>(x: T) -> E<T> { let w = Wrap { v: x }; E.Yes(w) }
+fn main() {
+    let s = format("hello");
+    let e = mk(D { s: s[0..2] });
+    match e {
+        E.Yes(w) => { drop(s); let junk = format("XXXXXXXX"); print(junk, "\n"); }
+        E.No => {}
+    }
+}
+
+// error: cannot move `s` while a read-only view of `s[..]` is in use

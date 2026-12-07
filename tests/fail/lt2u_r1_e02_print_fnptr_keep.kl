@@ -1,0 +1,17 @@
+// Milestone LT2u (plan §38.37.16): the built review's probe e02_print_fnptr_keep (no Rust twin); B1: `print` reaches an instance.
+// V2 + LD633: the same through `print` (a program's generic Display).
+var KEPT: [dyn]str = [];
+fn keep(p: *const str) { append(&KEPT, *p); }
+struct Wrap<T> { v: T, f: fn(*const T) }
+impl<T> Display for Wrap<T> { fn fmt(self, f: *Formatter) { let g = self.f; g(&self.v); } }
+fn main() {
+    {
+        let s = format("hello");
+        let w = Wrap { v: s[0..2], f: keep };
+        print(w, "\n");
+    }
+    let junk = format("XXXXX");
+    print(KEPT[0], " ", junk, "\n");
+}
+
+// error: can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)

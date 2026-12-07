@@ -1,0 +1,16 @@
+// Milestone LT2u (plan §38.37.16): the built review's probe k02_formlive_leak_dyn (no Rust twin); M1: a `dyn` coercion inside a generic literal's field keeps LD415's refusal.
+// G1/LD415: a `dyn` coercion of Wrap<str> (refused by U's rule at
+// dyn_.rs:310 outside a literal, v2c) inside a generic literal's field,
+// where `form_live` skips the refusal.
+struct Wrap<T> { v: T }
+trait Show { fn show(self) -> i64; }
+impl<T: Display> Show for Wrap<T> { fn show(self) -> i64 { print(self.v, "\n"); 1 } }
+struct H<X> { d: X }
+fn main() {
+    let s = format("hello");
+    let w = Wrap { v: s[0..2] };
+    let h = H { d: (&w as *const dyn Show).show() };
+    print(h.d, "\n");
+}
+
+// error: `str` is a view, and a type parameter stands for a type that can be stored

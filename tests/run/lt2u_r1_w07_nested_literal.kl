@@ -1,0 +1,10 @@
+// Milestone LT2u (plan §38.37.16): the built review's probe w07_nested_literal (rustc accepts it); M1: a nested generic literal is accepted, as rustc accepts it.
+// G1's type sites: a nested generic literal, `Wrap { v: Wrap { v: s } }`.
+struct Wrap<T> { v: T }
+fn main() {
+    let s = format("hello");
+    let w = Wrap { v: Wrap { v: s[0..2] } };
+    print(w.v.v, "\n");
+}
+
+// out: he
