@@ -1,0 +1,23 @@
+// Milestone LT2w (plan §38.38, U binding (LD211); LT2x X7): Pusher boxed as box dyn Iterator<Item = *i64> + 'a through adapters (review: r13_boxed_pusher_holder).
+// LT2x x LT2w (LD666): §38.5.8's hazard behind a type-invisible holder. The
+// boxed Pusher isn't a plain view argument, so neither R1 nor W1 sees it;
+// only LT2x's X7 (a holder as an adapter's Self, not W7) can refuse it.
+// rustc refuses Pusher itself (lifetime may not live long enough).
+struct Pusher<'a> { v: *[dyn]i64 }
+impl Iterator for Pusher {
+    type Item = *i64;
+    fn next(var self) -> Option<*i64> {
+        self.v.push(1);
+        let n = self.v.len;
+        Some(&self.v[n - 1])
+    }
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3);
+    let b: box dyn Iterator<Item = *i64> + 'a = box Pusher { v: &v };
+    let l = b.take(3).max_by_key(|x| 0).unwrap();
+    print(*l, "\n");
+}
+
+// error: `*i64` is a view, and a type parameter stands for a type that can be stored

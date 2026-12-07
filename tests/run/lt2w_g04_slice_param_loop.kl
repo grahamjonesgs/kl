@@ -1,0 +1,10 @@
+// Milestone LT2w (plan §38.38, -): concrete iter_mut over a slice parameter.
+fn bump(xs: []i64) { for x in xs.iter_mut() { *x += 1; } }
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    bump(v[..]);
+    print(v[0], " ", v[1], "\n");
+}
+
+// out: 4 5

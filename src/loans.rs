@@ -444,6 +444,9 @@ pub struct Loans<'a> {
     anc_cache: std::cell::RefCell<HashMap<LoanId, std::rc::Rc<BTreeSet<LoanId>>>>,
     /// `conflicts` through this loan of the place only (milestone V-a).
     only: std::cell::Cell<Option<LoanId>>,
+    /// A clamped borrow is being checked (milestone LT2w, LD675): through
+    /// a read-only loan its access is a read.
+    clamp: std::cell::Cell<bool>,
     /// For each variable, the views made from it (`Cfg::bases` reversed).
     made_from: HashMap<Var, Vec<Var>>,
     /// The automatic drops that drop something (milestone A): their user
@@ -515,7 +518,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default() }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), clamp: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default() }
     }
 
     /// Unit tests (milestone LT1b-2, R1): parameter `p`'s split
@@ -983,15 +986,20 @@ impl<'a> Loans<'a> {
         let check = out.is_some();
         let mut errs: Vec<Found> = Vec::new();
         match ev {
-            Ev::Borrow { dst, site, place, write, span, reserved, opaque, .. } => {
+            Ev::Borrow { dst, site, place, write, span, reserved, opaque, clamp, .. } => {
                 if check {
                     let acc = if *write && !*reserved { Acc::Write(Doing::BorrowWrite) } else { Acc::Read };
+                    self.clamp.set(*clamp);
                     self.conflicts(st, b, i, place, acc, *span, Some(*dst), &mut errs);
+                    self.clamp.set(false);
                 }
                 let mut new = BTreeSet::new();
                 for (path, approx, via) in self.resolve(st, place) {
                     let parents: BTreeSet<LoanId> = via.into_iter().collect();
-                    let l = self.loan(*site, path, approx || *opaque, *write, &parents, None);
+                    // (Milestone LT2w, LD675: no writable view through a
+                    // read-only loan.)
+                    let write = *write && !(*clamp && via.is_some_and(|p| !self.loans[p as usize].write));
+                    let l = self.loan(*site, path, approx || *opaque, write, &parents, None);
                     new.insert(l);
                     // A reservation covers the new loan only: the writable
                     // view it is made through is already in use, and stays
@@ -2205,7 +2213,17 @@ impl<'a> Loans<'a> {
                     && chain.iter().enumerate().any(|(k, &v)| (k == 0 || self.cfg.bases[v].is_some()) && st.get(v).contains(&m))
                     && self.live[b][i].iter().filter(|&&v| Some(v) != skip && st.get(v).contains(&m)).all(|v| chain.contains(v))
             };
-            self.conflict_at(st, b, i, &live, &path, approx, &exempt, &through, &reader, &own, acc, span, errs);
+            // (Milestone LT2w, LD675: a clamped borrow through a read-only
+            // loan is a read there, conflicting only with writable loans.)
+            if self.clamp.get()
+                && matches!(acc, Acc::Write(_))
+                && via.is_some_and(|l| !self.loans[l as usize].write)
+            {
+                let ro: BTreeSet<LoanId> = live.iter().copied().filter(|&l| self.loans[l as usize].write && (!st.reserved.contains(&l) || st.held.contains_key(&l))).collect();
+                self.conflict_at(st, b, i, &ro, &path, approx, &exempt, &through, &reader, &own, Acc::Read, span, errs);
+            } else {
+                self.conflict_at(st, b, i, &live, &path, approx, &exempt, &through, &reader, &own, acc, span, errs);
+            }
             if !errs.is_empty() {
                 // A note on a conflict through a part of a one-lifetime
                 // view struct (milestone LT3b, M3, LD465).

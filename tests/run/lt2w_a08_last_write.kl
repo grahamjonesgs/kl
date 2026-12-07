@@ -1,0 +1,10 @@
+// Milestone LT2w (plan §38.38, W1, R5): last() then a write through it.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let l = v.iter_mut().last().unwrap();
+    *l = 9;
+    print(v[0], " ", v[1], " ", v[2], "\n");
+}
+
+// out: 3 4 9

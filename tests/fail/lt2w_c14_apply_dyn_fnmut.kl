@@ -1,0 +1,10 @@
+// Milestone LT2w (plan §38.38, LT2u (scope; LT2x note 3)): LT2x's a24 lent to a program's apply<F: FnMut(i64)>.
+fn apply<F: FnMut(i64)>(f: F) { var g = f; g(3); }
+fn main() {
+    var total = 0;
+    let b: box dyn FnMut(i64) = box |x| total += x;
+    apply(b);
+    print(total, "\n");
+}
+
+// error: `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds a view of `total`

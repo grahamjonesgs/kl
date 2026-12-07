@@ -1,0 +1,16 @@
+// Milestone LT2w (plan §38.38, W2 (held write)): for_each's closure stores a shorter-lived str into r.s (review: r02_w2_foreach_store).
+// W2 through an adapter: for_each's closure stores a shorter-lived str
+// into each *Rest item (s14 is the concrete for loop only).
+struct Rest<'a> { s: str, n: i64 }
+fn main() {
+    let t = format("hello");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 });
+    {
+        let u = format("bye");
+        rs.iter_mut().for_each(|r| { r.s = u[..]; });
+    }
+    print(rs[0].s, "\n");
+}
+
+// error: can't store this view in `r.s`: through `r`, a `Rest` may only take views of what it holds

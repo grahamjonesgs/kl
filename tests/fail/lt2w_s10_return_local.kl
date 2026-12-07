@@ -1,0 +1,11 @@
+// Milestone LT2w (plan §38.38, caller (D)): returning last() of a local vector.
+fn first() -> *i64 {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    v.iter_mut().last().unwrap()
+}
+fn main() {
+    print(*first(), "\n");
+}
+
+// error: `first` returns a view (*i64), but has no view parameter for it to view

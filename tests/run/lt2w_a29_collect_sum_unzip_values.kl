@@ -1,0 +1,15 @@
+// Milestone LT2w (plan §38.38, W5 (I rows)): values collected, summed, unzipped from iter_mut().map(..) (review: r09_collect_values).
+// Unclassified by the design: values (not views) collected, summed and
+// unzipped from iter_mut() through map. Needs W_SET rows for the iterator
+// parameter of FromIterator for [dyn]::from_iter, Sum::sum, sum_of and
+// unzip_of (LD653 says "no FromIterator, Sum ... row"). rustc accepts.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1); v.push(2);
+    let a: [dyn]i64 = v.iter_mut().map(|x| { *x += 1; *x }).collect();
+    let s: i64 = v.iter_mut().map(|x| { *x += 1; *x }).sum();
+    let p: ([dyn]i64, [dyn]i64) = v.iter_mut().map(|x| (*x, *x * 2)).unzip();
+    print(a[1], " ", s, " ", p.1[1], "\n");
+}
+
+// out: 3 7 8

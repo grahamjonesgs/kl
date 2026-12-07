@@ -1,0 +1,10 @@
+// Milestone LT2w (plan §38.38, LT2u (scope)): id(&mut n): a program's template.
+fn id<T>(x: T) -> T { x }
+fn main() {
+    var n = 1;
+    let p = id(&n);
+    *p = 5;
+    print(n, "\n");
+}
+
+// error: `*i64` is a view, and a type parameter stands for a type that can be stored

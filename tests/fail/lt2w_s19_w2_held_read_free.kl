@@ -1,0 +1,16 @@
+// Milestone LT2w (plan §38.38, W2 (held read)): a str read through an item kept across t's reassignment (review: r03_w2_held_read_free).
+// W2, the read side: a str read through an iter_mut() item of [dyn]Rest
+// (through an adapter), kept after the loop while its String is replaced.
+// LT2w must refuse (rustc E0506). The corpus has only the store side (s14).
+struct Rest<'a> { s: str, n: i64 }
+fn main() {
+    var t = format("hello");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 });
+    var keep = "";
+    for r in rs.iter_mut().filter(|r| (**r).n > 0) { r.n += 1; keep = r.s; }
+    t = format("bye");
+    print(keep, "\n");
+}
+
+// error: cannot assign to `t` while a read-only view of `t[..]` is in use

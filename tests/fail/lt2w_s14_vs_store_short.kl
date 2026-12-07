@@ -1,0 +1,14 @@
+// Milestone LT2w (plan §38.38, W2 (held write)): through an iter_mut item of [dyn]Rest, a store of a shorter-lived str.
+struct Rest<'a> { s: str, n: i64 }
+fn main() {
+    let t = format("hello");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 });
+    {
+        let u = format("bye");
+        for r in rs.iter_mut() { r.s = u[..]; }
+    }
+    print(rs[0].s, "\n");
+}
+
+// error: can't store this view in `r.s`: through `r`, a `Rest` may only take views of what it holds

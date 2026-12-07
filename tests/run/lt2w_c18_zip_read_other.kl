@@ -1,0 +1,13 @@
+// Milestone LT2w (plan §38.38, R5 clamped (LD675)): zip(iter_mut, iter), the read side's source read in the body (review: r06_zip_read_other).
+// Unlisted cost: zip(iter_mut(), iter()), reading the read-only side's
+// source in the body. R5 makes the item a writable child of w's set too
+// (main's m18 shows the rule), so LT2w refuses; rustc accepts.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1); v.push(2);
+    let w = [10, 20];
+    for q in v.iter_mut().zip(w.iter()) { *q.0 += w[0] + *q.1; }
+    print(v[0], " ", v[1], "\n");
+}
+
+// out: 21 32

@@ -1,0 +1,11 @@
+// Milestone LT2w (plan §38.38, caller (D)): max_by_key() kept while v is pushed.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let b = v.iter_mut().max_by_key(|x| **x).unwrap();
+    v.push(1);
+    *b = 0;
+    print(v.len, "\n");
+}
+
+// error: cannot append to `v` while a view of `v[..]` is in use

@@ -1,0 +1,9 @@
+// Milestone LT2w (plan §38.38, LD17): iter_mut().filter_map(|x| Some(x)).
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    for x in v.iter_mut().filter_map(|x| Some(x)) { *x = 0; }
+    print(v[0], "\n");
+}
+
+// error: a closure can't return a view in Kl yet (this one would return an `Option<*i64>`): return an index, a copy or an owned value

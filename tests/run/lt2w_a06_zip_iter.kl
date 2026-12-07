@@ -1,0 +1,10 @@
+// Milestone LT2w (plan §38.38, W1): zip(iter_mut, iter): *p.0 += *p.1.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let w = [1, 2, 3];
+    for q in v.iter_mut().zip(w.iter()) { *q.0 += *q.1; }
+    print(v[0], " ", v[1], " ", v[2], "\n");
+}
+
+// out: 4 6 10

@@ -611,7 +611,11 @@ impl Mono {
             let ident = pa::identity(&prog.funcs[*g].name, &d);
             let ok = ident.as_deref().and_then(pa::admits).unwrap_or(&[]);
             let tps = &prog.funcs[*g].tparams;
-            let Some((q, a)) = tps.iter().zip(targs).find(|(q, a)| pa::is_pva(a, &d) && !ok.contains(&prog.params[**q].name.as_str())) else { continue };
+            // (Milestone LT2w, LD658: a writable one also needs its tier,
+            // W_SET's row and W1 or LD670, after normalization.)
+            let ids: Vec<&str> = ident.as_deref().into_iter().collect();
+            let tier = |q: &crate::types::ParamId, a: &Type| !pa::pva_writable(a, &d) || pa::w_ok(&ids, &prog.params[*q].name, a, &d);
+            let Some((q, a)) = tps.iter().zip(targs).find(|(q, a)| pa::is_pva(a, &d) && (!ok.contains(&prog.params[**q].name.as_str()) || !tier(q, a))) else { continue };
             let shown = crate::types::type_name(a, d, Form::Shown);
             let what = prog.funcs[id].sym.as_ref().map_or_else(|| crate::names::shown_msg(&prog.funcs[*g].name), |s| s.1.clone());
             let qn = &prog.params[*q].name;
@@ -634,7 +638,7 @@ impl Mono {
                     .note(None, "an owning iterator (`into_iter()`) isn't in the set of klc's templates that take views (plan §38.29.13, LD244)")
                     .help("collect one side first, or loop over the two in concrete code")
             } else if lib {
-                Diag::error(span, format!("klc bug: `{what}` would get a plain view (`{qn} = {shown}`), and it isn't in LT2's audited set"))
+                Diag::error(span, format!("klc bug: `{what}` would get a plain view (`{qn} = {shown}`), and it isn't in LT2's audited set (or LT2w's W_SET, for a writable one)"))
             } else {
                 Diag::error(span, format!("not yet: `{what}` would get a plain view (`{qn} = {shown}`) through klc's library"))
                     .note(None, "a program's generic code takes no views yet (plan §38.29.12, LT2u): klc's iterators reach it here through a bound")

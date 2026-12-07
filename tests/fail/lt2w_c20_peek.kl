@@ -1,0 +1,9 @@
+// Milestone LT2w (plan §38.38, SET (peek)): p.peek() on v.iter_mut().peekable().
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    var p = v.iter_mut().peekable();
+    if let Some(x) = p.peek() { print(**x, "\n"); }
+}
+
+// error: `iter.IterMut<i64>` holds a view, and a type parameter stands for a type that can be stored

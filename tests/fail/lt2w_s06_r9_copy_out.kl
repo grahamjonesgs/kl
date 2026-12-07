@@ -1,0 +1,9 @@
+// Milestone LT2w (plan §38.38, W4): filter's closure copies the writable item out of its *const *i64.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let n = v.iter_mut().filter(|x| { let p = *x; *p = 0; true }).count();
+    print(n, "\n");
+}
+
+// error: a view of a writable view can only be read here: copy what `x` views (`let a = **x;`)

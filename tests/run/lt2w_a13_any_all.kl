@@ -1,0 +1,10 @@
+// Milestone LT2w (plan §38.38, W1): any and all whose closures write.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let a = v.iter_mut().any(|x| { *x += 1; *x > 4 });
+    let b = v.iter_mut().all(|x| *x > 0);
+    print(a, " ", b, " ", v[0], " ", v[1], " ", v[2] + 1, "\n");
+}
+
+// out: true true 4 5 8

@@ -1,0 +1,13 @@
+// Milestone LT2w (plan §38.38, W4 (patterns)): a writable item copied out of R9 by match and by let pattern (review: r11_r9_destructure).
+// W4: a writable item copied out of an R9 parameter by a pattern, not by
+// `let p = *x`: a match on *p and a destructuring let. LT2w must refuse
+// both (rustc E0507).
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1); v.push(2);
+    let n = v.iter_mut().enumerate().filter(|p| match *p { (_, x) => { *x = 0; true } }).count();
+    let m = v.iter_mut().enumerate().filter(|p| { let (_, y) = *p; *y = 7; true }).count();
+    print(n, " ", m, " ", v[0], "\n");
+}
+
+// error: a view of a writable view can only be read here: copy what `p` views (`let a = **p;`)
