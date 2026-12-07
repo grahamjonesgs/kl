@@ -652,8 +652,8 @@ impl FnChecker<'_> {
         }
         self.g.admitted.borrow_mut().own.insert(at.call);
         // (Its hover line, milestone LT2u T1: the instance, and which
-        // parameters its result views; over the whole call, so a method
-        // call's name is covered, NIT 1 of the built review.)
+        // parameters its result views; at the callee's name, a method
+        // call's included, NIT 1 of the built review.)
         if crate::ide::recording() {
             let ts = targs.iter().map(|a| self.show(a).to_string()).collect::<Vec<_>>().join(", ");
             // (A type mentions a parameter given a plain view when putting
@@ -673,7 +673,9 @@ impl FnChecker<'_> {
             } else {
                 format!("its result views what {} view", views.join(" and "))
             };
-            crate::ide::note(span, format!("`{name}<{ts}>` is given a plain view (`{shown}`) and checked as if written for it; {res} (plan §38.37, T1)"));
+            // (At the callee's name, where the hover is.)
+            let at_name = crate::ide::func_use_in(span, at.fid).unwrap_or(Span { lo: span.lo, hi: span.lo + name.len() as u32 });
+            crate::ide::note(at_name, format!("`{name}<{ts}>` is given a plain view (`{shown}`) and checked as if written for it; {res} (plan §38.37, T1)"));
         }
         Some(true)
     }
