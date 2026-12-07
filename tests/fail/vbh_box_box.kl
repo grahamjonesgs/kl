@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): a `box box W` lent as `*box W`.
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var bb = box box W { r: &v }; let c = &(*(**bb).r)[0]; let w: *box W = bb; var i = 0; while i < 64 { (**w).r.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_box_box.kl:3:148: error: cannot append to `v` while a view of `v[..]` is in use

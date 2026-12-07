@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): the lend as an `if` arm.
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var o: [dyn]i64 = []; var x = W { r: &o }; var b = box W { r: &v }; let c = &(*b.r)[0]; let k = v.len > 0; let w: *W = if k { b } else { &x }; var i = 0; while i < 64 { (*w).r.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_join_if.kl:3:143: error: cannot use `v` while a writable view of `v` is in use

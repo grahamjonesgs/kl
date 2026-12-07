@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): a store through the lend, read back through the box.
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var o: [dyn]i64 = []; o.push(7); var b = box W { r: &v }; let w: *W = b; (*w).r = &o; print((*b.r)[0], "\n"); }
+
+// out: 7

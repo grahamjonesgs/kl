@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): newly refused, sound: a read of the target between the owner and its lend (rustc E0502; the fix can't tell it from vbh_child_of_target).
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var o: [dyn]i64 = []; var x = W { r: &o }; var b = box W { r: &v }; let k = v.len > 0; let w: *W = if k { b } else { &x }; (*w).r.push(5); print(v.len, " ", o.len, "\n"); }
+
+// error: vbh_read_target_before_lend.kl:3:123: error: cannot use `v` while a writable view of `v` is in use

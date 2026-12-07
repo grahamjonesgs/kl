@@ -1,0 +1,6 @@
+// Milestone VBH (plan §38.40): a view struct field holding a `box W`, lent.
+struct W<'a> { r: *[dyn]i64 }
+struct H<'a> { b: box W }
+fn main() { var v: [dyn]i64 = []; v.push(11); var h = H { b: box W { r: &v } }; let c = &(*h.b.r)[0]; let w: *W = h.b; var i = 0; while i < 64 { (*w).r.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_vs_holding_box.kl:4:146: error: cannot append to `v` while a view of `v[..]` is in use

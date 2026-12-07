@@ -1,0 +1,6 @@
+// Milestone VBH (plan §38.40): at a call: now refused by the conflict, not "can't tell what this `W` holds".
+struct W<'a> { r: *[dyn]i64 }
+fn grow(w: *W) { (*w).r.push(1); }
+fn main() { var v: [dyn]i64 = []; v.push(1); var b = box W { r: &v }; let c = &(*b.r)[0]; grow(b); print(*c, "\n"); }
+
+// error: vbh_call_child.kl:4:91: error: cannot lend a writable view of `v` to this call while a view of `v[..]` is in use

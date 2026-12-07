@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): a read-only lend and a child through it.
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var b = box W { r: &v }; let w: *const W = b; let c = &(*(*w).r)[0]; print(*c, " ", v.len, "\n"); }
+
+// out: 11 1

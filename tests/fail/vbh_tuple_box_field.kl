@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): a tuple local's `box W` lent.
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var t = (box W { r: &v }, 1); let c = &(*t.0.r)[0]; let w: *W = t.0; var i = 0; while i < 64 { (*w).r.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_tuple_box_field.kl:3:142: error: cannot append to `v` while a view of `v[..]` is in use

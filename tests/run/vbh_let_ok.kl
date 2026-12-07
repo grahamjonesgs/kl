@@ -1,0 +1,11 @@
+// Milestone VBH (plan §38.40): the lend, pushes through it, the target read after.
+struct W<'a> { r: *[dyn]i64 }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var b = box W { r: &v };
+    let w: *W = b;
+    (*w).r.push(2);
+    print(v.len, "\n");
+}
+
+// out: 2

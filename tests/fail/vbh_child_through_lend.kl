@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): a child made through the lend, then writes to the target directly.
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var b = box W { r: &v }; let w: *W = b; let c = &(*(*w).r)[0]; var i = 0; while i < 64 { v.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_child_through_lend.kl:3:136: error: cannot append to `v` while a view of `v[..]` is in use

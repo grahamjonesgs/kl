@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): an element of a `[dyn]box W` lent.
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var bs: [dyn]box W = []; bs.push(box W { r: &v }); let c = &(*bs[0].r)[0]; let w: *W = bs[0]; var i = 0; while i < 64 { (*w).r.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_dyn_box_elem.kl:3:167: error: cannot append to `v` while a view of `v[..]` is in use

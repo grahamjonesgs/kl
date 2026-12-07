@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): two boxes joined.
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var o: [dyn]i64 = []; var b1 = box W { r: &v }; var b2 = box W { r: &o }; let c = &(*b1.r)[0]; let k = v.len > 0; let w: *W = if k { b1 } else { b2 }; var i = 0; while i < 64 { (*w).r.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_join_two_boxes.kl:3:150: error: cannot use `v` while a writable view of `v` is in use

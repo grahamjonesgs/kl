@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): a read-only field: a child through the lend, then writes to the target.
+struct R<'a> { r: *const [dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var b = box R { r: &v }; let w: *R = b; let c = &(*(*w).r)[0]; var i = 0; while i < 64 { v.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_ro_field.kl:3:136: error: cannot append to `v` while a read-only view of `v[..]` is in use

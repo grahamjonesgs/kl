@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): two lends in turn.
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var b = box W { r: &v }; let w: *W = b; (*w).r.push(2); let w2: *W = b; (*w2).r.push(3); print(v.len, "\n"); }
+
+// out: 3

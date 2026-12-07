@@ -1,0 +1,16 @@
+// Milestone VBH (plan §38.40): `let w: *W = b` lends a `box W`; pushes through `w` free what `c` views (a use after free in main cf95ba5).
+struct W<'a> { r: *[dyn]i64 }
+fn main() {
+    var v: [dyn]i64 = []; v.push(11);
+    var b = box W { r: &v };
+    let c = &(*b.r)[0];
+    let w: *W = b;
+    var i = 0;
+    while i < 64 { (*w).r.push(i); i += 1; }
+    var junk: [dyn]i64 = [];
+    var j = 0;
+    while j < 64 { junk.push(999000 + j); j += 1; }
+    print(*c, "\n");
+}
+
+// error: vbh_let_typed_uaf.kl:9:20: error: cannot append to `v` while a view of `v[..]` is in use

@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): a child of the target taken directly, then the lend writes.
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var b = box W { r: &v }; let c = &v[0]; let w: *W = b; var i = 0; while i < 64 { (*w).r.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_child_of_target.kl:3:80: error: cannot take a writable view of `v[..]` while a view of `v` is in use

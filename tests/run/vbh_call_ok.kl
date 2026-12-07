@@ -1,0 +1,6 @@
+// Milestone VBH (plan §38.40): at a call, newly accepted: the lend carries the box's held loans (rustc accepts `grow(&mut *b)`).
+struct W<'a> { r: *[dyn]i64 }
+fn grow(w: *W) { (*w).r.push(1); }
+fn main() { var v: [dyn]i64 = []; v.push(1); var b = box W { r: &v }; grow(b); print(b.r.len, "\n"); }
+
+// out: 2

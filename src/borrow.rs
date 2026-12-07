@@ -4473,6 +4473,36 @@ impl<'a> Builder<'a> {
                     self.emit(Ev::Copy { dst: t, srcs });
                     return Some(t);
                 }
+                if x.ty.is_owner() && is_view && self.vs(&e.ty) && is_place(x) {
+                    // An implicit lend of an owner of a held target (a `box
+                    // W` used as a `*W`, `let w: *W = b`): the view holds
+                    // what the owner holds, as `&*b` does (LT-S rule 4,
+                    // invariant 30); failing closed where that can't be
+                    // found (milestone VBH, plan §38.40, LD750: the lend
+                    // had no held set, and `vs_assign`'s and `collect`'s
+                    // fallback gave it the loan of `*b`). (A temporary
+                    // owner keeps the arm below, LD751: it is dropped at the
+                    // end of its statement, so no view of it reaches a local
+                    // or a join that outlives it, and a call's argument
+                    // fails closed by `held_or_fail`.)
+                    let (p, held) = match self.owner_view_held(x) {
+                        Some((p, h)) => (p.with(Proj::Deref), h),
+                        None => {
+                            let p = self.place_or_temp(x).with(Proj::Deref);
+                            let shown = crate::types::viewed_struct(&e.ty, &self.prog.defs()).map_or_else(|| self.prog_show(&x.ty), |s| self.prog_show(&s));
+                            self.emit(Ev::HeldUnknown(x.span, shown));
+                            (p, self.static_var())
+                        }
+                    };
+                    let ty = if read_only { Type::Str } else { e.ty.clone() };
+                    let d = self.borrow(p, &ty, e.span, reserved);
+                    let t = self.temp();
+                    self.set_base(t, d);
+                    self.emit(Ev::Copy { dst: t, srcs: vec![d, held] });
+                    self.held_of.insert(t, held);
+                    self.place_of.insert(t, d);
+                    return Some(t);
+                }
                 if x.ty.is_owner() && is_view {
                     // An implicit borrow of what the owner holds.
                     let p = self.place_or_temp(x).with(Proj::Deref);

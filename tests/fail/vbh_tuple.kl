@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40): the lend in a tuple literal.
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var b = box W { r: &v }; let c = &(*b.r)[0]; let t: (*W, i64) = (b, 1); let w = t.0; var i = 0; while i < 64 { (*w).r.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_tuple.kl:3:158: error: cannot append to `v` while a view of `v[..]` is in use
