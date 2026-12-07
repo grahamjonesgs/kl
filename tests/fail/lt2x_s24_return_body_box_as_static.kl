@@ -13,4 +13,4 @@ fn main() {
     print(mk(&t).show(), "\n");
 }
 
-// error: `b` may hold views, and it is used here in a way klc can't follow yet: it holds a view of `t[..]`
+// error: `b` may hold views, and it is returned, and the result is `box dyn Show` (`'static`): it holds a view of `t[..

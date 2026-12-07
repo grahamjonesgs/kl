@@ -30,6 +30,12 @@ pub struct HolderInfo {
     pub nonstatic: std::collections::HashSet<(u32, u32)>,
 }
 
+/// Forget every kept judgement (borrow.rs, once it has taken what it
+/// needs: none outlives the pass it was made for, the built review's NIT 9).
+pub fn forget_holders() {
+    HOLDERS.with(|h| h.borrow_mut().clear());
+}
+
 thread_local! {
     /// What `run` worked out of each function's str holders, by the
     /// function's address, for borrow.rs, which runs next on the same

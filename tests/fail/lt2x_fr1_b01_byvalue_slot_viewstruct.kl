@@ -1,0 +1,12 @@
+// Milestone LT2x fix round 1 (the built review's b01): MINOR 7: a `self: Self` call through a box that holds views: not yet, with its own text.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Eat { fn eat(self: Self) -> i64; }
+impl Eat for Rest { fn eat(self: Self) -> i64 { self.s.len + self.n } }
+fn main() {
+    let t = format("abcdef");
+    let b: box dyn Eat = box Rest { s: t[..], n: 1 };
+    print(b.eat(), "\n");
+}
+
+// error: `b` may hold views, and it is moved into `Eat.eat` (`self: Self`) through its trait object, which klc doesn't 

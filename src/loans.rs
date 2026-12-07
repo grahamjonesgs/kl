@@ -2467,7 +2467,14 @@ impl<'a> Loans<'a> {
             if ok {
                 continue;
             }
-            let what = path_text(self.prog, self.f, &ln.path);
+            // (What the loan is, in words: a parameter's placeholder is the
+            // caller's views, a temporary's root raw memory or a temporary,
+            // the built review's MINOR 7.)
+            let what = match (&ln.param, &ln.path.root) {
+                (Some(_), Root::Param(p) | Root::Held(p, _)) => format!("what its caller gave `{}`", self.f.locals[*p].name),
+                (_, Root::Temp(_)) => "a temporary, or memory reached through a raw pointer, which klc doesn't follow".to_string(),
+                _ => format!("a view of `{}`", path_text(self.prog, self.f, &ln.path)),
+            };
             let site = self.site_span(l);
             let d = crate::borrow::confine_diag_pub(span, head, Some(&what));
             let d = if site == span || site.hi <= site.lo { d } else { d.note(Some(site), "the view is taken here") };

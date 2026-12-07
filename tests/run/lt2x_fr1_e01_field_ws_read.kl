@@ -1,0 +1,22 @@
+// Milestone LT2x fix round 1 (the built review's e01): MAJOR 2: a field's `[dyn]str` read twice in an active function.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; fn get(self) -> str; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } fn get(self) -> str { self.s } }
+struct P { n: i64 }
+impl Show for P { fn show(self) -> i64 { self.n } fn get(self) -> str { "static" } }
+var G: [dyn]box dyn Show = [];
+var GA: [2]str = ["ga0", "ga1"];
+var GS: [dyn]str = [];
+struct S { ws: [dyn]str }
+fn main() {
+    let t = format("x");
+    let h: box dyn Show = box Rest { s: t[..], n: 0 };
+    var s = S { ws: [] };
+    s.ws.push("a"); s.ws.push("b");
+    print(s.ws[0], "\n");
+    print(s.ws[1], " ", h.show(), "\n");
+}
+
+// out: a
+// out: b 1

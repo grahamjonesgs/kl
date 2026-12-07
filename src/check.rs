@@ -6081,7 +6081,7 @@ impl FnChecker<'_> {
             let v = self.expr(x, Some(&target));
             // (Milestone LT2x, X1: a cast's bound is inferred, unless the
             // cast writes `+ 'static`.)
-            let saved = std::mem::replace(&mut self.dyn_cast, !static_object(te));
+            let saved = std::mem::replace(&mut self.dyn_cast, !static_object(te) && !self.in_global);
             let v = self.fit(v, &target, x.span, &Dest::Other);
             self.dyn_cast = saved;
             return hir::Expr { span, ..v };
