@@ -47646,6 +47646,12 @@ where the flow marked one place). Tests: lsp `hover_f8_view_lt1p`,
 `quick_fix_setter_lifetime_lt1p`; doc `store_effect_line`; T6's note in
 tests/fail (lt1p_t6_provenance).
 
+cmp.py against main (LT1p-c2): the one program main refuses and LT1+
+accepts is tests/run/lifetimes_setter.kl (`l.set("b")`, a setter given
+static text; LT1p-a's, moved to tests/run in LT1p-1). Its Rust twin
+(`impl<'a> L<'a> { fn set(&mut self, t: &'a str) }`) compiles and prints
+`b`: rustc accepts it.
+
 - **LD720.** F8 views use V-b1's held machinery through `Defs::f8`. Why:
   the ~50 sites take F8 pointees by the same predicates, with no new code
   path; main's programs never set the flag.

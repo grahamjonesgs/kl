@@ -36,7 +36,9 @@ pub enum Ret {
 #[derive(Clone, Debug)]
 pub struct FnRegions {
     /// A trait's method, or a trait `impl`'s (LD35: they take the trait's
-    /// routing, `sources_of`'s).
+    /// routing, `sources_of`'s). Read only by a debug build's check
+    /// (borrow.rs `elision_agrees`, LD103).
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     pub trait_fn: bool,
     /// Calls and returns are routed by these regions, not by `sources_of`:
     /// the signature writes a lifetime (beyond the `impl`'s, on the
