@@ -1,0 +1,17 @@
+// Milestone LT1+ (plan §38.35), probe t6_provenance: T6, the provenance note: the view went into the struct by a setter (rustc E0597).
+struct S<'a> { f: str, n: i64 }
+impl S {
+    fn set(var self, t: str<'a>) { self.f = t; }
+}
+
+fn main() {
+    let a = format("one");
+    var s = S { f: a[..], n: 0 };
+    let q = &s;
+    let q2 = q;
+    { let b = format("two"); q.set(b[..]); }
+    print(q2.f, "\n");
+}
+
+// error: `b` is dropped here, at the end of its block, while a view of it is in use
+// error: the view of `b[..]` went into `s` here (a store effect), so it is in use as long as `s` is

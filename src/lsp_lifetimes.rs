@@ -955,3 +955,46 @@ fn name_it_fixes(a: &Analysis, d: &crate::diag::Diag) -> Option<Vec<(String, Vec
     }
     Some(out)
 }
+
+/// T3 (milestone LT1+, plan §38.35, LD525): on main's "can't store `t` in
+/// `self.f`" where `t` is a parameter whose type has a view with no
+/// written lifetime, name it with a lifetime in scope (`t: str` → `t:
+/// str<'a>`), making the function a setter. The edits for each lifetime,
+/// unchecked: the caller offers only those with which the program checks.
+pub(super) fn setter_fix(a: &Analysis, d: &crate::diag::Diag) -> Vec<(String, Vec<(Span, String)>)> {
+    setter_fixes(a, d).unwrap_or_default()
+}
+
+fn setter_fixes(a: &Analysis, d: &crate::diag::Diag) -> Option<Vec<(String, Vec<(Span, String)>)>> {
+    if !d.msg.starts_with("can't store `") || !d.msg.contains("may only take views of what it holds") || !a.in_main(d.span.lo) {
+        return None;
+    }
+    let stored = d.msg.strip_prefix("can't store `")?.split_once("` in `")?.0;
+    let fd = a.module.items.iter().find_map(|it| match it {
+        Item::Fn(f) if f.body.span.lo <= d.span.lo && d.span.hi <= f.body.span.hi => Some(f),
+        _ => None,
+    })?;
+    let recv = fd.method.as_ref().and_then(|m| m.recv);
+    let (k, p) = fd.params.iter().enumerate().find(|(_, p)| p.name.name == stored)?;
+    if k == 0 && recv.is_some() {
+        return None;
+    }
+    let ps: Vec<Pos> = positions(a, &p.ty, false).into_iter().filter(|x| x.written.is_none()).collect();
+    if ps.is_empty() {
+        return None;
+    }
+    // The lifetimes in scope at the function: its own and its `impl`'s
+    // (a struct's, named or not).
+    let lts = of(a);
+    let mut names: Vec<String> = lts.binders.iter().filter(|b| b.scope.iter().any(|s| s.lo <= fd.name.span.lo && fd.name.span.lo < s.hi)).map(|b| b.name.clone()).collect();
+    if names.is_empty() {
+        names.push("a".to_string());
+    }
+    names.dedup();
+    Some(
+        names
+            .iter()
+            .map(|n| (format!("name `{stored}`'s lifetime `'{n}`: the function stores it (a setter)"), ps.iter().map(|x| x.edit(n)).collect()))
+            .collect(),
+    )
+}

@@ -493,6 +493,23 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // on the direct-call path; each function's F8 locals for own.rs.
     if prog.f8 {
         f8walk::walk(&mut prog, diags);
+        // T2: the hover's line on an F8 view (a local or a parameter).
+        if crate::ide::recording() {
+            let mut at: std::collections::BTreeSet<(u32, u32)> = std::collections::BTreeSet::new();
+            for (f, ls) in &prog.f8_locals {
+                at.extend(ls.iter().map(|&l| (prog.funcs[*f].locals[l].span.lo, prog.funcs[*f].locals[l].span.hi)));
+            }
+            for (g, fd) in prog.funcs.iter().enumerate() {
+                for (k, &l) in fd.params.iter().enumerate() {
+                    if f8_param(&prog, g, k) {
+                        at.insert((fd.locals[l].span.lo, fd.locals[l].span.hi));
+                    }
+                }
+            }
+            for (lo, hi) in at {
+                crate::ide::note(Span { lo, hi }, F8_HOVER.to_string());
+            }
+        }
     }
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
@@ -10194,6 +10211,9 @@ fn is_static_place(p: &hir::Expr, d: &crate::types::Defs) -> bool {
 }
 
 /// Is function `g`'s result at an F8 position (milestone LT1+, own.rs's F9)?
+/// T2's line (milestone LT1+, plan §38.35): the hover on an F8 view.
+pub const F8_HOVER: &str = "a view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is, and a store through it is a setter's store";
+
 pub fn f8_ret(prog: &hir::Program, g: usize) -> bool {
     f8walk::ret_f8(prog, g).is_some()
 }

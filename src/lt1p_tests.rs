@@ -293,6 +293,7 @@ fn ld542_ld544_storage_refused() {
 #[test]
 fn ld545_nested_refused() {
     refused_with("fn put2<'a>(t: (*str<'a>, i64), q: *const str<'a>) { *t.0 = *q; }\nfn main() {}", "kept in storage");
+}
 
 // ---- F7 (the built review's MINOR 4): owners, swaps, `take`
 

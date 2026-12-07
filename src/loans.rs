@@ -490,6 +490,9 @@ pub struct Loans<'a> {
     /// The last `held_write` (in the check) accepted its store as a flow
     /// (F1): the next `Ev::Flow` must agree (the built review's NIT).
     last_flow: std::cell::Cell<bool>,
+    /// Each loan a flow put into a holder, and where (milestone LT1+, T6:
+    /// the provenance note on an error about it); the check's first.
+    flowed: std::cell::RefCell<BTreeMap<LoanId, (Span, Option<Path>)>>,
 }
 
 impl<'a> Loans<'a> {
@@ -525,7 +528,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default(), flows: Default::default(), last_flow: Default::default() }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default(), flows: Default::default(), last_flow: Default::default(), flowed: Default::default() }
     }
 
     /// Unit tests (milestone LT1b-2, R1): parameter `p`'s split
@@ -657,7 +660,25 @@ impl<'a> Loans<'a> {
                 keep[k] = true;
             }
         }
-        out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, _, _), _)| d));
+        // (Milestone LT1+, T6: where an error's loan went by a flow.)
+        let flowed = std::mem::take(&mut *self.flowed.borrow_mut());
+        out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, l, _), _)| {
+            let at = flowed.get(&l).or_else(|| self.ancestors_of(l).iter().find_map(|a| flowed.get(a)));
+            match at {
+                Some((sp, into)) => {
+                    let name = path_text(self.prog, self.f, &self.loans[l as usize].path);
+                    let note = match into {
+                        Some(p) => {
+                            let into = path_text(self.prog, self.f, p);
+                            format!("the view of `{name}` went into `{into}` here (a store effect), so it is in use as long as `{into}` is")
+                        }
+                        None => format!("the view of `{name}` was stored here into what a writable view points to (a store effect), so it is in use as long as that is"),
+                    };
+                    d.note(Some(*sp), note)
+                }
+                None => d,
+            }
+        }));
     }
 
     /// The class and part of the views the function returns (milestone
@@ -1392,6 +1413,12 @@ impl<'a> Loans<'a> {
         // parameter doesn't make its function flow.)
         if !params.is_empty() && !f_loans.is_empty() {
             self.flows.set(true);
+        }
+        if check {
+            let mut fl = self.flowed.borrow_mut();
+            for &n in &f_loans {
+                fl.entry(n).or_insert((span, (marked.len() == 1).then(|| marked[0].clone())));
+            }
         }
         if !check || store {
             return None;

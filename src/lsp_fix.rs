@@ -132,6 +132,13 @@ fn offers(a: &Analysis, d: &crate::diag::Diag, target: Target) -> Vec<Offer> {
     for (title, edits) in super::lifetimes::name_it_fix(a, d) {
         out.push(Offer { title, edits });
     }
+    // "name `t`'s lifetime" (milestone LT1+, T3), offered only when the
+    // program then checks.
+    for (title, edits) in super::lifetimes::setter_fix(a, d) {
+        if super::rename::fix_checks(a, &edits, d, target) {
+            out.push(Offer { title, edits });
+        }
+    }
     // LT2's quick fixes (milestone LT3b): "collect `String`s", `(*w).len`.
     for (title, edits) in super::iter::fixes(a, d, target) {
         out.push(Offer { title, edits });

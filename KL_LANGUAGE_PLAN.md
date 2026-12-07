@@ -47633,8 +47633,18 @@ s19, s20 is refused.
   parameter, form or call result is dynamic, and a store through one isn't
   storage (LD543).
 
-Not built (LD725): T3 (the `t: str<'a>` quick fix), T4 (`klc doc`'s line),
-T6 (the provenance note).
+Tools (LT1p-c2, after the fix round's merge): T2, the hover on an F8 view
+(a local or a parameter, at its uses too: `check::F8_HOVER`); T3, "name
+`t`'s lifetime `'a`" on main's "can't store `t`" where `t` is a parameter
+with an unwritten view lifetime, one offer per lifetime in scope, each
+only where the edited program checks (`lsp_lifetimes::setter_fix`); T4,
+`klc doc`'s "Stores" line on a flowing function of the program (the page
+checks a program with a struct declaring a lifetime, as it does one with
+an `Fn` bound); T6, the note on an error whose loan a flow stored ("the
+view of `b[..]` went into `s` here (a store effect)", naming the holder
+where the flow marked one place). Tests: lsp `hover_f8_view_lt1p`,
+`quick_fix_setter_lifetime_lt1p`; doc `store_effect_line`; T6's note in
+tests/fail (lt1p_t6_provenance).
 
 - **LD720.** F8 views use V-b1's held machinery through `Defs::f8`. Why:
   the ~50 sites take F8 pointees by the same predicates, with no new code
@@ -47647,8 +47657,9 @@ T6 (the provenance note).
 - **LD723.** F8 positions only at the top of a signature's type; body
   annotations keep main's refusal. Why: fail closed (LD545, LD539).
 - **LD724.** An F8 view as a `break` value is refused. Why: fail closed.
-- **LD725.** T3, T4 and T6 are not built. Why: time; the messages and
-  the hover are LT1p-a's.
+- **LD725** (*superseded in LT1p-c2*: T2–T4 and T6 are built). T3, T4
+  and T6 are not built. Why: time; the messages and the hover are
+  LT1p-a's.
 
 #### 38.35.17 LT1p-4, LT1p-5: the built review's findings
 

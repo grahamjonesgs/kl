@@ -242,6 +242,12 @@ one target and wrong for another.
   on a label its loop's label; find references lists the lifetime's
   places within what declares it (a function's `'a` is not another
   function's, nor a label `'a` in its body).
+- **Setters** (chapter 6, "Setters" and "Pointers to views"): hover on a
+  function that stores a view through its writable parameter says it has a
+  store effect, and `klc doc` gives it a "Stores" line; hover on a view of
+  a value that holds views (`let q = &s` of a `str`) says so; an error
+  about a view a setter stored notes where it went ("the view of `b[..]`
+  went into `s` here").
 - **Modules**: the server reads a module from its open editor if it has one
   (unsaved changes included), else from the disk. A problem in a module
   shows in the module's editor when it is open, else on the `use` line that
@@ -340,6 +346,7 @@ it (Ctrl+. on the problem), and the fix is a precise edit:
 | a function returning a view with two view parameters it could view ("callers couldn't tell which one the result views", chapter 6) | name the lifetime the result lives for: `fn bigger<'a>(a: *'a const i64, b: *'a const i64) -> *'a const i64` (`'a` declared, and written at every view position of those parameters and of the result) |
 | `collect` (or `partition`) of strs into a `[dyn]str` ("would put views in `[dyn]str`", chapter 12) | collect `String`s: `.map(\|s\| format(s))` before `.collect()`, and `[dyn]String` for the written `[dyn]str`; offered only for a `collect` whose target is written (`let ws: [dyn]str =`, `collect.<[dyn]str>()`) or a `partition`, and only when the program has no new error with it (not when the vector is later given strs or passed as a `[dyn]str`) |
 | a field read through a view of a view (`\|w\| w.len` in a `filter` over `ws.iter()`: "type *const str has no field `len`") | read through both views: `(*w).len` (a struct's field and a tuple's `.0` too), when the program then has no new error |
+| a setter storing a parameter whose view lifetime isn't written ("can't store `t` in `self.f`", chapter 6) | name `t`'s lifetime: `t: str<'a>`, one offer per lifetime in scope, each only when the program then has no new error |
 
 "Did you mean" suggests only what fits there: a value where a value is
 needed (not a module or `print`), a constant in a constant's value, a
