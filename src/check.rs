@@ -495,17 +495,21 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         f8walk::walk(&mut prog, diags);
         // T2: the hover's line on an F8 view (a local or a parameter).
         if crate::ide::recording() {
-            let mut at: std::collections::BTreeSet<(u32, u32)> = std::collections::BTreeSet::new();
+            // (A sorted list, not a set: the build's instruction count, the
+            // full checks' compile time.)
+            let mut at: Vec<(u32, u32)> = Vec::new();
             for (f, ls) in &prog.f8_locals {
                 at.extend(ls.iter().map(|&l| (prog.funcs[*f].locals[l].span.lo, prog.funcs[*f].locals[l].span.hi)));
             }
             for (g, fd) in prog.funcs.iter().enumerate() {
                 for (k, &l) in fd.params.iter().enumerate() {
                     if f8_param(&prog, g, k) {
-                        at.insert((fd.locals[l].span.lo, fd.locals[l].span.hi));
+                        at.push((fd.locals[l].span.lo, fd.locals[l].span.hi));
                     }
                 }
             }
+            at.sort_unstable();
+            at.dedup();
             for (lo, hi) in at {
                 crate::ide::note(Span { lo, hi }, F8_HOVER.to_string());
             }
