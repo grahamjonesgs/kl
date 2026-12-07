@@ -17,4 +17,4 @@ fn main() {
     print(G[0], "\n");
 }
 
-// error: this view is of static storage (a `[dyn]str`'s element, a plain struct's field, a global): `put` may store text through it (LD542)
+// error: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `put` may store text through it (LD542)

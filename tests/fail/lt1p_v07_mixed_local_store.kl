@@ -17,4 +17,4 @@ fn main() {
     print(G[0], "\n");
 }
 
-// error: this view is of static storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds views of variables' text (LD544)
+// error: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds views of variables' text (LD544)

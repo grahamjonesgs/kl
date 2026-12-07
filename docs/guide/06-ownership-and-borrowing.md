@@ -2465,11 +2465,12 @@ t[..]`) is followed in the same function.
 
 ### Pointers to views
 
-`&x` of a `str` variable, of a view struct's `str` or `Option` field, or of
-a tuple, `Option` or `Result` variable holding read-only views is a view
-of a view: what it points to holds views, and a store through it is
-followed as a setter's is. A function takes one where its signature
-names the lifetime of what it points to (`*str<'a>`):
+`&x` of a `str` variable, of a view struct's `str` or `Option` field, of
+a tuple, `Option` or `Result` variable holding read-only views, or of a
+read-only view variable (`&p`, `p: *const [dyn]i64`) is a view of a view:
+what it points to holds views, and a store through it is followed as a
+setter's is. A function takes one where its signature names the lifetime
+of what it points to (`*str<'a>`):
 
 ```kl
 fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
@@ -2486,11 +2487,13 @@ bc
 ```
 
 Such a view goes only where that lifetime is followed: it can be read
-through (`*q`), kept in a local, and given to a direct call whose
-parameter names the lifetime, to `swap` or to `take`. It can't be
-captured by a closure, put in a tuple, `Option` or struct, given to a
-function value, a `dyn` call or a parameter whose `str` is `'static`
-(`fn keep(p: *str)`), or cast to a raw pointer:
+through (`*q`), reborrowed (`&*q` is one too), kept in a local whose type
+isn't written, given to a direct call whose parameter names the
+lifetime, and returned where the result names it. `swap(&a, &b)` of two
+variables exchanges their texts and what they view. It can't be captured
+by a closure, put in a tuple, `Option` or struct, given to a function
+value, a `dyn` call or a parameter whose `str` is `'static` (`fn keep(p:
+*str)`), be a `break` value, or be cast to a raw pointer:
 
 ```kl fail
 fn keep(p: *str) {}
@@ -2510,6 +2513,13 @@ field, a global) can't go where text may be stored through it
 variable or `swap`. Such a lifetime is only at the top of a parameter or
 the result: `(*str<'a>, i64)` is "not yet", and so is a pointer to a
 writable view (`**[dyn]i64`).
+
+Not yet, where Rust takes them: `swap(q, r)` or `take(q)` through such
+views kept in variables or parameters (swap the variables themselves:
+`swap(&a, &b)`); a local whose type is written (`let p: *str = &x;`: a
+written `*str` in a body points to static text; leave the type out); a
+function that gives back its parameter (`fn id<'a, 'b>(p: *'b str<'a>)
+-> *'b str<'a> { p }`), as for view structs.
 
 ### Not yet
 

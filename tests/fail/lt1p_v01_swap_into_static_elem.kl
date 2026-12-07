@@ -18,5 +18,4 @@ fn main() {
     print(G[0], "\n");
 }
 
-// error: this view is of static storage (a `[dyn]str`'s element, a plain struct's field, a global): `swap` would put a variable's text in it (LD542)
-// error: `q` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and `swap` exchanges it with a view of static storage (LD542)
+// error: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `swap` would put a variable's text in it (LD542)

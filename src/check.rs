@@ -464,7 +464,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let index_calls = g.index_calls.take().into_iter().collect();
     let admitted = g.admitted.take();
     let lt_leaves = std::mem::take(&mut g.lt_leaves);
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, f8: g.f8.get(), f8_forms: g.f8_forms.take(), f8_locals: Default::default(), f8_fns: Default::default(), f8_on: Default::default() };
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, f8: g.f8.get(), f8_forms: g.f8_forms.take(), f8_written: g.f8_written.take(), f8_locals: Default::default(), f8_fns: Default::default(), f8_on: Default::default() };
     name_dyn_enums(&mut prog);
     // Debug builds (milestone LT2, plan §38.29.14 NIT 2): every call of the
     // audited set given a plain view for a parameter it admits was
@@ -500,21 +500,23 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         if crate::ide::recording() {
             // (A sorted list, not a set: the build's instruction count, the
             // full checks' compile time.)
-            let mut at: Vec<(u32, u32)> = Vec::new();
+            // (A read-only view: no store through it, LT1p-c8, NIT 9.)
+            let mut at: Vec<(u32, u32, bool)> = Vec::new();
+            let ro = |l: &hir::Local| matches!(l.ty, Type::Ptr(_, View::Const));
             for (f, ls) in &prog.f8_locals {
-                at.extend(ls.iter().map(|&l| (prog.funcs[*f].locals[l].span.lo, prog.funcs[*f].locals[l].span.hi)));
+                at.extend(ls.iter().map(|&l| &prog.funcs[*f].locals[l]).map(|l| (l.span.lo, l.span.hi, ro(l))));
             }
             for (g, fd) in prog.funcs.iter().enumerate() {
                 for (k, &l) in fd.params.iter().enumerate() {
                     if f8_param(&prog, g, k) {
-                        at.push((fd.locals[l].span.lo, fd.locals[l].span.hi));
+                        at.push((fd.locals[l].span.lo, fd.locals[l].span.hi, ro(&fd.locals[l])));
                     }
                 }
             }
             at.sort_unstable();
             at.dedup();
-            for (lo, hi) in at {
-                crate::ide::note(Span { lo, hi }, F8_HOVER.to_string());
+            for (lo, hi, ro) in at {
+                crate::ide::note(Span { lo, hi }, if ro { F8_HOVER_RO } else { F8_HOVER }.to_string());
             }
         }
     }
@@ -3400,6 +3402,7 @@ impl FnChecker<'_> {
     fn stmt_inner(&mut self, s: &ast::Stmt) -> (hir::Stmt, bool) {
         match s {
             ast::Stmt::Let { name, mutable, ty, init } => {
+                let ty_written = ty.is_some();
                 let (value, ty) = match ty {
                     Some(te) => {
                         let ty = self.resolve_type(te);
@@ -3449,6 +3452,12 @@ impl FnChecker<'_> {
                     self.extend_temps(&mut value, &mut ext);
                 }
                 let static_str = !*mutable && ty == Type::Str && self.static_str_value(&value);
+                // (Milestone LT1+, LD723: a written type in a body is main's
+                // reading, a view of static text; the walk refuses an F8
+                // view given to it.)
+                if ty_written && crate::types::f8_ptr(&ty, &crate::types::Defs { f8: true, ..defs }) {
+                    self.g.f8_written.borrow_mut().insert((name.span.lo, name.span.hi));
+                }
                 let id = self.declare(&name.name, ty, *mutable, name.span);
                 self.local_info[id].static_str = static_str;
                 if !ext.is_empty() {
@@ -10253,7 +10262,10 @@ fn is_static_place(p: &hir::Expr, d: &crate::types::Defs) -> bool {
     }
 }
 
-/// T2's line (milestone LT1+, plan §38.35): the hover on an F8 view.
+/// T2's line (milestone LT1+, plan §38.35): the hover on a read-only F8 view.
+pub const F8_HOVER_RO: &str = "a read-only view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is";
+
+/// T2's line on a writable F8 view.
 pub const F8_HOVER: &str = "a view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is, and a store through it is a setter's store";
 
 /// Is `q`'s value an F8 view in function `id` with F8 locals `locals`

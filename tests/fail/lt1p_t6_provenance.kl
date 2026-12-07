@@ -14,4 +14,4 @@ fn main() {
 }
 
 // error: `b` is dropped here, at the end of its block, while a view of it is in use
-// error: the view of `b[..]` went into `s` here (a store effect), so it is in use as long as `s` is
+// error: the view of `b[..]` went into `s` here (a store effect)

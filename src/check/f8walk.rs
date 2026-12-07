@@ -79,8 +79,9 @@ enum Ctx {
     Local(usize),
     /// A direct call's argument at parameter `k` of `g`.
     Arg(usize, usize),
-    /// `swap`'s side, with whether the other side is an F8 view.
-    Swap(bool),
+    /// `swap`'s side, with whether the other side is an F8 view, and whether
+    /// it is a storage view (which reports the mix, once: LT1p-c8, NIT 10).
+    Swap(bool, bool),
     Take,
     /// The function's result (a `return` or the body's tail).
     Ret,
@@ -189,8 +190,8 @@ impl Walk<'_> {
 
     fn refuse_storage(&mut self, e: &hir::Expr, why: &str) {
         self.out.push(
-            Diag::error(e.span, format!("this view is of static storage (a `[dyn]str`'s element, a plain struct's field, a global): {why}"))
-                .note(None, "static storage holds only static text, which klc reads as `'static`; a view of a variable's text may be stored through a view given here, so the two can't mix (plan §38.35, LD542)")
+            Diag::error(e.span, format!("this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): {why}"))
+                .note(None, "klc reads storage as holding only static text (or, in a `[dyn]str` that may hold a variable's text, text that stays in its function: plan §38.36); a view of a variable's text may be stored through a view given here, so the two can't mix (plan §38.35, LD542)")
                 .help("give a view of a local variable (`&x`) here, or copy the text into one first"),
         );
     }
@@ -202,7 +203,15 @@ impl Walk<'_> {
         match c {
             Ctx::Through | Ctx::Take => {}
             Ctx::Local(id) => {
-                if self.locals.contains(&id) && storage {
+                let l = &self.prog.funcs[self.f].locals[id];
+                if f8 && self.prog.f8_written.contains(&(l.span.lo, l.span.hi)) {
+                    let (name, shown) = (l.name.clone(), crate::types::TypeDisplay { ty: &l.ty, defs: self.prog.defs() }.to_string());
+                    self.out.push(
+                        Diag::error(e.span, format!("`{name}`'s type is written, `{shown}`: in a body that is a view of static text, and this is a view of a variable's text or views (plan §38.35, F8, LD723)"))
+                            .note(None, "a lifetime can't be written in a body's type, so a written type reads as main's: static text only")
+                            .help(format!("leave the type out: `let {name} = ...`")),
+                    );
+                } else if self.locals.contains(&id) && storage {
                     self.refuse_storage(e, "it is given to a variable that holds views of variables' text (LD544)");
                 }
             }
@@ -212,9 +221,9 @@ impl Walk<'_> {
                 None if f8 => self.refuse(e, "and this parameter's doesn't"),
                 None => {}
             },
-            Ctx::Swap(other) => {
-                if f8 && !other {
-                    self.refuse(e, "and `swap` exchanges it with a view of static storage (LD542)");
+            Ctx::Swap(other, other_storage) => {
+                if f8 && !other && !other_storage {
+                    self.refuse(e, "and `swap` exchanges it with a view of storage (LD542)");
                 } else if storage && other {
                     self.refuse_storage(e, "`swap` would put a variable's text in it (LD542)");
                 }
@@ -293,8 +302,9 @@ impl Walk<'_> {
             }
             H::Swap(a, b) => {
                 let (fa, fb) = (self.is_f8(a), self.is_f8(b));
-                self.expr(a, Ctx::Swap(fb));
-                self.expr(b, Ctx::Swap(fa));
+                let (sa, sb) = (self.is_storage_view(a), self.is_storage_view(b));
+                self.expr(a, Ctx::Swap(fb, sb));
+                self.expr(b, Ctx::Swap(fa, sa));
             }
             H::Take(x) => self.expr(x, Ctx::Take),
             // (A `&` of a place: the place is read through, not used.)

@@ -282,7 +282,7 @@ fn ld532_escapes_refused() {
 
 #[test]
 fn ld542_ld544_storage_refused() {
-    let what = "this view is of static storage";
+    let what = "this view is of storage";
     refused_with("fn put<'a>(a: *str<'a>, b: *str<'a>) { *a = *b; }\nfn main() { var ws: [dyn]str = []; ws.push(\"a\"); var x: str = \"b\"; put(&ws[0], &x); }", what);
     refused_with("fn main() { var ws: [dyn]str = []; ws.push(\"a\"); var y: str = \"b\"; var r = &y; r = &ws[0]; }", what);
     refused_with("fn main() { var ws: [dyn]str = []; ws.push(\"a\"); var x: str = \"b\"; swap(&ws[0], &x); }", what);

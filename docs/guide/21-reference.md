@@ -618,9 +618,14 @@ impl<'a> Lexer<'a> { .. }   impl Lexer { .. }        both name the struct's 'a i
   type is refused (`'_` means nothing there). A lifetime on `box` or
   `*raw` is an error.
 - Pointers to views (milestone LT1+, F8): `&x` of a `str` variable, of a
-  view struct's `str` or `Option` field, or of a tuple, `Option` or `Result`
-  holding read-only views; taken by a parameter or result that names the
-  lifetime of what it points to (`p: *str<'a>`), at the top of its type.
+  view struct's `str` or `Option` field, of a tuple, `Option` or `Result`
+  holding read-only views, or of a read-only view (`&p`, `p: *const
+  [dyn]i64`); taken by a parameter or result that names the lifetime of
+  what it points to (`p: *str<'a>`), at the top of its type. Read through,
+  reborrowed, kept in a local whose type isn't written, passed to such a
+  parameter, returned, or swapped as `swap(&a, &b)`. Not yet: `swap(q, r)`
+  and `take(q)` through one, a written type in a body, a `break` value, a
+  result that is its parameter.
 - Setters (milestone LT1+): a store through a view of another value's
   views whose lifetime outlives the place's is accepted, and each direct
   caller follows it, routed by the signature; it isn't written, it is

@@ -47896,6 +47896,46 @@ lt1pc_c7_b1_reborrow_ok and _storage_ok, lt1pc_c7_m3_for_ref_static_then_push.
   by the function's id (borrow.rs). Why: M4; a missing entry read as
   "static" failed open.
 
+**LT1p-c8, the MINORs and NITs:**
+- MINOR 5 (n02, n03): T6 keeps every flow that carried the loan (at most
+  four) and notes each, "the view of `t[..]` went into `b` here (a store
+  effect)", without "in use as long as `b` is", which a copy or a reset
+  made false. n02 pinned (tests/fail lt1pc_br_n02).
+- MINOR 6: pins per decision. LD721 (lt1pc_br_l04), LD722 (l05, l07),
+  LD723 (l01, l02), LD724 (l03), the local swap (LT1p-c7's
+  lt1pc_c7_b2_swap_locals_ok), an accepted F8 result (r07, stored through)
+  and its refusal with a shorter text (r08).
+- MINOR 7 (l01): an F8 view given to a local whose type is written (`let p:
+  *str = &s`, by `let` or a later assignment) is refused (LD735); a
+  written `*str` still takes a view of storage (`let g: *str = &H`).
+- MINOR 8: the guide (chapters 6 and 21) says what is accepted: read
+  through, reborrowed, kept in a local whose type isn't written, given to
+  a direct call naming the lifetime, returned, `swap(&a, &b)`; A5's `&p`
+  of a read-only view; and the costs: `swap(q, r)` and `take(q)` through
+  F8 views, a written type in a body, a `break` value, a result that is its
+  parameter. (`take(q)` of a `str` keeps main's text about closures, a
+  main message.)
+- NIT 9: a read-only F8 view's hover drops "a store through it is a
+  setter's store" (`F8_HOVER_RO`). The type line shows no lifetime, as for
+  every parameter (`t: str` for `t: str<'a>`): types carry none.
+- NIT 10: the storage texts say "storage", not "static storage" (an LT2x
+  `[dyn]str` may hold a variable's text, plan §38.36); a mixed `swap` is
+  reported once, on its storage side; `&*p` at a writable F8 result is an
+  F8 view (LT1p-c7), so r05 gets the identity cost's text, not LD542's.
+- NIT 11: the identity result (r01, r13) is a cost (LD737).
+
+- **LD735.** A local whose type is written takes no F8 view. Why: a body's
+  written `*str` is main's, a view of static text (LD723); fail closed
+  (rustc refuses l01).
+- **LD736.** T6 notes every flow that carried the loan. Why: naming the
+  first holder only can name one that no longer holds it (MINOR 5).
+- **LD737.** Costs listed (rustc accepts, Kl refuses): `swap(q, r)` and
+  `take(q)` through F8 views kept in variables or parameters, an F8 view
+  as a `break` value (LD724), a function giving back its F8 parameter
+  (`fn id<'a, 'b>(p: *'b str<'a>) -> *'b str<'a> { p }`, main's identity
+  cost for view structs). Why: each fails closed; none is needed by the
+  corpus's setters.
+
 ### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers; LT2x-0c, the verification's)
 
 *Design only, on `lt2x` from main 835d094. LT2x-0 (efa32b9) was

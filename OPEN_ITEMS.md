@@ -2762,6 +2762,17 @@ LD550–LD588, decided by Claude for Graham to review).
   +2.7% at 16 codegen units, equal at 1 (+0.01%): partitioning, accepted
   (supervisor, 2026-12-07). Kl-only: none. Costs: LD721–LD724. Full cargo
   test runs queued behind R9H's.
+- **LT1p-c's built review, round 1** (~/.cache/kl-lt1pc-built-review/
+  review1.md on e6c33f8: 2 BLOCKER, 2 MAJOR, 4 MINOR, 3 NIT; plan
+  §38.35.19, LD731–LD737). LT1p-c7: the F8 walk fails closed (`&*q` of
+  an F8 view is one, B1); `swap(&a, &b)` of F8 forms moves loans (B2);
+  `Defs::f8` per function (M3: a dead F8 function changes nothing
+  elsewhere, tests/run lt1pc_br_m3_dead_f8_fn); F8 facts keyed by the
+  template (M4, g02 on debug). LT1p-c8: T6 notes every flow; pins for
+  LD721–LD724 and F8 results; a written `*str` in a body takes no F8 view
+  (LD735, l01: K stays 0); the guide's claims; a read-only hover; storage
+  texts. Costs listed (LD737): `swap(q, r)`/`take(q)` through F8 views,
+  a `break` value, an identity F8 result.
 
 
 ## 2. Open: the language

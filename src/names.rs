@@ -295,6 +295,9 @@ pub struct Globals {
     /// forms' spans.
     pub f8: std::cell::Cell<bool>,
     pub f8_forms: RefCell<std::collections::HashSet<(u32, u32)>>,
+    /// The locals (their names' spans) declared with a written type that
+    /// is an F8 view's (`let p: *str = ..`; LD723 as LT1p-c8 holds it).
+    pub f8_written: RefCell<std::collections::HashSet<(u32, u32)>>,
     /// Set while a signature's parameter or result type that is an F8
     /// position as written is resolved: its top `*`'s target may hold views
     /// (milestone LT1+, F8, LD518).
@@ -1669,6 +1672,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         admitted: RefCell::new(Default::default()),
         f8: Default::default(),
         f8_forms: Default::default(),
+        f8_written: Default::default(),
         f8_sig: Default::default(),
         lib_callee: std::cell::Cell::new(false),
         lt_leaves: HashMap::new(),

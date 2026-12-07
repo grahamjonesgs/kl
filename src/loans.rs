@@ -492,8 +492,10 @@ pub struct Loans<'a> {
     last_flow: std::cell::Cell<bool>,
     /// Each loan a flow put into a holder, and where (milestone LT1+, T6:
     /// the provenance note on an error about it; LD726's message, the
-    /// final verification's MINOR 2); the check's first.
-    flowed: std::cell::RefCell<BTreeMap<LoanId, (Span, Option<Path>)>>,
+    /// final verification's MINOR 2); every flow that carried it (LT1p-c8,
+    /// the built review's MINOR 5: a note per flow, so none names a holder
+    /// that no longer holds it alone), at most four.
+    flowed: std::cell::RefCell<BTreeMap<LoanId, Vec<(Span, Option<Path>)>>>,
 }
 
 impl<'a> Loans<'a> {
@@ -671,20 +673,19 @@ impl<'a> Loans<'a> {
             if flowed.is_empty() || flowed.contains_key(&l) || !self.cfg.elem_sites.contains(&ln.site) || !self.ancestors_of(l).iter().any(|a| flowed.contains_key(a)) {
                 // (Milestone LT1+, T6: where an error's loan went by a flow.)
                 let at = flowed.get(&l).or_else(|| self.ancestors_of(l).iter().find_map(|a| flowed.get(a)));
-                return match at {
-                    Some((sp, into)) => {
-                        let name = path_text(self.prog, self.f, &self.loans[l as usize].path);
-                        let note = match into {
-                            Some(p) => {
-                                let into = path_text(self.prog, self.f, p);
-                                format!("the view of `{name}` went into `{into}` here (a store effect), so it is in use as long as `{into}` is")
-                            }
-                            None => format!("the view of `{name}` was stored here into what a writable view points to (a store effect), so it is in use as long as that is"),
-                        };
-                        d.note(Some(*sp), note)
-                    }
-                    None => d,
-                };
+                let Some(at) = at else { return d };
+                let name = path_text(self.prog, self.f, &self.loans[l as usize].path);
+                let mut d = d;
+                for (sp, into) in at {
+                    let note = match into {
+                        // (The holder named only as where the view went: it
+                        // may have been copied or overwritten since.)
+                        Some(p) => format!("the view of `{name}` went into `{}` here (a store effect)", path_text(self.prog, self.f, p)),
+                        None => format!("the view of `{name}` was stored here into what a writable view points to (a store effect), so it is in use as long as that is"),
+                    };
+                    d = d.note(Some(*sp), note);
+                }
+                return d;
             }
             let mut d = d;
             d.notes.retain(|(sp, n)| sp.is_some() || !(n.starts_with("while a view is in use") || n.starts_with("a function takes its view parameters") || n.contains("LD726")));
@@ -1478,7 +1479,11 @@ impl<'a> Loans<'a> {
         if check {
             let mut fl = self.flowed.borrow_mut();
             for &n in &f_loans {
-                fl.entry(n).or_insert((span, (marked.len() == 1).then(|| marked[0].clone())));
+                let at = (span, (marked.len() == 1).then(|| marked[0].clone()));
+                let e = fl.entry(n).or_default();
+                if e.len() < 4 && !e.contains(&at) {
+                    e.push(at);
+                }
             }
         }
         if !check || store {

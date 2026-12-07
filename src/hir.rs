@@ -105,6 +105,9 @@ pub struct Program {
     /// Milestone LT1+ (F8, LD532): the spans of the `&` expressions that are
     /// F8 forms (check.rs lifted their refusal).
     pub f8_forms: std::collections::HashSet<(u32, u32)>,
+    /// Milestone LT1+ (LD723, LT1p-c8): the locals (their names' spans)
+    /// whose written type is an F8 view's: no F8 view may be given to one.
+    pub f8_written: std::collections::HashSet<(u32, u32)>,
     /// Milestone LT1+ (F9, LD543): each function's F8 locals (its F8
     /// parameters and the locals given F8 views), by the walk (check/f8walk.rs).
     pub f8_locals: std::collections::HashMap<usize, std::collections::BTreeSet<usize>>,
