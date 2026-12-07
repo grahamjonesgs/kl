@@ -49540,3 +49540,122 @@ docs only (one comment in plainargs.rs):
   R9H-f: leave out `clone` for a type with a `Drop`, and for a type
   parameter say "bound `T: Clone` and copy it, or `T: Copy`". A help-text
   change only; no verdict changes.
+
+### 38.40 VBH: V-b1's lend hole (a fix of a main hole, LD168-style)
+
+**The hole** (found by the LT2w-b0 design review,
+~/.cache/kl-lt2wb-review/review1.md, findings 1 and 2). An owner used where
+a view of what it holds is expected (`let w: *W = b` with `b: box W`;
+check.rs `lend`, `H::Retype`) is an implicit `&*b`. borrow.rs's `Retype`
+arm made only the loan of `*b` and gave the view no held set. A view of a
+view struct with no held set gets "its own loans" (`vs_assign`,
+`collect`), so `w`'s held set was {loan of `*b`}, not what `b` holds
+({loan of `v`}). Writes through `(*w).r` then invalidated no child of
+`v`'s loan. l08 (`let c = &(*b.r)[0]; let w: *W = b;` then 64 pushes
+through `(*w).r`) prints garbage, and `--checked` reports "use after
+free". rustc refuses each form (E0502).
+
+At a call the path failed closed already (`held_or_fail`: "klc can't tell
+what this `W` holds here"), so only lends reaching a local or a join were
+open. Every such form was a use after free on main cf95ba5 (the probes are
+in ~/.cache/kl-vbh-tmp/probes, each with `--checked`):
+- `let w: *W = b` and `w = b`;
+- `if`/`match` arms and two boxes joined;
+- a lend assigned in a loop;
+- `box box W` lent as `*box W`;
+- a read-only field;
+- a tuple literal and a tuple local's `box W`;
+- a block with a `defer`;
+- a view struct's `box W` field;
+- an element of a `[dyn]box W`;
+- a child made through the lend, then a write to the target directly;
+- a child of the target taken before the lend.
+
+**The fix** (borrow.rs, the `Retype` arm, +30 lines). A lend of an owner
+*place* whose view is a view of a held target (`vs(e.ty)`) is built as
+`&*b` is (LT-S rule 4, invariant 30):
+- its place is `*b`;
+- its held set is `owner_view_held(b)`'s snapshot of what the owner holds;
+- where that can't be found, it is `HeldUnknown`, failing closed.
+
+The value carries both the place loan and the held set, and the held
+set is recorded (`held_of`, `place_of`), so `vs_assign`, `collect` and a
+call's `held_or_fail` see the real loans. A temporary owner keeps main's
+path (LD751).
+
+**Soundness argument.** After the fix, every way a value of a view of a
+view struct is made either records its held set or carries what it holds
+in its own loans:
+- `&` of a held target, a reslice and a slice of an owner record the held
+  set (`held_of`), and so does a local's read (VB47's snapshot);
+- an owner lend now does too;
+- a call's result without a recorded held set takes its loans from every
+  argument's value, and an argument of a view of a view struct carries
+  its held set in its value (`Copy { dst, srcs: [d, held] }`). So the
+  result's own loans include what each argument holds. p44, a child
+  through a two-argument result followed by a write to the target, is
+  refused.
+- a trait-object view (`Unsize`) is the identity on the view;
+- `&` of a view instance is not a view of a view struct.
+
+So `vs_assign`'s and `collect`'s fallback to a value's own loans never
+again drops what the value holds.
+
+**The sibling audit** (each form, `--checked` on main and with the fix):
+
+| Form | main cf95ba5 | VBH |
+|---|---|---|
+| `let w: *W = b`, `w = b`, `if`/`match` arms, two boxes joined, a loop-carried lend | UAF | refused (vbh_let_typed_uaf, _assign, _join_if, _join_match, _join_two_boxes, _loop_carried) |
+| `box box W` as `*box W`; a read-only field; a tuple literal; a tuple's `box W`; `defer`; a view struct's `box W` field; a `[dyn]box W` element | UAF | refused (vbh_box_box, _ro_field, _tuple, _tuple_box_field, _defer, _vs_holding_box, _dyn_box_elem) |
+| a child through the lend, then the target written; a child of the target before the lend | UAF | refused (vbh_child_through_lend, _child_of_target) |
+| a read of the target between the owner and its lend (p37, p41) | accepted | **refused** (vbh_read_target_before_lend, LD752) |
+| a lend given to a call while a child lives (l01) | refused, "can't tell" | refused, the conflict's text |
+| a lend given to a call, no child (l02) | refused, "can't tell" | **accepted** (vbh_call_ok, LD753) |
+| the lend, then writes, reads and stores through it (l07, p35, p36, p39), a lend returned (p47) | accepted | accepted (vbh_let_ok, _lend_twice, _lend_const, _store_then_read, _return_lend) |
+| `Option<*W>` payloads and `unwrap` (p26, p27); `&*b` explicit (p30); call results with one or two view arguments (p25, p42–p45) | refused | refused, unchanged |
+| a temporary box lent (p33, p34, p51, p52) | refused | refused, main's texts (LD751) |
+| a closure capturing `b` (p11), `iter_mut()` over `[dyn]box W` (p14), a box through a type parameter (p50), a pattern's box (p49), a parameter's box (p22) | refused | refused, unchanged |
+| LT1+'s setters and stores through the lend (p15, p16, p39) | p15, p16 refused; p39 accepted (7) | the same |
+
+**The governing rule** (cmp.py, OLD = klc-main-cf95ba5, maintree cf95ba5
+and its guide; 2,725 programs, 16,410 builds):
+- 16,410 identical;
+- 0 newly refused, 0 IR differences, 0 diagnostics changes;
+- run output differs only in paths.kl's addresses and the C programs built
+  without their C files.
+
+The newly refused and newly accepted forms above are probes, not main
+programs.
+
+Decisions LD750–LD753 are decided by Claude, for Graham to review.
+
+- **LD750.** An implicit lend of an owner place, as a view of a held
+  target, holds what the owner holds (`owner_view_held`, as `&*b`), or
+  is `HeldUnknown`. Why: the view's held set must be the loans its writes
+  go through. The lend had none, and the fallback "own loans" named only
+  the box.
+- **LD751.** A temporary owner's lend keeps main's path. Why: a temporary
+  is dropped at the end of its statement, so main refuses any view of it
+  that reaches a local (p51: "this temporary ... is dropped at the end of
+  the statement while a view of it is in use"). At a call, the argument
+  fails closed (`held_or_fail`, p52). Keeping it leaves main's texts
+  unchanged.
+- **LD752. Newly refused, sound: a use of what an owner's view struct
+  views, between the owner's making and its lend** (p37, p41: `var b =
+  box W { r: &v }; let n = v.len; let w: *W = b;`).
+  - Why: the lend now uses `b`'s held loans, so they live from `b`'s
+    making to the lend. That is the mechanism that refuses p40 (`let c =
+    &v[0];` there, a use after free on main), and the checker can't tell
+    a read of `v` from a child of it.
+  - rustc refuses both (E0502).
+  - None is in main's tree or guide.
+- **LD753. Newly accepted: a lend of an owner place to a call when no
+  child conflicts** (l02, `grow(b)` with `fn grow(w: *W)`).
+  - Why: the lend now carries exact loans, as `grow(&*b)` does, which main
+    accepts. rustc accepts the twin (`grow(&mut b)`, prints `2`).
+  - l01 (a child lives) stays refused, with the conflict's text instead of
+    "can't tell".
+  - Neither is in main's tree or guide (cmp.py: 0 diagnostics changes).
+  - A hole fix needn't widen; this one does, because the exact held set is
+    the fix. Keeping main's refusal at calls would need a separate check.
+    The widening is decided by Claude, for Graham to review.
