@@ -47720,6 +47720,21 @@ tests/fail.
   new" needs per-leaf knowledge of what a split parameter's snapshot
   holds; refusing is sound.
 
+**The merged head's full checks** (e412d59, main 951e844 merged in b88abca;
+ir.sums in LT1p-12 f9c530d): cmp.py (OLD klc-main-951e844, a maintree of
+951e844, 2,496 programs, 15,195 builds) 0 newly refused, 0 IR
+differences, diagnostics in the same 27 programs (§38.35.15's); cargo
+test release and debug 350 + 13,650 passed each; vscode-test 95 + 13 + 61
+(on 2b19785; LT1p-13 doesn't touch the editor's paths); tests/ir.sums +81
+lines against 951e844, none changed; the LT2x review probes (375, release
+and debug) the same verdicts and output as klc-main-951e844; corpora
+against 951e844 as §38.35.15 (41 newly accepted, only
+b_append_via_copy_none rustc-refused, LD541; the 68 setters 39/29 as
+rustc; on 2b19785); compile time big201–203 −0.02%, +0.02%, −0.02%
+against 951e844 (on 2b19785); kits from e412d59: target/kl-board and
+target/kl-board-checked (1,790 MANIFEST lines each),
+target/kl-native.tar.gz.
+
 ### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers; LT2x-0c, the verification's)
 
 *Design only, on `lt2x` from main 835d094. LT2x-0 (efa32b9) was

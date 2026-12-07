@@ -2595,8 +2595,15 @@ provenance note) and the guide's "Setters" and "Pointers to views".
   verify.md: 1 BLOCKER, 3 MINOR, 4 NIT): LT1p-10, a split parameter's leaf
   records re-seeded with what flows stored (BLOCKER 1, m01: a use after
   free); LT1p-11, the MINORs and NITs (plan §38.35.18). main 951e844 (LT2x)
-  merged into lt1p (b88abca) before them; the merged head's full checks
-  follow the fix's check.
+  merged into lt1p (b88abca) before them. Fix round 3: LT1p-13 reverts
+  NIT 5's exemption (a move across a split parameter's leaves left its
+  function unmarked: n10_eq, n13, a use after free); c17, d05 are costs
+  (LD730). **Full checks on e412d59** (ir.sums f9c530d): cmp.py against
+  951e844 0 newly refused, 0 IR differences, the same 27 programs; cargo
+  test release and debug 350 + 13,650; vscode-test 95 + 13 + 61; ir.sums
+  +81 against 951e844, none changed; the LT2x probes (375) as 951e844;
+  corpora as before; compile time equal (±0.02%); kits target/kl-board,
+  target/kl-board-checked (1,790 lines each), target/kl-native.tar.gz.
 
 **The process sped up (Graham, 2026-12-06: "Let's do 1, 2, 3 and 4. We
 can see if there is a budget issue in 24 hours of working"):**
