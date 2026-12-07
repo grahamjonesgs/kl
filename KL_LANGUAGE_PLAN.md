@@ -48784,3 +48784,32 @@ Round 4 (verify1.md): 0 BLOCKER, 0 MAJOR, 1 MINOR, 2 NIT; ready to build.
 - **NIT R4-3:** G2e's formation test reads an expression's *direct*
   operands only. `AddrOf`, `Slice`, `Retype` and pattern bindings are
   always judged (`&(*p).f` is judged at its `AddrOf`).
+
+#### 38.37.16 What was built (LT2u-1…): the per-site table first
+
+**The per-site table (G2b′, G2e; LT2u-1).** Each view gate check.rs and
+check/*.rs apply while typing, and where an instance given a plain view
+meets it. The code is src/lt2u.rs (`Shapes::node`, an exhaustive `match`
+over `ExprKind` with no wildcard arm; `formable`; `set_call`) and mono_dyn's
+`no_view_boxed`.
+
+| Site (main 835d094) | Gate | In an instance |
+|---|---|---|
+| check.rs:5147–:5229 (`A::AddrOf`) | `&` of a view-holding place | `H::AddrOf`: O6 (the place's type is a view struct, a view instance or a rule 1 owner, check.rs's own exemptions), O3 (`&xs[i]` of `str` or held-target elements; `&*b` of a `box`), O4 (`&*p`); else refused, main's text |
+| check.rs:6008; iter_for.rs:340 | a view of a view (`[..]`, `iter()`) | `H::Slice`: O3 only; `iter_of` at G8's set calls (LD241) |
+| check.rs:3046–:3110 (`fit`'s lend) | `box T` lent as a view | `H::Retype`: from an owner (O3) or a view (O4) |
+| check.rs's pattern typing (:8111, binding modes) | by view, by address | `Pat::Bind`/`At` with a view of a view: by `View` of `str`/held-target elements only (O3); by `Address` refused (D1) |
+| iter_for.rs:67, :195, :213, :321, :328; check.rs:8352, :8420 | `for` over views | `H::ForEachRef`: elements `str` or held targets (O3) |
+| dyn_.rs:36, :43, :94, :97; mono_dyn's invariant 3 | `box` of a view or non-static `str` | `H::BoxNew` refused (a user error in an instance, not "klc bug") |
+| dyn_.rs:272, :335, :600, :625; LT-S rule 2 | trait objects of views | `H::Unsize`: `*dyn`/`*const dyn` of a view struct only (w21) |
+| check.rs:6060–:6112, :7058; LD71 | raw casts | `H::Cast` to or from raw with a view: refused |
+| check.rs:5311 | `alloc` of a view | `H::Alloc` refused |
+| check.rs:3573, :3871; dyn_.rs:429 | `free` of a view | `H::Free` refused |
+| check.rs:3673, :3690, :3699 | `take` of a view | `H::Take` refused |
+| closures.rs:766; names/traits.rs:1794 | a closure returning a view | a closure literal whose result holds a view: refused (LD615) |
+| closures.rs:1036, :1045, :1054, :1071, :1118, :1145; dyn_.rs:75, :81, :89 | closures holding views | a closure literal capturing a view: refused (LD619) |
+| plainargs.rs:566, :574, :625, :646; iter_for.rs:334, :412 | LT2's admission | `set_call` at G8's set calls: listed parameters, R1, R6, R3′, LD241; R9 positions refused (LD648 as built) |
+| `H::FuncRef` (G6) | a function value given a plain view | refused until LT2u-c |
+| check.rs:3712; traits.rs:1453, :1496; option.rs:624; callonly.rs:676, :777, :793; names/traits.rs:2714 | `clone`, `drop`, `forget`, `?`, V-a's keepers, associated values | stand: reads, moves and calls (own.rs, borrow.rs) |
+| check.rs:3376, :3379 (D7, D8) | lifetime extension, `static_str` | stand (the stricter reading) |
+| `MoveOut` (D12) | a moved part's zero value | stands: a view's zero value is null or empty, null-checked (LD632 as built) |
