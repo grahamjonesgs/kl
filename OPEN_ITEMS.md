@@ -2905,6 +2905,19 @@ elements (W2).
     - NIT 2: iter_for.rs's note and guide chapter 12's row omit read-only view elements (`[dyn]*const i64`) and generic view structs, which stay refused.
   - **LT2w-b (A6)** stays refused with main's texts. Its design, LT2w-b0 (LD681–LD692), is drafted and goes to one design review next.
 
+- **LT1p-c merged 2026-12-07** (main fast-forwarded to lt1pc a701419, then this record):
+  - **the final verification** (a fresh Opus verifier, ~/.cache/kl-lt1pc-final/verify.md, at 04d96a6): 0 BLOCKER, 0 MAJOR, 3 MINOR, 2 NIT; verdict merge. Its own cmp.py run against main 7a39768 found 0 newly refused and 0 IR differences, with diagnostics exactly in the 41 listed programs. 97 new probes; every earlier BLOCKER and MAJOR (B1, B2, M3, M4, B12, M13, M14) stays closed;
+  - **after the verification:** LT1p-c13 (89a55df) fixed the full checks' two failures (`klc fmt` on two tests; the debug `fuzz_every_position` stack overflow, by moving the F8 `&` arm out of `expr_inner`, no behaviour change; read by the supervisor), then e2aafbf (an OPEN_ITEMS §4 note on the 2 MB test-stack margin) and a701419 (main cf95ba5, LT2w-a, merged; two trivial conflicts);
+  - **the checks at a701419:** 929 probes identical to 89a55df on both builds; LT2w's tests 57/57 run and 58/58 fail; cmp.py against cf95ba5: 0 newly refused, 0 IR differences, diagnostics in 42 programs (the 41 plus lt2w_s14, which gains T6's flow note); 16 F8 × `iter_mut()` probes, every unsound form refused; release 372 unit + 14,908 suite tests passed; debug the same except one 20 s wall-clock test (gtraits, 20.6 s under load), which passes alone; vscode-test 95 + 13 + 61; kits from a701419 exit 0; tests/ir.sums additions only; compile time +2.6% to +2.9% (ruled codegen-unit partitioning, equal at 1 CGU);
+  - **the delta board** (a701419 against cf95ba5): 41 programs, Linux 82/82 plain and 82/82 checked, native 7/7;
+  - **follow-ups, LT1p-c-f** (all fail closed):
+    - MINOR 1: in f8walk.rs `storage()`, a `Never` arm (`panic`, `return`, `unwrap`'s `None`) counts as "not storage", so a join with a diverging arm in an F8 function gets two false LD544 errors (y04–y07; rustc accepts). Fix: a `Never`-typed expression is storage; pin y05 and y06 in tests/run;
+    - MINOR 2: an F8 result must use one lifetime for the view and its pointee (`*'a str<'a>`); projections like `fn srcp<'a, 'b>(lx: *'b L<'a>) -> *'b str<'a>` are refused (rustc accepts). State it in LD737 and guide chapters 6 and 21;
+    - MINOR 3: pin LD737's costs (`swap(q, r)`, `take(q)`, the identity result) and the read-only hover (`F8_HOVER_RO`);
+    - NIT 1: `take(&x)` of a `str` or tuple local gets a false "holds a closure" text (rustc accepts s07): list it or give it its own text;
+    - NIT 2: §38.35.16's "Kl-only acceptances: none" should name main's slot-rule class (z02, a01e: an inner block's local read after the block; sound by plan §9.8, rustc E0597);
+    - the debug `expr_inner` frame against the 2 MB test-thread stack (OPEN_ITEMS §4).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
