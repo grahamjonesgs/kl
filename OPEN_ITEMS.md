@@ -2687,6 +2687,22 @@ outside LT2's audited set).
   v06 and three more shapes are refused. 125 programs; ≈ +4,160, LT2u-e
   ≈ +830.
 
+**LT2u built** (2026-12-07, branch `lt2u`, on lt1p's LT1+; plan
+§38.37.16; tag LT2u-start). LT2u-1 is the per-site table; LT2u-2 to LT2u-5
+are LT2u-a to LT2u-d, each governing-equal by cmp.py against lt1p's klc.
+- **Won:** a program's generic functions, structs, enums and `impl`s
+  given read-only plain views (`id(s[0..2])`, `Pair<str>`, `put<T>` of a
+  view struct, function values). Each instance is checked as concrete
+  code; callers route by its signature, with class labels and `T: 'a`.
+- **Probes:** of 125 (my corpus with the reviewers'), all as designed but
+  three costs reclassified (u_w03, u_w07: main's template check; u_w09:
+  LD43's copy not built) and LT2u-e's (not built).
+- **As built:** results are children only; there are no two-lifetime
+  marked instances; klc's other templates keep the backstop; R9 inside
+  instances is refused.
+- **≈ +1,390 src, +210 unit tests**, 0.38× the estimate.
+- **Not built:** T3; LT2u-e, which waits for LT2w-a.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

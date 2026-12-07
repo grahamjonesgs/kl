@@ -48820,3 +48820,44 @@ over `ExprKind` with no wildcard arm; `formable`; `set_call`) and mono_dyn's
 | check.rs:3712; traits.rs:1453, :1496; option.rs:624; callonly.rs:676, :777, :793; names/traits.rs:2714 | `clone`, `drop`, `forget`, `?`, V-a's keepers, associated values | stand: reads, moves and calls (own.rs, borrow.rs) |
 | check.rs:3376, :3379 (D7, D8) | lifetime extension, `static_str` | stand (the stricter reading) |
 | `MoveOut` (D12) | a moved part's zero value | stands: a view's zero value is null or empty, null-checked (LD632 as built) |
+
+**The steps as built** (lt2u, on lt1p's LT1+ as built; LT1p-c not in it):
+- **LT2u-2 (LT2u-a):** G1 at calls (`admit_own`, an `Own` record); G3
+  (src/lt2u.rs `inst_regions`, the parser keeping `T: 'a`); callers
+  routed by them in borrow.rs and own.rs (G7); G2 in mono (`formable`,
+  `Shapes`, `set_call`, own.rs and borrow.rs on the instances with the
+  chain notes); the debug recheck skips them.
+- **LT2u-3 (LT2u-b):** G1's type sites (written types, generic literals and
+  variants, a program `impl`'s parameters); G4's marking (`Structs::
+  is_views`, a side set, so only an admitted formation marks).
+- **LT2u-4 (LT2u-c):** G5 through LT1+'s `flow_call` with the instance's
+  regions; F1 (b) and F5 read them (loans.rs `raw_regions`); G6's
+  function values (`own_values`); LD636.
+- **LT2u-5 (LT2u-d):** the hover line (T1), the LT2w/LD617 notes in place
+  of LD463's "LT2u", the guide (chapters 10, 12, 21) and README.
+
+**As built against the design** (each fail-closed; the decisions stand
+with these readings):
+- **LD641:** every call result is a child (concrete code's
+  `call_result`); LD43's copy isn't built. w09 is a cost.
+- **LD638:** no two-lifetime split. A marked instance is a one-lifetime
+  view struct; a10 is refused.
+- **LD617:** klc's templates outside LT2's set aren't G2-checked; the
+  backstop refuses them with a "not yet" text (u_c14, u_c15, r_c02).
+- **LD648:** a set call's R9 position inside an instance is refused, not
+  replayed (v01, v03, v05, u_c17).
+- **D12:** `MoveOut` stands (a view's zero value is null or empty,
+  null-checked).
+- **u_w03 and u_w07** are main's template check's refusals, for any `T`
+  (costs, not LT2u's).
+- **Not built:** T3 (the quick fix `T: 'a`) and LT2u-e (it waits for
+  LT2w-a).
+
+**Sizes:**
+- LT2u is about +1,390 lines of src and +210 of unit tests, ≈ 0.38× the
+  design's ≈ +4,160. src/lt2u.rs is +850; the rest are small edits in
+  plainargs.rs, hir.rs, mono.rs, borrow.rs, generic.rs, names.rs,
+  types.rs, own.rs and check.rs.
+- The design counted G2b's gates as factored copies of check.rs's. As
+  built they are one exhaustive match on HIR and types, and own.rs and
+  borrow.rs are reused unchanged.
