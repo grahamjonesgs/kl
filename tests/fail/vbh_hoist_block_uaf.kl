@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40), review 1: MINOR 2: an owner lent out of a block is a hidden local, so it takes the lend arm; a use after free on main 77557c8.
+struct W<'a> { r: *[dyn]i64 }
+fn main() { var v: [dyn]i64 = []; v.push(11); var x = W { r: &v }; let c = &(*x.r)[0]; let w: *W = { var bb = box W { r: x.r }; bb }; var i = 0; while i < 64 { (*w).r.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_hoist_block_uaf.kl:3:161: error: cannot append to `v` while a view of `v[..]` is in use

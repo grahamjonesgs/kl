@@ -1,0 +1,8 @@
+// Milestone VBH (plan §38.40), review 1: BLOCKER 1: a temporary box lent inside a struct literal given to a call holds what the box holds (LD751); a use after free on main 77557c8 (rustc E0499).
+struct W<'a> { r: *[dyn]i64 }
+struct W2<'a> { w: *const W }
+fn mk<'a>(r: *'a [dyn]i64) -> box W<'a> { box W { r: r } }
+fn f(y: W2, z: *[dyn]i64) -> i64 { let e = &(*(*y.w).r)[0]; var i = 0; while i < 64 { z.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } *e }
+fn main() { var v: [dyn]i64 = []; v.push(11); var x = W { r: &v }; print(f(W2 { w: mk(x.r) }, x.r), "\n"); }
+
+// error: vbh_temp_struct_lit_call.kl:6:74: error: this call gets two views of `v`, and may write through one of them

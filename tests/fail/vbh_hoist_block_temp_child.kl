@@ -1,0 +1,6 @@
+// Milestone VBH (plan §38.40), review 1: MINOR 2: a temporary lent out of a block (a hidden local), a child taken, then the target grown; a use after free on main 77557c8.
+struct W<'a> { r: *[dyn]i64 }
+fn mk<'a>(r: *'a [dyn]i64) -> box W<'a> { box W { r: r } }
+fn main() { var v: [dyn]i64 = []; v.push(11); var x = W { r: &v }; let w: *const W = { mk(x.r) }; let c = &(*w).r[0]; var i = 0; while i < 64 { x.r.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_hoist_block_temp_child.kl:4:145: error: cannot append to `v` while a read-only view of `v` is in use

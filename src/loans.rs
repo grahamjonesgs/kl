@@ -1162,8 +1162,9 @@ impl<'a> Loans<'a> {
                     errs.push(e);
                 }
             }
-            Ev::HeldUnknown(span, ty) if check => {
-                let mut d = Diag::error(*span, format!("klc can't tell what this `{ty}` holds here: copy the struct into a local first"))
+            Ev::HeldUnknown(span, ty, owner) if check => {
+                let advice = if *owner { "put the box in a `var` first" } else { "copy the struct into a local first" };
+                let mut d = Diag::error(*span, format!("klc can't tell what this `{ty}` holds here: {advice}"))
                     .note(None, "a view of a view struct carries the loans of what the struct holds; klc couldn't find them for this view, so it refuses the use rather than guess");
                 if cfg!(debug_assertions) {
                     d = d.note(None, "(a klc bug in this debug build: every view of a view struct should have its held loans, plan §37.4.2)");

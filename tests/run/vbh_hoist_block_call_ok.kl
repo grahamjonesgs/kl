@@ -1,0 +1,6 @@
+// Milestone VBH (plan §38.40), review 1: MINOR 2, LD753: newly accepted: a box lent to a call out of a block (a hidden local), no child (rustc accepts `grow(&mut *b)`).
+struct W<'a> { r: *[dyn]i64 }
+fn grow(w: *W) { (*w).r.push(5); }
+fn main() { var v: [dyn]i64 = []; v.push(11); grow({ var b = box W { r: &v }; b }); print(v.len, "\n"); }
+
+// out: 2

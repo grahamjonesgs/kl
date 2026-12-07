@@ -1,0 +1,7 @@
+// Milestone VBH (plan §38.40), review 1: MINOR 2: a join of place lends given to a call while a child lives; a use after free on main 77557c8.
+struct W<'a> { r: *[dyn]i64 }
+fn grow(w: *W) { var i = 0; while i < 64 { (*w).r.push(i); i += 1; } }
+fn pick(n: i64) -> bool { return n > 5; }
+fn main() { var v: [dyn]i64 = []; v.push(11); var o: [dyn]i64 = []; var b = box W { r: &v }; var d = box W { r: &o }; let c = &(*b.r)[0]; grow(if pick(1) { d } else { b }); var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } print(*c, "\n"); }
+
+// error: vbh_call_join_lend.kl:5:139: error: cannot lend a writable view of `v` to this call while a view of `v[..]` is in use

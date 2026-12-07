@@ -1,0 +1,7 @@
+// Milestone VBH (plan §38.40), review 1: LD753: newly accepted: a temporary box lent read-only to a call, its held set exact (rustc accepts `n(&*mk(&mut v))`, printing 1).
+struct W<'a> { r: *[dyn]i64 }
+fn mk<'a>(r: *'a [dyn]i64) -> box W<'a> { box W { r: r } }
+fn n(w: *const W) -> i64 { (*w).r.len }
+fn main() { var v: [dyn]i64 = []; v.push(11); print(n(mk(&v)), "\n"); }
+
+// out: 1

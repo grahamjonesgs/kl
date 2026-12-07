@@ -1098,7 +1098,8 @@ pub enum Ev {
     /// borrow.rs couldn't find (milestone V-b, VB39): an error, failing
     /// closed. (Never made by a program the tests have: a klc bug in a
     /// debug build.)
-    HeldUnknown(Span, String),
+    /// (The flag: the view is an owner's lend, so the advice is the box's.)
+    HeldUnknown(Span, String, bool),
     /// `dst` = what field `u32` of the view closure `LocalId` (its body's
     /// receiver) views: each capture its own (milestone J, the
     /// verification's MAJOR 1).
@@ -2559,7 +2560,7 @@ impl<'a> Builder<'a> {
             Some(&h) => h,
             None => {
                 let shown = crate::types::viewed_struct(t, &self.prog.defs()).map_or_else(|| self.prog_show(t), |s| self.prog_show(&s));
-                self.emit(Ev::HeldUnknown(span, shown));
+                self.emit(Ev::HeldUnknown(span, shown, false));
                 v
             }
         };
@@ -2823,7 +2824,7 @@ impl<'a> Builder<'a> {
             Some(v) if v != usize::MAX => v,
             _ => {
                 let shown = self.prog_show(ty);
-                self.emit(Ev::HeldUnknown(span, shown));
+                self.emit(Ev::HeldUnknown(span, shown, false));
                 return;
             }
         };
@@ -3438,7 +3439,7 @@ impl<'a> Builder<'a> {
                 }
                 None => {
                     let shown = me.prog_show(&a.ty);
-                    me.emit(Ev::HeldUnknown(a.span, shown));
+                    me.emit(Ev::HeldUnknown(a.span, shown, false));
                     v
                 }
             }
@@ -4326,7 +4327,7 @@ impl<'a> Builder<'a> {
                         }
                         None => {
                             let shown = self.prog_show(&x.ty);
-                            self.emit(Ev::HeldUnknown(x.span, shown));
+                            self.emit(Ev::HeldUnknown(x.span, shown, false));
                             self.emit(Ev::Clear(ht));
                         }
                     }
@@ -4425,7 +4426,7 @@ impl<'a> Builder<'a> {
                             None => {
                                 let p = self.place_or_temp(b);
                                 let shown = self.prog_show(&b.ty);
-                                self.emit(Ev::HeldUnknown(b.span, shown));
+                                self.emit(Ev::HeldUnknown(b.span, shown, false));
                                 let h = self.static_var();
                                 (p, h)
                             }
@@ -4524,26 +4525,39 @@ impl<'a> Builder<'a> {
                     self.emit(Ev::Copy { dst: t, srcs });
                     return Some(t);
                 }
-                if x.ty.is_owner() && is_view && self.vs(&e.ty) && is_place(x) {
+                if x.ty.is_owner() && is_view && self.vs(&e.ty) {
                     // An implicit lend of an owner of a held target (a `box
                     // W` used as a `*W`, `let w: *W = b`): the view holds
                     // what the owner holds, as `&*b` does (LT-S rule 4,
-                    // invariant 30); failing closed where that can't be
-                    // found (milestone VBH, plan §38.40, LD750: the lend
-                    // had no held set, and `vs_assign`'s and `collect`'s
-                    // fallback gave it the loan of `*b`). (A temporary
-                    // owner keeps the arm below, LD751: it is dropped at the
-                    // end of its statement, so no view of it reaches a local
-                    // or a join that outlives it, and a call's argument
-                    // fails closed by `held_or_fail`.)
-                    let (p, held) = match self.owner_view_held(x) {
-                        Some((p, h)) => (p.with(Proj::Deref), h),
-                        None => {
-                            let p = self.place_or_temp(x).with(Proj::Deref);
-                            let shown = crate::types::viewed_struct(&e.ty, &self.prog.defs()).map_or_else(|| self.prog_show(&x.ty), |s| self.prog_show(&s));
-                            self.emit(Ev::HeldUnknown(x.span, shown));
-                            (p, self.static_var())
+                    // invariant 30) (milestone VBH, plan §38.40, LD750: the
+                    // lend had no held set, and `vs_assign`'s and
+                    // `collect`'s fallback gave it the loan of `*b`). A
+                    // temporary owner (a call's result, a `box` literal)
+                    // holds its value's loans, recorded the same way, so a
+                    // literal or a call it reaches sees them (LD751, the VBH
+                    // review's BLOCKER 1). An owner lent out of an `if`, a
+                    // `match` or a block is a hidden local (hoist.rs), a place.
+                    let (p, held) = if is_place(x) {
+                        match self.owner_view_held(x) {
+                            Some((p, h)) => (p.with(Proj::Deref), h),
+                            None => {
+                                // Defensive: no program the tests or the
+                                // review's probes have reaches it (k01–k09).
+                                let p = self.place(x).with(Proj::Deref);
+                                let shown = self.prog_show(&x.ty);
+                                self.emit(Ev::HeldUnknown(x.span, shown, true));
+                                (p, self.static_var())
+                            }
                         }
+                    } else {
+                        let v = self.expr(x, Mode::Value);
+                        let site = self.temp_root(x);
+                        let p = Place::Path(Path { root: Root::Temp(site), proj: Vec::new() });
+                        self.write(p.clone(), x.span, WriteKind::Remake);
+                        let src = v.unwrap_or_else(|| self.static_var());
+                        let h = self.temp();
+                        self.emit(Ev::Copy { dst: h, srcs: vec![src] });
+                        (p.with(Proj::Deref), h)
                     };
                     let ty = if read_only { Type::Str } else { e.ty.clone() };
                     let d = self.borrow(p, &ty, e.span, reserved);
@@ -6849,7 +6863,7 @@ impl<'a> Builder<'a> {
                             }
                             None => {
                                 let shown = self.prog_show(&pt);
-                                self.emit(Ev::HeldUnknown(span, shown));
+                                self.emit(Ev::HeldUnknown(span, shown, false));
                                 ht
                             }
                         };

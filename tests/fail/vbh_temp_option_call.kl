@@ -1,0 +1,7 @@
+// Milestone VBH (plan §38.40), review 1: BLOCKER 1: a temporary box lent inside `Some(..)` given to a call (LD751); a use after free on main 77557c8.
+struct W<'a> { r: *[dyn]i64 }
+fn mk<'a>(r: *'a [dyn]i64) -> box W<'a> { box W { r: r } }
+fn f(y: Option<*const W>, z: *[dyn]i64) -> i64 { match y { Some(w) => { let e = &(*(*w).r)[0]; var i = 0; while i < 64 { z.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } *e }, None => 0 } }
+fn main() { var v: [dyn]i64 = []; v.push(11); var x = W { r: &v }; print(f(Some(mk(x.r)), x.r), "\n"); }
+
+// error: vbh_temp_option_call.kl:5:74: error: this call gets two views of `v`, and may write through one of them

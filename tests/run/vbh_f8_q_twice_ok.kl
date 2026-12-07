@@ -1,0 +1,6 @@
+// Milestone VBH (plan §38.40), review 1: MINOR 3, LD754: newly accepted: `let q = &(*w).s` through a lent `box W`, bumped twice (rustc accepts, printing `llo`).
+struct W<'a> { s: str }
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+fn main() { let t = format("hello"); var b = box W { s: t[..] }; let w: *W = b; let q = &(*w).s; bump(q); bump(q); print(b.s, "\n"); }
+
+// out: llo

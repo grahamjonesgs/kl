@@ -3171,3 +3171,15 @@ fa3e5ac4d57bf9fd x86_64-linux tests/run/vbh_f8_static_ok.kl
 289ed6538470dae3 x86_64-linux tests/run/vbh_u_template_lend_plain.kl
 579632ca2b4b501d klausscpu-linux tests/run/vbh_u_template_lend_plain.kl
 9d1933e1ffab6c3b klausscpu-none tests/run/vbh_u_template_lend_plain.kl
+9062a434afe6b536 x86_64-linux tests/run/vbh_f8_q_twice_ok.kl
+12eeab1b4f7e187c klausscpu-linux tests/run/vbh_f8_q_twice_ok.kl
+14ed90c0fd69a31c klausscpu-none tests/run/vbh_f8_q_twice_ok.kl
+d809e19aa954158b x86_64-linux tests/run/vbh_f8_read_text_then_bump_ok.kl
+72a0733b7f20e235 klausscpu-linux tests/run/vbh_f8_read_text_then_bump_ok.kl
+9e48fe4ad9c66953 klausscpu-none tests/run/vbh_f8_read_text_then_bump_ok.kl
+d78ccfafd0aa5ec3 x86_64-linux tests/run/vbh_hoist_block_call_ok.kl
+dbeb45fbdcca44fd klausscpu-linux tests/run/vbh_hoist_block_call_ok.kl
+f2e8459b4c25b30b klausscpu-none tests/run/vbh_hoist_block_call_ok.kl
+d0c1fba370e17f56 x86_64-linux tests/run/vbh_temp_call_ro_ok.kl
+0d87afd15c78151c klausscpu-linux tests/run/vbh_temp_call_ro_ok.kl
+267477ce0f1ca70c klausscpu-none tests/run/vbh_temp_call_ro_ok.kl

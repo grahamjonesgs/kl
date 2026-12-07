@@ -1,0 +1,7 @@
+// Milestone VBH (plan §38.40), review 1: MINOR 3, LD754: newly accepted: a read of the text between the lend and `bump(&(*w).s)` (rustc accepts the twin).
+struct W<'a> { s: str }
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+fn main() { let t = format("hello"); var b = box W { s: t[..] }; let w: *W = b; print(t, "\n"); bump(&(*w).s); print(b.s, "\n"); }
+
+// out: hello
+// out: ello

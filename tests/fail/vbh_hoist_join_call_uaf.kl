@@ -1,0 +1,8 @@
+// Milestone VBH (plan §38.40), review 1: MINOR 2: temporaries joined in an `if` given to a call with the target; a use after free on main 77557c8.
+struct W<'a> { r: *[dyn]i64 }
+fn mk<'a>(r: *'a [dyn]i64) -> box W<'a> { box W { r: r } }
+fn f(w: *const W, z: *[dyn]i64) -> i64 { let e = &(*w).r[0]; var i = 0; while i < 64 { z.push(i); i += 1; } var junk: [dyn]i64 = []; var j = 0; while j < 64 { junk.push(999000 + j); j += 1; } *e }
+fn pick(n: i64) -> bool { return n < 5; }
+fn main() { var v: [dyn]i64 = []; v.push(11); var x = W { r: &v }; print(f(if pick(1) { mk(x.r) } else { mk(x.r) }, x.r), "\n"); }
+
+// error: vbh_hoist_join_call_uaf.kl:6:74: error: this call gets two views of `v`, and may write through one of them
