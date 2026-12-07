@@ -790,7 +790,7 @@ admit views"). What is still refused, and why:
 | keeping it: in a `[dyn]`, a `box`, an array, a global, a struct with a `Drop` | a view can't be stored (chapter 6) | use it where it is made, or collect what it gives (`for`, `fold`) |
 | an adapter put in an `Option` or a tuple, or moved into a closure | an iterator is an owner (it moves; `v.into_iter().map(...)` owns `v` too), and an `Option`, a tuple or a closure can't hold an owner and a view (chapter 6) | use it where it is made: `.sum()`, a `for` loop; or `move` the views' values into the closure |
 | an item that is a view (`type Item = T` given a closure) | items are stored by the adapters (`peekable`) | an index or an owner as the item |
-| a plain view (`str`, `*T`, a slice) given to a type parameter | a generic body may keep its `T` | a view parameter (`*const T`, `[]const T`), or an owner |
+| a writable view (`*T`, `[]T`) given to a type parameter | a generic body could keep it beside another view of the same place | a view parameter (`*T`, `[]T`) of your own function |
 
 **Ranges are iterators too**, with the same methods: `let t: i64 =
 (1..=10).sum();`, `(0..5).zip(fib(100))`. A `for` over a range, `rev()` and `step_by(k)` at

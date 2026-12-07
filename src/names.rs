@@ -1022,7 +1022,14 @@ impl Globals {
                     let storable = |x: &Type| storable_arg(x, &defs).is_ok();
                     let collect = "collect the values and pass an owning iterator (`xs.into_iter()`)";
                     let h = if self.lib_callee.get() { collect.to_string() } else { crate::types::iter_fn_help(t, &defs, &storable).unwrap_or_else(|| collect.to_string()) };
-                    d.note(None, "klc's borrowing iterators (`iter()`, `bytes()`, `copied()`) reach klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.29, LT2u)").help(h)
+                    // (Milestone LT2u: a read-only one is taken; what is left is
+                    // a writable view, LT2w's, or klc's templates outside its set.)
+                    let note = if crate::check::plainargs::pva_writable(t, &defs) {
+                        "a writable view (`iter_mut()`'s) reaches klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.38, LT2w)"
+                    } else {
+                        "klc's borrowing iterators reach klc's adapters, consumers and your generic code, but not klc's other templates yet (plan §38.37, LD617)"
+                    };
+                    d.note(None, note).help(h)
                 } else {
                     d.help(help)
                 }

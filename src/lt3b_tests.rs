@@ -63,14 +63,15 @@ fn m1_trait_object_text() {
 #[test]
 fn m2_lt2u_helps() {
     let i64s = "fn count_all<I: Iterator>(it: I) -> i64 { var n = 0; for x in it { n += 1; } n }\nfn main() {\n    var v: [dyn]i64 = []; v.push(1);\n    print(count_all(v.iter()), \"\\n\");\n}\n";
-    has(i64s, &["help: write the function for the concrete type (`fn f(it: *iter.Iter<i64>)`) or for the sequence (`fn f(xs: []const i64)`, with `xs.iter()` inside), or collect the values and pass an owning iterator (`f(xs.into_iter())`)"]);
+    // (Milestone LT2u: a program's template takes a read-only borrowing
+    // iterator now; the helps are for what is still refused.)
+    ok(i64s);
     let rest = format!("{WORDS}fn count_all<I: Iterator>(it: I) -> i64 {{ var n = 0; for x in it {{ n += 1; }} n }}\nfn main() {{\n    let t = format(\"x\");\n    var rs: [dyn]Rest = []; rs.push(Rest {{ s: t[..], n: 1 }});\n    print(count_all(rs.iter()), \"\\n\");\n}}\n");
-    has(&rest, &["help: write the function for the sequence (`fn f(xs: []const Rest)`, with `xs.iter()` inside)"]);
-    lacks(&rest, &["*iter.Iter<Rest>", "collect the values", "[dyn]i64"]);
+    ok(&rest);
     let adapter = "fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for x in it { s += x; } s }\nfn main() {\n    var v: [dyn]i64 = []; v.push(3);\n    print(total(v.iter().copied()), \"\\n\");\n}\n";
-    has(adapter, &["help: write the function for the sequence (`fn f(xs: []const i64)`, with `xs.iter()` inside) and apply the adapters inside, or collect the values"]);
+    ok(adapter);
     let zip = "fn count_all<I: Iterator>(it: I) -> i64 { var n = 0; for x in it { n += 1; } n }\nfn main() {\n    var v: [dyn]i64 = []; v.push(1);\n    var ws: [dyn]str = []; ws.push(\"a\");\n    print(count_all(v.iter().zip(ws.iter())), \"\\n\");\n}\n";
-    has(zip, &["write the function for the sequences (`fn f(xs: []const i64)`, with `xs.iter()` inside; `fn f(xs: []const str)`, with `xs.iter()` inside) and apply the adapters inside"]);
+    ok(zip);
     let net = "use iter;\ntrait Two { fn two(var self) -> i64; }\nimpl<T> Two for iter.IterMut<T> { fn two(var self) -> i64 { 2 } }\nfn main() {}\n";
     has(net, &["(`fn take_two(it: *iter.IterMut<i64>)`)"]);
 }
@@ -197,5 +198,8 @@ fn review_minors() {
     lacks(peek, &["write the function"]);
     ok("fn main() {\n    var v: [dyn]i64 = [];\n    v.push(3);\n    var u: [dyn]i64 = [];\n    u.push(4);\n    var pk = v.into_iter().peekable();\n    let a = *pk.peek().unwrap();\n    var w: [dyn]i64 = [];\n    w.extend(u.into_iter());\n    print(a, w.len, \"\\n\");\n}\n");
     let zip = "fn count_all<I: Iterator>(it: I) -> i64 { var n = 0; for x in it { n += 1; } n }\nfn main() {\n    var v: [dyn]i64 = []; v.push(1);\n    var w: [dyn]i64 = []; w.push(2);\n    print(count_all(v.iter().zip(w.iter())), \"\\n\");\n}\n";
-    has(zip, &["write the function for the sequences (`fn f(xs: []const i64)`, with `xs.iter()` inside; `fn f(xs: []const i64)`, with `xs.iter()` inside)"]);
+    ok(zip);
+    // (What is still refused keeps the help: a writable one, LT2w's.)
+    let w = "fn count_all<I: Iterator>(it: I) -> i64 { var n = 0; for x in it { n += 1; } n }\nfn main() {\n    var v: [dyn]i64 = []; v.push(1);\n    print(count_all(v.iter_mut()), \"\\n\");\n}\n";
+    has(w, &["(plan §38.38, LT2w)", "help: write the function for"]);
 }

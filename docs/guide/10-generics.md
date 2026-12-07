@@ -350,9 +350,31 @@ fn main() {
 he a
 ```
 
+Your generic structs and enums take them too: `Pair<str>` is then a view
+struct (chapter 6), as if declared `struct Pair<'a>`, and a generic
+function that stores a `T` through a writable parameter keeps its caller's
+views alive as Rust does:
+
+```kl
+struct L<'a> { s: str }
+fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
+
+fn main() {
+    let s = format("ab");
+    var all: [dyn]L = [];
+    put(&all, L { s: s[..] });
+    print(all[0].s, "\n");
+}
+```
+```text output
+ab
+```
+
 An error in such an instance points into the generic body, with notes
-saying where the instance was made. A writable view (`*T`, `[]T`) can't
-be a type argument yet, nor `()`:
+saying where the instance was made. Still refused: a `str` given to a
+`T` that the body keeps in a `[dyn]T` (its `str`s are static storage), a
+closure in the body capturing the view, and a writable view (`*T`, `[]T`)
+as a type argument, nor `()`:
 
 ```kl fail
 fn first<T: Copy>(a: T, b: T) -> T {

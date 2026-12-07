@@ -3181,7 +3181,8 @@ Borrowing iterators in generic code (`xs.iter()`, V-b2) are not yet.
 Plan §38: a function's or inherent method's signature may name lifetimes,
 as Rust does: `fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a>`,
 `*'a T`, `*'a const T`, `[]'a T`, `[]'a const T`, `str<'a>`, `Lexer<'a>`,
-`'static` and `'_`, with `'b: 'a` bounds (`T: 'a` is read and ignored). A
+`'static` and `'_`, with `'b: 'a` bounds (and `T: 'a`, read for a view
+given to `T`). A
 result of lifetime `'a` keeps borrowed the arguments of lifetime `'a`,
 and the body may return only views of those. A struct or enum has one
 lifetime, nameable in its fields and in `impl<'a> Lexer<'a>` (or `impl
@@ -3192,9 +3193,14 @@ holds, `'static` with none. Two lifetimes in a struct, lifetimes in a
 trait's methods, `+ 'a` on a trait object, `*str<'a>` and a global's type
 are "not yet". Setters store another value's views through a view when
 its lifetime outlives the place (`fn reset(var self, t: str<'a>)`), and
-every direct caller follows the store (milestone LT1+). The guide's
-chapter 6 (Lifetimes) and 21; tests/run/lifetimes_*.kl and
-tests/fail/lifetimes_*.kl.
+every direct caller follows the store (milestone LT1+). A program's own
+generic functions, structs, enums and `impl`s take read-only views as
+type arguments (`id(s[0..2])`, `Pair<str>`, `put<T>(v: *[dyn]T, x: T)`):
+each such instance is checked as if written for that type, and its
+callers route by its signature, a type parameter's views as one lifetime
+(milestone LT2u). The guide's chapters 6 (Lifetimes), 10 and 21;
+tests/run/lifetimes_*.kl, lt2u_*.kl and tests/fail/lifetimes_*.kl,
+lt2u_*.kl.
 
 ### Not yet
 

@@ -2700,3 +2700,17 @@ fn hover_store_effect_lt1p() {
     let l = hover_at(&mut h, text, "s.len()", 3);
     assert!(!l.contains("a store effect"), "{l}");
 }
+
+/// T1 (milestone LT2u, LD625): a call of a program's template given a
+/// plain view says so on hover; a call given an `i64` doesn't.
+#[test]
+fn lt2u_own_call_hover() {
+    const PROG: &str = "fn id<T>(x: T) -> T { x }\nfn main() {\n    let s = format(\"hello\");\n    let t = id(s[0..2]);\n    print(t, id(5), \"\\n\");\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, PROG);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let t = hover_at(&mut h, PROG, "id(s[0..2])", 0);
+    assert!(t.contains("is given a plain view here (`str`)") && t.contains("plan §38.37"), "{t}");
+    let t = hover_at(&mut h, PROG, "id(5)", 0);
+    assert!(!t.contains("plain view"), "{t}");
+}

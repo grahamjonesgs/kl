@@ -558,12 +558,18 @@ impl<'p> Shapes<'p> {
         match p {
             Pat::Bind(l, m) | Pat::At(l, m, _) => {
                 let t = &f.locals[*l].ty;
-                if let Some(e) = view_of_view(t, &d) {
+                if let Some(e) = view_of_view(t, &d).filter(|_| matches!(m, crate::hir::BindMode::Address | crate::hir::BindMode::View)) {
                     // D1: a binding by address of a part holding a plain view
-                    // is refused; by view (an owner lent: a slice of a
-                    // `[dyn]T`, a `box T`'s pointer) only of `str`s or held
-                    // targets (O3).
-                    let ok = matches!(m, crate::hir::BindMode::View) && elem_of(t).map_or(viewable_elem(&e, &d), |x| viewable_elem(x, &d));
+                    // (its own type not one concrete code may view: a view
+                    // struct, a view instance, a rule 1 owner, O6) is
+                    // refused; by view (an owner lent: a slice of a `[dyn]T`,
+                    // a `box T`'s pointer) only of `str`s or held targets
+                    // (O3). By value it copies a view already formed (O4).
+                    let o6 = |x: &Type| types::view_struct(x, &d) || types::view_instance(x, &d) || types::lts_owner(x, &d);
+                    let ok = match m {
+                        crate::hir::BindMode::View => elem_of(t).map_or(viewable_elem(&e, &d), |x| viewable_elem(x, &d)),
+                        _ => o6(&e),
+                    };
                     if !ok {
                         let n = f.locals[*l].name.clone();
                         self.refuse(f.locals[*l].span, format!("`{n}` would be bound to a view of a part that holds a view ({}): concrete code binds it by value (plan §38.37, G2e, D1)", self.shown(&e)));

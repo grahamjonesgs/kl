@@ -14,7 +14,7 @@ const BUILTINS: [&str; 5] = ["iter", "iter_mut", "bytes", "copied", "cloned"];
 
 /// The line of a type a program can't write yet (LD453, the review's
 /// MINOR 3).
-pub(super) const UNWRITABLE: &str = "klc's type: a program can't write it yet (plan §38.29, LT2u)";
+pub(super) const UNWRITABLE: &str = "klc's type: a program can't write it (an adapter of klc's library given a view, plan §38.29)";
 
 /// Can't a program write type `t` yet: an instance of one of klc's
 /// lib/*.kl generic structs (`iter.Copied<..>`, not the built-in `Option`
@@ -30,7 +30,11 @@ pub(super) fn unwritable(a: &Analysis, t: &Type) -> bool {
                 let Some(s) = a.index.structs.get(*id) else { return false };
                 let Some((tm, args)) = s.inst.as_ref() else { return false };
                 let lib = a.index.structs.get(*tm).is_some_and(|x| x.name.starts_with('$'));
-                (lib && args.iter().any(|x| crate::check::ops::storable_arg(x, d).is_err())) || args.iter().any(|x| walk(a, x, d, depth + 1))
+                // (One of klc's view structs given a read-only plain view is
+                // written as any type: milestone LT2u, LD607.)
+                let views = a.index.structs.get(*tm).is_some_and(|x| x.views);
+                let refused = |x: &Type| crate::check::ops::storable_arg(x, d).is_err() && (!views || crate::check::plainargs::pva_writable(x, d) || crate::types::closure_held(x, d));
+                (lib && args.iter().any(refused)) || args.iter().any(|x| walk(a, x, d, depth + 1))
             }
             Type::Tagged(id) | Type::Enum(id) => a.index.enums.get(*id).and_then(|e| e.generic.as_ref()).is_some_and(|(_, args)| args.iter().any(|x| walk(a, x, d, depth + 1))),
             Type::Ptr(e, _) | Type::Slice(e, _) | Type::Dyn(e) | Type::Array(e, _) => walk(a, e, d, depth + 1),

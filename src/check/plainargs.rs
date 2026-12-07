@@ -621,6 +621,12 @@ impl FnChecker<'_> {
             crate::lt2u::mark(&st, &d, 0);
         }
         self.g.admitted.borrow_mut().own.insert(at.call);
+        // (Its hover line, milestone LT2u T1.)
+        if crate::ide::recording() {
+            // (At the callee's name, where the hover is: the call's start.)
+            let at = Span { lo: span.lo, hi: span.lo + name.len() as u32 };
+            crate::ide::note(at, format!("`{name}` is given a plain view here (`{shown}`): its instance is checked as if written for it, and what it returns views what its arguments at that type's positions view (plan §38.37)"));
+        }
         Some(true)
     }
 
