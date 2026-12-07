@@ -177,6 +177,10 @@ pub struct Vtable {
     pub slots: Vec<Option<SlotFn>>,
     /// Its symbol (quoted) and its name in debug information.
     pub sym: (String, String),
+    /// A view-like concrete type behind a `box dyn` (milestone LT2x, a
+    /// coercion the checker recorded, LD598): its by-value slots are
+    /// filled, as any boxed type's.
+    pub boxed: bool,
 }
 
 /// What a vtable's slot holds (plan §36.6.4).

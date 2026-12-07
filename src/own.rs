@@ -99,6 +99,9 @@ struct StaticStrs<'a> {
     f: &'a Func,
     /// For each local: may it hold a str that isn't static?
     dynamic: Vec<bool>,
+    /// For each str local: may it hold text made from raw memory
+    /// (milestone LT2x, LD587, the built review's MAJOR 4)?
+    raws: Vec<bool>,
     /// Why, for those that may (the first value found that isn't static).
     whys: Vec<Option<String>>,
     /// Locals a `match` binds to the whole value it matches (milestone Q:
@@ -129,7 +132,7 @@ impl<'a> StaticStrs<'a> {
         // callers give it only static text, LD31.)
         let regions = prog.regions_of(f);
         let dynamic = f.locals.iter().enumerate().map(|(id, l)| l.param && l.ty == Type::Str && !regions.zip(f.params.iter().position(|&p| p == id)).is_some_and(|(r, k)| r.all_static(k, false))).collect();
-        let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()], whole: Vec::new(), r9: prog.admitted.r9(id), recheck };
+        let mut me = StaticStrs { prog, f, dynamic, raws: vec![false; f.locals.len()], whys: vec![None; f.locals.len()], whole: Vec::new(), r9: prog.admitted.r9(id), recheck };
         // A str bound by a `match` (at any depth, milestone Q) is static
         // only when it was read from storage: a str field of a struct or
         // of the program's enum. Through an `Option`, `Result` or tuple (a
@@ -232,10 +235,22 @@ impl<'a> StaticStrs<'a> {
         out.into_inner()
     }
 
-    /// Is `w` text made from raw memory (milestone LT2x, LD587)? It never
-    /// enters a holder: borrow.rs gives it no loan.
-    fn raw(w: &Why) -> bool {
-        w.what.contains("memory through a raw pointer")
+    /// Is the str `e` text made from raw memory, or read through a raw
+    /// pointer or a raw slice (milestone LT2x, LD587, the built review's
+    /// MAJOR 4: by the expression, not by `why`'s text)? It never enters a
+    /// holder: borrow.rs gives what is reached through raw memory no loan.
+    fn raw_of(&self, e: &hir::Expr) -> bool {
+        match &e.kind {
+            H::Local(id) => self.raws.get(*id).copied().unwrap_or(false),
+            H::Retype(x) => matches!(x.ty, Type::Slice(_, crate::types::View::Raw) | Type::Ptr(_, crate::types::View::Raw)) || self.raw_of(x),
+            H::Deref(x) => matches!(x.ty, Type::Ptr(_, crate::types::View::Raw)) || self.raw_of(x),
+            H::Index(b, _) | H::Slice(b, ..) => matches!(b.ty, Type::Slice(_, crate::types::View::Raw) | Type::Ptr(_, crate::types::View::Raw)) || self.raw_of(b),
+            H::Field(b, _) | H::Temp(b, _) | H::MoveOut(b) | H::Unsize(b) => self.raw_of(b),
+            H::Block(b) => b.tail.as_ref().is_some_and(|t| self.raw_of(t)),
+            H::If(_, t, els) => t.tail.as_ref().is_some_and(|x| self.raw_of(x)) || els.as_ref().is_some_and(|x| self.raw_of(x)),
+            H::Match(_, arms) => arms.iter().any(|a| self.raw_of(&a.body)),
+            _ => false,
+        }
     }
 
     /// None if the str holder value `e` (`[dyn]str`, `[N]str`) holds only
@@ -313,6 +328,10 @@ impl<'a> StaticStrs<'a> {
             }
             let mut changed = false;
             for (id, x) in sets {
+                if self.f.locals[id].ty == Type::Str && !self.raws[id] && self.raw_of(x) {
+                    self.raws[id] = true;
+                    changed = true;
+                }
                 if self.f.locals[id].ty == Type::Str
                     && !self.dynamic[id]
                     && let Some(w) = self.why(x)
@@ -338,7 +357,7 @@ impl<'a> StaticStrs<'a> {
             for &(h, x) in &stores {
                 if !self.dynamic[h]
                     && let Some(w) = self.why(x)
-                    && !Self::raw(&w)
+                    && !self.raw_of(x)
                 {
                     self.dynamic[h] = true;
                     let base = w.what.split(" (through").next().unwrap_or(&w.what).to_string();
@@ -400,7 +419,7 @@ impl<'a> StaticStrs<'a> {
                     _ => Vec::new(),
                 };
                 for (x, dest) in fields {
-                    if self.why(x).is_some_and(|w| Self::raw(&w)) {
+                    if self.raw_of(x) {
                         errs.push((x, dest));
                     }
                 }
@@ -409,7 +428,7 @@ impl<'a> StaticStrs<'a> {
         errs.sort_by_key(|(x, _)| x.span.lo);
         for (x, dest) in errs {
             if let Some(w) = self.why(x) {
-                if local_stores.contains(&(x as *const hir::Expr as usize)) && !Self::raw(&w) {
+                if local_stores.contains(&(x as *const hir::Expr as usize)) && !self.raw_of(x) {
                     continue;
                 }
                 let mut d = Diag::error(x.span, format!("can't store this str in {dest}: it views {}, which may not live as long", w.what));

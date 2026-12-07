@@ -1890,7 +1890,17 @@ impl<'a> Builder<'a> {
                 b.local_vs[id] = Some((h, pl));
             }
         }
-        for &p in &f.params {
+        for (k, &p) in f.params.iter().enumerate() {
+            // (Milestone LT2x, LD600: a holder parameter not written `+ 'a`,
+            // a `box dyn Tr` (`'static` by E8) or a `[dyn]str`/`[N]str` (E3),
+            // holds nothing: plain data, as on main.)
+            if let Some(v) = b.local_var[p]
+                && b.holder_local(p)
+                && !prog.regions_of(f).is_some_and(|r| r.obj.get(k).is_some_and(|o| o.is_some()))
+            {
+                b.emit(Ev::Clear(v));
+                continue;
+            }
             if let Some(v) = b.local_var[p] {
                 b.emit(Ev::Param(v, p));
                 // R9 (milestone LT2, LD232): a view of a plain view, read only
@@ -2331,11 +2341,15 @@ impl<'a> Builder<'a> {
     /// A new view of `place`, of type `ty`.
     fn borrow(&mut self, place: Place, ty: &Type, span: Span, reserved: bool) -> Var {
         self.place_rule(&place, span);
-        let dst = self.temp();
         if let Place::Untracked = place {
+            if self.active {
+                return self.untracked(span);
+            }
+            let dst = self.temp();
             self.emit(Ev::Clear(dst));
             return dst;
         }
+        let dst = self.temp();
         let write = matches!(ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut));
         let site = self.site(span, 0);
         let defer = self.defer();
@@ -3660,6 +3674,20 @@ impl<'a> Builder<'a> {
             return None;
         }
         Some((self.local_var[h]?, by_value))
+    }
+
+    /// A view of memory klc doesn't follow (raw memory) in an active
+    /// function (milestone LT2x, LD587, the built review's MAJOR 4): a loan
+    /// of a place of its own that nothing writes, so it conflicts with
+    /// nothing but makes a holder holding it non-empty, which X7 refuses.
+    fn untracked(&mut self, span: Span) -> Var {
+        let id = self.site_spans.len() as u32;
+        self.site_spans.push(span);
+        let site = self.site(span, 0);
+        let dst = self.temp();
+        let defer = self.defer();
+        self.emit(Ev::Borrow { dst, site, place: Place::Path(Path { root: Root::Temp(id), proj: Vec::new() }), write: false, span, reserved: false, defer, opaque: false });
+        dst
     }
 
     /// The variable of the holder local a W4/W5 receiver (`&h`, `insert`'s
@@ -5088,6 +5116,14 @@ impl<'a> Builder<'a> {
                     self.read(p, e.span, true);
                     self.local_var[h]
                 }
+                // (A field's, a global's, or a view's `[dyn]str`/`[N]str`: read
+                // in place, static storage (gate 35: no view of a holder
+                // exists, and no holder is stored but in a local), LD599.)
+                _ if is_place(b) => {
+                    let p = self.place(e);
+                    self.read(p, e.span, true);
+                    None
+                }
                 _ => {
                     self.hold_ok = true;
                     let v = self.expr(b, Mode::Value);
@@ -5320,8 +5356,12 @@ impl<'a> Builder<'a> {
                     None => self.static_var(),
                 });
             }
-            // A str in storage: static.
+            // A str in storage: static. (Milestone LT2x, LD587: in an active
+            // function, what raw memory gives is marked, never static.)
             let p = self.place(e);
+            if self.active && matches!(p, Place::Untracked) {
+                return Some(self.untracked(e.span));
+            }
             self.read(p, e.span, true);
             return Some(self.static_var());
         }

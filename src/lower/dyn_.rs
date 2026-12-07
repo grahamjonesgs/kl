@@ -340,7 +340,7 @@ impl Module<'_> {
         let d = self.prog.defs();
         let kind = crate::dynobj::slots(dt, &d).get(slot).map(|s| s.kind);
         for vt in self.prog.vtables.iter().filter(|v| v.dt == *dt) {
-            let exempt = kind == Some(crate::types::Dispatch::Value) && crate::types::view_like(&vt.concrete, &d) && vt.concrete != Type::Str;
+            let exempt = kind == Some(crate::types::Dispatch::Value) && crate::types::view_like(&vt.concrete, &d) && vt.concrete != Type::Str && !vt.boxed;
             if vt.slots.get(slot).is_none_or(|s| s.is_none()) && !exempt {
                 self.bugs.push(format!("slot {slot} of `{}` is empty for `{}`", vt.sym.1, crate::types::type_name(&vt.concrete, d, crate::types::Form::Shown)));
             }
