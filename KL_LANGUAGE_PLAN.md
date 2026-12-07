@@ -47984,6 +47984,23 @@ suite too).
   call's result that isn't one views static storage wherever F8 views can
   be. Why: the plan defines an F8 position by its pointee's lifetime; the
   view's own label made unrelated functions F8 (MAJOR 14).
+  **Its argument** (LT1p-c12, the fix round 3 check's MINOR 15): such a
+  result can view only static text because four refusals keep every
+  other view out of it, each marked "LD739 relies on this" in the code:
+  1. the walk's `Ctx::Ret`: in every body, an F8 view reaching a result
+     that names no F8 lifetime is refused, so a non-F8 function returns
+     none;
+  2. the walk's `Ctx::Arg`: an F8 view given to a parameter that isn't
+     F8 is refused, so a non-F8 callee receives none to return;
+  3. LT-S's and LT2x's refusals to view an owner or holder that holds
+     views (check.rs's `&` of a view-holding value, borrow.rs's
+     `place_rule`), and no type parameter or pointee being a view: a
+     result can't reach a String's text through one;
+  4. no written lifetime on a trait's method (regions.rs), so a `dyn`
+     call has no F8 result, and LD738's gate, so a function value's call
+     has none.
+  A change to any of the four is checked against borrow.rs
+  `call_shared`'s empty held set.
 
 ### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers; LT2x-0c, the verification's)
 

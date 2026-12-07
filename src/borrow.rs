@@ -3978,6 +3978,8 @@ impl<'a> Builder<'a> {
     /// rooted at a holder local, unless its parent is W3–W6 or W8's
     /// (`place_ok`). (One rooted at a temporary holder was confined where
     /// the temporary was made: its parent, the borrow, permits nothing.)
+    /// (LD739 relies on this, its argument 3: no view of an LT2x holder
+    /// holding views, so no result views a String's text through one.)
     fn place_rule(&mut self, place: &Place, span: Span) {
         let ok = std::mem::take(&mut self.place_ok);
         if !self.active || ok {
@@ -5988,7 +5990,14 @@ impl<'a> Builder<'a> {
         // can name an F8 pointee's lifetime, LD738) views static storage:
         // its held set is empty, as an F8 parameter's not at an F8
         // position is (LD721). An F8 result's held set is the callee's
-        // routing's, or unknown (refused).)
+        // routing's, or unknown (refused). Sound because of four
+        // refusals, each marked "LD739 relies on this": (1) f8walk.rs
+        // `Ctx::Ret`, an F8 view to a result naming no F8 lifetime; (2)
+        // f8walk.rs `Ctx::Arg`, an F8 view to a non-F8 parameter; (3) a
+        // view of an owner (check.rs, `&` of a view-holding value) or an
+        // LT2x holder (`place_rule`) holding views; (4) a written lifetime
+        // on a trait's method (regions.rs) and LD738's `fn_value_gate`.
+        // A change to any of them must be checked against this branch.)
         if let Some(v) = r
             && self.prog.f8_on.get()
             && !self.held_of.contains_key(&v)

@@ -1393,7 +1393,8 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
     let mut ret_labels = std::mem::take(&mut w.labels[2]);
     let mut by_regions = w.wrote;
     // Trait methods take no written lifetime in LT1 (LD35's compare isn't
-    // built): "not yet".
+    // built): "not yet". (LD739 relies on this, its argument 4: a `dyn`
+    // call's callee has no F8 result.)
     if trait_fn && by_regions {
         for p in &f.params {
             refuse_all_into(&p.ty, "in a trait's method", &mut w.diags);

@@ -5326,6 +5326,9 @@ impl FnChecker<'_> {
                     // the unsizing coercion: milestone Y, YD33.)
                     // (A view struct may be viewed: milestone V-b, plan §37.4.2;
                     // so may a rule 1 owner: milestone LT-S, rule 4.)
+                    // (LD739 relies on this, its argument 3: no view of an
+                    // owner holding views, so no result views a String's
+                    // text through one; and borrow.rs `place_rule`.)
                     (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) && !crate::types::view_struct(t, &self.g.defs()) && !crate::types::lts_owner(t, &self.g.defs()) && !(matches!(expected, Some(Type::DynPtr(_, View::Mut | View::Const))) && crate::types::is_closure(t, &self.g.defs()) && !crate::types::has_param(t, &self.g.defs())) => {
                         let closure = crate::types::is_closure(t, &self.g.defs());
                         let owning = crate::types::owning_view_value(t, &self.g.defs()) && !crate::types::view_struct(t, &self.g.defs());

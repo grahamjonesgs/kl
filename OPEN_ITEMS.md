@@ -2782,6 +2782,10 @@ LD550–LD588, decided by Claude for Graham to review).
   as an F8 result). LT1p-c11: an F8 result is its pointee's written
   lifetimes (LD739); a non-F8 call result views static storage in an
   F8-on function; the assertion's premise holds and it stays.
+- **Fix round 3 check** (MAJORs 13 and 14 closed; new MINOR 15, LD739's
+  argument). LT1p-c12: LD739's four refusals in the plan, and a comment
+  at each site and at `call_shared`'s empty held set (comments and docs
+  only).
 - **R9H: R9's in-place move hole, a fix of a main hole** (branch r9hole
   from main 43646eb; plan §38.39, LD740–LD743):
   - **the hole** (LT2w's built review, FR-1): R9's "a read in place gives

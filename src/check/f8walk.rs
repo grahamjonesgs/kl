@@ -229,6 +229,9 @@ impl Walk<'_> {
                     self.refuse_storage(e, "it is given to a variable that holds views of variables' text (LD544)");
                 }
             }
+            // (LD739 relies on this, its argument 2: an F8 view given to a
+            // parameter that isn't F8 is refused, so a non-F8 callee never
+            // receives one to return.)
             Ctx::Arg(g, k) => match param_f8(self.prog, g, k) {
                 Some(true) if storage => self.refuse_storage(e, &format!("`{}` may store text through it (LD542)", self.prog.msg_name(g))),
                 Some(_) => {}
@@ -242,6 +245,9 @@ impl Walk<'_> {
                     self.refuse_storage(e, "`swap` would put a variable's text in it (LD542)");
                 }
             }
+            // (LD739 relies on this, its argument 1: in every body an F8
+            // view reaching a result that names no F8 lifetime is refused,
+            // so a non-F8 function never returns one.)
             Ctx::Ret => match ret_f8(self.prog, self.f) {
                 Some(true) if storage => self.refuse_storage(e, "the result's lifetime is named, so callers may store text through it (LD544)"),
                 Some(_) => {}
@@ -378,6 +384,8 @@ impl Walk<'_> {
 /// g = f`, an argument, a field, a result, a coercion to `Fn` or `dyn Fn`,
 /// a global's value): a function type has no lifetimes, so a call through
 /// it couldn't follow an F8 view in or out. Direct calls are unchanged.
+/// (LD739 relies on this, its argument 4: a function value's call has no
+/// F8 result.)
 fn fn_value_gate(prog: &Program, g: usize, span: crate::diag::Span) -> Option<Diag> {
     if !has_f8_pos(prog, g) {
         return None;
