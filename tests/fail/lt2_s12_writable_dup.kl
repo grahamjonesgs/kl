@@ -6,4 +6,4 @@ fn main() {
     print(*p.1, "\n");
 }
 
-// error: lt2_s12_writable_dup.kl:4:13: error: `*i64` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_s12_writable_dup.kl:4:13: error: `*i64` holds a writable view: it can't be a type argument yet

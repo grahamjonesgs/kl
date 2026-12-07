@@ -467,7 +467,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // (Milestone LT2u, LD604: each function's `T: 'a`, by parameter.)
     let t_outlives: std::collections::HashMap<usize, Vec<(crate::types::ParamId, String)>> = g.funcs.iter().enumerate().filter(|(_, f)| !f.t_outlives.is_empty()).map(|(i, f)| (i, f.t_outlives.clone())).collect();
     let lt_leaves = std::mem::take(&mut g.lt_leaves);
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, t_outlives, inst_regions: Default::default(), own_instances: Default::default() };
+    let last_call_id = g.call_ids.get();
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, t_outlives, inst_regions: Default::default(), own_instances: Default::default(), last_call_id };
     name_dyn_enums(&mut prog);
     // Debug builds (milestone LT2, plan §38.29.14 NIT 2): every call of the
     // audited set given a plain view for a parameter it admits was

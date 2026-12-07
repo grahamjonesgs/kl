@@ -2712,9 +2712,15 @@ fn lt2u_own_call_hover() {
     h.open(FIX_MAIN, PROG);
     assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
     let t = hover_at(&mut h, PROG, "id(s[0..2])", 0);
-    assert!(t.contains("is given a plain view here (`str`)") && t.contains("plan §38.37"), "{t}");
+    assert!(t.contains("`id<str>` is given a plain view (`str`)") && t.contains("its result views what `x` view") && t.contains("plan §38.37"), "{t}");
     let t = hover_at(&mut h, PROG, "id(5)", 0);
     assert!(!t.contains("plain view"), "{t}");
+    // (A method call: over its name too, NIT 1 of the built review.)
+    const PROG2: &str = "struct B<T> { v: T }\nimpl<T: Copy> B<T> { fn pick(self, y: T) -> T { y } }\nfn main() {\n    let s = format(\"hello\");\n    let b = B { v: s[0..1] };\n    let t = b.pick(s[1..2]);\n    print(t, \"\\n\");\n}\n";
+    h.open(FIX_MAIN, PROG2);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let t = hover_at(&mut h, PROG2, "pick(s[1", 0);
+    assert!(t.contains("is given a plain view (`str`)"), "{t}");
 }
 
 /// Milestone LT2x (plan §38.36, LD569): the hover of a holder local, and

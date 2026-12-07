@@ -2,4 +2,4 @@
 fn pick<T>(a: T, b: T) -> T { a }
 fn main() { var n = 1; let p = pick(&n, &n); *p = 2; print(n, "\n"); }
 
-// error: `*i64` is a view, and a type parameter stands for a type that can be stored
+// error: `*i64` holds a writable view: it can't be a type argument yet

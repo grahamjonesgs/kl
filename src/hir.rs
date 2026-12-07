@@ -109,6 +109,10 @@ pub struct Program {
     pub inst_regions: std::collections::HashMap<(FuncId, Vec<crate::types::Type>), std::rc::Rc<crate::names::regions::FnRegions>>,
     /// Milestone LT2u (G2): the instances checked as concrete code.
     pub own_instances: std::collections::HashSet<FuncId>,
+    /// The last call id the checker gave (`Globals::call_id`): G8's fresh
+    /// ids at instances' set calls are taken above it (NIT 2 of the built
+    /// review).
+    pub last_call_id: u32,
 }
 
 /// A call's id (milestone LT2, plan §38.29.13.1, LD249): the checker gives

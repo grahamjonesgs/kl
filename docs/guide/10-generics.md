@@ -374,7 +374,7 @@ An error in such an instance points into the generic body, with notes
 saying where the instance was made. Still refused: a `str` given to a
 `T` that the body keeps in a `[dyn]T` (its `str`s are static storage), a
 closure in the body capturing the view, and a writable view (`*T`, `[]T`)
-as a type argument, nor `()`:
+as a type argument (a later step); nor can `()` be one:
 
 ```kl fail
 fn first<T: Copy>(a: T, b: T) -> T {
@@ -388,7 +388,7 @@ fn main() {
 }
 ```
 ```text error
-`*i64` is a view, and a type parameter stands for a type that can be stored
+`*i64` holds a writable view: it can't be a type argument yet
 ```
 
 Views *of* a parameter are fine too, as `find`'s `[]const T` and

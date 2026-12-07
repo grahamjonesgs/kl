@@ -584,16 +584,38 @@ impl FnChecker<'_> {
     /// call). Some(false): refused here, with the step that lifts it.
     pub(super) fn admit_own(&mut self, at: &AdmitAt, t: &Type, gens: &[crate::types::ParamId], targs: &[Type], span: Span) -> Option<bool> {
         let d = self.g.defs();
-        if !ENABLED || !at.call.is_some() || !is_pva(t, &d) || pva_writable(t, &d) {
+        if !ENABLED || !at.call.is_some() || !is_pva(t, &d) {
             return None;
         }
         let fd = &self.g.funcs[at.fid];
         // A program's function only (klc's templates outside LT2's set keep
-        // U's refusal, LD617 as built), with type parameters of its own
-        // (a generic `impl`'s methods and trait methods are LT2u-b's).
+        // U's refusal, LD617 as built), with type parameters of its own (a
+        // generic `impl`'s methods and trait methods come here too, by
+        // `admit_impl_args` and the call's own parameters).
         let lib = self.g.mods.list.get(self.g.mods.at(fd.span.lo)).is_some_and(|m| m.builtin);
         if lib || fd.generics.is_empty() {
             return None;
+        }
+        // (A writable view: R1's text, LT2w's step, MINOR 7 of the built
+        // review; a pointer to a closure or a trait object keeps J's and
+        // U's.)
+        if pva_writable(t, &d) {
+            let closureish = match t {
+                Type::Ptr(e, _) => crate::types::is_closure(e, &d) || crate::types::closure_held(e, &d),
+                Type::DynPtr(..) => true,
+                _ => crate::types::closure_held(t, &d),
+            };
+            // (Only where U refuses it too: the text changes, not the verdict.)
+            if closureish || self.g.type_arg_ok(t, span, &mut Diags::default()) {
+                return None;
+            }
+            let shown = self.show(t).to_string();
+            self.diags.push(
+                Diag::error(span, format!("`{shown}` holds a writable view: it can't be a type argument yet"))
+                    .note(None, "a program's templates take read-only plain views (plan §38.37); a writable one through generic code is a later step (LT2w, LT2u-e)")
+                    .help("give it a read-only view (`*const`, `[]const`), or write the function for the concrete type"),
+            );
+            return Some(false);
         }
         if self.g.admitted.borrow().own.contains(&at.call) {
             return Some(true);
@@ -621,11 +643,29 @@ impl FnChecker<'_> {
             crate::lt2u::mark(&st, &d, 0);
         }
         self.g.admitted.borrow_mut().own.insert(at.call);
-        // (Its hover line, milestone LT2u T1.)
+        // (Its hover line, milestone LT2u T1: the instance, and which
+        // parameters its result views; over the whole call, so a method
+        // call's name is covered, NIT 1 of the built review.)
         if crate::ide::recording() {
-            // (At the callee's name, where the hover is: the call's start.)
-            let at = Span { lo: span.lo, hi: span.lo + name.len() as u32 };
-            crate::ide::note(at, format!("`{name}` is given a plain view here (`{shown}`): its instance is checked as if written for it, and what it returns views what its arguments at that type's positions view (plan §38.37)"));
+            let ts = targs.iter().map(|a| self.show(a).to_string()).collect::<Vec<_>>().join(", ");
+            // (A type mentions a parameter given a plain view when putting
+            // `()` there instead changes it.)
+            let alt: Vec<Type> = targs.iter().map(|a| if is_pva(a, &d) { Type::Unit } else { a.clone() }).collect();
+            let pnames = self.g.funcs[at.fid].param_names.clone();
+            let mut views = Vec::new();
+            for (k, pt) in params.iter().enumerate() {
+                if self.subst_all(pt, gens, targs) != self.subst_all(pt, gens, &alt) {
+                    views.push(format!("`{}`", pnames.get(k).cloned().unwrap_or_default()));
+                }
+            }
+            let res = if self.subst_all(&ret, gens, targs) == self.subst_all(&ret, gens, &alt) {
+                "its result holds none of them".to_string()
+            } else if views.is_empty() {
+                "its result's views are static".to_string()
+            } else {
+                format!("its result views what {} view", views.join(" and "))
+            };
+            crate::ide::note(span, format!("`{name}<{ts}>` is given a plain view (`{shown}`) and checked as if written for it; {res} (plan §38.37, T1)"));
         }
         Some(true)
     }

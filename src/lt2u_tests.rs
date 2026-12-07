@@ -156,7 +156,10 @@ fn function_values() {
     assert!(e.iter().any(|m| m.contains("cannot move `s`")), "{e:?}");
     let e = errors("struct L<'a> { s: str }\nfn put<T>(v: *[dyn]T, x: T) { v.push(x); }\nfn main() { let f = put.<L>; var a: [dyn]L = []; f(&a, L { s: \"a\" }); }");
     assert!(e.iter().any(|m| m.contains("can't be a function value")), "{e:?}");
-    let _ = Type::Str;
+    // (The value's instance is checked: G2's `own_instances`.)
+    let p = ok(&format!("{ID}fn main() {{ let f = id.<str>; print(f(\"a\"), \"\\n\"); }}"));
+    assert_eq!(p.own_instances.len(), 1);
+    assert_eq!(p.admitted.own_values.len(), 1);
 }
 
 /// G4 (LT2u-b): a program's generic struct or enum instance given a plain
@@ -168,7 +171,9 @@ fn marked_instances() {
     let marked: Vec<String> = (0..p.structs.len()).filter(|&i| p.structs.is_views(i) && p.structs[i].inst.is_some()).map(|i| p.structs[i].name.clone()).collect();
     assert_eq!(marked, vec!["Pair<str>".to_string()]);
     assert!((0..p.enums.len()).any(|i| p.enums.is_views(i) && p.enums[i].inst.is_some()));
-    let _ = d;
+    // (`Pair<i64>` isn't marked, nor does it hold anything marked.)
+    let q = (0..p.structs.len()).find(|&i| p.structs[i].name == "Pair<i64>").expect("Pair<i64>");
+    assert!(!crate::lt2u::holds_marked(&Type::Struct(q), &d, 0));
 }
 
 /// G4: a marked instance as a plain struct's field is refused (V-b1's
@@ -245,4 +250,83 @@ fn field_instances_marked() {
     let p = ok(&format!("{pre}struct Outer<T> {{ w: Wrap<T> }}\nfn mk<T>(x: T) -> Outer<T> {{ Outer {{ w: Wrap {{ v: x }} }} }}\nfn main() {{ let s = format(\"hello\"); let o = mk(D {{ s: s[0..2] }}); print(o.w.v.s, \"\\n\"); }}"));
     let marked: Vec<String> = (0..p.structs.len()).filter(|&i| p.structs.lt2u_marked(i)).map(|i| p.structs[i].name.clone()).collect();
     assert!(marked.iter().any(|n| n.starts_with("Wrap<")) && marked.iter().any(|n| n.starts_with("Outer<")), "{marked:?}");
+}
+
+/// G2a's `fn` types (MINOR 4 of the built review): a function type taking
+/// or returning a plain view, in an instance, is refused (fail closed); at
+/// `i64` it isn't.
+#[test]
+fn fn_types_refused() {
+    let src = "fn ap<T>(x: T, f: fn(T) -> i64) -> i64 { f(x) }\nfn len(s: str) -> i64 { s.len }\nfn main() { let s = format(\"hi\"); print(ap(s[..], len), \"\\n\"); }";
+    let e = errors(src);
+    assert!(e.iter().any(|m| m.contains("a function type in a template given a plain view")), "{e:?}");
+    ok("fn ap<T>(x: T, f: fn(T) -> i64) -> i64 { f(x) }\nfn dbl(n: i64) -> i64 { n * 2 }\nfn main() { print(ap(4, dbl), \"\\n\"); }");
+}
+
+/// G2b's rows (MINOR 6 of the built review): each gated kind at `T = str`
+/// is refused in an instance as in concrete code; `free` of an owner of
+/// `str`s and a `*const dyn` of a marked view struct stand, as there.
+#[test]
+fn g2b_rows() {
+    let refused = [
+        ("fn grab<T>(v: *[dyn]T) -> T { take(&v[0]) }\nfn main() { var v: [dyn]str = []; append(&v, \"x\"); print(grab(&v), \"\\n\"); }", "`take` can't empty"),
+        ("fn mk<T>(x: T) -> i64 { let b = alloc([]T, 3); b.len }\nfn main() { let s = format(\"hi\"); print(mk(s[..]), \"\\n\"); }", "`alloc` can't make"),
+        ("fn raw<T>(p: *const T) -> *raw T { p as *raw T }\nfn main() { var v: [dyn]str = []; append(&v, \"x\"); let r = raw(&v[0]); print(1, \"\\n\"); }", "a raw pointer can't"),
+        ("fn boxit<T>(x: T) -> i64 { let b = box x; 1 }\nfn main() { let s = format(\"hi\"); print(boxit(s[..]), \"\\n\"); }", "a `box` can't keep"),
+        ("struct Rest<'a> { s: str }\ntrait Show { fn show(self) -> i64; }\nimpl Show for Rest { fn show(self) -> i64 { self.s.len } }\nfn keep<T: Show>(x: T) -> box dyn Show { box x }\nfn main() { let t = format(\"abc\"); let b = keep(Rest { s: t[..] }); print(b.show(), \"\\n\"); }", "can't keep"),
+    ];
+    for (src, want) in refused {
+        let e = errors(src);
+        assert!(e.iter().any(|m| m.contains(want)), "{src}: {e:?}");
+    }
+    ok("fn fr<T>(v: [dyn]T) -> i64 { let n = v.len; free(v); n }\nfn main() { var v: [dyn]str = []; append(&v, \"x\"); print(fr(v), \"\\n\"); }");
+    ok("struct Wrap<T> { v: T }\ntrait Show { fn show(self) -> i64; }\nimpl<T> Show for Wrap<T> { fn show(self) -> i64 { 1 } }\nfn sh<T>(x: T) -> i64 { let w = Wrap { v: x }; let d: *const dyn Show = &w; d.show() }\nfn main() { let s = format(\"hi\"); print(sh(s[..]), \"\\n\"); }");
+}
+
+/// LD636: a program's `Iterator` instance reached only through klc's
+/// library (an adapter's `next`) is G2-checked and stores through its lone
+/// `var self` only; klc's library calls no other method of a program's
+/// with a writable view parameter (`next`, `from_iter`, `clone`), so the
+/// refusal arm is reached by no program yet.
+#[test]
+fn lt2_reached_instances() {
+    let p = ok("struct Two<T> { a: T, b: T, i: i64 }\nimpl<T: Copy> Iterator for Two<T> { type Item = T; fn next(var self) -> Option<T> { self.i += 1; if self.i == 1 { Some(self.a) } else if self.i == 2 { Some(self.b) } else { None } } }\nfn main() { let s = format(\"ab\"); let t = Two { a: s[0..1], b: s[1..2], i: 0 }; let n = t.map(|x| x.len).count(); print(n, \"\\n\"); }");
+    assert!(!p.own_instances.is_empty());
+}
+
+/// Governing gates for written types: a program main compiles marks
+/// nothing and checks no instance, a written generic type at `i64`
+/// included.
+#[test]
+fn no_mark_in_main_shapes() {
+    let p = ok("struct Pair<T> { a: T, b: T }\nfn first<T: Copy>(p: Pair<T>) -> T { p.a }\nfn main() { let p: Pair<i64> = Pair { a: 1, b: 2 }; let q: [2]Pair<i64> = [p, p]; print(first(q[1]), \"\\n\"); }");
+    assert!((0..p.structs.len()).all(|i| !p.structs.lt2u_marked(i)));
+    assert!((0..p.enums.len()).all(|i| !p.enums.lt2u_marked(i)));
+    assert!(p.own_instances.is_empty() && p.admitted.own.is_empty() && p.admitted.own_values.is_empty());
+}
+
+/// MINOR 5 of the built review: `Shapes::node` (src/lt2u.rs) re-reads
+/// check.rs's view gates for instances rather than calling them. This
+/// tripwire fingerprints the lines of the gate files that test a view
+/// (`view_like`, `view_struct`, `lts_owner`, ...): a changed gate there
+/// fails here, so whoever changes it revisits `Shapes::node`, `formable`
+/// and §38.37.16's table, then records the new fingerprint.
+#[test]
+fn gate_sites_tripwire() {
+    const KEYS: [&str; 9] = ["view_like(", "view_struct(", "lts_owner(", "held_target(", "holds_held(", "view_instance(", "is_view()", "closure_held(", "lts_elem("];
+    let files: [(&str, &str, usize, u64); 4] = [
+        ("check.rs", include_str!("check.rs"), 30, 0x557e_d401_6323_2149),
+        ("check/dyn_.rs", include_str!("check/dyn_.rs"), 10, 0x5e83_574b_580f_d707),
+        ("check/closures.rs", include_str!("check/closures.rs"), 10, 0xc291_f5ff_5e09_71ac),
+        ("check/iter_for.rs", include_str!("check/iter_for.rs"), 2, 0x8651_f072_f001_8955),
+    ];
+    for (name, text, n, h) in files {
+        let lines: Vec<&str> = text.split('\n').filter(|l| KEYS.iter().any(|k| l.contains(k))).map(str::trim).collect();
+        let mut x: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in lines.join("\n").bytes() {
+            x ^= u64::from(b);
+            x = x.wrapping_mul(0x0100_0000_01b3);
+        }
+        assert!(lines.len() == n && x == h, "a view gate in src/{name} changed ({} lines, {x:#x}): revisit src/lt2u.rs's `Shapes::node` and `formable` and plan §38.37.16's table for instances given a plain view, then record the new count and fingerprint here", lines.len());
+    }
 }

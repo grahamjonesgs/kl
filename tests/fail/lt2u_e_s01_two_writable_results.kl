@@ -2,4 +2,4 @@
 fn id<T>(x: T) -> T { x }
 fn main() { var n = 1; let p = id(&n); let q = id(&n); *p = 2; *q = 3; print(n, "\n"); }
 
-// error: `*i64` is a view, and a type parameter stands for a type that can be stored
+// error: `*i64` holds a writable view: it can't be a type argument yet

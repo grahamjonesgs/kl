@@ -21,6 +21,12 @@ pub fn lib_template(prog: &Program, g: FuncId) -> bool {
     n.starts_with('$') || n.starts_with("impl#") && crate::check::plainargs::identity(n, &prog.defs()).is_some()
 }
 
+/// Is a struct or enum named `name` one of klc's library's (`$` module)?
+/// The type-side test `mark` and `holds_unmarked_instance` share.
+fn lib_def(name: &str) -> bool {
+    name.starts_with('$')
+}
+
 /// A read-only plain view argument: G1's admission and G4's mark take only
 /// these (a writable one is U's, or LT2w's).
 pub fn ro_pva(a: &Type, d: &Defs) -> bool {
@@ -400,7 +406,7 @@ pub fn mark(t: &Type, d: &Defs, depth: usize) {
                     mark(&f, d, depth + 1);
                 }
             } else if let Some((tm, args)) = s.inst.clone() {
-                let prog_tm = d.structs.get(tm).is_some_and(|x| !x.name.starts_with('$') && x.closure.is_none());
+                let prog_tm = d.structs.get(tm).is_some_and(|x| !lib_def(&x.name) && x.closure.is_none());
                 if prog_tm && s.closure.is_none() && args.iter().any(pva) && !d.structs.is_views(*id) {
                     d.structs.mark_views(*id);
                     // (What it holds by value is formed with it: its fields'
@@ -422,7 +428,7 @@ pub fn mark(t: &Type, d: &Defs, depth: usize) {
                     mark(a, d, depth + 1);
                 }
             } else if let Some((tm, args)) = e.inst.clone() {
-                let prog_tm = d.enums.get(tm).is_some_and(|x| !x.name.starts_with('$'));
+                let prog_tm = d.enums.get(tm).is_some_and(|x| !lib_def(&x.name));
                 if prog_tm && args.iter().any(pva) && !d.enums.is_views(*id) {
                     d.enums.mark_views(*id);
                     // (Its payloads' instances too, B2.)
@@ -461,7 +467,7 @@ pub fn holds_unmarked_instance(t: &Type, d: &Defs, depth: usize) -> Option<Type>
                 return None;
             }
             if let Some((tm, args)) = &s.inst {
-                let lib = d.structs.get(*tm).is_some_and(|x| x.name.starts_with('$'));
+                let lib = d.structs.get(*tm).is_some_and(|x| lib_def(&x.name));
                 if !lib && !d.structs.is_views(*id) && args.iter().any(|a| crate::check::plainargs::is_pva(a, d)) {
                     return Some(t.clone());
                 }
@@ -475,7 +481,7 @@ pub fn holds_unmarked_instance(t: &Type, d: &Defs, depth: usize) -> Option<Type>
                 return args.iter().find_map(|a| holds_unmarked_instance(a, d, depth + 1));
             }
             if let Some((tm, args)) = &e.inst {
-                let lib = d.enums.get(*tm).is_some_and(|x| x.name.starts_with('$'));
+                let lib = d.enums.get(*tm).is_some_and(|x| lib_def(&x.name));
                 if !lib && !d.enums.is_views(*id) && args.iter().any(|a| crate::check::plainargs::is_pva(a, d)) {
                     return Some(t.clone());
                 }
@@ -579,7 +585,21 @@ fn formable(t: &Type, d: &Defs, depth: usize) -> Option<String> {
         Type::Struct(id) if d.structs.get(*id).is_some_and(|s| s.inst.is_some()) && d.structs.is_views(*id) && !d.structs[*id].views => d.structs[*id].fields.iter().find_map(|(_, f)| formable(f, d, depth + 1)),
         Type::Tagged(id) if d.enums.get(*id).is_some_and(|e| e.inst.is_some()) && d.enums.is_views(*id) && !d.enums[*id].views => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).find_map(|f| formable(f, d, depth + 1)),
         Type::Tagged(id) => d.enums.get(*id).and_then(|e| e.generic.as_ref()).and_then(|(_, a)| a.iter().find_map(|x| formable(x, d, depth + 1))),
+        // (A function type whose parameters or result hold a view: refused
+        // in an instance, fail closed, MINOR 4 of the built review: its
+        // callee's regions can't be said by a function type, LD36.)
+        Type::Fn(ps, r) if ps.iter().chain(std::iter::once(&**r)).any(|x| holds_view(x, d)) => Some(format!("a function type in a template given a plain view can't take or return a view ({})", types::type_name(t, *d, types::Form::Shown))),
         _ => None,
+    }
+}
+
+/// Does `t` hold a view (`str`, a view, a view struct or instance) at any
+/// depth (a function type's too)?
+fn holds_view(t: &Type, d: &Defs) -> bool {
+    match t {
+        Type::Str => true,
+        Type::Fn(ps, r) => ps.iter().any(|x| holds_view(x, d)) || holds_view(r, d),
+        _ => types::view_like(t, d),
     }
 }
 
@@ -773,9 +793,30 @@ impl<'p> Shapes<'p> {
                     }
                 }
             }
+            // Device, atomic and register kinds (G2b): none may touch a view
+            // (MINOR 4 of the built review; fail closed).
+            H::WaitShared(x) | H::WaitPoll(x) | H::Atomic(_, x, _, _) | H::RegWrite(_, x) | H::RegCompound(_, _, x) => {
+                let args: Vec<&Type> = match &e.kind {
+                    H::Atomic(_, _, xs, _) => xs.iter().map(|y| &y.ty).collect(),
+                    _ => Vec::new(),
+                };
+                // (Through the pointer an atomic or a wait is given.)
+                let xt = match &x.ty {
+                    Type::Ptr(p, _) => &**p,
+                    t => t,
+                };
+                if holds_view(&e.ty, &d) || holds_view(xt, &d) || args.iter().any(|t| holds_view(t, &d)) {
+                    self.refuse(e.span, "a device, atomic or register operation can't touch a view in a template given a plain view (plan §38.37, G2b)".into());
+                }
+            }
+            H::RegRead(_) | H::RegWait(_) => {
+                if holds_view(&e.ty, &d) {
+                    self.refuse(e.span, "a register operation can't touch a view in a template given a plain view (plan §38.37, G2b)".into());
+                }
+            }
             // No view gate: reads, moves, calls (routed by G8), control,
             // and kinds that never touch a view.
-            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::IrqDisable | H::IrqRestore(_) | H::WaitShared(_) | H::WaitPoll(_) | H::Null | H::Deref(_) | H::Drop(_) | H::Forget(_) | H::Temp(..) | H::MoveOut(_) | H::Cmp(..) | H::Swap(..) | H::Atomic(..) | H::Clone(_) | H::Append(..) | H::Reserve(..) | H::Panic(_) | H::EmptyGrowable | H::ArrayLit(_) | H::ArrayRepeat(..) | H::Unary(..) | H::Binary(..) | H::LayoutOf(..) | H::AssocConst(..) | H::Call(..) | H::CallIndirect(..) | H::Variant(..) | H::Print(..) | H::RegRead(_) | H::RegWrite(..) | H::RegCompound(..) | H::RegWait(_) | H::Field(..) | H::Index(..) | H::Len(_) | H::Cap(_) | H::If(..) | H::While(..) | H::Loop(_) | H::ForRange(..) | H::ForEach(..) | H::Block(_) | H::Return(..) | H::Break(..) | H::Continue(..) | H::Equal(..) | H::FloatOp(..) | H::DynCall(..) | H::Order(..) => {}
+            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::IrqDisable | H::IrqRestore(_) | H::Null | H::Deref(_) | H::Drop(_) | H::Forget(_) | H::Temp(..) | H::MoveOut(_) | H::Cmp(..) | H::Swap(..) | H::Clone(_) | H::Append(..) | H::Reserve(..) | H::Panic(_) | H::EmptyGrowable | H::ArrayLit(_) | H::ArrayRepeat(..) | H::Unary(..) | H::Binary(..) | H::LayoutOf(..) | H::AssocConst(..) | H::Call(..) | H::CallIndirect(..) | H::Variant(..) | H::Print(..) | H::Field(..) | H::Index(..) | H::Len(_) | H::Cap(_) | H::If(..) | H::While(..) | H::Loop(_) | H::ForRange(..) | H::ForEach(..) | H::Block(_) | H::Return(..) | H::Break(..) | H::Continue(..) | H::Equal(..) | H::FloatOp(..) | H::DynCall(..) | H::Order(..) => {}
         }
         if let Some(why) = formable(&e.ty, &d, 0) {
             self.refuse(e.span, why);
@@ -832,19 +873,8 @@ fn set_call(prog: &Program, callee: FuncId) -> Option<Option<String>> {
 /// their regions (`inst_regions`). Errors carry `chain`'s notes.
 pub fn check_instances(prog: &mut Program, ids: &[FuncId], lt2_reached: &std::collections::HashSet<FuncId>, chain: &dyn Fn(&Program, FuncId, Diag) -> Diag, diags: &mut Diags) {
     // (A fresh call id for each set call recorded, above every id the
-    // checker gave.)
-    let mut next = 0u32;
-    for f in &prog.funcs {
-        crate::own::walk_block(
-            &f.body,
-            &mut |e| {
-                if let H::Call(.., c) | H::DynCall(.., c) = &e.kind {
-                    next = next.max(c.0);
-                }
-            },
-            &mut |_| {},
-        );
-    }
+    // checker gave: its counter, NIT 2 of the built review.)
+    let mut next = prog.last_call_id;
     // G4: the generic types an admitted instance forms, marked.
     {
         let d = prog.defs();
@@ -900,6 +930,7 @@ pub fn check_instances(prog: &mut Program, ids: &[FuncId], lt2_reached: &std::co
         prog.funcs[id].body = body;
     }
     prog.admitted.calls.extend(fresh);
+    prog.last_call_id = next;
     if cfg!(debug_assertions) {
         assert_routed(prog, ids, diags);
     }
