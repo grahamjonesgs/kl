@@ -822,6 +822,9 @@ pub fn check_instances(prog: &mut Program, ids: &[FuncId], lt2_reached: &std::co
         prog.funcs[id].body = body;
     }
     prog.admitted.calls.extend(fresh);
+    if cfg!(debug_assertions) {
+        assert_routed(prog, ids, diags);
+    }
     if !errs.is_empty() {
         for (id, s, w) in errs {
             diags.push(chain(prog, id, Diag::error(s, w)));
@@ -845,5 +848,58 @@ pub fn check_instances(prog: &mut Program, ids: &[FuncId], lt2_reached: &std::co
             _ if !e.warning => diags.push(e),
             _ => {}
         }
+    }
+}
+
+/// Debug builds (milestone LT2u, the active-record check): every call of a
+/// program's template with a plain view type argument, and every such
+/// function value, has its `Own` record (or LT2's, or one of U's
+/// exemptions'). Reported as a klc bug.
+pub fn assert_own_recorded(prog: &Program, diags: &mut Diags) {
+    let d = prog.defs();
+    for f in &prog.funcs {
+        crate::own::walk_block(
+            &f.body,
+            &mut |e| {
+                let (g, targs, ok) = match &e.kind {
+                    H::Call(g, targs, _, c) => (*g, targs, prog.admitted.own(*c) || prog.admitted.call(*c) || prog.admitted.exempt.contains(c)),
+                    H::FuncRef(g, targs) => (*g, targs, prog.admitted.own_values.contains(&(*g, targs.clone()))),
+                    _ => return,
+                };
+                let lib = prog.funcs[g].name.starts_with('$') || prog.funcs[g].name.starts_with("impl#") && crate::check::plainargs::identity(&prog.funcs[g].name, &d).is_some();
+                if ok || lib || targs.is_empty() || targs.iter().any(|a| types::has_param(a, &d)) {
+                    return;
+                }
+                if targs.iter().any(|a| crate::check::plainargs::is_pva(a, &d) && !crate::check::plainargs::pva_writable(a, &d) && !types::closure_held(a, &d)) {
+                    diags.push(Diag::error(e.span, format!("klc bug: a call or value of `{}` with a plain view type argument has no record (plan §38.37, G1)", prog.msg_name(g))));
+                }
+            },
+            &mut |_| {},
+        );
+    }
+}
+
+/// Debug builds (G8's klc-bug arm, LD649): every call inside an admitted
+/// instance of an instance given a plain view is routed by one of G8's
+/// arms: a checked instance's regions (arm 3), LT2's record (arm 2), or the
+/// backstop's refusal (klc's other templates).
+fn assert_routed(prog: &Program, ids: &[FuncId], diags: &mut Diags) {
+    let d = prog.defs();
+    for &id in ids {
+        crate::own::walk_block(
+            &prog.funcs[id].body,
+            &mut |e| {
+                let (H::Call(g, _, _, c) | H::DynCall(g, _, _, c)) = &e.kind else { return };
+                let Some((tm, targs)) = &prog.funcs[*g].inst else { return };
+                if !targs.iter().any(|a| crate::check::plainargs::is_pva(a, &d)) {
+                    return;
+                }
+                let lib = prog.funcs[*tm].name.starts_with('$') || prog.funcs[*tm].name.starts_with("impl#") && crate::check::plainargs::identity(&prog.funcs[*tm].name, &d).is_some();
+                if !(prog.own_instances.contains(g) || prog.admitted.call(*c) || lib) {
+                    diags.push(Diag::error(e.span, format!("klc bug: a call of `{}` inside `{}` is routed by none of G8's arms (plan §38.37, LD649)", prog.msg_name(*g), prog.msg_name(id))));
+                }
+            },
+            &mut |_| {},
+        );
     }
 }

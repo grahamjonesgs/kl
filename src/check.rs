@@ -471,6 +471,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // admitted (recorded) or taken by one of U's exemptions.
     if cfg!(debug_assertions) {
         plainargs::assert_recorded(&prog, diags);
+        crate::lt2u::assert_own_recorded(&prog, diags);
     }
     // R9's closures (milestone LT2, LD232): by their bodies, now numbered;
     // each one's parameters read in place only.
