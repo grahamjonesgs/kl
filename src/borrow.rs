@@ -105,6 +105,17 @@ fn param_text(name: &str, pname: &str, i: usize) -> String {
     if pname.is_empty() { format!("{who}'s parameter {}", i + 1) } else { format!("{who}'s parameter `{pname}`") }
 }
 
+/// Is `e` reached through raw memory: a raw slice or pointer, or a place
+/// through a raw pointer's deref or a raw slice's element (milestone LT2x,
+/// fix round 3)?
+fn through_raw(e: &hir::Expr) -> bool {
+    match &e.kind {
+        _ if matches!(e.ty, Type::Slice(_, View::Raw) | Type::Ptr(_, View::Raw)) => true,
+        H::Deref(x) | H::Index(x, _) | H::Slice(x, ..) | H::Field(x, _) | H::Temp(x, _) | H::MoveOut(x) | H::Retype(x) => through_raw(x),
+        _ => false,
+    }
+}
+
 /// A view-typed expression that is provably static, a literal (milestone
 /// LT2x, LD587's invariant): no other loan-free view is trusted in an
 /// active function.
@@ -3777,7 +3788,7 @@ impl<'a> Builder<'a> {
         }
         let what = self.use_what.take();
         let v = self.expr_kind(e, mode);
-        // Milestone LT2x (LD587, fix round 2): THE INVARIANT. In an active
+        // Milestone LT2x (LD587, fix rounds 2 and 3): THE INVARIANT. In an active
         // function a holder's set is empty only if every view in it is
         // provably static: a view-typed value borrow.rs made with no tracked
         // source (a retype from raw memory, a raw pointer cast to a view, a
@@ -3786,6 +3797,36 @@ impl<'a> Builder<'a> {
         // tuples, fields) and which X7 refuses in a holder. Only a literal
         // and a read of static storage are static (`static_view` below and
         // place_value's storage read).
+        //
+        // The audit of every other origin of an empty set for a view
+        // variable (fix round 3; plan §38.36.17 lists the same):
+        // - `Ev::Clear` of a holder parameter not written `+ 'a` (build):
+        //   static by E8/E3 (LD599);
+        // - `static_var` where `expr` gave no variable (`view`, `view_read`,
+        //   a tuple's root, a match's scrutinee, `split_result`'s
+        //   `call_result`): `expr` now gives a view an untracked loan
+        //   instead, so these only meet non-views or inactive functions;
+        // - `vs_assign`'s `Ev::Clear` of a value with no variable: as above;
+        // - `narrow_to` with no lifetime: a split part of no lifetime is
+        //   static by its type (LT1b-2);
+        // - `forget_facts`' static source: one source of a union, never the
+        //   only one;
+        // - `HeldUnknown`'s `Ev::Clear`/static held sets: an error is
+        //   reported there;
+        // - the tuple literal's internal error: reported;
+        // - `held_classes`' ⊤ (no return seen): the fixpoint's identity,
+        //   not a value;
+        // - `&x` of a rule 1 element through a raw place: only klc's
+        //   lib/slice.kl helpers reach it (a program can't make a raw view of
+        //   a view struct, Vbf-10);
+        // - `borrow` of an `Untracked` place: untracked when active;
+        // - place_value's storage read: untracked when the place is;
+        // - a pattern's view part through an `Untracked` place, and a str
+        //   part read through one: untracked when active (fix round 3);
+        // - a `for` variable over a non-holder sequence: static (E3), but
+        //   untracked over raw memory when active (fix round 3);
+        // - `call_result` with no source: the callee's signature says the
+        //   result is static (E4), main's trust for `unsafe` callees.
         let v = match v {
             None if self.active && view_like(&e.ty, &self.prog.defs()) && !static_view(e) => Some(self.untracked(e.span)),
             v => v,
@@ -4859,6 +4900,12 @@ impl<'a> Builder<'a> {
                 }
                 match (self.local_var[*id], hv) {
                     (Some(lv), Some(hv)) => self.emit(Ev::Copy { dst: lv, srcs: vec![hv] }),
+                    // (Milestone LT2x, fix round 3: an element of raw memory
+                    // is untracked in an active function; else static, E3.)
+                    (Some(lv), None) if self.active && through_raw(seq) => {
+                        let u = self.untracked(seq.span);
+                        self.emit(Ev::Copy { dst: lv, srcs: vec![u] });
+                    }
                     (Some(lv), None) => self.emit(Ev::Clear(lv)),
                     (None, _) => self.bind_local(*id),
                 }
@@ -6455,17 +6502,32 @@ impl<'a> Builder<'a> {
                     let site = self.site(span, 2);
                     let defer = self.defer();
                     if let Place::Untracked = place {
-                        self.emit(Ev::Clear(lv));
+                        // (Milestone LT2x, LD587's invariant, fix round 3: a
+                        // view bound through raw memory, `match *p`, is
+                        // untracked in an active function, never empty.)
+                        if self.active {
+                            let u = self.untracked(span);
+                            self.emit(Ev::Copy { dst: lv, srcs: vec![u] });
+                        } else {
+                            self.emit(Ev::Clear(lv));
+                        }
                     } else {
                         self.emit(Ev::Borrow { dst: lv, site, place, write, span, reserved: false, defer, opaque: false });
                     }
                 }
-                // A str value: static.
+                // A str value: static. (Milestone LT2x, fix round 3: read
+                // through raw memory, untracked in an active function.)
                 Some(lv) => {
+                    let raw = matches!(pp, Some(Place::Untracked));
                     if let Some(p) = pp {
                         self.read(p, span, true);
                     }
-                    self.emit(Ev::Clear(lv));
+                    if raw && self.active {
+                        let u = self.untracked(span);
+                        self.emit(Ev::Copy { dst: lv, srcs: vec![u] });
+                    } else {
+                        self.emit(Ev::Clear(lv));
+                    }
                 }
                 None => {
                     if let Some(p) = pp {
