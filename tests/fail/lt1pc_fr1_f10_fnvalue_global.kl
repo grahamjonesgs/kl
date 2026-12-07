@@ -1,0 +1,18 @@
+// Milestone LT1+ (plan §38.35): LT1p-c's built review, fix round 1 check, BLOCKER 12: a function with an F8 position can't be a function value (LD738; rustc refuses, E0597).
+struct L<'a> { src: str, n: i64 }
+fn srcp<'a>(lx: *'a const L<'a>) -> *'a const str<'a> { &lx.src }
+var G: str = "";
+fn keep(p: *const str) { G = *p; }
+fn other(lx: *const L) { let g = srcp; keep(g(lx)); }
+fn main() {
+    {
+        let a = format("dangle");
+        let lx = L { src: a[..], n: 0 };
+        other(&lx);
+    }
+    let u = format("zzzzzz");
+    print(G, "\n");
+    drop(u);
+}
+
+// error: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8), which a function type can't say; call it directly

@@ -2519,7 +2519,9 @@ views kept in variables or parameters (swap the variables themselves:
 `swap(&a, &b)`); a local whose type is written (`let p: *str = &x;`: a
 written `*str` in a body points to static text; leave the type out); a
 function that gives back its parameter (`fn id<'a, 'b>(p: *'b str<'a>)
--> *'b str<'a> { p }`), as for view structs.
+-> *'b str<'a> { p }`), as for view structs; and a function whose
+signature names such a lifetime as a function value (`let g = bump;`):
+call it directly.
 
 ### Not yet
 

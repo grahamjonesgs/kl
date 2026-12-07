@@ -625,7 +625,8 @@ impl<'a> Lexer<'a> { .. }   impl Lexer { .. }        both name the struct's 'a i
   reborrowed, kept in a local whose type isn't written, passed to such a
   parameter, returned, or swapped as `swap(&a, &b)`. Not yet: `swap(q, r)`
   and `take(q)` through one, a written type in a body, a `break` value, a
-  result that is its parameter.
+  result that is its parameter, a function value of a function with such
+  a parameter or result.
 - Setters (milestone LT1+): a store through a view of another value's
   views whose lifetime outlives the place's is accepted, and each direct
   caller follows it, routed by the signature; it isn't written, it is

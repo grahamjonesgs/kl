@@ -2773,6 +2773,10 @@ LD550–LD588, decided by Claude for Graham to review).
   (LD735, l01: K stays 0); the guide's claims; a read-only hover; storage
   texts. Costs listed (LD737): `swap(q, r)`/`take(q)` through F8 views,
   a `break` value, an identity F8 result.
+- **Fix round 1 check** (review1.md: the 11 findings closed; new BLOCKER
+  12, an F8 view out of a function value's call as storage). LT1p-c10: a
+  function with an F8 position can't be a function value (LD738, a cost
+  like F6's).
 
 
 ## 2. Open: the language

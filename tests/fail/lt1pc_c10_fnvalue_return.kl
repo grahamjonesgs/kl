@@ -1,0 +1,6 @@
+// Milestone LT1+ (plan §38.35): LT1p-c10 (LD738): a setter with an F8 parameter can't be returned as a function value (a cost: rustc accepts).
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+fn get() -> fn(*str) { bump }
+fn main() { var x: str = "ab"; let f = get(); print(x, "\n"); }
+
+// error: `bump` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8), which a function type can't say; call it directly

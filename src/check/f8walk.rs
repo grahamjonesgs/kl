@@ -155,10 +155,18 @@ impl Walk<'_> {
             H::Local(id) => !self.locals.contains(id),
             H::Call(g, _, _, _) => ret_f8(self.prog, *g).is_none(),
             H::AddrOf(p) => !self.prog.f8_forms.contains(&(e.span.lo, e.span.hi)) && self.storage_place(p),
-            // (No F8 view enters a struct, tuple, array or global, a function
-            // value's call, or a `break` value, LD724: each is refused. A
-            // box's content holds static text: `&*b` isn't an F8 form.)
-            H::Global(_) | H::Null | H::Field(..) | H::Index(..) | H::CallIndirect(..) | H::DynCall(..) | H::Loop(_) | H::Retype(_) => true,
+            // (A call through a function value or `dyn` returns no F8 view:
+            // no function with an F8 position can be a function value
+            // (`fn_value_gate`, LD738), and a trait's method has no F8
+            // position (elision refuses one).)
+            H::DynCall(g, ..) => {
+                debug_assert!(ret_f8(self.prog, *g).is_none(), "LD738: a `dyn` call with an F8 result");
+                true
+            }
+            // (No F8 view enters a struct, tuple, array or global, or a
+            // `break` value, LD724: each is refused. A box's content holds
+            // static text: `&*b` isn't an F8 form.)
+            H::Global(_) | H::Null | H::Field(..) | H::Index(..) | H::CallIndirect(..) | H::Loop(_) | H::Retype(_) => true,
             _ => false,
         }
     }
@@ -277,6 +285,14 @@ impl Walk<'_> {
                 return;
             }
             H::Return(Some(x), _) => return self.expr(x, Ctx::Ret),
+            // (LD738, the gate: no function value of a function with an F8
+            // position.)
+            H::FuncRef(g, _) => {
+                if let Some(d) = fn_value_gate(self.prog, *g, e.span) {
+                    self.out.push(d);
+                }
+                return;
+            }
             _ => {}
         }
         if self.is_f8(e) || self.is_storage_view(e) {
@@ -351,6 +367,23 @@ impl Walk<'_> {
     }
 }
 
+/// LD738 (LT1p-c10, the built review's BLOCKER 12): a function with an F8
+/// position can't be a function value, wherever the value is formed (`let
+/// g = f`, an argument, a field, a result, a coercion to `Fn` or `dyn Fn`,
+/// a global's value): a function type has no lifetimes, so a call through
+/// it couldn't follow an F8 view in or out. Direct calls are unchanged.
+fn fn_value_gate(prog: &Program, g: usize, span: crate::diag::Span) -> Option<Diag> {
+    if !has_f8_pos(prog, g) {
+        return None;
+    }
+    let name = if prog.closure_shown(g).is_some() { "this closure".to_string() } else { format!("`{}`", prog.msg_name(g)) };
+    Some(
+        Diag::error(span, format!("{name} can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8), which a function type can't say; call it directly"))
+            .note(None, "a view of a value that holds views is followed only along direct calls whose signatures name its lifetime (LD532); a call through a function value can't be")
+            .help("call it directly where it is needed, or wrap the call in a function that takes no such view"),
+    )
+}
+
 /// The values `let` and assignments give each local (for the fixpoint).
 fn local_sources<'a>(b: &'a hir::Block, out: &mut Vec<(usize, &'a hir::Expr)>) {
     crate::own::walk_block(
@@ -375,6 +408,21 @@ pub fn walk(prog: &mut Program, diags: &mut Diags) {
     let mut out = Vec::new();
     let pos: Vec<bool> = (0..prog.funcs.len()).map(|g| has_f8_pos(prog, g)).collect();
     let on: Vec<bool> = (0..prog.funcs.len()).map(|g| !prog.funcs[g].bodiless() && origin(prog, g, &pos)).collect();
+    // (LD738's gate for function values outside bodies: a global's or a
+    // constant's value.)
+    for e in prog.globals.iter().filter(|g| !g.extern_).map(|g| &g.init).chain(prog.assoc_values.iter().flatten()) {
+        crate::own::walk_expr(
+            e,
+            &mut |x| {
+                if let H::FuncRef(g, _) = &x.kind
+                    && let Some(d) = fn_value_gate(prog, *g, x.span)
+                {
+                    out.push(d);
+                }
+            },
+            &mut |_| {},
+        );
+    }
     for id in 0..prog.funcs.len() {
         let f = &prog.funcs[id];
         if f.bodiless() {

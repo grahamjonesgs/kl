@@ -47889,7 +47889,7 @@ lt1pc_c7_b1_reborrow_ok and _storage_ok, lt1pc_c7_m3_for_ref_static_then_push.
 - **LD732.** `Defs::f8` per function (`f8_fns`). Why: an F8 form must not
   change the verdict or the text of unrelated code (M3). An F8 view can't
   reach a function outside the set: each way in (a capture, a global, a
-  struct, a non-F8 parameter, a function value) is refused by the walk (LD532).
+  struct, a non-F8 parameter, a function value) is refused by the walk (LD532; a function value by LD738, LT1p-c10).
 - **LD733.** `swap` of two F8 forms moves their loans (F8's predicate, not
   `holds_held`). Why: B2; the swap is then a view struct's swap.
 - **LD734.** F8's per-function facts are keyed by the template (own.rs) or
@@ -47935,6 +47935,29 @@ lt1pc_c7_b1_reborrow_ok and _storage_ok, lt1pc_c7_m3_for_ref_static_then_push.
   (`fn id<'a, 'b>(p: *'b str<'a>) -> *'b str<'a> { p }`, main's identity
   cost for view structs). Why: each fails closed; none is needed by the
   corpus's setters.
+
+**LT1p-c10, the fix round 1 check's BLOCKER 12** (review1.md, "Fix round
+1 check": rounds 1's 11 findings closed). An F8 view escaped as storage
+through a function value's call: `let g = srcp; keep(g(&lx))` (f06; f02
+passes the value to a function with no F8 form, f09 keeps it in a struct
+field, f10 calls it in a function that isn't F8; a use after free, rustc
+refuses). A function type has no lifetimes, so the value's call returns a
+`'static` pointee's view, which LD731 reads as storage. Now a function
+with an F8 position (a parameter or the result) **can't be a function
+value** anywhere (LD738): `let g = f`, an argument, a field, a result, a
+coercion to `Fn` or `dyn Fn`, a global's or a constant's value. Direct
+calls are unchanged. So LD731's "a function value's call" and LD732's "a
+function value" are true: no call through a function value or `dyn` can
+return an F8 view (a comment, and a debug assertion for `dyn` calls, whose
+methods can have no F8 position). Tests: tests/fail lt1pc_fr1_f02, f06,
+f09, f10, lt1pc_c10_fnvalue_global_init, lt1pc_c10_fnvalue_return.
+
+- **LD738.** A function with an F8 position can't be a function value. Why:
+  a function type can't say the lifetime, so neither an F8 view given
+  through the value nor one returned by it can be followed (BLOCKER 12).
+  A cost: rustc accepts a function value whose uses are sound (a setter
+  passed as `fn(&mut &'a str, &'a str)`), as F6 (LD533) costs a flowing
+  function's.
 
 ### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers; LT2x-0c, the verification's)
 
