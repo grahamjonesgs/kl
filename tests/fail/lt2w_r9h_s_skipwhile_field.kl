@@ -1,0 +1,9 @@
+// R9H's rule over a writable item (iter_mut), as over a read-only one (main 7a39768).
+struct P { name: String, n: i64 }
+fn main() {
+    var v: [dyn]P = []; v.push(P { name: format("abc"), n: 1 });
+    let n = v.iter_mut().skip_while(|x| { let s = (**x).name; s.len > 5 }).count();
+    print(n, v[0].name, "\n");
+}
+
+// error: lt2w_r9h_s_skipwhile_field.kl:5:51: error: cannot move this String out of `(**x).name`: it is reached through `x`, a view

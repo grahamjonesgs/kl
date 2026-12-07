@@ -706,7 +706,7 @@ pub(crate) fn r9_walk(prog: &hir::Program, diags: &mut Diags) {
                 let copy = viewed.is_some_and(|t| crate::check::ops::satisfies(&t, crate::types::TraitId::Copy, &d, false).is_ok());
                 let help = if copy { format!("read the value you need (`let a = **{name};`), or write through the items in a `for` loop") } else { format!("read a field or a `Copy` part in place (`(**{name}).len`, `(**{name})[0]`), or write through the items in a `for` loop") };
                 Diag::error(span, format!("a view of a writable view can only be read here: `{name}` views an item of klc's iterator that is a writable view"))
-                    .note(None, format!("the item may be read through in place (`**{name}`, a field), not written, sliced writably, nor copied out as a value (plan §38.38, W4)"))
+                    .note(None, format!("the writable view `*{name}` may be read through in place (a field, `.len`, a comparison{}), not written through, sliced writably, nor copied out itself (plan §38.38, W4)", if copy { ", or the `Copy` value it views, whole" } else { "" }))
                     .help(help)
             } else {
                 Diag::error(span, format!("a view of a view can only be read here: write `*{name}`"))

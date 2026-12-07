@@ -1,0 +1,8 @@
+// R9H's rule over a writable item (iter_mut), as over a read-only one (main 7a39768).
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc"));
+    let n = v.iter_mut().enumerate().filter(|p| { let s = *(*p).1; s.len > 0 }).count();
+    print(n, v[0], "\n");
+}
+
+// error: lt2w_r9h_m_enum_r9.kl:4:59: error: cannot move this String out of `*(*p).1`: it is reached through `p`, a view

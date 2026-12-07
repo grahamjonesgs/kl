@@ -379,4 +379,8 @@ fn w4_help_and_depth_text() {
     assert!(strs.contains("a view of a writable view can only be read here") && !strs.contains("let a = **x") && strs.contains("(**x).len"), "{strs}");
     let nums = rendered(&main_of("let n = v.iter_mut().filter(|x| { **x = 0; true }).count();"));
     assert!(nums.contains("let a = **x;"), "{nums}");
+    // The note matches R9H's rule (main 7a39768): a non-`Copy` item is
+    // read in place only, never named as `**x` read whole.
+    assert!(strs.contains("copied out itself") && !strs.contains("`Copy` value it views") && !strs.contains("(`**x`"), "{strs}");
+    assert!(nums.contains("the `Copy` value it views, whole"), "{nums}");
 }

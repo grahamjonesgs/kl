@@ -1,0 +1,8 @@
+// R9H's rule over a writable item (iter_mut), as over a read-only one (main 7a39768).
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc"));
+    let n = v.iter_mut().max_by_key(|x| **x).is_some();
+    print(n, v[0], "\n");
+}
+
+// error: lt2w_r9h_o_maxbykey.kl:4:41: error: cannot move this String out of `**x`: it is reached through `x`, a view

@@ -49351,6 +49351,48 @@ constructor (both sides' fields) and tests/ir.sums (the union).
   - LT1+'s verifier's 288 probes (kl-lt1p-final, kl-lt1p-built-review):
     identical to klc-main-43646eb, release and debug.
 
+#### 38.38.16 Main 7a39768 (R9H) merged; n02 pinned (LT2w-9)
+
+**The merge** (96f956d). The only code conflict was `r9_expr`'s comment in
+plainargs.rs (LT2w's W4 walk beside R9H's note that a move out is
+borrow.rs's refusal); the plan's §38.38 and §38.39 both kept.
+- **n02 (FR-1)** is refused by R9H's rule: "cannot move this [dyn]i64
+  out of `**x`: it is reached through `x`, a view" (tests/fail
+  lt2w_fr2_n02). n03 and n06 are refused the same way.
+- **W4 and R9H on one item.** They never refuse one place: W4 refuses a
+  value holding a writable view (`*x`, which isn't an owner), R9H an owner
+  (`**x`, a field), and a W1 item never holds both. W4 runs first (a
+  checker pass), so a closure with both is shown W4's error alone, and
+  R9H's after it is fixed. W4's note named `**x` as a place to read; it
+  now says "the writable view `*x` may be read through in place (a field,
+  `.len`, a comparison[, or the `Copy` value it views, whole]) ..." so it
+  can't be read as allowing R9H's move. The helps agree: W4 suggests a
+  field or a `Copy` part (`let a = **x;` only for a `Copy` item), R9H a
+  part or `clone(**x)`.
+- **No writable route around R9H.** Every R9H test and probe (170, from
+  tests/fail and both probe sets) rewritten to `iter_mut()`: each one R9H
+  refuses read-only is refused writable too (by R9H, or by main's move out
+  of a view for a writable closure's `*x`); the 25 accepted are exactly the
+  read-only ones main accepts, with main's output, valgrind clean. 20
+  hand-written writable routes (`for_each`/`map`/`fold`/`position` moving
+  `*x`, a zip or enumerate side, a box item, a capture assigned `**x`,
+  `max_by_key(|x| **x)`, `take(&**x)` and a writable method through an R9
+  parameter): all refused; `take(x)` in a writable closure and a write in
+  `map` are accepted, as Rust's `mem::take` and `push` (tests/run
+  lt2w_r9h_writable_reads). Four pinned (tests/fail lt2w_r9h_*).
+- **cmp.py**, OLD = klc-main-7a39768, over 7a39768's tree and guide plus
+  the pins (2,626 programs, 15,855 builds): 15,849 identical, 0 newly
+  refused, 0 IR differences; diagnostics only lt2_c02 and lt2_c18; run
+  output only paths.kl and the C programs built without their C files.
+- **Fast checks**, release and debug: unit tests (lt2w, lt1p, plainargs,
+  lt2*, r9h) 74 passed; tests/fail and the touched tests/run (lt2w_*,
+  lt2_*, lt1p_*, r9h_*) pass but the 15 target-only programs, which main's
+  klc fails the same way in this x86 script. R9H's probes (150): 3 differ
+  from main (n05, s05, s06: refused by R9H or main's move text instead of
+  the "not yet" type-argument refusal). The review's 108 + 39 probes: 0
+  newly refused against main; against the pre-merge lt2w only W4's text,
+  n08's (FR-3) and n02/n03/n06 (now refused). No release/debug difference.
+
 ### 38.39 R9H: R9's in-place move hole (a fix of a main hole, LD168-style)
 
 (§38.37 and §38.38 are LT2u's and LT2w's, on their branches.)

@@ -1,0 +1,16 @@
+// Beside R9H's rule (main 7a39768): what a writable item's closures may do
+// with an owner. `take` moves it out and leaves the empty value behind, a
+// read in place (`(**x).len`) reads it, and writes go through the map's
+// writable item; Rust's `mem::take`, `x.len()` and `x.push(2)` agree.
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc")); v.push(format("de"));
+    var n = 0;
+    v.iter_mut().for_each(|x| { let s = take(x); n += s.len; });
+    print(n, " ", v[0].len, "\n");
+    var w: [dyn][dyn]i64 = []; w.push([]); w[0].push(1); w.push([]);
+    let m = w.iter_mut().take_while(|x| (**x).len > 0).map(|x| { x.push(2); x.len }).fold(0, |a, b| a + b);
+    print(m, " ", w[0].len, " ", w[1].len, "\n");
+}
+
+// out: 5 0
+// out: 2 2 0
