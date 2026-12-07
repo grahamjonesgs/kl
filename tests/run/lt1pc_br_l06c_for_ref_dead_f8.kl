@@ -6,6 +6,6 @@ fn main() {
     for w in &ws { print(*w); }
     print("\n");
 }
-fn zz<'a>(p: *str<'a>) { }
+fn zz<'a>(p: *str<'a>) {}
 
 // out: ab

@@ -5257,20 +5257,9 @@ impl FnChecker<'_> {
                     // Milestone LT1+ (plan §38.35 F8, A1–A5, LD516): `&` of a
                     // place holding a `str` or read-only views, a view with a
                     // held set; walked by check/f8walk.rs (LD532).
-                    (_, t) if f8_form(&p, t, &self.g.defs()) && !(self.take_arg && through_vs(&p, &self.g.defs())) => {
-                        self.g.f8.set(true);
-                        self.g.f8_forms.borrow_mut().insert((span.lo, span.hi));
-                        let view = match self.place_access(&p) {
-                            Access::Write => View::Mut,
-                            Access::Read(_) => View::Const,
-                            Access::Temp => {
-                                self.error(x.span, "cannot take the address of a temporary value; store it in a `var` first");
-                                return err_expr(span);
-                            }
-                        };
-                        let ty = Type::Ptr(Box::new(p.ty.clone()), view);
-                        mk(H::AddrOf(Box::new(p)), ty)
-                    }
+                    // (Out of line, as `f8_addr_of`: `expr_inner`'s debug
+                    // frame is per nesting level, LT1p-c12.)
+                    (_, _) if self.is_f8_addr(&p) => self.f8_addr_of(p, x.span, span),
                     (H::Field(..), t) if crate::types::view_like(t, &self.g.defs()) && in_view_tuple(&p, &self.g.defs()) => {
                         let t = self.show(t);
                         self.diags.push(
@@ -8867,6 +8856,33 @@ impl FnChecker<'_> {
     }
 
     /// Report a pointer or slice into a field of a packed struct.
+    /// Is `&p` an F8 form (milestone LT1+, plan §38.35 F8, A1–A5, LD516):
+    /// `&` of a place holding a `str` or read-only views? (Out of
+    /// `expr_inner`, whose debug frame each nesting level pays.)
+    #[inline(never)]
+    fn is_f8_addr(&self, p: &hir::Expr) -> bool {
+        let d = self.g.defs();
+        f8_form(p, &p.ty, &d) && !(self.take_arg && through_vs(p, &d))
+    }
+
+    /// `&p` as an F8 form: a view with a held set, walked by
+    /// check/f8walk.rs (LD532).
+    #[inline(never)]
+    fn f8_addr_of(&mut self, p: hir::Expr, x_span: Span, span: Span) -> hir::Expr {
+        self.g.f8.set(true);
+        self.g.f8_forms.borrow_mut().insert((span.lo, span.hi));
+        let view = match self.place_access(&p) {
+            Access::Write => View::Mut,
+            Access::Read(_) => View::Const,
+            Access::Temp => {
+                self.error(x_span, "cannot take the address of a temporary value; store it in a `var` first");
+                return err_expr(span);
+            }
+        };
+        let ty = Type::Ptr(Box::new(p.ty.clone()), view);
+        hir::Expr { kind: H::AddrOf(Box::new(p)), ty, span }
+    }
+
     fn misaligned_no_view(&mut self, p: &hir::Expr, span: Span, what: &str) {
         let (sname, fname) = self.misaligned(p).unwrap();
         let t = self.show(&p.ty).to_string();

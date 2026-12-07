@@ -5,6 +5,6 @@ fn main() {
     ws.push("a"); ws.push("b");
     show(&ws);
 }
-fn zz<'a>(p: *str<'a>) { }
+fn zz<'a>(p: *str<'a>) {}
 
 // out: ab

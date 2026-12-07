@@ -2786,6 +2786,14 @@ LD550–LD588, decided by Claude for Graham to review).
   argument). LT1p-c12: LD739's four refusals in the plan, and a comment
   at each site and at `call_shared`'s empty held set (comments and docs
   only).
+- **Full checks on 04d96a6** (LT1p-c11 with main 7a39768 merged): the
+  release suite failed `klc fmt` on two LT1p-c7 tests (`{ }`), and the
+  debug suite's `fuzz_every_position` overflowed its test thread's 2 MB on
+  gtraits_adapter_chain20 (23 nested `expr_inner` frames; LT1+'s F8
+  `&` arm made each 1.2 KB larger than main's). LT1p-c13: both files
+  formatted (IR unchanged); the arm moved out of line (`is_f8_addr`,
+  `f8_addr_of`): the frame is 0xf958 against main's 0xf7c8 and the
+  test passes. The 2 MB margin is thin on main too.
 - **R9H: R9's in-place move hole, a fix of a main hole** (branch r9hole
   from main 43646eb; plan §38.39, LD740–LD743):
   - **the hole** (LT2w's built review, FR-1): R9's "a read in place gives
