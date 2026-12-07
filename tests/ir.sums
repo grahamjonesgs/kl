@@ -1423,6 +1423,9 @@ b6aa3ceb13839aac klausscpu-none tests/run/lt2w_gov_skip_take_T.kl
 1dc2890247af760d x86_64-linux tests/run/lt2w_gov_zip_T.kl
 1ed82d0eee3928bb klausscpu-linux tests/run/lt2w_gov_zip_T.kl
 769a9e6eee7fb6c9 klausscpu-none tests/run/lt2w_gov_zip_T.kl
+545c4d5ab44e884e x86_64-linux tests/run/lt2w_r9h_writable_reads.kl
+ae44ffbd1cf1255c klausscpu-linux tests/run/lt2w_r9h_writable_reads.kl
+71b84530dff00f84 klausscpu-none tests/run/lt2w_r9h_writable_reads.kl
 56e135bafbeed2c9 x86_64-linux tests/run/lt2x_a01_body_fnmut_inferred.kl
 3c6e04df044a8373 klausscpu-linux tests/run/lt2x_a01_body_fnmut_inferred.kl
 a263c83762f87c5d klausscpu-none tests/run/lt2x_a01_body_fnmut_inferred.kl
