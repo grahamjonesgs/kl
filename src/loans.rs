@@ -490,6 +490,10 @@ pub struct Loans<'a> {
     /// The last `held_write` (in the check) accepted its store as a flow
     /// (F1): the next `Ev::Flow` must agree (the built review's NIT).
     last_flow: std::cell::Cell<bool>,
+    /// The loans a flow put into a holder (milestone LT1+, the check's):
+    /// an error about a `for` loop's element view made through one is
+    /// LD726's cost (the final verification's MINOR 2).
+    flowed: std::cell::RefCell<BTreeSet<LoanId>>,
 }
 
 impl<'a> Loans<'a> {
@@ -525,7 +529,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default(), flows: Default::default(), last_flow: Default::default() }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default(), flows: Default::default(), last_flow: Default::default(), flowed: Default::default() }
     }
 
     /// Unit tests (milestone LT1b-2, R1): parameter `p`'s split
@@ -657,7 +661,22 @@ impl<'a> Loans<'a> {
                 keep[k] = true;
             }
         }
-        out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, _, _), _)| d));
+        // (Milestone LT1+, LD726, the final verification's MINOR 2: a
+        // `for` loop's view of an element made through a loan a store in
+        // the loop flowed into the sequence's view isn't a view of what
+        // that loan views: say what it is.)
+        let flowed = std::mem::take(&mut *self.flowed.borrow_mut());
+        out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, l, _), _)| {
+            let ln = &self.loans[l as usize];
+            if flowed.is_empty() || flowed.contains(&l) || !self.cfg.elem_sites.contains(&ln.site) || !self.ancestors_of(l).iter().any(|a| flowed.contains(a)) {
+                return d;
+            }
+            let mut d = d;
+            d.notes.retain(|(sp, n)| sp.is_some() || !(n.starts_with("while a view is in use") || n.starts_with("a function takes its view parameters") || n.contains("LD726")));
+            d.helps.clear();
+            d.msg = "this `for` loop's view of the next element is made through a view a store in the loop put there: klc can't tell the elements apart".to_string();
+            d.note(None, "a store through the loop's view of an element (a setter's, or `x.f = ..`) goes into what the loop views, and the next element's view is made through it (a cost of plan §38.35, LD726)").help("loop over the indexes instead: `for i in 0..xs.len { xs[i].set(..); }` (or `xs[i].f = ..`)")
+        }));
     }
 
     /// The class and part of the views the function returns (milestone
@@ -1329,6 +1348,18 @@ impl<'a> Loans<'a> {
         for &v in from {
             f_loans.extend(st.get(v).iter().copied());
         }
+        // (What the destinations already hold: their own views and their
+        // held snapshots. A flow of only these stores nothing new, NIT 9
+        // and the final verification's c17.)
+        let mut own_already: BTreeSet<LoanId> = BTreeSet::new();
+        for &v in lent {
+            own_already.extend(st.get(v).iter().copied());
+            for (x, h) in held {
+                if *x == v {
+                    own_already.extend(st.get(*h).iter().copied());
+                }
+            }
+        }
         // Λw
         let mut todo: Vec<LoanId> = Vec::new();
         for &v in lent {
@@ -1338,6 +1369,11 @@ impl<'a> Loans<'a> {
         let mut marked: Vec<Path> = Vec::new();
         let mut marked_vars: BTreeSet<Var> = BTreeSet::new();
         let mut params: BTreeSet<usize> = BTreeSet::new();
+        // (Each parameter root's field path below its target, for F5's
+        // labels: None where a step isn't a field, the root is a held
+        // view, or two loans reach it by different paths: every label.
+        // The final verification's MINOR 3, b11.)
+        let mut param_paths: BTreeMap<usize, Option<Vec<u32>>> = BTreeMap::new();
         let mut unknown = false;
         while let Some(l) = todo.pop() {
             if !seen.insert(l) {
@@ -1359,6 +1395,19 @@ impl<'a> Loans<'a> {
                 }
                 Root::Param(q) | Root::Held(q, _) => {
                     params.insert(q);
+                    let fp: Option<Vec<u32>> = match path.root {
+                        Root::Param(_) => path.proj.iter().map(|p| if let Proj::Field(k) = p { Some(*k) } else { None }).collect(),
+                        _ => None,
+                    };
+                    match param_paths.get(&q) {
+                        Some(old) if *old != fp => {
+                            param_paths.insert(q, None);
+                        }
+                        Some(_) => {}
+                        None => {
+                            param_paths.insert(q, fp);
+                        }
+                    }
                 }
                 Root::Temp(_) | Root::Global(_) => {
                     if holds(&crate::borrow::path_ty(self.prog, self.f, &path)) {
@@ -1414,10 +1463,14 @@ impl<'a> Loans<'a> {
             st.kill_holders(v, |_| false);
             self.reseed(st, v);
         }
-        // (The built review's NIT 9: a call that flows nothing into a
-        // parameter doesn't make its function flow.)
-        if !params.is_empty() && !f_loans.is_empty() {
+        // (The built review's NIT 9: a call that flows nothing new into a
+        // parameter, only what its destinations hold already, doesn't make
+        // its function flow: c17.)
+        if !params.is_empty() && f_loans.iter().any(|l| !own_already.contains(l)) {
             self.flows.set(true);
+        }
+        if check {
+            self.flowed.borrow_mut().extend(f_loans.iter().copied());
         }
         if !check || store {
             return None;
@@ -1452,7 +1505,7 @@ impl<'a> Loans<'a> {
             ));
         }
         for &m in &f_loans {
-            let ok = params.iter().all(|&q| match (self.placeholder_labels(m), self.target_labels(q, &[])) {
+            let ok = params.iter().all(|&q| match (self.placeholder_labels(m), self.target_labels(q, param_paths.get(&q).cloned().flatten().as_deref().unwrap_or(&[]))) {
                 (Some(ls), Some(dest)) => self.outlive_all(&ls, &dest),
                 _ => false,
             });

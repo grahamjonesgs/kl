@@ -1988,7 +1988,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   refused (name it, `t: str<'a>`), and so is a store across fields in a
   struct holding a writable view: rebuild the struct where it is kept, or keep an index (the
   copy-peek, `var c = *self; c.next_token()`, peeks a lexer of `str`s);
-  an owner's `swap` through a view; two view parameters for one result; `take` of a
+  an owner's `swap` through a view; a setter through a `for` loop's view of
+  an owner's element (index the owner: `for i in 0..xs.len {
+  xs[i].set(t); }`), and a setter given a value a call computes; two view parameters for one result; `take` of a
   local's `Option` field (`take(&lx.peeked)`: take it in a `var self`
   method); `&lx.src`; a parser holding a view of its lexer keeps the lexer
   borrowed by every token (hold the lexer by value); a struct holding a

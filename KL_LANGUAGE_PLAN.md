@@ -47283,7 +47283,7 @@ diagnostics exactly:
 | Change | Programs |
 |---|---|
 | accepted, to tests/run (8) | lifetimes_setter, lifetimes_two_c08_n1_same_lifetime, lifetimes_xpart_c01_local_view, lifetimes_xpart_c11_value_via_view_field, lts_take_owner_none, lts_append_via_copy_none (Kl-only), viewstructs_take_field, viewstructs_ref_field |
-| still refused, the error moves to the use (9) | lts_fu_uaf_store_child (to `x.w.push(1)`), lifetimes_two_s04_u11_cross_store, lifetimes_two_s05_cross_store_ro, lifetimes_xpart_c10_through_view_field (the self-loan), viewstructs_heldof_q56, lts_append_via_copy_free, lts_take_owner_free, viewstructs_take_q79, viewstructs_take_q80 |
+| still refused, the error moves to the use (9) | lts_fu_uaf_store_child (to `&x.w[0]`, LD726's message, with the push's own error after it: LT1p-11), lifetimes_two_s04_u11_cross_store, lifetimes_two_s05_cross_store_ro, lifetimes_xpart_c10_through_view_field (the self-loan), viewstructs_heldof_q56, lts_append_via_copy_free, lts_take_owner_free, viewstructs_take_q79, viewstructs_take_q80 |
 | error lines lifted, others kept (3) | tuple_views (:12, :13), view_storage (:22), lifetimes_syntax (:21) |
 | an error line's text (1) | generics_messages (:48, `f(&v)` to `*const T`: LD532's text) |
 | F10's clauses only (15) | lifetimes_two_c05_peek_with_writable, lifetimes_two_s26_b1_tuple_spans_both, lifetimes_two_s27_b1_nested_spans_both, lifetimes_two_s28_m1_step2a_cross, lt3b_m9_collect_into_part, lt3b_m9_store_bytes, lt3b_m9_store_item_field, lt3b_m9_store_iter, lt3b_m9_store_peeked, lts_fu_uaf_grow_via_holder, lts_fu_uaf_param_copy_grow, lts_push_param_free, lts_push_param_none, lts_swap_params_free, lts_swap_params_none |
@@ -47678,6 +47678,32 @@ is `reseed`'s comment):
 Tests: tests/fail lt1p_fv_m01, m05, m10, m11, m12, and m08 (`t.clear()`
 with a view into the leaf live, accepted at 60985a6 with no panic); tests/run
 lt1p_fv_m04 (the control: read-only uses of both views).
+
+**The full checks before the final verification** (60985a6; the record
+the verification found missing, MINOR 4): cmp.py (OLD klc-main-6626) 0
+newly refused, 0 IR differences, diagnostics in the same 27 programs;
+cargo test release and debug 341 + 12,864 each; vscode-test 95 + 13 + 61;
+tests/ir.sums +75 against main, none changed; corpora as §38.35.15;
+compile time equal to main's; kits from 39037e0.
+
+**LT1p-11, the MINORs and NITs:**
+- MINOR 2 (d11b): an error whose loan is a `for` loop's element view made
+  through a flowed loan says what it is (LD726's message, note and help)
+  in place of the phantom `b[..][..]` view; lts_fu_uaf_store_child's first
+  error is that text at `&x.w[0]`, its push's own error after it
+  (§38.35.4). Pinned in tests/fail lt1p_fv_d11b.
+- MINOR 3 (b11): F5 reads the lent view's field path below the parameter's
+  target, as F1 (b) does (every label where a step isn't a field, the
+  root is held, or two loans differ). b11 accepted, as rustc; a value of
+  `'a` set through `p.y` (`'b`) stays refused (lt1p_fv_b11n).
+- MINOR 4: the record above, and OPEN_ITEMS §1g.
+- NIT 5 (c17): a flow marks its function only where `F` holds a loan its
+  destinations don't hold already (their own views and held snapshots):
+  c17's function value is accepted, as rustc.
+- NIT 6, NIT 7: a10 (a value a call computes) and b09b (a store through a
+  `for` loop's view in a callee) are costs with LD726, in tests/fail and
+  in the guide's "Not yet" (chapters 6 and 21) with LD726's index loop.
+- NIT 8: one predicate, borrow.rs's `local_of_place`, for F7 and `take`.
 
 ### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers; LT2x-0c, the verification's)
 

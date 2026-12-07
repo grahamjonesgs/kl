@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35): NIT 9 (the final verification's NIT 5): a setter given only static text doesn't make its caller flow, so its function value is accepted (rustc accepts it).
+struct S<'a> { f: str, n: i64 }
+impl S { fn set(var self, t: str<'a>) { self.f = t; } }
+fn put<'a>(p: *S<'a>) { p.set("static"); }
+fn main() {
+    let a = format("one");
+    var s = S { f: a[..], n: 0 };
+    let fv = put;
+    fv(&s);
+    print(s.f, "\n");
+}
+
+// out: static

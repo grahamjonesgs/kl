@@ -2579,6 +2579,24 @@ provenance note) and the guide's "Setters" and "Pointers to views".
   95 + 13 + 61; tests/ir.sums +72 lines, none changed. Kits from 20727b7
   (not run): target/kl-board and target/kl-board-checked (1,664 MANIFEST
   lines each), target/kl-native.tar.gz.
+- **LT1+ fix round 1** (LT1p-4 0312b3b: the built review's BLOCKER 1, a
+  sub-view's store read against the parameter's own leaves, and MAJOR 2,
+  `take` leaving null views; LT1p-5–LT1p-8: the MINORs and NITs, LD726–
+  LD729, p30/p31 as costs). **Full checks on 60985a6** (kits on 39037e0;
+  LT1p-8 changes only tests/ir.sums): cmp.py (OLD klc-main-6626) 0 newly
+  refused, 0 IR differences, diagnostics in the same 27 programs;
+  cargo test release and debug 341 + 12,864 passed each; vscode-test 95 +
+  13 + 61; tests/ir.sums +75 lines against main, none changed; corpora as
+  before (68 setters 39/29 as rustc; 1,748 programs, 41 newly accepted, only
+  b_append_via_copy_none rustc-refused, LD541); compile time big201–203
+  +0.03%, −0.01%, −0.04%; kits target/kl-board and target/kl-board-checked
+  (1,666 MANIFEST lines each), target/kl-native.tar.gz.
+- **LT1+ fix round 2** (the final verification, ~/.cache/kl-lt1p-final/
+  verify.md: 1 BLOCKER, 3 MINOR, 4 NIT): LT1p-10, a split parameter's leaf
+  records re-seeded with what flows stored (BLOCKER 1, m01: a use after
+  free); LT1p-11, the MINORs and NITs (plan §38.35.18). main 951e844 (LT2x)
+  merged into lt1p (b88abca) before them; the merged head's full checks
+  follow the fix's check.
 
 **The process sped up (Graham, 2026-12-06: "Let's do 1, 2, 3 and 4. We
 can see if there is a budget issue in 24 hours of working"):**

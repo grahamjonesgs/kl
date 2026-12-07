@@ -11,4 +11,4 @@ fn main() {
 }
 
 // error: cannot take a writable view of `a[..][..]` while a read-only view of `a[..]` is in use
-// error: this call gets two views of `a[..]`, and may write through one of them
+// error: this `for` loop's view of the next element is made through a view a store in the loop put there

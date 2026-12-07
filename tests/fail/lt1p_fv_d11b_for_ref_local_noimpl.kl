@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35), probe fv_d11b_for_ref_local_noimpl: a cost (LD726): a store through a for loop's view of an owner's element; rustc accepts the iter_mut twin; the final verification's MINOR 2 (its message).
+struct S<'a> { f: str, n: i64 }
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var v: [dyn]S = []; v.push(S { f: a[..], n: 0 });
+    for x in &v { x.f = b[..]; }
+    print(v[0].f, "\n");
+}
+
+// error: this `for` loop's view of the next element is made through a view a store in the loop put there: klc can't tell the elements apart
+// error: this `for` loop's view of the next element is made through a view a store in the loop put there
+// error: (a cost of plan §38.35, LD726)
