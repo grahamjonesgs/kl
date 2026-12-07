@@ -400,6 +400,26 @@ first result, or keeping a `for` loop's items over your own generic
 iterator past the loop, is refused where Rust accepts it. Copy the items
 out (`to_string`, an index), or write the iterator for the concrete type.
 
+A few more shapes are refused for now where Rust accepts them, each with
+a "not yet" or the concrete rule's text:
+- `iter_mut()` over elements that hold views (`xs.iter_mut()` with `xs:
+  []T` at `T = str`) inside a generic function of yours given a plain
+  view: writable views through your generic code are a later step;
+- an adapter of klc's whose function gets a view of each item (`filter`,
+  `find`, `position`) over a plain view, inside a generic function of
+  yours given one;
+- such a function as a function value when it may store through a
+  parameter (`fn set<T>(p: *T, v: T)`);
+- a store through a view nested in a parameter by value (`p: (*T, i64)`,
+  `Option<*T>`), as in code written for the type;
+- a call's result stored back into the place its argument views
+  (`self.s = id(self.s)`);
+- a generic struct of yours with a lifetime of its own beside `T`
+  (`struct H<'a, T> { d: str, x: T }`) given a view;
+- a `[dyn]` of your generic type holding a `str` (`[dyn]Wrap<str>`);
+- a `where` clause whose left side isn't a type parameter (`where
+  Wrap<A>: Conv<B>`): it doesn't tie `A` and `B` together.
+
 Views *of* a parameter are fine too, as `find`'s `[]const T` and
 `*const T` above.
 

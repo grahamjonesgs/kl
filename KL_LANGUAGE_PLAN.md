@@ -50059,6 +50059,30 @@ MINOR 1–3, NIT 1; the last round).
     "is dropped here"). No read routing reads held for a nested view now.
   - Pinned: tests/fail lt2u_b1_* (13 dead, 4 alive), tests/run lt2u_b1_*
     (2 controls), unit `nested_view_targets_own`.
+- **LT2u-22: the final verification's MINOR 1–3 and NIT 1.**
+  - **MINOR 1: LT2w's tests whose text changes with LT2u merged** (both
+    refuse each; fail-closed text changes):
+    - lt2w_c06 (`id(&n)`), c07 (`count_all(v.iter_mut())`), c08 (its
+      `map` adapter): main's U text ("holds a view, and a type parameter
+      stands for a type that can be stored") becomes R1's "holds a
+      writable view: it can't be a type argument yet";
+    - lt2w_c20 (`peek` on `iter_mut().peekable()`): the same U text, with
+      LT2w's writable note in place of LT2u's;
+    - lt2w_c21 (a program's `Sum` given a W chain): main's backstop "not
+      yet" becomes LD636's "may store through `it`", then R1's text;
+      `lt2w_tests::backstop_tier` now expects R1's, which names the real
+      reason;
+    - lt2w_fr1_g07: above ("A text that changes").
+  - **MINOR 2:** guide chapter 10 lists the other costs: LT2u-20,
+    LD648's R9 positions, G6's function value of a storing template,
+    LT2u-21's nested store, LD641's store back (w09), LD638's two
+    lifetimes (a10), MINOR 2's `[dyn]Wrap<str>`, MINOR 3's `where`.
+  - **MINOR 3:** `gate_sites_tripwire` also fingerprints names.rs (34
+    lines), names/traits.rs (4) and mono_dyn.rs (3). own.rs, borrow.rs
+    and loans.rs run on the instances unchanged, so nothing mirrors them.
+  - **NIT 1:** the T1 hover names only the parameters of the classes the
+    result mentions (`lt2u::classes_of`, the checker's tables): `pick<A,
+    B>(a, b) -> B` says "views what `b` view" (lsp test).
 
 ### 38.38 LT2w: writable views through generic code (LT2w-0, the design)
 

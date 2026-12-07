@@ -260,7 +260,9 @@ fn main() { var v: [dyn]i64 = []; let l = Pusher { v: &v }.take(3).last(); }
 }
 
 /// LD658: the backstop judges the tier; a program's `Sum` given a W chain
-/// is "not yet" (c21).
+/// is "not yet" (c21). With LT2u merged it is LT2u's: LD636's "may store
+/// through `it`", then R1's text, which names the real reason (plan
+/// §38.37.16, the final verification's MINOR 1).
 #[test]
 fn backstop_tier() {
     refused("use iter;
@@ -269,7 +271,7 @@ impl iter.Sum for Cents {
     fn sum<I: Iterator<Item = Cents>>(it: I) -> Cents { var t = 0; for x in it { t += x.c; } Cents { c: t } }
 }
 fn main() { var v: [dyn]i64 = []; v.push(1); let t: Cents = v.iter_mut().map(|x| Cents { c: *x }).sum(); print(t.c); }
-", "not yet: `iter.Sum<Cents,Cents>.sum");
+", "`iter.IterMut<i64>` holds a writable view: it can't be a type argument yet");
 }
 
 /// LD660: U's help where an `iter_mut()` is held: the sequence form, with

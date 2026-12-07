@@ -157,7 +157,12 @@ pub fn holds_marked(t: &Type, d: &Defs) -> bool {
 /// `tparams`): parameters linked by a bound (`B: Mk<A>`, `I: Iterator<Item
 /// = T>`) share one (LD603), a projection is its owner's.
 pub fn classes(prog: &Program, g: FuncId) -> Vec<usize> {
-    let tps = &prog.funcs[g].tparams;
+    classes_of(&prog.funcs[g].tparams, &prog.defs())
+}
+
+/// `classes`, by a template's type parameters `tps` (the checker's, for
+/// the T1 hover: NIT 1 of the final verification).
+pub fn classes_of(tps: &[ParamId], d: &Defs) -> Vec<usize> {
     let n = tps.len();
     let mut parent: Vec<usize> = (0..n).collect();
     fn find(p: &mut Vec<usize>, i: usize) -> usize {
@@ -171,15 +176,15 @@ pub fn classes(prog: &Program, g: FuncId) -> Vec<usize> {
     let idx = |q: ParamId| tps.iter().position(|&x| x == q);
     for (i, &p) in tps.iter().enumerate() {
         let mut ms = Vec::new();
-        for inst in &prog.params[p].insts {
+        for inst in &d.params[p].insts {
             for t in inst.args.iter().chain(inst.bindings.iter().map(|(_, t)| t)) {
-                params_in(prog, t, &mut ms);
+                params_in_of(d, t, &mut ms);
             }
         }
-        if let Some((owner, inst, _)) = &prog.params[p].proj {
-            params_in(prog, owner, &mut ms);
+        if let Some((owner, inst, _)) = &d.params[p].proj {
+            params_in_of(d, owner, &mut ms);
             for t in inst.args.iter() {
-                params_in(prog, t, &mut ms);
+                params_in_of(d, t, &mut ms);
             }
         }
         for q in ms {
@@ -194,40 +199,45 @@ pub fn classes(prog: &Program, g: FuncId) -> Vec<usize> {
 
 /// The type parameters type `t` mentions (a projection's owner's too).
 pub fn params_in(prog: &Program, t: &Type, out: &mut Vec<ParamId>) {
+    params_in_of(&prog.defs(), t, out)
+}
+
+/// `params_in`, by the type tables.
+pub fn params_in_of(d: &Defs, t: &Type, out: &mut Vec<ParamId>) {
     // (Structural, as `holds_marked`: no limit, exact at any depth.)
     match t {
         Type::Param(p) => {
             if !out.contains(p) {
                 out.push(*p);
             }
-            if let Some((owner, _, _)) = &prog.params[*p].proj {
-                params_in(prog, owner, out);
+            if let Some((owner, _, _)) = &d.params[*p].proj {
+                params_in_of(d, owner, out);
             }
         }
-        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => params_in(prog, e, out),
+        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => params_in_of(d, e, out),
         Type::Fn(ps, r) => {
             for p in ps {
-                params_in(prog, p, out);
+                params_in_of(d, p, out);
             }
-            params_in(prog, r, out);
+            params_in_of(d, r, out);
         }
         Type::DynPtr(dt, _) | Type::Erased(dt) => {
             for x in dt.types() {
-                params_in(prog, x, out);
+                params_in_of(d, x, out);
             }
         }
         Type::Struct(id) => {
-            if let Some(s) = prog.structs.get(*id) {
+            if let Some(s) = d.structs.get(*id) {
                 if s.tuple {
                     for (_, f) in &s.fields {
-                        params_in(prog, f, out);
+                        params_in_of(d, f, out);
                     }
                 } else if let Some((_, args)) = &s.inst {
                     for a in args {
-                        params_in(prog, a, out);
+                        params_in_of(d, a, out);
                     }
                 } else if let Some((_, g)) = &s.generic {
-                    params_in(prog, g, out);
+                    params_in_of(d, g, out);
                 } else {
                     for &p in &s.params {
                         if !out.contains(&p) {
@@ -238,9 +248,9 @@ pub fn params_in(prog: &Program, t: &Type, out: &mut Vec<ParamId>) {
             }
         }
         Type::Enum(id) | Type::Tagged(id) => {
-            if let Some(e) = prog.enums.get(*id) {
+            if let Some(e) = d.enums.get(*id) {
                 for a in e.generic.iter().flat_map(|(_, a)| a.iter()).chain(e.inst.iter().flat_map(|(_, a)| a.iter())) {
-                    params_in(prog, a, out);
+                    params_in_of(d, a, out);
                 }
                 for &p in &e.params {
                     if !out.contains(&p) {

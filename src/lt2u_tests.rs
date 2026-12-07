@@ -337,8 +337,16 @@ fn no_mark_in_main_shapes() {
 fn gate_sites_tripwire() {
     const KEYS: [&str; 9] = ["view_like(", "view_struct(", "lts_owner(", "held_target(", "holds_held(", "view_instance(", "is_view()", "closure_held(", "lts_elem("];
     // (Every file of the checker with a line that tests a view, NIT 3 of
-    // the fix round 1 check; the loop below fails on one not listed.)
-    let files: [(&str, &str, usize, u64); 13] = [
+    // the fix round 1 check; the loop below fails on one not listed. And
+    // the checker's other gates §38.37.16's table cites, MINOR 3 of the
+    // final verification: names.rs's (`type_arg_ok`, the written types'
+    // rules `formable` mirrors, the mixed rule), names/traits.rs's (a
+    // closure returning a view) and mono_dyn.rs's (invariant 3). own.rs,
+    // borrow.rs and loans.rs run on the instances unchanged: no mirror.)
+    let files: [(&str, &str, usize, u64); 16] = [
+        ("names.rs", include_str!("names.rs"), 34, 0x12ce_c4cf_8722_46af),
+        ("names/traits.rs", include_str!("names/traits.rs"), 4, 0x870f_7728_7603_b2e7),
+        ("mono_dyn.rs", include_str!("mono_dyn.rs"), 3, 0xcccb_38e6_030b_0d03),
         ("check.rs", include_str!("check.rs"), 30, 0x557e_d401_6323_2149),
         ("check/callonly.rs", include_str!("check/callonly.rs"), 3, 0x9e38_ce52_093e_6f43),
         ("check/closures.rs", include_str!("check/closures.rs"), 10, 0xc291_f5ff_5e09_71ac),

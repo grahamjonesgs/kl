@@ -1060,10 +1060,24 @@ impl FnChecker<'_> {
             // (A type mentions a parameter given a plain view when putting
             // `()` there instead changes it.)
             let alt: Vec<Type> = targs.iter().map(|a| if is_pva(a, &d) { Type::Unit } else { a.clone() }).collect();
+            // (Only the parameters of the classes the result mentions: G3
+            // routes it from them only, NIT 1 of the final verification.)
+            let cls = crate::lt2u::classes_of(gens, &d);
+            let cls = |i: usize| cls.get(i).copied().unwrap_or(usize::MAX - i);
+            let ret_full = self.subst_all(&ret, gens, targs);
+            let routed: Vec<usize> = (0..targs.len())
+                .filter(|&i| is_pva(&targs[i], &d) && {
+                    let mut one = targs.to_vec();
+                    one[i] = Type::Unit;
+                    self.subst_all(&ret, gens, &one) != ret_full
+                })
+                .map(cls)
+                .collect();
+            let alt_r: Vec<Type> = targs.iter().enumerate().map(|(i, a)| if is_pva(a, &d) && routed.contains(&cls(i)) { Type::Unit } else { a.clone() }).collect();
             let pnames = self.g.funcs[at.fid].param_names.clone();
             let mut views = Vec::new();
             for (k, pt) in params.iter().enumerate() {
-                if self.subst_all(pt, gens, targs) != self.subst_all(pt, gens, &alt) {
+                if self.subst_all(pt, gens, targs) != self.subst_all(pt, gens, &alt_r) {
                     views.push(format!("`{}`", pnames.get(k).cloned().unwrap_or_default()));
                 }
             }
