@@ -1,0 +1,15 @@
+// Milestone LT2w's fix round 1 (the built review's r05_fn_return_ro_side_clamped): a listed cost.
+// A function returns zip's writable side; the read-only side's lifetime is shorter (LD675's clamped child).
+fn f<'a, 'b>(xs: *'a [dyn]i64, ys: *'b const [dyn]i64) -> *'a i64 { xs.iter_mut().zip(ys.iter()).last().unwrap().0 }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var r: *i64 = &v[0];
+    {
+        var w: [dyn]i64 = []; w.push(2);
+        r = f(&v, &w);
+    }
+    *r = 5;
+    print(v[0], "\n");
+}
+
+// error: `f` returns a view of what `ys` views, which lives for `'b`, but its result lives for `'a`

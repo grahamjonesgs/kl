@@ -1,0 +1,11 @@
+// Milestone LT2w (plan §38.38, W1, R5): nth(2) then a write.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    var it = v.iter_mut();
+    let x = it.nth(2).unwrap();
+    *x = 0;
+    print(v[0], " ", v[1], " ", v[2], "\n");
+}
+
+// out: 3 4 0

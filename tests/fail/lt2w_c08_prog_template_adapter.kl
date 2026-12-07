@@ -1,0 +1,9 @@
+// Milestone LT2w (plan §38.38, LT2u (scope)): a program's template given v.iter_mut().map(..) (LT3b's help now reachable).
+fn count_all<I: Iterator>(it: I) -> i64 { it.count() }
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    print(count_all(v.iter_mut().map(|x| { *x += 1; 0 })), " ", v[0], "\n");
+}
+
+// error: `iter.Map<iter.IterMut<i64>,

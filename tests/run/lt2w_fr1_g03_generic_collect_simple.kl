@@ -1,0 +1,9 @@
+// Milestone LT2w's fix round 1, BLOCKER 1 (the built review's g03_generic_collect_simple): main compiles it; a governing pin.
+// Governing rule: the smallest form (main accepts).
+fn dup<T: Copy>(xs: []const T) -> [dyn]T { xs.iter().copied().collect() }
+fn main() {
+    let v = [1, 2, 3];
+    print(dup(v[..]).len, "\n");
+}
+
+// out: 3

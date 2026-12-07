@@ -929,11 +929,12 @@ pub fn iter_fn_help(t: &Type, d: &Defs, storable: &dyn Fn(&Type) -> bool) -> Opt
     let first = its.first()?;
     let shown = |x: &Type| crate::modules::shown_key(&TypeDisplay { ty: x, defs: Defs { structs: d.structs, enums: d.enums, params: d.params, traits: d.traits } }.to_string()).into_owned();
     // The sequence form of one borrowing iterator. (`iter_mut()` over
-    // elements that hold views is refused before any of this, LT2w: its
-    // indexes then, the verification's NIT 3.)
+    // elements that hold views is refused before any of this, but for a
+    // view struct's, milestone LT2w's W2, LD660: its indexes then, LT3b's
+    // NIT 3.)
     let seq = |b: &Type| -> String {
         match (template_name(b, d), borrowing_elem(b, d)) {
-            (Some("$iter.IterMut"), Some(x)) if storable(&x) => format!("`fn f(xs: []{})`, with `xs.iter_mut()` inside", shown(&x)),
+            (Some("$iter.IterMut"), Some(x)) if storable(&x) || crate::check::plainargs::w2_elem(&x, d) => format!("`fn f(xs: []{})`, with `xs.iter_mut()` inside", shown(&x)),
             (Some("$iter.IterMut"), Some(x)) => format!("`fn f(xs: []{})`, looping over its indexes", shown(&x)),
             (_, Some(x)) => format!("`fn f(xs: []const {})`, with `xs.iter()` inside", shown(&x)),
             _ => "`fn f(s: str)`, with `s.bytes()` inside".to_string(),
@@ -953,7 +954,8 @@ pub fn iter_fn_help(t: &Type, d: &Defs, storable: &dyn Fn(&Type) -> bool) -> Opt
     if !alone {
         out.push_str(" and apply the adapters inside");
     }
-    if its.iter().all(|b| borrowing_elem(b, d).is_some_and(|x| storable(&x))) {
+    // (Not where an `iter_mut()` is held, LD660: the writes would be lost.)
+    if its.iter().all(|b| template_name(b, d) != Some("$iter.IterMut") && borrowing_elem(b, d).is_some_and(|x| storable(&x))) {
         out.push_str(", or collect the values and pass an owning iterator (`f(xs.into_iter())`)");
     }
     Some(out)

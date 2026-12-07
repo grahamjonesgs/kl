@@ -1,0 +1,10 @@
+// Milestone LT2w's fix round 1 (BLOCKER 1): iter_mut() inside a program's template over
+// `[]T`, collecting values (W3 counts `T` as view-free).
+fn bump_all<T: Copy>(xs: []T, z: T) -> [dyn]T { xs.iter_mut().map(|x| { *x = z; *x }).collect() }
+fn main() {
+    var v = [1, 2];
+    let w = bump_all(v[..], 7);
+    print(w.len, v[0], "\n");
+}
+
+// out: 27

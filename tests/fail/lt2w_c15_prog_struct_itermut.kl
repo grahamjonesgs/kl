@@ -1,0 +1,15 @@
+// Milestone LT2w (plan §38.38, W1 (source: path)): a program's view struct holding an IterMut, through map.
+use iter;
+struct P<'a> { it: iter.IterMut<i64> }
+impl Iterator for P {
+    type Item = *i64;
+    fn next(var self) -> Option<*i64> { self.it.next() }
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let n = P { it: v.iter_mut() }.map(|x| { *x = 0; 0 }).count();
+    print(n, " ", v[0], "\n");
+}
+
+// error: `P` holds a writable view: it can't be a type argument yet

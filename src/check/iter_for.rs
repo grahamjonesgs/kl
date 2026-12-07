@@ -320,13 +320,15 @@ impl FnChecker<'_> {
                     let shown = self.show(&b.ty).to_string();
                     return fail(self, Diag::error(bspan, format!("`iter_mut` needs a writable sequence, and this is a read-only slice ({shown})")).help("use `iter()`, or take a writable view where it comes from"));
                 }
-                // `iter_mut()`: `IterMut`'s `T` admits no plain view (c18).
-                if writable && is_pva {
+                // `iter_mut()`: `IterMut`'s `T` admits a plain view only as
+                // W2's element, a view struct or enum holding no writable view
+                // (milestone LT2w, plan §38.38.2, LD654; LT2's c18 otherwise).
+                if writable && is_pva && !super::plainargs::w2_elem(&elem, &d) {
                     let shown = self.show(&elem).to_string();
                     return fail(
                         self,
                         Diag::error(name.span, format!("not yet: `iter_mut()` over elements that hold views (`{shown}`)"))
-                            .note(None, "a writable view of an element that is itself a view would let a write replace what other views see (plan §38.29, LT2w)")
+                            .note(None, "`iter_mut()` takes view structs' elements, not `str`s or elements holding writable views or trait objects: a writable view of such an element would let a write replace what other views see (plan §38.38, W2; a later step)")
                             .help("loop over the indexes: `for i in 0..v.len { ... v[i] ... }`"),
                     );
                 }

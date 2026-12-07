@@ -688,7 +688,11 @@ impl Mono {
             let ident = pa::identity(&prog.funcs[*g].name, &d);
             let ok = ident.as_deref().and_then(pa::admits).unwrap_or(&[]);
             let tps = &prog.funcs[*g].tparams;
-            let Some((q, a)) = tps.iter().zip(targs).find(|(q, a)| pa::is_pva(a, &d) && !ok.contains(&prog.params[**q].name.as_str())) else { continue };
+            // (Milestone LT2w, LD658: a writable one also needs its tier,
+            // W_SET's row and W1 or LD670, after normalization.)
+            let ids: Vec<&str> = ident.as_deref().into_iter().collect();
+            let tier = |q: &crate::types::ParamId, a: &Type| !pa::pva_writable(a, &d) || pa::w_ok(&ids, &prog.params[*q].name, a, &d);
+            let Some((q, a)) = tps.iter().zip(targs).find(|(q, a)| pa::is_pva(a, &d) && (!ok.contains(&prog.params[**q].name.as_str()) || !tier(q, a))) else { continue };
             let shown = crate::types::type_name(a, d, Form::Shown);
             let what = prog.funcs[id].sym.as_ref().map_or_else(|| crate::names::shown_msg(&prog.funcs[*g].name), |s| s.1.clone());
             let qn = &prog.params[*q].name;
@@ -723,7 +727,7 @@ impl Mono {
                     .note(None, "klc's templates outside its audited set don't take plain views yet (plan §38.37, LD617 as built)")
                     .help("write it for the concrete type, or loop over the elements in concrete code")
             } else {
-                Diag::error(span, format!("klc bug: `{what}` would get a plain view (`{qn} = {shown}`), and it isn't in LT2's audited set"))
+                Diag::error(span, format!("klc bug: `{what}` would get a plain view (`{qn} = {shown}`), and it isn't in LT2's audited set (or LT2w's W_SET, for a writable one)"))
             };
             diags.push(self.chain(prog, id, diag));
             return;

@@ -1,0 +1,13 @@
+// Milestone LT2w's fix round 1 (the built review's w31_r9_rest_field_slice).
+// W4 hole on a W2 item: a writable slice of an owned field of the *Rest item, in max_by_key's key closure.
+struct Rest<'a> { s: str, n: [dyn]i64 }
+fn main() {
+    let t = format("hello");
+    var rs: [dyn]Rest = [];
+    var a: [dyn]i64 = []; a.push(1);
+    rs.push(Rest { s: t[..], n: a });
+    let b = rs.iter_mut().max_by_key(|r| { let q = (**r).n[..]; q[0] = 5; q[0] }).unwrap();
+    print(b.n[0], "\n");
+}
+
+// error: a view of a writable view can only be read here: `r` views an item of klc's iterator that is a writable view

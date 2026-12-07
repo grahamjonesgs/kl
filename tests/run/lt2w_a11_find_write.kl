@@ -1,0 +1,11 @@
+// Milestone LT2w (plan §38.38, W1, W4): find(|x| **x > 3) then a write.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    var it = v.iter_mut();
+    let f = it.find(|x| **x > 3).unwrap();
+    *f *= 10;
+    print(v[0], " ", v[1], " ", v[2], "\n");
+}
+
+// out: 3 40 7

@@ -1,0 +1,13 @@
+// Milestone LT2w (plan §38.38, R5 (held child)): find() result written after a later next().
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    var it = v.iter_mut();
+    let a = it.find(|x| **x > 3).unwrap();
+    let b = it.next().unwrap();
+    *a = 0;
+    *b = 0;
+    print(v[1], " ", v[2], "\n");
+}
+
+// error: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use

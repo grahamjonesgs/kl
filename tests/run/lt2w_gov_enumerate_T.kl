@@ -1,0 +1,9 @@
+// Milestone LT2w's fix round 1 (BLOCKER 1): a program's generic code over
+// `T` through klc's adapters, which main compiles: a governing pin.
+fn idx<T: Copy + PartialEq>(xs: []const T, k: T) -> i64 { var r = -1; for p in xs.iter().enumerate() { if *p.1 == k { r = p.0; } } r }
+fn main() {
+    let v = [4, 6, 8];
+    print(idx(v[..], 6), "\n");
+}
+
+// out: 1

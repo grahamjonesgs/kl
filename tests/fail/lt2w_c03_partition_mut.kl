@@ -1,0 +1,9 @@
+// Milestone LT2w (plan §38.38, W3): partition of iter_mut items.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let pr = v.iter_mut().partition(|x| **x > 3);
+    print(pr.0.len, "\n");
+}
+
+// error: not yet: the method `Iterator.partition` would put writable views in `[dyn]*i64`

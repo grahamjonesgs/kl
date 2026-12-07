@@ -327,7 +327,7 @@ fn gate_sites_tripwire() {
         ("check/iter_for.rs", include_str!("check/iter_for.rs"), 2, 0x8651_f072_f001_8955),
         ("check/ops.rs", include_str!("check/ops.rs"), 2, 0x3249_ced5_3f1a_3882),
         ("check/option.rs", include_str!("check/option.rs"), 2, 0x5748_5026_e10f_ac96),
-        ("check/plainargs.rs", include_str!("check/plainargs.rs"), 9, 0x8d37_4cdf_a810_4d2e),
+        ("check/plainargs.rs", include_str!("check/plainargs.rs"), 12, 0xfde1_a234_025e_8f44),
         ("check/traits.rs", include_str!("check/traits.rs"), 1, 0xf049_8697_7d20_00bd),
         ("check/viewparams.rs", include_str!("check/viewparams.rs"), 6, 0x26d8_d7ff_c32d_36d7),
     ];

@@ -1,0 +1,11 @@
+// Milestone LT2w (plan §38.38, caller (D)): last() kept while v is reassigned.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let l = v.iter_mut().last().unwrap();
+    v = [];
+    *l = 1;
+    print(v.len, "\n");
+}
+
+// error: cannot assign to `v` while a view of `v[..]` is in use

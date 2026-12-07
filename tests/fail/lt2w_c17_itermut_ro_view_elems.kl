@@ -1,0 +1,13 @@
+// Milestone LT2w (plan §38.38, W2 (elements)): iter_mut over a [dyn]*const i64 (review: r05_itermut_ro_view_elems).
+// Unlisted cost: iter_mut() over a [dyn]*const i64 (LT-S's rule 1 owner),
+// each element retargeted to a static-lifetime-free view of `a`.
+fn main() {
+    let a = 1;
+    let b = 2;
+    var ps: [dyn]*const i64 = [];
+    ps.push(&a); ps.push(&a);
+    for p in ps.iter_mut() { *p = &b; }
+    print(*ps[0] + *ps[1], "\n");
+}
+
+// error: not yet: `iter_mut()` over elements that hold views (`*const i64`)

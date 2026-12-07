@@ -1,0 +1,9 @@
+// R9H's rule over a writable item (iter_mut), as over a read-only one (main 7a39768).
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc"));
+    var keep = format("");
+    let n = v.iter_mut().filter(|x| { keep = **x; true }).count();
+    print(n, keep, v[0], "\n");
+}
+
+// error: lt2w_r9h_r_capture_assign.kl:5:46: error: cannot move this String out of `**x`: it is reached through `x`, a view

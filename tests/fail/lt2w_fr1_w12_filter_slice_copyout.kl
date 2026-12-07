@@ -1,0 +1,10 @@
+// Milestone LT2w's fix round 1 (the built review's w12_filter_slice_copyout).
+// W4: a writable slice of the item's target copied out in filter's closure.
+fn main() {
+    var v: [dyn][dyn]i64 = [];
+    v.push([]); v[0].push(7);
+    let n = v.iter_mut().filter(|x| { let s = (**x)[..]; s[0] = 5; true }).count();
+    print(n, " ", v[0][0], "\n");
+}
+
+// error: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view

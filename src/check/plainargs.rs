@@ -23,6 +23,27 @@
 //! readings in own.rs, R9's in-place walk, mono.rs's backstop) keys on the
 //! record, never on a type's shape, so no program main (or LT1) compiles
 //! is checked, routed or lowered differently (§38.29.12.6).
+//!
+//! Milestone LT2w-a (plan §38.38) adds writable plain views, each new check
+//! gated so that no program main compiles reaches it (the governing rule;
+//! the gate list of the built review's BLOCKER 1, plan §38.38.14):
+//! 1. `admit_checked`'s W tier, and W1's depth text: only where R1 refuses
+//!    a writable plain view (main's refusal);
+//! 2. `admit_checked`'s W3 text at a refused owner (`collect`'s `B`): only
+//!    at a call that already admitted a writable one (`w_call`);
+//! 3. the record `Admitted::w_calls`: only a writable admitted argument, or
+//!    W2's element at `IterMut`'s functions (main refuses both);
+//! 4. `admitted_result_ok`'s depth text and W3: only at a `w_call`;
+//! 5. `r9_walk`'s W4: only parameters over an item holding a writable view
+//!    (`writable_np`, a type parameter counting as none), which only a
+//!    writable admission records;
+//! 6. W2 (check/iter_for.rs) lifts a refusal; `SET`'s `IterMut` rows are
+//!    reached only through it;
+//! 7. mono.rs's backstop tier: only an admitted instance with a writable
+//!    plain view argument;
+//! 8. types.rs `iter_fn_help`: only in U's refusal where an `IterMut` is held;
+//! 9. borrow.rs `clamp_next`/`clamp_r5` and loans.rs's clamp: only at a
+//!    `w_call`.
 
 use std::collections::HashSet;
 
@@ -137,6 +158,10 @@ pub(crate) const SET: &[(&str, &[&str])] = &[
     ("$prelude.DoubleEndedIterator for $iter.Rev::next_back", &["I"]),
     // The borrowing iterators (LT2c's `//# views` region).
     ("$iter.iter_of", &["T"]),
+    // (Milestone LT2w, W2, LD654: `iter_mut()` over a view struct's
+    // elements, a read-only plain view.)
+    ("$iter.iter_mut_of", &["T"]),
+    ("$prelude.Iterator for $iter.IterMut::next", &["T"]),
     ("$iter.Bytes::of", &[]),
     ("$prelude.Iterator for $iter.Iter::next", &["T"]),
     ("$prelude.DoubleEndedIterator for $iter.Iter::next_back", &["T"]),
@@ -198,6 +223,312 @@ pub(crate) fn identity(key: &str, d: &crate::types::Defs) -> Option<String> {
 /// plain view; None for a template not in the set.
 pub(crate) fn admits(id: &str) -> Option<&'static [&'static str]> {
     SET.iter().find(|(k, _)| *k == id).map(|(_, ps)| *ps)
+}
+
+/// Milestone LT2w (plan §38.38.11, LD653): the set's functions that take a
+/// *writable* plain view argument (a W argument), by identity, with the
+/// parameters that may take one and the audit code of the body:
+/// - K moves its iterator parameters into a library adapter, calls nothing;
+/// - L calls `next` until done or found; each item dropped, given by value
+///   to a closure, or as `&x` (R9, W4); at most one item held across
+///   `next`, moved, never copied;
+/// - D delegates to the row it names, with the same argument;
+/// - F iterates `I`, moving each item into its own local or adding it (W3
+///   judges the result; an item parameter isn't W);
+/// - N an adapter's `next`/`next_back`: the inner `next`, its own fields,
+///   its closure with the item by value or as `&x`;
+/// - P `Peekable::next`: `take(&self.peeked)`, else the inner `next`;
+/// - M `IterMut::next` (fact 1: writes only `self.s`, never through it);
+///   V `iter_mut_of` (puts the slice in the struct).
+///
+/// Only iterator parameters are W, but `Peekable::next`'s `T` (its items,
+/// LD670). Adding a row is a plan change with its audit line.
+pub(crate) const W_SET: &[(&str, &[&str], char)] = &[
+    ("$prelude.Iterator::next", &["Self"], 'D'),
+    ("$prelude.Iterator::count", &["Self"], 'L'),
+    ("$prelude.Iterator::last", &["Self"], 'L'),
+    ("$prelude.Iterator::nth", &["Self"], 'L'),
+    ("$prelude.Iterator::sum", &["Self"], 'D'),
+    ("$prelude.Iterator::product", &["Self"], 'D'),
+    ("$prelude.Iterator::enumerate", &["Self"], 'K'),
+    ("$prelude.Iterator::zip", &["Self", "U"], 'K'),
+    ("$prelude.Iterator::chain", &["Self", "U"], 'K'),
+    ("$prelude.Iterator::take", &["Self"], 'K'),
+    ("$prelude.Iterator::skip", &["Self"], 'K'),
+    ("$prelude.Iterator::step_by", &["Self"], 'K'),
+    ("$prelude.Iterator::peekable", &["Self"], 'K'),
+    ("$prelude.Iterator::map", &["Self"], 'K'),
+    ("$prelude.Iterator::filter", &["Self"], 'K'),
+    ("$prelude.Iterator::filter_map", &["Self"], 'K'),
+    ("$prelude.Iterator::take_while", &["Self"], 'K'),
+    ("$prelude.Iterator::skip_while", &["Self"], 'K'),
+    ("$prelude.Iterator::map_while", &["Self"], 'K'),
+    ("$prelude.Iterator::inspect", &["Self"], 'K'),
+    ("$prelude.Iterator::flat_map", &["Self"], 'K'),
+    ("$prelude.Iterator::scan", &["Self"], 'K'),
+    ("$prelude.Iterator::for_each", &["Self"], 'L'),
+    ("$prelude.Iterator::fold", &["Self"], 'L'),
+    ("$prelude.Iterator::reduce", &["Self"], 'L'),
+    ("$prelude.Iterator::any", &["Self"], 'L'),
+    ("$prelude.Iterator::all", &["Self"], 'L'),
+    ("$prelude.Iterator::find", &["Self"], 'L'),
+    ("$prelude.Iterator::find_map", &["Self"], 'L'),
+    ("$prelude.Iterator::position", &["Self"], 'L'),
+    ("$prelude.Iterator::max_by_key", &["Self"], 'L'),
+    ("$prelude.Iterator::min_by_key", &["Self"], 'L'),
+    ("$prelude.Iterator::max_by", &["Self"], 'L'),
+    ("$prelude.Iterator::min_by", &["Self"], 'L'),
+    ("$prelude.Iterator::collect", &["Self"], 'D'),
+    ("$prelude.Iterator::partition", &["Self"], 'F'),
+    ("$prelude.DoubleEndedIterator::next_back", &["Self"], 'D'),
+    ("$prelude.DoubleEndedIterator::rev", &["Self"], 'K'),
+    ("$prelude.DoubleEndedIterator::nth_back", &["Self"], 'L'),
+    ("$prelude.DoubleEndedIterator::rfind", &["Self"], 'L'),
+    ("$prelude.DoubleEndedIterator::rfold", &["Self"], 'L'),
+    ("$prelude.FromIterator::from_iter", &["I"], 'D'),
+    ("$prelude.FromIterator for [dyn]::from_iter", &["I"], 'F'),
+    ("$prelude.FromIterator for String::from_iter", &["I"], 'F'),
+    ("$iter.collect_option", &["I"], 'F'),
+    ("$iter.collect_result", &["I"], 'F'),
+    ("$iter.unzip_of", &["I"], 'F'),
+    ("$iter.Sum::sum", &["I"], 'D'),
+    ("$iter.Product::product", &["I"], 'D'),
+    ("$iter.sum_of", &["I"], 'F'),
+    ("$iter.product_of", &["I"], 'F'),
+    ("$iter.sum_ref_of", &["I"], 'F'),
+    ("$iter.product_ref_of", &["I"], 'F'),
+    ("$prelude.Iterator for $iter.Enumerate::next", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.Zip::next", &["A", "B"], 'N'),
+    ("$prelude.Iterator for $iter.Chain::next", &["A", "B"], 'N'),
+    ("$prelude.DoubleEndedIterator for $iter.Chain::next_back", &["A", "B"], 'N'),
+    ("$prelude.Iterator for $iter.Take::next", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.Skip::next", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.StepBy::next", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.Peekable::next", &["I", "T"], 'P'),
+    ("$prelude.Iterator for $iter.Map::next", &["I"], 'N'),
+    ("$prelude.DoubleEndedIterator for $iter.Map::next_back", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.Filter::next", &["I"], 'N'),
+    ("$prelude.DoubleEndedIterator for $iter.Filter::next_back", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.FilterMap::next", &["I"], 'N'),
+    ("$prelude.DoubleEndedIterator for $iter.FilterMap::next_back", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.TakeWhile::next", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.SkipWhile::next", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.MapWhile::next", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.Inspect::next", &["I"], 'N'),
+    ("$prelude.DoubleEndedIterator for $iter.Inspect::next_back", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.FlatMap::next", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.Scan::next", &["I"], 'N'),
+    ("$prelude.Iterator for $iter.Rev::next", &["I"], 'N'),
+    ("$prelude.DoubleEndedIterator for $iter.Rev::next_back", &["I"], 'N'),
+    ("$iter.iter_mut_of", &[], 'V'),
+    ("$prelude.Iterator for $iter.IterMut::next", &[], 'M'),
+];
+
+/// The W parameters of the set's template `id`, if it has a row.
+pub(crate) fn w_admits(id: &str) -> Option<&'static [&'static str]> {
+    W_SET.iter().find(|(k, _, _)| *k == id).map(|(_, ps, _)| *ps)
+}
+
+/// LD670's one item parameter.
+const W_ITEM: (&str, &str) = ("$prelude.Iterator for $iter.Peekable::next", "T");
+
+/// Does a value of type `t` hold a trait object (`box dyn`, `*dyn`,
+/// `*const dyn`) outside closures, at any depth (LD671): `pva_writable`'s
+/// walk and depth (16, refusing at the limit), through owners, views'
+/// targets, structs' fields, enums' payloads and instances' arguments?
+pub(crate) fn holds_trait_object(t: &Type, d: &crate::types::Defs) -> bool {
+    fn go(t: &Type, d: &crate::types::Defs, depth: usize) -> bool {
+        if depth > 16 {
+            return true;
+        }
+        match t {
+            Type::DynPtr(..) => true,
+            Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, _) | Type::Slice(e, _) => go(e, d, depth + 1),
+            Type::Struct(_) if crate::types::is_closure(t, d) => false,
+            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
+            Type::Tagged(id) | Type::Enum(id) => match &d.enums[*id].generic {
+                Some((_, args)) => args.iter().any(|a| go(a, d, depth + 1)),
+                None => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, depth + 1))),
+            },
+            _ => false,
+        }
+    }
+    go(t, d, 0)
+}
+
+/// W2's element (LD654): a non-generic view struct or enum holding no
+/// writable view and no trait object (`Rest { s: str, n: i64 }`), whose
+/// `*Rest` items are what concrete `&rs[i]` gives.
+pub(crate) fn w2_elem(x: &Type, d: &crate::types::Defs) -> bool {
+    let plain = match x {
+        Type::Struct(id) => d.structs[*id].inst.is_none() && d.structs[*id].params.is_empty(),
+        Type::Tagged(id) | Type::Enum(id) => d.enums[*id].inst.is_none() && d.enums[*id].generic.is_none() && d.enums[*id].params.is_empty(),
+        _ => false,
+    };
+    plain && crate::types::view_struct(x, d) && !pva_writable(x, d) && !holds_trait_object(x, d)
+}
+
+/// An `IterMut`'s element W1 accepts: view-free, a type parameter of the
+/// template being checked (U and V-a judge its instances), or W2's; never
+/// a trait object (LD671).
+fn w_elem_ok(x: &Type, d: &crate::types::Defs) -> bool {
+    !holds_trait_object(x, d) && (matches!(x, Type::Param(_)) || !crate::types::view_like(x, d) || w2_elem(x, d))
+}
+
+/// The template a library instance was made from, by name (`$iter.Map`).
+fn lib_template<'a>(t: &Type, d: &'a crate::types::Defs) -> Option<(&'a str, &'a [Type])> {
+    let Type::Struct(id) = t else { return None };
+    let (tm, args) = d.structs[*id].inst.as_ref()?;
+    let n = d.structs[*tm].name.as_str();
+    (n.starts_with("$iter.") || n.starts_with("$prelude.")).then_some((n, args.as_slice()))
+}
+
+/// W1 (plan §38.38.2, LD652, LD670, LD671): is every writable view of the
+/// W argument `t`, outside closures, the `s` of an `iter.IterMut<X>` with
+/// `X` accepted (`w_elem_ok`), reached from the root only through klc's
+/// library instances, with no trait object anywhere; a `Peekable`'s items
+/// accepted as `w_item`s?
+pub(crate) fn w_source(t: &Type, d: &crate::types::Defs) -> bool {
+    fn go(t: &Type, d: &crate::types::Defs, depth: usize) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        if let Type::Struct(_) = t
+            && crate::types::is_closure(t, d)
+        {
+            return true;
+        }
+        match lib_template(t, d) {
+            Some(("$iter.IterMut", [x])) => w_elem_ok(x, d),
+            // (`Peekable<I, T>` implements `Iterator` only where `I: Iterator
+            // <Item = T>`, and only `peekable()` makes one: U refuses a
+            // literal with a plain view argument. So `T` is `I`'s items.)
+            Some(("$iter.Peekable", [i, x])) => go(i, d, depth + 1) && w_item(x, d),
+            Some(_) => {
+                let Type::Struct(id) = t else { return false };
+                d.structs[*id].fields.iter().all(|(_, f)| go(f, d, depth + 1))
+            }
+            None => !pva_writable(t, d) && !holds_trait_object(t, d),
+        }
+    }
+    go(t, d, 0)
+}
+
+/// An item of a W argument (LD670): a writable view of an accepted element
+/// (`*X`, `[]X`), or a tuple or `Option` of such and of read-only values,
+/// with no trait object.
+pub(crate) fn w_item(t: &Type, d: &crate::types::Defs) -> bool {
+    fn go(t: &Type, d: &crate::types::Defs, depth: usize) -> bool {
+        use crate::types::View;
+        if depth > 16 {
+            return false;
+        }
+        match t {
+            Type::Ptr(x, View::Mut) | Type::Slice(x, View::Mut) => w_elem_ok(x, d),
+            Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().all(|(_, f)| go(f, d, depth + 1)),
+            Type::Tagged(id) if d.enums[*id].generic.is_some() => d.enums[*id].generic.as_ref().unwrap().1.iter().all(|a| go(a, d, depth + 1)),
+            _ => !pva_writable(t, d),
+        }
+    }
+    !holds_trait_object(t, d) && go(t, d, 0)
+}
+
+/// May a W argument `t` be admitted at parameter `name` of one of the
+/// templates `ids` (W_SET's row, then W1 or LD670)?
+pub(crate) fn w_ok(ids: &[&str], name: &str, t: &Type, d: &crate::types::Defs) -> bool {
+    ids.iter().any(|id| {
+        w_admits(id).is_some_and(|ps| ps.contains(&name))
+            && if (*id, name) == W_ITEM { w_item(t, d) } else { w_source(t, d) }
+    })
+}
+
+/// W3 (LD655): the first owner in an admitted call's result whose element
+/// holds a writable view (`[dyn]*i64`), through `Option`s, tuples and the
+/// library's instances.
+/// A type parameter counts as view-free here, as in W1 (`w_elem_ok`): in a
+/// program's template it stands for a storable type (U, LD220). At the
+/// depth limit it finds none (R3′'s walk then refuses, with its text).
+pub(crate) fn writable_in_owner(t: &Type, d: &crate::types::Defs) -> Option<Type> {
+    fn go(t: &Type, d: &crate::types::Defs, depth: usize) -> Option<Type> {
+        if depth > 16 {
+            return None;
+        }
+        if let Some(e) = crate::types::owner_elem(t) {
+            return writable_np(e, d, 0).then(|| t.clone());
+        }
+        match t {
+            Type::Tagged(id) => d.enums[*id].generic.as_ref().and_then(|(_, args)| args.iter().find_map(|a| go(a, d, depth + 1))),
+            Type::Struct(_) if crate::types::is_closure(t, d) => None,
+            Type::Struct(id) if d.structs[*id].tuple || d.structs[*id].inst.is_some() => d.structs[*id].fields.iter().find_map(|(_, f)| go(f, d, depth + 1)),
+            _ => None,
+        }
+    }
+    go(t, d, 0)
+}
+
+/// Does a value of type `t` hold a writable view (`pva_writable`'s walk:
+/// trait object views and closures as there), a type parameter counting as
+/// none (LT2w's W3 and W4 act in a program's templates too, whose `T` is
+/// storable: U, LD220)? True at the depth limit.
+pub(crate) fn writable_np(t: &Type, d: &crate::types::Defs, depth: usize) -> bool {
+    use crate::types::View;
+    if depth > 16 {
+        return true;
+    }
+    if let Some(e) = crate::types::owner_elem(t) {
+        return writable_np(e, d, depth + 1);
+    }
+    match t {
+        Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut | View::Const) => true,
+        Type::Ptr(e, View::Const) | Type::Slice(e, View::Const) => crate::types::view_like(e, d) && writable_np(e, d, depth + 1),
+        Type::Struct(_) if crate::types::is_closure(t, d) => false,
+        Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| writable_np(f, d, depth + 1)),
+        Type::Tagged(id) | Type::Enum(id) => match &d.enums[*id].generic {
+            Some((_, args)) => args.iter().any(|a| writable_np(a, d, depth + 1)),
+            None => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| writable_np(f, d, depth + 1))),
+        },
+        _ => false,
+    }
+}
+
+/// Does a type hold an `iter.IterMut` (W1's only writable source), at any
+/// depth, outside closures?
+fn holds_itermut(t: &Type, d: &crate::types::Defs, depth: usize) -> bool {
+    if depth > 40 {
+        return false;
+    }
+    if matches!(lib_template(t, d), Some(("$iter.IterMut", _))) {
+        return true;
+    }
+    match t {
+        Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, _) | Type::Slice(e, _) => holds_itermut(e, d, depth + 1),
+        Type::Struct(_) if crate::types::is_closure(t, d) => false,
+        Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| holds_itermut(f, d, depth + 1)),
+        Type::Tagged(id) | Type::Enum(id) => match &d.enums[*id].generic {
+            Some((_, args)) => args.iter().any(|a| holds_itermut(a, d, depth + 1)),
+            None => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| holds_itermut(f, d, depth + 1))),
+        },
+        _ => false,
+    }
+}
+
+/// How deeply a type nests (structs' fields, enums' payloads, owners'
+/// elements, views' targets), up to `cap`.
+fn nesting(t: &Type, d: &crate::types::Defs, cap: usize) -> usize {
+    if cap == 0 {
+        return 0;
+    }
+    let inner = match t {
+        Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, _) | Type::Slice(e, _) => nesting(e, d, cap - 1),
+        Type::Struct(_) if crate::types::is_closure(t, d) => 0,
+        Type::Struct(id) => d.structs[*id].fields.iter().map(|(_, f)| nesting(f, d, cap - 1)).max().unwrap_or(0),
+        Type::Tagged(id) | Type::Enum(id) => match &d.enums[*id].generic {
+            Some((_, args)) => args.iter().map(|a| nesting(a, d, cap - 1)).max().unwrap_or(0),
+            None => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).map(|f| nesting(f, d, cap - 1)).max().unwrap_or(0),
+        },
+        _ => return 0,
+    };
+    inner + 1
 }
 
 /// Is `t` a plain view argument (LD201): view-like, not only closure-held?
@@ -366,48 +697,82 @@ pub(crate) fn r9_root(e: &hir::Expr, params: &[hir::LocalId]) -> Option<hir::Loc
 pub(crate) fn r9_walk(prog: &hir::Program, diags: &mut Diags) {
     let mut ids: Vec<(&usize, &Vec<hir::LocalId>)> = prog.admitted.closures.iter().collect();
     ids.sort();
-    for (&fid, ps) in ids {
-        let f = &prog.funcs[fid];
-        let mut bad: Vec<(Span, String)> = Vec::new();
-        walk_r9(&f.body, ps, f, &mut bad);
-        bad.sort_by_key(|(s, _)| s.lo);
-        if let Some((span, name)) = bad.into_iter().next() {
-            diags.push(
+    let d = prog.defs();
+    for (fid, ps) in ids {
+        let f = &prog.funcs[*fid];
+        // (Milestone LT2w, W4, LD673: the parameters over a writable item,
+        // `*const *i64`, are read-only too.)
+        let wps: Vec<hir::LocalId> = ps.iter().copied().filter(|&p| matches!(&f.locals[p].ty, Type::Ptr(x, crate::types::View::Const) if writable_np(x, &d, 0))).collect();
+        let w = R9w { ps, wps: &wps, f, d: &d };
+        let mut bad: Vec<(Span, String, bool)> = Vec::new();
+        walk_r9(&f.body, &w, &mut bad);
+        bad.sort_by_key(|(s, _, _)| s.lo);
+        if let Some((span, name, wr)) = bad.into_iter().next() {
+            diags.push(if wr {
+                // (What the item views: a `Copy` value may be read out whole;
+                // anything else only in place, a field or a `Copy` part: the
+                // fix round 1 check's FR-4, as a move out of a view isn't one.)
+                let viewed = wps.iter().find(|&&p| f.locals[p].name == name).and_then(|&p| match &f.locals[p].ty {
+                    Type::Ptr(x, _) => match &**x {
+                        Type::Ptr(t, _) | Type::Slice(t, _) => Some((**t).clone()),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                let copy = viewed.is_some_and(|t| crate::check::ops::satisfies(&t, crate::types::TraitId::Copy, &d, false).is_ok());
+                let help = if copy { format!("read the value you need (`let a = **{name};`), or write through the items in a `for` loop") } else { format!("read a field or a `Copy` part in place (`(**{name}).len`, `(**{name})[0]`), or write through the items in a `for` loop") };
+                Diag::error(span, format!("a view of a writable view can only be read here: `{name}` views an item of klc's iterator that is a writable view"))
+                    .note(None, format!("the writable view `*{name}` may be read through in place (a field, `.len`, a comparison{}), not written through, sliced writably, nor copied out itself (plan §38.38, W4)", if copy { ", or the `Copy` value it views, whole" } else { "" }))
+                    .help(help)
+            } else {
                 Diag::error(span, format!("a view of a view can only be read here: write `*{name}`"))
                     .note(None, format!("`{name}` views an item of klc's iterator that is itself a view (plan §38.29, R9): it may be read in place (`*{name}`, a field, an element), not passed on, kept, or borrowed from"))
-                    .help(format!("read what you need from `*{name}` here (`let v = *{name};`), or `.copied()` the items first")),
-            );
+                    .help(format!("read what you need from `*{name}` here (`let v = *{name};`), or `.copied()` the items first"))
+            });
         }
     }
 }
 
-fn walk_r9(b: &hir::Block, ps: &[hir::LocalId], f: &hir::Func, bad: &mut Vec<(Span, String)>) {
+/// R9's walk's context: the closure's R9 parameters, those over a writable
+/// item (W4), its function and the definitions.
+struct R9w<'a> {
+    ps: &'a [hir::LocalId],
+    wps: &'a [hir::LocalId],
+    f: &'a hir::Func,
+    d: &'a crate::types::Defs<'a>,
+}
+
+fn walk_r9(b: &hir::Block, w: &R9w, bad: &mut Vec<(Span, String, bool)>) {
     for s in &b.stmts {
-        r9_stmt(s, ps, f, bad);
+        r9_stmt(s, w, bad);
     }
     if let Some(t) = &b.tail {
-        r9_expr(t, ps, f, bad);
+        r9_expr(t, w, bad);
     }
 }
 
-fn r9_stmt(s: &hir::Stmt, ps: &[hir::LocalId], f: &hir::Func, bad: &mut Vec<(Span, String)>) {
+fn r9_stmt(s: &hir::Stmt, w: &R9w, bad: &mut Vec<(Span, String, bool)>) {
     match s {
-        hir::Stmt::Let(_, x) | hir::Stmt::Expr(x) => r9_expr(x, ps, f, bad),
+        hir::Stmt::Let(_, x) | hir::Stmt::Expr(x) => r9_expr(x, w, bad),
         hir::Stmt::Assign(p, x, _) | hir::Stmt::CompoundAssign(_, p, x) => {
-            r9_expr(p, ps, f, bad);
-            r9_expr(x, ps, f, bad);
+            // (W4: no write through a writable item's view.)
+            if let Some(r) = r9_root(p, w.wps) {
+                bad.push((p.span, w.f.locals[r].name.clone(), true));
+            }
+            r9_expr(p, w, bad);
+            r9_expr(x, w, bad);
         }
-        hir::Stmt::Defer(inner) => r9_stmt(inner, ps, f, bad),
+        hir::Stmt::Defer(inner) => r9_stmt(inner, w, bad),
     }
 }
 
 /// A binding by address (or view) from a place through an R9 parameter.
-fn r9_pat_through(p: &hir::Pat, s: &hir::Expr, ps: &[hir::LocalId], f: &hir::Func, bad: &mut Vec<(Span, String)>) {
-    let Some(x) = r9_root(s, ps) else { return };
+fn r9_pat_through(p: &hir::Pat, s: &hir::Expr, w: &R9w, bad: &mut Vec<(Span, String, bool)>) {
+    let Some(x) = r9_root(s, w.ps) else { return };
     let mut addr = false;
     pat_modes(p, &mut |m| addr |= !matches!(m, hir::BindMode::Value | hir::BindMode::Take));
     if addr {
-        bad.push((s.span, f.locals[x].name.clone()));
+        bad.push((s.span, w.f.locals[x].name.clone(), false));
     }
 }
 
@@ -424,16 +789,21 @@ fn pat_modes(p: &hir::Pat, out: &mut dyn FnMut(hir::BindMode)) {
     }
 }
 
-fn r9_expr(e: &hir::Expr, ps: &[hir::LocalId], f: &hir::Func, bad: &mut Vec<(Span, String)>) {
+fn r9_expr(e: &hir::Expr, w: &R9w, bad: &mut Vec<(Span, String, bool)>) {
     // A read in place: what it gives is a value (a copy; a move of a
     // value that moves is borrow.rs's refusal, R9H, LD740); its index
-    // expressions are walked.
-    if r9_root(e, ps).is_some() {
+    // expressions are walked. (W4: at its outermost node, a value holding
+    // a writable view, a writable item copied out, is refused: a `let`'s,
+    // a scrutinee's, an operand's, an argument's or a receiver's.)
+    if let Some(r) = r9_root(e, w.ps) {
+        if w.wps.contains(&r) && writable_np(&e.ty, w.d, 0) {
+            bad.push((e.span, w.f.locals[r].name.clone(), true));
+        }
         let mut x = e;
         loop {
             match &x.kind {
                 H::Index(b, i) => {
-                    r9_expr(i, ps, f, bad);
+                    r9_expr(i, w, bad);
                     x = b;
                 }
                 H::Field(b, _) | H::Deref(b) | H::Temp(b, _) | H::MoveOut(b) => x = b,
@@ -441,28 +811,39 @@ fn r9_expr(e: &hir::Expr, ps: &[hir::LocalId], f: &hir::Func, bad: &mut Vec<(Spa
             }
         }
     }
+    let (ps, f) = (w.ps, w.f);
     match &e.kind {
-        H::Local(id) if ps.contains(id) => bad.push((e.span, f.locals[*id].name.clone())),
+        H::Local(id) if ps.contains(id) => bad.push((e.span, f.locals[*id].name.clone(), false)),
         // An address of a place reached through one (`&*x`, `&**x`,
         // `&(*x).0`), or its elements bound by address in a `for`.
-        H::AddrOf(p) | H::ForEachRef(_, p, _, _) if r9_root(p, ps).is_some() => bad.push((e.span, f.locals[r9_root(p, ps).unwrap()].name.clone())),
+        H::AddrOf(p) | H::ForEachRef(_, p, _, _) if r9_root(p, ps).is_some() => bad.push((e.span, f.locals[r9_root(p, ps).unwrap()].name.clone(), false)),
+        // (W4, MAJOR 2 of LT2w's built review: a writable slice of a place
+        // reached through a writable item's view, `(**x)[..]`, an
+        // `iter_mut()` receiver, `**x` given as a `[]T`: as Rust's `&&mut T`,
+        // read only. Then its bounds and base are walked.)
+        H::Slice(b, lo, hi, _) if writable_np(&e.ty, w.d, 0) && r9_root(b, w.wps).is_some() => {
+            bad.push((e.span, f.locals[r9_root(b, w.wps).unwrap()].name.clone(), true));
+            for x in [lo, hi].into_iter().flatten() {
+                r9_expr(x, w, bad);
+            }
+        }
         H::Match(s, arms) => {
-            r9_expr(s, ps, f, bad);
+            r9_expr(s, w, bad);
             for a in arms {
                 for p in &a.pats {
-                    r9_pat_through(p, s, ps, f, bad);
+                    r9_pat_through(p, s, w, bad);
                 }
                 if let Some(g) = &a.guard {
-                    r9_expr(g, ps, f, bad);
+                    r9_expr(g, w, bad);
                 }
-                r9_expr(&a.body, ps, f, bad);
+                r9_expr(&a.body, w, bad);
             }
         }
         _ => {
             for k in crate::own::children(e) {
                 match k {
-                    crate::own::Child::E(x) => r9_expr(x, ps, f, bad),
-                    crate::own::Child::B(b) => walk_r9(b, ps, f, bad),
+                    crate::own::Child::E(x) => r9_expr(x, w, bad),
+                    crate::own::Child::B(b) => walk_r9(b, w, bad),
                 }
             }
         }
@@ -554,7 +935,9 @@ impl FnChecker<'_> {
         if !listed {
             return None;
         }
-        Some(self.admit_checked(at, t, span))
+        let ids: Vec<&str> = at.ids.iter().map(|s| s.as_str()).collect();
+        let w = w_ok(&ids, name, t, &d);
+        Some(self.admit_checked(at, t, span, w))
     }
 
     /// The `impl` parameters `Self`'s type binds at a call `vs_self`
@@ -589,7 +972,8 @@ impl FnChecker<'_> {
                 ok &= self.g.type_arg_ok(&a, span, self.diags);
                 continue;
             }
-            ok &= self.admit_checked(at, &a, span);
+            let w = rid.as_deref().is_some_and(|r| w_ok(&[r], &name, &a, &d));
+            ok &= self.admit_checked(at, &a, span, w);
         }
         ok
     }
@@ -729,16 +1113,50 @@ impl FnChecker<'_> {
         Some(true)
     }
 
-    /// R1 and R6 on an admissible plain view; recorded when they pass.
-    fn admit_checked(&mut self, at: &AdmitAt, t: &Type, span: Span) -> bool {
+    /// R1 and R6 on an admissible plain view; recorded when they pass. A
+    /// writable one passes R1 where `w` (milestone LT2w: W_SET's row and W1,
+    /// or LD670, plan §38.38.2).
+    fn admit_checked(&mut self, at: &AdmitAt, t: &Type, span: Span, w: bool) -> bool {
         let d = self.g.defs();
         let shown = self.show(t).to_string();
-        match refusal(t, &d) {
+        let why = match refusal(t, &d) {
+            Some("writable") if w => None,
+            r => r,
+        };
+        match why {
+            // (Milestone LT2w's W1 at its depth limit: its own text, NIT 8.)
+            // (Only for a type W1 would take but for its depth, or one
+            // holding an `IterMut`: the fix round 1 check's FR-3.)
+            Some("writable") if nesting(t, &d, 20) > 17 && holds_itermut(t, &d, 0) => {
+                self.diags.push(
+                    Diag::error(span, format!("`{shown}` holds a writable view nested deeper than klc follows: it can't be a type argument yet"))
+                        .note(None, "klc follows a writable view through at most 16 levels of its adapters (plan §38.38, W1)")
+                        .help("split the chain: collect values part way (`.map(|x| *x).collect()`), or loop in concrete code"),
+                );
+                false
+            }
+            // (W3, LD655: an owner of writable views, `collect`'s `B`, at a
+            // call that admitted a writable plain view: the gate.)
+            Some("writable") if self.g.admitted.borrow().w_call(at.call) && writable_in_owner(t, &d).is_some() => {
+                self.diags.push(
+                    Diag::error(span, format!("not yet: klc's library would put writable views in `{shown}`"))
+                        .note(None, "a writable view through klc's generic code is never kept in an owner (plan §38.38, W3): one owner would hold many writable views of one sequence")
+                        .help("write through the items in a `for` loop, or collect values (`.map(|x| *x)`)"),
+                );
+                false
+            }
             Some("writable") => {
+                // (LD659: the note names what klc's adapters take; LD671's
+                // trait objects their own.)
+                let note = if holds_trait_object(t, &d) {
+                    "klc's adapters take writable views only from `iter_mut()`, with no trait object beside them (plan §38.38, W1, LD671): what a trait object holds can't be judged from its type"
+                } else {
+                    "klc's adapters take writable views only from `iter_mut()` (plan §38.38, W1): a writable view another iterator gives could be invalidated by its own next `next`, which klc's generic code can't see"
+                };
                 self.diags.push(
                     Diag::error(span, format!("`{shown}` holds a writable view: it can't be a type argument yet"))
-                        .note(None, "klc's iterators and adapters take read-only views only (plan §38.29, R1): a writable view through generic code is a later step (LT2w)")
-                        .help("use the view in concrete code here (`for x in v.iter_mut()`), or copy the values out"),
+                        .note(None, note)
+                        .help("use the view in concrete code here (`while let Some(x) = it.next()`), or copy the values out"),
                 );
                 false
             }
@@ -751,7 +1169,15 @@ impl FnChecker<'_> {
                 false
             }
             None => {
-                self.g.admitted.borrow_mut().calls.insert(at.call);
+                let mut a = self.g.admitted.borrow_mut();
+                a.calls.insert(at.call);
+                // (Milestone LT2w, LD675: a writable one, or W2's element at
+                // `IterMut`'s functions.)
+                let w2 = at.ids.iter().chain(at.impl_args.iter().filter_map(|x| x.0.as_ref())).any(|i| i == "$iter.iter_mut_of" || i == "$prelude.Iterator for $iter.IterMut::next");
+                // (Only a writable one: `w` holds for a read-only argument too.)
+                if (w && pva_writable(t, &d)) || w2 {
+                    a.w_calls.insert(at.call);
+                }
                 true
             }
         }
@@ -821,6 +1247,30 @@ impl FnChecker<'_> {
             return true;
         }
         let d = self.g.defs();
+        // (Milestone LT2w: W1's depth limit reached by the result, its own
+        // text; NIT 8 of the built review. Only at a writable admission.)
+        if self.g.admitted.borrow().w_call(call) && nesting(ret, &d, 20) > 17 {
+            let shown = self.show(ret).to_string();
+            self.diags.push(
+                Diag::error(span, format!("{what} would give `{shown}`, which nests a writable view deeper than klc follows: not yet"))
+                    .note(None, "klc follows a writable view through at most 16 levels of its adapters (plan §38.38, W1)")
+                    .help("split the chain: collect values part way (`.map(|x| *x).collect()`), or loop in concrete code"),
+            );
+            return false;
+        }
+        // (Milestone LT2w, W3, LD655: no writable view in an owner; only at
+        // a call that admitted a writable plain view, the gate.)
+        if self.g.admitted.borrow().w_call(call)
+            && let Some(o) = writable_in_owner(ret, &d)
+        {
+            let shown = self.show(&o).to_string();
+            self.diags.push(
+                Diag::error(span, format!("not yet: {what} would put writable views in `{shown}`"))
+                    .note(None, "a writable view through klc's generic code is never kept in an owner (plan §38.38, W3): one owner would hold many writable views of one sequence")
+                    .help("write through the items in a `for` loop, or collect values (`.map(|x| *x)`)"),
+            );
+            return false;
+        }
         let Some(o) = hidden_owner(ret, &d) else { return true };
         let shown = self.show(&o).to_string();
         self.diags.push(
@@ -867,9 +1317,25 @@ mod tests {
         for (k, _) in R9_POSITIONS {
             assert!(admits(k).is_some(), "{k} isn't in the set");
         }
-        // Excluded on purpose (plan §38.29.12.1, LD236, LD244).
-        for k in ["$iter.Peekable::peek", "$prelude.Iterator for $iter.IntoIter::next", "$prelude.Iterator for $iter.BoxIter::next", "$iter.set_dyn_len", "$iter.set_box_len", "$prelude.Iterator for $iter.IterMut::next"] {
+        // Excluded on purpose (plan §38.29.12.1, LD236, LD244). (`IterMut`'s
+        // `next` is in since milestone LT2w's W2, LD654.)
+        for k in ["$iter.Peekable::peek", "$prelude.Iterator for $iter.IntoIter::next", "$prelude.Iterator for $iter.BoxIter::next", "$iter.set_dyn_len", "$iter.set_box_len"] {
             assert!(admits(k).is_none(), "{k} is in the set");
+        }
+        assert_eq!(admits("$prelude.Iterator for $iter.IterMut::next"), Some(&["T"][..]));
+        // W_SET (milestone LT2w, LD653): each row once, in the set, its W
+        // parameters among the set's, with an audit code.
+        let mut seen = std::collections::HashSet::new();
+        for (k, ps, code) in W_SET {
+            assert!(seen.insert(*k), "{k} twice in W_SET");
+            let all = admits(k).unwrap_or_else(|| panic!("{k} isn't in the set"));
+            for q in *ps {
+                assert!(all.contains(q), "{k}: {q} isn't one of the set's parameters");
+            }
+            assert!("KLDFNPMV".contains(*code), "{k}: code {code}");
+        }
+        for k in ["$prelude.Iterator::max", "$prelude.Iterator::min", "$prelude.Ord::cmp", "$prelude.PartialEq::eq", "$prelude.DoubleEndedIterator for $iter.Peekable::next_back", "$iter.iter_of", "$prelude.Iterator for $iter.Copied::next"] {
+            assert!(w_admits(k).is_none_or(|ps| ps.is_empty()), "{k} is W");
         }
         assert_eq!(admits("$prelude.Iterator::map"), Some(&["Self"][..]));
         assert_eq!(admits("$prelude.Iterator for $iter.Scan::next"), Some(&["I"][..]));

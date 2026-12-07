@@ -1,0 +1,12 @@
+// Milestone LT2w (plan §38.38, W1, W4): min_by_key, and max_by in m04's spelling (both reads copied out).
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let a = v.iter_mut().min_by_key(|x| **x).unwrap();
+    *a = 0;
+    let b = v.iter_mut().max_by(|x, y| { let a = **x; let b = **y; a.cmp(&b) }).unwrap();
+    *b = 1;
+    print(v[0], " ", v[1], " ", v[2], "\n");
+}
+
+// out: 0 4 1

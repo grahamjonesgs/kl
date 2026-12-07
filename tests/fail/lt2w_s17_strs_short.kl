@@ -1,0 +1,12 @@
+// Milestone LT2w (plan §38.38, W2 (str elements)): iter_mut over [dyn]str storing a str of a String that dies first.
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("a");
+    {
+        let t = format("hi");
+        for w in ws.iter_mut() { *w = t[..]; }
+    }
+    print(ws[0], "\n");
+}
+
+// error: not yet: `iter_mut()` over elements that hold views (`str`)

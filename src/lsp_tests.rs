@@ -1415,9 +1415,10 @@ fn same_def_maps_each_definition() {
 #[test]
 fn declarations_are_unique() {
     // On klc's own stack, as the language server runs (main.rs `STACK`):
-    // tests/run/lt2u_fr3_g*'s types nested 300 deep (main's programs, which
-    // main's checker also walks to the leaves) are too deep for a test
-    // thread's 2 MB in a debug build. LT2w-10 makes the same change.
+    // tests/fail/lt2w_fr1_g07_deep_ro_filters.kl's 18 nested `filter`s are
+    // too deep for a test thread's 2 MB in a debug build (main's checker
+    // overflows the same way on it), and so are tests/run/lt2u_fr3_g*'s
+    // types nested 300 deep (main's programs).
     let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(declarations_are_unique_on_klc_stack).unwrap();
     if let Err(e) = t.join() {
         std::panic::resume_unwind(e);

@@ -171,6 +171,10 @@ pub struct Admitted {
     pub lt2x_any: std::cell::Cell<Option<bool>>,
     /// X10 lifted R3′ for a `collect` into `[dyn]str` somewhere.
     pub str_collect: bool,
+    /// Milestone LT2w (plan §38.38, LD675): the admitted calls given a
+    /// writable plain view, or W2's element (`iter_mut()` over `[dyn]Rest`):
+    /// R5's borrows of their results are clamped in borrow.rs.
+    pub w_calls: std::collections::HashSet<CallId>,
 }
 
 impl Admitted {
@@ -193,9 +197,15 @@ impl Admitted {
         id.is_some() && self.own.contains(&id)
     }
 
-    /// Any admission at all, LT2's or LT2u's.
+    /// Any admission at all, LT2's or LT2u's (LT2w's `w_calls` are among
+    /// `calls`).
     pub fn any(&self) -> bool {
         !self.calls.is_empty() || !self.own.is_empty() || !self.own_values.is_empty()
+    }
+
+    /// An admitted call with a writable plain view (milestone LT2w).
+    pub fn w_call(&self, id: CallId) -> bool {
+        id.is_some() && self.w_calls.contains(&id)
     }
 
     /// The R9 parameters of function `id` (an admitted closure's body).

@@ -1,0 +1,9 @@
+// Milestone LT2w (plan §38.38, -): concrete for x in v.iter_mut() (main).
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    for x in v.iter_mut() { *x += 1; }
+    print(v[0], " ", v[1], " ", v[2], "\n");
+}
+
+// out: 4 5 8

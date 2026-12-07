@@ -1,0 +1,16 @@
+// Milestone LT2w (plan §38.38, W2 (own.rs)): an item's str stored in a global (review: r08_w2_item_str_to_global).
+// W2 and own.rs (R7): a str read through a writable *Rest item stored into a
+// global str. LT2w must refuse (own.rs: not static). rustc refuses too.
+struct Rest<'a> { s: str, n: i64 }
+var G: str = "";
+fn main() {
+    {
+        let t = format("hello");
+        var rs: [dyn]Rest = [];
+        rs.push(Rest { s: t[..], n: 1 });
+        rs.iter_mut().for_each(|r| { r.n += 1; G = r.s; });
+    }
+    print(G, "\n");
+}
+
+// error: can't store this str in the top-level variable `G`: it views the text `r` holds, which may not live as long

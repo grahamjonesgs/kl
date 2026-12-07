@@ -1,0 +1,18 @@
+// Milestone LT2w (plan §38.38, fact 4 (V-b1; LT1+ F1 (e))): for_each's closure stores its item into a captured view struct (review: r10_keep_item_in_capture).
+// Fact 4 against LT1+'s F1: for_each's closure stores its writable item into
+// a captured view struct's field (main's m15 refuses it by V-b1's
+// "may only take views of what it holds", which LT1+'s F1 relaxes; F1 (e)
+// must keep it refused). rustc E0521.
+struct W<'a> { r: *i64 }
+fn main() {
+    var d = 0;
+    var v: [dyn]i64 = [];
+    v.push(1);
+    var w = W { r: &d };
+    v.iter_mut().for_each(|x| { w.r = x; });
+    v.push(2); v.push(3); v.push(4);
+    *w.r = 5;
+    print(v[0], "\n");
+}
+
+// error: can't store `x` in `w.r`: through `w`, a `W` may only take views of what it holds
