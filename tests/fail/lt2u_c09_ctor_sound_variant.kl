@@ -1,0 +1,8 @@
+// Milestone LT2u (plan §38.37): probe u_c09_ctor_sound_variant (rustc accepts it); ref (G2d: s's lifetime isn't 'T; Rust needs a trait lifetime, LD18).
+struct Words<'a> { src: str, pos: i64 }
+trait Parse { fn parse(s: str) -> Self; }
+impl Parse for Words { fn parse(s: str) -> Words { Words { src: s, pos: 0 } } }
+fn f<T: Parse>(s: str) -> T { T.parse(s) }
+fn main() { let t = format("hello"); let w: Words = f(t[..]); print(w.src, "\n"); }
+
+// error: lt2u_c09_ctor_sound_variant.kl:4:31: error: `f` returns a view of what `s` views, which lives for `'1`, but its result lives for `'T`

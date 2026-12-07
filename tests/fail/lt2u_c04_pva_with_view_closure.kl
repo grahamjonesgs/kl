@@ -1,0 +1,5 @@
+// Milestone LT2u (plan §38.37): probe u_c04_pva_with_view_closure (rustc accepts it); ref (G1: a PVA beside a closure-held argument).
+fn apply<T: Copy, F: Fn(T) -> i64>(x: T, f: F) -> i64 { f(x) }
+fn main() { let s = format("hello"); let t = format("ab"); let k = t[..]; print(apply(s[0..2], |y: str| y.len + k.len), "\n"); }
+
+// error: lt2u_c04_pva_with_view_closure.kl:2:81: error: not yet: `apply` given a plain view (`str`) beside a closure that holds views (`{closure@u_c04_pva_with_view_closure.kl:2:96}`)

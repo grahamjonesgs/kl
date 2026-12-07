@@ -15,4 +15,4 @@ fn main() {
     print(w[0].f, "\n");
 }
 
-// error: `[dyn]S` holds a view, and a type parameter stands for a type that can be stored
+// error: lts_template_id_free.kl:14:10: error: cannot move `src` while a read-only view of `src[..]` is in use

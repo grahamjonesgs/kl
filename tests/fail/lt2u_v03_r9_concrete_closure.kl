@@ -1,0 +1,26 @@
+// Milestone LT2u (plan §38.37): probe v03_r9_concrete_closure (rustc refuses it); ref (G8: the literal gate replayed, LD648).
+// LD648 replays R9 on "the closure body's instance" at a set call inside an
+// admitted instance. Here the closure is concrete: made in main, typed
+// `*const str` (an E3 'static pointee to main), checked before mono, where
+// own.rs reads `*w` as static and lets it into the global. It reaches the
+// set's `filter` only inside apply<Words, F>. F holds no view, so G1 admits
+// the call (LD619 doesn't apply). The closure body has no instance to
+// replay R9 on.
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        if self.pos >= self.src.len { None } else { let p = self.pos; self.pos += 1; Some(self.src[p..p + 1]) }
+    }
+}
+var G: [dyn]str = [];
+fn apply<I: Iterator, F: FnMut(*const I.Item) -> bool>(it: I, f: F) -> i64 { it.filter(f).count() }
+fn main() {
+    {
+        let t = format("hello");
+        apply(Words { src: t[..], pos: 0 }, |w: *const str| { G.push(*w); true });
+    }
+    print(G[0], "\n");
+}
+
+// error: lt2u_v03_r9_concrete_closure.kl:16:78: error: not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as built)

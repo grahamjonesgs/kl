@@ -1,0 +1,27 @@
+// Milestone LT2u (plan §38.37): probe v01_r9_in_instance (rustc refuses it); ref (G8: R9 replayed on the closure body's instance, LD648).
+// R9 (LD212, LD232) isn't replayed at G8's set calls: `filter`'s closure
+// parameter `w: *const X` (X = str, Words's text, non-static) is a view of a
+// view in the instance, but G3's E3' rule calls a bare str at the whole
+// target of `*const` 'static, so G2a (LD633) passes it, and own.rs (no
+// H::Deref arm, no R9 record for an instance's closure) reads `*w` as
+// static. The push into the captured `*[dyn]X` (E3', 'static) passes.
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        if self.pos >= self.src.len { None } else { let p = self.pos; self.pos += 1; Some(self.src[p..p + 1]) }
+    }
+}
+fn grab<X: Copy, I: Iterator<Item = X>>(out: *[dyn]X, it: I) -> i64 {
+    it.filter(|w| { out.push(*w); true }).count()
+}
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let t = format("hello");
+        grab(&g, Words { src: t[..], pos: 0 });
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2u_v01_r9_in_instance.kl:21:9: error: not yet: `grab` takes a writable view (`out`) and a plain view (`str`)

@@ -1,0 +1,19 @@
+// Milestone LT2u (plan §38.37): probe b08_core08_box_dyn_of_owner (rustc refuses it); ref (G2c).
+// R2's box dyn test is LT-S's concrete predicate on the instance's types:
+// "a coercion to a box dyn whose source holds a view (view_like)". In
+// keep<str> the source is box [dyn]str, which isn't view_like (a [dyn]str's
+// strs are static storage, E3'), so the walk finds no sink; R3 sees no PVA
+// in the result `box dyn Show`; the caller's box dyn has no loans.
+trait Show { fn show(self) -> i64; }
+impl<T: Display> Show for [dyn]T {
+    fn show(self) -> i64 { for x in self { print(x, "\n"); } self.len }
+}
+fn keep<T: Display>(x: T) -> box dyn Show { var v: [dyn]T = []; v.push(x); box v }
+fn main() {
+    let t = format("hello");
+    let b = keep(t[0..2]);
+    drop(t);
+    print(b.show(), "\n");
+}
+
+// error: lt2u_b08_core08_box_dyn_of_owner.kl:10:72: error: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long

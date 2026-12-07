@@ -1,0 +1,142 @@
+//! Unit tests of milestone LT2u (plan §38.37): G1's `Own` records, G3's
+//! instance regions (classes, labels, `T: 'a`), G2's checks of the
+//! instances given a plain view, and the governing gates (no record, no
+//! instance check in a program main compiles).
+
+use crate::driver::{front_end, Front};
+use crate::hir::{ExprKind as H, Program};
+use crate::modules::Files;
+use crate::target::{Mmio, Target};
+use crate::types::Type;
+
+fn compile(text: &str) -> Front {
+    let none = |_: &std::path::Path| None;
+    let files = Files { library: &crate::driver::library, read: &none, context: &[] };
+    front_end("t.kl".into(), text.to_string(), Target::X86_64Linux, Mmio::Mock, &files, false)
+}
+
+fn ok(text: &str) -> Program {
+    let f = compile(text);
+    match f.prog {
+        Some(p) => p,
+        None => panic!("{}", f.diags.render_all(&f.src)),
+    }
+}
+
+/// The errors' messages.
+fn errors(text: &str) -> Vec<String> {
+    compile(text).diags.list.iter().filter(|d| !d.warning).map(|d| d.msg.clone()).collect()
+}
+
+fn func(p: &Program, name: &str) -> usize {
+    p.funcs.iter().position(|f| f.name == name && f.inst.is_none()).unwrap_or_else(|| panic!("no `{name}`"))
+}
+
+/// The instances of template `name`.
+fn insts(p: &Program, name: &str) -> Vec<usize> {
+    let g = func(p, name);
+    (0..p.funcs.len()).filter(|&i| p.funcs[i].inst.as_ref().is_some_and(|(t, _)| *t == g)).collect()
+}
+
+const ID: &str = "fn id<T>(x: T) -> T { x }\n";
+
+/// G1: a call of a program's template given a plain view is an `Own`
+/// record, its instance checked (G2) and given its regions (G3); a
+/// program main compiles has none of the three.
+#[test]
+fn own_record_and_instance() {
+    let p = ok(&format!("{ID}fn main() {{ let s = format(\"hello\"); let t = id(s[0..2]); print(t, \"\\n\"); }}"));
+    assert_eq!(p.admitted.own.len(), 1);
+    let is = insts(&p, "id");
+    assert_eq!(is.len(), 1);
+    assert!(p.own_instances.contains(&is[0]));
+    let r = p.regions_of(&p.funcs[is[0]]).expect("the instance's regions");
+    assert!(r.by_regions);
+    assert_eq!(r.sources(), vec![0]);
+    // (Governing: the same template given an `i64`.)
+    let q = ok(&format!("{ID}fn main() {{ print(id(5), \"\\n\"); }}"));
+    assert!(q.admitted.own.is_empty() && q.own_instances.is_empty() && q.inst_regions.is_empty());
+}
+
+/// G3: two type parameters are two classes (`first`'s result routes from
+/// `a` only); linked by a bound, one class.
+#[test]
+fn classes_and_routes() {
+    let p = ok("fn first<A, B>(a: A, b: B) -> A { a }\nfn main() { let s = format(\"ab\"); let t = format(\"cd\"); let r = first(s[..], t[..]); drop(t); print(r, \"\\n\"); }");
+    let is = insts(&p, "first");
+    let r = p.regions_of(&p.funcs[is[0]]).unwrap();
+    assert_eq!(r.sources(), vec![0]);
+    let src = "trait Mk<A> { fn mk(a: A) -> Self; }\nfn build<A, B: Mk<A>>(a: A) -> B { B.mk(a) }\nfn main() {}";
+    let p = ok(src);
+    let g = func(&p, "build");
+    let c = crate::lt2u::classes(&p, g);
+    assert_eq!(c[0], c[1], "A and B share a class through `B: Mk<A>`");
+}
+
+/// G3, E3′: a bare `str` at the whole target of a slice is `'static`, so
+/// `largest`'s result routes from nothing (w10).
+#[test]
+fn e3_static_position() {
+    let p = ok("fn largest<T: PartialOrd + Copy>(xs: []const T) -> T { var m = xs[0]; for x in xs { if x > m { m = x; } } m }\nfn main() { var ws: [dyn]str = []; ws.push(\"a\"); print(largest(ws[..]), \"\\n\"); }");
+    let is = insts(&p, "largest");
+    let r = p.regions_of(&p.funcs[is[0]]).unwrap();
+    assert!(r.sources().is_empty());
+}
+
+/// LD604: `T: 'static` is read for a plain view: a non-static `str` is
+/// refused (s24), a literal accepted (c07); with an `i64`, as main.
+#[test]
+fn t_static() {
+    let k = "fn keep<T: 'static + Copy>(x: T) -> T { x }\n";
+    assert!(!errors(&format!("{k}fn main() {{ let s = format(\"hi\"); let t = keep(s[..]); print(t, \"\\n\"); }}")).is_empty());
+    ok(&format!("{k}fn main() {{ print(keep(\"lit\"), \"\\n\"); }}"));
+    let p = ok(&format!("{k}fn main() {{ print(keep(5), \"\\n\"); }}"));
+    assert!(p.admitted.own.is_empty());
+}
+
+/// G2c and G2d: the instance is checked as concrete code: own.rs refuses a
+/// parameter's `str` into a `[dyn]str` (s21's `one<str>`); borrow.rs the
+/// caller's free (s02).
+#[test]
+fn instance_checked() {
+    let e = errors("fn one<T>(x: T) -> [dyn]T { var v: [dyn]T = []; v.push(x); v }\nfn main() { let s = format(\"hello\"); let v = one(s[0..2]); print(v[0], \"\\n\"); }");
+    assert!(e.iter().any(|m| m.contains("can't store this str")), "{e:?}");
+    let e = errors(&format!("{ID}fn main() {{ let s = format(\"hello\"); let t = id(s[0..2]); drop(s); print(t, \"\\n\"); }}"));
+    assert!(e.iter().any(|m| m.contains("cannot move `s`")), "{e:?}");
+}
+
+/// G2e (D1): a binding by view, chosen with `T` opaque, of a part holding a
+/// plain view is refused (v06's shape).
+#[test]
+fn bind_by_view_refused() {
+    let e = errors("struct P<T> { peeked: Option<T> }\nfn peek<T>(p: *P<T>) -> Option<*const T> { match p.peeked { Some(v) => Some(v), None => None } }\nfn main() { }");
+    assert!(e.is_empty(), "{e:?}");
+    let src = "fn pick<T>(o: Option<T>) -> i64 { let q = &o; match *q { Some(v) => 1, None => 0 } }\nfn main() { let s = format(\"ab\"); print(pick(Some(s[..])), \"\\n\"); }";
+    let e = errors(src);
+    assert!(!e.is_empty(), "a view of an `Option<str>` local");
+}
+
+/// G8's arm 2: a call into LT2's set inside an instance is recorded (a
+/// fresh call id in `Program::admitted`), so R5 and R7 act on it (a01).
+#[test]
+fn set_call_recorded() {
+    let words = "struct Words<'a> { src: str, pos: i64 }\nimpl Iterator for Words {\n    type Item = str;\n    fn next(var self) -> Option<str> { if self.pos >= self.src.len { None } else { let p = self.pos; self.pos += 1; Some(self.src[p..p + 1]) } }\n}\n";
+    let p = ok(&format!("{words}fn count_all<I: Iterator>(it: I) -> i64 {{ it.count() }}\nfn main() {{ let t = format(\"ab\"); print(count_all(Words {{ src: t[..], pos: 0 }}), \"\\n\"); }}"));
+    let is = insts(&p, "count_all");
+    let mut seen = false;
+    crate::own::walk_block(&p.funcs[is[0]].body, &mut |e| {
+        if let H::Call(.., c) = &e.kind {
+            seen |= p.admitted.call(*c);
+        }
+    }, &mut |_| {});
+    assert!(seen, "the instance's `next` call is recorded");
+}
+
+/// LT2u-a's interim refusals name their step: a writable parameter
+/// (LT2u-c), a generic type of the program (LT2u-b).
+#[test]
+fn interim_refusals() {
+    let e = errors("struct L<'a> { s: str }\nfn put<T>(v: *[dyn]T, x: T) { v.push(x); }\nfn main() { var a: [dyn]L = []; put(&a, L { s: \"x\" }); }");
+    assert!(e.iter().any(|m| m.contains("writable view")), "{e:?}");
+    let _ = Type::Str;
+}

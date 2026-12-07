@@ -461,6 +461,9 @@ fn r9_expr(e: &hir::Expr, ps: &[hir::LocalId], f: &hir::Func, bad: &mut Vec<(Spa
 pub(crate) struct AdmitAt {
     pub ids: Vec<String>,
     pub call: hir::CallId,
+    /// The callee (milestone LT2u: a program's template admits through
+    /// `admit_own`).
+    pub fid: usize,
     /// The resolved `impl` function's own parameters, as `Self`'s type
     /// binds them (LD225): (its identity, name, type argument).
     pub impl_args: Vec<(Option<String>, String, Type)>,
@@ -502,7 +505,7 @@ impl FnChecker<'_> {
                 impl_args.push((rid.clone(), name, a));
             }
         }
-        AdmitAt { ids, call: hir::CallId::NONE, impl_args }
+        AdmitAt { ids, call: hir::CallId::NONE, fid, impl_args }
     }
 
     /// Is function `r`'s `impl` for its head over exactly the parameters
@@ -553,6 +556,70 @@ impl FnChecker<'_> {
             ok &= self.admit_checked(at, &a, span);
         }
         ok
+    }
+
+    /// Milestone LT2u (plan §38.37.2 G1, LT2u-a's sites): a plain view
+    /// argument `t` for parameter `p` of a call of a program's generic
+    /// function, where U would refuse it. None: not such a call (U's
+    /// refusal follows). Some(true): admitted, an `Own` record (once per
+    /// call). Some(false): refused here, with the step that lifts it.
+    pub(super) fn admit_own(&mut self, at: &AdmitAt, t: &Type, gens: &[crate::types::ParamId], targs: &[Type], span: Span) -> Option<bool> {
+        let d = self.g.defs();
+        if !ENABLED || !at.call.is_some() || !is_pva(t, &d) || pva_writable(t, &d) {
+            return None;
+        }
+        let fd = &self.g.funcs[at.fid];
+        // A program's function only (klc's templates outside LT2's set keep
+        // U's refusal, LD617 as built), with type parameters of its own
+        // (a generic `impl`'s methods and trait methods are LT2u-b's).
+        let lib = self.g.mods.list.get(self.g.mods.at(fd.span.lo)).is_some_and(|m| m.builtin);
+        if lib || fd.trait_fn.is_some() || fd.impl_generics > 0 || fd.generics.is_empty() {
+            return None;
+        }
+        if self.g.admitted.borrow().own.contains(&at.call) {
+            return Some(true);
+        }
+        let name = crate::names::shown(&fd.key).rsplit(['.', ':']).next().unwrap_or("").to_string();
+        let shown = self.show(t).to_string();
+        // (LD619: a plain view beside a closure that holds views, which
+        // V-a's verdicts judge with `T` opaque.)
+        if let Some(c) = targs.iter().find(|a| crate::types::closure_held(a, &d)) {
+            let cs = self.show(c).to_string();
+            self.diags.push(
+                Diag::error(span, format!("not yet: `{name}` given a plain view (`{shown}`) beside a closure that holds views (`{cs}`)"))
+                    .note(None, "a program's template takes a plain view, or a closure holding views, but not both in one call yet (plan §38.37, LD619)")
+                    .help("give the closure owned values, or write the function for the concrete type"),
+            );
+            return Some(false);
+        }
+        // (LT2u-c: a writable view parameter is an F4 destination the
+        // callers would route by signature.)
+        let params = fd.params.clone();
+        let ret = fd.ret.clone();
+        if let Some(k) = params.iter().position(|pt| crate::lt2u::writable_dest(pt, &d, 0)) {
+            let pn = fd.param_names.get(k).cloned().unwrap_or_default();
+            self.diags.push(
+                Diag::error(span, format!("not yet: `{name}` takes a writable view (`{pn}`) and a plain view (`{shown}`)"))
+                    .note(None, "a store of a plain view through a template's writable parameter is routed by its signature in a later step (plan §38.37, LT2u-c)")
+                    .help("write the function for the concrete type"),
+            );
+            return Some(false);
+        }
+        // (LT2u-b: a generic type of the program holding a plain view.)
+        for pt in params.iter().chain(std::iter::once(&ret)) {
+            let st = self.subst_all(pt, gens, targs);
+            if let Some(x) = crate::lt2u::holds_unmarked_instance(&st, &d, 0) {
+                let xs = self.show(&x).to_string();
+                self.diags.push(
+                    Diag::error(span, format!("not yet: `{name}` would take or give `{xs}`, a generic type of yours holding a plain view"))
+                        .note(None, "a program's generic struct or enum takes plain views in a later step (plan §38.37, LT2u-b)")
+                        .help("write the function for the concrete type, or keep owned values in it"),
+                );
+                return Some(false);
+            }
+        }
+        self.g.admitted.borrow_mut().own.insert(at.call);
+        Some(true)
     }
 
     /// R1 and R6 on an admissible plain view; recorded when they pass.

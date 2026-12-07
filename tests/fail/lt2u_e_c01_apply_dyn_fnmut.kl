@@ -1,0 +1,10 @@
+// Milestone LT2u (plan §38.37): probe e_c01_apply_dyn_fnmut (rustc accepts it); ref (`box dyn` holding a view: LT2x).
+fn apply<F: FnMut(i64)>(f: F) { var g = f; g(3); }
+fn main() {
+    var total = 0;
+    let b: box dyn FnMut(i64) = box |x| total += x;
+    apply(b);
+    print(total, "\n");
+}
+
+// error: lt2u_e_c01_apply_dyn_fnmut.kl:4:37: error: a `box` keeps this closure, and it views `total`: `move` it, or keep the state in the closure

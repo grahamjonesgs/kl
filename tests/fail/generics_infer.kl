@@ -46,9 +46,6 @@ fn main() {
 // error: generics_infer.kl:30:13: error: can't infer `T` for `make`: nothing here says which type it stands for
 // error: generics_infer.kl:31:13: error: can't infer `T` for `id`: nothing here says which type it stands for
 // error: generics_infer.kl:32:13: error: `id` takes 1 type argument (`T`), but 2 were given
-// error: generics_infer.kl:33:13: error: `str` is a view, and a type parameter stands for a type that can be stored
-// error: generics_infer.kl:35:13: error: `*const i64` is a view, and a type parameter stands for a type that can be stored
-// error: generics_infer.kl:37:13: error: `Option<str>` holds a view, and a type parameter stands for a type that can be stored
 // error: generics_infer.kl:38:13: error: `()` holds nothing, so it can't be a type argument
 // error: generics_infer.kl:39:18: error: `()` holds nothing, so it can't be a type argument
 // error: generics_infer.kl:43:21: error: literal 300 is out of range for u8 (0..=255)

@@ -330,10 +330,29 @@ instance.
 
 ## What a `T` is, and what it owns
 
-A type parameter stands for a type that can be stored: a body may put its
-`T` in a field, an array, a `box`. So a view (`str`, `*T`, `[]T`) can't be
-a type argument (chapter 6: views live only in parameters, locals and
-temporaries), nor `()`:
+A type argument may be a read-only view (`str`, `*const T`, `[]const T`,
+a view struct): klc checks each instance made for one as if you had
+written the function for that type, and the result views what the
+arguments at `T`'s positions view:
+
+```kl
+fn first<T: Copy>(a: T, b: T) -> T {
+    a
+}
+
+fn main() {
+    let s = format("hello");
+    let w = first(s[0..2], "b");
+    print(w, " ", first("a", "b"), "\n");
+}
+```
+```text output
+he a
+```
+
+An error in such an instance points into the generic body, with notes
+saying where the instance was made. A writable view (`*T`, `[]T`) can't
+be a type argument yet, nor `()`:
 
 ```kl fail
 fn first<T: Copy>(a: T, b: T) -> T {
@@ -341,18 +360,17 @@ fn first<T: Copy>(a: T, b: T) -> T {
 }
 
 fn main() {
-    let w = first("a", "b");
+    var n = 1;
+    var m = 2;
+    let w = first(&n, &m);
 }
 ```
 ```text error
-`str` is a view, and a type parameter stands for a type that can be stored
-use `String`, or write the function for `str`
+`*i64` is a view, and a type parameter stands for a type that can be stored
 ```
 
-Views *of* a parameter are fine, as `find`'s `[]const T` and `*const T`
-above. klc's own iterators and adapters take views (`v.iter().map(..)`,
-chapter 12): klc reads their bodies, which store no view; a function of
-yours doesn't yet.
+Views *of* a parameter are fine too, as `find`'s `[]const T` and
+`*const T` above.
 
 Without `Copy`, a `T` is treated as an owner (chapter 6): using it by
 value moves it, a moved `T` can't be used again, and it can't be moved

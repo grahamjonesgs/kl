@@ -1,0 +1,15 @@
+// Milestone LT2u (plan §38.37): probe a06b_static_bound_fnvalue (rustc refuses it); ref (G6 on every FuncRef in an instance).
+// The same through a function value made inside the template: G6's LD36
+// check is at G1 sites; keep.<T> here was checked with T opaque.
+fn keep<T: 'static>(v: *[dyn]T, x: T) { v.push(x); }
+fn outer<T>(v: *[dyn]T, x: T) { let f = keep.<T>; f(v, x); }
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let s = format("hello");
+        outer(&g, s[0..2]);
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2u_a06b_static_bound_fnvalue.kl:9:9: error: not yet: `outer` takes a writable view (`v`) and a plain view (`str`)

@@ -1,0 +1,21 @@
+// Milestone LT2u (plan §38.37): probe a05_closure_returns_view (rustc refuses it); ref (G2b: closures.rs:766 replayed, LD615).
+// A closure in the template returning T: in the instance f<Words> it returns
+// a view, which concrete code refuses (check/closures.rs:766, LD17; LD615
+// says closures returning views aren't LT2u's). G2b's list has no such
+// gate (only LD619's captures), and the closure call's result routing in
+// borrow.rs is the closure body template's (empty for a `T` result).
+struct Words<'a> { src: str, pos: i64 }
+trait Parse { fn parse(s: str) -> Self; }
+impl Parse for Words { fn parse(s: str) -> Words { Words { src: s, pos: 0 } } }
+trait Show { fn show(self); }
+impl Show for Words { fn show(self) { print(self.src, "\n"); } }
+fn f<T: Parse + Show>() {
+    let t = format("hello");
+    let mk = |s: str| -> T { T.parse(s) };
+    let w = mk(t[..]);
+    drop(t);
+    w.show();
+}
+fn main() { f.<Words>(); }
+
+// error: lt2u_a05_closure_returns_view.kl:18:16: error: `Words` holds a view, and a type parameter stands for a type that can be stored

@@ -172,6 +172,23 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
     if !admitted.is_empty() && !diags.has_errors() {
         m.backstop(prog, &admitted, diags);
     }
+    // The instances of a program's templates given a plain view (milestone
+    // LT2u, plan §38.37.2 G2): their regions (G3), then each checked as
+    // concrete code.
+    if LT2U && !admitted.is_empty() && !diags.has_errors() {
+        let own_ids = own_instances(prog, &admitted);
+        if !own_ids.is_empty() {
+            for &id in &own_ids {
+                let (g, targs) = prog.funcs[id].inst.clone().unwrap();
+                if !prog.inst_regions.contains_key(&(g, targs.clone())) {
+                    let r = crate::lt2u::inst_regions(prog, g, &targs);
+                    prog.inst_regions.insert((g, targs), std::rc::Rc::new(r));
+                }
+            }
+            prog.own_instances = own_ids.iter().copied().collect();
+            crate::lt2u::check_instances(prog, &own_ids, &|p, id, d| m.chain(p, id, d), diags);
+        }
+    }
     // The mixed rule on the instances' types (milestone V-a, VA29).
     if !diags.has_errors() {
         let d = prog.defs();
@@ -187,6 +204,30 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         recheck(prog, first, &admitted, diags);
         traits::recheck_drops(prog, diags);
     }
+}
+
+/// Milestone LT2u is built (plan §38.37): a program's template given a plain
+/// view is checked as concrete code (G2) rather than refused (LT2's
+/// backstop).
+const LT2U: bool = true;
+
+/// The admitted instances of a program's templates with a plain view type
+/// argument (milestone LT2u, G2): checked as concrete code. klc's own
+/// templates outside LT2's set keep the backstop's refusal (LD617 as built).
+fn own_instances(prog: &Program, admitted: &std::collections::HashSet<FuncId>) -> Vec<FuncId> {
+    let d = prog.defs();
+    let mut ids: Vec<FuncId> = admitted
+        .iter()
+        .copied()
+        .filter(|&id| {
+            let Some((g, targs)) = &prog.funcs[id].inst else { return false };
+            let ident = crate::check::plainargs::identity(&prog.funcs[*g].name, &d);
+            let lib = prog.funcs[*g].name.starts_with('$') || prog.funcs[*g].name.starts_with("impl#") && ident.is_some();
+            !lib && targs.iter().any(|a| crate::check::plainargs::is_pva(a, &d))
+        })
+        .collect();
+    ids.sort_unstable();
+    ids
 }
 
 /// The differential recheck of the instances (milestone U, D19 as built,
@@ -211,6 +252,10 @@ fn recheck(prog: &Program, first: FuncId, admitted: &std::collections::HashSet<F
     let va = |id: FuncId| {
         let Some((t, targs)) = &prog.funcs[id].inst else { return false };
         if admitted.contains(&id) && targs.iter().any(|a| crate::check::plainargs::is_pva(a, &d)) {
+            return true;
+        }
+        // (LT2u's instances: checked as concrete code already, G2.)
+        if prog.own_instances.contains(&id) {
             return true;
         }
         prog.funcs[*t].tparams.iter().zip(targs).any(|(q, a)| {
@@ -407,7 +452,7 @@ impl Mono {
             let span = e.span;
             // (An admitted call, milestone LT2: what it makes or reaches is
             // admitted.)
-            self.cur_admitted = matches!(&e.kind, H::Call(.., c) | H::DynCall(.., c) if prog.admitted.call(*c));
+            self.cur_admitted = matches!(&e.kind, H::Call(.., c) | H::DynCall(.., c) if prog.admitted.call(*c) || prog.admitted.own(*c));
             // An associated constant (milestone I): its value.
             traits::resolve_assoc_const(prog, e, diags);
             // A trait's method (milestone W): resolved for its `Self`.
@@ -437,7 +482,7 @@ impl Mono {
         // (Every reach, made now or before: the admitted flag's edges,
         // milestone LT2, LD244.)
         if let Some(id) = r
-            && !prog.admitted.calls.is_empty()
+            && prog.admitted.any()
         {
             let by = match at {
                 By::Func(f) => Some(f),
@@ -576,7 +621,7 @@ impl Mono {
     /// instance made or reached, to a fixpoint.
     fn admitted_instances(&self, prog: &Program) -> std::collections::HashSet<FuncId> {
         let mut set: std::collections::HashSet<FuncId> = std::collections::HashSet::new();
-        if prog.admitted.calls.is_empty() {
+        if !prog.admitted.any() {
             return set;
         }
         for &(_, to, adm) in &self.reach {
@@ -628,6 +673,11 @@ impl Mono {
                 at = by;
             }
             let lib = prog.funcs[*g].name.starts_with('$') || prog.funcs[*g].name.starts_with("impl#") && ident.is_some();
+            // (A program's template: checked as concrete code, milestone
+            // LT2u G2, not refused here.)
+            if !lib && LT2U {
+                continue;
+            }
             let owning = ["$iter.IntoIter", "$iter.BoxIter"].iter().any(|k| ident.as_deref().is_some_and(|i| i.contains(&format!("for {k}::"))));
             let diag = if owning {
                 Diag::error(span, format!("not yet: `{what}` would give a plain view (`{qn} = {shown}`) beside a borrowing iterator"))

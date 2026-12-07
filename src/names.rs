@@ -104,6 +104,9 @@ pub struct FnSig {
     /// parameter (`where Bx<I.Item>: Weigh`, the verification's MAJOR 5):
     /// in force only while it is resolved and checked.
     pub local_assumptions: Vec<(Type, crate::types::TraitInst)>,
+    /// Its `T: 'a` bounds (milestone LT2u, LD604): each of its type
+    /// parameters with a lifetime's name it outlives (`static` included).
+    pub t_outlives: Vec<(ParamId, String)>,
     /// A trait function's receiver (milestone W).
     pub recv: Option<ast::Recv>,
     /// Its lifetimes (milestone LT1, plan §38.5.1): None for a function
@@ -1815,6 +1818,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 wheres: Vec::new(),
                 local_bounds: Vec::new(),
                 local_assumptions: Vec::new(),
+                t_outlives: Vec::new(),
             });
         }
     }
@@ -2231,8 +2235,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             // checked by them, not by the one-input rule (but main's E4
             // error for a view with no view parameter at all).
             let rg = regions::of_fn(&g, &dl, f, id, &params, &ret, diags);
+            // (Its `T: 'a` bounds, by parameter: milestone LT2u, LD604.)
+            let touts: Vec<(ParamId, String)> = f.t_outlives.iter().filter_map(|(n, l)| gens.iter().copied().find(|&p| g.params[p].name == *n).map(|p| (p, l.name.clone()))).collect();
             let by_regions = rg.as_ref().is_some_and(|r| r.by_regions) && !crate::types::view_sources(&params, &ret, &defs).is_some_and(|v| v.is_empty());
             g.funcs[id].regions = rg.map(std::rc::Rc::new);
+            g.funcs[id].t_outlives = touts;
             if let Some(rt) = &f.ret
                 && !static_view
                 && !by_regions
@@ -3001,6 +3008,7 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         wheres: Vec::new(),
         local_bounds: Vec::new(),
         local_assumptions: Vec::new(),
+                t_outlives: Vec::new(),
     });
 }
 

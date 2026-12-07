@@ -1,0 +1,16 @@
+// Milestone LT2u (plan §38.37): probe a09_box_str (rustc refuses it); ref (G2b: dyn_.rs:43's `box` gate replayed).
+// `box x` of a non-static str: concrete code refuses it in check/dyn_.rs's
+// `box` handler (static_str_value, :41), not in own.rs (stores_in has no
+// BoxNew arm) and not in borrow.rs (`box str` isn't view-like). In the
+// template T is opaque, so the gate is skipped. G2b's list doesn't name
+// BoxNew; G2a passes `box str` (a bare str at an E3' position, G3 'static);
+// G2c's own.rs has no arm for it. The caller's `box str` has no loans.
+fn boxit<T>(x: T) -> box T { box x }
+fn main() {
+    let s = format("hello");
+    let b = boxit(s[0..2]);
+    drop(s);
+    print(*b, "\n");
+}
+
+// error: lt2u_a09_box_str.kl:7:30: error: a `box` can't keep a `str`: it is or holds a view (plan §38.37, dyn_.rs's gate)

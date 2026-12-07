@@ -59,6 +59,10 @@ pub struct FnRegions {
     pub split: Vec<Option<Split>>,
     /// The result's, if it is a two-lifetime declaration by value.
     pub ret_split: Option<(DeclKey, [u32; 2])>,
+    /// Milestone LT2u (LD604): an instance's `T: 'a` facts, as (the class's
+    /// label, the lifetime it outlives), already in `out`; empty for a
+    /// function's own regions.
+    pub t_out: Vec<(u32, u32)>,
 }
 
 impl FnRegions {
@@ -1474,5 +1478,5 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
         }
         _ => None,
     };
-    Some(FnRegions { trait_fn, by_regions, names: w.names, own, held, ret: ret_r, out, split, ret_split })
+    Some(FnRegions { trait_fn, by_regions, names: w.names, own, held, ret: ret_r, out, split, ret_split, t_out: Vec::new() })
 }

@@ -1,0 +1,8 @@
+// Milestone LT2u (plan §38.37): probe u_s03_bound_linked_free (rustc refuses it); ref (G3: B's class routes from a).
+struct Wrap<T> { v: T }
+trait Mk<A> { fn mk(a: A) -> Self; }
+impl<A> Mk<A> for Wrap<A> { fn mk(a: A) -> Wrap<A> { Wrap { v: a } } }
+fn build<A, B: Mk<A>>(a: A) -> B { B.mk(a) }
+fn main() { let s = format("hello"); let w: Wrap<str> = build(s[0..2]); drop(s); print(w.v, "\n"); }
+
+// error: lt2u_s03_bound_linked_free.kl:5:50: error: `str` is a view, and a type parameter stands for a type that can be stored

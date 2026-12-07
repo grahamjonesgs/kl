@@ -29,14 +29,14 @@ impl Mono {
             // (A `box S` of LT-S's rule 1 holds views: milestone LT-S; a
             // `box dyn` never does, below.)
             H::BoxNew(x) if crate::types::lts_elem(&x.ty, &prog.defs()) => {}
-            H::BoxNew(x) => self.no_view_boxed(prog, &x.ty, e.span, diags),
+            H::BoxNew(x) => self.no_view_boxed(prog, &x.ty, at, e.span, diags),
             H::Unsize(x) => {
                 let (Type::DynPtr(dt, v), Type::Ptr(s, _)) = (&e.ty, &x.ty) else {
                     diags.push(Diag::error(e.span, "klc bug: a trait object made from something other than a pointer"));
                     return;
                 };
                 if *v == crate::types::View::Own {
-                    self.no_view_boxed(prog, s, e.span, diags);
+                    self.no_view_boxed(prog, s, at, e.span, diags);
                 }
                 self.vtable(prog, s, dt, at, e.span, diags);
             }
@@ -53,9 +53,18 @@ impl Mono {
 
     /// Invariant 3: what a box holds is never view-like (a static `str`
     /// aside), at every instance, an error in every build.
-    fn no_view_boxed(&mut self, prog: &Program, t: &Type, span: Span, diags: &mut Diags) {
+    fn no_view_boxed(&mut self, prog: &Program, t: &Type, at: By, span: Span, diags: &mut Diags) {
         let d = prog.defs();
         if *t != Type::Str && crate::types::view_like(t, &d) {
+            // (In an instance of a program's template given a plain view,
+            // milestone LT2u: G2e's refusal, not a klc bug.)
+            if let By::Func(f) = at
+                && prog.admitted.any()
+                && prog.funcs[f].inst.as_ref().is_some_and(|(g, ts)| !prog.funcs[*g].name.starts_with('$') && ts.iter().any(|a| crate::check::plainargs::is_pva(a, &d)))
+            {
+                diags.push(Diag::error(span, format!("a `box` can't keep {}: it is or holds a view (plan §38.37, dyn_.rs's gate)", crate::names::a_code(&crate::types::type_name(t, d, Form::Shown).to_string()))));
+                return;
+            }
             diags.push(Diag::error(span, format!("klc bug: a `box` holds a view: {}", crate::types::type_name(t, d, Form::Shown))));
         }
     }

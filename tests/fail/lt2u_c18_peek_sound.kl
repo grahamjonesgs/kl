@@ -1,0 +1,6 @@
+// Milestone LT2u (plan §38.37): probe u_c18_peek_sound (rustc accepts it); ref (G2e, D1: v06's sound form).
+struct P<T> { peeked: Option<T> }
+impl<T> P<T> { fn peek(var self) -> Option<*const T> { match self.peeked { Some(v) => Some(v), None => None } } }
+fn main() { let t = format("hello"); var p = P { peeked: Some(t[0..2]) }; match p.peek() { Some(q) => print(*q, "\n"), None => {} } }
+
+// error: lt2u_c18_peek_sound.kl:3:46: error: `str` is a view, and a type parameter stands for a type that can be stored

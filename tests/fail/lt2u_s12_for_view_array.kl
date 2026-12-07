@@ -1,0 +1,7 @@
+// Milestone LT2u (plan §38.37): probe u_s12_for_view_array (rustc refuses it); ref (G2c: own.rs at the literal, `[1]str` is E3′; the `for` view is O3).
+struct P<T> { peeked: Option<T>, arr: [1]T }
+impl<T> P<T> { fn peek(var self) -> Option<*const T> { for x in &self.arr { return Some(x); } None } }
+fn keep<T: Copy>(p: *P<T>, out: *[dyn]T) { match p.peek() { Some(q) => out.push(*q), None => {} } }
+fn main() { var g: [dyn]str = []; { let t = format("hello"); var p = P { peeked: None, arr: [t[0..2]] }; keep(&p, &g); } print(g[0], "\n"); }
+
+// error: lt2u_s12_for_view_array.kl:4:70: error: `str` is a view, and a type parameter stands for a type that can be stored

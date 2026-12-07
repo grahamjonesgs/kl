@@ -144,7 +144,7 @@ pub const MAX_NESTING: u32 = 512;
 pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<Role>) {
     let roles = vec![Role::None; tokens.len()];
     let move_decl = move_scan(&tokens);
-    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, body_depth: 0, bound_lts: Vec::new(), roles, intrinsic_next: false, depth: 0, too_deep: false, bound_subject: None, move_decl, move_names: Vec::new() };
+    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, body_depth: 0, bound_lts: Vec::new(), t_outlives: Vec::new(), roles, intrinsic_next: false, depth: 0, too_deep: false, bound_subject: None, move_decl, move_names: Vec::new() };
     let mut m = p.module();
     m.move_names = std::mem::take(&mut p.move_names);
     (m, p.roles)
@@ -191,6 +191,9 @@ struct Parser<'a> {
     /// The lifetimes named by `T: 'a` bounds since the last check
     /// (milestone LT1, LT1f-4).
     bound_lts: Vec<Ident>,
+    /// Each `T: 'a` since the last function: its type parameter's name and
+    /// the lifetime (milestone LT2u, LD604: read for plain view arguments).
+    t_outlives: Vec<(String, Ident)>,
     /// Each token's role, for the formatter.
     roles: Vec<Role>,
     /// The next function has `#[intrinsic]` (milestone H): it may end in
@@ -856,6 +859,7 @@ impl Parser<'_> {
         let name = self.ident("a function name")?;
         let mut lifetimes = Vec::new();
         self.bound_lts.clear();
+        self.t_outlives.clear();
         let generics = if self.at(&Tok::Lt) { self.generic_params(&mut lifetimes)? } else { Vec::new() };
         if let (Some(at), FnAbi::Extern(_) | FnAbi::Export(_)) = (unsafe_, abi) {
             let why = if matches!(abi, FnAbi::Extern(_)) {
@@ -935,7 +939,8 @@ impl Parser<'_> {
             // A trait's required method (milestone W).
             _ if self.at(&Tok::Semi) && matches!(of.and_then(|c| c.trait_.as_ref()), Some(TraitPart::Decl { .. })) => {
                 let at = self.bump().span;
-                let mut f = FnDecl { name, public: false, generics, lifetimes, abi, unsafe_, params, variadic, ret, wheres, body: Block { stmts: Vec::new(), tail: None, span: at }, method: None, test: None, attrs: Vec::new() };
+                let t_outlives = std::mem::take(&mut self.t_outlives);
+                let mut f = FnDecl { name, public: false, generics, lifetimes, abi, unsafe_, params, variadic, ret, wheres, t_outlives, body: Block { stmts: Vec::new(), tail: None, span: at }, method: None, test: None, attrs: Vec::new() };
                 f.method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone(), lifetimes: c.lifetimes.clone(), trait_: Some(TraitPart::Decl { provided: false }), wheres: c.wheres.clone() });
                 return Ok(f);
             }
@@ -954,7 +959,8 @@ impl Parser<'_> {
             }
         };
         let method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone(), lifetimes: c.lifetimes.clone(), trait_: c.trait_.clone(), wheres: c.wheres.clone() });
-        Ok(FnDecl { name, public: false, generics, lifetimes, abi, unsafe_, params, variadic, ret, wheres, body, method, test: None, attrs: Vec::new() })
+        let t_outlives = std::mem::take(&mut self.t_outlives);
+        Ok(FnDecl { name, public: false, generics, lifetimes, abi, unsafe_, params, variadic, ret, wheres, t_outlives, body, method, test: None, attrs: Vec::new() })
     }
 
     /// The `...` of a variadic `extern fn` (milestone Q2), next: last, and
@@ -1172,6 +1178,7 @@ impl Parser<'_> {
                     // a template's `T` holding no loans (its name checked).
                     if let Tok::Label(l) = self.peek().clone() {
                         let span = self.bump().span;
+                        self.t_outlives.push((name.name.clone(), Ident { name: l.clone(), span }));
                         self.bound_lts.push(Ident { name: l, span });
                         if !self.eat(&Tok::Plus) {
                             break;
@@ -1565,6 +1572,12 @@ impl Parser<'_> {
                 // `where T: 'a` (milestone LT1, LD115): parsed and ignored.
                 if let Tok::Label(l) = self.peek().clone() {
                     let span = self.bump().span;
+                    // (Its subject, when it is a type parameter's bare name.)
+                    if let TypeExprKind::Name(n) = &ty.kind
+                        && !n.contains('.')
+                    {
+                        self.t_outlives.push((n.clone(), Ident { name: l.clone(), span }));
+                    }
                     self.bound_lts.push(Ident { name: l, span });
                     if !self.eat(&Tok::Plus) {
                         break;

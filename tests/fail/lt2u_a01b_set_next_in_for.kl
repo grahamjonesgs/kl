@@ -1,0 +1,25 @@
+// Milestone LT2u (plan §38.37): probe a01b_set_next_in_for (rustc refuses it); ref (G8: `for`'s next, LT2's R5/R7).
+// The `for` loop's implicit `next` inside the instance grab<str, Take<Words>>
+// calls LT2's set (Take::next) with no record: own.rs's why_call routes it
+// by Take::next's template sources_of (empty: `Option<I.Item>` isn't a
+// view with I opaque), so `x` is static and the push into the E3'
+// [dyn]str passes. G3 labels `*[dyn]X`'s element 'static, so main's call
+// of grab checks nothing either.
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        if self.pos >= self.src.len { None } else { let p = self.pos; self.pos += 1; Some(self.src[p..p + 1]) }
+    }
+}
+fn grab<X, I: Iterator<Item = X>>(v: *[dyn]X, it: I) { for x in it { v.push(x); } }
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let t = format("hello");
+        grab(&g, Words { src: t[..], pos: 0 }.take(3));
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2u_a01b_set_next_in_for.kl:19:9: error: not yet: `grab` takes a writable view (`v`) and a plain view (`str`)

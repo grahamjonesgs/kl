@@ -1,0 +1,20 @@
+// Milestone LT2u (plan §38.37): probe a03_inner_id_borrow (rustc refuses it); ref (G8: borrow.rs).
+// The same gap in borrow.rs: inside the instance f<Words>, the value
+// T.parse(t[..]) views t (Words.parse's concrete routing), but the inner
+// call id(..) is routed by id's template sources_of (empty), so `w` holds
+// no loan when t is freed.
+struct Words<'a> { src: str, pos: i64 }
+trait Parse { fn parse(s: str) -> Self; }
+impl Parse for Words { fn parse(s: str) -> Words { Words { src: s, pos: 0 } } }
+trait Show { fn show(self); }
+impl Show for Words { fn show(self) { print(self.src, "\n"); } }
+fn id<T>(x: T) -> T { x }
+fn f<T: Parse + Show>() {
+    let t = format("hello");
+    let w = id(T.parse(t[..]));
+    drop(t);
+    w.show();
+}
+fn main() { f.<Words>(); }
+
+// error: lt2u_a03_inner_id_borrow.kl:17:16: error: `Words` holds a view, and a type parameter stands for a type that can be stored

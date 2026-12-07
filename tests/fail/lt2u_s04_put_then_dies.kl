@@ -1,0 +1,6 @@
+// Milestone LT2u (plan §38.37): probe u_s04_put_then_dies (rustc refuses it); ref (G5: the flow joins x into all).
+struct L<'a> { s: str }
+fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
+fn main() { var all: [dyn]L = []; { let s = format("ab"); put(&all, L { s: s[..] }); } print(all[0].s, "\n"); }
+
+// error: lt2u_s04_put_then_dies.kl:3:59: error: not yet: `put` takes a writable view (`v`) and a plain view (`L`)

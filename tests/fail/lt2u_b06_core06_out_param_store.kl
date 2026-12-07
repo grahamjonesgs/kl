@@ -1,0 +1,19 @@
+// Milestone LT2u (plan §38.37): probe b06_core06_out_param_store (rustc refuses it); ref (G2d: F1 (f)/(b) at the instance).
+// A store effect R4 misses: the stored T is made by T's trait `impl` from
+// `s`, a parameter that doesn't mention T, so R4's "another parameter
+// mentions P" doesn't hold; the template writes a Words viewing t into the
+// caller's w (a setter, LT1+'s), and the caller's w gains no loan of t.
+struct Words<'a> { src: str, pos: i64 }
+trait Parse { fn parse(s: str) -> Self; }
+impl Parse for Words { fn parse(s: str) -> Words { Words { src: s, pos: 0 } } }
+fn set<T: Parse>(out: *T, s: str) { *out = T.parse(s); }
+fn main() {
+    var w = Words { src: "static", pos: 0 };
+    {
+        let t = format("hello");
+        set(&w, t[..]);
+    }
+    print(w.src, "\n");
+}
+
+// error: lt2u_b06_core06_out_param_store.kl:13:9: error: not yet: `set` takes a writable view (`out`) and a plain view (`Words`)

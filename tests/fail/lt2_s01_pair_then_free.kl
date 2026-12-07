@@ -7,4 +7,4 @@ fn main() {
     print(p.a, "\n");
 }
 
-// error: lt2_s01_pair_then_free.kl:5:13: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_s01_pair_then_free.kl:5:13: error: not yet: `mk` would take or give `Pair<str>`, a generic type of yours holding a plain view

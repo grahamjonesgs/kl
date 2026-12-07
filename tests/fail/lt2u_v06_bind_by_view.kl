@@ -1,0 +1,24 @@
+// Milestone LT2u (plan §38.37): probe v06_bind_by_view (rustc refuses it); ref (G2e: a by-view binding into a non-E3′ place, D1).
+// A binding mode is a typing-time decision kept from the template (LD632):
+// with T opaque, `Some(v)` on the place `self.peeked` binds `v` by view, a
+// `*const T`. In peek<str>, `v: *const str` views the non-static str that
+// the marked view struct P<str> holds (`t`'s text). G3 calls a bare str at
+// the whole target of `*const` 'static (E3'), so G2a's F8 row (LD633) passes
+// `*const str`, and LD633's G2b rows cover `&` (A1-A5), not pattern
+// bindings. In keep<str>, own.rs reads `*q` as static (no Deref arm, no F9
+// in instances), and the push into the E3' `[dyn]str` passes. keep's `out`
+// is 'static (E3'), so main's call of keep gets no flow.
+struct P<T> { peeked: Option<T> }
+impl<T> P<T> { fn peek(var self) -> Option<*const T> { match self.peeked { Some(v) => Some(v), None => None } } }
+fn keep<T: Copy>(p: *P<T>, out: *[dyn]T) { match p.peek() { Some(q) => out.push(*q), None => {} } }
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let t = format("hello");
+        var p = P { peeked: Some(t[0..2]) };
+        keep(&p, &g);
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2u_v06_bind_by_view.kl:17:17: error: `str` is a view, and a type parameter stands for a type that can be stored

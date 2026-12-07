@@ -1,0 +1,21 @@
+// Milestone LT2u (plan §38.37): probe b05_core05_assoc_ctor_static (rustc refuses it); ref (G2d: T.Out takes 'T).
+// R7's call arm through an associated type: T = Words (a PVA, named by the
+// turbofish), f's result T.Out is str after substitution, made by Words'
+// concrete `impl` from `s`. R5's shared set is empty (s doesn't mention T),
+// so R7 calls the result static ("every shared argument is a static str",
+// vacuously), and borrow.rs gives it no loans: it is pushed into the
+// static [dyn]str g and printed after t is freed.
+struct Words<'a> { src: str, pos: i64 }
+trait Mk { type Out; fn mk(s: str) -> Self.Out; }
+impl Mk for Words { type Out = str; fn mk(s: str) -> str { s } }
+fn f<T: Mk>(s: str) -> T.Out { T.mk(s) }
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let t = format("hello");
+        g.push(f.<Words>(t[..]));
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2u_b05_core05_assoc_ctor_static.kl:15:19: error: `Words` holds a view, and a type parameter stands for a type that can be stored

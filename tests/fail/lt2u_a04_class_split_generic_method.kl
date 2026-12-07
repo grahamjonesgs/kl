@@ -1,0 +1,19 @@
+// Milestone LT2u (plan §38.37): probe a04_class_split_generic_method (rustc refuses it); ref (main's impl check).
+// G3's classes: A and B are linked by no bound (A: Conv, B: AsStr), so
+// they get labels 'A and 'B apart; yet A.from_any(b) builds the A from b
+// through a generic trait method's bound (X: AsStr).
+struct Words<'a> { src: str, pos: i64 }
+struct Src<'a> { s: str }
+trait AsStr { fn as_str(self) -> str; }
+impl AsStr for Src { fn as_str(self) -> str { self.s } }
+trait Conv { fn from_any<X: AsStr>(x: X) -> Self; }
+impl Conv for Words { fn from_any<X: AsStr>(x: X) -> Words { Words { src: x.as_str(), pos: 0 } } }
+fn f<A: Conv, B: AsStr>(b: B) -> A { A.from_any(b) }
+fn main() {
+    let t = format("hello");
+    let w: Words = f(Src { s: t[..] });
+    drop(t);
+    print(w.src, "\n");
+}
+
+// error: lt2u_a04_class_split_generic_method.kl:9:62: error: `Words.from_any` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `Words.from_any` returns

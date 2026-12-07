@@ -1,0 +1,18 @@
+// Milestone LT2u (plan §38.37): probe b07_core07_view_instance_drop (rustc refuses it); ref (G4: drop is a use).
+// R6 refuses a PVA only for a type with its own Drop. Wrap<D> has none, but
+// its glue runs D's Drop, which reads D's view. borrow.rs's drop-as-use
+// (drop_uses) is gated on types::holds_held, which takes view structs, rule
+// 1 owners, tuples, Option and Result, but not a program's generic struct
+// instance (V-a's view instance): w's drop at the block's end is no use,
+// so drop(s) is accepted and D.drop prints freed text.
+struct D<'a> { s: str }
+impl Drop for D { fn drop(var self) { print(self.s, "\n"); } }
+struct Wrap<T> { v: T }
+fn wrap<T>(x: T) -> Wrap<T> { Wrap { v: x } }
+fn main() {
+    let s = format("hello");
+    let w = wrap(D { s: s[0..2] });
+    drop(s);
+}
+
+// error: lt2u_b07_core07_view_instance_drop.kl:13:13: error: not yet: `wrap` would take or give `Wrap<D>`, a generic type of yours holding a plain view

@@ -763,6 +763,13 @@ impl FnChecker<'_> {
                 ok &= r;
                 continue;
             }
+            // Into a program's template (milestone LT2u, G1).
+            if let Some(at) = &at
+                && let Some(r) = self.admit_own(at, t, gens, targs, span)
+            {
+                ok &= r;
+                continue;
+            }
             ok &= self.g.type_arg_ok(t, span, self.diags);
         }
         self.g.lib_callee.set(false);

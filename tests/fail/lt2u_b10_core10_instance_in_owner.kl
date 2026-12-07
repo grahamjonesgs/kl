@@ -1,0 +1,17 @@
+// Milestone LT2u (plan §38.37): probe b10_core10_instance_in_owner (rustc refuses it); ref (G4: [dyn]Wrap<str> a rule 1 owner).
+// A PVA inside an owner's element but not the whole element: T in
+// [dyn]Wrap<T> is at neither of R3's contexts (the path crosses [dyn]'s
+// element, so not carrying; T isn't the whole element, so not storage), and
+// R3's (a)-(c) don't fire. [dyn]Wrap<str> isn't a rule 1 owner (lts_elem
+// excludes V-a view instances) and so isn't view-like: the caller's v has
+// no loans, and drop(s) is accepted.
+struct Wrap<T> { v: T }
+fn wrapall<T>(x: T) -> [dyn]Wrap<T> { var v: [dyn]Wrap<T> = []; v.push(Wrap { v: x }); v }
+fn main() {
+    let s = format("hello");
+    let v = wrapall(s[0..2]);
+    drop(s);
+    print(v[0].v, "\n");
+}
+
+// error: lt2u_b10_core10_instance_in_owner.kl:11:13: error: not yet: `wrapall` would take or give `Wrap<str>`, a generic type of yours holding a plain view

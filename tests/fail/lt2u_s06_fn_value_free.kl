@@ -1,0 +1,5 @@
+// Milestone LT2u (plan §38.37): probe u_s06_fn_value_free (rustc refuses it); ref (G6: LD36 routes the argument).
+fn id<T>(x: T) -> T { x }
+fn main() { let f = id.<str>; let s = format("hello"); let t = f(s[0..2]); drop(s); print(t, "\n"); }
+
+// error: lt2u_s06_fn_value_free.kl:2:25: error: `str` is a view, and a type parameter stands for a type that can be stored

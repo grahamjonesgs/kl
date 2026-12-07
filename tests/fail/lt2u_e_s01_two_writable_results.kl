@@ -1,0 +1,5 @@
+// Milestone LT2u (plan §38.37): probe e_s01_two_writable_results (rustc refuses it); ref (LT2u-e: E3, children of `&n`).
+fn id<T>(x: T) -> T { x }
+fn main() { var n = 1; let p = id(&n); let q = id(&n); *p = 2; *q = 3; print(n, "\n"); }
+
+// error: lt2u_e_s01_two_writable_results.kl:2:32: error: `*i64` is a view, and a type parameter stands for a type that can be stored

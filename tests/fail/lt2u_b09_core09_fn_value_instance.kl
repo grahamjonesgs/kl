@@ -1,0 +1,16 @@
+// Milestone LT2u (plan §38.37): probe b09_core09_fn_value_instance (rustc refuses it); ref (G2c at one<str>).
+// s21 (refused at the call by R3a) through a function value of the
+// instance: R3 is applied at B1 (calls) and B2 (types with a PVA
+// argument); `one.<str>` / `let f: fn(str) -> [dyn]str = one` is neither.
+// The indirect call routes view arguments (LD36) only into a view-like
+// result; [dyn]str isn't one, and own.rs reads v[0] as static.
+fn one<T>(x: T) -> [dyn]T { var v: [dyn]T = []; v.push(x); v }
+fn main() {
+    let f = one.<str>;
+    let s = format("hello");
+    let v = f(s[0..2]);
+    drop(s);
+    print(v[0], "\n");
+}
+
+// error: lt2u_b09_core09_fn_value_instance.kl:8:18: error: `str` is a view, and a type parameter stands for a type that can be stored

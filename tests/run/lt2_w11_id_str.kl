@@ -1,0 +1,9 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
+fn id<T>(x: T) -> T { x }
+fn main() {
+    let s = format("hello");
+    let t = id(s[0..2]);
+    print(t, "\n");
+}
+
+// out: he

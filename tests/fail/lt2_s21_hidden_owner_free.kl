@@ -6,4 +6,4 @@ fn main() {
     print(v[0], "\n");
 }
 
-// error: lt2_s21_hidden_owner_free.kl:4:13: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_s21_hidden_owner_free.kl:1:56: error: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long

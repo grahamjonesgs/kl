@@ -1,3 +1,4 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
 // Milestone V-b1 (plan §37.16, probe q20): `id(Rest { s: a })`, `fn id<T>`.
 // V-b: REF in b1 (U); acc b2 `one`; rustc: same.
 
@@ -9,4 +10,4 @@ fn main() {
     print(r.s, "\n");
 }
 
-// error: `Rest` holds a view, and a type parameter stands for a type that can be stored
+// out: one

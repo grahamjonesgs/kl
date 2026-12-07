@@ -1,3 +1,4 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
 struct S<'a> { f: str, n: i64 }
 fn id<T>(x: T) -> T { x }
 fn main() {
@@ -8,4 +9,4 @@ fn main() {
     print(w[0].f, "\n");
 }
 
-// error: lt2_w14_owner_of_views_id.kl:7:13: error: `[dyn]S` holds a view, and a type parameter stands for a type that can be stored
+// out: hello src

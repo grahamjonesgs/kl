@@ -1,0 +1,12 @@
+// Milestone LT2u (plan §38.37): probe r_c04_map_to_view (rustc accepts it); ref (LD17: later, LD615).
+// Cost: a closure returning a view (LD17), e.g. projecting a field through map
+// (Rust: people.iter().map(|p| &p.name)). Shown here in concrete code.
+struct P { name: String, age: i64 }
+fn main() {
+    var ps: [dyn]P = [];
+    ps.push(P { name: format("ann"), age: 3 });
+    let f = |p: *const P| p.name[..];
+    print(f(&ps[0]), "\n");
+}
+
+// error: lt2u_c04_map_to_view.kl:7:27: error: a closure can't return a view in Kl yet (this one would return a `str`): return an index, a copy or an owned value

@@ -1,0 +1,16 @@
+// Milestone LT2u (plan §38.37): probe a02_inner_id_static (rustc refuses it); ref (G8: id<str> by its G3 regions; own.rs).
+// G7 and G3 are stated for calls with an `Own` admission only. Inside the
+// instance one<str>, the inner call id(x) was made in the template (T
+// opaque), so it has no record: own.rs's why_call routes it by id's
+// template sources_of (empty), calls the str static, and the push into
+// the E3' [dyn]str passes; G3 labels the result [dyn]T 'static.
+fn id<T>(x: T) -> T { x }
+fn one<T>(x: T) -> [dyn]T { var v: [dyn]T = []; v.push(id(x)); v }
+fn main() {
+    let s = format("hello");
+    let v = one(s[0..2]);
+    drop(s);
+    print(v[0], "\n");
+}
+
+// error: lt2u_a02_inner_id_static.kl:7:56: error: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long

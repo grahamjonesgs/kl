@@ -1,0 +1,7 @@
+// Milestone LT2u (plan §38.37): probe u_s10_iflet_bind_view (rustc refuses it); ref (G2e, D1: `if let`).
+struct P<T> { peeked: Option<T> }
+impl<T> P<T> { fn peek(var self) -> Option<*const T> { if let Some(v) = self.peeked { return Some(v); } None } }
+fn keep<T: Copy>(p: *P<T>, out: *[dyn]T) { match p.peek() { Some(q) => out.push(*q), None => {} } }
+fn main() { var g: [dyn]str = []; { let t = format("hello"); var p = P { peeked: Some(t[0..2]) }; keep(&p, &g); } print(g[0], "\n"); }
+
+// error: lt2u_s10_iflet_bind_view.kl:4:70: error: `str` is a view, and a type parameter stands for a type that can be stored

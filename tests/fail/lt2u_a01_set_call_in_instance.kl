@@ -1,0 +1,23 @@
+// Milestone LT2u (plan §38.37): probe a01_set_call_in_instance (rustc refuses it); ref (G8: an inner set call routed as LT2's admitted call).
+// An Own instance calling LT2's set (Iterator.last) on a PVA made inside
+// the instance from a local: the inner call has no LT2 record (it is in a
+// template) and no Own record, so it is routed by last's template
+// sources_of, which is empty for `Option<Self.Item>`.
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        if self.pos >= self.src.len { None } else { let p = self.pos; self.pos += 1; Some(self.src[p..p + 1]) }
+    }
+}
+trait Parse { fn parse(s: str) -> Self; }
+impl Parse for Words { fn parse(s: str) -> Words { Words { src: s, pos: 0 } } }
+fn lastof<X: Display, I: Iterator<Item = X> + Parse>() {
+    let t = format("hello");
+    let m = I.parse(t[..]).last();
+    drop(t);
+    match m { Some(x) => print(x, "\n"), None => {} }
+}
+fn main() { lastof.<str, Words>(); }
+
+// error: lt2u_a01_set_call_in_instance.kl:20:21: error: `str` is a view, and a type parameter stands for a type that can be stored

@@ -1,0 +1,26 @@
+// Milestone LT2u (plan §38.37): probe v05_r9_fn_value (rustc refuses it); ref (G8: the literal gate replayed, LD648).
+// LD648 gives R9's record to a set call's *closure* arguments in an
+// instance. LT2's r9_args (plainargs.rs:611-625) also refuses any R9
+// argument that isn't a closure written at the call (v04: main's "give
+// `filter` a closure written here, not `keepit`"); LD648 doesn't replay
+// that. Here F = fn(*const str) -> bool reaches `filter` inside
+// apply<Words, F>; keepit reads `*w` as an E3 'static pointee.
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        if self.pos >= self.src.len { None } else { let p = self.pos; self.pos += 1; Some(self.src[p..p + 1]) }
+    }
+}
+var G: [dyn]str = [];
+fn keepit(w: *const str) -> bool { G.push(*w); true }
+fn apply<I: Iterator, F: FnMut(*const I.Item) -> bool>(it: I, f: F) -> i64 { it.filter(f).count() }
+fn main() {
+    {
+        let t = format("hello");
+        apply(Words { src: t[..], pos: 0 }, keepit);
+    }
+    print(G[0], "\n");
+}
+
+// error: lt2u_v05_r9_fn_value.kl:16:78: error: not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as built)

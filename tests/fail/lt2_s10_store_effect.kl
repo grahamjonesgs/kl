@@ -8,4 +8,4 @@ fn main() {
     print(ws[0], "\n");
 }
 
-// error: lt2_s10_store_effect.kl:6:9: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_s10_store_effect.kl:6:9: error: not yet: `put` takes a writable view (`v`) and a plain view (`str`)

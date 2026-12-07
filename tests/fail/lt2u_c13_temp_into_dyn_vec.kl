@@ -1,0 +1,5 @@
+// Milestone LT2u (plan §38.37): probe u_c13_temp_into_dyn_vec (rustc accepts it); ref (G2c: E3′, a non-static [dyn]str; LT2x).
+fn count<T: Copy>(x: T) -> i64 { var v: [dyn]T = []; v.push(x); v.push(x); v.len }
+fn main() { let s = format("hello"); print(count(s[0..2]), "\n"); }
+
+// error: lt2u_c13_temp_into_dyn_vec.kl:1:61: error: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long

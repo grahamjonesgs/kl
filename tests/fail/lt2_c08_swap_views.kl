@@ -8,4 +8,4 @@ fn main() {
     print(x.s, y.s, "\n");
 }
 
-// error: lt2_c08_swap_views.kl:7:5: error: `L` holds a view, and a type parameter stands for a type that can be stored
+// error: lt2_c08_swap_views.kl:7:5: error: not yet: `sw` takes a writable view (`a`) and a plain view (`L`)

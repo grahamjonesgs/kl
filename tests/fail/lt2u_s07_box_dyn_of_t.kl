@@ -1,0 +1,8 @@
+// Milestone LT2u (plan §38.37): probe u_s07_box_dyn_of_t (rustc refuses it); ref (G2b: LT-S rule 2 at the instance).
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len } }
+fn keep<T: Show>(x: T) -> box dyn Show { box x }
+fn main() { let t = format("abc"); let b = keep(Rest { s: t[..], n: 0 }); drop(t); print(b.show(), "\n"); }
+
+// error: lt2u_s07_box_dyn_of_t.kl:4:42: error: a `box` can't keep a `Rest`: it is or holds a view (plan §38.37, dyn_.rs's gate)

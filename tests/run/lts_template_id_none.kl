@@ -1,3 +1,4 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
 // Milestone LT-S (plan §38.5.11), the boundary corpus: `b_template_id_none`.
 // U: a view-like type argument (LT-S keeps U's refusal; LT2 lifts it)
 // rustc: acc hello src.
@@ -14,4 +15,4 @@ fn main() {
     print(w[0].f, "\n");
 }
 
-// error: `[dyn]S` holds a view, and a type parameter stands for a type that can be stored
+// out: hello src

@@ -1,0 +1,19 @@
+// Milestone LT2u (plan §38.37): probe a06_static_bound_inner (rustc refuses it); ref (G8: LD31 on keep<str>'s regions).
+// `T: 'static` is read only in an Own call's regions (G3, LD604). keep<str>,
+// an inner instance of outer<str>, is G2-checked with 'T: 'static, so own.rs
+// reads its `x` as static (own.rs:87) and lets it into the E3' [dyn]str.
+// outer's inner call keep(v, x) has no Own record: it is routed by keep's
+// template regions, where `T: 'static` is ignored (LD235), so no LD31
+// check is made there, nor at main's call of outer (whose T has no bound).
+fn keep<T: 'static>(v: *[dyn]T, x: T) { v.push(x); }
+fn outer<T>(v: *[dyn]T, x: T) { keep(v, x); }
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let s = format("hello");
+        outer(&g, s[0..2]);
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2u_a06_static_bound_inner.kl:13:9: error: not yet: `outer` takes a writable view (`v`) and a plain view (`str`)

@@ -1,3 +1,4 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
 fn count_all<I: Iterator>(it: I) -> i64 {
     var n = 0;
     for _ in it { n += 1; }
@@ -9,4 +10,4 @@ fn main() {
     print(count_all(v.iter()), "\n");
 }
 
-// error: lt2_w12_count_generic.kl:9:11: error: `iter.Iter<i64>` holds a view, and a type parameter stands for a type that can be stored
+// out: 3

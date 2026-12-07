@@ -1,0 +1,23 @@
+// Milestone LT2u (plan §38.37): probe b01_core01_tuple_owner_static_in (rustc refuses it); ref (G2c: own.rs, E3′ at the instance).
+// R3a's "static in, static out": T = str appears in the parameter only
+// inside an owner's tuple element (neither a carrying context nor a bare
+// storage one), so R3a accepts the [dyn]T result; but a [dyn](str, i64)
+// is LT-S's rule 1 owner, holding non-static strs, so the [dyn]str result's
+// strs aren't static, and the caller's [dyn]str isn't view-like (no loans).
+fn firsts<T: Copy>(xs: [dyn](T, i64)) -> [dyn]T {
+    var v: [dyn]T = [];
+    for i in 0..xs.len { v.push(xs[i].0); }
+    v
+}
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let s = format("hello");
+        var ps: [dyn](str, i64) = [];
+        ps.push((s[0..2], 1));
+        g = firsts(ps);
+    }
+    print(g[0], "\n");
+}
+
+// error: lt2u_b01_core01_tuple_owner_static_in.kl:8:33: error: can't store this str in a [dyn]str array: it views the str a (str, i64) holds, which may not live as long

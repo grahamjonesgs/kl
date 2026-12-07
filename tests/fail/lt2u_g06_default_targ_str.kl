@@ -1,0 +1,18 @@
+// Milestone LT2u (plan §38.37): probe r_g06_default_targ_str (no Rust twin); ref (LD606).
+// main: a trait's default type argument that is a view (A = str), taken by an impl
+// header that writes no argument: does U's gate see it?
+trait Conv<A = str> {
+    fn conv(self, a: A) -> i64;
+}
+struct X { n: i64 }
+impl Conv for X {
+    fn conv(self, a: str) -> i64 { a.len + self.n }
+}
+fn use_it<T: Conv>(t: T) -> i64 { t.conv("abc") }
+fn main() {
+    let x = X { n: 1 };
+    let s = format("hello");
+    print(x.conv(s[0..2]), " ", use_it(X { n: 2 }), "\n");
+}
+
+// error: lt2u_g06_default_targ_str.kl:3:16: error: `str` is a view, and a type parameter stands for a type that can be stored

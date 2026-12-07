@@ -331,6 +331,7 @@ pub(super) fn trait_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDec
         wheres: Vec::new(),
         local_bounds: Vec::new(),
         local_assumptions: Vec::new(),
+                t_outlives: Vec::new(),
     });
 }
 
@@ -379,6 +380,7 @@ pub(super) fn impl_method(g: &mut Globals, f: &ast::FnDecl, md: &ast::MethodDecl
         wheres: Vec::new(),
         local_bounds: Vec::new(),
         local_assumptions: Vec::new(),
+                t_outlives: Vec::new(),
     });
 }
 

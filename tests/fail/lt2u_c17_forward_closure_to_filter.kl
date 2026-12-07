@@ -1,0 +1,12 @@
+// Milestone LT2u (plan §38.37): probe u_c17_forward_closure_to_filter (rustc accepts it); ref (G8: LT2's literal gate, plainargs.rs:625, replayed; LD648).
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        if self.pos >= self.src.len { None } else { let p = self.pos; self.pos += 1; Some(self.src[p..p + 1]) }
+    }
+}
+fn apply<I: Iterator, F: FnMut(*const I.Item) -> bool>(it: I, f: F) -> i64 { it.filter(f).count() }
+fn main() { let t = format("hello"); print(apply(Words { src: t[..], pos: 0 }, |w: *const str| (*w)[0] > 104), "\n"); }
+
+// error: lt2u_c17_forward_closure_to_filter.kl:8:78: error: not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as built)

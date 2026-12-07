@@ -6,4 +6,5 @@ fn main() {
     f();
 }
 
-// error: lt2_s06_box_dyn_fn_capture.kl:4:13: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_s06_box_dyn_fn_capture.kl:1:53: error: a `box` can't keep a `{closure@lt2_s06_box_dyn_fn_capture.kl:1:57}`: it is or holds a view (plan §38.37, dyn_.rs's gate)
+// error: lt2_s06_box_dyn_fn_capture.kl:1:53: error: a `box` can't keep a `{closure@lt2_s06_box_dyn_fn_capture.kl:1:57}`: it is or holds a view (plan §38.37, dyn_.rs's gate)
