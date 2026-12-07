@@ -1,0 +1,12 @@
+// Milestone LT1+ (plan §38.35): LT1p-c's built review, B2: `swap(&a, &b)` of two F8 forms moves their loans; rustc refuses (E0597).
+fn main() {
+    var s: str = "lit";
+    {
+        let t = format("tt");
+        var y: str = t[..];
+        swap(&s, &y);
+    }
+    print(s, "\n");
+}
+
+// error: `t` is dropped here, at the end of its block, while a view of it is in use

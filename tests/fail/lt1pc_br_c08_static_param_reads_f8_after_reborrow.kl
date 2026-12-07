@@ -1,0 +1,16 @@
+// Milestone LT1+ (plan §38.35): LT1p-c's built review, B1: `&*q` of an F8 view is an F8 view (the walk fails closed); rustc refuses (E0597).
+// reborrow &*q given to a parameter whose pointee is 'static: callee reads it as static
+fn keep(p: *str) -> str { *p }
+var G: str = "";
+fn main() {
+    {
+        let t = format("dangle");
+        var x: str = t[..];
+        G = keep(&*&x);
+    }
+    let u = format("zzzzzz");
+    print(G, "\n");
+    drop(u);
+}
+
+// error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and this parameter's doesn't

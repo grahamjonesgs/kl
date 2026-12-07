@@ -108,6 +108,16 @@ pub struct Program {
     /// Milestone LT1+ (F9, LD543): each function's F8 locals (its F8
     /// parameters and the locals given F8 views), by the walk (check/f8walk.rs).
     pub f8_locals: std::collections::HashMap<usize, std::collections::BTreeSet<usize>>,
+    /// Milestone LT1+ (F8, LD720 as LT1p-c7 scoped it): the functions
+    /// (templates) where an F8 view may be: one with an F8 form, an F8
+    /// parameter or result, or a call of a function with an F8 position.
+    /// `Defs::f8` is on only while borrow.rs checks one of them
+    /// (`with_f8`), so an F8 form leaves every other function as main
+    /// checks it.
+    pub f8_fns: std::collections::HashSet<usize>,
+    /// `Defs::f8` now (`with_f8`): false outside borrow.rs's check of an
+    /// F8 function.
+    pub f8_on: std::cell::Cell<bool>,
 }
 
 /// A call's id (milestone LT2, plan §38.29.13.1, LD249): the checker gives
@@ -484,7 +494,22 @@ impl Program {
     }
 
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits, f8: self.f8 }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits, f8: self.f8_on.get() }
+    }
+
+    /// Is function `id` (an instance: its template) one where an F8 view
+    /// may be (milestone LT1+, LD720, `f8_fns`)?
+    pub fn f8_fn(&self, id: usize) -> bool {
+        self.f8 && self.f8_fns.contains(&self.funcs.get(id).and_then(|f| f.inst.as_ref()).map_or(id, |(t, _)| *t))
+    }
+
+    /// `k` run with `Defs::f8` on exactly when `id` is an F8 function
+    /// (milestone LT1+, LD720): borrow.rs's check of one function.
+    pub fn with_f8<R>(&self, id: usize, k: impl FnOnce() -> R) -> R {
+        let old = self.f8_on.replace(self.f8_fn(id));
+        let r = k();
+        self.f8_on.set(old);
+        r
     }
 
     /// The `impl`'s function a call of trait method `f` reaches when its

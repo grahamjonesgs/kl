@@ -47838,6 +47838,64 @@ against 951e844 (on 2b19785); kits from e412d59: target/kl-board and
 target/kl-board-checked (1,790 MANIFEST lines each),
 target/kl-native.tar.gz.
 
+#### 38.35.19 LT1p-c7: LT1p-c's built review, the BLOCKERs and MAJORs
+
+Review: ~/.cache/kl-lt1pc-built-review/review1.md (on e6c33f8: 2 BLOCKER,
+2 MAJOR, 4 MINOR, 3 NIT; the governing rule held). The supervisor's
+rulings: fail closed wherever in doubt.
+
+- **B1, `&*q` past LD532's walk** (p01–p04, c08: a use after free). The
+  walk read every view it didn't recognise as static storage. Now it
+  **fails closed** (LD731): in a function where an F8 view may be, a view
+  of an F8 pointee's type is an F8 view unless it is recognisably static
+  storage's. `&*q` (`f8_form` leaves it to the walk, so main's reborrow is
+  untouched) is what `q` is; own.rs's F9 reads through the same predicate
+  (`check::f8_value`), so `G = *(&*q)` is refused too. A reborrow of a
+  storage view stays one (`let g = &H; rd(&*g)`).
+- **B2, `swap(&a, &b)` of F8 forms moved no loans** (h08, h08d, h08e,
+  h08g, a04). `swap_views` now takes F8 pointees by F8's own predicate
+  (LD733): the two locals' values and loans change places, as view
+  structs' do. Both alive is accepted (w07's local twin, as rustc).
+- **M3, `Defs::f8` was program-wide** (a dead F8 function refused
+  lifetimes_static; l06c, l09, l10). Scoped per function (LD732): the walk
+  marks each function where an F8 view may be (`Program::f8_fns`: an F8
+  position, an F8 form, a call or value of a function with an F8
+  position); borrow.rs turns `Defs::f8` on only while it checks one
+  (`Program::with_f8`). Every other function is checked as main checks
+  it. Inside an F8 function, `for w in &ws` over an owner of F8 pointees
+  (`[dyn]str`, `[2]str`, `*const [dyn]str`) gives `w` an empty held set
+  (LD722: the owner holds static text), or, in an LT2x active function,
+  the element's loans (l06 accepted).
+- **M4, the debug recheck of generic instances** (g02). own.rs's F8 locals
+  are keyed by the template (an instance's locals are its template's);
+  LD721's test in borrow.rs takes the function's id, not a search by
+  address that defaulted to "static" (LD734). g02 is accepted by release
+  and debug, as rustc.
+
+Tests: tests/fail lt1pc_br_p01–p04, c08, h08, h08d, h08e, h08g, a04, and
+lt1pc_c7_b1_* (a reborrow twice, through a join, a block, a copied local,
+read into a global) and lt1pc_c7_b2_* (a tuple swap, `s` used after `y`'s
+text is freed); tests/run lt1pc_br_g02, l06, l06c, l10, m3_dead_f8_fn
+(lifetimes_static with the dead F8 function), lt1pc_c7_b2_swap_locals_ok,
+lt1pc_c7_b1_reborrow_ok and _storage_ok, lt1pc_c7_m3_for_ref_static_then_push.
+
+- **LD731.** The F8 walk fails closed: static storage is only `&` of a
+  global, of a plain struct's field or of an owner's element, `&*q` of
+  such a `q`, a local given only those, a call at a non-F8 result, a
+  field or element read from a value, a function value's call, a `loop`'s
+  value. Why: B1 lived in the gap between four definitions of "static
+  storage"; anything else is followed as an F8 view, and refused where an
+  F8 view can't go.
+- **LD732.** `Defs::f8` per function (`f8_fns`). Why: an F8 form must not
+  change the verdict or the text of unrelated code (M3). An F8 view can't
+  reach a function outside the set: each way in (a capture, a global, a
+  struct, a non-F8 parameter, a function value) is refused by the walk (LD532).
+- **LD733.** `swap` of two F8 forms moves their loans (F8's predicate, not
+  `holds_held`). Why: B2; the swap is then a view struct's swap.
+- **LD734.** F8's per-function facts are keyed by the template (own.rs) or
+  by the function's id (borrow.rs). Why: M4; a missing entry read as
+  "static" failed open.
+
 ### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers; LT2x-0c, the verification's)
 
 *Design only, on `lt2x` from main 835d094. LT2x-0 (efa32b9) was

@@ -11,10 +11,20 @@
 //! value goes to. Anywhere else (a closure's capture, a tuple, `Option`,
 //! variant or struct literal, an indirect or `dyn` call, a call at a
 //! `'static` position, a cast, a `break` value, a global) it is refused.
-//! A view of static storage (any other view of an F8 pointee type) may not
-//! go where an F8 view must (LD542, LD544): a writable F8 parameter, a
-//! writable F8 result, an F8 local, the other side of an F8 view's `swap`,
-//! or an arm of a join whose other arm is an F8 view.
+//! A view of static storage may not go where an F8 view must (LD542,
+//! LD544): a writable F8 parameter, a writable F8 result, an F8 local, the
+//! other side of an F8 view's `swap`, or an arm of a join whose other arm
+//! is an F8 view.
+//!
+//! Fail closed (LT1p-c7, the built review's B1): in a function where an
+//! F8 view may be (`origin`), a value of an F8 pointee's view type is an
+//! F8 view unless it is recognisably a view of static storage (`storage`):
+//! `&` of a global, of a plain struct's field or of an owner's element, a
+//! local only ever given such views, a call at a non-F8 result position, a
+//! field or element read from a value (which no F8 view may enter), `&*q`
+//! of such a `q`. So `&*q` of an F8 view `q` is an F8 view. In any other
+//! function no F8 view can be (each way in is refused), and every such
+//! value is static storage, as main reads it.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -78,10 +88,39 @@ enum Ctx {
     Other,
 }
 
+/// Does function `g`'s signature have an F8 position (a parameter or the
+/// result)?
+fn has_f8_pos(prog: &Program, g: usize) -> bool {
+    ret_f8(prog, g).is_some() || (0..prog.funcs[g].params.len()).any(|k| param_f8(prog, g, k).is_some())
+}
+
+/// Can an F8 view be in function `id` (LT1p-c7, LD720 scoped): it has an
+/// F8 position, an F8 form, or a call or value of a function with one.
+/// (`pos`: `has_f8_pos` of each function.)
+fn origin(prog: &Program, id: usize, pos: &[bool]) -> bool {
+    let f = &prog.funcs[id];
+    if pos[id] {
+        return true;
+    }
+    let mut found = false;
+    crate::own::walk_block(
+        &f.body,
+        &mut |e| match &e.kind {
+            H::AddrOf(_) if prog.f8_forms.contains(&(e.span.lo, e.span.hi)) => found = true,
+            H::Call(g, ..) | H::FuncRef(g, _) | H::DynCall(g, ..) if pos.get(*g).copied().unwrap_or(false) => found = true,
+            _ => {}
+        },
+        &mut |_| {},
+    );
+    found
+}
+
 struct Walk<'p> {
     prog: &'p Program,
     f: usize,
     locals: BTreeSet<usize>,
+    /// An F8 view may be in this function (`origin`).
+    on: bool,
     out: Vec<Diag>,
 }
 
@@ -90,24 +129,50 @@ impl Walk<'_> {
         defs(self.prog)
     }
 
-    /// Is `e`'s value an F8 view (a transparent node: any of its values)?
+    /// Is `e`'s value an F8 view (a join: any of its values)? Fail closed:
+    /// any view of an F8 pointee's type that isn't recognisably static
+    /// storage.
     fn is_f8(&self, e: &hir::Expr) -> bool {
-        match &e.kind {
-            H::AddrOf(_) => self.prog.f8_forms.contains(&(e.span.lo, e.span.hi)),
-            H::Local(id) => self.locals.contains(id),
-            H::Call(g, _, _, _) => ret_f8(self.prog, *g).is_some(),
-            H::Temp(x, _) => self.is_f8(x),
-            H::Block(b) => b.tail.as_ref().is_some_and(|t| self.is_f8(t)),
-            H::If(_, t, els) => t.tail.as_ref().is_some_and(|x| self.is_f8(x)) || els.as_ref().is_some_and(|x| self.is_f8(x)),
-            H::Match(_, arms) => arms.iter().any(|a| self.is_f8(&a.body)),
-            _ => false,
-        }
+        self.on && crate::types::f8_ptr(&e.ty, &self.d()) && !matches!(e.ty, Type::Never) && !self.storage(e)
     }
 
     /// Is `e` a view of an F8 pointee's type that isn't an F8 view (static
     /// storage, by LD542)?
     fn is_storage_view(&self, e: &hir::Expr) -> bool {
-        crate::types::f8_ptr(&e.ty, &self.d()) && !self.is_f8(e) && !matches!(e.ty, Type::Never)
+        crate::types::f8_ptr(&e.ty, &self.d()) && !matches!(e.ty, Type::Never) && !self.is_f8(e)
+    }
+
+    /// Is `e`'s value (of an F8 pointee's view type) recognisably a view of
+    /// static storage (LD542, LD722)? A join: all of its values.
+    fn storage(&self, e: &hir::Expr) -> bool {
+        match &e.kind {
+            H::Temp(x, _) => self.storage(x),
+            H::Block(b) => b.tail.as_ref().is_none_or(|t| self.storage(t)),
+            H::If(_, t, els) => t.tail.as_ref().is_none_or(|x| self.storage(x)) && els.as_ref().is_none_or(|x| self.storage(x)),
+            H::Match(_, arms) => arms.iter().all(|a| self.storage(&a.body)),
+            // (A local given only storage views: the fixpoint.)
+            H::Local(id) => !self.locals.contains(id),
+            H::Call(g, _, _, _) => ret_f8(self.prog, *g).is_none(),
+            H::AddrOf(p) => !self.prog.f8_forms.contains(&(e.span.lo, e.span.hi)) && self.storage_place(p),
+            // (No F8 view enters a struct, tuple, array or global, a function
+            // value's call, or a `break` value, LD724: each is refused. A
+            // box's content holds static text: `&*b` isn't an F8 form.)
+            H::Global(_) | H::Null | H::Field(..) | H::Index(..) | H::CallIndirect(..) | H::DynCall(..) | H::Loop(_) | H::Retype(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Is the place `p` static storage (`&p` not an F8 form): a global, a
+    /// plain struct's field, an owner's element, or `*q` of a storage view
+    /// `q`?
+    fn storage_place(&self, p: &hir::Expr) -> bool {
+        let d = self.d();
+        match &crate::borrow::strip(p).kind {
+            H::Global(_) | H::Index(..) => true,
+            H::Deref(q) => crate::types::f8_ptr(&q.ty, &d) && self.storage(q),
+            H::Field(b, _) => (!crate::types::tuple_like(&b.ty, &d) && !crate::types::view_struct(&b.ty, &d)) || self.storage_place(b),
+            _ => false,
+        }
     }
 
     fn refuse(&mut self, e: &hir::Expr, why: &str) {
@@ -298,12 +363,14 @@ fn local_sources<'a>(b: &'a hir::Block, out: &mut Vec<(usize, &'a hir::Expr)>) {
 pub fn walk(prog: &mut Program, diags: &mut Diags) {
     let mut all: HashMap<usize, BTreeSet<usize>> = HashMap::new();
     let mut out = Vec::new();
+    let pos: Vec<bool> = (0..prog.funcs.len()).map(|g| has_f8_pos(prog, g)).collect();
+    let on: Vec<bool> = (0..prog.funcs.len()).map(|g| !prog.funcs[g].bodiless() && origin(prog, g, &pos)).collect();
     for id in 0..prog.funcs.len() {
         let f = &prog.funcs[id];
         if f.bodiless() {
             continue;
         }
-        let mut w = Walk { prog, f: id, locals: BTreeSet::new(), out: Vec::new() };
+        let mut w = Walk { prog, f: id, locals: BTreeSet::new(), on: on[id], out: Vec::new() };
         for (k, &p) in f.params.iter().enumerate() {
             if param_f8(prog, id, k).is_some() {
                 w.locals.insert(p);
@@ -330,4 +397,12 @@ pub fn walk(prog: &mut Program, diags: &mut Diags) {
         diags.push(d);
     }
     prog.f8_locals = all;
+    prog.f8_fns = (0..on.len()).filter(|&g| on[g]).collect();
+}
+
+/// Is `q`'s value an F8 view in function `id`, whose F8 locals are
+/// `locals` (own.rs's F9, by the walk's fail-closed reading)?
+pub fn f8_value(prog: &Program, id: usize, locals: &BTreeSet<usize>, q: &hir::Expr) -> bool {
+    let w = Walk { prog, f: id, locals: locals.clone(), on: prog.f8_fn(id), out: Vec::new() };
+    w.is_f8(q)
 }

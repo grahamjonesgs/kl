@@ -464,7 +464,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let index_calls = g.index_calls.take().into_iter().collect();
     let admitted = g.admitted.take();
     let lt_leaves = std::mem::take(&mut g.lt_leaves);
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, f8: g.f8.get(), f8_forms: g.f8_forms.take(), f8_locals: Default::default() };
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, f8: g.f8.get(), f8_forms: g.f8_forms.take(), f8_locals: Default::default(), f8_fns: Default::default(), f8_on: Default::default() };
     name_dyn_enums(&mut prog);
     // Debug builds (milestone LT2, plan §38.29.14 NIT 2): every call of the
     // audited set given a plain view for a parameter it admits was
@@ -10256,9 +10256,10 @@ fn is_static_place(p: &hir::Expr, d: &crate::types::Defs) -> bool {
 /// T2's line (milestone LT1+, plan §38.35): the hover on an F8 view.
 pub const F8_HOVER: &str = "a view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is, and a store through it is a setter's store";
 
-/// Is function `g`'s result at an F8 position (milestone LT1+, own.rs's F9)?
-pub fn f8_ret(prog: &hir::Program, g: usize) -> bool {
-    f8walk::ret_f8(prog, g).is_some()
+/// Is `q`'s value an F8 view in function `id` with F8 locals `locals`
+/// (milestone LT1+, own.rs's F9; the walk's fail-closed reading, LT1p-c7)?
+pub fn f8_value(prog: &hir::Program, id: usize, locals: &std::collections::BTreeSet<usize>, q: &hir::Expr) -> bool {
+    f8walk::f8_value(prog, id, locals, q)
 }
 
 /// Is parameter `k` of function `g` at an F8 position (milestone LT1+,
