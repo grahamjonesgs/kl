@@ -605,16 +605,24 @@ impl FnChecker<'_> {
                 Type::DynPtr(..) => true,
                 _ => crate::types::closure_held(t, &d),
             };
-            // (Only where U refuses it too: the text changes, not the verdict.)
-            if closureish || self.g.type_arg_ok(t, span, &mut Diags::default()) {
+            // (Only where U refuses it too: the text changes, not the
+            // verdict. U's notes and helps past its first note, LT3b's
+            // for an adapter, are kept.)
+            let mut u = Diags::default();
+            if closureish || self.g.type_arg_ok(t, span, &mut u) {
                 return None;
             }
             let shown = self.show(t).to_string();
-            self.diags.push(
-                Diag::error(span, format!("`{shown}` holds a writable view: it can't be a type argument yet"))
-                    .note(None, "a program's templates take read-only plain views (plan §38.37); a writable one through generic code is a later step (LT2w, LT2u-e)")
-                    .help("give it a read-only view (`*const`, `[]const`), or write the function for the concrete type"),
-            );
+            let mut e = Diag::error(span, format!("`{shown}` holds a writable view: it can't be a type argument yet")).note(None, "a program's templates take read-only plain views (plan §38.37); a writable one through generic code is a later step (LT2w, LT2u-e)");
+            let kept = u.list.into_iter().find(|x| !x.warning);
+            match kept {
+                Some(x) if !x.helps.is_empty() => {
+                    e.notes.extend(x.notes.into_iter().skip(1));
+                    e.helps = x.helps;
+                }
+                _ => e = e.help("give it a read-only view (`*const`, `[]const`), or write the function for the concrete type"),
+            }
+            self.diags.push(e);
             return Some(false);
         }
         if self.g.admitted.borrow().own.contains(&at.call) {
