@@ -3019,6 +3019,15 @@ elements (W2).
     - NIT 2: §38.35.16's "Kl-only acceptances: none" should name main's slot-rule class (z02, a01e: an inner block's local read after the block; sound by plan §9.8, rustc E0597);
     - the debug `expr_inner` frame against the 2 MB test-thread stack (OPEN_ITEMS §4).
 
+- **LT2u merged 2026-12-07/08** (main fast-forwarded to lt2u dbb3d55, then this record):
+  - **the built review** (~/.cache/kl-lt2u-built-review/review1.md) and its fix rounds: MAJOR 2 (a stack overflow on recursive generic types: LT2u-13's `recursive_views` refusal and the `lts_elem` cut), LT2u-14 (a use after free the builder found itself: a concrete struct literal of a marked type), BLOCKER 3 (a depth limit that failed open: LT2u-16, then LT2u-18 made every walk exact, with no cap), MINOR 9 (the cap refusing main programs: removed by LT2u-18);
+  - **the fresh final verification** (~/.cache/kl-lt2u-final/verify.md) found BLOCKER 1: a store through a view nested in a tuple, `Option` or `Result` parameter escaped its caller (`inst_regions` put the class in `held`, `flow_call` read `own`). The step had then had four fix rounds; **Graham decided a last round, with the verifier checking the fix diff** (no further fresh verification). LT2u-21 gives a nested class the shape concrete code gets (`own`), so F1 refuses the store in the instance and the caller routes it. Cost: f17 (rustc accepts) is refused, as main refuses its concrete twin;
+  - **the fix check** (the merge gate, the same verifier): 0 BLOCKER, 0 MAJOR, 0 MINOR, 1 NIT; verdict merge. Its own cmp.py run against main 15b0368: 0 newly refused, 0 IR differences, diagnostics in 69 programs, all refused by main and listed in §38.37.16. 545 probes on both builds, 62 accepted ones clean under `--checked` and valgrind;
+  - **the full checks at dbb3d55:** release 406 unit + 15,470 suite tests passed; debug the same at d1d6a8d (LT2u-23, test code only: the tests that format or rename every tests/ file now run on klc's stack, as the 300-deep pins overflowed a 2 MB test thread); the corpus against 15b0368: 96 newly accepted, 0 newly refused (g03_dyn300 a load timeout, accepted alone); the three kits and vscode-test pass;
+  - **the delta board** (dbb3d55 against 15b0368): 41 programs, Linux 82/82 plain and 82/82 checked, native 7/7;
+  - **follow-ups, LT2u-f:** NIT (the fix check): LT2u-21's note says concrete code's region shape; concrete code also needs the target to be a view struct, an LT-S owner or an F8 pointee (unreachable: main refuses those shapes first, x05–x07). The costs in §38.37.16 and guide chapter 10 (MINOR 8, LT2u-20, `recursive_views`, f17's nested store) are candidates to lift later;
+  - **LT2u-e** (LT2w-u, writable views through a program's templates) is **shelved** (Graham 2026-12-07): LT2u-20 refuses `iter_mut()` over view-holding elements in a template given a plain view, failing closed.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
