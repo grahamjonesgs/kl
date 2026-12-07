@@ -1,0 +1,8 @@
+// (**x)[0] of [2]String items.
+fn main() {
+    var v: [dyn][2]String = []; v.push([format("a"), format("b")]);
+    let n = v.iter().filter(|x| { let s = (**x)[0]; s.len > 0 }).count();
+    print(n, v[0][0], "\n");
+}
+
+// error: r9h_array_elem.kl:4:43: error: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view

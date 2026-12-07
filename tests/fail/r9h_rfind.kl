@@ -1,0 +1,7 @@
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc")); v.push(format("de"));
+    let a = v.iter().rfind(|x| { let s = **x; s.len > 2 });
+    print(v[0], "\n");
+}
+
+// error: r9h_rfind.kl:3:42: error: cannot move this String out of `**x`: it is reached through `x`, a view

@@ -3814,6 +3814,22 @@ impl<'a> Builder<'a> {
         Some(t)
     }
 
+    /// A move out of the item R9 parameter `p` views (milestone R9H, LD740,
+    /// LD741): refused with `mov_from`'s text for a view, naming `p`.
+    fn r9_move(&mut self, e: &'a hir::Expr, p: LocalId) {
+        let what = self.prog_show(&e.ty);
+        let name = self.f.locals[p].name.clone();
+        let text = r9_place_text(e, self.f, self.prog);
+        let place = text.as_ref().map_or("this place".to_string(), |t| format!("`{t}`"));
+        let copy = text.filter(|t| !t.contains("[..]")).map_or("clone(...)".to_string(), |t| format!("clone({t})"));
+        let bound = if matches!(e.ty, Type::Param(_)) { format!(", or bound `{what}: Copy`") } else { String::new() };
+        self.errors.push(
+            Diag::error(e.span, format!("cannot move this {what} out of {place}: it is reached through `{name}`, a view"))
+                .note(None, format!("`{name}` views an item of klc's iterator (plan §38.29, R9): it is read in place, and {} read out of it would be a second owner of the item's memory", crate::names::a_code(&what)))
+                .help(format!("read a part in place (a field, `.len`, a comparison), or copy it: `{copy}`{bound}")),
+        );
+    }
+
     /// A call's argument of a view type: a borrow made in it is reserved
     /// until the call.
     fn arg_view(&mut self, e: &'a hir::Expr) -> Var {
@@ -4159,6 +4175,14 @@ impl<'a> Builder<'a> {
         if !self.r9_held.is_empty()
             && let Some(p) = crate::check::plainargs::r9_root(e, &self.r9)
         {
+            // R9H (plan §38.39, LD740): a read in place gives a copy only of
+            // what a copy can be. A value that moves (an owner, a part that
+            // owns, a non-`Copy` `T`: `place_value`'s own test) would move out
+            // of the item the parameter views, a second owner of its memory:
+            // refused, as a move out of any view is (Rust's E0507).
+            if mode == Mode::Value && self.owner_type(&e.ty) {
+                self.r9_move(e, p);
+            }
             return self.r9_read(e, p, is_view);
         }
         if is_place(e) {
@@ -7056,6 +7080,29 @@ fn has_str(p: &Pat) -> bool {
         Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => ps.iter().any(has_str),
         Pat::At(_, _, q) => has_str(q),
         _ => false,
+    }
+}
+
+/// A place through an R9 parameter as written (`(**x).name`, `*(*p).1`,
+/// `(**x)[..]`), for R9H's text (milestone R9H, LD741).
+fn r9_place_text(e: &hir::Expr, f: &Func, prog: &Program) -> Option<String> {
+    let inner = |b: &hir::Expr| {
+        let t = r9_place_text(b, f, prog)?;
+        Some(if t.starts_with('*') { format!("({t})") } else { t })
+    };
+    match &e.kind {
+        H::Local(id) => Some(f.locals[*id].name.clone()),
+        H::Temp(x, _) | H::MoveOut(x) => r9_place_text(x, f, prog),
+        H::Deref(x) => Some(format!("*{}", r9_place_text(x, f, prog)?)),
+        H::Field(b, i) => {
+            let name = match &b.ty {
+                Type::Struct(id) if !prog.structs[*id].tuple => prog.structs[*id].fields[*i].0.clone(),
+                _ => i.to_string(),
+            };
+            Some(format!("{}.{name}", inner(b)?))
+        }
+        H::Index(b, _) => Some(format!("{}[..]", inner(b)?)),
+        _ => None,
     }
 }
 

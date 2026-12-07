@@ -1,0 +1,8 @@
+// forget(**x).
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc"));
+    let n = v.iter().filter(|x| { forget(**x); true }).count();
+    print(n, v[0], "\n");
+}
+
+// error: r9h_forget.kl:4:42: error: cannot move this String out of `**x`: it is reached through `x`, a view

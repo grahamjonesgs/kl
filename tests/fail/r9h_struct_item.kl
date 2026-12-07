@@ -1,0 +1,9 @@
+// A struct item with a String field, moved whole.
+struct P { name: String, n: i64 }
+fn main() {
+    var ps: [dyn]P = []; ps.push(P { name: format("abc"), n: 1 });
+    let c = ps.iter().filter(|x| { let p = **x; p.n > 0 }).count();
+    print(c, ps[0].name, "\n");
+}
+
+// error: r9h_struct_item.kl:5:44: error: cannot move this P out of `**x`: it is reached through `x`, a view

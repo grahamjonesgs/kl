@@ -409,7 +409,8 @@ fn pat_modes(p: &hir::Pat, out: &mut dyn FnMut(hir::BindMode)) {
 }
 
 fn r9_expr(e: &hir::Expr, ps: &[hir::LocalId], f: &hir::Func, bad: &mut Vec<(Span, String)>) {
-    // A read in place: what it gives is a value (a copy); its index
+    // A read in place: what it gives is a value (a copy; a move of a
+    // value that moves is borrow.rs's refusal, R9H, LD740); its index
     // expressions are walked.
     if r9_root(e, ps).is_some() {
         let mut x = e;
