@@ -1,0 +1,8 @@
+// max_by_key's closure moves the item out.
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc")); v.push(format("de"));
+    let m = v.iter().max_by_key(|x| { let s = **x; s.len });
+    print(v[0], v[1], "\n");
+}
+
+// error: r9h_max_by_key.kl:4:47: error: cannot move this String out of `**x`: it is reached through `x`, a view

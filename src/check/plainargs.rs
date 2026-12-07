@@ -774,7 +774,8 @@ fn pat_modes(p: &hir::Pat, out: &mut dyn FnMut(hir::BindMode)) {
 }
 
 fn r9_expr(e: &hir::Expr, w: &R9w, bad: &mut Vec<(Span, String, bool)>) {
-    // A read in place: what it gives is a value (a copy); its index
+    // A read in place: what it gives is a value (a copy; a move of a
+    // value that moves is borrow.rs's refusal, R9H, LD740); its index
     // expressions are walked. (W4: at its outermost node, a value holding
     // a writable view, a writable item copied out, is refused: a `let`'s,
     // a scrutinee's, an operand's, an argument's or a receiver's.)

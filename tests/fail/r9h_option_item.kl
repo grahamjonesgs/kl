@@ -1,0 +1,8 @@
+// Option<String> items moved whole.
+fn main() {
+    var v: [dyn]Option<String> = []; v.push(Some(format("abc")));
+    let n = v.iter().filter(|x| { let o = **x; o.is_some() }).count();
+    print(n, "\n");
+}
+
+// error: r9h_option_item.kl:4:43: error: cannot move this Option<String> out of `**x`: it is reached through `x`, a view

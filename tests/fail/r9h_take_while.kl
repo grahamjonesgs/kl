@@ -1,0 +1,8 @@
+// take_while / skip_while / inspect / partition / rfind
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc")); v.push(format("de"));
+    let a = v.iter().take_while(|x| { let s = **x; s.len > 0 }).count();
+    print(a, v[0], "\n");
+}
+
+// error: r9h_take_while.kl:4:47: error: cannot move this String out of `**x`: it is reached through `x`, a view

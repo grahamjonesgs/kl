@@ -1,0 +1,8 @@
+// n03's twin with position-free form: min_by_key over [dyn][dyn]i64.
+fn main() {
+    var v: [dyn][dyn]i64 = []; v.push([]); v[0].push(7);
+    let m = v.iter().min_by_key(|x| { let a = **x; a.len });
+    print(v[0][0], "\n");
+}
+
+// error: r9h_min_by_key_dyn.kl:4:47: error: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view

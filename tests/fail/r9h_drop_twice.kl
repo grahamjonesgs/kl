@@ -1,0 +1,10 @@
+// An item with a Drop (owns no memory): moved out through R9.
+struct D { n: i64 }
+impl Drop for D { fn drop(var self) { print("drop ", self.n, "\n"); } }
+fn main() {
+    var v: [dyn]D = []; v.push(D { n: 1 });
+    let n = v.iter().filter(|x| { let d = **x; d.n > 0 }).count();
+    print(n, "\n");
+}
+
+// error: r9h_drop_twice.kl:6:43: error: cannot move this D out of `**x`: it is reached through `x`, a view

@@ -1,0 +1,8 @@
+// A (String, i64) item: `(**x).0` moves the String.
+fn main() {
+    var v: [dyn](String, i64) = []; v.push((format("abc"), 1));
+    let c = v.iter().filter(|x| { let a = (**x).0; a.len > 0 }).count();
+    print(c, v[0].0, "\n");
+}
+
+// error: r9h_tuple_part.kl:4:43: error: cannot move this String out of `(**x).0`: it is reached through `x`, a view

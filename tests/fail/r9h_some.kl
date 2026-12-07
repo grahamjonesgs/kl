@@ -1,0 +1,8 @@
+// Some(**x).
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc"));
+    let n = v.iter().filter(|x| { let o = Some(**x); o.is_some() }).count();
+    print(n, v[0], "\n");
+}
+
+// error: r9h_some.kl:4:48: error: cannot move this String out of `**x`: it is reached through `x`, a view

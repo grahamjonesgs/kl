@@ -1,0 +1,8 @@
+// min_by: move out of the second parameter.
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc")); v.push(format("de"));
+    let r = v.iter().min_by(|a, b| { let s = **b; let (x, y) = ((**a).len, s.len); x.cmp(&y) });
+    print(r.is_some(), v[0], v[1], "\n");
+}
+
+// error: r9h_min_by.kl:4:46: error: cannot move this String out of `**b`: it is reached through `b`, a view

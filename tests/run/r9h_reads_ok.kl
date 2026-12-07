@@ -1,0 +1,65 @@
+// R9H (plan §38.39, LD740): what an R9 parameter's in-place reads still give.
+// Each is a copy of a Copy value (a view, a length, an i64 field, a Copy
+// struct, a `T: Copy`), a read (`print`, `==`, `format`, `clone`) or a loop
+// over Copy elements: none moves an owner out of the item.
+struct P { name: String, n: i64 }
+struct Q { a: i64, b: i64 }
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn has<T: Copy>(xs: []const T, f: fn(T) -> bool) -> bool {
+    xs.iter().find(|x| { let s = **x; f(s) }).is_some()
+}
+fn pos(s: i64) -> bool { s > 0 }
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc")); v.push(format("de"));
+    // A view of the item (`*x`), a read, a comparison, `format` and `clone`.
+    let r = v.iter().find(|x| { let s = *x; s.len > 2 });
+    print(r.is_some(), "\n");
+    let n = v.iter().filter(|x| { print(**x, "\n"); **x == "abc" }).count();
+    let m = v.iter().filter(|x| { let s = format(**x, "!"); s.len > 3 }).count();
+    let c = v.iter().filter(|x| { let s = clone(**x); s.len > 2 }).count();
+    print(n, m, c, "\n");
+    // A Copy field and a length of a struct item; a Copy struct item whole.
+    var ps: [dyn]P = []; ps.push(P { name: format("pq"), n: 1 });
+    print(ps.iter().filter(|x| { let k = (**x).n; (**x).name.len + k > 2 }).count(), "\n");
+    var qs: [dyn]Q = []; qs.push(Q { a: 1, b: 2 });
+    print(qs.iter().filter(|x| { let q = **x; q.a + q.b > 2 }).count(), "\n");
+    // Copy elements of a [dyn] item: by index, by loop; a String element's
+    // length and a comparison.
+    var w: [dyn][dyn]i64 = []; w.push([]); w[0].push(7);
+    print(w.iter().filter(|x| { var k = 0; for e in **x { k += e; } k > 0 }).count(), "\n");
+    print(w.iter().filter(|x| { var i = 0; var k = 0; while i < (**x).len { k += (**x)[i]; i += 1; } k > 0 }).count(), "\n");
+    var ss: [dyn][dyn]String = []; ss.push([]); ss[0].push(format("abc"));
+    print(ss.iter().filter(|x| (**x)[0].len + (**x).len > 1 && (**x)[0] == "abc").count(), "\n");
+    // A tuple item's parts: an index and a view.
+    print(v.iter().enumerate().filter(|p| { let i = (*p).0; let q = (*p).1; (*q).len + i > 2 }).count(), "\n");
+    // str items (a Copy view) and a `T: Copy` template.
+    let t = format("let xx = 1");
+    print(Words { src: t[..], pos: 0 }.filter(|w| { let s = *w; s.len > 1 }).count(), "\n");
+    var is: [dyn]i64 = []; is.push(3);
+    print(has(is[..], pos), "\n");
+    print(v[0], v[1], ps[0].name, ss[0][0], "\n");
+}
+
+// out: true
+// out: abc
+// out: de
+// out: 111
+// out: 1
+// out: 1
+// out: 1
+// out: 1
+// out: 1
+// out: 2
+// out: 2
+// out: true
+// out: abcdepqabc
