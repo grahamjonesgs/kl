@@ -97,6 +97,13 @@ fn lib_moves_only(prog: &Program, f: usize) -> bool {
     n == "$slice.truncate" || n == "$slice.rotate_in"
 }
 
+/// A view-typed expression that is provably static, a literal (milestone
+/// LT2x, LD587's invariant): no other loan-free view is trusted in an
+/// active function.
+fn static_view(e: &hir::Expr) -> bool {
+    matches!(e.kind, H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::Int(_) | H::Float(_) | H::Bool(_) | H::AssocConst(..) | H::LayoutOf(..) | H::RegRead(_) | H::IrqDisable)
+}
+
 pub fn confine_diag_pub(span: Span, head: &str, what: Option<&str>) -> Diag {
     confine_diag(span, head, what)
 }
@@ -3762,6 +3769,19 @@ impl<'a> Builder<'a> {
         }
         let what = self.use_what.take();
         let v = self.expr_kind(e, mode);
+        // Milestone LT2x (LD587, fix round 2): THE INVARIANT. In an active
+        // function a holder's set is empty only if every view in it is
+        // provably static: a view-typed value borrow.rs made with no tracked
+        // source (a retype from raw memory, a raw pointer cast to a view, a
+        // slice of raw memory, anything else that gave no variable) carries
+        // `untracked()`'s loan, which flows on like any (calls, patterns,
+        // tuples, fields) and which X7 refuses in a holder. Only a literal
+        // and a read of static storage are static (`static_view` below and
+        // place_value's storage read).
+        let v = match v {
+            None if self.active && view_like(&e.ty, &self.prog.defs()) && !static_view(e) => Some(self.untracked(e.span)),
+            v => v,
+        };
         if hold && !ok && !transparent {
             self.use_what = what;
             self.confine(v, e, &e.ty);
@@ -5069,6 +5089,14 @@ impl<'a> Builder<'a> {
                 None
             }
         };
+        // (A view-typed value no arm above made: static only when provably
+        // so, a literal; in an active function anything else is untracked,
+        // the invariant in `expr`.)
+        // (A holder no arm gave a variable comes from static storage: a
+        // `take` of a global's element, say; a holder local can't be taken.)
+        if is_view && self.active && view_like(&e.ty, &self.prog.defs()) && !static_view(e) {
+            return Some(self.untracked(e.span));
+        }
         if is_view { Some(self.static_var()) } else { None }
     }
 
