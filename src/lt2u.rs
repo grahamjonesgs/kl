@@ -27,6 +27,22 @@ fn lib_def(name: &str) -> bool {
     name.starts_with('$')
 }
 
+/// G2a at G1's literal site in concrete code: a struct literal or variant
+/// of a type LT2u marked (`H<str>`) forms that type there, so its fields
+/// must be ones concrete code could declare (`formable`), as in an
+/// instance, where G2a judges every expression's type. Without it, `H {
+/// v: s[..], kids: [] }` with `kids: [dyn]W<T>` made a `[dyn]W<str>` no
+/// rule follows, and a `push` into it outlived the text (found with fix
+/// round 1's MAJOR 2). The reason, if refused.
+pub fn literal_formable(t: &Type, d: &Defs) -> Option<String> {
+    let marked = match t {
+        Type::Struct(id) => d.structs.lt2u_marked(*id),
+        Type::Tagged(id) | Type::Enum(id) => d.enums.lt2u_marked(*id),
+        _ => false,
+    };
+    if marked { formable(t, d, 0) } else { None }
+}
+
 /// MAJOR 2 of LT2u's fix round 1 check: refuse each concrete instance of a
 /// generic struct or enum that holds views and holds itself (`List<str>`
 /// with `next: Option<box List<str>>`, `Tree<str>` with `kids:

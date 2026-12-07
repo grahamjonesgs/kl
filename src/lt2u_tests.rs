@@ -356,3 +356,15 @@ fn recursive_views_refused() {
     ok("struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\nfn main() { print(\"x\\n\"); }");
     ok("struct M<'a> { s: str, next: Option<box M> }\nfn main() { let s = format(\"hello\"); let m = M { s: s[0..2], next: Some(box M { s: s[1..3], next: None }) }; print(m.s, \"\\n\"); }");
 }
+
+/// G2a at G1's literal site (found with fix round 1's MAJOR 2): a literal
+/// of a type LT2u marks forms its fields there, so `kids: [dyn]W<T>` at
+/// `T = str`, formed empty and then pushed to, is refused as an instance's
+/// would be; the same type at `i64` is kept.
+#[test]
+fn literal_site_g2a() {
+    let decl = "struct W<T> { v: T }\nstruct H<T> { v: T, kids: [dyn]W<T> }\n";
+    let e = errors(&format!("{decl}fn main() {{ let s = format(\"hello\"); var t = H {{ v: s[0..2], kids: [] }}; t.kids.push(W {{ v: s[1..3] }}); print(t.kids[0].v, \"\\n\"); }}"));
+    assert!(e.iter().any(|m| m == "an owner's elements can't be views klc doesn't follow (W<str>)"), "{e:?}");
+    ok(&format!("{decl}fn main() {{ var t = H {{ v: 1, kids: [] }}; t.kids.push(W {{ v: 2 }}); print(t.kids[0].v, \"\\n\"); }}"));
+}

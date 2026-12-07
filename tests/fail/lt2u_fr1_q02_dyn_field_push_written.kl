@@ -1,0 +1,13 @@
+// Milestone LT2u (plan §38.37.16): as q01, the type written (`H<str>`) and no `T` field of its own.
+struct W<T> { v: T }
+struct H<T> { n: i64, kids: [dyn]W<T> }
+fn main() {
+    let s = format("hello");
+    var t: H<str> = H { n: 1, kids: [] };
+    t.kids.push(W { v: s[1..3] });
+    drop(s);
+    let junk = format("XXXXXXXX");
+    print(t.kids[0].v, junk, "\n");
+}
+
+// error: an owner's elements can't be views klc doesn't follow (W<str>)

@@ -49833,3 +49833,13 @@ review 1 closed; new: MAJOR 2, MINOR 8 and NIT 3, no BLOCKER).
     unit tests `recursive_views_refused` and, for the language server,
     `lt2u_recursive_views_no_overflow` (each program and every prefix of
     it by lines).
+- **G2a at the literal site (LT2u-14; found while probing MAJOR 2, not in
+  the check).** A concrete literal of a type LT2u marks (`H { v: s[..],
+  kids: [] }` with `kids: [dyn]W<T>`) made a `[dyn]W<str>` that no rule
+  follows: G2a judged every expression's type in an instance, but concrete
+  code's literals weren't judged, so `t.kids.push(W { v: s[1..3] })` then
+  `drop(s)` was a use after free (q01, q02; not recursive). The struct
+  literal and variant sites (check.rs, after G4's mark) now run `formable`
+  on a type LT2u marked (`lt2u::literal_formable`). d03, e01 and e02 are
+  now refused there, by MINOR 4's `fn`-type reason, before G2e's. Tests:
+  tests/fail lt2u_fr1_q01, q02; unit test `literal_site_g2a`.

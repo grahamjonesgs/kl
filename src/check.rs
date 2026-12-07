@@ -2643,6 +2643,15 @@ impl FnChecker<'_> {
         self.diags.error(span, msg);
     }
 
+    /// G2a at a literal of a type LT2u marked (`lt2u::literal_formable`):
+    /// its fields as concrete code could declare them.
+    fn literal_formable(&mut self, t: &Type, span: Span) {
+        if let Some(why) = crate::lt2u::literal_formable(t, &self.g.defs()) {
+            let shown = self.show(t);
+            self.diags.push(Diag::error(span, why).note(None, format!("`{shown}` is given a plain view here: its fields are judged as if you had declared them for it, as in an instance of a template (G2a, plan §38.37.16)")));
+        }
+    }
+
     // ---- scopes --------------------------------------------------------
 
     /// Report a type too big to be a value (types::MAX_SIZE).
@@ -5677,8 +5686,10 @@ impl FnChecker<'_> {
             }
             crate::ide::inst(name.span, &tps, &targs);
             let inst = crate::types::struct_instance(id, targs, self.g.defs());
-            // (G4, milestone LT2u: marked if it holds a plain view.)
+            // (G4, milestone LT2u: marked if it holds a plain view; and G2a
+            // on its fields, as in an instance.)
             crate::lt2u::mark(&Type::Struct(inst), &self.g.defs(), 0);
+            self.literal_formable(&Type::Struct(inst), span);
             inst
         };
         let def = &self.g.structs[id];
@@ -7638,8 +7649,9 @@ impl FnChecker<'_> {
             self.form_live = saved;
             let Some((targs, xs)) = r else { return err_expr(span) };
             let inst = crate::types::enum_instance(eid, targs.clone(), self.g.defs());
-            // (G4, milestone LT2u.)
+            // (G4, milestone LT2u; and G2a on its payloads.)
             crate::lt2u::mark(&self.g.enums[eid].ty(inst), &self.g.defs(), 0);
+            self.literal_formable(&self.g.enums[eid].ty(inst), span);
             crate::ide::inst(name.span, &tps, &targs);
             let ity = self.g.enums[eid].ty(inst);
             let mut vals = Vec::new();

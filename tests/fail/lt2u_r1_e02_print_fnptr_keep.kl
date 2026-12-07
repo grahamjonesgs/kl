@@ -14,4 +14,4 @@ fn main() {
     print(KEPT[0], " ", junk, "\n");
 }
 
-// error: can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
+// error: a function type in a template given a plain view can't take or return a view (fn(*const str))
