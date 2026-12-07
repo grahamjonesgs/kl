@@ -3011,8 +3011,9 @@ elements (W2).
   - **governing rule:** cmp.py against cf95ba5 (2,725 programs, 16,410 builds) found 0 newly refused, 0 IR differences and 0 diagnostics changes;
   - **newly refused (probes only):** a read of the viewed target between making the owner and lending it (p37, p41; rustc E0502). It is sound, but the checker can't tell it from p40, its unsound twin (LD752);
   - **newly accepted (probes only):** a lend given to a call with no conflicting child (l02, `grow(b)`; rustc accepts), because the held set is now exact (LD753, for Graham to review);
-  - **tests:** tests/fail/vbh_* (20), tests/run/vbh_* (9), with the F8 ones;
+  - **tests:** tests/fail/vbh_* (21), tests/run/vbh_* (10), with the F8 ones;
   - **after merging main 15b0368 (LT1p-c, F8):** a clean merge; the audit's verdicts hold on both builds. F8 × VBH: reassigning the text a lent `box W` views (f05) is a use after free on main 15b0368, refused; a shorter `str` stored through the lend is refused; `bump(&(*w).s)` through the lend is newly accepted, as main accepts it through `&*b` (LD754, for Graham to review); cmp.py against 15b0368: 2,821 programs, 16,956 builds, 0 newly refused, 0 IR differences, 0 diagnostics changes.
+  - **after merging main 77557c8 (LT2u):** a clean merge; every probe's verdict unchanged. LT2u × VBH: a `box` of a generic view struct is refused before any lend, on both; a `str`-holding struct as a template's `T` lent and reaching the caller is refused on both; in an instance, the lend `let w: *T = *b` now has `&**b`'s text (both refuse); cmp.py against 77557c8: 2,959 programs, 17,628 builds, 0 newly refused, 0 IR differences, 0 diagnostics changes.
 
 - **LT1p-c merged 2026-12-07** (main fast-forwarded to lt1pc a701419, then this record):
   - **the final verification** (a fresh Opus verifier, ~/.cache/kl-lt1pc-final/verify.md, at 04d96a6): 0 BLOCKER, 0 MAJOR, 3 MINOR, 2 NIT; verdict merge. Its own cmp.py run against main 7a39768 found 0 newly refused and 0 IR differences, with diagnostics exactly in the 41 listed programs. 97 new probes; every earlier BLOCKER and MAJOR (B1, B2, M3, M4, B12, M13, M14) stays closed;

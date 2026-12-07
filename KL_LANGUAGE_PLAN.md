@@ -51637,3 +51637,31 @@ addresses and the C programs built without their C files (the same 11).
     `b` while the child lives are refused (f13, f17–f20).
   - rustc accepts f01 and f10. None is in main's tree or guide. Decided
     by Claude, for Graham to review.
+
+**After merging main 77557c8 (LT2u).** The merge was clean; the fix is
+unchanged (+30 lines in borrow.rs against 77557c8). Every probe above
+(the audit's, l01–l08, F8's f01–f24) gives the same verdicts on the
+release and debug builds as at the 15b0368 merge, against
+klc-main-77557c8. LT2u × VBH (~/.cache/kl-vbh-tmp/u2probes):
+- a `box` of a generic view struct (`box W<T>`, t01–t05, t08) and a
+  generic holder of a view (`box G<*[dyn]i64>`, `box H<R>`, t02, u06) are
+  refused before any lend, on both: "a `box` can't hold ...";
+- a struct holding a writable view can't be a type argument (t07, p50),
+  on both;
+- a `str`-holding `R` as a template's `T`: a lend reaching the caller
+  and the text reassigned (u01, u02) or a shorter `str` stored through it
+  (u04) are refused on both; `box x` of an `R` in a template (u03) is
+  refused by dyn_.rs's gate on both;
+- in the instance `first<R>`, the lend `let w: *T = *b` returned (u05) is
+  refused on both. Main says "returns a view of what `b` views, which
+  lives for `'1`"; VBH says "what `b` holds, which lives for `'T`", the
+  text main gives the explicit `&**b` (u07) (LD750: the lend is `&*b`).
+  Pinned: vbh_u_template_lend_ret;
+- a template's lend of `*b` with a plain `T` (u09, u10) is unchanged
+  (vbh_u_template_lend_plain).
+
+**The governing rule at that merge** (cmp.py, OLD = klc-main-77557c8,
+maintree 77557c8 and its guide;
+2,959 programs, 17,628 builds): 17,628 identical; 0 newly refused, 0 IR
+differences, 0 diagnostics changes; run output differs only in the same
+11 (paths.kl's addresses, the C programs built without their C files).
