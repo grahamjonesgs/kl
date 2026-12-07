@@ -2579,8 +2579,10 @@ LD550–LD588, decided by Claude for Graham to review).
   - compile time: big201–203 +0.01% instructions (wall time within the
     machine's noise);
   - vscode-test 95 + 13 + 61.
-  - cargo test: release 313 unit + 13,176 suite (the a21 test's expected
-    all-zero-drop warning added after the first run), debug 313 + 13,176;
+  - cargo test: release 313 unit + 13,167 suite passed, 9 failed: the 9
+    builds of lt2x_a21, only for an unlisted all-zero-drop warning. The
+    `// warning:` line was added; the debug run after it passed, 313 +
+    13,176;
     tests/ir.sums +150 lines, none changed;
   - kits from the final code: target/kl-board, target/kl-board-checked
     (1,714 programs each), target/kl-native.tar.gz. The board isn't run.
