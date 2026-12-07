@@ -3177,6 +3177,17 @@ LD550–LD588, decided by Claude for Graham to review).
 - The VS Code extension restarting only on a rebuilt release klc: **done**
   in milestone Q (0.5.3: the newer of the checkout's release and debug klc,
   both watched).
+- **The debug build's `expr_inner` frame against the test thread's 2 MB**
+  (found by LT1p-c's full checks, 2026-12-07): `lsp::tests::
+  fuzz_every_position` runs the checker on a test thread's 2 MB stack,
+  not klc's `STACK`. On tests/run/gtraits_adapter_chain20 it nests 23
+  `FnChecker::expr_inner` frames: at 0xfc58 bytes each (LT1p-c11, 64,600)
+  the debug build overflowed (1.99 MB over the innermost 101 frames);
+  main 7a39768's is 0xf7c8 (63,432) and lt1pc's after LT1p-c13 0xf958
+  (63,832), both passing with little to spare. Any code added to
+  `expr_inner` can break it again, on main too. Fix: run the test on a
+  thread with klc's `STACK`, as `fuzz_broken_text` does (W33), or shrink
+  `expr_inner`'s frame (arms out of line, as LT1p-c13's `f8_addr_of`).
 
 ## 5. Checks still to run
 
