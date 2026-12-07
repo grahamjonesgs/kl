@@ -2777,6 +2777,11 @@ LD550–LD588, decided by Claude for Graham to review).
   12, an F8 view out of a function value's call as storage). LT1p-c10: a
   function with an F8 position can't be a function value (LD738, a cost
   like F6's).
+- **Fix round 2 check** (BLOCKER 12 closed; new MAJORs 13, the `dyn`
+  assertion on valid programs, and 14, an unwritten `-> *const str` read
+  as an F8 result). LT1p-c11: an F8 result is its pointee's written
+  lifetimes (LD739); a non-F8 call result views static storage in an
+  F8-on function; the assertion's premise holds and it stays.
 
 
 ## 2. Open: the language

@@ -66,6 +66,12 @@ pub struct FnRegions {
     /// `own`), and the result's (the result is then `Ret::Labels(['a])`).
     pub obj: Vec<Option<u32>>,
     pub obj_ret: Option<u32>,
+    /// Milestone LT1p-c11 (plan §38.35 F8, LD739): the lifetimes the
+    /// result's F8 pointee writes (`-> *const str<'a>`: `'a`), if the
+    /// result is an F8 position as written: the result's `held`. An
+    /// unwritten `-> *const str` has none: its `str` is static storage,
+    /// whatever the view's own label.
+    pub ret_f8: Vec<u32>,
 }
 
 impl FnRegions {
@@ -926,6 +932,10 @@ struct Walk<'g> {
     seen2: Vec<(usize, [Option<u32>; 2])>,
     labels: [Vec<u32>; 3],
     ret_elided: bool,
+    /// The result's F8 pointee labels, as the walk saw them (LT1p-c11);
+    /// collecting while `f8_in`.
+    f8_ret: Vec<u32>,
+    f8_in: bool,
     receiver: bool,
     /// Where a fix declaring a lifetime inserts it, and how (`<'a>` or
     /// `'a, `).
@@ -1016,6 +1026,9 @@ impl Walk<'_> {
         if !self.labels[i].contains(&l) {
             self.labels[i].push(l);
         }
+        if self.f8_in && region == Region::Ret && !self.f8_ret.contains(&l) {
+            self.f8_ret.push(l);
+        }
         if region != Region::Ret {
             for &e in enclosing {
                 self.pairs.push((l, e));
@@ -1069,6 +1082,11 @@ impl Walk<'_> {
                     enclosing.push(l);
                 }
                 let inner_region = if top_held { Region::Held } else { region };
+                // (LT1p-c11, LD739: the result's F8 pointee's labels.)
+                let f8_top = region == Region::Ret && std::ptr::eq(te, self.top) && f8_sig(te);
+                if f8_top {
+                    self.f8_in = true;
+                }
                 // (Milestone LT1+, F8, LD539, LD545: at the top of a parameter
                 // or the result, a `str` behind a view may name a lifetime.)
                 if Self::bare_str(inner) && std::ptr::eq(te, self.top) && f8_sig(te) {
@@ -1079,6 +1097,7 @@ impl Walk<'_> {
                 } else {
                     self.walk(inner, inner_region, enclosing, false);
                 }
+                self.f8_in = false;
                 if label.is_some() {
                     enclosing.pop();
                 }
@@ -1240,7 +1259,7 @@ pub fn around(g: &Globals, dl: &DeclLts, f: &ast::FnDecl) -> Vec<String> {
 pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Type], ret: &Type, diags: &mut Diags) -> Option<FnRegions> {
     let defs = g.defs();
     let trait_fn = g.funcs[id].trait_fn.is_some();
-    let mut w = Walk { g, dl, names: vec!["static".to_string()], env: Vec::new(), impl_lt: Vec::new(), pairs: Vec::new(), wrote: false, fresh: [None, None], fresh2: [None, None], seen2: Vec::new(), labels: [Vec::new(), Vec::new(), Vec::new()], ret_elided: false, receiver: false, declare_at: (Span::default(), true), nfresh: 0, fname: shown(&f.name.name).rsplit(['.', ':']).next().unwrap_or("").to_string(), top: std::ptr::null(), diags: Vec::new() };
+    let mut w = Walk { g, dl, names: vec!["static".to_string()], env: Vec::new(), impl_lt: Vec::new(), pairs: Vec::new(), wrote: false, fresh: [None, None], fresh2: [None, None], seen2: Vec::new(), labels: [Vec::new(), Vec::new(), Vec::new()], ret_elided: false, f8_ret: Vec::new(), f8_in: false, receiver: false, declare_at: (Span::default(), true), nfresh: 0, fname: shown(&f.name.name).rsplit(['.', ':']).next().unwrap_or("").to_string(), top: std::ptr::null(), diags: Vec::new() };
     w.declare_at = match (f.lifetimes.first(), f.generics.first()) {
         (Some(l), _) => (Span { lo: l.name.span.lo, hi: l.name.span.lo }, false),
         (None, Some(g0)) => (Span { lo: g0.span.lo, hi: g0.span.lo }, false),
@@ -1529,7 +1548,7 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
         }
         _ => None,
     };
-    Some(FnRegions { trait_fn, by_regions, names: w.names, own, held, ret: ret_r, out, split, ret_split, obj, obj_ret })
+    Some(FnRegions { trait_fn, by_regions, names: w.names, own, held, ret: ret_r, out, split, ret_split, obj, obj_ret, ret_f8: w.f8_ret })
 }
 
 /// Is `te`, the whole type of a parameter or the result, an F8 position

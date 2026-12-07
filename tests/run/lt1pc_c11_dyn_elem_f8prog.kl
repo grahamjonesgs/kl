@@ -1,0 +1,15 @@
+// Milestone LT1+ (plan §38.35): LT1p-c11, LD739: a `dyn` method's `*const str` result views static text in a function with an F8 form; twin lt1pc_c11_dyn_elem_nof8.
+trait Get { fn get(self) -> *const str; }
+struct W { v: [dyn]str }
+impl Get for W { fn get(self) -> *const str { &self.v[0] } }
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+fn main() {
+    var x: str = "abc";
+    bump(&x);
+    var w = W { v: [] };
+    w.v.push("hello");
+    let d: *const dyn Get = &w;
+    print(*d.get(), x, "\n");
+}
+
+// out: hellobc

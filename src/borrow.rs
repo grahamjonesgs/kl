@@ -5958,6 +5958,22 @@ impl<'a> Builder<'a> {
     fn call_shared(&mut self, params: &[Type], ret: &Type, args: &'a [hir::Expr], name: &str, span: Span, sources: &[usize], shared: &[usize], callee: Option<usize>) -> Option<Var> {
         let r = self.call_shared_inner(params, ret, args, name, span, sources, shared, callee);
         self.r5_mark = false;
+        // (LT1p-c11, LD739: in a function where F8 views can be, a result
+        // that views an F8 pointee from a function without an F8 result
+        // (a direct call's, a `dyn` call's, a function value's: neither
+        // can name an F8 pointee's lifetime, LD738) views static storage:
+        // its held set is empty, as an F8 parameter's not at an F8
+        // position is (LD721). An F8 result's held set is the callee's
+        // routing's, or unknown (refused).)
+        if let Some(v) = r
+            && self.prog.f8_on.get()
+            && !self.held_of.contains_key(&v)
+            && crate::types::f8_ptr(ret, &self.prog.defs())
+            && callee.is_none_or(|g| !crate::check::f8_result(self.prog, g))
+        {
+            let h = self.static_var();
+            self.held_of.insert(v, h);
+        }
         r
     }
 

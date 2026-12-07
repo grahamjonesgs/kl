@@ -62,8 +62,11 @@ pub fn ret_f8(prog: &Program, g: usize) -> Option<bool> {
     if !crate::types::f8_ptr(&f.ret, &defs(prog)) {
         return None;
     }
+    // (LT1p-c11, LD739: the pointee's lifetimes, as `param_f8` tests
+    // `held`; the view's own label isn't F8. An unwritten `-> *const str`
+    // has no F8 pointee label.)
     let r = f.inst.as_ref().map_or(f, |(b, _)| &prog.funcs[*b]).regions.as_deref()?;
-    let ls = r.ret_labels();
+    let ls = &r.ret_f8;
     if ls.is_empty() || ls.iter().all(|&l| r.outlives(l, crate::names::regions::STATIC)) {
         return None;
     }
@@ -158,7 +161,10 @@ impl Walk<'_> {
             // (A call through a function value or `dyn` returns no F8 view:
             // no function with an F8 position can be a function value
             // (`fn_value_gate`, LD738), and a trait's method has no F8
-            // position (elision refuses one).)
+            // result: an F8 result is a written pointee lifetime
+            // (`ret_f8`, LT1p-c11, LD739), and a trait's method takes no
+            // written lifetime (regions.rs refuses one, "on a trait's
+            // method"). An unwritten `-> *const str` views static text.)
             H::DynCall(g, ..) => {
                 debug_assert!(ret_f8(self.prog, *g).is_none(), "LD738: a `dyn` call with an F8 result");
                 true

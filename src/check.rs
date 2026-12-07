@@ -10279,3 +10279,9 @@ pub fn f8_value(prog: &hir::Program, id: usize, locals: &std::collections::BTree
 pub fn f8_param(prog: &hir::Program, g: usize, k: usize) -> bool {
     f8walk::param_f8(prog, g, k).is_some()
 }
+
+/// Is function `g`'s result at an F8 position (LT1p-c11, borrow.rs's held
+/// set for a call's result)?
+pub fn f8_result(prog: &hir::Program, g: usize) -> bool {
+    f8walk::ret_f8(prog, g).is_some()
+}

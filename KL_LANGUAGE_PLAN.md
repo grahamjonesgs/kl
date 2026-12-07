@@ -47959,6 +47959,32 @@ f09, f10, lt1pc_c10_fnvalue_global_init, lt1pc_c10_fnvalue_return.
   passed as `fn(&mut &'a str, &'a str)`), as F6 (LD533) costs a flowing
   function's.
 
+**LT1p-c11, the fix round 2 check's MAJORs 13 and 14** (review1.md, "Fix
+round 2 check": BLOCKER 12 closed). `ret_f8` tested the result view's own
+labels, `param_f8` the pointee's. So an unwritten `-> *const str` (its
+`str` static text, E3′) read as an F8 result once the program had an F8
+function: LD738 refused `let g = first;`, `W.get` and `T.get` with a false
+text (g31, g38, g39), and a caller of such a function became F8-on and
+refused `G = *first(&v)` (g43; g20, g26, g30), all accepted without the
+F8 function. The `dyn` debug assertion fired on valid programs (g24_v1,
+g24_v3, g25). Now (LD739) an F8 result is its pointee's written lifetimes
+(`FnRegions::ret_f8`, the result's held labels, as `held` is a
+parameter's); a call's result with no F8 result (a direct call's, a
+`dyn` call's, a function value's) views static text, an empty held set, in
+an F8-on function too, as LD721's parameter does. The assertion's premise
+now holds (a trait's method takes no written lifetime) and it stays. Each
+probe now matches its F8-free twin, except g17, whose impl returns a real
+F8 view and is refused. Tests: tests/run lt1pc_c11_* (seven pairs with
+their twins; `dyn` results in a local, read through, dropped, beside an
+F8 call, given to an F8 parameter, and of a box's `str`, run by the debug
+suite too).
+
+- **LD739.** An F8 result is a view whose pointee writes a lifetime other
+  than `'static` (the result's held labels), as an F8 parameter is; a
+  call's result that isn't one views static storage wherever F8 views can
+  be. Why: the plan defines an F8 position by its pointee's lifetime; the
+  view's own label made unrelated functions F8 (MAJOR 14).
+
 ### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers; LT2x-0c, the verification's)
 
 *Design only, on `lt2x` from main 835d094. LT2x-0 (efa32b9) was
