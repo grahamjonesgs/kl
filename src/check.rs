@@ -3746,7 +3746,7 @@ impl FnChecker<'_> {
                 // view, a `[dyn]` owner or an `Option`; a `[N]S` or `box S`
                 // would be left with null views.)
                 let zero_ok = matches!(&t, Type::Dyn(_)) || matches!(&t, Type::Tagged(id) if matches!(d.enums[*id].generic, Some((crate::types::Builtin::Option, _))));
-                let of_local = zero_ok && ps.first().is_some_and(|p| matches!(&p.kind, H::AddrOf(x) if local_place(x)));
+                let of_local = zero_ok && ps.first().is_some_and(|p| matches!(&p.kind, H::AddrOf(x) if crate::borrow::local_of_place(x).is_some()));
                 if name == "take" && crate::types::view_like(&t, &d) && !held_option && crate::types::holds_held(&t, &d) && !of_local {
                     let what = ps.first().and_then(|p| match &p.kind {
                         H::AddrOf(x) => self.place_words(x),
@@ -10206,13 +10206,3 @@ pub fn movable_owner(e: &hir::Expr) -> bool {
     }
 }
 
-/// A place of a local reached through no view (milestone LT1+, F7): the
-/// local, a field of one, an element of an owner it holds.
-fn local_place(x: &hir::Expr) -> bool {
-    match &crate::borrow::strip(x).kind {
-        H::Local(_) => true,
-        H::Field(b, _) => local_place(b),
-        H::Index(b, _) => !b.ty.is_view() && local_place(b),
-        _ => false,
-    }
-}

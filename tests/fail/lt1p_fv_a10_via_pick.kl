@@ -1,0 +1,14 @@
+// Milestone LT1+ (plan §38.35), probe fv_a10_via_pick: a cost: a value computed by a call (a routed result isn't a copy of a placeholder); rustc accepts it; the final verification's NIT 6.
+struct S<'a> { f: str, n: i64 }
+impl S { fn set(var self, t: str<'a>) { self.f = t; } }
+fn pick<'a>(x: str<'a>, y: str<'a>) -> str<'a> { if x.len > y.len { x } else { y } }
+fn put<'a, 'b: 'a>(p: *S<'a>, t: str<'a>, u: str<'b>) { p.f = pick(t, u); }
+fn main() {
+    let a = format("one");
+    var s = S { f: a[..], n: 0 };
+    { let b = format("twooo"); put(&s, a[..], b[..]); }
+    let c = format("XYZWV");
+    print(s.f, "\n");
+}
+
+// error: can't store this view in `p.f`: through `p`, a `S` may only take views of what it holds

@@ -2512,6 +2512,12 @@ error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
   a struct's field; a bound `'x: 'static` (write `'static` instead).
 - A store into a parameter's target in a trait's method, a closure or an
   `export fn`, and a function value of a setter (above).
+- A store through a `for` loop's view of an owner's elements (a setter's
+  `x.set(t)`, or `x.f = t`): the next element's view is made through the
+  stored view, and klc can't tell the elements apart. Index the owner
+  instead: `for i in 0..xs.len { xs[i].set(t); }`.
+- A value a call computes stored by a setter (`p.f = pick(t, u)`): store
+  one of the parameters' own views, or a copy of one.
 
 Some forms are errors outright: a lifetime on a `box` or a raw pointer.
 

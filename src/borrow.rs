@@ -1241,6 +1241,9 @@ pub struct Cfg {
     pub sites: Vec<Span>,
     /// The sites that are `for` loops' views of their sequence.
     pub loop_sites: BTreeSet<u32>,
+    /// The sites that are a `for` loop's view of each element (milestone
+    /// LT1+, LD726's message only).
+    pub elem_sites: BTreeSet<u32>,
     /// The sites that are a `match`'s hold of what it matches.
     pub match_sites: BTreeSet<u32>,
     /// The sites that are the view a call returns, with the callee's name
@@ -1376,6 +1379,7 @@ struct Builder<'a> {
     sites: HashMap<(u32, u32, u8), u32>,
     site_spans: Vec<Span>,
     loop_sites: BTreeSet<u32>,
+    elem_sites: BTreeSet<u32>,
     match_sites: BTreeSet<u32>,
     call_sites: HashMap<u32, (String, bool)>,
     r5_sites: HashSet<u32>,
@@ -1504,11 +1508,10 @@ fn is_place(e: &hir::Expr) -> bool {
 /// user `Drop` (milestone A): the message says so.
 pub const DROP_CALL: &str = "\u{1}";
 
-/// The expression a drop's wrapper (`H::Temp`, `H::MoveOut`, milestone A)
-/// holds, or `e`.
 /// The local a place of it reached through no view is (milestone LT1+,
-/// F7): `x`, `x.f`, `x[i]` of an owner `x` holds.
-fn local_of_place(x: &hir::Expr) -> Option<LocalId> {
+/// F7; check.rs's `take` of a local too): `x`, `x.f`, `x[i]` of an owner
+/// `x` holds.
+pub fn local_of_place(x: &hir::Expr) -> Option<LocalId> {
     match &strip(x).kind {
         H::Local(id) => Some(*id),
         H::Field(b, _) => local_of_place(b),
@@ -1517,6 +1520,8 @@ fn local_of_place(x: &hir::Expr) -> Option<LocalId> {
     }
 }
 
+/// The expression a drop's wrapper (`H::Temp`, `H::MoveOut`, milestone A)
+/// holds, or `e`.
 pub fn strip(e: &hir::Expr) -> &hir::Expr {
     match &e.kind {
         H::Temp(x, _) | H::MoveOut(x) => strip(x),
@@ -1973,6 +1978,7 @@ impl<'a> Builder<'a> {
             sites: HashMap::new(),
             site_spans: Vec::new(),
             loop_sites: BTreeSet::new(),
+            elem_sites: BTreeSet::new(),
             match_sites: BTreeSet::new(),
             call_sites: HashMap::new(),
             r5_sites: HashSet::new(),
@@ -2204,6 +2210,7 @@ impl<'a> Builder<'a> {
             errors: b.errors,
             sites: b.site_spans,
             loop_sites: b.loop_sites,
+            elem_sites: b.elem_sites,
             match_sites: b.match_sites,
             call_sites: b.call_sites,
             r5_sites: b.r5_sites,
@@ -5223,6 +5230,7 @@ impl<'a> Builder<'a> {
                         self.emit(Ev::Copy { dst: ht, srcs: vec![h0] });
                         self.emit(Ev::Part { dst: ht, src: h0, path: Vec::new(), exact: false, narrow: None });
                         let site = self.site(seq.span, 5);
+                        self.elem_sites.insert(site);
                         let defer = self.defer();
                         let bt = self.temp();
                         self.set_base(bt, sv);
@@ -5237,6 +5245,7 @@ impl<'a> Builder<'a> {
                     Some(lv) => {
                         let write = *w && matches!(seq.ty, Type::Ptr(_, View::Mut));
                         let site = self.site(seq.span, 5);
+                        self.elem_sites.insert(site);
                         let defer = self.defer();
                         self.set_base(lv, sv);
                         self.emit(Ev::Borrow { dst: lv, site, place: Place::View(sv, vec![proj]), write, span: seq.span, reserved: false, defer, opaque: false });

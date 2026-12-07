@@ -47283,7 +47283,7 @@ diagnostics exactly:
 | Change | Programs |
 |---|---|
 | accepted, to tests/run (8) | lifetimes_setter, lifetimes_two_c08_n1_same_lifetime, lifetimes_xpart_c01_local_view, lifetimes_xpart_c11_value_via_view_field, lts_take_owner_none, lts_append_via_copy_none (Kl-only), viewstructs_take_field, viewstructs_ref_field |
-| still refused, the error moves to the use (9) | lts_fu_uaf_store_child (to `x.w.push(1)`), lifetimes_two_s04_u11_cross_store, lifetimes_two_s05_cross_store_ro, lifetimes_xpart_c10_through_view_field (the self-loan), viewstructs_heldof_q56, lts_append_via_copy_free, lts_take_owner_free, viewstructs_take_q79, viewstructs_take_q80 |
+| still refused, the error moves to the use (9) | lts_fu_uaf_store_child (to `&x.w[0]`, LD726's message, with the push's own error after it: LT1p-11), lifetimes_two_s04_u11_cross_store, lifetimes_two_s05_cross_store_ro, lifetimes_xpart_c10_through_view_field (the self-loan), viewstructs_heldof_q56, lts_append_via_copy_free, lts_take_owner_free, viewstructs_take_q79, viewstructs_take_q80 |
 | error lines lifted, others kept (3) | tuple_views (:12, :13), view_storage (:22), lifetimes_syntax (:21) |
 | an error line's text (1) | generics_messages (:48, `f(&v)` to `*const T`: LD532's text) |
 | F10's clauses only (15) | lifetimes_two_c05_peek_with_writable, lifetimes_two_s26_b1_tuple_spans_both, lifetimes_two_s27_b1_nested_spans_both, lifetimes_two_s28_m1_step2a_cross, lt3b_m9_collect_into_part, lt3b_m9_store_bytes, lt3b_m9_store_item_field, lt3b_m9_store_iter, lt3b_m9_store_peeked, lts_fu_uaf_grow_via_holder, lts_fu_uaf_param_copy_grow, lts_push_param_free, lts_push_param_none, lts_swap_params_free, lts_swap_params_none |
@@ -47645,6 +47645,95 @@ MINOR, 2 NIT).
 - **LD729.** A view's place variables (`place_of`'s, the view locals') don't
   take `F`. Why: a flow changes what a place holds, not where a view
   points.
+
+#### 38.35.18 LT1p-10: the final verification's BLOCKER 1
+
+Verification: ~/.cache/kl-lt1p-final/verify.md (1 BLOCKER, 3 MINOR, 4
+NIT). BLOCKER 1: after an F1 store into a split two-lifetime parameter,
+`flow` re-seeded the parameter's leaf records from its placeholders only,
+so the stored loans never reached `p.y.w`'s record. A writable view stored
+there aliased its original unseen (m01, m05, m10–m12: use after free under
+`--checked`). Fixed in `Loans::reseed`: leaf `k` holds its placeholder and
+every other loan of the parameter's whole set (fail closed: both leaves).
+`merge`'s re-seed after a call had the same fault (a store before a later
+call was lost) and uses `reseed` too.
+
+**The audit** (every place a split value's records are seeded or reset,
+against "a leaf's set includes everything stored into it"; the same list
+is `reseed`'s comment):
+- `Ev::Param`, a split view or by-value parameter: its placeholders, at
+  the function's start, with nothing stored yet;
+- `Ev::Records`, a call's split result: the result's sets per lifetime
+  (R3);
+- `merge` after a call that may write the parameter (LD270): **fixed**, now
+  with the flowed loans;
+- `flow` after a store, a swap, a `take` or a call routed by a signature
+  (F2): **fixed**, now with `F`;
+- `kill_holders` of a dead variable (TH), `Ev::Made` and `Ev::ElemAssign`:
+  a new value's records from its sources, not a split parameter's
+  re-seed. A local split holder is re-seeded from its whole set (LD521,
+  m06);
+- a join: each record is the union of both paths'.
+
+Tests: tests/fail lt1p_fv_m01, m05, m10, m11, m12, and m08 (`t.clear()`
+with a view into the leaf live, accepted at 60985a6 with no panic); tests/run
+lt1p_fv_m04 (the control: read-only uses of both views).
+
+**The full checks before the final verification** (60985a6; the record
+the verification found missing, MINOR 4): cmp.py (OLD klc-main-6626) 0
+newly refused, 0 IR differences, diagnostics in the same 27 programs;
+cargo test release and debug 341 + 12,864 each; vscode-test 95 + 13 + 61;
+tests/ir.sums +75 against main, none changed; corpora as §38.35.15;
+compile time equal to main's; kits from 39037e0.
+
+**LT1p-11, the MINORs and NITs:**
+- MINOR 2 (d11b): an error whose loan is a `for` loop's element view made
+  through a flowed loan says what it is (LD726's message, note and help)
+  in place of the phantom `b[..][..]` view; lts_fu_uaf_store_child's first
+  error is that text at `&x.w[0]`, its push's own error after it
+  (§38.35.4). Pinned in tests/fail lt1p_fv_d11b.
+- MINOR 3 (b11): F5 reads the lent view's field path below the parameter's
+  target, as F1 (b) does (every label where a step isn't a field, the
+  root is held, or two loans differ). b11 accepted, as rustc; a value of
+  `'a` set through `p.y` (`'b`) stays refused (lt1p_fv_b11n).
+- MINOR 4: the record above, and OPEN_ITEMS §1g.
+- NIT 5 (c17): a flow marked its function only where `F` held a loan its
+  destinations didn't hold already. **Reverted in LT1p-13** (below).
+- NIT 6, NIT 7: a10 (a value a call computes) and b09b (a store through a
+  `for` loop's view in a callee) are costs with LD726, in tests/fail and
+  in the guide's "Not yet" (chapters 6 and 21) with LD726's index loop.
+- NIT 8: one predicate, borrow.rs's `local_of_place`, for F7 and `take`.
+
+**LT1p-13, the fix round 2 check's B1** (verify.md, "Fix round 2 check
+(final)"): NIT 5's exemption let a move across a split parameter's leaves
+(`p.sety(p.x.s)`, with `'a` and `'b` outliving each other) count as
+nothing new, because the whole parameter's held snapshot holds both
+leaves' placeholders. The function stayed unmarked, its caller's leaf
+record went stale, and the program was a use after free (n10_eq, n13).
+The exemption is reverted: any flow into a parameter marks its function.
+tests/fail lt1p_fv_n10_eq, lt1p_fv_n13; c17 and d05 back to refused, in
+tests/fail.
+
+- **LD730.** A setter given only static text, or only what its
+  destination holds already, still makes its function flow (c17, d05: its
+  function value is refused; rustc accepts both). Why: telling "nothing
+  new" needs per-leaf knowledge of what a split parameter's snapshot
+  holds; refusing is sound.
+
+**The merged head's full checks** (e412d59, main 951e844 merged in b88abca;
+ir.sums in LT1p-12 f9c530d): cmp.py (OLD klc-main-951e844, a maintree of
+951e844, 2,496 programs, 15,195 builds) 0 newly refused, 0 IR
+differences, diagnostics in the same 27 programs (§38.35.15's); cargo
+test release and debug 350 + 13,650 passed each; vscode-test 95 + 13 + 61
+(on 2b19785; LT1p-13 doesn't touch the editor's paths); tests/ir.sums +81
+lines against 951e844, none changed; the LT2x review probes (375, release
+and debug) the same verdicts and output as klc-main-951e844; corpora
+against 951e844 as §38.35.15 (41 newly accepted, only
+b_append_via_copy_none rustc-refused, LD541; the 68 setters 39/29 as
+rustc; on 2b19785); compile time big201–203 −0.02%, +0.02%, −0.02%
+against 951e844 (on 2b19785); kits from e412d59: target/kl-board and
+target/kl-board-checked (1,790 MANIFEST lines each),
+target/kl-native.tar.gz.
 
 ### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers; LT2x-0c, the verification's)
 

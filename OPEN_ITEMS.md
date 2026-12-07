@@ -2579,6 +2579,31 @@ provenance note) and the guide's "Setters" and "Pointers to views".
   95 + 13 + 61; tests/ir.sums +72 lines, none changed. Kits from 20727b7
   (not run): target/kl-board and target/kl-board-checked (1,664 MANIFEST
   lines each), target/kl-native.tar.gz.
+- **LT1+ fix round 1** (LT1p-4 0312b3b: the built review's BLOCKER 1, a
+  sub-view's store read against the parameter's own leaves, and MAJOR 2,
+  `take` leaving null views; LT1p-5–LT1p-8: the MINORs and NITs, LD726–
+  LD729, p30/p31 as costs). **Full checks on 60985a6** (kits on 39037e0;
+  LT1p-8 changes only tests/ir.sums): cmp.py (OLD klc-main-6626) 0 newly
+  refused, 0 IR differences, diagnostics in the same 27 programs;
+  cargo test release and debug 341 + 12,864 passed each; vscode-test 95 +
+  13 + 61; tests/ir.sums +75 lines against main, none changed; corpora as
+  before (68 setters 39/29 as rustc; 1,748 programs, 41 newly accepted, only
+  b_append_via_copy_none rustc-refused, LD541); compile time big201–203
+  +0.03%, −0.01%, −0.04%; kits target/kl-board and target/kl-board-checked
+  (1,666 MANIFEST lines each), target/kl-native.tar.gz.
+- **LT1+ fix round 2** (the final verification, ~/.cache/kl-lt1p-final/
+  verify.md: 1 BLOCKER, 3 MINOR, 4 NIT): LT1p-10, a split parameter's leaf
+  records re-seeded with what flows stored (BLOCKER 1, m01: a use after
+  free); LT1p-11, the MINORs and NITs (plan §38.35.18). main 951e844 (LT2x)
+  merged into lt1p (b88abca) before them. Fix round 3: LT1p-13 reverts
+  NIT 5's exemption (a move across a split parameter's leaves left its
+  function unmarked: n10_eq, n13, a use after free); c17, d05 are costs
+  (LD730). **Full checks on e412d59** (ir.sums f9c530d): cmp.py against
+  951e844 0 newly refused, 0 IR differences, the same 27 programs; cargo
+  test release and debug 350 + 13,650; vscode-test 95 + 13 + 61; ir.sums
+  +81 against 951e844, none changed; the LT2x probes (375) as 951e844;
+  corpora as before; compile time equal (±0.02%); kits target/kl-board,
+  target/kl-board-checked (1,790 lines each), target/kl-native.tar.gz.
 
 **The process sped up (Graham, 2026-12-06: "Let's do 1, 2, 3 and 4. We
 can see if there is a budget issue in 24 hours of working"):**
@@ -2702,6 +2727,31 @@ LD550–LD588, decided by Claude for Graham to review).
     refused), LD567 admits a class, not one program (d06 is another).
     None is a soundness or governing-rule matter.
   - Kl-only: LD567's r04 class (r04b refused by LD587).
+- **LT1+ merged 2026-12-07 (as built: LT1p-a, -b, -d)** (main fast-forwarded
+  to lt1p 48614a3, then this record):
+  - the final verification (a fresh agent; ~/.cache/kl-lt1p-final/
+    verify.md) took three rounds:
+    - round 1: 1 BLOCKER, 0 MAJOR, 3 MINOR, 4 NIT;
+    - round 2: BLOCKER 1 closed, a new B1 found (NIT 5's fix, a use after
+      free);
+    - round 3: B1 closed by reverting NIT 5's exemption; 0 BLOCKER, 0 MAJOR,
+      0 MINOR, 0 NIT; verdict merge. Its one carried NIT, the ir.sums lines
+      for b11 and m04, is f9c530d.
+  - the builder's full checks on e412d59 (§38.35.18);
+  - the delta board run (48614a3 against 951e844): 27 programs, Linux 54/54 plain and 54/54 checked, native 7/7;
+  - **Kl-only acceptances, for Graham to review** (allowed if proven safe,
+    Graham 12-06): LD541 (the lts_append_via_copy_none class), LD546 (s05,
+    a block-local array) and LD547 (s23, a holder keeps a loan of itself).
+    The verifications checked each proof.
+  - **costs, where rustc accepts and Kl refuses:** LD726 (p81, p85), LD730
+    (c17, d05, n08, n12: the move across a split parameter's leaves), and
+    p30/p31 carried from main.
+  - **not in this merge:** LT1p-c (F8, `&` of view-holding places, F9,
+    LD532, LD542–LD545, and tools T2/T3/T4/T6; LD548). It is built on
+    branch lt1pc and gets its own review, final verification and board run.
+    Main's refusals stand there; both verifications checked that its
+    absence fails closed.
+
 
 **LT2u designed** (LT2u-0, 2026-12-06, branch `lt2u` from lt1p 576aa18;
 plan §38.37, LD600–LD627, decided by Claude for Graham to review; not
