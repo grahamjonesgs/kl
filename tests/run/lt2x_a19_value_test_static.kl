@@ -1,0 +1,15 @@
+// Milestone LT2x (plan §38.36, corpus a19_value_test_static; class A): `keep(mk(Rest { s: "lit" }))`: a `+ 'a` result holding nothing goes to a `'static` parameter.
+// The rule: LD49's value test (an empty set is plain data). rustc prints '4\n'.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+var G: [dyn]box dyn Show = [];
+fn mk<'a>(r: Rest<'a>) -> box dyn Show + 'a { box r }
+fn keep(b: box dyn Show) { G.push(b); }
+fn main() {
+    keep(mk(Rest { s: "lit", n: 1 }));
+    print(G.len + 3, "\n");
+}
+
+// out: 4

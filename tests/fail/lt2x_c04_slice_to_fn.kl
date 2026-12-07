@@ -1,0 +1,12 @@
+// Milestone LT2x (plan §38.36, corpus c04_slice_to_fn; class C): `count(ws[..])` with `fn count(xs: []const str) -> i64`.
+// The rule: Confine (a slice: its strs are `'static` to the callee, E3). rustc prints '1\n'.
+
+fn count(xs: []const str) -> i64 { xs.len }
+fn main() {
+    let t = format("ab");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    print(count(ws[..]), "\n");
+}
+
+// error: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding vie

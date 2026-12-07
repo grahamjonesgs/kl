@@ -1,0 +1,16 @@
+// Milestone LT2x (plan §38.36, corpus r01b_elem_view_local; class S): `let p = &a[1]; G.push(*p)` of a hidden `[2]str`.
+// The rule: X7: a place borrow rooted at a holder (BLOCKER 1). rustc refuses (E0597).
+
+var G: [dyn]str = [];
+fn main() {
+    {
+        let t = format("abcdef");
+        let a: [2]str = [t[0..3], t[3..6]];
+        let p = &a[1];
+        G.push(*p);
+    }
+    let u = format("zzzzzz");
+    print(G[0], " ", u, "\n");
+}
+
+// error: `a` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding view

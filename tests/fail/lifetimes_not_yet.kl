@@ -17,5 +17,5 @@ fn main() {
 
 // error: `'a` on a trait's method: Kl doesn't take a lifetime there yet
 // error: `'static` in a top-level variable's type: Kl doesn't take a lifetime there yet
-// error: `'a` as a trait object's bound: Kl doesn't take a lifetime there yet
 // error: `'static` in a field: Kl doesn't take a lifetime there yet
+// (`fn obj<'a>(b: box dyn Get + 'a)` is taken since milestone LT2x, plan §38.36.)

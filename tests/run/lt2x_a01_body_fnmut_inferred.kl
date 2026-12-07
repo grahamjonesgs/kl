@@ -1,0 +1,13 @@
+// Milestone LT2x (plan §38.36, corpus a01_body_fnmut_inferred; class A): w24: a body's `box dyn FnMut` of a view closure, bound inferred.
+// The rule: E8 body, W7 W11. rustc prints '2\n'.
+
+fn main() {
+    var total = 0;
+    {
+        var f: box dyn FnMut(i64) = box |x| total += x;
+        f(2);
+    }
+    print(total, "\n");
+}
+
+// out: 2

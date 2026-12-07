@@ -1,0 +1,16 @@
+// Milestone LT2x (plan §38.36, corpus v5_id_boxdyn; class S): verification s5: a hidden box through `id`.
+// The rule: Confine (a type argument). rustc refuses (E0505).
+
+struct Rest<'a> { s: str }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len } }
+fn id<T>(x: T) -> T { x }
+fn main() {
+    let t = format("abc");
+    let x: box dyn Show = box Rest { s: t[..] };
+    let y = id(x);
+    drop(t);
+    print(y.show(), "\n");
+}
+
+// error: `x` may hold views, and it is given to `id` as a type argument, which stands for a type that can be stored: it

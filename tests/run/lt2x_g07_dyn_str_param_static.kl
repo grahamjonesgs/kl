@@ -1,0 +1,13 @@
+// Milestone LT2x (plan §38.36, corpus g07_dyn_str_param_static; class G): a `[dyn]str` parameter's element stored in a global.
+// The rule: E3: a `[dyn]str` parameter's strs are static.
+
+var G: [dyn]str = [];
+fn keep(ws: [dyn]str) { G.push(ws[0]); }
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("a");
+    keep(ws);
+    print(G.len, "\n");
+}
+
+// out: 1

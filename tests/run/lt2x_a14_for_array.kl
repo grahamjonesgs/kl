@@ -1,0 +1,11 @@
+// Milestone LT2x (plan §38.36, corpus a14_for_array; class A): `for w in a` over a hidden `[2]str`.
+// The rule: W6. rustc prints 'ab\n'.
+
+fn main() {
+    let t = format("ab");
+    let a: [2]str = [t[0..1], t[1..2]];
+    for w in a { print(w); }
+    print("\n");
+}
+
+// out: ab

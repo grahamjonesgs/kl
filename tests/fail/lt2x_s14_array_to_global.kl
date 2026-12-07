@@ -1,0 +1,12 @@
+// Milestone LT2x (plan §38.36, corpus s14_array_to_global; class S): a hidden `[2]str` stored into a global `[2]str`.
+// The rule: Confine (a global). rustc refuses (E0597).
+
+var G: [2]str = ["", ""];
+fn main() {
+    let t = format("ab");
+    let a: [2]str = [t[0..1], t[1..2]];
+    G = a;
+    print(G[0], "\n");
+}
+
+// error: `a` may hold views, and it is stored in the top-level variable `G`, which holds only `'static` values: it hold

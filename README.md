@@ -3188,13 +3188,17 @@ lifetime, nameable in its fields and in `impl<'a> Lexer<'a>` (or `impl
 Lexer`, which binds it). Unwritten lifetimes follow Rust's elision as Kl
 reads it: one candidate parameter, the receiver of a method among
 several, a view struct's held lifetime when the body returns only what it
-holds, `'static` with none. Two lifetimes in a struct, lifetimes in a
-trait's methods, `+ 'a` on a trait object, `*str<'a>` and a global's type
-are "not yet". Setters store another value's views through a view when
-its lifetime outlives the place (`fn reset(var self, t: str<'a>)`), and
-every direct caller follows the store (milestone LT1+). The guide's
-chapter 6 (Lifetimes) and 21; tests/run/lifetimes_*.kl and
-tests/fail/lifetimes_*.kl.
+holds, `'static` with none. Lifetimes in a trait's methods, `+ 'a` on a
+trait object but at the top of a parameter or result, `*str<'a>` and a
+global's type are "not yet". Setters store another value's views through
+a view when its lifetime outlives the place (`fn reset(var self, t:
+str<'a>)`), and every direct caller follows the store (milestone LT1+).
+The guide's chapter 6 (Lifetimes) and 21; tests/run/lifetimes_*.kl and
+tests/fail/lifetimes_*.kl. **LT2x** (§38.36): a body's `box dyn` may hold
+a view struct or view closure (its bound inferred), a signature may write
+`box dyn Tr + 'a`, and a `[dyn]str`/`[N]str` local may hold strs that
+aren't static; each such value stays in its function (guide chapters 6
+and 11; tests/run/lt2x_*.kl, tests/fail/lt2x_*.kl).
 
 ### Not yet
 

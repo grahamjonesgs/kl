@@ -1,0 +1,16 @@
+// Milestone LT2x (plan §38.36, corpus gv04_elem_ptr_static; class G): gv04_elem_ptr_static.
+// The rule: the review's governing pins.
+
+var G: [dyn]str = [];
+fn keep(p: *const str) { G.push(*p); }
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("a");
+    keep(&ws[0]);
+    let a: [2]str = ["x", "y"];
+    let q = &a[1];
+    G.push(*q);
+    print(G[0], G[1], "\n");
+}
+
+// out: ay

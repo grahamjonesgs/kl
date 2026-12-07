@@ -1,0 +1,14 @@
+// Milestone LT2x (plan §38.36, corpus v1_id_dynstr; class S): verification s1: a hidden `[dyn]str` through `id`.
+// The rule: Confine (a type argument). rustc refuses (E0505).
+
+fn id<T>(x: T) -> T { x }
+fn main() {
+    let t = format("abc");
+    var ws: [dyn]str = [];
+    ws.push(t[..]);
+    let w2 = id(ws);
+    drop(t);
+    print(w2[0], "\n");
+}
+
+// error: `ws` may hold views, and it is given to `id` as a type argument, which stands for a type that can be stored: i

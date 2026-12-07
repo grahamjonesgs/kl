@@ -268,7 +268,7 @@ impl FnChecker<'_> {
         let value = match m {
             // `start <= x && x < end` (`<=` for `..=`).
             "contains" => {
-                let x = self.expr_into(&args[0], &t, &Dest::Arg { func: Some(format!("{tname}.contains")), param: Some("x".into()) });
+                let x = self.expr_into(&args[0], &t, &Dest::Arg { func: Some(format!("{tname}.contains")), param: Some("x".into()), callee: None });
                 if x.ty.contains_error() {
                     return err_expr(span);
                 }

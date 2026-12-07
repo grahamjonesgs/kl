@@ -1,0 +1,26 @@
+// Milestone LT2x (plan §38.36, corpus v01_temp_holder_elem_ptr; class S): `keep(&{ .. collect() .. }[0])`.
+// The rule: X7: a place borrow rooted at a temporary holder (m1). rustc refuses (E0597).
+
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+var G: [dyn]str = [];
+fn keep(p: *const str) { G.push(*p); }
+fn main() {
+    {
+        let t = format("abc def");
+        keep(&{ let v: [dyn]str = Words { src: t[..], pos: 0 }.collect(); v }[0]);
+    }
+    let u = format("zzzzzzz");
+    print(G[0], " ", u, "\n");
+}
+
+// error: `v` may hold views, and it is used here in a way klc can't follow yet: it holds strs that aren't static

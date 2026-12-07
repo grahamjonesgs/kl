@@ -59,6 +59,11 @@ pub struct FnRegions {
     pub split: Vec<Option<Split>>,
     /// The result's, if it is a two-lifetime declaration by value.
     pub ret_split: Option<(DeclKey, [u32; 2])>,
+    /// Milestone LT2x (plan §38.36.2, X3, LD560): each parameter's written
+    /// `box dyn Tr + 'a` bound at its type's top level (`'a` is also in
+    /// `own`), and the result's (the result is then `Ret::Labels(['a])`).
+    pub obj: Vec<Option<u32>>,
+    pub obj_ret: Option<u32>,
 }
 
 impl FnRegions {
@@ -158,6 +163,11 @@ impl FnRegions {
 
     pub fn show(&self, l: u32) -> String {
         format!("'{}", self.names[l as usize])
+    }
+
+    /// A written `+ 'a` object bound in the signature (milestone LT2x, T2).
+    pub fn any_obj(&self) -> bool {
+        self.obj_ret.is_some() || self.obj.iter().any(|o| o.is_some())
     }
 }
 
@@ -1281,6 +1291,21 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
     let mut own = Vec::new();
     let mut held = Vec::new();
     let mut split: Vec<Option<Split>> = Vec::new();
+    let mut obj: Vec<Option<u32>> = Vec::new();
+    // Milestone LT2x (X1, X3, LD560, LD580): a written `+ 'a` at the top
+    // level of a parameter's or the result's type, in a function or
+    // inherent method that isn't generic, is a position of `'a` (a trait's
+    // method, a generic function, a nested one keep "not yet" in `walk`).
+    let generic = !g.funcs[id].generics.is_empty();
+    let obj_lt = |te: &TypeExpr, w: &Walk| -> Option<u32> {
+        if trait_fn || generic {
+            return None;
+        }
+        let TypeExprKind::Box(inner) = &te.kind else { return None };
+        let TypeExprKind::Object(_) = &inner.kind else { return None };
+        let l = inner.lts.first().filter(|l| l.name != "_" && l.name != "static")?;
+        w.env.iter().rev().find(|(n, _)| *n == l.name).map(|x| x.1)
+    };
     for (k, p) in f.params.iter().enumerate() {
         w.fresh = [None, None];
         w.fresh2 = [None, None];
@@ -1289,7 +1314,15 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
         w.receiver = k == 0 && recv.is_some();
         let pt = params.get(k).cloned().unwrap_or(Type::Error);
         let top_held = crate::types::viewed_struct(&pt, &defs).is_some() && matches!(p.ty.kind, TypeExprKind::Ptr(..) | TypeExprKind::Slice(..));
-        w.walk(&p.ty, Region::Own, &mut Vec::new(), top_held);
+        let o = obj_lt(&p.ty, &w);
+        obj.push(o);
+        match o {
+            Some(l) => {
+                w.wrote = true;
+                w.labels[0].push(l);
+            }
+            None => w.walk(&p.ty, Region::Own, &mut Vec::new(), top_held),
+        }
         // (A view whose positions the walk didn't see, a projection or a
         // type parameter's `Self`: one own lifetime; a rule 4 target's
         // view one held lifetime too. E1′.)
@@ -1309,8 +1342,15 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
         split.push(split_at(dl, g, &w.seen2, &p.ty, &pt, &defs).and_then(|(decl, held, ls)| Some(Split { decl, held, lts: [ls[0]?, ls[1]?] })));
     }
     w.receiver = false;
+    let obj_ret = f.ret.as_ref().and_then(|rt| obj_lt(rt, &w));
     if let Some(rt) = &f.ret {
-        w.walk(rt, Region::Ret, &mut Vec::new(), false);
+        match obj_ret {
+            Some(l) => {
+                w.wrote = true;
+                w.labels[2].push(l);
+            }
+            None => w.walk(rt, Region::Ret, &mut Vec::new(), false),
+        }
     }
     // (Milestone LT1b-2, D3: a split result, its elided lifetimes given
     // the elision's answer below.)
@@ -1343,7 +1383,7 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
         by_regions = false;
     }
     // The result's elision (E2, E4, E5, E6′).
-    let mut ret_r = if crate::types::view_like(ret, &defs) { Ret::Labels(Vec::new()) } else { Ret::NotView };
+    let mut ret_r = if crate::types::view_like(ret, &defs) || obj_ret.is_some() { Ret::Labels(Vec::new()) } else { Ret::NotView };
     let view_ret = ret_r != Ret::NotView;
     let mut name_it = false;
     if view_ret && ret_labels.is_empty() {
@@ -1474,5 +1514,5 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
         }
         _ => None,
     };
-    Some(FnRegions { trait_fn, by_regions, names: w.names, own, held, ret: ret_r, out, split, ret_split })
+    Some(FnRegions { trait_fn, by_regions, names: w.names, own, held, ret: ret_r, out, split, ret_split, obj, obj_ret })
 }

@@ -12,4 +12,5 @@ fn main() {
     print(b.show(), "\n");
 }
 
-// error: a `box dyn Show` can't hold an `S`: it is or holds a view
+// (Milestone LT2x: the box holds `src`'s view, plan §38.36; rustc E0505.)
+// error: cannot move `src` while a read-only view of `src[..]` is in use

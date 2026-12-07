@@ -1,0 +1,19 @@
+// Milestone LT2x (plan §38.36, corpus r02c_closure_store_ok; class C): r02b without the reassignment (rustc 7).
+// The rule: X2: a captured local is `'static` (BLOCKER 2). rustc prints '7\n'.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+struct P { n: i64 }
+impl Show for P { fn show(self) -> i64 { self.n } }
+fn main() {
+    let t = format("abcdef");
+    var b: box dyn Show = box P { n: 1 };
+    {
+        var f = || { b = box Rest { s: t[..], n: 1 }; };
+        f();
+    }
+    print(b.show(), "\n");
+}
+
+// error: a `box dyn Show` can't hold a `Rest`: it is or holds a view

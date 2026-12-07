@@ -133,9 +133,30 @@ pub struct Admitted {
     /// Debug builds: the calls whose plain view type arguments one of
     /// `targs_ok`'s exemptions took (the debug assertion's other half).
     pub exempt: std::collections::HashSet<CallId>,
+    /// Milestone LT2x (plan §38.36.2, X2): the spans of the coercions of a
+    /// view-like value into a `box dyn` at a non-`'static` position, which
+    /// the checker accepted. A function whose body has one is active (T1);
+    /// mono_dyn.rs's invariant 3 skips them (X9).
+    pub boxed_views: std::collections::HashSet<(u32, u32)>,
+    /// Whether any function writes a `+ 'a` object bound or any coercion
+    /// was recorded (milestone LT2x): else no function is active, and
+    /// borrow.rs looks no further (worked out once).
+    pub lt2x_any: std::cell::Cell<Option<bool>>,
+    /// X10 lifted R3′ for a `collect` into `[dyn]str` somewhere.
+    pub str_collect: bool,
 }
 
 impl Admitted {
+    /// May any function of `prog` be active (milestone LT2x, T1–T3)?
+    pub fn lt2x(&self, funcs: &[Func]) -> bool {
+        if let Some(b) = self.lt2x_any.get() {
+            return b;
+        }
+        let b = !self.boxed_views.is_empty() || funcs.iter().any(|f| f.regions.as_ref().is_some_and(|r| r.any_obj()));
+        self.lt2x_any.set(Some(b));
+        b
+    }
+
     pub fn call(&self, id: CallId) -> bool {
         id.is_some() && self.calls.contains(&id)
     }
@@ -156,6 +177,10 @@ pub struct Vtable {
     pub slots: Vec<Option<SlotFn>>,
     /// Its symbol (quoted) and its name in debug information.
     pub sym: (String, String),
+    /// A view-like concrete type behind a `box dyn` (milestone LT2x, a
+    /// coercion the checker recorded, LD598): its by-value slots are
+    /// filled, as any boxed type's.
+    pub boxed: bool,
 }
 
 /// What a vtable's slot holds (plan §36.6.4).

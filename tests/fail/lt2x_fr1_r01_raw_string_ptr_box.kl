@@ -1,0 +1,21 @@
+// Milestone LT2x fix round 1 (the built review's r01): MAJOR 4: a str read through a raw pointer to a String put in a boxed view struct (LD587, by the expression).
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; fn get(self) -> str; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } fn get(self) -> str { self.s } }
+var G: [dyn]box dyn Show = [];
+fn main() {
+    {
+        let t = format("abcdef");
+        unsafe {
+            let p = &t as *raw String;
+            let b: box dyn Show = box Rest { s: (*p)[..], n: 0 };
+            G.push(b);
+        }
+    }
+    let u = format("zzzzzz");
+    let b2 = take(&G[0]);
+    print(b2.get(), " ", u, "\n");
+}
+
+// error: can't store this str in the field `Rest.s`: it views a String's bytes, which may not live as long
