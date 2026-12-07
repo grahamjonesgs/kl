@@ -369,3 +369,14 @@ fn w_audit_items() {
         assert_eq!(addrs, in_fn_args, "{k}: an item's address used other than as a closure's argument");
     }
 }
+
+/// The fix round 1 check's FR-4: W4's help suggests reading the item out
+/// whole only where it is `Copy`; FR-3's depth text only where an
+/// `IterMut` is held.
+#[test]
+fn w4_help_and_depth_text() {
+    let strs = rendered("fn main() {\n    var v: [dyn]String = [];\n    v.push(format(\"a\"));\n    let n = v.iter_mut().filter(|x| { **x = format(\"b\"); true }).count();\n}\n");
+    assert!(strs.contains("a view of a writable view can only be read here") && !strs.contains("let a = **x") && strs.contains("(**x).len"), "{strs}");
+    let nums = rendered(&main_of("let n = v.iter_mut().filter(|x| { **x = 0; true }).count();"));
+    assert!(nums.contains("let a = **x;"), "{nums}");
+}

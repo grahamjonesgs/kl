@@ -489,6 +489,27 @@ pub(crate) fn writable_np(t: &Type, d: &crate::types::Defs, depth: usize) -> boo
     }
 }
 
+/// Does a type hold an `iter.IterMut` (W1's only writable source), at any
+/// depth, outside closures?
+fn holds_itermut(t: &Type, d: &crate::types::Defs, depth: usize) -> bool {
+    if depth > 40 {
+        return false;
+    }
+    if matches!(lib_template(t, d), Some(("$iter.IterMut", _))) {
+        return true;
+    }
+    match t {
+        Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, _) | Type::Slice(e, _) => holds_itermut(e, d, depth + 1),
+        Type::Struct(_) if crate::types::is_closure(t, d) => false,
+        Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| holds_itermut(f, d, depth + 1)),
+        Type::Tagged(id) | Type::Enum(id) => match &d.enums[*id].generic {
+            Some((_, args)) => args.iter().any(|a| holds_itermut(a, d, depth + 1)),
+            None => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| holds_itermut(f, d, depth + 1))),
+        },
+        _ => false,
+    }
+}
+
 /// How deeply a type nests (structs' fields, enums' payloads, owners'
 /// elements, views' targets), up to `cap`.
 fn nesting(t: &Type, d: &crate::types::Defs, cap: usize) -> usize {
@@ -672,9 +693,21 @@ pub(crate) fn r9_walk(prog: &hir::Program, diags: &mut Diags) {
         bad.sort_by_key(|(s, _, _)| s.lo);
         if let Some((span, name, wr)) = bad.into_iter().next() {
             diags.push(if wr {
-                Diag::error(span, format!("a view of a writable view can only be read here: copy what `{name}` views (`let a = **{name};`)"))
-                    .note(None, format!("`{name}` views an item of klc's iterator that is a writable view (plan §38.38, W4): the item may be read through in place (`**{name}`, a field), not written, nor copied out as a value"))
-                    .help(format!("read the values you need (`let a = **{name};`), or write through the items in a `for` loop"))
+                // (What the item views: a `Copy` value may be read out whole;
+                // anything else only in place, a field or a `Copy` part: the
+                // fix round 1 check's FR-4, as a move out of a view isn't one.)
+                let viewed = wps.iter().find(|&&p| f.locals[p].name == name).and_then(|&p| match &f.locals[p].ty {
+                    Type::Ptr(x, _) => match &**x {
+                        Type::Ptr(t, _) | Type::Slice(t, _) => Some((**t).clone()),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                let copy = viewed.is_some_and(|t| crate::check::ops::satisfies(&t, crate::types::TraitId::Copy, &d, false).is_ok());
+                let help = if copy { format!("read the value you need (`let a = **{name};`), or write through the items in a `for` loop") } else { format!("read a field or a `Copy` part in place (`(**{name}).len`, `(**{name})[0]`), or write through the items in a `for` loop") };
+                Diag::error(span, format!("a view of a writable view can only be read here: `{name}` views an item of klc's iterator that is a writable view"))
+                    .note(None, format!("the item may be read through in place (`**{name}`, a field), not written, sliced writably, nor copied out as a value (plan §38.38, W4)"))
+                    .help(help)
             } else {
                 Diag::error(span, format!("a view of a view can only be read here: write `*{name}`"))
                     .note(None, format!("`{name}` views an item of klc's iterator that is itself a view (plan §38.29, R9): it may be read in place (`*{name}`, a field, an element), not passed on, kept, or borrowed from"))
@@ -918,7 +951,9 @@ impl FnChecker<'_> {
         };
         match why {
             // (Milestone LT2w's W1 at its depth limit: its own text, NIT 8.)
-            Some("writable") if nesting(t, &d, 20) > 17 => {
+            // (Only for a type W1 would take but for its depth, or one
+            // holding an `IterMut`: the fix round 1 check's FR-3.)
+            Some("writable") if nesting(t, &d, 20) > 17 && holds_itermut(t, &d, 0) => {
                 self.diags.push(
                     Diag::error(span, format!("`{shown}` holds a writable view nested deeper than klc follows: it can't be a type argument yet"))
                         .note(None, "klc follows a writable view through at most 16 levels of its adapters (plan §38.38, W1)")

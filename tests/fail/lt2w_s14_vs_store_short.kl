@@ -11,4 +11,4 @@ fn main() {
     print(rs[0].s, "\n");
 }
 
-// error: can't store this view in `r.s`: through `r`, a `Rest` may only take views of what it holds
+// error: `u` is dropped here, at the end of its block, while a view of it is in use

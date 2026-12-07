@@ -49301,3 +49301,52 @@ writable plain view, which main refuses:
   `w_elem_ok` already says.
 - **LD671, amended.** Its cost includes `iter_mut()` over trait objects
   (`[dyn]box dyn Tr`) through an adapter (c20), the commoner one.
+
+#### 38.38.15 The fix round 1 check; main 43646eb (LT1+) merged (LT2w-8)
+
+The check (~/.cache/kl-lt2w-built-review/review1.md, "Fix round 1
+check") closed every round-1 finding.
+- **FR-1, a BLOCKER that is a hole in main:** an R9 in-place read of a
+  non-`Copy` item moves an owner out of a view (n02, n03, n06). It is
+  fixed on main separately (branch `r9hole`). After that merges, n02 is
+  pinned here.
+- **FR-4:** W4's help suggests `let a = **x;` only for a `Copy` item.
+  Otherwise it suggests a field or a `Copy` part (`(**x).len`, `(**x)[0]`),
+  and W4's head no longer suggests a copy. Chapter 12's row now says "a
+  `Copy` value ... a field".
+- **FR-2:** chapter 12's row now reads "either side ..., at one
+  parameter's lifetime".
+- **FR-3:** the depth text applies only to a type holding an `IterMut`.
+  n08 (`[dyn]S18`, a deep writable view struct) keeps main's R1 text
+  (tests/fail lt2w_fr2_n08).
+
+**Main 43646eb merged** (LT1+, 9ff5b3c). The conflicts were the `Loans`
+constructor (both sides' fields) and tests/ir.sums (the union).
+- **LT1+'s `Ev::Flow` takes its write closure from writable loans only.**
+  The loans the clamp made read-only (`clamped_ro`) are therefore never
+  marked, which matches LD678's premise. `reseed` re-seeds split records
+  and keeps loan ids, so nothing changes for the clamp.
+- **W2's probes rerun (MINOR 10's note).** W2 items now take LT1+'s flows.
+  - A longer-lived str stored through an item is accepted (`r.s = u[..]`,
+    rustc's output `ye`).
+  - A shorter-lived one is refused by the flow: "`u` is dropped here
+    ... while a view of it is in use" (s14, e03, w20 change text, still
+    refused). tests/fail lt2w_s14's expectation follows that text.
+  - s18 (a closure's store) keeps V-b1's text: F1 (e) says closures never
+    flow.
+- **cmp.py**, OLD = klc-main-43646eb, over 43646eb's tree and guide plus
+  the pins (2,586 programs, 15,729 builds):
+  - 15,723 identical, 0 newly refused, 0 IR differences;
+  - diagnostics only in lt2_c02 and lt2_c18 (6 builds);
+  - run output differs only in paths.kl's addresses and the C programs
+    built without their C files.
+- **The fast checks**, release and debug:
+  - lt2w, lt1p, plainargs, lt2 and lt2x unit tests: 67 passed;
+  - tests/fail (1,197) and the touched tests/run (lt2w_*, lt2_*, lt1p_*):
+    all pass but lt2w_s14 (its text, fixed in LT2w-8). The 15 target-only
+    tests/fail aren't x86 programs and fail the same way with main's klc.
+  - The review's 108 probes: the only changes are e03, e04 and w20's texts
+    (LT1+'s flow), still refused.
+  - This corpus (96): every class as expected.
+  - LT1+'s verifier's 288 probes (kl-lt1p-final, kl-lt1p-built-review):
+    identical to klc-main-43646eb, release and debug.

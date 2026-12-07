@@ -10,4 +10,4 @@ fn main() {
     print(n, " ", m, " ", v[0], "\n");
 }
 
-// error: a view of a writable view can only be read here: copy what `p` views (`let a = **p;`)
+// error: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
