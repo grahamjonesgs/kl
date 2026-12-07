@@ -1133,11 +1133,19 @@ impl Globals {
                 Some(b) => format!("a `{}`", b.name()),
             };
             let iter = crate::types::is_iterator(both, &defs);
-            diags.push(
-                Diag::error(span, format!("{what} can't hold {}, which is both an owner and a view: `{}`", if iter { "this iterator" } else { "this value" }, self.show(both)))
+            // (A value holding no closure, a type of yours given a plain view
+            // with an owner field, `H<str>` (milestone LT2u, NIT 4 of the fix
+            // round 2 check): its own words, no closure.)
+            let mut cs = Vec::new();
+            crate::types::held_closures(both, &defs, &mut cs);
+            let error = Diag::error(span, format!("{what} can't hold {}, which is both an owner and a view: `{}`", if iter { "this iterator" } else { "this value" }, self.show(both)));
+            diags.push(if cs.is_empty() {
+                error.note(None, "it owns memory and holds a view; a tuple, `Option` or `Result` can't be both").help("keep it in a local variable of its own, or hold owners (a String) or indexes instead of the views")
+            } else {
+                error
                     .note(None, if iter { "an iterator is an owner (it moves), and one holding a closure that holds a view is a view too; a tuple, `Option` or `Result` can't be both" } else { "it owns memory and holds a closure that holds a view; a tuple, `Option` or `Result` can't be both" })
-                    .help("use it where it is made (`.sum()`, a `for` loop), or give its closure what it needs by value (`move`)"),
-            );
+                    .help("use it where it is made (`.sum()`, a `for` loop), or give its closure what it needs by value (`move`)")
+            });
             return true;
         }
         let Some(b) = b else {

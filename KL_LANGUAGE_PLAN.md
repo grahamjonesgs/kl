@@ -50051,3 +50051,9 @@ finding closed; new: BLOCKER 3 and NIT 4).
     reason); unit tests `depth_caps::*`, one per walk past the cap (and
     past the old 16 where it changed an answer), and a program past the
     cap, on a big stack as klc runs.
+- **NIT 4 (LT2u-17):** the mixed rule's note for a value that is both an
+  owner and a view but holds no closure (`Option<H<str>>` with `kids:
+  [dyn]W<T>`, s16) said "holds a closure that holds a view". names.rs's
+  `mixed` now says "it owns memory and holds a view" there, with a help
+  to keep it in a local or hold owners or indexes; a value holding a
+  closure keeps its words. tests/fail lt2u_fr2_s16_option_marked_note.
