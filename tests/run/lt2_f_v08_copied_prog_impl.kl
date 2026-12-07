@@ -17,6 +17,5 @@ fn main() {
     print(keep[0].s, " ", junk, "\n");
 }
 
-// out:
 // exit: 101
 // stderr: index out of bounds: the len is 0 but the index is 0

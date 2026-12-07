@@ -1183,9 +1183,9 @@ bd877fb4676c4a4d klausscpu-linux tests/run/lt2_c14_user_sum.kl
 1bb3f87342fc2fe7 x86_64-linux tests/run/lt2_c16_collect_static_strs.kl
 6a2e2ee1b3fa2c75 klausscpu-linux tests/run/lt2_c16_collect_static_strs.kl
 9c92b447fa170377 klausscpu-none tests/run/lt2_c16_collect_static_strs.kl
-a124865f44b26968 x86_64-linux tests/run/lt2_f_v08_copied_prog_impl.kl
-d2d714d870593b82 klausscpu-linux tests/run/lt2_f_v08_copied_prog_impl.kl
-f1936b66d3f27aea klausscpu-none tests/run/lt2_f_v08_copied_prog_impl.kl
+7f324f5be108e67e x86_64-linux tests/run/lt2_f_v08_copied_prog_impl.kl
+d6911cf8f280bb78 klausscpu-linux tests/run/lt2_f_v08_copied_prog_impl.kl
+43c148313db93f24 klausscpu-none tests/run/lt2_f_v08_copied_prog_impl.kl
 35864a88503dd19b x86_64-linux tests/run/lt2_g01_id_int.kl
 c1a44aab73e055c9 klausscpu-linux tests/run/lt2_g01_id_int.kl
 4621942d9d941863 klausscpu-none tests/run/lt2_g01_id_int.kl
@@ -1315,9 +1315,9 @@ af006c039de1d4c0 x86_64-linux tests/run/lt2u_w08_put_view_struct.kl
 44e5ae3edcdbf0b8 x86_64-linux tests/run/lt2u_w10_fn_value.kl
 00c0a534214f1686 klausscpu-linux tests/run/lt2u_w10_fn_value.kl
 5008d5316e174c2a klausscpu-none tests/run/lt2u_w10_fn_value.kl
-495d17591f0bb21a x86_64-linux tests/run/lt2u_w11_wrap_drop_alive.kl
-59b670b0225eb17c klausscpu-linux tests/run/lt2u_w11_wrap_drop_alive.kl
-2ca127aca253bda0 klausscpu-none tests/run/lt2u_w11_wrap_drop_alive.kl
+dc23b5eeb73cf478 x86_64-linux tests/run/lt2u_w11_wrap_drop_alive.kl
+ab6f41ed9fcca2c6 klausscpu-linux tests/run/lt2u_w11_wrap_drop_alive.kl
+ef2d58e85affc812 klausscpu-none tests/run/lt2u_w11_wrap_drop_alive.kl
 b32dc397cadb62e7 x86_64-linux tests/run/lt2u_w12_owner_of_ptrs.kl
 139c3f7dfbbf9965 klausscpu-linux tests/run/lt2u_w12_owner_of_ptrs.kl
 9324d48fead6453f klausscpu-none tests/run/lt2u_w12_owner_of_ptrs.kl
