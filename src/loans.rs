@@ -845,6 +845,38 @@ impl<'a> Loans<'a> {
         out
     }
 
+    /// A split parameter's records seeded again (milestone LT1b-2, LD270;
+    /// milestone LT1+, LT1p-10, the final verification's BLOCKER 1): leaf
+    /// `k` holds its placeholder `ls[k]` and every other loan of the
+    /// parameter's whole set, so a leaf's record includes everything a
+    /// flow stored into it (into either leaf: fail closed, the path isn't
+    /// kept).
+    ///
+    /// The audit of every place a split value's records are seeded or
+    /// reset, against "a leaf's set includes everything stored into it":
+    /// - `Ev::Param` (a split view or by-value parameter): its placeholders,
+    ///   the function's start, nothing stored yet;
+    /// - `Ev::Records` (a call's split result): the result's sets per
+    ///   lifetime, R3;
+    /// - `merge` after a call that may write the parameter (LD270): here,
+    ///   with the flowed loans (it was placeholders only: a store before
+    ///   the call was lost);
+    /// - `flow` after a store, a swap, a `take` or a call routed by a
+    ///   signature (F2): here, with `F` (it was placeholders only, m01,
+    ///   m05, m10–m12);
+    /// - `kill_holders` of a dead variable (TH), `Ev::Made` and
+    ///   `Ev::ElemAssign` (a new value's records from its sources): not a
+    ///   split parameter's re-seed; a local split holder is re-seeded from
+    ///   its whole set (LD521, m06);
+    /// - a join (`State::join`): each record is the union of both paths'.
+    fn reseed(&self, st: &mut State, v: Var) {
+        let Some((ty, ls)) = self.seeded.borrow().get(&v).cloned() else { return };
+        let Some(leaves) = self.prog.split_leaves(&ty) else { return };
+        let extra: BTreeSet<LoanId> = st.get(v).iter().copied().filter(|l| !ls.contains(l)).collect();
+        let per: [BTreeSet<LoanId>; 2] = [extra.iter().copied().chain([ls[0]]).collect(), extra.iter().copied().chain([ls[1]]).collect()];
+        self.seed(st, v, &ty, leaves, [&per[0], &per[1]]);
+    }
+
     /// A split value's records (milestone LT1b-2, R1's seeding, LD257's
     /// `Ev::Records`, LD273): each leaf of lifetime `k` (a path of
     /// `leaves` in a value of type `ty`) holds `per[k]`; each part above a
@@ -1274,12 +1306,9 @@ impl<'a> Loans<'a> {
         for v in gone {
             st.kill_holders(v, |_| false);
             // (Milestone LT1b-2, LD270: a split parameter's records, true
-            // after any call by LD267's argument, are seeded again.)
-            if let Some((ty, ls)) = self.seeded.borrow().get(&v)
-                && let Some(leaves) = self.prog.split_leaves(ty)
-            {
-                self.seed(st, v, ty, leaves, [&[ls[0]].into_iter().collect(), &[ls[1]].into_iter().collect()]);
-            }
+            // after any call by LD267's argument, are seeded again; with
+            // what flows stored there before, LT1p-10.)
+            self.reseed(st, v);
         }
     }
 
@@ -1383,11 +1412,7 @@ impl<'a> Loans<'a> {
         self.merge(st, lent);
         for v in u {
             st.kill_holders(v, |_| false);
-            if let Some((ty, ls)) = self.seeded.borrow().get(&v)
-                && let Some(leaves) = self.prog.split_leaves(ty)
-            {
-                self.seed(st, v, ty, leaves, [&[ls[0]].into_iter().collect(), &[ls[1]].into_iter().collect()]);
-            }
+            self.reseed(st, v);
         }
         // (The built review's NIT 9: a call that flows nothing into a
         // parameter doesn't make its function flow.)

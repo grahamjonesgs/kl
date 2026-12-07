@@ -47646,6 +47646,39 @@ MINOR, 2 NIT).
   take `F`. Why: a flow changes what a place holds, not where a view
   points.
 
+#### 38.35.18 LT1p-10: the final verification's BLOCKER 1
+
+Verification: ~/.cache/kl-lt1p-final/verify.md (1 BLOCKER, 3 MINOR, 4
+NIT). BLOCKER 1: after an F1 store into a split two-lifetime parameter,
+`flow` re-seeded the parameter's leaf records from its placeholders only,
+so the stored loans never reached `p.y.w`'s record. A writable view stored
+there aliased its original unseen (m01, m05, m10–m12: use after free under
+`--checked`). Fixed in `Loans::reseed`: leaf `k` holds its placeholder and
+every other loan of the parameter's whole set (fail closed: both leaves).
+`merge`'s re-seed after a call had the same fault (a store before a later
+call was lost) and uses `reseed` too.
+
+**The audit** (every place a split value's records are seeded or reset,
+against "a leaf's set includes everything stored into it"; the same list
+is `reseed`'s comment):
+- `Ev::Param`, a split view or by-value parameter: its placeholders, at
+  the function's start, with nothing stored yet;
+- `Ev::Records`, a call's split result: the result's sets per lifetime
+  (R3);
+- `merge` after a call that may write the parameter (LD270): **fixed**, now
+  with the flowed loans;
+- `flow` after a store, a swap, a `take` or a call routed by a signature
+  (F2): **fixed**, now with `F`;
+- `kill_holders` of a dead variable (TH), `Ev::Made` and `Ev::ElemAssign`:
+  a new value's records from its sources, not a split parameter's
+  re-seed. A local split holder is re-seeded from its whole set (LD521,
+  m06);
+- a join: each record is the union of both paths'.
+
+Tests: tests/fail lt1p_fv_m01, m05, m10, m11, m12, and m08 (`t.clear()`
+with a view into the leaf live, accepted at 60985a6 with no panic); tests/run
+lt1p_fv_m04 (the control: read-only uses of both views).
+
 ### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers; LT2x-0c, the verification's)
 
 *Design only, on `lt2x` from main 835d094. LT2x-0 (efa32b9) was
