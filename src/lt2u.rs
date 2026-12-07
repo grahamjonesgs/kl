@@ -309,9 +309,10 @@ pub(crate) fn occurrences(prog: &Program, t: &Type, ctx: Ctx, whole: bool, sub: 
 /// The regions of template `g`'s instance for `targs` (plan §38.37.2 G3,
 /// LD603, LD604): the template's, plus one lifetime label per class of
 /// type parameters whose argument is a plain view, on every parameter and
-/// result position that class reaches (by value: own; inside a view's
-/// target: held), but a bare `str` at an E3′ position (`'static`); with
-/// `T: 'a` as `'T: 'a`. Routed by them (`by_regions`).
+/// result position that class reaches (by value: own; inside the target of
+/// the parameter's top-level view: held), but a bare `str` at an E3′
+/// position (`'static`); with `T: 'a` as `'T: 'a`. Routed by them
+/// (`by_regions`).
 pub fn inst_regions(prog: &Program, g: FuncId, targs: &[Type]) -> FnRegions {
     let fd = &prog.funcs[g];
     let d = prog.defs();
@@ -352,12 +353,23 @@ pub fn inst_regions(prog: &Program, g: FuncId, targs: &[Type]) -> FnRegions {
         let pt = &fd.locals[fd.params[k]].ty;
         let mut occ = Vec::new();
         occurrences(prog, pt, Ctx::Own, false, &sub, &mut occ);
+        // (Held only inside the target of the parameter's own top-level
+        // view, as E1′ gives a concrete signature: `fn set<'a>(p: (*L<'a>,
+        // i64), v: L<'a>)` has `'a` own, so does `(*T, i64)`'s class, and
+        // `Option<*T>`'s, `box *T`'s, `[1]*T`'s. F1 (loans.rs, a store's
+        // destination is the parameter's held set) then refuses a store
+        // through a view nested in a parameter by value, as concrete code
+        // does (f08c's text), and borrow.rs's `flow_call`, which routes a
+        // by-value parameter's stores from its own set, agrees with it.
+        // Held there, F1 accepted the store and the caller routed none: the
+        // final verification's BLOCKER 1, LT2u-21.)
+        let top_view = matches!(pt, Type::Ptr(_, View::Mut | View::Const) | Type::Slice(_, View::Mut | View::Const));
         for (p, ctx, e3) in occ {
             let Some(l) = class_label(p) else { continue };
             if e3 {
                 continue;
             }
-            let set = if ctx == Ctx::Own { &mut r.own[k] } else { &mut r.held[k] };
+            let set = if ctx == Ctx::Own || !top_view { &mut r.own[k] } else { &mut r.held[k] };
             if !set.contains(&l) {
                 set.push(l);
             }

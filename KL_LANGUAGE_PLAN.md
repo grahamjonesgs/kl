@@ -49870,6 +49870,196 @@ review 1 closed; new: MAJOR 2, MINOR 8 and NIT 3, no BLOCKER).
   out. MINOR 5's residual risk stands (a gate changed without such a
   line).
 
+**Fix round 2 check** (review1.md's "Fix round 2 check": every earlier
+finding closed; new: BLOCKER 3 and NIT 4).
+
+- **BLOCKER 3 (LT2u-16): a walk's depth limit failed open.** `formable`
+  said "formable" past depth 16, so a `[dyn]` 17 levels deep around a
+  marked `W<str>` in a literal's field was accepted and a use after free
+  (d17c, d18c). The ruling: every depth- or visited-limited walk LT2u
+  added, changed or relies on gives the conservative answer past its
+  limit, and a program that meets one is refused. The audit, walk by walk:
+  - **No real limit left.** Each walk is exact for any written type:
+    - *structural* walks (through type arguments, tuples' elements,
+      `Option`s, owners, views, function types; no cycle): `holds_marked`,
+      `holds_unmarked_instance`, `mark` (into fields only when freshly
+      marking, once per instance), `params_in`, `occurrences`,
+      `holds_held`, `owning_view_value`, `holds_view_struct`,
+      `borrowing_iters_all`, plainargs' `hidden_owner`: the old depths 16
+      and 24 are gone;
+    - walks that enter *struct fields or payloads* (so a recursive type
+      meets itself) carry the types on their path and cut a repeat, exact
+      for an any/union answer since the outer walk sees the same subtree:
+      `formable`, `writable_dest`, `held_closures`, `holds_view_instance`,
+      `holds_writable`, plainargs' `pva_writable`;
+    - *visited sets* (`drop_runs_code`, plainargs' `drop_code`, `reaches`)
+      lost their 64-type cap, past which they said no; `VT_STACK`,
+      `VW_STACK` and `seen` are exact cycle cuts (commented so).
+  - **A safety cap.** `types::TYPE_DEPTH_CAP` (256), far past any written
+    type. Past it each walk gives its conservative answer (not formable,
+    holds a view, refuse, `true`; a list that can't name the rest), with
+    the safe one said in a comment, and records the type
+    (`types::too_deep`). Since callers read answers both ways, the
+    checker refuses the whole program at fixed points (after the check,
+    after own.rs and borrow.rs, after mono, before returning, after
+    lowering): "not yet: klc doesn't follow types nested this deep"
+    (`lt2u::too_deep_refusal`), at the expression being checked. A cost:
+    a type nested 300 deep holding a plain view (cap300; main refuses it
+    with U's text). Main's programs never reach it (cmp).
+  - **Tests.** tests/fail lt2u_fr2_d17c, d18c (now refused for their own
+    reason); unit tests `depth_caps::*`, one per walk past the cap (and
+    past the old 16 where it changed an answer), and a program past the
+    cap, on a big stack as klc runs.
+- **NIT 4 (LT2u-17):** the mixed rule's note for a value that is both an
+  owner and a view but holds no closure (`Option<H<str>>` with `kids:
+  [dyn]W<T>`, s16) said "holds a closure that holds a view". names.rs's
+  `mixed` now says "it owns memory and holds a view" there, with a help
+  to keep it in a local or hold owners or indexes; a value holding a
+  closure keeps its words. tests/fail lt2u_fr2_s16_option_marked_note.
+
+**Fix round 3 check** (review1.md's "Fix round 3 check": BLOCKER 3 and
+NIT 4 closed; new: MINOR 9 and NIT 5).
+
+- **MINOR 9 (LT2u-18): the safety cap broke the governing rule.** Round
+  2's cap of 256 refused programs main compiles that hold no views: a
+  300-deep `Option<...<String>>` (g10) and a 300-deep `Option` of a
+  struct holding a String (g08) in both builds, and a 300-deep
+  `Option<...<i64>>` (g01) in a debug build only, whose assertions walk
+  the types of fields and derefs. The ruling: no program main accepts
+  may meet a cap, in either build, and the builds agree. The fix takes
+  the cap out, and with it `types::too_deep`, `too_deep_refusal` and its
+  text; no walk has a limit:
+  - the *structural* walks (round 2's list) end at the type's leaves:
+    a `Type` is a finite tree, and they enter no struct's fields but a
+    tuple's;
+  - the walks that enter *struct fields or payloads* (`formable`,
+    `writable_dest`, `held_closures`, `holds_view_instance`,
+    `holds_writable`, plainargs' `pva_writable` and `hidden_owner`) walk
+    each type once (`seen`, in place of round 2's path). Exact: a type
+    met again is either on the path (a cycle, whose subtree the first
+    visit walks) or done, and a done visit answered no (an answer of yes
+    ends the walk) or listed its closures. They end because a program's
+    types are finite (`Defs` holds every instance a walk can reach, and
+    a walk makes none), and visit each type once, where a path alone
+    walked every leaf of a struct whose two fields are of the struct
+    before it, 30 deep (2^30 leaves; the tests some ask on the way,
+    `view_like` for one, are main's, as costly as there);
+  - `mark` enters fields once per instance, as before.
+  Depth now costs only stack, as in main's own walks over types (layout,
+  names, lowering): klc runs on a 64 MB stack, and the parser refuses a
+  type written more than 512 levels deep. So the cost line "a type nested
+  more than 256 levels deep" is gone, and fix round 2's cap300 programs
+  and the check's k257 and k300 are refused for their own reason ("an
+  owner's elements can't be views klc doesn't follow (W<str>)"), as k255
+  was. Tests: tests/run lt2u_fr3_g01_option300_i64, g08_option300_struct
+  and g10_option300_string (main's IR, both builds); unit tests
+  `deep_types::*` (each walk 300 deep, both answers; each type visited
+  once, over 2^30 leaves; a 300-deep program refused for its reason).
+  The lsp tests `declarations_are_unique` and `fuzz_every_position` and
+  jlib's `regions_change_no_ir` read every tests/run program in process,
+  so they run on klc's stack (main.rs `STACK`), as `fuzz_broken_text`
+  does: the 300-deep types overflow a debug test thread's 2 MB.
+- **NIT 5 (LT2u-19): the cap's refusal was placed at a library line**
+  (lib/num.kl, or slice.kl in the language server: `SITE` held the last
+  expression checked) and its note said "16 levels". LT2u-18 took the
+  refusal out with the cap, so no such error is left to place: a type
+  nested deep is judged by the rules that judge any type, at the user's
+  expression (k300's "an owner's elements can't be views klc doesn't
+  follow (W<str>)" is at its literal of `H`, 7:13, in both builds and in
+  the language server).
+
+**Main cf95ba5 (LT2w-a) merged** (the merge commit lists its conflicts).
+- **LT2u-20: LT2w's `iter_mut()` inside a program's template given a
+  plain view, refused.** With LT2w-a, main checks a template's `for x in
+  xs.iter_mut()` over `T` (it refused `iter.IterMut<T>` before), so
+  `cnt(v[..])` with `v: [dyn]str` or `[dyn]P` was admitted (G1) and its
+  instance accepted: the `for`'s `next` isn't a call `set_call` sees.
+  Counting only, so not unsound, but a writable view through a program's
+  template is LT2u-e's, not built. `Shapes::node` now refuses any
+  expression of an instance whose type holds an `iter.IterMut<X>` with
+  `X` holding views (`borrowing_iters`' walk: adapters, tuples, type
+  arguments): "not yet: `iter_mut()` over elements that hold views (`X`)
+  in a template given a plain view". tests/fail lt2u_m_b01, b05, b07,
+  a05, c03. An `iter_mut()` over elements without views in a template
+  given a plain view elsewhere stays accepted (c02, as concrete code).
+- **The combination attacked** (~/.cache/kl-lt2u-tmp/probes-fr3w, 31
+  programs: `for`, `map`, `for_each`, `zip`, `enumerate`, a local, a
+  struct field, a closure, an owner parameter, `*const i64`, view-struct
+  and marked-instance elements): each refused, fail closed, with LT2u-20
+  or an earlier rule. w03 and w28 (a template's `iter_mut().map` at
+  trait-object elements, no plain view) keep main's "klc bug" text
+  (LT2w-a-f's MINOR 3, main's).
+- **A text that changes:** LT2w's g07 (18 read-only `filter`s) is
+  refused by mono's nesting limit, not R3′: `hidden_owner` is exact at
+  any depth (BLOCKER 3), where main's depth 16 named `[]const i64`; 17
+  filters (main: refused by that cut) are accepted, valgrind clean.
+
+**Final verification** (~/.cache/kl-lt2u-final/verify.md: BLOCKER 1,
+MINOR 1–3, NIT 1; the last round).
+- **LT2u-21: BLOCKER 1, a store through a writable view nested in a
+  parameter by value.** `fn set<T>(p: (*T, i64), v: T) { *p.0 = v; }` at
+  `set((&l, 1), L { s: short[0..2] })`, `short` then dropped and `l.s`
+  read: accepted since 78c790e, a use after free (main and rustc
+  refuse). `inst_regions` gave the class reached through `p.0`'s target
+  the held set, as `occurrences` reads any view's target. F1 (loans.rs:
+  a store's destination is the parameter's held set) accepted the store
+  in the instance (`v`'s `'T` into `'T`), and the caller's `flow_call`,
+  which routes a by-value parameter's stores from its own set, routed
+  none.
+  - **The fix:** held only inside the target of the parameter's own
+    top-level view (`*X`, `*const X`, `[]X`, `[]const X`); a class reached
+    through a view nested in a by-value parameter is own. That is the
+    region E1′ gives a concrete signature (names/regions.rs: `top_held`
+    only for the top-level view; `fn set<'a>(p: (*L<'a>, i64), v: L<'a>)`
+    has `'a` own), so every reader of the instance's regions (F1,
+    `flow_call`, the placeholders, the result's routing, the hover) sees
+    the shape it sees for concrete code. F1 then refuses the store in the
+    instance with main's text for the concrete twin (f08c, f08l, f11l),
+    and the caller routes it (own), two refusals where there was none.
+  - **Why not the other choice:** routing `own ∪ held` in `flow_call`
+    (tried: f08 refused, f17 accepted) leaves the instance with a region
+    shape concrete code never has (held on a by-value parameter), and its
+    soundness would rest on every reader handling that shape, which
+    `flow_call` didn't: the class of this bug. Fail closed.
+  - **Cost:** f17 (the store with the text alive; rustc accepts) is
+    refused with F1's text, as main refuses its concrete twin (b1_ok01c,
+    b1_ok01e) and the program itself; so is a static store through a
+    tuple (b1_ok06). Pinned as tests/fail lt2u_b1_alive_f17, not
+    tests/run: a refusal, not a gap from main.
+  - **The audit** (~/.cache/kl-lt2u-tmp/probes-b1, 84 programs, main
+    cf95ba5, 6930b54 and the fix; each accepted one run `--checked` and
+    under valgrind). Every way a parameter's type can nest a `*T`/`[]T` a
+    store reaches:
+    - by-value nesting, each a use after free at 6930b54 and refused now
+      (at the caller, "is dropped here"; alive, F1's text in the
+      instance): a tuple (f08), a tuple in a tuple (f16), `Option` (f11),
+      `Result` (t01), `Option` of a tuple (t08), `box` (t03), `[1]` (t04),
+      `[dyn]` (t05), a generic `impl`'s method (f13), a generic method of
+      a concrete struct (t18), a trait's generic `impl` (t19b), the tuple
+      moved to a local first (t22), a value read from a top-level view
+      stored through the tuple's (t29);
+    - refused at 6930b54 and now: a generic view struct holding `*T` (t06,
+      f09: its arguments were own already), a swap through a tuple or
+      `Option` of two pointers (t11, t28), the instance called from
+      another template (t09) or handing the pointer to a top-level setter
+      (t10), a closure calling it (t12), its function value (t24, G6), a
+      closure storing in the template (t25), the tuple returned back
+      (t13, t26), a bound's method storing (t27);
+    - shapes main refuses to form: a program's generic struct with a `*T`
+      field (t02, t07, r04), `*(*T, i64)` (t14), `[]*T` (t15), `*T` at
+      `str` and `([]T, i64)` at `str` (t16, t17), a tuple with an owner
+      and a view (t20), a pointer to a tuple parameter (t21);
+    - top-level views, unchanged (held as before): f01–f04, f06, b1_ok02,
+      b1_ok03.
+  - **The converse (reads):** a result read through a nested view
+    (tuple, `Option`, `box`, `Option` of a tuple, `([]const T, i64)`,
+    the pointer itself returned; r01–r15, with the holder outliving the
+    text in r10–r15) is refused at 6930b54 and now: the result's route is
+    the argument's own loans, which carry what its targets hold (r13–r15:
+    "is dropped here"). No read routing reads held for a nested view now.
+  - Pinned: tests/fail lt2u_b1_* (13 dead, 4 alive), tests/run lt2u_b1_*
+    (2 controls), unit `nested_view_targets_own`.
+
 ### 38.38 LT2w: writable views through generic code (LT2w-0, the design)
 
 *LT2w-0: the design, on branch `lt2w` (from lt2x d9d2516, LT2x's design,
@@ -50966,127 +51156,3 @@ docs only (one comment in plainargs.rs):
   R9H-f: leave out `clone` for a type with a `Drop`, and for a type
   parameter say "bound `T: Clone` and copy it, or `T: Copy`". A help-text
   change only; no verdict changes.
-
-**Fix round 2 check** (review1.md's "Fix round 2 check": every earlier
-finding closed; new: BLOCKER 3 and NIT 4).
-
-- **BLOCKER 3 (LT2u-16): a walk's depth limit failed open.** `formable`
-  said "formable" past depth 16, so a `[dyn]` 17 levels deep around a
-  marked `W<str>` in a literal's field was accepted and a use after free
-  (d17c, d18c). The ruling: every depth- or visited-limited walk LT2u
-  added, changed or relies on gives the conservative answer past its
-  limit, and a program that meets one is refused. The audit, walk by walk:
-  - **No real limit left.** Each walk is exact for any written type:
-    - *structural* walks (through type arguments, tuples' elements,
-      `Option`s, owners, views, function types; no cycle): `holds_marked`,
-      `holds_unmarked_instance`, `mark` (into fields only when freshly
-      marking, once per instance), `params_in`, `occurrences`,
-      `holds_held`, `owning_view_value`, `holds_view_struct`,
-      `borrowing_iters_all`, plainargs' `hidden_owner`: the old depths 16
-      and 24 are gone;
-    - walks that enter *struct fields or payloads* (so a recursive type
-      meets itself) carry the types on their path and cut a repeat, exact
-      for an any/union answer since the outer walk sees the same subtree:
-      `formable`, `writable_dest`, `held_closures`, `holds_view_instance`,
-      `holds_writable`, plainargs' `pva_writable`;
-    - *visited sets* (`drop_runs_code`, plainargs' `drop_code`, `reaches`)
-      lost their 64-type cap, past which they said no; `VT_STACK`,
-      `VW_STACK` and `seen` are exact cycle cuts (commented so).
-  - **A safety cap.** `types::TYPE_DEPTH_CAP` (256), far past any written
-    type. Past it each walk gives its conservative answer (not formable,
-    holds a view, refuse, `true`; a list that can't name the rest), with
-    the safe one said in a comment, and records the type
-    (`types::too_deep`). Since callers read answers both ways, the
-    checker refuses the whole program at fixed points (after the check,
-    after own.rs and borrow.rs, after mono, before returning, after
-    lowering): "not yet: klc doesn't follow types nested this deep"
-    (`lt2u::too_deep_refusal`), at the expression being checked. A cost:
-    a type nested 300 deep holding a plain view (cap300; main refuses it
-    with U's text). Main's programs never reach it (cmp).
-  - **Tests.** tests/fail lt2u_fr2_d17c, d18c (now refused for their own
-    reason); unit tests `depth_caps::*`, one per walk past the cap (and
-    past the old 16 where it changed an answer), and a program past the
-    cap, on a big stack as klc runs.
-- **NIT 4 (LT2u-17):** the mixed rule's note for a value that is both an
-  owner and a view but holds no closure (`Option<H<str>>` with `kids:
-  [dyn]W<T>`, s16) said "holds a closure that holds a view". names.rs's
-  `mixed` now says "it owns memory and holds a view" there, with a help
-  to keep it in a local or hold owners or indexes; a value holding a
-  closure keeps its words. tests/fail lt2u_fr2_s16_option_marked_note.
-
-**Fix round 3 check** (review1.md's "Fix round 3 check": BLOCKER 3 and
-NIT 4 closed; new: MINOR 9 and NIT 5).
-
-- **MINOR 9 (LT2u-18): the safety cap broke the governing rule.** Round
-  2's cap of 256 refused programs main compiles that hold no views: a
-  300-deep `Option<...<String>>` (g10) and a 300-deep `Option` of a
-  struct holding a String (g08) in both builds, and a 300-deep
-  `Option<...<i64>>` (g01) in a debug build only, whose assertions walk
-  the types of fields and derefs. The ruling: no program main accepts
-  may meet a cap, in either build, and the builds agree. The fix takes
-  the cap out, and with it `types::too_deep`, `too_deep_refusal` and its
-  text; no walk has a limit:
-  - the *structural* walks (round 2's list) end at the type's leaves:
-    a `Type` is a finite tree, and they enter no struct's fields but a
-    tuple's;
-  - the walks that enter *struct fields or payloads* (`formable`,
-    `writable_dest`, `held_closures`, `holds_view_instance`,
-    `holds_writable`, plainargs' `pva_writable` and `hidden_owner`) walk
-    each type once (`seen`, in place of round 2's path). Exact: a type
-    met again is either on the path (a cycle, whose subtree the first
-    visit walks) or done, and a done visit answered no (an answer of yes
-    ends the walk) or listed its closures. They end because a program's
-    types are finite (`Defs` holds every instance a walk can reach, and
-    a walk makes none), and visit each type once, where a path alone
-    walked every leaf of a struct whose two fields are of the struct
-    before it, 30 deep (2^30 leaves; the tests some ask on the way,
-    `view_like` for one, are main's, as costly as there);
-  - `mark` enters fields once per instance, as before.
-  Depth now costs only stack, as in main's own walks over types (layout,
-  names, lowering): klc runs on a 64 MB stack, and the parser refuses a
-  type written more than 512 levels deep. So the cost line "a type nested
-  more than 256 levels deep" is gone, and fix round 2's cap300 programs
-  and the check's k257 and k300 are refused for their own reason ("an
-  owner's elements can't be views klc doesn't follow (W<str>)"), as k255
-  was. Tests: tests/run lt2u_fr3_g01_option300_i64, g08_option300_struct
-  and g10_option300_string (main's IR, both builds); unit tests
-  `deep_types::*` (each walk 300 deep, both answers; each type visited
-  once, over 2^30 leaves; a 300-deep program refused for its reason).
-  The lsp tests `declarations_are_unique` and `fuzz_every_position` and
-  jlib's `regions_change_no_ir` read every tests/run program in process,
-  so they run on klc's stack (main.rs `STACK`), as `fuzz_broken_text`
-  does: the 300-deep types overflow a debug test thread's 2 MB.
-- **NIT 5 (LT2u-19): the cap's refusal was placed at a library line**
-  (lib/num.kl, or slice.kl in the language server: `SITE` held the last
-  expression checked) and its note said "16 levels". LT2u-18 took the
-  refusal out with the cap, so no such error is left to place: a type
-  nested deep is judged by the rules that judge any type, at the user's
-  expression (k300's "an owner's elements can't be views klc doesn't
-  follow (W<str>)" is at its literal of `H`, 7:13, in both builds and in
-  the language server).
-
-**Main cf95ba5 (LT2w-a) merged** (the merge commit lists its conflicts).
-- **LT2u-20: LT2w's `iter_mut()` inside a program's template given a
-  plain view, refused.** With LT2w-a, main checks a template's `for x in
-  xs.iter_mut()` over `T` (it refused `iter.IterMut<T>` before), so
-  `cnt(v[..])` with `v: [dyn]str` or `[dyn]P` was admitted (G1) and its
-  instance accepted: the `for`'s `next` isn't a call `set_call` sees.
-  Counting only, so not unsound, but a writable view through a program's
-  template is LT2u-e's, not built. `Shapes::node` now refuses any
-  expression of an instance whose type holds an `iter.IterMut<X>` with
-  `X` holding views (`borrowing_iters`' walk: adapters, tuples, type
-  arguments): "not yet: `iter_mut()` over elements that hold views (`X`)
-  in a template given a plain view". tests/fail lt2u_m_b01, b05, b07,
-  a05, c03. An `iter_mut()` over elements without views in a template
-  given a plain view elsewhere stays accepted (c02, as concrete code).
-- **The combination attacked** (~/.cache/kl-lt2u-tmp/probes-fr3w, 31
-  programs: `for`, `map`, `for_each`, `zip`, `enumerate`, a local, a
-  struct field, a closure, an owner parameter, `*const i64`, view-struct
-  and marked-instance elements): each refused, fail closed, with LT2u-20
-  or an earlier rule. w03 and w28 (a template's `iter_mut().map` at
-  trait-object elements, no plain view) keep main's "klc bug" text
-  (LT2w-a-f's MINOR 3, main's).
-- **A text that changes:** LT2w's g07 (18 read-only `filter`s) is
-  refused by mono's nesting limit, not R3′: `hidden_owner` is exact at
-  any depth (BLOCKER 3), where main's depth 16 named `[]const i64`; 17
-  filters (main: refused by that cut) are accepted, valgrind clean.

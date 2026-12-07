@@ -1,0 +1,15 @@
+// Milestone LT2u (plan §38.37.16, LT2u-21): the final verification's BLOCKER 1.
+// A store through a writable view nested in a parameter by value (a Result):
+// its target's class is own, as E1′ gives a concrete signature, so F1
+// refuses the store in the instance and the caller routes it.
+struct L<'a> { s: str }
+fn set<T>(p: Result<*T, i64>, v: T) { match p { Ok(q) => { *q = v; } Err(_) => {} } }
+fn main() {
+    let long = format("long");
+    var l = L { s: long[..] };
+    { let short = format("hello"); set(Ok(&l), L { s: short[0..2] }); }
+    let junk = format("XXXXX");
+    print(l.s, junk, "\n");
+}
+
+// error: is dropped here, at the end of its block, while a view of it is in use

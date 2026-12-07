@@ -94,6 +94,28 @@ fn t_static() {
     assert!(p.admitted.own.is_empty());
 }
 
+/// LT2u-21 (the final verification's BLOCKER 1): a class reached through
+/// a view nested in a parameter by value (a tuple's, an `Option`'s) is
+/// own, as E1′ gives a concrete signature; held only inside the target of
+/// the parameter's top-level view. So F1 refuses a store through it in
+/// the instance (f17, as main refuses the concrete `set<'a>`) and the
+/// caller routes one (f08's free).
+#[test]
+fn nested_view_targets_own() {
+    let p = ok("struct L<'a> { s: str }\nfn get<T: Copy>(p: (*const T, i64), o: Option<*const T>, q: *const T) -> i64 { p.1 }\nfn main() { let s = format(\"ab\"); let x = L { s: s[..] }; print(get((&x, 1), Some(&x), &x), \"\\n\"); }");
+    let is = insts(&p, "get");
+    let r = p.regions_of(&p.funcs[is[0]]).unwrap();
+    let t = (r.names.len() - 1) as u32;
+    assert!(r.own[0].contains(&t) && !r.held[0].contains(&t), "a tuple's view's target: own");
+    assert!(r.own[1].contains(&t) && !r.held[1].contains(&t), "an Option's view's target: own");
+    assert!(r.held[2].contains(&t) && !r.own[2].contains(&t), "a top-level view's target: held");
+    let set = "struct L<'a> { s: str }\nfn set<T>(p: (*T, i64), v: T) { *p.0 = v; }\n";
+    let f08 = errors(&format!("{set}fn main() {{ let long = format(\"long\"); var l = L {{ s: long[..] }}; {{ let short = format(\"hello\"); set((&l, 1), L {{ s: short[0..2] }}); }} print(l.s, \"\\n\"); }}"));
+    assert!(f08.iter().any(|e| e.contains("is dropped here")), "{f08:?}");
+    let f17 = errors(&format!("{set}fn main() {{ let long = format(\"long\"); var l = L {{ s: long[..] }}; let short = format(\"hello\"); set((&l, 1), L {{ s: short[0..2] }}); print(l.s, \"\\n\"); }}"));
+    assert!(f17.iter().any(|e| e.contains("can't store `v` in `*p.0`")), "{f17:?}");
+}
+
 /// G2c and G2d: the instance is checked as concrete code: own.rs refuses a
 /// parameter's `str` into a `[dyn]str` (s21's `one<str>`); borrow.rs the
 /// caller's free (s02).
