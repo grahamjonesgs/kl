@@ -47607,6 +47607,109 @@ equal to main's.
 - **LD549.** A swap of an owner's views through a view stays refused, its
   text corrected. Why: F7's swap is built for view structs only.
 
+#### 38.35.16 What was built (LT1p-c, on `lt1pc`)
+
+F8, F9, LD532 and LD542–LD545, the guide's "Pointers to views". The 8
+wins (w07, w09–w11, w15, w20–w22) are accepted; every soundness probe of
+the reviews (b01–b06, b08, v01–v03, v05–v08, v10, s24) and s09–s12, s14,
+s19, s20 is refused.
+- **The held sets** (LD720): `Defs::f8`, set in a program with an F8 form
+  or position, after checking only (check.rs types with main's
+  predicates). With it, `viewed_struct` and `held_target` take an F8
+  pointee (`types::f8_pointee`), so V-b1's held machinery serves F8 views
+  unchanged: `&x` gets a held snapshot, `*q` reads it, `*q = w` is a
+  `held_write` (F1), a call routes it by `Regions`.
+- **Static F8 parameters** (LD721): a view of an F8 pointee at a
+  parameter that isn't an F8 position gets an empty held set (`Ev::Clear`),
+  main's reading; LD532 lets only views of static storage reach it.
+- **Static storage** (LD722): an F8 pointee in a place with no local root
+  (a plain struct's field, a global) gets an empty held set.
+- **Signatures** (LD723): only the top of a parameter's or the result's
+  type is an F8 position (`names/regions.rs::f8_sig`); a written type in a
+  body keeps main's refusal.
+- **The walk** (check/f8walk.rs, LD532, LD542, LD544): as designed; a
+  `break` value is refused (LD724, stricter than MINOR C's wording).
+- **F9** (own.rs): an A1 local is dynamic, a read through an F8 local,
+  parameter, form or call result is dynamic, and a store through one isn't
+  storage (LD543).
+
+Tools (LT1p-c2, after the fix round's merge): T2, the hover on an F8 view
+(a local or a parameter, at its uses too: `check::F8_HOVER`); T3, "name
+`t`'s lifetime `'a`" on main's "can't store `t`" where `t` is a parameter
+with an unwritten view lifetime, one offer per lifetime in scope, each
+only where the edited program checks (`lsp_lifetimes::setter_fix`); T4,
+`klc doc`'s "Stores" line on a flowing function of the program (the page
+checks a program with a struct declaring a lifetime, as it does one with
+an `Fn` bound); T6, the note on an error whose loan a flow stored ("the
+view of `b[..]` went into `s` here (a store effect)", naming the holder
+where the flow marked one place). Tests: lsp `hover_f8_view_lt1p`,
+`quick_fix_setter_lifetime_lt1p`; doc `store_effect_line`; T6's note in
+tests/fail (lt1p_t6_provenance).
+
+cmp.py against main (LT1p-c2): main's tests/fail programs LT1+ accepts
+(each moved to tests/run) are LT1p-a's seven (§38.35.15: rustc accepts
+five; lifetimes_two_s05_cross_store_ro is Kl-only, LD546, and
+lts_append_via_copy_none Kl-only, LD541) and LT1p-c's two,
+viewstructs_ref_field (`&lx.src`) and viewstructs_take_field
+(`&self.peeked`), whose Rust twins rustc accepts. lifetimes_setter
+(`l.set("b")`, a setter given static text) is among the seven: its twin
+(`impl<'a> L<'a> { fn set(&mut self, t: &'a str) }`) compiles and prints
+`b`.
+
+- **LD720.** F8 views use V-b1's held machinery through `Defs::f8`. Why:
+  the ~50 sites take F8 pointees by the same predicates, with no new code
+  path; main's programs never set the flag.
+- **LD721.** A non-F8 parameter of an F8 pointer type has an empty held
+  set. Why: only static-storage views reach it (LD532); main's programs
+  read it as static.
+- **LD722.** An F8 pointee with no local root (static storage) has an
+  empty held set. Why: E3′ storage holds static text only (LD542).
+- **LD723.** F8 positions only at the top of a signature's type; body
+  annotations keep main's refusal. Why: fail closed (LD545, LD539).
+- **LD724.** An F8 view as a `break` value is refused. Why: fail closed.
+- **LD725** (*superseded in LT1p-c2*: T2–T4 and T6 are built). T3, T4
+  and T6 are not built. Why: time; the messages and the hover are
+  LT1p-a's.
+
+**LT1p-c's checks after the merges** (lt1p 48614a3 as 9cc483f, main
+43646eb as e93d995; ir.sums e73a70e; the code is e73a70e's):
+- **The merge:** T6's note and LD726's rewrite share one `flowed` map
+  (LD726's text first, T6's note otherwise); own.rs keeps LT2x's `raws`
+  and F8's `f8`; F8's held top joins LT2x's `obj_lt` in `regions.rs`.
+- **Fast checks:** tests/fail and the touched tests/run programs, 161
+  unit tests; 404 probes (the LT1+ verifier's, the built review's, the
+  builder's), release and debug agreeing on each. Against lt1p 48614a3,
+  31 differ, all intended: the 8 wins accepted, 23 still refused with
+  F8's texts. The LT2x probes (375): h01 and h03 differ in message only,
+  still refused, with F8's (LD542) texts.
+- **cmp.py** (OLD klc-main-43646eb, byte-identical to klc-lt1p-48614a3;
+  maintree 43646eb): 0 newly refused, 0 IR differences. Diagnostics differ
+  in 41 programs: 32 gain T6's note only; 7 have F8's texts (guide
+  06_2501_fail, generics_messages, lifetimes_syntax, tuple_views,
+  view_storage, viewstructs_take_q79, viewstructs_take_q80); 2 are newly
+  accepted (viewstructs_ref_field, viewstructs_take_field), as rustc.
+- **Corpora:** 41 newly accepted against 951e844, LT1+'s 41 (only
+  b_append_via_copy_none rustc-refused, LD541); the 68 setters 39/29 as
+  rustc. Each of the 8 wins' rustc twins compiles and prints Kl's output.
+- **vscode-test** 95 + 13 + 61; **tests/ir.sums** +30 lines against
+  43646eb, none changed; **kits** target/kl-board and
+  target/kl-board-checked (1,810 MANIFEST lines each),
+  target/kl-native.tar.gz.
+- **Compile time:** big201–203 +2.91%, +2.66%, +2.69% instructions against
+  main at the default 16 codegen units. At codegen-units=1, lt1p and lt1pc
+  are equal (big202 98.22 against 98.23 billion, +0.01%): the difference is
+  codegen-unit partitioning (`BTreeMap<u32,_>::insert` outlined from
+  `Loans::step_inner`), not LT1p-c's work. Three rewrites (T6's recording
+  and the error annotation out of line, `flowed` as a set and a Vec)
+  changed nothing and were reverted. **Accepted** (the supervisor's ruling,
+  2026-12-07).
+- **Kl-only acceptances in LT1p-c:** none. The corpus adds nothing over
+  LT1+'s; every newly accepted program (the 8 wins,
+  viewstructs_ref_field, viewstructs_take_field) is rustc-accepted.
+- **Costs, all fail closed:** LD721 (a non-F8 parameter of an F8 pointer
+  type reads as static), LD722 (static storage), LD723 (F8 positions only
+  at the top of a signature), LD724 (an F8 view as a `break` value).
+
 #### 38.35.17 LT1p-4, LT1p-5: the built review's findings
 
 Review: ~/.cache/kl-lt1p-built-review/review1.md (1 BLOCKER, 1 MAJOR, 5
@@ -47734,6 +47837,170 @@ rustc; on 2b19785); compile time big201–203 −0.02%, +0.02%, −0.02%
 against 951e844 (on 2b19785); kits from e412d59: target/kl-board and
 target/kl-board-checked (1,790 MANIFEST lines each),
 target/kl-native.tar.gz.
+
+#### 38.35.19 LT1p-c7: LT1p-c's built review, the BLOCKERs and MAJORs
+
+Review: ~/.cache/kl-lt1pc-built-review/review1.md (on e6c33f8: 2 BLOCKER,
+2 MAJOR, 4 MINOR, 3 NIT; the governing rule held). The supervisor's
+rulings: fail closed wherever in doubt.
+
+- **B1, `&*q` past LD532's walk** (p01–p04, c08: a use after free). The
+  walk read every view it didn't recognise as static storage. Now it
+  **fails closed** (LD731): in a function where an F8 view may be, a view
+  of an F8 pointee's type is an F8 view unless it is recognisably static
+  storage's. `&*q` (`f8_form` leaves it to the walk, so main's reborrow is
+  untouched) is what `q` is; own.rs's F9 reads through the same predicate
+  (`check::f8_value`), so `G = *(&*q)` is refused too. A reborrow of a
+  storage view stays one (`let g = &H; rd(&*g)`).
+- **B2, `swap(&a, &b)` of F8 forms moved no loans** (h08, h08d, h08e,
+  h08g, a04). `swap_views` now takes F8 pointees by F8's own predicate
+  (LD733): the two locals' values and loans change places, as view
+  structs' do. Both alive is accepted (w07's local twin, as rustc).
+- **M3, `Defs::f8` was program-wide** (a dead F8 function refused
+  lifetimes_static; l06c, l09, l10). Scoped per function (LD732): the walk
+  marks each function where an F8 view may be (`Program::f8_fns`: an F8
+  position, an F8 form, a call or value of a function with an F8
+  position); borrow.rs turns `Defs::f8` on only while it checks one
+  (`Program::with_f8`). Every other function is checked as main checks
+  it. Inside an F8 function, `for w in &ws` over an owner of F8 pointees
+  (`[dyn]str`, `[2]str`, `*const [dyn]str`) gives `w` an empty held set
+  (LD722: the owner holds static text), or, in an LT2x active function,
+  the element's loans (l06 accepted).
+- **M4, the debug recheck of generic instances** (g02). own.rs's F8 locals
+  are keyed by the template (an instance's locals are its template's);
+  LD721's test in borrow.rs takes the function's id, not a search by
+  address that defaulted to "static" (LD734). g02 is accepted by release
+  and debug, as rustc.
+
+Tests: tests/fail lt1pc_br_p01–p04, c08, h08, h08d, h08e, h08g, a04, and
+lt1pc_c7_b1_* (a reborrow twice, through a join, a block, a copied local,
+read into a global) and lt1pc_c7_b2_* (a tuple swap, `s` used after `y`'s
+text is freed); tests/run lt1pc_br_g02, l06, l06c, l10, m3_dead_f8_fn
+(lifetimes_static with the dead F8 function), lt1pc_c7_b2_swap_locals_ok,
+lt1pc_c7_b1_reborrow_ok and _storage_ok, lt1pc_c7_m3_for_ref_static_then_push.
+
+- **LD731.** The F8 walk fails closed: static storage is only `&` of a
+  global, of a plain struct's field or of an owner's element, `&*q` of
+  such a `q`, a local given only those, a call at a non-F8 result, a
+  field or element read from a value, a function value's call, a `loop`'s
+  value. Why: B1 lived in the gap between four definitions of "static
+  storage"; anything else is followed as an F8 view, and refused where an
+  F8 view can't go.
+- **LD732.** `Defs::f8` per function (`f8_fns`). Why: an F8 form must not
+  change the verdict or the text of unrelated code (M3). An F8 view can't
+  reach a function outside the set: each way in (a capture, a global, a
+  struct, a non-F8 parameter, a function value) is refused by the walk (LD532; a function value by LD738, LT1p-c10).
+- **LD733.** `swap` of two F8 forms moves their loans (F8's predicate, not
+  `holds_held`). Why: B2; the swap is then a view struct's swap.
+- **LD734.** F8's per-function facts are keyed by the template (own.rs) or
+  by the function's id (borrow.rs). Why: M4; a missing entry read as
+  "static" failed open.
+
+**LT1p-c8, the MINORs and NITs:**
+- MINOR 5 (n02, n03): T6 keeps every flow that carried the loan (at most
+  four) and notes each, "the view of `t[..]` went into `b` here (a store
+  effect)", without "in use as long as `b` is", which a copy or a reset
+  made false. n02 pinned (tests/fail lt1pc_br_n02).
+- MINOR 6: pins per decision. LD721 (lt1pc_br_l04), LD722 (l05, l07),
+  LD723 (l01, l02), LD724 (l03), the local swap (LT1p-c7's
+  lt1pc_c7_b2_swap_locals_ok), an accepted F8 result (r07, stored through)
+  and its refusal with a shorter text (r08).
+- MINOR 7 (l01): an F8 view given to a local whose type is written (`let p:
+  *str = &s`, by `let` or a later assignment) is refused (LD735); a
+  written `*str` still takes a view of storage (`let g: *str = &H`).
+- MINOR 8: the guide (chapters 6 and 21) says what is accepted: read
+  through, reborrowed, kept in a local whose type isn't written, given to
+  a direct call naming the lifetime, returned, `swap(&a, &b)`; A5's `&p`
+  of a read-only view; and the costs: `swap(q, r)` and `take(q)` through
+  F8 views, a written type in a body, a `break` value, a result that is its
+  parameter. (`take(q)` of a `str` keeps main's text about closures, a
+  main message.)
+- NIT 9: a read-only F8 view's hover drops "a store through it is a
+  setter's store" (`F8_HOVER_RO`). The type line shows no lifetime, as for
+  every parameter (`t: str` for `t: str<'a>`): types carry none.
+- NIT 10: the storage texts say "storage", not "static storage" (an LT2x
+  `[dyn]str` may hold a variable's text, plan §38.36); a mixed `swap` is
+  reported once, on its storage side; `&*p` at a writable F8 result is an
+  F8 view (LT1p-c7), so r05 gets the identity cost's text, not LD542's.
+- NIT 11: the identity result (r01, r13) is a cost (LD737).
+
+- **LD735.** A local whose type is written takes no F8 view. Why: a body's
+  written `*str` is main's, a view of static text (LD723); fail closed
+  (rustc refuses l01).
+- **LD736.** T6 notes every flow that carried the loan. Why: naming the
+  first holder only can name one that no longer holds it (MINOR 5).
+- **LD737.** Costs listed (rustc accepts, Kl refuses): `swap(q, r)` and
+  `take(q)` through F8 views kept in variables or parameters, an F8 view
+  as a `break` value (LD724), a function giving back its F8 parameter
+  (`fn id<'a, 'b>(p: *'b str<'a>) -> *'b str<'a> { p }`, main's identity
+  cost for view structs). Why: each fails closed; none is needed by the
+  corpus's setters.
+
+**LT1p-c10, the fix round 1 check's BLOCKER 12** (review1.md, "Fix round
+1 check": rounds 1's 11 findings closed). An F8 view escaped as storage
+through a function value's call: `let g = srcp; keep(g(&lx))` (f06; f02
+passes the value to a function with no F8 form, f09 keeps it in a struct
+field, f10 calls it in a function that isn't F8; a use after free, rustc
+refuses). A function type has no lifetimes, so the value's call returns a
+`'static` pointee's view, which LD731 reads as storage. Now a function
+with an F8 position (a parameter or the result) **can't be a function
+value** anywhere (LD738): `let g = f`, an argument, a field, a result, a
+coercion to `Fn` or `dyn Fn`, a global's or a constant's value. Direct
+calls are unchanged. So LD731's "a function value's call" and LD732's "a
+function value" are true: no call through a function value or `dyn` can
+return an F8 view (a comment, and a debug assertion for `dyn` calls, whose
+methods can have no F8 position). Tests: tests/fail lt1pc_fr1_f02, f06,
+f09, f10, lt1pc_c10_fnvalue_global_init, lt1pc_c10_fnvalue_return.
+
+- **LD738.** A function with an F8 position can't be a function value. Why:
+  a function type can't say the lifetime, so neither an F8 view given
+  through the value nor one returned by it can be followed (BLOCKER 12).
+  A cost: rustc accepts a function value whose uses are sound (a setter
+  passed as `fn(&mut &'a str, &'a str)`), as F6 (LD533) costs a flowing
+  function's.
+
+**LT1p-c11, the fix round 2 check's MAJORs 13 and 14** (review1.md, "Fix
+round 2 check": BLOCKER 12 closed). `ret_f8` tested the result view's own
+labels, `param_f8` the pointee's. So an unwritten `-> *const str` (its
+`str` static text, E3′) read as an F8 result once the program had an F8
+function: LD738 refused `let g = first;`, `W.get` and `T.get` with a false
+text (g31, g38, g39), and a caller of such a function became F8-on and
+refused `G = *first(&v)` (g43; g20, g26, g30), all accepted without the
+F8 function. The `dyn` debug assertion fired on valid programs (g24_v1,
+g24_v3, g25). Now (LD739) an F8 result is its pointee's written lifetimes
+(`FnRegions::ret_f8`, the result's held labels, as `held` is a
+parameter's); a call's result with no F8 result (a direct call's, a
+`dyn` call's, a function value's) views static text, an empty held set, in
+an F8-on function too, as LD721's parameter does. The assertion's premise
+now holds (a trait's method takes no written lifetime) and it stays. Each
+probe now matches its F8-free twin, except g17, whose impl returns a real
+F8 view and is refused. Tests: tests/run lt1pc_c11_* (seven pairs with
+their twins; `dyn` results in a local, read through, dropped, beside an
+F8 call, given to an F8 parameter, and of a box's `str`, run by the debug
+suite too).
+
+- **LD739.** An F8 result is a view whose pointee writes a lifetime other
+  than `'static` (the result's held labels), as an F8 parameter is; a
+  call's result that isn't one views static storage wherever F8 views can
+  be. Why: the plan defines an F8 position by its pointee's lifetime; the
+  view's own label made unrelated functions F8 (MAJOR 14).
+  **Its argument** (LT1p-c12, the fix round 3 check's MINOR 15): such a
+  result can view only static text because four refusals keep every
+  other view out of it, each marked "LD739 relies on this" in the code:
+  1. the walk's `Ctx::Ret`: in every body, an F8 view reaching a result
+     that names no F8 lifetime is refused, so a non-F8 function returns
+     none;
+  2. the walk's `Ctx::Arg`: an F8 view given to a parameter that isn't
+     F8 is refused, so a non-F8 callee receives none to return;
+  3. LT-S's and LT2x's refusals to view an owner or holder that holds
+     views (check.rs's `&` of a view-holding value, borrow.rs's
+     `place_rule`), and no type parameter or pointee being a view: a
+     result can't reach a String's text through one;
+  4. no written lifetime on a trait's method (regions.rs), so a `dyn`
+     call has no F8 result, and LD738's gate, so a function value's call
+     has none.
+  A change to any of the four is checked against borrow.rs
+  `call_shared`'s empty held set.
 
 ### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers; LT2x-0c, the verification's)
 

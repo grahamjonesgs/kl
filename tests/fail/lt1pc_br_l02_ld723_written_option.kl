@@ -1,0 +1,10 @@
+// Milestone LT1+ (plan §38.35): LT1p-c's built review, MINOR 6: LD723, a written `*Option<str>` in a body keeps main's refusal.
+fn main() {
+    var o: Option<str> = None;
+    let t = format("x");
+    let p: *Option<str> = &o;
+    *p = Some(t[..]);
+    print(o.unwrap(), "\n");
+}
+
+// error: what a pointer points to can't be an Option<str>: it holds a view, so it is a view itself

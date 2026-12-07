@@ -1,3 +1,4 @@
+// Milestone LT1+ (plan §38.35): accepted by LT1+'s F8 forms (rustc accepts it).
 // Milestone V-b1 (plan §37.5.3, VB7): `&lx.src`, a `*str` to a str a view
 // struct holds, is refused, so every `*str` points at static storage
 // (rustc accepts `&mut lx.src`: a cost; take `&lx`). A static struct's
@@ -20,5 +21,4 @@ fn main() {
     print(*n, *p, "\n");
 }
 
-// error: can't take a pointer to `lx.src`, a str a view struct holds
-// error: take `&lx` instead
+// out: lexertext

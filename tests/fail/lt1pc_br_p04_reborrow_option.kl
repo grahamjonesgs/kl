@@ -1,0 +1,17 @@
+// Milestone LT1+ (plan §38.35): LT1p-c's built review, B1: `&*q` of an F8 view is an F8 view (the walk fails closed); rustc refuses (E0597).
+// reborrow of an F8 view put in an Option (a literal).
+var G: str = "";
+fn keep(o: Option<*str>) { match o { Some(p) => { G = *p; } None => {} } }
+fn main() {
+    {
+        let t = format("dangle");
+        var x: str = t[..];
+        let q = &x;
+        keep(Some(&*q));
+    }
+    let u = format("zzzzzz");
+    print(G, "\n");
+    drop(u);
+}
+
+// error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and it is used here otherwise

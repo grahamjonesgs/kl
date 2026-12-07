@@ -1,0 +1,17 @@
+// Milestone LT1+ (plan §38.35), probe b01_closure_capture_read: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form (main refuses `&x`): F9 marks `main` (A1), but the closure's body is a
+// function of its own with no A-form, no F8 signature and no call: unmarked, so own.rs
+// reads `*q` as static and `G` keeps a view of `t`'s freed bytes.
+var G: str = "";
+fn main() {
+    {
+        let t = format("dyn");
+        var x: str = t[..];
+        let q = &x;
+        let c = || { G = *q; };
+        c();
+    }
+    print(G, "\n");
+}
+
+// error: `q` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and it is used here otherwise

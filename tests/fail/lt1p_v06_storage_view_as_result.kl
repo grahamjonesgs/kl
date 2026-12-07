@@ -1,0 +1,21 @@
+// Milestone LT1+ (plan §38.35), probe v06_storage_view_as_result: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form. `first` returns a view of a static-storage element at a writable F8 position
+// (`*str<'a>`). LD532 restricts F8 views only, and LD542 checks call *arguments* only, so the
+// result is an F8 view (a call result at an F8 position, LD539) that views `ws[0]`, and `put`
+// accepts it. Rust's invariance refuses `first` (`&mut &'static str` isn't `&mut &'a str`).
+var G: [dyn]str = [];
+fn first<'a>(v: *'a [dyn]str) -> *'a str<'a> { &v[0] }
+fn put<'a>(a: *str<'a>, b: *str<'a>) { *a = *b; }
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("lit");
+    {
+        let t = format("dyn");
+        var x: str = t[..];
+        put(first(&ws), &x);
+        G.push(ws[0]);
+    }
+    print(G[0], "\n");
+}
+
+// error: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): the result's lifetime is named, so callers may store text through it (LD544)

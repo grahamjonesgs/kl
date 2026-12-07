@@ -159,6 +159,12 @@ impl R<'_> {
         out.push_str(&self.doc_div(here, m, &it.doc, h + 1));
         // A function's view parameters (milestone V-a), apart.
         let (views, members): (Vec<&Member>, Vec<&Member>) = it.members.iter().partition(|mb| matches!(it.kind, Kind::Fn | Kind::Method) && mb.id.contains(".view."));
+        // (A function's store effect, milestone LT1+, T4: a line of its own.)
+        let (stores, members): (Vec<&Member>, Vec<&Member>) = members.into_iter().partition(|mb| matches!(it.kind, Kind::Fn | Kind::Method) && mb.id.ends_with(".stores"));
+        for mb in &stores {
+            let mid = self.id(Some(p), &mb.id);
+            let _ = write!(out, "<p class=\"members-head\" id=\"{}\">Stores</p>\n<p>{}</p>\n", escape(&mid), self.sig(here, &mb.sig));
+        }
         if !members.is_empty() {
             let what = match it.kind {
                 Kind::Enum => "Variants",

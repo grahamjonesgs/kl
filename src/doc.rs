@@ -1236,7 +1236,10 @@ fn piece(text: &str, class: &'static str, link: Option<Link>) -> Piece {
 fn closure_notes(module: &ast::Module, g0: &crate::names::Globals) -> HashMap<String, Vec<(String, String)>> {
     let mut out: HashMap<String, Vec<(String, String)>> = HashMap::new();
     let l = &g0.traits.lang;
-    if !g0.params.iter().any(|p| p.insts.iter().any(|i| l.fn_kind(i.trait_).is_some())) {
+    // (Milestone LT1+, T4: a program's own struct with a lifetime may have
+    // setters, whose store effect the page shows; LD525.)
+    let lts = module.items.iter().any(|it| matches!(it, ast::Item::Struct(sd) if !sd.lifetimes.is_empty() && !g0.mods.list[g0.mods.at(sd.name.span.lo)].builtin));
+    if !lts && !g0.params.iter().any(|p| p.insts.iter().any(|i| l.fn_kind(i.trait_).is_some())) {
         return out;
     }
     let mut diags = Diags::default();
@@ -1252,6 +1255,7 @@ fn closure_notes(module: &ast::Module, g0: &crate::names::Globals) -> HashMap<St
     crate::check::force_view_verdicts(false);
     let Some(prog) = prog else { return out };
     let v = &prog.verdicts;
+    let flowing = crate::borrow::last_flowing();
     // A trait's methods (the tools review's NIT 3: the declaration
     // decides for every `impl`), keyed `trait:Trait.method`.
     let mut keys = keys;
@@ -1284,6 +1288,10 @@ fn closure_notes(module: &ast::Module, g0: &crate::names::Globals) -> HashMap<St
                 }
             }
         }
+        // (Milestone LT1+, T4: a store effect, which has no syntax.)
+        if flowing.contains(&f) && !lib && !k.starts_with("trait:") {
+            notes.push(("stores:".to_string(), crate::ide::STORE_EFFECT.to_string()));
+        }
         if !notes.is_empty() {
             notes.sort();
             out.insert(k, notes);
@@ -1308,6 +1316,7 @@ fn param_members(notes: &HashMap<String, Vec<(String, String)>>, key: &str, id: 
     notes.get(key).map_or_else(Vec::new, |v| {
         v.iter()
             .map(|(n, t)| match n.strip_prefix("view:") {
+                _ if n == "stores:" => Member { name: "store effect".to_string(), id: format!("{id}.stores"), sig: vec![piece(t, "", None)], doc: Doc::default(), line, at: None },
                 // (Its own search entry's name, apart from J's: the built
                 // verification's NIT 2.)
                 Some(p) => Member { name: format!("{p} (view)"), id: format!("{id}.view.{p}"), sig: vec![piece(t, "", None)], doc: Doc::default(), line, at: None },

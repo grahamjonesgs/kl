@@ -247,9 +247,15 @@ pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) -> Vec<(usi
 /// plan, and whether it stores across a parameter's parts (milestone
 /// LT1x, R1).
 fn check_one(prog: &Program, id: usize, classes: &Classes, xpart: &BTreeSet<usize>, flowing: &BTreeSet<usize>) -> (Vec<Diag>, crate::drops::FnDrops, bool, bool) {
+    // (Milestone LT1+, LD720 as LT1p-c7 scoped it: `Defs::f8` is on only
+    // in a function where an F8 view may be.)
+    prog.with_f8(id, || check_one_in(prog, id, classes, xpart, flowing))
+}
+
+fn check_one_in(prog: &Program, id: usize, classes: &Classes, xpart: &BTreeSet<usize>, flowing: &BTreeSet<usize>) -> (Vec<Diag>, crate::drops::FnDrops, bool, bool) {
     let mut out: Vec<Diag> = Vec::new();
     let f = &prog.funcs[id];
-    let cfg = Builder::build(prog, f, classes, xpart, flowing);
+    let cfg = Builder::build(prog, id, classes, xpart, flowing);
     out.extend(cfg.errors.iter().cloned());
     Moves::new(prog, f, &cfg).run(&mut out);
     // The drops (milestone A), before the loans: a drop that drops
@@ -594,7 +600,7 @@ fn test_seed(prog: &Program) -> Vec<usize> {
 #[cfg(test)]
 pub fn cfg_events(prog: &Program, f: usize, xpart: &BTreeSet<usize>) -> Vec<String> {
     let classes = last_classes(prog);
-    let cfg = Builder::build(prog, &prog.funcs[f], &classes, xpart, &BTreeSet::new());
+    let cfg = prog.with_f8(f, || Builder::build(prog, f, &classes, xpart, &BTreeSet::new()));
     cfg.blocks.iter().flat_map(|b| b.evs.iter().map(|e| format!("{e:?}")).chain([format!("-> {:?}", b.succ)])).collect()
 }
 
@@ -605,9 +611,11 @@ pub fn cfg_events(prog: &Program, f: usize, xpart: &BTreeSet<usize>) -> Vec<Stri
 pub fn split_seed(prog: &Program, f: usize, p: &str) -> Option<(Vec<(u8, bool)>, Vec<(Vec<u32>, Vec<u8>)>)> {
     let classes = last_classes(prog);
     let func = &prog.funcs[f];
-    let cfg = Builder::build(prog, func, &classes, &BTreeSet::new(), &BTreeSet::new());
-    let id = func.params.iter().copied().find(|&q| func.locals[q].name == p)?;
-    crate::loans::Loans::new(prog, func, &cfg).split_seed(id)
+    prog.with_f8(f, || {
+        let cfg = Builder::build(prog, f, &classes, &BTreeSet::new(), &BTreeSet::new());
+        let id = func.params.iter().copied().find(|&q| func.locals[q].name == p)?;
+        crate::loans::Loans::new(prog, func, &cfg).split_seed(id)
+    })
 }
 
 /// A held result's class (milestone V-b, plan §37.4.3, VB28), weakest
@@ -637,7 +645,8 @@ pub type Classes = HashMap<usize, (HeldClass, Option<(Vec<u32>, bool)>)>;
 fn elision_agrees(prog: &Program) {
     use crate::names::regions::Ret;
     let d = prog.defs();
-    for f in &prog.funcs {
+    for (i, f) in prog.funcs.iter().enumerate() {
+        let d = crate::types::Defs { f8: prog.f8_fn(i), ..d };
         let Some(r) = f.regions.as_deref() else { continue };
         if r.by_regions || r.trait_fn || f.inst.is_some() || f.trait_decl.is_some() || r.ret == Ret::NotView {
             continue;
@@ -662,7 +671,9 @@ fn held_candidates(prog: &Program) -> Vec<usize> {
                 Some(r) => matches!(r.sources()[..], [k] if r.held_only(k)),
                 None => true,
             };
-            !f.bodiless() && view_like(&f.ret, &d) && one && matches!(prog.sources_of(f)[..], [k] if crate::types::viewed_struct(&f.locals[f.params[k]].ty, &d).is_some())
+            // (Milestone LT1+, LD720: an F8 pointee is a held target only
+            // in an F8 function.)
+            !f.bodiless() && view_like(&f.ret, &d) && one && matches!(prog.sources_of(f)[..], [k] if crate::types::viewed_struct(&f.locals[f.params[k]].ty, &crate::types::Defs { f8: prog.f8_fn(i), ..d }).is_some())
         })
         .collect()
 }
@@ -741,10 +752,13 @@ pub fn held_classes(prog: &Program) -> Classes {
     while let Some(i) = work.pop_front() {
         queued.remove(&i);
         let f = &prog.funcs[i];
-        let cfg = Builder::build(prog, f, &classes, &BTreeSet::new(), &BTreeSet::new());
-        // (A signature routed by its lifetimes: its source's held loan.)
-        let k = prog.regions_of(f).and_then(|_| prog.sources_of(f).first().map(|&k| f.params[k]));
-        let (c, p) = crate::loans::Loans::new(prog, f, &cfg).classify(k);
+        // (Milestone LT1+, LD720: `Defs::f8` only in an F8 function.)
+        let (c, p) = prog.with_f8(i, || {
+            let cfg = Builder::build(prog, i, &classes, &BTreeSet::new(), &BTreeSet::new());
+            // (A signature routed by its lifetimes: its source's held loan.)
+            let k = prog.regions_of(f).and_then(|_| prog.sources_of(f).first().map(|&k| f.params[k]));
+            crate::loans::Loans::new(prog, f, &cfg).classify(k)
+        });
         let old = classes[&i].clone();
         let class = old.0.min(c);
         let part = match (&old.1, p) {
@@ -1955,7 +1969,8 @@ fn stmt_span(s: &Stmt) -> Span {
 }
 
 impl<'a> Builder<'a> {
-    fn build(prog: &'a Program, f: &'a Func, classes: &'a Classes, xpart: &'a BTreeSet<usize>, flowing: &'a BTreeSet<usize>) -> Cfg {
+    fn build(prog: &'a Program, id: usize, classes: &'a Classes, xpart: &'a BTreeSet<usize>, flowing: &'a BTreeSet<usize>) -> Cfg {
+        let f = &prog.funcs[id];
         let mut b = Builder {
             prog,
             f,
@@ -2100,10 +2115,21 @@ impl<'a> Builder<'a> {
                 // V-b, §37.4.2, VB46): its place is `Param(p)`; what the
                 // struct holds is `H_p`, which the parameter's own variable
                 // holds too (every value built from `p` carries it).
+                // (Milestone LT1+, F8, LD721: a view of an F8 pointee not at
+                // an F8 position views static storage, LD532: an empty held
+                // set, main's reading.)
+                // (By the function's id, LT1p-c7: an instance's are its
+                // own types' and its template's lifetimes.)
+                let f8_static = prog.f8_on.get() && crate::types::f8_ptr(&f.locals[p].ty, &prog.defs()) && !crate::check::f8_param(prog, id, k);
                 if let Some((h, pl)) = b.local_vs[p] {
-                    b.emit(Ev::Copy { dst: pl, srcs: vec![v] });
-                    b.emit(Ev::ParamHeld(h, p, None));
-                    b.emit(Ev::Copy { dst: v, srcs: vec![v, h] });
+                    if f8_static {
+                        b.emit(Ev::Copy { dst: pl, srcs: vec![v] });
+                        b.emit(Ev::Clear(h));
+                    } else {
+                        b.emit(Ev::Copy { dst: pl, srcs: vec![v] });
+                        b.emit(Ev::ParamHeld(h, p, None));
+                        b.emit(Ev::Copy { dst: v, srcs: vec![v, h] });
+                    }
                 }
             }
             // A view closure's receiver (milestone J): a variable per
@@ -3328,6 +3354,14 @@ impl<'a> Builder<'a> {
     /// loans (each takes both: flow-sensitive, as a whole reassignment);
     /// through a view of a view struct, the place takes the other's value
     /// by the held write's rule (so only within one holder at one place).
+    /// Is local `id`, `for`'s element view over `seq`, an F8 view of an
+    /// owner's element that the held machinery doesn't follow (`ws:
+    /// [dyn]str`; milestone LT1+, LT1p-c7)?
+    fn f8_owner_elem(&self, seq: &hir::Expr, id: LocalId) -> bool {
+        let d = self.prog.defs();
+        d.f8 && crate::types::f8_ptr(&self.f.locals[id].ty, &d) && crate::types::viewed_struct(&seq.ty, &d).is_none()
+    }
+
     fn swap_views(&mut self, a: &'a hir::Expr, b: &'a hir::Expr, va: Var, vb: Var) {
         let d = self.prog.defs();
         let (Type::Ptr(ta, _), Type::Ptr(_, _)) = (&a.ty, &b.ty) else { return };
@@ -3364,7 +3398,10 @@ impl<'a> Builder<'a> {
         }
         let (sa, sb) = (self.swap_side(a), self.swap_side(b));
         let held = matches!(sa, Some(Err(_))) || matches!(sb, Some(Err(_)));
-        if !crate::types::holds_held(ta, &d) && !held {
+        // (Milestone LT1+, LT1p-c7, the built review's B2: F8's pointees by
+        // F8's own predicate, `swap(&a, &b)` of two `str` locals moving
+        // their loans as a view struct's swap does.)
+        if !crate::types::holds_held(ta, &d) && !(d.f8 && crate::types::f8_pointee(ta, &d)) && !held {
             return;
         }
         // The value each side had (before the swap's writes).
@@ -3952,6 +3989,8 @@ impl<'a> Builder<'a> {
     /// rooted at a holder local, unless its parent is W3–W6 or W8's
     /// (`place_ok`). (One rooted at a temporary holder was confined where
     /// the temporary was made: its parent, the borrow, permits nothing.)
+    /// (LD739 relies on this, its argument 3: no view of an LT2x holder
+    /// holding views, so no result views a String's text through one.)
     fn place_rule(&mut self, place: &Place, span: Span) {
         let ok = std::mem::take(&mut self.place_ok);
         if !self.active || ok {
@@ -4272,6 +4311,11 @@ impl<'a> Builder<'a> {
                                 self.place_of.insert(t, d);
                                 return Some(t);
                             }
+                        }
+                        // (Milestone LT1+, F8, LD542: an F8 pointee in static
+                        // storage, a plain struct's field or a global: static.)
+                        None if d.f8 && crate::types::f8_pointee(&x.ty, &d) => {
+                            self.emit(Ev::Clear(ht));
                         }
                         None => {
                             let shown = self.prog_show(&x.ty);
@@ -5276,7 +5320,7 @@ impl<'a> Builder<'a> {
                 match self.local_var[*id] {
                     // A view of each element of a rule 1 owner (milestone LT-S,
                     // rule 4, invariant 30): what the owner holds, inexact.
-                    Some(lv) if self.local_vs[*id].is_some() => {
+                    Some(lv) if self.local_vs[*id].is_some() && !self.f8_owner_elem(seq, *id) => {
                         let write = *w && matches!(seq.ty, Type::Ptr(_, View::Mut));
                         let h0 = self.held_or_fail(sv0, seq.span, &seq.ty);
                         let ht = self.temp();
@@ -5302,6 +5346,20 @@ impl<'a> Builder<'a> {
                         let defer = self.defer();
                         self.set_base(lv, sv);
                         self.emit(Ev::Borrow { dst: lv, site, place: Place::View(sv, vec![proj]), write, span: seq.span, reserved: false, defer, opaque: false, clamp: false });
+                        // (Milestone LT1+, LT1p-c7, the built review's M3: a
+                        // view of an element of an owner of F8 pointees
+                        // (`for w in &ws`, `ws: [dyn]str`) in an F8 function.
+                        // The owner holds static text (LD722): an empty held
+                        // set. An LT2x holder may hold a local's text: the
+                        // element's loans, read through it.)
+                        if let Some((h, pl)) = self.local_vs[*id] {
+                            self.emit(Ev::Copy { dst: pl, srcs: vec![lv] });
+                            if self.active {
+                                self.emit(Ev::Copy { dst: h, srcs: vec![lv] });
+                            } else {
+                                self.emit(Ev::Clear(h));
+                            }
+                        }
                     }
                     None => self.bind_local(*id),
                 }
@@ -5404,12 +5462,13 @@ impl<'a> Builder<'a> {
                 // of a local, through no view: the result is a copy of what
                 // the local holds, a read of it.)
                 if let H::AddrOf(x) = &strip(p).kind
-                    && crate::types::holds_held(&x.ty, &d)
+                    && (crate::types::holds_held(&x.ty, &d) || (d.f8 && crate::types::f8_pointee(&x.ty, &d)))
                     && let Some(id) = local_of_place(x)
                     && let Some(lv) = self.local_var[id]
                 {
                     let v = self.view(p);
-                    self.write(Place::View(v, Vec::new()), e.span, WriteKind::Take);
+                    let pv = self.place_var(v);
+                    self.write(Place::View(pv, Vec::new()), e.span, WriteKind::Take);
                     let t = self.temp();
                     self.emit(Ev::Copy { dst: t, srcs: vec![lv] });
                     self.fresh(t);
@@ -5968,6 +6027,29 @@ impl<'a> Builder<'a> {
     fn call_shared(&mut self, params: &[Type], ret: &Type, args: &'a [hir::Expr], name: &str, span: Span, sources: &[usize], shared: &[usize], callee: Option<usize>) -> Option<Var> {
         let r = self.call_shared_inner(params, ret, args, name, span, sources, shared, callee);
         self.r5_mark = false;
+        // (LT1p-c11, LD739: in a function where F8 views can be, a result
+        // that views an F8 pointee from a function without an F8 result
+        // (a direct call's, a `dyn` call's, a function value's: neither
+        // can name an F8 pointee's lifetime, LD738) views static storage:
+        // its held set is empty, as an F8 parameter's not at an F8
+        // position is (LD721). An F8 result's held set is the callee's
+        // routing's, or unknown (refused). Sound because of four
+        // refusals, each marked "LD739 relies on this": (1) f8walk.rs
+        // `Ctx::Ret`, an F8 view to a result naming no F8 lifetime; (2)
+        // f8walk.rs `Ctx::Arg`, an F8 view to a non-F8 parameter; (3) a
+        // view of an owner (check.rs, `&` of a view-holding value) or an
+        // LT2x holder (`place_rule`) holding views; (4) a written lifetime
+        // on a trait's method (regions.rs) and LD738's `fn_value_gate`.
+        // A change to any of them must be checked against this branch.)
+        if let Some(v) = r
+            && self.prog.f8_on.get()
+            && !self.held_of.contains_key(&v)
+            && crate::types::f8_ptr(ret, &self.prog.defs())
+            && callee.is_none_or(|g| !crate::check::f8_result(self.prog, g))
+        {
+            let h = self.static_var();
+            self.held_of.insert(v, h);
+        }
         r
     }
 

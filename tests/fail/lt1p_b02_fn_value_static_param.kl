@@ -1,0 +1,17 @@
+// Milestone LT1+ (plan §38.35), probe b02_fn_value_static_param: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form: LD31's held-set check is emitted only at a direct call (call_shared_inner's
+// `callee`); `k(&x)` through a function value of type `fn(*str)` (E3: a 'static pointee)
+// isn't checked, and `keep` reads `*q` as static by its signature.
+var G: str = "";
+fn keep(q: *str) { G = *q; }
+fn main() {
+    let k = keep;
+    {
+        let t = format("dyn");
+        var x: str = t[..];
+        k(&x);
+    }
+    print(G, "\n");
+}
+
+// error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and it is used here otherwise

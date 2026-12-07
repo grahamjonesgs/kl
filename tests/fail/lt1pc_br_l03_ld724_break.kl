@@ -1,0 +1,11 @@
+// Milestone LT1+ (plan §38.35): LT1p-c's built review, MINOR 6: LD724, an F8 view as a `break` value is refused (a cost: rustc accepts).
+fn main() {
+    var s: str = "lit";
+    let t = format("x");
+    let p = loop { break &s; };
+    *p = t[..];
+    print(s, "\n");
+}
+
+// error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and it is used here otherwise
+// error: can't store this str in what the pointer points to: it views a String's bytes, which may not live as long

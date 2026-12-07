@@ -1,0 +1,15 @@
+// Milestone LT1+ (plan §38.35), probe b04_tuple_param: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form: `(*const str, i64)` by value (E3: 'static pointee); LD31's held check is for a
+// view argument's `held_lend`, not a view inside a tuple; `keep` isn't marked (no F8 position).
+var G: str = "";
+fn keep(p: (*const str, i64)) { G = *p.0; }
+fn main() {
+    {
+        let t = format("dyn");
+        let x: str = t[..];
+        keep((&x, 1));
+    }
+    print(G, "\n");
+}
+
+// error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and it is used here otherwise

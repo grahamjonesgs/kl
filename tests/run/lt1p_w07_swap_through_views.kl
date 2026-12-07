@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35): probe w07_swap_through_views, an F8 form (rustc accepts it).
+struct Rest<'a> { s: str }
+fn exch<'a>(p: *Rest<'a>, q: *Rest<'a>) { swap(&p.s, &q.s); }
+fn main() {
+    let a = format("a");
+    let b = format("b");
+    var x = Rest { s: a[..] };
+    var y = Rest { s: b[..] };
+    exch(&x, &y);
+    print(x.s, " ", y.s, "\n");
+}
+
+// out: b a

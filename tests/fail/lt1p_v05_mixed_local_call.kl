@@ -1,0 +1,23 @@
+// Milestone LT1+ (plan §38.35), probe v05_mixed_local_call: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form (LT1p-0c). `r` is "a local given an F8 view" (`&y`), so LD532's flow-insensitive
+// walk classifies it as an F8 view, and LD542's check at `put`'s writable F8 position passes.
+// But `r` was reassigned `&ws[0]`, a view of static storage (`&ws[0]` isn't an F8 view, so
+// nothing restricts it). F4 routes `x`'s held set into `ws`; own.rs still reads `ws[0]` as static.
+var G: [dyn]str = [];
+fn put<'a>(a: *str<'a>, b: *str<'a>) { *a = *b; }
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("lit");
+    var y: str = "s";
+    {
+        let t = format("dyn");
+        var x: str = t[..];
+        var r = &y;
+        r = &ws[0];
+        put(r, &x);
+        G.push(ws[0]);
+    }
+    print(G[0], "\n");
+}
+
+// error: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds views of variables' text (LD544)

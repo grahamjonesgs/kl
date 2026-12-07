@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35), probe s20_self_reference: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+struct N<'a> { r: *const i64, k: i64 }
+fn main() {
+    var s = N { r: null, k: 1 };
+    let z = 0;
+    s.r = &z;
+    let q = &s;
+    q.r = &q.k;
+    s.k = 5;
+    print(*s.r, "\n");
+}
+
+// error: cannot assign to `s.k` while a read-only view of `s.k` is in use

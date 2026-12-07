@@ -1,0 +1,10 @@
+// Milestone LT1+ (plan §38.35): LT1p-c7 (B2): `swap(&s, &y)` of two str locals, both alive (w07's local twin; rustc accepts).
+fn main() {
+    let t = format("tt");
+    var s: str = "lit";
+    var y: str = t[..];
+    swap(&s, &y);
+    print(s, y, "\n");
+}
+
+// out: ttlit

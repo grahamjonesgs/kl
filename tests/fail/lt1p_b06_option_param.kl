@@ -1,0 +1,14 @@
+// Milestone LT1+ (plan §38.35), probe b06_option_param: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form: `Option<*const str>` by value, as b04.
+var G: str = "";
+fn keep(o: Option<*const str>) { G = *o.unwrap(); }
+fn main() {
+    {
+        let t = format("dyn");
+        let x: str = t[..];
+        keep(Some(&x));
+    }
+    print(G, "\n");
+}
+
+// error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and it is used here otherwise

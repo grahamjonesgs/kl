@@ -497,10 +497,12 @@ pub struct Loans<'a> {
     /// The last `held_write` (in the check) accepted its store as a flow
     /// (F1): the next `Ev::Flow` must agree (the built review's NIT).
     last_flow: std::cell::Cell<bool>,
-    /// The loans a flow put into a holder (milestone LT1+, the check's):
-    /// an error about a `for` loop's element view made through one is
-    /// LD726's cost (the final verification's MINOR 2).
-    flowed: std::cell::RefCell<BTreeSet<LoanId>>,
+    /// Each loan a flow put into a holder, and where (milestone LT1+, T6:
+    /// the provenance note on an error about it; LD726's message, the
+    /// final verification's MINOR 2); every flow that carried it (LT1p-c8,
+    /// the built review's MINOR 5: a note per flow, so none names a holder
+    /// that no longer holds it alone), at most four.
+    flowed: std::cell::RefCell<BTreeMap<LoanId, Vec<(Span, Option<Path>)>>>,
 }
 
 impl<'a> Loans<'a> {
@@ -675,7 +677,21 @@ impl<'a> Loans<'a> {
         let flowed = std::mem::take(&mut *self.flowed.borrow_mut());
         out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, l, _), _)| {
             let ln = &self.loans[l as usize];
-            if flowed.is_empty() || flowed.contains(&l) || !self.cfg.elem_sites.contains(&ln.site) || !self.ancestors_of(l).iter().any(|a| flowed.contains(a)) {
+            if flowed.is_empty() || flowed.contains_key(&l) || !self.cfg.elem_sites.contains(&ln.site) || !self.ancestors_of(l).iter().any(|a| flowed.contains_key(a)) {
+                // (Milestone LT1+, T6: where an error's loan went by a flow.)
+                let at = flowed.get(&l).or_else(|| self.ancestors_of(l).iter().find_map(|a| flowed.get(a)));
+                let Some(at) = at else { return d };
+                let name = path_text(self.prog, self.f, &self.loans[l as usize].path);
+                let mut d = d;
+                for (sp, into) in at {
+                    let note = match into {
+                        // (The holder named only as where the view went: it
+                        // may have been copied or overwritten since.)
+                        Some(p) => format!("the view of `{name}` went into `{}` here (a store effect)", path_text(self.prog, self.f, p)),
+                        None => format!("the view of `{name}` was stored here into what a writable view points to (a store effect), so it is in use as long as that is"),
+                    };
+                    d = d.note(Some(*sp), note);
+                }
                 return d;
             }
             let mut d = d;
@@ -1476,7 +1492,14 @@ impl<'a> Loans<'a> {
             self.flows.set(true);
         }
         if check {
-            self.flowed.borrow_mut().extend(f_loans.iter().copied());
+            let mut fl = self.flowed.borrow_mut();
+            for &n in &f_loans {
+                let at = (span, (marked.len() == 1).then(|| marked[0].clone()));
+                let e = fl.entry(n).or_default();
+                if e.len() < 4 && !e.contains(&at) {
+                    e.push(at);
+                }
+            }
         }
         if !check || store {
             return None;

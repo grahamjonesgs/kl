@@ -2751,6 +2751,49 @@ LD550–LD588, decided by Claude for Graham to review).
     branch lt1pc and gets its own review, final verification and board run.
     Main's refusals stand there; both verifications checked that its
     absence fails closed.
+- **LT1p-c, the checks after the merges** (lt1pc e73a70e, with lt1p
+  48614a3 and main 43646eb merged; plan §38.35.16): cmp.py (OLD
+  klc-main-43646eb) 0 newly refused, 0 IR differences, diagnostics in 41
+  programs (32 T6's note only, 7 F8's texts, 2 newly accepted as rustc:
+  viewstructs_ref_field, viewstructs_take_field); 404 probes release =
+  debug, 31 intended differences from lt1p; the LT2x probes 375, h01 and
+  h03 message only; corpora as LT1+ (41, LD541's one); vscode-test 95 +
+  13 + 61; ir.sums +30, none changed; kits 1,810 lines each. Compile time
+  +2.7% at 16 codegen units, equal at 1 (+0.01%): partitioning, accepted
+  (supervisor, 2026-12-07). Kl-only: none. Costs: LD721–LD724. Full cargo
+  test runs queued behind R9H's.
+- **LT1p-c's built review, round 1** (~/.cache/kl-lt1pc-built-review/
+  review1.md on e6c33f8: 2 BLOCKER, 2 MAJOR, 4 MINOR, 3 NIT; plan
+  §38.35.19, LD731–LD737). LT1p-c7: the F8 walk fails closed (`&*q` of
+  an F8 view is one, B1); `swap(&a, &b)` of F8 forms moves loans (B2);
+  `Defs::f8` per function (M3: a dead F8 function changes nothing
+  elsewhere, tests/run lt1pc_br_m3_dead_f8_fn); F8 facts keyed by the
+  template (M4, g02 on debug). LT1p-c8: T6 notes every flow; pins for
+  LD721–LD724 and F8 results; a written `*str` in a body takes no F8 view
+  (LD735, l01: K stays 0); the guide's claims; a read-only hover; storage
+  texts. Costs listed (LD737): `swap(q, r)`/`take(q)` through F8 views,
+  a `break` value, an identity F8 result.
+- **Fix round 1 check** (review1.md: the 11 findings closed; new BLOCKER
+  12, an F8 view out of a function value's call as storage). LT1p-c10: a
+  function with an F8 position can't be a function value (LD738, a cost
+  like F6's).
+- **Fix round 2 check** (BLOCKER 12 closed; new MAJORs 13, the `dyn`
+  assertion on valid programs, and 14, an unwritten `-> *const str` read
+  as an F8 result). LT1p-c11: an F8 result is its pointee's written
+  lifetimes (LD739); a non-F8 call result views static storage in an
+  F8-on function; the assertion's premise holds and it stays.
+- **Fix round 3 check** (MAJORs 13 and 14 closed; new MINOR 15, LD739's
+  argument). LT1p-c12: LD739's four refusals in the plan, and a comment
+  at each site and at `call_shared`'s empty held set (comments and docs
+  only).
+- **Full checks on 04d96a6** (LT1p-c11 with main 7a39768 merged): the
+  release suite failed `klc fmt` on two LT1p-c7 tests (`{ }`), and the
+  debug suite's `fuzz_every_position` overflowed its test thread's 2 MB on
+  gtraits_adapter_chain20 (23 nested `expr_inner` frames; LT1+'s F8
+  `&` arm made each 1.2 KB larger than main's). LT1p-c13: both files
+  formatted (IR unchanged); the arm moved out of line (`is_f8_addr`,
+  `f8_addr_of`): the frame is 0xf958 against main's 0xf7c8 and the
+  test passes. The 2 MB margin is thin on main too.
 - **R9H: R9's in-place move hole, a fix of a main hole** (branch r9hole
   from main 43646eb; plan §38.39, LD740–LD743):
   - **the hole** (LT2w's built review, FR-1): R9's "a read in place gives
@@ -2868,6 +2911,19 @@ elements (W2).
   - **newly refused (probes only):** a read of the viewed target between making the owner and lending it (p37, p41; rustc E0502). It is sound, but the checker can't tell it from p40, its unsound twin (LD752);
   - **newly accepted (probes only):** a lend given to a call with no conflicting child (l02, `grow(b)`; rustc accepts), because the held set is now exact (LD753, for Graham to review);
   - **tests:** tests/fail/vbh_* (17), tests/run/vbh_* (6).
+
+- **LT1p-c merged 2026-12-07** (main fast-forwarded to lt1pc a701419, then this record):
+  - **the final verification** (a fresh Opus verifier, ~/.cache/kl-lt1pc-final/verify.md, at 04d96a6): 0 BLOCKER, 0 MAJOR, 3 MINOR, 2 NIT; verdict merge. Its own cmp.py run against main 7a39768 found 0 newly refused and 0 IR differences, with diagnostics exactly in the 41 listed programs. 97 new probes; every earlier BLOCKER and MAJOR (B1, B2, M3, M4, B12, M13, M14) stays closed;
+  - **after the verification:** LT1p-c13 (89a55df) fixed the full checks' two failures (`klc fmt` on two tests; the debug `fuzz_every_position` stack overflow, by moving the F8 `&` arm out of `expr_inner`, no behaviour change; read by the supervisor), then e2aafbf (an OPEN_ITEMS §4 note on the 2 MB test-stack margin) and a701419 (main cf95ba5, LT2w-a, merged; two trivial conflicts);
+  - **the checks at a701419:** 929 probes identical to 89a55df on both builds; LT2w's tests 57/57 run and 58/58 fail; cmp.py against cf95ba5: 0 newly refused, 0 IR differences, diagnostics in 42 programs (the 41 plus lt2w_s14, which gains T6's flow note); 16 F8 × `iter_mut()` probes, every unsound form refused; release 372 unit + 14,908 suite tests passed; debug the same except one 20 s wall-clock test (gtraits, 20.6 s under load), which passes alone; vscode-test 95 + 13 + 61; kits from a701419 exit 0; tests/ir.sums additions only; compile time +2.6% to +2.9% (ruled codegen-unit partitioning, equal at 1 CGU);
+  - **the delta board** (a701419 against cf95ba5): 41 programs, Linux 82/82 plain and 82/82 checked, native 7/7;
+  - **follow-ups, LT1p-c-f** (all fail closed):
+    - MINOR 1: in f8walk.rs `storage()`, a `Never` arm (`panic`, `return`, `unwrap`'s `None`) counts as "not storage", so a join with a diverging arm in an F8 function gets two false LD544 errors (y04–y07; rustc accepts). Fix: a `Never`-typed expression is storage; pin y05 and y06 in tests/run;
+    - MINOR 2: an F8 result must use one lifetime for the view and its pointee (`*'a str<'a>`); projections like `fn srcp<'a, 'b>(lx: *'b L<'a>) -> *'b str<'a>` are refused (rustc accepts). State it in LD737 and guide chapters 6 and 21;
+    - MINOR 3: pin LD737's costs (`swap(q, r)`, `take(q)`, the identity result) and the read-only hover (`F8_HOVER_RO`);
+    - NIT 1: `take(&x)` of a `str` or tuple local gets a false "holds a closure" text (rustc accepts s07): list it or give it its own text;
+    - NIT 2: §38.35.16's "Kl-only acceptances: none" should name main's slot-rule class (z02, a01e: an inner block's local read after the block; sound by plan §9.8, rustc E0597);
+    - the debug `expr_inner` frame against the 2 MB test-thread stack (OPEN_ITEMS §4).
 
 ## 2. Open: the language
 
@@ -3218,6 +3274,17 @@ elements (W2).
 - The VS Code extension restarting only on a rebuilt release klc: **done**
   in milestone Q (0.5.3: the newer of the checkout's release and debug klc,
   both watched).
+- **The debug build's `expr_inner` frame against the test thread's 2 MB**
+  (found by LT1p-c's full checks, 2026-12-07): `lsp::tests::
+  fuzz_every_position` runs the checker on a test thread's 2 MB stack,
+  not klc's `STACK`. On tests/run/gtraits_adapter_chain20 it nests 23
+  `FnChecker::expr_inner` frames: at 0xfc58 bytes each (LT1p-c11, 64,600)
+  the debug build overflowed (1.99 MB over the innermost 101 frames);
+  main 7a39768's is 0xf7c8 (63,432) and lt1pc's after LT1p-c13 0xf958
+  (63,832), both passing with little to spare. Any code added to
+  `expr_inner` can break it again, on main too. Fix: run the test on a
+  thread with klc's `STACK`, as `fuzz_broken_text` does (W33), or shrink
+  `expr_inner`'s frame (arms out of line, as LT1p-c13's `f8_addr_of`).
 
 ## 5. Checks still to run
 

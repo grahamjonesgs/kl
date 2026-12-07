@@ -1,0 +1,15 @@
+// Milestone LT1+ (plan §38.35): LT1p-c's built review, MINOR 6: an F8 result stored through with a shorter text (rustc refuses, E0597).
+struct L<'a> { src: str, n: i64 }
+fn srcp<'a>(lx: *'a L<'a>) -> *'a str<'a> { &lx.src }
+fn main() {
+    let a = format("long");
+    var lx = L { src: a[..], n: 0 };
+    {
+        let t = format("tt");
+        let q = srcp(&lx);
+        *q = t[..];
+    }
+    print(lx.src, "\n");
+}
+
+// error: `t` is dropped here, at the end of its block, while a view of it is in use

@@ -34,5 +34,5 @@ fn main() {
 // error: view_storage.kl:12:13: error: what a pointer points to can't be a view (*i64)
 // error: view_storage.kl:13:13: error: what a pointer points to can't be a view ([]i64)
 // error: view_storage.kl:20:22: error: `alloc` can't make a `*i64`: a view has no zero value
-// error: view_storage.kl:22:15: error: can't take a pointer to `name`, a str variable
 // error: view_storage.kl:24:16: error: can't take a pointer to a view (*i64)
+// Milestone LT1+ (F8, A1): `&name` is taken.

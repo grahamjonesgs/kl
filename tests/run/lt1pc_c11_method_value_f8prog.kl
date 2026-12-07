@@ -1,0 +1,15 @@
+// Milestone LT1+ (plan §38.35): LT1p-c11, LD739: an impl method returning an unwritten `*const str` can be a function value in a program with an F8 function; twin lt1pc_c11_method_value_nof8.
+trait Get { fn get(self) -> *const str; }
+struct W { v: [dyn]str }
+impl Get for W { fn get(self) -> *const str { &self.v[0] } }
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+fn main() {
+    var x: str = "abc";
+    bump(&x);
+    var w = W { v: [] };
+    w.v.push("hello");
+    let g = W.get;
+    print(g(&w).len, x, "\n");
+}
+
+// out: 5bc
