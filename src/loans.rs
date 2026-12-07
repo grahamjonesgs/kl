@@ -1723,8 +1723,13 @@ impl<'a> Loans<'a> {
     /// locals (with the path) and the parameters (with their place path
     /// below the target) its loans are of; None if one is of a temporary,
     /// a global or nothing is known (fail closed, LD507).
+    /// A parameter root's path is its fields' path below the parameter's
+    /// target (`Some`), or None where it isn't one: a non-field step (an
+    /// element, a deref) or a held placeholder's root (a view the parameter
+    /// holds: the path lies in that view's target), for which every label
+    /// of the target counts (the built review's BLOCKER 1).
     #[allow(clippy::type_complexity)]
-    fn view_roots(&self, st: &State, view: Var) -> Option<(Vec<(usize, Vec<Proj>)>, Vec<(usize, Vec<u32>)>)> {
+    fn view_roots(&self, st: &State, view: Var) -> Option<(Vec<(usize, Vec<Proj>)>, Vec<(usize, Option<Vec<u32>>)>)> {
         let ls = st.get(view);
         if ls.is_empty() {
             return None;
@@ -1734,10 +1739,11 @@ impl<'a> Loans<'a> {
             let ln = &self.loans[l as usize];
             match ln.path.root {
                 Root::Local(id) => locals.push((id, ln.path.proj.clone())),
-                Root::Param(q) | Root::Held(q, _) => {
-                    let fp: Vec<u32> = ln.path.proj.iter().filter_map(|p| if let Proj::Field(k) = p { Some(*k) } else { None }).collect();
+                Root::Param(q) => {
+                    let fp: Option<Vec<u32>> = ln.path.proj.iter().map(|p| if let Proj::Field(k) = p { Some(*k) } else { None }).collect();
                     params.push((q, fp));
                 }
+                Root::Held(q, _) => params.push((q, None)),
                 Root::Temp(_) | Root::Global(_) => return None,
             }
         }
@@ -1759,8 +1765,15 @@ impl<'a> Loans<'a> {
         let nl = st.get(n);
         // (b)
         if !params.is_empty() {
-            for (q, _) in &params {
-                let Some(dest) = self.target_labels(*q, path) else { return false };
+            for (q, fp) in &params {
+                // (The store's path from the parameter's target: the view's
+                // own path below it, then the store's; every label where
+                // that isn't known.)
+                let full: Vec<u32> = match fp {
+                    Some(fp) => fp.iter().chain(path).copied().collect(),
+                    None => Vec::new(),
+                };
+                let Some(dest) = self.target_labels(*q, &full) else { return false };
                 for &m in nl {
                     match self.placeholder_labels(m) {
                         Some(ls) if self.outlive_all(&ls, &dest) => {}
