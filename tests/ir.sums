@@ -1105,6 +1105,12 @@ e54a1fa76deda249 klausscpu-linux tests/run/loanhole_two_phase_ok.kl
 aa94c06d1644921e x86_64-linux tests/run/lt1p_br_p42_slice_param_ok.kl
 6ee46febdeb3fab0 klausscpu-linux tests/run/lt1p_br_p42_slice_param_ok.kl
 f4f9d81c262facc4 klausscpu-none tests/run/lt1p_br_p42_slice_param_ok.kl
+397cd9c7c9db4751 x86_64-linux tests/run/lt1p_fv_b11_split_param_x_set.kl
+417a6144a5ccbba7 klausscpu-linux tests/run/lt1p_fv_b11_split_param_x_set.kl
+c59a9d805aa55605 klausscpu-none tests/run/lt1p_fv_b11_split_param_x_set.kl
+5a875f865d5f8dd8 x86_64-linux tests/run/lt1p_fv_m04_split_param_writable_reseed_read.kl
+9ff1ecf781c69d22 klausscpu-linux tests/run/lt1p_fv_m04_split_param_writable_reseed_read.kl
+8bee090619ac4862 klausscpu-none tests/run/lt1p_fv_m04_split_param_writable_reseed_read.kl
 5d4db45d1e21acd1 x86_64-linux tests/run/lt1p_k01_writable_copy_cross_param.kl
 812b1327c0cf285f klausscpu-linux tests/run/lt1p_k01_writable_copy_cross_param.kl
 bd627adaac4060ed klausscpu-none tests/run/lt1p_k01_writable_copy_cross_param.kl
