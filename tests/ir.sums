@@ -2579,12 +2579,12 @@ c81fcbe72cccafda klausscpu-none tests/run/viewstructs_static_q08.kl
 8b4e30c348243bca x86_64-linux tests/run/viewstructs_storage_q07.kl
 037114ce89bccaac klausscpu-linux tests/run/viewstructs_storage_q07.kl
 3919c908082784a8 klausscpu-none tests/run/viewstructs_storage_q07.kl
-8c18596e30fcd65b x86_64-linux tests/run/viewstructs_take_field.kl
-5d8f3a7e2488f8ed klausscpu-linux tests/run/viewstructs_take_field.kl
-437c1e01b809c5fb klausscpu-none tests/run/viewstructs_take_field.kl
 16e15173757bac28 x86_64-linux tests/run/viewstructs_storage_q18.kl
 11a38e71cb727ace klausscpu-linux tests/run/viewstructs_storage_q18.kl
 3fd2b4b462eb535a klausscpu-none tests/run/viewstructs_storage_q18.kl
+8c18596e30fcd65b x86_64-linux tests/run/viewstructs_take_field.kl
+5d8f3a7e2488f8ed klausscpu-linux tests/run/viewstructs_take_field.kl
+437c1e01b809c5fb klausscpu-none tests/run/viewstructs_take_field.kl
 b797eb299b21e995 x86_64-linux tests/run/viewstructs_u1_lexer_q72.kl
 190928e33291f90b klausscpu-linux tests/run/viewstructs_u1_lexer_q72.kl
 5a54f7c9559c2c99 klausscpu-none tests/run/viewstructs_u1_lexer_q72.kl
